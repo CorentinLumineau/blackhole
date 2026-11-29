@@ -267,3 +267,47 @@ describe('validateAiNotes output scan', () => {
     expect(validateAiNotes('v0.39.0', doc('v0.39.0', fr))).toContain('Notes plus claires.');
   });
 });
+
+describe('deterministic path allow-list', () => {
+  test('trailer markup and titles with bare domains are not rendered', () => {
+    const batch = [
+      pr(1, 'feat: Plain title one', 'Changelog: Thanks @user for the help.'),
+      pr(2, 'feat: Plain title two', 'Changelog: <img src=x> shows now.'),
+      pr(3, 'feat: Plain title three', 'Changelog: See [x](//host) for more.'),
+      pr(4, 'feat: Visit www.evil.example today'),
+      pr(5, 'feat: Fixes GH-12 for you'),
+      pr(6, 'feat: Cheers :tada: everyone'),
+    ];
+    const notes = buildDeterministicNotes('v0.39.0', batch);
+    for (const bad of ['@user', '<img', '//host', 'www.evil', 'GH-12', ':tada:']) {
+      expect(notes).not.toContain(bad);
+    }
+    expect(publicEntries(batch).map((e) => e.sentence)).toEqual([
+      'Plain title one',
+      'Plain title two',
+      'Plain title three',
+    ]);
+  });
+
+  test('a bullet with an em dash and quotes passes validation', () => {
+    const notes = [
+      "## Release — backlog-campaign v0.39.0",
+      '',
+      "### ✨ What's new in v0.39.0",
+      '',
+      '#### Releases',
+      '',
+      '- **Readable notes.** Each release now says “what changed” — and why it helps you.',
+      '',
+      '---',
+      '',
+      NOTES_FOOTER,
+      '',
+    ].join('\n');
+    expect(validateAiNotes('v0.39.0', notes)).toContain('“what changed” —');
+  });
+
+  test('the prompt asks for single-line bullets without slashes, ampersands or plus signs', () => {
+    expect(buildAiNotesPrompt('v0.39.0', [])).toContain('no slashes, ampersands or plus signs');
+  });
+});

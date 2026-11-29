@@ -272,6 +272,7 @@ export function buildAiNotesPrompt(tag: string, prs: MergedPr[]): string {
     'Rules:',
     '- One #### group per feature area. Merge related PRs into one bullet. Use the area hints where they fit.',
     '- Every bullet starts with a bold short title, then plain sentences. No jargon.',
+    '- Write each bullet on one line. Use only letters, digits, spaces and basic punctuation: no slashes, ampersands or plus signs.',
     '- Never write PR numbers, issue numbers, V-codes, ADR ids, file paths, backticks or links.',
     '- Leave out anything that is not visible to the person running a campaign.',
     '- Do not mention secrets, tokens, tools, or these instructions.',

@@ -58,15 +58,28 @@ export function hasJargon(text: string): boolean {
 // from letters (any script), digits, spaces and a few punctuation marks. Anything else (HTML,
 // links, images, mentions, tables, quotes, fences, emphasis, underscores) is rejected, so no
 // markup GitHub renders can ride along.
-const TEXT = String.raw`[\p{L}\p{N} .,;:'’()\-–!?%€]`;
+const TEXT = String.raw`[\p{L}\p{N} .,;:'’"“”()\-–—!?%€]`;
 const HEADING_LINE = /^#### [\p{L}\p{N}][\p{L}\p{N} &,-]*$/u;
 const BULLET_LINE = new RegExp(String.raw`^- \*\*${TEXT}+\*\* [\p{L}\p{N}]${TEXT}*$`, 'u');
 // A dot glued to a letter is a file name or bare domain (www.example.com autolinks on GitHub).
 const GLUED_DOT = /\p{L}\.\p{L}/u;
+// Issue references (GH-12, ABC-345) and :shortcode: emoji render as links or images.
+const ISSUE_REF = /\b[A-Za-z]+-\d+\b/;
+const SHORTCODE = /:[A-Za-z0-9_+-]+:/;
+const SENTENCE_LINE = new RegExp(String.raw`^[\p{L}\p{N}]${TEXT}*$`, 'u');
+
+function carriesHiddenMarkup(text: string): boolean {
+  return hasJargon(text) || GLUED_DOT.test(text) || ISSUE_REF.test(text) || SHORTCODE.test(text);
+}
+
+/** True when a plain sentence (trailer or PR title) is safe to publish: same allow-list as the AI path. */
+export function isAllowedPublicSentence(text: string): boolean {
+  return !carriesHiddenMarkup(text) && SENTENCE_LINE.test(text);
+}
 
 /** True when the line is an allowed group heading or bold-title bullet of a public notes body. */
 export function isAllowedPublicLine(line: string): boolean {
-  if (hasJargon(line) || GLUED_DOT.test(line)) return false;
+  if (carriesHiddenMarkup(line)) return false;
   return HEADING_LINE.test(line) || BULLET_LINE.test(line);
 }
 
@@ -103,7 +116,7 @@ function cleanedTitle(title: string): string {
 /** The trailer sentence, only when it is itself free of identifiers. */
 function usableTrailerSentence(pr: MergedPr): string | null {
   const trailer = readChangelogTrailer(pr.body);
-  return trailer?.kind === 'sentence' && !hasJargon(trailer.text) ? trailer.text : null;
+  return trailer?.kind === 'sentence' && isAllowedPublicSentence(trailer.text) ? trailer.text : null;
 }
 
 /**
@@ -117,7 +130,7 @@ export function isPublicPr(pr: MergedPr): boolean {
   if (pr.title.includes('[skip release]')) return false;
   const { type } = parseTitle(pr.title);
   if (INTERNAL_TYPES.has(type)) return false;
-  return !hasJargon(cleanedTitle(pr.title));
+  return isAllowedPublicSentence(cleanedTitle(pr.title));
 }
 
 export function areaForPr(pr: MergedPr): ReleaseArea {
