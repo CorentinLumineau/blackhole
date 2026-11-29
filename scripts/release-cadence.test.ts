@@ -460,7 +460,7 @@ describe('single CADENCE_THRESHOLD constant', () => {
     expect(workflow).toContain('CADENCE_THRESHOLD');
     expect(workflow).not.toMatch(/\b10\b/);
     const lib = fs.readFileSync(LIB_SRC, 'utf-8');
-    expect(lib).toMatch(/export const CADENCE_THRESHOLD = 10;/);
+    expect(lib).toMatch(/export const CADENCE_THRESHOLD = 3;/);
     const cli = fs.readFileSync(CLI_SRC, 'utf-8');
     expect(cli).not.toMatch(/mergedPrCount\s*[<>=]+\s*10/);
     expect(cli).not.toMatch(/threshold:\s*10/);

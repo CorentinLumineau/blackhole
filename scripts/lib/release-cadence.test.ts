@@ -34,8 +34,8 @@ function batchOf(count: number, title = 'chore: n'): MergedPr[] {
 }
 
 describe('CADENCE_THRESHOLD', () => {
-  test('is the single exported constant 10', () => {
-    expect(CADENCE_THRESHOLD).toBe(10);
+  test('is the single exported constant 3', () => {
+    expect(CADENCE_THRESHOLD).toBe(3);
   });
 });
 
