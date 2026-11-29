@@ -2,16 +2,17 @@
 
 ### ✨ What's new in vX.Y.Z
 
-<!-- Diff-focused release notes. Describe only what changed since the previous version. -->
+<!-- Written for the person running a campaign: what changes for them and why it helps.
+     No PR numbers, V-codes, ADR ids, file paths or links. Leave out internal work. -->
 
-#### <!-- Category name, e.g. Review pipeline -->
+#### <!-- Feature area, e.g. Launch gate -->
 
-- <!-- User-facing change -->
-- <!-- User-facing change -->
+- **<!-- Short title. -->** <!-- One or two plain sentences on what changes and why it helps. -->
+- **<!-- Short title. -->** <!-- One or two plain sentences. -->
 
-#### <!-- Another category if needed -->
+#### <!-- Another feature area if needed -->
 
-- <!-- User-facing change -->
+- **<!-- Short title. -->** <!-- One or two plain sentences. -->
 
 ---
 

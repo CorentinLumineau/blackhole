@@ -4,7 +4,7 @@ import * as path from 'path';
 import {
   CADENCE_THRESHOLD,
   CLAUDE_CODE_PACKAGE,
-  HAIKU_MODEL_ALIAS,
+  NOTES_MODEL_ALIAS,
   cutRelease,
   dryRunStatus,
   parseCadenceArgs,
@@ -295,7 +295,8 @@ describe('cutRelease gates', () => {
     const notes = deps.bits.notes.get('v0.31.0');
     expect(notes).toContain('## Release — backlog-campaign v0.31.0');
     expect(notes).toContain(NOTES_FOOTER);
-    expect(notes).toContain('[#1](https://github.com/CorentinLumineau/blackhole/pull/1)');
+    expect(notes).toContain('- Cadence');
+    expect(notes).not.toContain('/pull/');
     expect(notes).not.toContain(`#${CADENCE_THRESHOLD + 1}`);
     expect(deps.bits.gitCalls.some((cmd) => cmd.startsWith('git add') && cmd.includes('.github/releases/v0.31.0.md'))).toBe(
       true,
@@ -339,9 +340,9 @@ describe('cutRelease gates', () => {
       '',
       "### ✨ What's new in v0.31.0",
       '',
-      '#### Features',
+      '#### Releases',
       '',
-      '- AI wrote this cadence bullet ([#1](https://github.com/CorentinLumineau/blackhole/pull/1)).',
+      '- **AI wrote this.** A cadence bullet that reads well for the person running a campaign.',
       '',
       '---',
       '',
@@ -351,7 +352,7 @@ describe('cutRelease gates', () => {
     deps.tryAiNotes = () => ({ notes: aiNotes, attempt: { status: 'written' } });
     await cutRelease(cutArgs, deps);
     expect(deps.bits.tagged).toEqual(['v0.31.0']);
-    expect(deps.bits.notes.get('v0.31.0')).toContain('AI wrote this cadence bullet');
+    expect(deps.bits.notes.get('v0.31.0')).toContain('A cadence bullet that reads well');
   });
 });
 
@@ -360,10 +361,53 @@ describe('prepareCadenceRelease', () => {
     const deps = mockDeps({ prs: nPrs(20) });
     const tag = await prepareCadenceRelease({ prepare: true, cut: false, force: false, json: false }, deps);
     expect(tag).toBe('v0.31.0');
-    expect(deps.bits.notes.get('v0.31.0')).toContain('feat: cadence');
+    expect(deps.bits.notes.get('v0.31.0')).toContain('- Cadence');
+    expect(deps.bits.notes.get('v0.31.0')).toContain('#### General');
     expect(deps.bits.builtVersions).toEqual(['0.31.0']);
     expect(deps.bits.tagged).toEqual([]);
   });
+
+  const prepareArgs: CliArgs = { prepare: true, cut: false, force: false, json: false };
+  const internalPrs = (count: number): MergedPr[] =>
+    Array.from({ length: count }, (_, i) => pr(i + 1, `chore: housekeeping ${i + 1}`));
+
+  test('an all-internal batch never calls the model and writes the maintenance sentence', async () => {
+    const deps = mockDeps({ prs: internalPrs(CADENCE_THRESHOLD) });
+    let called = 0;
+    deps.tryAiNotes = () => {
+      called += 1;
+      return { notes: null, attempt: { status: 'fallback', reason: 'no-token' } };
+    };
+    await prepareCadenceRelease(prepareArgs, deps);
+    expect(called).toBe(0);
+    expect(deps.bits.notes.get('v0.30.2')).toContain('maintenance and internal work');
+  });
+
+  test('a mixed batch hands only public PRs to the model', async () => {
+    const deps = mockDeps({
+      prs: [...internalPrs(CADENCE_THRESHOLD - 1), pr(50, 'feat(release): notes read like a changelog')],
+    });
+    let seen: MergedPr[] = [];
+    deps.tryAiNotes = (_tag, prs) => {
+      seen = prs;
+      return { notes: null, attempt: { status: 'fallback', reason: 'timeout' } };
+    };
+    await prepareCadenceRelease(prepareArgs, deps);
+    expect(seen.map((p) => p.number)).toEqual([50]);
+  });
+
+  test.each(['no-token', 'spawn-failed', 'timeout', 'invalid-output'] as const)(
+    'model fallback (%s) writes grouped deterministic notes',
+    async (reason) => {
+      const deps = mockDeps({ prs: nPrs(CADENCE_THRESHOLD) });
+      deps.tryAiNotes = () => ({ notes: null, attempt: { status: 'fallback', reason } });
+      await prepareCadenceRelease(prepareArgs, deps);
+      const notes = deps.bits.notes.get('v0.31.0') ?? '';
+      expect(notes).toContain('#### General');
+      expect(notes).toContain('- Cadence');
+      expect(notes).not.toMatch(/#\d|\/pull\//);
+    },
+  );
 });
 
 describe('tryAiNotesFromSpawn fallbacks', () => {
@@ -373,9 +417,9 @@ describe('tryAiNotesFromSpawn fallbacks', () => {
     '',
     "### ✨ What's new in v0.31.0",
     '',
-    '#### Features',
+    '#### Releases',
     '',
-    '- Cadence cuts a release every twenty merged PRs ([#1](https://github.com/CorentinLumineau/blackhole/pull/1)).',
+    '- **Steady releases.** Cadence cuts a release every twenty merged changes for you.',
     '',
     '---',
     '',
@@ -449,7 +493,7 @@ describe('tryAiNotesFromSpawn fallbacks', () => {
       rm: () => undefined,
     });
     expect(result.attempt).toEqual({ status: 'written' });
-    expect(result.notes).toContain('Cadence cuts a release every twenty merged PRs');
+    expect(result.notes).toContain('Cadence cuts a release every twenty merged changes');
     expect(result.notes).not.toContain(token);
   });
 });
@@ -508,7 +552,7 @@ describe('release-cadence.yml', () => {
     expect(yaml).toContain(CLAUDE_CODE_PACKAGE);
     expect(yaml).toContain('Claude Code install failed');
     expect(yaml).toContain('deterministic notes');
-    expect(fs.readFileSync(LIB_SRC, 'utf-8')).toContain(`'${HAIKU_MODEL_ALIAS}'`);
+    expect(fs.readFileSync(LIB_SRC, 'utf-8')).toContain(`'${NOTES_MODEL_ALIAS}'`);
     const cutStep = yaml.split('name: Cut release')[1] ?? '';
     expect(cutStep).toContain('CLAUDE_CODE_OAUTH_TOKEN');
     const noticeStep = yaml.split('name: Surface disabled bootstrap gate')[1]?.split('cut:')[0] ?? '';
@@ -651,9 +695,9 @@ describe('release-cadence.yml workflow_run trigger (ADR-063 M1)', () => {
   });
 });
 
-describe('Haiku pin', () => {
-  test('exported model alias is haiku', () => {
-    expect(HAIKU_MODEL_ALIAS).toBe('haiku');
+describe('Notes model pin', () => {
+  test('exported model alias is sonnet', () => {
+    expect(NOTES_MODEL_ALIAS).toBe('sonnet');
   });
 });
 

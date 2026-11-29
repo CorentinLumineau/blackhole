@@ -5,13 +5,14 @@ import { execSync, spawnSync } from 'child_process';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { evaluateFreshness, type VerifyRun } from './lib/release-policy.ts';
+import { publicEntries } from './lib/release-notes.ts';
 import { isAncestor } from './lib/stack-merge.ts';
 import {
   AI_NOTES_TIMEOUT_MS,
   CADENCE_THRESHOLD,
   CLAUDE_CODE_PACKAGE,
-  HAIKU_MODEL_ALIAS,
   NOTES_MAX_BYTES,
+  NOTES_MODEL_ALIAS,
   buildAiNotesPrompt,
   buildDeterministicNotes,
   cadenceEnvAllowsCut,
@@ -40,7 +41,7 @@ import {
   type ReleaseDeps,
 } from './release.ts';
 
-export { CADENCE_THRESHOLD, CLAUDE_CODE_PACKAGE, HAIKU_MODEL_ALIAS };
+export { CADENCE_THRESHOLD, CLAUDE_CODE_PACKAGE, NOTES_MODEL_ALIAS };
 
 const root = path.resolve(import.meta.dirname, '..');
 
@@ -412,9 +413,14 @@ function notesForBatch(
   deps: ReleaseCadenceDeps,
 ): { notes: string; source: 'ai' | 'deterministic' } {
   const deterministic = buildDeterministicNotes(tag, batch);
-  const ai = deps.tryAiNotes(tag, batch);
+  const publicPrs = publicEntries(batch).map((entry) => entry.pr);
+  if (publicPrs.length === 0) {
+    deps.log('No user-facing PR in this batch — using deterministic notes, no model call');
+    return { notes: deterministic, source: 'deterministic' };
+  }
+  const ai = deps.tryAiNotes(tag, publicPrs);
   if (ai.notes) {
-    deps.log(`AI release notes written for ${tag} (Haiku)`);
+    deps.log(`AI release notes written for ${tag} (Sonnet)`);
     return { notes: ai.notes, source: 'ai' };
   }
   if (ai.attempt.status === 'fallback' && ai.attempt.reason !== 'no-token') {

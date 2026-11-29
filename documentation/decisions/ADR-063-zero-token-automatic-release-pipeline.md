@@ -1,10 +1,10 @@
 ---
 type: adr
-summary: "One release model for blackhole and the monorepo, zero model tokens: a workflow_run on the repo's main-CI workflow (daily cron only as backstop) cuts when a deterministic policy says so (batch threshold, age flush, cooldown, optional immediate class) from first-parent commit subjects, once the newest green CI run is an ancestor of the tip; the cut publishes its release commit and tag on HEAD in one atomic push, creates the Release by REST, resumes from state read from git, and runs post-publish work in the same run; notes are deterministic only; consumers pull (marketplace autoUpdate, an orchestrator update-available line, a consumer-owned vendor-bump poll), the publisher never pushes into a consumer; blackhole never cuts, enforces or assumes a release model in a consumer repo and reads that repo's declared conventions instead; supersedes the trigger and notes parts of ADR-060"
+summary: "One release model for blackhole and the monorepo, zero model tokens: a workflow_run on the repo's main-CI workflow (daily cron only as backstop) cuts when a deterministic policy says so (batch threshold, age flush, cooldown, optional immediate class) from first-parent commit subjects, once the newest green CI run is an ancestor of the tip; the cut publishes its release commit and tag on HEAD in one atomic push, creates the Release by REST, resumes from state read from git, and runs post-publish work in the same run; notes are drafted once per release by one Sonnet run over the user-facing PRs, grouped by feature, with a deterministic fallback; consumers pull (marketplace autoUpdate, an orchestrator update-available line, a consumer-owned vendor-bump poll), the publisher never pushes into a consumer; blackhole never cuts, enforces or assumes a release model in a consumer repo and reads that repo's declared conventions instead; supersedes the trigger and notes parts of ADR-060"
 status: accepted
 review_trigger: "on a change to the release workflows, the cut policy constants, the marketplace catalogs, branch protection on main, the consumer release contract, or the monorepo release cadence"
 created: 2026-11-25
-last_updated: 2026-11-25
+last_updated: 2026-11-29
 related:
   - documentation/decisions/ADR-060-cadence-primary-release-policy.md
   - documentation/decisions/ADR-030-plugin-cache-version-bump-gate.md
@@ -463,3 +463,17 @@ Questions that concern only the monorepo are in its adoption record (A and B the
     gitlink push by the consumer's ops lane) acceptable, or must the pin move through a PR?
 13. **Consumer contract.** Approve the optional `release` block in `.blackhole/config.json` plus
     launch-gate discovery (slice 6), or discovery and `AGENTS.md` only?
+
+## Post-acceptance amendments
+
+- **2026-11-29, owner request on #1678 (release notes people can read).** M6 ("Deterministic
+  only") is reversed for the notes content, and open question 9 is answered for notes: one
+  Sonnet run per release may draft the notes from the merged PRs that are user-facing, grouped by
+  feature, each item a short bold title plus one or two plain sentences. A script does everything
+  it can first: it drops internal work (refactor, test, ci, chore, docs, perf, release
+  bookkeeping, anything marked `Changelog: none`), maps each PR to an area, and renders the
+  deterministic grouped notes. The deterministic render is the fallback when the secret is
+  absent or the model fails, so a cut never blocks on the model. Slice 1 ("delete the AI-notes
+  code") and slice 2 ("remove the Haiku step") no longer apply to the notes path: the existing
+  spawn path stays, with the alias `sonnet` and a 90 s timeout. `CLAUDE_CODE_OAUTH_TOKEN` stays
+  the only credential and stays an owner action. Everything else in this ADR stands.
