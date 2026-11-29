@@ -111,7 +111,8 @@ instructions: |
      track including Skip**:
      1. Run `bash scripts/detect-doc-schema.sh index documentation/INDEX.md` (repo-convention precedence,
         `doc-governance.md` § Repo Convention Precedence) before rendering the plan body's
-        lifecycle frontmatter.
+        lifecycle frontmatter. On `schema=foreign` preserve the consumer's columns (read its header
+        cells) and emit no `V-INT-01`.
      2. Render a durable plan body at `.blackhole/staged/<issue>/plan-{slug}.md` (filename from
         `scripts/lib/concern-slug.ts`'s `planTargetPath`) via Bash heredoc + atomic `mv` (full-destination-path `.tmp` naming — `blackhole-state.md` § Staging, issue #911). Strip
         campaign-only frontmatter keys from the working plan copy: `plan_base_commit`, `track`,

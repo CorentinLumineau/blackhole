@@ -241,7 +241,8 @@ is needed for that file.
 `scripts/lib/doc-index-generate.ts`). When the consumer's file has a foreign header, link-style
 path cells, prose, or a second table, the carry step leaves it byte-identical and reports a
 skipped entry whose reason names `V-INT-01` (WARN), rather than overwriting the consumer's own
-index (§ Repo Convention Precedence).
+index (§ Repo Convention Precedence). This regenerated-root foreign header case emits `V-INT-01`
+and is distinct from the detector's `schema=foreign` outcome below, which emits none.
 
 Owning agent: **`implementer`** — no new agent is minted for this obligation; it reuses
 `implementer`'s existing ADR-021 D2 carry-step role (the mechanism that already writes
@@ -283,7 +284,9 @@ Outcome contract, per artifact layer (`foreign` applies to the index layer only)
 - **`schema=foreign`** (index layer): the header carries every column of one known schema plus
   extras or in another order. The consumer owns the format: preserve its columns and append rows
   in its existing shape; never regenerate the file in blackhole's schema, and emit no `V-INT-01`
-  (the consumer's convention is being followed).
+  (the consumer's convention is being followed). Near-variant headers (a subset of one known
+  schema's columns) stay `ambiguous`: a subset threshold would suppress the `V-INT-01` WARN on
+  an unrelated table. The planner reads the header cells itself; the detector has no `--columns` flag.
 - **`schema=ambiguous`**: fall back to blackhole's own schema **and** emit a `V-INT-01` WARN
   citing the offending `file:line` (the malformed/partial header or frontmatter block that
   produced the ambiguous result) — the misfire must be visible, never silent (ADR-012 R6).
