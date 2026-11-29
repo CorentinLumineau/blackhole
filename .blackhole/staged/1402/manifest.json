@@ -1,0 +1,15 @@
+{
+  "issue": 1402,
+  "updated_at": "2026-11-29T15:02:10.691Z",
+  "entries": [
+    {
+      "route": "plan",
+      "produced_by": "planner",
+      "sub_mode": null,
+      "target_kind": "new_file",
+      "target_path": "documentation/plans/plan-docs-lifecycle-no-shared-machine-readable-doc-contract-blackhole-side.md",
+      "staged_path": ".blackhole/staged/1402/plan-docs-lifecycle-no-shared-machine-readable-doc-contract-blackhole-side.md",
+      "declared_at": "2026-11-29T15:30:00Z"
+    }
+  ]
+}

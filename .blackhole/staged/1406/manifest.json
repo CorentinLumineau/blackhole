@@ -1,0 +1,15 @@
+{
+  "issue": 1406,
+  "updated_at": "2026-11-29T14:59:20.773Z",
+  "entries": [
+    {
+      "route": "plan",
+      "produced_by": "planner",
+      "sub_mode": null,
+      "target_kind": "new_file",
+      "target_path": "documentation/plans/plan-docs-lifecycle-contract-version-drift-unmanaged-blackhole-side.md",
+      "staged_path": ".blackhole/staged/1406/plan-docs-lifecycle-contract-version-drift-unmanaged-blackhole-side.md",
+      "declared_at": "2026-11-29T15:10:00Z"
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "issue": 1347,
+  "updated_at": "2026-11-29T14:58:28.707Z",
+  "entries": [
+    {
+      "route": "plan",
+      "produced_by": "planner",
+      "sub_mode": null,
+      "target_kind": "new_file",
+      "target_path": "documentation/plans/plan-hooks-unmodelled-bash-writers-and-dangling-symlink-write-leaf-reach-protected-state-dir-paths.md",
+      "staged_path": ".blackhole/staged/1347/plan-hooks-unmodelled-bash-writers-and-dangling-symlink-write-leaf-reach-protected-state-dir-paths.md",
+      "declared_at": "2026-11-29T15:00:00Z"
+    }
+  ]
+}

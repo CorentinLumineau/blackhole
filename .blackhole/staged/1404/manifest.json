@@ -1,0 +1,15 @@
+{
+  "issue": 1404,
+  "updated_at": "2026-11-29T14:59:59.758Z",
+  "entries": [
+    {
+      "route": "plan",
+      "produced_by": "planner",
+      "sub_mode": null,
+      "target_kind": "new_file",
+      "target_path": "documentation/plans/plan-docs-lifecycle-status-vocabularies-diverge-and-lifecycle-states-are-never-transi.md",
+      "staged_path": ".blackhole/staged/1404/plan-docs-lifecycle-status-vocabularies-diverge-and-lifecycle-states-are-never-transi.md",
+      "declared_at": "2026-11-29T15:10:00Z"
+    }
+  ]
+}

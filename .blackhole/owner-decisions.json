@@ -1,0 +1,26 @@
+{
+  "decisions": [
+    {
+      "date": "2026-11-29",
+      "text": "blackhole #1392: how should the planner read the doc corpus back (advisory related: citations and duplicate-plan signal)? → C: deterministic matcher script (owner 2026-11-29 decide round)",
+      "refs": [
+        1392
+      ]
+    },
+    {
+      "date": "2026-11-29",
+      "text": "Owner t173: #1679 concept approved as designed (M1-M6, net first, groups activate at M4 behind doctor + consumer readiness)",
+      "refs": [
+        1679
+      ]
+    },
+    {
+      "date": "2026-11-29",
+      "text": "Owner t173: release cadence stays at 10 merged PRs (#1675 closed not planned); PR #1676 repurposed: threshold 10, threshold-relative tests, ADR-060 summary fix (#1677)",
+      "refs": [
+        1675,
+        1677
+      ]
+    }
+  ]
+}

@@ -1,0 +1,139 @@
+{
+  "repo": "CorentinLumineau/blackhole",
+  "target_branch": "main",
+  "forge": "github",
+  "parallel_max": 12,
+  "scratchpad_dir": "/tmp/campaign",
+  "size_label_prefix": "size:",
+  "default_touch_paths": [
+    "src/**",
+    "scripts/**",
+    "templates/**"
+  ],
+  "issue_labels": {
+    "campaign": "blackhole/backlog"
+  },
+  "scope_labels": [],
+  "auto_sync": true,
+  "adaptive_routing": true,
+  "router_confidence_thresholds": {
+    "split": 70,
+    "design": 70,
+    "plan_mode": 70,
+    "security": 70,
+    "docs": 70
+  },
+  "docs_governance": {
+    "enabled": true,
+    "companion_files": true,
+    "docs_impact_routing": true,
+    "write_governance": true,
+    "severity_overrides": {}
+  },
+  "kaizen": {
+    "enabled": false,
+    "kinds": [
+      "quickwins",
+      "best-practices",
+      "coverage",
+      "refactor",
+      "bug"
+    ],
+    "trigger": "on-empty",
+    "loop_interval": 5,
+    "min_priority": 30,
+    "max_issues_per_wave": 10,
+    "max_waves": 20
+  },
+  "incident_mode": {
+    "enabled": false,
+    "parallel_max_override": 1,
+    "pause_discovery": true
+  },
+  "worker_model_policy": "cost-optimized",
+  "entry_mode": "multitask",
+  "merge_mode": "immediate",
+  "refreshed_at": "2026-11-29T10:30:00Z",
+  "campaign_goal": "blackhole plugin backlog (owner 2026-11-29: run both monorepo and blackhole in one session)",
+  "resource_policy": {
+    "fan_out_override": "owner 2026-11-29: 4 workers total across both repos; temporarily 2 (orchestrator 2026-11-29 after the CI audit: agents run on the Mac mini that also hosts CI, and nothing caps the sum until #6191 lands)",
+    "mitigations": [
+      "every worker is a separate ~300 MB claude process on this workstation (measured 2026-11-20); at most 4 workers in flight in total, counting agents inside a workflow; spawn none below 2.5 GB available",
+      "test/build-bearing workers (implementers) are bounded by resource-gate.ts before each spawn (go/degrade/defer) and serialize their runs through with-test-lock",
+      "writers work in worktrees under this session root (.blackhole/.tmp/wt-*); the orchestrator keeps its cwd at the root because the write guard keys on it"
+    ],
+    "pace": {
+      "stop_pct": 100
+    }
+  },
+  "status_page": {
+    "enabled": true,
+    "reason": "owner 2026-11-29 launch gate: turn on, publish new"
+  },
+  "pr_policy": {
+    "draft": false,
+    "reason": "owner 2026-11-16 (turn 156): open campaign PRs ready for review, never draft; drafts skip per-PR CI (secret-scan, pr-fast-gate) that merge-pr.sh requires"
+  },
+  "personal_memory": {
+    "path": "memory/AGENTS.md",
+    "instruction": "At the start of every task, read memory/AGENTS.md (and the relevant memory/ files) of CorentinLumineau/monorepo; record every new durable fact in memory/ in the same turn (direct commit to main touching only memory/**, no IDs, no live status, no secrets). SSOT is memory/; do not use tools/bots/chef/memory.md."
+  },
+  "usage_budget": {
+    "enabled": true,
+    "rates": {
+      "orchestrator_pct_per_hour": 6,
+      "worker_pct_per_hour": 9,
+      "orchestrator_weekly_pct_per_hour": 0.6,
+      "worker_weekly_pct_per_hour": 0.9
+    },
+    "rates_reason": "2026-11-25 20:20-21:00Z measured: 4 active chains ~42 five-hour pts/h (~9 per worker + ~6 orchestrator). Owner 21:00Z: weekly 80% asap then stop, never hit the 5h limit. | owner 2026-11-23 (t168): recalibrated from the catchup window 11:40-12:55Z pace log: about 22 five-hour points per hour with the orchestrator plus one worker active (defaults 6 + 7 assumed 13). enabled stays false so run mode is unchanged; catchup --floor forces the gate on and reads these rates. | 2026-11-26: weekly rates set from the 2026-11-23 catchup (weekly +1 pt per ~35 min with orchestrator + 1 worker, ~1.5 pt/h) -> orchestrator 0.6, worker 0.9; pace.stop_pct 100 so pace-gate does not stop at 95% before the reset",
+    "weekly": {
+      "target_at_reset": null,
+      "no_new_starts_at": 97,
+      "stop_campaign_at": 99
+    },
+    "pacing_reason": "owner 2026-11-28 ~13:40Z: 'consume asap, but end gracefully just before hitting 100%' -> no new chains at 97%, drain/stop at 99% | owner 2026-11-28 13:35Z run launch: 'reach asap the 100%' -> no reset pacing (target null), workers up to max until weekly 99% no new starts, stop at 100% | owner 2026-11-26 run launch: 'reach 100% weekly at the reset time, not before, clean linear pacing'; launch gate answer '98% at reset' -> target 98 (2-pt guard band for in-flight work), stop 100 | owner 2026-11-26 mid-launch: 'be aware of the 5h limit also, hit 100% 5h at reset time of the weekly' -> five_hour no_spawn 95 / stop 100; each round sizes the 5-hour leg against min(5h reset, weekly reset) by passing the reading with five_hour.resets_at clamped to the weekly reset | owner 2026-11-26 ~11:20Z: 'be sure we are the closest as possible of 100% at 1pm' -> target 100 for this week's reset; remaining workers on opus (memory-bound fan-out)",
+    "five_hour": {
+      "no_spawn_at": 95,
+      "stop_workers_at": 100
+    },
+    "max_workers": 12
+  },
+  "decisions": {
+    "owner_gate": {
+      "pending_label": "needs-owner",
+      "approved_label": "owner-approved"
+    }
+  },
+  "wave_scheduling": {
+    "wip_limit": {
+      "finish_first": true,
+      "reason": "owner 2026-11-29: finish started work before starting new issues; do not grow the number of open PRs or in-progress items; new chains start only when the open campaign PRs are merged or blocked on the owner"
+    },
+    "pr_sizing": {
+      "mode": "milestone",
+      "unit": "one PR per milestone or epic slice (Mercure parity): several issues, one goal",
+      "split_only_when": "the milestone mixes concerns that would be reverted separately",
+      "layered": "stacked PRs",
+      "reason": "owner 2026-11-29: Mercure ships whole-milestone PRs, not per task; fewer, fuller PRs backed by a stronger CI"
+    },
+    "cross_repo_order": {
+      "enabled": true,
+      "repos": [
+        "CorentinLumineau/monorepo",
+        "CorentinLumineau/blackhole"
+      ],
+      "order": "union of each repo current-wave ready set; bug first, Pareto priority desc, effort asc; the repo own order (wave, owner pins) only breaks ties",
+      "slots": "4 workers total, filled from the top of the combined order after finish-first work (open PRs, fix rounds, merges)",
+      "reason": "owner 2026-11-29: every wave follows the prioritization across both repos (supersedes the fixed 2 + 2 split); the 625-entry monorepo user_queue_order is stale, so pins only break ties"
+    },
+    "concurrency": {
+      "cap": 12,
+      "scope": "total workers across all repos of the campaign",
+      "split": "proportional to each repo ready count",
+      "limit": "dependencies cut the waves",
+      "host_guard": "memory floor 2.5 GB before test/build",
+      "ruled": "2026-11-29 (owner: up to 12 workers)"
+    }
+  }
+}

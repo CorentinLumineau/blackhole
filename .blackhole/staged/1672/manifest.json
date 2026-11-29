@@ -1,0 +1,15 @@
+{
+  "issue": 1672,
+  "updated_at": "2026-11-29T10:48:56.138Z",
+  "entries": [
+    {
+      "route": "plan",
+      "produced_by": "planner",
+      "sub_mode": null,
+      "target_kind": "new_file",
+      "target_path": "documentation/plans/plan-launch-gate-print-the-executive-summary-as-chat-text-not-inside-the-askuserquest.md",
+      "staged_path": ".blackhole/staged/1672/plan-launch-gate-print-the-executive-summary-as-chat-text-not-inside-the-askuserquest.md",
+      "declared_at": "2026-11-29T10:48:56.125492Z"
+    }
+  ]
+}

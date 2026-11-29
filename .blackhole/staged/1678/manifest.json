@@ -1,0 +1,15 @@
+{
+  "issue": 1678,
+  "updated_at": "2026-11-29T14:54:59.352Z",
+  "entries": [
+    {
+      "route": "plan",
+      "produced_by": "planner",
+      "sub_mode": null,
+      "target_kind": "new_file",
+      "target_path": "documentation/plans/plan-release-user-friendly-release-notes-like-the-monorepo-changelog.md",
+      "staged_path": ".blackhole/staged/1678/plan-release-user-friendly-release-notes-like-the-monorepo-changelog.md",
+      "declared_at": "2026-11-29T15:00:00Z"
+    }
+  ]
+}

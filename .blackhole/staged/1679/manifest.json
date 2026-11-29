@@ -1,0 +1,15 @@
+{
+  "issue": 1679,
+  "updated_at": "2026-11-29T14:56:00.738Z",
+  "entries": [
+    {
+      "route": "plan",
+      "produced_by": "planner",
+      "sub_mode": null,
+      "target_kind": "new_file",
+      "target_path": "documentation/plans/plan-epic-m1-smarter-grouping-one-plan-per-pr-milestones.md",
+      "staged_path": ".blackhole/staged/1679/plan-epic-m1-smarter-grouping-one-plan-per-pr-milestones.md",
+      "declared_at": "2026-11-29T15:00:00.000000Z"
+    }
+  ]
+}

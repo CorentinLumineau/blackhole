@@ -1,0 +1,15 @@
+{
+  "issue": 1671,
+  "updated_at": "2026-11-29T15:06:18.041Z",
+  "entries": [
+    {
+      "route": "plan",
+      "produced_by": "planner",
+      "sub_mode": null,
+      "target_kind": "new_file",
+      "target_path": "documentation/plans/plan-detect-doc-schema-follow-ups-after-1389-near-variant-columns-row-rendering-stale.md",
+      "staged_path": ".blackhole/staged/1671/plan-detect-doc-schema-follow-ups-after-1389-near-variant-columns-row-rendering-stale.md",
+      "declared_at": "2026-11-29T15:00:00Z"
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "issue": 1357,
+  "updated_at": "2026-11-29T15:00:37.953Z",
+  "entries": [
+    {
+      "route": "plan",
+      "produced_by": "planner",
+      "sub_mode": null,
+      "target_kind": "new_file",
+      "target_path": "documentation/plans/plan-hooks-evaluate-an-os-level-sandbox-read-only-blackhole-for-workers-instead-of-pa.md",
+      "staged_path": ".blackhole/staged/1357/plan-hooks-evaluate-an-os-level-sandbox-read-only-blackhole-for-workers-instead-of-pa.md",
+      "declared_at": "2026-11-29T15:30:00Z"
+    }
+  ]
+}

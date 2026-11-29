@@ -1,0 +1,25 @@
+{
+  "issue": 1392,
+  "updated_at": "2026-11-29T11:07:20.132Z",
+  "entries": [
+    {
+      "route": "analyze",
+      "sub_mode": "analyze",
+      "produced_by": "investigator",
+      "declared_at": "2026-11-29T12:00:00.000Z",
+      "staged_path": ".blackhole/staged/1392/analysis-issue-1392.md",
+      "target_path": "documentation/audits/analysis-issue-1392.md",
+      "target_kind": "new_file",
+      "summary": "Pre-plan analysis for issue #1392: maps the planner's single documentation read (owner-rulings ledger) against the unread corpora (plans, audits, ADR indexes), re-reads ADR-012's deferred read path to show #1392 is narrower than the rejected injection designs, and costs three read-path options (prose slug-grep, index read, deterministic matcher)."
+    },
+    {
+      "route": "plan",
+      "produced_by": "planner",
+      "sub_mode": null,
+      "target_kind": "new_file",
+      "target_path": "documentation/plans/plan-docs-lifecycle-blackhole-writes-the-doc-corpus-but-does-not-read-it-back-as-plan.md",
+      "staged_path": ".blackhole/staged/1392/plan-docs-lifecycle-blackhole-writes-the-doc-corpus-but-does-not-read-it-back-as-plan.md",
+      "declared_at": "2026-11-29T11:20:00Z"
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "issue": 1674,
+  "updated_at": "2026-11-29T14:43:37.161Z",
+  "entries": [
+    {
+      "route": "plan",
+      "produced_by": "planner",
+      "sub_mode": null,
+      "target_kind": "new_file",
+      "target_path": "documentation/plans/plan-keep-awake-identify-reads-out-of-range-pid-as-gone.md",
+      "staged_path": ".blackhole/staged/1674/plan-keep-awake-identify-reads-out-of-range-pid-as-gone.md",
+      "declared_at": "2026-11-29T15:00:00.000000Z"
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "issue": 1244,
+  "updated_at": "2026-11-29T15:02:27.211Z",
+  "entries": [
+    {
+      "route": "plan",
+      "produced_by": "planner",
+      "sub_mode": null,
+      "target_kind": "new_file",
+      "target_path": "documentation/plans/plan-e2e-full-coverage-behaviour-suite-for-the-plugin-theme-of-the-release-after-next.md",
+      "staged_path": ".blackhole/staged/1244/plan-e2e-full-coverage-behaviour-suite-for-the-plugin-theme-of-the-release-after-next.md",
+      "declared_at": "2026-11-29T15:45:00Z"
+    }
+  ]
+}

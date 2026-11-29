@@ -1,0 +1,30 @@
+{
+  "next_id": 2,
+  "decisions": [
+    {
+      "id": "PD-1",
+      "question": "blackhole #1392: how should the planner read the doc corpus back (advisory related: citations and duplicate-plan signal)?",
+      "options": [
+        {
+          "label": "C deterministic matcher script",
+          "consequence": "testable and auditable; reuses concern-slug and doc-index-generate; about 1-2K tokens per plan; highest build cost"
+        },
+        {
+          "label": "A prose slug-grep in planner Step 3",
+          "consequence": "no code; non-deterministic"
+        },
+        {
+          "label": "B full INDEX read",
+          "consequence": "9-29K tokens per plan that grow with the corpus; hits the ADR-012 relevance objection"
+        }
+      ],
+      "recommended": 0,
+      "evidence": "analysis note .blackhole/plans/issue-1392-analysis.md; advisory read in Step 3/4 avoids the ADR-012 Quick-track no-op",
+      "blocks": [
+        1392
+      ],
+      "gate": "design",
+      "created_at": "2026-11-29T10:50:06.187Z"
+    }
+  ]
+}

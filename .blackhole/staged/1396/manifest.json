@@ -1,0 +1,15 @@
+{
+  "issue": 1396,
+  "updated_at": "2026-11-29T14:52:19.816Z",
+  "entries": [
+    {
+      "route": "plan",
+      "produced_by": "planner",
+      "sub_mode": null,
+      "target_kind": "new_file",
+      "target_path": "documentation/plans/plan-docs-lifecycle-different-archive-terminus-directories.md",
+      "staged_path": ".blackhole/staged/1396/plan-docs-lifecycle-different-archive-terminus-directories.md",
+      "declared_at": "2026-11-29T14:52:19Z"
+    }
+  ]
+}

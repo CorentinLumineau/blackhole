@@ -1,0 +1,1136 @@
+{
+  "refreshed_at": "2026-11-29T14:50:58.870Z",
+  "campaign_started_at": "2026-11-29T10:40:50.138Z",
+  "user_queue_order": [],
+  "issues": {
+    "1244": {
+      "title": "e2e: full-coverage behaviour suite for the plugin (theme of the release after next)",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "templates/**"
+      ],
+      "size": null,
+      "labels": [
+        "blackhole/backlog",
+        "ready",
+        "pareto:P4",
+        "kind/coverage"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "notes": "auto-sync ingest",
+      "pareto": {
+        "gain": 5,
+        "effort": 9,
+        "priority": 10
+      }
+    },
+    "1347": {
+      "title": "hooks: unmodelled Bash writers and dangling-symlink Write leaf reach protected state-dir paths",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "templates/**"
+      ],
+      "size": null,
+      "labels": [
+        "plugin-hardening",
+        "blackhole/backlog",
+        "ready",
+        "pareto:P3",
+        "kind/security"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "notes": "auto-sync ingest",
+      "pareto": {
+        "gain": 8,
+        "effort": 5,
+        "priority": 48
+      }
+    },
+    "1357": {
+      "title": "hooks: evaluate an OS-level sandbox (read-only .blackhole for workers) instead of parsing every shell writer",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "templates/**"
+      ],
+      "size": null,
+      "labels": [
+        "plugin-hardening",
+        "blackhole/backlog",
+        "pareto:P4",
+        "kind/security"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "notes": "auto-sync ingest",
+      "pareto": {
+        "gain": 3,
+        "effort": 3,
+        "priority": 24
+      }
+    },
+    "1372": {
+      "title": "campaign: first-class multi-repo campaign (one gate, one shared budget, per-repo merge contract)",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "templates/**"
+      ],
+      "size": null,
+      "labels": [
+        "blackhole/backlog",
+        "pareto:P4",
+        "kind/feature"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "notes": "auto-sync ingest",
+      "pareto": {
+        "gain": 6,
+        "effort": 9,
+        "priority": 12
+      }
+    },
+    "1392": {
+      "title": "docs-lifecycle: Blackhole writes the doc corpus but does not read it back as planning input",
+      "phase": "plan",
+      "status": "in-flight",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "templates/**"
+      ],
+      "size": null,
+      "labels": [
+        "pareto:P3",
+        "kind/feature"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "spawned_at": "2026-11-29T10:46:47Z",
+      "route": {
+        "needs_split": false,
+        "needs_clarification": false,
+        "needs_research": false,
+        "needs_investigation": false,
+        "needs_design": true,
+        "needs_brainstorm": false,
+        "needs_analysis": true,
+        "task_type": "feature",
+        "plan_mode": "full",
+        "security_review_required": false,
+        "docs_impact": true,
+        "ui": false,
+        "confidence": {
+          "split": 85,
+          "design": 65,
+          "plan_mode": 60,
+          "security": 92,
+          "docs": 85,
+          "brainstorm": 80,
+          "analysis": 70,
+          "ui": 95
+        },
+        "computed_at_phase": "handle",
+        "revision": 1,
+        "body_hash": "2e858483770d89ab4777b019ef7b425fb673930e0ea53597bf4b353b7782b28b"
+      },
+      "design_decision": "C: deterministic matcher script (owner 2026-11-29)",
+      "worker": "wf3-planner-1392",
+      "pareto": {
+        "gain": 7,
+        "effort": 4,
+        "priority": 49
+      }
+    },
+    "1396": {
+      "title": "docs-lifecycle: Different archive terminus directories",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "templates/**"
+      ],
+      "size": null,
+      "labels": [
+        "pareto:P3",
+        "kind/bug"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "notes": "auto-sync ingest",
+      "pareto": {
+        "gain": 5,
+        "effort": 2,
+        "priority": 45
+      }
+    },
+    "1397": {
+      "title": "docs-lifecycle: No owner for supersede/deprecate/archive in campaigns",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "templates/**"
+      ],
+      "size": null,
+      "labels": [
+        "pareto:P3",
+        "kind/feature"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "notes": "auto-sync ingest",
+      "pareto": {
+        "gain": 5,
+        "effort": 4,
+        "priority": 35
+      }
+    },
+    "1402": {
+      "title": "docs-lifecycle: No shared machine-readable doc contract (blackhole side)",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "templates/**"
+      ],
+      "size": null,
+      "labels": [
+        "pareto:P4",
+        "kind/refactor"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "notes": "auto-sync ingest",
+      "pareto": {
+        "gain": 6,
+        "effort": 7,
+        "priority": 24
+      }
+    },
+    "1404": {
+      "title": "docs-lifecycle: Status vocabularies diverge and lifecycle states are never transitioned (blackhole side)",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "templates/**"
+      ],
+      "size": null,
+      "labels": [
+        "pareto:P3",
+        "kind/refactor"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "notes": "auto-sync ingest",
+      "pareto": {
+        "gain": 5,
+        "effort": 5,
+        "priority": 30
+      }
+    },
+    "1405": {
+      "title": "docs-lifecycle: Duplicate mechanisms in two shapes (blackhole side)",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "templates/**"
+      ],
+      "size": null,
+      "labels": [
+        "pareto:P4",
+        "kind/refactor"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "notes": "auto-sync ingest",
+      "pareto": {
+        "gain": 3,
+        "effort": 8,
+        "priority": 9
+      }
+    },
+    "1406": {
+      "title": "docs-lifecycle: Contract version drift unmanaged (blackhole side)",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "templates/**"
+      ],
+      "size": null,
+      "labels": [
+        "pareto:P3",
+        "kind/feature"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "notes": "auto-sync ingest",
+      "pareto": {
+        "gain": 4,
+        "effort": 3,
+        "priority": 32
+      }
+    },
+    "1466": {
+      "title": "docs: decide the documented rung 1 transcript glob form (follow-up of #1459 item 4)",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "templates/**"
+      ],
+      "size": null,
+      "labels": [
+        "pareto:P4",
+        "kind/docs"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "notes": "auto-sync ingest",
+      "pareto": {
+        "gain": 2,
+        "effort": 1,
+        "priority": 20
+      }
+    },
+    "1506": {
+      "title": "hooks: trim the Bash write-target guard to the state-dir and worktree-containment core",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "templates/**"
+      ],
+      "size": null,
+      "labels": [
+        "pareto:P4",
+        "kind/refactor"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "notes": "auto-sync ingest",
+      "pareto": {
+        "gain": 5,
+        "effort": 6,
+        "priority": 25
+      }
+    },
+    "1507": {
+      "title": "hooks: re-audit the main-clone git guard and static patterns; drop removal-shape detection from the shell scanner",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "templates/**"
+      ],
+      "size": null,
+      "labels": [
+        "pareto:P4",
+        "kind/refactor"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "notes": "auto-sync ingest",
+      "pareto": {
+        "gain": 3,
+        "effort": 5,
+        "priority": 18
+      }
+    },
+    "1509": {
+      "title": "multi-repo campaign: structured scope input campaign.repos[] (slice 2 of #1372)",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "templates/**"
+      ],
+      "size": null,
+      "labels": [
+        "pareto:P4",
+        "kind/feature"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "notes": "auto-sync ingest",
+      "pareto": {
+        "gain": 5,
+        "effort": 7,
+        "priority": 20
+      }
+    },
+    "1510": {
+      "title": "multi-repo campaign: per-repo Merge row in the launch gate (slice 3 of #1372)",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "templates/**"
+      ],
+      "size": null,
+      "labels": [
+        "pareto:P4",
+        "kind/feature"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "notes": "auto-sync ingest",
+      "pareto": {
+        "gain": 4,
+        "effort": 4,
+        "priority": 28
+      }
+    },
+    "1511": {
+      "title": "multi-repo campaign: per-repo doctor and bootstrap, park a failing repo (slice 4 of #1372)",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "templates/**"
+      ],
+      "size": null,
+      "labels": [
+        "pareto:P4",
+        "kind/feature"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "notes": "auto-sync ingest",
+      "pareto": {
+        "gain": 5,
+        "effort": 6,
+        "priority": 25
+      }
+    },
+    "1512": {
+      "title": "multi-repo campaign: record each repo's state-store kind and refuse a tracked state file behind origin (slice 5 of #1372)",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "templates/**"
+      ],
+      "size": null,
+      "labels": [
+        "pareto:P3",
+        "kind/feature"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "notes": "auto-sync ingest",
+      "pareto": {
+        "gain": 6,
+        "effort": 5,
+        "priority": 36
+      }
+    },
+    "1518": {
+      "title": "[P0][epic] Feature d'audit : créer/importer/améliorer (agent ou workflow dédié)",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "templates/**"
+      ],
+      "size": "l",
+      "labels": [
+        "enhancement",
+        "priority:P0",
+        "blackhole/backlog",
+        "size:l",
+        "pareto:P4",
+        "kind/feature"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "notes": "auto-sync ingest",
+      "pareto": {
+        "gain": 6,
+        "effort": 9,
+        "priority": 12
+      }
+    },
+    "1519": {
+      "title": "feat(forge): migrate the Gitea backend from tea to the gt 2.0 CLI",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "templates/**"
+      ],
+      "size": null,
+      "labels": [
+        "blackhole/backlog",
+        "pareto:P3",
+        "kind/refactor"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "notes": "auto-sync ingest",
+      "pareto": {
+        "gain": 7,
+        "effort": 6,
+        "priority": 35
+      }
+    },
+    "1521": {
+      "title": "feat(roadmap): regenerate a consumer roadmap document from the scores on every run",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "templates/**"
+      ],
+      "size": null,
+      "labels": [
+        "enhancement",
+        "pareto:P4",
+        "kind/feature"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "notes": "auto-sync ingest",
+      "pareto": {
+        "gain": 4,
+        "effort": 5,
+        "priority": 24
+      }
+    },
+    "1522": {
+      "title": "feat(backlog-hygiene): every run closes done/duplicate issues, releases stale own-lane claims and normalises category labels",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "templates/**"
+      ],
+      "size": null,
+      "labels": [
+        "enhancement",
+        "pareto:P3",
+        "kind/feature"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "notes": "auto-sync ingest",
+      "pareto": {
+        "gain": 6,
+        "effort": 6,
+        "priority": 30
+      }
+    },
+    "1534": {
+      "title": "Tester Vercel Board comme tableau de coordination des agents",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "templates/**"
+      ],
+      "size": null,
+      "labels": [
+        "blackhole/backlog",
+        "pareto:P4"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "notes": "auto-sync ingest",
+      "pareto": {
+        "gain": 3,
+        "effort": 6,
+        "priority": 15
+      }
+    },
+    "1535": {
+      "title": "feat(release): zero-token, event-driven release pipeline (ADR-063)",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "templates/**"
+      ],
+      "size": null,
+      "labels": [
+        "priority:P0",
+        "pareto:P3",
+        "kind/feature"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "notes": "auto-sync ingest",
+      "pareto": {
+        "gain": 8,
+        "effort": 5,
+        "priority": 48
+      }
+    },
+    "1626": {
+      "title": "feat(stack): use GitHub native stacked PRs (REST stack API) with feature detection, keep manual stacking as fallback",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "templates/**"
+      ],
+      "size": null,
+      "labels": [
+        "ready",
+        "pareto:P4"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "notes": "auto-sync ingest",
+      "pareto": {
+        "gain": 7,
+        "effort": 8,
+        "priority": 21
+      }
+    },
+    "1628": {
+      "title": "feat(release): move the V-PLUGIN-01 version bump from feature PRs to the release cut",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "templates/**"
+      ],
+      "size": null,
+      "labels": [
+        "ready",
+        "pareto:P3"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "notes": "auto-sync ingest",
+      "pareto": {
+        "gain": 8,
+        "effort": 6,
+        "priority": 40
+      }
+    },
+    "1630": {
+      "title": "feat(forge-sync): mirror the queue DAG to GitHub native issue dependencies and sub-issues",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "templates/**"
+      ],
+      "size": null,
+      "labels": [
+        "ready",
+        "pareto:P4"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "notes": "auto-sync ingest",
+      "pareto": {
+        "gain": 3,
+        "effort": 5,
+        "priority": 18
+      }
+    },
+    "1640": {
+      "title": "Orchestrator config.json edits and git restore of tracked state stay denied from a linked worktree",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "templates/**"
+      ],
+      "size": null,
+      "labels": [
+        "pareto:P4"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "notes": "auto-sync ingest",
+      "pareto": {
+        "gain": 3,
+        "effort": 4,
+        "priority": 21
+      }
+    },
+    "1642": {
+      "title": "hooks: probe whether an in-process teammate's PreToolUse payload cwd follows its own cd (ADR-064 discriminator assumption)",
+      "phase": "done",
+      "status": "merged",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": 1683,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "templates/**"
+      ],
+      "size": null,
+      "labels": [
+        "bug",
+        "ready",
+        "pareto:P3"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "notes": "auto-sync ingest",
+      "pareto": {
+        "gain": 6,
+        "effort": 4,
+        "priority": 42
+      }
+    },
+    "1671": {
+      "title": "detect-doc-schema follow-ups after #1389: near-variant columns, row rendering, stale contract references",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "templates/**"
+      ],
+      "size": null,
+      "labels": [
+        "ready",
+        "pareto:P4"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "notes": "auto-sync ingest",
+      "pareto": {
+        "gain": 3,
+        "effort": 3,
+        "priority": 24
+      }
+    },
+    "1672": {
+      "title": "launch gate: print the executive summary as chat text, not inside the AskUserQuestion preview (unreadable in narrow pane)",
+      "phase": "done",
+      "status": "merged",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": 1673,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "templates/**"
+      ],
+      "size": null,
+      "labels": [
+        "ready",
+        "pareto:P2"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "spawned_at": "2026-11-29T10:46:47Z",
+      "route": {
+        "needs_split": false,
+        "needs_clarification": false,
+        "needs_research": false,
+        "needs_investigation": false,
+        "needs_design": false,
+        "needs_brainstorm": false,
+        "needs_analysis": false,
+        "task_type": "bugfix",
+        "plan_mode": "quick",
+        "security_review_required": false,
+        "docs_impact": true,
+        "ui": false,
+        "confidence": {
+          "split": 90,
+          "design": 85,
+          "plan_mode": 80,
+          "security": 92,
+          "docs": 90,
+          "brainstorm": 95,
+          "analysis": 85,
+          "ui": 80
+        },
+        "computed_at_phase": "handle",
+        "revision": 1,
+        "body_hash": "27cf4cf103ecbcde6d96976f55031e84b2f2ddcfd3eb35e9fdde5c462972f2a4"
+      },
+      "plan_file": ".blackhole/plans/issue-1672.md",
+      "worker": "wf3-implementer-1672",
+      "review_iteration": 1,
+      "pareto": {
+        "gain": 6,
+        "effort": 2,
+        "priority": 54
+      }
+    },
+    "1674": {
+      "title": "keep-awake test: ps rejects the synthetic pid on macOS ('process id too large')",
+      "phase": "done",
+      "status": "merged",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": 1682,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "templates/**"
+      ],
+      "size": null,
+      "labels": [
+        "bug",
+        "ready",
+        "pareto:P3"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "notes": "auto-sync ingest",
+      "pareto": {
+        "gain": 4,
+        "effort": 2,
+        "priority": 36
+      }
+    },
+    "1675": {
+      "title": "release cadence: cut a release every 3 merged PRs instead of 10",
+      "phase": "done",
+      "status": "closed",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": 1676,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "templates/**"
+      ],
+      "size": null,
+      "labels": [
+        "enhancement",
+        "ready",
+        "pareto:P1"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "notes": "auto-sync ingest",
+      "worker": "wf3-router-1675",
+      "pareto": {
+        "gain": 7,
+        "effort": 1,
+        "priority": 70
+      }
+    },
+    "1677": {
+      "title": "docs: ADR-060 summary and decisions INDEX row still say every-20-merged-PR release cadence",
+      "phase": "done",
+      "status": "merged",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": 1676,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "templates/**"
+      ],
+      "size": null,
+      "labels": [
+        "documentation",
+        "ready"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "notes": "auto-sync ingest"
+    },
+    "1678": {
+      "title": "release: user-friendly release notes, like the monorepo changelog",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "templates/**"
+      ],
+      "size": null,
+      "labels": [
+        "enhancement",
+        "pareto:P4"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "notes": "auto-sync ingest",
+      "pareto": {
+        "gain": 3,
+        "effort": 5,
+        "priority": 18
+      }
+    },
+    "1679": {
+      "title": "epic: smarter grouping and epic splitting, one plan per PR (milestones), with a regression-proof CI",
+      "phase": "plan",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "templates/**"
+      ],
+      "size": null,
+      "labels": [
+        "enhancement",
+        "blackhole/backlog",
+        "pareto:P4"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "notes": "WIP-held until open PRs land; next blackhole work after #1676",
+      "design_decision": "approved 2026-11-29: design note .blackhole/plans/issue-1679-design.md, milestones M1-M6, M1 first",
+      "pareto": {
+        "gain": 4,
+        "effort": 9,
+        "priority": 8
+      }
+    },
+    "1680": {
+      "title": "status dashboard: the pending_count drawing is empty when no decision is parked, so the page check fails",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "templates/**"
+      ],
+      "size": null,
+      "labels": [
+        "bug",
+        "blackhole/backlog"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "notes": "auto-sync ingest"
+    },
+    "1681": {
+      "title": "status page: refresh automatically at every turn end (one call, enforced) instead of a manual ~20-call step",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "templates/**"
+      ],
+      "size": null,
+      "labels": [
+        "enhancement",
+        "blackhole/backlog"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "notes": "auto-sync ingest"
+    }
+  }
+}
