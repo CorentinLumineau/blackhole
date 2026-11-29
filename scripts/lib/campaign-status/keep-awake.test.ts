@@ -378,6 +378,18 @@ describe('systemHoldDeps on real processes', () => {
     expect((p as { reason: string }).reason).toStartWith('ps failed: ');
   });
 
+  test('a ps that rejects an out-of-range pid reads as gone, any other stderr stays unknown', () => {
+    const fakePs = (name: string, stderr: string): string => {
+      const script = path.join(campaignDir(), name);
+      fs.writeFileSync(script, `#!/bin/sh\necho '${stderr}' >&2\nexit 1\n`, { mode: 0o755 });
+      return script;
+    };
+    const tooLarge = identifyWith(fakePs('fake-ps-too-large', 'ps: process id too large: 4194311'));
+    expect(tooLarge(2 ** 22 + 7)).toEqual({ state: 'gone' });
+    const other = identifyWith(fakePs('fake-ps-other', 'ps: some other failure'))(process.pid);
+    expect(other).toEqual({ state: 'unknown', reason: 'ps failed: ps: some other failure' });
+  });
+
   test('kill stops the whole process group, not only its leader', () => {
     const pid = systemHoldDeps.spawnDetached(['sh', '-c', 'sleep 30 & sleep 30'], stderrFile());
     pids.push(pid);

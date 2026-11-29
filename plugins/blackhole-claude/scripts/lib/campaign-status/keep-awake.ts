@@ -247,6 +247,8 @@ export function identifyWith(psBin: string): HoldDeps['identify'] {
     });
     if (ps.error) return { state: 'unknown', reason: `ps failed: ${ps.error.message}` };
     if (ps.status === 0) return parsePs(ps.stdout);
+    // macOS `ps` rejects a pid above its own maximum on stderr; an out-of-range pid cannot be a live process.
+    if (/process id too large/i.test(ps.stderr)) return { state: 'gone' };
     // ps exits non-zero with no output when the pid does not exist; anything on stderr is a real failure.
     return ps.stderr.trim() ? { state: 'unknown', reason: `ps failed: ${ps.stderr.trim()}` } : { state: 'gone' };
   };
