@@ -1,7 +1,11 @@
 {
-  "refreshed_at": "2026-11-29T14:54:15.423Z",
+  "refreshed_at": "2026-11-29T16:08:53.829Z",
   "campaign_started_at": "2026-11-29T10:40:50.138Z",
-  "user_queue_order": [],
+  "user_queue_order": [
+    1686,
+    1688,
+    1692
+  ],
   "issues": {
     "1244": {
       "title": "e2e: full-coverage behaviour suite for the plugin (theme of the release after next)",
@@ -27,11 +31,6 @@
       "milestone": null,
       "epic_parent": null,
       "notes": "pass-1: needs_split",
-      "pareto": {
-        "gain": 5,
-        "effort": 9,
-        "priority": 10
-      },
       "route": {
         "needs_split": true,
         "needs_clarification": false,
@@ -58,6 +57,11 @@
         "body_hash": "f015462d087cb01947a0ea4002fcefd943de318c9ded613c97bb7b73a4d5477d",
         "computed_at_phase": "handle",
         "revision": 1
+      },
+      "pareto": {
+        "gain": 5,
+        "effort": 9,
+        "priority": 10
       }
     },
     "1347": {
@@ -85,11 +89,6 @@
       "milestone": null,
       "epic_parent": null,
       "notes": "pass-1: moot_close",
-      "pareto": {
-        "gain": 8,
-        "effort": 5,
-        "priority": 48
-      },
       "route": {
         "needs_split": false,
         "needs_clarification": false,
@@ -116,6 +115,11 @@
         "body_hash": "c49d63bcbb745c2f169577931dddecb6c85881e77a4289dfdea1a8bc5fc4ce09",
         "computed_at_phase": "handle",
         "revision": 1
+      },
+      "pareto": {
+        "gain": 8,
+        "effort": 5,
+        "priority": 48
       }
     },
     "1357": {
@@ -142,11 +146,6 @@
       "milestone": null,
       "epic_parent": null,
       "notes": "pass-1: needs_owner_concept",
-      "pareto": {
-        "gain": 3,
-        "effort": 3,
-        "priority": 24
-      },
       "route": {
         "needs_split": false,
         "needs_clarification": false,
@@ -173,6 +172,11 @@
         "body_hash": "b82d084a473cc325ce77387f9265cb0e1d28b76ab127f48f79003b9dcd2febc4",
         "computed_at_phase": "handle",
         "revision": 1
+      },
+      "pareto": {
+        "gain": 3,
+        "effort": 3,
+        "priority": 24
       }
     },
     "1372": {
@@ -263,8 +267,8 @@
     },
     "1396": {
       "title": "docs-lifecycle: Different archive terminus directories",
-      "phase": "handle",
-      "status": "ready",
+      "phase": "done",
+      "status": "merged",
       "depends_on": [],
       "blocks": [],
       "worktree": null,
@@ -277,6 +281,7 @@
       ],
       "size": null,
       "labels": [
+        "ready",
         "pareto:P3",
         "kind/bug"
       ],
@@ -311,11 +316,6 @@
       "milestone": null,
       "epic_parent": null,
       "notes": "pass-1: needs_owner_concept",
-      "pareto": {
-        "gain": 5,
-        "effort": 4,
-        "priority": 35
-      },
       "route": {
         "needs_split": false,
         "needs_clarification": false,
@@ -342,6 +342,11 @@
         "body_hash": "fc54a38a7ead57045b1da1ba9062aa1ddce9c1e2ec17505c17a9e1cfdeb9b502",
         "computed_at_phase": "handle",
         "revision": 1
+      },
+      "pareto": {
+        "gain": 5,
+        "effort": 4,
+        "priority": 35
       }
     },
     "1402": {
@@ -366,11 +371,6 @@
       "milestone": null,
       "epic_parent": null,
       "notes": "pass-1: needs_owner_concept",
-      "pareto": {
-        "gain": 6,
-        "effort": 7,
-        "priority": 24
-      },
       "route": {
         "needs_split": false,
         "needs_clarification": false,
@@ -397,6 +397,11 @@
         "body_hash": "7fde6d8a4f7b13e99e1678849edb1b5a989724385a51d2513b045b1754c40b31",
         "computed_at_phase": "handle",
         "revision": 1
+      },
+      "pareto": {
+        "gain": 6,
+        "effort": 7,
+        "priority": 24
       }
     },
     "1404": {
@@ -421,11 +426,6 @@
       "milestone": null,
       "epic_parent": null,
       "notes": "pass-1: needs_owner_concept",
-      "pareto": {
-        "gain": 5,
-        "effort": 5,
-        "priority": 30
-      },
       "route": {
         "needs_split": false,
         "needs_clarification": false,
@@ -452,6 +452,11 @@
         "body_hash": "07fffb6edade5f872e6e538626d43a68de327f545c167f6194fd044ceb1889cd",
         "computed_at_phase": "handle",
         "revision": 1
+      },
+      "pareto": {
+        "gain": 5,
+        "effort": 5,
+        "priority": 30
       }
     },
     "1405": {
@@ -476,11 +481,6 @@
       "milestone": null,
       "epic_parent": null,
       "notes": "pass-1: needs_split",
-      "pareto": {
-        "gain": 3,
-        "effort": 8,
-        "priority": 9
-      },
       "route": {
         "needs_split": true,
         "needs_clarification": false,
@@ -507,6 +507,11 @@
         "body_hash": "19baf402c24b929d9f8cba99b10aa80d62fc0f8be323dc2f42a6007e67be7a5f",
         "computed_at_phase": "handle",
         "revision": 1
+      },
+      "pareto": {
+        "gain": 3,
+        "effort": 8,
+        "priority": 9
       }
     },
     "1406": {
@@ -531,11 +536,6 @@
       "milestone": null,
       "epic_parent": null,
       "notes": "pass-1: needs_owner_concept",
-      "pareto": {
-        "gain": 4,
-        "effort": 3,
-        "priority": 32
-      },
       "route": {
         "needs_split": false,
         "needs_clarification": false,
@@ -562,6 +562,11 @@
         "body_hash": "8b75415398efa5c44dcf24168d7648c966e3c66819158dd6ebf6cdb478c6faff",
         "computed_at_phase": "handle",
         "revision": 1
+      },
+      "pareto": {
+        "gain": 4,
+        "effort": 3,
+        "priority": 32
       }
     },
     "1466": {
@@ -586,11 +591,6 @@
       "milestone": null,
       "epic_parent": null,
       "notes": "pass-1: needs_clarification",
-      "pareto": {
-        "gain": 2,
-        "effort": 1,
-        "priority": 20
-      },
       "route": {
         "needs_split": false,
         "needs_clarification": true,
@@ -617,6 +617,11 @@
         "body_hash": "713e7f44d1d926ad7782060ad5eefaa8453b57698be2472aa1e7faa4eae2cc14",
         "computed_at_phase": "handle",
         "revision": 1
+      },
+      "pareto": {
+        "gain": 2,
+        "effort": 1,
+        "priority": 20
       }
     },
     "1506": {
@@ -641,11 +646,6 @@
       "milestone": null,
       "epic_parent": null,
       "notes": "pass-1: moot_close",
-      "pareto": {
-        "gain": 5,
-        "effort": 6,
-        "priority": 25
-      },
       "route": {
         "needs_split": false,
         "needs_clarification": false,
@@ -672,6 +672,11 @@
         "body_hash": "b970214430224b8522a44211a5e58a6fdeffe79f9830f569cdc1862869999beb",
         "computed_at_phase": "handle",
         "revision": 1
+      },
+      "pareto": {
+        "gain": 5,
+        "effort": 6,
+        "priority": 25
       }
     },
     "1507": {
@@ -696,11 +701,6 @@
       "milestone": null,
       "epic_parent": null,
       "notes": "pass-1: moot_close",
-      "pareto": {
-        "gain": 3,
-        "effort": 5,
-        "priority": 18
-      },
       "route": {
         "needs_split": false,
         "needs_clarification": false,
@@ -727,6 +727,11 @@
         "body_hash": "dd886f8b11996379eaa3892b5799e4e2c0ca2b7017291349b45359b9f366e0c3",
         "computed_at_phase": "handle",
         "revision": 1
+      },
+      "pareto": {
+        "gain": 3,
+        "effort": 5,
+        "priority": 18
       }
     },
     "1509": {
@@ -751,11 +756,6 @@
       "milestone": null,
       "epic_parent": null,
       "notes": "pass-1: moot_close",
-      "pareto": {
-        "gain": 5,
-        "effort": 7,
-        "priority": 20
-      },
       "route": {
         "needs_split": false,
         "needs_clarification": false,
@@ -782,6 +782,11 @@
         "body_hash": "1d197450d445489e4685bb5f40bdbf9ed572dbfbf9b4f4c986b9dc7c53591aba",
         "computed_at_phase": "handle",
         "revision": 1
+      },
+      "pareto": {
+        "gain": 5,
+        "effort": 7,
+        "priority": 20
       }
     },
     "1510": {
@@ -806,11 +811,6 @@
       "milestone": null,
       "epic_parent": null,
       "notes": "pass-1: awaiting_dispatch",
-      "pareto": {
-        "gain": 4,
-        "effort": 4,
-        "priority": 28
-      },
       "route": {
         "needs_split": false,
         "needs_clarification": false,
@@ -837,6 +837,11 @@
         "body_hash": "4fe4aa109a14cd8495de1f29c0fd96ee2eb8be5b1ccf5a925d931a6c701243e4",
         "computed_at_phase": "handle",
         "revision": 1
+      },
+      "pareto": {
+        "gain": 4,
+        "effort": 4,
+        "priority": 28
       }
     },
     "1511": {
@@ -861,11 +866,6 @@
       "milestone": null,
       "epic_parent": null,
       "notes": "pass-1: awaiting_dispatch",
-      "pareto": {
-        "gain": 5,
-        "effort": 6,
-        "priority": 25
-      },
       "route": {
         "needs_split": false,
         "needs_clarification": false,
@@ -892,16 +892,21 @@
         "body_hash": "7bf04ba05b4a79abcf1763d785c9fcde257f76ff085acaba69484325a31090a9",
         "computed_at_phase": "handle",
         "revision": 1
+      },
+      "pareto": {
+        "gain": 5,
+        "effort": 6,
+        "priority": 25
       }
     },
     "1512": {
       "title": "multi-repo campaign: record each repo's state-store kind and refuse a tracked state file behind origin (slice 5 of #1372)",
-      "phase": "plan",
-      "status": "ready",
+      "phase": "done",
+      "status": "merged",
       "depends_on": [],
       "blocks": [],
       "worktree": null,
-      "pr": null,
+      "pr": 1691,
       "migration_slot": false,
       "touch_paths": [
         "src/**",
@@ -910,17 +915,13 @@
       ],
       "size": null,
       "labels": [
+        "ready",
         "pareto:P3",
         "kind/feature"
       ],
       "milestone": null,
       "epic_parent": null,
       "notes": "pass-1: awaiting_dispatch",
-      "pareto": {
-        "gain": 6,
-        "effort": 5,
-        "priority": 36
-      },
       "route": {
         "needs_split": false,
         "needs_clarification": false,
@@ -947,6 +948,11 @@
         "body_hash": "9e637a716527f3cd9f0ad976379596f363b319921cd9732b6ae93693f857f0e5",
         "computed_at_phase": "handle",
         "revision": 1
+      },
+      "pareto": {
+        "gain": 6,
+        "effort": 5,
+        "priority": 36
       }
     },
     "1518": {
@@ -1004,11 +1010,6 @@
       "milestone": null,
       "epic_parent": null,
       "notes": "pass-1: needs_owner_concept",
-      "pareto": {
-        "gain": 7,
-        "effort": 6,
-        "priority": 35
-      },
       "route": {
         "needs_split": false,
         "needs_clarification": false,
@@ -1035,6 +1036,11 @@
         "body_hash": "6b37f2d43d638181506bfd27fd699e48ef1624fd99a038c27319a6778e74fa1e",
         "computed_at_phase": "handle",
         "revision": 1
+      },
+      "pareto": {
+        "gain": 7,
+        "effort": 6,
+        "priority": 35
       }
     },
     "1521": {
@@ -1060,11 +1066,6 @@
       "milestone": null,
       "epic_parent": null,
       "notes": "pass-1: moot_close",
-      "pareto": {
-        "gain": 4,
-        "effort": 5,
-        "priority": 24
-      },
       "route": {
         "needs_split": false,
         "needs_clarification": false,
@@ -1091,6 +1092,11 @@
         "body_hash": "739b2ca64713b88be93b7066c5f5a42543c0d6667eed2f4eacb8e4e9e3900c8c",
         "computed_at_phase": "handle",
         "revision": 1
+      },
+      "pareto": {
+        "gain": 4,
+        "effort": 5,
+        "priority": 24
       }
     },
     "1522": {
@@ -1116,11 +1122,6 @@
       "milestone": null,
       "epic_parent": null,
       "notes": "pass-1: needs_owner_concept",
-      "pareto": {
-        "gain": 6,
-        "effort": 6,
-        "priority": 30
-      },
       "route": {
         "needs_split": false,
         "needs_clarification": false,
@@ -1147,6 +1148,11 @@
         "body_hash": "1ead734521cf84e62312e65dee7530af01a5be83b8d2b287e8e5e9118e2e36b9",
         "computed_at_phase": "handle",
         "revision": 1
+      },
+      "pareto": {
+        "gain": 6,
+        "effort": 6,
+        "priority": 30
       }
     },
     "1534": {
@@ -1171,11 +1177,6 @@
       "milestone": null,
       "epic_parent": null,
       "notes": "pass-1: needs_owner_concept",
-      "pareto": {
-        "gain": 3,
-        "effort": 6,
-        "priority": 15
-      },
       "route": {
         "needs_split": false,
         "needs_clarification": false,
@@ -1202,6 +1203,11 @@
         "body_hash": "5712673a616046e5e07e7557738abc713a6ef5227c49bb2f41892ce798f5bfc0",
         "computed_at_phase": "handle",
         "revision": 1
+      },
+      "pareto": {
+        "gain": 3,
+        "effort": 6,
+        "priority": 15
       }
     },
     "1535": {
@@ -1227,11 +1233,6 @@
       "milestone": null,
       "epic_parent": null,
       "notes": "pass-1: needs_split",
-      "pareto": {
-        "gain": 8,
-        "effort": 5,
-        "priority": 48
-      },
       "route": {
         "needs_split": true,
         "needs_clarification": false,
@@ -1258,6 +1259,11 @@
         "body_hash": "d5202325e8e912a97f2edd870f2fd676485c8b85226a3407e3c3f244d16e898a",
         "computed_at_phase": "handle",
         "revision": 1
+      },
+      "pareto": {
+        "gain": 8,
+        "effort": 5,
+        "priority": 48
       }
     },
     "1626": {
@@ -1282,11 +1288,6 @@
       "milestone": null,
       "epic_parent": null,
       "notes": "pass-1: needs_owner_concept",
-      "pareto": {
-        "gain": 7,
-        "effort": 8,
-        "priority": 21
-      },
       "route": {
         "needs_split": false,
         "needs_clarification": false,
@@ -1313,6 +1314,11 @@
         "body_hash": "17c26b51cf81504827f12e5e49e202d80d534ea36eb8da75c729f705855b41f7",
         "computed_at_phase": "handle",
         "revision": 1
+      },
+      "pareto": {
+        "gain": 7,
+        "effort": 8,
+        "priority": 21
       }
     },
     "1628": {
@@ -1337,11 +1343,6 @@
       "milestone": null,
       "epic_parent": null,
       "notes": "pass-1: needs_owner_concept",
-      "pareto": {
-        "gain": 8,
-        "effort": 6,
-        "priority": 40
-      },
       "route": {
         "needs_split": false,
         "needs_clarification": false,
@@ -1368,6 +1369,11 @@
         "body_hash": "6cc5c2eba8f7087f7fa90ba7cb36451b6303b05471b41a9ad692b5c1e3b583f0",
         "computed_at_phase": "handle",
         "revision": 1
+      },
+      "pareto": {
+        "gain": 8,
+        "effort": 6,
+        "priority": 40
       }
     },
     "1630": {
@@ -1392,11 +1398,6 @@
       "milestone": null,
       "epic_parent": null,
       "notes": "pass-1: needs_owner_concept",
-      "pareto": {
-        "gain": 3,
-        "effort": 5,
-        "priority": 18
-      },
       "route": {
         "needs_split": false,
         "needs_clarification": false,
@@ -1423,6 +1424,11 @@
         "body_hash": "a500f66704b9d31c7cebb007123046231b1fd883a764bdbb4a41d780b2f48083",
         "computed_at_phase": "handle",
         "revision": 1
+      },
+      "pareto": {
+        "gain": 3,
+        "effort": 5,
+        "priority": 18
       }
     },
     "1640": {
@@ -1446,11 +1452,6 @@
       "milestone": null,
       "epic_parent": null,
       "notes": "pass-1: needs_owner_concept",
-      "pareto": {
-        "gain": 3,
-        "effort": 4,
-        "priority": 21
-      },
       "route": {
         "needs_split": false,
         "needs_clarification": false,
@@ -1477,6 +1478,11 @@
         "body_hash": "c28c71d45249509afc6bbbc341a8bf776a3b6e2abe1a392ede13da21f903de47",
         "computed_at_phase": "handle",
         "revision": 1
+      },
+      "pareto": {
+        "gain": 3,
+        "effort": 4,
+        "priority": 21
       }
     },
     "1642": {
@@ -1510,12 +1516,12 @@
     },
     "1671": {
       "title": "detect-doc-schema follow-ups after #1389: near-variant columns, row rendering, stale contract references",
-      "phase": "plan",
-      "status": "ready",
+      "phase": "done",
+      "status": "merged",
       "depends_on": [],
       "blocks": [],
       "worktree": null,
-      "pr": null,
+      "pr": 1690,
       "migration_slot": false,
       "touch_paths": [
         "src/**",
@@ -1530,11 +1536,6 @@
       "milestone": null,
       "epic_parent": null,
       "notes": "pass-1: awaiting_dispatch",
-      "pareto": {
-        "gain": 3,
-        "effort": 3,
-        "priority": 24
-      },
       "route": {
         "needs_split": false,
         "needs_clarification": false,
@@ -1561,6 +1562,11 @@
         "body_hash": "77605007d57de94e02e4cfed6da52b89b44714e8b36b68b488c2f01bebbb47e8",
         "computed_at_phase": "handle",
         "revision": 1
+      },
+      "pareto": {
+        "gain": 3,
+        "effort": 3,
+        "priority": 24
       }
     },
     "1672": {
@@ -1705,12 +1711,12 @@
     },
     "1678": {
       "title": "release: user-friendly release notes, like the monorepo changelog",
-      "phase": "handle",
-      "status": "ready",
+      "phase": "done",
+      "status": "merged",
       "depends_on": [],
       "blocks": [],
       "worktree": null,
-      "pr": null,
+      "pr": 1687,
       "migration_slot": false,
       "touch_paths": [
         "src/**",
@@ -1720,6 +1726,7 @@
       "size": null,
       "labels": [
         "enhancement",
+        "ready",
         "pareto:P4"
       ],
       "milestone": null,
@@ -1768,7 +1775,7 @@
       "depends_on": [],
       "blocks": [],
       "worktree": null,
-      "pr": null,
+      "pr": 1685,
       "migration_slot": false,
       "touch_paths": [
         "src/**",
@@ -1802,6 +1809,70 @@
       "labels": [
         "enhancement",
         "blackhole/backlog"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "notes": "auto-sync ingest"
+    },
+    "1686": {
+      "title": "release: correct stale Haiku wording in release-cadence.yml (owner-gated workflow edit)",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "templates/**"
+      ],
+      "size": null,
+      "labels": [],
+      "milestone": null,
+      "epic_parent": null,
+      "notes": "auto-sync ingest"
+    },
+    "1688": {
+      "title": "route flags must be binding at dispatch: design/brainstorm need owner concept approval, research/investigate run first, no waivable V-AUTO-03",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "templates/**"
+      ],
+      "size": null,
+      "labels": [
+        "bug"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "notes": "auto-sync ingest"
+    },
+    "1692": {
+      "title": "V-SEC-01: reject a dash-leading branch or remote before git fetch in stack-repair.ts and merge-base-guard.ts",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "templates/**"
+      ],
+      "size": null,
+      "labels": [
+        "bug"
       ],
       "milestone": null,
       "epic_parent": null,
