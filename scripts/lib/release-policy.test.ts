@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { AGENTS_BUILD_ROOT, CODEX_TARGET_DIRS, COMMITTED_TARGET_TREES } from './build/paths.ts';
 import {
+  RELEASE_THRESHOLD,
   SHIPPED_PATHS,
   decideCut,
   matchesPathRule,
@@ -102,8 +103,8 @@ describe('decideCut', () => {
   });
 
   test('the batch class cuts at the threshold and not one PR below', () => {
-    expect(decide({ commits: batchOf(10) })).toMatchObject({ class: 'batch', cut: true, pending: 10 });
-    expect(decide({ commits: batchOf(9) })).toMatchObject({ class: 'none', cut: false, pending: 9 });
+    expect(decide({ commits: batchOf(RELEASE_THRESHOLD) })).toMatchObject({ class: 'batch', cut: true, pending: RELEASE_THRESHOLD });
+    expect(decide({ commits: batchOf(RELEASE_THRESHOLD - 1) })).toMatchObject({ class: 'none', cut: false, pending: RELEASE_THRESHOLD - 1 });
   });
 
   test('the age flush cuts one old PR, and waits when the oldest is young', () => {
