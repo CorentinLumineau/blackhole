@@ -235,4 +235,35 @@ describe('validateAiNotes output scan', () => {
       validateAiNotes('v0.39.0', doc('v0.39.0', ['#### Releases', '', 'Just prose with no bullets, long enough to pass the floor on its own.'])),
     ).toBeNull();
   });
+
+  test('allow-list: rejects markup GitHub renders that no identifier check would catch', () => {
+    const t = '- **Readable notes.** ';
+    const bad = [
+      t + 'Each release now says <b>what</b> changed for you and why it helps.',
+      t + 'Read [the details](somewhere) for what changed for you and why.',
+      '- **Readable notes.** ![chart](pic) shows what changed for you and why it helps.',
+      t + 'See <https://example.org> for what changed for you and why it helps.',
+      t + 'Thanks @someone for the change that helps you and every other user.',
+      '| a | b |',
+      '> Quoted advice that changes nothing for you but still renders as a quote.',
+      '```',
+      '- **Readable *notes*.** Each release now explains what changed for you and why.',
+      t + 'Each release now explains what changed for you at www.example.com today.',
+      t + 'Each release now explains what changed for you and why it_helps a lot.',
+      '- Plain bullet with no bold title at all, long enough to pass the floor.',
+    ];
+    for (const line of bad) {
+      expect(validateAiNotes('v0.39.0', doc('v0.39.0', ['#### Releases', '', line]))).toBeNull();
+    }
+    expect(validateAiNotes('v0.39.0', doc('v0.39.0', ['#### Releases & more!', '', good[2]]))).toBeNull();
+  });
+
+  test('allow-list: accepts a French sentence with accents and allowed punctuation', () => {
+    const fr = [
+      '#### Qualité & sécurité',
+      '',
+      '- **Notes plus claires.** Chaque version explique ce qui change pour vous : l’essentiel, en 3 phrases (50 % plus court) - sans jargon !',
+    ];
+    expect(validateAiNotes('v0.39.0', doc('v0.39.0', fr))).toContain('Notes plus claires.');
+  });
 });

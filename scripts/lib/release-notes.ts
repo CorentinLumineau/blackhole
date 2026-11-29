@@ -54,6 +54,22 @@ export function hasJargon(text: string): boolean {
   return JARGON.some((re) => re.test(text));
 }
 
+// Allow-list for AI-written notes: a line is a group heading or a bold-title bullet built only
+// from letters (any script), digits, spaces and a few punctuation marks. Anything else (HTML,
+// links, images, mentions, tables, quotes, fences, emphasis, underscores) is rejected, so no
+// markup GitHub renders can ride along.
+const TEXT = String.raw`[\p{L}\p{N} .,;:'’()\-–!?%€]`;
+const HEADING_LINE = /^#### [\p{L}\p{N}][\p{L}\p{N} &,-]*$/u;
+const BULLET_LINE = new RegExp(String.raw`^- \*\*${TEXT}+\*\* [\p{L}\p{N}]${TEXT}*$`, 'u');
+// A dot glued to a letter is a file name or bare domain (www.example.com autolinks on GitHub).
+const GLUED_DOT = /\p{L}\.\p{L}/u;
+
+/** True when the line is an allowed group heading or bold-title bullet of a public notes body. */
+export function isAllowedPublicLine(line: string): boolean {
+  if (hasJargon(line) || GLUED_DOT.test(line)) return false;
+  return HEADING_LINE.test(line) || BULLET_LINE.test(line);
+}
+
 /** Lines of a notes body (between the What's new heading and the rule) that carry jargon. */
 export function scanPublicLines(body: string): string[] {
   return body.split('\n').filter((line) => hasJargon(line));

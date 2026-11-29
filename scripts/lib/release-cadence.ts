@@ -3,7 +3,7 @@
 import {
   publicEntries,
   renderGroupedBullets,
-  scanPublicLines,
+  isAllowedPublicLine,
 } from './release-notes.ts';
 
 export const CADENCE_THRESHOLD = 10;
@@ -298,8 +298,6 @@ function stripWrappingFence(text: string): string {
   return fenced ? fenced[1].trim() : trimmed;
 }
 
-const BOLD_TITLE_BULLET = /^- \*\*[^*\n]+\*\* \S/;
-
 /**
  * The whole document is checked, not a window of it: the fixed heading, the What's-new heading,
  * a body of group headings and bold-title bullets, and the scripted footer as the exact ending.
@@ -314,8 +312,7 @@ function publicBodyIsWellFormed(notes: string, tag: string): boolean {
   const lines = body.split('\n').filter((l) => l.trim() !== '');
   const bullets = lines.filter((l) => l.startsWith('- '));
   if (!lines.some((l) => l.startsWith('#### ')) || bullets.length === 0) return false;
-  if (!lines.every((l) => l.startsWith('#### ') || BOLD_TITLE_BULLET.test(l))) return false;
-  return scanPublicLines(body).length === 0;
+  return lines.every(isAllowedPublicLine);
 }
 
 export function validateAiNotes(tag: string, raw: string): string | null {
