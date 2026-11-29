@@ -8,6 +8,7 @@ import type { ForgeType } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { AGENT_NAMES } from './lib/build/facts.ts';
 import { readPrSizing, resolveEffectiveMode } from './lib/pr-sizing.ts';
+import { checkStateWrite } from './lib/repo-state-kind.ts';
 
 const DEFAULT_CONFIG_PATH = '.blackhole/config.json';
 
@@ -242,6 +243,20 @@ function checkConfigValid(configPath: string): DoctorCheck {
   return { id: 'D-CONFIG-02', severity: 'BLOCK', ok: true };
 }
 
+/** WARN row for the state kind of the campaign repo (blackhole-state.md § State kind per repo):
+ * `tracked` or `local`, or the refusal `checkStateWrite` would give. Null outside a git work tree. */
+export function checkStateKind(repoRoot: string, config: Record<string, unknown>): DoctorCheck | null {
+  const inside = spawnSync('git', ['rev-parse', '--is-inside-work-tree'], { cwd: repoRoot, encoding: 'utf-8' });
+  if (inside.status !== 0) return null;
+  const result = checkStateWrite({
+    repo: config.repo as string,
+    path: repoRoot,
+    targetBranch: config.target_branch as string,
+  });
+  if (result.ok) return { id: 'state-kind', severity: 'WARN', ok: true, detail: result.kind };
+  return { id: 'state-kind', severity: 'WARN', ok: false, detail: result.message };
+}
+
 function checkForgeResolution(
   repoRoot: string,
   config: Record<string, unknown>,
@@ -319,6 +334,8 @@ export function runDoctorChecks(repoRoot: string = process.cwd()): DoctorCheck[]
       if (shouldRunGhAuth(config) && checks[checks.length - 1].ok) {
         checks.push(runGhAuth(repoRoot, config));
       }
+      const stateKind = checkStateKind(repoRoot, config);
+      if (stateKind) checks.push(stateKind);
     }
   }
 

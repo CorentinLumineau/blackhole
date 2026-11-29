@@ -9,6 +9,7 @@ import {
   checkPrSizing,
   checkPluginVersionDrift,
   checkStaleGlobalSkill,
+  checkStateKind,
   exitCodeFromChecks,
   isBlackholeCheckout,
   checkoutSkipNote,
@@ -17,6 +18,7 @@ import {
   validateConfigJson,
   type DoctorCheck,
 } from './doctor';
+import { runGit } from './lib/test-fixtures';
 
 const validConfig = JSON.stringify({
   repo: 'owner/repo',
@@ -350,5 +352,63 @@ describe('checkPrSizing (D-PRSIZING-01)', () => {
     expect(check.ok).toBe(false);
     expect(check.detail).toContain('wave_scheduling.pr_sizing.max_loc');
     expect(exitCodeFromChecks([check])).toBe(0);
+  });
+});
+
+describe('checkStateKind', () => {
+  const config = { repo: 'o/r', target_branch: 'main', forge: 'github' };
+  const commitAll = (repo: string, message: string) => {
+    runGit(repo, ['add', '-A']);
+    runGit(repo, ['commit', '--quiet', '-m', message]);
+  };
+  const withClones = (fn: (a: string, b: string) => void) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-state-kind-'));
+    const remote = path.join(dir, 'remote.git');
+    runGit(dir, ['init', '--quiet', '--bare', '-b', 'main', remote]);
+    const clone = (name: string) => {
+      const repo = path.join(dir, name);
+      runGit(dir, ['clone', '--quiet', remote, repo]);
+      runGit(repo, ['config', 'user.email', 't@example.com']);
+      runGit(repo, ['config', 'user.name', 'T']);
+      return repo;
+    };
+    const a = clone('a');
+    fs.mkdirSync(path.join(a, '.blackhole'));
+    fs.writeFileSync(path.join(a, '.blackhole', 'queue.json'), '{}\n');
+    commitAll(a, 'init');
+    runGit(a, ['push', '--quiet', 'origin', 'main']);
+    const b = clone('b');
+    try {
+      fn(a, b);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  test('a tracked repo behind origin warns, naming repo and branch', () => {
+    withClones((a, b) => {
+      fs.writeFileSync(path.join(b, '.blackhole', 'queue.json'), '{"v":2}\n');
+      commitAll(b, 'state');
+      runGit(b, ['push', '--quiet', 'origin', 'main']);
+      const check = checkStateKind(a, config);
+      expect(check).toMatchObject({ id: 'state-kind', severity: 'WARN', ok: false });
+      expect(check?.detail).toContain('o/r');
+      expect(check?.detail).toContain('origin/main');
+      expect(exitCodeFromChecks([check as DoctorCheck])).toBe(0);
+    });
+  });
+
+  test('a tracked repo level with origin reports its kind', () => {
+    withClones((a) => {
+      expect(checkStateKind(a, config)).toEqual({ id: 'state-kind', severity: 'WARN', ok: true, detail: 'tracked' });
+    });
+  });
+
+  test('a local repo reports local; a directory without git adds no row', () => {
+    const local = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-state-local-'));
+    runGit(local, ['init', '--quiet', '-b', 'main']);
+    expect(checkStateKind(local, config)).toEqual({ id: 'state-kind', severity: 'WARN', ok: true, detail: 'local' });
+    const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-state-nogit-'));
+    expect(checkStateKind(bare, config)).toBeNull();
   });
 });

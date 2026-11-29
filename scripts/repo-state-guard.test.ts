@@ -1,0 +1,92 @@
+import { describe, expect, test } from 'bun:test';
+import * as fs from 'fs';
+import * as path from 'path';
+import { spawnSync } from 'child_process';
+import { runGit, withTempDir } from './lib/test-fixtures.ts';
+
+const CLI = path.resolve(import.meta.dir, 'repo-state-guard.ts');
+const run = (args: string[], cwd?: string) => spawnSync('bun', ['run', CLI, ...args], { encoding: 'utf-8', cwd });
+
+const commitAll = (repo: string, message: string) => {
+  runGit(repo, ['add', '-A']);
+  runGit(repo, ['commit', '--quiet', '-m', message]);
+};
+
+describe('repo-state-guard CLI', () => {
+  test('refuses a tracked repo behind origin with exit 1 and names repo and branch', () => {
+    withTempDir('repo-state-guard-', (dir) => {
+      const remote = path.join(dir, 'remote.git');
+      runGit(dir, ['init', '--quiet', '--bare', '-b', 'main', remote]);
+      const clone = (name: string) => {
+        const repo = path.join(dir, name);
+        runGit(dir, ['clone', '--quiet', remote, repo]);
+        runGit(repo, ['config', 'user.email', 't@example.com']);
+        runGit(repo, ['config', 'user.name', 'T']);
+        return repo;
+      };
+      const a = clone('a');
+      fs.mkdirSync(path.join(a, '.blackhole'));
+      fs.writeFileSync(path.join(a, '.blackhole/queue.json'), '{}\n');
+      fs.writeFileSync(path.join(a, '.blackhole/config.json'), JSON.stringify({ repo: 'o/r', target_branch: 'main', forge: 'github' }));
+      commitAll(a, 'init');
+      runGit(a, ['push', '--quiet', 'origin', 'main']);
+      const b = clone('b');
+      fs.writeFileSync(path.join(b, '.blackhole/queue.json'), '{"v":2}\n');
+      commitAll(b, 'state');
+      runGit(b, ['push', '--quiet', 'origin', 'main']);
+
+      const result = run(['check', '--repo', 'o/r', '--path', a, '--target-branch', 'main']);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('Refusing to write tracked .blackhole state in o/r');
+
+      // No flags at all: cwd and the repo and branch come from .blackhole/config.json.
+      const defaulted = run(['check'], a);
+      expect(defaulted.status).toBe(1);
+      expect(defaulted.stderr).toContain('Refusing to write tracked .blackhole state in o/r');
+      expect(defaulted.stderr).toContain('origin/main');
+    });
+  });
+
+  test('a local repo is writable with exit 0', () => {
+    withTempDir('repo-state-guard-local-', (dir) => {
+      runGit(dir, ['init', '--quiet', '-b', 'main']);
+      const result = run(['check', '--repo', 'o/r', '--path', dir, '--target-branch', 'main']);
+      expect(result.status).toBe(0);
+      expect(result.stdout.trim()).toBe('State: o/r local, writable.');
+    });
+  });
+
+  test('no resolvable repo, an unknown flag or a bad --kind exits 2 with usage', () => {
+    withTempDir('repo-state-guard-usage-', (dir) => {
+      for (const args of [
+        ['check', '--path', dir, '--target-branch', 'main'],
+        ['check', '--repo', 'o/r', '--path', dir],
+        ['check', '--repo', 'o/r', '--path', dir, '--target-branch', 'main', '--bogus', 'x'],
+        ['check', '--repo', 'o/r', '--path', dir, '--target-branch', 'main', '--kind', 'weird'],
+      ]) {
+        const result = run(args);
+        expect(result.status).toBe(2);
+        expect(result.stderr).toContain('Usage: bun run scripts/repo-state-guard.ts check');
+      }
+    });
+  });
+
+  test('a valueless flag exits 2 even when config.json could supply the value', () => {
+    withTempDir('repo-state-guard-valueless-', (dir) => {
+      runGit(dir, ['init', '--quiet', '-b', 'main']);
+      fs.mkdirSync(path.join(dir, '.blackhole'));
+      fs.writeFileSync(path.join(dir, '.blackhole/config.json'), JSON.stringify({ repo: 'o/r', target_branch: 'main' }));
+      for (const args of [
+        ['check', '--repo', '--path', dir, '--target-branch', 'main'],
+        ['check', '--target-branch', '--path', dir, '--repo', 'o/r'],
+        ['check', '--path', dir, '--kind'],
+      ]) {
+        const result = run(args);
+        expect(result.status).toBe(2);
+        expect(result.stderr).toContain('Usage: bun run scripts/repo-state-guard.ts check');
+      }
+      // Control: the same config with no flags is accepted, so exit 2 above is the valueless flag.
+      expect(run(['check', '--path', dir]).status).toBe(0);
+    });
+  });
+});
