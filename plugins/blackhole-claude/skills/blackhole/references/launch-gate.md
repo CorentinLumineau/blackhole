@@ -141,7 +141,7 @@ Kaizen and staging (and Pacing in a catchup) are always adjustable, and so is St
 page: a full gate is 2 cards, or 1 card when the Status page row reads `none on this host`.
 Print the summary (the CLI output, unedited) as chat text in the body of the answer immediately before the cards, then
 send the cards the `--json` output returns; every option carries its own description. Each question stands alone (it names
-the row and its current value), and each question's first option carries the compact `preview` the CLI returns (that row's
+the row and its consequence), and each question's first option carries the compact `preview` the CLI returns (that row's
 label and current value), never the whole table, warnings or target. Do not strip or widen it. Accept keeps the
 row as shown. Adjust opens only that row's form steps, never the whole form:
 
