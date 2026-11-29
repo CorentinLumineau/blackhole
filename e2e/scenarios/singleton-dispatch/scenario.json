@@ -1,0 +1,12 @@
+{
+  "id": "singleton-dispatch",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [
+    { "run": "forge-sync" },
+    { "run": "pareto-order", "args": ["--limit", "2"] },
+    { "forge_event": "open-pr", "issue": 11, "branch": "blackhole/issue-11", "body": "Closes #11" },
+    { "forge_event": "open-pr", "issue": 12, "branch": "blackhole/issue-12", "body": "Closes #12" },
+    { "run": "forge-sync" }
+  ]
+}

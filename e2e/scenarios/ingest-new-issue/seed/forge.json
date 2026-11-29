@@ -1,0 +1,7 @@
+{
+  "repo": "acme/widgets",
+  "issues": [
+    { "number": 7, "title": "Add retry to the sync job", "body": "Retry a failed sync once.\n\nPareto: gain=6 effort=3 priority=48", "labels": ["enhancement"] }
+  ],
+  "prs": []
+}

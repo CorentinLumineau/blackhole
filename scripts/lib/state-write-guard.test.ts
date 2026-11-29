@@ -762,3 +762,20 @@ describe('installStateFile — archive snapshot retention', () => {
     }
   });
 });
+
+describe('installStateFile with grouping fields', () => {
+  test('a queue entry carrying group_id, group_lead, group_members and milestone_plan_id installs', () => {
+    const dir = makeTempDir('install-group-fields-');
+    try {
+      const livePath = path.join(dir, 'queue.json');
+      const archiveDir = path.join(dir, 'archive');
+      fs.writeFileSync(livePath, JSON.stringify({ issues: { '11': { status: 'ready', phase: 'handle' } } }));
+      const entry = { status: 'ready', phase: 'handle', group_id: 'epic-10', group_lead: 11, group_members: [11, 12], milestone_plan_id: 'plan-10-m1' };
+      const content = JSON.stringify({ issues: { '11': entry } });
+      expect(installStateFile({ livePath, archiveDir, content, entityKey: 'issues' })).toEqual({ ok: true });
+      expect(JSON.parse(fs.readFileSync(livePath, 'utf-8')).issues['11']).toEqual(entry);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

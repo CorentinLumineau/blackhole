@@ -84,6 +84,10 @@ must be a positive issue number.
 | `epic_parent` | number \| null | Child issues link to parent epic |
 | `route` | object \| absent | Optional (ADR-004); absent == today's behavior (`plan_mode: full`). See `### \`route\` object` subsection |
 | `rulings_checked_at` | number \| absent | Optional (issue #422); absent ≡ `0`. The rulings ledger (`documentation/reference/product-principles.md`) frontmatter `rulings_revision` this issue was last validated against — monotonic, never decremented, written only by the orchestrator (single-writer, `blackhole-state.md`) in the same atomic write as the phase transition it accompanies. Set from a planner return whose `ruling_conflicts: []` (`worker-schemas.md` § Rulings ledger (read-input)). Staleness predicate `stale(I)`, the single definition every consumption site cites (`orchestrator.md` § Ruling Re-Check Gate, `orchestrator-runtime.md` § Triage): `stale(I) ≡ ledgerPresent AND docs_governance.enabled AND docs_governance.companion_files AND (I.rulings_checked_at ?? 0) < ledger.rulings_revision` — absent ledger or either config flag `false` means the predicate never fires, byte-identical to today's behavior |
+| `group_id` | string \| absent | Optional; names the group of issues that ship in one pull request (`wave_scheduling.pr_sizing`, `config-template.md`). Written by the grouping engine; not written in this release, so absent is today's one-issue-one-PR behaviour |
+| `group_lead` | number \| absent | Optional; the member issue whose branch and PR carry the group. Written by the grouping engine; not written in this release |
+| `group_members` | number[] \| absent | Optional; every issue number of the group, the lead included. Written by the grouping engine; not written in this release |
+| `milestone_plan_id` | string \| absent | Optional; the id of the plan whose milestone this issue's PR delivers. Written by the grouping engine; not written in this release |
 
 ### Legacy values
 
@@ -382,6 +386,9 @@ Waves respect both dependency order and touch_paths conflict deferral. An issue 
 Take up to `parallel_max` (default 4 from config) from the **current wave's** ready set, ordered by
 owner pins from `user_queue_order`, then the Step 4 order (stored Pareto priority desc, effort asc,
 oldest issue first). Spawn workers in **one orchestrator turn**.
+
+This step describes `wave_scheduling.pr_sizing.mode: issue` behaviour. When the grouping engine is active,
+it replaces "take up to `parallel_max` issues" with groups; the effective mode is printed by `bun run scripts/doctor.ts`.
 
 ### Step 6 — Persist
 
