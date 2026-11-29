@@ -1,7 +1,7 @@
 // Pure release-cadence helpers (ADR-003): threshold, gate, semver, notes, AI validation.
 // Side-effecting cut/prepare live in scripts/release-cadence.ts.
 
-export const CADENCE_THRESHOLD = 3;
+export const CADENCE_THRESHOLD = 10;
 
 /** Pinned Claude Code model alias for optional Haiku notes. */
 export const HAIKU_MODEL_ALIAS = 'haiku';

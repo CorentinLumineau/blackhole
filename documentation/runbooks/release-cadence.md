@@ -1,6 +1,6 @@
 ---
 type: runbook
-summary: "Day-2 operations for the every-3-merged-PR release cadence: owner kill switch, optional Haiku notes, force cuts, and failure recovery"
+summary: "Day-2 operations for the every-10-merged-PR release cadence: owner kill switch, optional Haiku notes, force cuts, and failure recovery"
 status: current
 review_trigger: "on release workflow, release-cadence, or release script change"
 created: 2026-11-18
@@ -9,7 +9,7 @@ last_updated: 2026-11-26
 
 # Release cadence
 
-Automated every-**3**-merged-PR release cut for this repository. The threshold is the single
+Automated every-**10**-merged-PR release cut for this repository. The threshold is the single
 exported constant `CADENCE_THRESHOLD` in `scripts/lib/release-cadence.ts` — do not copy the
 number into the workflow.
 
@@ -75,7 +75,7 @@ from this repository only), the 2-hourly cron backstop, or a forced dispatch:
 1. Skip if `github.sha` is no longer `origin/main` (queued run went stale).
 2. Skip unless the newest completed, non-cancelled, non-skipped Verify run on `main` is green and an
    ancestor of the tip (ADR-063 M2). A listing failure skips: it never cuts on a guess.
-3. Count merged PRs into `main` since the latest `v*` tag. Cut one batch of 3 even if `N>3`
+3. Count merged PRs into `main` since the latest `v*` tag. Cut one batch of 10 even if `N>10`
    (oldest first). Semver from conventional titles: `feat` = minor, else patch,
    `BREAKING CHANGE:` / `type!:` = major.
 4. Write `.github/releases/vX.Y.Z.md`, bump `package.json`, `bun run build` so all 7
@@ -84,7 +84,7 @@ from this repository only), the 2-hourly cron backstop, or a forced dispatch:
    which publishes the GitHub Release from the notes file. A tag pushed with `GITHUB_TOKEN`
    starts no `push: tags` run by itself, so this call is what publishes a cadence release.
 
-`N<3` is a no-op unless `workflow_dispatch` `force: true`, with one exception: the **early cut**.
+`N<10` is a no-op unless `workflow_dispatch` `force: true`, with one exception: the **early cut**.
 When `package.json` is strictly above the latest `v*` tag (an unreleased PR bumped it, as
 V-PLUGIN-01 / ADR-030 require for a hook change) and at least one PR is pending, the cut fires
 below the threshold and tags `v<package.json version>`, or the classified version when the
@@ -111,7 +111,7 @@ bun run release push vX.Y.Z
 
 ## Emergency `--force`
 
-When `N < 3` but a maintainer must cut immediately:
+When `N < 10` but a maintainer must cut immediately:
 
 ```bash
 gh workflow run release-cadence.yml --ref main -f force=true
@@ -141,7 +141,7 @@ Follow-up issues must include `Pareto: gain=G effort=E priority=N` (Priority = G
 | `bun run release-cadence --json` | Machine-readable dry-run |
 | `bun run release-cadence --prepare` | Write artifacts only (no tag/push) |
 | `bun run release-cadence --cut` | Full CI cut path |
-| `bun run release-cadence --cut --force` | Cut below the 3-PR threshold |
+| `bun run release-cadence --cut --force` | Cut below the 10-PR threshold |
 | `bun run release-policy [--json] [--force] [--verified-sha <sha>]` | Offline ADR-063 decision from first-parent git history (`--verified-sha` is the newest green main run, asserted green by the caller and not checked by the CLI; without it only `--force` cuts): class (`immediate`, `batch`, `age`, `cooldown`, `force`, `none`), reason, pending count, next version. Not yet wired to the cut |
 
 A `package.json` already above the latest tag cuts early at that version without `--force`.

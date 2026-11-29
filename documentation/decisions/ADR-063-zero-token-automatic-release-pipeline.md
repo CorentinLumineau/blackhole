@@ -237,7 +237,7 @@ change a mechanism above.
 | `VERIFY_WORKFLOW` | `Verify` (`verify.yml`) | `main-verify` (trust mode; the repo's main-push CI workflow if `CI_MODE=gate`) |
 | `SHIPPED_PATHS` | the three distribution roots under `plugins/` (`scripts/lib/build/paths.ts:13,23,45`) plus the root trees the Codex catalog sources (`skills/`, `agents/`, `rules/`, `references/`, `templates/`, `codex-skills/`, `codex-agents/`, `SKILL.md`, the plugin manifest directories); slice 1 verifies the list (question 5) | the union of the path rules of its `scripts/release-deploy-apps.sh` (invest, voyage and croissant trees, `packages/**`, the root lockfile and manifests), so one path map decides both a cut and a deploy |
 | `COUNTS(commit)` | touches a shipped path (the default) | the PR's changelog part is invest (`partForPr`: title scope or `Changelog-Part:` trailer, as today, #5286 there); voyage and croissant merges still trigger the age flush (question 5) |
-| `THRESHOLD` | 3 (`CADENCE_THRESHOLD`, owner ruling 2026-11-29) | 20 (owner ruling 2026-11-18) |
+| `THRESHOLD` | 10 (`CADENCE_THRESHOLD`, unchanged) | 20 (owner ruling 2026-11-18) |
 | `MAX_AGE` | 24 h | 24 h |
 | `COOLDOWN` | 6 h | 6 h (a drain cut is exempt: after the first, later drain tags move only release commits, so they deploy nothing) |
 | `DRAIN` | off | on (landed in monorepo #5846; its question B) |
@@ -442,7 +442,7 @@ Questions that concern only the monorepo are in its adoption record (A and B the
    pre-wedge two-step sequence as the fallback? If GitHub rejects even a tag on `HEAD`, the fix
    needs a credential beyond `GITHUB_TOKEN`: accept a new owner-gated secret, or stop and
    re-diagnose?
-5. **Policy numbers and shipped sets.** Keep 3 PRs here and 20 in the monorepo, 24 h age flush
+5. **Policy numbers and shipped sets.** Keep 10 PRs here and 20 in the monorepo, 24 h age flush
    and 6 h cooldown in both? Is the `SHIPPED_PATHS` starting list for this repo right? Should
    voyage-only and croissant-only merges count toward the monorepo's threshold, or only trigger the
    age flush as proposed?

@@ -54,5 +54,6 @@ also stays inert until a tag ships its version: the installed plugin cache is ke
   job's tag push uses `GITHUB_TOKEN`, which starts no new workflow run, so `release-cadence.yml`
   now calls `release.yml` (`workflow_call`) for the tag it pushed. Decision 5 reads: the kill
   switch and the secrets stay owner-only.
-- **2026-11-29, owner request (more frequent releases).** The threshold drops from 10 to 3 merged
-  PRs (`CADENCE_THRESHOLD`). The cron backstop, kill switch and early-cut rule are unchanged.
+- **2026-11-29, owner ruling (cadence stays).** The threshold stays at 10 merged PRs
+  (`CADENCE_THRESHOLD`); a proposal to drop it to 3 was closed by the owner. This text names the
+  constant instead of a number so it cannot go stale again.
