@@ -23,7 +23,8 @@ pre-seeded as empty placeholders:
 | `runbooks/` | `runbook` | operational procedures (mercure parity) |
 | `architecture/` | `reference` | long-form narratives paired with root `ARCHITECTURE.md` |
 | `reference/` | `reference` | owner rulings (`product-principles.md`), stable lookup docs |
-| `milestones/` | `reference`, `plan` | initiative tracking; `_archived/` holds curated deprecated docs |
+| `milestones/` | `reference`, `plan` | initiative tracking |
+| `_archive/` | any | archival terminus: a deprecated doc moves to `_archive/<original path under documentation/>`; never indexed |
 
 Root `documentation/INDEX.md` indexes every live doc across these folders (see
 [doc-governance.md](doc-governance.md) § INDEX.md Maintenance). `decisions/` keeps its own

@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { parseMdFrontmatter, parseFrontmatterFields } from '../lib/build/content.ts';
 import { parseIndexTableRows, walkMdFilesAbs } from '../lib/check-common.ts';
-import { buildDocIndexRows, diffDocIndexRows, FOREIGN_INDEX_NOTE, isRegenerableRootIndex, type DocIndexDiff } from '../lib/doc-index-generate.ts';
+import { buildDocIndexRows, diffDocIndexRows, FOREIGN_INDEX_NOTE, isArchivedDocPath, isRegenerableRootIndex, type DocIndexDiff } from '../lib/doc-index-generate.ts';
 import { DOC_HEALTH_THRESHOLDS } from '../lib/build/facts.ts';
 import { findAdrsMissingIndexRow } from '../lib/adr-index-presence.ts';
 import { malformedTriggerDetail } from '../lib/review-trigger-grammar.ts';
@@ -17,7 +17,6 @@ const DOCS_DIR = path.join(root, 'documentation');
 type DocFile = { relPath: string; content: string };
 
 const isIndexFile = (relPath: string): boolean => path.basename(relPath) === 'INDEX.md';
-const isArchivedMilestone = (relPath: string): boolean => relPath.startsWith('milestones/_archived/');
 
 // Walks `docsDir` (fixture in tests, DOCS_DIR in production) via the shared tree-walker (V-INT-02).
 const collectDocFiles = (docsDir: string): DocFile[] =>
@@ -26,7 +25,7 @@ const collectDocFiles = (docsDir: string): DocFile[] =>
     content: fs.readFileSync(abs, 'utf-8'),
   }));
 
-// V-DOC-GOV-02 (reused): lifecycle frontmatter present on every doc, excluding INDEX.md/milestones/_archived/**.
+// V-DOC-GOV-02 (reused): lifecycle frontmatter present on every doc, excluding INDEX.md and archived docs (`isArchivedDocPath`).
 export type FrontmatterPresence = {
   relPath: string;
   hasType: boolean;
@@ -45,10 +44,10 @@ const LIFECYCLE_KEYS: ReadonlyArray<[string, PresenceFlag]> = Object.entries({
 
 export type MissingFrontmatter = { relPath: string; keys: string[] };
 
-// Single V-DOC-GOV-02 decision: every candidate doc (INDEX.md/milestones/_archived/** excluded) with its missing keys.
+// Single V-DOC-GOV-02 decision: every candidate doc (INDEX.md and archived docs excluded) with its missing keys.
 export const findMissingFrontmatter = (files: FrontmatterPresence[]): MissingFrontmatter[] =>
   files
-    .filter((f) => !isIndexFile(f.relPath) && !isArchivedMilestone(f.relPath))
+    .filter((f) => !isIndexFile(f.relPath) && !isArchivedDocPath(f.relPath))
     .map((f) => ({ relPath: f.relPath, keys: LIFECYCLE_KEYS.filter(([, flag]) => !f[flag]).map(([key]) => key) }))
     .filter((m) => m.keys.length > 0);
 
@@ -114,7 +113,7 @@ export const evaluateIndexDangling = (docsDir: string): CheckResult => {
 };
 
 // V-DOCHEALTH-02 (blocking): every eligible doc has a corresponding INDEX.md row (decisions/**,
-// INDEX.md itself, and milestones/_archived/** are excluded from the generator's own walk).
+// INDEX.md itself, and archived docs are excluded from the generator's own walk).
 export const findOrphanDocs = (diff: DocIndexDiff): string[] => diff.orphan;
 
 export const evaluateOrphanFiles = (docsDir: string): CheckResult => {
@@ -179,7 +178,7 @@ export const evaluateDocTreeHealth = (docsDir: string): CheckResult => {
   );
   if (stale.length) details.push(`deprecated past ${DOC_HEALTH_THRESHOLDS.deprecationWindowDays}-day window: ${stale.join(', ')}`);
 
-  const triggers = malformedTriggerDetail(docs.filter((d) => !isIndexFile(d.relPath) && !isArchivedMilestone(d.relPath)));
+  const triggers = malformedTriggerDetail(docs.filter((d) => !isIndexFile(d.relPath) && !isArchivedDocPath(d.relPath)));
   if (triggers) details.push(triggers);
 
   return details.length ? { id: 'V-DOCHEALTH-03', ok: true, detail: details.join('; ') } : { id: 'V-DOCHEALTH-03', ok: true };

@@ -57,6 +57,17 @@ describe('computeSummaryMigrationPlan', () => {
     });
   });
 
+  test('excludes _archive/** at any depth from the plan', () => {
+    withFixtureDir((dir) => {
+      write(dir, '_archive/old.md', '---\ntype: plan\nstatus: deprecated\n---\n\n# Old\n');
+      write(dir, 'reference/_archive/x.md', '---\ntype: reference\nstatus: deprecated\n---\n\n# X\n');
+      write(dir, 'audits/foo.md', '---\ntype: audit\nstatus: current\n---\n\n# Foo\n');
+      const indexContent = `${INDEX_HEADER}| audits/foo.md | An audit doc | audit | current | on release |\n`;
+      const plan = computeSummaryMigrationPlan(dir, indexContent);
+      expect(plan.map((e) => e.path)).toEqual(['audits/foo.md']);
+    });
+  });
+
   test('a doc with no matching INDEX.md row is left skipped rather than assigned a guessed summary', () => {
     withFixtureDir((dir) => {
       write(dir, 'audits/orphan.md', '---\ntype: audit\nstatus: current\n---\n\n# Orphan\n');
