@@ -253,7 +253,7 @@ describe('detect-doc-schema.sh — frontmatter mode', () => {
 });
 
 describe('detect-doc-schema.sh — stdout contract', () => {
-  test('stdout is exactly one line matching schema=(mercure|blackhole|ambiguous) in every case', () => {
+  test('stdout is exactly one line matching schema=(mercure|blackhole|foreign|ambiguous) in every case', () => {
     const fixtureDir = makeFixtureDir();
     try {
       const indexPath = writeFixture(
@@ -267,13 +267,43 @@ describe('detect-doc-schema.sh — stdout contract', () => {
         '---\ntype: adr\nlast_updated: 2026-07-20\nreview_trigger: "on protocol change"\n---\n'
       );
       const ambiguousPath = writeFixture(fixtureDir, 'plain.md', 'no table, no frontmatter\n');
+      const foreignPath = writeFixture(
+        fixtureDir,
+        'FOREIGN-INDEX.md',
+        '| Title | ADR | Status | Date |\n|---|---|---|---|\n'
+      );
 
-      for (const result of [run('index', indexPath), run('frontmatter', frontmatterPath), run('index', ambiguousPath)]) {
+      const results = [
+        run('index', indexPath),
+        run('frontmatter', frontmatterPath),
+        run('index', ambiguousPath),
+        run('index', foreignPath),
+      ];
+      expect(results.map((r) => r.stdout.trim())).toContain('schema=foreign');
+      for (const result of results) {
         expect(result.status).toBe(0);
         const lines = result.stdout.split('\n').filter((l) => l.length > 0);
         expect(lines.length).toBe(1);
-        expect(lines[0]).toMatch(/^schema=(mercure|blackhole|ambiguous)$/);
+        expect(lines[0]).toMatch(/^schema=(mercure|blackhole|foreign|ambiguous)$/);
       }
+    } finally {
+      fs.rmSync(fixtureDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('detect-doc-schema.sh — kebab-case header folding', () => {
+  test('kebab Review-Trigger header folds to review_trigger -> schema=blackhole', () => {
+    const fixtureDir = makeFixtureDir();
+    try {
+      const indexPath = writeFixture(
+        fixtureDir,
+        'INDEX.md',
+        '| path | summary | type | status | Review-Trigger |\n|---|---|---|---|---|\n'
+      );
+      const result = run('index', indexPath);
+      expect(result.status).toBe(0);
+      expect(result.stdout).toBe('schema=blackhole\n');
     } finally {
       fs.rmSync(fixtureDir, { recursive: true, force: true });
     }

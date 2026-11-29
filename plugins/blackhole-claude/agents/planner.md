@@ -114,7 +114,8 @@ has no `documentation/` target.
    track including Skip**:
    1. Run `bash "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/detect-doc-schema.sh index documentation/INDEX.md` (repo-convention precedence,
       `doc-governance.md` § Repo Convention Precedence) before rendering the plan body's
-      lifecycle frontmatter.
+      lifecycle frontmatter. On `schema=foreign` preserve the consumer's columns (read its header
+      cells) and emit no `V-INT-01`.
    2. Render a durable plan body at `.blackhole/staged/<issue>/plan-{slug}.md` (filename from
       `scripts/lib/concern-slug.ts`'s `planTargetPath`) via Bash heredoc + atomic `mv` (full-destination-path `.tmp` naming — `blackhole-state.md` § Staging, issue #911). Strip
       campaign-only frontmatter keys from the working plan copy: `plan_base_commit`, `track`,

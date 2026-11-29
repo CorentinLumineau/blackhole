@@ -100,8 +100,9 @@ The artifact consolidates 8 ordered subsections:
       both target artifacts: `index` mode on `documentation/decisions/INDEX.md`, `frontmatter`
       mode on an existing sibling ADR file if one exists. Render the new ADR's frontmatter and its
       `documentation/decisions/INDEX.md` row in the detected schema per
-      `doc-governance.md` § Repo Convention Precedence's three-outcome contract; on
-      `schema=ambiguous` for either artifact, render in blackhole's own schema and include a
+      `doc-governance.md` § Repo Convention Precedence's outcome contract; on
+      `schema=foreign` (index layer) preserve the consumer's columns by reading its header cells and
+      emit no `V-INT-01`; on `schema=ambiguous` for either artifact, render in blackhole's own schema and include a
       `V-INT-01` WARN finding (citing the offending `file:line`) in the same worker JSON return.
       Then, when `docs_governance.enabled` and `docs_governance.write_governance` both resolve
       present and `true` (absent or `false` on either ⇒ skip staging entirely — write nothing,
