@@ -3,6 +3,7 @@ import * as path from 'path';
 import { parseMdFrontmatter } from './lib/build/content.ts';
 import { parseIndexTableRows, walkMdFilesAbs } from './lib/check-common.ts';
 import { root } from './checks/check-utils.ts';
+import { isArchivedDocPath } from './lib/doc-index-generate.ts';
 
 // Issue #811 (ADR-031 Phase 1, Task 7/8) — one-time migration CLI: computes {path, summary}
 // pairs by joining the live documentation/INDEX.md rows with each doc's current frontmatter,
@@ -18,7 +19,7 @@ export type MigrationException = { path: string; reason: string };
 export type MigrationResult = { migrated: string[]; exceptions: MigrationException[] };
 
 const isExcludedPath = (relPath: string): boolean =>
-  relPath === 'INDEX.md' || relPath.startsWith('decisions/') || relPath.startsWith('milestones/_archived/');
+  relPath === 'INDEX.md' || relPath.startsWith('decisions/') || isArchivedDocPath(relPath);
 
 // Same JSON-as-YAML-double-quoted-scalar convention doc-index-generate.ts's decodeYamlScalar
 // uses — a language builtin, not a second repo-owned parser (V-INT-02).

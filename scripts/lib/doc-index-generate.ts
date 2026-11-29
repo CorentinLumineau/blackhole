@@ -26,8 +26,14 @@ const decodeYamlScalar = (raw: string): string => {
   }
 };
 
+// The archival terminus is `documentation/_archive/<original path>`; any `_archive` path segment
+// counts (mercure's rotation target `reference/_archive/` included). `milestones/_archived/` is
+// the legacy terminus, still excluded so its existing docs stay out of the live index.
+export const isArchivedDocPath = (relPath: string): boolean =>
+  relPath.split('/').includes('_archive') || relPath.startsWith('milestones/_archived/');
+
 const isExcludedPath = (relPath: string): boolean =>
-  relPath === 'INDEX.md' || relPath.startsWith('decisions/') || relPath.startsWith('milestones/_archived/');
+  relPath === 'INDEX.md' || relPath.startsWith('decisions/') || isArchivedDocPath(relPath);
 
 // A doc authored without a `summary:` key still gets a useful row: its first H1, flattened to one
 // line with `|` replaced, since a row cell cannot hold either (parseIndexTableRows splits on `|`).
@@ -36,7 +42,7 @@ const h1Fallback = (body: string): string => {
   return h1.replace(/\|/g, '/').replace(/\s+/g, ' ').trim();
 };
 
-// Walks `docsDir`, excluding decisions/**, milestones/_archived/**, and INDEX.md itself
+// Walks `docsDir`, excluding decisions/**, archived docs (_archive/** at any depth, legacy milestones/_archived/**), and INDEX.md itself
 // (Touch-Paths scope), and builds one RootIndexRow per remaining doc from its frontmatter.
 export const buildDocIndexRows = (docsDir: string): RootIndexRow[] => {
   const rows: RootIndexRow[] = walkMdFilesAbs(docsDir)
@@ -50,7 +56,7 @@ export const buildDocIndexRows = (docsDir: string): RootIndexRow[] => {
 /**
  * The root-index row for one doc, from its own frontmatter. `relPath` is relative to
  * `documentation/`. Returns null when the path is excluded from the root index (decisions/**,
- * milestones/_archived/**, INDEX.md itself).
+ * archived docs per `isArchivedDocPath`, INDEX.md itself).
  */
 export const rootIndexRowFor = (relPath: string, content: string): RootIndexRow | null =>
   isExcludedPath(relPath) ? null : docIndexRow(relPath, content);

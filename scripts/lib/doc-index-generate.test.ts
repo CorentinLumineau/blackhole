@@ -5,6 +5,7 @@ import { execFileSync } from 'child_process';
 import {
   buildDocIndexRows,
   diffDocIndexRows,
+  isArchivedDocPath,
   isRegenerableRootIndex,
   renderDocIndexTable,
   renderFullIndexFile,
@@ -85,6 +86,29 @@ describe('buildDocIndexRows', () => {
       const rows = buildDocIndexRows(dir);
       expect(rows.map((r) => r.path)).toEqual(['audits/foo.md']);
     });
+  });
+
+  test('excludes _archive/** at any depth from the walk', () => {
+    withFixtureDir((dir) => {
+      write(dir, '_archive/old.md', doc({ type: 'plan', status: 'deprecated' }));
+      write(dir, 'reference/_archive/x.md', doc({ type: 'reference', status: 'deprecated' }));
+      write(
+        dir,
+        'audits/foo.md',
+        doc({ type: 'audit', summary: JSON.stringify('s'), status: 'current', review_trigger: JSON.stringify('on release') })
+      );
+      const rows = buildDocIndexRows(dir);
+      expect(rows.map((r) => r.path)).toEqual(['audits/foo.md']);
+    });
+  });
+
+  test('isArchivedDocPath matches an _archive segment, not a substring, plus legacy milestones/_archived/', () => {
+    expect(isArchivedDocPath('_archive/old.md')).toBe(true);
+    expect(isArchivedDocPath('reference/_archive/x.md')).toBe(true);
+    expect(isArchivedDocPath('milestones/_archived/old.md')).toBe(true);
+    expect(isArchivedDocPath('audits/not_archive/x.md')).toBe(false);
+    expect(isArchivedDocPath('audits/_archive.md')).toBe(false);
+    expect(isArchivedDocPath('audits/foo.md')).toBe(false);
   });
 
   test('excludes INDEX.md itself from the walk', () => {

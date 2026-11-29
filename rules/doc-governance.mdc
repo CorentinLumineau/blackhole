@@ -88,7 +88,8 @@ its frontmatter. Skipping this on a substantive replacement is `V-DOC-GOV-04`.
 `status: deprecated`. When `last_updated` on a deprecated doc exceeds the deprecation window
 in `DOC_HEALTH_THRESHOLDS` (`scripts/lib/build/facts.ts`, currently 90 days — issue #442),
 transition it to `status: archived`, update its root `documentation/INDEX.md` row to match, and
-move the file under `documentation/milestones/_archived/` (preserving its concern slug).
+move the file to `documentation/_archive/<original path under documentation/>` (preserving
+its concern slug), and drop its root index row, since an archived doc is never indexed as live.
 Deprecated docs that never cross the window stay in place — archival is a deliberate curate
 step, not an automatic delete.
 
@@ -201,7 +202,8 @@ alone; the root index spans many folders and needs the folder-prefixed form).
 is a **purely generated artifact** — every row is derived from its own doc's frontmatter
 (`type`/`status`/`review_trigger`, plus the optional `summary`, which falls back to the doc's first H1), never hand-appended from a staged row fragment.
 `scripts/lib/doc-index-generate.ts`'s `buildDocIndexRows` walks `documentation/` (excluding
-`decisions/**`, `milestones/_archived/**`, and `INDEX.md` itself) and reads each doc's
+`decisions/**`, `_archive/**` at any depth, the legacy `milestones/_archived/**`, and `INDEX.md`
+itself) and reads each doc's
 frontmatter directly; `renderFullIndexFile` renders the resulting table, sorted by
 `byPathByteOrder` (path order, not append/chronological order — the same sort a hand-appended
 insert used to apply per-row, now applied once to the whole tree). The implementer carry-step

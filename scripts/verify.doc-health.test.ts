@@ -105,6 +105,15 @@ describe('findMissingFrontmatter (V-DOC-GOV-02)', () => {
     expect(findMissingFrontmatter(files)).toEqual([]);
   });
 
+  test('excludes _archive/** at any depth even when missing frontmatter', () => {
+    const bare = { hasType: false, hasStatus: false, hasReviewTrigger: false, hasCreated: false, hasLastUpdated: false };
+    const files = [
+      { relPath: '_archive/old.md', ...bare },
+      { relPath: 'reference/_archive/x.md', ...bare },
+    ];
+    expect(findMissingFrontmatter(files)).toEqual([]);
+  });
+
   test('does not flag a doc lacking only summary, an optional key (#1403)', () => {
     const files = [
       { relPath: 'no-summary.md', hasType: true, hasStatus: true, hasReviewTrigger: true, hasCreated: true, hasLastUpdated: true },
