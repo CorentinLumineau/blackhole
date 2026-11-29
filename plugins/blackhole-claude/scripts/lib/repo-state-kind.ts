@@ -31,6 +31,10 @@ export const trackedStateBehind = (
   targetBranch: string,
   remote = 'origin',
 ): { behind: number } | { error: string } => {
+  // A leading '-' would be parsed by git as an option, not a ref or remote.
+  if (targetBranch.startsWith('-') || remote.startsWith('-')) {
+    return { error: `invalid remote or branch name (${remote}, ${targetBranch})` };
+  }
   const fetched = git(repoPath, ['fetch', '--quiet', remote, targetBranch]);
   if (!fetched.ok) return { error: fetched.error };
   const counted = git(repoPath, ['rev-list', '--count', `HEAD..${remote}/${targetBranch}`, '--', STATE_PATH]);

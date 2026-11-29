@@ -129,4 +129,15 @@ describe('repo state kind', () => {
       expect(result.message).toEndWith(').');
     });
   });
+
+  test('a branch or remote starting with a dash is refused, never passed to git as an option', () => {
+    withRemote(TRACKED, (clone) => {
+      const a = clone('a');
+      for (const args of [{ targetBranch: '--upload-pack=touch pwned' }, { targetBranch: 'main', remote: '-oFoo' }]) {
+        const result = checkStateWrite({ repo: 'o/r', path: a, ...args });
+        expect(result).toMatchObject({ ok: false, reason: 'fetch_failed' });
+        expect(result.ok ? '' : result.message).toContain('invalid remote or branch name');
+      }
+    });
+  });
 });

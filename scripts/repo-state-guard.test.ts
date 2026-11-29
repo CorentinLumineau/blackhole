@@ -44,8 +44,6 @@ describe('repo-state-guard CLI', () => {
       expect(defaulted.status).toBe(1);
       expect(defaulted.stderr).toContain('Refusing to write tracked .blackhole state in o/r');
       expect(defaulted.stderr).toContain('origin/main');
-      expect(result.stderr).toContain('Refusing to write tracked .blackhole state in o/r');
-      expect(result.stderr).toContain('origin/main');
     });
   });
 
@@ -70,6 +68,25 @@ describe('repo-state-guard CLI', () => {
         expect(result.status).toBe(2);
         expect(result.stderr).toContain('Usage: bun run scripts/repo-state-guard.ts check');
       }
+    });
+  });
+
+  test('a valueless flag exits 2 even when config.json could supply the value', () => {
+    withTempDir('repo-state-guard-valueless-', (dir) => {
+      runGit(dir, ['init', '--quiet', '-b', 'main']);
+      fs.mkdirSync(path.join(dir, '.blackhole'));
+      fs.writeFileSync(path.join(dir, '.blackhole/config.json'), JSON.stringify({ repo: 'o/r', target_branch: 'main' }));
+      for (const args of [
+        ['check', '--repo', '--path', dir, '--target-branch', 'main'],
+        ['check', '--target-branch', '--path', dir, '--repo', 'o/r'],
+        ['check', '--path', dir, '--kind'],
+      ]) {
+        const result = run(args);
+        expect(result.status).toBe(2);
+        expect(result.stderr).toContain('Usage: bun run scripts/repo-state-guard.ts check');
+      }
+      // Control: the same config with no flags is accepted, so exit 2 above is the valueless flag.
+      expect(run(['check', '--path', dir]).status).toBe(0);
     });
   });
 });
