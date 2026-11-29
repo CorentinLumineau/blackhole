@@ -146,7 +146,7 @@ describe('releaseCommitPaths', () => {
 });
 
 describe('cutRelease early cut (1324)', () => {
-  const bumped = { pkgVersion: '0.30.2', prs: nPrs(4).slice(1) };
+  const bumped = { pkgVersion: '0.30.2', prs: nPrs(CADENCE_THRESHOLD).slice(1) };
 
   test('an already-bumped package.json cuts below threshold at that version', async () => {
     const deps = mockDeps(bumped);
@@ -158,7 +158,7 @@ describe('cutRelease early cut (1324)', () => {
   });
 
   test('package.json equal to the tag stays a no-op', async () => {
-    const deps = mockDeps({ pkgVersion: '0.30.1', prs: nPrs(3) });
+    const deps = mockDeps({ pkgVersion: '0.30.1', prs: nPrs(CADENCE_THRESHOLD - 1) });
     await cutRelease(cutArgs, deps);
     expect(deps.bits.tagged).toEqual([]);
   });
@@ -308,7 +308,7 @@ describe('cutRelease gates', () => {
 
   test('[skip release] HEAD with N<threshold does not tag even with force', async () => {
     const deps = mockDeps({
-      prs: nPrs(4),
+      prs: nPrs(CADENCE_THRESHOLD - 1),
       headSubject: 'chore(release): prepare v0.30.1 [skip release]',
     });
     await cutRelease({ ...cutArgs, force: true }, deps);
