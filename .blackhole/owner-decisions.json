@@ -21,6 +21,97 @@
         1675,
         1677
       ]
+    },
+    {
+      "date": "2026-11-29",
+      "text": "Concept approved, both steps, undeclared repos default to at-cut.",
+      "refs": [
+        1628
+      ]
+    },
+    {
+      "date": "2026-11-29",
+      "text": "Concept approved: gt 2.0 as transport over REST v1, Graphite gt refused, ADR-066 amends ADR-027.",
+      "refs": [
+        1519
+      ]
+    },
+    {
+      "date": "2026-11-29",
+      "text": "Concept approved: native doc-curate.ts (dry run default, --apply, ADRs excluded), per-campaign archive issue, completion blocked while archivable docs have no task.",
+      "refs": [
+        1397
+      ]
+    },
+    {
+      "date": "2026-11-29",
+      "text": "Concept approved (B + upstream issue): mercure watermark shipped in the plugin, launch warning and status-page row, one deduplicated upstream issue on drift.",
+      "refs": [
+        1406
+      ]
+    },
+    {
+      "date": "2026-11-29",
+      "text": "Concept approved, closes active by default (evidence + two failed refutations, reversible, propose-only per repo available).",
+      "refs": [
+        1522
+      ]
+    },
+    {
+      "date": "2026-11-29",
+      "text": "Concept approved: a closed issue's plan becomes archived in place.",
+      "refs": [
+        1404
+      ]
+    },
+    {
+      "date": "2026-11-29",
+      "text": "Concept approved: the repo's own doc contract wins over mercure's; 4 slices with an ADR.",
+      "refs": [
+        1402
+      ]
+    },
+    {
+      "date": "2026-11-29",
+      "text": "Concept approved: doctor awareness line first, then a one-day sandbox spike decides enabling.",
+      "refs": [
+        1357
+      ]
+    },
+    {
+      "date": "2026-11-29",
+      "text": "Concept approved: close #1640 and ship the every-channel plugin-update check (ADR-063 slice 4).",
+      "refs": [
+        1640
+      ]
+    },
+    {
+      "date": "2026-11-29",
+      "text": "Concept approved: native stacked PRs with feature detection; bottom-PR-only merges.",
+      "refs": [
+        1626
+      ]
+    },
+    {
+      "date": "2026-11-29",
+      "text": "Concept approved: mirror every live dependency to GitHub native dependencies and sub-issues from forge sync.",
+      "refs": [
+        1630
+      ]
+    },
+    {
+      "date": "2026-11-29",
+      "text": "Concept approved: plugin-scope no-go ADR for Vercel Board, close #1534, file the router prior-verdict follow-up.",
+      "refs": [
+        1534
+      ]
+    },
+    {
+      "date": "2026-11-29",
+      "text": "UI gate released by the owner: one-call refresh of changed datasets plus a loud turn-end stale check.",
+      "refs": [
+        1681
+      ]
     }
   ]
 }
