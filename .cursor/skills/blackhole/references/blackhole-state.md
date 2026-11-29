@@ -84,6 +84,9 @@ compile, the shell redirect had already truncated the `.tmp` file to 0 bytes bef
 `queue.json`, losing all 98 issue entries. `findings-ledger.json` was untouched only because that
 mutation happened not to run in the same incident.
 
+0. **Tracked-state freshness (every campaign, skip nothing)**: run
+   `bun run scripts/repo-state-guard.ts check` (§ State kind per repo). On a refusal, stop the write:
+   pull or rebase the repo as the message says, then restart this protocol from step 1.
 1. Snapshot the live file to `archive/<file>-<timestamp>.json` before mutating it (queue and
    ledger alike) — recovery must never depend on a scratchpad `.tmp` file surviving by luck.
    `installStateFile` then prunes older snapshots of the same file, keeping the newest 2
@@ -350,6 +353,25 @@ at escalation — never overlapping for one issue), so there is no lost-update r
 `forge-sync.md`). Never ask the user to run sync. Runs at: Phase 0 bootstrap,
 start of every orchestrator turn, Phase 5 loop, before parallel batch scheduling.
 Fix drift before spawning workers.
+
+## State kind per repo
+
+Every campaign has this, a single-repo one as the one-repo case and a multi-repo one once per repo.
+A repo's `.blackhole/` is one of two kinds. `tracked`: committed on the repo's target branch, as in
+a consumer such as the monorepo. `local`: gitignored. A declared `state_kind` on a repo entry wins;
+otherwise `detectStateKind` calls it `tracked` when `git ls-files -- .blackhole` is non-empty and
+`local` when it is empty.
+
+Run `bun run scripts/repo-state-guard.ts check` before a state write. With no flags it checks the
+current directory and reads `repo` and `target_branch` from `.blackhole/config.json`; `--repo`,
+`--path`, `--target-branch`, `--kind tracked|local` and `--remote <name>` override. For a `tracked`
+repo it fetches only that branch and refuses (exit 1) when `origin/<branch>` has commits touching
+`.blackhole/` that HEAD lacks, with `Refusing to write tracked .blackhole state in <repo>: it is <n>
+commit(s) behind origin/<branch>. Run git pull --rebase origin <branch> in <path>, then retry.` A
+fetch failure also refuses, since an unverified state is not a fresh one. Uncommitted edits and
+origin commits on other paths never count as behind. A `local` repo is never fetched and never
+refused. `doctor` reports the same result as a `state-kind` WARN row at every start. This is not
+the `state_store: local | branch` axis (ADR-049), which says whether the disk outlives the session.
 
 ## Doc-Health Signal
 
