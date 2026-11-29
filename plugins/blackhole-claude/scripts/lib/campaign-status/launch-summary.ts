@@ -365,15 +365,18 @@ export function renderLaunchSummary(rows: LaunchRow[], warnings: string[] = [], 
   ].join('\n');
 }
 
+/** The compact preview of one row: its label and current value, nothing else. */
+function rowPreview(r: LaunchRow): string {
+  return `row: ${r.label}\nnow: ${r.value}`;
+}
+
 /**
- * One question per adjustable row, `QUESTIONS_PER_CARD` per card. The first option of each question
- * previews the summary exactly as the CLI prints it (warnings and target included); the other options
- * carry none, so the table is not repeated per option. Print-only mode asks nothing.
+ * One question per adjustable row, `QUESTIONS_PER_CARD` per card. The caller prints the summary as chat
+ * text before the cards; the first option of each question previews only that row (`rowPreview`), never
+ * the table, warnings or target. Print-only mode asks nothing.
  */
-export function gateCards(rows: LaunchRow[], { printOnly, warnings = [], target }: { printOnly: boolean; warnings?: string[]; target?: LaunchTarget }): GateCard[] {
+export function gateCards(rows: LaunchRow[], { printOnly }: { printOnly: boolean }): GateCard[] {
   if (printOnly) return [];
-  // The host's question dialog can cover the chat, so the summary rides on each question's canonical option.
-  const preview = renderLaunchSummary(rows, warnings, target);
   const questions: GateQuestion[] = rows
     .filter((r) => r.adjustable)
     .map((r) => ({
@@ -381,7 +384,7 @@ export function gateCards(rows: LaunchRow[], { printOnly, warnings = [], target 
       header: r.header,
       question: `${r.label}: ${r.consequence}`,
       multiSelect: false,
-      options: (r.options ?? [ACCEPT, { label: 'Adjust', description: ADJUST[r.key] ?? 'Change this section.' }]).map((o, i) => (i === 0 ? { ...o, preview } : o)),
+      options: (r.options ?? [ACCEPT, { label: 'Adjust', description: ADJUST[r.key] ?? 'Change this section.' }]).map((o, i) => (i === 0 ? { ...o, preview: rowPreview(r) } : o)),
     }));
   const cards: GateCard[] = [];
   for (let i = 0; i < questions.length; i += QUESTIONS_PER_CARD) cards.push({ questions: questions.slice(i, i + QUESTIONS_PER_CARD) });

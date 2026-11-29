@@ -335,22 +335,29 @@ describe('gateCards', () => {
     }
   });
 
-  test('the first option of each question previews the full summary, the others carry none', () => {
-    const table = renderLaunchSummary(rows);
+  test('the first option of each question previews only that row, the others carry none', () => {
     for (const q of cards.flatMap((c) => c.questions)) {
-      expect(q.options[0].preview).toBe(table);
-      for (const r of rows) expect(q.options[0].preview).toContain(`| ${r.label} |`);
+      const row = rows.find((r) => r.key === q.row)!;
+      expect(q.options[0].preview).toBe(`row: ${row.label}\nnow: ${row.value}`);
+      expect(q.options[0].preview).not.toContain('| Section |');
+      for (const other of rows.filter((r) => r.key !== q.row)) expect(q.options[0].preview).not.toContain(`row: ${other.label}`);
       for (const o of q.options.slice(1)) expect(o.preview).toBeUndefined();
     }
   });
 
-  test('the preview carries the warnings and the target the CLI prints', () => {
-    const target = { repo: 'acme/widgets', campaignDir: '/work/acme/.blackhole', source: 'config' } as const;
-    const warnings = ['plugin 0.1.0 is older than 0.2.0'];
-    const withContext = gateCards(rows, { printOnly: false, warnings, target });
-    const expected = renderLaunchSummary(rows, warnings, target);
-    expect(expected).toContain('> plugin 0.1.0 is older than 0.2.0');
-    for (const q of withContext.flatMap((c) => c.questions)) expect(q.options[0].preview).toBe(expected);
+  test('the preview never carries the warnings or the target', () => {
+    const warning = 'plugin v1.0.0 is older than the installed v9.9.9';
+    const target = { repo: 'leak-org/leak-probe', campaignDir: '/srv/leak-probe/.blackhole', source: 'config' as const };
+    // The same inputs printLaunchSummary renders: the rows, the version warning and the resolved target.
+    const markdown = renderLaunchSummary(rows, [warning], target);
+    expect(markdown).toContain(warning);
+    expect(markdown).toContain('leak-org/leak-probe');
+    expect(markdown).toContain('/srv/leak-probe/.blackhole');
+    const previews = gateCards(rows, { printOnly: false }).flatMap((c) => c.questions).map((q) => q.options[0].preview ?? '');
+    expect(previews.length).toBeGreaterThan(0);
+    for (const preview of previews) {
+      for (const leaked of [warning, 'older than', 'leak-org/leak-probe', '/srv/leak-probe/.blackhole', '## ', '| Section |']) expect(preview).not.toContain(leaked);
+    }
   });
 
   test('merge_mode unset drops the Accept option (R-002)', () => {
