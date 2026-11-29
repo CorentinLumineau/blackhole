@@ -214,10 +214,10 @@ describe('cutRelease early cut (1324)', () => {
     expect(deps.bits.builtVersions).toEqual(['0.30.2']);
   });
 
-  test('hooks fix batch of 5 with a bumped patch version cuts that patch tag', async () => {
+  test('hooks fix batch below the threshold with a bumped patch version cuts that patch tag', async () => {
     const deps = mockDeps({
       pkgVersion: '0.30.2',
-      prs: [pr(1, 'fix(hooks): block stale cache'), ...nPrs(4).slice(1)],
+      prs: [pr(1, 'fix(hooks): block stale cache'), ...nPrs(CADENCE_THRESHOLD - 1).slice(1)],
     });
     await cutRelease(cutArgs, deps);
     expect(deps.bits.tagged).toEqual(['v0.30.2']);
@@ -228,7 +228,7 @@ describe('early cut never goes below the classified version', () => {
   test('a feat batch above a bumped patch tags the minor', async () => {
     const deps = mockDeps({
       pkgVersion: '0.30.2',
-      prs: [pr(1, 'feat(hooks): add a guard'), ...nPrs(4).slice(1)],
+      prs: [pr(1, 'feat(hooks): add a guard'), ...nPrs(CADENCE_THRESHOLD - 1).slice(1)],
     });
     await cutRelease(cutArgs, deps);
     expect(deps.bits.tagged).toEqual(['v0.31.0']);
@@ -237,7 +237,7 @@ describe('early cut never goes below the classified version', () => {
   test('dry-run proposes the classified minor over the bumped patch', async () => {
     const status = await dryRunStatus(
       { ...cutArgs, cut: false, json: true },
-      mockDeps({ pkgVersion: '0.30.2', prs: [pr(1, 'feat(hooks): add a guard'), ...nPrs(4).slice(1)] }),
+      mockDeps({ pkgVersion: '0.30.2', prs: [pr(1, 'feat(hooks): add a guard'), ...nPrs(CADENCE_THRESHOLD - 1).slice(1)] }),
     );
     expect(status.proposedTag).toBe('v0.31.0');
     expect(status.proposedBump).toBe('minor');
@@ -259,7 +259,7 @@ describe('cutRelease gates', () => {
     expect(deps.bits.tagged).toEqual([]);
     expect(deps.bits.pushed).toEqual([]);
 
-    const forced = mockDeps({ prs: nPrs(5) });
+    const forced = mockDeps({ prs: nPrs(CADENCE_THRESHOLD - 1) });
     await cutRelease({ ...cutArgs, force: true }, forced);
     expect(forced.bits.tagged).toEqual(['v0.31.0']);
     expect(forced.bits.pushed).toEqual(['v0.31.0']);
