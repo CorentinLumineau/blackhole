@@ -1,6 +1,6 @@
 ---
 type: adr
-summary: "The every-20-merged-PR cadence is the primary release path; manual bun run release is hotfix-only with [skip release] on its commit; a package.json already above the latest tag cuts early below the threshold at that version; the marketplace catalogs resolve the versioned commit on main, with no registry step"
+summary: "The merged-PR cadence (every CADENCE_THRESHOLD merged PRs) is the primary release path; manual bun run release is hotfix-only with [skip release] on its commit; a package.json already above the latest tag cuts early below the threshold at that version; the marketplace catalogs resolve the versioned commit on main, with no registry step"
 status: accepted
 review_trigger: "on a change to the cadence gate, CADENCE_THRESHOLD, the early-cut rule, the marketplace catalogs, or the release skill"
 created: 2026-11-24
@@ -20,10 +20,10 @@ Accepted — 2026-11-24, owner request (issue 1324), after the cadence automatio
 
 ## Context
 
-The cadence (`release-cadence.yml`, every 20 merged PRs) exists, but the skill, checklist and
+The cadence (`release-cadence.yml`, every `CADENCE_THRESHOLD` merged PRs) exists, but the skill, checklist and
 governance rule still read as if the manual `bun run release` flow were the default. A hooks fix
 also stays inert until a tag ships its version: the installed plugin cache is keyed by version
-(ADR-030), so a PR that bumps `package.json` waits for the next 20 merges.
+(ADR-030), so a PR that bumps `package.json` waits for the next `CADENCE_THRESHOLD` merges.
 
 ## Decision
 
@@ -54,3 +54,6 @@ also stays inert until a tag ships its version: the installed plugin cache is ke
   job's tag push uses `GITHUB_TOKEN`, which starts no new workflow run, so `release-cadence.yml`
   now calls `release.yml` (`workflow_call`) for the tag it pushed. Decision 5 reads: the kill
   switch and the secrets stay owner-only.
+- **2026-11-29, owner ruling (cadence stays).** The threshold stays at 10 merged PRs
+  (`CADENCE_THRESHOLD`); a proposal to drop it to 3 was closed by the owner. This text names the
+  constant instead of a number so it cannot go stale again.
