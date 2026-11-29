@@ -139,9 +139,10 @@ also offers "Refresh template". Never delete the stored page to reset it (`statu
 One Accept / Adjust question per adjustable row (Budget with no usage limit asks Set usage caps / Run with no limit instead), at most 4 per card. Scope, Merge, Budget and
 Kaizen and staging (and Pacing in a catchup) are always adjustable, and so is Status page unless the host publishes no
 page: a full gate is 2 cards, or 1 card when the Status page row reads `none on this host`.
-Send the cards the `--json` output returns; every option carries its own description, and each question's first option a `preview`
-holding the summary exactly as the CLI prints it (warnings and target included), because the host's question dialog can cover the chat and text printed
-in the same step as the cards is not seen while they are open. Never strip the `preview`. Accept keeps the
+Print the summary (the CLI output, unedited) as chat text in the body of the answer immediately before the cards, then
+send the cards the `--json` output returns; every option carries its own description. Each question stands alone (it names
+the row and its current value), and each question's first option carries the compact `preview` the CLI returns (that row's
+label and current value), never the whole table, warnings or target. Do not strip or widen it. Accept keeps the
 row as shown. Adjust opens only that row's form steps, never the whole form:
 
 | Row | Adjust opens |
