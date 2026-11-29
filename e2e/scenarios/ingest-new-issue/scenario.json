@@ -1,0 +1,6 @@
+{
+  "id": "ingest-new-issue",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [{ "run": "forge-sync" }]
+}

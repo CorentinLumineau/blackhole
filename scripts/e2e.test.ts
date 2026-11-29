@@ -1,0 +1,108 @@
+// Runs every committed e2e scenario (`e2e/scenarios/`) against its golden, and holds the placeholders for the
+// grouping behaviour later milestones deliver. A milestone that makes a placeholder true must flip it to a plain
+// `test`: bun reports an unexpectedly passing `test.failing` as a failure, which forces that edit.
+import { describe, expect, test } from 'bun:test';
+import * as fs from 'fs';
+import * as path from 'path';
+import { runCli } from './e2e.ts';
+import { makeTempDir } from './lib/fs.ts';
+import { compareGolden } from './lib/e2e/golden.ts';
+import { listScenarios, runScenario, SCENARIOS_DIR } from './lib/e2e/runner.ts';
+
+const withScenariosCopy = async (fn: (root: string) => Promise<void>) => {
+  const root = makeTempDir('e2e-cli');
+  try {
+    fs.cpSync(SCENARIOS_DIR, root, { recursive: true });
+    await fn(root);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+};
+
+const captureLog = async (fn: () => Promise<number>): Promise<{ code: number; lines: string[] }> => {
+  const original = console.log;
+  const lines: string[] = [];
+  console.log = (...args: unknown[]) => void lines.push(args.join(' '));
+  try {
+    return { code: await fn(), lines };
+  } finally {
+    console.log = original;
+  }
+};
+
+describe('committed scenarios match their goldens', () => {
+  for (const id of listScenarios()) {
+    test(id, async () => {
+      const dir = path.join(SCENARIOS_DIR, id);
+      expect(compareGolden(dir, await runScenario(dir))).toEqual([]);
+    });
+  }
+});
+
+describe('singleton-dispatch pins today\'s behaviour', () => {
+  test('two issues of one epic get two PRs, each closing exactly one issue', async () => {
+    const out = await runScenario(path.join(SCENARIOS_DIR, 'singleton-dispatch'));
+    const prs = out['forge-writes.jsonl'] as Array<{ op: string; body: string }>;
+    expect(prs.map((p) => p.body)).toEqual(['Closes #11', 'Closes #12']);
+    const issues = (out['queue.json'] as { issues: Record<string, { status: string; pr: number | null }> }).issues;
+    expect([issues['11'].pr, issues['12'].pr]).toEqual([14, 15]);
+    expect(issues['13']).toMatchObject({ status: 'ready', pr: null });
+  });
+});
+
+describe('bun run e2e', () => {
+  test('prints one ok line per scenario and exits 0', async () => {
+    const { code, lines } = await captureLog(() => runCli([]));
+    expect(code).toBe(0);
+    expect(lines).toEqual(listScenarios().map((id) => `ok ${id}`));
+  });
+
+  test('a changed golden value fails the matching scenario with a diff naming the field', async () => {
+    await withScenariosCopy(async (root) => {
+      const file = path.join(root, 'singleton-dispatch', 'golden', 'queue.json');
+      fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('"pr": 14', '"pr": 99'));
+      const { code, lines } = await captureLog(() => runCli(['singleton-dispatch'], root));
+      expect(code).toBe(1);
+      expect(lines.join('\n')).toContain('queue.json: $.issues.11.pr: expected 99, got 14');
+    });
+  });
+
+  test('--update rewrites only the named scenario\'s golden', async () => {
+    await withScenariosCopy(async (root) => {
+      const damage = (id: string) => fs.writeFileSync(path.join(root, id, 'golden', 'trace.json'), '[]\n');
+      damage('singleton-dispatch');
+      damage('ingest-new-issue');
+      const { code } = await captureLog(() => runCli(['--update', 'singleton-dispatch'], root));
+      expect(code).toBe(0);
+      expect(compareGolden(path.join(root, 'singleton-dispatch'), await runScenario(path.join(root, 'singleton-dispatch')))).toEqual([]);
+      expect(fs.readFileSync(path.join(root, 'ingest-new-issue', 'golden', 'trace.json'), 'utf8')).toBe('[]\n');
+    });
+  });
+
+  test('an unknown scenario id exits 2', async () => {
+    const original = console.error;
+    console.error = () => {};
+    try {
+      expect(await runCli(['no-such-scenario'])).toBe(2);
+    } finally {
+      console.error = original;
+    }
+  });
+});
+
+// Placeholders: each names behaviour a later milestone of the grouping epic makes true.
+describe('placeholders for grouped dispatch', () => {
+  test.failing('group dispatch: two issues of one epic open one PR closing both', async () => {
+    const out = await runScenario(path.join(SCENARIOS_DIR, 'singleton-dispatch'));
+    const created = (out['forge-writes.jsonl'] as Array<{ op: string; body: string }>).filter((w) => w.op === 'pr-create');
+    expect(created).toHaveLength(1);
+    expect(created[0].body).toMatch(/Closes #11/);
+    expect(created[0].body).toMatch(/Closes #12/);
+  });
+
+  test.todo('group-demotion-after-plan-rescore');
+  test.todo('epic-to-stacked-milestone-prs');
+  test.todo('review-missing-criterion-detaches-member');
+  test.todo('mixed-concern-refusal');
+  test.todo('stacked-child-replay-after-parent-merges');
+});

@@ -1,0 +1,30 @@
+{
+  "refreshed_at": "<ts>",
+  "campaign_started_at": "<ts>",
+  "user_queue_order": [],
+  "issues": {
+    "7": {
+      "title": "Add retry to the sync job",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [],
+      "size": null,
+      "labels": [
+        "enhancement"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "pareto": {
+        "gain": 6,
+        "effort": 3,
+        "priority": 48
+      },
+      "notes": "auto-sync ingest"
+    }
+  }
+}

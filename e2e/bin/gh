@@ -1,0 +1,3 @@
+#!/bin/sh
+# Shadows the real `gh` for an e2e scenario (ADR-053): every call is answered by the fake forge.
+exec bun run "$(dirname "$0")/../../scripts/e2e-forge.ts" gh "$@"

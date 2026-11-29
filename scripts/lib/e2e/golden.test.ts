@@ -1,0 +1,85 @@
+import { describe, expect, test } from 'bun:test';
+import * as fs from 'fs';
+import * as path from 'path';
+import { createHash } from 'node:crypto';
+import { compareGolden, updateGolden, type ScenarioOutput } from './golden.ts';
+import { withTempDir } from '../test-fixtures.ts';
+
+const output = (): ScenarioOutput => ({
+  'queue.json': { issues: { '11': { status: 'ready', pr: null } } },
+  'forge-writes.jsonl': [{ op: 'pr-create', head: 'blackhole/issue-11' }],
+  'trace.json': [{ step: 1, exit: 0, stdout: 'ok' }],
+});
+
+const hashOf = (dir: string): string => {
+  const hash = createHash('sha1');
+  for (const file of fs.readdirSync(dir).sort()) hash.update(file).update(fs.readFileSync(path.join(dir, file)));
+  return hash.digest('hex');
+};
+
+describe('compareGolden', () => {
+  test('a matching golden returns no diff', () => {
+    withTempDir('golden-match', (dir) => {
+      updateGolden(dir, output());
+      expect(compareGolden(dir, output())).toEqual([]);
+    });
+  });
+
+  test('a changed queue field names the file and the JSON path', () => {
+    withTempDir('golden-diff', (dir) => {
+      updateGolden(dir, output());
+      const changed = output();
+      (changed['queue.json'] as { issues: Record<string, { status: string }> }).issues['11'].status = 'in-flight';
+      expect(compareGolden(dir, changed)).toEqual(['queue.json: $.issues.11.status: expected "ready", got "in-flight"']);
+    });
+  });
+
+  test('a missing jsonl row is reported by index', () => {
+    withTempDir('golden-rows', (dir) => {
+      updateGolden(dir, output());
+      const diffs = compareGolden(dir, { ...output(), 'forge-writes.jsonl': [] });
+      expect(diffs).toEqual(['forge-writes.jsonl: $[0]: expected {"op":"pr-create","head":"blackhole/issue-11"}, got undefined']);
+    });
+  });
+
+  for (const [name, leak] of [
+    ['an ISO timestamp', '2026-11-29T15:00:00Z'],
+    ['a 40-hex sha', 'c'.repeat(40)],
+    ['a /tmp path', '/tmp/x'],
+    ['a /home path', '/home/x'],
+  ] as const) {
+    test(`throws before comparing when the golden contains ${name}`, () => {
+      withTempDir('golden-leak', (dir) => {
+        updateGolden(dir, output());
+        fs.writeFileSync(path.join(dir, 'golden', 'trace.json'), JSON.stringify([{ stdout: leak }]));
+        expect(() => compareGolden(dir, output())).toThrow(/golden trace\.json contains/);
+      });
+    });
+  }
+});
+
+describe('updateGolden', () => {
+  test('rewrites only the named scenario', () => {
+    withTempDir('golden-update', (root) => {
+      const a = path.join(root, 'a');
+      const b = path.join(root, 'b');
+      updateGolden(a, output());
+      updateGolden(b, output());
+      const before = hashOf(path.join(b, 'golden'));
+      const changed = output();
+      changed['trace.json'] = [{ step: 1, exit: 0, stdout: 'changed' }];
+      updateGolden(a, changed);
+      expect(hashOf(path.join(b, 'golden'))).toBe(before);
+      expect(compareGolden(a, changed)).toEqual([]);
+    });
+  });
+
+  test('refuses to write output that carries a host path', () => {
+    withTempDir('golden-refuse', (dir) => {
+      const dirty = output();
+      dirty['trace.json'] = [{ stdout: '/Users/someone/repo' }];
+      expect(() => updateGolden(dir, dirty)).toThrow(/contains a host path/);
+      expect(fs.existsSync(path.join(dir, 'golden'))).toBe(false);
+    });
+  });
+});

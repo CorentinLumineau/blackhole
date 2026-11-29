@@ -7,6 +7,7 @@ import { resolveForgeForRepo } from './lib/forge-detection.ts';
 import type { ForgeType } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { AGENT_NAMES } from './lib/build/facts.ts';
+import { readPrSizing, resolveEffectiveMode } from './lib/pr-sizing.ts';
 
 const DEFAULT_CONFIG_PATH = '.blackhole/config.json';
 
@@ -171,6 +172,18 @@ export function isBlackholeCheckout(repoRoot: string): boolean {
   }
 }
 
+/** Reports the declared and the effective PR sizing mode, and why they differ; a malformed block is the failure. */
+export function checkPrSizing(config: Record<string, unknown>): DoctorCheck {
+  const id = 'D-PRSIZING-01';
+  try {
+    const { declared, effective, reasons } = resolveEffectiveMode(readPrSizing(config));
+    const why = reasons.length ? ` (${reasons.join('; ')})` : '';
+    return { id, severity: 'WARN', ok: true, detail: `pr_sizing declared=${declared} effective=${effective}${why}` };
+  } catch (error) {
+    return { id, severity: 'WARN', ok: false, detail: error instanceof Error ? error.message : String(error) };
+  }
+}
+
 export function exitCodeFromChecks(checks: DoctorCheck[]): number {
   const blockFailed = checks.some((c) => c.severity === 'BLOCK' && !c.ok);
   return blockFailed ? 1 : 0;
@@ -299,6 +312,7 @@ export function runDoctorChecks(repoRoot: string = process.cwd()): DoctorCheck[]
 
     if (checks[checks.length - 1].ok) {
       const config = readJsonFile(configPath, configPath) as Record<string, unknown>;
+      checks.push(checkPrSizing(config));
       checks.push(
         checkForgeResolution(repoRoot, config),
       );

@@ -1,0 +1,50 @@
+{
+  "source": "gh api repos/{owner}/{repo}/issues/{n}, values scrubbed, key set unchanged",
+  "row": {
+    "url": "",
+    "repository_url": "",
+    "labels_url": "",
+    "comments_url": "",
+    "events_url": "",
+    "html_url": "",
+    "id": 0,
+    "node_id": "",
+    "number": 1,
+    "title": "Recorded row",
+    "user": {},
+    "labels": [
+      {
+        "name": "label"
+      }
+    ],
+    "state": "open",
+    "locked": false,
+    "assignees": [
+      {
+        "login": "login"
+      }
+    ],
+    "milestone": {
+      "title": "milestone"
+    },
+    "comments": 0,
+    "created_at": "",
+    "updated_at": "2026-01-01T00:00:00Z",
+    "closed_at": null,
+    "assignee": null,
+    "author_association": "",
+    "issue_field_values": [],
+    "type": null,
+    "status": {},
+    "active_lock_reason": null,
+    "sub_issues_summary": {},
+    "issue_dependencies_summary": {},
+    "body": "",
+    "closed_by": null,
+    "reactions": {},
+    "timeline_url": "",
+    "performed_via_github_app": null,
+    "state_reason": null,
+    "pinned_comment": null
+  }
+}

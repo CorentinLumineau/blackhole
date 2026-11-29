@@ -23,6 +23,16 @@ Committed template: `.blackhole/config.json`
   "kaizen": { "enabled": false, "kinds": ["quickwins", "best-practices", "coverage", "refactor", "bug", "retrospective", "parity", "ux-coherence", "docs", "backlog", "ci", "deps", "perf"], "trigger": "on-empty", "loop_interval": 5, "min_priority": 30, "max_issues_per_wave": 10, "max_waves": 6 },
   "incident_mode": { "enabled": false, "parallel_max_override": 1, "pause_discovery": true },
   "autonomy": { "confidence_threshold": 80, "design_dominance_delta": 30, "design_autonomy": true, "analyze_routing": true, "brainstorm_routing": false, "never_bypass": ["destructive", "credentials", "epic-go-no-go"] },
+  "wave_scheduling": {
+    "pr_sizing": {
+      "mode": "milestone", "consumer_gate_ready": false,
+      "max_loc": 600, "max_files": 12, "max_issues": 5, "max_criteria": 12, "max_domains": 3,
+      "join_threshold": 40, "mean_threshold": 25,
+      "weights": { "milestone_plan": 60, "root_cause": 50, "epic": 40, "touch_paths": 30, "forge_milestone": 25, "depends_on": 20, "area_label": 10, "task_type": 5 },
+      "size_loc": { "xs": 30, "s": 80, "m": 200, "l": 400, "xl": 800 },
+      "ac_tag_pattern": null, "gate_tiers": null
+    }
+  },
   "worker_model_policy": "cost-optimized",
   "worker_effort_policy": "cost-optimized",
   "entry_mode": "multitask",
@@ -103,6 +113,20 @@ Committed template: `.blackhole/config.json`
 | `wave_scheduling.batched_checks_pr.rule` | no | Normative rule text describing what the batched-checks exception permits |
 | `wave_scheduling.batched_checks_pr.rationale` | no | Human-readable rationale for granting the batched-checks exception |
 | `wave_scheduling.batched_checks_pr.constraints` | no | Array of constraints the batched PR must satisfy (e.g. independent modules, shared theme, live verify for count bump) |
+| `wave_scheduling.pr_sizing` | no | Nested object configuring how issues group into pull requests (`readPrSizing`, `scripts/lib/pr-sizing.ts`). **Resolution**: absent block ⇒ declared mode `issue` (one issue, one PR). A wrong type or an unknown key under `pr_sizing`, `weights` or `size_loc` is refused with the full key path (`bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/doctor.ts`, `D-PRSIZING-01`) |
+| `wave_scheduling.pr_sizing.mode` | no | `issue` \| `milestone`. **Resolution**: block absent ⇒ declared `issue`; block present with `mode` omitted ⇒ declared `milestone`. The **effective** mode is `milestone` only when all hold: the declared mode is `milestone`, the grouping engine is active (it is not in this release), `consumer_gate_ready` is `true`, and `ac_tag_pattern` is a string that compiles as a `RegExp`; otherwise the effective mode is `issue` and `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/doctor.ts` names each unmet condition. Setting `issue` is the rollback |
+| `wave_scheduling.pr_sizing.consumer_gate_ready` | no | The consumer attests its CI runs an affected-test lane for a multi-issue PR (default `false`); a plugin cannot inspect the consumer's CI, so this is declared, not detected |
+| `wave_scheduling.pr_sizing.max_loc` | no | Positive integer; most changed lines one grouped PR may plan for (default `600`) |
+| `wave_scheduling.pr_sizing.max_files` | no | Positive integer; most files one grouped PR may touch (default `12`) |
+| `wave_scheduling.pr_sizing.max_issues` | no | Positive integer; most issues one grouped PR may close (default `5`) |
+| `wave_scheduling.pr_sizing.max_criteria` | no | Positive integer; most acceptance criteria one grouped PR may carry (default `12`) |
+| `wave_scheduling.pr_sizing.max_domains` | no | Positive integer; most distinct code domains one grouped PR may span (default `3`) |
+| `wave_scheduling.pr_sizing.join_threshold` | no | Positive integer; pairwise affinity score at or above which two issues may share a PR (default `40`) |
+| `wave_scheduling.pr_sizing.mean_threshold` | no | Positive integer; mean pairwise affinity a whole group must reach (default `25`) |
+| `wave_scheduling.pr_sizing.weights` | no | Affinity weight per signal, each a non-negative integer; a key left out keeps its default (sub-keys: milestone_plan, root_cause, epic, touch_paths, forge_milestone, depends_on, area_label, task_type) |
+| `wave_scheduling.pr_sizing.size_loc` | no | Changed-line estimate per size label, each a positive integer; a key left out keeps its default (sub-keys: xs, s, m, l, xl) |
+| `wave_scheduling.pr_sizing.ac_tag_pattern` | no | The consumer's acceptance-criterion test tag convention as a `RegExp` source string, or `null` (default). It must compile; unset keeps the effective mode at `issue` |
+| `wave_scheduling.pr_sizing.gate_tiers` | no | Array of test-tier names the consumer's gate runs for a grouped PR, or `null` (default) |
 | `resource_policy` | no | Nested object recording campaign-specific resource/fan-out overrides and mitigations. **Resolution**: absent block ⇒ default resource posture |
 | `resource_policy.fan_out_override` | no | Freeform note when `parallel_max` exceeds a documented workstation cap and the owner has accepted the risk |
 | `resource_policy.mitigations` | no | Array of mitigations applied alongside a fan-out override (e.g. test-lock serialization, memory watchdog, scoped searches) |

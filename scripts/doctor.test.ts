@@ -6,6 +6,7 @@ import {
   EXPECTED_BC_AGENTS,
   checkCursorAgents,
   checkGeminiSymlinks,
+  checkPrSizing,
   checkPluginVersionDrift,
   checkStaleGlobalSkill,
   exitCodeFromChecks,
@@ -325,5 +326,29 @@ describe('checkoutSkipNote', () => {
 
   test('inside a checkout, prints nothing', () => {
     expect(checkoutSkipNote(true)).toBeNull();
+  });
+});
+
+describe('checkPrSizing (D-PRSIZING-01)', () => {
+  test('an absent block is ok and reports effective issue mode', () => {
+    const check = checkPrSizing({});
+    expect(check).toMatchObject({ id: 'D-PRSIZING-01', severity: 'WARN', ok: true });
+    expect(check.detail).toContain('declared=issue');
+    expect(check.detail).toContain('effective=issue');
+  });
+
+  test('an empty block declares milestone and says why it is not effective', () => {
+    const check = checkPrSizing({ wave_scheduling: { pr_sizing: {} } });
+    expect(check.ok).toBe(true);
+    expect(check.detail).toContain('declared=milestone');
+    expect(check.detail).toContain('effective=issue');
+    expect(check.detail).toContain('grouping engine not active');
+  });
+
+  test('an invalid block fails with the key path and never blocks', () => {
+    const check = checkPrSizing({ wave_scheduling: { pr_sizing: { max_loc: 'x' } } });
+    expect(check.ok).toBe(false);
+    expect(check.detail).toContain('wave_scheduling.pr_sizing.max_loc');
+    expect(exitCodeFromChecks([check])).toBe(0);
   });
 });
