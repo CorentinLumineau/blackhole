@@ -300,16 +300,21 @@ function stripWrappingFence(text: string): string {
 
 const BOLD_TITLE_BULLET = /^- \*\*[^*\n]+\*\* \S/;
 
-/** Grouped bold-title bullets only, and nothing in them a reader cannot use. */
+/**
+ * The whole document is checked, not a window of it: the fixed heading, the What's-new heading,
+ * a body of group headings and bold-title bullets, and the scripted footer as the exact ending.
+ * Every line the model wrote must be one of those shapes, so nothing can ride along unscanned.
+ */
 function publicBodyIsWellFormed(notes: string, tag: string): boolean {
-  const start = notes.indexOf(NOTES_WHATS_NEW(tag)) + NOTES_WHATS_NEW(tag).length;
-  const end = notes.indexOf('\n---', start);
-  if (end < 0) return false;
-  const body = notes.slice(start, end);
+  const head = `${NOTES_HEADING(tag)}\n\n${NOTES_WHATS_NEW(tag)}`;
+  const tail = `\n---\n\n${NOTES_FOOTER}`;
+  const text = notes.trimEnd();
+  if (!text.startsWith(head) || !text.endsWith(tail)) return false;
+  const body = text.slice(head.length, text.length - tail.length);
   const lines = body.split('\n').filter((l) => l.trim() !== '');
   const bullets = lines.filter((l) => l.startsWith('- '));
   if (!lines.some((l) => l.startsWith('#### ')) || bullets.length === 0) return false;
-  if (!bullets.every((l) => BOLD_TITLE_BULLET.test(l))) return false;
+  if (!lines.every((l) => l.startsWith('#### ') || BOLD_TITLE_BULLET.test(l))) return false;
   return scanPublicLines(body).length === 0;
 }
 
