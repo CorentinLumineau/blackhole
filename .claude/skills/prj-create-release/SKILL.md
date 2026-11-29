@@ -53,8 +53,9 @@ CI reads `.github/releases/${TAG}.md` when the file exists; otherwise falls back
    `plugins/blackhole-claude/.claude-plugin/plugin.json`) — no separate manual build step is needed.
 3. **Edit notes** — `.github/releases/vX.Y.Z.md`
    - Use [TEMPLATE.md](../../../.github/releases/TEMPLATE.md) and the prior release as reference
+   - Write for the person running a campaign: `####` feature groups, each bullet a bold short title plus one or two plain sentences on what changes and why it helps. No PR numbers, V-codes, ADR ids, file paths or links; leave out internal work
    - **v0.1.0** (first release only): full product overview — goal, flow, agents, install
-   - **v0.2.0+** (minor/patch): **diff-focused** — only `### ✨ What's new in vX.Y.Z` with categorized changes since the previous tag; link to v0.1.0 + README for full overview
+   - **v0.2.0+** (minor/patch): **diff-focused** — only `### ✨ What's new in vX.Y.Z` with grouped changes since the previous tag; link to v0.1.0 + README for full overview
    - Never mention external projects
    - Patch releases may omit a notes file and rely on git-cliff (optional)
 4. **Validate**

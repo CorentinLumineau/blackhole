@@ -1,10 +1,10 @@
 ---
 type: runbook
-summary: "Day-2 operations for the every-10-merged-PR release cadence: owner kill switch, optional Haiku notes, force cuts, and failure recovery"
+summary: "Day-2 operations for the every-10-merged-PR release cadence: owner kill switch, grouped user-facing notes (script first, optional Sonnet run), force cuts, and failure recovery"
 status: current
 review_trigger: "on release workflow, release-cadence, or release script change"
 created: 2026-11-18
-last_updated: 2026-11-26
+last_updated: 2026-11-29
 ---
 
 # Release cadence
@@ -42,30 +42,47 @@ lightweight `disabled-notice` job emits a workflow warning so skips are not sile
 
 Check after a cut: `gh release view vX.Y.Z` — body matches `.github/releases/vX.Y.Z.md`.
 
-## Optional Haiku release notes (Claude subscription)
+## Release notes: grouped and user-facing (script first, optional Sonnet)
 
-Deterministic notes from PR titles are always written first and are enough for
-`bun run release validate` (100+ characters, TEMPLATE-shaped).
+Notes read like a changelog for the person running a campaign: grouped by feature, each item a
+short bold title plus one or two plain sentences on what changes and why it helps. No PR numbers,
+V-codes, ADR ids or file paths. The script does everything it can before any model runs:
 
-If the owner wants AI-written notes, create a repo secret named `CLAUDE_CODE_OAUTH_TOKEN`
-from a Claude Code subscription token (`claude setup-token` on a machine already logged into
-that subscription). Agents must not create or print this secret.
+- **Internal work is dropped.** `refactor`, `test`, `ci`, `chore`, `docs`, `perf`, `build`,
+  `memory:` and release bookkeeping never appear. A `feat` or `fix` whose title carries an
+  identifier (`#123`, `V-XXX-NN`, `ADR-NNN`, a backtick, a file path) is dropped too.
+- **`Changelog:` trailer.** Add `Changelog: <one plain sentence>` to a PR body to set the bullet
+  text. It also promotes a `refactor` or `chore` PR into the notes. `Changelog: none` (or
+  `internal`, `skip`, `-`, optionally followed by a reason) keeps a PR out of the notes. A trailer
+  sentence that itself carries an identifier is ignored in favour of the title.
+- **Areas.** `Changelog-Area: <area>` in the PR body wins; otherwise the conventional scope
+  (`launch-gate`, `merge-gate`/`stack`, `status`, `hooks`, `release`, `decisions`) maps to an
+  area; anything else lands under `General`, always last.
+
+The deterministic notes (trailer sentences or cleaned titles, grouped by area) are always written
+first and pass `bun run release validate` (100+ characters, TEMPLATE-shaped). A batch with no
+user-facing PR gets the maintenance sentence and never calls the model.
+
+If the owner wants model-drafted prose on top, create a repo secret named
+`CLAUDE_CODE_OAUTH_TOKEN` from a Claude Code subscription token (`claude setup-token` on a machine
+already logged into that subscription). Agents must not create or print this secret.
 
 The cut step is the **only** workflow step that receives the secret, and it passes the value
 only as `CLAUDE_CODE_OAUTH_TOKEN` in that step's environment. The script then:
 
 1. Installs the pinned Claude Code CLI (`@anthropic-ai/claude-code@2.1.296`, same pin as Verify)
    only when the secret is non-empty.
-2. Runs `claude -p` with `--model haiku` (the pinned alias `HAIKU_MODEL_ALIAS`), `--max-turns 1`,
-   `--permission-mode dontAsk`, `--permission-prompts none`. No `--allowedTools`. Prompt goes
-   on stdin. Spawn cwd is an empty temp directory so repo `CLAUDE.md` / hooks / tools do not
-   load. `--bare` is **not** used: bare mode skips OAuth, and this path authenticates with the
-   subscription token.
+2. Runs one `claude -p` with `--model sonnet` (the pinned alias `NOTES_MODEL_ALIAS`),
+   `--max-turns 1`, `--permission-mode dontAsk`, `--permission-prompts none`. No `--allowedTools`.
+   Prompt goes on stdin and carries only the user-facing PRs. Spawn cwd is an empty temp
+   directory so repo `CLAUDE.md` / hooks / tools do not load. `--bare` is **not** used: bare mode
+   skips OAuth, and this path authenticates with the subscription token.
 3. Treats every PR title/body as untrusted data (delimited blocks, stripped control characters,
-   size-capped). Model output is validated (heading, What's new, footer, size cap, no script /
-   tool-call / secret markers) and written **only** to `.github/releases/vX.Y.Z.md`.
-4. On absent secret, spawn failure, timeout (45s), or validation failure: keep the
-   deterministic notes. The cut never blocks on AI.
+   size-capped). Model output is validated (heading, What's new, footer, size cap, at least one
+   `####` group, every bullet bold-titled, no PR number, V-code, ADR id, link, backtick or path,
+   no script / tool-call / secret markers) and written **only** to `.github/releases/vX.Y.Z.md`.
+4. On absent secret, spawn failure, timeout (90s), or validation failure: keep the grouped
+   deterministic notes. The cut never blocks on the model.
 
 ## Algorithm
 
