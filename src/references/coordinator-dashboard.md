@@ -197,7 +197,7 @@ The status script emits markdown with:
    section (5-hour % only with a five_hour window, weekly % and reset, workers allowed, the
    `weekly X% reached around HH:MM` forecast, or `usage not probed`), a **Run** section (run
    route, decisions mode with its waiting count and the decide hint, coordination) and, when any
-   is parked, **Your decisions (N decisions waiting) — run /blackhole decide**, then forge open issues/PRs, queue active/done/in-flight/blocked/ready, ledger
+   is parked, **Decisions waiting for you (N) — run /blackhole decide**, then forge open issues/PRs, queue active/done/in-flight/blocked/ready, ledger
    severities, and a **Queue health** verdict (`✓ HEALTHY` / `⚠ STALLED` / `✗ DEGRADED`) computed
    from forge availability plus the blocked/in-flight counts already shown here. Scoped
    deliberately narrow: it says nothing about doc-tree health, which is a

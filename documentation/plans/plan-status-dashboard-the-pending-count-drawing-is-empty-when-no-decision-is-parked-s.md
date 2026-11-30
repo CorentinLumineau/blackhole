@@ -65,3 +65,6 @@ The count's text carries the unit ("N decision(s) waiting", singular at 1), so t
 
 ## Sprint Contract
 One template text change, one version bump, one test. No new dependency, no abstraction.
+
+## Scope Amendments
+- `src/references/coordinator-dashboard.md` (line 138, the `pending_decisions` row) joins the Touch-Paths: it names the Data dashboard template panel, which this change leaves reading "Your decisions" with a "N decisions waiting" count, so the prose must match the template. `src/references/decision-parking.md` and `src/references/status-page.md` were edited in an earlier round and are reverted: they describe the text dashboard and `--html` panels, which still print "Decisions waiting for you".

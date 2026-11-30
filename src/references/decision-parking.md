@@ -111,6 +111,6 @@ Schema and fixture: `pending-decisions.ts`, `fixtures/decision-parking/pending-d
    Record each PR or BR answer with `campaign-record.ts decision --text "<question> → <answer>"
    --refs <blocks>`; `resolve` takes only `PD-` ids.
 
-The dashboard's and the status page's "Your decisions" panels, the Run panel's
+The dashboard's and the status page's "Decisions waiting for you" panels, the Run panel's
 Decisions row and the launch summary's Decisions row all say `run /blackhole decide` while a
 decision waits.
