@@ -17,7 +17,7 @@ export { runGh, runGhJson, runGhText, runGhApiJson, runGhApiText } from './cli.t
 export { GitHubForgeAdapter, createGitHubAdapter } from './github.ts';
 export { GiteaForgeAdapter, createGiteaAdapter } from './gitea.ts';
 export { GitLabForgeAdapter, createGitLabAdapter } from './gitlab.ts';
-export { runTea, runTeaJson, runTeaText } from './tea-cli.ts';
+export { runGt, runGtText } from './gt-cli.ts';
 export { runGlab, runGlabJson, runGlabText } from './glab-cli.ts';
 
 import { createGiteaAdapter } from './gitea.ts';

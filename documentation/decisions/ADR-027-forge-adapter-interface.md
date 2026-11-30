@@ -1,10 +1,10 @@
 ---
 type: adr
-summary: "Forge adapter interface and config schema v2 (github, gitea, gitlab) — normalized TypeScript contract for issue/PR/label/CI/auth operations, JSON normalization across gh/tea/glab CLIs, explicit host-mismatch guard (parent #676 epic child 1/5; implementation in #679–#682)"
+summary: "Forge adapter interface and config schema v2 (github, gitea, gitlab) — normalized TypeScript contract for issue/PR/label/CI/auth operations, JSON normalization across gh/gt/glab CLIs, explicit host-mismatch guard (parent #676 epic child 1/5; implementation in #679–#682); Gitea CLI amended to gt as a REST transport — see § Post-acceptance amendments"
 status: accepted
 review_trigger: "on forge adapter implementation (#679+)"
 created: 2026-08-29
-last_updated: 2026-08-29
+last_updated: 2026-11-30
 related:
   - documentation/decisions/ADR-005-pr-merge-gate-dependency-ordering.md
   - src/references/forge-sync.md
@@ -39,7 +39,7 @@ code ships here.
 
 Introduce a **forge adapter** — a thin, backend-specific module per forge (`github`, `gitea`,
 `gitlab`) that exposes a normalized TypeScript interface. All campaign `gh` call sites route
-through the adapter in #679; Gitea (`tea`) and GitLab (`glab`) backends plug into the same seam
+through the adapter in #679; Gitea (`gt`) and GitLab (`glab`) backends plug into the same seam
 in #680/#681.
 
 ### Config schema v2
@@ -53,7 +53,7 @@ The `forge` field in `.blackhole/config.json` accepts:
 | Value | CLI | Notes |
 |-------|-----|-------|
 | `github` | `gh` | Default; behavior-preserving for existing campaigns |
-| `gitea` | `tea` | Self-hosted Gitea instances |
+| `gitea` | `gt` | Self-hosted Gitea instances |
 | `gitlab` | `glab` | GitLab.com or self-managed |
 
 **Resolution order** (detection child #682 implements; specified here):
@@ -171,16 +171,16 @@ export interface ForgeAdapter {
 
 ### JSON normalization strategy
 
-Each backend CLI exposes JSON output (`gh --json`, `tea --output json --fields ...`, `glab --output json`), but field
+Each backend CLI exposes JSON output (`gh --json`, `gt api` REST v1, `glab --output json`), but field
 names and nesting differ. **Normalization happens inside the adapter** — callers never branch on
 forge type.
 
-| Capability | GitHub (`gh`) | Gitea (`tea`) | GitLab (`glab`) |
+| Capability | GitHub (`gh`) | Gitea (`gt`) | GitLab (`glab`) |
 |------------|---------------|---------------|-----------------|
 | PR vocabulary | `pr` | `pull` / `pull request` | `merge_request` → mapped to `ForgePr` |
-| Issue list | `gh issue list --json` | `tea issues list --output json --fields ...` (paged with `--page`) | `glab issue list --output json` |
-| CI status | `gh pr checks` | combined commit status of the PR head, via `tea api` (`tea` has no per-PR CI command) | `glab ci status` / pipeline |
-| Auth | `gh auth status` | `tea login status` | `glab auth status` |
+| Issue list | `gh issue list --json` | `GET repos/{owner}/{repo}/issues` via `gt api` (paged on `X-Total-Count`) | `glab issue list --output json` |
+| CI status | `gh pr checks` | combined commit status of the PR head, via `gt api` | `glab ci status` / pipeline |
+| Auth | `gh auth status` | `gt auth status --json` | `glab auth status` |
 
 The adapter maps each backend's response into the normalized types above. Fields absent on a
 backend return sensible defaults (`null`, empty array) and document limitations in backend-specific
@@ -232,7 +232,7 @@ build output may retain `gh` in prose examples until a follow-up docs pass — r
 | Issue | Scope |
 |-------|-------|
 | #679 | GitHub adapter + call-site routing |
-| #680 | Gitea (`tea`) backend |
+| #680 | Gitea backend (`tea` at the time, `gt` since #1519) |
 | #681 | GitLab (`glab`) backend |
 | #682 | Detection, doctor.ts, setup docs |
 
@@ -243,3 +243,13 @@ build output may retain `gh` in prose examples until a follow-up docs pass — r
 | `gh` compatibility shim for Gitea/GitLab | Does not exist; `gh` has no meaningful cross-forge mode |
 | Single universal CLI wrapper script | Loses typed contract; harder to test per-backend edge cases |
 | Implement all backends in one PR | Exceeds one reviewable unit; #676 split already accepted |
+
+## Post-acceptance amendments
+
+- **2026-11-30 — Gitea CLI is `gt`, used as a REST transport (#1519, ADR-066).** The archived
+  `tea` CLI was replaced by Gitea's `gt` 2.0 as the only spawn site of the Gitea backend
+  (`scripts/lib/forge-adapter/gt-cli.ts`). Every Gitea read and write goes through `gt api`
+  against the REST v1 endpoints with the JSON body on stdin; the backend and capability tables
+  above show the amended cells. A per-process identity gate refuses Graphite's unrelated `gt`.
+  The adapter contract in this ADR is unchanged. See ADR-066 for the decision and its rejected
+  alternatives.

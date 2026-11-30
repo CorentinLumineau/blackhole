@@ -17,7 +17,7 @@ Project memory for sessions in this checkout (`./.claude/CLAUDE.md`). Plugin-shi
 
 ## Forge backends
 
-Campaign forge integration supports **GitHub** (`gh`), **Gitea** (`tea`), and **GitLab** (`glab`).
+Campaign forge integration supports **GitHub** (`gh`), **Gitea** (`gt`, Gitea's CLI used as a REST transport; not Graphite's `gt`), and **GitLab** (`glab`).
 Set `.blackhole/config.json` → `"forge"` to `github`, `gitea`, or `gitlab`, or omit it to
 auto-detect from `git remote origin`. Run `bun run doctor` to verify CLI auth for the active
 backend. See [ADR-027](documentation/decisions/ADR-027-forge-adapter-interface.md).

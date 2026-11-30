@@ -411,7 +411,7 @@ success:
 - a retarget whose read-back `base.ref` does not equal the base. The PATCH's exit status is not
   evidence that it applied, so a PATCH that returns success is always followed by a read-back; a PATCH
   that errors fails the retarget closed, with no read-back. The retarget uses the REST form
-  (`gh api -X PATCH repos/{owner}/{repo}/pulls/{N} -f base=<base>`; `tea api` on Gitea), never `gh pr edit --base`,
+  (`gh api -X PATCH repos/{owner}/{repo}/pulls/{N} -f base=<base>`; `gt api -X PATCH repos/{owner}/{repo}/pulls/{N} --input -` on Gitea), never `gh pr edit --base`,
   which on a repo with classic Projects enabled exits from a GraphQL deprecation before applying
   anything — the same CLI limitation `implementer.md` § Verify & Open PR already records for
   PR-body edits.

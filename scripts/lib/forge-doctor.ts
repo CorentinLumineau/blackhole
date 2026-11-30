@@ -1,6 +1,6 @@
 import { runGh, runGhApi } from './forge-adapter/cli.ts';
 import { runGlab } from './forge-adapter/glab-cli.ts';
-import { runTea } from './forge-adapter/tea-cli.ts';
+import { probeGt } from './forge-adapter/gt-cli.ts';
 import type { ForgeType } from './forge-adapter/types.ts';
 
 /** `channel` (GitHub only): `gh` when the CLI is logged in, `rest` when only `gh api` works (ADR-048). */
@@ -27,17 +27,8 @@ export function checkForgeAuthSync(forge: ForgeType): ForgeAuthCheck {
   }
 
   if (forge === 'gitea') {
-    const result = runTea(['logins']);
-    if (result.error?.code === 'ENOENT') {
-      return { ok: false, detail: 'Gitea CLI (tea) not found — install tea and run `tea login add`' };
-    }
-    if (result.status !== 0 || !result.stdout.trim()) {
-      return {
-        ok: false,
-        detail: result.stderr.trim() || 'no tea login configured — run `tea login add`',
-      };
-    }
-    return { ok: true };
+    const probe = probeGt();
+    return probe.ok ? { ok: true } : { ok: false, detail: probe.detail };
   }
 
   const result = runGlab(['auth', 'status']);

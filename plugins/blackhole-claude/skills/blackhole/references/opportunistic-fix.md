@@ -16,7 +16,7 @@ waive it.
    open issues for it (`gh issue list`, or the active forge CLI), and comment
    on a match instead of filing a duplicate.
 2. **Outside a blackhole campaign** (no `.blackhole/config.json`): if none
-   match, file via the active forge CLI (`gh issue create`, `tea`, or `glab`)
+   match, file via the active forge CLI (`gh issue create`, `gt`, or `glab`)
    with a concrete title and where it appeared. Chat is not the ledger.
 3. **Inside a campaign**: every observed warning becomes a findings-ledger row
    (the never-drop rule). It is filed as a forge issue only when it passes the

@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import * as cli from './forge-adapter/cli.ts';
 import * as glabCli from './forge-adapter/glab-cli.ts';
-import * as teaCli from './forge-adapter/tea-cli.ts';
+import * as childProcess from 'child_process';
+import * as fs from 'fs';
+import * as path from 'path';
 import { checkForgeAuthSync } from './forge-doctor.ts';
 
 describe('checkForgeAuthSync github', () => {
@@ -58,57 +60,63 @@ describe('checkForgeAuthSync github', () => {
 });
 
 describe('checkForgeAuthSync gitea', () => {
-  let runTeaSpy: ReturnType<typeof spyOn<typeof teaCli, 'runTea'>>;
+  let spawnSpy: ReturnType<typeof spyOn<typeof childProcess, 'spawnSync'>>;
+  const fixture = (name: string): string => fs.readFileSync(path.join(import.meta.dir, '../../fixtures/gt', name), 'utf-8');
 
   afterEach(() => {
-    runTeaSpy?.mockRestore();
+    spawnSpy?.mockRestore();
   });
 
-  test('reports ok when tea logins lists an account', () => {
-    runTeaSpy = spyOn(teaCli, 'runTea').mockReturnValue({
-      status: 0,
-      stdout: 'user@host (default)\n',
+  const stub = (version: string, auth: string, authStatus = 0) => {
+    spawnSpy = spyOn(childProcess, 'spawnSync').mockImplementation(((_t: string, args: string[]) => ({
+      status: args[0] === '--version' ? 0 : authStatus,
+      stdout: args[0] === '--version' ? version : auth,
       stderr: '',
-      error: null,
-    });
+      pid: 1,
+      output: [],
+      signal: null,
+    })) as never);
+  };
+
+  test('reports ok when gt is Gitea\'s and holds an active credential', () => {
+    stub(fixture('version-gitea.txt'), fixture('auth-status.json'));
     expect(checkForgeAuthSync('gitea')).toEqual({ ok: true });
   });
 
-  test('reports missing tea binary on ENOENT', () => {
-    runTeaSpy = spyOn(teaCli, 'runTea').mockReturnValue({
+  test('reports a missing gt binary on ENOENT', () => {
+    spawnSpy = spyOn(childProcess, 'spawnSync').mockReturnValue({
       status: null,
-      stdout: '',
-      stderr: '',
+      stdout: null,
+      stderr: null,
       error: Object.assign(new Error('ENOENT'), { code: 'ENOENT' }),
-    });
+      pid: 0,
+      output: [],
+      signal: null,
+    } as never);
     const result = checkForgeAuthSync('gitea');
     expect(result.ok).toBe(false);
-    expect(result.detail).toContain('Gitea CLI (tea) not found');
+    expect(result.detail).toContain('Gitea CLI (gt) not found');
   });
 
-  test('reports no login configured on empty stdout with a zero exit', () => {
-    runTeaSpy = spyOn(teaCli, 'runTea').mockReturnValue({
-      status: 0,
-      stdout: '',
-      stderr: '',
-      error: null,
-    });
+  test('names the Graphite clash when gt is not Gitea\'s', () => {
+    stub(fixture('version-graphite.synthetic.txt'), fixture('auth-status.json'));
     const result = checkForgeAuthSync('gitea');
     expect(result.ok).toBe(false);
-    expect(result.detail).toContain('no tea login configured');
+    expect(result.detail).toContain('Graphite');
   });
 
-  test('reports a non-zero tea logins exit', () => {
-    runTeaSpy = spyOn(teaCli, 'runTea').mockReturnValue({
-      status: 1,
-      stdout: '',
-      stderr: 'no config file found',
-      error: null,
-    });
-    expect(checkForgeAuthSync('gitea')).toEqual({
-      ok: false,
-      detail: 'no config file found',
-    });
+  test('reports no login on an empty account list', () => {
+    stub(fixture('version-gitea.txt'), fixture('auth-status-empty.json'));
+    const result = checkForgeAuthSync('gitea');
+    expect(result.ok).toBe(false);
+    expect(result.detail).toContain('gt auth login --host URL');
+  });
+
+  test('reports no login on a non-zero gt auth status exit', () => {
+    stub(fixture('version-gitea.txt'), '', 4);
+    const result = checkForgeAuthSync('gitea');
+    expect(result.ok).toBe(false);
+    expect(result.detail).toContain('gt auth login --host URL');
   });
 });
 

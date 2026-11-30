@@ -1,0 +1,2 @@
+gt version 1.7.3
+https://graphite.dev/docs/graphite-cli

@@ -1,5 +1,5 @@
 import { runGhApiRestJson } from './cli.ts';
-import { runTeaApiJson } from './tea-cli.ts';
+import { runGtApiJson } from './gt-cli.ts';
 import type { ForgeType } from './types.ts';
 
 export type PrLandingState = 'open' | 'merged' | 'closed-unmerged';
@@ -33,7 +33,7 @@ export type PrRowFetcher = (forge: ForgeType, repo: string, pr: number) => PrRow
 
 const defaultFetch = (forge: ForgeType, repo: string, pr: number): PrRow | null => {
   if (forge === 'github') return runGhApiRestJson<PrRow>('GET', `repos/${repo}/pulls/${pr}`);
-  if (forge === 'gitea') return runTeaApiJson<PrRow>('GET', `repos/${repo.split('/').slice(-2).join('/')}/pulls/${pr}`).data;
+  if (forge === 'gitea') return runGtApiJson<PrRow>('GET', `repos/${repo.split('/').slice(-2).join('/')}/pulls/${pr}`).data;
   return null;
 };
 

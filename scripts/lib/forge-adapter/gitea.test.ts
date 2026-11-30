@@ -1,112 +1,110 @@
 import { describe, expect, mock, spyOn, test, afterEach } from 'bun:test';
-import * as teaCli from './tea-cli.ts';
+import * as fs from 'fs';
+import * as path from 'path';
+import * as gtCli from './gt-cli.ts';
+import * as childProcess from 'child_process';
 import { GiteaForgeAdapter } from './gitea.ts';
 
+const fixture = (name: string): string => fs.readFileSync(path.join(import.meta.dir, '../../../fixtures/gt', name), 'utf-8');
+
+type ApiReply = { stdout?: unknown; stderr?: string; status?: number };
+
+/** Spies on `runGtApiJson`: `stdout` becomes the parsed `data`, `stderr` the response headers; a non-zero status throws like `gt api`. */
+const gtApi = (reply: (method: string, endpoint: string, body: unknown) => ApiReply) =>
+  spyOn(gtCli, 'runGtApiJson').mockImplementation(((method: string, endpoint: string, body?: unknown) => {
+    const r = reply(method, endpoint, body);
+    if ((r.status ?? 0) !== 0) throw new Error(r.stderr ?? 'gt api failed');
+    return { data: r.stdout ?? {}, headers: r.stderr ?? '' };
+  }) as never);
+
+const apiRow = (n: number, extra: Record<string, unknown> = {}) => ({ number: n, title: `t${n}`, body: '', state: 'open', labels: [], assignees: [], milestone: null, ...extra });
+
 describe('GiteaForgeAdapter', () => {
-  let runTeaJsonSpy: ReturnType<typeof spyOn<typeof teaCli, 'runTeaJson'>>;
-
-  afterEach(() => {
-    runTeaJsonSpy?.mockRestore();
-  });
-
-  test('issueList normalizes tea issue rows', async () => {
-    runTeaJsonSpy = spyOn(teaCli, 'runTeaJson').mockReturnValueOnce([
-      {
-        index: 3,
-        title: 'Gitea issue',
-        content: 'body',
-        labels: ['bug'],
-        state: 'open',
-      },
-    ]).mockReturnValue([]);
-    const adapter = new GiteaForgeAdapter('host/owner/repo');
-    const issues = await adapter.issueList();
-    expect(issues[0].number).toBe(3);
-    expect(issues[0].labels).toEqual([{ name: 'bug' }]);
-    expect(issues[0].state).toBe('OPEN');
-  });
-
-  test('issueList asks tea for json with an explicit field list that keeps body, labels, milestone, updated and assignees', async () => {
-    runTeaJsonSpy = spyOn(teaCli, 'runTeaJson').mockReturnValue([]);
-    await new GiteaForgeAdapter('host/owner/repo').issueList();
-    const argv = runTeaJsonSpy.mock.calls[0][0] as string[];
-    expect(argv).not.toContain('--json');
-    const fields = argv[argv.indexOf('--fields') + 1].split(',');
-    expect(fields).toEqual(expect.arrayContaining(['index', 'title', 'body', 'state', 'labels', 'milestone', 'updated', 'assignees']));
-  });
-
-  test('issueList maps the string-valued cells tea 0.14.2 prints (index, comma-joined labels and assignees)', async () => {
-    runTeaJsonSpy = spyOn(teaCli, 'runTeaJson').mockReturnValueOnce([
-      { index: '12', title: 't', body: 'b', state: 'open', labels: 'bug,in-progress:acct-a', milestone: 'M1', updated: '2026-11-18T14:59:42Z', assignees: 'a,b' },
-      { index: '13', title: 'u', body: '', state: 'closed', labels: '', milestone: '', updated: '2026-11-18T14:59:42Z', assignees: '' },
-    ]).mockReturnValue([]);
+  test('issueList maps REST issue rows (labels, milestone, assignees, updated_at)', async () => {
+    const spy = gtApi(() => ({
+      stdout: [
+        apiRow(12, { body: 'b', labels: [{ name: 'bug' }, { name: 'in-progress:acct-a' }], milestone: { title: 'M1' }, updated_at: '2026-11-18T14:59:42Z', assignees: [{ login: 'a' }, { login: 'b' }] }),
+        apiRow(13, { state: 'closed' }),
+      ],
+      stderr: 'X-Total-Count: 2\n',
+    }));
     const issues = await new GiteaForgeAdapter('host/owner/repo').issueList();
-    expect(issues[0]).toMatchObject({ number: 12, body: 'b', labels: [{ name: 'bug' }, { name: 'in-progress:acct-a' }], milestone: { title: 'M1' }, assignees: ['a', 'b'] });
+    expect(issues[0]).toEqual({
+      number: 12,
+      title: 't12',
+      body: 'b',
+      labels: [{ name: 'bug' }, { name: 'in-progress:acct-a' }],
+      milestone: { title: 'M1' },
+      state: 'OPEN',
+      assignees: ['a', 'b'],
+      updatedAt: '2026-11-18T14:59:42Z',
+    });
     expect(issues[1]).toMatchObject({ number: 13, labels: [], milestone: null, state: 'CLOSED' });
+    expect(issues[1]).not.toHaveProperty('updatedAt');
+    spy.mockRestore();
   });
 
-  const pageOf = (from: number, n: number) => Array.from({ length: n }, (_, i) => ({ index: String(from + i), title: `t${from + i}`, state: 'open' }));
+  test('issueList pins the endpoint: type=issues, the state, the page and the limit', async () => {
+    const spy = gtApi(() => ({ stdout: [], stderr: 'X-Total-Count: 0\n' }));
+    const adapter = new GiteaForgeAdapter('host/owner/repo');
+    await adapter.issueList();
+    await adapter.issueList({ state: 'all' });
+    expect(spy.mock.calls[0]).toEqual(['GET', 'repos/owner/repo/issues?type=issues&state=open&page=1&limit=50']);
+    expect(spy.mock.calls[1]).toEqual(['GET', 'repos/owner/repo/issues?type=issues&state=all&page=1&limit=50']);
+    spy.mockRestore();
+  });
 
-  test('issueList walks --page until an empty page, because tea clamps a page to the server maximum', async () => {
-    runTeaJsonSpy = spyOn(teaCli, 'runTeaJson').mockImplementation(((args: string[]) => {
-      const page = Number(args[args.indexOf('--page') + 1]);
-      return page === 1 ? pageOf(1, 50) : page === 2 ? pageOf(51, 50) : page === 3 ? pageOf(101, 7) : [];
-    }) as never);
+  const pageOf = (from: number, n: number) => Array.from({ length: n }, (_, i) => apiRow(from + i));
+  const pageNo = (endpoint: string) => Number(/page=(\d+)/.exec(endpoint)?.[1]);
+
+  test('issueList pages until X-Total-Count rows are read', async () => {
+    const spy = gtApi((_m, endpoint) => ({
+      stdout: [pageOf(1, 50), pageOf(51, 50), pageOf(101, 7)][pageNo(endpoint) - 1] ?? [],
+      stderr: 'X-Total-Count: 107\n',
+    }));
     const issues = await new GiteaForgeAdapter('host/owner/repo').issueList();
     expect(issues).toHaveLength(107);
     expect(issues[106].number).toBe(107);
-    expect(runTeaJsonSpy.mock.calls.length).toBe(4);
+    expect(spy.mock.calls.length).toBe(3);
+    spy.mockRestore();
+  });
+
+  test('issueList walks past a page the server clamps below the page size when no total is sent', async () => {
+    const spy = gtApi((_m, endpoint) => ({ stdout: pageNo(endpoint) === 1 ? pageOf(1, 20) : pageNo(endpoint) === 2 ? pageOf(21, 5) : [] }));
+    expect(await new GiteaForgeAdapter('host/owner/repo').issueList()).toHaveLength(25);
+    expect(spy.mock.calls.length).toBe(3);
+    spy.mockRestore();
   });
 
   test('issueList stops at the requested limit', async () => {
-    runTeaJsonSpy = spyOn(teaCli, 'runTeaJson').mockImplementation(((args: string[]) => (args[args.indexOf('--page') + 1] === '1' ? pageOf(1, 50) : pageOf(51, 50))) as never);
+    const spy = gtApi((_m, endpoint) => ({ stdout: pageNo(endpoint) === 1 ? pageOf(1, 50) : pageOf(51, 50), stderr: 'X-Total-Count: 500\n' }));
     const issues = await new GiteaForgeAdapter('host/owner/repo').issueList({ limit: 60 });
     expect(issues).toHaveLength(60);
+    expect(spy.mock.calls.length).toBe(2);
+    spy.mockRestore();
   });
 
   test('issueList throws when pages never end', async () => {
-    runTeaJsonSpy = spyOn(teaCli, 'runTeaJson').mockReturnValue(pageOf(1, 50) as never);
+    const spy = gtApi(() => ({ stdout: pageOf(1, 50) }));
     await expect(new GiteaForgeAdapter('host/owner/repo').issueList({ limit: 1_000_000 })).rejects.toThrow(/pages/);
+    spy.mockRestore();
   });
 
-  test('prList without a state walks --page until an empty page', async () => {
-    runTeaJsonSpy = spyOn(teaCli, 'runTeaJson').mockImplementation(((args: string[]) => {
-      const page = Number(args[args.indexOf('--page') + 1]);
-      return page === 1 ? pageOf(1, 50) : page === 2 ? pageOf(51, 3) : [];
-    }) as never);
+  test('issueList fails when a page comes back empty before the total', async () => {
+    const spy = gtApi(() => ({ stdout: [], stderr: 'X-Total-Count: 5\n' }));
+    await expect(new GiteaForgeAdapter('host/owner/repo').issueList()).rejects.toThrow(/total/);
+    spy.mockRestore();
+  });
+
+  test('prList without a state reads open pull requests (the default the old porcelain list had)', async () => {
+    const spy = gtApi(() => ({ stdout: [apiPr(7, { head: { ref: 'feature', sha: 's', repo: { full_name: 'owner/repo' } } })], stderr: 'X-Total-Count: 1\n' }));
     const prs = await new GiteaForgeAdapter('host/owner/repo').prList();
-    expect(prs).toHaveLength(53);
+    expect(spy.mock.calls[0]).toEqual(['GET', 'repos/owner/repo/pulls?state=open&page=1&limit=50']);
+    expect(prs[0]).toMatchObject({ number: 7, headRefName: 'feature', state: 'OPEN' });
+    spy.mockRestore();
   });
 
-  test('prList without a state asks tea for json with fields that carry body and head', async () => {
-    runTeaJsonSpy = spyOn(teaCli, 'runTeaJson').mockReturnValueOnce([{ index: '7', title: 'pull', body: 'x', head: 'feature', state: 'open' }]).mockReturnValue([]);
-    const prs = await new GiteaForgeAdapter('host/owner/repo').prList();
-    const argv = runTeaJsonSpy.mock.calls[0][0] as string[];
-    expect(argv.slice(0, 2)).toEqual(['pulls', 'list']);
-    expect(argv).not.toContain('--json');
-    expect(argv[argv.indexOf('--fields') + 1].split(',')).toEqual(expect.arrayContaining(['index', 'title', 'body', 'state', 'head']));
-    expect(prs[0]).toMatchObject({ number: 7, headRefName: 'feature', body: 'x', state: 'OPEN' });
-  });
-
-  test('prList maps pull requests to ForgePr', async () => {
-    runTeaJsonSpy = spyOn(teaCli, 'runTeaJson').mockReturnValueOnce([
-      {
-        index: 7,
-        title: 'pull',
-        body: '',
-        head: { name: 'feature' },
-        state: 'open',
-        merged_at: null,
-      },
-    ]).mockReturnValue([]);
-    const adapter = new GiteaForgeAdapter('host/owner/repo');
-    const prs = await adapter.prList();
-    expect(prs[0].number).toBe(7);
-    expect(prs[0].headRefName).toBe('feature');
-  });
-
-  // `tea api` prints the Gitea REST JSON; the adapter reads PR graph fields from it because
-  // `tea pulls list --json` carries neither the base branch nor the head repository.
+  // The Gitea REST pull row carries the base branch and the head repository the adapter maps.
   const apiPr = (n: number, extra: Record<string, unknown> = {}) => ({
     number: n,
     title: `p${n}`,
@@ -120,19 +118,8 @@ describe('GiteaForgeAdapter', () => {
     base: { ref: 'main', repo: { full_name: 'owner/repo' } },
     ...extra,
   });
-  const teaApi = (reply: (argv: string[]) => { stdout?: unknown; stderr?: string; status?: number }) =>
-    spyOn(teaCli, 'runTea').mockImplementation((argv: string[]) => {
-      const r = reply(argv);
-      return {
-        status: r.status ?? 0,
-        stdout: typeof r.stdout === 'string' ? r.stdout : JSON.stringify(r.stdout ?? {}),
-        stderr: r.stderr ?? '',
-        error: null,
-      };
-    });
-
   test('prList of open pull requests reads REST rows with base, fork flag and draft', async () => {
-    const spy = teaApi(() => ({
+    const spy = gtApi(() => ({
       stdout: [apiPr(7, { draft: true, head: { ref: 'f', sha: 's', repo: { full_name: 'stranger/repo' } } })],
       stderr: 'HTTP/1.1 200 OK\nX-Total-Count: 1\n',
     }));
@@ -152,15 +139,14 @@ describe('GiteaForgeAdapter', () => {
         mergedAt: null,
       },
     ]);
-    expect(spy.mock.calls[0][0].slice(0, 4)).toEqual(['api', '-i', '-X', 'GET']);
-    expect(spy.mock.calls[0][0]).toContain('repos/owner/repo/pulls?state=open&page=1&limit=50');
+    expect(spy.mock.calls[0]).toEqual(['GET', 'repos/owner/repo/pulls?state=open&page=1&limit=50']);
     spy.mockRestore();
   });
 
   test('prList of open pull requests keeps paging until X-Total-Count rows are read', async () => {
     const rows = Array.from({ length: 70 }, (_, i) => apiPr(i + 1));
-    const spy = teaApi((argv) => ({
-      stdout: argv.some((a) => a.endsWith('page=1&limit=50')) ? rows.slice(0, 50) : rows.slice(50),
+    const spy = gtApi((_m, endpoint) => ({
+      stdout: endpoint.endsWith('page=1&limit=50') ? rows.slice(0, 50) : rows.slice(50),
       stderr: 'X-Total-Count: 70\n',
     }));
     const prs = await new GiteaForgeAdapter('host/owner/repo').prList({ state: 'open', limit: 1001 });
@@ -170,36 +156,33 @@ describe('GiteaForgeAdapter', () => {
   });
 
   test('prList of open pull requests fails when a page comes back empty before the total', async () => {
-    const spy = teaApi(() => ({ stdout: [], stderr: 'X-Total-Count: 5\n' }));
+    const spy = gtApi(() => ({ stdout: [], stderr: 'X-Total-Count: 5\n' }));
     await expect(new GiteaForgeAdapter('host/owner/repo').prList({ state: 'open' })).rejects.toThrow(/total/);
     spy.mockRestore();
   });
 
   test('prFiles reads the files endpoint until an empty page', async () => {
-    const spy = teaApi((argv) => ({
-      stdout: argv.some((a) => a.endsWith('page=1&limit=50'))
+    const spy = gtApi((_m, endpoint) => ({
+      stdout: endpoint.endsWith('page=1&limit=50')
         ? [{ filename: 'a.ts' }, { filename: 'b.ts', previous_filename: 'old.ts' }]
         : [],
     }));
     expect(await new GiteaForgeAdapter('host/owner/repo').prFiles(3)).toEqual(['a.ts', 'b.ts', 'old.ts']);
-    expect(spy.mock.calls[0][0]).toContain('repos/owner/repo/pulls/3/files?page=1&limit=50');
+    expect(spy.mock.calls[0]).toEqual(['GET', 'repos/owner/repo/pulls/3/files?page=1&limit=50']);
     spy.mockRestore();
   });
 
   test('prChangeBase patches base, reads it back, and reports a mismatch', async () => {
-    const spy = teaApi((argv) => ({ stdout: argv.includes('PATCH') ? { number: 4 } : apiPr(4, { base: { ref: 'main', repo: { full_name: 'owner/repo' } } }) }));
+    const spy = gtApi((method) => ({ stdout: method === 'PATCH' ? { number: 4 } : apiPr(4, { base: { ref: 'main', repo: { full_name: 'owner/repo' } } }) }));
     const result = await new GiteaForgeAdapter('host/owner/repo').prChangeBase(4, 'blackhole/issue-10');
     expect(result).toMatchObject({ ok: false, base: 'main' });
-    const patch = spy.mock.calls[0][0];
-    expect(patch).toContain('PATCH');
-    expect(patch).toContain('repos/owner/repo/pulls/4');
-    expect(patch[patch.indexOf('-d') + 1]).toBe(JSON.stringify({ base: 'blackhole/issue-10' }));
+    expect(spy.mock.calls[0]).toEqual(['PATCH', 'repos/owner/repo/pulls/4', { base: 'blackhole/issue-10' }]);
     spy.mockRestore();
   });
 
   test('prChangeBase is ok when the read-back base matches', async () => {
-    const spy = teaApi((argv) => ({
-      stdout: argv.includes('PATCH') ? { number: 4 } : apiPr(4, { base: { ref: 'blackhole/issue-10', repo: { full_name: 'owner/repo' } } }),
+    const spy = gtApi((method) => ({
+      stdout: method === 'PATCH' ? { number: 4 } : apiPr(4, { base: { ref: 'blackhole/issue-10', repo: { full_name: 'owner/repo' } } }),
     }));
     expect(await new GiteaForgeAdapter('host/owner/repo').prChangeBase(4, 'blackhole/issue-10')).toEqual({
       ok: true,
@@ -208,117 +191,129 @@ describe('GiteaForgeAdapter', () => {
     spy.mockRestore();
   });
 
-  test('authStatus reports logged-in host from repo prefix', async () => {
-    const runTeaSpy = spyOn(teaCli, 'runTea').mockReturnValue({
-      status: 0,
-      stdout: 'user@host (default)\n',
-      stderr: '',
-      error: null,
+  // The probe spawns `gt` itself, so authStatus is exercised at the child_process seam.
+  describe('authStatus', () => {
+    let spawnSpy: ReturnType<typeof spyOn<typeof childProcess, 'spawnSync'>>;
+    afterEach(() => spawnSpy?.mockRestore());
+    const stub = (version: string, auth: string, authStatus = 0) => {
+      spawnSpy = spyOn(childProcess, 'spawnSync').mockImplementation(((_t: string, args: string[]) => ({
+        status: args[0] === '--version' ? 0 : authStatus,
+        stdout: args[0] === '--version' ? version : auth,
+        stderr: '',
+        pid: 1,
+        output: [],
+        signal: null,
+      })) as never);
+    };
+
+    test('logged in: reports the repo host, a bare host matching the https entry', async () => {
+      stub(fixture('version-gitea.txt'), fixture('auth-status.json'));
+      expect(await new GiteaForgeAdapter('forge.example.test/owner/repo').authStatus()).toEqual({ ok: true, forge: 'gitea', host: 'forge.example.test' });
     });
-    const adapter = new GiteaForgeAdapter('host/owner/repo');
-    const status = await adapter.authStatus();
-    expect(status).toEqual({ ok: true, forge: 'gitea', host: 'host' });
-    runTeaSpy.mockRestore();
+
+    test('a repo string with no host probes without a host', async () => {
+      stub(fixture('version-gitea.txt'), fixture('auth-status.json'));
+      expect(await new GiteaForgeAdapter('owner/repo').authStatus()).toEqual({ ok: true, forge: 'gitea', host: null });
+    });
+
+    test('missing binary', async () => {
+      spawnSpy = spyOn(childProcess, 'spawnSync').mockReturnValue({ status: null, stdout: null, stderr: null, error: Object.assign(new Error('x'), { code: 'ENOENT' }), pid: 0, output: [], signal: null } as never);
+      const status = await new GiteaForgeAdapter('host/owner/repo').authStatus();
+      expect(status).toMatchObject({ ok: false, forge: 'gitea', host: null });
+      expect(status.detail).toContain('not found');
+    });
+
+    test('Graphite gt on PATH', async () => {
+      stub(fixture('version-graphite.synthetic.txt'), fixture('auth-status.json'));
+      expect((await new GiteaForgeAdapter('forge.example.test/owner/repo').authStatus()).detail).toContain('Graphite');
+    });
+
+    test('logged out', async () => {
+      stub(fixture('version-gitea.txt'), fixture('auth-status-empty.json'));
+      const status = await new GiteaForgeAdapter('forge.example.test/owner/repo').authStatus();
+      expect(status.ok).toBe(false);
+      expect(status.detail).toContain('gt auth login --host URL');
+    });
+
+    test('logged in to another instance', async () => {
+      stub(fixture('version-gitea.txt'), fixture('auth-status.json'));
+      const status = await new GiteaForgeAdapter('git.other.test/owner/repo').authStatus();
+      expect(status.ok).toBe(false);
+      expect(status.detail).toContain('git.other.test');
+    });
   });
 
-  test('authStatus reports missing tea binary', async () => {
-    const runTeaSpy = spyOn(teaCli, 'runTea').mockReturnValue({
-      status: null,
-      stdout: '',
-      stderr: '',
-      error: Object.assign(new Error('ENOENT'), { code: 'ENOENT' }),
-    });
-    const adapter = new GiteaForgeAdapter('host/owner/repo');
-    const status = await adapter.authStatus();
-    expect(status.ok).toBe(false);
-    expect(status.detail).toContain('not found');
-    runTeaSpy.mockRestore();
-  });
-
-  test('authStatus surfaces a non-zero tea logins exit', async () => {
-    const runTeaSpy = spyOn(teaCli, 'runTea').mockReturnValue({
-      status: 1,
-      stdout: '',
-      stderr: 'no config file found',
-      error: null,
-    });
-    const adapter = new GiteaForgeAdapter('host/owner/repo');
-    const status = await adapter.authStatus();
-    expect(status).toEqual({
-      ok: false,
-      forge: 'gitea',
-      host: null,
-      detail: 'no config file found',
-    });
-    runTeaSpy.mockRestore();
-  });
-
-  test('labelAdd pins the exact tea argv for a pull request', async () => {
-    const runTeaTextSpy = spyOn(teaCli, 'runTeaText').mockReturnValue('');
-    const adapter = new GiteaForgeAdapter('host/owner/repo');
-    await adapter.labelAdd({ type: 'pr', number: 12 }, ['bug', 'urgent']);
-    const argvs = runTeaTextSpy.mock.calls.map((c) => c[0]);
-    const create = (name: string) => ['labels', 'create', '--repo', 'host/owner/repo', '--name', name, '--color', '#1d76db'];
-    // Every label is created before the edit that adds it, so a first-use bucket label does not fail the edit.
-    expect(argvs.slice(0, 2)).toEqual([create('bug'), create('urgent')]);
-    expect(argvs).toHaveLength(3);
-    expect(runTeaTextSpy).toHaveBeenLastCalledWith([
-      'pull',
-      'edit',
-      '12',
-      '--repo',
-      'host/owner/repo',
-      '--add-labels',
-      'bug,urgent',
+  test('labelAdd on a pull request ensures each label, resolves ids, then POSTs them, in that order', async () => {
+    const spy = gtApi((method) => ({ stdout: method === 'GET' ? [{ id: 5, name: 'bug' }, { id: 6, name: 'urgent' }] : [], stderr: 'X-Total-Count: 2\n' }));
+    await new GiteaForgeAdapter('host/owner/repo').labelAdd({ type: 'pr', number: 12 }, ['bug', 'urgent']);
+    expect(spy.mock.calls).toEqual([
+      ['POST', 'repos/owner/repo/labels', { name: 'bug', color: '#1d76db' }],
+      ['POST', 'repos/owner/repo/labels', { name: 'urgent', color: '#1d76db' }],
+      ['GET', 'repos/owner/repo/labels?page=1&limit=50'],
+      ['POST', 'repos/owner/repo/issues/12/labels', { labels: [5, 6] }],
     ]);
-    runTeaTextSpy.mockRestore();
+    spy.mockRestore();
+  });
+
+  test('labelAdd for an issue targets the same issues endpoint', async () => {
+    const spy = gtApi((method) => ({ stdout: method === 'GET' ? [{ id: 9, name: 'pareto:P1' }] : [], stderr: 'X-Total-Count: 1\n' }));
+    await new GiteaForgeAdapter('host/owner/repo').labelAdd({ type: 'issue', number: 3 }, ['pareto:P1']);
+    expect(spy).toHaveBeenLastCalledWith('POST', 'repos/owner/repo/issues/3/labels', { labels: [9] });
+    spy.mockRestore();
   });
 
   test('labelAdd tolerates an existing label but surfaces any other create failure', async () => {
+    let failure = 'Error: label already exists (HTTP 409 POST /api/v1/repos/owner/repo/labels)';
+    const spy = gtApi((method, endpoint) => {
+      if (method === 'POST' && endpoint === 'repos/owner/repo/labels') return { status: 1, stderr: failure };
+      return { stdout: method === 'GET' ? [{ id: 9, name: 'pareto:P1' }] : [], stderr: 'X-Total-Count: 1\n' };
+    });
     const adapter = new GiteaForgeAdapter('host/owner/repo');
-    let failure = 'label already exists';
-    const spy = spyOn(teaCli, 'runTeaText').mockImplementation(((argv: string[]) => {
-      if (argv[0] === 'labels') throw new Error(failure);
-      return '';
-    }) as never);
     await adapter.labelAdd({ type: 'issue', number: 3 }, ['pareto:P1']);
-    expect(spy).toHaveBeenLastCalledWith(['issue', 'edit', '3', '--repo', 'host/owner/repo', '--add-labels', 'pareto:P1']);
-    failure = 'HTTP 500';
+    expect(spy).toHaveBeenLastCalledWith('POST', 'repos/owner/repo/issues/3/labels', { labels: [9] });
+    failure = 'Error: HTTP 500';
     await expect(adapter.labelAdd({ type: 'issue', number: 3 }, ['pareto:P1'])).rejects.toThrow('HTTP 500');
     spy.mockRestore();
   });
 
-  test('labelRemove pins the exact tea argv for an issue', async () => {
-    const runTeaTextSpy = spyOn(teaCli, 'runTeaText').mockReturnValue('');
-    const adapter = new GiteaForgeAdapter('host/owner/repo');
-    await adapter.labelRemove({ type: 'issue', number: 3 }, ['wontfix']);
-    expect(runTeaTextSpy).toHaveBeenCalledWith([
-      'issue',
-      'edit',
-      '3',
-      '--repo',
-      'host/owner/repo',
-      '--remove-labels',
-      'wontfix',
-    ]);
-    runTeaTextSpy.mockRestore();
+  test('labelAdd names a label that is still missing after the create instead of adding nothing', async () => {
+    const spy = gtApi((method) => ({ stdout: method === 'GET' ? [{ id: 1, name: 'other' }] : {}, stderr: 'X-Total-Count: 1\n' }));
+    await expect(new GiteaForgeAdapter('host/owner/repo').labelAdd({ type: 'issue', number: 3 }, ['ghost'])).rejects.toThrow(/ghost/);
+    expect(spy.mock.calls.some((c) => c[1] === 'repos/owner/repo/issues/3/labels')).toBe(false);
+    spy.mockRestore();
   });
 
-  describe('create through REST (tea 0.14.2 has no JSON output for create)', () => {
-    let apiSpy: ReturnType<typeof spyOn<typeof teaCli, 'runTeaApiJson'>>;
+  test('labelRemove resolves ids and sends one DELETE per label', async () => {
+    const spy = gtApi((method) => ({ stdout: method === 'GET' ? [{ id: 4, name: 'wontfix' }, { id: 8, name: 'dup' }] : null, stderr: 'X-Total-Count: 2\n' }));
+    await new GiteaForgeAdapter('host/owner/repo').labelRemove({ type: 'issue', number: 3 }, ['wontfix', 'dup']);
+    expect(spy.mock.calls).toEqual([
+      ['GET', 'repos/owner/repo/labels?page=1&limit=50'],
+      ['DELETE', 'repos/owner/repo/issues/3/labels/4'],
+      ['DELETE', 'repos/owner/repo/issues/3/labels/8'],
+    ]);
+    spy.mockRestore();
+  });
+
+  test('labelRemove of nothing makes no request', async () => {
+    const spy = gtApi(() => ({}));
+    await new GiteaForgeAdapter('host/owner/repo').labelRemove({ type: 'pr', number: 3 }, []);
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
+  describe('create through REST', () => {
+    let apiSpy: ReturnType<typeof spyOn<typeof gtCli, 'runGtApiJson'>>;
     let calls: Array<{ method: string; endpoint: string; body: unknown }>;
     const mockApi = (reply: (method: string, endpoint: string) => unknown, headers = '') => {
       calls = [];
-      apiSpy = spyOn(teaCli, 'runTeaApiJson').mockImplementation(((method: string, endpoint: string, body?: unknown) => {
+      apiSpy = spyOn(gtCli, 'runGtApiJson').mockImplementation(((method: string, endpoint: string, body?: unknown) => {
         calls.push({ method, endpoint, body });
         return { data: reply(method, endpoint), headers };
       }) as never);
     };
     afterEach(() => apiSpy?.mockRestore());
 
-    test('issueCreate resolves label names to ids, POSTs, and maps the REST row; spawns no tea create', async () => {
-      const textSpy = spyOn(teaCli, 'runTeaText').mockReturnValue('');
-      runTeaJsonSpy = spyOn(teaCli, 'runTeaJson').mockReturnValue(null as never);
+    test('issueCreate resolves label names to ids, POSTs, and maps the REST row', async () => {
       mockApi((method, endpoint) =>
         method === 'GET'
           ? endpoint.includes('page=1&') ? [{ id: 5, name: 'bug' }, { id: 6, name: 'other' }] : []
@@ -330,9 +325,6 @@ describe('GiteaForgeAdapter', () => {
         endpoint: 'repos/owner/repo/issues',
         body: { title: 'New bug', body: 'Steps to reproduce', labels: [5] },
       });
-      expect(runTeaJsonSpy).not.toHaveBeenCalled();
-      expect(textSpy).not.toHaveBeenCalled();
-      textSpy.mockRestore();
       expect(issue).toEqual({ number: 21, title: 'New bug', body: 'Steps to reproduce', labels: [{ name: 'bug' }], milestone: null, state: 'OPEN' });
     });
 
@@ -408,58 +400,36 @@ describe('GiteaForgeAdapter', () => {
     });
   });
 
-  test('issueEdit pins the exact tea argv', async () => {
-    const runTeaTextSpy = spyOn(teaCli, 'runTeaText').mockReturnValue('');
-    const adapter = new GiteaForgeAdapter('host/owner/repo');
-    await adapter.issueEdit(4, { title: 'Renamed', body: 'Updated body' });
-    expect(runTeaTextSpy).toHaveBeenCalledWith([
-      'issue',
-      'edit',
-      '4',
-      '--repo',
-      'host/owner/repo',
-      '--title',
-      'Renamed',
-      '--description',
-      'Updated body',
-    ]);
-    runTeaTextSpy.mockRestore();
+  test('issueEdit PATCHes title and body as JSON', async () => {
+    const spy = gtApi(() => ({ stdout: {} }));
+    await new GiteaForgeAdapter('host/owner/repo').issueEdit(4, { title: 'Renamed', body: 'Updated body' });
+    expect(spy.mock.calls).toEqual([['PATCH', 'repos/owner/repo/issues/4', { title: 'Renamed', body: 'Updated body' }]]);
+    spy.mockRestore();
   });
 
-  test('issueComment pins the exact tea argv', async () => {
-    const runTeaTextSpy = spyOn(teaCli, 'runTeaText').mockReturnValue('');
-    const adapter = new GiteaForgeAdapter('host/owner/repo');
-    await adapter.issueComment(4, 'looking into it');
-    expect(runTeaTextSpy).toHaveBeenCalledWith([
-      'issue',
-      'comment',
-      '4',
-      '--repo',
-      'host/owner/repo',
-      '--content',
-      'looking into it',
-    ]);
-    runTeaTextSpy.mockRestore();
+  test('issueEdit sends only the fields given', async () => {
+    const spy = gtApi(() => ({ stdout: {} }));
+    await new GiteaForgeAdapter('host/owner/repo').issueEdit(4, { title: 'Renamed' });
+    expect(spy.mock.calls[0][2]).toEqual({ title: 'Renamed' });
+    spy.mockRestore();
   });
 
-  test('prComment pins the exact tea argv', async () => {
-    const runTeaTextSpy = spyOn(teaCli, 'runTeaText').mockReturnValue('');
-    const adapter = new GiteaForgeAdapter('host/owner/repo');
-    await adapter.prComment(30, 'LGTM');
-    expect(runTeaTextSpy).toHaveBeenCalledWith([
-      'pull',
-      'comment',
-      '30',
-      '--repo',
-      'host/owner/repo',
-      '--content',
-      'LGTM',
-    ]);
-    runTeaTextSpy.mockRestore();
+  test('issueComment POSTs the body to the issue comments endpoint', async () => {
+    const spy = gtApi(() => ({ stdout: {} }));
+    await new GiteaForgeAdapter('host/owner/repo').issueComment(4, 'looking into it');
+    expect(spy.mock.calls).toEqual([['POST', 'repos/owner/repo/issues/4/comments', { body: 'looking into it' }]]);
+    spy.mockRestore();
+  });
+
+  test('prComment uses the same endpoint, since a pull request shares the issue index', async () => {
+    const spy = gtApi(() => ({ stdout: {} }));
+    await new GiteaForgeAdapter('host/owner/repo').prComment(30, 'LGTM');
+    expect(spy.mock.calls).toEqual([['POST', 'repos/owner/repo/issues/30/comments', { body: 'LGTM' }]]);
+    spy.mockRestore();
   });
 
   test('prView reads the REST row, so labels, mergeability and the head sha reach the caller', async () => {
-    const spy = teaApi(() => ({
+    const spy = gtApi(() => ({
       stdout: apiPr(30, {
         title: 'Add feature',
         body: 'description',
@@ -483,12 +453,12 @@ describe('GiteaForgeAdapter', () => {
       mergeable: false,
       labels: ['ai-review:LGTM', 'bug'],
     });
-    expect(spy.mock.calls[0][0]).toEqual(['api', '-i', '-X', 'GET', 'repos/owner/repo/pulls/30']);
+    expect(spy.mock.calls[0]).toEqual(['GET', 'repos/owner/repo/pulls/30']);
     spy.mockRestore();
   });
 
   test('prList of every state reads REST rows, so a merged pull request carries its merge time', async () => {
-    const spy = teaApi(() => ({
+    const spy = gtApi(() => ({
       stdout: [apiPr(8, { state: 'closed', merged: true, merged_at: '2026-11-12T08:00:00Z' }), apiPr(9, { state: 'closed' })],
       stderr: 'X-Total-Count: 2\n',
     }));
@@ -497,7 +467,7 @@ describe('GiteaForgeAdapter', () => {
       [8, 'MERGED', '2026-11-12T08:00:00Z'],
       [9, 'CLOSED', null],
     ]);
-    expect(spy.mock.calls[0][0]).toContain('repos/owner/repo/pulls?state=all&page=1&limit=50');
+    expect(spy.mock.calls[0]).toEqual(['GET', 'repos/owner/repo/pulls?state=all&page=1&limit=50']);
     spy.mockRestore();
   });
   describe('prChecks, from the combined commit status of the head commit', () => {
@@ -505,8 +475,7 @@ describe('GiteaForgeAdapter', () => {
 
     const status = (context: string, state: string) => ({ context, status: state, target_url: 'https://forge.example/run/1' });
     const checksApi = (statuses: unknown[], extra: Record<string, unknown> = {}, seen: string[] = []) =>
-      teaApi((argv) => {
-        const endpoint = argv[argv.indexOf('-X') + 2];
+      gtApi((_m, endpoint) => {
         seen.push(endpoint);
         if (endpoint.endsWith('/pulls/9')) return { stdout: apiPr(9, { head: { ref: 'f', sha: 'abc123', repo: { full_name: 'owner/repo' } } }) };
         return { stdout: { state: 'success', sha: 'abc123', total_count: statuses.length, statuses, ...extra } };
@@ -554,8 +523,7 @@ describe('GiteaForgeAdapter', () => {
       const first = Array.from({ length: 50 }, (_, i) => status(`job-${i}`, 'success'));
       const second = [status('job-50', 'failure')];
       const seen: string[] = [];
-      teaApi((argv) => {
-        const endpoint = argv[argv.indexOf('-X') + 2];
+      gtApi((_m, endpoint) => {
         seen.push(endpoint);
         if (endpoint.endsWith('/pulls/9')) return { stdout: apiPr(9) };
         const statuses = endpoint.includes('page=1') ? first : second;
@@ -568,22 +536,23 @@ describe('GiteaForgeAdapter', () => {
     });
 
     test('a failing read propagates instead of reading as no CI (issue #864)', async () => {
-      teaApi(() => ({ status: 1, stderr: 'tea: connection refused' }));
-      await expect(new GiteaForgeAdapter('host/owner/repo').prChecks(9)).rejects.toThrow('tea: connection refused');
+      gtApi(() => ({ status: 1, stderr: 'gt: connection refused' }));
+      await expect(new GiteaForgeAdapter('host/owner/repo').prChecks(9)).rejects.toThrow('gt: connection refused');
     });
 
     test('a PR without a head sha cannot be read, and says so', async () => {
-      teaApi(() => ({ stdout: { ...apiPr(9), head: { ref: 'f', sha: '' } } }));
+      gtApi(() => ({ stdout: { ...apiPr(9), head: { ref: 'f', sha: '' } } }));
       await expect(new GiteaForgeAdapter('host/owner/repo').prChecks(9)).rejects.toThrow('head commit');
     });
   });
 
-  test('prUpdateBranch is UNSUPPORTED (no expected-head guard) and calls tea zero times', async () => {
-    runTeaJsonSpy = spyOn(teaCli, 'runTeaJson').mockReturnValue([]);
+  test('prUpdateBranch is UNSUPPORTED (no expected-head guard) and calls gt zero times', async () => {
+    const spy = gtApi(() => ({}));
     const result = await new GiteaForgeAdapter('host/owner/repo').prUpdateBranch(4, 'abc123');
     expect(result.verdict).toBe('UNSUPPORTED');
     expect(result.detail).toContain('expected-head');
-    expect(runTeaJsonSpy).toHaveBeenCalledTimes(0);
+    expect(spy).toHaveBeenCalledTimes(0);
+    spy.mockRestore();
   });
 });
 
@@ -591,58 +560,53 @@ describe('GiteaForgeAdapter claim and release', () => {
   const fresh = new Date(Date.now() - 3_600_000).toISOString();
   const stale = new Date(Date.now() - 48 * 3_600_000).toISOString();
   const row = (extra: Record<string, unknown> = {}) => ({ number: 7, title: 't', state: 'open', labels: [], assignees: [], updated_at: fresh, ...extra });
-  let apiSpy: ReturnType<typeof spyOn<typeof teaCli, 'runTeaApiJson'>>;
-  let textSpy: ReturnType<typeof spyOn<typeof teaCli, 'runTeaText'>>;
+  const LABELS = [{ id: 1, name: 'in-progress:acct-a' }, { id: 2, name: 'in-progress:acct-b' }];
+  let apiSpy: ReturnType<typeof spyOn<typeof gtCli, 'runGtApiJson'>>;
   let apiCalls: Array<{ method: string; endpoint: string; body: unknown }> = [];
 
-  const mock$ = (reply: (method: string, endpoint: string) => unknown, text: (argv: string[]) => string = () => '') => {
+  /** `reply` answers the issue and PR reads; the label list is fixed so ids resolve. */
+  const mock$ = (reply: (method: string, endpoint: string) => unknown, fail: (method: string, endpoint: string) => string | null = () => null) => {
     apiCalls = [];
-    apiSpy = spyOn(teaCli, 'runTeaApiJson').mockImplementation(((method: string, endpoint: string, body?: unknown) => {
+    apiSpy = spyOn(gtCli, 'runGtApiJson').mockImplementation(((method: string, endpoint: string, body?: unknown) => {
       apiCalls.push({ method, endpoint, body });
+      const failure = fail(method, endpoint);
+      if (failure) throw new Error(failure);
+      if (endpoint.includes('/labels?')) return { data: LABELS, headers: 'X-Total-Count: 2\n' };
       return { data: reply(method, endpoint), headers: '' };
     }) as never);
-    textSpy = spyOn(teaCli, 'runTeaText').mockImplementation(text as never);
   };
-  afterEach(() => {
-    apiSpy?.mockRestore();
-    textSpy?.mockRestore();
-  });
+  afterEach(() => apiSpy?.mockRestore());
   const adapter = new GiteaForgeAdapter('host/owner/repo');
+  const sent = (method: string, endpoint: string) => apiCalls.find((c) => c.method === method && c.endpoint === endpoint);
 
   test('claim creates the label, adds it and PATCHes the assignee list with the user kept alongside others', async () => {
     mock$(() => row({ assignees: [{ login: 'other' }] }));
     expect(await adapter.claim(7, 'acct-a', 'me')).toEqual({ verdict: 'CLAIMED' });
-    expect(textSpy).toHaveBeenCalledWith(['labels', 'create', '--repo', 'host/owner/repo', '--name', 'in-progress:acct-a', '--color', '#1d76db']);
-    expect(textSpy).toHaveBeenCalledWith(['issue', 'edit', '7', '--repo', 'host/owner/repo', '--add-labels', 'in-progress:acct-a']);
-    expect(apiCalls.find((c) => c.method === 'PATCH')).toEqual({ method: 'PATCH', endpoint: 'repos/owner/repo/issues/7', body: { assignees: ['other', 'me'] } });
+    expect(sent('POST', 'repos/owner/repo/labels')?.body).toEqual({ name: 'in-progress:acct-a', color: '#1d76db' });
+    expect(sent('POST', 'repos/owner/repo/issues/7/labels')?.body).toEqual({ labels: [1] });
+    expect(sent('PATCH', 'repos/owner/repo/issues/7')?.body).toEqual({ assignees: ['other', 'me'] });
   });
 
   test('an existing label is not an error, any other failure is', async () => {
-    mock$(() => row(), (argv) => {
-      if (argv[0] === 'labels') throw new Error('label already exists');
-      return '';
-    });
+    const labelCreate = (failure: string) => (method: string, endpoint: string) => (method === 'POST' && endpoint === 'repos/owner/repo/labels' ? failure : null);
+    mock$(() => row(), labelCreate('Error: label already exists (HTTP 409 POST /api/v1/repos/owner/repo/labels)'));
     expect((await adapter.claim(7, 'acct-a', 'me')).verdict).toBe('CLAIMED');
-    textSpy.mockRestore();
-    textSpy = spyOn(teaCli, 'runTeaText').mockImplementation(((argv: string[]) => {
-      if (argv[0] === 'labels') throw new Error('HTTP 500');
-      return '';
-    }) as never);
+    apiSpy.mockRestore();
+    mock$(() => row(), labelCreate('Error: HTTP 500'));
     await expect(adapter.claim(7, 'acct-a', 'me')).rejects.toThrow('HTTP 500');
   });
 
   test('a live foreign claim is HELD and writes nothing', async () => {
     mock$((_m, endpoint) => (endpoint.includes('/pulls') ? [] : row({ labels: [{ name: 'in-progress:acct-b' }] })));
     expect(await adapter.claim(7, 'acct-a', 'me')).toEqual({ verdict: 'HELD', held_by: 'acct-b' });
-    expect(textSpy).not.toHaveBeenCalled();
-    expect(apiCalls.some((c) => c.method === 'PATCH')).toBe(false);
+    expect(apiCalls.every((c) => c.method === 'GET')).toBe(true);
   });
 
-  test('a stale claim is reclaimed', async () => {
+  test('a stale claim is reclaimed, the foreign label removed by id', async () => {
     let reads = 0;
     mock$((_m, endpoint) => (endpoint.includes('/pulls') ? [] : row({ labels: [{ name: reads++ === 0 ? 'in-progress:acct-b' : 'in-progress:acct-a' }], updated_at: stale })));
     expect(await adapter.claim(7, 'acct-a', 'me')).toEqual({ verdict: 'RECLAIMED' });
-    expect(textSpy).toHaveBeenCalledWith(['issue', 'edit', '7', '--repo', 'host/owner/repo', '--remove-labels', 'in-progress:acct-b']);
+    expect(sent('DELETE', 'repos/owner/repo/issues/7/labels/2')).toBeDefined();
   });
 
   test('release drops only the user from the assignee list', async () => {
@@ -654,20 +618,7 @@ describe('GiteaForgeAdapter claim and release', () => {
   test('viewerLogin reads GET user', async () => {
     mock$(() => ({ login: 'me' }));
     expect(await adapter.viewerLogin()).toBe('me');
-  });
-
-  test('both update-time spellings and both assignee shapes map', async () => {
-    const rows = [
-      { index: 1, title: 'a', updated: 'U1', assignees: ['me'] },
-      { index: 2, title: 'b', updated_at: 'U2', assignees: [{ login: 'you' }] },
-      { index: 3, title: 'c' },
-    ];
-    const spy = spyOn(teaCli, 'runTeaJson').mockReturnValue(rows);
-    const out = await adapter.issueList();
-    spy.mockRestore();
-    expect(out[0]).toMatchObject({ updatedAt: 'U1', assignees: ['me'] });
-    expect(out[1]).toMatchObject({ updatedAt: 'U2', assignees: ['you'] });
-    expect(out[2]).not.toHaveProperty('updatedAt');
+    expect(apiCalls).toEqual([{ method: 'GET', endpoint: 'user', body: undefined }]);
   });
 });
 
@@ -677,5 +628,4 @@ describe('createForgeAdapter gitea', () => {
     const adapter = createForgeAdapter({ repo: 'host/o/r', forge: 'gitea' });
     expect(adapter.forge).toBe('gitea');
   });
-
 });
