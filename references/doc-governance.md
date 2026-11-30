@@ -52,6 +52,7 @@ related: [<path>, ...]      # optional
 Five lifecycle keys (`type`, `status`, `review_trigger`, `created`, `last_updated`) are
 required — any absence is `V-DOC-GOV-02`, reported per doc with the missing key names
 (`scripts/checks/doc-health.check.ts`). `summary`, `supersedes` and `related` are optional.
+The `status` vocabulary and who transitions it: § Status Vocabulary and Transitions.
 
 **`review_trigger` grammar (advisory).** The value is free text or the enum above, except one
 machine-readable issue-keyed form, `on issue-close #N`, which a doc written because an issue
@@ -81,11 +82,33 @@ its frontmatter. Skipping this on a substantive replacement is `V-DOC-GOV-04`.
 **Archival terminus (curate-equivalent)**: both docs remain indexed while the old doc is
 `status: deprecated`. When `last_updated` on a deprecated doc exceeds the deprecation window
 in `DOC_HEALTH_THRESHOLDS` (`scripts/lib/build/facts.ts`, currently 90 days — issue #442),
-transition it to `status: archived`, update its root `documentation/INDEX.md` row to match, and
-move the file to `documentation/_archive/<original path under documentation/>` (preserving
-its concern slug), and drop its root index row, since an archived doc is never indexed as live.
-Deprecated docs that never cross the window stay in place — archival is a deliberate curate
-step, not an automatic delete.
+transition it to `status: archived` and update its root `documentation/INDEX.md` row to match.
+`archived` is a status, not a location: the doc may stay in place and keep its index row.
+Relocating it to `documentation/_archive/<original path under documentation/>` (preserving its
+concern slug) and dropping its root index row, since a relocated doc is never indexed as live, is
+optional curation. Deprecated docs that never cross the window stay in place — archival is a
+deliberate curate step, not an automatic delete.
+
+## Status Vocabulary and Transitions
+
+The lifecycle `status` of a doc under `documentation/` is one of `current`, `deprecated`,
+`archived` (SSOT: `LIFECYCLE_STATUSES` in `scripts/lib/doc-status-vocabulary.ts`). Two scoped
+exemptions: ADR files keep their own enum (§ ADR Status Enum) and `status: template` marks an
+unfilled companion-file template. An optional `outcome:` frontmatter key holds one token for how
+a doc ended, such as `implemented`; INDEX rows and `V-DOCHEALTH-04` ignore it.
+
+Aliases are collapsed to the enum at creation (`STATUS_ALIASES` in the same module): `draft`
+becomes `current`; `final`, `actioned`, `done` and `decided` become `current` plus
+`outcome: <original word>`. Unknown values are left untouched and listed by the `V-DOCHEALTH-03`
+advisory.
+
+| Transition | Owner |
+|---|---|
+| alias collapse | carry step, on every verbatim `new_file` it promotes (outside `documentation/decisions/ADR-*`) |
+| `current` to `deprecated` | the implementing diff, per the supersede-on-overwrite rule above |
+| plan closure (`current` to `archived`, `outcome: implemented`, file left in place) | carry step, in the PR that closes the plan's issue |
+| plan closure for plans carried earlier | a lifecycle sweep, tracked in its own issue |
+| `deprecated` to `archived` | curate (see Archival terminus above) |
 
 ## ADR Status Enum
 
