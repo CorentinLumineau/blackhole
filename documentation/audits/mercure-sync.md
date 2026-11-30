@@ -5,7 +5,6 @@ status: current
 review_trigger: "on mercure release"
 created: 2026-07-14
 last_updated: 2026-10-28
-last_reviewed_mercure_version: v9.16.1
 related:
   - .claude/skills/prj-mercure-sync/SKILL.md
   - documentation/audits/analysis-blackhole-adaptive-phase-routing.md
@@ -15,7 +14,9 @@ related:
 
 # Mercure Sync — Living Tracking Doc
 
-Canonical, single tracking doc for `.claude/skills/prj-mercure-sync/SKILL.md` runs. Every mercure
+Canonical, single tracking doc for `.claude/skills/prj-mercure-sync/SKILL.md` runs. The mercure version
+last reviewed is `REVIEWED_MERCURE` in `scripts/lib/mercure-compat.ts` (it ships in the plugin, so
+every campaign can warn on drift); this doc keeps the run log only. Every mercure
 mechanism considered here is filtered through the skill's Adoption Lens before it can become a
 backlog item — mercure is a source of ideas, never a template blackhole copies wholesale. Do not
 create a dated variant of this file; update it in place on every run.
