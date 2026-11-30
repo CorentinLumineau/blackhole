@@ -30,14 +30,13 @@ export type AuditContext = {
 // `findTriggerGlobDrift` (audit-modules.check.ts, Leg E) requires each reviewer stub to spell out,
 // so the stub wording and the predicate cannot name different paths.
 const DOC_GLOBS = ['**/*.md', 'documentation/**', 'codex-agents/*.yaml'] as const;
-const HOOKS_GLOB = 'templates/hooks/**';
+export const HOOKS_GLOB = 'templates/hooks/**';
 const TEST_GLOBS = ['**/*.test.{ts,tsx,js,mjs}', '**/__tests__/**'] as const;
 // Hand-authored roots: a changed path outside them is a generated mirror, not source.
 const SOURCE_ROOT_GLOBS = ['src/**', 'scripts/**', 'templates/**'] as const;
 
 export const AUDIT_TRIGGER_GLOBS: Record<string, readonly string[]> = {
   '08-docs-only-execution-mode.md': DOC_GLOBS,
-  '29-plugin-cache-version-bump-audit.md': [HOOKS_GLOB],
   '30-v-test09-hooks-claim-audit.md': [HOOKS_GLOB, ...SOURCE_ROOT_GLOBS],
 };
 
@@ -74,7 +73,6 @@ export const AUDIT_MODULE_TRIGGERS: Record<string, (c: AuditContext) => boolean>
   '25-staged-artifact-carry-audit.md': writeGate,
   '27-doc-governance-judgment-audit.md': (c) => writeGate(c) && c.changedFiles.some((f) => f.startsWith('documentation/')),
   '28-actionman-workclaude-discipline-audit.md': (c) => c.queue?.pipeline_detection?.actionman_workclaude === true,
-  '29-plugin-cache-version-bump-audit.md': (c) => c.changedFiles.some(isHooksPath),
   '30-v-test09-hooks-claim-audit.md': (c) => changedSource(c).length > 0 && changedSource(c).every(isHooksPath),
 };
 

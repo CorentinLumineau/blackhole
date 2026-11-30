@@ -5,7 +5,7 @@ status: accepted
 supersedes: documentation/decisions/ADR-061-lean-pretooluse-hooks-on-auto-mode.md
 review_trigger: "on adding any hook that can deny a tool call, on a harness gaining or losing a native auto mode, or on a campaign incident that a removed guard would have stopped"
 created: 2026-11-26
-last_updated: 2026-11-26
+last_updated: 2026-11-30
 related:
   - documentation/decisions/ADR-061-lean-pretooluse-hooks-on-auto-mode.md
   - documentation/decisions/ADR-064-orchestrator-scoped-campaign-state-write-trust.md
@@ -67,3 +67,4 @@ ADR-061 kept six PreToolUse guards where auto mode could not cover them. On 2026
 - 2026-11-26 (issue #1645, slice 2 of #1644): the follow-up change landed. Retired: the hook-event Triage ingestion and its turn-start step, the `V-HOOK-01..03` rows (existing ledger rows with those codes stay valid), the deny-counts section and the status page's "Hook denials" panel, the plugin-drift signal and its hook-source scan with the status line that rendered it, the `BLACKHOLE_ASSIGNED_WORKTREE` and write-root containment prose, the `cd`-first state-write workaround, the hook fixture kit in `test-fixtures.ts`, and the guard Active Constraints in `ARCHITECTURE.md`. ADR-029, ADR-040, ADR-041, ADR-042, ADR-043, ADR-044, ADR-045 and ADR-047 describe those guards and are marked superseded by this ADR.
 - Kept: `V-PLUGIN-01` and `pluginVersionWarning` (the version-bump gate and the running-versus-installed warning), the `hook-events` exclusion in the state-branch scan (old installs still write it), and the `templates/hooks/**` version-bump Active Constraint.
 - Owner decision PD-10 (2026-11-26): the status page and text dashboard drop the "Hook denials" panel and the plugin-drift line outright; the status template's `bh-template-version` is bumped to 10.
+- 2026-11-30 (#1628, ADR-072): `V-PLUGIN-01` and the `templates/hooks/**` version-bump Active Constraint listed under Kept above are retired. The immediate cut class ships a hooks change under a new version in one cut, so no PR carries the bump. `pluginVersionWarning` and the `hook-events` exclusion stay.

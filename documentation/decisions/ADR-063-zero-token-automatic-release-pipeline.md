@@ -4,7 +4,7 @@ summary: "One release model for blackhole and the monorepo, zero model tokens: a
 status: accepted
 review_trigger: "on a change to the release workflows, the cut policy constants, the marketplace catalogs, branch protection on main, the consumer release contract, or the monorepo release cadence"
 created: 2026-11-25
-last_updated: 2026-11-29
+last_updated: 2026-11-30
 related:
   - documentation/decisions/ADR-060-cadence-primary-release-policy.md
   - documentation/decisions/ADR-030-plugin-cache-version-bump-gate.md
@@ -33,7 +33,7 @@ both repos, with per-repo parameters and no per-repo mechanism.
 Supersedes ADR-060 decision 1 (manual `bun run release` as the hotfix path), decision 2 (trigger
 and early-cut mechanics), decision 3 (the cadence never closes a milestone) and the Haiku option
 of its 2026-11-24 amendment; ADR-060 decisions 4 and 5 stand. ADR-030 mechanism 1 (`V-PLUGIN-01`)
-is amended only if the owner answers question 8.
+is retired: the owner answered question 8 yes (see § Post-acceptance amendments, 2026-11-30).
 
 Owner goal (2026-11-25, binding): modern and optimised, zero model tokens on the release path,
 fully automatic from merge to published release and from release to consumer, sensible batching
@@ -477,3 +477,10 @@ Questions that concern only the monorepo are in its adoption record (A and B the
   code") and slice 2 ("remove the Haiku step") no longer apply to the notes path: the existing
   spawn path stays, with the alias `sonnet` and a 90 s timeout. `CLAUDE_CODE_OAUTH_TOKEN` stays
   the only credential and stays an owner action. Everything else in this ADR stands.
+
+- **2026-11-30, owner decision on #1628.** Open question 8 is answered yes: `V-PLUGIN-01` no
+  longer requires hooks PRs to bump `package.json`; the immediate class (`templates/hooks/**`,
+  question 6, unchanged and wired into the live cut by #1694) replaces it, and the release cut is the
+  only bumper in blackhole's own repo. Every other repo declares its model with
+  `release.version_bump` (ADR-072); an undeclared repo is `at-cut`. ADR-030 mechanism 1 is retired
+  by the amendment recorded on ADR-030.

@@ -110,10 +110,6 @@ Each module keeps the `###` heading shown here, so `§ <Section>` citations reso
 *   **Load when**: `queue.json` has `pipeline_detection.actionman_workclaude` set to `true`.
 *   **Read**: `{{AGENT_DIR}}/skills/blackhole/references/audit-modules/28-actionman-workclaude-discipline-audit.md` (codes: `V-GITFIX-01`)
 
-### Plugin Cache Version-Bump Audit (`V-PLUGIN-01`, ADR-030)
-*   **Load when**: the diff touches any path under `templates/hooks/**`.
-*   **Read**: `{{AGENT_DIR}}/skills/blackhole/references/audit-modules/29-plugin-cache-version-bump-audit.md` (codes: `V-PLUGIN-01`)
-
 ### V-TEST-09 Hooks-Claim Audit (`V-TEST-09`, issue #787)
 *   **Load when**: the diff changes at least one source file (under `src/**`, `scripts/**` or `templates/**`, excluding test and documentation files) and every changed source file is under `templates/hooks/**`; tests and documentation changed alongside do not count against it.
 *   **Read**: `{{AGENT_DIR}}/skills/blackhole/references/audit-modules/30-v-test09-hooks-claim-audit.md` (codes: `V-TEST-09`)
