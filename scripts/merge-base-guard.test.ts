@@ -156,6 +156,14 @@ describe('merge-base-guard CLI — post-merge landing verdicts', () => {
     expect(result.stdout).toContain('#5150');
   });
 
+  test('exits 2 for a dash-leading --target-branch without fetching it', () => {
+    const { repo } = originBackedRepo();
+    const result = postMerge(['--pr', '1234', '--target-branch', '-q', '--repo-root', repo, '--attempts', '1', '--interval-ms', '1']);
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("refusing branch starting with '-': -q");
+    expect(git(repo, ['rev-parse', '--verify', '--quiet', 'FETCH_HEAD']).status).not.toBe(0);
+  });
+
   test('exits 1 for a commit that exists on a sibling branch but not on --target-branch', () => {
     const { repo } = originBackedRepo();
     git(repo, ['checkout', '-b', 'blackhole/issue-1234']);

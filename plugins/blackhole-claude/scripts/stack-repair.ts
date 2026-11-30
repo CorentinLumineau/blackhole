@@ -387,7 +387,15 @@ const printCiRetrigger = (forge: ForgeType, child: StackedChild, base: string, a
   if (notice !== null) console.log(notice);
 };
 
-const gitFetch = (repoRoot: string, branch: string, git: GitRunner = realGit): boolean => git(repoRoot, ['fetch', '--quiet', 'origin', branch]).ok;
+// A branch is spliced into the fetch argv as a positional, so a leading '-' would be parsed by git as
+// an option (e.g. `--upload-pack=<cmd>`); parseFlags only blocks `--`-prefixed values, hence any '-'.
+const gitFetch = (repoRoot: string, branch: string, git: GitRunner = realGit): boolean => {
+  if (branch.startsWith('-')) {
+    console.error(`refusing branch starting with '-': ${branch}`);
+    return false;
+  }
+  return git(repoRoot, ['fetch', '--quiet', 'origin', branch]).ok;
+};
 
 const applyOneRepair = (
   plan: RepairPlan,

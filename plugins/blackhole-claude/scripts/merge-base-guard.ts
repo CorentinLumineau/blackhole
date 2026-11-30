@@ -111,6 +111,10 @@ function runPostMerge(args: Record<string, string>): void {
   const prNumber = Number(args.pr);
   if (!Number.isInteger(prNumber) || prNumber < 1) usage();
   if (!path.isAbsolute(repoRoot)) usage();
+  if (branch.startsWith('-')) {
+    console.error(`merge-base-guard: refusing branch starting with '-': ${branch}`);
+    usage();
+  }
   const maxAttempts = positiveInt(args.attempts, 3);
   const intervalMs = positiveInt(args['interval-ms'], 20_000);
 
