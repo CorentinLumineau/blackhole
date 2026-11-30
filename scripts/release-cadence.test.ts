@@ -68,6 +68,7 @@ type MockBits = {
   pushed?: string[];
   builtVersions?: string[];
   pkgVersion?: string;
+  commitVerified?: (sha: string) => boolean;
   commits?: PendingCommit[];
 };
 
@@ -97,6 +98,7 @@ function mockDeps(bits: MockBits = {}): ReleaseCadenceDeps & { bits: Required<Pi
     tagExists: (tag) => localTags.has(tag),
     remoteTagExists: (tag) => remoteTags.has(tag),
     verifySucceeded: () => bits.verify !== false,
+    isVerified: (sha) => (bits.commitVerified ? bits.commitVerified(sha) : true),
     headSha: () => 'abc123def',
     readPkgVersion: () => bits.pkgVersion ?? '0.30.1',
     writeNotes: (tag, markdown) => {
@@ -749,6 +751,13 @@ describe('immediate class is live in the cadence gate (1628)', () => {
   test('resolveAnchor flags a pending templates/hooks commit', async () => {
     const anchor = await resolveAnchor(mockDeps({ prs: nPrs(1), commits: hooksCommit }));
     expect(anchor.immediatePending).toBe(true);
+  });
+
+  test('an immediate commit newer than the last green Verify run is not pending', async () => {
+    const anchor = await resolveAnchor(
+      mockDeps({ prs: nPrs(1), commits: hooksCommit, commitVerified: () => false }),
+    );
+    expect(anchor.immediatePending).toBe(false);
   });
 
   test('a lone release commit is never immediate work', async () => {

@@ -80,6 +80,8 @@ export type ReleaseCadenceDeps = {
   tagExists: (tag: string) => boolean;
   remoteTagExists: (tag: string) => boolean;
   verifySucceeded: (sha: string) => boolean;
+  /** M2: the commit is covered by the newest green Verify run (an ancestor of it). */
+  isVerified: (sha: string) => boolean;
   headSha: () => string;
   readPkgVersion: () => string;
   writeNotes: (tag: string, markdown: string) => void;
@@ -219,24 +221,36 @@ export function verifyFreshness(
 
 type GhVerifyRun = { status?: string; conclusion?: string | null; head_sha?: string };
 
+function listVerifyRuns(git: (cmd: string) => string, env: NodeJS.ProcessEnv): VerifyRun[] {
+  const repo = repoSlug(env, git);
+  const raw = execSync(
+    `gh api "repos/${repo}/actions/workflows/verify.yml/runs?branch=main&event=push&status=completed&per_page=30"`,
+    { cwd: root, encoding: 'utf-8' },
+  );
+  const parsed = JSON.parse(raw) as { workflow_runs?: GhVerifyRun[] };
+  return (parsed.workflow_runs ?? []).map((r) => ({
+    status: r.status ?? '',
+    conclusion: r.conclusion ?? null,
+    headSha: r.head_sha ?? '',
+  }));
+}
+
 function defaultVerifyFresh(sha: string, git: (cmd: string) => string, env: NodeJS.ProcessEnv): boolean {
   return verifyFreshness(
-    () => {
-      const repo = repoSlug(env, git);
-      const raw = execSync(
-        `gh api "repos/${repo}/actions/workflows/verify.yml/runs?branch=main&event=push&status=completed&per_page=30"`,
-        { cwd: root, encoding: 'utf-8' },
-      );
-      const parsed = JSON.parse(raw) as { workflow_runs?: GhVerifyRun[] };
-      return (parsed.workflow_runs ?? []).map((r) => ({
-        status: r.status ?? '',
-        conclusion: r.conclusion ?? null,
-        headSha: r.head_sha ?? '',
-      }));
-    },
+    () => listVerifyRuns(git, env),
     (runSha) => isAncestor(root, runSha, sha),
     (msg) => console.log(msg),
   );
+}
+
+/** ADR-063 M2: a commit is verified when it is an ancestor of the newest green Verify run V. Fails closed. */
+function defaultCommitVerified(sha: string, git: (cmd: string) => string, env: NodeJS.ProcessEnv): boolean {
+  try {
+    const green = evaluateFreshness(listVerifyRuns(git, env), () => true);
+    return green.ok && green.sha !== null && isAncestor(root, sha, green.sha);
+  } catch {
+    return false;
+  }
 }
 
 function defaultSpawnClaude(args: string[], input: string, env: NodeJS.ProcessEnv, cwd: string): ClaudeSpawnResult {
@@ -314,7 +328,7 @@ export async function resolveAnchor(deps: ReleaseCadenceDeps): Promise<CadenceAn
     prs,
     baseVersion,
     earlyCutVersion: manualRelease ? null : bumped,
-    immediatePending: deps.pendingCommits(latestTag).some((c) => !c.isReleaseCommit && c.immediate),
+    immediatePending: deps.pendingCommits(latestTag).some((c) => !c.isReleaseCommit && c.immediate && deps.isVerified(c.sha)),
   };
 }
 
@@ -340,6 +354,7 @@ export function createDefaultReleaseCadenceDeps(repoRoot = root): ReleaseCadence
     tagExists: (tag) => defaultTagExists(git, tag),
     remoteTagExists: (tag) => defaultRemoteTagExists(git, tag),
     verifySucceeded: (sha) => defaultVerifyFresh(sha, git, process.env),
+    isVerified: (sha) => defaultCommitVerified(sha, git, process.env),
     headSha: () => git('git rev-parse HEAD'),
     readPkgVersion: () => {
       const pkg = readJsonFile(path.join(repoRoot, 'package.json'), 'package.json') as { version: string };
