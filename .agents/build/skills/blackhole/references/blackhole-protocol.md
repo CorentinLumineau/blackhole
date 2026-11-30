@@ -58,7 +58,10 @@ Playbooks: `.agents/build/skills/blackhole/references/phase-*.md`
   content-addressed** — a merged fix to `templates/hooks/**` ships inert to every existing
   installation until the version is bumped and the plugin is reinstalled (confirmed empirically:
   issue #800's three merged hook fixes, #761/#774/#777, were absent from the installed copy while
-  both it and the repo build reported the identical version string). Refresh path: bump
+  both it and the repo build reported the identical version string). Refresh path: when the
+  repo's `release.version_bump` is `at-cut` (the default, `config-template.md`), the next
+  immediate release cut bumps the version, then `/plugin marketplace update <name>` and the
+  reinstall below pick it up; under `per-pr`, bump
   `package.json`'s `version` → `bun run build` (regenerates every version-carrying manifest
   `VERSIONED_MANIFESTS` in `scripts/lib/build/manifests.ts` lists, `.claude-plugin/plugin.json`
   included) → `/plugin marketplace update <name>` → reinstall the

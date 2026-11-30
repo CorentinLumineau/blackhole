@@ -3,6 +3,7 @@
 // label, comment, and `gh pr merge` call stay in phase-loop.md.
 
 import { isBlackholeBranchName } from '../campaign-branch.ts';
+import { DEFAULT_VERSION_BUMP, type VersionBumpModel } from '../version-bump-model.ts';
 
 export const RISK_CATEGORIES = [
   'auth-login',
@@ -217,7 +218,10 @@ export const classifyMergeRisk = (input: {
   files: ChangedFile[];
   patches?: FilePatch[];
   headRef?: string | null;
+  /** The repo's declared `release.version_bump`; a version change is release tooling only under `at-cut`. */
+  versionBump?: VersionBumpModel;
 }): MergeRiskVerdict => {
+  const versionBump = input.versionBump ?? DEFAULT_VERSION_BUMP;
   const bucket = new Map<RiskCategory, string[]>();
 
   for (const file of input.files) {
@@ -235,7 +239,7 @@ export const classifyMergeRisk = (input: {
   for (const patch of input.patches ?? []) {
     const p = posix(patch.path);
     if (!isKeywordScanExempt(p) && DESTRUCTIVE_SQL.test(patch.patch)) addPath(bucket, 'deletes-data', p);
-    if (!isTestPath(p) && /(^|\/)package\.json$/.test(p) && versionChanged(patch.patch)) {
+    if (versionBump === 'at-cut' && !isTestPath(p) && /(^|\/)package\.json$/.test(p) && versionChanged(patch.patch)) {
       addPath(bucket, 'release-tag', p);
     }
   }

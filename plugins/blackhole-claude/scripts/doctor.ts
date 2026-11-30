@@ -8,6 +8,7 @@ import type { ForgeType } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { AGENT_NAMES } from './lib/build/facts.ts';
 import { readPrSizing, resolveEffectiveMode } from './lib/pr-sizing.ts';
+import { readVersionBump } from './lib/version-bump-model.ts';
 import { checkStateWrite } from './lib/repo-state-kind.ts';
 
 const DEFAULT_CONFIG_PATH = '.blackhole/config.json';
@@ -185,6 +186,17 @@ export function checkPrSizing(config: Record<string, unknown>): DoctorCheck {
   }
 }
 
+/** Reports the repo's version bump model and whether it was declared; an invalid `release.version_bump` is the failure. */
+export function checkVersionBump(config: Record<string, unknown>): DoctorCheck {
+  const id = 'D-RELEASE-01';
+  try {
+    const { model, declared } = readVersionBump(config);
+    return { id, severity: 'WARN', ok: true, detail: `release.version_bump ${model} (${declared ? 'declared' : 'default, undeclared'})` };
+  } catch (error) {
+    return { id, severity: 'WARN', ok: false, detail: error instanceof Error ? error.message : String(error) };
+  }
+}
+
 export function exitCodeFromChecks(checks: DoctorCheck[]): number {
   const blockFailed = checks.some((c) => c.severity === 'BLOCK' && !c.ok);
   return blockFailed ? 1 : 0;
@@ -328,6 +340,7 @@ export function runDoctorChecks(repoRoot: string = process.cwd()): DoctorCheck[]
     if (checks[checks.length - 1].ok) {
       const config = readJsonFile(configPath, configPath) as Record<string, unknown>;
       checks.push(checkPrSizing(config));
+      checks.push(checkVersionBump(config));
       checks.push(
         checkForgeResolution(repoRoot, config),
       );

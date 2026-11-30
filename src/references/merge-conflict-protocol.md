@@ -173,9 +173,11 @@ branches always conflict on them. Resolution:
   rebuild, idempotency check).
 - Source files: a real 3-way resolution that keeps both sides' intent. Never apply `--ours` or
   `--theirs` to a whole source file.
-- `package.json`: keep the target branch's other changes (dependencies etc.); set `version` to
-  `max(target_branch, child)`, bumped above the target's. The other version-carrying manifests
-  follow from the build.
+- `package.json`: keep the target branch's other changes (dependencies etc.). The `version` follows
+  the repo's `release.version_bump` (`config-template.md`): under `per-pr`, set it to
+  `max(target_branch, child)`, bumped above the target's; otherwise (`at-cut`, or nothing declared)
+  keep the target's `version` and never author a bump, because only the release cut bumps. The
+  other version-carrying manifests follow from the build.
 
 ## Post-resolution discipline (mandatory even when no conflict occurred)
 

@@ -166,6 +166,8 @@ Committed template: `.blackhole/config.json`
 | `usage_budget.coordination.role` | no | `solo`, `manager` or `peer`: how this session shares one budget with others (default `solo`) |
 | `usage_budget.coordination.manager_session` | no | Session that grants worker slots; required non-empty when `role` is `peer` (default `null`) |
 | `usage_budget.coordination.peer_floor` | no | Worker slots a peer may always use without a grant (default `1`; integer `>= 0`) |
+| `release` | no | Optional nested object declaring this repo's release model (ADR-072). Sub-key: `version_bump`. **Resolution**: absent block or key ⇒ `at-cut`; a wrong type or unknown value throws with the key path (`readVersionBump`, `scripts/lib/version-bump-model.ts`; `bun run scripts/doctor.ts` reports it as `D-RELEASE-01`) |
+| `release.version_bump` | no | `per-pr` \| `at-cut` (default `at-cut`): who bumps the repo's `version`. `per-pr`: every PR carries its own bump, the hot-file conflict rule keeps `max(target, child)` bumped above the target's (`merge-conflict-protocol.md` § Hot files), and `merge-risk` treats a version change as routine. `at-cut`: only the release cut bumps, so the plugin never authors a version bump, the conflict rule keeps the target's `version`, and `merge-risk` holds a PR that changes a `version` as `release-tag` (`merge-risk.md`) |
 | `ci_capacity` | no | Optional lowering of the worker count from the consumer's own CI runner capacity, read by `scripts/ci-capacity-read.ts` and judged by `usage-budget.ts --ci-capacity`; off by default. **Resolution**: absent block or key ⇒ the defaults below; a wrong type throws with the key path (sub-keys: enabled, lanes, queue_allowance) |
 | `ci_capacity.enabled` | no | Master switch for the forge reader (default `false`; `false` ⇒ it prints nothing and the worker count is the token budget's) |
 | `ci_capacity.lanes` | no | Runner labels the consumer's PR gate needs (default `[]`; an empty list reads nothing). A runner or queued job counts when it carries any of them; no label is assumed by the plugin |
@@ -383,6 +385,7 @@ cell leaves out.
 | `resource_policy` | `config` | Verification | The test-lock carve-out; the host pace line is on the `--html` Host section | Resource policy |
 | `usage_budget` | `budget` | Workers allowed, Weekly, Weekly target, Pace | Verdict, weekly %, target, pace against the target and reset | Pacing, Peers |
 | `usage_budget.coordination` | `run` | Coordination | | Peers |
+| `release` | none | — | Declares who bumps the version (`release.version_bump`); read by the conflict rule, the merge-risk hold and the cache-refresh text, and shown on no panel | Other config |
 | `ci_capacity` | none | — | A pacing input: the worker cap it causes shows in the usage verdict's reasons | CI capacity |
 | `catchup` | none | — | The pacing preset is shown on the launch summary's Pacing row; the budget panel keeps the verdict | Pacing |
 | `stop_budget_cleared_at` | none | — | Audit timestamp of a past owner action | Other config |
