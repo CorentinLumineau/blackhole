@@ -4,7 +4,7 @@ summary: "Day-2 operations for the every-10-merged-PR release cadence: owner kil
 status: current
 review_trigger: "on release workflow, release-cadence, or release script change"
 created: 2026-11-18
-last_updated: 2026-11-29
+last_updated: 2026-11-30
 ---
 
 # Release cadence
@@ -108,6 +108,14 @@ below the threshold and tags `v<package.json version>`, or the classified versio
 pending batch classifies higher: never below the classified version. `[skip release]` on HEAD still blocks a below-threshold cut,
 force or early. A second run after the tag lands does not retag.
 
+The **immediate class** is also live: a pending first-parent commit that touches `templates/hooks/**`,
+is `fix(hooks)` or `*(security)`, or carries a `Release: immediate` trailer cuts on the next verified run
+without waiting for the threshold (at least one PR pending, a green Verify on the tip, `[skip release]`
+on HEAD still blocks). The cut classifies the version itself, so a hook PR needs no `package.json`
+bump. A `package.json` above the latest tag stays a manual early-cut path. Detection reuses
+`parseFirstParentLog` from `scripts/lib/release-policy.ts`; `bun run release-cadence --json` reports
+`immediatePending`.
+
 Catalog availability: there is no registry step. The versioned commit on `main` is what the
 Claude `marketplace.json` and Codex `codex-marketplace.json` catalogs resolve, and the tag only
 names it (ADR-060).
@@ -159,6 +167,6 @@ Follow-up issues must include `Pareto: gain=G effort=E priority=N` (Priority = G
 | `bun run release-cadence --prepare` | Write artifacts only (no tag/push) |
 | `bun run release-cadence --cut` | Full CI cut path |
 | `bun run release-cadence --cut --force` | Cut below the 10-PR threshold |
-| `bun run release-policy [--json] [--force] [--verified-sha <sha>]` | Offline ADR-063 decision from first-parent git history (`--verified-sha` is the newest green main run, asserted green by the caller and not checked by the CLI; without it only `--force` cuts): class (`immediate`, `batch`, `age`, `cooldown`, `force`, `none`), reason, pending count, next version. Not yet wired to the cut |
+| `bun run release-policy [--json] [--force] [--verified-sha <sha>]` | Offline ADR-063 decision from first-parent git history (`--verified-sha` is the newest green main run, asserted green by the caller and not checked by the CLI; without it only `--force` cuts): class (`immediate`, `batch`, `age`, `cooldown`, `force`, `none`), reason, pending count, next version. The immediate class it computes is also read by the live cut; the other classes are not |
 
 A `package.json` already above the latest tag cuts early at that version without `--force`.

@@ -4,7 +4,13 @@ import * as path from 'path';
 import { execSync, spawnSync } from 'child_process';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { readJsonFile } from './lib/fs.ts';
-import { evaluateFreshness, type VerifyRun } from './lib/release-policy.ts';
+import {
+  evaluateFreshness,
+  FIRST_PARENT_LOG_FORMAT,
+  parseFirstParentLog,
+  type PendingCommit,
+  type VerifyRun,
+} from './lib/release-policy.ts';
 import { publicEntries } from './lib/release-notes.ts';
 import { isAncestor } from './lib/stack-merge.ts';
 import {
@@ -58,6 +64,7 @@ export type CadenceAnchor = {
   prs: MergedPr[];
   baseVersion: string;
   earlyCutVersion: string | null;
+  immediatePending: boolean;
 };
 
 export type ReleaseCadenceDeps = {
@@ -67,11 +74,14 @@ export type ReleaseCadenceDeps = {
   log: (msg: string) => void;
   error: (msg: string) => void;
   listMergedPrs: () => MergedPr[] | Promise<MergedPr[]>;
+  pendingCommits: (latestTag: string | null) => PendingCommit[];
   latestVTag: () => string | null;
   tagDateIso: (tag: string) => string | null;
   tagExists: (tag: string) => boolean;
   remoteTagExists: (tag: string) => boolean;
   verifySucceeded: (sha: string) => boolean;
+  /** M2: the commit is covered by the newest green Verify run (an ancestor of it). */
+  isVerified: (sha: string) => boolean;
   headSha: () => string;
   readPkgVersion: () => string;
   writeNotes: (tag: string, markdown: string) => void;
@@ -92,7 +102,7 @@ function usage(): never {
   bun run release-cadence --cut                    CI: gate → notes → commit → tag → push
   bun run release-cadence --cut --force            Cut when N < ${CADENCE_THRESHOLD} (maintainer emergency)
 
-Threshold is CADENCE_THRESHOLD = ${CADENCE_THRESHOLD}; a package.json already above the latest tag cuts early at that version. Existing .github/workflows/release.yml
+Threshold is CADENCE_THRESHOLD = ${CADENCE_THRESHOLD}; a package.json already above the latest tag cuts early at that version, and a pending immediate-class commit cuts on the next verified run. Existing .github/workflows/release.yml
 publishes the GitHub Release from the annotated tag — this command never creates one itself.`);
   process.exit(1);
 }
@@ -150,6 +160,13 @@ export function parseLatestVTagList(tagList: string): string | null {
   return tags[0] ?? null;
 }
 
+function defaultPendingCommits(git: (cmd: string) => string, latestTag: string | null): PendingCommit[] {
+  const range = latestTag ? ` ${latestTag}..HEAD` : '';
+  return parseFirstParentLog(
+    git(`git log --first-parent --name-only --format=${FIRST_PARENT_LOG_FORMAT}${range}`),
+  );
+}
+
 function defaultLatestVTag(git: (cmd: string) => string): string | null {
   try {
     return parseLatestVTagList(git("git tag -l 'v*' --sort=-version:refname"));
@@ -204,22 +221,55 @@ export function verifyFreshness(
 
 type GhVerifyRun = { status?: string; conclusion?: string | null; head_sha?: string };
 
+function listVerifyRuns(git: (cmd: string) => string, env: NodeJS.ProcessEnv): VerifyRun[] {
+  const repo = repoSlug(env, git);
+  const raw = execSync(
+    `gh api "repos/${repo}/actions/workflows/verify.yml/runs?branch=main&event=push&status=completed&per_page=30"`,
+    { cwd: root, encoding: 'utf-8' },
+  );
+  const parsed = JSON.parse(raw) as { workflow_runs?: GhVerifyRun[] };
+  return (parsed.workflow_runs ?? []).map((r) => ({
+    status: r.status ?? '',
+    conclusion: r.conclusion ?? null,
+    headSha: r.head_sha ?? '',
+  }));
+}
+
 function defaultVerifyFresh(sha: string, git: (cmd: string) => string, env: NodeJS.ProcessEnv): boolean {
   return verifyFreshness(
-    () => {
-      const repo = repoSlug(env, git);
-      const raw = execSync(
-        `gh api "repos/${repo}/actions/workflows/verify.yml/runs?branch=main&event=push&status=completed&per_page=30"`,
-        { cwd: root, encoding: 'utf-8' },
-      );
-      const parsed = JSON.parse(raw) as { workflow_runs?: GhVerifyRun[] };
-      return (parsed.workflow_runs ?? []).map((r) => ({
-        status: r.status ?? '',
-        conclusion: r.conclusion ?? null,
-        headSha: r.head_sha ?? '',
-      }));
-    },
+    () => listVerifyRuns(git, env),
     (runSha) => isAncestor(root, runSha, sha),
+    (msg) => console.log(msg),
+  );
+}
+
+/** ADR-063 M2: a commit is verified when it is an ancestor of the newest green Verify run. Fails closed. */
+export function commitVerified(
+  listRuns: () => VerifyRun[],
+  isAncestorOf: (commitSha: string, greenSha: string) => boolean,
+  sha: string,
+  log: (msg: string) => void,
+): boolean {
+  try {
+    const green = evaluateFreshness(listRuns(), () => true);
+    if (!green.ok || green.sha === null) {
+      log(`Commit ${sha} not verified: ${green.reason}`);
+      return false;
+    }
+    const covered = isAncestorOf(sha, green.sha);
+    if (!covered) log(`Commit ${sha} not verified: not an ancestor of green run ${green.sha}`);
+    return covered;
+  } catch (err) {
+    log(`Commit ${sha} verification could not be determined: ${err instanceof Error ? err.message : String(err)}`);
+    return false;
+  }
+}
+
+function defaultCommitVerified(sha: string, git: (cmd: string) => string, env: NodeJS.ProcessEnv): boolean {
+  return commitVerified(
+    () => listVerifyRuns(git, env),
+    (commitSha, greenSha) => isAncestor(root, commitSha, greenSha),
+    sha,
     (msg) => console.log(msg),
   );
 }
@@ -299,6 +349,7 @@ export async function resolveAnchor(deps: ReleaseCadenceDeps): Promise<CadenceAn
     prs,
     baseVersion,
     earlyCutVersion: manualRelease ? null : bumped,
+    immediatePending: deps.pendingCommits(latestTag).some((c) => !c.isReleaseCommit && c.immediate && deps.isVerified(c.sha)),
   };
 }
 
@@ -318,11 +369,13 @@ export function createDefaultReleaseCadenceDeps(repoRoot = root): ReleaseCadence
     log: (msg) => console.log(msg),
     error: (msg) => console.error(msg),
     listMergedPrs: () => defaultListMergedPrs(git, process.env),
+    pendingCommits: (latestTag) => defaultPendingCommits(git, latestTag),
     latestVTag: () => defaultLatestVTag(git),
     tagDateIso: (tag) => defaultTagDateIso(git, tag),
     tagExists: (tag) => defaultTagExists(git, tag),
     remoteTagExists: (tag) => defaultRemoteTagExists(git, tag),
     verifySucceeded: (sha) => defaultVerifyFresh(sha, git, process.env),
+    isVerified: (sha) => defaultCommitVerified(sha, git, process.env),
     headSha: () => git('git rev-parse HEAD'),
     readPkgVersion: () => {
       const pkg = readJsonFile(path.join(repoRoot, 'package.json'), 'package.json') as { version: string };
@@ -368,6 +421,7 @@ export async function dryRunStatus(args: CliArgs, deps: ReleaseCadenceDeps): Pro
     threshold: CADENCE_THRESHOLD,
     force: args.force,
     versionBumpedSinceTag: anchor.earlyCutVersion !== null,
+    immediatePending: anchor.immediatePending,
   });
   const batch = selectBatch(anchor.prs, CADENCE_THRESHOLD);
   const classified = batch.length > 0 ? classifyBatch(batch, anchor.baseVersion) : null;
@@ -445,7 +499,8 @@ export async function prepareCadenceRelease(
     !opts.skipThresholdCheck &&
     anchor.count < CADENCE_THRESHOLD &&
     !args.force &&
-    !anchor.earlyCutVersion
+    !anchor.earlyCutVersion &&
+    !anchor.immediatePending
   ) {
     deps.log(
       `Only ${anchor.count} pending PR(s) since ${anchor.latestTag ?? 'beginning'} — below threshold ${CADENCE_THRESHOLD}.`,
@@ -501,6 +556,7 @@ export async function cutRelease(args: CliArgs, deps: ReleaseCadenceDeps): Promi
     threshold: CADENCE_THRESHOLD,
     force: args.force,
     versionBumpedSinceTag: first.earlyCutVersion !== null,
+    immediatePending: first.immediatePending,
   });
 
   if (firstDecision === 'skip') {
@@ -533,6 +589,7 @@ export async function cutRelease(args: CliArgs, deps: ReleaseCadenceDeps): Promi
       CADENCE_THRESHOLD,
       args.force,
       first.earlyCutVersion !== null && second.earlyCutVersion !== null,
+      first.immediatePending && second.immediatePending,
     )) {
     deps.log(
       `Post-lock re-check: ${second.count} PR(s) since ${second.latestTag ?? 'beginning'} — below threshold; another run may have released.`,

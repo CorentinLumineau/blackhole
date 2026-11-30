@@ -5,17 +5,20 @@ import {
   CADENCE_THRESHOLD,
   CLAUDE_CODE_PACKAGE,
   NOTES_MODEL_ALIAS,
+  commitVerified,
   cutRelease,
   dryRunStatus,
   parseCadenceArgs,
   prepareCadenceRelease,
   releaseCommitPaths,
+  resolveAnchor,
   tryAiNotesFromSpawn,
   verifyFreshness,
   type CliArgs,
   type ReleaseCadenceDeps,
 } from './release-cadence.ts';
 import { MANIFEST_PATHS } from './release.ts';
+import { parseFirstParentLog, type PendingCommit } from './lib/release-policy.ts';
 import { NOTES_FOOTER, type MergedPr } from './lib/release-cadence.ts';
 
 const REPO = path.join(import.meta.dirname, '..');
@@ -66,6 +69,8 @@ type MockBits = {
   pushed?: string[];
   builtVersions?: string[];
   pkgVersion?: string;
+  commitVerified?: (sha: string) => boolean;
+  commits?: PendingCommit[];
 };
 
 function mockDeps(bits: MockBits = {}): ReleaseCadenceDeps & { bits: Required<Pick<MockBits, never>> & MockBits } {
@@ -88,11 +93,13 @@ function mockDeps(bits: MockBits = {}): ReleaseCadenceDeps & { bits: Required<Pi
     log: () => undefined,
     error: () => undefined,
     listMergedPrs: () => bits.prs ?? nPrs(CADENCE_THRESHOLD),
+    pendingCommits: () => bits.commits ?? [],
     latestVTag: () => (bits.latestTag === undefined ? 'v0.30.1' : bits.latestTag),
     tagDateIso: () => bits.tagDate ?? '2026-11-01T00:00:00Z',
     tagExists: (tag) => localTags.has(tag),
     remoteTagExists: (tag) => remoteTags.has(tag),
     verifySucceeded: () => bits.verify !== false,
+    isVerified: (sha) => (bits.commitVerified ? bits.commitVerified(sha) : true),
     headSha: () => 'abc123def',
     readPkgVersion: () => bits.pkgVersion ?? '0.30.1',
     writeNotes: (tag, markdown) => {
@@ -115,6 +122,16 @@ function mockDeps(bits: MockBits = {}): ReleaseCadenceDeps & { bits: Required<Pi
   };
   return Object.assign(deps, { bits: { notes, localTags, remoteTags, gitCalls, tagged, pushed, builtVersions } });
 }
+
+function logCommits(...records: { subject: string; paths: string[] }[]): PendingCommit[] {
+  const raw = records
+    .map((r, i) => `\x1e${String(i).padStart(40, '0')}\x1f2026-11-02T00:00:00Z\x1f${r.subject}\x1f\x1f\n${r.paths.join('\n')}\n`)
+    .join('');
+  return parseFirstParentLog(raw);
+}
+
+const hooksCommit = logCommits({ subject: 'fix(hooks): guard the thing (#42)', paths: ['templates/hooks/x.ts'] });
+const releaseCommit = logCommits({ subject: 'chore(release): prepare v0.30.1 [skip release]', paths: ['package.json'] });
 
 const cutArgs: CliArgs = { prepare: false, cut: true, force: false, json: false };
 
@@ -636,6 +653,54 @@ describe('verifyFreshness (ADR-063 M2)', () => {
   });
 });
 
+describe('commitVerified (ADR-063 M2)', () => {
+  const run = (conclusion: string | null, headSha: string, status = 'completed') => ({ status, conclusion, headSha });
+  const quiet = () => undefined;
+
+  test.each([
+    ['newest green run and the commit is its ancestor', [run('success', 'green')], true, true],
+    ['newest green run but the commit is not its ancestor', [run('success', 'green')], false, false],
+    ['newest run is red', [run('failure', 'red'), run('success', 'green')], true, false],
+    ['no runs', [], true, false],
+  ])('%s -> %p', (_name, runs, ancestor, expected) => {
+    expect(commitVerified(() => runs, () => ancestor, 'commit', quiet)).toBe(expected);
+  });
+
+  test('asks whether the commit is an ancestor of the green run, in that argument order', () => {
+    const calls: Array<[string, string]> = [];
+    commitVerified(
+      () => [run('success', 'green')],
+      (commit, greenSha) => {
+        calls.push([commit, greenSha]);
+        return true;
+      },
+      'commit',
+      quiet,
+    );
+    expect(calls).toEqual([['commit', 'green']]);
+  });
+
+  test('a listing that throws fails closed and logs why', () => {
+    const lines: string[] = [];
+    const ok = commitVerified(
+      () => {
+        throw new Error('gh: HTTP 502');
+      },
+      () => true,
+      'commit',
+      (m) => lines.push(m),
+    );
+    expect(ok).toBe(false);
+    expect(lines.join('\n')).toContain('HTTP 502');
+  });
+
+  test('an unverified commit logs the reason', () => {
+    const lines: string[] = [];
+    expect(commitVerified(() => [run('failure', 'red')], () => true, 'commit', (m) => lines.push(m))).toBe(false);
+    expect(lines.join('\n')).toContain('concluded failure');
+  });
+});
+
 describe('release-cadence.yml workflow_run trigger (ADR-063 M1)', () => {
   const yaml = fs.readFileSync(WORKFLOW, 'utf-8');
   const lines = yaml.split('\n');
@@ -728,5 +793,52 @@ describe('release policy docs (1324)', () => {
 
   test('runbook documents the early cut', () => {
     expect(read('documentation/runbooks/release-cadence.md')).toMatch(/early cut/i);
+  });
+});
+
+describe('immediate class is live in the cadence gate (1628)', () => {
+  test('resolveAnchor flags a pending templates/hooks commit', async () => {
+    const anchor = await resolveAnchor(mockDeps({ prs: nPrs(1), commits: hooksCommit }));
+    expect(anchor.immediatePending).toBe(true);
+  });
+
+  test('an immediate commit newer than the last green Verify run is not pending', async () => {
+    const anchor = await resolveAnchor(
+      mockDeps({ prs: nPrs(1), commits: hooksCommit, commitVerified: () => false }),
+    );
+    expect(anchor.immediatePending).toBe(false);
+  });
+
+  test('a lone release commit is never immediate work', async () => {
+    const anchor = await resolveAnchor(mockDeps({ prs: nPrs(1), commits: releaseCommit }));
+    expect(anchor.immediatePending).toBe(false);
+  });
+
+  test('dryRunStatus reports wouldCut and immediatePending for one hooks PR', async () => {
+    const status = await dryRunStatus(
+      { prepare: false, cut: false, force: false, json: true },
+      mockDeps({ prs: nPrs(1), commits: hooksCommit }),
+    );
+    expect(status.immediatePending).toBe(true);
+    expect(status.wouldCut).toBe(true);
+  });
+
+  test('cutRelease tags one immediate PR below the threshold when Verify is fresh', async () => {
+    const deps = mockDeps({ prs: nPrs(1), commits: hooksCommit });
+    await cutRelease(cutArgs, deps);
+    expect(deps.bits.tagged).toEqual(['v0.31.0']);
+    expect(deps.bits.pushed).toEqual(['v0.31.0']);
+  });
+
+  test('cutRelease does not tag an immediate commit while Verify is not fresh', async () => {
+    const deps = mockDeps({ prs: nPrs(1), commits: hooksCommit, verify: false });
+    await cutRelease(cutArgs, deps);
+    expect(deps.bits.tagged).toEqual([]);
+  });
+
+  test('without an immediate commit one PR still waits for the threshold', async () => {
+    const deps = mockDeps({ prs: nPrs(1) });
+    await cutRelease(cutArgs, deps);
+    expect(deps.bits.tagged).toEqual([]);
   });
 });
