@@ -5,6 +5,7 @@ import { parseFrontmatterFields, parseMdFrontmatter } from './build/content.ts';
 import { readJsonFile } from './fs.ts';
 import { fencedLineMask, markdownHeadings, openFenceAtEnd, sectionEnd, type MarkdownHeading } from './markdown-headings.ts';
 import { writeGovernanceActive, type DocsGovernanceConfig } from './merge-gate/review-artifact.ts';
+import { archivePlanInContent, isAdrPath, normalizeStatusInContent } from './doc-status-vocabulary.ts';
 import { isCarryTargetAllowed } from './carry-target-allowlist.ts';
 import { ROOT_DOC_INDEX_PATH, isRegenerableRootIndex, renderRootIndexFile, rootIndexRowFor } from './doc-index-generate.ts';
 
@@ -129,6 +130,14 @@ export const decideCopyMode = (entry: { produced_by: string; sub_mode: string | 
   (entry.sub_mode === 'analyze' || entry.sub_mode === 'investigate' || entry.sub_mode === 'research')
     ? 'rewrite'
     : 'verbatim';
+
+// Verbatim `new_file` status handling (doc-governance.md § Status Vocabulary and Transitions): a
+// `plan` entry is closed in its own issue's PR (archived in place); any other doc has an aliased
+// status collapsed. ADR files keep their own status enum.
+const closeVerbatimStatus = (raw: string, entry: { route: string; target_path: string }): string => {
+  if (isAdrPath(entry.target_path)) return raw;
+  return entry.route === 'plan' ? archivePlanInContent(raw) : normalizeStatusInContent(raw);
+};
 
 const SUB_MODE_TO_TYPE: Record<string, string> = { analyze: 'analysis', investigate: 'analysis', research: 'research' };
 const PASSTHROUGH_FRONTMATTER_KEYS = ['issue', 'confidence', 'computed_at_revision'] as const;
@@ -478,7 +487,7 @@ export const carryManifest = (
 
     if (entry.target_kind === 'new_file') {
       const raw = fs.readFileSync(stagedAbs, 'utf-8');
-      const content = decideCopyMode(entry) === 'rewrite' ? rewriteInvestigatorFrontmatter(raw, entry, today) : raw;
+      const content = decideCopyMode(entry) === 'rewrite' ? rewriteInvestigatorFrontmatter(raw, entry, today) : closeVerbatimStatus(raw, entry);
       // The root index is regenerated after the writes, so a frontmatter value it cannot render
       // (an embedded newline in `summary`, say) must refuse here, before anything is on disk.
       if (entry.target_path.startsWith('documentation/')) {

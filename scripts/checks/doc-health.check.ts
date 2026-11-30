@@ -5,6 +5,7 @@ import { parseIndexTableRows, walkMdFilesAbs } from '../lib/check-common.ts';
 import { buildDocIndexRows, diffDocIndexRows, FOREIGN_INDEX_NOTE, isArchivedDocPath, isRegenerableRootIndex, type DocIndexDiff } from '../lib/doc-index-generate.ts';
 import { DOC_HEALTH_THRESHOLDS } from '../lib/build/facts.ts';
 import { findAdrsMissingIndexRow } from '../lib/adr-index-presence.ts';
+import { nonEnumStatusDetail } from '../lib/doc-status-vocabulary.ts';
 import { malformedTriggerDetail } from '../lib/review-trigger-grammar.ts';
 import { root, type CheckResult } from './check-utils.ts';
 
@@ -178,8 +179,8 @@ export const evaluateDocTreeHealth = (docsDir: string): CheckResult => {
   );
   if (stale.length) details.push(`deprecated past ${DOC_HEALTH_THRESHOLDS.deprecationWindowDays}-day window: ${stale.join(', ')}`);
 
-  const triggers = malformedTriggerDetail(docs.filter((d) => !isIndexFile(d.relPath) && !isArchivedDocPath(d.relPath)));
-  if (triggers) details.push(triggers);
+  const live = docs.filter((d) => !isIndexFile(d.relPath) && !isArchivedDocPath(d.relPath));
+  for (const detail of [malformedTriggerDetail(live), nonEnumStatusDetail(live)]) if (detail) details.push(detail);
 
   return details.length ? { id: 'V-DOCHEALTH-03', ok: true, detail: details.join('; ') } : { id: 'V-DOCHEALTH-03', ok: true };
 };

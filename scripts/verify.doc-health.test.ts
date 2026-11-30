@@ -528,6 +528,42 @@ describe('doc-governance.md threshold prose matches facts.ts DOC_HEALTH_THRESHOL
 // blocking V-DOCHEALTH-04 check, sharing one diff (`diffDocIndexRows`, doc-index-generate.ts)
 // with the retargeted V-DOCHEALTH-01/02 checks below rather than a second comparison (V-INT-02).
 // ---------------------------------------------------------------------------
+describe('evaluateDocTreeHealth status vocabulary lint (V-DOCHEALTH-03, advisory)', () => {
+  const fm = (status: string): string =>
+    FM({ type: 'plan', status, review_trigger: '"on release"', created: '2026-01-01', last_updated: '2026-01-01' });
+
+  test('a non-enum status is listed, an ADR with its own enum is not, and the result stays ok', () => {
+    withFixtureDir((dir) => {
+      write(dir, 'plans/leak.md', fm('final'));
+      write(dir, 'decisions/ADR-001-x.md', fm('accepted'));
+      const result = evaluateDocTreeHealth(dir);
+      expect(result.id).toBe('V-DOCHEALTH-03');
+      expect(result.ok).toBe(true);
+      expect(result.detail).toContain('plans/leak.md');
+      expect(result.detail).not.toContain('ADR-001');
+    });
+  });
+
+  test('a plan archived in place with a matching INDEX row raises no V-DOCHEALTH-01/02/04 failure', () => {
+    withFixtureDir((dir) => {
+      write(
+        dir,
+        'plans/done.md',
+        FM({ type: 'plan', status: 'archived', outcome: 'implemented', summary: JSON.stringify('A plan'), review_trigger: '"on release"', created: '2026-01-01', last_updated: '2026-01-01' })
+      );
+      write(
+        dir,
+        'INDEX.md',
+        '# Documentation Index\n\n| path | summary | type | status | review_trigger |\n|------|---------|------|--------|----------------|\n| plans/done.md | A plan | plan | archived | on release |\n'
+      );
+      expect(evaluateIndexDangling(dir).ok).toBe(true);
+      expect(evaluateOrphanFiles(dir).ok).toBe(true);
+      expect(evaluateStaleIndexContent(dir).ok).toBe(true);
+      expect(evaluateDocTreeHealth(dir).detail).toBeUndefined();
+    });
+  });
+});
+
 describe('evaluateStaleIndexContent (V-DOCHEALTH-04, blocking)', () => {
   test('ok:true when generated output matches committed INDEX.md', () => {
     withFixtureDir((dir) => {

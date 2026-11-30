@@ -1501,3 +1501,54 @@ describe('carryManifest - symlinked carry targets', () => {
     });
   });
 });
+
+describe('carryManifest — status vocabulary normalization and in-PR plan closure', () => {
+  const entry = {
+    route: 'design',
+    sub_mode: null,
+    produced_by: 'planner',
+    declared_at: '2026-08-06T17:58:00.000Z',
+    staged_path: '.blackhole/staged/1/doc.md',
+    target_path: 'documentation/reference/doc-x.md',
+    target_kind: 'new_file' as const,
+  };
+
+  const carryOne = (overrides: Partial<typeof entry>, status: string): string =>
+    withTempDir('carry-status', (repoRoot) => {
+      const staged = path.join(repoRoot, entry.staged_path);
+      fs.mkdirSync(path.dirname(staged), { recursive: true });
+      fs.writeFileSync(staged, `---\ntype: reference\nstatus: ${status}\nreview_trigger: quarterly\ncreated: 2026-01-01\nlast_updated: 2026-01-01\n---\n# Doc\n`);
+      const manifest: Manifest = { issue: 1, updated_at: 'x', entries: [{ ...entry, ...overrides }] };
+      carryManifest(manifest, repoRoot, { today: '2026-08-06' });
+      return fs.readFileSync(path.join(repoRoot, overrides.target_path ?? entry.target_path), 'utf-8');
+    });
+
+  test('a verbatim non-plan doc with status final lands as current plus outcome final', () => {
+    const out = carryOne({}, 'final');
+    expect(out).toContain('status: current\noutcome: final\n');
+    expect(out).not.toContain('status: final');
+  });
+
+  test('a route plan entry lands archived plus outcome implemented, in place', () => {
+    const out = carryOne({ route: 'plan', target_path: 'documentation/plans/plan-x.md' }, 'current');
+    expect(out).toContain('status: archived\noutcome: implemented\n');
+  });
+
+  test('an ADR target keeps its own status enum untouched', () => {
+    const out = carryOne({ target_path: 'documentation/decisions/ADR-001-x.md' }, 'accepted');
+    expect(out).toContain('status: accepted\n');
+    expect(out).not.toContain('outcome:');
+  });
+
+  test('an unknown status is left unchanged', () => {
+    const out = carryOne({}, 'wip');
+    expect(out).toContain('status: wip\n');
+    expect(out).not.toContain('outcome:');
+  });
+
+  test('a rewrite-branch investigator note keeps the rewrite output status', () => {
+    const out = carryOne({ route: 'analyze', sub_mode: 'analyze', produced_by: 'investigator', target_path: 'documentation/audits/analysis-x.md' }, 'final');
+    expect(out).toContain('status: current\n');
+    expect(out).not.toContain('outcome:');
+  });
+});

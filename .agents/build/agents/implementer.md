@@ -396,6 +396,7 @@ this section states only what the script does not decide.
     header's column count (blackhole header) or one of its two recognised row shapes (ADR-style
     header), or the carry refuses it and exits 1 too; every entry is checked before any file is written,
     so a refusal leaves the worktree untouched (issue #1478) — fix the fragment and re-run.
+*   **Status handling** (`doc-governance.md` § Status Vocabulary and Transitions): a verbatim `new_file` has an aliased `status` collapsed to the enum, and a `route: plan` entry lands `status: archived` plus `outcome: implemented`, in place, because the plan's issue closes in this PR.
 *   **What the script dispatches** (not restated here): `new_file` entries copy verbatim except an
     investigator analyze/investigate note, which gets the 9-row frontmatter rewrite (working-note
     schema → `doc-governance.md` lifecycle schema). `append_row` entries dedup idempotently: for
