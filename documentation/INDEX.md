@@ -198,6 +198,7 @@
 | plans/plan-state-queue-archive-snapshots-bloat-committed-blackhole-state-8-x-28k-lines-per.md | Bound archive snapshots to newest N (default 2) and document durable vs scratch .blackhole paths | plan | current | on file change |
 | plans/plan-state-write-guard-countentities-compares-counts-only-array-for-object-rewrite-of.md | Refuse a state-file write whose entity container type (array vs object) differs from the live file, and non-numeric issue keys | plan | current | on file change |
 | plans/plan-status-dashboard-completed-dumps-every-done-entry-issues-filed-is-oldest-first-s.md | Plan for issue 1270: the text status dashboard shows the newest 10 completed entries and filed issues with an overflow count, newest first, and prints Scope from the same source as the summary | plan | current | on a change to the status dashboard sections |
+| plans/plan-status-dashboard-the-pending-count-drawing-is-empty-when-no-decision-is-parked-s.md | Plan for issue 1680: the pending_count drawing prints an explicit zero state (0 decisions waiting) so the Data page check passes; template version 10 to 11 | plan | current | on issue-close #1680 |
 | plans/plan-status-page-and-data-print-the-shared-scope-label.md | Plan for issue 1306: one shared scope-label formatter, and the HTML page and --data Scope panel print it (all open issues) instead of Scope not recorded; template version 7 to 8 | plan | current | on file change |
 | plans/plan-stop-release-contract-claim-labels-in-progress-even-when-no-lane-is-set.md | Release contract claim labels for issues a stop resets or triages, lane or no lane | plan | current | on release |
 | plans/plan-tea-json-output-flag.md | Plan for making Gitea adapter tea calls work on tea 0.14.2 (output flag, paged lists, REST create) | plan | current | on file change |
@@ -291,6 +292,7 @@
 | reviews/review-fix-promote-review-artifact-byte-order-safe-sort-comparator.md | Review artifact for issue #791 (LGTM, 0 deferred WARN) | review | current | on file change |
 | reviews/review-fix-review-v-test-09-unmeasurable-for-hooks-reporting-accuracy.md | Review artifact for issue #787 (LGTM) | review | current | on file change |
 | reviews/review-fix-scaffold-phase-0-journeys-md-companion-scaffold-creates-an-unindexed-doc-v-d.md | Review artifact for issue #728 (LGTM, 2 deferred WARN) | review | current | on file change |
+| reviews/review-fix-status-dashboard-pending-count-draws-an-explicit-zero-state-1680.md | Review artifact for issue #1680 (LGTM) | review | current | on file change |
 | reviews/review-marketplace-json-path-fix.md | Review of the marketplace.json path fix | review | final | on release |
 | reviews/review-merge-gate-civerdict-reads-a-superseded-cancelled-run-as-failing-although-a-late.md | Review artifact for issue #1381 (LGTM) | review | current | on file change |
 | reviews/review-merge-gate-unconfigured-civerdict-still-reads-detect-passed-everything-else-skip.md | Review artifact for issue #1380 (LGTM) | review | current | on file change |

@@ -24,7 +24,7 @@ describe('status dashboard template — the Data type page contract', () => {
 
   test('carries an integer template version marker', () => {
     expect(TEMPLATE).toMatch(/<meta name="bh-template-version" content="\d+">/);
-    expect(TEMPLATE).toContain('<meta name="bh-template-version" content="10">');
+    expect(TEMPLATE).toContain('<meta name="bh-template-version" content="11">');
   });
 
   test('writes values with textContent only: no innerHTML, no inline handlers', () => {
@@ -313,6 +313,23 @@ describe('status dashboard template — every field it reads is a field the plug
       const chunk = script.slice(script.indexOf(`dash.draw('${name}', (`)).split(/\n {2}dash\.draw\('/)[0];
       expect(`${name}:${/^dash\.draw\('\w+', \(\w+\) => \{\s*syncFilter\(\);/.test(chunk)}`).toBe(`${name}:true`);
     }
+  });
+
+  test('the pending count draws an explicit sentence, never a bare number', () => {
+    const chunk = script.slice(script.indexOf("dash.draw('pending_count', (")).split(/\n {2}dash\.draw\('(?!pending_count)/)[0];
+    const draw = (status: string, rows: number): string => {
+      let drawFn: (el: { textContent: string }) => void = () => {};
+      const dash = { draw: (_n: string, fn: typeof drawFn) => { drawFn = fn; }, data: () => ({ status }) };
+      new Function('dash', 'rowsOf', chunk)(dash, () => Array.from({ length: rows }, () => ({})));
+      const el = { textContent: '' };
+      drawFn(el);
+      return el.textContent;
+    };
+    expect(draw('ok', 0)).toBe('0 decisions waiting');
+    expect(draw('ok', 1)).toBe('1 decision waiting');
+    expect(draw('ok', 3)).toBe('3 decisions waiting');
+    expect(draw('loading', 0)).toBe('—');
+    expect(TEMPLATE).not.toMatch(/data-draw="pending_count"[^>]*>0<\/b>/);
   });
 
   test('the staleness block reads only overview columns', () => {

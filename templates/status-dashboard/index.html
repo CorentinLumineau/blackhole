@@ -1,5 +1,5 @@
 <meta name="dash-one-writer">
-<meta name="bh-template-version" content="10">
+<meta name="bh-template-version" content="11">
 <style>
   /* Colours: the artifact page's own tokens, with a fallback for a page that defines none. --cd-info,
      the warm "your move" panel and the done column have no page token, so they are set here. */
@@ -99,7 +99,7 @@
       <p class="cd-empty" data-empty="blockers" hidden>Nothing blocks the run.</p>
     </section>
     <section class="cd-panel" id="pending" aria-labelledby="cd-pending-h">
-      <h2 class="cd-h2" id="cd-pending-h">Decisions waiting for you <b class="t-warn" data-draw="pending_count" data-source="pending">0</b></h2>
+      <h2 class="cd-h2" id="cd-pending-h">Your decisions <b class="t-warn" data-draw="pending_count" data-source="pending">0 decisions waiting</b></h2>
       <ol class="cd-list" data-draw="pending" data-source="pending"></ol>
       <p class="cd-empty" data-empty="pending" hidden>No decision is waiting for you.</p>
       <p class="cd-note" data-filled="pending" hidden>Answer them all with <code>/blackhole decide</code>.</p>
@@ -400,7 +400,8 @@
   ])));
   dash.draw('pending_count', (el) => {
     const st = dash.data('pending').status;
-    el.textContent = st === 'ok' ? String(rowsOf('pending').length) : '—';
+    const n = rowsOf('pending').length;
+    el.textContent = st === 'ok' ? n + (n === 1 ? ' decision waiting' : ' decisions waiting') : '—';
   });
   dash.draw('pending', (ol) => fill(ol, 'pending', () => rowsOf('pending').map((r, i) => {
     const li = document.createElement('li');
