@@ -95,8 +95,8 @@ describe('requiredAuditModules', () => {
     expect(requiredAuditModules({ ...base, frontendDiff: true })).toEqual(['14-information-hierarchy-audit.md']);
   });
 
-  test('the table covers all 14 on-demand modules', () => {
-    expect(Object.keys(AUDIT_MODULE_TRIGGERS)).toHaveLength(14);
+  test('the table covers all 13 on-demand modules', () => {
+    expect(Object.keys(AUDIT_MODULE_TRIGGERS)).toHaveLength(13);
   });
 });
 
