@@ -1,0 +1,2 @@
+gt version 2.0.0 (commit unknown)
+https://gitea.com/gitea/cli/releases/tag/v2.0.0

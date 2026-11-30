@@ -15,7 +15,7 @@ import * as glabCli from './glab-cli.ts';
 import { GitHubForgeAdapter } from './github.ts';
 import { GiteaForgeAdapter } from './gitea.ts';
 import { GitLabForgeAdapter } from './gitlab.ts';
-import * as teaCli from './tea-cli.ts';
+import * as gtCli from './gt-cli.ts';
 import type { DependencyRef } from './types.ts';
 
 const REPO = 'acme/app';
@@ -141,13 +141,13 @@ describe('readDependencies / writeDependencies', () => {
 describe('isUnavailable', () => {
   test('404 and 410 mean no such feature; a 403 (rate limit, token scope) does not', () => {
     expect(isUnavailable('gh: Not Found (HTTP 404)')).toBe(true);
-    expect(isUnavailable('tea api GET x failed: HTTP 410')).toBe(true);
+    expect(isUnavailable('gt api GET x failed: HTTP 410')).toBe(true);
     expect(isUnavailable('gh: API rate limit exceeded (HTTP 403)')).toBe(false);
   });
 
   test('a 403 on issue #404 or on a slug ending -404 is not a missing feature: only the HTTP status counts', () => {
     expect(isUnavailable('gh: Resource not accessible by integration for repos/o/r/issues/404/dependencies/blocked_by (HTTP 403)')).toBe(false);
-    expect(isUnavailable('tea api GET repos/o/app-404/issues/9/dependencies failed: HTTP 403')).toBe(false);
+    expect(isUnavailable('gt api GET repos/o/app-404/issues/9/dependencies failed: HTTP 403')).toBe(false);
     expect(isUnavailable('glab: 410 Gone (HTTP 410)')).toBe(true);
   });
 });
@@ -267,44 +267,42 @@ describe('GitHub getDependencies / setDependencies (REST)', () => {
   });
 });
 
-describe('Gitea getDependencies / setDependencies (tea api)', () => {
+describe('Gitea getDependencies / setDependencies (gt api)', () => {
   function gitea(mode: 'ok' | '404' | '403' = 'ok') {
     const calls: string[] = [];
     let blockers = [{ number: 12, pull_request: null, repository: { full_name: 'owner/repo' } }];
     let text = 'Closes #9';
     spies.push(
-      spyOn(teaCli, 'runTea').mockImplementation((argv: string[]) => {
-        const method = argv[3];
-        const endpoint = argv[4];
-        const data = argv[5] === '-d' ? argv[6] : undefined;
+      spyOn(gtCli, 'runGtApiJson').mockImplementation(((method: string, endpoint: string, body?: unknown) => {
+        const data = body === undefined ? undefined : JSON.stringify(body);
         calls.push(`${method} ${endpoint}${data ? ` ${data}` : ''}`);
-        const ok = (stdout: unknown) => ({ status: 0, stdout: JSON.stringify(stdout), stderr: 'HTTP/1.1 200 OK\n', error: null });
+        const ok = (reply: unknown) => ({ data: reply, headers: 'HTTP/1.1 200 OK\n' });
         if (endpoint.startsWith('repos/owner/repo/issues/9/dependencies')) {
-          if (mode !== 'ok') return { status: 0, stdout: '{"message":"x"}', stderr: `HTTP/1.1 ${mode} X\n`, error: null };
-          const meta = data ? JSON.parse(data) : null;
-          if (method === 'DELETE') blockers = blockers.filter((b) => b.number !== meta.index);
-          if (method === 'POST') blockers = [...blockers, { number: meta.index, pull_request: null, repository: { full_name: `${meta.owner}/${meta.repo}` } }];
+          if (mode !== 'ok') throw new Error(`Error: x (HTTP ${mode} ${method} /api/v1/${endpoint})`);
+          const meta = body as { index: number; owner: string; repo: string } | undefined;
+          if (method === 'DELETE') blockers = blockers.filter((b) => b.number !== meta!.index);
+          if (method === 'POST') blockers = [...blockers, { number: meta!.index, pull_request: null, repository: { full_name: `${meta!.owner}/${meta!.repo}` } }];
           return ok(method === 'GET' ? blockers : null);
         }
         if (endpoint === 'repos/owner/repo/pulls/5') {
-          if (method === 'PATCH') text = JSON.parse(data!).body;
+          if (method === 'PATCH') text = (body as { body: string }).body;
           return ok({ number: 5, title: 'p', body: text, head: { ref: 'f', sha: 's' }, base: { ref: 'main' } });
         }
-        throw new Error(`unexpected tea api ${method} ${endpoint}`);
-      }),
+        throw new Error(`unexpected gt api ${method} ${endpoint}`);
+      }) as never),
     );
     return { calls, body: () => text };
   }
-  const tea = () => new GiteaForgeAdapter('host/owner/repo');
+  const giteaAdapter = () => new GiteaForgeAdapter('host/owner/repo');
 
   test('reads the issue dependencies with the host stripped from the repo', async () => {
     gitea();
-    expect(await tea().getDependencies({ issue: 9, pr: 5 })).toEqual({ native: true, blockedBy: [native(issue(12, 'owner/repo'))] });
+    expect(await giteaAdapter().getDependencies({ issue: 9, pr: 5 })).toEqual({ native: true, blockedBy: [native(issue(12, 'owner/repo'))] });
   });
 
   test('adds and removes on the issue by owner, repo and index', async () => {
     const f = gitea();
-    const after = await tea().setDependencies({ issue: 9, pr: 5 }, [issue(30, 'owner/repo')]);
+    const after = await giteaAdapter().setDependencies({ issue: 9, pr: 5 }, [issue(30, 'owner/repo')]);
     expect(f.calls).toContain('DELETE repos/owner/repo/issues/9/dependencies {"owner":"owner","repo":"repo","index":12}');
     expect(f.calls).toContain('POST repos/owner/repo/issues/9/dependencies {"owner":"owner","repo":"repo","index":30}');
     expect(after.blockedBy).toEqual([native(issue(30, 'owner/repo'))]);
@@ -312,11 +310,11 @@ describe('Gitea getDependencies / setDependencies (tea api)', () => {
 
   test('dependencies turned off (404) fall back to body lines; a 403 throws', async () => {
     const f = gitea('404');
-    await tea().setDependencies({ issue: 9, pr: 5 }, [issue(12, 'owner/repo'), pr(4, 'other/lib')]);
+    await giteaAdapter().setDependencies({ issue: 9, pr: 5 }, [issue(12, 'owner/repo'), pr(4, 'other/lib')]);
     expect(f.body()).toBe('Closes #9\n\n## Dependencies\nBlocked by #12\nBlocked by other/lib#4');
     spies.pop()!.mockRestore();
     gitea('403');
-    await expect(tea().getDependencies({ issue: 9, pr: 5 })).rejects.toThrow('HTTP 403');
+    await expect(giteaAdapter().getDependencies({ issue: 9, pr: 5 })).rejects.toThrow('HTTP 403');
   });
 });
 

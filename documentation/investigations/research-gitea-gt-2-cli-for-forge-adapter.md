@@ -1,14 +1,16 @@
 ---
 type: analysis
 summary: "Research for issue #1379: tea vs gt 2.0 capability table for every Gitea adapter call; verdict is to stay on tea now, because gt 2.0 is six days old and its JSON shape was documented from man pages only, with a gt-based failed-step-log method as the one worthwhile follow-up"
-status: current
+status: deprecated
 created: 2026-11-24
-last_updated: 2026-11-24
+last_updated: 2026-11-30
 review_trigger: "on gt minor release or forge adapter change"
 related: [1379, 1292, 1240]
 ---
 
 # Evaluating the Gitea `gt` 2.0 CLI for the forge adapter
+
+> Superseded by ADR-066 (issue #1519): the verdict below was overturned and the Gitea backend now runs on `gt` as a REST transport. Kept as the record of the original research.
 
 ## Question
 

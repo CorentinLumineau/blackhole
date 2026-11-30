@@ -44,7 +44,7 @@ Committed template: `.blackhole/config.json`
 |-------|----------|-------------|
 | `repo` | yes | `owner/name` for the configured forge backend |
 | `target_branch` | yes | Merge target (usually `main`) |
-| `forge` | yes | `github` \| `gitea` \| `gitlab` (v2 — see ADR-027). Default `github`. When unset at bootstrap, infer from `git remote get-url origin`; explicit value always wins. Mismatch between configured `forge` and detected origin host **must** fail bootstrap loudly (never silently fall back to `github` on a non-GitHub origin). Backend CLIs: `gh` (GitHub), `tea` (Gitea), `glab` (GitLab). Detection/validation implementation: #682 |
+| `forge` | yes | `github` \| `gitea` \| `gitlab` (v2 — see ADR-027). Default `github`. When unset at bootstrap, infer from `git remote get-url origin`; explicit value always wins. Mismatch between configured `forge` and detected origin host **must** fail bootstrap loudly (never silently fall back to `github` on a non-GitHub origin). Backend CLIs: `gh` (GitHub), `gt` (Gitea's CLI, used as a REST transport; ADR-066), `glab` (GitLab). The CLI follows from `forge`: there is no `forge_cli` key, and an unknown key such as `forge_cli` is ignored. Detection/validation implementation: #682 |
 | `parallel_max` | no | Max parallel workers (default 4) |
 | `pareto_max_age_days` | no | Days after which a stored Pareto score is stale and re-scored (default `7`; `forge-sync.md` § Score on ingest) |
 | `scratchpad_dir` | no | Parent dir for git worktrees; the PreToolUse hooks read it from the main clone the harness project dir names (git metadata in cwd when none is usable) |

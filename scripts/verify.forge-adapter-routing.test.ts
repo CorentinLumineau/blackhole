@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { root } from './checks/check-utils.ts';
 import { makeTempDir } from './lib/fs.ts';
-import { findBareForgeCliSpawns, runChecks } from './checks/forge-adapter-routing.check.ts';
+import { findBareForgeCliSpawns, findMissingAllowlists, runChecks } from './checks/forge-adapter-routing.check.ts';
 
 // Issue #943 — V-FORGE-01 had no test under any convention until this file. Six cases
 // discriminate together: a bug that always returns `[]` fails (a)-(c); a bug that always flags
@@ -25,10 +25,23 @@ describe('findBareForgeCliSpawns', () => {
     }
   });
 
-  test('(b) a bare spawnSync("tea", ...) call is flagged, result containing "(tea)"', () => {
+  test('(b) a bare spawnSync("gt", ...) call is flagged, result containing "(gt)"', () => {
     const dir = makeTempDir('blackhole-forge-b');
     try {
-      const file = path.join(dir, 'bare-tea.ts');
+      const file = path.join(dir, 'bare-gt.ts');
+      fs.writeFileSync(file, `spawnSync('gt', ['api', 'user']);`);
+      const violations = findBareForgeCliSpawns([file]);
+      expect(violations.length).toBe(1);
+      expect(violations[0]).toContain('(gt)');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('(b2) a bare spawnSync("tea", ...) call is flagged even inside a file named tea-cli.ts: tea has no allowlist', () => {
+    const dir = makeTempDir('blackhole-forge-b2');
+    try {
+      const file = path.join(dir, 'tea-cli.ts');
       fs.writeFileSync(file, `spawnSync('tea', ['pr', 'list']);`);
       const violations = findBareForgeCliSpawns([file]);
       expect(violations.length).toBe(1);
@@ -76,6 +89,25 @@ describe('findBareForgeCliSpawns', () => {
   test('(f) the real allowlisted scripts/lib/forge-adapter/cli.ts is not flagged despite containing a literal spawnSync("gh", ...) call', () => {
     const allowlisted = path.join(root, 'scripts/lib/forge-adapter/cli.ts');
     expect(fs.readFileSync(allowlisted, 'utf-8')).toContain(`spawnSync('gh'`);
+    expect(findBareForgeCliSpawns([allowlisted])).toEqual([]);
+  });
+});
+
+describe('findMissingAllowlists', () => {
+  test('(g) a CLI whose allowlist file is missing is reported, not skipped', () => {
+    const missing = path.join(root, 'scripts/lib/forge-adapter/no-such-cli.ts');
+    const report = findMissingAllowlists({ gt: missing });
+    expect(report).toHaveLength(1);
+    expect(report[0]).toContain('(gt allowlist missing)');
+  });
+
+  test('(h) the live allowlist files all exist', () => {
+    expect(findMissingAllowlists()).toEqual([]);
+  });
+
+  test('(i) the real allowlisted gt-cli.ts is not flagged despite containing a literal spawnSync("gt", ...) call', () => {
+    const allowlisted = path.join(root, 'scripts/lib/forge-adapter/gt-cli.ts');
+    expect(fs.readFileSync(allowlisted, 'utf-8')).toContain(`spawnSync('gt'`);
     expect(findBareForgeCliSpawns([allowlisted])).toEqual([]);
   });
 });

@@ -119,12 +119,12 @@ const tipInputOf = (child: StackedChild, target: string) => ({
 
 export type RepairPlan = { child: StackedChild; commands: string[]; refusal: string | null };
 
-/** The retarget PATCH and its read-back, spelled for the forge's REST channel (`gh api` or `tea api`). */
+/** The retarget PATCH and its read-back, spelled for the forge's REST channel (`gh api` or `gt api`). */
 const retargetCommands = (forge: ForgeType, repoSlug: string, pr: number, base: string): string[] =>
   forge === 'gitea'
     ? [
-        `tea api -X PATCH repos/${giteaApiSlug(repoSlug)}/pulls/${pr} -d ${JSON.stringify(JSON.stringify({ base }))}`,
-        `tea api repos/${giteaApiSlug(repoSlug)}/pulls/${pr} (compare .base.ref)`,
+        `gt api -X PATCH repos/${giteaApiSlug(repoSlug)}/pulls/${pr} --input - (stdin ${JSON.stringify({ base })})`,
+        `gt api repos/${giteaApiSlug(repoSlug)}/pulls/${pr} (compare .base.ref)`,
       ]
     : [`gh api -X PATCH repos/${repoSlug}/pulls/${pr} -f base=${base}`, `gh api repos/${repoSlug}/pulls/${pr} --jq .base.ref`];
 

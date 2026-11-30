@@ -1,7 +1,7 @@
 import type { SpawnSyncReturns } from 'child_process';
 
 /**
- * Output ceiling for every forge CLI spawn (`gh`, `tea`, `glab`). Node's `spawnSync` default is
+ * Output ceiling for every forge CLI spawn (`gh`, `gt`, `glab`). Node's `spawnSync` default is
  * 1 MiB, which one page of 100 pull requests with full bodies already exceeds.
  */
 export const FORGE_CLI_MAX_BUFFER = 256 * 1024 * 1024;

@@ -24,7 +24,7 @@ mergeability, `prChecks` for CI; at most `PR_SIGNAL_CAP` = 15 PRs,
 goes through the forge adapter of the configured forge (`github`, `gitea` or `gitlab`), so a Gitea
 campaign gets the same page as a GitHub one. CI comes from each forge's own source: check runs and
 commit statuses on GitHub, the pipeline jobs on GitLab, and on Gitea the combined commit status of
-the PR's head commit (`tea` has no per-PR CI command, so it is read through the REST API). A
+the PR's head commit (Gitea has no per-PR CI command, so it is read through the REST API). A
 commit with no status at all reads as "no CI", never as green.
 
 The reads are independent. `--no-gh` reads nothing from the forge and every PR card says "CI not

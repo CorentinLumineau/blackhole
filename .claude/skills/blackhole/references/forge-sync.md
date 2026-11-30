@@ -432,7 +432,7 @@ if ! cmp -s <current-body-file> body.new; then gh issue edit N --body-file body.
 
 `rescoreIssue` (`scripts/lib/forge-adapter/pareto-filing.ts`, called by `scripts/pareto-score.ts apply`)
 does the same through the adapter: GitHub and GitLab create a missing label on first use, and the
-Gitea adapter's `labelAdd` runs `tea labels create` before each add (an existing label is not an error).
+Gitea adapter's `labelAdd` creates the label (`POST repos/{owner}/{repo}/labels` through `gt api`) before each add (an existing label is not an error).
 The `pareto:P4` label means backlog only; it does not change the
 `V-PARETO-03` filing gate or the bug-severity-floor override.
 

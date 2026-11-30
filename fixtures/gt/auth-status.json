@@ -1,0 +1,9 @@
+[
+  {
+    "host": "https://forge.example.test",
+    "user": "ci-user",
+    "active": true,
+    "credential_available": true,
+    "verified": true
+  }
+]

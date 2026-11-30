@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
-import * as teaCli from './lib/forge-adapter/tea-cli.ts';
+import * as gtCli from './lib/forge-adapter/gt-cli.ts';
+import * as childProcess from 'child_process';
 import * as ghCli from './lib/forge-adapter/cli.ts';
 import * as fs from 'fs';
 import { spawnSync } from 'child_process';
@@ -525,13 +526,16 @@ describe('parent-landed resolves the parent PR from the queue', () => {
 });
 
 describe('Gitea parity: retarget, read-back, CI re-trigger notice and merge settings', () => {
-  const teaReply = (reply: (argv: string[]) => unknown) =>
-    spyOn(teaCli, 'runTea').mockImplementation((argv: string[]) => ({
-      status: 0,
-      stdout: JSON.stringify(reply(argv)),
-      stderr: 'HTTP/1.1 200 OK\n',
-      error: null,
-    }));
+  /** Answers the identity gate, then each `gt api` call with `reply(argv, stdin)`; a non-zero status mirrors `gt api` on a non-2xx. */
+  const gtReply = (reply: (argv: string[], input?: string) => { status?: number; stdout?: unknown; stderr?: string }) => {
+    gtCli.resetGtIdentityCache();
+    return spyOn(childProcess, 'spawnSync').mockImplementation(((_tool: string, argv: string[], options?: { input?: string }) => {
+      const base = { pid: 1, output: [], signal: null };
+      if (argv[0] === '--version') return { ...base, status: 0, stdout: 'gt version 2.0.0\nhttps://gitea.com/gitea/cli/releases/tag/v2.0.0\n', stderr: '' };
+      const r = reply(argv, options?.input);
+      return { ...base, status: r.status ?? 0, stdout: JSON.stringify(r.stdout ?? {}), stderr: r.stderr ?? 'HTTP/1.1 200 OK\n' };
+    }) as never);
+  };
   const giteaPr = (baseRef: string) => ({
     number: 2403,
     title: 't',
@@ -555,30 +559,32 @@ describe('Gitea parity: retarget, read-back, CI re-trigger notice and merge sett
     expect(fs.readFileSync(new URL('./stack-repair.ts', import.meta.url), 'utf-8')).not.toMatch(/\brunGh\b/);
   });
 
-  test('a Gitea plan names the tea api PATCH and its read-back, never gh', () => {
+  test('a Gitea plan names the gt api PATCH and its read-back, never gh', () => {
     const plan = planRepair(child(), 'main', 'git.example/owner/repo', '/repo', 'gitea');
-    expect(plan.commands[1]).toBe(`tea api -X PATCH repos/owner/repo/pulls/2403 -d ${JSON.stringify(JSON.stringify({ base: 'main' }))}`);
-    expect(plan.commands[2]).toBe('tea api repos/owner/repo/pulls/2403 (compare .base.ref)');
+    expect(plan.commands[1]).toBe(`gt api -X PATCH repos/owner/repo/pulls/2403 --input - (stdin ${JSON.stringify({ base: 'main' })})`);
+    expect(plan.commands[2]).toBe('gt api repos/owner/repo/pulls/2403 (compare .base.ref)');
     const restack = planRestack(child(), 'blackhole/issue-2400', 'owner/repo', '/repo', 'gitea');
     expect([...plan.commands, ...restack.commands].some((c) => c.startsWith('gh '))).toBe(false);
   });
 
   test('a Gitea retarget PATCHes then reads the base back; equality passes', () => {
-    const spy = teaReply((argv) => (argv.includes('PATCH') ? { number: 2403 } : giteaPr('main')));
+    const spy = gtReply((argv) => ({ stdout: argv.includes('PATCH') ? { number: 2403 } : giteaPr('main') }));
     try {
       const { value, logs } = captureLogs(() => retargetAndVerify(child(), 'main', 'host/owner/repo', 'gitea'));
       expect(value).toBe(true);
       expect(logs).toEqual(['#2403: retarget — base.ref == main']);
-      const calls = spy.mock.calls.map((c) => c[0] as string[]);
-      expect(calls[0]).toEqual(['api', '-i', '-X', 'PATCH', 'repos/owner/repo/pulls/2403', '-d', JSON.stringify({ base: 'main' })]);
-      expect(calls[1]).toEqual(['api', '-i', '-X', 'GET', 'repos/owner/repo/pulls/2403']);
+      const api = spy.mock.calls.filter((c) => (c[1] as string[])[0] === 'api');
+      expect(api[0][1]).toEqual(['api', '-i', '-X', 'PATCH', 'repos/owner/repo/pulls/2403', '--input', '-']);
+      expect((api[0][2] as { input?: string }).input).toBe('{"base":"main"}');
+      expect(api[1][1]).toEqual(['api', '-i', '-X', 'GET', 'repos/owner/repo/pulls/2403']);
+      expect((api[1][2] as { input?: string }).input).toBeUndefined();
     } finally {
       spy.mockRestore();
     }
   });
 
   test('a Gitea retarget whose read-back base differs is reported as a failure', () => {
-    const spy = teaReply((argv) => (argv.includes('PATCH') ? { number: 2403 } : giteaPr('blackhole/issue-2400')));
+    const spy = gtReply((argv) => ({ stdout: argv.includes('PATCH') ? { number: 2403 } : giteaPr('blackhole/issue-2400') }));
     try {
       const { value, logs } = captureLogs(() => retargetAndVerify(child(), 'main', 'owner/repo', 'gitea'));
       expect(value).toBe(false);
@@ -589,7 +595,7 @@ describe('Gitea parity: retarget, read-back, CI re-trigger notice and merge sett
   });
 
   test('a Gitea retarget whose PATCH fails is a failure, not an exception', () => {
-    const spy = spyOn(teaCli, 'runTea').mockReturnValue({ status: 0, stdout: '{"message":"nope"}', stderr: 'HTTP/1.1 422 Unprocessable\n', error: null });
+    const spy = gtReply(() => ({ status: 1, stdout: { message: 'nope' }, stderr: 'HTTP/1.1 422 Unprocessable Entity\nError: validation failed (HTTP 422 PATCH /api/v1/repos/owner/repo/pulls/2403)\n' }));
     try {
       const { value, logs } = captureLogs(() => retargetAndVerify(child(), 'main', 'owner/repo', 'gitea'));
       expect(value).toBe(false);
@@ -666,10 +672,10 @@ describe('Gitea parity: retarget, read-back, CI re-trigger notice and merge sett
     const dir = makeTempDir('merge-method-gitea');
     const queuePath = `${dir}/queue.json`;
     fs.writeFileSync(queuePath, JSON.stringify({ issues: { '7': { status: 'in-flight', pr: 70 }, '9': { status: 'in-flight', pr: 90, stacked_on: 7 } } }));
-    const spy = teaReply(() => settings);
+    const spy = gtReply(() => ({ stdout: settings }));
     try {
       const { value, logs } = captureLogs(() => main(['merge-method', '--queue', queuePath, '--repo-slug', 'host/owner/repo', '--forge', 'gitea', '--issue', issue]));
-      expect(spy.mock.calls[0][0]).toEqual(['api', '-i', '-X', 'GET', 'repos/owner/repo']);
+      expect(spy.mock.calls.find((c) => (c[1] as string[])[0] === 'api')?.[1]).toEqual(['api', '-i', '-X', 'GET', 'repos/owner/repo']);
       return { code: value, choice: JSON.parse(logs[0]) };
     } finally {
       spy.mockRestore();

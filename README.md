@@ -60,7 +60,7 @@ Blackhole's forge adapter (ADR-027) supports three backends via their native CLI
 | `config.json` `forge` | CLI | Auth setup |
 |----------------------|-----|------------|
 | `github` (default) | [`gh`](https://cli.github.com/) | `gh auth login` |
-| `gitea` | [`tea`](https://gitea.com/gitea/tea) | `tea login add` |
+| `gitea` | [`gt`](https://gitea.com/gitea/cli) (Gitea's CLI, not Graphite's `gt`) | `gt auth login --host URL` |
 | `gitlab` | [`glab`](https://gitlab.com/gitlab-org/cli) | `glab auth login` |
 
 Set `"forge"` explicitly in `.blackhole/config.json`, or omit it to auto-detect from
