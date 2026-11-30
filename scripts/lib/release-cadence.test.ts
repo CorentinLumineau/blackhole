@@ -113,10 +113,37 @@ describe('evaluateCadenceGate early cut (1324)', () => {
   });
 });
 
+describe('evaluateCadenceGate immediate class (1628)', () => {
+  const base = { skipReleaseOnHead: false, mergedPrCount: 1, threshold: 10, force: false };
+
+  test('a pending immediate-class commit cuts below threshold with one PR', () => {
+    expect(evaluateCadenceGate({ ...base, immediatePending: true })).toBe('cut');
+  });
+
+  test('[skip release] HEAD below threshold still skips', () => {
+    expect(evaluateCadenceGate({ ...base, skipReleaseOnHead: true, immediatePending: true })).toBe('skip');
+  });
+
+  test('no pending PR is a no-op even when immediate', () => {
+    expect(evaluateCadenceGate({ ...base, mergedPrCount: 0, immediatePending: true })).toBe('no-op');
+  });
+
+  test('omitted or false flag keeps the threshold behavior', () => {
+    expect(evaluateCadenceGate(base)).toBe('no-op');
+    expect(evaluateCadenceGate({ ...base, immediatePending: false })).toBe('no-op');
+  });
+});
+
 describe('shouldRecheckAfterLock', () => {
   test('early cut keeps a below-threshold count alive', () => {
     expect(shouldRecheckAfterLock(3, 3, 20, false, true)).toBe(true);
     expect(shouldRecheckAfterLock(3, 0, 20, false, true)).toBe(false);
+  });
+
+  test('immediate class keeps a below-threshold count alive on both reads', () => {
+    expect(shouldRecheckAfterLock(1, 1, 10, false, false, true)).toBe(true);
+    expect(shouldRecheckAfterLock(1, 0, 10, false, false, true)).toBe(false);
+    expect(shouldRecheckAfterLock(1, 1, 10, false, false, false)).toBe(false);
   });
 
   test('returns false when the second count dropped below threshold without force', () => {

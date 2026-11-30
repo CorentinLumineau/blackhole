@@ -4,7 +4,13 @@ import * as path from 'path';
 import { execSync, spawnSync } from 'child_process';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { readJsonFile } from './lib/fs.ts';
-import { evaluateFreshness, type VerifyRun } from './lib/release-policy.ts';
+import {
+  evaluateFreshness,
+  FIRST_PARENT_LOG_FORMAT,
+  parseFirstParentLog,
+  type PendingCommit,
+  type VerifyRun,
+} from './lib/release-policy.ts';
 import { publicEntries } from './lib/release-notes.ts';
 import { isAncestor } from './lib/stack-merge.ts';
 import {
@@ -58,6 +64,7 @@ export type CadenceAnchor = {
   prs: MergedPr[];
   baseVersion: string;
   earlyCutVersion: string | null;
+  immediatePending: boolean;
 };
 
 export type ReleaseCadenceDeps = {
@@ -67,6 +74,7 @@ export type ReleaseCadenceDeps = {
   log: (msg: string) => void;
   error: (msg: string) => void;
   listMergedPrs: () => MergedPr[] | Promise<MergedPr[]>;
+  pendingCommits: (latestTag: string | null) => PendingCommit[];
   latestVTag: () => string | null;
   tagDateIso: (tag: string) => string | null;
   tagExists: (tag: string) => boolean;
@@ -92,7 +100,7 @@ function usage(): never {
   bun run release-cadence --cut                    CI: gate → notes → commit → tag → push
   bun run release-cadence --cut --force            Cut when N < ${CADENCE_THRESHOLD} (maintainer emergency)
 
-Threshold is CADENCE_THRESHOLD = ${CADENCE_THRESHOLD}; a package.json already above the latest tag cuts early at that version. Existing .github/workflows/release.yml
+Threshold is CADENCE_THRESHOLD = ${CADENCE_THRESHOLD}; a package.json already above the latest tag cuts early at that version, and a pending immediate-class commit cuts on the next verified run. Existing .github/workflows/release.yml
 publishes the GitHub Release from the annotated tag — this command never creates one itself.`);
   process.exit(1);
 }
@@ -148,6 +156,13 @@ export function parseLatestVTagList(tagList: string): string | null {
     .map((line) => line.trim())
     .filter((tag) => /^v\d+\.\d+\.\d+$/.test(tag));
   return tags[0] ?? null;
+}
+
+function defaultPendingCommits(git: (cmd: string) => string, latestTag: string | null): PendingCommit[] {
+  const range = latestTag ? ` ${latestTag}..HEAD` : '';
+  return parseFirstParentLog(
+    git(`git log --first-parent --name-only --format=${FIRST_PARENT_LOG_FORMAT}${range}`),
+  );
 }
 
 function defaultLatestVTag(git: (cmd: string) => string): string | null {
@@ -299,6 +314,7 @@ export async function resolveAnchor(deps: ReleaseCadenceDeps): Promise<CadenceAn
     prs,
     baseVersion,
     earlyCutVersion: manualRelease ? null : bumped,
+    immediatePending: deps.pendingCommits(latestTag).some((c) => !c.isReleaseCommit && c.immediate),
   };
 }
 
@@ -318,6 +334,7 @@ export function createDefaultReleaseCadenceDeps(repoRoot = root): ReleaseCadence
     log: (msg) => console.log(msg),
     error: (msg) => console.error(msg),
     listMergedPrs: () => defaultListMergedPrs(git, process.env),
+    pendingCommits: (latestTag) => defaultPendingCommits(git, latestTag),
     latestVTag: () => defaultLatestVTag(git),
     tagDateIso: (tag) => defaultTagDateIso(git, tag),
     tagExists: (tag) => defaultTagExists(git, tag),
@@ -368,6 +385,7 @@ export async function dryRunStatus(args: CliArgs, deps: ReleaseCadenceDeps): Pro
     threshold: CADENCE_THRESHOLD,
     force: args.force,
     versionBumpedSinceTag: anchor.earlyCutVersion !== null,
+    immediatePending: anchor.immediatePending,
   });
   const batch = selectBatch(anchor.prs, CADENCE_THRESHOLD);
   const classified = batch.length > 0 ? classifyBatch(batch, anchor.baseVersion) : null;
@@ -445,7 +463,8 @@ export async function prepareCadenceRelease(
     !opts.skipThresholdCheck &&
     anchor.count < CADENCE_THRESHOLD &&
     !args.force &&
-    !anchor.earlyCutVersion
+    !anchor.earlyCutVersion &&
+    !anchor.immediatePending
   ) {
     deps.log(
       `Only ${anchor.count} pending PR(s) since ${anchor.latestTag ?? 'beginning'} — below threshold ${CADENCE_THRESHOLD}.`,
@@ -501,6 +520,7 @@ export async function cutRelease(args: CliArgs, deps: ReleaseCadenceDeps): Promi
     threshold: CADENCE_THRESHOLD,
     force: args.force,
     versionBumpedSinceTag: first.earlyCutVersion !== null,
+    immediatePending: first.immediatePending,
   });
 
   if (firstDecision === 'skip') {
@@ -533,6 +553,7 @@ export async function cutRelease(args: CliArgs, deps: ReleaseCadenceDeps): Promi
       CADENCE_THRESHOLD,
       args.force,
       first.earlyCutVersion !== null && second.earlyCutVersion !== null,
+      first.immediatePending && second.immediatePending,
     )) {
     deps.log(
       `Post-lock re-check: ${second.count} PR(s) since ${second.latestTag ?? 'beginning'} — below threshold; another run may have released.`,

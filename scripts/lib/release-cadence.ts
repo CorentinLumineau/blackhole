@@ -40,6 +40,8 @@ export type CadenceGateInput = {
   force: boolean;
   /** package.json is already above the latest tag: an unreleased PR carried its own bump. */
   versionBumpedSinceTag?: boolean;
+  /** An unreleased first-parent commit is immediate class (release-policy `IMMEDIATE_PATHS` and subject rules). */
+  immediatePending?: boolean;
 };
 
 export type CadenceGateDecision = 'skip' | 'no-op' | 'cut';
@@ -66,12 +68,13 @@ export type ClaudeSpawnResult = {
  * `threshold` PRs are pending, and `force` does not override it. With a full batch pending
  * the cut proceeds so a run on the previous cut's commit can claim the next batch.
  * An already-bumped version cuts early with any pending PR, because the version-keyed plugin
- * cache keeps a change inert until a tag ships it.
+ * cache keeps a change inert until a tag ships it. A pending immediate-class commit (hooks, security,
+ * `Release: immediate`) cuts the same way, so hooks PRs need no version bump of their own.
  */
 export function evaluateCadenceGate(input: CadenceGateInput): CadenceGateDecision {
   if (input.skipReleaseOnHead && input.mergedPrCount < input.threshold) return 'skip';
   if (input.mergedPrCount >= input.threshold || input.force) return 'cut';
-  if (input.versionBumpedSinceTag && input.mergedPrCount >= 1) return 'cut';
+  if ((input.versionBumpedSinceTag || input.immediatePending) && input.mergedPrCount >= 1) return 'cut';
   return 'no-op';
 }
 
@@ -82,6 +85,7 @@ export function shouldRecheckAfterLock(
   threshold: number,
   force: boolean,
   versionBumpedSinceTag = false,
+  immediatePending = false,
 ): boolean {
   const first = evaluateCadenceGate({
     skipReleaseOnHead: false,
@@ -89,6 +93,7 @@ export function shouldRecheckAfterLock(
     threshold,
     force,
     versionBumpedSinceTag,
+    immediatePending,
   });
   if (first !== 'cut') return false;
 
@@ -98,6 +103,7 @@ export function shouldRecheckAfterLock(
     threshold,
     force,
     versionBumpedSinceTag,
+    immediatePending,
   });
   return second === 'cut';
 }
