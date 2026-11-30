@@ -33,7 +33,7 @@ against mercure). Precedent: [`prj-create-release`](../prj-create-release/SKILL.
 | Artifact | Path |
 |----------|------|
 | Living audit doc | `documentation/audits/mercure-sync.md` |
-| Last-reviewed watermark | `last_reviewed_mercure_version` frontmatter field on that doc |
+| Last-reviewed watermark | `REVIEWED_MERCURE` in `scripts/lib/mercure-compat.ts` (ships in the plugin; `run-context.ts` warns every campaign when a newer mercure minor is installed) |
 | Parity matrix | `documentation/audits/mercure-parity-matrix.md` |
 | Filed issues | `[Upstream] <summary>` via `gh issue create`, `deferred_to_issue` linkage in `findings-ledger.json` |
 | Filing cap/kill-switch | optional `.blackhole/config.json` `mercure_sync` block: `{ "enabled": true, "max_issues_per_run": 5, "min_priority": 30 }` — absent block = these defaults |
@@ -110,9 +110,9 @@ four disciplines:
 
 Trigger: a new mercure release lands above the watermark.
 
-1. **Read the watermark.** Read `last_reviewed_mercure_version` from
-   `documentation/audits/mercure-sync.md`'s frontmatter. If the doc does not exist yet, treat
-   the watermark as unset and baseline against the current latest release.
+1. **Read the watermark.** Read `REVIEWED_MERCURE.version` from `scripts/lib/mercure-compat.ts`.
+   If the constant is absent, treat the watermark as unset and baseline against the current latest
+   release.
 2. **List releases since the watermark** (`gh release list --repo CorentinLumineau/mercure`).
 3. **Read release notes** for each new version (`gh release view vX.Y.Z --repo
    CorentinLumineau/mercure`), plus the mercure plugin cache directly for mechanism-level detail
@@ -131,7 +131,8 @@ Trigger: a new mercure release lands above the watermark.
    never as prose only (see `## Never`).
 9. **File gated issues** for verified ADOPT/ADAPT items at or above `min_priority`, capped at
    `max_issues_per_run`, deduped against open issues and matrix `in-flight` refs.
-10. **Bump the watermark** to the latest version covered by this run, and **append a run-log
+10. **Bump the watermark** to the latest version covered by this run (`REVIEWED_MERCURE` in
+    `scripts/lib/mercure-compat.ts`: both `version` and `reviewed_at`), and **append a run-log
     entry** to `documentation/audits/mercure-sync.md`.
 11. **Refresh the vendored V-code parity snapshot** (issue #869) on the same cadence as this
     sweep: run `bun run scripts/lib/mercure-vcode-snapshot.ts --mercure-root <local mercure

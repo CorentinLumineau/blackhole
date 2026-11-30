@@ -200,3 +200,28 @@ describe('buildDocCarry: the live set leads, merged history is a tail', () => {
     expect(rowOf({ error: 'bad queue' })).toBe('unreadable (bad queue)');
   });
 });
+
+describe('run panel: mercure drift', () => {
+  const withMercure = (mercure: unknown) => ({ ...RUN_CONTEXT, companions: { mercure } });
+  const routeOf = (ctx: unknown) => valueOf(runRows(buildRunPanel({ config: {}, runContext: ctx, pending: [] })), 'Run route');
+
+  test('an unreviewed mercure is named on the Run route row with both versions', () => {
+    expect(routeOf(withMercure({ installed: '9.18.0', reviewed: '9.16.1', unreviewed: true }))).toBe(
+      'pattern C · host claude · state branch · questions ask-decision · forge rest · mercure 9.18.0 unreviewed (reviewed 9.16.1)',
+    );
+  });
+
+  test('a reviewed, absent or malformed record adds nothing and keeps the four rows', () => {
+    const plain = 'pattern C · host claude · state branch · questions ask-decision · forge rest';
+    for (const ctx of [
+      withMercure({ installed: '9.16.9', reviewed: '9.16.1', unreviewed: false }),
+      withMercure({ installed: null, reviewed: '9.16.1', unreviewed: false }),
+      withMercure('garbage'),
+      withMercure({ installed: 9, reviewed: 1, unreviewed: true }),
+      RUN_CONTEXT,
+    ]) {
+      expect(routeOf(ctx)).toBe(plain);
+    }
+    expect(runRows(buildRunPanel({ config: {}, runContext: withMercure({ installed: '9.18.0', reviewed: '9.16.1', unreviewed: true }), pending: [] })).map((r) => r.key)).toEqual([...RUN_ROW_KEYS]);
+  });
+});

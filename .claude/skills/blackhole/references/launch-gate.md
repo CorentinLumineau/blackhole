@@ -21,8 +21,10 @@ Bootstrap order, every `run` start:
 1. The target check (§ Target check). It writes nothing and needs neither the run context nor
    the state branch; a Stop answer ends the bootstrap here, before any write.
 2. Resolve the run context (`run-context.md`); on `state_store: branch`, pull the state branch. A
-   `warn:` line saying the running plugin is older than an installed version is part of its output:
-   restate it verbatim, never drop it.
+   `warn:` line saying the running plugin is older than an installed version, or that an installed
+   mercure is newer than the reviewed one, is part of its output: restate it verbatim, never drop it.
+   For the mercure line, then run `bun run scripts/mercure-drift-issue.ts --campaign-dir .blackhole`,
+   which files at most one upstream issue per mercure minor on the plugin repo and always exits 0.
 3. Peer detection (ADR-057, `multitask-mode.md` § Peer campaign registry): run
    `bun run scripts/peer-campaigns.ts heartbeat --turn 0` (add `--host-session <id>` on a host
    with a cross-session transport), so a peer bootstrapping at the same moment sees this one.

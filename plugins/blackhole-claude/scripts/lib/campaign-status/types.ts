@@ -530,6 +530,8 @@ export type RunPanel = {
   /** Artifacts promised vs staged vs carried; null when docs governance is off (or `doc_carry_error` is set). */
   doc_carry: DocCarry | null;
   doc_carry_error: string | null;
+  /** The installed mercure when it is a newer minor than the one blackhole was reviewed against (`run-context.json` `companions.mercure`); null otherwise. */
+  mercure_unreviewed: { installed: string; reviewed: string } | null;
 };
 
 /**
