@@ -1,10 +1,10 @@
 ---
 type: adr
-summary: "Reviewer BLOCK gate (`V-PLUGIN-01`) requiring every `templates/hooks/**`-touching PR to also bump `package.json`'s version, plus an advisory session-start plugin-cache content-hash drift signal on the `bun run status` dashboard — closes the recurrence mechanism that let 3 merged guard security fixes ship inert against a version-keyed, not content-addressed, installed plugin cache (issue #800); owner-delegated override of a Design Track block (breaking-consumer + sub-30% dominance margin; 2/3 scorers picked this option, dissent addressed not eliminated)"
+summary: "Retired by #1628 (ADR-072): the reviewer BLOCK gate (`V-PLUGIN-01`) that required every `templates/hooks/**`-touching PR to also bump `package.json`'s version, replaced by the immediate cut class that ships a `templates/hooks/**` change under a new version in one cut; the original also added an advisory session-start plugin-cache content-hash drift signal on the `bun run status` dashboard — closes the recurrence mechanism that let 3 merged guard security fixes ship inert against a version-keyed, not content-addressed, installed plugin cache (issue #800); owner-delegated override of a Design Track block (breaking-consumer + sub-30% dominance margin; 2/3 scorers picked this option, dissent addressed not eliminated)"
 status: accepted
 review_trigger: "on protocol change"
 created: 2026-09-03
-last_updated: 2026-09-03
+last_updated: 2026-11-30
 ---
 
 # ADR-030: Reviewer version-bump BLOCK gate plus advisory plugin-cache drift signal
@@ -125,7 +125,7 @@ rather than only reporting on its consequence after the fact; CI-safe by constru
 session-signal per `doc-health-signal.ts`, diff-content reviewer BLOCK per existing Touch-Paths/
 Threat-Model/API-contract-drift audits) rather than inventing a third detection shape.
 
-**Negative / accepted friction**: every future PR touching `templates/hooks/**` gains one
+**Negative / accepted friction** (retired 2026-11-30, see § Post-acceptance amendments): every future PR touching `templates/hooks/**` gains one
 mechanical extra step — bump `package.json`'s version, rerun `bun run build` — enforced as a
 BLOCK. This is real, recurring, and forever, in exchange for closing the recurrence path that
 let three fixes go inert in a single campaign turn. The trigger glob (`templates/hooks/**`,
@@ -163,3 +163,16 @@ per-task TDD acceptance criteria: `.blackhole/plans/issue-800.md` § Task Breakd
   `installed_plugins.json` row (`scripts/lib/hook-sources.ts`) and asserts an ordering only where
   a resolvable commit SHA proves one (`scripts/lib/hook-source-ordering.ts`), never guessing from
   a version string. Mechanism 1 (`V-PLUGIN-01`) and the advisory-not-gate posture are untouched.
+- **2026-11-30 — mechanism 1 (`V-PLUGIN-01`) retired (#1628, ADR-072; owner decision on #1628,
+  `/blackhole decide` round 2026-11-29: "Concept approved, both steps, undeclared repos default to
+  at-cut", which answers ADR-063 open question 8 yes).** The decision to guard the version-keyed
+  plugin cache is unchanged; the mechanism that carries it changed. The cache is version-keyed, so a
+  `templates/hooks/**` change reaches an installation only through a cut. Since #1694 the cut
+  treats any pending `templates/hooks/**` commit as the immediate class (`IMMEDIATE_PATHS`), which
+  ignores threshold, age and cooldown, so the exposure window is one Verify run, one release-cadence
+  run and the marketplace pickup, and it is one cut. A tested invariant (`IMMEDIATE_PATHS` covers
+  `HOOKS_GLOB`) keeps that coverage from drifting. The reviewer audit module 29, the
+  `V-PLUGIN-01` row and the per-PR bump requirement are removed; `pluginVersionWarning` stays.
+  Residual risks: a red or missing Verify on `main` delays the cut until green (the backstop cron
+  and the `force` dispatch bound it), and project-scope installs are not refreshed by `autoUpdate`
+  (ADR-063 question 12, unchanged).

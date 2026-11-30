@@ -28,7 +28,7 @@ export const PHASE_PLAYBOOK_FILES = ['phase-handle.md', 'phase-plan.md', 'phase-
 export const REQUIRED_REFERENCES = ['review-core.md', 'worker-schemas.md', 'checkpoint-protocol.md'];
 
 /** Row count of `src/references/blackhole-vcodes.md`'s `| V-...` table (V-GROUND-01). */
-export const VCODE_TABLE_ROW_COUNT = 137;
+export const VCODE_TABLE_ROW_COUNT = 136;
 
 /** Vendored mercure V-code snapshot staleness window in days (V-MPARITY-02, issue #869). */
 export const MERCURE_VCODE_SNAPSHOT_STALE_DAYS = 90;
@@ -95,7 +95,7 @@ export const REVIEWER_AUDIT_MODULE_COUNT = 19;
  * trees like `hunt/`, not inlined, and `reviewer.md` carries one stub each. Independent scan side:
  * `scripts/checks/audit-modules.check.ts` listing the directory.
  */
-export const REVIEWER_ONDEMAND_AUDIT_MODULE_COUNT = 14;
+export const REVIEWER_ONDEMAND_AUDIT_MODULE_COUNT = 13;
 
 /**
  * Number of planner track modules under `src/references/planner-tracks/` (V-AUDIT-02): the four
