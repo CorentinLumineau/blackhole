@@ -206,7 +206,7 @@ sees at a glance where the run stands and what to do:
    started) and the quick links
 2. **Your move** (numbered, each a link: PRs delivered at LGTM or held for the owner first, then
    owner gates, then other PRs ready to merge; "Nothing is waiting on you.") beside **Blocking
-   the run** ("Nothing blocks the run.") and **Decisions waiting for you** (a count, then each
+   the run** ("Nothing blocks the run.") and **Your decisions** (a count, then each
    parked question, most-blocking first, with its recommended answer, then `Answer them all with
    /blackhole decide`; `pending-decisions.json`, read with `decision-parking.md`'s helpers)
 3. **Stage board** — five columns: in review (`ready`, `review`, `active`: work in flight
