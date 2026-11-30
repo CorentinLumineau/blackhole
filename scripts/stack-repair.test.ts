@@ -978,6 +978,37 @@ describe('repair derives the merge base from the merged parent PR head', () => {
     }
   });
 
+  test('refuses a dash-leading base before any git fetch', () => {
+    const badBase = '-oFoo';
+    build();
+    try {
+      const calls: string[][] = [];
+      const recording: GitRunner = (repoRoot, args, input) => {
+        calls.push(args);
+        return realGit(repoRoot, args, input);
+      };
+      const { value, logs } = runRepair('2', recording, ['--base', badBase]);
+      expect(value).not.toBe(0);
+      expect(calls.filter((args) => args.includes(badBase))).toEqual([]);
+      expect(logs.join('\n')).toContain(`refusing branch starting with '-': ${badBase}`);
+    } finally {
+      afterEachScene();
+    }
+  });
+
+  test('restack refuses a dash-leading --parent-branch before git fetch', () => {
+    build();
+    try {
+      const { value, logs } = quiet(() =>
+        main(['restack', '--queue', queuePath, '--repo-root', work, '--repo-slug', 'o/r', '--child-issue', '2', '--parent-branch', '-oFoo', '--apply']),
+      );
+      expect(value).toBe(1);
+      expect(logs.join('\n')).toContain("refusing branch starting with '-': -oFoo");
+    } finally {
+      afterEachScene();
+    }
+  });
+
   test('two stacked children are each repaired with exactly one push, through an injected git runner', () => {
     build({ twoChildren: true });
     try {
