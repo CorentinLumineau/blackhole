@@ -75,7 +75,7 @@ export const pluginVersionWarning = (check: PluginVersionCheck): string | null =
 export const listCachedVersions = (cacheDir: string, listDir: (p: string) => string[]): string[] =>
   listDir(cacheDir).filter((name) => parseVersion(name) !== null);
 
-const readFileOrNull = (p: string): string | null => {
+export const readFileOrNull = (p: string): string | null => {
   try {
     return fs.readFileSync(p, 'utf-8');
   } catch {
@@ -83,7 +83,7 @@ const readFileOrNull = (p: string): string | null => {
   }
 };
 
-const listDirOrEmpty = (p: string): string[] => {
+export const listDirOrEmpty = (p: string): string[] => {
   try {
     return fs.readdirSync(p, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
   } catch {
@@ -91,16 +91,35 @@ const listDirOrEmpty = (p: string): string[] => {
   }
 };
 
-/** The real-fs shell: every `~/.claude` installed row and cached version directory feeds `checkPluginVersion`. */
-export const readPluginVersionCheck = ({ running, homeDir, pluginName }: { running: string | null; homeDir: string; pluginName: string }): PluginVersionCheck => {
+export type PluginVersionSources = {
+  homeDir: string;
+  pluginName: string;
+  /** The marketplace the plugin installs from; blackhole's own when omitted. */
+  marketplace?: string;
+  readFile?: (p: string) => string | null;
+  listDir?: (p: string) => string[];
+};
+
+/** Every `~/.claude` installed row and cached version directory of one plugin, as candidates. */
+export const pluginVersionCandidates = ({
+  homeDir,
+  pluginName,
+  marketplace = PLUGIN_MARKETPLACE,
+  readFile = readFileOrNull,
+  listDir = listDirOrEmpty,
+}: PluginVersionSources): VersionCandidate[] => {
   const pluginsDir = path.join(homeDir, '.claude', 'plugins');
-  const rows = readInstalledPluginRows(readFileOrNull, path.join(pluginsDir, 'installed_plugins.json'), `${pluginName}@${PLUGIN_MARKETPLACE}`);
-  const cached = listCachedVersions(path.join(pluginsDir, 'cache', PLUGIN_MARKETPLACE, pluginName), listDirOrEmpty);
-  return checkPluginVersion(running, [
+  const rows = readInstalledPluginRows(readFile, path.join(pluginsDir, 'installed_plugins.json'), `${pluginName}@${marketplace}`);
+  const cached = listCachedVersions(path.join(pluginsDir, 'cache', marketplace, pluginName), listDir);
+  return [
     ...rows.flatMap((r) => (typeof r.version === 'string' ? [{ version: r.version, source: 'installed_plugins.json' }] : [])),
     ...cached.map((version) => ({ version, source: 'plugin cache' })),
-  ]);
+  ];
 };
+
+/** The real-fs shell: every `~/.claude` installed row and cached version directory feeds `checkPluginVersion`. */
+export const readPluginVersionCheck = ({ running, ...sources }: { running: string | null } & PluginVersionSources): PluginVersionCheck =>
+  checkPluginVersion(running, pluginVersionCandidates(sources));
 
 /** The plugin's own version: its `.claude-plugin/plugin.json`, else its `package.json`; null when neither reads. */
 export const readPluginVersion = (pluginRoot: string): string | null => {

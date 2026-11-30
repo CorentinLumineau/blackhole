@@ -83,6 +83,12 @@ function readRoute(runContext: unknown): RunPanel['route'] {
   };
 }
 
+function readMercureUnreviewed(runContext: unknown): RunPanel['mercure_unreviewed'] {
+  const mercure = record(record(record(runContext)?.companions)?.mercure);
+  const [installed, reviewed] = [str(mercure?.installed), str(mercure?.reviewed)];
+  return mercure?.unreviewed === true && installed && reviewed ? { installed, reviewed } : null;
+}
+
 export function buildRunPanel(input: { config: Record<string, unknown>; runContext: unknown; pending: PendingRead; docCarry?: DocCarryRead }): RunPanel {
   const settings = resolveBudgetSettings(input.config);
   const unreadable = !Array.isArray(input.pending);
@@ -98,6 +104,7 @@ export function buildRunPanel(input: { config: Record<string, unknown>; runConte
     coordination_invalid: settings.invalid,
     doc_carry: dc !== null && !dcError ? (dc as DocCarry) : null,
     doc_carry_error: dcError,
+    mercure_unreviewed: readMercureUnreviewed(input.runContext),
   };
 }
 
@@ -106,10 +113,12 @@ export const DECIDE_HINT = 'run /blackhole decide';
 
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-function routeValue(r: RunPanel['route']): string {
+function routeValue(p: RunPanel): string {
+  const r = p.route;
   if (!r) return 'not recorded (bun run scripts/run-context.ts writes it)';
   const parts = [`pattern ${r.pattern}`, `host ${r.host ?? 'unknown'}`, `state ${r.state_store ?? 'unknown'}`, `questions ${r.question_channel ?? 'unknown'}`, `forge ${r.forge_channel ?? 'none'}`];
   if (r.missing.length) parts.push(`missing ${r.missing.join(', ')}`);
+  if (p.mercure_unreviewed) parts.push(`mercure ${p.mercure_unreviewed.installed} unreviewed (reviewed ${p.mercure_unreviewed.reviewed})`);
   return parts.join(' · ');
 }
 
@@ -145,7 +154,7 @@ export function runRows(p: RunPanel): Array<{ key: string; value: string }> {
   const parked =
     p.parked === null ? `parked decisions unreadable: ${p.parked_error}` : p.parked ? `${p.parked} waiting — ${DECIDE_HINT}` : 'none waiting';
   const values: Record<(typeof RUN_ROW_KEYS)[number], string> = {
-    'Run route': routeValue(p.route),
+    'Run route': routeValue(p),
     Decisions: [p.decisions_mode, parked, ...(p.retired_sleep_mode ? ['retired sleep_mode ignored'] : [])].join(' · '),
     Coordination: coordinationValue(p),
     'Doc carry': docCarryValue(p),
