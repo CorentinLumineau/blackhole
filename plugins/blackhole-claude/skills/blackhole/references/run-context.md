@@ -74,6 +74,13 @@ Plugin version: when the running plugin is older than the newest `installed_plug
 marketplace cache version, the run prints a `warn:` line (advisory, exit code unchanged) and the
 record carries `plugin: {running, newest, behind}`.
 
+Companion drift: when the newest installed mercure (the `mercure@mercure` row, its plugin cache or
+the Cursor local plugin) is a newer `major.minor` than `REVIEWED_MERCURE` (`scripts/lib/mercure-compat.ts`),
+the run prints one `warn:` line naming both versions, the effect (`V-INT-01` ambiguous fallbacks) and
+the fix (`prj-mercure-sync` in the blackhole repo), exit code unchanged. The record carries
+`companions.mercure: {installed, reviewed, unreviewed}`; a missing mercure records `installed: null`
+and prints nothing.
+
 Schedule: `routine` when the session can create routines (kaizen waves and CI check-ins become
 routines, `project-thread-mode.md` § Scheduling), else `turn`.
 

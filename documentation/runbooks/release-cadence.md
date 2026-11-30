@@ -102,8 +102,8 @@ from this repository only), the 2-hourly cron backstop, or a forced dispatch:
    starts no `push: tags` run by itself, so this call is what publishes a cadence release.
 
 `N<10` is a no-op unless `workflow_dispatch` `force: true`, with one exception: the **early cut**.
-When `package.json` is strictly above the latest `v*` tag (an unreleased PR bumped it, as
-V-PLUGIN-01 / ADR-030 require for a hook change) and at least one PR is pending, the cut fires
+When `package.json` is strictly above the latest `v*` tag (an unreleased PR bumped it by hand;
+no gate requires one, a hook change cuts through the immediate class instead, ADR-030 amendment) and at least one PR is pending, the cut fires
 below the threshold and tags `v<package.json version>`, or the classified version when the
 pending batch classifies higher: never below the classified version. `[skip release]` on HEAD still blocks a below-threshold cut,
 force or early. A second run after the tag lands does not retag.

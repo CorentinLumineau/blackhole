@@ -148,7 +148,7 @@ describe('buildAuditContext', () => {
       g('commit', '-q', '-am', 'move');
       const ctx = buildAuditContext({ ...input, repoDir: rdir });
       expect(ctx.changedFiles.sort()).toEqual(['scripts-moved.ts', 'templates/hooks/moved.ts']);
-      expect(requiredAuditModules(ctx)).toContain('29-plugin-cache-version-bump-audit.md');
+      expect(requiredAuditModules(ctx)).toContain('30-v-test09-hooks-claim-audit.md');
     } finally {
       fs.rmSync(rdir, { recursive: true, force: true });
     }

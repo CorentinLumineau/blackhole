@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
+import { HOOKS_GLOB } from './audit-module-triggers.ts';
 import { AGENTS_BUILD_ROOT, CODEX_TARGET_DIRS, COMMITTED_TARGET_TREES } from './build/paths.ts';
 import {
+  IMMEDIATE_PATHS,
   RELEASE_THRESHOLD,
   SHIPPED_PATHS,
   decideCut,
@@ -233,5 +235,14 @@ describe('SHIPPED_PATHS', () => {
   test('leaves maintainer-only trees out', () => {
     expect(matchesPathRule('.cursor/rules/x.mdc', SHIPPED_PATHS)).toBe(false);
     expect(matchesPathRule('.claude/settings.json', SHIPPED_PATHS)).toBe(false);
+  });
+});
+
+describe('the one-cut guarantee', () => {
+  test('IMMEDIATE_PATHS covers every hooks path the audit registry names (HOOKS_GLOB)', () => {
+    expect(HOOKS_GLOB.endsWith('/**')).toBe(true);
+    const hooksRoot = HOOKS_GLOB.replace(/\*\*$/, '');
+    expect(IMMEDIATE_PATHS).toContain(hooksRoot);
+    expect(matchesPathRule(`${hooksRoot}pretooluse/any.ts`, IMMEDIATE_PATHS)).toBe(true);
   });
 });

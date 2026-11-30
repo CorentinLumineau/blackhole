@@ -12,6 +12,7 @@
 | audits/analysis-cloudflare-ci-free-tier.md | Cloudflare @cloudflare/ci free-tier viability for blackhole CI | research | current | on release |
 | audits/analysis-issue-1267.md | Evidence pass for issue #1267 peer campaign detection: conventions the change must follow (pure lib + thin CLI, injected clock and git, writeJsonAtomic, lane-note hold via applyLane), the four consumers it touches, and the architecture constraint it adds | analysis | current | on file change |
 | audits/analysis-issue-1404.md | Pre-plan analysis for issue 1404: measures status values across the monorepo and blackhole doc trees, maps every status writer and the carry, doc-health and post-merge seams a lifecycle owner can attach to, and records the owner's 'archived in place' answer | analysis | current | on issue-close #1404 |
+| audits/analysis-issue-1406.md | Evidence pass for issue 1406: where the mercure reviewed-against fact lives, which shipped surfaces can carry a drift warning, and what changed on main since the concept design | analysis | current | on file change |
 | audits/analysis-issue-1519.md | Pre-plan analysis for issue 1519: maps every tea call site in the Gitea adapter, doctor, stack-repair and the V-FORGE-01 check against gt 2.0.0 behaviour observed read-only (version text, api error shape, auth status json), and shows the porcelain rows that REST can replace | analysis | current | on gt minor release or forge adapter change |
 | audits/analysis-issue-1628.md | Issue #1628 Analysis - version-bump assumptions shipped to every campaign | analysis | current | on file change |
 | audits/analysis-issue-450.md | Pre-plan architecture analysis mapping the merge-conflict gap to phase-loop/merge-gate module boundaries and existing blocker/ledger conventions | analysis | current | on file change |
@@ -105,6 +106,7 @@
 | plans/plan-doc-carry-status-line-artifacts-promised-vs-staged-vs-carried.md | Add a Doc carry row to the campaign status Run section showing artifacts promised vs staged vs carried, so a silent manifest stop shows as staged 0 against promised above 0 | plan | current | on file change |
 | plans/plan-docs-architecture-fix-stale-committed-trees-table-and-five-agents-in-the-archite.md | Plan — fix stale committed-target-trees table and "five agents" claim in the architecture maps (issue #706, R-03) | plan | current | on release |
 | plans/plan-docs-lifecycle-blackhole-doc-health-checks-never-see-the-consumer-tree.md | Plan for issue #1395: let the advisory doc-health signal run against a consumer documentation/ tree via --repo-root and flag ADR files missing a decisions/INDEX.md row | plan | current | on file change |
+| plans/plan-docs-lifecycle-contract-version-drift-unmanaged-blackhole-side.md | Ship the mercure review watermark in the plugin, warn at every campaign start, show a status-page row, and file one deduplicated upstream issue per mercure minor (option B) | plan | current | on issue-close #1406 |
 | plans/plan-docs-lifecycle-different-archive-terminus-directories.md | Archive deprecated docs to documentation/_archive/ and exclude any _archive/ path from index generation | plan | current | on issue-close #1396 |
 | plans/plan-docs-lifecycle-installed-blackhole-does-not-ship-the-detector.md | Make the Claude plugin bundle ship the bash-invoked detector scripts and root-anchor the planner's detect-doc-schema.sh calls | plan | current | on file change |
 | plans/plan-docs-lifecycle-mercure-adr-frontmatter-classified-ambiguous-by-blackhole-s-detec.md | Make detect-doc-schema.sh frontmatter mode compare mercure-only vs blackhole-only key counts so a real mercure ADR is classified mercure instead of ambiguous | plan | current | on file change |
@@ -198,6 +200,7 @@
 | plans/plan-state-queue-archive-snapshots-bloat-committed-blackhole-state-8-x-28k-lines-per.md | Bound archive snapshots to newest N (default 2) and document durable vs scratch .blackhole paths | plan | current | on file change |
 | plans/plan-state-write-guard-countentities-compares-counts-only-array-for-object-rewrite-of.md | Refuse a state-file write whose entity container type (array vs object) differs from the live file, and non-numeric issue keys | plan | current | on file change |
 | plans/plan-status-dashboard-completed-dumps-every-done-entry-issues-filed-is-oldest-first-s.md | Plan for issue 1270: the text status dashboard shows the newest 10 completed entries and filed issues with an overflow count, newest first, and prints Scope from the same source as the summary | plan | current | on a change to the status dashboard sections |
+| plans/plan-status-dashboard-the-pending-count-drawing-is-empty-when-no-decision-is-parked-s.md | Plan for issue 1680: the pending_count drawing prints an explicit zero state (0 decisions waiting) so the Data page check passes; template version 10 to 11 | plan | current | on issue-close #1680 |
 | plans/plan-status-page-and-data-print-the-shared-scope-label.md | Plan for issue 1306: one shared scope-label formatter, and the HTML page and --data Scope panel print it (all open issues) instead of Scope not recorded; template version 7 to 8 | plan | current | on file change |
 | plans/plan-stop-release-contract-claim-labels-in-progress-even-when-no-lane-is-set.md | Release contract claim labels for issues a stop resets or triages, lane or no lane | plan | current | on release |
 | plans/plan-tea-json-output-flag.md | Plan for making Gitea adapter tea calls work on tea 0.14.2 (output flag, paged lists, REST create) | plan | current | on file change |
@@ -274,8 +277,10 @@
 | reviews/review-feat-findings-ledger-deferred-finding-reconciliation-on-target-closure.md | Review artifact for issue #809 (LGTM, 0 deferred WARN) | review | current | on file change |
 | reviews/review-feat-planner-plan-quality-gate-cli-invoked-at-plan-time.md | Review artifact for issue #716 (LGTM) | review | current | on file change |
 | reviews/review-feat-release-declare-the-version-bump-model-per-repo-with-release-version-bump-a.md | Review artifact for issue #1628 (CHANGES REQUESTED) | review | current | on file change |
+| reviews/review-feat-release-retire-v-plugin-01-the-immediate-cut-class-replaces-the-per-pr-hook.md | Review artifact for issue #1628 (LGTM) | review | current | on file change |
 | reviews/review-feat-reviewer-plugin-cache-version-bump-gate-drift-signal.md | Review artifact for issue #800 (LGTM) | review | current | on file change |
 | reviews/review-feat-reviewer-v-test-11-unfalsifiable-test-check-adr-032.md | Review artifact for issue #795 (LGTM) | review | current | on file change |
+| reviews/review-feat-run-context-warn-when-the-installed-mercure-is-newer-than-the-reviewed-one.md | Review artifact for issue #1406 (LGTM) | review | current | on file change |
 | reviews/review-feat-scripts-carry-staged-artifacts-ts-script-the-mechanical-two-thirds-of-imple.md | Review artifact for issue #715 (LGTM) | review | current | on file change |
 | reviews/review-feat-scripts-decision-log-append-ts-bumps-last-updated-silent-log-doc-health-sig.md | Review artifact for issue #717 (LGTM) | review | current | on file change |
 | reviews/review-fix-config-registration-parent-key-coverage-for-nested-config-blocks-router-conf.md | Review artifact for issue #707 (LGTM, 1 deferred WARN) | review | current | on file change |
@@ -290,6 +295,7 @@
 | reviews/review-fix-promote-review-artifact-byte-order-safe-sort-comparator.md | Review artifact for issue #791 (LGTM, 0 deferred WARN) | review | current | on file change |
 | reviews/review-fix-review-v-test-09-unmeasurable-for-hooks-reporting-accuracy.md | Review artifact for issue #787 (LGTM) | review | current | on file change |
 | reviews/review-fix-scaffold-phase-0-journeys-md-companion-scaffold-creates-an-unindexed-doc-v-d.md | Review artifact for issue #728 (LGTM, 2 deferred WARN) | review | current | on file change |
+| reviews/review-fix-status-dashboard-pending-count-draws-an-explicit-zero-state-1680.md | Review artifact for issue #1680 (LGTM) | review | current | on file change |
 | reviews/review-marketplace-json-path-fix.md | Review of the marketplace.json path fix | review | final | on release |
 | reviews/review-merge-gate-civerdict-reads-a-superseded-cancelled-run-as-failing-although-a-late.md | Review artifact for issue #1381 (LGTM) | review | current | on file change |
 | reviews/review-merge-gate-unconfigured-civerdict-still-reads-detect-passed-everything-else-skip.md | Review artifact for issue #1380 (LGTM) | review | current | on file change |

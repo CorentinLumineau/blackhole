@@ -63,17 +63,14 @@ describe('requiredAuditModules', () => {
     expect(requiredAuditModules({ ...ctx, config: { docs_governance: { enabled: true, write_governance: false } } })).not.toContain('27-doc-governance-judgment-audit.md');
   });
 
-  test('a templates/hooks diff requires V-PLUGIN-01; only-hooks also requires the V-TEST-09 claim audit', () => {
-    expect(requiredAuditModules({ changedFiles: ['templates/hooks/a.ts', 'scripts/b.ts'] })).toEqual(['29-plugin-cache-version-bump-audit.md']);
-    expect(requiredAuditModules({ changedFiles: ['templates/hooks/a.ts'] })).toEqual([
-      '29-plugin-cache-version-bump-audit.md',
-      '30-v-test09-hooks-claim-audit.md',
-    ]);
+  test('a templates/hooks diff requires the V-TEST-09 claim audit only when it is the sole source change', () => {
+    expect(requiredAuditModules({ changedFiles: ['templates/hooks/a.ts', 'scripts/b.ts'] })).toEqual([]);
+    expect(requiredAuditModules({ changedFiles: ['templates/hooks/a.ts'] })).toEqual(['30-v-test09-hooks-claim-audit.md']);
   });
 
   test('a hooks PR that also changes a test file (and docs) still requires the V-TEST-09 claim audit', () => {
     const files = ['templates/hooks/a.ts', 'scripts/hooks-validate-file.test.ts', 'documentation/x.md', 'plugins/blackhole-claude/scripts/gen.ts'];
-    expect(requiredAuditModules({ changedFiles: files })).toEqual(['29-plugin-cache-version-bump-audit.md', '30-v-test09-hooks-claim-audit.md']);
+    expect(requiredAuditModules({ changedFiles: files })).toEqual(['30-v-test09-hooks-claim-audit.md']);
   });
 
   test('a hooks PR that also changes non-hooks source does not require the V-TEST-09 claim audit', () => {
@@ -98,8 +95,8 @@ describe('requiredAuditModules', () => {
     expect(requiredAuditModules({ ...base, frontendDiff: true })).toEqual(['14-information-hierarchy-audit.md']);
   });
 
-  test('the table covers all 14 on-demand modules', () => {
-    expect(Object.keys(AUDIT_MODULE_TRIGGERS)).toHaveLength(14);
+  test('the table covers all 13 on-demand modules', () => {
+    expect(Object.keys(AUDIT_MODULE_TRIGGERS)).toHaveLength(13);
   });
 });
 
