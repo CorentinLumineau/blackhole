@@ -5,6 +5,7 @@ import { spawnSync } from 'child_process';
 import { root } from './lib/build/paths.ts';
 import { parseTools } from './run-context.ts';
 import { withTempDir } from './lib/test-fixtures.ts';
+import { REVIEWED_MERCURE } from './lib/mercure-compat.ts';
 
 const cli = path.join(root, 'scripts', 'run-context.ts');
 // A bare environment so the host's own CLAUDECODE/GH_TOKEN never leak into the result.
@@ -185,6 +186,79 @@ describe('run-context CLI plugin version warning', () => {
 
   test('--no-write still prints the warn line', () => {
     withHome('999.0.0', (home, project) => {
+      expect(run(['--tools', TOOLS, '--no-write'], project, { ...ENV, HOME: home }).stdout).toMatch(WARN);
+    });
+  });
+});
+
+describe('run-context CLI mercure drift warning', () => {
+  const TOOLS = 'agent,background-agents,ask-decision,github-mcp';
+  const ENV = { CLAUDECODE: '1', CLAUDE_CODE_PROJECTS_SESSION: '1' };
+  const WARN = /warn: mercure \S+ is installed but blackhole was reviewed against \S+/;
+  const withMercure = (setup: ((home: string) => void) | null, body: (home: string, project: string) => void) =>
+    withTempDir('run-context-home', (home) =>
+      withTempDir('run-context-project', (project) => {
+        setup?.(home);
+        body(home, project);
+      }),
+    );
+  const installRow = (version: string) => (home: string) => {
+    fs.mkdirSync(path.join(home, '.claude', 'plugins'), { recursive: true });
+    fs.writeFileSync(
+      path.join(home, '.claude', 'plugins', 'installed_plugins.json'),
+      JSON.stringify({ plugins: { 'mercure@mercure': [{ scope: 'user', version }] } }),
+    );
+  };
+  const recordOf = (project: string) => JSON.parse(fs.readFileSync(path.join(project, '.blackhole', 'run-context.json'), 'utf-8'));
+
+  test('a newer mercure minor warns with both versions, the effect and the fix, exit 0, and records unreviewed', () => {
+    withMercure(installRow('999.1.0'), (home, project) => {
+      const res = run(['--tools', TOOLS], project, { ...ENV, HOME: home });
+      expect(res.status).toBe(0);
+      expect(res.stdout).toMatch(WARN);
+      for (const part of ['999.1.0', REVIEWED_MERCURE.version, 'V-INT-01', 'prj-mercure-sync']) expect(res.stdout).toContain(part);
+      expect(res.stdout.match(/warn: mercure/g)).toHaveLength(1);
+      expect(res.stdout).not.toContain('missing:');
+      expect(recordOf(project).companions.mercure).toEqual({ installed: '999.1.0', reviewed: REVIEWED_MERCURE.version, unreviewed: true });
+    });
+  });
+
+  test('a patch-only difference does not warn and records unreviewed false', () => {
+    const [major, minor] = REVIEWED_MERCURE.version.split('.');
+    withMercure(installRow(`${major}.${minor}.99`), (home, project) => {
+      const res = run(['--tools', TOOLS], project, { ...ENV, HOME: home });
+      expect(res.status).toBe(0);
+      expect(res.stdout).not.toMatch(WARN);
+      expect(recordOf(project).companions.mercure.unreviewed).toBe(false);
+    });
+  });
+
+  test('no mercure installed prints nothing and records installed null', () => {
+    withMercure(null, (home, project) => {
+      const res = run(['--tools', TOOLS], project, { ...ENV, HOME: home });
+      expect(res.status).toBe(0);
+      expect(res.stdout).not.toMatch(WARN);
+      expect(recordOf(project).companions.mercure).toEqual({ installed: null, reviewed: REVIEWED_MERCURE.version, unreviewed: false });
+    });
+  });
+
+  test('an unreadable installed_plugins.json is silent and keeps the exit code', () => {
+    withMercure(
+      (home) => {
+        fs.mkdirSync(path.join(home, '.claude', 'plugins'), { recursive: true });
+        fs.writeFileSync(path.join(home, '.claude', 'plugins', 'installed_plugins.json'), '{not json');
+      },
+      (home, project) => {
+        const res = run(['--tools', TOOLS], project, { ...ENV, HOME: home });
+        expect(res.status).toBe(0);
+        expect(res.stdout).not.toMatch(WARN);
+        expect(recordOf(project).companions.mercure.installed).toBeNull();
+      },
+    );
+  });
+
+  test('--no-write still prints the warn line', () => {
+    withMercure(installRow('999.1.0'), (home, project) => {
       expect(run(['--tools', TOOLS, '--no-write'], project, { ...ENV, HOME: home }).stdout).toMatch(WARN);
     });
   });

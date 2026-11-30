@@ -8,6 +8,7 @@ import { usageSourceFor, type UsageReading } from './lib/usage-source.ts';
 import { checkForgeAuthSync } from './lib/forge-doctor.ts';
 import { retiredSleepModeWarning } from './lib/campaign-status/pending-decisions.ts';
 import { pluginVersionWarning, readPluginVersion, readPluginVersionCheck } from './lib/plugin-drift.ts';
+import { mercureCompanion, mercureDriftWarning, readInstalledMercure } from './lib/mercure-drift.ts';
 import { projectIdentity } from './project-identity.ts';
 import { keepAwakeStatus, systemHoldDeps } from './lib/campaign-status/keep-awake.ts';
 import { USAGE_HISTORY_FILE } from './lib/usage-history.ts';
@@ -21,7 +22,7 @@ import {
 } from './lib/run-context.ts';
 
 // Writes .blackhole/run-context.json (the context, the route, the host's usage source with the
-// windows its reading shows, and the keep-awake hold's state) and prints the resolved route (ADR-046). Exit 1 when the
+// windows its reading shows, the keep-awake hold's state and the companion plugins' drift) and prints the resolved route (ADR-046). Exit 1 when the
 // campaign is missing a capability it cannot start without, so bootstrap can refuse by exit code.
 
 const USAGE =
@@ -109,6 +110,8 @@ const main = () => {
     pluginName: projectIdentity.name,
   });
   const versionWarning = pluginVersionWarning(pluginCheck);
+  const mercure = mercureCompanion(readInstalledMercure({ homeDir: os.homedir() }));
+  const mercureWarning = mercureDriftWarning(mercure);
   const keepAwake = keepAwakeStatus(campaignDir, route.state_store, systemHoldDeps.identify);
   const retiredSleepMode = retiredSleepModeWarning(config.config);
 
@@ -116,7 +119,7 @@ const main = () => {
     fs.mkdirSync(campaignDir, { recursive: true });
     const target = path.join(campaignDir, 'run-context.json');
     const tmp = `${target}.tmp`;
-    const record = { refreshed_at: new Date().toISOString(), context, route, usage, keep_awake: keepAwake, plugin: { running: pluginCheck.running, newest: pluginCheck.newest, behind: pluginCheck.behind } };
+    const record = { refreshed_at: new Date().toISOString(), context, route, usage, keep_awake: keepAwake, plugin: { running: pluginCheck.running, newest: pluginCheck.newest, behind: pluginCheck.behind }, companions: { mercure } };
     fs.writeFileSync(tmp, `${JSON.stringify(record, null, 2)}\n`);
     fs.renameSync(tmp, target);
   }
@@ -135,6 +138,7 @@ const main = () => {
   if (retiredSleepMode) console.log(`  warn: ${retiredSleepMode}`);
   if (budget.unreadable) console.log('  warn: config.json unreadable, usage_budget treated as disabled');
   if (versionWarning) console.log(`  warn: ${versionWarning}`);
+  if (mercureWarning) console.log(`  warn: ${mercureWarning}`);
   for (const warning of route.warnings) console.log(`  warn: ${warning}`);
   for (const gap of route.missing) console.log(`  missing: ${gap}`);
   process.exit(route.missing.length ? 1 : 0);

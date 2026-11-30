@@ -4,8 +4,8 @@ summary: "Owner-rulings ledger of durable product preferences binding on future 
 status: current
 review_trigger: "on new ruling"
 created: 2026-08-06
-last_updated: 2026-11-13
-rulings_revision: 7
+last_updated: 2026-11-30
+rulings_revision: 8
 ---
 
 # Product Principles: blackhole
@@ -185,3 +185,21 @@ rulings_revision: 7
   ruling (V-RULE-01).
 - **Related**: issue #1145; `documentation/decisions/ADR-052-campaign-dashboard-state.md`;
   `src/references/status-page.md`; `templates/status-dashboard/index.html`
+
+## Ruling: mercure-drift-is-announced-at-every-launch
+
+- **Id**: R-007
+- **Status**: active
+- **Date**: 2026-11-29
+- **Source**: issue #1406 (`/blackhole decide` answer)
+- **Verbatim**: > "Concept approved (B + upstream issue): mercure watermark shipped in the plugin, launch warning and status-page row, one deduplicated upstream issue on drift."
+- **Interpretation**: the mercure version blackhole was reviewed against is a fact the installed
+  plugin carries (`scripts/lib/mercure-compat.ts`), not one kept only under `documentation/`. Every
+  campaign start prints one advisory `warn:` line when the installed mercure is a newer
+  `major.minor`, the status page Run route row repeats it, and at most one upstream issue per mercure
+  minor is filed on the plugin repo, deduplicated by title. All of it stays advisory (exit codes
+  unchanged) and a missing mercure is a silent skip. A diff that moves the reviewed-version fact back
+  out of the shipped plugin, makes the drift check block a launch, or files one issue per campaign
+  instead of per mercure minor contradicts this ruling (V-RULE-01).
+- **Related**: issue #1406; `documentation/decisions/ADR-073-mercure-compatibility-watermark-ships-in-the-plugin.md`;
+  `scripts/lib/mercure-compat.ts`; `src/references/launch-gate.md`
