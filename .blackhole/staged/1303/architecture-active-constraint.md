@@ -1,0 +1,1 @@
+- A path may be exempted from the V-STACK-02 overlap test only when it is regenerated wholesale from the merged tree and a blocking verify check fails when it is stale — list it in the `REGENERATED_PATHS` code constant, never through a config key, repo attribute, or path prefix, and keep every conflict outside it stacking (ADR-055)

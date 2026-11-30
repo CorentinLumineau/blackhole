@@ -1,0 +1,1 @@
+| plans/plan-feat-governance-record-408-s-reversal-of-adr-007-r3-supersession-rule-with-decla.md | Plan — record #408's undisclosed reversal of ADR-007 R3′ as a dated amendment; add a declared `supersedes_adr` field, a two-legged `V-ADR-06` check, and a `docs` hunt band for the same undisclosed-reversal shape (issue #712, R-09) | plan | current | on release |

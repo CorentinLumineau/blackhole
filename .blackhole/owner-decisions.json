@@ -1,0 +1,449 @@
+{
+  "decisions": [
+    {
+      "date": "2026-11-18",
+      "text": "Scope: all open issues incl. #1244; label blackhole/backlog applied to all 14"
+    },
+    {
+      "date": "2026-11-18",
+      "text": "Status page: publish a new dashboard (BnAcC9uf… unreachable from this account)"
+    },
+    {
+      "date": "2026-11-18",
+      "text": "Merge: keep leave-open; Budget: 4 workers, usage pacing off"
+    },
+    {
+      "date": "2026-11-18",
+      "text": "Pacing: usage_budget on, 5h no-spawn 45% / stop 50%, weekly target 80% at reset; autonomy stays full"
+    },
+    {
+      "date": "2026-11-18",
+      "text": "V-PLUGIN-01 waived for campaign PRs: no per-PR version bump; the chore(release) commit bumps",
+      "refs": [
+        1249,
+        1253,
+        1254,
+        1255,
+        1257,
+        1258
+      ]
+    },
+    {
+      "date": "2026-11-18",
+      "text": "Parallelism lowered to 1 worker (parallel_max 1, usage_budget.max_workers 1)"
+    },
+    {
+      "date": "2026-11-18",
+      "text": "merge_mode immediate: blackhole auto-merges each campaign PR at LGTM + green CI; high-risk paths (auth, secrets, prod-db, migrations, workflows, release, deletes-data) still held with needs-chef"
+    },
+    {
+      "date": "2026-11-18",
+      "text": "#1303: approved full Option A design — generated files (documentation/INDEX.md) leave the stack overlap check AND an INDEX-only merge-tree conflict counts as clean (R-005 reading: proceed); later PR regenerates INDEX after merge, V-DOCHEALTH-04 backstop",
+      "refs": [
+        1303
+      ]
+    },
+    {
+      "date": "2026-11-18",
+      "text": "#1268: orchestrator approved design Option A (unanimous across primary + 2 blind critics; aggregate blocked on dominance 26.4<30 and breaking-consumer doctor.ts) under autonomy.mode full; reported to owner, not asked. ADR renumbered to next free after #1303's ADR-055.",
+      "refs": [
+        1268
+      ]
+    },
+    {
+      "date": "2026-11-18",
+      "text": "#1267: orchestrator approved design Option B (per-session heartbeat registry in git common dir, 40-min lease) under autonomy.mode full while owner asleep; aggregate blocked on dominance+disagreement but both critics flagged a CRITICAL on Option A (cannot see an unclaimed peer = the original failure). Ships as 2 PRs (registry+gate, then forge-sync hold); dispatch after #1268.",
+      "refs": [
+        1267
+      ]
+    },
+    {
+      "date": "2026-11-18",
+      "text": "#1246/PR #1257: orchestrator approved the round-10 guard CONTRACT (plans/issue-1246-contract.md) under autonomy full while owner asleep: Tier 1 block plain literal absolute GIT_TRACE* (quote-only names included); Tier 2 warn on any -S (splitter deleted), non-identifier/assembled names, unknown env options, bare export, token-level allexport+trace mention; residuals R1-R14 disclosed. Relative values write nothing (git ignores them). Design entry targets investigations/ (no ADR). Round 10 is the last spelling round: if not LGTM, park merge-as-improvement.",
+      "refs": [
+        1246,
+        1257
+      ]
+    },
+    {
+      "date": "2026-11-19",
+      "text": "PR #1257 (#1246 GIT_TRACE guard) is not LGTM after round 10 of the contract. How should it proceed? → B",
+      "refs": [
+        1246,
+        1257,
+        1258
+      ]
+    },
+    {
+      "date": "2026-11-19",
+      "text": "Planner subagents are denied writes to the campaign's own .blackhole/plans and .blackhole/staged (outside-assigned-worktree guard, #1280/#1296), so the #1278 dispatch gate cannot be satisfied by agents. How should staging work until #1280 lands? → B",
+      "refs": [
+        1277,
+        1280,
+        1296,
+        1335,
+        1340
+      ]
+    },
+    {
+      "date": "2026-11-19",
+      "text": "merge-risk 'deletes-data' scans docs and the matcher's own source for DELETE/DROP keywords, so PRs touching merge-gate docs get held as needs-chef (#1294 today). How should it change? → Narrow the scan",
+      "refs": [
+        1294
+      ]
+    },
+    {
+      "date": "2026-11-19",
+      "text": "#1280/#1296/#1343 planning while the guard denies .blackhole/plans and staged: plan in the PR (documentation/plans/ in the issue's own worktree); #1278 dispatch gate waived for these three issues only; no proxy writes to .blackhole.",
+      "refs": [
+        1280,
+        1296,
+        1343
+      ]
+    },
+    {
+      "date": "2026-11-19",
+      "text": "#1280 trusted campaign state dir: workers are DENIED writes to .blackhole/config.json, and .blackhole/hook-events/ stays closed to workers (only the hook writes it); the rest of the main clone's .blackhole/ is trusted when config.json exists.",
+      "refs": [
+        1280
+      ]
+    },
+    {
+      "date": "2026-11-19",
+      "text": "#1296 cross-repo trusted write roots: union permissions.additionalDirectories from the 3 settings files, admitting only registered linked worktrees of repos with .blackhole/config.json (never main clones); worker writes to those settings files are denied (with a test). Session-only --add-dir dirs stay uncovered (accepted gap). Plan in-PR (plan-guard-trusted-write-roots.md, acc12388); implementation starts after PR #1346 merges.",
+      "refs": [
+        1296
+      ]
+    },
+    {
+      "date": "2026-11-19",
+      "text": "PR #1334 closed temporarily (branch blackhole/issue-1308 and commits kept) so PR #1346 (#1280) clears pr-lint V-STACK-02 and merges on main; reopen #1334 after #1346 merges and run round 5 on the new base.",
+      "refs": [
+        1308,
+        1280
+      ]
+    },
+    {
+      "date": "2026-11-19",
+      "text": "PR #1334 closed again (branch kept) until PR #1349 (#1296, release path) merges, because the reopened #1334 is older and overlaps #1349 (pr-lint V-STACK-02); reopen #1334 for round 5 on the new main after #1349 merges.",
+      "refs": [
+        1308,
+        1296
+      ]
+    },
+    {
+      "date": "2026-11-19",
+      "text": "Until the release + reinstall make the #1346 state-dir trust live, every remaining backlog issue plans inside its PR (documentation/plans/ in its own worktree, owner decision 15 extended) with the #1278 dispatch gate waived; normal .blackhole staging resumes after the reinstall. #1335/PR #1340 keeps waiting for normal re-staging.",
+      "refs": [
+        1335
+      ]
+    },
+    {
+      "date": "2026-11-19",
+      "text": "Guard direction (#1357): adopt Claude Code's sandbox (denyWrite on .blackhole/config.json and hook-events, Edit deny rules, launch/managed settings) after a spike; land #1347 PR 1 (operand parsing) then FREEZE the Bash write-guard parser (#1347 PRs 2-3 become documented residual risk, not built). The spike needs the owner's one-time root AppArmor profile for bwrap and an orchestrator/worker session split.",
+      "refs": [
+        1357,
+        1347
+      ]
+    },
+    {
+      "date": "2026-11-19",
+      "text": "Campaign mode switched from run to catchup (phase-catchup.md, ADR-054), all four campaigns on this account: before each spawn round read get_usage (Weekly all models only; Ultra plan has no 5-hour window), compute pace-floor.ts floor, gate with usage-budget.ts --floor; on GO spawn up to workers; on any stop verdict drain per phase-stop.md Usage stop, report, and stay stopped (no scheduled wake) until the owner restarts."
+    },
+    {
+      "date": "2026-11-19",
+      "text": "Parser freeze scope (extends decision 21): close the Bash-guard spelling-coverage issues (#1281, #1282, #1283, #1285, #1286, #1290, #1291, #1318, #1322, #1325, #1337, #1341) as documented residual risk covered by the sandbox direction (#1357); keep and fix only false positives that block work (#1284, #1338, #1344) and the GIT_TRACE residual (#1342) as small PRs.",
+      "refs": [
+        1357
+      ]
+    },
+    {
+      "date": "2026-11-19",
+      "text": "Owner ruling: shut down this blackhole run (stop, drain mode per phase-stop.md): no new chains or workers, in-flight workers (#1347 PR1, #1358, #1277 PR1, #1352 plan) finish and push; final queue/ledger/checkpoint; release clean worktrees keeping branches; no wake; report open PRs."
+    },
+    {
+      "date": "2026-11-18",
+      "text": "Owner 2026-11-18 launch gate (plugin-repos run: blackhole+workflows+mercure): 4 workers SHARED across the three repos (orchestrator enforces the total), no usage stop - go to 100% weekly. 2026-11-18 split: one session per repo (owner), share 2 of 4. 2026-11-18 owner: double the workers -> 4 (8 total). [moved from config.json usage_budget_note]"
+    },
+    {
+      "date": "2026-11-20",
+      "text": "Catchup run 2026-11-20 (launch gate answered by owner, Pattern C main-chat orchestrator). Scope: all open issues of monorepo (CorentinLumineau/monorepo, clone ~/Documents/Git/perso/invest, now including apps/voyage; standalone voyage repo retired), mercure (AI/mercure, Gitea) and blackhole (blackhole/backlog label filter dropped for this run only). Other sessions' PRs and issues are adopted. Merge is immediate in all three repos. No status page this run. Kaizen off. Pacing floor recomputed at each start (33.91% at 09:13 UTC); 2 workers shared across the three repos. Monorepo merges only through scripts/merge-pr.sh. #1244 stays deferred.",
+      "refs": [
+        1244
+      ]
+    },
+    {
+      "date": "2026-11-20",
+      "text": "Owner 2026-11-20 (mid-run, chat): 'reach asap the limit of the pacing'. Orchestrator reading: the 2-worker cap is lifted for this catchup; fan-out is whatever usage-budget/pace/resource gates allow, with test- or build-running workers still capped at 2 (resource-frugal rule) and extra lanes limited to read-only reviewers."
+    },
+    {
+      "date": "2026-11-20",
+      "text": "Owner 2026-11-20 (mid-run, chat): 'just before reaching it, make a stop'. Applied as: every spawn round gates with usage-budget.ts --floor (pace floor minus 1.5 points), so the last round starts below the floor and in-flight work does not carry usage past it; on STOP-CAMPAIGN drain per phase-stop.md, checkpoint each repo, report, no wake. Correction to the previous entry: the usage gate itself returns workers=2 even at --parallel-max 8 (five_hour headroom), and the fan-out is the smallest gate count, so the run stays at 2 concurrent workers; 'asap' is served by keeping both lanes full with no idle gap between rounds."
+    },
+    {
+      "date": "2026-11-20",
+      "text": "Owner 2026-11-20 (mid-run, chat): 'keep scope only on mercure and blackhole from now'. Monorepo (CorentinLumineau/monorepo) is out of scope for the rest of this catchup: no reviews, fix rounds or merges dispatched there; its 10 open PRs stay as they are."
+    },
+    {
+      "date": "2026-11-20",
+      "text": "Catchup 2026-11-20 stopped by the orchestrator at weekly 33% (stop line 33.74% = pace floor 35.24% minus 1.5; usage gate: 0 workers fit the 5-hour headroom at 69%). Drained, no wake. Merged: PR #1373 (#1361). Held for owner: PR #1360 (needs-chef), PR #1365 (F-00723 default decision). #1369 planned, not implemented."
+    },
+    {
+      "date": "2026-11-20",
+      "text": "Correction to the previous entry: the last usage gate returned GO with workers=1 (weekly 33% under the 33.74% stop line); the '0 workers fit' text is the 5-hour estimate, clamped to a deliberate minimum of 1 on GO. The stop was the orchestrator's own call, not a gate verdict, so it is withdrawn: the #1369 implement and review round runs, preceded by a recheck of F-00716 on PR #1360. The campaign stops when the gate returns a stop verdict or the round ends."
+    },
+    {
+      "date": "2026-11-20",
+      "text": "Catchup 2026-11-20 ended on the gate's STOP-CAMPAIGN verdict (seven_day 34% >= 33.84% stop line; pace floor 35.34%). Drained, no wake. Merged by the campaign: PR #1373 (#1361) and PR #1375 (#1369). Held for the owner: PR #1360 (approved, needs-chef: version bump), PR #1365 (F-00723 default decision). Mercure: nothing dispatched."
+    },
+    {
+      "date": "2026-11-20",
+      "text": "Owner 2026-11-20 on PR #1365 / F-00723: 'No, fix default'. The PR must not ship while the unconfigured default (no merge_ready.required_checks) still reads the incident shape (one detect-style job SUCCESS, every other gating job SKIPPED) as green. Next run: one fix round on PR #1365 making that shape non-green by default without leaving an ordinary PR with path-filtered skipped jobs pending forever (reviewer's suggested route: honour merge_ready.skipped_is_not_green, F-00732), then recheck. Not dispatched in this catchup: weekly usage was 35% against a 35.4% pace floor (STOP-CAMPAIGN).",
+      "refs": [
+        1364,
+        1365
+      ]
+    },
+    {
+      "date": "2026-11-20",
+      "text": "Owner 2026-11-20 13:2x UTC: new 'catchup' invocation right after the STOP report. Launch answers carried over unchanged from this morning (scope blackhole + mercure, merge immediate, no status page, kaizen off); the gate runs against the plain pace floor (35.91% at start, weekly 35%, GO workers 1), the earlier 'stop just before' margin belonged to the previous invocation. One round: PR #1365 fix per the owner's 'No, fix default' ruling."
+    },
+    {
+      "date": "2026-11-20",
+      "text": "Owner 2026-11-20 (AskUserQuestion) on #1380: 'Fail closed (Recommended)'. An unconfigured merge gate (no merge_ready.required_checks) must return pending whenever a gating check is SKIPPED and name the missing key; no routing-job-name heuristic. The planner's plan (heuristic rule D) is superseded and must be re-planned to this rule before implement. Blackhole's own .blackhole/config.json now sets merge_ready.required_checks to [\"Protocol Conformance\", \"pr-lint\"] (set by the orchestrator with the owner's answer; backup archive/config-20261120-pre-required-checks.json).",
+      "refs": [
+        1380
+      ]
+    },
+    {
+      "date": "2026-11-20",
+      "text": "Catchup 2026-11-20 launch gate: Scope = all issues. Labelled the 7 unlabelled open issues (#1314 #1324 #1332 #1333 #1362 #1378 #1379) blackhole/backlog so the label filter covers every open issue.",
+      "refs": [
+        1314,
+        1324,
+        1332,
+        1333,
+        1362,
+        1378,
+        1379
+      ]
+    },
+    {
+      "date": "2026-11-20",
+      "text": "Catchup 2026-11-20 launch gate: Status page = no artifact for this invocation (stored page 404s from this account); no page published or refreshed. Kaizen off accepted."
+    },
+    {
+      "date": "2026-11-23",
+      "text": "Catchup launch gate 2026-11-23: scope widened to all open issues (label filter removed); merge immediate, pacing floor 68.65%, budget 4 workers and kaizen accepted as shown"
+    },
+    {
+      "date": "2026-11-23",
+      "text": "Catchup launch gate 2026-11-23: no status page (status_page.enabled false); stored page 404 from this account"
+    },
+    {
+      "date": "2026-11-23",
+      "text": "Catchup launch gate 2026-11-23 (blackhole main-clone session, hand-off from the [bh] session): owner answers confirmed. Scope = all open issues (scope_labels [] kept, 'Accept all open'); merge immediate; pacing 4 workers with the floor recomputed at start (59.91% at weekly 50%); status page kept off; kaizen off."
+    },
+    {
+      "date": "2026-11-23",
+      "text": "Owner ruling 2026-11-23 on #1370: no write-guard widening; a campaign bootstraps from the main clone of its repository, one blackhole session per repository (#1372 model B).",
+      "refs": [
+        1370,
+        1372
+      ]
+    },
+    {
+      "date": "2026-11-23",
+      "text": "Owner 2026-11-23 on F-00834 (PR #1385): a run that replaces a CANCELLED run must have executed. A newer NEUTRAL or SKIPPED run does not replace it; the verdict stays red.",
+      "refs": [
+        1381,
+        1385
+      ]
+    },
+    {
+      "date": "2026-11-23",
+      "text": "Owner 2026-11-23: the nine ready hook bugs touching templates/hooks/** (#1284 #1338 #1342 #1344 #1347 #1350 #1351 #1353 #1366) are skipped for this catchup invocation; quota goes to non-hook issues.",
+      "refs": [
+        1284,
+        1338,
+        1342,
+        1344,
+        1347,
+        1350,
+        1351,
+        1353,
+        1366
+      ]
+    },
+    {
+      "date": "2026-11-24",
+      "text": "Catchup launch gate 2026-11-24 accepted as shown: all open issues, merge immediate, floor 57.59% pinned, 5h caps 75/80, 1 worker, status page off, kaizen off."
+    },
+    {
+      "date": "2026-11-24",
+      "text": "Bootstrap repair to clear doctor D-VERIFY-01: removed retired sleep_mode block from config.json (snapshot in archive/), ran migrate-ledger-schema.ts (32/868 legacy severities rewritten)."
+    },
+    {
+      "date": "2026-11-24",
+      "text": "Hook issues touch templates/hooks/** and need a version bump plus reinstall. Dispatch them in this catchup? → Do not dispatch the 9 hook fixes; first evaluate migrating from PreToolUse hooks to Claude Code native auto mode (#1496 design pass). Hook fixes wait on its outcome.",
+      "refs": [
+        1284,
+        1342,
+        1347,
+        1350,
+        1351,
+        1353,
+        1438,
+        1495,
+        1501
+      ]
+    },
+    {
+      "date": "2026-11-26",
+      "text": "Catchup 2026-11-26: weekly floor 50%, default 5h caps; scope monorepo + blackhole, 2 monorepo issues per 1 blackhole issue; #5944 (monorepo release notes) pinned first"
+    },
+    {
+      "date": "2026-11-26",
+      "text": "#1370 design approved: orchestrator-only grant (no agent_type, or orchestrator/coordinator) for own .blackhole/ and additionalDirectories main clones; config.json, hook-events/, settings stay protected; config.json edits out of scope (follow-up issue)",
+      "refs": [
+        1370
+      ]
+    },
+    {
+      "date": "2026-11-26",
+      "text": "#1370 implementation dispatched after design approval (orchestrator-only grant, config.json out of scope)",
+      "refs": [
+        1370
+      ]
+    },
+    {
+      "date": "2026-11-26",
+      "text": "#1370 security fix: grant orchestrator-class state writes only when agent_type is orchestrator/coordinator, or agent_type is absent AND cwd is the harness project dir (session folder); in-process teammates in assigned worktrees are denied; add the teammate negative test red-first",
+      "refs": [
+        1370,
+        1641
+      ]
+    },
+    {
+      "date": "2026-11-26",
+      "text": "Owner 2026-11-26 ~15:15Z: reach 70% weekly by Fri 27 Nov 18:00 local (17:00Z), never above 80% of any 5h window. This invocation: --floor 70 (weekly stop 70), 5h no-spawn 75 / stop-workers 80; continue across 5h windows (drain at 80, resume at reset)."
+    },
+    {
+      "date": "2026-11-26",
+      "text": "Owner 2026-11-26: during this catchup the orchestrator merges blackhole PRs whose only merge-risk reason is the V-PLUGIN-01 package.json bump, once LGTM + green CI; any other risk category waits for the owner",
+      "refs": [
+        1623,
+        1641
+      ]
+    },
+    {
+      "date": "2026-11-26",
+      "text": "Owner 2026-11-26: remove blackhole's blocking PreToolUse guards from every harness build; auto mode is the gate on Claude Code; supersedes ADR-061 keep rows and ADR-064; tracked in #1644; next blackhole chain after main-red #5958",
+      "refs": [
+        1644,
+        1506,
+        1507
+      ]
+    },
+    {
+      "date": "2026-11-26",
+      "text": "Close your open PRs #1637 (#1350, bash-guard settings files) and #1638 (#1353, settings-file writable roots) and their issues as superseded by ADR-065? They patch PreToolUse guard files that PR #1647 (#1644 slice 1, your 'remove hooks everywhere' decision) deletes, and pr-lint blocks #1647 on the overlap (V-STACK-02). → Close as superseded: close #1637/#1638 and #1350/#1353 with a link to ADR-065, then merge #1647 when green",
+      "refs": [
+        1647,
+        1637,
+        1638,
+        1350,
+        1353
+      ]
+    },
+    {
+      "date": "2026-11-26",
+      "text": "Release path for 0.37.3 (PR #1647, hook removal): keep the hand-written .github/releases/v0.37.3.md (it says installed copies keep the old hooks until the plugin is updated or reinstalled) and tag it yourself with 'bun run release tag v0.37.3' + push, or drop the note file so the cadence workflow cuts it automatically with generated notes? → Drop v0.37.3.md; cadence auto release; reinstall instruction moves into ADR-065 and the README",
+      "refs": [
+        1647,
+        1644
+      ]
+    },
+    {
+      "date": "2026-11-26",
+      "text": "Owner 2026-11-26 ~17:45Z: this session may push the 5h window to 95% (no new spawns at 95%, was 75%)"
+    },
+    {
+      "date": "2026-11-26",
+      "text": "Merge PR #1647 (#1644 slice 1: remove every blocking PreToolUse guard, ADR-065, v0.37.3) now? It is LGTM after security review and fix rounds, CI green (pr-lint, Protocol Conformance) on head f76e1937. merge-risk holds it for 'deletes-data' (it deletes the guard code, tests and fixtures, about 17k lines) besides the version bump your standing rule covers. → Merge #1647 at f76e1937",
+      "refs": [
+        1647,
+        1644
+      ]
+    },
+    {
+      "date": "2026-11-26",
+      "text": "Merge PR #1648 (#1646: new pinned gitleaks secret-scan PR job for blackhole CI, replaces the removed sensitive-file hook guard)? LGTM after review and a hardening round (PR-supplied allowlists and ignore files are refused, checksum pin cannot be overridden); CI green on 2bef5988 including its own secret-scan job. merge-risk holds it only for 'github-workflows' (adds .github/workflows/secret-scan.yml). → Merge #1648 at 2bef5988",
+      "refs": [
+        1648,
+        1646
+      ]
+    },
+    {
+      "date": "2026-11-26",
+      "text": "Merge PR #1649 (#1622, ADR-063 slice 2): release-cadence now also triggers on workflow_run of Verify on main (cron kept as backstop), and the cut checks M2 freshness (newest completed Verify green and an ancestor of HEAD) instead of an exact-SHA match, so dropped cron runs no longer stall releases. LGTM, guards: same-repo push on main only, no ref: on checkouts, workflow_run data only in if:. Head 8473536a; merge when CI is green? After merge the campaign watches for one workflow_run cut. → Merge #1649 when CI is green; watch the first workflow_run cut",
+      "refs": [
+        1649,
+        1622
+      ]
+    },
+    {
+      "date": "2026-11-26",
+      "text": "UI gate for #1645 (hook removal slice 2): with no blocking hooks left, should the status page and text dashboard DROP the 'Hook denials' panel and the plugin-drift line entirely (not keep an empty 'no hook denials' panel)? Plan: .blackhole/plans/issue-1645.md carries the before/after mockup. Implementation waits on this answer. → Drop the Hook denials panel and plugin-drift line entirely; implement #1645",
+      "refs": [
+        1645,
+        1644
+      ]
+    },
+    {
+      "date": "2026-11-26",
+      "text": "#1391 (docs-lifecycle: review_trigger written but never evaluated): what should evaluating it do, and who owns the trigger grammar? Planner found the field is free text everywhere (196 'on file change', 45 'on ADR acceptance') and nothing evaluates it. → Advisory doc-health signal for 'on issue-close #N' + blackhole-local grammar, file a mercure adoption issue",
+      "refs": [
+        1391
+      ]
+    },
+    {
+      "date": "2026-11-26",
+      "text": "Owner 2026-11-26 ~21:35Z (going AFK): park all incoming decisions; keep pacing overnight; no new spawns after 03:30Z; drain and STOP the campaign at the 5h reset 04:10Z (05:10 local) so the owner has a fresh window in the morning"
+    },
+    {
+      "date": "2026-11-26",
+      "text": "Owner 2026-11-26 ~21:25Z: until 01:10Z the 5h window may go to 100% (no-spawn cap 100); after 01:10Z back to 95%; 03:30Z spawn cutoff and 04:10Z stop unchanged"
+    },
+    {
+      "date": "2026-11-27",
+      "text": "#1397: deprecated docs older than 90 days are never archived, because no campaign step owns that move. Who should archive them? → Native",
+      "refs": [
+        1397,
+        1396
+      ]
+    },
+    {
+      "date": "2026-11-27",
+      "text": "PR #1636 (#1627, stack repair without a recorded parent tip): after a parent force-push, deriving the merge base from the parent PR head can still report 'Repaired' while leaving stale parent commits (reproduced in 3 real-git cases). Main today simply refuses tip-less children. What next? → Narrow",
+      "refs": [
+        1636,
+        1627
+      ]
+    },
+    {
+      "date": "2026-11-27",
+      "text": "Close blackhole #1393 (two plan stores) as already resolved? Main already treats .blackhole/plans as a gitignored working copy (artifact-contract.md § Working copy vs. durable record), and V-AUTO-03 (route-artifacts.ts) already checks every executed issue promotes a durable plan into documentation/plans/. → Close",
+      "refs": [
+        1393
+      ]
+    },
+    {
+      "date": "2026-11-27",
+      "text": "#1396: blackhole archives deprecated docs under documentation/milestones/_archived/, mercure under documentation/_archive/<original path>, and the doc-index generator only skips the first. Which archive location should blackhole use? → Adopt _archive/",
+      "refs": [
+        1396
+      ]
+    }
+  ]
+}

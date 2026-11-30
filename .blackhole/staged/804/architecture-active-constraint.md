@@ -1,0 +1,1 @@
+- Assigned-worktree write containment (`BLACKHOLE_ASSIGNED_WORKTREE`) must cover every tool surface a worker can write through — `Write`/`Edit` and `Bash` alike — never only the dedicated file-editing tools (ADR-029)

@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-10-29T10:12:33.476Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "allow",
+  "tier": "warn",
+  "pattern_id": "bash-write-target-unresolvable",
+  "reason": "Bash command looks write-shaped but its target could not be resolved by static inspection (a dynamic argument, or a command like python3 -c/perl -i/awk whose write behavior cannot be determined from the command string alone) — cannot verify assigned-worktree containment",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "cd /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole && for i in $(seq 1 30); do st=$(gh pr view 1085 --json mergeable,mergeStateStatus --jq '\"\\(.mergeable) \\(.mergeStateStatus)\"'); if [ \"$st\" != \"UNKNOWN UNKNOWN\" ]; then break; fi; sleep 5; done; echo \"1085 $st\"; if [ \"$st\" = \"MERG",
+  "agent_id": null,
+  "agent_type": null
+}

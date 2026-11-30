@@ -1,0 +1,8 @@
+{
+  "targetPath": "documentation/reviews/review-discovery-escalation-trigger-enum-has-no-environmental-blocker-value-so-an-egres.md",
+  "slug": "discovery-escalation-trigger-enum-has-no-environmental-blocker-value-so-an-egres",
+  "markdown": "---\ntype: review\nstatus: current\nreview_trigger: \"on file change\"\ncreated: 2026-09-03\nlast_updated: 2026-09-03\nissue: 763\n---\n\n# Review: `blackhole/issue-763` (27b65a0)\n\n**Verdict: LGTM** — 0 BLOCK, 0 WARN at merge-readiness.\n\nDiff: PR #768, branch `blackhole/issue-763`.\n\n## Quality gates — campaign review aggregate\n\n| Gate | Result |\n|---|---|\n| Findings ledger | 0 BLOCK/WARN row(s) for issue #763 |\n\n## Findings\n\n_No BLOCK/WARN findings at merge-readiness._\n\n",
+  "indexRow": "| reviews/review-discovery-escalation-trigger-enum-has-no-environmental-blocker-value-so-an-egres.md | Review artifact for issue #763 (LGTM) | review | current | on file change |",
+  "verdict": "LGTM",
+  "findingsCount": 0
+}

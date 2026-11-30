@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-11-18T18:09:30.275Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "worktree-remove-force-dirty",
+  "reason": "Worktree at /tmp/claude-220608132/-home-clumineau-e-xpertsolutions-lan-Documents-Git-perso-blackhole--claude-worktrees-blackhole-plugin-scope-efa60d/07cabb88-c2eb-47f5-887c-3129bccfaff8/scratchpad/r3/it2 has uncommitted or untracked changes (?? node_modules) that --force would discard permanently. Remedy: commit or stash the changes, or run 'git clean' deliberately first if they are genuinely disposable.",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/blackhole-plugin-scope-efa60d",
+  "detail": "git -C /tmp/claude-220608132/-home-clumineau-e-xpertsolutions-lan-Documents-Git-perso-blackhole--claude-worktrees-blackhole-plugin-scope-efa60d/07cabb88-c2eb-47f5-887c-3129bccfaff8/scratchpad/r3/repo worktree remove --force /tmp/claude-220608132/-home-clumineau-e-xpertsolutions-lan-Documents-Git-per",
+  "agent_id": "afd4b05ac23a0dcf5",
+  "agent_type": "blackhole:reviewer"
+}

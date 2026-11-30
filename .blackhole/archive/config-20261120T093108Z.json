@@ -1,0 +1,120 @@
+{
+  "repo": "CorentinLumineau/blackhole",
+  "target_branch": "main",
+  "forge": "github",
+  "parallel_max": 4,
+  "scratchpad_dir": "/tmp/blackhole-campaign",
+  "size_label_prefix": "size:",
+  "default_touch_paths": [
+    "src/**",
+    "scripts/**",
+    "fixtures/**"
+  ],
+  "issue_labels": {
+    "campaign": "blackhole/backlog"
+  },
+  "scope_labels": [
+    "blackhole/backlog"
+  ],
+  "auto_sync": true,
+  "entry_mode": "multitask",
+  "merge_mode": "immediate",
+  "docs_governance": {
+    "enabled": true,
+    "companion_files": true,
+    "docs_impact_routing": true,
+    "write_governance": true,
+    "severity_overrides": {}
+  },
+  "autonomy": {
+    "mode": "full",
+    "granted_at": "2026-08-10",
+    "granted_by": "owner (turn-4 chat)",
+    "scope": "Agent decides design approvals, split sign-offs, plan waivers and BLOCK remedies without a gate, until the backlog drains. Owner is reported to, not asked.",
+    "merge_note": "Owner 2026-11-18: merge_mode immediate — auto-merge at LGTM + green CI; high-risk paths held with needs-chef."
+  },
+  "wave_scheduling": {
+    "shard_by_touch_path": true,
+    "hot_files_max_one_per_wave": [
+      "scripts/lib/build/facts.ts",
+      "src/references/blackhole-vcodes.md"
+    ],
+    "rationale": "3 of 4 merges on 2026-08-10 needed manual rebasing; 2 collided on the EXPECTED_CHECK_COUNT line. Turn 6: batched_checks_pr exception added by owner decision — see that block.",
+    "batched_checks_pr": {
+      "allowed": true,
+      "granted_at": "2026-08-11",
+      "granted_by": "owner (turn-6 decision gate)",
+      "rule": "ONE worker may implement several new scripts/checks/*.check.ts modules in a SINGLE PR with a SINGLE EXPECTED_CHECK_COUNT bump, notwithstanding the default one-PR-per-issue rule in blackhole-protocol.md. The PR closes every issue it implements.",
+      "rationale": "facts.ts is hot-file-locked to one worker per wave, which serialized 5 filed check-adding issues to 5 waves while capacity sat idle. Batching dissolves the contention without changing the verify contract.",
+      "constraints": [
+        "Each check must be an independently-scoped module with its own tests — a batched PR is not a licence for a god-module (V-PAT-01, V-SOLID-01).",
+        "Only batch checks that share an input domain or a coherent theme; do not create a grab bag.",
+        "EXPECTED_CHECK_COUNT is set from a live verify run, never hand-arithmetic."
+      ]
+    }
+  },
+  "resource_policy": {
+    "fan_out_override": "parallel_max raised 2 -> 6 by explicit owner instruction (turn-19 AskUserQuestion, 2026-09-07), answering \"most parallelization possible\". Conditions at the raise: MemAvailable 6903MB, load1/core 0.17 — both resource-frugal gates clear. MITIGATION for the testlock carve-out's strictly-serial condition: 6 concurrent implementers are permitted, but every heavy command (bun run build / verify / test) must be wrapped in flock /tmp/blackhole-verify.lock, so heavy work stays serialized campaign-wide while the 6 workers overlap on their non-heavy phases. History: 4 -> 8 -> 2 -> 4 -> 2 -> 6 (this entry).",
+    "mitigations": [
+      "with-test-lock mandatory on every build/verify/test (serializes heavy work, pins cores)",
+      "memory watchdog running for the campaign duration",
+      "workers must scope searches to declared touch paths; no repo-wide git status/grep sweeps across worktrees (the load-594 ARC-thrash vector)"
+    ],
+    "testlock_carveout": {
+      "allowed": true,
+      "granted_at": "2026-08-11",
+      "granted_by": "owner (turn-7 decision gate)",
+      "scope": "blackhole repo only. Its build/verify/test may run WITHOUT with-test-lock. Every other repo on this workstation keeps the wrapper unconditionally.",
+      "rationale": "The wrapper serializes on ONE global lock (/tmp/sslcert-campaign-test.lock) shared with the invest and ssl-management campaigns. blackhole builds queued behind a vitest run and a pnpm install while MemAvailable sat under the wrapper 3000MB floor, so workers idled out mid-task before committing — two implementers lost this way in wave 4. Measured blackhole footprint: 60 checks + 1217 tests in 9.99s, no bundler, no browser, no Angular — orders of magnitude under the workloads the wrapper was written to contain.",
+      "conditions": [
+        "Self-gate before EVERY heavy command: refuse to start when MemAvailable < 2000MB, wait and retry.",
+        "Strictly serial — at most one blackhole build/verify/test process at a time, campaign-wide.",
+        "Repo-wide filesystem scans stay forbidden (the ARC-thrash vector is unchanged by this carve-out).",
+        "Applies to bun run build / bun run verify / bun test in this repo only. Never extend it to another repo without a fresh owner decision."
+      ]
+    },
+    "carveout_recorded_at": "2026-08-11T10:21:07Z"
+  },
+  "stop_budget_cleared_at": "2026-08-11T08:07:00Z",
+  "issue_484_disposition": {
+    "status": "parked",
+    "reaffirmed_at": "2026-08-11",
+    "by": "owner (turn-6 decision gate)",
+    "note": "Re-affirmed parked at turn 6. Keep blocked with the park note intact; never dispatch. Campaign drains around it, so \"until empty\" excludes it by owner decision."
+  },
+  "campaign_scope": {
+    "entries": [
+      {
+        "kind": "in",
+        "text": "All open issues in CorentinLumineau/blackhole (label blackhole/backlog applied 2026-11-18)",
+        "set_at": "2026-11-18",
+        "filter": true
+      },
+      {
+        "kind": "deferred",
+        "text": "#1244 e2e behaviour suite",
+        "set_at": "2026-11-18",
+        "reason": "owner dated it for the release after next; xl, needs a 5-slice split"
+      }
+    ]
+  },
+  "usage_budget": {
+    "enabled": true,
+    "five_hour": {
+      "no_spawn_at": 99,
+      "stop_workers_at": 100
+    },
+    "weekly": {
+      "no_new_starts_at": 99,
+      "stop_campaign_at": 100
+    },
+    "max_workers": 4,
+    "coordination": {
+      "role": "solo"
+    }
+  },
+  "usage_budget_note": "Owner 2026-11-18 launch gate (plugin-repos run: blackhole+workflows+mercure): 4 workers SHARED across the three repos (orchestrator enforces the total), no usage stop - go to 100% weekly. 2026-11-18 split: one session per repo (owner), share 2 of 4. 2026-11-18 owner: double the workers -> 4 (8 total).",
+  "sleep_mode": {
+    "enabled": false
+  }
+}

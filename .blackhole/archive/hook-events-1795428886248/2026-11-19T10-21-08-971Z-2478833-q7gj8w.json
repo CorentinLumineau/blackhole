@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-11-19T10:21:08.971Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "bash-outside-assigned-worktree",
+  "reason": "Bash write target resolves outside the assigned worktree root (/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/wt-1296): /tmp/dx.out. Remedy: write inside /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/wt-1296 instead (e.g. /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/wt-1296/dx.out) and use a literal absolute path, or the Write/Edit tools.",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/wt-1296",
+  "detail": "bun run scripts/generate-doc-index.ts --check > /tmp/dx.out 2>&1; echo exit=$?; head -c 600 /tmp/dx.out; git stash list >/dev/null; git status --short | grep -v \"hooks/\\|^ M plugins\\|^ M .agents\" ",
+  "agent_id": "a971c7b354422a22f",
+  "agent_type": "blackhole:implementer"
+}

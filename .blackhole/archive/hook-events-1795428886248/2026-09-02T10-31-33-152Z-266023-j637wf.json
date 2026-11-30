@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "recorded_at": "2026-09-02T10:31:33.152Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "allow",
+  "tier": "warn",
+  "pattern_id": "git-reset-hard",
+  "reason": "Hard reset discards uncommitted changes",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "cd /tmp/blackhole-campaign/wt-747 && git status --porcelain -b | head -5 && echo \"---reset local branch to match origin---\" && git checkout blackhole/issue-747 2>&1 && git reset --hard origin/blackhole/issue-747 2>&1 && git log --oneline -1"
+}

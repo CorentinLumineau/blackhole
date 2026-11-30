@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-10-29T08:21:14.051Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "allow",
+  "tier": "warn",
+  "pattern_id": "bash-write-target-unresolvable",
+  "reason": "Bash command looks write-shaped but its target could not be resolved by static inspection (a dynamic argument, or a command like python3 -c/perl -i/awk/dd/rsync whose write behavior cannot be determined from the command string alone) — cannot verify assigned-worktree containment",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "cd /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/wt-1027 && gh pr create --title \"fix(hooks): ampersand-redirect and mv sources escape bash write-target containment\" --body 'Closes #1027\n\nRoot cause: `REDIRECT_RE` captured `&/abs/path` as the target of the `>&w",
+  "agent_id": "a86aae888a2f6b0b5",
+  "agent_type": "general-purpose"
+}

@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "recorded_at": "2026-08-10T16:45:02.687Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "allow",
+  "tier": "warn",
+  "pattern_id": "git-push-force",
+  "reason": "Force push can overwrite remote history",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "cd /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.worktrees/wt-518 && git push --force-with-lease=blackhole/issue-518:d515ca79b27907e6702e9fe2ca2bbe976887af8e origin blackhole/issue-518:blackhole/issue-518 2>&1"
+}

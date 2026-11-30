@@ -1,0 +1,15 @@
+{
+  "issue": 1680,
+  "updated_at": "2026-11-29T14:44:14.341Z",
+  "entries": [
+    {
+      "route": "plan",
+      "produced_by": "planner",
+      "sub_mode": null,
+      "target_kind": "new_file",
+      "target_path": "documentation/plans/plan-status-dashboard-the-pending-count-drawing-is-empty-when-no-decision-is-parked-s.md",
+      "staged_path": ".blackhole/staged/1680/plan-status-dashboard-the-pending-count-drawing-is-empty-when-no-decision-is-parked-s.md",
+      "declared_at": "2026-11-29T14:44:14.000Z"
+    }
+  ]
+}

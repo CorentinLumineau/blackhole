@@ -1,0 +1,1 @@
+- Playbook prose invokes bundled scripts only by source path (`bun run scripts/<file>.ts`), never by a `package.json` alias; `status` and `doctor` resolve the campaign from the working directory (ADR-056)

@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "recorded_at": "2026-09-03T17:29:52.337Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "worktree-remove-unverifiable",
+  "reason": "Could not verify /tmp/claude-220608132/-home-clumineau-e-xpertsolutions-lan-Documents-Git-perso-blackhole/f10e7718-cfa8-4133-b3b8-9da16fa74465/scratchpad/pr820-wt has no unpushed commits (refs/remotes/origin/pr-820-review does not exist — branch \"pr-820-review\" has no known pushed state (Command fai",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "cd /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole\ngit worktree remove /tmp/claude-220608132/-home-clumineau-e-xpertsolutions-lan-Documents-Git-perso-blackhole/f10e7718-cfa8-4133-b3b8-9da16fa74465/scratchpad/pr820-wt 2>&1\ngit branch -D pr-820-review 2>&1\ngit worktree prune 2>&1\nec"
+}

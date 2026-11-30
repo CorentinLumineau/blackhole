@@ -1,0 +1,34 @@
+{
+  "issue": 1370,
+  "updated_at": "2026-11-26T12:00:00.000Z",
+  "entries": [
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-11-26T12:00:00.000Z",
+      "staged_path": ".blackhole/staged/1370/plan-orchestrator-state-write-trust-from-linked-worktree.md",
+      "target_path": "documentation/plans/plan-orchestrator-state-write-trust-from-linked-worktree.md",
+      "target_kind": "new_file",
+      "summary": "Plan for letting an orchestrator-class caller write the campaign state dirs of its own and declared main clones from a linked-worktree cwd, with workers, config.json, hook-events and settings files still denied"
+    },
+    {
+      "route": "design",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-11-26T12:00:00.000Z",
+      "staged_path": ".blackhole/staged/1370/ADR-064-orchestrator-scoped-campaign-state-write-trust.md",
+      "target_path": "documentation/decisions/ADR-064-orchestrator-scoped-campaign-state-write-trust.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "design",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-11-26T12:00:00.000Z",
+      "staged_path": ".blackhole/staged/1370/decisions-index-row-adr-064.md",
+      "target_path": "documentation/decisions/INDEX.md",
+      "target_kind": "append_row"
+    }
+  ]
+}

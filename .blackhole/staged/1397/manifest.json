@@ -1,0 +1,15 @@
+{
+  "issue": 1397,
+  "updated_at": "2026-11-29T14:59:43.914Z",
+  "entries": [
+    {
+      "route": "plan",
+      "produced_by": "planner",
+      "sub_mode": null,
+      "target_kind": "new_file",
+      "target_path": "documentation/plans/plan-docs-lifecycle-no-owner-for-supersede-deprecate-archive-in-campaigns.md",
+      "staged_path": ".blackhole/staged/1397/plan-docs-lifecycle-no-owner-for-supersede-deprecate-archive-in-campaigns.md",
+      "declared_at": "2026-11-29T15:00:00Z"
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+| plans/plan-feat-scripts-carry-staged-artifacts-ts-script-the-mechanical-two-thirds-of-imple.md | Script the carry-staged-artifacts implementer step into a CLI+lib pair | plan | current | on ADR acceptance |

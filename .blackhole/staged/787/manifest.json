@@ -1,0 +1,42 @@
+{
+  "issue": 787,
+  "updated_at": "2026-09-04T07:23:38.000Z",
+  "entries": [
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-04T07:23:38.000Z",
+      "staged_path": ".blackhole/staged/787/plan-discovery-v-test-09-is-unmeasurable-for-templates-hooks-but-gets-reported-as-pas.md",
+      "target_path": "documentation/plans/plan-discovery-v-test-09-is-unmeasurable-for-templates-hooks-but-gets-reported-as-pas.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-04T07:23:38.000Z",
+      "staged_path": ".blackhole/staged/787/plan-index-row.md",
+      "target_path": "documentation/INDEX.md",
+      "target_kind": "append_row"
+    },
+    {
+      "route": "review",
+      "sub_mode": null,
+      "produced_by": "implementer",
+      "declared_at": "2026-09-04T08:30:00.000Z",
+      "staged_path": ".blackhole/staged/787/review-fix-review-v-test-09-unmeasurable-for-hooks-reporting-accuracy.md",
+      "target_path": "documentation/reviews/review-fix-review-v-test-09-unmeasurable-for-hooks-reporting-accuracy.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "review",
+      "sub_mode": null,
+      "produced_by": "implementer",
+      "declared_at": "2026-09-04T08:30:00.000Z",
+      "staged_path": ".blackhole/staged/787/review-index-row.md",
+      "target_path": "documentation/INDEX.md",
+      "target_kind": "append_row"
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+| plans/plan-feat-checks-declare-adr-shapes-classic-5-design-track-8-and-check-adr-headings-a.md | Declares ADR_SHAPES (classic-5 / design-track-8) and checks tracked ADR headings against either | plan | current | on ADR acceptance |

@@ -1,0 +1,28 @@
+{
+  "status": "blocked",
+  "winner": null,
+  "reasons": [
+    "dominance"
+  ],
+  "scorer_results": [
+    {
+      "scorer": "primary",
+      "winner": "Option A",
+      "margin": 32.857142857142854
+    },
+    {
+      "scorer": "critic_a",
+      "winner": "Option A",
+      "margin": 18.57142857142857
+    },
+    {
+      "scorer": "critic_b",
+      "winner": "Option A",
+      "margin": 22.85714285714285
+    }
+  ],
+  "issue": 1303,
+  "input": ".blackhole/plans/issue-1303-design-input.json",
+  "produced_by": "scripts/design-aggregate.ts",
+  "base": "206f902175e86a736d1e8f916d908bb8cbcfe9f1"
+}

@@ -1,0 +1,232 @@
+{
+  "weights": {
+    "Risk": 30,
+    "Maintainability": 25,
+    "Complexity": 20,
+    "Reversibility": 15,
+    "Consistency": 10
+  },
+  "primary": {
+    "per_option_scores": {
+      "A": {
+        "Risk": 5,
+        "Maintainability": 4,
+        "Complexity": 2,
+        "Reversibility": 5,
+        "Consistency": 4
+      },
+      "B": {
+        "Risk": 2,
+        "Maintainability": 4,
+        "Complexity": 4,
+        "Reversibility": 5,
+        "Consistency": 4
+      },
+      "C": {
+        "Risk": 3,
+        "Maintainability": 2,
+        "Complexity": 5,
+        "Reversibility": 5,
+        "Consistency": 2
+      },
+      "D": {
+        "Risk": 1,
+        "Maintainability": 5,
+        "Complexity": 5,
+        "Reversibility": 5,
+        "Consistency": 3
+      }
+    },
+    "refactoring_impact": [
+      {
+        "consumer": "scripts/lib/test-fixtures.ts writeInstalledPlugins",
+        "classification": "BREAKING",
+        "note": "/fake/path stub silently flips every existing #870 defer-path assertion"
+      },
+      {
+        "consumer": "templates/hooks/pretooluse/utils/sibling-plugin-guard.js",
+        "classification": "TRANSPARENT",
+        "note": "additive health leg behind the existing hasMercureSibling early-return"
+      }
+    ]
+  },
+  "critics": [
+    {
+      "per_option_scores": {
+        "A": {
+          "Risk": 4,
+          "Maintainability": 3,
+          "Complexity": 3,
+          "Reversibility": 4,
+          "Consistency": 4
+        },
+        "B": {
+          "Risk": 2,
+          "Maintainability": 4,
+          "Complexity": 4,
+          "Reversibility": 4,
+          "Consistency": 4
+        },
+        "C": {
+          "Risk": 2,
+          "Maintainability": 1,
+          "Complexity": 5,
+          "Reversibility": 4,
+          "Consistency": 2
+        },
+        "D": {
+          "Risk": 1,
+          "Maintainability": 3,
+          "Complexity": 5,
+          "Reversibility": 5,
+          "Consistency": 4
+        }
+      },
+      "findings": [
+        {
+          "option": "C",
+          "tag": "discriminating",
+          "severity": "CRITICAL",
+          "note": "Hardcodes mercure's own unpublished internal layout (hooks/validate-bash-command.js, hooks/validate-file-changes.js directly under installPath) with zero ability to verify against real mercure here (confirmed: no mercure@* key in this workstation's installed_plugins.json). A mercure-side rename silently and permanently reverts to 'never defer,' and per hook-event-log.js only the defer path calls recordEvent/allowSilently \u2014 a health-check failure produces zero record anywhere, not even the human-greppable trail. Textbook silent dead-code decay."
+        },
+        {
+          "option": "A",
+          "tag": "discriminating",
+          "severity": "NOTABLE",
+          "note": "scripts/lib/hook-sources.ts's extractCommandPath (line 140-145, ADR-044/#912) already extracts a script path from a hook command string (quoted-path preference, bare /~-rooted fallback, .sh/.js/.ts suffix), and enumeratePluginCacheSources/enumerateSettingsFileSources already walk installed_plugins.json installPath rows and hooks.PreToolUse[] entries. Option A's brief describes fresh parsing logic inside sibling-plugin-guard.js instead of reusing this primitive (which lacks .mjs support A's brief assumes) \u2014 two independent regexes for the same job will drift. Refactoring Impact Analysis in the brief never lists hook-sources.ts as a related file, suggesting it wasn't found. V-INT-02/03 risk."
+        },
+        {
+          "option": "B",
+          "tag": "discriminating",
+          "severity": "NOTABLE",
+          "note": "Presence + non-empty PreToolUse array never touches the script file \u2014 a hooks.json declaring an entry that points at a truncated/zero-byte script (the literal ADR-030 failure this issue exists to close) reads as healthy. B is the least coupled to mercure internals (safest against future mercure refactors, will not decay) but chronically under-covers the target threat regardless of time \u2014 it isn't fragile, it's just insufficient by construction."
+        },
+        {
+          "option": "A",
+          "tag": "domain-inherent",
+          "severity": "NOTABLE",
+          "note": "Confirmed live: scripts/lib/test-fixtures.ts's writeInstalledPlugins (line 297-305) stubs installPath: '/fake/path' for every plugin row, no real hooks.json exists there. Landing a health leg on A (or B/C) silently flips every existing #870 'defer' assertion in hooks-validate-bash.test.ts / hooks-validate-file.test.ts from true to false unless the fixture is extended first. Shared by B and C identically \u2014 read live, not just repeating the brief."
+        },
+        {
+          "option": "B",
+          "tag": "domain-inherent",
+          "severity": "NOTABLE",
+          "note": "Same test-fixtures.ts /fake/path blast radius as A \u2014 confirmed live, applies equally since B also reads installPath before checking hooks.json."
+        },
+        {
+          "option": "C",
+          "tag": "domain-inherent",
+          "severity": "NOTABLE",
+          "note": "Same test-fixtures.ts /fake/path blast radius as A/B \u2014 confirmed live."
+        },
+        {
+          "option": "D",
+          "tag": "discriminating",
+          "severity": "NOTABLE",
+          "note": "Rubric-weight observation: Risk carries 30 of 100 points but Complexity+Reversibility+Consistency+Maintainability together let a no-op score near-max on 70 of 100 points. Under my own scoring the weighted gap between D (~3.20) and A (~3.55) is narrow despite D leaving a previously-diagnosed, security-adjacent gap (#870 finding 4, ADR-030/#800 failure class) fully open with zero mitigation. The composite meaningfully flatters the do-nothing baseline; the Risk column alone (D=1) tells the real story."
+        },
+        {
+          "option": "C",
+          "tag": "discriminating",
+          "severity": "MINOR",
+          "note": "C's rationale is 'mirrors this repo's own convention,' but that convention is blackhole's, not mercure's \u2014 projecting blackhole's own directory layout onto an unrelated, separately-versioned project is not the same as consistency with an established, verified convention. The repo's actual established convention for this exact problem class is manifest-reading (hooks.json), which Option A and hook-sources.ts both use."
+        },
+        {
+          "option": "A",
+          "tag": "domain-inherent",
+          "severity": "MINOR",
+          "note": "None of A/B/C are verifiable against a real mercure install in this environment (confirmed absent from live installed_plugins.json) \u2014 any unit test can only assert against synthetic fixtures the test author controls, so real mercure-side manifest drift is structurally untestable pre-merge regardless of which option ships."
+        },
+        {
+          "option": "B",
+          "tag": "domain-inherent",
+          "severity": "MINOR",
+          "note": "Same untestable-against-real-mercure ceiling as A."
+        },
+        {
+          "option": "C",
+          "tag": "domain-inherent",
+          "severity": "MINOR",
+          "note": "Same untestable-against-real-mercure ceiling as A/B."
+        },
+        {
+          "option": "A",
+          "tag": "domain-inherent",
+          "severity": "MINOR",
+          "note": "scripts/lib/plugin-drift.ts's computePluginDrift already solves an adjacent problem (installed-cache vs repo-build hash drift) for blackhole's own plugin via injected-fs/paths DIP, but isn't directly reusable here since blackhole has no mercure source tree to hash against. Noted only because no option's brief cites it as a nearby precedent for the DIP-injected-paths testability idiom whoever implements this should follow."
+        }
+      ]
+    },
+    {
+      "per_option_scores": {
+        "A": {
+          "Risk": 4,
+          "Maintainability": 3.5,
+          "Complexity": 3,
+          "Reversibility": 4,
+          "Consistency": 5
+        },
+        "B": {
+          "Risk": 3,
+          "Maintainability": 4,
+          "Complexity": 4,
+          "Reversibility": 4.5,
+          "Consistency": 4
+        },
+        "C": {
+          "Risk": 2,
+          "Maintainability": 2,
+          "Complexity": 4,
+          "Reversibility": 4.5,
+          "Consistency": 2
+        },
+        "D": {
+          "Risk": 1,
+          "Maintainability": 4,
+          "Complexity": 5,
+          "Reversibility": 5,
+          "Consistency": 3
+        }
+      },
+      "findings": [
+        {
+          "option": "ALL",
+          "tag": "domain-inherent",
+          "severity": "CRITICAL",
+          "note": "None of A/B/C actually detect the ADR-030/#800 failure class that motivates this issue (a stale-but-present, version-mismatched cache after an unbumped reinstall). A 'file exists and is non-empty' or 'manifest declares an entry' check cannot distinguish correctly-patched code from three-months-stale code \u2014 that is the exact shape of #800. This is deliberately bounded by the brief's own no-code-execution proportionality constraint (Assumption 3, rated '~'), so it is a shared ceiling on the whole option set, not a discriminator between them."
+        },
+        {
+          "option": "C",
+          "tag": "discriminating",
+          "severity": "CRITICAL",
+          "note": "Option C assumes mercure's on-disk hook-script filenames mirror blackhole's own convention, with zero platform guarantee and zero way to verify against a real mercure install in this environment (brief confirms mercure is not installed here). If wrong \u2014 near-certain for an independently-developed sibling plugin with its own layout \u2014 C reads 'unhealthy' for a perfectly functioning mercure on every co-installed session, silently re-opening the exact double-validation cost #870 was built to eliminate, with no error surfaced. Zero detection value on the safety axis, negative value on the redundancy-reduction axis it inherits from #870."
+        },
+        {
+          "option": "B",
+          "tag": "discriminating",
+          "severity": "NOTABLE",
+          "note": "Option B never resolves or stats the script file the manifest references. A mercure install whose hooks.json still declares a PreToolUse entry but whose referenced script was deleted/moved/truncated mid-reinstall reads as healthy, and blackhole defers to a hook that cannot run. This is inside the ADR-030 failure family (declaration checked, artifact not) \u2014 B closes one layer of D's registration-only gap (manifest existence) but leaves the next layer (script existence) exactly as open as D."
+        },
+        {
+          "option": "A",
+          "tag": "discriminating",
+          "severity": "NOTABLE",
+          "note": "Brief does not specify how Option A resolves multiple installed_plugins.json rows per key. Live schema (hook-sources.ts's enumeratePluginCacheSources, test-fixtures.ts's writeInstalledPlugins) stores an ARRAY of scope-differentiated rows (user vs project+projectPath) per key, not one installPath. Picking the wrong row risks reading a stale project-scope leftover. Should reuse hook-sources.ts's existing scope/projectPath filtering and its extractCommandPath regex rather than re-deriving both (V-INT-02 risk if reimplemented)."
+        },
+        {
+          "option": "ALL",
+          "tag": "domain-inherent",
+          "severity": "MINOR",
+          "note": "The added health-check I/O (A/B/C alike) is gated behind the existing hasMercureSibling early-return in shouldDeferToMercure \u2014 it only executes in the narrow case a mercure sibling is actually registered, not on every Bash/Write/Edit call system-wide. This bounds the per-call cost concern the brief raises more tightly than 'every call' framing suggests."
+        },
+        {
+          "option": "D",
+          "tag": "discriminating",
+          "severity": "NOTABLE",
+          "note": "D is not a strawman here: it is literally the present state, i.e. the exact vulnerability the issue names (registered-but-broken mercure reads as present, blackhole stands down, no functioning validator backstops the call). Scored on its own merits it has the best Complexity/Reversibility (nothing added) but the worst Risk by construction \u2014 it is the gap, not a mitigation of it."
+        }
+      ]
+    }
+  ],
+  "design_dominance_delta": 30
+}

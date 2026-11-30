@@ -1,0 +1,1 @@
+| plans/plan-feat-planner-plan-quality-gate-cli-invoked-at-plan-time-retire-the-duplicated-pr.md | Wire scripts/checks/plan-quality-gate.check.ts's exported checks into a plan-time CLI planner.md invokes (R-11) | plan | current | on ADR acceptance |

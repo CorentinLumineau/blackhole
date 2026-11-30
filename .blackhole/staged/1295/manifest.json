@@ -1,0 +1,16 @@
+{
+  "issue": 1295,
+  "updated_at": "2026-11-18T00:00:00.000Z",
+  "entries": [
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-11-18T00:00:00.000Z",
+      "staged_path": ".blackhole/staged/1295/plan-commandpositions-treats-a-quoted-env-operand-as-the-command-word.md",
+      "target_path": "documentation/plans/plan-commandpositions-treats-a-quoted-env-operand-as-the-command-word.md",
+      "target_kind": "new_file",
+      "summary": "Make commandPositions skip every env operand containing = so the real command word after env is checked (issue 1295)"
+    }
+  ]
+}

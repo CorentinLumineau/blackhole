@@ -1,0 +1,24 @@
+{
+  "issue": 754,
+  "updated_at": "2026-09-03T10:07:27.000Z",
+  "entries": [
+    {
+      "route": "review",
+      "sub_mode": null,
+      "produced_by": "implementer",
+      "declared_at": "2026-09-03T10:07:27.000Z",
+      "staged_path": ".blackhole/staged/754/review.md",
+      "target_path": "documentation/reviews/review-discovery-findings-ledger-json-is-schema-drifted-at-scale-162-286-string-issue-r.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "review",
+      "sub_mode": null,
+      "produced_by": "implementer",
+      "declared_at": "2026-09-03T10:07:27.000Z",
+      "staged_path": ".blackhole/staged/754/index-row.md",
+      "target_path": "documentation/INDEX.md",
+      "target_kind": "append_row"
+    }
+  ]
+}

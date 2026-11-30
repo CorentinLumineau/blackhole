@@ -1,0 +1,30 @@
+{
+  "next_id": 6,
+  "decisions": [
+    {
+      "id": "PD-5",
+      "question": "Close your open PRs #1637 (#1350, bash-guard settings files) and #1638 (#1353, settings-file writable roots) and their issues as superseded by ADR-065? They patch PreToolUse guard files that PR #1647 (#1644 slice 1, your 'remove hooks everywhere' decision) deletes, and pr-lint blocks #1647 on the overlap (V-STACK-02).",
+      "options": [
+        {
+          "label": "Close as superseded",
+          "consequence": "I close #1637/#1638 and #1350/#1353 with a link to ADR-065, then merge #1647 when green"
+        },
+        {
+          "label": "Keep them",
+          "consequence": "stack #1647 on them instead (they would be undone by #1647)"
+        }
+      ],
+      "recommended": 0,
+      "evidence": "pr-lint on #1647: V-STACK-02 overlap with #1637 and #1638; both authored under your account",
+      "blocks": [
+        1647,
+        1637,
+        1638,
+        1350,
+        1353
+      ],
+      "gate": "stack-overlap",
+      "created_at": "2026-11-26T17:14:59.352Z"
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-11-19T08:49:11.600Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "allow",
+  "tier": "warn",
+  "pattern_id": "bash-write-target-unresolvable",
+  "reason": "Bash command looks write-shaped but its target could not be resolved by static inspection — cannot verify assigned-worktree containment (not confirmed unsafe). Cause: a dynamic argument, a script piped into a shell, an interpreter one-liner (node -e, python -c, perl -i), a sed e command or an awk program, whose writes the command string does not show. Remedy: use a literal absolute path under the assigned worktree, or the Write/Edit tools.",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/wt-1308",
+  "detail": "node -e '\nconst g=require(\"./templates/hooks/pretooluse/utils/bash-write-target-guard.js\");\nconst T=\"/etc/a\\\\\\\"b\\\\c\";\nfor (const c of [\n `sed -i s/a/b/ \"${T}\"`, `sort -o \"${T}\" a`, `uniq a \"${T}\"`, `git -C \"${T}\" format-patch -1`, `git format-patch --output=\"${T}\" -1`,`yq -i .a=1 \"${T}\"`, `dd if=a o",
+  "agent_id": "a0a2e3451c6d028b6",
+  "agent_type": "blackhole:implementer"
+}

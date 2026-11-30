@@ -1,0 +1,42 @@
+{
+  "issue": 726,
+  "updated_at": "2026-09-04T12:01:00.495Z",
+  "entries": [
+    {
+      "route": "investigate",
+      "sub_mode": "investigate",
+      "produced_by": "investigator",
+      "declared_at": "2026-09-04T11:47:52.000Z",
+      "staged_path": ".blackhole/staged/726/refactor-references-relocate-worker-schemas-md-s-orchestrator-side-sections-112.md",
+      "target_path": "documentation/investigations/refactor-references-relocate-worker-schemas-md-s-orchestrator-side-sections-112.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "investigate",
+      "sub_mode": "investigate",
+      "produced_by": "investigator",
+      "declared_at": "2026-09-04T11:47:52.000Z",
+      "staged_path": ".blackhole/staged/726/index-row.md",
+      "target_path": "documentation/INDEX.md",
+      "target_kind": "append_row"
+    },
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-04T12:01:00.495Z",
+      "staged_path": ".blackhole/staged/726/plan-refactor-references-relocate-worker-schemas-md-s-orchestrator-side-sections-112.md",
+      "target_path": "documentation/plans/plan-refactor-references-relocate-worker-schemas-md-s-orchestrator-side-sections-112.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-04T12:01:00.495Z",
+      "staged_path": ".blackhole/staged/726/plan-index-row.md",
+      "target_path": "documentation/INDEX.md",
+      "target_kind": "append_row"
+    }
+  ]
+}

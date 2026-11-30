@@ -1,0 +1,1 @@
+| plans/plan-test-two-scripts-checks-modules-have-no-test-under-any-convention-found-by-876-s.md | Test-coverage plan for the two scripts/checks modules (forge-adapter-routing, reformulation-surface) shipped with no test under any existing convention (found by #876's detector on first dogfood) | plan | current | on file change |

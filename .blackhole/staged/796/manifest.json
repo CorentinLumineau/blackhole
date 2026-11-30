@@ -1,0 +1,42 @@
+{
+  "issue": 796,
+  "updated_at": "2026-09-03T19:15:00.000Z",
+  "entries": [
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-03T19:15:00.000Z",
+      "staged_path": ".blackhole/staged/796/plan-findings-ledger-id-field-mixes-string-and-number-types-breaking-the-obvious-next.md",
+      "target_path": "documentation/plans/plan-findings-ledger-id-field-mixes-string-and-number-types-breaking-the-obvious-next.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-03T19:15:00.000Z",
+      "staged_path": ".blackhole/staged/796/plan-index-row.md",
+      "target_path": "documentation/INDEX.md",
+      "target_kind": "append_row"
+    },
+    {
+      "route": "review",
+      "sub_mode": null,
+      "produced_by": "implementer",
+      "declared_at": "2026-09-03T22:00:00.000Z",
+      "staged_path": ".blackhole/staged/796/review-docs-findings-ledger-id-shape-entity-key-asymmetry-consumer-path-resolution.md",
+      "target_path": "documentation/reviews/review-docs-findings-ledger-id-shape-entity-key-asymmetry-consumer-path-resolution.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "review",
+      "sub_mode": null,
+      "produced_by": "implementer",
+      "declared_at": "2026-09-03T22:00:00.000Z",
+      "staged_path": ".blackhole/staged/796/review-index-row.md",
+      "target_path": "documentation/INDEX.md",
+      "target_kind": "append_row"
+    }
+  ]
+}

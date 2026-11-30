@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "recorded_at": "2026-09-03T19:44:47.129Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "worktree-remove-unverifiable",
+  "reason": "Could not verify /tmp/pr829-wt has no unpushed commits (refs/remotes/origin/pr829-review does not exist — branch \"pr829-review\" has no known pushed state (Command failed: git -C /tmp/pr829-wt log --oneline refs/remotes/origin/pr829-review..HEAD)) — refusing rather than risk silent data loss. Remedy:",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "git fetch origin refs/pull/829/head:refs/remotes/origin/pr829-review 2>&1; git worktree remove /tmp/pr829-wt 2>&1; git worktree prune 2>&1; git branch -D pr829-review 2>&1"
+}

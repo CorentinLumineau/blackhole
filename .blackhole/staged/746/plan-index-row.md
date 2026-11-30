@@ -1,0 +1,1 @@
+| plans/plan-discovery-main-is-red-on-the-full-test-suite-742-changed-prose-to-verified-while.md | Fix for the stale `unverified` assertion in `verify.model-routing-effort.test.ts` that drifted from #742's correctly-shipped "Verified" citation, turning `main` red | plan | current | on file change |

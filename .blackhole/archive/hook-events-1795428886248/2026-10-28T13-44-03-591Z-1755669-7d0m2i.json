@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-10-28T13:44:03.591Z",
+  "hook": "validate-file-changes",
+  "tool": "Write",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "outside-assigned-worktree",
+  "reason": "Write target resolves outside the assigned worktree root (/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/agent-ae8ede04cff0dc58f)",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/agent-ae8ede04cff0dc58f",
+  "detail": "/tmp/claude-220608132/-home-clumineau-e-xpertsolutions-lan-Documents-Git-perso-blackhole--claude-worktrees-eloquent-bun-e5c52c/b658430d-5d7f-4ce0-a27b-4a2f2a54cb33/scratchpad/trim2.py",
+  "agent_id": "ae8ede04cff0dc58f",
+  "agent_type": "general-purpose"
+}

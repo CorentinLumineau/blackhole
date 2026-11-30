@@ -1,0 +1,8 @@
+{
+  "targetPath": "documentation/reviews/review-docs-lifecycle-installed-blackhole-does-not-ship-the-detector.md",
+  "slug": "docs-lifecycle-installed-blackhole-does-not-ship-the-detector",
+  "markdown": "---\ntype: review\nsummary: \"Review artifact for issue #1399 (LGTM)\"\nstatus: current\nreview_trigger: \"on file change\"\ncreated: 2026-11-23\nlast_updated: 2026-11-23\nissue: 1399\n---\n\n# Review: `blackhole/issue-1399` (e628cba)\n\n**Verdict: LGTM** — 0 BLOCK, 0 WARN at merge-readiness.\n\nDiff: PR #1417, branch `blackhole/issue-1399`.\n\n## Quality gates — campaign review aggregate\n\n| Gate | Result |\n|---|---|\n| Findings ledger | 1 BLOCK/WARN row(s) for issue #1399 |\n\n## Findings\n\n| # | file:line | V-code | Severity | Finding |\n|---|---|---|---|---|\n| 1 | `scripts/lib/build/claude-plugin-runtime.ts:44` | V-PARETO-02 | **INFO** | Reviewer note, reasoned (its probe could not run for lack of memory): SHELL_INVOCATION_RE accepts .. in the path (bash scripts/../x.sh would ship a repo-root x.sh) and matches x.sh.bak up to .sh, like the existing .ts INVOCATION_RE. Author-controlled prose only, no src/ text uses either shape, no test covers them. Below the filing floor: ledger only. |\n",
+  "indexRow": "| reviews/review-docs-lifecycle-installed-blackhole-does-not-ship-the-detector.md | Review artifact for issue #1399 (LGTM) | review | current | on file change |",
+  "verdict": "LGTM",
+  "findingsCount": 1
+}

@@ -1,0 +1,1 @@
+| audits/analysis-issue-450.md | Pre-plan architecture analysis mapping the merge-conflict gap to phase-loop/merge-gate module boundaries and existing blocker/ledger conventions | analysis | current | on file change |

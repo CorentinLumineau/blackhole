@@ -1,0 +1,16 @@
+{
+  "issue": 1270,
+  "updated_at": "2026-11-18T17:30:00.000Z",
+  "entries": [
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-11-18T17:30:00.000Z",
+      "staged_path": ".blackhole/staged/1270/plan-status-dashboard-completed-dumps-every-done-entry-issues-filed-is-oldest-first-s.md",
+      "target_path": "documentation/plans/plan-status-dashboard-completed-dumps-every-done-entry-issues-filed-is-oldest-first-s.md",
+      "target_kind": "new_file",
+      "summary": "Plan for issue 1270: the text status dashboard shows the newest 10 completed entries and filed issues with an overflow count, newest first, and prints Scope from the same source as the summary"
+    }
+  ]
+}

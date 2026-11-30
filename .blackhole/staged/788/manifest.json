@@ -1,0 +1,42 @@
+{
+  "issue": 788,
+  "updated_at": "2026-09-03T17:45:00.000Z",
+  "entries": [
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-03T17:45:00.000Z",
+      "staged_path": ".blackhole/staged/788/plan-discovery-worktree-guard-only-recognises-the-bare-literal-git-git-git-which-git.md",
+      "target_path": "documentation/plans/plan-discovery-worktree-guard-only-recognises-the-bare-literal-git-git-git-which-git.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-03T17:45:00.000Z",
+      "staged_path": ".blackhole/staged/788/plan-index-row.md",
+      "target_path": "documentation/INDEX.md",
+      "target_kind": "append_row"
+    },
+    {
+      "route": "review",
+      "sub_mode": null,
+      "produced_by": "implementer",
+      "declared_at": "2026-09-03T19:15:00.000Z",
+      "staged_path": ".blackhole/staged/788/review-fix-hooks-normalize-then-basename-compare-closes-worktree-remove-executable-spel.md",
+      "target_path": "documentation/reviews/review-fix-hooks-normalize-then-basename-compare-closes-worktree-remove-executable-spel.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "review",
+      "sub_mode": null,
+      "produced_by": "implementer",
+      "declared_at": "2026-09-03T19:15:00.000Z",
+      "staged_path": ".blackhole/staged/788/review-index-row.md",
+      "target_path": "documentation/INDEX.md",
+      "target_kind": "append_row"
+    }
+  ]
+}

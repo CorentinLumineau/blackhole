@@ -1,0 +1,33 @@
+{
+  "issue": 715,
+  "updated_at": "2026-09-02T10:11:40.000Z",
+  "entries": [
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-02T08:31:30.000Z",
+      "staged_path": ".blackhole/staged/715/plan-feat-scripts-carry-staged-artifacts-ts-script-the-mechanical-two-thirds-of-imple.md",
+      "target_path": "documentation/plans/plan-feat-scripts-carry-staged-artifacts-ts-script-the-mechanical-two-thirds-of-imple.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-02T08:31:30.000Z",
+      "staged_path": ".blackhole/staged/715/plan-index-row.md",
+      "target_path": "documentation/INDEX.md",
+      "target_kind": "append_row"
+    },
+    {
+      "route": "review",
+      "sub_mode": null,
+      "produced_by": "implementer",
+      "declared_at": "2026-09-02T10:11:40.000Z",
+      "staged_path": ".blackhole/staged/715/review-feat-scripts-carry-staged-artifacts-ts-script-the-mechanical-two-thirds-of-imple.md",
+      "target_path": "documentation/reviews/review-feat-scripts-carry-staged-artifacts-ts-script-the-mechanical-two-thirds-of-imple.md",
+      "target_kind": "new_file"
+    }
+  ]
+}

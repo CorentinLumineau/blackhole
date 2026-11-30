@@ -1,0 +1,25 @@
+{
+ "weights": {"Risk":30,"Maintainability":25,"Complexity":20,"Reversibility":15,"Consistency-with-existing-pattern":10},
+ "primary": {
+  "per_option_scores": {
+   "Option A": {"Risk":3,"Maintainability":4,"Complexity":3,"Reversibility":4,"Consistency-with-existing-pattern":5},
+   "Option B": {"Risk":2,"Maintainability":2,"Complexity":2,"Reversibility":3,"Consistency-with-existing-pattern":2},
+   "Option C": {"Risk":2,"Maintainability":3,"Complexity":2,"Reversibility":3,"Consistency-with-existing-pattern":2},
+   "Option D": {"Risk":1,"Maintainability":2,"Complexity":5,"Reversibility":5,"Consistency-with-existing-pattern":1}
+  },
+  "refactoring_impact": [
+   {"consumer":"src/agents/coordinator.md (9 sites)","classification":"DEPRECATION","note":"alias text replaced by path form; alias still works in a checkout"},
+   {"consumer":"src/references/*.md (14 files, 45 sites)","classification":"DEPRECATION","note":"same"},
+   {"consumer":"scripts/doctor.ts:11,248,267","classification":"BREAKING","note":"repo root default moves from plugin root to cwd; tests call runDoctorChecks(repoRoot) explicitly"},
+   {"consumer":"scripts/campaign-resume-signal.ts:92","classification":"DEPRECATION","note":"DOORBELL_MESSAGE names the alias; test asserts it"},
+   {"consumer":"package.json scripts status/doctor","classification":"TRANSPARENT","note":"kept for checkout users"}
+  ],
+  "adr_citations": []
+ },
+ "critics": [
+  {"per_option_scores":{"Option A":{"Risk":3,"Maintainability":5,"Complexity":3,"Reversibility":4,"Consistency-with-existing-pattern":5},"Option B":{"Risk":2,"Maintainability":2,"Complexity":2,"Reversibility":3,"Consistency-with-existing-pattern":2},"Option C":{"Risk":2,"Maintainability":3,"Complexity":2,"Reversibility":3,"Consistency-with-existing-pattern":2},"Option D":{"Risk":1,"Maintainability":1,"Complexity":5,"Reversibility":5,"Consistency-with-existing-pattern":1}},
+   "findings":[{"option":"Option A","tag":"domain-inherent","severity":"CRITICAL","note":"Inherits the rewrite's BLACKHOLE_PLUGIN_ROOT dependency (#1269); shared by every option"},{"option":"Option A","tag":"discriminating","severity":"NOTABLE","note":"doctor.ts cwd change needs an explicit testable checkout predicate"},{"option":"Option C","tag":"discriminating","severity":"CRITICAL","note":"Relies on unverified plugin bin/ PATH behaviour"},{"option":"Option D","tag":"discriminating","severity":"CRITICAL","note":"Leaves the bug in place, no guard"}],"adr_citations":[]},
+  {"per_option_scores":{"Option A":{"Risk":3,"Maintainability":5,"Complexity":3,"Reversibility":4,"Consistency-with-existing-pattern":5},"Option B":{"Risk":2,"Maintainability":2,"Complexity":2,"Reversibility":3,"Consistency-with-existing-pattern":2},"Option C":{"Risk":2,"Maintainability":3,"Complexity":2,"Reversibility":3,"Consistency-with-existing-pattern":2},"Option D":{"Risk":1,"Maintainability":1,"Complexity":5,"Reversibility":5,"Consistency-with-existing-pattern":1}},
+   "findings":[{"option":"Option A","tag":"domain-inherent","severity":"CRITICAL","note":"Falls back to the consumer repo when BLACKHOLE_PLUGIN_ROOT is unset (#1269); every option needs it"},{"option":"Option B","tag":"discriminating","severity":"CRITICAL","note":"Empty --cwd falls through to consumer package.json; second alias registry"},{"option":"Option C","tag":"discriminating","severity":"CRITICAL","note":"PATH premise unproven"},{"option":"Option D","tag":"discriminating","severity":"CRITICAL","note":"No enforcement, bug remains"}],"adr_citations":[]}
+ ]
+}

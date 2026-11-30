@@ -1,0 +1,24 @@
+{
+  "issue": 808,
+  "updated_at": "2026-09-04T09:55:00.000Z",
+  "entries": [
+    {
+      "route": "design",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-04T09:55:00.000Z",
+      "staged_path": ".blackhole/staged/808/ADR-035-unfalsifiable-control-checklist-item.md",
+      "target_path": "documentation/decisions/ADR-035-unfalsifiable-control-checklist-item.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "design",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-04T09:55:00.000Z",
+      "staged_path": ".blackhole/staged/808/decisions-index-row.md",
+      "target_path": "documentation/decisions/INDEX.md",
+      "target_kind": "append_row"
+    }
+  ]
+}

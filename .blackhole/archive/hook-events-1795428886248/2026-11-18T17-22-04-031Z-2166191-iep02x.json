@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-11-18T17:22:04.031Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "bash-outside-assigned-worktree",
+  "reason": "Bash write target resolves outside the assigned worktree root (/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/wt-1267): /.blackhole. Remedy: write inside /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/wt-1267 instead (e.g. /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/wt-1267/.blackhole) and use a literal absolute path, or the Write/Edit tools.",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/wt-1267",
+  "detail": "cd /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/wt-1267; W=$PWD; bun -e '\nconst {spawnSync}=require(\"child_process\");const fs=require(\"fs\");const path=require(\"path\");\nconst {makeTempDir}=require(\"'$W'/scripts/lib/fs.ts\");\nconst root=makeTempDir(\"proof-1267\");",
+  "agent_id": "ad42c74d975247200",
+  "agent_type": "blackhole:implementer"
+}

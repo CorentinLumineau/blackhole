@@ -1,0 +1,1 @@
+| plans/plan-discovery-70-deferred-findings-sit-behind-closed-issues-with-no-reconciliation-t.md | Plan for reconciling `findings-ledger.json` deferred findings whose `deferred_to_issue` target has closed — new terminal-state transitions, a V-DEFER-01 advisory check, and a one-time backlog triage | plan | current | on implementation |

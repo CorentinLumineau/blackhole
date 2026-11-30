@@ -1,0 +1,132 @@
+{
+  "weights": {
+    "Risk": 30,
+    "Maintainability": 25,
+    "Complexity": 20,
+    "Reversibility": 15,
+    "Consistency-with-existing-pattern": 10
+  },
+  "primary": {
+    "per_option_scores": {
+      "A": {
+        "Risk": 4,
+        "Maintainability": 5,
+        "Complexity": 4,
+        "Reversibility": 5,
+        "Consistency-with-existing-pattern": 5
+      },
+      "B": {
+        "Risk": 3,
+        "Maintainability": 3,
+        "Complexity": 3,
+        "Reversibility": 3,
+        "Consistency-with-existing-pattern": 4
+      },
+      "C": {
+        "Risk": 1,
+        "Maintainability": 3,
+        "Complexity": 4,
+        "Reversibility": 3,
+        "Consistency-with-existing-pattern": 1
+      }
+    },
+    "refactoring_impact": [
+      {
+        "consumer": "scripts/lib/build/facts.ts:58",
+        "classification": "TRANSPARENT",
+        "note": "HUNT_KINDS array append"
+      },
+      {
+        "consumer": "src/references/config-template.md:55",
+        "classification": "TRANSPARENT",
+        "note": "default kaizen.kinds append"
+      },
+      {
+        "consumer": "src/agents/hunter.md:16",
+        "classification": "TRANSPARENT",
+        "note": "kind list mention"
+      }
+    ]
+  },
+  "critics": [
+    {
+      "per_option_scores": {
+        "A": {
+          "Risk": 4,
+          "Maintainability": 5,
+          "Complexity": 4,
+          "Reversibility": 5,
+          "Consistency-with-existing-pattern": 5
+        },
+        "B": {
+          "Risk": 2,
+          "Maintainability": 2,
+          "Complexity": 2,
+          "Reversibility": 2,
+          "Consistency-with-existing-pattern": 3
+        },
+        "C": {
+          "Risk": 1,
+          "Maintainability": 3,
+          "Complexity": 4,
+          "Reversibility": 3,
+          "Consistency-with-existing-pattern": 1
+        }
+      },
+      "findings": [
+        {
+          "option": "A",
+          "tag": "domain-inherent",
+          "severity": "NOTABLE",
+          "note": "Jaccard duplicate threshold may need campaign-specific tuning"
+        },
+        {
+          "option": "B",
+          "tag": "discriminating",
+          "severity": "NOTABLE",
+          "note": "Mixes live open-issue scans with merged-PR heuristics in one kind file"
+        }
+      ]
+    },
+    {
+      "per_option_scores": {
+        "A": {
+          "Risk": 5,
+          "Maintainability": 4,
+          "Complexity": 4,
+          "Reversibility": 5,
+          "Consistency-with-existing-pattern": 5
+        },
+        "B": {
+          "Risk": 3,
+          "Maintainability": 3,
+          "Complexity": 2,
+          "Reversibility": 3,
+          "Consistency-with-existing-pattern": 4
+        },
+        "C": {
+          "Risk": 2,
+          "Maintainability": 3,
+          "Complexity": 5,
+          "Reversibility": 3,
+          "Consistency-with-existing-pattern": 1
+        }
+      },
+      "findings": [
+        {
+          "option": "C",
+          "tag": "discriminating",
+          "severity": "NOTABLE",
+          "note": "Fails AC1 literal hunt-kind requirement"
+        },
+        {
+          "option": "A",
+          "tag": "domain-inherent",
+          "severity": "MINOR",
+          "note": "Orchestrator enrichment pass adds a small new write surface"
+        }
+      ]
+    }
+  ],
+  "design_dominance_delta": 30
+}

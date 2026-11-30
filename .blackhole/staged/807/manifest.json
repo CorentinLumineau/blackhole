@@ -1,0 +1,114 @@
+{
+  "issue": 807,
+  "updated_at": "2026-09-04T09:00:00.000Z",
+  "entries": [
+    {
+      "route": "design",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-04T08:40:00.000Z",
+      "staged_path": ".blackhole/staged/807/ADR-033-durable-research-notes.md",
+      "target_path": "documentation/decisions/ADR-033-durable-research-notes.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "design",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-04T08:40:00.000Z",
+      "staged_path": ".blackhole/staged/807/decisions-index-row.md",
+      "target_path": "documentation/decisions/INDEX.md",
+      "target_kind": "append_row"
+    },
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-04T09:00:00.000Z",
+      "staged_path": ".blackhole/staged/807/plan-discovery-research-sub-mode-has-no-route-into-documentation-and-its-working-copy.md",
+      "target_path": "documentation/plans/plan-discovery-research-sub-mode-has-no-route-into-documentation-and-its-working-copy.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-04T09:00:00.000Z",
+      "staged_path": ".blackhole/staged/807/plan-index-row.md",
+      "target_path": "documentation/INDEX.md",
+      "target_kind": "append_row"
+    },
+    {
+      "route": "research",
+      "sub_mode": "research",
+      "produced_by": "investigator",
+      "declared_at": "2026-09-04T09:00:00.000Z",
+      "staged_path": ".blackhole/staged/807/research-issue-452.md",
+      "target_path": "documentation/investigations/research-no-hunt-kind-scans-the-backlog-duplicate-stale-referent-and-low-info-triage-are.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "research",
+      "sub_mode": "research",
+      "produced_by": "investigator",
+      "declared_at": "2026-09-04T09:00:00.000Z",
+      "staged_path": ".blackhole/staged/807/research-index-row-452.md",
+      "target_path": "documentation/INDEX.md",
+      "target_kind": "append_row"
+    },
+    {
+      "route": "research",
+      "sub_mode": "research",
+      "produced_by": "investigator",
+      "declared_at": "2026-09-04T09:00:00.000Z",
+      "staged_path": ".blackhole/staged/807/research-issue-469.md",
+      "target_path": "documentation/investigations/research-reasoning-effort-is-an-unrouted-spawn-dimension-model-routing-md-pins-model-tier.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "research",
+      "sub_mode": "research",
+      "produced_by": "investigator",
+      "declared_at": "2026-09-04T09:00:00.000Z",
+      "staged_path": ".blackhole/staged/807/research-index-row-469.md",
+      "target_path": "documentation/INDEX.md",
+      "target_kind": "append_row"
+    },
+    {
+      "route": "research",
+      "sub_mode": "research",
+      "produced_by": "investigator",
+      "declared_at": "2026-09-04T09:00:00.000Z",
+      "staged_path": ".blackhole/staged/807/research-issue-593.md",
+      "target_path": "documentation/investigations/research-investigate-cloudflare-free-tier-as-ci-cd-runner-workflows-sandbox-sdk-artifacts.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "research",
+      "sub_mode": "research",
+      "produced_by": "investigator",
+      "declared_at": "2026-09-04T09:00:00.000Z",
+      "staged_path": ".blackhole/staged/807/research-index-row-593.md",
+      "target_path": "documentation/INDEX.md",
+      "target_kind": "append_row"
+    },
+    {
+      "route": "research",
+      "sub_mode": "research",
+      "produced_by": "investigator",
+      "declared_at": "2026-09-04T09:00:00.000Z",
+      "staged_path": ".blackhole/staged/807/research-issue-800.md",
+      "target_path": "documentation/investigations/research-discovery-the-enforcing-pretooluse-guard-is-the-installed-plugin-copy-which-lack.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "research",
+      "sub_mode": "research",
+      "produced_by": "investigator",
+      "declared_at": "2026-09-04T09:00:00.000Z",
+      "staged_path": ".blackhole/staged/807/research-index-row-800.md",
+      "target_path": "documentation/INDEX.md",
+      "target_kind": "append_row"
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "recorded_at": "2026-08-10T13:05:59.988Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "rm-rf-root",
+  "reason": "Recursive delete targeting the root filesystem",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "cat <<EOF\nharmless $(rm -rf /) text\nEOF"
+}

@@ -1,0 +1,1 @@
+| plans/plan-hooks-health-based-not-registration-based-sibling-mercure-detection.md | Add a health-verification leg to blackhole's sibling-mercure defer guard so a registered-but-broken mercure install no longer silently stands down blackhole's own containment; Option A partial fix per issue #969's owner-ruled design | plan | current | on file change |

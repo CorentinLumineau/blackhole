@@ -1,0 +1,16 @@
+{
+  "issue": 1312,
+  "updated_at": "2026-11-18T16:55:43Z",
+  "entries": [
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-11-18T16:55:43Z",
+      "staged_path": ".blackhole/staged/1312/plan-stacking-regenerated-paths-follow-ups-consumer-repo-index-regenerate-scope-and-q.md",
+      "target_path": "documentation/plans/plan-stacking-regenerated-paths-follow-ups-consumer-repo-index-regenerate-scope-and-q.md",
+      "target_kind": "new_file",
+      "summary": "Plan for issue 1312: doc-only close-out of the REGENERATED_PATHS follow-ups, scoping the merge-conflict-protocol class-1 INDEX regenerate step to blackhole's own repo with class 3 for consumers (ADR-055 A4), and applying REGENERATED_PATHS in the queue-dag Step 3 conflict filter, guarded by a doc-contract test"
+    }
+  ]
+}

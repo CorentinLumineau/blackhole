@@ -1,0 +1,51 @@
+{
+  "issue": 450,
+  "updated_at": "2026-08-12T16:35:00.000Z",
+  "entries": [
+    {
+      "route": "analyze",
+      "sub_mode": "analyze",
+      "produced_by": "investigator",
+      "declared_at": "2026-08-12T16:02:49.000Z",
+      "staged_path": ".blackhole/staged/450/analysis-issue-450.md",
+      "target_path": "documentation/audits/analysis-issue-450.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "analyze",
+      "sub_mode": "analyze",
+      "produced_by": "investigator",
+      "declared_at": "2026-08-12T16:02:49.000Z",
+      "staged_path": ".blackhole/staged/450/index-row.md",
+      "target_path": "documentation/INDEX.md",
+      "target_kind": "append_row"
+    },
+    {
+      "route": "design",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-08-12T16:35:00.000Z",
+      "staged_path": ".blackhole/staged/450/ADR-023-merge-conflict-preflight.md",
+      "target_path": "documentation/decisions/ADR-023-merge-conflict-preflight.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "design",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-08-12T16:35:00.000Z",
+      "staged_path": ".blackhole/staged/450/decisions-index-row.md",
+      "target_path": "documentation/decisions/INDEX.md",
+      "target_kind": "append_row"
+    },
+    {
+      "route": "design",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-08-12T16:35:00.000Z",
+      "staged_path": ".blackhole/staged/450/architecture-active-constraint.md",
+      "target_path": "ARCHITECTURE.md",
+      "target_kind": "append_row"
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+{
+ "weights": {"Risk":30,"Maintainability":25,"Complexity":20,"Reversibility":15,"Consistency-with-existing-pattern":10},
+ "design_dominance_delta": 30,
+ "primary": {
+  "per_option_scores": {
+   "Option A": {"Risk":2,"Maintainability":3,"Complexity":4,"Reversibility":4,"Consistency-with-existing-pattern":3},
+   "Option B": {"Risk":4,"Maintainability":4,"Complexity":3,"Reversibility":4,"Consistency-with-existing-pattern":4},
+   "Option C": {"Risk":3,"Maintainability":3,"Complexity":2,"Reversibility":3,"Consistency-with-existing-pattern":3}
+  },
+  "refactoring_impact": [
+   {"consumer":"scripts/forge-sync.ts:76","classification":"TRANSPARENT","note":"syncQueue gains optional peerClaims input; absent reads as no peers (issue 1267)"},
+   {"consumer":"scripts/lib/forge-sync.ts:192","classification":"TRANSPARENT","note":"own-PR link already skips any entry carrying a lane note; LANE_NOTE widens to another session:"},
+   {"consumer":"scripts/campaign-status.ts:320","classification":"TRANSPARENT","note":"buildLaunchSummary gains optional peers input; Peers row reads live peers"},
+   {"consumer":"scripts/lib/campaign-status/blocked-classes.ts:27","classification":"TRANSPARENT","note":"another session: note classified with another_lane class; additive"}
+  ],
+  "adr_citations": []
+ },
+ "critics": [
+  {"per_option_scores":{"Option A":{"Risk":2,"Maintainability":3,"Complexity":4,"Reversibility":4,"Consistency-with-existing-pattern":3},"Option B":{"Risk":3,"Maintainability":3,"Complexity":2,"Reversibility":3,"Consistency-with-existing-pattern":2},"Option C":{"Risk":3,"Maintainability":2,"Complexity":1,"Reversibility":3,"Consistency-with-existing-pattern":3}},
+   "findings":[
+    {"option":"Option A","tag":"discriminating","severity":"CRITICAL","note":"Same-account same-lane claims and PRs carry no session identity, so after state loss or a crash the campaign's own prior claims and PRs look like a peer's; holds its own work and, under sleep mode, stops it from starting."},
+    {"option":"Option A","tag":"discriminating","severity":"NOTABLE","note":"Spoofing and accidental trigger are trivial: any insider or the owner can open a claude/issue-N PR, holding that issue for 40 minutes; no authenticity signal."},
+    {"option":"Option A","tag":"discriminating","severity":"NOTABLE","note":"A peer that has just started and claimed nothing is invisible; the launch gate can still print solo, the original failure."},
+    {"option":"Option A","tag":"domain-inherent","severity":"MINOR","note":"Changing openPrIndex so a same-lane PR is no longer linked as own risks regressing legitimate own-PR adoption."},
+    {"option":"Option B","tag":"discriminating","severity":"NOTABLE","note":"Reach is worktrees of one clone; another machine or clone is undetected; state-branch hosts degrade to solo and the docs must say so."},
+    {"option":"Option B","tag":"discriminating","severity":"NOTABLE","note":"No campaign pid: liveness rests on turn heartbeats within the 40-minute lease; a crashed peer holds claims until expiry, a long turn can exceed it and be treated as dead."},
+    {"option":"Option B","tag":"discriminating","severity":"NOTABLE","note":"Self-identification via a .blackhole/.tmp token plus the same-worktree+host superseded-self rule is delicate; writes need atomic rename and torn-read tolerance."},
+    {"option":"Option B","tag":"domain-inherent","severity":"MINOR","note":"Spoofing needs local filesystem write, the same trust as editing queue.json; no new attack surface."},
+    {"option":"Option B","tag":"discriminating","severity":"MINOR","note":"A state location outside .blackhole/ breaks the protocol-state SSOT and needs its own cleanup handling."},
+    {"option":"Option C","tag":"discriminating","severity":"NOTABLE","note":"Full cost of B plus A's false-positive surface; needs a rule that suspected never auto-holds or it inherits A's critical defect."},
+    {"option":"Option C","tag":"discriminating","severity":"MINOR","note":"A shared pure function reduces duplication, but the test matrix is the largest of the three."},
+    {"option":"Option C","tag":"domain-inherent","severity":"MINOR","note":"Only C covers same-clone and cross-machine, but the issue reports same-clone only."}
+   ],
+   "adr_citations":[]},
+  {"per_option_scores":{"Option A":{"Risk":2,"Maintainability":3,"Complexity":5,"Reversibility":5,"Consistency-with-existing-pattern":3},"Option B":{"Risk":4,"Maintainability":4,"Complexity":3,"Reversibility":4,"Consistency-with-existing-pattern":4},"Option C":{"Risk":3,"Maintainability":2,"Complexity":2,"Reversibility":3,"Consistency-with-existing-pattern":3}},
+   "findings":[
+    {"option":"Option A","tag":"discriminating","severity":"CRITICAL","note":"Detection depends on a peer having already claimed an issue or opened a PR; a peer in its first minutes is invisible, so the gate can still print Peers: solo and start silently."},
+    {"option":"Option A","tag":"discriminating","severity":"NOTABLE","note":"Spoofing: ForgePr has no author field, so any repo insider can forge a PR or in-progress label to hold issues or trigger the question."},
+    {"option":"Option A","tag":"discriminating","severity":"NOTABLE","note":"False positives: owner's manual claude/* PR, a crashed session's PR in the window, and a resume after state loss are all held as another session."},
+    {"option":"Option A","tag":"discriminating","severity":"MINOR","note":"Cheap and reversible and reaches other machines, but updated-at recency is a weak liveness proxy."},
+    {"option":"Option B","tag":"discriminating","severity":"NOTABLE","note":"Heartbeat registered at launch closes A's blind window; a forged entry needs local filesystem write in the git common dir, a stronger trust boundary than forge write access."},
+    {"option":"Option B","tag":"discriminating","severity":"NOTABLE","note":"Reach is one clone only; a second machine or clone is undetected, a gap the launch-gate text must state rather than render as solo."},
+    {"option":"Option B","tag":"discriminating","severity":"NOTABLE","note":"A crashed session's stale file holds claims until the 40-minute lease expires; self-supersession by worktree+host keeps own resume from reading as a peer."},
+    {"option":"Option B","tag":"discriminating","severity":"MINOR","note":"Reuses manager/peer role and 40-minute lease vocabulary; one file per session avoids write races; new lifecycle needs its own tests."},
+    {"option":"Option C","tag":"discriminating","severity":"NOTABLE","note":"Secondary forge leg inherits A's spoofing and false positives; must ask only, never hold, undercutting the one-hold-path goal."},
+    {"option":"Option C","tag":"discriminating","severity":"NOTABLE","note":"Two signals with precedence double the test matrix and user-facing states for limited marginal value."},
+    {"option":"Option C","tag":"domain-inherent","severity":"MINOR","note":"A shared pure decision function is the right seam for any option and could be adopted by B alone."},
+    {"option":"Option B","tag":"domain-inherent","severity":"MINOR","note":"Under sleep mode detection must park the question and not start; same for every option."}
+   ],
+   "adr_citations":[]}
+ ]
+}

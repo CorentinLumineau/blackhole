@@ -1,0 +1,24 @@
+{
+  "issue": 749,
+  "updated_at": "2026-09-03T08:22:54.000Z",
+  "entries": [
+    {
+      "route": "review",
+      "sub_mode": null,
+      "produced_by": "implementer",
+      "declared_at": "2026-09-03T08:22:54.000Z",
+      "staged_path": ".blackhole/staged/749/review.md",
+      "target_path": "documentation/reviews/review-chore-land-the-16-stranded-decision-log-md-rows-sitting-uncommitted-in-the-main.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "review",
+      "sub_mode": null,
+      "produced_by": "implementer",
+      "declared_at": "2026-09-03T08:22:54.000Z",
+      "staged_path": ".blackhole/staged/749/index-row.md",
+      "target_path": "documentation/INDEX.md",
+      "target_kind": "append_row"
+    }
+  ]
+}

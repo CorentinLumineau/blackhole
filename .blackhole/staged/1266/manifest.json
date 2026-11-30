@@ -1,0 +1,16 @@
+{
+  "issue": 1266,
+  "updated_at": "2026-11-18T00:00:00.000Z",
+  "entries": [
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-11-18T00:00:00.000Z",
+      "staged_path": ".blackhole/staged/1266/plan-usage-pacing-is-inert-in-the-claude-desktop-app-no-adapter-for-get-usage-plan-li.md",
+      "target_path": "documentation/plans/plan-usage-pacing-is-inert-in-the-claude-desktop-app-no-adapter-for-get-usage-plan-li.md",
+      "target_kind": "new_file",
+      "summary": "Add usage-probe --from-ccd-usage mapping get_usage plan windows (5-hour, Weekly all models) into the rate-limit cache so usage pacing works in the Claude desktop app"
+    }
+  ]
+}

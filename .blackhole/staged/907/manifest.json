@@ -1,0 +1,51 @@
+{
+  "issue": 907,
+  "updated_at": "2026-09-07T06:58:51.000Z",
+  "entries": [
+    {
+      "route": "design",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-07T06:58:51.000Z",
+      "staged_path": ".blackhole/staged/907/ADR-045-cwd-derived-worker-write-containment.md",
+      "target_path": "documentation/decisions/ADR-045-cwd-derived-worker-write-containment.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "design",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-07T06:58:51.000Z",
+      "staged_path": ".blackhole/staged/907/decisions-index-row.md",
+      "target_path": "documentation/decisions/INDEX.md",
+      "target_kind": "append_row"
+    },
+    {
+      "route": "design",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-07T06:58:51.000Z",
+      "staged_path": ".blackhole/staged/907/architecture-active-constraint.md",
+      "target_path": "ARCHITECTURE.md",
+      "target_kind": "append_row"
+    },
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-07T06:58:51.000Z",
+      "staged_path": ".blackhole/staged/907/plan-hooks-blackhole-assigned-worktree-is-unreachable-under-pattern-c-worktree-contai.md",
+      "target_path": "documentation/plans/plan-hooks-blackhole-assigned-worktree-is-unreachable-under-pattern-c-worktree-contai.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-07T06:58:51.000Z",
+      "staged_path": ".blackhole/staged/907/plan-index-row.md",
+      "target_path": "documentation/INDEX.md",
+      "target_kind": "append_row"
+    }
+  ]
+}

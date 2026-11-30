@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-11-18T16:13:47.819Z",
+  "hook": "validate-file-changes",
+  "tool": "Edit",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "outside-assigned-worktree",
+  "reason": "Write target resolves outside the assigned worktree root (/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/blackhole-plugin-scope-efa60d). Remedy: write inside /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/blackhole-plugin-scope-efa60d instead (e.g. /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/blackhole-plugin-scope-efa60d/stack-overlap.test.ts).",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/blackhole-plugin-scope-efa60d",
+  "detail": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/wt-1303/scripts/lib/stack-overlap.test.ts",
+  "agent_id": "a1b2a8753363fd99f",
+  "agent_type": "blackhole:implementer"
+}

@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "recorded_at": "2026-09-03T10:08:25.590Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "rm-rf-root",
+  "reason": "Recursive delete targeting the root filesystem",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "cd /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole\nnode -e '\nconst p = require(\"./templates/hooks/pretooluse/patterns/bash-patterns.json\");\nconst cases = [\n  [\"rm-rf-root\",        \"/usr/bin/rm -rf /\"],\n  [\"rm-rf-home\",        \"/bin/rm -rf ~/\"],\n  [\"mkfs\",              \"/sbin/mkfs."
+}

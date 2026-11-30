@@ -1,0 +1,16 @@
+{
+  "issue": 1347,
+  "updated_at": "2026-11-20T11:44:30.000Z",
+  "entries": [
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-11-20T11:44:30.000Z",
+      "staged_path": ".blackhole/staged/1347/plan-guard-parsing-gaps.md",
+      "target_path": "documentation/plans/plan-guard-parsing-gaps.md",
+      "target_kind": "new_file",
+      "summary": "Issue #1347 plan: close the Bash and Write/Edit guard gaps that let a worker reach the main clone's .blackhole/config.json and hook-events/**, split into three PRs with a head-vs-main no-new-allows differential"
+    }
+  ]
+}

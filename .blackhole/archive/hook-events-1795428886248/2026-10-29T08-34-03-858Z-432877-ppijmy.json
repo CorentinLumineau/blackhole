@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-10-29T08:34:03.858Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "allow",
+  "tier": "warn",
+  "pattern_id": "bash-write-target-unresolvable",
+  "reason": "Bash command looks write-shaped but its target could not be resolved by static inspection (a dynamic argument, or a command like python3 -c/perl -i/awk/dd/rsync whose write behavior cannot be determined from the command string alone) — cannot verify assigned-worktree containment",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "cd /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/eloquent-bun-e5c52c; gh pr diff 1073 | awk '/^diff --git/{p=($0 ~ /ledger-schema|verify.ledger|src\\/references|fixtures/)} p' | head -170",
+  "agent_id": "a243803d93d1a2511",
+  "agent_type": "general-purpose"
+}

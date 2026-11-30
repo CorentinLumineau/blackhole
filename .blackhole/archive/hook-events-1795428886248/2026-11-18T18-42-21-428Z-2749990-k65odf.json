@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-11-18T18:42:21.428Z",
+  "hook": "validate-file-changes",
+  "tool": "Write",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "outside-assigned-worktree",
+  "reason": "Write target resolves outside the assigned worktree root (/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/blackhole-plugin-scope-efa60d). Remedy: write inside /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/blackhole-plugin-scope-efa60d instead (e.g. /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/blackhole-plugin-scope-efa60d/pr-body-1293.md).",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/blackhole-plugin-scope-efa60d",
+  "detail": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/wt-1293/pr-body-1293.md",
+  "agent_id": "ae949c3fef67083f6",
+  "agent_type": "blackhole:implementer"
+}

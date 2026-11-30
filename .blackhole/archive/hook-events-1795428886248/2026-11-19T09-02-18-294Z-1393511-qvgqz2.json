@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-11-19T09:02:18.294Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "allow",
+  "tier": "warn",
+  "pattern_id": "bash-write-target-unresolvable",
+  "reason": "Bash command looks write-shaped but its target could not be resolved by static inspection — cannot verify assigned-worktree containment (not confirmed unsafe). Cause: a dynamic argument, a script piped into a shell, an interpreter one-liner (node -e, python -c, perl -i), a sed e command or an awk program, whose writes the command string does not show. Remedy: use a literal absolute path under the assigned worktree, or the Write/Edit tools.",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/blackhole-plugin-scope-efa60d",
+  "detail": "cat /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.blackhole/owner-decisions.json | python3 -c \"\nimport json,sys\nd=json.load(sys.stdin)['decisions']\nfor x in d:\n    t=x['text']\n    if '1280' in t or 'V-PLUGIN' in t or 'version bump' in t.lower(): print(x['date'],t[:900]);print()",
+  "agent_id": "a3721bdd6995f1e80",
+  "agent_type": "blackhole:reviewer"
+}

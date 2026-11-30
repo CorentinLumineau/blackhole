@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-10-29T08:39:19.857Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "allow",
+  "tier": "warn",
+  "pattern_id": "bash-write-target-unresolvable",
+  "reason": "Bash command looks write-shaped but its target could not be resolved by static inspection (a dynamic argument, or a command like python3 -c/perl -i/awk/dd/rsync whose write behavior cannot be determined from the command string alone) — cannot verify assigned-worktree containment",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "M=/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.blackhole/tmp-1070; sed -i '1s/.*/Closes #1070\\n\\nPart of #1070 (GitHub resolves Closes only on the default base; stacked PR)./' $M/body.md; gh pr edit 1075 --body-file $M/body.md 2>&1 | tail -n 2; sleep 20; gh pr checks 1075 2>&1",
+  "agent_id": "aec893285faa1b04a",
+  "agent_type": "general-purpose"
+}

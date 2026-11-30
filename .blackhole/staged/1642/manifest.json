@@ -1,0 +1,15 @@
+{
+  "issue": 1642,
+  "updated_at": "2026-11-29T14:43:56.528Z",
+  "entries": [
+    {
+      "route": "plan",
+      "produced_by": "planner",
+      "sub_mode": null,
+      "target_kind": "new_file",
+      "target_path": "documentation/plans/plan-hooks-probe-whether-an-in-process-teammate-s-pretooluse-payload-cwd-follows-its.md",
+      "staged_path": ".blackhole/staged/1642/plan-hooks-probe-whether-an-in-process-teammate-s-pretooluse-payload-cwd-follows-its.md",
+      "declared_at": "2026-11-29T14:43:56Z"
+    }
+  ]
+}

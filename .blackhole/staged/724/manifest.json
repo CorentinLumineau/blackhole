@@ -1,0 +1,42 @@
+{
+  "issue": 724,
+  "updated_at": "2026-09-02T13:39:34Z",
+  "entries": [
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-02T13:39:34Z",
+      "staged_path": ".blackhole/staged/724/plan-refactor-build-named-flags-plumbing-for-build-targets-v-tree-01-tree-registry-ch.md",
+      "target_path": "documentation/plans/plan-refactor-build-named-flags-plumbing-for-build-targets-v-tree-01-tree-registry-ch.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-02T13:39:34Z",
+      "staged_path": ".blackhole/staged/724/plan-index-row.md",
+      "target_path": "documentation/INDEX.md",
+      "target_kind": "append_row"
+    },
+    {
+      "route": "review",
+      "sub_mode": null,
+      "produced_by": "implementer",
+      "declared_at": "2026-09-03T21:40:00.000Z",
+      "staged_path": ".blackhole/staged/724/review-refactor-build-named-flags-plumbing-for-build-targets-v-tree-01-tree-registry-ch.md",
+      "target_path": "documentation/reviews/review-refactor-build-named-flags-plumbing-for-build-targets-v-tree-01-tree-registry-ch.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "review",
+      "sub_mode": null,
+      "produced_by": "implementer",
+      "declared_at": "2026-09-03T21:40:00.000Z",
+      "staged_path": ".blackhole/staged/724/review-index-row.md",
+      "target_path": "documentation/INDEX.md",
+      "target_kind": "append_row"
+    }
+  ]
+}

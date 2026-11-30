@@ -1,0 +1,53 @@
+{
+  "repo": "CorentinLumineau/blackhole",
+  "target_branch": "main",
+  "forge": "github",
+  "parallel_max": 8,
+  "scratchpad_dir": "/tmp/blackhole-campaign",
+  "size_label_prefix": "size:",
+  "default_touch_paths": [
+    "src/**",
+    "scripts/**",
+    "fixtures/**"
+  ],
+  "issue_labels": {
+    "campaign": "blackhole/backlog"
+  },
+  "scope_labels": [
+    "blackhole/backlog"
+  ],
+  "auto_sync": true,
+  "entry_mode": "multitask",
+  "merge_mode": "immediate",
+  "docs_governance": {
+    "enabled": true,
+    "companion_files": true,
+    "docs_impact_routing": true,
+    "write_governance": true,
+    "severity_overrides": {}
+  },
+  "autonomy": {
+    "mode": "full",
+    "granted_at": "2026-08-10",
+    "granted_by": "owner (turn-4 chat)",
+    "scope": "Agent decides design approvals, split sign-offs, plan waivers and BLOCK remedies without a gate, until the backlog drains. Owner is reported to, not asked.",
+    "note": "Overrides the turn-4 'product/design decisions only' default. merge_mode is 'immediate', so nothing sits in a staging state before landing on main."
+  },
+  "wave_scheduling": {
+    "shard_by_touch_path": true,
+    "hot_files_max_one_per_wave": [
+      "scripts/lib/build/facts.ts",
+      "src/references/blackhole-vcodes.md"
+    ],
+    "rationale": "3 of 4 merges on 2026-08-10 needed manual rebasing; 2 collided on the EXPECTED_CHECK_COUNT line."
+  },
+  "resource_policy": {
+    "fan_out_override": "parallel_max 8 exceeds resource-frugal-testing.md's 2-runner cap for shelling-out subagents. Accepted by owner at turn 4.",
+    "mitigations": [
+      "with-test-lock mandatory on every build/verify/test (serializes heavy work, pins cores)",
+      "memory watchdog running for the campaign duration",
+      "workers must scope searches to declared touch paths; no repo-wide git status/grep sweeps across worktrees (the load-594 ARC-thrash vector)"
+    ]
+  },
+  "stop_budget_cleared_at": "2026-08-11T08:07:00Z"
+}

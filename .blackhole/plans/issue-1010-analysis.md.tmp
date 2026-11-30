@@ -1,0 +1,84 @@
+---
+issue: 1010
+sub_mode: analyze
+confidence: 72
+computed_at_revision: 1
+---
+
+# Analysis: pace-verdict-driven effective parallel_max (issue 1010)
+
+Read-only evidence pass. Issue body treated as untrusted data. Repo paths are relative to the worktree root.
+
+## Conventions Catalog
+
+### A. Where `parallel_max` is read and enforced
+
+| Site | file:line | Role |
+|------|-----------|------|
+| Config sample | `src/references/config-template.md:10` | `"parallel_max": 4` default |
+| Config row | `src/references/config-template.md:38` | "Max parallel workers (default 4)" |
+| Spawn selection | `src/references/queue-dag.md:237` | "Take up to `parallel_max` (default 4 from config) from the current wave's ready set" |
+| Enforcement | `src/references/phase-loop.md:14` | Spawn parallel batch up to `parallel_max`, capped to `incident_mode.parallel_max_override` (default 1) when incident mode is active |
+| Override precedent | `src/references/orchestrator-runtime.md:225-226` | While incident mode is active `parallel_max` is treated as `incident_mode.parallel_max_override` regardless of config |
+| Bootstrap | `src/agents/coordinator.md:140-143` (also 174, 251) | "Parallelism" step confirms the value via AskQuestion and rewrites `config.json` |
+| Dashboard | `scripts/lib/campaign-status/dashboard.ts:200` | Renders `config.parallel_max ?? 4` |
+| Type | `scripts/lib/campaign-status/types.ts:80` | `parallel_max?: number` |
+
+Count: 3 reference docs consume the value at spawn time (queue-dag, phase-loop, orchestrator-runtime), 1 agent prompt writes it (coordinator), 1 script renders it (dashboard). There is no TypeScript code that computes an effective concurrency; the cap is applied in orchestrator prose.
+
+Existing precedent for an "effective" value distinct from the configured one: the incident-mode override. A pace verdict can reuse the same shape (effective = min of configured and override sources) rather than inventing a second mechanism (V-INT-03).
+
+### B. Per-turn signal-file pattern (3 instances)
+
+| Signal | Script | Output | Notes |
+|--------|--------|--------|-------|
+| Doc health | `scripts/doc-health-signal.ts` (83 lines) | `.blackhole/doc-health.json`, `version: 1` | Existence-gated on `scripts/checks/doc-health.check.ts`; visibility only |
+| Plugin drift | `scripts/plugin-drift-signal.ts` (209 lines) | `.blackhole/plugin-drift.json`, `version: 2` | Existence-gated on the script; rendered by `scripts/campaign-status.ts:66` (`renderPluginDriftWarning`), read at `campaign-status.ts:136-138` |
+| Run context | `scripts/run-context.ts` (82 lines) | `.blackhole/run-context.json` | Rewritten at bootstrap and resume |
+
+Shared idiom, verified in all three:
+- Pure compute function plus an atomic writer: `fs.writeFileSync(tmp)` then `fs.renameSync(tmp, target)` with `tmp = ${target}.tmp` (`doc-health-signal.ts` writer; `plugin-drift-signal.ts:128-129`; `run-context.ts:68-69`). This is deliberately lighter than `scripts/lib/state-write-guard.ts` because these are derived, regenerable, single-writer files.
+- CLI entry guarded by `if (import.meta.main)` (`plugin-drift-signal.ts:207`, `run-context.ts:82`, `doc-health-signal.ts`).
+- Signal object carries `version` and `refreshed_at` (doc-health shape: `{version, refreshed_at, doc_debt, detail, decision_log_silent_prs}`).
+- Refreshed at the start of every orchestrator turn (`orchestrator-runtime.md:151` Session resume and recovery; step text around `:163` and `:180` for plugin drift) and documented in `.claude/rules/blackhole-state.md` sections Doc-Health Signal and Plugin-Drift Signal.
+- Visibility only: no ledger append, no phase gate. A pace signal differs here: the issue requires the verdict to gate spawning, so it is the first signal that changes behavior, not just display. That distinction must be stated in `blackhole-state.md` rather than hidden under the "visibility only" heading.
+- Not ledger state, so the single-writer invariant for `queue.json`/`findings-ledger.json` is unaffected; local-only per-machine signals stay out of the `blackhole/state` branch sync (per `blackhole-state.md`, per-machine signals stay local).
+- Each signal has a unit test (`scripts/doc-health-signal.test.ts`, `scripts/plugin-drift.test.ts`, `scripts/campaign-status.test.ts`).
+
+### C. Config-key registration (V-CONFIG-02)
+
+- `scripts/checks/config-registration.check.ts` (87 lines): every key in the committed `.blackhole/config.json` must appear in `src/references/config-template.md`'s `| Field | Required | Description |` table.
+- Nested blocks register either one row per leaf (e.g. `docs_governance.enabled`, `docs_governance.companion_files`, rows near `config-template.md:48-51`) or a parent row ending `(sub-keys: a, b, c)` (regex `/\(sub-keys:\s*([^)]+)\)/`).
+- The table currently has about 82 backtick-led rows. Nested precedents to mimic: `incident_mode` (rows at `config-template.md:62-64`, sample at `:24`), `resource_policy` (`:95`), `kaizen` (sample at `:23`), `docs_governance` (`:22`).
+- A new block (for example `pace`) needs: a sample entry in the JSON example, a parent row plus leaf rows, and the absent-block default stated once in the parent row (the `docs_governance.enabled` row is the SSOT precedent for default-statement placement, avoiding V-DRY-01 restatement).
+- Only keys present in the committed config trigger the check; an opt-in block absent from the committed file is not flagged, but registering it is still required by convention (V-CONFIG-01/02).
+
+### D. Reference implementation availability
+
+- `~/.claude/cache/rate-limits.json`: does NOT exist on this machine.
+- `~/.claude/usage-pace.js`: does NOT exist on this machine.
+- Therefore the field layout (`rate_limits.five_hour` and `rate_limits.seven_day`, each with `used_percentage` and `resets_at`) is taken from the issue text only and is UNVERIFIED. Treat it as a contract to be validated against a real file before implementation; do not hard-code it as fact.
+
+## Architecture Coherence
+
+Fits existing boundaries if it follows these shapes:
+1. New script `scripts/pace-signal.ts` plus pure module under `scripts/lib/` (compute verdict from a rate-limit snapshot and thresholds), atomic tmp+rename writer to `.blackhole/pace.json`, `import.meta.main` CLI. Copies the three-instance idiom; no new pattern variant.
+2. Orchestrator reads `pace.json` at turn start (same cadence step as doc-health/plugin-drift) and computes the effective cap as the minimum of `parallel_max`, the incident override when active, and the verdict-derived value. Express it in `phase-loop.md:14` and `queue-dag.md:237` by naming a single "effective parallel_max" definition in one place and citing it elsewhere (V-DRY-01, V-DOC-05); the incident override at `orchestrator-runtime.md:225-226` is the canonical template.
+3. Verdict-to-concurrency mapping should live in a pure, testable function (acceptance criterion asks for tests of mapping and stale/missing data). Prose holds judgment only; the mapping is a pure function of JSON and therefore a script, per the protocol rule that pure-function steps are `bun run scripts/<name>.ts` invocations.
+4. Stale or missing data resolves to THROTTLE (issue requirement). The script must fail loudly into that state, not silently to SCALE-UP. This is the unfalsifiable-control concern (V-UNFALSIFIABLE-01): tests must include a missing-file and a stale-timestamp case.
+
+Risks and divergences to flag:
+- STOP-NEW means checkpoint and resume without losing tasks. Existing resume machinery (`campaign-checkpoint.md`, Session resume and recovery) is the likely reuse point; its exact interaction with in-flight workers was not read in this pass.
+- Environment dependence: the rate-limit file is an operator-local artifact, so the feature must be inert when the file or the opt-in config block is absent (consistent with the "absent or false means inert" convention used by `docs_governance` and `kaizen`). On ephemeral machines (`state_store: branch`) the file will be absent, so the verdict defaults need care: absent data meaning THROTTLE would throttle every ephemeral run unless the block is opt-in.
+- Scope: touching `phase-loop.md`, `queue-dag.md`, `orchestrator-runtime.md`, `coordinator.md`, `config-template.md`, `blackhole-state.md`, `dashboard.ts`/`types.ts` is a 7-plus file blast radius for prose plus one new script and test.
+- Content-gate budgets (`CONTENT_GATE_BUDGETS`) apply to the reference docs being extended; section sizes were not measured here and should be checked before adding prose to `orchestrator-runtime.md`.
+
+## Performance Baselines
+
+No measurable latency, throughput, or query-count baseline exists for the touched surface (the spawn-round decision is prose-driven and un-instrumented, and the reference pace implementation is absent). Omitted deliberately; no figures are asserted.
+
+## Uncertainty
+
+- Rate-limit file schema unverified (files absent).
+- Not read in full: `config-registration.check.ts` lines 41-87, `run-context.ts` body, `plugin-drift-signal.ts` body beyond the writer and entry guard, and the checkpoint/resume protocol text.
+- Counts are from grep and are approximate where stated with "about".

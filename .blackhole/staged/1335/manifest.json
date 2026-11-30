@@ -1,0 +1,16 @@
+{
+  "issue": 1335,
+  "updated_at": "2026-11-18T19:05:12Z",
+  "entries": [
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-11-18T19:05:12Z",
+      "staged_path": ".blackhole/staged/1335/plan-release-side-tie-break-for-a-mutual-peer-hold-in-syncqueue-plus-three-doc-and-er.md",
+      "target_path": "documentation/plans/plan-release-side-tie-break-for-a-mutual-peer-hold-in-syncqueue-plus-three-doc-and-er.md",
+      "target_kind": "new_file",
+      "summary": "Release-side tie-break for a mutual peer hold in syncQueue, plus heartbeat fs-error message and two doc corrections (#1335)"
+    }
+  ]
+}

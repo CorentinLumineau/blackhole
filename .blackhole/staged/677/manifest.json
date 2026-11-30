@@ -1,0 +1,43 @@
+{
+  "issue": 677,
+  "updated_at": "2026-08-14T00:00:00.000Z",
+  "entries": [
+    {
+      "route": "design",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-08-14T00:00:00.000Z",
+      "staged_path": ".blackhole/staged/677/ADR-026-actionman-workclaude-merge-ready-gate.md",
+      "target_path": "documentation/decisions/ADR-026-actionman-workclaude-merge-ready-gate.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "design",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-08-14T00:00:00.000Z",
+      "staged_path": ".blackhole/staged/677/decisions-index-row.md",
+      "target_path": "documentation/decisions/INDEX.md",
+      "target_kind": "append_row"
+    },
+    {
+      "route": "design",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-08-14T00:00:00.000Z",
+      "staged_path": ".blackhole/staged/677/architecture-active-constraint.md",
+      "target_path": "ARCHITECTURE.md",
+      "target_kind": "append_row"
+    },
+    {
+      "route": "design",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-08-14T00:00:00.000Z",
+      "staged_path": ".blackhole/staged/677/product-principles-ruling-r004.md",
+      "target_path": "documentation/reference/product-principles.md",
+      "target_kind": "append_row",
+      "note": "Idempotency discriminator: the ruling's 'Id: R-004' string (not yet a documented discriminator shape in blackhole-state.md's guard table — nearest precedent is the ARCHITECTURE.md bullet's citation-suffix discriminator). Carrying this entry also requires bumping the target file's frontmatter rulings_revision 4 -> 5 and last_updated in the same commit -- a frontmatter edit, not a pure row append; call this out explicitly in the carry step rather than relying on the generic append_row handling alone."
+    }
+  ]
+}

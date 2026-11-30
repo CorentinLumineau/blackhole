@@ -1,0 +1,1 @@
+| plans/plan-hooks-blackhole-assigned-worktree-is-unreachable-under-pattern-c-worktree-contai.md | Standard-track plan for issue #907 -- readAssignedWorktreeRoot gains a cwd-derived containment tier closing the Pattern C gap; design-aggregate.ts blocked on dominance only, owner-ruled per ADR-045 | plan | current | on ADR-045 acceptance |

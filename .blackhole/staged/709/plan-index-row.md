@@ -1,0 +1,1 @@
+| plans/plan-docs-review-core-per-dispatch-mode-reviewer-prompt-requirements-verification-mod.md | Plan for issue #709 (R-06): per-dispatch-mode reviewer prompt requirements table reconciling review-core.md's universal checklist claim with reviewer.md §13/§24's narrower scopes | plan | current | on file change |

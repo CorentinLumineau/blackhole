@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-10-28T10:51:05.209Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "allow",
+  "tier": "warn",
+  "pattern_id": "bash-write-target-unresolvable",
+  "reason": "Bash command looks write-shaped but its target could not be resolved by static inspection (a dynamic argument, or a command like python3 -c/perl -i/awk/dd/rsync whose write behavior cannot be determined from the command string alone) — cannot verify assigned-worktree containment",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "R=/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.blackhole; TS=$(date -u +%Y%m%dT%H%M%SZ); cp $R/queue.json $R/archive/queue-$TS.json && echo snap-ok\ngh issue list --repo CorentinLumineau/blackhole --state open --json number,title,labels,body --limit 200 $(bun scripts/forge-scop",
+  "agent_id": null,
+  "agent_type": null
+}

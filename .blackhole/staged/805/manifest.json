@@ -1,0 +1,24 @@
+{
+  "issue": 805,
+  "updated_at": "2026-09-04T11:18:32.000Z",
+  "entries": [
+    {
+      "route": "analyze",
+      "sub_mode": "analyze",
+      "produced_by": "investigator",
+      "declared_at": "2026-09-04T11:18:32.000Z",
+      "staged_path": ".blackhole/staged/805/analysis-issue-805.md",
+      "target_path": "documentation/audits/analysis-issue-805.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "analyze",
+      "sub_mode": "analyze",
+      "produced_by": "investigator",
+      "declared_at": "2026-09-04T11:18:32.000Z",
+      "staged_path": ".blackhole/staged/805/index-row.md",
+      "target_path": "documentation/INDEX.md",
+      "target_kind": "append_row"
+    }
+  ]
+}

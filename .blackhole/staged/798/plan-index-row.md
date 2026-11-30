@@ -1,0 +1,1 @@
+| plans/plan-discovery-campaign-scripts-resolve-lib-imports-against-cwd-so-promotions-run-sta.md | Implementation plan for issue #798 — pins `bun run`'s `--cwd` to `--repo-root` on every self-hosting cross-tree campaign-script invocation, plus a static regression guard | plan | current | on file change |

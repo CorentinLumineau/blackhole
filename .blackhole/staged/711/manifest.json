@@ -1,0 +1,42 @@
+{
+  "issue": 711,
+  "updated_at": "2026-09-02T08:27:54.000Z",
+  "entries": [
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-02T08:27:54.000Z",
+      "staged_path": ".blackhole/staged/711/plan-feat-checks-declare-adr-shapes-classic-5-design-track-8-and-check-adr-headings-a.md",
+      "target_path": "documentation/plans/plan-feat-checks-declare-adr-shapes-classic-5-design-track-8-and-check-adr-headings-a.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-02T08:27:54.000Z",
+      "staged_path": ".blackhole/staged/711/plan-index-row.md",
+      "target_path": "documentation/INDEX.md",
+      "target_kind": "append_row"
+    },
+    {
+      "route": "review",
+      "sub_mode": null,
+      "produced_by": "implementer",
+      "declared_at": "2026-09-03T20:40:00.000Z",
+      "staged_path": ".blackhole/staged/711/review-feat-checks-declare-adr-shapes-and-check-adr-headings-against-either.md",
+      "target_path": "documentation/reviews/review-feat-checks-declare-adr-shapes-and-check-adr-headings-against-either.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "review",
+      "sub_mode": null,
+      "produced_by": "implementer",
+      "declared_at": "2026-09-03T20:40:00.000Z",
+      "staged_path": ".blackhole/staged/711/review-index-row.md",
+      "target_path": "documentation/INDEX.md",
+      "target_kind": "append_row"
+    }
+  ]
+}

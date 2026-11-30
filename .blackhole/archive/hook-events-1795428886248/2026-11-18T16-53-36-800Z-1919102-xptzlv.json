@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-11-18T16:53:36.800Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "allow",
+  "tier": "warn",
+  "pattern_id": "bash-write-target-unresolvable",
+  "reason": "Bash command looks write-shaped but its target could not be resolved by static inspection — cannot verify assigned-worktree containment (not confirmed unsafe). Cause: a dynamic argument, a script fed to a shell or interpreter on stdin, an interpreter one-liner (node -e, python -c, perl -i), a sed e command or an awk program, whose writes the command string does not show. Remedy: use a literal absolute path under the assigned worktree, or the Write/Edit tools.",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/blackhole-plugin-scope-efa60d",
+  "detail": "cd /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole && gh pr comment 1315 --body '<!-- blackhole:review-verdict head=53d21733ad397295aeadb7b7145a7cea7c1bc748 -->\n**Verdict: LGTM** (head `53d21733`). CI: Protocol Conformance pass, pr-lint pass, Release Notes Gate skipped.\n\n- **T6 mu",
+  "agent_id": "a7aaebdeee679af9e",
+  "agent_type": "blackhole:reviewer"
+}

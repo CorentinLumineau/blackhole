@@ -1,0 +1,1 @@
+| plans/plan-act-on-the-three-adr-watch-thresholds-v-watch-01-fires-on.md | Implementation plan executing ADR-037's disposition of the three ADR_WATCH_ITEMS trips (accept-with-expiry item 1, split item 2 into implementer-schemas.md, raise+correct item 3) in one coordinated PR | plan | current | on ADR acceptance |

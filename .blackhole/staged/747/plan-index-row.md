@@ -1,0 +1,1 @@
+| plans/plan-discovery-ci-never-runs-the-test-suite-bun-test-is-absent-from-every-workflow-so.md | Plan for wiring `bun test` into `verify.yml` CI and documenting that CI green now covers the full suite | plan | current | on release |

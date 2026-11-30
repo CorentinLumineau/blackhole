@@ -1,0 +1,69 @@
+{
+  "issue": 800,
+  "updated_at": "2026-09-03T18:00:00.000Z",
+  "entries": [
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-03T14:20:28.000Z",
+      "staged_path": ".blackhole/staged/800/plan-discovery-the-enforcing-pretooluse-guard-is-the-installed-plugin-copy-which-lack.md",
+      "target_path": "documentation/plans/plan-discovery-the-enforcing-pretooluse-guard-is-the-installed-plugin-copy-which-lack.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-03T14:20:28.000Z",
+      "staged_path": ".blackhole/staged/800/plan-index-row.md",
+      "target_path": "documentation/INDEX.md",
+      "target_kind": "append_row"
+    },
+    {
+      "route": "design",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-03T18:00:00.000Z",
+      "staged_path": ".blackhole/staged/800/ADR-030-plugin-cache-version-bump-gate.md",
+      "target_path": "documentation/decisions/ADR-030-plugin-cache-version-bump-gate.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "design",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-03T18:00:00.000Z",
+      "staged_path": ".blackhole/staged/800/decisions-index-row.md",
+      "target_path": "documentation/decisions/INDEX.md",
+      "target_kind": "append_row"
+    },
+    {
+      "route": "design",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-03T18:00:00.000Z",
+      "staged_path": ".blackhole/staged/800/architecture-active-constraint.md",
+      "target_path": "ARCHITECTURE.md",
+      "target_kind": "append_row"
+    },
+    {
+      "route": "review",
+      "sub_mode": null,
+      "produced_by": "implementer",
+      "declared_at": "2026-09-03T18:15:00.000Z",
+      "staged_path": ".blackhole/staged/800/review-feat-reviewer-plugin-cache-version-bump-gate-drift-signal.md",
+      "target_path": "documentation/reviews/review-feat-reviewer-plugin-cache-version-bump-gate-drift-signal.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "review",
+      "sub_mode": null,
+      "produced_by": "implementer",
+      "declared_at": "2026-09-03T18:15:00.000Z",
+      "staged_path": ".blackhole/staged/800/review-index-row.md",
+      "target_path": "documentation/INDEX.md",
+      "target_kind": "append_row"
+    }
+  ]
+}

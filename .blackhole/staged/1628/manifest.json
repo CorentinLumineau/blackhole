@@ -1,0 +1,42 @@
+{
+  "issue": 1628,
+  "updated_at": "2026-11-30T09:01:38.799Z",
+  "entries": [
+    {
+      "route": "plan",
+      "produced_by": "planner",
+      "sub_mode": null,
+      "target_kind": "new_file",
+      "target_path": "documentation/plans/plan-feat-release-move-the-v-plugin-01-version-bump-from-feature-prs-to-the-release-c.md",
+      "staged_path": ".blackhole/staged/1628/plan-feat-release-move-the-v-plugin-01-version-bump-from-feature-prs-to-the-release-c.md",
+      "declared_at": "2026-11-29T15:00:45Z"
+    },
+    {
+      "route": "design",
+      "produced_by": "designer",
+      "sub_mode": null,
+      "target_kind": "new_file",
+      "target_path": "documentation/decisions/ADR-072-version-bump-is-each-repos-declared-release-model.md",
+      "staged_path": ".blackhole/staged/1628/ADR-072-version-bump-is-each-repos-declared-release-model.md",
+      "declared_at": "2026-11-30T09:00:22Z"
+    },
+    {
+      "route": "design",
+      "produced_by": "designer",
+      "sub_mode": null,
+      "target_kind": "append_row",
+      "target_path": "documentation/decisions/INDEX.md",
+      "staged_path": ".blackhole/staged/1628/decisions-index-row.md",
+      "declared_at": "2026-11-30T09:00:22Z"
+    },
+    {
+      "route": "analyze",
+      "produced_by": "investigator",
+      "sub_mode": "analyze",
+      "target_kind": "new_file",
+      "target_path": "documentation/audits/analysis-issue-1628.md",
+      "staged_path": ".blackhole/staged/1628/analysis-issue-1628.md",
+      "declared_at": "2026-11-30T09:00:22Z"
+    }
+  ]
+}

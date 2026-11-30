@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "recorded_at": "2026-09-04T07:33:29.642Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "worktree-remove-unverifiable",
+  "reason": "Could not verify /tmp/blackhole-campaign/wt-795 has no unpushed commits (refs/remotes/origin/blackhole/issue-795 does not exist — branch \"blackhole/issue-795\" has no known pushed state (Command failed: git -C /tmp/blackhole-campaign/wt-795 log --oneline refs/remotes/origin/blackhole/issue-795..HEAD)",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "git -C /tmp/blackhole-campaign/wt-795 status --porcelain 2>&1\ngit worktree remove /tmp/blackhole-campaign/wt-795"
+}

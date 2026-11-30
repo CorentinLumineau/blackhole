@@ -1,0 +1,1 @@
+- Backlog hygiene (duplicate open issues, stale referents, low-information enrichment) must run through the `backlog` kaizen hunt kind and its orchestrator enrichment pass — not ad-hoc scripts or retrospective heuristics. (ADR-022)

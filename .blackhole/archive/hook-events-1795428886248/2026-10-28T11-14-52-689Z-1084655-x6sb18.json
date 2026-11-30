@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-10-28T11:14:52.689Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "allow",
+  "tier": "warn",
+  "pattern_id": "bash-write-target-unresolvable",
+  "reason": "Bash command looks write-shaped but its target could not be resolved by static inspection (a dynamic argument, or a command like python3 -c/perl -i/awk/dd/rsync whose write behavior cannot be determined from the command string alone) — cannot verify assigned-worktree containment",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "git add -u && git add plugins/blackhole-claude/scripts && git status --short | grep -v '^[MA] ' | head; git commit -qm \"fix(claude-bundle): rewrite --cwd-pinned script invocations to the plugin root\n\nThe marketplace bundle rewrote plain 'bun run scripts/x.ts' calls to the plugin\nroot but left 'bun r",
+  "agent_id": null,
+  "agent_type": null
+}

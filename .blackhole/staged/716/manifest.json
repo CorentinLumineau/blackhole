@@ -1,0 +1,42 @@
+{
+  "issue": 716,
+  "updated_at": "2026-09-02T13:02:26Z",
+  "entries": [
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-02T08:36:59.000Z",
+      "staged_path": ".blackhole/staged/716/plan-feat-planner-plan-quality-gate-cli-invoked-at-plan-time-retire-the-duplicated-pr.md",
+      "target_path": "documentation/plans/plan-feat-planner-plan-quality-gate-cli-invoked-at-plan-time-retire-the-duplicated-pr.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-02T08:36:59.000Z",
+      "staged_path": ".blackhole/staged/716/plan-index-row.md",
+      "target_path": "documentation/INDEX.md",
+      "target_kind": "append_row"
+    },
+    {
+      "route": "review",
+      "sub_mode": null,
+      "produced_by": "implementer",
+      "declared_at": "2026-09-02T13:02:26Z",
+      "staged_path": ".blackhole/staged/716/review.md",
+      "target_path": "documentation/reviews/review-feat-planner-plan-quality-gate-cli-invoked-at-plan-time.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "review",
+      "sub_mode": null,
+      "produced_by": "implementer",
+      "declared_at": "2026-09-02T13:02:26Z",
+      "staged_path": ".blackhole/staged/716/index-row.md",
+      "target_path": "documentation/INDEX.md",
+      "target_kind": "append_row"
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "recorded_at": "2026-08-10T17:25:28.771Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "allow",
+  "tier": "warn",
+  "pattern_id": "git-push-force",
+  "reason": "Force push can overwrite remote history",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "cd /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.worktrees/wt-512 && gh pr comment 555 --body \"$(cat <<'EOF'\nReview round addressed.\n\n## V-DOCSYNC-01 (BLOCK) — hook-schemas.md sync\n\nUpdated `src/references/hook-schemas.md` (the SSOT, per this doc's own header noting `.claude/sk"
+}

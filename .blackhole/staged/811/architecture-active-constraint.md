@@ -1,0 +1,1 @@
+- `documentation/INDEX.md` is a generated build artifact — never hand-append a row to it; add a `summary:` frontmatter field to the doc instead and let the generator produce the row (ADR-031)

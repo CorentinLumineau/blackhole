@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-11-18T19:16:54.983Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "bash-outside-assigned-worktree",
+  "reason": "Bash write target resolves outside the assigned worktree root (/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/blackhole-plugin-scope-efa60d): /.blackhole. Remedy: write inside /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/blackhole-plugin-scope-efa60d instead (e.g. /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/blackhole-plugin-scope-efa60d/.blackhole) and use a literal absolute path, or the Write/Edit tools.",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/blackhole-plugin-scope-efa60d",
+  "detail": "cd /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole && bun run scripts/campaign-record.ts park --campaign-dir \"$PWD/.blackhole\" --question \"Planner and implementer subagents are denied writes to the campaign's own .blackhole/plans and .blackhole/staged (outside-assigned-worktree gu",
+  "agent_id": null,
+  "agent_type": null
+}

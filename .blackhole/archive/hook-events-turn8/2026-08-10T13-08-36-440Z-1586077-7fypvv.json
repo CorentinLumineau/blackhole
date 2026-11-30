@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "recorded_at": "2026-08-10T13:08:36.440Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "rm-rf-root",
+  "reason": "Recursive delete targeting the root filesystem",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "cd /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole\npython3 <<'PYEOF'\nimport json, os\nfrom datetime import datetime, timezone\nNOW=datetime.now(timezone.utc).strftime(\"%Y-%m-%dT%H:%M:%SZ\")\nlp=\".blackhole/findings-ledger.json\"; l=json.load(open(lp)); bf=len(l[\"findings\"]); nid=l[\"nex"
+}

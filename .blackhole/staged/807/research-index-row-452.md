@@ -1,0 +1,1 @@
+| investigations/research-no-hunt-kind-scans-the-backlog-duplicate-stale-referent-and-low-info-triage-are.md | Confirms no kaizen hunt kind performs backlog-hygiene triage (duplicate/stale-referent/low-info detection over open forge issues) — all 9 existing kinds scan code, docs, or campaign output, none walks open issues | research | current | on file change |

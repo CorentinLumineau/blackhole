@@ -1,0 +1,43 @@
+{
+  "issue": 1519,
+  "updated_at": "2026-11-30T09:02:35.302Z",
+  "entries": [
+    {
+      "route": "plan",
+      "produced_by": "planner",
+      "sub_mode": null,
+      "target_kind": "new_file",
+      "target_path": "documentation/plans/plan-feat-forge-migrate-the-gitea-backend-from-tea-to-the-gt-2-0-cli.md",
+      "staged_path": ".blackhole/staged/1519/plan-feat-forge-migrate-the-gitea-backend-from-tea-to-the-gt-2-0-cli.md",
+      "declared_at": "2026-11-29T15:30:00Z"
+    },
+    {
+      "route": "design",
+      "produced_by": "designer",
+      "sub_mode": null,
+      "target_kind": "new_file",
+      "target_path": "documentation/decisions/ADR-066-gitea-backend-on-gt-as-rest-transport.md",
+      "staged_path": ".blackhole/staged/1519/ADR-066-gitea-backend-on-gt-as-rest-transport.md",
+      "declared_at": "2026-11-30T09:30:00Z"
+    },
+    {
+      "route": "design",
+      "produced_by": "designer",
+      "sub_mode": null,
+      "target_kind": "append_row",
+      "target_path": "documentation/decisions/INDEX.md",
+      "staged_path": ".blackhole/staged/1519/decisions-index-row.md",
+      "declared_at": "2026-11-30T09:30:00Z"
+    },
+    {
+      "route": "analyze",
+      "produced_by": "planner",
+      "sub_mode": "analyze",
+      "target_kind": "new_file",
+      "target_path": "documentation/audits/analysis-issue-1519.md",
+      "staged_path": ".blackhole/staged/1519/analysis-issue-1519.md",
+      "declared_at": "2026-11-30T09:30:00Z",
+      "summary": "Pre-plan analysis for issue 1519: maps every tea call site in the Gitea adapter, doctor, stack-repair and the V-FORGE-01 check against gt 2.0.0 behaviour observed read-only, and shows which porcelain rows REST can replace."
+    }
+  ]
+}

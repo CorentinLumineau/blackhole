@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "recorded_at": "2026-08-10T17:08:19.550Z",
+  "hook": "validate-file-changes",
+  "tool": "Write",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "outside-worktree",
+  "reason": "Write target resolves outside every known worktree root (/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole, /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.worktrees/wt-439, /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.worktrees/wt-474, /ho",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.worktrees/wt-512",
+  "detail": "/tmp/tmp.BacQK9wQ44/pwned.ts"
+}

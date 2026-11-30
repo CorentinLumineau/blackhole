@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-11-18T16:32:01.871Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "allow",
+  "tier": "warn",
+  "pattern_id": "bash-write-target-unresolvable",
+  "reason": "Bash command looks write-shaped but its target could not be resolved by static inspection — cannot verify assigned-worktree containment (not confirmed unsafe). Cause: a dynamic argument, a script piped into a shell, an interpreter one-liner (node -e, python -c, perl -i), a sed e command or an awk program, whose writes the command string does not show. Remedy: use a literal absolute path under the assigned worktree, or the Write/Edit tools.",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/blackhole-plugin-scope-efa60d",
+  "detail": "S=/tmp/claude-220608132/-home-clumineau-e-xpertsolutions-lan-Documents-Git-perso-blackhole--claude-worktrees-blackhole-plugin-scope-efa60d/07cabb88-c2eb-47f5-887c-3129bccfaff8/scratchpad; W=$S/probe/wt; O=$S/probe/out; cd $W; env -S \"GIT_TRACE='$W/a /../../out/c8'\" git status >/dev/null 2>&1; ls $O;",
+  "agent_id": "a2fbeaaa185ac9aad",
+  "agent_type": "blackhole:reviewer"
+}

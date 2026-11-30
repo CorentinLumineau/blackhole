@@ -1,0 +1,1 @@
+| plans/plan-v-doc-06-is-enforced-on-new-files-only-decide-whether-to-sweep-source-comment-ci.md | Measures V-DOC-06 source-comment citation drift (~550 lines/~192 files) and amends the rule to grandfather pre-existing per-file citation conventions instead of sweeping | plan | current | on file change |

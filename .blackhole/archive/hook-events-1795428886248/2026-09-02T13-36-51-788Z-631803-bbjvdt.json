@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "recorded_at": "2026-09-02T13:36:51.788Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "worktree-remove-unverifiable",
+  "reason": "Could not verify /tmp/blackhole-campaign/review-759 has no unpushed commits (/tmp/blackhole-campaign/review-759 is in detached HEAD state) — refusing rather than risk silent data loss. Remedy: if this is a pushed PR branch this worktree checked out under a local name that doesn't match its own remot",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "git worktree remove /tmp/blackhole-campaign/review-759"
+}

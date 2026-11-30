@@ -1,0 +1,25 @@
+{
+  "issue": 1390,
+  "updated_at": "2026-11-23T00:00:00.000Z",
+  "entries": [
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-11-23T00:00:00.000Z",
+      "staged_path": ".blackhole/staged/1390/plan-header-aware-adr-decisions-index-row-rendering-in-the-carry-step.md",
+      "target_path": "documentation/plans/plan-header-aware-adr-decisions-index-row-rendering-in-the-carry-step.md",
+      "target_kind": "new_file",
+      "summary": "Header-aware ADR decisions INDEX row rendering in the carry-step (issue #1390): render by column name for ADR-style headers, idempotent and id-sorted"
+    },
+    {
+      "route": "review",
+      "sub_mode": null,
+      "produced_by": "implementer",
+      "declared_at": "2026-11-23T00:00:00.000Z",
+      "staged_path": ".blackhole/staged/1390/review.md",
+      "target_path": "documentation/reviews/review-docs-lifecycle-decisions-index-rows-always-rendered-as-5-blackhole-columns.md",
+      "target_kind": "new_file"
+    }
+  ]
+}

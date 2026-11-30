@@ -1,0 +1,1 @@
+| plans/plan-discovery-carry-staged-artifacts-containment-stops-at-reporoot-so-an-in-repo-tar.md | Constrains carry-staged-artifacts.ts's target_path to an allowlist (documentation/**, root ARCHITECTURE.md) and converts write-step failures to per-entry skips, closing the arbitrary-code-execution vector in issue #784 | plan | current | on file change |

@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-10-29T10:53:14.205Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "bash-outside-assigned-worktree",
+  "reason": "Bash write target resolves outside the assigned worktree root (/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/eloquent-bun-e5c52c): /tmp/claude-220608132/p976.diff",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "cd /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/eloquent-bun-e5c52c; gh pr diff 976 > /tmp/claude-220608132/p976.diff 2>&1; wc -l /tmp/claude-220608132/p976.diff; grep -n '^diff --git' /tmp/claude-220608132/p976.diff | head -50",
+  "agent_id": "a43378284f12abfff",
+  "agent_type": "general-purpose"
+}

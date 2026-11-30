@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "recorded_at": "2026-09-03T16:41:50.742Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "worktree-remove-unresolvable-path",
+  "reason": "git worktree remove target could not be resolved statically (missing, dynamic, or multiple arguments) — cannot verify unpushed commits before removal. Remedy: re-run as a standalone command with exactly one literal absolute path (no shell variable, no glob, no chained &&/; call).",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "cd /tmp/blackhole-campaign/wt-788 && git commit -m \"$(cat <<'EOF'\nfix(hooks): normalize-then-basename-compare closes worktree-remove executable-spelling bypass\n\nworktree-removal-guard.js's findWorktreeRemoveInvocations compared the leading\ntoken of a git invocation against the exact literal string '"
+}

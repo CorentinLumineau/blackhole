@@ -1,0 +1,1 @@
+| plans/plan-documentation-index-md-serializes-the-campaign-6-rebases-per-11-merges-all-on-on.md | Design Track note for issue #811 (documentation/INDEX.md merge contention): generate-vs-append trade-off matrix, adversarial evaluation, refactoring impact — Gate blocked (dominance + breaking-consumer), pending orchestrator override | plan | current | on file change |

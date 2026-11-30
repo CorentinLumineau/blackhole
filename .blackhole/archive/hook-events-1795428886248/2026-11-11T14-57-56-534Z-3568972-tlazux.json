@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-11-11T14:57:56.534Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "allow",
+  "tier": "warn",
+  "pattern_id": "bash-write-target-unresolvable",
+  "reason": "Bash command looks write-shaped but its target could not be resolved by static inspection (a dynamic argument, or a command like python3 -c/perl -i/awk whose write behavior cannot be determined from the command string alone) — cannot verify assigned-worktree containment",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "for i in $(seq 1 120); do m=$(/usr/bin/free -m | /usr/bin/awk '/Mem:/{print $7}'); l=$(cut -d' ' -f1 /proc/loadavg); if [ \"$m\" -ge 2600 ] && /usr/bin/awk -v l=$l 'BEGIN{exit !(l/12<1.8)}'; then echo \"ready mem=$m load=$l\"; exit 0; fi; sleep 15; done; echo \"timeout mem=$m load=$l\"",
+  "agent_id": null,
+  "agent_type": null
+}

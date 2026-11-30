@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-11-18T18:19:15.041Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "bash-outside-assigned-worktree",
+  "reason": "Bash write target resolves outside the assigned worktree root (/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/blackhole-plugin-scope-efa60d): /tmp/claude-paths-1267b.txt. Remedy: write inside /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/blackhole-plugin-scope-efa60d instead (e.g. /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/blackhole-plugin-scope-efa60d/claude-paths-1267b.txt) and use a literal absolute path, or the Write/Edit tools.",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/blackhole-plugin-scope-efa60d",
+  "detail": "cd /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/wt-1267b; P=templates/hooks/pretooluse/patterns/file-patterns.json; test -f $P || P=/home/clumineau@e-xpertsolutions.lan/.claude/plugins/cache/blackhole-marketplace/blackhole/0.30.1/hooks/patterns/file-patterns.j",
+  "agent_id": "a40588e6ecbd2ee5b",
+  "agent_type": "blackhole:implementer"
+}

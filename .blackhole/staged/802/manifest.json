@@ -1,0 +1,60 @@
+{
+  "issue": 802,
+  "updated_at": "2026-09-04T11:13:12.000Z",
+  "entries": [
+    {
+      "route": "analyze",
+      "sub_mode": "analyze",
+      "produced_by": "investigator",
+      "declared_at": "2026-09-04T10:29:06.000Z",
+      "staged_path": ".blackhole/staged/802/analysis-issue-802.md",
+      "target_path": "documentation/audits/analysis-issue-802.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "analyze",
+      "sub_mode": "analyze",
+      "produced_by": "investigator",
+      "declared_at": "2026-09-04T10:29:06.000Z",
+      "staged_path": ".blackhole/staged/802/index-row.md",
+      "target_path": "documentation/INDEX.md",
+      "target_kind": "append_row"
+    },
+    {
+      "route": "design",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-04T11:10:00.000Z",
+      "staged_path": ".blackhole/staged/802/ADR-037-adr-watch-threshold-dispositions.md",
+      "target_path": "documentation/decisions/ADR-037-adr-watch-threshold-dispositions.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "design",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-04T11:10:00.000Z",
+      "staged_path": ".blackhole/staged/802/decisions-index-row.md",
+      "target_path": "documentation/decisions/INDEX.md",
+      "target_kind": "append_row"
+    },
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-04T11:13:12.000Z",
+      "staged_path": ".blackhole/staged/802/plan-act-on-the-three-adr-watch-thresholds-v-watch-01-fires-on.md",
+      "target_path": "documentation/plans/plan-act-on-the-three-adr-watch-thresholds-v-watch-01-fires-on.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-04T11:13:12.000Z",
+      "staged_path": ".blackhole/staged/802/plan-index-row.md",
+      "target_path": "documentation/INDEX.md",
+      "target_kind": "append_row"
+    }
+  ]
+}

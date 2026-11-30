@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-11-18T16:08:53.451Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "bash-outside-assigned-worktree",
+  "reason": "Bash write target resolves outside the assigned worktree root (/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/blackhole-plugin-scope-efa60d): /tmp/claude-220608132/review1305.md. Remedy: write inside /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/blackhole-plugin-scope-efa60d instead (e.g. /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/blackhole-plugin-scope-efa60d/review1305.md) and use a literal absolute path, or the Write/Edit tools.",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/blackhole-plugin-scope-efa60d",
+  "detail": "cd /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole && cat > /tmp/claude-220608132/review1305.md <<'EOF'\n## Review: LGTM (head 1dcc6ae4)\n\nNo findings. CI on the pushed head: Protocol Conformance pass, pr-lint pass, Release Notes Gate skipping.\n\n- **Gate ordering**: in `src/referenc",
+  "agent_id": "a0e3acbc98cfc083b",
+  "agent_type": "blackhole:reviewer"
+}

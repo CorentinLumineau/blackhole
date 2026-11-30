@@ -1,0 +1,52 @@
+{
+  "next_id": 12,
+  "decisions": [
+    {
+      "id": "PD-10",
+      "question": "UI gate for #1645 (hook removal slice 2): with no blocking hooks left, should the status page and text dashboard DROP the 'Hook denials' panel and the plugin-drift line entirely (not keep an empty 'no hook denials' panel)? Plan: .blackhole/plans/issue-1645.md carries the before/after mockup. Implementation waits on this answer.",
+      "options": [
+        {
+          "label": "Drop both entirely",
+          "consequence": "remove the Hook denials panel and the plugin-drift line; the plugin version warning stays"
+        },
+        {
+          "label": "Keep an empty panel",
+          "consequence": "show 'no hook denials' for old installs that still write hook events"
+        }
+      ],
+      "recommended": 0,
+      "evidence": "route ui:true, no size label -> ui_gate pending; planner judges it an easy yes since the guards are gone",
+      "blocks": [
+        1645,
+        1644
+      ],
+      "gate": "ui",
+      "created_at": "2026-11-26T17:57:52.574Z"
+    },
+    {
+      "id": "PD-11",
+      "question": "#1391 (docs-lifecycle: review_trigger written but never evaluated): what should evaluating it do, and who owns the trigger grammar? Planner found the field is free text everywhere (196 'on file change', 45 'on ADR acceptance') and nothing evaluates it.",
+      "options": [
+        {
+          "label": "Advisory + blackhole grammar",
+          "consequence": "add a doc-health signal listing plans whose 'on issue-close #N' issue is closed (no auto-mutation); blackhole defines that one parseable form, files a mercure issue to adopt it (~1 day)"
+        },
+        {
+          "label": "Auto-deprecate",
+          "consequence": "a post-merge step marks the doc deprecated / outcome: done when its trigger fires (~3 days, harder to reverse)"
+        },
+        {
+          "label": "Mercure first",
+          "consequence": "block until mercure defines the shared grammar"
+        }
+      ],
+      "recommended": 0,
+      "evidence": "doc-health.check.ts:41 checks presence only; writers set constant 'on file change' (promote-review-artifact.ts:165, carry-staged-artifacts.ts:157, roadmap/sync.ts:55)",
+      "blocks": [
+        1391
+      ],
+      "gate": "design",
+      "created_at": "2026-11-26T18:11:55.534Z"
+    }
+  ]
+}

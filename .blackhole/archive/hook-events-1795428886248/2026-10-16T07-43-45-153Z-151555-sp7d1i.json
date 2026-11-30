@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-10-16T07:43:45.153Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "bash-outside-assigned-worktree",
+  "reason": "Bash write target resolves outside the assigned worktree root (/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/worktrees/blackhole/hazel-ibis/blackhole): /dev/null",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/worktrees/blackhole/hazel-ibis/blackhole",
+  "detail": "git worktree prune && git fetch --prune -q && git log --oneline -1 origin/main && git log --oneline -1 HEAD && gh issue create --title \"fix(hooks): bash write-target guard denies 2>/dev/null and prints warn noise into sessions\" --label bug --body \"$(cat <<'EOF'\n## Problem\nIn any session whose cwd is",
+  "agent_id": null,
+  "agent_type": null
+}

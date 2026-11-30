@@ -1,0 +1,33 @@
+{
+  "next_id": 5,
+  "decisions": [
+    {
+      "id": "PD-4",
+      "question": "Hook issues touch templates/hooks/** and need a version bump plus reinstall. Dispatch them in this catchup?",
+      "options": [
+        {
+          "label": "Keep skipping",
+          "consequence": "work the non-hook set only"
+        },
+        {
+          "label": "Dispatch hooks",
+          "consequence": "campaign bumps the version, you reinstall after merge"
+        }
+      ],
+      "recommended": 0,
+      "evidence": "Owner skipped hook fixes for the 2026-11-23 invocation (owner-decisions 43); that answer was per invocation.",
+      "blocks": [
+        1284,
+        1342,
+        1347,
+        1350,
+        1351,
+        1353,
+        1438,
+        1495,
+        1501
+      ],
+      "created_at": "2026-11-24T13:06:33.573Z"
+    }
+  ]
+}

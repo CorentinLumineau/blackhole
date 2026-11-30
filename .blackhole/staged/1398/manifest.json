@@ -1,0 +1,25 @@
+{
+  "issue": 1398,
+  "updated_at": "2026-11-23T11:30:00.000Z",
+  "entries": [
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-11-23T10:55:33.000Z",
+      "staged_path": ".blackhole/staged/1398/plan-docs-lifecycle-mercure-adr-frontmatter-classified-ambiguous-by-blackhole-s-detec.md",
+      "target_path": "documentation/plans/plan-docs-lifecycle-mercure-adr-frontmatter-classified-ambiguous-by-blackhole-s-detec.md",
+      "target_kind": "new_file",
+      "summary": "Make detect-doc-schema.sh frontmatter mode compare mercure-only vs blackhole-only key counts so a real mercure ADR is classified mercure instead of ambiguous"
+    },
+    {
+      "route": "review",
+      "sub_mode": null,
+      "produced_by": "implementer",
+      "declared_at": "2026-11-23T11:30:00.000Z",
+      "staged_path": ".blackhole/staged/1398/review.md",
+      "target_path": "documentation/reviews/review-docs-lifecycle-mercure-adr-frontmatter-classified-ambiguous-by-blackhole.md",
+      "target_kind": "new_file"
+    }
+  ]
+}

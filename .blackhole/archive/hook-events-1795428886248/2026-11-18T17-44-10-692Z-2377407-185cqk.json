@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-11-18T17:44:10.692Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "bash-outside-assigned-worktree",
+  "reason": "Bash write target resolves outside the assigned worktree root (/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/wt-1257): /-. Remedy: write inside /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/wt-1257 instead (e.g. /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/wt-1257/-) and use a literal absolute path, or the Write/Edit tools.",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/wt-1257",
+  "detail": "f=.blackhole/.tmp/comment10.md; strip='s/^(fail) bash-write-target-guard.js — GIT_TRACE\\* variables write files (#1246) > /- /'; { echo \"## Round 10: guard contract implemented (head \\`defa54bc\\`)\"; echo; echo \"This head implements \\`documentation/investigations/issue-1246-guard-contract.md\\`, which",
+  "agent_id": "a3175b4592b546663",
+  "agent_type": "blackhole:implementer"
+}

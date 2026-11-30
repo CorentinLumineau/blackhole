@@ -1,0 +1,1 @@
+- Worker write-containment MUST key on structural call-site identity (repo/path resolution derived at hook time), never on caller-declared state (an env var a worker could `export`, or an assignment map a worker could tamper) (ADR-045)

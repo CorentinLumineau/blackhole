@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-10-16T06:33:45.380Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "bash-outside-assigned-worktree",
+  "reason": "Bash write target resolves outside the assigned worktree root (/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/worktrees/blackhole/hazel-ibis/blackhole): /dev/null",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/worktrees/blackhole/hazel-ibis/blackhole",
+  "detail": "grep -rn \"bash-write-target-unresolvable\" --include=*.js --include=*.ts --include=*.md -l . | grep -v node_modules | head -30; ls templates/hooks/pretooluse/ 2>/dev/null",
+  "agent_id": null,
+  "agent_type": null
+}

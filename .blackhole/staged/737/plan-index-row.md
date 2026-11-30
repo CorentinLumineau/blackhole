@@ -1,0 +1,1 @@
+| plans/plan-discovery-promote-review-artifact-ts-counts-deferred-ledger-rows-toward-the-revi.md | Fix promote-review-artifact.ts counting deferred ledger rows toward the review verdict | plan | current | on ADR acceptance |

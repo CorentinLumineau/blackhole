@@ -1,0 +1,33 @@
+{
+  "issue": 704,
+  "updated_at": "2026-09-02T10:02:00.000Z",
+  "entries": [
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-02T07:36:29.000Z",
+      "staged_path": ".blackhole/staged/704/plan-refactor-facts-retire-expected-check-count-derived-counter-and-its-string-litera.md",
+      "target_path": "documentation/plans/plan-refactor-facts-retire-expected-check-count-derived-counter-and-its-string-litera.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-02T07:36:29.000Z",
+      "staged_path": ".blackhole/staged/704/plan-index-row.md",
+      "target_path": "documentation/INDEX.md",
+      "target_kind": "append_row"
+    },
+    {
+      "route": "review",
+      "sub_mode": null,
+      "produced_by": "implementer",
+      "declared_at": "2026-09-02T10:02:00.000Z",
+      "staged_path": ".blackhole/staged/704/review-refactor-facts-retire-expected-check-count-derived-counter-and-its-string-litera.md",
+      "target_path": "documentation/reviews/review-refactor-facts-retire-expected-check-count-derived-counter-and-its-string-litera.md",
+      "target_kind": "new_file"
+    }
+  ]
+}

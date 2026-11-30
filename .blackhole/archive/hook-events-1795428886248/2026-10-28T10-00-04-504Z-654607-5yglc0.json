@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-10-28T10:00:04.504Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "bash-outside-assigned-worktree",
+  "reason": "Bash write target resolves outside the assigned worktree root (/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/mercure-sync-483072): /dev/stdin",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "cd \"$PWD\"; GIT_EXTERNAL_DIFF= git -c diff.external= --no-pager diff --no-ext-diff --stat; git show HEAD:documentation/audits/mercure-vcode-snapshot.json | jq -r '.codes|keys[]' > /dev/stdin 2>/dev/null; diff <(git show HEAD:documentation/audits/mercure-vcode-snapshot.json | jq -c '.codes|to_entries[",
+  "agent_id": null,
+  "agent_type": null
+}

@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "recorded_at": "2026-09-03T15:10:57.166Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "worktree-remove-unverifiable",
+  "reason": "Could not verify /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/worktrees/blackhole-parity-audit has no unpushed commits (refs/remotes/origin/docs/mercure-full-parity-audit does not exist — branch \"docs/mercure-full-parity-audit\" has no known pushed state (Command failed: git -C /home/clum",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "git worktree remove /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/worktrees/blackhole-parity-audit"
+}

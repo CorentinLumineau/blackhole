@@ -1,0 +1,1 @@
+| plans/plan-discovery-17-decision-log-records-for-732-751-sit-uncommitted-in-main-working-tr.md | Steady-state decision on `decision_log_silent_prs`: pre-mechanism history plus a closed 2026-07-20→2026-09-02 implementation gap, not a live defect | plan | current | on file change |

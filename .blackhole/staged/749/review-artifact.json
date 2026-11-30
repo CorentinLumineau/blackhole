@@ -1,0 +1,8 @@
+{
+  "targetPath": "documentation/reviews/review-chore-land-the-16-stranded-decision-log-md-rows-sitting-uncommitted-in-the-main.md",
+  "slug": "chore-land-the-16-stranded-decision-log-md-rows-sitting-uncommitted-in-the-main",
+  "markdown": "---\ntype: review\nstatus: current\nreview_trigger: \"on file change\"\ncreated: 2026-09-03\nlast_updated: 2026-09-03\nissue: 749\n---\n\n# Review: `blackhole/issue-749` (f44b11e)\n\n**Verdict: LGTM** — 0 BLOCK, 0 WARN at merge-readiness.\n\nDiff: PR #770, branch `blackhole/issue-749`.\n\n## Quality gates — campaign review aggregate\n\n| Gate | Result |\n|---|---|\n| Findings ledger | 0 BLOCK/WARN row(s) for issue #749 |\n\n## Findings\n\n_No BLOCK/WARN findings at merge-readiness._\n\n",
+  "indexRow": "| reviews/review-chore-land-the-16-stranded-decision-log-md-rows-sitting-uncommitted-in-the-main.md | Review artifact for issue #749 (LGTM) | review | current | on file change |",
+  "verdict": "LGTM",
+  "findingsCount": 0
+}

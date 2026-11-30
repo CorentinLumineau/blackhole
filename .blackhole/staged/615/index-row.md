@@ -1,0 +1,1 @@
+| audits/analysis-issue-615.md | Pre-plan analysis of Touch-Paths completeness gap: presence-only gate lets mechanically-forced SSOT companions (e.g. facts.ts row-count bumps) slip through, citing #606/#611 instances and #575 advisory-check precedent | analysis | current | on file change |

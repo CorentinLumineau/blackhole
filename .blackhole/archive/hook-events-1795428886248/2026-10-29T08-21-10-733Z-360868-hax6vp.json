@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-10-29T08:21:10.733Z",
+  "hook": "validate-file-changes",
+  "tool": "Write",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "outside-assigned-worktree",
+  "reason": "Write target resolves outside the assigned worktree root (/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/eloquent-bun-e5c52c)",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/eloquent-bun-e5c52c",
+  "detail": "/tmp/claude-220608132/-home-clumineau-e-xpertsolutions-lan-Documents-Git-perso-blackhole--claude-worktrees-eloquent-bun-e5c52c/b658430d-5d7f-4ce0-a27b-4a2f2a54cb33/scratchpad/pr1027.md",
+  "agent_id": "a86aae888a2f6b0b5",
+  "agent_type": "general-purpose"
+}

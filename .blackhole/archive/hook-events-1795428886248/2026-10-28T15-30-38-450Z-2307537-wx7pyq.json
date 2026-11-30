@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-10-28T15:30:38.450Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "bash-outside-assigned-worktree",
+  "reason": "Bash write target resolves outside the assigned worktree root (/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/agent-a1c7555add60a1b81): /tmp/claude-220608132/-home-clumineau-e-xpertsolutions-lan-Documents-Git-perso-blackhole--claude-worktrees-eloquent-bun-e5c52c",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "cat > /tmp/claude-220608132/-home-clumineau-e-xpertsolutions-lan-Documents-Git-perso-blackhole--claude-worktrees-eloquent-bun-e5c52c/b658430d-5d7f-4ce0-a27b-4a2f2a54cb33/scratchpad/add_tests.py <<'EOF'\np='scripts/lib/pace-gate.test.ts'\ns=open(p).read()\ns=s.replace(\"  evaluatePaceGate,\\n\",\"  compartm",
+  "agent_id": "a1c7555add60a1b81",
+  "agent_type": "general-purpose"
+}

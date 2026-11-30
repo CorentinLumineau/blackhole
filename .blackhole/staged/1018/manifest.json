@@ -1,0 +1,16 @@
+{
+  "issue": 1018,
+  "updated_at": "2026-10-14T15:03:53.000Z",
+  "entries": [
+    {
+      "route": "analyze",
+      "sub_mode": "analyze",
+      "produced_by": "investigator",
+      "declared_at": "2026-10-14T15:03:53.000Z",
+      "staged_path": ".blackhole/staged/1018/analysis-issue-1018.md",
+      "target_path": "documentation/audits/analysis-issue-1018.md",
+      "target_kind": "new_file",
+      "summary": "Evidence pass for issue #1018 compiled-agent-prompt trimming: measured byte sizes of reviewer/implementer/planner, ADR-034 include-seam constraints (on-demand loading needs an ADR amendment), content-gate budgets, and applicability-class savings estimates (~34-43 KB of the 85.5 KB reviewer)."
+    }
+  ]
+}

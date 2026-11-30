@@ -1,0 +1,33 @@
+{
+  "issue": 705,
+  "updated_at": "2026-09-02T09:14:39.000Z",
+  "entries": [
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-02T00:00:00.000Z",
+      "staged_path": ".blackhole/staged/705/plan-chore-content-gates-budget-orchestrator-runtime-dispatch-delegation-md-split-off.md",
+      "target_path": "documentation/plans/plan-chore-content-gates-budget-orchestrator-runtime-dispatch-delegation-md-split-off.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-02T00:00:00.000Z",
+      "staged_path": ".blackhole/staged/705/plan-index-row.md",
+      "target_path": "documentation/INDEX.md",
+      "target_kind": "append_row"
+    },
+    {
+      "route": "review",
+      "sub_mode": null,
+      "produced_by": "implementer",
+      "declared_at": "2026-09-02T09:14:39.000Z",
+      "staged_path": ".blackhole/staged/705/review-chore-content-gates-budget-orchestrator-runtime-dispatch-delegation-md-split-off.md",
+      "target_path": "documentation/reviews/review-chore-content-gates-budget-orchestrator-runtime-dispatch-delegation-md-split-off.md",
+      "target_kind": "new_file"
+    }
+  ]
+}

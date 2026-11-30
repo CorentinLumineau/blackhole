@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "recorded_at": "2026-09-03T15:13:39.610Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "worktree-remove-force-unreadable",
+  "reason": "Could not verify /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/\"/tmp/claude-220608132/-home-clumineau-e-xpertsolutions-lan-Documents-Git-perso-blackhole/ccf668db-b5a6-4846-a001-e2be499db1ab/scratchpad/pr790-check\" is clean (could not run git status in /home/clumineau@e-xpertsolu",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "git worktree remove \"/tmp/claude-220608132/-home-clumineau-e-xpertsolutions-lan-Documents-Git-perso-blackhole/ccf668db-b5a6-4846-a001-e2be499db1ab/scratchpad/pr790-check\" --force 2>&1\ngit worktree remove \"/tmp/claude-220608132/-home-clumineau-e-xpertsolutions-lan-Documents-Git-perso-blackhole/ccf668"
+}

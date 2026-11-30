@@ -1,0 +1,24 @@
+{
+  "status": "blocked",
+  "winner": null,
+  "reasons": [
+    "dominance"
+  ],
+  "scorer_results": [
+    {
+      "scorer": "primary",
+      "winner": "B",
+      "margin": 32.967032967032964
+    },
+    {
+      "scorer": "critic_a",
+      "winner": "B",
+      "margin": 19.10112359550562
+    },
+    {
+      "scorer": "critic_b",
+      "winner": "B",
+      "margin": 36.458333333333336
+    }
+  ]
+}

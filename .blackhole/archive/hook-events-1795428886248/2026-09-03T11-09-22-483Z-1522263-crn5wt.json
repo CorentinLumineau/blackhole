@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "recorded_at": "2026-09-03T11:09:22.483Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "worktree-remove-unverifiable",
+  "reason": "Could not verify /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/-h has no unpushed commits (could not resolve HEAD in /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/-h (ENOENT: no such file or directory, posix_spawn 'git')) — refusing rather than risk silent d",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "git worktree remove -h 2>&1 | head -30; echo ---; man git-worktree 2>/dev/null | col -b | sed -n '/remove/,/^ *$/p' | head -60"
+}

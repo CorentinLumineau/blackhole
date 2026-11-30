@@ -1,0 +1,8 @@
+{
+  "targetPath": "documentation/reviews/review-discovery-carry-staged-artifacts-containment-stops-at-reporoot-so-an-in-repo-tar.md",
+  "slug": "discovery-carry-staged-artifacts-containment-stops-at-reporoot-so-an-in-repo-tar",
+  "markdown": "---\ntype: review\nstatus: current\nreview_trigger: \"on file change\"\ncreated: 2026-09-03\nlast_updated: 2026-09-03\nissue: 784\n---\n\n# Review: `blackhole/issue-784` (62650e8)\n\n**Verdict: LGTM** — 0 BLOCK, 0 WARN at merge-readiness.\n\nDiff: PR #810, branch `blackhole/issue-784`.\n\n## Quality gates — campaign review aggregate\n\n| Gate | Result |\n|---|---|\n| Findings ledger | 1 BLOCK/WARN row(s) for issue #784 |\n\n## Findings\n\n| # | file:line | V-code | Severity | Finding |\n|---|---|---|---|---|\n| 1 | `scripts/lib/carry-target-allowlist.ts:1` | V-DOC-07 | **NOTE** | [review-784] Advisory only, never blocks. Added-line comment ratio across carry-target-allowlist.ts and carry-staged-artifacts.ts is ~49% (29/59 non-blank added lines), above the 40% advisory line. The reviewer judged it proportionate to a new security-boundary predicate and explicitly did NOT recommend trimming — flagged per the rule's letter. No action. |\n",
+  "indexRow": "| reviews/review-discovery-carry-staged-artifacts-containment-stops-at-reporoot-so-an-in-repo-tar.md | Review artifact for issue #784 (LGTM) | review | current | on file change |",
+  "verdict": "LGTM",
+  "findingsCount": 1
+}

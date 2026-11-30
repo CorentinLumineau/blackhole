@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "recorded_at": "2026-09-03T16:12:06.686Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "worktree-remove-unresolvable-path",
+  "reason": "git worktree remove target could not be resolved statically (missing, dynamic, or multiple arguments) — cannot verify unpushed commits before removal. Remedy: re-run as a standalone command with exactly one literal absolute path (no shell variable, no glob, no chained &&/; call).",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "WT=/tmp/claude-220608132/-home-clumineau-e-xpertsolutions-lan-Documents-Git-perso-blackhole/f10e7718-cfa8-4133-b3b8-9da16fa74465/scratchpad/wt-pr817\ncd /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole\ngit worktree remove \"$WT\" 2>&1\ngit worktree prune\ngit branch -D pr-817-review 2>&"
+}

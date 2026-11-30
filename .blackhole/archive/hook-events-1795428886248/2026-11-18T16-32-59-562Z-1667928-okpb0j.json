@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-11-18T16:32:59.562Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "allow",
+  "tier": "warn",
+  "pattern_id": "main-clone-target-unresolvable",
+  "reason": "Could not determine whether this git command targets the main clone or a worktree (anomalous git failure resolving repository identity) — allowed and recorded for review rather than risking a false block on a transient condition.",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/blackhole-plugin-scope-efa60d",
+  "detail": "R=/tmp/claude-220608132/-home-clumineau-e-xpertsolutions-lan-Documents-Git-perso-blackhole--claude-worktrees-blackhole-plugin-scope-efa60d/07cabb88-c2eb-47f5-887c-3129bccfaff8/scratchpad/r1309; git -C \"$R\" checkout 4c0b6699 -- scripts/lib/stack-overlap.ts scripts/lib/stack-parent.ts && cd \"$R\" && wi",
+  "agent_id": "a57625ca871a3a3f1",
+  "agent_type": "blackhole:reviewer"
+}

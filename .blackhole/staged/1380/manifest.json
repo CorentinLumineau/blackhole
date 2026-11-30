@@ -1,0 +1,26 @@
+{
+  "issue": 1380,
+  "updated_at": "2026-11-20T14:45:00Z",
+  "entries": [
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-11-20T14:18:51Z",
+      "staged_path": ".blackhole/staged/1380/plan-merge-gate-unconfigured-civerdict-still-reads-detect-passed-everything-else-skip.md",
+      "target_path": "documentation/plans/plan-merge-gate-unconfigured-civerdict-still-reads-detect-passed-everything-else-skip.md",
+      "target_kind": "new_file",
+      "summary": "Plan for issue 1380: fail-closed unconfigured merge gate - ciVerdict is pending and names merge_ready.required_checks whenever a gating check is SKIPPED; skipped_is_not_green dropped"
+    },
+    {
+      "route": "review",
+      "sub_mode": null,
+      "produced_by": "implementer",
+      "declared_at": "2026-11-20T14:45:00Z",
+      "staged_path": ".blackhole/staged/1380/review.md",
+      "target_path": "documentation/reviews/review-merge-gate-unconfigured-civerdict-still-reads-detect-passed-everything-else-skip.md",
+      "target_kind": "new_file",
+      "summary": "Review artifact for issue #1380"
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-11-20T09:32:46.411Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "main-clone-restore",
+  "reason": "git restore would overwrite uncommitted working-tree state in the main clone with no snapshot taken first. Remedy: re-run this inside your own wt-<issue> worktree, or target the worktree explicitly with `git -C <worktree-abs-path> ...` instead of the main clone.",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "cd /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/invest; A=.blackhole/archive/stale-local-20261120; mkdir -p $A; mv .blackhole/plans/issue-3994.md $A/; mv .blackhole/run-context.json $A/; cp .blackhole/queue.json $A/queue.migrated.json; git restore --source=HEAD -- .blackhole/queue.json; ",
+  "agent_id": null,
+  "agent_type": null
+}

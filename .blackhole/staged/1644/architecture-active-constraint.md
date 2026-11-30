@@ -1,0 +1,1 @@
+- No tool-call-denying hook ships in any harness build; gates are non-hook (ADR-065)

@@ -1,0 +1,25 @@
+{
+  "issue": 1403,
+  "updated_at": "2026-11-24T13:17:18.000Z",
+  "entries": [
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-11-23T12:20:00.000Z",
+      "staged_path": ".blackhole/staged/1403/plan-make-the-lifecycle-summary-key-optional-and-fall-back-to-the-doc-h1-in-the-root.md",
+      "target_path": "documentation/plans/plan-make-the-lifecycle-summary-key-optional-and-fall-back-to-the-doc-h1-in-the-root.md",
+      "target_kind": "new_file",
+      "summary": "Make the lifecycle summary key optional and fall back to the doc H1 in the root INDEX generator, so mercure-authored docs get a non-empty INDEX cell and no false V-DOC-GOV-02"
+    },
+    {
+      "route": "review",
+      "sub_mode": null,
+      "produced_by": "implementer",
+      "declared_at": "2026-11-24T13:17:18.000Z",
+      "staged_path": ".blackhole/staged/1403/review.md",
+      "target_path": "documentation/reviews/review-docs-lifecycle-summary-key-required-by-blackhole-absent-from-mercure-blackhole-s.md",
+      "target_kind": "new_file"
+    }
+  ]
+}

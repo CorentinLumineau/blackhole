@@ -1,0 +1,1 @@
+| plans/plan-discovery-check-review-artifact-verifies-a-manifest-written-by-the-party-being-c.md | Fix check-review-artifact.ts's circular manifest leg with a ledger re-render content check | plan | current | on file change |

@@ -1,0 +1,1 @@
+- Before squash-merge, detect CONFLICTING PRs and classify each conflict hunk mechanical vs semantic against the explicit rule in merge-conflict-protocol.md — never restate procedures inline in consumers; semantic hunks block with conflict_hunks[] surfaced to the owner (ADR-023)

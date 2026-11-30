@@ -1,0 +1,27 @@
+{
+  "next_id": 9,
+  "decisions": [
+    {
+      "id": "PD-8",
+      "question": "Merge PR #1648 (#1646: new pinned gitleaks secret-scan PR job for blackhole CI, replaces the removed sensitive-file hook guard)? LGTM after review and a hardening round (PR-supplied allowlists and ignore files are refused, checksum pin cannot be overridden); CI green on 2bef5988 including its own secret-scan job. merge-risk holds it only for 'github-workflows' (adds .github/workflows/secret-scan.yml).",
+      "options": [
+        {
+          "label": "Merge",
+          "consequence": "I squash-merge #1648 at 2bef5988; you can later make secret-scan a required check in repo settings"
+        },
+        {
+          "label": "Hold",
+          "consequence": "you review the workflow first"
+        }
+      ],
+      "recommended": 0,
+      "evidence": "merge-risk reasons: github-workflows; CI green on 2bef5988",
+      "blocks": [
+        1648,
+        1646
+      ],
+      "gate": "merge-approval",
+      "created_at": "2026-11-26T17:43:41.931Z"
+    }
+  ]
+}

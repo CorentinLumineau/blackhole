@@ -1,0 +1,44 @@
+{
+  "issue": 1303,
+  "updated_at": "2026-11-18T16:08:23.000Z",
+  "entries": [
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-11-18T16:00:30.000Z",
+      "staged_path": ".blackhole/staged/1303/plan-stacking-generated-documentation-index-md-makes-every-doc-carrying-pr-overlap-v.md",
+      "target_path": "documentation/plans/plan-stacking-generated-documentation-index-md-makes-every-doc-carrying-pr-overlap-v.md",
+      "target_kind": "new_file",
+      "summary": "Exempt the regenerated documentation/INDEX.md from V-STACK-02 overlap at the prefilter and inside the merge-tree decider, so unrelated doc-carrying PRs stop stacking while a real source conflict still stacks (issue #1303)"
+    },
+    {
+      "route": "design",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-11-18T16:08:23.000Z",
+      "staged_path": ".blackhole/staged/1303/ADR-055-regenerated-files-exempt-from-stack-overlap.md",
+      "target_path": "documentation/decisions/ADR-055-regenerated-files-exempt-from-stack-overlap.md",
+      "target_kind": "new_file",
+      "summary": "A path regenerated wholesale from the merged tree, with a blocking staleness check, is no V-STACK-02 overlap: REGENERATED_PATHS (today only documentation/INDEX.md, from the doc-index generator's ROOT_DOC_INDEX_PATH) is dropped before the shared-file prefilter, and a git merge-tree conflict confined to it reads as clean; a conflict in any other file still stacks; a later PR that goes CONFLICTING on it regenerates it through generate-doc-index.ts --write; design-aggregate.ts blocked on dominance only (unanimous winner A), owner-approved 2026-11-18"
+    },
+    {
+      "route": "design",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-11-18T16:08:23.000Z",
+      "staged_path": ".blackhole/staged/1303/decisions-index-row.md",
+      "target_path": "documentation/decisions/INDEX.md",
+      "target_kind": "append_row"
+    },
+    {
+      "route": "design",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-11-18T16:08:23.000Z",
+      "staged_path": ".blackhole/staged/1303/architecture-active-constraint.md",
+      "target_path": "ARCHITECTURE.md",
+      "target_kind": "append_row"
+    }
+  ]
+}

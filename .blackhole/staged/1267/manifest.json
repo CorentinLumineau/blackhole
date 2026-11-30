@@ -1,0 +1,64 @@
+{
+  "issue": 1267,
+  "updated_at": "2026-11-18T16:29:05.000Z",
+  "entries": [
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-11-18T16:26:20.000Z",
+      "staged_path": ".blackhole/staged/1267/plan-bootstrap-does-not-detect-a-second-live-campaign-on-the-same-repo-account.md",
+      "target_path": "documentation/plans/plan-bootstrap-does-not-detect-a-second-live-campaign-on-the-same-repo-account.md",
+      "target_kind": "new_file",
+      "summary": "Plan for issue 1267: per-session heartbeat registry in the git common dir (peer-campaigns lib + CLI), launch-gate peer detection asking stop / join as peer / take over and parking under sleep mode, forge-sync another session: hold so a live peer's claims leave the ready set, Peers row stating reach"
+    },
+    {
+      "route": "analyze",
+      "sub_mode": "analyze",
+      "produced_by": "planner",
+      "declared_at": "2026-11-18T16:26:20.000Z",
+      "staged_path": ".blackhole/staged/1267/analysis-issue-1267.md",
+      "target_path": "documentation/audits/analysis-issue-1267.md",
+      "target_kind": "new_file",
+      "summary": "Evidence pass for issue #1267 peer campaign detection: conventions the change must follow (pure lib + thin CLI, injected clock and git, writeJsonAtomic, lane-note hold via applyLane), the four consumers it touches, and the architecture constraint it adds"
+    },
+    {
+      "route": "investigate",
+      "sub_mode": "investigate",
+      "produced_by": "planner",
+      "declared_at": "2026-11-18T16:26:20.000Z",
+      "staged_path": ".blackhole/staged/1267/bootstrap-does-not-detect-a-second-live-campaign-on-the-same-repo-account.md",
+      "target_path": "documentation/investigations/bootstrap-does-not-detect-a-second-live-campaign-on-the-same-repo-account.md",
+      "target_kind": "new_file",
+      "summary": "Root cause of issue #1267: no bootstrap step reads another campaign session's existence, the Peers row renders only the configured coordination role, and the per-account lane makes forge-sync link a same-account peer's PR as its own and claim.ts answer ALREADY-OWN"
+    },
+    {
+      "route": "design",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-11-18T16:26:20.000Z",
+      "staged_path": ".blackhole/staged/1267/ADR-057-peer-campaign-detection-registry.md",
+      "target_path": "documentation/decisions/ADR-057-peer-campaign-detection-registry.md",
+      "target_kind": "new_file",
+      "summary": "A live peer campaign on the same clone is detected at bootstrap through a per-session heartbeat registry in the git common dir (blackhole/campaigns/<session>.json, 40-minute lease, self by local token or same worktree+host); the launch gate then asks stop / join as peer / take over after drain and parks the question under sleep mode instead of starting as solo, and forge-sync holds a live peer's claimed issues with an another session: note so they leave the ready set and are never linked as own; design-aggregate.ts blocked (dominance, disagreement; 2 of 3 scorers chose B), decision pending: planner recommends B, orchestrator or owner decides under autonomy.mode full"
+    },
+    {
+      "route": "design",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-11-18T16:26:20.000Z",
+      "staged_path": ".blackhole/staged/1267/decisions-index-row.md",
+      "target_path": "documentation/decisions/INDEX.md",
+      "target_kind": "append_row"
+    },
+    {
+      "route": "design",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-11-18T16:26:20.000Z",
+      "staged_path": ".blackhole/staged/1267/architecture-active-constraint.md",
+      "target_path": "ARCHITECTURE.md",
+      "target_kind": "append_row"
+    }
+  ]
+}

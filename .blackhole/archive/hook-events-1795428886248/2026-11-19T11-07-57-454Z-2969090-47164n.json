@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-11-19T11:07:57.454Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "bash-outside-assigned-worktree",
+  "reason": "Bash write target resolves outside the assigned worktree root (/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/wt-release-v0.31.0): /tmp/claude-220608132/prbody.md. Remedy: write inside /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/wt-release-v0.31.0 instead (e.g. /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/wt-release-v0.31.0/prbody.md) and use a literal absolute path, or the Write/Edit tools.",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/wt-release-v0.31.0",
+  "detail": "git push origin chore/release-v0.31.0:chore/release-v0.31.0 2>&1 | tail -2\ncat > /tmp/claude-220608132/prbody.md <<'EOF'\nRelease v0.31.0: notes at `.github/releases/v0.31.0.md` and version bump across `package.json` and the 7 versioned manifests.\n\nContents: hook guard hardening (campaign state-dir t",
+  "agent_id": "a53fc1605bfbf1bf0",
+  "agent_type": "blackhole:implementer"
+}

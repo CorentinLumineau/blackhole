@@ -1,0 +1,26 @@
+{
+  "issue": 1374,
+  "updated_at": "2026-11-20T14:40:10Z",
+  "entries": [
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-11-20T13:30:00.000Z",
+      "staged_path": ".blackhole/staged/1374/plan-usage-normalize-pin-mixed-shape-precedence-and-the-expired-desktop-window-in-fil.md",
+      "target_path": "documentation/plans/plan-usage-normalize-pin-mixed-shape-precedence-and-the-expired-desktop-window-in-fil.md",
+      "target_kind": "new_file",
+      "summary": "Reject a usage payload that mixes the desktop get_usage shape with top-level normalized windows, and pin the mixed-shape rule and the expired desktop window through usage.ts --usage with specs"
+    },
+    {
+      "route": "review",
+      "sub_mode": null,
+      "produced_by": "implementer",
+      "declared_at": "2026-11-20T14:40:10Z",
+      "staged_path": ".blackhole/staged/1374/review.md",
+      "target_path": "documentation/reviews/review-usage-normalize-pin-mixed-shape-precedence-and-the-expired-desktop-window-in-fil.md",
+      "target_kind": "new_file",
+      "summary": "Review artifact for issue #1374 (LGTM)"
+    }
+  ]
+}

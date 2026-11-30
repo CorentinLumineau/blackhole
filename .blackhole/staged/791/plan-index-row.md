@@ -1,0 +1,1 @@
+| plans/plan-discovery-promote-review-artifact-sorts-findings-with-unpinned-localecompare-dur.md | Plan: fix unpinned localeCompare in promote-review-artifact.ts (issue #791) | plan | current | on implementation |

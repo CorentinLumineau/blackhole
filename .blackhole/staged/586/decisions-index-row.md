@@ -1,0 +1,1 @@
+| ADR-022-v-pareto-code-split.md | Split V-PARETO-02 — WARN discovery label (V-PARETO-02) vs BLOCK filing gate (V-PARETO-03); upholds ADR-021 D5 without renumbering hunt SSOT headings; removes #567 severity-sync exemption | adr | accepted | on protocol change |

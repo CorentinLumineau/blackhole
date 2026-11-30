@@ -1,0 +1,10 @@
+{
+  "issue": 1268,
+  "updated_at": "2026-11-18T17:40:00.000Z",
+  "entries": [
+    {"route":"plan","sub_mode":null,"produced_by":"planner","declared_at":"2026-11-18T17:40:00.000Z","staged_path":".blackhole/staged/1268/plan-references-call-bun-run-status-doctor-which-an-installed-plugin-cannot-resolve.md","target_path":"documentation/plans/plan-references-call-bun-run-status-doctor-which-an-installed-plugin-cannot-resolve.md","target_kind":"new_file","summary":"Plan for issue 1268: playbooks call campaign-status.ts and doctor.ts by source path instead of the unresolvable package.json aliases, doctor works from a consumer repo, and verify check V-INVOKE-01 blocks aliases from returning"},
+    {"route":"design","sub_mode":null,"produced_by":"planner","declared_at":"2026-11-18T17:40:00.000Z","staged_path":".blackhole/staged/1268/ADR-056-playbook-script-invocation-by-path.md","target_path":"documentation/decisions/ADR-056-playbook-script-invocation-by-path.md","target_kind":"new_file"},
+    {"route":"design","sub_mode":null,"produced_by":"planner","declared_at":"2026-11-18T17:40:00.000Z","staged_path":".blackhole/staged/1268/decisions-index-row.md","target_path":"documentation/decisions/INDEX.md","target_kind":"append_row"},
+    {"route":"design","sub_mode":null,"produced_by":"planner","declared_at":"2026-11-18T17:40:00.000Z","staged_path":".blackhole/staged/1268/architecture-active-constraint.md","target_path":"ARCHITECTURE.md","target_kind":"append_row"}
+  ]
+}

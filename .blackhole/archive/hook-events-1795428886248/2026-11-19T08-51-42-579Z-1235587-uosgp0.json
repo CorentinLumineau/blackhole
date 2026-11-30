@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-11-19T08:51:42.579Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "allow",
+  "tier": "warn",
+  "pattern_id": "sql-drop",
+  "reason": "SQL drop operation",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/blackhole-plugin-scope-efa60d",
+  "detail": "cd /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/wt-1343 && printf 'M\\tsrc/cleanup.ts\\nM\\tdb/migrations/001.sql\\nM\\ttests/seed.sql\\nM\\tsrc/guide.md\\nM\\tREADME.md\\nM\\tdocs/a.md\\n' > /dev/null; for spec in \"src/cleanup.ts|+ DELETE FROM users\" \"src/job.py|+ cur.ex",
+  "agent_id": "a966a5ab8f23dbd0c",
+  "agent_type": "blackhole:reviewer"
+}

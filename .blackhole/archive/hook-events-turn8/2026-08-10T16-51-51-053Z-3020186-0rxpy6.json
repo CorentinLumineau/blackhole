@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "recorded_at": "2026-08-10T16:51:51.053Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "worktree-remove-unverifiable",
+  "reason": "Could not verify /tmp/wtguard-m07ce8en/wt-dirty has no unpushed commits (refs/remotes/origin/dirty does not exist — branch \"dirty\" has no known pushed state (Command failed: git -C /tmp/wtguard-m07ce8en/wt-dirty log --oneline refs/remotes/origin/dirty..HEAD)) — refusing rather than risk silent data ",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "git -c core.pager=cat worktree remove /tmp/wtguard-m07ce8en/wt-dirty"
+}

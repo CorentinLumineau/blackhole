@@ -1,0 +1,1 @@
+| plans/plan-gh-pr-edit-fails-on-this-repo-projects-classic-graphql-deprecation-every-pr-body.md | Documents the `gh pr edit` classic-Projects GraphQL failure and the `gh api -X PATCH` REST workaround at `implementer.md`'s PR-open/edit step (issue #813) | plan | current | on file change |

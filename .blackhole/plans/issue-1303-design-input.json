@@ -1,0 +1,52 @@
+{
+ "weights": {"Risk":30,"Maintainability":25,"Complexity":20,"Reversibility":15,"Consistency-with-existing-pattern":10},
+ "design_dominance_delta": 30,
+ "primary": {
+  "per_option_scores": {
+   "Option A": {"Risk":3,"Maintainability":4,"Complexity":3,"Reversibility":4,"Consistency-with-existing-pattern":4},
+   "Option B": {"Risk":2,"Maintainability":2,"Complexity":3,"Reversibility":3,"Consistency-with-existing-pattern":2},
+   "Option C": {"Risk":2,"Maintainability":2,"Complexity":2,"Reversibility":3,"Consistency-with-existing-pattern":2},
+   "Option D": {"Risk":1,"Maintainability":2,"Complexity":2,"Reversibility":2,"Consistency-with-existing-pattern":1}
+  },
+  "refactoring_impact": [
+   {"consumer":"scripts/stack-check.ts:93","classification":"TRANSPARENT","note":"mergeTreeVerdict signature unchanged; fewer INDEX-only stacks"},
+   {"consumer":"scripts/stack-parent.ts:44","classification":"TRANSPARENT","note":"verifiedPrMergeTree delegates to the changed decider"},
+   {"consumer":"scripts/lib/stack-lifecycle.ts:159","classification":"TRANSPARENT","note":"pickParent signature unchanged"},
+   {"consumer":"scripts/lib/stack-parent.ts:110","classification":"TRANSPARENT","note":"parentFiles filtered of regenerated paths before glob match"},
+   {"consumer":"scripts/pr-lint.sh:59","classification":"TRANSPARENT","note":"calls stack-check, exit contract unchanged"},
+   {"consumer":"scripts/lib/carry-staged-artifacts.ts:359","classification":"TRANSPARENT","note":"literal replaced by exported constant, same value"}
+  ],
+  "adr_citations": [{"adr":"ADR-051","option":"Option A","amendment_acknowledged":false}]
+ },
+ "critics": [
+  {"per_option_scores":{"Option A":{"Risk":3,"Maintainability":4,"Complexity":3,"Reversibility":4,"Consistency-with-existing-pattern":4},"Option B":{"Risk":2,"Maintainability":2,"Complexity":3,"Reversibility":3,"Consistency-with-existing-pattern":2},"Option C":{"Risk":3,"Maintainability":3,"Complexity":2,"Reversibility":4,"Consistency-with-existing-pattern":2},"Option D":{"Risk":1,"Maintainability":2,"Complexity":2,"Reversibility":3,"Consistency-with-existing-pattern":1}},
+   "findings":[
+    {"option":"Option D","tag":"discriminating","severity":"CRITICAL","note":"Not committing INDEX.md in PRs fails blocking V-DOCHEALTH-04 on every doc PR; regenerating on main needs a direct commit to main (V-BRANCH-02)."},
+    {"option":"Option A","tag":"discriminating","severity":"NOTABLE","note":"INDEX-only conflict read as clean departs from R-005's literal predicate; the later PR needs a regenerate push that re-runs CI and ai-review; record in an ADR-051/R-005 amendment."},
+    {"option":"Option A","tag":"discriminating","severity":"NOTABLE","note":"Correctness hinges on parsing merge-tree --name-only output; empty/unparseable/mixed lists must stay conflict; mcp channel fixed by the prefilter drop alone."},
+    {"option":"Option A","tag":"discriminating","severity":"NOTABLE","note":"Generator-owned exact-path constant is the smallest SSOT and cannot mask other files; post-merge regenerate must be a mechanical Step 0.5 class."},
+    {"option":"Option B","tag":"discriminating","severity":"NOTABLE","note":"Build-output trees hide real conflicts and do not exist in consumer repos; blast radius far larger than the problem."},
+    {"option":"Option B","tag":"discriminating","severity":"MINOR","note":"Couples the stacking predicate to the build registry; any new tree silently widens the exemption."},
+    {"option":"Option C","tag":"discriminating","severity":"NOTABLE","note":"No linguist-generated entries exist (YAGNI); attribute source ambiguity; attribute means hide-from-diff, not safe-to-regenerate."},
+    {"option":"Option C","tag":"domain-inherent","severity":"MINOR","note":"No generic regenerator for arbitrary linguist-generated files."},
+    {"option":"Option A","tag":"domain-inherent","severity":"MINOR","note":"All of A/B/C must change pickParent prefilter, merge-tree decider and dispatch pickStackParent together via one shared helper."}
+   ],
+   "adr_citations":[{"adr":"ADR-051","option":"Option A","amendment_acknowledged":true},{"adr":"ADR-051","option":"Option D","amendment_acknowledged":true}]},
+  {"per_option_scores":{"Option A":{"Risk":3,"Maintainability":4,"Complexity":3,"Reversibility":4,"Consistency-with-existing-pattern":4},"Option B":{"Risk":2,"Maintainability":3,"Complexity":3,"Reversibility":3,"Consistency-with-existing-pattern":3},"Option C":{"Risk":2,"Maintainability":2,"Complexity":2,"Reversibility":3,"Consistency-with-existing-pattern":2},"Option D":{"Risk":2,"Maintainability":3,"Complexity":2,"Reversibility":2,"Consistency-with-existing-pattern":1}},
+   "findings":[
+    {"option":"Option A","tag":"discriminating","severity":"NOTABLE","note":"mcp channel always returns conflict; only the shares() drop unstacks it."},
+    {"option":"Option A","tag":"discriminating","severity":"NOTABLE","note":"R-005 goal met only if the post-merge regeneration avoids a new head SHA; regenerate commit invalidates head-SHA-bound LGTM; consider extending review carry to INDEX-only regen commits."},
+    {"option":"Option A","tag":"discriminating","severity":"NOTABLE","note":"A consumer with a hand-maintained documentation/INDEX.md would get the exclusion with no regeneration path; gate on generator presence/shape."},
+    {"option":"Option A","tag":"discriminating","severity":"MINOR","note":"Empty/unparseable list must stay conflict; parse must handle the informational-messages section."},
+    {"option":"Option B","tag":"discriminating","severity":"CRITICAL","note":"COMMITTED_TARGET_TREES prefixes (skills/, agents/, rules/, references/) are hand-authored source in consumer repos; excluding them masks real conflicts there."},
+    {"option":"Option B","tag":"discriminating","severity":"NOTABLE","note":"Build trees are not the reported pain; widens scope (YAGNI)."},
+    {"option":"Option C","tag":"discriminating","severity":"CRITICAL","note":"Repo/PR-controlled .gitattributes lets a PR exempt itself from the gate; a de facto toggle R-005 forbids; check-attr needs a worktree the mcp channel lacks."},
+    {"option":"Option C","tag":"discriminating","severity":"NOTABLE","note":"linguist-generated is a rendering hint; overloading it as a gate exemption is a hidden knob."},
+    {"option":"Option D","tag":"discriminating","severity":"CRITICAL","note":"Breaks blocking V-DOCHEALTH-01/02/04 on PRs and needs main pushes forbidden by V-BRANCH-02."},
+    {"option":"Option D","tag":"discriminating","severity":"NOTABLE","note":"Relocates rather than solves; reverses the #1278 carry-step and V-AUTO-02 audit."},
+    {"option":"Option A","tag":"domain-inherent","severity":"NOTABLE","note":"Any option keeping INDEX.md in PRs yields a CONFLICTING later PR in the same-gap case; trade stacking serialization for a regeneration commit."},
+    {"option":"Option A","tag":"domain-inherent","severity":"MINOR","note":"Dispatch pickStackParent and recheckStack need the same shared decider."}
+   ],
+   "adr_citations":[{"adr":"ADR-051","option":"Option A","amendment_acknowledged":false},{"adr":"ADR-051","option":"Option B","amendment_acknowledged":false},{"adr":"ADR-051","option":"Option C","amendment_acknowledged":false},{"adr":"ADR-051","option":"Option D","amendment_acknowledged":false}]}
+ ]
+}

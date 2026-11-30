@@ -1,0 +1,16 @@
+{
+  "issue": 1308,
+  "updated_at": "2026-11-18T00:00:00.000Z",
+  "entries": [
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-11-18T00:00:00.000Z",
+      "staged_path": ".blackhole/staged/1308/plan-normalizeshellword-drops-a-backslash-before-ordinary-characters-inside-double-quotes.md",
+      "target_path": "documentation/plans/plan-normalizeshellword-drops-a-backslash-before-ordinary-characters-inside-double-quotes.md",
+      "target_kind": "new_file",
+      "summary": "Make normalizeShellWord keep a backslash inside double quotes unless it precedes a dollar sign, backtick, double quote, backslash or newline (issue 1308)"
+    }
+  ]
+}

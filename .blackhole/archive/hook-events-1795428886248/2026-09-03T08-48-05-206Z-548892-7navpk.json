@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "recorded_at": "2026-09-03T08:48:05.206Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "worktree-remove-unverifiable",
+  "reason": "Could not verify /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/worktrees/blackhole-issue-760 has no unpushed commits (refs/remotes/origin/blackhole/issue-760 does not exist — branch \"blackhole/issue-760\" has no known pushed state (Command failed: git -C /home/clumineau@e-xpertsolutions.la",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "git worktree remove /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/worktrees/blackhole-issue-760\ngit worktree prune\ngit branch -D blackhole/issue-760\nmkdir -p /tmp/blackhole-campaign\nWT=/tmp/blackhole-campaign/wt-760\ngit worktree add --no-track -b blackhole/issue-760 \"$WT\" origin/main\ngit "
+}

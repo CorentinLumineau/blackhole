@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-10-29T08:22:56.610Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "allow",
+  "tier": "warn",
+  "pattern_id": "bash-write-target-unresolvable",
+  "reason": "Bash command looks write-shaped but its target could not be resolved by static inspection (a dynamic argument, or a command like python3 -c/perl -i/awk/dd/rsync whose write behavior cannot be determined from the command string alone) — cannot verify assigned-worktree containment",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "cd /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/wt-1056 && python3 - <<'E'\np='scripts/verify.check-utils-blast-radius.test.ts'\ns=open(p).read()\na=s.index('// Issue #960')\nb=s.index(\"describe('parseDeclared\")\ns=s[:a]+'''// V-BLASTRADIUS-01 makes drift in check-",
+  "agent_id": "a6f96b7686e89f79c",
+  "agent_type": "general-purpose"
+}

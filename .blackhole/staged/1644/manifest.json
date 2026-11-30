@@ -1,0 +1,43 @@
+{
+  "issue": 1644,
+  "updated_at": "2026-11-26T17:05:00.000Z",
+  "entries": [
+    {
+      "route": "design",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-11-26T17:00:00.000Z",
+      "staged_path": ".blackhole/staged/1644/ADR-065-no-blocking-pretooluse-guards.md",
+      "target_path": "documentation/decisions/ADR-065-no-blocking-pretooluse-guards.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "design",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-11-26T17:00:00.000Z",
+      "staged_path": ".blackhole/staged/1644/decisions-index-row.md",
+      "target_path": "documentation/decisions/INDEX.md",
+      "target_kind": "append_row"
+    },
+    {
+      "route": "design",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-11-26T17:05:00.000Z",
+      "staged_path": ".blackhole/staged/1644/architecture-active-constraint.md",
+      "target_path": "ARCHITECTURE.md",
+      "target_kind": "append_row"
+    },
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-11-26T17:05:00.000Z",
+      "staged_path": ".blackhole/staged/1644/plan-hooks-remove-the-blocking-pretooluse-guards-from-every-harness-auto-mode-is-the.md",
+      "target_path": "documentation/plans/plan-hooks-remove-the-blocking-pretooluse-guards-from-every-harness-auto-mode-is-the.md",
+      "target_kind": "new_file",
+      "summary": "Plan to remove every blocking PreToolUse guard from all harness builds, split in two slices (ADR-065)"
+    }
+  ]
+}

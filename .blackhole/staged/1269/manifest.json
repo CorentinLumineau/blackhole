@@ -1,0 +1,26 @@
+{
+  "issue": 1269,
+  "updated_at": "2026-11-18T13:00:00.000Z",
+  "entries": [
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-11-18T13:00:00.000Z",
+      "staged_path": ".blackhole/staged/1269/plan-session-start-hook-posix-plugin-root-export.md",
+      "target_path": "documentation/plans/plan-session-start-hook-posix-plugin-root-export.md",
+      "target_kind": "new_file",
+      "summary": "Plan for issue #1269 (rev 2): replace the bash-only printf %q in the SessionStart hook with a POSIX writer, warn on stderr when the export cannot be written, and test it under dash"
+    },
+    {
+      "route": "investigate",
+      "sub_mode": "investigate",
+      "produced_by": "planner",
+      "declared_at": "2026-11-18T13:00:00.000Z",
+      "staged_path": ".blackhole/staged/1269/session-start-hook-exports-an-empty-blackhole-plugin-root-under-dash.md",
+      "target_path": "documentation/investigations/session-start-hook-exports-an-empty-blackhole-plugin-root-under-dash.md",
+      "target_kind": "new_file",
+      "summary": "Why BLACKHOLE_PLUGIN_ROOT is empty in every session: the SessionStart hook uses bash-only printf %q but Claude Code runs it via sh (dash), which aborts after printing the export prefix"
+    }
+  ]
+}

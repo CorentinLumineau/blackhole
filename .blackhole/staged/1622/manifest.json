@@ -1,0 +1,16 @@
+{
+  "issue": 1622,
+  "updated_at": "2026-11-26T17:47:31.000Z",
+  "entries": [
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-11-26T17:47:31.000Z",
+      "staged_path": ".blackhole/staged/1622/plan-feat-release-adr-063-slice-2-workflow-run-trigger-on-verify-cron-as-backstop-onl.md",
+      "target_path": "documentation/plans/plan-feat-release-adr-063-slice-2-workflow-run-trigger-on-verify-cron-as-backstop-onl.md",
+      "target_kind": "new_file",
+      "summary": "Run release-cadence on workflow_run of Verify on main, with the cron as backstop and ADR-063 M2 ancestor freshness replacing the exact-SHA check"
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "issue": 1629,
+  "updated_at": "2026-11-26T23:39:12.000Z",
+  "entries": [
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-11-26T23:39:12.000Z",
+      "staged_path": ".blackhole/staged/1629/plan-bring-behind-but-clean-prs-up-to-date-with-the-rest-update-branch-endpoint.md",
+      "target_path": "documentation/plans/plan-bring-behind-but-clean-prs-up-to-date-with-the-rest-update-branch-endpoint.md",
+      "target_kind": "new_file",
+      "summary": "Add a prUpdateBranch forge-adapter method (GitHub REST update-branch with expected_head_sha; explicit UNSUPPORTED on Gitea and GitLab) and use it for behind-but-clean PRs instead of a local merge"
+    }
+  ]
+}

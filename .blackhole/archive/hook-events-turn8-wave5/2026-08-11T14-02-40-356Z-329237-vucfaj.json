@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "recorded_at": "2026-08-11T14:02:40.356Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "worktree-remove-unresolvable-path",
+  "reason": "git worktree remove target could not be resolved statically (missing, dynamic, or multiple arguments) — cannot verify unpushed commits before removal",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "git worktree remove /tmp/claude-220608132/-home-clumineau-e-xpertsolutions-lan-Documents-Git-perso-blackhole/6a47bcb2-e2fb-4136-8bdd-af1ddf1da42e/scratchpad/pr608-wt --force 2>&1; git worktree prune 2>&1; git branch -D pr-608-review 2>&1"
+}

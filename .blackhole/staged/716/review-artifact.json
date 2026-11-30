@@ -1,0 +1,8 @@
+{
+  "targetPath": "documentation/reviews/review-feat-planner-plan-quality-gate-cli-invoked-at-plan-time.md",
+  "slug": "feat-planner-plan-quality-gate-cli-invoked-at-plan-time",
+  "markdown": "---\ntype: review\nstatus: current\nreview_trigger: \"on file change\"\ncreated: 2026-09-02\nlast_updated: 2026-09-02\nissue: 716\n---\n\n# Review: `blackhole/issue-716` (7a4814d)\n\n**Verdict: LGTM** — 0 BLOCK, 0 WARN at merge-readiness.\n\nDiff: PR #759, branch `blackhole/issue-716`.\n\n## Quality gates — campaign review aggregate\n\n| Gate | Result |\n|---|---|\n| Findings ledger | 0 BLOCK/WARN row(s) for issue #716 |\n\n## Findings\n\n_No BLOCK/WARN findings at merge-readiness._\n\n",
+  "indexRow": "| reviews/review-feat-planner-plan-quality-gate-cli-invoked-at-plan-time.md | Review artifact for issue #716 (LGTM) | review | current | on file change |",
+  "verdict": "LGTM",
+  "findingsCount": 0
+}

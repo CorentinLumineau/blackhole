@@ -1,0 +1,1 @@
+| plans/plan-orchestrator-resolves-repo-facts-from-the-working-checkout-which-is-often-not-th.md | Protocol fix: mandatory post-merge + turn-start main-clone freshness refresh so orchestrator repo-facts reads never operate on a stale checkout | plan | current | on file change |

@@ -1,0 +1,24 @@
+{
+  "issue": 779,
+  "updated_at": "2026-09-04T12:35:00.000Z",
+  "entries": [
+    {
+      "route": "design",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-04T12:35:00.000Z",
+      "staged_path": ".blackhole/staged/779/ADR-038-v-doc-06-boundary-ruling.md",
+      "target_path": "documentation/decisions/ADR-038-v-doc-06-boundary-ruling.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "design",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-04T12:35:00.000Z",
+      "staged_path": ".blackhole/staged/779/decisions-index-row.md",
+      "target_path": "documentation/decisions/INDEX.md",
+      "target_kind": "append_row"
+    }
+  ]
+}

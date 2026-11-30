@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "recorded_at": "2026-09-02T15:08:16.567Z",
+  "hook": "validate-file-changes",
+  "tool": "Write",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "outside-worktree",
+  "reason": "Write target resolves outside every known worktree root (/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole, /tmp/blackhole-campaign/rv-763, /tmp/blackhole-campaign/wt-763)",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "/tmp/claude-220608132/-home-clumineau-e-xpertsolutions-lan-Documents-Git-perso-blackhole/740284f2-e717-4d5f-a5bc-d0880471444b/scratchpad/issue-760-planner-response.json"
+}

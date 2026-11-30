@@ -1,0 +1,1 @@
+| ADR-023-merge-conflict-preflight.md | Rebase & Conflict Preflight before squash-merge — dedicated merge-conflict-protocol.md SSOT, Step 0.5 in phase-loop, implementer mechanical resolution, semantic HITL with conflict_hunks[] (extends ADR-005) | adr | accepted | on protocol change |

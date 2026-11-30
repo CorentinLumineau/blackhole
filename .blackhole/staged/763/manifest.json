@@ -1,0 +1,24 @@
+{
+  "issue": 763,
+  "updated_at": "2026-09-03T09:07:28.000Z",
+  "entries": [
+    {
+      "route": "review",
+      "sub_mode": null,
+      "produced_by": "implementer",
+      "declared_at": "2026-09-03T09:07:28.000Z",
+      "staged_path": ".blackhole/staged/763/review.md",
+      "target_path": "documentation/reviews/review-discovery-escalation-trigger-enum-has-no-environmental-blocker-value-so-an-egres.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "review",
+      "sub_mode": null,
+      "produced_by": "implementer",
+      "declared_at": "2026-09-03T09:07:28.000Z",
+      "staged_path": ".blackhole/staged/763/index-row.md",
+      "target_path": "documentation/INDEX.md",
+      "target_kind": "append_row"
+    }
+  ]
+}

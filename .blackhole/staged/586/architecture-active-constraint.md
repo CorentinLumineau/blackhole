@@ -1,0 +1,1 @@
+- Each V-code carries exactly one severity and one semantic rule; overloaded codes must split by minting a fresh identifier rather than renumbering established SSOT headings (ADR-022)

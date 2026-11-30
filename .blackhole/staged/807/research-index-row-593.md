@@ -1,0 +1,1 @@
+| investigations/research-investigate-cloudflare-free-tier-as-ci-cd-runner-workflows-sandbox-sdk-artifacts.md | Cloudflare's @cloudflare/ci stack (Workflows + Sandbox SDK + Artifacts + R2) is not viable as a Workers Free-tier CI replacement — Sandbox SDK requires Paid, Artifacts is paid-only, Workflows Free caps 10ms CPU/step | research | current | on file change |

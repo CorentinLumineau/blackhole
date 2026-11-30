@@ -1,0 +1,45 @@
+{
+  "weights": {
+    "Risk": 35,
+    "Reversibility": 25,
+    "Maintainability": 20,
+    "Effort": 20
+  },
+  "primary": {
+    "per_option_scores": {
+      "split": { "Risk": 5, "Reversibility": 4, "Maintainability": 5, "Effort": 4 },
+      "warn-only": { "Risk": 1, "Reversibility": 5, "Maintainability": 1, "Effort": 5 },
+      "block-reviewer": { "Risk": 1, "Reversibility": 2, "Maintainability": 1, "Effort": 4 }
+    },
+    "refactoring_impact": [
+      { "consumer": "src/references/blackhole-vcodes.md:42", "classification": "DEPRECATION", "note": "WARN + new V-PARETO-03 row" },
+      { "consumer": "src/references/phase-loop.md:206", "classification": "DEPRECATION", "note": "gate cite retarget" },
+      { "consumer": "src/agents/reviewer.md:138", "classification": "TRANSPARENT", "note": "already WARN" },
+      { "consumer": "scripts/checks/vcode-severity-sync.check.ts:62", "classification": "DEPRECATION", "note": "remove exemption" }
+    ]
+  },
+  "critics": [
+    {
+      "per_option_scores": {
+        "split": { "Risk": 5, "Reversibility": 4, "Maintainability": 5, "Effort": 4 },
+        "warn-only": { "Risk": 1, "Reversibility": 5, "Maintainability": 1, "Effort": 5 },
+        "block-reviewer": { "Risk": 1, "Reversibility": 2, "Maintainability": 1, "Effort": 4 }
+      },
+      "findings": [
+        { "option": "warn-only", "tag": "discriminating", "severity": "NOTABLE", "note": "Gate stays without BLOCK code or audit site" },
+        { "option": "block-reviewer", "tag": "domain-inherent", "severity": "CRITICAL", "note": "Contradicts 35 ledger rows and §6 do-not-fix instruction" }
+      ]
+    },
+    {
+      "per_option_scores": {
+        "split": { "Risk": 5, "Reversibility": 4, "Maintainability": 5, "Effort": 4 },
+        "warn-only": { "Risk": 1, "Reversibility": 5, "Maintainability": 1, "Effort": 5 },
+        "block-reviewer": { "Risk": 1, "Reversibility": 1, "Maintainability": 1, "Effort": 4 }
+      },
+      "findings": [
+        { "option": "split", "tag": "discriminating", "severity": "NOTABLE", "note": "Upholds ADR-021 D5 without renumbering hunt SSOT headings" },
+        { "option": "block-reviewer", "tag": "domain-inherent", "severity": "CRITICAL", "note": "BLOCK discovery findings cannot coexist with defer-to-orchestrator filing" }
+      ]
+    }
+  ]
+}

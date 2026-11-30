@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "recorded_at": "2026-08-11T10:49:41.059Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "worktree-remove-unresolvable-path",
+  "reason": "git worktree remove target could not be resolved statically (missing, dynamic, or multiple arguments) — cannot verify unpushed commits before removal",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "TS=$(date -u +%Y%m%dT%H%M%SZ) && cp .blackhole/findings-ledger.json \".blackhole/archive/ledger-${TS}.json\" && jq --arg now \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\" '\n  .next_id = 182\n| .findings += [{id:\"F-00181\", vcode:\"V-DOC-01\", severity:\"NOTE\", status:\"archived\", file:\"src/references/recovery-protocol.m"
+}

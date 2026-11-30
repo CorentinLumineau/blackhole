@@ -1,0 +1,46 @@
+{
+  "weights": {
+    "Risk": 30,
+    "Maintainability": 25,
+    "Complexity": 20,
+    "Reversibility": 15,
+    "Consistency-with-existing-pattern": 10
+  },
+  "primary": {
+    "per_option_scores": {
+      "B": { "Risk": 5, "Maintainability": 4, "Complexity": 4, "Reversibility": 5, "Consistency-with-existing-pattern": 5 },
+      "D": { "Risk": 2, "Maintainability": 3, "Complexity": 5, "Reversibility": 4, "Consistency-with-existing-pattern": 1 },
+      "E": { "Risk": 1, "Maintainability": 2, "Complexity": 2, "Reversibility": 3, "Consistency-with-existing-pattern": 2 }
+    },
+    "refactoring_impact": [
+      { "consumer": "templates/hooks/pretooluse/validate-file-changes.js:110", "classification": "TRANSPARENT", "note": "Already branches opaquely on assigned-root present/absent" },
+      { "consumer": "templates/hooks/pretooluse/utils/bash-write-target-guard.js:293", "classification": "TRANSPARENT", "note": "Same opaque branch, reused unmodified" },
+      { "consumer": "scripts/hooks-validate-file.test.ts:700-760", "classification": "TRANSPARENT", "note": "Env-var-set assertions unaffected; new tier only fires when env var unset" },
+      { "consumer": "scripts/hooks-validate-bash.test.ts:2960-3160", "classification": "TRANSPARENT", "note": "Fail-open-parity test at :3156 uses a cwd not inside a linked worktree fixture; unaffected" },
+      { "consumer": "scripts/lib/test-fixtures.ts:96-124", "classification": "TRANSPARENT", "note": "runPreToolUseHook already threads cwd distinct from assignedWorktree; no signature change" },
+      { "consumer": "documentation/decisions/ADR-043-main-clone-git-mutation-guard.md / git-main-clone-guard.js", "classification": "TRANSPARENT", "note": "Confirmed zero call-site overlap by grep; keys on repo identity directly" }
+    ]
+  },
+  "critics": [
+    {
+      "per_option_scores": {
+        "B": { "Risk": 5, "Maintainability": 4, "Complexity": 4, "Reversibility": 5, "Consistency-with-existing-pattern": 4 },
+        "D": { "Risk": 3, "Maintainability": 4, "Complexity": 5, "Reversibility": 4, "Consistency-with-existing-pattern": 1 },
+        "E": { "Risk": 1, "Maintainability": 2, "Complexity": 2, "Reversibility": 3, "Consistency-with-existing-pattern": 2 }
+      },
+      "findings": [
+        { "option": "B", "tag": "discriminating", "severity": "NOTABLE", "note": "The new middle tier must never fire when cwd resolves to the main clone — verify with an explicit regression test asserting orchestrator/planner cwd behavior is byte-identical to today's, not just implementer-cwd behavior." }
+      ]
+    },
+    {
+      "per_option_scores": {
+        "B": { "Risk": 5, "Maintainability": 5, "Complexity": 4, "Reversibility": 5, "Consistency-with-existing-pattern": 5 },
+        "D": { "Risk": 2, "Maintainability": 3, "Complexity": 5, "Reversibility": 4, "Consistency-with-existing-pattern": 1 },
+        "E": { "Risk": 1, "Maintainability": 2, "Complexity": 2, "Reversibility": 3, "Consistency-with-existing-pattern": 2 }
+      },
+      "findings": [
+        { "option": "B", "tag": "discriminating", "severity": "NOTABLE", "note": "Cite #507's precedent explicitly in the new code's docstring rather than asserting cwd trust freshly, so a future reader can verify this isn't a new unreviewed trust assumption." }
+      ]
+    }
+  ]
+}

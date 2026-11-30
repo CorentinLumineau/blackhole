@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-11-19T11:42:29.582Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "allow",
+  "tier": "warn",
+  "pattern_id": "bash-write-target-unresolvable",
+  "reason": "Bash command looks write-shaped but its target could not be resolved by static inspection — cannot verify assigned-worktree containment (not confirmed unsafe). Cause: a dynamic argument, a script fed to a shell or interpreter on stdin, an interpreter one-liner (node -e, python -c, perl -i), a sed e command or an awk program, whose writes the command string does not show. Remedy: use a literal absolute path under the assigned worktree, or the Write/Edit tools.",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/wt-1277",
+  "detail": "sed -i \"s|  repo: 'acme/widgets',|  repo: 'acme/widgets',\\n  scope_milestone: 'v2.0',\\n  status_page: { enabled: true },|; s/toHaveLength(27)/toHaveLength(24)/\" scripts/lib/campaign-status/launch-config-rows.test.ts && flock /tmp/blackhole-verify.lock nice -n 19 bun test scripts/lib/campaign-status/",
+  "agent_id": "ac6cba000df5455a0",
+  "agent_type": "blackhole:implementer"
+}

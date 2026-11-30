@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "recorded_at": "2026-08-10T12:10:02.462Z",
+  "hook": "validate-file-changes",
+  "tool": "Write",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "outside-worktree",
+  "reason": "Write target resolves outside the worktree root /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.worktrees/wt-507",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.worktrees/wt-507",
+  "detail": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/clauderr/pwned.md"
+}

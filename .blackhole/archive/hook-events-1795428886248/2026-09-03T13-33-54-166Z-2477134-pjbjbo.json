@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "recorded_at": "2026-09-03T13:33:54.166Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "worktree-remove-unpushed",
+  "reason": "Worktree at /tmp/blackhole-campaign/wt-784 has commits not on its remote (2e51e674 docs: append PR #810 decision records to decision-log.md; c56e1673 docs: promote staged review artifact for issue #784; 62650e8b docs(carry): drop finding-ID citation, dedupe rationale at the test site (F-00387/F-0038",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "git worktree remove /tmp/blackhole-campaign/wt-784"
+}

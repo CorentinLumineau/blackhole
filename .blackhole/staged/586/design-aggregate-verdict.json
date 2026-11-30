@@ -1,0 +1,10 @@
+{
+  "status": "ready",
+  "winner": "split",
+  "reasons": [],
+  "scorer_results": [
+    { "scorer": "primary", "winner": "split", "margin": 38.46153846153847 },
+    { "scorer": "critic_a", "winner": "split", "margin": 38.46153846153847 },
+    { "scorer": "critic_b", "winner": "split", "margin": 38.46153846153847 }
+  ]
+}

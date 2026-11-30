@@ -1,0 +1,1 @@
+| plans/plan-discovery-worktree-guard-only-recognises-the-bare-literal-git-git-git-which-git.md | Standard-track plan for issue #788 — normalize-then-basename-compare fix closing 5 measured spelling bypasses (\git, "git", 'git', "/usr/bin/git", g""it) in worktree-removal-guard.js, plus a bounded refusal for $(which git)/env-var indirection | plan | current | on file change |

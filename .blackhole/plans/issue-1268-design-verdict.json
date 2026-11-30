@@ -1,0 +1,25 @@
+{
+  "status": "blocked",
+  "winner": null,
+  "reasons": [
+    "dominance",
+    "breaking-consumer"
+  ],
+  "scorer_results": [
+    {
+      "scorer": "primary",
+      "winner": "Option A",
+      "margin": 26.388888888888896
+    },
+    {
+      "scorer": "critic_a",
+      "winner": "Option A",
+      "margin": 37.66233766233766
+    },
+    {
+      "scorer": "critic_b",
+      "winner": "Option A",
+      "margin": 37.66233766233766
+    }
+  ]
+}

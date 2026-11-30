@@ -1,0 +1,1 @@
+| plans/plan-pretooluse-outside-worktree-guard-denies-every-write-edit-in-non-campaign-intera.md | Standard-track plan for issue #729 — union cwd's own git toplevel into the PreToolUse write-containment root set plus an opt-in BLACKHOLE_SCRATCHPAD_DIR override, closing the outside-worktree false-deny for non-campaign interactive sessions | plan | current | on file change |

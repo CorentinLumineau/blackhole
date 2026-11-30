@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "recorded_at": "2026-09-02T10:28:56.353Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "worktree-remove-unpushed",
+  "reason": "Worktree at /tmp/blackhole-campaign/wt-737 has commits not on its remote (bb19f076 docs(reviews): promote review artifact for PR #755 (issue #737); d47449f5 docs(promote-review-artifact): document findingsCount excludes deferred rows; db4ef3e7 fix(promote-review-artifact): exclude deferred rows from",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "git worktree remove /tmp/blackhole-campaign/wt-737"
+}

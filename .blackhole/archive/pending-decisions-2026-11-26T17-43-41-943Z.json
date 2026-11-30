@@ -1,0 +1,27 @@
+{
+  "next_id": 8,
+  "decisions": [
+    {
+      "id": "PD-7",
+      "question": "Merge PR #1647 (#1644 slice 1: remove every blocking PreToolUse guard, ADR-065, v0.37.3) now? It is LGTM after security review and fix rounds, CI green (pr-lint, Protocol Conformance) on head f76e1937. merge-risk holds it for 'deletes-data' (it deletes the guard code, tests and fixtures, about 17k lines) besides the version bump your standing rule covers.",
+      "options": [
+        {
+          "label": "Merge",
+          "consequence": "I squash-merge #1647 at f76e1937; the cadence workflow cuts 0.37.3 and you update/reinstall the plugin to drop the hooks"
+        },
+        {
+          "label": "Hold",
+          "consequence": "you review #1647 yourself first"
+        }
+      ],
+      "recommended": 0,
+      "evidence": "merge-risk reasons: deletes-data, release-tag; review LGTM; CI green on f76e1937",
+      "blocks": [
+        1647,
+        1644
+      ],
+      "gate": "merge-approval",
+      "created_at": "2026-11-26T17:39:39.769Z"
+    }
+  ]
+}

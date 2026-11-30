@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-11-19T10:42:59.758Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "allow",
+  "tier": "warn",
+  "pattern_id": "bash-write-target-unresolvable",
+  "reason": "Bash command looks write-shaped but its target could not be resolved by static inspection — cannot verify assigned-worktree containment (not confirmed unsafe). Cause: a dynamic argument, a script fed to a shell or interpreter on stdin, an interpreter one-liner (node -e, python -c, perl -i), a sed e command or an awk program, whose writes the command string does not show. Remedy: use a literal absolute path under the assigned worktree, or the Write/Edit tools.",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/wt-1296",
+  "detail": "gh api repos/CorentinLumineau/blackhole/pulls/1349 --jq .body | python3 -c \"\nimport sys\nb=sys.stdin.read()\nb=b.replace('| Spoofing: a directory posing as a campaign worktree | Registered linked worktree, both-ends back-link, repo has \\`.blackhole/config.json\\` | Mitigated |','| Spoofing: a directory",
+  "agent_id": "a971c7b354422a22f",
+  "agent_type": "blackhole:implementer"
+}

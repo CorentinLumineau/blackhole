@@ -1,0 +1,16 @@
+{
+  "issue": 1297,
+  "updated_at": "2026-11-18T00:00:00.000Z",
+  "entries": [
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-11-18T00:00:00.000Z",
+      "staged_path": ".blackhole/staged/1297/plan-doc-carry-status-line-artifacts-promised-vs-staged-vs-carried.md",
+      "target_path": "documentation/plans/plan-doc-carry-status-line-artifacts-promised-vs-staged-vs-carried.md",
+      "target_kind": "new_file",
+      "summary": "Add a Doc carry row to the campaign status Run section showing artifacts promised vs staged vs carried, so a silent manifest stop shows as staged 0 against promised above 0"
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "issue": 586,
+  "updated_at": "2026-08-12T16:30:00.000Z",
+  "entries": [
+    {
+      "route": "design",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-08-12T16:30:00.000Z",
+      "staged_path": ".blackhole/staged/586/ADR-022-v-pareto-code-split.md",
+      "target_path": "documentation/decisions/ADR-022-v-pareto-code-split.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "design",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-08-12T16:30:00.000Z",
+      "staged_path": ".blackhole/staged/586/decisions-index-row.md",
+      "target_path": "documentation/decisions/INDEX.md",
+      "target_kind": "append_row"
+    },
+    {
+      "route": "design",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-08-12T16:30:00.000Z",
+      "staged_path": ".blackhole/staged/586/architecture-active-constraint.md",
+      "target_path": "ARCHITECTURE.md",
+      "target_kind": "append_row"
+    }
+  ]
+}

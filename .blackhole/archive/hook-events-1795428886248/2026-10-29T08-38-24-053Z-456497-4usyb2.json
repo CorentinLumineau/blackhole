@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-10-29T08:38:24.053Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "allow",
+  "tier": "warn",
+  "pattern_id": "bash-write-target-unresolvable",
+  "reason": "Bash command looks write-shaped but its target could not be resolved by static inspection (a dynamic argument, or a command like python3 -c/perl -i/awk/dd/rsync whose write behavior cannot be determined from the command string alone) — cannot verify assigned-worktree containment",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "for i in $(seq 1 50); do o=$(gh pr checks 1075 2>&1); if echo \"$o\" | grep -q \"no checks\"; then :; elif ! echo \"$o\" | grep -qi \"pending\\|in_progress\\|queued\"; then break; fi; sleep 10; done; echo \"$o\" | tail -n 30; gh pr view 1075 --json mergeable,mergeStateStatus | tail -n 3",
+  "agent_id": "aec893285faa1b04a",
+  "agent_type": "general-purpose"
+}

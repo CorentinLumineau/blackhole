@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-10-28T13:41:02.986Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "allow",
+  "tier": "warn",
+  "pattern_id": "bash-write-target-unresolvable",
+  "reason": "Bash command looks write-shaped but its target could not be resolved by static inspection (a dynamic argument, or a command like python3 -c/perl -i/awk/dd/rsync whose write behavior cannot be determined from the command string alone) — cannot verify assigned-worktree containment",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "gh issue comment 1018 --repo CorentinLumineau/blackhole --body \"Owner ruling (2026-10-28): option A, trim audit-module content inside ADR-034. No structural change. Measurement and options: turn-21 design note.\" >/dev/null && gh issue comment 1010 --repo CorentinLumineau/blackhole --body \"Owner ruli",
+  "agent_id": null,
+  "agent_type": null
+}

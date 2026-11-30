@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "recorded_at": "2026-09-04T09:08:20.576Z",
+  "hook": "validate-file-changes",
+  "tool": "Write",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "outside-worktree",
+  "reason": "Write target resolves outside every known worktree root (/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole, /tmp/blackhole-campaign/wt-798, /tmp/blackhole-campaign/wt-807)",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "/tmp/blackhole-campaign/ledger-append-837-838.json"
+}

@@ -1,0 +1,24 @@
+{
+  "issue": 943,
+  "updated_at": "2026-09-07T06:55:29.000Z",
+  "entries": [
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-07T06:55:29.000Z",
+      "staged_path": ".blackhole/staged/943/plan-test-two-scripts-checks-modules-have-no-test-under-any-convention-found-by-876-s.md",
+      "target_path": "documentation/plans/plan-test-two-scripts-checks-modules-have-no-test-under-any-convention-found-by-876-s.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-07T06:55:29.000Z",
+      "staged_path": ".blackhole/staged/943/plan-index-row.md",
+      "target_path": "documentation/INDEX.md",
+      "target_kind": "append_row"
+    }
+  ]
+}

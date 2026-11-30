@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-11-20T09:31:14.215Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "bash-outside-assigned-worktree",
+  "reason": "Bash write target resolves outside the assigned worktree root (/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/blackhole-catchup-4b24d4): /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.blackhole/config.json. Remedy: write inside /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/blackhole-catchup-4b24d4 instead (e.g. /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/blackhole-catchup-4b24d4/config.json) and use a literal absolute path, or the Write/Edit tools.",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "cd /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole; R=$BLACKHOLE_PLUGIN_ROOT/scripts/campaign-record.ts; T=$(jq -r .usage_budget_note .blackhole/config.json); bun run $R decision --date 2026-11-18 --text \"(moved from config usage_budget_note) $T\" && bun run $R decision --text \"Cat",
+  "agent_id": null,
+  "agent_type": null
+}

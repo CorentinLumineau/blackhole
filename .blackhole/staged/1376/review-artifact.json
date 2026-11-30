@@ -1,0 +1,8 @@
+{
+  "targetPath": "documentation/reviews/review-test-pin-expectlineartime-s-1-ms-floor-from-both-sides.md",
+  "slug": "test-pin-expectlineartime-s-1-ms-floor-from-both-sides",
+  "markdown": "---\ntype: review\nsummary: \"Review artifact for issue #1376 (LGTM)\"\nstatus: current\nreview_trigger: \"on file change\"\ncreated: 2026-11-23\nlast_updated: 2026-11-23\nissue: 1376\n---\n\n# Review: `blackhole/issue-1376` (fa8b361)\n\n**Verdict: LGTM** — 0 BLOCK, 0 WARN at merge-readiness.\n\nDiff: PR #1415, branch `blackhole/issue-1376`.\n\n## Quality gates — campaign review aggregate\n\n| Gate | Result |\n|---|---|\n| Findings ledger | 0 BLOCK/WARN row(s) for issue #1376 |\n\n## Findings\n\n_No BLOCK/WARN findings at merge-readiness._\n\n",
+  "indexRow": "| reviews/review-test-pin-expectlineartime-s-1-ms-floor-from-both-sides.md | Review artifact for issue #1376 (LGTM) | review | current | on file change |",
+  "verdict": "LGTM",
+  "findingsCount": 0
+}

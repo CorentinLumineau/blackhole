@@ -1,0 +1,30 @@
+{
+  "next_id": 16,
+  "decisions": [
+    {
+      "id": "PD-13",
+      "question": "#1396: blackhole archives deprecated docs under documentation/milestones/_archived/, mercure under documentation/_archive/<original path>, and the doc-index generator only skips the first. Which archive location should blackhole use?",
+      "options": [
+        {
+          "label": "Adopt _archive/",
+          "consequence": "use mercure's documentation/_archive/<original path>, migrate milestones/_archived/, rewrite the rule, skip _archive/** in the generator (one archive across both plugins)"
+        },
+        {
+          "label": "Keep both, skip both",
+          "consequence": "keep milestones/_archived/ and also skip _archive/** in the generator (cheap, two archives remain)"
+        },
+        {
+          "label": "Accept both",
+          "consequence": "support both locations and document the split (least change, permanent split)"
+        }
+      ],
+      "recommended": 0,
+      "evidence": "doc-index-generate.ts:30 and doc-governance.md:85; orchestrator.md:106 also names _archive/ for decision-log rotation.",
+      "blocks": [
+        1396
+      ],
+      "gate": "design",
+      "created_at": "2026-11-26T23:42:13.918Z"
+    }
+  ]
+}

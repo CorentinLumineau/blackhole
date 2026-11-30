@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-10-29T10:58:30.692Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "allow",
+  "tier": "warn",
+  "pattern_id": "bash-write-target-unresolvable",
+  "reason": "Bash command looks write-shaped but its target could not be resolved by static inspection (a dynamic argument, or a command like python3 -c/perl -i/awk whose write behavior cannot be determined from the command string alone) — cannot verify assigned-worktree containment",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "sed -i -e '/^<<<<<<< HEAD$/d' -e '/^>>>>>>> origin\\/main$/d' -e 's/^=======$//' AGENTS.md && sed -n 21,28p AGENTS.md | cut -c1-60; (with-test-lock bun run build 2>&1 | tail -n 3); git add -A; git commit -q -m \"chore: merge main into bundle-shadcn-skill and regenerate plugin output\"; git push origin ",
+  "agent_id": "ab6d1c94461cda2e5",
+  "agent_type": "general-purpose"
+}

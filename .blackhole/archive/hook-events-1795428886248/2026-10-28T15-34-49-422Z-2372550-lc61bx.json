@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-10-28T15:34:49.422Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "allow",
+  "tier": "warn",
+  "pattern_id": "bash-write-target-unresolvable",
+  "reason": "Bash command looks write-shaped but its target could not be resolved by static inspection (a dynamic argument, or a command like python3 -c/perl -i/awk/dd/rsync whose write behavior cannot be determined from the command string alone) — cannot verify assigned-worktree containment",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "sed -i 's/stored.seven_day_resets_at === week.resets_at/sameWindow(stored.seven_day_resets_at, week.resets_at)/; s/stored.session.resets_at === five.resets_at/sameWindow(stored.session.resets_at, five.resets_at)/; s/baseline.seven_day_resets_at !== week.resets_at/!sameWindow(baseline.seven_day_reset",
+  "agent_id": "a1c7555add60a1b81",
+  "agent_type": "general-purpose"
+}

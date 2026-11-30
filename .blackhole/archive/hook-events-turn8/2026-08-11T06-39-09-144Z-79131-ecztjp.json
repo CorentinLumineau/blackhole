@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "recorded_at": "2026-08-11T06:39:09.144Z",
+  "hook": "validate-file-changes",
+  "tool": "Edit",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "outside-worktree",
+  "reason": "Write target resolves outside every known worktree root (/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole, /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.worktrees/wt-480, /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.worktrees/wt-481, /ho",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "/tmp/claude-220608132/-home-clumineau-e-xpertsolutions-lan-Documents-Git-perso-blackhole/e8eb2978-d29c-474b-8a57-297b67b3a6a4/scratchpad/pr574-body.md"
+}

@@ -1,0 +1,16 @@
+{
+  "issue": 1401,
+  "updated_at": "2026-11-23T00:00:00.000Z",
+  "entries": [
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-11-23T00:00:00.000Z",
+      "staged_path": ".blackhole/staged/1401/plan-missing-heading-insertion-bug-in-architecture-md-constraint-append.md",
+      "target_path": "documentation/plans/plan-missing-heading-insertion-bug-in-architecture-md-constraint-append.md",
+      "target_kind": "new_file",
+      "summary": "Missing-heading insertion fix for the ARCHITECTURE.md constraint append in the carry-step (issue #1401): append a new Active Constraints section instead of splicing at offset 20"
+    }
+  ]
+}

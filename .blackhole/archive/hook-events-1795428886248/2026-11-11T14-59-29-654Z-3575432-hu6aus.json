@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-11-11T14:59:29.654Z",
+  "hook": "validate-file-changes",
+  "tool": "Write",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "outside-assigned-worktree",
+  "reason": "Write target resolves outside the assigned worktree root (/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/blackhole-status-page-599883)",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/blackhole-status-page-599883",
+  "detail": "/tmp/claude-220608132/-home-clumineau-e-xpertsolutions-lan-Documents-Git-perso-blackhole--claude-worktrees-blackhole-status-page-599883/a12b6e8d-7614-489f-be7c-35a9c58577cb/scratchpad/impl/report.ts",
+  "agent_id": null,
+  "agent_type": null
+}

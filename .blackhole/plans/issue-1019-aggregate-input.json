@@ -1,0 +1,188 @@
+{
+  "weights": {
+    "Risk": 30,
+    "Maintainability": 25,
+    "Complexity": 20,
+    "Reversibility": 15,
+    "Consistency": 10
+  },
+  "design_dominance_delta": 30,
+  "primary": {
+    "per_option_scores": {
+      "A": {
+        "Risk": 2,
+        "Maintainability": 4,
+        "Complexity": 4,
+        "Reversibility": 5,
+        "Consistency": 3
+      },
+      "B": {
+        "Risk": 4,
+        "Maintainability": 4,
+        "Complexity": 4,
+        "Reversibility": 5,
+        "Consistency": 5
+      },
+      "C": {
+        "Risk": 3,
+        "Maintainability": 3,
+        "Complexity": 2,
+        "Reversibility": 3,
+        "Consistency": 2
+      }
+    },
+    "refactoring_impact": [
+      {
+        "consumer": "scripts/lib/build/claude-plugin-runtime.ts listRuntimeScriptEntrypoints",
+        "classification": "TRANSPARENT",
+        "note": "now also discovers --cwd invocations; ships 11 more files in the bundle"
+      },
+      {
+        "consumer": "scripts/lib/build/claude-plugin-runtime.ts rewriteScriptInvocations",
+        "classification": "TRANSPARENT",
+        "note": "plain forms unchanged; --cwd forms gain the plugin-root prefix"
+      },
+      {
+        "consumer": "plugins/blackhole-claude/**/*.md (~14 --cwd call sites)",
+        "classification": "TRANSPARENT",
+        "note": "self-hosting resolves . under --cwd exactly as before (#798)"
+      },
+      {
+        "consumer": "scripts/checks/cwd-pin-guard.check.ts",
+        "classification": "TRANSPARENT",
+        "note": "scans src/ only; source prose unchanged"
+      }
+    ],
+    "adr_citations": []
+  },
+  "critics": [
+    {
+      "per_option_scores": {
+        "A": {
+          "Risk": 2,
+          "Maintainability": 3,
+          "Complexity": 4,
+          "Reversibility": 4,
+          "Consistency": 2
+        },
+        "B": {
+          "Risk": 4,
+          "Maintainability": 4,
+          "Complexity": 3,
+          "Reversibility": 4,
+          "Consistency": 5
+        },
+        "C": {
+          "Risk": 3,
+          "Maintainability": 3,
+          "Complexity": 2,
+          "Reversibility": 2,
+          "Consistency": 1
+        }
+      },
+      "findings": [
+        {
+          "option": "A",
+          "tag": "discriminating",
+          "severity": "CRITICAL",
+          "note": "Dropping --cwd re-opens the #798 hazard in self-hosting: with the root unset the rewrite yields ./scripts/x.ts, which resolves against the shell cwd."
+        },
+        {
+          "option": "A",
+          "tag": "discriminating",
+          "severity": "NOTABLE",
+          "note": "merge-base-guard pre-merge and promote-review-artifact take no --repo-root; they would depend on the agent shell cwd."
+        },
+        {
+          "option": "B",
+          "tag": "discriminating",
+          "severity": "NOTABLE",
+          "note": "Safe in both modes; the regex must accept placeholder values with spaces as CWD_CLAUSE does (reuse, V-INT-02)."
+        },
+        {
+          "option": "B",
+          "tag": "discriminating",
+          "severity": "NOTABLE",
+          "note": "Entrypoint discovery must also match the --cwd form or the scripts are not shipped; the build-time failure on a remaining repo-relative invocation makes the class self-enforcing."
+        },
+        {
+          "option": "C",
+          "tag": "discriminating",
+          "severity": "NOTABLE",
+          "note": "A dispatcher adds a new executable contract, rewrites the whole prose corpus, and diverges from the INVOCATION_RE / V-CWDPIN-01 convention."
+        },
+        {
+          "option": "A",
+          "tag": "domain-inherent",
+          "severity": "MINOR",
+          "note": "All options transform compiled output only; shipped scripts reach consumers only after a version bump (version-keyed cache)."
+        }
+      ],
+      "adr_citations": []
+    },
+    {
+      "per_option_scores": {
+        "A": {
+          "Risk": 3,
+          "Maintainability": 4,
+          "Complexity": 5,
+          "Reversibility": 4,
+          "Consistency": 3
+        },
+        "B": {
+          "Risk": 4,
+          "Maintainability": 4,
+          "Complexity": 4,
+          "Reversibility": 4,
+          "Consistency": 5
+        },
+        "C": {
+          "Risk": 3,
+          "Maintainability": 3,
+          "Complexity": 2,
+          "Reversibility": 2,
+          "Consistency": 2
+        }
+      },
+      "findings": [
+        {
+          "option": "A",
+          "tag": "discriminating",
+          "severity": "CRITICAL",
+          "note": "Dropping --cwd contradicts the V-CWDPIN-01 source rule and restores the #798 failure under self-hosting fallback."
+        },
+        {
+          "option": "B",
+          "tag": "discriminating",
+          "severity": "NOTABLE",
+          "note": "Smallest delta; cwd-pin-guard must stay scoped to src/ since compiled lines no longer match its regex."
+        },
+        {
+          "option": "B",
+          "tag": "discriminating",
+          "severity": "NOTABLE",
+          "note": "Entry list and rewrite must share one regex; the bundle check must be shown to fail on a seeded violation."
+        },
+        {
+          "option": "C",
+          "tag": "discriminating",
+          "severity": "CRITICAL",
+          "note": "New executable surface, largest blast radius, duplicates the BLACKHOLE_PLUGIN_ROOT mechanism (V-INT-02, V-KISS-01)."
+        },
+        {
+          "option": "B",
+          "tag": "domain-inherent",
+          "severity": "NOTABLE",
+          "note": "All options depend on SessionStart exporting BLACKHOLE_PLUGIN_ROOT; an unset value silently falls back to a repo-relative path in a consumer repo."
+        },
+        {
+          "option": "A",
+          "tag": "domain-inherent",
+          "severity": "MINOR",
+          "note": "check-utils root is module-relative; bundled scripts must take --repo-root, as the CLI entrypoints do."
+        }
+      ],
+      "adr_citations": []
+    }
+  ]
+}

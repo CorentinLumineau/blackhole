@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "recorded_at": "2026-09-03T09:04:43.474Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "worktree-remove-unverifiable",
+  "reason": "Could not verify /tmp/review-773-check has no unpushed commits (/tmp/review-773-check is in detached HEAD state) — refusing rather than risk silent data loss. Remedy: if this is a pushed PR branch this worktree checked out under a local name that doesn't match its own remote branch name, fetch its h",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "git -C /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole fetch origin refs/pull/773/head:refs/remotes/origin/pr-773-head 2>&1\ngit worktree remove /tmp/review-773-check --force 2>&1\ngit worktree prune 2>&1"
+}

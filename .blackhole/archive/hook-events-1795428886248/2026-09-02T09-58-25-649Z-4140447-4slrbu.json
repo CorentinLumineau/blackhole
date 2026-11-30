@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "recorded_at": "2026-09-02T09:58:25.649Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "allow",
+  "tier": "warn",
+  "pattern_id": "git-push-force",
+  "reason": "Force push can overwrite remote history",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "cd /tmp/blackhole-campaign/wt-715 && git push --force-with-lease origin blackhole/issue-715:blackhole/issue-715 2>&1 | tail -3"
+}

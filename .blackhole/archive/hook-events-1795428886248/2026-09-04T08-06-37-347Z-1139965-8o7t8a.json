@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "recorded_at": "2026-09-04T08:06:37.347Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "worktree-remove-unverifiable",
+  "reason": "Could not verify /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/pr836-review has no unpushed commits (could not resolve HEAD in /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/pr836-review (ENOENT: no such file or directory, posix_spawn 'git')) — refusing rathe",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "cd /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole\ngit worktree remove pr836-review 2>&1; git branch -D pr836-review 2>&1\ngit worktree prune 2>&1"
+}

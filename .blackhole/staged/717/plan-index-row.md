@@ -1,0 +1,1 @@
+| plans/plan-feat-scripts-decision-log-append-ts-bumps-last-updated-silent-log-doc-health-sig.md | R-12: decision-log-append.ts script (dedup by pr/kind, bumps last_updated) + doc-health-signal.ts decision_log_silent_prs advisory | plan | current | on ADR acceptance |

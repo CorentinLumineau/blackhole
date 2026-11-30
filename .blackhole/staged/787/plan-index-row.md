@@ -1,0 +1,1 @@
+| plans/plan-discovery-v-test-09-is-unmeasurable-for-templates-hooks-but-gets-reported-as-pas.md | Quick-track plan for issue #787 — report V-TEST-09 as `unmeasurable` (not `pass`) for templates/hooks/** subprocess-executed files, with a reviewer judgment audit and a non-blocking mechanical backstop | plan | current | on file change |

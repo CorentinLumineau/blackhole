@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-11-11T16:10:39.057Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "allow",
+  "tier": "warn",
+  "pattern_id": "bash-write-target-unresolvable",
+  "reason": "Bash command looks write-shaped but its target could not be resolved by static inspection (a dynamic argument, or a command like python3 -c/perl -i/awk whose write behavior cannot be determined from the command string alone) — cannot verify assigned-worktree containment",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "cd \"$PWD\"; git add -A && git commit -q -m \"feat(status): status --json report, --html page, and per-harness status page (#1107)\n\n- bun run status --json emits the StatusReport type (types.ts), built by\n  report.ts from loadCampaignState output and the dashboard's own helpers;\n  formatDashboard now r",
+  "agent_id": null,
+  "agent_type": null
+}

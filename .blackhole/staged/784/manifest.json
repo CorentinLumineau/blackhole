@@ -1,0 +1,42 @@
+{
+  "issue": 784,
+  "updated_at": "2026-09-03T13:19:36.744Z",
+  "entries": [
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-03T12:01:32.000Z",
+      "staged_path": ".blackhole/staged/784/plan-discovery-carry-staged-artifacts-containment-stops-at-reporoot-so-an-in-repo-tar.md",
+      "target_path": "documentation/plans/plan-discovery-carry-staged-artifacts-containment-stops-at-reporoot-so-an-in-repo-tar.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-03T12:01:32.000Z",
+      "staged_path": ".blackhole/staged/784/plan-index-row.md",
+      "target_path": "documentation/INDEX.md",
+      "target_kind": "append_row"
+    },
+    {
+      "route": "review",
+      "sub_mode": null,
+      "produced_by": "implementer",
+      "declared_at": "2026-09-03T13:19:36.744Z",
+      "staged_path": ".blackhole/staged/784/review.md",
+      "target_path": "documentation/reviews/review-discovery-carry-staged-artifacts-containment-stops-at-reporoot-so-an-in-repo-tar.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "review",
+      "sub_mode": null,
+      "produced_by": "implementer",
+      "declared_at": "2026-09-03T13:19:36.744Z",
+      "staged_path": ".blackhole/staged/784/index-row.md",
+      "target_path": "documentation/INDEX.md",
+      "target_kind": "append_row"
+    }
+  ]
+}

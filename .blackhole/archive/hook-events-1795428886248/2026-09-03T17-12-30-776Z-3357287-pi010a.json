@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "recorded_at": "2026-09-03T17:12:30.776Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "allow",
+  "tier": "warn",
+  "pattern_id": "git-push-force-refspec",
+  "reason": "Force push via a leading '+' refspec can overwrite remote history without a --force flag",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "cd /tmp/blackhole-campaign/wt-788\ngit log @{u}..HEAD --oneline 2>&1\ngit push origin +HEAD:refs/heads/blackhole/issue-788 2>&1 | tail -5"
+}

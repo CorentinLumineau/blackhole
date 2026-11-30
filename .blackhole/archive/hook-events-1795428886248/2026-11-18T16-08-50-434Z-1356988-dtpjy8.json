@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-11-18T16:08:50.434Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "worktree-remove-unresolvable-path",
+  "reason": "git worktree remove target could not be resolved statically (missing, dynamic, or multiple arguments) — cannot verify unpushed commits before removal. Remedy: re-run as a standalone command with exactly one literal absolute path (no shell variable, no glob, no chained &&/; call).",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/blackhole-plugin-scope-efa60d",
+  "detail": "S=/tmp/claude-220608132/-home-clumineau-e-xpertsolutions-lan-Documents-Git-perso-blackhole--claude-worktrees-blackhole-plugin-scope-efa60d/07cabb88-c2eb-47f5-887c-3129bccfaff8/scratchpad; M=$S/r7/fx/main; git -C $M worktree remove --force $M/main/.worktrees/wt && rmdir -p $M/main/.worktrees 2>/dev/n",
+  "agent_id": "a90ab5b566ae33941",
+  "agent_type": "blackhole:reviewer"
+}

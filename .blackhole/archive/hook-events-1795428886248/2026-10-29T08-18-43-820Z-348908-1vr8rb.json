@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-10-29T08:18:43.820Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "allow",
+  "tier": "warn",
+  "pattern_id": "bash-write-target-unresolvable",
+  "reason": "Bash command looks write-shaped but its target could not be resolved by static inspection (a dynamic argument, or a command like python3 -c/perl -i/awk/dd/rsync whose write behavior cannot be determined from the command string alone) — cannot verify assigned-worktree containment",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "cd /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/wt-1027 && sed -n 165,265p templates/hooks/pretooluse/utils/bash-write-target-guard.js; sed -n 305,367p templates/hooks/pretooluse/utils/bash-write-target-guard.js; grep -n \"write-target\\|2>&1\\|dev/null\" scripts/",
+  "agent_id": "a86aae888a2f6b0b5",
+  "agent_type": "general-purpose"
+}

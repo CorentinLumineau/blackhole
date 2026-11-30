@@ -1,0 +1,1 @@
+- A campaign session must register a heartbeat in the git common dir campaign registry and must not start, dispatch, or link a PR for an issue held by another live session's claims; a clean detection states its reach (clone), never a bare solo (ADR-057)

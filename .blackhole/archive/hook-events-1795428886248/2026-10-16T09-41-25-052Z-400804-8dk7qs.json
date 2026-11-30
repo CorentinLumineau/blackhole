@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-10-16T09:41:25.052Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "allow",
+  "tier": "warn",
+  "pattern_id": "bash-write-target-unresolvable",
+  "reason": "Bash command looks write-shaped but its target could not be resolved by static inspection (a dynamic argument, or a command like python3 -c/perl -i/awk/dd/rsync whose write behavior cannot be determined from the command string alone) — cannot verify assigned-worktree containment",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/worktrees/blackhole/hazel-ibis/blackhole",
+  "detail": "ls 2>/dev/null >/dev/null; echo ok; python3 -c \"import json,os;d=json.load(open(os.path.expanduser('~/.claude/plugins/installed_plugins.json')));r=d['plugins'].get('blackhole@blackhole-marketplace',[]);print(len(r),'rows;',sum(1 for x in r if x.get('projectPath') and not os.path.isdir(x['projectPath",
+  "agent_id": null,
+  "agent_type": null
+}

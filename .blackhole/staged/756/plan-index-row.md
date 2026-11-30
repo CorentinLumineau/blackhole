@@ -1,0 +1,1 @@
+| plans/plan-discovery-test-fixtures-ts-ignores-every-spawnsync-status-a-failed-git-setup-ste.md | Adds throwing/warn-only git-status checks to test-fixtures.ts so a failed setup step names itself instead of surfacing as a downstream assertion failure | plan | current | on file change |

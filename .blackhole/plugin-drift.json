@@ -1,0 +1,68 @@
+{
+  "version": 2,
+  "refreshed_at": "2026-11-24T13:05:47.572Z",
+  "installed_present": true,
+  "hooks_hash_match": false,
+  "sources": [
+    {
+      "layer": 1,
+      "label": "project .claude/settings.json -> repo build output",
+      "origin_kind": "repo-build",
+      "resolved_path": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/hooks",
+      "present": true,
+      "path_kind": "directory",
+      "version": null,
+      "commit_sha": "06c231ac3881cf4ac070cee6c3525f9adc2f7b87",
+      "content_hash": "37811db10b01a9cff9ae0262773ff35eef997757d6f778e2ae3eb35016992ed3",
+      "outcome": "strict",
+      "relation_to_origin_main": "identical",
+      "hook_commits_behind": 0
+    },
+    {
+      "layer": 2,
+      "label": "enabledPlugins (user scope) -> blackhole@blackhole-marketplace",
+      "origin_kind": "plugin-cache",
+      "resolved_path": "/home/clumineau@e-xpertsolutions.lan/.claude/plugins/cache/blackhole-marketplace/blackhole/0.34.0/hooks",
+      "present": true,
+      "path_kind": "directory",
+      "version": "0.34.0",
+      "commit_sha": "06c231ac3881cf4ac070cee6c3525f9adc2f7b87",
+      "content_hash": "3a4ec4a027b836d283b2af61ea04370ec94709a8ee4cab865fb1249552d00a2b",
+      "outcome": "strict",
+      "relation_to_origin_main": "identical",
+      "hook_commits_behind": 0
+    },
+    {
+      "layer": 3,
+      "label": "user ~/.claude/settings.json matcher \"Bash\"",
+      "origin_kind": "foreign",
+      "resolved_path": "/home/clumineau@e-xpertsolutions.lan/.claude/hooks/rtk-rewrite.sh",
+      "present": true,
+      "path_kind": "file",
+      "version": null,
+      "commit_sha": null,
+      "content_hash": "ef0d630994fd7ef5f2b84fb66cd6249c493bb8736bcacd4734d7c798125018fb",
+      "outcome": "no-baseline",
+      "relation_to_origin_main": null,
+      "hook_commits_behind": null
+    },
+    {
+      "layer": 4,
+      "label": ".claude/settings.local.json (absent)",
+      "origin_kind": "foreign",
+      "resolved_path": null,
+      "present": false,
+      "path_kind": "absent",
+      "version": null,
+      "commit_sha": null,
+      "content_hash": null,
+      "outcome": "no-baseline",
+      "relation_to_origin_main": null,
+      "hook_commits_behind": null
+    }
+  ],
+  "ordering_available": true,
+  "ordering_unavailable_reason": null,
+  "veto_pairs": [],
+  "scan_boundary": "Scan boundary: enumerates project .claude/settings.json, enabledPlugins (installed_plugins.json), user ~/.claude/settings.json, and .claude/settings.local.json only. A clean render means nothing within this scan differs — not that no PreToolUse enforcement source anywhere is stale (a plugin's own bundled settings registering an unparsed matcher stays invisible to this scan)."
+}

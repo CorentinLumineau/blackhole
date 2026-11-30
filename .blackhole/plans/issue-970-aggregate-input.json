@@ -1,0 +1,176 @@
+{
+  "weights": {
+    "Risk": 30,
+    "Maintainability": 25,
+    "Complexity": 20,
+    "Reversibility": 15,
+    "Consistency": 10
+  },
+  "primary": {
+    "per_option_scores": {
+      "1": {
+        "Risk": 3,
+        "Maintainability": 4,
+        "Complexity": 5,
+        "Reversibility": 5,
+        "Consistency": 3
+      },
+      "2": {
+        "Risk": 3,
+        "Maintainability": 4,
+        "Complexity": 5,
+        "Reversibility": 5,
+        "Consistency": 3
+      },
+      "3": {
+        "Risk": 4,
+        "Maintainability": 4,
+        "Complexity": 4,
+        "Reversibility": 5,
+        "Consistency": 4
+      }
+    },
+    "refactoring_impact": [
+      {
+        "consumer": "templates/hooks/pretooluse/utils/hook-event-log.js recordEvent",
+        "classification": "TRANSPARENT",
+        "note": "best-effort rotation call internal to recordEvent"
+      }
+    ]
+  },
+  "critics": [
+    {
+      "per_option_scores": {
+        "1": {
+          "Risk": 2,
+          "Maintainability": 3,
+          "Complexity": 3,
+          "Reversibility": 4,
+          "Consistency": 4
+        },
+        "2": {
+          "Risk": 2,
+          "Maintainability": 4,
+          "Complexity": 4,
+          "Reversibility": 4,
+          "Consistency": 3
+        },
+        "3": {
+          "Risk": 4,
+          "Maintainability": 4,
+          "Complexity": 3,
+          "Reversibility": 4,
+          "Consistency": 3
+        }
+      },
+      "findings": [
+        {
+          "option": "2",
+          "tag": "discriminating",
+          "severity": "NOTABLE",
+          "note": "Pure age-based policy has no structural cap on total file count/disk usage within the retention window. Confirmed live: the defer tier fires on nearly every gated Bash/Write/Edit call in a co-install non-campaign session (validate-bash-command.js:49-64, validate-file-changes.js:61 both call recordEvent before allowSilently() on every call once shouldDeferToMercure is true). A single busy day can write thousands of files that the daily sweep will not touch until they cross the age threshold \u2014 the exact unbounded-growth failure mode the issue names, only deferred, not closed."
+        },
+        {
+          "option": "1",
+          "tag": "discriminating",
+          "severity": "NOTABLE",
+          "note": "Per-write count-cap eviction has no minimum retention floor: eviction runs unconditionally on every recordEvent call and targets purely by count/order, so under a burst within a single session (plausible in a multi-hour agentic session with 500+ tool calls) a defer/block/warn event written seconds earlier can be evicted before a human ever greps it. This works against the binding 'human-greppable only' invariant during exactly the load scenario where a human would most want to inspect what happened."
+        },
+        {
+          "option": "1",
+          "tag": "discriminating",
+          "severity": "MINOR",
+          "note": "Hot-path cost: the eviction check (readdir + sort to find oldest-beyond-N) runs inside recordEvent on every call, i.e. on nearly every Bash/Write/Edit call in the confirmed defer-heavy session shape, versus an O(1) sentinel-mtime check for options 2/3. A sweep failure (e.g. EACCES/EROFS on unlink) also gets caught-and-logged on every single subsequent call rather than once per day, producing per-call stderr spam under a persistent permissions failure instead of once-daily noise."
+        },
+        {
+          "option": "3",
+          "tag": "discriminating",
+          "severity": "MINOR",
+          "note": "Two-phase sweep (age-filter then cap-evict) has a larger partial-failure state space than either single-phase option: a process killed mid-sweep can leave the directory in a state where age-pruning ran but cap-eviction did not (or vice versa). Bounded by both phases being idempotent unlink operations under the existing try/catch style, and self-healing on the next sentinel-gated retry provided the sentinel is only persisted after the whole sweep completes \u2014 but that ordering is not specified in the brief and should be pinned down in the implementation plan."
+        },
+        {
+          "option": "1",
+          "tag": "domain-inherent",
+          "severity": "NOTABLE",
+          "note": "All three options gate the sweep solely on a synchronous, non-atomic 'config.json absent' check at time-of-write, with no locking. A campaign bootstrap writing config.json between that check and the delete loop is a narrow TOCTOU window in which a sweep could delete pre-campaign event files (including undelivered block/warn events) moments before Triage would otherwise ingest them. This is a property of the mutual-exclusivity design (brief's assumption #1), not something any option structurally closes."
+        },
+        {
+          "option": "1",
+          "tag": "domain-inherent",
+          "severity": "MINOR",
+          "note": "Two concurrent hook processes on the same main clone (two open sessions) can both observe 'time to sweep' simultaneously and run the eviction/delete loop redundantly. A losing unlink on an already-deleted filename returns ENOENT, which the existing recordEvent try/catch pattern already treats as caught-and-logged, so this degrades gracefully rather than corrupting state \u2014 but no option proposes a lock, and none needs to given the graceful degradation."
+        },
+        {
+          "option": "1",
+          "tag": "domain-inherent",
+          "severity": "MINOR",
+          "note": "The brief's own assumption #5 (a total validator-crash loop starves rotation of its trigger because no recordEvent call ever completes) is shared by all three trigger designs equally \u2014 none is self-triggering independent of a successful recordEvent call. This is already a far more severe, directly observable failure than the disk growth it would incidentally cause, so it is not fatal to any option, just a shared blind spot correctly left unfixed."
+        }
+      ]
+    },
+    {
+      "per_option_scores": {
+        "1": {
+          "Risk": 2,
+          "Maintainability": 2,
+          "Complexity": 2,
+          "Reversibility": 3,
+          "Consistency": 2
+        },
+        "2": {
+          "Risk": 4,
+          "Maintainability": 4,
+          "Complexity": 4,
+          "Reversibility": 4,
+          "Consistency": 2
+        },
+        "3": {
+          "Risk": 4,
+          "Maintainability": 3,
+          "Complexity": 3,
+          "Reversibility": 4,
+          "Consistency": 2
+        }
+      },
+      "findings": [
+        {
+          "option": "1",
+          "tag": "discriminating",
+          "severity": "NOTABLE",
+          "note": "Trigger is 'every recordEvent call, unconditionally' \u2014 and recordEvent now fires on literally every Bash/Edit/Write call in a co-installed session (confirmed live: validate-bash-command.js:49-63 calls recordEvent unconditionally when shouldDeferToMercure() is true, not only on pattern-matched/gated calls). Adding a readdir+sort+unlink eviction pass to that call frequency puts real, permanent per-call latency on the single hottest hook code path, and lands inside denyAndRecord's before-emit() ordering \u2014 a sequence hook-event-log.js's own docstring calls load-bearing/fragile. Disproportionate machinery (V-PARETO-01/V-YAGNI-02 territory) for a problem whose real constraint (see finding below) is years away."
+        },
+        {
+          "option": "1",
+          "tag": "discriminating",
+          "severity": "MINOR",
+          "note": "The option-table row gives no explicit confirmation that the per-write eviction is itself gated on `.blackhole/config.json` absence the way the sentinel-gated options imply. If ungated, eviction running during a live campaign risks racing Triage's not-yet-ingested V-HOOK-01/02/03 files \u2014 a direct hit on the binding constraint ('must never touch a directory a live campaign might still be consuming'). Needs explicit confirmation in the plan, not assumed from the table alone."
+        },
+        {
+          "option": "3",
+          "tag": "discriminating",
+          "severity": "MINOR",
+          "note": "Two independent tunables (retention days + hard cap) vs. one for option 2 \u2014 the more likely of the three to become dead configuration nobody revisits. Not purely speculative, though: it is the only sentinel-gated option that bounds a single-day burst of automated calls (a long unattended interactive session generating far more than typical daily volume), a real if uncommon scenario. Worth keeping only if that burst scenario is named explicitly as the reason for the second knob."
+        },
+        {
+          "option": "1,2,3",
+          "tag": "domain-inherent",
+          "severity": "NOTABLE",
+          "note": "All three options delete event files (implied unlinkSync-style eviction) rather than reusing the archive-not-delete shape already established for this exact artifact type: scripts/lib/hook-event-triage.ts's archiveConsumedFiles renames consumed hook-event files into .blackhole/archive/hook-events-<ts>/, never deletes. Introducing a second, inconsistent lifecycle policy for the same file class (delete here, archive there) is V-INT-01/03 territory \u2014 reusing the rename-to-archive shape (with an age/count trigger swapped in) would score materially better on Consistency for whichever option adopts it, and preserves a debugging trail a human might still want to grep."
+        },
+        {
+          "option": "1,2,3",
+          "tag": "domain-inherent",
+          "severity": "MINOR",
+          "note": "Live growth math: MAX_DETAIL_CHARS=300 bounds reason/detail; each JSON file is roughly a few hundred bytes to ~2KB. Even under the corrected high-frequency reading (defer fires on every Bash/Edit/Write call in a co-install session, not merely 'gated' ones), disk BYTES take years to become material (tens of MB/year even at heavy daily use). The actual constraint is directory-entry COUNT (readdir/glob cost on a flat dir with tens of thousands of small files), not disk space \u2014 none of the three options' framing in the brief states the problem this way, which matters for judging whether an age-only policy (no count awareness) is sufficient long-term."
+        },
+        {
+          "option": "1,2,3",
+          "tag": "domain-inherent",
+          "severity": "NOTABLE",
+          "note": "The rejected 4th shape (external user-run script) was dismissed correctly as non-self-triggering, but the matrix never considered wiring the same sweep logic as a Claude Code SessionStart hook instead of a PreToolUse-adjacent mechanism \u2014 a genuinely self-triggering shape with zero added latency on the Bash/Edit/Write hot path. Confirmed live: no SessionStart hook exists anywhere under templates/hooks/, so this would be real net-new work, not a free win \u2014 but its absence from the option space means the 'cost in the hot path vs. cadence' trade-off was only explored inside the PreToolUse design space, not across the trigger points Claude Code actually exposes."
+        }
+      ]
+    }
+  ],
+  "design_dominance_delta": 30
+}

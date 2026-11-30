@@ -1,0 +1,1 @@
+| plans/plan-discovery-worktree-guard-prefers-a-misconfigured-u-over-the-branch-own-tracking.md | Bugfix plan: worktree-removal guard trusted a mistracked @{u} over the branch's own remote-tracking ref, causing false unpushed-commit refusals | plan | current | on file change |

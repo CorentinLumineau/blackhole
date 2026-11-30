@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-10-28T15:31:37.425Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "allow",
+  "tier": "warn",
+  "pattern_id": "bash-write-target-unresolvable",
+  "reason": "Bash command looks write-shaped but its target could not be resolved by static inspection (a dynamic argument, or a command like python3 -c/perl -i/awk/dd/rsync whose write behavior cannot be determined from the command string alone) — cannot verify assigned-worktree containment",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "gh run view 40715848535 --log-failed 2>&1 | grep -n \"V-CITE-02 is clean\" | head -2; gh run view 40715848535 --log-failed 2>&1 | grep -B2 -A14 \"live-tree assertion) > V-CITE-02\" | grep -iE \"Received|Expected|code string|absent\" | cut -c1-700 | head",
+  "agent_id": "ae8ede04cff0dc58f",
+  "agent_type": "general-purpose"
+}

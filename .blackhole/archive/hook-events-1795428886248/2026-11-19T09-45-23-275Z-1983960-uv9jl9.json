@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-11-19T09:45:23.275Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "allow",
+  "tier": "warn",
+  "pattern_id": "bash-write-target-unresolvable",
+  "reason": "Bash command looks write-shaped but its target could not be resolved by static inspection — cannot verify assigned-worktree containment (not confirmed unsafe). Cause: a dynamic argument, a script piped into a shell, an interpreter one-liner (node -e, python -c, perl -i), a sed e command or an awk program, whose writes the command string does not show. Remedy: use a literal absolute path under the assigned worktree, or the Write/Edit tools.",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/wt-1280",
+  "detail": "W=/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/wt-1280; cd $W; git -C $W status --porcelain --untracked-files=all | grep -v \"^?? .state-diff-tmp\" | awk '{print $NF}' > .state-diff-tmp/paths.txt; bun -e '\nconst p=JSON.parse(require(\"fs\").readFileSync(\"templates",
+  "agent_id": "a92bff5f57ed69704",
+  "agent_type": "blackhole:implementer"
+}

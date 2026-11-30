@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-11-20T15:19:31.394Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "worktree-remove-force-dirty",
+  "reason": "Worktree at /tmp/blackhole-campaign/wt-1381-main has uncommitted or untracked changes (M scripts/lib/merge-gate/ci-verdict.test.ts; ?? fixtures/ci-verdict/superseded-run-runs.json; ?? fixtures/ci-verdict/superseded-run.json) that --force would discard permanently. Remedy: commit or stash the changes, or run 'git clean' deliberately first if they are genuinely disposable.",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "cd /tmp/blackhole-campaign/wt-1381-main && with-test-lock bun test scripts/lib/merge-gate/ci-verdict.test.ts -t \"matrix row [78]\" 2>&1 | grep -E \"^\\(fail\\)|^\\(pass\\)|^ *[0-9]+ (pass|fail)\" | cut -c1-160; cd ..; git -C /tmp/blackhole-campaign/wt-1381 worktree remove --force /tmp/blackhole-campaign/wt",
+  "agent_id": "ab06fd5904c2bda26",
+  "agent_type": "blackhole:implementer"
+}

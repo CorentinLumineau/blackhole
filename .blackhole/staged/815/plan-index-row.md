@@ -1,0 +1,1 @@
+| plans/plan-discovery-review-findings-do-not-distinguish-executed-verification-from-reasoned.md | Adds an optional verification_mode field and verification_legs[] array to the reviewer JSON contract (ADR-036) so a review can disclose executed-vs-reasoned verification, including for a clean investigation leg that produces no finding | plan | current | on file change |

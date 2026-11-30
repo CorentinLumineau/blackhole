@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "refreshed_at": "2026-09-03T15:16:42.358Z",
+  "doc_debt": "yes",
+  "detail": "over 400-line ceiling: audits/mercure-parity-surface.md, decisions/ADR-012-shared-artifact-substrate.md, decisions/ADR-021-durable-artifact-staging.md, decisions/ADR-004-adaptive-phase-routing.md, plans/plan-adr-007-drift-proof-toolchain-reseating.md, plans/plan-retrospective-v0.21.0-remediation.md, plans/plan-pr-merge-gate-dependency-ordering.md, plans/plan-campaign-config-confirmation-gate.md",
+  "decision_log_silent_prs": 168
+}

@@ -1,0 +1,33 @@
+{
+  "issue": 714,
+  "updated_at": "2026-09-02T08:02:43.923Z",
+  "entries": [
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-02T09:40:00.000Z",
+      "staged_path": ".blackhole/staged/714/plan-fix-hooks-validate-file-changes-js-510-512-tests-fail-on-macos-os-tmpdir-under-p.md",
+      "target_path": "documentation/plans/plan-fix-hooks-validate-file-changes-js-510-512-tests-fail-on-macos-os-tmpdir-under-p.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-02T09:40:00.000Z",
+      "staged_path": ".blackhole/staged/714/plan-index-row.md",
+      "target_path": "documentation/INDEX.md",
+      "target_kind": "append_row"
+    },
+    {
+      "route": "review",
+      "sub_mode": null,
+      "produced_by": "implementer",
+      "declared_at": "2026-09-02T08:02:43.923Z",
+      "staged_path": ".blackhole/staged/714/review-fix-hooks-validate-file-changes-js-510-512-tests-fail-on-macos-os-tmpdir-under-p.md",
+      "target_path": "documentation/reviews/review-fix-hooks-validate-file-changes-js-510-512-tests-fail-on-macos-os-tmpdir-under-p.md",
+      "target_kind": "new_file"
+    }
+  ]
+}

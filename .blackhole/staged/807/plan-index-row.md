@@ -1,0 +1,1 @@
+| plans/plan-discovery-research-sub-mode-has-no-route-into-documentation-and-its-working-copy.md | Implementation plan for ADR-033: durable home for `research` sub-mode notes in `documentation/investigations/research-{concern-slug}.md`, plus AC5 backfill of 4 pre-existing notes | plan | current | on ADR acceptance |

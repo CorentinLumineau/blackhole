@@ -1,0 +1,26 @@
+{
+  "issue": 1246,
+  "updated_at": "2026-11-18T17:24:02.000Z",
+  "entries": [
+    {
+      "route": "design",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-11-18T17:24:02.000Z",
+      "staged_path": ".blackhole/staged/1246/issue-1246-guard-contract.md",
+      "target_path": "documentation/investigations/issue-1246-guard-contract.md",
+      "target_kind": "new_file",
+      "summary": "Write-guard contract for GIT_TRACE* writes (issue #1246): what blocks, what warns, and the named residuals review may not block on"
+    },
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-11-18T17:24:02.000Z",
+      "staged_path": ".blackhole/staged/1246/plan-bash-write-guard-git-trace-variables-write-files-the-guard-does-not-check.md",
+      "target_path": "documentation/plans/plan-bash-write-guard-git-trace-variables-write-files-the-guard-does-not-check.md",
+      "target_kind": "new_file",
+      "summary": "Round-10 plan for issue #1246: replace the GIT_TRACE* trace scan with a three-tier block/warn/residual contract and delete the env -S splitter, ALLEXPORT_RE and decodeQuotedWord"
+    }
+  ]
+}

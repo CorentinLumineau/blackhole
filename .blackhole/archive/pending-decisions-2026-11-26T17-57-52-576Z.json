@@ -1,0 +1,27 @@
+{
+  "next_id": 10,
+  "decisions": [
+    {
+      "id": "PD-9",
+      "question": "Merge PR #1649 (#1622, ADR-063 slice 2): release-cadence now also triggers on workflow_run of Verify on main (cron kept as backstop), and the cut checks M2 freshness (newest completed Verify green and an ancestor of HEAD) instead of an exact-SHA match, so dropped cron runs no longer stall releases. LGTM, guards: same-repo push on main only, no ref: on checkouts, workflow_run data only in if:. Head 8473536a; merge when CI is green? After merge the campaign watches for one workflow_run cut.",
+      "options": [
+        {
+          "label": "Merge",
+          "consequence": "I squash-merge #1649 when CI is green and confirm the first workflow_run cut"
+        },
+        {
+          "label": "Hold",
+          "consequence": "you review the workflow first"
+        }
+      ],
+      "recommended": 0,
+      "evidence": "review LGTM; red-first workflow tests (5 failed on base); 50 pass after doc fix; github-workflows is the only gate",
+      "blocks": [
+        1649,
+        1622
+      ],
+      "gate": "merge-approval",
+      "created_at": "2026-11-26T17:51:20.917Z"
+    }
+  ]
+}

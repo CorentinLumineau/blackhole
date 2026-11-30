@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-10-29T10:53:30.035Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "allow",
+  "tier": "warn",
+  "pattern_id": "bash-write-target-unresolvable",
+  "reason": "Bash command looks write-shaped but its target could not be resolved by static inspection (a dynamic argument, or a command like python3 -c/perl -i/awk/dd/rsync whose write behavior cannot be determined from the command string alone) — cannot verify assigned-worktree containment",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "cd /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/eloquent-bun-e5c52c; gh pr diff 976 2>&1 | awk '/^src\\/references\\/opportunistic-fix.md/{p=1} p' | head -n 75; gh pr diff 976 2>&1 | grep -n -A12 'scripts/lib/build/facts.ts' | grep -v plugins | head -40; grep -n",
+  "agent_id": "a43378284f12abfff",
+  "agent_type": "general-purpose"
+}

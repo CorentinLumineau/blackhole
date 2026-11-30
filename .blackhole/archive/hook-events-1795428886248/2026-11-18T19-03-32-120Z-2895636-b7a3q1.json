@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-11-18T19:03:32.120Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "bash-outside-assigned-worktree",
+  "reason": "Bash write target resolves outside the assigned worktree root (/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/blackhole-plugin-scope-efa60d): /tmp/b1335.md. Remedy: write inside /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/blackhole-plugin-scope-efa60d instead (e.g. /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/blackhole-plugin-scope-efa60d/b1335.md) and use a literal absolute path, or the Write/Edit tools.",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/blackhole-plugin-scope-efa60d",
+  "detail": "R=/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole; cd $R; mkdir -p .blackhole/staged/1335; S=scripts/lib/forge-sync.ts\ncat > /tmp/b1335.md <<'EOF'\n\n# Plan - Issue #1335\n\n## Objective\n\nClose #1267's four deferred WARNs. (1) Two live sessions that both hold the same ready-with-PR is",
+  "agent_id": "a76cc179132588e25",
+  "agent_type": "blackhole:planner"
+}

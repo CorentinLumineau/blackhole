@@ -1,0 +1,24 @@
+{
+  "issue": 723,
+  "updated_at": "2026-09-03T19:45:00.000Z",
+  "entries": [
+    {
+      "route": "review",
+      "sub_mode": null,
+      "produced_by": "implementer",
+      "declared_at": "2026-09-03T19:45:00.000Z",
+      "staged_path": ".blackhole/staged/723/review-feat-checks-v-gate-02-gate-resolution-citations-v-prose-01-mechanical-vs-judgmen.md",
+      "target_path": "documentation/reviews/review-feat-checks-v-gate-02-gate-resolution-citations-v-prose-01-mechanical-vs-judgmen.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "review",
+      "sub_mode": null,
+      "produced_by": "implementer",
+      "declared_at": "2026-09-03T19:45:00.000Z",
+      "staged_path": ".blackhole/staged/723/review-index-row.md",
+      "target_path": "documentation/INDEX.md",
+      "target_kind": "append_row"
+    }
+  ]
+}

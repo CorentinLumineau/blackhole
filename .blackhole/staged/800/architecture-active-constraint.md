@@ -1,0 +1,1 @@
+- Any PR touching `templates/hooks/**` must also bump `package.json`'s version in the same diff — the installed Claude Code plugin cache is version-keyed, not content-addressed, so an unbumped hook change ships inert to every existing installation (ADR-030)

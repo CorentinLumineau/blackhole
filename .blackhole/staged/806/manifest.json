@@ -1,0 +1,42 @@
+{
+  "issue": 806,
+  "updated_at": "2026-09-03T17:46:33.000Z",
+  "entries": [
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-03T17:46:33.000Z",
+      "staged_path": ".blackhole/staged/806/plan-discovery-check-review-artifact-verifies-a-manifest-written-by-the-party-being-c.md",
+      "target_path": "documentation/plans/plan-discovery-check-review-artifact-verifies-a-manifest-written-by-the-party-being-c.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-03T17:46:33.000Z",
+      "staged_path": ".blackhole/staged/806/plan-index-row.md",
+      "target_path": "documentation/INDEX.md",
+      "target_kind": "append_row"
+    },
+    {
+      "route": "review",
+      "sub_mode": null,
+      "produced_by": "implementer",
+      "declared_at": "2026-09-03T20:00:00.000Z",
+      "staged_path": ".blackhole/staged/806/review-fix-merge-gate-review-artifact-content-verification-against-live-ledger.md",
+      "target_path": "documentation/reviews/review-fix-merge-gate-review-artifact-content-verification-against-live-ledger.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "review",
+      "sub_mode": null,
+      "produced_by": "implementer",
+      "declared_at": "2026-09-03T20:00:00.000Z",
+      "staged_path": ".blackhole/staged/806/review-index-row.md",
+      "target_path": "documentation/INDEX.md",
+      "target_kind": "append_row"
+    }
+  ]
+}

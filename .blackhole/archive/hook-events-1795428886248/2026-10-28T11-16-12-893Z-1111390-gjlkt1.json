@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-10-28T11:16:12.893Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "bash-outside-assigned-worktree",
+  "reason": "Bash write target resolves outside the assigned worktree root (/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/eloquent-bun-e5c52c): /tmp/claude-220608132/src_cwd.txt;",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "B=origin/blackhole/issue-1019; git show $B:scripts/lib/build/claude-plugin-runtime.ts | sed -n 1,30p; echo ----; git grep -n -E 'bun( run)? --cwd' $B -- src | sed \"s#^$B:##\" > /tmp/claude-220608132/src_cwd.txt; wc -l /tmp/claude-220608132/src_cwd.txt; cat /tmp/claude-220608132/src_cwd.txt | cut -c1-",
+  "agent_id": "a004a2c264cad9744",
+  "agent_type": "reviewer"
+}

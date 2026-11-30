@@ -1,0 +1,246 @@
+{
+  "weights": {
+    "Risk": 30,
+    "Maintainability": 25,
+    "Complexity": 20,
+    "Reversibility": 15,
+    "Consistency": 10
+  },
+  "primary": {
+    "per_option_scores": {
+      "A": {
+        "Risk": 3,
+        "Maintainability": 4,
+        "Complexity": 5,
+        "Reversibility": 5,
+        "Consistency": 4
+      },
+      "APRIME": {
+        "Risk": 4,
+        "Maintainability": 4,
+        "Complexity": 5,
+        "Reversibility": 5,
+        "Consistency": 5
+      },
+      "B": {
+        "Risk": 2,
+        "Maintainability": 2,
+        "Complexity": 2,
+        "Reversibility": 2,
+        "Consistency": 2
+      },
+      "C": {
+        "Risk": 1,
+        "Maintainability": 3,
+        "Complexity": 5,
+        "Reversibility": 5,
+        "Consistency": 5
+      }
+    },
+    "refactoring_impact": [
+      {
+        "consumer": "templates/hooks/pretooluse/validate-bash-command.js main() \u2014 insertion after cwd resolution (~L41), before loadBashPatterns() (~L45)",
+        "classification": "TRANSPARENT",
+        "note": "New early-return guard call; every call not matching the defer condition keeps byte-identical block/warn/allow behavior."
+      },
+      {
+        "consumer": "templates/hooks/pretooluse/validate-file-changes.js main() \u2014 insertion after cwd resolution (~L53), before loadFilePatterns() (~L57)",
+        "classification": "TRANSPARENT",
+        "note": "Same insertion pattern as the Bash validator."
+      },
+      {
+        "consumer": "templates/hooks/pretooluse/utils/*-guard.js family (worktree-removal-guard.js, git-main-clone-guard.js, bash-write-target-guard.js)",
+        "classification": "TRANSPARENT",
+        "note": "No signature/contract change; the new sibling-plugin-guard.js is an independent predicate imported only by the two validators, not by these guards."
+      },
+      {
+        "consumer": "scripts/lib/build/trees.ts copyHooksDir (build pipeline shipping templates/hooks/pretooluse/** into .claude/hooks/, .cursor/, skills/, etc.)",
+        "classification": "TRANSPARENT",
+        "note": "Copies utils/ wildcard today, so the new guard module should ship automatically \u2014 confirm at implement time rather than assuming; a hand-enumerated copy list would silently drop it from shipped trees."
+      },
+      {
+        "consumer": "orchestrator-runtime.md \u00a7 Triage step 1b (ingests .blackhole/hook-events/*.json into V-HOOK-01/V-HOOK-02)",
+        "classification": "TRANSPARENT",
+        "note": "No code change required (directory-glob ingestion is generic to pattern_id), but structurally never reaches one of these events: Triage only runs during an active campaign (config.json present); the defer condition requires config.json absent. Document this gap rather than implying existing Triage coverage."
+      },
+      {
+        "consumer": ".claude/rules/blackhole-vcodes.md V-HOOK-02 row",
+        "classification": "DEPRECATION",
+        "note": "Currently scoped to 'sensitive-file write, force push, registry publish, destructive SQL'. If A' reuses warnAndRecord's tier:'warn' path, a plugin-defer event folds under the same code despite being a different class of event (ceded to a sibling, not risky-but-allowed). Needs either its own pattern_id carve-out in the table or an explicit note that V-HOOK-02 now also covers plugin-defer."
+      }
+    ]
+  },
+  "critics": [
+    {
+      "per_option_scores": {
+        "A": {
+          "Risk": 4,
+          "Maintainability": 4,
+          "Complexity": 5,
+          "Reversibility": 5,
+          "Consistency": 5
+        },
+        "APRIME": {
+          "Risk": 3,
+          "Maintainability": 3,
+          "Complexity": 4,
+          "Reversibility": 4,
+          "Consistency": 4
+        },
+        "B": {
+          "Risk": 2,
+          "Maintainability": 2,
+          "Complexity": 2,
+          "Reversibility": 2,
+          "Consistency": 3
+        },
+        "C": {
+          "Risk": 3,
+          "Maintainability": 2,
+          "Complexity": 5,
+          "Reversibility": 5,
+          "Consistency": 3
+        }
+      },
+      "findings": [
+        {
+          "option": "APRIME",
+          "tag": "discriminating",
+          "severity": "CRITICAL",
+          "note": "Defer events target .blackhole/hook-events/, whose sole documented consumer is orchestrator Triage ('Orchestrator consumption: Triage step 1b ... glob the directory', hook-schemas.md). The defer condition is 'no .blackhole/config.json' \u2014 i.e. no campaign, no orchestrator, no Triage. In exactly the scenario A-prime targets (interactive, non-campaign, both plugins installed \u2014 the brief's own 'majority case'), every deferred call writes a file that is never ingested, never archived to archive/hook-events-<ts>/, and accumulates unbounded for the life of the repo."
+        },
+        {
+          "option": "APRIME",
+          "tag": "discriminating",
+          "severity": "NOTABLE",
+          "note": "Hot-path cost over A, quantified from hook-event-log.js: recordEvent() independently re-runs mainCloneRoot(cwd) (git rev-parse --git-common-dir) and worktreeRoot(cwd) (git rev-parse --show-toplevel) \u2014 two more subprocess spawns beyond the mainCloneRoot call Option A's own guard already performs \u2014 plus a synchronous mkdirSync+writeFileSync. This runs on every Bash/Write/Edit call for the whole session while the guard is active, not once."
+        },
+        {
+          "option": "APRIME",
+          "tag": "discriminating",
+          "severity": "NOTABLE",
+          "note": "Schema/tier gap: hook-schemas.md documents tier \u2208 {block, warn, error} and decision \u2208 {deny, allow}, with V-HOOK-01/02/03 wired specifically to those. A defer is neither a violation-warn nor a block; routing it through the existing warnAndRecord shape would misclassify it as a V-HOOK-02 finding at Triage time (nothing was actually flagged), or a new tier/decision + doc/V-code update is needed. The brief's framing as 'one extra call into the existing hook-event writer' undercounts this as schema-surface growth, not pure reuse \u2014 though it is reuse of the channel, not a second parallel one (V-INT-03/04 concern does not apply)."
+        },
+        {
+          "option": "APRIME",
+          "tag": "domain-inherent",
+          "severity": "NOTABLE",
+          "note": "Shared with Option A: neither closes the registration-based staleness gap (a stale plugin-cache entry reads as 'mercure present'). A-prime converts it from invisible to visible-after-the-fact, but per finding above the only consumer that would ever read that visibility (Triage) is absent in the scenario that matters most \u2014 so the practical delta over A is smaller than the brief's framing suggests."
+        },
+        {
+          "option": "B",
+          "tag": "discriminating",
+          "severity": "CRITICAL",
+          "note": "Bilateral dependency: a pattern file 'both forks load' requires mercure \u2014 an independently released, out-of-repo plugin \u2014 to adopt the same shared file/location/format. The issue text itself confirms mercure's counterpart is 'tracked as a separate counterpart issue on Gitea, out of this repo's scope.' Neither side can version or revert unilaterally once adopted; this is a maintainability/reversibility cost that compounds every release, not a one-time effort cost."
+        },
+        {
+          "option": "B",
+          "tag": "discriminating",
+          "severity": "NOTABLE",
+          "note": "Even if achieved, B converges only JSON pattern data. It leaves the diverging guard code (194 vs 441 differing code lines \u2014 worktree containment vs ask-review flow) untouched and does not reduce the two-hooks-per-call execution the issue's title names as the core symptom. High bilateral cost for a partial fix."
+        },
+        {
+          "option": "C",
+          "tag": "discriminating",
+          "severity": "NOTABLE",
+          "note": "Zero-effort baseline scores well on Risk/Complexity/Reversibility precisely because it does nothing \u2014 but the reported defect (double-hook execution, 194/122 and 441/166 diverging lines) is left to compound indefinitely with no mechanism arresting further drift. Flagging per instruction to stay suspicious of a low-effort option scoring artificially well on a maintenance-weighted rubric."
+        },
+        {
+          "option": "A",
+          "tag": "domain-inherent",
+          "severity": "MINOR",
+          "note": "A's own defer decision is indistinguishable from 'no pattern matched' in any log \u2014 a genuine diagnosability gap over time, which is exactly the gap A-prime targets. Noted here so the A-prime cost/benefit trade above is read against a real (not manufactured) A-side deficiency."
+        }
+      ]
+    },
+    {
+      "per_option_scores": {
+        "A": {
+          "Risk": 2,
+          "Maintainability": 3,
+          "Complexity": 4.5,
+          "Reversibility": 4.5,
+          "Consistency": 5
+        },
+        "APRIME": {
+          "Risk": 1.5,
+          "Maintainability": 2.5,
+          "Complexity": 4,
+          "Reversibility": 4.5,
+          "Consistency": 3.5
+        },
+        "B": {
+          "Risk": 4,
+          "Maintainability": 3.5,
+          "Complexity": 2.5,
+          "Reversibility": 2,
+          "Consistency": 2
+        },
+        "C": {
+          "Risk": 3.5,
+          "Maintainability": 2,
+          "Complexity": 5,
+          "Reversibility": 5,
+          "Consistency": 4.5
+        }
+      },
+      "findings": [
+        {
+          "option": "A",
+          "tag": "discriminating",
+          "severity": "CRITICAL",
+          "note": "The guard is inserted before loadBashPatterns()/loadFilePatterns() AND before the three blackhole-exclusive dynamic guards (worktree-removal-guard.js, git-main-clone-guard.js, bash-write-target-guard.js) \u2014 verified from live validate-bash-command.js/validate-file-changes.js structure. An early-exit there silently disables ALL of them, not just the static pattern lists, whenever a sibling mercure install is detected and no .blackhole/config.json is present. Mercure has no documented equivalent for these (brief: 'mercure adds an ask\u2192review flow' \u2014 a different capability class). worktree-removal-guard.js's own docstring cites a real historical commit-loss incident (F-00117) this exact guard exists to prevent \u2014 that protection now silently disappears in interactive sessions with mercure co-installed."
+        },
+        {
+          "option": "APRIME",
+          "tag": "discriminating",
+          "severity": "CRITICAL",
+          "note": "Same silent-disable gap as A (identical early-exit point) \u2014 the hook-event write does not restore any of the disabled checks."
+        },
+        {
+          "option": "APRIME",
+          "tag": "discriminating",
+          "severity": "CRITICAL",
+          "note": "The claimed observability benefit is structurally unreachable. scripts/lib/hook-event-triage.ts's ingestHookEvents/main() only ever runs (a) inside a findings-ledger.json that exists and (b) at orchestrator-turn cadence (blackhole-state.md \u00a7 Sync) \u2014 both conditions require an active campaign, which requires .blackhole/config.json. A-prime's defer condition requires config.json to be ABSENT. The write-side and read-side conditions are mutually exclusive by construction: the event file lands on disk in a non-campaign repo and nothing automated ever consumes it. This is worse than a bare silent standdown in one respect \u2014 it creates the appearance of an audit trail without delivering one, which can lull a reviewer into treating CRITICAL finding #1 as closed when it structurally is not."
+        },
+        {
+          "option": "APRIME",
+          "tag": "discriminating",
+          "severity": "NOTABLE",
+          "note": "If the write instead reuses the existing 'warn' tier (as the brief's phrasing implies, citing 'the same channel V-HOOK-02 already uses'), it repurposes V-HOOK-02 ('risky-but-allowed call flagged for review') to also mean 'blackhole declined to inspect this call at all' \u2014 two different event semantics collapsed onto one V-code. The brief does not list scripts/lib/hook-event-triage.ts's TIER_VCODE table or blackhole-vcodes.md as touched files, so this integration gap is currently unaddressed by the stated scope."
+        },
+        {
+          "option": "A",
+          "tag": "domain-inherent",
+          "severity": "MINOR",
+          "note": "Fail-closed discipline on detection-input failure (missing/unreadable/malformed installed_plugins.json, no git context, an anomalous mainCloneRoot throw) is well specified and matches existing precedent verified in hook-event-log.js (readScratchpadDir's null-on-any-degradation posture, mainCloneRoot's routine-vs-anomalous throw convention). Applies identically to APRIME."
+        },
+        {
+          "option": "A",
+          "tag": "domain-inherent",
+          "severity": "NOTABLE",
+          "note": "Both A and APRIME make blackhole's own standdown decision depend on a symmetric, unpublished counterpart PR in mercure's own repo ('tracked as a separate counterpart issue on Gitea, out of this repo's scope') to actually reduce double-validation where it matters. Blackhole's own fail-closed posture is self-contained and safe regardless, but the intended convergence cannot be tested or guaranteed from this repo, and can silently drift if mercure's counterpart never ships or encodes different conditions."
+        },
+        {
+          "option": "B",
+          "tag": "discriminating",
+          "severity": "NOTABLE",
+          "note": "Converging the pattern JSON files requires a genuinely new runtime-shared artifact across two independently-versioned, independently-installed plugin package caches \u2014 no existing precedent in this codebase (every guard/pattern file today is self-contained per plugin). This is at least as strong a bilateral cross-repo dependency as A's, but on the data path rather than a coordinated on/off switch, and reverting it unilaterally is harder once mercure's own loader also points at the shared location (Reversibility penalty)."
+        },
+        {
+          "option": "B",
+          "tag": "discriminating",
+          "severity": "NOTABLE",
+          "note": "Unlike A/APRIME, B never disables any of blackhole's own dynamic guards or static patterns \u2014 both hooks keep running in full on every call. Its worst observed failure mode is over-blocking (a malformed shared file trips the existing failClosed() path already wired into both validators), never silent under-protection. It also leaves the CODE-level divergence (worktree/git-main-clone/bash-write-target guards vs. mercure's ask\u2192review flow) completely untouched \u2014 only the JSON pattern lists converge, not the 194/441 differing code lines the issue cites."
+        },
+        {
+          "option": "C",
+          "tag": "domain-inherent",
+          "severity": "NOTABLE",
+          "note": "Introduces zero new runtime risk (no code path changes, so no possibility of a new silent standdown) but also does not reduce the ongoing double-hook drift/maintenance burden the issue itself flags as its Gain-6 problem. Scores well on an operational-safety lens because it changes nothing, not because it improves anything \u2014 it is explicitly framed by the brief as the zero-effort baseline, not a genuine candidate."
+        }
+      ]
+    }
+  ],
+  "design_dominance_delta": 30
+}

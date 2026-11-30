@@ -1,0 +1,1 @@
+| investigations/research-reasoning-effort-is-an-unrouted-spawn-dimension-model-routing-md-pins-model-tier.md | Confirms reasoning effort (thinking budget) is unrouted alongside model tier in model-routing.md; recommends folding effort into the existing tier spine rather than a parallel dimension | research | current | on file change |

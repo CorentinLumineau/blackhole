@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-10-28T15:30:43.805Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "allow",
+  "tier": "warn",
+  "pattern_id": "bash-write-target-unresolvable",
+  "reason": "Bash command looks write-shaped but its target could not be resolved by static inspection (a dynamic argument, or a command like python3 -c/perl -i/awk/dd/rsync whose write behavior cannot be determined from the command string alone) — cannot verify assigned-worktree containment",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "mkdir -p .blackhole/orig; for f in 01-five-field-contract-plan-compliance 04-security-checks 05-integration-coherence 23-test-integrity-audit 24-independent-security-verification 25-staged-artifact-carry-audit 27-doc-governance-judgment-audit; do /usr/bin/git show origin/main:src/references/audits/$",
+  "agent_id": "ae8ede04cff0dc58f",
+  "agent_type": "general-purpose"
+}

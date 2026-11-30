@@ -1,0 +1,8 @@
+{
+  "targetPath": "documentation/reviews/review-docs-lifecycle-mercure-adr-frontmatter-classified-ambiguous-by-blackhole.md",
+  "slug": "docs-lifecycle-mercure-adr-frontmatter-classified-ambiguous-by-blackhole",
+  "markdown": "---\ntype: review\nsummary: \"Review artifact for issue #1398 (LGTM)\"\nstatus: current\nreview_trigger: \"on file change\"\ncreated: 2026-11-23\nlast_updated: 2026-11-23\nissue: 1398\n---\n\n# Review: `blackhole/issue-1398` (776fac7)\n\n**Verdict: LGTM** — 0 BLOCK, 0 WARN at merge-readiness.\n\nDiff: PR #1416, branch `blackhole/issue-1398`.\n\n## Quality gates — campaign review aggregate\n\n| Gate | Result |\n|---|---|\n| Findings ledger | 0 BLOCK/WARN row(s) for issue #1398 |\n\n## Findings\n\n_No BLOCK/WARN findings at merge-readiness._\n\n",
+  "indexRow": "| reviews/review-docs-lifecycle-mercure-adr-frontmatter-classified-ambiguous-by-blackhole.md | Review artifact for issue #1398 (LGTM) | review | current | on file change |",
+  "verdict": "LGTM",
+  "findingsCount": 0
+}

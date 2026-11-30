@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-11-13T13:51:54.632Z",
+  "hook": "validate-file-changes",
+  "tool": "Write",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "outside-assigned-worktree",
+  "reason": "Write target resolves outside the assigned worktree root (/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/blackhole-run-edc753)",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/blackhole-run-edc753",
+  "detail": "/tmp/claude-220608132/-home-clumineau-e-xpertsolutions-lan-Documents-Git-perso-invest--claude-worktrees-epic-rhodes-24a460/e13b3d38-cf5a-4f52-82a1-e4c1695dbc32/scratchpad/p.mjs",
+  "agent_id": "afe79298293213c89",
+  "agent_type": "workflow-subagent"
+}

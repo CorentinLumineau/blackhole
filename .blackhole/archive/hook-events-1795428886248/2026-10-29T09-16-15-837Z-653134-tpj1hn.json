@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-10-29T09:16:15.837Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "bash-outside-assigned-worktree",
+  "reason": "Bash write target resolves outside the assigned worktree root (/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/eloquent-bun-e5c52c): /tmp/claude-220608132/p.diff",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "gh pr diff 1082 > /tmp/claude-220608132/p.diff 2>&1; git fetch -q origin pull/1082/head:pr1082 2>&1|tail -1; git show pr1082:scripts/lib/stack-parent.ts; echo ----; git show pr1082:scripts/stack-parent.ts",
+  "agent_id": "abd635f88f675d19b",
+  "agent_type": "general-purpose"
+}

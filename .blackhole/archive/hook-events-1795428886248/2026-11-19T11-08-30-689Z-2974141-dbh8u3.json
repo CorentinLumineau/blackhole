@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "recorded_at": "2026-11-19T11:08:30.689Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "allow",
+  "tier": "warn",
+  "pattern_id": "sql-drop",
+  "reason": "SQL drop operation",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole/.claude/worktrees/wt-1348",
+  "detail": "grep -n -i \"truncate\\|^import\\|describe(\\|const cats\\|DROP TABLE\" scripts/lib/merge-gate/merge-risk.test.ts | head -30; wc -l scripts/lib/merge-gate/merge-risk.test.ts",
+  "agent_id": "a8a2e4b579849b192",
+  "agent_type": "blackhole:implementer"
+}

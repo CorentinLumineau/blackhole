@@ -1,0 +1,74 @@
+{
+  "refreshed_at": "2026-11-26T13:14:15.323Z",
+  "context": {
+    "host": {
+      "value": "claude",
+      "source": "env"
+    },
+    "surface": {
+      "value": "local",
+      "source": "env"
+    },
+    "persistent_disk": {
+      "value": true,
+      "source": "derived"
+    },
+    "forge_channels": {
+      "value": [
+        "gh"
+      ],
+      "source": "probe"
+    },
+    "question_channel": {
+      "value": "ask-user-question",
+      "source": "agent"
+    },
+    "fan_out": {
+      "value": "workflow",
+      "source": "agent"
+    },
+    "completion_events": {
+      "value": true,
+      "source": "agent"
+    },
+    "pr_events": {
+      "value": false,
+      "source": "agent"
+    },
+    "scheduler": {
+      "value": "none",
+      "source": "agent"
+    },
+    "usage_probe": {
+      "value": true,
+      "source": "agent"
+    }
+  },
+  "route": {
+    "pattern": "C",
+    "forge_channel": "gh",
+    "question_channel": "ask-user-question",
+    "ci_wait": "poll",
+    "state_store": "local",
+    "schedule": "turn",
+    "missing": [],
+    "warnings": []
+  },
+  "usage": {
+    "source": "rate-limit-cache",
+    "windows": [
+      "five_hour",
+      "seven_day"
+    ],
+    "reason": null
+  },
+  "keep_awake": {
+    "held": false,
+    "reason": "no hold recorded"
+  },
+  "plugin": {
+    "running": "0.37.0",
+    "newest": "0.37.0",
+    "behind": false
+  }
+}

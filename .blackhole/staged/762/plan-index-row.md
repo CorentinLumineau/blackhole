@@ -1,0 +1,1 @@
+| plans/plan-feat-checks-enforce-the-shape-exhaustive-markers-v-shape-01-declares-but-does-no.md | Plan for issue #762 — enforce the `<!-- shape: exhaustive -->` V-SHAPE-01 marker leg in route-shape.check.ts | plan | current | on file change |

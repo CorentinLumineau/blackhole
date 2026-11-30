@@ -1,0 +1,105 @@
+{
+  "next_id": 16,
+  "decisions": [
+    {
+      "id": "PD-12",
+      "question": "Close blackhole #1393 (two plan stores) as already resolved? Main already treats .blackhole/plans as a gitignored working copy (artifact-contract.md § Working copy vs. durable record), and V-AUTO-03 (route-artifacts.ts) already checks every executed issue promotes a durable plan into documentation/plans/.",
+      "options": [
+        {
+          "label": "Close",
+          "consequence": "already resolved by ADR-021 D3 plus V-AUTO-03"
+        },
+        {
+          "label": "Keep open, move working plans into documentation/plans/ (large change, undoes ADR-021's working-copy/durable split)"
+        },
+        {
+          "label": "Keep open, add an audit of the 397 historical plans (low value, they predate staging)"
+        }
+      ],
+      "recommended": 0,
+      "evidence": "Planner checked both halves of the issue's proposed fix against main ab0f6759; mercure x-plan/x-docs not seeing .blackhole/plans is by design (gitignored scratch).",
+      "blocks": [
+        1393
+      ],
+      "gate": "scope",
+      "created_at": "2026-11-26T23:13:12.283Z"
+    },
+    {
+      "id": "PD-13",
+      "question": "#1396: blackhole archives deprecated docs under documentation/milestones/_archived/, mercure under documentation/_archive/<original path>, and the doc-index generator only skips the first. Which archive location should blackhole use?",
+      "options": [
+        {
+          "label": "Adopt _archive/",
+          "consequence": "use mercure's documentation/_archive/<original path>, migrate milestones/_archived/, rewrite the rule, skip _archive/** in the generator (one archive across both plugins)"
+        },
+        {
+          "label": "Keep both, skip both",
+          "consequence": "keep milestones/_archived/ and also skip _archive/** in the generator (cheap, two archives remain)"
+        },
+        {
+          "label": "Accept both",
+          "consequence": "support both locations and document the split (least change, permanent split)"
+        }
+      ],
+      "recommended": 0,
+      "evidence": "doc-index-generate.ts:30 and doc-governance.md:85; orchestrator.md:106 also names _archive/ for decision-log rotation.",
+      "blocks": [
+        1396
+      ],
+      "gate": "design",
+      "created_at": "2026-11-26T23:42:13.918Z"
+    },
+    {
+      "id": "PD-14",
+      "question": "#1397: deprecated docs older than 90 days are never archived, because no campaign step owns that move. Who should archive them?",
+      "options": [
+        {
+          "label": "Native",
+          "consequence": "a docs-hunt heuristic plus scripts/doc-archive.ts that moves the doc, sets status archived and regenerates the INDEX (needs the #1396 location first)"
+        },
+        {
+          "label": "Delegate",
+          "consequence": "call mercure /x-docs curate --apply when installed, with a native fallback (two code paths)"
+        },
+        {
+          "label": "Detect only",
+          "consequence": "the hunt files issues and archiving stays manual (gap persists)"
+        }
+      ],
+      "recommended": 0,
+      "evidence": "Supersede/deprecate already has an owner; deprecated-to-archived does not (main a0fa38a9). Depends on #1396.",
+      "blocks": [
+        1397,
+        1396
+      ],
+      "gate": "design",
+      "created_at": "2026-11-26T23:42:13.937Z"
+    },
+    {
+      "id": "PD-15",
+      "question": "PR #1636 (#1627, stack repair without a recorded parent tip): after a parent force-push, deriving the merge base from the parent PR head can still report 'Repaired' while leaving stale parent commits (reproduced in 3 real-git cases). Main today simply refuses tip-less children. What next?",
+      "options": [
+        {
+          "label": "Harden",
+          "consequence": "one more round, accepting a derived base only inside the parent-only range merge-base(head, target)..head and refusing when the parent PR timeline shows a force-push; add the 3 fixtures as tests"
+        },
+        {
+          "label": "Close",
+          "consequence": "drop derivation, keep main's safe refusal for tip-less children, close #1636 and #1627 as won't-fix"
+        },
+        {
+          "label": "Narrow",
+          "consequence": "merge only the safe parts (captured-tip cross-check, resolver extraction, tests) and keep tip-less children refused"
+        }
+      ],
+      "recommended": 2,
+      "evidence": "Re-review fe738bc3: squash shapes refused correctly; S8, S9 and S9b report Repaired with stale commits. The captured-tip path refuses the same histories.",
+      "blocks": [
+        1636,
+        1627
+      ],
+      "gate": "design",
+      "created_at": "2026-11-26T23:57:42.414Z"
+    }
+  ]
+}

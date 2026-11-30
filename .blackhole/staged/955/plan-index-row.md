@@ -1,0 +1,1 @@
+| plans/plan-cli-upsert-journeys-index-no-longer-touches-the-index-decide-rename-alias-or-doc.md | Implementation plan renaming the --upsert-journeys-index CLI flag to --backfill-journeys-summary to match its post-#832 behavior, with the full caller enumeration and rename-vs-alias-vs-leave decision (issue #955) | plan | current | on file change |

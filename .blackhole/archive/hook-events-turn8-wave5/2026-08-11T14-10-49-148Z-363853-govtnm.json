@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "recorded_at": "2026-08-11T14:10:49.148Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "worktree-remove-unresolvable-path",
+  "reason": "git worktree remove target could not be resolved statically (missing, dynamic, or multiple arguments) — cannot verify unpushed commits before removal",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)\nmkdir -p .blackhole/archive/hook-events-turn8-wave5\nmv .blackhole/hook-events/*.json .blackhole/archive/hook-events-turn8-wave5/ 2>/dev/null\ncp .blackhole/findings-ledger.json .blackhole/archive/findings-ledger-$(date -u +%Y%m%dT%H%M%SZ).json\njq --arg now \"$NOW\" '."
+}

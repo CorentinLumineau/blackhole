@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "recorded_at": "2026-09-03T18:08:26.031Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "worktree-remove-unverifiable",
+  "reason": "Could not verify /tmp/claude-220608132/scratch-823/wt-823 has no unpushed commits (refs/remotes/origin/pr-823-review does not exist — branch \"pr-823-review\" has no known pushed state (Command failed: git -C /tmp/claude-220608132/scratch-823/wt-823 log --oneline refs/remotes/origin/pr-823-review..HEA",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "cd /home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole\ngit fetch origin refs/pull/823/head:refs/remotes/origin/blackhole/issue-806 2>&1 | tail -5\ngit worktree remove /tmp/claude-220608132/scratch-823/wt-823\ngit worktree prune\ngit branch -D pr-823-review 2>&1 | tail -3\nrm -rf /tmp/clau"
+}

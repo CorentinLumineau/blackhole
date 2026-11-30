@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "recorded_at": "2026-09-03T15:11:16.035Z",
+  "hook": "validate-bash-command",
+  "tool": "Bash",
+  "decision": "deny",
+  "tier": "block",
+  "pattern_id": "worktree-remove-detached-unreachable",
+  "reason": "Could not verify /tmp/claude-220608132/-home-clumineau-e-xpertsolutions-lan-Documents-Git-perso-blackhole/ccf668db-b5a6-4846-a001-e2be499db1ab/scratchpad/pr790-check has no unpushed commits (454aa198ae3c7f0386d4b31c18733390cfd6a536 in /tmp/claude-220608132/-home-clumineau-e-xpertsolutions-lan-Docume",
+  "worktree": "/home/clumineau@e-xpertsolutions.lan/Documents/Git/perso/blackhole",
+  "detail": "git worktree remove /tmp/claude-220608132/-home-clumineau-e-xpertsolutions-lan-Documents-Git-perso-blackhole/ccf668db-b5a6-4846-a001-e2be499db1ab/scratchpad/pr790-check"
+}

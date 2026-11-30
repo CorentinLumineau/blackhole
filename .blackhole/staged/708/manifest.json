@@ -1,0 +1,42 @@
+{
+  "issue": 708,
+  "updated_at": "2026-09-02T14:07:47Z",
+  "entries": [
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-02T08:20:01.000Z",
+      "staged_path": ".blackhole/staged/708/plan-feat-checks-v-shape-01-route-field-set-parity-router-validator-status-type-schem.md",
+      "target_path": "documentation/plans/plan-feat-checks-v-shape-01-route-field-set-parity-router-validator-status-type-schem.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-02T08:20:01.000Z",
+      "staged_path": ".blackhole/staged/708/plan-index-row.md",
+      "target_path": "documentation/INDEX.md",
+      "target_kind": "append_row"
+    },
+    {
+      "route": "review",
+      "sub_mode": null,
+      "produced_by": "implementer",
+      "declared_at": "2026-09-02T14:07:47Z",
+      "staged_path": ".blackhole/staged/708/review.md",
+      "target_path": "documentation/reviews/review-feat-checks-v-shape-01-route-field-set-parity-router-validator-status-type-schem.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "review",
+      "sub_mode": null,
+      "produced_by": "implementer",
+      "declared_at": "2026-09-02T14:07:47Z",
+      "staged_path": ".blackhole/staged/708/index-row.md",
+      "target_path": "documentation/INDEX.md",
+      "target_kind": "append_row"
+    }
+  ]
+}

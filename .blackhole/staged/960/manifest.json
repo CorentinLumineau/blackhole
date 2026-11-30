@@ -1,0 +1,24 @@
+{
+  "issue": 960,
+  "updated_at": "2026-09-07T06:59:20.000Z",
+  "entries": [
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-07T06:59:20.000Z",
+      "staged_path": ".blackhole/staged/960/plan-check-utils-ts-header-claims-75-direct-consumers-live-count-is-86-update-derive.md",
+      "target_path": "documentation/plans/plan-check-utils-ts-header-claims-75-direct-consumers-live-count-is-86-update-derive.md",
+      "target_kind": "new_file"
+    },
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-09-07T06:59:20.000Z",
+      "staged_path": ".blackhole/staged/960/plan-index-row.md",
+      "target_path": "documentation/INDEX.md",
+      "target_kind": "append_row"
+    }
+  ]
+}

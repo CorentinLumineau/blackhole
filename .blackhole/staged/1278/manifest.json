@@ -1,0 +1,26 @@
+{
+  "issue": 1278,
+  "updated_at": "2026-11-18T16:00:00.000Z",
+  "entries": [
+    {
+      "route": "plan",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-11-18T16:00:00.000Z",
+      "staged_path": ".blackhole/staged/1278/plan-route-artifact-carry-gate.md",
+      "target_path": "documentation/plans/plan-route-artifact-carry-gate.md",
+      "target_kind": "new_file",
+      "summary": "Plan for issue 1278: route-artifact checker library and CLI, V-AUTO-03 dispatch and PR gate, closing the vacuous V-AUTO-02 pass so campaign PRs carry their documentation"
+    },
+    {
+      "route": "investigate",
+      "sub_mode": "investigate",
+      "produced_by": "planner",
+      "declared_at": "2026-11-18T16:00:00.000Z",
+      "staged_path": ".blackhole/staged/1278/campaign-pr-documentation-carry-stopped-after-1018.md",
+      "target_path": "documentation/investigations/campaign-pr-documentation-carry-stopped-after-1018.md",
+      "target_kind": "new_file",
+      "summary": "Why campaign PRs stopped carrying documentation/ artifacts: no manifest since 2026-10-14 because the dispatch path skipped the plan step, and V-AUTO-02 passes vacuously on an absent manifest"
+    }
+  ]
+}
