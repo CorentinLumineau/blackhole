@@ -32,16 +32,19 @@ fourth `mergeEligible()` condition (same shape as `merge-gate.md` § 6 / Step 0.
 | `prod-db` | paths combining prod/production with db/database/sql/postgres/mysql/mongo |
 | `migrations` | `migrations/`, `migrate/`, `prisma/migrations/`, alembic, knexfile, flyway |
 | `github-workflows` | `.github/workflows/**` |
-| `release-tag` | `scripts/release.ts`, `scripts/release-cadence.ts`, `scripts/lib/release-cadence.ts`, `.github/releases/`, `git-create-release`, `package.json` version bump |
+| `release-tag` | `scripts/release.ts`, `scripts/release-cadence.ts`, `scripts/lib/release-cadence.ts`, `.github/releases/`, `git-create-release`, `package.json` version bump (only when the repo's `release.version_bump` is `at-cut`, the default; under `per-pr` a version change is routine) |
 | `deletes-data` | deleted `data/`/`dumps/`/`*.sql`/`*.csv` files, or `DROP TABLE`/`TRUNCATE TABLE x`/`DELETE FROM`, or `TRUNCATE` followed by a table name (`TRUNCATE x`, `TRUNCATE ${t}`; the word `truncate` followed by a quote, comma or `(`, as in shell command lists and calls, does not count), in a patch to a `.sql`/`.dump`/migration file or to non-test, non-markdown code (the classifier's own source and its built copies are exempt) |
 
 Mechanical check (exit `0` automerge, `1` hold, `2` usage) — judgment is above, arithmetic is not
 here:
 
 ```
-bun run scripts/merge-risk.ts --name-status <abs> [--patches <abs unified diff>] --head-ref <branch>
-bun run scripts/merge-risk.ts --files <abs json>
+bun run scripts/merge-risk.ts --name-status <abs> [--patches <abs unified diff>] --head-ref <branch> [--config <abs .blackhole/config.json>]
+bun run scripts/merge-risk.ts --files <abs json> [--config <abs .blackhole/config.json>]
 ```
+
+`--config` resolves `release.version_bump` through `readVersionBump` (`config-template.md`); without
+it the model is `at-cut`, and an invalid value is a usage error (exit 2).
 
 `--files` JSON is `{ files: [{path, status, previousPath?}], patches?: [{path, patch}], headRef? }`.
 `--name-status` is `gh pr diff <n> --name-status` (or `git diff --name-status`). `--patches` is

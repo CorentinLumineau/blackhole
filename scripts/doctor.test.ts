@@ -7,6 +7,7 @@ import {
   checkCursorAgents,
   checkGeminiSymlinks,
   checkPrSizing,
+  checkVersionBump,
   checkPluginVersionDrift,
   checkStaleGlobalSkill,
   checkStateKind,
@@ -351,6 +352,30 @@ describe('checkPrSizing (D-PRSIZING-01)', () => {
     const check = checkPrSizing({ wave_scheduling: { pr_sizing: { max_loc: 'x' } } });
     expect(check.ok).toBe(false);
     expect(check.detail).toContain('wave_scheduling.pr_sizing.max_loc');
+    expect(exitCodeFromChecks([check])).toBe(0);
+  });
+});
+
+describe('checkVersionBump (D-RELEASE-01)', () => {
+  test('an absent block is ok and reports the at-cut default as undeclared', () => {
+    const check = checkVersionBump({});
+    expect(check).toMatchObject({ id: 'D-RELEASE-01', severity: 'WARN', ok: true });
+    expect(check.detail).toContain('at-cut');
+    expect(check.detail).toContain('default');
+  });
+
+  test('a declared model is reported as declared', () => {
+    const check = checkVersionBump({ release: { version_bump: 'per-pr' } });
+    expect(check.ok).toBe(true);
+    expect(check.detail).toContain('per-pr');
+    expect(check.detail).toContain('declared');
+    expect(check.detail).not.toContain('default');
+  });
+
+  test('an invalid value fails with the key path and never blocks', () => {
+    const check = checkVersionBump({ release: { version_bump: 'weekly' } });
+    expect(check.ok).toBe(false);
+    expect(check.detail).toContain('release.version_bump');
     expect(exitCodeFromChecks([check])).toBe(0);
   });
 });

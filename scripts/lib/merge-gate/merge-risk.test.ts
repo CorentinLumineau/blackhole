@@ -97,6 +97,42 @@ describe('classifyMergeRisk', () => {
     expect(verdict.reasons.map((r) => r.category)).toContain('release-tag');
   });
 
+  describe('version bump model', () => {
+    const versionOnly = {
+      files: [file('package.json')],
+      patches: [{ path: 'package.json', patch: '-  "version": "0.23.0"\n+  "version": "0.24.0"\n' }],
+      headRef: 'blackhole/issue-1',
+    };
+    const categories = (versionBump?: 'per-pr' | 'at-cut', input = versionOnly) =>
+      classifyMergeRisk({ ...input, ...(versionBump ? { versionBump } : {}) }).reasons.map((r) => r.category);
+
+    test('a version-only patch is held under at-cut and under no model', () => {
+      expect(categories('at-cut')).toEqual(['release-tag']);
+      expect(categories()).toEqual(['release-tag']);
+    });
+
+    test('a version-only patch is routine under per-pr', () => {
+      const verdict = classifyMergeRisk({ ...versionOnly, versionBump: 'per-pr' });
+      expect(verdict.reasons).toEqual([]);
+      expect(verdict.automerge).toBe(true);
+    });
+
+    test('a diff without a version change classifies identically under both models', () => {
+      const noVersion = {
+        files: [file('package.json'), file('src/foo.ts')],
+        patches: [{ path: 'package.json', patch: '-  "left-pad": "1.0.0"\n+  "left-pad": "1.1.0"\n' }],
+        headRef: 'blackhole/issue-1',
+      };
+      expect(classifyMergeRisk({ ...noVersion, versionBump: 'per-pr' })).toEqual(classifyMergeRisk({ ...noVersion, versionBump: 'at-cut' }));
+    });
+
+    test('release tooling paths stay release-tag under per-pr', () => {
+      for (const p of ['scripts/release.ts', 'scripts/release-cadence.ts', 'scripts/lib/release-cadence.ts', '.github/releases/v1.0.0.md']) {
+        expect(categories('per-pr', { files: [file(p)], patches: [], headRef: 'blackhole/issue-1' }), p).toEqual(['release-tag']);
+      }
+    });
+  });
+
   test('a renamed high-risk path still classifies against both names', () => {
     const verdict = classifyMergeRisk({
       files: [{ path: 'src/login.ts', status: 'R', previousPath: 'src/auth/session.ts' }],
@@ -317,6 +353,28 @@ describe('merge-risk CLI', () => {
     const result = run(['--name-status', names, '--patches', diff, '--head-ref', 'blackhole/issue-3']);
     expect(result.status).toBe(1);
     expect(JSON.parse(result.stdout).reasons.map((r: { category: string }) => r.category)).toContain('deletes-data');
+  });
+
+  test('--config resolves the version bump model; an invalid value is usage (exit 2)', () => {
+    const snap = path.join(tmp, 'bump.json');
+    fs.writeFileSync(
+      snap,
+      JSON.stringify({
+        files: [{ path: 'package.json', status: 'M' }],
+        patches: [{ path: 'package.json', patch: '-  "version": "1.0.0"\n+  "version": "1.0.1"\n' }],
+        headRef: 'blackhole/issue-1',
+      }),
+    );
+    const config = (value: unknown) => {
+      const file = path.join(tmp, `config-${JSON.stringify(value)?.replace(/\W/g, '') ?? 'none'}.json`);
+      fs.writeFileSync(file, JSON.stringify(value));
+      return file;
+    };
+    expect(run(['--files', snap]).status).toBe(1);
+    expect(run(['--files', snap, '--config', config({})]).status).toBe(1);
+    expect(run(['--files', snap, '--config', config({ release: { version_bump: 'at-cut' } })]).status).toBe(1);
+    expect(run(['--files', snap, '--config', config({ release: { version_bump: 'per-pr' } })]).status).toBe(0);
+    expect(run(['--files', snap, '--config', config({ release: { version_bump: 'weekly' } })]).status).toBe(2);
   });
 
   test('a malformed JSON snapshot is usage (exit 2), not a silent hold', () => {
