@@ -1,1 +1,0 @@
-{"version":1,"recorded_at":"2026-08-10T16:24:22Z","hook":"validate-file-changes","decision":"allow","tier":"error","pattern_id":"hook-exec-failure","reason":"validator process exited 1 before producing a decision"}

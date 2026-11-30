@@ -1,0 +1,21 @@
+{
+  "status": "complete",
+  "issue": 763,
+  "pr": 768,
+  "findings": [
+    {
+      "vcode": "V-GIT-01",
+      "severity": "BLOCK",
+      "file": "pr:768",
+      "line": 0,
+      "summary": "PR #768's body contains no 'Closes #763'/'Fixes #763' issue-linkage keyword. Orchestrator-verified independently: gh api graphql closingIssuesReferences returns []. Merging would leave issue #763 open. New BLOCK surface, not covered by the description-only F-00333 fix pass."
+    }
+  ],
+  "recheck": [
+    {
+      "finding_id": "F-00333",
+      "verdict": "fixed",
+      "evidence": "PR #768 body line 57 now carries '## Root-Cause Decision Record'. Leg 2 (substance) satisfied: it explains the routing consequence (orchestrator-dispatch.md routing every non-merge_conflict_semantic trigger to an investigator spawn, so environmental outages were forced through failed_attempts), grounded in the implementer-758-fix DNS incident, with Alternatives Considered. Not a symptom restatement."
+    }
+  ]
+}

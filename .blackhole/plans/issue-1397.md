@@ -1,23 +1,109 @@
 ---
 issue: 1397
-track: design
-plan_base_commit: a0fa38a9be5390b18492166b844a4a2fdf977113
-status: needs-approval
+plan_base_commit: 0eb9c6be0
+track: standard
+task_type: null
+threat_screen_passed: null
+ui_gate: null
+supersedes_adr: null
+package_root: null
+status: ready
 ---
-# Issue 1397 - owner for deprecated-to-archived doc curation
 
-## Finding
-Gap is real on main (a0fa38a9). Supersede/deprecate is owned (gate 06, gate 10, V-DOC-GOV-04). The deprecated-to-archived step has no owner: `doc-governance.md` calls it a "deliberate curate step" and names no agent; `hunt/docs.md` has heuristics 1-3 only (dangling row, unresolved supersedes, undisclosed reversal), no aging check. Detection of aged deprecated docs exists only as advisory signal (`doc-health.check.ts` findStaleDeprecatedDocs, `doc-health-signal.ts`). Not already resolved.
+# Plan - Issue #1397
 
-## Why owner decision
-Two coupled choices the issue leaves open, and siblings #1396 (archive terminus dir: mercure `documentation/_archive/<orig path>` vs blackhole `documentation/milestones/_archived/`, generator exclusion in `doc-index-generate.ts`) and #1404 (status vocab / transition owner) are unresolved and constrain the same step. Implementing first would bake in a terminus path.
+## Objective
+Give the deprecated-to-archived doc transition an owner in every campaign that has `docs_governance.enabled` (owner decision 2026-11-29, /blackhole decide round: native `doc-curate.ts`, dry run by default, `--apply`, ADRs excluded; one archive issue per campaign; completion withheld while archivable docs have no task). Design: `.blackhole/designs/issue-1397.md` Option B. This replaces the earlier hunt-heuristic plan (Option A); the `docs` hunt kind is kaizen-gated and would never reach a campaign with kaizen off.
 
-## Options
-A. Native-only: add hunt heuristic 4 (deprecated past `DOC_HEALTH_THRESHOLDS.deprecationWindowDays`) in `hunt/docs.md`; a new `scripts/doc-archive.ts` performs the move + status flip + INDEX regeneration (logic in script, not prose); implementer task invokes it. Consequence: one code path, no mercure dependency; must pick terminus now (collides with #1396).
-B. Delegate to mercure `/x-docs curate --apply` when installed, native fallback otherwise (issue's proposal). Consequence: two paths to keep consistent, mercure's terminus (`_archive/`) differs from blackhole's, index generator would re-index it as live unless excluded.
-C. Detection only: heuristic 4 files issues; archival stays a manual owner step. Consequence: smallest, but terminus stays unreachable via campaign (gap persists).
+Re-validation on origin/main `0eb9c6be0` (v1.0.0): the gap is still real (`doc-governance.md` Supersede-on-Overwrite names no actor for the move; `hunt/docs.md` has no aging check). The blocker is gone: #1396 is closed and PR #1684 merged, so the terminus is `documentation/_archive/<original path>` and `scripts/lib/doc-index-generate.ts` `isArchivedDocPath` already excludes it from the generated index. No terminus work remains here.
 
-Recommended: A, after #1396 fixes the terminus (adopt one dir, exclude it in the generator).
+Slices (one reviewable PR for this issue, a second named follow-up):
+- **Slice 1 (this PR)**: detector fix, `doc-curate` lib and CLI, `doc-governance.md` owner text, `phase-loop.md` filing step and completion criterion, ADR-068.
+- **Slice 2 (follow-up issue, not in this PR)**: expose the archivable count as a `doc_lifecycle` panel in `campaign-status.ts` data and one dashboard line, modelled on the existing `doc_carry` panel (`scripts/campaign-status.ts` `readDocCarry`, `scripts/lib/campaign-status/run-state.ts` `buildDocCarry`). Slice 1 is complete without it: the filing and completion steps call the CLI directly.
 
-## Touch-Paths (for A, once approved)
-src/references/hunt/docs.md, src/references/doc-governance.md, scripts/doc-archive.ts (+test), scripts/lib/doc-index-generate.ts (only if terminus changes), generated mirrors per scripts/lib/build/targets.ts. No change to implementer/reviewer token ceilings.
+Out of scope: archiving shipped plans (stays with #1404), the "search-before-write replacement" hunt check (#1392), campaigns with no `docs_governance` block (the flag stays the SSOT, #477), delegating to mercure `/x-docs curate` (it asks per doc, so it cannot run unattended).
+
+## Touch-Paths
+- `scripts/checks/doc-health.check.ts` (only `findStaleDeprecatedDocs`: exclude `decisions/**`, `INDEX.md`, archived paths)
+- `scripts/verify.doc-health.test.ts` (new cases beside the existing `findStaleDeprecatedDocs` describe block)
+- `scripts/lib/doc-curate.ts` (new: pure plan and apply functions)
+- `scripts/lib/doc-curate.test.ts` (new)
+- `scripts/doc-curate.ts` (new: CLI)
+- `scripts/doc-curate.test.ts` (new)
+- `src/references/doc-governance.md` (name the owner in Supersede-on-Overwrite "Archival terminus")
+- `src/references/phase-loop.md` (Continuous Discovery archive-issue step, Campaign complete criterion)
+- `documentation/decisions/ADR-068-docs-archive-owner-in-every-campaign.md` (new, carried from `.blackhole/staged/1397/`; number re-checked at carry, ADR-067 is reserved by the #1357 plan)
+- `documentation/decisions/INDEX.md` (ADR row, carried)
+- `documentation/plans/plan-docs-lifecycle-no-owner-for-supersede-deprecate-archive-in-campaigns.md` (durable plan, carried; `documentation/INDEX.md` is regenerated by the carry step)
+- plus all generated dist trees per `scripts/lib/build/targets.ts`
+
+Owner-gated paths: no `contributor-contract.json` exists in this repo (checked with `git ls-files`), so none are named.
+
+## Documentation Impact
+- `src/references/doc-governance.md` and `src/references/phase-loop.md`: edited (above).
+- `documentation/decisions/INDEX.md`: new ADR row (V-ADA-02).
+- `documentation/INDEX.md`: regenerated by the carry step, no hand edit.
+- Search-before-write considered: the only existing doc on this concern is the Supersede-on-Overwrite section, updated in place. The ADR is new because it changes campaign-complete semantics for every campaign, which no existing ADR covers.
+
+## Critical Files
+- `scripts/checks/doc-health.check.ts`
+- `scripts/lib/doc-index-generate.ts`
+- `src/references/phase-loop.md`
+- `src/references/doc-governance.md`
+
+## Codebase Conventions
+| Convention | Source |
+|---|---|
+| CLI flags through `parseFlags`/`requireFlag`/`unknownFlagKeys`; exit 0 ok, 1 refused, 2 usage | `scripts/stage-manifest.ts:1-40`, `scripts/lib/argv-flags.ts` |
+| Logic in a pure `scripts/lib/*.ts`, thin CLI beside it, both with a sibling `*.test.ts` | `scripts/doc-health-signal.ts`, `scripts/lib/route-artifacts.ts` |
+| Reuse the detector and threshold, never a literal 90: `findStaleDeprecatedDocs`, `DOC_HEALTH_THRESHOLDS.deprecationWindowDays` | `scripts/checks/doc-health.check.ts:137`, `scripts/lib/build/facts.ts` |
+| Archived-path predicate and index regeneration: `isArchivedDocPath`, `renderFullIndexFile`, `isRegenerableRootIndex` (a foreign root INDEX is left byte-identical, emit the row deltas instead) | `scripts/lib/doc-index-generate.ts:32,88,116` |
+| Frontmatter read: `parseMdFrontmatter`, `parseFrontmatterFields` | `scripts/checks/doc-health.check.ts:171` |
+| Playbook prose invokes scripts by source path `scripts/<file>.ts`, never a package.json alias (V-INVOKE-01); a `$(...)` substitution is a hoisted `name=$(...) \|\| exit 1` assignment | `src/references/phase-loop.md:279` |
+| Filing goes through Continuous Discovery: `forge-scope.ts create-args`, `pareto-file.ts line/label`, dedup by title | `src/references/phase-loop.md:279-296` |
+| A pure function of files is a script, not agent prose (ADR-003); the implementer carry step owns delivery into `documentation/` | `.claude/rules/blackhole-protocol.md` |
+| Edit `src/` and run `bun run build`; never hand-edit generated trees | `.claude/rules/blackhole-protocol.md` |
+| ADR shape per `ADR_SHAPES`; frontmatter `status: accepted`; INDEX row has 5 columns | `documentation/decisions/ADR-066-gitea-backend-on-gt-as-rest-transport.md`, `documentation/decisions/INDEX.md` |
+
+## Database/API Schema Changes
+New CLI contract (V-API-01 baseline), `bun run scripts/doc-curate.ts --repo-root <abs> [--apply] [--check]`:
+- default (dry run): prints JSON `{"archivable": [{"path","from","to"}], "skipped": [{"path","reason"}]}`, exit 0, writes nothing.
+- `--check`: same JSON, exit 1 when `archivable` is non-empty, else 0 (the completion criterion and the filing step use this).
+- `--apply`: moves each archivable doc to `documentation/_archive/<original path under documentation/>`, sets `status: archived` and `last_updated` to today, rewrites every `supersedes:` and `related:` entry that names the moved path, regenerates `documentation/INDEX.md` only when `isRegenerableRootIndex` holds (else lists the row deltas under `index_deltas` in the JSON). Never calls git, never touches `decisions/**`.
+- `--apply` and `--check` together: exit 2 (usage). A missing `--repo-root`: exit 2.
+- Candidate rule: `status: deprecated`, `last_updated` older than `DOC_HEALTH_THRESHOLDS.deprecationWindowDays`, not under `decisions/`, not `INDEX.md`, not already archived. Skip with a reason when `documentation/<path>` is cited by any text file outside `documentation/` (bounded walk of the repo root skipping dot-directories, `node_modules`, `documentation/`, and files over 1 MB), or when the destination already exists.
+- No config key is added; the gate is `docs_governance.enabled` and an existing `documentation/` directory, read by the caller (`phase-loop.md`), not by the script.
+
+## Execution Strategy & Stop Conditions
+- If `findStaleDeprecatedDocs` already excludes `decisions/**` when the implementer starts (a sibling PR landed it), then skip Task 1's code change and keep only its tests; do not duplicate the exclusion.
+- If `renderFullIndexFile` output for a fixture tree differs from the committed `documentation/INDEX.md` before any move, then stop and report; the regeneration step must not be built on a drifted index.
+- If `bun run build` leaves a diff on its second run, then stop and fix the source before continuing.
+- If the work needs a file outside the Touch-Paths (for example a registry that lists every script), then stop and ask the orchestrator for a Scope Amendment instead of widening silently.
+- If the host is short of resources (below 2500 MB free or load ratio above 2.0), then wait and re-check; abort after 30 minutes and return blocked.
+
+## Task Breakdown
+- [ ] **TDD baseline**: run `bun test scripts/verify.doc-health.test.ts` through `with-test-lock` before editing. — **AC**: pass count quoted in the completion evidence.
+- [ ] **Task 1, detector false positives**: make `findStaleDeprecatedDocs` skip `decisions/**`, `INDEX.md` and archived paths (reuse `isArchivedDocPath`). Tests first in `scripts/verify.doc-health.test.ts`. — **AC**: `bun test scripts/verify.doc-health.test.ts` passes with three new cases (a stale `decisions/ADR-003-x.md`, a stale `INDEX.md` and a stale `_archive/a.md` are each absent from the result) and the existing stale-doc case still returns `brainstorms/old.md`.
+- [ ] **Task 2, curate lib**: `scripts/lib/doc-curate.ts` exports `planArchive(repoRoot, now)` and `applyArchive(repoRoot, plan, now)` per the contract above, reusing the Task 1 detector and the index helpers (V-INT-02). Tests first in `scripts/lib/doc-curate.test.ts` on a temp-dir fixture tree. — **AC**: `bun test scripts/lib/doc-curate.test.ts` passes, covering: a stale deprecated doc is moved and its frontmatter flipped; an ADR and a fresh deprecated doc stay in place; a doc cited from a file outside `documentation/` is skipped with a reason; a `supersedes:` pointing at a moved doc is rewritten; a foreign root INDEX stays byte-identical and `index_deltas` is non-empty; a dry run leaves the tree byte-identical; the window comes from `DOC_HEALTH_THRESHOLDS` (tests at window and window+1 days).
+- [ ] **Task 3, CLI**: `scripts/doc-curate.ts` wraps the lib with `--repo-root`, `--apply`, `--check` and the exit codes above. Tests first in `scripts/doc-curate.test.ts`. — **AC**: `bun test scripts/doc-curate.test.ts` passes, asserting exit 0 for a dry run, exit 1 for `--check` with candidates, exit 0 for `--check` on a clean tree, exit 2 for `--apply --check` and for a missing `--repo-root`.
+- [ ] **Task 4, owner text**: in `src/references/doc-governance.md` Supersede-on-Overwrite "Archival terminus", replace the unowned "deliberate curate step" wording with: the owner is the orchestrator-filed `docs-lifecycle` implementer task that runs `scripts/doc-curate.ts --apply`; mercure `/x-docs curate` stays the interactive tool for a human. Cite the script, do not restate the window or terminus. — **AC**: `grep -n "doc-curate" src/references/doc-governance.md` returns at least one line, and `grep -c "deliberate curate step" src/references/doc-governance.md` returns 0.
+- [ ] **Task 5, filing and completion**: in `src/references/phase-loop.md`, add to Continuous Discovery one step (gated on `docs_governance.enabled` and a `documentation/` directory; kaizen plays no part): run `bun run scripts/doc-curate.ts --repo-root <abs repo root> --check`; when it exits 1 and no open issue's title starts with `docs-lifecycle: archive`, write one findings-ledger row and file one batched issue titled `docs-lifecycle: archive N deprecated docs past the deprecation window` through the existing filing commands with `pareto-file.ts line --gain 5 --effort 4` (Priority 35); when one is open, update its body in place. Add to Campaign complete one criterion: do not report complete while `doc-curate.ts --check` exits 1 and no open `docs-lifecycle: archive` issue exists. — **AC**: `grep -n "doc-curate.ts" src/references/phase-loop.md` returns lines in both the Continuous Discovery and Campaign complete sections, no added line uses a package.json script alias, and `bun run verify` (V-INVOKE-01, content gates) exits 0.
+- [ ] **Task 6, ADR-068**: the ADR draft and its INDEX row are already staged in `.blackhole/staged/1397/`; the implementer carry step delivers them (never hand-write either under `documentation/`). — **AC**: after carry, `documentation/decisions/ADR-068-docs-archive-owner-in-every-campaign.md` exists, `bun run verify` (V-ADR-01/02/03/05) exits 0; re-derive the free ADR number at carry, and if 068 is taken use the next free one and update this plan's citation.
+- [ ] **Task 7, build and verify**: `bun run build` twice, then `bun run verify`, each through `with-test-lock`, one at a time. — **AC**: the second build leaves no `git diff`; `bun run verify` exits 0 with the exit line quoted; if a content-gate ceiling for `phase-loop.md` or `doc-governance.md` trips, shorten the new prose instead of raising a ceiling.
+- [ ] **Task 8, follow-up filing**: file the Slice 2 issue (status panel and dashboard line for archivable docs, modelled on `doc_carry`) with a `Pareto:` line. — **AC**: the new issue number is quoted in the PR body.
+- [ ] **Scout Check**: record one improvement inside the diff, or "code already clean". — **AC**: Improvement Record present in the PR body.
+
+## Sprint Contract
+Slice 1 is done when: the detector no longer reports ADRs or archived docs; `doc-curate.ts` plans and applies archival with the documented exit codes and tests; `doc-governance.md` names the owner; `phase-loop.md` files at most one `docs-lifecycle: archive` issue per campaign and withholds campaign-complete while archivable docs have no task; ADR-068 is carried; `bun run build` is stable and `bun run verify` is green. Local checks are scoped test files only; the full suite runs in CI.
+
+## Quality Gate Results
+| Check | Result |
+|---|---|
+| `touch_paths_declared` | PASS |
+| `schema_baseline` | PASS |
+| `ac_mapping` | PASS |
+| `critical_files_exist` | PASS |
+| `mitigation_concrete` | PASS |
+| `ac_sweep_conflict` | PASS |
+| `ac_sweep_scope` | PASS |
+| `touch_paths_ssot_gap` | PASS |

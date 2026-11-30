@@ -1,0 +1,1 @@
+{"status":"complete","findings":[{"vcode":"V-DOC-06","severity":"WARN","file":".claude/hooks/utils/worktree-removal-guard.js","line":123,"summary":"JSDoc fix removed (#616) from template only; bun run build not re-run so generated hook copies still embed (#616)."}]}

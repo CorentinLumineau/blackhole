@@ -142,7 +142,7 @@
     ]
   },
   "status_page": {
-    "enabled": false
+    "enabled": true
   },
   "worker_model_policy": "cost-optimized"
 }

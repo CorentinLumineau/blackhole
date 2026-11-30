@@ -1,0 +1,16 @@
+{
+  "issue": 1688,
+  "updated_at": "2026-11-30T11:53:35.165Z",
+  "entries": [
+    {
+      "route": "plan",
+      "produced_by": "planner",
+      "sub_mode": null,
+      "target_kind": "new_file",
+      "target_path": "documentation/plans/plan-route-flags-must-be-binding-at-dispatch-design-brainstorm-need-owner-concept-app.md",
+      "staged_path": ".blackhole/staged/1688/plan-route-flags-must-be-binding-at-dispatch-design-brainstorm-need-owner-concept-app.md",
+      "declared_at": "2026-11-30T11:53:35Z",
+      "summary": "Split plan for making route flags binding at dispatch: an unwaivable fail-closed gate with recorded owner concept approval, implementer and validator refusal, route record and claim, a canonical rolling-wave workflow, and a doctor lint with a status row; five slices, three owner questions parked"
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 {
-  "refreshed_at": "2026-11-26T13:14:15.323Z",
+  "refreshed_at": "2026-11-30T09:39:31.499Z",
   "context": {
     "host": {
       "value": "claude",
@@ -56,19 +56,16 @@
   },
   "usage": {
     "source": "rate-limit-cache",
-    "windows": [
-      "five_hour",
-      "seven_day"
-    ],
-    "reason": null
+    "windows": [],
+    "reason": "rate-limit cache stale (874s > 600s)"
   },
   "keep_awake": {
     "held": false,
     "reason": "no hold recorded"
   },
   "plugin": {
-    "running": "0.37.0",
-    "newest": "0.37.0",
-    "behind": false
+    "running": "0.40.0",
+    "newest": "1.0.0",
+    "behind": true
   }
 }

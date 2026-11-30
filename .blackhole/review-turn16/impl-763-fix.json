@@ -1,0 +1,20 @@
+{
+  "status": "complete",
+  "issue": 763,
+  "pr": 768,
+  "branch": "blackhole/issue-763",
+  "touch_paths_honored": true,
+  "execution_mode": "standard",
+  "task_type": "bugfix",
+  "decision_records": [
+    {
+      "kind": "root-cause",
+      "pr_issue": "PR #768 / #763",
+      "touch_paths": "PR description only (no code files touched)",
+      "decision": "Widened ESCALATION_TRIGGERS with environmental_blocker (schema layer) and added the matching non-investigator dispatch branch (routing layer) so a blocked-but-verified implementer can be distinguished from failed_attempts",
+      "why": "orchestrator-dispatch.md routes any escalation_trigger other than merge_conflict_semantic to a root-cause investigator spawn; before this PR the enum had no value for 'delivery-boundary command failed for an environment reason, code already verified', so a real incident (implementer-758-fix, blocked only by a box-wide DNS outage on git push) was forced to report failed_attempts and got misrouted into an investigator spawn with nothing to root-cause"
+    }
+  ],
+  "new_findings": [],
+  "filed_issues": []
+}

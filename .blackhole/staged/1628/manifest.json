@@ -1,6 +1,6 @@
 {
   "issue": 1628,
-  "updated_at": "2026-11-30T09:01:38.799Z",
+  "updated_at": "2026-11-30T12:11:09.593Z",
   "entries": [
     {
       "route": "plan",
@@ -37,6 +37,15 @@
       "target_path": "documentation/audits/analysis-issue-1628.md",
       "staged_path": ".blackhole/staged/1628/analysis-issue-1628.md",
       "declared_at": "2026-11-30T09:00:22Z"
+    },
+    {
+      "route": "review",
+      "produced_by": "implementer",
+      "sub_mode": null,
+      "target_kind": "new_file",
+      "target_path": "documentation/reviews/review-feat-release-retire-v-plugin-01-the-immediate-cut-class-replaces-the-per-pr-hook.md",
+      "staged_path": ".blackhole/staged/1628/review-feat-release-retire-v-plugin-01-the-immediate-cut-class-replaces-the-per-pr-hook.md",
+      "declared_at": "2026-11-30T10:00:00Z"
     }
   ]
 }

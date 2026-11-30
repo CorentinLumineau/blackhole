@@ -1,0 +1,1 @@
+{"status":"complete","findings":[{"vcode":"V-PARETO-02","severity":"WARN","file":"src/references/blackhole-state.md","line":241,"summary":"Residual Scope-2 deferral prose still cites open issue #464 after §27 lands","gain":6,"effort":1}]}

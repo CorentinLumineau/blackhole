@@ -1,5 +1,5 @@
 {
-  "refreshed_at": "2026-11-30T09:24:50Z",
+  "refreshed_at": "2026-11-30T13:11:18Z",
   "campaign_started_at": "2026-07-08T07:25:36.000Z",
   "user_queue_order": [
     91,
@@ -15769,7 +15769,7 @@
     },
     "1397": {
       "title": "docs-lifecycle: No owner for supersede/deprecate/archive in campaigns",
-      "phase": "plan",
+      "phase": "implement",
       "status": "ready",
       "depends_on": [
         1396
@@ -15819,6 +15819,7 @@
         "revision": 1
       },
       "blocked_reason": "awaiting-design-approval: blackhole PD-14",
+      "note": "plan re-validated on v1.0.0 (option B, slice 1)",
       "pareto": {
         "gain": 5,
         "effort": 4,
@@ -16184,12 +16185,12 @@
     },
     "1404": {
       "title": "docs-lifecycle: Status vocabularies diverge and lifecycle states are never transitioned (blackhole side)",
-      "phase": "plan",
-      "status": "ready",
+      "phase": "done",
+      "status": "merged",
       "depends_on": [],
       "blocks": [],
       "worktree": null,
-      "pr": null,
+      "pr": 1700,
       "migration_slot": false,
       "touch_paths": [
         "src/**",
@@ -16203,7 +16204,7 @@
       ],
       "milestone": null,
       "epic_parent": null,
-      "notes": "t167 route R-00173: router gave no rationale",
+      "notes": "PR #1700 squash-merged at 86d695e7f (33b1b18b5), reviewed head abd5cfa48, gates green",
       "route": {
         "needs_split": false,
         "needs_clarification": false,
@@ -16231,6 +16232,7 @@
         "computed_at_phase": "handle",
         "revision": 1
       },
+      "note": "PR #1700 head abd5cfa48 LGTM (slice 1); merge gate next; slice 2 to file",
       "pareto": {
         "gain": 5,
         "effort": 5,
@@ -16241,7 +16243,8 @@
           "deps": {},
           "pr": null
         }
-      }
+      },
+      "merged_by": "blackhole"
     },
     "1405": {
       "title": "docs-lifecycle: Duplicate mechanisms in two shapes (blackhole side)",
@@ -16306,12 +16309,12 @@
     },
     "1406": {
       "title": "docs-lifecycle: Contract version drift unmanaged (blackhole side)",
-      "phase": "plan",
-      "status": "ready",
+      "phase": "review",
+      "status": "merged",
       "depends_on": [],
       "blocks": [],
       "worktree": null,
-      "pr": null,
+      "pr": 1701,
       "migration_slot": false,
       "touch_paths": [
         "src/**",
@@ -16325,7 +16328,7 @@
       ],
       "milestone": null,
       "epic_parent": null,
-      "notes": "t167 route R-00175: router gave no rationale",
+      "notes": "PR #1701 merged d2740a25a",
       "route": {
         "needs_split": false,
         "needs_clarification": false,
@@ -16353,6 +16356,7 @@
         "computed_at_phase": "handle",
         "revision": 1
       },
+      "note": "PR #1701 head 812e9c1b6 LGTM; merge gate next",
       "pareto": {
         "gain": 4,
         "effort": 3,
@@ -16763,11 +16767,6 @@
       "milestone": null,
       "epic_parent": null,
       "notes": "pass-1: needs_clarification | restored from campaign/state-2026-11-29",
-      "pareto": {
-        "gain": 2,
-        "effort": 1,
-        "priority": 20
-      },
       "route": {
         "needs_split": false,
         "needs_clarification": true,
@@ -16794,6 +16793,11 @@
         "body_hash": "713e7f44d1d926ad7782060ad5eefaa8453b57698be2472aa1e7faa4eae2cc14",
         "computed_at_phase": "handle",
         "revision": 1
+      },
+      "pareto": {
+        "gain": 2,
+        "effort": 1,
+        "priority": 20
       }
     },
     "1488": {
@@ -16999,11 +17003,6 @@
       "milestone": null,
       "epic_parent": null,
       "notes": "pass-1: moot_close | restored from campaign/state-2026-11-29",
-      "pareto": {
-        "gain": 5,
-        "effort": 6,
-        "priority": 25
-      },
       "route": {
         "needs_split": false,
         "needs_clarification": false,
@@ -17030,6 +17029,11 @@
         "body_hash": "b970214430224b8522a44211a5e58a6fdeffe79f9830f569cdc1862869999beb",
         "computed_at_phase": "handle",
         "revision": 1
+      },
+      "pareto": {
+        "gain": 5,
+        "effort": 6,
+        "priority": 25
       }
     },
     "1507": {
@@ -17054,11 +17058,6 @@
       "milestone": null,
       "epic_parent": null,
       "notes": "pass-1: moot_close | restored from campaign/state-2026-11-29",
-      "pareto": {
-        "gain": 3,
-        "effort": 5,
-        "priority": 18
-      },
       "route": {
         "needs_split": false,
         "needs_clarification": false,
@@ -17085,6 +17084,11 @@
         "body_hash": "dd886f8b11996379eaa3892b5799e4e2c0ca2b7017291349b45359b9f366e0c3",
         "computed_at_phase": "handle",
         "revision": 1
+      },
+      "pareto": {
+        "gain": 3,
+        "effort": 5,
+        "priority": 18
       }
     },
     "1509": {
@@ -17109,11 +17113,6 @@
       "milestone": null,
       "epic_parent": null,
       "notes": "pass-1: moot_close | restored from campaign/state-2026-11-29",
-      "pareto": {
-        "gain": 5,
-        "effort": 7,
-        "priority": 20
-      },
       "route": {
         "needs_split": false,
         "needs_clarification": false,
@@ -17140,6 +17139,11 @@
         "body_hash": "1d197450d445489e4685bb5f40bdbf9ed572dbfbf9b4f4c986b9dc7c53591aba",
         "computed_at_phase": "handle",
         "revision": 1
+      },
+      "pareto": {
+        "gain": 5,
+        "effort": 7,
+        "priority": 20
       }
     },
     "1510": {
@@ -17164,11 +17168,6 @@
       "milestone": null,
       "epic_parent": null,
       "notes": "pass-1: awaiting_dispatch | restored from campaign/state-2026-11-29",
-      "pareto": {
-        "gain": 4,
-        "effort": 4,
-        "priority": 28
-      },
       "route": {
         "needs_split": false,
         "needs_clarification": false,
@@ -17195,6 +17194,17 @@
         "body_hash": "4fe4aa109a14cd8495de1f29c0fd96ee2eb8be5b1ccf5a925d931a6c701243e4",
         "computed_at_phase": "handle",
         "revision": 1
+      },
+      "pareto": {
+        "gain": 4,
+        "effort": 4,
+        "priority": 28,
+        "scored_at": "2026-11-30T09:40:32.029Z",
+        "rationale": "Per-repo Merge row in the launch gate is a narrow display change that depends on the repos[] slice.",
+        "basis": {
+          "deps": {},
+          "pr": null
+        }
       }
     },
     "1511": {
@@ -17219,11 +17229,6 @@
       "milestone": null,
       "epic_parent": null,
       "notes": "pass-1: awaiting_dispatch | restored from campaign/state-2026-11-29",
-      "pareto": {
-        "gain": 5,
-        "effort": 6,
-        "priority": 25
-      },
       "route": {
         "needs_split": false,
         "needs_clarification": false,
@@ -17250,6 +17255,17 @@
         "body_hash": "7bf04ba05b4a79abcf1763d785c9fcde257f76ff085acaba69484325a31090a9",
         "computed_at_phase": "handle",
         "revision": 1
+      },
+      "pareto": {
+        "gain": 5,
+        "effort": 6,
+        "priority": 25,
+        "scored_at": "2026-11-30T09:40:32.029Z",
+        "rationale": "Per-repo doctor and bootstrap with parking adds resilience but needs moderate logic and the repos[] slice.",
+        "basis": {
+          "deps": {},
+          "pr": null
+        }
       }
     },
     "1512": {
@@ -17428,11 +17444,6 @@
       "milestone": null,
       "epic_parent": null,
       "notes": "pass-1: moot_close | restored from campaign/state-2026-11-29",
-      "pareto": {
-        "gain": 4,
-        "effort": 5,
-        "priority": 24
-      },
       "route": {
         "needs_split": false,
         "needs_clarification": false,
@@ -17459,11 +17470,16 @@
         "body_hash": "739b2ca64713b88be93b7066c5f5a42543c0d6667eed2f4eacb8e4e9e3900c8c",
         "computed_at_phase": "handle",
         "revision": 1
+      },
+      "pareto": {
+        "gain": 4,
+        "effort": 5,
+        "priority": 24
       }
     },
     "1522": {
       "title": "feat(backlog-hygiene): every run closes done/duplicate issues, releases stale own-lane claims and normalises category labels",
-      "phase": "plan",
+      "phase": "implement",
       "status": "ready",
       "depends_on": [],
       "blocks": [],
@@ -17484,11 +17500,6 @@
       "milestone": null,
       "epic_parent": null,
       "notes": "concept approved in /blackhole decide 2026-11-29; route restored from campaign/state-2026-11-29",
-      "pareto": {
-        "gain": 6,
-        "effort": 6,
-        "priority": 30
-      },
       "route": {
         "needs_split": false,
         "needs_clarification": false,
@@ -17516,7 +17527,19 @@
         "computed_at_phase": "handle",
         "revision": 1
       },
-      "concept_approved": true
+      "concept_approved": true,
+      "note": "plan re-validated on v1.0.0 (close_mode auto by default)",
+      "pareto": {
+        "gain": 6,
+        "effort": 6,
+        "priority": 30,
+        "scored_at": "2026-11-30T09:40:32.029Z",
+        "rationale": "Backlog hygiene at bootstrap stops re-ranking noise; three forge-writing behaviours need careful guards.",
+        "basis": {
+          "deps": {},
+          "pr": null
+        }
+      }
     },
     "1534": {
       "title": "Tester Vercel Board comme tableau de coordination des agents",
@@ -17540,11 +17563,6 @@
       "milestone": null,
       "epic_parent": null,
       "notes": "pass-1: needs_owner_concept | restored from campaign/state-2026-11-29",
-      "pareto": {
-        "gain": 3,
-        "effort": 6,
-        "priority": 15
-      },
       "route": {
         "needs_split": false,
         "needs_clarification": false,
@@ -17571,6 +17589,11 @@
         "body_hash": "5712673a616046e5e07e7557738abc713a6ef5227c49bb2f41892ce798f5bfc0",
         "computed_at_phase": "handle",
         "revision": 1
+      },
+      "pareto": {
+        "gain": 3,
+        "effort": 6,
+        "priority": 15
       }
     },
     "1535": {
@@ -17596,11 +17619,6 @@
       "milestone": null,
       "epic_parent": null,
       "notes": "pass-1: needs_split | restored from campaign/state-2026-11-29",
-      "pareto": {
-        "gain": 8,
-        "effort": 5,
-        "priority": 48
-      },
       "route": {
         "needs_split": true,
         "needs_clarification": false,
@@ -17627,6 +17645,11 @@
         "body_hash": "d5202325e8e912a97f2edd870f2fd676485c8b85226a3407e3c3f244d16e898a",
         "computed_at_phase": "handle",
         "revision": 1
+      },
+      "pareto": {
+        "gain": 8,
+        "effort": 5,
+        "priority": 48
       }
     },
     "1622": {
@@ -17686,11 +17709,6 @@
       "milestone": null,
       "epic_parent": null,
       "notes": "concept approved in /blackhole decide 2026-11-29; route restored from campaign/state-2026-11-29",
-      "pareto": {
-        "gain": 7,
-        "effort": 8,
-        "priority": 21
-      },
       "route": {
         "needs_split": false,
         "needs_clarification": false,
@@ -17718,7 +17736,18 @@
         "computed_at_phase": "handle",
         "revision": 1
       },
-      "concept_approved": true
+      "concept_approved": true,
+      "pareto": {
+        "gain": 7,
+        "effort": 8,
+        "priority": 21,
+        "scored_at": "2026-11-30T09:40:32.029Z",
+        "rationale": "Native stacked PRs would remove manual stack repair rounds, but need feature detection and a kept fallback path.",
+        "basis": {
+          "deps": {},
+          "pr": null
+        }
+      }
     },
     "1627": {
       "title": "fix(stack): derive the squash-replay merge base from the merged parent PR head, not only a captured parent_tip_sha",
@@ -17745,12 +17774,12 @@
     },
     "1628": {
       "title": "feat(release): move the V-PLUGIN-01 version bump from feature PRs to the release cut",
-      "phase": "implement",
-      "status": "ready",
+      "phase": "review",
+      "status": "merged",
       "depends_on": [],
       "blocks": [],
       "worktree": null,
-      "pr": null,
+      "pr": 1699,
       "migration_slot": false,
       "touch_paths": [
         "src/**",
@@ -17764,12 +17793,7 @@
       ],
       "milestone": null,
       "epic_parent": null,
-      "notes": "concept approved in /blackhole decide 2026-11-29; route restored from campaign/state-2026-11-29",
-      "pareto": {
-        "gain": 8,
-        "effort": 6,
-        "priority": 40
-      },
+      "notes": "PR-B2 #1699 merged 6179ca819",
       "route": {
         "needs_split": false,
         "needs_clarification": false,
@@ -17799,7 +17823,18 @@
       },
       "concept_approved": true,
       "review_iteration": 0,
-      "note": "PR-A merged as #1694 (e62ef7847); next: PR-B1 (ADR-072 + T7), then PR-B2 closes the issue"
+      "note": "PR-B2 #1699 head 71a5633c7 LGTM, CI green; merge gate next (also closes #1697)",
+      "pareto": {
+        "gain": 8,
+        "effort": 6,
+        "priority": 40,
+        "scored_at": "2026-11-30T09:40:32.029Z",
+        "rationale": "Moving the hooks version bump to the release cut removes a guaranteed conflict between parallel hook PRs.",
+        "basis": {
+          "deps": {},
+          "pr": null
+        }
+      }
     },
     "1629": {
       "title": "perf(merge): bring behind-but-clean PRs up to date with the REST update-branch endpoint",
@@ -17857,11 +17892,6 @@
       "milestone": null,
       "epic_parent": null,
       "notes": "concept approved in /blackhole decide 2026-11-29; route restored from campaign/state-2026-11-29",
-      "pareto": {
-        "gain": 3,
-        "effort": 5,
-        "priority": 18
-      },
       "route": {
         "needs_split": false,
         "needs_clarification": false,
@@ -17889,7 +17919,18 @@
         "computed_at_phase": "handle",
         "revision": 1
       },
-      "concept_approved": true
+      "concept_approved": true,
+      "pareto": {
+        "gain": 3,
+        "effort": 5,
+        "priority": 18,
+        "scored_at": "2026-11-30T09:40:32.029Z",
+        "rationale": "Mirroring the queue DAG to native dependencies is visibility only and starts as a read-only investigation.",
+        "basis": {
+          "deps": {},
+          "pr": null
+        }
+      }
     },
     "1631": {
       "title": "feat(decide): list needs-owner PRs and blocked owner questions, not only parked queue items",
@@ -18106,11 +18147,6 @@
       "milestone": null,
       "epic_parent": null,
       "notes": "pass-1: needs_owner_concept | restored from campaign/state-2026-11-29",
-      "pareto": {
-        "gain": 3,
-        "effort": 4,
-        "priority": 21
-      },
       "route": {
         "needs_split": false,
         "needs_clarification": false,
@@ -18137,6 +18173,11 @@
         "body_hash": "c28c71d45249509afc6bbbc341a8bf776a3b6e2abe1a392ede13da21f903de47",
         "computed_at_phase": "handle",
         "revision": 1
+      },
+      "pareto": {
+        "gain": 3,
+        "effort": 4,
+        "priority": 21
       }
     },
     "1642": {
@@ -18285,235 +18326,6 @@
         "priority": 48
       }
     },
-    "1679": {
-      "title": "epic: smarter grouping and epic splitting, one plan per PR (milestones), with a regression-proof CI",
-      "phase": "handle",
-      "status": "ready",
-      "depends_on": [],
-      "blocks": [],
-      "worktree": null,
-      "pr": null,
-      "migration_slot": false,
-      "touch_paths": [
-        "src/**",
-        "scripts/**",
-        "fixtures/**"
-      ],
-      "size": null,
-      "labels": [
-        "enhancement",
-        "blackhole/backlog",
-        "pareto:P4"
-      ],
-      "milestone": null,
-      "epic_parent": null,
-      "pareto": {
-        "gain": 4,
-        "effort": 9,
-        "priority": 8,
-        "scored_at": "2026-11-30T08:31:15.000Z",
-        "rationale": "Batch grouping and milestone-based PRs would raise throughput, but it is a large orchestrator redesign that depends on a stronger CI first.",
-        "basis": {
-          "deps": {},
-          "pr": null
-        }
-      },
-      "notes": "auto-sync ingest"
-    },
-    "1680": {
-      "title": "status dashboard: the pending_count drawing is empty when no decision is parked, so the page check fails",
-      "phase": "review",
-      "status": "ready",
-      "depends_on": [],
-      "blocks": [],
-      "worktree": null,
-      "pr": 1685,
-      "migration_slot": false,
-      "touch_paths": [
-        "src/**",
-        "scripts/**",
-        "fixtures/**"
-      ],
-      "size": null,
-      "labels": [
-        "bug",
-        "blackhole/backlog"
-      ],
-      "milestone": null,
-      "epic_parent": null,
-      "notes": "auto-sync ingest",
-      "pareto": {
-        "gain": 6,
-        "effort": 2,
-        "priority": 54,
-        "scored_at": "2026-11-30T08:31:17.000Z",
-        "rationale": "Every healthy dashboard reads as failed because the empty pending state renders nothing, and the fix is a small template change with a version bump.",
-        "basis": {
-          "deps": {},
-          "pr": 1685
-        }
-      }
-    },
-    "1681": {
-      "title": "status page: refresh automatically at every turn end (one call, enforced) instead of a manual ~20-call step",
-      "phase": "handle",
-      "status": "ready",
-      "depends_on": [],
-      "blocks": [],
-      "worktree": null,
-      "pr": null,
-      "migration_slot": false,
-      "touch_paths": [
-        "src/**",
-        "scripts/**",
-        "fixtures/**"
-      ],
-      "size": null,
-      "labels": [
-        "enhancement",
-        "blackhole/backlog"
-      ],
-      "milestone": null,
-      "epic_parent": null,
-      "notes": "auto-sync ingest",
-      "pareto": {
-        "gain": 6,
-        "effort": 6,
-        "priority": 30,
-        "scored_at": "2026-11-30T08:31:18.000Z",
-        "rationale": "The unenforced, expensive dashboard refresh already let pages go stale for 80 minutes, and the fix needs store-kind sources plus a turn-end hook.",
-        "basis": {
-          "deps": {},
-          "pr": null
-        }
-      }
-    },
-    "1686": {
-      "title": "release: correct stale Haiku wording in release-cadence.yml (owner-gated workflow edit)",
-      "phase": "handle",
-      "status": "ready",
-      "depends_on": [],
-      "blocks": [],
-      "worktree": null,
-      "pr": null,
-      "migration_slot": false,
-      "touch_paths": [
-        "src/**",
-        "scripts/**",
-        "fixtures/**"
-      ],
-      "size": null,
-      "labels": [],
-      "milestone": null,
-      "epic_parent": null,
-      "notes": "auto-sync ingest",
-      "pareto": {
-        "gain": 1,
-        "effort": 2,
-        "priority": 9,
-        "scored_at": "2026-11-30T08:31:20.000Z",
-        "rationale": "A stale Haiku comment and step name in the workflow is cosmetic, and the edit needs the owner-approved path and a test sync.",
-        "basis": {
-          "deps": {},
-          "pr": null
-        }
-      }
-    },
-    "1688": {
-      "title": "route flags must be binding at dispatch: design/brainstorm need owner concept approval, research/investigate run first, no waivable V-AUTO-03",
-      "phase": "handle",
-      "status": "ready",
-      "depends_on": [],
-      "blocks": [],
-      "worktree": null,
-      "pr": null,
-      "migration_slot": false,
-      "touch_paths": [
-        "src/**",
-        "scripts/**",
-        "fixtures/**"
-      ],
-      "size": null,
-      "labels": [
-        "bug"
-      ],
-      "milestone": null,
-      "epic_parent": null,
-      "notes": "auto-sync ingest",
-      "pareto": {
-        "gain": 9,
-        "effort": 7,
-        "priority": 36,
-        "scored_at": "2026-11-30T08:31:22.000Z",
-        "rationale": "Route flags are not binding at dispatch, so about 110 issues were dispatched without required design or research; a fail-closed gate and a canonical workflow are needed to prevent a repeat.",
-        "basis": {
-          "deps": {},
-          "pr": null
-        }
-      }
-    },
-    "1692": {
-      "title": "V-SEC-01: reject a dash-leading branch or remote before git fetch in stack-repair.ts and merge-base-guard.ts",
-      "phase": "done",
-      "status": "merged",
-      "depends_on": [],
-      "blocks": [],
-      "worktree": null,
-      "pr": 1693,
-      "migration_slot": false,
-      "touch_paths": [
-        "src/**",
-        "scripts/**",
-        "fixtures/**"
-      ],
-      "size": null,
-      "labels": [
-        "bug"
-      ],
-      "milestone": null,
-      "epic_parent": null,
-      "notes": "auto-sync ingest",
-      "pareto": {
-        "gain": 6,
-        "effort": 2,
-        "priority": 54,
-        "scored_at": "2026-11-30T08:31:23.000Z",
-        "rationale": "A dash-leading branch or remote reaches git fetch as an option in two scripts, and the fix is the same small guard plus tests in each.",
-        "basis": {
-          "deps": {},
-          "pr": null
-        }
-      },
-      "route": {
-        "needs_split": false,
-        "needs_clarification": false,
-        "needs_research": false,
-        "needs_investigation": false,
-        "needs_design": false,
-        "needs_brainstorm": false,
-        "needs_analysis": false,
-        "task_type": "bugfix",
-        "plan_mode": "quick",
-        "security_review_required": true,
-        "docs_impact": false,
-        "ui": false,
-        "confidence": {
-          "split": 88,
-          "design": 92,
-          "plan_mode": 80,
-          "security": 90,
-          "docs": 90,
-          "brainstorm": 95,
-          "analysis": 85,
-          "ui": 97
-        },
-        "body_hash": "b7c5e273ae8b25d2aa914c474e5476e4bc437fefea6409236098a9c6be40494b",
-        "computed_at_phase": "handle",
-        "revision": 1
-      },
-      "session": "f047d703",
-      "merged_at": "2026-11-30T08:54:34Z"
-    },
     "1671": {
       "title": "detect-doc-schema follow-ups after #1389: near-variant columns, row rendering, stale contract references",
       "phase": "done",
@@ -18627,6 +18439,427 @@
         "priority": 54
       },
       "notes": " | restored from campaign/state-2026-11-29"
+    },
+    "1679": {
+      "title": "epic: smarter grouping and epic splitting, one plan per PR (milestones), with a regression-proof CI",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "fixtures/**"
+      ],
+      "size": null,
+      "labels": [
+        "enhancement",
+        "blackhole/backlog",
+        "pareto:P4"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "notes": "auto-sync ingest",
+      "pareto": {
+        "gain": 4,
+        "effort": 9,
+        "priority": 8,
+        "scored_at": "2026-11-30T08:31:15.000Z",
+        "rationale": "Batch grouping and milestone-based PRs would raise throughput, but it is a large orchestrator redesign that depends on a stronger CI first.",
+        "basis": {
+          "deps": {},
+          "pr": null
+        }
+      }
+    },
+    "1680": {
+      "title": "status dashboard: the pending_count drawing is empty when no decision is parked, so the page check fails",
+      "phase": "review",
+      "status": "merged",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": 1685,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "fixtures/**"
+      ],
+      "size": null,
+      "labels": [
+        "bug",
+        "blackhole/backlog",
+        "ready",
+        "pareto:P2"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "notes": "PR #1685 merged",
+      "note": "PR #1685 head 5ea86d0d0 LGTM; merge gate next",
+      "pareto": {
+        "gain": 6,
+        "effort": 2,
+        "priority": 54,
+        "scored_at": "2026-11-30T08:31:17.000Z",
+        "rationale": "Every healthy dashboard reads as failed because the empty pending state renders nothing, and the fix is a small template change with a version bump.",
+        "basis": {
+          "deps": {},
+          "pr": 1685
+        }
+      }
+    },
+    "1681": {
+      "title": "status page: refresh automatically at every turn end (one call, enforced) instead of a manual ~20-call step",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "fixtures/**"
+      ],
+      "size": null,
+      "labels": [
+        "enhancement",
+        "blackhole/backlog",
+        "pareto:P3"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "notes": "auto-sync ingest",
+      "pareto": {
+        "gain": 6,
+        "effort": 6,
+        "priority": 30,
+        "scored_at": "2026-11-30T08:31:18.000Z",
+        "rationale": "The unenforced, expensive dashboard refresh already let pages go stale for 80 minutes, and the fix needs store-kind sources plus a turn-end hook.",
+        "basis": {
+          "deps": {},
+          "pr": null
+        }
+      }
+    },
+    "1686": {
+      "title": "release: correct stale Haiku wording in release-cadence.yml (owner-gated workflow edit)",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "fixtures/**"
+      ],
+      "size": null,
+      "labels": [
+        "pareto:P4"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "notes": "auto-sync ingest",
+      "pareto": {
+        "gain": 1,
+        "effort": 2,
+        "priority": 9,
+        "scored_at": "2026-11-30T08:31:20.000Z",
+        "rationale": "A stale Haiku comment and step name in the workflow is cosmetic, and the edit needs the owner-approved path and a test sync.",
+        "basis": {
+          "deps": {},
+          "pr": null
+        }
+      }
+    },
+    "1688": {
+      "title": "route flags must be binding at dispatch: design/brainstorm need owner concept approval, research/investigate run first, no waivable V-AUTO-03",
+      "phase": "plan",
+      "status": "blocked",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "fixtures/**"
+      ],
+      "size": null,
+      "labels": [
+        "bug",
+        "pareto:P3"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "notes": "split parent, never implemented as one PR: children #1704 (S1) #1705 (S2) #1706 (S3) #1707 (S4) #1708 (S5); owner answered Q1/Q2/Q3 on 2026-11-30 (A/A/A); close when all five merge",
+      "route": {
+        "needs_split": true,
+        "needs_clarification": false,
+        "needs_research": false,
+        "needs_investigation": false,
+        "needs_design": true,
+        "needs_brainstorm": false,
+        "needs_analysis": true,
+        "task_type": "bugfix",
+        "plan_mode": "full",
+        "security_review_required": false,
+        "docs_impact": true,
+        "ui": true,
+        "confidence": {
+          "split": 65,
+          "design": 85,
+          "plan_mode": 80,
+          "security": 80,
+          "docs": 90,
+          "brainstorm": 90,
+          "analysis": 72,
+          "ui": 60
+        },
+        "body_hash": "da6e3ae5bca23d13da0158e62e740dab25158e24a1d416b33d52f17397691064",
+        "computed_at_phase": "handle",
+        "revision": 1
+      },
+      "note": "owner 2026-11-30 (PD-16): concept approved, five slices plus one short ADR; the three open questions are asked at plan time",
+      "pareto": {
+        "gain": 9,
+        "effort": 7,
+        "priority": 36,
+        "scored_at": "2026-11-30T08:31:22.000Z",
+        "rationale": "Route flags are not binding at dispatch, so about 110 issues were dispatched without required design or research; a fail-closed gate and a canonical workflow are needed to prevent a repeat.",
+        "basis": {
+          "deps": {},
+          "pr": null
+        }
+      }
+    },
+    "1692": {
+      "title": "V-SEC-01: reject a dash-leading branch or remote before git fetch in stack-repair.ts and merge-base-guard.ts",
+      "phase": "done",
+      "status": "merged",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": 1693,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "fixtures/**"
+      ],
+      "size": null,
+      "labels": [
+        "bug"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "notes": "auto-sync ingest",
+      "pareto": {
+        "gain": 6,
+        "effort": 2,
+        "priority": 54,
+        "scored_at": "2026-11-30T08:31:23.000Z",
+        "rationale": "A dash-leading branch or remote reaches git fetch as an option in two scripts, and the fix is the same small guard plus tests in each.",
+        "basis": {
+          "deps": {},
+          "pr": null
+        }
+      },
+      "route": {
+        "needs_split": false,
+        "needs_clarification": false,
+        "needs_research": false,
+        "needs_investigation": false,
+        "needs_design": false,
+        "needs_brainstorm": false,
+        "needs_analysis": false,
+        "task_type": "bugfix",
+        "plan_mode": "quick",
+        "security_review_required": true,
+        "docs_impact": false,
+        "ui": false,
+        "confidence": {
+          "split": 88,
+          "design": 92,
+          "plan_mode": 80,
+          "security": 90,
+          "docs": 90,
+          "brainstorm": 95,
+          "analysis": 85,
+          "ui": 97
+        },
+        "body_hash": "b7c5e273ae8b25d2aa914c474e5476e4bc437fefea6409236098a9c6be40494b",
+        "computed_at_phase": "handle",
+        "revision": 1
+      },
+      "session": "f047d703",
+      "merged_at": "2026-11-30T08:54:34Z"
+    },
+    "1697": {
+      "title": "merge-risk invocation in phase-loop.md does not pass --config, so release.version_bump is never read at the merge gate",
+      "phase": "review",
+      "status": "merged",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": 1699,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "fixtures/**"
+      ],
+      "size": null,
+      "labels": [
+        "bug",
+        "blackhole/backlog",
+        "ready"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "pareto": {
+        "gain": 6,
+        "effort": 2,
+        "priority": 54
+      },
+      "notes": "closed by PR #1699 (6179ca819)",
+      "note": "folded into PR #1699"
+    },
+    "1704": {
+      "title": "route-artifacts: fail-closed dispatch verdict with park rules and concept approval",
+      "phase": "plan",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [],
+      "size": null,
+      "labels": [
+        "blackhole/backlog"
+      ],
+      "milestone": null,
+      "epic_parent": 1688,
+      "notes": "S1 of #1688, routed (feature, plan_mode full, docs_impact, no gate flags); plan in .blackhole/plans/issue-1688.md § S1; ready to implement at the next run (campaign drained before dispatch)",
+      "route": {
+        "needs_split": false,
+        "needs_clarification": false,
+        "needs_research": false,
+        "needs_investigation": false,
+        "needs_design": false,
+        "needs_brainstorm": false,
+        "needs_analysis": false,
+        "task_type": "feature",
+        "plan_mode": "full",
+        "security_review_required": false,
+        "docs_impact": true,
+        "ui": false,
+        "confidence": {
+          "split": 90,
+          "design": 85,
+          "plan_mode": 78,
+          "security": 75,
+          "docs": 92,
+          "brainstorm": 95,
+          "analysis": 80,
+          "ui": 97
+        },
+        "body_hash": "d88a6c0a3f297defc35774a4c11164b69c88b43f2a113150fd41b2b2500d58a2",
+        "computed_at_phase": "handle",
+        "revision": 1
+      }
+    },
+    "1705": {
+      "title": "Implementer refuses a refused dispatch; validator re-runs the verdict",
+      "phase": "plan",
+      "status": "blocked",
+      "depends_on": [
+        1704
+      ],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [],
+      "size": null,
+      "labels": [
+        "blackhole/backlog"
+      ],
+      "milestone": null,
+      "epic_parent": 1688,
+      "notes": "S2 of #1688; waits on #1704"
+    },
+    "1706": {
+      "title": "Record routes before dispatch; claim at dispatch with campaign-label fallback; one-line claim report",
+      "phase": "plan",
+      "status": "blocked",
+      "depends_on": [
+        1704
+      ],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [],
+      "size": null,
+      "labels": [
+        "blackhole/backlog"
+      ],
+      "milestone": null,
+      "epic_parent": 1688,
+      "notes": "S3 of #1688; waits on #1704"
+    },
+    "1707": {
+      "title": "Canonical rolling-wave workflow workflows/campaign-chains.js",
+      "phase": "plan",
+      "status": "blocked",
+      "depends_on": [
+        1704,
+        1705,
+        1706
+      ],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [],
+      "size": null,
+      "labels": [
+        "blackhole/backlog"
+      ],
+      "milestone": null,
+      "epic_parent": 1688,
+      "notes": "S4 of #1688; waits on #1704 #1705 #1706"
+    },
+    "1708": {
+      "title": "Doctor lint for waiver text and the status page 'awaiting your concept approval' row",
+      "phase": "plan",
+      "status": "blocked",
+      "depends_on": [
+        1704
+      ],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [],
+      "size": null,
+      "labels": [
+        "blackhole/backlog"
+      ],
+      "milestone": null,
+      "epic_parent": 1688,
+      "notes": "S5 of #1688; waits on #1704; S5.2 also needs the owner's UI gate approval (ui_gate pending)"
     }
   },
   "in_flight": [],

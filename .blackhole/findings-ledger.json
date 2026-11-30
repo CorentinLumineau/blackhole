@@ -1,6 +1,6 @@
 {
-  "refreshed_at": "2026-11-30T09:21:34Z",
-  "next_id": 893,
+  "refreshed_at": "2026-11-30T13:11:17Z",
+  "next_id": 908,
   "findings": [
     {
       "id": "F-00001",
@@ -13586,11 +13586,18 @@
       "issue_ref": 1628,
       "pr_ref": 1694,
       "phase": "review",
-      "status": "open",
+      "status": "resolved",
       "kind": "review",
       "id": "F-00890",
       "created_at": "2026-11-30T09:21:34Z",
-      "turn": 173
+      "turn": 173,
+      "recheck": [
+        {
+          "verdict": "fixed",
+          "evidence": "PR #1694 commit 3 (merged e62ef7847) extracted commitVerified with injected seams and table tests; scripts/release-cadence.test.ts on origin/main references it 9 times",
+          "at": "2026-11-30T12:05:57Z"
+        }
+      ]
     },
     {
       "vcode": "V-PAT-03",
@@ -13623,9 +13630,298 @@
       "id": "F-00892",
       "created_at": "2026-11-30T09:21:34Z",
       "turn": 173
+    },
+    {
+      "vcode": "V-PARETO-02",
+      "severity": "WARN",
+      "file": "src/references/phase-loop.md",
+      "line": 185,
+      "summary": "The live merge-gate call to `scripts/merge-risk.ts` does not pass `--config`, so `release.version_bump: per-pr` has no effect on the merge hold in any campaign until that file is updated. The default `at-cut` equals today's behaviour, so nothing regresses. The file is outside the plan's Touch-Paths, which the PR body states. File a follow-up (gain about 6, effort about 2) to pass `--config <abs .blackhole/config.json>` there before PR-B2 relies on the declaration. Not a blocker for this PR.",
+      "verification_mode": "reasoned",
+      "issue_ref": 1628,
+      "pr_ref": 1696,
+      "phase": "review",
+      "status": "resolved",
+      "kind": "review",
+      "id": "F-00893",
+      "created_at": "2026-11-30T10:24:53Z",
+      "turn": 179,
+      "recheck": [
+        {
+          "verdict": "fixed",
+          "evidence": "PR #1699 head 71a5633c7 passes --config to merge-risk in phase-loop.md; review LGTM confirmed it",
+          "at": "2026-11-30T12:05:57Z"
+        }
+      ]
+    },
+    {
+      "vcode": "V-GIT-01",
+      "severity": "INFO",
+      "file": "commit 630494efd",
+      "line": 0,
+      "summary": "The commit subject is truncated: the title spills into the body, giving 'release.v…' followed by '…ersion_bump (ADR-072)'. The PR title is intact and the Closes/Part-of linkage is present, so a squash merge is unaffected. Cosmetic only.",
+      "verification_mode": "reasoned",
+      "issue_ref": 1628,
+      "pr_ref": 1696,
+      "phase": "review",
+      "status": "open",
+      "kind": "review",
+      "id": "F-00894",
+      "created_at": "2026-11-30T10:24:53Z",
+      "turn": 179
+    },
+    {
+      "vcode": "V-REVIEW",
+      "severity": "BLOCK",
+      "file": "commit 69042a69d, commit c5479a8f3",
+      "line": 0,
+      "summary": "Both commits carry a 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>' trailer. The repo rule forbids AI attribution in commits and PRs. Rewrite the two commits without the trailer and force-push the feature branch.",
+      "verification_mode": "reasoned",
+      "issue_ref": 1680,
+      "pr_ref": 1685,
+      "phase": "review",
+      "status": "resolved",
+      "kind": "review",
+      "id": "F-00895",
+      "created_at": "2026-11-30T10:24:53Z",
+      "turn": 179,
+      "recheck": [
+        {
+          "verdict": "fixed",
+          "evidence": "gh api pulls/1685/commits: 0 commit messages carry a Co-Authored-By or Generated-with line",
+          "at": "2026-11-30T12:05:57Z"
+        }
+      ]
+    },
+    {
+      "vcode": "V-DOCFACT-01",
+      "severity": "WARN",
+      "file": "src/references/decision-parking.md",
+      "line": 114,
+      "summary": "Prose still says the dashboard panel is titled 'Decisions waiting for you'. This PR renames the template heading to 'Your decisions'. src/references/status-page.md:209 describes the Data dashboard layout with the same old heading, and src/references/coordinator-dashboard.md:138,200 uses it for the coordinator dashboard panel (this one is plausibly a separate html.ts/dashboard.ts render, so its staleness is lower confidence). The plan's 'Documentation Impact: None' claim that no reference doc names the wording is wrong. Update the prose or file a follow-up. Low-confidence, advisory; V-DOCSYNC-01 does not apply because a UI heading is not an API, schema or config surface.",
+      "verification_mode": "reasoned",
+      "issue_ref": 1680,
+      "pr_ref": 1685,
+      "phase": "review",
+      "status": "open",
+      "kind": "review",
+      "id": "F-00896",
+      "created_at": "2026-11-30T10:24:53Z",
+      "turn": 179
+    },
+    {
+      "vcode": "V-GIT-01",
+      "severity": "INFO",
+      "file": "PR #1685 / issue #1680",
+      "line": 0,
+      "summary": "The pr-lint check fails with 'V-GIT-01: closing issue(s) #1680 lack the ready label'. The PR body has 'Closes #1680' and the code is fine, so this is a label state on the issue. It is for the orchestrator to resolve, and I did not touch it.",
+      "verification_mode": "reasoned",
+      "issue_ref": 1680,
+      "pr_ref": 1685,
+      "phase": "review",
+      "status": "open",
+      "kind": "review",
+      "id": "F-00897",
+      "created_at": "2026-11-30T10:24:53Z",
+      "turn": 179
+    },
+    {
+      "vcode": "V-PROOF-01",
+      "severity": "BLOCK",
+      "file": "PR body",
+      "line": 0,
+      "summary": "User-visible change (status dashboard template published to consumer pages) has no `## Proof` section. The body has `## Verification` with commands and results, but the gate requires a `## Proof` section listing commands run, artifacts and pass/fail, or a concrete `unavailable: <reason>`. Add a `## Proof` section (a PATCH of the PR body via gh api suffices).",
+      "verification_mode": "reasoned",
+      "issue_ref": 1680,
+      "pr_ref": 1685,
+      "phase": "review",
+      "status": "resolved",
+      "kind": "review",
+      "id": "F-00898",
+      "created_at": "2026-11-30T10:54:47Z",
+      "turn": 179,
+      "recheck": [
+        {
+          "verdict": "fixed",
+          "evidence": "review of head 5ea86d0d0: PR body has a ## Proof section with commands, results and an unavailable: reason",
+          "at": "2026-11-30T12:05:57Z"
+        }
+      ]
+    },
+    {
+      "vcode": "V-DOCFACT-01",
+      "severity": "WARN",
+      "file": "src/references/coordinator-dashboard.md",
+      "line": 198,
+      "summary": "Prose now says the status script's markdown prints \"Your decisions (N decisions waiting) — run /blackhole decide\", but scripts/lib/campaign-status/dashboard.ts:368 still prints \"### Decisions waiting for you (N) — ...\" (run-state.test.ts:113 pins it). Likewise src/references/decision-parking.md:114 says the status page panels are \"Your decisions\", while html.ts:254 still renders section('Decisions waiting for you') (pinned by run-state.test.ts:115). The docs contradict the code; revert the prose rename for those surfaces, or rename the code and tests.",
+      "verification_mode": "reasoned",
+      "issue_ref": 1680,
+      "pr_ref": 1685,
+      "phase": "review",
+      "status": "resolved",
+      "kind": "review",
+      "id": "F-00899",
+      "created_at": "2026-11-30T10:54:47Z",
+      "turn": 179,
+      "recheck": [
+        {
+          "verdict": "fixed",
+          "evidence": "review of head 5ea86d0d0: prose matches the headings the code prints",
+          "at": "2026-11-30T12:05:57Z"
+        }
+      ]
+    },
+    {
+      "vcode": "V-SCOPE-02",
+      "severity": "WARN",
+      "file": "src/references/status-page.md",
+      "line": 209,
+      "summary": "Commit 161008b edits src/references/coordinator-dashboard.md, decision-parking.md and status-page.md plus their generated dist copies. The plan's Touch-Paths lists them as not touched (\"Not touched: src/references/status-page.md\") with Documentation Impact None, and the plan has no Scope Amendments entry. These files are outside the plan boundary; add a Scope Amendments widen entry or drop the prose changes.",
+      "verification_mode": "reasoned",
+      "issue_ref": 1680,
+      "pr_ref": 1685,
+      "phase": "review",
+      "status": "resolved",
+      "kind": "review",
+      "id": "F-00900",
+      "created_at": "2026-11-30T10:54:47Z",
+      "turn": 179,
+      "recheck": [
+        {
+          "verdict": "fixed",
+          "evidence": "review of head 5ea86d0d0: plan carries a ## Scope Amendments entry",
+          "at": "2026-11-30T12:05:57Z"
+        }
+      ]
+    },
+    {
+      "vcode": "V-SCOPE-02",
+      "severity": "INFO",
+      "file": "(PR body)",
+      "line": 0,
+      "summary": "Plan T10 and its stop condition ask for observed-cut evidence quoted in the PR body (workflow_run log line, `gh release view` output, commit range). The body gives a prose summary only. I confirmed the facts independently: release v1.0.0 was published by github-actions[bot] on 2026-11-30T09:26:17Z; the cadence run 46390378586 on head e62ef7847 succeeded; the cut range 891bfeaaa..e62ef7847 contains the immediate-class fix(security) commit; and package.json was bumped only by the bot's `chore(release): prepare v1.0.0` commit. The cut run's job log was not retrievable. Advisory only: add the quot",
+      "verification_mode": "reasoned",
+      "issue_ref": 1628,
+      "pr_ref": 1699,
+      "phase": "review",
+      "status": "resolved",
+      "kind": "review",
+      "id": "F-00901",
+      "created_at": "2026-11-30T11:40:39Z",
+      "turn": 180,
+      "recheck": [
+        {
+          "verdict": "fixed",
+          "evidence": "PR #1699 body now quotes gh release view v1.0.0, the range 891bfeaaa..e62ef7847 and run 46390378586",
+          "at": "2026-11-30T12:05:57Z"
+        }
+      ]
+    },
+    {
+      "vcode": "V-INT-01",
+      "severity": "WARN",
+      "file": "templates/status-dashboard/index.html",
+      "line": 102,
+      "summary": "Low-confidence, owner-approved text, so non-blocking. The parked-decisions panel heading is now \"Your decisions\", identical to the recorded-decisions panel heading at line 151 (id cd-dec-h). The page therefore has two h2 elements with the same text and different meaning. html.ts:163 and dashboard.ts:359 already use \"Your decisions\" for recorded decisions, so src/references/coordinator-dashboard.md:138 and :155 now use the same name for both panels. Consider a distinguishing label later if the owner agrees.",
+      "verification_mode": "reasoned",
+      "issue_ref": 1680,
+      "pr_ref": 1685,
+      "phase": "review",
+      "status": "open",
+      "kind": "review",
+      "id": "F-00902",
+      "created_at": "2026-11-30T11:40:39Z",
+      "turn": 180
+    },
+    {
+      "vcode": "V-SCOPE-02",
+      "severity": "INFO",
+      "file": "scripts/lib/campaign-status/types.ts",
+      "line": 533,
+      "summary": "types.ts gains the additive RunPanel.mercure_unreviewed field. The file is outside the plan's Touch-Paths, but the PR body discloses it, and the plan's own stop condition allowed the row only if status-coverage stayed green. The field is additive, and Protocol Conformance passed. Table severity is WARN, so it does not block.",
+      "verification_mode": "reasoned",
+      "issue_ref": 1406,
+      "pr_ref": 1701,
+      "phase": "review",
+      "status": "open",
+      "kind": "review",
+      "id": "F-00903",
+      "created_at": "2026-11-30T11:40:39Z",
+      "turn": 180
+    },
+    {
+      "vcode": "V-TEST-05",
+      "severity": "INFO",
+      "file": "scripts/mercure-drift-issue.test.ts",
+      "line": 68,
+      "summary": "The 'body names no consumer repository' test injects extra properties (consumer, path) into the companion object. issueBody never reads them, so the assertions pass whatever the builder does with other inputs. They are close to unfalsifiable. The body also embeds installed/reviewed strings from run-context.json unchanged. Low confidence, advisory WARN. Consider a sentinel through the real inputs (host, installed) or a fixed-body snapshot.",
+      "verification_mode": "reasoned",
+      "issue_ref": 1406,
+      "pr_ref": 1701,
+      "phase": "review",
+      "status": "open",
+      "kind": "review",
+      "id": "F-00904",
+      "created_at": "2026-11-30T11:40:39Z",
+      "turn": 180
+    },
+    {
+      "vcode": "V-PARETO-02",
+      "severity": "INFO",
+      "file": "scripts/mercure-drift-issue.ts",
+      "line": 17,
+      "summary": "Dedup lists issues with state all and limit 500 on a repo with well over 1700 issues. A drift issue closed without a watermark bump, then 500 or more newer issues later, falls out of the window and could be re-filed by the next launch. Every launch also pulls 500 issues. Improvement candidate: search by title prefix instead of a bounded list. gain 3, effort 3. Low confidence, not a merge blocker.",
+      "verification_mode": "reasoned",
+      "issue_ref": 1406,
+      "pr_ref": 1701,
+      "phase": "review",
+      "status": "open",
+      "kind": "review",
+      "id": "F-00905",
+      "created_at": "2026-11-30T11:40:39Z",
+      "turn": 180
+    },
+    {
+      "vcode": "V-GIT-01",
+      "severity": "WARN",
+      "file": "scripts/pr-lint.sh",
+      "line": 35,
+      "summary": "CI pr-lint fails with \"V-GIT-01: closing issue(s) #1404 lack the 'ready' label\". Issue #1404 carries only pareto:P3 and kind/refactor. The PR has valid Closes #1404 linkage, so the code is fine. The gate needs the orchestrator or owner to apply `ready` to #1404 and re-run pr-lint before merge. I did not touch labels.",
+      "verification_mode": "reasoned",
+      "issue_ref": 1404,
+      "pr_ref": 1700,
+      "phase": "review",
+      "status": "resolved",
+      "kind": "review",
+      "id": "F-00906",
+      "created_at": "2026-11-30T11:40:39Z",
+      "turn": 180,
+      "recheck": [
+        {
+          "verdict": "fixed",
+          "evidence": "ready label added to #1404; pr-lint green on the head",
+          "at": "2026-11-30T12:05:57Z"
+        }
+      ]
+    },
+    {
+      "vcode": "V-DOC-01",
+      "severity": "INFO",
+      "file": "scripts/lib/doc-status-vocabulary.ts",
+      "line": 5,
+      "summary": "Exported symbols LIFECYCLE_STATUSES and isAdrPath have no docstring. The module is an internal script lib, so this is advisory only and not a merge blocker.",
+      "verification_mode": "reasoned",
+      "issue_ref": 1404,
+      "pr_ref": 1700,
+      "phase": "review",
+      "status": "open",
+      "kind": "review",
+      "id": "F-00907",
+      "created_at": "2026-11-30T11:40:39Z",
+      "turn": 180
     }
   ],
-  "next_routing_id": 177,
+  "next_routing_id": 179,
   "routing_decisions": [
     {
       "id": "R-00001",
@@ -19961,6 +20257,73 @@
       },
       "trigger": "initial",
       "local_analyze": null
+    },
+    {
+      "id": "R-00177",
+      "issue_ref": 1688,
+      "trigger": "initial",
+      "route": {
+        "needs_split": true,
+        "needs_clarification": false,
+        "needs_research": false,
+        "needs_investigation": false,
+        "needs_design": true,
+        "needs_brainstorm": false,
+        "needs_analysis": true,
+        "task_type": "bugfix",
+        "plan_mode": "full",
+        "security_review_required": false,
+        "docs_impact": true,
+        "ui": true,
+        "confidence": {
+          "split": 65,
+          "design": 85,
+          "plan_mode": 80,
+          "security": 80,
+          "docs": 90,
+          "brainstorm": 90,
+          "analysis": 72,
+          "ui": 60
+        },
+        "body_hash": "da6e3ae5bca23d13da0158e62e740dab25158e24a1d416b33d52f17397691064",
+        "computed_at_phase": "handle",
+        "revision": 1
+      },
+      "local_analyze": null,
+      "recorded_at": "2026-11-30T10:24:53Z"
+    },
+    {
+      "id": "R-00178",
+      "issue_ref": 1704,
+      "trigger": "initial",
+      "route": {
+        "needs_split": false,
+        "needs_clarification": false,
+        "needs_research": false,
+        "needs_investigation": false,
+        "needs_design": false,
+        "needs_brainstorm": false,
+        "needs_analysis": false,
+        "task_type": "feature",
+        "plan_mode": "full",
+        "security_review_required": false,
+        "docs_impact": true,
+        "ui": false,
+        "confidence": {
+          "split": 90,
+          "design": 85,
+          "plan_mode": 78,
+          "security": 75,
+          "docs": 92,
+          "brainstorm": 95,
+          "analysis": 80,
+          "ui": 97
+        },
+        "body_hash": "d88a6c0a3f297defc35774a4c11164b69c88b43f2a113150fd41b2b2500d58a2",
+        "computed_at_phase": "handle",
+        "revision": 1
+      },
+      "created_at": "2026-11-30T13:11:17Z"
     }
   ]
 }

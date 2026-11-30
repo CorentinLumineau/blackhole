@@ -1,6 +1,6 @@
 {
   "issue": 1680,
-  "updated_at": "2026-11-29T14:44:14.341Z",
+  "updated_at": "2026-11-30T11:44:46.143Z",
   "entries": [
     {
       "route": "plan",
@@ -10,6 +10,16 @@
       "target_path": "documentation/plans/plan-status-dashboard-the-pending-count-drawing-is-empty-when-no-decision-is-parked-s.md",
       "staged_path": ".blackhole/staged/1680/plan-status-dashboard-the-pending-count-drawing-is-empty-when-no-decision-is-parked-s.md",
       "declared_at": "2026-11-29T14:44:14.000Z"
+    },
+    {
+      "route": "review",
+      "sub_mode": null,
+      "produced_by": "implementer",
+      "declared_at": "2026-11-30T11:44:46.000Z",
+      "staged_path": ".blackhole/staged/1680/review.md",
+      "target_path": "documentation/reviews/review-fix-status-dashboard-pending-count-draws-an-explicit-zero-state-1680.md",
+      "target_kind": "new_file",
+      "summary": "Review artifact for issue #1680 (CHANGES REQUESTED)"
     }
   ]
 }

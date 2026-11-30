@@ -1,0 +1,17 @@
+[
+  {
+    "id": "F-00333",
+    "vcode": "V-FIX-01",
+    "severity": "BLOCK",
+    "phase": "review",
+    "issue_ref": "763",
+    "pr_ref": "768",
+    "file": ".blackhole/plans/issue-763.md",
+    "line": 5,
+    "summary": "[turn 15, review_iteration 0] BLOCK — orchestrator-verified on three legs. (a) Plan frontmatter stamps task_type: bugfix at issue-763.md:5. (b) implementer.md:207-212 declares the Root-Cause Verification gate UNCONDITIONAL: 'No code path skips this when task_type: bugfix is present'. (c) PR #768's body carries only Summary/Changes/Deviation from plan/Reuse Check/Scout Check/Improvement Record/Test plan — no Root-Cause Decision Record heading, and grep for 'root.cause' returns nothing. BROADER THAN REVIEWER REPORTED: the same gate also requires a decision_records[] row with kind:'root-cause' in the return JSON; impl-763's return carried only kind:'reuse' and kind:'improvement'. Both legs of the gate were missed, not one. PR #768 must NOT merge until the Decision Record is produced in both places.",
+    "status": "open",
+    "deferred_to_issue": null,
+    "created_at": "2026-09-02T15:05:47.000Z",
+    "resolved_at": null
+  }
+]

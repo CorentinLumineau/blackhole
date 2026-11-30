@@ -1,6 +1,6 @@
 {
   "issue": 1397,
-  "updated_at": "2026-11-29T14:59:43.914Z",
+  "updated_at": "2026-11-30T10:30:43.388Z",
   "entries": [
     {
       "route": "plan",
@@ -10,6 +10,25 @@
       "target_path": "documentation/plans/plan-docs-lifecycle-no-owner-for-supersede-deprecate-archive-in-campaigns.md",
       "staged_path": ".blackhole/staged/1397/plan-docs-lifecycle-no-owner-for-supersede-deprecate-archive-in-campaigns.md",
       "declared_at": "2026-11-29T15:00:00Z"
+    },
+    {
+      "route": "design",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-11-30T09:00:00Z",
+      "staged_path": ".blackhole/staged/1397/ADR-068-docs-archive-owner-in-every-campaign.md",
+      "target_path": "documentation/decisions/ADR-068-docs-archive-owner-in-every-campaign.md",
+      "target_kind": "new_file",
+      "summary": "Docs archive owner in every campaign (ADR-068)"
+    },
+    {
+      "route": "design",
+      "sub_mode": null,
+      "produced_by": "planner",
+      "declared_at": "2026-11-30T09:00:01Z",
+      "staged_path": ".blackhole/staged/1397/decisions-index-row-adr-068.md",
+      "target_path": "documentation/decisions/INDEX.md",
+      "target_kind": "append_row"
     }
   ]
 }

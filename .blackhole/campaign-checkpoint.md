@@ -1,3 +1,9 @@
+# Turn 179 — run 2026-11-30, three repos (monorepo + mercure + blackhole), session 3c748732
+
+The live checkpoint of this multi-repo run is the monorepo one: `~/Documents/Git/perso/monorepo/.claude/worktrees/blackhole-campaign-1130/.blackhole/campaign-checkpoint.md` (turn 179). Owner stop: weekly 40%. In flight for blackhole: #1628 PR-B1 (branch `blackhole/issue-1628-b1`), #1680 fix PR #1685, #1688 route+plan (workflow wf_0d4fe7a2-740).
+
+---
+
 # Turn 169 — catchup 2026-11-24, blackhole worktree session (Pattern C main-chat orchestrator) — STOPPED by owner (drain)
 
 stopped_by: user

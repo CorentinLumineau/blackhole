@@ -444,6 +444,24 @@
       "refs": [
         1396
       ]
+    },
+    {
+      "date": "2026-11-30",
+      "text": "Launch gate 2026-11-30, three-repo run (monorepo + mercure + blackhole) from one main-chat orchestrator: scope all open issues per repo; stop the run when weekly usage reaches 40% (owner: 'tonight at 40%'), pushing everything first; 8 workers in total across the three repos (monorepo 4, mercure 2, blackhole 2, rebalanced by ready volume); merge as configured (monorepo and blackhole immediate, mercure leave-open); status pages on for all three (blackhole turned back on, mercure new page); kaizen off (no preference)."
+    },
+    {
+      "date": "2026-11-30",
+      "text": "Blackhole #1688 (route flags binding at dispatch): approve the concept, gate hardening first then a canonical workflow, in five slices plus one short ADR? → Approve",
+      "refs": [
+        1688
+      ]
+    },
+    {
+      "date": "2026-11-30",
+      "text": "#1688 plan questions answered by the owner. Q1: a concept approval is recorded as a campaign-record.ts resolve answer on a parked decision with gate concept-approval, plus an additive concept_approval {issue, body_hash} field on the owner-decisions row; no separate action. Q2: an approval is invalidated by a change of the issue body hash only. Q3: one approval per issue and body hash covers both the brainstorm and the design flag.",
+      "refs": [
+        1688
+      ]
     }
   ]
 }

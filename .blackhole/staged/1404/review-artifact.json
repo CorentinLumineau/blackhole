@@ -1,0 +1,8 @@
+{
+  "targetPath": "documentation/reviews/review-feat-docs-own-the-doc-status-vocabulary-and-plan-closure-in-carry-1404.md",
+  "slug": "feat-docs-own-the-doc-status-vocabulary-and-plan-closure-in-carry-1404",
+  "markdown": "---\ntype: review\nsummary: \"Review artifact for issue #1404 (LGTM)\"\nstatus: current\nreview_trigger: \"on file change\"\ncreated: 2026-11-30\nlast_updated: 2026-11-30\nissue: 1404\n---\n\n# Review: `blackhole/issue-1404` (abd5cfa)\n\n**Verdict: LGTM** — 0 BLOCK, 1 WARN at merge-readiness.\n\nDiff: PR #1700, branch `blackhole/issue-1404`.\n\n## Quality gates — campaign review aggregate\n\n| Gate | Result |\n|---|---|\n| Findings ledger | 2 BLOCK/WARN row(s) for issue #1404 |\n\n## Findings\n\n| # | file:line | V-code | Severity | Finding |\n|---|---|---|---|---|\n| 1 | `scripts/pr-lint.sh:35` | V-GIT-01 | **WARN** | CI pr-lint fails with \"V-GIT-01: closing issue(s) #1404 lack the 'ready' label\". Issue #1404 carries only pareto:P3 and kind/refactor. The PR has valid Closes #1404 linkage, so the code is fine. The gate needs the orchestrator or owner to apply `ready` to #1404 and re-run pr-lint before merge. I did not touch labels. |\n| 2 | `scripts/lib/doc-status-vocabulary.ts:5` | V-DOC-01 | **INFO** | Exported symbols LIFECYCLE_STATUSES and isAdrPath have no docstring. The module is an internal script lib, so this is advisory only and not a merge blocker. |\n",
+  "indexRow": "| reviews/review-feat-docs-own-the-doc-status-vocabulary-and-plan-closure-in-carry-1404.md | Review artifact for issue #1404 (LGTM) | review | current | on file change |",
+  "verdict": "LGTM",
+  "findingsCount": 2
+}

@@ -1,6 +1,6 @@
 {
   "issue": 1404,
-  "updated_at": "2026-11-29T14:59:59.758Z",
+  "updated_at": "2026-11-30T11:45:43.743Z",
   "entries": [
     {
       "route": "plan",
@@ -10,6 +10,43 @@
       "target_path": "documentation/plans/plan-docs-lifecycle-status-vocabularies-diverge-and-lifecycle-states-are-never-transi.md",
       "staged_path": ".blackhole/staged/1404/plan-docs-lifecycle-status-vocabularies-diverge-and-lifecycle-states-are-never-transi.md",
       "declared_at": "2026-11-29T15:10:00Z"
+    },
+    {
+      "route": "design",
+      "produced_by": "planner",
+      "sub_mode": null,
+      "target_kind": "new_file",
+      "target_path": "documentation/decisions/ADR-075-doc-status-lifecycle-owned-by-blackhole.md",
+      "staged_path": ".blackhole/staged/1404/ADR-075-doc-status-lifecycle-owned-by-blackhole.md",
+      "declared_at": "2026-11-30T10:00:00Z"
+    },
+    {
+      "route": "design",
+      "produced_by": "planner",
+      "sub_mode": null,
+      "target_kind": "append_row",
+      "target_path": "documentation/decisions/INDEX.md",
+      "staged_path": ".blackhole/staged/1404/decisions-index-row.md",
+      "declared_at": "2026-11-30T10:00:00Z"
+    },
+    {
+      "route": "analyze",
+      "produced_by": "planner",
+      "sub_mode": "analyze",
+      "target_kind": "new_file",
+      "target_path": "documentation/audits/analysis-issue-1404.md",
+      "staged_path": ".blackhole/staged/1404/analysis-issue-1404.md",
+      "declared_at": "2026-11-30T10:00:00Z",
+      "summary": "Pre-plan analysis for issue 1404: measures status values across the monorepo and blackhole doc trees, maps every status writer and the carry, doc-health and post-merge seams a lifecycle owner can attach to, and records the owner archived-in-place answer"
+    },
+    {
+      "route": "review",
+      "sub_mode": null,
+      "produced_by": "implementer",
+      "declared_at": "2026-11-30T12:46:00.000Z",
+      "staged_path": ".blackhole/staged/1404/review.md",
+      "target_path": "documentation/reviews/review-feat-docs-own-the-doc-status-vocabulary-and-plan-closure-in-carry-1404.md",
+      "target_kind": "new_file"
     }
   ]
 }
