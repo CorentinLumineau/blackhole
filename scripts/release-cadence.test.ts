@@ -5,6 +5,7 @@ import {
   CADENCE_THRESHOLD,
   CLAUDE_CODE_PACKAGE,
   NOTES_MODEL_ALIAS,
+  commitVerified,
   cutRelease,
   dryRunStatus,
   parseCadenceArgs,
@@ -649,6 +650,54 @@ describe('verifyFreshness (ADR-063 M2)', () => {
     const cli = fs.readFileSync(CLI_SRC, 'utf-8');
     const lib = fs.readFileSync(LIB_SRC, 'utf-8');
     expect(cli + lib).not.toMatch(new RegExp(['verifyWorkflow', 'Succeeded'].join('')));
+  });
+});
+
+describe('commitVerified (ADR-063 M2)', () => {
+  const run = (conclusion: string | null, headSha: string, status = 'completed') => ({ status, conclusion, headSha });
+  const quiet = () => undefined;
+
+  test.each([
+    ['newest green run and the commit is its ancestor', [run('success', 'green')], true, true],
+    ['newest green run but the commit is not its ancestor', [run('success', 'green')], false, false],
+    ['newest run is red', [run('failure', 'red'), run('success', 'green')], true, false],
+    ['no runs', [], true, false],
+  ])('%s -> %p', (_name, runs, ancestor, expected) => {
+    expect(commitVerified(() => runs, () => ancestor, 'commit', quiet)).toBe(expected);
+  });
+
+  test('asks whether the commit is an ancestor of the green run, in that argument order', () => {
+    const calls: Array<[string, string]> = [];
+    commitVerified(
+      () => [run('success', 'green')],
+      (commit, greenSha) => {
+        calls.push([commit, greenSha]);
+        return true;
+      },
+      'commit',
+      quiet,
+    );
+    expect(calls).toEqual([['commit', 'green']]);
+  });
+
+  test('a listing that throws fails closed and logs why', () => {
+    const lines: string[] = [];
+    const ok = commitVerified(
+      () => {
+        throw new Error('gh: HTTP 502');
+      },
+      () => true,
+      'commit',
+      (m) => lines.push(m),
+    );
+    expect(ok).toBe(false);
+    expect(lines.join('\n')).toContain('HTTP 502');
+  });
+
+  test('an unverified commit logs the reason', () => {
+    const lines: string[] = [];
+    expect(commitVerified(() => [run('failure', 'red')], () => true, 'commit', (m) => lines.push(m))).toBe(false);
+    expect(lines.join('\n')).toContain('concluded failure');
   });
 });
 

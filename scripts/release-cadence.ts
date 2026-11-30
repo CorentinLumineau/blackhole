@@ -243,14 +243,35 @@ function defaultVerifyFresh(sha: string, git: (cmd: string) => string, env: Node
   );
 }
 
-/** ADR-063 M2: a commit is verified when it is an ancestor of the newest green Verify run V. Fails closed. */
-function defaultCommitVerified(sha: string, git: (cmd: string) => string, env: NodeJS.ProcessEnv): boolean {
+/** ADR-063 M2: a commit is verified when it is an ancestor of the newest green Verify run. Fails closed. */
+export function commitVerified(
+  listRuns: () => VerifyRun[],
+  isAncestorOf: (commitSha: string, greenSha: string) => boolean,
+  sha: string,
+  log: (msg: string) => void,
+): boolean {
   try {
-    const green = evaluateFreshness(listVerifyRuns(git, env), () => true);
-    return green.ok && green.sha !== null && isAncestor(root, sha, green.sha);
-  } catch {
+    const green = evaluateFreshness(listRuns(), () => true);
+    if (!green.ok || green.sha === null) {
+      log(`Commit ${sha} not verified: ${green.reason}`);
+      return false;
+    }
+    const covered = isAncestorOf(sha, green.sha);
+    if (!covered) log(`Commit ${sha} not verified: not an ancestor of green run ${green.sha}`);
+    return covered;
+  } catch (err) {
+    log(`Commit ${sha} verification could not be determined: ${err instanceof Error ? err.message : String(err)}`);
     return false;
   }
+}
+
+function defaultCommitVerified(sha: string, git: (cmd: string) => string, env: NodeJS.ProcessEnv): boolean {
+  return commitVerified(
+    () => listVerifyRuns(git, env),
+    (commitSha, greenSha) => isAncestor(root, commitSha, greenSha),
+    sha,
+    (msg) => console.log(msg),
+  );
 }
 
 function defaultSpawnClaude(args: string[], input: string, env: NodeJS.ProcessEnv, cwd: string): ClaudeSpawnResult {
