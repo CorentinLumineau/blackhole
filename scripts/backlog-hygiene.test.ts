@@ -1,0 +1,298 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import type { ForgeAdapter, ForgeIssue, ForgePr, ReleaseResult } from './lib/forge-adapter/types.ts';
+import type { DetectResult } from './lib/peer-campaigns.ts';
+import { formatReportLine, runClose, runDetect, runHygiene } from './backlog-hygiene.ts';
+
+const NOW = Date.parse('2026-12-01T12:00:00Z');
+const STALE = '2026-11-29T00:00:00Z';
+
+const makeIssue = (number: number, extra: Partial<ForgeIssue> = {}): ForgeIssue => ({
+  number,
+  title: `feat: issue ${number}`,
+  body: '',
+  labels: [],
+  milestone: null,
+  state: 'OPEN',
+  updatedAt: STALE,
+  ...extra,
+});
+
+const makePr = (number: number, extra: Partial<ForgePr> = {}): ForgePr => ({
+  number,
+  title: `PR ${number}`,
+  body: '',
+  headRefName: `feat/pr-${number}`,
+  state: 'OPEN',
+  mergedAt: null,
+  ...extra,
+});
+
+const soloPeers: DetectResult = {
+  verdict: 'solo',
+  reach: 'clone',
+  unreadable: 0,
+  unreadable_files: [],
+  peers: [],
+};
+
+function makeFakeForge(opts: {
+  issues?: ForgeIssue[];
+  prs?: ForgePr[];
+  failOn?: { release?: number; labelAdd?: number; issueClose?: number };
+} = {}) {
+  const writes: Array<{ op: string; args: unknown[] }> = [];
+  const adapter: ForgeAdapter = {
+    forge: 'github',
+    repo: 'owner/repo',
+    authStatus: async () => ({ ok: true, forge: 'github', host: 'github.com' }),
+    issueList: async (filter) => {
+      const all = opts.issues ?? [];
+      if (filter?.state === 'closed') return all.filter((i) => i.state === 'CLOSED');
+      if (filter?.state === 'open') return all.filter((i) => i.state === 'OPEN');
+      return all;
+    },
+    issueCreate: async () => {
+      throw new Error('not expected');
+    },
+    issueEdit: async (...args) => void writes.push({ op: 'issueEdit', args }),
+    issueClose: async (...args) => {
+      if (opts.failOn?.issueClose === args[0]) throw new Error('close failed');
+      writes.push({ op: 'issueClose', args });
+    },
+    issueComment: async (...args) => void writes.push({ op: 'issueComment', args }),
+    prList: async (filter) => {
+      const all = opts.prs ?? [];
+      if (filter?.state === 'open') return all.filter((p) => p.state === 'OPEN');
+      return all;
+    },
+    prView: async (n) => {
+      const found = (opts.prs ?? []).find((p) => p.number === n);
+      if (!found) throw new Error(`PR #${n} not found`);
+      return found;
+    },
+    prCreate: async () => {
+      throw new Error('not expected');
+    },
+    prComment: async (...args) => void writes.push({ op: 'prComment', args }),
+    labelAdd: async (entity, labels) => {
+      if (opts.failOn?.labelAdd === entity.number) throw new Error('labelAdd failed');
+      writes.push({ op: 'labelAdd', args: [entity, labels] });
+    },
+    labelRemove: async (...args) => void writes.push({ op: 'labelRemove', args }),
+    prChecks: async () => [],
+    prFiles: async () => [],
+    prChangeBase: async () => ({ ok: true, base: 'main' }),
+    prUpdateBranch: async () => ({ verdict: 'UPDATED' }),
+    getDependencies: async () => ({ native: false, blockedBy: [] }),
+    setDependencies: async () => ({ native: false, blockedBy: [] }),
+    claim: async () => ({ verdict: 'CLAIMED' }),
+    release: async (issue, lane): Promise<ReleaseResult> => {
+      if (opts.failOn?.release === issue) throw new Error('release failed');
+      writes.push({ op: 'release', args: [issue, lane] });
+      return { verdict: 'RELEASED' };
+    },
+    viewerLogin: async () => 'blackhole-bot',
+  };
+  return { adapter, writes };
+}
+
+let dir: string;
+beforeEach(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'backlog-hygiene-cli-'));
+  fs.writeFileSync(
+    path.join(dir, 'config.json'),
+    JSON.stringify({
+      repo: 'owner/repo',
+      forge: 'github',
+      issue_labels: { apps: { 'app:web': ['apps/web/**'] } },
+    }),
+  );
+  fs.writeFileSync(path.join(dir, 'queue.json'), JSON.stringify({ issues: {} }));
+});
+afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+describe('scripts/backlog-hygiene.ts', () => {
+  test('--dry-run calls zero write methods and prints every action it would take', async () => {
+    const fake = makeFakeForge({
+      issues: [
+        makeIssue(1, {
+          title: 'feat: add button',
+          body: 'See `apps/web/btn.tsx`',
+          labels: [{ name: 'in-progress:claude' }],
+        }),
+      ],
+    });
+    const result = await runHygiene(dir, {
+      adapter: fake.adapter,
+      now: NOW,
+      dryRun: true,
+      peers: soloPeers,
+    });
+    expect(fake.writes).toEqual([]);
+    expect(result.actions.some((a) => a.includes('would release #1'))).toBe(true);
+    expect(result.actions.some((a) => a.includes('would label #1'))).toBe(true);
+    expect(result.reportLine).toMatch(/^Backlog hygiene: released 1, closed 0, relabelled 1/);
+  });
+
+  test('real run releases stale claim via adapter.release, posts backlog-release comment, and adds category labels', async () => {
+    const fake = makeFakeForge({
+      issues: [
+        makeIssue(1, {
+          title: 'feat: add button',
+          body: 'See `apps/web/btn.tsx`',
+          labels: [{ name: 'in-progress:claude' }],
+        }),
+        makeIssue(2, { title: 'Unprefixed title' }),
+      ],
+    });
+    const result = await runHygiene(dir, {
+      adapter: fake.adapter,
+      now: NOW,
+      peers: soloPeers,
+    });
+    expect(fake.writes.filter((w) => w.op === 'labelRemove')).toEqual([]);
+    expect(fake.writes).toContainEqual({ op: 'release', args: [1, 'claude'] });
+    const comment = fake.writes.find((w) => w.op === 'issueComment');
+    expect(comment?.args[0]).toBe(1);
+    expect(String(comment?.args[1])).toContain('<!-- blackhole:backlog-release -->');
+    expect(fake.writes).toContainEqual({
+      op: 'labelAdd',
+      args: [{ type: 'issue', number: 1 }, ['kind/feature', 'app:web']],
+    });
+    expect(result.reportLine).toMatch(/^Backlog hygiene: released 1, closed 0, relabelled 1, held 0, unresolved 1/);
+  });
+
+  test('run aborts stale-claim release fail-closed when peers are unreadable', async () => {
+    const fake = makeFakeForge({
+      issues: [makeIssue(1, { title: 'feat: thing', labels: [{ name: 'in-progress:claude' }] })],
+    });
+    const result = await runHygiene(dir, {
+      adapter: fake.adapter,
+      now: NOW,
+      peers: { verdict: 'unknown', reach: 'clone', unreadable: 1, unreadable_files: ['x.json'], peers: [] },
+    });
+    expect(fake.writes.filter((w) => w.op === 'release')).toEqual([]);
+    expect(result.reportLine).toContain('held: peers unreadable');
+  });
+
+  test('detect returns claims, candidates, and labels JSON without writing', async () => {
+    const fake = makeFakeForge({
+      issues: [
+        makeIssue(1, { title: 'feat: item', labels: [{ name: 'in-progress:claude' }] }),
+      ],
+      prs: [makePr(90, { state: 'MERGED', body: 'Refs #1', mergedAt: STALE })],
+    });
+    const detected = await runDetect(dir, { adapter: fake.adapter, now: NOW, peers: soloPeers });
+    expect(fake.writes).toEqual([]);
+    expect(detected.claims).toEqual([{ issue: 1, lane: 'claude', label: 'in-progress:claude' }]);
+    expect(detected.candidates).toHaveLength(1);
+    expect(detected.candidates[0]!.mergedPrs).toEqual([{ number: 90, title: 'PR 90' }]);
+    expect(detected.labels).toEqual([{ number: 1, add: ['kind/feature'], unresolved: ['app'] }]);
+  });
+
+  test('close posts evidence comment with <!-- blackhole:backlog-close --> then calls issueClose; rejects invalid proposals', async () => {
+    const proposalsFile = path.join(dir, 'proposals.json');
+    fs.writeFileSync(
+      proposalsFile,
+      JSON.stringify([
+        {
+          number: 1,
+          verdict: 'done',
+          evidence: {
+            pr: 90,
+            covered: [{ item: 'Add item', file_line: 'src/item.ts:5' }],
+            note: 'Shipped in #90',
+          },
+          refutations: [
+            { attempt: 'Checked git log for revert', result: 'failed' },
+            { attempt: 'Checked open follow-up issues', result: 'failed' },
+          ],
+        },
+        {
+          number: 2,
+          verdict: 'done',
+          evidence: { pr: 90, covered: [{ item: 'x', file_line: 'src/x.ts:1' }], note: 'bad' },
+          refutations: [{ attempt: 'only one', result: 'failed' }],
+        },
+      ]),
+    );
+
+    const fake = makeFakeForge({
+      issues: [makeIssue(1), makeIssue(2)],
+      prs: [makePr(90, { state: 'MERGED', mergedAt: STALE })],
+    });
+
+    const result = await runClose(dir, proposalsFile, { adapter: fake.adapter, peers: soloPeers });
+    expect(fake.writes).toHaveLength(2);
+    expect(fake.writes[0]!.op).toBe('issueComment');
+    expect(String(fake.writes[0]!.args[1])).toContain('<!-- blackhole:backlog-close -->');
+    expect(String(fake.writes[0]!.args[1])).toContain('src/item.ts:5');
+    expect(fake.writes[1]).toEqual({ op: 'issueClose', args: [1, 'completed'] });
+    expect(result.actions.some((a) => a.includes('rejected #2'))).toBe(true);
+    expect(result.reportLine).toMatch(/^Backlog hygiene: released 0, closed 1, relabelled 0/);
+  });
+
+  test('forge error on one issue lands in failed and the pass continues', async () => {
+    const fake = makeFakeForge({
+      issues: [
+        makeIssue(1, { title: 'feat: one', labels: [{ name: 'in-progress:claude' }] }),
+        makeIssue(2, { title: 'feat: two', labels: [{ name: 'in-progress:claude' }] }),
+      ],
+      failOn: { release: 1, labelAdd: 1 },
+    });
+    const result = await runHygiene(dir, {
+      adapter: fake.adapter,
+      now: NOW,
+      peers: soloPeers,
+    });
+    expect(result.failedCount).toBe(2);
+    expect(fake.writes).toContainEqual({ op: 'release', args: [2, 'claude'] });
+    expect(fake.writes).toContainEqual({
+      op: 'labelAdd',
+      args: [{ type: 'issue', number: 2 }, ['kind/feature']],
+    });
+    expect(result.reportLine).toMatch(/^Backlog hygiene: released 1, closed 0, relabelled 1/);
+  });
+
+  test('CLI exits 2 on unknown flags, unknown command, or close missing --proposals-file, and prints report line on last stdout line', () => {
+    const runCli = (...args: string[]) =>
+      Bun.spawnSync(['bun', path.join(import.meta.dir, 'backlog-hygiene.ts'), ...args], {
+        stderr: 'pipe',
+        stdout: 'pipe',
+      });
+
+    for (const args of [['run', '--bogus'], ['unknown'], ['close', '--campaign-dir', dir]]) {
+      const r = runCli(...args);
+      expect(r.exitCode).toBe(2);
+      expect(r.stderr.toString()).toContain('Usage:');
+    }
+
+    // Dry-run via CLI subprocess with gh stub on PATH
+    const bin = path.join(dir, 'bin');
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, 'gh'), '#!/bin/sh\necho "[]"\n', { mode: 0o755 });
+    const ok = Bun.spawnSync(
+      ['bun', path.join(import.meta.dir, 'backlog-hygiene.ts'), 'run', '--dry-run', '--campaign-dir', dir],
+      { stderr: 'pipe', stdout: 'pipe', env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ''}` } },
+    );
+    expect(ok.exitCode).toBe(0);
+    const lines = ok.stdout.toString().trim().split('\n');
+    expect(lines[lines.length - 1]).toMatch(/^Backlog hygiene: released \d+, closed \d+, relabelled \d+/);
+  });
+
+  test('formatReportLine formats counts and optional notes cleanly', () => {
+    expect(
+      formatReportLine({
+        released: 2,
+        closed: 1,
+        relabelled: 3,
+        held: 1,
+        unresolved: 4,
+        appPassSkipped: true,
+      }),
+    ).toBe('Backlog hygiene: released 2, closed 1, relabelled 3, held 1, unresolved 4; app labels skipped: issue_labels.apps unset');
+  });
+});

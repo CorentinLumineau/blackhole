@@ -232,6 +232,16 @@ describe('GitHubForgeAdapter (REST)', () => {
     expect(calls[0]).toEqual({ method: 'PATCH', endpoint: 'repos/owner/repo/issues/3', body: { body: 'new' } });
   });
 
+  test('issueClose patches state=closed and maps duplicate to not_planned', async () => {
+    mockApi(() => ({ stdout: issueRow(3, { state: 'closed' }) }));
+    await adapter.issueClose(3, 'completed');
+    await adapter.issueClose(4, 'duplicate');
+    expect(calls).toEqual([
+      { method: 'PATCH', endpoint: 'repos/owner/repo/issues/3', body: { state: 'closed', state_reason: 'completed' } },
+      { method: 'PATCH', endpoint: 'repos/owner/repo/issues/4', body: { state: 'closed', state_reason: 'not_planned' } },
+    ]);
+  });
+
   test('issueComment and prComment both post to the issue comments endpoint', async () => {
     mockApi(() => ({ stdout: { id: 1 } }));
     await adapter.issueComment(3, 'hi');

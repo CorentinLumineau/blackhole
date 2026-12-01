@@ -456,4 +456,17 @@ describe('GitLabForgeAdapter claim and release', () => {
     expect(withFields).toMatchObject({ assignees: ['me'], updatedAt: 'U' });
     expect(without).not.toHaveProperty('updatedAt');
   });
+
+  test('issueClose runs glab issue close and tolerates an already-closed issue', async () => {
+    const runGlabSpy = spyOn(glabCli, 'runGlab')
+      .mockReturnValueOnce({ status: 0, stdout: '', stderr: '', error: null })
+      .mockReturnValueOnce({ status: 1, stdout: '', stderr: 'Issue #4 is already closed', error: null });
+    try {
+      await adapter.issueClose(4, 'completed');
+      await adapter.issueClose(4, 'not_planned');
+      expect(runGlabSpy).toHaveBeenCalledWith(['issue', 'close', '4', '--repo', 'group/project']);
+    } finally {
+      runGlabSpy.mockRestore();
+    }
+  });
 });

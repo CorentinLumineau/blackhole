@@ -620,6 +620,12 @@ describe('GiteaForgeAdapter claim and release', () => {
     expect(await adapter.viewerLogin()).toBe('me');
     expect(apiCalls).toEqual([{ method: 'GET', endpoint: 'user', body: undefined }]);
   });
+
+  test('issueClose PATCHes state=closed through gt api', async () => {
+    mock$(() => row({ state: 'closed' }));
+    await adapter.issueClose(7, 'completed');
+    expect(apiCalls).toEqual([{ method: 'PATCH', endpoint: 'repos/owner/repo/issues/7', body: { state: 'closed' } }]);
+  });
 });
 
 describe('createForgeAdapter gitea', () => {
