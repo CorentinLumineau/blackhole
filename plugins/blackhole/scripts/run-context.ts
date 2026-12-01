@@ -12,6 +12,7 @@ import { mercureCompanion, mercureDriftWarning, readInstalledMercure } from './l
 import { projectIdentity } from './project-identity.ts';
 import { keepAwakeStatus, systemHoldDeps } from './lib/campaign-status/keep-awake.ts';
 import { USAGE_HISTORY_FILE } from './lib/usage-history.ts';
+import { probeStackApi } from './lib/native-stack.ts';
 import {
   AGENT_TOOLS,
   detectRunContext,
@@ -116,12 +117,17 @@ const main = () => {
   const mercureWarning = mercureDriftWarning(mercure);
   const keepAwake = keepAwakeStatus(campaignDir, route.state_store, systemHoldDeps.identify);
   const retiredSleepMode = retiredSleepModeWarning(config.config);
+  const stackApi = probeStackApi({
+    repo: typeof config.config.repo === 'string' ? config.config.repo : null,
+    forge: typeof config.config.forge === 'string' ? config.config.forge : 'github',
+    forgeChannel: route.forge_channel,
+  });
 
   if (flags['no-write'] !== true) {
     fs.mkdirSync(campaignDir, { recursive: true });
     const target = path.join(campaignDir, 'run-context.json');
     const tmp = `${target}.tmp`;
-    const record = { refreshed_at: new Date().toISOString(), context, route, usage, keep_awake: keepAwake, plugin: { running: pluginCheck.running, newest: pluginCheck.newest, behind: pluginCheck.behind }, companions: { mercure } };
+    const record = { refreshed_at: new Date().toISOString(), context, route, usage, stack_api: stackApi, keep_awake: keepAwake, plugin: { running: pluginCheck.running, newest: pluginCheck.newest, behind: pluginCheck.behind }, companions: { mercure } };
     fs.writeFileSync(tmp, `${JSON.stringify(record, null, 2)}\n`);
     fs.renameSync(tmp, target);
   }
@@ -136,6 +142,7 @@ const main = () => {
       ? `  usage ${usage.source} (${usage.windows.join(', ')})`
       : `  usage unavailable: ${usage.reason ?? 'no current window'}`,
   );
+  console.log(`  stack-api ${stackApi.status}${stackApi.reason ? ` (${stackApi.reason})` : ''}`);
   if (keepAwake.held) console.log(`  keep-awake: held by ${keepAwake.tool} (pid ${keepAwake.pid})`);
   if (retiredSleepMode) console.log(`  warn: ${retiredSleepMode}`);
   if (budget.unreadable) console.log('  warn: config.json unreadable, usage_budget treated as disabled');
