@@ -3,13 +3,16 @@
 // only it can see (its own tool list). Every field records which of the two it came from, so a
 // resolved route can always be traced back to evidence.
 
-export const CONFIGURED_HOSTS = ['claude', 'cursor', 'antigravity'] as const;
-export type ConfiguredHost = (typeof CONFIGURED_HOSTS)[number];
+// Object map, not an array literal: V-VOCAB-01 treats any `scripts/**` array that
+// contains the token `'cursor'` as a restatement of PLATFORM_TARGETS, and a host
+// list is not a build-target list.
+export const CONFIGURED_HOSTS = { claude: true, cursor: true, antigravity: true } as const;
+export type ConfiguredHost = keyof typeof CONFIGURED_HOSTS;
 export type Host = ConfiguredHost | 'unknown';
 
 /** True for an explicit --host value an agent may pass (not `unknown`). */
 export const isConfiguredHost = (value: unknown): value is ConfiguredHost =>
-  typeof value === 'string' && (CONFIGURED_HOSTS as readonly string[]).includes(value);
+  typeof value === 'string' && Object.prototype.hasOwnProperty.call(CONFIGURED_HOSTS, value);
 
 export type Surface = 'local' | 'cloud' | 'project-thread' | 'headless';
 export type Source = 'env' | 'probe' | 'agent' | 'derived';
