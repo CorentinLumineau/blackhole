@@ -160,6 +160,10 @@ const antigravityProvider = (runner: AgyUsageRunner): Provider => ({
     } catch (error) {
       return fail(`antigravity: agy /usage failed: ${error instanceof Error ? error.message : String(error)}`);
     }
+    if (result.errorCode === 'ENOENT') {
+      const hint = result.stderr.trim() || 'agy CLI not found on PATH; set AGY_BIN or pass --usage-file <path>';
+      return fail(`antigravity: ${hint}`);
+    }
     if (!result.ok && !result.stdout.trim() && !result.stderr.trim()) {
       const hint = result.code === -1 ? 'agy is not installed or failed to start' : `agy -p /usage exited ${result.code}`;
       return fail(`antigravity: ${hint}`);

@@ -25,7 +25,10 @@ Set `catchup.lane` per account before a second account runs on the same repo (th
 2. **Read usage.** `bun run scripts/usage.ts` prints one normalized reading. On a host with only an app
    usage tool (no statusline cache), write that tool's output to a file as is (the raw desktop `get_usage` payload is accepted) and pass it to `usage` and
    `pace-floor` as `--usage <file>`, and to the gate as `--usage-file <file>` (the gate's own
-   `--usage` takes inline JSON).
+   `--usage` takes inline JSON). On Antigravity, `usage.ts` runs `agy -p /usage --output-format json`
+   (`AGY_BIN` overrides the binary path); in ACP / T3 Code sessions where `agy` is absent from `PATH`,
+   `agy-usage.ts` fails closed with an explicit not-found reason — supply `--usage <file>` / `--usage-file <file>`
+   from an external probe or run from a host where `agy` is installed.
 3. **Compute the floor.** `bun run scripts/pace-floor.ts [--usage <file>]` prints `status`, `floor_pct`,
    `elapsed_h`, `target_pct` and `shortfall_pct`. `unreadable` or `no-weekly` means log the reason and
    exit. A `floor_pct` of 0 (the instant the week starts) is a valid floor: pass it to the gate, which
