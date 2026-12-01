@@ -7,6 +7,7 @@ import { buildDocIndexRows, diffDocIndexRows, FOREIGN_INDEX_NOTE, isArchivedDocP
 import { DOC_HEALTH_THRESHOLDS } from '../lib/build/facts.ts';
 import { findAdrsMissingIndexRow } from '../lib/adr-index-presence.ts';
 import { nonEnumStatusDetail } from '../lib/doc-status-vocabulary.ts';
+import { lifecycleSweepAdvisoryDetails } from '../lib/doc-lifecycle-sweep.ts';
 import { malformedTriggerDetail } from '../lib/review-trigger-grammar.ts';
 import { root, type CheckResult } from './check-utils.ts';
 
@@ -82,8 +83,7 @@ export const parseRootIndexRows = parseIndexTableRows;
 // Issue #728 (V-INT-02): `RootIndexRow`/`appendIndexRowIfAbsent` moved to check-common.ts (this
 // module can't be imported by companion-file-sync.ts, a lib/ module) — re-exported so this
 // module's public surface is unchanged.
-export { appendIndexRowIfAbsent } from '../lib/check-common.ts';
-export type { RootIndexRow } from '../lib/check-common.ts';
+export { appendIndexRowIfAbsent, type RootIndexRow } from '../lib/check-common.ts';
 
 // Issue #832 (ADR-031 Phase 2): V-DOCHEALTH-01/02/04 all consume one shared diff
 // (`diffDocIndexRows`, doc-index-generate.ts) between the committed INDEX.md rows and the
@@ -141,7 +141,7 @@ export const findStaleDeprecatedDocs = (
     .filter((f) => f.status === 'deprecated' && !Number.isNaN(f.updatedAt) && (now.getTime() - f.updatedAt) / 86_400_000 > windowDays)
     .map((f) => f.relPath);
 
-export const evaluateDocTreeHealth = (docsDir: string, rule?: ArchiveRule): CheckResult => {
+export const evaluateDocTreeHealth = (docsDir: string, queueJsonPath?: string, rule?: ArchiveRule): CheckResult => {
   const files = collectDocFiles(docsDir);
   const details: string[] = [];
 
@@ -163,9 +163,7 @@ export const evaluateDocTreeHealth = (docsDir: string, rule?: ArchiveRule): Chec
   const noRow = findAdrsMissingIndexRow(docsDir);
   if (noRow.length) details.push(`ADR files with no decisions/INDEX.md row: ${noRow.join(', ')}`);
 
-  if (isTreeSizeAdvisoryExceeded(files.length, DOC_HEALTH_THRESHOLDS.treeSizeAdvisory)) {
-    details.push(`tree file count ${files.length} exceeds ${DOC_HEALTH_THRESHOLDS.treeSizeAdvisory}`);
-  }
+  if (isTreeSizeAdvisoryExceeded(files.length, DOC_HEALTH_THRESHOLDS.treeSizeAdvisory)) details.push(`tree file count ${files.length} exceeds ${DOC_HEALTH_THRESHOLDS.treeSizeAdvisory}`);
 
   const docs = files.map((f) => ({ relPath: f.relPath, fm: parseFrontmatterFields(parseMdFrontmatter(f.content).frontmatter) }));
   const stale = findStaleDeprecatedDocs(
@@ -178,6 +176,7 @@ export const evaluateDocTreeHealth = (docsDir: string, rule?: ArchiveRule): Chec
 
   const live = docs.filter((d) => !isIndexFile(d.relPath) && !isArchivedDocPath(d.relPath, rule));
   for (const detail of [malformedTriggerDetail(live), nonEnumStatusDetail(live)]) if (detail) details.push(detail);
+  if (queueJsonPath && fs.existsSync(queueJsonPath)) details.push(...lifecycleSweepAdvisoryDetails(docsDir, queueJsonPath));
 
   return details.length ? { id: 'V-DOCHEALTH-03', ok: true, detail: details.join('; ') } : { id: 'V-DOCHEALTH-03', ok: true };
 };
@@ -203,7 +202,7 @@ const checkFrontmatterPresence = (): CheckResult => evaluateFrontmatterPresence(
 const checkCanonicalNaming = (): CheckResult => evaluateCanonicalNaming(DOCS_DIR);
 const checkIndexDangling = (): CheckResult => evaluateIndexDangling(DOCS_DIR, CONTRACT.archive);
 const checkOrphanFiles = (): CheckResult => evaluateOrphanFiles(DOCS_DIR, CONTRACT.archive);
-const checkDocTreeHealth = (): CheckResult => evaluateDocTreeHealth(DOCS_DIR, CONTRACT.archive);
+const checkDocTreeHealth = (): CheckResult => evaluateDocTreeHealth(DOCS_DIR, undefined, CONTRACT.archive);
 const checkStaleIndexContent = (): CheckResult => evaluateStaleIndexContent(DOCS_DIR, CONTRACT.archive);
 
 // ADR-007 T5/R2': domain entrypoint — see adr-status.check.ts's runChecks doc comment for the

@@ -25,6 +25,15 @@ const withFixtureDir = (fn: (dir: string) => void): void => {
   }
 };
 
+const withFixtureDirAsync = async (fn: (dir: string) => Promise<void>): Promise<void> => {
+  const dir = makeTempDir('doc-health-signal');
+  try {
+    await fn(dir);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+};
+
 const write = (dir: string, relPath: string, content: string): void => {
   const abs = path.join(dir, relPath);
   fs.mkdirSync(path.dirname(abs), { recursive: true });
@@ -47,6 +56,7 @@ describe('computeDocHealthSignal', () => {
         doc_debt: 'no',
         detail: null,
         decision_log_silent_prs: 0,
+        lifecycle_debt: 0,
       });
     });
   });
@@ -112,6 +122,28 @@ describe('computeDocHealthSignal', () => {
     });
   });
 
+  test('lifecycle_debt counts non-enum, stale current/draft, and archived open docs via sweepDocLifecycle', () => {
+    withFixtureDir((dir) => {
+      write(dir, 'plans/stale.md', FM({ type: 'plan', status: 'draft', issue: '10' }));
+      write(dir, 'plans/reopened.md', FM({ type: 'plan', status: 'archived', issue: '11' }));
+      const queueJsonPath = path.join(dir, 'fixture-queue.json');
+      fs.writeFileSync(
+        queueJsonPath,
+        JSON.stringify({
+          issues: {
+            '10': { status: 'merged' },
+            '11': { status: 'ready' },
+          },
+        }),
+      );
+      const signal = computeDocHealthSignal(dir, new Date('2026-08-11T00:00:00.000Z'), queueJsonPath);
+      expect(signal.lifecycle_debt).toBe(2);
+      expect(signal.doc_debt).toBe('yes');
+      expect(signal.detail).toContain('plans/stale.md');
+      expect(signal.detail).toContain('plans/reopened.md');
+    });
+  });
+
   test('a docs directory that does not exist yields doc_debt: no without throwing', () => {
     const missingDir = path.join(makeTempDir('doc-health-signal-missing'), 'documentation');
     expect(fs.existsSync(missingDir)).toBe(false);
@@ -129,6 +161,7 @@ describe('writeDocHealthSignalAtomic', () => {
         doc_debt: 'no',
         detail: null,
         decision_log_silent_prs: 0,
+        lifecycle_debt: 0,
       };
       writeDocHealthSignalAtomic(dir, signal);
       const target = path.join(dir, 'doc-health.json');
@@ -146,6 +179,7 @@ describe('writeDocHealthSignalAtomic', () => {
         doc_debt: 'yes',
         detail: 'audits/big.md over ceiling',
         decision_log_silent_prs: 0,
+        lifecycle_debt: 0,
       });
       const second: DocHealthSignal = {
         version: 1,
@@ -153,6 +187,7 @@ describe('writeDocHealthSignalAtomic', () => {
         doc_debt: 'no',
         detail: null,
         decision_log_silent_prs: 0,
+        lifecycle_debt: 0,
       };
       writeDocHealthSignalAtomic(dir, second);
       const target = path.join(dir, 'doc-health.json');
@@ -171,6 +206,7 @@ describe('writeDocHealthSignalAtomic', () => {
         doc_debt: 'no',
         detail: null,
         decision_log_silent_prs: 0,
+        lifecycle_debt: 0,
       });
       expect(fs.existsSync(path.join(campaignDir, 'doc-health.json'))).toBe(true);
     });
@@ -204,6 +240,21 @@ describe('runDocHealthSignal against a consumer root', () => {
       const written = JSON.parse(fs.readFileSync(path.join(dir, '.blackhole', 'doc-health.json'), 'utf-8'));
       expect(written.doc_debt).toBe('yes');
       expect(written.detail).toContain('audits/big.md');
+      expect(written.lifecycle_debt).toBe(0);
+    });
+  });
+
+  test('CLI stdout includes lifecycle_debt= for a consumer root with queue.json', async () => {
+    await withFixtureDirAsync(async (dir) => {
+      write(dir, 'documentation/plans/stale.md', FM({ type: 'plan', status: 'current', issue: '9' }));
+      write(dir, '.blackhole/queue.json', JSON.stringify({ issues: { '9': { status: 'merged' } } }));
+      const proc = Bun.spawn(
+        ['bun', 'run', path.resolve(import.meta.dirname, 'doc-health-signal.ts'), '--repo-root', dir],
+        { cwd: path.resolve(import.meta.dirname, '..'), stdout: 'pipe', stderr: 'pipe' },
+      );
+      const [code, stdout] = await Promise.all([proc.exited, new Response(proc.stdout).text()]);
+      expect(code).toBe(0);
+      expect(stdout).toContain('lifecycle_debt=1');
     });
   });
 });
