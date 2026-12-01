@@ -4,4 +4,4 @@
  * the documentation tree never reaches a consumer repo. `prj-mercure-sync` bumps it at the end of
  * every review run, and nothing else writes it.
  */
-export const REVIEWED_MERCURE = { version: '9.16.1', reviewed_at: '2026-10-28' } as const;
+export const REVIEWED_MERCURE = { version: '9.18.0', reviewed_at: '2026-12-01' } as const;

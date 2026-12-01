@@ -483,6 +483,32 @@ or a scored one that is stale for a reason named in step 1.
 `Pareto:` line is missing or invalid, or whose labels are not exactly the one matching `pareto:P*`
 bucket, and exits 1 when the list is non-empty. Run it after `apply` when a batch looks mis-ranked.
 
+## Backlog hygiene
+
+In `run` and `catchup` modes, run `bun run scripts/backlog-hygiene.ts` once at Phase 0 bootstrap,
+after `forge-sync.ts` and before the Pareto re-score (`pareto-score.ts`). Commands: `run [--dry-run]`,
+`detect`, and `close --proposals-file <json>` (`--dry-run` writes nothing; `--campaign-dir` overrides
+`.blackhole`). Four steps:
+
+1. **Release stale own-lane claims**: release an open issue's own-lane `in-progress:*` label (`ownLanes`,
+   `isClaimStale` over `catchup.claim_lease_hours`) via `ForgeAdapter.release` + `<!-- blackhole:backlog-release -->`
+   when no open linking PR (`prLinksIssue`) exists and it is neither `in-flight` nor peer-claimed (`NOT-HELD`
+   posts no comment; unreadable peers abort releases fail-closed with `held: peers unreadable`). Known
+   limit: branch activity without an open PR is invisible.
+2. **Close done/duplicate/obsolete issues**: `detect` lists unprotected open candidates (wrapped in
+   `UNTRUSTED-FORGE-DATA`, 4000-char cap); the orchestrator classifies and passes proposals to
+   `close --proposals-file`. The gate requires live open state, two independent failed refutations,
+   and typed evidence (merged PR + `file:line` per acceptance item, or open `duplicate_of`), and
+   always rejects `in-flight`, peer-claimed, `tracking`/`epic` or open `- [ ] #N` children, and
+   `Dependency Dashboard`. `backlog_hygiene.close_mode`: `auto` (default, comment + `<!-- blackhole:backlog-close -->`
+   then `ForgeAdapter.issueClose`), `propose` (`<!-- blackhole:backlog-close-proposed -->` + `hygiene:close-proposed`,
+   skipped when already labelled), or `off`.
+3. **Category labels**: add one `kind/*` (conventional title prefix) and one `app:*` (`issue_labels.apps`:
+   path globs on title+body tokens, whole-word case-insensitive match on title, first match wins;
+   never replace existing `kind/*`/`app:*`; absent map skips the app pass; never guess).
+4. **Report**: `Backlog hygiene: released N, closed N, relabelled N, held N, unresolved N` (restated
+   in the launch summary).
+
 ## Campaign Comment Identity Marker (issue #685)
 
 Every forge comment the campaign posts — issue or PR thread, `gh issue comment` or
@@ -523,6 +549,8 @@ Sites that stamp this marker today:
 | `phase-loop.md` § Kaizen hunt dispatch (Backlog low-info enrichment pass) | `<!-- blackhole:enrichment -->` |
 | `phase-plan.md` § Reformulation posting | `<!-- blackhole:reformulation -->` |
 | `epic-orchestration.md` § 6 Parent closure | `<!-- blackhole:epic-complete -->` |
+| `forge-sync.md` § Backlog hygiene (stale claim release) | `<!-- blackhole:backlog-release -->` |
+| `forge-sync.md` § Backlog hygiene (close / close-proposed) | `<!-- blackhole:backlog-close -->`, `<!-- blackhole:backlog-close-proposed -->` |
 
 Any new campaign comment-posting site MUST stamp a `<!-- blackhole:<purpose> -->` marker at
 introduction time — this table is the audit trail, keep it in sync.

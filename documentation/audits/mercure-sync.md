@@ -4,7 +4,7 @@ summary: "Mercure sync audit tracking upstream skill/agent drift"
 status: current
 review_trigger: "on mercure release"
 created: 2026-07-14
-last_updated: 2026-10-28
+last_updated: 2026-12-01
 related:
   - .claude/skills/prj-mercure-sync/SKILL.md
   - documentation/audits/analysis-blackhole-adaptive-phase-routing.md
@@ -378,12 +378,41 @@ skill retirements, Cursor/OpenCode packaging, statusline, `x-prompt continue` �
 against the 9.16.1 cache and current `src/` immediately before filing (`V-HUNT-01`); deduped against
 all 600 most recent issues (open and closed) and matrix `in-flight` refs. Watermark `v9.7.0` → `v9.16.1`.
 
+## Run 7 — 2026-12-01 (release-mode sweep, `v9.16.1` → `v9.18.0`)
+
+### Scope
+
+Two tags above the `v9.16.1` watermark: `v9.17.0` (2026-11-12) and `v9.18.0` (2026-11-19). Mechanism
+detail read from the local mercure checkout, whose `v-codes-*.md` tables equal tag `v9.18.0`.
+
+### Mechanism inventory and verdicts
+
+| Mechanism (mercure version) | Row | Verdict |
+|---|---|---|
+| Stacking overlap rule `V-STACK-01` (HIGH, 9.17.0) | none (structural-class gap) | covered in substance — ADR-051 stacking-only strategy and `V-STACK-02/03` already enforce it; no ADOPT/ADAPT item |
+| `V-TEST-08` description rewritten (ADR-132, MEDIUM, unchanged severity) | none | no action — blackhole has no `V-TEST-08` row, so no parity effect |
+| Rules restructure: enforcement contract moved to `rules/references/`, `error-handling` and `scout-protocol` rules deleted | none | no blackhole citation of the moved or deleted files |
+| Agent files (4 changed, none deleted or renamed) | none | no matrix row touched |
+
+The issue's `V-INT-01` causal claim is unsupported: the detector scripts are unchanged between the
+two tags.
+
+### V-code snapshot refresh (step 11)
+
+`documentation/audits/mercure-vcode-snapshot.json` regenerated from the `v9.18.0` tree (116 codes,
+was 115 at 9.16.1). New mercure ID: `V-STACK-01` (HIGH). It has no blackhole row (blackhole uses
+`V-STACK-02/03`), so `V-MPARITY-01` raises no finding. No severity change on any shared code.
+
+### Outcome
+
+0 issues filed. Watermark `v9.16.1` → `v9.18.0`.
+
 ## Design note for future runs
 
 - Run 2 reviewed a genuine version delta (`v9.4.0` → `v9.6.0`), both tags landing 2026-07-14.
   As in Run 1, it filed **one** Pareto-qualifying item and explicitly recorded the REJECT
   (browser-automation UX swarm) so a future run doesn't re-surface it as a "new" gap.
-- The watermark is now `v9.16.1` (Run 6). Run 6 hit the filing cap exactly. Next run should be
+- The watermark is now `v9.18.0` (Run 7). Run 6 hit the filing cap exactly. Next run should be
   backlog mode: PM-087/088/091 are still `gap` (48) but their issues #450/#451/#453 are all CLOSED —
   re-verify against `src/` for a `gap → covered` transition before anything else.
 - (Run 5 note, kept for history) The watermark was `v9.7.0` (the latest tag, Run 5). With no version delta outstanding, the

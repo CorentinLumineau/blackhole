@@ -12,8 +12,10 @@ Committed template: `.blackhole/config.json`
   "size_label_prefix": "size:",
   "default_touch_paths": ["src/**", "lib/**", "app/**"],
   "issue_labels": {
-    "campaign": "blackhole/backlog"
+    "campaign": "blackhole/backlog",
+    "apps": {}
   },
+  "backlog_hygiene": { "enabled": true, "close_mode": "auto" },
   "scope_milestone": "v0.4.0",
   "scope_labels": ["blackhole/backlog", "size:m"],
   "auto_sync": true,
@@ -51,6 +53,10 @@ Committed template: `.blackhole/config.json`
 | `size_label_prefix` | no | Label prefix for size tags (default `size:`) |
 | `default_touch_paths` | no | Glob patterns for default scope boundary |
 | `issue_labels.campaign` | no | Label applied on runtime `gh issue create` (see `forge-sync.md`) |
+| `issue_labels.apps` | no | Optional `Record<string, string[]>` mapping `app:*` label names to patterns for bootstrap category labelling (`scripts/backlog-hygiene.ts`). A pattern with `/` or a glob character matches path-like tokens (backticked or whitespace-delimited containing `/`) in title and body via `Bun.Glob`; any other pattern is a case-insensitive whole-word match on the title. First matching label wins; existing `app:*` labels are never replaced; absent skips the app pass; wrong type throws with the key path |
+| `backlog_hygiene` | no | Bootstrap backlog hygiene (`scripts/backlog-hygiene.ts`, `forge-sync.md` § Backlog hygiene): `enabled`, `close_mode`. **Resolution**: absent block ⇒ `enabled: true`, `close_mode: "auto"`; wrong type throws with the key path |
+| `backlog_hygiene.enabled` | no | Master switch for bootstrap backlog hygiene (default `true`); when `false`, stale-claim release, close proposals, and category labelling are all skipped |
+| `backlog_hygiene.close_mode` | no | `auto` \| `propose` \| `off` (default `auto`): `auto` closes gated candidates via `ForgeAdapter.issueClose`; `propose` posts `<!-- blackhole:backlog-close-proposed -->` and adds `hygiene:close-proposed` without closing; `off` skips closing |
 | `scope_milestone` | no | Milestone **title** (not number). When set, only issues in this milestone are in campaign scope |
 | `scope_labels` | no | When set, issue must have **all** listed labels (AND). Empty array treated as unset |
 | `auto_sync` | no | When `true` (default), forge reconcile runs automatically |
@@ -144,7 +150,7 @@ Committed template: `.blackhole/config.json`
 | `resource_policy.gate.full_below_load_ratio` | no | Load ratio at or below which the full batch may spawn; above it the batch is cut to one (default `1.0`) |
 | `resource_policy.gate.defer_above_dstate` | no | Count of uninterruptible-sleep (D-state) processes above which the batch is deferred, whatever the load (default `10`) |
 | `resource_policy.pace` | no | Thresholds for `scripts/pace-gate.ts`, the usage-pace check run beside `resource_policy.gate` before each spawn round. **Resolution**: absent block or key ⇒ the defaults below; absent or stale cache ⇒ `unavailable` (gate not applied, reason logged) |
-| `resource_policy.pace.cache_path` | no | File holding Claude Code's statusline stdin payload, whose `rate_limits` the gate reads (default `~/.claude/cache/rate-limits.json`). A statusline command fills it and still prints its own status text, e.g. `input=$(cat); mkdir -p ~/.claude/cache; printf '%s' "$input" > ~/.claude/cache/rate-limits.json.tmp && mv ~/.claude/cache/rate-limits.json.tmp ~/.claude/cache/rate-limits.json; echo "<your status line>"`; `rate_limits` is present only for Pro/Max subscribers, after the session's first response |
+| `resource_policy.pace.cache_path` | no | File holding Claude Code's statusline stdin payload, whose `rate_limits` the gate reads (default `$CLAUDE_CONFIG_DIR/cache/rate-limits.json`, else `~/.claude/cache/rate-limits.json`). A statusline command fills it and still prints its own status text, e.g. `input=$(cat); mkdir -p ~/.claude/cache; printf '%s' "$input" > ~/.claude/cache/rate-limits.json.tmp && mv ~/.claude/cache/rate-limits.json.tmp ~/.claude/cache/rate-limits.json; echo "<your status line>"`; `rate_limits` is present only for Pro/Max subscribers, after the session's first response |
 | `resource_policy.pace.baseline_path` | no | File where the gate records `seven_day` usage at the start of the current day and five-hour session (default `pace-baseline.json` beside `cache_path`). A day or session that has spent its share of the weekly allowance left when it began (remaining ÷ remaining days, remaining ÷ remaining sessions) forces `STOP-NEW` even when the weekly total looks fine. A missing or corrupt file is replaced and that run's reasons say `compartments unavailable` |
 | `resource_policy.pace.max_age_seconds` | no | Cache older than this many seconds is treated as `unavailable` (default `600`) |
 | `resource_policy.pace.stop_pct` | no | `used_percentage` at or above which either window forces `STOP-NEW` (default `95`) |
@@ -391,4 +397,5 @@ cell leaves out.
 | `stop_budget_cleared_at` | none | — | Audit timestamp of a past owner action | Other config |
 | `issue_484_disposition` | none | — | One campaign's historical pin; the parked issue shows on the board | Other config |
 | `roadmap` | none | — | Writes its own document at `roadmap.path`; showing its top on the page and in `campaign-status.ts` is a later slice | Other config |
+| `backlog_hygiene` | none | — | Bootstrap hygiene settings (`enabled`, `close_mode`); counts are restated on the launch summary | Other config |
 <!-- GENERATED by scripts/build.ts from src/references/config-template.md — do not hand-edit -->

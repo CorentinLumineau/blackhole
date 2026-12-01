@@ -1,10 +1,13 @@
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 
 // Host-resource gate the orchestrator runs before spawning a batch of test/build-bearing
-// workers (orchestrator-runtime.md § Background worker barrier). Linux /proc only: on any host
-// without it the verdict is `unavailable`, which fails open with the requested batch but always
-// carries a reason, so a missing measurement never reads as a healthy one.
+// workers (orchestrator-runtime.md § Background worker barrier). Linux reads /proc; darwin
+// reads load via os.loadavg(), available memory via vm_stat (fallback os.freemem()), and
+// uninterruptible processes via ps. When no sample can be taken the verdict is `unavailable`,
+// which fails open with the requested batch but always carries a reason, so a missing
+// measurement never reads as a healthy one and never cuts the batch to zero.
 
 export type HostSample = { memAvailableMb: number; load1: number; nproc: number; dState: number };
 
@@ -78,6 +81,98 @@ export const readHostSample = (procRoot: string, nproc: number): HostSample | nu
   return { memAvailableMb, load1, nproc, dState: countDState(stats) };
 };
 
+/** Available RAM in MB from `vm_stat`: (free + speculative + inactive + purgeable) × page size. */
+export const parseVmStatAvailableMb = (vmStat: string): number | null => {
+  const pageSize = Number(vmStat.match(/page size of (\d+) bytes/i)?.[1]);
+  if (!Number.isInteger(pageSize) || pageSize < 1) return null;
+  const pages = (name: string): number | null => {
+    const match = vmStat.match(new RegExp(`^Pages ${name}:\\s+(\\d+)\\.?`, 'm'));
+    return match ? Number(match[1]) : null;
+  };
+  const free = pages('free');
+  if (free === null) return null;
+  const speculative = pages('speculative') ?? 0;
+  const inactive = pages('inactive') ?? 0;
+  const purgeable = pages('purgeable') ?? 0;
+  return Math.round(((free + speculative + inactive + purgeable) * pageSize) / 1024 / 1024);
+};
+
+// BSD `ps` state is in the first column character: U = uninterruptible, D = uninterruptible
+// disk wait (Linux-style output when a compatibility ps is used).
+export const countUninterruptibleFromPs = (psStates: string): number =>
+  psStates
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith('U') || line.startsWith('D')).length;
+
+export type ExecFn = (argv: string[]) => string | null;
+
+export const defaultExec = (argv: string[]): string | null => {
+  try {
+    const result = Bun.spawnSync(argv, { stdout: 'pipe', stderr: 'pipe' });
+    return result.exitCode === 0 ? result.stdout.toString() : null;
+  } catch {
+    return null;
+  }
+};
+
+export type DarwinMetrics = {
+  load1: () => number;
+  availableMemMb: () => number | null;
+  uninterruptibleCount: () => number;
+};
+
+export const readDarwinAvailableMemMb = (exec: ExecFn = defaultExec): number | null => {
+  const parsed = parseVmStatAvailableMb(exec(['vm_stat']) ?? '');
+  if (parsed !== null) return parsed;
+  const free = os.freemem();
+  return Number.isFinite(free) ? Math.round(free / 1024 / 1024) : null;
+};
+
+export const readDarwinUninterruptibleCount = (exec: ExecFn = defaultExec): number => {
+  const out = exec(['ps', '-axo', 'state=']);
+  return out === null ? 0 : countUninterruptibleFromPs(out);
+};
+
+export const readDarwinHostSample = (nproc: number, metrics?: Partial<DarwinMetrics>): HostSample | null => {
+  if (!Number.isInteger(nproc) || nproc < 1) return null;
+  // A provided metric is used even when it returns null — `??` would hide a failed sample
+  // behind the live os/vm_stat fallback and make the unavailable path untestable.
+  const load1 = metrics?.load1 ? metrics.load1() : os.loadavg()[0];
+  if (!Number.isFinite(load1)) return null;
+  const memAvailableMb = metrics?.availableMemMb ? metrics.availableMemMb() : readDarwinAvailableMemMb();
+  if (memAvailableMb === null) return null;
+  const dState = metrics?.uninterruptibleCount ? metrics.uninterruptibleCount() : readDarwinUninterruptibleCount();
+  return { memAvailableMb, load1, nproc, dState };
+};
+
+/** Node `os` fallback when /proc is missing (MemFree, not MemAvailable; D-state uncounted). */
+export const readNodeOsSample = (nproc: number, load1 = os.loadavg()[0], freemem = os.freemem()): HostSample | null => {
+  if (!Number.isInteger(nproc) || nproc < 1 || !Number.isFinite(load1) || !Number.isFinite(freemem)) return null;
+  return { memAvailableMb: Math.round(freemem / 1024 / 1024), load1, nproc, dState: 0 };
+};
+
+export type CollectHostSampleOptions = {
+  nproc: number;
+  /** When set, only this /proc tree is read — no OS fallback (CLI `--proc-root`, tests). */
+  procRoot?: string;
+  platform?: string;
+  darwin?: Partial<DarwinMetrics>;
+  osFallback?: () => HostSample | null;
+};
+
+export const collectHostSample = (opts: CollectHostSampleOptions): HostSample | null => {
+  const platform = opts.platform ?? process.platform;
+  const procRoot = opts.procRoot ?? (platform === 'linux' || platform === 'android' ? '/proc' : undefined);
+  if (procRoot !== undefined) {
+    const sample = readHostSample(procRoot, opts.nproc);
+    if (sample) return sample;
+    if (opts.procRoot !== undefined) return null;
+  }
+  if (platform === 'darwin') return readDarwinHostSample(opts.nproc, opts.darwin);
+  return (opts.osFallback ?? (() => readNodeOsSample(opts.nproc)))();
+};
+
 export const resolveResourceGateThresholds = (config: Record<string, unknown>): ResourceGateThresholds => {
   const policy = (config.resource_policy ?? {}) as Record<string, unknown>;
   const gate = (policy.gate ?? {}) as Record<string, unknown>;
@@ -99,7 +194,7 @@ export const evaluateResourceGate = (
     return {
       verdict: 'unavailable',
       batch_size: requested,
-      reasons: ['host metrics unavailable (no readable /proc meminfo/loadavg, or no core count) — gate not applied'],
+      reasons: ['host metrics unavailable (no readable /proc or platform sample, or no core count) — gate not applied'],
     };
   }
   const ratio = sample.load1 / sample.nproc;

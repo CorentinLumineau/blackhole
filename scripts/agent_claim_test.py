@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+import contextlib
+import io
 import sys
 import unittest
 from pathlib import Path
@@ -83,6 +85,27 @@ class Enforce(unittest.TestCase):
         self.assertEqual(ac.cmd_enforce(gh, "o/r", 3, apply=True), 0)
         self.assertEqual(gh.added, [(10, "in-progress:grokbot"), (3, "review:pending")])
         self.assertIn("ready", gh.issues[10])
+
+    def test_apply_survives_review_pending_failure(self):
+        class DenyReviewPending(FakeGh):
+            def add_label(self, repo, number, name):
+                if name == "review:pending":
+                    raise ac.GhError("HTTP 403")
+                super().add_label(repo, number, name)
+
+        gh = DenyReviewPending(
+            issues={10: ["ready"]},
+            prs={3: {"number": 3, "head": {"ref": "grokbot/issue-10"}, "body": "Closes #10"}},
+            labels=["review:pending"],
+        )
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = ac.cmd_enforce(gh, "o/r", 3, apply=True)
+        self.assertEqual(code, 1)
+        self.assertIn((10, "in-progress:grokbot"), gh.added)
+        self.assertIn("review:pending", err.getvalue())
+        self.assertIn("403", err.getvalue())
+        self.assertNotIn("Traceback", err.getvalue())
 
     def test_apply_refuses_foreign_claim(self):
         gh = FakeGh(

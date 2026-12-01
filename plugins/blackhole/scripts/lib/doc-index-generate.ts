@@ -61,7 +61,8 @@ export const buildDocIndexRows = (docsDir: string): RootIndexRow[] => {
 export const rootIndexRowFor = (relPath: string, content: string): RootIndexRow | null =>
   isExcludedPath(relPath) ? null : docIndexRow(relPath, content);
 
-const docIndexRow = (relPath: string, content: string): RootIndexRow => {
+/** One root-index row built from a doc's own frontmatter (summary falls back to the first H1). */
+export const docIndexRow = (relPath: string, content: string): RootIndexRow => {
   const { frontmatter, body } = parseMdFrontmatter(content);
   const fm = parseFrontmatterFields(frontmatter);
   return {

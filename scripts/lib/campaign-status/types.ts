@@ -146,8 +146,13 @@ export type ScopeEntry = {
   filter?: boolean;
 };
 
-/** One owner decision (`owner-decisions.json`), appended by `scripts/campaign-record.ts decision`. */
-export type OwnerDecision = { date: string; text: string; refs?: number[] };
+/** One owner decision (`owner-decisions.json`), appended by `scripts/campaign-record.ts decision` or `resolve`. */
+export type OwnerDecision = {
+  date: string;
+  text: string;
+  refs?: number[];
+  concept_approval?: { issue: number; body_hash: string };
+};
 
 /** How issues map to workstreams. Absent ⇒ one stream holding everything. */
 export type StreamConfig = {

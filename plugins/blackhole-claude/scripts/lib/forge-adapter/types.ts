@@ -183,6 +183,7 @@ export interface ForgeAdapter {
   issueList(filter: IssueListFilter): Promise<ForgeIssue[]>;
   issueCreate(params: IssueCreateParams): Promise<ForgeIssue>;
   issueEdit(number: number, params: IssueEditParams): Promise<void>;
+  issueClose(number: number, reason: 'completed' | 'not_planned' | 'duplicate'): Promise<void>;
   issueComment(number: number, body: string): Promise<void>;
 
   prList(filter?: { state?: 'open' | 'closed' | 'all'; limit?: number }): Promise<ForgePr[]>;

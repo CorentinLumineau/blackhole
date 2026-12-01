@@ -2,12 +2,13 @@ import * as path from 'path';
 import { readJsonFile } from './lib/fs.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
 import type { LedgerFinding } from './lib/promote-review-artifact.ts';
-import { normalizeSeverity } from './lib/worker-json/constants.ts';
+import { normalizeSeverity, normalizeStatus, OUTCOME_STATUSES } from './lib/worker-json/constants.ts';
 
 // One-shot normalization of the live findings-ledger.json's `issue_ref`/`pr_ref` schema drift,
 // across its three documented shapes: string issue_ref, legacy `pr` key, string pr_ref — plus
 // the legacy optional severity spelling NOTE, rewritten to INFO, and mercure-style severities
-// (CRITICAL/HIGH -> BLOCK, MEDIUM/LOW -> WARN; `LEGACY_SEVERITY_ALIASES`).
+// (CRITICAL/HIGH -> BLOCK, MEDIUM/LOW -> WARN; `LEGACY_SEVERITY_ALIASES`), and the legacy
+// statuses of `LEGACY_STATUS_ALIASES` (outcome targets gain a `reason` when theirs is blank).
 // Idempotent: re-running against an already-clean ledger reports `changed: 0`. Not wired into
 // `bun run verify` — see `ledger-schema.check.ts` for the recurring regression gate this
 // migration is not.
@@ -67,6 +68,16 @@ export function migrateFindings(findings: unknown[]): { migrated: LedgerFinding[
     const severity = typeof row.severity === 'string' ? normalizeSeverity(row.severity) : row.severity;
     if (severity !== row.severity) mutated = true;
 
+    const status = typeof row.status === 'string' ? normalizeStatus(row.status) : row.status;
+    let reason = row.reason;
+    if (status !== row.status) {
+      mutated = true;
+      const blank = typeof reason !== 'string' || reason.trim() === '';
+      if ((OUTCOME_STATUSES as readonly unknown[]).includes(status) && blank) {
+        reason = `migrated from legacy status "${String(row.status)}"`;
+      }
+    }
+
     if (mutated) changed++;
 
     // `rest` already carries issue_ref/pr_ref at their original (possibly absent) key
@@ -78,6 +89,8 @@ export function migrateFindings(findings: unknown[]): { migrated: LedgerFinding[
     if (issueRefCoerced !== undefined) out.issue_ref = issueRefCoerced;
     if (prRefCoerced !== undefined) out.pr_ref = prRefCoerced;
     if (severity !== undefined) out.severity = severity;
+    if (status !== undefined) out.status = status;
+    if (reason !== undefined) out.reason = reason;
     return out as LedgerFinding;
   });
 

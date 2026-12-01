@@ -3,6 +3,7 @@ import * as path from 'path';
 import { readJsonFile } from './fs.ts';
 import { parseFlags } from './argv-flags.ts';
 import { QUEUE_PHASES, QUEUE_STATUSES } from './campaign-status/queue.ts';
+import { LEDGER_STATUSES } from './worker-json/constants.ts';
 
 // Issue #489 — the write-protocol guard `blackhole-state.md` § Write protocol prescribes before
 // every atomic install of a `.tmp` file over `queue.json`/`findings-ledger.json`. Replaces the
@@ -43,9 +44,14 @@ const countEntities = (parsed: unknown, entityKey: string): number | null => {
   return kind === 'array' ? (value as unknown[]).length : Object.keys(value).length;
 };
 
-// queue.json's entity key. Only its entries carry the `status`/`phase` enums of `QUEUE_STATUSES` /
-// `QUEUE_PHASES`; the ledger's `findings` use their own status vocabulary and are not checked here.
+// queue.json's entity key. Its entries carry the `status`/`phase` enums of `QUEUE_STATUSES` /
+// `QUEUE_PHASES`; the ledger's `findings` carry the `LEDGER_STATUSES` status enum, checked by
+// `ledgerEnumError`.
 const QUEUE_ENTITY_KEY = 'issues';
+const LEDGER_ENTITY_KEY = 'findings';
+
+const LEDGER_MIGRATE_REMEDY =
+  'Legacy values are rewritten by scripts/migrate-ledger-schema.ts in the blackhole plugin (this repo\'s ledger only)';
 
 // The remedy for a queue written before the enums were enforced: legacy values (`done`,
 // `in-review`, `excluded`, phase `loop`) have a documented mapping in `scripts/queue-migrate.ts`.
@@ -73,6 +79,27 @@ const queueEnumError = (entries: unknown): string | null => {
       if (value === undefined || (typeof value === 'string' && allowed.includes(value))) continue;
       return `queue entry #${num} has ${field} ${JSON.stringify(value)} — valid values: ${allowed.join(', ')}. ${QUEUE_MIGRATE_REMEDY}`;
     }
+  }
+  return null;
+};
+
+/** The first ledger row whose `status` is out of enum and new or changed against the live row
+ *  with the same `id`, as a refusal reason. An unchanged out-of-enum row passes, so a ledger
+ *  holding legacy values stays writable and migratable. */
+const ledgerEnumError = (candidate: unknown, live: unknown): string | null => {
+  if (!Array.isArray(candidate)) return null;
+  const liveStatus = new Map<unknown, unknown>();
+  if (Array.isArray(live)) {
+    for (const row of live) {
+      if (typeof row === 'object' && row !== null) liveStatus.set((row as Record<string, unknown>).id, (row as Record<string, unknown>).status);
+    }
+  }
+  for (const row of candidate) {
+    if (typeof row !== 'object' || row === null) continue;
+    const { id, status } = row as Record<string, unknown>;
+    if (status === undefined || (typeof status === 'string' && (LEDGER_STATUSES as readonly string[]).includes(status))) continue;
+    if (liveStatus.has(id) && Object.is(liveStatus.get(id), status)) continue;
+    return `ledger entry ${String(id)} has status ${JSON.stringify(status)} — valid values: ${LEDGER_STATUSES.join(', ')}. ${LEDGER_MIGRATE_REMEDY}`;
   }
   return null;
 };
@@ -168,9 +195,16 @@ export const validateStateWrite = ({
   }
 
   const liveExists = livePath !== null && fs.existsSync(livePath);
+  const liveParsed = liveExists ? readJsonFile(livePath as string, livePath as string) : null;
+
+  if (entityKey === LEDGER_ENTITY_KEY) {
+    const liveRows = (liveParsed as Record<string, unknown> | null)?.[entityKey];
+    const statusError = ledgerEnumError((parsed as Record<string, unknown>)[entityKey], liveRows);
+    if (statusError) return { ok: false, reason: statusError };
+  }
+
   if (!liveExists) return { ok: true };
 
-  const liveParsed = readJsonFile(livePath as string, livePath as string);
   const liveCount = countEntities(liveParsed, entityKey);
   if (liveCount === null) return { ok: true }; // live file itself is structurally degenerate — nothing to regress against
 
