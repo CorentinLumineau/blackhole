@@ -230,8 +230,12 @@ def cmd_enforce(gh: Gh, repo: str, pr_number: int, apply: bool) -> int:
         else:
             print(f"{label} already on #{issue}")
     if gh.label_exists(repo, "review:pending"):
-        gh.add_label(repo, pr_number, "review:pending")
-        print(f"added review:pending to PR #{pr_number}")
+        try:
+            gh.add_label(repo, pr_number, "review:pending")
+            print(f"added review:pending to PR #{pr_number}")
+        except GhError as exc:
+            print(f"error: could not add review:pending to PR #{pr_number}: {exc}", file=sys.stderr)
+            exit_code = 1
     return exit_code
 
 
