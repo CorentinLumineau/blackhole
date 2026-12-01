@@ -530,6 +530,9 @@ export type RunPanel = {
   /** Artifacts promised vs staged vs carried; null when docs governance is off (or `doc_carry_error` is set). */
   doc_carry: DocCarry | null;
   doc_carry_error: string | null;
+  /** Archivable deprecated docs and open `docs-lifecycle: archive` task; null when docs governance is off or `documentation/` is absent (or `doc_lifecycle_error` is set). */
+  doc_lifecycle: DocLifecycle | null;
+  doc_lifecycle_error: string | null;
   /** The installed mercure when it is a newer minor than the one blackhole was reviewed against (`run-context.json` `companions.mercure`); null otherwise. */
   mercure_unreviewed: { installed: string; reviewed: string } | null;
 };
@@ -547,6 +550,16 @@ export type DocCarry = {
   unreadable: number;
   gaps: Array<{ issue: number; staged: number; promised: number }>;
   history: { promised: number; staged: number } | null;
+};
+
+/**
+ * The Run panel's Docs lifecycle counts from `planArchive` (`scripts/lib/doc-curate.ts`) and the
+ * open `docs-lifecycle: archive` issue number when one is filed, null otherwise.
+ */
+export type DocLifecycle = {
+  archivable: number;
+  skipped: number;
+  task: number | null;
 };
 
 /** One parked owner decision as the "Decisions waiting for you" panel lists it, most-blocking first. */
