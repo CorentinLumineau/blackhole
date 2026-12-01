@@ -424,3 +424,7 @@ flowchart TD
 Trigger A or B has fired — at least one promoted ADR or one `analyze` note. On a repo whose
 issues all route to Quick track with no analysis pass, the section legitimately stays empty
 and the metric does not apply.
+
+## Post-acceptance amendments
+
+- 2026-12-01 (issue #1392): a narrower, advisory, non-injecting planner read now exists (ADR-076): the planner cites related docs from a deterministic matcher's paths and scores. R2's "no consumer" premise is amended for that read only; the Future Work prerequisites still bind injection of Active Constraints into worker context. The stale `reviewer.md:114` inert-display-data citation re-anchors to `src/references/audit-modules/10-companion-file-audit.md:17`.
