@@ -2,7 +2,7 @@
 
 Blackhole runs on hosts and surfaces that offer different tools: a local Claude Code CLI, a
 Claude Code cloud session, a Claude Project thread, a headless `claude -p` job, the Cursor
-desktop agent and Cursor Cloud. Run-context resolution
+desktop agent, Cursor Cloud, and Google Antigravity (`agy` CLI or ACP / T3 Code). Run-context resolution
 (`documentation/decisions/ADR-046-run-context-resolution.md`) records what this run can do and
 routes the campaign from that record, once, at bootstrap. No agent prompt should assume a host
 capability; it reads `.blackhole/run-context.json` instead.
@@ -19,15 +19,15 @@ bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root un
 
 | Tool | Report it when your tool list has |
 |------|-----------------------------------|
-| `workflow` | The `Workflow` tool |
-| `agent` | `Agent` / `Task` subagent spawning |
-| `background-agents` | Notifications when a background subagent finishes |
+| `workflow` | The `Workflow` tool (Claude Code) or `run_workflow` (Antigravity) |
+| `agent` | `Agent` / `Task` / `invoke_subagent` (Antigravity) subagent spawning |
+| `background-agents` | Notifications when a background subagent finishes (including Antigravity `invoke_subagent`) |
 | `ask-user-question` | `AskUserQuestion` (Claude Code) |
-| `ask-question` | `AskQuestion` / `cursor/ask_question` (Cursor) |
+| `ask-question` | `AskQuestion` / `cursor/ask_question` (Cursor) / `ask_question` (Antigravity) |
 | `ask-decision` | A Project decision card (`ask_decision`) |
 | `github-mcp` | GitHub MCP tools (`mcp__github__*`) |
 | `pr-subscriptions` | PR activity events delivered into the session |
-| `routines` | Scheduled triggers the session can create |
+| `routines` | Scheduled triggers the session can create (including Antigravity `schedule`) |
 | `usage-probe` | A harness usage tool (e.g. `get_usage`) that reports the 5-hour and weekly rate-limit usage |
 
 The script reads the rest from the environment (host, surface, whether the disk survives the
@@ -53,7 +53,7 @@ in the launch summary.
 
 Usage probe: when `usage_budget.enabled` is `true` in `.blackhole/config.json` and `usage-probe` is not reported, the route carries one warning (usage-aware pacing falls back to `parallel_max`); it is never a `missing` entry and never blocks a start.
 
-Usage source per host (`scripts/lib/usage-source.ts`, `usageSourceFor`): **Claude** reads the rate-limit cache below; an **unknown** host reads the same cache, since an unsure detection is not evidence the host is not Claude (with no cache its reason starts `host unknown:`); **Cursor** has no readable usage or quota source today, so it gives no reading and a stated reason, which `usage-budget.ts` turns into verdict `unavailable` (`workers` = `parallel_max`), never a silent `GO`. The windows are detected from the reading itself: the ones present in it (the probe writes only the `unifiedWindows` entries the event carries), so a plan with no 5-hour window gates on the weekly window alone, with no config; `usage_budget.windows` can still narrow them (`config-template.md`). `run-context.ts` records the result as `usage: {source, windows, reason}` in `run-context.json` (`source` is `rate-limit-cache` or `none`; `windows` lists `five_hour`/`seven_day`, empty when nothing was read) and prints it as a `usage …` line, so the launch summary can restate it; `status` reads the host recorded there (else the environment's) and shows the windows as its **Usage windows** row.
+Usage source per host (`scripts/lib/usage-source.ts`, `usageSourceFor`): **Claude** reads the rate-limit cache below; an **unknown** host reads the same cache, since an unsure detection is not evidence the host is not Claude (with no cache its reason starts `host unknown:`); **Antigravity** runs `agy -p /usage --output-format json` (`scripts/lib/agy-usage.ts`; override the binary with `AGY_BIN`) and never falls through to the Claude statusline cache — in ACP / T3 Code sessions where `agy` is not on `PATH`, pass `--usage <file>` / `--usage-file <file>` from an external probe (or fail closed in `catchup`); **Cursor** has no readable usage or quota source today, so it gives no reading and a stated reason, which `usage-budget.ts` turns into verdict `unavailable` (`workers` = `parallel_max`), never a silent `GO`. The windows are detected from the reading itself: the ones present in it (the probe writes only the `unifiedWindows` entries the event carries), so a plan with no 5-hour window gates on the weekly window alone, with no config; `usage_budget.windows` can still narrow them (`config-template.md`). `run-context.ts` records the result as `usage: {source, windows, reason}` in `run-context.json` (`source` is `rate-limit-cache`, `antigravity-cli`, `usage-file` or `none`; `windows` lists `five_hour`/`seven_day`, empty when nothing was read) and prints it as a `usage …` line, so the launch summary can restate it; `status` reads the host recorded there (else the environment's) and shows the windows as its **Usage windows** row.
 
 Claude usage sources, in probe order. All end in the one rate-limit cache (`resource_policy.pace.cache_path`, default `~/.claude/cache/rate-limits.json`) that `pace-gate.ts` and `usage-budget.ts` read when no `--usage` is passed:
 

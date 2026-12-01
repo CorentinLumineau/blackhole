@@ -22,17 +22,20 @@ Set `catchup.lane` per account before a second account runs on the same repo (th
    check), which writes nothing: print the resolved repository and campaign directory, and ask
    Continue here / Stop when the session's stated target names another repository. Then resolve
    the run context (`run-context.md`), as for any `run`.
-2. **Read usage.** `bun run scripts/usage.ts` prints one normalized reading. On a host with only an app
+2. **Read usage.** `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/usage.ts` prints one normalized reading. On a host with only an app
    usage tool (no statusline cache), write that tool's output to a file as is (the raw desktop `get_usage` payload is accepted) and pass it to `usage` and
    `pace-floor` as `--usage <file>`, and to the gate as `--usage-file <file>` (the gate's own
-   `--usage` takes inline JSON).
-3. **Compute the floor.** `bun run scripts/pace-floor.ts [--usage <file>]` prints `status`, `floor_pct`,
+   `--usage` takes inline JSON). On Antigravity, `usage.ts` runs `agy -p /usage --output-format json`
+   (`AGY_BIN` overrides the binary path); in ACP / T3 Code sessions where `agy` is absent from `PATH`,
+   `agy-usage.ts` fails closed with an explicit not-found reason — supply `--usage <file>` / `--usage-file <file>`
+   from an external probe or run from a host where `agy` is installed.
+3. **Compute the floor.** `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/pace-floor.ts [--usage <file>]` prints `status`, `floor_pct`,
    `elapsed_h`, `target_pct` and `shortfall_pct`. `unreadable` or `no-weekly` means log the reason and
    exit. A `floor_pct` of 0 (the instant the week starts) is a valid floor: pass it to the gate, which
    returns `STOP-CAMPAIGN`. When `usage_budget.weekly.target_at_reset` is `null` (the default,
    burn-ASAP), the floor is a constant 100%, not the linear 80% ramp, so early-week usage does not
    `STOP-CAMPAIGN`. When `target_at_reset` is a number, the floor stays linear to that target over 168 h.
-4. **Gate.** `bun run scripts/usage-budget.ts --parallel-max <n> --floor <pct> [--usage-file <file>]`
+4. **Gate.** `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/usage-budget.ts --parallel-max <n> --floor <pct> [--usage-file <file>]`
    (the sibling pace gate, `pace-gate.ts`, is unchanged and runs beside it in every spawn round).
    `--floor` is for this invocation only, forces the gate on and never writes `config.json`:
 

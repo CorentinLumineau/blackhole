@@ -72,8 +72,17 @@ const fact = <T>(value: T, source: Source): Fact<T> => ({ value, source });
 export const detectHost = (env: Record<string, string | undefined>): Host => {
   if (env.CLAUDECODE === '1' || env.CLAUDE_CODE_ENTRYPOINT) return 'claude';
   if (env.CURSOR_AGENT || env.CURSOR_TRACE_ID) return 'cursor';
-  // Dispatcher / LaunchAgent sets ANTIGRAVITY=1; ANTIGRAVITY_CLI covers a future official marker.
-  if (env.ANTIGRAVITY === '1' || env.ANTIGRAVITY_CLI) return 'antigravity';
+  // Dispatcher / LaunchAgent sets ANTIGRAVITY=1; ANTIGRAVITY_CLI covers the CLI marker;
+  // Antigravity ACP / T3 Code sessions set ANTIGRAVITY_AGENT / CONVERSATION_ID / LS_VERSION.
+  if (
+    env.ANTIGRAVITY === '1' ||
+    env.ANTIGRAVITY_CLI ||
+    env.ANTIGRAVITY_AGENT ||
+    env.ANTIGRAVITY_CONVERSATION_ID ||
+    env.ANTIGRAVITY_LS_VERSION
+  ) {
+    return 'antigravity';
+  }
   return 'unknown';
 };
 

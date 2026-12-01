@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { parseAgyUsage } from './agy-usage.ts';
+import { formatAgyNotFoundReason, parseAgyUsage, resolveAgyBin, runAgyUsage } from './agy-usage.ts';
 
 const NOW = 1_800_000_000;
 
@@ -185,5 +185,49 @@ describe('parseAgyUsage', () => {
     const parsed = parseAgyUsage('', '', NOW);
     expect(parsed.windows).toEqual([]);
     expect(parsed.reason).toContain('no five_hour or seven_day');
+  });
+});
+
+describe('runAgyUsage', () => {
+  test('resolves AGY_BIN override and falls back to agy', () => {
+    expect(resolveAgyBin({})).toBe('agy');
+    expect(resolveAgyBin({ AGY_BIN: '   ' })).toBe('agy');
+    expect(resolveAgyBin({ AGY_BIN: '/opt/bin/agy' })).toBe('/opt/bin/agy');
+  });
+
+  test('reports a clear not-found reason on ENOENT', () => {
+    const enoent = Object.assign(new Error('spawnSync agy ENOENT'), { code: 'ENOENT' });
+    const fakeSpawn = (() => ({
+      pid: 0,
+      output: [],
+      stdout: '',
+      stderr: '',
+      status: null,
+      signal: null,
+      error: enoent,
+    })) as unknown as Parameters<typeof runAgyUsage>[1];
+
+    const run = runAgyUsage({}, fakeSpawn);
+    expect(run.ok).toBe(false);
+    expect(run.code).toBe(-1);
+    expect(run.errorCode).toBe('ENOENT');
+    expect(run.stderr).toBe(formatAgyNotFoundReason('agy'));
+    expect(run.stderr).toContain('--usage-file');
+  });
+
+  test('passes AGY_BIN to spawn and strips GEMINI_API_KEY from child env', () => {
+    let seenBin = '';
+    let seenEnv: Record<string, string | undefined> | undefined;
+    const fakeSpawn = ((bin: string, _args: string[], opts: { env?: Record<string, string | undefined> }) => {
+      seenBin = bin;
+      seenEnv = opts.env;
+      return { pid: 1, output: [], stdout: '{}', stderr: '', status: 0, signal: null };
+    }) as unknown as Parameters<typeof runAgyUsage>[1];
+
+    const run = runAgyUsage({ AGY_BIN: '/custom/agy', GEMINI_API_KEY: 'secret' }, fakeSpawn);
+    expect(run.ok).toBe(true);
+    expect(seenBin).toBe('/custom/agy');
+    expect(seenEnv?.ANTIGRAVITY).toBe('1');
+    expect(seenEnv?.GEMINI_API_KEY).toBeUndefined();
   });
 });
