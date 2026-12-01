@@ -779,3 +779,84 @@ describe('installStateFile with grouping fields', () => {
     }
   });
 });
+
+describe('validateStateWrite ledger status enum', () => {
+  const check = (candidate: unknown[], live: unknown[] | null) => {
+    const dir = makeTempDir('state-guard-ledger-status-');
+    try {
+      const tmpPath = path.join(dir, 'findings-ledger.json.tmp');
+      fs.writeFileSync(tmpPath, JSON.stringify({ findings: candidate }));
+      let livePath: string | null = null;
+      if (live !== null) {
+        livePath = path.join(dir, 'findings-ledger.json');
+        fs.writeFileSync(livePath, JSON.stringify({ findings: live }));
+      }
+      return validateStateWrite({ tmpPath, livePath, entityKey: 'findings' });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  test('regression for #1734: a new row with status "fixed" is refused with the valid values', () => {
+    const result = check([{ id: 'F-1', status: 'fixed' }], [{ id: 'F-0', status: 'open' }]);
+    expect(result.ok).toBe(false);
+    expect(result.reason).toContain('"fixed"');
+    expect(result.reason).toContain('valid values');
+    expect(result.reason).toContain('F-1');
+  });
+
+  test('null and non-string statuses are refused', () => {
+    expect(check([{ id: 'F-1', status: null }], null).ok).toBe(false);
+    expect(check([{ id: 'F-1', status: 5 }], null).ok).toBe(false);
+  });
+
+  test('an absent status passes', () => {
+    expect(check([{ id: 'F-1' }], null).ok).toBe(true);
+  });
+
+  test.each(['open', 'fixed-in-pr', 'deferred', 'resolved', 'wrong', 'intentional', 'not-worth'])(
+    'status %s is accepted',
+    (status) => {
+      expect(check([{ id: 'F-1', status }], null).ok).toBe(true);
+    },
+  );
+
+  test('a legacy status identical to the live row with the same id passes', () => {
+    expect(check([{ id: 'F-1', status: 'archived' }], [{ id: 'F-1', status: 'archived' }]).ok).toBe(true);
+    expect(check([{ id: 'F-1', status: 'fixed' }], [{ id: 'F-1', status: 'fixed' }]).ok).toBe(true);
+  });
+
+  test('a legacy status changed to a different out-of-enum value, or without a live row, is refused', () => {
+    expect(check([{ id: 'F-1', status: 'retracted' }], [{ id: 'F-1', status: 'archived' }]).ok).toBe(false);
+    expect(check([{ id: 'F-2', status: 'archived' }], [{ id: 'F-1', status: 'archived' }]).ok).toBe(false);
+  });
+
+  test('queue entity behavior is unchanged', () => {
+    const dir = makeTempDir('state-guard-queue-unchanged-');
+    try {
+      const tmpPath = path.join(dir, 'queue.json.tmp');
+      fs.writeFileSync(tmpPath, JSON.stringify({ issues: { '1': { status: 'ready', phase: 'handle' } } }));
+      expect(validateStateWrite({ tmpPath, livePath: null, entityKey: 'issues' }).ok).toBe(true);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('CLI exits 1 on a new fixed status and 0 on an unchanged legacy one', async () => {
+    const dir = makeTempDir('state-guard-ledger-cli-');
+    try {
+      const tmp = path.join(dir, 'tmp.json');
+      const live = path.join(dir, 'live.json');
+      fs.writeFileSync(live, JSON.stringify({ findings: [{ id: 'F-1', status: 'archived' }] }));
+      fs.writeFileSync(tmp, JSON.stringify({ findings: [{ id: 'F-1', status: 'archived' }, { id: 'F-2', status: 'fixed' }] }));
+      const bad = await runStateWriteGuardCli(['--tmp', tmp, '--live', live, '--entity-key', 'findings']);
+      expect(bad.exitCode).toBe(1);
+      expect(bad.stderr).toContain('"fixed"');
+      fs.writeFileSync(tmp, JSON.stringify({ findings: [{ id: 'F-1', status: 'archived' }] }));
+      const ok = await runStateWriteGuardCli(['--tmp', tmp, '--live', live, '--entity-key', 'findings']);
+      expect(ok.exitCode).toBe(0);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

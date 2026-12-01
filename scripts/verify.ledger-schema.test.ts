@@ -178,3 +178,22 @@ describe('finding outcome statuses', () => {
     for (const s of OUTCOME_STATUSES) expect(statuses).toContain(s);
   });
 });
+
+describe('findLedgerSchemaDrift status enum (issue 1734)', () => {
+  test('flags status "fixed" as out of enum', () => {
+    const drift = findLedgerSchemaDrift([{ id: 'F-1', issue_ref: 1, pr_ref: null, status: 'fixed' }]);
+    expect(drift.some((d) => d.includes('F-1') && d.includes('"fixed"'))).toBe(true);
+  });
+
+  test('flags legacy archived with a migrate hint', () => {
+    const drift = findLedgerSchemaDrift([{ id: 'F-2', issue_ref: 1, pr_ref: null, status: 'archived' }]);
+    expect(drift.some((d) => d.includes('"archived"') && d.includes('migrate-ledger-schema.ts'))).toBe(true);
+  });
+
+  test('flags a non-string status and accepts every documented one', () => {
+    expect(findLedgerSchemaDrift([{ id: 'F-3', status: 5 }]).length).toBeGreaterThan(0);
+    for (const status of ['open', 'fixed-in-pr', 'deferred', 'resolved']) {
+      expect(findLedgerSchemaDrift([{ id: 'F-4', status }])).toEqual([]);
+    }
+  });
+});
