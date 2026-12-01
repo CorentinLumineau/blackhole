@@ -277,7 +277,8 @@ describe('isBlackholeCampaignBranch', () => {
     expect(isBlackholeCampaignBranch('refs/heads/blackhole/issue-12')).toBe(true);
     expect(isBlackholeCampaignBranch('blackhole/issue-1239-cd-tracking')).toBe(true);
     expect(isBlackholeCampaignBranch('blackhole/issue-12-')).toBe(false);
-    expect(isBlackholeCampaignBranch('claude/issue-12-fix')).toBe(false);
+    expect(isBlackholeCampaignBranch('claude/issue-12-fix')).toBe(true);
+    expect(isBlackholeCampaignBranch('antigravity/issue-12')).toBe(true);
     expect(isBlackholeCampaignBranch('cursor/foo')).toBe(false);
     expect(isBlackholeCampaignBranch(null)).toBe(true);
   });

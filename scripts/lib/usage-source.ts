@@ -7,6 +7,7 @@ import { detectHost, type Host } from './run-context.ts';
 import { UsageFileError, normalizeUsagePayload, type ExtraUsage, type PlanName, type ReportWindow } from './usage-normalize.ts';
 import { resolveUsageWindows, USAGE_WINDOWS, type UsageWindow } from './usage-budget.ts';
 import { readUsageHistory } from './usage-history.ts';
+import { defaultAgyUsageRunner, parseAgyUsage, type AgyUsageRunner } from './agy-usage.ts';
 
 // The usage source for a host: where its rate-limit reading comes from, and which windows that
 // reading shows. Claude reads the one rate-limit cache (written by the statusline or by
@@ -15,8 +16,9 @@ import { readUsageHistory } from './usage-history.ts';
 // host means detection is unsure, not that the host is not Claude, so it reads the same cache: a
 // configured or cached reading is never discarded for it. Cursor has no readable source: its reading
 // is null with a reason, which the usage-budget gate turns into `unavailable`, never a silent GO.
-// An explicit usage file (usage.ts --usage) is tried before the cache on every host, Cursor included;
-// a stale one ends the chain with its reason rather than falling back to the cache;
+// Antigravity reads `agy -p /usage` (never the Claude statusline cache). An explicit usage file
+// (usage.ts --usage) is tried first on every host, Cursor and Antigravity included;
+// a stale one ends the chain with its reason rather than falling back;
 // `report()` is the full normalized reading, `read()` the gate view of the same chain call.
 // The cache is one file per machine, so a session on another account can overwrite it. When the
 // campaign's usage history (`historyPath`) holds a weekly probe whose window is still current, the
@@ -28,10 +30,10 @@ import { readUsageHistory } from './usage-history.ts';
 // far below the hours that separate two accounts' weekly windows.
 export const SAME_WINDOW_TOLERANCE_SECONDS = 900;
 
-export type UsageSourceName = 'usage-file' | 'rate-limit-cache' | 'none';
+export type UsageSourceName = 'usage-file' | 'rate-limit-cache' | 'antigravity-cli' | 'none';
 /** Which provider in the chain produced the reading: finer than `source`, which keeps the names the
  * run context and the status page already use. */
-export type UsageProvider = 'usage-file' | 'statusline' | 'probe' | 'none';
+export type UsageProvider = 'usage-file' | 'statusline' | 'probe' | 'agy' | 'none';
 
 export type UsageReading = {
   source: UsageSourceName;
@@ -149,20 +151,59 @@ const cursorProvider: Provider = {
   run: () => fail('cursor: no readable usage source, usage-aware pacing not applied'),
 };
 
-/** The source for `host`. Chain: the explicit `usageFile`, then the rate-limit cache (not on Cursor);
- * the first usable reading wins, except that a stale `usageFile` ends the chain with no reading.
- * `historyPath` (the campaign's usage-history.jsonl) anchors the cache to this campaign's account; it is required, so
- * turning the check off is a deliberate `null`. Throws on an invalid `resource_policy.pace` or `usage_budget.windows`,
+const antigravityProvider = (runner: AgyUsageRunner): Provider => ({
+  source: 'antigravity-cli',
+  run: (now) => {
+    let result: ReturnType<AgyUsageRunner>;
+    try {
+      result = runner();
+    } catch (error) {
+      return fail(`antigravity: agy /usage failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    if (!result.ok && !result.stdout.trim() && !result.stderr.trim()) {
+      const hint = result.code === -1 ? 'agy is not installed or failed to start' : `agy -p /usage exited ${result.code}`;
+      return fail(`antigravity: ${hint}`);
+    }
+    const parsed = parseAgyUsage(result.stdout, result.stderr, now);
+    if (!parsed.windows.length) {
+      const detail = result.ok ? parsed.reason : `agy -p /usage exited ${result.code}${result.stderr.trim() ? `: ${result.stderr.trim().split('\n')[0]}` : ''}`;
+      return fail(`antigravity: ${detail}`);
+    }
+    const windows = parsed.windows.filter((w) => w.resets_at > now);
+    if (!windows.length) return fail('antigravity: agy /usage carried no current window');
+    return {
+      ok: true,
+      report: {
+        plan: 'unknown',
+        windows,
+        extra_usage: null,
+        source: 'antigravity-cli',
+        provider: 'agy',
+        read_at: now,
+        reason: null,
+      },
+    };
+  },
+});
+
+/** The source for `host`. Chain: the explicit `usageFile`, then the host provider (Claude's
+ * rate-limit cache, Antigravity's `agy -p /usage`, or Cursor's stated none). The first usable
+ * reading wins, except that a stale `usageFile` ends the chain with no reading. Antigravity never
+ * falls through to the Claude statusline cache. `historyPath` (the campaign's usage-history.jsonl)
+ * anchors the Claude cache to this campaign's account; it is required, so turning the check off is a
+ * deliberate `null`. Throws on an invalid `resource_policy.pace` or `usage_budget.windows`,
  * and a missing or malformed `usageFile` throws UsageFileError when read. */
-export const usageSourceFor = (host: Host, config: Record<string, unknown>, options: { historyPath: string | null; cachePath?: string; usageFile?: string }): UsageSource => {
+export const usageSourceFor = (host: Host, config: Record<string, unknown>, options: { historyPath: string | null; cachePath?: string; usageFile?: string; agyRunner?: AgyUsageRunner }): UsageSource => {
   const maxAge = resolvePaceGateThresholds(config).maxAgeSeconds;
   const only = resolveUsageWindows(config);
   const cachePath = options.cachePath || resolveRateLimitCachePath(config);
   const chain: Provider[] = [];
   if (options.usageFile) chain.push(fileProvider(options.usageFile, maxAge));
-  chain.push(host === 'cursor' ? cursorProvider : cacheProvider(cachePath, maxAge, host, options.historyPath));
+  if (host === 'cursor') chain.push(cursorProvider);
+  else if (host === 'antigravity') chain.push(antigravityProvider(options.agyRunner ?? defaultAgyUsageRunner));
+  else chain.push(cacheProvider(cachePath, maxAge, host, options.historyPath));
   const name = chain[0].source;
-  const usesCache = host !== 'cursor';
+  const usesCache = host !== 'cursor' && host !== 'antigravity';
 
   const report = (now: number): UsageReport => {
     const reasons: string[] = [];
@@ -194,7 +235,7 @@ export const usageSourceFor = (host: Host, config: Record<string, unknown>, opti
   };
 };
 
-const isHost = (v: unknown): v is Host => v === 'claude' || v === 'cursor' || v === 'unknown';
+const isHost = (v: unknown): v is Host => v === 'claude' || v === 'cursor' || v === 'antigravity' || v === 'unknown';
 
 /** The host `run-context.json` in `campaignDir` records, or null when absent or unreadable. */
 export const readRecordedHost = (campaignDir: string): Host | null => {

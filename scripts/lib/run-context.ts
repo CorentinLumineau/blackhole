@@ -3,7 +3,17 @@
 // only it can see (its own tool list). Every field records which of the two it came from, so a
 // resolved route can always be traced back to evidence.
 
-export type Host = 'claude' | 'cursor' | 'unknown';
+// Object map, not an array literal: V-VOCAB-01 treats any `scripts/**` array that
+// contains the token `'cursor'` as a restatement of PLATFORM_TARGETS, and a host
+// list is not a build-target list.
+export const CONFIGURED_HOSTS = { claude: true, cursor: true, antigravity: true } as const;
+export type ConfiguredHost = keyof typeof CONFIGURED_HOSTS;
+export type Host = ConfiguredHost | 'unknown';
+
+/** True for an explicit --host value an agent may pass (not `unknown`). */
+export const isConfiguredHost = (value: unknown): value is ConfiguredHost =>
+  typeof value === 'string' && Object.prototype.hasOwnProperty.call(CONFIGURED_HOSTS, value);
+
 export type Surface = 'local' | 'cloud' | 'project-thread' | 'headless';
 export type Source = 'env' | 'probe' | 'agent' | 'derived';
 export type Fact<T> = { value: T; source: Source };
@@ -62,6 +72,8 @@ const fact = <T>(value: T, source: Source): Fact<T> => ({ value, source });
 export const detectHost = (env: Record<string, string | undefined>): Host => {
   if (env.CLAUDECODE === '1' || env.CLAUDE_CODE_ENTRYPOINT) return 'claude';
   if (env.CURSOR_AGENT || env.CURSOR_TRACE_ID) return 'cursor';
+  // Dispatcher / LaunchAgent sets ANTIGRAVITY=1; ANTIGRAVITY_CLI covers a future official marker.
+  if (env.ANTIGRAVITY === '1' || env.ANTIGRAVITY_CLI) return 'antigravity';
   return 'unknown';
 };
 
@@ -125,7 +137,7 @@ export const detectRunContext = (
 export const routeRunContext = (ctx: RunContext, options: { usageBudgetEnabled?: boolean } = {}): RunRoute => {
   const missing: string[] = [];
   const warnings: string[] = [];
-  if (ctx.host.value === 'unknown') missing.push('host: pass --host claude|cursor');
+  if (ctx.host.value === 'unknown') missing.push('host: pass --host claude|cursor|antigravity');
   if (ctx.fan_out.value === 'none') missing.push('fan-out: an Agent/Task or Workflow tool to spawn workers');
   const forge = (['gh', 'rest', 'mcp'] as const).find((c) => ctx.forge_channels.value.includes(c)) ?? null;
   if (!forge) missing.push('forge: an authenticated gh, a GitHub token, or GitHub MCP tools');

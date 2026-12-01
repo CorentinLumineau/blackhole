@@ -351,3 +351,63 @@ describe('usageSourceFor provider chain', () => {
     });
   });
 });
+
+describe('usageSourceFor antigravity host', () => {
+  const payload = {
+    windows: [
+      { name: 'five_hour', used_pct: 40, resets_at: NOW + 2 * HOUR },
+      { name: 'seven_day', used_pct: 30, resets_at: NOW + 90 * HOUR },
+    ],
+  };
+  const runner = (stdout: string, stderr = '', ok = true, code = 0) => () => ({ ok, code, stdout, stderr });
+
+  test('reads agy /usage and applies the same usage-budget verdicts as Claude', () => {
+    withTempDir('usage-source-agy', (dir) => {
+      const config = cfg(writeCache(dir, both));
+      const source = usageSourceFor('antigravity', config, { historyPath: null, agyRunner: runner(JSON.stringify(payload)) });
+      const reading = source.read(NOW);
+      expect(reading).toMatchObject({ source: 'antigravity-cli', windows: ['five_hour', 'seven_day'], reason: null });
+      expect(reading.limits?.five_hour).toEqual({ used_percentage: 40, resets_at: NOW + 2 * HOUR });
+      expect(source.report(NOW)).toMatchObject({ source: 'antigravity-cli', provider: 'agy' });
+      expect(workersAllowed(reading.limits, NOW, resolveUsageBudget(config), 4).verdict).toBe('GO');
+    });
+  });
+
+  test('never falls through to a present Claude rate-limit cache', () => {
+    withTempDir('usage-source-agy', (dir) => {
+      const config = cfg(writeCache(dir, { five_hour: { used_percentage: 99, resets_at: NOW + 2 * HOUR }, seven_day: { used_percentage: 99, resets_at: NOW + 90 * HOUR } }));
+      const reading = usageSourceFor('antigravity', config, {
+        historyPath: null,
+        agyRunner: runner(JSON.stringify(payload)),
+      }).read(NOW);
+      expect(reading.source).toBe('antigravity-cli');
+      expect(reading.limits?.five_hour?.used_percentage).toBe(40);
+    });
+  });
+
+  test('a missing or failed agy is unavailable, not a Claude cache reading', () => {
+    withTempDir('usage-source-agy', (dir) => {
+      const config = cfg(writeCache(dir, both));
+      const reading = usageSourceFor('antigravity', config, {
+        historyPath: null,
+        agyRunner: runner('', 'agy: command not found', false, -1),
+      }).read(NOW);
+      expect(reading.limits).toBeNull();
+      expect(reading.source).toBe('antigravity-cli');
+      expect(reading.reason).toMatch(/antigravity/i);
+      expect(workersAllowed(reading.limits, NOW, resolveUsageBudget(config), 4).verdict).toBe('unavailable');
+    });
+  });
+
+  test('an exhausted 5-hour window from stderr is STOP-WORKERS, same as Claude', () => {
+    withTempDir('usage-source-agy', (dir) => {
+      const config = cfg(path.join(dir, 'missing.json'));
+      const reading = usageSourceFor('antigravity', config, {
+        historyPath: null,
+        agyRunner: runner('', 'RESOURCE_EXHAUSTED: Individual quota reached. Resets in 1h', false, 1),
+      }).read(NOW);
+      expect(reading.limits?.five_hour?.used_percentage).toBe(100);
+      expect(workersAllowed(reading.limits, NOW, resolveUsageBudget(config), 4).verdict).toBe('STOP-WORKERS');
+    });
+  });
+});
