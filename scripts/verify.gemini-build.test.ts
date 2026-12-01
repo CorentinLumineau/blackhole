@@ -41,6 +41,19 @@ describe('evaluateDistributionBundle', () => {
       expect(errors.some((e) => e.includes('SKILL.md'))).toBe(true);
     });
   });
+
+  test('fails with a clear message when a rules/*.md file exceeds 24,000 bytes', () => {
+    withTempDir('blackhole-verify-test', (destRoot) => {
+      populateGeminiDistributionTree(destRoot);
+      fs.writeFileSync(
+        path.join(destRoot, 'rules', 'blackhole-state.md'),
+        '# State\n' + 'x'.repeat(24_500),
+        'utf-8',
+      );
+      const errors = evaluateDistributionBundle(destRoot);
+      expect(errors.some((e) => e.includes('blackhole-state.md') && (e.includes('24000') || e.includes('24,000')))).toBe(true);
+    });
+  });
 });
 
 // Regression for issue #327: checkGeminiBuild/checkCodexAgentFiles previously only tested for a
