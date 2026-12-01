@@ -328,6 +328,9 @@ function validateDoneEvidence(evidence: CloseEvidence, issue: ForgeIssue, citedP
   if (!citedPr || citedPr.state !== 'MERGED') {
     return `cited PR #${evidence.pr} is not merged`;
   }
+  if (!prLinksIssue(citedPr, issue.number)) {
+    return `cited PR #${evidence.pr} does not reference issue #${issue.number}`;
+  }
   const covered = evidence.covered;
   if (!Array.isArray(covered) || covered.length === 0) {
     return 'done verdict requires non-empty evidence.covered with file_line entries';

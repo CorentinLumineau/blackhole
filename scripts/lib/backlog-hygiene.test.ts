@@ -197,7 +197,7 @@ describe('gateCloseProposal and closeCandidates', () => {
     ...overrides,
   });
 
-  const mergedPr = makePr(50, { state: 'MERGED', mergedAt: '2026-11-30T00:00:00Z' });
+  const mergedPr = makePr(50, { state: 'MERGED', mergedAt: '2026-11-30T00:00:00Z', body: 'Closes #10' });
 
   test('rejects zero or one refutation', () => {
     const issue = makeIssue(10);
@@ -247,6 +247,19 @@ describe('gateCloseProposal and closeCandidates', () => {
     expect(
       gateCloseProposal(validDone({ verdict: 'obsolete', evidence: { note: 'old' } }), { issue, queue: null }).admitted,
     ).toBe(false);
+  });
+
+  test('rejects a merged PR that does not reference the issue', () => {
+    const issue = makeIssue(10);
+    const unrelated = makePr(50, {
+      state: 'MERGED',
+      mergedAt: '2026-11-30T00:00:00Z',
+      title: 'Unrelated fix',
+      body: 'Closes #99',
+      headRefName: 'feat/unrelated',
+    });
+    const res = gateCloseProposal(validDone(), { issue, citedPr: unrelated, queue: null });
+    expect(res).toEqual({ admitted: false, reason: 'cited PR #50 does not reference issue #10' });
   });
 
   test('rejects cited PR that is not merged', () => {

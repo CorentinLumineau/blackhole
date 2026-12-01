@@ -222,7 +222,7 @@ describe('scripts/backlog-hygiene.ts', () => {
 
     const fake = makeFakeForge({
       issues: [makeIssue(1), makeIssue(2)],
-      prs: [makePr(90, { state: 'MERGED', mergedAt: STALE })],
+      prs: [makePr(90, { state: 'MERGED', mergedAt: STALE, body: 'Closes #1' })],
     });
 
     const result = await runClose(dir, proposalsFile, { adapter: fake.adapter, peers: soloPeers });
