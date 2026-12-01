@@ -1,4 +1,5 @@
 import { validateEntries, type Manifest } from './carry-staged-artifacts.ts';
+import { parseConceptApproval, type ConceptApproval } from './concept-approval.ts';
 
 // V-AUTO-03 — pure checks that a route's promised documentation artifacts were
 // staged (dispatch) and carried (PR). The manifest loader and entry validator are
@@ -54,4 +55,84 @@ export const collectDocCarry = (
 ): { staged: number; carried: number } => {
   const files = validateEntries(manifest?.entries ?? []).valid.filter((e) => e.target_kind === 'new_file');
   return { staged: files.length, carried: files.filter((e) => isCarried(e.target_path)).length };
+};
+
+export type InvestigatorNotes = {
+  research?: boolean;
+  investigation?: boolean;
+  analysis?: boolean;
+};
+
+export type DispatchVerdictInput = {
+  route: RouteFlags | null;
+  manifest: Manifest | null;
+  docsGovernance: boolean;
+  investigatorNotes?: InvestigatorNotes;
+  approvals?: ConceptApproval[];
+  currentBodyHash?: string | null;
+  issue?: number;
+};
+
+export type DispatchVerdict = {
+  ok: boolean;
+  reasons: string[];
+};
+
+const INVESTIGATOR_FLAG_NOTES: Array<[string, keyof InvestigatorNotes]> = [
+  ['needs_research', 'research'],
+  ['needs_investigation', 'investigation'],
+  ['needs_analysis', 'analysis'],
+];
+
+const resolveTargetHash = (route: RouteFlags, currentBodyHash: string | null | undefined): string | null => {
+  const routeHash = typeof route.body_hash === 'string' && route.body_hash.trim() !== '' ? route.body_hash : null;
+  if (currentBodyHash === undefined) return routeHash;
+  if (typeof currentBodyHash !== 'string' || currentBodyHash.trim() === '') return null;
+  if (routeHash !== null && routeHash !== currentBodyHash) return null;
+  return currentBodyHash;
+};
+
+/**
+ * Unwaivable, fail-closed dispatch verdict (V-AUTO-03). Route-flag refusals (no route, park
+ * flags, concept approval, and investigator notes when docs governance is off) always run;
+ * only the staged-manifest comparison is gated by `docsGovernance`.
+ */
+export const dispatchVerdict = (input: DispatchVerdictInput): DispatchVerdict => {
+  const { route, manifest, docsGovernance, investigatorNotes, approvals, currentBodyHash, issue } = input;
+  if (route === null) return { ok: false, reasons: ['no route recorded'] };
+
+  const reasons: string[] = [];
+
+  if (route.needs_clarification === true) reasons.push('needs_clarification: park');
+  if (route.needs_split === true) reasons.push('needs_split: park');
+
+  const conceptFlags = (['needs_design', 'needs_brainstorm'] as const).filter((f) => route[f] === true);
+  if (conceptFlags.length > 0) {
+    const targetHash = resolveTargetHash(route, currentBodyHash);
+    const approved =
+      targetHash !== null &&
+      (approvals ?? []).some((raw) => {
+        const approval = parseConceptApproval(raw);
+        if (!approval) return false;
+        if (issue !== undefined && approval.issue !== issue) return false;
+        return approval.body_hash === targetHash;
+      });
+    if (!approved) {
+      reasons.push(`${conceptFlags.join('/')}: no owner concept approval for this issue and body hash`);
+    }
+  }
+
+  if (docsGovernance) {
+    for (const promised of dispatchGaps(promisedRoutes(route), manifest)) {
+      reasons.push(`route "${promised}" has no staged manifest entry`);
+    }
+  } else {
+    for (const [flag, key] of INVESTIGATOR_FLAG_NOTES) {
+      if (route[flag] === true && investigatorNotes?.[key] !== true) {
+        reasons.push(`${flag}: investigator output missing`);
+      }
+    }
+  }
+
+  return { ok: reasons.length === 0, reasons };
 };

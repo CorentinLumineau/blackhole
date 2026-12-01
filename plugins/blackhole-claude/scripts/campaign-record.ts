@@ -4,12 +4,13 @@ import { readJsonFile } from './lib/fs.ts';
 import {
   addDecision,
   addScopeEntry,
-  DECISIONS_FILE,
   isIsoDate,
   readDecisions,
   readScopeEntries,
+  writeDecisionsFile,
   writeJsonAtomic,
 } from './lib/campaign-status/record.ts';
+import { latestRoute } from './lib/route-artifacts.ts';
 import {
   addPendingDecision,
   askOrPark,
@@ -18,9 +19,10 @@ import {
   retiredSleepModeWarning,
   wakeBatch,
   writePendingDecisions,
+  type PendingDecision,
   type PendingOption,
 } from './lib/campaign-status/pending-decisions.ts';
-import { SCOPE_KINDS, type QueueIssue, type ScopeEntry, type ScopeKind } from './lib/campaign-status/types.ts';
+import { SCOPE_KINDS, type OwnerDecision, type QueueIssue, type ScopeEntry, type ScopeKind } from './lib/campaign-status/types.ts';
 import { readBudgetPanel } from './lib/campaign-status/budget.ts';
 import { USAGE_HISTORY_FILE } from './lib/usage-history.ts';
 import {
@@ -167,6 +169,36 @@ function readQueueIssues(campaignDir: string): Record<string, QueueIssue> | null
   return queue?.issues ?? null;
 }
 
+const isConceptRejection = (answer: string): boolean =>
+  /^(no|reject(?:ed)?|rework|hold|declin(?:e|ed)|cancel|den(?:y|ied)|abort|stop)\b/i.test(answer.trim());
+
+/**
+ * Derives `{ issue, body_hash }` when resolving a parked `concept-approval` decision so
+ * `route-artifacts.ts` can verify the approval against the issue's current `route.body_hash`.
+ */
+function conceptApprovalForResolve(
+  campaignDir: string,
+  decision: PendingDecision,
+  answer: string,
+): { issue: number; body_hash: string } | undefined {
+  if (decision.gate !== 'concept-approval' || isConceptRejection(answer)) return undefined;
+  if (decision.blocks.length === 0) {
+    throw new Error(`Cannot resolve concept-approval ${decision.id}: no blocked issue in blocks.`);
+  }
+  const ledger = readOptionalJson(path.join(campaignDir, 'findings-ledger.json')) as Parameters<typeof latestRoute>[0];
+  const queue = readOptionalJson(path.join(campaignDir, 'queue.json')) as Parameters<typeof latestRoute>[1];
+  const issue =
+    decision.blocks.find((b) => {
+      const r = latestRoute(ledger, queue, b);
+      return r?.needs_design === true || r?.needs_brainstorm === true;
+    }) ?? decision.blocks[0];
+  const route = latestRoute(ledger, queue, issue);
+  const bodyHash = typeof route?.body_hash === 'string' ? route.body_hash.trim() : '';
+  if (!bodyHash) {
+    throw new Error(`Cannot resolve concept-approval ${decision.id}: issue #${issue} has no route.body_hash.`);
+  }
+  return { issue, body_hash: bodyHash };
+}
 /** The status page's budget panel for this host, now. */
 const readBudget = (campaignDir: string, config: Record<string, unknown>, now: Date) =>
   readBudgetPanel(config, resolveHost(campaignDir, process.env), Math.floor(now.getTime() / 1000), path.join(campaignDir, USAGE_HISTORY_FILE));
@@ -218,9 +250,8 @@ export function runRecord(
     if (flags.kind || flags.reason || flags.filter) throw new Error(`decision takes --text, --refs and --date only. ${USAGE}`);
     const refs = parseRefs(flags.refs);
     const decision = { date: dateOf(flags, now), text: requireText(flags.text), ...(refs ? { refs } : {}) };
-    const file = path.join(flags.campaignDir, DECISIONS_FILE);
     const decisions = addDecision(readDecisions(flags.campaignDir, true), decision);
-    writeJsonAtomic(file, { decisions });
+    writeDecisionsFile(flags.campaignDir, decisions);
     return `Decision ${decision.date}: ${decision.text} (${decisions.length} recorded)`;
   }
 
@@ -300,13 +331,15 @@ export function runRecord(
   if (sub === 'resolve') {
     const answer = requireText(flags.answer, '--answer');
     const { file, decision } = resolvePendingDecision(readPendingDecisions(flags.campaignDir), requireText(flags.id, '--id'));
-    const record = {
+    const conceptApproval = conceptApprovalForResolve(flags.campaignDir, decision, answer);
+    const record: OwnerDecision = {
       date: dateOf(flags, now),
       text: `${decision.question} → ${answer}`,
       ...(decision.blocks.length ? { refs: decision.blocks } : {}),
+      ...(conceptApproval ? { concept_approval: conceptApproval } : {}),
     };
     const decisions = addDecision(readDecisions(flags.campaignDir, true), record);
-    writeJsonAtomic(path.join(flags.campaignDir, DECISIONS_FILE), { decisions });
+    writeDecisionsFile(flags.campaignDir, decisions);
     writePendingDecisions(flags.campaignDir, file, true);
     const unblock = decision.blocks.length ? `Unblock ${decision.blocks.map((b) => `#${b}`).join(', ')}` : 'Nothing to unblock';
     return `Resolved ${decision.id} → ${answer}. ${unblock} (${file.decisions.length} still pending)`;
