@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { deriveConcernSlug, planTargetPath } from './concern-slug.ts';
 import { walkMdFilesAbs } from './check-common.ts';
+import { resolveDocContract } from './doc-contract.ts';
 import { docIndexRow, isArchivedDocPath } from './doc-index-generate.ts';
 
 // Deterministic, read-only lookup of documentation related to an issue title. Advisory by
@@ -62,6 +63,7 @@ export const findRelatedDocs = ({ repoRoot, title, issue, limit = DEFAULT_RELATE
   const query = queryTokens(title, issue);
   const docsDir = path.join(repoRoot, 'documentation');
   const ownPlanPath = planTargetPath(title, issue);
+  const archiveRule = resolveDocContract(repoRoot).contract.archive;
 
   const related: RelatedDoc[] = [];
   let duplicate: { path: string; jaccard: number } | null = null;
@@ -70,7 +72,7 @@ export const findRelatedDocs = ({ repoRoot, title, issue, limit = DEFAULT_RELATE
   for (const abs of walkMdFilesAbs(docsDir)) {
     const rel = path.relative(docsDir, abs).split(path.sep).join('/');
     const folder = rel.split('/')[0];
-    if (!CORPUS_FOLDERS.includes(folder) || rel === 'INDEX.md' || rel.endsWith('/INDEX.md') || isArchivedDocPath(rel)) continue;
+    if (!CORPUS_FOLDERS.includes(folder) || rel === 'INDEX.md' || rel.endsWith('/INDEX.md') || isArchivedDocPath(rel, archiveRule)) continue;
     const row = docIndexRow(rel, fs.readFileSync(abs, 'utf-8'));
     if (SKIPPED_STATUSES.has(row.status)) continue;
     corpusSize++;
