@@ -107,6 +107,11 @@ describe('probeStackApi', () => {
     expect(
       probeStackApi({ repo: 'no-slash', forge: 'github', forgeChannel: 'gh', probe: unexpectedProbe }),
     ).toEqual({ status: 'unknown', reason: 'invalid repository slug' });
+    for (const dotSlug of ['../users', './repo', 'owner/..', 'owner/.', '../..', './.']) {
+      expect(
+        probeStackApi({ repo: dotSlug, forge: 'github', forgeChannel: 'gh', probe: unexpectedProbe }),
+      ).toEqual({ status: 'unknown', reason: 'invalid repository slug' });
+    }
   });
 
   test('returns unknown when forgeChannel is null or mcp without calling probe', () => {

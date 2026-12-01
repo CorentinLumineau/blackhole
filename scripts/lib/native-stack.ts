@@ -27,6 +27,12 @@ export type ProbeStackApiOptions = {
 const VALID_REPO_SLUG = /^[A-Za-z0-9_.][A-Za-z0-9_.-]*\/[A-Za-z0-9_.][A-Za-z0-9_.-]*$/;
 const DEFAULT_PROBE_TIMEOUT_MS = 5000;
 
+const isValidRepoSlug = (repo: string): boolean => {
+  if (!VALID_REPO_SLUG.test(repo)) return false;
+  const [owner, name] = repo.split('/');
+  return owner !== '.' && owner !== '..' && name !== '.' && name !== '..';
+};
+
 /**
  * Classifies one `GET repos/<owner>/<repo>/stacks?per_page=1` probe response.
  * Any failure mode other than HTTP 200 fails closed via `unavailable` or `unknown`.
@@ -61,7 +67,7 @@ export function probeStackApi(opts: ProbeStackApiOptions): StackApiProbeResult {
   if (opts.forge && opts.forge !== 'github') {
     return { status: 'unavailable', reason: `native stack API is GitHub-only (forge=${opts.forge})` };
   }
-  if (!opts.repo || !VALID_REPO_SLUG.test(opts.repo)) {
+  if (!opts.repo || !isValidRepoSlug(opts.repo)) {
     return { status: 'unknown', reason: opts.repo ? 'invalid repository slug' : 'no repository configured' };
   }
   if (opts.forgeChannel !== 'gh' && opts.forgeChannel !== 'rest') {
