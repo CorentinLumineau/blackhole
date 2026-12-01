@@ -51,6 +51,11 @@ export async function claimIssue(ops: ClaimOps, issue: number, lane: string, use
     const live = foreign.filter((l) => !stale.includes(l));
     if (live.length > 0) return { verdict: 'HELD', held_by: laneOfLabel(live[0]) as string };
   }
+  // An open linked PR means the issue is already taken, even with no claim label.
+  if (!hasOwn) {
+    const activityAt = await ops.prActivity(issue);
+    if (activityAt !== null) return { verdict: 'HELD', held_by: 'open-pr' };
+  }
   if (hasOwn && assigned && stale.length === 0) return { verdict: 'ALREADY-OWN' };
 
   if (!hasOwn) await ops.ensureLabel(own);
