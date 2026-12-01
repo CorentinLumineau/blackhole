@@ -4,7 +4,7 @@ summary: "Every bootstrap and resume resolves a recorded run context (host, surf
 status: accepted
 review_trigger: "on a new host or surface, or a change to a host's tool list"
 created: 2026-10-10
-last_updated: 2026-10-10
+last_updated: 2026-12-01
 related:
   - documentation/decisions/ADR-009-claude-marketplace-bundle-isolation.md
 ---
@@ -63,3 +63,9 @@ on a disk that is reclaimed when the session ends.
 - Cursor Cloud has no reliable environment marker, so its agent passes `--host` and `--surface`.
   A wrong report there yields a wrong route; the source tag makes that visible after the fact.
 - A new host or surface is one row in `routeRunContext`, one fixture and one detection rule.
+
+## Amendment (2026-12-01, #1754) — HostAdapter and supported host matrix
+
+- `scripts/lib/host-adapter.ts` introduces `HostAdapter` and `HOST_ADAPTERS`, routing host detection (`detectHost`), surface resolution, usage/quota source selection (`usageSourceFor`), spawn pattern capabilities, claim lanes, and hook/settings roots through one backend registry.
+- The supported runtime host matrix (`--host`) is expanded to `claude | cursor | antigravity | grokbot | generic`. Codex CLI and unbranded CLI sessions pass `--host generic` until a dedicated probe exists.
+- `unknown` without `--host` no longer falls through to `~/.claude` / `CLAUDE_CONFIG_DIR` rate-limit caches; missing probes fail closed to `unavailable` with an explicit reason (`parallel_max`), while `--usage-file` remains honoured on every host.

@@ -197,7 +197,7 @@ describe('usage-probe CLI', () => {
       expect(fs.existsSync(cache)).toBe(true);
       const r = spawnSync('bun', ['run', budget, '--config', configPath, '--now', String(NOW), '--parallel-max', '3'], {
         encoding: 'utf-8',
-        env: { PATH: process.env.PATH ?? '' },
+        env: { PATH: process.env.PATH ?? '', CLAUDECODE: '1' },
       });
       expect(r.status).toBe(0);
       const verdict = JSON.parse(r.stdout);
@@ -210,7 +210,7 @@ describe('usage-probe CLI', () => {
     withTempDir('usage-probe-cli', (dir) => {
       const configPath = path.join(dir, 'config.json');
       fs.writeFileSync(configPath, JSON.stringify({ usage_budget: { enabled: true } }));
-      const env = { PATH: process.env.PATH ?? '', HOME: dir };
+      const env = { PATH: process.env.PATH ?? '', HOME: dir, CLAUDECODE: '1' };
       const windows = { five_hour: { utilization: 0.1, resetsAt: NOW + 4 * 3600 }, seven_day: { utilization: 0.1, resetsAt: NOW + 3 * DAY } };
       const file = path.join(dir, 'events.json');
       fs.writeFileSync(file, JSON.stringify(event(windows)));
@@ -374,7 +374,7 @@ describe('usage-probe --from-ccd-usage CLI', () => {
       const configPath = path.join(dir, 'config.json');
       fs.writeFileSync(configPath, JSON.stringify({ usage_budget: { enabled: true }, resource_policy: { pace: { cache_path: cache } } }));
       expect(run(dir, ['--from-ccd-usage', '-', '--config', configPath], standard).status).toBe(0);
-      const r = spawnSync('bun', ['run', budget, '--config', configPath, '--now', String(NOW), '--parallel-max', '10'], { encoding: 'utf-8', env: { PATH: process.env.PATH ?? '' } });
+      const r = spawnSync('bun', ['run', budget, '--config', configPath, '--now', String(NOW), '--parallel-max', '10'], { encoding: 'utf-8', env: { PATH: process.env.PATH ?? '', CLAUDECODE: '1' } });
       expect(r.status).toBe(0);
       const verdict = JSON.parse(r.stdout);
       expect(verdict.verdict).not.toBe('unavailable');
