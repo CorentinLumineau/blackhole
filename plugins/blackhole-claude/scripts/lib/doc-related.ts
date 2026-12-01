@@ -32,6 +32,7 @@ const tokenize = (text: string): string[] =>
 
 const unique = (tokens: string[]): string[] => [...new Set(tokens)];
 
+/** Normalized, deduplicated search tokens derived from an issue title via its concern slug. */
 export const queryTokens = (title: string, issue: number): string[] =>
   unique(tokenize(deriveConcernSlug(title, issue)));
 
@@ -56,6 +57,7 @@ export type FindRelatedInput = { repoRoot: string; title: string; issue: number;
 
 const round = (n: number): number => Math.round(n * 1e6) / 1e6;
 
+/** Advisory lookup: ranked related docs plus an optional duplicate-plan signal; read-only, paths and scores only. */
 export const findRelatedDocs = ({ repoRoot, title, issue, limit = DEFAULT_RELATED_LIMIT }: FindRelatedInput): RelatedResult => {
   const query = queryTokens(title, issue);
   const docsDir = path.join(repoRoot, 'documentation');

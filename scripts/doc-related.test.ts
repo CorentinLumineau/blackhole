@@ -39,4 +39,14 @@ describe('doc-related CLI', () => {
     expect(r.status).toBe(2);
     expect(r.stderr).toContain('usage: doc-related.ts');
   });
+
+  test.each([
+    ['--limit 0', ['--title', 't', '--limit', '0']],
+    ['--limit abc', ['--title', 't', '--limit', 'abc']],
+    ['non-integer --issue', ['--title', 't', '--issue', '1.5']],
+  ])('%s exits 2', (_name, args) => {
+    const r = run(args);
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain('usage: doc-related.ts');
+  });
 });

@@ -113,6 +113,8 @@ describe('findRelatedDocs', () => {
       writeDoc(root, 'plans/plan-alpha-bravo.md', 'x');
       const r = findRelatedDocs({ repoRoot: root, title: 'alpha bravo', issue: 1, limit: 5 });
       expect(r.duplicate_plan).toBeNull();
+      expect(r.related.map((d) => d.path)).not.toContain('documentation/plans/plan-alpha-bravo.md');
+      expect(r.related.map((d) => d.path)).toContain('documentation/audits/plan-alpha-bravo.md');
     });
   });
 
