@@ -58,6 +58,11 @@ describe('readRateLimits', () => {
     expect(readRateLimits(file, NOW, 600)).toMatchObject({ origin: 'probe', observedAt: NOW - 30 });
   });
 
+  test('an oauth_usage payload reports origin probe', () => {
+    const file = cacheFile({ rate_limits: limits([50, DAY], [10, HOUR]), source: 'oauth_usage' }, 30);
+    expect(readRateLimits(file, NOW, 600)).toMatchObject({ origin: 'probe', observedAt: NOW - 30 });
+  });
+
   test('a statusline payload reports origin statusline', () => {
     const file = cacheFile({ rate_limits: limits([50, DAY], [10, HOUR]) });
     expect(readRateLimits(file, NOW, 600)).toMatchObject({ origin: 'statusline', observedAt: NOW });
@@ -78,8 +83,20 @@ describe('RATE_WINDOW_NAMES', () => {
 
 describe('resolveRateLimitCachePath', () => {
   test('defaults under the home directory, and honours resource_policy.pace.cache_path', () => {
-    expect(resolveRateLimitCachePath({})).toBe(path.join(os.homedir(), '.claude', 'cache', 'rate-limits.json'));
+    expect(resolveRateLimitCachePath({}, {})).toBe(path.join(os.homedir(), '.claude', 'cache', 'rate-limits.json'));
     expect(resolveRateLimitCachePath({ resource_policy: { pace: { cache_path: '/x/y.json' } } })).toBe('/x/y.json');
+  });
+
+  test('CLAUDE_CONFIG_DIR selects the default cache directory; cache_path still wins', () => {
+    const env = { CLAUDE_CONFIG_DIR: '/x' };
+    expect(resolveRateLimitCachePath({}, env)).toBe(path.join('/x', 'cache', 'rate-limits.json'));
+    expect(resolveRateLimitCachePath({ resource_policy: { pace: { cache_path: '/c.json' } } }, env)).toBe('/c.json');
+  });
+
+  test('an empty or unset CLAUDE_CONFIG_DIR falls back to ~/.claude', () => {
+    const home = path.join(os.homedir(), '.claude', 'cache', 'rate-limits.json');
+    expect(resolveRateLimitCachePath({}, { CLAUDE_CONFIG_DIR: '' })).toBe(home);
+    expect(resolveRateLimitCachePath({}, {})).toBe(home);
   });
 });
 

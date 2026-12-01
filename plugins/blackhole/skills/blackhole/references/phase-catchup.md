@@ -22,7 +22,7 @@ Set `catchup.lane` per account before a second account runs on the same repo (th
    check), which writes nothing: print the resolved repository and campaign directory, and ask
    Continue here / Stop when the session's stated target names another repository. Then resolve
    the run context (`run-context.md`), as for any `run`.
-2. **Read usage.** `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/usage.ts` prints one normalized reading. On a host with only an app
+2. **Read usage.** On a Claude host whose rate-limit cache is missing or stale and that has a credentials file, first run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/usage-probe.ts --from-oauth` (`run-context.md` § Claude usage sources, item 4; exit `4` means refused, continue with the other sources). `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/usage.ts` prints one normalized reading. On a host with only an app
    usage tool (no statusline cache), write that tool's output to a file as is (the raw desktop `get_usage` payload is accepted) and pass it to `usage` and
    `pace-floor` as `--usage <file>`, and to the gate as `--usage-file <file>` (the gate's own
    `--usage` takes inline JSON). On Antigravity, `usage.ts` runs `agy -p /usage --output-format json`

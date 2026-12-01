@@ -4,7 +4,11 @@ import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { root } from './lib/build/paths.ts';
 import { withTempDir } from './lib/test-fixtures.ts';
-import { ccdUsageToRateLimits, eventsToRateLimits, NoCurrentWindow } from './usage-probe.ts';
+import { makeTempDir } from './lib/fs.ts';
+import { ccdUsageToRateLimits, eventsToRateLimits, NoCurrentWindow, oauthUsageToRateLimits, probeExitCode, runOAuthProbe } from './usage-probe.ts';
+import { readRateLimits } from './lib/rate-limit-cache.ts';
+import { usageSourceFor } from './lib/usage-source.ts';
+import { OAuthUsageError } from './lib/claude-oauth-usage.ts';
 import { readUsageHistory } from './lib/usage-history.ts';
 
 const probe = path.join(root, 'scripts', 'usage-probe.ts');
@@ -375,6 +379,215 @@ describe('usage-probe --from-ccd-usage CLI', () => {
       const verdict = JSON.parse(r.stdout);
       expect(verdict.verdict).not.toBe('unavailable');
       expect(verdict.reasons.join(' ')).not.toContain('rate-limit cache');
+    });
+  });
+});
+
+// The live response shape of GET /api/oauth/usage, token-free: utilization is a percent 0-100,
+// resets_at is ISO-8601 with microseconds and +00:00, unused windows are null.
+const OAUTH_NOW = 1796128800; // 2026-12-01T12:40:00Z
+const OAUTH_FIVE_RESET = 1796146800; // 2026-12-01T17:40:00Z
+const OAUTH_WEEK_RESET = 1796724000; // 2026-12-08T10:00:00Z
+const OAUTH_LIVE_SHAPE = {
+  five_hour: { utilization: 10.0, resets_at: '2026-12-01T17:40:00.306071+00:00', limit_dollars: null, used_dollars: null, remaining_dollars: null, locked_reason: null },
+  seven_day: { utilization: 4.0, resets_at: '2026-12-08T10:00:00.306094+00:00', limit_dollars: null, used_dollars: null, remaining_dollars: null, locked_reason: null },
+  seven_day_oauth_apps: null,
+  seven_day_opus: null,
+  seven_day_sonnet: null,
+  extra_usage: { is_enabled: false, monthly_limit: null, used_credits: null, utilization: null },
+  pace: null,
+  message_limit: null,
+};
+const oauth = (patch: Record<string, unknown> = {}) => JSON.stringify({ ...OAUTH_LIVE_SHAPE, ...patch });
+const oauthWin = (utilization: unknown, resets_at: unknown = '2026-12-08T10:00:00.306094+00:00') => ({ utilization, resets_at });
+
+describe('oauthUsageToRateLimits', () => {
+  test('the live shape yields both windows, microseconds floored, observedAt = now', () => {
+    expect(oauthUsageToRateLimits(oauth(), OAUTH_NOW)).toEqual({
+      limits: {
+        five_hour: { used_percentage: 10, resets_at: OAUTH_FIVE_RESET },
+        seven_day: { used_percentage: 4, resets_at: OAUTH_WEEK_RESET },
+      },
+      observedAt: OAUTH_NOW,
+    });
+  });
+
+  test('utilization is already a percent: no scaling, rounded to 2 decimals', () => {
+    const r = oauthUsageToRateLimits(oauth({ seven_day: oauthWin(37.456) }), OAUTH_NOW);
+    expect(r.limits.seven_day?.used_percentage).toBe(37.46);
+    expect(oauthUsageToRateLimits(oauth({ seven_day: oauthWin(0) }), OAUTH_NOW).limits.seven_day?.used_percentage).toBe(0);
+    expect(oauthUsageToRateLimits(oauth({ seven_day: oauthWin(100) }), OAUTH_NOW).limits.seven_day?.used_percentage).toBe(100);
+  });
+
+  test('a null window is treated as absent', () => {
+    const r = oauthUsageToRateLimits(oauth({ five_hour: null }), OAUTH_NOW);
+    expect(Object.keys(r.limits)).toEqual(['seven_day']);
+  });
+
+  test('a null resets_at drops that window', () => {
+    const r = oauthUsageToRateLimits(oauth({ five_hour: oauthWin(10, null) }), OAUTH_NOW);
+    expect(Object.keys(r.limits)).toEqual(['seven_day']);
+  });
+
+  test('a window past its reset is dropped', () => {
+    const r = oauthUsageToRateLimits(oauth({ five_hour: oauthWin(10, '2026-12-01T12:00:00.000000+00:00') }), OAUTH_NOW);
+    expect(Object.keys(r.limits)).toEqual(['seven_day']);
+  });
+
+  test('no current window throws NoCurrentWindow', () => {
+    expect(() => oauthUsageToRateLimits(oauth({ five_hour: null, seven_day: null }), OAUTH_NOW)).toThrow(NoCurrentWindow);
+    expect(() => oauthUsageToRateLimits('{}', OAUTH_NOW)).toThrow(NoCurrentWindow);
+    const past = '2026-12-01T12:00:00.000000+00:00';
+    expect(() => oauthUsageToRateLimits(oauth({ five_hour: oauthWin(5, past), seven_day: oauthWin(5, past) }), OAUTH_NOW)).toThrow(NoCurrentWindow);
+  });
+
+  test.each([-1, 100.01, '10', null, Number.NaN])('utilization %p is rejected', (bad) => {
+    // NaN serialises to null in JSON, which is also not a number.
+    expect(() => oauthUsageToRateLimits(oauth({ seven_day: oauthWin(bad) }), OAUTH_NOW)).toThrow(/utilization must be a number 0-100/);
+  });
+
+  test('an unparseable or non-string resets_at is rejected', () => {
+    expect(() => oauthUsageToRateLimits(oauth({ seven_day: oauthWin(5, 'soon') }), OAUTH_NOW)).toThrow(/resets_at/);
+    expect(() => oauthUsageToRateLimits(oauth({ seven_day: oauthWin(5, 12345) }), OAUTH_NOW)).toThrow(/resets_at/);
+  });
+
+  test('malformed JSON and a non-object root are rejected', () => {
+    expect(() => oauthUsageToRateLimits('{nope', OAUTH_NOW)).toThrow(/input is not valid JSON/);
+    for (const root of ['[]', '"x"', '12', 'null']) expect(() => oauthUsageToRateLimits(root, OAUTH_NOW)).toThrow(/JSON object/);
+  });
+
+  test('unknown keys, even populated ones, are ignored', () => {
+    const noisy = oauth({
+      pace: { on_track: true },
+      extra_usage: { is_enabled: true, utilization: 999 },
+      seven_day_opus: oauthWin(99),
+      brand_new_key: [1, 2, 3],
+    });
+    expect(oauthUsageToRateLimits(noisy, OAUTH_NOW)).toEqual(oauthUsageToRateLimits(oauth(), OAUTH_NOW));
+  });
+});
+
+describe('usage-probe --from-oauth', () => {
+  // withTempDir removes the directory as soon as its synchronous callback returns, before an async body finishes.
+  const withAsyncTempDir = async (fn: (dir: string) => Promise<void>) => {
+    const dir = makeTempDir('usage-probe-oauth');
+    try {
+      await fn(dir);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const SENTINEL = 'sk-ant-SENTINEL-do-not-leak';
+  const writeCreds = (dir: string, extra: Record<string, unknown> = {}) =>
+    fs.writeFileSync(path.join(dir, '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: SENTINEL, expiresAt: (OAUTH_NOW + 3600) * 1000, ...extra } }));
+  const fake = (status: number, body: string) => (async () => new Response(body, { status })) as unknown as typeof fetch;
+  const paths = (dir: string) => ({ cachePath: path.join(dir, 'cache', 'rate-limits.json'), historyPath: path.join(dir, 'usage-history.jsonl') });
+
+  test('a 200 writes the oauth_usage cache dated now, one weekly history row, and usage-source reports provider probe', async () => {
+    await withAsyncTempDir(async (dir) => {
+      writeCreds(dir);
+      const { cachePath, historyPath } = paths(dir);
+      await runOAuthProbe({ env: { CLAUDE_CONFIG_DIR: dir }, now: OAUTH_NOW, fetchImpl: fake(200, oauth()), cachePath, historyPath });
+      const written = JSON.parse(fs.readFileSync(cachePath, 'utf-8'));
+      expect(written.source).toBe('oauth_usage');
+      expect(written.observed_at).toBe(OAUTH_NOW);
+      expect(Math.floor(fs.statSync(cachePath).mtimeMs / 1000)).toBe(OAUTH_NOW);
+      expect(fs.readFileSync(cachePath, 'utf-8')).not.toContain(SENTINEL);
+      expect(readUsageHistory(historyPath)).toEqual([{ observed_at: OAUTH_NOW, used_percentage: 4, resets_at: OAUTH_WEEK_RESET }]);
+      expect(readRateLimits(cachePath, OAUTH_NOW, 600)).toMatchObject({ origin: 'probe', observedAt: OAUTH_NOW });
+      const reading = usageSourceFor('claude', { usage_budget: { enabled: true } }, { historyPath, cachePath }).report(OAUTH_NOW);
+      expect(reading).toMatchObject({ source: 'rate-limit-cache', provider: 'probe' });
+      expect(reading.windows.map((w) => w.name)).toEqual(['five_hour', 'seven_day']);
+    });
+  });
+
+  test('every refusal class maps to its exit code and none leaks the token', async () => {
+    await withAsyncTempDir(async (dir) => {
+      writeCreds(dir);
+      const base = { env: { CLAUDE_CONFIG_DIR: dir }, now: OAUTH_NOW, ...paths(dir) };
+      const outcome = async (fetchImpl: typeof fetch, over: Partial<Parameters<typeof runOAuthProbe>[0]> = {}) => {
+        const e = await runOAuthProbe({ ...base, fetchImpl, ...over }).catch((x) => x);
+        expect(String(e?.message ?? '')).not.toContain(SENTINEL);
+        return e;
+      };
+      const none = await outcome(fake(200, oauth({ five_hour: null, seven_day: null })));
+      expect(none).toBeInstanceOf(NoCurrentWindow);
+      expect(probeExitCode(none)).toBe(1);
+      const bad = await outcome(fake(200, 'not json'));
+      expect(bad.message).toBe('input is not valid JSON');
+      expect(probeExitCode(bad)).toBe(2);
+      const blocker = path.join(dir, 'blocker');
+      fs.writeFileSync(blocker, 'x');
+      const unwritable = await outcome(fake(200, oauth()), { cachePath: path.join(blocker, 'rl.json') });
+      expect(probeExitCode(unwritable)).toBe(3);
+      const unauthorised = await outcome(fake(401, SENTINEL));
+      expect(unauthorised).toBeInstanceOf(OAuthUsageError);
+      expect(unauthorised.message).toBe('HTTP 401');
+      expect(probeExitCode(unauthorised)).toBe(4);
+    });
+  });
+
+  test('a refusal before the request writes nothing', async () => {
+    await withAsyncTempDir(async (dir) => {
+      let called = false;
+      const fetchImpl = (async () => {
+        called = true;
+        return new Response(oauth());
+      }) as unknown as typeof fetch;
+      const { cachePath, historyPath } = paths(dir);
+      const e = await runOAuthProbe({ env: { CLAUDE_CONFIG_DIR: dir }, now: OAUTH_NOW, fetchImpl, cachePath, historyPath }).catch((x) => x);
+      expect(e).toBeInstanceOf(OAuthUsageError);
+      expect(called).toBe(false);
+      expect(fs.existsSync(cachePath)).toBe(false);
+      expect(fs.existsSync(historyPath)).toBe(false);
+    });
+  });
+
+  describe('CLI', () => {
+    // Every spawned case refuses before any request, so no network is reached.
+    const run = (dir: string, args: string[]) =>
+      spawnSync('bun', ['run', probe, ...args, '--now', String(OAUTH_NOW)], { encoding: 'utf-8', cwd: dir, env: { PATH: process.env.PATH ?? '', CLAUDE_CONFIG_DIR: dir } });
+    const expectClean = (dir: string, r: ReturnType<typeof run>) => {
+      expect(r.stdout + r.stderr).not.toContain(SENTINEL);
+      expect(fs.existsSync(path.join(dir, 'cache', 'rate-limits.json'))).toBe(false);
+      expect(fs.existsSync(path.join(dir, '.blackhole', 'usage-history.jsonl'))).toBe(false);
+    };
+
+    test('a missing credentials file exits 4', () => {
+      withTempDir('usage-probe-oauth', (dir) => {
+        const r = run(dir, ['--from-oauth']);
+        expect(r.status).toBe(4);
+        expect(r.stderr).toContain(path.join(dir, '.credentials.json'));
+        expectClean(dir, r);
+      });
+    });
+
+    test('an expired token exits 4 with the refresh hint', () => {
+      withTempDir('usage-probe-oauth', (dir) => {
+        writeCreds(dir, { expiresAt: (OAUTH_NOW - 1) * 1000 });
+        const r = run(dir, ['--from-oauth']);
+        expect(r.status).toBe(4);
+        expect(r.stderr).toContain('token expired');
+        expectClean(dir, r);
+      });
+    });
+
+    test('a credentials file without an access token exits 4', () => {
+      withTempDir('usage-probe-oauth', (dir) => {
+        fs.writeFileSync(path.join(dir, '.credentials.json'), JSON.stringify({ claudeAiOauth: { refreshToken: SENTINEL } }));
+        const r = run(dir, ['--from-oauth']);
+        expect(r.status).toBe(4);
+        expectClean(dir, r);
+      });
+    });
+
+    test('--from-oauth with another source, or with a value, is bad usage (exit 2)', () => {
+      withTempDir('usage-probe-oauth', (dir) => {
+        writeCreds(dir);
+        expect(run(dir, ['--from-oauth', '--from-events', 'x.json']).status).toBe(2);
+        expect(run(dir, ['--from-oauth', 'somevalue']).status).toBe(2);
+        expect(run(dir, ['--from-oauth', '--from-ccd-usage', 'x.json']).status).toBe(2);
+      });
     });
   });
 });
