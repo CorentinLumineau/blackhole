@@ -1,5 +1,5 @@
-import * as fs from 'fs';
 import * as path from 'path';
+import { readJsonFile } from './fs.ts';
 import { claudeConfigDir } from './rate-limit-cache.ts';
 
 // The only module that touches the Claude OAuth credentials file. It reads `claudeAiOauth.accessToken`
@@ -21,7 +21,7 @@ export const readOAuthCredentials = (now: number, env: NodeJS.ProcessEnv = proce
   const file = credentialsPath(env);
   let parsed: unknown;
   try {
-    parsed = JSON.parse(fs.readFileSync(file, 'utf-8'));
+    parsed = readJsonFile(file, file);
   } catch {
     throw new OAuthUsageError(`cannot read Claude credentials at ${file}`);
   }
