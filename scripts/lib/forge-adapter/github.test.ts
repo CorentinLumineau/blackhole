@@ -424,7 +424,7 @@ describe('GitHubForgeAdapter (REST)', () => {
     const fresh = new Date(Date.now() - 3_600_000).toISOString();
 
     test('claim posts the label then the assignee and returns CLAIMED', async () => {
-      mockApi(() => ({ stdout: issueRow(7, { labels: [], assignees: [], updated_at: fresh }) }));
+      mockApi((_m, endpoint) => (endpoint.includes('/pulls') ? { stdout: [] } : { stdout: issueRow(7, { labels: [], assignees: [], updated_at: fresh }) }));
       expect(await adapter.claim(7, 'acct-a', 'me')).toEqual({ verdict: 'CLAIMED' });
       const writes = calls.filter((c) => c.method !== 'GET').map((c) => `${c.method} ${c.endpoint}`);
       expect(writes).toEqual(['POST repos/owner/repo/issues/7/labels', 'POST repos/owner/repo/issues/7/assignees']);

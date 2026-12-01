@@ -411,6 +411,7 @@ describe('GitLabForgeAdapter claim and release', () => {
 
   test('claim labels the issue then PUTs the union of assignee ids', async () => {
     mockGlab((e) => (e.startsWith('users?') ? [{ id: 99 }] : issue({ assignees: [{ id: 5, username: 'other' }] })));
+    jsonSpy = spyOn(glabCli, 'runGlabJson').mockReturnValue([]);
     expect(await adapter.claim(7, 'acct-a', 'me')).toEqual({ verdict: 'CLAIMED' });
     expect(textCalls).toContainEqual(['issue', 'update', '7', '--repo', 'group/project', '--label', 'in-progress:acct-a']);
     expect(apiWrites()).toEqual([`${issueEndpoint}?assignee_ids[]=5&assignee_ids[]=99`]);
