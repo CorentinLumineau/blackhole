@@ -296,6 +296,9 @@ file or schedule discoveries until incident mode exits.
      - The next auto-sync step reconciles the new issue into `queue.json` as a new campaign backlog item.
   3. If $\text{Priority} < 30$:
      - Set status in findings ledger to `archived` (marked as low-value). Do not file a GitHub issue to keep the backlog clean and noise-free.
+- **Docs-lifecycle archival sweep** (gated only on `docs_governance.enabled` resolving `true` and an existing `documentation/` directory — kaizen plays no part): run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/doc-curate.ts --repo-root <abs repo root> --check`. When it exits 1 (`N = archivable.length`):
+  - If an open issue's title starts with `docs-lifecycle: archive`, update its body in place with the current `archivable` paths instead of opening a second issue.
+  - Otherwise, write one findings-ledger row and file one batched issue titled `docs-lifecycle: archive N deprecated docs past the deprecation window` through the filing commands above using `pareto_line=$(bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/pareto-file.ts line --gain 5 --effort 4) || exit 1` and `pareto_label=$(bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/pareto-file.ts label --gain 5 --effort 4) || exit 1` (Priority 35).
  
 ## Campaign complete
  
@@ -305,6 +308,8 @@ gh issue list --state open $scope_args → []
 gh pr list --state open → [] (excluding LGTM'd `leave-open` PRs, which count as delivered)
 queue.json: no in-flight entries
 ```
+
+When `docs_governance.enabled` resolves `true` and `documentation/` exists, also check `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/doc-curate.ts --repo-root <abs repo root> --check`: do not report campaign complete while `doc-curate.ts --check` exits 1 and no open `docs-lifecycle: archive` issue exists (file it via Continuous Discovery above and continue the loop).
 
 When the block above is all-empty (the pre-existing `leave-open`-aware check, unchanged and
 extended, not replaced), do **not** immediately declare campaign complete — first evaluate the
