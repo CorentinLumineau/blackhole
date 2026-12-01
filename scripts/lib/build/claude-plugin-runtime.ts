@@ -43,10 +43,10 @@ export const PLUGIN_ROOT_NOTE =
 // pin names the tree the script operates on (cwd-pin-guard.check.ts) and is kept as written; only
 // the script path moves to the plugin root, which never falls back to the pinned tree. `<dir>`
 // takes the same shapes cwd-pin-guard.check.ts accepts.
-const INVOCATION_RE = /\bbun(\s+run(?:\s+--cwd\s+(?:<[^>]*>|`[^`]*`|"[^"]*"|\S+))?)?\s+scripts\/([\w./-]+\.ts)/g;
+export const INVOCATION_RE = /\bbun(\s+run(?:\s+--cwd\s+(?:<[^>]*>|`[^`]*`|"[^"]*"|\S+))?)?\s+scripts\/([\w./-]+\.ts)/g;
 // `bash scripts/x.sh`: the shell-script form of the same invocation. Only this exact form counts, so
 // a bare citation of a script and a consumer-owned `./scripts/setup.sh` are never shipped or rewritten.
-const SHELL_INVOCATION_RE = /\bbash(\s+)scripts\/([\w./-]+\.sh)\b/g;
+export const SHELL_INVOCATION_RE = /\bbash(\s+)scripts\/([\w./-]+\.sh)\b/g;
 const RELATIVE_IMPORT_RE = /(?:\bfrom|\bimport)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]/g;
 
 /** Repo-relative script paths that compiled prose tells an agent to run with bun or bash. */

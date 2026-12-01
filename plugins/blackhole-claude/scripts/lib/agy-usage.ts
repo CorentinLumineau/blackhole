@@ -7,7 +7,7 @@ import { UsageFileError, normalizeUsagePayload } from './usage-normalize.ts';
 // The printed schema is not fully documented, so the walker is defensive: known
 // Blackhole-shaped payloads, common key names, and stderr "Resets in" lines.
 
-export type AgyUsageRun = { ok: boolean; code: number; stdout: string; stderr: string };
+export type AgyUsageRun = { ok: boolean; code: number; stdout: string; stderr: string; errorCode?: string };
 export type AgyUsageRunner = () => AgyUsageRun;
 
 export type ParsedAgyUsage = {
@@ -164,18 +164,37 @@ export const parseAgyUsage = (stdout: string, stderr: string, now: number): Pars
   return { windows: list, reason: null };
 };
 
-export const defaultAgyUsageRunner: AgyUsageRunner = () => {
-  const env = { ...process.env, ANTIGRAVITY: '1' };
-  delete env.GEMINI_API_KEY;
-  const result = spawnSync('agy', ['-p', '/usage', '--output-format', 'json'], {
+export const resolveAgyBin = (env: Record<string, string | undefined> = process.env): string =>
+  env.AGY_BIN?.trim() || 'agy';
+
+export const formatAgyNotFoundReason = (bin: string): string =>
+  bin === 'agy'
+    ? 'agy CLI not found on PATH; set AGY_BIN or pass --usage-file <path>'
+    : `AGY_BIN (${bin}) not found; check AGY_BIN or pass --usage-file <path>`;
+
+export const runAgyUsage = (
+  env: Record<string, string | undefined> = process.env,
+  spawn: typeof spawnSync = spawnSync,
+): AgyUsageRun => {
+  const bin = resolveAgyBin(env);
+  const childEnv: Record<string, string | undefined> = { ...env, ANTIGRAVITY: '1' };
+  delete childEnv.GEMINI_API_KEY;
+  const result = spawn(bin, ['-p', '/usage', '--output-format', 'json'], {
     encoding: 'utf-8',
     timeout: 60_000,
-    env,
+    env: childEnv,
   });
+  const errorCode = (result.error as NodeJS.ErrnoException | undefined)?.code;
+  const stderr = errorCode === 'ENOENT'
+    ? formatAgyNotFoundReason(bin)
+    : (result.stderr ?? (result.error ? result.error.message : ''));
   return {
     ok: result.status === 0,
     code: result.status ?? -1,
     stdout: result.stdout ?? '',
-    stderr: result.stderr ?? (result.error ? result.error.message : ''),
+    stderr,
+    ...(errorCode ? { errorCode } : {}),
   };
 };
+
+export const defaultAgyUsageRunner: AgyUsageRunner = () => runAgyUsage();

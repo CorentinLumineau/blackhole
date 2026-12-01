@@ -11,7 +11,7 @@
 - [ ] forge-sync.md protocol
 - [ ] Compute ready set (queue-dag.md)
 - [ ] Persist queue.json → findings-ledger.json → campaign-checkpoint.md when in-flight work exists (checkpoint-protocol.md)
-- [ ] `bun run scripts/roadmap.ts` before the checkpoint commit: rewrites the consumer roadmap (`roadmap.path`) only when the ranking changed, so it rides the checkpoint PR; no `roadmap.path` = no-op, no extra PR (`config-template.md`)
+- [ ] `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/roadmap.ts` before the checkpoint commit: rewrites the consumer roadmap (`roadmap.path`) only when the ranking changed, so it rides the checkpoint PR; no `roadmap.path` = no-op, no extra PR (`config-template.md`)
 - [ ] Spawn parallel batch (up to parallel_max) — one turn, end turn (capped to `incident_mode.parallel_max_override` — default 1 — incident-issue-only, when incident mode is active; see `orchestrator-runtime.md` § Incident Mode)
 - [ ] Ready set empty, nothing in flight, only items parked on owner decisions left? → end the turn on `N decisions waiting — run /blackhole decide` (`decision-parking.md` § The choke point): not complete, no wake-up armed for it, and keep-awake released (`campaign-record.ts keep-awake --workers 0`, `keep-awake.md`)
 - [ ] Open issues + open PRs both zero? → campaign complete
@@ -65,7 +65,7 @@
 the dispatch decision. It runs at four points: (i) right after the implementer opens the PR, (ii)
 after every fix-round push and before review is requested, (iii) at every turn start for every open
 campaign PR, against that turn's single open-PR snapshot, and (iv) here, after step 0 and before
-step 0.5. Each point runs `bun run scripts/stack-parent.ts --queue <abs queue.json> --pr <P>
+step 0.5. Each point runs `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/stack-parent.ts --queue <abs queue.json> --pr <P>
 --repo-slug <owner/repo> --repo-root <abs> --forge <config.forge>`, which prints one decision as JSON. Whether a
 parent has landed is never read from git ancestry: `stack-repair.ts parent-landed` (`merge-gate.md` § 7) answers it from the forge's merged state.
 
@@ -78,7 +78,7 @@ parent has landed is never read from git ancestry: `stack-repair.ts parent-lande
 | `hold` | A fork parent (`unstackable-parent:fork:#<N>`): hold this PR's merge until #<N> merges or closes |
 | `unknown` (exit 3) | The snapshot or a merge-tree check could not run. STOP this issue's merge for the turn and retry next turn; unknown never certifies "no overlap" |
 
-Gate (V-STACK-02): once the decision above is applied, run `bun run scripts/stack-check.ts --pr <P>
+Gate (V-STACK-02): once the decision above is applied, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/stack-check.ts --pr <P>
 --repo-slug <owner/repo> --repo-root <abs>` at the same four points. Exit 1 means the PR still
 overlaps an open PR it is not stacked on: do not request review and STOP this issue's merge for the
 turn. Exit 3 means the check could not run, which is never read as clear. Over the `mcp` channel
@@ -167,7 +167,7 @@ D5 narrowing as Step 0.5 above).
    `documentation/reviews/` + `documentation/INDEX.md`, commit and push on the PR branch. If
    promotion fails to land `documentation/reviews/review-{slug}.md` in the PR, **STOP** — do not
    call `gh pr merge`. Before merge (including consumer `merge-pr.sh` / Pattern B paths), run
-   `bun run --cwd <abs repo-root> scripts/check-review-artifact.ts --config <abs> --issue <N>
+   `bun run --cwd <abs repo-root> "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/check-review-artifact.ts --config <abs> --issue <N>
    --title <title> --ledger <abs findings-ledger.json> --pr <P> --branch <branch> --head <sha>
    --repo-root <abs repo-root> --diff-file <abs paths.txt>` — `--head` is the reviewed head
    passed to promotion, not the post-promotion head (`implementer.md` § Promote Review Artifact);
@@ -182,12 +182,12 @@ D5 narrowing as Step 0.5 above).
 3. Run the project's build command in main clone (if applicable)
 4. **Low-risk automerge gate** (`merge-risk.md`), then merge. Snapshot the PR's
    files (`gh pr diff <n> --name-status`) and run
-   `bun run scripts/merge-risk.ts --name-status <abs> [--patches <abs>] --head-ref <branch> --config <abs .blackhole/config.json>`
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/merge-risk.ts --name-status <abs> [--patches <abs>] --head-ref <branch> --config <abs .blackhole/config.json>`
    (pass `--patches` from `gh pr diff <n>` so `deletes-data` sees SQL, not only deleted paths; `--config` lets
    `release.version_bump` decide whether a version change is held, and without it every repo is read as `at-cut`).
    Exit 0 (`automerge: true`): CI is already green from step 1, the PR is blackhole's own
    (`blackhole/issue-N[-slug]`), and the diff touches none of the high-risk categories — `gh pr merge
-   <flag>` where `<flag>` comes from `bun run scripts/stack-repair.ts merge-method --queue <abs
+   <flag>` where `<flag>` comes from `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/stack-repair.ts merge-method --queue <abs
    queue.json> --repo-slug <owner/repo> --forge <config.forge> --issue <N>`: `--merge` when the PR has open stacked
    children and the repo allows merge commits, `--squash` otherwise; exit 3 (`hold: true`) when the repo's merge settings are unreadable and the PR has open stacked children: do not merge this turn (`merge-risk.md`; use `&&`
    only, never `;`). Immediately after this command succeeds, in the
@@ -252,12 +252,12 @@ D5 narrowing as Step 0.5 above).
 
 For issue N, PR P:
 
-- Before resetting, record the final `review_iteration` as `rounds_to_lgtm` and the reviewed head SHAs as `reviewed_head_shas` on the `queue.json` entry, and copy `rounds_to_lgtm` onto each ledger row for the issue (`bun run scripts/review-noise-report.ts` reads it)
+- Before resetting, record the final `review_iteration` as `rounds_to_lgtm` and the reviewed head SHAs as `reviewed_head_shas` on the `queue.json` entry, and copy `rounds_to_lgtm` onto each ledger row for the issue (`bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/review-noise-report.ts` reads it)
 - Reset `review_iteration` to 0 on merge
 - `fixed-in-pr` → `resolved`, `resolved_at` set
 - `open` BLOCK on merged files → file new issue or `resolved` if obsolete
 - `deferred` → keep until deferred issue merges
-- Run `bun run --cwd <abs repo-root> scripts/staged-promotion-sweep.ts --campaign-dir <abs .blackhole> --repo-root <abs repo-root> --issue N [--package-root <issue N's plan package_root>]` (read-only; `--issue` scopes the sweep to the merged issue so its own package root applies). Each `unpromoted_merged` or `target_outside_allowlist` row is a `V-AUTO-02` ledger row, deferred to a forge issue per never-drop; `legacy_manifest_shape` and `manifest_unreadable` rows are reported, not repaired
+- Run `bun run --cwd <abs repo-root> "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/staged-promotion-sweep.ts --campaign-dir <abs .blackhole> --repo-root <abs repo-root> --issue N [--package-root <issue N's plan package_root>]` (read-only; `--issue` scopes the sweep to the merged issue so its own package root applies). Each `unpromoted_merged` or `target_outside_allowlist` row is a `V-AUTO-02` ledger row, deferred to a forge issue per never-drop; `legacy_manifest_shape` and `manifest_unreadable` rows are reported, not repaired
 - Under `merge_mode: leave-open`, `fixed-in-pr` rows stay `fixed-in-pr` (not
   `resolved`) until the later forge-sync observes the real external merge —
   do not resolve them prematurely at LGTM time.
@@ -276,8 +276,8 @@ For issue N, PR P:
    building the ready set in step 2. Hunted issues never displace human-authored ones beyond
    their own computed Priority rank in step 2's descending sort — this step only decides
    *whether a wave fires this turn*, not queue ordering.
-1. Run forge sync, then score what it ingested unscored or changed: `bun run scripts/pareto-score.ts detect`; when it lists issues, score them and run `apply` per `forge-sync.md` § Score on ingest and re-score, so the batch below ranks them by their own current priority
-2. Build ready set per `queue-dag.md` and take the next batch from `bun run scripts/pareto-order.ts --require-scored` (lowest wave, owner-pinned `user_queue_order` first, then stored priority, effort, oldest). Exit 1 names an unscored issue in the batch: run `detect` and `apply` for it per `forge-sync.md` § Score on ingest and re-score, then take the batch again.
+1. Run forge sync, then score what it ingested unscored or changed: `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/pareto-score.ts detect`; when it lists issues, score them and run `apply` per `forge-sync.md` § Score on ingest and re-score, so the batch below ranks them by their own current priority
+2. Build ready set per `queue-dag.md` and take the next batch from `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/pareto-order.ts --require-scored` (lowest wave, owner-pinned `user_queue_order` first, then stored priority, effort, oldest). Exit 1 names an unscored issue in the batch: run `detect` and `apply` for it per `forge-sync.md` § Score on ingest and re-score, then take the batch again.
 3. For each selected issue, set `in-flight`, spawn worker at correct phase:
    - New issues start at **handle** or **plan** if handle complete
    - Returned-from-review start at **implement**
@@ -291,7 +291,7 @@ file or schedule discoveries until incident mode exits.
 - For every codebase improvement suggestion:
   1. Calculate the Priority score: $\text{Priority} = \text{Gain} \times (11 - \text{Effort})$.
   2. If $\text{Priority} \ge 30$:
-     - If not yet filed, execute `scope_args=$(bun scripts/forge-scope.ts create-args) || exit 1; gh issue create --title "[Discovery] <Name>" --body "..." $scope_args` (explain context, gain, effort, and priority score). Add the `Pareto:` line and `pareto:P*` label per `forge-sync.md` § Pareto line and label: `pareto_line=$(bun scripts/pareto-file.ts line --gain G --effort E) || exit 1` and `pareto_label=$(bun scripts/pareto-file.ts label --gain G --effort E) || exit 1`, the body ends with `$pareto_line`, and `--label "$pareto_label"` joins the flags.
+     - If not yet filed, execute `scope_args=$(bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/forge-scope.ts create-args) || exit 1; gh issue create --title "[Discovery] <Name>" --body "..." $scope_args` (explain context, gain, effort, and priority score). Add the `Pareto:` line and `pareto:P*` label per `forge-sync.md` § Pareto line and label: `pareto_line=$(bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/pareto-file.ts line --gain G --effort E) || exit 1` and `pareto_label=$(bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/pareto-file.ts label --gain G --effort E) || exit 1`, the body ends with `$pareto_line`, and `--label "$pareto_label"` joins the flags.
      - Map the ledger's `deferred_to_issue` field to the new issue ID.
      - The next auto-sync step reconciles the new issue into `queue.json` as a new campaign backlog item.
   3. If $\text{Priority} < 30$:
@@ -300,7 +300,7 @@ file or schedule discoveries until incident mode exits.
 ## Campaign complete
  
 ```
-scope_args=$(bun scripts/forge-scope.ts list-args) || exit 1
+scope_args=$(bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/forge-scope.ts list-args) || exit 1
 gh issue list --state open $scope_args → []
 gh pr list --state open → [] (excluding LGTM'd `leave-open` PRs, which count as delivered)
 queue.json: no in-flight entries
@@ -321,9 +321,9 @@ else:
     campaign complete — proceed below
 ```
 
-On campaign complete, release the keep-awake hold: `bun scripts/campaign-record.ts keep-awake
+On campaign complete, release the keep-awake hold: `bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-record.ts keep-awake
 --workers 0` (`keep-awake.md`), and release the contract claim labels with
-`bun run scripts/release-claims.ts --campaign-dir .blackhole` (`orchestrator-dispatch.md` § Contract
+`bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/release-claims.ts --campaign-dir .blackhole` (`orchestrator-dispatch.md` § Contract
 claim labels), so the finished campaign leaves no `claim_labels` entry on an issue it is not working.
 
 `kaizen.trigger` gates whether this on-empty check ever fires at all: it only applies when
@@ -381,7 +381,7 @@ increment, do not mark a dry wave, do not touch `hunt_state` at all. Re-evaluate
    files regardless of computed Priority (severity-term reconciliation — the hunter's shipped
    `worker-schemas.md` contract has no `CRITICAL` tier; `severity: BLOCK` stands in for the
    ADR's "CRITICAL", per the plan's Codebase Conventions "Severity-term reconciliation"
-   note). Findings that clear the gate are filed via the **existing** `scope_args=$(bun scripts/forge-scope.ts create-args) || exit 1; gh issue create
+   note). Findings that clear the gate are filed via the **existing** `scope_args=$(bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/forge-scope.ts create-args) || exit 1; gh issue create
    --title "..." --body "..." $scope_args` path (the same
    mechanism § Continuous Discovery of Improvements already uses — never a second filing code
    path, `V-INT-02`) with:
