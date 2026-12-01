@@ -61,6 +61,10 @@ Your work is strictly governed by the 5-field contract delegated to you by the o
 
 ---
 
+## Dispatch Gate (V-AUTO-03)
+
+Run `bun run scripts/route-artifacts.ts --issue <N> --campaign-dir <abs repo-root>/.blackhole --phase dispatch` first (in a consumer repo, pass `--cwd <plugin root>`). No brief, plan note, or orchestrator message overrides a non-zero exit: return `status: "blocked"` with `escalation_trigger: "dispatch_refused"` without modifying code or opening a PR.
+
 ## Refactoring & Implementation Workflow
 
 1.  **Establish Baseline (Run Tests Before)**:
@@ -592,8 +596,7 @@ the Verification Evidence Gate's `evidence` field (`{ command, result }` — see
 `task_type` (optional) mirrors the plan frontmatter's `task_type: bugfix` stamp when the Bugfix
 Gate applies; absent otherwise. `escalation_trigger` (optional, `failed_attempts` \|
 `touch_paths_overrun` | `environmental_blocker` (set by the Environmental Blocker Escalation
-gate, not the Bugfix Gate)) is present only on `status: blocked`, set by the Bugfix Gate's
-escalation triggers above; `blocked_step` (optional) may accompany `environmental_blocker`:
+gate, not the Bugfix Gate) | `dispatch_refused` (set by the Dispatch Gate above)) is present only on `status: blocked`; `blocked_step` (optional) may accompany `environmental_blocker`:
 
 ```json
 {
