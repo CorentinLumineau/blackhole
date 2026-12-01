@@ -227,6 +227,13 @@ export class GitLabForgeAdapter implements ForgeAdapter {
     runGlabText(args);
   }
 
+  async issueClose(number: number, _reason: 'completed' | 'not_planned' | 'duplicate'): Promise<void> {
+    const result = runGlab(['issue', 'close', String(number), ...this.repoFlag()]);
+    if (result.status !== 0 && !/already closed/i.test(`${result.stderr}\n${result.stdout}`)) {
+      throw new Error(result.stderr.trim() || result.stdout.trim() || `glab issue close ${number} failed`);
+    }
+  }
+
   async issueComment(number: number, body: string): Promise<void> {
     runGlabText(['issue', 'note', String(number), ...this.repoFlag(), '--message', body]);
   }

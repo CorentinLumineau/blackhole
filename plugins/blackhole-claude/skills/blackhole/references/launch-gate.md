@@ -92,6 +92,7 @@ gate adds two steps of its own:
   lowers the worker count, its lanes and its queue allowance, and reads no forge. It asks no question.
 - The summary carries the same plugin-version warning as a `> ` line under its heading, in every
   mode including print-only; it never becomes a question.
+- Restate the bootstrap backlog-hygiene report line (`Backlog hygiene: released N, closed N, relabelled N, …`, `forge-sync.md` § Backlog hygiene) under the summary, like the plugin-version `> ` line (display-only, no question).
 - Also run `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/campaign-status.ts config-summary` once: the coordinator's docs-governance drift guard
   copies its `Docs governance` lines verbatim into the spawn text.
 

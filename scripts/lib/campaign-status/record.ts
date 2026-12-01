@@ -1,6 +1,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { readJsonFile } from '../fs.ts';
+import { parseConceptApproval } from '../concept-approval.ts';
+import { installStateFile } from '../state-write-guard.ts';
 import { SCOPE_KINDS, type OwnerDecision, type ScopeEntry, type ScopeKind } from './types.ts';
 
 // The two owner-written records the status page shows: the campaign scope (`config.json` →
@@ -100,13 +102,33 @@ export function readDecisions(campaignDir: string, strict = false): OwnerDecisio
     const out: OwnerDecision = { date: d.date, text: d.text.trim() };
     const refs = cleanRefs(d.refs);
     if (refs) out.refs = refs;
+    const approval = parseConceptApproval(d.concept_approval);
+    if (approval) out.concept_approval = approval;
     return [out];
   });
 }
 
-/** Appends a decision; the same text on the same date is recorded once. */
+/** Appends a decision; the same text on the same date (and matching concept approval, if any) is recorded once. */
 export function addDecision(decisions: OwnerDecision[], next: OwnerDecision): OwnerDecision[] {
-  return decisions.some((d) => d.date === next.date && d.text === next.text) ? decisions : [...decisions, next];
+  const sameApproval = (a: OwnerDecision, b: OwnerDecision) =>
+    (a.concept_approval?.issue ?? null) === (b.concept_approval?.issue ?? null) &&
+    (a.concept_approval?.body_hash ?? null) === (b.concept_approval?.body_hash ?? null);
+  return decisions.some((d) => d.date === next.date && d.text === next.text && sameApproval(d, next))
+    ? decisions
+    : [...decisions, next];
+}
+
+/** Installs `owner-decisions.json` through `state-write-guard.ts`. */
+export function writeDecisionsFile(campaignDir: string, decisions: OwnerDecision[]): void {
+  const livePath = path.join(campaignDir, DECISIONS_FILE);
+  const archiveDir = path.join(campaignDir, 'archive');
+  const result = installStateFile({
+    livePath,
+    archiveDir,
+    content: `${JSON.stringify({ decisions }, null, 2)}\n`,
+    entityKey: 'decisions',
+  });
+  if (!result.ok) throw new Error(`Refused to write ${livePath}: ${result.reason}`);
 }
 
 /** Newest first; decisions of one date keep their reverse recorded order. */

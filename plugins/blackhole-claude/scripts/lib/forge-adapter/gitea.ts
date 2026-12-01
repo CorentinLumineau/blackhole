@@ -190,6 +190,10 @@ export class GiteaForgeAdapter implements ForgeAdapter {
     runGtApiJson('PATCH', `repos/${this.apiSlug()}/issues/${number}`, body);
   }
 
+  async issueClose(number: number, _reason: 'completed' | 'not_planned' | 'duplicate'): Promise<void> {
+    runGtApiJson('PATCH', `repos/${this.apiSlug()}/issues/${number}`, { state: 'closed' });
+  }
+
   /** A pull request shares its index with the issues, so one comment endpoint serves both. */
   async issueComment(number: number, body: string): Promise<void> {
     runGtApiJson('POST', `repos/${this.apiSlug()}/issues/${number}/comments`, { body });

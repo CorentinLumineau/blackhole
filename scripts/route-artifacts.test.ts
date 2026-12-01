@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
+import { runRecord } from './campaign-record.ts';
 import { makeTempDir } from './lib/fs.ts';
+import { validateStateWrite } from './lib/state-write-guard.ts';
 
 // CLI exit-code contract for scripts/route-artifacts.ts against tmp campaign dirs.
 const root = path.resolve(import.meta.dirname);
@@ -20,6 +22,10 @@ const config = (docs: Record<string, unknown> | undefined) => write('config.json
 const ON = { enabled: true, write_governance: true };
 const route = (flags: Record<string, unknown> = {}) =>
   write('findings-ledger.json', { routing_decisions: [{ id: 'R-00001', issue_ref: 7, route: flags }] });
+const approval = (issueNum = 7, bodyHash = 'hash-7') =>
+  write('owner-decisions.json', {
+    decisions: [{ date: '2026-12-01', text: 'Approve concept → Approve', refs: [issueNum], concept_approval: { issue: issueNum, body_hash: bodyHash } }],
+  });
 const manifest = (...routes: Array<[string, string]>) =>
   write('staged/7/manifest.json', {
     issue: 7, updated_at: 'x',
@@ -69,18 +75,48 @@ describe('route-artifacts CLI — campaign dir validity', () => {
 });
 
 describe('route-artifacts CLI — governance gate', () => {
-  test('enabled not true skips with exit 0', async () => {
-    config({ enabled: false });
+  test('enabled not true skips manifest check with exit 0 for plain issue', async () => {
+    config({ enabled: false }); route();
     const r = await dispatch();
     expect(r.code).toBe(0);
     expect(r.stdout).toContain('skipped');
   });
-  test('absent docs_governance block skips with exit 0', async () => {
-    config(undefined);
+  test('absent docs_governance block skips manifest check with exit 0 for plain issue', async () => {
+    config(undefined); route();
     expect((await dispatch()).stdout).toContain('skipped');
   });
-  test('write_governance false skips with exit 0', async () => {
-    config({ enabled: true, write_governance: false });
+  test('write_governance false skips manifest check with exit 0 for plain issue', async () => {
+    config({ enabled: true, write_governance: false }); route();
+    expect((await dispatch()).code).toBe(0);
+  });
+  test('docs_governance.enabled: false still refuses unapproved needs_design (exits 1)', async () => {
+    config({ enabled: false }); route({ needs_design: true, body_hash: 'hash-7' });
+    const r = await dispatch();
+    expect(r.code).toBe(1);
+    expect(r.stderr.trim()).toBe('route-artifacts: issue #7 (V-AUTO-03): needs_design: no owner concept approval for this issue and body hash');
+  });
+  test('docs_governance.enabled: false still refuses missing route (exits 1)', async () => {
+    config({ enabled: false });
+    const r = await dispatch();
+    expect(r.code).toBe(1);
+    expect(r.stderr.trim()).toBe('route-artifacts: issue #7 (V-AUTO-03): no route recorded');
+  });
+  test.each([
+    ['needs_research', 'plans/issue-7-research.md'],
+    ['needs_investigation', 'plans/issue-7-investigation.md'],
+    ['needs_analysis', 'plans/issue-7-analysis.md'],
+  ] as const)('docs_governance.enabled: false checks non-empty %s note', async (flag, noteRel) => {
+    config({ enabled: false }); route({ [flag]: true });
+    const missing = await dispatch();
+    expect(missing.code).toBe(1);
+    expect(missing.stderr.trim()).toBe(`route-artifacts: issue #7 (V-AUTO-03): ${flag}: investigator output missing`);
+
+    write(noteRel, '   \n');
+    const empty = await dispatch();
+    expect(empty.code).toBe(1);
+    expect(empty.stderr.trim()).toBe(`route-artifacts: issue #7 (V-AUTO-03): ${flag}: investigator output missing`);
+
+    write(noteRel, '# Findings\nReal evidence.\n');
     expect((await dispatch()).code).toBe(0);
   });
   // Same truth table as the shared resolver (carry-staged-artifacts.test.ts) so the call sites cannot drift.
@@ -89,10 +125,10 @@ describe('route-artifacts CLI — governance gate', () => {
     ['enabled unset, write_governance true', { write_governance: true }, true],
     ['enabled true, write_governance unset', { enabled: true }, false],
   ] as Array<[string, Record<string, unknown>, boolean]>)('%s: skipped=%p', async (_n, block, skipped) => {
-    config(block);
+    config(block); route();
     const r = await dispatch();
     expect(r.stdout.includes('skipped')).toBe(skipped);
-    // Active gate with no recorded route is a V-AUTO-03 failure, never a silent pass.
+    // Active gate with no manifest for plain route is a V-AUTO-03 failure, never a silent pass.
     expect(r.code).toBe(skipped ? 0 : 1);
   });
 });
@@ -102,22 +138,50 @@ describe('route-artifacts CLI — dispatch (governance on)', () => {
     config(ON); route();
     const r = await dispatch();
     expect(r.code).toBe(1);
-    expect(r.stderr).toContain('plan');
+    expect(r.stderr.trim()).toBe('route-artifacts: issue #7 (V-AUTO-03): route "plan" has no staged manifest entry');
   });
   test('absent route is a gap, never a skip', async () => {
     config(ON);
     const r = await dispatch();
     expect(r.code).toBe(1);
-    expect(r.stderr).toContain('no route');
+    expect(r.stderr.trim()).toBe('route-artifacts: issue #7 (V-AUTO-03): no route recorded');
+  });
+  test('distinct reason lines for park and concept-approval refusals', async () => {
+    config(ON);
+    route({ needs_clarification: true });
+    manifest(['plan', 'documentation/plans/p.md']);
+    expect((await dispatch()).stderr.trim()).toBe('route-artifacts: issue #7 (V-AUTO-03): needs_clarification: park');
+
+    route({ needs_split: true });
+    expect((await dispatch()).stderr.trim()).toBe('route-artifacts: issue #7 (V-AUTO-03): needs_split: park');
+
+    route({ needs_brainstorm: true, body_hash: 'hash-7' });
+    manifest(['plan', 'documentation/plans/p.md']);
+    expect((await dispatch()).stderr.trim()).toBe(
+      'route-artifacts: issue #7 (V-AUTO-03): needs_brainstorm: no owner concept approval for this issue and body hash',
+    );
   });
   test('promised design route without a staged design entry exits 1', async () => {
-    config(ON); route({ needs_design: true }); manifest(['plan', 'documentation/plans/p.md']);
+    config(ON); route({ needs_design: true, body_hash: 'hash-7' }); approval(7, 'hash-7');
+    manifest(['plan', 'documentation/plans/p.md']);
     const r = await dispatch();
     expect(r.code).toBe(1);
-    expect(r.stderr).toContain('design');
+    expect(r.stderr.trim()).toBe('route-artifacts: issue #7 (V-AUTO-03): route "design" has no staged manifest entry');
   });
-  test('every promised route staged exits 0', async () => {
-    config(ON); route({ needs_design: true });
+  test('concept approval mismatches and malformed rows fail closed', async () => {
+    config(ON); route({ needs_design: true, body_hash: 'hash-7' });
+    manifest(['plan', 'documentation/plans/p.md'], ['design', 'documentation/decisions/ADR-1.md']);
+    approval(7, 'old-hash');
+    expect((await dispatch()).code).toBe(1);
+
+    write('owner-decisions.json', { decisions: [{ date: '2026-12-01', text: 'bad', concept_approval: { issue: '7', body_hash: 'hash-7' } }] });
+    expect((await dispatch()).code).toBe(1);
+
+    write('owner-decisions.json', '{broken');
+    expect((await dispatch()).code).toBe(1);
+  });
+  test('every promised route staged and concept-approved exits 0', async () => {
+    config(ON); route({ needs_design: true, body_hash: 'hash-7' }); approval(7, 'hash-7');
     manifest(['plan', 'documentation/plans/p.md'], ['design', 'documentation/decisions/ADR-1.md']);
     expect((await dispatch()).code).toBe(0);
   });
@@ -141,5 +205,70 @@ describe('route-artifacts CLI — pr phase', () => {
   test('absent manifest exits 1', async () => {
     config(ON); route();
     expect((await pr('src/a.ts\n')).code).toBe(1);
+  });
+});
+
+describe('route-artifacts CLI — concept-approval resolve (S1.5)', () => {
+  const NOW = new Date('2026-12-01T10:00:00.000Z');
+
+  test('resolving a parked concept-approval decision passes dispatch for design & brainstorm, invalidates on body_hash change, and passes state-write-guard', async () => {
+    config({ enabled: false });
+    route({ needs_design: true, needs_brainstorm: true, body_hash: 'hash-v1' });
+
+    expect((await dispatch()).code).toBe(1);
+
+    runRecord(
+      [
+        'park',
+        '--question', 'Approve concept for #7?',
+        '--options', 'Approve: proceed|Rework: revise',
+        '--recommended', 'Approve',
+        '--refs', '7',
+        '--gate', 'concept-approval',
+        '--campaign-dir', dir,
+      ],
+      NOW,
+    );
+    runRecord(['resolve', '--id', 'PD-1', '--answer', 'Approve', '--campaign-dir', dir], NOW);
+
+    const decisionsPath = path.join(dir, 'owner-decisions.json');
+    const decisions = JSON.parse(fs.readFileSync(decisionsPath, 'utf-8'));
+    expect(decisions.decisions[0].concept_approval).toEqual({ issue: 7, body_hash: 'hash-v1' });
+    expect(
+      validateStateWrite({ tmpPath: decisionsPath, livePath: null, entityKey: 'decisions' }),
+    ).toEqual({ ok: true });
+
+    // One approval covers both needs_design and needs_brainstorm (Q3=A).
+    expect((await dispatch()).code).toBe(0);
+
+    // Changing route.body_hash invalidates the approval (Q2=A).
+    route({ needs_design: true, body_hash: 'hash-v2' });
+    const changed = await dispatch();
+    expect(changed.code).toBe(1);
+    expect(changed.stderr.trim()).toBe(
+      'route-artifacts: issue #7 (V-AUTO-03): needs_design: no owner concept approval for this issue and body hash',
+    );
+  });
+
+  test('rejecting a parked concept-approval decision does not write concept_approval and keeps dispatch blocked', async () => {
+    config({ enabled: false });
+    route({ needs_design: true, body_hash: 'hash-v1' });
+    runRecord(
+      [
+        'park',
+        '--question', 'Approve concept for #7?',
+        '--options', 'Approve: proceed|Rework: revise',
+        '--recommended', 'Approve',
+        '--refs', '7',
+        '--gate', 'concept-approval',
+        '--campaign-dir', dir,
+      ],
+      NOW,
+    );
+    runRecord(['resolve', '--id', 'PD-1', '--answer', 'Rework', '--campaign-dir', dir], NOW);
+
+    const decisions = JSON.parse(fs.readFileSync(path.join(dir, 'owner-decisions.json'), 'utf-8'));
+    expect(decisions.decisions[0].concept_approval).toBeUndefined();
+    expect((await dispatch()).code).toBe(1);
   });
 });

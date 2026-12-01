@@ -24,7 +24,7 @@ question channel is used (`clarify-gates.md` § C3 adapter). `askOrPark(config)`
 ```bash
 bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-record.ts park --question "<the question as it would have been asked>" \
   --options "<label>: <consequence>|<label>|…" --recommended "<label>" \
-  --refs <blocked issues/PRs> --gate <clarify|plan-approval|design-approval|split-sign-off|mockup|ruling> \
+  --refs <blocked issues/PRs> --gate <clarify|plan-approval|design-approval|concept-approval|split-sign-off|mockup|ruling> \
   [--evidence "<one line>"]
 ```
 
@@ -103,6 +103,9 @@ Schema and fixture: `pending-decisions.ts`, `fixtures/decision-parking/pending-d
    - `PD-<n>`: `bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-record.ts resolve --id PD-<n> --answer "<label or text>"`.
      It removes the decision, records it in `owner-decisions.json` with its blocked items as
      `refs`, and prints the items to unblock — promote them `blocked → ready` in the same turn.
+     When `gate` is `concept-approval` (and the answer is not a rejection), `resolve` also records
+     `concept_approval: {issue, body_hash}` from the issue's latest `route.body_hash`, covering
+     both `needs_design` and `needs_brainstorm` until `route.body_hash` changes.
    - `PR-<n>` **Approve**: the orchestrator adds the gate's `approved_label` on the PR's current head and
      comments on the PR citing the answer. `decide` never adds the label itself, and nothing is
      labelled without the owner's answer. **Hold**: nothing changes.

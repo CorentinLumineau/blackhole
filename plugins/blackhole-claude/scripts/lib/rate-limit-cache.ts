@@ -17,7 +17,7 @@ export type RateLimitCacheReading = {
   reason: string | null;
   /** File mtime in epoch seconds (the probe sets it to the event time); null on any failure. */
   observedAt: number | null;
-  /** `probe` when the payload's `source` is `rate_limit_event`, else `statusline`; null on any failure. */
+  /** `probe` when the payload's `source` is `rate_limit_event` or `oauth_usage`, else `statusline`; null on any failure. */
   origin: 'statusline' | 'probe' | null;
 };
 
@@ -27,11 +27,15 @@ const isWindow = (value: unknown): value is RateWindow =>
   typeof (value as RateWindow).used_percentage === 'number' &&
   typeof (value as RateWindow).resets_at === 'number';
 
+/** The Claude config directory: a non-empty `CLAUDE_CONFIG_DIR`, else `~/.claude`. */
+export const claudeConfigDir = (env: NodeJS.ProcessEnv = process.env): string =>
+  env.CLAUDE_CONFIG_DIR ? env.CLAUDE_CONFIG_DIR : path.join(os.homedir(), '.claude');
+
 /** The one rate-limit cache every reader and writer shares: `resource_policy.pace.cache_path`, else
- * the statusline default `~/.claude/cache/rate-limits.json`. */
-export const resolveRateLimitCachePath = (config: Record<string, unknown>): string => {
+ * the statusline default `<claude config dir>/cache/rate-limits.json`. */
+export const resolveRateLimitCachePath = (config: Record<string, unknown>, env: NodeJS.ProcessEnv = process.env): string => {
   const pace = ((config.resource_policy ?? {}) as { pace?: { cache_path?: unknown } }).pace;
-  return typeof pace?.cache_path === 'string' ? pace.cache_path : path.join(os.homedir(), '.claude', 'cache', 'rate-limits.json');
+  return typeof pace?.cache_path === 'string' ? pace.cache_path : path.join(claudeConfigDir(env), 'cache', 'rate-limits.json');
 };
 
 const failed = (reason: string): RateLimitCacheReading => ({ limits: null, reason, observedAt: null, origin: null });
@@ -64,5 +68,5 @@ export const readRateLimits = (cachePath: string, now: number, maxAgeSeconds: nu
   if (!limits.five_hour && !limits.seven_day) {
     return failed('rate-limit cache carries no current five_hour or seven_day window');
   }
-  return { limits, reason: null, observedAt: Math.round(mtimeSeconds), origin: payload.source === 'rate_limit_event' ? 'probe' : 'statusline' };
+  return { limits, reason: null, observedAt: Math.round(mtimeSeconds), origin: payload.source === 'rate_limit_event' || payload.source === 'oauth_usage' ? 'probe' : 'statusline' };
 };
