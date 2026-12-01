@@ -50,7 +50,7 @@ Flag pair `(A, B)` when **both**:
 only `CONFIRMED` when both predicates hold on the fresh read.
 
 **Filing**: propose consolidation via `[Kaizen]` issue (link both issues, recommend keep/close
-candidate) — **never** auto-close.
+candidate) — never auto-close outside the backlog-hygiene close gate (`forge-sync.md` § Backlog hygiene).
 
 **Finding location**: `file: "issue:<lower-number>"`, `line: <higher-number>` (stable pair key).
 
