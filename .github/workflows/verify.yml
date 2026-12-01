@@ -38,6 +38,12 @@ jobs:
       GIT_AUTHOR_EMAIL: ci@blackhole.local
       GIT_COMMITTER_NAME: blackhole-ci
       GIT_COMMITTER_EMAIL: ci@blackhole.local
+      # Keep native LF line endings on Windows checkout instead of core.autocrlf=true.
+      GIT_CONFIG_COUNT: "2"
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: "false"
+      GIT_CONFIG_KEY_1: core.eol
+      GIT_CONFIG_VALUE_1: lf
 
     steps:
       - name: Checkout repository
@@ -90,19 +96,26 @@ jobs:
       - name: Run install:verify
         run: bun run install:verify
 
+  claude-plugin-validate:
+    name: Claude Plugin Validate (ubuntu-latest)
+    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       # Claude Code plugin schema gate (2.1.295+). `claude plugin validate --strict` is a local
       # static check; `claude plugin test` runs only when the plugin ships a tests/ tree.
       # Stays Ubuntu-only because npm/Claude CLI global bin handling and plugin schema validation
-      # target POSIX; Linux, macOS, and Windows all run build, verify, and install:verify.
+      # target POSIX; Linux, macOS, and Windows all run build, verify, and install:verify above.
       # Pin the npm package — `install.sh` latest can change --strict semantics under our feet.
       - name: Setup Claude Code CLI
-        if: runner.os == 'Linux'
         run: |
           npm i -g @anthropic-ai/claude-code@2.1.296
           echo "$(npm prefix -g)/bin" >> "$GITHUB_PATH"
 
       - name: Validate Claude plugin (strict)
-        if: runner.os == 'Linux'
         run: |
           set -euo pipefail
           claude plugin validate --strict .
@@ -114,15 +127,15 @@ jobs:
   # Preserves the exact 'Protocol Conformance' required check name across the 3-OS matrix.
   protocol-conformance:
     name: Protocol Conformance
-    needs: [verify]
+    needs: [verify, claude-plugin-validate]
     if: ${{ !startsWith(github.ref, 'refs/tags/') && always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Require all OS matrix legs to succeed
+      - name: Require all verify jobs to succeed
         run: |
-          if [ "${{ needs.verify.result }}" != "success" ]; then
-            echo "Verify matrix result: ${{ needs.verify.result }}"
+          if [ "${{ needs.verify.result }}" != "success" ] || [ "${{ needs.claude-plugin-validate.result }}" != "success" ]; then
+            echo "verify=${{ needs.verify.result }} claude-plugin-validate=${{ needs.claude-plugin-validate.result }}"
             exit 1
           fi
 
