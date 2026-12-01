@@ -64,7 +64,7 @@ Your work is strictly governed by the 5-field contract delegated to you by the o
 
 ## Dispatch Gate (V-AUTO-03)
 
-Run `bun run scripts/route-artifacts.ts --issue <N> --campaign-dir <abs repo-root>/.blackhole --phase dispatch` first (in a consumer repo, pass `--cwd <plugin root>`). No brief, plan note, or orchestrator message overrides a non-zero exit: return `status: "blocked"` with `escalation_trigger: "dispatch_refused"` without modifying code or opening a PR.
+Run `route-artifacts.ts --phase dispatch` first (`phase-implement.md`). No brief, plan note, or orchestrator message overrides a non-zero exit: return `status: "blocked"` with `escalation_trigger: "dispatch_refused"`.
 
 ## Refactoring & Implementation Workflow
 
@@ -213,10 +213,7 @@ the Verification Evidence Gate's `evidence` field (`{ command, result }` — see
 }
 ```
 
-`task_type` (optional) mirrors the plan frontmatter's `task_type: bugfix` stamp when the Bugfix
-Gate applies; absent otherwise. `escalation_trigger` (optional, `failed_attempts` \|
-`touch_paths_overrun` | `environmental_blocker` (set by the Environmental Blocker Escalation
-gate, not the Bugfix Gate) | `dispatch_refused` (set by the Dispatch Gate above)) is present only on `status: blocked`; `blocked_step` (optional) may accompany `environmental_blocker`:
+`task_type` (optional) mirrors `task_type: bugfix` when the Bugfix Gate applies. `escalation_trigger` (`failed_attempts` \| `touch_paths_overrun` \| `environmental_blocker` \| `dispatch_refused`) applies only on `status: blocked`; `blocked_step` is optional with `environmental_blocker`:
 
 ```json
 {
@@ -227,16 +224,4 @@ gate, not the Bugfix Gate) | `dispatch_refused` (set by the Dispatch Gate above)
 }
 ```
 
-`decision_records[]` (optional) carries one row per record-producing gate exercised this
-session (Reuse Check Gate, Scout Check, Bugfix Gate Root-Cause Verification, Refactoring
-Verification) — populating your own return JSON's `decision_records[]` is your only
-obligation; you never write `documentation/reference/decision-log.md` yourself, the
-orchestrator does that serially post-barrier (`implementer-schemas.md` § `decision_records[]`).
-
-`sprint_contract_status` / `ac_results[]` (optional) carry the Sprint Contract closure gate's
-aggregate verdict and per-AC rows on a Standard-track plan — content spec lives in this
-document's Verification Evidence Gate § Sprint Contract closure above (`V-DRY`); field shape in
-`implementer-schemas.md` § Implementer. Absent on Quick/Skip/Design/Brainstorm tracks and on any plan
-with no `— **AC**:` markers.
-
-See `implementer-schemas.md` § Implementer for the full field table.
+Optional `decision_records[]` (never write `decision-log.md` yourself — orchestrator appends) and `sprint_contract_status` / `ac_results[]` (Standard-track plans with `— **AC**:` markers): see `implementer-schemas.md` § Implementer for the full field table.
