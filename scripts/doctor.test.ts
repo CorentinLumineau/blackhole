@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { supportsSymlinks } from './lib/test-fixtures.ts';
 import {
   EXPECTED_BC_AGENTS,
   checkCursorAgents,
@@ -156,7 +157,7 @@ describe('checkGeminiSymlinks', () => {
     expect(checks.every((c) => c.ok)).toBe(true);
   });
 
-  test('ok when symlink target exists', () => {
+  test.skipIf(!supportsSymlinks())('ok when symlink target exists', () => {
     const base = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-symlink-'));
     const target = path.join(base, 'target');
     fs.mkdirSync(target);
@@ -168,7 +169,7 @@ describe('checkGeminiSymlinks', () => {
     expect(checks[0].severity).toBe('WARN');
   });
 
-  test('warn when symlink target missing', () => {
+  test.skipIf(!supportsSymlinks())('warn when symlink target missing', () => {
     const base = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-symlink-'));
     const link = path.join(base, 'broken-link');
     fs.symlinkSync(path.join(base, 'missing-target'), link);

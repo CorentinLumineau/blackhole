@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { STATUS_COMMAND } from './lib/campaign-status/cli.ts';
+import { IS_WINDOWS } from './lib/test-fixtures.ts';
 import {
   buildDedupeKey,
   checkpointInFlightWorkersNonEmpty,
@@ -393,7 +394,7 @@ describe('runHook CLI fail-open', () => {
   // Non-root-only companion to the uid-independent test above: chmod(0o555) is a no-op
   // for uid 0, so this variant would silently take the wrong branch under a root runner
   // (issue #866) — kept for its own coverage of the permission-denied path specifically.
-  test.skipIf(typeof process.getuid === 'function' && process.getuid() === 0)(
+  test.skipIf(IS_WINDOWS || (typeof process.getuid === 'function' && process.getuid() === 0))(
     'top-level catch exits 0 without doorbell or resume-request.json (permission-denied, non-root)',
     async () => {
       fs.writeFileSync(
