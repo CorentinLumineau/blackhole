@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import type { DarwinMetrics, HostSample } from './resource-gate.ts';
 
-// PlatformAdapter (#1755): encapsulates OS-specific resource sampling, capabilities, process
+// PlatformAdapter: encapsulates OS-specific resource sampling, capabilities, process
 // controls, and path/shell conventions for linux, macos, windows, and wsl. Adding an OS is a new
 // entry in PLATFORM_ADAPTERS, not another branch at call sites.
 
