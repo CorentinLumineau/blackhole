@@ -160,7 +160,7 @@ appears by name under Other config.
 (`usage-source.ts`; the host `run-context.json` records, else the environment's; Cursor has none, so
 the panel says `usage not probed — <reason>`): on Claude or an unknown host, the rate-limit cache
 `pace-gate.ts` and `usage-budget.ts` read (`resolveRateLimitCachePath`: `resource_policy.pace.cache_path`,
-else `~/.claude/cache/rate-limits.json`; stale past `resource_policy.pace.max_age_seconds`) and
+else `$CLAUDE_CONFIG_DIR/cache/rate-limits.json`, else `~/.claude/cache/rate-limits.json`; stale past `resource_policy.pace.max_age_seconds`) and
 shows: the **5-hour** % and reset, only when the plan has a current five_hour window (a weekly-only
 plan shows no 5-hour row); the **Weekly** % and reset; **Workers allowed** with the
 `workersAllowed()` verdict and its first reason (`unavailable` with `parallel_max` when
