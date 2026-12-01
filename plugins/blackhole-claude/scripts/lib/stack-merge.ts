@@ -1,5 +1,5 @@
 import { spawnSync } from 'child_process';
-import { CAMPAIGN_BRANCH_TAIL } from './campaign-branch.ts';
+import { CAMPAIGN_BRANCH_TAIL, parseCampaignWorkerBranch, workerBranchFor } from './campaign-branch.ts';
 
 // Merge-only stacked-PR recovery. Every operation here produces a NEW commit on top of the
 // child's remote head and publishes it as a fast-forward push, so history is only ever appended.
@@ -12,8 +12,8 @@ export type GitRun = { ok: boolean; code: number; stdout: string; stderr: string
 
 export type GitRunner = (repoRoot: string, args: string[], input?: string) => GitRun;
 
-/** Campaign branch-naming convention — the sole derivation site. */
-export const childBranchFor = (issue: number): string => `blackhole/issue-${issue}`;
+/** Campaign branch-naming convention — the sole derivation site. Lane-aware: `${lane}/issue-N`, else `blackhole/issue-N`. */
+export const childBranchFor = (issue: number, lane?: string | null): string => workerBranchFor(issue, lane);
 
 // Closed allowlist: a subcommand outside this set never reaches git, so history-rewriting
 // operations are unrepresentable rather than merely unused.
@@ -29,7 +29,7 @@ const ALLOWED_SUBCOMMANDS = new Set([
   'merge',
 ]);
 
-const PUSH_REFSPEC = new RegExp(String.raw`^[0-9a-f]{40}:refs\/heads\/blackhole\/${CAMPAIGN_BRANCH_TAIL}$`);
+const PUSH_REFSPEC = new RegExp(String.raw`^[0-9a-f]{40}:refs\/heads\/[a-z0-9][a-z0-9._-]*\/${CAMPAIGN_BRANCH_TAIL}$`);
 
 /** Throws when `args` is not an operation this module is allowed to run. */
 export const assertAllowedGit = (args: string[]): void => {
@@ -44,7 +44,7 @@ export const assertAllowedGit = (args: string[]): void => {
     const rest = args.slice(args.indexOf('push') + 1);
     const [remote, refspec, ...extra] = rest;
     if (extra.length > 0 || remote === undefined || remote.startsWith('-') || refspec === undefined || !PUSH_REFSPEC.test(refspec)) {
-      throw new Error(`push must be exactly "<remote> <sha>:refs/heads/blackhole/issue-N[-slug]" (got: ${rest.join(' ')})`);
+      throw new Error(`push must be exactly "<remote> <sha>:refs/heads/<lane>/issue-N[-slug]" (got: ${rest.join(' ')})`);
     }
   }
 };
@@ -129,11 +129,12 @@ const mergeTree = (repoRoot: string, git: GitRunner, sides: [string, string], me
 
 export type QueueLike = { issues?: Record<string, unknown> };
 
-/** Refuses any push target that is not a `blackhole/issue-N` branch of an issue in the queue. */
+/** Refuses any push target that is not a `<lane>/issue-N` branch of an issue in the queue. */
 export const assertOwnedBranch = (branch: string, queue: QueueLike): void => {
-  const owned = Object.keys(queue.issues ?? {}).map((id) => childBranchFor(Number(id)));
-  if (!owned.includes(branch)) {
-    throw new Error(`refusing to push "${branch}": not a queue-owned blackhole/issue-N branch`);
+  const parsed = parseCampaignWorkerBranch(branch);
+  const ids = new Set(Object.keys(queue.issues ?? {}).map(Number));
+  if (!parsed || !ids.has(parsed.issue) || branch !== `${parsed.lane}/issue-${parsed.issue}`) {
+    throw new Error(`refusing to push "${branch}": not a queue-owned campaign issue-N branch`);
   }
 };
 

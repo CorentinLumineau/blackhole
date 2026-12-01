@@ -2,7 +2,7 @@
 // itself. Pure function of the PR's changed files (and optional patches / head ref); the
 // label, comment, and `gh pr merge` call stay in phase-loop.md.
 
-import { isBlackholeBranchName } from '../campaign-branch.ts';
+import { isBlackholeBranchName, parseCampaignWorkerBranch } from '../campaign-branch.ts';
 import { DEFAULT_VERSION_BUMP, type VersionBumpModel } from '../version-bump-model.ts';
 
 export const RISK_CATEGORIES = [
@@ -130,12 +130,12 @@ const isDataFile = (p: string): boolean => SCANNED_DATA_EXT.test(p) || (MIGRATIO
 const isKeywordScanExempt = (p: string): boolean =>
   !isDataFile(p) && (isTestPath(p) || isDocPath(p) || isMatcherSource(p));
 
-/** True when `headRef` is a campaign worker branch (`blackhole/issue-N` or `blackhole/issue-N-<slug>`). Absent/empty is treated
- * as own-PR: the merge protocol already only considers campaign issues. */
+/** True when `headRef` is a campaign worker branch (`<lane>/issue-N` or `<lane>/issue-N-<slug>`).
+ * Absent/empty is treated as own-PR: the merge protocol already only considers campaign issues.
+ * `isBlackholeBranchName` remains the blackhole-prefix predicate; this check accepts any catchup lane. */
 export const isBlackholeCampaignBranch = (headRef?: string | null): boolean => {
   if (!headRef) return true;
-  const name = headRef.replace(/^refs\/heads\//, '').replace(/^origin\//, '');
-  return isBlackholeBranchName(name);
+  return parseCampaignWorkerBranch(headRef) !== null;
 };
 
 export const filesFromNameStatus = (text: string): ChangedFile[] => {
@@ -205,7 +205,7 @@ export const buildNeedsChefComment = (opts: {
   ];
   if (!opts.own_pr) {
     lines.push(
-      `- not a blackhole campaign PR (head is \`${opts.headRef}\`, expected \`blackhole/issue-N[-slug]\`)`,
+      `- not a blackhole campaign PR (head is \`${opts.headRef}\`, expected \`<lane>/issue-N[-slug]\`)`,
     );
   }
   for (const reason of opts.reasons) {

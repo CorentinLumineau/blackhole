@@ -9,7 +9,7 @@
 - [ ] queue.json: phase implement, status in-flight
 - [ ] git worktree prune (V-WORKTREE-01)
 - [ ] bun run scripts/stack-parent.ts --queue .blackhole/queue.json --issue <issue> --repo-slug <owner/repo> --repo-root <abs> --forge <config.forge> (queue-dag.md Step 3b; `scripts/stack-check.ts --pr <P>` gates the opened PR, `phase-loop.md` Step 0.4); a named parent replaces `origin/main` below with `origin/blackhole/issue-<parent>` and the PR uses `--base blackhole/issue-<parent>`
-- [ ] git worktree add --no-track <scratchpad>/wt-<issue> -b blackhole/issue-<issue> origin/main (V-BRANCH-03, issue #516)
+- [ ] git worktree add --no-track <scratchpad>/wt-<issue> -b ${lane}/issue-<issue> origin/main (V-BRANCH-03, issue #516; `blackhole/issue-<issue>` when no catchup lane is set)
 - [ ] git -C <scratchpad>/wt-<issue> config extensions.worktreeConfig true (one-time per repo, idempotent; issue #516 — required before `--worktree`-scoped config below can confine anything)
 - [ ] git -C <scratchpad>/wt-<issue> config --worktree push.default nothing (issue #516 — scoped to this worktree only; no bare `git push` can silently succeed here)
 - [ ] Contract claim labels: `bun run scripts/claim-labels.ts --issue <issue> --campaign-dir .blackhole` before spawning the implementer; exit 1 = warn in the turn notes, never block → orchestrator-dispatch.md § Contract claim labels

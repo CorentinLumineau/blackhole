@@ -2,11 +2,11 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { readJsonFile } from './lib/fs.ts';
-import type { Host } from './lib/run-context.ts';
+import { isConfiguredHost, type Host } from './lib/run-context.ts';
 import { resolveHost, usageSourceFor } from './lib/usage-source.ts';
 import { usageHistoryPathFor } from './lib/usage-history.ts';
 
-// Usage: bun run scripts/usage.ts [--usage <file>] [--cache <path>] [--host claude|cursor]
+// Usage: bun run scripts/usage.ts [--usage <file>] [--cache <path>] [--host claude|cursor|antigravity]
 //        [--config <path>] [--now <epoch s>]
 // Prints one normalized usage reading as a single JSON line (usage-source.ts § UsageReport):
 // plan, windows[] (five_hour, seven_day, per-model weekly), extra_usage, source, provider,
@@ -15,7 +15,7 @@ import { usageHistoryPathFor } from './lib/usage-history.ts';
 // rate-limit cache, the probe-written cache; the first usable reading wins. Exit 0 on every
 // reading, including source `none` (a one-line reason also goes to stderr); exit 2 on bad usage,
 // an unreadable or malformed `--usage` file, or an invalid config.
-const USAGE = 'usage: usage.ts [--usage <file>] [--cache <path>] [--host claude|cursor] [--config <path>] [--now <epoch s>]';
+const USAGE = 'usage: usage.ts [--usage <file>] [--cache <path>] [--host claude|cursor|antigravity] [--config <path>] [--now <epoch s>]';
 const fail = (message: string): never => {
   console.error(`usage: ${message}\n${USAGE}`);
   process.exit(2);
@@ -27,7 +27,7 @@ const main = (): void => {
   if (unknown.length) fail(`unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}`);
   const now = flags.now === undefined ? Math.floor(Date.now() / 1000) : Number(flags.now);
   if (typeof flags.now === 'boolean' || !Number.isInteger(now) || now < 0) fail('--now must be a non-negative integer');
-  if (flags.host !== undefined && flags.host !== 'claude' && flags.host !== 'cursor') fail('--host must be claude or cursor');
+  if (flags.host !== undefined && !isConfiguredHost(flags.host)) fail('--host must be claude, cursor, or antigravity');
   for (const key of ['usage', 'cache', 'config'] as const) if (flags[key] === true) fail(`--${key} needs a value`);
 
   const configPath = typeof flags.config === 'string' ? flags.config : '.blackhole/config.json';

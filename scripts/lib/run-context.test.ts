@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { root } from './build/paths.ts';
-import { detectRunContext, routeRunContext, type AgentTool, type Overrides } from './run-context.ts';
+import { detectHost, detectRunContext, routeRunContext, type AgentTool, type Overrides } from './run-context.ts';
 
 type Fixture = {
   description: string;
@@ -82,5 +82,19 @@ describe('usage-probe capability', () => {
   });
   test('the context records the probe as agent-reported', () => {
     expect(detectRunContext(base, { ghAuthenticated: true }, ['usage-probe']).usage_probe).toEqual({ value: true, source: 'agent' });
+  });
+});
+
+describe('detectHost', () => {
+  test('reads Claude and Cursor environment markers', () => {
+    expect(detectHost({ CLAUDECODE: '1' })).toBe('claude');
+    expect(detectHost({ CURSOR_AGENT: '1' })).toBe('cursor');
+    expect(detectHost({})).toBe('unknown');
+  });
+
+  test('reads ANTIGRAVITY=1 or ANTIGRAVITY_CLI as antigravity, after Claude and Cursor', () => {
+    expect(detectHost({ ANTIGRAVITY: '1' })).toBe('antigravity');
+    expect(detectHost({ ANTIGRAVITY_CLI: '1' })).toBe('antigravity');
+    expect(detectHost({ CLAUDECODE: '1', ANTIGRAVITY: '1' })).toBe('claude');
   });
 });

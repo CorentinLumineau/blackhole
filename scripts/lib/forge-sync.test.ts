@@ -231,6 +231,15 @@ describe('syncQueue — what a PR may claim', () => {
     const r = sync({ issues: [issue(12)], prs: [pr(120, { headRefName, body: 'Part of #12' })] });
     expect(r.queue.issues['12'].pr ?? undefined).toBe(linked);
   });
+
+  test('an antigravity/issue-N branch is owned when the campaign lane is antigravity', () => {
+    const r = sync({
+      issues: [issue(12)],
+      prs: [pr(120, { headRefName: 'antigravity/issue-12', body: 'Closes #12' })],
+      lane: 'antigravity',
+    });
+    expect(r.queue.issues['12']).toMatchObject({ pr: 120 });
+  });
 });
 
 describe('syncQueue — user_queue_order', () => {

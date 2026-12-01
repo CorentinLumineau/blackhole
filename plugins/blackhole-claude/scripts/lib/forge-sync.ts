@@ -53,8 +53,8 @@ export type SyncResult = {
 export const ANOTHER_LANE = 'another lane:';
 export const OPEN_PR = 'open PR:';
 const LANE_NOTE = /^(?:another lane|open PR|another session): \S+$/;
-/** A campaign branch names its issue: `claude/issue-N…` or `blackhole/issue-N…`. */
-const BRANCH_ISSUE_RE = new RegExp(String.raw`^(?:claude|blackhole)\/${CAMPAIGN_BRANCH_TAIL}$`);
+/** A campaign branch names its issue: `<lane>/issue-N…` (claude, blackhole, antigravity, or any catchup lane). */
+const BRANCH_ISSUE_RE = new RegExp(String.raw`^[a-z0-9][a-z0-9._-]*\/${CAMPAIGN_BRANCH_TAIL}$`);
 /** Dependency bots: their PR is an open PR, not another agent lane. */
 const BOT_BRANCH = /^(?:renovate|dependabot)\//;
 
@@ -87,7 +87,7 @@ function openPrIndex(prs: ForgePr[], lane: string | null, labelsOf: LaneLabels):
   const isOwn = (n: number, branch: string): boolean => {
     if (lane === null) return isOwnLaneBranch(branch);
     const lanes = labelsOf(n).map(laneOfLabel).filter((l): l is string => l !== null);
-    if (lanes.length === 0) return isOwnLaneBranch(branch);
+    if (lanes.length === 0) return isOwnLaneBranch(branch, lane) || isOwnLaneBranch(branch);
     return lanes.includes(lane);
   };
   for (const byKeyword of [true, false]) {

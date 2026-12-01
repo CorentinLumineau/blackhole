@@ -36,10 +36,10 @@ export function foreignLaneLabel(labels: readonly string[], lane?: string | null
   );
 }
 
-/** A branch of the legacy own lanes: `claude/…` or `blackhole/…` (V-BRANCH-03). Every other branch, a fork's `patch-1` included, is someone else's. */
-export function isOwnLaneBranch(branch: string): boolean {
-  const lane = /^([^/]+)\//.exec(branch)?.[1];
-  return lane != null && ownLanes(null).has(lane);
+/** A branch of the campaign's own lanes: the configured `lane/…`, or the legacy `claude/…` and `blackhole/…` when no lane is set (V-BRANCH-03). Every other branch, a fork's `patch-1` included, is someone else's. */
+export function isOwnLaneBranch(branch: string, lane?: string | null): boolean {
+  const prefix = /^([^/]+)\//.exec(branch)?.[1];
+  return prefix != null && ownLanes(lane).has(prefix);
 }
 
 function inForeignLane(issue: QueueIssue, lane?: string | null): boolean {

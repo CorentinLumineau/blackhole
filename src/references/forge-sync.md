@@ -65,7 +65,7 @@ writes `queue.json` through the state write guard (`blackhole-state.md` § Write
   and the higher keeps its hold while that peer is live, so one session claims it. The higher id
   cannot see why the peer dropped its claim: if the peer keeps heartbeating without claiming the
   issue, nobody claims it until that peer's record lapses (one lease);
-- links the campaign's own open PR (see above), a closing keyword first, else a `claude|blackhole/issue-N` branch (an optional `-<slug>` is allowed);
+- links the campaign's own open PR (see above), a closing keyword first, else a `<lane>/issue-N` branch (an optional `-<slug>` is allowed; `claude` and `blackhole` when no catchup lane is set);
 - marks an issue `merged` only for a merged PR whose body closes it (`Closes`/`Fixes`/`Resolves
   #N`, as `reconcileMerged`), `closed` when the forge closed it; a forge-open issue stays open.
 

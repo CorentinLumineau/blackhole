@@ -10,16 +10,16 @@ import {
   type BaselineInput,
 } from './lib/pace-gate.ts';
 import { resolveRateLimitCachePath } from './lib/rate-limit-cache.ts';
-import type { Host } from './lib/run-context.ts';
+import { isConfiguredHost, type Host } from './lib/run-context.ts';
 import { resolveHost, usageSourceFor, type UsageSource } from './lib/usage-source.ts';
 import { usageHistoryPathFor } from './lib/usage-history.ts';
 
-// Usage: bun run scripts/pace-gate.ts --current <n> --max <n> [--cache <path>] [--host claude|cursor] [--config <path>] [--now <epoch s>]
+// Usage: bun run scripts/pace-gate.ts --current <n> --max <n> [--cache <path>] [--host claude|cursor|antigravity] [--config <path>] [--now <epoch s>]
 // Reads the host's usage source (usage-source.ts), as usage-budget.ts does: the rate-limit cache on
 // Claude or an unknown host, none on Cursor (verdict unavailable with the reason). The host is
 // --host, else the one run-context.json beside the config records, else the environment's.
 // Prints the verdict JSON on stdout; exit 0 on any verdict, 2 on bad usage or a malformed config.
-const usage = 'usage: pace-gate.ts --current <n> --max <n> [--cache <path>] [--host claude|cursor] [--config <path>] [--now <epoch s>]';
+const usage = 'usage: pace-gate.ts --current <n> --max <n> [--cache <path>] [--host claude|cursor|antigravity] [--config <path>] [--now <epoch s>]';
 const flags = parseFlags(process.argv.slice(2));
 const intFlag = (name: string): number | null => {
   const value = Number(flags[name]);
@@ -29,7 +29,7 @@ const current = intFlag('current');
 const max = intFlag('max');
 const now = typeof flags.now === 'string' ? intFlag('now') : Math.floor(Date.now() / 1000);
 const hostFlag = flags.host;
-if (current === null || max === null || now === null || (hostFlag !== undefined && hostFlag !== 'claude' && hostFlag !== 'cursor')) {
+if (current === null || max === null || now === null || (hostFlag !== undefined && !isConfiguredHost(hostFlag))) {
   console.error(usage);
   process.exit(2);
 }

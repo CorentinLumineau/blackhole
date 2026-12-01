@@ -26,10 +26,10 @@ import {
 // campaign is missing a capability it cannot start without, so bootstrap can refuse by exit code.
 
 const USAGE =
-  'Usage: bun run scripts/run-context.ts --tools <comma list> [--host claude|cursor] ' +
+  'Usage: bun run scripts/run-context.ts --tools <comma list> [--host claude|cursor|antigravity] ' +
   '[--surface local|cloud|project-thread|headless] [--persistent-disk yes|no] [--campaign-dir <dir>] [--no-write]\n' +
   `  tools: ${AGENT_TOOLS.join(', ')}`;
-const HOSTS: Host[] = ['claude', 'cursor'];
+const HOSTS: Host[] = ['claude', 'cursor', 'antigravity'];
 const SURFACES: Surface[] = ['local', 'cloud', 'project-thread', 'headless'];
 
 const fail = (message: string): never => {

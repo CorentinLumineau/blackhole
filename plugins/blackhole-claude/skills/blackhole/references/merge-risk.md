@@ -20,7 +20,7 @@ diff is low-risk. Any other PR that has reached this point stays open for Chef (
 owner) with label `needs-chef` and a short comment saying why. This is a PR-quality signal, not a
 fourth `mergeEligible()` condition (same shape as `merge-gate.md` § 6 / Step 0.6).
 
-**Own PR:** head ref is `blackhole/issue-N` or `blackhole/issue-N-<slug>` (`V-BRANCH-03`). An omitted head ref is treated as own
+**Own PR:** head ref is `<lane>/issue-N` or `<lane>/issue-N-<slug>` (`V-BRANCH-03`; `blackhole/` when no lane is set). An omitted head ref is treated as own
 (the merge protocol already only considers campaign issues). Any other head is a hold.
 
 **Low-risk:** the changed-file list (and optional unified diff) touches **none** of:
@@ -59,8 +59,8 @@ the PR, comment once (skip if a `needs-chef:` comment already exists), set `queu
 
 | Scenario | Resolution |
 |----------|------------|
-| Green CI, low-risk campaign PR (`blackhole/issue-N` or `blackhole/issue-N-<slug>`, none of the categories above) | `phase-loop.md` step 4 squash-merges (`automerge: true`) |
-| Green CI, but the diff touches a high-risk category above (or head is not `blackhole/issue-N[-slug]`) | Step 4 **does not merge**. Label `needs-chef`, comment the script's `comment` field, leave the PR open for Chef |
+| Green CI, low-risk campaign PR (`<lane>/issue-N` or `<lane>/issue-N-<slug>`, none of the categories above) | `phase-loop.md` step 4 squash-merges (`automerge: true`) |
+| Green CI, but the diff touches a high-risk category above (or head is not `<lane>/issue-N[-slug]`) | Step 4 **does not merge**. Label `needs-chef`, comment the script's `comment` field, leave the PR open for Chef |
 | `needs-chef` already on the PR from a prior turn | Do not post a second `needs-chef:` comment; re-evaluate next turn if the diff changed |
 | `DELETE FROM` / `DROP TABLE` only in a test, fixture or markdown file, or in the classifier's own source (including its built copies) | Not `deletes-data` — `isTestPath()`, `isDocPath()` (any `.md`/`.mdx`) and the matcher's own path suffix are exempt; a `.sql`/`.dump` or migration path is always scanned, even under a test or docs directory |
 | `merge_mode: leave-open`, high-risk, CI green | Same hold half (label + comment); still no `gh pr merge` |

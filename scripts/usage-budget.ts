@@ -3,7 +3,7 @@ import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { readJsonFile } from './lib/fs.ts';
 import * as path from 'path';
 import type { RateLimits, RateWindow } from './lib/rate-limit-cache.ts';
-import type { Host } from './lib/run-context.ts';
+import { isConfiguredHost, type Host } from './lib/run-context.ts';
 import { resolveCatchup, workersAtFloor, type CatchupConfig } from './lib/catchup.ts';
 import { capWorkersByCi, resolveCiCapacityInput } from './lib/ci-capacity.ts';
 import { resolveUsageBudget, workersAllowed, type UsageVerdict } from './lib/usage-budget.ts';
@@ -12,7 +12,7 @@ import { resolveHost, restrictWindows, usageSourceFor, type UsageSource } from '
 import { usageHistoryPathFor } from './lib/usage-history.ts';
 
 // Usage: bun run scripts/usage-budget.ts --parallel-max <n> [--usage '<json>' | --cache <path>]
-//        [--host claude|cursor] [--config <path>] [--now <epoch s>]
+//        [--host claude|cursor|antigravity] [--config <path>] [--now <epoch s>]
 // `--usage` is the normalized RateLimits JSON the agent builds from its harness usage call:
 //   {"five_hour":{"used_percentage":0-100,"resets_at":<epoch s>},"seven_day":{...}}  (either window optional)
 // Without it the host's usage source is read (usage-source.ts): the rate-limit cache on Claude, none
@@ -35,7 +35,7 @@ import { usageHistoryPathFor } from './lib/usage-history.ts';
 // idle runners plus the allowance, never below one, never above the verdict's own count. It fails open:
 // no flag, a flag without a value, both flags, an unreadable file or a malformed reading warns and changes nothing.
 const USAGE =
-  "usage: usage-budget.ts --parallel-max <n> [--usage '<json>' | --usage-file <path> | --cache <path>] [--host claude|cursor] [--config <path>] [--now <epoch s>] [--floor <pct>] [--ci-capacity '<json>' | --ci-capacity-file <path>]";
+  "usage: usage-budget.ts --parallel-max <n> [--usage '<json>' | --usage-file <path> | --cache <path>] [--host claude|cursor|antigravity] [--config <path>] [--now <epoch s>] [--floor <pct>] [--ci-capacity '<json>' | --ci-capacity-file <path>]";
 const fail = (message: string): never => {
   console.error(`usage-budget: ${message}\n${USAGE}`);
   process.exit(2);
@@ -93,7 +93,7 @@ const main = (): void => {
   const usageFile = flags['usage-file'] as string | undefined;
 
   const configPath = typeof flags.config === 'string' ? flags.config : '.blackhole/config.json';
-  if (flags.host !== undefined && flags.host !== 'claude' && flags.host !== 'cursor') fail('--host must be claude or cursor');
+  if (flags.host !== undefined && !isConfiguredHost(flags.host)) fail('--host must be claude, cursor, or antigravity');
   const host: Host = (flags.host as Host | undefined) ?? resolveHost(path.dirname(configPath), process.env);
   const ciInput = resolveCiCapacityInput(flags['ci-capacity'], flags['ci-capacity-file'], (file) => fs.readFileSync(file, 'utf-8'));
   if (ciInput.warning) console.error(`usage-budget: ${ciInput.warning}`);

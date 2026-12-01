@@ -402,6 +402,11 @@ describe('assertOwnedBranch', () => {
     expect(() => assertOwnedBranch('blackhole/issue-9', QUEUE)).toThrow(/refusing to push/);
     expect(() => assertOwnedBranch('main', {})).toThrow(/refusing to push/);
   });
+
+  test('accepts a queue-owned antigravity/issue-N branch', () => {
+    expect(() => assertOwnedBranch('antigravity/issue-2', QUEUE)).not.toThrow();
+    expect(() => assertOwnedBranch('antigravity/issue-9', QUEUE)).toThrow(/refusing to push/);
+  });
 });
 
 describe('no history rewriting', () => {
@@ -430,7 +435,9 @@ describe('no history rewriting', () => {
     }
     expect(() => assertAllowedGit(['push', 'origin', `${sha}:refs/heads/blackhole/issue-2`])).not.toThrow();
     expect(() => assertAllowedGit(['push', 'origin', `${sha}:refs/heads/blackhole/issue-2-some-slug`])).not.toThrow();
-    for (const tail of ['blackhole/issue-2x', 'blackhole/issue-2-', 'blackhole/issue-2/extra', 'claude/issue-2-x']) {
+    expect(() => assertAllowedGit(['push', 'origin', `${sha}:refs/heads/claude/issue-2-x`])).not.toThrow();
+    expect(() => assertAllowedGit(['push', 'origin', `${sha}:refs/heads/antigravity/issue-2`])).not.toThrow();
+    for (const tail of ['blackhole/issue-2x', 'blackhole/issue-2-', 'blackhole/issue-2/extra', 'feature/someone-elses-work']) {
       expect(() => assertAllowedGit(['push', 'origin', `${sha}:refs/heads/${tail}`])).toThrow();
     }
   });
