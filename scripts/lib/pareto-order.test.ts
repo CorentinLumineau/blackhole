@@ -113,6 +113,15 @@ describe('needsDrain', () => {
     expect(needsDrain({ status: 'blocked', pr: 19, notes: 'another session: abc' })).toBe(false);
     expect(needsDrain({ status: 'blocked', pr: 20, notes: 'awaiting-user-clarification' })).toBe(false);
     expect(needsDrain({ status: 'blocked', pr: 21, notes: 'waiting-on-trunk-fix #9' })).toBe(false);
+    expect(needsDrain({ status: 'blocked', pr: 22, notes: 'awaiting-plan-approval' })).toBe(false);
+    expect(needsDrain({ status: 'blocked', pr: 23, notes: 'awaiting-plan' })).toBe(false);
+  });
+
+  test('foreign and delivered notes match only at the start; owner-gate tokens match as a substring', () => {
+    expect(needsDrain({ status: 'blocked', pr: 24, notes: 'overlap with #9; another lane: later' })).toBe(true);
+    expect(needsDrain({ status: 'in-flight', pr: 25, notes: 'review then needs-chef' })).toBe(true);
+    expect(needsDrain({ status: 'blocked', pr: 26, notes: 'open PR without colon' })).toBe(true);
+    expect(needsDrain({ status: 'blocked', pr: 27, notes: 'blocked; awaiting-plan later' })).toBe(false);
   });
 });
 
@@ -154,6 +163,16 @@ describe('drain-first', () => {
     } as Record<string, QueueIssue>;
     expect(orderReady(issues)).toEqual([3]);
     expect(selectBatch(issues, 2)).toEqual([3]);
+  });
+
+  test('two drain PRs follow Pareto, then a pin, inside the drain group; drain-only queues still select', () => {
+    const issues = {
+      '1': { status: 'in-flight', phase: 'review', pr: 80, pareto: p(2, 9) },
+      '2': { status: 'blocked', pr: 81, notes: 'merge-conflict-semantic:a.ts', pareto: p(8, 3) },
+    } as Record<string, QueueIssue>;
+    expect(orderReady(issues)).toEqual([2, 1]);
+    expect(selectBatch(issues, 2)).toEqual([2, 1]);
+    expect(selectBatch(issues, 2, [1])).toEqual([1, 2]);
   });
 });
 
