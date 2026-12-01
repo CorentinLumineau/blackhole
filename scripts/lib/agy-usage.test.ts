@@ -59,6 +59,128 @@ describe('parseAgyUsage', () => {
     expect(parsed.windows[0].resets_at).toBe(NOW + 3 * 86400 + 2 * 3600);
   });
 
+  test('parses real agy -p /usage --output-format json payload with remaining_fraction', () => {
+    const now = Math.floor(Date.parse('2026-12-01T10:00:00Z') / 1000);
+    const payload = {
+      conversation_id: '',
+      status: 'SUCCESS',
+      response:
+        'Gemini Models\tWeekly Limit Remaining\t100%\t2026-12-08T09:35:36Z\n' +
+        'Gemini Models\tFive Hour Limit Remaining\t99%\t2026-12-01T14:35:36Z\n' +
+        'Claude and GPT models\tWeekly Limit Remaining\t100%\t1970-01-01T00:00:00Z\n' +
+        'Claude and GPT models\tFive Hour Limit Remaining\t100%\t1970-01-01T00:00:00Z\n',
+      command: {
+        name: 'usage',
+        data: {
+          groups: [
+            {
+              name: 'Gemini Models',
+              buckets: [
+                {
+                  id: 'gemini-weekly',
+                  name: 'Weekly Limit Remaining',
+                  window: 'weekly',
+                  remaining_fraction: 0.9963521361351013,
+                  reset_time: '2026-12-08T09:35:36Z',
+                },
+                {
+                  id: 'gemini-5h',
+                  name: 'Five Hour Limit Remaining',
+                  window: '5h',
+                  remaining_fraction: 0.9854084253311157,
+                  reset_time: '2026-12-01T14:35:36Z',
+                },
+              ],
+            },
+            {
+              name: 'Claude and GPT models',
+              buckets: [
+                {
+                  id: '3p-weekly',
+                  name: 'Weekly Limit Remaining',
+                  window: 'weekly',
+                  remaining_fraction: 1,
+                  reset_time: '1970-01-01T00:00:00Z',
+                },
+                {
+                  id: '3p-5h',
+                  name: 'Five Hour Limit Remaining',
+                  window: '5h',
+                  remaining_fraction: 1,
+                  reset_time: '1970-01-01T00:00:00Z',
+                },
+              ],
+            },
+          ],
+        },
+      },
+    };
+    const parsed = parseAgyUsage(JSON.stringify(payload), '', now);
+    expect(parsed.reason).toBeNull();
+    expect(parsed.windows).toEqual([
+      { name: 'five_hour', used_pct: 1.46, resets_at: Math.floor(Date.parse('2026-12-01T14:35:36Z') / 1000) },
+      { name: 'seven_day', used_pct: 0.36, resets_at: Math.floor(Date.parse('2026-12-08T09:35:36Z') / 1000) },
+    ]);
+  });
+
+  test('ignores epoch-0 / expired buckets even when they precede an active 0%-used bucket', () => {
+    const now = Math.floor(Date.parse('2026-12-01T10:00:00Z') / 1000);
+    const payload = {
+      status: 'SUCCESS',
+      command: {
+        name: 'usage',
+        data: {
+          groups: [
+            {
+              name: 'Claude and GPT models',
+              buckets: [
+                {
+                  id: '3p-weekly',
+                  name: 'Weekly Limit Remaining',
+                  window: 'weekly',
+                  remaining_fraction: 1,
+                  reset_time: '1970-01-01T00:00:00Z',
+                },
+                {
+                  id: '3p-5h',
+                  name: 'Five Hour Limit Remaining',
+                  window: '5h',
+                  remaining_fraction: 0.2,
+                  reset_time: '1970-01-01T00:00:00Z',
+                },
+              ],
+            },
+            {
+              name: 'Gemini Models',
+              buckets: [
+                {
+                  id: 'gemini-weekly',
+                  name: 'Weekly Limit Remaining',
+                  window: 'weekly',
+                  remaining_fraction: 1,
+                  reset_time: '2026-12-08T09:35:36Z',
+                },
+                {
+                  id: 'gemini-5h',
+                  name: 'Five Hour Limit Remaining',
+                  window: '5h',
+                  remaining_fraction: 1,
+                  reset_time: '2026-12-01T14:35:36Z',
+                },
+              ],
+            },
+          ],
+        },
+      },
+    };
+    const parsed = parseAgyUsage(JSON.stringify(payload), '', now);
+    expect(parsed.reason).toBeNull();
+    expect(parsed.windows).toEqual([
+      { name: 'five_hour', used_pct: 0, resets_at: Math.floor(Date.parse('2026-12-01T14:35:36Z') / 1000) },
+      { name: 'seven_day', used_pct: 0, resets_at: Math.floor(Date.parse('2026-12-08T09:35:36Z') / 1000) },
+    ]);
+  });
+
   test('empty output is unreadable', () => {
     const parsed = parseAgyUsage('', '', NOW);
     expect(parsed.windows).toEqual([]);
