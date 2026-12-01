@@ -485,7 +485,7 @@ bucket, and exits 1 when the list is non-empty. Run it after `apply` when a batc
 
 ## Backlog hygiene
 
-In `run` and `catchup` modes, run `bun run scripts/backlog-hygiene.ts` once at Phase 0 bootstrap,
+In `run` and `catchup` modes, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/backlog-hygiene.ts` once at Phase 0 bootstrap,
 after `forge-sync.ts` and before the Pareto re-score (`pareto-score.ts`). Commands: `run [--dry-run]`,
 `detect`, and `close --proposals-file <json>` (`--dry-run` writes nothing; `--campaign-dir` overrides
 `.blackhole`). Four steps:
