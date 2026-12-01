@@ -92,3 +92,27 @@ export const ROLE_PATTERN =
 
 // Terminal ledger outcomes recording how a finding was answered; each needs a one-line `reason`.
 export const OUTCOME_STATUSES = ['wrong', 'intentional', 'not-worth'] as const;
+
+// The closed ledger status vocabulary; `findings-ledger.md` documents the same seven values.
+export const LEDGER_STATUSES = [
+  'open',
+  'fixed-in-pr',
+  'deferred',
+  'resolved',
+  'wrong',
+  'intentional',
+  'not-worth',
+] as const;
+// Spellings older ledgers carry. Only the migration and V-LEDGER-01's hint read this table;
+// the write guard does not, so nothing can newly write one of them.
+export const LEGACY_STATUS_ALIASES: Readonly<Record<string, (typeof LEDGER_STATUSES)[number]>> = {
+  archived: 'resolved',
+  retracted: 'wrong',
+  wontfix: 'not-worth',
+  fixed: 'fixed-in-pr',
+};
+/** True when `status` is an own key of the alias table (not an inherited `toString` etc.). */
+export const isLegacyStatus = (status: unknown): status is string =>
+  typeof status === 'string' && Object.hasOwn(LEGACY_STATUS_ALIASES, status);
+export const normalizeStatus = (status: string): string =>
+  isLegacyStatus(status) ? LEGACY_STATUS_ALIASES[status] : status;
