@@ -12,6 +12,7 @@ threat_screen_passed: true | null
 ui_gate: pending | approved | null
 supersedes_adr: [ADR-NNN, ...] | null  # set when this plan knowingly reverses an accepted ADR decision — triggers V-ADR-06 leg 1
 package_root: <repo-relative dir> | null  # monorepo sub-package the Touch-Paths below are relative to (e.g. apps/invest); null when they are repo-relative
+related: [<path>, ...] | null  # optional — prior docs opened and cited from scripts/doc-related.ts
 ---
 
 # Plan - Issue #<Number>
@@ -158,6 +159,7 @@ Track prose above, same order:
 issue: #<Issue Number>
 plan_base_commit: <Short SHA of HEAD>
 track: design
+related: [<path>, ...] | null  # optional — prior docs opened and cited from scripts/doc-related.ts
 ---
 
 # Design Note - Issue #<Number>

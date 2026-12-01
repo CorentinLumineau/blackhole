@@ -96,6 +96,7 @@ closing the recurring six-time drift — #410/#462/#498/#570/#882/#945 — this 
 | `scripts/checks/deferred-reconciliation.check.ts` | `root`, `CheckResult` | Deferred-finding reconciliation checks |
 | `scripts/checks/design-track.check.ts` | `read`, `CheckResult` | Design-track gate checks |
 | `scripts/checks/doc-health.check.ts` | `root`, `CheckResult` | Doc-tree health + INDEX.md integrity checks |
+| `scripts/checks/doc-related.check.ts` | `root`, `read`, `CheckResult` | Planner advisory doc-related grounding checks |
 | `scripts/checks/forge-adapter-routing.check.ts` | `root`, `CheckResult` | Forge-adapter CLI routing checks |
 | `scripts/checks/gate-content-contract.check.ts` | `read`, `CheckResult` | R-003 Gate Content Contract checks |
 | `scripts/checks/gate-resolution-citation.check.ts` | `read`, `CheckResult` | Gate-resolution clause citation checks |

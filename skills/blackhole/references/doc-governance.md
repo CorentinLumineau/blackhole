@@ -53,7 +53,7 @@ related: [<path>, ...]      # optional
 | `supersedes` | Conditional | Required when replacing an existing doc's content with a different approach |
 | `review_trigger` | Yes | What event obliges a re-read; agents use this when touching related code |
 | `created` / `last_updated` | Yes | ISO dates; `last_updated` mirrors meaningful content edits, not whitespace |
-| `related` | No | Cross-references for graph navigation |
+| `related` | No | Cross-references for graph navigation; the planner populates it advisorily with opened paths from `scripts/doc-related.ts` |
 
 Five lifecycle keys (`type`, `status`, `review_trigger`, `created`, `last_updated`) are
 required — any absence is `V-DOC-GOV-02`, reported per doc with the missing key names

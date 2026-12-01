@@ -3,7 +3,7 @@ type: adr
 summary: "Shared artifact substrate — repo-convention precedence extended to INDEX header and ADR frontmatter (mercure co-existence), promotion of human-approved designs via the existing coordinator resumption path, `## Active Constraints` write path with mandatory analyze-seeding fallback, durable `decisions/decision-log.md` for implementation decision memory, `autonomy` default flip sequenced last; read-path injection deferred to Future Work behind three named prerequisites (completes ADR-010 write path)"
 status: accepted
 created: 2026-07-20
-last_updated: 2026-07-20
+last_updated: 2026-12-01
 review_trigger: "on ADR acceptance"
 related:
   - documentation/decisions/ADR-011-implement-time-accretion-control.md
@@ -424,3 +424,7 @@ flowchart TD
 Trigger A or B has fired — at least one promoted ADR or one `analyze` note. On a repo whose
 issues all route to Quick track with no analysis pass, the section legitimately stays empty
 and the metric does not apply.
+
+## Post-acceptance amendments
+
+- **2026-12-01 — Advisory, non-injecting planner read added (#1392, ADR-076).** An advisory, non-injecting planner read (`scripts/doc-related.ts`, `ADR-076`) now exists in `src/agents/planner.md` Step 3: it emits paths and scores only, never blocks, and never injects corpus prose or Active Constraints into worker prompts. Risk R2's "no consumer exists" premise is amended for that advisory read only; the three Future Work prerequisites (`## Future Work — the read path`) still bind any worker-context injection or Active Constraints consumption. The stale `reviewer.md:114` untrusted-content citation in `## Future Work` re-anchors to `src/references/audit-modules/10-companion-file-audit.md:17` (and `src/references/audit-modules/27-doc-governance-judgment-audit.md:35`).
