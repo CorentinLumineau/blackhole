@@ -32,13 +32,13 @@ describe('pace-floor CLI', () => {
       const r = run(dir, ['--usage', usageFile(dir, week)]);
       expect(r.code).toBe(0);
       expect(r.stdout.trim().split('\n')).toHaveLength(1);
-      expect(r.out).toMatchObject({ status: 'ok', floor_pct: 45.71, elapsed_h: 96, target_pct: 80, shortfall_pct: 0, used_pct: 50, plan: 'max', source: 'usage-file' });
+      expect(r.out).toMatchObject({ status: 'ok', floor_pct: 100, elapsed_h: 96, target_pct: 100, shortfall_pct: 50, used_pct: 50, plan: 'max', source: 'usage-file' });
     });
   });
 
-  test('catchup.weekly_target_pct scales the floor', () => {
+  test('usage_budget.weekly.target_at_reset a number keeps the linear floor', () => {
     withTempDir('pace-floor-cli', (dir) => {
-      expect(run(dir, ['--usage', usageFile(dir, week)], { catchup: { weekly_target_pct: 60 } }).out.floor_pct).toBe(34.29);
+      expect(run(dir, ['--usage', usageFile(dir, week)], { usage_budget: { weekly: { target_at_reset: 60 } } }).out.floor_pct).toBe(34.29);
     });
   });
 

@@ -430,8 +430,8 @@ describe('the catchup launch summary', () => {
   });
 
   test('Pacing shows the floor and the shortfall, Budget the 5h caps; equals the committed fixture', () => {
-    expect(pacingOf(rows).value).toContain('floor 45.71% (96 h / 168 h x 80%)');
-    expect(pacingOf(rows).value).toContain('shortfall 15.71%');
+    expect(pacingOf(rows).value).toContain('floor 100% (96 h / 168 h x 100%)');
+    expect(pacingOf(rows).value).toContain('shortfall 70%');
     expect(pacingOf(rows).value).toContain('lane unset');
     expect(rows.find((r) => r.key === 'budget')?.value).toContain('5h 75/80');
     expect(renderLaunchSummary(rows)).toBe(fs.readFileSync(EXPECTED_CATCHUP, 'utf-8'));
@@ -440,12 +440,12 @@ describe('the catchup launch summary', () => {
   test('every catchup consequence is non-empty and at most 140 chars', () => {
     const none: UsageReport = { ...fileReport(), source: 'none', windows: [], reason: 'cache missing' };
     const fiveOnly: UsageReport = { ...fileReport(), windows: fileReport().windows.filter((w) => w.name === 'five_hour') };
-    const over: UsageReport = { ...fileReport(), windows: [{ name: 'seven_day', used_pct: 90, resets_at: NOW + 72 * HOUR }] };
+    const over: UsageReport = { ...fileReport(), windows: [{ name: 'seven_day', used_pct: 100, resets_at: NOW + 72 * HOUR }] };
     const all = [
       rows,
       rowsFor(input({ report: none }), null),
       rowsFor(input({ report: fiveOnly }), { five_hour: USAGE.five_hour }),
-      rowsFor(input({ report: over }), { seven_day: { used_percentage: 90, resets_at: NOW + 72 * HOUR } }),
+      rowsFor(input({ report: over }), { seven_day: { used_percentage: 100, resets_at: NOW + 72 * HOUR } }),
       rowsFor({ invalid: 'catchup.lane must be null or a name' }),
     ];
     for (const r of all) for (const row of r) {

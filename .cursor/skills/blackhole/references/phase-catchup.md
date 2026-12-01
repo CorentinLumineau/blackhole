@@ -29,7 +29,9 @@ Set `catchup.lane` per account before a second account runs on the same repo (th
 3. **Compute the floor.** `bun run scripts/pace-floor.ts [--usage <file>]` prints `status`, `floor_pct`,
    `elapsed_h`, `target_pct` and `shortfall_pct`. `unreadable` or `no-weekly` means log the reason and
    exit. A `floor_pct` of 0 (the instant the week starts) is a valid floor: pass it to the gate, which
-   returns `STOP-CAMPAIGN`.
+   returns `STOP-CAMPAIGN`. When `usage_budget.weekly.target_at_reset` is `null` (the default,
+   burn-ASAP), the floor is a constant 100%, not the linear 80% ramp, so early-week usage does not
+   `STOP-CAMPAIGN`. When `target_at_reset` is a number, the floor stays linear to that target over 168 h.
 4. **Gate.** `bun run scripts/usage-budget.ts --parallel-max <n> --floor <pct> [--usage-file <file>]`
    (the sibling pace gate, `pace-gate.ts`, is unchanged and runs beside it in every spawn round).
    `--floor` is for this invocation only, forces the gate on and never writes `config.json`:
