@@ -1,8 +1,7 @@
 ---
 type: plan
 summary: "Add usage-probe.ts --from-oauth reading the Anthropic OAuth usage endpoint with the token from CLAUDE_CONFIG_DIR/.credentials.json, and make the default rate-limit cache path honour CLAUDE_CONFIG_DIR"
-status: archived
-outcome: implemented
+status: current
 review_trigger: "on issue-close #1738"
 created: 2026-12-01
 last_updated: 2026-12-01
