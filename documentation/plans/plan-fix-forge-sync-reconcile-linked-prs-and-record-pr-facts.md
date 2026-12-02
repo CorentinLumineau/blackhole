@@ -128,6 +128,12 @@ Helper exported for the caller: `prsOutsideWindow(queue, issues, prs): number[]`
 ## Sprint Contract
 Per-task ACs above are the contract; "red-first" means each new test is shown failing for the stated reason before the implementing change. Definition of done for S1: the four issue ACs hold in fixtures (merged -> blocked + parked once; closed-unmerged -> pr null + ready; out-of-window fallback incl. null -> unknown; `ac_count` stored), the drift correction is gone, docs match, `bun run verify` is green, CI is green on the pushed head. Out of scope (later slices): `drainStep`, held `pr-state-unknown`, drain-before-wave key, any `wave-plan.ts`, guard receipts.
 
+## Scope Amendments
+
+- widen: `scripts/lib/campaign-status/checkpoint-section.test.ts` (the `buildBlockers` call loses its drift argument when the in-memory QueueDrift correction is removed).
+- widen: `e2e/scenarios/ingest-new-issue/golden/` and `e2e/scenarios/singleton-dispatch/golden/` (regenerated with `bun run e2e --update <id>` for `ac_count`, `pr_facts` and the sync summary-line suffix `0 landed, 0 released`).
+- widen: `scripts/lib/campaign-status/campaign-dashboard.test.ts` (Gitea PR-cards fixture: PR 205, merged on the forge while the queue still holds it, is no longer rewritten to done by the renderer, so its card reads from the queue and is exempt from the `not checked` assertion like 204 and 213).
+
 ## Quality Gate Results
 | Check | Result |
 |---|---|

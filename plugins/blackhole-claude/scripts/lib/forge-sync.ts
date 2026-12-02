@@ -262,7 +262,9 @@ export function syncQueue(input: SyncInput): SyncResult {
     if (state === 'OPEN' && typeof entry.pr === 'number') {
       const facts = prFactsOf(entry.pr, prRows, input.landings, input.now);
       const tag = `#${entry.pr}`;
-      if (facts.state === 'merged') {
+      // A merged PR that closes this issue by keyword is the forge's own close lagging: the forge OPEN state wins and the entry stays as it is.
+      const closesIt = closedIssues(prRows.get(entry.pr)?.body ?? '').includes(n);
+      if (facts.state === 'merged' && !closesIt) {
         const note = `${LINKED_PR_LANDED} ${tag}`;
         if (entry.notes !== note) landed.push({ issue: n, pr: entry.pr });
         issues[key] = { ...entry, status: 'blocked', notes: note, pr_facts: facts };

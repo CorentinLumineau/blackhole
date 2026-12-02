@@ -21,11 +21,18 @@
       ],
       "milestone": null,
       "epic_parent": 10,
+      "ac_count": 0,
       "notes": "auto-sync ingest",
       "pareto": {
         "gain": 8,
         "effort": 2,
         "priority": 72
+      },
+      "pr_facts": {
+        "state": "open",
+        "verdict": null,
+        "mergeable": null,
+        "read_at": "<ts>"
       }
     },
     "12": {
@@ -46,11 +53,18 @@
       ],
       "milestone": null,
       "epic_parent": 10,
+      "ac_count": 0,
       "notes": "auto-sync ingest",
       "pareto": {
         "gain": 7,
         "effort": 2,
         "priority": 63
+      },
+      "pr_facts": {
+        "state": "open",
+        "verdict": null,
+        "mergeable": null,
+        "read_at": "<ts>"
       }
     },
     "13": {
@@ -71,6 +85,7 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 0,
       "notes": "auto-sync ingest",
       "pareto": {
         "gain": 4,
