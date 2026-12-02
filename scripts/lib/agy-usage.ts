@@ -172,6 +172,10 @@ export const formatAgyNotFoundReason = (bin: string): string =>
     ? 'agy CLI not found on PATH; set AGY_BIN or pass --usage-file <path>'
     : `AGY_BIN (${bin}) not found; check AGY_BIN or pass --usage-file <path>`;
 
+/** True when env carries a desktop keyring session: a D-Bus session bus plus a DISPLAY or WAYLAND_DISPLAY. */
+export const hasDesktopSession = (env: Record<string, string | undefined>): boolean =>
+  Boolean(env.DBUS_SESSION_BUS_ADDRESS && (env.DISPLAY || env.WAYLAND_DISPLAY));
+
 export const runAgyUsage = (
   env: Record<string, string | undefined> = process.env,
   spawn: typeof spawnSync = spawnSync,
@@ -179,6 +183,13 @@ export const runAgyUsage = (
   const bin = resolveAgyBin(env);
   const childEnv: Record<string, string | undefined> = { ...env, ANTIGRAVITY: '1' };
   delete childEnv.GEMINI_API_KEY;
+  // Desktop / T3 Code ACP sessions may inherit SSH_* vars, causing agy's composite_token_storage
+  // to select file-only storage and skip the active desktop keyring; keep SSH_* in headless SSH.
+  if (hasDesktopSession(env)) {
+    delete childEnv.SSH_CONNECTION;
+    delete childEnv.SSH_CLIENT;
+    delete childEnv.SSH_TTY;
+  }
   const result = spawn(bin, ['-p', '/usage', '--output-format', 'json'], {
     encoding: 'utf-8',
     timeout: 60_000,
