@@ -375,7 +375,7 @@ Before batch selection, compute **execution waves** via topological sort on `dep
 
 1. Wave 0: issues with empty `depends_on` (and ready per Step 2)
 2. Wave N: issues whose dependencies are all `merged` or `closed` in prior waves
-3. Within each wave, apply conflict filter (Step 3), then order by stored Pareto priority desc, effort asc, oldest issue first (`bun run scripts/pareto-order.ts`, the executable form of Steps 4-5)
+3. Within each wave, apply conflict filter (Step 3), then order **drain first** (own open PRs that still need work), then new ready issues; each group by stored Pareto priority desc, effort asc, oldest issue first (`bun run scripts/pareto-order.ts`, the executable form of Steps 4-5)
 
 Log wave number before spawning: `WAVE <N>: issues [301, 298, ...]`.
 
@@ -383,9 +383,15 @@ Waves respect both dependency order and touch_paths conflict deferral. An issue 
 
 ### Step 5 — Batch selection
 
-Take up to `parallel_max` (default 4 from config) from the **current wave's** ready set, ordered by
-owner pins from `user_queue_order`, then the Step 4 order (stored Pareto priority desc, effort asc,
-oldest issue first). Spawn workers in **one orchestrator turn**.
+Take up to `parallel_max` (default 4 from config) from the **current wave**, **drain first**: an
+own open PR that still needs work (review pending, BLOCK, needs rebase, or red CI) ranks strictly
+before any new `ready` issue, whatever its Pareto score. An own open PR is a numeric `pr` that is
+not `merged`/`closed` and whose `notes` are not `delivered-at-LGTM`, `needs-chef`, a foreign/peer
+hold (`another lane:`, `open PR:`, `another session:`), or an owner/trunk gate (`awaiting-user`,
+`awaiting-plan`, `waiting-on-trunk-fix`). Queue.json has no CI or mergeability fields; a PR that
+still needs a CI fix is simply one that is not yet `delivered-at-LGTM`. Then owner pins from
+`user_queue_order` (within the drain group, then within the new-ready group), then the Step 4
+Pareto order (priority desc, effort asc, oldest). Spawn workers in **one orchestrator turn**.
 
 This step describes `wave_scheduling.pr_sizing.mode: issue` behaviour. When the grouping engine is active,
 it replaces "take up to `parallel_max` issues" with groups; the effective mode is printed by `bun run scripts/doctor.ts`.
