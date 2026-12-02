@@ -797,12 +797,13 @@ describe('validateStateWrite ledger status enum', () => {
     }
   };
 
-  test('regression for #1734: a new row with status "fixed" is refused with the valid values', () => {
+  test('regression for #1734: a new row with status "fixed" is refused with the valid values and --ledger remedy', () => {
     const result = check([{ id: 'F-1', status: 'fixed' }], [{ id: 'F-0', status: 'open' }]);
     expect(result.ok).toBe(false);
     expect(result.reason).toContain('"fixed"');
     expect(result.reason).toContain('valid values');
     expect(result.reason).toContain('F-1');
+    expect(result.reason).toContain('--ledger');
   });
 
   test('null and non-string statuses are refused', () => {

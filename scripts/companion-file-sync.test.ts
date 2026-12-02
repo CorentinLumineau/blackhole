@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { supportsSymlinks } from './lib/test-fixtures.ts';
 import {
   createArchitectureFromTemplate,
   hasAgentSurfaceTrigger,
@@ -149,7 +150,7 @@ describe('companion-file-sync repairs', () => {
     }
   });
 
-  test('broken symlink AGENTS.md + agent-surface diff still creates CLAUDE.md and re-symlinks', () => {
+  test.skipIf(!supportsSymlinks())('broken symlink AGENTS.md + agent-surface diff still creates CLAUDE.md and re-symlinks', () => {
     const repo = makeFixtureRepo();
     try {
       fs.writeFileSync(path.join(repo, 'other-target.md'), 'not claude\n', 'utf-8');
@@ -167,7 +168,7 @@ describe('companion-file-sync repairs', () => {
     }
   });
 
-  test('repairAgentsSymlink is no-op when valid symlink already exists', () => {
+  test.skipIf(!supportsSymlinks())('repairAgentsSymlink is no-op when valid symlink already exists', () => {
     const repo = makeFixtureRepo();
     try {
       fs.writeFileSync(path.join(repo, 'CLAUDE.md'), '# Agents\n', 'utf-8');

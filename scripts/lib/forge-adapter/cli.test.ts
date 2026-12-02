@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import * as childProcess from 'child_process';
-import { runGh, runGhApiJson, runGhApiRestJson, runGhApiText, runGhJson, runGhText } from './cli.ts';
+import { runGh, runGhApi, runGhApiJson, runGhApiRestJson, runGhApiText, runGhJson, runGhText } from './cli.ts';
 import { FORGE_CLI_MAX_BUFFER } from './spawn.ts';
 
 /**
@@ -60,6 +60,28 @@ describe('cli (gh)', () => {
     runGh(['auth', 'status']);
 
     expect(spawnSyncSpy).toHaveBeenCalledWith('gh', ['auth', 'status'], { encoding: 'utf-8', maxBuffer: FORGE_CLI_MAX_BUFFER });
+  });
+
+  test('runGh passes options.env to the spawn, merged over the process env, never into args', () => {
+    spawnSyncSpy = spyOn(childProcess, 'spawnSync').mockReturnValue(mockSpawnResult('ok', 0));
+
+    runGh(['api', 'user'], { env: { GH_TOKEN: 'fake-owner-token' } });
+
+    const [, args, opts] = spawnSyncSpy.mock.calls[0] as unknown as [string, string[], { env: Record<string, string> }];
+    expect(opts.env.GH_TOKEN).toBe('fake-owner-token');
+    expect(opts.env.PATH).toBe(process.env.PATH);
+    expect(args.some((a) => a.includes('fake-owner-token'))).toBe(false);
+  });
+
+  test('runGhApi forwards options.env and keeps the body on stdin', () => {
+    spawnSyncSpy = spyOn(childProcess, 'spawnSync').mockReturnValue(mockSpawnResult('{}', 0));
+
+    runGhApi('POST', 'repos/o/r/issues/1/labels', { labels: ['x'] }, { env: { GH_TOKEN: 'fake-owner-token' } });
+
+    const [, args, opts] = spawnSyncSpy.mock.calls[0] as unknown as [string, string[], { env: Record<string, string>; input: string }];
+    expect(opts.env.GH_TOKEN).toBe('fake-owner-token');
+    expect(opts.input).toBe('{"labels":["x"]}');
+    expect(args.some((a) => a.includes('fake-owner-token'))).toBe(false);
   });
 
   test('runGhJson parses stdout JSON and returns it', () => {

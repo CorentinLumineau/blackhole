@@ -3,3 +3,7 @@
 # `set` via `git check-attr` — never git's content heuristic. See
 # scripts/checks/control-char.check.ts Design Decision D1.
 *.png binary
+
+# Shell and Python scripts stay LF across Windows checkouts.
+*.sh text eol=lf
+*.py text eol=lf

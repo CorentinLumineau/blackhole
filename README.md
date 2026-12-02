@@ -154,6 +154,8 @@ Both trees are committed, so no local build is needed to install.
 
 **Updating**: the plugin cache is keyed by version, so an installed copy keeps its old hooks (including the blocking PreToolUse guards removed in v0.37.3, ADR-065) until you run `/plugin marketplace update`, then reinstall `blackhole`. Alternatively clear `~/.claude/plugins/cache`, restart Claude Code and reinstall.
 
+**Windows note**: the Claude `SessionStart` hook exports `BLACKHOLE_PLUGIN_ROOT` via `$CLAUDE_ENV_FILE` using POSIX shell syntax; on native Windows without bash, set `BLACKHOLE_PLUGIN_ROOT` in your environment.
+
 ### skills.sh registry
 ```bash
 npx skills add CorentinLumineau/blackhole --skill blackhole -y
@@ -169,6 +171,10 @@ installs with no build step:
 ```bash
 git clone https://github.com/CorentinLumineau/blackhole
 ln -s /path/to/blackhole/plugins/blackhole ~/.gemini/config/plugins/blackhole
+```
+On Windows (PowerShell), create a directory junction instead of `ln -s` (or copy the directory when symlinks are unavailable):
+```powershell
+New-Item -ItemType Junction -Path "$HOME\.gemini\config\plugins\blackhole" -Target "C:\path\to\blackhole\plugins\blackhole"
 ```
 Maintainers: after editing `src/`, run `bun run build` and commit the changed outputs — the same
 flagless build also refreshes `.agents/build/` (workspace customization — 8 agent prompts, rules,

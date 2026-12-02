@@ -22,6 +22,7 @@ import {
 } from './checks/doc-health.check.ts';
 import { root } from './checks/check-utils.ts';
 import { findAdrsMissingIndexRow } from './lib/adr-index-presence.ts';
+import { BUNDLED_DOC_CONTRACT } from './lib/doc-contract.ts';
 import { DOC_HEALTH_THRESHOLDS } from './lib/build/facts.ts';
 import { makeTempDir } from './lib/fs.ts';
 
@@ -54,28 +55,16 @@ const FM = (fields: Record<string, string>): string =>
 // ---------------------------------------------------------------------------
 // (a) V-DOC-GOV-02 — lifecycle frontmatter presence
 // ---------------------------------------------------------------------------
+const REQUIRED = ['type', 'status', 'review_trigger', 'created', 'last_updated'];
+// Presence entry with every required key present except `missing`.
+const presence = (relPath: string, ...missing: string[]) => ({
+  relPath,
+  present: Object.fromEntries(REQUIRED.map((key) => [key, !missing.includes(key)])),
+});
+
 describe('findMissingFrontmatter (V-DOC-GOV-02)', () => {
   test('flags a doc missing any required lifecycle field', () => {
-    const files = [
-      { relPath: 'foo.md', hasType: true, hasStatus: false, hasReviewTrigger: true, hasCreated: true, hasLastUpdated: true },
-      { relPath: 'bar.md', hasType: false, hasStatus: true, hasReviewTrigger: true, hasCreated: true, hasLastUpdated: true },
-      {
-        relPath: 'baz.md',
-        hasType: true,
-        hasStatus: true,
-        hasReviewTrigger: false,
-        hasCreated: true,
-        hasLastUpdated: true,
-      },
-      {
-        relPath: 'clean.md',
-        hasType: true,
-        hasStatus: true,
-        hasReviewTrigger: true,
-        hasCreated: true,
-        hasLastUpdated: true,
-      },
-    ];
+    const files = [presence('foo.md', 'status'), presence('bar.md', 'type'), presence('baz.md', 'review_trigger'), presence('clean.md')];
     expect(findMissingFrontmatter(files)).toEqual([
       { relPath: 'foo.md', keys: ['status'] },
       { relPath: 'bar.md', keys: ['type'] },
@@ -84,48 +73,32 @@ describe('findMissingFrontmatter (V-DOC-GOV-02)', () => {
   });
 
   test('excludes INDEX.md and milestones/_archived/** even when missing frontmatter', () => {
-    const files = [
-      {
-        relPath: 'INDEX.md',
-        hasType: false,
-        hasStatus: false,
-        hasReviewTrigger: false,
-        hasCreated: false,
-        hasLastUpdated: false,
-      },
-      {
-        relPath: 'milestones/_archived/old.md',
-        hasType: false,
-        hasStatus: false,
-        hasReviewTrigger: false,
-        hasCreated: false,
-        hasLastUpdated: false,
-      },
-    ];
+    const files = [presence('INDEX.md', ...REQUIRED), presence('milestones/_archived/old.md', ...REQUIRED)];
     expect(findMissingFrontmatter(files)).toEqual([]);
   });
 
   test('excludes _archive/** at any depth even when missing frontmatter', () => {
-    const bare = { hasType: false, hasStatus: false, hasReviewTrigger: false, hasCreated: false, hasLastUpdated: false };
-    const files = [
-      { relPath: '_archive/old.md', ...bare },
-      { relPath: 'reference/_archive/x.md', ...bare },
-    ];
+    const files = [presence('_archive/old.md', ...REQUIRED), presence('reference/_archive/x.md', ...REQUIRED)];
     expect(findMissingFrontmatter(files)).toEqual([]);
   });
 
   test('does not flag a doc lacking only summary, an optional key (#1403)', () => {
-    const files = [
-      { relPath: 'no-summary.md', hasType: true, hasStatus: true, hasReviewTrigger: true, hasCreated: true, hasLastUpdated: true },
-    ];
-    expect(findMissingFrontmatter(files)).toEqual([]);
+    expect(findMissingFrontmatter([presence('no-summary.md')])).toEqual([]);
   });
 
   test('a doc missing status still reports exactly status (#1403)', () => {
-    const files = [
-      { relPath: 'x.md', hasType: true, hasStatus: false, hasReviewTrigger: true, hasCreated: true, hasLastUpdated: true },
-    ];
-    expect(findMissingFrontmatter(files)).toEqual([{ relPath: 'x.md', keys: ['status'] }]);
+    expect(findMissingFrontmatter([presence('x.md', 'status')])).toEqual([{ relPath: 'x.md', keys: ['status'] }]);
+  });
+
+  test('a consumer-required extra key is reported in the contract key order', () => {
+    const files = [{ relPath: 'a.md', present: { type: true, summary: false, status: false } }];
+    expect(findMissingFrontmatter(files, ['type', 'summary', 'status'])).toEqual([{ relPath: 'a.md', keys: ['summary', 'status'] }]);
+  });
+
+  test('a custom archive rule exempts its own segment only', () => {
+    const rule = { segment: '_old', legacy_prefixes: [] };
+    const files = [presence('x/_old/a.md', ...REQUIRED), presence('x/_archive/b.md', 'type')];
+    expect(findMissingFrontmatter(files, REQUIRED, rule)).toEqual([{ relPath: 'x/_archive/b.md', keys: ['type'] }]);
   });
 });
 
@@ -147,6 +120,19 @@ describe('evaluateFrontmatterPresence (V-DOC-GOV-02, advisory)', () => {
       expect(evaluateFrontmatterPresence(dir)).toEqual({
         id: 'V-DOC-GOV-02',
         ok: true,
+      });
+    });
+  });
+
+  test('a consumer contract requiring summary reports it under V-DOC-GOV-02 and stays advisory', () => {
+    withFixtureDir((dir) => {
+      const { summary: _omitted, ...withoutSummary } = COMPLETE;
+      write(dir, 'audits/no-summary.md', FM(withoutSummary));
+      const contract = { ...BUNDLED_DOC_CONTRACT, lifecycle: { required_keys: [...REQUIRED, 'summary'] } };
+      expect(evaluateFrontmatterPresence(dir, contract)).toEqual({
+        id: 'V-DOC-GOV-02',
+        ok: true,
+        detail: 'missing lifecycle frontmatter: audits/no-summary.md (summary)',
       });
     });
   });

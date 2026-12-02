@@ -10,6 +10,7 @@ import {
   renderDocIndexTable,
   renderFullIndexFile,
   renderRootIndexFile,
+  rootIndexRowFor,
   ROOT_DOC_INDEX_PATH,
 } from './doc-index-generate.ts';
 import { byPathByteOrder, parseIndexTableRows, renderIndexRowLine } from './check-common.ts';
@@ -389,6 +390,37 @@ describe('a pipe in a frontmatter summary (issue #1414)', () => {
       const committed = parseIndexTableRows(file);
       expect(committed).toEqual(generated);
       expect(diffDocIndexRows(committed, generated)).toEqual({ dangling: [], orphan: [], stale: [] });
+    });
+  });
+});
+
+describe('custom archive rule (contract seam)', () => {
+  const rule = { segment: '_old', legacy_prefixes: [] };
+  const fm = doc({ type: 'audit', summary: JSON.stringify('s'), status: 'current', review_trigger: JSON.stringify('on release') });
+
+  test('buildDocIndexRows excludes the rule segment and indexes _archive docs it no longer treats as archived', () => {
+    withFixtureDir((dir) => {
+      write(dir, '_old/gone.md', fm);
+      write(dir, 'a/_old/gone.md', fm);
+      write(dir, '_archive/kept.md', fm);
+      write(dir, 'milestones/_archived/kept2.md', fm);
+      expect(buildDocIndexRows(dir, rule).map((r) => r.path)).toEqual(['_archive/kept.md', 'milestones/_archived/kept2.md']);
+      expect(buildDocIndexRows(dir).map((r) => r.path)).toEqual(['_old/gone.md', 'a/_old/gone.md']);
+    });
+  });
+
+  test('rootIndexRowFor honours the rule', () => {
+    expect(rootIndexRowFor('x/_old/a.md', fm, rule)).toBeNull();
+    expect(rootIndexRowFor('x/_archive/a.md', fm, rule)?.path).toBe('x/_archive/a.md');
+    expect(rootIndexRowFor('x/_archive/a.md', fm)).toBeNull();
+  });
+
+  test('renderFullIndexFile threads the rule', () => {
+    withFixtureDir((dir) => {
+      write(dir, '_old/gone.md', fm);
+      write(dir, 'live.md', fm);
+      expect(renderFullIndexFile(dir, rule)).not.toContain('_old/gone.md');
+      expect(renderFullIndexFile(dir, rule)).toContain('live.md');
     });
   });
 });

@@ -22,6 +22,14 @@ export const SCOPE_LABELS: Record<ScopeKind, string> = {
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
+/** An answer that declines: the owner did not approve, so nothing is recorded against it. */
+export const isConceptRejection = (answer: string): boolean =>
+  /^(no|reject(?:ed)?|rework|hold|declin(?:e|ed)|cancel|den(?:y|ied)|abort|stop)\b/i.test(answer.trim());
+
+/** An answer that approves; anything else, a rejection included, is not an approval. */
+export const isAffirmativeAnswer = (answer: string): boolean =>
+  !isConceptRejection(answer) && /^(approve[ds]?|yes|y|ok(?:ay)?|go|lgtm|accept(?:ed)?|confirm(?:ed)?|ship)\b/i.test(answer.trim());
+
 const isScopeKind = (v: unknown): v is ScopeKind => (SCOPE_KINDS as readonly string[]).includes(String(v));
 
 const cleanRefs = (refs: unknown): number[] | undefined => {
@@ -99,11 +107,19 @@ export function readDecisions(campaignDir: string, strict = false): OwnerDecisio
   if (!Array.isArray(list)) return refuse('has no "decisions" array');
   return list.flatMap((d: Record<string, unknown>) => {
     if (!d || typeof d.text !== 'string' || !d.text.trim() || typeof d.date !== 'string' || !DATE.test(d.date)) return [];
-    const out: OwnerDecision = { date: d.date, text: d.text.trim() };
-    const refs = cleanRefs(d.refs);
-    if (refs) out.refs = refs;
-    const approval = parseConceptApproval(d.concept_approval);
-    if (approval) out.concept_approval = approval;
+    // Passthrough unknown row fields so older or skewed builds never erase future metadata.
+    const out: OwnerDecision = { ...d, date: d.date, text: d.text.trim() };
+    if ('refs' in d) {
+      const refs = cleanRefs(d.refs);
+      if (refs) out.refs = refs;
+      else delete (out as Record<string, unknown>).refs;
+    }
+    if ('concept_approval' in d) {
+      const approval = parseConceptApproval(d.concept_approval);
+      if (approval) {
+        out.concept_approval = { ...(d.concept_approval as Record<string, unknown>), ...approval };
+      }
+    }
     return [out];
   });
 }

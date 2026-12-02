@@ -4,7 +4,10 @@ import { FORGE_CLI_MAX_BUFFER, toForgeSpawnResult, type ForgeSpawnResult } from 
 export type GhSpawnResult = ForgeSpawnResult;
 
 /** Sole `gh` spawn site for the GitHub forge backend (ADR-027, #679). */
-export function runGh(args: string[], options?: { repo?: string; input?: string; timeoutMs?: number }): GhSpawnResult {
+export function runGh(
+  args: string[],
+  options?: { repo?: string; input?: string; timeoutMs?: number; env?: Record<string, string> },
+): GhSpawnResult {
   const fullArgs = [...args];
   if (options?.repo && !args.includes('--repo')) {
     fullArgs.push('--repo', options.repo);
@@ -14,6 +17,8 @@ export function runGh(args: string[], options?: { repo?: string; input?: string;
     maxBuffer: FORGE_CLI_MAX_BUFFER,
     ...(options?.input === undefined ? {} : { input: options.input }),
     ...(options?.timeoutMs === undefined ? {} : { timeout: options.timeoutMs }),
+    // A credential for one call goes in the child's environment, never in argv (visible in `ps`).
+    ...(options?.env === undefined ? {} : { env: { ...process.env, ...options.env } }),
   };
   const result = spawnSync('gh', fullArgs, spawnOptions);
   return toForgeSpawnResult('gh', fullArgs, result);
@@ -50,7 +55,12 @@ export type GhApiMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
  * is blocked or `gh auth status` fails, so every GitHub adapter call goes through here. A JSON
  * `body` is sent on stdin. Returns the raw spawn result so callers can tell a 404 from a failure.
  */
-export function runGhApi(method: GhApiMethod, endpoint: string, body?: unknown, options?: { timeoutMs?: number }): GhSpawnResult {
+export function runGhApi(
+  method: GhApiMethod,
+  endpoint: string,
+  body?: unknown,
+  options?: { timeoutMs?: number; env?: Record<string, string> },
+): GhSpawnResult {
   const args = ['api', '-X', method, endpoint];
   if (body === undefined) return runGh(args, options);
   return runGh([...args, '--input', '-'], { ...options, input: JSON.stringify(body) });

@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { runRecord } from '../../campaign-record.ts';
-import { addScopeEntry, newestFirst, readDecisions, readScopeEntries, scopeEntryFor } from './record.ts';
+import { addScopeEntry, isAffirmativeAnswer, isConceptRejection, newestFirst, readDecisions, readScopeEntries, scopeEntryFor } from './record.ts';
 import type { ScopeEntry } from './types.ts';
 
 const dirs: string[] = [];
@@ -129,6 +129,25 @@ describe('campaign-record CLI', () => {
     ]);
   });
 
+  test('resolve records the PD id and the bare answer; a row without them still reads', () => {
+    const dir = campaign();
+    fs.writeFileSync(path.join(dir, 'owner-decisions.json'), JSON.stringify({ decisions: [{ date: '2026-11-01', text: 'Old question → yes' }] }));
+    runRecord(['park', '--question', 'Ship PR 9?', '--options', 'Approve|Hold', '--recommended', 'Approve', '--refs', '9', '--campaign-dir', dir], NOW);
+    runRecord(['resolve', '--id', 'PD-1', '--answer', 'Approve', '--campaign-dir', dir], NOW);
+    const rows = readDecisions(dir);
+    expect(rows.find((d) => d.id === 'PD-1')).toEqual({ date: '2026-11-13', text: 'Ship PR 9? → Approve', refs: [9], id: 'PD-1', answer: 'Approve' });
+    expect(rows.find((d) => d.text === 'Old question → yes')).toEqual({ date: '2026-11-01', text: 'Old question → yes' });
+  });
+
+  test('answer matchers: rejection and approval are disjoint', () => {
+    expect(isConceptRejection('Hold for now')).toBe(true);
+    expect(isAffirmativeAnswer('Approve')).toBe(true);
+    expect(isAffirmativeAnswer('yes, go')).toBe(true);
+    expect(isAffirmativeAnswer('no')).toBe(false);
+    expect(isAffirmativeAnswer('Hold')).toBe(false);
+    expect(isAffirmativeAnswer('maybe later')).toBe(false);
+  });
+
   test('bad input throws and writes nothing', () => {
     const dir = campaign();
     const before = fs.readFileSync(path.join(dir, 'config.json'), 'utf-8');
@@ -148,5 +167,23 @@ describe('campaign-record CLI', () => {
     expect(() => runRecord(['decision', '--text', 'x', '--campaign-dir', dir], NOW)).toThrow(/no "decisions" array/);
     expect(fs.readFileSync(path.join(dir, 'owner-decisions.json'), 'utf-8')).toBe('{"decisions": "oops"}');
     expect(readDecisions(dir)).toEqual([]);
+  });
+
+  test('decision preserves unknown row fields and nested concept_approval fields', () => {
+    const dir = campaign();
+    const existing = {
+      date: '2026-12-01',
+      text: 'Approve concept #1402 → Approve',
+      refs: [1402],
+      concept_approval: { issue: 1402, body_hash: 'abc123', extra_nested: 'keep' },
+      future_key: 1,
+    };
+    fs.writeFileSync(path.join(dir, 'owner-decisions.json'), JSON.stringify({ decisions: [existing] }, null, 2));
+
+    runRecord(['decision', '--text', 'Another owner ruling', '--campaign-dir', dir], NOW);
+
+    const written = JSON.parse(fs.readFileSync(path.join(dir, 'owner-decisions.json'), 'utf-8'));
+    expect(written.decisions).toHaveLength(2);
+    expect(written.decisions[0]).toEqual(existing);
   });
 });

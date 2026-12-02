@@ -1,20 +1,36 @@
+import {
+  CONFIGURED_HOSTS,
+  HOST_ADAPTERS,
+  HOST_CHOICES_LIST,
+  HOST_CHOICES_PIPE,
+  detectHostFromAdapters,
+  detectSurfaceFromAdapters,
+  getHostAdapter,
+  isConfiguredHost,
+  type ConfiguredHost,
+  type Host,
+  type HostAdapter,
+  type Surface,
+} from './host-adapter.ts';
+import type { StackApiStatus } from './native-stack.ts';
+
 // Run context (ADR-046): what the current run can actually do, and the one routing table that
 // turns it into a campaign shape. Detection reads what the environment shows; the agent adds what
 // only it can see (its own tool list). Every field records which of the two it came from, so a
 // resolved route can always be traced back to evidence.
 
-// Object map, not an array literal: V-VOCAB-01 treats any `scripts/**` array that
-// contains the token `'cursor'` as a restatement of PLATFORM_TARGETS, and a host
-// list is not a build-target list.
-export const CONFIGURED_HOSTS = { claude: true, cursor: true, antigravity: true } as const;
-export type ConfiguredHost = keyof typeof CONFIGURED_HOSTS;
-export type Host = ConfiguredHost | 'unknown';
-
-/** True for an explicit --host value an agent may pass (not `unknown`). */
-export const isConfiguredHost = (value: unknown): value is ConfiguredHost =>
-  typeof value === 'string' && Object.prototype.hasOwnProperty.call(CONFIGURED_HOSTS, value);
-
-export type Surface = 'local' | 'cloud' | 'project-thread' | 'headless';
+export {
+  CONFIGURED_HOSTS,
+  HOST_ADAPTERS,
+  HOST_CHOICES_LIST,
+  HOST_CHOICES_PIPE,
+  getHostAdapter,
+  isConfiguredHost,
+  type ConfiguredHost,
+  type Host,
+  type HostAdapter,
+  type Surface,
+};
 export type Source = 'env' | 'probe' | 'agent' | 'derived';
 export type Fact<T> = { value: T; source: Source };
 
@@ -47,6 +63,8 @@ export type RunContext = {
   pr_events: Fact<boolean>;
   scheduler: Fact<'routines' | 'none'>;
   usage_probe: Fact<boolean>;
+  /** Whether GitHub's REST stacked-PR API answers on this repo (ADR-078); `unknown` when no probe ran. */
+  stack_api: Fact<StackApiStatus>;
 };
 
 export type Pattern = 'B' | 'C' | 'C-lite' | 'P';
@@ -64,34 +82,15 @@ export type RunRoute = {
   warnings: string[];
 };
 
-export type Probes = { ghAuthenticated: boolean };
+export type Probes = { ghAuthenticated: boolean; stackApi?: StackApiStatus };
 export type Overrides = Partial<{ host: Host; surface: Surface; persistentDisk: boolean }>;
 
 const fact = <T>(value: T, source: Source): Fact<T> => ({ value, source });
 
-export const detectHost = (env: Record<string, string | undefined>): Host => {
-  if (env.CLAUDECODE === '1' || env.CLAUDE_CODE_ENTRYPOINT) return 'claude';
-  if (env.CURSOR_AGENT || env.CURSOR_TRACE_ID) return 'cursor';
-  // Dispatcher / LaunchAgent sets ANTIGRAVITY=1; ANTIGRAVITY_CLI covers the CLI marker;
-  // Antigravity ACP / T3 Code sessions set ANTIGRAVITY_AGENT / CONVERSATION_ID / LS_VERSION.
-  if (
-    env.ANTIGRAVITY === '1' ||
-    env.ANTIGRAVITY_CLI ||
-    env.ANTIGRAVITY_AGENT ||
-    env.ANTIGRAVITY_CONVERSATION_ID ||
-    env.ANTIGRAVITY_LS_VERSION
-  ) {
-    return 'antigravity';
-  }
-  return 'unknown';
-};
+export const detectHost = (env: Record<string, string | undefined>): Host => detectHostFromAdapters(env);
 
-const detectSurface = (env: Record<string, string | undefined>): Surface => {
-  if (env.CLAUDE_CODE_PROJECTS_SESSION === '1') return 'project-thread';
-  if (env.CLAUDE_CODE_REMOTE === 'true') return 'cloud';
-  if (env.CLAUDE_CODE_ENTRYPOINT?.startsWith('sdk')) return 'headless';
-  return 'local';
-};
+const detectSurface = (env: Record<string, string | undefined>, host: Host): Surface =>
+  detectSurfaceFromAdapters(env, host);
 
 const pickQuestionChannel = (tools: Set<AgentTool>, surface: Surface): QuestionChannel => {
   if (tools.has('ask-decision')) return 'ask-decision';
@@ -110,7 +109,7 @@ export const detectRunContext = (
 ): RunContext => {
   const toolSet = new Set(tools);
   const host = overrides.host ? fact(overrides.host, 'agent') : fact(detectHost(env), 'env');
-  const surface = overrides.surface ? fact(overrides.surface, 'agent') : fact(detectSurface(env), 'env');
+  const surface = overrides.surface ? fact(overrides.surface, 'agent') : fact(detectSurface(env, host.value), 'env');
   // Cloud and Project containers, and CI runners, are reclaimed after the run.
   const persistentDisk = overrides.persistentDisk !== undefined
     ? fact(overrides.persistentDisk, 'agent')
@@ -133,6 +132,7 @@ export const detectRunContext = (
     pr_events: fact(toolSet.has('pr-subscriptions'), 'agent'),
     scheduler: fact(toolSet.has('routines') ? 'routines' : 'none', 'agent'),
     usage_probe: fact(toolSet.has('usage-probe'), 'agent'),
+    stack_api: fact(probes.stackApi ?? 'unknown', 'probe'),
   };
 };
 
@@ -146,17 +146,21 @@ export const detectRunContext = (
 export const routeRunContext = (ctx: RunContext, options: { usageBudgetEnabled?: boolean } = {}): RunRoute => {
   const missing: string[] = [];
   const warnings: string[] = [];
-  if (ctx.host.value === 'unknown') missing.push('host: pass --host claude|cursor|antigravity');
+  if (ctx.host.value === 'unknown') missing.push(`host: pass --host ${HOST_CHOICES_PIPE}`);
   if (ctx.fan_out.value === 'none') missing.push('fan-out: an Agent/Task or Workflow tool to spawn workers');
   const forge = (['gh', 'rest', 'mcp'] as const).find((c) => ctx.forge_channels.value.includes(c)) ?? null;
   if (!forge) missing.push('forge: an authenticated gh, a GitHub token, or GitHub MCP tools');
   if (forge && forge !== 'gh') warnings.push(`forge: gh porcelain commands are unavailable; run each forge step through its ${forge} row in forge-channels.md`);
 
   // C3 (a foreground question channel) is the third precondition; chat counts, nobody does not.
+  const adapter = getHostAdapter(ctx.host.value);
   const nativeFanOut = ctx.fan_out.value !== 'none' && ctx.completion_events.value && ctx.question_channel.value !== 'none';
   const projectThread =
-    ctx.host.value === 'claude' && ctx.surface.value === 'project-thread' && ctx.fan_out.value !== 'none' && ctx.question_channel.value !== 'none';
-  const pattern: Pattern = projectThread ? 'P' : !nativeFanOut ? 'B' : ctx.host.value === 'cursor' ? 'C-lite' : 'C';
+    Boolean(adapter?.spawn.supportsProjectThread) &&
+    ctx.surface.value === 'project-thread' &&
+    ctx.fan_out.value !== 'none' &&
+    ctx.question_channel.value !== 'none';
+  const pattern: Pattern = projectThread ? 'P' : !nativeFanOut ? 'B' : (adapter?.spawn.patternWhenNativeFanOut ?? 'C');
 
   if (ctx.question_channel.value === 'none') {
     warnings.push('questions: no channel reaches a person; clarify gates leave the issue blocked');

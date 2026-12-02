@@ -1,13 +1,15 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { detectPlatformAdapter, type WindowsMetrics } from './platform-adapter.ts';
 
 // Host-resource gate the orchestrator runs before spawning a batch of test/build-bearing
-// workers (orchestrator-runtime.md § Background worker barrier). Linux reads /proc; darwin
-// reads load via os.loadavg(), available memory via vm_stat (fallback os.freemem()), and
-// uninterruptible processes via ps. When no sample can be taken the verdict is `unavailable`,
-// which fails open with the requested batch but always carries a reason, so a missing
-// measurement never reads as a healthy one and never cuts the batch to zero.
+// workers (orchestrator-runtime.md § Background worker barrier). Routed through PlatformAdapter
+// (scripts/lib/platform-adapter.ts): Linux/WSL read /proc; darwin reads load via os.loadavg(),
+// available memory via vm_stat (fallback os.freemem()), and uninterruptible processes via ps;
+// Windows uses its named fallback. When no sample can be taken the verdict is `unavailable`, which
+// fails open with the requested batch but always carries a reason, so a missing measurement never
+// reads as a healthy one and never cuts the batch to zero.
 
 export type HostSample = { memAvailableMb: number; load1: number; nproc: number; dState: number };
 
@@ -152,25 +154,45 @@ export const readNodeOsSample = (nproc: number, load1 = os.loadavg()[0], freemem
   return { memAvailableMb: Math.round(freemem / 1024 / 1024), load1, nproc, dState: 0 };
 };
 
+/** Named Windows host sample via Node `os` metrics (or injected `metrics` for tests). */
+export const readWindowsHostSample = (nproc: number, metrics?: Partial<WindowsMetrics>): HostSample | null => {
+  if (!Number.isInteger(nproc) || nproc < 1) return null;
+  const load1 = metrics?.load1 ? metrics.load1() : os.loadavg()[0];
+  if (!Number.isFinite(load1)) return null;
+  const memAvailableMb = metrics?.availableMemMb ? metrics.availableMemMb() : Math.round(os.freemem() / 1024 / 1024);
+  if (memAvailableMb === null || !Number.isFinite(memAvailableMb)) return null;
+  return { memAvailableMb, load1, nproc, dState: 0 };
+};
+
 export type CollectHostSampleOptions = {
   nproc: number;
   /** When set, only this /proc tree is read — no OS fallback (CLI `--proc-root`, tests). */
   procRoot?: string;
   platform?: string;
+  env?: Record<string, string | undefined>;
+  procVersion?: string | null;
   darwin?: Partial<DarwinMetrics>;
+  windows?: Partial<WindowsMetrics>;
   osFallback?: () => HostSample | null;
 };
 
 export const collectHostSample = (opts: CollectHostSampleOptions): HostSample | null => {
-  const platform = opts.platform ?? process.platform;
-  const procRoot = opts.procRoot ?? (platform === 'linux' || platform === 'android' ? '/proc' : undefined);
-  if (procRoot !== undefined) {
-    const sample = readHostSample(procRoot, opts.nproc);
-    if (sample) return sample;
-    if (opts.procRoot !== undefined) return null;
-  }
-  if (platform === 'darwin') return readDarwinHostSample(opts.nproc, opts.darwin);
-  return (opts.osFallback ?? (() => readNodeOsSample(opts.nproc)))();
+  if (opts.procRoot !== undefined) return readHostSample(opts.procRoot, opts.nproc);
+  const adapter = detectPlatformAdapter({
+    platform: opts.platform,
+    env: opts.env,
+    procVersion: opts.procVersion,
+  });
+  return adapter.collectHostSample({
+    nproc: opts.nproc,
+    readProc: readHostSample,
+    readDarwin: readDarwinHostSample,
+    readWindows: readWindowsHostSample,
+    readOsFallback: () => readNodeOsSample(opts.nproc),
+    darwin: opts.darwin,
+    windows: opts.windows,
+    osFallback: opts.osFallback,
+  });
 };
 
 export const resolveResourceGateThresholds = (config: Record<string, unknown>): ResourceGateThresholds => {

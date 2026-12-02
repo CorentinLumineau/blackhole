@@ -150,3 +150,14 @@ describe('applySummaryMigration', () => {
     });
   });
 });
+
+describe('computeSummaryMigrationPlan with a custom archive rule', () => {
+  test('excludes the rule segment instead of _archive', () => {
+    withFixtureDir((dir) => {
+      write(dir, '_old/x.md', '---\ntype: plan\nstatus: deprecated\n---\n\n# X\n');
+      write(dir, '_archive/y.md', '---\ntype: plan\nstatus: current\n---\n\n# Y\n');
+      const plan = computeSummaryMigrationPlan(dir, INDEX_HEADER, { segment: '_old', legacy_prefixes: [] });
+      expect(plan.map((e) => e.path)).toEqual(['_archive/y.md']);
+    });
+  });
+});
