@@ -472,7 +472,12 @@ describe('GitLabForgeAdapter claim and release', () => {
   });
 
   test('setPhase on a merge request whose view carries no labels rejects and writes nothing', async () => {
-    runGlabJsonSpy = spyOn(glabCli, 'runGlabJson').mockReturnValue({
+    textCalls = [];
+    apiSpy = spyOn(glabCli, 'runGlabText').mockImplementation(((args: string[]) => {
+      textCalls.push(args);
+      return '';
+    }) as never);
+    jsonSpy = spyOn(glabCli, 'runGlabJson').mockReturnValue({
       iid: 31,
       title: 'mr',
       description: '',
