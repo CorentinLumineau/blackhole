@@ -55,7 +55,8 @@ related: [<path>, ...]      # optional
 | `created` / `last_updated` | Yes | ISO dates; `last_updated` mirrors meaningful content edits, not whitespace |
 | `related` | No | Cross-references for graph navigation; the planner populates it on a plan from its advisory related-documentation lookup (`scripts/doc-related.ts`), citing only docs it opened |
 
-Five lifecycle keys (`type`, `status`, `review_trigger`, `created`, `last_updated`) are
+Five lifecycle keys (`type`, `status`, `review_trigger`, `created`, `last_updated`; the bundled
+default of the `lifecycle.required_keys` list in § Doc Contract) are
 required — any absence is `V-DOC-GOV-02`, reported per doc with the missing key names
 (`scripts/checks/doc-health.check.ts`). `summary`, `supersedes` and `related` are optional.
 The `status` vocabulary and who transitions it: § Status Vocabulary and Transitions.
@@ -90,12 +91,35 @@ its frontmatter. Skipping this on a substantive replacement is `V-DOC-GOV-04`.
 in `DOC_HEALTH_THRESHOLDS` (`scripts/lib/build/facts.ts`, currently 90 days — issue #442),
 transition it to `status: archived` and update its root `documentation/INDEX.md` row to match.
 `archived` is a status, not a location: the doc may stay in place and keep its index row.
-Relocating it to `documentation/_archive/<original path under documentation/>` (preserving its
+Relocating it to `documentation/<archive segment>/<original path under documentation/>` (the
+segment is `archive.segment` in § Doc Contract, `_archive` by default; preserving its
 concern slug) and dropping its root index row, since a relocated doc is never indexed as live, is
 optional curation. Deprecated docs that never cross the window stay in place — archival is not
 an automatic delete; the owner is the orchestrator-filed `docs-lifecycle` implementer task
 that runs `scripts/doc-curate.ts --apply`, while mercure `/x-docs curate` stays the
 interactive tool for a human.
+
+## Doc Contract
+
+The lifecycle keys, the archive terminus and the index columns are data, not prose:
+`scripts/lib/doc-contract.ts` (`resolveDocContract`) resolves one contract per campaign. The
+first valid file wins, in this order: the consumer's own `documentation/schema/doc-contract.json`,
+the installed mercure's copy of that path (located through `scripts/lib/plugin-drift.ts` and
+`CLAUDE_CONFIG_DIR`), then the bundled `scripts/lib/doc-contract.default.json`. A file that is not
+valid JSON, carries a wrong type, a higher major `schema_version` or an absolute or `..` archive
+prefix is rejected with a reason and the next candidate is tried; it never fails the run. Unknown
+keys are ignored, and a section a file omits takes the bundled value.
+
+| Field | Meaning |
+|---|---|
+| `schema_version` | Integer major; the loader supports 1 |
+| `lifecycle.required_keys` | Frontmatter keys whose absence is `V-DOC-GOV-02` |
+| `archive.segment`, `archive.legacy_prefixes` | A path is archived when any segment equals `segment` or it starts with a legacy prefix (defaults `_archive`, `milestones/_archived/`) |
+| `index.root_columns`, `index.adr_columns` | Declared for the contract's schema; the bundled default is pinned by test and `scripts/detect-doc-schema.sh` keeps its own hard-coded headers, so nothing reads a consumer override yet |
+
+`isArchivedDocPath(relPath, rule?)` is the single archive predicate; callers pass the resolved rule where they have one (curate, related, migrate, doc-health), and the root-index generator, carry step, lifecycle sweep, roadmap sync and health signal still use the bundled default.
+Status enums (`LIFECYCLE_STATUSES`, `STATUS_ALIASES`, `ADR_STATUS_ENUM`) stay code-owned until a
+later slice moves them into the contract; decision record in ADR-077.
 
 ## Status Vocabulary and Transitions
 

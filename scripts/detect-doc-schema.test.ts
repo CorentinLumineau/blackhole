@@ -4,6 +4,8 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
+import { BUNDLED_DOC_CONTRACT } from './lib/doc-contract.ts';
+
 const SCRIPT_PATH = path.join(import.meta.dir, 'detect-doc-schema.sh');
 
 const makeFixtureDir = (): string => fs.mkdtempSync(path.join(os.tmpdir(), 'detect-doc-schema-test-'));
@@ -307,5 +309,23 @@ describe('detect-doc-schema.sh — kebab-case header folding', () => {
     } finally {
       fs.rmSync(fixtureDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('detect-doc-schema.sh — bundled doc contract index columns', () => {
+  const headerOf = (cells: string[]): string => `| ${cells.join(' | ')} |\n|${cells.map(() => '---').join('|')}|\n`;
+  const detect = (columns: string[]): string => {
+    const dir = makeFixtureDir();
+    try {
+      const file = writeFixture(dir, 'INDEX.md', `# Index\n\n${headerOf(columns)}`);
+      return run('index', file).stdout.trim();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  test('index.root_columns is the blackhole header and index.adr_columns the mercure header', () => {
+    expect(detect(BUNDLED_DOC_CONTRACT.index.root_columns)).toBe('schema=blackhole');
+    expect(detect(BUNDLED_DOC_CONTRACT.index.adr_columns.map((c) => c === 'adr' ? 'ADR' : c[0].toUpperCase() + c.slice(1)))).toBe('schema=mercure');
   });
 });

@@ -3,6 +3,7 @@ import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from './lib/fs.ts';
+import { IS_WINDOWS, supportsSymlinks } from './lib/test-fixtures.ts';
 import { detectForCampaign, readRegistry, realDeps, recordedWorktree, run, sessionIdentity, type RegistryDeps } from './peer-campaigns.ts';
 
 // Two worktrees of one throwaway clone: the registry must be shared through the git common dir.
@@ -331,8 +332,7 @@ describe('peer-campaigns fails closed on unreadable registry content', () => {
     }
   });
 
-  test('an unreadable registry dir reads as unknown', () => {
-    if (process.getuid?.() === 0) return; // root reads a 000 dir anyway
+  test.skipIf(IS_WINDOWS || process.getuid?.() === 0)('an unreadable registry dir reads as unknown', () => {
     fs.mkdirSync(registry, { recursive: true });
     fs.chmodSync(registry, 0o000);
     try {
@@ -346,7 +346,7 @@ describe('peer-campaigns fails closed on unreadable registry content', () => {
 describe('peer-campaigns: entries that are not plain record files', () => {
   const detectWt2 = () => JSON.parse(cli(['detect', '--campaign-dir', campaign(wt2)]).stdout);
 
-  test('a directory named *.json and a dangling symlink are unreadable, and named', () => {
+  test.skipIf(!supportsSymlinks())('a directory named *.json and a dangling symlink are unreadable, and named', () => {
     fs.mkdirSync(registry, { recursive: true });
     const dir = path.join(registry, 'dir.json');
     const link = path.join(registry, 'link.json');
@@ -417,7 +417,7 @@ describe('peer-campaigns: worktree paths', () => {
 describe('peer-campaigns heartbeat write failure', () => {
   const asRoot = process.getuid?.() === 0;
 
-  test.skipIf(asRoot)('an unwritable registry exits 1 with one line and no stack trace', () => {
+  test.skipIf(IS_WINDOWS || asRoot)('an unwritable registry exits 1 with one line and no stack trace', () => {
     fs.mkdirSync(registry, { recursive: true });
     fs.chmodSync(registry, 0o555);
     try {
@@ -454,7 +454,7 @@ describe('peer-campaigns in process: refusal and lstat', () => {
     expect(run(['release', '--campaign-dir', campaign(wt1)]).out).toContain(token);
   });
 
-  test('readRegistry lstats every entry: a dir and a dangling link have no text and keep their own mtime', () => {
+  test.skipIf(!supportsSymlinks())('readRegistry lstats every entry: a dir and a dangling link have no text and keep their own mtime', () => {
     const reg = makeTempDir('peer-registry');
     try {
       fs.mkdirSync(path.join(reg, 'dir.json'));
@@ -476,8 +476,7 @@ describe('peer-campaigns in process: refusal and lstat', () => {
     }
   });
 
-  test('an entry that lists but cannot be lstat-ed (EACCES) is unreadable and fresh, never skipped', () => {
-    if (process.getuid?.() === 0) return; // root lstats through a 0444 dir anyway
+  test.skipIf(IS_WINDOWS || process.getuid?.() === 0)('an entry that lists but cannot be lstat-ed (EACCES) is unreadable and fresh, never skipped', () => {
     const reg = makeTempDir('peer-registry-noexec');
     fs.writeFileSync(path.join(reg, 'locked.json'), '{}');
     fs.chmodSync(reg, 0o444);
@@ -494,9 +493,8 @@ describe('peer-campaigns in process: refusal and lstat', () => {
     expect(recordedWorktree('/repo/odd\\name', '/')).toBe('/repo/odd\\name');
   });
 
-  test('readRegistry reports an unlistable dir and an absent one apart', () => {
+  test.skipIf(IS_WINDOWS || process.getuid?.() === 0)('readRegistry reports an unlistable dir and an absent one apart', () => {
     expect(readRegistry(path.join(root, 'no-such-registry'))).toEqual({ entries: [], dirError: false });
-    if (process.getuid?.() === 0) return;
     const reg = makeTempDir('peer-registry-locked');
     fs.chmodSync(reg, 0o000);
     try {

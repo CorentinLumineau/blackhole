@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { read } from '../checks/check-utils.ts';
 import { extractManifestExampleJson } from '../checks/staging-schema.check.ts';
-import { withTempDir } from './test-fixtures.ts';
+import { supportsSymlinks, withTempDir } from './test-fixtures.ts';
 import {
   activeConstraintsBullets,
   appendConstraintBulletIfAbsent,
@@ -1398,7 +1398,7 @@ describe('carryManifest - symlinked carry targets', () => {
     expect(outcome.skippedEntries[0]!.reason).toContain('cannot be resolved');
   };
 
-  test('a root documentation dir symlinked to .github is refused and .github stays untouched', () => {
+  test.skipIf(!supportsSymlinks())('a root documentation dir symlinked to .github is refused and .github stays untouched', () => {
     withRepo((repoRoot) => {
       fs.symlinkSync(path.join(repoRoot, '.github'), path.join(repoRoot, 'documentation'));
       expectRefused(carryManifest(manifestFor('documentation/x.md'), repoRoot));
@@ -1406,7 +1406,7 @@ describe('carryManifest - symlinked carry targets', () => {
     });
   });
 
-  test('a package documentation dir symlinked to hooks is refused under --package-root', () => {
+  test.skipIf(!supportsSymlinks())('a package documentation dir symlinked to hooks is refused under --package-root', () => {
     withRepo((repoRoot) => {
       fs.symlinkSync(path.join(repoRoot, 'hooks'), path.join(repoRoot, 'pkg/documentation'));
       expectRefused(carryManifest(manifestFor('pkg/documentation/x.md'), repoRoot, { packageRoot: 'pkg' }));
@@ -1414,7 +1414,7 @@ describe('carryManifest - symlinked carry targets', () => {
     });
   });
 
-  test('a symlink file onto package.json is refused and its bytes are unchanged', () => {
+  test.skipIf(!supportsSymlinks())('a symlink file onto package.json is refused and its bytes are unchanged', () => {
     withRepo((repoRoot) => {
       fs.mkdirSync(path.join(repoRoot, 'documentation'));
       fs.symlinkSync('../package.json', path.join(repoRoot, 'documentation/y.md'));
@@ -1423,7 +1423,7 @@ describe('carryManifest - symlinked carry targets', () => {
     });
   });
 
-  test('a dangling symlink file into .github is refused and its target is not created', () => {
+  test.skipIf(!supportsSymlinks())('a dangling symlink file into .github is refused and its target is not created', () => {
     withRepo((repoRoot) => {
       fs.mkdirSync(path.join(repoRoot, 'documentation'));
       fs.symlinkSync('../.github/z.md', path.join(repoRoot, 'documentation/z.md'));
@@ -1432,7 +1432,7 @@ describe('carryManifest - symlinked carry targets', () => {
     });
   });
 
-  test('a dangling symlink file in a subdirectory into .github/workflows is refused and its target is not created', () => {
+  test.skipIf(!supportsSymlinks())('a dangling symlink file in a subdirectory into .github/workflows is refused and its target is not created', () => {
     withRepo((repoRoot) => {
       fs.mkdirSync(path.join(repoRoot, 'documentation/sub'), { recursive: true });
       fs.mkdirSync(path.join(repoRoot, '.github/workflows'), { recursive: true });
@@ -1442,7 +1442,7 @@ describe('carryManifest - symlinked carry targets', () => {
     });
   });
 
-  test('a dangling directory symlink with a deep tail into .github/workflows is refused and nothing is created', () => {
+  test.skipIf(!supportsSymlinks())('a dangling directory symlink with a deep tail into .github/workflows is refused and nothing is created', () => {
     withRepo((repoRoot) => {
       fs.mkdirSync(path.join(repoRoot, 'documentation'));
       fs.mkdirSync(path.join(repoRoot, '.github/workflows'), { recursive: true });
@@ -1452,7 +1452,7 @@ describe('carryManifest - symlinked carry targets', () => {
     });
   });
 
-  test('a dangling documentation/INDEX.md symlink into .github is not created by index regeneration', () => {
+  test.skipIf(!supportsSymlinks())('a dangling documentation/INDEX.md symlink into .github is not created by index regeneration', () => {
     withRepo((repoRoot) => {
       fs.mkdirSync(path.join(repoRoot, 'documentation'));
       fs.symlinkSync('../.github/INDEX.md', path.join(repoRoot, 'documentation/INDEX.md'));
@@ -1463,7 +1463,7 @@ describe('carryManifest - symlinked carry targets', () => {
     });
   });
 
-  test('an existing documentation/INDEX.md symlink into hooks is not overwritten by index regeneration', () => {
+  test.skipIf(!supportsSymlinks())('an existing documentation/INDEX.md symlink into hooks is not overwritten by index regeneration', () => {
     withRepo((repoRoot) => {
       fs.mkdirSync(path.join(repoRoot, 'documentation'));
       fs.writeFileSync(path.join(repoRoot, 'hooks/INDEX.md'), 'keep\n');
@@ -1484,7 +1484,7 @@ describe('carryManifest - symlinked carry targets', () => {
     });
   });
 
-  test('plain (non-symlink) targets still carry, including through a symlinked repo parent', () => {
+  test.skipIf(!supportsSymlinks())('plain (non-symlink) targets still carry, including through a symlinked repo parent', () => {
     withRepo((repoRoot) => {
       const link = `${repoRoot}-link`;
       fs.symlinkSync(repoRoot, link);

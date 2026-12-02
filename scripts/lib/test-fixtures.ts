@@ -295,3 +295,51 @@ export const populateClaudeFixtureTree = (destRoot: string): void => {
   );
 };
 
+export const IS_WINDOWS = process.platform === 'win32';
+
+let cachedSupportsSymlinks: boolean | null = null;
+
+/**
+ * Probes whether the current process can create directory/file symlinks (`false` on Windows
+ * without Developer Mode or elevated privileges; cached per process).
+ */
+export const supportsSymlinks = (): boolean => {
+  if (cachedSupportsSymlinks !== null) return cachedSupportsSymlinks;
+  const dir = makeTempDir('symlink-probe-');
+  try {
+    const target = path.join(dir, 'target');
+    fs.mkdirSync(target);
+    fs.symlinkSync(target, path.join(dir, 'link'), 'dir');
+    cachedSupportsSymlinks = true;
+  } catch {
+    cachedSupportsSymlinks = false;
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  return cachedSupportsSymlinks;
+};
+
+/** Prepends `binDir` to `currentPath` using the platform's `path.delimiter`. */
+export const prependPath = (binDir: string, currentPath = process.env.PATH ?? ''): string =>
+  currentPath ? `${binDir}${path.delimiter}${currentPath}` : binDir;
+
+/**
+ * Writes a cross-platform CLI stub executable under `binDir` backed by Bun (POSIX executable
+ * script on Unix/macOS; `.js` + `.cmd` shim on Windows) so tests avoid `#!/bin/sh` stubs.
+ */
+export const writeBunCliStub = (binDir: string, name: string, jsBody: string): string => {
+  fs.mkdirSync(binDir, { recursive: true });
+  if (IS_WINDOWS) {
+    const jsPath = path.join(binDir, `${name}.js`);
+    const cmdPath = path.join(binDir, `${name}.cmd`);
+    fs.writeFileSync(jsPath, `${jsBody}\n`, 'utf-8');
+    fs.writeFileSync(cmdPath, `@echo off\r\n"${process.execPath}" "%~dp0${name}.js" %*\r\n`, 'utf-8');
+    return cmdPath;
+  }
+  const shebang = process.execPath.includes(' ') ? '#!/usr/bin/env bun' : `#!${process.execPath}`;
+  const binPath = path.join(binDir, name);
+  fs.writeFileSync(binPath, `${shebang}\n${jsBody}\n`, { mode: 0o755 });
+  return binPath;
+};
+
+
