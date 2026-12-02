@@ -1,5 +1,13 @@
-import { validateEntries, type Manifest } from './carry-staged-artifacts.ts';
-import { parseConceptApproval, type ConceptApproval } from './concept-approval.ts';
+import * as fs from 'fs';
+import * as path from 'path';
+import {
+  loadManifest,
+  resolveDocsGovernanceActive,
+  validateEntries,
+  type Manifest,
+} from './carry-staged-artifacts.ts';
+import { conceptApprovalsFor, parseConceptApproval, type ConceptApproval } from './concept-approval.ts';
+import { readJsonFile } from './fs.ts';
 
 // V-AUTO-03 — pure checks that a route's promised documentation artifacts were
 // staged (dispatch) and carried (PR). The manifest loader and entry validator are
@@ -135,4 +143,41 @@ export const dispatchVerdict = (input: DispatchVerdictInput): DispatchVerdict =>
   }
 
   return { ok: reasons.length === 0, reasons };
+};
+
+const readCampaignJsonIfPresent = (campaignDir: string, name: string): any => {
+  const file = path.join(campaignDir, name);
+  return fs.existsSync(file) ? readJsonFile(file, file) : null;
+};
+
+const hasNonEmptyNote = (campaignDir: string, issue: number, kind: keyof InvestigatorNotes): boolean => {
+  const file = path.join(campaignDir, 'plans', `issue-${issue}-${kind}.md`);
+  return fs.existsSync(file) && fs.readFileSync(file, 'utf-8').trim().length > 0;
+};
+
+export type CampaignDispatchState = DispatchVerdict & {
+  route: RouteFlags | null;
+  docsGovernance: boolean;
+  manifest: Manifest | null;
+};
+
+/** Assembles the dispatch inputs from `.blackhole` state and returns the verdict with them. */
+export const evaluateCampaignDispatch = (campaignDir: string, issue: number): CampaignDispatchState => {
+  const docsGovernance = resolveDocsGovernanceActive(path.join(campaignDir, 'config.json'));
+  const route = latestRoute(
+    readCampaignJsonIfPresent(campaignDir, 'findings-ledger.json'),
+    readCampaignJsonIfPresent(campaignDir, 'queue.json'),
+    issue,
+  );
+  const manifest = docsGovernance
+    ? loadManifest(path.join(campaignDir, 'staged', String(issue), 'manifest.json'))
+    : null;
+  const investigatorNotes = {
+    research: hasNonEmptyNote(campaignDir, issue, 'research'),
+    investigation: hasNonEmptyNote(campaignDir, issue, 'investigation'),
+    analysis: hasNonEmptyNote(campaignDir, issue, 'analysis'),
+  };
+  const approvals = conceptApprovalsFor(campaignDir, issue);
+  const verdict = dispatchVerdict({ route, manifest, docsGovernance, investigatorNotes, approvals, issue });
+  return { ...verdict, route, docsGovernance, manifest };
 };

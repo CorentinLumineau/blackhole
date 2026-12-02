@@ -82,6 +82,9 @@ describe('usage-probe capability', () => {
   });
   test('the context records the probe as agent-reported', () => {
     expect(detectRunContext(base, { ghAuthenticated: true }, ['usage-probe']).usage_probe).toEqual({ value: true, source: 'agent' });
+    expect(detectRunContext(base, { ghAuthenticated: true }, []).stack_api).toEqual({ value: 'unknown', source: 'probe' });
+    expect(detectRunContext(base, { ghAuthenticated: true, stackApi: 'available' }, []).stack_api).toEqual({ value: 'available', source: 'probe' });
+    expect(detectRunContext(base, { ghAuthenticated: true, stackApi: 'unavailable' }, []).stack_api.value).toBe('unavailable');
   });
 });
 
@@ -100,5 +103,24 @@ describe('detectHost', () => {
     expect(detectHost({ ANTIGRAVITY_LS_VERSION: '1.2.3' })).toBe('antigravity');
     expect(detectHost({ CLAUDECODE: '1', ANTIGRAVITY: '1' })).toBe('claude');
     expect(detectHost({ CURSOR_AGENT: '1', ANTIGRAVITY_AGENT: '1' })).toBe('cursor');
+  });
+
+  test('reads GROKBOT=1 or GROKBOT_AGENT as grokbot, after Claude, Cursor, and Antigravity', () => {
+    expect(detectHost({ GROKBOT: '1' })).toBe('grokbot');
+    expect(detectHost({ GROKBOT_AGENT: '1' })).toBe('grokbot');
+    expect(detectHost({ CLAUDECODE: '1', GROKBOT: '1' })).toBe('claude');
+    expect(detectHost({ CURSOR_AGENT: '1', GROKBOT: '1' })).toBe('cursor');
+    expect(detectHost({ ANTIGRAVITY: '1', GROKBOT: '1' })).toBe('antigravity');
+  });
+
+  test('routes explicit grokbot and generic hosts with native fan-out to pattern C', () => {
+    for (const host of ['grokbot', 'generic'] as const) {
+      const ctx = detectRunContext({}, { ghAuthenticated: true }, ['agent', 'background-agents', 'ask-question'], { host });
+      expect(ctx.host).toEqual({ value: host, source: 'agent' });
+      expect(ctx.surface).toEqual({ value: 'local', source: 'env' });
+      const routed = routeRunContext(ctx);
+      expect(routed.pattern).toBe('C');
+      expect(routed.missing).toEqual([]);
+    }
   });
 });

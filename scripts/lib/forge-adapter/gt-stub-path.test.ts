@@ -2,12 +2,13 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from '../fs.ts';
+import { writeBunCliStub } from '../test-fixtures.ts';
 import { resetGtIdentityCache } from './gt-cli.ts';
 import { createForgeAdapter } from './index.ts';
 
 // Offline proof that the Gitea backend needs only `gt`: PATH holds one stub directory, so a spawn
-// of `tea` (or any other binary) would fail the test. The stub uses only shell builtins because
-// nothing else is on PATH.
+// of `tea` (or any other binary) would fail the test. The stub uses Bun directly via writeBunCliStub
+// so no POSIX /bin/sh dependency is required.
 
 const fixture = (name: string): string => fs.readFileSync(path.join(import.meta.dir, '../../../fixtures/gt', name), 'utf-8');
 
@@ -20,28 +21,30 @@ const PR_ROW = JSON.stringify({
   base: { ref: 'main', repo: { full_name: 'owner/repo' } },
 });
 
-const stubScript = (dir: string, version: string): string => `#!/bin/sh
-LOG='${dir}/calls.log'
-case "$1" in
-  --version)
-    printf '%s\\n' '${version.trim()}'
-    exit 0 ;;
-  auth)
-    printf '%s\\n' '${fixture('auth-status.json').trim()}'
-    exit 0 ;;
-  api)
-    printf 'ARGV:%s\\n' "$*" >> "$LOG"
-    case "$*" in
-      *'--input -'*) IFS= read -r body; printf 'BODY:%s\\n' "$body" >> "$LOG" ;;
-    esac
-    printf 'HTTP/1.1 201 Created\\n' >&2
-    case "$*" in
-      *pulls*) printf '%s\\n' '${PR_ROW}' ;;
-      *) printf '%s\\n' '{"id":1}' ;;
-    esac
-    exit 0 ;;
-esac
-exit 2
+const stubScript = (dir: string, version: string): string => `
+const fs = require('fs');
+const logPath = ${JSON.stringify(path.join(dir, 'calls.log'))};
+const args = process.argv.slice(2);
+const cmd = args[0];
+if (cmd === '--version') {
+  console.log(${JSON.stringify(version.trim())});
+  process.exit(0);
+}
+if (cmd === 'auth') {
+  console.log(${JSON.stringify(fixture('auth-status.json').trim())});
+  process.exit(0);
+}
+if (cmd === 'api') {
+  fs.appendFileSync(logPath, 'ARGV:' + args.join(' ') + '\\n');
+  if (args.join(' ').includes('--input -')) {
+    const body = fs.readFileSync(0, 'utf-8').replace(/\\r?\\n$/, '');
+    fs.appendFileSync(logPath, 'BODY:' + body + '\\n');
+  }
+  process.stderr.write('HTTP/1.1 201 Created\\n');
+  console.log(args.join(' ').includes('pulls') ? ${JSON.stringify(PR_ROW)} : '{"id":1}');
+  process.exit(0);
+}
+process.exit(2);
 `;
 
 describe('Gitea backend with only a stub gt on PATH', () => {
@@ -49,7 +52,7 @@ describe('Gitea backend with only a stub gt on PATH', () => {
   let originalPath: string | undefined;
 
   const install = (version: string) => {
-    fs.writeFileSync(path.join(dir, 'gt'), stubScript(dir, version), { mode: 0o755 });
+    writeBunCliStub(dir, 'gt', stubScript(dir, version));
     process.env.PATH = dir;
     resetGtIdentityCache();
   };
