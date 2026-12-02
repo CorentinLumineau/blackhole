@@ -353,8 +353,7 @@ Fix drift before spawning workers.
 ## State kind per repo
 
 Every campaign has this, a single-repo one as the one-repo case and a multi-repo one once per repo.
-A repo's `.blackhole/` is one of two kinds. `tracked`: committed on the repo's target branch, as in
-a consumer such as the monorepo. `local`: gitignored. A declared `state_kind` on a repo entry wins;
+A repo's `.blackhole/` is one of two kinds. `tracked`: committed on the repo's target branch. `local`: gitignored. A declared `state_kind` on a repo entry wins;
 otherwise `detectStateKind` calls it `tracked` when `git ls-files -- .blackhole` is non-empty and
 `local` when it is empty.
 
