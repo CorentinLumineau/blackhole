@@ -36,7 +36,7 @@ Set `catchup.lane` per account before a second account runs on the same repo (th
    burn-ASAP), the floor is a constant 100%, not the linear 80% ramp, so early-week usage does not
    `STOP-CAMPAIGN`. When `target_at_reset` is a number, the floor stays linear to that target over 168 h.
 4. **Gate.** `bun run scripts/usage-budget.ts --parallel-max <n> --floor <pct> [--usage-file <file>]`
-   (the sibling pace gate, `pace-gate.ts`, is unchanged and runs beside it in every spawn round).
+   (the sibling pace gate, `pace-gate.ts`, runs beside it in every spawn round with `--burn-asap` appended: with `usage_budget.weekly.target_at_reset: null` it skips the per-day and per-session compartments so the floor decides, and the `stop_pct` window stop still applies).
    `--floor` is for this invocation only, forces the gate on and never writes `config.json`:
 
    | Verdict | Do |

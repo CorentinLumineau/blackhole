@@ -2,7 +2,7 @@
 
 Scan heuristics, calibration table, and scoring rule for the `ux-coherence` hunt kind
 (`kaizen.kinds`, [config-template.md](../config-template.md)). Ships the whole-app structural
-audit named in issue #421: an ad hoc 12-agent audit on the `invest` campaign (2026-07-29)
+audit named in issue #421: an ad hoc 12-agent audit on a consumer campaign (2026-07-29)
 surfaced 106 verified defects — a monthly routine living as a sidebar of a diagram editor, the
 app's headline question having no owning surface, a dead component family — that 39 prior
 locally-green merged PRs never detected, because nothing in the five-phase protocol ever walks
