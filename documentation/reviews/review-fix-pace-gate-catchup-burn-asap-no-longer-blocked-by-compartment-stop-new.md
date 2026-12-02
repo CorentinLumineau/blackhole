@@ -8,7 +8,7 @@ last_updated: 2026-12-02
 issue: 1775
 ---
 
-# Review: `blackhole/issue-1775` (d8da7d6)
+# Review: `blackhole/issue-1775` (6284c35)
 
 **Verdict: LGTM** — 0 BLOCK, 0 WARN at merge-readiness.
 
