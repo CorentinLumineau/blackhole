@@ -1,6 +1,7 @@
 name: PR lint
 # Mechanical PR checks that used to be review prose: issue link (V-GIT-01),
 # main base or a live stack (V-STACK-01), no unstacked overlap (V-STACK-02). Script: scripts/pr-lint.sh.
+# Runner: the Mac mini pool `[self-hosted, mba]` when the PR head is this repo, else ubuntu-latest.
 
 on:
   pull_request:
@@ -18,7 +19,7 @@ concurrency:
 jobs:
   pr-lint:
     name: pr-lint
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(((github.event_name != 'pull_request' && github.event_name != 'pull_request_target') || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","mba"]' || '"ubuntu-latest"') }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -22,10 +22,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Public repository: GitHub-hosted ubuntu, macOS, and Windows runners stay within free Actions minutes.
+        # matrix.os keeps the check names stable; the macOS leg runs on the Mac mini pool when trusted.
         os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    # Bounds a hang, not the work: recent runs on GitHub-hosted runners take about 4-9 minutes
+    # Trusted (push, or a PR whose head is this repo): the macOS leg runs on the Mac mini pool
+    # `[self-hosted, mba]`. A fork PR never reaches the pool, and the ubuntu and windows legs stay
+    # GitHub-hosted for cross-OS coverage.
+    runs-on: ${{ fromJSON(matrix.os == 'macos-latest' && ((github.event_name != 'pull_request' && github.event_name != 'pull_request_target') || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","mba"]' || format('["{0}"]', matrix.os)) }}
+    # Bounds a hang, not the work: recent runs take about 4-9 minutes
     # (PR runs 43s-9m), so 25 minutes leaves room for slower macOS/Windows runners without holding a wedged job
     # for GitHub's 360-minute default.
     timeout-minutes: 25
@@ -99,7 +102,7 @@ jobs:
   claude-plugin-validate:
     name: Claude Plugin Validate (ubuntu-latest)
     if: ${{ !startsWith(github.ref, 'refs/tags/') }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(((github.event_name != 'pull_request' && github.event_name != 'pull_request_target') || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","mba"]' || '"ubuntu-latest"') }}
     timeout-minutes: 10
     steps:
       - name: Checkout repository
@@ -129,7 +132,7 @@ jobs:
     name: Protocol Conformance
     needs: [verify, claude-plugin-validate]
     if: ${{ !startsWith(github.ref, 'refs/tags/') && always() }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(((github.event_name != 'pull_request' && github.event_name != 'pull_request_target') || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","mba"]' || '"ubuntu-latest"') }}
     timeout-minutes: 5
     steps:
       - name: Require all verify jobs to succeed
@@ -143,6 +146,7 @@ jobs:
   release-notes-gate:
     name: Release Notes Gate
     # Checkout plus a shell existence check — seconds of real work, not worth a heavier job.
+    # Stays GitHub-hosted: it gates a release tag, and a release must not depend on the Mac mini being online.
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v')
     # The ceiling is here to bound a hang, not to pace the work.

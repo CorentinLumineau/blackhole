@@ -4,7 +4,7 @@ import * as path from 'path';
 
 // Pins the Claude Code plugin-validate CI step: `--strict` on `.` and the marketplace bundle,
 // plus `claude plugin test` only when a tests/ tree exists. The step must run on pull_request
-// (every job runs on GitHub-hosted runners, which do not preinstall the CLI).
+// (neither the hosted nor the pool runners preinstall the CLI).
 // Resolves paths via this file's dirname so the test is not a check-utils consumer
 // (V-BLASTRADIUS-01).
 
@@ -20,11 +20,11 @@ describe('verify.yml Claude plugin validate step', () => {
     expect(yaml).toContain('claude plugin validate --strict plugins/blackhole-claude');
   });
 
-  test('runs on pull_request: not gated to push, always installs the CLI on ubuntu-latest', () => {
+  test('runs on pull_request: not gated to push, always installs the CLI', () => {
     expect(yaml).toContain('name: Validate Claude plugin (strict)');
     expect(yaml).toContain('name: Setup Claude Code CLI');
-    expect(yaml).toMatch(/^\s*runs-on: ubuntu-latest$/m);
-    expect(yaml).not.toContain('self-hosted');
+    // Trusted runs go to the Mac mini pool; a fork PR falls back to ubuntu-latest.
+    expect(yaml).toContain(`'[\"self-hosted\",\"mba\"]' || '\"ubuntu-latest\"'`);
     expect(yaml).not.toMatch(/name: Setup Claude Code CLI\n\s*if:/);
   });
 
