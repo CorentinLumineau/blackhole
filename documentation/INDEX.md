@@ -231,6 +231,7 @@
 | plans/plan-stop-release-contract-claim-labels-in-progress-even-when-no-lane-is-set.md | Release contract claim labels for issues a stop resets or triages, lane or no lane | plan | current | on release |
 | plans/plan-tea-json-output-flag.md | Plan for making Gitea adapter tea calls work on tea 0.14.2 (output flag, paged lists, REST create) | plan | current | on file change |
 | plans/plan-test-build-harness-integration-test-for-the-skills-sh-branch-of-model-routing-md.md | skills.sh-target integration test for model-routing.md's per-role tier resolution, closing the self-declared Unverified note | plan | current | on ADR acceptance |
+| plans/plan-test-ci-cover-the-gitleaks-scan-sh-guards-and-exit-codes.md | Test-only coverage of the gitleaks-scan.sh usage, merge-base and allowlist-tamper guards and their exit codes | plan | archived | on issue-close #1711 |
 | plans/plan-test-forge-adapter-gitea-gitlab-adapters-are-thin-tested-and-gitlab-prchecks-div.md | Implementation plan for issue #868 — extend value-pinning test coverage across the gitea/gitlab/github forge adapters and their CLI wrapper layers, and fix GitLabForgeAdapter.prChecks's V-SOLID-03 substitutability bug (a single synthetic 'pipeline' row instead of one ForgeCheck per real CI job) | plan | current | on ADR-027 amendment or a new prChecks() caller |
 | plans/plan-test-pin-expectlineartime-s-1-ms-floor-from-both-sides.md | Pin expectLinearTime's 1 ms floor from both sides with an injected-clock test (issue 1376) | plan | current | on file change |
 | plans/plan-test-two-scripts-checks-modules-have-no-test-under-any-convention-found-by-876-s.md | Test-coverage plan for the two scripts/checks modules (forge-adapter-routing, reformulation-surface) shipped with no test under any existing convention (found by #876's detector on first dogfood) | plan | current | on file change |
@@ -350,6 +351,7 @@
 | reviews/review-refactor-hooks-validate-bash-command-js-repeats-the-same-tier-dispatch-block-fou.md | Review artifact for issue #980 (LGTM) | review | current | on file change |
 | reviews/review-test-build-harness-integration-test-for-the-skills-sh-branch-of-model-routing-md.md | Review artifact for issue #713 (LGTM) | review | current | on file change |
 | reviews/review-test-carry-target-allowlist-reject-branch-is-untested-coverage-reads-100-but-the.md | Review artifact for issue #979 (LGTM) | review | current | on file change |
+| reviews/review-test-ci-cover-the-gitleaks-scan-sh-guards-and-exit-codes.md | Review artifact for issue #1711 (LGTM) | review | current | on file change |
 | reviews/review-test-design-track-check-ts-s-two-check-functions-are-defined-but-never-called-by.md | Review artifact for issue #982 (LGTM) | review | current | on file change |
 | reviews/review-test-harden-expectlineartime-factor-2-row-headroom-pin-the-default-cover-the-ret.md | Review artifact for issue #1369 (LGTM) | review | current | on file change |
 | reviews/review-test-hooks-hook-event-triage-test-ts-asserts-a-clean-repo-root-3-tests-fail-on-a.md | Review artifact for issue #981 (LGTM) | review | current | on file change |
