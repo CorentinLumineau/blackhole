@@ -152,6 +152,9 @@ export type OwnerDecision = {
   text: string;
   refs?: number[];
   concept_approval?: { issue: number; body_hash: string };
+  /** The `PD-<n>` id and the bare answer a `resolve` recorded; rows from before this carry neither. */
+  id?: string;
+  answer?: string;
 };
 
 /** How issues map to workstreams. Absent ⇒ one stream holding everything. */

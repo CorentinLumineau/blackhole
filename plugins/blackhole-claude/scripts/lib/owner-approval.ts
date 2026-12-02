@@ -1,0 +1,104 @@
+import { isAffirmativeAnswer } from './campaign-status/record.ts';
+import type { OwnerDecision } from './campaign-status/types.ts';
+
+// Re-applies the owner-approval label on a PR after its head commit, as the owner (never the agent
+// App), so a merge gate that wants "label newer than head" accepts it. All forge access goes through
+// the injected `rest`, so the orchestration is testable without `gh` or a network.
+
+export type RestResult = { status: number; body: unknown };
+export type Rest = (method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown) => RestResult;
+
+export type OwnerApprovalInput = {
+  pr: number;
+  expectedHead: string;
+  decision: string;
+  repo: string;
+  label: string;
+  decisions: OwnerDecision[];
+  ownerToken: string;
+  /** Tokens the agent itself runs with (`GH_TOKEN`, `GITHUB_TOKEN`); the owner token must differ. */
+  agentTokens: string[];
+  rest: Rest;
+};
+
+export type OwnerApprovalResult = { pr: number; head: string; labeled_at: string; decision: string };
+
+const EVENT_PAGE = 100;
+const EVENT_PAGES_MAX = 10;
+const ok = (r: RestResult): boolean => r.status >= 200 && r.status < 300;
+const obj = (v: unknown): Record<string, any> => (v && typeof v === 'object' ? (v as Record<string, any>) : {});
+
+/** The recorded decision must be this id with an approving answer; checked before any forge call. */
+function requireApprovedDecision(decisions: OwnerDecision[], id: string): void {
+  const row = [...decisions].reverse().find((d) => d.id === id);
+  if (!row) {
+    throw new Error(
+      `decision ${id} is not recorded as resolved (rows resolved before ids were recorded carry no id; re-record it with campaign-record.ts resolve).`,
+    );
+  }
+  if (!row.answer || !isAffirmativeAnswer(row.answer)) {
+    throw new Error(`decision ${id} was answered "${row.answer ?? ''}", which is not an approval.`);
+  }
+}
+
+export function runOwnerApproval(input: OwnerApprovalInput): OwnerApprovalResult {
+  const { pr, expectedHead, decision, repo, label, ownerToken, rest } = input;
+  const scrub = (text: string): string => (ownerToken ? text.split(ownerToken).join('***') : text);
+  try {
+    return apply(input);
+  } catch (error) {
+    throw new Error(scrub(error instanceof Error ? error.message : String(error)));
+  }
+
+  function apply(i: OwnerApprovalInput): OwnerApprovalResult {
+    requireApprovedDecision(i.decisions, decision);
+    if (!ownerToken || i.agentTokens.some((t) => t && t === ownerToken)) {
+      throw new Error('the owner credential is the same as the agent token; refusing to approve as the agent.');
+    }
+    const base = `repos/${repo}`;
+    const user = rest('GET', 'user');
+    const login = String(obj(user.body).login ?? '');
+    if (!ok(user) || !login || obj(user.body).type !== 'User' || /\[bot\]$/i.test(login)) {
+      throw new Error('the owner credential does not belong to a user account (bot or unreadable); refusing.');
+    }
+    const headNow = (): string => String(obj(obj(rest('GET', `${base}/pulls/${pr}`).body).head).sha ?? '');
+    const moved = (head: string): Error => new Error(`head moved: PR #${pr} is at ${head || 'unknown'}, expected ${expectedHead}.`);
+
+    const head = headNow();
+    if (head !== expectedHead) throw moved(head);
+
+    const labelPath = `${base}/issues/${pr}/labels`;
+    const removed = rest('DELETE', `${labelPath}/${encodeURIComponent(label)}`);
+    if (!ok(removed) && removed.status !== 404) throw new Error(`could not remove label "${label}" (HTTP ${removed.status}).`);
+    const added = rest('POST', labelPath, { labels: [label] });
+    if (!ok(added)) throw new Error(`could not add label "${label}" (HTTP ${added.status}).`);
+
+    let latest: Record<string, any> | null = null;
+    for (let page = 1; page <= EVENT_PAGES_MAX; page++) {
+      const events = obj(rest('GET', `${base}/issues/${pr}/events?per_page=${EVENT_PAGE}&page=${page}`)).body;
+      const list = Array.isArray(events) ? events : [];
+      for (const e of list) if (obj(e).event === 'labeled' && obj(obj(e).label).name === label) latest = obj(e);
+      if (list.length < EVENT_PAGE) break;
+    }
+    if (!latest) throw new Error(`no "labeled" event for "${label}" found after adding it.`);
+    const labeledAt = String(latest.created_at ?? '');
+    if (String(obj(latest.actor).login ?? '') !== login) throw new Error(`the labeled event actor is not the owner (${login}).`);
+    const commit = rest('GET', `${base}/commits/${head}`);
+    const committedAt = String(obj(obj(obj(commit.body).commit).committer).date ?? '');
+    if (!(Date.parse(labeledAt) > Date.parse(committedAt))) {
+      throw new Error(`the label time ${labeledAt} is not newer than the head commit ${committedAt}.`);
+    }
+
+    const after = headNow();
+    if (after !== head) {
+      rest('DELETE', `${labelPath}/${encodeURIComponent(label)}`);
+      throw moved(after);
+    }
+
+    const comment = rest('POST', `${base}/issues/${pr}/comments`, {
+      body: `Owner approval re-applied on head \`${head}\` at ${labeledAt}, per decision ${decision}.`,
+    });
+    if (!ok(comment)) throw new Error(`label applied but the comment failed (HTTP ${comment.status}).`);
+    return { pr, head, labeled_at: labeledAt, decision };
+  }
+}

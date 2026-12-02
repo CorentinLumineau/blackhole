@@ -21,6 +21,15 @@ export const SCOPE_LABELS: Record<ScopeKind, string> = {
 };
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const PD_ID = /^PD-\d+$/;
+
+/** An answer that declines: the owner did not approve, so nothing is recorded against it. */
+export const isConceptRejection = (answer: string): boolean =>
+  /^(no|reject(?:ed)?|rework|hold|declin(?:e|ed)|cancel|den(?:y|ied)|abort|stop)\b/i.test(answer.trim());
+
+/** An answer that approves; anything else, a rejection included, is not an approval. */
+export const isAffirmativeAnswer = (answer: string): boolean =>
+  !isConceptRejection(answer) && /^(approve[ds]?|yes|y|ok(?:ay)?|go|lgtm|accept(?:ed)?|confirm(?:ed)?|ship)\b/i.test(answer.trim());
 
 const isScopeKind = (v: unknown): v is ScopeKind => (SCOPE_KINDS as readonly string[]).includes(String(v));
 
@@ -104,6 +113,8 @@ export function readDecisions(campaignDir: string, strict = false): OwnerDecisio
     if (refs) out.refs = refs;
     const approval = parseConceptApproval(d.concept_approval);
     if (approval) out.concept_approval = approval;
+    if (typeof d.id === 'string' && PD_ID.test(d.id)) out.id = d.id;
+    if (typeof d.answer === 'string' && d.answer.trim()) out.answer = d.answer.trim();
     return [out];
   });
 }
