@@ -103,7 +103,7 @@ function defaultExecGit(opts: {
     if (cmd === 'git status --porcelain') {
       return opts.dirty ? ' M package.json' : '';
     }
-    if (cmd === 'git rev-parse --short HEAD') {
+    if (cmd.startsWith('git rev-parse --short ')) {
       return 'abc1234';
     }
     if (cmd.startsWith('git tag -a')) {
