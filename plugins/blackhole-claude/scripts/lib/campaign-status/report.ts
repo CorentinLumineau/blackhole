@@ -8,7 +8,7 @@ import { checkpointSection, computeQueueHealth, sortOpenFindings } from './dashb
 import { buildBlockers, buildConfigRows, buildHeadline, buildLinks } from './overview.ts';
 import { NOT_PROBED } from './budget.ts';
 import { formatScopeLabel } from './scope-label.ts';
-import { buildRunPanel, pendingRows, type DocCarryRead, type PendingRead } from './run-state.ts';
+import { buildRunPanel, pendingRows, type DocCarryRead, type DocLifecycleRead, type PendingRead } from './run-state.ts';
 import { reconcileMerged } from './merged.ts';
 import { newestFirst, readScopeEntries } from './record.ts';
 import { computeStatusAlerts, isStateStale, newestStateWrite, stateAgeHours, statusPageEnabled } from './staleness.ts';
@@ -66,6 +66,8 @@ export type StatusReportInput = {
   pending?: PendingRead;
   /** Doc carry totals as read; absent or null ⇒ docs governance off. */
   docCarry?: DocCarryRead;
+  /** Docs lifecycle counts and open archive task; absent or null ⇒ docs governance off or `documentation/` absent. */
+  docLifecycle?: DocLifecycleRead;
   /** The recorded worker-context report; absent or null ⇒ none recorded. */
   workerContext?: WorkerContextRecord | null;
 };
@@ -441,7 +443,13 @@ export function buildStatusReport(input: StatusReportInput): StatusReport {
     config_rows: buildConfigRows(config, input.pluginVersion ?? null),
     drift: reconciled.drift,
     budget: input.budget ?? NOT_PROBED,
-    run: buildRunPanel({ config: config as Record<string, unknown>, runContext: input.runContext ?? null, pending: input.pending ?? [], docCarry: input.docCarry }),
+    run: buildRunPanel({
+      config: config as Record<string, unknown>,
+      runContext: input.runContext ?? null,
+      pending: input.pending ?? [],
+      docCarry: input.docCarry,
+      docLifecycle: input.docLifecycle,
+    }),
     pending_decisions: pendingRows(input.pending ?? []),
     worker_context: input.workerContext ?? null,
   };

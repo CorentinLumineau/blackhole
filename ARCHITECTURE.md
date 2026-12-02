@@ -307,6 +307,7 @@ co-located `*.test.ts`.
 ---
 
 ## Active Constraints
+- GitHub native stacked PRs are gated by the probed `stack_api` run-context fact (`available`, `unavailable` or `unknown`), never a config key; only `available` enables anything native, and the retarget, mid-stack-merge and parent guards that ADR-078 specifies follow in a later slice (ADR-078)
 - No tool-call-denying hook ships in any harness build; gates are non-hook (ADR-065)
 - A campaign session must register a heartbeat in the git common dir campaign registry and must not start, dispatch, or link a PR for an issue held by another live session's claims; a clean detection states its reach (clone), never a bare solo (ADR-057)
 - Playbook prose invokes bundled scripts only by source path (`bun run scripts/<file>.ts`), never by a `package.json` alias; `status` and `doctor` resolve the campaign from the working directory (ADR-056)

@@ -2,7 +2,7 @@ import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { describe, expect, test } from 'bun:test';
-import { withTempDir } from './test-fixtures.ts';
+import { prependPath, withTempDir, writeBunCliStub } from './test-fixtures.ts';
 import { parseCiCapacity } from './ci-capacity.ts';
 import { countQueuedJobs, countRunners, MAX_RUNS_INSPECTED, readCiCapacity, resolveCiCapacityConfig, withDeadline, type CiCapacityConfig } from './ci-capacity-reader.ts';
 
@@ -175,20 +175,19 @@ describe('ci-capacity-read CLI', () => {
       };
       fs.writeFileSync(path.join(dir, 'answers.json'), JSON.stringify(answers));
       // The stub answers `gh api <method flags> <endpoint>` from the fixture by the endpoint it was asked for.
-      fs.writeFileSync(
-        path.join(bin, 'gh'),
-        `#!/usr/bin/env bun
-const answers = JSON.parse(require('fs').readFileSync(${JSON.stringify(path.join(dir, 'answers.json'))}, 'utf-8'));
+      writeBunCliStub(
+        bin,
+        'gh',
+        `const fs = require('fs');
+const answers = JSON.parse(fs.readFileSync(${JSON.stringify(path.join(dir, 'answers.json'))}, 'utf-8'));
 const endpoint = process.argv.slice(2).find((a) => a.startsWith('repos/')) ?? '';
 const key = endpoint.includes('/actions/runners') ? 'runners' : endpoint.includes('status=queued') ? 'queued' : endpoint.includes('status=in_progress') ? 'in_progress' : endpoint.includes('/runs/7/jobs') ? 'jobs7' : endpoint.includes('/runs/8/jobs') ? 'jobs8' : null;
 if (!key) { console.error('unexpected ' + endpoint); process.exit(1); }
-console.log(JSON.stringify(answers[key]));
-`,
-        { mode: 0o755 },
+console.log(JSON.stringify(answers[key]));`,
       );
       const configPath = path.join(dir, 'config.json');
       fs.writeFileSync(configPath, JSON.stringify({ repo: 'o/r', forge: 'github', ci_capacity: { enabled: true, lanes: ['ci'], queue_allowance: 2 } }));
-      const r = spawnSync('bun', ['run', cli, '--config', configPath], { encoding: 'utf-8', env: { PATH: `${bin}:${process.env.PATH ?? ''}` } });
+      const r = spawnSync('bun', ['run', cli, '--config', configPath], { encoding: 'utf-8', env: { PATH: prependPath(bin) } });
       expect(r.status).toBe(0);
       expect(r.stderr).toBe('');
       expect(parseCiCapacity(r.stdout.trim())).toEqual({ idle_runners: 1, busy_runners: 1, queued_jobs: 2, queue_allowance: 2 });
@@ -198,12 +197,11 @@ console.log(JSON.stringify(answers[key]));
   test('a gh that outlives --timeout-ms is no reading: a warning, no stdout, exit 0, well before gh would finish', () => {
     withTempDir('ci-capacity-slow-gh', (dir) => {
       const bin = path.join(dir, 'bin');
-      fs.mkdirSync(bin);
-      fs.writeFileSync(path.join(bin, 'gh'), '#!/bin/sh\nsleep 20\necho \'{"runners":[]}\'\n', { mode: 0o755 });
+      writeBunCliStub(bin, 'gh', 'setTimeout(() => console.log(\'{"runners":[]}\'), 20_000);');
       const configPath = path.join(dir, 'config.json');
       fs.writeFileSync(configPath, JSON.stringify({ repo: 'o/r', forge: 'github', ci_capacity: { enabled: true, lanes: ['ci'] } }));
       const started = Date.now();
-      const r = spawnSync('bun', ['run', cli, '--config', configPath, '--timeout-ms', '500'], { encoding: 'utf-8', env: { PATH: `${bin}:${process.env.PATH ?? ''}` } });
+      const r = spawnSync('bun', ['run', cli, '--config', configPath, '--timeout-ms', '500'], { encoding: 'utf-8', env: { PATH: prependPath(bin) } });
       expect(Date.now() - started).toBeLessThan(10_000);
       expect(r.status).toBe(0);
       expect(r.stdout).toBe('');

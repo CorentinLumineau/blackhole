@@ -188,4 +188,46 @@ describe('campaign-record park / decide / resolve', () => {
     const dir = campaign();
     expect(() => runRecord(['resolve', '--id', 'PD-9', '--answer', 'x', '--campaign-dir', dir], NOW)).toThrow('No pending decision PD-9');
   });
+
+  test('park and resolve preserve unknown row fields on unrelated rows in both stores', () => {
+    const dir = campaign();
+    const unrelatedPending = {
+      id: 'PD-1',
+      question: 'Keep my extra fields?',
+      options: [{ label: 'Yes' }, { label: 'No' }],
+      recommended: 0,
+      blocks: [99],
+      created_at: NOW.toISOString(),
+      future_key: 1,
+      nested_meta: { tag: 'v2' },
+    };
+    const targetPending = {
+      id: 'PD-2',
+      question: 'Resolve this one?',
+      options: [{ label: 'Yes' }, { label: 'No' }],
+      recommended: 0,
+      blocks: [100],
+      created_at: NOW.toISOString(),
+    };
+    fs.writeFileSync(
+      path.join(dir, PENDING_DECISIONS_FILE),
+      JSON.stringify({ next_id: 3, decisions: [unrelatedPending, targetPending] }, null, 2),
+    );
+    const existingOwner = {
+      date: '2026-12-01',
+      text: 'Existing ruling',
+      concept_approval: { issue: 1402, body_hash: 'hash-1402' },
+      future_key: 1,
+    };
+    fs.writeFileSync(path.join(dir, 'owner-decisions.json'), JSON.stringify({ decisions: [existingOwner] }, null, 2));
+
+    runRecord(['park', '--question', 'New question?', '--options', 'A|B', '--recommended', 'A', '--campaign-dir', dir], NOW);
+    expect(pending(dir)[0]).toEqual(unrelatedPending);
+
+    runRecord(['resolve', '--id', 'PD-2', '--answer', 'Yes', '--campaign-dir', dir], NOW);
+    expect(pending(dir)[0]).toEqual(unrelatedPending);
+
+    const ownerWritten = JSON.parse(fs.readFileSync(path.join(dir, 'owner-decisions.json'), 'utf-8'));
+    expect(ownerWritten.decisions[0]).toEqual(existingOwner);
+  });
 });

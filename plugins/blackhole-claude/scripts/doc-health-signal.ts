@@ -5,6 +5,7 @@ import { root } from './checks/check-utils.ts';
 import { parseDecisionLogIds } from './decision-log-append.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { FOREIGN_INDEX_NOTE } from './lib/doc-index-generate.ts';
+import { sweepDocLifecycle } from './lib/doc-lifecycle-sweep.ts';
 import { parseFlags } from './lib/argv-flags.ts';
 
 // Issue #499 (ADR-021 D6 residual) — the always-on-channel half of the Scope-1 doc-tree health
@@ -21,6 +22,7 @@ export type DocHealthSignal = {
   doc_debt: 'yes' | 'no';
   detail: string | null;
   decision_log_silent_prs: number;
+  lifecycle_debt: number;
 };
 
 type QueueJsonShape = { issues?: Record<string, { status?: string; pr?: number | null }> };
@@ -48,12 +50,14 @@ export const computeDocHealthSignal = (
 ): DocHealthSignal => {
   const result = evaluateDocTreeHealth(docsDir);
   const decisionLogPath = path.join(docsDir, 'reference/decision-log.md');
+  const sweep = sweepDocLifecycle(path.dirname(docsDir), { docsDir, queuePath: queueJsonPath });
   return {
     version: 1,
     refreshed_at: now.toISOString(),
     doc_debt: (result.detail ?? '').split('; ').some((d) => d && d !== FOREIGN_INDEX_NOTE) ? 'yes' : 'no',
     detail: result.detail ?? null,
     decision_log_silent_prs: computeDecisionLogSilentPrs(decisionLogPath, queueJsonPath),
+    lifecycle_debt: sweep.lifecycle_debt,
   };
 };
 
@@ -104,7 +108,7 @@ function main(): void {
   }
   const signal = runDocHealthSignal(repoRoot);
   console.log(
-    `doc_debt=${signal.doc_debt}${signal.detail ? ` detail=${signal.detail}` : ''} decision_log_silent_prs=${signal.decision_log_silent_prs}`,
+    `doc_debt=${signal.doc_debt}${signal.detail ? ` detail=${signal.detail}` : ''} decision_log_silent_prs=${signal.decision_log_silent_prs} lifecycle_debt=${signal.lifecycle_debt}`,
   );
 }
 

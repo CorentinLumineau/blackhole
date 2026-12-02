@@ -4,6 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import type { ForgeAdapter, ForgeIssue, ForgePr, ReleaseResult } from './lib/forge-adapter/types.ts';
 import type { DetectResult } from './lib/peer-campaigns.ts';
+import { prependPath, writeBunCliStub } from './lib/test-fixtures.ts';
 import { formatReportLine, runClose, runDetect, runHygiene } from './backlog-hygiene.ts';
 
 const NOW = Date.parse('2026-12-01T12:00:00Z');
@@ -272,11 +273,10 @@ describe('scripts/backlog-hygiene.ts', () => {
 
     // Dry-run via CLI subprocess with gh stub on PATH
     const bin = path.join(dir, 'bin');
-    fs.mkdirSync(bin);
-    fs.writeFileSync(path.join(bin, 'gh'), '#!/bin/sh\necho "[]"\n', { mode: 0o755 });
+    writeBunCliStub(bin, 'gh', 'console.log("[]");');
     const ok = Bun.spawnSync(
       ['bun', path.join(import.meta.dir, 'backlog-hygiene.ts'), 'run', '--dry-run', '--campaign-dir', dir],
-      { stderr: 'pipe', stdout: 'pipe', env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ''}` } },
+      { stderr: 'pipe', stdout: 'pipe', env: { ...process.env, PATH: prependPath(bin) } },
     );
     expect(ok.exitCode).toBe(0);
     const lines = ok.stdout.toString().trim().split('\n');

@@ -3,6 +3,7 @@ import * as path from 'path';
 import { parseMdFrontmatter } from './lib/build/content.ts';
 import { parseIndexTableRows, walkMdFilesAbs } from './lib/check-common.ts';
 import { root } from './checks/check-utils.ts';
+import { resolveDocContract, type ArchiveRule } from './lib/doc-contract.ts';
 import { isArchivedDocPath } from './lib/doc-index-generate.ts';
 
 // Issue #811 (ADR-031 Phase 1, Task 7/8) — one-time migration CLI: computes {path, summary}
@@ -18,8 +19,8 @@ export type SummaryMigrationEntry = { path: string; summary: string; skipped: bo
 export type MigrationException = { path: string; reason: string };
 export type MigrationResult = { migrated: string[]; exceptions: MigrationException[] };
 
-const isExcludedPath = (relPath: string): boolean =>
-  relPath === 'INDEX.md' || relPath.startsWith('decisions/') || isArchivedDocPath(relPath);
+const isExcludedPath = (relPath: string, rule?: ArchiveRule): boolean =>
+  relPath === 'INDEX.md' || relPath.startsWith('decisions/') || isArchivedDocPath(relPath, rule);
 
 // Same JSON-as-YAML-double-quoted-scalar convention doc-index-generate.ts's decodeYamlScalar
 // uses — a language builtin, not a second repo-owned parser (V-INT-02).
@@ -42,12 +43,12 @@ const readFrontmatterField = (frontmatter: string, key: string): string | undefi
 // carrying a non-empty `summary:` is skipped (idempotent no-op). A doc with no matching INDEX.md
 // row is also skipped — it is a pre-existing V-DOCHEALTH-02 orphan, out of this plan's scope
 // (flagged, not fixed — Touch-Paths note), not a migration failure.
-export const computeSummaryMigrationPlan = (docsDir: string, indexContent: string): SummaryMigrationEntry[] => {
+export const computeSummaryMigrationPlan = (docsDir: string, indexContent: string, rule?: ArchiveRule): SummaryMigrationEntry[] => {
   const indexRows = new Map(parseIndexTableRows(indexContent).map((r) => [r.path, r.summary]));
 
   return walkMdFilesAbs(docsDir)
     .map((abs) => path.relative(docsDir, abs).split(path.sep).join('/'))
-    .filter((relPath) => !isExcludedPath(relPath))
+    .filter((relPath) => !isExcludedPath(relPath, rule))
     .map((relPath): SummaryMigrationEntry => {
       const content = fs.readFileSync(path.join(docsDir, relPath), 'utf-8');
       const { frontmatter } = parseMdFrontmatter(content);
@@ -109,7 +110,7 @@ export const applySummaryMigration = (docsDir: string, plan: SummaryMigrationEnt
 function main(): void {
   const docsDir = path.join(root, 'documentation');
   const indexContent = fs.readFileSync(path.join(docsDir, 'INDEX.md'), 'utf-8');
-  const plan = computeSummaryMigrationPlan(docsDir, indexContent);
+  const plan = computeSummaryMigrationPlan(docsDir, indexContent, resolveDocContract(root).contract.archive);
   const result = applySummaryMigration(docsDir, plan);
 
   console.log(`migrate-doc-index-summaries: migrated ${result.migrated.length} doc(s)`);
