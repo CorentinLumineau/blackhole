@@ -28,7 +28,8 @@ Every spawn round, and again at Triage, refreshes the peer heartbeat (§ Session
 step 8), so a long turn keeps its claims live.
 
 1. Every spawn round, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/pace-gate.ts --current <planned batch> --max <parallel_max>`,
-   which reads the cached statusline `rate_limits`, and
+   which reads the cached statusline `rate_limits` (a `STOP-NEW` verdict carries `wake_at`, epoch seconds, the time every
+   stopping cause clears: treat it as the usage-stop drain-and-wake of `phase-stop.md` § Usage stop, never a relaunch loop), and
    `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/usage-budget.ts --parallel-max <parallel_max> [--usage '<usage-probe JSON>']`,
    whose `--usage` is the harness usage probe's output (#1201; without it the same cache is read).
    When `ci_capacity.enabled` is `true`, first run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/ci-capacity-read.ts` (it bounds its own forge calls to 60 s) and pass its
