@@ -1,0 +1,370 @@
+import { describe, expect, test } from 'bun:test';
+import {
+  parseLocalBranches,
+  parseWorktreeList,
+  sweepMergedBranches,
+  type GitRun,
+  type GitRunner,
+} from './merged-branch-cleanup.ts';
+import type { ForgeAdapter, ForgePr } from './forge-adapter/types.ts';
+
+const HEAD_SHA = '1111111111111111111111111111111111111111';
+const OTHER_SHA = '2222222222222222222222222222222222222222';
+
+const ok = (stdout = ''): GitRun => ({ ok: true, code: 0, stdout, stderr: '' });
+const fail = (stderr = 'git error', code = 1): GitRun => ({ ok: false, code, stdout: '', stderr });
+
+const makePr = (overrides: Partial<ForgePr>): ForgePr => ({
+  number: 100,
+  title: 'Test PR',
+  body: 'Closes #10',
+  headRefName: 'antigravity/issue-10',
+  headRefOid: HEAD_SHA,
+  baseRefName: 'main',
+  state: 'MERGED',
+  mergedAt: '2026-12-01T10:00:00Z',
+  ...overrides,
+});
+
+const makeAdapter = (openPrs: ForgePr[], closedPrs: ForgePr[]): Pick<ForgeAdapter, 'prList'> => ({
+  prList: async (filter) => (filter?.state === 'open' ? openPrs : closedPrs),
+});
+
+describe('parsers', () => {
+  test('parseWorktreeList parses main and linked worktrees', () => {
+    const raw = [
+      'worktree /repo',
+      'HEAD aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+      'branch refs/heads/main',
+      '',
+      'worktree /wt/wt-10',
+      'HEAD 1111111111111111111111111111111111111111',
+      'branch refs/heads/antigravity/issue-10',
+      '',
+    ].join('\n');
+    expect(parseWorktreeList(raw)).toEqual([
+      { path: '/repo', head: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', branch: 'main' },
+      { path: '/wt/wt-10', head: '1111111111111111111111111111111111111111', branch: 'antigravity/issue-10' },
+    ]);
+  });
+
+  test('parseLocalBranches parses for-each-ref lines', () => {
+    const raw = `main|${OTHER_SHA}\nantigravity/issue-10|${HEAD_SHA}\n`;
+    expect(parseLocalBranches(raw)).toEqual([
+      { branch: 'main', sha: OTHER_SHA },
+      { branch: 'antigravity/issue-10', sha: HEAD_SHA },
+    ]);
+  });
+});
+
+describe('sweepMergedBranches', () => {
+  test('cleans worktree, local branch, and remote branch for a merged PR', async () => {
+    const calls: Array<{ cwd: string; args: string[] }> = [];
+    const git: GitRunner = (cwd, args) => {
+      calls.push({ cwd, args });
+      if (args[0] === 'for-each-ref') return ok(`main|${OTHER_SHA}\nantigravity/issue-10|${HEAD_SHA}\n`);
+      if (args[0] === 'worktree' && args[1] === 'list') {
+        return ok('worktree /repo\nbranch refs/heads/main\n\nworktree /wt/wt-10\nbranch refs/heads/antigravity/issue-10\n');
+      }
+      if (args[0] === 'status') return ok('');
+      if (args[0] === 'worktree' && args[1] === 'remove') return ok('');
+      if (args[0] === 'branch' && args[1] === '-D') return ok('');
+      if (args[0] === 'ls-remote') return ok(`${HEAD_SHA}\trefs/heads/antigravity/issue-10\n`);
+      if (args[0] === 'push' && args[2] === '--delete') return ok('');
+      return fail(`unexpected: ${args.join(' ')}`);
+    };
+
+    const report = await sweepMergedBranches({
+      repoRoot: '/repo',
+      callerCwd: '/repo',
+      lane: 'antigravity',
+      adapter: makeAdapter([], [makePr({})]),
+      git,
+      realpath: (p) => p,
+    });
+
+    expect(report.cleaned).toBe(1);
+    expect(report.failed).toBe(0);
+    expect(report.results[0]).toMatchObject({
+      branch: 'antigravity/issue-10',
+      pr: 100,
+      status: 'cleaned',
+      worktree: { path: '/wt/wt-10', outcome: 'removed' },
+      local: { outcome: 'deleted' },
+      remote: { outcome: 'deleted' },
+    });
+    expect(calls.some((c) => c.args.includes('--force'))).toBe(false);
+  });
+
+  test('skips branch when an open PR still targets it', async () => {
+    const calls: string[][] = [];
+    const git: GitRunner = (_cwd, args) => {
+      calls.push(args);
+      if (args[0] === 'for-each-ref') return ok(`antigravity/issue-10|${HEAD_SHA}\n`);
+      if (args[0] === 'worktree' && args[1] === 'list') return ok('worktree /repo\nbranch refs/heads/main\n');
+      return fail('should not mutate');
+    };
+
+    const report = await sweepMergedBranches({
+      repoRoot: '/repo',
+      lane: 'antigravity',
+      adapter: makeAdapter([makePr({ state: 'OPEN', mergedAt: null })], [makePr({ number: 99 })]),
+      git,
+      realpath: (p) => p,
+    });
+
+    expect(report.skipped).toBe(1);
+    expect(report.results[0]).toMatchObject({
+      branch: 'antigravity/issue-10',
+      status: 'skipped',
+      local: { outcome: 'skipped', reason: 'open-pr' },
+    });
+    expect(calls.some((a) => a[0] === 'branch' || a[0] === 'push')).toBe(false);
+  });
+
+  test('skips closed-unmerged PR (out of scope)', async () => {
+    const git: GitRunner = (_cwd, args) => {
+      if (args[0] === 'for-each-ref') return ok(`antigravity/issue-10|${HEAD_SHA}\n`);
+      if (args[0] === 'worktree' && args[1] === 'list') return ok('worktree /repo\nbranch refs/heads/main\n');
+      return fail('should not mutate');
+    };
+
+    const report = await sweepMergedBranches({
+      repoRoot: '/repo',
+      lane: 'antigravity',
+      adapter: makeAdapter([], [makePr({ state: 'CLOSED', mergedAt: null })]),
+      git,
+      realpath: (p) => p,
+    });
+
+    expect(report.skipped).toBe(1);
+    expect(report.results[0]).toMatchObject({
+      status: 'skipped',
+      local: { outcome: 'skipped', reason: 'closed-unmerged' },
+    });
+  });
+
+  test('refuses dirty worktree and preserves local branch', async () => {
+    const calls: string[][] = [];
+    const git: GitRunner = (_cwd, args) => {
+      calls.push(args);
+      if (args[0] === 'for-each-ref') return ok(`antigravity/issue-10|${HEAD_SHA}\n`);
+      if (args[0] === 'worktree' && args[1] === 'list') {
+        return ok('worktree /repo\nbranch refs/heads/main\n\nworktree /wt/wt-10\nbranch refs/heads/antigravity/issue-10\n');
+      }
+      if (args[0] === 'status') return ok(' M scripts/foo.ts\n');
+      if (args[0] === 'ls-remote') return ok('');
+      return fail('unexpected');
+    };
+
+    const report = await sweepMergedBranches({
+      repoRoot: '/repo',
+      callerCwd: '/repo',
+      lane: 'antigravity',
+      adapter: makeAdapter([], [makePr({})]),
+      git,
+      realpath: (p) => p,
+    });
+
+    expect(report.results[0]).toMatchObject({
+      status: 'skipped',
+      worktree: { path: '/wt/wt-10', outcome: 'refused', reason: 'dirty-worktree' },
+      local: { outcome: 'skipped', reason: 'worktree-refused:dirty-worktree' },
+      remote: { outcome: 'already-absent' },
+    });
+    expect(calls.some((a) => a[0] === 'worktree' && a[1] === 'remove')).toBe(false);
+    expect(calls.some((a) => a[0] === 'branch')).toBe(false);
+  });
+
+  test('never removes main worktree or caller cwd worktree', async () => {
+    const git: GitRunner = (_cwd, args) => {
+      if (args[0] === 'for-each-ref') {
+        return ok(`antigravity/issue-10|${HEAD_SHA}\nantigravity/issue-11|${HEAD_SHA}\n`);
+      }
+      if (args[0] === 'worktree' && args[1] === 'list') {
+        return ok(
+          'worktree /repo\nbranch refs/heads/antigravity/issue-10\n\n' +
+            'worktree /wt/wt-11\nbranch refs/heads/antigravity/issue-11\n',
+        );
+      }
+      if (args[0] === 'ls-remote') return ok('');
+      return fail('should not remove');
+    };
+
+    const report = await sweepMergedBranches({
+      repoRoot: '/repo',
+      callerCwd: '/wt/wt-11/scripts',
+      lane: 'antigravity',
+      adapter: makeAdapter(
+        [],
+        [makePr({ number: 100, headRefName: 'antigravity/issue-10' }), makePr({ number: 101, headRefName: 'antigravity/issue-11' })],
+      ),
+      git,
+      realpath: (p) => p,
+    });
+
+    expect(report.results[0].worktree).toMatchObject({ path: '/repo', outcome: 'refused', reason: 'main-worktree' });
+    expect(report.results[1].worktree).toMatchObject({ path: '/wt/wt-11', outcome: 'refused', reason: 'caller-cwd' });
+  });
+
+  test('keeps local branch when local tip differs from merged PR head SHA', async () => {
+    const calls: string[][] = [];
+    const git: GitRunner = (_cwd, args) => {
+      calls.push(args);
+      if (args[0] === 'for-each-ref') return ok(`antigravity/issue-10|${OTHER_SHA}\n`);
+      if (args[0] === 'worktree' && args[1] === 'list') return ok('worktree /repo\nbranch refs/heads/main\n');
+      if (args[0] === 'ls-remote') return ok('');
+      return fail('unexpected');
+    };
+
+    const report = await sweepMergedBranches({
+      repoRoot: '/repo',
+      lane: 'antigravity',
+      adapter: makeAdapter([], [makePr({ headRefOid: HEAD_SHA })]),
+      git,
+      realpath: (p) => p,
+    });
+
+    expect(report.results[0]).toMatchObject({
+      status: 'skipped',
+      local: { outcome: 'refused', reason: 'local-tip-mismatch' },
+      remote: { outcome: 'already-absent' },
+    });
+    expect(calls.some((a) => a[0] === 'branch')).toBe(false);
+  });
+
+  test('skips remote delete when an open stacked child uses the branch as base', async () => {
+    const calls: string[][] = [];
+    const git: GitRunner = (_cwd, args) => {
+      calls.push(args);
+      if (args[0] === 'for-each-ref') return ok(`antigravity/issue-10|${HEAD_SHA}\n`);
+      if (args[0] === 'worktree' && args[1] === 'list') return ok('worktree /repo\nbranch refs/heads/main\n');
+      if (args[0] === 'branch' && args[1] === '-D') return ok('');
+      return fail('unexpected');
+    };
+
+    const report = await sweepMergedBranches({
+      repoRoot: '/repo',
+      lane: 'antigravity',
+      adapter: makeAdapter(
+        [makePr({ number: 200, headRefName: 'antigravity/issue-20', baseRefName: 'antigravity/issue-10', state: 'OPEN', mergedAt: null })],
+        [makePr({})],
+      ),
+      git,
+      realpath: (p) => p,
+    });
+
+    expect(report.results[0]).toMatchObject({
+      status: 'cleaned',
+      local: { outcome: 'deleted' },
+      remote: { outcome: 'skipped', reason: 'stacked-child-base' },
+    });
+    expect(calls.some((a) => a[0] === 'push')).toBe(false);
+  });
+
+  test('treats refused remote branch delete as reported and non-fatal', async () => {
+    const git: GitRunner = (_cwd, args) => {
+      if (args[0] === 'for-each-ref') return ok(`antigravity/issue-10|${HEAD_SHA}\n`);
+      if (args[0] === 'worktree' && args[1] === 'list') return ok('worktree /repo\nbranch refs/heads/main\n');
+      if (args[0] === 'branch' && args[1] === '-D') return ok('');
+      if (args[0] === 'ls-remote') return ok(`${HEAD_SHA}\trefs/heads/antigravity/issue-10\n`);
+      if (args[0] === 'push' && args[2] === '--delete') return fail('remote: permission denied');
+      return fail('unexpected');
+    };
+
+    const report = await sweepMergedBranches({
+      repoRoot: '/repo',
+      lane: 'antigravity',
+      adapter: makeAdapter([], [makePr({})]),
+      git,
+      realpath: (p) => p,
+    });
+
+    expect(report.results[0]).toMatchObject({
+      status: 'partial',
+      local: { outcome: 'deleted' },
+      remote: { outcome: 'failed', reason: 'remote: permission denied' },
+    });
+    expect(report.errors).toEqual(['antigravity/issue-10 remote delete: remote: permission denied']);
+  });
+
+  test('dry-run reports planned removals without mutating git', async () => {
+    const calls: string[][] = [];
+    const git: GitRunner = (_cwd, args) => {
+      calls.push(args);
+      if (args[0] === 'for-each-ref') return ok(`antigravity/issue-10|${HEAD_SHA}\n`);
+      if (args[0] === 'worktree' && args[1] === 'list') {
+        return ok('worktree /repo\nbranch refs/heads/main\n\nworktree /wt/wt-10\nbranch refs/heads/antigravity/issue-10\n');
+      }
+      if (args[0] === 'status') return ok('');
+      if (args[0] === 'ls-remote') return ok(`${HEAD_SHA}\trefs/heads/antigravity/issue-10\n`);
+      return fail('dry-run must not mutate');
+    };
+
+    const report = await sweepMergedBranches({
+      repoRoot: '/repo',
+      callerCwd: '/repo',
+      lane: 'antigravity',
+      dryRun: true,
+      adapter: makeAdapter([], [makePr({})]),
+      git,
+      realpath: (p) => p,
+    });
+
+    expect(report.dryRun).toBe(true);
+    expect(report.results[0]).toMatchObject({
+      status: 'dry-run',
+      worktree: { path: '/wt/wt-10', outcome: 'would-remove' },
+      local: { outcome: 'would-delete' },
+      remote: { outcome: 'would-delete' },
+    });
+    expect(calls.some((a) => a[0] === 'branch' || a[0] === 'push' || (a[0] === 'worktree' && a[1] === 'remove'))).toBe(false);
+  });
+
+  test('sweeps only branches matching the configured lane via isCampaignWorkerBranch', async () => {
+    const git: GitRunner = (_cwd, args) => {
+      if (args[0] === 'for-each-ref') {
+        return ok(`blackhole/issue-10|${HEAD_SHA}\nantigravity/issue-10|${HEAD_SHA}\nfeat/other|${HEAD_SHA}\n`);
+      }
+      if (args[0] === 'worktree' && args[1] === 'list') return ok('worktree /repo\nbranch refs/heads/main\n');
+      if (args[0] === 'branch' && args[1] === '-D') return ok('');
+      if (args[0] === 'ls-remote') return ok('');
+      return fail('unexpected');
+    };
+
+    const report = await sweepMergedBranches({
+      repoRoot: '/repo',
+      lane: 'antigravity',
+      adapter: makeAdapter([], [makePr({ headRefName: 'antigravity/issue-10' }), makePr({ number: 102, headRefName: 'blackhole/issue-10' })]),
+      git,
+      realpath: (p) => p,
+    });
+
+    expect(report.swept).toBe(1);
+    expect(report.results.map((r) => r.branch)).toEqual(['antigravity/issue-10']);
+  });
+
+  test('skips forge PR reads completely when no local campaign worker branch exists', async () => {
+    let prListCalls = 0;
+    const git: GitRunner = (_cwd, args) => {
+      if (args[0] === 'for-each-ref') return ok(`main|${HEAD_SHA}\nfeat/other|${HEAD_SHA}\n`);
+      return fail(`unexpected: ${args.join(' ')}`);
+    };
+
+    const report = await sweepMergedBranches({
+      repoRoot: '/repo',
+      lane: 'antigravity',
+      adapter: {
+        prList: async () => {
+          prListCalls++;
+          return [];
+        },
+      },
+      git,
+      realpath: (p) => p,
+    });
+
+    expect(prListCalls).toBe(0);
+    expect(report).toMatchObject({ swept: 0, cleaned: 0, skipped: 0, failed: 0, results: [], errors: [] });
+  });
+});

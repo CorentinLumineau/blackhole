@@ -245,6 +245,11 @@ D5 narrowing as Step 0.5 above).
    `merge-landing-uncheckable:#<PR>@<branch>` instead, and the reported reason names the
    transport failure rather than the branch. Bypassed under `merge_mode: leave-open`, which never
    calls `gh pr merge` at all.
+4.8. **Merged branch & worktree cleanup**: after landing verification, run
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/merged-branch-cleanup.ts --campaign-dir <abs .blackhole> --repo-root <abs repo-root> [--lane <lane>]`
+   to remove the merged branch's clean worktree (never main or caller cwd), delete its local branch
+   only when its tip equals the merged PR head, and delete the remote branch unless an open
+   stacked child uses it as base (a refused remote delete is reported, never fatal).
 5. Post-merge: migration apply if schema PR; deploy verify per runbook
 5.5. Release the issue's lane claim: `orchestrator-dispatch.md` § Lane claim and release.
 
