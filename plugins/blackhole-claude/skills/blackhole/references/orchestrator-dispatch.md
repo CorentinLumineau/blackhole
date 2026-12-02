@@ -226,6 +226,8 @@ routing (ledger `V-CI-01` append, `queue.json` → `phase: implement`, `review_i
 STOP merge steps 3–5). Full classification taxonomy, environment repair rerun, and implementer
 spawn framing: `ci-diagnosis.md`.
 
+On this loop-back, beside the `phase: implement` write, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/phase-label.ts --set implement --issue <N> --pr <P>` (`forge-sync.md` § Phase labels).
+
 
 ## Design Autonomy Dispatch (ADR-010 D4)
 
@@ -354,6 +356,8 @@ lane, user, held_by}`.
 `phase-loop.md` § Merge protocol step 5), when a worker returns failed, on `stop --abandon` and on a
 `stop --now` worker that falls back to abandon, and on a stop for a claim with no open own PR. A claim
 with an open PR stays until merge: the lease covers an abandoned one. `NOT-HELD` touches nothing.
+
+On release, park (`blocked-*`) and campaign end, also run `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/phase-label.ts --clear --issue <N> [--pr <P>]` so no stale `phase:*` label outlives the claim (`forge-sync.md` § Phase labels).
 
 ## Contract claim labels
 
