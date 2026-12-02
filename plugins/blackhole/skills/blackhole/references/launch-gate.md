@@ -86,7 +86,7 @@ gate adds two steps of its own:
   (`scripts/lib/campaign-status/launch-config-rows.ts`).
 - The Roadmap row needs the order the run will follow, so print the summary only after the bootstrap
   re-score (`forge-sync.md` § Score on ingest and re-score). It names the top 5 issues in
-  `scripts/pareto-order.ts` order (open PRs that still need work first) and how many scores the re-score wrote this run (scored since the
+  `scripts/pareto-order.ts` order (merge actions and open PRs that still need work first, held entries named with their reason) and how many scores the re-score wrote this run (scored since the
   sync's `refreshed_at`). It is display-only: no question, and an unscored issue reads `unscored`.
 - The CI capacity row (`ci_capacity`, `config-template.md` § ci_capacity) is display-only: it names whether the CI runner queue
   lowers the worker count, its lanes and its queue allowance, and reads no forge. It asks no question.

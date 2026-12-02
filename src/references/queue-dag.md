@@ -64,8 +64,9 @@ must be a positive issue number.
 | `review_iteration` | number | Review loop counter (default 0); see `review-core.md` |
 | `rounds_to_lgtm` | number | Optional; the final `review_iteration` at merge, written just before the reset (`phase-loop.md` § Ledger cleanup on merge) |
 | `reviewed_head_shas` | string[] | Optional; head SHAs a review was run against, recorded at merge |
-| `notes` | string \| null | e.g. `awaiting-user-clarification`, `awaiting-plan-approval`, `awaiting-design-approval`, `awaiting-ruling-recheck`, `awaiting-owner-on-return` (parked for `/blackhole decide`, `decision-parking.md`), `waiting-on-trunk-fix`, `merge-conflict-semantic:<file1>,<file2>`, `overlap with #N`, `linked-pr-landed #P` (the entry's own PR merged while the issue stays open: owner decision parked, never dispatched), `pr-closed-unmerged #P` (informational: the PR was closed unmerged and the entry went back to `ready`) |
+| `notes` | string \| null | e.g. `awaiting-user-clarification`, `awaiting-plan-approval`, `awaiting-design-approval`, `awaiting-ruling-recheck`, `awaiting-owner-on-return` (parked for `/blackhole decide`, `decision-parking.md`), `waiting-on-trunk-fix`, `merge-conflict-semantic:<file1>,<file2>`, `overlap with #N`, `linked-pr-landed #P` (the entry's own PR merged while the issue stays open: owner decision parked, never dispatched), `pr-closed-unmerged #P` (informational: the PR was closed unmerged and the entry went back to `ready`), and four drain tokens the merge gate writes when it refuses (`merge-gate.md` § Refusal note tokens): `ci-red` (a required check failed: `ci-fix`), `restack` (the base moved: `rebase`), `artifact-unpromoted` (the review artifact is missing: `promote-artifact`), `label-missing` (a required PR label is missing: `fix-metadata`) |
 | `pr_facts` | `{state, verdict, mergeable, read_at}` \| absent | Optional; written by the forge sync for an entry with a numeric `pr` (`forge-sync.md` § 5). `state` is `open` \| `merged` \| `closed-unmerged` \| `unknown`; `verdict` is the `ai-review:*` suffix or null; `mergeable` null means not computed or not read, never clean. CI is not cached |
+| `dispatch` | `{receipt_id, role, step, at}` \| absent | Optional live worker stamp, written through the state guard at spawn and cleared at triage. A stamped entry is held `running` and is never dispatched again |
 | `ac_count` | number \| absent | Optional; checkbox lines (`- [ ]`, `- [x]`, `* [ ]`) in the issue body, refreshed by the forge sync |
 | `depends_on` | number[] | Issue numbers that must be merged/closed first; bidirectional sync with forge issue bodies via [forge-sync.md](forge-sync.md) §6.5 write-back |
 | `forge_deps` | object \| absent | Optional; `{synced: string[], body_cross: string[]}` written only by `scripts/pr-deps-sync.ts --apply` ([forge-sync.md](forge-sync.md) § 6.8): the PR's forge dependency view after the last sync (`#<issue>` keys — GitHub/Gitea edges join issue to issue —, `owner/repo#N` cross-repo) and the cross-repo body lines it pushed. The base of the two-way merge that tells a forge-removed edge from a newly queued one |
@@ -377,7 +378,7 @@ Before batch selection, compute **execution waves** via topological sort on `dep
 
 1. Wave 0: issues with empty `depends_on` (and ready per Step 2)
 2. Wave N: issues whose dependencies are all `merged` or `closed` in prior waves
-3. Within each wave, apply conflict filter (Step 3), then order **drain first** (own open PRs that still need work), then new ready issues; each group by stored Pareto priority desc, effort asc, oldest issue first (`bun run scripts/pareto-order.ts`, the executable form of Steps 4-5)
+3. Within each wave, apply conflict filter (Step 3), then order by `drainStep` (Step 5), then wave, owner pin, stored Pareto priority desc, effort asc, oldest issue first (`bun run scripts/pareto-order.ts`, the executable form of Steps 4-5)
 
 Log wave number before spawning: `WAVE <N>: issues [301, 298, ...]`.
 
@@ -385,14 +386,15 @@ Waves respect both dependency order and touch_paths conflict deferral. An issue 
 
 ### Step 5 — Batch selection
 
-Take up to `parallel_max` (default 4 from config) from the **current wave**, **drain first**: an
-own open PR that still needs work (review pending, BLOCK, needs rebase, or red CI) ranks strictly
-before any new `ready` issue, whatever its Pareto score. An own open PR is a numeric `pr` that is
-not `merged`/`closed` and whose `notes` are not `delivered-at-LGTM`, `needs-chef`, a foreign/peer
-hold (`another lane:`, `open PR:`, `another session:`), or an owner/trunk gate (`awaiting-user`,
-`awaiting-plan`, `waiting-on-trunk-fix`). Queue.json has no CI or mergeability fields; a PR that
-still needs a CI fix is simply one that is not yet `delivered-at-LGTM`. Then owner pins from
-`user_queue_order` (within the drain group, then within the new-ready group), then the Step 4
+Sort key: **drain -> wave -> pin -> priority -> effort -> number**. Drain work outranks every new
+issue, whatever its wave. `drainStep` (`scripts/lib/pareto-order.ts`) is a closed table over an own
+open PR's `notes` and `pr_facts`: it returns a worker step (`review`, `fix-round`, `ci-fix`,
+`rebase`, `promote-artifact`), a merge action (`merge-gate`, `fix-metadata`, run by the
+orchestrator, ordered by `mergeNextOrder`), or a hold (`running`, `owner-merge`, `owner`,
+`trunk-fix`, `foreign`, `pr-state-unknown`). A held entry, and a `ready` entry with an owner,
+foreign or trunk-fix note, is listed with its reason and never selected. A new `ready` issue with
+an unmet dependency is never selected, whatever its wave. Take up to `parallel_max` (default 4
+from config) worker steps, then new issues, ordered by `user_queue_order`, then the Step 4
 Pareto order (priority desc, effort asc, oldest). Spawn workers in **one orchestrator turn**.
 
 This step describes `wave_scheduling.pr_sizing.mode: issue` behaviour. When the grouping engine is active,

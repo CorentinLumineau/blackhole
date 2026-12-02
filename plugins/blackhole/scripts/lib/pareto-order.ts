@@ -1,34 +1,87 @@
 import { DONE_STATUSES } from './campaign-status/queue.ts';
 import type { QueueIssue } from './campaign-status/types.ts';
+import { mergeNextOrder, trunkFixIssues } from './merge-next.ts';
+import type { DrainAction, DrainWorkerStep } from './wave-shape.ts';
 
-// Wave computation and batch order of `queue-dag.md` Steps 4-5, as a pure function over the queue's
-// issues: wave asc, drain (own open PR that still needs work) before new ready, stored Pareto
-// priority desc, effort asc, oldest (issue number asc; forge numbers grow with creation time). The
-// priority is the one the forge sync stored, never recomputed here.
+export type { DrainAction, DrainWorkerStep } from './wave-shape.ts';
+
+// Batch order of `queue-dag.md` Steps 4-5, as a pure function over the queue's issues:
+// drain -> wave -> pin -> priority -> effort -> number. Drain work (an own open PR that still needs
+// a step) outranks every new issue whatever its wave; merge actions come first, in `mergeNextOrder`
+// order. The priority is the one the forge sync stored, never recomputed here.
 
 type Issues = Record<string, QueueIssue>;
 
 const isDone = (i: QueueIssue | undefined): boolean => DONE_STATUSES.includes(i?.status ?? '');
 
-// Notes that mean this open PR is not ours to drain: already delivered, held for the owner, held by
-// another lane/session, or gated on the owner / a trunk fix (`queue-dag.md` Steps 2 and 5).
+// Notes that decide who may act on an open PR (`queue-dag.md` § notes, the closed token list).
 const FOREIGN_HOLD = /^(?:another lane|open PR|another session):/;
 const DELIVERED = /^(?:delivered-at-LGTM|needs-chef)/;
-const OWNER_GATE = /awaiting-user|awaiting-plan|waiting-on-trunk-fix|linked-pr-landed/;
+const OWNER_GATE = /awaiting-user|awaiting-plan|linked-pr-landed/;
+const TRUNK_GATE = /waiting-on-trunk-fix/;
+const CI_RED = /\bci-red\b/;
+const REBASE = /\brestack\b|merge-conflict-semantic/;
+const ARTIFACT_UNPROMOTED = /\bartifact-unpromoted\b/;
+const LABEL_MISSING = /\blabel-missing\b/;
+
+export type HeldReason = 'running' | 'owner-merge' | 'owner' | 'trunk-fix' | 'foreign' | 'pr-state-unknown';
+export type DrainStep =
+  | { kind: 'worker'; step: DrainWorkerStep; weight: 'light' | 'heavy' }
+  | { kind: 'action'; action: DrainAction; weight: 'light' }
+  | { kind: 'held'; reason: HeldReason; weight: null };
+
+const worker = (step: DrainWorkerStep, weight: 'light' | 'heavy'): DrainStep => ({ kind: 'worker', step, weight });
+const held = (reason: HeldReason): DrainStep => ({ kind: 'held', reason, weight: null });
 
 /**
- * An own open PR that still needs review, a BLOCK fix, a rebase, or a CI fix. Queue.json has no CI
- * or mergeability fields: a numeric `pr` that is not done and not a delivered/foreign/owner-gate
- * note is the drain set. `delivered-at-LGTM` is written only after LGTM, green CI, and no conflict.
+ * What an open own PR needs next, from its notes and `pr_facts`; first match wins. Null when the
+ * entry is done or has neither a PR nor a live `dispatch` stamp. An absent `pr_facts` reads as an
+ * open PR with no verdict. `mergeable: null` is never clean: only an explicit false asks for a rebase.
  */
-export function needsDrain(issue: QueueIssue): boolean {
-  if (typeof issue.pr !== 'number') return false;
-  if (DONE_STATUSES.includes(issue.status ?? '')) return false;
+export function drainStep(issue: QueueIssue): DrainStep | null {
+  if (isDone(issue) || (typeof issue.pr !== 'number' && !issue.dispatch)) return null;
   const notes = issue.notes ?? '';
-  return !FOREIGN_HOLD.test(notes) && !DELIVERED.test(notes) && !OWNER_GATE.test(notes);
+  if (issue.dispatch) return held('running');
+  if (FOREIGN_HOLD.test(notes)) return held('foreign');
+  if (OWNER_GATE.test(notes)) return held('owner');
+  if (TRUNK_GATE.test(notes)) return held('trunk-fix');
+  if (DELIVERED.test(notes)) return held('owner-merge');
+  if (issue.pr_facts && issue.pr_facts.state !== 'open') return held('pr-state-unknown');
+  const verdict = issue.pr_facts?.verdict ?? null;
+  if (verdict !== 'LGTM' && verdict !== 'NEEDS_CHANGES' && verdict !== 'CRITICAL_ISSUES') return worker('review', 'light');
+  if (verdict !== 'LGTM') return worker('fix-round', 'heavy');
+  if (CI_RED.test(notes)) return worker('ci-fix', 'heavy');
+  if (issue.pr_facts?.mergeable === false || REBASE.test(notes)) return worker('rebase', 'heavy');
+  if (ARTIFACT_UNPROMOTED.test(notes)) return worker('promote-artifact', 'light');
+  if (LABEL_MISSING.test(notes)) return { kind: 'action', action: 'fix-metadata', weight: 'light' };
+  return { kind: 'action', action: 'merge-gate', weight: 'light' };
 }
 
-const isCandidate = (issue: QueueIssue): boolean => issue.status === 'ready' || needsDrain(issue);
+/** Why a `ready` entry with no PR is not dispatched; null when it is free to take. */
+export function readyHold(issue: QueueIssue): 'owner' | 'foreign' | 'trunk-fix' | null {
+  const notes = issue.notes ?? '';
+  if (FOREIGN_HOLD.test(notes)) return 'foreign';
+  if (OWNER_GATE.test(notes)) return 'owner';
+  if (TRUNK_GATE.test(notes)) return 'trunk-fix';
+  return null;
+}
+
+/** The entries held back, by issue number, with the reason: a held drain entry, or a held `ready` one. */
+export function heldOf(issues: Issues): Array<{ issue: number; reason: HeldReason }> {
+  const out: Array<{ issue: number; reason: HeldReason }> = [];
+  for (const [key, issue] of Object.entries(issues)) {
+    const step = drainStep(issue);
+    const reason = step ? (step.kind === 'held' ? step.reason : null) : issue.status === 'ready' ? readyHold(issue) : null;
+    if (reason) out.push({ issue: Number(key), reason });
+  }
+  return out.sort((a, b) => a.issue - b.issue);
+}
+
+/** Spawnable or runnable now: an action, a worker step, or a `ready` entry nothing holds. */
+const isCandidate = (issue: QueueIssue): boolean => {
+  const step = drainStep(issue);
+  return step ? step.kind !== 'held' : issue.status === 'ready' && readyHold(issue) === null;
+};
 
 /**
  * Wave 0: no unmet dependency. Wave N: 1 + the highest wave of an unmet dependency. A dependency is
@@ -60,20 +113,25 @@ export function waveOf(issues: Issues): { waves: Record<number, number>; cycles:
 }
 
 /**
- * The issue numbers `include` accepts, in selection order: wave, drain (own open PR that still
- * needs work) before any new ready issue, owner pin (`userQueueOrder` position, unpinned last),
- * stored priority desc, effort asc, oldest. A pin moves an issue to the front of its drain/ready
- * group in its own wave only; it never lifts an issue over an unmet dependency or over a drain PR.
+ * The issue numbers `include` accepts, in selection order: group (merge actions in `mergeNextOrder`
+ * order, then worker steps, then everything else), wave (drain work is wave 0), owner pin
+ * (`userQueueOrder` position, unpinned last), stored priority desc, effort asc, oldest. A pin moves
+ * an issue to the front of its group in its own wave only; it never lifts an issue over a drain
+ * step or an unmet dependency.
  */
 export function orderIssues(issues: Issues, include: (issue: QueueIssue) => boolean, userQueueOrder: number[] = []): number[] {
   const { waves } = waveOf(issues);
+  const merge = mergeNextOrder(issues, trunkFixIssues(issues)).items.map((m) => m.issue);
   const rank = (n: number) => {
     const issue = issues[String(n)];
+    const step = drainStep(issue);
     const pareto = issue.pareto;
     const pin = userQueueOrder.indexOf(n);
+    const at = merge.indexOf(n);
     return {
-      wave: waves[n],
-      drain: needsDrain(issue) ? 0 : 1,
+      group: step?.kind === 'action' ? 0 : step?.kind === 'worker' ? 1 : 2,
+      merge: at === -1 ? Number.POSITIVE_INFINITY : at,
+      wave: step ? 0 : waves[n],
       pin: pin === -1 ? Number.POSITIVE_INFINITY : pin,
       priority: pareto?.priority ?? -1,
       effort: pareto?.effort ?? Number.POSITIVE_INFINITY,
@@ -84,24 +142,27 @@ export function orderIssues(issues: Issues, include: (issue: QueueIssue) => bool
     .map(([n]) => Number(n))
     .sort((a, b) => {
       const [x, y] = [rank(a), rank(b)];
-      return x.wave - y.wave || x.drain - y.drain || x.pin - y.pin || y.priority - x.priority || x.effort - y.effort || a - b;
+      return x.group - y.group || x.merge - y.merge || x.wave - y.wave || x.pin - y.pin || y.priority - x.priority || x.effort - y.effort || a - b;
     });
 }
 
-/** Ready issues and own open PRs that still need work, in selection order. */
+/** Merge actions, own open PRs that need a worker, and `ready` issues nothing holds, in selection order. */
 export const orderReady = (issues: Issues, userQueueOrder: number[] = []): number[] =>
   orderIssues(issues, isCandidate, userQueueOrder);
 
 /**
- * Up to `limit` issues from the current (lowest) wave: drain first, then new ready, then
- * `userQueueOrder`, then the Pareto order (`queue-dag.md` Step 5).
+ * Up to `limit` spawnable issues in `orderReady` order: worker steps, then new `ready` issues whose
+ * dependencies are all merged or closed. Merge actions run in the orchestrator and take no slot.
  */
 export function selectBatch(issues: Issues, limit: number, userQueueOrder: number[] = []): number[] {
-  const ordered = orderReady(issues, userQueueOrder);
-  if (ordered.length === 0 || limit <= 0) return [];
-  const { waves } = waveOf(issues);
-  const current = waves[ordered[0]];
-  return ordered.filter((n) => waves[n] === current).slice(0, limit);
+  if (limit <= 0) return [];
+  const spawnable = (n: number): boolean => {
+    const issue = issues[String(n)];
+    const step = drainStep(issue);
+    if (step) return step.kind === 'worker';
+    return (issue.depends_on ?? []).every((d) => isDone(issues[String(d)]));
+  };
+  return orderReady(issues, userQueueOrder).filter(spawnable).slice(0, limit);
 }
 
 /** The issues of `batch` that carry no stored score: `pareto-order.ts --require-scored` fails on them. */
