@@ -21,6 +21,7 @@ import {
   type HoldDeps,
   type ProcState,
 } from './keep-awake.ts';
+import { IS_WINDOWS, writeBunCliStub } from '../test-fixtures.ts';
 
 // The keep-awake hold a running campaign takes on a local host. The unit tests fake every process call, so none
 // starts a real caffeinate or systemd-inhibit; `systemHoldDeps` is exercised on plain `sh` and
@@ -331,7 +332,7 @@ describe('resolveStateStore', () => {
   });
 });
 
-describe('systemHoldDeps on real processes', () => {
+describe.skipIf(IS_WINDOWS)('systemHoldDeps on real processes', () => {
   const stderrFile = () => path.join(campaignDir(), 'stderr');
   const childrenOf = (pid: number): number[] =>
     spawnSync('pgrep', ['-P', String(pid)], { encoding: 'utf-8' }).stdout.trim().split('\n').filter(Boolean).map(Number);
@@ -379,11 +380,8 @@ describe('systemHoldDeps on real processes', () => {
   });
 
   test('a ps that rejects an out-of-range pid reads as gone, any other stderr stays unknown', () => {
-    const fakePs = (name: string, stderr: string): string => {
-      const script = path.join(campaignDir(), name);
-      fs.writeFileSync(script, `#!/bin/sh\necho '${stderr}' >&2\nexit 1\n`, { mode: 0o755 });
-      return script;
-    };
+    const fakePs = (name: string, stderr: string): string =>
+      writeBunCliStub(campaignDir(), name, `console.error(${JSON.stringify(stderr)}); process.exit(1);`);
     const tooLarge = identifyWith(fakePs('fake-ps-too-large', 'ps: process id too large: 4194311'));
     expect(tooLarge(2 ** 22 + 7)).toEqual({ state: 'gone' });
     const other = identifyWith(fakePs('fake-ps-other', 'ps: some other failure'))(process.pid);

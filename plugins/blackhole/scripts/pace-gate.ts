@@ -10,16 +10,16 @@ import {
   type BaselineInput,
 } from './lib/pace-gate.ts';
 import { resolveRateLimitCachePath } from './lib/rate-limit-cache.ts';
-import { isConfiguredHost, type Host } from './lib/run-context.ts';
+import { HOST_CHOICES_PIPE, isConfiguredHost, type Host } from './lib/run-context.ts';
 import { resolveHost, usageSourceFor, type UsageSource } from './lib/usage-source.ts';
 import { usageHistoryPathFor } from './lib/usage-history.ts';
 
-// Usage: bun run scripts/pace-gate.ts --current <n> --max <n> [--cache <path>] [--host claude|cursor|antigravity] [--config <path>] [--now <epoch s>]
+// Usage: bun run scripts/pace-gate.ts --current <n> --max <n> [--cache <path>] [--host claude|cursor|antigravity|grokbot|generic] [--config <path>] [--now <epoch s>]
 // Reads the host's usage source (usage-source.ts), as usage-budget.ts does: the rate-limit cache on
-// Claude or an unknown host, none on Cursor (verdict unavailable with the reason). The host is
+// Claude, `agy -p /usage` on Antigravity, and explicit unavailable on Cursor, Grok Bot, generic, or unknown. The host is
 // --host, else the one run-context.json beside the config records, else the environment's.
 // Prints the verdict JSON on stdout; exit 0 on any verdict, 2 on bad usage or a malformed config.
-const usage = 'usage: pace-gate.ts --current <n> --max <n> [--cache <path>] [--host claude|cursor|antigravity] [--config <path>] [--now <epoch s>]';
+const usage = `usage: pace-gate.ts --current <n> --max <n> [--cache <path>] [--host ${HOST_CHOICES_PIPE}] [--config <path>] [--now <epoch s>]`;
 const flags = parseFlags(process.argv.slice(2));
 const intFlag = (name: string): number | null => {
   const value = Number(flags[name]);

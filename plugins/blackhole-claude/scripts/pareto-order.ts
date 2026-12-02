@@ -5,8 +5,8 @@ import type { QueueJson } from './lib/campaign-status/types.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { selectBatch, unscoredIn } from './lib/pareto-order.ts';
 
-// Prints the next batch of ready issue numbers as a JSON array, in `queue-dag.md` Step 4-5 order
-// (wave, stored Pareto priority, effort, oldest). Read-only: `queue.json` has a single writer.
+// Prints the next batch of issue numbers as a JSON array, in `queue-dag.md` Step 4-5 order
+// (wave, drain-first, stored Pareto priority, effort, oldest). Read-only: `queue.json` has a single writer.
 
 const USAGE = 'Usage: bun run scripts/pareto-order.ts [--campaign-dir <dir>] [--limit <n>] [--require-scored]';
 const DEFAULT_LIMIT = 4;

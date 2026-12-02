@@ -97,18 +97,44 @@ describe('usageSourceFor', () => {
     });
   });
 
-  test('unknown host still reads a present rate-limit cache: an unsure detection never discards it', () => {
+  test('unknown host does not read a present Claude rate-limit cache and returns unavailable', () => {
     withTempDir('usage-source', (dir) => {
-      const reading = usageSourceFor('unknown', cfg(writeCache(dir, both)), { historyPath: null }).read(NOW);
-      expect(reading).toMatchObject({ source: 'rate-limit-cache', windows: ['five_hour', 'seven_day'], reason: null });
+      const config = cfg(writeCache(dir, both));
+      const source = usageSourceFor('unknown', config, { historyPath: null });
+      expect(source.cachePath).toBeNull();
+      const reading = source.read(NOW);
+      expect(reading).toMatchObject({ source: 'none', limits: null, windows: [] });
+      expect(reading.reason).toContain('unknown');
+      expect(reading.reason).toContain('Claude cache');
+      expect(workersAllowed(reading.limits, NOW, resolveUsageBudget(config), 4).verdict).toBe('unavailable');
     });
   });
 
-  test('unknown host with no cache is unavailable, and the reason names the unknown host', () => {
+  test('unknown host with no cache returns unavailable and never falls back to rate-limit cache', () => {
     withTempDir('usage-source', (dir) => {
       const reading = usageSourceFor('unknown', cfg(path.join(dir, 'missing.json')), { historyPath: null }).read(NOW);
-      expect(reading.limits).toBeNull();
-      expect(reading.reason).toMatch(/^host unknown: no rate-limit cache at /);
+      expect(reading).toMatchObject({ source: 'none', limits: null, windows: [] });
+      expect(reading.reason).toMatch(/^host unknown:/);
+    });
+  });
+
+  test('grokbot and generic do not read Claude cache, return unavailable with parallelMax, and accept explicit usageFile', () => {
+    withTempDir('usage-source', (dir) => {
+      const config = cfg(writeCache(dir, both));
+      for (const host of ['grokbot', 'generic'] as const) {
+        const source = usageSourceFor(host, config, { historyPath: null });
+        expect(source.cachePath).toBeNull();
+        const reading = source.read(NOW);
+        expect(reading).toMatchObject({ source: 'none', limits: null, windows: [] });
+        expect(reading.reason).toContain(host);
+        const verdict = workersAllowed(reading.limits, NOW, resolveUsageBudget(config), 4);
+        expect(verdict.verdict).toBe('unavailable');
+        expect(verdict.workers).toBe(4);
+
+        const usageFile = writeUsageFile(dir, { windows: fileWindows });
+        const fromFile = usageSourceFor(host, config, { usageFile, historyPath: null }).read(NOW);
+        expect(fromFile).toMatchObject({ source: 'usage-file', windows: ['five_hour', 'seven_day'], reason: null });
+      }
     });
   });
 });
@@ -130,6 +156,12 @@ describe('host resolution', () => {
       fs.writeFileSync(path.join(dir, 'run-context.json'), JSON.stringify({ context: { host: { value: 'cursor', source: 'env' } } }));
       expect(readRecordedHost(dir)).toBe('cursor');
       expect(resolveHost(dir, { CLAUDECODE: '1' })).toBe('cursor');
+
+      for (const host of ['grokbot', 'generic'] as const) {
+        fs.writeFileSync(path.join(dir, 'run-context.json'), JSON.stringify({ context: { host: { value: host, source: 'agent' } } }));
+        expect(readRecordedHost(dir)).toBe(host);
+        expect(resolveHost(dir, { CLAUDECODE: '1' })).toBe(host);
+      }
     });
   });
   test('no run-context.json falls back to the environment', () => {
@@ -370,6 +402,23 @@ describe('usageSourceFor antigravity host', () => {
       expect(reading.limits?.five_hour).toEqual({ used_percentage: 40, resets_at: NOW + 2 * HOUR });
       expect(source.report(NOW)).toMatchObject({ source: 'antigravity-cli', provider: 'agy' });
       expect(workersAllowed(reading.limits, NOW, resolveUsageBudget(config), 4).verdict).toBe('GO');
+    });
+  });
+
+  test('read and report at one now probe agy once; a different now probes again', () => {
+    withTempDir('usage-source-agy', (dir) => {
+      let probes = 0;
+      const agyRunner = () => {
+        probes++;
+        return { ok: true, code: 0, stdout: JSON.stringify(payload), stderr: '' };
+      };
+      const source = usageSourceFor('antigravity', cfg(writeCache(dir, both)), { historyPath: null, agyRunner });
+      const reading = source.read(NOW);
+      const report = source.report(NOW);
+      expect(probes).toBe(1);
+      expect(reading.limits?.seven_day?.used_percentage).toBe(report.windows.find((w) => w.name === 'seven_day')?.used_pct);
+      source.report(NOW + 1);
+      expect(probes).toBe(2);
     });
   });
 

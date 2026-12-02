@@ -362,3 +362,18 @@ describe('doc-curate lib (planArchive & applyArchive)', () => {
     expect(readFile(repo, 'documentation/INDEX.md')).toBe(indexContent);
   });
 });
+
+describe('doc-curate with a consumer archive segment', () => {
+  test('archives into the contract segment and treats it as excluded afterwards', () => {
+    const repo = makeRepo();
+    const now = new Date('2026-12-01T00:00:00Z');
+    write(repo, 'documentation/schema/doc-contract.json', JSON.stringify({ schema_version: 1, archive: { segment: '_old', legacy_prefixes: [] } }));
+    write(repo, 'documentation/notes/stale.md', makeDoc({ type: 'reference', status: 'deprecated', last_updated: daysAgoIso(now, DOC_HEALTH_THRESHOLDS.deprecationWindowDays + 5) }));
+    write(repo, 'documentation/_old/already.md', makeDoc({ type: 'reference', status: 'deprecated', last_updated: '2020-01-01' }));
+    const plan = planArchive(repo, now);
+    expect(plan.archivable.map((a) => a.to)).toEqual(['documentation/_old/notes/stale.md']);
+    applyArchive(repo, plan, now);
+    expect(exists(repo, 'documentation/_old/notes/stale.md')).toBe(true);
+    expect(exists(repo, 'documentation/_archive/notes/stale.md')).toBe(false);
+  });
+});

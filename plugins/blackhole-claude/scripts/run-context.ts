@@ -6,18 +6,21 @@ import { readJsonFile } from './lib/fs.ts';
 import { resolveUsageBudget } from './lib/usage-budget.ts';
 import { usageSourceFor, type UsageReading } from './lib/usage-source.ts';
 import { checkForgeAuthSync } from './lib/forge-doctor.ts';
+import { resolveForgeForRepo } from './lib/forge-detection.ts';
 import { retiredSleepModeWarning } from './lib/campaign-status/pending-decisions.ts';
 import { pluginVersionWarning, readPluginVersion, readPluginVersionCheck } from './lib/plugin-drift.ts';
 import { mercureCompanion, mercureDriftWarning, readInstalledMercure } from './lib/mercure-drift.ts';
 import { projectIdentity } from './project-identity.ts';
 import { keepAwakeStatus, systemHoldDeps } from './lib/campaign-status/keep-awake.ts';
 import { USAGE_HISTORY_FILE } from './lib/usage-history.ts';
+import { probeStackApi } from './lib/native-stack.ts';
 import {
   AGENT_TOOLS,
   detectRunContext,
   routeRunContext,
   type AgentTool,
   CONFIGURED_HOSTS,
+  HOST_CHOICES_PIPE,
   type ConfiguredHost,
   type Host,
   type Surface,
@@ -28,7 +31,7 @@ import {
 // campaign is missing a capability it cannot start without, so bootstrap can refuse by exit code.
 
 const USAGE =
-  'Usage: bun run scripts/run-context.ts --tools <comma list> [--host claude|cursor|antigravity] ' +
+  `Usage: bun run scripts/run-context.ts --tools <comma list> [--host ${HOST_CHOICES_PIPE}] ` +
   '[--surface local|cloud|project-thread|headless] [--persistent-disk yes|no] [--campaign-dir <dir>] [--no-write]\n' +
   `  tools: ${AGENT_TOOLS.join(', ')}`;
 const HOSTS = Object.keys(CONFIGURED_HOSTS) as ConfiguredHost[];
@@ -95,14 +98,24 @@ const main = () => {
   const disk = flags['persistent-disk'];
   if (disk !== undefined && disk !== 'yes' && disk !== 'no') fail('invalid --persistent-disk (yes|no)');
 
-  const context = detectRunContext(process.env, { ghAuthenticated: checkForgeAuthSync('github').channel === 'gh' }, tools, {
+  const ghAuthenticated = checkForgeAuthSync('github').channel === 'gh';
+  // Campaign state belongs to the project the command runs in (working directory).
+  const campaignDir = path.resolve(typeof flags['campaign-dir'] === 'string' ? flags['campaign-dir'] : '.blackhole');
+  const config = readConfig(path.join(campaignDir, 'config.json'));
+  const resolvedForge = resolveForgeForRepo(
+    process.cwd(),
+    typeof config.config.forge === 'string' ? config.config.forge : undefined,
+  );
+  const stackApi = probeStackApi({
+    repo: typeof config.config.repo === 'string' ? config.config.repo : null,
+    forge: resolvedForge.ok ? resolvedForge.forge : null,
+    forgeChannel: ghAuthenticated ? 'gh' : process.env.GH_TOKEN || process.env.GITHUB_TOKEN ? 'rest' : null,
+  });
+  const context = detectRunContext(process.env, { ghAuthenticated, stackApi: stackApi.status }, tools, {
     host,
     surface,
     persistentDisk: disk === undefined ? undefined : disk === 'yes',
   });
-  // Campaign state belongs to the project the command runs in (working directory).
-  const campaignDir = path.resolve(typeof flags['campaign-dir'] === 'string' ? flags['campaign-dir'] : '.blackhole');
-  const config = readConfig(path.join(campaignDir, 'config.json'));
   const budget = usageBudgetEnabled(config);
   const route = routeRunContext(context, { usageBudgetEnabled: budget.enabled });
   const usage = detectUsage(context.host.value, config.config, path.join(campaignDir, USAGE_HISTORY_FILE));
@@ -121,7 +134,7 @@ const main = () => {
     fs.mkdirSync(campaignDir, { recursive: true });
     const target = path.join(campaignDir, 'run-context.json');
     const tmp = `${target}.tmp`;
-    const record = { refreshed_at: new Date().toISOString(), context, route, usage, keep_awake: keepAwake, plugin: { running: pluginCheck.running, newest: pluginCheck.newest, behind: pluginCheck.behind }, companions: { mercure } };
+    const record = { refreshed_at: new Date().toISOString(), context, route, usage, stack_api: stackApi, keep_awake: keepAwake, plugin: { running: pluginCheck.running, newest: pluginCheck.newest, behind: pluginCheck.behind }, companions: { mercure } };
     fs.writeFileSync(tmp, `${JSON.stringify(record, null, 2)}\n`);
     fs.renameSync(tmp, target);
   }
@@ -136,6 +149,8 @@ const main = () => {
       ? `  usage ${usage.source} (${usage.windows.join(', ')})`
       : `  usage unavailable: ${usage.reason ?? 'no current window'}`,
   );
+  console.log(`  stack-api ${stackApi.status}${stackApi.reason ? ` (${stackApi.reason})` : ''}`);
+  if (stackApi.status === 'unknown') console.log('  warn: stack API state unknown, native stacks stay off and base-branch stacking applies');
   if (keepAwake.held) console.log(`  keep-awake: held by ${keepAwake.tool} (pid ${keepAwake.pid})`);
   if (retiredSleepMode) console.log(`  warn: ${retiredSleepMode}`);
   if (budget.unreadable) console.log('  warn: config.json unreadable, usage_budget treated as disabled');

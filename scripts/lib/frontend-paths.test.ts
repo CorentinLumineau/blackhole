@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import { DETECT_FRONTEND_SCRIPT, isFrontendPath, loadFrontendPathSet, parseFrontendPathSet } from './frontend-paths.ts';
 
 describe('frontend path set (derived from scripts/detect-frontend.sh)', () => {
@@ -26,7 +28,7 @@ describe('frontend path set (derived from scripts/detect-frontend.sh)', () => {
   });
 
   test('a script that no longer yields every keyword group fails loudly', () => {
-    const tmp = `${process.env.TMPDIR ?? '/tmp'}/fp-${process.pid}.sh`;
+    const tmp = path.join(os.tmpdir(), `fp-${process.pid}.sh`);
     fs.writeFileSync(tmp, '#!/usr/bin/env bash\necho frontend=no\n');
     try {
       expect(() => loadFrontendPathSet(tmp)).toThrow('could not read every keyword group');

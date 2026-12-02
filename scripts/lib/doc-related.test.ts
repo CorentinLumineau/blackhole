@@ -143,3 +143,17 @@ describe('findRelatedDocs', () => {
     });
   });
 });
+
+describe('findRelatedDocs archive rule from the repo contract', () => {
+  test('a consumer contract segment drops that segment from the corpus and keeps _archive', () => {
+    withTempDir('doc-related-contract', (repo) => {
+      writeDoc(repo, 'plans/_old/gone-planner-widget.md', 'planner widget docs');
+      writeDoc(repo, 'plans/_archive/kept-planner-widget.md', 'planner widget docs');
+      const contract = path.join(repo, 'documentation', 'schema', 'doc-contract.json');
+      fs.mkdirSync(path.dirname(contract), { recursive: true });
+      fs.writeFileSync(contract, JSON.stringify({ schema_version: 1, archive: { segment: '_old', legacy_prefixes: [] } }));
+      const paths = findRelatedDocs({ repoRoot: repo, title: 'planner widget docs', issue: 1 }).related.map((r) => r.path);
+      expect(paths).toEqual(['documentation/plans/_archive/kept-planner-widget.md']);
+    });
+  });
+});

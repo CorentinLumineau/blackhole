@@ -4,7 +4,7 @@
 |---------|-----|-------------|
 | Scope | acme/widgets · milestone **v2.0** · 2 ready / 3 blocked / 6 in flight · 9 open issues / 6 open PRs | The campaign works only these issues; anything outside the filter is left alone. |
 | Order | bugs first, then Pareto priority · stacking on | Bugs land before features; a PR that overlaps another stacks on it instead of waiting. |
-| Roadmap | #110 unscored · #111 unscored · 0 re-scored this run | Workers take ready issues in this order: dependency wave, owner pins, priority, effort, oldest. Stale scores are redone first. |
+| Roadmap | #105 unscored · #106 unscored · #113 unscored · #110 unscored · #111 unscored · 0 re-scored this run | Workers take open PRs that still need work before new ready issues: wave, drain, pins, priority, effort, oldest. |
 | Merge | leave-open · you merge | Every PR is driven to LGTM and left open for you to review and merge. |
 | Pacing | usage_budget enabled · 5h 85/90% · weekly 78/80% · windows all · max 3 workers · pace gate max age 600 s · reading source rate-limit-cache, 0 s old · no catchup preset | Spawns stop at 5h 85%, the campaign at weekly 80%; a reading older than 600 s is not trusted. |
 | CI capacity | ci_capacity absent | The worker count follows the token budget alone: the CI runner queue is not read. |

@@ -282,6 +282,9 @@ describe('validateWorker implementer', () => {
     expectValid('implementer', 'implementer-blocked-environmental-blocker.json'));
   test('valid blocked with environmental_blocker no blocked_step', () =>
     expectValid('implementer', 'implementer-blocked-environmental-blocker-no-step.json'));
+  test('valid blocked with dispatch_refused escalation_trigger', () => {
+    expect(validateWorker('implementer', { status: 'blocked', escalation_trigger: 'dispatch_refused' })).toEqual([]);
+  });
   test('invalid environmental_blocker blocked_step type confusion', () =>
     expectInvalid('implementer', 'implementer-blocked-environmental-blocker-bad-step-type.json'));
   test('invalid missing evidence on complete', () =>

@@ -2,10 +2,9 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { collectStatusReport, readCatchup, readingFromUsageReport } from './campaign-status.ts';
+import { collectStatusReport } from './campaign-status.ts';
 import { NOT_PROBED } from './lib/campaign-status/budget.ts';
 import { fakeForge, prRow } from './lib/campaign-status/forge-fake.ts';
-import type { UsageReport, UsageSource } from './lib/usage-source.ts';
 
 const FIXTURES = path.resolve(import.meta.dir, '../fixtures/campaign-status');
 const GENERATED_AT = '2026-12-02T11:00:00.000Z';
@@ -64,89 +63,5 @@ describe('collectStatusReport summaryOnly (#1771)', () => {
     expect(adapter.calls).toContain('prView:203');
     expect(adapter.calls).toContain('prChecks:203');
     expect(adapter.calls.some((c) => c.startsWith('prList:all'))).toBe(true);
-  });
-});
-
-describe('readCatchup single usage probe & readingFromUsageReport (#1771)', () => {
-  const NOW = 1796209000;
-
-  test('readCatchup calls source.report once and source.read zero times, sharing one reading', () => {
-    let reportCalls = 0;
-    let readCalls = 0;
-    const sampleReport: UsageReport = {
-      plan: 'unknown',
-      windows: [
-        { name: 'five_hour', used_pct: 12.34, resets_at: NOW + 7200 },
-        { name: 'seven_day', used_pct: 55.5, resets_at: NOW + 4 * 24 * 3600 },
-      ],
-      extra_usage: null,
-      source: 'antigravity-cli',
-      provider: 'agy',
-      read_at: NOW,
-      reason: null,
-    };
-    const fakeSource: UsageSource = {
-      name: 'antigravity-cli',
-      cachePath: null,
-      report: () => {
-        reportCalls++;
-        return sampleReport;
-      },
-      read: () => {
-        readCalls++;
-        throw new Error('readCatchup must not call source.read()');
-      },
-    };
-
-    const res = readCatchup(
-      { catchup: { lane: 'antigravity' } },
-      'antigravity',
-      { floorPct: null, noSpawnAt: null, stopWorkersAt: null, lane: null, usageFile: null },
-      NOW,
-      '/tmp/nonexistent-history.jsonl',
-      fakeSource,
-    );
-
-    expect(reportCalls).toBe(1);
-    expect(readCalls).toBe(0);
-    expect(res.pacing?.used_pct).toBe(55.5);
-    expect(res.budget?.five_hour_pct).toBe(12.34);
-    expect(res.budget?.weekly_pct).toBe(55.5);
-  });
-
-  test('readingFromUsageReport mirrors usageSourceFor window restriction and empty states', () => {
-    const none = readingFromUsageReport(
-      { plan: 'unknown', windows: [], extra_usage: null, source: 'none', provider: 'none', read_at: null, reason: 'unavailable' },
-      'antigravity-cli',
-      {},
-    );
-    expect(none).toEqual({ source: 'antigravity-cli', limits: null, windows: [], reason: 'unavailable' });
-
-    const empty = readingFromUsageReport(
-      { plan: 'unknown', windows: [], extra_usage: null, source: 'antigravity-cli', provider: 'agy', read_at: NOW, reason: null },
-      'antigravity-cli',
-      {},
-    );
-    expect(empty).toEqual({ source: 'antigravity-cli', limits: null, windows: [], reason: 'no plan limits' });
-
-    const filtered = readingFromUsageReport(
-      {
-        plan: 'unknown',
-        windows: [
-          { name: 'five_hour', used_pct: 10, resets_at: NOW + 3600 },
-          { name: 'seven_day', used_pct: 50, resets_at: NOW + 86400 },
-        ],
-        extra_usage: null,
-        source: 'antigravity-cli',
-        provider: 'agy',
-        read_at: NOW,
-        reason: null,
-      },
-      'antigravity-cli',
-      { usage_budget: { windows: ['seven_day'] } },
-    );
-    expect(filtered.windows).toEqual(['seven_day']);
-    expect(filtered.limits).toEqual({ seven_day: { used_percentage: 50, resets_at: NOW + 86400 } });
-    expect(filtered.reason).toBeNull();
   });
 });
