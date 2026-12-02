@@ -5,6 +5,7 @@ import { readJsonFile } from './lib/fs.ts';
 import {
   evaluatePaceGate,
   readBaseline,
+  resolveBaselinePath,
   resolvePaceGateThresholds,
   rollBaseline,
   type BaselineInput,
@@ -14,12 +15,15 @@ import { HOST_CHOICES_PIPE, isConfiguredHost, type Host } from './lib/run-contex
 import { resolveHost, usageSourceFor, type UsageSource } from './lib/usage-source.ts';
 import { usageHistoryPathFor } from './lib/usage-history.ts';
 
-// Usage: bun run scripts/pace-gate.ts --current <n> --max <n> [--cache <path>] [--host claude|cursor|antigravity|grokbot|generic] [--config <path>] [--now <epoch s>]
+// Usage: bun run scripts/pace-gate.ts --current <n> --max <n> [--cache <path>] [--host claude|cursor|antigravity|grokbot|generic] [--config <path>] [--now <epoch s>] [--burn-asap]
 // Reads the host's usage source (usage-source.ts), as usage-budget.ts does: the rate-limit cache on
 // Claude, `agy -p /usage` on Antigravity, and explicit unavailable on Cursor, Grok Bot, generic, or unknown. The host is
 // --host, else the one run-context.json beside the config records, else the environment's.
+// --burn-asap (catchup) skips the per-day and per-session compartments when usage_budget.weekly.target_at_reset
+// is null: that run spends the weekly allowance to the stop_pct line on purpose. The window stop still applies.
+// The compartment baseline sits beside the config on cursor/antigravity, beside the cache otherwise.
 // Prints the verdict JSON on stdout; exit 0 on any verdict, 2 on bad usage or a malformed config.
-const usage = `usage: pace-gate.ts --current <n> --max <n> [--cache <path>] [--host ${HOST_CHOICES_PIPE}] [--config <path>] [--now <epoch s>]`;
+const usage = `usage: pace-gate.ts --current <n> --max <n> [--cache <path>] [--host ${HOST_CHOICES_PIPE}] [--config <path>] [--now <epoch s>] [--burn-asap]`;
 const flags = parseFlags(process.argv.slice(2));
 const intFlag = (name: string): number | null => {
   const value = Number(flags[name]);
@@ -40,13 +44,14 @@ let thresholds;
 let source: UsageSource;
 let cachePath = typeof flags.cache === 'string' ? flags.cache : '';
 let baselinePath = '';
+let burnAsap = false;
 try {
   const config = fs.existsSync(configPath) ? (readJsonFile(configPath, configPath) as Record<string, unknown>) : {};
   thresholds = resolvePaceGateThresholds(config);
-  const pace = ((config.resource_policy ?? {}) as { pace?: { baseline_path?: unknown } }).pace;
+  burnAsap = flags['burn-asap'] === true && (((config.usage_budget ?? {}) as { weekly?: { target_at_reset?: unknown } }).weekly?.target_at_reset ?? null) === null;
   if (!cachePath) cachePath = resolveRateLimitCachePath(config);
   source = usageSourceFor(host, config, { cachePath, historyPath: usageHistoryPathFor(configPath) });
-  baselinePath = typeof pace?.baseline_path === 'string' ? pace.baseline_path : path.join(path.dirname(cachePath), 'pace-baseline.json');
+  baselinePath = resolveBaselinePath(host, config, cachePath, configPath);
 } catch (error) {
   console.error(`pace-gate: ${error instanceof Error ? error.message : String(error)}`);
   process.exit(2);
@@ -56,7 +61,7 @@ const { limits, reason } = source.read(now);
 // The run that records a day's or session's baseline has nothing to compare against yet; a missing
 // or corrupt baseline file is replaced and that run reports the compartments unavailable with why.
 let compartments: BaselineInput | undefined;
-if (limits?.seven_day) {
+if (limits?.seven_day && !burnAsap) {
   const stored = readBaseline(baselinePath);
   const rolled = rollBaseline({ ...limits, seven_day: limits.seven_day }, stored.baseline, now);
   try {
@@ -67,9 +72,10 @@ if (limits?.seven_day) {
   } catch (error) {
     compartments = { baseline: null, reason: `cannot write pace baseline at ${baselinePath}: ${error instanceof Error ? error.message : String(error)}` };
   }
-} else if (limits) {
+} else if (limits && !burnAsap) {
   compartments = { baseline: null, reason: 'no seven_day window in the cache' };
 }
 const verdict = evaluatePaceGate(limits, current, max, now, thresholds, reason ? `unavailable: ${reason}` : undefined, compartments);
+if (burnAsap && limits) verdict.reasons.push('compartments skipped: burn-ASAP catchup');
 if (verdict.verdict === 'unavailable') console.error(`pace-gate: ${verdict.reasons[0]}`);
 console.log(JSON.stringify(verdict));

@@ -1,5 +1,7 @@
 import * as fs from 'fs';
+import * as path from 'path';
 import type { RateLimits, RateWindow } from './rate-limit-cache.ts';
+import type { Host } from './run-context.ts';
 
 // Usage-pace gate the orchestrator runs beside resource-gate.ts before each spawn round
 // (orchestrator-runtime.md § Background worker barrier). Input is Claude Code's statusline
@@ -21,6 +23,8 @@ export type PaceGateVerdict = {
   verdict: 'STOP-NEW' | 'THROTTLE' | 'HOLD' | 'SCALE-UP' | 'unavailable';
   concurrency: number;
   reasons: string[];
+  /** Epoch seconds at which every cause of a STOP-NEW has cleared; null for every other verdict. */
+  wake_at: number | null;
 };
 
 export const DEFAULT_PACE_GATE: PaceGateThresholds = {
@@ -108,25 +112,44 @@ export const rollBaseline = (limits: WeeklyLimits, stored: Baseline | null, now:
   return { seven_day_resets_at: sameWeek ? stored.seven_day_resets_at : week.resets_at, day, session };
 };
 
-/** One reason per compartment whose spend since its baseline has reached its share of the weekly
- * allowance left when it began; a baseline that does not match the current windows checks nothing. */
-export const compartmentBreaches = (limits: RateLimits, baseline: Baseline, now: number): string[] => {
+export type CompartmentBreach = { reason: string; wakeAt: number };
+
+/** One breach per compartment whose spend since its baseline has reached its share of the weekly
+ * allowance left when it began, with the time its compartment ends; a baseline that does not match
+ * the current windows checks nothing. */
+export const compartmentBreachDetails = (limits: RateLimits, baseline: Baseline, now: number): CompartmentBreach[] => {
   const week = limits.seven_day;
   if (!week || !sameWindow(baseline.seven_day_resets_at, week.resets_at)) return [];
-  const out: string[] = [];
+  const out: CompartmentBreach[] = [];
   const dayShare = (100 - baseline.day.seven_day_used) / (7 - baseline.day.index);
   const daySpent = week.used_percentage - baseline.day.seven_day_used;
   if (baseline.day.index === dayIndex(week, now) && daySpent >= dayShare) {
-    out.push(`day spent ${daySpent.toFixed(1)}% of its ${dayShare.toFixed(1)}% share`);
+    const weekStart = week.resets_at - WINDOW_SECONDS.seven_day;
+    out.push({ reason: `day spent ${daySpent.toFixed(1)}% of its ${dayShare.toFixed(1)}% share`, wakeAt: weekStart + (baseline.day.index + 1) * DAY_SECONDS });
   }
   const five = limits.five_hour;
   if (five && sameWindow(baseline.session.resets_at, five.resets_at)) {
     const sessions = (week.resets_at - (five.resets_at - WINDOW_SECONDS.five_hour)) / WINDOW_SECONDS.five_hour;
     const sessionShare = (100 - baseline.session.seven_day_used) / Math.max(1, sessions);
     const sessionSpent = week.used_percentage - baseline.session.seven_day_used;
-    if (sessionSpent >= sessionShare) out.push(`session spent ${sessionSpent.toFixed(1)}% of its ${sessionShare.toFixed(1)}% share`);
+    if (sessionSpent >= sessionShare) {
+      out.push({ reason: `session spent ${sessionSpent.toFixed(1)}% of its ${sessionShare.toFixed(1)}% share`, wakeAt: five.resets_at });
+    }
   }
   return out;
+};
+
+export const compartmentBreaches = (limits: RateLimits, baseline: Baseline, now: number): string[] =>
+  compartmentBreachDetails(limits, baseline, now).map((b) => b.reason);
+
+/** Where the compartment baseline lives: an explicit `resource_policy.pace.baseline_path`, else
+ * beside the Claude rate-limit cache on Claude/unknown hosts, else beside the campaign config on
+ * every other host (Cursor, Antigravity, Grok Bot, generic), whose usage never touches the Claude cache directory. */
+export const resolveBaselinePath = (host: Host, config: Record<string, unknown>, cachePath: string, configPath: string): string => {
+  const pace = ((config.resource_policy ?? {}) as { pace?: { baseline_path?: unknown } }).pace;
+  if (typeof pace?.baseline_path === 'string') return pace.baseline_path;
+  const dir = host === 'claude' || host === 'unknown' ? path.dirname(cachePath) : path.dirname(configPath);
+  return path.join(dir, 'pace-baseline.json');
 };
 
 export const resolvePaceGateThresholds = (config: Record<string, unknown>): PaceGateThresholds => {
@@ -150,9 +173,9 @@ export const evaluatePaceGate = (
   unavailableReason = 'rate limits unavailable — pace gate not applied',
   compartments?: BaselineInput,
 ): PaceGateVerdict => {
-  if (limits === null) return { verdict: 'unavailable', concurrency: current, reasons: [unavailableReason] };
+  if (limits === null) return { verdict: 'unavailable', concurrency: current, reasons: [unavailableReason], wake_at: null };
   const notes: string[] = [];
-  const stop: string[] = [];
+  const stop: CompartmentBreach[] = [];
   const throttle: string[] = [];
   for (const name of Object.keys(WINDOW_SECONDS) as WindowName[]) {
     const w = limits[name];
@@ -160,23 +183,26 @@ export const evaluatePaceGate = (
       notes.push(`${name} absent`);
       continue;
     }
-    if (w.used_percentage >= t.stopPct) stop.push(`${name} ${w.used_percentage}% >= ${t.stopPct}%`);
+    if (w.used_percentage >= t.stopPct) stop.push({ reason: `${name} ${w.used_percentage}% >= ${t.stopPct}%`, wakeAt: w.resets_at });
   }
   const weekly = limits.seven_day ? windowPace(limits.seven_day, WINDOW_SECONDS.seven_day, now) : null;
   if (weekly !== null && weekly > t.throttleRatio) throttle.push(`seven_day pace ${weekly.toFixed(2)} > ${t.throttleRatio}`);
   const fiveHour = limits.five_hour?.used_percentage;
   if (fiveHour !== undefined && fiveHour >= t.throttlePct) throttle.push(`five_hour ${fiveHour}% >= ${t.throttlePct}%`);
-  if (compartments?.baseline) stop.push(...compartmentBreaches(limits, compartments.baseline, now));
+  if (compartments?.baseline) stop.push(...compartmentBreachDetails(limits, compartments.baseline, now));
   else if (compartments) notes.push(`compartments unavailable: ${compartments.reason ?? 'no baseline'}`);
-  if (stop.length) return { verdict: 'STOP-NEW', concurrency: 0, reasons: [...stop, ...throttle, ...notes] };
-  if (throttle.length) return { verdict: 'THROTTLE', concurrency: Math.min(1, current), reasons: [...throttle, ...notes] };
+  if (stop.length) {
+    return { verdict: 'STOP-NEW', concurrency: 0, reasons: [...stop.map((b) => b.reason), ...throttle, ...notes], wake_at: Math.max(...stop.map((b) => b.wakeAt)) };
+  }
+  if (throttle.length) return { verdict: 'THROTTLE', concurrency: Math.min(1, current), reasons: [...throttle, ...notes], wake_at: null };
   const baselineMissing = compartments !== undefined && compartments.baseline === null;
   if (!baselineMissing && weekly !== null && weekly < t.scaleUpRatio && (fiveHour ?? 0) < t.throttlePct) {
     return {
       verdict: 'SCALE-UP',
       concurrency: Math.min(current + 1, max),
       reasons: [`seven_day pace ${weekly.toFixed(2)} < ${t.scaleUpRatio}`, ...notes],
+      wake_at: null,
     };
   }
-  return { verdict: 'HOLD', concurrency: current, reasons: notes };
+  return { verdict: 'HOLD', concurrency: current, reasons: notes, wake_at: null };
 };

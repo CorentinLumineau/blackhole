@@ -51,7 +51,7 @@ const QUEUE_ENTITY_KEY = 'issues';
 const LEDGER_ENTITY_KEY = 'findings';
 
 const LEDGER_MIGRATE_REMEDY =
-  'Legacy values are rewritten by scripts/migrate-ledger-schema.ts in the blackhole plugin (this repo\'s ledger only)';
+  'Legacy values are rewritten by scripts/migrate-ledger-schema.ts in the blackhole plugin (pass --ledger <abs path> for consumer ledgers)';
 
 // The remedy for a queue written before the enums were enforced: legacy values (`done`,
 // `in-review`, `excluded`, phase `loop`) have a documented mapping in `scripts/queue-migrate.ts`.

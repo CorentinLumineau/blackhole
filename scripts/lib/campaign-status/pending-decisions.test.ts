@@ -166,7 +166,7 @@ describe('campaign-record park / decide / resolve', () => {
       'Resolved PD-1 → Approve. Unblock #12, #14 (1 still pending)',
     );
     expect(pending(dir).map((d: PendingDecision) => d.id)).toEqual(['PD-2']);
-    expect(readDecisions(dir)).toEqual([{ date: '2026-11-17', text: 'Approve the plan for #12? → Approve', refs: [12, 14] }]);
+    expect(readDecisions(dir)).toEqual([{ date: '2026-11-17', text: 'Approve the plan for #12? → Approve', id: 'PD-1', answer: 'Approve', refs: [12, 14] }]);
 
     runRecord(['resolve', '--id', 'PD-2', '--answer', 'No', ...flags], NOW);
     expect(pending(dir)).toEqual([]);
