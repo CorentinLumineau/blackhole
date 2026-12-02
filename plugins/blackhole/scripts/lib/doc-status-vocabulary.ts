@@ -22,7 +22,7 @@ const FRONTMATTER = /^(---\r?\n)([\s\S]*?)(\r?\n---)/;
 const STATUS_LINE = /^status:[ \t]*(.*?)[ \t]*$/m;
 const OUTCOME_LINE = /^outcome:/m;
 
-const unquote = (raw: string): string => raw.replace(/^"(.*)"$/, '$1').replace(/^'(.*)'$/, '$1');
+export const unquote = (raw: string): string => raw.replace(/^"(.*)"$/, '$1').replace(/^'(.*)'$/, '$1');
 
 const rewrite = (content: string, status: string, outcome: string | undefined): string => {
   const m = FRONTMATTER.exec(content);
@@ -57,11 +57,15 @@ export const isAdrPath = (relPath: string): boolean => /(^|\/)decisions\/ADR-[^/
 
 // Detail string for the doc-health advisory, or undefined when every doc is in the enum.
 // ADRs use their own enum (adr-status.check.ts) and `template` is exempt.
+// Per-doc predicate: a non-empty status outside the lifecycle enum that is not exempt (`template`).
+export const isNonEnumStatus = (status: string): boolean =>
+  status !== '' && !(LIFECYCLE_STATUSES as readonly string[]).includes(status) && !EXEMPT_STATUSES.includes(status);
+
 export const nonEnumStatusDetail = (docs: { relPath: string; fm: Record<string, string | undefined> }[]): string | undefined => {
   const bad = docs
     .filter((d) => !isAdrPath(d.relPath))
     .map((d) => ({ relPath: d.relPath, status: unquote(d.fm.status ?? '') }))
-    .filter((d) => d.status !== '' && !(LIFECYCLE_STATUSES as readonly string[]).includes(d.status) && !EXEMPT_STATUSES.includes(d.status))
+    .filter((d) => isNonEnumStatus(d.status))
     .map((d) => `${d.relPath} (${d.status})`);
   return bad.length ? `status outside current|deprecated|archived (see doc-governance.md § Status Vocabulary and Transitions): ${bad.join(', ')}` : undefined;
 };
