@@ -3,6 +3,7 @@ import { claimIssue, latestClosingPrActivity, releaseIssue, type ClaimOps } from
 import {
   clearPhase as clearTargetPhase,
   setPhase as setTargetPhase,
+  requireLabels,
   upsertStateCommentWithOps,
   type ClearPhaseResult,
   type LifecyclePhase,
@@ -369,7 +370,7 @@ export class GitLabForgeAdapter implements ForgeAdapter {
           const row = glabApiJson<GlabIssueRow>(`projects/${encodeURIComponent(this.repo)}/issues/${target.number}`);
           return mapIssue(row).labels.map((l) => l.name);
         }
-        return (await this.prView(target.number)).labels ?? [];
+        return requireLabels((await this.prView(target.number)).labels, target);
       },
       ensureLabel: async (label, spec) => this.ensurePhaseLabel(label, spec),
       labelAdd: (target, label) => this.labelAdd(target, [label]),

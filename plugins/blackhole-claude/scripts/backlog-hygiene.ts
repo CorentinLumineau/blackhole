@@ -299,6 +299,7 @@ export async function runHygiene(campaignDir: string, opts: RunOptions = {}): Pr
     prs: [...prs, ...closedPrsList],
     releasedIssues: releasedSet,
     peerClaims: ctx.peers,
+    queue: ctx.queue,
   });
   const phaseCleanup = await executeStrayPhaseCleanup(ctx.adapter, strayPhaseCandidates, { dryRun });
   for (const c of phaseCleanup.cleared) {

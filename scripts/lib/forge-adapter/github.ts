@@ -20,6 +20,7 @@ import { claimIssue, latestClosingPrActivity, releaseIssue, type ClaimOps } from
 import {
   clearPhase as clearTargetPhase,
   setPhase as setTargetPhase,
+  requireLabels,
   upsertStateCommentWithOps,
   type ClearPhaseResult,
   type LifecyclePhase,
@@ -188,7 +189,7 @@ export class GitHubForgeAdapter implements ForgeAdapter {
       readLabels: async (target) =>
         target.type === 'issue'
           ? mapRestIssue(viewIssue(this.repo, target.number)).labels.map((l) => l.name)
-          : viewPr(this.repo, target.number).labels ?? [],
+          : requireLabels(viewPr(this.repo, target.number).labels, target),
       ensureLabel: async (label, spec) => this.ensurePhaseLabel(label, spec),
       labelAdd: (target, label) => this.labelAdd(target, [label]),
       labelRemove: (target, label) => this.labelRemove(target, [label]),

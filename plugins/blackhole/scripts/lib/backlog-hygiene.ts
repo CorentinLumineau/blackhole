@@ -664,6 +664,7 @@ export function findStrayPhaseLabels(input: {
   prs: ForgePr[];
   releasedIssues?: ReadonlySet<number>;
   peerClaims?: Record<string, string>;
+  queue?: QueueJson | null;
 }): StrayPhaseCandidate[] {
   const candidates: StrayPhaseCandidate[] = [];
   const seen = new Set<string>();
@@ -683,7 +684,8 @@ export function findStrayPhaseLabels(input: {
     const hasLiveClaim =
       (issue.labels.some((l) => l.name.startsWith(LANE_LABEL_PREFIX)) &&
         !input.releasedIssues?.has(issue.number)) ||
-      Boolean(input.peerClaims?.[String(issue.number)]);
+      Boolean(input.peerClaims?.[String(issue.number)]) ||
+      input.queue?.issues?.[String(issue.number)]?.status === 'in-flight';
     if (!hasLiveClaim) {
       candidates.push({ type: 'issue', number: issue.number, labels: phaseLabels, reason: 'unclaimed' });
     }

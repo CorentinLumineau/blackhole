@@ -514,7 +514,7 @@ after `forge-sync.ts` and before the Pareto re-score (`pareto-score.ts`). Comman
 3. **Category labels**: add one `kind/*` (conventional title prefix) and one `app:*` (`issue_labels.apps`:
    path globs on title+body tokens, whole-word case-insensitive match on title, first match wins;
    never replace existing `kind/*`/`app:*`; absent map skips the app pass; never guess).
-4. **Stray phase labels**: remove stray `phase:*` labels on closed issues/PRs and open issues with no live `in-progress:*` claim (`findStrayPhaseLabels` / `executeStrayPhaseCleanup`).
+4. **Stray phase labels**: remove stray `phase:*` labels on closed issues/PRs and open issues with no live `in-progress:*` claim and no `in-flight` queue entry (`findStrayPhaseLabels` / `executeStrayPhaseCleanup`).
 5. **Report**: `Backlog hygiene: released N, closed N, relabelled N, held N, unresolved N` (restated
    in the launch summary).
 

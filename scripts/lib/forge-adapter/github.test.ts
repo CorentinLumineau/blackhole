@@ -480,6 +480,12 @@ describe('GitHubForgeAdapter (REST)', () => {
       expect(without).not.toHaveProperty('assignees');
     });
 
+    test('setPhase on a PR whose label read returns no labels field rejects and writes nothing', async () => {
+      mockApi(() => ({ stdout: prRow(9) }));
+      await expect(adapter.setPhase({ type: 'pr', number: 9 }, 'plan')).rejects.toThrow('cannot read labels of pr #9');
+      expect(calls.every((c) => c.method === 'GET')).toBe(true);
+    });
+
     test('setPhase adds new phase label before removing old one, clearPhase removes all, and upsertStateComment edits in place', async () => {
       mockApi((method, endpoint) => {
         if (method === 'GET' && endpoint === 'repos/owner/repo/issues/7') {

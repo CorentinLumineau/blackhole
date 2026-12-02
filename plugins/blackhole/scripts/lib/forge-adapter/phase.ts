@@ -1,4 +1,4 @@
-// Mutually exclusive lifecycle `phase:*` labels and wave state comment marker (issue #1778).
+// Mutually exclusive lifecycle `phase:*` labels and wave state comment marker.
 // Mirrors `claim.ts` (`ClaimOps` / `dependencies.ts`): pure transition logic takes a backend's ops.
 
 export type LifecyclePhase = 'handle' | 'plan' | 'implement' | 'review' | 'loop';
@@ -49,6 +49,15 @@ export interface PhaseOps {
   ensureLabel(label: PhaseLabelName, spec: PhaseLabelSpec): Promise<void>;
   labelAdd(target: PhaseTarget, label: PhaseLabelName): Promise<void>;
   labelRemove(target: PhaseTarget, label: string): Promise<void>;
+}
+
+/**
+ * A label read that returned no labels field is a failed read, never an empty list: an empty list
+ * would make `setPhase` write blindly. Backends call this so the caller reports FAILED instead.
+ */
+export function requireLabels(labels: string[] | undefined, target: PhaseTarget): string[] {
+  if (labels === undefined) throw new Error(`cannot read labels of ${target.type} #${target.number}`);
+  return labels;
 }
 
 export type PhaseResult = {

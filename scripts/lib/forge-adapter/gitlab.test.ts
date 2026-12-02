@@ -471,6 +471,20 @@ describe('GitLabForgeAdapter claim and release', () => {
     }
   });
 
+  test('setPhase on a merge request whose view carries no labels rejects and writes nothing', async () => {
+    runGlabJsonSpy = spyOn(glabCli, 'runGlabJson').mockReturnValue({
+      iid: 31,
+      title: 'mr',
+      description: '',
+      source_branch: 'f',
+      state: 'opened',
+    });
+    await expect(new GitLabForgeAdapter('group/project').setPhase({ type: 'pr', number: 31 }, 'plan')).rejects.toThrow(
+      'cannot read labels of pr #31',
+    );
+    expect(textCalls).toEqual([]);
+  });
+
   test('setPhase ensures/swaps phase:* labels and upsertStateComment updates existing note in place', async () => {
     mockGlab((endpoint) => {
       if (endpoint === issueEndpoint) return issue({ labels: ['phase:handle'] });

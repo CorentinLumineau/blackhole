@@ -246,4 +246,4 @@ END TURN
 - Phase 0 dashboard: `SKILL.md`
 - Checkpoint: `checkpoint-protocol.md`
 - Forge sync one-liner: `forge-sync.md` § sync summary (orchestrator logs; coordinator runs full status)
-- Phase label transitions: non-fatal `phase-label.ts` warnings (`phase:*` add/remove/comment errors) are logged as WARN and surfaced on the dashboard without blocking the wave (`forge-sync.md` § Phase labels)
+- Phase label transitions: non-fatal `phase-label.ts` warnings (`phase:*` add/remove/comment errors) are a notes-only WARN (the `phase-label.ts` report line and the dashboard notes; no findings-ledger row and no V-code, since the label converges on the next transition) surfaced on the dashboard without blocking the wave (`forge-sync.md` § Phase labels)
