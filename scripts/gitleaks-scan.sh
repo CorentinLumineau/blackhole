@@ -24,7 +24,7 @@ case "$(uname -s)-$(uname -m)" in
     SHA256=a65b5253807a68ac0cafa4414031fd740aeb55f54fb7e55f386acb52e6a840eb ;;
   Darwin-arm64)
     PLATFORM=darwin_arm64
-    SHA256=d942f3ad147250c9edbaab3fd9e482f98d3b59ba10ae97b8d75647e3ade492c ;;
+    SHA256=d942f3ad147250c9edbaab3fed9e482f98d3b59ba10ae97b8d75647e3ade492c ;;
   *) echo "unsupported platform: $(uname -s)-$(uname -m)" >&2; exit 2 ;;
 esac
 ARCHIVE="gitleaks_${VERSION}_${PLATFORM}.tar.gz"
