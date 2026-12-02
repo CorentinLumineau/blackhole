@@ -14,6 +14,7 @@ type Script = {
   heads?: string[];
   user?: { login: string; type: string };
   del?: number;
+  delSeq?: number[];
   post?: number;
   events?: unknown[];
   commitDate?: string;
@@ -30,7 +31,7 @@ function fake(script: Script = {}) {
     script.throwOn?.(call);
     if (method === 'GET' && path === 'user') return { status: 200, body: script.user ?? { login: 'the-owner', type: 'User' } };
     if (method === 'GET' && /^repos\/o\/r\/pulls\/7$/.test(path)) return { status: 200, body: { head: { sha: heads.length > 1 ? heads.shift() : heads[0] } } };
-    if (method === 'DELETE') return { status: script.del ?? 204, body: null };
+    if (method === 'DELETE') return { status: script.delSeq?.shift() ?? script.del ?? 204, body: null };
     if (method === 'POST' && path.endsWith('/labels')) return { status: script.post ?? 200, body: [] };
     if (method === 'GET' && path.includes('/events')) {
       const events = script.events ?? [
@@ -135,6 +136,16 @@ describe('runOwnerApproval', () => {
     const m = f.mutations().map((c) => `${c.method} ${c.path}`);
     expect(m[m.length - 1]).toBe('DELETE repos/o/r/issues/7/labels/owner-approved');
     expect(m.some((x) => x.endsWith('/comments'))).toBe(false);
+  });
+
+  test('a failure after the label POST removes the label and reports a failed removal', () => {
+    const stale = fake({ commitDate: '2026-11-13T10:30:00Z' });
+    expect(() => run(stale)).toThrow(/not newer.*label removed/);
+    expect(stale.mutations().at(-1)).toEqual({ method: 'DELETE', path: 'repos/o/r/issues/7/labels/owner-approved' });
+    const stuck = fake({ commitDate: '2026-11-13T10:30:00Z', delSeq: [204, 500] });
+    expect(() => run(stuck)).toThrow(/not newer.*label NOT removed \(HTTP 500\), remove it manually/);
+    const moved = fake({ heads: [HEAD, MOVED], delSeq: [204, 500] });
+    expect(() => run(moved)).toThrow(/head moved.*label NOT removed.*manually/);
   });
 
   test('success posts exactly one comment citing the decision id and head', () => {
