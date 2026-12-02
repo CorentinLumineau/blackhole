@@ -9,7 +9,7 @@ import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
 //        [--lane <name>] [--branch <name>] [--remote <name>] [--dry-run]
 // Sweeps local campaign worker branches (`isCampaignWorkerBranch`) whose PR is merged with no open
 // PR remaining: removes clean non-main/non-cwd worktrees, deletes local branches whose tip equals
-// the merged PR head SHA, and deletes remote branches unless used as base by an open PR (remote
+// the merged PR head SHA, and deletes remote branches whose tip equals it unless used as base by an open PR (remote
 // delete failures are reported in `errors`, never fatal). Exit 0 on completion, 2 on bad usage,
 // 1 on fatal forge/git discovery failure.
 const USAGE =

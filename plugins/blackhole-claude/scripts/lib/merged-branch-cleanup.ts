@@ -48,6 +48,25 @@ export type MergedBranchCleanupReport = {
 
 const HEX_40 = /^[0-9a-f]{40}$/i;
 
+const PR_LIST_START_LIMIT = 100;
+const PR_LIST_MAX_LIMIT = 3200;
+
+/**
+ * Reads a whole PR state list. `prList` takes only a limit, so a list is complete when it comes back
+ * shorter than the limit asked for; a full page grows the limit (x4) and re-reads, up to
+ * PR_LIST_MAX_LIMIT, past which the list is reported `truncated` rather than trusted.
+ */
+export async function listAllPrs(
+  adapter: Pick<ForgeAdapter, 'prList'>,
+  state: 'open' | 'closed',
+): Promise<{ prs: ForgePr[]; truncated: boolean }> {
+  for (let limit = PR_LIST_START_LIMIT; ; limit *= 4) {
+    const prs = await adapter.prList({ state, limit });
+    if (prs.length < limit) return { prs, truncated: false };
+    if (limit >= PR_LIST_MAX_LIMIT) return { prs, truncated: true };
+  }
+}
+
 /** Default git runner: runs `git -C <cwd>` with inherited GIT_DIR/GIT_WORK_TREE/GIT_INDEX_FILE cleared. */
 export const defaultGit: GitRunner = (cwd, args) => {
   const env = { ...process.env };
@@ -176,18 +195,27 @@ const cleanupLocalBranch = (
 
 const cleanupRemoteBranch = (
   branch: string,
+  mergedPr: ForgePr,
   openPrs: ForgePr[],
+  openListTruncated: boolean,
   remote: string,
   repoRoot: string,
   dryRun: boolean,
   git: GitRunner,
 ): StepResult => {
+  if (openListTruncated) return { outcome: 'skipped', reason: 'open-list-truncated' };
   if (openPrs.some((p) => p.baseRefName === branch)) {
     return { outcome: 'skipped', reason: 'stacked-child-base' };
   }
   const lsRes = git(repoRoot, ['ls-remote', '--heads', remote, `refs/heads/${branch}`]);
   if (!lsRes.ok) return { outcome: 'failed', reason: lsRes.stderr.trim() || 'ls-remote-failed' };
   if (lsRes.stdout.trim() === '') return { outcome: 'already-absent' };
+  const remoteTip = lsRes.stdout.trim().split(/\s+/)[0] ?? '';
+  const prHead = mergedPr.headRefOid;
+  if (!prHead || !HEX_40.test(prHead)) return { outcome: 'refused', reason: 'missing-pr-head-sha' };
+  if (remoteTip.toLowerCase() !== prHead.toLowerCase()) {
+    return { outcome: 'refused', reason: 'remote-tip-mismatch' };
+  }
   if (dryRun) return { outcome: 'would-delete' };
 
   const pushRes = git(repoRoot, ['push', remote, '--delete', `refs/heads/${branch}`]);
@@ -209,7 +237,8 @@ const classifyStatus = (
     local.outcome === 'failed' ||
     remote.outcome === 'failed' ||
     worktree.outcome === 'refused' ||
-    local.outcome === 'refused';
+    local.outcome === 'refused' ||
+    remote.outcome === 'refused';
   if (mutated && !hadProblem) return 'cleaned';
   if (mutated) return 'partial';
   return 'skipped';
@@ -230,7 +259,8 @@ export type SweepMergedBranchesOptions = {
 /**
  * Sweeps local campaign worker branches (`isCampaignWorkerBranch`) whose PR is merged with no open
  * PR remaining, removing clean non-main/non-cwd worktrees, deleting local branches matching the
- * merged PR head SHA, and deleting remote branches unless an open PR targets them as base.
+ * merged PR head SHA, and deleting remote branches whose tip equals the merged PR head unless an open PR targets them as base
+ * or the open-PR list is truncated.
  */
 export async function sweepMergedBranches(opts: SweepMergedBranchesOptions): Promise<MergedBranchCleanupReport> {
   const git = opts.git ?? defaultGit;
@@ -252,10 +282,12 @@ export async function sweepMergedBranches(opts: SweepMergedBranchesOptions): Pro
   const wtRes = git(opts.repoRoot, ['worktree', 'list', '--porcelain']);
   if (!wtRes.ok) throw new Error(`git worktree list failed: ${wtRes.stderr.trim()}`);
 
-  const [openPrs, closedPrs] = await Promise.all([
-    opts.adapter.prList({ state: 'open', limit: 100 }),
-    opts.adapter.prList({ state: 'closed', limit: 100 }),
+  const [openList, closedList] = await Promise.all([
+    listAllPrs(opts.adapter, 'open'),
+    listAllPrs(opts.adapter, 'closed'),
   ]);
+  const openPrs = openList.prs;
+  const closedPrs = closedList.prs;
 
   const worktrees = parseWorktreeList(wtRes.stdout);
   const realMain = realpath(worktrees[0]?.path ?? opts.repoRoot);
@@ -300,7 +332,7 @@ export async function sweepMergedBranches(opts: SweepMergedBranchesOptions): Pro
 
     const worktree = cleanupWorktree(wtPath, opts.repoRoot, realMain, realCwd, dryRun, git, realpath);
     const local = cleanupLocalBranch(branch, sha, mergedPr, worktree, opts.repoRoot, dryRun, git);
-    const remoteStep = cleanupRemoteBranch(branch, openPrs, remote, opts.repoRoot, dryRun, git);
+    const remoteStep = cleanupRemoteBranch(branch, mergedPr, openPrs, openList.truncated, remote, opts.repoRoot, dryRun, git);
 
     if (worktree.outcome === 'failed') errors.push(`${branch} worktree remove: ${worktree.reason}`);
     if (local.outcome === 'failed') errors.push(`${branch} local delete: ${local.reason}`);

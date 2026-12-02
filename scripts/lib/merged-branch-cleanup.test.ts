@@ -367,4 +367,97 @@ describe('sweepMergedBranches', () => {
     expect(prListCalls).toBe(0);
     expect(report).toMatchObject({ swept: 0, cleaned: 0, skipped: 0, failed: 0, results: [], errors: [] });
   });
+
+  test('skips remote delete with open-list-truncated when the open list stays full at the max limit', async () => {
+    const calls: string[][] = [];
+    const git: GitRunner = (_cwd, args) => {
+      calls.push(args);
+      if (args[0] === 'for-each-ref') return ok(`antigravity/issue-10|${HEAD_SHA}\n`);
+      if (args[0] === 'worktree' && args[1] === 'list') return ok('worktree /repo\nbranch refs/heads/main\n');
+      if (args[0] === 'branch' && args[1] === '-D') return ok('');
+      return fail('unexpected');
+    };
+    const adapter: Pick<ForgeAdapter, 'prList'> = {
+      prList: async (filter) =>
+        filter?.state === 'open'
+          ? Array.from({ length: filter.limit ?? 0 }, (_, i) =>
+              makePr({ number: 1000 + i, headRefName: `feature/x-${i}`, state: 'OPEN', mergedAt: null }),
+            )
+          : [makePr({})],
+    };
+
+    const report = await sweepMergedBranches({ repoRoot: '/repo', lane: 'antigravity', adapter, git, realpath: (p) => p });
+
+    expect(report.results[0].remote).toMatchObject({ outcome: 'skipped', reason: 'open-list-truncated' });
+    expect(calls.some((a) => a[0] === 'push')).toBe(false);
+  });
+
+  test('re-reads with a larger limit so an open stacked child past the first 100 is seen', async () => {
+    const limits: number[] = [];
+    const git: GitRunner = (_cwd, args) => {
+      if (args[0] === 'for-each-ref') return ok(`antigravity/issue-10|${HEAD_SHA}\n`);
+      if (args[0] === 'worktree' && args[1] === 'list') return ok('worktree /repo\nbranch refs/heads/main\n');
+      if (args[0] === 'branch' && args[1] === '-D') return ok('');
+      return fail('unexpected');
+    };
+    const child = makePr({ number: 200, headRefName: 'antigravity/issue-20', baseRefName: 'antigravity/issue-10', state: 'OPEN', mergedAt: null });
+    const adapter: Pick<ForgeAdapter, 'prList'> = {
+      prList: async (filter) => {
+        if (filter?.state !== 'open') return [makePr({})];
+        limits.push(filter.limit ?? 0);
+        const filler = Array.from({ length: 100 }, (_, i) =>
+          makePr({ number: 1000 + i, headRefName: `feature/x-${i}`, state: 'OPEN', mergedAt: null }),
+        );
+        return filter.limit === 100 ? filler : [...filler, child];
+      },
+    };
+
+    const report = await sweepMergedBranches({ repoRoot: '/repo', lane: 'antigravity', adapter, git, realpath: (p) => p });
+
+    expect(limits).toEqual([100, 400]);
+    expect(report.results[0].remote).toMatchObject({ outcome: 'skipped', reason: 'stacked-child-base' });
+  });
+
+  test('keeps the remote branch when its tip moved past the merged PR head (remote-tip-mismatch)', async () => {
+    const calls: string[][] = [];
+    const git: GitRunner = (_cwd, args) => {
+      calls.push(args);
+      if (args[0] === 'for-each-ref') return ok(`antigravity/issue-10|${HEAD_SHA}\n`);
+      if (args[0] === 'worktree' && args[1] === 'list') return ok('worktree /repo\nbranch refs/heads/main\n');
+      if (args[0] === 'branch' && args[1] === '-D') return ok('');
+      if (args[0] === 'ls-remote') return ok(`${OTHER_SHA}\trefs/heads/antigravity/issue-10\n`);
+      return fail('unexpected');
+    };
+
+    const report = await sweepMergedBranches({
+      repoRoot: '/repo',
+      lane: 'antigravity',
+      adapter: makeAdapter([], [makePr({})]),
+      git,
+      realpath: (p) => p,
+    });
+
+    expect(report.results[0].remote).toMatchObject({ outcome: 'refused', reason: 'remote-tip-mismatch' });
+    expect(calls.some((a) => a[0] === 'push')).toBe(false);
+  });
+
+  test('a throwing prList deletes nothing and rejects', async () => {
+    const calls: string[][] = [];
+    const git: GitRunner = (_cwd, args) => {
+      calls.push(args);
+      if (args[0] === 'for-each-ref') return ok(`antigravity/issue-10|${HEAD_SHA}\n`);
+      if (args[0] === 'worktree' && args[1] === 'list') return ok('worktree /repo\nbranch refs/heads/main\n');
+      return fail('unexpected');
+    };
+    const adapter: Pick<ForgeAdapter, 'prList'> = {
+      prList: async () => {
+        throw new Error('forge down');
+      },
+    };
+
+    await expect(
+      sweepMergedBranches({ repoRoot: '/repo', lane: 'antigravity', adapter, git, realpath: (p) => p }),
+    ).rejects.toThrow('forge down');
+    expect(calls.some((a) => a[0] === 'push' || (a[0] === 'branch' && a[1] === '-D'))).toBe(false);
+  });
 });
