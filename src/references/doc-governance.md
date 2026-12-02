@@ -186,6 +186,11 @@ whose PR number never appears in `documentation/reference/decision-log.md`'s Rec
 the signal a hand-appended, never-bumped log gave no way to notice. Same advisory-only framing
 as `doc_debt` (`blackhole-state.md` § Doc-Health Signal, not restated here — V-DRY-01).
 
+A sixth field, `lifecycle_debt`, counts docs the offline report-mode sweep
+(`scripts/doc-lifecycle-sweep.ts`) flags: a non-enum `status`, a plan or design still `current`
+or `draft` whose issue is `merged`/`closed` in `queue.json`, or an `archived` plan whose issue is
+still open. Advisory and visibility only; it is additive and never changes `doc_debt` or `detail`.
+
 ### Always-On Channel (issue #499)
 
 Determination: **Reading 2 (a real gap), verified.** Before this landed, nothing read this
