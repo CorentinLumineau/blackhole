@@ -126,6 +126,9 @@ mutation happened not to run in the same incident.
      (`queue-dag.md` § Per-issue fields, `QUEUE_STATUSES` / `QUEUE_PHASES` in
      `scripts/lib/campaign-status/queue.ts`); the reason names the entry and the valid values.
      A review in progress is `status: in-flight` with `phase: review`; review is a phase, not a status
+   - (`findings` only) a ledger row carries a `status` outside `LEDGER_STATUSES` (`findings-ledger.md`)
+     that is new or changed against the live row with the same `id`; a legacy value left unchanged
+     passes, so the ledger stays writable until `scripts/migrate-ledger-schema.ts` rewrites it
 4. Only on a passing validation, atomically install: `mv <file>.tmp <file>`.
 5. Bump `refreshed_at` on every mutation.
 6. Idempotency: dedup ledger by `(vcode, file, line, issue_ref)` before append.

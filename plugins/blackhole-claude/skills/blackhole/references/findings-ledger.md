@@ -47,6 +47,8 @@ Path: `.blackhole/findings-ledger.json` (gitignored at runtime).
 | `occurrences` | number \| absent | ADR-042 (issue #893) — legacy hook-derived rows only (`V-HOOK-01`/`V-HOOK-02`/`V-HOOK-03` from earlier campaigns, still valid; nothing writes them now). Counts how many events collapsed into this class-identity row (`vcode`, `pattern_id`, `worktree`); absent on every non-hook row |
 | `last_seen_at` | ISO timestamp \| absent | ADR-042 (issue #893) — paired with `occurrences`: bumped every time a recurrence of the same class is ingested; absent on every non-hook row |
 
+Legacy statuses `archived`, `retracted`, `wontfix` and `fixed` are not part of the closed set above: the write guard refuses a new or changed row carrying one, `V-LEDGER-01` reports it, and `scripts/migrate-ledger-schema.ts` rewrites it to `resolved`, `wrong`, `not-worth` and `fixed-in-pr` (this repo's ledger only).
+
 ### id shape & next-id computation
 
 This repo's live ledger keeps `id` as a zero-padded `F-NNNNN` string for every row (verified
