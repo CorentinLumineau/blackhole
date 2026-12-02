@@ -25,11 +25,11 @@ function copyCampaignFixture(forge = 'gitea'): string {
 }
 
 describe('collectStatusReport summaryOnly (#1771)', () => {
-  test('summaryOnly skips prView, prChecks, mergedPrs, crossRepoBlockers, and readBudgetPanel', async () => {
+  test('summaryOnly skips prView, prChecks, crossRepoBlockers, and readBudgetPanel but keeps the merged-PR read', async () => {
     const adapter = fakeForge({
       forge: 'gitea',
       issues: [],
-      prs: { open: [prRow(203), prRow(206)] },
+      prs: { open: [prRow(203), prRow(206)], all: [prRow(205, { state: 'MERGED', mergedAt: '2026-12-01T10:00:00Z' })] },
     });
 
     const res = await collectStatusReport(copyCampaignFixture(), false, GENERATED_AT, adapter, { summaryOnly: true });
@@ -40,9 +40,19 @@ describe('collectStatusReport summaryOnly (#1771)', () => {
     expect(res.crossRepoBlockers).toBeUndefined();
     expect(adapter.calls.filter((c) => c.startsWith('prView:'))).toEqual([]);
     expect(adapter.calls.filter((c) => c.startsWith('prChecks:'))).toEqual([]);
-    expect(adapter.calls.some((c) => c.startsWith('prList:all'))).toBe(false);
+    expect(adapter.calls.filter((c) => c.startsWith('prList:all')).length).toBe(1);
     expect(adapter.calls).toContain('issueList');
     expect(adapter.calls).toContain('prList:open:1000');
+  });
+
+  test('summaryOnly keeps counts.queue reconciled with a merged PR, matching the full read', async () => {
+    const merged = prRow(205, { state: 'MERGED', mergedAt: '2026-12-01T10:00:00Z' });
+    const build = (all: ReturnType<typeof prRow>[]) => fakeForge({ forge: 'gitea', issues: [], prs: { open: [prRow(206)], all } });
+    const summary = await collectStatusReport(copyCampaignFixture(), false, GENERATED_AT, build([merged]), { summaryOnly: true });
+    const full = await collectStatusReport(copyCampaignFixture(), false, GENERATED_AT, build([merged]));
+    const unreconciled = await collectStatusReport(copyCampaignFixture(), false, GENERATED_AT, build([]), { summaryOnly: true });
+    expect(summary.report.counts.queue).toEqual(full.report.counts.queue);
+    expect(summary.report.counts.queue).not.toEqual(unreconciled.report.counts.queue);
   });
 
   test('default collectStatusReport continues reading prSignals and mergedPrs', async () => {

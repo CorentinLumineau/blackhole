@@ -54,3 +54,6 @@ Quick track: `touch_paths_declared` PASS, `schema_baseline` PASS (no schema chan
 
 ## Sprint Contract
 Done = new tests red then green, focused specs green, `bun run verify` green, CI green on head, no file outside Touch-Paths, `Closes #1771`.
+
+## Scope Amendments
+- widen: `scripts/campaign-status-summary-perf.test.ts` (new test file for the `summaryOnly` collection path, kept apart from `forge-sync.test.ts` to stay focused). Summary mode still reads merged PRs once so `counts.queue` stays reconciled.
