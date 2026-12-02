@@ -294,6 +294,7 @@
 | reviews/review-feat-docs-own-the-doc-status-vocabulary-and-plan-closure-in-carry-1404.md | Review artifact for issue #1404 (LGTM) | review | current | on file change |
 | reviews/review-feat-findings-ledger-deferred-finding-reconciliation-on-target-closure.md | Review artifact for issue #809 (LGTM, 0 deferred WARN) | review | current | on file change |
 | reviews/review-feat-planner-plan-quality-gate-cli-invoked-at-plan-time.md | Review artifact for issue #716 (LGTM) | review | current | on file change |
+| reviews/review-feat-platform-add-platformadapter-for-linux-macos-windows-and-wsl-1755.md | Review artifact for issue #1755 (LGTM) | review | current | on file change |
 | reviews/review-feat-release-declare-the-version-bump-model-per-repo-with-release-version-bump-a.md | Review artifact for issue #1628 (CHANGES REQUESTED) | review | current | on file change |
 | reviews/review-feat-release-retire-v-plugin-01-the-immediate-cut-class-replaces-the-per-pr-hook.md | Review artifact for issue #1628 (LGTM) | review | current | on file change |
 | reviews/review-feat-reviewer-plugin-cache-version-bump-gate-drift-signal.md | Review artifact for issue #800 (LGTM) | review | current | on file change |
