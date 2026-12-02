@@ -1,11 +1,8 @@
 #!/usr/bin/env bun
 import * as fs from 'fs';
 import * as path from 'path';
-import { loadManifest, resolveDocsGovernanceActive } from './lib/carry-staged-artifacts.ts';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
-import { readJsonFile } from './lib/fs.ts';
-import { checkRouteArtifacts, dispatchVerdict, latestRoute } from './lib/route-artifacts.ts';
-import { conceptApprovalsFor } from './lib/concept-approval.ts';
+import { checkRouteArtifacts, evaluateCampaignDispatch } from './lib/route-artifacts.ts';
 
 // V-AUTO-03 — route-artifact gate. `--phase dispatch` (before spawning an
 // implementer) asserts every route the issue's route promised has a staged manifest entry;
@@ -34,46 +31,13 @@ if (!path.isAbsolute(campaignDir as string) || !fs.existsSync(path.join(campaign
   process.exit(2);
 }
 
-const readIfPresent = (name: string): any => {
-  const file = path.join(campaignDir as string, name);
-  return fs.existsSync(file) ? readJsonFile(file, file) : null;
-};
-
-const hasNonEmptyNote = (
-  campaignDirPath: string,
-  issueNum: number,
-  kind: 'research' | 'investigation' | 'analysis',
-): boolean => {
-  const file = path.join(campaignDirPath, 'plans', `issue-${issueNum}-${kind}.md`);
-  if (!fs.existsSync(file)) return false;
-  return fs.readFileSync(file, 'utf-8').trim().length > 0;
-};
-
 try {
   // Route-flag refusals run unconditionally before checking `docs_governance` (ADR-069); only
-  // the staged-manifest comparison stays behind `resolveDocsGovernanceActive`.
+  // the staged-manifest comparison stays behind it (see `evaluateCampaignDispatch`).
   const absCampaignDir = campaignDir as string;
-  const docsGovernance = resolveDocsGovernanceActive(path.join(absCampaignDir, 'config.json'));
-  const route = latestRoute(readIfPresent('findings-ledger.json'), readIfPresent('queue.json'), issue);
-  const manifest = docsGovernance
-    ? loadManifest(path.join(absCampaignDir, 'staged', String(issue), 'manifest.json'))
-    : null;
-  const investigatorNotes = {
-    research: hasNonEmptyNote(absCampaignDir, issue, 'research'),
-    investigation: hasNonEmptyNote(absCampaignDir, issue, 'investigation'),
-    analysis: hasNonEmptyNote(absCampaignDir, issue, 'analysis'),
-  };
-  const approvals = conceptApprovalsFor(absCampaignDir, issue);
-  const verdict = dispatchVerdict({
-    route,
-    manifest,
-    docsGovernance,
-    investigatorNotes,
-    approvals,
-    issue,
-  });
+  const { route, manifest, docsGovernance, reasons: verdictReasons } = evaluateCampaignDispatch(absCampaignDir, issue);
 
-  const reasons = [...verdict.reasons];
+  const reasons = [...verdictReasons];
   if (docsGovernance && phase === 'pr' && route !== null) {
     const diff = fs.readFileSync(diffFile as string, 'utf-8').split('\n');
     reasons.push(...checkRouteArtifacts(manifest, diff).map((t) => `staged target ${t} is not in the PR diff`));
