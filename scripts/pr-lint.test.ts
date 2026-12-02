@@ -57,7 +57,7 @@ describe('pr-lint ready label (V-GIT-01)', () => {
     expect(r.code).toBe(1);
     expect(r.out).toContain('lack the');
     expect(r.out).toContain("'ready'");
-    expect(r.out).toContain("'in-progress:'");
+    expect(r.out).toContain("'in-progress:*'");
   });
 
   test('a claim label without READY_CLAIM_PREFIX still fails (back-compat)', () => {
