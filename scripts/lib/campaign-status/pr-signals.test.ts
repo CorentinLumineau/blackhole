@@ -90,4 +90,50 @@ describe('fetchPrSignals, through the forge adapter', () => {
   test('a PR whose reads all fail has no signal, so the card says "not checked" and never "no CI"', async () => {
     expect(await fetchPrSignals(fakeForge(), [5])).toEqual({});
   });
+
+  test('reads PR signals concurrently within the concurrency cap', async () => {
+    let inFlight = 0;
+    let peak = 0;
+    const base = fakeForge({
+      views: {
+        1: prRow(1, { labels: ['ai-review:LGTM'] }),
+        2: prRow(2),
+        3: prRow(3),
+        4: prRow(4),
+      },
+      checks: {
+        1: [ok('ci')],
+        2: [ok('ci')],
+        3: [ok('ci')],
+        4: [ok('ci')],
+      },
+    });
+    const slowAdapter = {
+      ...base,
+      async prView(n: number) {
+        inFlight++;
+        peak = Math.max(peak, inFlight);
+        await new Promise((r) => setTimeout(r, 15));
+        try {
+          return await base.prView(n);
+        } finally {
+          inFlight--;
+        }
+      },
+      async prChecks(n: number) {
+        inFlight++;
+        peak = Math.max(peak, inFlight);
+        await new Promise((r) => setTimeout(r, 15));
+        try {
+          return await base.prChecks(n);
+        } finally {
+          inFlight--;
+        }
+      },
+    };
+    const signals = await fetchPrSignals(slowAdapter, [4, 2, 1, 3], 15, 2);
+    expect(Object.keys(signals).map(Number)).toEqual([1, 2, 3, 4]);
+    expect(peak).toBeGreaterThan(1);
+    expect(peak).toBeLessThanOrEqual(4);
+  });
 });

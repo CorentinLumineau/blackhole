@@ -10,6 +10,7 @@ import type { PrSignal } from './types.ts';
 // past the cap, has no signal and the page says "not checked" for it.
 
 export const PR_SIGNAL_CAP = 15;
+export const PR_SIGNAL_CONCURRENCY = 5;
 
 const REVIEW_LABEL = 'ai-review:';
 const FAILED = new Set<ForgeCheck['conclusion']>(['FAILURE', 'CANCELLED', 'ACTION_REQUIRED']);
@@ -42,19 +43,41 @@ const attempt = async <T>(read: () => Promise<T>): Promise<T | null> => {
   }
 };
 
-/** Reads the signal of each PR (lowest number first, capped). A failed read leaves its fact unknown; a PR whose reads both fail is left out. */
-export async function fetchPrSignals(adapter: ForgeAdapter, prs: number[], cap: number = PR_SIGNAL_CAP): Promise<Record<number, PrSignal>> {
+/** Reads the signal of each PR concurrently (lowest number first, capped). A failed read leaves its fact unknown; a PR whose reads both fail is left out. */
+export async function fetchPrSignals(
+  adapter: ForgeAdapter,
+  prs: number[],
+  cap: number = PR_SIGNAL_CAP,
+  concurrency: number = PR_SIGNAL_CONCURRENCY,
+): Promise<Record<number, PrSignal>> {
+  const targets = [...new Set(prs)].sort((a, b) => a - b).slice(0, cap);
+  if (targets.length === 0) return {};
+
+  const results = new Array<PrSignal | null>(targets.length).fill(null);
+  let next = 0;
+  const workerCount = Math.max(1, Math.min(concurrency, targets.length));
+
+  const worker = async (): Promise<void> => {
+    while (next < targets.length) {
+      const idx = next++;
+      const n = targets[idx]!;
+      const [pr, checks] = await Promise.all([attempt(() => adapter.prView(n)), attempt(() => adapter.prChecks(n))]);
+      if (!pr && !checks) continue;
+      results[idx] = {
+        review: pr ? reviewOf(pr.labels) : null,
+        review_read: pr !== null,
+        mergeable: pr?.mergeable ?? null,
+        ...(checks ? ciOf(checks) : { ci: 'unknown' as const, failing: [] }),
+      };
+    }
+  };
+
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+
   const out: Record<number, PrSignal> = {};
-  for (const n of [...new Set(prs)].sort((a, b) => a - b).slice(0, cap)) {
-    const pr = await attempt(() => adapter.prView(n));
-    const checks = await attempt(() => adapter.prChecks(n));
-    if (!pr && !checks) continue;
-    out[n] = {
-      review: pr ? reviewOf(pr.labels) : null,
-      review_read: pr !== null,
-      mergeable: pr?.mergeable ?? null,
-      ...(checks ? ciOf(checks) : { ci: 'unknown' as const, failing: [] }),
-    };
+  for (let i = 0; i < targets.length; i++) {
+    const signal = results[i];
+    if (signal) out[targets[i]!] = signal;
   }
   return out;
 }

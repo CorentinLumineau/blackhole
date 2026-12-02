@@ -7,7 +7,7 @@ import { readLaneConfig } from './lib/lane.ts';
 import { formatDashboard, renderConfigSummary } from './lib/campaign-status/dashboard.ts';
 import { buildBudgetPanel, givenBudgetPanel, readBudgetPanel, resolveBudgetSettings } from './lib/campaign-status/budget.ts';
 import { adjustPacing, applyOverrides, floorBudget, readPacing, resolveCatchup } from './lib/catchup.ts';
-import { DEFAULT_USAGE_BUDGET } from './lib/usage-budget.ts';
+import { DEFAULT_USAGE_BUDGET, resolveUsageWindows } from './lib/usage-budget.ts';
 import { readPendingDecisions } from './lib/campaign-status/pending-decisions.ts';
 import {
   buildDocCarry,
@@ -20,7 +20,7 @@ import {
 import { planArchive } from './lib/doc-curate.ts';
 import { loadManifest, type Manifest } from './lib/carry-staged-artifacts.ts';
 import { latestRoute, promisedRoutes } from './lib/route-artifacts.ts';
-import { resolveHost, usageSourceFor } from './lib/usage-source.ts';
+import { resolveHost, restrictWindows, usageSourceFor, type UsageReading, type UsageReport, type UsageSource, type UsageSourceName } from './lib/usage-source.ts';
 import {
   crossRepoBlockersOf,
   fetchForgeCounts,
@@ -39,7 +39,7 @@ import { resolveLaunchTarget, statedTargetMatches, targetCard, targetLine, type 
 import type { DetectResult } from './lib/peer-campaigns.ts';
 import { detectForCampaign } from './peer-campaigns.ts';
 import type { StatusArtifact, StatusPageInput } from './lib/campaign-status/status-page-row.ts';
-import type { RateLimits } from './lib/rate-limit-cache.ts';
+import { RATE_WINDOW_NAMES, type RateLimits } from './lib/rate-limit-cache.ts';
 import { parseUsage } from './usage-budget.ts';
 import { buildStatusReport } from './lib/campaign-status/report.ts';
 import { CampaignNotFoundError, loadCampaignState } from './lib/campaign-status/state.ts';
@@ -121,6 +121,7 @@ export async function collectStatusReport(
   skipGh: boolean,
   generatedAt: string = new Date().toISOString(),
   adapter?: ForgeAdapter,
+  opts?: { summaryOnly?: boolean },
 ): Promise<{
   report: StatusReport;
   state: ReturnType<typeof loadCampaignState>;
@@ -128,6 +129,7 @@ export async function collectStatusReport(
   /** Unmet cross-repo dependencies of open queue issues; undefined when the forge was not read. */
   crossRepoBlockers?: ReturnType<typeof crossRepoBlockersOf>;
 }> {
+  const summaryOnly = opts?.summaryOnly === true;
   const state = loadCampaignState(campaignDir);
   const { config, queue, ledger, checkpoint, checkpointBody, decisions } = state;
   const scope = readScope(config);
@@ -139,9 +141,9 @@ export async function collectStatusReport(
   const forge = source && openIssues
     ? await fetchForgeCounts(scope, source, openIssues)
     : { openIssues: 0, openPrs: 0, ok: false, error: skipGh ? 'skipped' : 'no repo in config.json' };
-  const prSignals = source && forge.ok ? await fetchPrSignals(source, boardPrs(queue, forge.openPrList)) : null;
-  const mergedPrs = source && forge.ok ? await fetchMergedPrs(source) : null;
-  const crossRepoBlockers = openIssues
+  const prSignals = !summaryOnly && source && forge.ok ? await fetchPrSignals(source, boardPrs(queue, forge.openPrList)) : null;
+  const mergedPrs = !summaryOnly && source && forge.ok ? await fetchMergedPrs(source) : null;
+  const crossRepoBlockers = !summaryOnly && openIssues
     ? crossRepoBlockersOf(openIssues, openQueueIssues(queue), (repo, n) => readPrLanding(forgeType, repo, n), forgeDeclaredCrossRepo(queue.issues ?? {}))
     : undefined;
   const host = readHostLines(campaignDir);
@@ -161,7 +163,7 @@ export async function collectStatusReport(
     prSignals,
     mergedPrs,
     pluginVersion: readPluginVersion(PLUGIN_ROOT),
-    budget: readBudgetPanel(config as Record<string, unknown>, resolveHost(campaignDir, process.env), undefined, path.join(campaignDir, USAGE_HISTORY_FILE)),
+    budget: summaryOnly ? undefined : readBudgetPanel(config as Record<string, unknown>, resolveHost(campaignDir, process.env), undefined, path.join(campaignDir, USAGE_HISTORY_FILE)),
     runContext: readJsonOrNull(path.join(campaignDir, 'run-context.json')),
     pending: readPending(campaignDir),
     docCarry: readDocCarry(campaignDir, config as Record<string, any>, queue, ledger),
@@ -326,12 +328,43 @@ function readPrintOnly(campaignDir: string, unattended: boolean): boolean {
  * `BudgetPanel` the status page shows: built from `--usage` (restricted to `usage_budget.windows`)
  * when given, else from the host's usage source at `--now`, as `report.budget` is.
  */
+/** Projects a normalized `UsageReport` into a gate `UsageReading` without re-probing the source. */
+export function readingFromUsageReport(
+  report: UsageReport,
+  fallbackSource: UsageSourceName,
+  config: Record<string, unknown>,
+): UsageReading {
+  if (report.source === 'none') {
+    return { source: fallbackSource, limits: null, windows: [], reason: report.reason };
+  }
+  const limits: RateLimits = {};
+  for (const w of report.windows) {
+    if ((RATE_WINDOW_NAMES as readonly string[]).includes(w.name)) {
+      limits[w.name as keyof RateLimits] = { used_percentage: w.used_pct, resets_at: w.resets_at };
+    }
+  }
+  if (!Object.keys(limits).length) {
+    return { source: report.source, limits: null, windows: [], reason: 'no plan limits' };
+  }
+  const only = resolveUsageWindows(config);
+  const kept = restrictWindows(limits, only);
+  const dropped = kept.limits ? null : `usage_budget.windows ${JSON.stringify(only)} leaves none of the detected windows`;
+  return { source: report.source, ...kept, reason: dropped };
+}
+
 /**
  * The catchup launch inputs: the preset with this invocation's overrides applied, the pace reading
  * through the provider chain (`--usage-file` first), and the floor budget the Budget row judges by.
  * An invalid `catchup` block becomes `{ invalid }`, shown on the Pacing row; a bad override exits 2.
  */
-function readCatchup(config: Record<string, unknown>, host: ReturnType<typeof resolveHost>, flags: CatchupArgs, nowS: number, historyPath: string) {
+export function readCatchup(
+  config: Record<string, unknown>,
+  host: ReturnType<typeof resolveHost>,
+  flags: CatchupArgs,
+  nowS: number,
+  historyPath: string,
+  sourceOverride?: UsageSource,
+) {
   let preset;
   try {
     preset = resolveCatchup(config);
@@ -340,9 +373,10 @@ function readCatchup(config: Record<string, unknown>, host: ReturnType<typeof re
   }
   try {
     preset = applyOverrides(preset, { floor_pct: flags.floorPct ?? undefined, no_spawn_at: flags.noSpawnAt ?? undefined, stop_workers_at: flags.stopWorkersAt ?? undefined, lane: flags.lane ?? undefined });
-    const source = usageSourceFor(host, config, { usageFile: flags.usageFile ?? undefined, historyPath });
-    const reading = source.read(nowS);
-    const pacing = readPacing(source.report(nowS), preset, nowS);
+    const source = sourceOverride ?? usageSourceFor(host, config, { usageFile: flags.usageFile ?? undefined, historyPath });
+    const report = source.report(nowS);
+    const reading = readingFromUsageReport(report, source.name, config);
+    const pacing = readPacing(report, preset, nowS);
     const floorPct = flags.floorPct ?? pacing.floor_pct;
     const settings = resolveBudgetSettings(config);
     const budget = floorBudget(settings.invalid === null ? settings.budget : DEFAULT_USAGE_BUDGET, preset, floorPct ?? 100);
@@ -395,7 +429,7 @@ async function printLaunchSummary(
   const nowIso = new Date(nowS * 1000).toISOString();
   let collected: Awaited<ReturnType<typeof collectStatusReport>>;
   try {
-    collected = await collectStatusReport(campaignDir, skipGh, nowIso);
+    collected = await collectStatusReport(campaignDir, skipGh, nowIso, undefined, { summaryOnly: true });
   } catch (error) {
     if (error instanceof CampaignNotFoundError) return console.log(error.message);
     throw error;
