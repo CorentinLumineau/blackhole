@@ -316,6 +316,7 @@
 | reviews/review-feat-reviewer-plugin-cache-version-bump-gate-drift-signal.md | Review artifact for issue #800 (LGTM) | review | current | on file change |
 | reviews/review-feat-reviewer-v-test-11-unfalsifiable-test-check-adr-032.md | Review artifact for issue #795 (LGTM) | review | current | on file change |
 | reviews/review-feat-run-context-warn-when-the-installed-mercure-is-newer-than-the-reviewed-one.md | Review artifact for issue #1406 (LGTM) | review | current | on file change |
+| reviews/review-feat-scripts-apply-owner-approval-re-labels-a-pr-after-its-head-with-the-owner-c.md | Review artifact for issue #1760 (LGTM) | review | current | on file change |
 | reviews/review-feat-scripts-carry-staged-artifacts-ts-script-the-mechanical-two-thirds-of-imple.md | Review artifact for issue #715 (LGTM) | review | current | on file change |
 | reviews/review-feat-scripts-decision-log-append-ts-bumps-last-updated-silent-log-doc-health-sig.md | Review artifact for issue #717 (LGTM) | review | current | on file change |
 | reviews/review-feat-stack-feature-detect-github-native-stacked-prs-api-in-run-context-1626.md | Review artifact for issue #1626 (LGTM) | review | current | on file change |
