@@ -24,4 +24,3 @@ Diff: PR #1751, branch `antigravity/issue-1747`.
 
 _No BLOCK/WARN findings at merge-readiness._
 
-
