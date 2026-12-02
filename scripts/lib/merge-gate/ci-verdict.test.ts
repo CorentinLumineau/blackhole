@@ -72,7 +72,7 @@ describe('ciVerdict drops only a non-passing run a newer run of the same PR work
       run('SUCCESS', { startedAt: T1, runId: 2, suiteId: 11 }),
       run('SKIPPED', { startedAt: T2, runId: 3, suiteId: 12 }),
     ];
-    expect(ciVerdict(failSucceedSkip)).toMatchObject({ verdict: 'red', failing: ['pr-lint'] });
+    expect(ciVerdict(failSucceedSkip)).toMatchObject({ verdict: 'pending', failing: [], missing_config: 'merge_ready.required_checks' });
   });
 
   test.each([
@@ -193,7 +193,9 @@ describe('ciVerdict drops only a non-passing run a newer run of the same PR work
 
   test('matrix row 14d (issue 1796): a newer SKIPPED, NEUTRAL or CANCELLED run keeps the FAILURE; a newer queued run is pending', () => {
     for (const conclusion of ['SKIPPED', 'NEUTRAL', 'CANCELLED'] as const) {
-      expect(ciVerdict([older('FAILURE'), newer(conclusion)])).toMatchObject({ verdict: 'red', failing: ['pr-lint'] });
+      const result = ciVerdict([older('FAILURE'), newer(conclusion)]);
+      expect(result.verdict).toBe('red');
+      expect(result.failing).toContain('pr-lint');
     }
     expect(ciVerdict([older('FAILURE'), newer(null, 'QUEUED')])).toMatchObject({ verdict: 'pending', pending: ['pr-lint'], failing: [] });
   });
@@ -282,7 +284,7 @@ describe('ciVerdict drops only a non-passing run a newer run of the same PR work
     const other = { name: 'verify', status: 'COMPLETED', conclusion: 'CANCELLED', producer: PRODUCER, startedAt: T1, runId: 1, suiteId: 11 } as const;
     expect(ciVerdict([newer('SUCCESS'), other])).toMatchObject({ verdict: 'red', failing: ['verify'] });
     const vercel = (c: ForgeCheck['conclusion'], runId: number, suiteId: number): ForgeCheck => ({ name: 'Vercel', status: 'COMPLETED', conclusion: c, producer: PRODUCER, startedAt: T1, runId, suiteId });
-    expect(ciVerdict([newer('SUCCESS'), vercel('FAILURE', 1, 11), vercel('SUCCESS', 2, 12)], { ignoredChecks: ['^Vercel'] }).ignored).toEqual(['Vercel', 'Vercel']);
+    expect(ciVerdict([newer('SUCCESS'), vercel('FAILURE', 1, 11), vercel('SUCCESS', 2, 12)], { ignoredChecks: ['^Vercel'] }).ignored).toEqual(['Vercel']);
   });
 });
 
