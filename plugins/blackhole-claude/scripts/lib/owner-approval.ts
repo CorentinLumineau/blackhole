@@ -73,32 +73,44 @@ export function runOwnerApproval(input: OwnerApprovalInput): OwnerApprovalResult
     const added = rest('POST', labelPath, { labels: [label] });
     if (!ok(added)) throw new Error(`could not add label "${label}" (HTTP ${added.status}).`);
 
-    let latest: Record<string, any> | null = null;
-    for (let page = 1; page <= EVENT_PAGES_MAX; page++) {
-      const events = obj(rest('GET', `${base}/issues/${pr}/events?per_page=${EVENT_PAGE}&page=${page}`)).body;
-      const list = Array.isArray(events) ? events : [];
-      for (const e of list) if (obj(e).event === 'labeled' && obj(obj(e).label).name === label) latest = obj(e);
-      if (list.length < EVENT_PAGE) break;
-    }
-    if (!latest) throw new Error(`no "labeled" event for "${label}" found after adding it.`);
-    const labeledAt = String(latest.created_at ?? '');
-    if (String(obj(latest.actor).login ?? '') !== login) throw new Error(`the labeled event actor is not the owner (${login}).`);
-    const commit = rest('GET', `${base}/commits/${head}`);
-    const committedAt = String(obj(obj(obj(commit.body).commit).committer).date ?? '');
-    if (!(Date.parse(labeledAt) > Date.parse(committedAt))) {
-      throw new Error(`the label time ${labeledAt} is not newer than the head commit ${committedAt}.`);
-    }
+    // Every failure after the label POST must take the label back: a label left on a PR the
+    // checks below rejected would read as a valid owner approval.
+    const removeLabel = (): string => {
+      try {
+        const res = rest('DELETE', `${labelPath}/${encodeURIComponent(label)}`);
+        return ok(res) || res.status === 404 ? 'label removed' : `label NOT removed (HTTP ${res.status}), remove it manually`;
+      } catch (e) {
+        return `label NOT removed (${e instanceof Error ? e.message : String(e)}), remove it manually`;
+      }
+    };
+    try {
+      let latest: Record<string, any> | null = null;
+      for (let page = 1; page <= EVENT_PAGES_MAX; page++) {
+        const events = obj(rest('GET', `${base}/issues/${pr}/events?per_page=${EVENT_PAGE}&page=${page}`)).body;
+        const list = Array.isArray(events) ? events : [];
+        for (const e of list) if (obj(e).event === 'labeled' && obj(obj(e).label).name === label) latest = obj(e);
+        if (list.length < EVENT_PAGE) break;
+      }
+      if (!latest) throw new Error(`no "labeled" event for "${label}" found after adding it.`);
+      const labeledAt = String(latest.created_at ?? '');
+      if (String(obj(latest.actor).login ?? '') !== login) throw new Error(`the labeled event actor is not the owner (${login}).`);
+      const commit = rest('GET', `${base}/commits/${head}`);
+      const committedAt = String(obj(obj(obj(commit.body).commit).committer).date ?? '');
+      if (!(Date.parse(labeledAt) > Date.parse(committedAt))) {
+        throw new Error(`the label time ${labeledAt} is not newer than the head commit ${committedAt}.`);
+      }
 
-    const after = headNow();
-    if (after !== head) {
-      rest('DELETE', `${labelPath}/${encodeURIComponent(label)}`);
-      throw moved(after);
-    }
+      const after = headNow();
+      if (after !== head) throw moved(after);
 
-    const comment = rest('POST', `${base}/issues/${pr}/comments`, {
-      body: `Owner approval re-applied on head \`${head}\` at ${labeledAt}, per decision ${decision}.`,
-    });
-    if (!ok(comment)) throw new Error(`label applied but the comment failed (HTTP ${comment.status}).`);
-    return { pr, head, labeled_at: labeledAt, decision };
+      const comment = rest('POST', `${base}/issues/${pr}/comments`, {
+        body: `Owner approval re-applied on head \`${head}\` at ${labeledAt}, per decision ${decision}.`,
+      });
+      if (!ok(comment)) throw new Error(`the approval comment failed (HTTP ${comment.status}).`);
+      return { pr, head, labeled_at: labeledAt, decision };
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(`${reason.replace(/\.$/, '')}; ${removeLabel()}.`);
+    }
   }
 }
