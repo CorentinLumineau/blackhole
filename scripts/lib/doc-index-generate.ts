@@ -1,6 +1,7 @@
 import * as path from 'path';
 import * as fs from 'fs';
 import { parseMdFrontmatter, parseFrontmatterFields } from './build/content.ts';
+import { isArchivedDocPath, type ArchiveRule } from './doc-contract.ts';
 import { byPathByteOrder, findTableBlock, renderIndexRowLine, walkMdFilesAbs, type RootIndexRow } from './check-common.ts';
 
 // Issue #811 (ADR-031 Phase 1) — pure generator half of the "generated-artifact + drift-check"
@@ -26,14 +27,12 @@ const decodeYamlScalar = (raw: string): string => {
   }
 };
 
-// The archival terminus is `documentation/_archive/<original path>`; any `_archive` path segment
-// counts (mercure's rotation target `reference/_archive/` included). `milestones/_archived/` is
-// the legacy terminus, still excluded so its existing docs stay out of the live index.
-export const isArchivedDocPath = (relPath: string): boolean =>
-  relPath.split('/').includes('_archive') || relPath.startsWith('milestones/_archived/');
+// The archive predicate lives in the doc contract (`doc-contract.ts`); re-exported so existing
+// importers keep one seam.
+export { isArchivedDocPath };
 
-const isExcludedPath = (relPath: string): boolean =>
-  relPath === 'INDEX.md' || relPath.startsWith('decisions/') || isArchivedDocPath(relPath);
+const isExcludedPath = (relPath: string, rule?: ArchiveRule): boolean =>
+  relPath === 'INDEX.md' || relPath.startsWith('decisions/') || isArchivedDocPath(relPath, rule);
 
 // A doc authored without a `summary:` key still gets a useful row: its first H1, flattened to one
 // line with `|` replaced, since a row cell cannot hold either (parseIndexTableRows splits on `|`).
@@ -44,10 +43,10 @@ const h1Fallback = (body: string): string => {
 
 // Walks `docsDir`, excluding decisions/**, archived docs (_archive/** at any depth, legacy milestones/_archived/**), and INDEX.md itself
 // (Touch-Paths scope), and builds one RootIndexRow per remaining doc from its frontmatter.
-export const buildDocIndexRows = (docsDir: string): RootIndexRow[] => {
+export const buildDocIndexRows = (docsDir: string, rule?: ArchiveRule): RootIndexRow[] => {
   const rows: RootIndexRow[] = walkMdFilesAbs(docsDir)
     .map((abs) => path.relative(docsDir, abs).split(path.sep).join('/'))
-    .filter((relPath) => !isExcludedPath(relPath))
+    .filter((relPath) => !isExcludedPath(relPath, rule))
     .map((relPath) => docIndexRow(relPath, fs.readFileSync(path.join(docsDir, relPath), 'utf-8')));
 
   return rows.sort(byPathByteOrder);
@@ -58,8 +57,8 @@ export const buildDocIndexRows = (docsDir: string): RootIndexRow[] => {
  * `documentation/`. Returns null when the path is excluded from the root index (decisions/**,
  * archived docs per `isArchivedDocPath`, INDEX.md itself).
  */
-export const rootIndexRowFor = (relPath: string, content: string): RootIndexRow | null =>
-  isExcludedPath(relPath) ? null : docIndexRow(relPath, content);
+export const rootIndexRowFor = (relPath: string, content: string, rule?: ArchiveRule): RootIndexRow | null =>
+  isExcludedPath(relPath, rule) ? null : docIndexRow(relPath, content);
 
 /** One root-index row built from a doc's own frontmatter (summary falls back to the first H1). */
 export const docIndexRow = (relPath: string, content: string): RootIndexRow => {
@@ -86,8 +85,8 @@ export const renderDocIndexTable = (rows: RootIndexRow[]): string => rows.map(re
 const INDEX_TABLE_HEADER =
   '| path | summary | type | status | review_trigger |\n|------|---------|------|--------|----------------|';
 
-export const renderFullIndexFile = (docsDir: string): string =>
-  `${INDEX_TABLE_HEADER}\n${renderDocIndexTable(buildDocIndexRows(docsDir))}\n`;
+export const renderFullIndexFile = (docsDir: string, rule?: ArchiveRule): string =>
+  `${INDEX_TABLE_HEADER}\n${renderDocIndexTable(buildDocIndexRows(docsDir, rule))}\n`;
 
 /** Repo-relative path of the root index this module generates. */
 export const ROOT_DOC_INDEX_PATH = 'documentation/INDEX.md';
@@ -97,9 +96,9 @@ export const ROOT_DOC_INDEX_PATH = 'documentation/INDEX.md';
  * default one when there is no file yet, followed by the generated table. Writes nothing; each
  * caller owns its own file write.
  */
-export const renderRootIndexFile = (existing: string | null, docsDir: string): string => {
+export const renderRootIndexFile = (existing: string | null, docsDir: string, rule?: ArchiveRule): string => {
   const titleBlock = existing === null ? '# Documentation Index\n\n' : `${existing.split('\n').slice(0, 2).join('\n')}\n`;
-  return `${titleBlock}${renderFullIndexFile(docsDir)}`;
+  return `${titleBlock}${renderFullIndexFile(docsDir, rule)}`;
 };
 
 // Informational detail for a foreign root INDEX; doc-health-signal.ts excludes it from the doc_debt decision.
