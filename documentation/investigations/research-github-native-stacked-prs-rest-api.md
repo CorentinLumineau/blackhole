@@ -1,29 +1,30 @@
 ---
-type: investigation
-summary: "Read-only REST availability probe for GitHub native stacked PRs (/stacks) across CorentinLumineau/blackhole (public) and CorentinLumineau/monorepo (private, Free personal account) for issue #1626."
+type: research
+summary: "What GitHub documents and what was observed about the stacked-PR REST API for issue #1626: endpoints, merge semantics, plan/private-repo availability evidence and the gaps only a live write probe can close"
 status: current
-review_trigger: "on issue-close #1626"
+review_trigger: "on GitHub documenting plan or private-repo availability, or on the slice-2 live write probe result"
 created: 2026-12-01
 last_updated: 2026-12-01
-related:
-  - documentation/audits/analysis-issue-1626.md
-  - documentation/decisions/ADR-078-native-stacked-prs-feature-detection.md
+issue: 1626
 ---
 
-# Research — GitHub Native Stacked PRs REST API (`#1626`)
+# Research: GitHub stacked-PR REST API (issue #1626)
 
-## Read-Only Availability Probes
+## Documented
 
-Verified against live GitHub REST APIs via `gh api`:
+- Endpoints: `GET` and `POST /repos/{o}/{r}/stacks`, `GET /stacks/{n}`, `POST /stacks/{n}/add`, `POST /stacks/{n}/unstack`, `PUT /pulls/{n}/merge-async` (202 plus `uuid`, polled at `GET .../merge-async/{uuid}`, kept 24 hours). Docs: docs.github.com/en/rest/pulls/stacks and /pulls/pulls.
+- `POST /stacks` requires each PR's base ref to equal the previous PR's head ref, so a native stack is linear and same-repo.
+- The sync `PUT /pulls/{n}/merge` is documented as not supporting stacked PRs. `merge-async` merges every open PR below the target; `merge_method`, `commit_title` and `commit_message` are only supported for direct merges.
+- The `gh` default API version (2022-11-28) is sufficient for the read endpoint.
 
-1. **Public repository (`CorentinLumineau/blackhole`)**
-   - Command: `gh api repos/CorentinLumineau/blackhole/stacks`
-   - Observed result: `HTTP 200 OK`. Returned historical stack `#1151` (`base.ref: main`, `open: false`, `pull_requests: [#1147, #1150]`).
-2. **Private repository on Free personal account (`CorentinLumineau/monorepo`)**
-   - Command: `gh api repos/CorentinLumineau/monorepo/stacks`
-   - Observed result: `HTTP 200 OK`. Returned 6 historical stacks (`#6053`, `#6052`, `#4770`, `#4716`, `#2742`, `#2241`), confirming the read endpoint is available on both public repositories and private Free personal repositories.
+## Not documented
 
-## Scope Boundary
+Plan or private-repo support, and the permissions the write endpoints need. Whether the feature is generally available is also unstated; a campaign tag in a URL suggests public preview.
 
-- Slice 1 (`#1626`) covers read-only per-repo feature detection (`scripts/lib/native-stack.ts`, recorded as `stack_api` in `.blackhole/run-context.json`), fail-closed manual fallback, and ADR-078.
-- Write-path unknowns (`U1`–`U4`) are deferred to the controlled throwaway-base live write probe in `#1742` (Slice 2), which gates Slice 3 (`#1743`) and Slice 4 (`merge-async`).
+## Observed (read-only)
+
+The list endpoint answers 200 on a public repo and on a private Free-plan personal repo. A row has `open`, `base.ref` and `pull_requests[]` (`number`, `state`, `draft`, `merged_at`, `head.ref`, `head.sha`). Other lanes' stacks exist in both repos and none sits on `blackhole/issue-*` branches. Merged members each had `base: main` at merge.
+
+## Consequences for the design
+
+Availability is a per-repo observation, so it is probed, never assumed or configured (ADR-078). A 404 is the only answer read as "absent"; 403, 422, 5xx and network failures are unknown. Merge semantics, restack behavior and write permissions cannot be settled from reads, so native creation and `merge-async` are gated on a live write probe on a throwaway base branch.

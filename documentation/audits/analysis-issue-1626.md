@@ -1,36 +1,46 @@
 ---
-type: audit
-summary: "Pre-plan analysis for issue #1626: maps GitHub native stacked PRs feature detection and rollout slices, defines open unknowns U1-U4 for Slice 2 (#1742), and preserves the manual fallback path under R-005."
+type: analysis
+summary: "Evidence pass for issue #1626: stack API availability on both campaign repos, stack numbering and merge-path facts, the repo constraints a native-stack design must respect, and consumer blast radius"
 status: current
-review_trigger: "on issue-close #1626"
+review_trigger: "on the slice-2 live write probe result"
 created: 2026-12-01
 last_updated: 2026-12-01
 related:
-  - documentation/investigations/research-github-native-stacked-prs-rest-api.md
-  - documentation/decisions/ADR-078-native-stacked-prs-feature-detection.md
-  - documentation/decisions/ADR-055-regenerated-files-exempt-from-stack-overlap.md
+  - documentation/decisions/ADR-078-github-native-stacks-detected-never-configured.md
 ---
 
-# Issue #1626 Analysis — GitHub Native Stacked PRs
+# Analysis: native stacked PRs for issue #1626
 
-## Context
+Read-only; no forge write was made to produce it. Facts E1-E7 were gathered on 2026-11-29 (design draft) and re-checked on 2026-12-01 where marked.
 
-Blackhole currently builds and repairs PR stacks manually by setting PR bases, retargeting via `PATCH /repos/{owner}/{repo}/pulls/{n}`, capturing `parent_tip_sha`, and running squash-replay merges (`scripts/stack-check.ts`, `scripts/stack-repair.ts`, `scripts/lib/stack-overlap.ts`). GitHub's native stacked PRs REST API (`/stacks`, `/stacks/{n}/add`, `merge-async`) can offload linear-chain restacking server-side when available, while manual stacking remains required for non-GitHub forges, repositories where the endpoint is unavailable, and non-linear/tree topologies.
+## Evidence
 
-## Open Unknowns (`U1`–`U4`, settled by Slice 2 `#1742`)
+| # | Fact | Source |
+|---|------|--------|
+| E1 | `GET /repos/{o}/{r}/stacks` answers 200 on `CorentinLumineau/blackhole` (public) and `CorentinLumineau/monorepo` (private, Free personal account). Re-read 2026-12-01 on blackhole: one closed stack, number 1151, base `main`, PRs 1147 and 1150. | `gh api repos/.../stacks` |
+| E2 | Stack numbers share the issue/PR number space, so stacks 6053 and 2742 were created explicitly. | `issues/6053` 404 while stack 6053 exists |
+| E3 | Recorded stacks sit on `cursor/*`, `claude/ui-surface-*`, `fix/*`, `feat/*` branches, never `blackhole/issue-*`: other lanes already create them and Blackhole does not read them. | `/stacks` listings |
+| E4 | Every merged stack member had `base: main` at merge and was merged by the owner token. | `gh pr view --json mergedBy,baseRefName` |
+| E5 | No open PR has a non-`main` base now, so the behavior of an open stack (retarget of a member, sync merge of the bottom, `?pull_request=N`) could not be observed read-only. | `gh pr list --json baseRefName` |
+| E6 | Documentation: the sync `PUT /pulls/{n}/merge` "does not support stacked PRs"; `PUT .../merge-async` merges every open PR below the target, and `merge_method`, `commit_title`, `commit_message` are only for direct merges. | docs.github.com/en/rest/pulls/pulls |
+| E7 | The monorepo merges through its own wrapper with the sync endpoint and retargets children by hand. | `apps/invest/scripts/merge-pr.sh` |
+| E8 | A `/stacks` row carries `open`, `base.ref` and `pull_requests[]` with `number`, `state`, `draft`, `merged_at`, `head.ref`, `head.sha`. | live read 2026-12-01 |
 
-Before Slice 3 (`#1743`) creates or extends native stacks in production campaigns, the live throwaway-base probe in `#1742` must settle four empirical unknowns:
+## Repo constraints
 
-| ID | Unknown | Probe check in `#1742` |
-|---|---|---|
-| `U1` | Server-side restack on `merge-async` | Squash-merge bottom PR of a 2-PR stack via `merge-async`; observe whether the child PR is automatically retargeted and rebased, whether its head SHA changes, and whether `CONFLICTING` occurs. |
-| `U2` | Sync `PUT /pulls/{n}/merge` behavior | Merge a bottom stack member synchronously via `PUT /pulls/{n}/merge`; observe whether native restack still triggers or breaks the stack. |
-| `U3` | `PATCH /pulls/{n}` base on a stack member | Attempt `PATCH` on `base` of a PR belonging to an active stack; observe whether GitHub rejects it, dissolves the stack, or updates membership. |
-| `U4` | Stack lookup and token permissions | Verify `GET /stacks?pull_request=N` on an open stack and determine minimum token permissions (`pull_requests: write`, `contents: write`) across public and private Free personal repositories. |
+| # | Constraint | Where |
+|---|------------|-------|
+| C1 | Stacking has no toggle; a check bans `stack`-segment config keys. Any native/manual switch must be a probe. | `src/references/queue-dag.md`; `scripts/checks/stacking-only.check.ts` |
+| C2 | ADR-051 D4: nothing rebases or force-pushes a stacked branch; GitHub's native restack is a server-side rewrite. | `ADR-051` |
+| C3 | The V-STACK-02 predicate reads the edge from `baseRefName` vs `headRefName`; a native stack has the same shape. | `scripts/lib/open-pr-snapshot.ts:111` |
+| C4 | Adapter interface is shared by three forges; a precedent exists for an optional native capability (`ForgeDependencies.native`). | `scripts/lib/forge-adapter/types.ts:148`, `dependencies.ts:124` |
+| C5 | Run-context facts are probe-sourced and rewritten each bootstrap and resume. | `scripts/lib/run-context.ts:20`, `run-context.md` |
+| C6 | The merge is per PR and gated per PR; a stack-level merge would bypass those gates. | `merge-gate.md` § 4; `phase-loop.md` Step 0.8 |
 
-## Four-Slice Rollout
+## Blast radius (slice 1)
 
-1. **Slice 1 (`#1626`)**: Per-repo read-only feature detection in `scripts/lib/native-stack.ts`, persisted as `stack_api` in `.blackhole/run-context.json`, fail-closed `useNativeStack()` fallback, and ADR-078.
-2. **Slice 2 (`#1742`)**: Live write probe on a throwaway `stack-probe/base` branch settling `U1`–`U4` (gates Slices 3 and 4).
-3. **Slice 3 (`#1743`)**: Extend `scripts/lib/native-stack.ts` with `POST /stacks` and `POST /stacks/{n}/add` for linear chains at Step 3b, with per-child manual fallback on trees/fan-outs/errors.
-4. **Slice 4**: Bottom-PR-only `merge-async` integration (per owner decision 2026-11-29) while preserving `V-STACK-02` and `V-STACK-03` invariants.
+Consumers of the open-PR snapshot: `stack-overlap.ts`, `stack-lifecycle.ts`, `stack-check.ts`, `stack-parent.ts` and four test files; the new field is optional so all are TRANSPARENT except `stack-check.ts`'s `defer` message (BREAKING until updated). Production callers of `changePrBase`: `stack-repair.ts:347`, `github.ts:171`.
+
+## Unverified (the slice-2 write probe settles each)
+
+U1 automatic restack after a squash of the bottom; U2 whether the sync merge works on the bottom of an open stack (E4 suggests so, E6 says no); U3 the effect of `PATCH base` on a member and what `?pull_request=N` returns; U4 token permissions for the write endpoints.

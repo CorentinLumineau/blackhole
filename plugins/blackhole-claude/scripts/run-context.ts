@@ -96,14 +96,20 @@ const main = () => {
   const disk = flags['persistent-disk'];
   if (disk !== undefined && disk !== 'yes' && disk !== 'no') fail('invalid --persistent-disk (yes|no)');
 
-  const context = detectRunContext(process.env, { ghAuthenticated: checkForgeAuthSync('github').channel === 'gh' }, tools, {
+  const ghAuthenticated = checkForgeAuthSync('github').channel === 'gh';
+  // Campaign state belongs to the project the command runs in (working directory).
+  const campaignDir = path.resolve(typeof flags['campaign-dir'] === 'string' ? flags['campaign-dir'] : '.blackhole');
+  const config = readConfig(path.join(campaignDir, 'config.json'));
+  const stackApi = probeStackApi({
+    repo: typeof config.config.repo === 'string' ? config.config.repo : null,
+    forge: typeof config.config.forge === 'string' ? config.config.forge : 'github',
+    forgeChannel: ghAuthenticated ? 'gh' : process.env.GH_TOKEN || process.env.GITHUB_TOKEN ? 'rest' : null,
+  });
+  const context = detectRunContext(process.env, { ghAuthenticated, stackApi: stackApi.status }, tools, {
     host,
     surface,
     persistentDisk: disk === undefined ? undefined : disk === 'yes',
   });
-  // Campaign state belongs to the project the command runs in (working directory).
-  const campaignDir = path.resolve(typeof flags['campaign-dir'] === 'string' ? flags['campaign-dir'] : '.blackhole');
-  const config = readConfig(path.join(campaignDir, 'config.json'));
   const budget = usageBudgetEnabled(config);
   const route = routeRunContext(context, { usageBudgetEnabled: budget.enabled });
   const usage = detectUsage(context.host.value, config.config, path.join(campaignDir, USAGE_HISTORY_FILE));
@@ -117,11 +123,6 @@ const main = () => {
   const mercureWarning = mercureDriftWarning(mercure);
   const keepAwake = keepAwakeStatus(campaignDir, route.state_store, systemHoldDeps.identify);
   const retiredSleepMode = retiredSleepModeWarning(config.config);
-  const stackApi = probeStackApi({
-    repo: typeof config.config.repo === 'string' ? config.config.repo : null,
-    forge: typeof config.config.forge === 'string' ? config.config.forge : 'github',
-    forgeChannel: route.forge_channel,
-  });
 
   if (flags['no-write'] !== true) {
     fs.mkdirSync(campaignDir, { recursive: true });
@@ -143,6 +144,7 @@ const main = () => {
       : `  usage unavailable: ${usage.reason ?? 'no current window'}`,
   );
   console.log(`  stack-api ${stackApi.status}${stackApi.reason ? ` (${stackApi.reason})` : ''}`);
+  if (stackApi.status === 'unknown') console.log('  warn: stack API state unknown, native stacks stay off and base-branch stacking applies');
   if (keepAwake.held) console.log(`  keep-awake: held by ${keepAwake.tool} (pid ${keepAwake.pid})`);
   if (retiredSleepMode) console.log(`  warn: ${retiredSleepMode}`);
   if (budget.unreadable) console.log('  warn: config.json unreadable, usage_budget treated as disabled');

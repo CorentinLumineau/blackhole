@@ -26,14 +26,20 @@ describe('classifyStackApiResponse', () => {
     }
   });
 
-  test('maps HTTP 403 to unavailable', () => {
+  test('maps HTTP 403 to unknown, never unavailable (rate limit or scope is not absence)', () => {
     const res = classifyStackApiResponse({
       status: 1,
       stdout: '',
       stderr: 'gh: Resource not accessible by integration (HTTP 403)',
     });
-    expect(res.status).toBe('unavailable');
+    expect(res.status).toBe('unknown');
     expect(res.reason).toContain('HTTP 403');
+  });
+
+  test('maps HTTP 422 to unknown', () => {
+    expect(
+      classifyStackApiResponse({ status: 1, stdout: '', stderr: 'gh: Unprocessable (HTTP 422)' }).status,
+    ).toBe('unknown');
   });
 
   test('maps HTTP 401, ENOENT, ETIMEDOUT, and 5xx to unknown', () => {
@@ -141,6 +147,78 @@ describe('probeStackApi', () => {
     });
     expect(res).toEqual({ status: 'available', reason: null });
     expect(seen).toEqual([{ endpoint: 'repos/CorentinLumineau/blackhole/stacks?per_page=1', timeoutMs: 2500 }]);
+  });
+});
+
+describe('probeStackApi forge default', () => {
+  test('an absent forge is treated as github and reaches the probe', () => {
+    let endpoint = '';
+    const res = probeStackApi({
+      repo: 'CorentinLumineau/blackhole',
+      forgeChannel: 'gh',
+      probe: (e) => {
+        endpoint = e;
+        return { status: 0, stdout: '[]', stderr: '' };
+      },
+    });
+    expect(endpoint).toBe('repos/CorentinLumineau/blackhole/stacks?per_page=1');
+    expect(res.status).toBe('available');
+  });
+
+  test('a 404 from the probe is unavailable through the shared isUnavailable predicate', () => {
+    const res = probeStackApi({
+      repo: 'CorentinLumineau/blackhole',
+      forge: 'github',
+      forgeChannel: 'gh',
+      probe: () => ({ status: 1, stdout: '', stderr: 'gh: Not Found (HTTP 404)' }),
+    });
+    expect(res.status).toBe('unavailable');
+  });
+});
+
+describe('probeStackApi retries', () => {
+  const base = { repo: 'CorentinLumineau/blackhole', forge: 'github', forgeChannel: 'gh' } as const;
+
+  test('retries a persistent 502 twice (3 calls) then reports unknown', () => {
+    let calls = 0;
+    const res = probeStackApi({
+      ...base,
+      probe: () => {
+        calls++;
+        return { status: 1, stdout: '', stderr: 'gh: Bad Gateway (HTTP 502)' };
+      },
+    });
+    expect(calls).toBe(3);
+    expect(res.status).toBe('unknown');
+  });
+
+  test('recovers when a retry succeeds', () => {
+    let calls = 0;
+    const res = probeStackApi({
+      ...base,
+      probe: () => {
+        calls++;
+        return calls === 1
+          ? { status: 1, stdout: '', stderr: 'gh: Server Error (HTTP 500)' }
+          : { status: 0, stdout: '[]', stderr: '' };
+      },
+    });
+    expect(calls).toBe(2);
+    expect(res).toEqual({ status: 'available', reason: null });
+  });
+
+  test('does not retry 404 or 403 (1 call each)', () => {
+    for (const code of [404, 403]) {
+      let calls = 0;
+      probeStackApi({
+        ...base,
+        probe: () => {
+          calls++;
+          return { status: 1, stdout: '', stderr: `gh: x (HTTP ${code})` };
+        },
+      });
+      expect(calls).toBe(1);
+    }
   });
 });
 

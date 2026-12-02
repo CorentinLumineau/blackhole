@@ -1,4 +1,5 @@
 import { runGhApi, type GhSpawnResult } from './forge-adapter/cli.ts';
+import { isUnavailable } from './forge-adapter/dependencies.ts';
 
 // Single seam for GitHub native stacked PRs (ADR-078, issue #1626).
 // Slice 1 owns read-only per-repo feature detection; fail-closed to manual stacking whenever
@@ -26,6 +27,11 @@ export type ProbeStackApiOptions = {
 
 const VALID_REPO_SLUG = /^[A-Za-z0-9_.][A-Za-z0-9_.-]*\/[A-Za-z0-9_.][A-Za-z0-9_.-]*$/;
 const DEFAULT_PROBE_TIMEOUT_MS = 5000;
+const PROBE_RETRIES = 2;
+
+/** A server error or timeout may clear on its own; every other failure is final for this probe. */
+const isTransient = (result: Pick<GhSpawnResult, 'stderr' | 'error'>): boolean =>
+  result.error?.code === 'ETIMEDOUT' || /\bHTTP\s*5\d\d\b/.test(result.stderr ?? '');
 
 const isValidRepoSlug = (repo: string): boolean => {
   if (!VALID_REPO_SLUG.test(repo)) return false;
@@ -45,11 +51,11 @@ export function classifyStackApiResponse(
   if (result.error?.code === 'ETIMEDOUT') return { status: 'unknown', reason: 'stack API probe timed out' };
 
   const stderr = result.stderr ?? '';
-  if (/HTTP 404|HTTP 410/.test(stderr)) {
+  if (isUnavailable(stderr)) {
     return { status: 'unavailable', reason: 'REST stacks endpoint unavailable on this repository (HTTP 404/410)' };
   }
-  if (/HTTP 403/.test(stderr)) {
-    return { status: 'unavailable', reason: 'REST stacks endpoint forbidden (HTTP 403)' };
+  if (/\bHTTP\s*403\b/.test(stderr)) {
+    return { status: 'unknown', reason: 'REST stacks probe forbidden (HTTP 403): rate limit or token scope, not proof the feature is absent' };
   }
   if (/HTTP 401/.test(stderr)) {
     return { status: 'unknown', reason: 'REST stacks probe unauthorized (HTTP 401)' };
@@ -76,9 +82,14 @@ export function probeStackApi(opts: ProbeStackApiOptions): StackApiProbeResult {
 
   const probeFn: StackApiProbeFn =
     opts.probe ?? ((endpoint, options) => runGhApi('GET', endpoint, undefined, options));
-  const result = probeFn(`repos/${opts.repo}/stacks?per_page=1`, {
+  let result = probeFn(`repos/${opts.repo}/stacks?per_page=1`, {
     timeoutMs: opts.timeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS,
   });
+  for (let retry = 0; retry < PROBE_RETRIES && result.status !== 0 && isTransient(result); retry++) {
+    result = probeFn(`repos/${opts.repo}/stacks?per_page=1`, {
+      timeoutMs: opts.timeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS,
+    });
+  }
   return classifyStackApiResponse(result);
 }
 
