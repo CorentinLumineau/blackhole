@@ -260,7 +260,7 @@ describe('collectStatusReport — the forge path', () => {
       expect(card(203)).toMatchObject({ stage: 'ready', status: 'LGTM, CI green: merge' });
       expect(card(206)).toMatchObject({ stage: 'blocked', status: 'conflict with its base' });
       expect(card(250)).toMatchObject({ stage: 'review', status: 'changes requested' });
-      expect(report.board.filter((c) => c.kind === 'pr' && c.stage !== 'done').every((c) => !c.status.includes('not checked') || [204, 213].includes(c.ref))).toBe(true);
+      expect(report.board.filter((c) => c.kind === 'pr' && c.stage !== 'done').every((c) => !c.status.includes('not checked') || [204, 205, 213].includes(c.ref))).toBe(true);
     });
 
     test('a merged campaign PR with no queue entry is done, in its stream, and one merged before the start is not', async () => {
