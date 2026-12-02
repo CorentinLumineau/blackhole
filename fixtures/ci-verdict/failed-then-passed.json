@@ -1,0 +1,11 @@
+{
+  "description": "CONSTRUCTED from the PR #1782 observation (head 47d1ecca6), not recorded: GET repos/{repo}/commits/<sha>/check-runs (default filter=latest) where label and edit events created extra check suites, so apply claim labels FAILED in the oldest suite, was CANCELLED in the next and PASSED in the newest; pair it with failed-then-passed-runs.json",
+  "total_count": 5,
+  "check_runs": [
+    {"id": 136900000005, "name": "apply claim labels", "status": "completed", "conclusion": "success", "started_at": "2026-12-02T09:55:09Z", "check_suite": {"id": 121900000003}},
+    {"id": 136900000004, "name": "apply claim labels", "status": "completed", "conclusion": "cancelled", "started_at": "2026-12-02T09:50:00Z", "check_suite": {"id": 121900000002}},
+    {"id": 136900000003, "name": "apply claim labels", "status": "completed", "conclusion": "failure", "started_at": "2026-12-02T09:43:44Z", "check_suite": {"id": 121900000001}},
+    {"id": 136900000002, "name": "agent-claim", "status": "completed", "conclusion": "success", "started_at": "2026-12-02T09:43:40Z", "check_suite": {"id": 121900000011}},
+    {"id": 136900000001, "name": "pr-lint", "status": "completed", "conclusion": "success", "started_at": "2026-12-02T09:43:39Z", "check_suite": {"id": 121900000012}}
+  ]
+}
