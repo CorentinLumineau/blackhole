@@ -48,7 +48,7 @@ export const computeDocHealthSignal = (
   now: Date = new Date(),
   queueJsonPath = '',
 ): DocHealthSignal => {
-  const result = evaluateDocTreeHealth(docsDir, queueJsonPath || undefined);
+  const result = evaluateDocTreeHealth(docsDir);
   const decisionLogPath = path.join(docsDir, 'reference/decision-log.md');
   const sweep = sweepDocLifecycle(path.dirname(docsDir), { docsDir, queuePath: queueJsonPath });
   return {

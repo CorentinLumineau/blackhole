@@ -3,14 +3,15 @@ import * as path from 'path';
 import { parseFrontmatterFields, parseMdFrontmatter } from './build/content.ts';
 import { walkMdFilesAbs } from './check-common.ts';
 import { isArchivedDocPath } from './doc-index-generate.ts';
-import { isAdrPath, LIFECYCLE_STATUSES, STATUS_ALIASES } from './doc-status-vocabulary.ts';
+import { DONE_STATUSES } from './campaign-status/queue.ts';
+import { isAdrPath, isNonEnumStatus, STATUS_ALIASES, unquote } from './doc-status-vocabulary.ts';
 import { readJsonFile } from './fs.ts';
 import { parseReviewTrigger } from './review-trigger-grammar.ts';
 
 export const AMBIGUITY_LIMIT_THRESHOLD = 0.1;
 
 export type IssueSource = 'frontmatter' | 'trigger' | 'h1';
-export type ApplyLimit = 'all' | 'strict';
+export type ApplyLimit = 'all' | 'issue_key_and_strict_trigger';
 
 export type NonEnumStatusEntry = { path: string; status: string };
 export type StaleCurrentEntry = {
@@ -41,12 +42,9 @@ export type DocLifecycleSweepReport = {
 
 type QueueJsonShape = { issues?: Record<string, { status?: string }> };
 
-const TERMINAL_QUEUE_STATUSES = new Set(['merged', 'closed']);
-const STRICT_MULTI_TRIGGER = /^on issue-close #\d+(?:\s*[,;/]\s*on issue-close #\d+)*$/;
+// A repo-qualified reference (`monorepo#12`, `org/repo#12`) names another repo's issue, never ours.
+const CROSS_REPO_REF = /[\w.-]+(?:\/[\w.-]+)?#\d+/g;
 const H1_ISSUE_HEADING = /^#\s+(?:Plan|Design Note)\s+-\s+Issue\s+(#\d+(?:\s*(?:,|\/|&|\+|and|or)\s*#?\d+)*)/;
-
-const unquote = (raw: string | undefined): string =>
-  (raw ?? '').trim().replace(/^"(.*)"$/, '$1').replace(/^'(.*)'$/, '$1').trim();
 
 const uniquePositiveInts = (matches: Iterable<RegExpMatchArray>): number[] => {
   const seen = new Set<number>();
@@ -58,17 +56,15 @@ const uniquePositiveInts = (matches: Iterable<RegExpMatchArray>): number[] => {
 };
 
 const extractFrontmatterIssues = (raw: string | undefined): number[] => {
-  const val = unquote(raw);
+  const val = unquote((raw ?? '').trim()).replace(CROSS_REPO_REF, '');
   if (!val) return [];
   return uniquePositiveInts(val.matchAll(/\b(\d+)\b/g));
 };
 
 const extractTriggerIssues = (raw: string | undefined): number[] => {
-  const single = parseReviewTrigger(raw ?? '');
-  if (single.kind === 'issue-close') return [single.issue];
-  const val = unquote(raw);
-  if (!STRICT_MULTI_TRIGGER.test(val)) return [];
-  return uniquePositiveInts(val.matchAll(/on issue-close #(\d+)/g));
+  const parts = unquote((raw ?? '').trim()).split(/\s*[,;/]\s*/).map((part) => parseReviewTrigger(part));
+  const issues = parts.flatMap((t) => (t.kind === 'issue-close' ? [t.issue] : []));
+  return issues.length === parts.length ? Array.from(new Set(issues)) : [];
 };
 
 const extractH1Issues = (body: string): number[] => {
@@ -165,10 +161,10 @@ export const sweepDocLifecycle = (
     const content = fs.readFileSync(path.join(docsDir, relPath), 'utf-8');
     const { frontmatter, body } = parseMdFrontmatter(content);
     const fm = parseFrontmatterFields(frontmatter);
-    const status = unquote(fm.status);
-    const docType = unquote(fm.type);
+    const status = unquote((fm.status ?? '').trim());
+    const docType = unquote((fm.type ?? '').trim());
 
-    if (status !== '' && status !== 'template' && !(LIFECYCLE_STATUSES as readonly string[]).includes(status)) {
+    if (isNonEnumStatus(status)) {
       non_enum.push({ path: relPath, status });
     }
 
@@ -187,7 +183,7 @@ export const sweepDocLifecycle = (
     if (typeof queueStatus !== 'string') continue;
 
     const effectiveStatus = STATUS_ALIASES[status]?.status ?? status;
-    const isTerminal = TERMINAL_QUEUE_STATUSES.has(queueStatus);
+    const isTerminal = DONE_STATUSES.includes(queueStatus);
 
     if (effectiveStatus === 'current' && isTerminal) {
       stale_current.push({
@@ -208,7 +204,7 @@ export const sweepDocLifecycle = (
   }
 
   const ambiguity_ratio = candidates > 0 ? ambiguous.length / candidates : 0;
-  const apply_limit: ApplyLimit = ambiguity_ratio > AMBIGUITY_LIMIT_THRESHOLD ? 'strict' : 'all';
+  const apply_limit: ApplyLimit = ambiguity_ratio > AMBIGUITY_LIMIT_THRESHOLD ? 'issue_key_and_strict_trigger' : 'all';
   const lifecycle_debt = new Set([
     ...non_enum.map((e) => e.path),
     ...stale_current.map((e) => e.path),
@@ -225,25 +221,4 @@ export const sweepDocLifecycle = (
     apply_limit,
     lifecycle_debt,
   };
-};
-
-/** Advisory detail segments for `evaluateDocTreeHealth` (stale current/draft and archived open only). */
-export const lifecycleSweepAdvisoryDetails = (docsDir: string, queuePath: string): string[] => {
-  const report = sweepDocLifecycle(path.dirname(docsDir), { docsDir, queuePath });
-  const details: string[] = [];
-  if (report.stale_current.length > 0) {
-    details.push(
-      `stale current/draft plans for closed/merged issues: ${report.stale_current
-        .map((e) => `${e.path} (#${e.issue} ${e.queue_status})`)
-        .join(', ')}`,
-    );
-  }
-  if (report.archived_open.length > 0) {
-    details.push(
-      `archived plans for open issues: ${report.archived_open
-        .map((e) => `${e.path} (#${e.issue} ${e.queue_status})`)
-        .join(', ')}`,
-    );
-  }
-  return details;
 };
