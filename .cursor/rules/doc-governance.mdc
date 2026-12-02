@@ -53,7 +53,7 @@ related: [<path>, ...]      # optional
 | `supersedes` | Conditional | Required when replacing an existing doc's content with a different approach |
 | `review_trigger` | Yes | What event obliges a re-read; agents use this when touching related code |
 | `created` / `last_updated` | Yes | ISO dates; `last_updated` mirrors meaningful content edits, not whitespace |
-| `related` | No | Cross-references for graph navigation |
+| `related` | No | Cross-references for graph navigation; the planner populates it on a plan from its advisory related-documentation lookup (`scripts/doc-related.ts`), citing only docs it opened |
 
 Five lifecycle keys (`type`, `status`, `review_trigger`, `created`, `last_updated`) are
 required — any absence is `V-DOC-GOV-02`, reported per doc with the missing key names
@@ -92,8 +92,10 @@ transition it to `status: archived` and update its root `documentation/INDEX.md`
 `archived` is a status, not a location: the doc may stay in place and keep its index row.
 Relocating it to `documentation/_archive/<original path under documentation/>` (preserving its
 concern slug) and dropping its root index row, since a relocated doc is never indexed as live, is
-optional curation. Deprecated docs that never cross the window stay in place — archival is a
-deliberate curate step, not an automatic delete.
+optional curation. Deprecated docs that never cross the window stay in place — archival is not
+an automatic delete; the owner is the orchestrator-filed `docs-lifecycle` implementer task
+that runs `scripts/doc-curate.ts --apply`, while mercure `/x-docs curate` stays the
+interactive tool for a human.
 
 ## Status Vocabulary and Transitions
 

@@ -90,6 +90,11 @@ export class GitHubForgeAdapter implements ForgeAdapter {
     runGhApiRestJson('PATCH', `repos/${this.repo}/issues/${number}`, body);
   }
 
+  async issueClose(number: number, reason: 'completed' | 'not_planned' | 'duplicate'): Promise<void> {
+    const state_reason = reason === 'duplicate' ? 'not_planned' : reason;
+    runGhApiRestJson('PATCH', `repos/${this.repo}/issues/${number}`, { state: 'closed', state_reason });
+  }
+
   async issueComment(number: number, body: string): Promise<void> {
     runGhApiRestJson('POST', `repos/${this.repo}/issues/${number}/comments`, { body });
   }

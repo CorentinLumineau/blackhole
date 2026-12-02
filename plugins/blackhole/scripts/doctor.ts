@@ -10,6 +10,7 @@ import { AGENT_NAMES } from './lib/build/facts.ts';
 import { readPrSizing, resolveEffectiveMode } from './lib/pr-sizing.ts';
 import { readVersionBump } from './lib/version-bump-model.ts';
 import { checkStateWrite } from './lib/repo-state-kind.ts';
+import { inheritedGitEnvConflict, type GitLocation } from './lib/git-env-guard.ts';
 
 const DEFAULT_CONFIG_PATH = '.blackhole/config.json';
 
@@ -314,6 +315,27 @@ function printCheck(check: DoctorCheck): void {
 
 const CHECKOUT_ONLY_CHECK_IDS = ['D-VERIFY-01', 'D-AGENTS-01'] as const;
 
+/**
+ * `D-GITENV-01`: an inherited `GIT_DIR`, `GIT_WORK_TREE` or `GIT_INDEX_FILE` overrides `cwd` for
+ * every bare `git` call, so each git-backed check below would silently inspect another repo.
+ * `null` when none is set (or `repoRoot` is not a git repo); `ok: true` when set but in agreement.
+ */
+export function checkGitEnv(repoRoot: string, env: NodeJS.ProcessEnv = process.env): DoctorCheck | null {
+  const set = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE'].filter((name) => (env[name] ?? '') !== '');
+  if (set.length === 0) return null;
+  const conflict = inheritedGitEnvConflict(repoRoot, env);
+  if (!conflict) return { id: 'D-GITENV-01', severity: 'BLOCK', ok: true, detail: `${set.join(', ')} set, agrees with ${repoRoot}` };
+  const where = (loc: GitLocation | null): string => (loc ? `${loc.toplevel} (git dir ${loc.gitDir}, index ${loc.index})` : 'an unresolvable location');
+  return {
+    id: 'D-GITENV-01',
+    severity: 'BLOCK',
+    ok: false,
+    detail:
+      `${conflict.vars.join(', ')} set: git resolves to ${where(conflict.inherited)}, not ${where(conflict.expected)}. ` +
+      'Run `unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE`, or launch with `env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE`.',
+  };
+}
+
 /** One printed line naming the checkout-only checks `runDoctorChecks` skipped, or null when none were. */
 export function checkoutSkipNote(inCheckout: boolean): string | null {
   return inCheckout ? null : `  - ${CHECKOUT_ONLY_CHECK_IDS.join(', ')} — skipped (not a blackhole checkout)`;
@@ -327,6 +349,10 @@ export function checkoutSkipNote(inCheckout: boolean): string | null {
  */
 export function runDoctorChecks(repoRoot: string = process.cwd()): DoctorCheck[] {
   const checks: DoctorCheck[] = [];
+
+  // First, so every git-backed check after it is already known to be tainted.
+  const gitEnv = checkGitEnv(repoRoot);
+  if (gitEnv) checks.push(gitEnv);
 
   const inCheckout = isBlackholeCheckout(repoRoot);
   if (inCheckout) checks.push(runVerify(repoRoot));

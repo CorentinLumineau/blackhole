@@ -17,6 +17,7 @@ import {
   CLAUDE_DISTRIBUTION_CITED_VCODES,
   root,
 } from './build/paths.ts';
+import { finalizeAntigravityPluginBundle } from './build/antigravity-plugin-runtime.ts';
 import { finalizeClaudePluginBundle } from './build/claude-plugin-runtime.ts';
 import { makeTempDir } from './fs.ts';
 
@@ -51,6 +52,7 @@ export const populateGeminiDistributionTree = (
     vcodesSubpath = 'plugins/blackhole/rules/blackhole-vcodes.md',
   } = opts;
   compileGeminiTree(destRoot, pluginSubdir, vcodesSubpath, { includeAgents, target });
+  if (target === 'gemini') finalizeAntigravityPluginBundle(destRoot);
   writeGeminiManifest(path.join(destRoot, 'plugin.json'), buildGeminiPluginManifest('1.0.0'));
 };
 

@@ -1,3 +1,13 @@
+## Dispatch route-artifact gate (V-AUTO-03, ADR-069)
+
+Before spawning an implementer for issue N, run
+`bun run scripts/route-artifacts.ts --issue <N> --campaign-dir <abs repo-root>/.blackhole --phase dispatch`
+(from a consumer repo, pin `--cwd <plugin root>`). The gate is **unwaivable**: no spawn brief,
+plan note, or `docs_governance: false` setting can waive or override a refusal. On any non-zero
+exit, do not spawn: exit 1 means park (`needs_clarification`, `needs_split`, or `concept-approval`
+for `needs_design`/`needs_brainstorm`) or stage the missing plan/investigator artifacts — never
+continue; exit 2 means fix the invocation.
+
 ## Branch Tracking Sweep (issue #516)
 
 Runs at the same cadence as the turn-start worktree/branch hygiene step already documented in

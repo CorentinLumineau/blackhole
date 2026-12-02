@@ -155,3 +155,38 @@ describe('runMigration (file protocol, temp-dir isolated)', () => {
     expect(second.before).toBe(1);
   });
 });
+
+describe('legacy status migration (issue 1734)', () => {
+  const legacy = [
+    { id: 'F-a', issue_ref: 1, pr_ref: null, status: 'archived' },
+    { id: 'F-r', issue_ref: 1, pr_ref: null, status: 'retracted', reason: 'kept reason' },
+    { id: 'F-w', issue_ref: 1, pr_ref: null, status: 'wontfix', reason: null },
+    { id: 'F-x', issue_ref: 1, pr_ref: null, status: 'fixed' },
+    { id: 'F-b', issue_ref: 1, pr_ref: null, status: 'wontfix', reason: '   ' },
+  ];
+
+  test('rewrites legacy statuses and fills a blank reason on outcome targets only', () => {
+    const { migrated, changed } = migrateFindings(legacy);
+    expect(migrated.map((f) => f.status)).toEqual(['resolved', 'wrong', 'not-worth', 'fixed-in-pr', 'not-worth']);
+    expect(changed).toBe(5);
+    const byId = Object.fromEntries(migrated.map((f) => [f.id, f as Record<string, unknown>]));
+    expect(byId['F-r'].reason).toBe('kept reason');
+    expect(byId['F-w'].reason).toBe('migrated from legacy status "wontfix"');
+    expect(byId['F-b'].reason).toBe('migrated from legacy status "wontfix"');
+    expect('reason' in byId['F-a']).toBe(false);
+    expect('reason' in byId['F-x']).toBe(false);
+  });
+
+  test('a legacy ledger migrates through runMigration without a guard refusal, then is idempotent', () => {
+    const dir = makeTempDir('migrate-ledger-status-');
+    try {
+      const livePath = path.join(dir, 'findings-ledger.json');
+      const archiveDir = path.join(dir, 'archive');
+      fs.writeFileSync(livePath, JSON.stringify({ findings: legacy }));
+      expect(runMigration(livePath, archiveDir).changed).toBe(5);
+      expect(runMigration(livePath, archiveDir).changed).toBe(0);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

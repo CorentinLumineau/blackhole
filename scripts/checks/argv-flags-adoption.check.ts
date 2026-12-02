@@ -17,6 +17,7 @@ const TARGET_SCRIPTS = [
   'scripts/claim.ts',
   'scripts/decision-log-append.ts',
   'scripts/design-aggregate.ts',
+  'scripts/doc-related.ts',
   'scripts/lib/companion-file-sync.ts',
   'scripts/lib/state-write-guard.ts',
   'scripts/merge-base-guard.ts',

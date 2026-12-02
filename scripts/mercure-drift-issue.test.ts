@@ -26,32 +26,32 @@ const fakeAdapter = (existing: ForgeIssue[], opts: { listThrows?: boolean } = {}
   return { adapter, calls };
 };
 
-const drifted = mercureCompanion('9.18.0');
+const drifted = mercureCompanion('9.19.0');
 
 describe('fileMercureDriftIssue', () => {
   test('creates one issue when none matches, titled per mercure minor, with a Pareto line and no labels', async () => {
-    const { adapter, calls } = fakeAdapter([issue(1, '[Upstream] mercure 9.17 is newer than the reviewed 9.16, run prj-mercure-sync')]);
+    const { adapter, calls } = fakeAdapter([issue(1, '[Upstream] mercure 9.18 is newer than the reviewed 9.18, run prj-mercure-sync')]);
     const result = await fileMercureDriftIssue({ adapter, companion: drifted, host: 'claude' });
     expect(result).toEqual({ action: 'created', number: 900 });
     expect(calls.list).toEqual([{ state: 'all', limit: 500 }]);
     expect(calls.create).toHaveLength(1);
     const [created] = calls.create;
-    expect(created.title).toBe('[Upstream] mercure 9.18 is newer than the reviewed 9.16, run prj-mercure-sync');
+    expect(created.title).toBe('[Upstream] mercure 9.19 is newer than the reviewed 9.18, run prj-mercure-sync');
     expect(created.labels).toBeUndefined();
-    for (const part of ['9.18.0', REVIEWED_MERCURE.version, REVIEWED_MERCURE.reviewed_at, 'claude', 'V-INT-01', 'prj-mercure-sync', 'Pareto: gain=4 effort=3 priority=32']) {
+    for (const part of ['9.19.0', REVIEWED_MERCURE.version, REVIEWED_MERCURE.reviewed_at, 'claude', 'V-INT-01', 'prj-mercure-sync', 'Pareto: gain=4 effort=3 priority=32']) {
       expect(created.body).toContain(part);
     }
   });
 
   test('an open or a closed issue with the same prefix is a no-op', async () => {
     for (const state of ['OPEN', 'CLOSED'] as const) {
-      const { adapter, calls } = fakeAdapter([issue(7, `${driftIssueTitlePrefix('9.18')}reworded later`, state)]);
+      const { adapter, calls } = fakeAdapter([issue(7, `${driftIssueTitlePrefix('9.19')}reworded later`, state)]);
       expect(await fileMercureDriftIssue({ adapter, companion: drifted, host: null })).toEqual({ action: 'exists', number: 7 });
       expect(calls.create).toHaveLength(0);
     }
   });
 
-  test('the prefix keeps 9.1 apart from 9.18', async () => {
+  test('the prefix keeps 9.1 apart from 9.19', async () => {
     const { adapter, calls } = fakeAdapter([issue(7, `${driftIssueTitlePrefix('9.1')}x`)]);
     expect((await fileMercureDriftIssue({ adapter, companion: drifted, host: null })).action).toBe('created');
     expect(calls.create).toHaveLength(1);

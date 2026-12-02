@@ -46,7 +46,12 @@ export const buildPaceRecord = (
   usage: UsageGateOutput | null = null,
 ): PaceRecord => {
   const counts = [pace.concurrency];
-  if (resource) counts.push(resource.batch_size);
+  // unavailable must fail open: a missing host sample never cuts the batch to 0, even if a
+  // malformed verdict carried batch_size 0 (defence in depth on top of evaluateResourceGate).
+  if (resource) {
+    const size = resource.verdict === 'unavailable' && resource.batch_size <= 0 ? planned : resource.batch_size;
+    counts.push(size);
+  }
   if (usage && USAGE_CUTS.includes(usage.verdict)) counts.push(usage.workers);
   return {
     at: new Date(now * 1000).toISOString(),

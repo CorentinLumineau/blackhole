@@ -61,6 +61,16 @@ describe('claimIssue', () => {
     expect(await claimIssue(f.ops, 1, 'acct-a', 'me', lease)).toEqual({ verdict: 'CLOSED' });
     expect(f.calls).toEqual([]);
   });
+  test('an unclaimed issue with an open linked PR is HELD', async () => {
+    const f = fake([snap([])], ago(1));
+    expect(await claimIssue(f.ops, 1, 'acct-a', 'me', lease)).toEqual({ verdict: 'HELD', held_by: 'open-pr' });
+    expect(f.calls).toEqual([]);
+  });
+  test('an already-owned claim with an open PR stays ALREADY-OWN', async () => {
+    const f = fake([snap(['in-progress:acct-a'], { assignees: ['me'] })], ago(1));
+    expect(await claimIssue(f.ops, 1, 'acct-a', 'me', lease)).toEqual({ verdict: 'ALREADY-OWN' });
+    expect(f.calls).toEqual([]);
+  });
   test('an absent updatedAt on a foreign claim reads as live', async () => {
     const f = fake([snap(['in-progress:acct-b'], { updatedAt: null })]);
     expect((await claimIssue(f.ops, 1, 'acct-a', 'me', lease)).verdict).toBe('HELD');
