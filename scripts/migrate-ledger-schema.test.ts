@@ -244,9 +244,19 @@ describe('migrate-ledger-schema CLI (--ledger flag)', () => {
       fs.writeFileSync(unreadable, JSON.stringify({ findings: [] }));
       fs.chmodSync(unreadable, 0o000);
       try {
-        const rUnreadable = runCli(['--ledger', unreadable]);
-        expect(rUnreadable.exitCode).not.toBe(0);
-        expect(rUnreadable.stderr.toString().trim().split('\n')).toHaveLength(1);
+        // root bypasses file mode bits, so there the file stays readable and the case does not apply
+        let modeEnforced = true;
+        try {
+          fs.accessSync(unreadable, fs.constants.R_OK);
+          modeEnforced = false;
+        } catch {
+          modeEnforced = true;
+        }
+        if (modeEnforced) {
+          const rUnreadable = runCli(['--ledger', unreadable]);
+          expect(rUnreadable.exitCode).not.toBe(0);
+          expect(rUnreadable.stderr.toString().trim().split('\n')).toHaveLength(1);
+        }
       } finally {
         fs.chmodSync(unreadable, 0o644);
       }
