@@ -2,7 +2,7 @@
 type: plan
 summary: "Slice 1 of the GitHub native stacked PRs feature: per-repo stack_api detection, native stacks in the open-PR snapshot and bottom-only/no-retarget/top-only-parent guards, with base-branch stacking as the automatic fallback"
 status: current
-review_trigger: "on issue-close #1626"
+review_trigger: "on issue-close #1802"
 created: 2026-12-01
 last_updated: 2026-12-01
 related:
@@ -16,7 +16,7 @@ related:
 
 ## Scope Amendment
 
-This plan's detection tasks (T1, T5 and the matching docs) ship in the PR that closes #1626. T2 (adapter read and fixture), T3 (snapshot), T4 (guards G1-G3) and the doc rows that describe them are carried by a follow-up issue; this plan stays `current` until that slice lands.
+This plan's detection tasks (T1, T5 and the matching docs) ship in the PR that closes #1626. T2 (adapter read and fixture), T3 (snapshot), T4 (guards G1-G3) and the doc rows that describe them are carried by follow-up issue #1802; this plan stays `current` until that slice lands.
 
 ## Objective
 

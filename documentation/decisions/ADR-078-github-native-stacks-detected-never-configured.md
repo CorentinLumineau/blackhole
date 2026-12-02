@@ -17,7 +17,7 @@ related:
 
 Accepted — 2026-12-01 (owner concept approval for issue #1626, PD-22; slice 1 only: detection, visibility, guards).
 
-Delivery: the probe and the `stack_api` run-context fact (Decision 1) ship first; the snapshot visibility (Decision 2) and the three guards (Decision 3) are specified here and ship in the follow-up slice tracked by the issue the orchestrator files from the PR's Scope Amendment. Until then no code retargets, merges or parents differently for a native member.
+Delivery: the probe and the `stack_api` run-context fact (Decision 1) ship first; the snapshot visibility (Decision 2) and the three guards (Decision 3) are specified here and ship in the follow-up slice tracked by #1802. Until then no code retargets, merges or parents differently for a native member.
 
 ## Context
 

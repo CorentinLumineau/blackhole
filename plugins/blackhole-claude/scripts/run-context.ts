@@ -6,6 +6,7 @@ import { readJsonFile } from './lib/fs.ts';
 import { resolveUsageBudget } from './lib/usage-budget.ts';
 import { usageSourceFor, type UsageReading } from './lib/usage-source.ts';
 import { checkForgeAuthSync } from './lib/forge-doctor.ts';
+import { resolveForgeForRepo } from './lib/forge-detection.ts';
 import { retiredSleepModeWarning } from './lib/campaign-status/pending-decisions.ts';
 import { pluginVersionWarning, readPluginVersion, readPluginVersionCheck } from './lib/plugin-drift.ts';
 import { mercureCompanion, mercureDriftWarning, readInstalledMercure } from './lib/mercure-drift.ts';
@@ -100,9 +101,13 @@ const main = () => {
   // Campaign state belongs to the project the command runs in (working directory).
   const campaignDir = path.resolve(typeof flags['campaign-dir'] === 'string' ? flags['campaign-dir'] : '.blackhole');
   const config = readConfig(path.join(campaignDir, 'config.json'));
+  const resolvedForge = resolveForgeForRepo(
+    process.cwd(),
+    typeof config.config.forge === 'string' ? config.config.forge : undefined,
+  );
   const stackApi = probeStackApi({
     repo: typeof config.config.repo === 'string' ? config.config.repo : null,
-    forge: typeof config.config.forge === 'string' ? config.config.forge : 'github',
+    forge: resolvedForge.ok ? resolvedForge.forge : null,
     forgeChannel: ghAuthenticated ? 'gh' : process.env.GH_TOKEN || process.env.GITHUB_TOKEN ? 'rest' : null,
   });
   const context = detectRunContext(process.env, { ghAuthenticated, stackApi: stackApi.status }, tools, {
