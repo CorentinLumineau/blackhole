@@ -1,5 +1,16 @@
 import { runGlab, runGlabJson, runGlabText } from './glab-cli.ts';
 import { claimIssue, latestClosingPrActivity, releaseIssue, type ClaimOps } from './claim.ts';
+import {
+  clearPhase as clearTargetPhase,
+  setPhase as setTargetPhase,
+  upsertStateCommentWithOps,
+  type ClearPhaseResult,
+  type LifecyclePhase,
+  type PhaseLabelSpec,
+  type PhaseOps,
+  type PhaseResult,
+  type PhaseTarget,
+} from './phase.ts';
 import { isUnavailable, readDependencies, writeDependencies, type BodyChannel, type NativeDependencyChannel } from './dependencies.ts';
 import type {
   ClaimLease,
@@ -311,6 +322,59 @@ export class GitLabForgeAdapter implements ForgeAdapter {
 
   async release(issue: number, lane: string): Promise<ReleaseResult> {
     return releaseIssue(this.claimOps(), issue, lane, await this.viewerLogin());
+  }
+
+  async setPhase(target: PhaseTarget, phase: LifecyclePhase): Promise<PhaseResult> {
+    return setTargetPhase(this.phaseOps(), target, phase);
+  }
+
+  async clearPhase(target: PhaseTarget): Promise<ClearPhaseResult> {
+    return clearTargetPhase(this.phaseOps(), target);
+  }
+
+  async upsertStateComment(issue: number, markerPrefix: string, body: string): Promise<'created' | 'updated'> {
+    const base = `projects/${encodeURIComponent(this.repo)}/issues/${issue}/notes`;
+    return upsertStateCommentWithOps(
+      {
+        listComments: async () =>
+          (glabApiJson<Array<{ id: number; body?: string }>>(`${base}?per_page=100`) ?? []).map((n) => ({
+            id: n.id,
+            body: n.body ?? '',
+          })),
+        createComment: async (text) => {
+          await this.issueComment(issue, text);
+        },
+        updateComment: async (id, text) => {
+          glabApiJson(`${base}/${id}?body=${encodeURIComponent(text)}`, 'PUT');
+        },
+      },
+      markerPrefix,
+      body,
+    );
+  }
+
+  private ensurePhaseLabel(label: string, spec: PhaseLabelSpec): void {
+    const query = `name=${encodeURIComponent(label)}&color=${encodeURIComponent(`#${spec.color}`)}&description=${encodeURIComponent(spec.description)}`;
+    try {
+      glabApiJson(`projects/${encodeURIComponent(this.repo)}/labels?${query}`, 'POST');
+    } catch (error) {
+      if (!/already exists|409/i.test(String(error))) throw error;
+    }
+  }
+
+  private phaseOps(): PhaseOps {
+    return {
+      readLabels: async (target) => {
+        if (target.type === 'issue') {
+          const row = glabApiJson<GlabIssueRow>(`projects/${encodeURIComponent(this.repo)}/issues/${target.number}`);
+          return mapIssue(row).labels.map((l) => l.name);
+        }
+        return (await this.prView(target.number)).labels ?? [];
+      },
+      ensureLabel: async (label, spec) => this.ensurePhaseLabel(label, spec),
+      labelAdd: (target, label) => this.labelAdd(target, [label]),
+      labelRemove: (target, label) => this.labelRemove(target, [label]),
+    };
   }
 
   async viewerLogin(): Promise<string> {

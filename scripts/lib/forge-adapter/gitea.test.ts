@@ -560,7 +560,12 @@ describe('GiteaForgeAdapter claim and release', () => {
   const fresh = new Date(Date.now() - 3_600_000).toISOString();
   const stale = new Date(Date.now() - 48 * 3_600_000).toISOString();
   const row = (extra: Record<string, unknown> = {}) => ({ number: 7, title: 't', state: 'open', labels: [], assignees: [], updated_at: fresh, ...extra });
-  const LABELS = [{ id: 1, name: 'in-progress:acct-a' }, { id: 2, name: 'in-progress:acct-b' }];
+  const LABELS = [
+    { id: 1, name: 'in-progress:acct-a' },
+    { id: 2, name: 'in-progress:acct-b' },
+    { id: 10, name: 'phase:handle' },
+    { id: 11, name: 'phase:plan' },
+  ];
   let apiSpy: ReturnType<typeof spyOn<typeof gtCli, 'runGtApiJson'>>;
   let apiCalls: Array<{ method: string; endpoint: string; body: unknown }> = [];
 
@@ -571,7 +576,7 @@ describe('GiteaForgeAdapter claim and release', () => {
       apiCalls.push({ method, endpoint, body });
       const failure = fail(method, endpoint);
       if (failure) throw new Error(failure);
-      if (endpoint.includes('/labels?')) return { data: LABELS, headers: 'X-Total-Count: 2\n' };
+      if (endpoint.includes('/labels?')) return { data: LABELS, headers: `X-Total-Count: ${LABELS.length}\n` };
       return { data: reply(method, endpoint), headers: '' };
     }) as never);
   };
@@ -625,6 +630,32 @@ describe('GiteaForgeAdapter claim and release', () => {
     mock$(() => row({ state: 'closed' }));
     await adapter.issueClose(7, 'completed');
     expect(apiCalls).toEqual([{ method: 'PATCH', endpoint: 'repos/owner/repo/issues/7', body: { state: 'closed' } }]);
+  });
+
+  test('setPhase swaps phase:* labels and upsertStateComment edits existing state comment in place', async () => {
+    mock$((method, endpoint) => {
+      if (method === 'GET' && endpoint === 'repos/owner/repo/issues/7') {
+        return row({ labels: [{ name: 'phase:handle' }] });
+      }
+      if (method === 'GET' && endpoint.startsWith('repos/owner/repo/labels?')) {
+        return [
+          { id: 10, name: 'phase:handle' },
+          { id: 11, name: 'phase:plan' },
+        ];
+      }
+      if (method === 'GET' && endpoint.startsWith('repos/owner/repo/issues/7/comments')) {
+        return [{ id: 88, body: '<!-- blackhole:state wave=1 -->' }];
+      }
+      return {};
+    });
+
+    const res = await adapter.setPhase({ type: 'issue', number: 7 }, 'plan');
+    expect(res.verdict).toBe('UPDATED');
+    expect(sent('POST', 'repos/owner/repo/labels')).toMatchObject({
+      body: { name: 'phase:plan', color: '#C8B2F7' },
+    });
+    expect(await adapter.upsertStateComment(7, '<!-- blackhole:state ', 'next\n<!-- blackhole:state wave=2 -->')).toBe('updated');
+    expect(sent('PATCH', 'repos/owner/repo/issues/comments/88')).toBeDefined();
   });
 });
 

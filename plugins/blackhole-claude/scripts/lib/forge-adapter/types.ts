@@ -1,3 +1,5 @@
+import type { ClearPhaseResult, LifecyclePhase, PhaseResult, PhaseTarget } from './phase.ts';
+
 /** Supported forge backends — ADR-027 */
 export type ForgeType = 'github' | 'gitea' | 'gitlab';
 
@@ -219,6 +221,12 @@ export interface ForgeAdapter {
   claim(issue: number, lane: string, user: string, lease?: ClaimLease): Promise<ClaimResult>;
   /** Removes the lane label and the authenticated user's assignment; `NOT-HELD` writes nothing. */
   release(issue: number, lane: string): Promise<ReleaseResult>;
+  /** Sets a mutually exclusive `phase:*` label on an issue or PR (adds new before removing old; no-op when already set). */
+  setPhase(target: PhaseTarget, phase: LifecyclePhase): Promise<PhaseResult>;
+  /** Removes all `phase:*` labels from an issue or PR; no-op when none are present. */
+  clearPhase(target: PhaseTarget): Promise<ClearPhaseResult>;
+  /** Edits an existing issue comment containing `markerPrefix` in place, or creates one if absent. */
+  upsertStateComment(issue: number, markerPrefix: string, body: string): Promise<'created' | 'updated'>;
   /** The login the forge CLI is authenticated as. */
   viewerLogin(): Promise<string>;
 }

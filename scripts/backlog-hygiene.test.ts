@@ -95,6 +95,18 @@ function makeFakeForge(opts: {
       writes.push({ op: 'release', args: [issue, lane] });
       return { verdict: 'RELEASED' };
     },
+    setPhase: async (target, phase) => {
+      writes.push({ op: 'setPhase', args: [target, phase] });
+      return { verdict: 'UPDATED', phase, label: `phase:${phase}`, added: true, removed: [], removeErrors: [] };
+    },
+    clearPhase: async (target) => {
+      writes.push({ op: 'clearPhase', args: [target] });
+      return { verdict: 'CLEARED', removed: [], removeErrors: [] };
+    },
+    upsertStateComment: async (issue, marker, body) => {
+      writes.push({ op: 'upsertStateComment', args: [issue, marker, body] });
+      return 'created';
+    },
     viewerLogin: async () => 'blackhole-bot',
   };
   return { adapter, writes };
@@ -294,5 +306,27 @@ describe('scripts/backlog-hygiene.ts', () => {
         appPassSkipped: true,
       }),
     ).toBe('Backlog hygiene: released 2, closed 1, relabelled 3, held 1, unresolved 4; app labels skipped: issue_labels.apps unset');
+  });
+
+  test('sweeps stray phase:* labels on closed items and unclaimed open issues while keeping live claimed ones', async () => {
+    const fake = makeFakeForge({
+      issues: [
+        makeIssue(1, { state: 'OPEN', labels: [{ name: 'in-progress:antigravity' }, { name: 'phase:implement' }], updatedAt: new Date(NOW).toISOString() }),
+        makeIssue(2, { state: 'OPEN', labels: [{ name: 'phase:plan' }, { name: 'ready' }], updatedAt: new Date(NOW).toISOString() }),
+        makeIssue(3, { state: 'CLOSED', labels: [{ name: 'phase:review' }] }),
+      ],
+      prs: [
+        makePr(10, { state: 'MERGED', labels: ['phase:loop'] }),
+        makePr(11, { state: 'OPEN', labels: ['phase:review'] }),
+      ],
+    });
+    const result = await runHygiene(dir, { adapter: fake.adapter, now: NOW, peers: soloPeers });
+    const removals = fake.writes.filter((w) => w.op === 'labelRemove');
+    expect(removals).toEqual([
+      { op: 'labelRemove', args: [{ type: 'issue', number: 2 }, ['phase:plan']] },
+      { op: 'labelRemove', args: [{ type: 'issue', number: 3 }, ['phase:review']] },
+      { op: 'labelRemove', args: [{ type: 'pr', number: 10 }, ['phase:loop']] },
+    ]);
+    expect(result.actions.some((a) => a.includes('cleared stray phase label(s) on issue #2'))).toBe(true);
   });
 });

@@ -99,3 +99,7 @@ Set `notes: awaiting-plan-approval` until user confirms.
  
  If plan exceeds one reviewable PR → stop, split per `issue-splitting.md`,
  AskQuestion (through `askOrPark()`, `clarify-gates.md` § C3 adapter), do not spawn implement.
+
+## Phase label
+
+On planner spawn, run `bun run scripts/phase-label.ts --set plan --issue <N> [--wave <W> --run-id <id> --lane <lane>]` (`forge-sync.md` § Phase labels); run `--clear` if blocked at an owner gate.

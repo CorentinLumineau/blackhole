@@ -46,4 +46,10 @@ describe('isClaimStale', () => {
   test('recent PR activity keeps the claim live', () => {
     expect(isClaimStale({ ...base, updatedAt: hoursAgo(30), activityAt: hoursAgo(1) })).toBe(false);
   });
+
+  test('laneOfLabel ignores phase:* labels', () => {
+    for (const p of ['phase:handle', 'phase:plan', 'phase:implement', 'phase:review', 'phase:loop']) {
+      expect(laneOfLabel(p)).toBeNull();
+    }
+  });
 });

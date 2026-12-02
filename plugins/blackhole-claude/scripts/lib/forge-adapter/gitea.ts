@@ -1,5 +1,16 @@
 import { probeGt, runGtApiJson } from './gt-cli.ts';
 import { claimIssue, latestClosingPrActivity, releaseIssue, type ClaimOps } from './claim.ts';
+import {
+  clearPhase as clearTargetPhase,
+  setPhase as setTargetPhase,
+  upsertStateCommentWithOps,
+  type ClearPhaseResult,
+  type LifecyclePhase,
+  type PhaseLabelSpec,
+  type PhaseOps,
+  type PhaseResult,
+  type PhaseTarget,
+} from './phase.ts';
 import { isUnavailable, readDependencies, writeDependencies, type BodyChannel, type NativeDependencyChannel, type NativeEdge } from './dependencies.ts';
 import type {
   ClaimLease,
@@ -341,9 +352,13 @@ export class GiteaForgeAdapter implements ForgeAdapter {
     runGtApiJson('POST', `repos/${this.apiSlug()}/issues/${entity.number}/labels`, { labels: this.labelIds(labels) });
   }
 
-  private ensureLabel(label: string): void {
+  private ensureLabel(label: string, spec?: PhaseLabelSpec): void {
     try {
-      runGtApiJson('POST', `repos/${this.apiSlug()}/labels`, { name: label, color: '#1d76db' });
+      runGtApiJson('POST', `repos/${this.apiSlug()}/labels`, {
+        name: label,
+        color: spec ? `#${spec.color}` : '#1d76db',
+        ...(spec?.description ? { description: spec.description } : {}),
+      });
     } catch (error) {
       if (!/already exists|HTTP\s*(?:409|422)/i.test(String(error))) throw error;
     }
@@ -363,6 +378,46 @@ export class GiteaForgeAdapter implements ForgeAdapter {
 
   async release(issue: number, lane: string): Promise<ReleaseResult> {
     return releaseIssue(this.claimOps(), issue, lane, await this.viewerLogin());
+  }
+
+  async setPhase(target: PhaseTarget, phase: LifecyclePhase): Promise<PhaseResult> {
+    return setTargetPhase(this.phaseOps(), target, phase);
+  }
+
+  async clearPhase(target: PhaseTarget): Promise<ClearPhaseResult> {
+    return clearTargetPhase(this.phaseOps(), target);
+  }
+
+  async upsertStateComment(issue: number, markerPrefix: string, body: string): Promise<'created' | 'updated'> {
+    return upsertStateCommentWithOps(
+      {
+        listComments: async () =>
+          runGtApiJson<Array<{ id: number; body?: string | null }>>(
+            'GET',
+            `repos/${this.apiSlug()}/issues/${issue}/comments?limit=100`,
+          ).data.map((c) => ({ id: c.id, body: c.body ?? '' })),
+        createComment: async (text) => {
+          await this.issueComment(issue, text);
+        },
+        updateComment: async (id, text) => {
+          runGtApiJson('PATCH', `repos/${this.apiSlug()}/issues/comments/${id}`, { body: text });
+        },
+      },
+      markerPrefix,
+      body,
+    );
+  }
+
+  private phaseOps(): PhaseOps {
+    return {
+      readLabels: async (target) => {
+        const row = runGtApiJson<GiteaApiIssueRow>('GET', `repos/${this.apiSlug()}/issues/${target.number}`).data;
+        return (row.labels ?? []).map((l) => l.name);
+      },
+      ensureLabel: async (label, spec) => this.ensureLabel(label, spec),
+      labelAdd: async (target, label) => this.addLabels(target, [label]),
+      labelRemove: (target, label) => this.labelRemove(target, [label]),
+    };
   }
 
   async viewerLogin(): Promise<string> {

@@ -175,3 +175,8 @@ one account is unsafe until then.
   `resolveCatchup` throws a message naming the replacement when either is present, even as `null`,
   and no auto-migration runs. The decision itself (a pace floor gated fail-closed by `--floor`) is
   unchanged.
+- 2026-12-02 (issue #1778): Extends C4's forge-label surface with five mutually exclusive
+  lifecycle labels (`phase:handle`, `phase:plan`, `phase:implement`, `phase:review`, `phase:loop`)
+  via `ForgeAdapter.setPhase`/`clearPhase` and an in-place wave state comment marker
+  (`<!-- blackhole:state ... -->`). `phase:*` labels are orthogonal to `in-progress:<lane>` claim
+  labels and are ignored by `claimIssue`, `laneOfLabel`, and `classifyBlocked`.

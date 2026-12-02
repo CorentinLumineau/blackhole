@@ -17,6 +17,17 @@ import {
   type RestPrRow,
 } from './github-rest.ts';
 import { claimIssue, latestClosingPrActivity, releaseIssue, type ClaimOps } from './claim.ts';
+import {
+  clearPhase as clearTargetPhase,
+  setPhase as setTargetPhase,
+  upsertStateCommentWithOps,
+  type ClearPhaseResult,
+  type LifecyclePhase,
+  type PhaseLabelSpec,
+  type PhaseOps,
+  type PhaseResult,
+  type PhaseTarget,
+} from './phase.ts';
 import { isUnavailable, readDependencies, writeDependencies, type BodyChannel, type NativeDependencyChannel, type NativeEdge } from './dependencies.ts';
 import type {
   ClaimLease,
@@ -131,6 +142,57 @@ export class GitHubForgeAdapter implements ForgeAdapter {
 
   async release(issue: number, lane: string): Promise<ReleaseResult> {
     return releaseIssue(this.claimOps(), issue, lane, await this.viewerLogin());
+  }
+
+  async setPhase(target: PhaseTarget, phase: LifecyclePhase): Promise<PhaseResult> {
+    return setTargetPhase(this.phaseOps(), target, phase);
+  }
+
+  async clearPhase(target: PhaseTarget): Promise<ClearPhaseResult> {
+    return clearTargetPhase(this.phaseOps(), target);
+  }
+
+  async upsertStateComment(issue: number, markerPrefix: string, body: string): Promise<'created' | 'updated'> {
+    return upsertStateCommentWithOps(
+      {
+        listComments: async () =>
+          runGhApiRestJson<Array<{ id: number; body?: string }>>(
+            'GET',
+            `repos/${this.repo}/issues/${issue}/comments?per_page=100`,
+          ).map((c) => ({ id: c.id, body: c.body ?? '' })),
+        createComment: async (text) => {
+          runGhApiRestJson('POST', `repos/${this.repo}/issues/${issue}/comments`, { body: text });
+        },
+        updateComment: async (id, text) => {
+          runGhApiRestJson('PATCH', `repos/${this.repo}/issues/comments/${id}`, { body: text });
+        },
+      },
+      markerPrefix,
+      body,
+    );
+  }
+
+  private ensurePhaseLabel(label: string, spec: PhaseLabelSpec): void {
+    const res = runGhApi('POST', `repos/${this.repo}/labels`, {
+      name: label,
+      color: spec.color,
+      description: spec.description,
+    });
+    if (res.status !== 0 && !/already_exists|HTTP\s*422/i.test(`${res.stderr}\n${res.stdout}`)) {
+      throw new Error(res.stderr.trim() || res.stdout.trim() || `creating label ${label} failed`);
+    }
+  }
+
+  private phaseOps(): PhaseOps {
+    return {
+      readLabels: async (target) =>
+        target.type === 'issue'
+          ? mapRestIssue(viewIssue(this.repo, target.number)).labels.map((l) => l.name)
+          : viewPr(this.repo, target.number).labels ?? [],
+      ensureLabel: async (label, spec) => this.ensurePhaseLabel(label, spec),
+      labelAdd: (target, label) => this.labelAdd(target, [label]),
+      labelRemove: (target, label) => this.labelRemove(target, [label]),
+    };
   }
 
   async viewerLogin(): Promise<string> {

@@ -3,6 +3,7 @@ import { issueMatchesScope } from '../forge-scope.ts';
 import type { QueueJson } from './campaign-status/types.ts';
 import { prLinksIssue } from './claim-release.ts';
 import { latestClosingPrActivity } from './forge-adapter/claim.ts';
+import { PHASE_LABEL_PREFIX } from './forge-adapter/phase.ts';
 import type { ForgeAdapter, ForgeIssue, ForgePr } from './forge-adapter/types.ts';
 import { DEFAULT_CLAIM_LEASE_HOURS, isClaimStale, LANE_LABEL_PREFIX, laneOfLabel, ownLanes } from './lane.ts';
 import { ISSUE_LIMIT } from './pareto-score.ts';
@@ -640,4 +641,89 @@ export function planCategoryLabels(
     }
   }
   return updates.sort((a, b) => a.number - b.number);
+}
+
+export type StrayPhaseCandidate = {
+  type: 'issue' | 'pr';
+  number: number;
+  labels: string[];
+  reason: 'closed' | 'unclaimed';
+};
+
+export type PhaseCleanupReport = {
+  cleared: StrayPhaseCandidate[];
+  failed: Array<{ type: 'issue' | 'pr'; number: number; error: string }>;
+};
+
+/**
+ * Finds stray `phase:*` labels on closed issues/PRs and on open issues lacking a live `in-progress:*`
+ * claim (or whose stale claim was just released). Never misreads `phase:*` as a claim.
+ */
+export function findStrayPhaseLabels(input: {
+  issues: ForgeIssue[];
+  prs: ForgePr[];
+  releasedIssues?: ReadonlySet<number>;
+  peerClaims?: Record<string, string>;
+}): StrayPhaseCandidate[] {
+  const candidates: StrayPhaseCandidate[] = [];
+  const seen = new Set<string>();
+
+  for (const issue of input.issues) {
+    const key = `issue:${issue.number}`;
+    if (seen.has(key)) continue;
+    const phaseLabels = issue.labels.map((l) => l.name).filter((n) => n.startsWith(PHASE_LABEL_PREFIX));
+    if (phaseLabels.length === 0) continue;
+    seen.add(key);
+
+    if (issue.state !== 'OPEN') {
+      candidates.push({ type: 'issue', number: issue.number, labels: phaseLabels, reason: 'closed' });
+      continue;
+    }
+
+    const hasLiveClaim =
+      (issue.labels.some((l) => l.name.startsWith(LANE_LABEL_PREFIX)) &&
+        !input.releasedIssues?.has(issue.number)) ||
+      Boolean(input.peerClaims?.[String(issue.number)]);
+    if (!hasLiveClaim) {
+      candidates.push({ type: 'issue', number: issue.number, labels: phaseLabels, reason: 'unclaimed' });
+    }
+  }
+
+  for (const pr of input.prs) {
+    const key = `pr:${pr.number}`;
+    if (seen.has(key)) continue;
+    if (pr.state === 'OPEN') continue;
+    const phaseLabels = (pr.labels ?? []).filter((n) => n.startsWith(PHASE_LABEL_PREFIX));
+    if (phaseLabels.length === 0) continue;
+    seen.add(key);
+    candidates.push({ type: 'pr', number: pr.number, labels: phaseLabels, reason: 'closed' });
+  }
+
+  return candidates.sort((a, b) => (a.type === b.type ? a.number - b.number : a.type.localeCompare(b.type)));
+}
+
+/** Removes stray `phase:*` labels through `adapter.labelRemove`, continuing on per-item failures. */
+export async function executeStrayPhaseCleanup(
+  adapter: Pick<ForgeAdapter, 'labelRemove'>,
+  candidates: StrayPhaseCandidate[],
+  opts: { dryRun?: boolean } = {},
+): Promise<PhaseCleanupReport> {
+  const report: PhaseCleanupReport = { cleared: [], failed: [] };
+  for (const c of candidates) {
+    if (opts.dryRun) {
+      report.cleared.push(c);
+      continue;
+    }
+    try {
+      await adapter.labelRemove({ type: c.type, number: c.number }, c.labels);
+      report.cleared.push(c);
+    } catch (error) {
+      report.failed.push({
+        type: c.type,
+        number: c.number,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+  return report;
 }

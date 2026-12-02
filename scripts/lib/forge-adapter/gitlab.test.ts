@@ -470,4 +470,19 @@ describe('GitLabForgeAdapter claim and release', () => {
       runGlabSpy.mockRestore();
     }
   });
+
+  test('setPhase ensures/swaps phase:* labels and upsertStateComment updates existing note in place', async () => {
+    mockGlab((endpoint) => {
+      if (endpoint === issueEndpoint) return issue({ labels: ['phase:handle'] });
+      if (endpoint.startsWith(`${issueEndpoint}/notes?`)) return [{ id: 77, body: '<!-- blackhole:state wave=1 -->' }];
+      return {};
+    });
+
+    const res = await adapter.setPhase({ type: 'issue', number: 7 }, 'plan');
+    expect(res.verdict).toBe('UPDATED');
+    expect(textCalls).toContainEqual(['issue', 'update', '7', '--repo', 'group/project', '--label', 'phase:plan']);
+    expect(textCalls).toContainEqual(['issue', 'update', '7', '--repo', 'group/project', '--unlabel', 'phase:handle']);
+    expect(await adapter.upsertStateComment(7, '<!-- blackhole:state ', 'updated\n<!-- blackhole:state wave=2 -->')).toBe('updated');
+    expect(apiWrites()).toContain(`${issueEndpoint}/notes/77?body=${encodeURIComponent('updated\n<!-- blackhole:state wave=2 -->')}`);
+  });
 });

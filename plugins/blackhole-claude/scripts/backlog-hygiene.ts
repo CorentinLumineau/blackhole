@@ -6,7 +6,9 @@ import {
   applyCloseProposals,
   closeCandidates,
   executeStaleClaimReleases,
+  executeStrayPhaseCleanup,
   findStaleOwnClaims,
+  findStrayPhaseLabels,
   parseCloseProposals,
   planCategoryLabels,
   readAppLabelMap,
@@ -227,9 +229,11 @@ export async function runHygiene(campaignDir: string, opts: RunOptions = {}): Pr
 
   const appMap = readAppLabelMap(ctx.config);
   const scope = readScope(ctx.config);
-  const [issues, prs] = await Promise.all([
+  const [issues, prs, closedIssuesList, closedPrsList] = await Promise.all([
     ctx.adapter.issueList({ state: 'open', limit: ISSUE_LIMIT }),
     ctx.adapter.prList({ state: 'open', limit: MERGED_PR_LIMIT }),
+    ctx.adapter.issueList({ state: 'closed', limit: 100 }),
+    ctx.adapter.prList({ state: 'closed', limit: 100 }),
   ]);
 
   const stale = findStaleOwnClaims({
@@ -289,7 +293,24 @@ export async function runHygiene(campaignDir: string, opts: RunOptions = {}): Pr
     }
   }
 
-  const failedCount = releaseReport.failed.length + closeFailedCount + labelFailed;
+  const releasedSet = new Set(releaseReport.released.map((r) => r.issue));
+  const strayPhaseCandidates = findStrayPhaseLabels({
+    issues: [...issues, ...closedIssuesList],
+    prs: [...prs, ...closedPrsList],
+    releasedIssues: releasedSet,
+    peerClaims: ctx.peers,
+  });
+  const phaseCleanup = await executeStrayPhaseCleanup(ctx.adapter, strayPhaseCandidates, { dryRun });
+  for (const c of phaseCleanup.cleared) {
+    actions.push(
+      `${dryRun ? 'would clear' : 'cleared'} stray phase label(s) on ${c.type} #${c.number} (${c.reason}): ${c.labels.join(', ')}`,
+    );
+  }
+  for (const f of phaseCleanup.failed) {
+    actions.push(`failed phase clear on ${f.type} #${f.number}: ${f.error}`);
+  }
+
+  const failedCount = releaseReport.failed.length + closeFailedCount + labelFailed + phaseCleanup.failed.length;
   return {
     actions,
     failedCount,
