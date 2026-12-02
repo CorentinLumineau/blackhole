@@ -36,6 +36,11 @@ describe('prReadiness', () => {
     expect(out.blocking_reasons).toEqual(['gate-absent']);
   });
 
+  test('a skipped gate run is gate-pending, matching ci-verdict, never ready', () => {
+    const out = check({ listCheckRunsSnapshot: () => snapshot([run('pr-fast-gate / gate', 'completed', 'skipped')]) });
+    expect(out.blocking_reasons).toEqual(['gate-pending']);
+  });
+
   test('a truncated check-runs snapshot is checks-truncated, not gate-absent', () => {
     const out = check({ listCheckRunsSnapshot: () => snapshot([run('lint')], 130) });
     expect(out.blocking_reasons).toEqual(['checks-truncated']);

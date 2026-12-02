@@ -6,7 +6,7 @@ import * as path from 'path';
 import { root } from '../build/paths.ts';
 import { readJsonFile } from '../fs.ts';
 import type { ForgeCheck } from '../forge-adapter/types.ts';
-import { checksFromSnapshot, ciVerdict, requiredChecksFromConfig, unconfiguredPendingMessage, withoutSupersededCancelled, type CiVerdictOptions } from './ci-verdict.ts';
+import { checksFromSnapshot, ciVerdict, ignoredChecksFromConfig, requiredChecksFromConfig, unconfiguredPendingMessage, withoutSupersededCancelled, type CiVerdictOptions } from './ci-verdict.ts';
 
 const fixture = (name: string) => {
   const file = path.join(root, 'fixtures', 'ci-verdict', name);
@@ -242,7 +242,20 @@ describe('ciVerdict drops only a CANCELLED run a newer run of the same PR workfl
     const other = { name: 'verify', status: 'COMPLETED', conclusion: 'CANCELLED', producer: PRODUCER, startedAt: T1, runId: 1, suiteId: 11 } as const;
     expect(ciVerdict([newer('SUCCESS'), other])).toMatchObject({ verdict: 'red', failing: ['verify'] });
     const vercel = (c: ForgeCheck['conclusion'], runId: number, suiteId: number): ForgeCheck => ({ name: 'Vercel', status: 'COMPLETED', conclusion: c, producer: PRODUCER, startedAt: T1, runId, suiteId });
-    expect(ciVerdict([newer('SUCCESS'), vercel('FAILURE', 1, 11), vercel('SUCCESS', 2, 12)]).ignored).toEqual(['Vercel', 'Vercel']);
+    expect(ciVerdict([newer('SUCCESS'), vercel('FAILURE', 1, 11), vercel('SUCCESS', 2, 12)], { ignoredChecks: ['^Vercel'] }).ignored).toEqual(['Vercel', 'Vercel']);
+  });
+});
+
+describe('merge_ready.ignored_checks', () => {
+  test('nothing is ignored by default: a failing Vercel check gates the merge', () => {
+    expect(ciVerdict([{ name: 'verify', status: 'COMPLETED', conclusion: 'SUCCESS' }, { name: 'Vercel', status: 'COMPLETED', conclusion: 'FAILURE' }]))
+      .toMatchObject({ verdict: 'red', failing: ['Vercel'], ignored: [] });
+  });
+  test('ignoredChecksFromConfig reads the list and fails closed on bad input', () => {
+    expect(ignoredChecksFromConfig({})).toEqual([]);
+    expect(ignoredChecksFromConfig({ merge_ready: { ignored_checks: ['^Vercel'] } })).toEqual(['^Vercel']);
+    expect(() => ignoredChecksFromConfig({ merge_ready: { ignored_checks: 'Vercel' } })).toThrow();
+    expect(() => ignoredChecksFromConfig({ merge_ready: { ignored_checks: ['('] } })).toThrow(/invalid regular expression/);
   });
 });
 
@@ -256,8 +269,8 @@ describe('ciVerdict (ADR-050)', () => {
     });
   });
 
-  test('a failure is red even while another check runs, and Vercel never gates', () => {
-    expect(ciVerdict(checksFromSnapshot(fixture('pr-event-red.json')))).toEqual({
+  test('a failure is red even while another check runs, and an ignored check never gates', () => {
+    expect(ciVerdict(checksFromSnapshot(fixture('pr-event-red.json')), { ignoredChecks: ['^Vercel'] })).toEqual({
       verdict: 'red',
       failing: ['Protocol Conformance'],
       pending: ['e2e-critical'],
@@ -268,7 +281,7 @@ describe('ciVerdict (ADR-050)', () => {
   test('in-progress checks or no gating checks at all are pending, never green', () => {
     expect(ciVerdict([{ name: 'verify', status: 'QUEUED', conclusion: null }]).verdict).toBe('pending');
     expect(ciVerdict([]).verdict).toBe('pending');
-    expect(ciVerdict([{ name: 'Vercel', status: 'COMPLETED', conclusion: 'FAILURE' }]).verdict).toBe('pending');
+    expect(ciVerdict([{ name: 'Vercel', status: 'COMPLETED', conclusion: 'FAILURE' }], { ignoredChecks: ['^Vercel'] }).verdict).toBe('pending');
   });
 
   test('an all-skipped set proves nothing ran, so it is pending, never green', () => {
@@ -329,7 +342,7 @@ describe('ciVerdict (ADR-050)', () => {
       expect(clean.missing_config).toBeUndefined();
       const red = ciVerdict([done('verify', 'FAILURE'), done('Release Notes Gate', 'SKIPPED')]);
       expect(red).toMatchObject({ verdict: 'red', failing: ['verify'] });
-      expect(ciVerdict([done('verify', 'SUCCESS'), done('Vercel – preview', 'SKIPPED')]).verdict).toBe('green');
+      expect(ciVerdict([done('verify', 'SUCCESS'), done('Vercel – preview', 'SKIPPED')], { ignoredChecks: ['^Vercel'] }).verdict).toBe('green');
     });
 
     test('the CLI repeats --required and exits 3 while a required check is missing', () => {

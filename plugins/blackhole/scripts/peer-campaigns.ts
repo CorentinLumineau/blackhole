@@ -102,13 +102,19 @@ type Clone = { worktree: string; registry: string };
  */
 export const recordedWorktree = (p: string, sep: string = path.sep): string => (sep === '\\' ? p.replaceAll('\\', '/') : p);
 
+/** The absolute git common dir of the clone `cwd` sits in (shared by all its worktrees); null outside a git repo. */
+export function gitCommonDir(cwd: string, git: RegistryDeps['git']): string | null {
+  const common = git(cwd, ['rev-parse', '--git-common-dir']);
+  return common.status === 0 && common.stdout ? path.resolve(cwd, common.stdout) : null;
+}
+
 /** The worktree toplevel and registry dir for a campaign dir, resolved from its parent; null outside a git repo. */
 export function resolveClone(campaignDir: string, deps: RegistryDeps): Clone | null {
   const base = path.dirname(path.resolve(campaignDir));
   const top = deps.git(base, ['rev-parse', '--show-toplevel']);
-  const common = deps.git(base, ['rev-parse', '--git-common-dir']);
-  if (top.status !== 0 || common.status !== 0 || !top.stdout || !common.stdout) return null;
-  return { worktree: recordedWorktree(fs.realpathSync(top.stdout)), registry: path.join(path.resolve(base, common.stdout), REGISTRY_DIR) };
+  const common = gitCommonDir(base, deps.git);
+  if (top.status !== 0 || !top.stdout || common === null) return null;
+  return { worktree: recordedWorktree(fs.realpathSync(top.stdout)), registry: path.join(common, REGISTRY_DIR) };
 }
 
 const readOptionalJson = (file: string): unknown => {

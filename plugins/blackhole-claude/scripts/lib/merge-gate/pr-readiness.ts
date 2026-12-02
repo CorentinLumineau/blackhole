@@ -67,7 +67,8 @@ export type ReadinessInput = {
 };
 
 const STATUS: Record<string, GateRun['status']> = { in_progress: 'in_progress', completed: 'completed' };
-const PASSING = new Set(['success', 'neutral', 'skipped']);
+/** A skipped gate run never ran the gate: ci-verdict.ts reads it as pending, so it is not passing here. */
+const PASSING = new Set(['success', 'neutral']);
 
 /** The gate's run among several rows: a run still going wins, then the first non-passing one, else the first. */
 const worstRun = (rows: GateRun[]): GateRun | 'absent' =>
@@ -111,7 +112,7 @@ export const evaluateReadiness = (input: ReadinessInput): PrReadiness => {
     if (gate_run === 'absent') reasons.push('gate-absent');
   }
   if (gate_run !== 'absent') {
-    if (gate_run.status !== 'completed') reasons.push('gate-pending');
+    if (gate_run.status !== 'completed' || gate_run.conclusion === 'skipped') reasons.push('gate-pending');
     else if (!PASSING.has(gate_run.conclusion ?? '')) reasons.push(`gate-failed:${gate_run.conclusion ?? 'unknown'}`);
   }
 

@@ -1,0 +1,80 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { spawnSync } from 'child_process';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { defaultWorktreeRoot, run } from './worktree-path.ts';
+
+const git = (cwd: string, ...args: string[]) => {
+  const r = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf-8' });
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+};
+
+const makeClone = (dir: string, config: Record<string, unknown>): string => {
+  fs.mkdirSync(path.join(dir, '.blackhole'), { recursive: true });
+  git(dir, 'init', '-q', '-b', 'main');
+  git(dir, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init');
+  fs.writeFileSync(path.join(dir, '.blackhole', 'config.json'), JSON.stringify(config));
+  return path.join(dir, '.blackhole');
+};
+
+let tmp: string;
+beforeEach(() => {
+  tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'wt-path-')));
+});
+afterEach(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+describe('defaultWorktreeRoot', () => {
+  test('namespaces by repo slug so two repos never share a root', () => {
+    expect(defaultWorktreeRoot('acme/api', '/x/api', '/t')).toBe('/t/blackhole/acme-api');
+    expect(defaultWorktreeRoot('me/monorepo', '/x/monorepo', '/t')).not.toBe(defaultWorktreeRoot('acme/api', '/x/api', '/t'));
+  });
+
+  test('falls back to the clone directory name and strips unsafe characters', () => {
+    expect(defaultWorktreeRoot(undefined, '/x/my repo', '/t')).toBe('/t/blackhole/my-repo');
+    expect(defaultWorktreeRoot('../../etc', '/x/r', '/t')).toBe('/t/blackhole/etc');
+  });
+});
+
+describe('worktree-path run', () => {
+  test('an unset scratchpad_dir resolves to a per-repo root, not a shared one', () => {
+    const campaign = makeClone(path.join(tmp, 'a'), { repo: 'acme/api' });
+    const r = run(['--issue', '12', '--campaign-dir', campaign], tmp);
+    expect(r.code).toBe(0);
+    expect(r.out).toBe(path.join(tmp, 'blackhole', 'acme-api', 'wt-12'));
+  });
+
+  test('an explicit scratchpad_dir wins', () => {
+    const campaign = makeClone(path.join(tmp, 'a'), { repo: 'acme/api', scratchpad_dir: path.join(tmp, 'shared') });
+    expect(run(['--issue', '12', '--campaign-dir', campaign], tmp).out).toBe(path.join(tmp, 'shared', 'wt-12'));
+  });
+
+  test("accepts an existing worktree of this clone", () => {
+    const campaign = makeClone(path.join(tmp, 'a'), { scratchpad_dir: path.join(tmp, 'shared') });
+    git(path.join(tmp, 'a'), 'worktree', 'add', '-q', path.join(tmp, 'shared', 'wt-12'), '-b', 'blackhole/issue-12');
+    expect(run(['--issue', '12', '--campaign-dir', campaign], tmp).code).toBe(0);
+  });
+
+  test("refuses another repo's worktree at the same path", () => {
+    const shared = path.join(tmp, 'shared');
+    const mine = makeClone(path.join(tmp, 'a'), { scratchpad_dir: shared });
+    makeClone(path.join(tmp, 'b'), { scratchpad_dir: shared });
+    git(path.join(tmp, 'b'), 'worktree', 'add', '-q', path.join(shared, 'wt-12'), '-b', 'blackhole/issue-12');
+    const r = run(['--issue', '12', '--campaign-dir', mine], tmp);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain('belongs to another clone');
+  });
+
+  test('refuses a non-empty directory that is not a git checkout', () => {
+    const shared = path.join(tmp, 'shared');
+    const campaign = makeClone(path.join(tmp, 'a'), { scratchpad_dir: shared });
+    fs.mkdirSync(path.join(shared, 'wt-12'), { recursive: true });
+    fs.writeFileSync(path.join(shared, 'wt-12', 'f'), 'x');
+    expect(run(['--issue', '12', '--campaign-dir', campaign], tmp).code).toBe(1);
+  });
+
+  test('usage errors exit 2', () => {
+    expect(run([], tmp).code).toBe(2);
+    expect(run(['--issue', 'x'], tmp).code).toBe(2);
+  });
+});

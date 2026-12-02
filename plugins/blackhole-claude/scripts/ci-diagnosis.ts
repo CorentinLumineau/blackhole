@@ -1,9 +1,10 @@
 import { createGitHubAdapter } from './lib/forge-adapter/index.ts';
 import { parseFlags } from './lib/argv-flags.ts';
-import { isVercelPreviewCheck } from './lib/merge-gate/ci-verdict.ts';
+import * as fs from 'fs';
+import { readJsonFile } from './lib/fs.ts';
+import { ignoredChecksFromConfig, isIgnoredCheck } from './lib/merge-gate/ci-verdict.ts';
 import { failingPaths, fingerprintLog, stripLogPrefix, type TrunkRedFailure } from './lib/trunk-red.ts';
 
-export { isVercelPreviewCheck };
 
 export type GhStep = {
   name: string;
@@ -102,9 +103,10 @@ export function isolateStepLog(fullLog: string, stepName: string): string {
   return lines.slice(-LOG_FALLBACK_TAIL).join('\n').trim();
 }
 
-export function listFailingJobs(jobs: GhJob[]): GhJob[] {
+/** Failed jobs, minus those matching the campaign's `merge_ready.ignored_checks` patterns. */
+export function listFailingJobs(jobs: GhJob[], ignoredChecks: readonly string[] = []): GhJob[] {
   return jobs.filter(
-    (job) => job.conclusion === 'failure' && !isVercelPreviewCheck(job.name),
+    (job) => job.conclusion === 'failure' && !isIgnoredCheck(job.name, ignoredChecks),
   );
 }
 
@@ -193,6 +195,7 @@ export async function diagnoseCi(
   pr: number,
   repo: string,
   runner: GhRunner = createGhRunner(),
+  ignoredChecks: readonly string[] = [],
 ): Promise<DiagnosisResult> {
   const notes: string[] = [];
   const headSha = await runner.getPrHeadSha(pr, repo);
@@ -205,7 +208,7 @@ export async function diagnoseCi(
 
   for (const run of failedRuns) {
     const jobs = await runner.listJobs(run.id, repo);
-    for (const job of listFailingJobs(jobs)) {
+    for (const job of listFailingJobs(jobs, ignoredChecks)) {
       failingJobs.push({
         id: job.id,
         name: job.name,
@@ -257,7 +260,11 @@ function parseArgs(argv: string[]): { pr: number; repo: string } {
 
 async function main() {
   const { pr, repo } = parseArgs(process.argv.slice(2));
-  const result = await diagnoseCi(pr, repo);
+  const configPath = '.blackhole/config.json';
+  const ignoredChecks = fs.existsSync(configPath)
+    ? ignoredChecksFromConfig(readJsonFile(configPath, configPath) as Record<string, unknown>)
+    : [];
+  const result = await diagnoseCi(pr, repo, undefined, ignoredChecks);
   console.log(JSON.stringify(result, null, 2));
 }
 
