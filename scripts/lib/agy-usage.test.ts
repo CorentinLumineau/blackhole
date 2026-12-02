@@ -230,4 +230,34 @@ describe('runAgyUsage', () => {
     expect(seenEnv?.ANTIGRAVITY).toBe('1');
     expect(seenEnv?.GEMINI_API_KEY).toBeUndefined();
   });
+
+  const captureSpawnEnv = (env: Record<string, string | undefined>) => {
+    let seenEnv: Record<string, string | undefined> | undefined;
+    const fakeSpawn = ((_bin: string, _args: string[], opts: { env?: Record<string, string | undefined> }) => {
+      seenEnv = opts.env;
+      return { pid: 1, output: [], stdout: '{}', stderr: '', status: 0, signal: null };
+    }) as unknown as Parameters<typeof runAgyUsage>[1];
+    runAgyUsage(env, fakeSpawn);
+    return seenEnv;
+  };
+
+  test('strips SSH_* vars when DBUS_SESSION_BUS_ADDRESS and DISPLAY or WAYLAND_DISPLAY are set', () => {
+    const ssh = { SSH_CONNECTION: '10.0.0.1 22 10.0.0.2 22', SSH_CLIENT: '10.0.0.1 22 22', SSH_TTY: '/dev/pts/0' };
+    for (const display of [{ DISPLAY: ':0' }, { WAYLAND_DISPLAY: 'wayland-0' }]) {
+      const seen = captureSpawnEnv({ ...ssh, DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1000/bus', ...display });
+      expect(seen?.SSH_CONNECTION).toBeUndefined();
+      expect(seen?.SSH_CLIENT).toBeUndefined();
+      expect(seen?.SSH_TTY).toBeUndefined();
+    }
+  });
+
+  test('preserves SSH_* vars in headless SSH sessions without a desktop keyring bus', () => {
+    const ssh = { SSH_CONNECTION: '10.0.0.1 22 10.0.0.2 22', SSH_CLIENT: '10.0.0.1 22 22', SSH_TTY: '/dev/pts/0' };
+    for (const extra of [{}, { DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1000/bus' }, { DISPLAY: ':0' }]) {
+      const seen = captureSpawnEnv({ ...ssh, ...extra });
+      expect(seen?.SSH_CONNECTION).toBe(ssh.SSH_CONNECTION);
+      expect(seen?.SSH_CLIENT).toBe(ssh.SSH_CLIENT);
+      expect(seen?.SSH_TTY).toBe(ssh.SSH_TTY);
+    }
+  });
 });

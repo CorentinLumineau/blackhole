@@ -20,6 +20,11 @@ Recovery must restore the **one-issue-per-worktree** invariant before any `imple
 
 Run at orchestrator turn start and during compaction recovery (after reading checkpoint):
 
+**Ownership first.** Only a path `git worktree list` (run in this clone) shows is this campaign's
+to recover. Any other `wt-<issue>` directory, including one under the same scratchpad, may hold
+another project's work: `scripts/worktree-path.ts` exits 1 on it, and no row of §4 applies. Never
+stash, reset, commit in or remove it; report the path to the owner.
+
 ```bash
 git worktree list
 git -C <scratchpad>/wt-<issue> status --porcelain

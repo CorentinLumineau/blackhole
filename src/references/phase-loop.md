@@ -132,7 +132,7 @@ D5 narrowing as Step 0.5 above).
 1. `gh pr view <n> --json headRefOid` equals local HEAD
 2. CI-wait (on `ci_wait: pr-events`, wait for the PR's CI event instead, per
    `project-thread-mode.md` § CI wait): a detached background poll, never a foreground agent sleep. `gh pr
-   checks <n>` must reach green (except Vercel preview — expected fail), but
+   checks <n>` must reach green (except checks matching `merge_ready.ignored_checks`, none by default), but
    the orchestrator does not block the turn on it synchronously
    (`V-PARETO-01` — no LLM turn sleeping >10 min in a foreground poll loop).
    Spawn the check as a background-executed command per harness — Bash

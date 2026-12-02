@@ -149,9 +149,16 @@ For each issue in `queue.json`:
 | Issue closed | Set `status: merged` or `closed`; `phase: done` |
 | PR merged (linked) | Set `pr`, `status: merged`, `phase: done` |
 | PR open, linked | Set `pr`, `phase: review` if was `implement` |
+| Entry's own `pr` merged without closing the issue (a `Part of #N` PR), issue still open | `status: blocked`, `notes: linked-pr-landed #P`, `pr` kept; parked once as an owner decision (close the issue, or re-route the remainder) and never re-dispatched |
+| Entry's own `pr` closed unmerged, issue open | `pr: null`, `status: ready`, `phase: handle`, `notes: pr-closed-unmerged #P` |
 | Title / labels changed | Update `title`, `size`, `labels` (label names array) from forge |
 | Milestone changed | Update `milestone` (title, or `null` if unassigned) from forge |
 | Still open, in queue | Refresh `depends_on` from body (step 6) |
+
+**Linked PR facts.** The `pr` rows apply to every non-done entry on an open issue, `in-flight` included; a merged
+PR whose body closes the issue by keyword is the forge's close lagging, so the forge OPEN state wins and the row does
+not fire. A `pr` outside the `prList` window is read through `readPrLanding`; a null read records `pr_facts.state:
+unknown`, never clean. Entries carry `pr_facts` (CI not cached) and `ac_count`; the park happens once, on the transition.
 
 **`milestone`/`labels` sync** (ADR-005): every reconcile pass refreshes `queue.json`'s
 `milestone`/`labels` fields from the same `gh issue list --json number,title,labels,milestone`
@@ -289,6 +296,7 @@ Mirror every PR dependency onto the forge and read the forge's back: [§ PR depe
 If issue body or branch name contains `fixes #N` / `closes #N`, link `pr` on
 queue entry for issue N. Linking an own open PR also moves an entry at `handle` or `plan` (not
 `in-flight`) to `phase: review`, so dispatch reviews that PR instead of planning or implementing again.
+A `pr` the entry already holds is reconciled in § 5 (landed or closed unmerged), not here.
 
 An open PR that links no queue issue (work opened without one: a trunk fix, a dependency bump, a
 branch sync) is not adopted into `queue.json`, whose entries are issues. `bun run scripts/campaign-status.ts` lists it

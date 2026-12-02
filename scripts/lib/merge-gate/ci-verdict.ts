@@ -16,9 +16,15 @@ export type CiVerdict = {
   missing_config?: typeof REQUIRED_CHECKS_KEY;
 };
 
-/** Vercel preview deployments are expected to fail on campaign PRs and never gate a merge. */
-export function isVercelPreviewCheck(name: string): boolean {
-  return /^Vercel/i.test(name);
+export const IGNORED_CHECKS_KEY = 'merge_ready.ignored_checks';
+
+/**
+ * True when a check name matches one of the campaign's `merge_ready.ignored_checks` patterns
+ * (case-insensitive regular expressions). Nothing is ignored by default: which checks are noise is
+ * the consumer repo's own policy (e.g. `["^Vercel"]` for preview deploys expected to fail).
+ */
+export function isIgnoredCheck(name: string, patterns: readonly string[] = []): boolean {
+  return patterns.some((p) => new RegExp(p, 'i').test(name));
 }
 
 const PASSING = new Set(['SUCCESS', 'NEUTRAL', 'SKIPPED']);
@@ -87,6 +93,8 @@ export type CiVerdictOptions = {
    * `merge_ready.required_checks` (`requiredChecksFromConfig`) unless `--required` is given.
    */
   requiredChecks?: string[];
+  /** `merge_ready.ignored_checks` patterns (`isIgnoredCheck`); a matching check never gates and is listed in `ignored`. */
+  ignoredChecks?: string[];
 };
 
 /** A start time is usable only when it parses to a moment after the epoch; the zero time of an unstarted run is not one. */
@@ -134,8 +142,9 @@ export const withoutSupersededCancelled = (checks: ForgeCheck[]): ForgeCheck[] =
 
 export const ciVerdict = (allChecks: ForgeCheck[], options: CiVerdictOptions = {}): CiVerdict => {
   const checks = withoutSupersededCancelled(allChecks);
-  const ignored = checks.filter((c) => isVercelPreviewCheck(c.name)).map((c) => c.name);
-  const gating = checks.filter((c) => !isVercelPreviewCheck(c.name));
+  const isIgnored = (name: string) => isIgnoredCheck(name, options.ignoredChecks);
+  const ignored = checks.filter((c) => isIgnored(c.name)).map((c) => c.name);
+  const gating = checks.filter((c) => !isIgnored(c.name));
   const pending = gating.filter((c) => c.status !== 'COMPLETED').map((c) => c.name);
   const failing = gating
     .filter((c) => c.status === 'COMPLETED' && !PASSING.has(c.conclusion ?? ''))
@@ -171,12 +180,29 @@ export const requiredChecksFromConfig = (config: Record<string, unknown>): strin
   return value as string[];
 };
 
+/** Reads `merge_ready.ignored_checks`; absent is an empty list, a wrong type or an invalid pattern throws (fail closed). */
+export const ignoredChecksFromConfig = (config: Record<string, unknown>): string[] => {
+  const value = (config.merge_ready as { ignored_checks?: unknown } | null | undefined)?.ignored_checks;
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.some((p) => typeof p !== 'string' || p === '')) {
+    throw new Error(`config ${IGNORED_CHECKS_KEY} must be an array of non-empty regular expressions`);
+  }
+  for (const p of value as string[]) {
+    try {
+      new RegExp(p, 'i');
+    } catch {
+      throw new Error(`config ${IGNORED_CHECKS_KEY}: invalid regular expression ${JSON.stringify(p)}`);
+    }
+  }
+  return value as string[];
+};
+
 /** Pending reason for the unconfigured fail-closed case; null when the verdict carries no `missing_config`. */
 export const unconfiguredPendingMessage = (checks: ForgeCheck[], options: CiVerdictOptions): string | null => {
   const result = ciVerdict(checks, options);
   if (!result.missing_config) return null;
   const skipped = withoutSupersededCancelled(checks)
-    .filter((c) => !isVercelPreviewCheck(c.name) && c.status === 'COMPLETED' && c.conclusion === 'SKIPPED')
+    .filter((c) => !isIgnoredCheck(c.name, options.ignoredChecks) && c.status === 'COMPLETED' && c.conclusion === 'SKIPPED')
     .map((c) => c.name);
   return `ci-verdict: pending, ${REQUIRED_CHECKS_KEY} is not configured and ${skipped.length} gating check(s) were SKIPPED: ${skipped.join(', ')}. ` +
     `Set ${REQUIRED_CHECKS_KEY} to the evidence check(s) to resolve it.`;

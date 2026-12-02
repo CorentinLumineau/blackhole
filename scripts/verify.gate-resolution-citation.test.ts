@@ -8,6 +8,15 @@ import { findDuplicatedResolutionClauses, runChecks } from './checks/gate-resolu
 // `bun run verify` by name instead of drifting again.
 
 describe('findDuplicatedResolutionClauses', () => {
+  test('exempts the canonical file under a Windows backslash path', () => {
+    const clause = 'inert (absent block, absent field, or explicit `false`)';
+    const files = {
+      'src\\references\\config-template.md': clause,
+      'src/agents/orchestrator.md': clause,
+    };
+    expect(findDuplicatedResolutionClauses(files)).toEqual([{ file: 'src/agents/orchestrator.md', line: 1 }]);
+  });
+
   test('detects the single-line clause with no backtick-wrapped field names', () => {
     const files = {
       'src/agents/orchestrator.md':

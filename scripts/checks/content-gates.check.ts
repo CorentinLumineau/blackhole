@@ -90,7 +90,7 @@ export const resolveContentGateTargets = (pattern: string): string[] => {
   return fs
     .readdirSync(path.join(root, dir))
     .filter((f) => f.endsWith(suffix))
-    .map((f) => path.join(dir, f))
+    .map((f) => path.posix.join(dir, f))
     .sort();
 };
 
