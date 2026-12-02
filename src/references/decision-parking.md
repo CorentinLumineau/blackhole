@@ -117,3 +117,18 @@ Schema and fixture: `pending-decisions.ts`, `fixtures/decision-parking/pending-d
 The dashboard's and the status page's "Decisions waiting for you" panels, the Run panel's
 Decisions row and the launch summary's Decisions row all say `run /blackhole decide` while a
 decision waits.
+
+## Re-applying an owner approval
+
+A merge gate that wants the approval label newer than the PR head needs it re-applied by the owner
+after each new commit. `bun run scripts/apply-owner-approval.ts --pr <n> --expected-head <sha>
+--decision PD-<n>` removes and re-adds the label as the owner, checks the new `labeled` event is
+newer than the head commit, comments on the PR citing the decision, and prints
+`{pr, head, labeled_at, decision}`.
+
+- Credential: `BLACKHOLE_OWNER_GH_TOKEN`, else the keyring entry of `BLACKHOLE_OWNER_LOGIN`. The
+  ambient `gh` login is never used, and the token is never printed or passed in argv.
+- Refusals (exit 1, nothing changed): the head is not `--expected-head`; the decision is not
+  recorded as resolved to an approving answer (`resolve` records its `PD-` id and answer; rows
+  from before that carry neither); the credential is missing, equals `GH_TOKEN`/`GITHUB_TOKEN`, or
+  is a bot; the new label event is not newer than the head or not by the owner.

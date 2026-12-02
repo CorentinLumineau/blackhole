@@ -17,7 +17,7 @@ export const findDuplicatedResolutionClauses = (
 ): { file: string; line: number }[] => {
   const hits: { file: string; line: number }[] = [];
   for (const [file, content] of Object.entries(files)) {
-    if (file === EXEMPT_FILE) continue;
+    if (file.replace(/\\/g, '/') === EXEMPT_FILE) continue;
     const pattern = new RegExp(RESOLUTION_CLAUSE_PATTERN.source, RESOLUTION_CLAUSE_PATTERN.flags);
     let match: RegExpExecArray | null;
     while ((match = pattern.exec(content)) !== null) {

@@ -35,10 +35,10 @@ the merge gate also reads (`merge-gate.md`); the page does not read formal revie
 key names another review label.
 
 Merged PRs make two things. A campaign PR merged since `queue.json` `campaign_started_at` that no
-queue entry names is a done card in its workstream. A queue entry whose PR the forge merged renders
-as done, says what the queue said and is listed as drift for the next sync (`drift` in `--json`, one
-warning line in "Blocking the run"); so does an entry with no PR whose issue a merged PR closes
-(`Closes #N` in its body), which is matched to that PR and not counted a second time. Known limits:
+queue entry names is a done card in its workstream. A queue entry names its merged PR by `pr`,
+or, with no `pr`, by a merged PR that closes its issue (`Closes #N` in its body); that PR is matched to
+the entry and not counted a second time. The page renders each entry from its queue status: the forge
+sync, not the page, writes a merged or closed linked PR into `queue.json` (`forge-sync.md` § 5). Known limits:
 
 - Only the newest 300 PRs are read, so a campaign with more merged PRs than that since it started
   shows the newest.

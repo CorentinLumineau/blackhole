@@ -10,7 +10,9 @@ import { DONE_STATUSES } from './lib/campaign-status/queue.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
 import { readLaneConfig } from './lib/lane.ts';
-import { syncQueue, type SyncResult } from './lib/forge-sync.ts';
+import { LINKED_PR_LANDED, prsOutsideWindow, syncQueue, type SyncResult } from './lib/forge-sync.ts';
+import { readPrLanding, type PrLanding } from './lib/forge-adapter/pr-landing.ts';
+import { addPendingDecision, readPendingDecisions, writePendingDecisions } from './lib/campaign-status/pending-decisions.ts';
 import { ISSUE_LIMIT } from './lib/pareto-score.ts';
 import { peerClaims, type DetectResult } from './lib/peer-campaigns.ts';
 import { detectForCampaign, sessionIdentity } from './peer-campaigns.ts';
@@ -44,7 +46,7 @@ export function summaryLine(r: SyncResult, scope: ReturnType<typeof readScope>):
   const where = scope.milestone ? ` (scope: milestone ${scope.milestone})` : scope.labels?.length ? ` (scope: labels ${scope.labels.join(', ')})` : '';
   const total = Object.keys(r.queue.issues).length;
   const refs = (ns: number[]) => (ns.length ? ` (${ns.map((n) => `#${n}`).join(', ')})` : '');
-  return `Forge sync${where}: ${total} in queue, +${r.added.length} new${refs(r.added)}, ${r.closed.length} closed${refs(r.closed)}, ${r.linked.length} PR linked${refs(r.linked)}`;
+  return `Forge sync${where}: ${total} in queue, +${r.added.length} new${refs(r.added)}, ${r.closed.length} closed${refs(r.closed)}, ${r.linked.length} PR linked${refs(r.linked)}, ${r.landed.length} landed${refs(r.landed.map((l) => l.issue))}, ${r.released.length} released${refs(r.released.map((l) => l.issue))}`;
 }
 
 export type ForgeSyncOutcome = SyncResult | { skipped: string };
@@ -59,14 +61,51 @@ function install(livePath: string, archiveDir: string, value: unknown, entityKey
   if (!written.ok) throw new Error(`Refused to write ${livePath}: ${written.reason}`);
 }
 
+/** Serial landing reads of the PRs the `prList` window missed; a read that throws is an unreadable PR (null), recorded `unknown`. */
+async function readLandings(prs: number[], read: (pr: number) => PrLanding | null | Promise<PrLanding | null>): Promise<Record<number, PrLanding | null>> {
+  const out: Record<number, PrLanding | null> = {};
+  for (const n of prs) {
+    try {
+      out[n] = await read(n);
+    } catch {
+      out[n] = null;
+    }
+  }
+  return out;
+}
+
+/**
+ * Parks one owner decision per entry whose linked PR merged while its issue stays open. Written before
+ * the queue install: a failed install re-runs the transition, and the same question is never listed twice.
+ */
+function parkLanded(campaignDir: string, result: SyncResult, now: string): void {
+  if (result.landed.length === 0) return;
+  let file = readPendingDecisions(campaignDir);
+  for (const { issue, pr } of result.landed) {
+    ({ file } = addPendingDecision(file, {
+      question: `PR #${pr} merged but issue #${issue} is still open: close the issue, or re-route the remainder?`,
+      options: [
+        { label: 'Close the issue', consequence: `#${issue} is done with PR #${pr}; the entry closes on the next sync` },
+        { label: 'Re-route the remainder', consequence: `the rest of #${issue} is planned again as a new PR` },
+      ],
+      recommended: 0,
+      evidence: `The queue entry linked PR #${pr}; the forge reports it merged, and the issue has no closing keyword to close it.`,
+      blocks: [issue],
+      gate: LINKED_PR_LANDED,
+      created_at: now,
+    }));
+  }
+  writePendingDecisions(campaignDir, file);
+}
+
 /**
  * Reads the forge and writes `queue.json` (and an empty ledger when none exists). `adapter` replaces
- * the configured forge's, and `peers` the clone's peer registry read (`peer-campaigns.ts detect`,
- * read-only), for a test. Outside a git repo there is no registry, so no peer.
+ * the configured forge's, `peers` the clone's peer registry read (`peer-campaigns.ts detect`,
+ * read-only) and `readLanding` the REST landing read of a PR outside the `prList` window, for a test. Outside a git repo there is no registry, so no peer.
  */
 export async function runForgeSync(
   campaignDir: string,
-  opts: { adapter?: ForgeAdapter; now?: string; dryRun?: boolean; lane?: string; peers?: DetectResult | null } = {},
+  opts: { adapter?: ForgeAdapter; now?: string; dryRun?: boolean; lane?: string; peers?: DetectResult | null; readLanding?: (pr: number) => PrLanding | null | Promise<PrLanding | null> } = {},
 ): Promise<ForgeSyncOutcome> {
   const configPath = path.join(campaignDir, 'config.json');
   if (!fs.existsSync(configPath)) throw new Error(`No ${configPath}: forge-sync builds the queue of an existing campaign config.`);
@@ -89,13 +128,15 @@ export async function runForgeSync(
     selfSession: sessionIdentity(campaignDir).session ?? undefined,
     livePeerSessions: (detected?.peers ?? []).map((p) => p.session),
   };
-  const sync = (queue: QueueJson | null) => syncQueue({ queue, issues, prs, scope, config, now, lane, claimLeaseHours: laneConfig.leaseHours, ...peers });
+  const landings = await readLandings(prsOutsideWindow(first.queue, issues, prs), opts.readLanding ?? ((n) => (config.repo ? readPrLanding(adapter.forge, config.repo, n) : null)));
+  const sync = (queue: QueueJson | null) => syncQueue({ queue, issues, prs, scope, config, now, lane, claimLeaseHours: laneConfig.leaseHours, landings, ...peers });
   if (opts.dryRun) return sync(first.queue);
 
   // Re-read: a write made while the forge was being read is kept, and the sync applies on top of it.
   const latest = readQueue(queuePath);
   const result = sync(latest.raw === first.raw ? first.queue : latest.queue);
   const archiveDir = path.join(campaignDir, 'archive');
+  parkLanded(campaignDir, result, now);
   install(queuePath, archiveDir, result.queue, 'issues');
   const ledgerPath = path.join(campaignDir, 'findings-ledger.json');
   if (!fs.existsSync(ledgerPath)) install(ledgerPath, archiveDir, { refreshed_at: now, next_id: 1, findings: [] }, 'findings');

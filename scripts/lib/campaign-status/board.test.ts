@@ -175,7 +175,7 @@ test('labelWithPrefix returns the first non-empty suffix and null otherwise', ()
   expect(labelWithPrefix(undefined, 'app:')).toBeNull();
 });
 
-describe('merged pull requests and queue drift on the board', () => {
+describe('merged pull requests on the board', () => {
   const base = (over: Partial<BoardInput> = {}): BoardInput => ({
     issues: {},
     readyToMerge: [],
@@ -210,17 +210,18 @@ describe('merged pull requests and queue drift on the board', () => {
     expect(stageCounts(board, 0)).toMatchObject({ done: 3, not_started: 1, total: 4 });
   });
 
-  test('a queue entry the forge merged shows as done, saying what the queue said', () => {
-    const board = buildBoard(
-      base({
-        issues: { '5': { title: 'Refund fee', status: 'merged', phase: 'review', pr: 25 } },
-        drift: [{ issue: 5, pr: 25, title: 'Refund fee', queue: 'in-flight', forge: 'merged' }],
-      }),
-    );
-    expect(board[0]).toMatchObject({ stage: 'done', tone: 'ok', status: 'merged on the forge; queue said in-flight', ref: 25, issue: 5 });
+  test('a queue entry the sync recorded as merged shows as done, with no correction text', () => {
+    const board = buildBoard(base({ issues: { '5': { title: 'Refund fee', status: 'merged', phase: 'review', pr: 25 } } }));
+    expect(board[0]).toMatchObject({ stage: 'done', tone: 'ok', status: '', ref: 25, issue: 5 });
   });
 
-  test('a done entry the queue and the forge agree on carries no drift text', () => {
+  test('an entry still in flight stays out of the done column, whatever merged list the forge returned', () => {
+    const board = buildBoard(base({ issues: { '5': { title: 'Refund fee', status: 'in-flight', phase: 'review', pr: 25 } } }));
+    expect(board[0]).toMatchObject({ issue: 5 });
+    expect(board[0]!.stage).not.toBe('done');
+  });
+
+  test('a done entry the queue and the forge agree on carries no extra text', () => {
     expect(buildBoard(base({ issues: { '5': { title: 'x', status: 'merged', pr: 25 } } }))[0]!.status).toBe('');
   });
 });
