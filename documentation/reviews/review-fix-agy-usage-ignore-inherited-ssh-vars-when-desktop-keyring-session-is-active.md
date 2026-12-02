@@ -8,7 +8,7 @@ last_updated: 2026-12-02
 issue: 1797
 ---
 
-# Review: `fix/agy-usage-ssh-desktop-keyring` (fd729fc)
+# Review: `fix/agy-usage-ssh-desktop-keyring` (07c2b0e)
 
 **Verdict: LGTM** — 0 BLOCK, 0 WARN at merge-readiness.
 
