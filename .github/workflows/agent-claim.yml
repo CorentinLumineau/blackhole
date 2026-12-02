@@ -4,6 +4,7 @@ name: agent-claim
 # https://github.com/CorentinLumineau/monorepo/blob/main/tools/bots/skills/work-state-machine/SKILL.md
 # pull_request_target + branches: [main]: this file and its script are the base
 # copy. The PR head is never checked out or run.
+# Runner: GitHub-hosted. The job holds a write-scoped token, and its python3 + gh path is not proven on the pool.
 on:
   pull_request_target:
     branches: [main]
