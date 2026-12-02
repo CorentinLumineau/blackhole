@@ -45,14 +45,16 @@ describe('collectStatusReport summaryOnly (#1771)', () => {
     expect(adapter.calls).toContain('prList:open:1000');
   });
 
-  test('summaryOnly keeps counts.queue reconciled with a merged PR, matching the full read', async () => {
-    const merged = prRow(205, { state: 'MERGED', mergedAt: '2026-12-01T10:00:00Z' });
+  test('summaryOnly reconciles merged-only PRs into stage_counts like the full read', async () => {
+    const merged = prRow(301, { state: 'MERGED', mergedAt: '2026-12-01T10:00:00Z' });
     const build = (all: ReturnType<typeof prRow>[]) => fakeForge({ forge: 'gitea', issues: [], prs: { open: [prRow(206)], all } });
     const summary = await collectStatusReport(copyCampaignFixture(), false, GENERATED_AT, build([merged]), { summaryOnly: true });
     const full = await collectStatusReport(copyCampaignFixture(), false, GENERATED_AT, build([merged]));
     const unreconciled = await collectStatusReport(copyCampaignFixture(), false, GENERATED_AT, build([]), { summaryOnly: true });
     expect(summary.report.counts.queue).toEqual(full.report.counts.queue);
-    expect(summary.report.counts.queue).not.toEqual(unreconciled.report.counts.queue);
+    expect(summary.report.stage_counts).toEqual(full.report.stage_counts);
+    expect(summary.report.stage_counts).not.toEqual(unreconciled.report.stage_counts);
+    expect(summary.report.stage_counts.done).toBe(unreconciled.report.stage_counts.done + 1);
   });
 
   test('default collectStatusReport continues reading prSignals and mergedPrs', async () => {
