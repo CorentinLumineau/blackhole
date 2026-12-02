@@ -1,9 +1,14 @@
-import { describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, test } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import {
   parseLocalBranches,
   parseWorktreeList,
   sweepMergedBranches,
   type GitRun,
+  defaultGit,
   type GitRunner,
 } from './merged-branch-cleanup.ts';
 import type { ForgeAdapter, ForgePr } from './forge-adapter/types.ts';
@@ -459,5 +464,107 @@ describe('sweepMergedBranches', () => {
       sweepMergedBranches({ repoRoot: '/repo', lane: 'antigravity', adapter, git, realpath: (p) => p }),
     ).rejects.toThrow('forge down');
     expect(calls.some((a) => a[0] === 'push' || (a[0] === 'branch' && a[1] === '-D'))).toBe(false);
+  });
+});
+
+describe('sweepMergedBranches against real throwaway git repos', () => {
+  const dirs: string[] = [];
+  afterEach(() => {
+    for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+  });
+
+  const git = (cwd: string, ...args: string[]): string => {
+    const r = spawnSync(
+      'git',
+      ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args],
+      { cwd, encoding: 'utf8' },
+    );
+    if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+    return r.stdout.trim();
+  };
+
+  const setup = () => {
+    const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'mbc-')));
+    dirs.push(root);
+    const origin = path.join(root, 'origin.git');
+    const repo = path.join(root, 'repo');
+    git(root, 'init', '--bare', '-b', 'main', origin);
+    git(root, 'clone', origin, repo);
+    writeFileSync(path.join(repo, 'a.txt'), 'a');
+    git(repo, 'add', 'a.txt');
+    git(repo, 'commit', '-m', 'init');
+    git(repo, 'push', 'origin', 'main:main');
+    git(repo, 'checkout', '-b', 'antigravity/issue-10');
+    writeFileSync(path.join(repo, 'b.txt'), 'b');
+    git(repo, 'add', 'b.txt');
+    git(repo, 'commit', '-m', 'work');
+    git(repo, 'push', 'origin', 'antigravity/issue-10:antigravity/issue-10');
+    const prHead = git(repo, 'rev-parse', 'HEAD');
+    git(repo, 'checkout', 'main');
+    return { root, origin, repo, prHead };
+  };
+
+  const hasRef = (cwd: string, ref: string): boolean =>
+    spawnSync('git', ['rev-parse', '--verify', '--quiet', ref], { cwd }).status === 0;
+
+  test('tip mismatch keeps the local branch commit and its extra work', async () => {
+    const { repo, origin, prHead } = setup();
+    git(repo, 'checkout', 'antigravity/issue-10');
+    writeFileSync(path.join(repo, 'c.txt'), 'c');
+    git(repo, 'add', 'c.txt');
+    git(repo, 'commit', '-m', 'post-merge local work');
+    const localTip = git(repo, 'rev-parse', 'HEAD');
+    git(repo, 'checkout', 'main');
+
+    const report = await sweepMergedBranches({
+      repoRoot: repo,
+      lane: 'antigravity',
+      adapter: makeAdapter([], [makePr({ headRefOid: prHead })]),
+      git: defaultGit,
+    });
+
+    expect(report.results[0].local).toMatchObject({ outcome: 'refused', reason: 'local-tip-mismatch' });
+    expect(git(repo, 'rev-parse', 'refs/heads/antigravity/issue-10')).toBe(localTip);
+    expect(hasRef(origin, 'refs/heads/antigravity/issue-10')).toBe(false);
+  });
+
+  test('dirty worktree survives with its branch and untracked file', async () => {
+    const { root, repo, prHead } = setup();
+    const wt = path.join(root, 'wt-10');
+    git(repo, 'worktree', 'add', wt, 'antigravity/issue-10');
+    writeFileSync(path.join(wt, 'scratch.txt'), 'unsaved');
+
+    const report = await sweepMergedBranches({
+      repoRoot: repo,
+      callerCwd: repo,
+      lane: 'antigravity',
+      adapter: makeAdapter([], [makePr({ headRefOid: prHead })]),
+      git: defaultGit,
+    });
+
+    expect(report.results[0].worktree).toMatchObject({ outcome: 'refused', reason: 'dirty-worktree' });
+    expect(existsSync(path.join(wt, 'scratch.txt'))).toBe(true);
+    expect(git(repo, 'rev-parse', 'refs/heads/antigravity/issue-10')).toBe(prHead);
+    expect(git(repo, 'worktree', 'list', '--porcelain')).toContain(wt);
+  });
+
+  test('clean merged branch is removed locally and on the remote', async () => {
+    const { root, repo, origin, prHead } = setup();
+    const wt = path.join(root, 'wt-10');
+    git(repo, 'worktree', 'add', wt, 'antigravity/issue-10');
+
+    const report = await sweepMergedBranches({
+      repoRoot: repo,
+      callerCwd: repo,
+      lane: 'antigravity',
+      adapter: makeAdapter([], [makePr({ headRefOid: prHead })]),
+      git: defaultGit,
+    });
+
+    expect(report.results[0].status).toBe('cleaned');
+    expect(existsSync(wt)).toBe(false);
+    expect(hasRef(repo, 'refs/heads/antigravity/issue-10')).toBe(false);
+    expect(hasRef(origin, 'refs/heads/antigravity/issue-10')).toBe(false);
+    expect(hasRef(repo, 'refs/heads/main')).toBe(true);
   });
 });

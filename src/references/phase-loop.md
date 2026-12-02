@@ -251,7 +251,9 @@ D5 narrowing as Step 0.5 above).
    `bun run scripts/merged-branch-cleanup.ts --campaign-dir <abs .blackhole> --repo-root <abs repo-root> [--lane <lane>]`
    to remove the merged branch's clean worktree (never main or caller cwd), delete its local branch
    only when its tip equals the merged PR head, and delete the remote branch unless an open
-   stacked child uses it as base (a refused remote delete is reported, never fatal).
+   stacked child uses it as base (a refused remote delete is reported, never fatal). A failure to
+   run the script is a WARN in `notes` and never gates the next issue. `merge_mode: leave-open` is
+   covered too: the orchestrator's turn-start run sweeps those branches once their PR merges.
 5. Post-merge: migration apply if schema PR; deploy verify per runbook
 5.5. Release the issue's lane claim: `orchestrator-dispatch.md` § Lane claim and release.
 

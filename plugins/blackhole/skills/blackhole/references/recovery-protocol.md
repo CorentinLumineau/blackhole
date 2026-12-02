@@ -121,6 +121,8 @@ Pop stash in the correct `wt-<issue>`; spawn implementers one wave at a time, re
 
 `gh pr view` shows PR for `blackhole/issue-11` merged; `wt-11` still exists.
 
+The turn-end sweep `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/merged-branch-cleanup.ts --campaign-dir <abs .blackhole> --repo-root <abs repo-root>` applies these refusals itself (dirty tree, tip mismatch, main and caller cwd); run it with `--dry-run` first when unsure.
+
 **Action — check before removing, then Abort/cleanup:**
 
 `git worktree remove` only refuses on a dirty working tree — it does not refuse on
