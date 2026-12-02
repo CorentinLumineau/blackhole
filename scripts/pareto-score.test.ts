@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import type { ForgeAdapter, ForgeIssue } from './lib/forge-adapter/types.ts';
+import { prependPath, writeBunCliStub } from './lib/test-fixtures.ts';
 import { runApply, runDetect, runVerify } from './pareto-score.ts';
 
 const issue = (number: number, body = ''): ForgeIssue => ({ number, title: `Issue ${number}`, body, labels: [], milestone: null, state: 'OPEN' });
@@ -106,9 +107,8 @@ describe('pareto-score detect --max-age-days', () => {
       fs.writeFileSync(path.join(d, 'queue.json'), JSON.stringify({ issues: {} }));
       fs.writeFileSync(path.join(d, 'config.json'), JSON.stringify({ repo: 'o/r', forge: 'github' }));
       const bin = path.join(d, 'bin');
-      fs.mkdirSync(bin);
-      fs.writeFileSync(path.join(bin, 'gh'), '#!/bin/sh\necho "[]"\n', { mode: 0o755 });
-      return Bun.spawnSync(['bun', path.join(import.meta.dir, 'pareto-score.ts'), 'detect', '--campaign-dir', d, ...a], { stderr: 'pipe', stdout: 'pipe', env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ''}` } });
+      writeBunCliStub(bin, 'gh', 'console.log("[]");');
+      return Bun.spawnSync(['bun', path.join(import.meta.dir, 'pareto-score.ts'), 'detect', '--campaign-dir', d, ...a], { stderr: 'pipe', stdout: 'pipe', env: { ...process.env, PATH: prependPath(bin) } });
     } finally {
       fs.rmSync(d, { recursive: true, force: true });
     }

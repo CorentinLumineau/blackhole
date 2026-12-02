@@ -11,6 +11,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { supportsSymlinks } from './lib/test-fixtures.ts';
 
 const REPO_ROOT = join(import.meta.dir, '..');
 
@@ -203,7 +204,7 @@ describe('cloud-agent Mercure + Blackhole plugin access', () => {
     expect(result.stderr).toContain('github.com/apps/cursor');
   });
 
-  test('replaces a cache-symlink local plugin with a real copy on cache fallback', () => {
+  test.skipIf(!supportsSymlinks())('replaces a cache-symlink local plugin with a real copy on cache fallback', () => {
     const root = tempDir('cloud-agent-plugins-');
     const home = tempDir('cloud-agent-home-');
     const cachePlugin = seedCache(home, 'from-cache');

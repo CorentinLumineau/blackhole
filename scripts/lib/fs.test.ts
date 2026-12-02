@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { walkFilesAbs, makeTempDir, cleanupDirEntries, readJsonFile } from './fs.ts';
+import { supportsSymlinks } from './test-fixtures.ts';
 
 // #216 regression: a subdirectory entry must never reach fs.readFileSync()/be misread as a
 // file — the walker must guard isDirectory() before recursing so a nested dir never throws
@@ -64,7 +65,7 @@ describe('walkFilesAbs', () => {
     }
   });
 
-  test('follows a symlinked file and returns its path', () => {
+  test.skipIf(!supportsSymlinks())('follows a symlinked file and returns its path', () => {
     const dir = makeTempDir('fs-walk-symlink-file');
     try {
       const targetPath = path.join(dir, 'real.md');
@@ -78,7 +79,7 @@ describe('walkFilesAbs', () => {
     }
   });
 
-  test('follows a symlinked directory and recurses into it', () => {
+  test.skipIf(!supportsSymlinks())('follows a symlinked directory and recurses into it', () => {
     const dir = makeTempDir('fs-walk-symlink-dir');
     try {
       const realDir = path.join(dir, 'real-dir');
@@ -98,7 +99,7 @@ describe('walkFilesAbs', () => {
   // #274 regression: a dangling symlink (target does not exist) must be skipped, not crash the
   // walk. fs.statSync() on a broken symlink throws ENOENT synchronously — the walker must guard
   // with an existence check before stat'ing, the same way it already guards EISDIR (#216).
-  test('skips a dangling symlink instead of throwing ENOENT (#274)', () => {
+  test.skipIf(!supportsSymlinks())('skips a dangling symlink instead of throwing ENOENT (#274)', () => {
     const dir = makeTempDir('fs-walk-broken-symlink');
     try {
       fs.writeFileSync(path.join(dir, 'top.md'), 'top');
