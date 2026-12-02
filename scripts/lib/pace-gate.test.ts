@@ -345,8 +345,8 @@ describe('wake_at on STOP-NEW', () => {
 describe('resolveBaselinePath', () => {
   const cache = '/home/u/.claude/cache/rate-limits.json';
   const cfg = '/repo/.blackhole/config.json';
-  test('cursor and antigravity keep the baseline beside the config, never under the cache dir', () => {
-    for (const host of ['cursor', 'antigravity'] as const) {
+  test('non-Claude hosts keep the baseline beside the config, never under the cache dir', () => {
+    for (const host of ['cursor', 'antigravity', 'grokbot', 'generic'] as const) {
       expect(resolveBaselinePath(host, {}, cache, cfg)).toBe('/repo/.blackhole/pace-baseline.json');
     }
   });

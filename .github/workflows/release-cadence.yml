@@ -94,10 +94,10 @@ jobs:
         if: steps.fresh.outputs.stale == 'false'
         run: bun install --frozen-lockfile
 
-      # Optional Haiku notes: CLAUDE_CODE_OAUTH_TOKEN is passed only to this step.
+      # Optional Sonnet notes: CLAUDE_CODE_OAUTH_TOKEN is passed only to this step.
       # If the secret is absent, the CLI install is skipped and notes stay deterministic.
       # A failed/timed-out/invalid model call never fails the cut.
-      - name: Cut release (gate + notes + optional Haiku + tag)
+      - name: Cut release (gate + notes + optional Sonnet + tag)
         id: cut
         if: steps.fresh.outputs.stale == 'false'
         env:
@@ -114,7 +114,7 @@ jobs:
             if npm i --prefix "$prefix" @anthropic-ai/claude-code@2.1.296; then
               export PATH="$prefix/node_modules/.bin:$PATH"
             else
-              echo "::warning title=Haiku notes skipped::Claude Code install failed; cadence will use deterministic notes."
+              echo "::warning title=Sonnet notes skipped::Claude Code install failed; cadence will use deterministic notes."
             fi
           fi
           ARGS=(--cut)

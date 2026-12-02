@@ -144,11 +144,11 @@ export const compartmentBreaches = (limits: RateLimits, baseline: Baseline, now:
 
 /** Where the compartment baseline lives: an explicit `resource_policy.pace.baseline_path`, else
  * beside the Claude rate-limit cache on Claude/unknown hosts, else beside the campaign config on
- * Cursor and Antigravity, whose usage never touches the Claude cache directory. */
+ * every other host (Cursor, Antigravity, Grok Bot, generic), whose usage never touches the Claude cache directory. */
 export const resolveBaselinePath = (host: Host, config: Record<string, unknown>, cachePath: string, configPath: string): string => {
   const pace = ((config.resource_policy ?? {}) as { pace?: { baseline_path?: unknown } }).pace;
   if (typeof pace?.baseline_path === 'string') return pace.baseline_path;
-  const dir = host === 'cursor' || host === 'antigravity' ? path.dirname(configPath) : path.dirname(cachePath);
+  const dir = host === 'claude' || host === 'unknown' ? path.dirname(cachePath) : path.dirname(configPath);
   return path.join(dir, 'pace-baseline.json');
 };
 
