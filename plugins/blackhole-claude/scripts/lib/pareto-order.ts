@@ -130,7 +130,7 @@ export function orderIssues(issues: Issues, include: (issue: QueueIssue) => bool
     const at = merge.indexOf(n);
     return {
       group: step?.kind === 'action' ? 0 : step?.kind === 'worker' ? 1 : 2,
-      merge: at === -1 ? Number.POSITIVE_INFINITY : at,
+      merge: step?.kind === 'action' && at !== -1 ? at : Number.POSITIVE_INFINITY,
       wave: step ? 0 : waves[n],
       pin: pin === -1 ? Number.POSITIVE_INFINITY : pin,
       priority: pareto?.priority ?? -1,
