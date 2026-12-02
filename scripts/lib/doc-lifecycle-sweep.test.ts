@@ -192,7 +192,7 @@ describe('sweepDocLifecycle', () => {
         { path: 'plans/multi-trigger.md', issues: [30, 31] },
       ]);
       expect(report.ambiguity_ratio).toBeCloseTo(4 / 5);
-      expect(report.apply_limit).toBe('strict');
+      expect(report.apply_limit).toBe('issue_key_and_strict_trigger');
     });
   });
 
@@ -213,7 +213,7 @@ describe('sweepDocLifecycle', () => {
       const overThreshold = sweepDocLifecycle(repo);
       expect(overThreshold.candidates).toBe(11);
       expect(overThreshold.ambiguity_ratio).toBeGreaterThan(0.1);
-      expect(overThreshold.apply_limit).toBe('strict');
+      expect(overThreshold.apply_limit).toBe('issue_key_and_strict_trigger');
     });
   });
 
@@ -252,6 +252,16 @@ describe('sweepDocLifecycle', () => {
         { path: 'plans/p2.md', issue: 2, source: 'frontmatter', queue_status: 'in_progress' },
       ]);
       expect(withCustomQueue.lifecycle_debt).toBe(2);
+    });
+  });
+
+  test('a repo-qualified issue reference never resolves to the bare local issue number', () => {
+    withRepo((repo) => {
+      write(repo, 'documentation/plans/other-repo.md', doc({ type: 'plan', status: 'current', issue: 'monorepo#7' }));
+      write(repo, '.blackhole/queue.json', JSON.stringify({ issues: { '7': { status: 'merged' } } }));
+      const report = sweepDocLifecycle(repo);
+      expect(report.stale_current).toEqual([]);
+      expect(report.candidates).toBe(0);
     });
   });
 });

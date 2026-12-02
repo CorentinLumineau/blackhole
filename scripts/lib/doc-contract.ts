@@ -66,7 +66,7 @@ const parseContract = (raw: unknown): Parsed => {
   const archive = parseSection(raw, 'archive', (s) => {
     const segment = 'segment' in s ? s.segment : base.archive.segment;
     const prefixes = 'legacy_prefixes' in s ? s.legacy_prefixes : base.archive.legacy_prefixes;
-    if (typeof segment !== 'string' || segment === '' || segment.includes('/')) return 'archive.segment must be a non-empty single path segment';
+    if (typeof segment !== 'string' || segment === '' || segment === '.' || segment === '..' || segment.includes('/')) return 'archive.segment must be a non-empty single path segment';
     if (!isStringList(prefixes) || !prefixes.every(isSafePrefix)) return 'archive.legacy_prefixes must be relative paths without ".."';
     return { segment, legacy_prefixes: prefixes };
   }, base.archive);

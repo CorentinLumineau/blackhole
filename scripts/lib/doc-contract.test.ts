@@ -82,6 +82,8 @@ describe('resolveDocContract falls back with a reason', () => {
     ['higher major schema_version', valid({ schema_version: DOC_CONTRACT_SUPPORTED_SCHEMA_VERSION + 1 }), /schema_version/],
     ['absolute legacy prefix', valid({ archive: { segment: '_a', legacy_prefixes: ['/etc/'] } }), /legacy_prefixes/],
     ['dot-dot legacy prefix', valid({ archive: { segment: '_a', legacy_prefixes: ['../x/'] } }), /legacy_prefixes/],
+    ['dot-dot archive segment', valid({ archive: { segment: '..', legacy_prefixes: [] } }), /archive\.segment/],
+    ['dot archive segment', valid({ archive: { segment: '.', legacy_prefixes: [] } }), /archive\.segment/],
     ['wrong-typed required_keys', valid({ lifecycle: { required_keys: 'type' } }), /required_keys/],
     ['non-object top level', [1, 2], /object/],
   ];

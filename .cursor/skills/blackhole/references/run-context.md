@@ -35,6 +35,12 @@ run) and from `gh auth status`. Pass `--host`, `--surface` or `--persistent-disk
 when detection is wrong or impossible (Cursor Cloud, for example, exposes no reliable marker).
 Each field in the written record carries its source: `env`, `probe`, `agent` or `derived`.
 
+`stack_api` (`available`, `unavailable` or `unknown`, source `probe`): whether GitHub's REST stacked-PR API
+answers on this repo, from one read-only `GET repos/{repo}/stacks?per_page=1` (ADR-078). Only 200 is
+`available`; 404 and 410 are `unavailable`; 403, 422, 5xx and a network failure are `unknown` after two
+retries of a 5xx or timeout, never recorded as `unavailable`. A non-GitHub forge is `unavailable` without
+a call. `unknown` prints a `warn:` line and behaves as `unavailable` for the turn. It adds no config key.
+
 ## Refuse when a capability is missing
 
 Exit `1` means a capability the campaign cannot start without is absent; every `missing:` line

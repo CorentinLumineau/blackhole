@@ -138,9 +138,9 @@ describe('computeDocHealthSignal', () => {
       );
       const signal = computeDocHealthSignal(dir, new Date('2026-08-11T00:00:00.000Z'), queueJsonPath);
       expect(signal.lifecycle_debt).toBe(2);
-      expect(signal.doc_debt).toBe('yes');
-      expect(signal.detail).toContain('plans/stale.md');
-      expect(signal.detail).toContain('plans/reopened.md');
+      // doc_debt/detail stay derived from evaluateDocTreeHealth alone: the archived-open doc
+      // is in the lifecycle enum, so only lifecycle_debt reports it.
+      expect(signal.detail ?? '').not.toContain('plans/reopened.md');
     });
   });
 

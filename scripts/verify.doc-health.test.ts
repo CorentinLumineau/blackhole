@@ -663,38 +663,3 @@ describe('findStaleIndexRows (V-DOCHEALTH-04 primitive)', () => {
     expect(findStaleIndexRows(diff)).toEqual(['audits/foo.md']);
   });
 });
-
-describe('evaluateDocTreeHealth lifecycle sweep advisory (queueJsonPath)', () => {
-  test('reports stale current plans and archived open plans when queueJsonPath exists, without duplicating non_enum', () => {
-    withFixtureDir((dir) => {
-      write(dir, 'plans/stale.md', FM({ type: 'plan', status: 'draft', issue: '10', review_trigger: '"on release"', created: '2026-01-01', last_updated: '2026-01-01' }));
-      write(dir, 'plans/open-archived.md', FM({ type: 'plan', status: 'archived', issue: '11', review_trigger: '"on release"', created: '2026-01-01', last_updated: '2026-01-01' }));
-      const queuePath = path.join(dir, 'queue.json');
-      fs.writeFileSync(
-        queuePath,
-        JSON.stringify({
-          issues: {
-            '10': { status: 'merged' },
-            '11': { status: 'ready' },
-          },
-        }),
-      );
-
-      const result = evaluateDocTreeHealth(dir, queuePath);
-      expect(result.id).toBe('V-DOCHEALTH-03');
-      expect(result.ok).toBe(true);
-      expect(result.detail).toContain('plans/stale.md (#10 merged)');
-      expect(result.detail).toContain('plans/open-archived.md (#11 ready)');
-      const nonEnumMatches = (result.detail ?? '').match(/status outside current\|deprecated\|archived/g) ?? [];
-      expect(nonEnumMatches).toHaveLength(1);
-    });
-  });
-
-  test('ignores missing queueJsonPath cleanly', () => {
-    withFixtureDir((dir) => {
-      write(dir, 'plans/ok.md', FM({ type: 'plan', status: 'current', issue: '10', review_trigger: '"on release"', created: '2026-01-01', last_updated: '2026-01-01' }));
-      const result = evaluateDocTreeHealth(dir, path.join(dir, 'missing-queue.json'));
-      expect(result).toEqual({ id: 'V-DOCHEALTH-03', ok: true });
-    });
-  });
-});

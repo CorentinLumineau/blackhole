@@ -109,9 +109,9 @@ keys are ignored, and a section a file omits takes the bundled value.
 | `schema_version` | Integer major; the loader supports 1 |
 | `lifecycle.required_keys` | Frontmatter keys whose absence is `V-DOC-GOV-02` |
 | `archive.segment`, `archive.legacy_prefixes` | A path is archived when any segment equals `segment` or it starts with a legacy prefix (defaults `_archive`, `milestones/_archived/`) |
-| `index.root_columns`, `index.adr_columns` | The two index headers the schema detector recognises (`scripts/detect-doc-schema.sh`) |
+| `index.root_columns`, `index.adr_columns` | Declared for the contract's schema; the bundled default is pinned by test and `scripts/detect-doc-schema.sh` keeps its own hard-coded headers, so nothing reads a consumer override yet |
 
-`isArchivedDocPath(relPath, rule?)` is the single archive predicate every doc script uses.
+`isArchivedDocPath(relPath, rule?)` is the single archive predicate; callers pass the resolved rule where they have one (curate, related, migrate, doc-health), and the root-index generator, carry step, lifecycle sweep, roadmap sync and health signal still use the bundled default.
 Status enums (`LIFECYCLE_STATUSES`, `STATUS_ALIASES`, `ADR_STATUS_ENUM`) stay code-owned until a
 later slice moves them into the contract; decision record in ADR-077.
 
@@ -203,6 +203,11 @@ A fifth field, `decision_log_silent_prs` (issue #717, R-12), counts merged `queu
 whose PR number never appears in `documentation/reference/decision-log.md`'s Records table —
 the signal a hand-appended, never-bumped log gave no way to notice. Same advisory-only framing
 as `doc_debt` (`blackhole-state.md` § Doc-Health Signal, not restated here — V-DRY-01).
+
+A sixth field, `lifecycle_debt`, counts docs the offline report-mode sweep
+(`scripts/doc-lifecycle-sweep.ts`) flags: a non-enum `status`, a plan or design still `current`
+or `draft` whose issue is `merged`/`closed` in `queue.json`, or an `archived` plan whose issue is
+still open. Advisory and visibility only; it is additive and never changes `doc_debt` or `detail`.
 
 ### Always-On Channel (issue #499)
 
