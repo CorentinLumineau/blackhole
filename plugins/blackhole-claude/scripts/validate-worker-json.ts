@@ -5,10 +5,7 @@ import {
   resolveValidateWorker,
   type ValidateWorkerFn,
 } from './lib/worker-json/enum-source.ts';
-import { loadManifest, resolveDocsGovernanceActive } from './lib/carry-staged-artifacts.ts';
-import { conceptApprovalsFor } from './lib/concept-approval.ts';
-import { readJsonFile } from './lib/fs.ts';
-import { dispatchVerdict, latestRoute } from './lib/route-artifacts.ts';
+import { evaluateCampaignDispatch } from './lib/route-artifacts.ts';
 import { extractWorkerJson, parseJsonObject } from './lib/worker-json/extract.ts';
 import { resolveRole } from './lib/worker-json/resolve-role.ts';
 import {
@@ -145,20 +142,6 @@ function parseCliArgs(argv: string[]) {
   };
 }
 
-function readOptionalCampaignJson(campaignDir: string, name: string): any {
-  const file = path.join(campaignDir, name);
-  return fs.existsSync(file) ? readJsonFile(file, file) : null;
-}
-
-function hasNonEmptyNote(
-  campaignDir: string,
-  issue: number,
-  kind: 'research' | 'investigation' | 'analysis',
-): boolean {
-  const file = path.join(campaignDir, 'plans', `issue-${issue}-${kind}.md`);
-  return fs.existsSync(file) && fs.readFileSync(file, 'utf-8').trim().length > 0;
-}
-
 /**
  * Re-evaluates `dispatchVerdict` independently from campaign state on `implementer` returns
  * that claim completion or a PR, refusing unapproved dispatches (V-AUTO-03).
@@ -169,20 +152,7 @@ export function reverifyDispatch(campaignDir: string, issue: number, payload: un
   const claimsCompletion = data.status === 'complete' || ('pr_number' in data && data.pr_number !== undefined);
   if (!claimsCompletion) return [];
 
-  const docsGovernance = resolveDocsGovernanceActive(path.join(campaignDir, 'config.json'));
-  const route = latestRoute(
-    readOptionalCampaignJson(campaignDir, 'findings-ledger.json'),
-    readOptionalCampaignJson(campaignDir, 'queue.json'),
-    issue,
-  );
-  const manifest = docsGovernance ? loadManifest(path.join(campaignDir, 'staged', String(issue), 'manifest.json')) : null;
-  const investigatorNotes = {
-    research: hasNonEmptyNote(campaignDir, issue, 'research'),
-    investigation: hasNonEmptyNote(campaignDir, issue, 'investigation'),
-    analysis: hasNonEmptyNote(campaignDir, issue, 'analysis'),
-  };
-  const approvals = conceptApprovalsFor(campaignDir, issue);
-  const verdict = dispatchVerdict({ route, manifest, docsGovernance, investigatorNotes, approvals, issue });
+  const verdict = evaluateCampaignDispatch(campaignDir, issue);
   return verdict.ok ? [] : verdict.reasons.map((r) => `V-AUTO-03: issue #${issue} dispatch refused: ${r}`);
 }
 
