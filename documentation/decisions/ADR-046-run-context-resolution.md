@@ -66,6 +66,6 @@ on a disk that is reclaimed when the session ends.
 
 ## Amendment (2026-12-01, #1754) — HostAdapter and supported host matrix
 
-- `scripts/lib/host-adapter.ts` introduces `HostAdapter` and `HOST_ADAPTERS`, routing host detection (`detectHost`), surface resolution, usage/quota source selection (`usageSourceFor`), spawn pattern capabilities, claim lanes, and hook/settings roots through one backend registry.
+- `scripts/lib/host-adapter.ts` introduces `HostAdapter` and `HOST_ADAPTERS`, routing host detection (`detectHost`), surface resolution, usage/quota source selection (`usageSourceFor`), and spawn pattern capabilities through one backend registry. Surface detection is per host: a non-claude host no longer picks up `CLAUDE_CODE_*` surface markers. Claim lanes (`scripts/agent_claim.py` `KNOWN_LANES`) and hook/settings roots stay where they were.
 - The supported runtime host matrix (`--host`) is expanded to `claude | cursor | antigravity | grokbot | generic`. Codex CLI and unbranded CLI sessions pass `--host generic` until a dedicated probe exists.
 - `unknown` without `--host` no longer falls through to `~/.claude` / `CLAUDE_CONFIG_DIR` rate-limit caches; missing probes fail closed to `unavailable` with an explicit reason (`parallel_max`), while `--usage-file` remains honoured on every host.

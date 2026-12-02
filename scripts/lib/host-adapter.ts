@@ -1,4 +1,4 @@
-// HostAdapter (ADR-046 extension, #1754): encapsulates host detection, surface overrides,
+// HostAdapter (ADR-046 extension): encapsulates host detection, surface overrides,
 // usage/quota source selection, and spawn pattern capabilities.
 // Adding a runtime host is a new entry in HOST_ADAPTERS, not another branch in call sites.
 //
