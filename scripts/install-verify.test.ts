@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { EXPECTED_BC_AGENTS } from './doctor';
+import { IS_WINDOWS, supportsSymlinks } from './lib/test-fixtures.ts';
 import {
   checkAgentsSkillsDirRow,
   checkBrokenSymlinksRow,
@@ -98,7 +99,7 @@ describe('checkClaudeRow', () => {
 });
 
 describe('checkGeminiRow', () => {
-  test('PASS when current-name symlink is valid', () => {
+  test.skipIf(!supportsSymlinks())('PASS when current-name symlink is valid', () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-gemini-'));
     const pluginsDir = path.join(home, '.gemini', 'config', 'plugins');
     fs.mkdirSync(pluginsDir, { recursive: true });
@@ -110,7 +111,7 @@ describe('checkGeminiRow', () => {
     expect(check.status).toBe('PASS');
   });
 
-  test('PARTIAL when only bc-campaign-generation legacy-name symlink is valid', () => {
+  test.skipIf(!supportsSymlinks())('PARTIAL when only bc-campaign-generation legacy-name symlink is valid', () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-gemini-'));
     const pluginsDir = path.join(home, '.gemini', 'config', 'plugins');
     fs.mkdirSync(pluginsDir, { recursive: true });
@@ -122,7 +123,7 @@ describe('checkGeminiRow', () => {
     expect(check.status).toBe('PARTIAL');
   });
 
-  test('PARTIAL when only backlog-campaign-generation legacy-name symlink is valid', () => {
+  test.skipIf(!supportsSymlinks())('PARTIAL when only backlog-campaign-generation legacy-name symlink is valid', () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-gemini-'));
     const pluginsDir = path.join(home, '.gemini', 'config', 'plugins');
     fs.mkdirSync(pluginsDir, { recursive: true });
@@ -134,7 +135,7 @@ describe('checkGeminiRow', () => {
     expect(check.status).toBe('PARTIAL');
   });
 
-  test('FAIL when a broken symlink is present', () => {
+  test.skipIf(!supportsSymlinks())('FAIL when a broken symlink is present', () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-gemini-'));
     const pluginsDir = path.join(home, '.gemini', 'config', 'plugins');
     fs.mkdirSync(pluginsDir, { recursive: true });
@@ -233,7 +234,7 @@ describe('checkAgentsSkillsDirRow', () => {
     expect(check.status).toBe('PASS');
   });
 
-  test.skipIf(typeof process.getuid === 'function' && process.getuid() === 0)(
+  test.skipIf(IS_WINDOWS || (typeof process.getuid === 'function' && process.getuid() === 0))(
     'FAIL when dir exists but a permission error occurs on read',
     () => {
       const home = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-dir-'));
@@ -252,7 +253,7 @@ describe('checkAgentsSkillsDirRow', () => {
 });
 
 describe('checkBrokenSymlinksRow', () => {
-  test('PASS when zero broken symlinks across all tracked paths', () => {
+  test.skipIf(!supportsSymlinks())('PASS when zero broken symlinks across all tracked paths', () => {
     const base = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-broken-'));
     const scanDir = path.join(base, 'plugins');
     fs.mkdirSync(scanDir, { recursive: true });
@@ -264,7 +265,7 @@ describe('checkBrokenSymlinksRow', () => {
     expect(check.status).toBe('PASS');
   });
 
-  test('PARTIAL when a broken symlink is an unrelated adjacent entry', () => {
+  test.skipIf(!supportsSymlinks())('PARTIAL when a broken symlink is an unrelated adjacent entry', () => {
     const base = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-broken-'));
     const scanDir = path.join(base, 'plugins');
     fs.mkdirSync(scanDir, { recursive: true });
@@ -274,7 +275,7 @@ describe('checkBrokenSymlinksRow', () => {
     expect(check.status).toBe('PARTIAL');
   });
 
-  test('FAIL when a broken symlink is among bc-campaign own tracked paths', () => {
+  test.skipIf(!supportsSymlinks())('FAIL when a broken symlink is among bc-campaign own tracked paths', () => {
     const base = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-broken-'));
     const scanDir = path.join(base, 'plugins');
     fs.mkdirSync(scanDir, { recursive: true });

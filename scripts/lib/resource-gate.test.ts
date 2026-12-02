@@ -13,6 +13,7 @@ import {
   readDarwinHostSample,
   readHostSample,
   readNodeOsSample,
+  readWindowsHostSample,
   resolveResourceGateThresholds,
   type HostSample,
 } from './resource-gate.ts';
@@ -257,7 +258,34 @@ describe('collectHostSample', () => {
     const dir = makeTempDir('resource-gate');
     tempDirs.push(dir);
     expect(collectHostSample({ nproc: 12, procRoot: dir, platform: 'darwin', darwin: healthyDarwin })).toBeNull();
-    expect(collectHostSample({ nproc: 12, procRoot: dir, platform: 'linux' })).toBeNull();
+    expect(collectHostSample({ nproc: 12, procRoot: dir, platform: 'linux', env: {}, procVersion: null })).toBeNull();
+    expect(collectHostSample({ nproc: 12, procRoot: dir, platform: 'linux', env: { WSL_DISTRO_NAME: 'Ubuntu' } })).toBeNull();
+    expect(collectHostSample({ nproc: 12, procRoot: dir, platform: 'win32' })).toBeNull();
+  });
+
+  test('wsl routes through the wsl adapter and respects explicit procRoot', () => {
+    const dir = fakeProc('MemAvailable: 4096000 kB\n', '2.00 1 1 1/1 1\n', ['S']);
+    expect(
+      collectHostSample({ nproc: 8, procRoot: dir, platform: 'linux', env: { WSL_DISTRO_NAME: 'Ubuntu' } }),
+    ).toEqual({ memAvailableMb: 4000, load1: 2, nproc: 8, dState: 0 });
+  });
+
+  test('windows uses readWindowsHostSample and honours injected windows metrics or osFallback', () => {
+    expect(
+      collectHostSample({
+        nproc: 4,
+        platform: 'win32',
+        windows: { load1: () => 0.75, availableMemMb: () => 6144 },
+      }),
+    ).toEqual({ memAvailableMb: 6144, load1: 0.75, nproc: 4, dState: 0 });
+    expect(
+      collectHostSample({
+        nproc: 4,
+        platform: 'win32',
+        windows: { load1: () => 0.75, availableMemMb: () => null },
+      }),
+    ).toBeNull();
+    expect(readWindowsHostSample(0, { load1: () => 1, availableMemMb: () => 4096 })).toBeNull();
   });
 
   test('darwin without a proc root uses the injected platform sample, not /proc', () => {

@@ -82,6 +82,9 @@ describe('usage-probe capability', () => {
   });
   test('the context records the probe as agent-reported', () => {
     expect(detectRunContext(base, { ghAuthenticated: true }, ['usage-probe']).usage_probe).toEqual({ value: true, source: 'agent' });
+    expect(detectRunContext(base, { ghAuthenticated: true }, []).stack_api).toEqual({ value: 'unknown', source: 'probe' });
+    expect(detectRunContext(base, { ghAuthenticated: true, stackApi: 'available' }, []).stack_api).toEqual({ value: 'available', source: 'probe' });
+    expect(detectRunContext(base, { ghAuthenticated: true, stackApi: 'unavailable' }, []).stack_api.value).toBe('unavailable');
   });
 });
 

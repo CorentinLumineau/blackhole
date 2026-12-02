@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { supportsSymlinks } from '../test-fixtures.ts';
 import {
   ENUM_SOURCE_CONSTANTS_SUBPATH,
   ENUM_SOURCE_VALIDATOR_SUBPATH,
@@ -342,7 +343,7 @@ describe('--enum-source constants.ts read guard (F-00049)', () => {
     return root;
   }
 
-  test('refuses a constants.ts that is a symlink rather than a regular file', async () => {
+  test.skipIf(!supportsSymlinks())('refuses a constants.ts that is a symlink rather than a regular file', async () => {
     treeRoot = writeTreeSkeleton();
     const constantsPath = path.join(treeRoot, ENUM_SOURCE_CONSTANTS_SUBPATH);
     const realTarget = path.join(treeRoot, 'real-target.txt');

@@ -263,3 +263,36 @@ describe('run-context CLI mercure drift warning', () => {
     });
   });
 });
+
+describe('run-context CLI stack_api probe', () => {
+  const TOOLS = 'agent,background-agents,ask-decision,github-mcp';
+  const ENV = { CLAUDECODE: '1', CLAUDE_CODE_PROJECTS_SESSION: '1' };
+
+  test('records stack_api unknown when no repo is configured', () => {
+    withTempDir('run-context-stack', (dir) => {
+      const res = run(['--tools', TOOLS], dir, ENV);
+      expect(res.status).toBe(0);
+      expect(res.stdout).toContain('stack-api unknown (no repository configured)');
+      const record = JSON.parse(fs.readFileSync(path.join(dir, '.blackhole', 'run-context.json'), 'utf-8'));
+      expect(record.stack_api).toEqual({ status: 'unknown', reason: 'no repository configured' });
+    });
+  });
+
+  test('records stack_api unavailable when forge is not github', () => {
+    withTempDir('run-context-stack', (dir) => {
+      fs.mkdirSync(path.join(dir, '.blackhole'), { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, '.blackhole', 'config.json'),
+        JSON.stringify({ repo: 'org/repo', forge: 'gitlab' }),
+      );
+      const res = run(['--tools', TOOLS], dir, ENV);
+      expect(res.status).toBe(0);
+      expect(res.stdout).toContain('stack-api unavailable (native stack API is GitHub-only (forge=gitlab))');
+      const record = JSON.parse(fs.readFileSync(path.join(dir, '.blackhole', 'run-context.json'), 'utf-8'));
+      expect(record.stack_api).toEqual({
+        status: 'unavailable',
+        reason: 'native stack API is GitHub-only (forge=gitlab)',
+      });
+    });
+  });
+});
