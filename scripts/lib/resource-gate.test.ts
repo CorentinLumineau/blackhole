@@ -3,11 +3,16 @@ import * as fs from 'fs';
 import * as path from 'path';
 import {
   DEFAULT_RESOURCE_GATE,
+  collectHostSample,
   countDState,
+  countUninterruptibleFromPs,
   evaluateResourceGate,
   parseLoad1,
   parseMemAvailableMb,
+  parseVmStatAvailableMb,
+  readDarwinHostSample,
   readHostSample,
+  readNodeOsSample,
   resolveResourceGateThresholds,
   type HostSample,
 } from './resource-gate.ts';
@@ -196,5 +201,101 @@ describe('resource-gate CLI', () => {
 
   test('missing --requested exits 2', () => {
     expect(run([]).code).toBe(2);
+  });
+});
+
+
+const VM_STAT = `Mach Virtual Memory Statistics: (page size of 16384 bytes)
+Pages free:                               100000.
+Pages active:                             200000.
+Pages inactive:                            50000.
+Pages speculative:                         10000.
+Pages wired down:                          30000.
+Pages purgeable:                           20000.
+`
+
+describe('darwin / os host metric parsers', () => {
+  test('parseVmStatAvailableMb uses free+speculative+inactive+purgeable times the page size', () => {
+    // (100000 + 10000 + 50000 + 20000) * 16384 / 1024 / 1024 = 2812.5 → 2813
+    expect(parseVmStatAvailableMb(VM_STAT)).toBe(2813);
+  });
+
+  test('parseVmStatAvailableMb returns null without a page size or Pages free', () => {
+    expect(parseVmStatAvailableMb('Pages free: 100.\n')).toBeNull();
+    expect(parseVmStatAvailableMb('Mach Virtual Memory Statistics: (page size of 4096 bytes)\n')).toBeNull();
+  });
+
+  test('parseVmStatAvailableMb treats missing optional page classes as zero', () => {
+    const onlyFree = 'Mach Virtual Memory Statistics: (page size of 4096 bytes)\nPages free: 1024.\n';
+    expect(parseVmStatAvailableMb(onlyFree)).toBe(4);
+  });
+
+  test('countUninterruptibleFromPs counts U and D in the first state character', () => {
+    expect(countUninterruptibleFromPs('U\nS\nR\nUN\nSs\nD\n\n')).toBe(3);
+    expect(countUninterruptibleFromPs('')).toBe(0);
+  });
+});
+
+describe('collectHostSample', () => {
+  const healthyDarwin = {
+    load1: () => 1.5,
+    availableMemMb: () => 8000,
+    uninterruptibleCount: () => 0,
+  };
+
+  test('an explicit proc root is used on darwin and does not fall back to OS metrics', () => {
+    const dir = fakeProc('MemAvailable: 3072000 kB\n', '5.00 1 1 1/1 1\n', ['S']);
+    expect(collectHostSample({ nproc: 12, procRoot: dir, platform: 'darwin', darwin: healthyDarwin })).toEqual({
+      memAvailableMb: 3000,
+      load1: 5,
+      nproc: 12,
+      dState: 0,
+    });
+  });
+
+  test('an explicit empty proc root stays unavailable and does not fall back', () => {
+    const dir = makeTempDir('resource-gate');
+    tempDirs.push(dir);
+    expect(collectHostSample({ nproc: 12, procRoot: dir, platform: 'darwin', darwin: healthyDarwin })).toBeNull();
+    expect(collectHostSample({ nproc: 12, procRoot: dir, platform: 'linux' })).toBeNull();
+  });
+
+  test('darwin without a proc root uses the injected platform sample, not /proc', () => {
+    const sample = collectHostSample({ nproc: 8, platform: 'darwin', darwin: healthyDarwin });
+    expect(sample).toEqual({ memAvailableMb: 8000, load1: 1.5, nproc: 8, dState: 0 });
+    expect(evaluateResourceGate(sample, 4, DEFAULT_RESOURCE_GATE)).toMatchObject({ verdict: 'go', batch_size: 4 });
+  });
+
+  test('darwin without a proc root is unavailable when the platform sample cannot be read', () => {
+    expect(
+      collectHostSample({
+        nproc: 8,
+        platform: 'darwin',
+        darwin: { load1: () => 1, availableMemMb: () => null, uninterruptibleCount: () => 0 },
+      }),
+    ).toBeNull();
+  });
+
+  test('darwin defers when the injected sample is below the memory threshold', () => {
+    const sample = readDarwinHostSample(8, {
+      load1: () => 1,
+      availableMemMb: () => 1900,
+      uninterruptibleCount: () => 0,
+    });
+    expect(evaluateResourceGate(sample, 4, DEFAULT_RESOURCE_GATE)).toMatchObject({ verdict: 'defer', batch_size: 0 });
+  });
+
+  test('a non-darwin host with no /proc uses the os fallback (linux uses /proc first)', () => {
+    const fallback = collectHostSample({
+      nproc: 4,
+      platform: 'win32',
+      osFallback: () => readNodeOsSample(4, 0.5, 8 * 1024 * 1024 * 1024),
+    });
+    expect(fallback).toEqual({ memAvailableMb: 8192, load1: 0.5, nproc: 4, dState: 0 });
+  });
+
+  test('readNodeOsSample rejects a non-positive core count', () => {
+    expect(readNodeOsSample(0, 1, 1000)).toBeNull();
+    expect(readDarwinHostSample(0, healthyDarwin)).toBeNull();
   });
 });

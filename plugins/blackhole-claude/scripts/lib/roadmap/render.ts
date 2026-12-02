@@ -6,8 +6,8 @@ import type { QueueIssue, QueueJson } from '../campaign-status/types.ts';
 import { orderIssues, waveOf } from '../pareto-order.ts';
 
 // The consumer roadmap: every open issue of `queue.json` in the order the run takes them, as a
-// pure function of the queue. The order is `pareto-order.ts`'s (wave, owner pin, stored priority,
-// effort, oldest); this module groups and renders it and ranks nothing itself. No clock, no I/O: the same
+// pure function of the queue. The order is `pareto-order.ts`'s (wave, drain-first, owner pin, stored
+// priority, effort, oldest); this module groups and renders it and ranks nothing itself. No clock, no I/O: the same
 // queue renders the same bytes, so a file that is rewritten only when the body changed stays quiet.
 
 export type RoadmapRow = {
@@ -131,7 +131,7 @@ export function renderRoadmapBody(model: RoadmapModel): string {
     : null;
   const countsTable = model.counts.length ? table(['App', 'Issues'], model.counts.map((c) => [c.app, c.count])) : null;
   return [
-    `# Roadmap\n\n${GENERATED_MARKER} from the campaign queue: do not edit by hand. Order: dependency wave, owner pins, priority, effort, oldest.\n`,
+    `# Roadmap\n\n${GENERATED_MARKER} from the campaign queue: do not edit by hand. Order: dependency wave, drain (open PRs that still need work), owner pins, priority, effort, oldest.\n`,
     section('Now', horizonTable(model.now)),
     section('Next', horizonTable(model.next)),
     section('Later', horizonTable(model.later)),
