@@ -354,6 +354,21 @@ describe('findStaleDeprecatedDocs (deprecation window)', () => {
     const files = [{ relPath: 'reference/old.md', status: 'current', lastUpdated: '2020-01-01' }];
     expect(findStaleDeprecatedDocs(files, 90, now)).toEqual([]);
   });
+
+  test('skips decisions/** ADRs even when deprecated and past the window', () => {
+    const files = [{ relPath: 'decisions/ADR-003-x.md', status: 'deprecated', lastUpdated: '2020-01-01' }];
+    expect(findStaleDeprecatedDocs(files, 90, now)).toEqual([]);
+  });
+
+  test('skips INDEX.md even when deprecated and past the window', () => {
+    const files = [{ relPath: 'INDEX.md', status: 'deprecated', lastUpdated: '2020-01-01' }];
+    expect(findStaleDeprecatedDocs(files, 90, now)).toEqual([]);
+  });
+
+  test('skips archived paths (_archive/**) even when deprecated and past the window', () => {
+    const files = [{ relPath: '_archive/a.md', status: 'deprecated', lastUpdated: '2020-01-01' }];
+    expect(findStaleDeprecatedDocs(files, 90, now)).toEqual([]);
+  });
 });
 
 describe('evaluateDocTreeHealth review_trigger grammar lint (V-DOCHEALTH-03, advisory)', () => {

@@ -47,7 +47,7 @@ related: [<path>, ...]      # optional
 | `supersedes` | Conditional | Required when replacing an existing doc's content with a different approach |
 | `review_trigger` | Yes | What event obliges a re-read; agents use this when touching related code |
 | `created` / `last_updated` | Yes | ISO dates; `last_updated` mirrors meaningful content edits, not whitespace |
-| `related` | No | Cross-references for graph navigation |
+| `related` | No | Cross-references for graph navigation; the planner populates it on a plan from its advisory related-documentation lookup (`scripts/doc-related.ts`), citing only docs it opened |
 
 Five lifecycle keys (`type`, `status`, `review_trigger`, `created`, `last_updated`) are
 required — any absence is `V-DOC-GOV-02`, reported per doc with the missing key names
@@ -86,8 +86,10 @@ transition it to `status: archived` and update its root `documentation/INDEX.md`
 `archived` is a status, not a location: the doc may stay in place and keep its index row.
 Relocating it to `documentation/_archive/<original path under documentation/>` (preserving its
 concern slug) and dropping its root index row, since a relocated doc is never indexed as live, is
-optional curation. Deprecated docs that never cross the window stay in place — archival is a
-deliberate curate step, not an automatic delete.
+optional curation. Deprecated docs that never cross the window stay in place — archival is not
+an automatic delete; the owner is the orchestrator-filed `docs-lifecycle` implementer task
+that runs `scripts/doc-curate.ts --apply`, while mercure `/x-docs curate` stays the
+interactive tool for a human.
 
 ## Status Vocabulary and Transitions
 
@@ -231,13 +233,13 @@ artifact from source, never patch it incrementally). A producer that wants a cor
 only author `summary` on the doc's own frontmatter (or on the staging manifest's `new_file` entry
 for an investigator note — the carry-step writes it onto the promoted note's frontmatter); there
 is no second staged row file and no `append_row` manifest entry for this file to author.
-`bun run scripts/generate-doc-index.ts --check` (wired into `bun run verify` as
+`bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/generate-doc-index.ts --check` (wired into `bun run verify` as
 `V-DOCHEALTH-01`/`V-DOCHEALTH-02`/`V-DOCHEALTH-04`, all blocking) fails the build the moment the
 committed file and the live tree's frontmatter disagree, so there is no drift window for a
 hand-edit to introduce.
 Because the file is a pure function of the merged tree, two open PRs that both regenerate it
 are not a V-STACK-02 overlap (ADR-055, `REGENERATED_PATHS`): a PR that later goes conflicting on
-it resolves the conflict by running `bun run scripts/generate-doc-index.ts --write`
+it resolves the conflict by running `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/generate-doc-index.ts --write`
 (`merge-conflict-protocol.md` § Classification rule, item 1).
 
 **Row order (issue #743) — `documentation/decisions/INDEX.md` only**: that file (untouched by

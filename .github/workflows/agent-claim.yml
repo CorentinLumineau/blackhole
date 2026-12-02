@@ -1,0 +1,65 @@
+name: agent-claim
+
+# Shared work-claim enforcement. Canonical rule:
+# https://github.com/CorentinLumineau/monorepo/blob/main/tools/bots/skills/work-state-machine/SKILL.md
+# pull_request_target + branches: [main]: this file and its script are the base
+# copy. The PR head is never checked out or run.
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+
+permissions: {}
+
+concurrency:
+  group: agent-claim-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: agent-claim
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - name: Flag lane PRs without Closes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_CONFIG_DIR: ${{ runner.temp }}/gh-config
+        run: |
+          trap 'rm -rf "$GH_CONFIG_DIR"' EXIT
+          python3 scripts/agent_claim.py enforce \
+            --repo "$GITHUB_REPOSITORY" \
+            --pr "${{ github.event.pull_request.number }}"
+
+  apply:
+    name: apply claim labels
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - name: Add in-progress and review:pending
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_CONFIG_DIR: ${{ runner.temp }}/gh-config
+        run: |
+          trap 'rm -rf "$GH_CONFIG_DIR"' EXIT
+          python3 scripts/agent_claim.py enforce \
+            --repo "$GITHUB_REPOSITORY" \
+            --pr "${{ github.event.pull_request.number }}" \
+            --apply

@@ -15,12 +15,16 @@ const limits = (week: number | null, five: number | null) => ({
 
 describe('resolveCatchup', () => {
   test('the empty block is the defaults', () => {
-    expect(resolveCatchup({})).toEqual({ weekly_target_pct: 80, five_hour: { no_spawn_at: 75, stop_workers_at: 80 }, lane: null, claim_lease_hours: 24 });
+    expect(resolveCatchup({})).toEqual({ weekly_target_pct: 80, target_at_reset: null, five_hour: { no_spawn_at: 75, stop_workers_at: 80 }, lane: null, claim_lease_hours: 24 });
   });
   test('a partial block merges over the defaults', () => {
     const c = resolveCatchup({ catchup: { weekly_target_pct: 60, five_hour: { no_spawn_at: 60 }, lane: 'acct-b' } });
     expect(c).toMatchObject({ weekly_target_pct: 60, lane: 'acct-b', claim_lease_hours: 24 });
     expect(c.five_hour).toEqual({ no_spawn_at: 60, stop_workers_at: 80 });
+  });
+  test('usage_budget.weekly.target_at_reset is copied onto the preset', () => {
+    expect(resolveCatchup({ usage_budget: { weekly: { target_at_reset: 98 } } }).target_at_reset).toBe(98);
+    expect(resolveCatchup({ usage_budget: { weekly: { target_at_reset: null } } }).target_at_reset).toBeNull();
   });
   test.each([
     [{ catchup: 3 }, 'catchup must be an object'],
@@ -125,8 +129,13 @@ const report = (over: Partial<UsageReport>): UsageReport => ({
 });
 
 describe('readPacing', () => {
-  test('Fri 09:30Z of a Mon 09:30Z reset, week 30%: 96 h elapsed, floor 45.71, shortfall 15.71', () => {
-    const p = readPacing(report({ windows: [{ name: 'seven_day', used_pct: 30, resets_at: RESET }, { name: 'five_hour', used_pct: 40, resets_at: NOW + 2 * HOUR }] }), preset, NOW);
+  const linear = { ...preset, target_at_reset: 80 };
+  test('null target_at_reset burns to 100% (does not STOP early in the week at the linear 80% floor)', () => {
+    const p = readPacing(report({ windows: [{ name: 'seven_day', used_pct: 1.63, resets_at: RESET }, { name: 'five_hour', used_pct: 5.12, resets_at: NOW + 2 * HOUR }] }), preset, NOW);
+    expect(p).toMatchObject({ status: 'ok', floor_pct: 100, elapsed_h: 96, target_pct: 100, shortfall_pct: 98.37, used_pct: 1.63, five_hour_pct: 5.12 });
+  });
+  test('Fri 09:30Z of a Mon 09:30Z reset, week 30%, linear target 80: 96 h elapsed, floor 45.71, shortfall 15.71', () => {
+    const p = readPacing(report({ windows: [{ name: 'seven_day', used_pct: 30, resets_at: RESET }, { name: 'five_hour', used_pct: 40, resets_at: NOW + 2 * HOUR }] }), linear, NOW);
     expect(p).toMatchObject({ status: 'ok', floor_pct: 45.71, elapsed_h: 96, target_pct: 80, shortfall_pct: 15.71, used_pct: 30, five_hour_pct: 40, resets_at: RESET });
   });
   test('no source is unreadable', () => {
@@ -138,7 +147,7 @@ describe('readPacing', () => {
     expect(five).toMatchObject({ status: 'no-weekly', five_hour_pct: 40 });
   });
   test('the preset scales the floor', () => {
-    const p = readPacing(report({ windows: [{ name: 'seven_day', used_pct: 50, resets_at: RESET }] }), { ...preset, weekly_target_pct: 60 }, NOW);
+    const p = readPacing(report({ windows: [{ name: 'seven_day', used_pct: 50, resets_at: RESET }] }), { ...preset, target_at_reset: 60 }, NOW);
     expect(p.floor_pct).toBe(34.29);
   });
 });

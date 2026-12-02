@@ -7,7 +7,7 @@ import { UsageFileError, normalizeUsagePayload } from './usage-normalize.ts';
 // The printed schema is not fully documented, so the walker is defensive: known
 // Blackhole-shaped payloads, common key names, and stderr "Resets in" lines.
 
-export type AgyUsageRun = { ok: boolean; code: number; stdout: string; stderr: string };
+export type AgyUsageRun = { ok: boolean; code: number; stdout: string; stderr: string; errorCode?: string };
 export type AgyUsageRunner = () => AgyUsageRun;
 
 export type ParsedAgyUsage = {
@@ -36,13 +36,16 @@ const usedPct = (obj: Record<string, unknown>): number | null => {
     if (n == null) continue;
     if (key === 'utilization' && n >= 0 && n <= 1.5) return Math.round(n * 10000) / 100;
     if (n >= 0 && n <= 100) return n;
-    if (n >= 0 && n <= 1.5) return Math.round(n * 10000) / 100;
+  }
+  for (const key of ['remaining_fraction', 'remainingFraction'] as const) {
+    const n = asNum(obj[key]);
+    if (n == null) continue;
+    if (n >= 0 && n <= 1) return Math.round((1 - n) * 10000) / 100;
   }
   for (const key of ['remaining_pct', 'remainingPercent', 'remaining_percentage', 'percent_remaining'] as const) {
     const n = asNum(obj[key]);
     if (n == null) continue;
     if (n >= 0 && n <= 100) return Math.round((100 - n) * 100) / 100;
-    if (n >= 0 && n <= 1.5) return Math.round((100 - n * 100) * 100) / 100;
   }
   return null;
 };
@@ -55,7 +58,7 @@ const durationS = (match: RegExpMatchArray): number => {
 const resetsAt = (obj: Record<string, unknown>, now: number): number | null => {
   for (const key of ['resets_at', 'resetsAt', 'reset_at', 'resetAt', 'reset_time', 'resetTime'] as const) {
     const v = obj[key];
-    if (typeof v === 'number' && v > 1_000_000_000) return Math.trunc(v);
+    if (typeof v === 'number' && Number.isFinite(v) && v >= 0) return Math.trunc(v);
     if (typeof v === 'string') {
       if (/^\d+(\.\d+)?$/.test(v)) return Math.trunc(Number(v));
       const ms = Date.parse(v);
@@ -83,7 +86,8 @@ const walk = (value: unknown, acc: Found[], path = ''): void => {
   }
   if (value && typeof value === 'object') {
     const obj = value as Record<string, unknown>;
-    const name = String(obj.name ?? obj.window ?? obj.id ?? obj.label ?? path);
+    const labels = [obj.name, obj.window, obj.id, obj.label].filter((v): v is string => typeof v === 'string' && v.trim().length > 0);
+    const name = labels.length ? labels.join(' ') : path;
     const pct = usedPct(obj);
     if (pct != null) acc.push({ name, path, used_pct: pct, raw: obj });
     for (const [k, v] of Object.entries(obj)) walk(v, acc, path ? `${path}.${k}` : k);
@@ -135,6 +139,7 @@ export const parseAgyUsage = (stdout: string, stderr: string, now: number): Pars
       const kind = classify(item.name, item.path);
       if (!kind) continue;
       const reset = resetsAt(item.raw, now);
+      if (reset !== null && reset <= now) continue;
       const prev = windows[kind];
       if (!prev || item.used_pct > prev.used_pct) {
         windows[kind] = { name: kind, used_pct: item.used_pct, resets_at: reset ?? prev?.resets_at ?? now + (kind === 'seven_day' ? 7 * 86400 : 5 * 3600) };
@@ -159,18 +164,37 @@ export const parseAgyUsage = (stdout: string, stderr: string, now: number): Pars
   return { windows: list, reason: null };
 };
 
-export const defaultAgyUsageRunner: AgyUsageRunner = () => {
-  const env = { ...process.env, ANTIGRAVITY: '1' };
-  delete env.GEMINI_API_KEY;
-  const result = spawnSync('agy', ['-p', '/usage', '--output-format', 'json'], {
+export const resolveAgyBin = (env: Record<string, string | undefined> = process.env): string =>
+  env.AGY_BIN?.trim() || 'agy';
+
+export const formatAgyNotFoundReason = (bin: string): string =>
+  bin === 'agy'
+    ? 'agy CLI not found on PATH; set AGY_BIN or pass --usage-file <path>'
+    : `AGY_BIN (${bin}) not found; check AGY_BIN or pass --usage-file <path>`;
+
+export const runAgyUsage = (
+  env: Record<string, string | undefined> = process.env,
+  spawn: typeof spawnSync = spawnSync,
+): AgyUsageRun => {
+  const bin = resolveAgyBin(env);
+  const childEnv: Record<string, string | undefined> = { ...env, ANTIGRAVITY: '1' };
+  delete childEnv.GEMINI_API_KEY;
+  const result = spawn(bin, ['-p', '/usage', '--output-format', 'json'], {
     encoding: 'utf-8',
     timeout: 60_000,
-    env,
+    env: childEnv,
   });
+  const errorCode = (result.error as NodeJS.ErrnoException | undefined)?.code;
+  const stderr = errorCode === 'ENOENT'
+    ? formatAgyNotFoundReason(bin)
+    : (result.stderr ?? (result.error ? result.error.message : ''));
   return {
     ok: result.status === 0,
     code: result.status ?? -1,
     stdout: result.stdout ?? '',
-    stderr: result.stderr ?? (result.error ? result.error.message : ''),
+    stderr,
+    ...(errorCode ? { errorCode } : {}),
   };
 };
+
+export const defaultAgyUsageRunner: AgyUsageRunner = () => runAgyUsage();

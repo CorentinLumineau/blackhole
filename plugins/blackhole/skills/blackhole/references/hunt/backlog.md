@@ -33,7 +33,7 @@ and/or current repo Glob/Grep state — never a hunch from stale cache.
 
 **Data sources** (read-only):
 
-1. `scope_args=$(bun scripts/forge-scope.ts list-args) || exit 1; gh issue list --state open $scope_args --json number,title,body,labels`
+1. `scope_args=$(bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/forge-scope.ts list-args) || exit 1; gh issue list --state open $scope_args --json number,title,body,labels`
 2. `queue.json` for `touch_paths`, `phase`, `status` (read only — not for post-merge signals)
 3. Repo Glob/Grep for stale-referent verification
 
@@ -50,7 +50,7 @@ Flag pair `(A, B)` when **both**:
 only `CONFIRMED` when both predicates hold on the fresh read.
 
 **Filing**: propose consolidation via `[Kaizen]` issue (link both issues, recommend keep/close
-candidate) — **never** auto-close.
+candidate) — never auto-close outside the backlog-hygiene close gate (`forge-sync.md` § Backlog hygiene).
 
 **Finding location**: `file: "issue:<lower-number>"`, `line: <higher-number>` (stable pair key).
 

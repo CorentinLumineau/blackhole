@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { QueueIssue } from './campaign-status/types.ts';
-import { orderIssues, orderReady, selectBatch, unscoredIn, waveOf } from './pareto-order.ts';
+import { needsDrain, orderIssues, orderReady, selectBatch, unscoredIn, waveOf } from './pareto-order.ts';
 
 const p = (gain: number, effort: number) => ({ gain, effort, priority: gain * (11 - effort) });
 const ready = (extra: QueueIssue = {}): QueueIssue => ({ status: 'ready', ...extra });
@@ -41,7 +41,7 @@ describe('orderReady', () => {
     // 70s: #2 effort 4, #3 and #5 effort 1 -> effort asc puts 3,5 before 2; number asc breaks 3 vs 5.
     expect(orderReady(fixture())).toEqual([3, 5, 2, 1, 4, 6]);
   });
-  test('only ready issues are ordered', () => {
+  test('in-flight and blocked issues without an open PR stay out', () => {
     const issues = { ...fixture(), '3': { status: 'in-flight', pareto: p(10, 1) }, '5': { status: 'blocked' } } as Record<string, QueueIssue>;
     expect(orderReady(issues)).toEqual([2, 1, 4, 6]);
   });
@@ -94,6 +94,85 @@ describe('orderIssues', () => {
   test('the include predicate selects the issues, whatever their status', () => {
     const issues = { '1': { status: 'blocked', pareto: p(1, 1) }, '2': { status: 'merged' } } as Record<string, QueueIssue>;
     expect(orderIssues(issues, (i) => i.status !== 'merged')).toEqual([1]);
+  });
+});
+
+describe('needsDrain', () => {
+  test('a numeric pr that is not done and not a delivered/foreign/owner-gate note needs work', () => {
+    expect(needsDrain({ status: 'in-flight', phase: 'review', pr: 10 })).toBe(true);
+    expect(needsDrain({ status: 'in-flight', phase: 'implement', pr: 11 })).toBe(true);
+    expect(needsDrain({ status: 'blocked', pr: 12, notes: 'merge-conflict-semantic:a.ts' })).toBe(true);
+    expect(needsDrain({ status: 'ready' })).toBe(false);
+    expect(needsDrain({ status: 'in-flight' })).toBe(false);
+    expect(needsDrain({ status: 'merged', pr: 13 })).toBe(false);
+    expect(needsDrain({ status: 'closed', pr: 14 })).toBe(false);
+    expect(needsDrain({ status: 'in-flight', pr: 15, notes: 'delivered-at-LGTM (leave-open) — awaiting human merge' })).toBe(false);
+    expect(needsDrain({ status: 'in-flight', pr: 16, notes: 'needs-chef: workflows' })).toBe(false);
+    expect(needsDrain({ status: 'blocked', pr: 17, notes: 'another lane: in-progress:antigravity' })).toBe(false);
+    expect(needsDrain({ status: 'blocked', pr: 18, notes: 'open PR: renovate/foo' })).toBe(false);
+    expect(needsDrain({ status: 'blocked', pr: 19, notes: 'another session: abc' })).toBe(false);
+    expect(needsDrain({ status: 'blocked', pr: 20, notes: 'awaiting-user-clarification' })).toBe(false);
+    expect(needsDrain({ status: 'blocked', pr: 21, notes: 'waiting-on-trunk-fix #9' })).toBe(false);
+    expect(needsDrain({ status: 'blocked', pr: 22, notes: 'awaiting-plan-approval' })).toBe(false);
+    expect(needsDrain({ status: 'blocked', pr: 23, notes: 'awaiting-plan' })).toBe(false);
+  });
+
+  test('foreign and delivered notes match only at the start; owner-gate tokens match as a substring', () => {
+    expect(needsDrain({ status: 'blocked', pr: 24, notes: 'overlap with #9; another lane: later' })).toBe(true);
+    expect(needsDrain({ status: 'in-flight', pr: 25, notes: 'review then needs-chef' })).toBe(true);
+    expect(needsDrain({ status: 'blocked', pr: 26, notes: 'open PR without colon' })).toBe(true);
+    expect(needsDrain({ status: 'blocked', pr: 27, notes: 'blocked; awaiting-plan later' })).toBe(false);
+  });
+});
+
+describe('drain-first', () => {
+  const fresh = ready({ pareto: p(10, 1) }); // priority 100
+  test.each([
+    ['BLOCK', { status: 'in-flight', phase: 'implement', pr: 40, pareto: p(2, 9) }],
+    ['DIRTY', { status: 'blocked', pr: 41, notes: 'merge-conflict-semantic:a.ts', pareto: p(2, 9) }],
+    ['red CI / review pending', { status: 'in-flight', phase: 'review', pr: 42, pareto: p(2, 9) }],
+  ] as const)('%s open PR ranks before a higher-Pareto ready issue', (_kind, drain) => {
+    const issues = { '1': drain, '2': fresh } as Record<string, QueueIssue>;
+    expect(orderReady(issues)).toEqual([1, 2]);
+    expect(selectBatch(issues, 1)).toEqual([1]);
+    expect(selectBatch(issues, 2)).toEqual([1, 2]);
+  });
+
+  test('a pin on a new ready issue does not leapfrog a drain PR', () => {
+    const issues = {
+      '1': { status: 'in-flight', phase: 'review', pr: 50, pareto: p(2, 9) },
+      '2': fresh,
+    } as Record<string, QueueIssue>;
+    expect(selectBatch(issues, 2, [2])).toEqual([1, 2]);
+  });
+
+  test('a drain PR in a later wave does not leapfrog a wave-0 ready issue', () => {
+    const issues = {
+      '1': fresh,
+      '2': { status: 'in-flight', phase: 'review', pr: 60, pareto: p(2, 9), depends_on: [1] },
+    } as Record<string, QueueIssue>;
+    expect(selectBatch(issues, 1)).toEqual([1]);
+    expect(orderReady(issues)).toEqual([1, 2]);
+  });
+
+  test('delivered-at-LGTM and foreign-lane PRs are not selected over new ready issues', () => {
+    const issues = {
+      '1': { status: 'in-flight', phase: 'review', pr: 70, notes: 'delivered-at-LGTM (leave-open)', pareto: p(2, 9) },
+      '2': { status: 'blocked', pr: 71, notes: 'another lane: in-progress:antigravity', pareto: p(2, 9) },
+      '3': fresh,
+    } as Record<string, QueueIssue>;
+    expect(orderReady(issues)).toEqual([3]);
+    expect(selectBatch(issues, 2)).toEqual([3]);
+  });
+
+  test('two drain PRs follow Pareto, then a pin, inside the drain group; drain-only queues still select', () => {
+    const issues = {
+      '1': { status: 'in-flight', phase: 'review', pr: 80, pareto: p(2, 9) },
+      '2': { status: 'blocked', pr: 81, notes: 'merge-conflict-semantic:a.ts', pareto: p(8, 3) },
+    } as Record<string, QueueIssue>;
+    expect(orderReady(issues)).toEqual([2, 1]);
+    expect(selectBatch(issues, 2)).toEqual([2, 1]);
+    expect(selectBatch(issues, 2, [1])).toEqual([1, 2]);
   });
 });
 

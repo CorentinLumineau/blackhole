@@ -141,9 +141,9 @@ export const findStaleDeprecatedDocs = (
   now: Date = new Date()
 ): string[] =>
   files
+    .filter((f) => !isIndexFile(f.relPath) && !f.relPath.startsWith('decisions/') && !isArchivedDocPath(f.relPath))
     .map((f) => ({ relPath: f.relPath, status: f.status, updatedAt: Date.parse(f.lastUpdated) }))
-    .filter((f) => f.status === 'deprecated' && !Number.isNaN(f.updatedAt))
-    .filter((f) => (now.getTime() - f.updatedAt) / 86_400_000 > windowDays)
+    .filter((f) => f.status === 'deprecated' && !Number.isNaN(f.updatedAt) && (now.getTime() - f.updatedAt) / 86_400_000 > windowDays)
     .map((f) => f.relPath);
 
 export const evaluateDocTreeHealth = (docsDir: string): CheckResult => {

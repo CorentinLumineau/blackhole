@@ -4,7 +4,8 @@ import * as path from 'path';
 import { loadManifest, resolveDocsGovernanceActive } from './lib/carry-staged-artifacts.ts';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { readJsonFile } from './lib/fs.ts';
-import { checkRouteArtifacts, dispatchGaps, latestRoute, promisedRoutes } from './lib/route-artifacts.ts';
+import { checkRouteArtifacts, dispatchVerdict, latestRoute } from './lib/route-artifacts.ts';
+import { conceptApprovalsFor } from './lib/concept-approval.ts';
 
 // V-AUTO-03 — route-artifact gate. `--phase dispatch` (before spawning an
 // implementer) asserts every route the issue's route promised has a staged manifest entry;
@@ -38,30 +39,58 @@ const readIfPresent = (name: string): any => {
   return fs.existsSync(file) ? readJsonFile(file, file) : null;
 };
 
+const hasNonEmptyNote = (
+  campaignDirPath: string,
+  issueNum: number,
+  kind: 'research' | 'investigation' | 'analysis',
+): boolean => {
+  const file = path.join(campaignDirPath, 'plans', `issue-${issueNum}-${kind}.md`);
+  if (!fs.existsSync(file)) return false;
+  return fs.readFileSync(file, 'utf-8').trim().length > 0;
+};
+
 try {
-  // Gate per `config-template.md` § `docs_governance`: an absent block is inert.
-  if (!resolveDocsGovernanceActive(path.join(campaignDir as string, 'config.json'))) {
-    console.log('route-artifacts: skipped (docs governance is off)');
-    process.exit(0);
-  }
-
+  // Route-flag refusals run unconditionally before checking `docs_governance` (ADR-069); only
+  // the staged-manifest comparison stays behind `resolveDocsGovernanceActive`.
+  const absCampaignDir = campaignDir as string;
+  const docsGovernance = resolveDocsGovernanceActive(path.join(absCampaignDir, 'config.json'));
   const route = latestRoute(readIfPresent('findings-ledger.json'), readIfPresent('queue.json'), issue);
-  if (route === null) {
-    console.error(`route-artifacts: no route recorded for issue #${issue} (V-AUTO-03)`);
+  const manifest = docsGovernance
+    ? loadManifest(path.join(absCampaignDir, 'staged', String(issue), 'manifest.json'))
+    : null;
+  const investigatorNotes = {
+    research: hasNonEmptyNote(absCampaignDir, issue, 'research'),
+    investigation: hasNonEmptyNote(absCampaignDir, issue, 'investigation'),
+    analysis: hasNonEmptyNote(absCampaignDir, issue, 'analysis'),
+  };
+  const approvals = conceptApprovalsFor(absCampaignDir, issue);
+  const verdict = dispatchVerdict({
+    route,
+    manifest,
+    docsGovernance,
+    investigatorNotes,
+    approvals,
+    issue,
+  });
+
+  const reasons = [...verdict.reasons];
+  if (docsGovernance && phase === 'pr' && route !== null) {
+    const diff = fs.readFileSync(diffFile as string, 'utf-8').split('\n');
+    reasons.push(...checkRouteArtifacts(manifest, diff).map((t) => `staged target ${t} is not in the PR diff`));
+  }
+
+  if (reasons.length > 0) {
+    for (const reason of reasons) {
+      console.error(`route-artifacts: issue #${issue} (V-AUTO-03): ${reason}`);
+    }
     process.exit(1);
   }
 
-  const manifest = loadManifest(path.join(campaignDir as string, 'staged', String(issue), 'manifest.json'));
-  const gaps = dispatchGaps(promisedRoutes(route), manifest).map((r) => `route "${r}" has no staged manifest entry`);
-  if (phase === 'pr') {
-    const diff = fs.readFileSync(diffFile as string, 'utf-8').split('\n');
-    gaps.push(...checkRouteArtifacts(manifest, diff).map((t) => `staged target ${t} is not in the PR diff`));
+  if (!docsGovernance) {
+    console.log(`route-artifacts: issue #${issue} ${phase} ok (manifest check skipped: docs governance is off)`);
+  } else {
+    console.log(`route-artifacts: issue #${issue} ${phase} ok`);
   }
-  if (gaps.length > 0) {
-    console.error(`route-artifacts: issue #${issue} (V-AUTO-03):\n  ${gaps.join('\n  ')}`);
-    process.exit(1);
-  }
-  console.log(`route-artifacts: issue #${issue} ${phase} ok`);
 } catch (error) {
   console.error(`route-artifacts: ${error instanceof Error ? error.message : String(error)}`);
   process.exit(1);

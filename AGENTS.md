@@ -4,6 +4,14 @@ Quick reference for invoking the backlog campaign across agent platforms.
 
 Campaign protocol state (queue, ledger, plans) lives only under `.blackhole/` — see [blackhole-state.md](.cursor/skills/blackhole/references/blackhole-state.md).
 
+## Work claims (all agents)
+
+Claim, skip, `Closes #N`, and abandon rules live in the monorepo skill
+[work-state-machine](https://github.com/CorentinLumineau/monorepo/blob/main/tools/bots/skills/work-state-machine/SKILL.md)
+(section Work claims). Do not restate them here. `.github/workflows/agent-claim.yml` enforces the
+same rules on this repo (label from branch prefix, fail a lane PR without `Closes #N`).
+`claimIssue` skips an issue that already has an open linked PR.
+
 ## Triggers
 
 | Command | Action |

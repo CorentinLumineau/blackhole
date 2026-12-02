@@ -2,7 +2,6 @@
 name: blackhole
 description: Orchestrates backlog campaign until zero open issues and PRs. Multitask Mode entry via coordinator. Auto-syncs GitHub issues, clarifies/splits any size, five-phase lifecycle, V-code ledger. Parks owner decisions and answers them all on /blackhole decide. Use for finish the backlog, backlog campaign, /blackhole, process the decisions, orchestrate issues, split issues, bc-run, bc-status.
 argument-hint: "[run | catchup [--unattended] | status | decide | stop [--abandon] | handle #N | plan #N | implement #N | review #N | hunt [kind] | campaign-audit]"
-disable-model-invocation: true
 ---
 
 # Blackhole
@@ -86,7 +85,7 @@ Direct `/blackhole run` or `/goal` in a single session: act as orchestrator (leg
 3. **State init** — `queue.json`, `findings-ledger.json`, `plans/`
 4. **Validate** — `bun run scripts/lib/state-write-guard.ts` on both JSON files (never `jq empty`
    alone — `blackhole-state.md` § Write protocol)
-5. **Forge sync** — if `auto_sync` true (default): `gh auth status` then [forge-sync.md](references/forge-sync.md). Sandbox: `full_network`.
+5. **Forge sync** — if `auto_sync` true (default): `gh auth status` then [forge-sync.md](references/forge-sync.md). Sandbox: `full_network`. In `run` and `catchup` modes, run backlog hygiene (`bun run scripts/backlog-hygiene.ts`, `forge-sync.md` § Backlog hygiene) after the sync and before the Pareto re-score.
 6. **Dashboard** — print the text dashboard: open issues/PRs, new since sync, in-flight, LEDGER
    OPEN, ready set
 7. **Status page** — in `run` and `catchup` modes, publish or refresh the campaign's status page before the

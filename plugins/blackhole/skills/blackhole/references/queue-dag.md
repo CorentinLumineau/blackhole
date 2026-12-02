@@ -96,8 +96,8 @@ A queue written before the enums above were enforced can still carry a legacy `s
 `scripts/queue-migrate.ts` rewrites them in one pass. Run from the repo that holds the campaign:
 
 ```bash
-bun run scripts/queue-migrate.ts            # dry run: prints each change, writes nothing
-bun run scripts/queue-migrate.ts --apply    # snapshots queue.json to archive/, installs through the guard
+bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/queue-migrate.ts            # dry run: prints each change, writes nothing
+bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/queue-migrate.ts --apply    # snapshots queue.json to archive/, installs through the guard
 ```
 
 The same pass cleans `user_queue_order`, which holds **only owner pins** (written by the owner's
@@ -182,7 +182,7 @@ plus the pre-corruption value of `#868`'s stored `body_hash`.
 agents (Bash-only tool access) and for `recovery-protocol.md` §8's recompute step:
 
 ```bash
-echo '{"title": "Example Issue", "body": "This is the body."}' | bun run scripts/compute-body-hash.ts
+echo '{"title": "Example Issue", "body": "This is the body."}' | bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/compute-body-hash.ts
 ```
 
 **Worked example**:
@@ -308,7 +308,7 @@ overlaps another open PR without being stacked on it.
 Deferral alone cannot protect an overlapping issue once the blocker has an open, unmerged PR:
 under `merge_mode: leave-open` an LGTM'd PR counts as delivered while `main` still lacks its
 changes, so the "cleared" blocker would hand the next wave a stale base. Before creating a
-worktree, run `bun run scripts/stack-parent.ts --queue .blackhole/queue.json --issue <N>
+worktree, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/stack-parent.ts --queue .blackhole/queue.json --issue <N>
 --repo-slug <owner/repo> --repo-root <abs> --forge <config.forge>` (`pickStackParent`, `scripts/lib/stack-parent.ts`; it
 reads each open PR's files from the turn's open-PR snapshot, one fetch and no per-PR API call,
 unless `--parent-files '{"<parent>": [...]}'` is passed; the config `default_touch_paths` is read
@@ -375,7 +375,7 @@ Before batch selection, compute **execution waves** via topological sort on `dep
 
 1. Wave 0: issues with empty `depends_on` (and ready per Step 2)
 2. Wave N: issues whose dependencies are all `merged` or `closed` in prior waves
-3. Within each wave, apply conflict filter (Step 3), then order by stored Pareto priority desc, effort asc, oldest issue first (`bun run scripts/pareto-order.ts`, the executable form of Steps 4-5)
+3. Within each wave, apply conflict filter (Step 3), then order **drain first** (own open PRs that still need work), then new ready issues; each group by stored Pareto priority desc, effort asc, oldest issue first (`bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/pareto-order.ts`, the executable form of Steps 4-5)
 
 Log wave number before spawning: `WAVE <N>: issues [301, 298, ...]`.
 
@@ -383,12 +383,18 @@ Waves respect both dependency order and touch_paths conflict deferral. An issue 
 
 ### Step 5 — Batch selection
 
-Take up to `parallel_max` (default 4 from config) from the **current wave's** ready set, ordered by
-owner pins from `user_queue_order`, then the Step 4 order (stored Pareto priority desc, effort asc,
-oldest issue first). Spawn workers in **one orchestrator turn**.
+Take up to `parallel_max` (default 4 from config) from the **current wave**, **drain first**: an
+own open PR that still needs work (review pending, BLOCK, needs rebase, or red CI) ranks strictly
+before any new `ready` issue, whatever its Pareto score. An own open PR is a numeric `pr` that is
+not `merged`/`closed` and whose `notes` are not `delivered-at-LGTM`, `needs-chef`, a foreign/peer
+hold (`another lane:`, `open PR:`, `another session:`), or an owner/trunk gate (`awaiting-user`,
+`awaiting-plan`, `waiting-on-trunk-fix`). Queue.json has no CI or mergeability fields; a PR that
+still needs a CI fix is simply one that is not yet `delivered-at-LGTM`. Then owner pins from
+`user_queue_order` (within the drain group, then within the new-ready group), then the Step 4
+Pareto order (priority desc, effort asc, oldest). Spawn workers in **one orchestrator turn**.
 
 This step describes `wave_scheduling.pr_sizing.mode: issue` behaviour. When the grouping engine is active,
-it replaces "take up to `parallel_max` issues" with groups; the effective mode is printed by `bun run scripts/doctor.ts`.
+it replaces "take up to `parallel_max` issues" with groups; the effective mode is printed by `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/doctor.ts`.
 
 ### Step 6 — Persist
 
@@ -408,7 +414,7 @@ jq '.refreshed_at = (now | todate)' .blackhole/queue.json \
 On first `sync` with empty queue:
 
 ```bash
-scope_args=$(bun scripts/forge-scope.ts list-args) || exit 1
+scope_args=$(bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/forge-scope.ts list-args) || exit 1
 gh issue list --state open --json number,title,labels,milestone --limit 200 \
   $scope_args
 ```

@@ -92,9 +92,13 @@ describe('detectHost', () => {
     expect(detectHost({})).toBe('unknown');
   });
 
-  test('reads ANTIGRAVITY=1 or ANTIGRAVITY_CLI as antigravity, after Claude and Cursor', () => {
+  test('reads ANTIGRAVITY=1, ANTIGRAVITY_CLI, or Antigravity ACP/runtime markers as antigravity, after Claude and Cursor', () => {
     expect(detectHost({ ANTIGRAVITY: '1' })).toBe('antigravity');
     expect(detectHost({ ANTIGRAVITY_CLI: '1' })).toBe('antigravity');
+    expect(detectHost({ ANTIGRAVITY_AGENT: '1' })).toBe('antigravity');
+    expect(detectHost({ ANTIGRAVITY_CONVERSATION_ID: 'conv-123' })).toBe('antigravity');
+    expect(detectHost({ ANTIGRAVITY_LS_VERSION: '1.2.3' })).toBe('antigravity');
     expect(detectHost({ CLAUDECODE: '1', ANTIGRAVITY: '1' })).toBe('claude');
+    expect(detectHost({ CURSOR_AGENT: '1', ANTIGRAVITY_AGENT: '1' })).toBe('cursor');
   });
 });

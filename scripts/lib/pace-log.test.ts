@@ -40,6 +40,14 @@ describe('buildPaceRecord', () => {
     expect(r).toMatchObject({ effective: 0, rate_limit_stop: true });
     expect(buildPaceRecord(NOW, 3, pace, resource).rate_limit_stop).toBe(false);
   });
+
+  test('unavailable resource with batch_size 0 fails open and is not a rate-limit stop', () => {
+    const hold = { verdict: 'HOLD' as const, concurrency: 3, reasons: ['on pace'] };
+    const r = buildPaceRecord(NOW, 3, hold, { verdict: 'unavailable', batch_size: 0, reasons: ['host metrics unavailable'] });
+    expect(r).toMatchObject({ effective: 3, rate_limit_stop: false });
+    const alreadyOpen = buildPaceRecord(NOW, 3, hold, { verdict: 'unavailable', batch_size: 3, reasons: ['host metrics unavailable'] });
+    expect(alreadyOpen).toMatchObject({ effective: 3, rate_limit_stop: false });
+  });
 });
 
 const usage = (verdict: string, workers: number, wake_at: number | null = null) => ({

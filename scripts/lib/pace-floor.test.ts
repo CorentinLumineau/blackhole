@@ -47,6 +47,14 @@ describe('computePaceFloor linear schedule', () => {
   });
 });
 
+describe('computePaceFloor burn-ASAP', () => {
+  test('burnToPct is a constant floor, not a linear ramp', () => {
+    expect(floor(START, { burnToPct: 100, usedPct: 1.63 })).toMatchObject({ elapsed_h: 0, floor_pct: 100, target_pct: 100, shortfall_pct: 98.37 });
+    expect(floor(START + 84 * 3600, { burnToPct: 100, usedPct: 1.63 })).toMatchObject({ elapsed_h: 84, floor_pct: 100, target_pct: 100, shortfall_pct: 98.37 });
+    expect(floor(RESET, { burnToPct: 100, usedPct: 100 })).toMatchObject({ elapsed_h: 168, floor_pct: 100, shortfall_pct: 0 });
+  });
+});
+
 describe('computePaceFloor input validation', () => {
   test.each([
     ['non-finite now', { now: Number.NaN }],
@@ -56,6 +64,8 @@ describe('computePaceFloor input validation', () => {
     ['zero weeklyTargetPct', { weeklyTargetPct: 0 }],
     ['weeklyTargetPct above 100', { weeklyTargetPct: 101 }],
     ['NaN weeklyTargetPct', { weeklyTargetPct: Number.NaN }],
+    ['zero burnToPct', { burnToPct: 0 }],
+    ['burnToPct above 100', { burnToPct: 101 }],
   ])('throws on %s', (_label, bad) => {
     expect(() => computePaceFloor({ now: RESET, resetsAt: RESET, usedPct: 0, ...bad })).toThrow(Error);
   });

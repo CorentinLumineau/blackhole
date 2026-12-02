@@ -939,7 +939,7 @@ describe('status --summary (the launch summary)', () => {
       'scope', 'order', 'roadmap', 'merge', 'pacing', 'ci_capacity', 'budget', 'status_page', 'kaizen_staging',
       'autonomy', 'resource_policy', 'wave_scheduling', 'peers', 'decisions', 'other_config',
     ]);
-    expect(parsed.pacing).toMatchObject({ status: 'ok', floor_pct: 45.71, elapsed_h: 96, target_pct: 80, shortfall_pct: 15.71 });
+    expect(parsed.pacing).toMatchObject({ status: 'ok', floor_pct: 100, elapsed_h: 96, target_pct: 100, shortfall_pct: 70 });
     expect(JSON.parse(summary('--campaign-dir', FULL, '--now', NOW_FRI, '--json').stdout.toString()).rows).toHaveLength(15);
     const adjusted = JSON.parse(summary('--campaign-dir', FULL, '--mode', 'catchup', '--usage-file', file, '--floor', '80', '--now', NOW_FRI, '--json').stdout.toString());
     expect(adjusted.pacing).toMatchObject({ floor_pct: 80, shortfall_pct: 50 });

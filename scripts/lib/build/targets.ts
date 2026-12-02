@@ -44,6 +44,7 @@ import {
 import { compileGeminiTree, compileCodexTree, copySensitiveFilePatterns, copyCursorCloudConfig, writeGeminiManifest, copyShadcnSkill } from './trees.ts';
 import { stripBlackholeGuardHooks } from './claude-native-settings.ts';
 import { finalizeClaudePluginBundle } from './claude-plugin-runtime.ts';
+import { finalizeAntigravityPluginBundle, finalizeAntigravityWorkspaceSkill } from './antigravity-plugin-runtime.ts';
 
 const version = projectIdentity.version;
 
@@ -150,12 +151,7 @@ export const compileClaudeNativeTarget = () => {
 };
 
 // 4b. Compile Target C2: Claude Code marketplace distribution bundle (plugins/blackhole-claude/)
-// — ADR-009, issue #262. Isolates the intentionally-shipped plugin surface (skill + 8 campaign
-// agents + rules + templates) from maintainer-only repo-root .claude/ content. Unlike the Gemini
-// distribution bundle (Target D2 below), this bundle SHIPS agents/ — Claude marketplace plugins
-// ship agents; AC4's no-agents rule is Gemini/Antigravity-schema-scoped only.
-// Returns claudeDistRoot so downstream steps (Target D2's manifest bundling and Codex's later
-// steps do not need it, but generateClaudePluginManifests does) can reuse it without recomputing.
+// — ADR-009, issue #262. Ships agents/ (Claude marketplace plugins ship agents; AC4 is Gemini-only).
 export const compileClaudeMarketplaceTarget = (): string => {
   console.log('Compiling Claude Code marketplace bundle (plugins/blackhole-claude/)...');
   const claudeDistRoot = path.join(root, CLAUDE_DISTRIBUTION_ROOT);
@@ -171,6 +167,7 @@ export const compileGeminiTargets = (buildGemini: boolean) => {
   console.log('Compiling Target D (Gemini/Antigravity workspace — .agents/build/)...');
   const agentsBuildRoot = path.join(root, AGENTS_BUILD_ROOT);
   compileGeminiTree(agentsBuildRoot, AGENTS_BUILD_AGENT_DIR, AGENTS_BUILD_VCODES);
+  finalizeAntigravityWorkspaceSkill(agentsBuildRoot);
   const workspaceAgentsDir = path.join(agentsBuildRoot, 'agents');
   const workspaceAgentFiles = fs.existsSync(workspaceAgentsDir)
     ? fs.readdirSync(workspaceAgentsDir).filter((f) => AGENT_MD_FILES.has(f))
@@ -190,6 +187,7 @@ export const compileGeminiTargets = (buildGemini: boolean) => {
   console.log('Compiling Target D2 (Gemini/Antigravity distribution bundle — plugins/blackhole/)...');
   const distributionRoot = path.join(root, DISTRIBUTION_ROOT);
   compileGeminiTree(distributionRoot, DISTRIBUTION_AGENT_DIR, DISTRIBUTION_VCODES, { includeAgents: false });
+  finalizeAntigravityPluginBundle(distributionRoot);
   writeGeminiManifest(path.join(distributionRoot, 'plugin.json'), geminiPluginMeta);
   const distributionErrors = distributionTreeErrors(
     distributionRoot,

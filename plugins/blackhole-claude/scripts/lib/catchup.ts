@@ -2,7 +2,7 @@ import type { UsageReport } from './usage-source.ts';
 import { DEFAULT_WEEKLY_TARGET_PCT, computePaceFloor } from './pace-floor.ts';
 import { DEFAULT_CLAIM_LEASE_HOURS, LANE_NAME } from './lane.ts';
 import type { RateLimits } from './rate-limit-cache.ts';
-import { isPct, isPositive, pick, section, workersAllowed, type MeasuredWeeklyRates, type UsageBudgetConfig, type UsageVerdict } from './usage-budget.ts';
+import { isPct, isPositive, pick, resolveUsageBudget, section, workersAllowed, type MeasuredWeeklyRates, type UsageBudgetConfig, type UsageVerdict } from './usage-budget.ts';
 
 // Catchup mode (ADR-054 C2, C3): the pacing preset, its invocation-only overrides, and the floor
 // gate. The floor replaces the weekly lines for one invocation; unreadable usage fails closed with
@@ -10,6 +10,8 @@ import { isPct, isPositive, pick, section, workersAllowed, type MeasuredWeeklyRa
 
 export type CatchupConfig = {
   weekly_target_pct: number;
+  /** `null` means burn-ASAP: the pace floor is a constant 100%, not the linear 80% ramp. */
+  target_at_reset: number | null;
   five_hour: { no_spawn_at: number; stop_workers_at: number };
   lane: string | null;
   claim_lease_hours: number;
@@ -17,10 +19,14 @@ export type CatchupConfig = {
 
 export const DEFAULT_CATCHUP: CatchupConfig = {
   weekly_target_pct: DEFAULT_WEEKLY_TARGET_PCT,
+  target_at_reset: null,
   five_hour: { no_spawn_at: 75, stop_workers_at: 80 },
   lane: null,
   claim_lease_hours: DEFAULT_CLAIM_LEASE_HOURS,
 };
+
+/** Constant catchup floor when `usage_budget.weekly.target_at_reset` is null (burn the weekly cap). */
+export const BURN_TO_RESET_FLOOR_PCT = 100;
 
 const P = 'catchup';
 
@@ -44,8 +50,10 @@ export const resolveCatchup = (config: Record<string, unknown>): CatchupConfig =
   const block = raw as Record<string, unknown>;
   for (const [key, message] of Object.entries(REMOVED_CATCHUP_KEYS)) if (key in block) throw new Error(message);
   const five = section(block, 'five_hour', P);
+  const budgetWeekly = resolveUsageBudget(config).weekly;
   const resolved: CatchupConfig = {
     weekly_target_pct: pick(block, 'weekly_target_pct', `${P}.weekly_target_pct`, d.weekly_target_pct, isPct, 'a number in (0, 100]'),
+    target_at_reset: budgetWeekly.target_at_reset,
     five_hour: {
       no_spawn_at: pick(five, 'no_spawn_at', `${P}.five_hour.no_spawn_at`, d.five_hour.no_spawn_at, isPct, 'a number in (0, 100]'),
       stop_workers_at: pick(five, 'stop_workers_at', `${P}.five_hour.stop_workers_at`, d.five_hour.stop_workers_at, isPct, 'a number in (0, 100]'),
@@ -142,12 +150,15 @@ export const readPacing = (report: UsageReport, preset: CatchupConfig, now: numb
     const reason = report.plan === 'none' || report.windows.length === 0 ? 'no plan limits' : 'no current seven_day window';
     return { ...base, ...none, status: 'no-weekly', reason };
   }
-  const floor = computePaceFloor({
-    now,
-    resetsAt: week.resets_at,
-    usedPct: week.used_pct,
-    weeklyTargetPct: preset.weekly_target_pct,
-  });
+  const floor =
+    preset.target_at_reset === null
+      ? computePaceFloor({ now, resetsAt: week.resets_at, usedPct: week.used_pct, burnToPct: BURN_TO_RESET_FLOOR_PCT })
+      : computePaceFloor({
+          now,
+          resetsAt: week.resets_at,
+          usedPct: week.used_pct,
+          weeklyTargetPct: preset.target_at_reset,
+        });
   return { ...base, status: 'ok', floor_pct: floor.floor_pct, elapsed_h: floor.elapsed_h, target_pct: floor.target_pct, shortfall_pct: floor.shortfall_pct, reason: null };
 };
 
