@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'bun:test';
-import * as path from 'path';
 import {
   CONFIGURED_HOSTS,
   HOST_ADAPTERS,
@@ -66,7 +65,7 @@ describe('HostAdapter registry and host matrix', () => {
     expect(detectSurfaceFromAdapters({}, 'unknown')).toBe('local');
   });
 
-  test('usage, spawn, claims, and hooks metadata match each host contract', () => {
+  test('usage and spawn metadata match each host contract', () => {
     expect(HOST_ADAPTERS.claude.usage).toEqual({ kind: 'rate-limit-cache', usesRateLimitCache: true });
     expect(HOST_ADAPTERS.antigravity.usage).toEqual({ kind: 'antigravity-cli', usesRateLimitCache: false });
     expect(HOST_ADAPTERS.cursor.usage.kind).toBe('none');
@@ -81,19 +80,5 @@ describe('HostAdapter registry and host matrix', () => {
     expect(HOST_ADAPTERS.antigravity.spawn).toEqual({ patternWhenNativeFanOut: 'C', supportsProjectThread: false });
     expect(HOST_ADAPTERS.grokbot.spawn).toEqual({ patternWhenNativeFanOut: 'C', supportsProjectThread: false });
     expect(HOST_ADAPTERS.generic.spawn).toEqual({ patternWhenNativeFanOut: 'C', supportsProjectThread: false });
-
-    expect(HOST_ADAPTERS.claude.claims).toEqual({ defaultLane: 'claude', branchPrefixes: ['claude/', 'blackhole/'] });
-    expect(HOST_ADAPTERS.cursor.claims).toEqual({ defaultLane: 'cursor', branchPrefixes: ['cursor/'] });
-    expect(HOST_ADAPTERS.antigravity.claims).toEqual({ defaultLane: 'antigravity', branchPrefixes: ['antigravity/'] });
-    expect(HOST_ADAPTERS.grokbot.claims).toEqual({ defaultLane: 'grokbot', branchPrefixes: ['grokbot/'] });
-    expect(HOST_ADAPTERS.generic.claims).toEqual({ defaultLane: null, branchPrefixes: [] });
-
-    expect(HOST_ADAPTERS.claude.hooks.supportsSessionStartEnvHook).toBe(true);
-    expect(HOST_ADAPTERS.claude.hooks.settingsRoot({}, '/home/u')).toBe(path.join('/home/u', '.claude'));
-    expect(HOST_ADAPTERS.claude.hooks.settingsRoot({ CLAUDE_CONFIG_DIR: '/custom/claude' }, '/home/u')).toBe('/custom/claude');
-    expect(HOST_ADAPTERS.cursor.hooks.settingsRoot({}, '/home/u')).toBe(path.join('/home/u', '.cursor'));
-    expect(HOST_ADAPTERS.antigravity.hooks.settingsRoot({}, '/home/u')).toBe(path.join('/home/u', '.gemini'));
-    expect(HOST_ADAPTERS.grokbot.hooks.settingsRoot({}, '/home/u')).toBeNull();
-    expect(HOST_ADAPTERS.generic.hooks.settingsRoot({}, '/home/u')).toBeNull();
   });
 });

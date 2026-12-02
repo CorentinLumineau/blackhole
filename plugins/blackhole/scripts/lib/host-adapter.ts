@@ -1,7 +1,5 @@
-import * as path from 'path';
-
 // HostAdapter (ADR-046 extension, #1754): encapsulates host detection, surface overrides,
-// usage/quota source selection, spawn pattern capabilities, claim lanes, and hook/settings roots.
+// usage/quota source selection, and spawn pattern capabilities.
 // Adding a runtime host is a new entry in HOST_ADAPTERS, not another branch in call sites.
 //
 // Object map, not an array literal: V-VOCAB-01 treats any `scripts/**` array literal containing
@@ -31,16 +29,6 @@ export type HostSpawnCapabilities = {
   readonly supportsProjectThread: boolean;
 };
 
-export type HostClaimConfig = {
-  readonly defaultLane: string | null;
-  readonly branchPrefixes: readonly string[];
-};
-
-export type HostHooksConfig = {
-  readonly supportsSessionStartEnvHook: boolean;
-  readonly settingsRoot: (env: Record<string, string | undefined>, homeDir: string) => string | null;
-};
-
 export type HostAdapter = {
   readonly id: ConfiguredHost;
   readonly detectPriority: number;
@@ -48,8 +36,6 @@ export type HostAdapter = {
   readonly detectSurface?: (env: Record<string, string | undefined>) => Surface | null;
   readonly usage: HostUsageDescriptor;
   readonly spawn: HostSpawnCapabilities;
-  readonly claims: HostClaimConfig;
-  readonly hooks: HostHooksConfig;
 };
 
 /** Usage descriptor for an unrecognized host: never falls through to Claude's cache. */
@@ -78,14 +64,6 @@ export const HOST_ADAPTERS: Readonly<Record<ConfiguredHost, HostAdapter>> = {
       patternWhenNativeFanOut: 'C',
       supportsProjectThread: true,
     },
-    claims: {
-      defaultLane: 'claude',
-      branchPrefixes: ['claude/', 'blackhole/'],
-    },
-    hooks: {
-      supportsSessionStartEnvHook: true,
-      settingsRoot: (env, homeDir) => (env.CLAUDE_CONFIG_DIR ? env.CLAUDE_CONFIG_DIR : path.join(homeDir, '.claude')),
-    },
   },
   cursor: {
     id: 'cursor',
@@ -99,14 +77,6 @@ export const HOST_ADAPTERS: Readonly<Record<ConfiguredHost, HostAdapter>> = {
     spawn: {
       patternWhenNativeFanOut: 'C-lite',
       supportsProjectThread: false,
-    },
-    claims: {
-      defaultLane: 'cursor',
-      branchPrefixes: ['cursor/'],
-    },
-    hooks: {
-      supportsSessionStartEnvHook: false,
-      settingsRoot: (_env, homeDir) => path.join(homeDir, '.cursor'),
     },
   },
   antigravity: {
@@ -125,14 +95,6 @@ export const HOST_ADAPTERS: Readonly<Record<ConfiguredHost, HostAdapter>> = {
       patternWhenNativeFanOut: 'C',
       supportsProjectThread: false,
     },
-    claims: {
-      defaultLane: 'antigravity',
-      branchPrefixes: ['antigravity/'],
-    },
-    hooks: {
-      supportsSessionStartEnvHook: false,
-      settingsRoot: (_env, homeDir) => path.join(homeDir, '.gemini'),
-    },
   },
   grokbot: {
     id: 'grokbot',
@@ -146,14 +108,6 @@ export const HOST_ADAPTERS: Readonly<Record<ConfiguredHost, HostAdapter>> = {
     spawn: {
       patternWhenNativeFanOut: 'C',
       supportsProjectThread: false,
-    },
-    claims: {
-      defaultLane: 'grokbot',
-      branchPrefixes: ['grokbot/'],
-    },
-    hooks: {
-      supportsSessionStartEnvHook: false,
-      settingsRoot: () => null,
     },
   },
   generic: {
@@ -169,14 +123,6 @@ export const HOST_ADAPTERS: Readonly<Record<ConfiguredHost, HostAdapter>> = {
     spawn: {
       patternWhenNativeFanOut: 'C',
       supportsProjectThread: false,
-    },
-    claims: {
-      defaultLane: null,
-      branchPrefixes: [],
-    },
-    hooks: {
-      supportsSessionStartEnvHook: false,
-      settingsRoot: () => null,
     },
   },
 };
