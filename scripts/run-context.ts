@@ -20,6 +20,7 @@ import {
   routeRunContext,
   type AgentTool,
   CONFIGURED_HOSTS,
+  HOST_CHOICES_PIPE,
   type ConfiguredHost,
   type Host,
   type Surface,
@@ -30,7 +31,7 @@ import {
 // campaign is missing a capability it cannot start without, so bootstrap can refuse by exit code.
 
 const USAGE =
-  'Usage: bun run scripts/run-context.ts --tools <comma list> [--host claude|cursor|antigravity] ' +
+  `Usage: bun run scripts/run-context.ts --tools <comma list> [--host ${HOST_CHOICES_PIPE}] ` +
   '[--surface local|cloud|project-thread|headless] [--persistent-disk yes|no] [--campaign-dir <dir>] [--no-write]\n' +
   `  tools: ${AGENT_TOOLS.join(', ')}`;
 const HOSTS = Object.keys(CONFIGURED_HOSTS) as ConfiguredHost[];
