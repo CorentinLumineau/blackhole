@@ -4,8 +4,7 @@ name: agent-claim
 # https://github.com/CorentinLumineau/monorepo/blob/main/tools/bots/skills/work-state-machine/SKILL.md
 # pull_request_target + branches: [main]: this file and its script are the base
 # copy. The PR head is never checked out or run.
-# Runner: the Mac mini pool `[self-hosted, mba]` when the PR head is this repo, else ubuntu-latest
-# (a fork PR never reaches the pool).
+# Runner: GitHub-hosted. The job holds a write-scoped token, and its python3 + gh path is not proven on the pool.
 on:
   pull_request_target:
     branches: [main]
@@ -20,7 +19,7 @@ concurrency:
 jobs:
   check:
     name: agent-claim
-    runs-on: ${{ fromJSON(((github.event_name != 'pull_request' && github.event_name != 'pull_request_target') || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","mba"]' || '"ubuntu-latest"') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
@@ -44,7 +43,7 @@ jobs:
   apply:
     name: apply claim labels
     needs: check
-    runs-on: ${{ fromJSON(((github.event_name != 'pull_request' && github.event_name != 'pull_request_target') || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","mba"]' || '"ubuntu-latest"') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read

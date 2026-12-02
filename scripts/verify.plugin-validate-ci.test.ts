@@ -12,8 +12,35 @@ const REPO = path.join(import.meta.dirname, '..');
 const WORKFLOW = path.join(REPO, '.github', 'workflows', 'verify.yml');
 const ROOT_AGENTS = path.join(REPO, 'agents');
 
+const TRUST = "github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)";
+
 describe('verify.yml Claude plugin validate step', () => {
   const yaml = fs.readFileSync(WORKFLOW, 'utf-8');
+
+  // The `runs-on:` line of one top-level job, found by slicing the job block (no YAML parser dependency).
+  const runsOn = (job: string): string => {
+    const start = yaml.indexOf(`\n  ${job}:\n`);
+    expect(start, job).toBeGreaterThan(-1);
+    const rest = yaml.slice(start + 1);
+    const next = rest.slice(1).search(/\n {2}[a-z][\w-]*:\n/);
+    const block = next === -1 ? rest : rest.slice(0, next + 1);
+    const m = block.match(/^ {4}runs-on: (.+)$/m);
+    expect(m, `${job} runs-on`).not.toBeNull();
+    return m![1];
+  };
+
+  test.each(['verify', 'claude-plugin-validate'])('%s routes to the pool only on a trusted event, hosted otherwise', (job) => {
+    const line = runsOn(job);
+    expect(line).toContain(TRUST);
+    expect(line).not.toContain('pull_request_target');
+    expect(line).toContain('"self-hosted","mba"');
+    // The fork/untrusted branch of the expression resolves to a GitHub-hosted runner.
+    expect(line).toMatch(/\|\| ('"ubuntu-latest"'|format\('\["\{0\}"\]', matrix\.os\))/);
+  });
+
+  test('the protocol-conformance aggregate stays GitHub-hosted', () => {
+    expect(runsOn('protocol-conformance')).toBe('ubuntu-latest');
+  });
 
   test('runs claude plugin validate --strict against the repo root and the marketplace bundle', () => {
     expect(yaml).toContain('claude plugin validate --strict .');
@@ -23,8 +50,7 @@ describe('verify.yml Claude plugin validate step', () => {
   test('runs on pull_request: not gated to push, always installs the CLI', () => {
     expect(yaml).toContain('name: Validate Claude plugin (strict)');
     expect(yaml).toContain('name: Setup Claude Code CLI');
-    // Trusted runs go to the Mac mini pool; a fork PR falls back to ubuntu-latest.
-    expect(yaml).toContain(`'[\"self-hosted\",\"mba\"]' || '\"ubuntu-latest\"'`);
+    expect(runsOn('claude-plugin-validate')).toContain(`'[\"self-hosted\",\"mba\"]' || '\"ubuntu-latest\"'`);
     expect(yaml).not.toMatch(/name: Setup Claude Code CLI\n\s*if:/);
   });
 

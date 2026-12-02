@@ -119,4 +119,76 @@ describe('gitleaks-scan.sh offline guards', () => {
       expect(r.status).toBe(CURL_STUB_EXIT);
     });
   });
+
+  // Platform and digest branches: every external command is a PATH stub, so nothing touches the network.
+  const stubBin = (dir: string, uname: [string, string], extra: Record<string, string> = {}) => {
+    const bin = path.join(dir, '.stub-bin');
+    fs.mkdirSync(bin);
+    const put = (name: string, body: string) => fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    put('uname', `case "$1" in -s) echo ${uname[0]};; -m) echo ${uname[1]};; *) echo ${uname[0]};; esac`);
+    // curl -fsSL -o <archive> <url>: records the URL and writes a placeholder archive.
+    put('curl', `echo "$4" > "${dir}/curl-url"; echo payload > "$3"`);
+    for (const [name, body] of Object.entries(extra)) put(name, body);
+    return bin;
+  };
+  const runStubbed = (dir: string, base: string, head: string, bin: string, onlyBin = false) =>
+    spawnSync('/bin/sh', [SCRIPT_PATH, base, head], {
+      cwd: dir,
+      encoding: 'utf-8',
+      env: { ...GIT_ENV, PATH: onlyBin ? bin : `${bin}:${process.env.PATH}`, RUNNER_TEMP: dir },
+    });
+
+  test('an unsupported platform exits 2 before any download', () => {
+    withTempDir('gitleaks-platform', (dir) => {
+      const base = initRepo(dir);
+      const head = commitFile(dir, 'a.txt');
+      const r = runStubbed(dir, base, head, stubBin(dir, ['Linux', 'aarch64']));
+      expect(r.status).toBe(2);
+      expect(r.stderr).toContain('unsupported platform: Linux-aarch64');
+      expect(fs.existsSync(path.join(dir, 'curl-url'))).toBe(false);
+    });
+  });
+
+  test('Darwin-arm64 downloads the darwin_arm64 archive and a wrong digest exits 3 naming the pin and the computed digest', () => {
+    withTempDir('gitleaks-darwin', (dir) => {
+      const base = initRepo(dir);
+      const head = commitFile(dir, 'a.txt');
+      const bin = stubBin(dir, ['Darwin', 'arm64'], { sha256sum: 'echo "feedface  $1"' });
+      const r = runStubbed(dir, base, head, bin);
+      expect(r.status).toBe(3);
+      expect(fs.readFileSync(path.join(dir, 'curl-url'), 'utf-8')).toContain('gitleaks_8.28.0_darwin_arm64.tar.gz');
+      expect(r.stderr).toContain('got feedface');
+      expect(r.stderr).toContain('want d942f3ad147250c9edbaab3fed9e482f98d3b59ba10ae97b8d75647e3ade492c');
+      expect(r.stderr).toContain('darwin_arm64');
+    });
+  });
+
+  test('Linux-x86_64 pins the linux_x64 archive', () => {
+    withTempDir('gitleaks-linux', (dir) => {
+      const base = initRepo(dir);
+      const head = commitFile(dir, 'a.txt');
+      const bin = stubBin(dir, ['Linux', 'x86_64'], { sha256sum: 'echo "feedface  $1"' });
+      const r = runStubbed(dir, base, head, bin);
+      expect(r.status).toBe(3);
+      expect(fs.readFileSync(path.join(dir, 'curl-url'), 'utf-8')).toContain('gitleaks_8.28.0_linux_x64.tar.gz');
+      expect(r.stderr).toContain('want a65b5253807a68ac0cafa4414031fd740aeb55f54fb7e55f386acb52e6a840eb');
+    });
+  });
+
+  test('without sha256sum on PATH the shasum -a 256 fallback computes the digest', () => {
+    withTempDir('gitleaks-shasum', (dir) => {
+      const base = initRepo(dir);
+      const head = commitFile(dir, 'a.txt');
+      const bin = stubBin(dir, ['Darwin', 'arm64'], { shasum: `echo "$@" > "${dir}/shasum-args"; echo "cafebabe  $3"` });
+      // Only the stub dir plus the few real tools the script needs, so sha256sum is genuinely absent.
+      for (const tool of ['git', 'grep', 'mktemp', 'rm', 'cat', 'sed']) {
+        const real = Bun.which(tool);
+        if (real) fs.symlinkSync(real, path.join(bin, tool));
+      }
+      const r = runStubbed(dir, base, head, bin, true);
+      expect(r.status).toBe(3);
+      expect(fs.readFileSync(path.join(dir, 'shasum-args'), 'utf-8')).toContain('-a 256');
+      expect(r.stderr).toContain('got cafebabe');
+    });
+  });
 });
