@@ -93,7 +93,7 @@ function defaultExecGit(opts: {
 }): (cmd: string) => string {
   return (cmd: string) => {
     opts.calls?.push(cmd);
-    if (cmd === `git rev-parse refs/tags/${TAG}`) {
+    if (cmd === `git rev-parse --verify --quiet refs/tags/${TAG}`) {
       if (opts.localTag) return 'deadbeef';
       throw new Error('unknown ref');
     }
@@ -109,7 +109,7 @@ function defaultExecGit(opts: {
     if (cmd.startsWith('git tag -a')) {
       return '';
     }
-    if (cmd.startsWith('git push origin')) {
+    if (cmd.startsWith('git push --atomic origin')) {
       return '';
     }
     throw new Error(`unexpected git command: ${cmd}`);
@@ -407,14 +407,16 @@ describe('pushRelease', () => {
     });
   });
 
-  test('pushes main and the tag to origin on the happy path', () => {
+  test('pushes main and the tag to origin atomically on the happy path', () => {
     const root = seedRepo({ pkgVersion: VERSION });
     const calls: string[] = [];
     withExitMocked((exitSpy, _errorSpy, _warnSpy, logSpy) => {
       pushRelease(root, TAG, { execGit: defaultExecGit({ localTag: true, calls }) });
       expect(exitSpy).not.toHaveBeenCalled();
-      expect(calls).toContain('git push origin main');
-      expect(calls).toContain(`git push origin ${TAG}`);
+      expect(calls).toContain(`git push --atomic origin main ${TAG}`);
+      expect(calls).not.toContain('git push origin main');
+      expect(calls).not.toContain(`git push origin ${TAG}`);
+      expect(calls.filter((cmd) => cmd.startsWith('git push'))).toHaveLength(1);
       expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('Pushed main'));
     });
   });

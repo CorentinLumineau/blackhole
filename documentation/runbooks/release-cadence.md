@@ -4,7 +4,7 @@ summary: "Day-2 operations for the every-10-merged-PR release cadence: owner kil
 status: current
 review_trigger: "on release workflow, release-cadence, or release script change"
 created: 2026-11-18
-last_updated: 2026-11-30
+last_updated: 2026-12-02
 ---
 
 # Release cadence
@@ -154,7 +154,11 @@ A persistently-failing cut files or comments on a `blackhole/backlog` issue titl
 
 A cut that starts after `main` moved past the SHA it was created on skips with a notice
 (exit 0). A Verify run that is not green, or not an ancestor of the tip, skips without tagging (exit 0). Push failure after a
-local tag deletes that local tag before exiting 1.
+local tag deletes that local tag before exiting 1. `pushRelease` pushes `main` and the tag atomically
+(`git push --atomic origin main <tag>`) so a rejected tag push cannot leave an untagged prepare commit on
+`main`. When an untagged prepare commit (`chore(release): prepare <tag> [skip release]`) is already on
+`main` with matching release notes and `package.json`, `cutRelease` resumes by validating, tagging, and
+pushing without re-preparing or re-committing.
 
 Follow-up issues must include `Pareto: gain=G effort=E priority=N` (Priority = Gain × (11 − Effort)).
 

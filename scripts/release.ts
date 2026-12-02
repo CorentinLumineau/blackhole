@@ -86,7 +86,7 @@ export function findManifestVersionMismatches(
 
 function tagExists(git: (cmd: string) => string, tag: string): boolean {
   try {
-    git(`git rev-parse refs/tags/${tag}`);
+    git(`git rev-parse --verify --quiet refs/tags/${tag}`);
     return true;
   } catch {
     return false;
@@ -207,8 +207,7 @@ export function pushRelease(repoRoot: string, tag: string, deps?: ReleaseDeps): 
     console.error(`Tag ${tag} does not exist locally. Run: bun run release tag ${tag}`);
     process.exit(1);
   }
-  git('git push origin main');
-  git(`git push origin ${tag}`);
+  git(`git push --atomic origin main ${tag}`);
   console.log(`✓ Pushed main and ${tag} — CI will publish the GitHub release`);
 }
 

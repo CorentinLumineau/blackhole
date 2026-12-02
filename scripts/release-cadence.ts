@@ -185,7 +185,7 @@ function defaultTagDateIso(git: (cmd: string) => string, tag: string): string | 
 
 function defaultTagExists(git: (cmd: string) => string, tag: string): boolean {
   try {
-    git(`git rev-parse refs/tags/${tag}`);
+    git(`git rev-parse --verify --quiet refs/tags/${tag}`);
     return true;
   } catch {
     return false;
@@ -485,6 +485,31 @@ function notesForBatch(
   return { notes: deterministic, source: 'deterministic' };
 }
 
+function resolveTargetRelease(anchor: CadenceAnchor) {
+  const batch = selectBatch(anchor.prs, CADENCE_THRESHOLD);
+  const classified = classifyBatch(batch, anchor.baseVersion);
+  const version = anchor.earlyCutVersion
+    ? higherCutVersion(anchor.earlyCutVersion, classified.nextVersion)
+    : classified.nextVersion;
+  return { batch, classified, version, tag: `v${version}` };
+}
+
+/** True when a prior cadence run already committed notes and bumped package.json on main without pushing the tag. */
+export function isAlreadyPreparedCadenceRelease(
+  tag: string,
+  version: string,
+  latestTag: string | null,
+  deps: ReleaseCadenceDeps,
+): boolean {
+  return (
+    !deps.tagExists(tag) &&
+    !deps.remoteTagExists(tag) &&
+    deps.notesExist(tag) &&
+    deps.readPkgVersion() === version &&
+    deps.pendingCommits(latestTag).some((c) => c.subject === `chore(release): prepare ${tag} [skip release]`)
+  );
+}
+
 export async function prepareCadenceRelease(
   args: CliArgs,
   deps: ReleaseCadenceDeps,
@@ -512,12 +537,7 @@ export async function prepareCadenceRelease(
     process.exit(1);
   }
 
-  const batch = selectBatch(anchor.prs, CADENCE_THRESHOLD);
-  const classified = classifyBatch(batch, anchor.baseVersion);
-  const version = anchor.earlyCutVersion
-    ? higherCutVersion(anchor.earlyCutVersion, classified.nextVersion)
-    : classified.nextVersion;
-  const tag = `v${version}`;
+  const { batch, classified, version, tag } = resolveTargetRelease(anchor);
   if (anchor.earlyCutVersion) {
     deps.log(`early cut: package.json at ${anchor.earlyCutVersion}, tagging ${version} (latest tag ${anchor.latestTag})`);
   }
@@ -597,16 +617,25 @@ export async function cutRelease(args: CliArgs, deps: ReleaseCadenceDeps): Promi
     return;
   }
 
-  const tag = await prepareCadenceRelease(args, deps, { skipThresholdCheck: true });
-  if (!tag) return;
+  const target = second.prs.length > 0 ? resolveTargetRelease(second) : null;
+  let tag: string | null;
+  if (target && isAlreadyPreparedCadenceRelease(target.tag, target.version, second.latestTag, deps)) {
+    tag = target.tag;
+    deps.log(
+      `Resuming already-prepared release ${target.tag} (notes and package.json ${target.version} already on main) — skipping prepare and commit.`,
+    );
+  } else {
+    tag = await prepareCadenceRelease(args, deps, { skipThresholdCheck: true });
+    if (!tag) return;
 
-  try {
-    deps.git(`git add ${quotedGitPaths(releaseCommitPaths(tag))}`);
-    deps.git(`git commit -m "chore(release): prepare ${tag} [skip release]"`);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    deps.error(`Failed to commit release artifacts: ${message}`);
-    process.exit(1);
+    try {
+      deps.git(`git add ${quotedGitPaths(releaseCommitPaths(tag))}`);
+      deps.git(`git commit -m "chore(release): prepare ${tag} [skip release]"`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      deps.error(`Failed to commit release artifacts: ${message}`);
+      process.exit(1);
+    }
   }
 
   deps.validateRelease(tag);
