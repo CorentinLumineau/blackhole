@@ -569,6 +569,9 @@ describe('release-cadence.yml', () => {
     expect(yaml).toContain(CLAUDE_CODE_PACKAGE);
     expect(yaml).toContain('Claude Code install failed');
     expect(yaml).toContain('deterministic notes');
+    expect(yaml).toContain('optional Sonnet');
+    expect(yaml).toContain('title=Sonnet notes skipped');
+    expect(yaml).not.toMatch(/haiku/i);
     expect(fs.readFileSync(LIB_SRC, 'utf-8')).toContain(`'${NOTES_MODEL_ALIAS}'`);
     const cutStep = yaml.split('name: Cut release')[1] ?? '';
     expect(cutStep).toContain('CLAUDE_CODE_OAUTH_TOKEN');
