@@ -218,6 +218,10 @@ Per `coordinator-dashboard.md`, print the **full** dashboard markdown to the use
 
 ## Maintainer release routing
 
+Applies only inside the blackhole repository itself (its root carries `scripts/release.ts` and
+`.claude/skills/prj-create-release/`). In any other repository a release request is that
+project's own process: say so and do not run anything below.
+
 When the user asks to cut, publish, or tag a release (`vX.Y.Z`):
 
 1. **Route to the create-release skill** — follow [`.claude/skills/prj-create-release/SKILL.md`](../../.claude/skills/prj-create-release/SKILL.md). Do not implement release steps ad hoc or bypass the skill workflow.

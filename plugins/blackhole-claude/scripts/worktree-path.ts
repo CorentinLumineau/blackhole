@@ -1,0 +1,65 @@
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { parseFlags } from './lib/argv-flags.ts';
+import { readJsonFile } from './lib/fs.ts';
+import { gitCommonDir, realDeps } from './peer-campaigns.ts';
+
+// Resolves an issue's worktree path, `<root>/wt-<issue>`, and refuses one another clone owns.
+//
+//   bun run scripts/worktree-path.ts --issue <n> [--campaign-dir <abs repo-root>/.blackhole]
+//
+// `<root>` is `config.json` → `scratchpad_dir` when set, else `defaultWorktreeRoot`. The worktree
+// name carries only the issue number, so two repos sharing one root would both claim `wt-12`; the
+// ownership check (git common dir equality) is what keeps a campaign from stashing, resetting or
+// removing another project's worktree. Prints the absolute path on stdout.
+// Exit 0: the path is free, empty, or a worktree of this clone; 1: it belongs to another clone or
+// is a non-empty non-git directory, or this campaign dir is not in a git repo; 2: usage error.
+
+const USAGE = 'Usage: bun run scripts/worktree-path.ts --issue <n> [--campaign-dir <dir>]';
+
+/** The per-repo worktree root used when `scratchpad_dir` is unset: `<tmp>/blackhole/<owner>-<name>`. */
+export function defaultWorktreeRoot(repo: string | undefined, cloneTop: string, tmp: string = os.tmpdir()): string {
+  const raw = repo && repo.trim() ? repo : path.basename(cloneTop);
+  const slug = raw.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '').replace(/\.{2,}/g, '.') || 'repo';
+  return path.join(tmp, 'blackhole', slug);
+}
+
+type Result = { code: number; out?: string; err?: string };
+
+const realOrSelf = (p: string): string => (fs.existsSync(p) ? fs.realpathSync(p) : p);
+
+export function run(argv: string[], tmp: string = os.tmpdir()): Result {
+  const flags = parseFlags(argv);
+  const issue = flags.issue;
+  if (typeof issue !== 'string' || !/^[1-9]\d*$/.test(issue)) return { code: 2, err: USAGE };
+  const campaignDir = path.resolve(typeof flags['campaign-dir'] === 'string' ? flags['campaign-dir'] : '.blackhole');
+  const base = path.dirname(campaignDir);
+  const mine = gitCommonDir(base, realDeps.git);
+  if (mine === null) return { code: 1, err: `worktree-path: ${base} is not inside a git repository` };
+
+  const configFile = path.join(campaignDir, 'config.json');
+  const config = (fs.existsSync(configFile) ? readJsonFile(configFile, configFile) : {}) as { repo?: unknown; scratchpad_dir?: unknown };
+  const explicit = typeof config.scratchpad_dir === 'string' && config.scratchpad_dir.trim() ? config.scratchpad_dir : null;
+  const root = explicit ? path.resolve(base, explicit) : defaultWorktreeRoot(typeof config.repo === 'string' ? config.repo : undefined, base, tmp);
+  const wt = path.join(root, `wt-${issue}`);
+
+  if (fs.existsSync(wt) && fs.readdirSync(wt).length > 0) {
+    const theirs = gitCommonDir(wt, realDeps.git);
+    if (theirs === null) return { code: 1, err: `worktree-path: ${wt} exists and is not a git checkout; refusing to use it` };
+    if (realOrSelf(theirs) !== realOrSelf(mine)) {
+      return {
+        code: 1,
+        err: `worktree-path: ${wt} belongs to another clone (${theirs}); refusing to touch it. Set a scratchpad_dir of this repo's own in .blackhole/config.json, or unset it for the per-repo default.`,
+      };
+    }
+  }
+  return { code: 0, out: wt };
+}
+
+if (import.meta.main) {
+  const r = run(process.argv.slice(2));
+  if (r.out) console.log(r.out);
+  if (r.err) console.error(r.err);
+  process.exit(r.code);
+}

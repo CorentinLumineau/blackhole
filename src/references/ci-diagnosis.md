@@ -42,8 +42,9 @@ bun run scripts/ci-diagnosis.ts --pr <n> [--repo owner/name]
 ## list_failing_jobs
 
 `scripts/ci-diagnosis.ts` resolves the PR head SHA, lists workflow runs for that commit, and
-returns jobs with `conclusion: failure`. **Vercel preview** checks are excluded — the merge
-protocol already ignores them as expected failures (`phase-loop.md` step 2).
+returns jobs with `conclusion: failure`. Jobs matching `merge_ready.ignored_checks`
+(`config-template.md`) are excluded, the same checks the merge protocol ignores
+(`phase-loop.md` step 2); nothing is excluded by default.
 
 Each `failing_jobs[]` entry carries: `id`, `name`, `conclusion`, `workflowName`, `runId`.
 
