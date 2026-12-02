@@ -30,4 +30,3 @@ _No BLOCK/WARN findings at merge-readiness._
 | # | file:line | V-code | Severity | Finding | Deferred to |
 |---|---|---|---|---|---|
 | 1 | `src/references/findings-ledger.md:50` | V-INT-01 | WARN | Low-confidence, verify before acting: doc example `bun run scripts/migrate-ledger-schema.ts --ledger <abs path>` lacks a `--cwd <plugin-root>` pin for consumer repos [low-confidence finding: verify before acting — confidence 55] | #1801 |
-
