@@ -1274,3 +1274,87 @@ describe('review-aggregate --audit-context-file (on-demand audit modules)', () =
     expect(JSON.parse(r.stdout).status).toBe('approved');
   });
 });
+
+describe('per-Closes acceptance-criteria audit (batch PR)', () => {
+  const crit = (issue: number, criterion: string, verdict: 'PASS' | 'FAIL' | 'N/A' = 'PASS') => ({
+    issue,
+    criterion,
+    check: 'c',
+    result: 'r',
+    verdict,
+  });
+  const run = (criteria: ReturnType<typeof crit>[] | undefined, extra: Partial<Parameters<typeof aggregateReview>[0]> = {}) =>
+    aggregateReview({
+      reviewer: { status: 'complete', findings: [], ...(criteria ? { criteria } : {}) },
+      issueRef: 1,
+      ...extra,
+    });
+
+  test('criteria for one of two Closes members: lgtm false, gap names the other', () => {
+    const result = run([crit(1, 'AC1')], { members: [1, 2] });
+    expect(result.lgtm).toBe(false);
+    expect(result.status).toBe('changes_requested');
+    expect(result.criteria_gaps).toEqual([{ issue: 2, reason: 'no-verdicts' }]);
+  });
+
+  test('every member covered with PASS and N/A: lgtm true', () => {
+    const result = run([crit(1, 'AC1'), crit(2, 'AC1', 'N/A')], { members: [1, 2] });
+    expect(result.lgtm).toBe(true);
+    expect(result.criteria_gaps).toEqual([]);
+  });
+
+  test('a FAIL row: lgtm false, reason unmet', () => {
+    const result = run([crit(1, 'AC1'), crit(2, 'AC1', 'FAIL')], { members: [1, 2] });
+    expect(result.lgtm).toBe(false);
+    expect(result.criteria_gaps).toEqual([{ issue: 2, reason: 'unmet', criterion: 'AC1' }]);
+  });
+
+  test('a single member without criteria stays inert and omits criteria_gaps', () => {
+    for (const members of [undefined, [1]]) {
+      const result = run(undefined, { members });
+      expect(result.lgtm).toBe(true);
+      expect('criteria_gaps' in result).toBe(false);
+    }
+  });
+
+  test('a plan-listed criterion with no row: missing-criterion naming it', () => {
+    const result = run([crit(1, 'AC1'), crit(2, 'AC1')], {
+      members: [1, 2],
+      expectedCriteria: { 1: ['AC1'], 2: ['AC1', 'AC2'] },
+    });
+    expect(result.lgtm).toBe(false);
+    expect(result.criteria_gaps).toEqual([{ issue: 2, reason: 'missing-criterion', criterion: 'AC2' }]);
+  });
+
+  test('a group member absent from Closes: V-GIT-01 BLOCK naming it', () => {
+    const result = run([crit(1, 'AC1'), crit(2, 'AC1')], { members: [1], groupMembers: [1, 2] });
+    const linkage = result.findings.filter((f) => f.vcode === 'V-GIT-01');
+    expect(linkage).toHaveLength(1);
+    expect(linkage[0].severity).toBe('BLOCK');
+    expect(linkage[0].summary).toContain('#2');
+    expect(result.lgtm).toBe(false);
+  });
+
+  test('a row naming a non-member issue is ignored', () => {
+    const result = run([crit(1, 'AC1'), crit(2, 'AC1'), crit(99, 'AC1', 'FAIL')], { members: [1, 2] });
+    expect(result.lgtm).toBe(true);
+  });
+
+  test('CLI: Closes #1 and Closes #2 with criteria for #1 only exits 0, lgtm false, names #2', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ra-members-'));
+    try {
+      const reviewerFile = path.join(dir, 'reviewer.json');
+      const bodyFile = path.join(dir, 'body.md');
+      fs.writeFileSync(reviewerFile, JSON.stringify({ status: 'complete', findings: [], criteria: [crit(1, 'AC1')] }));
+      fs.writeFileSync(bodyFile, 'Batch.\n\nCloses #1\nCloses #2\n');
+      const r = await runReviewAggregateCli(['--reviewer-file', reviewerFile, '--issue-ref', '1', '--pr-body-file', bodyFile]);
+      expect(r.exitCode).toBe(0);
+      const out = JSON.parse(r.stdout);
+      expect(out.lgtm).toBe(false);
+      expect(out.criteria_gaps).toEqual([{ issue: 2, reason: 'no-verdicts' }]);
+      expect(r.stderr).toContain('#2');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

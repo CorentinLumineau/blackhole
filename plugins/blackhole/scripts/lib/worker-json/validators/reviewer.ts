@@ -2,6 +2,8 @@ import { REVIEWER_STATUSES } from '../constants.ts';
 import { isObject, isString, isStringArray, pushEnumError, requireField } from '../predicates.ts';
 import { AUDIT_MODULE_TRIGGERS } from '../../audit-module-triggers.ts';
 import {
+  validateArrayOf,
+  validateCriterionRow,
   validateFindingsArray,
   validatePartialResult,
   validateVerificationLegsArray,
@@ -34,6 +36,11 @@ export function validateReviewer(data: unknown): string[] {
   // ADR-036 (issue #815) — sibling to recheck[]/verification[], optional.
   if ('verification_legs' in data) {
     errors.push(...validateVerificationLegsArray(data.verification_legs, 'verification_legs'));
+  }
+
+  // Per-`Closes`-member criterion verdicts; `review-aggregate.ts` refuses LGTM on a batch PR without them.
+  if ('criteria' in data) {
+    errors.push(...validateArrayOf(data.criteria, 'criteria', validateCriterionRow));
   }
 
   // Issue #1387 — on-demand audit modules the reviewer Read; `review-aggregate.ts

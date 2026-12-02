@@ -37,6 +37,7 @@ Structured JSON return contract for the `reviewer` campaign worker agent. Split 
 | `recheck` | `{finding_id, verdict, evidence}[]` | required only when the reviewer was dispatched in recheck mode (`review-core.md` § Recheck mode); absent/omitted for a normal full-audit review |
 | `verification` | `{finding_id, verdict, evidence}[]` | required only when the reviewer was dispatched in independent verification mode (a `finding_id` is assigned for every non-pre-existing BLOCK) (`review-core.md` § Independent security verification, `reviewer.md` § Independent Security Verification Mode); absent/omitted for every other dispatch |
 | `verification_legs` | `{direction, mode, evidence}[]` | optional — ADR-036 (issue #815); a clean/negative investigation leg that produced no `Finding` object |
+| `criteria` | `{issue, criterion, check, result, verdict}[]` | required on a batch PR (two or more `Closes` members): one row per acceptance criterion and member; `verdict` is `PASS` \| `FAIL` \| `N/A` as in the implementer's `ac_results[]` row (`implementer-schemas.md`). `review-aggregate.ts` refuses LGTM when a member has no row (`worker-schemas.md` § Review aggregate) |
 | `loaded_modules` | `string[]` | optional — file names of the on-demand audit modules the reviewer Read (`reviewer.md` § On-demand audit modules); `review-aggregate.ts --audit-context-file` fails a return that omits a module whose trigger holds for the diff (`scripts/lib/audit-module-triggers.ts`) |
 
 The reviewer return declares no PR-number field — the PR under review is the dispatch's own
