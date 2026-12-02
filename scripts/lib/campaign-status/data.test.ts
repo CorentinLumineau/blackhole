@@ -132,8 +132,8 @@ describe('parseStatusArgs --data', () => {
 });
 
 describe('buildStatusData: run dataset', () => {
-  test('has four rows, Doc carry last', () => {
+  test('has five rows, Docs lifecycle last', () => {
     const run = buildStatusData(report()).run;
-    expect(run.map((r) => r.key)).toEqual(['Run route', 'Decisions', 'Coordination', 'Doc carry']);
+    expect(run.map((r) => r.key)).toEqual(['Run route', 'Decisions', 'Coordination', 'Doc carry', 'Docs lifecycle']);
   });
 });

@@ -12,6 +12,7 @@ import {
   type HostAdapter,
   type Surface,
 } from './host-adapter.ts';
+import type { StackApiStatus } from './native-stack.ts';
 
 // Run context (ADR-046): what the current run can actually do, and the one routing table that
 // turns it into a campaign shape. Detection reads what the environment shows; the agent adds what
@@ -62,6 +63,8 @@ export type RunContext = {
   pr_events: Fact<boolean>;
   scheduler: Fact<'routines' | 'none'>;
   usage_probe: Fact<boolean>;
+  /** Whether GitHub's REST stacked-PR API answers on this repo (ADR-078); `unknown` when no probe ran. */
+  stack_api: Fact<StackApiStatus>;
 };
 
 export type Pattern = 'B' | 'C' | 'C-lite' | 'P';
@@ -79,7 +82,7 @@ export type RunRoute = {
   warnings: string[];
 };
 
-export type Probes = { ghAuthenticated: boolean };
+export type Probes = { ghAuthenticated: boolean; stackApi?: StackApiStatus };
 export type Overrides = Partial<{ host: Host; surface: Surface; persistentDisk: boolean }>;
 
 const fact = <T>(value: T, source: Source): Fact<T> => ({ value, source });
@@ -129,6 +132,7 @@ export const detectRunContext = (
     pr_events: fact(toolSet.has('pr-subscriptions'), 'agent'),
     scheduler: fact(toolSet.has('routines') ? 'routines' : 'none', 'agent'),
     usage_probe: fact(toolSet.has('usage-probe'), 'agent'),
+    stack_api: fact(probes.stackApi ?? 'unknown', 'probe'),
   };
 };
 
