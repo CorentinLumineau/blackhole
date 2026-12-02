@@ -8,7 +8,7 @@ last_updated: 2026-12-02
 issue: 1776
 ---
 
-# Review: `antigravity/issue-1776` (a9d20ca)
+# Review: `antigravity/issue-1776` (69e8eff)
 
 **Verdict: LGTM** — 0 BLOCK, 0 WARN at merge-readiness.
 
