@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
-import { withTempGitRepo, runGit } from './lib/test-fixtures.ts';
+import { withTempGitRepo, runGit, supportsSymlinks } from './lib/test-fixtures.ts';
 import { exitCodeFromVerifyResults } from './verify.ts';
 import {
   listTrackedFiles,
@@ -123,7 +123,7 @@ describe('findControlCharViolations — PR #944 reproduction (red-before-green, 
     });
   });
 
-  test('a dangling symlink among tracked files is skipped without crashing (DoS mitigation)', async () => {
+  test.skipIf(!supportsSymlinks())('a dangling symlink among tracked files is skipped without crashing (DoS mitigation)', async () => {
     await withTempGitRepo('control-char-symlink-', async (repo) => {
       write(repo, 'clean.ts', 'const a = 1;\n');
       fs.symlinkSync('does-not-exist-target', path.join(repo, 'dangling-link'));

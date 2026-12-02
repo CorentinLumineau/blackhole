@@ -104,4 +104,23 @@ describe('detectHost', () => {
     expect(detectHost({ CLAUDECODE: '1', ANTIGRAVITY: '1' })).toBe('claude');
     expect(detectHost({ CURSOR_AGENT: '1', ANTIGRAVITY_AGENT: '1' })).toBe('cursor');
   });
+
+  test('reads GROKBOT=1 or GROKBOT_AGENT as grokbot, after Claude, Cursor, and Antigravity', () => {
+    expect(detectHost({ GROKBOT: '1' })).toBe('grokbot');
+    expect(detectHost({ GROKBOT_AGENT: '1' })).toBe('grokbot');
+    expect(detectHost({ CLAUDECODE: '1', GROKBOT: '1' })).toBe('claude');
+    expect(detectHost({ CURSOR_AGENT: '1', GROKBOT: '1' })).toBe('cursor');
+    expect(detectHost({ ANTIGRAVITY: '1', GROKBOT: '1' })).toBe('antigravity');
+  });
+
+  test('routes explicit grokbot and generic hosts with native fan-out to pattern C', () => {
+    for (const host of ['grokbot', 'generic'] as const) {
+      const ctx = detectRunContext({}, { ghAuthenticated: true }, ['agent', 'background-agents', 'ask-question'], { host });
+      expect(ctx.host).toEqual({ value: host, source: 'agent' });
+      expect(ctx.surface).toEqual({ value: 'local', source: 'env' });
+      const routed = routeRunContext(ctx);
+      expect(routed.pattern).toBe('C');
+      expect(routed.missing).toEqual([]);
+    }
+  });
 });

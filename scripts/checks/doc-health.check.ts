@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { parseMdFrontmatter, parseFrontmatterFields } from '../lib/build/content.ts';
 import { parseIndexTableRows, walkMdFilesAbs } from '../lib/check-common.ts';
+import { BUNDLED_DOC_CONTRACT, resolveDocContract, type ArchiveRule, type DocContract } from '../lib/doc-contract.ts';
 import { buildDocIndexRows, diffDocIndexRows, FOREIGN_INDEX_NOTE, isArchivedDocPath, isRegenerableRootIndex, type DocIndexDiff } from '../lib/doc-index-generate.ts';
 import { DOC_HEALTH_THRESHOLDS } from '../lib/build/facts.ts';
 import { findAdrsMissingIndexRow } from '../lib/adr-index-presence.ts';
@@ -27,38 +28,31 @@ const collectDocFiles = (docsDir: string): DocFile[] =>
   }));
 
 // V-DOC-GOV-02 (reused): lifecycle frontmatter present on every doc, excluding INDEX.md and archived docs (`isArchivedDocPath`).
+// `present` maps each key the doc contract requires (`lifecycle.required_keys`) to whether the doc carries it.
 export type FrontmatterPresence = {
   relPath: string;
-  hasType: boolean;
-  hasStatus: boolean;
-  hasReviewTrigger: boolean;
-  hasCreated: boolean;
-  hasLastUpdated: boolean;
+  present: Record<string, boolean>;
 };
-
-// The five required keys (`summary` is optional; the root index falls back to the doc's H1) of doc-governance.md § Lifecycle Frontmatter, each paired with its presence flag.
-type PresenceFlag = Exclude<keyof FrontmatterPresence, 'relPath'>;
-const LIFECYCLE_KEYS: ReadonlyArray<[string, PresenceFlag]> = Object.entries({
-  type: 'hasType', status: 'hasStatus',
-  review_trigger: 'hasReviewTrigger', created: 'hasCreated', last_updated: 'hasLastUpdated',
-} as const);
 
 export type MissingFrontmatter = { relPath: string; keys: string[] };
 
 // Single V-DOC-GOV-02 decision: every candidate doc (INDEX.md and archived docs excluded) with its missing keys.
-export const findMissingFrontmatter = (files: FrontmatterPresence[]): MissingFrontmatter[] =>
+export const findMissingFrontmatter = (
+  files: FrontmatterPresence[],
+  requiredKeys: readonly string[] = BUNDLED_DOC_CONTRACT.lifecycle.required_keys,
+  rule?: ArchiveRule,
+): MissingFrontmatter[] =>
   files
-    .filter((f) => !isIndexFile(f.relPath) && !isArchivedDocPath(f.relPath))
-    .map((f) => ({ relPath: f.relPath, keys: LIFECYCLE_KEYS.filter(([, flag]) => !f[flag]).map(([key]) => key) }))
+    .filter((f) => !isIndexFile(f.relPath) && !isArchivedDocPath(f.relPath, rule))
+    .map((f) => ({ relPath: f.relPath, keys: requiredKeys.filter((key) => !f.present[key]) }))
     .filter((m) => m.keys.length > 0);
 
-export const evaluateFrontmatterPresence = (docsDir: string): CheckResult => {
+export const evaluateFrontmatterPresence = (docsDir: string, contract: DocContract = BUNDLED_DOC_CONTRACT): CheckResult => {
   const presence = collectDocFiles(docsDir).map((f): FrontmatterPresence => {
     const fm = parseFrontmatterFields(parseMdFrontmatter(f.content).frontmatter);
-    const flags = Object.fromEntries(LIFECYCLE_KEYS.map(([key, flag]) => [flag, !!fm[key]]));
-    return { relPath: f.relPath, ...(flags as Record<PresenceFlag, boolean>) };
+    return { relPath: f.relPath, present: Object.fromEntries(contract.lifecycle.required_keys.map((key) => [key, !!fm[key]])) };
   });
-  const missing = findMissingFrontmatter(presence).map((m) => `${m.relPath} (${m.keys.join(', ')})`);
+  const missing = findMissingFrontmatter(presence, contract.lifecycle.required_keys, contract.archive).map((m) => `${m.relPath} (${m.keys.join(', ')})`);
   return missing.length
     ? { id: 'V-DOC-GOV-02', ok: true, detail: `missing lifecycle frontmatter: ${missing.join(', ')}` }
     : { id: 'V-DOC-GOV-02', ok: true };
@@ -88,25 +82,24 @@ export const parseRootIndexRows = parseIndexTableRows;
 // Issue #728 (V-INT-02): `RootIndexRow`/`appendIndexRowIfAbsent` moved to check-common.ts (this
 // module can't be imported by companion-file-sync.ts, a lib/ module) — re-exported so this
 // module's public surface is unchanged.
-export { appendIndexRowIfAbsent } from '../lib/check-common.ts';
-export type { RootIndexRow } from '../lib/check-common.ts';
+export { appendIndexRowIfAbsent, type RootIndexRow } from '../lib/check-common.ts';
 
 // Issue #832 (ADR-031 Phase 2): V-DOCHEALTH-01/02/04 all consume one shared diff
 // (`diffDocIndexRows`, doc-index-generate.ts) between the committed INDEX.md rows and the
 // generator's own frontmatter-derived rows, computed once per call — retargeted off the former
 // raw file-tree-walk set comparison so a doc's frontmatter is the single source of truth for
 // what its INDEX.md row should say. `null` (INDEX.md absent) is the pre-existing SKIP branch.
-const docIndexDiff = (docsDir: string): ReturnType<typeof diffDocIndexRows> | null => {
+const docIndexDiff = (docsDir: string, rule?: ArchiveRule): ReturnType<typeof diffDocIndexRows> | null => {
   const indexAbs = path.join(docsDir, 'INDEX.md');
   if (!fs.existsSync(indexAbs)) return null;
-  return diffDocIndexRows(parseRootIndexRows(fs.readFileSync(indexAbs, 'utf-8')), buildDocIndexRows(docsDir));
+  return diffDocIndexRows(parseRootIndexRows(fs.readFileSync(indexAbs, 'utf-8')), buildDocIndexRows(docsDir, rule));
 };
 
 // V-DOCHEALTH-01 (blocking): every INDEX.md row resolves to an existing, eligible file.
 export const findDanglingIndexRows = (diff: DocIndexDiff): string[] => diff.dangling;
 
-export const evaluateIndexDangling = (docsDir: string): CheckResult => {
-  const diff = docIndexDiff(docsDir);
+export const evaluateIndexDangling = (docsDir: string, rule?: ArchiveRule): CheckResult => {
+  const diff = docIndexDiff(docsDir, rule);
   const dangling = diff ? findDanglingIndexRows(diff) : [];
   return dangling.length
     ? { id: 'V-DOCHEALTH-01', ok: false, detail: `INDEX.md rows with no matching file: ${dangling.join(', ')}` }
@@ -117,8 +110,8 @@ export const evaluateIndexDangling = (docsDir: string): CheckResult => {
 // INDEX.md itself, and archived docs are excluded from the generator's own walk).
 export const findOrphanDocs = (diff: DocIndexDiff): string[] => diff.orphan;
 
-export const evaluateOrphanFiles = (docsDir: string): CheckResult => {
-  const diff = docIndexDiff(docsDir);
+export const evaluateOrphanFiles = (docsDir: string, rule?: ArchiveRule): CheckResult => {
+  const diff = docIndexDiff(docsDir, rule);
   const orphans = diff ? findOrphanDocs(diff) : [];
   return orphans.length
     ? { id: 'V-DOCHEALTH-02', ok: false, detail: `files missing an INDEX.md row: ${orphans.join(', ')}` }
@@ -138,15 +131,16 @@ export const isTreeSizeAdvisoryExceeded = (fileCount: number, advisory: number):
 export const findStaleDeprecatedDocs = (
   files: { relPath: string; status: string; lastUpdated: string }[],
   windowDays: number,
-  now: Date = new Date()
+  now: Date = new Date(),
+  rule?: ArchiveRule
 ): string[] =>
   files
-    .filter((f) => !isIndexFile(f.relPath) && !f.relPath.startsWith('decisions/') && !isArchivedDocPath(f.relPath))
+    .filter((f) => !isIndexFile(f.relPath) && !f.relPath.startsWith('decisions/') && !isArchivedDocPath(f.relPath, rule))
     .map((f) => ({ relPath: f.relPath, status: f.status, updatedAt: Date.parse(f.lastUpdated) }))
     .filter((f) => f.status === 'deprecated' && !Number.isNaN(f.updatedAt) && (now.getTime() - f.updatedAt) / 86_400_000 > windowDays)
     .map((f) => f.relPath);
 
-export const evaluateDocTreeHealth = (docsDir: string): CheckResult => {
+export const evaluateDocTreeHealth = (docsDir: string, rule?: ArchiveRule): CheckResult => {
   const files = collectDocFiles(docsDir);
   const details: string[] = [];
 
@@ -168,18 +162,18 @@ export const evaluateDocTreeHealth = (docsDir: string): CheckResult => {
   const noRow = findAdrsMissingIndexRow(docsDir);
   if (noRow.length) details.push(`ADR files with no decisions/INDEX.md row: ${noRow.join(', ')}`);
 
-  if (isTreeSizeAdvisoryExceeded(files.length, DOC_HEALTH_THRESHOLDS.treeSizeAdvisory)) {
-    details.push(`tree file count ${files.length} exceeds ${DOC_HEALTH_THRESHOLDS.treeSizeAdvisory}`);
-  }
+  if (isTreeSizeAdvisoryExceeded(files.length, DOC_HEALTH_THRESHOLDS.treeSizeAdvisory)) details.push(`tree file count ${files.length} exceeds ${DOC_HEALTH_THRESHOLDS.treeSizeAdvisory}`);
 
   const docs = files.map((f) => ({ relPath: f.relPath, fm: parseFrontmatterFields(parseMdFrontmatter(f.content).frontmatter) }));
   const stale = findStaleDeprecatedDocs(
     docs.map((d) => ({ relPath: d.relPath, status: d.fm.status ?? '', lastUpdated: d.fm.last_updated ?? '' })),
-    DOC_HEALTH_THRESHOLDS.deprecationWindowDays
+    DOC_HEALTH_THRESHOLDS.deprecationWindowDays,
+    new Date(),
+    rule
   );
   if (stale.length) details.push(`deprecated past ${DOC_HEALTH_THRESHOLDS.deprecationWindowDays}-day window: ${stale.join(', ')}`);
 
-  const live = docs.filter((d) => !isIndexFile(d.relPath) && !isArchivedDocPath(d.relPath));
+  const live = docs.filter((d) => !isIndexFile(d.relPath) && !isArchivedDocPath(d.relPath, rule));
   for (const detail of [malformedTriggerDetail(live), nonEnumStatusDetail(live)]) if (detail) details.push(detail);
 
   return details.length ? { id: 'V-DOCHEALTH-03', ok: true, detail: details.join('; ') } : { id: 'V-DOCHEALTH-03', ok: true };
@@ -191,20 +185,23 @@ export const evaluateDocTreeHealth = (docsDir: string): CheckResult => {
 // now blocking and under its own code, sharing docIndexDiff with V-DOCHEALTH-01/02 above.
 export const findStaleIndexRows = (diff: DocIndexDiff): string[] => diff.stale;
 
-export const evaluateStaleIndexContent = (docsDir: string): CheckResult => {
-  const diff = docIndexDiff(docsDir);
+export const evaluateStaleIndexContent = (docsDir: string, rule?: ArchiveRule): CheckResult => {
+  const diff = docIndexDiff(docsDir, rule);
   const stale = diff ? findStaleIndexRows(diff) : [];
   return stale.length
     ? { id: 'V-DOCHEALTH-04', ok: false, detail: `INDEX.md row content stale vs. frontmatter: ${stale.join(', ')}` }
     : { id: 'V-DOCHEALTH-04', ok: true };
 };
 
-const checkFrontmatterPresence = (): CheckResult => evaluateFrontmatterPresence(DOCS_DIR);
+// Own tree: consumer file or bundled default only, so an installed mercure never changes `verify`.
+const CONTRACT = resolveDocContract(root, { mercureContractPaths: [] }).contract;
+
+const checkFrontmatterPresence = (): CheckResult => evaluateFrontmatterPresence(DOCS_DIR, CONTRACT);
 const checkCanonicalNaming = (): CheckResult => evaluateCanonicalNaming(DOCS_DIR);
-const checkIndexDangling = (): CheckResult => evaluateIndexDangling(DOCS_DIR);
-const checkOrphanFiles = (): CheckResult => evaluateOrphanFiles(DOCS_DIR);
-const checkDocTreeHealth = (): CheckResult => evaluateDocTreeHealth(DOCS_DIR);
-const checkStaleIndexContent = (): CheckResult => evaluateStaleIndexContent(DOCS_DIR);
+const checkIndexDangling = (): CheckResult => evaluateIndexDangling(DOCS_DIR, CONTRACT.archive);
+const checkOrphanFiles = (): CheckResult => evaluateOrphanFiles(DOCS_DIR, CONTRACT.archive);
+const checkDocTreeHealth = (): CheckResult => evaluateDocTreeHealth(DOCS_DIR, CONTRACT.archive);
+const checkStaleIndexContent = (): CheckResult => evaluateStaleIndexContent(DOCS_DIR, CONTRACT.archive);
 
 // ADR-007 T5/R2': domain entrypoint — see adr-status.check.ts's runChecks doc comment for the
 // shared contract (pure, no side effects, glob-discovered by scripts/verify.ts).
