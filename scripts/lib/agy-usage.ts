@@ -172,6 +172,7 @@ export const formatAgyNotFoundReason = (bin: string): string =>
     ? 'agy CLI not found on PATH; set AGY_BIN or pass --usage-file <path>'
     : `AGY_BIN (${bin}) not found; check AGY_BIN or pass --usage-file <path>`;
 
+/** True when env carries a desktop keyring session: a D-Bus session bus plus a DISPLAY or WAYLAND_DISPLAY. */
 export const hasDesktopSession = (env: Record<string, string | undefined>): boolean =>
   Boolean(env.DBUS_SESSION_BUS_ADDRESS && (env.DISPLAY || env.WAYLAND_DISPLAY));
 
