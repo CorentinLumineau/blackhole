@@ -62,6 +62,16 @@ describe('pareto-order CLI', () => {
     expect(r.code).toBe(1);
     expect(r.err).toContain(path.join(dir, 'queue.json'));
   });
+  test('an own open PR that still needs work is printed before a higher-Pareto ready issue', () => {
+    const q = {
+      issues: {
+        '1': { status: 'in-flight', phase: 'review', pr: 80, pareto: p(2, 9) },
+        '2': { status: 'ready', pareto: p(10, 1) },
+      },
+    };
+    expect(run('--campaign-dir', campaign(q), '--limit', '2').out).toBe('[1,2]');
+  });
+
   test('an unknown flag or bad limit exits 2 with the usage line', () => {
     for (const args of [['--bogus'], ['--limit', 'x']]) {
       const r = run('--campaign-dir', campaign(queue), ...args);
