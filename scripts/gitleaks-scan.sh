@@ -34,7 +34,7 @@ DIR=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/gitleaks.XXXXXX")
 trap 'rm -rf "$DIR"' EXIT
 curl -fsSL -o "$DIR/$ARCHIVE" "$URL"
 if command -v sha256sum >/dev/null 2>&1; then SUM=$(sha256sum "$DIR/$ARCHIVE"); else SUM=$(shasum -a 256 "$DIR/$ARCHIVE"); fi
-[ "${SUM%% *}" = "$SHA256" ] || { echo "gitleaks checksum mismatch" >&2; exit 3; }
+[ "${SUM%% *}" = "$SHA256" ] || { echo "gitleaks checksum mismatch: got ${SUM%% *} want $SHA256 ($PLATFORM, $(uname -sm))" >&2; exit 3; }
 tar -xzf "$DIR/$ARCHIVE" -C "$DIR" gitleaks
 
 # Ruleset, ignore file and inline allow comments never come from the PR tree.
