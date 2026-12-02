@@ -283,6 +283,7 @@
 | reviews/review-docs-lifecycle-summary-key-required-by-blackhole-absent-from-mercure-blackhole-s.md | Review artifact for issue #1403 (LGTM) | review | current | on file change |
 | reviews/review-docs-review-core-per-dispatch-mode-reviewer-prompt-requirements-verification-mod.md | Review artifact for issue #709 (LGTM) | review | current | on file change |
 | reviews/review-docs-tests-strip-issue-finding-id-citations-from-hooks-validate-file-test-commen.md | Review artifact for issue #736 (LGTM) | review | current | on file change |
+| reviews/review-feat-campaign-status-expose-doc-lifecycle-panel-and-dashboard-line-1717.md | Review artifact for issue #1717 (LGTM) | review | current | on file change |
 | reviews/review-feat-checks-adr-watch-items-fact-v-watch-01-advisory-adr-007-s-worker-schemas-re.md | Review artifact for issue #710 (LGTM) | review | current | on file change |
 | reviews/review-feat-checks-declare-adr-shapes-and-check-adr-headings-against-either.md | Review artifact for issue #711 (LGTM) | review | current | on file change |
 | reviews/review-feat-checks-enforce-shape-exhaustive-markers-via-v-shape-01-second-leg.md | Review artifact for issue #762 (LGTM) | review | current | on file change |
