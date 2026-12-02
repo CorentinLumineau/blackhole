@@ -29,6 +29,10 @@ export type QueueIssue = {
   phase?: string;
   status?: string;
   pr?: number | null;
+  /** The linked PR as the last forge sync read it; absent while `pr` is null. */
+  pr_facts?: PrFacts;
+  /** Checkbox lines in the issue body (acceptance criteria), refreshed by the forge sync. */
+  ac_count?: number;
   notes?: string | null;
   /** Forge labels mirrored by the forge sync; `in-progress:*` / `agent:*` name the lane that owns the issue. */
   labels?: string[];
@@ -189,8 +193,14 @@ export type PrSignal = {
  */
 export type MergedPr = { number: number; title: string; mergedAt: string; closes?: number[]; labels?: string[] };
 
-/** A queue entry the forge contradicts: the queue says `queue`, the forge says its PR is merged. */
-export type QueueDrift = { issue: number; pr: number; title: string; queue: string; forge: 'merged' };
+/** What the forge sync read of an entry's linked PR (`forge-sync.md` § 5); CI is deliberately not cached. `mergeable: null` is not computed or not read, never clean. */
+export type PrFacts = {
+  state: 'open' | 'merged' | 'closed-unmerged' | 'unknown';
+  /** The `ai-review:*` label suffix; null when the PR carries none or was not read. */
+  verdict: string | null;
+  mergeable: boolean | null;
+  read_at: string;
+};
 
 export type StatusMode = 'dashboard' | 'config-summary' | 'json' | 'html' | 'data' | 'summary';
 
@@ -395,8 +405,6 @@ export type StatusReport = {
   links: Array<{ label: string; url: string }>;
   /** The rules the run works under, read from `config.json`. Additive. */
   config_rows: Array<{ key: string; value: string }>;
-  /** Queue entries the forge contradicts, rendered as the forge has them; the next sync brings the queue in line. Empty when the forge was not read. Additive. */
-  drift: QueueDrift[];
   /** The usage reading and the usage-budget verdict for it (`budget.ts`); `probed: false` when no reading was found. Additive. */
   budget: BudgetPanel;
   /** Run route, the decisions mode with its parked count and the owner's absence, and the coordination role (`run-state.ts`). Additive. */

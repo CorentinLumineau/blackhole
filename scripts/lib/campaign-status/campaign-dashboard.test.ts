@@ -228,7 +228,7 @@ describe('collectStatusReport — the forge path', () => {
     expect([...new Set(ghCalls().filter((c) => /\/pulls\/\d+$/.test(String(c[1]?.[3]))).map((c) => c[1]?.[3]))]).toEqual(['repos/acme/widgets/pulls/206']);
   });
 
-  // The Gitea acceptance case: PR signals, merged-PR counting and drift all come through the adapter.
+  // The Gitea acceptance case: PR signals and merged-PR counting come through the adapter.
   describe('on Gitea, through the forge adapter', () => {
     const merged = (n: number, at: string) => prRow(n, { title: `feat(x): merged ${n}`, state: 'MERGED', mergedAt: at });
     const forge = () =>
@@ -272,19 +272,19 @@ describe('collectStatusReport — the forge path', () => {
       expect(platform.done).toBeGreaterThanOrEqual(2);
     });
 
-    test('a queue entry the forge contradicts renders as merged and is listed as drift', async () => {
+    test('a queue entry the forge contradicts renders from its queue status: the sync, not the renderer, corrects it', async () => {
       const { report } = await collectStatusReport(copy('full', 'gitea'), false, GENERATED_AT, forge());
-      expect(report.board.find((c) => c.ref === 205)).toMatchObject({ stage: 'done', status: 'merged on the forge; queue said in-flight' });
-      expect(report.drift).toEqual([{ issue: 105, pr: 205, title: 'Refund screen shows the fee', queue: 'in-flight', forge: 'merged' }]);
-      expect(report.blockers.some((b) => b.tone === 'warn' && b.text.includes('#205'))).toBe(true);
-      expect(report.in_review.some((i) => i.issue === 105)).toBe(false);
+      const card = report.board.find((c) => c.ref === 205);
+      expect(card?.stage).not.toBe('done');
+      expect(card?.status ?? '').not.toContain('queue said');
+      expect('drift' in report).toBe(false);
+      expect(report.blockers.some((b) => b.text.includes('queue entr'))).toBe(false);
     });
 
-    test('a merged-list read that fails leaves the rest of the forge data in place and claims no drift', async () => {
+    test('a merged-list read that fails leaves the rest of the forge data in place', async () => {
       const broken = fakeForge({ forge: 'gitea', issues: [], prs: { open: [prRow(203)] }, views: { 203: prRow(203, { mergeable: true }) }, checks: { 203: [] } });
       const { report } = await collectStatusReport(copy('full', 'gitea'), false, GENERATED_AT, broken);
       expect(report.forge_checked).toBe(true);
-      expect(report.drift).toEqual([]);
       expect(report.board.find((c) => c.ref === 205)).toMatchObject({ stage: 'review' });
     });
   });

@@ -149,9 +149,18 @@ For each issue in `queue.json`:
 | Issue closed | Set `status: merged` or `closed`; `phase: done` |
 | PR merged (linked) | Set `pr`, `status: merged`, `phase: done` |
 | PR open, linked | Set `pr`, `phase: review` if was `implement` |
+| Entry's own `pr` merged, issue still open (a `Part of #N` PR) | `status: blocked`, `notes: linked-pr-landed #P`, `pr` kept; parked once as an owner decision (close the issue, or re-route the remainder) and never re-dispatched |
+| Entry's own `pr` closed unmerged, issue open | `pr: null`, `status: ready`, `phase: handle`, `notes: pr-closed-unmerged #P` |
 | Title / labels changed | Update `title`, `size`, `labels` (label names array) from forge |
 | Milestone changed | Update `milestone` (title, or `null` if unassigned) from forge |
 | Still open, in queue | Refresh `depends_on` from body (step 6) |
+
+**Linked PR facts.** The two `pr` rows apply to every non-done entry on an open issue, `in-flight` included
+(a merged PR ends the work). A `pr` outside the `prList` window (`MERGED_PR_LIMIT`) is read through
+`readPrLanding`, one REST read per PR. A read that returns null records `pr_facts.state: unknown`, never clean.
+Every entry with a live `pr` carries `pr_facts {state, verdict, mergeable, read_at}` (CI is not cached),
+and every entry carries `ac_count`, the checkbox lines of its issue body. The decision is parked before
+the queue write, only on the transition, so a re-run never parks it twice.
 
 **`milestone`/`labels` sync** (ADR-005): every reconcile pass refreshes `queue.json`'s
 `milestone`/`labels` fields from the same `gh issue list --json number,title,labels,milestone`
@@ -289,6 +298,7 @@ Mirror every PR dependency onto the forge and read the forge's back: [§ PR depe
 If issue body or branch name contains `fixes #N` / `closes #N`, link `pr` on
 queue entry for issue N. Linking an own open PR also moves an entry at `handle` or `plan` (not
 `in-flight`) to `phase: review`, so dispatch reviews that PR instead of planning or implementing again.
+A `pr` the entry already holds is reconciled in § 5 (landed or closed unmerged), not here.
 
 An open PR that links no queue issue (work opened without one: a trunk fix, a dependency bump, a
 branch sync) is not adopted into `queue.json`, whose entries are issues. `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts` lists it

@@ -14,7 +14,7 @@ const isDone = (i: QueueIssue | undefined): boolean => DONE_STATUSES.includes(i?
 // another lane/session, or gated on the owner / a trunk fix (`queue-dag.md` Steps 2 and 5).
 const FOREIGN_HOLD = /^(?:another lane|open PR|another session):/;
 const DELIVERED = /^(?:delivered-at-LGTM|needs-chef)/;
-const OWNER_GATE = /awaiting-user|awaiting-plan|waiting-on-trunk-fix/;
+const OWNER_GATE = /awaiting-user|awaiting-plan|waiting-on-trunk-fix|linked-pr-landed/;
 
 /**
  * An own open PR that still needs review, a BLOCK fix, a rebase, or a CI fix. Queue.json has no CI
