@@ -420,6 +420,41 @@ describe('pushRelease', () => {
       expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('Pushed main'));
     });
   });
+
+  function flakyPush(failures: number, calls: string[]): (cmd: string) => string {
+    const base = defaultExecGit({ localTag: true, calls });
+    let failed = 0;
+    return (cmd) => {
+      if (cmd.startsWith('git push --atomic origin') && failed < failures) {
+        failed++;
+        calls.push(cmd);
+        throw new Error('remote rejected');
+      }
+      return base(cmd);
+    };
+  }
+
+  test('retries once after a rejected push and succeeds', () => {
+    const root = seedRepo({ pkgVersion: VERSION });
+    const calls: string[] = [];
+    const sleeps: number[] = [];
+    withExitMocked(() => {
+      pushRelease(root, TAG, { execGit: flakyPush(1, calls), sleep: (ms) => sleeps.push(ms) });
+    });
+    expect(calls.filter((cmd) => cmd.startsWith('git push'))).toHaveLength(2);
+    expect(sleeps).toHaveLength(1);
+  });
+
+  test('rethrows after the third rejected push', () => {
+    const root = seedRepo({ pkgVersion: VERSION });
+    const calls: string[] = [];
+    withExitMocked(() => {
+      expect(() =>
+        pushRelease(root, TAG, { execGit: flakyPush(5, calls), sleep: () => undefined }),
+      ).toThrow('remote rejected');
+    });
+    expect(calls.filter((cmd) => cmd.startsWith('git push'))).toHaveLength(3);
+  });
 });
 
 describe("release.ts's build() step (ADR-007 T2/R5′)", () => {

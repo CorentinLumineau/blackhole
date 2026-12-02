@@ -113,7 +113,7 @@ describe('cutRelease recovery for untagged prepared cadence releases (#1776)', (
     expect(state.validated).toEqual(['v1.2.0']);
     expect(state.tagged).toEqual(['v1.2.0']);
     expect(state.pushed).toEqual(['v1.2.0']);
-    expect(state.logs.some((line) => line.includes('Resuming already-prepared release v1.2.0'))).toBe(true);
+    expect(state.logs.some((line) => line.includes('Resuming orphaned release v1.2.0'))).toBe(true);
   });
 
   test('resumes even when another PR landed on top of the prepare commit', async () => {
@@ -155,6 +155,8 @@ describe('cutRelease recovery for untagged prepared cadence releases (#1776)', (
   test('fails closed when notes exist but package.json version does not match target version', async () => {
     const state = makeDeps({
       pkgVersion: '1.1.0',
+      headSubject: 'fix(doctor): later merged PR (#1782)',
+      commits: logCommits('fix(doctor): later merged PR (#1782)', 'chore(release): prepare v1.2.0 [skip release]'),
     });
     const exitSpy = spyOn(process, 'exit').mockImplementation(((code?: number) => {
       throw new ProcessExitError(code);
@@ -186,5 +188,62 @@ describe('cutRelease recovery for untagged prepared cadence releases (#1776)', (
         exitSpy.mockRestore();
       }
     }
+  });
+});
+
+describe('cutRelease orphan resume before the [skip release] gate', () => {
+  const orphanHead = 'chore(release): prepare v0.30.1 [skip release]';
+  const exitThrows = () =>
+    spyOn(process, 'exit').mockImplementation(((code?: number) => {
+      throw new ProcessExitError(code);
+    }) as never);
+
+  test('tags and pushes an orphan below the PR threshold without preparing again', async () => {
+    const state = makeDeps({ prs: makePrs(1), headSubject: orphanHead, commits: logCommits(orphanHead) });
+    await cutRelease(cutArgs, state.deps);
+
+    expect(state.tagged).toEqual(['v0.30.1']);
+    expect(state.pushed).toEqual(['v0.30.1']);
+    expect(state.builtVersions).toEqual([]);
+    expect(state.writtenNotes).toEqual([]);
+    expect(state.logs).toContain('Resuming orphaned release v0.30.1: release commit at HEAD has no tag.');
+  });
+
+  test('keeps skipping when the orphan tag already exists on the remote', async () => {
+    const state = makeDeps({
+      prs: makePrs(1),
+      headSubject: orphanHead,
+      commits: logCommits(orphanHead),
+      remoteTags: new Set(['v0.30.1']),
+    });
+    await cutRelease(cutArgs, state.deps);
+
+    expect(state.tagged).toEqual([]);
+    expect(state.pushed).toEqual([]);
+    expect(state.logs.some((line) => line.includes('[skip release]'))).toBe(true);
+  });
+
+  test('deletes the local tag and exits 1 when the resume push fails', async () => {
+    const state = makeDeps({ prs: makePrs(1), headSubject: orphanHead, commits: logCommits(orphanHead) });
+    state.deps.pushRelease = () => {
+      throw new Error('remote rejected');
+    };
+    const exitSpy = exitThrows();
+    try {
+      await expect(cutRelease(cutArgs, state.deps)).rejects.toThrow(ProcessExitError);
+      expect(exitSpy).toHaveBeenCalledWith(1);
+      expect(state.gitCalls).toContain('git tag -d v0.30.1');
+    } finally {
+      exitSpy.mockRestore();
+    }
+  });
+
+  test('does nothing when the kill switch is off', async () => {
+    const state = makeDeps({ prs: makePrs(1), headSubject: orphanHead, commits: logCommits(orphanHead) });
+    state.deps.env = { CI: 'true', RELEASE_CADENCE_ENABLED: 'false' };
+    await cutRelease(cutArgs, state.deps);
+
+    expect(state.tagged).toEqual([]);
+    expect(state.pushed).toEqual([]);
   });
 });
