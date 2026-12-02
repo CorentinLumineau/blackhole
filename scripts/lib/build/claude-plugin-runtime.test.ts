@@ -229,7 +229,7 @@ const runHook = (shell: string, dir: string, env: Record<string, string>, seed?:
 const sourced = (file: string): string =>
   spawnSync('bash', ['-c', 'set -e; . "$1"; printf %s "$BLACKHOLE_PLUGIN_ROOT"', 'x', file], { encoding: 'utf-8' }).stdout;
 
-describe.each([['sh', true], ['dash', hasDash]] as const)('SESSION_START_EXPORT_COMMAND under %s', (shell, available) => {
+describe.each([['sh', process.platform !== 'win32'], ['dash', hasDash]] as const)('SESSION_START_EXPORT_COMMAND under %s', (shell, available) => {
   const t = available ? test : test.skip;
   for (const p of HOOK_PATHS) {
     t(`round-trips ${JSON.stringify(p)} byte-exactly`, () => {

@@ -4,6 +4,7 @@ import { findStaleDeprecatedDocs } from '../checks/doc-health.check.ts';
 import { parseFrontmatterFields, parseMdFrontmatter } from './build/content.ts';
 import { DOC_HEALTH_THRESHOLDS } from './build/facts.ts';
 import { byPathByteOrder, walkMdFilesAbs } from './check-common.ts';
+import { resolveDocContract, type ArchiveRule } from './doc-contract.ts';
 import {
   ROOT_DOC_INDEX_PATH,
   isArchivedDocPath,
@@ -45,8 +46,8 @@ const FRONTMATTER_RE = /^(---\r?\n)([\s\S]*?)(\r?\n---)/;
 
 const toPosix = (relPath: string): string => relPath.split(path.sep).join('/');
 
-const isExcludedDocPath = (relPath: string): boolean =>
-  path.basename(relPath) === 'INDEX.md' || relPath.startsWith('decisions/') || isArchivedDocPath(relPath);
+const isExcludedDocPath = (relPath: string, rule: ArchiveRule): boolean =>
+  path.basename(relPath) === 'INDEX.md' || relPath.startsWith('decisions/') || isArchivedDocPath(relPath, rule);
 
 /**
  * Bounded walk of `repoRoot` outside `documentation/`, skipping dot-directories, `node_modules`,
@@ -111,6 +112,7 @@ const findOutsideCitations = (repoRoot: string, candidates: string[]): Map<strin
  */
 export const planArchive = (repoRoot: string, now: Date = new Date()): ArchivePlan => {
   const docsDir = path.join(repoRoot, 'documentation');
+  const rule = resolveDocContract(repoRoot).contract.archive;
   if (!fs.existsSync(docsDir) || !fs.statSync(docsDir).isDirectory()) {
     return { archivable: [], skipped: [] };
   }
@@ -123,15 +125,15 @@ export const planArchive = (repoRoot: string, now: Date = new Date()): ArchivePl
     })
     .sort((a, b) => byPathByteOrder({ path: a.relPath }, { path: b.relPath }));
 
-  const stale = findStaleDeprecatedDocs(docs, DOC_HEALTH_THRESHOLDS.deprecationWindowDays, now);
+  const stale = findStaleDeprecatedDocs(docs, DOC_HEALTH_THRESHOLDS.deprecationWindowDays, now, rule);
   const needsCitationScan: string[] = [];
   const archivable: ArchivableDoc[] = [];
   const skipped: SkippedDoc[] = [];
 
   for (const relPath of stale) {
-    const destAbs = path.join(docsDir, '_archive', relPath);
+    const destAbs = path.join(docsDir, rule.segment, relPath);
     if (fs.existsSync(destAbs)) {
-      skipped.push({ path: relPath, reason: `destination already exists: documentation/_archive/${relPath}` });
+      skipped.push({ path: relPath, reason: `destination already exists: documentation/${rule.segment}/${relPath}` });
     } else {
       needsCitationScan.push(relPath);
     }
@@ -146,7 +148,7 @@ export const planArchive = (repoRoot: string, now: Date = new Date()): ArchivePl
       archivable.push({
         path: relPath,
         from: `documentation/${relPath}`,
-        to: `documentation/_archive/${relPath}`,
+        to: `documentation/${rule.segment}/${relPath}`,
       });
     }
   }
@@ -228,12 +230,13 @@ export const applyArchive = (
   now: Date = new Date(),
 ): ArchiveOutcome => {
   const docsDir = path.join(repoRoot, 'documentation');
+  const rule = resolveDocContract(repoRoot).contract.archive;
   const today = now.toISOString().slice(0, 10);
   const movedItems: ArchivableDoc[] = [];
   const skipped = [...plan.skipped];
 
   for (const item of plan.archivable) {
-    if (isExcludedDocPath(item.path)) {
+    if (isExcludedDocPath(item.path, rule)) {
       skipped.push({ path: item.path, reason: 'excluded path cannot be archived' });
       continue;
     }
@@ -268,7 +271,7 @@ export const applyArchive = (
   const rewrites = new Map<string, string>();
   for (const item of movedItems) {
     rewrites.set(item.from, item.to);
-    rewrites.set(item.path, `_archive/${item.path}`);
+    rewrites.set(item.path, `${rule.segment}/${item.path}`);
   }
 
   for (const abs of walkMdFilesAbs(docsDir)) {
@@ -286,7 +289,7 @@ export const applyArchive = (
   if (fs.existsSync(indexAbs)) {
     const existingIndex = fs.readFileSync(indexAbs, 'utf-8');
     if (isRegenerableRootIndex(existingIndex)) {
-      fs.writeFileSync(indexAbs, renderRootIndexFile(existingIndex, docsDir), 'utf-8');
+      fs.writeFileSync(indexAbs, renderRootIndexFile(existingIndex, docsDir, rule), 'utf-8');
       indexRegenerated = true;
     } else {
       indexDeltas = movedItems.map((item) => ({

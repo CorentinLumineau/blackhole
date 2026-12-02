@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "owner": "blackhole",
+  "lifecycle": { "required_keys": ["type", "status", "review_trigger", "created", "last_updated"] },
+  "archive": { "segment": "_archive", "legacy_prefixes": ["milestones/_archived/"] },
+  "index": {
+    "root_columns": ["path", "summary", "type", "status", "review_trigger"],
+    "adr_columns": ["adr", "title", "status", "date"]
+  }
+}
