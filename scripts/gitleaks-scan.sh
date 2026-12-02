@@ -5,10 +5,6 @@
 set -eu
 
 VERSION=8.28.0
-SHA256=a65b5253807a68ac0cafa4414031fd740aeb55f54fb7e55f386acb52e6a840eb
-ARCHIVE="gitleaks_${VERSION}_linux_x64.tar.gz"
-URL="https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/${ARCHIVE}"
-
 [ $# -eq 2 ] || { echo "usage: $0 <base-sha> <head-sha>" >&2; exit 2; }
 BASE=$(git merge-base "$1" "$2" 2>/dev/null || true)
 [ -n "$BASE" ] || { echo "no merge-base for $1 and $2" >&2; exit 2; }
@@ -20,10 +16,25 @@ if git log --name-only --format= "$BASE..$2" | grep -qE '(^|/)\.gitleaks(ignore|
   exit 1
 fi
 
+# Pinned per platform: GitHub-hosted Linux and the Mac mini pool (macOS ARM64). Checksums are from
+# gitleaks_${VERSION}_checksums.txt.
+case "$(uname -s)-$(uname -m)" in
+  Linux-x86_64)
+    PLATFORM=linux_x64
+    SHA256=a65b5253807a68ac0cafa4414031fd740aeb55f54fb7e55f386acb52e6a840eb ;;
+  Darwin-arm64)
+    PLATFORM=darwin_arm64
+    SHA256=d942f3ad147250c9edbaab3fed9e482f98d3b59ba10ae97b8d75647e3ade492c ;;
+  *) echo "unsupported platform: $(uname -s)-$(uname -m)" >&2; exit 2 ;;
+esac
+ARCHIVE="gitleaks_${VERSION}_${PLATFORM}.tar.gz"
+URL="https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/${ARCHIVE}"
+
 DIR=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/gitleaks.XXXXXX")
 trap 'rm -rf "$DIR"' EXIT
 curl -fsSL -o "$DIR/$ARCHIVE" "$URL"
-echo "$SHA256  $DIR/$ARCHIVE" | sha256sum -c - >/dev/null 2>&1 || { echo "gitleaks checksum mismatch" >&2; exit 3; }
+if command -v sha256sum >/dev/null 2>&1; then SUM=$(sha256sum "$DIR/$ARCHIVE"); else SUM=$(shasum -a 256 "$DIR/$ARCHIVE"); fi
+[ "${SUM%% *}" = "$SHA256" ] || { echo "gitleaks checksum mismatch: got ${SUM%% *} want $SHA256 ($PLATFORM, $(uname -sm))" >&2; exit 3; }
 tar -xzf "$DIR/$ARCHIVE" -C "$DIR" gitleaks
 
 # Ruleset, ignore file and inline allow comments never come from the PR tree.
