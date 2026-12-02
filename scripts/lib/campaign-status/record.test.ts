@@ -149,4 +149,22 @@ describe('campaign-record CLI', () => {
     expect(fs.readFileSync(path.join(dir, 'owner-decisions.json'), 'utf-8')).toBe('{"decisions": "oops"}');
     expect(readDecisions(dir)).toEqual([]);
   });
+
+  test('decision preserves unknown row fields and nested concept_approval fields', () => {
+    const dir = campaign();
+    const existing = {
+      date: '2026-12-01',
+      text: 'Approve concept #1402 → Approve',
+      refs: [1402],
+      concept_approval: { issue: 1402, body_hash: 'abc123', extra_nested: 'keep' },
+      future_key: 1,
+    };
+    fs.writeFileSync(path.join(dir, 'owner-decisions.json'), JSON.stringify({ decisions: [existing] }, null, 2));
+
+    runRecord(['decision', '--text', 'Another owner ruling', '--campaign-dir', dir], NOW);
+
+    const written = JSON.parse(fs.readFileSync(path.join(dir, 'owner-decisions.json'), 'utf-8'));
+    expect(written.decisions).toHaveLength(2);
+    expect(written.decisions[0]).toEqual(existing);
+  });
 });
