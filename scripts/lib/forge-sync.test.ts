@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import type { ForgeIssue, ForgePr } from './forge-adapter/types.ts';
-import { syncQueue } from './forge-sync.ts';
+import { needsDrain } from './pareto-order.ts';
+import { parseAcCount, prsOutsideWindow, syncQueue } from './forge-sync.ts';
+import type { QueueJson } from './campaign-status/types.ts';
 import { claimsOf, peerClaims } from './peer-campaigns.ts';
 
 const NOW = '2026-11-17T12:00:00.000Z';
@@ -51,6 +53,7 @@ describe('syncQueue — ingest', () => {
       labels: ['size:s', 'bug'],
       milestone: 'v1',
       epic_parent: 2,
+      ac_count: 0,
       notes: 'auto-sync ingest',
     });
   });
@@ -494,5 +497,104 @@ describe('syncQueue — pareto', () => {
   test('an entry the forge did not list keeps its pareto', () => {
     const queue = sync({ issues: [issue(1, { body: LINE48 })] }).queue;
     expect(sync({ queue, issues: [] }).queue.issues['1'].pareto).toEqual({ gain: 8, effort: 5, priority: 48 });
+  });
+});
+
+describe('syncQueue — linked PR reconcile', () => {
+  const queue = (entry: Record<string, unknown> = {}): QueueJson => ({ issues: { '42': { title: 't', status: 'ready', phase: 'review', pr: 5825, notes: null, ...entry } } }) as QueueJson;
+  const merged = pr(5825, { state: 'MERGED', body: 'Part of #42', mergedAt: '2026-11-17T10:00:00Z' });
+  const closedUnmerged = pr(5825, { state: 'CLOSED', body: 'Part of #42' });
+
+  test('a linked PR merged while the issue stays open parks the entry once, never drainable', () => {
+    const r = sync({ queue: queue(), issues: [issue(42)], prs: [merged] });
+    expect(r.queue.issues['42']).toMatchObject({ status: 'blocked', pr: 5825, notes: 'linked-pr-landed #5825', pr_facts: { state: 'merged', read_at: NOW } });
+    expect(r.landed).toEqual([{ issue: 42, pr: 5825 }]);
+    expect(needsDrain(r.queue.issues['42'])).toBe(false);
+  });
+
+  test('the same sync applied again changes nothing and reports nothing landed', () => {
+    const first = sync({ queue: queue(), issues: [issue(42)], prs: [merged] });
+    const again = sync({ queue: first.queue, issues: [issue(42)], prs: [merged] });
+    expect(again.landed).toEqual([]);
+    expect(again.queue.issues['42']).toEqual(first.queue.issues['42']);
+  });
+
+  test('an in-flight entry whose linked PR merged is parked too', () => {
+    const r = sync({ queue: queue({ status: 'in-flight' }), issues: [issue(42)], prs: [merged] });
+    expect(r.queue.issues['42']).toMatchObject({ status: 'blocked', notes: 'linked-pr-landed #5825' });
+  });
+
+  test('a linked PR closed unmerged frees the entry: pr null, ready, back to handle', () => {
+    const r = sync({ queue: queue({ pr_facts: { state: 'open', verdict: null, mergeable: null, read_at: 'old' } }), issues: [issue(42)], prs: [closedUnmerged] });
+    expect(r.queue.issues['42']).toMatchObject({ pr: null, status: 'ready', phase: 'handle', notes: 'pr-closed-unmerged #5825' });
+    expect('pr_facts' in r.queue.issues['42']).toBe(false);
+    expect(r.released).toEqual([{ issue: 42, pr: 5825 }]);
+    expect(r.landed).toEqual([]);
+  });
+
+  test('a released entry links the new open PR the same turn', () => {
+    const fresh = pr(5900, { body: 'Closes #42', headRefName: 'blackhole/issue-42' });
+    const r = sync({ queue: queue(), issues: [issue(42)], prs: [closedUnmerged, fresh] });
+    expect(r.queue.issues['42']).toMatchObject({ pr: 5900, phase: 'review', pr_facts: { state: 'open' } });
+    expect(r.released).toHaveLength(1);
+  });
+
+  test('a PR outside the window resolves through its landing read', () => {
+    const landing = { state: 'merged', mergedAt: '2026-11-17T10:00:00Z', mergeCommitSha: null } as const;
+    expect(prsOutsideWindow(queue(), [issue(42)], [])).toEqual([5825]);
+    const r = sync({ queue: queue(), issues: [issue(42)], prs: [], landings: { 5825: landing } });
+    expect(r.queue.issues['42']).toMatchObject({ status: 'blocked', notes: 'linked-pr-landed #5825', pr_facts: { state: 'merged' } });
+    const freed = sync({ queue: queue(), issues: [issue(42)], prs: [], landings: { 5825: { ...landing, state: 'closed-unmerged' } } });
+    expect(freed.queue.issues['42']).toMatchObject({ pr: null, status: 'ready', notes: 'pr-closed-unmerged #5825' });
+  });
+
+  test('an unreadable landing keeps the entry and records unknown, never clean', () => {
+    const r = sync({ queue: queue(), issues: [issue(42)], prs: [], landings: { 5825: null } });
+    expect(r.queue.issues['42']).toMatchObject({ status: 'ready', pr: 5825, pr_facts: { state: 'unknown', verdict: null, mergeable: null, read_at: NOW } });
+    expect(r.landed).toEqual([]);
+  });
+
+  test('prsOutsideWindow skips PRs in the window, done entries, closed issues and entries without a PR', () => {
+    const q = { issues: { '1': { status: 'ready', pr: 10 }, '2': { status: 'merged', pr: 11 }, '3': { status: 'ready', pr: 12 }, '4': { status: 'ready', pr: null }, '5': { status: 'ready', pr: 14 } } } as unknown as QueueJson;
+    expect(prsOutsideWindow(q, [issue(1), issue(2), issue(3, { state: 'CLOSED' }), issue(4), issue(5)], [pr(10)])).toEqual([14]);
+    expect(prsOutsideWindow(null, [], [])).toEqual([]);
+  });
+
+  test('an open PR records verdict and mergeable, and no CI key', () => {
+    const open = pr(5825, { labels: ['ai-review:lgtm'], mergeable: true });
+    const r = sync({ queue: queue(), issues: [issue(42)], prs: [open] });
+    expect(r.queue.issues['42'].pr_facts).toEqual({ state: 'open', verdict: 'lgtm', mergeable: true, read_at: NOW });
+    expect(r.queue.issues['42'].status).toBe('ready');
+  });
+
+  test('an open PR with no mergeable reading records null', () => {
+    const r = sync({ queue: queue(), issues: [issue(42)], prs: [pr(5825)] });
+    expect(r.queue.issues['42'].pr_facts).toEqual({ state: 'open', verdict: null, mergeable: null, read_at: NOW });
+  });
+
+  test('done entries and closed issues are untouched by both rules', () => {
+    const done = sync({ queue: queue({ status: 'merged', phase: 'done' }), issues: [issue(42)], prs: [merged] });
+    expect(done.queue.issues['42']).toMatchObject({ status: 'merged', pr: 5825, notes: null });
+    expect('pr_facts' in done.queue.issues['42']).toBe(false);
+    const closed = sync({ queue: queue(), issues: [issue(42, { state: 'CLOSED' })], prs: [closedUnmerged] });
+    expect(closed.queue.issues['42']).toMatchObject({ status: 'closed', phase: 'done' });
+    expect(closed.released).toEqual([]);
+    expect(closed.landed).toEqual([]);
+  });
+
+  test('an entry the forge did not list is kept unchanged', () => {
+    const r = sync({ queue: queue(), issues: [], prs: [merged] });
+    expect(r.queue.issues['42']).toEqual(queue().issues['42']);
+  });
+});
+
+describe('syncQueue — ac_count', () => {
+  test('counts every checkbox line of the body, 0 when none, and refreshes on reconcile', () => {
+    expect(parseAcCount('- [ ] a\n- [x] b\n* [ ] c\n  - [X] d\nplain [ ] text')).toBe(4);
+    const ingested = sync({ issues: [issue(1, { body: '- [ ] a\n- [x] b\n* [ ] c' }), issue(2, { body: 'no boxes' })] });
+    expect(ingested.queue.issues['1'].ac_count).toBe(3);
+    expect(ingested.queue.issues['2'].ac_count).toBe(0);
+    const again = sync({ queue: ingested.queue, issues: [issue(1, { body: '- [x] a' })] });
+    expect(again.queue.issues['1'].ac_count).toBe(1);
   });
 });

@@ -2,6 +2,8 @@ import { CAMPAIGN_BRANCH_TAIL } from './campaign-branch.ts';
 import { parseDependsFromBody, parseEpicParentFromBody } from '../forge-deps.ts';
 import { issueMatchesScope, type CampaignScope } from '../forge-scope.ts';
 import type { ForgeIssue, ForgePr } from './forge-adapter/types.ts';
+import type { PrLanding } from './forge-adapter/pr-landing.ts';
+import { reviewOf } from './campaign-status/pr-signals.ts';
 import { foreignLaneLabel, isOwnLaneBranch } from './campaign-status/blocked-classes.ts';
 import { closedIssues } from './campaign-status/merged.ts';
 import { latestClosingPrActivity } from './forge-adapter/claim.ts';
@@ -9,7 +11,7 @@ import { DEFAULT_CLAIM_LEASE_HOURS, isClaimStale, LANE_LABEL_PREFIX, laneOfLabel
 import { parseParetoLine } from './pareto.ts';
 import { DONE_STATUSES } from './campaign-status/queue.ts';
 import { ANOTHER_SESSION, isPeerHold } from './peer-campaigns.ts';
-import type { QueueIssue, QueueJson } from './campaign-status/types.ts';
+import type { PrFacts, QueueIssue, QueueJson } from './campaign-status/types.ts';
 
 // `forge-sync.md` § Sync protocol steps 4, 5, 6 and 7 as one pure function: the queue as the forge
 // has it. `scripts/forge-sync.ts` reads the forge and writes the result through the state write
@@ -40,6 +42,8 @@ export type SyncInput = {
   selfSession?: string;
   /** Sessions of the live peers, claiming or not. */
   livePeerSessions?: string[];
+  /** PR number → its landing read for a PR outside the `prs` window (`readPrLanding`); null is an unreadable PR, absent a PR not read. */
+  landings?: Record<number, PrLanding | null>;
 };
 
 export type SyncResult = {
@@ -47,6 +51,10 @@ export type SyncResult = {
   added: number[];
   closed: number[];
   linked: number[];
+  /** Entries whose linked PR merged while the issue stays open, newly parked this turn (`linked-pr-landed`). */
+  landed: Array<{ issue: number; pr: number }>;
+  /** Entries whose linked PR was closed unmerged, released back to `ready`. */
+  released: Array<{ issue: number; pr: number }>;
 };
 
 /** The notes this sync writes on a ready entry held elsewhere (with `ANOTHER_SESSION` for a peer campaign); only these exact notes are cleared again. */
@@ -62,7 +70,14 @@ const BOT_BRANCH = /^(?:renovate|dependabot)\//;
 const advancesToReview = (entry: { phase?: string | null; status?: string | null; pr?: number | null }, ownPr: number): boolean =>
   (entry.phase === 'implement' && entry.pr !== ownPr) || ((entry.phase === 'handle' || entry.phase === 'plan') && entry.status !== 'in-flight');
 
+/** The notes the PR reconcile writes: `linked-pr-landed #P` parks the entry for the owner, `pr-closed-unmerged #P` is informational. */
+export const LINKED_PR_LANDED = 'linked-pr-landed';
+export const PR_CLOSED_UNMERGED = 'pr-closed-unmerged';
+
 const isLaneNote = (notes: string | null | undefined): boolean => LANE_NOTE.test(notes ?? '');
+
+/** Checkbox lines (`- [ ]`, `- [x]`, `* [ ]`) of an issue body: the acceptance-criteria count. */
+export const parseAcCount = (body: string): number => (body.match(/^[ \t]*[-*][ \t]+\[[ xX]\]/gm) ?? []).length;
 
 function forgeFields(i: ForgeIssue, sizePrefix: string) {
   const labels = i.labels.map((l) => l.name);
@@ -142,6 +157,7 @@ function ingest(i: ForgeIssue, input: SyncInput, sizePrefix: string): SyncedEntr
     milestone: f.milestone,
     epic_parent: f.epic_parent,
     ...(pareto ? { pareto } : {}),
+    ac_count: parseAcCount(i.body ?? ''),
     notes: 'auto-sync ingest',
   };
 }
@@ -153,7 +169,7 @@ function reconcile(entry: SyncedEntry, i: ForgeIssue, sizePrefix: string): Synce
   const parsed = parseParetoLine(i.body ?? '');
   // scored_at/rationale describe one score: keep them only while the forge line still says the same.
   const pareto = parsed && stored && stored.priority === parsed.priority && stored.gain === parsed.gain && stored.effort === parsed.effort ? { ...stored, ...parsed } : parsed;
-  return { ...rest, ...(pareto ? { pareto } : {}), title: f.title, labels: f.labels, milestone: f.milestone, size: f.size ?? entry.size ?? null, depends_on: deps, ...(f.epic_parent !== null ? { epic_parent: f.epic_parent } : {}) };
+  return { ...rest, ...(pareto ? { pareto } : {}), title: f.title, labels: f.labels, milestone: f.milestone, size: f.size ?? entry.size ?? null, ac_count: parseAcCount(i.body ?? ''), depends_on: deps, ...(f.epic_parent !== null ? { epic_parent: f.epic_parent } : {}) };
 }
 
 /**
@@ -167,6 +183,31 @@ function applyLane(entry: SyncedEntry, note: string | null): SyncedEntry {
   return ours ? { ...entry, status: 'ready', notes: null } : entry;
 }
 
+const landingState = (p: ForgePr): PrFacts['state'] => (p.state === 'MERGED' ? 'merged' : p.state === 'CLOSED' ? 'closed-unmerged' : 'open');
+
+/** What the sync read of PR `n`: its window row, else its landing read, else `unknown` (never read as clean). */
+function prFactsOf(n: number, rows: Map<number, ForgePr>, landings: SyncInput['landings'], now: string): PrFacts {
+  const row = rows.get(n);
+  if (row) {
+    const state = landingState(row);
+    return { state, verdict: reviewOf(row.labels), mergeable: state === 'open' ? (row.mergeable ?? null) : null, read_at: now };
+  }
+  const landing = landings?.[n];
+  return { state: landing?.state ?? 'unknown', verdict: null, mergeable: null, read_at: now };
+}
+
+/** The PR numbers of live entries on an open issue that the `prs` window has no row for: the ones to read through `readPrLanding`. */
+export function prsOutsideWindow(queue: SyncInput['queue'], issues: ForgeIssue[], prs: ForgePr[]): number[] {
+  const open = new Set(issues.filter((i) => i.state === 'OPEN').map((i) => String(i.number)));
+  const inWindow = new Set(prs.map((p) => p.number));
+  const out = new Set<number>();
+  for (const [key, e] of Object.entries(queue?.issues ?? {})) {
+    if (!open.has(key) || DONE_STATUSES.includes(e.status ?? '')) continue;
+    if (typeof e.pr === 'number' && !inWindow.has(e.pr)) out.add(e.pr);
+  }
+  return [...out].sort((a, b) => a - b);
+}
+
 export function syncQueue(input: SyncInput): SyncResult {
   const sizePrefix = input.config.size_label_prefix ?? 'size:';
   const issues: Record<string, SyncedEntry> = {};
@@ -174,6 +215,8 @@ export function syncQueue(input: SyncInput): SyncResult {
   const added: number[] = [];
   const closed: number[] = [];
   const linked: number[] = [];
+  const landed: Array<{ issue: number; pr: number }> = [];
+  const released: Array<{ issue: number; pr: number }> = [];
   const forgeState = new Map<string, ForgeIssue['state']>();
 
   for (const i of [...input.issues].sort((a, b) => a.number - b.number)) {
@@ -203,6 +246,7 @@ export function syncQueue(input: SyncInput): SyncResult {
     const labels = issues[key]?.labels ?? [];
     return stale.has(key) ? labels.filter((l) => !l.startsWith(LANE_LABEL_PREFIX)) : labels;
   };
+  const prRows = new Map(input.prs.map((p) => [p.number, p] as const));
   const open = openPrIndex(input.prs, lane, (n) => liveLabels(String(n)));
   for (const [key, entry] of Object.entries(issues)) {
     if (DONE_STATUSES.includes(entry.status ?? '')) continue;
@@ -214,19 +258,41 @@ export function syncQueue(input: SyncInput): SyncResult {
       closed.push(n);
       continue;
     }
+    let current = entry;
+    if (state === 'OPEN' && typeof entry.pr === 'number') {
+      const facts = prFactsOf(entry.pr, prRows, input.landings, input.now);
+      const tag = `#${entry.pr}`;
+      // A merged PR that closes this issue by keyword is the forge's own close lagging: the forge OPEN state wins and the entry stays as it is.
+      const closesIt = closedIssues(prRows.get(entry.pr)?.body ?? '').includes(n);
+      if (facts.state === 'merged' && !closesIt) {
+        const note = `${LINKED_PR_LANDED} ${tag}`;
+        if (entry.notes !== note) landed.push({ issue: n, pr: entry.pr });
+        issues[key] = { ...entry, status: 'blocked', notes: note, pr_facts: facts };
+        continue;
+      }
+      if (facts.state === 'closed-unmerged') {
+        const { pr_facts: _dropped, ...rest } = entry;
+        current = { ...rest, pr: null, status: 'ready', phase: 'handle', notes: `${PR_CLOSED_UNMERGED} ${tag}` };
+        released.push({ issue: n, pr: entry.pr });
+      }
+    }
     const isStale = stale.has(key);
     const label = state ? foreignLaneLabel(liveLabels(key), lane) : null;
     const prHold = isStale ? null : (open.foreign.get(n) ?? null);
     const peer = input.peerClaims?.[key];
     const keptPeerHold = isPeerHold(entry.notes) && (input.peersUnreadable || yieldsToPeer(entry.notes, input)) ? entry.notes : null;
     const peerHold = peer ? `${ANOTHER_SESSION} ${peer}` : keptPeerHold;
-    let next = state ? applyLane(entry, label ? `${ANOTHER_LANE} ${label}` : (peerHold ?? prHold)) : entry;
+    let next = state ? applyLane(current, label ? `${ANOTHER_LANE} ${label}` : (peerHold ?? prHold)) : entry;
     const ownPr = open.own.get(n);
     // A peer's PR is never adopted as this session's own, whatever the entry's status or note.
     if (ownPr && !isLaneNote(next.notes) && !peer) {
       const phase = advancesToReview(next, ownPr.number) ? 'review' : next.phase;
       if (next.pr !== ownPr.number) linked.push(n);
       next = { ...next, pr: ownPr.number, phase };
+    }
+    if (state === 'OPEN') {
+      const { pr_facts: _stale, ...bare } = next;
+      next = typeof next.pr === 'number' ? { ...bare, pr_facts: prFactsOf(next.pr, prRows, input.landings, input.now) } : bare;
     }
     issues[key] = next;
   }
@@ -238,5 +304,7 @@ export function syncQueue(input: SyncInput): SyncResult {
     added,
     closed: closed.sort((a, b) => a - b),
     linked: linked.sort((a, b) => a - b),
+    landed,
+    released,
   };
 }

@@ -121,6 +121,7 @@ export async function collectStatusReport(
   skipGh: boolean,
   generatedAt: string = new Date().toISOString(),
   adapter?: ForgeAdapter,
+  opts?: { summaryOnly?: boolean },
 ): Promise<{
   report: StatusReport;
   state: ReturnType<typeof loadCampaignState>;
@@ -128,6 +129,7 @@ export async function collectStatusReport(
   /** Unmet cross-repo dependencies of open queue issues; undefined when the forge was not read. */
   crossRepoBlockers?: ReturnType<typeof crossRepoBlockersOf>;
 }> {
+  const summaryOnly = opts?.summaryOnly === true;
   const state = loadCampaignState(campaignDir);
   const { config, queue, ledger, checkpoint, checkpointBody, decisions } = state;
   const scope = readScope(config);
@@ -139,9 +141,9 @@ export async function collectStatusReport(
   const forge = source && openIssues
     ? await fetchForgeCounts(scope, source, openIssues)
     : { openIssues: 0, openPrs: 0, ok: false, error: skipGh ? 'skipped' : 'no repo in config.json' };
-  const prSignals = source && forge.ok ? await fetchPrSignals(source, boardPrs(queue, forge.openPrList)) : null;
+  const prSignals = !summaryOnly && source && forge.ok ? await fetchPrSignals(source, boardPrs(queue, forge.openPrList)) : null;
   const mergedPrs = source && forge.ok ? await fetchMergedPrs(source) : null;
-  const crossRepoBlockers = openIssues
+  const crossRepoBlockers = !summaryOnly && openIssues
     ? crossRepoBlockersOf(openIssues, openQueueIssues(queue), (repo, n) => readPrLanding(forgeType, repo, n), forgeDeclaredCrossRepo(queue.issues ?? {}))
     : undefined;
   const host = readHostLines(campaignDir);
@@ -161,7 +163,7 @@ export async function collectStatusReport(
     prSignals,
     mergedPrs,
     pluginVersion: readPluginVersion(PLUGIN_ROOT),
-    budget: readBudgetPanel(config as Record<string, unknown>, resolveHost(campaignDir, process.env), undefined, path.join(campaignDir, USAGE_HISTORY_FILE)),
+    budget: summaryOnly ? undefined : readBudgetPanel(config as Record<string, unknown>, resolveHost(campaignDir, process.env), undefined, path.join(campaignDir, USAGE_HISTORY_FILE)),
     runContext: readJsonOrNull(path.join(campaignDir, 'run-context.json')),
     pending: readPending(campaignDir),
     docCarry: readDocCarry(campaignDir, config as Record<string, any>, queue, ledger),
@@ -395,7 +397,7 @@ async function printLaunchSummary(
   const nowIso = new Date(nowS * 1000).toISOString();
   let collected: Awaited<ReturnType<typeof collectStatusReport>>;
   try {
-    collected = await collectStatusReport(campaignDir, skipGh, nowIso);
+    collected = await collectStatusReport(campaignDir, skipGh, nowIso, undefined, { summaryOnly: true });
   } catch (error) {
     if (error instanceof CampaignNotFoundError) return console.log(error.message);
     throw error;

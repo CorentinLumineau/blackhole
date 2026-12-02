@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'bun:test';
-import { buildBlockers } from './overview.ts';
 import { closedIssues, reconcileMerged } from './merged.ts';
 import type { MergedPr, QueueIssue } from './types.ts';
 
@@ -21,13 +20,11 @@ describe('reconcileMerged', () => {
     START,
   );
 
-  test('a queue entry whose PR the forge merged is read as merged and listed as drift', () => {
-    expect(out.issues['1']!.status).toBe('merged');
-    expect(out.issues['2']!.status).toBe('merged');
-    expect(out.drift).toEqual([
-      { issue: 1, pr: 11, title: 'in review', queue: 'in-flight', forge: 'merged' },
-      { issue: 2, pr: 12, title: 'delivered', queue: 'in-flight', forge: 'merged' },
-    ]);
+  test('a queue entry whose PR the forge merged is left as the queue has it: the forge sync writes the truth, the reader holds no second correction', () => {
+    expect(out.issues).toBe(issues);
+    expect(out.issues['1']!.status).toBe('in-flight');
+    expect(out.issues['2']!.status).toBe('in-flight');
+    expect('drift' in out).toBe(false);
   });
 
   test('an entry the forge agrees with, or does not mention, is left as the queue has it', () => {
@@ -57,9 +54,9 @@ describe('the campaign start date bounds the merged PRs without an entry', () =>
     expect(reconcileMerged({}, list, 'not a date').mergedOnly).toEqual([]);
   });
 
-  test('a merged PR before the start that a queue entry names is still drift: the entry is the campaign\'s', () => {
+  test('a merged PR before the start that a queue entry names is not counted again: the entry is the campaign\'s', () => {
     const r = reconcileMerged({ '9': { title: 't', status: 'in-flight', pr: 70 } }, list, START);
-    expect(r.drift.map((d) => d.pr)).toEqual([70]);
+    expect(r.mergedOnly.map((p) => p.number)).toEqual([71, 72]);
   });
 });
 
@@ -86,23 +83,22 @@ describe('a queue entry with no linked PR whose issue a merged PR closed', () =>
   const list = [merged(95, '2026-11-12T09:00:00Z', { closes: [40, 41, 42] }), merged(96, '2026-11-12T10:00:00Z', { closes: [999] })];
   const out = reconcileMerged(entries, list, START);
 
-  test('is read as merged, and listed as drift against the merged PR', () => {
-    expect(out.issues['40']!.status).toBe('merged');
-    expect(out.drift).toEqual([{ issue: 40, pr: 95, title: 'no PR linked', queue: 'ready', forge: 'merged' }]);
+  test('keeps its queue status, and its merged PR is not counted as work without an entry', () => {
+    expect(out.issues['40']!.status).toBe('ready');
+    expect(out.mergedOnly.map((p) => p.number)).not.toContain(95);
   });
 
   test('is not counted a second time as a merged PR no entry names', () => {
     expect(out.mergedOnly.map((p) => p.number)).toEqual([96]);
   });
 
-  test('an entry that already reads done is matched without drift, and an entry with its own PR is left alone', () => {
+  test('an entry that already reads done is matched, and an entry with its own PR is left alone', () => {
     expect(out.issues['41']).toBe(entries['41']!);
     expect(out.issues['42']).toBe(entries['42']!);
   });
 
   test('a merged PR before the campaign start still belongs to the entry that names it', () => {
     const r = reconcileMerged(entries, [merged(95, '2026-11-01T09:00:00Z', { closes: [40] })], START);
-    expect(r.drift.map((d) => d.issue)).toEqual([40]);
     expect(r.mergedOnly).toEqual([]);
   });
 });
@@ -122,9 +118,9 @@ describe('the campaign scope labels bound the merged PRs without an entry', () =
     expect(reconcileMerged({}, list, START, { milestone: 'v2' }).mergedOnly.map((p) => p.number)).toEqual([60, 61, 62]);
   });
 
-  test('a PR a queue entry names is drift whatever its labels', () => {
+  test('a PR a queue entry names is never counted without an entry, whatever its labels', () => {
     const r = reconcileMerged({ '9': { title: 't', status: 'in-flight', pr: 61 } }, list, START, { labels: ['campaign'] });
-    expect(r.drift.map((d) => d.pr)).toEqual([61]);
+    expect(r.mergedOnly.map((p) => p.number)).toEqual([60, 62]);
   });
 });
 
@@ -132,39 +128,19 @@ describe('a merged list that was not read', () => {
   test('changes nothing and claims nothing', () => {
     const r = reconcileMerged(issues, null, START);
     expect(r.issues).toBe(issues);
-    expect(r.drift).toEqual([]);
     expect(r.mergedOnly).toEqual([]);
   });
 });
 
-describe('drift on the page header', () => {
-  const drift = [
-    { issue: 1, pr: 11, title: 'a', queue: 'in-flight', forge: 'merged' as const },
-    { issue: 2, pr: 12, title: 'b', queue: 'ready', forge: 'merged' as const },
-  ];
-
-  test('drift is a warning line next to the checkpoint blockers, saying the next sync fixes it', () => {
-    const out = buildBlockers('## Blocking the run\n\n- Vendor SDK is not out\n', [], [], true, drift);
-    expect(out).toEqual([
-      { text: 'Vendor SDK is not out', tone: '', source: 'checkpoint' },
-      { text: '2 queue entries say less than the forge: #11, #12 are merged there. Sync the queue to update them', tone: 'warn', source: 'generated' },
-    ]);
-  });
-
-  test('no drift adds no line', () => {
-    expect(buildBlockers('## Blocking the run\n\n- Vendor SDK is not out\n', [], [], true, [])).toHaveLength(1);
-  });
-});
-
 describe('reconcileMerged — cross-repo queue keys (#1499)', () => {
-  test('a cross-repo key is passed through untouched, no NaN drift, while same-repo entries still reconcile', () => {
+  test('a cross-repo key is passed through untouched and never names a merged PR of this repository', () => {
     const queue: Record<string, QueueIssue> = {
       '1': { title: 'same repo', status: 'in-flight', phase: 'review', pr: 11 },
       'blackhole#7': { title: 'other repo', status: 'in-flight', phase: 'review', pr: 11 },
     };
     const out = reconcileMerged(queue, [merged(11, '2026-11-12T09:00:00Z')], START);
     expect(out.issues['blackhole#7']).toBe(queue['blackhole#7']!);
-    expect(out.drift).toEqual([{ issue: 1, pr: 11, title: 'same repo', queue: 'in-flight', forge: 'merged' }]);
-    expect(out.issues['1']!.status).toBe('merged');
+    expect(out.issues['1']).toBe(queue['1']!);
+    expect(out.mergedOnly).toEqual([]);
   });
 });

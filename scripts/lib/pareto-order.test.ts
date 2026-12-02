@@ -117,6 +117,14 @@ describe('needsDrain', () => {
     expect(needsDrain({ status: 'blocked', pr: 23, notes: 'awaiting-plan' })).toBe(false);
   });
 
+  test('a linked PR that landed while the issue stays open is never drained or selected', () => {
+    const landed = { status: 'blocked', phase: 'review', pr: 5825, notes: 'linked-pr-landed #5825' } as QueueIssue;
+    expect(needsDrain(landed)).toBe(false);
+    const issues = { '42': landed, '43': { status: 'ready', phase: 'handle' } } as Record<string, QueueIssue>;
+    expect(orderReady(issues)).toEqual([43]);
+    expect(selectBatch(issues, 4)).toEqual([43]);
+  });
+
   test('foreign and delivered notes match only at the start; owner-gate tokens match as a substring', () => {
     expect(needsDrain({ status: 'blocked', pr: 24, notes: 'overlap with #9; another lane: later' })).toBe(true);
     expect(needsDrain({ status: 'in-flight', pr: 25, notes: 'review then needs-chef' })).toBe(true);

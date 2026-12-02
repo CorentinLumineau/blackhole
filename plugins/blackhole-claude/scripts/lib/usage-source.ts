@@ -210,7 +210,9 @@ export const usageSourceFor = (host: Host, config: Record<string, unknown>, opti
   const name = chain[0].source;
   const usesCache = usageSpec.usesRateLimitCache;
 
-  const report = (now: number): UsageReport => {
+  // One probe per `now`: `read` and `report` at the same instant share it (an `agy -p /usage` run is slow).
+  let memo: { now: number; report: UsageReport } | null = null;
+  const probe = (now: number): UsageReport => {
     const reasons: string[] = [];
     for (const provider of chain) {
       const result = provider.run(now);
@@ -219,6 +221,10 @@ export const usageSourceFor = (host: Host, config: Record<string, unknown>, opti
       if (result.final) break;
     }
     return emptyReport(reasons.join('; '));
+  };
+  const report = (now: number): UsageReport => {
+    if (memo?.now !== now) memo = { now, report: probe(now) };
+    return memo.report;
   };
 
   return {
