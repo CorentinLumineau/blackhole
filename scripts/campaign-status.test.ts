@@ -6,6 +6,7 @@ import * as path from 'path';
 import { root } from './checks/check-utils.ts';
 import { createGitHubAdapter } from './lib/forge-adapter/index.ts';
 import {
+  collectStatusReport,
   computeWaves,
   countLedgerByStatus,
   discoveryFilings,
@@ -16,10 +17,14 @@ import {
   parseCheckpointFrontmatter,
   parseStatusArgs,
   readDocCarry,
+  readDocLifecycle,
   renderConfigSummary,
   renderRouteChain,
   type Route,
 } from './campaign-status';
+import { DOC_HEALTH_THRESHOLDS } from './lib/build/facts.ts';
+import { fakeForge } from './lib/campaign-status/forge-fake.ts';
+import { runRows } from './lib/campaign-status/run-state.ts';
 import { doneIssues } from './lib/campaign-status/decide-round.ts';
 import { computeStatusCounts } from './lib/campaign-status/queue.ts';
 
@@ -1216,6 +1221,199 @@ describe('cross-repo queue keys (#1499)', () => {
       expect(read).toMatchObject({ unrouted: [10] });
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('doc_lifecycle in campaign-status', () => {
+  const staleDate = new Date(Date.now() - (DOC_HEALTH_THRESHOLDS.deprecationWindowDays + 5) * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+  const staleDoc = [
+    '---',
+    'type: analysis',
+    'status: deprecated',
+    'review_trigger: "on release"',
+    'created: 2025-01-01',
+    `last_updated: ${staleDate}`,
+    '---',
+    '',
+    '# Stale analysis',
+    '',
+  ].join('\n');
+
+  function makeLifecycleRepo(opts: {
+    config: Record<string, unknown>;
+    withDocs?: boolean;
+    withStaleDoc?: boolean;
+    issues?: Record<string, unknown>;
+    findings?: unknown[];
+  }): { rootDir: string; campaignDir: string } {
+    const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'doc-lifecycle-'));
+    const campaignDir = path.join(rootDir, '.blackhole');
+    fs.mkdirSync(campaignDir);
+    fs.writeFileSync(path.join(campaignDir, 'config.json'), JSON.stringify({ repo: 'acme/widgets', ...opts.config }));
+    fs.writeFileSync(
+      path.join(campaignDir, 'queue.json'),
+      JSON.stringify({ refreshed_at: '2026-11-17T00:00:00.000Z', issues: opts.issues ?? {} }),
+    );
+    fs.writeFileSync(
+      path.join(campaignDir, 'findings-ledger.json'),
+      JSON.stringify({ findings: opts.findings ?? [] }),
+    );
+    if (opts.withDocs !== false) {
+      const docsDir = path.join(rootDir, 'documentation', 'notes');
+      fs.mkdirSync(docsDir, { recursive: true });
+      if (opts.withStaleDoc) {
+        fs.writeFileSync(path.join(docsDir, 'old.md'), staleDoc);
+      }
+    }
+    return { rootDir, campaignDir };
+  }
+
+  test('docs_governance.enabled false or absent resolves doc_lifecycle to null', async () => {
+    for (const cfg of [{}, { docs_governance: { enabled: false } }]) {
+      const { rootDir, campaignDir } = makeLifecycleRepo({ config: cfg, withDocs: true, withStaleDoc: true });
+      try {
+        expect(readDocLifecycle(campaignDir, cfg, {}, {})).toBeNull();
+        const { report } = await collectStatusReport(campaignDir, true, '2026-11-17T12:00:00.000Z');
+        expect(report.run.doc_lifecycle).toBeNull();
+        expect(report.run.doc_lifecycle_error).toBeNull();
+        expect(runRows(report.run).find((r) => r.key === 'Docs lifecycle')?.value).toBe('off (docs governance off / no documentation/)');
+      } finally {
+        fs.rmSync(rootDir, { recursive: true, force: true });
+      }
+    }
+  });
+
+  test('missing documentation/ directory resolves doc_lifecycle to null even when docs_governance is enabled', async () => {
+    const { rootDir, campaignDir } = makeLifecycleRepo({
+      config: { docs_governance: { enabled: true } },
+      withDocs: false,
+    });
+    try {
+      expect(readDocLifecycle(campaignDir, { docs_governance: { enabled: true } }, {}, {})).toBeNull();
+      const { report } = await collectStatusReport(campaignDir, true, '2026-11-17T12:00:00.000Z');
+      expect(report.run.doc_lifecycle).toBeNull();
+      expect(runRows(report.run).find((r) => r.key === 'Docs lifecycle')?.value).toBe('off (docs governance off / no documentation/)');
+    } finally {
+      fs.rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
+
+  test('counts archivable deprecated docs with not filed when no archive task is open, and kaizen disabled does not suppress it', async () => {
+    const { rootDir, campaignDir } = makeLifecycleRepo({
+      config: { docs_governance: { enabled: true, write_governance: false }, kaizen: { enabled: false } },
+      withDocs: true,
+      withStaleDoc: true,
+      issues: { '12': { status: 'merged', phase: 'done', title: 'docs-lifecycle: archive 1 deprecated docs past the deprecation window' } },
+    });
+    try {
+      const { report, state } = await collectStatusReport(campaignDir, true, '2026-11-17T12:00:00.000Z');
+      expect(report.run.doc_lifecycle).toEqual({ archivable: 1, skipped: 0, task: null });
+      expect(report.run.doc_lifecycle_error).toBeNull();
+      const dashboard = formatDashboard({
+        checkpoint: state.checkpoint,
+        queue: state.queue,
+        ledger: state.ledger,
+        forge: report.forge,
+        view: report,
+      });
+      expect(dashboard).toContain('- **Docs lifecycle:** 1 archivable (not filed)');
+    } finally {
+      fs.rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
+
+  test('finds open docs-lifecycle: archive task from queue, ledger deferred_to_issue, or open forge issues', async () => {
+    const fromQueue = makeLifecycleRepo({
+      config: { docs_governance: { enabled: true }, kaizen: { enabled: false } },
+      withDocs: true,
+      withStaleDoc: true,
+      issues: {
+        '77': { status: 'ready', phase: 'handle', title: 'docs-lifecycle: archive 1 deprecated docs past the deprecation window' },
+      },
+    });
+    try {
+      const { report, state } = await collectStatusReport(fromQueue.campaignDir, true, '2026-11-17T12:00:00.000Z');
+      expect(report.run.doc_lifecycle).toEqual({ archivable: 1, skipped: 0, task: 77 });
+      const dashboard = formatDashboard({
+        checkpoint: state.checkpoint,
+        queue: state.queue,
+        ledger: state.ledger,
+        forge: report.forge,
+        view: report,
+      });
+      expect(dashboard).toContain('- **Docs lifecycle:** 1 archivable (task #77)');
+    } finally {
+      fs.rmSync(fromQueue.rootDir, { recursive: true, force: true });
+    }
+
+    const fromLedger = makeLifecycleRepo({
+      config: { docs_governance: { enabled: true } },
+      withDocs: true,
+      withStaleDoc: true,
+      findings: [
+        { id: 'F-9', status: 'deferred', deferred_to_issue: 88, summary: 'docs-lifecycle: archive 1 deprecated docs past the deprecation window' },
+      ],
+    });
+    try {
+      const { report } = await collectStatusReport(fromLedger.campaignDir, true, '2026-11-17T12:00:00.000Z');
+      expect(report.run.doc_lifecycle).toEqual({ archivable: 1, skipped: 0, task: 88 });
+    } finally {
+      fs.rmSync(fromLedger.rootDir, { recursive: true, force: true });
+    }
+
+    const fromForge = makeLifecycleRepo({
+      config: { docs_governance: { enabled: true } },
+      withDocs: true,
+      withStaleDoc: true,
+    });
+    try {
+      const forge = fakeForge({
+        issues: [
+          {
+            number: 99,
+            title: 'docs-lifecycle: archive 1 deprecated docs past the deprecation window',
+            body: '',
+            labels: [],
+            milestone: null,
+            state: 'OPEN',
+          },
+        ],
+        prs: { open: [], all: [] },
+      });
+      const { report } = await collectStatusReport(fromForge.campaignDir, false, '2026-11-17T12:00:00.000Z', forge);
+      expect(report.run.doc_lifecycle).toEqual({ archivable: 1, skipped: 0, task: 99 });
+    } finally {
+      fs.rmSync(fromForge.rootDir, { recursive: true, force: true });
+    }
+  });
+
+  test('captures errors into doc_lifecycle_error when reading documentation/ fails', async () => {
+    const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'doc-lifecycle-err-'));
+    const campaignDir = path.join(rootDir, '.blackhole');
+    fs.mkdirSync(campaignDir);
+    fs.writeFileSync(path.join(campaignDir, 'config.json'), JSON.stringify({ repo: 'acme/widgets', docs_governance: { enabled: true } }));
+    fs.writeFileSync(path.join(campaignDir, 'queue.json'), JSON.stringify({ issues: {} }));
+    fs.writeFileSync(path.join(campaignDir, 'findings-ledger.json'), JSON.stringify({ findings: [] }));
+    const docsDir = path.join(rootDir, 'documentation');
+    fs.mkdirSync(docsDir);
+    const origReaddir = fs.readdirSync;
+    const spy = spyOn(fs, 'readdirSync').mockImplementation(((p: fs.PathLike, opts?: unknown) => {
+      if (String(p) === docsDir) throw new Error('simulated read failure');
+      return origReaddir(p, opts as never);
+    }) as typeof fs.readdirSync);
+    try {
+      const res = readDocLifecycle(campaignDir, { docs_governance: { enabled: true } }, {}, {});
+      expect(res).toEqual({ error: 'simulated read failure' });
+      const { report } = await collectStatusReport(campaignDir, true, '2026-11-17T12:00:00.000Z');
+      expect(report.run.doc_lifecycle).toBeNull();
+      expect(report.run.doc_lifecycle_error).toBe('simulated read failure');
+      expect(runRows(report.run).find((r) => r.key === 'Docs lifecycle')?.value).toBe('unreadable (simulated read failure)');
+    } finally {
+      spy.mockRestore();
+      fs.rmSync(rootDir, { recursive: true, force: true });
     }
   });
 });
