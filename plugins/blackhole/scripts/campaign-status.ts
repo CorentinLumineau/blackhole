@@ -9,11 +9,25 @@ import { buildBudgetPanel, givenBudgetPanel, readBudgetPanel, resolveBudgetSetti
 import { adjustPacing, applyOverrides, floorBudget, readPacing, resolveCatchup } from './lib/catchup.ts';
 import { DEFAULT_USAGE_BUDGET } from './lib/usage-budget.ts';
 import { readPendingDecisions } from './lib/campaign-status/pending-decisions.ts';
-import { buildDocCarry, type DocCarryIssue, type DocCarryRead, type PendingRead } from './lib/campaign-status/run-state.ts';
+import {
+  buildDocCarry,
+  buildDocLifecycle,
+  type DocCarryIssue,
+  type DocCarryRead,
+  type DocLifecycleRead,
+  type PendingRead,
+} from './lib/campaign-status/run-state.ts';
+import { planArchive } from './lib/doc-curate.ts';
 import { loadManifest, type Manifest } from './lib/carry-staged-artifacts.ts';
 import { latestRoute, promisedRoutes } from './lib/route-artifacts.ts';
 import { resolveHost, usageSourceFor } from './lib/usage-source.ts';
-import { crossRepoBlockersOf, fetchForgeCounts, fetchMergedPrs, readOpenIssues } from './lib/campaign-status/forge.ts';
+import {
+  crossRepoBlockersOf,
+  fetchForgeCounts,
+  fetchMergedPrs,
+  readOpenIssues,
+  type OpenIssueRead,
+} from './lib/campaign-status/forge.ts';
 import { readPrLanding } from './lib/forge-adapter/pr-landing.ts';
 import { DONE_STATUSES, isSameRepoKey } from './lib/campaign-status/queue.ts';
 import { writeStatusData } from './lib/campaign-status/data.ts';
@@ -151,6 +165,7 @@ export async function collectStatusReport(
     runContext: readJsonOrNull(path.join(campaignDir, 'run-context.json')),
     pending: readPending(campaignDir),
     docCarry: readDocCarry(campaignDir, config as Record<string, any>, queue, ledger),
+    docLifecycle: readDocLifecycle(campaignDir, config as Record<string, any>, queue, ledger, openIssues),
     workerContext: readWorkerContext(campaignDir),
   });
   return { report, state, host, crossRepoBlockers };
@@ -202,6 +217,74 @@ export function readDocCarry(campaignDir: string, config: Record<string, any>, q
       issues.push({ ...base, manifest });
     }
     return buildDocCarry({ enabled: true, issues, isCarried: (t) => fs.existsSync(path.join(repoRoot, t)) });
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+const DOCS_LIFECYCLE_TITLE_PREFIX = 'docs-lifecycle: archive';
+
+function findOpenDocLifecycleTask(
+  queue: QueueJson,
+  ledger: LedgerJson,
+  openIssues?: OpenIssueRead | null,
+): number | null {
+  if (openIssues?.ok) {
+    const forgeMatches = openIssues.issues
+      .filter((i) => i.state !== 'CLOSED' && i.title.startsWith(DOCS_LIFECYCLE_TITLE_PREFIX))
+      .map((i) => i.number)
+      .sort((a, b) => a - b);
+    return forgeMatches[0] ?? null;
+  }
+
+  const queueMatches = Object.entries(queue.issues ?? {})
+    .filter(
+      ([key, q]) =>
+        isSameRepoKey(key) &&
+        !DONE_STATUSES.includes(q?.status ?? '') &&
+        (q?.title ?? '').startsWith(DOCS_LIFECYCLE_TITLE_PREFIX),
+    )
+    .map(([key]) => Number(key))
+    .sort((a, b) => a - b);
+  if (queueMatches.length > 0) return queueMatches[0];
+
+  const ledgerMatches = (ledger.findings ?? [])
+    .filter((f) => {
+      if (f.deferred_to_issue == null) return false;
+      if (f.status === 'resolved' || f.status === 'archived') return false;
+      if (!(f.summary ?? '').includes(DOCS_LIFECYCLE_TITLE_PREFIX)) return false;
+      const queued = queue.issues?.[String(f.deferred_to_issue)];
+      return !queued || !DONE_STATUSES.includes(queued.status ?? '');
+    })
+    .map((f) => f.deferred_to_issue as number)
+    .sort((a, b) => a - b);
+  return ledgerMatches[0] ?? null;
+}
+
+/**
+ * Archivable deprecated-doc counts (`planArchive`) and open `docs-lifecycle: archive` task; null
+ * when `docs_governance.enabled` is not `true` or `documentation/` is absent.
+ */
+export function readDocLifecycle(
+  campaignDir: string,
+  config: Record<string, any>,
+  queue: QueueJson,
+  ledger: LedgerJson,
+  openIssues?: OpenIssueRead | null,
+): DocLifecycleRead {
+  const docs = config.docs_governance;
+  if (docs?.enabled !== true) return null;
+  try {
+    const repoRoot = path.dirname(campaignDir);
+    const docsDir = path.join(repoRoot, 'documentation');
+    if (!fs.existsSync(docsDir) || !fs.statSync(docsDir).isDirectory()) return null;
+    const plan = planArchive(repoRoot);
+    return buildDocLifecycle({
+      enabled: true,
+      archivable: plan.archivable.length,
+      skipped: plan.skipped.length,
+      task: findOpenDocLifecycleTask(queue, ledger, openIssues),
+    });
   } catch (error) {
     return { error: error instanceof Error ? error.message : String(error) };
   }

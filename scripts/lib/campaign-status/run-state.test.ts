@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { PendingDecision } from './pending-decisions.ts';
-import { buildDocCarry, buildRunPanel, pendingRows, RUN_ROW_KEYS, runRows, type DocCarryIssue } from './run-state.ts';
+import { buildDocCarry, buildDocLifecycle, buildRunPanel, pendingRows, RUN_ROW_KEYS, runRows, type DocCarryIssue } from './run-state.ts';
 
 const decision = (id: string, blocks: number[], created_at = '2026-11-16T10:00:00.000Z'): PendingDecision => ({
   id,
@@ -21,7 +21,7 @@ const RUN_CONTEXT = {
 const valueOf = (rows: Array<{ key: string; value: string }>, key: string): string | undefined => rows.find((r) => r.key === key)?.value;
 
 describe('run panel: route, sleep mode and coordination', () => {
-  test('always emits the four rows, in RUN_ROW_KEYS order, whatever is recorded', () => {
+  test('always emits the five rows, in RUN_ROW_KEYS order, whatever is recorded', () => {
     expect(runRows(buildRunPanel({ config: {}, runContext: null, pending: [] })).map((r) => r.key)).toEqual([...RUN_ROW_KEYS]);
     expect(runRows(buildRunPanel({ config: { sleep_mode: { enabled: true } }, runContext: RUN_CONTEXT, pending: [decision('PD-1', [3])] })).map((r) => r.key)).toEqual([...RUN_ROW_KEYS]);
   });
@@ -201,6 +201,37 @@ describe('buildDocCarry: the live set leads, merged history is a tail', () => {
   });
 });
 
+describe('buildDocLifecycle: archivable deprecated docs and archive task', () => {
+  const lifecycleRowOf = (docLifecycle: Parameters<typeof buildRunPanel>[0]['docLifecycle']) =>
+    valueOf(runRows(buildRunPanel({ config: {}, runContext: null, pending: [], docLifecycle })), 'Docs lifecycle');
+
+  test('RUN_ROW_KEYS includes Docs lifecycle after Doc carry', () => {
+    expect(RUN_ROW_KEYS).toEqual(['Run route', 'Decisions', 'Coordination', 'Doc carry', 'Docs lifecycle']);
+  });
+
+  test('governance off or missing documentation/ gives null and renders off', () => {
+    expect(buildDocLifecycle({ enabled: false, archivable: 2, skipped: 1, task: 10 })).toBeNull();
+    expect(lifecycleRowOf(null)).toBe('off (docs governance off / no documentation/)');
+    expect(lifecycleRowOf(undefined)).toBe('off (docs governance off / no documentation/)');
+  });
+
+  test('renders N archivable (not filed) when no task is open', () => {
+    const dl = buildDocLifecycle({ enabled: true, archivable: 3, skipped: 1, task: null });
+    expect(dl).toEqual({ archivable: 3, skipped: 1, task: null });
+    expect(lifecycleRowOf(dl)).toBe('3 archivable (not filed)');
+  });
+
+  test('renders N archivable (task #X) when an archive task is open', () => {
+    const dl = buildDocLifecycle({ enabled: true, archivable: 2, skipped: 0, task: 42 });
+    expect(dl).toEqual({ archivable: 2, skipped: 0, task: 42 });
+    expect(lifecycleRowOf(dl)).toBe('2 archivable (task #42)');
+  });
+
+  test('renders unreadable error cleanly when planArchive fails', () => {
+    expect(lifecycleRowOf({ error: 'permission denied' })).toBe('unreadable (permission denied)');
+  });
+});
+
 describe('run panel: mercure drift', () => {
   const withMercure = (mercure: unknown) => ({ ...RUN_CONTEXT, companions: { mercure } });
   const routeOf = (ctx: unknown) => valueOf(runRows(buildRunPanel({ config: {}, runContext: ctx, pending: [] })), 'Run route');
@@ -211,7 +242,7 @@ describe('run panel: mercure drift', () => {
     );
   });
 
-  test('a reviewed, absent or malformed record adds nothing and keeps the four rows', () => {
+  test('a reviewed, absent or malformed record adds nothing and keeps the five rows', () => {
     const plain = 'pattern C · host claude · state branch · questions ask-decision · forge rest';
     for (const ctx of [
       withMercure({ installed: '9.16.9', reviewed: '9.16.1', unreviewed: false }),

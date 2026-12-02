@@ -2,13 +2,13 @@ import type { Manifest } from '../carry-staged-artifacts.ts';
 import { collectDocCarry, dispatchGaps } from '../route-artifacts.ts';
 import { resolveBudgetSettings } from './budget.ts';
 import { decisionsMode, retiredSleepModeWarning, wakeBatch, type PendingDecision } from './pending-decisions.ts';
-import type { DocCarry, PendingRow, RunPanel } from './types.ts';
+import type { DocCarry, DocLifecycle, PendingRow, RunPanel } from './types.ts';
 
 // The status page's Run panel (route, decisions, coordination) and its "Decisions waiting for
 // you" list. Pure: `campaign-status.ts` reads `run-context.json` and `pending-decisions.json`.
 
-/** The Run panel's rows, always all four, in this order: the coverage contract names them. */
-export const RUN_ROW_KEYS = ['Run route', 'Decisions', 'Coordination', 'Doc carry'] as const;
+/** The Run panel's rows, always all five, in this order: the coverage contract names them. */
+export const RUN_ROW_KEYS = ['Run route', 'Decisions', 'Coordination', 'Doc carry', 'Docs lifecycle'] as const;
 
 /** `pending-decisions.json` as read: its decisions, or why it could not be read. */
 export type PendingRead = PendingDecision[] | { error: string };
@@ -64,6 +64,27 @@ export function buildDocCarry(input: { enabled: boolean; issues: DocCarryIssue[]
 /** `buildDocCarry`'s result, why it could not be read, or null/absent when docs governance is off. */
 export type DocCarryRead = DocCarry | { error: string } | null;
 
+/**
+ * Archivable and skipped deprecated-doc counts (`planArchive`) plus the open `docs-lifecycle: archive`
+ * task number; null when docs governance is off or `documentation/` is absent.
+ */
+export function buildDocLifecycle(input: {
+  enabled: boolean;
+  archivable: number;
+  skipped: number;
+  task: number | null;
+}): DocLifecycle | null {
+  if (!input.enabled) return null;
+  return {
+    archivable: input.archivable,
+    skipped: input.skipped,
+    task: input.task,
+  };
+}
+
+/** `buildDocLifecycle`'s result, why it could not be read, or null/absent when docs governance is off or `documentation/` is absent. */
+export type DocLifecycleRead = DocLifecycle | { error: string } | null;
+
 const record = (v: unknown): Record<string, unknown> | null => (v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 const str = (v: unknown): string | null => (typeof v === 'string' ? v : null);
 
@@ -89,11 +110,19 @@ function readMercureUnreviewed(runContext: unknown): RunPanel['mercure_unreviewe
   return mercure?.unreviewed === true && installed && reviewed ? { installed, reviewed } : null;
 }
 
-export function buildRunPanel(input: { config: Record<string, unknown>; runContext: unknown; pending: PendingRead; docCarry?: DocCarryRead }): RunPanel {
+export function buildRunPanel(input: {
+  config: Record<string, unknown>;
+  runContext: unknown;
+  pending: PendingRead;
+  docCarry?: DocCarryRead;
+  docLifecycle?: DocLifecycleRead;
+}): RunPanel {
   const settings = resolveBudgetSettings(input.config);
   const unreadable = !Array.isArray(input.pending);
   const dc = input.docCarry ?? null;
   const dcError = dc !== null && 'error' in dc ? dc.error : null;
+  const dl = input.docLifecycle ?? null;
+  const dlError = dl !== null && 'error' in dl ? dl.error : null;
   return {
     route: readRoute(input.runContext),
     decisions_mode: decisionsMode(input.config),
@@ -104,6 +133,8 @@ export function buildRunPanel(input: { config: Record<string, unknown>; runConte
     coordination_invalid: settings.invalid,
     doc_carry: dc !== null && !dcError ? (dc as DocCarry) : null,
     doc_carry_error: dcError,
+    doc_lifecycle: dl !== null && !dlError ? (dl as DocLifecycle) : null,
+    doc_lifecycle_error: dlError,
     mercure_unreviewed: readMercureUnreviewed(input.runContext),
   };
 }
@@ -149,6 +180,13 @@ function docCarryValue(p: RunPanel): string {
   return parts.join(' · ');
 }
 
+function docLifecycleValue(p: RunPanel): string {
+  if (p.doc_lifecycle_error) return `unreadable (${p.doc_lifecycle_error})`;
+  const d = p.doc_lifecycle;
+  if (!d) return 'off (docs governance off / no documentation/)';
+  return `${d.archivable} archivable (${d.task !== null ? `task #${d.task}` : 'not filed'})`;
+}
+
 /** The panel as key/value rows: the text dashboard, `--html` and the `run` dataset all print these. */
 export function runRows(p: RunPanel): Array<{ key: string; value: string }> {
   const parked =
@@ -158,6 +196,7 @@ export function runRows(p: RunPanel): Array<{ key: string; value: string }> {
     Decisions: [p.decisions_mode, parked, ...(p.retired_sleep_mode ? ['retired sleep_mode ignored'] : [])].join(' · '),
     Coordination: coordinationValue(p),
     'Doc carry': docCarryValue(p),
+    'Docs lifecycle': docLifecycleValue(p),
   };
   return RUN_ROW_KEYS.map((key) => ({ key, value: values[key] }));
 }
