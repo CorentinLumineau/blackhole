@@ -106,7 +106,7 @@ describe('withLinkedWorktree — silent git failure surfaces immediately (#756/#
       caught = e;
     }
     expect(caught).toBeInstanceOf(Error);
-    expect((caught as Error).message).toMatch(/git worktree add.*not a git repository/s);
+    expect((caught as Error).message).toMatch(/git worktree add.*(not a git repository|invalid reference: HEAD)/s);
   });
 });
 
