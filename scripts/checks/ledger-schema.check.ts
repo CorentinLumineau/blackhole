@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { isLegacySeverity, OUTCOME_STATUSES, SEVERITIES, VERIFICATION_MODES } from '../lib/worker-json/constants.ts';
+import { isLegacySeverity, isLegacyStatus, LEDGER_STATUSES, OUTCOME_STATUSES, SEVERITIES, VERIFICATION_MODES } from '../lib/worker-json/constants.ts';
 import { root, type CheckResult } from './check-utils.ts';
 import { readJsonFile } from '../lib/fs.ts';
 
@@ -9,8 +9,9 @@ import { readJsonFile } from '../lib/fs.ts';
 // `pr` key, or whose `verification_mode` (ADR-036) falls outside `VERIFICATION_MODES`
 // — the backstop for every ledger-append path `review-aggregate.ts`'s stamping pipeline
 // doesn't reach: kaizen/hunt findings and freehand orchestrator appends. `BLOCK`, not
-// `WARN` like `queue-coherence.check.ts` — the live ledger carries zero drifted rows, so there
-// is no unfixable historical debt for a BLOCK verdict to wedge the campaign against.
+// `WARN` like `queue-coherence.check.ts` — every drift it reports has a mechanical remedy
+// (`scripts/migrate-ledger-schema.ts`), so a BLOCK verdict never wedges the campaign against
+// unfixable historical debt; a ledger holding legacy rows reports them until it is migrated.
 //
 // A row whose `pr_ref` key is entirely absent is not flagged — a distinct, undocumented shape
 // from the three drifted ones above (kaizen/hunt and plan/handle-phase freehand appends that
@@ -67,6 +68,12 @@ export const findLedgerSchemaDrift = (findings: unknown[]): string[] => {
       violations.push(
         `${id}: severity is ${JSON.stringify(row.severity)} (expected ${SEVERITIES.join('|')})` +
           (legacy ? '; run scripts/migrate-ledger-schema.ts to rewrite it' : ''),
+      );
+    }
+    if ('status' in row && row.status !== undefined && !(LEDGER_STATUSES as readonly unknown[]).includes(row.status)) {
+      violations.push(
+        `${id}: status is ${JSON.stringify(row.status)} (expected ${LEDGER_STATUSES.join('|')})` +
+          (isLegacyStatus(row.status) ? '; run scripts/migrate-ledger-schema.ts to rewrite it' : ''),
       );
     }
     if (

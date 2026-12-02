@@ -580,7 +580,7 @@ describe('GiteaForgeAdapter claim and release', () => {
   const sent = (method: string, endpoint: string) => apiCalls.find((c) => c.method === method && c.endpoint === endpoint);
 
   test('claim creates the label, adds it and PATCHes the assignee list with the user kept alongside others', async () => {
-    mock$(() => row({ assignees: [{ login: 'other' }] }));
+    mock$((_m, endpoint) => (endpoint.includes('/pulls') ? [] : row({ assignees: [{ login: 'other' }] })));
     expect(await adapter.claim(7, 'acct-a', 'me')).toEqual({ verdict: 'CLAIMED' });
     expect(sent('POST', 'repos/owner/repo/labels')?.body).toEqual({ name: 'in-progress:acct-a', color: '#1d76db' });
     expect(sent('POST', 'repos/owner/repo/issues/7/labels')?.body).toEqual({ labels: [1] });
@@ -589,10 +589,10 @@ describe('GiteaForgeAdapter claim and release', () => {
 
   test('an existing label is not an error, any other failure is', async () => {
     const labelCreate = (failure: string) => (method: string, endpoint: string) => (method === 'POST' && endpoint === 'repos/owner/repo/labels' ? failure : null);
-    mock$(() => row(), labelCreate('Error: label already exists (HTTP 409 POST /api/v1/repos/owner/repo/labels)'));
+    mock$((_m, endpoint) => (endpoint.includes('/pulls') ? [] : row()), labelCreate('Error: label already exists (HTTP 409 POST /api/v1/repos/owner/repo/labels)'));
     expect((await adapter.claim(7, 'acct-a', 'me')).verdict).toBe('CLAIMED');
     apiSpy.mockRestore();
-    mock$(() => row(), labelCreate('Error: HTTP 500'));
+    mock$((_m, endpoint) => (endpoint.includes('/pulls') ? [] : row()), labelCreate('Error: HTTP 500'));
     await expect(adapter.claim(7, 'acct-a', 'me')).rejects.toThrow('HTTP 500');
   });
 
@@ -619,6 +619,12 @@ describe('GiteaForgeAdapter claim and release', () => {
     mock$(() => ({ login: 'me' }));
     expect(await adapter.viewerLogin()).toBe('me');
     expect(apiCalls).toEqual([{ method: 'GET', endpoint: 'user', body: undefined }]);
+  });
+
+  test('issueClose PATCHes state=closed through gt api', async () => {
+    mock$(() => row({ state: 'closed' }));
+    await adapter.issueClose(7, 'completed');
+    expect(apiCalls).toEqual([{ method: 'PATCH', endpoint: 'repos/owner/repo/issues/7', body: { state: 'closed' } }]);
   });
 });
 

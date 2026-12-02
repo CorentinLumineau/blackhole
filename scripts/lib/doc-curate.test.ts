@@ -1,0 +1,364 @@
+import { afterEach, describe, expect, test } from 'bun:test';
+import * as fs from 'fs';
+import * as path from 'path';
+import { DOC_HEALTH_THRESHOLDS } from './build/facts.ts';
+import { renderRootIndexFile } from './doc-index-generate.ts';
+import { makeTempDir } from './fs.ts';
+import { applyArchive, planArchive } from './doc-curate.ts';
+
+const dirs: string[] = [];
+const makeRepo = (): string => {
+  const dir = makeTempDir('doc-curate-lib');
+  dirs.push(dir);
+  return dir;
+};
+
+afterEach(() => {
+  while (dirs.length > 0) {
+    fs.rmSync(dirs.pop()!, { recursive: true, force: true });
+  }
+});
+
+const write = (rootDir: string, relPath: string, content: string): void => {
+  const abs = path.join(rootDir, relPath);
+  fs.mkdirSync(path.dirname(abs), { recursive: true });
+  fs.writeFileSync(abs, content, 'utf-8');
+};
+
+const readFile = (rootDir: string, relPath: string): string =>
+  fs.readFileSync(path.join(rootDir, relPath), 'utf-8');
+
+const exists = (rootDir: string, relPath: string): boolean =>
+  fs.existsSync(path.join(rootDir, relPath));
+
+const daysAgoIso = (now: Date, days: number): string =>
+  new Date(now.getTime() - days * 86_400_000).toISOString().slice(0, 10);
+
+const makeDoc = (fields: Record<string, string>, body = '# Title\n\nBody.\n'): string =>
+  `---\n${Object.entries(fields)
+    .map(([k, v]) => `${k}: ${v}`)
+    .join('\n')}\n---\n\n${body}`;
+
+describe('doc-curate lib (planArchive & applyArchive)', () => {
+  const now = new Date('2026-12-01T00:00:00Z');
+  const window = DOC_HEALTH_THRESHOLDS.deprecationWindowDays;
+
+  test('moves stale deprecated doc at window+1 days, flips status/last_updated, updates regenerable INDEX.md', () => {
+    const repo = makeRepo();
+    const staleDate = daysAgoIso(now, window + 1);
+    const today = now.toISOString().slice(0, 10);
+
+    write(
+      repo,
+      'documentation/brainstorms/old.md',
+      makeDoc({
+        type: 'brainstorm',
+        summary: '"Old brainstorm"',
+        status: 'deprecated',
+        review_trigger: '"on release"',
+        created: '2026-01-01',
+        last_updated: staleDate,
+      }),
+    );
+    write(
+      repo,
+      'documentation/reference/live.md',
+      makeDoc({
+        type: 'reference',
+        summary: '"Live ref"',
+        status: 'current',
+        review_trigger: '"on file change"',
+        created: '2026-01-01',
+        last_updated: staleDate,
+      }),
+    );
+    write(repo, 'documentation/INDEX.md', renderRootIndexFile(null, path.join(repo, 'documentation')));
+    expect(readFile(repo, 'documentation/INDEX.md')).toContain('brainstorms/old.md');
+
+    const plan = planArchive(repo, now);
+    expect(plan).toEqual({
+      archivable: [
+        {
+          path: 'brainstorms/old.md',
+          from: 'documentation/brainstorms/old.md',
+          to: 'documentation/_archive/brainstorms/old.md',
+        },
+      ],
+      skipped: [],
+    });
+
+    const outcome = applyArchive(repo, plan, now);
+    expect(outcome.moved).toEqual(['brainstorms/old.md']);
+    expect(outcome.index_regenerated).toBe(true);
+    expect(outcome.index_deltas).toEqual([]);
+
+    expect(exists(repo, 'documentation/brainstorms/old.md')).toBe(false);
+    expect(exists(repo, 'documentation/_archive/brainstorms/old.md')).toBe(true);
+
+    const movedContent = readFile(repo, 'documentation/_archive/brainstorms/old.md');
+    expect(movedContent).toContain('status: archived');
+    expect(movedContent).toContain(`last_updated: ${today}`);
+    expect(movedContent).toContain('summary: "Old brainstorm"');
+
+    const updatedIndex = readFile(repo, 'documentation/INDEX.md');
+    expect(updatedIndex).not.toContain('brainstorms/old.md');
+    expect(updatedIndex).toContain('reference/live.md');
+  });
+
+  test('respects DOC_HEALTH_THRESHOLDS.deprecationWindowDays boundary (at window stays, window+1 archives)', () => {
+    const repo = makeRepo();
+    write(
+      repo,
+      'documentation/notes/at-window.md',
+      makeDoc({
+        type: 'analysis',
+        status: 'deprecated',
+        review_trigger: '"on release"',
+        created: '2026-01-01',
+        last_updated: daysAgoIso(now, window),
+      }),
+    );
+    write(
+      repo,
+      'documentation/notes/past-window.md',
+      makeDoc({
+        type: 'analysis',
+        status: 'deprecated',
+        review_trigger: '"on release"',
+        created: '2026-01-01',
+        last_updated: daysAgoIso(now, window + 1),
+      }),
+    );
+
+    const plan = planArchive(repo, now);
+    expect(plan.archivable.map((a) => a.path)).toEqual(['notes/past-window.md']);
+
+    const outcome = applyArchive(repo, plan, now);
+    expect(outcome.moved).toEqual(['notes/past-window.md']);
+    expect(exists(repo, 'documentation/notes/at-window.md')).toBe(true);
+    expect(exists(repo, 'documentation/_archive/notes/past-window.md')).toBe(true);
+  });
+
+  test('never archives ADRs, fresh deprecated docs, INDEX.md, or already-archived docs', () => {
+    const repo = makeRepo();
+    const staleDate = daysAgoIso(now, window + 10);
+    const freshDate = daysAgoIso(now, 5);
+
+    write(
+      repo,
+      'documentation/decisions/ADR-003-example.md',
+      makeDoc({
+        type: 'adr',
+        status: 'deprecated',
+        review_trigger: '"on release"',
+        created: '2025-01-01',
+        last_updated: staleDate,
+      }),
+    );
+    write(
+      repo,
+      'documentation/plans/fresh-deprecated.md',
+      makeDoc({
+        type: 'plan',
+        status: 'deprecated',
+        review_trigger: '"on release"',
+        created: '2026-01-01',
+        last_updated: freshDate,
+      }),
+    );
+    write(
+      repo,
+      'documentation/_archive/old-archived.md',
+      makeDoc({
+        type: 'analysis',
+        status: 'deprecated',
+        review_trigger: '"on release"',
+        created: '2025-01-01',
+        last_updated: staleDate,
+      }),
+    );
+
+    const plan = planArchive(repo, now);
+    expect(plan.archivable).toEqual([]);
+    expect(plan.skipped).toEqual([]);
+
+    const outcome = applyArchive(repo, plan, now);
+    expect(outcome.moved).toEqual([]);
+    expect(exists(repo, 'documentation/decisions/ADR-003-example.md')).toBe(true);
+    expect(exists(repo, 'documentation/plans/fresh-deprecated.md')).toBe(true);
+    expect(exists(repo, 'documentation/_archive/old-archived.md')).toBe(true);
+  });
+
+  test('skips a doc cited from a text file outside documentation/, ignoring dot-dirs, node_modules, and documentation/', () => {
+    const repo = makeRepo();
+    const staleDate = daysAgoIso(now, window + 5);
+
+    write(
+      repo,
+      'documentation/notes/cited.md',
+      makeDoc({
+        type: 'analysis',
+        status: 'deprecated',
+        review_trigger: '"on release"',
+        created: '2026-01-01',
+        last_updated: staleDate,
+      }),
+    );
+    write(
+      repo,
+      'documentation/notes/uncited.md',
+      makeDoc({
+        type: 'analysis',
+        status: 'deprecated',
+        review_trigger: '"on release"',
+        created: '2026-01-01',
+        last_updated: staleDate,
+      }),
+    );
+
+    // Cited in src/ -> must skip notes/cited.md
+    write(repo, 'src/runner.ts', '// see documentation/notes/cited.md\n');
+    // Cited only inside dot-dir, node_modules, and documentation/ -> must NOT skip notes/uncited.md
+    write(repo, '.blackhole/state.json', '{"doc":"documentation/notes/uncited.md"}\n');
+    write(repo, 'node_modules/pkg/index.js', '// documentation/notes/uncited.md\n');
+    write(repo, 'documentation/notes/other.md', 'See documentation/notes/uncited.md\n');
+
+    const plan = planArchive(repo, now);
+    expect(plan.archivable.map((a) => a.path)).toEqual(['notes/uncited.md']);
+    expect(plan.skipped).toHaveLength(1);
+    expect(plan.skipped[0].path).toBe('notes/cited.md');
+    expect(plan.skipped[0].reason).toContain('src/runner.ts');
+  });
+
+  test('skips a doc when the archive destination already exists', () => {
+    const repo = makeRepo();
+    const staleDate = daysAgoIso(now, window + 5);
+
+    write(
+      repo,
+      'documentation/notes/dup.md',
+      makeDoc({
+        type: 'analysis',
+        status: 'deprecated',
+        review_trigger: '"on release"',
+        created: '2026-01-01',
+        last_updated: staleDate,
+      }),
+    );
+    write(
+      repo,
+      'documentation/_archive/notes/dup.md',
+      makeDoc({
+        type: 'analysis',
+        status: 'archived',
+        review_trigger: '"on release"',
+        created: '2026-01-01',
+        last_updated: '2026-06-01',
+      }),
+    );
+
+    const plan = planArchive(repo, now);
+    expect(plan.archivable).toEqual([]);
+    expect(plan.skipped).toHaveLength(1);
+    expect(plan.skipped[0].path).toBe('notes/dup.md');
+    expect(plan.skipped[0].reason).toContain('destination');
+  });
+
+  test('rewrites supersedes: and related: pointing at moved docs, leaving decisions/** untouched', () => {
+    const repo = makeRepo();
+    const staleDate = daysAgoIso(now, window + 5);
+
+    write(
+      repo,
+      'documentation/plans/old-plan.md',
+      makeDoc({
+        type: 'plan',
+        status: 'deprecated',
+        review_trigger: '"on release"',
+        created: '2026-01-01',
+        last_updated: staleDate,
+      }),
+    );
+    write(
+      repo,
+      'documentation/plans/new-plan.md',
+      makeDoc({
+        type: 'plan',
+        status: 'current',
+        supersedes: 'documentation/plans/old-plan.md',
+        related: '[plans/old-plan.md, documentation/reference/keep.md]',
+        review_trigger: '"on release"',
+        created: '2026-06-01',
+        last_updated: '2026-06-01',
+      }),
+    );
+    const adrContent = makeDoc({
+      type: 'adr',
+      status: 'accepted',
+      supersedes: 'documentation/plans/old-plan.md',
+      review_trigger: '"on release"',
+      created: '2026-06-01',
+      last_updated: '2026-06-01',
+    });
+    write(repo, 'documentation/decisions/ADR-010-test.md', adrContent);
+
+    const plan = planArchive(repo, now);
+    applyArchive(repo, plan, now);
+
+    const newPlan = readFile(repo, 'documentation/plans/new-plan.md');
+    expect(newPlan).toContain('supersedes: documentation/_archive/plans/old-plan.md');
+    expect(newPlan).toContain('related: [_archive/plans/old-plan.md, documentation/reference/keep.md]');
+    // ADRs under decisions/** are never touched
+    expect(readFile(repo, 'documentation/decisions/ADR-010-test.md')).toBe(adrContent);
+  });
+
+  test('leaves foreign root INDEX.md byte-identical and returns non-empty index_deltas', () => {
+    const repo = makeRepo();
+    const staleDate = daysAgoIso(now, window + 5);
+
+    write(
+      repo,
+      'documentation/notes/stale.md',
+      makeDoc({
+        type: 'analysis',
+        status: 'deprecated',
+        review_trigger: '"on release"',
+        created: '2026-01-01',
+        last_updated: staleDate,
+      }),
+    );
+    const foreignIndex = '# Custom Docs\n\n| File | Title |\n|---|---|\n| [stale](notes/stale.md) | Stale |\n';
+    write(repo, 'documentation/INDEX.md', foreignIndex);
+
+    const plan = planArchive(repo, now);
+    const outcome = applyArchive(repo, plan, now);
+
+    expect(outcome.moved).toEqual(['notes/stale.md']);
+    expect(outcome.index_regenerated).toBe(false);
+    expect(outcome.index_deltas.length).toBeGreaterThan(0);
+    expect(JSON.stringify(outcome.index_deltas)).toContain('notes/stale.md');
+    expect(readFile(repo, 'documentation/INDEX.md')).toBe(foreignIndex);
+  });
+
+  test('dry run (planArchive) leaves the fixture tree byte-identical', () => {
+    const repo = makeRepo();
+    const staleDate = daysAgoIso(now, window + 5);
+    const docContent = makeDoc({
+      type: 'analysis',
+      status: 'deprecated',
+      review_trigger: '"on release"',
+      created: '2026-01-01',
+      last_updated: staleDate,
+    });
+    write(repo, 'documentation/notes/stale.md', docContent);
+    const indexContent = renderRootIndexFile(null, path.join(repo, 'documentation'));
+    write(repo, 'documentation/INDEX.md', indexContent);
+
+    const plan = planArchive(repo, now);
+    expect(plan.archivable).toHaveLength(1);
+    expect(exists(repo, 'documentation/notes/stale.md')).toBe(true);
+    expect(exists(repo, 'documentation/_archive/notes/stale.md')).toBe(false);
+    expect(readFile(repo, 'documentation/notes/stale.md')).toBe(docContent);
+    expect(readFile(repo, 'documentation/INDEX.md')).toBe(indexContent);
+  });
+});

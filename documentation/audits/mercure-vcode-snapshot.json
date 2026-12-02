@@ -1,7 +1,7 @@
 {
-  "synced_at": "2026-10-28T09:59:35.315Z",
-  "mercure_version": "9.16.1",
-  "mercure_commit": null,
+  "synced_at": "2026-12-01T12:45:27.114Z",
+  "mercure_version": "9.18.0",
+  "mercure_commit": "a0c9a2fc4048b281b12537e7c38cde40b5f3b2dc",
   "source_files": [
     "mercure-plugin/rules/references/v-codes-ada.md",
     "mercure-plugin/rules/references/v-codes-architecture.md",
@@ -148,6 +148,10 @@
     "V-GIT-02": {
       "severity": "MEDIUM",
       "description": "Failed to return to base branch after merge"
+    },
+    "V-STACK-01": {
+      "severity": "HIGH",
+      "description": "Merge onto a consumed stack base: a PR merged into a base branch that was already merged or deleted, so the change never reaches the default branch"
     },
     "V-FIX-01": {
       "severity": "HIGH",
@@ -407,7 +411,7 @@
     },
     "V-TEST-08": {
       "severity": "MEDIUM",
-      "description": "Testing pyramid imbalance (>50% E2E, <50% unit)"
+      "description": "E2E-dominated suite (more than 50% of new tests are E2E, meaning they drive a browser, the full running system or an LLM eval run)"
     },
     "V-TEST-09": {
       "severity": "HIGH",

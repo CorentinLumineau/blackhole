@@ -6,6 +6,7 @@ import {
   EXPECTED_BC_AGENTS,
   checkCursorAgents,
   checkGeminiSymlinks,
+  checkGitEnv,
   checkPrSizing,
   checkVersionBump,
   checkPluginVersionDrift,
@@ -435,5 +436,57 @@ describe('checkStateKind', () => {
     expect(checkStateKind(local, config)).toEqual({ id: 'state-kind', severity: 'WARN', ok: true, detail: 'local' });
     const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-state-nogit-'));
     expect(checkStateKind(bare, config)).toBeNull();
+  });
+});
+
+describe('checkGitEnv (D-GITENV-01)', () => {
+  const makeRepo = (): string => {
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-gitenv-')));
+    runGit(dir, ['init', '--quiet']);
+    return dir;
+  };
+  const baseEnv = (extra: Record<string, string> = {}): NodeJS.ProcessEnv => {
+    const env: NodeJS.ProcessEnv = { ...process.env };
+    for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE']) delete env[k];
+    return { ...env, ...extra };
+  };
+
+  test('a GIT_DIR naming another repo is a BLOCK failure that fails the run', () => {
+    const a = makeRepo();
+    const b = makeRepo();
+    const row = checkGitEnv(a, baseEnv({ GIT_DIR: path.join(b, '.git') }));
+    expect(row?.id).toBe('D-GITENV-01');
+    expect(row?.severity).toBe('BLOCK');
+    expect(row?.ok).toBe(false);
+    expect(row?.detail).toContain('GIT_DIR');
+    expect(row?.detail).toContain(path.join(b, '.git'));
+    expect(row?.detail).toContain('unset GIT_DIR');
+    expect(exitCodeFromChecks([row as DoctorCheck])).toBe(1);
+  });
+
+  test('a clean environment adds no row; an agreeing variable passes', () => {
+    const a = makeRepo();
+    expect(checkGitEnv(a, baseEnv())).toBeNull();
+    expect(checkGitEnv(a, baseEnv({ GIT_DIR: path.join(a, '.git') }))?.ok).toBe(true);
+  });
+
+  test('runDoctorChecks reports it first, and only when the variable is set', () => {
+    const a = makeRepo();
+    const b = makeRepo();
+    const saved = { dir: process.env.GIT_DIR, skip: process.env.DOCTOR_SKIP_VERIFY };
+    try {
+      process.env.DOCTOR_SKIP_VERIFY = '1';
+      process.env.GIT_DIR = path.join(b, '.git');
+      const tainted = runDoctorChecks(a);
+      expect(tainted[0].id).toBe('D-GITENV-01');
+      expect(tainted[0].ok).toBe(false);
+      delete process.env.GIT_DIR;
+      expect(runDoctorChecks(a).map((c) => c.id)).not.toContain('D-GITENV-01');
+    } finally {
+      if (saved.dir === undefined) delete process.env.GIT_DIR;
+      else process.env.GIT_DIR = saved.dir;
+      if (saved.skip === undefined) delete process.env.DOCTOR_SKIP_VERIFY;
+      else process.env.DOCTOR_SKIP_VERIFY = saved.skip;
+    }
   });
 });

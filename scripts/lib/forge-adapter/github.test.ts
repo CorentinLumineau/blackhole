@@ -232,6 +232,16 @@ describe('GitHubForgeAdapter (REST)', () => {
     expect(calls[0]).toEqual({ method: 'PATCH', endpoint: 'repos/owner/repo/issues/3', body: { body: 'new' } });
   });
 
+  test('issueClose patches state=closed and maps duplicate to not_planned', async () => {
+    mockApi(() => ({ stdout: issueRow(3, { state: 'closed' }) }));
+    await adapter.issueClose(3, 'completed');
+    await adapter.issueClose(4, 'duplicate');
+    expect(calls).toEqual([
+      { method: 'PATCH', endpoint: 'repos/owner/repo/issues/3', body: { state: 'closed', state_reason: 'completed' } },
+      { method: 'PATCH', endpoint: 'repos/owner/repo/issues/4', body: { state: 'closed', state_reason: 'not_planned' } },
+    ]);
+  });
+
   test('issueComment and prComment both post to the issue comments endpoint', async () => {
     mockApi(() => ({ stdout: { id: 1 } }));
     await adapter.issueComment(3, 'hi');
@@ -424,7 +434,7 @@ describe('GitHubForgeAdapter (REST)', () => {
     const fresh = new Date(Date.now() - 3_600_000).toISOString();
 
     test('claim posts the label then the assignee and returns CLAIMED', async () => {
-      mockApi(() => ({ stdout: issueRow(7, { labels: [], assignees: [], updated_at: fresh }) }));
+      mockApi((_m, endpoint) => (endpoint.includes('/pulls') ? { stdout: [] } : { stdout: issueRow(7, { labels: [], assignees: [], updated_at: fresh }) }));
       expect(await adapter.claim(7, 'acct-a', 'me')).toEqual({ verdict: 'CLAIMED' });
       const writes = calls.filter((c) => c.method !== 'GET').map((c) => `${c.method} ${c.endpoint}`);
       expect(writes).toEqual(['POST repos/owner/repo/issues/7/labels', 'POST repos/owner/repo/issues/7/assignees']);

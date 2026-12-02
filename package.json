@@ -1,6 +1,6 @@
 {
   "name": "blackhole",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "description": "Agent-agnostic backlog campaign orchestrator to empty the forge backlog.",
   "scripts": {
     "build": "bun run scripts/build.ts",
@@ -15,6 +15,7 @@
     "release-policy": "bun run scripts/release-policy.ts",
     "status": "bun run scripts/campaign-status.ts",
     "forge-sync": "bun run scripts/forge-sync.ts",
+    "backlog-hygiene": "bun run scripts/backlog-hygiene.ts",
     "record": "bun run scripts/campaign-record.ts",
     "usage": "bun run scripts/usage.ts",
     "claim": "bun run scripts/claim.ts",

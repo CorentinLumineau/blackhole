@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { Manifest } from './carry-staged-artifacts.ts';
-import { checkRouteArtifacts, collectDocCarry, dispatchGaps, latestRoute, promisedRoutes } from './route-artifacts.ts';
+import { checkRouteArtifacts, collectDocCarry, dispatchGaps, dispatchVerdict, latestRoute, promisedRoutes } from './route-artifacts.ts';
 
 const entry = (route: string, target: string, kind = 'new_file') => ({
   route, sub_mode: null, produced_by: 'planner', declared_at: '2026-11-18T00:00:00Z',
@@ -64,5 +64,125 @@ describe('collectDocCarry', () => {
   });
   test('null manifest is zero', () => {
     expect(collectDocCarry(null, () => true)).toEqual({ staged: 0, carried: 0 });
+  });
+});
+
+describe('dispatchVerdict', () => {
+  const base = {
+    manifest: null,
+    docsGovernance: false,
+    investigatorNotes: {},
+    approvals: [],
+  };
+
+  test('refuses when no route is recorded', () => {
+    expect(dispatchVerdict({ ...base, route: null })).toEqual({ ok: false, reasons: ['no route recorded'] });
+  });
+
+  test('refuses needs_clarification with park reason', () => {
+    expect(dispatchVerdict({ ...base, route: { needs_clarification: true } })).toEqual({
+      ok: false,
+      reasons: ['needs_clarification: park'],
+    });
+  });
+
+  test('refuses needs_split with park reason', () => {
+    expect(dispatchVerdict({ ...base, route: { needs_split: true } })).toEqual({
+      ok: false,
+      reasons: ['needs_split: park'],
+    });
+  });
+
+  test.each([
+    ['needs_research', 'needs_research: investigator output missing'],
+    ['needs_investigation', 'needs_investigation: investigator output missing'],
+    ['needs_analysis', 'needs_analysis: investigator output missing'],
+  ] as const)('refuses %s when investigator output is missing (governance off)', (flag, reason) => {
+    expect(dispatchVerdict({ ...base, route: { [flag]: true } })).toEqual({ ok: false, reasons: [reason] });
+  });
+
+  test('allows investigator flags when notes are present (governance off)', () => {
+    expect(
+      dispatchVerdict({
+        ...base,
+        route: { needs_research: true, needs_investigation: true, needs_analysis: true },
+        investigatorNotes: { research: true, investigation: true, analysis: true },
+      }),
+    ).toEqual({ ok: true, reasons: [] });
+  });
+
+  test('allows a plain issue (governance off without manifest, and governance on with plan staged)', () => {
+    expect(dispatchVerdict({ ...base, route: { needs_clarification: false, needs_split: false } })).toEqual({
+      ok: true,
+      reasons: [],
+    });
+    expect(
+      dispatchVerdict({
+        ...base,
+        docsGovernance: true,
+        route: { needs_clarification: false, needs_split: false },
+        manifest: manifest(entry('plan', 'documentation/plans/p.md')),
+      }),
+    ).toEqual({ ok: true, reasons: [] });
+  });
+
+  test('refuses needs_design / needs_brainstorm without a matching (issue, body_hash) approval', () => {
+    expect(
+      dispatchVerdict({
+        ...base,
+        issue: 9,
+        route: { needs_design: true, body_hash: 'h1' },
+      }),
+    ).toEqual({
+      ok: false,
+      reasons: ['needs_design: no owner concept approval for this issue and body hash'],
+    });
+    expect(
+      dispatchVerdict({
+        ...base,
+        issue: 9,
+        route: { needs_brainstorm: true, body_hash: 'h1' },
+        approvals: [{ issue: 9, body_hash: 'h-other' }],
+      }),
+    ).toEqual({
+      ok: false,
+      reasons: ['needs_brainstorm: no owner concept approval for this issue and body hash'],
+    });
+    expect(
+      dispatchVerdict({
+        ...base,
+        issue: 9,
+        route: { needs_design: true },
+        approvals: [{ issue: 9, body_hash: 'h1' }],
+      }),
+    ).toEqual({
+      ok: false,
+      reasons: ['needs_design: no owner concept approval for this issue and body hash'],
+    });
+  });
+
+  test('refuses malformed approval rows even if passed directly', () => {
+    expect(
+      dispatchVerdict({
+        ...base,
+        issue: 9,
+        route: { needs_design: true, body_hash: 'h1' },
+        approvals: [{ issue: 9, body_hash: '' }],
+      }),
+    ).toEqual({
+      ok: false,
+      reasons: ['needs_design: no owner concept approval for this issue and body hash'],
+    });
+  });
+
+  test('one matching (issue, body_hash) approval covers both needs_design and needs_brainstorm', () => {
+    expect(
+      dispatchVerdict({
+        ...base,
+        issue: 9,
+        route: { needs_design: true, needs_brainstorm: true, body_hash: 'h1' },
+        approvals: [{ issue: 9, body_hash: 'h1' }],
+      }),
+    ).toEqual({ ok: true, reasons: [] });
   });
 });
