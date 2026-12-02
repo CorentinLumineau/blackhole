@@ -131,8 +131,10 @@ D5 narrowing as Step 0.5 above).
 
 1. `gh pr view <n> --json headRefOid` equals local HEAD
 2. CI-wait (on `ci_wait: pr-events`, wait for the PR's CI event instead, per
-   `project-thread-mode.md` § CI wait): a detached background poll, never a foreground agent sleep. `gh pr
-   checks <n>` must reach green (except checks matching `merge_ready.ignored_checks`, none by default), but
+   `project-thread-mode.md` § CI wait): a detached background poll, never a foreground agent sleep. With
+   `decisions.owner_gate.gate_workflow` set, `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/pr-readiness.ts --json <n>` must reach an empty
+   `blocking_reasons` (a Vercel preview failure never gates); without it, `gh pr checks <n>` must reach green
+   (except checks matching `merge_ready.ignored_checks`, none by default), but
    the orchestrator does not block the turn on it synchronously
    (`V-PARETO-01` — no LLM turn sleeping >10 min in a foreground poll loop).
    Spawn the check as a background-executed command per harness — Bash
@@ -144,12 +146,12 @@ D5 narrowing as Step 0.5 above).
    instead of ending the turn and chat-polling. Poll interval/cap are
    specified in `merge-gate.md` § 0 (this section owns only the mechanics
    below, not the contract numbers).
-   1. **`cancelled` conclusion with no real error**: if `gh pr checks <n>`
+   1. **`cancelled` conclusion with no real error**: if `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/pr-readiness.ts --json <n>`
       (or `get_failing_step_logs`/`gh run view --log-failed`) shows a run
       concluding `cancelled` with no corresponding failing-step error, run
       `gh run rerun <run-id>` once (`&&`-chained per this file's existing gh
       convention) and resume the poll.
-   2. **"Base branch was modified"**: if `gh pr checks <n>` /
+   2. **"Base branch was modified"**: if `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/pr-readiness.ts --json <n>` /
       `mergeStateStatus` reports the PR's base was modified mid-watch,
       re-fetch `target_branch` and retry the check once.
    3. **2-retry cap**: if either rule's single retry does not resolve to a
