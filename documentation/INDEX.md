@@ -262,6 +262,7 @@
 | reviews/review-chore-release-replace-stale-haiku-wording-with-sonnet-in-release-cadence-yml-168.md | Review artifact for issue #1686 (LGTM) | review | current | on file change |
 | reviews/review-ci-harden-the-self-hosted-pipeline-no-job-timeout-on-a-single-runner-plus-two-me.md | Review artifact for issue #988 (LGTM) | review | current | on file change |
 | reviews/review-ci-setup-bun-pins-1-3-14-but-the-self-hosted-runner-has-1-4-2-every-self-hosted.md | Review artifact for issue #986 (LGTM) | review | current | on file change |
+| reviews/review-ci-verify-run-verify-matrix-on-ubuntu-macos-and-windows-1756.md | Review artifact for issue #1756 (LGTM) | review | current | on file change |
 | reviews/review-discovery-10-non-review-docs-have-no-summary-frontmatter-empty-cells-in-the-gene.md | Review artifact for issue #1003 (LGTM) | review | current | on file change |
 | reviews/review-discovery-3-audit-docs-lack-last-updated-lifecycle-frontmatter-v-doc-gov-02.md | Review artifact for issue #1008 (LGTM) | review | current | on file change |
 | reviews/review-discovery-bash-pretooluse-guards-miss-every-path-qualified-invocation-usr-bin-gi.md | Review artifact for issue #774 (LGTM) | review | current | on file change |
