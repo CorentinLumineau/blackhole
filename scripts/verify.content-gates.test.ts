@@ -184,9 +184,18 @@ describe('resolveContentGateTargets', () => {
     const liveFiles = fs
       .readdirSync(path.join(import.meta.dirname, 'checks'))
       .filter((f) => f.endsWith('.check.ts'))
-      .map((f) => path.join('scripts/checks', f))
+      .map((f) => path.posix.join('scripts/checks', f))
       .sort();
     expect(resolveContentGateTargets('scripts/checks/*.check.ts')).toEqual(liveFiles);
+  });
+
+  test('returns forward-slash paths on every OS (no backslash separators)', () => {
+    const targets = resolveContentGateTargets('scripts/checks/*.check.ts');
+    expect(targets.length).toBeGreaterThan(0);
+    for (const t of targets) {
+      expect(t).not.toContain('\\');
+      expect(t.startsWith('scripts/checks/')).toBe(true);
+    }
   });
 });
 
