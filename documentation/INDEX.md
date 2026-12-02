@@ -292,6 +292,7 @@
 | reviews/review-feat-docs-generate-documentation-index-md-from-frontmatter-adr-031-phase-1.md | Review artifact for issue #811 (LGTM) | review | current | on file change |
 | reviews/review-feat-docs-own-the-doc-status-vocabulary-and-plan-closure-in-carry-1404.md | Review artifact for issue #1404 (LGTM) | review | current | on file change |
 | reviews/review-feat-findings-ledger-deferred-finding-reconciliation-on-target-closure.md | Review artifact for issue #809 (LGTM, 0 deferred WARN) | review | current | on file change |
+| reviews/review-feat-migrate-ledger-schema-support-ledger-path-for-consumer-ledgers-1746.md | Review artifact for issue #1746 (LGTM) | review | current | on file change |
 | reviews/review-feat-planner-plan-quality-gate-cli-invoked-at-plan-time.md | Review artifact for issue #716 (LGTM) | review | current | on file change |
 | reviews/review-feat-release-declare-the-version-bump-model-per-repo-with-release-version-bump-a.md | Review artifact for issue #1628 (CHANGES REQUESTED) | review | current | on file change |
 | reviews/review-feat-release-retire-v-plugin-01-the-immediate-cut-class-replaces-the-per-pr-hook.md | Review artifact for issue #1628 (LGTM) | review | current | on file change |
