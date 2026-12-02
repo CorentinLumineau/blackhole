@@ -53,3 +53,6 @@ No `src/**` path is touched, so no dist tree regenerates. No owner-gated path: `
 - Retry sleeps are injected, so tests add no wall-clock time.
 - Risk: `--atomic` needs server support (GitHub supports it). If the atomic push is rejected the whole push fails and nothing is half-applied, which is the intended outcome; the resume path then still has nothing to resume (no orphan commit was pushed).
 - Pareto: Gain 8, Effort 3, Priority 64 (>= 30).
+
+## Scope Amendments
+- 2026-12-02 — widen — `scripts/release-cadence-recovery.test.ts` — the cutRelease recovery cases live in a new test file next to the planned `scripts/release-cadence.test.ts`, which stays untouched.

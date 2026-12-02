@@ -90,7 +90,7 @@ export type ReleaseCadenceDeps = {
   notesExist: (tag: string) => boolean;
   bumpVersionAndBuild: (version: string) => void;
   validateRelease: (tag: string) => void;
-  tagRelease: (tag: string) => void;
+  tagRelease: (tag: string, rev?: string) => void;
   pushRelease: (tag: string) => void;
   tryAiNotes: (tag: string, prs: MergedPr[]) => { notes: string | null; attempt: AiNotesAttempt };
   configureGitIdentity: () => void;
@@ -387,7 +387,7 @@ export function createDefaultReleaseCadenceDeps(repoRoot = root): ReleaseCadence
     notesExist: (tag) => fs.existsSync(notesPath(repoRoot, tag)),
     bumpVersionAndBuild: (version) => bumpPackageVersionAndBuild(repoRoot, version),
     validateRelease: (tag) => validateRelease(repoRoot, tag, { allowDirty: true, deps: releaseDeps }),
-    tagRelease: (tag) => tagRelease(repoRoot, tag, releaseDeps),
+    tagRelease: (tag, rev) => tagRelease(repoRoot, tag, releaseDeps, rev),
     pushRelease: (tag) => pushRelease(repoRoot, tag, releaseDeps),
     tryAiNotes: (tag, prs) =>
       tryAiNotesFromSpawn({
@@ -562,11 +562,11 @@ export async function prepareCadenceRelease(
   return tag;
 }
 
-function tagAndPush(tag: string, deps: ReleaseCadenceDeps): void {
+function tagAndPush(tag: string, deps: ReleaseCadenceDeps, rev?: string): void {
   deps.validateRelease(tag);
 
   try {
-    deps.tagRelease(tag);
+    deps.tagRelease(tag, rev);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     deps.error(`Failed to create tag ${tag}: ${message}`);
@@ -657,8 +657,10 @@ export async function cutRelease(args: CliArgs, deps: ReleaseCadenceDeps): Promi
 
   const target = second.prs.length > 0 ? resolveTargetRelease(second) : null;
   let tag: string | null;
+  let tagRev: string | undefined;
   if (target && isAlreadyPreparedCadenceRelease(target.tag, target.version, second.latestTag, deps)) {
     tag = target.tag;
+    tagRev = deps.pendingCommits(second.latestTag).find((c) => c.subject === releasePrepareSubject(target.tag))?.sha;
     deps.log(
       `Resuming already-prepared release ${target.tag} (notes and package.json ${target.version} already on main) — skipping prepare and commit.`,
     );
@@ -676,7 +678,7 @@ export async function cutRelease(args: CliArgs, deps: ReleaseCadenceDeps): Promi
     }
   }
 
-  tagAndPush(tag, deps);
+  tagAndPush(tag, deps, tagRev);
 
   deps.log('');
   deps.log(`✓ Release ${tag} cut — existing release.yml will publish the GitHub Release`);

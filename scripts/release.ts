@@ -201,12 +201,13 @@ export function bumpVersionAndBuild(repoRoot: string, version: string, deps?: Re
   (deps?.build ?? build)();
 }
 
-export function tagRelease(repoRoot: string, tag: string, deps?: ReleaseDeps): void {
+/** Annotated tag on `rev` (default HEAD); a resume passes the prepare commit so later commits on main stay outside the release. */
+export function tagRelease(repoRoot: string, tag: string, deps?: ReleaseDeps, rev?: string): void {
   validateRelease(repoRoot, tag, { deps });
   const git = createGit(repoRoot, deps);
   const message = `Release ${tag}`;
-  git(`git tag -a ${tag} -m "${message}"`);
-  console.log(`✓ Created annotated tag ${tag} on ${git('git rev-parse --short HEAD')}`);
+  git(`git tag -a ${tag} -m "${message}"${rev ? ` ${rev}` : ''}`);
+  console.log(`✓ Created annotated tag ${tag} on ${git(`git rev-parse --short ${rev ?? 'HEAD'}`)}`);
 }
 
 export function pushRelease(repoRoot: string, tag: string, deps?: ReleaseDeps): void {

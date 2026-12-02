@@ -47,6 +47,7 @@ function makeDeps(opts: {
   const gitCalls: string[] = [];
   const validated: string[] = [];
   const tagged: string[] = [];
+  const taggedRevs: Array<string | undefined> = [];
   const pushed: string[] = [];
   const builtVersions: string[] = [];
   const writtenNotes: string[] = [];
@@ -85,8 +86,9 @@ function makeDeps(opts: {
     validateRelease: (tag) => {
       validated.push(tag);
     },
-    tagRelease: (tag) => {
+    tagRelease: (tag, rev) => {
       tagged.push(tag);
+      taggedRevs.push(rev);
       localTags.add(tag);
     },
     pushRelease: (tag) => {
@@ -96,7 +98,7 @@ function makeDeps(opts: {
     configureGitIdentity: () => undefined,
   };
 
-  return { deps, gitCalls, validated, tagged, pushed, builtVersions, writtenNotes, logs, errors };
+  return { deps, gitCalls, validated, tagged, taggedRevs, pushed, builtVersions, writtenNotes, logs, errors };
 }
 
 const cutArgs: CliArgs = { prepare: false, cut: true, force: false, json: false };
@@ -131,6 +133,7 @@ describe('cutRelease recovery for untagged prepared cadence releases (#1776)', (
     expect(state.validated).toEqual(['v1.2.0']);
     expect(state.tagged).toEqual(['v1.2.0']);
     expect(state.pushed).toEqual(['v1.2.0']);
+    expect(state.taggedRevs).toEqual([String(1).padStart(40, '0')]);
   });
 
   test('fails closed when notes exist with matching package version but no matching prepare commit exists', async () => {

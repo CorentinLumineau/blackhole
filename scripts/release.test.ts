@@ -395,6 +395,15 @@ describe('tagRelease', () => {
       expect(logSpy).toHaveBeenCalledWith(expect.stringContaining(`Created annotated tag ${TAG}`));
     });
   });
+
+  test('tags the given revision instead of HEAD', () => {
+    const root = seedRepo({ pkgVersion: VERSION, notesContent: LONG_NOTES });
+    const calls: string[] = [];
+    withExitMocked(() => {
+      tagRelease(root, TAG, { execGit: defaultExecGit({ calls }) }, 'abc1234');
+      expect(calls.some((cmd) => cmd.startsWith(`git tag -a ${TAG}`) && cmd.endsWith(' abc1234'))).toBe(true);
+    });
+  });
 });
 
 describe('pushRelease', () => {

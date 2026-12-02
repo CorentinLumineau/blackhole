@@ -114,6 +114,7 @@ export function cadenceEnvAllowsCut(env: NodeJS.ProcessEnv): boolean {
   return env.RELEASE_CADENCE_ENABLED !== 'false';
 }
 
+/** The subject of the cadence prepare commit for `tag`; `orphanReleaseTag` is its inverse. */
 export function releasePrepareSubject(tag: string): string {
   return `chore(release): prepare ${tag} [skip release]`;
 }
