@@ -65,6 +65,88 @@ describe('verify.yml Claude plugin validate step', () => {
   });
 });
 
+// Per-job runner resolution: each job's `runs-on` expression is evaluated for four event fixtures,
+// so removing the trust gate from a single job fails exactly that case.
+const WORKFLOWS = path.join(REPO, '.github', 'workflows');
+const jobRunsOn = (file: string, job: string): string => {
+  const text = fs.readFileSync(path.join(WORKFLOWS, file), 'utf-8');
+  const start = text.indexOf(`\n  ${job}:\n`);
+  expect(start, `${file}:${job}`).toBeGreaterThan(-1);
+  const rest = text.slice(start + 1);
+  const next = rest.slice(1).search(/\n {2}[A-Za-z][\w-]*:\n/);
+  const block = next === -1 ? rest : rest.slice(0, next + 1);
+  const m = block.match(/^ {4}runs-on: (.+)$/m);
+  expect(m, `${file}:${job} runs-on`).not.toBeNull();
+  return m![1];
+};
+
+const resolveRunner = (runsOnLine: string, github: Record<string, unknown>, os = ''): string[] => {
+  const m = runsOnLine.match(/^\$\{\{ fromJSON\((.+)\) \}\}$/);
+  if (!m) return [runsOnLine.replace('${{ matrix.os }}', os)];
+  const format = (tpl: string, a: string) => tpl.replace('{0}', a);
+  const out = new Function('github', 'matrix', 'format', `return ${m[1]};`)(github, { os }, format) as string;
+  const parsed = JSON.parse(out) as string | string[];
+  return Array.isArray(parsed) ? parsed : [parsed];
+};
+
+const repoName = 'o/r';
+const EVENTS: Record<string, Record<string, unknown>> = {
+  push: { event_name: 'push', repository: repoName, event: {} },
+  sameRepoPr: { event_name: 'pull_request', repository: repoName, event: { pull_request: { head: { repo: { full_name: repoName } } } } },
+  forkPr: { event_name: 'pull_request', repository: repoName, event: { pull_request: { head: { repo: { full_name: 'x/r' } } } } },
+  forkPrTarget: { event_name: 'pull_request_target', repository: repoName, event: { pull_request: { head: { repo: { full_name: 'x/r' } } } } },
+};
+const ctx = (name: string) => EVENTS[name];
+const POOL = ['self-hosted', 'mba'];
+
+describe('CI runner trust gate, evaluated per job', () => {
+  test.each([
+    ['pr-lint.yml', 'pr-lint'],
+    ['secret-scan.yml', 'secret-scan'],
+    ['verify.yml', 'claude-plugin-validate'],
+  ])('%s:%s uses the pool on push and same-repo PRs, hosted on forks', (file, job) => {
+    const line = jobRunsOn(file, job);
+    expect(line).toContain(TRUST);
+    expect(resolveRunner(line, ctx('push'))).toEqual(POOL);
+    expect(resolveRunner(line, ctx('sameRepoPr'))).toEqual(POOL);
+    expect(resolveRunner(line, ctx('forkPr'))).toEqual(['ubuntu-latest']);
+    expect(resolveRunner(line, ctx('forkPrTarget'))).toEqual(['ubuntu-latest']);
+  });
+
+  test('verify matrix: only the macOS leg reaches the pool, never on a fork', () => {
+    const line = jobRunsOn('verify.yml', 'verify');
+    for (const name of Object.keys(EVENTS)) {
+      expect(resolveRunner(line, ctx(name), 'ubuntu-latest')).toEqual(['ubuntu-latest']);
+      expect(resolveRunner(line, ctx(name), 'windows-latest')).toEqual(['windows-latest']);
+    }
+    expect(resolveRunner(line, ctx('push'), 'macos-latest')).toEqual(POOL);
+    expect(resolveRunner(line, ctx('sameRepoPr'), 'macos-latest')).toEqual(POOL);
+    expect(resolveRunner(line, ctx('forkPr'), 'macos-latest')).toEqual(['macos-latest']);
+    expect(resolveRunner(line, ctx('forkPrTarget'), 'macos-latest')).toEqual(['macos-latest']);
+  });
+
+  test('the aggregate keeps always() and its needs, and never selects the pool', () => {
+    const yaml = fs.readFileSync(path.join(WORKFLOWS, 'verify.yml'), 'utf-8');
+    const start = yaml.indexOf('\n  protocol-conformance:\n');
+    const rest = yaml.slice(start + 1);
+    const next = rest.slice(1).search(/\n {2}[a-z][\w-]*:\n/);
+    const block = next === -1 ? rest : rest.slice(0, next + 1);
+    expect(block).toContain('needs: [verify, claude-plugin-validate]');
+    expect(block).toContain('always()');
+    expect(block).not.toContain('self-hosted');
+    expect(block).not.toContain('mba');
+  });
+
+  test('hosted-only workflows and jobs never name the pool', () => {
+    for (const f of ['release.yml', 'release-cadence.yml', 'agent-claim.yml']) {
+      const text = fs.readFileSync(path.join(WORKFLOWS, f), 'utf-8');
+      expect(text, f).not.toContain('self-hosted');
+      expect(text, f).not.toContain('mba');
+    }
+    expect(jobRunsOn('verify.yml', 'release-notes-gate')).toBe('ubuntu-latest');
+  });
+});
+
 describe('plugin-validate surface at repo root', () => {
   test('project CLAUDE.md lives under .claude/ not the plugin root', () => {
     expect(fs.existsSync(path.join(REPO, 'CLAUDE.md'))).toBe(false);
