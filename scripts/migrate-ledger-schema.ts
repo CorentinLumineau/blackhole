@@ -1,4 +1,6 @@
+import * as fs from 'fs';
 import * as path from 'path';
+import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
 import type { LedgerFinding } from './lib/promote-review-artifact.ts';
@@ -125,15 +127,56 @@ export function runMigration(livePath: string, archiveDir: string): { before: nu
   return { before, changed };
 }
 
+const USAGE = 'Usage: bun run scripts/migrate-ledger-schema.ts [--ledger <abs path>]';
+
+export function resolveLedgerPaths(argv: string[]): { livePath: string; archiveDir: string } {
+  const flags = parseFlags(argv);
+  const unknown = unknownFlagKeys(flags, ['ledger']);
+  if (unknown.length > 0) {
+    throw new Error(`migrate-ledger-schema: unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}. ${USAGE}`);
+  }
+  const hasPositional = argv.some((arg, i) => !arg.startsWith('--') && !(i > 0 && argv[i - 1] === '--ledger'));
+  if (hasPositional) {
+    throw new Error(`migrate-ledger-schema: unexpected positional argument. ${USAGE}`);
+  }
+  if ('ledger' in flags) {
+    const ledger = flags.ledger;
+    if (typeof ledger !== 'string' || ledger.trim() === '') {
+      throw new Error(`migrate-ledger-schema: --ledger requires an absolute path. ${USAGE}`);
+    }
+    if (!path.isAbsolute(ledger)) {
+      throw new Error(`migrate-ledger-schema: --ledger must be an absolute path, got ${JSON.stringify(ledger)}`);
+    }
+    let stat: fs.Stats;
+    try {
+      stat = fs.statSync(ledger);
+    } catch {
+      throw new Error(`migrate-ledger-schema: ledger file not found: ${ledger}`);
+    }
+    if (!stat.isFile()) {
+      throw new Error(`migrate-ledger-schema: ledger path is not a file: ${ledger}`);
+    }
+    try {
+      fs.accessSync(ledger, fs.constants.R_OK);
+    } catch {
+      throw new Error(`migrate-ledger-schema: ledger file is not readable: ${ledger}`);
+    }
+    return { livePath: ledger, archiveDir: path.join(path.dirname(ledger), 'archive') };
+  }
+  const root = path.resolve(import.meta.dirname, '..');
+  return {
+    livePath: path.join(root, '.blackhole', 'findings-ledger.json'),
+    archiveDir: path.join(root, '.blackhole', 'archive'),
+  };
+}
+
 if (import.meta.main) {
   try {
-    const root = path.resolve(import.meta.dirname, '..');
-    const livePath = path.join(root, '.blackhole', 'findings-ledger.json');
-    const archiveDir = path.join(root, '.blackhole', 'archive');
+    const { livePath, archiveDir } = resolveLedgerPaths(process.argv.slice(2));
     const { before, changed } = runMigration(livePath, archiveDir);
     console.log(`migrate-ledger-schema: ${changed}/${before} rows changed`);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = (error instanceof Error ? error.message : String(error)).split('\n')[0];
     console.error(message);
     process.exit(1);
   }

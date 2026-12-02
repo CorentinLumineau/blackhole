@@ -4,6 +4,7 @@ import { readJsonFile } from './lib/fs.ts';
 import {
   addDecision,
   addScopeEntry,
+  isConceptRejection,
   isIsoDate,
   readDecisions,
   readScopeEntries,
@@ -168,9 +169,6 @@ function readQueueIssues(campaignDir: string): Record<string, QueueIssue> | null
   const queue = readOptionalJson(path.join(campaignDir, 'queue.json')) as { issues?: Record<string, QueueIssue> } | null;
   return queue?.issues ?? null;
 }
-
-const isConceptRejection = (answer: string): boolean =>
-  /^(no|reject(?:ed)?|rework|hold|declin(?:e|ed)|cancel|den(?:y|ied)|abort|stop)\b/i.test(answer.trim());
 
 /**
  * Derives `{ issue, body_hash }` when resolving a parked `concept-approval` decision so
@@ -337,6 +335,8 @@ export function runRecord(
       text: `${decision.question} → ${answer}`,
       ...(decision.blocks.length ? { refs: decision.blocks } : {}),
       ...(conceptApproval ? { concept_approval: conceptApproval } : {}),
+      id: decision.id,
+      answer,
     };
     const decisions = addDecision(readDecisions(flags.campaignDir, true), record);
     writeDecisionsFile(flags.campaignDir, decisions);

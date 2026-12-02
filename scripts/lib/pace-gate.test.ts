@@ -3,10 +3,12 @@ import * as fs from 'fs';
 import * as path from 'path';
 import {
   DEFAULT_PACE_GATE,
+  compartmentBreachDetails,
   compartmentBreaches,
   evaluatePaceGate,
   readBaseline,
   rollBaseline,
+  resolveBaselinePath,
   resolvePaceGateThresholds,
   windowPace,
   type Baseline,
@@ -307,5 +309,104 @@ describe('evaluatePaceGate with compartments', () => {
 
   test('omitting the baseline argument leaves behavior unchanged', () => {
     expect(evaluatePaceGate(wk(43), 3, 6, NOW, t).reasons.join()).not.toContain('compartment');
+  });
+});
+
+describe('wake_at on STOP-NEW', () => {
+  const t = DEFAULT_PACE_GATE;
+  test('a window at stop_pct wakes at that window resets_at; both over wake at the later', () => {
+    const one = evaluatePaceGate(limits([96, 6 * DAY], [10, 2 * HOUR]), 4, 6, NOW, t);
+    expect(one.wake_at).toBe(NOW + DAY);
+    const both = evaluatePaceGate(limits([96, 6 * DAY], [97, 2 * HOUR]), 4, 6, NOW, t);
+    expect(both.wake_at).toBe(NOW + DAY);
+    const fiveOnly = evaluatePaceGate(limits([20, 3.5 * DAY], [95, 4 * HOUR]), 4, 6, NOW, t);
+    expect(fiveOnly.wake_at).toBe(NOW + HOUR);
+  });
+
+  test('every other verdict carries wake_at null', () => {
+    expect(evaluatePaceGate(limits([50, 3.5 * DAY], [30, 2 * HOUR]), 3, 6, NOW, t).wake_at).toBeNull();
+    expect(evaluatePaceGate(limits([20, 3.5 * DAY], [10, 2 * HOUR]), 3, 6, NOW, t).wake_at).toBeNull();
+    expect(evaluatePaceGate(limits([80, 3.5 * DAY], [30, 2 * HOUR]), 3, 6, NOW, t).wake_at).toBeNull();
+    expect(evaluatePaceGate(null, 3, 6, NOW, t).wake_at).toBeNull();
+  });
+
+  test('a spent day compartment wakes at the next day boundary, a spent session at the five-hour reset', () => {
+    const day = compartmentBreachDetails(wk(56), { ...dayBase(40), session: { resets_at: NOW + 4 * HOUR, seven_day_used: 56 } }, NOW);
+    expect(day).toHaveLength(1);
+    expect(day[0].wakeAt).toBe(WEEK_START + 4 * DAY);
+    const session = compartmentBreachDetails(wk(44), dayBase(40), NOW);
+    expect(session).toEqual([{ reason: expect.stringContaining('session'), wakeAt: NOW + 4 * HOUR }]);
+    const v = evaluatePaceGate(wk(44), 3, 6, NOW, t, undefined, { baseline: dayBase(40), reason: null });
+    expect(v.wake_at).toBe(NOW + 4 * HOUR);
+    expect(v.wake_at).toBeGreaterThan(NOW);
+  });
+});
+
+describe('resolveBaselinePath', () => {
+  const cache = '/home/u/.claude/cache/rate-limits.json';
+  const cfg = '/repo/.blackhole/config.json';
+  test('non-Claude hosts keep the baseline beside the config, never under the cache dir', () => {
+    for (const host of ['cursor', 'antigravity', 'grokbot', 'generic'] as const) {
+      expect(resolveBaselinePath(host, {}, cache, cfg)).toBe('/repo/.blackhole/pace-baseline.json');
+    }
+  });
+
+  test('claude and unknown hosts keep it beside the cache', () => {
+    expect(resolveBaselinePath('claude', {}, cache, cfg)).toBe('/home/u/.claude/cache/pace-baseline.json');
+    expect(resolveBaselinePath('unknown', {}, cache, cfg)).toBe('/home/u/.claude/cache/pace-baseline.json');
+  });
+
+  test('an explicit baseline_path wins on every host', () => {
+    const config = { resource_policy: { pace: { baseline_path: '/x/b.json' } } };
+    expect(resolveBaselinePath('antigravity', config, cache, cfg)).toBe('/x/b.json');
+    expect(resolveBaselinePath('claude', config, cache, cfg)).toBe('/x/b.json');
+  });
+});
+
+describe('pace-gate CLI --burn-asap and wake_at', () => {
+  const run = (args: string[]) => {
+    const r = Bun.spawnSync(['bun', 'run', SCRIPT_PATH, ...args], { stdout: 'pipe', stderr: 'pipe', env: { PATH: process.env.PATH ?? '' } });
+    return { code: r.exitCode, out: r.stdout.toString(), err: r.stderr.toString() };
+  };
+  // A cache whose day compartment is spent against a pre-recorded baseline.
+  const setup = (target: number | null) => {
+    const file = cacheFile({ rate_limits: wk(56) });
+    const dir = path.dirname(file);
+    const configFile = path.join(dir, 'config.json');
+    fs.writeFileSync(configFile, JSON.stringify({ usage_budget: { weekly: { target_at_reset: target } } }));
+    fs.writeFileSync(path.join(dir, 'pace-baseline.json'), JSON.stringify({ ...dayBase(40), session: { resets_at: NOW + 4 * HOUR, seven_day_used: 56 } }));
+    const args = ['--host', 'claude', '--current', '3', '--max', '6', '--cache', file, '--config', configFile, '--now', String(NOW)];
+    return { dir, args };
+  };
+
+  test('without the flag a spent day compartment stops, with a numeric wake_at past now', () => {
+    const out = JSON.parse(run(setup(null).args).out);
+    expect(out.verdict).toBe('STOP-NEW');
+    expect(out.wake_at).toBe(WEEK_START + 4 * DAY);
+    expect(out.wake_at).toBeGreaterThan(NOW);
+  });
+
+  test('--burn-asap with a null target skips compartments and writes no baseline', () => {
+    const { dir, args } = setup(null);
+    fs.rmSync(path.join(dir, 'pace-baseline.json'));
+    const out = JSON.parse(run([...args, '--burn-asap']).out);
+    expect(out.verdict).not.toBe('STOP-NEW');
+    expect(out.wake_at).toBeNull();
+    expect(out.reasons.join()).toContain('compartments skipped');
+    expect(fs.existsSync(path.join(dir, 'pace-baseline.json'))).toBe(false);
+  });
+
+  test('--burn-asap with a numeric target still enforces compartments', () => {
+    const { args } = setup(80);
+    expect(JSON.parse(run([...args, '--burn-asap']).out).verdict).toBe('STOP-NEW');
+  });
+
+  test('--burn-asap still stops at the window stop_pct', () => {
+    const { dir, args } = setup(null);
+    fs.writeFileSync(args[args.indexOf('--cache') + 1], JSON.stringify({ rate_limits: limits([96, 6 * DAY], [10, HOUR]) }));
+    const t = new Date(NOW * 1000);
+    fs.utimesSync(args[args.indexOf('--cache') + 1], t, t);
+    const out = JSON.parse(run([...args, '--burn-asap']).out);
+    expect(out).toMatchObject({ verdict: 'STOP-NEW', wake_at: NOW + DAY });
   });
 });

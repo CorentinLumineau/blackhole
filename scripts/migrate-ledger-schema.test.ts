@@ -190,3 +190,90 @@ describe('legacy status migration (issue 1734)', () => {
     }
   });
 });
+
+describe('migrate-ledger-schema CLI (--ledger flag)', () => {
+  const scriptPath = path.resolve(import.meta.dir, 'migrate-ledger-schema.ts');
+  const repoLedgerPath = path.resolve(import.meta.dir, '..', '.blackhole', 'findings-ledger.json');
+
+  const runCli = (args: string[]) =>
+    Bun.spawnSync(['bun', 'run', scriptPath, ...args], {
+      cwd: path.resolve(import.meta.dir, '..'),
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
+
+  test('--ledger <tmp consumer ledger> rewrites legacy statuses and leaves plugin ledger untouched', () => {
+    const dir = makeTempDir('migrate-ledger-cli-');
+    try {
+      const target = path.join(dir, 'findings-ledger.json');
+      fs.writeFileSync(
+        target,
+        JSON.stringify({
+          findings: [
+            { id: 'F-1', issue_ref: 1, pr_ref: null, status: 'archived' },
+            { id: 'F-2', issue_ref: 2, pr_ref: null, status: 'fixed' },
+          ],
+        }),
+      );
+      const repoSnapshot = fs.existsSync(repoLedgerPath) ? fs.readFileSync(repoLedgerPath, 'utf-8') : null;
+
+      const res = runCli(['--ledger', target]);
+      expect(res.exitCode).toBe(0);
+      expect(res.stdout.toString()).toContain('2/2 rows changed');
+
+      const updated = JSON.parse(fs.readFileSync(target, 'utf-8'));
+      expect(updated.findings.map((f: { status: string }) => f.status)).toEqual(['resolved', 'fixed-in-pr']);
+      expect(fs.readdirSync(path.join(dir, 'archive'))).toHaveLength(1);
+      if (repoSnapshot !== null) {
+        expect(fs.readFileSync(repoLedgerPath, 'utf-8')).toBe(repoSnapshot);
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('missing, unreadable, relative, or malformed --ledger exits non-zero with one line', () => {
+    const dir = makeTempDir('migrate-ledger-cli-err-');
+    try {
+      const missing = path.join(dir, 'absent.json');
+      const rMissing = runCli(['--ledger', missing]);
+      expect(rMissing.exitCode).not.toBe(0);
+      expect(rMissing.stderr.toString().trim().split('\n')).toHaveLength(1);
+
+      const unreadable = path.join(dir, 'unreadable.json');
+      fs.writeFileSync(unreadable, JSON.stringify({ findings: [] }));
+      fs.chmodSync(unreadable, 0o000);
+      try {
+        // root bypasses file mode bits, so there the file stays readable and the case does not apply
+        let modeEnforced = true;
+        try {
+          fs.accessSync(unreadable, fs.constants.R_OK);
+          modeEnforced = false;
+        } catch {
+          modeEnforced = true;
+        }
+        if (modeEnforced) {
+          const rUnreadable = runCli(['--ledger', unreadable]);
+          expect(rUnreadable.exitCode).not.toBe(0);
+          expect(rUnreadable.stderr.toString().trim().split('\n')).toHaveLength(1);
+        }
+      } finally {
+        fs.chmodSync(unreadable, 0o644);
+      }
+
+      const rRelative = runCli(['--ledger', 'relative/findings-ledger.json']);
+      expect(rRelative.exitCode).not.toBe(0);
+      expect(rRelative.stderr.toString().trim().split('\n')).toHaveLength(1);
+
+      const rMissingVal = runCli(['--ledger']);
+      expect(rMissingVal.exitCode).not.toBe(0);
+      expect(rMissingVal.stderr.toString().trim().split('\n')).toHaveLength(1);
+
+      const rUnknown = runCli(['--bogus']);
+      expect(rUnknown.exitCode).not.toBe(0);
+      expect(rUnknown.stderr.toString().trim().split('\n')).toHaveLength(1);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

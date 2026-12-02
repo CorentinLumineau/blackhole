@@ -7,7 +7,6 @@ import {
   createGhRunner,
   diagnoseCi,
   isolateStepLog,
-  isVercelPreviewCheck,
   listFailingJobs,
   passesContextCheck,
   pickFailedStep,
@@ -29,10 +28,13 @@ function readLogFixture(name: string): string {
   return fs.readFileSync(path.join(fixturesDir, name), 'utf-8');
 }
 
-describe('isVercelPreviewCheck', () => {
-  test('matches Vercel preview checks', () => {
-    expect(isVercelPreviewCheck('Vercel Preview')).toBe(true);
-    expect(isVercelPreviewCheck('test')).toBe(false);
+describe('listFailingJobs ignored checks', () => {
+  const job = (name: string): GhJob => ({ id: 1, name, conclusion: 'failure', run_id: 1 });
+  test('ignores nothing by default, so a failing Vercel job is diagnosed', () => {
+    expect(listFailingJobs([job('Vercel Preview')]).map((j) => j.name)).toEqual(['Vercel Preview']);
+  });
+  test('skips jobs matching the configured patterns', () => {
+    expect(listFailingJobs([job('Vercel Preview'), job('test')], ['^vercel']).map((j) => j.name)).toEqual(['test']);
   });
 });
 
@@ -128,9 +130,9 @@ describe('classifyStepLogs', () => {
 });
 
 describe('listFailingJobs', () => {
-  test('excludes Vercel preview jobs', () => {
+  test('excludes jobs matching merge_ready.ignored_checks', () => {
     const jobs = readFixture<{ jobs: GhJob[] }>('jobs-genuine.json').jobs;
-    const failing = listFailingJobs(jobs);
+    const failing = listFailingJobs(jobs, ['^Vercel']);
     expect(failing).toHaveLength(1);
     expect(failing[0].name).toBe('test');
   });
@@ -146,7 +148,7 @@ describe('diagnoseCi with fixture gh runner', () => {
   };
 
   test('returns genuine classification with isolated step logs', async () => {
-    const result = await diagnoseCi(42, 'owner/repo', genuineRunner);
+    const result = await diagnoseCi(42, 'owner/repo', genuineRunner, ['^Vercel']);
     expect(result.classification).toBe('genuine');
     expect(result.failing_jobs).toHaveLength(1);
     expect(result.step_logs[0].log).toContain('expect(received).toBe(expected)');
@@ -160,8 +162,8 @@ describe('diagnoseCi with fixture gh runner', () => {
   });
 
   test('exposes failing_checks (check name + stable fingerprint) for the trunk-red classifier', async () => {
-    const a = await diagnoseCi(42, 'owner/repo', genuineRunner);
-    const b = await diagnoseCi(43, 'owner/repo', genuineRunner);
+    const a = await diagnoseCi(42, 'owner/repo', genuineRunner, ['^Vercel']);
+    const b = await diagnoseCi(43, 'owner/repo', genuineRunner, ['^Vercel']);
     expect(a.failing_checks).toHaveLength(1);
     expect(a.failing_checks[0].check).toBe('test');
     expect(a.failing_checks[0].fingerprint).toMatch(/^[0-9a-f]{12}$/);
