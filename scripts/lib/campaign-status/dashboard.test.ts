@@ -412,5 +412,6 @@ describe('renderRunSection: Doc carry line', () => {
     const lines = renderRunSection(fixtureReport());
     expect(lines.indexOf('### Run')).toBe(0);
     expect(lines).toContain('- **Doc carry:** off (docs governance off)');
+    expect(lines).toContain('- **Docs lifecycle:** off (docs governance off / no documentation/)');
   });
 });
