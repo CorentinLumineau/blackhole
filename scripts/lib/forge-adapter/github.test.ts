@@ -530,12 +530,20 @@ describe('check producer fields', () => {
     expect(map.get(4)).toBeUndefined();
   });
 
+  test('suiteProducers keys a pull_request_target suite by its event, apart from a pull_request suite of the same workflow', () => {
+    const map = suiteProducers({ workflow_runs: [wf(1, 10, 'pull_request_target'), wf(2, 10, 'pull_request_target'), wf(3, 10)] });
+    expect(map.get(1)).toBe('actions:10:pull_request_target:feat:7:main');
+    expect(map.get(2)).toBe(map.get(1));
+    expect(map.get(3)).not.toBe(map.get(1));
+    expect(suiteProducers({ workflow_runs: [wf(4, 10, 'pull_request_target', 'feat', [pr(7), pr(8, 'release')])] }).size).toBe(0);
+    expect(suiteProducers({ workflow_runs: [wf(5, 10, 'pull_request_target', 'feat', [])] }).size).toBe(0);
+  });
+
   test.each([
     ['a push run', wf(1, 10, 'push', 'feat', [])],
     ['a push run that lists a PR', wf(1, 10, 'push')],
     ['a workflow_dispatch run', wf(1, 10, 'workflow_dispatch', 'feat', [])],
     ['a repository_dispatch run', wf(1, 10, 'repository_dispatch', 'feat', [])],
-    ['a pull_request_target run', wf(1, 10, 'pull_request_target')],
     ['a pull_request run listing no PR', wf(1, 10, 'pull_request', 'feat', [])],
     ['a pull_request run listing two PRs', wf(1, 10, 'pull_request', 'feat', [pr(7), pr(8, 'release')])],
     ['a pull_request run with no pull_requests field', { check_suite_id: 1, workflow_id: 10, event: 'pull_request', head_branch: 'feat' }],

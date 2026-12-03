@@ -1,0 +1,11 @@
+{
+  "description": "CONSTRUCTED for failed-then-passed.json: GET repos/{repo}/actions/runs?head_sha=<sha>&per_page=100 where the three apply claim labels suites are one pull_request_target workflow (20) of PR 1782 into main, and pr-lint and agent-claim are pull_request workflows",
+  "total_count": 5,
+  "workflow_runs": [
+    {"id": 44900000003, "check_suite_id": 121900000003, "workflow_id": 20, "event": "pull_request_target", "head_branch": "blackhole/issue-1770", "pull_requests": [{"number": 1782, "head": {"ref": "blackhole/issue-1770"}, "base": {"ref": "main"}}]},
+    {"id": 44900000002, "check_suite_id": 121900000002, "workflow_id": 20, "event": "pull_request_target", "head_branch": "blackhole/issue-1770", "pull_requests": [{"number": 1782, "head": {"ref": "blackhole/issue-1770"}, "base": {"ref": "main"}}]},
+    {"id": 44900000001, "check_suite_id": 121900000001, "workflow_id": 20, "event": "pull_request_target", "head_branch": "blackhole/issue-1770", "pull_requests": [{"number": 1782, "head": {"ref": "blackhole/issue-1770"}, "base": {"ref": "main"}}]},
+    {"id": 44900000011, "check_suite_id": 121900000011, "workflow_id": 21, "event": "pull_request", "head_branch": "blackhole/issue-1770", "pull_requests": [{"number": 1782, "head": {"ref": "blackhole/issue-1770"}, "base": {"ref": "main"}}]},
+    {"id": 44900000012, "check_suite_id": 121900000012, "workflow_id": 10, "event": "pull_request", "head_branch": "blackhole/issue-1770", "pull_requests": [{"number": 1782, "head": {"ref": "blackhole/issue-1770"}, "base": {"ref": "main"}}]}
+  ]
+}
