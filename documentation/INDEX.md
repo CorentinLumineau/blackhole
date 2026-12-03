@@ -167,6 +167,7 @@
 | plans/plan-feat-scripts-carry-staged-artifacts-ts-script-the-mechanical-two-thirds-of-imple.md | Script the carry-staged-artifacts implementer step into a CLI+lib pair | plan | current | on ADR acceptance |
 | plans/plan-feat-scripts-cross-session-worker-slot-lock-file-account-host-scoped-caps.md | Implementation plan for the cross-session worker-slot lock file with account and host scoped caps (worker-slots CLI, --slot-cap on usage-budget and resource-gate) | plan | archived | on issue-close #1762 |
 | plans/plan-feat-scripts-decision-log-append-ts-bumps-last-updated-silent-log-doc-health-sig.md | R-12: decision-log-append.ts script (dedup by pr/kind, bumps last_updated) + doc-health-signal.ts decision_log_silent_prs advisory | plan | current | on ADR acceptance |
+| plans/plan-feat-scripts-file-backed-merge-train-step-one-idempotent-step-per-call-stuck-prs.md | Implementation plan for a file-backed, idempotent merge-train step (issue #1759) | plan | archived | on issue-close #1759 |
 | plans/plan-feat-scripts-pr-readiness-json-head-gate-run-absent-explicit-approval-freshness.md | Plan for pr-readiness --json: head, gate run, approval freshness and blocking reasons in one pure lib plus CLI | plan | archived | on issue-close #1758 |
 | plans/plan-feat-split-stop-splitting-on-size-alone.md | Stop splitting issues on size alone: split only on separately-revertable concerns (issue #1792) | plan | archived | on issue-close #1792 |
 | plans/plan-feat-stack-native-stacked-prs-slice-2-live-write-probe-on-a-throwaway-base-settl.md | Slice 2 of native stacked PRs: a live write probe on a throwaway stack-probe/base in this repo that settles restack, sync merge, PATCH base and token-permission behavior (U1-U4), recorded as a table in the research note | plan | archived | on issue-close #1742 |
@@ -377,6 +378,7 @@
 | reviews/review-feat-scripts-carry-staged-artifacts-ts-script-the-mechanical-two-thirds-of-imple.md | Review artifact for issue #715 (LGTM) | review | current | on file change |
 | reviews/review-feat-scripts-cross-session-worker-slot-lock-file-account-host-scoped-caps.md | Review artifact for issue #1762 (LGTM) | review | current | on file change |
 | reviews/review-feat-scripts-decision-log-append-ts-bumps-last-updated-silent-log-doc-health-sig.md | Review artifact for issue #717 (LGTM) | review | current | on file change |
+| reviews/review-feat-scripts-file-backed-merge-train-step-one-idempotent-step-per-call.md | Review artifact for issue #1759 (LGTM) | review | current | on file change |
 | reviews/review-feat-scripts-pr-readiness-json.md | Review artifact for issue #1758 (LGTM) | review | current | on file change |
 | reviews/review-feat-split-stop-splitting-on-size-alone.md | Review artifact for issue #1792 (LGTM) | review | current | on file change |
 | reviews/review-feat-stack-feature-detect-github-native-stacked-prs-api-in-run-context-1626.md | Review artifact for issue #1626 (LGTM) | review | current | on file change |
