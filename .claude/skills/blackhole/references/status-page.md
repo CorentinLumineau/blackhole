@@ -3,7 +3,7 @@
 The owner checks campaign state on one page instead of asking the agent. The page is fed by
 `bun run scripts/campaign-status.ts --json` (the same counts as the text dashboard, `coordinator-dashboard.md`
 § Status page) and published to **one** place per harness. It never gets a second link. Claude
-Code shows a live Data dashboard (`--data`); `--html` is the Cursor and local-file view.
+Code shows a live Data dashboard fed by one `ArtifactData` batch (`--db-batch`); `--html` is the Cursor and local-file view.
 
 Gated by `config.json` → `status_page.enabled` (`config-template.md`). When it is `false`, skip
 everything below; the text dashboard is unaffected.
@@ -94,8 +94,9 @@ the plugin version).
    (median first-turn context, spawns per merged PR, fix-round respawns; the report writes
    `worker-context.json`, which the status view reads). Skip it when no transcript directory is known: the view then shows no worker figures.
 1. Render the view for this harness. Claude Code publishes a live **Data dashboard** fed by
-   `bun run scripts/campaign-status.ts --data .blackhole/.tmp/status-data` (one `<id>.json` row file per dataset,
-   derived from the same `StatusReport` as `--json`, so the counts never diverge); every other
+   `bun run scripts/campaign-status.ts --db-batch .blackhole/.tmp/status-batch [--versions <list out_dir>]` (a `writes.json` of at most 50 store-document writes
+   plus the per-doc files it points at, derived from the same `StatusReport` as `--json`, so the counts never diverge;
+   it reuses `--data`'s row writer, so the row files are also in `status-batch/rows/`); every other
    harness renders `bun run scripts/campaign-status.ts --html`, which writes `.blackhole/.tmp/status.html` (override
    with `--out <path>`) and prints the path. `--html` escapes every value and loads nothing from
    the network. With no `queue.json` yet (a fresh checkout holding only
@@ -122,35 +123,34 @@ other step keeps it as is.
 
 - **File absent** (first publish for this campaign): create the dashboard **once** from the
   Data artifact type (`Artifact` `action: "quickstart"`, `intent: "other"`, then publish with the
-  returned `type_url`, a `title` and `auto_open: "after_first_write"`; the page declares the
-  `assets` capability). Then:
-  1. `bun run scripts/campaign-status.ts --data .blackhole/.tmp/status-data`.
-  2. Upload each row file as an asset (`Artifact` `url`, `asset: true`, `file_path`; a text file
-     goes in a call of its own). Each result gives the file's `/_blob/<id>` url.
-  3. Write, in one `ArtifactData` `batch`: `dash/meta` (`{title}`), one `datasets/<id>` per file
-     (`{title, description, source: {kind: "file", url, name: "<id>.json", format: "json"},
-     updated: {at, by: "claude"}, edit: {via: "claude", at}}`, `at` UTC ISO now), and
-     `files/index.html` (`{text}` = the template; build the JSON for `file_path` with
+  returned `type_url`, a `title` and `auto_open: "after_first_write"`). Then:
+  1. `bun run scripts/campaign-status.ts --db-batch .blackhole/.tmp/status-batch` (no `--versions`:
+     the store is empty, so every document is created).
+  2. In one `ArtifactData` `batch`: pass `writes.json` as `writes` unchanged, plus `dash/meta`
+     (`{title}`) and `files/index.html` (`{text}` = the template; build the JSON for `file_path` with
      `bun -e 'console.log(JSON.stringify({text: await Bun.file(process.argv[1]).text()}))' <template>`).
-  4. Write `{url, kind: "data", created_at, template_version, template_sha256}` to
+  3. Write `{url, kind: "data", created_at, template_version, template_sha256}` to
      `.blackhole/status-artifact.json` (atomic `.tmp` + `mv`, `blackhole-state.md` § Write
      protocol); `template_version` is the template's `<meta name="bh-template-version">`,
      `template_sha256` the hash of the text written (`bun -e 'console.log(new Bun.CryptoHasher("sha256").update(await Bun.file(process.argv[1]).text()).digest("hex"))' <file>`).
      Print the link once.
-- **File present, `kind: "data"`** (every checkpoint). Do not print the link again.
-  1. Run step 1, then read the versions to pin: `ArtifactData` `list` of `datasets` (and `get`
-     `files/index.html` and `dash/meta` when this refresh writes them). Every write below that
-     updates an existing document carries `if_version` (the `version` just read).
-  2. Upload each row file as an asset again (one call each, as above).
-  3. In **one** `ArtifactData` `batch`: update `datasets/<id>.source.url` plus the `updated` and
-     `edit` stamps of every dataset `--data` wrote, each with its `if_version`; **create** (`set`,
-     no `if_version`) the `datasets/<id>` document of any id the listing does not have yet, in
-     the shape of the first publish (a dashboard published before this template has none of the
-     current ids); and, when step 4 rewrites the page, its `files/index.html` write plus the
-     delete of every `datasets/<id>` document whose id is not in `STATUS_DATASET_IDS` (the old
-     page's datasets, which the new page no longer reads), so page and data change together. On
-     a version conflict, re-read that document and redo that one write; never retry blind and
-     never overwrite.
+- **File present, `kind: "data"`** (every checkpoint). Do not print the link again. A refresh is
+  one `ArtifactData` batch: no uploads, no deletes.
+  1. Pin the versions: `ArtifactData` `list` of `datasets`, then of `data/team/status-rows`, each
+     with `out_dir` set to one directory (`.blackhole/.tmp/status-versions`); also `get`
+     `files/index.html` and `dash/meta` when this refresh writes them.
+  2. Run `bun run scripts/campaign-status.ts --db-batch .blackhole/.tmp/status-batch --versions .blackhole/.tmp/status-versions`.
+     It writes one row document per dataset every time, and a `datasets/<id>` document only when
+     the listing lacks it or it still points at a legacy source (`kind: "file"`), so an existing
+     dashboard migrates on this refresh; a document already in the listing carries its
+     `if_version`. It exits 1, writing nothing it should not, when a document is over 240 KB, the
+     refresh needs more than 50 writes, or the documents total more than about 1,000,000 bytes;
+     report that in one line and keep the old page serving, never split or trim the rows.
+  3. In **one** `ArtifactData` `batch`, pass `writes.json` as `writes` unchanged, plus the
+     `files/index.html` write when step 4 rewrites the page (its `if_version` from the `get`).
+     On a version conflict, re-read that document and redo that one write; never retry blind and
+     never overwrite. Documents of ids no longer in `STATUS_DATASET_IDS` and the legacy
+     uploaded row files are left alone; the page no longer reads them.
   4. `files/index.html` is rewritten only when the template's `bh-template-version` differs from
      `status-artifact.json`'s `template_version`; decide its text before the step-3 batch.
      Re-read the stored file first: a person may
@@ -164,16 +164,12 @@ other step keeps it as is.
        `.blackhole/.tmp/status-page-before-v<new version>.html`, and tell the owner in one line
        which edits could not be carried over.
      After the batch, update `template_version` and `template_sha256` in `status-artifact.json`.
-  5. After the batch succeeds, delete each superseded asset: the id is the `<id>` of the old
-     `source.url` (`/_blob/<id>`), removed with `Artifact` `action: "delete"`, `url`, `path: <id>`.
-     Without it every checkpoint leaves one orphaned blob per dataset. A failed delete is
-     reported in one line and does not undo the refresh.
 - **File present without `kind`/`template_version`** (a hand-made dashboard or the old static
   page): leave its page and datasets alone, tell the owner once, and ask before adopting the
   template (the batch above, with the stored `url`).
 - Never create a second dashboard once the file exists, and never delete it to "reset" it. If
   the stored URL can no longer be opened, tell the owner and ask before replacing it. A failed
-  upload or batch is reported in one line and the old datasets keep serving.
+  batch is reported in one line and the old datasets keep serving.
 
 ### Any other harness, or no artifact/canvas tool
 
