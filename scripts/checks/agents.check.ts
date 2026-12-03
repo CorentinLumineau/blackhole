@@ -7,8 +7,7 @@ import { loadAuditModules } from './audit-modules.check.ts';
 import { spawnStepErrors } from '../lib/spawn-step.ts';
 import { findOnDemandStubDrift, IMPLEMENTER_GATE_STUB_SHAPE, ONDEMAND_GATE_MODULE_DIR } from '../lib/on-demand-stubs.ts';
 
-// ADR-007 T5/R2' — agents.check.ts: agent roster frontmatter, tool-policy, delegation-contract,
-// and gate-marker checks (split from the former catch-all check file, issue #322).
+// ADR-007 T5/R2' — agents.check.ts: roster frontmatter, tool-policy, delegation-contract, gate markers (#322).
 
 const srcDir = path.join(root, 'src');
 
