@@ -1,0 +1,220 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import { spawnSync } from 'child_process';
+import { ownerGateConfig } from './lib/campaign-status/owner-gate.ts';
+import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { acquireLock, processAlive } from './lib/file-lock.ts';
+import { readJsonFile } from './lib/fs.ts';
+import { updatePrBranch } from './lib/forge-adapter/github-rest.ts';
+import { readPrLanding, type PrLanding } from './lib/forge-adapter/pr-landing.ts';
+import type { PrUpdateBranchResult } from './lib/forge-adapter/types.ts';
+import {
+  applyMergeExit,
+  classifyPr,
+  markMerged,
+  MERGE_TRAIN_LOCK_LEASE_MS,
+  parseQueue,
+  substituteMergeArgv,
+  withClassification,
+  type MergeAttempt,
+  type StepAction,
+  type TrainPr,
+  type TrainQueue,
+} from './lib/merge-gate/merge-train.ts';
+import { githubReadinessReader, prReadiness, type PrReadiness, type ReadinessGate } from './lib/merge-gate/pr-readiness.ts';
+import { installStateFile } from './lib/state-write-guard.ts';
+
+// One merge-train step per call, backed by a queue file. The classification and state transitions
+// are `lib/merge-gate/merge-train.ts`; this file takes the lock, reads the forge, runs the merge
+// command and persists. Blocked, stuck and locked verdicts are data (exit 0); exit 1 is a refused
+// state write or an invalid queue file; exit 2 is usage.
+
+const USAGE = 'Usage: bun run scripts/merge-train.ts step --queue <file> [--json] [--config <path>]\n' +
+  '  step: classify every queued PR, merge at most one ready PR, persist the queue file\n' +
+  '  --queue: queue file (version, repo, merge_command, prs[]), see merge-gate.md "File-backed merge train"\n' +
+  '  --json: print one result object {action, pr, classes[], refreshed_at}\n' +
+  '  --config: campaign config (default .blackhole/config.json); decisions.owner_gate must carry gate_workflow';
+
+export type StepDeps = {
+  now: () => Date;
+  readiness: (repo: string, pr: number) => PrReadiness;
+  landing: (repo: string, pr: number) => PrLanding | null;
+  runMerge: (argv: string[]) => MergeAttempt;
+  updateBranch: (repo: string, pr: number, expectedHeadSha: string) => PrUpdateBranchResult;
+  pendingLabel: string;
+  pidAlive: (pid: number) => boolean;
+};
+
+export type StepResult = {
+  action: StepAction | 'locked';
+  pr: number | null;
+  classes: { pr: number; class: string; reason: string }[];
+  refreshed_at: string;
+};
+
+export type StepRun = { exitCode: 0; result: StepResult } | { exitCode: 1; error: string };
+
+/** The merge command spawned from an argv array, never through a shell. A spawn failure throws. */
+export const spawnMerge = (argv: string[]): MergeAttempt => {
+  const run = spawnSync(argv[0], argv.slice(1), { encoding: 'utf-8' });
+  if (run.error) throw run.error;
+  return { status: run.status ?? 1, stderr: run.stderr ?? '' };
+};
+
+const reconcile = (entry: TrainPr, repo: string, deps: StepDeps, nowIso: string): TrainPr => {
+  if (entry.status !== 'queued' && entry.status !== 'merging') return entry;
+  const landing = deps.landing(repo, entry.pr);
+  if (landing === null) return entry;
+  if (landing.state === 'merged') return markMerged(entry, landing.mergedAt ?? nowIso);
+  if (landing.state === 'closed-unmerged') return { ...entry, status: 'dropped', merging_head: null, last_reason: 'closed without merge' };
+  return entry.status === 'merging' ? { ...entry, status: 'queued', merging_head: null } : entry;
+};
+
+const step = (queuePath: string, deps: StepDeps): StepResult => {
+  const archiveDir = path.join(path.dirname(queuePath), 'archive');
+  let queue: TrainQueue = parseQueue(readJsonFile(queuePath, queuePath), deps.now().toISOString());
+  const persist = (): void => {
+    queue = { ...queue, refreshed_at: deps.now().toISOString() };
+    const written = installStateFile({ livePath: queuePath, archiveDir, content: `${JSON.stringify(queue, null, 2)}\n`, entityKey: 'prs' });
+    if (!written.ok) throw new Error(`state write refused: ${written.reason}`);
+  };
+  const setEntry = (entry: TrainPr): void => {
+    queue = { ...queue, prs: queue.prs.map((p) => (p.pr === entry.pr ? entry : p)) };
+  };
+
+  const nowIso = deps.now().toISOString();
+  queue = { ...queue, prs: queue.prs.map((p) => reconcile(p, queue.repo, deps, nowIso)) };
+
+  const classes: StepResult['classes'] = [];
+  const readyReads = new Map<number, PrReadiness>();
+  for (const entry of queue.prs) {
+    if (entry.status === 'merged' || entry.status === 'dropped') continue;
+    if (entry.status === 'blocked') {
+      classes.push({ pr: entry.pr, class: 'blocked', reason: entry.last_reason ?? 'blocked' });
+      continue;
+    }
+    if (entry.status === 'merging') {
+      classes.push({ pr: entry.pr, class: 'waiting', reason: 'merge in progress, landing not yet readable' });
+      continue;
+    }
+    let readiness: PrReadiness;
+    try {
+      readiness = deps.readiness(queue.repo, entry.pr);
+    } catch (error) {
+      classes.push({ pr: entry.pr, class: 'waiting', reason: `readiness read failed: ${(error as Error).message}` });
+      continue;
+    }
+    const verdict = classifyPr(readiness, entry, { gated: readiness.labels.includes(deps.pendingLabel), now: deps.now(), stuckAfterMinutes: queue.stuck_after_minutes });
+    setEntry(withClassification(entry, verdict));
+    classes.push({ pr: entry.pr, class: verdict.class, reason: verdict.reason });
+    if (verdict.class === 'ready') readyReads.set(entry.pr, readiness);
+  }
+
+  const first = classes.find((c) => c.class === 'ready');
+  if (first === undefined) {
+    persist();
+    return { action: 'none', pr: null, classes, refreshed_at: queue.refreshed_at };
+  }
+
+  const readiness = readyReads.get(first.pr) as PrReadiness;
+  const argv = substituteMergeArgv(queue.merge_command, first.pr, readiness.head_sha);
+  const current = queue.prs.find((p) => p.pr === first.pr) as TrainPr;
+  // Write-ahead: the attempt is on disk before the command runs, so a crash is reconciled by landing.
+  setEntry({ ...current, status: 'merging', merging_head: readiness.head_sha });
+  persist();
+
+  const attempt = deps.runMerge(argv);
+  const merging = queue.prs.find((p) => p.pr === first.pr) as TrainPr;
+  let action: StepAction = 'none';
+  if (attempt.status === 0) {
+    const landing = deps.landing(queue.repo, first.pr);
+    if (landing?.state === 'merged') {
+      setEntry(markMerged(merging, landing.mergedAt ?? deps.now().toISOString()));
+      action = 'merged';
+    } else {
+      setEntry({ ...merging, last_reason: 'merge command exited 0, landing not confirmed' });
+    }
+  } else {
+    const outcome = applyMergeExit(merging, attempt, {
+      driftExitCode: queue.drift_exit_code,
+      gated: readiness.labels.includes(deps.pendingLabel),
+      rebase: (head) => {
+        const result = deps.updateBranch(queue.repo, first.pr, head);
+        return { ok: result.verdict === 'UPDATED', detail: result.detail ?? result.verdict };
+      },
+    });
+    setEntry(outcome.entry);
+    action = outcome.action;
+  }
+  persist();
+  return { action, pr: first.pr, classes, refreshed_at: queue.refreshed_at };
+};
+
+/** One locked step. The lock covers load to persist and is released on every path, a throwing merge command included. */
+export const runStep = (queuePath: string, deps: StepDeps): StepRun => {
+  const lock = acquireLock(`${queuePath}.lock`, { now: () => deps.now().getTime(), pidAlive: deps.pidAlive, leaseMs: MERGE_TRAIN_LOCK_LEASE_MS });
+  if (lock === null) {
+    return { exitCode: 0, result: { action: 'locked', pr: null, classes: [], refreshed_at: deps.now().toISOString() } };
+  }
+  try {
+    return { exitCode: 0, result: step(queuePath, deps) };
+  } catch (error) {
+    return { exitCode: 1, error: (error as Error).message };
+  } finally {
+    lock.release();
+  }
+};
+
+/** Real forge, clock and process wiring; throws a usage-level reason when the config is unusable. */
+export const makeDeps = (configPath: string): StepDeps => {
+  const config = fs.existsSync(configPath) ? (readJsonFile(configPath, configPath) as Record<string, unknown>) : {};
+  const owner = ownerGateConfig(config);
+  if (owner === null || 'invalid' in owner || !owner.gate_workflow) {
+    throw new Error(owner && 'invalid' in owner ? owner.invalid : 'config decisions.owner_gate with gate_workflow is required');
+  }
+  const gate: ReadinessGate = { ...owner, gate_workflow: owner.gate_workflow };
+  return {
+    now: () => new Date(),
+    readiness: (repo, pr) => prReadiness({ repo, pr, gate }, githubReadinessReader),
+    landing: (repo, pr) => readPrLanding('github', repo, pr),
+    runMerge: spawnMerge,
+    updateBranch: updatePrBranch,
+    pendingLabel: gate.pending_label,
+    pidAlive: processAlive,
+  };
+};
+
+export type MainIo = {
+  runStep: (queuePath: string, deps: StepDeps) => StepRun;
+  makeDeps: (configPath: string) => StepDeps;
+  write: (line: string) => void;
+  error: (line: string) => void;
+};
+
+const realIo: MainIo = { runStep, makeDeps, write: (l) => console.log(l), error: (l) => console.error(l) };
+
+export const main = (argv: string[], io: MainIo = realIo): number => {
+  const flags = parseFlags(argv.slice(1));
+  if (argv[0] !== 'step' || unknownFlagKeys(flags, ['queue', 'json', 'config']).length || typeof flags.queue !== 'string' ||
+    (flags.json !== undefined && flags.json !== true) || (flags.config !== undefined && typeof flags.config !== 'string')) {
+    io.error(USAGE);
+    return 2;
+  }
+  let deps: StepDeps;
+  try {
+    deps = io.makeDeps(typeof flags.config === 'string' ? flags.config : '.blackhole/config.json');
+  } catch (error) {
+    io.error(`${(error as Error).message}\n${USAGE}`);
+    return 2;
+  }
+  const run = io.runStep(flags.queue, deps);
+  if (run.exitCode === 1) {
+    io.error(run.error);
+    return 1;
+  }
+  if (flags.json === true) io.write(JSON.stringify(run.result));
+  else io.write([`${run.result.action}${run.result.pr === null ? '' : ` #${run.result.pr}`}`, ...run.result.classes.map((c) => `  #${c.pr} ${c.class}: ${c.reason}`)].join('\n'));
+  return 0;
+};
+
+if (import.meta.main) process.exit(main(process.argv.slice(2)));

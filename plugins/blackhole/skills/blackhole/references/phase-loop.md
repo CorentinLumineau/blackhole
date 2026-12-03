@@ -31,7 +31,9 @@
   batch procedure — it internally invokes steps 0-5 below, once per issue, in
   topological `merge_after` order, persisting `queue.json` after each. Do not
   duplicate § 4's ordering/persistence logic here; this section owns only the
-  per-PR merge mechanics § 4 calls into.
+  per-PR merge mechanics § 4 calls into. That loop can run as
+  `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/merge-train.ts step --queue .blackhole/merge-train.json` (`merge-gate.md` § 4,
+  "File-backed merge train").
 - `"leave-open"` (ADR-006, narrowed by ADR-026 D5): do **not** call
   `mergeEligible(issue)` and never call `gh pr merge` for these issues (see
   `merge-gate.md`'s bypass note — the three **admin-scheduling** conditions and the terminal
