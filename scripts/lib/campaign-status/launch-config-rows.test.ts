@@ -103,6 +103,7 @@ describe('LAUNCH_ROW_CLAIMS', () => {
   });
 
   test('every claimed key is read: removing it from a config carrying all claimed keys changes the owning row', () => {
+    // Staging carry follows `docs_governance.enabled` only; retired sub-flags are not launch claims.
     // Budget shows parallel_max only when pacing is off: it gets its own variant.
     const variants = [
       LIVE,
@@ -129,7 +130,7 @@ describe('LAUNCH_ROW_CLAIMS', () => {
     expect(checked).toContain('peers:usage_budget.coordination');
     expect(checked).toContain('decisions:decisions');
     expect(checked).toContain('ci_capacity:ci_capacity');
-    expect(checked).toHaveLength(30);
+    expect(checked).toHaveLength(29);
   });
 
   test('every built row carries the label LAUNCH_ROW_LABELS names for its key', () => {
