@@ -114,7 +114,7 @@ describe('run-context CLI usage_budget wiring', () => {
 
   test('an invalid usage_budget block is treated like an unreadable config', () => {
     withTempDir('run-context-cli', (dir) => {
-      withConfig(dir, JSON.stringify({ usage_budget: { enabled: true, max_workers: 0 } }));
+      withConfig(dir, JSON.stringify({ usage_budget: { enabled: true, five_hour: { no_spawn_at: 0 } } }));
       const res = run(['--tools', TOOLS], dir, ENV);
       expect(res.status).toBe(0);
       expect(res.stdout).toContain('warn: config.json unreadable, usage_budget treated as disabled');

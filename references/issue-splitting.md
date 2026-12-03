@@ -1,24 +1,34 @@
 # Issue Splitting — when to split (not only epics)
 
-Split when an issue **cannot ship as one comfortable, reviewable PR** — applies
-to **any** size label, not only `size:l` / `size:xl`.
+Split when an issue holds **more than one separately-revertable concern**: a part one could
+revert alone while the rest stays correct. Applies to **any** size label. Size alone never
+splits: a `size:xl` issue with a single concern ships as one PR, and the plan keeps it
+reviewable by ordering commits, not by filing children.
+
+## Revert-unit rule
+
+Ask of each candidate seam: "if this part were reverted, would the rest still build, pass and
+make sense?" Yes for two or more parts means they are separate concerns, so split along that
+seam. No means one concern, however many files or lines it touches.
 
 ## Split triggers
 
 | Trigger | Action |
 |---------|--------|
 | Multiple unrelated concerns in one issue | Split by concern |
-| Schema + UI + lib in one PR would be huge | Split: schema → lib → UI |
-| Explicit phases in body | One child per phase |
-| Plan reveals >1 day or >~400 LOC touch | Split before implement |
+| Schema, lib and UI that each ship and revert alone | Split: schema → lib → UI |
+| Explicit phases in body, each separately-revertable | One child per phase |
 | Review would need domain + security + math passes on unrelated files | Split |
-| `size:m` but spans 3+ top-level domains | Split to `size:s` children |
+| `size:m` but spans 3+ separately-revertable concerns | Split to `size:s` children |
 | Parent is epic | Orchestrator-led split (see `epic-orchestration.md`) |
+
+Not triggers: size label, LOC estimate, estimated duration, file count, touch-path breadth.
 
 ## Do not split
 
 - Single-file bug with clear AC and one test
 - Docs-only change in one directory
+- One concern that is large: an issue whose parts cannot be reverted independently
 - User explicitly wants one PR (confirm via AskQuestion — carries `clarify-gates.md` § Gate Content Contract (R-003)'s Evidence: the "do not split" trigger that applies plus the estimated single-PR size)
 
 ## Child issue template
@@ -52,7 +62,7 @@ Labels: target `size:s` or `size:m`. If child still too large → split again in
 
 ## Small issue that grows
 
-During **plan** or **implement**, if scope expands:
+During **plan** or **implement**, if scope expands by a new separately-revertable concern (growth in size alone is not a reason):
 
 1. Stop implement worker if not yet merged
 2. AskQuestion — user confirms split vs continue single PR, per `clarify-gates.md` § Gate

@@ -82,6 +82,16 @@ instructions: |
   `config-template.md` — a config concern this agent does not implement, only computes the flag
   for.
 
+  ### needs_split classification
+
+  `route.needs_split` is content-derived. Classify `true` only when the issue holds two or more
+  separately-revertable concerns (`issue-splitting.md` § Revert-unit rule): parts one could revert
+  alone while the rest stays correct. The size label, LOC or duration estimates, file count and
+  touch-path breadth are never grounds. A `size:xl` issue with a single concern is `false`; an
+  issue mixing revertable concerns (for example a schema migration plus an unrelated UI change) is
+  `true`. The confidence gate and its cautious default are specified in `queue-dag.md` § `route`
+  object, not restated here.
+
   ### docs_impact classification
 
   `route.docs_impact` is content-derived from the issue, same as `task_type`. Classify `true`

@@ -258,3 +258,22 @@ export function planWave(input: WaveInput): WavePlan {
   }
   return { actions, units, held, deferred, slots, testSlots, lightOnly, noNewStarts, pause, idle: !pause && slots > 0 && units.length === 0, missingGates };
 }
+
+/**
+ * Drain-first check of a proposed spawn batch: the new issues it holds (`offenders`) while an own
+ * open PR that needs a worker is left out (`skipped`). `lightOnly` is the resource-gate `defer`
+ * case, where only light worker steps count as spawnable. `ok` is false only when both are non-empty.
+ */
+export function checkBatch(
+  issues: Issues,
+  batch: number[],
+  lightOnly = false,
+): { ok: boolean; offenders: number[]; skipped: number[] } {
+  const inBatch = new Set(batch);
+  const offenders = batch.filter((n) => !drainStep(issues[String(n)] ?? {}));
+  const skipped = orderReady(issues).filter((n) => {
+    const step = drainStep(issues[String(n)]);
+    return step?.kind === 'worker' && (!lightOnly || step.weight === 'light') && !inBatch.has(n);
+  });
+  return { ok: !(offenders.length && skipped.length), offenders, skipped };
+}

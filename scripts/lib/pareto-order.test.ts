@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { QueueIssue } from './campaign-status/types.ts';
 import type { PaceGateVerdict } from './pace-gate.ts';
-import { drainStep, heldOf, orderIssues, orderReady, planWave, readyHold, waveOf, type DrainStep, type WaveInput } from './pareto-order.ts';
+import { checkBatch, drainStep, heldOf, orderIssues, orderReady, planWave, readyHold, waveOf, type DrainStep, type WaveInput } from './pareto-order.ts';
 import type { ResourceGateVerdict } from './resource-gate.ts';
 import type { UsageVerdict, UsageVerdictName } from './usage-budget.ts';
 
@@ -422,5 +422,26 @@ describe('planWave fill order and holds', () => {
     const plan = wave({ '1': ready() });
     expect(plan).toMatchObject({ idle: true, units: [], slots: 4 });
     expect(reasonOf(plan, 1)).toBe('unscored');
+  });
+});
+
+describe('checkBatch', () => {
+  const open = (verdict: string, extra: object = {}) => ({ status: 'in-flight', pr: 9, pr_facts: { state: 'open', verdict, mergeable: true }, ...extra });
+  const issues = (drain: object) => ({ '1': { status: 'ready' }, '2': { status: 'ready' }, '5': drain }) as never;
+
+  test('refuses a new issue while a spawnable drain item is left out, naming both', () => {
+    expect(checkBatch(issues(open('NEEDS_CHANGES')), [1, 2])).toEqual({ ok: false, offenders: [1, 2], skipped: [5] });
+  });
+  test('accepts a batch that includes the drain item, or one with no spawnable drain item', () => {
+    expect(checkBatch(issues(open('NEEDS_CHANGES')), [5, 1]).ok).toBe(true);
+    expect(checkBatch(issues(open('LGTM')), [1]).ok).toBe(true);
+  });
+  test('light-only: a heavy drain step does not count, a light one does', () => {
+    expect(checkBatch(issues(open('NEEDS_CHANGES')), [1], true).ok).toBe(true);
+    expect(checkBatch(issues({ status: 'in-flight', pr: 9 }), [1], true)).toEqual({ ok: false, offenders: [1], skipped: [5] });
+  });
+  test('an entry whose PR merged or closed is not a drain item after sync', () => {
+    expect(checkBatch(issues(open('NEEDS_CHANGES', { pr_facts: { state: 'merged', verdict: 'NEEDS_CHANGES' } })), [1]).ok).toBe(true);
+    expect(checkBatch(issues({ status: 'merged', pr: 9 }), [1]).ok).toBe(true);
   });
 });

@@ -27,6 +27,14 @@ parallel planners, implementers, reviewers):
 Every spawn round, and again at Triage, refreshes the peer heartbeat (§ Session resume & recovery
 step 8), so a long turn keeps its claims live.
 
+
+**Drain-first check (mandatory before every fan-out).** Run
+`bun run scripts/wave-plan.ts check-batch <issue,...>` on the batch you are about to spawn, adding
+`--light-only` when the resource gate said `defer`. Exit 1 names the new issues in the batch and the
+spawnable drain items (own open PRs that need a worker) it leaves out: swap them in, spawn the drain
+items first, and run light drain steps (review, recheck, artifact promotion) before routing anything
+new. A batch never reaches the spawn call unchecked, whoever built it.
+
 1. Every spawn round, run `bun run scripts/pace-gate.ts --current <planned batch> --max <parallel_max>`,
    which reads the cached statusline `rate_limits` (a `STOP-NEW` verdict carries `wake_at`, epoch seconds, the time every
    stopping cause clears: treat it as the usage-stop drain-and-wake of `phase-stop.md` § Usage stop, never a relaunch loop), and
