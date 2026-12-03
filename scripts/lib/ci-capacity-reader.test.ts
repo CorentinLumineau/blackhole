@@ -153,7 +153,7 @@ describe('ci-capacity-read CLI', () => {
     withTempDir('ci-capacity-read', (dir) => {
       const configPath = path.join(dir, 'config.json');
       fs.writeFileSync(configPath, JSON.stringify(config));
-      const r = spawnSync('bun', ['run', cli, '--config', configPath], { encoding: 'utf-8', env: { PATH: process.env.PATH ?? '' } });
+      const r = spawnSync('bun', ['run', cli, '--config', configPath], { encoding: 'utf-8', env: { ...process.env } });
       return { code: r.status, out: r.stdout.trim(), err: r.stderr };
     });
 
@@ -187,7 +187,7 @@ console.log(JSON.stringify(answers[key]));`,
       );
       const configPath = path.join(dir, 'config.json');
       fs.writeFileSync(configPath, JSON.stringify({ repo: 'o/r', forge: 'github', ci_capacity: { enabled: true, lanes: ['ci'], queue_allowance: 2 } }));
-      const r = spawnSync('bun', ['run', cli, '--config', configPath], { encoding: 'utf-8', env: { PATH: prependPath(bin) } });
+      const r = spawnSync('bun', ['run', cli, '--config', configPath], { encoding: 'utf-8', env: { ...process.env, PATH: prependPath(bin) } });
       expect(r.status).toBe(0);
       expect(r.stderr).toBe('');
       expect(parseCiCapacity(r.stdout.trim())).toEqual({ idle_runners: 1, busy_runners: 1, queued_jobs: 2, queue_allowance: 2 });
@@ -201,7 +201,7 @@ console.log(JSON.stringify(answers[key]));`,
       const configPath = path.join(dir, 'config.json');
       fs.writeFileSync(configPath, JSON.stringify({ repo: 'o/r', forge: 'github', ci_capacity: { enabled: true, lanes: ['ci'] } }));
       const started = Date.now();
-      const r = spawnSync('bun', ['run', cli, '--config', configPath, '--timeout-ms', '500'], { encoding: 'utf-8', env: { PATH: prependPath(bin) } });
+      const r = spawnSync('bun', ['run', cli, '--config', configPath, '--timeout-ms', '500'], { encoding: 'utf-8', env: { ...process.env, PATH: prependPath(bin) } });
       expect(Date.now() - started).toBeLessThan(10_000);
       expect(r.status).toBe(0);
       expect(r.stdout).toBe('');
