@@ -113,8 +113,8 @@ export function buildReceipt(input: WaveInput, proposal: Proposal, expected: Wav
   return { receipt_id: receiptId({ inputs_digest, units, actions, held }), inputs_digest, units, actions, held, slots, at };
 }
 
-/** The one definition of `receipt_id`: a hash of the inputs digest and the approved set. The writer and every verifier call it, so they cannot drift. */
+/** The one definition of `receipt_id`: a hash of the inputs digest and the approved set, each unit with its step and chain. The writer and every verifier call it, so they cannot drift. */
 export function receiptId({ inputs_digest, units, actions, held }: Pick<Receipt, 'inputs_digest' | 'units' | 'actions' | 'held'>): string {
-  const approved = { units: units.map((u) => u.id).sort(), actions: actions.map((a) => `${a.id}:${a.action}`).sort(), held: held.map((h) => `${h.id}:${h.reason}`).sort() };
+  const approved = { units: units.map((u) => `${u.id}:${u.step ?? ''}:${(u.chain ?? []).join('>')}`).sort(), actions: actions.map((a) => `${a.id}:${a.action}`).sort(), held: held.map((h) => `${h.id}:${h.reason}`).sort() };
   return sha256(`${inputs_digest}\n${JSON.stringify(approved)}`);
 }

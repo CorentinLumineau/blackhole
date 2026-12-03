@@ -576,11 +576,8 @@ describe('validateStateWrite — queue entry status and phase', () => {
     const dir = makeTempDir('state-guard-enum');
     try {
       const tmpPath = path.join(dir, 'queue.json.tmp');
-      const livePath = path.join(dir, 'queue.json');
-      // The live file holds the same entries, so no in-flight transition needs a receipt here.
-      fs.writeFileSync(livePath, JSON.stringify({ [entityKey]: issues }));
       fs.writeFileSync(tmpPath, JSON.stringify({ [entityKey]: issues }));
-      return validateStateWrite({ tmpPath, livePath, entityKey });
+      return validateStateWrite({ tmpPath, livePath: null, entityKey });
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -961,6 +958,29 @@ describe('validateStateWrite — wave receipt binding (V-WAVE-02)', () => {
     const stamped = { '42': { ...flying['42'], dispatch: stamp('earlier-wave') } };
     expect(verdict({ live: stamped, candidate: { '42': { status: 'merged', phase: 'done' } } })).toEqual({ ok: true });
     expect(verdict({ live: stamped, candidate: flying })).toEqual({ ok: true });
+  });
+
+  test('a first write with no live file needs no receipt, even for an in-flight entry or a stamp', () => {
+    const dir = makeTempDir('state-guard-first-write');
+    try {
+      const tmpPath = path.join(dir, 'queue.json.tmp');
+      fs.writeFileSync(tmpPath, JSON.stringify({ issues: { '42': { ...flying['42'], dispatch: stamp('any') } } }));
+      expect(validateStateWrite({ tmpPath, livePath: path.join(dir, 'queue.json'), entityKey: 'issues' })).toEqual({ ok: true });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('a forge-sync advance (unstamped in-flight implement to review, gaining only its own pr) passes with no receipt', () => {
+    expect(verdict({ live: { '42': { ...flying['42'], title: 't', pr: null } }, candidate: { '42': { status: 'in-flight', phase: 'review', title: 't', pr: 7 } } })).toEqual({ ok: true });
+    expect(verdict({ live: flying, candidate: { '42': { status: 'in-flight', phase: 'review', pr: 7 } } })).toEqual({ ok: true });
+  });
+
+  test('the same advance is bound when it changes anything besides pr and phase, or when pr was already set', () => {
+    const toReview = { status: 'in-flight', phase: 'review', pr: 7 };
+    expect(reasonOf({ live: flying, candidate: { '42': { ...toReview, notes: 'also edited' } } })).toContain('changes phase implement to review');
+    expect(reasonOf({ live: { '42': { ...flying['42'], pr: 3 } }, candidate: { '42': toReview } })).toContain('changes phase implement to review');
+    expect(reasonOf({ live: flying, candidate: { '42': { status: 'in-flight', phase: 'review' } } })).toContain('changes phase implement to review');
   });
 
   test('a write with no bound transition needs no receipt', () => {

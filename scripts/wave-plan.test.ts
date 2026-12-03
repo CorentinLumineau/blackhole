@@ -95,6 +95,8 @@ describe('wave-plan plan', () => {
     const ids = JSON.parse(r.out).units.map((u: { id: string }) => u.id);
     expect(new Set(ids).size).toBe(4);
     expect(ids.some((i: string) => i.includes(`@${b}#`))).toBe(true);
+    expect(ids.some((i: string) => i.includes(`@${a}#`))).toBe(true);
+    expect(ids.filter((i: string) => !i.includes('@'))).toEqual([]);
   });
 
   test('--parallel-max overrides the config value', () => {
@@ -214,7 +216,7 @@ describe('wave-plan check multi-repo receipt', () => {
     const b = campaign(queueB, { repo: 'o/b', parallel_max: 3 });
     const dirsArgs = ['--campaign-dir', a, '--campaign-dir', b, '--parallel-max', '1'];
     const plan = JSON.parse(run('plan', ...dirsArgs).out);
-    expect(plan.units.map((u: { id: string }) => u.id)).toEqual(['o/b#1']);
+    expect(plan.units.map((u: { id: string }) => u.id)).toEqual(['o/a#1']);
 
     const checked = run('check', '--proposal', JSON.stringify({ units: plan.units }), ...dirsArgs, ...GATES);
     expect(checked.code).toBe(0);
@@ -222,9 +224,9 @@ describe('wave-plan check multi-repo receipt', () => {
     expect(receiptA.equals(fs.readFileSync(path.join(b, 'wave-receipt.json')))).toBe(true);
     expect(JSON.parse(receiptA.toString()).receipt_id).toBe(JSON.parse(checked.out).receipt_id);
 
-    // Repo a's issue 1 shares a number with the receipted o/b#1 and is still not held in dir a.
-    expect(guardExit(a, { '1': { status: 'in-flight', phase: 'handle', pareto: p(8, 5) } })).toBe(1);
-    expect(guardExit(b, { '1': { status: 'in-flight', phase: 'handle', pareto: p(9, 1) }, '2': { status: 'ready', pareto: p(1, 10) } })).toBe(0);
+    // Repo b's issue 1 shares a number with the receipted o/a#1 and is still not held in dir b.
+    expect(guardExit(b, { '1': { status: 'in-flight', phase: 'handle', pareto: p(9, 1) }, '2': { status: 'ready', pareto: p(1, 10) } })).toBe(1);
+    expect(guardExit(a, { '1': { status: 'in-flight', phase: 'handle', pareto: p(8, 5) } })).toBe(0);
     expect(guardExit(b, { '1': { status: 'ready', pareto: p(9, 1) }, '2': { status: 'in-flight', phase: 'handle', pareto: p(1, 10) } })).toBe(1);
   });
 

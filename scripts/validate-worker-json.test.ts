@@ -1782,6 +1782,27 @@ describe('validate-worker-json --receipt (V-WAVE-02)', () => {
     expect(result.exitCode).toBe(0);
   });
 
+  const asRole = (role: Role, fixture: string, receipt: string, ...extra: string[]) =>
+    runValidateWorkerCli(['--role', role, '--json', JSON.stringify(readFixture(fixture)), '--receipt', receipt, '--issue', '77', ...extra]);
+
+  test('router and hunter returns are never bound, even against a receipt that holds no unit for them', async () => {
+    const receipt = writeReceipt([REVIEW_77]);
+    for (const [role, fixture] of [['router', 'router-routed.json'], ['hunter', 'hunter-complete.json']] as const) {
+      const result = await asRole(role, fixture, receipt);
+      expect(result.stderr).not.toContain('V-WAVE-02');
+      expect(result.exitCode).toBe(0);
+    }
+  });
+
+  test('an escalation investigator return passes without a receipt unit or an unreadable receipt; a wave-spawned one passes when its unit holds the step', async () => {
+    const complete = 'investigator-complete-analyze.json';
+    expect((await asRole('investigator', complete, writeReceipt([IMPLEMENT_77]))).exitCode).toBe(0);
+    expect((await asRole('investigator', complete, path.join(dir, 'absent-receipt.json'))).exitCode).toBe(0);
+    const investigating = { id: 'acme#77', step: 'investigate', chain: ['investigate', 'plan', 'implement', 'review'] };
+    const wave = await asRole('investigator', 'investigator-complete-investigate.json', writeReceipt([investigating]));
+    expect(wave.exitCode).toBe(0);
+  });
+
   test('without --receipt the check does not run', async () => {
     const result = await runValidateWorkerCli(['--role', 'implementer', '--json', payload]);
     expect(result.exitCode).toBe(0);

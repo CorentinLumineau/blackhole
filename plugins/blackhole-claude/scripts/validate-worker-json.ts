@@ -18,7 +18,7 @@ import type { HookInput, Role } from './lib/worker-json/types.ts';
 import { extractFromHookInput, validateWorker } from './lib/worker-json/validate.ts';
 import { parseFlags } from './lib/argv-flags.ts';
 import { readJsonFile } from './lib/fs.ts';
-import { readReceiptFile, receiptHolds, unitKeys } from './lib/wave-receipt.ts';
+import { readReceiptFile, receiptBindsRole, receiptHolds, roleMayBeBound, unitKeys } from './lib/wave-receipt.ts';
 
 export type { HookInput, Role } from './lib/worker-json/types.ts';
 export type { ValidateWorkerFn } from './lib/worker-json/enum-source.ts';
@@ -191,16 +191,20 @@ function holdsLiveStamp(campaignDir: string | null, issue: number, role: Role): 
 /**
  * Refuses a return whose `(role, issue)` the wave receipt does not hold (V-WAVE-02), unless the queue entry still carries a
  * live stamp for that role. Judged for integrity and membership only; the receipt sits in the campaign dir whose keys it names.
+ * Only roles `receiptBindsRole` names are bound: router, hunter and an escalation investigator pass untouched.
  */
 export function receiptErrors(role: Role, receiptPath: string, issue: number, campaignDir: string | null): string[] {
+  if (!roleMayBeBound(role)) return [];
   const result = readReceiptFile(receiptPath);
-  if (!result.ok) return [`V-WAVE-02: issue #${issue} return refused: ${result.reason}`];
-  if (receiptHolds(result.receipt, unitKeys(path.dirname(receiptPath), issue), role)) return [];
+  if (!result.ok) return role === 'investigator' ? [] : [`V-WAVE-02: issue #${issue} return refused: ${result.reason}`];
+  const keys = unitKeys(path.dirname(receiptPath), issue, result.receipt);
+  if (!receiptBindsRole(result.receipt, keys, role)) return [];
+  if (receiptHolds(result.receipt, keys, role)) return [];
   if (holdsLiveStamp(campaignDir, issue, role)) return [];
   return [`V-WAVE-02: issue #${issue} ${role} return refused: the wave receipt ${receiptPath} holds no ${role} unit for it`];
 }
 
-/** Dispatch re-verification applies to `implementer` returns when a campaign dir and issue were passed; the receipt check to every role when `--receipt` was. */
+/** Dispatch re-verification applies to `implementer` returns when a campaign dir and issue were passed; the receipt check to the roles `receiptBindsRole` names when `--receipt` was. */
 function dispatchErrors(role: Role, dispatch: DispatchCheck, payload: unknown): string[] {
   const errors: string[] = [];
   if (dispatch.receipt !== null && dispatch.issue !== null) {

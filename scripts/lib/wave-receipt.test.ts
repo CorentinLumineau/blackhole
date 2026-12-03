@@ -53,6 +53,18 @@ describe('readReceiptFile', () => {
     if (!result.ok) expect(result.reason).toContain('lacks');
   });
 
+  test('an edited unit step or chain changes the recomputed id and is refused', () => {
+    const receipt = build([unit('acme#1', 'review', ['review'])]);
+    for (const edited of [
+      { ...receipt, units: [unit('acme#1', 'implement', ['review'])] },
+      { ...receipt, units: [unit('acme#1', 'review', ['plan', 'implement', 'review'])] },
+    ]) {
+      const result = readBack(edited);
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.reason).toContain('receipt_id does not match');
+    }
+  });
+
   test('an edited approved set or an edited digest changes the recomputed id and is refused', () => {
     const receipt = build([unit('acme#1', 'implement', ['implement'])]);
     for (const edited of [
@@ -101,7 +113,17 @@ describe('unit keys', () => {
       fs.writeFileSync(path.join(withConfig, 'config.json'), JSON.stringify({ repo: 'o/a' }));
       expect(campaignRepo(withConfig)).toBe('o/a');
       expect(campaignRepo(without)).toBe('b');
-      expect(unitKeys(withConfig, 7)).toEqual(['o/a#7', `o/a@${withConfig}#7`]);
+      const plain = build([unit('o/a#7', 'implement', ['implement'])]);
+      expect(unitKeys(withConfig, 7, plain)).toEqual(['o/a#7']);
+      expect(unitKeys(without, 7, plain)).toEqual(['b#7']);
+      // Two covered campaigns share the name `o/a`: the receipt qualifies both, and a dir accepts only its own qualified key.
+      const dup = build([unit(`o/a@${withConfig}#7`, 'implement', ['implement']), unit('o/a@/other/.blackhole#7', 'review', ['review'])]);
+      expect(unitKeys(withConfig, 7, dup)).toEqual([`o/a@${withConfig}#7`]);
+      expect(receiptHolds(dup, unitKeys(withConfig, 7, dup), 'implementer')).toBe(true);
+      expect(receiptHolds(dup, unitKeys(withConfig, 8, dup))).toBe(false);
+      // A bare `o/a#7` unit is never matched by a dir once the repo name is qualified in the receipt.
+      const mixed = build([unit('o/a#7', 'implement', ['implement']), unit('o/a@/other/.blackhole#1', 'review', ['review'])]);
+      expect(receiptHolds(mixed, unitKeys(withConfig, 7, mixed))).toBe(false);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

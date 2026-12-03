@@ -132,3 +132,11 @@ Validator contract: `--receipt <abs path to wave-receipt.json>` requires `--issu
 | `ac_mapping` | PASS |
 | `critical_files_exist` | PASS |
 | `mitigation_concrete` | PASS |
+
+## Scope Amendments
+
+- widen: `scripts/lib/wave-plan.ts`. S4 inlined the id hash in `buildReceipt` and exported no id function. The plan forbids a second hash, so the hash moved into an exported `receiptId` that `buildReceipt` and every verifier call; it now also covers each unit's step and chain.
+- widen: `scripts/lib/wave-receipt.ts` is new. S4 had no receipt module, so the plan's "else the file S4 exported the type from" fallback resolved to a new file.
+- widen: `scripts/lib/build/facts.ts`. `VCODE_TABLE_ROW_COUNT` rises by one for the V-WAVE-02 row (V-GROUND-01 counts the table).
+- widen: `scripts/wave-plan.ts`. Every campaign dir sharing a repo name gets a `repo@dir` id, not only the later ones, so a bare `repo#N` unit key never names two dirs.
+- The plan's ADR line is skipped: no wave-plan ADR exists on main.

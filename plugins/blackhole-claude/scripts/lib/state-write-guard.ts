@@ -109,9 +109,18 @@ const ledgerEnumError = (candidate: unknown, live: unknown): string | null => {
 const asRecord = (value: unknown): Record<string, unknown> | undefined =>
   typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 
+/** A pure forge-sync advance: an in-flight entry moving implement to review with its own `pr` as the only field gained. Any other changed field makes it a bound transition. */
+const isForgeSyncAdvance = (cur: Record<string, unknown>, prev: Record<string, unknown>): boolean => {
+  const gainsPr = (prev.pr === undefined || prev.pr === null) && typeof cur.pr === 'number';
+  if (!gainsPr || prev.phase !== 'implement' || cur.phase !== 'review') return false;
+  const rest = (e: Record<string, unknown>) => Object.fromEntries(Object.entries(e).filter(([k]) => k !== 'pr' && k !== 'phase'));
+  return isDeepStrictEqual(rest(cur), rest(prev));
+};
+
 /** The first queue entry whose candidate transition needs the wave receipt and is not authorized by it, as a refusal reason.
  *  Bound: a `dispatch` stamp gained or changed, an entry turning `in-flight`, a phase change while in-flight. Never bound: a
- *  stamp cleared, an entry leaving in-flight, an unchanged entry, a live value outside the enums (legacy). The receipt is
+ *  stamp cleared, an entry leaving in-flight, an unchanged entry, a live value outside the enums (legacy), and a pure
+ *  forge-sync advance (`isForgeSyncAdvance`). The caller skips the whole check on a first write (no live file). The receipt is
  *  `wave-receipt.json` in `receiptDir`; it is judged for integrity and membership, never freshness (`wave-plan.ts check` owns that). */
 const receiptBindingError = (candidate: unknown, live: unknown, receiptDir: string): string | null => {
   const entries = asRecord(candidate);
@@ -128,11 +137,11 @@ const receiptBindingError = (candidate: unknown, live: unknown, receiptDir: stri
     const cur = asRecord(raw);
     if (!cur) continue;
     const prev = asRecord(liveEntries[num]);
-    const keys = unitKeys(receiptDir, num);
     const refuse = (transition: string, why: string) => `queue entry #${num} ${transition} without the wave receipt: ${why}; ${remedy}`;
     const holds = (role?: string, step?: string): string | null => {
       const r = load();
       if (!r.ok) return r.reason;
+      const keys = unitKeys(receiptDir, num, r.receipt);
       return receiptHolds(r.receipt, keys, role, step) ? null : `the receipt holds no unit ${keys[0]}${role ? ` for role ${role} step ${step}` : ''}`;
     };
 
@@ -152,7 +161,7 @@ const receiptBindingError = (candidate: unknown, live: unknown, receiptDir: stri
     if (prev === undefined || (typeof prevStatus === 'string' && states.includes(prevStatus) && prevStatus !== 'in-flight')) {
       const why = holds();
       if (why) return refuse('turns in-flight', why);
-    } else if (prevStatus === 'in-flight' && typeof prev?.phase === 'string' && phases.includes(prev.phase) && cur.phase !== prev.phase && !asRecord(prev.dispatch)) {
+    } else if (prevStatus === 'in-flight' && typeof prev?.phase === 'string' && phases.includes(prev.phase) && cur.phase !== prev.phase && !asRecord(prev.dispatch) && !isForgeSyncAdvance(cur, prev)) {
       const why = holds();
       if (why) return refuse(`changes phase ${prev.phase} to ${String(cur.phase)} while in-flight`, why);
     }
@@ -259,11 +268,12 @@ export const validateStateWrite = ({
     if (statusError) return { ok: false, reason: statusError };
   }
 
-  if (entityKey === QUEUE_ENTITY_KEY) {
+  // A first write has no live state to advance and no live file whose directory holds a receipt.
+  if (entityKey === QUEUE_ENTITY_KEY && liveExists) {
     const bindingError = receiptBindingError(
       (parsed as Record<string, unknown>)[entityKey],
       (liveParsed as Record<string, unknown> | null)?.[entityKey],
-      path.dirname(liveExists ? (livePath as string) : tmpPath),
+      path.dirname(livePath as string),
     );
     if (bindingError) return { ok: false, reason: bindingError };
   }
