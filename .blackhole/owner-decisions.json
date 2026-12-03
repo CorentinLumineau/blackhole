@@ -1,0 +1,8 @@
+{
+  "decisions": [
+    {
+      "date": "2026-12-03",
+      "text": "Owner launch gate 2026-12-03 ~06:20Z: scope = monorepo + blackhole (one orchestrator, cross-repo order on, blackhole config mirrors monorepo answers); merge immediate accepted; budget: run with no limit (4 workers, weekly 72% at launch); status page off accepted"
+    }
+  ]
+}

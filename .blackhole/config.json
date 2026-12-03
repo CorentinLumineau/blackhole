@@ -1,0 +1,104 @@
+{
+  "repo": "CorentinLumineau/blackhole",
+  "target_branch": "main",
+  "forge": "github",
+  "parallel_max": 4,
+  "scratchpad_dir": "/tmp/campaign",
+  "size_label_prefix": "size:",
+  "default_touch_paths": [
+    "src/**",
+    "scripts/**",
+    "templates/**",
+    "documentation/**"
+  ],
+  "issue_labels": {
+    "campaign": "blackhole/backlog"
+  },
+  "scope_labels": [],
+  "auto_sync": true,
+  "adaptive_routing": true,
+  "router_confidence_thresholds": {
+    "split": 70,
+    "design": 70,
+    "plan_mode": 70,
+    "security": 70,
+    "docs": 70
+  },
+  "docs_governance": {
+    "enabled": true,
+    "companion_files": true,
+    "docs_impact_routing": true,
+    "write_governance": true,
+    "severity_overrides": {}
+  },
+  "kaizen": {
+    "enabled": false,
+    "kinds": [
+      "quickwins",
+      "best-practices",
+      "coverage",
+      "refactor",
+      "bug"
+    ],
+    "trigger": "on-empty",
+    "loop_interval": 5,
+    "min_priority": 30,
+    "max_issues_per_wave": 10,
+    "max_waves": 20
+  },
+  "incident_mode": {
+    "enabled": false,
+    "parallel_max_override": 1,
+    "pause_discovery": true
+  },
+  "worker_model_policy": "cost-optimized",
+  "entry_mode": "multitask",
+  "merge_mode": "immediate",
+  "resource_policy": {
+    "fan_out_override": "owner 2026-11-29: 4 workers total across both repos; temporarily 2 (orchestrator 2026-11-29 after the CI audit: agents run on the Mac mini that also hosts CI, and nothing caps the sum until #6191 lands)",
+    "mitigations": [
+      "every worker is a separate ~300 MB claude process on this workstation (measured 2026-11-20); at most 4 workers in flight in total, counting agents inside a workflow; spawn none below 2.5 GB available",
+      "test/build-bearing workers (implementers) are bounded by resource-gate.ts before each spawn (go/degrade/defer) and serialize their runs through with-test-lock",
+      "writers work in worktrees under this session root (.blackhole/.tmp/wt-*); the orchestrator keeps its cwd at the root because the write guard keys on it"
+    ],
+    "pace": {
+      "stop_pct": 100
+    }
+  },
+  "wave_scheduling": {
+    "pr_sizing": {
+      "mode": "milestone"
+    }
+  },
+  "status_page": {
+    "enabled": false
+  },
+  "usage_budget": {
+    "enabled": false,
+    "rates": {
+      "orchestrator_pct_per_hour": 6,
+      "worker_pct_per_hour": 9,
+      "orchestrator_weekly_pct_per_hour": 0.6,
+      "worker_weekly_pct_per_hour": 0.9
+    },
+    "weekly": {
+      "target_at_reset": null,
+      "no_new_starts_at": 99,
+      "stop_campaign_at": 100
+    },
+    "five_hour": {
+      "no_spawn_at": 95,
+      "stop_workers_at": 100
+    },
+    "max_workers": 6
+  },
+  "campaign_scope": {
+    "entries": [
+      {
+        "kind": "in",
+        "text": "CorentinLumineau/blackhole, run together with CorentinLumineau/monorepo from one orchestrator (owner 2026-12-03 launch gate: Yes + blackhole)",
+        "set_at": "2026-12-03"
+      }
+    ]
+  }
+}
