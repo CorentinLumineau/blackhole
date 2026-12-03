@@ -1,5 +1,5 @@
 <meta name="dash-one-writer">
-<meta name="bh-template-version" content="11">
+<meta name="bh-template-version" content="12">
 <style>
   /* Colours: the artifact page's own tokens, with a fallback for a page that defines none. --cd-info,
      the warm "your move" panel and the done column have no page token, so they are set here. */
@@ -156,6 +156,23 @@
 </div>
 
 <script>
+  /* bh-loaders:start */
+  // A store document holds its rows as JSON array text; a malformed value throws, so the dataset reads as failed.
+  const parseRows = (doc) => JSON.parse(doc.rows);
+  dash.loader('overview', { description: 'Campaign state, headline and stage counts', fn: parseRows });
+  dash.loader('moves', { description: 'What needs the owner next', fn: parseRows });
+  dash.loader('blockers', { description: 'What is stopping work', fn: parseRows });
+  dash.loader('board', { description: 'Every issue as a card, by stage', fn: parseRows });
+  dash.loader('streams', { description: 'Parallel work streams', fn: parseRows });
+  dash.loader('scope', { description: 'The recorded scope of the campaign', fn: parseRows });
+  dash.loader('config', { description: 'Campaign configuration rows', fn: parseRows });
+  dash.loader('decisions', { description: 'Owner decisions on record', fn: parseRows });
+  dash.loader('links', { description: 'Links to the campaign artifacts', fn: parseRows });
+  dash.loader('budget', { description: 'Usage budget rows', fn: parseRows });
+  dash.loader('run', { description: 'Run route, decisions mode and coordination role', fn: parseRows });
+  dash.loader('pending', { description: 'Owner decisions parked for the next decide round', fn: parseRows });
+  /* bh-loaders:end */
+
   /* bh-stale:start */
   function bhState(overview, nowMs) {
     const last = overview ? Date.parse(overview.last_activity_at) : NaN;

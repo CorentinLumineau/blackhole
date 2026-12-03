@@ -5,6 +5,9 @@ import { fixtureReport } from './data-fixture.ts';
 import { buildStatusData, STATUS_DATASET_IDS, type StatusDatasetId } from './data.ts';
 import { isStateStale, STALE_AFTER_HOURS } from './staleness.ts';
 
+/** One over the `main` value this slice was cut from (11), read at implement time. */
+const TEMPLATE_VERSION = 12;
+
 const TEMPLATE = fs.readFileSync(path.join(import.meta.dir, '../../../templates/status-dashboard/index.html'), 'utf8');
 
 /** The staleness functions are the template's own text between two markers; the test runs that text, not a copy. */
@@ -17,6 +20,34 @@ function loadStalenessFns(): {
   return new Function(`${m[1]}; return { bhState, bhAgo };`)();
 }
 
+/** The loaders are the template's own text between two markers; the test runs that text against a stub `dash`. */
+function loadLoaders(): Record<string, (doc: unknown) => unknown> {
+  const m = TEMPLATE.match(/\/\* bh-loaders:start \*\/([\s\S]*?)\/\* bh-loaders:end \*\//);
+  if (!m) throw new Error('template has no bh-loaders markers');
+  const out: Record<string, (doc: unknown) => unknown> = {};
+  new Function('dash', m[1])({ loader: (id: string, def: { fn: (doc: unknown) => unknown }) => { out[id] = def.fn; } });
+  return out;
+}
+
+describe('status dashboard template — store-kind dataset loaders', () => {
+  test('12 literal top-level dash.loader calls, one per STATUS_DATASET_IDS id, none in a loop', () => {
+    const ids = [...TEMPLATE.matchAll(/^\s*dash\.loader\('([^']+)'/gm)].map((m) => m[1]);
+    expect(ids).toHaveLength(12);
+    expect([...ids].sort()).toEqual([...STATUS_DATASET_IDS].sort());
+    expect(TEMPLATE).not.toMatch(/\.forEach\([^)]*dash\.loader|for \([^)]*\)\s*\{?\s*dash\.loader/);
+  });
+
+  test('a loader parses the store doc rows text into the row array and throws on malformed rows', () => {
+    const loaders = loadLoaders();
+    expect(Object.keys(loaders).sort()).toEqual([...STATUS_DATASET_IDS].sort());
+    for (const id of STATUS_DATASET_IDS) {
+      expect(loaders[id]({ rows: '[{"a":1}]', n: 1, at: 'x' })).toEqual([{ a: 1 }]);
+      expect(() => loaders[id]({ rows: '[{' })).toThrow();
+      expect(() => loaders[id]({})).toThrow();
+    }
+  });
+});
+
 describe('status dashboard template — the Data type page contract', () => {
   test('opens with the one-writer meta line', () => {
     expect(TEMPLATE.trimStart().startsWith('<meta name="dash-one-writer">')).toBe(true);
@@ -24,7 +55,8 @@ describe('status dashboard template — the Data type page contract', () => {
 
   test('carries an integer template version marker', () => {
     expect(TEMPLATE).toMatch(/<meta name="bh-template-version" content="\d+">/);
-    expect(TEMPLATE).toContain('<meta name="bh-template-version" content="11">');
+    expect(TEMPLATE.match(/name="bh-template-version"/g)).toHaveLength(1);
+    expect(TEMPLATE).toContain(`<meta name="bh-template-version" content="${TEMPLATE_VERSION}">`);
   });
 
   test('writes values with textContent only: no innerHTML, no inline handlers', () => {

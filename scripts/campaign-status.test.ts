@@ -1018,6 +1018,22 @@ describe('status --summary (the launch summary)', () => {
     expect(overviewOf(tempCampaign({}, { 'worker-context.json': record }))).toMatchObject({ worker_median_first_turn_tokens: 110_228, worker_respawns_cold: 3 });
   });
 
+  test('--db-batch prints writes.json whose file_path entries all exist, with an if_version only for a doc in --versions', () => {
+    const dir = tempCampaign({});
+    const out = path.join(dir, 'batch-out');
+    const versions = path.join(dir, 'versions');
+    fs.mkdirSync(path.join(versions, 'data/team/status-rows'), { recursive: true });
+    fs.writeFileSync(path.join(versions, 'data/team/status-rows/overview.json'), JSON.stringify({ version: 3, data: {} }));
+    const proc = Bun.spawnSync({ cmd: ['bun', 'run', 'scripts/campaign-status.ts', '--no-gh', '--campaign-dir', dir, '--db-batch', out, '--versions', versions], cwd: root });
+    expect(proc.exitCode).toBe(0);
+    expect(proc.stdout.toString().trim()).toBe(path.join(out, 'writes.json'));
+    const writes = JSON.parse(fs.readFileSync(path.join(out, 'writes.json'), 'utf8')) as { collection: string; doc_id: string; file_path: string; if_version?: number }[];
+    expect(writes.length).toBeLessThanOrEqual(50);
+    for (const w of writes) expect(fs.existsSync(w.file_path)).toBe(true);
+    expect(writes.find((w) => w.doc_id === 'overview' && w.collection === 'data/team/status-rows')?.if_version).toBe(3);
+    expect(writes.filter((w) => w.if_version !== undefined)).toHaveLength(1);
+  });
+
   test('a valid --usage changes the Budget row', () => {
     const dir = tempCampaign({ usage_budget: { enabled: true } }, { 'run-context.json': runContext('cursor', 'ask-user-question') });
     const before = row(summaryJson(dir, '--now', NOW_S), 'budget');

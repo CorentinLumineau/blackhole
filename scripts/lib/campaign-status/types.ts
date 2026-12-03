@@ -207,7 +207,7 @@ export type PrFacts = {
   read_at: string;
 };
 
-export type StatusMode = 'dashboard' | 'config-summary' | 'json' | 'html' | 'data' | 'summary';
+export type StatusMode = 'dashboard' | 'config-summary' | 'json' | 'html' | 'data' | 'db-batch' | 'summary';
 
 export type StatusArgs = {
   mode: StatusMode;
@@ -217,6 +217,10 @@ export type StatusArgs = {
   outPath: string | null;
   /** `--data` only: absolute directory the row files are written to; null otherwise. */
   dataDir: string | null;
+  /** `--db-batch` only: absolute directory `writes.json` and its docs are written to; null otherwise. */
+  dbBatchDir: string | null;
+  /** `--db-batch` only: the `ArtifactData list` out_dir root pinning document versions; null ⇒ every doc is created. */
+  versionsDir: string | null;
   /** `--summary` only: the raw `--usage` JSON (parsed by `main`, which exits 2 on a malformed one); null otherwise. */
   usage: string | null;
   /** `--summary` only: `--now` in epoch seconds; null ⇒ the clock. */
