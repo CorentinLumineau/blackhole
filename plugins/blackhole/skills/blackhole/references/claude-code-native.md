@@ -75,7 +75,7 @@ campaign raises goes through `askOrPark()` and is parked until the owner runs `/
    `scripts/usage-budget.ts` and, for test/build-bearing workers, `scripts/resource-gate.ts`. The
    fan-out is at most the smallest of their counts, and a usage stop drains and wakes per
    `phase-stop.md` § Usage stop.
-   Then check the batch itself: `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/pareto-order.ts --check-batch <issue,...>` (add
+   Then check the batch itself: `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/wave-plan.ts check-batch <issue,...>` (add
    `--light-only` while the resource gate defers), refused on exit 1 per `orchestrator-runtime.md` § Spawn.
 
 ## Per-issue chain granularity

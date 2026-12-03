@@ -29,7 +29,7 @@ step 8), so a long turn keeps its claims live.
 
 
 **Drain-first check (mandatory before every fan-out).** Run
-`bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/pareto-order.ts --check-batch <issue,...>` on the batch you are about to spawn, adding
+`bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/wave-plan.ts check-batch <issue,...>` on the batch you are about to spawn, adding
 `--light-only` when the resource gate said `defer`. Exit 1 names the new issues in the batch and the
 spawnable drain items (own open PRs that need a worker) it leaves out: swap them in, spawn the drain
 items first, and run light drain steps (review, recheck, artifact promotion) before routing anything
@@ -51,7 +51,9 @@ new. A batch never reaches the spawn call unchecked, whoever built it.
    release it with `release` at merge or blocker, and pass `--slot-cap <n>` to `usage-budget.ts` and `resource-gate.ts` so a round never plans
    past the free slots. The pool is one lock file outside any repo; a crashed session's slot is reclaimed once its lease (40 minutes) lapses.
    This round's target is the **smallest** of the pace target, the usage `workers` and (step 2) the
-   resource `batch_size`.
+   resource `batch_size`. `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/wave-plan.ts plan --pace '<pace-gate JSON>' --usage
+   '<usage-budget JSON>' --resource '<resource-gate JSON>'` (`planWave`, `scripts/lib/pareto-order.ts`)
+   applies the three verdicts below and prints the wave to spawn; the prose is its contract, the code is the rule.
    Pace gate: `STOP-NEW` spawns nothing (let in-flight workers finish, checkpoint, tell the owner),
    `THROTTLE` targets one, `HOLD` keeps the planned batch, `SCALE-UP` targets one more (only when
    another ready issue exists, never above `parallel_max`), and `unavailable` or a non-zero exit
@@ -73,8 +75,8 @@ new. A batch never reaches the spawn call unchecked, whoever built it.
    - mark a queue entry `failed` or `blocked`, or write a ledger row for the stop
    - bump `failed_attempts` or any retry counter
    - route to `stop --abandon`, or kill or abort a worker
-2. When the round includes test/build-bearing workers (implementers, or any worker that runs
-   `build`/`verify`/`test`), run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/resource-gate.ts --requested <target>` and spawn
+2. When the round includes a heavy step (`STEP_WEIGHT` in `scripts/lib/wave-shape.ts` is the one
+   light/heavy table: implementers, fix rounds, CI fixes and rebases), run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/resource-gate.ts --requested <target>` and spawn
    at most its `batch_size`; it can only cut the target, never raise it: `go` keeps it, `degrade`
    cuts it to one, `defer` spawns none this turn (log the reasons and retry next turn),
    `unavailable` keeps it and logs the reason. A non-zero exit (bad flags or a malformed config)

@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import type { QueueIssue } from './campaign-status/types.ts';
-import { checkBatch, drainStep, heldOf, orderIssues, orderReady, readyHold, selectBatch, unscoredIn, waveOf, type DrainStep } from './pareto-order.ts';
+import type { PaceGateVerdict } from './pace-gate.ts';
+import { checkBatch, drainStep, heldOf, orderIssues, orderReady, planWave, readyHold, waveOf, type DrainStep, type WaveInput } from './pareto-order.ts';
+import type { ResourceGateVerdict } from './resource-gate.ts';
+import type { UsageVerdict, UsageVerdictName } from './usage-budget.ts';
 
 const p = (gain: number, effort: number) => ({ gain, effort, priority: gain * (11 - effort) });
 const ready = (extra: QueueIssue = {}): QueueIssue => ({ status: 'ready', ...extra });
@@ -13,6 +16,10 @@ const fixture = (): Record<string, QueueIssue> => ({
   '5': ready({ pareto: p(7, 1) }),
   '6': ready({ pareto: p(10, 1), depends_on: [1] }),
 });
+
+// What a spawn round would start: the issue numbers of `planWave`'s units, one slot each.
+const spawn = (issues: Record<string, QueueIssue>, slots: number, pins: number[] = []): number[] =>
+  planWave({ campaigns: [{ repo: 'r', issues, userQueueOrder: pins }], parallelMax: slots }).units.map((u) => u.issue);
 
 describe('waveOf', () => {
   test('no deps is wave 0; an unmet dep adds a wave; a merged or closed dep does not', () => {
@@ -51,34 +58,6 @@ describe('orderReady', () => {
       '2': ready({ labels: ['pareto:P4'], pareto: { gain: 9, effort: 1, priority: 90 } }),
     } as Record<string, QueueIssue>;
     expect(orderReady(issues)).toEqual([2, 1]);
-  });
-});
-
-describe('selectBatch', () => {
-  test('takes from the lowest wave only', () => {
-    expect(selectBatch(fixture(), 2)).toEqual([3, 5]);
-    expect(selectBatch(fixture(), 10)).toEqual([3, 5, 2, 1, 4]);
-  });
-  test('user_queue_order wins over Pareto, within the current wave', () => {
-    expect(selectBatch(fixture(), 3, [2, 6])).toEqual([2, 3, 5]);
-  });
-  test('unpinned issues follow stored priority, not key order or number', () => {
-    const issues = { '1': ready({ pareto: p(2, 9) }), '9': ready({ pareto: p(9, 1) }) } as Record<string, QueueIssue>;
-    expect(selectBatch(issues, 1)).toEqual([9]);
-    expect(selectBatch(issues, 2, [])).toEqual([9, 1]);
-  });
-  test('an empty user_queue_order gives exactly the Pareto order', () => {
-    expect(selectBatch(fixture(), 10, [])).toEqual(orderReady(fixture()).filter((n) => n !== 6));
-  });
-  test('a pinned low-priority issue ranks first in its wave', () => {
-    expect(selectBatch(fixture(), 2, [4])).toEqual([4, 3]);
-  });
-  test('a pin in a later wave does not leapfrog a lower-wave issue', () => {
-    expect(selectBatch(fixture(), 1, [6])).toEqual([3]);
-  });
-  test('empty and non-positive limits', () => {
-    expect(selectBatch({}, 4)).toEqual([]);
-    expect(selectBatch(fixture(), 0)).toEqual([]);
   });
 });
 
@@ -155,9 +134,9 @@ describe('drainStep', () => {
 
   test('a linked PR that landed while the issue stays open is held and never selected', () => {
     const landed = { status: 'blocked', phase: 'review', pr: 5825, notes: 'linked-pr-landed #5825' } as QueueIssue;
-    const issues = { '42': landed, '43': { status: 'ready', phase: 'handle' } } as Record<string, QueueIssue>;
+    const issues = { '42': landed, '43': { status: 'ready', phase: 'handle', pareto: p(5, 5) } } as Record<string, QueueIssue>;
     expect(orderReady(issues)).toEqual([43]);
-    expect(selectBatch(issues, 4)).toEqual([43]);
+    expect(spawn(issues, 4)).toEqual([43]);
     expect(heldOf(issues)).toEqual([{ issue: 42, reason: 'owner' }]);
   });
 });
@@ -193,7 +172,7 @@ describe('ready entries behind a gate', () => {
   test('a ready entry with an owner note is neither ordered nor selected, and is listed as held', () => {
     const issues = { '1': ready({ notes: 'awaiting-user-clarification', pareto: p(10, 1) }), '2': ready({ pareto: p(2, 9) }) } as Record<string, QueueIssue>;
     expect(orderReady(issues)).toEqual([2]);
-    expect(selectBatch(issues, 4)).toEqual([2]);
+    expect(spawn(issues, 4)).toEqual([2]);
     expect(heldOf(issues)).toEqual([{ issue: 1, reason: 'owner' }]);
   });
 });
@@ -203,7 +182,7 @@ describe('merge actions', () => {
     const issues = { '1': openPr(facts('LGTM')), '2': ready({ pareto: p(5, 5) }) } as Record<string, QueueIssue>;
     expect(drainStep(issues['1'])).toEqual(action('merge-gate'));
     expect(orderReady(issues)).toEqual([1, 2]);
-    expect(selectBatch(issues, 4)).toEqual([2]);
+    expect(spawn(issues, 4)).toEqual([2]);
   });
 
   test('actions follow the merge order: a stacked parent before its higher-Pareto child', () => {
@@ -222,12 +201,12 @@ describe('dependency hold', () => {
       '2': ready({ depends_on: [1], pareto: p(10, 1) }),
     } as Record<string, QueueIssue>;
     expect(orderReady(issues)).toEqual([2]);
-    expect(selectBatch(issues, 4)).toEqual([]);
+    expect(spawn(issues, 4)).toEqual([]);
   });
 
   test('a merged dependency releases the issue', () => {
-    const issues = { '1': { status: 'merged' }, '2': ready({ depends_on: [1] }) } as Record<string, QueueIssue>;
-    expect(selectBatch(issues, 4)).toEqual([2]);
+    const issues = { '1': { status: 'merged' }, '2': ready({ depends_on: [1], pareto: p(5, 5) }) } as Record<string, QueueIssue>;
+    expect(spawn(issues, 4)).toEqual([2]);
   });
 });
 
@@ -240,8 +219,8 @@ describe('drain-first', () => {
   ] as const)('%s open PR ranks before a higher-Pareto ready issue', (_kind, drain) => {
     const issues = { '1': drain, '2': fresh } as Record<string, QueueIssue>;
     expect(orderReady(issues)).toEqual([1, 2]);
-    expect(selectBatch(issues, 1)).toEqual([1]);
-    expect(selectBatch(issues, 2)).toEqual([1, 2]);
+    expect(spawn(issues, 1)).toEqual([1]);
+    expect(spawn(issues, 2)).toEqual([1, 2]);
   });
 
   test('a pin on a new ready issue does not leapfrog a drain PR', () => {
@@ -249,7 +228,7 @@ describe('drain-first', () => {
       '1': { status: 'in-flight', phase: 'review', pr: 50, pareto: p(2, 9) },
       '2': fresh,
     } as Record<string, QueueIssue>;
-    expect(selectBatch(issues, 2, [2])).toEqual([1, 2]);
+    expect(spawn(issues, 2, [2])).toEqual([1, 2]);
   });
 
   test('a wave-1 drain PR ranks before a wave-0 new issue and takes a batch slot', () => {
@@ -259,8 +238,8 @@ describe('drain-first', () => {
       '3': { status: 'in-flight', phase: 'implement' },
     } as Record<string, QueueIssue>;
     expect(orderReady(issues)).toEqual([2, 1]);
-    expect(selectBatch(issues, 2)).toEqual([2, 1]);
-    expect(selectBatch(issues, 1)).toEqual([2]);
+    expect(spawn(issues, 2)).toEqual([2, 1]);
+    expect(spawn(issues, 1)).toEqual([2]);
   });
 
   test('delivered-at-LGTM and foreign-lane PRs are not selected over new ready issues', () => {
@@ -270,7 +249,7 @@ describe('drain-first', () => {
       '3': fresh,
     } as Record<string, QueueIssue>;
     expect(orderReady(issues)).toEqual([3]);
-    expect(selectBatch(issues, 2)).toEqual([3]);
+    expect(spawn(issues, 2)).toEqual([3]);
     expect(heldOf(issues)).toEqual([{ issue: 1, reason: 'owner-merge' }, { issue: 2, reason: 'foreign' }]);
   });
 
@@ -280,16 +259,169 @@ describe('drain-first', () => {
       '2': { status: 'blocked', pr: 81, notes: 'merge-conflict-semantic:a.ts', pareto: p(8, 3) },
     } as Record<string, QueueIssue>;
     expect(orderReady(issues)).toEqual([2, 1]);
-    expect(selectBatch(issues, 2)).toEqual([2, 1]);
-    expect(selectBatch(issues, 2, [1])).toEqual([1, 2]);
+    expect(spawn(issues, 2)).toEqual([2, 1]);
+    expect(spawn(issues, 2, [1])).toEqual([1, 2]);
   });
 });
 
-describe('unscoredIn', () => {
-  test('lists the batch members with no stored score', () => {
-    const issues = { '1': { status: 'ready', pareto: { gain: 8, effort: 5, priority: 48 } }, '2': { status: 'ready' }, '3': { status: 'ready' } } as never;
-    expect(unscoredIn(issues, [1, 2, 3])).toEqual([2, 3]);
-    expect(unscoredIn(issues, [1])).toEqual([]);
+const pace = (verdict: PaceGateVerdict['verdict']): PaceGateVerdict => ({ verdict, concurrency: 4, reasons: [], wake_at: null });
+const usage = (verdict: UsageVerdictName, workers = 4): UsageVerdict => ({ verdict, workers, reasons: [], wake_at: null, hours_to_reset: null, weekly_fit: null });
+const resource = (verdict: ResourceGateVerdict['verdict'], batch_size = 4): ResourceGateVerdict => ({ verdict, batch_size, reasons: [] });
+const gates = { pace: pace('HOLD'), usage: usage('GO'), resource: resource('go') };
+const wave = (issues: Record<string, QueueIssue>, over: Partial<WaveInput> = {}) =>
+  planWave({ campaigns: [{ repo: 'r', issues }], parallelMax: 4, ...over });
+const nums = (xs: Array<{ issue: number }>) => xs.map((x) => x.issue);
+const reasonOf = (plan: ReturnType<typeof wave>, issue: number) => plan.held.find((h) => h.issue === issue)?.reason;
+const promote = () => openPr({ notes: 'artifact-unpromoted', ...facts('LGTM') });
+const fresh = (n: number, extra: QueueIssue = {}) => ready({ pareto: p(n, 1), ...extra });
+
+describe('planWave gates', () => {
+  test('defer with one slot: the light drain takes it and the new unit waits', () => {
+    const plan = wave({ '1': promote(), '2': fresh(5) }, { parallelMax: 1, ...gates, resource: resource('defer', 0) });
+    expect(nums(plan.units)).toEqual([1]);
+    expect(plan.lightOnly).toBe(true);
+    expect(reasonOf(plan, 2)).toBe('no-slot');
+  });
+
+  test('defer with two slots: a light new unit fills the second slot', () => {
+    const plan = wave({ '1': promote(), '2': fresh(5) }, { parallelMax: 2, ...gates, resource: resource('defer', 0) });
+    expect(nums(plan.units)).toEqual([1, 2]);
+    expect(plan.units[1]).toMatchObject({ kind: 'new', step: 'plan', weight: 'light' });
+  });
+
+  test('every drain entry held: new units fill the slots', () => {
+    const plan = wave({ '1': openPr({ notes: 'awaiting-user-clarification' }), '2': fresh(5), '3': fresh(6) });
+    expect(nums(plan.units)).toEqual([3, 2]);
+    expect(reasonOf(plan, 1)).toBe('owner');
+  });
+
+  test.each([
+    ['pace STOP-NEW', { pace: pace('STOP-NEW') }],
+    ['usage NO-SPAWN', { usage: usage('NO-SPAWN') }],
+    ['usage STOP-CAMPAIGN', { usage: usage('STOP-CAMPAIGN') }],
+  ] as const)('%s: no slots, a merge action is still listed', (_name, over) => {
+    const plan = wave({ '1': openPr(facts('LGTM')), '2': fresh(5) }, { ...gates, ...over });
+    expect(plan).toMatchObject({ slots: 0, pause: true, idle: false });
+    expect(nums(plan.actions)).toEqual([1]);
+    expect(plan.units).toEqual([]);
+  });
+
+  test('NO-NEW-STARTS plans a continuing unit and holds the new one', () => {
+    const issues = { '1': fresh(9), '2': fresh(5, { phase: 'implement' }) };
+    const plan = wave(issues, { ...gates, usage: usage('NO-NEW-STARTS') });
+    expect(plan.noNewStarts).toBe(true);
+    expect(plan.units.map((u) => [u.issue, u.kind])).toEqual([[2, 'continue']]);
+    expect(reasonOf(plan, 1)).toBe('no-new-starts');
+  });
+
+  test('THROTTLE allows one slot; usage workers cut the pool', () => {
+    const issues = { '1': fresh(9), '2': fresh(8), '3': fresh(7) };
+    expect(wave(issues, { ...gates, pace: pace('THROTTLE') }).slots).toBe(1);
+    expect(wave(issues, { ...gates, usage: usage('GO', 2) }).slots).toBe(2);
+    expect(wave(issues, { ...gates, pace: pace('SCALE-UP') }).slots).toBe(4);
+  });
+
+  test('live dispatch stamps are subtracted from the slot pool', () => {
+    const stamp = { receipt_id: 'r', role: 'planner', step: 'plan', at: 't' };
+    const issues = { '9': { status: 'in-flight', dispatch: stamp } as QueueIssue, '1': fresh(9), '2': fresh(8), '3': fresh(7) };
+    const plan = wave(issues, { parallelMax: 3 });
+    expect(plan.slots).toBe(2);
+    expect(nums(plan.units)).toEqual([1, 2]);
+    expect(reasonOf(plan, 9)).toBe('running');
+  });
+
+  test('test_slots is the slot count capped by the resource batch size; extra heavy units are deferred', () => {
+    const issues = { '1': fresh(9, { phase: 'implement' }), '2': fresh(8, { phase: 'implement' }) };
+    const plan = wave(issues, { ...gates, resource: resource('degrade', 1) });
+    expect(plan).toMatchObject({ slots: 4, testSlots: 1, lightOnly: false });
+    expect(nums(plan.units)).toEqual([1]);
+    expect(plan.deferred).toEqual([{ id: 'r#2', issue: 2, step: 'implement', reason: 'test-slots' }]);
+  });
+
+  test('a heavy step is deferred, never admitted, while the resource gate defers', () => {
+    const plan = wave({ '1': fresh(9, { phase: 'implement' }), '2': fresh(5) }, { ...gates, resource: resource('defer', 0) });
+    expect(nums(plan.units)).toEqual([2]);
+    expect(plan.deferred).toEqual([{ id: 'r#1', issue: 1, step: 'implement', reason: 'resource-defer' }]);
+  });
+
+  test('missing gates are named only when a heavy candidate exists', () => {
+    expect(wave({ '1': fresh(9, { phase: 'implement' }) }).missingGates).toEqual(['pace', 'usage', 'resource']);
+    expect(wave({ '1': fresh(9, { phase: 'implement' }) }, { pace: pace('HOLD') }).missingGates).toEqual(['usage', 'resource']);
+    expect(wave({ '1': fresh(9) }).missingGates).toEqual([]);
+  });
+});
+
+describe('planWave fill order and holds', () => {
+  test('actions first, then drain, continuing and new units, each group in Pareto order', () => {
+    const issues = {
+      '1': fresh(5),
+      '2': fresh(2, { phase: 'implement' }),
+      '3': openPr({ pareto: p(1, 9), ...facts(null) }),
+      '4': openPr(facts('LGTM')),
+      '5': fresh(10),
+    };
+    const plan = wave(issues, { ...gates });
+    expect(nums(plan.actions)).toEqual([4]);
+    expect(plan.units.map((u) => [u.issue, u.kind])).toEqual([[3, 'drain'], [2, 'continue'], [5, 'new'], [1, 'new']]);
+  });
+
+  test('a unit carries its chain and the step at its phase', () => {
+    const plan = wave({ '1': fresh(5, { route: { needs_design: true } }) });
+    expect(plan.units[0]).toMatchObject({ id: 'r#1', step: 'design', chain: ['design', 'plan', 'implement', 'review'] });
+  });
+
+  test('overlapping touch_paths hold the later unit; a live stamped issue counts', () => {
+    const a = fresh(9, { touch_paths: ['src/a/**'] });
+    const b = fresh(8, { touch_paths: ['src/a/b/**'] });
+    const stamp = { receipt_id: 'r', role: 'implementer', step: 'implement', at: 't' };
+    expect(reasonOf(wave({ '1': a, '2': b }), 2)).toBe('overlap');
+    const live = { status: 'in-flight', dispatch: stamp, touch_paths: ['src/a/**'] } as QueueIssue;
+    expect(reasonOf(wave({ '3': live, '2': b }), 2)).toBe('overlap');
+    expect(nums(wave({ '1': a, '2': fresh(8, { touch_paths: ['docs/**'] }) }).units)).toEqual([1, 2]);
+  });
+
+  test('a second migration_slot unit is held', () => {
+    const plan = wave({ '1': fresh(9, { migration_slot: true }), '2': fresh(8, { migration_slot: true }) });
+    expect(nums(plan.units)).toEqual([1]);
+    expect(reasonOf(plan, 2)).toBe('migration-slot');
+  });
+
+  test('only the first unit whose globs match a hot file starts; the second is held', () => {
+    const issues = { '1': fresh(9, { touch_paths: ['*.ts'] }), '2': fresh(8, { touch_paths: ['x.*'] }) };
+    const plan = planWave({ campaigns: [{ repo: 'r', issues, hotFiles: ['x.ts'] }], parallelMax: 4 });
+    expect(nums(plan.units)).toEqual([1]);
+    expect(reasonOf(plan, 2)).toBe('hot-file');
+  });
+
+  test('an unmet dependency, a missing score and a park flag each hold with their reason', () => {
+    const issues = {
+      '1': { status: 'in-flight', phase: 'implement' } as QueueIssue,
+      '2': fresh(9, { depends_on: [1] }),
+      '3': ready(),
+      '4': fresh(9, { route: { needs_clarification: true } }),
+    };
+    const plan = wave(issues);
+    expect([reasonOf(plan, 2), reasonOf(plan, 3), reasonOf(plan, 4)]).toEqual(['unmet-dependency', 'unscored', 'park']);
+    expect(plan.units).toEqual([]);
+  });
+
+  test('the dispatch verdict is asked only for an implement step; a refusal holds with its reasons', () => {
+    const asked: number[] = [];
+    const verdictFor = (_repo: string, issue: number) => {
+      asked.push(issue);
+      return { ok: false, reasons: ['route "plan" has no staged manifest entry'] };
+    };
+    const issues = { '1': fresh(9), '2': fresh(8, { phase: 'implement' }) };
+    const plan = wave(issues, { ...gates, verdictFor });
+    expect(asked).toEqual([2]);
+    expect(nums(plan.units)).toEqual([1]);
+    expect(plan.held.find((h) => h.issue === 2)).toMatchObject({ reason: 'dispatch-refused', detail: ['route "plan" has no staged manifest entry'] });
+  });
+
+  test('idle: slots are open and nothing is spawnable', () => {
+    const plan = wave({ '1': ready() });
+    expect(plan).toMatchObject({ idle: true, units: [], slots: 4 });
+    expect(reasonOf(plan, 1)).toBe('unscored');
   });
 });
 

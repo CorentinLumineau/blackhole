@@ -78,7 +78,7 @@ instructions: |
 
   ## Wave scheduling
 
-  Per `queue-dag.md` Step 4: compute execution waves via topological sort on `depends_on` before batch selection. Log `WAVE <N>` before spawning workers.
+  Per `queue-dag.md` Steps 4-5: compute execution waves via topological sort on `depends_on` before batch selection. Log `WAVE <N>` before spawning workers.
 
   **One turn per batch** means one orchestrator turn **includes** the barrier wait for that batch — not spawn-and-exit. Do not end the turn after logging `WAVE <N>` until the batch barrier clears.
 

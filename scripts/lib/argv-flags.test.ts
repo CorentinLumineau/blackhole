@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { parseFlags, requireFlag, unknownFlagKeys } from './argv-flags.ts';
+import { flagValues, parseFlags, requireFlag, unknownFlagKeys } from './argv-flags.ts';
 
 describe('parseFlags', () => {
   test('a normal --flag value pair parses to a string value', () => {
@@ -56,5 +56,16 @@ describe('unknownFlagKeys', () => {
 
   test('an empty flags object has no unknown keys regardless of the known-key list', () => {
     expect(unknownFlagKeys({}, ['a', 'b'])).toEqual([]);
+  });
+});
+
+describe('flagValues', () => {
+  test('returns every string value of a repeated flag, in order', () => {
+    expect(flagValues(['--dir', 'a', '--x', '1', '--dir', 'b'], 'dir')).toEqual(['a', 'b']);
+  });
+
+  test('skips a boolean occurrence and returns [] for an absent flag', () => {
+    expect(flagValues(['--dir', '--other', 'v'], 'dir')).toEqual([]);
+    expect(flagValues(['--other', 'v'], 'dir')).toEqual([]);
   });
 });

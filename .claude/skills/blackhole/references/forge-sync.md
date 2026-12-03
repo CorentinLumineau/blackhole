@@ -453,7 +453,7 @@ The `pareto:P4` label means backlog only; it does not change the
 
 A ready issue with no valid `Pareto:` line is scored before batch selection, in the same turn, and
 a scored one is re-scored when its score is stale: the queue's `pareto` is what
-`scripts/pareto-order.ts` ranks by, and an unscored issue ranks last. The scoring is the
+`planWave` (`scripts/lib/pareto-order.ts`) ranks by, and an unscored issue ranks last and is held `unscored`. The scoring is the
 orchestrator's own judgement; the script only finds and writes. The same four steps run at Phase 0
 bootstrap (after the sync, before the launch summary) and in every Phase 5 loop turn (after the
 sync, before the ready set), so the order is current when the first worker spawns and stays current
@@ -488,9 +488,8 @@ or a scored one that is stale for a reason named in step 1.
    replaced), `already-scored` (the score is current: the forge line wins and is never overwritten;
    only its label is reconciled, which also heals an interrupted earlier run) or `skipped` with a
    reason (not in the queue, not open). Re-running it with the same file changes nothing.
-4. `bun run scripts/pareto-order.ts --require-scored` takes the batch and exits 1 naming any
-   unscored issue in it: a batch is never spawned from an unscored ready issue. On exit 1 the
-   orchestrator runs steps 1-3 for the issues it names, then takes the batch again.
+4. `bun run scripts/wave-plan.ts plan` holds every unscored ready issue as `unscored`: a wave is never
+   spawned from one. The orchestrator runs steps 1-3 for the issues held `unscored`, then plans again.
 
 `bun run scripts/pareto-score.ts verify` is the read-only audit: it lists open `ready` issues whose
 `Pareto:` line is missing or invalid, or whose labels are not exactly the one matching `pareto:P*`
