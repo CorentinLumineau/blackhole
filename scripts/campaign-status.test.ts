@@ -569,7 +569,7 @@ describe('renderConfigSummary', () => {
 
     expect(out).toContain('milestone **v0.14.0**');
     expect(out).toContain('**Merge mode:** gated-batch');
-    expect(out).toContain('**Parallel max:** 2');
+    expect(out).toContain('**Parallel max:** 1');
     expect(out).toContain('**Kaizen:** enabled');
     expect(out).toContain('**Docs governance:** disabled');
     expect(out).toContain('**Incident mode:** enabled');
@@ -1079,13 +1079,12 @@ describe('usage-caps subcommand', () => {
   };
 
   test('prints the merged usage_budget block and exits 0, leaving config.json untouched', () => {
-    const dir = campaignWith({ parallel_max: 3, usage_budget: { max_workers: 2, rates: { worker_pct_per_hour: 9 } } });
+    const dir = campaignWith({ parallel_max: 3, usage_budget: { rates: { worker_pct_per_hour: 9 } } });
     try {
       const before = fs.readFileSync(path.join(dir, 'config.json'), 'utf-8');
       const proc = run(dir, '--enabled', 'true', '--stop-workers-at', '50', '--target-at-reset', '80');
       expect(proc.exitCode).toBe(0);
       expect(JSON.parse(proc.stdout.toString())).toEqual({
-        max_workers: 2,
         rates: { worker_pct_per_hour: 9 },
         enabled: true,
         five_hour: { no_spawn_at: 45, stop_workers_at: 50 },
