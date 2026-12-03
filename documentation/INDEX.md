@@ -184,6 +184,7 @@
 | plans/plan-fix-cleanup-merged-branch-sweep-is-an-inert-no-op-on-gitlab-closed-mr-list-exclu.md | Plan for #1819: list merged GitLab MRs for the closed state and map head sha and target branch | plan | archived | on issue-close #1819 |
 | plans/plan-fix-config-registration-parent-key-coverage-for-nested-config-blocks-router-conf.md | Bugfix plan for V-CONFIG-02 nested-block leaf coverage — parent-row `(sub-keys: ...)` marker convention for `router_confidence_thresholds` | plan | current | on file change |
 | plans/plan-fix-forge-adapter-gh-api-job-log-reads-fail-on-newer-gh-cli-without-allow-escape.md | Plan for issue #1823: pass --allow-escape-sequences for gh api job log reads, with older-gh fallback | plan | archived | on file change |
+| plans/plan-fix-forge-sync-closed-issues-stay-ready-in-queue-json-and-block-pareto-order-req.md | Plan for closing live queue entries missing from a whole open forge list during sync step 5 | plan | archived | on issue-close #1821 |
 | plans/plan-fix-forge-sync-reconcile-linked-prs-and-record-pr-facts.md | Plan for issue 1786: reconcile a queue entry's linked PR in the forge sync (merged-while-open parks, closed-unmerged releases, out-of-window fallback), record pr_facts and ac_count, drop the in-memory QueueDrift correction | plan | archived | on issue-close #1786 |
 | plans/plan-fix-hooks-validate-file-changes-js-510-512-tests-fail-on-macos-os-tmpdir-under-p.md | Bugfix plan fixing hook-event-log.js's symlink-unaware `BARE_TEMP_DIRS` broad-root check (issue #714, R-21) — closes #510/#512 macOS test failures without weakening the guard | plan | current | on file change |
 | plans/plan-fix-scaffold-phase-0-journeys-md-companion-scaffold-creates-an-unindexed-doc-v-d.md | Implementation plan for closing the Phase-0 journeys.md companion-scaffold INDEX gap and correcting its documented target path (issue #728) | plan | current | on file change |
@@ -409,6 +410,7 @@
 | reviews/review-fix-docs-contract-use-the-resolved-archive-rule-in-index-generator-carry-step-an.md | Review artifact for issue #1803 (LGTM) | review | current | on file change |
 | reviews/review-fix-doctor-detect-inherited-git-dir-git-work-tree-git-index-file.md | Review artifact for issue #1777 (LGTM) | review | current | on file change |
 | reviews/review-fix-forge-adapter-pass-allow-escape-sequences-for-gh-api-job-log-reads.md | Review artifact for issue #1823 (LGTM) | review | current | on file change |
+| reviews/review-fix-forge-sync-close-live-entries-missing-from-a-whole-open-list.md | Review artifact for issue #1821 (LGTM) | review | current | on file change |
 | reviews/review-fix-forge-sync-reconcile-linked-prs-and-record-pr-facts.md | Review artifact for issue #1786 (LGTM) | review | current | on file change |
 | reviews/review-fix-hooks-admit-cwd-s-own-worktree-and-opt-in-scratchpad-dir-in-outside-worktree.md | Review artifact for issue #729 (LGTM) | review | current | on file change |
 | reviews/review-fix-hooks-extend-assigned-worktree-write-containment-to-bash-file-write-commands.md | Review artifact for issue #804 (LGTM) | review | current | on file change |
