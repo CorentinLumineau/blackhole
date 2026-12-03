@@ -1,0 +1,124 @@
+import { describe, expect, test } from 'bun:test';
+import type { ForgeAdapter } from './forge-adapter/types.ts';
+import {
+  parentsToRead,
+  planSubIssues,
+  syncSubIssues,
+  SUB_ISSUE_PARENT_READ_BUDGET,
+  SUB_ISSUE_WRITE_BUDGET,
+  type SubIssueEntry,
+} from './sub-issues.ts';
+
+const q = (epic_parent: number | null, extra: Partial<SubIssueEntry> = {}): SubIssueEntry => ({ status: 'ready', epic_parent, ...extra });
+const synced = (n: number | null): SubIssueEntry['forge_parent'] => ({ synced: n });
+const row = (issues: Record<string, SubIssueEntry>, children: Record<string, number[]>, child: number) =>
+  planSubIssues(issues, children).find((r) => r.child === child);
+
+describe('planSubIssues', () => {
+  test('a queue epic_parent the forge lacks plans one add', () => {
+    expect(row({ '5': q(1) }, { '1': [] }, 5)).toMatchObject({
+      action: 'push',
+      ops: [{ op: 'add', parent: 1, child: 5 }],
+      epicParent: 1,
+      synced: 1,
+    });
+  });
+
+  test('a child the forge added under a known parent becomes epic_parent and never touches depends_on (forge-side add)', () => {
+    const r = row({ '5': q(null, { forge_parent: synced(null) }), '6': q(1) }, { '1': [5] }, 5);
+    expect(r).toMatchObject({ action: 'adopt', ops: [], epicParent: 1, synced: 1 });
+    expect(Object.keys(r!)).not.toContain('dependsOn');
+  });
+
+  test('a parent removed on the forge since the last sync clears the queue value', () => {
+    expect(row({ '5': q(1, { forge_parent: synced(1) }) }, { '1': [] }, 5)).toMatchObject({ action: 'adopt', epicParent: null, synced: null });
+  });
+
+  test('a queue change since the last sync wins: the old link is removed, the new one added', () => {
+    const r = row({ '5': q(2, { forge_parent: synced(1) }) }, { '1': [5], '2': [] }, 5);
+    expect(r).toMatchObject({ action: 'push', epicParent: 2, synced: 2 });
+    expect(r!.ops).toEqual([{ op: 'remove', parent: 1, child: 5 }, { op: 'add', parent: 2, child: 5 }]);
+  });
+
+  test('a queue epic_parent cleared since the last sync removes the link we set', () => {
+    expect(row({ '5': q(null, { forge_parent: synced(1) }) }, { '1': [5] }, 5)).toMatchObject({
+      action: 'push',
+      ops: [{ op: 'remove', parent: 1, child: 5 }],
+      epicParent: null,
+    });
+  });
+
+  test('a child under a different forge parent the queue never set is a failed row: no replace, no ops', () => {
+    const r = row({ '5': q(2) }, { '1': [5], '2': [] }, 5);
+    expect(r).toMatchObject({ action: 'failed', ops: [], forge: 1, queue: 2 });
+  });
+
+  test('already in sync and recorded: no row', () => {
+    expect(row({ '5': q(1, { forge_parent: synced(1) }) }, { '1': [5] }, 5)).toBeUndefined();
+  });
+
+  test('a merged child is left alone', () => {
+    expect(planSubIssues({ '5': { status: 'merged', epic_parent: 1 } }, { '1': [] })).toEqual([]);
+  });
+
+  test('a child whose parent was not read is deferred, not guessed', () => {
+    expect(row({ '5': q(9) }, {}, 5)).toMatchObject({ action: 'deferred', ops: [] });
+  });
+
+  test('writes stop at the write budget, the rest are deferred rows', () => {
+    const issues: Record<string, SubIssueEntry> = {};
+    for (let i = 0; i < SUB_ISSUE_WRITE_BUDGET + 5; i++) issues[String(100 + i)] = q(1);
+    const rows = planSubIssues(issues, { '1': [] });
+    expect(rows.filter((r) => r.action === 'push')).toHaveLength(SUB_ISSUE_WRITE_BUDGET);
+    expect(rows.filter((r) => r.action === 'deferred')).toHaveLength(5);
+  });
+});
+
+describe('parentsToRead', () => {
+  test('25 parents: 20 are read and 5 are deferred, oldest read first', () => {
+    const issues: Record<string, SubIssueEntry> = {};
+    for (let p = 1; p <= 25; p++) issues[String(100 + p)] = q(p, { forge_parent: { synced: p, read_at: p <= 5 ? '2026-12-02' : '2026-12-01' } });
+    const { read, deferred } = parentsToRead(issues);
+    expect(read).toHaveLength(SUB_ISSUE_PARENT_READ_BUDGET);
+    expect(deferred).toEqual([1, 2, 3, 4, 5]);
+  });
+});
+
+describe('syncSubIssues', () => {
+  function adapter(supported = true) {
+    const children: Record<number, number[]> = { 1: [] };
+    const log: string[] = [];
+    const a = {
+      forge: 'github',
+      getSubIssues: async (p: number) => (supported ? { supported, children: children[p] ?? [] } : { supported, children: [] }),
+      addSubIssue: async (p: number, c: number) => void (log.push(`add ${p} ${c}`), (children[p] = [...(children[p] ?? []), c])),
+      removeSubIssue: async (p: number, c: number) => void (log.push(`remove ${p} ${c}`), (children[p] = (children[p] ?? []).filter((x) => x !== c))),
+    };
+    return { a: a as unknown as ForgeAdapter, log };
+  }
+
+  test('a dry run writes nothing', async () => {
+    const f = adapter();
+    const r = await syncSubIssues(f.a, { '5': q(1) }, null, 't');
+    expect(f.log).toEqual([]);
+    expect(r.rows[0]).toMatchObject({ action: 'push' });
+  });
+
+  test('apply writes the link, reads it back and records epic_parent and forge_parent', async () => {
+    const f = adapter();
+    const next: Record<string, SubIssueEntry> = { '5': q(1) };
+    const r = await syncSubIssues(f.a, { '5': q(1) }, next, 't');
+    expect(f.log).toEqual(['add 1 5']);
+    expect(r.errors).toEqual([]);
+    expect(next['5']).toMatchObject({ epic_parent: 1, forge_parent: { synced: 1, read_at: 't' } });
+  });
+
+  test('a forge without sub-issues is a skipped notice naming the backend and writes nothing', async () => {
+    const f = adapter(false);
+    const next: Record<string, SubIssueEntry> = { '5': q(1) };
+    const r = await syncSubIssues({ ...f.a, forge: 'gitea' } as ForgeAdapter, { '5': q(1) }, next, 't');
+    expect(r.skipped).toBe('unsupported: gitea has no native sub-issues');
+    expect(f.log).toEqual([]);
+    expect(next['5']).toEqual(q(1));
+  });
+});

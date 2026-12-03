@@ -72,9 +72,13 @@ campaign raises goes through `askOrPark()` and is parked until the owner runs `/
 
 3. **Spawn-round gates.** Before each fan-out, run the same gates Pattern B runs
    (`orchestrator-runtime.md` § Background worker barrier, Spawn steps 1-3): `scripts/pace-gate.ts`,
-   `scripts/usage-budget.ts` and, for test/build-bearing workers, `scripts/resource-gate.ts`. The
+   `scripts/usage-budget.ts`, `scripts/gh-budget.ts` (a `stop` spawns nothing) and, for test/build-bearing workers, `scripts/resource-gate.ts`. The
    fan-out is at most the smallest of their counts, and a usage stop drains and wakes per
-   `phase-stop.md` § Usage stop.
+   `phase-stop.md` § Usage stop. The one exemption is a wave run by the shipped `campaign-chains`
+   workflow (§ Claude Code below): the script slices nothing (the Workflow runtime still queues `agent()` calls) and honours only the `defer` verdict of
+   `resource-gate.ts`; the usage stop stays with the orchestrator.
+   Then check the batch itself: `bun run scripts/wave-plan.ts check-batch <issue,...>` (add
+   `--light-only` while the resource gate defers), refused on exit 1 per `orchestrator-runtime.md` § Spawn.
 
 ## Per-issue chain granularity
 
@@ -102,6 +106,24 @@ no coordinator, no background orchestrator agent. Fan-out for a wave's backgroun
 uses the `Workflow` tool when available; if a specific fan-out does not meet the `Workflow` tool's
 trigger conditions, fall back to the `Agent` tool with the same in-turn barrier discipline Pattern
 B already documents.
+
+The shipped `campaign-chains` workflow (`workflows/campaign-chains.js`, installed beside the agents)
+is the fan-out for a wave. The orchestrator hands it one wave as `computeWaves` cut it, with no
+re-sorting and no slicing, in two modes:
+
+1. `decide` routes, investigates and plans each issue and returns each issue's route.
+2. The orchestrator itself records those routes, serially, one issue at a time, with
+   `bun run scripts/record-route.ts --campaign-dir <abs repo-root>/.blackhole --issue <N> --route-file <path>`,
+   because `queue.json` and `findings-ledger.json` have one writer (`blackhole-state.md` § Single-writer
+   invariant) and the workflow writes neither.
+3. `dispatch` checks the host memory floor, then per issue runs the dispatch gate, the claim, the
+   implementer and the reviewer. Any gate result other than the integer 0 parks the issue, or stages
+   its concept when it needs a design, and no implementer is spawned.
+
+An `outcome` of `park`, `investigate` or `design-concept` is the orchestrator's to record and park;
+only `implement` carries a pull request. An `implement` outcome also carries an optional `review`
+field, the reviewer's `{verdict, findings[]}` passed through unchanged, so `findings` reach
+`scripts/review-aggregate.ts` and the ledger.
 
 ### Unharnessed
 
@@ -152,6 +174,10 @@ Rules that differ from the other harnesses:
   lists them) and `--thinking` one of `off|minimal|low|medium|high|xhigh|max` (`model-routing.md`
   § Unharnessed). A worker's session log is dropped unless `--keep-session` is passed.
 
+## CI-wait cadence
+
+An unharnessed barrier (a detached background poll standing in for a missing completion notification) follows the cadence rule in `merge-gate.md` § CI-wait poller contract; this file does not restate it.
+
 ## Cross-session budget transport
 
 The manager/peer shared-budget protocol (`multitask-mode.md` § Shared usage budget) needs a way
@@ -169,7 +195,7 @@ session as `solo` and tells the owner, rather than waiting on messages that can 
 
 The main chat has no coordinator to publish the status page, so it ends **every** turn with the
 same step Pattern B's orchestrator has in `checkpoint-protocol.md` § Write order: forge sync →
-write `queue.json` + `findings-ledger.json` + `campaign-checkpoint.md` → `bun run scripts/campaign-status.ts --data` →
+write `queue.json` + `findings-ledger.json` + `campaign-checkpoint.md` → `bun run scripts/campaign-status.ts --db-batch` →
 update the Data dashboard (`bun run scripts/campaign-status.ts --html` on the other harnesses; `status-page.md` § Refresh procedure), unless `status_page.enabled` is
 `false`. A turn that skips it leaves the page stale; `bun run scripts/campaign-status.ts` prints a loud line when the
 state stopped moving for more than `STALE_AFTER_HOURS` or the page was never published.

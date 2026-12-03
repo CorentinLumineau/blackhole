@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { buildStatusReport } from './report.ts';
-import { buildStatusData, STATUS_DATASET_IDS, writeStatusData } from './data.ts';
+import { buildDbBatch, buildStatusData, loadVersions, STATUS_DATASET_IDS, STATUS_ROWS_COLLECTION, statusRowPath, writeDbBatch, writeStatusData, type DbVersions } from './data.ts';
 import { parseStatusArgs, STATUS_COMMAND } from './cli.ts';
 import { fixtureReport as report } from './data-fixture.ts';
 import { STALE_AFTER_HOURS } from './staleness.ts';
@@ -135,5 +135,151 @@ describe('buildStatusData: run dataset', () => {
   test('has five rows, Docs lifecycle last', () => {
     const run = buildStatusData(report()).run;
     expect(run.map((r) => r.key)).toEqual(['Run route', 'Decisions', 'Coordination', 'Doc carry', 'Docs lifecycle']);
+  });
+});
+
+describe('buildDbBatch — one ArtifactData batch from the same report', () => {
+  const withTmp = <T>(fn: (dir: string) => T): T => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bh-dbbatch-'));
+    try {
+      return fn(dir);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const storePath = (id: string) => `${STATUS_ROWS_COLLECTION}/${id}`;
+  const settled = (): DbVersions => ({
+    docs: Object.fromEntries(
+      STATUS_DATASET_IDS.flatMap((id, n) => [
+        [`${STATUS_ROWS_COLLECTION}/${id}`, { version: n + 1, sourcePath: 'x' }],
+        [`datasets/${id}`, { version: n + 100, sourcePath: 'x', source: { kind: 'store', path: storePath(id) } }],
+      ]),
+    ),
+  });
+  const doc = (dir: string, w: { file_path: string }) => JSON.parse(fs.readFileSync(w.file_path, 'utf8'));
+
+  test('statusRowPath is the store path of a dataset', () => {
+    expect(statusRowPath('board')).toBe('data/team/status-rows/board');
+  });
+
+  test('one row write per dataset whose rows parse back to the built rows; on an empty store each is created without if_version and every dataset doc is written', () =>
+    withTmp((dir) => {
+      const r = report();
+      const { writes } = buildDbBatch(dir, r, { docs: {} });
+      const built = buildStatusData(r);
+      const rowWrites = writes.filter((w) => w.collection === STATUS_ROWS_COLLECTION);
+      expect(rowWrites.map((w) => w.doc_id).sort()).toEqual([...STATUS_DATASET_IDS].sort());
+      for (const w of rowWrites) {
+        const d = doc(dir, w);
+        expect(JSON.parse(d.rows)).toEqual(built[w.doc_id as keyof typeof built]);
+        expect(d.n).toBe(built[w.doc_id as keyof typeof built].length);
+        expect(d.at).toBe(r.generated_at);
+        expect(w.op).toBe('set');
+        expect('if_version' in w).toBe(false);
+      }
+      expect(writes.filter((w) => w.collection === 'datasets')).toHaveLength(STATUS_DATASET_IDS.length);
+      expect(writes.length).toBeLessThanOrEqual(50);
+    }));
+
+  test('a doc present in the listing carries its version as if_version, an absent one carries none', () =>
+    withTmp((dir) => {
+      const versions: DbVersions = { docs: { [storePath('board')]: { version: 7, sourcePath: 'x' } } };
+      const { writes } = buildDbBatch(dir, report(), versions);
+      const byId = (id: string) => writes.find((w) => w.collection === STATUS_ROWS_COLLECTION && w.doc_id === id)!;
+      expect(byId('board').if_version).toBe(7);
+      expect('if_version' in byId('moves')).toBe(false);
+    }));
+
+  test('a settled store writes the 12 row docs only; a legacy file source is replaced with a store source and its version', () =>
+    withTmp((dir) => {
+      const steady = buildDbBatch(dir, report(), settled()).writes;
+      expect(steady).toHaveLength(STATUS_DATASET_IDS.length);
+      expect(steady.every((w) => w.collection === STATUS_ROWS_COLLECTION)).toBe(true);
+
+      const legacy = settled();
+      legacy.docs['datasets/board'] = { version: 55, sourcePath: 'x', source: { kind: 'file', path: '/_blob/abc' } };
+      const migrated = buildDbBatch(dir, report(), legacy).writes;
+      const ds = migrated.filter((w) => w.collection === 'datasets');
+      expect(ds.map((w) => w.doc_id)).toEqual(['board']);
+      expect(ds[0].if_version).toBe(55);
+      const d = doc(dir, ds[0]);
+      expect(d.source).toEqual({ kind: 'store', path: storePath('board') });
+      expect(d.updated.by).toBe('claude');
+      expect(d.edit.via).toBe('claude');
+    }));
+
+  test('rows are produced through writeStatusData: <dir>/rows/<id>.json equal the built rows', () =>
+    withTmp((dir) => {
+      const r = report();
+      buildDbBatch(dir, r, { docs: {} });
+      const built = buildStatusData(r);
+      for (const id of STATUS_DATASET_IDS) expect(JSON.parse(fs.readFileSync(path.join(dir, 'rows', `${id}.json`), 'utf8'))).toEqual(built[id]);
+    }));
+
+  test('a doc over 240 KB throws and never truncates', () =>
+    withTmp((dir) => {
+      const r = report();
+      const big = { ...r, moves: [{ text: 'x'.repeat(241 * 1024), url: null, ref: 1 }] } as unknown as typeof r;
+      expect(() => buildDbBatch(dir, big, { docs: {} })).toThrow(/240 KB/);
+    }));
+
+  test('docs each under 240 KB whose bytes sum past 1,000,000 throw', () =>
+    withTmp((dir) => {
+      const r = report();
+      const pad = (n: number) => 'y'.repeat(n);
+      const heavy = { ...r, moves: [{ text: pad(200_000), url: null, ref: 1 }], blockers: [{ text: pad(200_000), tone: 'bad', source: 's' }], decisions: [{ date: 'd', text: pad(200_000) }], links: [{ label: pad(200_000), url: 'u' }], streams: [{ name: pad(200_000) }] } as unknown as typeof r;
+      expect(() => buildDbBatch(dir, heavy, { docs: {} })).toThrow(/1,000,000/);
+    }));
+
+  test('more than 50 writes throws', () =>
+    withTmp((dir) => {
+      const r = report();
+      const manyIds = { docs: Object.fromEntries(STATUS_DATASET_IDS.map((id) => [`datasets/${id}`, { version: 1, sourcePath: 'x', source: { kind: 'file', path: 'p' } }])) } as DbVersions;
+      expect(buildDbBatch(dir, r, manyIds).writes.length).toBeLessThanOrEqual(50);
+      expect(() => buildDbBatch(dir, r, { docs: {} }, 10)).toThrow(/at most 10 writes/);
+    }));
+
+  test('writeDbBatch writes writes.json, every file_path exists, and returns the writes.json path', () =>
+    withTmp((dir) => {
+      const out = writeDbBatch(dir, report(), { docs: {} });
+      expect(out).toBe(path.join(dir, 'writes.json'));
+      const writes = JSON.parse(fs.readFileSync(out, 'utf8')) as { file_path: string }[];
+      expect(writes.length).toBeGreaterThan(0);
+      for (const w of writes) expect(fs.existsSync(w.file_path)).toBe(true);
+    }));
+});
+
+describe('loadVersions — reads an ArtifactData list out_dir', () => {
+  test('maps <collection>/<doc_id> to its version and exposes a dataset source; a missing dir is an empty map', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bh-versions-'));
+    try {
+      fs.mkdirSync(path.join(dir, 'datasets'), { recursive: true });
+      fs.mkdirSync(path.join(dir, 'data/team/status-rows'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'datasets/board.json'), JSON.stringify({ version: 4, data: { source: { kind: 'file', url: '/_blob/z' } } }));
+      fs.writeFileSync(path.join(dir, 'data/team/status-rows/board.json'), JSON.stringify({ version: 9, data: { rows: '[]' } }));
+      const v = loadVersions(dir);
+      expect(v.docs['datasets/board']).toMatchObject({ version: 4, source: { kind: 'file' } });
+      expect(v.docs['data/team/status-rows/board']).toMatchObject({ version: 9 });
+      expect(loadVersions(path.join(dir, 'nope')).docs).toEqual({});
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('parseStatusArgs --db-batch', () => {
+  test('--db-batch selects the mode; --versions rides along', () => {
+    expect(parseStatusArgs(['--db-batch', '/abs/b', '--versions', '/abs/v', '--no-gh'])).toMatchObject({ mode: 'db-batch', dbBatchDir: '/abs/b', versionsDir: '/abs/v' });
+    expect(parseStatusArgs(['--db-batch', '/abs/b'])).toMatchObject({ mode: 'db-batch', versionsDir: null });
+  });
+
+  test('--db-batch is mutually exclusive with --json, --html and --data', () => {
+    for (const f of [['--json'], ['--html'], ['--data', 'd']]) expect(() => parseStatusArgs(['--db-batch', 'b', ...f])).toThrow(/only one of/);
+  });
+
+  test('--db-batch without a directory throws; --versions without --db-batch throws', () => {
+    expect(() => parseStatusArgs(['--db-batch'])).toThrow(/--db-batch requires a directory/);
+    expect(() => parseStatusArgs(['--db-batch', '--no-gh'])).toThrow(/--db-batch requires a directory/);
+    expect(() => parseStatusArgs(['--versions', 'v'])).toThrow(/--versions requires --db-batch/);
   });
 });

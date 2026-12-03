@@ -1,0 +1,334 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import * as fs from 'fs';
+import * as path from 'path';
+import { cleanupDirEntries, makeTempDir } from './lib/fs.ts';
+import { resolveArchiveRetention } from './lib/state-write-guard.ts';
+import { MERGE_COMMAND_TIMEOUT_MS, MERGE_TRAIN_LOCK_LEASE_MS } from './lib/merge-gate/merge-train.ts';
+import type { PrReadiness } from './lib/merge-gate/pr-readiness.ts';
+import type { PrLanding } from './lib/forge-adapter/pr-landing.ts';
+import { main, runStep, spawnMerge, type MainIo, type StepDeps, type StepRun } from './merge-train.ts';
+
+const T0 = new Date('2026-12-03T12:00:00.000Z');
+const sha = (pr: number): string => String(pr % 10).repeat(40);
+const readiness = (pr: number, over: Partial<PrReadiness> = {}): PrReadiness => ({
+  pr,
+  head_sha: sha(pr),
+  gate_run: { status: 'completed', conclusion: 'success' },
+  labels: [],
+  mergeable: true,
+  owner_approved_fresh: null,
+  blocking_reasons: [],
+  ...over,
+});
+const OPEN: PrLanding = { state: 'open', mergedAt: null, mergeCommitSha: null };
+const MERGED: PrLanding = { state: 'merged', mergedAt: '2026-12-03T12:05:00.000Z', mergeCommitSha: 'f'.repeat(40) };
+
+type Harness = {
+  deps: StepDeps;
+  merged: number[];
+  mergeArgv: string[][];
+  rebased: { pr: number; head: string }[];
+  state: { now: Date; readiness: Record<number, PrReadiness>; landing: Record<number, PrLanding | null>; exit: number; throwOnMerge: boolean; alive: boolean };
+};
+
+const harness = (): Harness => {
+  const state: Harness['state'] = { now: T0, readiness: {}, landing: {}, exit: 0, throwOnMerge: false, alive: true };
+  const h: Harness = { merged: [], mergeArgv: [], rebased: [], state, deps: undefined as unknown as StepDeps };
+  h.deps = {
+    now: () => state.now,
+    readiness: (_repo, pr) => state.readiness[pr] ?? readiness(pr),
+    landing: (_repo, pr) => (pr in state.landing ? state.landing[pr] : OPEN),
+    runMerge: (argv) => {
+      if (state.throwOnMerge) throw new Error('spawn failed');
+      h.mergeArgv.push(argv);
+      const pr = Number(argv[2]);
+      h.merged.push(pr);
+      if (state.exit === 0) state.landing[pr] = MERGED;
+      return { status: state.exit, stderr: state.exit === 0 ? '' : 'merge failed' };
+    },
+    updateBranch: (_repo, pr, head) => {
+      h.rebased.push({ pr, head });
+      return { verdict: 'UPDATED' };
+    },
+    pendingLabel: 'owner-gate',
+    pidAlive: () => state.alive,
+  };
+  return h;
+};
+
+describe('merge-train step', () => {
+  let dir: string;
+  let queuePath: string;
+  const writeQueue = (prs: unknown[], extra: Record<string, unknown> = {}): void => {
+    fs.writeFileSync(queuePath, JSON.stringify({ version: 1, repo: 'o/n', merge_command: ['bash', 'merge.sh', '{pr}', '{head}'], prs, ...extra }, null, 2));
+  };
+  const readQueue = () => JSON.parse(fs.readFileSync(queuePath, 'utf-8')) as { prs: Record<string, unknown>[] };
+  const entryOf = (pr: number) => readQueue().prs.find((p) => p.pr === pr) as Record<string, unknown>;
+
+  beforeEach(() => {
+    dir = makeTempDir('merge-train');
+    queuePath = path.join(dir, 'merge-train.json');
+  });
+  afterEach(() => {
+    cleanupDirEntries(dir);
+    fs.rmdirSync(dir);
+  });
+
+  test('a stuck PR is reported and skipped; the later ready PR merges in the same call', () => {
+    writeQueue([{ pr: 1, gate_absent_since: '2026-12-03T10:00:00.000Z' }, { pr: 2 }]);
+    const h = harness();
+    h.state.readiness[1] = readiness(1, { gate_run: 'absent' });
+    const run = runStep(queuePath, h.deps) as Extract<StepRun, { exitCode: 0 }>;
+    expect(run.result.action).toBe('merged');
+    expect(run.result.pr).toBe(2);
+    expect(run.result.classes).toEqual([{ pr: 1, class: 'stuck', reason: expect.any(String) }, { pr: 2, class: 'ready', reason: 'gate passed' }]);
+    expect(entryOf(1).status).toBe('queued');
+    expect(entryOf(2)).toMatchObject({ status: 'merged', merging_head: null });
+  });
+
+  test('at most one PR merges per call and the merge command receives {pr} and {head}', () => {
+    writeQueue([{ pr: 1 }, { pr: 2 }]);
+    const h = harness();
+    runStep(queuePath, h.deps);
+    expect(h.merged).toEqual([1]);
+    expect(h.mergeArgv[0]).toEqual(['bash', 'merge.sh', '1', sha(1)]);
+    expect(entryOf(2).status).toBe('queued');
+  });
+
+  test('restart resume: gate_absent_since persists and a later fresh call classifies stuck', () => {
+    writeQueue([{ pr: 1 }]);
+    const h = harness();
+    h.state.readiness[1] = readiness(1, { gate_run: 'absent' });
+    const first = runStep(queuePath, h.deps) as Extract<StepRun, { exitCode: 0 }>;
+    expect(first.result.classes[0].class).toBe('waiting');
+    expect(entryOf(1).gate_absent_since).toBe(T0.toISOString());
+    const later = harness();
+    later.state.readiness[1] = readiness(1, { gate_run: 'absent' });
+    later.state.now = new Date(T0.getTime() + 21 * 60_000);
+    const second = runStep(queuePath, later.deps) as Extract<StepRun, { exitCode: 0 }>;
+    expect(second.result.classes[0].class).toBe('stuck');
+    expect(later.merged).toEqual([]);
+  });
+
+  test('an entry left merging whose landing reads merged is reconciled without re-running the merge', () => {
+    writeQueue([{ pr: 1, status: 'merging', merging_head: sha(1) }]);
+    const h = harness();
+    h.state.landing[1] = MERGED;
+    const run = runStep(queuePath, h.deps) as Extract<StepRun, { exitCode: 0 }>;
+    expect(h.merged).toEqual([]);
+    expect(run.result.action).toBe('none');
+    expect(entryOf(1)).toMatchObject({ status: 'merged', merged_at: MERGED.mergedAt });
+  });
+
+  test('an entry left merging whose landing reads open is merged at most once across calls', () => {
+    writeQueue([{ pr: 1, status: 'merging', merging_head: sha(1) }]);
+    const h = harness();
+    runStep(queuePath, h.deps);
+    runStep(queuePath, h.deps);
+    expect(h.merged).toEqual([1]);
+    expect(entryOf(1).status).toBe('merged');
+  });
+
+  test('a PR closed without merging is dropped; an unreadable landing leaves a merging entry alone', () => {
+    writeQueue([{ pr: 1 }, { pr: 2, status: 'merging', merging_head: sha(2) }]);
+    const h = harness();
+    h.state.landing[1] = { state: 'closed-unmerged', mergedAt: null, mergeCommitSha: null };
+    h.state.landing[2] = null;
+    runStep(queuePath, h.deps);
+    expect(h.merged).toEqual([]);
+    expect(entryOf(1).status).toBe('dropped');
+    expect(entryOf(2).status).toBe('merging');
+  });
+
+  test('a blocked entry whose PR was merged or closed by hand is reconciled to merged or dropped', () => {
+    writeQueue([{ pr: 1, status: 'blocked', last_reason: 'x' }, { pr: 2, status: 'blocked' }, { pr: 3, status: 'blocked' }]);
+    const h = harness();
+    h.state.landing[1] = MERGED;
+    h.state.landing[2] = { state: 'closed-unmerged', mergedAt: null, mergeCommitSha: null };
+    h.state.landing[3] = null;
+    runStep(queuePath, h.deps);
+    expect(entryOf(1)).toMatchObject({ status: 'merged', merged_at: MERGED.mergedAt });
+    expect(entryOf(2).status).toBe('dropped');
+    expect(entryOf(3).status).toBe('blocked');
+  });
+
+  test('the merge command timeout is shorter than the lock lease, so a lock is never reclaimed under a live merge', () => {
+    expect(MERGE_COMMAND_TIMEOUT_MS).toBeLessThan(MERGE_TRAIN_LOCK_LEASE_MS);
+  });
+
+  test('gate timeout re-queues once and a second timeout blocks the PR for good', () => {
+    writeQueue([{ pr: 1 }]);
+    const h = harness();
+    h.state.exit = 124;
+    expect((runStep(queuePath, h.deps) as Extract<StepRun, { exitCode: 0 }>).result.action).toBe('rerun');
+    expect(entryOf(1)).toMatchObject({ status: 'queued', gate_timeout_reruns: 1 });
+    runStep(queuePath, h.deps);
+    expect(entryOf(1).status).toBe('blocked');
+    runStep(queuePath, h.deps);
+    expect(h.merged).toEqual([1, 1]);
+  });
+
+  test('base drift on a non-gated PR rebases once through updateBranch with the merged head', () => {
+    writeQueue([{ pr: 1 }]);
+    const h = harness();
+    h.state.exit = 3;
+    expect((runStep(queuePath, h.deps) as Extract<StepRun, { exitCode: 0 }>).result.action).toBe('rebased');
+    expect(h.rebased).toEqual([{ pr: 1, head: sha(1) }]);
+    expect(entryOf(1)).toMatchObject({ status: 'queued', rebases: 1 });
+    runStep(queuePath, h.deps);
+    expect(h.rebased).toHaveLength(1);
+    expect(entryOf(1).status).toBe('blocked');
+  });
+
+  test('base drift on an owner-gated PR is blocked and never rebased', () => {
+    writeQueue([{ pr: 1 }]);
+    const h = harness();
+    h.state.exit = 3;
+    h.state.readiness[1] = readiness(1, { labels: ['owner-gate'], owner_approved_fresh: true });
+    runStep(queuePath, h.deps);
+    expect(h.rebased).toEqual([]);
+    expect(entryOf(1).status).toBe('blocked');
+  });
+
+  test('exit 0 with the landing not confirmed leaves the entry merging for the next reconcile', () => {
+    writeQueue([{ pr: 1 }]);
+    const h = harness();
+    h.deps.runMerge = () => ({ status: 0, stderr: '' });
+    const run = runStep(queuePath, h.deps) as Extract<StepRun, { exitCode: 0 }>;
+    expect(run.result.action).toBe('none');
+    expect(entryOf(1).status).toBe('merging');
+  });
+
+  describe('lock', () => {
+    const lockPath = (): string => `${queuePath}.lock`;
+
+    test('a live holder yields action locked, no merge and an unchanged queue file', () => {
+      writeQueue([{ pr: 1 }]);
+      fs.writeFileSync(lockPath(), JSON.stringify({ pid: 424242, acquired_at: T0.getTime() }));
+      const before = fs.readFileSync(queuePath);
+      const h = harness();
+      const run = runStep(queuePath, h.deps) as Extract<StepRun, { exitCode: 0 }>;
+      expect(run.result.action).toBe('locked');
+      expect(h.merged).toEqual([]);
+      expect(fs.readFileSync(queuePath).equals(before)).toBe(true);
+    });
+
+    test('a dead-pid lock is reclaimed and the step proceeds', () => {
+      writeQueue([{ pr: 1 }]);
+      fs.writeFileSync(lockPath(), JSON.stringify({ pid: 424242, acquired_at: T0.getTime() }));
+      const h = harness();
+      h.state.alive = false;
+      expect((runStep(queuePath, h.deps) as Extract<StepRun, { exitCode: 0 }>).result.action).toBe('merged');
+      expect(fs.existsSync(lockPath())).toBe(false);
+    });
+
+    test('the lock is gone after every call, a throwing merge command included', () => {
+      writeQueue([{ pr: 1 }]);
+      const h = harness();
+      runStep(queuePath, h.deps);
+      expect(fs.existsSync(lockPath())).toBe(false);
+      writeQueue([{ pr: 2 }]);
+      h.state.throwOnMerge = true;
+      const run = runStep(queuePath, h.deps);
+      expect(run.exitCode).toBe(1);
+      expect(fs.existsSync(lockPath())).toBe(false);
+      expect(entryOf(2).status).toBe('merging');
+    });
+  });
+
+  describe('persistence guard', () => {
+    test('a candidate smaller than the live file is refused: exit 1, live bytes unchanged, no .tmp left', () => {
+      writeQueue([{ pr: 1 }]);
+      const h = harness();
+      const grown = `${JSON.stringify({ version: 1, repo: 'o/n', merge_command: ['x'], prs: [{ pr: 1 }, { pr: 2 }, { pr: 3 }] })}\n`;
+      // Another writer grows the live file after this step loaded it, so the step's candidate shrinks it.
+      h.deps.readiness = (_repo, pr) => {
+        fs.writeFileSync(queuePath, grown);
+        return readiness(pr, { gate_run: { status: 'in_progress', conclusion: null } });
+      };
+      const run = runStep(queuePath, h.deps);
+      expect(run.exitCode).toBe(1);
+      expect(fs.readFileSync(queuePath, 'utf-8')).toBe(grown);
+      expect(fs.readdirSync(dir).filter((n) => n.endsWith('.tmp'))).toEqual([]);
+    });
+
+    test('an invalid queue file exits 1 and is never rewritten', () => {
+      fs.writeFileSync(queuePath, JSON.stringify({ version: 1, repo: 'o/n', merge_command: ['x'] }));
+      const before = fs.readFileSync(queuePath);
+      expect(runStep(queuePath, harness().deps).exitCode).toBe(1);
+      expect(fs.readFileSync(queuePath).equals(before)).toBe(true);
+    });
+
+    test('archive snapshots stay within the retention and no .tmp file remains', () => {
+      writeQueue([{ pr: 1 }, { pr: 2 }, { pr: 3 }, { pr: 4 }]);
+      const h = harness();
+      for (let i = 0; i < 4; i++) {
+        h.state.now = new Date(T0.getTime() + i * 1000);
+        runStep(queuePath, h.deps);
+      }
+      const archive = path.join(dir, 'archive');
+      expect(fs.readdirSync(archive).filter((n) => n.startsWith('merge-train-')).length).toBeLessThanOrEqual(resolveArchiveRetention());
+      expect(fs.readdirSync(dir).filter((n) => n.endsWith('.tmp'))).toEqual([]);
+    });
+  });
+});
+
+describe('main', () => {
+  const stubDeps = harness().deps;
+  const io = (over: Partial<MainIo> = {}): { io: MainIo; out: string[]; err: string[] } => {
+    const out: string[] = [];
+    const err: string[] = [];
+    return {
+      out,
+      err,
+      io: {
+        runStep: () => ({ exitCode: 0, result: { action: 'none', pr: null, classes: [], refreshed_at: T0.toISOString() } }),
+        makeDeps: () => stubDeps,
+        write: (l) => out.push(l),
+        error: (l) => err.push(l),
+        ...over,
+      },
+    };
+  };
+
+  test('an unknown flag, a missing --queue or a missing subcommand exits 2 with usage', () => {
+    for (const argv of [['step'], ['step', '--queue', 'q.json', '--bogus', 'x'], ['--queue', 'q.json'], ['step', '--queue']]) {
+      const t = io();
+      expect(main(argv, t.io)).toBe(2);
+      expect(t.err[0]).toContain('Usage:');
+    }
+  });
+
+  test('an unusable config exits 2', () => {
+    const t = io({ makeDeps: () => { throw new Error('config decisions.owner_gate with gate_workflow is required'); } });
+    expect(main(['step', '--queue', 'q.json'], t.io)).toBe(2);
+  });
+
+  test('a valid invocation prints exactly one JSON object and exits 0', () => {
+    const t = io();
+    expect(main(['step', '--queue', 'q.json', '--json'], t.io)).toBe(0);
+    expect(t.out).toHaveLength(1);
+    expect(JSON.parse(t.out[0])).toMatchObject({ action: 'none', pr: null, classes: [] });
+  });
+
+  test('a refused state write exits 1 with the reason on stderr', () => {
+    const t = io({ runStep: () => ({ exitCode: 1, error: 'state write refused: x' }) });
+    expect(main(['step', '--queue', 'q.json', '--json'], t.io)).toBe(1);
+    expect(t.err).toEqual(['state write refused: x']);
+  });
+});
+
+describe('spawnMerge', () => {
+  test('runs the argv without a shell: a metacharacter argument is passed literally', () => {
+    // With `shell: true` this would run `printf %s a;exit 7` and exit 7.
+    expect(spawnMerge(['printf', '%s', 'a;exit 7']).status).toBe(0);
+  });
+  test('returns the exit status and stderr of a failing command', () => {
+    const attempt = spawnMerge(['bash', '-c', 'echo oops >&2; exit 4']);
+    expect(attempt.status).toBe(4);
+    expect(attempt.stderr).toContain('oops');
+  });
+  test('throws when the command cannot be spawned', () => {
+    expect(() => spawnMerge(['/nonexistent/merge-binary'])).toThrow();
+  });
+});

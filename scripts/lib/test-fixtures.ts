@@ -193,7 +193,10 @@ export const withTempGitRepo = async <T>(
     // contended runner; two spawns became one file write (31.0ms -> 13.1ms per use, measured).
     fs.appendFileSync(
       path.join(dir, '.git', 'config'),
-      '[user]\n\temail = campaign@example.invalid\n\tname = campaign\n',
+      '[user]\n\temail = campaign@example.invalid\n\tname = campaign\n' +
+        // Auto-maintenance (spawned detached by the first commit) would otherwise write under
+        // `.git` while the fixture or a test removes or renames it.
+        '[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n',
     );
     return await fn(dir);
   } finally {

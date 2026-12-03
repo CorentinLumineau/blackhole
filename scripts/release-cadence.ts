@@ -34,6 +34,7 @@ import {
   redactSecret,
   selectBatch,
   shouldRecheckAfterLock,
+  shouldSkipCadenceForParisSunday,
   parseGhPullPages,
   validateAiNotes,
   type AiNotesAttempt,
@@ -66,7 +67,6 @@ export type CadenceAnchor = {
   prs: MergedPr[];
   baseVersion: string;
   earlyCutVersion: string | null;
-  immediatePending: boolean;
 };
 
 export type ReleaseCadenceDeps = {
@@ -94,6 +94,7 @@ export type ReleaseCadenceDeps = {
   pushRelease: (tag: string) => void;
   tryAiNotes: (tag: string, prs: MergedPr[]) => { notes: string | null; attempt: AiNotesAttempt };
   configureGitIdentity: () => void;
+  now?: () => Date;
 };
 
 function usage(): never {
@@ -104,7 +105,7 @@ function usage(): never {
   bun run release-cadence --cut                    CI: gate → notes → commit → tag → push
   bun run release-cadence --cut --force            Cut when N < ${CADENCE_THRESHOLD} (maintainer emergency)
 
-Threshold is CADENCE_THRESHOLD = ${CADENCE_THRESHOLD}; a package.json already above the latest tag cuts early at that version, and a pending immediate-class commit cuts on the next verified run. Existing .github/workflows/release.yml
+Threshold is CADENCE_THRESHOLD = ${CADENCE_THRESHOLD}; only a full batch or --force may cut. Existing .github/workflows/release.yml
 publishes the GitHub Release from the annotated tag — this command never creates one itself.`);
   process.exit(1);
 }
@@ -351,7 +352,6 @@ export async function resolveAnchor(deps: ReleaseCadenceDeps): Promise<CadenceAn
     prs,
     baseVersion,
     earlyCutVersion: manualRelease ? null : bumped,
-    immediatePending: deps.pendingCommits(latestTag).some((c) => !c.isReleaseCommit && c.immediate && deps.isVerified(c.sha)),
   };
 }
 
@@ -403,6 +403,7 @@ export function createDefaultReleaseCadenceDeps(repoRoot = root): ReleaseCadence
         execSync('git config user.email "github-actions[bot]@users.noreply.github.com"', { cwd: repoRoot });
       }
     },
+    now: () => new Date(),
   };
 }
 
@@ -422,9 +423,9 @@ export async function dryRunStatus(args: CliArgs, deps: ReleaseCadenceDeps): Pro
     mergedPrCount: anchor.count,
     threshold: CADENCE_THRESHOLD,
     force: args.force,
-    versionBumpedSinceTag: anchor.earlyCutVersion !== null,
-    immediatePending: anchor.immediatePending,
   });
+  const now = deps.now?.() ?? new Date();
+  const parisSunday = shouldSkipCadenceForParisSunday(now, args.force);
   const batch = selectBatch(anchor.prs, CADENCE_THRESHOLD);
   const classified = batch.length > 0 ? classifyBatch(batch, anchor.baseVersion) : null;
   const proposedVersion = anchor.earlyCutVersion
@@ -432,7 +433,7 @@ export async function dryRunStatus(args: CliArgs, deps: ReleaseCadenceDeps): Pro
     : (classified?.nextVersion ?? null);
   const status = {
     ...anchor,
-    wouldCut: decision === 'cut',
+    wouldCut: decision === 'cut' && !parisSunday,
     proposedTag: proposedVersion ? `v${proposedVersion}` : null,
     proposedBump: anchor.earlyCutVersion && proposedVersion === anchor.earlyCutVersion ? 'early' : (classified?.bump ?? null),
     threshold: CADENCE_THRESHOLD,
@@ -447,6 +448,7 @@ export async function dryRunStatus(args: CliArgs, deps: ReleaseCadenceDeps): Pro
     deps.log(`  Threshold: ${CADENCE_THRESHOLD}`);
     deps.log(`  Would cut release: ${status.wouldCut ? 'yes' : 'no'}`);
     if (skipReleaseOnHead) deps.log('  HEAD commit contains [skip release]');
+    if (parisSunday) deps.log('  Europe/Paris is Sunday — automatic cut skipped (no Sunday work).');
     if (status.proposedTag) {
       deps.log(`  Proposed tag: ${status.proposedTag} (${status.proposedBump})`);
     }
@@ -525,9 +527,7 @@ export async function prepareCadenceRelease(
   if (
     !opts.skipThresholdCheck &&
     anchor.count < CADENCE_THRESHOLD &&
-    !args.force &&
-    !anchor.earlyCutVersion &&
-    !anchor.immediatePending
+    !args.force
   ) {
     deps.log(
       `Only ${anchor.count} pending PR(s) since ${anchor.latestTag ?? 'beginning'} — below threshold ${CADENCE_THRESHOLD}.`,
@@ -541,7 +541,7 @@ export async function prepareCadenceRelease(
 
   const { batch, classified, version, tag } = resolveTargetRelease(anchor);
   if (anchor.earlyCutVersion) {
-    deps.log(`early cut: package.json at ${anchor.earlyCutVersion}, tagging ${version} (latest tag ${anchor.latestTag})`);
+    deps.log(`package.json already at ${anchor.earlyCutVersion}, tagging ${version} (latest tag ${anchor.latestTag})`);
   }
 
   if (deps.tagExists(tag) || deps.remoteTagExists(tag)) {
@@ -606,6 +606,12 @@ export async function cutRelease(args: CliArgs, deps: ReleaseCadenceDeps): Promi
     return;
   }
 
+  const now = deps.now?.() ?? new Date();
+  if (shouldSkipCadenceForParisSunday(now, args.force)) {
+    deps.log('Europe/Paris is Sunday — skipping cadence cut (no Sunday work).');
+    return;
+  }
+
   const skipReleaseOnHead = headHasSkipRelease(headSubject);
   const first = await resolveAnchor(deps);
   const firstDecision = evaluateCadenceGate({
@@ -613,8 +619,6 @@ export async function cutRelease(args: CliArgs, deps: ReleaseCadenceDeps): Promi
     mergedPrCount: first.count,
     threshold: CADENCE_THRESHOLD,
     force: args.force,
-    versionBumpedSinceTag: first.earlyCutVersion !== null,
-    immediatePending: first.immediatePending,
   });
 
   if (firstDecision === 'skip') {
@@ -646,8 +650,6 @@ export async function cutRelease(args: CliArgs, deps: ReleaseCadenceDeps): Promi
       second.count,
       CADENCE_THRESHOLD,
       args.force,
-      first.earlyCutVersion !== null && second.earlyCutVersion !== null,
-      first.immediatePending && second.immediatePending,
     )) {
     deps.log(
       `Post-lock re-check: ${second.count} PR(s) since ${second.latestTag ?? 'beginning'} — below threshold; another run may have released.`,

@@ -51,7 +51,7 @@ Playbooks: `references/phase-*.md`
 
 - **No direct commits to main**: Workers must checkout into dedicated, isolated git worktrees (`wt-<issue>`) and push to branches named `${lane}/issue-N` when `catchup.lane` / `--lane` is set, otherwise `blackhole/issue-N` (`V-BRANCH-02`, `V-BRANCH-03`). Direct commits or force-pushes to `main`, `master`, or `release/*` are strictly blocked (`V-BRANCH-01`).
 - **Automated pruning**: The orchestrator must run `git worktree prune` and `git fetch --prune` at the start and end of every turn to clean up stale worktrees and local branches whose upstream PRs have merged (`V-WORKTREE-01`).
-- **Removal safety refusal**: Before any `git worktree remove` — mergeable-PR release, post-merge cleanup, or manual pruning alike — check `git -C <worktree> log @{u}..HEAD`. `git worktree remove` only refuses on a dirty working tree; it does not refuse on committed-but-unpushed history, so a merged PR does not by itself prove the worktree is safe to delete (local HEAD may have advanced past what the PR merged, e.g. a post-push rebase or a commit made after the last push). Non-empty output refuses the removal until that history is pushed or cherry-picked elsewhere. Full procedure and the stale-cleanup example: `recovery-protocol.md` §4 "Stale cleanup" row, §6(c). No hook enforces this: Claude Code auto mode prompts before a destructive removal, and the push-first rule is prose (`documentation/decisions/ADR-061-lean-pretooluse-hooks-on-auto-mode.md`).
+- **Removal safety refusal**: Before any `git worktree remove` — mergeable-PR release, post-merge cleanup, or manual pruning alike — check `git -C <worktree> log @{u}..HEAD`. `git worktree remove` only refuses on a dirty working tree; it does not refuse on committed-but-unpushed history, so a merged PR does not by itself prove the worktree is safe to delete (local HEAD may have advanced past what the PR merged, e.g. a post-push rebase or a commit made after the last push). Non-empty output refuses the removal until that history is pushed or cherry-picked elsewhere. The automated form of this rule is `assessWorktreeRemoval` (`scripts/lib/worktree-removal.ts`), shared by every sweep that removes a worktree. Full procedure and the stale-cleanup example: `recovery-protocol.md` §4 "Stale cleanup" row, §6(c). No hook enforces this: Claude Code auto mode prompts before a destructive removal, and the push-first rule is prose (`documentation/decisions/ADR-061-lean-pretooluse-hooks-on-auto-mode.md`).
 - **Installed plugin cache refresh (#800, ADR-030)**: the Claude Code plugin cache
   (`~/.claude/plugins/cache/<marketplace>/<plugin>/<version>/...`) is **version-keyed, not
   content-addressed** — a merged fix to `templates/hooks/**` ships inert to every existing
@@ -59,7 +59,7 @@ Playbooks: `references/phase-*.md`
   issue #800's three merged hook fixes, #761/#774/#777, were absent from the installed copy while
   both it and the repo build reported the identical version string). Refresh path: when the
   repo's `release.version_bump` is `at-cut` (the default, `config-template.md`), the next
-  immediate release cut bumps the version, then `/plugin marketplace update <name>` and the
+  cadence cut (every `CADENCE_THRESHOLD` merged PRs, or a maintainer force) bumps the version, then `/plugin marketplace update <name>` and the
   reinstall below pick it up; under `per-pr`, bump
   `package.json`'s `version` → `bun run build` (regenerates every version-carrying manifest
   `VERSIONED_MANIFESTS` in `scripts/lib/build/manifests.ts` lists, `.claude-plugin/plugin.json`

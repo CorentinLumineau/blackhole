@@ -27,12 +27,24 @@ parallel planners, implementers, reviewers):
 Every spawn round, and again at Triage, refreshes the peer heartbeat (§ Session resume & recovery
 step 8), so a long turn keeps its claims live.
 
+
+**Drain-first check (mandatory before every fan-out).** Run
+`bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/wave-plan.ts check-batch <issue,...>` on the batch you are about to spawn, adding
+`--light-only` when the resource gate said `defer`. Exit 1 names the new issues in the batch and the
+spawnable drain items (own open PRs that need a worker) it leaves out: swap them in, spawn the drain
+items first, and run light drain steps (review, recheck, artifact promotion) before routing anything
+new. A batch never reaches the spawn call unchecked, whoever built it.
+
 1. Every spawn round, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/pace-gate.ts --current <planned batch> --max <parallel_max>`,
    which reads the cached statusline `rate_limits` (a `STOP-NEW` verdict carries `wake_at`, epoch seconds, the time every
    stopping cause clears: treat it as the usage-stop drain-and-wake of `phase-stop.md` § Usage stop, never a relaunch loop), and
    `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/usage-budget.ts --parallel-max <parallel_max> [--usage '<usage-probe JSON>']`,
    whose `--usage` is the harness usage probe's output (#1201; without it the same cache is read).
-   When `ci_capacity.enabled` is `true`, first run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/ci-capacity-read.ts` (it bounds its own forge calls to 60 s) and pass its
+   First run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/gh-budget.ts`, a free GitHub REST rate-limit read, ahead of any bulk forge scan (`ci-capacity-read.ts`, run or job scans).
+   `back-off` targets one worker, `stop` spawns nothing and runs no bulk forge scan until the verdict's `reset` (epoch seconds), and `unavailable` or a non-zero exit changes nothing and
+   logs the reason. Thresholds and the optional consumer `scripts/gh-budget.sh` override: `config-template.md`
+   `resource_policy.gh_budget`.
+   When `ci_capacity.enabled` is `true`, then run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/ci-capacity-read.ts` (it bounds its own forge calls to 60 s) and pass its
    stdout, when it printed any, as `usage-budget.ts --ci-capacity '<reading JSON>'`. It reads the consumer's
    runners and queued jobs in the configured `ci_capacity.lanes`; no output, a non-zero exit or a warning
    means no reading, so log the warning and keep the usage `workers` (fail-open, never a pause). A CI cap
@@ -42,8 +54,10 @@ step 8), so a long turn keeps its claims live.
    renew it by repeating `acquire` for the same session, repo and issue while a worker outlives the 40-minute lease (only a repeat `acquire` extends it),
    release it with `release` at merge or blocker, and pass `--slot-cap <n>` to `usage-budget.ts` and `resource-gate.ts` so a round never plans
    past the free slots. The pool is one lock file outside any repo; a crashed session's slot is reclaimed once its lease (40 minutes) lapses.
-   This round's target is the **smallest** of the pace target, the usage `workers` and (step 2) the
-   resource `batch_size`.
+   This round's target is the **smallest** of the pace target, the usage `workers`, the gh-budget count and (step 2) the
+   resource `batch_size`. `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/wave-plan.ts plan --pace '<pace-gate JSON>' --usage
+   '<usage-budget JSON>' --resource '<resource-gate JSON>'` (`planWave`, `scripts/lib/pareto-order.ts`)
+   applies the three verdicts below and prints the wave to spawn; the prose is its contract, the code is the rule.
    Pace gate: `STOP-NEW` spawns nothing (let in-flight workers finish, checkpoint, tell the owner),
    `THROTTLE` targets one, `HOLD` keeps the planned batch, `SCALE-UP` targets one more (only when
    another ready issue exists, never above `parallel_max`), and `unavailable` or a non-zero exit
@@ -65,17 +79,17 @@ step 8), so a long turn keeps its claims live.
    - mark a queue entry `failed` or `blocked`, or write a ledger row for the stop
    - bump `failed_attempts` or any retry counter
    - route to `stop --abandon`, or kill or abort a worker
-2. When the round includes test/build-bearing workers (implementers, or any worker that runs
-   `build`/`verify`/`test`), run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/resource-gate.ts --requested <target>` and spawn
+2. When the round includes a heavy step (`STEP_WEIGHT` in `scripts/lib/wave-shape.ts` is the one
+   light/heavy table: implementers, fix rounds, CI fixes and rebases), run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/resource-gate.ts --requested <target>` and spawn
    at most its `batch_size`; it can only cut the target, never raise it: `go` keeps it, `degrade`
    cuts it to one, `defer` spawns none this turn (log the reasons and retry next turn),
    `unavailable` keeps it and logs the reason. A non-zero exit (bad flags or a malformed config)
    is handled as `unavailable`, with its stderr line logged. Thresholds: `resource_policy.gate`.
 3. Record the round: `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/pace-log.ts --planned <planned batch> --pace '<pace-gate JSON>'
-   [--resource '<resource-gate JSON>'] [--usage '<usage-budget JSON>']` appends the pace verdict,
+   [--resource '<resource-gate JSON>'] [--usage '<usage-budget JSON>'] [--gh-budget '<gh-budget JSON>']` appends the pace verdict,
    resource verdict, usage verdict (with its 5-hour %, weekly %, `workers` and `wake_at`), planned
    batch, effective concurrency (the smallest of the gates) and reasons to
-   `.blackhole/pace-log.jsonl` (newest 200 rounds kept). Pass the usage-budget stdout unchanged.
+   `.blackhole/pace-log.jsonl` (newest 200 rounds kept), plus the gh-budget verdict and `reset` when one ran. Pass the usage-budget and gh-budget stdout unchanged.
    Run it even when a gate said `STOP-NEW`, `defer` or a usage pause; a non-zero exit is logged and
    the turn goes on.
    **STOP-NEW is a pause, never a failure**: the round spawns nothing, in-flight workers finish
@@ -242,8 +256,8 @@ after reading checkpoint and forge sync:
    the current revision and are not stale.
 4. Inspect worktrees per `recovery-protocol.md` §2.
 5. **Resume after a pace or usage pause**: when the latest `.blackhole/pace-log.jsonl` line has
-   `rate_limit_stop: true` (a pace `STOP-NEW`, or a usage `NO-SPAWN`, `STOP-WORKERS`, `PACE-WAIT`
-   or `STOP-CAMPAIGN`), or the checkpoint carries `stopped_by: usage`, treat the previous turn as a
+   `rate_limit_stop: true` (a pace `STOP-NEW`, or a usage `NO-SPAWN`, `STOP-WORKERS`, `PACE-WAIT`,
+   `STOP-CAMPAIGN`, or a gh-budget `stop`), or the checkpoint carries `stopped_by: usage`, treat the previous turn as a
    pause: run no recovery action and no re-route. A turn that starts
    before the checkpoint's `wake_at` spawns nothing and ends (re-arming the wake if none is
    scheduled, `phase-stop.md` § Usage stop); otherwise run the spawn-round gates (§ Background

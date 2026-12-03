@@ -1,3 +1,4 @@
+import * as crypto from 'crypto';
 import * as path from 'path';
 import { claudeConfigDir } from './rate-limit-cache.ts';
 import { compareVersions, listCachedVersions, listDirOrEmpty, readFileOrNull, readInstalledPluginRows } from './plugin-drift.ts';
@@ -128,3 +129,13 @@ export const resolveDocContract = (repoRoot: string, opts: ResolveDocContractOpt
   }
   return { contract: BUNDLED_DOC_CONTRACT, source: 'bundled', path: null, fellBackBecause: reasons.length ? reasons.join('; ') : null };
 };
+
+const canonicalize = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(canonicalize);
+  if (isRecord(value)) return Object.fromEntries(Object.keys(value).sort().map((k) => [k, canonicalize(value[k])]));
+  return value;
+};
+
+/** sha256 hex of the contract content alone, key-order independent, so the same content from another source hashes equal. */
+export const hashDocContract = (contract: DocContract): string =>
+  crypto.createHash('sha256').update(JSON.stringify(canonicalize(contract))).digest('hex');

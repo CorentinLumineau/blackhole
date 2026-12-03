@@ -45,8 +45,8 @@ describe('queue-dag registers the grouping queue fields', () => {
   }
 });
 
-describe('queue-dag Step 5 names the sizing switch', () => {
-  const body = section(ref('queue-dag.md'), '### Step 5');
+describe('queue-dag Steps 4-5 name the sizing switch', () => {
+  const body = section(ref('queue-dag.md'), '### Steps 4-5');
 
   test('ties parallel_max dispatch to pr_sizing.mode', () => {
     expect(body).toContain('pr_sizing');
@@ -55,6 +55,31 @@ describe('queue-dag Step 5 names the sizing switch', () => {
 
   // The milestone that makes one of these true replaces its todo with a real test.
   test.todo('Step 5 orders groups, not issues, when the engine is active');
+});
+
+describe('epic orchestration treats the milestone as the unit', () => {
+  const epic = ref('epic-orchestration.md');
+  const body = section(epic, '## 7. Milestones as the unit');
+
+  test('the section names the id, stacking and issue-mode fallback', () => {
+    for (const needle of ['milestone_plan_id', 'stack_on', 'mode: issue', 'scripts/epic-milestones.ts']) expect(body).toContain(needle);
+  });
+
+  test('sections 4 and 5 point at it without renumbering', () => {
+    expect(section(epic, '## 4. Wave scheduling')).toContain('§ 7');
+    expect(section(epic, '## 5. Implement children')).toContain('§ 7');
+    expect(epic).toContain('## 6. Parent closure');
+  });
+
+  test('the queue-dag row says the planner return feeds the orchestrator write', () => {
+    const row = ref('queue-dag.md').split('\n').find((line) => line.startsWith('| `milestone_plan_id` |'));
+    expect(row).toContain('planner');
+    expect(row).toContain('orchestrator');
+  });
+
+  test('the standard-track module names the script', () => {
+    expect(ref('planner-tracks/02-standard-track.md')).toContain('scripts/epic-milestones.ts');
+  });
 });
 
 describe('splitting follows the revert unit, not size', () => {

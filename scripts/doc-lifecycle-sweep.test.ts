@@ -86,4 +86,43 @@ describe('doc-lifecycle-sweep CLI', () => {
       expect(stderr).toContain('Usage');
     }
   });
+
+  test('--apply without a repo (flag or config) exits 1 and writes nothing', async () => {
+    const repo = makeRepo();
+    const planContent = '---\ntype: plan\nstatus: current\nissue: 42\n---\n\n# Plan - Issue #42\n';
+    write(repo, 'documentation/plans/p.md', planContent);
+    write(repo, '.blackhole/queue.json', JSON.stringify({ issues: { '42': { status: 'merged' } } }));
+
+    const [code, stdout, stderr] = await out(run(['--repo-root', repo, '--apply']));
+    expect(code).toBe(1);
+    expect(stdout).toBe('');
+    expect(stderr).toContain('--repo');
+    expect(fs.readFileSync(path.join(repo, 'documentation/plans/p.md'), 'utf-8')).toBe(planContent);
+  });
+
+  test('--apply with a non-GitHub forge in config exits 1 and writes nothing', async () => {
+    const repo = makeRepo();
+    const planContent = '---\ntype: plan\nstatus: current\nissue: 42\n---\n\n# Plan - Issue #42\n';
+    write(repo, 'documentation/plans/p.md', planContent);
+    write(repo, '.blackhole/queue.json', JSON.stringify({ issues: { '42': { status: 'merged' } } }));
+    write(repo, '.blackhole/config.json', JSON.stringify({ forge: 'gitea', repo: 'o/r' }));
+
+    const [code, , stderr] = await out(run(['--repo-root', repo, '--apply']));
+    expect(code).toBe(1);
+    expect(stderr).toContain('gitea');
+    expect(fs.readFileSync(path.join(repo, 'documentation/plans/p.md'), 'utf-8')).toBe(planContent);
+  });
+
+  test('--apply with an unknown extra flag, a valued --apply, or --repo alone exits 2', async () => {
+    const repo = makeRepo();
+    for (const argv of [
+      ['--repo-root', repo, '--apply', '--bogus'],
+      ['--repo-root', repo, '--apply', 'yes'],
+      ['--repo-root', repo, '--repo', 'o/r'],
+    ]) {
+      const [code, , stderr] = await out(run(argv));
+      expect(code).toBe(2);
+      expect(stderr).toContain('Usage');
+    }
+  });
 });

@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { ForgePr } from './forge-adapter/types.ts';
+import type { ForgeAdapter, ForgePr, ForgeStack } from './forge-adapter/types.ts';
 import { makeTempDir } from './fs.ts';
 import {
+  adapterSnapshotIo,
   buildOpenPrSnapshot,
   fsPrFilesCacheIo,
   MAX_OPEN_PRS,
@@ -218,5 +219,84 @@ describe('fsPrFilesCacheIo', () => {
     expect(io.readCache()).toEqual(cache);
     fs.writeFileSync(file, '{not json');
     expect(io.readCache()).toBeNull();
+  });
+});
+
+describe('native stacks in the snapshot', () => {
+  // A chain main <- feat-1 <- feat-2 <- feat-3, listed out of order to prove API order is not trusted.
+  const chain = [pr(1), pr(2, { baseRefName: 'feat-1' }), pr(3, { baseRefName: 'feat-2' })];
+  const stack = (numbers: number[]): ForgeStack => ({
+    number: 9,
+    open: true,
+    base: 'main',
+    members: numbers.map((n) => ({ number: n, state: 'open', headRef: `feat-${n}`, headSha: `sha${n}` })),
+  });
+  const build = async (prs: ForgePr[], stacks: ForgeStack[] | Error) => {
+    const h = harness({ prs, files: {} });
+    h.io.listNativeStacks = async () => {
+      if (stacks instanceof Error) throw stacks;
+      return stacks;
+    };
+    return buildOpenPrSnapshot(h.io);
+  };
+  const refs = (snap: Awaited<ReturnType<typeof build>>) => (snap.status === 'ok' ? snap.prs.map((p) => p.nativeStack ?? null) : null);
+
+  test('a linear 3-member stack gets positions 1,2,3, size 3 and the bottom PR, whatever the API order', async () => {
+    const snap = await build(chain, [stack([3, 1, 2])]);
+    expect(refs(snap)).toEqual([
+      { number: 9, position: 1, size: 3, bottom: 1 },
+      { number: 9, position: 2, size: 3, bottom: 1 },
+      { number: 9, position: 3, size: 3, bottom: 1 },
+    ]);
+  });
+
+  test('a fan-out stack (two PRs on one member head) marks every member unsupported', async () => {
+    const fan = [pr(1), pr(2, { baseRefName: 'feat-1' }), pr(3, { baseRefName: 'feat-1' })];
+    expect(refs(await build(fan, [stack([1, 2, 3])]))).toEqual([{ number: 9, position: 0, size: 0, unsupported: true }, { number: 9, position: 0, size: 0, unsupported: true }, { number: 9, position: 0, size: 0, unsupported: true }]);
+  });
+
+  test('a fork-head member marks every member unsupported', async () => {
+    const forked = [pr(1), pr(2, { baseRefName: 'feat-1', headRepoIsFork: true })];
+    expect(refs(await build(forked, [stack([1, 2])]))).toEqual([{ number: 9, position: 0, size: 0, unsupported: true }, { number: 9, position: 0, size: 0, unsupported: true }]);
+  });
+
+  test('a member missing from the open-PR list marks the visible members unsupported', async () => {
+    expect(refs(await build(chain.slice(0, 2), [stack([1, 2, 3])]))).toEqual([{ number: 9, position: 0, size: 0, unsupported: true }, { number: 9, position: 0, size: 0, unsupported: true }]);
+  });
+
+  test('a PR outside every stack stays null', async () => {
+    expect(refs(await build([...chain, pr(4)], [stack([1, 2, 3])]))?.[3]).toBeNull();
+  });
+
+  test('a failed stack read makes the snapshot unknown, never clear', async () => {
+    const snap = await build(chain, new Error('HTTP 403'));
+    expect(snap).toEqual({ status: 'unknown', reason: 'native stack list failed: HTTP 403' });
+  });
+
+  test('without a stack reader no PR carries a stack ref', async () => {
+    const snap = await buildOpenPrSnapshot(harness({ prs: chain, files: {} }).io);
+    expect(snap.status === 'ok' && snap.prs.every((p) => p.nativeStack === undefined)).toBe(true);
+  });
+
+  describe('adapterSnapshotIo binds the read only when the stack API is available on GitHub', () => {
+    const adapterWith = (forge: 'github' | 'gitea', calls: number[]): ForgeAdapter =>
+      ({ forge, repo: 'o/r', stacks: async () => (calls.push(1), []) }) as unknown as ForgeAdapter;
+
+    test('unknown, unavailable or omitted: no reader, zero stack calls', async () => {
+      for (const status of [undefined, 'unknown', 'unavailable'] as const) {
+        const calls: number[] = [];
+        const io = adapterSnapshotIo(adapterWith('github', calls), '/repo', '/repo/cache.json', status);
+        expect(io.listNativeStacks).toBeUndefined();
+        expect(calls).toHaveLength(0);
+      }
+    });
+
+    test('available on GitHub binds the adapter read; on Gitea it does not', async () => {
+      const calls: number[] = [];
+      const io = adapterSnapshotIo(adapterWith('github', calls), '/repo', '/repo/cache.json', 'available');
+      await io.listNativeStacks!();
+      expect(calls).toHaveLength(1);
+      expect(adapterSnapshotIo(adapterWith('gitea', calls), '/repo', '/repo/cache.json', 'available').listNativeStacks).toBeUndefined();
+    });
   });
 });

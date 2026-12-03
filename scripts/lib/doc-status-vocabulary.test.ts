@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { archivePlanInContent, nonEnumStatusDetail, normalizeStatusInContent } from './doc-status-vocabulary.ts';
+import { archiveDocInContent, archivePlanInContent, TERMINAL_OUTCOMES, nonEnumStatusDetail, normalizeStatusInContent } from './doc-status-vocabulary.ts';
 
 const doc = (status: string, extra = ''): string => `---\ntype: plan\nstatus: ${status}\n${extra}created: 2026-01-01\n---\n\n# Body\n`;
 
@@ -57,5 +57,31 @@ describe('nonEnumStatusDetail', () => {
 
   test('undefined when every status is in the enum', () => {
     expect(nonEnumStatusDetail([{ relPath: 'a.md', fm: { status: 'archived' } }])).toBeUndefined();
+  });
+});
+
+describe('archiveDocInContent', () => {
+  test('not-planned archives with outcome not-planned and changes nothing else', () => {
+    expect(archiveDocInContent(doc('current'), 'not-planned')).toBe(doc('archived', 'outcome: not-planned\n'));
+  });
+
+  test('implemented matches archivePlanInContent', () => {
+    expect(archiveDocInContent(doc('draft'), 'implemented')).toBe(archivePlanInContent(doc('draft')));
+  });
+
+  test('an existing outcome line is kept', () => {
+    expect(archiveDocInContent(doc('current', 'outcome: final\n'), 'not-planned')).toBe(
+      doc('archived', 'outcome: final\n'),
+    );
+  });
+
+  test('a template doc and a doc with no status line are returned byte-identical', () => {
+    expect(archiveDocInContent(doc('template'), 'not-planned')).toBe(doc('template'));
+    expect(archiveDocInContent('# x\n', 'not-planned')).toBe('# x\n');
+    expect(archiveDocInContent('---\ntype: plan\n---\n# x\n', 'implemented')).toBe('---\ntype: plan\n---\n# x\n');
+  });
+
+  test('terminal outcomes include not-planned', () => {
+    expect(TERMINAL_OUTCOMES).toContain('not-planned');
   });
 });

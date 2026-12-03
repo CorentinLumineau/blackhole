@@ -80,6 +80,9 @@ export const writeBodyRefs = (body: string, refs: DependencyRef[], repo: string,
   return placeDependencyLines(kept, lines);
 };
 
+/** The PR body of the target; a target with no PR yet has none. */
+const bodyOf = (target: DependencyTarget, bodies: BodyChannel): string => (target.pr == null ? '' : bodies.read(target.pr));
+
 export const readDependencies = (
   forge: ForgeType,
   repo: string,
@@ -89,7 +92,7 @@ export const readDependencies = (
 ): ForgeDependencies => {
   const edges = native.list(target);
   const fromNative = (edges ?? []).map((e): DependencyRef => ({ ...e.ref, via: 'native' }));
-  const fromBody = parseBodyRefs(bodies.read(target.pr), repo, forge).map((r): DependencyRef => ({ ...r, via: 'body' }));
+  const fromBody = parseBodyRefs(bodyOf(target, bodies), repo, forge).map((r): DependencyRef => ({ ...r, via: 'body' }));
   return { native: edges !== null, blockedBy: dedupeRefs([...fromNative, ...fromBody], forge) };
 };
 
@@ -111,8 +114,11 @@ export const writeDependencies = (
     for (const edge of edges) if (!nativeKeys.has(refKey(edge.ref, forge))) native.remove(target, edge);
     for (const ref of wantNative) if (!have.has(refKey(ref, forge))) native.add(target, ref);
   }
-  const body = bodies.read(target.pr);
-  if (!sameKeys(parseBodyRefs(body, repo, forge), wantBody, forge)) bodies.write(target.pr, writeBodyRefs(body, wantBody, repo, forge));
+  // No PR yet: there is no body to hold a line, so only the native channel is written.
+  if (target.pr != null) {
+    const body = bodies.read(target.pr);
+    if (!sameKeys(parseBodyRefs(body, repo, forge), wantBody, forge)) bodies.write(target.pr, writeBodyRefs(body, wantBody, repo, forge));
+  }
   return readDependencies(forge, repo, target, native, bodies);
 };
 

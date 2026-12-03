@@ -3,7 +3,7 @@
 The owner checks campaign state on one page instead of asking the agent. The page is fed by
 `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts --json` (the same counts as the text dashboard, `coordinator-dashboard.md`
 § Status page) and published to **one** place per harness. It never gets a second link. Claude
-Code shows a live Data dashboard (`--data`); `--html` is the Cursor and local-file view.
+Code shows a live Data dashboard fed by one `ArtifactData` batch (`--db-batch`); `--html` is the Cursor and local-file view.
 
 Gated by `config.json` → `status_page.enabled` (`config-template.md`). When it is `false`, skip
 everything below; the text dashboard is unaffected.
@@ -94,8 +94,9 @@ the plugin version).
    (median first-turn context, spawns per merged PR, fix-round respawns; the report writes
    `worker-context.json`, which the status view reads). Skip it when no transcript directory is known: the view then shows no worker figures.
 1. Render the view for this harness. Claude Code publishes a live **Data dashboard** fed by
-   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts --data .blackhole/.tmp/status-data` (one `<id>.json` row file per dataset,
-   derived from the same `StatusReport` as `--json`, so the counts never diverge); every other
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts --db-batch .blackhole/.tmp/status-batch [--versions <list out_dir>]` (a `writes.json` of at most 50 store-document writes
+   plus the per-doc files it points at, derived from the same `StatusReport` as `--json`, so the counts never diverge;
+   it reuses `--data`'s row writer, so the row files are also in `status-batch/rows/`); every other
    harness renders `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts --html`, which writes `.blackhole/.tmp/status.html` (override
    with `--out <path>`) and prints the path. `--html` escapes every value and loads nothing from
    the network. With no `queue.json` yet (a fresh checkout holding only
