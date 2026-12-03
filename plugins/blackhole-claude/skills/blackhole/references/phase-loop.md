@@ -143,7 +143,9 @@ D5 narrowing as Step 0.5 above).
    primitive on other harnesses — and use the same **Background worker
    barrier** idiom already documented in `orchestrator-runtime.md` (§ Background
    worker barrier) to resume steps 3-5 once the CI-green signal lands,
-   instead of ending the turn and chat-polling. Poll interval/cap are
+   instead of ending the turn and chat-polling. Never run `gh run watch` without `--interval` of at
+   least 120: prefer one status read per turn or a detached poll of at least 120 s, and never N REST
+   calls over many runs (`hunt/ci.md` § Bulk analysis). Poll interval/cap are
    specified in `merge-gate.md` § 0 (this section owns only the mechanics
    below, not the contract numbers).
    1. **`cancelled` conclusion with no real error**: if `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/pr-readiness.ts --json <n>`

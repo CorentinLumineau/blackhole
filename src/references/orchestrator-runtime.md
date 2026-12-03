@@ -55,6 +55,15 @@ step 8), so a long turn keeps its claims live.
    | `STOP-WORKERS`, `PACE-WAIT` | **Drain and wake**: spawn nothing, let in-flight workers finish, then run `phase-stop.md` § Usage stop with the verdict's `wake_at` |
    | `STOP-CAMPAIGN` | Drain and stop: `phase-stop.md` § Usage stop with `wake_at: null`, and tell the owner the weekly line was crossed |
 
+   GitHub budget gate (GitHub forge only): `bun run scripts/gh-budget.ts` reads the free `gh api rate_limit` once; the target stays the smallest of all gates.
+
+   | Verdict | Behaviour |
+   |---------|-----------|
+   | `GO`, `unavailable` | No cut; log the `unavailable` reason |
+   | `BACK-OFF` (< 30% left) | At most one worker; no bulk scans or forge sweeps; waits use the longest poll interval |
+   | `STOP` (< 10% left) | Spawn nothing, let in-flight workers finish, pause until `wake_at` |
+
+   `STOP` is a pause like the usage verdicts: never `failed` or `blocked`, no ledger row, no retry bump.
    Every usage verdict is a pause, the same as `STOP-NEW`.
    Never on a usage stop:
    - mark a queue entry `failed` or `blocked`, or write a ledger row for the stop
