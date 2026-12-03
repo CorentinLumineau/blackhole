@@ -81,6 +81,19 @@ describe('ownerGateConfig', () => {
   });
 });
 
+describe('ownerGateConfig gate_workflow', () => {
+  const withWorkflow = (gate_workflow: unknown) => ({ decisions: { owner_gate: { ...GATE, gate_workflow } } });
+  test('a valid gate_workflow is trimmed and returned; absent leaves the config unchanged', () => {
+    expect(ownerGateConfig(withWorkflow(' pr-fast-gate '))).toEqual({ ...GATE, gate_workflow: 'pr-fast-gate' });
+    expect(ownerGateConfig(GATED_CONFIG)).toEqual(GATE);
+  });
+  test('an empty or non-string gate_workflow is named invalid', () => {
+    const invalid = { invalid: 'decisions.owner_gate.gate_workflow must be a non-empty string' };
+    expect(ownerGateConfig(withWorkflow(''))).toEqual(invalid);
+    expect(ownerGateConfig(withWorkflow(7))).toEqual(invalid);
+  });
+});
+
 describe('ownerGateDecisions', () => {
   test('a PR with the pending label and not the approved one is listed with what it unblocks; an approved one is not', () => {
     const out = ownerGateDecisions(GATED_PRS, GATE, QUEUE, NOW_ISO);
