@@ -7,8 +7,7 @@ import { loadAuditModules } from './audit-modules.check.ts';
 import { spawnStepErrors } from '../lib/spawn-step.ts';
 import { findOnDemandStubDrift, IMPLEMENTER_GATE_STUB_SHAPE, ONDEMAND_GATE_MODULE_DIR } from '../lib/on-demand-stubs.ts';
 
-// ADR-007 T5/R2' — agents.check.ts: agent roster frontmatter, tool-policy, delegation-contract,
-// and gate-marker checks (split from the former catch-all check file, issue #322).
+// ADR-007 T5/R2' — agents.check.ts: roster frontmatter, tool-policy, delegation-contract, gate markers (#322).
 
 const srcDir = path.join(root, 'src');
 
@@ -22,6 +21,7 @@ export const AGENT_TOOL_POLICY_DENY_MATRIX: Record<string, string[] | null> = {
   'router.md': ['Write', 'Edit', 'Delete'],
   'investigator.md': ['Write', 'Edit', 'Delete'],
   'hunter.md': ['Write', 'Edit', 'Delete'],
+  'auditor.md': ['Delete'],
 };
 
 /** Claude Code agent frontmatter: every agent has a row and declares `effort` (no spawn surface
@@ -44,6 +44,7 @@ export const AGENT_FRONTMATTER_POLICY: Record<string, AgentFrontmatterPolicy> = 
   'reviewer.md': { effort: 'high', model: AGENT_1M_MODEL },
   'hunter.md': { effort: 'high', model: AGENT_1M_MODEL },
   'investigator.md': { effort: 'medium', model: AGENT_1M_MODEL },
+  'auditor.md': { effort: 'high', model: AGENT_1M_MODEL },
 };
 
 const checkPolicyKey = (
