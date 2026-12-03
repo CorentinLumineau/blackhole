@@ -77,6 +77,8 @@ campaign raises goes through `askOrPark()` and is parked until the owner runs `/
    `phase-stop.md` § Usage stop. The one exemption is a wave run by the shipped `campaign-chains`
    workflow (§ Claude Code below): it has no concurrency cap and honours only the `defer` verdict of
    `resource-gate.ts`; the usage stop stays with the orchestrator.
+   Then check the batch itself: `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/wave-plan.ts check-batch <issue,...>` (add
+   `--light-only` while the resource gate defers), refused on exit 1 per `orchestrator-runtime.md` § Spawn.
 
 ## Per-issue chain granularity
 

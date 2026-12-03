@@ -174,7 +174,11 @@
 | plans/plan-feat-split-stop-splitting-on-size-alone.md | Stop splitting issues on size alone: split only on separately-revertable concerns (issue #1792) | plan | archived | on issue-close #1792 |
 | plans/plan-feat-stack-native-stacked-prs-slice-2-live-write-probe-on-a-throwaway-base-settl.md | Slice 2 of native stacked PRs: a live write probe on a throwaway stack-probe/base in this repo that settles restack, sync merge, PATCH base and token-permission behavior (U1-U4), recorded as a table in the research note | plan | archived | on issue-close #1742 |
 | plans/plan-feat-stack-use-github-native-stacked-prs-rest-stack-api-with-feature-detection-k.md | Slice 1 of the GitHub native stacked PRs feature: per-repo stack_api detection, native stacks in the open-PR snapshot and bottom-only/no-retarget/top-only-parent guards, with base-branch stacking as the automatic fallback | plan | current | on issue-close #1802 |
+<<<<<<< HEAD
 | plans/plan-feat-workflow-canonical-rolling-wave-workflow-workflows-campaign-chains-js.md | Plan for the canonical rolling-wave workflow workflows/campaign-chains.js: branching, waves by dependencies, memory floor, fail-closed gate, build ship step and Pattern C wiring (slice S4 of #1688) | plan | archived | on issue-close #1707 |
+=======
+| plans/plan-feat-waves-planwave-route-chain-table-and-wave-plan-ts-plan.md | Plan for the wave-plan core: pure planWave, ROUTE_CHAINS and the wave-plan.ts plan CLI (issue #1788, slice S3 of #1785) | plan | archived | on issue-close #1788 |
+>>>>>>> origin/blackhole/issue-1788
 | plans/plan-findings-ledger-id-field-mixes-string-and-number-types-breaking-the-obvious-next.md | Documents the shape-tolerant next-id jq expression for findings-ledger.json's mixed-shape id field, the queue.json/findings-ledger.json --entity-key array-vs-object asymmetry, and the consumer-repo BLACKHOLE_PLUGIN_ROOT resolution for state-write-guard.ts | plan | current | on file change |
 | plans/plan-fix-agy-usage-ignore-inherited-ssh-vars-when-desktop-keyring-session-is-active.md | Plan for issue 1797: drop inherited SSH_* vars from the agy /usage child env when a desktop keyring session is active, keep them for headless SSH | plan | archived | on issue-close #1797 |
 | plans/plan-fix-ci-verdict-a-check-s-newest-run-does-not-supersede-an-older-failure-in-anoth.md | ci-verdict: a newer run of the same proved PR workflow replaces an older FAILURE or CANCELLED run, and pull_request_target suites prove a producer (issue #1796) | plan | archived | on issue-close #1796 |
@@ -392,6 +396,7 @@
 | reviews/review-feat-split-stop-splitting-on-size-alone.md | Review artifact for issue #1792 (LGTM) | review | current | on file change |
 | reviews/review-feat-stack-feature-detect-github-native-stacked-prs-api-in-run-context-1626.md | Review artifact for issue #1626 (LGTM) | review | current | on file change |
 | reviews/review-feat-usage-usage-probe-from-oauth-and-claude-config-dir-cache-path.md | Review artifact for issue #1738 (LGTM) | review | current | on file change |
+| reviews/review-feat-waves-planwave-route-chain-table-and-wave-plan-ts-plan.md | Review artifact for issue #1788 (LGTM) | review | current | on file change |
 | reviews/review-fix-agy-usage-ignore-inherited-ssh-vars-when-desktop-keyring-session-is-active.md | Review artifact for issue #1797 (LGTM) | review | current | on file change |
 | reviews/review-fix-build-regenerate-plugins-blackhole-rules-doc-governance-md-trunk-red.md | Review artifact for issue #1922 (LGTM) | review | current | on file change |
 | reviews/review-fix-campaign-record-preserve-unknown-row-fields-in-decision-writers-1747.md | Review artifact for issue #1747 (LGTM) | review | current | on file change |
@@ -417,7 +422,11 @@
 | reviews/review-fix-scaffold-phase-0-journeys-md-companion-scaffold-creates-an-unindexed-doc-v-d.md | Review artifact for issue #728 (LGTM, 2 deferred WARN) | review | current | on file change |
 | reviews/review-fix-status-dashboard-pending-count-draws-an-explicit-zero-state-1680.md | Review artifact for issue #1680 (LGTM) | review | current | on file change |
 | reviews/review-fix-test-fixtures-make-the-worktree-add-failure-fixture-independent-of-enclosing.md | Review artifact for issue #1812 (LGTM) | review | current | on file change |
+<<<<<<< HEAD
 | reviews/review-fix-test-fixtures-stop-git-auto-maintenance-racing-the-worktree-add-failure-fixt.md | Review artifact for issue #1907 (LGTM) | review | current | on file change |
+=======
+| reviews/review-fix-waves-pareto-order-check-batch-refuses-a-fan-out-that-skips-drain-work.md | Review artifact for issue #1785 (LGTM) | review | current | on file change |
+>>>>>>> origin/blackhole/issue-1788
 | reviews/review-fix-worker-json-prefix-validatefinding-required-field-errors-with-findings-i-pat.md | Review artifact for issue #1848 (LGTM) | review | current | on file change |
 | reviews/review-marketplace-json-path-fix.md | Review of the marketplace.json path fix | review | final | on release |
 | reviews/review-merge-gate-civerdict-reads-a-superseded-cancelled-run-as-failing-although-a-late.md | Review artifact for issue #1381 (LGTM) | review | current | on file change |

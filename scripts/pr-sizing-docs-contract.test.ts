@@ -45,8 +45,8 @@ describe('queue-dag registers the grouping queue fields', () => {
   }
 });
 
-describe('queue-dag Step 5 names the sizing switch', () => {
-  const body = section(ref('queue-dag.md'), '### Step 5');
+describe('queue-dag Steps 4-5 name the sizing switch', () => {
+  const body = section(ref('queue-dag.md'), '### Steps 4-5');
 
   test('ties parallel_max dispatch to pr_sizing.mode', () => {
     expect(body).toContain('pr_sizing');

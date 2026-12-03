@@ -2,7 +2,7 @@ import { drainStep, heldOf, orderReady } from '../pareto-order.ts';
 import type { LaunchRow, QueueJson } from './types.ts';
 
 // The launch summary's Roadmap row: the first issues the run will take, in the order
-// `scripts/pareto-order.ts` orders them (drain, wave, owner pins, priority), the entries held back
+// `scripts/lib/pareto-order.ts` orders them (drain, wave, owner pins, priority), the entries held back
 // and why, and how many scores the bootstrap re-score wrote. Display only: it reads `queue.json` and ranks nothing itself.
 
 /** How many issues the row names. */
