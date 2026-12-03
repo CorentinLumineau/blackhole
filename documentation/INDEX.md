@@ -406,6 +406,7 @@
 | reviews/review-feat-scripts-file-backed-merge-train-step-one-idempotent-step-per-call.md | Review artifact for issue #1759 (LGTM) | review | current | on file change |
 | reviews/review-feat-scripts-pr-readiness-json.md | Review artifact for issue #1758 (LGTM) | review | current | on file change |
 | reviews/review-feat-split-stop-splitting-on-size-alone.md | Review artifact for issue #1792 (LGTM) | review | current | on file change |
+| reviews/review-feat-stack-create-or-extend-a-native-stack-for-a-stacked-child-1743.md | Review artifact for issue #1743 (LGTM) | review | current | on file change |
 | reviews/review-feat-stack-feature-detect-github-native-stacked-prs-api-in-run-context-1626.md | Review artifact for issue #1626 (LGTM) | review | current | on file change |
 | reviews/review-feat-stack-native-stacked-prs-slice-1b-snapshot-nativestack-and-guards-g1-g3.md | Review artifact for issue #1802 (LGTM) | review | current | on file change |
 | reviews/review-feat-usage-usage-probe-from-oauth-and-claude-config-dir-cache-path.md | Review artifact for issue #1738 (LGTM) | review | current | on file change |
