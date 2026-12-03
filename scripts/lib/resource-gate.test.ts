@@ -18,6 +18,7 @@ import {
   type HostSample,
 } from './resource-gate.ts';
 import { makeTempDir } from './fs.ts';
+import { acquireSlot, resolveStore } from './worker-slots.ts';
 
 const SCRIPT_PATH = path.join(import.meta.dir, '..', 'resource-gate.ts');
 const healthy: HostSample = { memAvailableMb: 8000, load1: 2, nproc: 12, dState: 0 };
@@ -167,7 +168,11 @@ describe('readHostSample', () => {
 
 describe('resource-gate CLI', () => {
   const run = (args: string[]) => {
-    const r = Bun.spawnSync(['bun', 'run', SCRIPT_PATH, ...args], { stdout: 'pipe', stderr: 'pipe' });
+    const r = Bun.spawnSync(['bun', 'run', SCRIPT_PATH, ...args], {
+      stdout: 'pipe',
+      stderr: 'pipe',
+      env: { ...process.env, BLACKHOLE_ACCOUNT: 'resource-gate-test' },
+    });
     return { code: r.exitCode, out: r.stdout.toString(), err: r.stderr.toString() };
   };
 
@@ -202,6 +207,26 @@ describe('resource-gate CLI', () => {
 
   test('missing --requested exits 2', () => {
     expect(run([]).code).toBe(2);
+  });
+
+  test('--slot-cap lowers batch_size to the slots other sessions leave free and says why', () => {
+    const proc = fakeProc('MemAvailable: 9000000 kB\n', '0.5 1 1 1/1 1\n', []);
+    const slotsDir = makeTempDir('resource-gate-slots');
+    tempDirs.push(slotsDir);
+    const base = JSON.parse(run(['--requested', '3', '--proc-root', proc, '--nproc', '12']).out);
+    expect(base.batch_size).toBe(3);
+    acquireSlot(resolveStore({ dir: slotsDir, account: 'resource-gate-test' }), { session: 'other', repo: 'r', issue: 1, cap: 4 });
+    const capped = JSON.parse(run(['--requested', '3', '--proc-root', proc, '--nproc', '12', '--slot-cap', '2', '--slots-dir', slotsDir]).out);
+    expect(capped.batch_size).toBe(1);
+    expect(capped.reasons.join(' ')).toContain('worker slots');
+  });
+
+  test('a bad --slot-cap fails open: warns on stderr, batch_size unchanged', () => {
+    const proc = fakeProc('MemAvailable: 9000000 kB\n', '0.5 1 1 1/1 1\n', []);
+    const r = run(['--requested', '3', '--proc-root', proc, '--nproc', '12', '--slot-cap', 'many']);
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.out).batch_size).toBe(3);
+    expect(r.err).toContain('--slot-cap');
   });
 });
 
