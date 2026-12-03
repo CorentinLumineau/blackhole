@@ -189,6 +189,47 @@ describe('wave-plan check', () => {
   });
 });
 
+describe('wave-plan check R6', () => {
+  const dirWithPlan = (paths: number, config: unknown = { repo: 'o/a', parallel_max: 4 }) => {
+    const dir = campaign(heavy, config);
+    fs.mkdirSync(path.join(dir, 'plans'));
+    const touch = Array.from({ length: paths }, (_, i) => `- \`scripts/f${i}.ts\``).join('\n');
+    fs.writeFileSync(path.join(dir, 'plans', 'issue-1.md'), `## Touch-Paths\n${touch}\n\n## Task Breakdown\n- [ ] **T0** a\n`);
+    return dir;
+  };
+  const implementProposal = (dir: string) => {
+    const plan = JSON.parse(run('plan', '--campaign-dir', dir, ...GATES).out);
+    expect(plan.units.map((u: { step: string }) => u.step)).toEqual(['implement']);
+    return ['--proposal', JSON.stringify({ units: plan.units })];
+  };
+
+  test('an implement unit whose plan touches 13 files is refused with R6 and max_files, writing no receipt', () => {
+    const dir = dirWithPlan(13);
+    const r = run('check', '--campaign-dir', dir, ...GATES, ...implementProposal(dir));
+    expect(r.code).toBe(1);
+    expect(r.err).toContain('R6');
+    expect(r.err).toContain('max_files');
+    expect(fs.existsSync(path.join(dir, 'wave-receipt.json'))).toBe(false);
+  });
+
+  test('a plan within budget, or no plan file, is accepted', () => {
+    const within = dirWithPlan(3);
+    expect(run('check', '--campaign-dir', within, ...GATES, ...implementProposal(within)).code).toBe(0);
+    const none = campaign(heavy);
+    expect(run('check', '--campaign-dir', none, ...GATES, ...implementProposal(none)).code).toBe(0);
+  });
+
+  test('a raised max_files in the campaign config lets the 13-file plan through', () => {
+    const dir = dirWithPlan(13, { repo: 'o/a', parallel_max: 4, wave_scheduling: { pr_sizing: { max_files: 20 } } });
+    expect(run('check', '--campaign-dir', dir, ...GATES, ...implementProposal(dir)).code).toBe(0);
+  });
+
+  test('an invalid pr_sizing block exits 2', () => {
+    const dir = dirWithPlan(3, { repo: 'o/a', parallel_max: 4, wave_scheduling: { pr_sizing: { max_files: 'many' } } });
+    expect(run('check', '--campaign-dir', dir, ...GATES, ...implementProposal(dir)).code).toBe(2);
+  });
+});
+
 describe('pace-log --receipt', () => {
   test('records the receipt without --planned', () => {
     const dir = campaign(null);

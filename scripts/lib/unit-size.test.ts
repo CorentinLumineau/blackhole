@@ -1,0 +1,86 @@
+import { describe, expect, test } from 'bun:test';
+import { PR_SIZING_DEFAULTS } from './pr-sizing.ts';
+import { checkUnitSize, checkUnitsSize, countTasks, measurePlan, unitLoc, type SizedMember, type SizedUnit } from './unit-size.ts';
+
+const sizing = PR_SIZING_DEFAULTS;
+const members = (n: number, size: string, ac_count?: number): SizedMember[] => Array.from({ length: n }, (_, i) => ({ issue: i + 1, size, ac_count }));
+const unit = (over: Partial<SizedUnit> = {}): SizedUnit => ({ key: 'r#1', step: 'implement', members: members(3, 'size:l'), ...over });
+const budgets = (u: SizedUnit) => checkUnitSize(u, sizing).map((r) => r.budget);
+
+describe('checkUnitSize pre-plan proxies', () => {
+  test('three size:l members sum past max_loc at implement', () => {
+    const [r] = checkUnitSize(unit(), sizing);
+    expect(r).toMatchObject({ unit: 'r#1', budget: 'max_loc', actual: 3 * sizing.size_loc.l, limit: sizing.max_loc });
+    expect(r.detail).toContain('max_loc');
+  });
+
+  test('the same unit is allowed at router and plan, and at any other step', () => {
+    for (const step of ['router', 'plan', 'review', 'fix-round']) expect(checkUnitSize(unit({ step }), sizing)).toEqual([]);
+  });
+
+  test('more members than max_issues is refused', () => {
+    const r = checkUnitSize(unit({ members: members(sizing.max_issues + 1, 'xs') }), sizing);
+    expect(r).toEqual([expect.objectContaining({ budget: 'max_issues', actual: sizing.max_issues + 1, limit: sizing.max_issues })]);
+  });
+
+  test('summed ac_count past max_criteria is refused', () => {
+    const u = unit({ members: [{ issue: 1, size: 'xs', ac_count: 8 }, { issue: 2, size: 'xs', ac_count: 6 }] });
+    expect(checkUnitSize(u, sizing)).toEqual([expect.objectContaining({ budget: 'max_criteria', actual: 14, limit: sizing.max_criteria })]);
+  });
+
+  test('a singleton is not refused on its size label or ac_count alone', () => {
+    expect(checkUnitSize(unit({ members: [{ issue: 1, size: 'size:xl', ac_count: 20 }] }), sizing)).toEqual([]);
+  });
+
+  test('every limit passes at equality', () => {
+    const exact = unit({
+      members: [{ issue: 1, size: 'l', ac_count: sizing.max_criteria }, { issue: 2, size: 'xs', ac_count: 0 }],
+      plan: { files: sizing.max_files, domains: sizing.max_domains, tasks: sizing.max_criteria },
+    });
+    const atLoc = { ...sizing, max_loc: sizing.size_loc.l + sizing.size_loc.xs };
+    expect(checkUnitSize(exact, atLoc)).toEqual([]);
+    expect(checkUnitSize({ ...exact, members: members(sizing.max_issues, 'xs') }, sizing)).toEqual([]);
+  });
+
+  test('missing or unknown labels add 0 LOC and are named, never refusing alone', () => {
+    const u = unit({ members: [{ issue: 7 }, { issue: 8, size: 'size:huge' }] });
+    expect(unitLoc(u.members, sizing)).toEqual({ loc: 0, unsized: [7, 8] });
+    expect(checkUnitSize(u, sizing)).toEqual([]);
+    const over = checkUnitSize(unit({ members: [{ issue: 7 }, ...members(2, 'xl')] }), sizing);
+    expect(over[0].detail).toContain('#7');
+  });
+
+  test('size:xl and xl spell the same size', () => {
+    expect(unitLoc([{ issue: 1, size: 'size:xl' }], sizing).loc).toBe(sizing.size_loc.xl);
+    expect(unitLoc([{ issue: 1, size: 'xl' }], sizing).loc).toBe(sizing.size_loc.xl);
+  });
+});
+
+describe('checkUnitSize post-plan measures', () => {
+  test('a singleton with a plan past files, domains and tasks is refused on all three', () => {
+    const u = unit({ members: [{ issue: 1, size: 'xl' }], plan: { files: 13, domains: 4, tasks: 13 } });
+    expect(budgets(u)).toEqual(['max_files', 'max_domains', 'max_criteria']);
+  });
+
+  test('a plan within budget passes', () => {
+    expect(budgets(unit({ members: [{ issue: 1 }], plan: { files: 12, domains: 3, tasks: 12 } }))).toEqual([]);
+  });
+
+  test('checkUnitsSize collects every unit and skips non-implement ones', () => {
+    const bad = unit({ key: 'r#2', members: [{ issue: 2 }], plan: { files: 99, domains: 1, tasks: 1 } });
+    expect(checkUnitsSize([unit({ key: 'r#3', step: 'plan' }), bad], sizing).map((r) => r.unit)).toEqual(['r#2']);
+  });
+});
+
+describe('measurePlan and countTasks', () => {
+  test('counts backtick paths and distinct first segments, documentation excluded', () => {
+    const section = '- `scripts/a.ts`\n- `/src/b.md`\n- `documentation/c.md`\n\nplus all generated dist trees';
+    expect(measurePlan(section, 5)).toEqual({ files: 3, domains: 2, tasks: 5 });
+  });
+
+  test('counts checkbox and numbered tasks of the Task Breakdown only', () => {
+    const plan = '## Task Breakdown\n- [ ] **T0** a\n- [x] **T1** b\n3. c\n\n## Sprint Contract\n- [ ] not a task';
+    expect(countTasks(plan)).toBe(3);
+    expect(countTasks('## Objective\nx')).toBe(0);
+  });
+});
