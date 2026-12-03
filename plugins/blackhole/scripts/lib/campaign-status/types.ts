@@ -40,7 +40,9 @@ export type QueueIssue = {
   labels?: string[];
   depends_on?: number[];
   /** What the last PR-dependency sync saw on the forge (forge-sync.md § 6.8). */
-  forge_deps?: { synced: string[]; body_cross: string[] };
+  forge_deps?: { synced: string[]; body_cross: string[]; read_at?: string };
+  /** The parent the last sub-issue sync saw on the forge, and when it was read (forge-sync.md § 6.8). */
+  forge_parent?: { synced: number | null; read_at?: string };
   size?: string;
   review_iteration?: number;
   rounds_to_lgtm?: number;

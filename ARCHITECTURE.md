@@ -314,6 +314,7 @@ co-located `*.test.ts`.
 - A path may be exempted from the V-STACK-02 overlap test only when it is regenerated wholesale from the merged tree and a blocking verify check fails when it is stale — list it in the `REGENERATED_PATHS` code constant, never through a config key, repo attribute, or path prefix, and keep every conflict outside it stacking, except pure row additions to an `APPEND_ONLY_PATHS` file (ADR-055)
 - A mechanical check whose second data source lives in a separate, private repository must compare against a periodically-refreshed vendored snapshot committed to this repo — never a live cross-repo parse or a wait-for-remote-emission design — because GitHub Actions does not forward repository secrets to fork-triggered `pull_request` runs, so a PR-gating check has no reachable path to a private counterpart repo regardless of any future secret configuration (analyze: issue #869)
 - An `{{INCLUDE}}` marker is a directive only in a file declared in `INCLUDE_MARKER_SITES`;
+- A forge sub-issue edge is read back into `epic_parent` only and never becomes a scheduling edge; only a native blocked-by edge naming a queue issue becomes `depends_on` (ADR-079)
   everywhere else — in every entry path into `expandIncludes`, including the build — it is inert
   prose, never a build-time or check-time expansion (ADR-039)
 - An agent prompt may be authored as many files but must compile to exactly one file per agent

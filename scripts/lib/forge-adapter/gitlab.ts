@@ -21,6 +21,7 @@ import type {
   DependencyTarget,
   ForgeAdapter,
   ForgeDependencies,
+  SubIssueList,
   ForgeAuthStatus,
   ForgeCheck,
   ForgeIssue,
@@ -183,6 +184,7 @@ export class GitLabForgeAdapter implements ForgeAdapter {
     const blocks = (mr: number) => `projects/${project(this.repo)}/merge_requests/${mr}/blocks`;
     return {
       list: ({ pr }) => {
+        if (pr == null) return [];
         let rows: GlabBlockRow[];
         try {
           rows = glabApiJson<GlabBlockRow[]>(blocks(pr)) ?? [];
@@ -195,16 +197,25 @@ export class GitLabForgeAdapter implements ForgeAdapter {
           return { ref: { repo: full?.[1] ?? this.repo, number: row.blocking_merge_request.iid, kind: 'pr' as const }, handle: row.id };
         });
       },
-      holds: (ref) => ref.kind === 'pr' && ref.repo === this.repo,
+      holds: (ref, target) => target.pr != null && ref.kind === 'pr' && ref.repo === this.repo,
       add: ({ pr }, ref) => {
         const { id } = glabApiJson<{ id: number }>(`projects/${project(ref.repo)}/merge_requests/${ref.number}`);
-        glabApiJson(`${blocks(pr)}?blocking_merge_request_id=${id}`, 'POST');
+        glabApiJson(`${blocks(pr as number)}?blocking_merge_request_id=${id}`, 'POST');
       },
       remove: ({ pr }, edge) => {
-        glabApiJson(`${blocks(pr)}/${edge.handle}`, 'DELETE');
+        glabApiJson(`${blocks(pr as number)}/${edge.handle}`, 'DELETE');
       },
     };
   }
+
+  // GitLab epics and linked-item hierarchies are not issue sub-issues a queue `epic_parent` can mirror.
+  async getSubIssues(_parent: number): Promise<SubIssueList> {
+    return { supported: false, children: [] };
+  }
+
+  async addSubIssue(_parent: number, _child: number): Promise<void> {}
+
+  async removeSubIssue(_parent: number, _child: number): Promise<void> {}
 
   private mrBodies(): BodyChannel {
     return {
