@@ -1,5 +1,5 @@
 import type { ForgeAdapter, ForgeCheck } from '../forge-adapter/types.ts';
-import { withoutSupersededCancelled } from '../merge-gate/ci-verdict.ts';
+import { withoutSupersededRuns } from '../merge-gate/ci-verdict.ts';
 import type { PrSignal } from './types.ts';
 
 // Review verdict, CI and mergeability of the open PRs the board shows, read through the forge
@@ -20,7 +20,7 @@ const FAILED = new Set<ForgeCheck['conclusion']>(['FAILURE', 'CANCELLED', 'ACTIO
  * board and the gate read the same head the same way.
  */
 export function ciOf(allChecks: ForgeCheck[]): Pick<PrSignal, 'ci' | 'failing'> {
-  const checks = withoutSupersededCancelled(allChecks);
+  const checks = withoutSupersededRuns(allChecks);
   const failing = [...new Set(checks.filter((c) => c.status === 'COMPLETED' && FAILED.has(c.conclusion)).map((c) => c.name))].sort();
   if (failing.length) return { ci: 'failing', failing };
   if (checks.length === 0) return { ci: 'none', failing: [] };

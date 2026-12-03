@@ -34,6 +34,7 @@ LGTM requires **all** of:
 3. No unresolved BLOCK rows in ledger for this issue/PR — a user-visible PR with no `## Proof` section carries a `V-PROOF-01` BLOCK row (`reviewer.md` § Runtime Proof Audit) and so cannot reach LGTM
 4. When the Security-mode review gate resolved `true` for this PR, the merge-gate validator (`V-SEC-08`) passes — no unresolved `BLOCK` security finding without a populated attack-scenario field. Not applicable when the gate resolved `false` or `route` was absent.
 5. When the Security-mode review gate resolved `true` for this PR, any `verification_legs[]` entry with `mode: "reasoned"` has been surfaced to the merge decision (`V-SEC-12`) — visible, not blocking. Not applicable when the gate resolved `false` or `route` was absent.
+6. On a batch PR the aggregate's `criteria_gaps` is empty. Non-empty: `no-verdicts` or `missing-criterion` re-dispatches the reviewer naming the members, with no implement round; `unmet` goes back to implement like a BLOCK. Fields: `worker-schemas.md` § Review aggregate.
 
 ## Pareto scoring
 
@@ -322,7 +323,8 @@ bun run scripts/review-aggregate.ts \
   --audit-context-file <audit-context.json> \
   --base-ref <PR base branch> \
   --repo-dir <PR worktree> \
-  --head <PR head ref>
+  --head <PR head ref> \
+  [--pr-body-file <PR description> --plan-file <plan> --group-members <a,b,...>]
 ```
 
 `--audit-context-file` is required (V-AUDIT-01): without it the aggregate exits non-zero, because a

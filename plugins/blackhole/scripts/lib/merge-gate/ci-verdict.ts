@@ -28,7 +28,7 @@ export function isIgnoredCheck(name: string, patterns: readonly string[] = []): 
 }
 
 const PASSING = new Set(['SUCCESS', 'NEUTRAL', 'SKIPPED']);
-/** Completed conclusions that cannot replace a CANCELLED run (`withoutSupersededCancelled`). */
+/** Completed conclusions that cannot replace an older run (`withoutSupersededRuns`). */
 const NOT_EXECUTED = new Set(['NEUTRAL', 'SKIPPED', 'CANCELLED']);
 
 /** A queued placeholder `checksFromSnapshot` adds when the snapshot proves rows are missing, so the verdict is at least pending and names why. */
@@ -36,7 +36,7 @@ const placeholder = (name: string): ForgeCheck => ({ name, status: 'QUEUED', con
 
 /**
  * Accepts a REST or MCP check-runs payload, a combined-status payload, both merged, or ForgeCheck[].
- * `runs` is the head's `actions/runs` payload, the producer source `withoutSupersededCancelled` needs.
+ * `runs` is the head's `actions/runs` payload, the producer source `withoutSupersededRuns` needs.
  *
  * Both payloads carry a `total_count` (the check-runs one counts every run, while its default page is
  * 30 rows), and a merge keeps only one of them, so a snapshot is checked for missing rows:
@@ -104,8 +104,9 @@ const startMs = (c: ForgeCheck): number => {
 };
 
 /**
- * Drops each COMPLETED CANCELLED run that a newer run provably replaced, and keeps every other entry,
- * so the verdict judges a head the way it would without the cancelled run.
+ * Drops each COMPLETED run that did not pass (FAILURE, TIMED_OUT, ACTION_REQUIRED, STARTUP_FAILURE,
+ * CANCELLED) when a newer run provably replaced it, and keeps every other entry, so the verdict judges
+ * a head the way it would without the replaced run.
  *
  * A check name does not identify a producer (two workflows can share a job name, one workflow can run
  * on push and on pull_request, a commit status can be named like a check run), and even a shared
@@ -115,17 +116,23 @@ const startMs = (c: ForgeCheck): number => {
  * one has a strictly higher `suiteId` and `runId`, both server-assigned. A start time never orders
  * runs; it can only veto, when both starts are usable and the newer-by-id run started first. The
  * replacing run must be still running or have ended SUCCESS or failing: a newer NEUTRAL, SKIPPED or
- * CANCELLED run leaves the CANCELLED run in place, so the verdict stays red (fail closed). Since a
- * CANCELLED run never replaces, a replacing run is never itself dropped and no chain of runs can
- * route around the start veto.
- * Only a CANCELLED run is ever dropped, so no ordering can hide a FAILURE, and the replacing run is
- * judged as is. Anything unproved keeps every run: red or pending, never a false green.
+ * CANCELLED run leaves the older run in place, so the verdict stays red (fail closed). A newer SUCCESS
+ * from a different suite of the same proved producer supersedes an older FAILURE; that is the case
+ * this exists for.
+ *
+ * Replacement is judged pairwise, not transitively against the original run. A failing run can itself
+ * be replaced, so a chain is dropped link by link, and the start veto applies only to a link whose two
+ * starts are both usable. A chain can therefore route around the veto: FAILURE run1 (start 11:05),
+ * FAILURE run2 (start unusable), SUCCESS run3 (start 11:01) drops both failures and returns green,
+ * although run3 replacing run1 directly would be vetoed. An unusable start never vetoes, so the veto
+ * is a guard against a provably earlier run, not a proof of order. Anything unproved keeps every run:
+ * red or pending, never a false green.
  */
-export const withoutSupersededCancelled = (checks: ForgeCheck[]): ForgeCheck[] => {
+export const withoutSupersededRuns = (checks: ForgeCheck[]): ForgeCheck[] => {
   const canReplace = (n: ForgeCheck): boolean =>
     n.status !== 'COMPLETED' || !NOT_EXECUTED.has(n.conclusion ?? '');
   const replaced = (c: ForgeCheck): boolean => {
-    if (c.status !== 'COMPLETED' || c.conclusion !== 'CANCELLED') return false;
+    if (c.status !== 'COMPLETED' || PASSING.has(c.conclusion ?? '')) return false;
     const { producer, suiteId, runId } = c;
     if (typeof producer !== 'string' || typeof suiteId !== 'number' || typeof runId !== 'number') return false;
     return checks.some((n) =>
@@ -141,7 +148,7 @@ export const withoutSupersededCancelled = (checks: ForgeCheck[]): ForgeCheck[] =
 };
 
 export const ciVerdict = (allChecks: ForgeCheck[], options: CiVerdictOptions = {}): CiVerdict => {
-  const checks = withoutSupersededCancelled(allChecks);
+  const checks = withoutSupersededRuns(allChecks);
   const isIgnored = (name: string) => isIgnoredCheck(name, options.ignoredChecks);
   const ignored = checks.filter((c) => isIgnored(c.name)).map((c) => c.name);
   const gating = checks.filter((c) => !isIgnored(c.name));
@@ -201,7 +208,7 @@ export const ignoredChecksFromConfig = (config: Record<string, unknown>): string
 export const unconfiguredPendingMessage = (checks: ForgeCheck[], options: CiVerdictOptions): string | null => {
   const result = ciVerdict(checks, options);
   if (!result.missing_config) return null;
-  const skipped = withoutSupersededCancelled(checks)
+  const skipped = withoutSupersededRuns(checks)
     .filter((c) => !isIgnoredCheck(c.name, options.ignoredChecks) && c.status === 'COMPLETED' && c.conclusion === 'SKIPPED')
     .map((c) => c.name);
   return `ci-verdict: pending, ${REQUIRED_CHECKS_KEY} is not configured and ${skipped.length} gating check(s) were SKIPPED: ${skipped.join(', ')}. ` +

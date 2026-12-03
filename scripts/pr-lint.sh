@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # PR lint: mechanical checks that used to be review prose (chef-review
 # V-GIT-01, V-STACK-01, V-STACK-02, V-MIGRATE-01). Needs: gh, jq, bun, a full-history checkout, GH_TOKEN, REPO, PR_NUMBER.
-# Optional: READY_LABEL (closing issues must carry it), MIGRATION_PATHS (regex),
+# Optional: READY_LABEL (closing issues must carry it), READY_CLAIM_PREFIX (a label starting with it
+# also counts as ready, e.g. the campaign claim label 'in-progress:'), MIGRATION_PATHS (regex),
 # NEON_SECRETS_PRESENT ("true"/"false").
 set -euo pipefail
 fail=0
@@ -30,9 +31,13 @@ if [ "$closing" -gt 0 ]; then
     not_ready=""
     for n in $closing_issues; do
       labels=$(gh api "repos/$REPO/issues/$n" -q '[.labels[].name] | join("\n")')
-      grep -qxF "$READY_LABEL" <<<"$labels" || not_ready="$not_ready #$n"
+      grep -qxF "$READY_LABEL" <<<"$labels" && continue
+      [ -n "${READY_CLAIM_PREFIX:-}" ] && awk -v p="$READY_CLAIM_PREFIX" 'index($0, p) == 1 { found = 1 } END { exit !found }' <<<"$labels" && continue
+      not_ready="$not_ready #$n"
     done
-    [ -z "$not_ready" ] || err "V-GIT-01: closing issue(s)$not_ready lack the '$READY_LABEL' label."
+    accepted="'$READY_LABEL' label"
+    [ -z "${READY_CLAIM_PREFIX:-}" ] || accepted="$accepted or a '${READY_CLAIM_PREFIX}*' claim label"
+    [ -z "$not_ready" ] || err "V-GIT-01: closing issue(s)$not_ready lack the $accepted."
   fi
 else
   ref=$(grep -oiE '(part of|related to|follows|follow-up to) +#[0-9]+' <<<"$body" | grep -oE '[0-9]+' | head -n1 || true)

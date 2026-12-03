@@ -3,10 +3,10 @@ import { waitReason } from '../campaign-status/blocked-classes.ts';
 import { DONE_STATUSES, isSameRepoKey } from '../campaign-status/queue.ts';
 import { ADDRESSES_OWNER } from '../campaign-status/report.ts';
 import type { QueueIssue, QueueJson } from '../campaign-status/types.ts';
-import { orderIssues, waveOf } from '../pareto-order.ts';
+import { drainStep, orderIssues, waveOf } from '../pareto-order.ts';
 
 // The consumer roadmap: every open issue of `queue.json` in the order the run takes them, as a
-// pure function of the queue. The order is `pareto-order.ts`'s (wave, drain-first, owner pin, stored
+// pure function of the queue. The order is `pareto-order.ts`'s (drain, wave, owner pin, stored
 // priority, effort, oldest); this module groups and renders it and ranks nothing itself. No clock, no I/O: the same
 // queue renders the same bytes, so a file that is rewritten only when the body changed stays quiet.
 
@@ -45,6 +45,19 @@ const NONE = '-';
 
 const oneLine = (text: string): string => clip(text.replace(/\s+/g, ' ').trim(), CELL_MAX);
 
+/** What an open own PR needs, as the `Why` prefix; empty for an issue with no PR step. */
+function drainPrefix(issue: QueueIssue): string {
+  const step = drainStep(issue);
+  if (!step) return '';
+  return step.kind === 'worker' ? `drain: ${step.step}` : step.kind === 'action' ? `action: ${step.action}` : `held: ${step.reason}`;
+}
+
+const whyOf = (issue: QueueIssue): string => {
+  const prefix = drainPrefix(issue);
+  const rationale = issue.pareto?.rationale ?? '';
+  return oneLine(prefix && rationale ? `${prefix} - ${rationale}` : prefix || rationale);
+};
+
 const rowOf = (n: number, issue: QueueIssue): RoadmapRow => ({
   issue: n,
   title: oneLine(issue.title ?? ''),
@@ -54,7 +67,7 @@ const rowOf = (n: number, issue: QueueIssue): RoadmapRow => ({
   effort: issue.pareto?.effort ?? null,
   priority: issue.pareto?.priority ?? null,
   dependsOn: [...(issue.depends_on ?? [])].sort((a, b) => a - b),
-  why: oneLine(issue.pareto?.rationale ?? ''),
+  why: whyOf(issue),
   waitingFor: '',
 });
 
@@ -81,9 +94,11 @@ export function buildRoadmap(queue: QueueJson | undefined): RoadmapModel {
   const ranked = open.filter((n) => waits.get(n) === null);
 
   const rows: RoadmapRanked[] = ranked.map((n, at) => ({ ...rowOf(n, issues[String(n)]), rank: at + 1 }));
-  const distinctWaves = [...new Set(ranked.map((n) => waves[n]))];
+  // Drain work sorts ahead of every wave, so it shows under Now whatever wave its dependencies imply.
+  const waveKey = (n: number): number => (drainStep(issues[String(n)]) ? 0 : waves[n]);
+  const distinctWaves = [...new Set(ranked.map(waveKey))];
   const horizon = (n: number): 'now' | 'next' | 'later' => {
-    const at = distinctWaves.indexOf(waves[n]);
+    const at = distinctWaves.indexOf(waveKey(n));
     return at === 0 ? 'now' : at === 1 ? 'next' : 'later';
   };
 
@@ -131,7 +146,7 @@ export function renderRoadmapBody(model: RoadmapModel): string {
     : null;
   const countsTable = model.counts.length ? table(['App', 'Issues'], model.counts.map((c) => [c.app, c.count])) : null;
   return [
-    `# Roadmap\n\n${GENERATED_MARKER} from the campaign queue: do not edit by hand. Order: dependency wave, drain (open PRs that still need work), owner pins, priority, effort, oldest.\n`,
+    `# Roadmap\n\n${GENERATED_MARKER} from the campaign queue: do not edit by hand. Order: drain (open PRs that still need work), dependency wave, owner pins, priority, effort, oldest.\n`,
     section('Now', horizonTable(model.now)),
     section('Next', horizonTable(model.next)),
     section('Later', horizonTable(model.later)),

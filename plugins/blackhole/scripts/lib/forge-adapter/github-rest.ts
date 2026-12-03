@@ -63,8 +63,9 @@ export type RestWorkflowRuns = {
 };
 
 /**
- * Producer key of each check suite, by suite id, for `withoutSupersededCancelled`. Only a `pull_request`
- * run listing exactly one PR yields a key (workflow id, branch, PR number, base ref); any other event,
+ * Producer key of each check suite, by suite id, for `withoutSupersededRuns`. Only a `pull_request` or
+ * `pull_request_target` run listing exactly one PR yields a key (workflow id, event, branch, PR number,
+ * base ref); any other event,
  * a missing field, or a `pull_requests` list that is empty, longer or malformed yields none, and a suite
  * claimed by two different keys is dropped.
  */
@@ -74,12 +75,12 @@ export const suiteProducers = (payload: unknown): Map<number, string> => {
   const producers = new Map<number, string>();
   const ambiguous = new Set<number>();
   for (const { check_suite_id: suite, workflow_id: workflow, event, head_branch: branch, pull_requests: prs } of runs) {
-    if (typeof suite !== 'number' || typeof workflow !== 'number' || event !== 'pull_request' || typeof branch !== 'string') continue;
+    if (typeof suite !== 'number' || typeof workflow !== 'number' || (event !== 'pull_request' && event !== 'pull_request_target') || typeof branch !== 'string') continue;
     if (!Array.isArray(prs) || prs.length !== 1) continue;
     const number = prs[0]?.number;
     const base = prs[0]?.base?.ref;
     if (typeof number !== 'number' || typeof base !== 'string') continue;
-    const key = `actions:${workflow}:pull_request:${branch}:${number}:${base}`;
+    const key = `actions:${workflow}:${event}:${branch}:${number}:${base}`;
     if (producers.has(suite) && producers.get(suite) !== key) ambiguous.add(suite);
     producers.set(suite, key);
   }
@@ -279,7 +280,7 @@ const integerTotal = (body: Record<string, unknown>): number | null =>
 export const listChecks = (repo: string, sha: string): ForgeCheck[] => {
   const runs = listCommitPages<RestCheckRun>(`check runs of ${sha}`, `repos/${repo}/commits/${sha}/check-runs`, 'check_runs', integerTotal);
   const statuses = listCommitPages<RestStatus>(`statuses of ${sha}`, `repos/${repo}/commits/${sha}/status`, 'statuses');
-  // Producers for `withoutSupersededCancelled`; without them every check run is judged on its own.
+  // Producers for `withoutSupersededRuns`; without them every check run is judged on its own.
   let suites = new Map<number, string>();
   try {
     suites = suiteProducers(runGhApiRestJson('GET', `repos/${repo}/actions/runs?head_sha=${sha}&per_page=${PAGE_SIZE}`));
