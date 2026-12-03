@@ -61,7 +61,6 @@ const LIVE: Record<string, unknown> = {
     five_hour: { no_spawn_at: 70, stop_workers_at: 80 },
     weekly: { no_new_starts_at: 60, stop_campaign_at: 70 },
     windows: ['seven_day'],
-    max_workers: 2,
     coordination: { role: 'peer', manager_session: 'mgr-1', peer_floor: 2 },
   },
   usage_budget_note: 'note',
@@ -134,7 +133,7 @@ describe('LAUNCH_ROW_CLAIMS', () => {
       }
     }
     expect(checked).toContain('autonomy:autonomy.design_autonomy');
-    expect(checked).toContain('pacing:usage_budget.max_workers');
+    expect(checked).toContain('pacing:usage_budget.windows');
     expect(checked).toContain('pacing:catchup');
     expect(checked).toContain('peers:usage_budget.coordination');
     expect(checked).toContain('decisions:decisions');
@@ -276,7 +275,6 @@ describe('the Other config row', () => {
   test('omits what a row shows: claimed sub-keys and whole-block claims', () => {
     const list = names(LIVE);
     expect(list).not.toContain('usage_budget.coordination');
-    expect(list).not.toContain('usage_budget.max_workers');
     expect(list).not.toContain('autonomy.mode');
     for (const k of ['repo', 'merge_mode', 'parallel_max', 'catchup', 'sleep_mode', 'status_page', 'usage_budget', 'autonomy']) expect(list).not.toContain(k);
   });

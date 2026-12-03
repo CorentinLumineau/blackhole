@@ -20,6 +20,14 @@ export const DEFAULT_PARALLEL_MAX = 4;
 export const parallelMaxOf = (config: Record<string, unknown>): number =>
   typeof config.parallel_max === 'number' ? config.parallel_max : DEFAULT_PARALLEL_MAX;
 
+/** The worker cap now in force: `incident_mode.parallel_max_override` (default 1, positive integer) while `incident_mode.enabled` is true, else `parallelMaxOf(config)`. */
+export function effectiveParallelMax(config: Record<string, unknown>): number {
+  const incident = config.incident_mode as { enabled?: unknown; parallel_max_override?: unknown } | undefined;
+  if (incident?.enabled !== true) return parallelMaxOf(config);
+  const override = incident.parallel_max_override;
+  return typeof override === 'number' && Number.isInteger(override) && override >= 1 ? override : 1;
+}
+
 /** The resolved `usage_budget`, or null with the error when it is invalid: callers show `unavailable`, never throw. */
 export function resolveBudgetSettings(config: Record<string, unknown>): { budget: UsageBudgetConfig; invalid: null } | { budget: null; invalid: string } {
   try {
@@ -54,7 +62,7 @@ const targetOf = (config: Record<string, unknown>): number | null => resolveBudg
 
 /** The verdict the usage-budget CLI returns for this reading: `unavailable` when the budget is off or its config is invalid. */
 function verdictFor(limits: RateLimits, now: number, config: Record<string, unknown>, override?: UsageBudgetConfig): { verdict: UsageVerdict; budget: UsageBudgetConfig | null } {
-  const parallelMax = parallelMaxOf(config);
+  const parallelMax = effectiveParallelMax(config);
   const off = (reason: string): UsageVerdict => ({ verdict: 'unavailable', workers: parallelMax, reasons: [reason], wake_at: null, hours_to_reset: null, weekly_fit: null });
   // A catchup passes its floor budget (catchup.ts floorBudget): already resolved, always enabled.
   const settings = override ? { budget: override, invalid: null } : resolveBudgetSettings(config);

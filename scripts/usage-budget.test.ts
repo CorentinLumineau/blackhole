@@ -189,9 +189,16 @@ describe('usage-budget CLI', () => {
 
   test('exits 2 on an invalid config and names the key path', () => {
     withTempDir('usage-budget-cli', (dir) => {
-      const r = run(dir, ['--usage', usageJson(1)], { usage_budget: { enabled: true, max_workers: 0 } });
+      const r = run(dir, ['--usage', usageJson(1)], { usage_budget: { enabled: true, rates: { worker_pct_per_hour: 0 } } });
       expect(r.code).toBe(2);
-      expect(r.err).toContain('usage_budget.max_workers');
+      expect(r.err).toContain('usage_budget.rates.worker_pct_per_hour');
+    });
+  });
+  test('a legacy usage_budget.max_workers: 0 is ignored, not an error', () => {
+    withTempDir('usage-budget-cli', (dir) => {
+      // legacy usage_budget.max_workers: asserted ignored
+      const r = run(dir, ['--usage', usageJson(1)], { usage_budget: { enabled: true, max_workers: 0 } });
+      expect(r.code).toBe(0);
     });
   });
 });

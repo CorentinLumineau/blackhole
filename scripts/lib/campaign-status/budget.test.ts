@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { budgetRows, buildBudgetPanel, NOT_PROBED, readBudgetPanel } from './budget.ts';
+import { budgetRows, buildBudgetPanel, effectiveParallelMax, NOT_PROBED, readBudgetPanel } from './budget.ts';
 import { appendUsageReading } from '../usage-history.ts';
 import { formatDashboard } from './dashboard.ts';
 import { buildStatusData } from './data.ts';
@@ -24,7 +24,7 @@ describe('buildBudgetPanel', () => {
     expect(panel.five_hour_pct).toBeNull();
     expect(panel.weekly_pct).toBe(40);
     expect(panel.resets_at).toBe(new Date((NOW + WEEK / 2) * 1000).toISOString());
-    // No target, no five_hour window: the weekly lines gate and max_workers caps the round.
+    // No target, no five_hour window: the weekly lines gate and parallel_max caps the round.
     expect(panel.verdict).toBe('GO');
     expect(panel.workers_allowed).toBe(4);
     expect(panel.windows).toEqual(['seven_day']);
@@ -42,7 +42,7 @@ describe('buildBudgetPanel', () => {
   it('weekly target: the weekly leg sizes the round and both lines collapse to one forecast row', () => {
     const limits = { seven_day: { used_percentage: 20, resets_at: NOW + 72 * HOUR } };
     const panel = buildBudgetPanel({ limits, reason: null, ageSeconds: 5, now: NOW, config: enabled({ target_at_reset: 90 }) });
-    // (90-20)/72 = 0.972 %/h; (0.972-0.1)/0.15 = 5.8 -> 5, clamped to max_workers 4.
+    // (90-20)/72 = 0.972 %/h; (0.972-0.1)/0.15 = 5.8 -> 5, clamped to parallel_max 4.
     expect(panel.verdict).toBe('GO');
     expect(panel.workers_allowed).toBe(4);
     // 20% over 96h is 0.21%/h: 90% is not reached before the reset; both lines equal the target, so one row.
@@ -281,5 +281,31 @@ describe('the pace row (issue #1261)', () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('effectiveParallelMax', () => {
+  it('is parallel_max when no incident is declared', () => {
+    expect(effectiveParallelMax({ parallel_max: 3 })).toBe(3);
+  });
+  it('uses the incident override only while incident_mode.enabled', () => {
+    expect(effectiveParallelMax({ parallel_max: 3, incident_mode: { enabled: true, parallel_max_override: 2 } })).toBe(2);
+    expect(effectiveParallelMax({ parallel_max: 3, incident_mode: { enabled: true } })).toBe(1);
+    expect(effectiveParallelMax({ parallel_max: 3, incident_mode: { enabled: false, parallel_max_override: 2 } })).toBe(3);
+    expect(effectiveParallelMax({ parallel_max: 3, incident_mode: { parallel_max_override: 2 } })).toBe(3);
+  });
+  it('falls back to 1 on a non-positive-integer override', () => {
+    expect(effectiveParallelMax({ parallel_max: 3, incident_mode: { enabled: true, parallel_max_override: 0 } })).toBe(1);
+  });
+  it('a legacy usage_budget.max_workers 2 does not cap a parallel_max 3 round', () => {
+    // legacy usage_budget.max_workers: asserted ignored
+    const config = { parallel_max: 3, usage_budget: { enabled: true, max_workers: 2 } };
+    const limits = { seven_day: { used_percentage: 10, resets_at: NOW + WEEK / 2 } };
+    expect(buildBudgetPanel({ limits, reason: null, ageSeconds: 0, now: NOW, config }).workers_allowed).toBe(3);
+  });
+  it('the verdict honours an enabled incident override', () => {
+    const config = { parallel_max: 3, incident_mode: { enabled: true, parallel_max_override: 2 }, usage_budget: { enabled: true } };
+    const limits = { seven_day: { used_percentage: 10, resets_at: NOW + WEEK / 2 } };
+    expect(buildBudgetPanel({ limits, reason: null, ageSeconds: 0, now: NOW, config }).workers_allowed).toBe(2);
   });
 });

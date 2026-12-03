@@ -23,7 +23,7 @@ export const LAUNCH_ROW_CLAIMS: Record<LaunchRowKey, readonly RowClaim[]> = {
   merge: ['merge_mode'],
   // `catchup` is claimed whole because the Pacing row is where a catchup's settings are shown: a run names only that the preset
   // exists (its values belong to the catchup form's own Pacing row), so the block is not repeated key by key in Other config.
-  pacing: [{ block: 'usage_budget', keys: ['enabled', 'five_hour', 'weekly', 'windows', 'max_workers'] }, 'catchup'],
+  pacing: [{ block: 'usage_budget', keys: ['enabled', 'five_hour', 'weekly', 'windows'] }, 'catchup'],
   ci_capacity: ['ci_capacity'],
   budget: ['parallel_max'],
   status_page: ['status_page'],
@@ -117,7 +117,6 @@ export function runPacingRow(config: Obj, budget: BudgetPanel): LaunchRow {
     `5h ${s.five_hour.no_spawn_at}/${s.five_hour.stop_workers_at}%`,
     `weekly ${s.weekly.no_new_starts_at}/${s.weekly.stop_campaign_at}%`,
     `windows ${s.windows === null ? 'all' : s.windows.join('+')}`,
-    `max ${plural(s.max_workers, 'worker')}`,
   );
 }
 

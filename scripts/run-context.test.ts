@@ -112,9 +112,19 @@ describe('run-context CLI usage_budget wiring', () => {
     });
   });
 
+  test('a legacy usage_budget.max_workers: 0 is ignored, not an invalid block', () => {
+    withTempDir('run-context-cli', (dir) => {
+      // legacy usage_budget.max_workers: asserted ignored
+      withConfig(dir, JSON.stringify({ usage_budget: { enabled: true, max_workers: 0 } }));
+      const res = run(['--tools', TOOLS], dir, ENV);
+      expect(res.status).toBe(0);
+      expect(res.stdout).not.toContain('usage_budget treated as disabled');
+    });
+  });
+
   test('an invalid usage_budget block is treated like an unreadable config', () => {
     withTempDir('run-context-cli', (dir) => {
-      withConfig(dir, JSON.stringify({ usage_budget: { enabled: true, max_workers: 0 } }));
+      withConfig(dir, JSON.stringify({ usage_budget: { enabled: true, rates: { worker_pct_per_hour: 0 } } }));
       const res = run(['--tools', TOOLS], dir, ENV);
       expect(res.status).toBe(0);
       expect(res.stdout).toContain('warn: config.json unreadable, usage_budget treated as disabled');
