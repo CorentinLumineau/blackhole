@@ -306,6 +306,7 @@
 | plans/plan-v-doc-06-is-enforced-on-new-files-only-decide-whether-to-sweep-source-comment-ci.md | Measures V-DOC-06 source-comment citation drift (~550 lines/~192 files under scripts/**+src/**) and amends the rule to grandfather pre-existing per-file citation conventions instead of sweeping | plan | current | on file change |
 | plans/plan-v-jsonread-01-matches-raw-text-comments-and-string-literals-produce-false-blocks.md | Fix V-JSONREAD-01 false BLOCKs from raw-text matching inside comments and string literals in read-json-file.check.ts | plan | current | on merge of the PR implementing this plan |
 | plans/plan-v-sec-01-reject-a-dash-leading-branch-or-remote-before-git-fetch-in-stack-repair.md | Refuse a dash-leading branch before git fetch in stack-repair.ts and merge-base-guard.ts (V-SEC-01) | plan | current | on issue-close #1692 |
+| plans/plan-wire-github-budget-verdict-into-spawn-round-gates-and-pace-log.md | Wire the gh-budget verdict into the spawn-round gates and the pace log | plan | archived | on issue-close #1871 |
 | plans/plan-worker-json-validatefinding-errors-omit-the-findings-i-path-prefix.md | Prefix validateFinding required-field errors with the finding path | plan | archived | on issue-close #1848 |
 | plans/plan-worktree-removal-guard-false-refusal-on-a-detached-head-already-on-main-and-the.md | Fix worktree-removal-guard heredoc-body false positive; verify detached-HEAD reachability already fixed on main (issue #895) | plan | current | on merge of the PR implementing this plan |
 | plans/plan-zero-byte-staging-manifest.md | Make staging manifest writes atomic through one script and make a zero-byte manifest block the carry instead of skipping it (issue 1652) | plan | current | on file change |
@@ -402,6 +403,7 @@
 | reviews/review-feat-gh-budget-github-rest-rate-limit-verdict-ok-back-off-stop.md | Review artifact for issue #1870 (LGTM) | review | current | on file change |
 | reviews/review-feat-host-introduce-hostadapter-interface-and-supported-host-matrix-1754.md | Review artifact for issue #1754 (LGTM) | review | current | on file change |
 | reviews/review-feat-migrate-ledger-schema-support-ledger-path-for-consumer-ledgers-1746.md | Review artifact for issue #1746 (LGTM) | review | current | on file change |
+| reviews/review-feat-pace-log-wire-the-gh-budget-verdict-into-the-spawn-round-gates-and-pace-log.md | Review artifact for issue #1871 (LGTM) | review | current | on file change |
 | reviews/review-feat-planner-plan-quality-gate-cli-invoked-at-plan-time.md | Review artifact for issue #716 (LGTM) | review | current | on file change |
 | reviews/review-feat-planner-turn-an-epic-into-milestone-plans-one-plan-and-one-pr-per-milestone.md | Review artifact for issue #1852 (LGTM) | review | current | on file change |
 | reviews/review-feat-platform-add-platformadapter-for-linux-macos-windows-and-wsl-1755.md | Review artifact for issue #1755 (LGTM) | review | current | on file change |
