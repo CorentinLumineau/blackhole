@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { cleanupDirEntries, makeTempDir } from './lib/fs.ts';
 import { resolveArchiveRetention } from './lib/state-write-guard.ts';
+import { MERGE_COMMAND_TIMEOUT_MS, MERGE_TRAIN_LOCK_LEASE_MS } from './lib/merge-gate/merge-train.ts';
 import type { PrReadiness } from './lib/merge-gate/pr-readiness.ts';
 import type { PrLanding } from './lib/forge-adapter/pr-landing.ts';
 import { main, runStep, spawnMerge, type MainIo, type StepDeps, type StepRun } from './merge-train.ts';
@@ -36,7 +37,7 @@ const harness = (): Harness => {
   h.deps = {
     now: () => state.now,
     readiness: (_repo, pr) => state.readiness[pr] ?? readiness(pr),
-    landing: (_repo, pr) => state.landing[pr] ?? OPEN,
+    landing: (_repo, pr) => (pr in state.landing ? state.landing[pr] : OPEN),
     runMerge: (argv) => {
       if (state.throwOnMerge) throw new Error('spawn failed');
       h.mergeArgv.push(argv);
@@ -137,6 +138,22 @@ describe('merge-train step', () => {
     expect(h.merged).toEqual([]);
     expect(entryOf(1).status).toBe('dropped');
     expect(entryOf(2).status).toBe('merging');
+  });
+
+  test('a blocked entry whose PR was merged or closed by hand is reconciled to merged or dropped', () => {
+    writeQueue([{ pr: 1, status: 'blocked', last_reason: 'x' }, { pr: 2, status: 'blocked' }, { pr: 3, status: 'blocked' }]);
+    const h = harness();
+    h.state.landing[1] = MERGED;
+    h.state.landing[2] = { state: 'closed-unmerged', mergedAt: null, mergeCommitSha: null };
+    h.state.landing[3] = null;
+    runStep(queuePath, h.deps);
+    expect(entryOf(1)).toMatchObject({ status: 'merged', merged_at: MERGED.mergedAt });
+    expect(entryOf(2).status).toBe('dropped');
+    expect(entryOf(3).status).toBe('blocked');
+  });
+
+  test('the merge command timeout is shorter than the lock lease, so a lock is never reclaimed under a live merge', () => {
+    expect(MERGE_COMMAND_TIMEOUT_MS).toBeLessThan(MERGE_TRAIN_LOCK_LEASE_MS);
   });
 
   test('gate timeout re-queues once and a second timeout blocks the PR for good', () => {
