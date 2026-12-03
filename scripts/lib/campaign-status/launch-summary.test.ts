@@ -43,7 +43,7 @@ const state = loadCampaignState(path.join(FIXTURES, 'full'));
 const SAMPLE_CONFIG = {
   ...state.config,
   docs_governance: { enabled: true },
-  usage_budget: { enabled: true, max_workers: 3 },
+  usage_budget: { enabled: true },
 } as Record<string, unknown>;
 const USAGE: RateLimits = {
   five_hour: { used_percentage: 40, resets_at: NOW + 4 * HOUR },
@@ -127,7 +127,7 @@ describe('the launch summary of the full fixture', () => {
 });
 
 describe('the Budget row', () => {
-  const on = (extra: Record<string, unknown> = {}) => ({ parallel_max: 3, usage_budget: { enabled: true, max_workers: 4, ...extra } });
+  const on = (extra: Record<string, unknown> = {}) => ({ parallel_max: 3, usage_budget: { enabled: true, ...extra } });
   const usage = (five: number, week: number): RateLimits => ({
     five_hour: { used_percentage: five, resets_at: NOW + 2 * HOUR },
     seven_day: { used_percentage: week, resets_at: NOW + 48 * HOUR },
@@ -276,9 +276,8 @@ describe('usageCapsPatch', () => {
     });
   });
   test('merges over existing keys and never drops rates or coordination', () => {
-    const current = { max_workers: 2, rates: { worker_pct_per_hour: 9 }, coordination: { role: 'solo', peer_floor: 2 }, five_hour: { custom: 1 }, weekly: { no_new_starts_at: 70 } };
+    const current = { rates: { worker_pct_per_hour: 9 }, coordination: { role: 'solo', peer_floor: 2 }, five_hour: { custom: 1 }, weekly: { no_new_starts_at: 70 } };
     const out = usageCapsPatch({ enabled: true, stopWorkersAt: 60, targetAtReset: 70 }, current);
-    expect(out.max_workers).toBe(2);
     expect(out.rates).toEqual({ worker_pct_per_hour: 9 });
     expect(out.coordination).toEqual({ role: 'solo', peer_floor: 2 });
     expect(out.five_hour).toEqual({ custom: 1, no_spawn_at: 55, stop_workers_at: 60 });
@@ -295,7 +294,7 @@ describe('usageCapsPatch', () => {
     expect(() => usageCapsPatch({ enabled: true, stopWorkersAt: 101, targetAtReset: null }, {})).toThrow(/stop_workers_at/);
   });
   test('names the pre-existing key that makes the merged block invalid', () => {
-    expect(() => usageCapsPatch({ enabled: true, stopWorkersAt: 50, targetAtReset: null }, { max_workers: 0 })).toThrow(/max_workers/);
+    expect(() => usageCapsPatch({ enabled: true, stopWorkersAt: 50, targetAtReset: null }, { weekly: { no_new_starts_at: 0 } })).toThrow(/no_new_starts_at/);
     expect(() => usageCapsPatch({ enabled: true, stopWorkersAt: null, targetAtReset: 90 }, { weekly: { stop_campaign_at: 80 } })).toThrow(/stop_campaign_at/);
   });
   test('rejects a target outside (0, 100]', () => {

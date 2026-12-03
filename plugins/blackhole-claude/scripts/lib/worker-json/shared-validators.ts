@@ -43,18 +43,21 @@ export function validateFinding(finding: unknown, path: string): string[] {
     return errors;
   }
 
-  requireField(errors, finding, 'vcode', isNonEmptyString, 'non-empty string');
-  requireField(errors, finding, 'severity', isString, 'string');
-  if (isString(finding.severity)) {
-    pushEnumError(errors, `${path}.severity`, finding.severity, SEVERITIES);
-  }
-  requireField(errors, finding, 'file', isString, 'string');
-  requireField(errors, finding, 'line', isNumber, 'number');
-  requireField(errors, finding, 'summary', isString, 'string');
+  // requireField emits bare `<field>: ...` messages; prefix them with the finding's path.
+  const fieldErrors: string[] = [];
+  requireField(fieldErrors, finding, 'vcode', isNonEmptyString, 'non-empty string');
+  requireField(fieldErrors, finding, 'severity', isString, 'string');
+  requireField(fieldErrors, finding, 'file', isString, 'string');
+  requireField(fieldErrors, finding, 'line', isNumber, 'number');
+  requireField(fieldErrors, finding, 'summary', isString, 'string');
 
   if (finding.vcode === 'V-PARETO-02') {
-    requireField(errors, finding, 'gain', isNumber, 'number');
-    requireField(errors, finding, 'effort', isNumber, 'number');
+    requireField(fieldErrors, finding, 'gain', isNumber, 'number');
+    requireField(fieldErrors, finding, 'effort', isNumber, 'number');
+  }
+  errors.push(...fieldErrors.map((error) => `${path}.${error}`));
+  if (isString(finding.severity)) {
+    pushEnumError(errors, `${path}.severity`, finding.severity, SEVERITIES);
   }
 
   // ADR-036 (issue #815) — optional: absence means "no claim made" (backward compatible).

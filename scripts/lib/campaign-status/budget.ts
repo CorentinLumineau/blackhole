@@ -16,9 +16,20 @@ const WEEK = 7 * 24 * HOUR;
 /** `parallel_max` when `config.json` has none (`config-template.md`). */
 export const DEFAULT_PARALLEL_MAX = 4;
 
-/** `config.parallel_max`, else `DEFAULT_PARALLEL_MAX`. */
-export const parallelMaxOf = (config: Record<string, unknown>): number =>
-  typeof config.parallel_max === 'number' ? config.parallel_max : DEFAULT_PARALLEL_MAX;
+/** A worker cap must be an integer of at least 1; 0, negatives and NaN are rejected. */
+export const isPositiveIntCap = (n: unknown): n is number =>
+  typeof n === 'number' && Number.isInteger(n) && n >= 1;
+
+/** `config.parallel_max`, else `DEFAULT_PARALLEL_MAX`. While incident mode is armed (`enabled === true` only), `incident_mode.parallel_max_override` replaces it (default 1). */
+export const parallelMaxOf = (config: Record<string, unknown>): number => {
+  const base = isPositiveIntCap(config.parallel_max) ? config.parallel_max : DEFAULT_PARALLEL_MAX;
+  const incident = config.incident_mode;
+  if (incident && typeof incident === 'object' && !Array.isArray(incident) && (incident as { enabled?: unknown }).enabled === true) {
+    const over = (incident as { parallel_max_override?: unknown }).parallel_max_override;
+    return isPositiveIntCap(over) ? over : 1;
+  }
+  return base;
+};
 
 /** The resolved `usage_budget`, or null with the error when it is invalid: callers show `unavailable`, never throw. */
 export function resolveBudgetSettings(config: Record<string, unknown>): { budget: UsageBudgetConfig; invalid: null } | { budget: null; invalid: string } {
