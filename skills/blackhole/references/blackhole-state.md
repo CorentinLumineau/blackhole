@@ -38,7 +38,7 @@ Mutations to `.blackhole/queue.json` and
 | `plans/<issue>.md` | Plan artifacts (gitignored) |
 | `staged/<issue>/manifest.json` | Durable artifact staging manifest (gitignored, see § Staging (ADR-021 D1)) |
 | `archive/` | Rotated ledger snapshots and pre-mutation `queue.json` snapshots (gitignored) |
-| `doc-health.json` | Doc-tree health signal, own tree or a consumer `--repo-root`, including the advisory `lifecycle_debt` count (gitignored, see § Doc-Health Signal) |
+| `doc-health.json` | Doc-tree health signal, own tree or a consumer `--repo-root`, including the advisory `lifecycle_debt` count and the resolved doc contract (`doc_contract`, `doc_contract_hash`) (gitignored, see § Doc-Health Signal) |
 | `pace-log.jsonl` | Per-spawn-round pace/resource verdicts, planned batch and effective concurrency, newest 200 lines (gitignored, written by `scripts/pace-log.ts`, diagnostic only) |
 | `usage-history.jsonl` | Weekly usage readings (`observed_at`, `used_percentage`, `resets_at`), one per `observed_at`, newest 200 lines (gitignored, appended by `scripts/usage-probe.ts`, read by the status page's Pace row) |
 | `worker-context.json` | Runtime worker cost: median first-turn cache creation per role, spawns per merged PR, fix-round respawns split cache-warm/cold (gitignored, per machine, written by `scripts/worker-context-report.ts --record`, read by `campaign-status.ts`) |
@@ -388,6 +388,13 @@ it reads the consumer tree and writes only that repo's `.blackhole/doc-health.js
 the step is inert — no error, no attempted invocation. The consumer pass is advisory and
 read-only; the blocking `V-DOCHEALTH-01/02/04` stay Scope-1, and `reviewer.md` §
 Doc-Governance Judgment Audit still judges a consumer tree at review time.
+
+The signal also publishes the resolved doc contract (`doc-governance.md` § Doc Contract):
+`doc_contract: {source, path, schema_version, fellBackBecause}` and `doc_contract_hash`, a sha256 of
+the contract content alone (`hashDocContract`), so the same content from another source hashes
+equal. The previous `doc-health.json` is the last-seen store: when its `doc_contract_hash` is
+present and differs, `detail` gains one `V-DOCHEALTH-03: doc contract changed (<old> -> <new>,
+source <source>)` entry for that run only. A first run, or an unreadable previous file, is silent.
 
 `doc_debt: "yes"` is visibility only: no ledger append, no phase gate. `V-DOCHEALTH-03` stays
 advisory. Full rationale for this turn-start mechanism over a literal `SessionStart` hook:

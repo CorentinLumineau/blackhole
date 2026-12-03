@@ -6,6 +6,7 @@ import {
   defaultMercureContractPaths,
   DOC_CONTRACT_RELATIVE_PATH,
   DOC_CONTRACT_SUPPORTED_SCHEMA_VERSION,
+  hashDocContract,
   isArchivedDocPath,
   resolveDocContract,
 } from './doc-contract.ts';
@@ -152,5 +153,29 @@ describe('defaultMercureContractPaths', () => {
     withTempDir('doc-contract', (cfg) => {
       expect(defaultMercureContractPaths({ CLAUDE_CONFIG_DIR: cfg })).toEqual([]);
     });
+  });
+});
+
+describe('hashDocContract', () => {
+  test('is a 64-char hex digest, equal for equal content', () => {
+    const hash = hashDocContract(BUNDLED_DOC_CONTRACT);
+    expect(hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(hashDocContract(structuredClone(BUNDLED_DOC_CONTRACT))).toBe(hash);
+  });
+
+  test('is stable under key order at every depth', () => {
+    const reordered = {
+      index: { adr_columns: BUNDLED_DOC_CONTRACT.index.adr_columns, root_columns: BUNDLED_DOC_CONTRACT.index.root_columns },
+      archive: { legacy_prefixes: BUNDLED_DOC_CONTRACT.archive.legacy_prefixes, segment: BUNDLED_DOC_CONTRACT.archive.segment },
+      lifecycle: BUNDLED_DOC_CONTRACT.lifecycle,
+      owner: BUNDLED_DOC_CONTRACT.owner,
+      schema_version: BUNDLED_DOC_CONTRACT.schema_version,
+    };
+    expect(hashDocContract(reordered)).toBe(hashDocContract(BUNDLED_DOC_CONTRACT));
+  });
+
+  test('differs when lifecycle.required_keys differs', () => {
+    const changed = { ...BUNDLED_DOC_CONTRACT, lifecycle: { required_keys: [...BUNDLED_DOC_CONTRACT.lifecycle.required_keys, 'extra'] } };
+    expect(hashDocContract(changed)).not.toBe(hashDocContract(BUNDLED_DOC_CONTRACT));
   });
 });
