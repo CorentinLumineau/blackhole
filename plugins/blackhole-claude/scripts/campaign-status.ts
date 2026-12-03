@@ -233,7 +233,7 @@ function findOpenDocLifecycleTask(
 ): number | null {
   if (openIssues?.ok) {
     const forgeMatches = openIssues.issues
-      .filter((i) => i.state !== 'CLOSED' && i.title.startsWith(DOCS_LIFECYCLE_TITLE_PREFIX))
+      .filter((i) => i.title.startsWith(DOCS_LIFECYCLE_TITLE_PREFIX))
       .map((i) => i.number)
       .sort((a, b) => a - b);
     return forgeMatches[0] ?? null;

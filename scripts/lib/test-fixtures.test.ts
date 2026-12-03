@@ -98,7 +98,12 @@ describe('withLinkedWorktree — silent git failure surfaces immediately (#756/#
           throw new Error('fn should never run — worktree add must reject first');
         },
         (mainRepo) => {
-          fs.rmSync(path.join(mainRepo, '.git'), { recursive: true, force: true });
+          // A dangling gitfile, not a bare removal: with `.git` gone git walks up to any enclosing
+          // repo (macOS tmp paths can sit under one) and `worktree add` succeeds. A gitfile
+          // pointing nowhere stops discovery at this directory and fails deterministically.
+          const gitPath = path.join(mainRepo, '.git');
+          fs.rmSync(gitPath, { recursive: true, force: true });
+          fs.writeFileSync(gitPath, `gitdir: ${path.join(mainRepo, 'nonexistent-gitdir')}\n`);
           return path.join(mainRepo, '.worktrees');
         },
       );
@@ -106,7 +111,7 @@ describe('withLinkedWorktree — silent git failure surfaces immediately (#756/#
       caught = e;
     }
     expect(caught).toBeInstanceOf(Error);
-    expect((caught as Error).message).toMatch(/git worktree add.*(not a git repository|invalid reference: HEAD)/s);
+    expect((caught as Error).message).toMatch(/git worktree add.*(not a git repository|gitfile does not point to a valid repository)/s);
   });
 });
 
