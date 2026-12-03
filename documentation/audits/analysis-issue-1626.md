@@ -2,9 +2,9 @@
 type: analysis
 summary: "Evidence pass for issue #1626: stack API availability on both campaign repos, stack numbering and merge-path facts, the repo constraints a native-stack design must respect, and consumer blast radius"
 status: current
-review_trigger: "on the slice-2 live write probe result"
+review_trigger: "on slices 3 and 4 landing or on GitHub documenting stack permissions"
 created: 2026-12-01
-last_updated: 2026-12-01
+last_updated: 2026-12-03
 related:
   - documentation/decisions/ADR-078-github-native-stacks-detected-never-configured.md
 ---
@@ -41,6 +41,8 @@ Read-only; no forge write was made to produce it. Facts E1-E7 were gathered on 2
 
 Consumers of the open-PR snapshot: `stack-overlap.ts`, `stack-lifecycle.ts`, `stack-check.ts`, `stack-parent.ts` and four test files; the new field is optional so all are TRANSPARENT except `stack-check.ts`'s `defer` message (BREAKING until updated). Production callers of `changePrBase`: `stack-repair.ts:347`, `github.ts:171`.
 
-## Unverified (the slice-2 write probe settles each)
+## Unverified (settled by the live write probe, see `documentation/investigations/research-github-native-stacked-prs-rest-api.md`)
 
 U1 automatic restack after a squash of the bottom; U2 whether the sync merge works on the bottom of an open stack (E4 suggests so, E6 says no); U3 the effect of `PATCH base` on a member and what `?pull_request=N` returns; U4 token permissions for the write endpoints.
+
+Settled 2026-12-03: all four are answered in the research note section "Observed (live write probe)".
