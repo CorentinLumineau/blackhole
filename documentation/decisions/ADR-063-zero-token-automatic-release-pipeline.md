@@ -4,7 +4,7 @@ summary: "One release model for blackhole and the monorepo, zero model tokens: a
 status: accepted
 review_trigger: "on a change to the release workflows, the cut policy constants, the marketplace catalogs, branch protection on main, the consumer release contract, or the monorepo release cadence"
 created: 2026-11-25
-last_updated: 2026-11-30
+last_updated: 2026-12-03
 related:
   - documentation/decisions/ADR-060-cadence-primary-release-policy.md
   - documentation/decisions/ADR-030-plugin-cache-version-bump-gate.md
@@ -484,3 +484,14 @@ Questions that concern only the monorepo are in its adoption record (A and B the
   only bumper in blackhole's own repo. Every other repo declares its model with
   `release.version_bump` (ADR-072); an undeclared repo is `at-cut`. ADR-030 mechanism 1 is retired
   by the amendment recorded on ADR-030.
+
+- **2026-12-03, owner ruling (Paris, 19:35): interval only, never per merge.** For blackhole,
+  M1's `workflow_run` trigger is retired. The live triggers are the 2-hourly cron
+  `17 */2 * * 1-6` (Monday–Saturday) and `workflow_dispatch` with `force`. The live gate
+  (`evaluateCadenceGate` / `shouldRecheckAfterLock`) cuts only when `count >= CADENCE_THRESHOLD`
+  (10) or `force` is set. Early-cut (`package.json` already above the latest tag) and the
+  immediate class (`templates/hooks/**`, `fix(hooks)`, `*(security)`, `Release: immediate`) no
+  longer cut. `release.yml` remains the publisher; `runs-on: ubuntu-latest` is unchanged. M1 and
+  M4 remain the model for the monorepo until that repo adopts the same parameters. `bun run
+  release-policy` still classifies immediate / age / cooldown for offline inspection; the live
+  cut does not read them.

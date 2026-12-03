@@ -11,7 +11,6 @@ import {
   parseCadenceArgs,
   prepareCadenceRelease,
   releaseCommitPaths,
-  resolveAnchor,
   tryAiNotesFromSpawn,
   verifyFreshness,
   type CliArgs,
@@ -26,7 +25,6 @@ const WORKFLOW = path.join(REPO, '.github', 'workflows', 'release-cadence.yml');
 const RELEASE_WORKFLOW = path.join(REPO, '.github', 'workflows', 'release.yml');
 const LIB_SRC = path.join(import.meta.dirname, 'lib', 'release-cadence.ts');
 const CLI_SRC = path.join(import.meta.dirname, 'release-cadence.ts');
-const VERIFY_WORKFLOW = path.join(REPO, '.github', 'workflows', 'verify.yml');
 
 class ProcessExitError extends Error {
   constructor(readonly code: number | undefined) {
@@ -131,7 +129,6 @@ function logCommits(...records: { subject: string; paths: string[] }[]): Pending
 }
 
 const hooksCommit = logCommits({ subject: 'fix(hooks): guard the thing (#42)', paths: ['templates/hooks/x.ts'] });
-const releaseCommit = logCommits({ subject: 'chore(release): prepare v0.30.1 [skip release]', paths: ['package.json'] });
 
 const cutArgs: CliArgs = { prepare: false, cut: true, force: false, json: false };
 
@@ -162,16 +159,15 @@ describe('releaseCommitPaths', () => {
   });
 });
 
-describe('cutRelease early cut (1324)', () => {
+describe('cutRelease does not early-cut (2026-12-03)', () => {
   const bumped = { pkgVersion: '0.30.2', prs: nPrs(CADENCE_THRESHOLD).slice(1) };
 
-  test('an already-bumped package.json cuts below threshold at that version', async () => {
+  test('an already-bumped package.json below threshold is a no-op', async () => {
     const deps = mockDeps(bumped);
     await cutRelease(cutArgs, deps);
-    expect(deps.bits.tagged).toEqual(['v0.30.2']);
-    expect(deps.bits.pushed).toEqual(['v0.30.2']);
-    expect(deps.bits.builtVersions).toEqual(['0.30.2']);
-    expect(deps.bits.notes.has('v0.30.2')).toBe(true);
+    expect(deps.bits.tagged).toEqual([]);
+    expect(deps.bits.pushed).toEqual([]);
+    expect(deps.bits.builtVersions).toEqual([]);
   });
 
   test('package.json equal to the tag stays a no-op', async () => {
@@ -180,82 +176,58 @@ describe('cutRelease early cut (1324)', () => {
     expect(deps.bits.tagged).toEqual([]);
   });
 
-  test('[skip release] HEAD does not early cut', async () => {
+  test('[skip release] HEAD below threshold does not cut', async () => {
     const deps = mockDeps({ ...bumped, headSubject: 'chore(release): prepare v0.30.2 [skip release]', remoteTags: new Set(['v0.30.2']) });
     await cutRelease(cutArgs, deps);
     expect(deps.bits.tagged).toEqual([]);
   });
 
-  test('no pending PR does not early cut', async () => {
+  test('no pending PR does not cut', async () => {
     const deps = mockDeps({ ...bumped, prs: [] });
     await cutRelease(cutArgs, deps);
     expect(deps.bits.tagged).toEqual([]);
   });
 
-  test('red Verify does not early cut', async () => {
-    const deps = mockDeps({ ...bumped, verify: false });
-    await cutRelease(cutArgs, deps);
-    expect(deps.bits.tagged).toEqual([]);
-  });
-
-  test('an existing tag for the bumped version refuses to retag', async () => {
-    const deps = mockDeps({ ...bumped, localTags: new Set(['v0.30.2']) });
-    await withExitMocked(async (exitSpy) => {
-      await expect(cutRelease(cutArgs, deps)).rejects.toBeInstanceOf(ProcessExitError);
-      expect(exitSpy).toHaveBeenCalledWith(1);
-    });
-    expect(deps.bits.pushed).toEqual([]);
-  });
-
-  test('notes already committed for the bumped version leave the release to its manual path', async () => {
-    const deps = mockDeps({ ...bumped, notes: new Map([['v0.30.2', 'manual notes']]) });
-    await cutRelease(cutArgs, deps);
-    expect(deps.bits.tagged).toEqual([]);
-    expect(deps.bits.pushed).toEqual([]);
-    expect(deps.bits.builtVersions).toEqual([]);
-  });
-
-  test('dry-run reports the early cut version, tag and bump', async () => {
+  test('dry-run reports the bumped version but wouldCut is false', async () => {
     const status = await dryRunStatus({ ...cutArgs, cut: false, json: true }, mockDeps(bumped));
-    expect(status.wouldCut).toBe(true);
-    expect(status.proposedTag).toBe('v0.30.2');
-    expect(status.proposedBump).toBe('early');
+    expect(status.wouldCut).toBe(false);
     expect(status.earlyCutVersion).toBe('0.30.2');
   });
 
-  test('--prepare below threshold prepares the bumped version', async () => {
+  test('--prepare below threshold does not prepare the bumped version', async () => {
     const deps = mockDeps(bumped);
     const tag = await prepareCadenceRelease({ ...cutArgs, cut: false, prepare: true }, deps);
-    expect(tag).toBe('v0.30.2');
-    expect(deps.bits.notes.has('v0.30.2')).toBe(true);
-    expect(deps.bits.builtVersions).toEqual(['0.30.2']);
+    expect(tag).toBeNull();
+    expect(deps.bits.notes.has('v0.30.2')).toBe(false);
+    expect(deps.bits.builtVersions).toEqual([]);
   });
 
-  test('hooks fix batch below the threshold with a bumped patch version cuts that patch tag', async () => {
+  test('hooks fix batch below the threshold with a bumped patch version does not cut', async () => {
     const deps = mockDeps({
       pkgVersion: '0.30.2',
       prs: [pr(1, 'fix(hooks): block stale cache'), ...nPrs(CADENCE_THRESHOLD - 1).slice(1)],
     });
     await cutRelease(cutArgs, deps);
-    expect(deps.bits.tagged).toEqual(['v0.30.2']);
+    expect(deps.bits.tagged).toEqual([]);
   });
 });
 
-describe('early cut never goes below the classified version', () => {
+describe('a threshold cut never goes below the classified version', () => {
   test('a feat batch above a bumped patch tags the minor', async () => {
     const deps = mockDeps({
       pkgVersion: '0.30.2',
-      prs: [pr(1, 'feat(hooks): add a guard'), ...nPrs(CADENCE_THRESHOLD - 1).slice(1)],
+      prs: [pr(1, 'feat(hooks): add a guard'), ...nPrs(CADENCE_THRESHOLD).slice(1)],
     });
     await cutRelease(cutArgs, deps);
     expect(deps.bits.tagged).toEqual(['v0.31.0']);
   });
 
-  test('dry-run proposes the classified minor over the bumped patch', async () => {
+  test('dry-run proposes the classified minor over the bumped patch when the batch is full', async () => {
     const status = await dryRunStatus(
       { ...cutArgs, cut: false, json: true },
-      mockDeps({ pkgVersion: '0.30.2', prs: [pr(1, 'feat(hooks): add a guard'), ...nPrs(CADENCE_THRESHOLD - 1).slice(1)] }),
+      mockDeps({ pkgVersion: '0.30.2', prs: [pr(1, 'feat(hooks): add a guard'), ...nPrs(CADENCE_THRESHOLD).slice(1)] }),
     );
+    expect(status.wouldCut).toBe(true);
     expect(status.proposedTag).toBe('v0.31.0');
     expect(status.proposedBump).toBe('minor');
   });
@@ -534,8 +506,8 @@ describe('release-cadence.yml', () => {
   const yaml = fs.readFileSync(WORKFLOW, 'utf-8');
   const releaseYaml = fs.readFileSync(RELEASE_WORKFLOW, 'utf-8');
 
-  test('cron every 2h, workflow_dispatch force, enabled-flag gate, hosted ubuntu-latest only', () => {
-    expect(yaml).toContain('cron: "17 */2 * * *"');
+  test('cron every 2h Mon-Sat, workflow_dispatch force, enabled-flag gate, hosted ubuntu-latest only', () => {
+    expect(yaml).toContain('cron: "17 */2 * * 1-6"');
     expect(yaml).toContain('workflow_dispatch:');
     expect(yaml).toContain('force:');
     expect(yaml).toContain("if: vars.RELEASE_CADENCE_ENABLED != 'false'");
@@ -705,9 +677,8 @@ describe('commitVerified (ADR-063 M2)', () => {
   });
 });
 
-describe('release-cadence.yml workflow_run trigger (ADR-063 M1)', () => {
+describe('release-cadence.yml interval trigger (2026-12-03)', () => {
   const yaml = fs.readFileSync(WORKFLOW, 'utf-8');
-  const lines = yaml.split('\n');
   const jobBlock = (name: string): string => {
     const start = yaml.indexOf(`\n  ${name}:\n`);
     const rest = yaml.slice(start + 1);
@@ -715,52 +686,30 @@ describe('release-cadence.yml workflow_run trigger (ADR-063 M1)', () => {
     return next < 0 ? rest : rest.slice(0, next + 1);
   };
 
-  test('triggers on completed Verify runs on main, keeping cron and dispatch', () => {
-    expect(yaml).toMatch(/^\s*workflow_run:$/m);
-    expect(yaml).toMatch(/^\s*workflows: \[Verify\]$/m);
-    expect(yaml).toMatch(/^\s*types: \[completed\]$/m);
-    expect(yaml).toMatch(/^\s*branches: \[main\]$/m);
-    expect(yaml).toContain('cron: "17 */2 * * *"');
+  test('has no workflow_run trigger; cron is Mon-Sat every 2h; dispatch remains', () => {
+    expect(yaml).not.toMatch(/^\s*workflow_run:$/m);
+    expect(yaml).not.toContain('github.event.workflow_run');
+    expect(yaml).toContain('cron: "17 */2 * * 1-6"');
     expect(yaml).toContain('workflow_dispatch:');
+    expect(yaml).toContain('force:');
   });
 
-  test('cut job only runs on main and, for workflow_run, a green same-repo push run on main', () => {
+  test('cut job only runs on main when the kill switch is not false', () => {
     const cut = jobBlock('cut');
     const cond = cut.split('\n    name:')[0] ?? '';
     expect(cond).toContain("vars.RELEASE_CADENCE_ENABLED != 'false'");
     expect(cond).toContain("github.ref == 'refs/heads/main'");
-    expect(cond).toContain("github.event_name != 'workflow_run'");
-    expect(cond).toContain("github.event.workflow_run.conclusion == 'success'");
-    expect(cond).toContain("github.event.workflow_run.event == 'push'");
-    expect(cond).toContain("github.event.workflow_run.head_branch == 'main'");
-    expect(cond).toContain('github.event.workflow_run.head_repository.full_name == github.repository');
+    expect(cond).not.toContain('workflow_run');
   });
 
-  test('disabled-notice does not warn on every Verify completion', () => {
+  test('disabled-notice runs whenever the kill switch is false', () => {
     const notice = jobBlock('disabled-notice').split('\n    name:')[0] ?? '';
     expect(notice).toContain("vars.RELEASE_CADENCE_ENABLED == 'false'");
-    expect(notice).toContain("github.event_name != 'workflow_run'");
+    expect(notice).not.toContain('workflow_run');
   });
 
-  test('event payload never reaches a shell or an action input, and no checkout sets ref', () => {
-    const mentions = lines.filter((l) => l.includes('github.event.workflow_run'));
-    expect(mentions.length).toBeGreaterThan(0);
-    let inIf = false;
-    for (const l of lines) {
-      const t = l.trim();
-      if (/^if:/.test(t)) inIf = true;
-      else if (/^[A-Za-z_-]+:/.test(t) && !t.startsWith('||') && !t.startsWith('&&')) inIf = false;
-      if (!l.includes('github.event.workflow_run')) continue;
-      expect(t.startsWith('#') || /^if:/.test(t) || inIf || /^[(&|]/.test(t)).toBe(true);
-    }
+  test('no checkout sets ref', () => {
     expect(yaml).not.toMatch(/^\s*(?:- )?ref:/m);
-  });
-
-  test('workflows: [Verify] equals the name of verify.yml', () => {
-    const verifyName = /^name:\s*(.+?)\s*$/m.exec(fs.readFileSync(VERIFY_WORKFLOW, 'utf-8'))?.[1];
-    const watched = /^\s*workflows: \[(.+)\]$/m.exec(yaml)?.[1];
-    expect(verifyName).toBe('Verify');
-    expect(watched).toBe(verifyName);
   });
 });
 
@@ -795,49 +744,28 @@ describe('release policy docs (1324)', () => {
     expect(skill).toMatch(/hotfix/i);
   });
 
-  test('runbook documents the early cut', () => {
-    expect(read('documentation/runbooks/release-cadence.md')).toMatch(/early cut/i);
+  test('runbook documents interval cadence: only threshold or force may cut', () => {
+    const runbook = read('documentation/runbooks/release-cadence.md');
+    expect(runbook).toContain('17 */2 * * 1-6');
+    expect(runbook).toMatch(/only .*threshold.* or `force` may cut/i);
+    expect(runbook).not.toMatch(/The \*\*immediate class\*\* is also live/);
   });
 });
 
-describe('immediate class is live in the cadence gate (1628)', () => {
-  test('resolveAnchor flags a pending templates/hooks commit', async () => {
-    const anchor = await resolveAnchor(mockDeps({ prs: nPrs(1), commits: hooksCommit }));
-    expect(anchor.immediatePending).toBe(true);
-  });
-
-  test('an immediate commit newer than the last green Verify run is not pending', async () => {
-    const anchor = await resolveAnchor(
-      mockDeps({ prs: nPrs(1), commits: hooksCommit, commitVerified: () => false }),
-    );
-    expect(anchor.immediatePending).toBe(false);
-  });
-
-  test('a lone release commit is never immediate work', async () => {
-    const anchor = await resolveAnchor(mockDeps({ prs: nPrs(1), commits: releaseCommit }));
-    expect(anchor.immediatePending).toBe(false);
-  });
-
-  test('dryRunStatus reports wouldCut and immediatePending for one hooks PR', async () => {
+describe('immediate class does not cut (2026-12-03)', () => {
+  test('dryRunStatus wouldCut is false for one hooks PR', async () => {
     const status = await dryRunStatus(
       { prepare: false, cut: false, force: false, json: true },
       mockDeps({ prs: nPrs(1), commits: hooksCommit }),
     );
-    expect(status.immediatePending).toBe(true);
-    expect(status.wouldCut).toBe(true);
+    expect(status.wouldCut).toBe(false);
   });
 
-  test('cutRelease tags one immediate PR below the threshold when Verify is fresh', async () => {
+  test('cutRelease does not tag one immediate PR below the threshold', async () => {
     const deps = mockDeps({ prs: nPrs(1), commits: hooksCommit });
     await cutRelease(cutArgs, deps);
-    expect(deps.bits.tagged).toEqual(['v0.31.0']);
-    expect(deps.bits.pushed).toEqual(['v0.31.0']);
-  });
-
-  test('cutRelease does not tag an immediate commit while Verify is not fresh', async () => {
-    const deps = mockDeps({ prs: nPrs(1), commits: hooksCommit, verify: false });
-    await cutRelease(cutArgs, deps);
     expect(deps.bits.tagged).toEqual([]);
+    expect(deps.bits.pushed).toEqual([]);
   });
 
   test('without an immediate commit one PR still waits for the threshold', async () => {
