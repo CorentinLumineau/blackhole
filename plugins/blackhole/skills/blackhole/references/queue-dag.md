@@ -352,6 +352,15 @@ overlapping paths, in any `merge_mode`; a member of an open native stack is offe
    Never rebase or force-push. When the replay reports `review_carry: true` (the child's own
    patch-id is unchanged and no conflict was resolved), the earlier LGTM carries and `phase-review.md`
    does not re-review; otherwise the child is reviewed again.
+7. **Native stack (after the child PR opens).** Read `stack_api.status` from `run-context.json` and run
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/stack-native.ts --repo-slug <owner/repo> --child-pr <child> --parent-pr <parent PR> --target-branch <config.target_branch>
+   --stack-api <status> --repo-root <abs>` (`decideNativeStack` and `applyNativeStack`,
+   `scripts/lib/native-stack.ts`, ADR-078). It creates a GitHub native stack of the parent and the
+   child, or adds the child to the open stack whose top is the parent, and only for a linear chain of
+   same-repo PRs on `target_branch`. Its JSON verdict is `created`, `extended` or `manual`, and it
+   writes no state. `manual`, the verdict for a `stack_api` other than `available`, a tree, a fan-out,
+   a fork, a parent mid-stack and any 403, 409 or 422 answer, leaves the base-branch stack from
+   items 1-6 exactly as it is; the exit code is 0 either way. No config key selects between them.
 
 **Precedence with Step 3.** When the overlapping blocker already has an open PR, stacking
 replaces the overlap deferral: the issue is not set `blocked` with `overlap with #N`. Step 3

@@ -35,6 +35,20 @@ const PROBE_RETRIES = 2;
 const isTransient = (result: Pick<GhSpawnResult, 'stderr' | 'error'>): boolean =>
   result.error?.code === 'ETIMEDOUT' || /\bHTTP\s*5\d\d\b/.test(result.stderr ?? '');
 
+/** Runs `run` once, then up to `PROBE_RETRIES` more times while it fails with a `retryable` error. */
+const retryCall = <R extends Pick<GhSpawnResult, 'status' | 'stderr' | 'error'>>(
+  run: () => R,
+  retryable: (result: R) => boolean,
+): { result: R; attempts: number } => {
+  let result = run();
+  let attempts = 1;
+  while (attempts <= PROBE_RETRIES && result.status !== 0 && retryable(result)) {
+    result = run();
+    attempts++;
+  }
+  return { result, attempts };
+};
+
 const isValidRepoSlug = (repo: string): boolean => {
   if (!VALID_REPO_SLUG.test(repo)) return false;
   const [owner, name] = repo.split('/');
@@ -84,14 +98,8 @@ export function probeStackApi(opts: ProbeStackApiOptions): StackApiProbeResult {
 
   const probeFn: StackApiProbeFn =
     opts.probe ?? ((endpoint, options) => runGhApi('GET', endpoint, undefined, options));
-  let result = probeFn(`repos/${opts.repo}/stacks?per_page=1`, {
-    timeoutMs: opts.timeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS,
-  });
-  for (let retry = 0; retry < PROBE_RETRIES && result.status !== 0 && isTransient(result); retry++) {
-    result = probeFn(`repos/${opts.repo}/stacks?per_page=1`, {
-      timeoutMs: opts.timeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS,
-    });
-  }
+  const probeOptions = { timeoutMs: opts.timeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS };
+  const { result } = retryCall(() => probeFn(`repos/${opts.repo}/stacks?per_page=1`, probeOptions), isTransient);
   return classifyStackApiResponse(result);
 }
 
@@ -143,3 +151,87 @@ export const readRecordedStackApi = (campaignDir: string): StackApiStatus => {
     return 'unknown';
   }
 };
+
+// ---- Creating or extending a native stack for the child of a stacked PR (ADR-078) ----
+
+export type NativeStackParent = {
+  pr: number;
+  /** Slug of the repository the head branch lives in; null when it is a fork or unknown. */
+  headRepo: string | null;
+  baseRef: string;
+  headRef: string;
+  /** `base` is the base branch of the stack's bottom PR. */
+  nativeStack: { number: number; position: number; size: number; base: string } | null;
+  /** Open PRs, the child included, whose base ref is this parent's head ref. */
+  openChildren: number[];
+};
+
+export type NativeStackDecision =
+  | { action: 'create'; reason: string }
+  | { action: 'extend'; stack: number; reason: string }
+  | { action: 'manual'; reason: string };
+
+export type NativeStackInput = {
+  stackApi: StackApiProbeResult | null | undefined;
+  repo: string;
+  targetBranch: string;
+  child: { pr: number; headRepo: string | null };
+  parent: NativeStackParent | null;
+};
+
+const manual = (reason: string): NativeStackDecision => ({ action: 'manual', reason });
+
+/**
+ * Whether the child of a stacked PR joins a native stack. Anything but a verified linear chain of
+ * same-repo PRs on the target branch is `manual`, which leaves the base-branch stack as it is.
+ */
+export function decideNativeStack(i: NativeStackInput): NativeStackDecision {
+  if (!useNativeStack(i.stackApi)) return manual(`stack API is not available (${i.stackApi?.status ?? 'not recorded'})`);
+  const { parent, child } = i;
+  if (parent === null) return manual('no parent PR to stack on');
+  if (parent.headRepo !== i.repo || child.headRepo !== i.repo) return manual('parent and child heads are not both in the same repository');
+  if (parent.openChildren.length !== 1 || parent.openChildren[0] !== child.pr) {
+    return manual(`parent #${parent.pr} has open children ${JSON.stringify(parent.openChildren)}, not exactly the child: not a linear chain`);
+  }
+  const stack = parent.nativeStack;
+  if (stack === null) {
+    return parent.baseRef === i.targetBranch
+      ? { action: 'create', reason: `linear chain: #${parent.pr} on ${i.targetBranch}, then #${child.pr}` }
+      : manual(`parent #${parent.pr} is not based on the target branch ${i.targetBranch}`);
+  }
+  if (stack.position < 1 || stack.position !== stack.size) return manual(`parent #${parent.pr} is not the top of native stack #${stack.number}`);
+  if (stack.base !== i.targetBranch) return manual(`native stack #${stack.number} is not based on the target branch ${i.targetBranch}`);
+  return { action: 'extend', stack: stack.number, reason: `parent #${parent.pr} is the top of native stack #${stack.number}` };
+}
+
+export type StackCall = (
+  method: 'POST',
+  endpoint: string,
+  body: unknown,
+) => Pick<GhSpawnResult, 'status' | 'stdout' | 'stderr' | 'error'>;
+
+export type ApplyResult = { action: 'created' | 'extended' | 'manual'; reason: string; attempts: number };
+
+export type ApplyNativeStackOptions = { repo: string; parentPr: number; childPr: number; call?: StackCall };
+
+/** A stack another request is modifying answers 409; it is retried like a transient failure. */
+const isStackRetryable = (result: Pick<GhSpawnResult, 'stderr' | 'error'>): boolean =>
+  isTransient(result) || /\bHTTP\s*409\b/.test(result.stderr ?? '');
+
+/**
+ * Performs the `create` or `extend` call. Every failure, 422 and 403 included, is a `manual`
+ * result and never a throw: the child already has its base-branch stack to fall back on.
+ */
+export function applyNativeStack(decision: NativeStackDecision, opts: ApplyNativeStackOptions): ApplyResult {
+  if (decision.action === 'manual') return { action: 'manual', reason: decision.reason, attempts: 0 };
+  if (!isValidRepoSlug(opts.repo)) return { action: 'manual', reason: 'invalid repository slug', attempts: 0 };
+  const call: StackCall = opts.call ?? ((method, endpoint, body) => runGhApi(method, endpoint, body));
+  const [endpoint, body] =
+    decision.action === 'create'
+      ? [`repos/${opts.repo}/stacks`, { pull_requests: [opts.parentPr, opts.childPr] }]
+      : [`repos/${opts.repo}/stacks/${decision.stack}/add`, { pull_requests: [opts.childPr] }];
+  const { result, attempts } = retryCall(() => call('POST', endpoint, body), isStackRetryable);
+  if (result.status === 0) return { action: decision.action === 'create' ? 'created' : 'extended', reason: decision.reason, attempts };
+  const detail = (result.stderr.trim() || 'native stack call failed').split('\n')[0];
+  return { action: 'manual', reason: `native stack call failed after ${attempts} attempt(s): ${detail}`, attempts };
+}
