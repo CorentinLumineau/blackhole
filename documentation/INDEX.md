@@ -334,6 +334,7 @@
 | reviews/review-feat-docs-own-the-doc-status-vocabulary-and-plan-closure-in-carry-1404.md | Review artifact for issue #1404 (LGTM) | review | current | on file change |
 | reviews/review-feat-docs-resolve-a-versioned-doc-contract-per-campaign-1402.md | Review artifact for issue #1402 (LGTM) | review | current | on file change |
 | reviews/review-feat-findings-ledger-deferred-finding-reconciliation-on-target-closure.md | Review artifact for issue #809 (LGTM, 0 deferred WARN) | review | current | on file change |
+| reviews/review-feat-gh-budget-github-rest-rate-limit-gate-no-tight-gh-run-watch.md | Review artifact for issue #1846 (LGTM) | review | current | on file change |
 | reviews/review-feat-host-introduce-hostadapter-interface-and-supported-host-matrix-1754.md | Review artifact for issue #1754 (LGTM) | review | current | on file change |
 | reviews/review-feat-migrate-ledger-schema-support-ledger-path-for-consumer-ledgers-1746.md | Review artifact for issue #1746 (LGTM) | review | current | on file change |
 | reviews/review-feat-planner-plan-quality-gate-cli-invoked-at-plan-time.md | Review artifact for issue #716 (LGTM) | review | current | on file change |
