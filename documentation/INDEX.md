@@ -394,6 +394,7 @@
 | reviews/review-fix-scaffold-phase-0-journeys-md-companion-scaffold-creates-an-unindexed-doc-v-d.md | Review artifact for issue #728 (LGTM, 2 deferred WARN) | review | current | on file change |
 | reviews/review-fix-status-dashboard-pending-count-draws-an-explicit-zero-state-1680.md | Review artifact for issue #1680 (LGTM) | review | current | on file change |
 | reviews/review-fix-test-fixtures-make-the-worktree-add-failure-fixture-independent-of-enclosing.md | Review artifact for issue #1812 (LGTM) | review | current | on file change |
+| reviews/review-fix-test-fixtures-stop-git-auto-maintenance-racing-the-worktree-add-failure-fixt.md | Review artifact for issue #1907 (LGTM) | review | current | on file change |
 | reviews/review-fix-worker-json-prefix-validatefinding-required-field-errors-with-findings-i-pat.md | Review artifact for issue #1848 (LGTM) | review | current | on file change |
 | reviews/review-marketplace-json-path-fix.md | Review of the marketplace.json path fix | review | final | on release |
 | reviews/review-merge-gate-civerdict-reads-a-superseded-cancelled-run-as-failing-although-a-late.md | Review artifact for issue #1381 (LGTM) | review | current | on file change |
