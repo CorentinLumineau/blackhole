@@ -16,12 +16,14 @@ const usageJson = (five: number, week?: number) =>
     ...(week === undefined ? {} : { seven_day: { used_percentage: week, resets_at: NOW + 3 * 24 * HOUR } }),
   });
 
+const ACCOUNT = 'usage-budget-test';
+
 const run = (dir: string, args: string[], config: unknown = { usage_budget: { enabled: true } }) => {
   const configPath = path.join(dir, 'config.json');
   fs.writeFileSync(configPath, JSON.stringify(config));
   const r = spawnSync('bun', ['run', cli, '--config', configPath, '--now', String(NOW), '--parallel-max', '3', ...args], {
     encoding: 'utf-8',
-    env: { PATH: process.env.PATH ?? '' },
+    env: { PATH: process.env.PATH ?? '', BLACKHOLE_ACCOUNT: ACCOUNT },
   });
   return { code: r.status, out: r.stdout.trim() ? JSON.parse(r.stdout) : null, err: r.stderr };
 };
@@ -111,7 +113,7 @@ describe('usage-budget CLI', () => {
       const slotsDir = path.join(dir, 'slots');
       const base = run(dir, ['--usage', usageJson(10, 10)]).out.workers;
       expect(base).toBeGreaterThan(1);
-      const store = resolveStore({ dir: slotsDir });
+      const store = resolveStore({ dir: slotsDir, account: ACCOUNT });
       acquireSlot(store, { session: 'other', repo: 'r', issue: 1, cap: 4 }, NOW * 1000);
       const capped = run(dir, ['--usage', usageJson(10, 10), '--slot-cap', '2', '--slots-dir', slotsDir]);
       expect(capped.out.workers).toBe(1);

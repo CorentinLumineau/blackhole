@@ -16,6 +16,7 @@ export const DEFAULT_SLOT_LEASE_MINUTES = 40;
 const MUTEX_STALE_MS = 10_000;
 const MUTEX_WAIT_MS = 5_000;
 
+/** One held worker slot: which session runs which repo issue, until its lease lapses. */
 export type Slot = {
   session: string;
   repo: string;
@@ -26,8 +27,10 @@ export type Slot = {
   lease_until: string;
 };
 
+/** The on-disk shape of one account@host slot file. */
 export type SlotFile = { version: 1; slots: Slot[] };
 
+/** Outcome of `acquireSlot`: the slot taken (null at cap), the live and the reclaimed slots. */
 export type AcquireResult = { acquired: boolean; slot: Slot | null; cap: number; live: Slot[]; reclaimed: Slot[] };
 
 const isSlot = (v: unknown): v is Slot => {
@@ -63,8 +66,10 @@ export const accountKey = (env: NodeJS.ProcessEnv = process.env): string =>
 export const defaultSlotsDir = (env: NodeJS.ProcessEnv = process.env): string =>
   env.BLACKHOLE_SLOTS_DIR ?? path.join(env.XDG_STATE_HOME ?? path.join(os.homedir(), '.local', 'state'), 'blackhole', 'worker-slots');
 
+/** Where and for whom slots are kept: shared directory, account key and host name. */
 export type SlotStore = { dir: string; account: string; host: string };
 
+/** The slot store for this process: each override wins, else the directory, account and host derive from `env` and the OS. */
 export const resolveStore = (overrides: Partial<SlotStore> = {}, env: NodeJS.ProcessEnv = process.env): SlotStore => ({
   dir: overrides.dir ?? defaultSlotsDir(env),
   account: sanitize(overrides.account ?? accountKey(env)),

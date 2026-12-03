@@ -39,6 +39,7 @@ step 8), so a long turn keeps its claims live.
    shows in the verdict's `reasons` (`ci capacity: ...`) and can only lower `workers`.
    When the owner pacing decision sets a worker cap shared by every campaign session on this account and host, take a slot per
    worker with `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/worker-slots.ts acquire --cap <n> --session <id> --repo <name> --issue <N>` (exit 1: cap held, spawn nothing for it),
+   renew it by repeating `acquire` for the same session, repo and issue while a worker outlives the 40-minute lease (only a repeat `acquire` extends it),
    release it with `release` at merge or blocker, and pass `--slot-cap <n>` to `usage-budget.ts` and `resource-gate.ts` so a round never plans
    past the free slots. The pool is one lock file outside any repo; a crashed session's slot is reclaimed once its lease (40 minutes) lapses.
    This round's target is the **smallest** of the pace target, the usage `workers` and (step 2) the
