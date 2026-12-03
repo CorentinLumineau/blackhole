@@ -1,9 +1,9 @@
-import { orderReady, selectBatch } from '../pareto-order.ts';
+import { drainStep, heldOf, orderReady } from '../pareto-order.ts';
 import type { LaunchRow, QueueJson } from './types.ts';
 
 // The launch summary's Roadmap row: the first issues the run will take, in the order
-// `scripts/pareto-order.ts` selects them (drain first, then owner pins), and how many scores the
-// bootstrap re-score wrote. Display only: it reads `queue.json` and ranks nothing itself.
+// `scripts/pareto-order.ts` orders them (drain, wave, owner pins, priority), the entries held back
+// and why, and how many scores the bootstrap re-score wrote. Display only: it reads `queue.json` and ranks nothing itself.
 
 /** How many issues the row names. */
 export const ROADMAP_TOP = 5;
@@ -19,26 +19,30 @@ export function rescoredCount(queue: QueueJson | undefined): number {
   return Object.values(queue?.issues ?? {}).filter((i) => Date.parse(i.pareto?.scored_at ?? '') >= since).length;
 }
 
-/** Issues in the order the run takes them: current wave drain-first, then later waves. */
-function readyInRunOrder(queue: QueueJson | undefined): number[] {
-  const issues = queue?.issues ?? {};
-  const first = selectBatch(issues, Number.POSITIVE_INFINITY, queue?.user_queue_order ?? []);
-  const taken = new Set(first);
-  return [...first, ...orderReady(issues).filter((n) => !taken.has(n))];
+/** `#12 merge-gate` for drain work, `#4 P56` / `#4 unscored` for a new issue. */
+function entryLabel(n: number, issues: NonNullable<QueueJson['issues']>): string {
+  const issue = issues[String(n)];
+  const step = drainStep(issue);
+  if (step?.kind === 'worker') return `#${n} ${step.step}`;
+  if (step?.kind === 'action') return `#${n} ${step.action}`;
+  return `#${n} ${issue?.pareto ? `P${issue.pareto.priority}` : 'unscored'}`;
 }
 
 export function roadmapRow(queue: QueueJson | undefined): LaunchRow {
   const issues = queue?.issues ?? {};
-  const ready = readyInRunOrder(queue);
-  const top = ready.slice(0, ROADMAP_TOP).map((n) => `#${n} ${issues[String(n)]?.pareto ? `P${issues[String(n)]!.pareto!.priority}` : 'unscored'}`);
+  const ready = orderReady(issues, queue?.user_queue_order ?? []);
+  const top = ready.slice(0, ROADMAP_TOP).map((n) => entryLabel(n, issues));
+  const held = heldOf(issues);
+  const heldShown = held.slice(0, ROADMAP_TOP).map((h) => `#${h.issue} ${h.reason}`);
+  const heldText = held.length ? [`held: ${heldShown.join(', ')}${held.length > heldShown.length ? ` +${held.length - heldShown.length}` : ''}`] : [];
   const rescored = `${rescoredCount(queue)} re-scored this run`;
   const rest = ready.length - top.length;
   return {
     key: 'roadmap',
     label: 'Roadmap',
     header: 'Roadmap',
-    value: [...(top.length ? top : ['no ready issue']), rescored, ...(rest > 0 ? [`${rest} more ready`] : [])].join(' · '),
-    consequence: 'Workers take open PRs that still need work before new ready issues: wave, drain, pins, priority, effort, oldest.',
+    value: [...(top.length ? top : ['no ready issue']), ...heldText, rescored, ...(rest > 0 ? [`${rest} more ready`] : [])].join(' · '),
+    consequence: 'Open PRs go first: merge actions, then workers; held ones wait on the owner or a lane. New issues: wave, pins, priority, effort.',
     adjustable: false,
   };
 }

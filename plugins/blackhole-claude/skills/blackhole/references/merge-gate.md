@@ -45,6 +45,13 @@ poll/retry/rerun mechanics themselves are `phase-loop.md` § Merge protocol step
 - **Coverage**: the polled CI run's `verify` job includes `bun test` (`verify.yml`'s
   "Run test suite" step, issue #747) — C3 "CI green" already covers the full suite.
 
+## Refusal note tokens
+
+A refusal that leaves the PR open writes one `queue-dag.md` § notes token, which `drainStep` reads
+to pick the next step: a red `ci-verdict` writes `ci-red`; a moved base writes `restack`; § 5's
+missing review artifact writes `artifact-unpromoted`; a `pr-lint` label failure writes
+`label-missing`. A refusal with no token leaves the entry at `merge-gate`, which re-reads state.
+
 ## 1. `mergeEligible(issue) -> bool`
 
 ```

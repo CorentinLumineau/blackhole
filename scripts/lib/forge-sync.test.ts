@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { ForgeIssue, ForgePr } from './forge-adapter/types.ts';
-import { needsDrain } from './pareto-order.ts';
+import { drainStep } from './pareto-order.ts';
 import { parseAcCount, prsOutsideWindow, syncQueue } from './forge-sync.ts';
 import type { QueueJson } from './campaign-status/types.ts';
 import { claimsOf, peerClaims } from './peer-campaigns.ts';
@@ -509,7 +509,7 @@ describe('syncQueue — linked PR reconcile', () => {
     const r = sync({ queue: queue(), issues: [issue(42)], prs: [merged] });
     expect(r.queue.issues['42']).toMatchObject({ status: 'blocked', pr: 5825, notes: 'linked-pr-landed #5825', pr_facts: { state: 'merged', read_at: NOW } });
     expect(r.landed).toEqual([{ issue: 42, pr: 5825 }]);
-    expect(needsDrain(r.queue.issues['42'])).toBe(false);
+    expect(drainStep(r.queue.issues['42'])).toMatchObject({ kind: 'held', reason: 'owner' });
   });
 
   test('the same sync applied again changes nothing and reports nothing landed', () => {

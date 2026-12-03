@@ -91,6 +91,36 @@ describe('roadmapRow', () => {
     expect(roadmapRow(undefined).value).toBe('no ready issue · 0 re-scored this run');
   });
 
+  const prFacts = (verdict: string | null) => ({ state: 'open' as const, verdict, mergeable: true, read_at: SYNC });
+
+  test('names a merge action and a worker step by what they do, ahead of new issues', () => {
+    const q = queue({
+      '1': scored(90, 1, BEFORE),
+      '12': { status: 'in-flight', pr: 120, pr_facts: prFacts('LGTM') },
+      '13': { status: 'in-flight', pr: 130, pr_facts: prFacts(null) },
+    });
+    expect(roadmapRow(q).value).toBe('#12 merge-gate · #13 review · #1 P90 · 0 re-scored this run');
+  });
+
+  test('a wave-1 drain PR is listed before a wave-0 new issue', () => {
+    const q = queue({
+      '1': scored(90, 1, BEFORE),
+      '2': { status: 'in-flight' },
+      '3': { status: 'in-flight', pr: 30, depends_on: [2], pr_facts: prFacts('NEEDS_CHANGES') },
+    });
+    expect(roadmapRow(q).value).toBe('#3 fix-round · #1 P90 · 0 re-scored this run');
+  });
+
+  test('lists held entries with their reason, capped at ROADMAP_TOP with the remainder counted', () => {
+    const one = queue({
+      '3': { status: 'ready', notes: 'awaiting-user-clarification' },
+      '7': { status: 'in-flight', pr: 70, dispatch: { receipt_id: 'r', role: 'implementer', step: 'review', at: 't' } },
+    });
+    expect(roadmapRow(one).value).toBe('no ready issue · held: #3 owner, #7 running · 0 re-scored this run');
+    const many = queue(Object.fromEntries(Array.from({ length: 7 }, (_, i) => [String(i + 1), { status: 'ready' as const, notes: 'awaiting-user-clarification' }])));
+    expect(roadmapRow(many).value).toBe('no ready issue · held: #1 owner, #2 owner, #3 owner, #4 owner, #5 owner +2 · 0 re-scored this run');
+  });
+
   test('the consequence fits a card line', () => {
     expect(roadmapRow(queue({})).consequence.length).toBeLessThanOrEqual(MAX_CONSEQUENCE_CHARS);
   });

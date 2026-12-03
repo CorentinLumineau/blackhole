@@ -31,6 +31,8 @@ export type QueueIssue = {
   pr?: number | null;
   /** The linked PR as the last forge sync read it; absent while `pr` is null. */
   pr_facts?: PrFacts;
+  /** Live worker stamp, written through the state guard at spawn and cleared at triage; a stamped entry is held `running`. */
+  dispatch?: { receipt_id: string; role: string; step: string; at: string };
   /** Checkbox lines in the issue body (acceptance criteria), refreshed by the forge sync. */
   ac_count?: number;
   notes?: string | null;
