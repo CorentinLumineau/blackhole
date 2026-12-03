@@ -45,6 +45,19 @@ export const copySensitiveFilePatterns = (destRoot: string) => {
   fs.copyFileSync(src, dest);
 };
 
+/** Copies the runtime workflow scripts (`workflows/*.js`, repo root, not `src/`) to
+ * `<destRoot>/workflows/`. Only the Claude trees ship them: the `Workflow` tool is Claude Code's.
+ * A `.test.ts` beside a script never ships, and a repo with no `workflows/` ships nothing. */
+export const copyWorkflows = (destRoot: string, repoRoot: string = root) => {
+  const src = path.join(repoRoot, 'workflows');
+  if (!fs.existsSync(src)) return;
+  for (const name of fs.readdirSync(src).filter((n) => n.endsWith('.js')).sort()) {
+    const dest = path.join(destRoot, 'workflows', name);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.copyFileSync(path.join(src, name), dest);
+  }
+};
+
 const SHADCN_RUNNERS = ['npx shadcn@latest', 'pnpm dlx shadcn@latest', 'bunx --bun shadcn@latest'];
 const SHADCN_SAFE_SUBCOMMANDS = ['view', 'search', 'list', 'info', 'docs', 'add', 'diff'];
 

@@ -399,7 +399,7 @@ present and differs, `detail` gains one `V-DOCHEALTH-03: doc contract changed (<
 source <source>)` entry for that run only. A first run, or an unreadable previous file, is silent.
 
 `doc_debt: "yes"` is visibility only: no ledger append, no phase gate. `V-DOCHEALTH-03` stays
-advisory. Full rationale for this turn-start mechanism over a literal `SessionStart` hook:
+advisory. `lifecycle_debt` is likewise advisory visibility, except that post-merge `phase-loop.md` § Ledger cleanup on merge records one deferred ledger row per repo root when it is `> 0`. Full rationale for this turn-start mechanism over a literal `SessionStart` hook:
 `doc-governance.md` § Doc-Tree Health Signal, "Always-On Channel" (`V-DOC-05` — not restated
 here).
 
