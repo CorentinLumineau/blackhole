@@ -28,8 +28,10 @@ const EVENT_PAGES_MAX = 10;
 const ok = (r: RestResult): boolean => r.status >= 200 && r.status < 300;
 const obj = (v: unknown): Record<string, any> => (v && typeof v === 'object' ? (v as Record<string, any>) : {});
 
-/** The recorded decision must be this id with an approving answer; checked before any forge call. */
-function requireApprovedDecision(decisions: OwnerDecision[], id: string): void {
+/** The recorded decision must be this id with an approving answer; checked before any forge call.
+ * A row that records `refs` must name `pr`, so an approval given for one PR never approves another;
+ * a row with no `refs` predates the binding (resolved without `--refs`) and stays valid. */
+function requireApprovedDecision(decisions: OwnerDecision[], id: string, pr: number): void {
   const row = [...decisions].reverse().find((d) => d.id === id);
   if (!row) {
     throw new Error(
@@ -38,6 +40,9 @@ function requireApprovedDecision(decisions: OwnerDecision[], id: string): void {
   }
   if (!row.answer || !isAffirmativeAnswer(row.answer)) {
     throw new Error(`decision ${id} was answered "${row.answer ?? ''}", which is not an approval.`);
+  }
+  if (row.refs && row.refs.length > 0 && !row.refs.includes(pr)) {
+    throw new Error(`decision ${id} is bound to ${row.refs.map((r) => `#${r}`).join(', ')}, not PR #${pr}.`);
   }
 }
 
@@ -51,7 +56,7 @@ export function runOwnerApproval(input: OwnerApprovalInput): OwnerApprovalResult
   }
 
   function apply(i: OwnerApprovalInput): OwnerApprovalResult {
-    requireApprovedDecision(i.decisions, decision);
+    requireApprovedDecision(i.decisions, decision, pr);
     if (!ownerToken || i.agentTokens.some((t) => t && t === ownerToken)) {
       throw new Error('the owner credential is the same as the agent token; refusing to approve as the agent.');
     }
