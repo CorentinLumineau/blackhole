@@ -245,6 +245,21 @@ is what turns a mid-batch failure into a resumable state: the next orchestrator 
 `mergeEligible()` evaluation exactly where it left off (predecessors already merged stay resolved),
 with no rollback logic required for the PRs that already landed.
 
+### File-backed merge train
+
+`bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/merge-train.ts step --queue <file> [--json] [--config <path>]` runs the per-PR
+loop above as one idempotent step per call, so a restart resumes from the queue file instead of
+from memory. `scripts/merge-train.ts` and `scripts/lib/merge-gate/merge-train.ts` are the SSOT
+for the lock, the classification (ready, waiting, stuck, blocked) and the state transitions.
+
+- **Queue file** (`.blackhole/merge-train.json`): `version`, `repo`, `merge_command` (an argv
+  array with `{pr}` and `{head}`, spawned without a shell), optional `stuck_after_minutes` and
+  `drift_exit_code`, and `prs[]`. The caller orders `prs[]`; `mergeNextOrder` can feed it.
+- **Merge command exits**: 0 merged, 124 gate timeout (one rerun), `drift_exit_code` base drift
+  (one rebase through `updatePrBranch`, never on an owner-gated PR), anything else blocks the PR.
+- **Exit codes**: 0 for every verdict (blocked, stuck and `locked` are data), 1 for an invalid
+  queue file or a refused state write, 2 for usage.
+
 ## 5. Review artifact presence + content gate (ADR-021 D3, issue #445; content check issue #806)
 
 When `docs_governance.enabled` and `docs_governance.write_governance` both resolve `true`, an
@@ -444,6 +459,8 @@ merges into*. A stacked PR — base a sibling feature branch — produced output
 from a merge onto the campaign base, and `queue.json` then recorded a landing that never reached
 `target_branch`. Stacking stays legitimate; the silence around it does not. § 7 owns the stacked
 *children* of a merging parent; this section owns the base the merging PR itself lands on.
+
+**Native stack guard**: a PR that is a member of an open GitHub native stack merges only as the bottom of its stack and is never retargeted (`bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/native-stack.ts guard --action merge`, ADR-078; ADR-051 D4 is unchanged for Blackhole's own actions).
 
 **Pre-merge assertion** (`phase-loop.md` § Merge protocol **Step 0.8**). Read the PR's `baseRefName`
 and require it to equal `config.json`'s `target_branch`. A different base proceeds only when

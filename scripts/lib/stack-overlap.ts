@@ -1,6 +1,7 @@
 import { isGeneratedBuildPath } from './build/paths.ts';
 import { ROOT_DOC_INDEX_PATH } from './doc-index-generate.ts';
 import type { GitResult, OpenPrSnapshot, SnapshotPr } from './open-pr-snapshot.ts';
+import { guardNativeMember } from './native-stack.ts';
 
 // Stack-parent selection over the forge's PR graph (ADR-051). Pure: the snapshot and the
 // merge-tree decider are inputs. A shared changed file is only a prefilter; two PRs are stacked
@@ -213,7 +214,7 @@ export type PickParentOptions = {
 export type PickParentResult =
   | { kind: 'none' }
   | { kind: 'stack'; parent: number; parentBranch: string; alsoOverlaps: number[]; depth: number }
-  | { kind: 'defer'; reason: 'depth'; parent: number }
+  | { kind: 'defer'; reason: 'depth' | 'native-stack'; parent: number }
   | { kind: 'unstackable'; reason: 'fork'; parent: number }
   | { kind: 'unknown'; reason: string };
 
@@ -298,6 +299,8 @@ export const pickParent = (meNumber: number, snapshot: OpenPrSnapshot, opts: Pic
     .sort((a, b) => a - b);
 
   if (tipPr.isFork) return { kind: 'unstackable', reason: 'fork', parent: tip };
+  // A member below the top of a native stack cannot take a child: stacking on it would fork the stack.
+  if (!guardNativeMember('parent', tipPr).allowed) return { kind: 'defer', reason: 'native-stack', parent: tip };
   const depth = chainDepth(graph, tip) + 1;
   if (depth > (opts.maxDepth ?? STACK_DEPTH_CAP)) return { kind: 'defer', reason: 'depth', parent: tip };
   return { kind: 'stack', parent: tip, parentBranch: tipPr.headRefName, alsoOverlaps, depth };

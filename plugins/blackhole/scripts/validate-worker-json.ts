@@ -158,11 +158,15 @@ export function reverifyDispatch(campaignDir: string, issue: number, payload: un
 
 type DispatchCheck = { campaignDir: string | null; issue: number | null };
 
+/** Dispatch re-verification applies to `implementer` returns when a campaign dir and issue were passed. */
+function dispatchErrors(role: Role, dispatch: DispatchCheck, payload: unknown): string[] {
+  if (role !== 'implementer' || dispatch.campaignDir === null || dispatch.issue === null) return [];
+  return reverifyDispatch(dispatch.campaignDir, dispatch.issue, payload);
+}
+
 function runCli(validate: ValidateWorkerFn, role: Role, payload: unknown, dispatch: DispatchCheck): number {
   const errors = validate(role, payload);
-  if (role === 'implementer' && dispatch.campaignDir !== null && dispatch.issue !== null) {
-    errors.push(...reverifyDispatch(dispatch.campaignDir, dispatch.issue, payload));
-  }
+  errors.push(...dispatchErrors(role, dispatch, payload));
   if (errors.length > 0) {
     printValidationErrors(errors);
     return 1;
@@ -214,9 +218,7 @@ function runRecoverTranscript(
   }
 
   const errors = validate(role, workerJson);
-  if (role === 'implementer' && dispatch.campaignDir !== null && dispatch.issue !== null) {
-    errors.push(...reverifyDispatch(dispatch.campaignDir, dispatch.issue, workerJson));
-  }
+  errors.push(...dispatchErrors(role, dispatch, workerJson));
   if (errors.length > 0) {
     printValidationErrors(errors);
     return 1;
