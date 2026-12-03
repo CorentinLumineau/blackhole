@@ -56,7 +56,7 @@ import { resolveUsageBudget } from './lib/usage-budget.ts';
 //   decision --text "<one line>" [--refs 12] [--date YYYY-MM-DD] → owner-decisions.json
 //   park     --question "<q>" --options "A: why|B|C" --recommended A [--evidence "<text>"]
 //            [--refs 12,14] [--gate <name>]                      → pending-decisions.json
-//   ask                                                          → prints `ask` or `park` (askOrPark)
+//   ask [--owner-gated]                                          → prints `ask`, `park` or `recommended` (askOrPark)
 //   decide                                                       → prints the report since the last round and the batched round as JSON
 //                                                                  (parked decisions, owner-gated PRs, blocked owner questions);
 //                                                                  records this round's baseline in decide-baseline.json
@@ -71,15 +71,15 @@ const USAGE =
   'Usage: bun scripts/campaign-record.ts scope --kind <in|parked|deferred|blocked-upstream|out> --text <text> ' +
   '[--reason <text>] [--refs 1,2] [--filter] [--date YYYY-MM-DD] | decision --text <text> [--refs 1,2] [--date YYYY-MM-DD] ' +
   '| park --question <text> --options "A: consequence|B" --recommended <label> [--evidence <text>] [--refs 1,2] [--gate <name>] ' +
-  '| ask | decide | keep-awake --workers <n> [--wake-armed] | rearm | resolve --id PD-<n> --answer <text> [--date YYYY-MM-DD] [--campaign-dir <dir>]';
+  '| ask [--owner-gated] | decide | keep-awake --workers <n> [--wake-armed] | rearm | resolve --id PD-<n> --answer <text> [--date YYYY-MM-DD] [--campaign-dir <dir>]';
 
 type Flags = {
-  kind?: string; text?: string; reason?: string; refs?: string; date?: string; filter: boolean; wakeArmed: boolean; campaignDir: string; workers?: string;
+  kind?: string; text?: string; reason?: string; refs?: string; date?: string; filter: boolean; wakeArmed: boolean; ownerGated: boolean; campaignDir: string; workers?: string;
   question?: string; options?: string; recommended?: string; evidence?: string; gate?: string; id?: string; answer?: string;
 };
 
 function parseFlags(argv: string[]): Flags {
-  const flags: Flags = { filter: false, wakeArmed: false, campaignDir: path.join(process.cwd(), '.blackhole') };
+  const flags: Flags = { filter: false, wakeArmed: false, ownerGated: false, campaignDir: path.join(process.cwd(), '.blackhole') };
   const valued: Record<string, keyof Flags> = {
     '--kind': 'kind', '--text': 'text', '--reason': 'reason', '--refs': 'refs', '--date': 'date', '--campaign-dir': 'campaignDir',
     '--question': 'question', '--options': 'options', '--recommended': 'recommended', '--evidence': 'evidence',
@@ -94,6 +94,8 @@ function parseFlags(argv: string[]): Flags {
       i++;
     } else if (argv[i] === '--filter') {
       flags.filter = true;
+    } else if (argv[i] === '--owner-gated') {
+      flags.ownerGated = true;
     } else if (argv[i] === '--wake-armed') {
       flags.wakeArmed = true;
     } else {
@@ -272,7 +274,7 @@ export function runRecord(
     return `Parked ${decision.id}: ${decision.question} (${blocks}; ${file.decisions.length} waiting)`;
   }
 
-  if (sub === 'ask') return askOrPark(readConfig(flags.campaignDir));
+  if (sub === 'ask') return askOrPark(readConfig(flags.campaignDir), { ownerGated: flags.ownerGated });
 
   if (sub === 'keep-awake') {
     const workers = Number(flags.workers);

@@ -225,6 +225,7 @@
 | plans/plan-release-user-friendly-release-notes-like-the-monorepo-changelog.md | Plan for #1678: release notes grouped by feature with plain-language explanations, internal work omitted, one Sonnet run per release from the merged PRs, deterministic trailer-sentence fallback; amends ADR-063 M6 | plan | current | on issue-close #1678 |
 | plans/plan-resync-mercure-v-code-snapshot-and-watermark-to-9-18-0.md | Resync the mercure V-code snapshot and reviewed-version watermark to 9.18.0 (issue 1702) | plan | archived | on issue-close #1702 |
 | plans/plan-retrospective-v0.21.0-remediation.md | Work breakdown and dependency graph for the v0.21.0 retrospective's 22 remediation items (one issue each) | plan | current | on ADR acceptance |
+| plans/plan-review-aggregate-passes-a-finding-with-no-vcode-into-its-output.md | Plan: refuse a reviewer finding with no vcode in review-aggregate and worker-JSON validation (issue #1800) | plan | archived | on issue-close #1800 |
 | plans/plan-review-phase-accepts-the-worker-s-self-report-as-evidence-independent-re-verific.md | Design note for issue #795: weighs a mandatory reviewer source-verification and blast-surface obligation (A), only a new V-code for structurally unfalsifiable tests (B), or no protocol change (C); design-aggregate returned `blocked` (dominance, disagreement), so the choice went to the owner | plan | current | on file change |
 | plans/plan-review-trigger-grammar.md | Advisory review_trigger signal plus an offline grammar lint (on issue-close #N) for issue #1391 | plan | current | on issue-close #1391 |
 | plans/plan-reviewer-no-checkout-rule.md | Reviewer no-checkout rule in reviewer.md and phase-review.md, guarded by a V-GITSAFE-01 marker check | plan | current | on issue-close #1654 |
@@ -376,6 +377,7 @@
 | reviews/review-refactor-build-named-flags-plumbing-for-build-targets-v-tree-01-tree-registry-ch.md | Review artifact for issue #724 (LGTM, 2 deferred WARN) | review | current | on file change |
 | reviews/review-refactor-facts-retire-expected-check-count-derived-counter-and-its-string-litera.md | Review artifact for issue #704 (LGTM) | review | current | on file change |
 | reviews/review-refactor-hooks-validate-bash-command-js-repeats-the-same-tier-dispatch-block-fou.md | Review artifact for issue #980 (LGTM) | review | current | on file change |
+| reviews/review-review-aggregate-passes-a-finding-with-no-vcode-into-its-output.md | Review artifact for issue #1800 (LGTM) | review | current | on file change |
 | reviews/review-test-build-harness-integration-test-for-the-skills-sh-branch-of-model-routing-md.md | Review artifact for issue #713 (LGTM) | review | current | on file change |
 | reviews/review-test-campaign-status-reconcile-summaryonly-test-against-mergedonly-after-1806-18.md | Review artifact for issue #1811 (LGTM) | review | current | on file change |
 | reviews/review-test-carry-target-allowlist-reject-branch-is-untested-coverage-reads-100-but-the.md | Review artifact for issue #979 (LGTM) | review | current | on file change |
