@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { DependencyRef } from './forge-adapter/types.ts';
-import { planPrDependencies, syncPrDependencies, type PlanInput, type PrDepsIssue } from './pr-dependencies.ts';
+import { PRE_PR_READ_BUDGET, planPrDependencies, syncPrDependencies, type PlanInput, type PrDepsIssue } from './pr-dependencies.ts';
 
 const REPO = 'acme/app';
 const ref = (number: number, kind: 'pr' | 'issue' = 'issue', repo = REPO): DependencyRef => ({ repo, number, kind });
@@ -218,5 +218,172 @@ describe('syncPrDependencies (fake adapter)', () => {
     const r = await syncPrDependencies(f.adapter, queue(), { apply: true, repo: REPO, queuePath: 'q.json' });
     expect(r.queue!.issues!['2']).toEqual(queue().issues['2']);
     expect(r.errors[0]).toContain('not as planned');
+  });
+});
+
+describe('an issue with no PR yet is mirrored natively (pr: null)', () => {
+  const noPr = (extra: Partial<PrDepsIssue> = {}): PrDepsIssue => ({ status: 'ready', ...extra });
+  const read = (...blockedBy: DependencyRef[]) => ({ blockedBy });
+
+  test('B depends on A: a native edge on B with no PR, no restack', () => {
+    const p = planOf(base({ '6': noPr({ depends_on: [1] }) }, { reads: { '6': read() } }), 6);
+    expect(p).toMatchObject({ pr: null, restack: null, stackedOn: null, blockedBy: [ref(1)], write: true, dependsOn: [1] });
+    expect(p.forgeDeps).toEqual({ synced: ['#1'], body_cross: [] });
+  });
+
+  test('an edge a human adds on the forge for a queue issue becomes depends_on (forge-side add)', () => {
+    const p = planOf(base({ '6': noPr() }, { reads: { '6': read(nat(2)) } }), 6);
+    expect(p).toMatchObject({ dependsOn: [2], blockedBy: [ref(2)], write: false });
+  });
+
+  test('an edge removed on the forge since the last sync leaves depends_on', () => {
+    const p = planOf(base({ '6': noPr({ depends_on: [1, 2], forge_deps: { synced: ['#1', '#2'], body_cross: [] } }) }, { reads: { '6': read(nat(1)) } }), 6);
+    expect(p).toMatchObject({ dependsOn: [1], blockedBy: [ref(1)], write: false });
+  });
+
+  test('a forge edge naming an issue outside the queue is kept on the forge and never adopted', () => {
+    const p = planOf(base({ '6': noPr() }, { reads: { '6': read(nat(99)) } }), 6);
+    expect(p.dependsOn).toEqual([]);
+    expect(p.unresolved).toEqual([nat(99)]);
+    expect(p.blockedBy).toEqual([nat(99)]);
+    expect(p.write).toBe(false);
+  });
+
+  test('GitLab has no pre-PR native edge: no plan', () => {
+    expect(planPrDependencies(base({ '6': noPr({ depends_on: [1] }) }, { forge: 'gitlab', reads: { '6': read() } })).some((x) => x.issue === 6)).toBe(false);
+  });
+
+  test('an issue with nothing to mirror and nothing recorded is not planned', () => {
+    expect(planPrDependencies(base({ '6': noPr() }, { reads: { '6': read() } })).some((x) => x.issue === 6)).toBe(false);
+  });
+});
+
+describe('syncPrDependencies reads pre-PR issues within a budget', () => {
+  /** 150 live issues with no PR, each depending on issue 1; a forge that answers every read. */
+  function fixture(opts: { forbidden?: boolean; forge?: 'github' | 'gitlab'; native?: boolean } = {}) {
+    const reads: number[] = [];
+    const issues: Record<string, PrDepsIssue> = { '1': { status: 'ready' } };
+    for (let n = 2; n <= 151; n++) issues[String(n)] = { status: 'ready', depends_on: [1] };
+    const adapter = {
+      forge: opts.forge ?? 'github',
+      repo: REPO,
+      prList: async () => [],
+      issueList: async () => [],
+      getDependencies: async (target: { issue: number; pr: number | null }) => {
+        reads.push(target.issue);
+        if (opts.forbidden) throw new Error('gh: API rate limit exceeded (HTTP 403)');
+        return { native: opts.native ?? true, blockedBy: [{ repo: REPO, number: 1, kind: 'issue' as const, via: 'native' as const }] };
+      },
+      setDependencies: async (_t: unknown, refs: DependencyRef[]) => ({ native: true, blockedBy: refs }),
+      getSubIssues: async () => ({ supported: false, children: [] }),
+    };
+    return { adapter: adapter as never, reads, queue: () => ({ issues: structuredClone(issues) }) };
+  }
+  const run = (f: ReturnType<typeof fixture>, queue: { issues: Record<string, PrDepsIssue> }, now: string) =>
+    syncPrDependencies(f.adapter, queue, { apply: true, repo: REPO, queuePath: 'q.json', now });
+
+  test('a 150-issue fixture (each with a queue edge) makes exactly 40 reads, the next run starts with the 40 not yet read, and none is starved over 4 runs', async () => {
+    const f = fixture();
+    let q: { issues: Record<string, PrDepsIssue> } = f.queue();
+    const seen = new Set<number>();
+    let previous: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      f.reads.length = 0;
+      const r = await run(f, q, `2026-12-0${i + 1}T00:00:00Z`);
+      expect(f.reads).toHaveLength(PRE_PR_READ_BUDGET);
+      expect(r.deferred_reads.pre_pr).toHaveLength(150 - PRE_PR_READ_BUDGET);
+      if (i > 0 && i < 3) expect(f.reads.filter((n) => previous.includes(n))).toEqual([]);
+      previous = [...f.reads];
+      for (const n of f.reads) seen.add(n);
+      q = r.queue as typeof q;
+    }
+    expect(seen.size).toBe(150);
+  });
+
+  test('a 403 on a pre-PR read throws and the live queue is untouched', async () => {
+    const f = fixture({ forbidden: true });
+    const q = f.queue();
+    const before = JSON.stringify(q);
+    await expect(run(f, q, 't')).rejects.toThrow('HTTP 403');
+    expect(JSON.stringify(q)).toBe(before);
+  });
+
+  test('GitLab pre-PR issues with a queue edge are skipped rows and none is read', async () => {
+    const f = fixture({ forge: 'gitlab' });
+    const r = await run(f, f.queue(), 't');
+    expect(f.reads).toEqual([]);
+    expect(r.skipped.filter((x) => x.kind === 'pre-pr-dependency')).toHaveLength(150);
+    expect(r.skipped[0]).toMatchObject({ reason: 'unsupported: gitlab has no pre-PR native edge' });
+  });
+
+  test('a forge without the native feature reports native: false rows with pr: null and writes nothing', async () => {
+    const f = fixture({ native: false });
+    const r = await run(f, f.queue(), 't');
+    const off = r.rows.filter((x) => x.pr === null);
+    expect(off).toHaveLength(PRE_PR_READ_BUDGET);
+    expect(off.every((x) => !x.native && !x.applied)).toBe(true);
+  });
+
+  test('a pre-PR write that does not read back is not stamped, so the next run retries it first', async () => {
+    const f = fixture();
+    const q = f.queue();
+    const adapter = {
+      ...(f.adapter as object),
+      getDependencies: async () => ({ native: true, blockedBy: [] }),
+      setDependencies: async () => ({ native: true, blockedBy: [] }),
+    } as never;
+    const r = await syncPrDependencies(adapter, q, { apply: true, repo: REPO, queuePath: 'q.json', now: 'T1' });
+    expect(r.errors.length).toBeGreaterThan(0);
+    const failed = r.errors.map((e) => Number(/^#(\d+)/.exec(e)![1]));
+    for (const n of failed) expect(r.queue!.issues![String(n)]!.forge_deps?.read_at).toBeUndefined();
+  });
+
+  test('an apply run stamps read_at and writes the edge of a pre-PR issue', async () => {
+    const f = fixture();
+    const r = await run(f, f.queue(), 'T1');
+    const first = r.rows.find((x) => x.pr === null)!;
+    expect(first).toMatchObject({ applied: true, blocked_by: ['acme/app#1'] });
+    expect(r.queue!.issues![String(first.issue)]!.forge_deps).toEqual({ synced: ['#1'], body_cross: [], read_at: 'T1' });
+  });
+});
+
+describe('syncPrDependencies mirrors epic_parent as sub-issues', () => {
+  function adapter(supported = true) {
+    const children: Record<number, number[]> = { 10: [] };
+    return {
+      forge: supported ? 'github' : 'gitea',
+      repo: REPO,
+      prList: async () => [],
+      issueList: async () => [],
+      getDependencies: async () => ({ native: true, blockedBy: [] }),
+      setDependencies: async () => ({ native: true, blockedBy: [] }),
+      getSubIssues: async (p: number) => ({ supported, children: children[p] ?? [] }),
+      addSubIssue: async (p: number, c: number) => void (children[p] = [...(children[p] ?? []), c]),
+      removeSubIssue: async () => {},
+    } as never;
+  }
+  const queue = () => ({ issues: { '10': { status: 'ready' } as PrDepsIssue, '11': { status: 'ready', epic_parent: 10 } as PrDepsIssue } });
+
+  test('a dry run plans the link and writes nothing', async () => {
+    const r = await syncPrDependencies(adapter(), queue(), { apply: false, repo: REPO, queuePath: 'q.json' });
+    expect(r.queue).toBeNull();
+    expect(r.sub_issue_rows).toMatchObject([{ child: 11, action: 'push' }]);
+    expect(r.sub_issue_rows[0]!.applied).toBeUndefined();
+  });
+
+  test('an apply run writes epic_parent and forge_parent for the child only', async () => {
+    const r = await syncPrDependencies(adapter(), queue(), { apply: true, repo: REPO, queuePath: 'q.json', now: 'T' });
+    expect(r.errors).toEqual([]);
+    expect(r.queue!.issues!['11']).toMatchObject({ epic_parent: 10, forge_parent: { synced: 10, read_at: 'T' } });
+    expect(r.queue!.issues!['10']!.epic_parent).toBeUndefined();
+    expect(r.queue!.issues!['10']!.forge_parent).toBeUndefined();
+    expect(r.queue!.issues!['11']!.depends_on).toBeUndefined();
+  });
+
+  test('Gitea reports one skipped row naming the backend', async () => {
+    const r = await syncPrDependencies(adapter(false), queue(), { apply: true, repo: REPO, queuePath: 'q.json' });
+    expect(r.skipped).toEqual([{ kind: 'sub-issues', reason: 'unsupported: gitea has no native sub-issues' }]);
+    expect(r.queue!.issues!['11']).toMatchObject({ epic_parent: 10 });
+    expect(r.queue!.issues!['11']!.forge_parent).toBeUndefined();
   });
 });

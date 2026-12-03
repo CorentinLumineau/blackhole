@@ -4,12 +4,13 @@ import { spawnSync } from 'child_process';
 import { isCampaignWorkerBranch } from './campaign-branch.ts';
 import type { ForgeAdapter, ForgePr } from './forge-adapter/types.ts';
 import { GIT_REPO_ENV_VARS } from './git-env-guard.ts';
+import { assessWorktreeRemoval, type PrLists, type RemovalContext, type RemovalRefusal, type StaleWorktreeReport } from './worktree-removal.ts';
 
 export type GitRun = { ok: boolean; code: number; stdout: string; stderr: string };
 export type GitRunner = (cwd: string, args: string[]) => GitRun;
 
 export type LocalBranchInfo = { branch: string; sha: string };
-export type WorktreeEntry = { path: string; head?: string; branch?: string; bare?: boolean };
+export type WorktreeEntry = { path: string; head?: string; branch?: string; bare?: boolean; locked?: boolean };
 
 export type StepOutcome =
   | 'removed'
@@ -22,7 +23,7 @@ export type StepOutcome =
   | 'would-remove'
   | 'would-delete';
 
-export type StepResult = { outcome: StepOutcome; reason?: string };
+export type StepResult = { outcome: StepOutcome; reason?: RemovalRefusal | string };
 export type WorktreeStepResult = StepResult & { path: string | null };
 export type BranchCleanupStatus = 'cleaned' | 'partial' | 'skipped' | 'dry-run';
 
@@ -36,6 +37,8 @@ export type BranchCleanupEntry = {
 };
 
 export type MergedBranchCleanupReport = {
+  /** Set by the CLI after the stale-worktree pass runs. */
+  stale_worktrees?: StaleWorktreeReport;
   lane: string | null;
   dryRun: boolean;
   swept: number;
@@ -67,6 +70,12 @@ export async function listAllPrs(
   }
 }
 
+/** Reads both PR state lists once; the passes of one sweep share the result. */
+export async function loadPrLists(adapter: Pick<ForgeAdapter, 'prList'>): Promise<PrLists> {
+  const [open, closed] = await Promise.all([listAllPrs(adapter, 'open'), listAllPrs(adapter, 'closed')]);
+  return { open: open.prs, closed: closed.prs, openTruncated: open.truncated };
+}
+
 /** Default git runner: runs `git -C <cwd>` with inherited GIT_DIR/GIT_WORK_TREE/GIT_INDEX_FILE cleared. */
 export const defaultGit: GitRunner = (cwd, args) => {
   const env = { ...process.env };
@@ -80,7 +89,8 @@ export const defaultGit: GitRunner = (cwd, args) => {
   };
 };
 
-const safeRealpath = (p: string): string => {
+/** `fs.realpathSync` that returns the input unchanged when the path cannot be resolved. */
+export const safeRealpath = (p: string): string => {
   try {
     return fs.realpathSync(p);
   } catch {
@@ -110,6 +120,8 @@ export const parseWorktreeList = (porcelain: string): WorktreeEntry[] => {
       current.branch = line.slice('branch '.length).replace(/^refs\/heads\//, '');
     } else if (current && line === 'bare') {
       current.bare = true;
+    } else if (current && (line === 'locked' || line.startsWith('locked '))) {
+      current.locked = true;
     }
   }
   if (current) entries.push(current);
@@ -128,11 +140,6 @@ export const parseLocalBranches = (output: string): LocalBranchInfo[] =>
     })
     .filter((row): row is LocalBranchInfo => row !== null && row.branch !== '');
 
-const isPathInside = (candidateDir: string, rootDir: string): boolean => {
-  const rel = path.relative(rootDir, candidateDir);
-  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
-};
-
 const pickLatestMergedPr = (closedPrs: ForgePr[], branch: string): ForgePr | null => {
   const merged = closedPrs.filter((p) => p.headRefName === branch && p.state === 'MERGED');
   if (merged.length === 0) return null;
@@ -144,27 +151,22 @@ const pickLatestMergedPr = (closedPrs: ForgePr[], branch: string): ForgePr | nul
 };
 
 const cleanupWorktree = (
-  wtPath: string | null,
+  wt: WorktreeEntry | null,
+  mergedPr: ForgePr,
   repoRoot: string,
-  realMain: string,
-  realCwd: string,
   dryRun: boolean,
   git: GitRunner,
-  realpath: (p: string) => string,
+  ctx: RemovalContext,
 ): WorktreeStepResult => {
-  if (!wtPath) return { path: null, outcome: 'not-applicable' };
-  const realWt = realpath(wtPath);
-  if (realWt === realMain) return { path: wtPath, outcome: 'refused', reason: 'main-worktree' };
-  if (isPathInside(realCwd, realWt)) return { path: wtPath, outcome: 'refused', reason: 'caller-cwd' };
+  if (!wt) return { path: null, outcome: 'not-applicable' };
+  const mergedHeads = mergedPr.headRefOid ? [mergedPr.headRefOid] : [];
+  const verdict = assessWorktreeRemoval({ path: wt.path, branch: wt.branch, locked: wt.locked, mergedHeads }, ctx);
+  if (!verdict.ok) return { path: wt.path, outcome: 'refused', reason: verdict.reason };
+  if (dryRun) return { path: wt.path, outcome: 'would-remove' };
 
-  const statusRes = git(wtPath, ['status', '--porcelain']);
-  if (!statusRes.ok) return { path: wtPath, outcome: 'refused', reason: 'status-failed' };
-  if (statusRes.stdout.trim() !== '') return { path: wtPath, outcome: 'refused', reason: 'dirty-worktree' };
-  if (dryRun) return { path: wtPath, outcome: 'would-remove' };
-
-  const removeRes = git(repoRoot, ['worktree', 'remove', wtPath]);
-  if (removeRes.ok) return { path: wtPath, outcome: 'removed' };
-  return { path: wtPath, outcome: 'failed', reason: removeRes.stderr.trim() || 'worktree-remove-failed' };
+  const removeRes = git(repoRoot, ['worktree', 'remove', wt.path]);
+  if (removeRes.ok) return { path: wt.path, outcome: 'removed' };
+  return { path: wt.path, outcome: 'failed', reason: removeRes.stderr.trim() || 'worktree-remove-failed' };
 };
 
 const cleanupLocalBranch = (
@@ -176,16 +178,11 @@ const cleanupLocalBranch = (
   dryRun: boolean,
   git: GitRunner,
 ): StepResult => {
-  const wtCleared =
-    worktree.outcome === 'not-applicable' || worktree.outcome === 'removed' || worktree.outcome === 'would-remove';
-  if (!wtCleared) {
-    return { outcome: 'skipped', reason: `worktree-${worktree.outcome}:${worktree.reason ?? 'kept'}` };
-  }
+  const wtCleared = ['not-applicable', 'removed', 'would-remove'].includes(worktree.outcome);
+  if (!wtCleared) return { outcome: 'skipped', reason: `worktree-${worktree.outcome}:${worktree.reason ?? 'kept'}` };
   const prHead = mergedPr.headRefOid;
   if (!prHead || !HEX_40.test(prHead)) return { outcome: 'refused', reason: 'missing-pr-head-sha' };
-  if (localSha.toLowerCase() !== prHead.toLowerCase()) {
-    return { outcome: 'refused', reason: 'local-tip-mismatch' };
-  }
+  if (localSha.toLowerCase() !== prHead.toLowerCase()) return { outcome: 'refused', reason: 'local-tip-mismatch' };
   if (dryRun) return { outcome: 'would-delete' };
 
   const delRes = git(repoRoot, ['branch', '-D', branch]);
@@ -204,18 +201,14 @@ const cleanupRemoteBranch = (
   git: GitRunner,
 ): StepResult => {
   if (openListTruncated) return { outcome: 'skipped', reason: 'open-list-truncated' };
-  if (openPrs.some((p) => p.baseRefName === branch)) {
-    return { outcome: 'skipped', reason: 'stacked-child-base' };
-  }
+  if (openPrs.some((p) => p.baseRefName === branch)) return { outcome: 'skipped', reason: 'stacked-child-base' };
   const lsRes = git(repoRoot, ['ls-remote', '--heads', remote, `refs/heads/${branch}`]);
   if (!lsRes.ok) return { outcome: 'failed', reason: lsRes.stderr.trim() || 'ls-remote-failed' };
   if (lsRes.stdout.trim() === '') return { outcome: 'already-absent' };
   const remoteTip = lsRes.stdout.trim().split(/\s+/)[0] ?? '';
   const prHead = mergedPr.headRefOid;
   if (!prHead || !HEX_40.test(prHead)) return { outcome: 'refused', reason: 'missing-pr-head-sha' };
-  if (remoteTip.toLowerCase() !== prHead.toLowerCase()) {
-    return { outcome: 'refused', reason: 'remote-tip-mismatch' };
-  }
+  if (remoteTip.toLowerCase() !== prHead.toLowerCase()) return { outcome: 'refused', reason: 'remote-tip-mismatch' };
   if (dryRun) return { outcome: 'would-delete' };
 
   const pushRes = git(repoRoot, ['push', remote, '--delete', `refs/heads/${branch}`]);
@@ -230,15 +223,9 @@ const classifyStatus = (
   remote: StepResult,
 ): BranchCleanupStatus => {
   if (dryRun) return 'dry-run';
-  const mutated =
-    worktree.outcome === 'removed' || local.outcome === 'deleted' || remote.outcome === 'deleted';
-  const hadProblem =
-    worktree.outcome === 'failed' ||
-    local.outcome === 'failed' ||
-    remote.outcome === 'failed' ||
-    worktree.outcome === 'refused' ||
-    local.outcome === 'refused' ||
-    remote.outcome === 'refused';
+  const steps = [worktree.outcome, local.outcome, remote.outcome];
+  const mutated = worktree.outcome === 'removed' || local.outcome === 'deleted' || remote.outcome === 'deleted';
+  const hadProblem = steps.some((o) => o === 'failed' || o === 'refused');
   if (mutated && !hadProblem) return 'cleaned';
   if (mutated) return 'partial';
   return 'skipped';
@@ -249,11 +236,18 @@ export type SweepMergedBranchesOptions = {
   callerCwd?: string;
   lane?: string | null;
   branch?: string;
+  /** The branch worktrees must be merged into; defaults to `main`. */
+  targetBranch?: string;
   remote?: string;
   dryRun?: boolean;
   adapter: Pick<ForgeAdapter, 'prList'>;
   git?: GitRunner;
   realpath?: (p: string) => string;
+  /** Shared PR lists; fetched from `adapter` when omitted. */
+  prLists?: PrLists | (() => Promise<PrLists>);
+  /** Issue number to live peer session, from the peer registry. */
+  peerClaims?: Readonly<Record<string, string>>;
+  peersUnreadable?: boolean;
 };
 
 /**
@@ -282,26 +276,30 @@ export async function sweepMergedBranches(opts: SweepMergedBranchesOptions): Pro
   const wtRes = git(opts.repoRoot, ['worktree', 'list', '--porcelain']);
   if (!wtRes.ok) throw new Error(`git worktree list failed: ${wtRes.stderr.trim()}`);
 
-  const [openList, closedList] = await Promise.all([
-    listAllPrs(opts.adapter, 'open'),
-    listAllPrs(opts.adapter, 'closed'),
-  ]);
-  const openPrs = openList.prs;
-  const closedPrs = closedList.prs;
+  const lists = typeof opts.prLists === 'function' ? await opts.prLists() : (opts.prLists ?? (await loadPrLists(opts.adapter)));
+  const { open: openPrs, closed: closedPrs } = lists;
 
   const worktrees = parseWorktreeList(wtRes.stdout);
   const realMain = realpath(worktrees[0]?.path ?? opts.repoRoot);
   const realCwd = realpath(opts.callerCwd ?? opts.repoRoot);
-  const worktreeByBranch = new Map<string, string>();
+  const worktreeByBranch = new Map<string, WorktreeEntry>();
   for (const wt of worktrees) {
-    if (wt.branch && !worktreeByBranch.has(wt.branch)) worktreeByBranch.set(wt.branch, wt.path);
+    if (wt.branch && !worktreeByBranch.has(wt.branch)) worktreeByBranch.set(wt.branch, wt);
   }
+  const removalCtx: RemovalContext = {
+    git, realpath, realMain, realCwd, remote,
+    registered: worktrees.map((w) => w.path),
+    targetBranch: opts.targetBranch ?? 'main',
+    peerClaims: opts.peerClaims ?? {},
+    peersUnreadable: opts.peersUnreadable ?? false,
+  };
 
   const results: BranchCleanupEntry[] = [];
   const errors: string[] = [];
 
   for (const { branch, sha } of candidates) {
-    const wtPath = worktreeByBranch.get(branch) ?? null;
+    const wt = worktreeByBranch.get(branch) ?? null;
+    const wtPath = wt?.path ?? null;
     const openPr = openPrs.find((p) => p.headRefName === branch);
     if (openPr) {
       results.push({
@@ -330,9 +328,9 @@ export async function sweepMergedBranches(opts: SweepMergedBranchesOptions): Pro
       continue;
     }
 
-    const worktree = cleanupWorktree(wtPath, opts.repoRoot, realMain, realCwd, dryRun, git, realpath);
+    const worktree = cleanupWorktree(wt, mergedPr, opts.repoRoot, dryRun, git, removalCtx);
     const local = cleanupLocalBranch(branch, sha, mergedPr, worktree, opts.repoRoot, dryRun, git);
-    const remoteStep = cleanupRemoteBranch(branch, mergedPr, openPrs, openList.truncated, remote, opts.repoRoot, dryRun, git);
+    const remoteStep = cleanupRemoteBranch(branch, mergedPr, openPrs, lists.openTruncated, remote, opts.repoRoot, dryRun, git);
 
     if (worktree.outcome === 'failed') errors.push(`${branch} worktree remove: ${worktree.reason}`);
     if (local.outcome === 'failed') errors.push(`${branch} local delete: ${local.reason}`);

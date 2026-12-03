@@ -3,7 +3,7 @@ import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { defaultWorktreeRoot, run } from './worktree-path.ts';
+import { defaultWorktreeRoot, resolveWorktreeRoot, run } from './worktree-path.ts';
 
 const git = (cwd: string, ...args: string[]) => {
   const r = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf-8' });
@@ -71,6 +71,15 @@ describe('worktree-path run', () => {
     fs.mkdirSync(path.join(shared, 'wt-12'), { recursive: true });
     fs.writeFileSync(path.join(shared, 'wt-12', 'f'), 'x');
     expect(run(['--issue', '12', '--campaign-dir', campaign], tmp).code).toBe(1);
+  });
+
+  test('resolveWorktreeRoot resolves scratchpad_dir against the clone top', () => {
+    expect(resolveWorktreeRoot({ scratchpad_dir: 'scratch' }, '/r/clone/.blackhole', '/t')).toBe(path.resolve('/r/clone', 'scratch'));
+  });
+
+  test('resolveWorktreeRoot falls back to the per-repo default', () => {
+    expect(resolveWorktreeRoot({ repo: 'o/n' }, '/r/clone/.blackhole', '/t')).toBe(path.join('/t', 'blackhole', 'o-n'));
+    expect(resolveWorktreeRoot({ scratchpad_dir: '  ' }, '/r/clone/.blackhole', '/t')).toBe(path.join('/t', 'blackhole', 'clone'));
   });
 
   test('usage errors exit 2', () => {
