@@ -376,6 +376,7 @@
 | reviews/review-feat-scripts-pr-readiness-json.md | Review artifact for issue #1758 (LGTM) | review | current | on file change |
 | reviews/review-feat-split-stop-splitting-on-size-alone.md | Review artifact for issue #1792 (LGTM) | review | current | on file change |
 | reviews/review-feat-stack-feature-detect-github-native-stacked-prs-api-in-run-context-1626.md | Review artifact for issue #1626 (LGTM) | review | current | on file change |
+| reviews/review-feat-status-page-one-call-artifactdata-refresh-via-store-kind-datasets-slice-a-o.md | Review artifact for issue #1927 (CHANGES REQUESTED) | review | current | on file change |
 | reviews/review-feat-usage-usage-probe-from-oauth-and-claude-config-dir-cache-path.md | Review artifact for issue #1738 (LGTM) | review | current | on file change |
 | reviews/review-fix-agy-usage-ignore-inherited-ssh-vars-when-desktop-keyring-session-is-active.md | Review artifact for issue #1797 (LGTM) | review | current | on file change |
 | reviews/review-fix-build-regenerate-plugins-blackhole-rules-doc-governance-md-trunk-red.md | Review artifact for issue #1922 (LGTM) | review | current | on file change |
