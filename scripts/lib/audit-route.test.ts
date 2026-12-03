@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { loadContract, validateFindingsEnvelope, type AuditFinding, type IssueDraft } from './audit-findings.ts';
-import { dispatchRoute, reportDir, resolveAuditTarget, runAudit, type AuditOps, type AuditRouteIssue } from './audit-route.ts';
+import { assertCheckoutMatches, dispatchRoute, ledgerRowsFor, reportDir, resolveAuditTarget, runAudit, slugOfRemote, type AuditOps, type AuditRouteIssue } from './audit-route.ts';
 import { validateAuditor } from './worker-json/validators/auditor.ts';
 
 const contract = loadContract();
@@ -142,12 +142,55 @@ describe('runAudit', () => {
     expect(calls.prs).toHaveLength(0);
   });
 
-  it('exposes no merge or ready operation to the route', () => {
-    expect(Object.keys(stub().ops).filter((k) => /merge|ready/i.test(k))).toEqual([]);
+  it('exposes exactly the declared AuditOps surface, with no merge or ready operation', () => {
+    expect(Object.keys(stub().ops).sort()).toEqual(['createIssue', 'ledgerSummaries', 'openDraftPr', 'openRemediationBodies', 'priorFindings', 'writeFile']);
     for (const f of ['audit-route.ts', '../audit-route.ts']) {
       const src = fs.readFileSync(path.join(import.meta.dirname, f), 'utf-8');
-      expect(src).not.toMatch(/pr['",\s]+merge|\/merge|mergePull|--auto/);
+      expect(src).not.toMatch(/gh['",\s]+pr['",\s]+(merge|ready)|--draft=false|\/merge|mergePull|--auto|markReady/);
     }
+  });
+
+  it('files issues before opening the draft PR and passes this run to priorFindings', async () => {
+    const order: string[] = [];
+    let excluded = -1;
+    const { ops } = stub({
+      priorFindings: (_r, _d, ex) => {
+        excluded = ex;
+        return [];
+      },
+      createIssue: async () => (order.push('issue'), 1),
+      openDraftPr: async () => (order.push('pr'), { number: 7, url: 'u' }),
+    });
+    await run(ops, [finding('A-1')]);
+    expect(order).toEqual(['issue', 'pr']);
+    expect(excluded).toBe(3);
+  });
+});
+
+describe('target safety', () => {
+  it('rejects a skill or mode outside [A-Za-z0-9_-]', () => {
+    expect(() => resolveAuditTarget(issue({ title: '[audit] x;rm full — acme/r' }), 'a/b')).toThrow('skill/mode');
+    expect(() => resolveAuditTarget(issue({ title: '[audit] x-analyze fu$ll — acme/r' }), 'a/b')).toThrow('skill/mode');
+  });
+  it('rejects a repo that is not an owner/name slug', () => {
+    expect(() => resolveAuditTarget(issue({ body: 'dimension: security\nrepo: acme/o/r\n' }), 'a/b')).toThrow('owner/name');
+  });
+  it('compares the target repo with the checkout origin', () => {
+    expect(slugOfRemote('git@github.com:acme/other-repo.git')).toBe('acme/other-repo');
+    expect(slugOfRemote('https://github.com/acme/other-repo')).toBe('acme/other-repo');
+    expect(() => assertCheckoutMatches('acme/other-repo', 'https://github.com/acme/other-repo.git')).not.toThrow();
+    expect(() => assertCheckoutMatches('acme/other-repo', 'https://github.com/acme/blackhole.git')).toThrow('does not match');
+  });
+});
+
+describe('ledgerRowsFor', () => {
+  it('drafts a row only for findings filed as new issues', () => {
+    const rows = ledgerRowsFor([finding('A-1'), finding('A-2')], { issue: 40, pr: { number: 7, url: 'u', draft: true }, remediations: [
+      { finding_id: 'A-1', issue: null, dedup: 'open-issue' },
+      { finding_id: 'A-2', issue: 101, dedup: 'new' },
+    ] }, new Date('2026-12-04T00:00:00Z'));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ issue_ref: 40, pr_ref: 7, file: 'src/A-2.ts', status: 'open' });
   });
 });
 

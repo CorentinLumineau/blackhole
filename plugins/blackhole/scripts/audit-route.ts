@@ -3,7 +3,8 @@ import * as path from 'path';
 import { readJsonFile } from './lib/fs.ts';
 import { parseFlags, requireFlag } from './lib/argv-flags.ts';
 import { readScope } from './forge-scope.ts';
-import { dispatchRoute, resolveAuditTarget, runAudit, type AuditOps, type AuditRouteIssue } from './lib/audit-route.ts';
+import { assertCheckoutMatches, dispatchRoute, ledgerRowsFor, resolveAuditTarget, runAudit, type AuditOps, type AuditRouteIssue, type AuditorReturn } from './lib/audit-route.ts';
+import { readOriginUrl, resolveForgeType } from './lib/forge-detection.ts';
 import type { AuditFinding, IssueDraft } from './lib/audit-findings.ts';
 
 // Usage:
@@ -14,32 +15,36 @@ import type { AuditFinding, IssueDraft } from './lib/audit-findings.ts';
 //   bun run scripts/audit-route.ts run --issue-file <issue.json> --config-file <config.json> --repo-dir <audited checkout>
 //     --envelope-file <findings envelope> --report-file <report body.md> --run <N> --base <branch> [--ledger-file <ledger.json>]
 //     -> the auditor return JSON: report + findings.json written into the checkout, one DRAFT PR, deduped remediation issues.
-// `issue.json` is `{number, title, body, labels:[{name}]}`. GitHub only: the draft PR needs `gh pr create --draft`.
+//   bun run scripts/audit-route.ts ledger --issue-file <issue.json> --config-file <config.json> --return-file <auditor return.json> --findings-file <findings envelope>
+//     -> the ledger row drafts (`mapToLedgerRows`) for findings filed as new issues; the orchestrator appends them.
+// `issue.json` is `{number, title, body, labels:[{name}]}`. GitHub only: every subcommand refuses another campaign forge (the draft PR needs `gh pr create --draft`).
 
-const sh = (cmd: string[], cwd?: string): string => {
+export type Sh = (cmd: string[], cwd?: string) => string;
+
+const defaultSh: Sh = (cmd, cwd) => {
   const r = Bun.spawnSync({ cmd, cwd, stdout: 'pipe', stderr: 'pipe' });
   if (r.exitCode !== 0) throw new Error(`${cmd.join(' ')} failed: ${r.stderr.toString().trim()}`);
   return r.stdout.toString().trim();
 };
 
-const numberOfUrl = (url: string): number => {
+export const numberOfUrl = (url: string): number => {
   const n = /\/(\d+)\s*$/.exec(url)?.[1];
   if (!n) throw new Error(`cannot read a number from ${JSON.stringify(url)}`);
   return Number(n);
 };
 
-const liveOps = (repoDir: string, ledgerFile: string | undefined): AuditOps => ({
+export const liveOps = (repoDir: string, ledgerFile: string | undefined, sh: Sh = defaultSh): AuditOps => ({
   writeFile: (_repo, relPath, content) => {
     const abs = path.join(repoDir, relPath);
     fs.mkdirSync(path.dirname(abs), { recursive: true });
     fs.writeFileSync(abs, content);
   },
-  priorFindings: (_repo, dimension) => {
+  priorFindings: (_repo, dimension, excludeRun) => {
     const root = path.join(repoDir, 'documentation', 'audits', dimension);
     if (!fs.existsSync(root)) return [];
     return fs
       .readdirSync(root)
-      .filter((d) => /^run-\d+$/.test(d) && fs.existsSync(path.join(root, d, 'findings.json')))
+      .filter((d) => /^run-\d+$/.test(d) && d !== `run-${excludeRun}` && fs.existsSync(path.join(root, d, 'findings.json')))
       .map((d) => (readJsonFile(path.join(root, d, 'findings.json'), 'prior findings.json') as { findings?: AuditFinding[] }).findings ?? []);
   },
   openRemediationBodies: async (repo) =>
@@ -49,7 +54,7 @@ const liveOps = (repoDir: string, ledgerFile: string | undefined): AuditOps => (
       ? ((readJsonFile(ledgerFile, 'ledger file') as { findings?: { summary?: string }[] }).findings ?? []).map((f) => f.summary ?? '')
       : [],
   openDraftPr: async (repo, p) => {
-    sh(['git', '-C', repoDir, 'checkout', '-b', p.head]);
+    sh(['git', '-C', repoDir, 'checkout', '-B', p.head]);
     sh(['git', '-C', repoDir, 'add', 'documentation/audits']);
     sh(['git', '-C', repoDir, 'commit', '-m', p.title]);
     sh(['git', '-C', repoDir, 'push', 'origin', `${p.head}:${p.head}`]);
@@ -57,23 +62,35 @@ const liveOps = (repoDir: string, ledgerFile: string | undefined): AuditOps => (
     return { number: numberOfUrl(url), url };
   },
   createIssue: async (repo, d: IssueDraft) => {
+    for (const l of d.labels) sh(['gh', 'label', 'create', l, '--repo', repo, '--force']);
     const url = sh(['gh', 'issue', 'create', '--repo', repo, '--title', d.title, '--body', d.body, ...d.labels.flatMap((l) => ['--label', l])]);
     return numberOfUrl(url);
   },
 });
+
+/** The draft PR and remediation issues use `gh`, so the campaign forge must be GitHub. */
+export const requireGithubForge = (configForge: string | undefined, originUrl: string | null): void => {
+  const r = resolveForgeType({ configForge, originUrl });
+  if (!r.ok) throw new Error(r.detail);
+  if (r.forge !== 'github') throw new Error(`the audit route is GitHub-only (campaign forge is ${r.forge}): it needs gh pr create --draft and gh issue create`);
+};
 
 if (import.meta.main) {
   const [cmd, ...rest] = process.argv.slice(2);
   try {
     const flags = parseFlags(rest);
     const issue = readJsonFile(requireFlag(flags, 'issue-file'), 'issue file') as AuditRouteIssue;
-    const config = readJsonFile(requireFlag(flags, 'config-file'), 'config file') as { repo: string };
+    const config = readJsonFile(requireFlag(flags, 'config-file'), 'config file') as { repo: string; forge?: string };
+    requireGithubForge(config.forge, readOriginUrl(process.cwd()));
     if (cmd === 'route') {
       console.log(JSON.stringify({ route: dispatchRoute(issue, readScope(config)) }));
     } else if (cmd === 'target') {
       console.log(JSON.stringify(resolveAuditTarget(issue, config.repo)));
     } else if (cmd === 'run') {
       const ledger = typeof flags['ledger-file'] === 'string' ? flags['ledger-file'] : undefined;
+      const repoDir = requireFlag(flags, 'repo-dir');
+      const origin = defaultSh(['git', '-C', repoDir, 'remote', 'get-url', 'origin']);
+      assertCheckoutMatches(resolveAuditTarget(issue, config.repo).repo, origin);
       const result = await runAudit(
         {
           issue,
@@ -84,11 +101,15 @@ if (import.meta.main) {
           now: new Date(),
           reportBody: fs.readFileSync(requireFlag(flags, 'report-file'), 'utf-8'),
         },
-        liveOps(requireFlag(flags, 'repo-dir'), ledger),
+        liveOps(repoDir, ledger),
       );
       console.log(JSON.stringify(result));
+    } else if (cmd === 'ledger') {
+      const ret = readJsonFile(requireFlag(flags, 'return-file'), 'return file') as AuditorReturn;
+      const env = readJsonFile(requireFlag(flags, 'findings-file'), 'findings file') as { findings: AuditFinding[] };
+      console.log(JSON.stringify(ledgerRowsFor(env.findings, ret, new Date())));
     } else {
-      console.error('usage: audit-route.ts route|target|run (see the header of this file)');
+      console.error('usage: audit-route.ts route|target|run|ledger (see the header of this file)');
       process.exit(2);
     }
   } catch (e) {

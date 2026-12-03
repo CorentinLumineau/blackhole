@@ -236,7 +236,7 @@ Every platform tree below those inputs is a `bun run build` output, never hand-e
 `bun run build` also emits `plugins/blackhole-claude/` — the isolated Claude Code marketplace
 bundle (ADR-009): a co-located `.claude-plugin/plugin.json` + `agents/` + `skills/` + `rules/` +
 `templates/`, compiled the same way as the Antigravity `plugins/blackhole/` bundle above but
-shipping `agents/` (Claude marketplace plugins ship the 8 campaign agents; Gemini's AC4
+shipping `agents/` (Claude marketplace plugins ship the 9 campaign agents; Gemini's AC4
 no-agents rule is platform-schema-scoped only). `.claude-plugin/marketplace.json`'s `source`
 points at this bundle, not the repo root, so repo-root `.claude/` is now free for
 maintainer-only, auto-discovered content that never reaches consumers.

@@ -101,3 +101,14 @@ Per-task ACs above are binding. Free tier unchanged: no change to default `scope
 | `mitigation_concrete` | PASS |
 | `ac_sweep_conflict` | PASS |
 | `ac_sweep_scope` | PASS |
+
+## Scope Amendments
+
+Files outside the declared Touch-Paths, required by the new `auditor` role:
+
+- `scripts/checks/inline-schema-drift.check.ts`: `ROLE_STATUS_MAP` is `Record<Role, ...>`, so a new role needs a row.
+- `scripts/campaign-resume-signal.ts`: its agent/worker role tables must know the auditor so a stop hook resolves it.
+- `README.md`: the agent count derives from `AGENT_NAMES.length`.
+- `scripts/worker-context-size.test.ts`: the live-tree test lists every agent.
+- `src/references/model-routing.md`: per-agent tier and effort tables need an `auditor` row.
+- `documentation/INDEX.md`: regenerated index.

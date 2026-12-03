@@ -8,9 +8,11 @@ import {
   type AuditFinding,
   type DedupReason,
   type IssueDraft,
+  type LedgerRowDraft,
+  mapToLedgerRows,
 } from './audit-findings.ts';
 
-// The audit route (epic #1518): a claimed audit issue bypasses plan/implement. This module holds
+// The audit route: a claimed audit issue bypasses plan/implement. This module holds
 // the deterministic parts: the dispatch predicate, target resolution from the issue, and the
 // orchestration of report -> findings.json -> ONE draft PR -> deduped remediation issues behind an
 // injected `AuditOps`. `AuditOps` deliberately has no merge or ready-for-review operation, so the
@@ -25,8 +27,8 @@ export type PriorFindings = AuditFinding[][];
 export type AuditOps = {
   /** Writes `content` at repo-relative `relPath` inside the audited repo's checkout. */
   writeFile(repo: string, relPath: string, content: string): void;
-  /** The `findings.json` envelopes of earlier runs of this dimension in the audited repo. */
-  priorFindings(repo: string, dimension: string): PriorFindings;
+  /** The `findings.json` envelopes of earlier runs of this dimension, never run `excludeRun` (this run's own, left by an earlier attempt). */
+  priorFindings(repo: string, dimension: string, excludeRun: number): PriorFindings;
   /** Bodies of the audited repo's open `audit/remediation` issues. */
   openRemediationBodies(repo: string): Promise<string[]>;
   /** Summaries of the campaign ledger rows. */
@@ -56,6 +58,8 @@ export const dispatchRoute = (issue: Pick<AuditRouteIssue, 'labels'>, scope: Cam
   isAuditIssue(issue, scope) ? 'audit' : 'feature';
 
 const TITLE = /^\s*\[audit\]\s+(\S+)\s+(.+?)\s+—\s+(.+?)(?:\s*\(run\b[^)]*\))?\s*$/i;
+const SAFE_TOKEN = /^[A-Za-z0-9_-]+$/;
+const REPO_SLUG = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const BODY_FIELD = (name: string): RegExp => new RegExp(`^\\s*${name}\\s*:\\s*(\\S+)\\s*$`, 'im');
 
 /**
@@ -71,12 +75,30 @@ export const resolveAuditTarget = (
   const m = TITLE.exec(issue.title);
   if (!m) throw new Error(`not an audit issue title: ${JSON.stringify(issue.title)}`);
   const [, skill, mode, titleRepo] = m;
+  if (!SAFE_TOKEN.test(skill) || !SAFE_TOKEN.test(mode)) throw new Error(`audit issue skill/mode must match ${SAFE_TOKEN}: ${JSON.stringify(`${skill} ${mode}`)}`);
   const rawRepo = BODY_FIELD('repo').exec(issue.body)?.[1] ?? titleRepo.trim();
   const repo = rawRepo.includes('/') ? rawRepo : `${configRepo.split('/')[0]}/${rawRepo}`;
+  if (!REPO_SLUG.test(repo)) throw new Error(`audit issue repo is not an owner/name slug: ${JSON.stringify(repo)}`);
   const dimension = BODY_FIELD('dimension').exec(issue.body)?.[1];
   if (!dimension) throw new Error('audit issue body has no "dimension: <name>" line');
   if (!contract.dimensions.includes(dimension)) throw new Error(`dimension ${dimension} is not in the audit contract`);
   return { skill, mode, repo, dimension };
+};
+
+/** `owner/name` of a git remote URL (https or scp-style ssh), else null. */
+export const slugOfRemote = (url: string): string | null =>
+  /[:/]([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(?:\.git)?\/?$/.exec(url.trim())?.[1] ?? null;
+
+/** The audited repo must be the checkout the runner writes into and pushes from. */
+export const assertCheckoutMatches = (repo: string, originUrl: string): void => {
+  const slug = slugOfRemote(originUrl);
+  if (slug?.toLowerCase() !== repo.toLowerCase()) throw new Error(`audit target ${repo} does not match the --repo-dir checkout origin ${JSON.stringify(originUrl)}`);
+};
+
+/** Ledger rows for the findings this run filed as new issues; deduped findings are already tracked. */
+export const ledgerRowsFor = (findings: AuditFinding[], ret: Pick<AuditorReturn, 'issue' | 'pr' | 'remediations'>, now: Date): LedgerRowDraft[] => {
+  const fresh = new Set(ret.remediations.filter((r) => r.dedup === 'new').map((r) => r.finding_id));
+  return mapToLedgerRows(findings.filter((f) => fresh.has(f.id)), { issue_ref: ret.issue, pr_ref: ret.pr?.number ?? null, phase: 'hunt', now });
 };
 
 /** `documentation/audits/<dimension>/run-<N>/` from the contract's pattern. */
@@ -104,8 +126,8 @@ const reportDocument = (c: AuditContract, t: AuditTarget, now: Date, body: strin
 };
 
 /**
- * Report and `findings.json` into the audited repo, one draft PR on it, then one deduped
- * `audit/remediation` issue per new finding. Throws on an envelope the contract rejects before any
+ * Report and `findings.json` into the audited repo, one deduped `audit/remediation` issue per new
+ * finding, then one draft PR on it (issues first, so a rerun after a failed PR step dedups against them). Throws on an envelope the contract rejects before any
  * write happens.
  */
 export const runAudit = async (input: RunAuditInput, ops: AuditOps, contract: AuditContract = loadContract()): Promise<AuditorReturn> => {
@@ -117,7 +139,7 @@ export const runAudit = async (input: RunAuditInput, ops: AuditOps, contract: Au
   const findingsPath = `${dir}findings.json`;
 
   const corpora = {
-    priorRuns: ops.priorFindings(target.repo, target.dimension),
+    priorRuns: ops.priorFindings(target.repo, target.dimension, input.run),
     openIssueBodies: await ops.openRemediationBodies(target.repo),
     ledgerSummaries: ops.ledgerSummaries(),
   };
@@ -126,18 +148,18 @@ export const runAudit = async (input: RunAuditInput, ops: AuditOps, contract: Au
   ops.writeFile(target.repo, reportPath, reportDocument(contract, target, input.now, input.reportBody));
   ops.writeFile(target.repo, findingsPath, `${JSON.stringify({ contract_version: contract.contract_version, findings: validated.findings }, null, 2)}\n`);
 
+  const remediations: AuditRemediation[] = dropped.map((d) => ({ finding_id: d.finding.id, issue: null, dedup: d.reason }));
+  const drafts = mapToIssueDrafts(kept, { skill: target.skill, mode: target.mode, repo: target.repo }, contract);
+  for (const [i, draft] of drafts.entries()) {
+    remediations.push({ finding_id: kept[i].id, issue: await ops.createIssue(target.repo, draft), dedup: 'new' });
+  }
+
   const pr = await ops.openDraftPr(target.repo, {
     title: `docs(audit): ${target.dimension} run-${input.run} (${target.skill} ${target.mode})`,
     body: `Audit report and findings for ${target.repo}, dimension ${target.dimension}, run ${input.run}.\n\nRefs #${input.issue.number}. Draft: never merged by the campaign.`,
     head: `audit/${target.dimension}-run-${input.run}`,
     base: input.base,
   });
-
-  const remediations: AuditRemediation[] = dropped.map((d) => ({ finding_id: d.finding.id, issue: null, dedup: d.reason }));
-  const drafts = mapToIssueDrafts(kept, { skill: target.skill, mode: target.mode, repo: target.repo }, contract);
-  for (const [i, draft] of drafts.entries()) {
-    remediations.push({ finding_id: kept[i].id, issue: await ops.createIssue(target.repo, draft), dedup: 'new' });
-  }
 
   return {
     status: 'complete',

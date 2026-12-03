@@ -11,6 +11,15 @@ bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root un
 `{"route":"audit"}` sends the issue here; `feature` leaves the normal pipeline untouched. No field
 is added to `route{}`: the predicate reads the audit label the ingest already keys on.
 
+## Limits
+
+- **GitHub only**: the runner shells out to `gh pr create --draft` and `gh issue create`, so every
+  `scripts/audit-route.ts` subcommand refuses a campaign whose forge is `gitea` or `gitlab`.
+- The issue's `repo` must equal the `--repo-dir` checkout's `origin`, and its skill and mode
+  match `[A-Za-z0-9_-]+`.
+- Re-running a run number is safe: remediation issues are filed before the draft PR, the branch is
+  reset with `checkout -B`, and the run's own directory is excluded from the prior-run corpus.
+
 ## Steps
 
 1. **Resolve the target**: `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/audit-route.ts target --issue-file <issue.json> --config-file <config.json>`
@@ -30,7 +39,8 @@ is added to `route{}`: the predicate reads the audit label the ingest already ke
    `audit/remediation` issue, or a ledger row. The return lists every finding as `new`,
    `open-issue`, `prior-run` or `ledger`.
 5. **Stop**: the orchestrator ingests the auditor return (`validate-worker-json.ts`, role
-   `auditor`) and appends ledger rows with `mapToLedgerRows`. The route never merges the draft PR
+   `auditor`), runs `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/audit-route.ts ledger --issue-file <issue.json> --config-file <config.json> --return-file <return.json> --findings-file <findings.json>`
+   and appends the ledger rows it prints (one per finding filed as a new issue). The route never merges the draft PR
    and never marks it ready: the runner has no merge call site and the validator rejects
    `pr.draft: false`.
 
@@ -41,8 +51,8 @@ draft PR; the campaign dedups later audits of the same skill, mode and repo by t
 
 ## Boundary with kaizen/hunt and `campaign-audit`
 
-- Kaizen/hunt kinds consume `audit/remediation` issues as ordinary backlog and never re-hunt the
-  same dimension: a hunt finding that matches an open remediation issue's dedup marker is dropped.
+- Kaizen/hunt kinds consume `audit/remediation` issues as ordinary backlog. The hunt's own dedup
+  (open `[Kaizen]` issues and ledger rows) is unchanged and does not read the audit dedup marker.
 - `campaign-audit` (the F-code audit of campaign hygiene) is unchanged and unrelated: this route
   audits a repository's dimension, not the campaign's own state.
 - The route never reads or writes `queue.json` or `findings-ledger.json` itself: the orchestrator

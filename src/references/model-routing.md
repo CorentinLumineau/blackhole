@@ -72,6 +72,7 @@ Minimum tier per spawn. Start at the listed tier; apply **all** matching bump ro
 | `implementer` | `standard` | TDD implementation in worktree |
 | `reviewer` | `standard` | Plan-conformance + quality audit |
 | `orchestrator` (background) | `standard` | Coordinate-only — no direct codegen |
+| `auditor` | `standard` | Read-only repo audit; findings quality drives remediation issues |
 | `hunter` | `standard` | Scan quality is the product (ADR-006 § Components) — haiku hunters were the noise source mercure's confidence-filtering machinery exists to clean up after, so `hunter` deliberately skips the `economy` tier `investigator`'s read-only-scan precedent would otherwise suggest |
 
 ### Route-derived tier bumps (`queue.json` `route{}`)
@@ -259,6 +260,7 @@ and no alternate formula:
 | `implementer` | `standard` | medium |
 | `reviewer` | `standard` | medium |
 | `hunter` | `standard` | medium |
+| `auditor` | `standard` | medium |
 | `planner` (`track: design`) | `premium` | high |
 | security / `size:xl` bump (per § Route-derived tier bumps) | `premium` | high |
 
