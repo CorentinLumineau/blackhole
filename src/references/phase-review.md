@@ -81,3 +81,7 @@ step, issue #747) — reviewers may keep citing CI instead of running tests loca
 
 All aggregate findings appended to `findings-ledger.json` with `pr_ref` set.
 Unresolved BLOCK rows stay `status: open`.
+
+## Phase label
+
+On reviewer spawn, run `bun run scripts/phase-label.ts --set review --issue <N> --pr <P> [--wave <W> --run-id <id> --lane <lane>]` (`forge-sync.md` § Phase labels).

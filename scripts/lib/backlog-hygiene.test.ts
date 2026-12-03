@@ -7,7 +7,9 @@ import {
   deriveAppLabel,
   deriveKindLabel,
   executeStaleClaimReleases,
+  executeStrayPhaseCleanup,
   findStaleOwnClaims,
+  findStrayPhaseLabels,
   gateCloseProposal,
   readAppLabelMap,
   readBacklogHygieneConfig,
@@ -510,5 +512,61 @@ describe('deriveAppLabel, deriveKindLabel, readAppLabelMap, readBacklogHygieneCo
     expect(() => readBacklogHygieneConfig({ backlog_hygiene: { close_mode: 'manual' } })).toThrow(
       'backlog_hygiene.close_mode',
     );
+  });
+});
+
+describe('findStrayPhaseLabels and executeStrayPhaseCleanup', () => {
+  const lbl = (...names: string[]) => names.map((name) => ({ name }));
+
+  test('flags closed issues, unclaimed open issues and closed PRs; ignores claimed and non-phase labels', () => {
+    const issues = [
+      makeIssue(1, { state: 'CLOSED', labels: lbl('phase:review', 'bug') }),
+      makeIssue(2, { labels: lbl('phase:plan') }),
+      makeIssue(3, { labels: lbl('phase:plan', 'in-progress:claude') }),
+      makeIssue(4, { labels: lbl('phase:bogus', 'ready') }),
+      makeIssue(5, { labels: lbl('phase:loop') }),
+    ];
+    const prs = [
+      makePr(10, { state: 'MERGED', labels: ['phase:loop', 'x'] }),
+      makePr(11, { state: 'OPEN', labels: ['phase:review'] }),
+    ];
+    const queue = { issues: { '5': { status: 'in-flight' } } } as unknown as QueueJson;
+    const res = findStrayPhaseLabels({ issues, prs, queue });
+    expect(res).toEqual([
+      { type: 'issue', number: 1, labels: ['phase:review'], reason: 'closed' },
+      { type: 'issue', number: 2, labels: ['phase:plan'], reason: 'unclaimed' },
+      { type: 'pr', number: 10, labels: ['phase:loop'], reason: 'closed' },
+    ]);
+  });
+
+  const candidates = [
+    { type: 'issue' as const, number: 1, labels: ['phase:review'], reason: 'closed' as const },
+    { type: 'pr' as const, number: 10, labels: ['phase:loop'], reason: 'closed' as const },
+  ];
+
+  test('dry run reports candidates but removes nothing', async () => {
+    const calls: unknown[] = [];
+    const adapter = { labelRemove: async (...args: unknown[]) => void calls.push(args) };
+    const report = await executeStrayPhaseCleanup(adapter as never, candidates, { dryRun: true });
+    expect(calls).toEqual([]);
+    expect(report.cleared).toEqual(candidates);
+    expect(report.failed).toEqual([]);
+  });
+
+  test('removes labels and continues past a per-item failure', async () => {
+    const calls: unknown[] = [];
+    const adapter = {
+      labelRemove: async (target: { type: string; number: number }, labels: string[]) => {
+        calls.push([target, labels]);
+        if (target.number === 1) throw new Error('boom');
+      },
+    };
+    const report = await executeStrayPhaseCleanup(adapter as never, candidates);
+    expect(calls).toEqual([
+      [{ type: 'issue', number: 1 }, ['phase:review']],
+      [{ type: 'pr', number: 10 }, ['phase:loop']],
+    ]);
+    expect(report.cleared).toEqual([candidates[1]]);
+    expect(report.failed).toEqual([{ type: 'issue', number: 1, error: 'boom' }]);
   });
 });

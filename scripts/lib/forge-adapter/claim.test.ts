@@ -84,6 +84,12 @@ describe('claimIssue', () => {
     const a = fake([snap([]), snap(['in-progress:acct-b', 'in-progress:acct-a'])]);
     expect(await claimIssue(a.ops, 1, 'acct-a', 'me', lease)).toEqual({ verdict: 'CLAIMED' });
   });
+
+  test('ignores phase:* labels when checking foreign claims', async () => {
+    const f = fake([snap(['ready', 'phase:handle', 'phase:plan']), snap(['ready', 'phase:plan', 'in-progress:acct-a'])]);
+    expect(await claimIssue(f.ops, 1, 'acct-a', 'me', lease)).toEqual({ verdict: 'CLAIMED' });
+    expect(f.calls).toEqual(['ensure in-progress:acct-a', 'add in-progress:acct-a', 'assign me']);
+  });
 });
 
 describe('releaseIssue', () => {

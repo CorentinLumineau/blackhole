@@ -454,3 +454,7 @@ increment, do not mark a dry wave, do not touch `hunt_state` at all. Re-evaluate
   kind `exhausted: true` in the same atomic write as the third dry wave.
 - **Gated-batch mid-flight no-op** — see above; a per-turn skip, not a per-kind exhaustion —
   no counters are consumed and no wave is counted dry.
+
+## Phase label
+
+On entering merge/fix triage, run `bun run scripts/phase-label.ts --set loop --issue <N> [--pr <P>] [--wave <W> --run-id <id> --lane <lane>]` (`forge-sync.md` § Phase labels); run `--clear` when merged, closed, or released.

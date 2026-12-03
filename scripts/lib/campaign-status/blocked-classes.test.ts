@@ -123,4 +123,10 @@ describe('single-source classifier (V-DRY)', () => {
     expect(classifyBlocked(held, issues)).toBe('another_lane');
     expect(classifyBlocked(blocked('near miss', 'another sessions: not the hold'), issues)).toBe('other');
   });
+
+  test('phase:* labels are never classified as another lane', () => {
+    expect(foreignLaneLabel(['ready', 'phase:handle', 'phase:implement'], 'antigravity')).toBeNull();
+    const row = blocked('wait', 'waiting on upstream', { labels: ['ready', 'phase:plan'] });
+    expect(classifyBlocked(row, issues, 'antigravity')).toBe('dependency');
+  });
 });

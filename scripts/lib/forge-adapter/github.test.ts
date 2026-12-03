@@ -479,6 +479,35 @@ describe('GitHubForgeAdapter (REST)', () => {
       expect(without).not.toHaveProperty('updatedAt');
       expect(without).not.toHaveProperty('assignees');
     });
+
+    test('setPhase on a PR whose label read returns no labels field rejects and writes nothing', async () => {
+      mockApi(() => ({ stdout: prRow(9) }));
+      await expect(adapter.setPhase({ type: 'pr', number: 9 }, 'plan')).rejects.toThrow('cannot read labels of pr #9');
+      expect(calls.every((c) => c.method === 'GET')).toBe(true);
+    });
+
+    test('setPhase adds new phase label before removing old one, clearPhase removes all, and upsertStateComment edits in place', async () => {
+      mockApi((method, endpoint) => {
+        if (method === 'GET' && endpoint === 'repos/owner/repo/issues/7') {
+          return { stdout: issueRow(7, { labels: [{ name: 'ready' }, { name: 'phase:handle' }] }) };
+        }
+        if (method === 'GET' && endpoint.startsWith('repos/owner/repo/issues/7/comments')) {
+          return { stdout: [{ id: 55, body: 'old\n<!-- blackhole:state wave=1 run=r phase=handle lane=a at=t -->' }] };
+        }
+        return { stdout: {} };
+      });
+      const res = await adapter.setPhase({ type: 'issue', number: 7 }, 'plan');
+      expect(res.verdict).toBe('UPDATED');
+      expect(calls.findIndex((c) => c.method === 'POST' && c.endpoint.endsWith('/issues/7/labels'))).toBeLessThan(
+        calls.findIndex((c) => c.method === 'DELETE' && c.endpoint.endsWith('/labels/phase%3Ahandle')),
+      );
+
+      expect(await adapter.upsertStateComment(7, '<!-- blackhole:state ', 'updated\n<!-- blackhole:state wave=1 -->')).toBe('updated');
+      expect(calls.some((c) => c.method === 'PATCH' && c.endpoint === 'repos/owner/repo/issues/comments/55')).toBe(true);
+
+      const clr = await adapter.clearPhase({ type: 'issue', number: 7 });
+      expect(clr).toEqual({ verdict: 'CLEARED', removed: ['phase:handle'], removeErrors: [] });
+    });
   });
 });
 

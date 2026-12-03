@@ -245,3 +245,7 @@ addressability where the fan-out primitive provides one, rather than inventing a
 channel. The partial-result response schema and its orchestrator-side ingest now live at
 `worker-schemas.md` § Partial result and `orchestrator-runtime.md` § Partial-result ingest
 (issue #492) — this section's non-goal was scoped to leg A (#491) only.
+
+## Phase label
+
+On `stop`, drain completion, or claim release, run `bun run scripts/phase-label.ts --clear --issue <N> [--pr <P>]` so stopped or released items carry no stale `phase:*` label (`forge-sync.md` § Phase labels).

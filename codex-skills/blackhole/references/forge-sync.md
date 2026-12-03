@@ -514,8 +514,13 @@ after `forge-sync.ts` and before the Pareto re-score (`pareto-score.ts`). Comman
 3. **Category labels**: add one `kind/*` (conventional title prefix) and one `app:*` (`issue_labels.apps`:
    path globs on title+body tokens, whole-word case-insensitive match on title, first match wins;
    never replace existing `kind/*`/`app:*`; absent map skips the app pass; never guess).
-4. **Report**: `Backlog hygiene: released N, closed N, relabelled N, held N, unresolved N` (restated
+4. **Stray phase labels**: remove stray `phase:*` labels on closed issues/PRs and open issues with no live `in-progress:*` claim and no `in-flight` queue entry (`findStrayPhaseLabels` / `executeStrayPhaseCleanup`).
+5. **Report**: `Backlog hygiene: released N, closed N, relabelled N, held N, unresolved N` (restated
    in the launch summary).
+
+## Phase labels (issue #1778)
+
+Every phase transition sets one mutually exclusive `phase:*` label (`phase:handle` `E4D9FC`, `phase:plan` `C8B2F7`, `phase:implement` `A480F0`, `phase:review` `7E52DF`, `phase:loop` `5A2DB8`) on the issue and its PR via `bun run scripts/phase-label.ts --set <phase> --issue <N> [--pr <P>] [--wave <W> --run-id <id> --lane <lane>]` (adds new before removing old; idempotent no-op when unchanged; non-fatal WARN on failure). Clear on merge, close, release, stop, or park with `--clear`. Never read `phase:*` as a claim label.
 
 ## Campaign Comment Identity Marker (issue #685)
 
@@ -559,6 +564,7 @@ Sites that stamp this marker today:
 | `epic-orchestration.md` § 6 Parent closure | `<!-- blackhole:epic-complete -->` |
 | `forge-sync.md` § Backlog hygiene (stale claim release) | `<!-- blackhole:backlog-release -->` |
 | `forge-sync.md` § Backlog hygiene (close / close-proposed) | `<!-- blackhole:backlog-close -->`, `<!-- blackhole:backlog-close-proposed -->` |
+| `scripts/phase-label.ts` (wave state comment) | `<!-- blackhole:state wave=<N> run=<run-id> phase=<name> lane=<lane> at=<ISO8601> -->` |
 
 Any new campaign comment-posting site MUST stamp a `<!-- blackhole:<purpose> -->` marker at
 introduction time — this table is the audit trail, keep it in sync.

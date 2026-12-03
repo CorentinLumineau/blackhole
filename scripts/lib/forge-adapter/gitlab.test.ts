@@ -470,4 +470,38 @@ describe('GitLabForgeAdapter claim and release', () => {
       runGlabSpy.mockRestore();
     }
   });
+
+  test('setPhase on a merge request whose view carries no labels rejects and writes nothing', async () => {
+    textCalls = [];
+    apiSpy = spyOn(glabCli, 'runGlabText').mockImplementation(((args: string[]) => {
+      textCalls.push(args);
+      return '';
+    }) as never);
+    jsonSpy = spyOn(glabCli, 'runGlabJson').mockReturnValue({
+      iid: 31,
+      title: 'mr',
+      description: '',
+      source_branch: 'f',
+      state: 'opened',
+    });
+    await expect(new GitLabForgeAdapter('group/project').setPhase({ type: 'pr', number: 31 }, 'plan')).rejects.toThrow(
+      'cannot read labels of pr #31',
+    );
+    expect(textCalls).toEqual([]);
+  });
+
+  test('setPhase ensures/swaps phase:* labels and upsertStateComment updates existing note in place', async () => {
+    mockGlab((endpoint) => {
+      if (endpoint === issueEndpoint) return issue({ labels: ['phase:handle'] });
+      if (endpoint.startsWith(`${issueEndpoint}/notes?`)) return [{ id: 77, body: '<!-- blackhole:state wave=1 -->' }];
+      return {};
+    });
+
+    const res = await adapter.setPhase({ type: 'issue', number: 7 }, 'plan');
+    expect(res.verdict).toBe('UPDATED');
+    expect(textCalls).toContainEqual(['issue', 'update', '7', '--repo', 'group/project', '--label', 'phase:plan']);
+    expect(textCalls).toContainEqual(['issue', 'update', '7', '--repo', 'group/project', '--unlabel', 'phase:handle']);
+    expect(await adapter.upsertStateComment(7, '<!-- blackhole:state ', 'updated\n<!-- blackhole:state wave=2 -->')).toBe('updated');
+    expect(apiWrites()).toContain(`${issueEndpoint}/notes/77?body=${encodeURIComponent('updated\n<!-- blackhole:state wave=2 -->')}`);
+  });
 });
