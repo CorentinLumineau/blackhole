@@ -24,6 +24,7 @@ Claude Code, Cursor, Antigravity, Codex CLI, and the `skills.sh` registry.
 | Understand how routing decisions get made, and what workflows are covered | [Adaptive Routing](documentation/architecture/adaptive-routing.md) |
 | See the repo layout, build pipeline, source-vs-generated boundary | [Architecture map](documentation/architecture.md) |
 | Read the design rationale for the routing system | [ADR-004](documentation/decisions/ADR-004-adaptive-phase-routing.md) |
+| Read what Blackhole is for and where it stops | [PHILOSOPHY.md](PHILOSOPHY.md) |
 | Install on a specific platform | [Installation Paths](#-installation-paths) below |
 | Contribute or run the build locally | [Development & Compilation](#-development--compilation) below |
 
