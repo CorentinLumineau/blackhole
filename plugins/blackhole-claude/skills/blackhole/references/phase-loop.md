@@ -147,11 +147,11 @@ D5 narrowing as Step 0.5 above).
    specified in `merge-gate.md` § 0 (this section owns only the mechanics
    below, not the contract numbers).
    1. **`cancelled` conclusion with no real error**: if `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/pr-readiness.ts --json <n>`
-      (or `get_failing_step_logs`/`gh run view --log-failed`) shows a run
+      (only when `decisions.owner_gate.gate_workflow` is set, else `gh pr checks <n>`; or `get_failing_step_logs`/`gh run view --log-failed`) shows a run
       concluding `cancelled` with no corresponding failing-step error, run
       `gh run rerun <run-id>` once (`&&`-chained per this file's existing gh
       convention) and resume the poll.
-   2. **"Base branch was modified"**: if `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/pr-readiness.ts --json <n>` /
+   2. **"Base branch was modified"**: if `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/pr-readiness.ts --json <n>` (same `gate_workflow` condition) /
       `mergeStateStatus` reports the PR's base was modified mid-watch,
       re-fetch `target_branch` and retry the check once.
    3. **2-retry cap**: if either rule's single retry does not resolve to a
