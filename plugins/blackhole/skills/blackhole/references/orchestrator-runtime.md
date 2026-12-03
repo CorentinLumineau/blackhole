@@ -246,7 +246,7 @@ after reading checkpoint and forge sync:
    the current revision and are not stale.
 4. Inspect worktrees per `recovery-protocol.md` §2.
 5. **Resume after a pace or usage pause**: when the latest `.blackhole/pace-log.jsonl` line has
-   `rate_limit_stop: true` (a pace `STOP-NEW`, or a usage `NO-SPAWN`, `STOP-WORKERS`, `PACE-WAIT`
+   `rate_limit_stop: true` (a pace `STOP-NEW`, or a usage `NO-SPAWN`, `STOP-WORKERS`, `PACE-WAIT`,
    `STOP-CAMPAIGN`, or a gh-budget `stop`), or the checkpoint carries `stopped_by: usage`, treat the previous turn as a
    pause: run no recovery action and no re-route. A turn that starts
    before the checkpoint's `wake_at` spawns nothing and ends (re-arming the wake if none is

@@ -1,5 +1,5 @@
 import { readJsonl, writeJsonlCapped } from './fs.ts';
-import type { GhBudgetVerdict, GhBudgetVerdictName } from './gh-budget.ts';
+import { VERDICT_NAMES, type GhBudgetVerdict } from './gh-budget.ts';
 import type { PaceGateVerdict } from './pace-gate.ts';
 import type { ResourceGateVerdict } from './resource-gate.ts';
 import type { UsageVerdict, UsageVerdictName } from './usage-budget.ts';
@@ -101,9 +101,8 @@ export const isUsageRecordVerdict = (v: unknown): v is UsageGateOutput =>
   isPctOrNull(v.five_hour_pct) &&
   isPctOrNull(v.weekly_pct);
 
-const GH_BUDGET_VERDICTS: GhBudgetVerdictName[] = ['ok', 'back-off', 'stop', 'unavailable'];
 export const isGhBudgetVerdict = (v: unknown): v is GhBudgetInput =>
-  isObject(v) && GH_BUDGET_VERDICTS.includes(v.verdict as GhBudgetVerdictName) && (v.reset === null || isCount(v.reset)) && (v.reason === undefined || typeof v.reason === 'string');
+  isObject(v) && VERDICT_NAMES.includes(v.verdict as string) && (v.reset === null || isCount(v.reset)) && (v.reason === undefined || typeof v.reason === 'string');
 
 const isRecord = (v: unknown): v is PaceRecord => isObject(v) && isObject(v.pace) && typeof v.pace.verdict === 'string' && isCount(v.effective);
 
