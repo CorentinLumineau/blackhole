@@ -352,6 +352,7 @@
 | reviews/review-fix-campaign-record-preserve-unknown-row-fields-in-decision-writers-1747.md | Review artifact for issue #1747 (LGTM) | review | current | on file change |
 | reviews/review-fix-config-registration-parent-key-coverage-for-nested-config-blocks-router-conf.md | Review artifact for issue #707 (LGTM, 1 deferred WARN) | review | current | on file change |
 | reviews/review-fix-doctor-detect-inherited-git-dir-git-work-tree-git-index-file.md | Review artifact for issue #1777 (LGTM) | review | current | on file change |
+| reviews/review-fix-forge-sync-close-live-entries-missing-from-a-whole-open-list.md | Review artifact for issue #1821 (LGTM) | review | current | on file change |
 | reviews/review-fix-forge-sync-reconcile-linked-prs-and-record-pr-facts.md | Review artifact for issue #1786 (LGTM) | review | current | on file change |
 | reviews/review-fix-hooks-admit-cwd-s-own-worktree-and-opt-in-scratchpad-dir-in-outside-worktree.md | Review artifact for issue #729 (LGTM) | review | current | on file change |
 | reviews/review-fix-hooks-extend-assigned-worktree-write-containment-to-bash-file-write-commands.md | Review artifact for issue #804 (LGTM) | review | current | on file change |
