@@ -5,22 +5,10 @@ execution cost** by matching each spawn to the **cheapest harness model that is 
 enough for that specific task** — not a blanket “always fastest” or “always most powerful”
 default.
 
-Configured in `.blackhole/config.json`:
-
-| `worker_model_policy` | Behavior |
-|-----------------------|----------|
-| `cost-optimized` | **Default.** Resolve model per spawn from role + route signals (tables below). |
-| `inherit` | Workers inherit the parent session model — omit `model` on spawn (v0.6.1 behavior). |
-
-When the field is absent, treat as `cost-optimized`.
-
-| `worker_effort_policy` | Behavior |
-|------------------------|----------|
-| `cost-optimized` | **Default when field is present.** Resolve reasoning effort per spawn from the resolved task tier (folded into § Harness tier ladders below). |
-| `inherit` | Omit effort parameters — workers inherit the parent session's reasoning depth (mirror `worker_model_policy: inherit` for model). |
-
-When the field is absent, tier-folded effort defaults apply under `cost-optimized` semantics
-(same as model policy absent-field behavior).
+The policy is fixed at `cost-optimized` for every campaign; no config key changes it
+(`config-template.md` § Retired config keys). The model is resolved per spawn from role + route
+signals (tables below), and the reasoning effort per spawn from the resolved task tier (folded
+into § Harness tier ladders below).
 
 **Disambiguation:** *reasoning effort* in this document is spawn-time inference depth /
 thinking budget on the harness. It is **not** the `effort` field in `worker-schemas.md`
@@ -32,22 +20,15 @@ context.
 
 Before every worker spawn:
 
-1. Read `worker_model_policy` and `worker_effort_policy` from `.blackhole/config.json`.
-2. If `worker_model_policy` is `inherit` → omit `model`.
-3. If `worker_model_policy` is `cost-optimized`:
-   1. Determine **task tier** from § Task-tier matrix (role + route + escalation signals).
-   2. Pick the **first** slug in the harness § Tier ladder for that tier that the harness
-      accepts on spawn.
-   3. Never derive the spawn `model` from agent markdown: its frontmatter `model` sizes the
-      context window, not the tier (`V-AGENT-01`; § Harness tier ladders, Claude Code).
-4. If `worker_effort_policy` is `inherit` (or model policy is `inherit` and effort policy is
-   absent) → omit harness-native effort parameters; session inheritance applies.
-5. If `worker_effort_policy` is `cost-optimized` (or absent — same semantics):
-   1. **Effort follows the resolved tier** from step 3 — read the `Default effort (harness-native)`
-      and `Rationale` columns for that tier row in § Harness tier ladders. No second pass, no
-      separate bump table.
-   2. Apply harness-native effort control surfaces per ladder notes (slug suffix, spawn field,
-      or session inheritance where no override exists).
+1. Determine **task tier** from § Task-tier matrix (role + route + escalation signals).
+2. Pick the **first** slug in the harness § Tier ladder for that tier that the harness
+   accepts on spawn.
+3. Never derive the spawn `model` from agent markdown: its frontmatter `model` sizes the
+   context window, not the tier (`V-AGENT-01`; § Harness tier ladders, Claude Code).
+4. **Effort follows the resolved tier** from step 1 — read the `Default effort (harness-native)`
+   and `Rationale` columns for that tier row in § Harness tier ladders. No second pass, no
+   separate bump table. Apply harness-native effort control surfaces per ladder notes (slug
+   suffix, spawn field, or session inheritance where no override exists).
 
 **Escalation rule:** when a worker returns `status: blocked` with `escalation_trigger`, the
 *next* spawn for the same issue and role bumps one tier (`economy → standard → premium`). Cap
@@ -130,10 +111,9 @@ a weaker gate UX.
 Runtime host, not a build target: it installs the skills.sh tree, so this ladder ships in every
 tree. Workers start through `scripts/unharnessed-worker.ts`, which passes `--model` and
 `--thinking` to `unharnessed -p` (`claude-code-native.md` § Unharnessed). `--model` takes any
-selector `unharnessed model` lists for a signed-in provider; omit it under
-`worker_model_policy: inherit` and the child uses the owner's default model. Without
-`--thinking` the worker runs at its agent frontmatter `effort`; pass the tier's level under
-`worker_effort_policy: cost-optimized`.
+selector `unharnessed model` lists for a signed-in provider; omit it and the
+child uses the owner's default model. Without `--thinking` the worker runs at its agent
+frontmatter `effort`; pass the tier's level.
 
 | Tier | Model families (cheapest → most capable) | Default effort (harness-native) | Rationale |
 |------|------------------------------------------|----------------------------------|-----------|
@@ -148,8 +128,7 @@ When spawning workers, the orchestrator must pass **both**:
 
 1. **Track directive** (existing ADR-004 § Route-derived dispatch) — e.g. `track: design`
 2. **Resolved `model`** (this doc) — from task-tier matrix + harness ladder
-3. **Resolved effort** (when `worker_effort_policy` is `cost-optimized` or absent) — from the
-   same tier row's `Default effort` column; omit when `inherit`
+3. **Resolved effort** — from the same tier row's `Default effort` column
 
 `planner` spawns: tier derives from `track` + `route{}` flags, not from implementer defaults.
 `implementer` / `reviewer` spawns: tier derives from role + security/size/review_iteration.
@@ -192,11 +171,7 @@ harness-native effort when exposed) on the `agent()` call.
 ## Spawn checklist
 
 ```
-- [ ] Read worker_model_policy (default: cost-optimized)
-- [ ] Read worker_effort_policy (default: cost-optimized when absent)
-- [ ] If inherit (model) → omit model
-- [ ] If inherit (effort) → omit effort parameters
-- [ ] Else resolve task tier from role + track + route{} + escalation bumps
+- [ ] Resolve task tier from role + track + route{} + escalation bumps
 - [ ] Pick cheapest slug in harness ladder for that tier
 - [ ] Apply tier-folded default effort from same ladder row (cost-optimized effort policy)
 - [ ] Classification agents (router, investigator) → economy / low unless escalated

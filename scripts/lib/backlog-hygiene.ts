@@ -5,6 +5,7 @@ import { prLinksIssue } from './claim-release.ts';
 import { latestClosingPrActivity } from './forge-adapter/claim.ts';
 import { isPhaseLabel } from './forge-adapter/phase.ts';
 import type { ForgeAdapter, ForgeIssue, ForgePr } from './forge-adapter/types.ts';
+import { BACKLOG_HYGIENE } from './config-defaults.ts';
 import { DEFAULT_CLAIM_LEASE_HOURS, isClaimStale, LANE_LABEL_PREFIX, laneOfLabel, ownLanes } from './lane.ts';
 import { ISSUE_LIMIT } from './pareto-score.ts';
 
@@ -19,11 +20,6 @@ export const CLOSE_PROPOSED_LABEL = 'hygiene:close-proposed';
 const BODY_EXCERPT = 4000;
 const CLOSE_MODES = ['auto', 'propose', 'off'] as const;
 export type CloseMode = (typeof CLOSE_MODES)[number];
-
-export type BacklogHygieneConfig = {
-  enabled: boolean;
-  close_mode: CloseMode;
-};
 
 export type StaleClaimCandidate = {
   issue: number;
@@ -123,24 +119,6 @@ export const CONVENTIONAL_KIND_LABELS: Readonly<Record<string, string>> = {
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
-
-/** Reads and validates `backlog_hygiene` config (defaults: `enabled: true`, `close_mode: 'auto'`). */
-export function readBacklogHygieneConfig(config: { backlog_hygiene?: unknown }): BacklogHygieneConfig {
-  const raw = config.backlog_hygiene;
-  if (raw === undefined) return { enabled: true, close_mode: 'auto' };
-  if (!isPlainObject(raw)) throw new Error('backlog_hygiene must be an object');
-  const { enabled, close_mode: mode } = raw;
-  if (enabled !== undefined && typeof enabled !== 'boolean') {
-    throw new Error('backlog_hygiene.enabled must be a boolean');
-  }
-  if (mode !== undefined && (typeof mode !== 'string' || !CLOSE_MODES.includes(mode as CloseMode))) {
-    throw new Error(`backlog_hygiene.close_mode must be one of ${CLOSE_MODES.join(', ')}`);
-  }
-  return {
-    enabled: enabled ?? true,
-    close_mode: (mode as CloseMode | undefined) ?? 'auto',
-  };
-}
 
 /** Reads and validates `issue_labels.apps` (`label -> patterns[]`), or null when absent. */
 export function readAppLabelMap(config: { issue_labels?: unknown }): Record<string, string[]> | null {
@@ -266,10 +244,10 @@ export function closeCandidates(input: {
   queue: QueueJson | null;
   peerClaims?: Record<string, string>;
   scope?: CampaignScope;
-  config?: { backlog_hygiene?: unknown };
+  closeMode?: CloseMode;
 }): CloseCandidate[] {
-  const hygiene = readBacklogHygieneConfig(input.config ?? {});
-  if (!hygiene.enabled || hygiene.close_mode === 'off') return [];
+  const closeMode = input.closeMode ?? BACKLOG_HYGIENE.closeMode;
+  if (closeMode === 'off') return [];
 
   const mergedPrs = input.prs.filter((p) => p.state === 'MERGED');
   const out: CloseCandidate[] = [];
@@ -278,7 +256,7 @@ export function closeCandidates(input: {
     if (issue.state !== 'OPEN') continue;
     if (input.scope && !issueMatchesScope(issue, input.scope)) continue;
     if (protectedIssueReason(issue, input.queue, input.peerClaims)) continue;
-    if (hygiene.close_mode === 'propose' && issue.labels.some((l) => l.name === CLOSE_PROPOSED_LABEL)) continue;
+    if (closeMode === 'propose' && issue.labels.some((l) => l.name === CLOSE_PROPOSED_LABEL)) continue;
 
     const issueRefRe = new RegExp(`#${issue.number}(?:[^0-9]|$)`);
     const related = mergedPrs

@@ -47,7 +47,7 @@ describe('model-routing.md — reasoning effort (issue #469)', () => {
     expect(checklistMatch).not.toBeNull();
     const checklist = checklistMatch![1];
     expect(checklist).toMatch(/effort/i);
-    expect(checklist).toMatch(/worker_effort_policy|cost-optimized/);
+    expect(checklist).toMatch(/cost-optimized/);
   });
 
   test('Workflow-tool pin table includes effort guidance', () => {
@@ -77,7 +77,7 @@ describe('model-routing.md — reasoning effort (issue #469)', () => {
   });
 });
 
-describe('config-template.md — worker_effort_policy (issue #469)', () => {
+describe('config-template.md — worker policies are fixed, not config', () => {
   const template = readConfigTemplate();
 
   test('example JSON does not contain worker_effort_policy', () => {
@@ -86,7 +86,14 @@ describe('config-template.md — worker_effort_policy (issue #469)', () => {
     expect(jsonBlockMatch![1]).not.toContain('"worker_effort_policy"');
   });
 
-  test('field table registers worker_effort_policy as a hardcoded cost-optimized escape hatch', () => {
-    expect(template).toMatch(/\| `worker_effort_policy` \| no \| Hardcoded default `cost-optimized` \(leave unset\)/);
+  test('neither worker policy is a field row; both are listed as retired with the fixed cost-optimized value', () => {
+    expect(template).not.toMatch(/\| `worker_(model|effort)_policy` \| no \|/);
+    expect(template).toMatch(/\| `worker_model_policy`, `worker_effort_policy` \| Both `cost-optimized`/);
+  });
+
+  test('model-routing.md fixes the policy and offers no inherit switch', () => {
+    const routing = readModelRouting();
+    expect(routing).toMatch(/fixed at `cost-optimized`/);
+    expect(routing).not.toMatch(/worker_(model|effort)_policy/);
   });
 });

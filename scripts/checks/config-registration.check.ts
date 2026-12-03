@@ -11,7 +11,7 @@ import { readJsonFile } from '../lib/fs.ts';
 // Nested-block registration convention: a nested config block is registered
 // either as one `Field` row per leaf (e.g. `docs_governance.enabled`) or as a single parent
 // row whose Description cell ends with a `(sub-keys: a, b, c)` marker — each named leaf is
-// then registered as `<parent>.<leaf>`. `router_confidence_thresholds` uses the marker form;
+// then registered as `<parent>.<leaf>`. `decisions.owner_gate` uses the marker form;
 // `docs_governance`/`kaizen`/`incident_mode`/`autonomy` keep the per-leaf-row form and are
 // unaffected by this marker.
 

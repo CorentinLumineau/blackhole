@@ -48,7 +48,7 @@ describe('pareto-score', () => {
     expect(r.map((x) => [x.number, x.rescore?.reason])).toEqual([[3, undefined], [4, 'unrecorded']]);
   });
 
-  test('detect lists a scored issue edited after scored_at or older than the configured max age', async () => {
+  test('detect lists a scored issue edited after scored_at or older than the max age', async () => {
     const line = 'x\n\nPareto: gain=8 effort=4 priority=56';
     const p = { gain: 8, effort: 4, priority: 56, scored_at: '2026-11-20T00:00:00.000Z' };
     fs.writeFileSync(path.join(dir, 'queue.json'), JSON.stringify({ issues: { '3': { status: 'ready', pareto: p }, '4': { status: 'ready', pareto: p } } }));
@@ -57,7 +57,7 @@ describe('pareto-score', () => {
     expect((await runDetect(dir, { adapter: forge(issues).adapter, now })).map((x) => [x.number, x.rescore?.reason])).toEqual([[3, 'edited']]);
     expect((await runDetect(dir, { adapter: forge(issues).adapter, now, maxAgeDays: 1 })).map((x) => [x.number, x.rescore?.reason])).toEqual([[3, 'edited'], [4, 'aged']]);
     fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ pareto_max_age_days: 1 }));
-    expect((await runDetect(dir, { adapter: forge(issues).adapter, now })).map((x) => x.number)).toEqual([3, 4]);
+    expect((await runDetect(dir, { adapter: forge(issues).adapter, now })).map((x) => x.number)).toEqual([3]);
   });
 
   test('apply re-scores a stale issue and stores scored_at and rationale in the queue', async () => {
@@ -133,7 +133,7 @@ describe('pareto-score detect --max-age-days', () => {
   });
 });
 
-describe('pareto-score config pareto_max_age_days', () => {
+describe('pareto-score legacy max-age key', () => {
   const withConfig = (value: unknown) => {
     const d = fs.mkdtempSync(path.join(os.tmpdir(), 'pareto-score-cfg-'));
     try {
@@ -145,11 +145,8 @@ describe('pareto-score config pareto_max_age_days', () => {
     }
   };
 
-  test.each([[-1], ['7'], [null]])('rejects %j', async (value) => {
-    await expect(withConfig(value)).rejects.toThrow('pareto_max_age_days');
-  });
-  test('accepts zero', async () => {
-    await expect(withConfig(0)).resolves.toEqual([]);
+  test.each([[-1], ['7'], [null], [0]])('ignores %j without throwing', async (value) => {
+    await expect(withConfig(value)).resolves.toEqual([]);
   });
 });
 

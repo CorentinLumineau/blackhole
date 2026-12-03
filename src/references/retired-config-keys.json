@@ -1,9 +1,20 @@
 {
   "keys": [
+    "adaptive_routing",
+    "auto_sync",
+    "autonomy.analyze_routing",
+    "autonomy.brainstorm_routing",
     "autonomy.granted_at",
     "autonomy.granted_by",
     "autonomy.note",
+    "backlog_hygiene",
+    "backlog_hygiene.close_mode",
+    "backlog_hygiene.enabled",
     "decide_mode",
+    "docs_governance.companion_files",
+    "docs_governance.docs_impact_routing",
+    "docs_governance.severity_overrides",
+    "docs_governance.write_governance",
     "entry_mode",
     "incident_mode.pause_discovery",
     "issue_484_disposition",
@@ -11,15 +22,27 @@
     "issue_484_disposition.note",
     "issue_484_disposition.reaffirmed_at",
     "issue_484_disposition.status",
+    "pareto_max_age_days",
     "resource_policy.carveout_recorded_at",
     "resource_policy.testlock_carveout.granted_at",
     "resource_policy.testlock_carveout.granted_by",
+    "router_confidence_thresholds",
+    "router_confidence_thresholds.analysis",
+    "router_confidence_thresholds.brainstorm",
+    "router_confidence_thresholds.design",
+    "router_confidence_thresholds.docs",
+    "router_confidence_thresholds.plan_mode",
+    "router_confidence_thresholds.security",
+    "router_confidence_thresholds.split",
+    "router_confidence_thresholds.ui",
     "sleep_mode",
     "stop_budget_cleared_at",
     "usage_budget.max_workers",
     "wave_scheduling.batched_checks_pr.constraints",
     "wave_scheduling.batched_checks_pr.granted_at",
-    "wave_scheduling.batched_checks_pr.granted_by"
+    "wave_scheduling.batched_checks_pr.granted_by",
+    "worker_effort_policy",
+    "worker_model_policy"
   ],
   "allowlist": [
     {
@@ -81,6 +104,291 @@
       "key": "sleep_mode",
       "path": "scripts/lib/campaign-status/launch-config-rows.ts",
       "reason": "omit leftover block from Other config; warning already names it"
+    },
+    {
+      "key": "autonomy.analyze_routing",
+      "path": "agents/router.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "autonomy.analyze_routing",
+      "path": "src/agents/router.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.companion_files",
+      "path": "SKILL.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.companion_files",
+      "path": "agents/implementer.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.companion_files",
+      "path": "agents/planner.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.companion_files",
+      "path": "agents/reviewer.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.companion_files",
+      "path": "src/SKILL.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.companion_files",
+      "path": "src/agents/implementer.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.companion_files",
+      "path": "src/agents/planner.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.companion_files",
+      "path": "src/agents/reviewer.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.companion_files",
+      "path": "src/references/audit-modules/10-companion-file-audit.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.companion_files",
+      "path": "src/references/audit-modules/19-owner-ruling-violation-audit.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.companion_files",
+      "path": "src/references/companion-file-sync.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.companion_files",
+      "path": "src/references/gate-modules/12-companion-file-sync.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.companion_files",
+      "path": "src/references/hunt/parity.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.companion_files",
+      "path": "src/references/implementer-schemas.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.companion_files",
+      "path": "src/references/phase-review.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.companion_files",
+      "path": "src/references/reviewer-schemas.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.companion_files",
+      "path": "src/references/worker-schemas.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.severity_overrides",
+      "path": "rules/blackhole-vcodes.mdc",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.severity_overrides",
+      "path": "scripts/checks/vcode-parity.check.ts",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.severity_overrides",
+      "path": "src/references/audit-modules/27-doc-governance-judgment-audit.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.severity_overrides",
+      "path": "src/references/blackhole-vcodes.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.write_governance",
+      "path": "agents/implementer.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.write_governance",
+      "path": "agents/investigator.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.write_governance",
+      "path": "agents/planner.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.write_governance",
+      "path": "agents/reviewer.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.write_governance",
+      "path": "rules/blackhole-state.mdc",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.write_governance",
+      "path": "rules/doc-governance.mdc",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.write_governance",
+      "path": "src/agents/implementer.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.write_governance",
+      "path": "src/agents/investigator.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.write_governance",
+      "path": "src/agents/planner.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.write_governance",
+      "path": "src/agents/reviewer.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.write_governance",
+      "path": "src/references/artifact-contract.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.write_governance",
+      "path": "src/references/audit-modules/25-staged-artifact-carry-audit.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.write_governance",
+      "path": "src/references/audit-modules/27-doc-governance-judgment-audit.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.write_governance",
+      "path": "src/references/blackhole-state.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.write_governance",
+      "path": "src/references/doc-governance.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.write_governance",
+      "path": "src/references/gate-modules/11-promote-review-artifact.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.write_governance",
+      "path": "src/references/gates/06-execution-mode.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.write_governance",
+      "path": "src/references/gates/10-carry-staged-artifacts.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.write_governance",
+      "path": "src/references/hunt/parity.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.write_governance",
+      "path": "src/references/merge-gate.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.write_governance",
+      "path": "src/references/phase-implement.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.write_governance",
+      "path": "src/references/phase-loop.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.write_governance",
+      "path": "src/references/phase-review.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.write_governance",
+      "path": "src/references/plan-template.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.write_governance",
+      "path": "src/references/planner-tracks/02-standard-track.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "docs_governance.write_governance",
+      "path": "src/references/planner-tracks/04-design-track.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "router_confidence_thresholds",
+      "path": "agents/router.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "router_confidence_thresholds",
+      "path": "src/agents/router.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "router_confidence_thresholds.analysis",
+      "path": "agents/router.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "router_confidence_thresholds.analysis",
+      "path": "src/agents/router.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "router_confidence_thresholds.plan_mode",
+      "path": "agents/router.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "router_confidence_thresholds.plan_mode",
+      "path": "src/agents/router.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "router_confidence_thresholds.ui",
+      "path": "agents/router.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
+    },
+    {
+      "key": "router_confidence_thresholds.ui",
+      "path": "src/agents/router.md",
+      "reason": "legacy wording in prose outside this change's scope; the key is ignored (config-template.md \u00a7 Retired config keys)"
     }
   ]
 }

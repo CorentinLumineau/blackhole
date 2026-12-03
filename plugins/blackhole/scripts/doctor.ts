@@ -70,14 +70,6 @@ export function checkCursorAgents(repoRoot: string): DoctorCheck {
   return { id: 'D-AGENTS-01', severity: 'BLOCK', ok: true };
 }
 
-export function shouldRunGhAuth(config: Record<string, unknown>): boolean {
-  if (config.auto_sync === false) return false;
-  return true;
-}
-
-/** @deprecated alias — use shouldRunGhAuth; checks forge CLI auth for any backend */
-export const shouldRunForgeAuth = shouldRunGhAuth;
-
 export function checkStaleGlobalSkill(homeDir: string): DoctorCheck {
   for (const name of LEGACY_SKILL_NAMES) {
     const stalePath = path.join(homeDir, '.agents', 'skills', name);
@@ -383,7 +375,7 @@ export function runDoctorChecks(repoRoot: string = process.cwd()): DoctorCheck[]
       checks.push(
         checkForgeResolution(repoRoot, config),
       );
-      if (shouldRunGhAuth(config) && checks[checks.length - 1].ok) {
+      if (checks[checks.length - 1].ok) {
         checks.push(runGhAuth(repoRoot, config));
       }
       const stateKind = checkStateKind(repoRoot, config);

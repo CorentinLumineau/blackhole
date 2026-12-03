@@ -99,23 +99,6 @@ describe('runChecks live tree', () => {
     expect(keys.size).toBeGreaterThan(10);
   });
 
-  test('live template registers every documented router_confidence_thresholds sub-key', () => {
-    const templateKeys = parseConfigTemplateKeys(read('src/references/config-template.md'));
-    const configKeys = flattenConfigKeys({
-      router_confidence_thresholds: {
-        split: 70,
-        design: 70,
-        plan_mode: 70,
-        security: 70,
-        docs: 70,
-        brainstorm: 70,
-        analysis: 70,
-        ui: 70,
-      },
-    });
-    expect(findUnregisteredConfigKeys(configKeys, templateKeys)).toEqual([]);
-  });
-
   test('live template registers the catchup keys', () => {
     const templateKeys = parseConfigTemplateKeys(read('src/references/config-template.md'));
     const configKeys = flattenConfigKeys({

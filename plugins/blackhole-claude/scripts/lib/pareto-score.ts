@@ -1,4 +1,5 @@
 import type { QueueIssue, QueueJson, ScoreBasis } from './campaign-status/types.ts';
+import { PARETO_MAX_AGE_DAYS } from './config-defaults.ts';
 import { rescoreIssue } from './forge-adapter/pareto-filing.ts';
 import type { ForgeAdapter, ForgeIssue } from './forge-adapter/types.ts';
 import { paretoLabel, paretoPriority, parseParetoLine, reconcileParetoLabels, upsertRationaleLine, type Pareto } from './pareto.ts';
@@ -22,7 +23,6 @@ export class DuplicateScoreError extends Error {
   }
 }
 
-export const DEFAULT_MAX_AGE_DAYS = 7;
 export const ISSUE_LIMIT = 1000;
 const DAY_MS = 86_400_000;
 const BODY_EXCERPT = 4000;
@@ -43,7 +43,7 @@ const sameDeps = (a: ScoreBasis['deps'], b: ScoreBasis['deps']): boolean => JSON
  * older than `maxAgeDays`. The `basis` checks need `queue` and run only for a score that carries
  * one, so a score stored before the basis was recorded is not flagged for it.
  */
-export function staleness(entry: Pick<QueueIssue, 'depends_on' | 'pr'> & { pareto?: Partial<Pareto> & { scored_at?: string; basis?: ScoreBasis } }, issue: Pick<ForgeIssue, 'updatedAt'>, now: Date, maxAgeDays = DEFAULT_MAX_AGE_DAYS, queue?: QueueIssues): StaleReason | null {
+export function staleness(entry: Pick<QueueIssue, 'depends_on' | 'pr'> & { pareto?: Partial<Pareto> & { scored_at?: string; basis?: ScoreBasis } }, issue: Pick<ForgeIssue, 'updatedAt'>, now: Date, maxAgeDays = PARETO_MAX_AGE_DAYS, queue?: QueueIssues): StaleReason | null {
   const scoredAt = Date.parse(entry.pareto?.scored_at ?? '');
   if (Number.isNaN(scoredAt)) return 'unrecorded';
   const updatedAt = Date.parse(issue.updatedAt ?? '');

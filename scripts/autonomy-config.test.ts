@@ -34,11 +34,18 @@ describe('config-template.md — autonomy sub-field documentation', () => {
     'confidence_threshold',
     'design_dominance_delta',
     'design_autonomy',
-    'analyze_routing',
-    'brainstorm_routing',
     'never_bypass',
   ])('documents autonomy.%s', (field) => {
     expect(template).toContain(field);
+  });
+
+  // Analyze routing is always on and brainstorm routing always off (ADR-010 D3): neither is a field row any more, both are listed as retired.
+  test.each([
+    ['analyze_routing', /\| `autonomy\.analyze_routing` \| A route that needs analysis always dispatches/],
+    ['brainstorm_routing', /\| `autonomy\.brainstorm_routing` \| A route that needs brainstorming never dispatches/],
+  ])('autonomy.%s is a retired key with a fixed behavior, not a field row', (field, retiredRow) => {
+    expect(template).toMatch(retiredRow);
+    expect(template).not.toMatch(new RegExp(`\\| \`autonomy\\.${field}\` \\| no \\|`));
   });
 });
 

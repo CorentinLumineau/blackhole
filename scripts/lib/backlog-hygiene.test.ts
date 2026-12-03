@@ -12,7 +12,6 @@ import {
   findStrayPhaseLabels,
   gateCloseProposal,
   readAppLabelMap,
-  readBacklogHygieneConfig,
   type CloseProposal,
 } from './backlog-hygiene.ts';
 
@@ -336,7 +335,6 @@ describe('gateCloseProposal and closeCandidates', () => {
       prs: [makePr(50, { state: 'MERGED', body: 'Refs #1', mergedAt: '2026-11-30T00:00:00Z' })],
       queue: { issues: { '2': { status: 'in-flight' } } },
       peerClaims: { '3': 'peer-1' },
-      config: { backlog_hygiene: { enabled: true, close_mode: 'auto' } },
     });
     expect(candidates.map((c) => c.number)).toEqual([1]);
     expect(candidates[0]!.body).toContain('--- UNTRUSTED-FORGE-DATA (issue #1) ---');
@@ -405,15 +403,7 @@ describe('gateCloseProposal and closeCandidates', () => {
         issues: [issue],
         prs: [],
         queue: null,
-        config: { backlog_hygiene: { enabled: false } },
-      }),
-    ).toEqual([]);
-    expect(
-      closeCandidates({
-        issues: [issue],
-        prs: [],
-        queue: null,
-        config: { backlog_hygiene: { close_mode: 'off' } },
+        closeMode: 'off',
       }),
     ).toEqual([]);
 
@@ -433,7 +423,7 @@ describe('gateCloseProposal and closeCandidates', () => {
   });
 });
 
-describe('deriveAppLabel, deriveKindLabel, readAppLabelMap, readBacklogHygieneConfig', () => {
+describe('deriveAppLabel, deriveKindLabel, readAppLabelMap', () => {
   const apps = {
     'app:web': ['apps/web/**', 'dashboard'],
     'app:api': ['apps/api/**', 'graphql'],
@@ -498,19 +488,6 @@ describe('deriveAppLabel, deriveKindLabel, readAppLabelMap, readBacklogHygieneCo
     );
     expect(() => readAppLabelMap({ issue_labels: { apps: { 'app:web': [''] } } })).toThrow(
       'issue_labels.apps.app:web',
-    );
-  });
-
-  test('readBacklogHygieneConfig defaults to enabled=true, close_mode=auto and rejects invalid values', () => {
-    expect(readBacklogHygieneConfig({})).toEqual({ enabled: true, close_mode: 'auto' });
-    expect(readBacklogHygieneConfig({ backlog_hygiene: { close_mode: 'propose' } })).toEqual({
-      enabled: true,
-      close_mode: 'propose',
-    });
-    expect(() => readBacklogHygieneConfig({ backlog_hygiene: [] })).toThrow('backlog_hygiene');
-    expect(() => readBacklogHygieneConfig({ backlog_hygiene: { enabled: 'yes' } })).toThrow('backlog_hygiene.enabled');
-    expect(() => readBacklogHygieneConfig({ backlog_hygiene: { close_mode: 'manual' } })).toThrow(
-      'backlog_hygiene.close_mode',
     );
   });
 });

@@ -52,15 +52,22 @@ describe('requiredAuditModules', () => {
     ]);
   });
 
-  test('companion_files:false drops the companion and owner-ruling modules but keeps carry', () => {
-    const ctx = { ...base, config: { docs_governance: { enabled: true, companion_files: false } }, productPrinciplesExists: true };
-    expect(requiredAuditModules(ctx)).toEqual(['25-staged-artifact-carry-audit.md']);
+  test('legacy companion_files:false is ignored: the companion and owner-ruling modules stay required', () => {
+    const legacy = { docs_governance: { enabled: true, ...({ companion_files: false } as object) } };
+    const ctx = { ...base, config: legacy, productPrinciplesExists: true };
+    expect(requiredAuditModules(ctx)).toEqual([
+      '10-companion-file-audit.md',
+      '19-owner-ruling-violation-audit.md',
+      '25-staged-artifact-carry-audit.md',
+    ]);
   });
 
-  test('a documentation diff adds the doc-governance judgment module only when write governance holds', () => {
+  test('a documentation diff adds the doc-governance judgment module whenever docs governance is on, legacy write_governance:false included', () => {
     const ctx = { changedFiles: ['documentation/x.md'], config: docsOn };
     expect(requiredAuditModules(ctx)).toContain('27-doc-governance-judgment-audit.md');
-    expect(requiredAuditModules({ ...ctx, config: { docs_governance: { enabled: true, write_governance: false } } })).not.toContain('27-doc-governance-judgment-audit.md');
+    const legacy = { docs_governance: { enabled: true, ...({ write_governance: false } as object) } };
+    expect(requiredAuditModules({ ...ctx, config: legacy })).toContain('27-doc-governance-judgment-audit.md');
+    expect(requiredAuditModules({ ...ctx, config: { docs_governance: { enabled: false } } })).not.toContain('27-doc-governance-judgment-audit.md');
   });
 
   test('a templates/hooks diff requires the V-TEST-09 claim audit only when it is the sole source change', () => {

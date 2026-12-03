@@ -43,7 +43,7 @@ do not use built-in `subagent_type` enums as a stand-in.
 
 | DO | DON'T |
 |----|-------|
-| `Task` + attach `.cursor/agents/bc-<agent>.md` + `run_in_background: true` + role-appropriate prompt + per-task `model` when `worker_model_policy: cost-optimized` + tier-folded effort when `worker_effort_policy: cost-optimized` (or absent) | `subagent_type: generalPurpose` (or any built-in enum) instead of a bc-* agent file |
+| `Task` + attach `.cursor/agents/bc-<agent>.md` + `run_in_background: true` + role-appropriate prompt + per-task `model` from the cost-optimized tier matrix + tier-folded effort | `subagent_type: generalPurpose` (or any built-in enum) instead of a bc-* agent file |
 
 | Role | Agent file |
 |------|------------|

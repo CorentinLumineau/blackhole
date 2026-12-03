@@ -15,15 +15,8 @@
   "scope_labels": [
     "blackhole/backlog"
   ],
-  "auto_sync": true,
   "docs_governance": {
-    "enabled": true,
-    "companion_files": true,
-    "docs_impact_routing": true,
-    "write_governance": true,
-    "severity_overrides": {
-      "V-DOC-GOV-01": "BLOCK"
-    }
+    "enabled": true
   },
   "kaizen": {
     "enabled": false,

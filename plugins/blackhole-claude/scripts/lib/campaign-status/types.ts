@@ -122,17 +122,8 @@ export type ConfigSummaryInput = {
   merge_mode?: string;
   parallel_max?: number;
   kaizen?: { enabled?: boolean };
-  docs_governance?: {
-    enabled?: boolean;
-    companion_files?: boolean;
-    docs_impact_routing?: boolean;
-    write_governance?: boolean;
-  };
+  docs_governance?: { enabled?: boolean };
   incident_mode?: { enabled?: boolean; parallel_max_override?: number };
-  worker_model_policy?: string;
-  worker_effort_policy?: string;
-  auto_sync?: boolean;
-  adaptive_routing?: boolean;
   status_page?: {
     enabled?: boolean;
     streams?: StreamConfig;

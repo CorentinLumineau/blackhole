@@ -14,7 +14,6 @@ Committed template: `.blackhole/config.json`
     "campaign": "blackhole/backlog",
     "apps": {}
   },
-  "backlog_hygiene": { "enabled": true, "close_mode": "auto" },
   "scope_milestone": "v0.4.0",
   "scope_labels": ["blackhole/backlog", "size:m"],
   "kaizen": { "enabled": false, "kinds": ["quickwins", "best-practices", "coverage", "refactor", "bug", "retrospective", "parity", "ux-coherence", "docs", "backlog", "ci", "deps", "perf"], "trigger": "on-empty", "loop_interval": 5, "min_priority": 30, "max_issues_per_wave": 10, "max_waves": 6 },
@@ -39,27 +38,16 @@ Committed template: `.blackhole/config.json`
 | `target_branch` | yes | Merge target (usually `main`) |
 | `forge` | yes | `github` \| `gitea` \| `gitlab` (v2 — see ADR-027). Default `github`. When unset at bootstrap, infer from `git remote get-url origin`; explicit value always wins. Mismatch between configured `forge` and detected origin host **must** fail bootstrap loudly (never silently fall back to `github` on a non-GitHub origin). Backend CLIs: `gh` (GitHub), `gt` (Gitea's CLI, used as a REST transport; ADR-066), `glab` (GitLab). The CLI follows from `forge`: there is no `forge_cli` key, and an unknown key such as `forge_cli` is ignored. Detection/validation implementation: #682 |
 | `parallel_max` | no | The single worker cap (default 4). `usage_budget` uses this as its ceiling. While `incident_mode.enabled` is true, `incident_mode.parallel_max_override` (default 1) replaces it. There is no `usage_budget.max_workers`. |
-| `pareto_max_age_days` | no | Hardcoded default `7` (leave unset). Days after which a stored Pareto score is stale and re-scored (`forge-sync.md` § Score on ingest). |
 | `scratchpad_dir` | no | Parent dir for git worktrees (`<scratchpad_dir>/wt-<issue>`). Default when unset: `<os tmpdir>/blackhole/<owner>-<name>` from `repo`, one root per repository. Give each repo its own value: `scripts/worktree-path.ts` resolves the path and refuses a `wt-<issue>` another clone owns |
 | `size_label_prefix` | no | Label prefix for size tags (default `size:`) |
 | `default_touch_paths` | no | Glob patterns for default scope boundary |
 | `issue_labels.campaign` | no | Label applied on runtime `gh issue create` (see `forge-sync.md`); also the dispatch claim label when `claim_labels` is unset (`scripts/claim-labels.ts`). A wrong type throws with the key path |
 | `issue_labels.apps` | no | Optional `Record<string, string[]>` mapping `app:*` label names to patterns for bootstrap category labelling (`scripts/backlog-hygiene.ts`). A pattern with `/` or a glob character matches path-like tokens (backticked or whitespace-delimited containing `/`) in title and body via `Bun.Glob`; any other pattern is a case-insensitive whole-word match on the title. First matching label wins; existing `app:*` labels are never replaced; absent skips the app pass; wrong type throws with the key path |
-| `backlog_hygiene` | no | Bootstrap backlog hygiene (`scripts/backlog-hygiene.ts`, `forge-sync.md` § Backlog hygiene): `enabled`, `close_mode`. **Resolution**: absent block ⇒ `enabled: true`, `close_mode: "auto"`; wrong type throws with the key path |
-| `backlog_hygiene.enabled` | no | Master switch for bootstrap backlog hygiene (default `true`); when `false`, stale-claim release, close proposals, and category labelling are all skipped |
-| `backlog_hygiene.close_mode` | no | `auto` \| `propose` \| `off` (default `auto`): `auto` closes gated candidates via `ForgeAdapter.issueClose`; `propose` posts `<!-- blackhole:backlog-close-proposed -->` and adds `hygiene:close-proposed` without closing; `off` skips closing |
 | `scope_milestone` | no | Milestone **title** (not number). When set, only issues in this milestone are in campaign scope |
 | `scope_labels` | no | When set, issue must have **all** listed labels (AND). Empty array treated as unset |
 | `audit_scope_labels` | no | Labels whose issues bypass `scope_milestone` and `scope_labels` at ingest (default `["audit"]`; `[]` turns the bypass off). An ingested audit issue carries `kind: "audit"` in `queue.json`; claim labels (`in-progress:*`, `agent:*`) still apply. A non-array or non-string entry throws `audit_scope_labels must be a string array` |
-| `auto_sync` | no | Hardcoded default `true` (leave unset). Forge reconcile runs automatically; set `false` only as an escape hatch. |
-| `adaptive_routing` | no | Hardcoded default `true` (leave unset). Emergency kill switch for ADR-004 router-agent routing; when `false`, routing is inert regardless of `route` presence in `queue.json`. |
-| `router_confidence_thresholds` | no | Per-flag confidence thresholds keyed by `split`, `design`, `plan_mode`, `security`, `docs`, `brainstorm`, `analysis`, `ui` (matches `route.confidence` keys); each defaults to `70` when absent. The `brainstorm` threshold alone does not turn on `needs_brainstorm` dispatch — that is additionally gated by `autonomy.brainstorm_routing`; the `analysis` threshold alone does not turn on `needs_analysis` dispatch — that is additionally gated by `autonomy.analyze_routing` (see below); the `ui` threshold gates `route.ui`'s confidence-gate cautious default (ADR-017) (sub-keys: split, design, plan_mode, security, docs, brainstorm, analysis, ui) |
-| `docs_governance` | no | Nested object of flags/thresholds for companion-file, docs-impact-routing, and write-governance features (`enabled`, `companion_files`, `docs_impact_routing`, `write_governance`, `severity_overrides`); absent block = current behavior preserved (all three sub-flags gate live features — see rows below) |
+| `docs_governance` | no | Nested object for the companion-file, docs-impact-routing, and write-governance features: the one key `enabled`, which turns all three on together; absent block = current behavior preserved (see the row below) |
 | `docs_governance.enabled` | no | Emergency kill switch for the whole `docs_governance` block. **SSOT for the absent-block default (issue #477)** — this flag must resolve to the literal `true` for any dependent feature to run: an absent `docs_governance` block, a present block with `enabled` unset, and an explicit `enabled: false` all resolve to the same inert state (current/pre-feature behavior preserved). The per-field defaults documented on `companion_files`, `docs_impact_routing`, and `write_governance` (each defaulting to `true`) apply **only when the `docs_governance` block is present** — an entirely absent block is never read as `enabled: true`. Every other surface that reads this flag resolves it the same way and references this row rather than restating its own copy of the default (V-DRY-01) — see the contract note below for the full no-op scope and consumer list |
-| `docs_governance.companion_files` | no | Gates the V-ADA companion-file reviewer audit (default `true`); when `false`, that audit is inert regardless of `enabled` — live consumers: `src/agents/reviewer.md` § Companion-File Audit "Companion-File Audit (`V-ADA-01/02/03/05/06/07`)", config-gated at `reviewer.md` § Companion-File Audit, and `src/SKILL.md` Phase 0 step 2 "Companion-file scaffold", config-gated at `SKILL.md:56` |
-| `docs_governance.docs_impact_routing` | no | Gates the router `docs_impact` flag (`src/agents/router.md`, `src/references/orchestrator-delegation.md` § Route-derived dispatch, #177); default `true`; when `false` (or `docs_governance.enabled: false`), `docs_impact` resolves to its cautious default (`true`) regardless of computed value or confidence |
-| `docs_governance.write_governance` | no | Gates search-before-write/canonical-slug rules for consumer-repo writes (default `true`); when `false`, those rules are inert regardless of `enabled` — live consumers: `src/agents/implementer.md` (companion-doc update step, gated in `implementer.md` § Refactoring & Implementation Workflow, step 6) and `src/agents/planner.md` (Standard Track Documentation Impact bullet, gated at `planner.md:65`) |
-| `docs_governance.severity_overrides` | no | Map of V-code → `BLOCK`\|`WARN`, keyed by docs-governance V-code; empty/absent = defaults apply. May only escalate a WARN-default docs-governance code to BLOCK — must never de-escalate the pre-existing `V-DOCSYNC-01` BLOCK severity |
 | `roadmap.path` | no | Repo-relative `.md` path of the generated roadmap (e.g. `documentation/plans/roadmap.md`). **No default, and the framework never picks one**: absent = `scripts/roadmap.ts` is a no-op and writes nothing. A path that is absolute, leaves the repo, or is not `.md` throws with the key path. The file carries lifecycle frontmatter (`doc-governance.md`), so the script upserts its row into an existing blackhole-shaped `documentation/INDEX.md` (never creating the index, never touching a consumer-owned shape); it rewrites the roadmap only when the ranking body changed |
 | `roadmap.enabled` | no | Switch for the roadmap. **Resolution**: an explicit boolean wins; unset ⇒ follows `docs_governance.enabled` resolving to the literal `true` (SSOT row above), so an absent block is off. A wrong type throws with the key path. Only read when `roadmap.path` is set |
 | `kaizen` | no | Nested object gating the kaizen improvement-hunt loop (ADR-006): `enabled`, `kinds`, `trigger`, `loop_interval`, `min_priority`, `max_issues_per_wave`, `max_waves`; absent block = current behavior preserved (hunting is opt-in, see contract note below) |
@@ -73,19 +61,15 @@ Committed template: `.blackhole/config.json`
 | `incident_mode` | no | Nested object gating the campaign-wide incident posture (`orchestrator-runtime.md` § Incident Mode): `enabled`, `parallel_max_override`; absent block = current behavior preserved (incident mode is a rare, deliberately-armed emergency posture, opt-in like `kaizen`, see contract note below). While incident mode is armed, Continuous Discovery of Improvements (`phase-loop.md`) is paused — that pause is hardcoded, not a config key. |
 | `incident_mode.enabled` | no | Kill switch for the whole `incident_mode` block (default `false` — armed manually by a human/coordinator, unlike `docs_governance` which defaults `true`); when `false`, incident-mode dispatch behavior never fires regardless of sub-field values |
 | `incident_mode.parallel_max_override` | no | `parallel_max` value enforced while incident mode is active (default `1`), regardless of `config.json.parallel_max` |
-| `autonomy` | no | Nested object configuring the always-active autonomous thinking-route features (ADR-010, ADR-014): `confidence_threshold`, `design_dominance_delta`, `design_autonomy`, `analyze_routing`, `brainstorm_routing`, `never_bypass`; absent block = sub-field defaults apply, see contract note below |
+| `autonomy` | no | Nested object configuring the always-active autonomous thinking-route features (ADR-010, ADR-014): `confidence_threshold`, `design_dominance_delta`, `design_autonomy`, `never_bypass`; absent block = sub-field defaults apply, see contract note below |
 | `autonomy.confidence_threshold` | no | Composite confidence score (0–100) a route/design decision must clear to proceed autonomously (default `80`); see [confidence-gates.md](confidence-gates.md) for the 5-dimension kernel and two-band mapping |
 | `autonomy.design_dominance_delta` | no | Minimum point spread between the top-scored design alternative and the runner-up required for autonomous design promotion (default `30`); see [confidence-gates.md](confidence-gates.md) |
 | `autonomy.design_autonomy` | no | Gates the autonomous design tier — blind-critic scoring, `design-aggregate.ts` verdict, and in-PR ADR promotion (default `true`); when `false`, design decisions always route to human ADR review |
-| `autonomy.analyze_routing` | no | Gates the router's `needs_analysis` autonomous dispatch to the investigator `analyze` sub-mode (default `true`); when `false`, analyze routing is inert |
-| `autonomy.brainstorm_routing` | no | Gates the router's `needs_brainstorm` autonomous dispatch to the planner `track: brainstorm` (default `false` — terminal-closure pin, ADR-010 D3); when `false`, brainstorm routing is inert |
 | `autonomy.never_bypass` | no | Array of categorical triggers that always force human escalation regardless of confidence score (default `["destructive", "credentials", "epic-go-no-go"]`); see [confidence-gates.md](confidence-gates.md) |
 | `autonomy.mode` | no | Campaign-wide autonomy posture override (e.g. `full` — agent decides design approvals, split sign-offs, plan waivers, and BLOCK remedies without a human gate); absent = per-sub-field `autonomy.*` defaults apply |
 | `autonomy.scope` | no | Human-readable description of what the autonomy grant covers for this campaign |
 | `decisions.mode` | no | Decision parking (`decision-parking.md`, ADR-059): `park` ⇒ every owner question the campaign raises is parked in `pending-decisions.json` and asked in one round when the owner runs `/blackhole decide`; `ask` ⇒ every gate asks as it comes. The interactive launch gate and the decide round ask directly either way. **Resolution**: absent, or any value other than `"ask"` (default) ⇒ `park`; a retired `sleep_mode` block is never read |
 | `decisions.resolve` | no | `recommended` \| `ask-user` (default). `recommended` (the mode of autonomous runs): every owner question that is not owner-gated takes its recommended option at once (`askOrPark()` returns `recommended`; the orchestrator records it with `campaign-record.ts decision` and parks nothing). **Owner gates stay blocking in every mode**: a question about a merge, migration, secret, prod change, release, deletion or a PR held by `decisions.owner_gate` is asked with `campaign-record.ts ask --owner-gated` and follows `decisions.mode` only. **Resolution**: absent or any value other than `"recommended"` ⇒ `ask-user` |
-| `worker_model_policy` | no | Hardcoded default `cost-optimized` (leave unset). Per-spawn model from role/track/route tier matrix, cheapest capable slug on current harness (`model-routing.md`); set `inherit` only as an escape hatch (parent session model, no `model` override). |
-| `worker_effort_policy` | no | Hardcoded default `cost-optimized` (leave unset). Per-spawn reasoning effort folded into the resolved task tier (`model-routing.md` § Harness tier ladders); set `inherit` only as an escape hatch (omit effort parameters). When absent, tier-folded effort defaults apply under `cost-optimized` semantics. |
 | `display_targets` | no | Array of viewport widths in px (e.g. `[412, 700, 2560]`) to capture visual evidence at for UI-affecting PRs (ADR-018); leave unset or empty (default) ⇒ both the implementer's capture step and the reviewer's Visual Evidence Audit are no-ops. Escape hatch: set a non-empty array to arm visual evidence. |
 | `decisions.owner_gate` | no | The consumer repo's owner gate on PRs, `{pending_label, approved_label, gate_workflow?}` (the labels non-empty strings; optional `gate_workflow` names the workflow whose run gates a merge, e.g. `pr-fast-gate`, and `scripts/pr-readiness.ts` requires it): a PR carrying `pending_label` and not `approved_label` waits on the owner, and the decide round asks it as an Approve / Hold card (`decision-parking.md` § Decide round). On **Approve** the orchestrator adds `approved_label` on the current head; whether an approval is still current is the consumer's merge gate to judge, and `scripts/pr-readiness.ts` reports it as `owner_approved_fresh`. **Resolution**: absent ⇒ inert: no forge read, and `decide` says nothing about gated PRs; present but missing either label ⇒ `decide` names it unusable on its Decisions line (`owner-gated PRs unchecked — forge unavailable (…)`), as it does a failed forge read (sub-keys: pending_label, approved_label, gate_workflow) |
 | `merge_mode` | **yes at bootstrap** | `"immediate"` \| `"gated-batch"` (ADR-005) \| `"leave-open"` (ADR-006) — **no default** (ruling R-002, `documentation/reference/product-principles.md`): an absent or invalid value is a bootstrap-blocking condition, not a silent fallback; see the contract note below. `immediate`: each **low-risk** green campaign PR squash-merges as soon as it reaches LGTM; any other PR stays open with `needs-chef` (`merge-risk.md`). `gated-batch` waits for all in-scope PRs (per `scope_milestone`/`scope_labels`) to reach LGTM, then merges one low-risk PR at a time in `merge_after` dependency order; high-risk siblings still get `needs-chef`. `leave-open`: blackhole never merges — every PR is driven to LGTM and left open for human review/merge; an LGTM'd open PR counts as *delivered* for campaign-complete purposes; `merged_by: blackhole` is never set for these issues; `fixed-in-pr` ledger rows stay `fixed-in-pr` until the human merge is later observed by a sync; high-risk green PRs still receive `needs-chef`; see `phase-loop.md` § Merge protocol and `merge-gate.md` |
@@ -181,19 +165,16 @@ Route-derived dispatch (#177); the reviewer companion-file audit's consumer is
 `reviewer.md` § Companion-File Audit (above); write-governance's consumers are
 `implementer.md`/`planner.md` (above)) MUST be a no-op and current behavior is
 preserved exactly. Any future issue that wires a dependent feature must check this flag
-(and its relevant sub-flag) before acting — the same obligation
-`adaptive_routing` already imposes on router-agent routing.
-`docs_governance.severity_overrides` may only **escalate** a WARN-default
-docs-governance V-code to `BLOCK` per repo; it must never de-escalate the
-pre-existing `V-DOCSYNC-01` `BLOCK` severity.
+before acting. When the flag is `true`, all three features are on: none has a switch of its own, and
+the docs-governance V-code severities are the table defaults (§ Retired config keys).
 
 **`kaizen` contract note**: **Resolution**: absent block, or `kaizen.enabled` explicitly `false`
 ⇒ inert. When the block is absent, or `kaizen.enabled` is
 `false`, the kaizen improvement-hunt loop (ADR-006) MUST be a no-op and
 current behavior is preserved exactly — no hunt wave dispatches, no hunter
 agent spawns, `hunt_state` is never written. `kaizen.min_priority` may only be
-**raised** above its default of `30`, never lowered below the `V-PARETO-02` threshold. This is the same obligation `docs_governance.enabled` and
-`adaptive_routing` already impose on their respective features.
+**raised** above its default of `30`, never lowered below the `V-PARETO-02` threshold. This is the same obligation `docs_governance.enabled`
+already imposes on its feature.
 
 **`incident_mode` contract note**: **Resolution**: absent block, or `incident_mode.enabled`
 explicitly `false` ⇒ inert. When the block is absent, or
@@ -211,10 +192,9 @@ switch and no "off" state for the block as a whole. The confidence-gate kernel
 ([confidence-gates.md](confidence-gates.md)) always runs its composite math. When the block is
 absent, or an individual sub-field is unset, that sub-field's own default applies
 (`confidence_threshold: 80`, `design_dominance_delta: 30`, `design_autonomy: true`,
-`analyze_routing: true`, `brainstorm_routing: false`, `never_bypass:
-["destructive", "credentials", "epic-go-no-go"]`) — each sub-flag independently gates only its
-own feature's *dispatch* (design tier, analyze routing, brainstorm routing), never the kernel
-itself.
+`never_bypass: ["destructive", "credentials", "epic-go-no-go"]`) — `design_autonomy` gates only
+the design tier's *dispatch*, never the kernel itself. Analyze routing is always on and brainstorm
+routing is always off (§ Retired config keys).
 
 **`merge_mode` contract note**: **Resolution**: no default (ruling R-002) — absent or invalid ⇒
 bootstrap-blocking, never a silent fallback. This is the one field that deliberately breaks the
@@ -317,6 +297,31 @@ overrides (`--floor`, `--no-spawn-at`, `--stop-workers-at`, `--lane`) never writ
 `catchup.day_end_hour` were removed; a block that still carries either is rejected with an error naming the
 replacement.
 
+## Retired config keys
+
+Each key below was an optional toggle whose default was the only value anyone used. It now has one
+fixed value for every consumer, defined once in `scripts/lib/config-defaults.ts`. A `config.json`
+that still carries one loads and runs: the key is never read and never rejected, whatever its
+value or type, and the launch summary lists it by name under Other config
+(`src/references/retired-config-keys.json`).
+
+| Retired key | Fixed behavior |
+|-------------|----------------|
+| `auto_sync` | Forge reconcile always runs at bootstrap and every orchestrator turn |
+| `adaptive_routing` | Router-agent routing (ADR-004) is always on for an issue that carries a route |
+| `router_confidence_thresholds` (and each sub-key `split`, `design`, `plan_mode`, `security`, `docs`, `brainstorm`, `analysis`, `ui`) | Every route flag needs confidence `70`; below it the flag resolves to its cautious default |
+| `backlog_hygiene` (`enabled`, `close_mode`) | Bootstrap hygiene always runs and closes gated candidates itself (`close_mode: auto`) |
+| `pareto_max_age_days` | A stored Pareto score is re-scored after `7` days; `--max-age-days` overrides it per run |
+| `worker_model_policy`, `worker_effort_policy` | Both `cost-optimized` (`model-routing.md`); there is no `inherit` mode |
+| `autonomy.analyze_routing` | A route that needs analysis always dispatches the investigator `analyze` sub-mode |
+| `autonomy.brainstorm_routing` | A route that needs brainstorming never dispatches autonomously (terminal-closure pin, ADR-010 D3) |
+| `docs_governance.companion_files`, `docs_governance.docs_impact_routing`, `docs_governance.write_governance` | All on whenever `docs_governance.enabled` is `true` |
+| `docs_governance.severity_overrides` | None: docs-governance V-code severities are the `blackhole-vcodes.md` table defaults |
+
+Two switches stay config because no single value fits every consumer: `docs_governance.enabled`
+(an absent block is off, so writing into a consumer's `documentation/` tree is opt-in) and
+`usage_budget.enabled` (pacing campaigns turn it on).
+
 ## Status page coverage
 
 Every top-level block registered in the field table above names the status page dataset that
@@ -341,7 +346,6 @@ cell leaves out.
 | `target_branch` | none | — | The merge target; every PR card already links its PR on the forge | Other config |
 | `forge` | `links` | — | Picks the forge the quick links point at | Other config |
 | `parallel_max` | `config` | Concurrency | | Budget |
-| `pareto_max_age_days` | none | — | Staleness threshold of the re-score; nothing the owner acts on | Other config |
 | `claim_labels` | none | — | Contract labels claimed at implementer dispatch (`scripts/claim-labels.ts`) and released on stop; the stop report lists them, not the page | Other config |
 | `scratchpad_dir` | none | — | Where worktrees live on this machine; nothing the owner acts on | Other config |
 | `size_label_prefix` | none | — | Label spelling the sync reads; sizes appear on no panel | Other config |
@@ -350,16 +354,11 @@ cell leaves out.
 | `scope_milestone` | `config` | Issue filter | | Scope |
 | `scope_labels` | `config` | Issue filter | | Scope |
 | `audit_scope_labels` | none | — | Ingest bypass; nothing the owner acts on | Other config |
-| `auto_sync` | none | — | Sync cadence; its result is the board itself and the `forge not checked` header | Other config |
-| `adaptive_routing` | none | — | Per-issue routing internals; the text dashboard's Routing section shows each route | Other config |
-| `router_confidence_thresholds` | none | — | Routing internals, as `adaptive_routing` | Other config |
 | `docs_governance` | `config` | Docs governance | | Kaizen and staging |
-| `docs_governance.write_governance` | `run` | Doc carry | Artifacts promised vs staged vs carried; `off` when governance is off | Kaizen and staging |
+| `docs_governance.enabled` | `run` | Doc carry | Artifacts promised vs staged vs carried; `off` when governance is off | Kaizen and staging |
 | `kaizen` | `config` | Kaizen | | Kaizen and staging |
 | `incident_mode` | `config` | Concurrency | | Other config |
 | `autonomy` | `config` | Autonomy | | Autonomy |
-| `worker_model_policy` | `config` | Workers | | Other config |
-| `worker_effort_policy` | `config` | Workers | | Other config |
 | `display_targets` | `config` | Verification | | Other config |
 | `decisions` | `run` | Decisions | | Decisions |
 | `merge_mode` | `config` | Merge mode | | Merge |
@@ -374,4 +373,3 @@ cell leaves out.
 | `ci_capacity` | none | — | A pacing input: the worker cap it causes shows in the usage verdict's reasons | CI capacity |
 | `catchup` | none | — | The pacing preset is shown on the launch summary's Pacing row; the budget panel keeps the verdict | Pacing |
 | `roadmap` | none | — | Writes its own document at `roadmap.path`; showing its top on the page and in `campaign-status.ts` is a later slice | Other config |
-| `backlog_hygiene` | none | — | Bootstrap hygiene settings (`enabled`, `close_mode`); counts are restated on the launch summary | Other config |

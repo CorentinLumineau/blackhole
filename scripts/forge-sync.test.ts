@@ -4,8 +4,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { collectStatusReport } from './campaign-status.ts';
-import { runForgeSync, summaryLine, type ForgeSyncOutcome } from './forge-sync.ts';
-import type { SyncResult } from './lib/forge-sync.ts';
+import { runForgeSync, summaryLine } from './forge-sync.ts';
 import { ISSUE_LIMIT } from './lib/pareto-score.ts';
 import { fakeForge, prRow } from './lib/campaign-status/forge-fake.ts';
 import type { ForgeIssue } from './lib/forge-adapter/types.ts';
@@ -24,10 +23,6 @@ beforeEach(() => {
 });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 const campaign = (): string => path.join(dir, '.blackhole');
-const synced = (r: ForgeSyncOutcome): SyncResult => {
-  if ('skipped' in r) throw new Error(`skipped: ${r.skipped}`);
-  return r;
-};
 const read = (name: string): Record<string, unknown> => JSON.parse(fs.readFileSync(path.join(campaign(), name), 'utf8'));
 
 describe('forge-sync from a fresh checkout (only config.json)', () => {
@@ -40,7 +35,7 @@ describe('forge-sync from a fresh checkout (only config.json)', () => {
     });
 
   test('writes queue.json and an empty ledger, with the forge issues and the linked PR', async () => {
-    const result = synced(await runForgeSync(campaign(), { adapter: forge(), now: NOW }));
+    const result = await runForgeSync(campaign(), { adapter: forge(), now: NOW });
     expect(result.added).toEqual([1, 2]);
     const queue = read('queue.json') as { refreshed_at: string; issues: Record<string, { status: string; pr: number | null; depends_on: number[] }> };
     expect(queue.refreshed_at).toBe(NOW);
@@ -61,7 +56,7 @@ describe('forge-sync from a fresh checkout (only config.json)', () => {
   test('a second run keeps the entries, ingests nothing new and leaves the ledger alone', async () => {
     await runForgeSync(campaign(), { adapter: forge(), now: NOW });
     fs.writeFileSync(path.join(campaign(), 'findings-ledger.json'), JSON.stringify({ next_id: 2, findings: [{ id: 'F-00001' }] }));
-    const again = synced(await runForgeSync(campaign(), { adapter: forge(), now: '2026-11-17T13:00:00.000Z' }));
+    const again = await runForgeSync(campaign(), { adapter: forge(), now: '2026-11-17T13:00:00.000Z' });
     expect(again.added).toEqual([]);
     expect(Object.keys(read('queue.json').issues as object)).toEqual(['1', '2']);
     expect(read('findings-ledger.json')).toEqual({ next_id: 2, findings: [{ id: 'F-00001' }] });
@@ -71,7 +66,7 @@ describe('forge-sync from a fresh checkout (only config.json)', () => {
     await runForgeSync(campaign(), { adapter: forge(), now: NOW });
     // No merged PR names #1: only the closed-issue list can tell the sync it is done.
     const closing = fakeForge({ issues: [issue(1, { state: 'CLOSED' }), issue(2)], prs: { all: [] } });
-    const r = synced(await runForgeSync(campaign(), { adapter: closing, now: NOW }));
+    const r = await runForgeSync(campaign(), { adapter: closing, now: NOW });
     expect(closing.calls.filter((c) => c === 'issueList')).toHaveLength(2);
     expect(r.closed).toEqual([1]);
     expect((read('queue.json').issues as Record<string, unknown>)['1']).toMatchObject({ status: 'closed', phase: 'done' });
@@ -85,7 +80,7 @@ describe('forge-sync from a fresh checkout (only config.json)', () => {
 
     test('closes when the open list was read whole', async () => {
       await seed();
-      const r = synced(await runForgeSync(campaign(), { adapter: fakeForge({ issues: [issue(1)], prs: { all: [] } }), now: NOW }));
+      const r = await runForgeSync(campaign(), { adapter: fakeForge({ issues: [issue(1)], prs: { all: [] } }), now: NOW });
       expect(r.closed).toEqual([2]);
       expect(status(2)).toMatchObject({ status: 'closed', phase: 'done' });
       expect(status(1)).toMatchObject({ status: 'ready' });
@@ -94,14 +89,14 @@ describe('forge-sync from a fresh checkout (only config.json)', () => {
     test('stays live when the open list filled its limit', async () => {
       await seed();
       const full = Array.from({ length: ISSUE_LIMIT }, (_, i) => issue(1 + (i === 0 ? 0 : 100 + i)));
-      const r = synced(await runForgeSync(campaign(), { adapter: fakeForge({ issues: full, prs: { all: [] } }), now: NOW }));
+      const r = await runForgeSync(campaign(), { adapter: fakeForge({ issues: full, prs: { all: [] } }), now: NOW });
       expect(r.closed).toEqual([]);
       expect(status(2).status).not.toBe('closed');
     });
 
     test('stays live on GitLab, whose unpaged list is clamped below the limit', async () => {
       await seed();
-      const r = synced(await runForgeSync(campaign(), { adapter: fakeForge({ forge: 'gitlab', issues: [issue(1)], prs: { all: [] } }), now: NOW }));
+      const r = await runForgeSync(campaign(), { adapter: fakeForge({ forge: 'gitlab', issues: [issue(1)], prs: { all: [] } }), now: NOW });
       expect(r.closed).toEqual([]);
       expect(status(2).status).not.toBe('closed');
     });
@@ -114,7 +109,7 @@ describe('forge-sync from a fresh checkout (only config.json)', () => {
   });
 
   test('dry run returns the queue without writing it', async () => {
-    const r = synced(await runForgeSync(campaign(), { adapter: forge(), now: NOW, dryRun: true }));
+    const r = await runForgeSync(campaign(), { adapter: forge(), now: NOW, dryRun: true });
     expect(Object.keys(r.queue.issues)).toEqual(['1', '2']);
     expect(fs.existsSync(path.join(campaign(), 'queue.json'))).toBe(false);
   });
@@ -125,7 +120,7 @@ describe('forge-sync from a fresh checkout (only config.json)', () => {
   });
 
   test('the summary line names the scope and the changes', async () => {
-    const r = synced(await runForgeSync(campaign(), { adapter: forge(), now: NOW, dryRun: true }));
+    const r = await runForgeSync(campaign(), { adapter: forge(), now: NOW, dryRun: true });
     expect(summaryLine(r, { milestone: 'v1' })).toBe('Forge sync (scope: milestone v1): 2 in queue, +2 new (#1, #2), 0 closed, 1 PR linked (#1), 0 landed, 0 released');
   });
 
@@ -153,18 +148,19 @@ describe('forge-sync from a fresh checkout (only config.json)', () => {
         return base.prList(filter);
       },
     });
-    synced(await runForgeSync(campaign(), { adapter, now: NOW }));
+    await runForgeSync(campaign(), { adapter, now: NOW });
     const issues = read('queue.json').issues as Record<string, { status: string }>;
     expect(Object.keys(issues).sort()).toEqual(['1', '2', '99']);
     expect(issues['99'].status).toBe('in-flight');
   });
 
-  test('auto_sync false reads nothing and writes nothing', async () => {
-    fs.writeFileSync(path.join(campaign(), 'config.json'), JSON.stringify({ repo: 'acme/widgets', auto_sync: false }));
+  test('a legacy offline-sync switch in config.json is ignored: the forge is read and the queue written', async () => {
+    fs.writeFileSync(path.join(campaign(), 'config.json'), JSON.stringify({ repo: 'acme/widgets', forge: 'gitea', merge_mode: 'leave-open', auto_sync: false }));
     const adapter = forge();
-    expect(await runForgeSync(campaign(), { adapter, now: NOW })).toEqual({ skipped: expect.stringContaining('auto_sync is false') });
-    expect(adapter.calls).toEqual([]);
-    expect(fs.existsSync(path.join(campaign(), 'queue.json'))).toBe(false);
+    const result = await runForgeSync(campaign(), { adapter, now: NOW });
+    expect(result.added).toEqual([1, 2]);
+    expect(adapter.calls.length).toBeGreaterThan(0);
+    expect(fs.existsSync(path.join(campaign(), 'queue.json'))).toBe(true);
   });
 
   test('the new ledger is written through the guard too (no stray .tmp left)', async () => {
@@ -177,7 +173,7 @@ describe('forge-sync --lane', () => {
   const adapter = () => fakeForge({ issues: [issue(1, { labels: [{ name: 'in-progress:acct-a' }] }), issue(2, { labels: [{ name: 'in-progress:claude' }] })], prs: { all: [], open: [] } });
 
   test('the lane reaches the sync: the legacy pair is foreign under it', async () => {
-    const r = synced(await runForgeSync(campaign(), { adapter: adapter(), now: NOW, lane: 'acct-a' }));
+    const r = await runForgeSync(campaign(), { adapter: adapter(), now: NOW, lane: 'acct-a' });
     expect(r.queue.issues['1']).toMatchObject({ status: 'ready' });
     expect(r.queue.issues['2']).toMatchObject({ status: 'blocked' });
   });
@@ -186,9 +182,9 @@ describe('forge-sync --lane', () => {
     const config = path.join(campaign(), 'config.json');
     const base = JSON.parse(fs.readFileSync(config, 'utf8'));
     fs.writeFileSync(config, JSON.stringify({ ...base, catchup: { lane: 'acct-a' } }));
-    expect(synced(await runForgeSync(campaign(), { adapter: adapter(), now: NOW })).queue.issues['2']).toMatchObject({ status: 'blocked' });
+    expect(await runForgeSync(campaign(), { adapter: adapter(), now: NOW }).queue.issues['2']).toMatchObject({ status: 'blocked' });
     fs.writeFileSync(config, JSON.stringify(base));
-    expect(synced(await runForgeSync(campaign(), { adapter: adapter(), now: NOW })).queue.issues['2']).toMatchObject({ status: 'ready' });
+    expect(await runForgeSync(campaign(), { adapter: adapter(), now: NOW }).queue.issues['2']).toMatchObject({ status: 'ready' });
   });
 });
 
@@ -215,7 +211,7 @@ describe('forge-sync peer holds (ADR-057)', () => {
   const detected = (over: Partial<DetectResult>): DetectResult => ({ verdict: 'peers', reach: 'clone', unreadable: 0, unreadable_files: [], peers: [], ...over });
 
   test('every live peer claim is held, coordinated peers included, and its PR is not linked', async () => {
-    const r = synced(await runForgeSync(campaign(), { adapter: adapter(), now: NOW, peers: detected({ peers: [peer([1])] }) }));
+    const r = await runForgeSync(campaign(), { adapter: adapter(), now: NOW, peers: detected({ peers: [peer([1])] }) });
     expect(r.queue.issues['1']).toMatchObject({ status: 'blocked', notes: `another session: ${PEER}`, pr: null });
     expect(r.queue.issues['2']).toMatchObject({ status: 'ready' });
     expect(r.linked).toEqual([]);
@@ -223,13 +219,13 @@ describe('forge-sync peer holds (ADR-057)', () => {
 
   test('unreadable peer records keep an existing hold (fail closed)', async () => {
     await runForgeSync(campaign(), { adapter: adapter(), now: NOW, peers: detected({ peers: [peer([1])] }) });
-    const r = synced(await runForgeSync(campaign(), { adapter: adapter(), now: NOW, peers: detected({ verdict: 'unknown', unreadable: 1, unreadable_files: ['x.json'] }) }));
+    const r = await runForgeSync(campaign(), { adapter: adapter(), now: NOW, peers: detected({ verdict: 'unknown', unreadable: 1, unreadable_files: ['x.json'] }) });
     expect(r.queue.issues['1']).toMatchObject({ status: 'blocked', notes: `another session: ${PEER}`, pr: null });
   });
 
   test('a solo detection releases the hold and links the PR', async () => {
     await runForgeSync(campaign(), { adapter: adapter(), now: NOW, peers: detected({ peers: [peer([1])] }) });
-    const r = synced(await runForgeSync(campaign(), { adapter: adapter(), now: NOW, peers: detected({ verdict: 'solo' }) }));
+    const r = await runForgeSync(campaign(), { adapter: adapter(), now: NOW, peers: detected({ verdict: 'solo' }) });
     expect(r.queue.issues['1']).toMatchObject({ status: 'ready', notes: null, pr: 10 });
   });
 
@@ -240,7 +236,7 @@ describe('forge-sync peer holds (ADR-057)', () => {
       fs.mkdirSync(path.join(campaign(), '.tmp'), { recursive: true });
       fs.writeFileSync(path.join(campaign(), '.tmp', 'campaign-session.json'), JSON.stringify({ session: self }));
       await runForgeSync(campaign(), { adapter: adapter(), now: NOW, peers: detected({ peers: [peer([1])] }) });
-      return synced(await runForgeSync(campaign(), { adapter: adapter(), now: NOW, peers: detected({ peers: [peer([])] }) }));
+      return await runForgeSync(campaign(), { adapter: adapter(), now: NOW, peers: detected({ peers: [peer([])] }) });
     };
 
     test('the higher session id keeps a hold its live peer no longer claims', async () => {
@@ -288,7 +284,7 @@ describe('forge-sync peer holds (ADR-057)', () => {
   test('by default the registry of the clone is read: a heartbeat in one worktree holds its claim in the other', async () => {
     const { campaignA, campaignB } = twoWorktrees();
     expect(peerCampaigns(['heartbeat', '--turn', '1', '--campaign-dir', campaignA]).code).toBe(0);
-    const r = synced(await runForgeSync(campaignB, { adapter: adapter(), now: new Date().toISOString(), dryRun: true }));
+    const r = await runForgeSync(campaignB, { adapter: adapter(), now: new Date().toISOString(), dryRun: true });
     expect(r.queue.issues['1']).toMatchObject({ status: 'blocked', pr: null });
     expect(String(r.queue.issues['1'].notes)).toStartWith('another session: ');
     expect(r.queue.issues['2']).toMatchObject({ status: 'ready' });
@@ -298,11 +294,11 @@ describe('forge-sync peer holds (ADR-057)', () => {
     const { campaignA, campaignB } = twoWorktrees();
     expect(peerCampaigns(['heartbeat', '--turn', '1', '--campaign-dir', campaignA]).code).toBe(0);
     const token = JSON.parse(fs.readFileSync(path.join(campaignA, '.tmp', 'campaign-session.json'), 'utf-8')).session;
-    const r = synced(
+    const r = 
       await asHost('dddddddd-0000-4000-8000-00000000000d', process.pid, () =>
         runForgeSync(campaignB, { adapter: adapter(), now: new Date().toISOString(), dryRun: true }),
       ),
-    );
+    ;
     expect(r.queue.issues['1']).toMatchObject({ status: 'blocked', notes: `another session: ${token}`, pr: null });
   });
 
@@ -311,11 +307,11 @@ describe('forge-sync peer holds (ADR-057)', () => {
     const prior = 'eeeeeeee-0000-4000-8000-00000000000e';
     const dead = spawnSync('true').pid;
     await asHost(prior, dead, () => expect(peerCampaigns(['heartbeat', '--turn', '1', '--campaign-dir', campaignA]).code).toBe(0));
-    const r = synced(
+    const r = 
       await asHost('ffffffff-0000-4000-8000-00000000000f', process.pid, () =>
         runForgeSync(campaignA, { adapter: adapter(), now: new Date().toISOString(), dryRun: true }),
       ),
-    );
+    ;
     expect(String(r.queue.issues['1'].notes ?? '')).not.toContain('another session:');
     expect(r.queue.issues['1'].status).not.toBe('blocked');
   });
@@ -339,7 +335,7 @@ describe('forge-sync of a linked PR that landed outside the prList window', () =
 
   test('a merged landing blocks the entry and parks one owner decision, once', async () => {
     seed();
-    const r = synced(await runForgeSync(campaign(), { adapter: forge(), now: NOW, readLanding: () => MERGED }));
+    const r = await runForgeSync(campaign(), { adapter: forge(), now: NOW, readLanding: () => MERGED });
     expect(r.landed).toEqual([{ issue: 42, pr: 5825 }]);
     expect(entry()).toMatchObject({ status: 'blocked', pr: 5825, notes: 'linked-pr-landed #5825', pr_facts: { state: 'merged', read_at: NOW } });
     expect(parked()).toHaveLength(1);
@@ -347,14 +343,14 @@ describe('forge-sync of a linked PR that landed outside the prList window', () =
     expect(String(parked()[0]!.question)).toContain('#42');
     expect(String(parked()[0]!.question)).toContain('#5825');
     expect((parked()[0]!.options as Array<{ label: string }>).map((o) => o.label)).toEqual(['Close the issue', 'Re-route the remainder']);
-    const again = synced(await runForgeSync(campaign(), { adapter: forge(), now: '2026-11-17T13:00:00.000Z', readLanding: () => MERGED }));
+    const again = await runForgeSync(campaign(), { adapter: forge(), now: '2026-11-17T13:00:00.000Z', readLanding: () => MERGED });
     expect(again.landed).toEqual([]);
     expect(parked()).toHaveLength(1);
   });
 
   test('an unreadable landing records unknown and parks nothing', async () => {
     seed();
-    const r = synced(await runForgeSync(campaign(), { adapter: forge(), now: NOW, readLanding: () => null }));
+    const r = await runForgeSync(campaign(), { adapter: forge(), now: NOW, readLanding: () => null });
     expect(r.landed).toEqual([]);
     expect(entry()).toMatchObject({ status: 'ready', pr: 5825, pr_facts: { state: 'unknown', verdict: null, mergeable: null } });
     expect(fs.existsSync(path.join(campaign(), 'pending-decisions.json'))).toBe(false);
@@ -362,19 +358,19 @@ describe('forge-sync of a linked PR that landed outside the prList window', () =
 
   test('a landing read that throws is an unreadable PR, not a failed sync', async () => {
     seed();
-    synced(await runForgeSync(campaign(), {
+    await runForgeSync(campaign(), {
       adapter: forge(),
       now: NOW,
       readLanding: () => {
         throw new Error('rest down');
       },
-    }));
+    });
     expect(entry()).toMatchObject({ status: 'ready', pr_facts: { state: 'unknown' } });
   });
 
   test('a dry run reports the landing and parks nothing', async () => {
     seed();
-    const r = synced(await runForgeSync(campaign(), { adapter: forge(), now: NOW, dryRun: true, readLanding: () => MERGED }));
+    const r = await runForgeSync(campaign(), { adapter: forge(), now: NOW, dryRun: true, readLanding: () => MERGED });
     expect(r.landed).toEqual([{ issue: 42, pr: 5825 }]);
     expect(fs.existsSync(path.join(campaign(), 'pending-decisions.json'))).toBe(false);
     expect(entry()).toMatchObject({ status: 'ready' });

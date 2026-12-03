@@ -1433,14 +1433,14 @@ describe('docs_governance kill switch (issue #1400)', () => {
     expect(resolveWith({ docs_governance: { write_governance: true } })).toBe(false);
   });
 
-  test('explicit false on enabled or write_governance resolves inert', () => {
+  test('explicit false on enabled resolves inert', () => {
     expect(resolveWith({ docs_governance: { enabled: false } })).toBe(false);
-    expect(resolveWith({ docs_governance: { enabled: true, write_governance: false } })).toBe(false);
   });
 
-  test('enabled:true resolves active, write_governance defaulting true when the block is present', () => {
+  test('enabled:true resolves active; a legacy write_governance value, true or false, is ignored', () => {
     expect(resolveWith({ docs_governance: { enabled: true } })).toBe(true);
     expect(resolveWith({ docs_governance: { enabled: true, write_governance: true } })).toBe(true);
+    expect(resolveWith({ docs_governance: { enabled: true, write_governance: false } })).toBe(true);
   });
 });
 

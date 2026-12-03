@@ -38,7 +38,6 @@ const LIVE: Record<string, unknown> = {
   default_touch_paths: ['src/**'],
   issue_labels: { campaign: 'x' },
   scope_labels: ['x'],
-  auto_sync: true,
   merge_mode: 'immediate',
   docs_governance: { enabled: true, write_governance: false, companion_files: true, docs_impact_routing: true, severity_overrides: {} },
   kaizen: { enabled: true, trigger: 'loops', loop_interval: 7 },
@@ -104,11 +103,9 @@ describe('LAUNCH_ROW_CLAIMS', () => {
   });
 
   test('every claimed key is read: removing it from a config carrying all claimed keys changes the owning row', () => {
-    // Staging reads `enabled && write_governance !== false`: each key is observable only while the other is not masking it.
     // Budget shows parallel_max only when pacing is off: it gets its own variant.
     const variants = [
       LIVE,
-      { ...LIVE, docs_governance: { ...(LIVE.docs_governance as object), write_governance: true } },
       { ...LIVE, usage_budget: { ...(LIVE.usage_budget as object), enabled: false } },
     ];
     const checked: string[] = [];
