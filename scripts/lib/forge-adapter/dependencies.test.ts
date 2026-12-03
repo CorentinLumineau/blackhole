@@ -407,7 +407,7 @@ describe('an issue with no PR yet (pr: null)', () => {
 
 describe('GitHub sub-issues (REST)', () => {
   const calls: string[] = [];
-  function sub(mode: 'ok' | '404' | '403' | 'pr' = 'ok') {
+  function sub(mode: 'ok' | '404' | '403' | 'pr' | 'foreign' = 'ok') {
     calls.length = 0;
     spies.push(
       spyOn(childProcess, 'spawnSync').mockImplementation((_cmd, args, options) => {
@@ -419,6 +419,12 @@ describe('GitHub sub-issues (REST)', () => {
         if (endpoint.startsWith('repos/o/r/issues/1/sub_issue')) {
           if (mode === '404') return fail('gh: Not Found (HTTP 404)');
           if (mode === '403') return fail('gh: API rate limit exceeded (HTTP 403)');
+          if (mode === 'foreign') {
+            return ok([
+              { number: 7, repository_url: 'https://api.github.com/repos/o/r' },
+              { number: 9, repository_url: 'https://api.github.com/repos/other/repo' },
+            ]);
+          }
           return method === 'GET' ? ok([{ number: 7 }, { number: 8 }]) : ok(null);
         }
         const one = endpoint.match(/^repos\/o\/r\/issues\/(\d+)$/);
@@ -433,6 +439,11 @@ describe('GitHub sub-issues (REST)', () => {
     sub();
     expect(await gh().getSubIssues(1)).toEqual({ supported: true, children: [7, 8] });
     expect(calls).toEqual(['GET repos/o/r/issues/1/sub_issues?per_page=100&page=1']);
+  });
+
+  test('a child that lives in another repo is dropped from the list', async () => {
+    sub('foreign');
+    expect(await gh().getSubIssues(1)).toEqual({ supported: true, children: [7] });
   });
 
   test('a repo without the feature (404) is unsupported, a 403 throws', async () => {
