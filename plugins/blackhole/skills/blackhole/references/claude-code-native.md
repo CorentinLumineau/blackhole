@@ -72,7 +72,7 @@ campaign raises goes through `askOrPark()` and is parked until the owner runs `/
 
 3. **Spawn-round gates.** Before each fan-out, run the same gates Pattern B runs
    (`orchestrator-runtime.md` § Background worker barrier, Spawn steps 1-3): `scripts/pace-gate.ts`,
-   `scripts/usage-budget.ts` and, for test/build-bearing workers, `scripts/resource-gate.ts`. The
+   `scripts/usage-budget.ts`, `scripts/gh-budget.ts` (a `stop` spawns nothing) and, for test/build-bearing workers, `scripts/resource-gate.ts`. The
    fan-out is at most the smallest of their counts, and a usage stop drains and wakes per
    `phase-stop.md` § Usage stop.
 
