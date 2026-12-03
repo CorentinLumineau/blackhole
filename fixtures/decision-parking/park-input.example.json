@@ -1,0 +1,11 @@
+{
+  "question": "Which merge mode should the campaign use?",
+  "options": [
+    { "label": "leave-open", "consequence": "PRs stay open for the owner to merge" },
+    { "label": "auto-merge", "consequence": "PRs merge once CI is green and review is LGTM" }
+  ],
+  "recommended": "leave-open",
+  "evidence": "No owner ruling on merge mode is recorded yet",
+  "refs": [12, 14],
+  "gate": "ruling"
+}

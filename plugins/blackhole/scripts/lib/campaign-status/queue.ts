@@ -115,7 +115,7 @@ export function renderRouteChain(
 }
 
 // Compute display execution waves via topological sort on `depends_on`, mirroring
-// `queue-dag.md` § Step 4 semantics (Wave 0 = no unsatisfied deps; Wave N = deps placed
+// `queue-dag.md` § Steps 4-5 semantics (Wave 0 = no unsatisfied deps; Wave N = deps placed
 // in prior waves). Merged/closed issues are excluded and count as already-satisfied deps.
 // Unresolvable issues (dependency cycles) are surfaced in `unresolved`, never dropped.
 //

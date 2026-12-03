@@ -1,17 +1,33 @@
+import * as fs from 'fs';
 import * as path from 'path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { claimAdapter, loadClaimConfig, resolveCampaignDir, runClaimCli, UsageError } from './lib/claim-cli.ts';
 import { LANE_NAME, readLaneConfig } from './lib/lane.ts';
-import { sweepMergedBranches, type MergedBranchCleanupReport } from './lib/merged-branch-cleanup.ts';
+import {
+  defaultGit,
+  loadPrLists,
+  parseWorktreeList,
+  safeRealpath,
+  sweepMergedBranches,
+  type MergedBranchCleanupReport,
+} from './lib/merged-branch-cleanup.ts';
+import type { QueueJson } from './lib/campaign-status/types.ts';
 import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
+import { readJsonFile } from './lib/fs.ts';
+import { claimsOf, peerClaims } from './lib/peer-campaigns.ts';
+import { sweepStaleWorktrees, type PrLists } from './lib/worktree-removal.ts';
+import { detectForCampaign } from './peer-campaigns.ts';
+import { resolveWorktreeRoot } from './worktree-path.ts';
 
 // Usage: bun run scripts/merged-branch-cleanup.ts [--campaign-dir <dir>] [--repo-root <dir>]
 //        [--lane <name>] [--branch <name>] [--remote <name>] [--dry-run]
 // Sweeps local campaign worker branches (`isCampaignWorkerBranch`) whose PR is merged with no open
 // PR remaining: removes clean non-main/non-cwd worktrees, deletes local branches whose tip equals
 // the merged PR head SHA, and deletes remote branches whose tip equals it unless used as base by an open PR (remote
-// delete failures are reported in `errors`, never fatal). Exit 0 on completion, 2 on bad usage,
-// 1 on fatal forge/git discovery failure.
+// delete failures are reported in `errors`, never fatal). A second, worktree-only pass then removes
+// campaign `wt-*` worktrees on merged or gone branches (never their branches), each through the same
+// removal guard, and reports it as `stale_worktrees`. Exit 0 on completion, 2 on bad usage,
+// 1 on fatal forge/git discovery failure. `--branch` scopes the run to the branch pass only.
 const USAGE =
   'usage: merged-branch-cleanup.ts [--campaign-dir <dir>] [--repo-root <dir>] [--lane <name>] [--branch <name>] [--remote <name>] [--dry-run]';
 
@@ -51,7 +67,16 @@ export async function runMergedBranchCleanup(
   const dryRun = flags['dry-run'] === true;
 
   const adapter = claimAdapter(campaignDir, config, configPath, 'read', opts.adapter);
-  return sweepMergedBranches({
+  const extra = config as { target_branch?: unknown };
+  const targetBranch = typeof extra.target_branch === 'string' && extra.target_branch ? extra.target_branch : 'main';
+  const detected = detectForCampaign(campaignDir);
+  const peers = peerClaims(detected?.peers ?? []);
+  const peersUnreadable = (detected?.unreadable ?? 0) > 0;
+
+  let pending: Promise<PrLists> | undefined;
+  const prLists = (): Promise<PrLists> => (pending ??= loadPrLists(adapter));
+
+  const report = await sweepMergedBranches({
     repoRoot,
     callerCwd: process.cwd(),
     lane,
@@ -59,7 +84,48 @@ export async function runMergedBranchCleanup(
     remote,
     dryRun,
     adapter,
+    prLists,
+    targetBranch,
+    peerClaims: peers,
+    peersUnreadable,
   });
+  if (branch) return report;
+
+  const queuePath = path.join(campaignDir, 'queue.json');
+  let ownClaims: Set<number>;
+  try {
+    ownClaims = new Set(claimsOf(fs.existsSync(queuePath) ? (readJsonFile(queuePath, queuePath) as QueueJson) : null));
+  } catch (error) {
+    report.errors.push(`stale worktree pass skipped: queue.json unreadable (${(error as Error).message})`);
+    report.failed = report.errors.length;
+    return report;
+  }
+
+  const listing = defaultGit(repoRoot, ['worktree', 'list', '--porcelain']);
+  if (!listing.ok) throw new Error(`git worktree list failed: ${listing.stderr.trim()}`);
+  const worktreeRoot = resolveWorktreeRoot(config, campaignDir);
+  const stale = await sweepStaleWorktrees({
+    repoRoot,
+    worktrees: parseWorktreeList(listing.stdout),
+    worktreeRoot,
+    prLists,
+    git: defaultGit,
+    realpath: safeRealpath,
+    callerCwd: process.cwd(),
+    lane,
+    remote,
+    targetBranch,
+    dryRun,
+    peerClaims: peers,
+    peersUnreadable,
+    ownClaims,
+  });
+  for (const r of stale.results) {
+    if (r.outcome === 'failed') report.errors.push(`${r.branch ?? r.path} stale worktree remove: ${r.detail || r.reason}`);
+  }
+  report.failed = report.errors.length;
+  report.stale_worktrees = stale;
+  return report;
 }
 
 const main = (): Promise<void> =>

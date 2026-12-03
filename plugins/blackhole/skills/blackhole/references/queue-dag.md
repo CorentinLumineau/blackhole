@@ -69,7 +69,8 @@ must be a positive issue number.
 | `dispatch` | `{receipt_id, role, step, at}` \| absent | Optional live worker stamp, written through the state guard at spawn and cleared at triage. A stamped entry is held `running` and is never dispatched again |
 | `ac_count` | number \| absent | Optional; checkbox lines (`- [ ]`, `- [x]`, `* [ ]`) in the issue body, refreshed by the forge sync |
 | `depends_on` | number[] | Issue numbers that must be merged/closed first; bidirectional sync with forge issue bodies via [forge-sync.md](forge-sync.md) §6.5 write-back |
-| `forge_deps` | object \| absent | Optional; `{synced: string[], body_cross: string[]}` written only by `scripts/pr-deps-sync.ts --apply` ([forge-sync.md](forge-sync.md) § 6.8): the PR's forge dependency view after the last sync (`#<issue>` keys — GitHub/Gitea edges join issue to issue —, `owner/repo#N` cross-repo) and the cross-repo body lines it pushed. The base of the two-way merge that tells a forge-removed edge from a newly queued one |
+| `forge_deps` | object \| absent | Optional; `{synced: string[], body_cross: string[]}` written only by `scripts/pr-deps-sync.ts --apply` ([forge-sync.md](forge-sync.md) § 6.8): the PR's forge dependency view after the last sync (`#<issue>` keys — GitHub/Gitea edges join issue to issue —, `owner/repo#N` cross-repo) and the cross-repo body lines it pushed. The base of the two-way merge that tells a forge-removed edge from a newly queued one `forge_deps.read_at` (ISO) is when a pre-PR issue's blockers were last read; those with no PR yet are mirrored too, native only, oldest read first (§ 6.8). |
+| `forge_parent` | `{synced: number \| null, read_at?: ISO8601}` \| absent | Optional; written only by `scripts/pr-deps-sync.ts --apply`: the parent issue the forge listed this issue under at the last sync (null: none) and when it was read. Base of the three-way merge between `epic_parent` and the forge's native sub-issue link; a forge-added parent becomes `epic_parent` only, never `depends_on` ([forge-sync.md](forge-sync.md) § 6.8) |
 | `merge_hold` | boolean | Optional (ADR-005, default `false`); when `true`, blocks this issue's PR from merging regardless of LGTM status. Distinct from `depends_on`: `depends_on` gates when implementation may *start*, `merge_hold` gates only when the PR may *merge*. Consulted by `merge-gate.md`'s `mergeEligible()` |
 | `merge_after` | number[] | Optional (ADR-005, default `[]`); issue numbers whose PR must merge before this issue's PR may merge. Resolves on `status: merged` **OR** `status: closed`, mirroring the exact satisfaction rule `depends_on` already uses (Step 2 below). Distinct field from `depends_on` — a merge-time-only gate, not an implementation-start gate; not forge-synced (queue.json-only for v1). Consulted by `merge-gate.md`'s `mergeEligible()` |
 | `stacked_on` | number \| null | Optional (issue #794, default `null`); the issue number whose branch this issue's PR is based on, when the PR is stacked on a sibling rather than targeting `config.target_branch`. Set once, at stack creation — never inferred afterwards from a live `baseRefName` read, which stops being trustworthy the moment the parent lands |
@@ -153,13 +154,13 @@ fixed by hand.
 |-------|--------|-------|
 | `needs_split` | boolean | Confidence-gated (`confidence.split` vs. `router_confidence_thresholds.split`, default 70); low-confidence cautious default: `true`. Hard rule: when true, voids all sibling flags — children re-enter at dedup with their own route |
 | `needs_clarification` | boolean | Triggers `status: blocked` (existing AskQuestion gate) |
-| `needs_research` | boolean | Would trigger investigator · research sub-mode (step 6 — not yet implemented) |
-| `needs_investigation` | boolean | Would trigger investigator · investigate sub-mode (step 6 — not yet implemented) |
-| `needs_design` | boolean | Would trigger planner design track + hard human gate (step 4 — not yet implemented) |
+| `needs_research` | boolean | Selects the `research` step of `ROUTE_CHAINS` (`scripts/lib/wave-shape.ts`) |
+| `needs_investigation` | boolean | Selects the `investigate` step of `ROUTE_CHAINS` |
+| `needs_design` | boolean | Selects the `design` step of `ROUTE_CHAINS`, behind the hard human gate |
 | `needs_brainstorm` | boolean | Confidence-gated (`confidence.brainstorm` vs. `router_confidence_thresholds.brainstorm`, default 70); low-confidence cautious default: `true` (ADR-010 D1). Hard rule: when resolved `true` (post confidence-gate), voids `plan_mode`/`needs_design` for this dispatch — the issue is never directly planned; other flags (`needs_research`, `needs_investigation`, `security_review_required`, `docs_impact`) are unaffected. |
 | `needs_analysis` | boolean | Confidence-gated (`confidence.analysis` vs. `router_confidence_thresholds.analysis`, default 70); cautious default `true` for `size:l`+ or `needs_design: true` issues, else `false` (ADR-010 D1) — triggers investigator · analyze sub-mode (step 6), additionally gated by `autonomy.analyze_routing` |
 | `task_type` | `feature` \| `bugfix` \| `refactor` \| `docs` | Content-derived, never from forge labels; labels are a cautious tie-break only |
-| `plan_mode` | `skip` \| `quick` \| `full` | Would select planner track (steps 3-4 — not yet implemented) |
+| `plan_mode` | `skip` \| `quick` \| `full` | Selects the planner track; `skip` selects the `skip` chain of `ROUTE_CHAINS` |
 | `security_review_required` | boolean | Would select reviewer security mode (step 8 — not yet implemented) |
 | `docs_impact` | boolean | Would select planner/reviewer docs-impact enrichment (dispatch out of scope — computed and confidence-gated only; see #177) |
 | `ui` | boolean | Content-derived, same shape as `docs_impact` (`router.md` § `ui` classification, ADR-017); cautious default `true` on low confidence. Gates the planner's UI Interpretation Gate (`ui_pending_approval`) and the orchestrator's implement-dispatch refusal for unapproved UI changes — see `orchestrator-delegation.md` § Planner gate |
@@ -374,33 +375,19 @@ No parent (or `stacked_on` already set) means the usual `origin/<target_branch>`
 **Migration slot:** at most one `in-flight` issue with `migration_slot: true`.
 Others with `migration_slot: true` stay `blocked` until slot frees.
 
-### Step 4 — Wave computation
+### Steps 4-5 — Wave plan
 
-Before batch selection, compute **execution waves** via topological sort on `depends_on`:
-
-1. Wave 0: issues with empty `depends_on` (and ready per Step 2)
-2. Wave N: issues whose dependencies are all `merged` or `closed` in prior waves
-3. Within each wave, apply conflict filter (Step 3), then order by `drainStep` (Step 5), then wave, owner pin, stored Pareto priority desc, effort asc, oldest issue first (`bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/pareto-order.ts`, the executable form of Steps 4-5)
-
-Log wave number before spawning: `WAVE <N>: issues [301, 298, ...]`.
-
-Waves respect both dependency order and touch_paths conflict deferral. An issue deferred for overlap joins the next wave when the blocker clears.
-
-### Step 5 — Batch selection
-
-Sort key: **drain -> wave -> pin -> priority -> effort -> number**. Drain work outranks every new
-issue, whatever its wave. `drainStep` (`scripts/lib/pareto-order.ts`) is a closed table over an own
-open PR's `notes` and `pr_facts`: it returns a worker step (`review`, `fix-round`, `ci-fix`,
-`rebase`, `promote-artifact`), a merge action (`merge-gate`, `fix-metadata`, run by the
-orchestrator, ordered by `mergeNextOrder`), or a hold (`running`, `owner-merge`, `owner`,
-`trunk-fix`, `foreign`, `pr-state-unknown`). A held entry, and a `ready` entry with an owner,
-foreign or trunk-fix note, is listed with its reason and never selected. A new `ready` issue with
-an unmet dependency is never selected, whatever its wave. Take up to `parallel_max` (default 4
-from config) worker steps, then new issues, ordered by `user_queue_order`, then the Step 4
-Pareto order (priority desc, effort asc, oldest). Spawn workers in **one orchestrator turn**.
-
-This step describes `wave_scheduling.pr_sizing.mode: issue` behaviour. When the grouping engine is active,
-it replaces "take up to `parallel_max` issues" with groups; the effective mode is printed by `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/doctor.ts`.
+`bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/wave-plan.ts plan` is the executable form: `planWave` (`scripts/lib/pareto-order.ts`)
+computes the gates, the fill and the holds, and prints the wave. Read the code for the rule, not this
+page. Execution waves are a topological sort on `depends_on` (`waveOf`); the sort key is
+**drain -> wave -> pin -> priority -> effort -> number** (`orderIssues`), with drain work (`drainStep`, the
+closed table over an own open PR's `notes` and `pr_facts`) ahead of every new issue and merge actions
+in `mergeNextOrder` order taking no slot. A held entry is listed with its reason and never spawned.
+Each spawnable unit carries the step chain of its route (`ROUTE_CHAINS`, `chainFor`,
+`scripts/lib/wave-shape.ts`); `STEP_WEIGHT` in the same file is the one light/heavy definition. Log
+`WAVE <N>: issues [...]` before spawning. This describes `wave_scheduling.pr_sizing.mode: issue`; when
+the grouping engine is active it replaces "take up to `parallel_max` issues" with groups, and the
+effective mode is printed by `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/doctor.ts`.
 
 ### Step 6 — Persist
 
