@@ -78,6 +78,7 @@ closing the recurring six-time drift — #410/#462/#498/#570/#882/#945 — this 
 | `scripts/checks/agent-plugins-build.check.ts` | `root`, `CheckResult` | agent-plugins.org build output checks |
 | `scripts/checks/agents.check.ts` | `root`, `read`, `CheckResult` | Agent prompt / gate-marker checks |
 | `scripts/checks/argv-flags-adoption.check.ts` | `read`, `CheckResult` | Argv-parsing shared-helper adoption checks |
+| `scripts/checks/audit-conformance.check.ts` | `root`, `CheckResult` | Audit-contract conformance checks (`V-AUDIT-03`) |
 | `scripts/checks/audit-modules.check.ts` | `root`, `read`, `CheckResult` | Reviewer audit-module registry checks |
 | `scripts/checks/build-input-dirs.check.ts` | `root`, `CheckResult` | Build-input-only directory / INCLUDE-marker-site checks |
 | `scripts/checks/build.check.ts` | `root`, `CheckResult` | Build output parity checks |
@@ -131,7 +132,7 @@ closing the recurring six-time drift — #410/#462/#498/#570/#882/#945 — this 
 | `scripts/checks/vocabulary.check.ts` | `root`, `CheckResult` | Vocabulary / naming checks |
 | `scripts/checks/worker-git-safety.check.ts` | `read`, `CheckResult` | Worker git safety checks |
 
-**Count:** 58 `*.check.ts` domain modules + `verify.ts` = **59** direct `CheckResult` consumers.
+**Count:** 59 `*.check.ts` domain modules + `verify.ts` = **60** direct `CheckResult` consumers.
 
 ## `root`-only consumer (no `CheckResult`)
 

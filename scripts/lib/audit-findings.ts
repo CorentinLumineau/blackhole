@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import * as path from 'path';
-import { root } from '../checks/check-utils.ts';
 import { readJsonFile } from './fs.ts';
 import { MERCURE_SEVERITY_TIERS } from './worker-json/constants.ts';
 
@@ -49,7 +48,7 @@ export type LedgerRowDraft = {
 
 export type IssueDraft = { title: string; labels: string[]; body: string };
 
-export const CONTRACT_PATH = path.join(root, 'documentation', 'audits', 'mercure-audit-contract.json');
+export const CONTRACT_PATH = path.join(import.meta.dirname, '..', '..', 'documentation', 'audits', 'mercure-audit-contract.json');
 
 const SUPPORTED_MAJOR = /^1\.\d+\.\d+$/;
 const MAJOR_OF = /^(\d+)\./;
