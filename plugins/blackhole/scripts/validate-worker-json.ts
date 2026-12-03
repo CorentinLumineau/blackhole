@@ -17,6 +17,8 @@ import {
 import type { HookInput, Role } from './lib/worker-json/types.ts';
 import { extractFromHookInput, validateWorker } from './lib/worker-json/validate.ts';
 import { parseFlags } from './lib/argv-flags.ts';
+import { readJsonFile } from './lib/fs.ts';
+import { readReceiptFile, receiptBindsRole, receiptHolds, roleMayBeBound, unitKeys } from './lib/wave-receipt.ts';
 
 export type { HookInput, Role } from './lib/worker-json/types.ts';
 export type { ValidateWorkerFn } from './lib/worker-json/enum-source.ts';
@@ -108,26 +110,41 @@ function parseCliArgs(argv: string[]) {
 
   const hasCampaignDir = 'campaign-dir' in flags;
   const hasIssue = 'issue' in flags;
-  if (hasCampaignDir !== hasIssue) {
+  const hasReceipt = 'receipt' in flags;
+  if (hasReceipt && !hasIssue) {
+    throw new Error('--receipt requires --issue');
+  }
+  // `--issue` alone is a receipt check; otherwise the dispatch re-verification needs both.
+  if (hasCampaignDir !== hasIssue && !(hasReceipt && hasIssue)) {
     throw new Error('--campaign-dir and --issue must be passed together');
   }
   let campaignDir: string | null = null;
   let issue: number | null = null;
-  if (hasCampaignDir && hasIssue) {
+  let receipt: string | null = null;
+  if (hasCampaignDir) {
     const rawDir = flags['campaign-dir'];
-    const rawIssue = flags.issue;
     if (typeof rawDir !== 'string' || rawDir.trim() === '') {
       throw new Error('--campaign-dir requires an absolute directory containing config.json');
     }
     if (!path.isAbsolute(rawDir) || !fs.existsSync(path.join(rawDir, 'config.json'))) {
       throw new Error(`--campaign-dir must be an absolute directory containing config.json: ${rawDir}`);
     }
+    campaignDir = rawDir;
+  }
+  if (hasIssue) {
+    const rawIssue = flags.issue;
     const parsedIssue = typeof rawIssue === 'string' && /^\d+$/.test(rawIssue) ? Number(rawIssue) : NaN;
     if (!Number.isInteger(parsedIssue) || parsedIssue <= 0) {
       throw new Error(`--issue must be a positive integer, got ${JSON.stringify(rawIssue)}`);
     }
-    campaignDir = rawDir;
     issue = parsedIssue;
+  }
+  if (hasReceipt) {
+    const rawReceipt = flags.receipt;
+    if (typeof rawReceipt !== 'string' || !path.isAbsolute(rawReceipt)) {
+      throw new Error('--receipt requires the absolute path of a campaign dir wave-receipt.json');
+    }
+    receipt = rawReceipt;
   }
 
   return {
@@ -139,6 +156,7 @@ function parseCliArgs(argv: string[]) {
     enumSource: typeof enumSourceRaw === 'string' ? enumSourceRaw : null,
     campaignDir,
     issue,
+    receipt,
   };
 }
 
@@ -156,12 +174,46 @@ export function reverifyDispatch(campaignDir: string, issue: number, payload: un
   return verdict.ok ? [] : verdict.reasons.map((r) => `V-AUTO-03: issue #${issue} dispatch refused: ${r}`);
 }
 
-type DispatchCheck = { campaignDir: string | null; issue: number | null };
+type DispatchCheck = { campaignDir: string | null; issue: number | null; receipt: string | null };
 
-/** Dispatch re-verification applies to `implementer` returns when a campaign dir and issue were passed. */
+/** Whether `<campaign dir>/queue.json` entry `issue` carries a `dispatch` stamp for `role`: a worker spawned under an earlier wave. */
+function holdsLiveStamp(campaignDir: string | null, issue: number, role: Role): boolean {
+  if (campaignDir === null) return false;
+  try {
+    const queuePath = path.join(campaignDir, 'queue.json');
+    const entry = (readJsonFile(queuePath, queuePath) as { issues?: Record<string, { dispatch?: { role?: unknown } }> }).issues?.[String(issue)];
+    return entry?.dispatch?.role === role;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Refuses a return whose `(role, issue)` the wave receipt does not hold (V-WAVE-02), unless the queue entry still carries a
+ * live stamp for that role. Judged for integrity and membership only; the receipt sits in the campaign dir whose keys it names.
+ * Only roles `receiptBindsRole` names are bound: router, hunter and an escalation investigator pass untouched.
+ */
+export function receiptErrors(role: Role, receiptPath: string, issue: number, campaignDir: string | null): string[] {
+  if (!roleMayBeBound(role)) return [];
+  const result = readReceiptFile(receiptPath);
+  if (!result.ok) return role === 'investigator' ? [] : [`V-WAVE-02: issue #${issue} return refused: ${result.reason}`];
+  const keys = unitKeys(path.dirname(receiptPath), issue, result.receipt);
+  if (!receiptBindsRole(result.receipt, keys, role)) return [];
+  if (receiptHolds(result.receipt, keys, role)) return [];
+  if (holdsLiveStamp(campaignDir, issue, role)) return [];
+  return [`V-WAVE-02: issue #${issue} ${role} return refused: the wave receipt ${receiptPath} holds no ${role} unit for it`];
+}
+
+/** Dispatch re-verification applies to `implementer` returns when a campaign dir and issue were passed; the receipt check to the roles `receiptBindsRole` names when `--receipt` was. */
 function dispatchErrors(role: Role, dispatch: DispatchCheck, payload: unknown): string[] {
-  if (role !== 'implementer' || dispatch.campaignDir === null || dispatch.issue === null) return [];
-  return reverifyDispatch(dispatch.campaignDir, dispatch.issue, payload);
+  const errors: string[] = [];
+  if (dispatch.receipt !== null && dispatch.issue !== null) {
+    errors.push(...receiptErrors(role, dispatch.receipt, dispatch.issue, dispatch.campaignDir));
+  }
+  if (role === 'implementer' && dispatch.campaignDir !== null && dispatch.issue !== null) {
+    errors.push(...reverifyDispatch(dispatch.campaignDir, dispatch.issue, payload));
+  }
+  return errors;
 }
 
 function runCli(validate: ValidateWorkerFn, role: Role, payload: unknown, dispatch: DispatchCheck): number {
@@ -238,8 +290,8 @@ async function main() {
     console.error(error instanceof Error ? error.message : String(error));
     process.exit(2);
   }
-  const { hook, role, file, json, recoverTranscript, enumSource, campaignDir, issue } = args;
-  const dispatch: DispatchCheck = { campaignDir, issue };
+  const { hook, role, file, json, recoverTranscript, enumSource, campaignDir, issue, receipt } = args;
+  const dispatch: DispatchCheck = { campaignDir, issue, receipt };
 
   let validate: ValidateWorkerFn;
   try {
@@ -256,8 +308,9 @@ async function main() {
   if (!role) {
     console.error(
       'Usage: bun run scripts/validate-worker-json.ts --hook\n' +
-        '       bun run scripts/validate-worker-json.ts --role <planner|implementer|reviewer|router|investigator|hunter> (--file <path> | --json <string>) [--campaign-dir <abs .blackhole> --issue <N>]\n' +
-        '       bun run scripts/validate-worker-json.ts --role <role> --recover-transcript <path> [--campaign-dir <abs .blackhole> --issue <N>]\n' +
+        '       bun run scripts/validate-worker-json.ts --role <planner|implementer|reviewer|router|investigator|hunter> (--file <path> | --json <string>) [--campaign-dir <abs .blackhole> --issue <N>] [--receipt <abs wave-receipt.json> --issue <N>]\n' +
+        '       bun run scripts/validate-worker-json.ts --role <role> --recover-transcript <path> [--campaign-dir <abs .blackhole> --issue <N>] [--receipt <abs wave-receipt.json> --issue <N>]\n' +
+        '       --receipt refuses a return the wave receipt does not hold for (role, issue) (V-WAVE-02); it requires --issue\n' +
         '       add --enum-source <tree root> to any of the above to read the role schema enums\n' +
         '       from that tree instead of this one — role resolution stays local (exit 2 when the\n' +
         '       named tree holds no validator module, or when the flag carries no value)',

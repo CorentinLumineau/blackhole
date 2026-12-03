@@ -1,9 +1,11 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { isDeepStrictEqual } from 'util';
 import { readJsonFile } from './fs.ts';
 import { parseFlags } from './argv-flags.ts';
 import { QUEUE_PHASES, QUEUE_STATUSES } from './campaign-status/queue.ts';
 import { LEDGER_STATUSES } from './worker-json/constants.ts';
+import { RECEIPT_FILE, readReceiptFile, receiptHolds, unitKeys } from './wave-receipt.ts';
 
 // Issue #489 — the write-protocol guard `blackhole-state.md` § Write protocol prescribes before
 // every atomic install of a `.tmp` file over `queue.json`/`findings-ledger.json`. Replaces the
@@ -100,6 +102,72 @@ const ledgerEnumError = (candidate: unknown, live: unknown): string | null => {
     if (status === undefined || (typeof status === 'string' && (LEDGER_STATUSES as readonly string[]).includes(status))) continue;
     if (liveStatus.has(id) && Object.is(liveStatus.get(id), status)) continue;
     return `ledger entry ${String(id)} has status ${JSON.stringify(status)} — valid values: ${LEDGER_STATUSES.join(', ')}. ${LEDGER_MIGRATE_REMEDY}`;
+  }
+  return null;
+};
+
+const asRecord = (value: unknown): Record<string, unknown> | undefined =>
+  typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
+
+// The fields a forge-sync link of an entry's own PR writes: the PR number, the phase, and `pr_facts` (the facts forge-sync derives from that PR).
+const ADVANCE_KEYS = ['pr', 'phase', 'pr_facts'];
+
+/** A pure forge-sync advance: an in-flight entry moving implement to review with its own `pr` (and the `pr_facts` derived from it) as the only fields gained. Any other changed field makes it a bound transition. */
+const isForgeSyncAdvance = (cur: Record<string, unknown>, prev: Record<string, unknown>): boolean => {
+  const gainsPr = (prev.pr === undefined || prev.pr === null) && typeof cur.pr === 'number';
+  if (!gainsPr || prev.phase !== 'implement' || cur.phase !== 'review') return false;
+  const rest = (e: Record<string, unknown>) => Object.fromEntries(Object.entries(e).filter(([k]) => !ADVANCE_KEYS.includes(k)));
+  return isDeepStrictEqual(rest(cur), rest(prev));
+};
+
+/** The first queue entry whose candidate transition needs the wave receipt and is not authorized by it, as a refusal reason.
+ *  Bound: a `dispatch` stamp gained or changed, an entry turning `in-flight`, a phase change while in-flight. Never bound: a
+ *  stamp cleared, an entry leaving in-flight, an unchanged entry, a live value outside the enums (legacy), and a pure
+ *  forge-sync advance (`isForgeSyncAdvance`). The caller skips the whole check on a first write (no live file). The receipt is
+ *  `wave-receipt.json` in `receiptDir`; it is judged for integrity and membership, never freshness (`wave-plan.ts check` owns that). */
+const receiptBindingError = (candidate: unknown, live: unknown, receiptDir: string): string | null => {
+  const entries = asRecord(candidate);
+  if (!entries) return null;
+  const liveEntries = asRecord(live) ?? {};
+  const receiptPath = path.join(receiptDir, RECEIPT_FILE);
+  const remedy = `run scripts/wave-plan.ts check --proposal for it (receipt ${receiptPath})`;
+  let loaded: ReturnType<typeof readReceiptFile> | undefined;
+  const load = () => (loaded ??= readReceiptFile(receiptPath));
+  const states = (QUEUE_STATUSES as readonly string[]);
+  const phases = (QUEUE_PHASES as readonly string[]);
+
+  for (const [num, raw] of Object.entries(entries)) {
+    const cur = asRecord(raw);
+    if (!cur) continue;
+    const prev = asRecord(liveEntries[num]);
+    const refuse = (transition: string, why: string) => `queue entry #${num} ${transition} without the wave receipt: ${why}; ${remedy}`;
+    const holds = (role?: string, step?: string): string | null => {
+      const r = load();
+      if (!r.ok) return r.reason;
+      const keys = unitKeys(receiptDir, num, r.receipt);
+      return receiptHolds(r.receipt, keys, role, step) ? null : `the receipt holds no unit ${keys[0]}${role ? ` for role ${role} step ${step}` : ''}`;
+    };
+
+    const stamp = asRecord(cur.dispatch);
+    if (stamp && !isDeepStrictEqual(cur.dispatch, prev?.dispatch)) {
+      const r = load();
+      const why = !r.ok
+        ? r.reason
+        : stamp.receipt_id !== r.receipt.receipt_id
+          ? `dispatch stamp receipt_id ${JSON.stringify(stamp.receipt_id)} is not the receipt's ${r.receipt.receipt_id}`
+          : holds(String(stamp.role), String(stamp.step));
+      if (why) return refuse('gains a dispatch stamp', why);
+    }
+
+    if (cur.status !== 'in-flight') continue;
+    const prevStatus = prev?.status;
+    if (prev === undefined || (typeof prevStatus === 'string' && states.includes(prevStatus) && prevStatus !== 'in-flight')) {
+      const why = holds();
+      if (why) return refuse('turns in-flight', why);
+    } else if (prevStatus === 'in-flight' && typeof prev?.phase === 'string' && phases.includes(prev.phase) && cur.phase !== prev.phase && !asRecord(prev.dispatch) && !isForgeSyncAdvance(cur, prev)) {
+      const why = holds();
+      if (why) return refuse(`changes phase ${prev.phase} to ${String(cur.phase)} while in-flight`, why);
+    }
   }
   return null;
 };
@@ -201,6 +269,16 @@ export const validateStateWrite = ({
     const liveRows = (liveParsed as Record<string, unknown> | null)?.[entityKey];
     const statusError = ledgerEnumError((parsed as Record<string, unknown>)[entityKey], liveRows);
     if (statusError) return { ok: false, reason: statusError };
+  }
+
+  // A first write has no live state to advance and no live file whose directory holds a receipt.
+  if (entityKey === QUEUE_ENTITY_KEY && liveExists) {
+    const bindingError = receiptBindingError(
+      (parsed as Record<string, unknown>)[entityKey],
+      (liveParsed as Record<string, unknown> | null)?.[entityKey],
+      path.dirname(livePath as string),
+    );
+    if (bindingError) return { ok: false, reason: bindingError };
   }
 
   if (!liveExists) return { ok: true };

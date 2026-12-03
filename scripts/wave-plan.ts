@@ -74,14 +74,22 @@ function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, noQueue
 
   const dirOf = new Map<string, string>();
   const configs: Config[] = [];
+  const baseOf = (dir: string, config: Config): string => config.repo ?? path.basename(path.dirname(dir));
+  const baseCount = new Map<string, number>();
+  for (const dir of dirs) {
+    const configPath = path.join(dir, 'config.json');
+    const base = baseOf(dir, (fs.existsSync(configPath) ? readJsonFile(configPath, configPath) : {}) as Config);
+    baseCount.set(base, (baseCount.get(base) ?? 0) + 1);
+  }
   const campaigns: WaveInput['campaigns'] = dirs.map((dir) => {
     const queuePath = path.join(dir, 'queue.json');
     if (!fs.existsSync(queuePath)) fail(noQueueCode, `wave-plan: no queue at ${queuePath}`);
     const configPath = path.join(dir, 'config.json');
     const config = (fs.existsSync(configPath) ? readJsonFile(configPath, configPath) : {}) as Config;
     const queue = readJsonFile(queuePath, queuePath) as QueueJson;
-    const base = config.repo ?? path.basename(path.dirname(dir));
-    const repo = dirOf.has(base) ? `${base}@${dir}` : base;
+    const base = baseOf(dir, config);
+    // Every dir of a shared repo name is qualified, so a bare `repo#N` unit key is never ambiguous between two dirs.
+    const repo = (baseCount.get(base) ?? 0) > 1 ? `${base}@${dir}` : base;
     dirOf.set(repo, dir);
     configs.push(config);
     return { repo, issues: queue.issues ?? {}, userQueueOrder: queue.user_queue_order ?? [], hotFiles: config.wave_scheduling?.hot_files_max_one_per_wave ?? [] };
