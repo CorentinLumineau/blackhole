@@ -8,6 +8,7 @@ import { runForgeSync, summaryLine, type ForgeSyncOutcome } from './forge-sync.t
 import type { SyncResult } from './lib/forge-sync.ts';
 import { fakeForge, prRow } from './lib/campaign-status/forge-fake.ts';
 import type { ForgeIssue } from './lib/forge-adapter/types.ts';
+import type { PrLanding } from './lib/forge-adapter/pr-landing.ts';
 import type { DetectedPeer, DetectResult } from './lib/peer-campaigns.ts';
 import { run as peerCampaigns } from './peer-campaigns.ts';
 
@@ -94,7 +95,7 @@ describe('forge-sync from a fresh checkout (only config.json)', () => {
 
   test('the summary line names the scope and the changes', async () => {
     const r = synced(await runForgeSync(campaign(), { adapter: forge(), now: NOW, dryRun: true }));
-    expect(summaryLine(r, { milestone: 'v1' })).toBe('Forge sync (scope: milestone v1): 2 in queue, +2 new (#1, #2), 0 closed, 1 PR linked (#1)');
+    expect(summaryLine(r, { milestone: 'v1' })).toBe('Forge sync (scope: milestone v1): 2 in queue, +2 new (#1, #2), 0 closed, 1 PR linked (#1), 0 landed, 0 released');
   });
 
   test('writes go through the state write guard: the live queue is snapshotted into archive/', async () => {
@@ -294,5 +295,57 @@ describe('forge-sync usage', () => {
     const out = Bun.spawnSync(['bun', 'run', path.join(import.meta.dir, 'forge-sync.ts'), '--bogus'], { cwd: os.tmpdir() });
     expect(out.exitCode).toBe(2);
     expect(out.stderr.toString()).toContain('Usage: bun run scripts/forge-sync.ts [--campaign-dir <dir>]');
+  });
+});
+
+describe('forge-sync of a linked PR that landed outside the prList window', () => {
+  const MERGED: PrLanding = { state: 'merged', mergedAt: '2026-11-17T10:00:00Z', mergeCommitSha: null };
+  const seed = () =>
+    fs.writeFileSync(path.join(campaign(), 'queue.json'), JSON.stringify({ issues: { '42': { title: 'Issue 42', status: 'ready', phase: 'review', pr: 5825, notes: null } } }));
+  const forge = () => fakeForge({ issues: [issue(42)], prs: { all: [] } });
+  const parked = (): Array<Record<string, unknown>> => (read('pending-decisions.json').decisions as Array<Record<string, unknown>>);
+  const entry = () => (read('queue.json').issues as Record<string, Record<string, unknown>>)['42']!;
+
+  test('a merged landing blocks the entry and parks one owner decision, once', async () => {
+    seed();
+    const r = synced(await runForgeSync(campaign(), { adapter: forge(), now: NOW, readLanding: () => MERGED }));
+    expect(r.landed).toEqual([{ issue: 42, pr: 5825 }]);
+    expect(entry()).toMatchObject({ status: 'blocked', pr: 5825, notes: 'linked-pr-landed #5825', pr_facts: { state: 'merged', read_at: NOW } });
+    expect(parked()).toHaveLength(1);
+    expect(parked()[0]).toMatchObject({ id: 'PD-1', blocks: [42], gate: 'linked-pr-landed' });
+    expect(String(parked()[0]!.question)).toContain('#42');
+    expect(String(parked()[0]!.question)).toContain('#5825');
+    expect((parked()[0]!.options as Array<{ label: string }>).map((o) => o.label)).toEqual(['Close the issue', 'Re-route the remainder']);
+    const again = synced(await runForgeSync(campaign(), { adapter: forge(), now: '2026-11-17T13:00:00.000Z', readLanding: () => MERGED }));
+    expect(again.landed).toEqual([]);
+    expect(parked()).toHaveLength(1);
+  });
+
+  test('an unreadable landing records unknown and parks nothing', async () => {
+    seed();
+    const r = synced(await runForgeSync(campaign(), { adapter: forge(), now: NOW, readLanding: () => null }));
+    expect(r.landed).toEqual([]);
+    expect(entry()).toMatchObject({ status: 'ready', pr: 5825, pr_facts: { state: 'unknown', verdict: null, mergeable: null } });
+    expect(fs.existsSync(path.join(campaign(), 'pending-decisions.json'))).toBe(false);
+  });
+
+  test('a landing read that throws is an unreadable PR, not a failed sync', async () => {
+    seed();
+    synced(await runForgeSync(campaign(), {
+      adapter: forge(),
+      now: NOW,
+      readLanding: () => {
+        throw new Error('rest down');
+      },
+    }));
+    expect(entry()).toMatchObject({ status: 'ready', pr_facts: { state: 'unknown' } });
+  });
+
+  test('a dry run reports the landing and parks nothing', async () => {
+    seed();
+    const r = synced(await runForgeSync(campaign(), { adapter: forge(), now: NOW, dryRun: true, readLanding: () => MERGED }));
+    expect(r.landed).toEqual([{ issue: 42, pr: 5825 }]);
+    expect(fs.existsSync(path.join(campaign(), 'pending-decisions.json'))).toBe(false);
+    expect(entry()).toMatchObject({ status: 'ready' });
   });
 });

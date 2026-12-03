@@ -1,7 +1,7 @@
 import { checkpointSection, hasCheckpointSection } from './dashboard.ts';
 import { writeGovernanceActive } from '../merge-gate/review-artifact.ts';
 import { formatScopeLabel } from './scope-label.ts';
-import type { BlockedClass, BoardItem, ConfigSummaryInput, QueueDrift, StageCounts, StatusReport, Tone } from './types.ts';
+import type { BlockedClass, BoardItem, ConfigSummaryInput, StageCounts, StatusReport, Tone } from './types.ts';
 
 // The header of the status page: the headline, what blocks the run, the quick links and the config
 // the run works under. The orchestrator writes the headline and the blockers into the checkpoint
@@ -39,32 +39,20 @@ export function buildHeadline(body: string | undefined, counts: StageCounts, top
 
 const BLOCKER_CARDS = 3;
 const BLOCKER_CLASSES = 3;
-const DRIFT_LISTED = 5;
-
-/** One warning line when queue entries disagree with the forge: the page shows them as the forge has them. */
-function driftBlockers(drift: QueueDrift[]): StatusReport['blockers'] {
-  if (drift.length === 0) return [];
-  const one = drift.length === 1;
-  const listed = drift.slice(0, DRIFT_LISTED).map((d) => `#${d.pr}`).join(', ');
-  const rest = drift.length > DRIFT_LISTED ? ` and ${drift.length - DRIFT_LISTED} more` : '';
-  const text = `${plural(drift.length, 'queue entry says', 'queue entries say')} less than the forge: ${listed}${rest} ${one ? 'is' : 'are'} merged there. Sync the queue to update ${one ? 'it' : 'them'}`;
-  return [{ text, tone: 'warn', source: 'generated' }];
-}
 
 /**
  * The checkpoint's `## Blocking the run` lines (an empty marker such as `none` means nothing blocks);
  * without the section: the failing or conflicting PRs, the largest blocked reason classes, and a line
- * when the forge was not read. A line for queue entries the forge contradicts follows either way.
+ * when the forge was not read.
  */
 export function buildBlockers(
   body: string | undefined,
   board: BoardItem[],
   classes: BlockedClass[],
   forgeChecked: boolean,
-  drift: QueueDrift[],
 ): StatusReport['blockers'] {
   const written = sectionLines(body, 'Blocking the run');
-  if (written) return [...written.map((text) => ({ text, tone: '' as Tone, source: 'checkpoint' as const })), ...driftBlockers(drift)];
+  if (written) return written.map((text) => ({ text, tone: '' as Tone, source: 'checkpoint' as const }));
   const out: StatusReport['blockers'] = [];
   const bad = board.filter((c) => c.tone === 'bad' && c.stage !== 'done');
   for (const c of bad.slice(0, BLOCKER_CARDS)) out.push({ text: `#${c.ref} ${c.status}`, tone: 'bad', source: 'generated' });
@@ -74,7 +62,7 @@ export function buildBlockers(
     out.push({ text: `${c.label}: ${plural(c.count, 'item', 'items')}`, tone: '', source: 'generated' });
   }
   if (!forgeChecked) out.push({ text: 'Forge not checked: review verdicts, CI and conflicts are not shown', tone: 'warn', source: 'generated' });
-  return [...out, ...driftBlockers(drift)];
+  return out;
 }
 
 const isHttp = (u: unknown): u is string => typeof u === 'string' && /^https?:\/\/\S+$/i.test(u);

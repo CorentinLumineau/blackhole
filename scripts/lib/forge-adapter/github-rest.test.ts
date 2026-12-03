@@ -1,0 +1,55 @@
+import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import * as childProcess from 'child_process';
+import { listCheckRunsSnapshot, listLabelEvents, listWorkflowRunsForSha, viewCommitDate } from './github-rest.ts';
+
+// Same `gh api` mock as github.test.ts: answers by endpoint, records each one.
+
+describe('readiness readers (REST)', () => {
+  let spy: ReturnType<typeof spyOn<typeof childProcess, 'spawnSync'>>;
+  const endpoints: string[] = [];
+  afterEach(() => {
+    spy?.mockRestore();
+    endpoints.length = 0;
+  });
+  const mockApi = (reply: (endpoint: string) => unknown): void => {
+    spy = spyOn(childProcess, 'spawnSync').mockImplementation((_cmd, args) => {
+      const endpoint = (args as string[])[3];
+      endpoints.push(endpoint);
+      return { status: 0, stdout: JSON.stringify(reply(endpoint)), stderr: '' } as never;
+    });
+  };
+
+  test('listCheckRunsSnapshot returns every row with its count', () => {
+    mockApi(() => ({ total_count: 2, check_runs: [{ name: 'a', status: 'completed', conclusion: 'success' }, { name: 'b', status: 'queued', conclusion: null }] }));
+    const snap = listCheckRunsSnapshot('o/r', 'abc');
+    expect(snap.check_runs.map((c) => c.name)).toEqual(['a', 'b']);
+    expect(snap.check_runs_total_count).toBe(2);
+    expect(endpoints).toEqual(['repos/o/r/commits/abc/check-runs?per_page=100&page=1']);
+  });
+
+  test('listWorkflowRunsForSha keeps name, status and conclusion of the head runs', () => {
+    mockApi(() => ({ workflow_runs: [{ name: 'pr-fast-gate', status: 'completed', conclusion: 'failure', id: 9 }] }));
+    expect(listWorkflowRunsForSha('o/r', 'abc')).toEqual([{ name: 'pr-fast-gate', status: 'completed', conclusion: 'failure' }]);
+    expect(endpoints).toEqual(['repos/o/r/actions/runs?head_sha=abc&per_page=100']);
+    mockApi(() => ({}));
+    expect(() => listWorkflowRunsForSha('o/r', 'abc')).toThrow('no workflow_runs array');
+  });
+
+  test('listLabelEvents keeps only labeled events with their label and time', () => {
+    mockApi(() => [
+      { event: 'labeled', label: { name: 'owner-approved' }, created_at: '2026-12-01T09:00:00Z' },
+      { event: 'unlabeled', label: { name: 'owner-approved' }, created_at: '2026-12-01T09:30:00Z' },
+      { event: 'committed', created_at: '2026-12-01T09:45:00Z' },
+    ]);
+    expect(listLabelEvents('o/r', 7)).toEqual([{ label: 'owner-approved', created_at: '2026-12-01T09:00:00Z' }]);
+    expect(endpoints[0]).toBe('repos/o/r/issues/7/events?per_page=100&page=1');
+  });
+
+  test('viewCommitDate reads the committer date and refuses a commit without one', () => {
+    mockApi(() => ({ commit: { committer: { date: '2026-12-01T10:00:00Z' } } }));
+    expect(viewCommitDate('o/r', 'abc')).toBe('2026-12-01T10:00:00Z');
+    expect(endpoints).toEqual(['repos/o/r/commits/abc']);
+    mockApi(() => ({ commit: {} }));
+    expect(() => viewCommitDate('o/r', 'abc')).toThrow('no committer date');
+  });
+});

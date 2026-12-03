@@ -325,7 +325,7 @@ function untrackedPrs(issues: Record<string, QueueIssue>, forge: ForgeCounts): S
 /** Builds the `bun run status --json` report from already-loaded state. Pure: no I/O. */
 export function buildStatusReport(input: StatusReportInput): StatusReport {
   const { config, queue, ledger, checkpoint, checkpointBody, forge } = input;
-  // The queue as the forge has it: an entry whose PR the forge merged reads as merged (and is listed as drift).
+  // The forge sync writes merged and landed PRs into the queue; the merged list only adds the PRs no entry names.
   const reconciled = reconcileMerged(queue.issues ?? {}, input.mergedPrs ?? null, queue.campaign_started_at ?? null, readScope(config));
   const issues = reconciled.issues;
   const findings = ledger.findings ?? [];
@@ -358,7 +358,6 @@ export function buildStatusReport(input: StatusReportInput): StatusReport {
     mergeConflicts: new Set(blockedClasses.filter((c) => c.class === 'merge_conflict').flatMap((c) => c.issues.map((i) => i.issue))),
     untrackedPrs: untracked,
     mergedPrs: reconciled.mergedOnly,
-    drift: reconciled.drift,
     scope: scopeEntries,
     signals: forgeChecked ? (input.prSignals ?? null) : null,
     streams: config.status_page?.streams,
@@ -433,7 +432,7 @@ export function buildStatusReport(input: StatusReportInput): StatusReport {
     scope_record: { recorded: scopeEntries.length > 0, entries: scopeEntries },
     decisions: newestFirst(input.decisions ?? []),
     headline: buildHeadline(checkpointBody, boardCounts, topBlocked && topBlocked.count > 0 ? topBlocked : null),
-    blockers: buildBlockers(checkpointBody, board, elseRows, forgeChecked, reconciled.drift),
+    blockers: buildBlockers(checkpointBody, board, elseRows, forgeChecked),
     forge_checked: forgeChecked,
     board,
     stage_counts: boardCounts,
@@ -441,7 +440,6 @@ export function buildStatusReport(input: StatusReportInput): StatusReport {
     streams: buildStreams(board),
     links: buildLinks(repoWebUrl(forgeKind, forgeHost, config.repo ?? ''), forgeKind, config.status_page),
     config_rows: buildConfigRows(config, input.pluginVersion ?? null),
-    drift: reconciled.drift,
     budget: input.budget ?? NOT_PROBED,
     run: buildRunPanel({
       config: config as Record<string, unknown>,

@@ -1,7 +1,7 @@
 name: Setup Bun
 description: >-
   Provide the pinned Bun version: installs that version and caches the global install cache on
-  GitHub-hosted runners.
+  GitHub-hosted runners and the Mac mini pool (ephemeral macOS ARM64 runners).
 
 inputs:
   bun-version:

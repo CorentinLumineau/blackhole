@@ -5,7 +5,6 @@ import type {
   BoardStage,
   MergedPr,
   PrSignal,
-  QueueDrift,
   QueueIssue,
   ReadyToMergeItem,
   ScopeEntry,
@@ -36,8 +35,6 @@ export type BoardInput = {
   untrackedPrs: Array<{ pr: number; title: string }> | null;
   /** Merged campaign PRs no queue entry names; each is a done card. */
   mergedPrs?: MergedPr[];
-  /** Entries the forge contradicted (`reconcileMerged`); their card says what the queue said. */
-  drift?: QueueDrift[];
   scope: ScopeEntry[];
   /** Per-PR forge signals; null when the forge was not read this render. */
   signals: Record<number, PrSignal> | null;
@@ -117,8 +114,7 @@ export function prPlacement(
 
 function issuePlacement(num: number, issue: QueueIssue, input: BoardInput, ready: Map<number, ReadyToMergeItem>, owner: Map<number, string>): Placement {
   if (issue.status === 'merged' || issue.status === 'closed') {
-    const drifted = input.drift?.find((d) => d.issue === num);
-    return { stage: 'done', status: drifted ? clip(`merged on the forge; queue said ${drifted.queue}`, STATUS_MAX) : '', tone: 'ok' };
+    return { stage: 'done', status: '', tone: 'ok' };
   }
   const scoped = scopeEntryFor(input.scope, num) ?? scopeEntryFor(input.scope, issue.pr ?? null);
   if (scoped && scoped.kind !== 'in') {

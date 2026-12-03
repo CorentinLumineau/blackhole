@@ -289,6 +289,40 @@ export const listChecks = (repo: string, sha: string): ForgeCheck[] => {
   return [...runs.map((row) => mapRestCheckRun(row, suites)), ...statuses.map(mapRestStatus)];
 };
 
+/** Every `check_runs[]` row of a head, with the count they were checked against; a read short of its total throws. */
+export const listCheckRunsSnapshot = (repo: string, sha: string): { check_runs: RestCheckRun[]; check_runs_total_count: number } => {
+  const check_runs = listCommitPages<RestCheckRun>(`check runs of ${sha}`, `repos/${repo}/commits/${sha}/check-runs`, 'check_runs', integerTotal);
+  return { check_runs, check_runs_total_count: check_runs.length };
+};
+
+/** One workflow run of `GET repos/{repo}/actions/runs?head_sha=`: the fallback when the check-runs read is forbidden. */
+export type RestWorkflowRunRow = { name: string; status: string; conclusion: string | null };
+
+/** The first page (100) of a head's workflow runs, newest first. */
+export const listWorkflowRunsForSha = (repo: string, sha: string): RestWorkflowRunRow[] => {
+  const body = runGhApiRestJson<{ workflow_runs?: RestWorkflowRunRow[] } | null>('GET', `repos/${repo}/actions/runs?${query({ head_sha: sha, per_page: PAGE_SIZE })}`);
+  if (!Array.isArray(body?.workflow_runs)) throw new Error(`workflow runs of ${sha}: body has no workflow_runs array`);
+  return body.workflow_runs.map((r) => ({ name: r.name, status: r.status, conclusion: r.conclusion ?? null }));
+};
+
+export type LabelEvent = { label: string; created_at: string };
+
+/** Every `labeled` event of an issue or PR (up to 1000), oldest first. */
+export const listLabelEvents = (repo: string, number: number): LabelEvent[] =>
+  listPaged<{ event: string; label?: { name: string } | null; created_at: string }, LabelEvent>(
+    `repos/${repo}/issues/${number}/events`,
+    {},
+    1000,
+    (row) => (row.event === 'labeled' && row.label ? { label: row.label.name, created_at: row.created_at } : null),
+  );
+
+/** The committer date (ISO) of a commit. */
+export const viewCommitDate = (repo: string, sha: string): string => {
+  const date = runGhApiRestJson<{ commit?: { committer?: { date?: string } } } | null>('GET', `repos/${repo}/commits/${sha}`)?.commit?.committer?.date;
+  if (typeof date !== 'string') throw new Error(`commit ${sha} carries no committer date`);
+  return date;
+};
+
 /** Removing a label the issue does not carry is not an error, matching `gh issue edit`. */
 export const removeLabel = (repo: string, number: number, label: string): void => {
   const result = runGhApi('DELETE', `repos/${repo}/issues/${number}/labels/${encodeURIComponent(label)}`);

@@ -405,6 +405,23 @@ describe('usageSourceFor antigravity host', () => {
     });
   });
 
+  test('read and report at one now probe agy once; a different now probes again', () => {
+    withTempDir('usage-source-agy', (dir) => {
+      let probes = 0;
+      const agyRunner = () => {
+        probes++;
+        return { ok: true, code: 0, stdout: JSON.stringify(payload), stderr: '' };
+      };
+      const source = usageSourceFor('antigravity', cfg(writeCache(dir, both)), { historyPath: null, agyRunner });
+      const reading = source.read(NOW);
+      const report = source.report(NOW);
+      expect(probes).toBe(1);
+      expect(reading.limits?.seven_day?.used_percentage).toBe(report.windows.find((w) => w.name === 'seven_day')?.used_pct);
+      source.report(NOW + 1);
+      expect(probes).toBe(2);
+    });
+  });
+
   test('never falls through to a present Claude rate-limit cache', () => {
     withTempDir('usage-source-agy', (dir) => {
       const config = cfg(writeCache(dir, { five_hour: { used_percentage: 99, resets_at: NOW + 2 * HOUR }, seven_day: { used_percentage: 99, resets_at: NOW + 90 * HOUR } }));

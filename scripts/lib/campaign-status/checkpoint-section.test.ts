@@ -51,7 +51,7 @@ describe('the page header reads line-anchored sections only', () => {
   });
 
   test('a note that mentions ## Blocking the run does not become the blockers', () => {
-    const out = buildBlockers(checkpoint, [], [], true, []);
+    const out = buildBlockers(checkpoint, [], [], true);
     expect(out.every((b) => b.source === 'generated')).toBe(true);
     expect(out.map((b) => b.text).join('\n')).not.toContain('rewritten');
   });
