@@ -181,7 +181,7 @@ describe('cutRelease early cut (1324)', () => {
   });
 
   test('[skip release] HEAD does not early cut', async () => {
-    const deps = mockDeps({ ...bumped, headSubject: 'chore(release): prepare v0.30.2 [skip release]' });
+    const deps = mockDeps({ ...bumped, headSubject: 'chore(release): prepare v0.30.2 [skip release]', remoteTags: new Set(['v0.30.2']) });
     await cutRelease(cutArgs, deps);
     expect(deps.bits.tagged).toEqual([]);
   });
@@ -328,6 +328,7 @@ describe('cutRelease gates', () => {
     const deps = mockDeps({
       prs: nPrs(CADENCE_THRESHOLD - 1),
       headSubject: 'chore(release): prepare v0.30.1 [skip release]',
+      remoteTags: new Set(['v0.30.1']),
     });
     await cutRelease({ ...cutArgs, force: true }, deps);
     expect(deps.bits.tagged).toEqual([]);

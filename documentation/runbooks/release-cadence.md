@@ -4,7 +4,7 @@ summary: "Day-2 operations for the every-10-merged-PR release cadence: owner kil
 status: current
 review_trigger: "on release workflow, release-cadence, or release script change"
 created: 2026-11-18
-last_updated: 2026-11-30
+last_updated: 2026-12-02
 ---
 
 # Release cadence
@@ -153,8 +153,15 @@ A persistently-failing cut files or comments on a `blackhole/backlog` issue titl
 `release-cadence cut is failing on main`. The next successful cut closes it.
 
 A cut that starts after `main` moved past the SHA it was created on skips with a notice
-(exit 0). A Verify run that is not green, or not an ancestor of the tip, skips without tagging (exit 0). Push failure after a
-local tag deletes that local tag before exiting 1.
+(exit 0). A Verify run that is not green, or not an ancestor of the tip, skips without tagging (exit 0). `pushRelease` pushes `main` and the tag atomically
+(`git push --atomic origin main <tag>`), retrying a rejected push twice (2 s apart) before it fails, so a
+rejected tag push cannot leave an untagged prepare commit on `main`. After the retries are spent the local
+tag is deleted and the run exits 1.
+An orphan release commit (HEAD is `chore(release): prepare <tag> [skip release]` and the tag exists neither
+locally nor on origin) is resumed before the `[skip release]` gate: `cutRelease` validates, tags and pushes
+it even when fewer than the threshold of PRs are pending. When an untagged prepare commit (`chore(release): prepare <tag> [skip release]`) is already on
+`main` with matching release notes and `package.json`, `cutRelease` resumes by validating, tagging, and
+pushing without re-preparing or re-committing.
 
 Follow-up issues must include `Pareto: gain=G effort=E priority=N` (Priority = Gain × (11 − Effort)).
 

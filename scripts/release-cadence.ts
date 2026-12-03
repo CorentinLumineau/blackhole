@@ -29,6 +29,8 @@ import {
   evaluateCadenceGate,
   filterPrsSince,
   headHasSkipRelease,
+  orphanReleaseTag,
+  releasePrepareSubject,
   redactSecret,
   selectBatch,
   shouldRecheckAfterLock,
@@ -88,7 +90,7 @@ export type ReleaseCadenceDeps = {
   notesExist: (tag: string) => boolean;
   bumpVersionAndBuild: (version: string) => void;
   validateRelease: (tag: string) => void;
-  tagRelease: (tag: string) => void;
+  tagRelease: (tag: string, rev?: string) => void;
   pushRelease: (tag: string) => void;
   tryAiNotes: (tag: string, prs: MergedPr[]) => { notes: string | null; attempt: AiNotesAttempt };
   configureGitIdentity: () => void;
@@ -185,7 +187,7 @@ function defaultTagDateIso(git: (cmd: string) => string, tag: string): string | 
 
 function defaultTagExists(git: (cmd: string) => string, tag: string): boolean {
   try {
-    git(`git rev-parse refs/tags/${tag}`);
+    git(`git rev-parse --verify --quiet refs/tags/${tag}`);
     return true;
   } catch {
     return false;
@@ -385,7 +387,7 @@ export function createDefaultReleaseCadenceDeps(repoRoot = root): ReleaseCadence
     notesExist: (tag) => fs.existsSync(notesPath(repoRoot, tag)),
     bumpVersionAndBuild: (version) => bumpPackageVersionAndBuild(repoRoot, version),
     validateRelease: (tag) => validateRelease(repoRoot, tag, { allowDirty: true, deps: releaseDeps }),
-    tagRelease: (tag) => tagRelease(repoRoot, tag, releaseDeps),
+    tagRelease: (tag, rev) => tagRelease(repoRoot, tag, releaseDeps, rev),
     pushRelease: (tag) => pushRelease(repoRoot, tag, releaseDeps),
     tryAiNotes: (tag, prs) =>
       tryAiNotesFromSpawn({
@@ -485,6 +487,31 @@ function notesForBatch(
   return { notes: deterministic, source: 'deterministic' };
 }
 
+function resolveTargetRelease(anchor: CadenceAnchor) {
+  const batch = selectBatch(anchor.prs, CADENCE_THRESHOLD);
+  const classified = classifyBatch(batch, anchor.baseVersion);
+  const version = anchor.earlyCutVersion
+    ? higherCutVersion(anchor.earlyCutVersion, classified.nextVersion)
+    : classified.nextVersion;
+  return { batch, classified, version, tag: `v${version}` };
+}
+
+/** True when a prior cadence run already committed notes and bumped package.json on main without pushing the tag. */
+export function isAlreadyPreparedCadenceRelease(
+  tag: string,
+  version: string,
+  latestTag: string | null,
+  deps: ReleaseCadenceDeps,
+): boolean {
+  return (
+    !deps.tagExists(tag) &&
+    !deps.remoteTagExists(tag) &&
+    deps.notesExist(tag) &&
+    deps.readPkgVersion() === version &&
+    deps.pendingCommits(latestTag).some((c) => c.subject === releasePrepareSubject(tag))
+  );
+}
+
 export async function prepareCadenceRelease(
   args: CliArgs,
   deps: ReleaseCadenceDeps,
@@ -512,12 +539,7 @@ export async function prepareCadenceRelease(
     process.exit(1);
   }
 
-  const batch = selectBatch(anchor.prs, CADENCE_THRESHOLD);
-  const classified = classifyBatch(batch, anchor.baseVersion);
-  const version = anchor.earlyCutVersion
-    ? higherCutVersion(anchor.earlyCutVersion, classified.nextVersion)
-    : classified.nextVersion;
-  const tag = `v${version}`;
+  const { batch, classified, version, tag } = resolveTargetRelease(anchor);
   if (anchor.earlyCutVersion) {
     deps.log(`early cut: package.json at ${anchor.earlyCutVersion}, tagging ${version} (latest tag ${anchor.latestTag})`);
   }
@@ -540,6 +562,32 @@ export async function prepareCadenceRelease(
   return tag;
 }
 
+function tagAndPush(tag: string, deps: ReleaseCadenceDeps, rev?: string): void {
+  deps.validateRelease(tag);
+
+  try {
+    deps.tagRelease(tag, rev);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    deps.error(`Failed to create tag ${tag}: ${message}`);
+    process.exit(1);
+  }
+
+  try {
+    deps.pushRelease(tag);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    deps.error(`git push failed for tag ${tag}: ${message}`);
+    try {
+      deps.git(`git tag -d ${tag}`);
+      deps.error(`Deleted local tag ${tag} — no manual cleanup needed.`);
+    } catch {
+      // Tag may already be gone.
+    }
+    process.exit(1);
+  }
+}
+
 export async function cutRelease(args: CliArgs, deps: ReleaseCadenceDeps): Promise<void> {
   if (!cadenceEnvAllowsCut(deps.env)) {
     deps.log("RELEASE_CADENCE_ENABLED is 'false' (kill switch) — skipping cadence cut.");
@@ -548,7 +596,17 @@ export async function cutRelease(args: CliArgs, deps: ReleaseCadenceDeps): Promi
 
   deps.configureGitIdentity();
 
-  const skipReleaseOnHead = headHasSkipRelease(safeHeadSubject(deps));
+  const headSubject = safeHeadSubject(deps);
+  const orphan = orphanReleaseTag(headSubject);
+  if (orphan && !deps.tagExists(orphan) && !deps.remoteTagExists(orphan)) {
+    deps.log(`Resuming orphaned release ${orphan}: release commit at HEAD has no tag.`);
+    tagAndPush(orphan, deps);
+    deps.log('');
+    deps.log(`✓ Release ${orphan} cut — existing release.yml will publish the GitHub Release`);
+    return;
+  }
+
+  const skipReleaseOnHead = headHasSkipRelease(headSubject);
   const first = await resolveAnchor(deps);
   const firstDecision = evaluateCadenceGate({
     skipReleaseOnHead,
@@ -597,41 +655,30 @@ export async function cutRelease(args: CliArgs, deps: ReleaseCadenceDeps): Promi
     return;
   }
 
-  const tag = await prepareCadenceRelease(args, deps, { skipThresholdCheck: true });
-  if (!tag) return;
+  const target = second.prs.length > 0 ? resolveTargetRelease(second) : null;
+  let tag: string | null;
+  let tagRev: string | undefined;
+  if (target && isAlreadyPreparedCadenceRelease(target.tag, target.version, second.latestTag, deps)) {
+    tag = target.tag;
+    tagRev = deps.pendingCommits(second.latestTag).find((c) => c.subject === releasePrepareSubject(target.tag))?.sha;
+    deps.log(
+      `Resuming already-prepared release ${target.tag} (notes and package.json ${target.version} already on main) — skipping prepare and commit.`,
+    );
+  } else {
+    tag = await prepareCadenceRelease(args, deps, { skipThresholdCheck: true });
+    if (!tag) return;
 
-  try {
-    deps.git(`git add ${quotedGitPaths(releaseCommitPaths(tag))}`);
-    deps.git(`git commit -m "chore(release): prepare ${tag} [skip release]"`);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    deps.error(`Failed to commit release artifacts: ${message}`);
-    process.exit(1);
-  }
-
-  deps.validateRelease(tag);
-
-  try {
-    deps.tagRelease(tag);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    deps.error(`Failed to create tag ${tag}: ${message}`);
-    process.exit(1);
-  }
-
-  try {
-    deps.pushRelease(tag);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    deps.error(`git push failed for tag ${tag}: ${message}`);
     try {
-      deps.git(`git tag -d ${tag}`);
-      deps.error(`Deleted local tag ${tag} — no manual cleanup needed.`);
-    } catch {
-      // Tag may already be gone.
+      deps.git(`git add ${quotedGitPaths(releaseCommitPaths(tag))}`);
+      deps.git(`git commit -m "${releasePrepareSubject(tag)}"`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      deps.error(`Failed to commit release artifacts: ${message}`);
+      process.exit(1);
     }
-    process.exit(1);
   }
+
+  tagAndPush(tag, deps, tagRev);
 
   deps.log('');
   deps.log(`✓ Release ${tag} cut — existing release.yml will publish the GitHub Release`);

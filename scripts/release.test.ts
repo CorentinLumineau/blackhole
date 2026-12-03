@@ -93,7 +93,7 @@ function defaultExecGit(opts: {
 }): (cmd: string) => string {
   return (cmd: string) => {
     opts.calls?.push(cmd);
-    if (cmd === `git rev-parse refs/tags/${TAG}`) {
+    if (cmd === `git rev-parse --verify --quiet refs/tags/${TAG}`) {
       if (opts.localTag) return 'deadbeef';
       throw new Error('unknown ref');
     }
@@ -103,13 +103,13 @@ function defaultExecGit(opts: {
     if (cmd === 'git status --porcelain') {
       return opts.dirty ? ' M package.json' : '';
     }
-    if (cmd === 'git rev-parse --short HEAD') {
+    if (cmd.startsWith('git rev-parse --short ')) {
       return 'abc1234';
     }
     if (cmd.startsWith('git tag -a')) {
       return '';
     }
-    if (cmd.startsWith('git push origin')) {
+    if (cmd.startsWith('git push --atomic origin')) {
       return '';
     }
     throw new Error(`unexpected git command: ${cmd}`);
@@ -395,6 +395,15 @@ describe('tagRelease', () => {
       expect(logSpy).toHaveBeenCalledWith(expect.stringContaining(`Created annotated tag ${TAG}`));
     });
   });
+
+  test('tags the given revision instead of HEAD', () => {
+    const root = seedRepo({ pkgVersion: VERSION, notesContent: LONG_NOTES });
+    const calls: string[] = [];
+    withExitMocked(() => {
+      tagRelease(root, TAG, { execGit: defaultExecGit({ calls }) }, 'abc1234');
+      expect(calls.some((cmd) => cmd.startsWith(`git tag -a ${TAG}`) && cmd.endsWith(' abc1234'))).toBe(true);
+    });
+  });
 });
 
 describe('pushRelease', () => {
@@ -407,16 +416,53 @@ describe('pushRelease', () => {
     });
   });
 
-  test('pushes main and the tag to origin on the happy path', () => {
+  test('pushes main and the tag to origin atomically on the happy path', () => {
     const root = seedRepo({ pkgVersion: VERSION });
     const calls: string[] = [];
     withExitMocked((exitSpy, _errorSpy, _warnSpy, logSpy) => {
       pushRelease(root, TAG, { execGit: defaultExecGit({ localTag: true, calls }) });
       expect(exitSpy).not.toHaveBeenCalled();
-      expect(calls).toContain('git push origin main');
-      expect(calls).toContain(`git push origin ${TAG}`);
+      expect(calls).toContain(`git push --atomic origin main ${TAG}`);
+      expect(calls).not.toContain('git push origin main');
+      expect(calls).not.toContain(`git push origin ${TAG}`);
+      expect(calls.filter((cmd) => cmd.startsWith('git push'))).toHaveLength(1);
       expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('Pushed main'));
     });
+  });
+
+  function flakyPush(failures: number, calls: string[]): (cmd: string) => string {
+    const base = defaultExecGit({ localTag: true, calls });
+    let failed = 0;
+    return (cmd) => {
+      if (cmd.startsWith('git push --atomic origin') && failed < failures) {
+        failed++;
+        calls.push(cmd);
+        throw new Error('remote rejected');
+      }
+      return base(cmd);
+    };
+  }
+
+  test('retries once after a rejected push and succeeds', () => {
+    const root = seedRepo({ pkgVersion: VERSION });
+    const calls: string[] = [];
+    const sleeps: number[] = [];
+    withExitMocked(() => {
+      pushRelease(root, TAG, { execGit: flakyPush(1, calls), sleep: (ms) => sleeps.push(ms) });
+    });
+    expect(calls.filter((cmd) => cmd.startsWith('git push'))).toHaveLength(2);
+    expect(sleeps).toHaveLength(1);
+  });
+
+  test('rethrows after the third rejected push', () => {
+    const root = seedRepo({ pkgVersion: VERSION });
+    const calls: string[] = [];
+    withExitMocked(() => {
+      expect(() =>
+        pushRelease(root, TAG, { execGit: flakyPush(5, calls), sleep: () => undefined }),
+      ).toThrow('remote rejected');
+    });
+    expect(calls.filter((cmd) => cmd.startsWith('git push'))).toHaveLength(3);
   });
 });
 
