@@ -4,6 +4,7 @@ import { drainStep } from './pareto-order.ts';
 import { parseAcCount, prsOutsideWindow, syncQueue } from './forge-sync.ts';
 import type { QueueJson } from './campaign-status/types.ts';
 import { claimsOf, peerClaims } from './peer-campaigns.ts';
+import { readScope } from '../forge-scope.ts';
 
 const NOW = '2026-11-17T12:00:00.000Z';
 const issue = (number: number, extra: Partial<ForgeIssue> = {}): ForgeIssue => ({
@@ -603,5 +604,72 @@ describe('syncQueue — ac_count', () => {
     expect(ingested.queue.issues['2'].ac_count).toBe(0);
     const again = sync({ queue: ingested.queue, issues: [issue(1, { body: '- [x] a' })] });
     expect(again.queue.issues['1'].ac_count).toBe(1);
+  });
+});
+
+describe('syncQueue — audit issues bypass the scope filter', () => {
+  const auditTitle = (skill: string, mode: string, repo: string, n = 1) => `[audit] ${skill} ${mode} — ${repo} (run après ${n} PRs)`;
+  const audit = (n: number, extra: Partial<ForgeIssue> = {}, labels: string[] = ['audit', 'ready']) =>
+    issue(n, { title: auditTitle('x-analyze', 'full', 'blackhole', n), labels: labels.map((name) => ({ name })), ...extra });
+  const scope = readScope({ scope_labels: ['blackhole/backlog', 'size:m'] });
+
+  test('an audit issue is ingested with kind audit; a non-audit issue outside the scope is not and has no kind', () => {
+    const r = sync({ scope, issues: [audit(10), issue(11, { labels: [{ name: 'blackhole/backlog' }] }), issue(12, { labels: [{ name: 'blackhole/backlog' }, { name: 'size:m' }] })] });
+    expect(r.added).toEqual([10, 12]);
+    expect(r.queue.issues['10']).toMatchObject({ kind: 'audit', status: 'ready' });
+    expect('kind' in r.queue.issues['12']).toBe(false);
+  });
+
+  test('audit_scope_labels: [] turns the bypass off', () => {
+    const r = sync({ scope: readScope({ scope_labels: ['blackhole/backlog'], audit_scope_labels: [] }), issues: [audit(10)] });
+    expect(r.added).toEqual([]);
+  });
+
+  test('kind follows the labels on reconcile', () => {
+    const first = sync({ scope, issues: [audit(10)] }).queue;
+    const dropped = sync({ scope, queue: first, issues: [audit(10, {}, ['ready'])] });
+    expect('kind' in dropped.queue.issues['10']).toBe(false);
+    const regained = sync({ scope, queue: dropped.queue, issues: [audit(10)] });
+    expect(regained.queue.issues['10']).toMatchObject({ kind: 'audit' });
+  });
+
+  test('lane and agent claims hold an audit entry like any other', () => {
+    const r = sync({
+      scope,
+      lane: 'acct-a',
+      issues: [audit(10, {}, ['audit', 'in-progress:other']), audit(20, { title: auditTitle('x-review', 'full', 'blackhole') }, ['audit', 'in-progress:acct-a']), audit(30, { title: auditTitle('x-docs', 'full', 'blackhole') }, ['audit', 'agent:cursor'])],
+    });
+    expect(r.queue.issues['10']).toMatchObject({ status: 'blocked', notes: 'another lane: in-progress:other' });
+    expect(r.queue.issues['20']).toMatchObject({ status: 'ready' });
+    expect(r.queue.issues['30']).toMatchObject({ status: 'blocked' });
+  });
+
+  test('two open issues with the same audit key ingest only the lowest number', () => {
+    const r = sync({ scope, issues: [audit(11), audit(10)] });
+    expect(r.added).toEqual([10]);
+  });
+
+  test('a queued audit entry blocks a later duplicate', () => {
+    const first = sync({ scope, issues: [audit(10)] }).queue;
+    const r = sync({ scope, queue: first, issues: [audit(10), audit(11)] });
+    expect(r.added).toEqual([]);
+    expect(Object.keys(r.queue.issues)).toEqual(['10']);
+  });
+
+  test('a different repo or mode is a different audit', () => {
+    const r = sync({ scope, issues: [audit(10), audit(11, { title: auditTitle('x-analyze', 'full', 'mercure') }), audit(12, { title: auditTitle('x-analyze', 'coverage', 'blackhole') })] });
+    expect(r.added).toEqual([10, 11, 12]);
+  });
+
+  test('a closed duplicate does not block a new open one', () => {
+    const r = sync({ scope, issues: [audit(10, { state: 'CLOSED' }), audit(11)] });
+    expect(r.added).toEqual([11]);
+  });
+
+  test('a done queue entry does not block a new open duplicate', () => {
+    const queue = sync({ scope, issues: [audit(10)] }).queue;
+    queue.issues['10'] = { ...queue.issues['10'], status: 'merged', phase: 'done' };
+    const r = sync({ scope, queue, issues: [audit(10, { state: 'CLOSED' }), audit(11)] });
+    expect(r.added).toEqual([11]);
   });
 });

@@ -59,6 +59,8 @@ export type QueueIssue = {
   milestone?: string | null;
   /** Parent epic issue; a workstream source (`status_page.streams.from: epic`). */
   epic_parent?: number | null;
+  /** `audit` when the issue carries a label of `audit_scope_labels`; written by the forge sync, absent on every other entry. */
+  kind?: 'audit';
   route?: Route;
   /** Grouped dispatch (`wave_scheduling.pr_sizing`); absent until the grouping engine writes them. */
   group_id?: string;
