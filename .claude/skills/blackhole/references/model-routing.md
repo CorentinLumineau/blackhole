@@ -146,6 +146,22 @@ base context is ~155k tokens per subagent, one probe agent reading ~110k tokens 
 | cap removed, frontmatter `model: opus[1m]` | 302k | 0 |
 
 The tier ladder above still picks the spawn `model`; it does not size the window.
+### Unharnessed
+
+Runtime host, not a build target: it installs the skills.sh tree, so this ladder ships in every
+tree. Workers start through `scripts/unharnessed-worker.ts`, which passes `--model` and
+`--thinking` to `unharnessed -p` (`claude-code-native.md` § Unharnessed). `--model` takes any
+selector `unharnessed model` lists for a signed-in provider; omit it under
+`worker_model_policy: inherit` and the child uses the owner's default model. Without
+`--thinking` the worker runs at its agent frontmatter `effort`; pass the tier's level under
+`worker_effort_policy: cost-optimized`.
+
+| Tier | Model families (cheapest → most capable) | Default effort (harness-native) | Rationale |
+|------|------------------------------------------|----------------------------------|-----------|
+| `economy` | The provider's fast / small family (e.g. Haiku) | `--thinking low` | Classification and read-only scans |
+| `standard` | The provider's mid family (e.g. Sonnet) | `--thinking medium` | Planning, TDD, review |
+| `premium` | The provider's top family (e.g. Opus) | `--thinking high` | Security, design, XL |
+
 
 ## Orchestrator integration
 

@@ -12,7 +12,7 @@ import { resolveHost, restrictWindows, usageSourceFor, type UsageSource } from '
 import { usageHistoryPathFor } from './lib/usage-history.ts';
 
 // Usage: bun run scripts/usage-budget.ts --parallel-max <n> [--usage '<json>' | --cache <path>]
-//        [--host claude|cursor|antigravity|grokbot|generic] [--config <path>] [--now <epoch s>]
+//        [--host claude|cursor|antigravity|grokbot|unharnessed|generic] [--config <path>] [--now <epoch s>]
 // `--usage` is the normalized RateLimits JSON the agent builds from its harness usage call:
 //   {"five_hour":{"used_percentage":0-100,"resets_at":<epoch s>},"seven_day":{...}}  (either window optional)
 // Without it the host's usage source is read (usage-source.ts): the rate-limit cache on Claude,

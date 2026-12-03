@@ -6,7 +6,7 @@ import { HOST_CHOICES_LIST, HOST_CHOICES_PIPE, isConfiguredHost, type Host } fro
 import { resolveHost, usageSourceFor } from './lib/usage-source.ts';
 import { usageHistoryPathFor } from './lib/usage-history.ts';
 
-// Usage: bun run scripts/usage.ts [--usage <file>] [--cache <path>] [--host claude|cursor|antigravity|grokbot|generic]
+// Usage: bun run scripts/usage.ts [--usage <file>] [--cache <path>] [--host claude|cursor|antigravity|grokbot|unharnessed|generic]
 //        [--config <path>] [--now <epoch s>]
 // Prints one normalized usage reading as a single JSON line (usage-source.ts § UsageReport):
 // plan, windows[] (five_hour, seven_day, per-model weekly), extra_usage, source, provider,

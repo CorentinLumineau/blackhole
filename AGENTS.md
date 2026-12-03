@@ -20,6 +20,7 @@ same rules on this repo (label from branch prefix, fail a lane PR without `Close
 | `@blackhole status` | Sync forge, show queue dashboard, refresh the status page (`bun run "$BLACKHOLE_PLUGIN_ROOT"/scripts/campaign-status.ts --json` / `--html`, [status-page.md](.cursor/skills/blackhole/references/status-page.md)) |
 | `@coordinator run the campaign` | Multitask Mode entry (Cursor, Gemini) |
 | `/goal run blackhole until empty` | Native background loop (Claude Code, Codex CLI) |
+| `/skill:blackhole run` | Unharnessed entry (Pattern C, workers via `scripts/unharnessed-worker.ts`; `run until empty` creates the goal loop) |
 
 ## Skill namespace
 

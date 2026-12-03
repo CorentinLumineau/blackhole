@@ -88,6 +88,55 @@ scheduling.
 ## Per-harness mapping appendix
 
 
+### Unharnessed
+
+Unharnessed gives the agent one tool: a
+persistent Python REPL whose `bash()` function starts shell commands in the background and
+delivers a notification when one ends after its cell. It has no subagent, question or workflow
+tool. `run-context.ts` detects the host from `UNHARNESSED_KERNEL_OWNER_PID` /
+`UNHARNESSED_CODING_AGENT_DIR` and supplies C1 and C2 itself (`host-adapter.ts`
+`builtInTools`, recorded with source `derived`), so the bootstrap call is
+`bun run scripts/run-context.ts --tools ''` and the route is Pattern C with questions in chat.
+
+| Capability | Unharnessed mapping |
+|---|---|
+| C1 | One headless child session per worker: `bun run scripts/unharnessed-worker.ts --role <role> --cwd <worktree> --prompt-file <spawn prompt> --out <result file>`, started with `bash(…, timeout=None)` so it runs in the background. The script runs `unharnessed -p` in the worktree with the role's agent file (`agents/<role>.md`, frontmatter stripped) appended to the child's system prompt, `BLACKHOLE_PLUGIN_ROOT` exported, `--thinking` taken from the agent's `effort` unless `--thinking` is passed, and the child's final message written to `--out` |
+| C2 | The `bash()` completion notification for each worker, plus the native goal loop (the `goal` skill, below) |
+| C3 | Chat: lettered inline options, `status: blocked`, end turn (`clarify-gates.md` § C3 adapter). There is no picker |
+| C4 | Dedicated per-issue git worktrees (`wt-<issue>`), per `blackhole-protocol.md` § Branch & Worktree Hygiene |
+
+Rules that differ from the other harnesses:
+
+- **Entry.** The skill ships `disable-model-invocation: true`, so Unharnessed keeps it out of the
+  model's skill list; the owner starts it with `/skill:blackhole run` (any mode works the same
+  way, e.g. `/skill:blackhole status`). Before the first script call, set
+  `os.environ["BLACKHOLE_PLUGIN_ROOT"]` to the skill directory (the folder holding this skill's
+  `SKILL.md`); REPL environment changes reach every later `bash()` call and every worker.
+- **Goal loop.** When the owner asks to run until the backlog is empty
+  (`/skill:blackhole run until empty`), create the goal with the `goal` skill, naming the skill
+  file by absolute path, because the hidden skill is not in the list a continuation turn sees:
+  `await goal.create(f"Run the Blackhole campaign (mode run) until the backlog is empty, following {root}/SKILL.md")`.
+  From a shell the same loop is `unharnessed --goal "Run the Blackhole campaign … following <root>/SKILL.md"`.
+  Call `goal.complete()` only when the queue and the forge backlog are empty
+  (`phase-loop.md`), and `goal.block(reason)` when only the owner can unblock the campaign
+  (every remaining issue waits on a parked decision).
+- **Barrier.** Keep each wave's handles in one named dict (`workers[issue] = handle`) so they
+  survive compaction. Spawn the wave, write the checkpoint's `## In-flight workers`, and end the
+  turn; each completion notification resumes the orchestrator, which reads the result from the
+  `--out` file (never from chat) and triages it. Never `sleep` or block on `await handle` for a
+  whole wave in one cell.
+- **Role tool limits are instructions, not enforcement.** A child session has only the REPL, so
+  an agent's `disallowedTools` cannot be applied as a tool filter. The script tells a read-only
+  role (`Write` and `Edit` disallowed) that it is read-only; the single-writer rule for
+  `queue.json` / `findings-ledger.json` and the reviewer's touch-path audit stay the guards.
+- **No nested spawns.** Workers cannot spawn subagents; the orchestrator (the main chat) is the
+  only process that starts workers.
+- **Stop.** `stop --abandon` kills in-flight workers with `handle.kill()`; a drain waits for
+  their notifications as usual.
+- **Model and effort.** `--model` takes an Unharnessed model selector (`unharnessed model`
+  lists them) and `--thinking` one of `off|minimal|low|medium|high|xhigh|max` (`model-routing.md`
+  § Unharnessed). A worker's session log is dropped unless `--keep-session` is passed.
+
 ## Cross-session budget transport
 
 The manager/peer shared-budget protocol (`multitask-mode.md` § Shared usage budget) needs a way
@@ -96,7 +145,7 @@ for one session to message another. Each harness maps it to its own cross-sessio
 | Harness | Transport |
 |---|---|
 | Claude Code (Remote) | The host's cross-session `send_message` tool (`claude-code-remote` server), addressed by session id; `coordination.manager_session` holds the manager's id and each message names the sender's session, so the reply goes back the same way |
-| Any host without a cross-session message tool | None. `coordination.role` must be `solo`, and the budget is per-session |
+| Any host without a cross-session message tool (including Unharnessed) | None. `coordination.role` must be `solo`, and the budget is per-session |
 
 A `manager` or `peer` role on a host without such a tool is a misconfiguration: the orchestrator treats the
 session as `solo` and tells the owner, rather than waiting on messages that can never arrive.
