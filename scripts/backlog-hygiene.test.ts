@@ -4,7 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import type { ForgeAdapter, ForgeIssue, ForgePr, ReleaseResult } from './lib/forge-adapter/types.ts';
 import type { DetectResult } from './lib/peer-campaigns.ts';
-import { prependPath, writeBunCliStub } from './lib/test-fixtures.ts';
+import { IS_WINDOWS, prependPath, writeBunCliStub } from './lib/test-fixtures.ts';
 import { formatReportLine, runClose, runDetect, runHygiene } from './backlog-hygiene.ts';
 
 const NOW = Date.parse('2026-12-01T12:00:00Z');
@@ -270,7 +270,8 @@ describe('scripts/backlog-hygiene.ts', () => {
     expect(result.reportLine).toMatch(/^Backlog hygiene: released 1, closed 0, relabelled 1/);
   });
 
-  test('CLI exits 2 on unknown flags, unknown command, or close missing --proposals-file, and prints report line on last stdout line', () => {
+  // gh is a .cmd shim on Windows and Bun.spawn/spawnSync without a shell cannot resolve it, so the stub never runs there.
+  test.skipIf(IS_WINDOWS)('CLI exits 2 on unknown flags, unknown command, or close missing --proposals-file, and prints report line on last stdout line', () => {
     const runCli = (...args: string[]) =>
       Bun.spawnSync(['bun', path.join(import.meta.dir, 'backlog-hygiene.ts'), ...args], {
         stderr: 'pipe',
