@@ -102,6 +102,15 @@ Per-task ACs above are binding. Free tier unchanged: no change to default `scope
 | `ac_sweep_conflict` | PASS |
 | `ac_sweep_scope` | PASS |
 
+## Dependency Blast-Radius
+
+Widening the `Role` union and `AGENT_NAMES` reaches every consumer keyed by role or agent list:
+`scripts/lib/worker-json/{types,constants,validate}.ts`, `scripts/checks/agents.check.ts`,
+`scripts/checks/inline-schema-drift.check.ts`, `scripts/campaign-resume-signal.ts`,
+`scripts/worker-context-size.test.ts`, `scripts/verify.plugin-validate-ci.test.ts`, `README.md`
+and `src/references/model-routing.md`. Each one is updated in this PR; CI's Protocol Conformance
+and Claude Plugin Validate jobs exercise them.
+
 ## Scope Amendments
 
 Files outside the declared Touch-Paths, required by the new `auditor` role:
@@ -111,4 +120,5 @@ Files outside the declared Touch-Paths, required by the new `auditor` role:
 - `README.md`: the agent count derives from `AGENT_NAMES.length`.
 - `scripts/worker-context-size.test.ts`: the live-tree test lists every agent.
 - `src/references/model-routing.md`: per-agent tier and effort tables need an `auditor` row.
+- `scripts/verify.plugin-validate-ci.test.ts`: its expected `agents/` roster lists every shipped agent file.
 - `documentation/INDEX.md`: regenerated index.

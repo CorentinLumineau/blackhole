@@ -17,8 +17,11 @@ is added to `route{}`: the predicate reads the audit label the ingest already ke
   `scripts/audit-route.ts` subcommand refuses a campaign whose forge is `gitea` or `gitlab`.
 - The issue's `repo` must equal the `--repo-dir` checkout's `origin`, and its skill and mode
   match `[A-Za-z0-9_-]+`.
-- Re-running a run number is safe: remediation issues are filed before the draft PR, the branch is
-  reset with `checkout -B`, and the run's own directory is excluded from the prior-run corpus.
+- Re-running a run number after a failure before the draft PR is safe: remediation issues are
+  filed before the draft PR, the branch is reset with `checkout -B`, and the run's own directory is
+  excluded from the prior-run corpus. A failure after the commit and push (at `gh pr create`) is
+  finished by hand: open the draft PR from the pushed branch; a re-run with unchanged report
+  content stops at an empty `git commit`.
 
 ## Steps
 
