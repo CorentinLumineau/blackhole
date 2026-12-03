@@ -974,6 +974,7 @@ describe('validateStateWrite — wave receipt binding (V-WAVE-02)', () => {
   test('a forge-sync advance (unstamped in-flight implement to review, gaining only its own pr) passes with no receipt', () => {
     expect(verdict({ live: { '42': { ...flying['42'], title: 't', pr: null } }, candidate: { '42': { status: 'in-flight', phase: 'review', title: 't', pr: 7 } } })).toEqual({ ok: true });
     expect(verdict({ live: flying, candidate: { '42': { status: 'in-flight', phase: 'review', pr: 7 } } })).toEqual({ ok: true });
+    expect(verdict({ live: flying, candidate: { '42': { status: 'in-flight', phase: 'review', pr: 7, pr_facts: { state: 'OPEN' } } } })).toEqual({ ok: true });
   });
 
   test('the same advance is bound when it changes anything besides pr and phase, or when pr was already set', () => {
