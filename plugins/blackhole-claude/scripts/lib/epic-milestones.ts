@@ -3,6 +3,7 @@ import type { PrSizingMode } from './pr-sizing.ts';
 // Epic to milestone plans (epic-orchestration.md § 7): children sharing a goal are one milestone, one
 // plan, one PR. Pure: callers resolve the mode through `resolveEffectiveMode` and own every queue write.
 
+/** One child issue of an epic: its number, the goal it shares with sibling children, and its in-epic dependencies. */
 export type EpicChild = { number: number; goal: string; depends_on?: number[] };
 
 export type MilestonePlan = {
@@ -33,6 +34,16 @@ const topoOrder = (nodes: number[], edges: Map<number, Set<number>>): { order: n
   return { order, stuck: [] };
 };
 
+/**
+ * Plans an epic's children as milestones.
+ *
+ * @param epic - the epic's issue number, used in error messages and milestone ids (`<epic>-m<k>`).
+ * @param children - the epic's children; `depends_on` entries naming non-members or self are ignored.
+ * @param mode - `issue` yields one plan per child (null `milestone_plan_id`, no `stack_on`); `milestone`
+ *   groups children by goal into one plan each, and `stack_on` is the latest upstream milestone.
+ * @throws on duplicate child numbers, a child dependency cycle, an empty goal (milestone mode),
+ *   or a dependency cycle between milestones.
+ */
 export function planEpicMilestones(epic: number, children: EpicChild[], mode: PrSizingMode): MilestonePlan[] {
   const numbers = children.map((c) => c.number);
   if (new Set(numbers).size !== numbers.length) throw new Error(`epic #${epic}: duplicate child numbers`);
