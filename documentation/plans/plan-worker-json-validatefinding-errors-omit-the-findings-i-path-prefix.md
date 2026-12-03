@@ -36,3 +36,7 @@ No build source under `src/**`, so no generated dist trees change.
 
 ## Documentation Impact
 None: internal validator message format; no public API or doc under `documentation/` describes these strings.
+
+## Scope Amendments
+
+- **Widen**: `scripts/lib/worker-json/finding-vcode.test.ts` is added to Touch-Paths. One existing assertion there expects the old unprefixed blank-vcode error text and must follow the new `findings[i].` prefix (expectation updated to the prefixed form, not weakened).
