@@ -6,7 +6,7 @@ import { runRecord } from '../../campaign-record.ts';
 import {
   addPendingDecision,
   askOrPark,
-  decideMode,
+  decisionsResolve,
   decisionsMode,
   PENDING_DECISIONS_FILE,
   pendingDecisionError,
@@ -32,17 +32,17 @@ afterAll(() => {
 const NOW = new Date('2026-11-17T02:00:00.000Z');
 const pending = (dir: string) => JSON.parse(fs.readFileSync(path.join(dir, PENDING_DECISIONS_FILE), 'utf-8')).decisions;
 
-describe('decide_mode — recommended', () => {
-  const rec = { decisions: { decide_mode: 'recommended' } };
+describe('resolve — recommended', () => {
+  const rec = { decisions: { resolve: 'recommended' } };
   test('absent or any other value stays ask-user', () => {
-    expect(decideMode({})).toBe('ask-user');
-    expect(decideMode({ decisions: { decide_mode: 'yes' } })).toBe('ask-user');
-    expect(askOrPark({ decisions: { decide_mode: 'ask-user' } })).toBe('park');
+    expect(decisionsResolve({})).toBe('ask-user');
+    expect(decisionsResolve({ decisions: { resolve: 'yes' } })).toBe('ask-user');
+    expect(askOrPark({ decisions: { resolve: 'ask-user' } })).toBe('park');
   });
   test('recommended takes the recommended option, except for owner-gated questions', () => {
     expect(askOrPark(rec)).toBe('recommended');
     expect(askOrPark(rec, { ownerGated: true })).toBe('park');
-    expect(askOrPark({ decisions: { decide_mode: 'recommended', mode: 'ask' } }, { ownerGated: true })).toBe('ask');
+    expect(askOrPark({ decisions: { resolve: 'recommended', mode: 'ask' } }, { ownerGated: true })).toBe('ask');
   });
 });
 

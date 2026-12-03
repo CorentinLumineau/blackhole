@@ -58,25 +58,25 @@ export function decisionsMode(config: unknown): DecisionsMode {
   return rawDecisionsMode(config) === 'ask' ? 'ask' : 'park';
 }
 
-export type DecideMode = 'recommended' | 'ask-user';
+export type DecisionsResolve = 'recommended' | 'ask-user';
 
 /**
- * `decisions.decide_mode`: only an exact `"recommended"` makes autonomous runs take the recommended
+ * `decisions.resolve`: only an exact `"recommended"` makes autonomous runs take the recommended
  * option themselves. Absent or anything else is `ask-user` (the owner answers).
  */
-export const decideMode = (config: unknown): DecideMode =>
-  (((config as { decisions?: unknown } | null)?.decisions as { decide_mode?: unknown } | null | undefined)?.decide_mode === 'recommended'
+export const decisionsResolve = (config: unknown): DecisionsResolve =>
+  (((config as { decisions?: unknown } | null)?.decisions as { resolve?: unknown } | null | undefined)?.resolve === 'recommended'
     ? 'recommended'
     : 'ask-user');
 
 /**
  * The one choke point every owner question the campaign raises goes through: ask now, park it
- * for `/blackhole decide`, or (`decisions.decide_mode: recommended`) take the recommended option.
+ * for `/blackhole decide`, or (`decisions.resolve: recommended`) take the recommended option.
  * An owner-gated question (merge, migration, secret, prod, release, deletion, `decisions.owner_gate`)
  * never resolves to `recommended`: it follows `decisions.mode` alone, in every mode.
  */
 export function askOrPark(config: unknown, opts: { ownerGated?: boolean } = {}): 'ask' | 'park' | 'recommended' {
-  if (!opts.ownerGated && decideMode(config) === 'recommended') return 'recommended';
+  if (!opts.ownerGated && decisionsResolve(config) === 'recommended') return 'recommended';
   return decisionsMode(config);
 }
 
