@@ -135,6 +135,7 @@
 | plans/plan-docs-lifecycle-no-owner-for-supersede-deprecate-archive-in-campaigns.md | Plan giving the deprecated-to-archived doc step an owner in every campaign: a native doc-curate script, one batched archive issue per campaign, campaign-complete withheld while archivable docs have no task; ADR-068 | plan | archived | on issue-close #1397 |
 | plans/plan-docs-lifecycle-no-shared-machine-readable-doc-contract-blackhole-side.md | Slice 1 of the doc contract (issue 1402): bundled contract, one loader, and every archive-predicate and lifecycle-key consumer wired to it | plan | archived | on issue-close #1402 |
 | plans/plan-docs-lifecycle-status-vocabularies-diverge-and-lifecycle-states-are-never-transi.md | Slice 1 of doc status lifecycle ownership: alias normalization at carry, plans archived in place with outcome implemented in the PR that closes their issue, a doc-health advisory for non-enum status, and the transition-owner contract (ADR-075) | plan | archived | on issue-close #1404 |
+| plans/plan-docs-pin-cwd-on-the-ledger-migration-example-and-document-the-dispatch-refused-e.md | Pin --cwd on the migrate-ledger-schema example and add a dispatch_refused branch to Escalation dispatch (issue #1850) | plan | archived | on issue-close #1850 |
 | plans/plan-docs-review-core-per-dispatch-mode-reviewer-prompt-requirements-verification-mod.md | Plan for issue #709 (R-06): per-dispatch-mode reviewer prompt requirements table reconciling review-core.md's universal checklist claim with reviewer.md §13/§24's narrower scopes | plan | current | on file change |
 | plans/plan-docs-run-context-document-hostadapter-hosts-grokbot-generic-and-stack-api-field.md | Document HostAdapter hosts grokbot and generic in the run-context intro (issue #1772) | plan | archived | on issue-close #1772 |
 | plans/plan-doctor-detect-inherited-git-env.md | Doctor D-GITENV-01 BLOCK row detecting inherited GIT_DIR/GIT_WORK_TREE/GIT_INDEX_FILE that redirect git away from the campaign repo (issue #1777) | plan | archived | on issue-close #1777 |
@@ -180,6 +181,7 @@
 | plans/plan-fix-waves-drain-first-is-advisory-only-no-dispatch-time-check-stale-merged-pr-en.md | Plan for issue #1785: dispatch-time pareto-order --check-batch refusing a fan-out that skips drain work | plan | archived | on issue-close #1785 |
 | plans/plan-fix-waves-typed-drainstep-table-and-drain-before-wave-ordering.md | Plan for issue 1787: replace needsDrain with a typed drainStep table, drain-before-wave sort key, owner and foreign gate on ready entries, dependency hold at any wave, merge actions in mergeNextOrder order, actions and held reasons in the Roadmap row | plan | archived | on issue-close #1787 |
 | plans/plan-flaky-on-macos-withlinkedworktree-worktree-add-failure-test-receives-fn-should-n.md | Make the withLinkedWorktree worktree-add failure test deterministic by replacing .git with a dangling gitfile (#1812) | plan | archived | on issue-close #1812 |
+| plans/plan-follow-ups-deferred-review-warns-from-prs-1783-1781-1784.md | Fix the verified subset of deferred review WARNs from PRs 1783, 1781 and 1784: docstrings, baseline_path doc, pr-readiness conditional, owner-approval PR binding | plan | archived | on issue-close #1804 |
 | plans/plan-gh-pr-edit-fails-on-this-repo-projects-classic-graphql-deprecation-every-pr-body.md | Documents the `gh pr edit` classic-Projects GraphQL failure and the `gh api -X PATCH` REST workaround at `implementer.md`'s PR-open/edit step (issue #813) | plan | current | on file change |
 | plans/plan-guard-parsing-gaps.md | Issue #1347 plan: close the Bash and Write/Edit guard gaps that let a worker reach the main clone's .blackhole/config.json and hook-events/**, split into three PRs with a head-vs-main no-new-allows differential | plan | current | on file change |
 | plans/plan-guard-trusted-write-roots.md | One shared trustedWriteRoots(cwd, input) helper for the Write and Bash containment guards: admit the validated harness scratchpad in both tools and the linked worktrees of other blackhole repos listed in permissions.additionalDirectories, never a directory the guard cannot tie to a campaign | plan | current | on rule update |
@@ -336,6 +338,7 @@
 | reviews/review-docs-lifecycle-installed-blackhole-does-not-ship-the-detector.md | Review artifact for issue #1399 (LGTM) | review | current | on file change |
 | reviews/review-docs-lifecycle-mercure-adr-frontmatter-classified-ambiguous-by-blackhole.md | Review artifact for issue #1398 (LGTM) | review | current | on file change |
 | reviews/review-docs-lifecycle-summary-key-required-by-blackhole-absent-from-mercure-blackhole-s.md | Review artifact for issue #1403 (LGTM) | review | current | on file change |
+| reviews/review-docs-pin-cwd-on-ledger-migration-example-and-document-dispatch-refused-branch.md | Review artifact for issue #1850 (LGTM) | review | current | on file change |
 | reviews/review-docs-plans-carry-retro-staged-plans-for-7-campaign-prs.md | Review artifact for issue #1886 (LGTM) | review | current | on file change |
 | reviews/review-docs-review-core-per-dispatch-mode-reviewer-prompt-requirements-verification-mod.md | Review artifact for issue #709 (LGTM) | review | current | on file change |
 | reviews/review-docs-run-context-document-hostadapter-hosts-grokbot-and-generic.md | Review artifact for issue #1772 (LGTM) | review | current | on file change |
@@ -373,6 +376,7 @@
 | reviews/review-feat-stack-feature-detect-github-native-stacked-prs-api-in-run-context-1626.md | Review artifact for issue #1626 (LGTM) | review | current | on file change |
 | reviews/review-feat-usage-usage-probe-from-oauth-and-claude-config-dir-cache-path.md | Review artifact for issue #1738 (LGTM) | review | current | on file change |
 | reviews/review-fix-agy-usage-ignore-inherited-ssh-vars-when-desktop-keyring-session-is-active.md | Review artifact for issue #1797 (LGTM) | review | current | on file change |
+| reviews/review-fix-build-regenerate-plugins-blackhole-rules-doc-governance-md-trunk-red.md | Review artifact for issue #1922 (LGTM) | review | current | on file change |
 | reviews/review-fix-campaign-record-preserve-unknown-row-fields-in-decision-writers-1747.md | Review artifact for issue #1747 (LGTM) | review | current | on file change |
 | reviews/review-fix-carry-carry-step-rewrites-already-committed-plan-investigate-docs-at-promote.md | Review artifact for issue #1831 (LGTM) | review | current | on file change |
 | reviews/review-fix-carry-preserve-docs-this-pr-added-or-changed-update-inherited-docs-re-render.md | Review artifact for issue #1831 (LGTM) | review | current | on file change |
@@ -393,6 +397,7 @@
 | reviews/review-fix-plan-template-generalize-facts-ts-literal-bump-prohibition.md | Review artifact for issue #769 (LGTM) | review | current | on file change |
 | reviews/review-fix-promote-review-artifact-byte-order-safe-sort-comparator.md | Review artifact for issue #791 (LGTM, 0 deferred WARN) | review | current | on file change |
 | reviews/review-fix-release-atomic-push-and-resume-for-untagged-cadence-releases-1776.md | Review artifact for issue #1776 (LGTM) | review | current | on file change |
+| reviews/review-fix-review-followups-bind-owner-approval-to-its-pr-correct-pace-gate-docs.md | Review artifact for issue #1804 (LGTM) | review | current | on file change |
 | reviews/review-fix-review-v-test-09-unmeasurable-for-hooks-reporting-accuracy.md | Review artifact for issue #787 (LGTM) | review | current | on file change |
 | reviews/review-fix-scaffold-phase-0-journeys-md-companion-scaffold-creates-an-unindexed-doc-v-d.md | Review artifact for issue #728 (LGTM, 2 deferred WARN) | review | current | on file change |
 | reviews/review-fix-status-dashboard-pending-count-draws-an-explicit-zero-state-1680.md | Review artifact for issue #1680 (LGTM) | review | current | on file change |
