@@ -328,6 +328,7 @@
 | reviews/review-docs-lifecycle-installed-blackhole-does-not-ship-the-detector.md | Review artifact for issue #1399 (LGTM) | review | current | on file change |
 | reviews/review-docs-lifecycle-mercure-adr-frontmatter-classified-ambiguous-by-blackhole.md | Review artifact for issue #1398 (LGTM) | review | current | on file change |
 | reviews/review-docs-lifecycle-summary-key-required-by-blackhole-absent-from-mercure-blackhole-s.md | Review artifact for issue #1403 (LGTM) | review | current | on file change |
+| reviews/review-docs-plans-carry-retro-staged-plans-for-7-campaign-prs.md | Review artifact for issue #1886 (LGTM) | review | current | on file change |
 | reviews/review-docs-review-core-per-dispatch-mode-reviewer-prompt-requirements-verification-mod.md | Review artifact for issue #709 (LGTM) | review | current | on file change |
 | reviews/review-docs-run-context-document-hostadapter-hosts-grokbot-and-generic.md | Review artifact for issue #1772 (LGTM) | review | current | on file change |
 | reviews/review-docs-tests-strip-issue-finding-id-citations-from-hooks-validate-file-test-commen.md | Review artifact for issue #736 (LGTM) | review | current | on file change |
