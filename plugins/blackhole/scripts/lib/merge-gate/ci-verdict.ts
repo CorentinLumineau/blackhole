@@ -116,11 +116,17 @@ const startMs = (c: ForgeCheck): number => {
  * one has a strictly higher `suiteId` and `runId`, both server-assigned. A start time never orders
  * runs; it can only veto, when both starts are usable and the newer-by-id run started first. The
  * replacing run must be still running or have ended SUCCESS or failing: a newer NEUTRAL, SKIPPED or
- * CANCELLED run leaves the CANCELLED run in place, so the verdict stays red (fail closed). Since a
- * CANCELLED run never replaces, a replacing run is never itself dropped and no chain of runs can
- * route around the start veto.
- * Only a CANCELLED run is ever dropped, so no ordering can hide a FAILURE, and the replacing run is
- * judged as is. Anything unproved keeps every run: red or pending, never a false green.
+ * CANCELLED run leaves the older run in place, so the verdict stays red (fail closed). A newer SUCCESS
+ * from a different suite of the same proved producer supersedes an older FAILURE; that is the case
+ * this exists for.
+ *
+ * Replacement is judged pairwise, not transitively against the original run. A failing run can itself
+ * be replaced, so a chain is dropped link by link, and the start veto applies only to a link whose two
+ * starts are both usable. A chain can therefore route around the veto: FAILURE run1 (start 11:05),
+ * FAILURE run2 (start unusable), SUCCESS run3 (start 11:01) drops both failures and returns green,
+ * although run3 replacing run1 directly would be vetoed. An unusable start never vetoes, so the veto
+ * is a guard against a provably earlier run, not a proof of order. Anything unproved keeps every run:
+ * red or pending, never a false green.
  */
 export const withoutSupersededRuns = (checks: ForgeCheck[]): ForgeCheck[] => {
   const canReplace = (n: ForgeCheck): boolean =>
