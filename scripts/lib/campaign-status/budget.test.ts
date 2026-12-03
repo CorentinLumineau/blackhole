@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { budgetRows, buildBudgetPanel, effectiveParallelMax, NOT_PROBED, readBudgetPanel } from './budget.ts';
+import { budgetRows, buildBudgetPanel, NOT_PROBED, parallelMaxOf, readBudgetPanel } from './budget.ts';
 import { appendUsageReading } from '../usage-history.ts';
 import { formatDashboard } from './dashboard.ts';
 import { buildStatusData } from './data.ts';
@@ -284,28 +284,34 @@ describe('the pace row (issue #1261)', () => {
   });
 });
 
-describe('effectiveParallelMax', () => {
-  it('is parallel_max when no incident is declared', () => {
-    expect(effectiveParallelMax({ parallel_max: 3 })).toBe(3);
+describe('parallelMaxOf', () => {
+  it('defaults to 4 and honours parallel_max', () => {
+    expect(parallelMaxOf({})).toBe(4);
+    expect(parallelMaxOf({ parallel_max: 6 })).toBe(6);
   });
-  it('uses the incident override only while incident_mode.enabled', () => {
-    expect(effectiveParallelMax({ parallel_max: 3, incident_mode: { enabled: true, parallel_max_override: 2 } })).toBe(2);
-    expect(effectiveParallelMax({ parallel_max: 3, incident_mode: { enabled: true } })).toBe(1);
-    expect(effectiveParallelMax({ parallel_max: 3, incident_mode: { enabled: false, parallel_max_override: 2 } })).toBe(3);
-    expect(effectiveParallelMax({ parallel_max: 3, incident_mode: { parallel_max_override: 2 } })).toBe(3);
+  it('incident_mode.enabled replaces the cap with parallel_max_override (default 1)', () => {
+    expect(parallelMaxOf({ parallel_max: 6, incident_mode: { enabled: true } })).toBe(1);
+    expect(parallelMaxOf({ parallel_max: 6, incident_mode: { enabled: true, parallel_max_override: 2 } })).toBe(2);
+    expect(parallelMaxOf({ parallel_max: 6, incident_mode: { enabled: false, parallel_max_override: 2 } })).toBe(6);
   });
-  it('falls back to 1 on a non-positive-integer override', () => {
-    expect(effectiveParallelMax({ parallel_max: 3, incident_mode: { enabled: true, parallel_max_override: 0 } })).toBe(1);
+
+  it('enabled must be the boolean true: 1, "true" and a missing flag do not arm the override', () => {
+    const over = { parallel_max_override: 2 };
+    expect(parallelMaxOf({ parallel_max: 6, incident_mode: { enabled: 1, ...over } })).toBe(6);
+    expect(parallelMaxOf({ parallel_max: 6, incident_mode: { enabled: 'true', ...over } })).toBe(6);
+    expect(parallelMaxOf({ parallel_max: 6, incident_mode: over })).toBe(6);
   });
-  it('a legacy usage_budget.max_workers 2 does not cap a parallel_max 3 round', () => {
-    // legacy usage_budget.max_workers: asserted ignored
-    const config = { parallel_max: 3, usage_budget: { enabled: true, max_workers: 2 } };
-    const limits = { seven_day: { used_percentage: 10, resets_at: NOW + WEEK / 2 } };
-    expect(buildBudgetPanel({ limits, reason: null, ageSeconds: 0, now: NOW, config }).workers_allowed).toBe(3);
-  });
-  it('the verdict honours an enabled incident override', () => {
-    const config = { parallel_max: 3, incident_mode: { enabled: true, parallel_max_override: 2 }, usage_budget: { enabled: true } };
-    const limits = { seven_day: { used_percentage: 10, resets_at: NOW + WEEK / 2 } };
-    expect(buildBudgetPanel({ limits, reason: null, ageSeconds: 0, now: NOW, config }).workers_allowed).toBe(2);
+
+  it('rejects 0, negative and NaN for parallel_max and for the incident override', () => {
+    expect(parallelMaxOf({ parallel_max: 0 })).toBe(4);
+    expect(parallelMaxOf({ parallel_max: -3 })).toBe(4);
+    expect(parallelMaxOf({ parallel_max: Number.NaN })).toBe(4);
+    expect(parallelMaxOf({ parallel_max: 1.5 })).toBe(4);
+    const armed = (over: unknown) => parallelMaxOf({ parallel_max: 6, incident_mode: { enabled: true, parallel_max_override: over } });
+    expect(armed(0)).toBe(1);
+    expect(armed(-2)).toBe(1);
+    expect(armed(Number.NaN)).toBe(1);
+    expect(armed(1.5)).toBe(1);
+    expect(armed(3)).toBe(3);
   });
 });

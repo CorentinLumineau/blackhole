@@ -276,10 +276,8 @@ describe('usageCapsPatch', () => {
     });
   });
   test('merges over existing keys and never drops rates or coordination', () => {
-    // legacy usage_budget.max_workers: asserted ignored by the resolver, and preserved untouched by the patch
-    const current = { max_workers: 2, rates: { worker_pct_per_hour: 9 }, coordination: { role: 'solo', peer_floor: 2 }, five_hour: { custom: 1 }, weekly: { no_new_starts_at: 70 } };
+    const current = { rates: { worker_pct_per_hour: 9 }, coordination: { role: 'solo', peer_floor: 2 }, five_hour: { custom: 1 }, weekly: { no_new_starts_at: 70 } };
     const out = usageCapsPatch({ enabled: true, stopWorkersAt: 60, targetAtReset: 70 }, current);
-    expect(out.max_workers).toBe(2);
     expect(out.rates).toEqual({ worker_pct_per_hour: 9 });
     expect(out.coordination).toEqual({ role: 'solo', peer_floor: 2 });
     expect(out.five_hour).toEqual({ custom: 1, no_spawn_at: 55, stop_workers_at: 60 });
@@ -296,7 +294,7 @@ describe('usageCapsPatch', () => {
     expect(() => usageCapsPatch({ enabled: true, stopWorkersAt: 101, targetAtReset: null }, {})).toThrow(/stop_workers_at/);
   });
   test('names the pre-existing key that makes the merged block invalid', () => {
-    expect(() => usageCapsPatch({ enabled: true, stopWorkersAt: 50, targetAtReset: null }, { rates: { worker_pct_per_hour: 0 } })).toThrow(/worker_pct_per_hour/);
+    expect(() => usageCapsPatch({ enabled: true, stopWorkersAt: 50, targetAtReset: null }, { weekly: { no_new_starts_at: 0 } })).toThrow(/no_new_starts_at/);
     expect(() => usageCapsPatch({ enabled: true, stopWorkersAt: null, targetAtReset: 90 }, { weekly: { stop_campaign_at: 80 } })).toThrow(/stop_campaign_at/);
   });
   test('rejects a target outside (0, 100]', () => {

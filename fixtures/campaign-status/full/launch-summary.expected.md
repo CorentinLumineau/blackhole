@@ -6,7 +6,7 @@
 | Order | bugs first, then Pareto priority · stacking on | Bugs land before features; a PR that overlaps another stacks on it instead of waiting. |
 | Roadmap | #105 review · #106 review · #113 review · #110 unscored · #111 unscored · held: #103 owner-merge, #104 owner-merge · 0 re-scored this run | Open PRs go first: merge actions, then workers; held ones wait on the owner or a lane. New issues: wave, pins, priority, effort. |
 | Merge | leave-open · you merge | Every PR is driven to LGTM and left open for you to review and merge. |
-| Pacing | usage_budget enabled · 5h 85/90% · weekly 78/80% · windows all · pace gate max age 600 s · reading source rate-limit-cache, 0 s old · no catchup preset | Spawns stop at 5h 85%, the campaign at weekly 80%; a reading older than 600 s is not trusted. |
+| Pacing | usage_budget enabled · 5h 85/90% · weekly 78/80% · windows all · max 3 workers · pace gate max age 600 s · reading source rate-limit-cache, 0 s old · no catchup preset | Spawns stop at 5h 85%, the campaign at weekly 80%; a reading older than 600 s is not trusted. |
 | CI capacity | ci_capacity absent | The worker count follows the token budget alone: the CI runner queue is not read. |
 | Budget | GO · 5h 40% (resets Fri 13 Nov 13:30 UTC) · weekly 50% (resets Mon 16 Nov 09:30 UTC) · 1 worker allowed · stops 5h 85/90%, weekly 78/80% · forecast 0.52%/h, weekly stop Sun 15 Nov 19:06 UTC | 1 worker starts now; spawning stops at 5h 85%, the campaign at weekly 80%. |
 | Status page | https://claude.ai/code/artifact/abc · reachable (probed 5 min ago) · template v4 | The stored page opens from this account and is refreshed at every checkpoint. |

@@ -33,7 +33,7 @@ export type UsageVerdict = {
   reasons: string[];
   wake_at: number | null;
   hours_to_reset: number | null;
-  /** Workers the weekly target leaves room for, before the parallelMax clamp; null without a target. */
+  /** Workers the weekly target leaves room for, before the parallel_max clamp; null without a target. */
   weekly_fit: number | null;
 };
 

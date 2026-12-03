@@ -58,11 +58,6 @@ describe('GO worker count', () => {
     expect(workersAllowed(usage(0, 0, 5 * HOUR), NOW, budget, 1).workers).toBe(1);
     expect(workersAllowed(usage(0, 0, 900), NOW, budget, 4).workers).toBe(4);
   });
-  test('the verdict equals parallelMax on a no-pressure reading, whatever a legacy max_workers says', () => {
-    // legacy usage_budget.max_workers: asserted ignored
-    const legacy = resolveUsageBudget({ usage_budget: { enabled: true, max_workers: 1 } });
-    expect(workersAllowed(usage(0, 0, 900), NOW, legacy, 3).workers).toBe(3);
-  });
   for (const secondsLeft of [1, 899]) {
     test(`hours_to_reset is floored at 15 minutes (${secondsLeft}s left)`, () => {
       const r = workersAllowed(usage(10, 10, secondsLeft), NOW, budget, 4);
@@ -118,14 +113,6 @@ describe('resolveUsageBudget', () => {
     expect(r.enabled).toBe(true);
     expect(r.five_hour).toEqual({ no_spawn_at: 70, stop_workers_at: 90 });
   });
-  // legacy usage_budget.max_workers: asserted ignored
-  for (const legacy of [2, 0, 2.5]) {
-    test(`a legacy max_workers ${legacy} is ignored without a throw`, () => {
-      const r = resolveUsageBudget({ usage_budget: { enabled: true, max_workers: legacy } });
-      expect('max_workers' in r).toBe(false);
-      expect(r).toEqual({ ...DEFAULT_USAGE_BUDGET, enabled: true });
-    });
-  }
   const invalid: [string, Record<string, unknown>, string][] = [
     ['usage_budget not an object', { usage_budget: 3 }, 'usage_budget must be an object'],
     ['enabled not boolean', { usage_budget: { enabled: 'yes' } }, 'usage_budget.enabled'],
@@ -210,12 +197,31 @@ describe('config registration of the usage_budget block (V-CONFIG-02)', () => {
 });
 
 describe('GO worker count is clamped to parallelMax', () => {
-  test('parallelMax caps the formula', () => {
-    // the formula gives at least 4 on a 15-minute window
+  test('clamps to parallelMax', () => {
+    // formula would exceed the cap on a 15-minute window; parallelMax 2 caps it
     expect(workersAllowed(usage(0, 0, 900), NOW, budget, 2).workers).toBe(2);
     expect(workersAllowed(usage(0, 0, 900), NOW, budget, 4).workers).toBe(4);
   });
 });
+
+
+describe('a leftover usage_budget.max_workers is ignored', () => {
+  test('does not cap or raise the worker count: parallelMax is the only ceiling', () => {
+    const leftoverLow = { ...budget, max_workers: 1 } as typeof budget & { max_workers: number };
+    const leftoverHigh = { ...budget, max_workers: 8 } as typeof budget & { max_workers: number };
+    expect(workersAllowed(usage(0, 0, 900), NOW, leftoverLow, 4).workers).toBe(4);
+    expect(workersAllowed(usage(0, 0, 900), NOW, leftoverHigh, 2).workers).toBe(2);
+  });
+
+  test('resolveUsageBudget does not read max_workers from config.json', () => {
+    const resolved = resolveUsageBudget({ usage_budget: { enabled: true, max_workers: 1 }, parallel_max: 4 });
+    expect('max_workers' in resolved).toBe(false);
+    expect(workersAllowed(usage(0, 0, 900), NOW, resolved, 4).workers).toBe(4);
+    const raised = resolveUsageBudget({ usage_budget: { enabled: true, max_workers: 8 }, parallel_max: 2 });
+    expect(workersAllowed(usage(0, 0, 900), NOW, raised, 2).workers).toBe(2);
+  });
+});
+
 
 describe('weekly pacing to target_at_reset', () => {
   const target = (t: number, extra: Record<string, unknown> = {}): UsageBudgetConfig =>
@@ -236,8 +242,8 @@ describe('weekly pacing to target_at_reset', () => {
     ['owner case: seven_day only, 21% at 110h, target 100, shipped defaults -> GO', weekOnly(21, 110), target(100), 'GO', 4],
     // 0.05% left over the 15-minute floor = 0.2 %/h < one worker's 0.25 -> wait for the reset
     ['near the target at 1h -> PACE-WAIT', weekOnly(99.95, 1), target(100), 'PACE-WAIT', 0],
-    // under pace: (50/10 - 0.1)/0.2 = 24.5 -> clamped to parallelMax 9
-    ['under pace clamps to parallelMax', weekOnly(50, 10), target(100, light), 'GO', 9],
+    // under pace: (50/10 - 0.1)/0.2 = 24.5 -> clamped to parallelMax 4
+    ['under pace clamps to parallelMax', weekOnly(50, 10), target(100, light), 'GO', 4],
     // over pace with default rates: 10/100 = 0.1 %/h, all of it the orchestrator's -> nothing fits
     ['over pace with default rates -> PACE-WAIT', weekOnly(90, 100), target(100), 'PACE-WAIT', 0],
     // 5h leg gives 2 (see GO worker count), weekly leg gives 3 -> min 2
@@ -250,7 +256,7 @@ describe('weekly pacing to target_at_reset', () => {
   ];
   for (const [name, u, b, verdict, workers] of rows) {
     test(name, () => {
-      const r = workersAllowed(u, NOW, b, 9);
+      const r = workersAllowed(u, NOW, b, 4);
       expect(r.verdict).toBe(verdict as never);
       expect(r.workers).toBe(workers);
     });
