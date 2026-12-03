@@ -33,7 +33,7 @@ poll/retry/rerun mechanics themselves are `phase-loop.md` § Merge protocol step
   --checks <file> --runs <runs file>` (the head's `actions/runs`; a newer same-workflow run replaces an older failing or cancelled one), which reads `merge_ready.required_checks`
   (`--required <name>` overrides). Nothing executed, or a required check missing or skipped, is
   `pending`; with no list any skipped gating check is `pending`, naming `merge_ready.required_checks`.
-- **Interval**: poll `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/pr-readiness.ts --json <n>` every 120s while the background CI-wait is outstanding (never `gh run watch` without `--interval` of at least 120: prefer one status read per turn or a detached poll of at least 120 s; `scripts/gh-budget.ts` `BACK-OFF` or `STOP` lengthens or pauses it); a `gate_run` of `"absent"` (the `gate-absent` reason) is not pending: the gate workflow never ran on that head.
+- **Interval**: poll `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/pr-readiness.ts --json <n>` (only with `decisions.owner_gate.gate_workflow` set, else `gh pr checks <n>`; see `phase-loop.md` step 2) every 120s while the background CI-wait is outstanding (never `gh run watch` without `--interval` of at least 120: prefer one status read per turn or a detached poll of at least 120 s; `scripts/gh-budget.ts` `BACK-OFF` or `STOP` lengthens or pauses it); a `gate_run` of `"absent"` (the `gate-absent` reason) is not pending: the gate workflow never ran on that head.
 - **Cap**: 20 minutes of total CI-wait per PR before the 2-retry/reclassify
   path in `phase-loop.md` step 2 takes over: above the `V-PARETO-01` foreground
   10 min threshold (a background wait), well under the 40-45 min waits flagged as excessive.
