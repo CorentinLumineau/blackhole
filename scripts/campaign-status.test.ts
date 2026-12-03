@@ -189,7 +189,7 @@ describe('computeWaves', () => {
     expect(unresolved).toEqual([]);
   });
 
-  // Shared fixture: asserts computeWaves matches queue-dag.md § Step 4 semantics
+  // Shared fixture: asserts computeWaves matches queue-dag.md § Steps 4-5 semantics
   // (Wave 0 = empty depends_on; Wave N = deps merged/closed in prior waves).
   test('shared fixture matches queue-dag Step 4 wave numbering', () => {
     const { waves, unresolved } = computeWaves({

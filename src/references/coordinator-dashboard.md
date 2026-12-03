@@ -212,7 +212,7 @@ The status script emits markdown with:
    by the `investigator` agent's research/investigate sub-modes). Omitted when no active issue
    carries a route. Capped at 10 issue blocks with a `…and N more` line beyond that.
 7. **Waves** — execution waves from a topological sort on `depends_on`, behaviorally identical to
-   `queue-dag.md` § Step 4 (Wave 0 = no unsatisfied deps; Wave N = deps placed in prior waves;
+   `queue-dag.md` § Steps 4-5 (Wave 0 = no unsatisfied deps; Wave N = deps placed in prior waves;
    merged/closed deps count as satisfied). Dependency cycles surface in an **Unresolved** line,
    never silently dropped. Omitted when there are no active issues. Capped at 10 `Wave N` lines
    with a `…and N more` line beyond that.
