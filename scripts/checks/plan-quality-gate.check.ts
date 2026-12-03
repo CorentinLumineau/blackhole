@@ -105,7 +105,7 @@ export const findFactsLiteralBumps = (section: string) => splitTaskBreakdownBull
 // planner.md Step 8 and worker-schemas.md's Plan quality gate checks list must both still name
 // the two new failing_checks values — a silent prose drop would leave this mechanical parity
 // documented nowhere a reviewer can audit.
-export const PLAN_QUALITY_GATE_REQUIRED_MARKERS = ['critical_files_exist', 'mitigation_concrete', 'ac_sweep_conflict', 'ac_sweep_scope', 'touch_paths_ssot_gap'];
+export const PLAN_QUALITY_GATE_REQUIRED_MARKERS = ['critical_files_exist', 'mitigation_concrete', 'ac_sweep_conflict', 'ac_sweep_scope', 'touch_paths_ssot_gap', 'member_ac_mapping'];
 
 // Heading spelling drift guard (issue #519 gap 3): plan-template.md's actual Standard Track
 // heading is "Execution Strategy & Stop Conditions" — it is literally what the planner writes

@@ -7,6 +7,7 @@ import {
   splitTaskBreakdownBullets,
 } from './checks/plan-quality-gate.check.ts';
 import { parseFlags } from './lib/argv-flags.ts';
+import { extractSection, parseMemberCriteria } from './lib/member-criteria.ts';
 
 // Issue #716 (R-11) — CLI entrypoint wrapping plan-quality-gate.check.ts's exported pure
 // detectors against a real plan file on disk. Invoked from `planner.md` Step 8 in place of the
@@ -20,20 +21,15 @@ export const findMissingAcMapping = (taskBreakdownSection: string): string[] =>
     .filter((t) => !/\*\*AC\*\*:/.test(t.text))
     .map((t) => t.label);
 
-// Same "next `## ` line or EOF" boundary rule as content-gates.check.ts's parseSectionLineCounts,
-// simplified to a single heading returning section text rather than a full line-count map.
-export const extractSection = (content: string, heading: string): string => {
-  const lines = content.split('\n');
-  const start = lines.findIndex((l) => l === `## ${heading}`);
-  if (start === -1) return '';
-  let end = lines.length;
-  for (let i = start + 1; i < lines.length; i++) {
-    if (/^## /.test(lines[i])) {
-      end = i;
-      break;
-    }
-  }
-  return lines.slice(start, end).join('\n');
+export { extractSection };
+
+// A group plan's `## Member Criteria` maps criteria per member: at least two members, each with
+// at least one `AC<k>:` bullet. `null` when the plan carries no such section (single-issue plan).
+export const checkMemberAcMapping = (planText: string): boolean | null => {
+  const byMember = parseMemberCriteria(planText);
+  if (byMember === null) return null;
+  const lists = Object.values(byMember);
+  return lists.length >= 2 && lists.every((ids) => ids.length > 0);
 };
 
 function usage(): never {
@@ -68,5 +64,8 @@ if (import.meta.main) {
     mitigation_concrete:
       findVagueMitigations(extractSection(content, 'Execution Strategy & Stop Conditions')).length === 0,
   };
-  console.log(JSON.stringify(result, null, 2));
+  const memberAcMapping = checkMemberAcMapping(content);
+  console.log(
+    JSON.stringify(memberAcMapping === null ? result : { ...result, member_ac_mapping: memberAcMapping }, null, 2)
+  );
 }

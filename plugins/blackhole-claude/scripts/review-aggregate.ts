@@ -1,7 +1,10 @@
+import * as fs from 'fs';
 import { readJsonFile } from './lib/fs.ts';
 import { parseFlags } from './lib/argv-flags.ts';
 import { decide, gitIo } from './lib/slop-citation/slop-citation-check.mjs';
 import { severityRank } from './lib/worker-json/constants.ts';
+import { closedIssues } from './lib/campaign-status/merged.ts';
+import { auditMemberCriteria, parseMemberCriteria, type CriteriaGap, type CriterionRow } from './lib/member-criteria.ts';
 import { directReviewBlockers, findUnloadedAuditModules, type AuditContext } from './lib/audit-module-triggers.ts';
 
 export type Finding = {
@@ -67,6 +70,9 @@ export type ReviewerInput = {
   verification?: VerificationEntry[];
   // On-demand audit modules the reviewer Read (`reviewer.md` § On-demand audit modules).
   loaded_modules?: string[];
+  // Per-criterion verdicts, one row per acceptance criterion and `Closes` member
+  // (`reviewer-schemas.md` § `criteria`); audited only on a batch PR.
+  criteria?: CriterionRow[];
   error?: string;
 };
 
@@ -86,6 +92,8 @@ export type AggregateOutput = {
   unverified?: string[];
   pareto_candidates: ParetoCandidate[];
   unresolved_recheck: UnresolvedRecheckEntry[];
+  // Present only on a batch PR (two or more members); a non-empty list forces `lgtm: false`.
+  criteria_gaps?: CriteriaGap[];
   error?: string;
 };
 
@@ -416,6 +424,12 @@ export function aggregateReview(input: {
   convergence?: { reviewIteration: number };
   // Deterministic V-UX-09/10 citation check (ADR-134); the CLI builds it from --base-ref.
   slopCheck?: SlopCheck;
+  // Issues the PR body closes; with `groupMembers` they form the member set audited per criterion.
+  members?: number[];
+  // The queue's `group_members` for this PR: a member missing from `members` is a V-GIT-01 BLOCK.
+  groupMembers?: number[];
+  // Criterion ids the plan's `## Member Criteria` lists per member.
+  expectedCriteria?: Record<number, string[]> | null;
 }): AggregateOutput {
   if (input.reviewer.status === 'error') {
     return {
@@ -446,12 +460,33 @@ export function aggregateReview(input: {
     prior,
     input.reviewer.recheck ?? [],
   );
-  const gated = applyConfidenceGate([...resolvedPrior, ...verified]);
+  const closes = input.members ?? [];
+  const memberSet = [...new Set([...closes, ...(input.groupMembers ?? [])])];
+  const criteriaGaps = auditMemberCriteria({
+    members: memberSet,
+    criteria: input.reviewer.criteria ?? [],
+    expected: input.expectedCriteria,
+  });
+  const unlinked = memberSet.length >= 2 ? (input.groupMembers ?? []).filter((m) => !closes.includes(m)) : [];
+  const linkageFindings = stampPrRef(
+    stampIssueRef(
+      unlinked.map((m) => ({
+        vcode: 'V-GIT-01',
+        severity: 'BLOCK',
+        file: 'PR body',
+        line: 1,
+        summary: `PR body has no Closes #${m} for group member #${m}`,
+      })),
+      input.issueRef,
+    ),
+    input.prRef ?? null,
+  );
+  const gated = applyConfidenceGate([...resolvedPrior, ...verified, ...linkageFindings]);
   const deduped = dedupeFindings(gated);
   const findings = sortFindings(deduped);
   const blockers_count = findings.filter((f) => f.severity === 'BLOCK').length;
   const lgtm =
-    input.reviewer.status === 'complete' && blockers_count === 0 && unresolved.length === 0;
+    input.reviewer.status === 'complete' && blockers_count === 0 && unresolved.length === 0 && criteriaGaps.length === 0;
   const rethink = !lgtm && (input.convergence?.reviewIteration ?? 0) >= MAX_REVIEW_ITERATIONS;
   const status = lgtm ? 'approved' : rethink ? 'rethink' : 'changes_requested';
 
@@ -462,6 +497,7 @@ export function aggregateReview(input: {
     lgtm,
     pareto_candidates: buildParetoCandidates(findings),
     unresolved_recheck: unresolved,
+    ...(memberSet.length >= 2 ? { criteria_gaps: criteriaGaps } : {}),
     ...(input.convergence ? { rechecked, unverified } : {}),
   };
 }
@@ -477,6 +513,9 @@ function parseArgs(argv: string[]): {
   repoDir?: string;
   head?: string;
   auditContextFile?: string;
+  prBodyFile?: string;
+  groupMembers?: string;
+  planFile?: string;
   directReview: boolean;
 } {
   const flags = parseFlags(argv.slice(2));
@@ -491,6 +530,9 @@ function parseArgs(argv: string[]): {
     repoDir: typeof flags['repo-dir'] === 'string' ? flags['repo-dir'] : undefined,
     head: typeof flags['head'] === 'string' ? flags['head'] : undefined,
     auditContextFile: typeof flags['audit-context-file'] === 'string' ? flags['audit-context-file'] : undefined,
+    prBodyFile: typeof flags['pr-body-file'] === 'string' ? flags['pr-body-file'] : undefined,
+    groupMembers: typeof flags['group-members'] === 'string' ? flags['group-members'] : undefined,
+    planFile: typeof flags['plan-file'] === 'string' ? flags['plan-file'] : undefined,
     directReview: flags['direct-review'] === true,
   };
 }
@@ -525,11 +567,11 @@ function isVerificationEntryArray(value: unknown): value is VerificationEntry[] 
 }
 
 if (import.meta.main) {
-  const { reviewerFile, issueRef, prRef, priorFile, verificationFile, reviewIteration, baseRef, repoDir, head, auditContextFile, directReview } = parseArgs(process.argv);
+  const { reviewerFile, issueRef, prRef, priorFile, verificationFile, reviewIteration, baseRef, repoDir, head, auditContextFile, prBodyFile, groupMembers, planFile, directReview } = parseArgs(process.argv);
 
   if (!reviewerFile || !issueRef) {
     console.error(
-      'Usage: bun run scripts/review-aggregate.ts --reviewer-file <path> --issue-ref <N> [--pr-ref <P>] [--prior-file <ledger-rows.json>] [--verification-file <verification-entries.json>] [--review-iteration <N>] [--base-ref <PR base ref>] [--repo-dir <PR checkout>] [--head <PR head ref>] --audit-context-file <audit-context.json> [--direct-review]',
+      'Usage: bun run scripts/review-aggregate.ts --reviewer-file <path> --issue-ref <N> [--pr-ref <P>] [--prior-file <ledger-rows.json>] [--verification-file <verification-entries.json>] [--review-iteration <N>] [--base-ref <PR base ref>] [--repo-dir <PR checkout>] [--head <PR head ref>] [--pr-body-file <path>] [--group-members <a,b,...>] [--plan-file <path>] --audit-context-file <audit-context.json> [--direct-review]',
     );
     process.exit(1);
   }
@@ -638,7 +680,17 @@ if (import.meta.main) {
       console.error('warning: --base-ref omitted — V-UX-09/10 BLOCK findings downgrade to WARN (ADR-134)');
     }
 
+    const members = prBodyFile ? closedIssues(fs.readFileSync(prBodyFile, 'utf-8')) : undefined;
+    const group = groupMembers?.split(',').filter((m) => m !== '').map(Number);
+    if (group?.some((m) => !Number.isInteger(m) || m <= 0)) {
+      throw new Error(`--group-members must be comma-separated issue numbers, got: ${groupMembers}`);
+    }
+    const expectedCriteria = planFile ? parseMemberCriteria(fs.readFileSync(planFile, 'utf-8')) : undefined;
+
     const result = aggregateReview({
+      members,
+      groupMembers: group,
+      expectedCriteria,
       slopCheck,
       convergence,
       reviewer: reviewerRaw,
@@ -651,6 +703,10 @@ if (import.meta.main) {
       console.error(
         `${result.unresolved_recheck.length} unresolved_recheck entr${result.unresolved_recheck.length === 1 ? 'y' : 'ies'} — see the "unresolved_recheck" field in stdout output`,
       );
+    }
+    if (result.criteria_gaps && result.criteria_gaps.length > 0) {
+      const issues = [...new Set(result.criteria_gaps.map((g) => `#${g.issue}`))].join(', ');
+      console.error(`${result.criteria_gaps.length} criteria_gaps for ${issues} — see the "criteria_gaps" field in stdout output`);
     }
     const echoed = auditContext.noPlanReason ? { ...result, no_plan_reason: auditContext.noPlanReason } : result;
     process.stdout.write(`${JSON.stringify(echoed, null, 2)}\n`);
