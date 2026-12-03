@@ -248,3 +248,45 @@ describe('plan-quality-gate CLI — member_ac_mapping (batch PR per-member crite
     expect('member_ac_mapping' in result).toBe(false);
   });
 });
+
+describe('plan-quality-gate CLI — --budget (plan_over_budget advisory)', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = makeTempDir('plan-quality-gate-budget');
+  });
+  afterEach(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const plan = (paths: number) =>
+    ['## Touch-Paths', ...Array.from({ length: paths }, (_, i) => `- \`scripts/f${i}.ts\``), '', '## Task Breakdown', '- [ ] **T0** a — **AC**: x'].join('\n');
+  const gate = async (paths: number, flags: string[], config?: unknown) => {
+    const planPath = path.join(dir, 'plan.md');
+    fs.writeFileSync(planPath, plan(paths));
+    if (config !== undefined) {
+      fs.mkdirSync(path.join(dir, '.blackhole'), { recursive: true });
+      fs.writeFileSync(path.join(dir, '.blackhole', 'config.json'), JSON.stringify(config));
+    }
+    const proc = run(['--plan-file', planPath, '--repo-root', dir, ...flags]);
+    const [code, out] = await Promise.all([proc.exited, new Response(proc.stdout).text()]);
+    return { code, json: code === 0 ? JSON.parse(out) : null };
+  };
+
+  test('without --budget there is no plan_budget key', async () => {
+    expect(Object.keys((await gate(13, [])).json)).not.toContain('plan_budget');
+  });
+
+  test('a 13-path plan reports max_files over budget, never in the checks', async () => {
+    const { json } = await gate(13, ['--budget']);
+    expect(json.plan_budget).toEqual({ files: 13, domains: 1, tasks: 1, over: ['max_files'] });
+    expect(json.ac_mapping).toBe(true);
+  });
+
+  test('a within-budget plan reports an empty over list', async () => {
+    expect((await gate(3, ['--budget'])).json.plan_budget.over).toEqual([]);
+  });
+
+  test('an invalid pr_sizing block exits 2', async () => {
+    expect((await gate(3, ['--budget'], { wave_scheduling: { pr_sizing: { max_files: 'many' } } })).code).toBe(2);
+  });
+});
