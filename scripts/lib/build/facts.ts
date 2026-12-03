@@ -10,7 +10,7 @@
 export const RULES_LIST = ['blackhole-protocol.md', 'blackhole-state.md', 'blackhole-vcodes.md', 'doc-governance.md', 'opportunistic-fix.md'];
 
 /** The 8 agent files — bare names (no prefix) since the Blackhole rename (#64). */
-export const AGENT_NAMES = ['coordinator', 'orchestrator', 'planner', 'implementer', 'reviewer', 'router', 'investigator', 'hunter'] as const;
+export const AGENT_NAMES = ['coordinator', 'orchestrator', 'planner', 'implementer', 'reviewer', 'router', 'investigator', 'hunter', 'auditor'] as const;
 export const AGENT_MD_FILES = new Set(AGENT_NAMES.map((n) => `${n}.md`));
 export const AGENT_YAML_FILES = new Set(AGENT_NAMES.map((n) => `${n}.yaml`));
 
