@@ -54,6 +54,9 @@ type GlabMrRow = {
   body?: string;
   source_branch?: string;
   headRefName?: string;
+  /** Head commit of the source branch. */
+  sha?: string;
+  target_branch?: string;
   state?: string;
   merged_at?: string | null;
   mergedAt?: string | null;
@@ -101,6 +104,8 @@ function mapMr(row: GlabMrRow): ForgePr {
     title: row.title,
     body: row.body ?? row.description ?? '',
     headRefName: row.headRefName ?? row.source_branch ?? '',
+    ...(row.sha ? { headRefOid: row.sha } : {}),
+    ...(row.target_branch ? { baseRefName: row.target_branch } : {}),
     state,
     mergedAt: row.mergedAt ?? row.merged_at ?? null,
     labels: row.labels,
@@ -251,13 +256,18 @@ export class GitLabForgeAdapter implements ForgeAdapter {
   }
 
   async prList(filter: { state?: 'open' | 'closed' | 'all'; limit?: number } = {}): Promise<ForgePr[]> {
-    const args = ['mr', 'list', ...this.repoFlag(), '--per-page', String(filter.limit ?? 100)];
-    if (filter.state === 'closed') args.push('--closed');
+    const base = ['mr', 'list', ...this.repoFlag(), '--per-page', String(filter.limit ?? 100)];
+    // `glab mr list --closed` excludes merged merge requests, but a closed list is every non-open one
+    // on the other forges, so read merged and closed separately (a full page of either grows the
+    // caller's limit, keeping the truncation check honest).
+    if (filter.state === 'closed') {
+      return [...runGlabJson<GlabMrRow[]>([...base, '--merged']), ...runGlabJson<GlabMrRow[]>([...base, '--closed'])].map(mapMr);
+    }
+    const args = [...base];
     if (filter.state === 'open') args.push('--opened');
     // `glab mr list` shows opened merge requests only unless told otherwise; merged ones need --all.
     if (filter.state === 'all') args.push('--all');
-    const rows = runGlabJson<GlabMrRow[]>(args);
-    return rows.map(mapMr);
+    return runGlabJson<GlabMrRow[]>(args).map(mapMr);
   }
 
   async prView(number: number): Promise<ForgePr> {

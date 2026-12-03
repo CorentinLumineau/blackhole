@@ -127,7 +127,7 @@ Run `route-artifacts.ts --phase dispatch` first (`phase-implement.md`). No brief
     *   **Pre-staging sensitive-filename check (`V-SEC-11`, BLOCK)**: before this or any earlier
         `git add` in the session, run the unconditional gate below — it must see every path
         about to be staged.
-    *   Commit, push, and open a PR with `Closes #N` or `Fixes #N` in the PR body (`V-GIT-01`).
+    *   Commit, push, and open a PR (`gh pr create --repo <owner/name>`; every later `gh pr`/`gh issue` call names `--repo` too, since gh resolves the repository from the cwd and a PR number can exist in two repos) with `Closes #N` or `Fixes #N` in the PR body (`V-GIT-01`).
         A user-facing `feat` or `fix` PR may add `Changelog: <one plain sentence: what changes for the person running a campaign and why it helps, no identifiers, paths or V-codes>` to the body; `Changelog: none` marks a change with nothing user-visible; without a trailer the release notes fall back to the PR title.
         Report the PR number: the orchestrator runs the stack re-check right after it opens, and
         again after every fix-round push (`phase-loop.md` Step 0.4); a worker never moves a PR's base.
