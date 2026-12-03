@@ -7,6 +7,7 @@ import {
   splitTaskBreakdownBullets,
 } from './checks/plan-quality-gate.check.ts';
 import { parseFlags } from './lib/argv-flags.ts';
+import { readJsonFile } from './lib/fs.ts';
 import { extractSection, parseMemberCriteria } from './lib/member-criteria.ts';
 import { readPrSizing } from './lib/pr-sizing.ts';
 import { checkUnitSize, countTasks, measurePlan, type PlanMeasure, type SizeBudget } from './lib/unit-size.ts';
@@ -79,7 +80,10 @@ if (import.meta.main) {
   if (budget) {
     const configPath = path.join(repoRoot, '.blackhole', 'config.json');
     try {
-      out.plan_budget = planBudget(content, fs.existsSync(configPath) ? JSON.parse(fs.readFileSync(configPath, 'utf-8')) : {});
+      out.plan_budget = planBudget(
+        content,
+        fs.existsSync(configPath) ? (readJsonFile(configPath, configPath) as Record<string, unknown>) : {},
+      );
     } catch (error) {
       console.error(`plan-quality-gate: ${error instanceof Error ? error.message : String(error)}`);
       process.exit(2);
