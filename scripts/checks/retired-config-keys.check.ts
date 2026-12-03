@@ -66,13 +66,37 @@ export const removedKeysFromTemplates = (base: string, head: string): string[] =
   return lost.sort();
 };
 
+const showTemplate = (cwd: string, ref: string): string | null => {
+  const r = spawnSync('git', ['show', `${ref}:src/references/config-template.md`], {
+    cwd,
+    encoding: 'utf8',
+  });
+  return r.status === 0 && r.stdout ? r.stdout : null;
+};
+
+const baseRefs = (): string[] => {
+  const branch = process.env.GITHUB_BASE_REF || 'main';
+  return [`origin/${branch}`, 'origin/main', 'main', 'FETCH_HEAD'];
+};
+
+/** The PR/base template: local refs first, then a depth-1 fetch of origin/main (or GITHUB_BASE_REF).
+ * Verify CI checkouts the PR head only — we must not change verify.yml (owner-gated). */
 export const readBaseTemplate = (cwd = root): string | null => {
-  for (const ref of ['origin/main', 'main']) {
-    const r = spawnSync('git', ['show', `${ref}:src/references/config-template.md`], {
-      cwd,
-      encoding: 'utf8',
-    });
-    if (r.status === 0 && r.stdout) return r.stdout;
+  for (const ref of baseRefs()) {
+    const hit = showTemplate(cwd, ref);
+    if (hit) return hit;
+  }
+  const branch = process.env.GITHUB_BASE_REF || 'main';
+  const fetch = spawnSync('git', ['fetch', '--depth=1', '--quiet', 'origin', branch], {
+    cwd,
+    encoding: 'utf8',
+    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+    timeout: 30_000,
+  });
+  if (fetch.status !== 0) return null;
+  for (const ref of [`origin/${branch}`, 'origin/main', 'FETCH_HEAD', 'main']) {
+    const hit = showTemplate(cwd, ref);
+    if (hit) return hit;
   }
   return null;
 };

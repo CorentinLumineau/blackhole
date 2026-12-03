@@ -55,8 +55,8 @@ describe('allowedHit', () => {
 });
 
 describe('V-CONFIG-04 live template', () => {
-  test('the check runs and, when origin/main is readable, reports no unallowlisted consumers', () => {
-    const base = readBaseTemplate();
-    expect(base === null || runChecks().every((c) => c.ok)).toBe(true);
+  test('resolves a base template and reports no unallowlisted consumers', () => {
+    expect(readBaseTemplate()).not.toBeNull();
+    expect(runChecks().every((c) => c.ok)).toBe(true);
   });
 });
