@@ -2,7 +2,7 @@ import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { describe, expect, test } from 'bun:test';
-import { IS_WINDOWS, prependPath, withTempDir, writeBunCliStub } from './test-fixtures.ts';
+import { GH_CMD_STUB_UNRESOLVED, prependPath, withTempDir, writeBunCliStub } from './test-fixtures.ts';
 import { parseCiCapacity } from './ci-capacity.ts';
 import { countQueuedJobs, countRunners, MAX_RUNS_INSPECTED, readCiCapacity, resolveCiCapacityConfig, withDeadline, type CiCapacityConfig } from './ci-capacity-reader.ts';
 
@@ -162,8 +162,7 @@ describe('ci-capacity-read CLI', () => {
     expect(run({ repo: 'o/r', ci_capacity: { enabled: false, lanes: ['ci'] } })).toEqual({ code: 0, out: '', err: '' });
   });
 
-  // gh is a .cmd shim on Windows and Bun.spawn/spawnSync without a shell cannot resolve it, so the stub never runs there.
-  test.skipIf(IS_WINDOWS)('a GitHub reading round-trips through parseCiCapacity, reading both run statuses through a stub gh', () => {
+  test.skipIf(GH_CMD_STUB_UNRESOLVED)('a GitHub reading round-trips through parseCiCapacity, reading both run statuses through a stub gh', () => {
     withTempDir('ci-capacity-gh', (dir) => {
       const bin = path.join(dir, 'bin');
       fs.mkdirSync(bin);
@@ -195,7 +194,7 @@ console.log(JSON.stringify(answers[key]));`,
     });
   });
 
-  test.skipIf(IS_WINDOWS)('a gh that outlives --timeout-ms is no reading: a warning, no stdout, exit 0, well before gh would finish', () => {
+  test.skipIf(GH_CMD_STUB_UNRESOLVED)('a gh that outlives --timeout-ms is no reading: a warning, no stdout, exit 0, well before gh would finish', () => {
     withTempDir('ci-capacity-slow-gh', (dir) => {
       const bin = path.join(dir, 'bin');
       writeBunCliStub(bin, 'gh', 'setTimeout(() => console.log(\'{"runners":[]}\'), 20_000);');

@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import type { ForgeAdapter, ForgeIssue } from './lib/forge-adapter/types.ts';
-import { IS_WINDOWS, prependPath, writeBunCliStub } from './lib/test-fixtures.ts';
+import { GH_CMD_STUB_UNRESOLVED, prependPath, writeBunCliStub } from './lib/test-fixtures.ts';
 import { runApply, runDetect, runVerify } from './pareto-score.ts';
 
 const issue = (number: number, body = ''): ForgeIssue => ({ number, title: `Issue ${number}`, body, labels: [], milestone: null, state: 'OPEN' });
@@ -126,8 +126,7 @@ describe('pareto-score detect --max-age-days', () => {
     expect(r.stderr.toString()).not.toContain('Unknown flag');
   });
 
-  // gh is a .cmd shim on Windows and Bun.spawn/spawnSync without a shell cannot resolve it, so the stub never runs there.
-  test.skipIf(IS_WINDOWS)('accepts a non-negative number and exits 0', () => {
+  test.skipIf(GH_CMD_STUB_UNRESOLVED)('accepts a non-negative number and exits 0', () => {
     const r = detect('--max-age-days', '3');
     expect(r.stderr.toString()).not.toContain('Usage:');
     expect(r.exitCode).toBe(0);
