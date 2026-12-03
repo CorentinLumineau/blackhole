@@ -29,7 +29,8 @@ const sharedGoal = {
 
 describe('epic-milestones CLI', () => {
   test('inactive PR-sizing engine yields issue mode, one plan per child with a null id', () => {
-    const input = write('shared.json', sharedGoal);
+    // The input asks for milestone mode (one plan for the shared goal); only an applied inactive --config yields two.
+    const input = write('shared.json', { ...sharedGoal, mode: 'milestone' });
     const config = write('inactive-config.json', {});
     const { code, out } = run('--input', input, '--config', config);
     expect(code).toBe(0);
