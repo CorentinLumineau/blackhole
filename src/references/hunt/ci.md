@@ -41,7 +41,7 @@ but unread suspicion is `STALE`/not reported.
 
 **Bulk analysis**: waits or job and run scans over many runs go through one cached export or a
 workflow, never N REST calls (a 1,000-run scan starves the account's 5,000/h GitHub REST budget).
-Skip the scan when `bun run scripts/gh-budget.ts` returns `BACK-OFF` or `STOP`.
+Skip the scan when `bun run scripts/gh-budget.ts` returns `back-off` or `stop`.
 
 Broken CI (a job that fails, a syntax error, a missing secret that makes the pipeline
 red) stays `bug`. Application SOLID stays `best-practices`. Security-specific footguns
