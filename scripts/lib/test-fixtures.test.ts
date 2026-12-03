@@ -106,6 +106,7 @@ describe('withLinkedWorktree — silent git failure surfaces immediately (#756/#
           const gitPath = path.join(mainRepo, '.git');
           fs.renameSync(gitPath, `${gitPath}.removed`);
           fs.writeFileSync(gitPath, `gitdir: ${path.join(mainRepo, 'nonexistent-gitdir')}\n`);
+          expect(fs.statSync(gitPath).isFile()).toBe(true);
           return path.join(mainRepo, '.worktrees');
         },
       );

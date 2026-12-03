@@ -6,6 +6,7 @@ import * as path from 'path';
 import { collectStatusReport } from './campaign-status.ts';
 import { runForgeSync, summaryLine, type ForgeSyncOutcome } from './forge-sync.ts';
 import type { SyncResult } from './lib/forge-sync.ts';
+import { ISSUE_LIMIT } from './lib/pareto-score.ts';
 import { fakeForge, prRow } from './lib/campaign-status/forge-fake.ts';
 import type { ForgeIssue } from './lib/forge-adapter/types.ts';
 import type { PrLanding } from './lib/forge-adapter/pr-landing.ts';
@@ -74,6 +75,36 @@ describe('forge-sync from a fresh checkout (only config.json)', () => {
     expect(closing.calls.filter((c) => c === 'issueList')).toHaveLength(2);
     expect(r.closed).toEqual([1]);
     expect((read('queue.json').issues as Record<string, unknown>)['1']).toMatchObject({ status: 'closed', phase: 'done' });
+  });
+
+  describe('an entry on neither forge list', () => {
+    const seed = async () => {
+      await runForgeSync(campaign(), { adapter: forge(), now: NOW });
+    };
+    const status = (n: number) => ((read('queue.json').issues as Record<string, { status: string; phase: string }>)[String(n)]);
+
+    test('closes when the open list was read whole', async () => {
+      await seed();
+      const r = synced(await runForgeSync(campaign(), { adapter: fakeForge({ issues: [issue(1)], prs: { all: [] } }), now: NOW }));
+      expect(r.closed).toEqual([2]);
+      expect(status(2)).toMatchObject({ status: 'closed', phase: 'done' });
+      expect(status(1)).toMatchObject({ status: 'ready' });
+    });
+
+    test('stays live when the open list filled its limit', async () => {
+      await seed();
+      const full = Array.from({ length: ISSUE_LIMIT }, (_, i) => issue(1 + (i === 0 ? 0 : 100 + i)));
+      const r = synced(await runForgeSync(campaign(), { adapter: fakeForge({ issues: full, prs: { all: [] } }), now: NOW }));
+      expect(r.closed).toEqual([]);
+      expect(status(2).status).not.toBe('closed');
+    });
+
+    test('stays live on GitLab, whose unpaged list is clamped below the limit', async () => {
+      await seed();
+      const r = synced(await runForgeSync(campaign(), { adapter: fakeForge({ forge: 'gitlab', issues: [issue(1)], prs: { all: [] } }), now: NOW }));
+      expect(r.closed).toEqual([]);
+      expect(status(2).status).not.toBe('closed');
+    });
   });
 
   test('a failed forge read writes nothing', async () => {

@@ -339,6 +339,20 @@ describe('GitLabForgeAdapter', () => {
     expect(prs[0]).toMatchObject({ number: 5, state: 'MERGED', mergedAt: '2026-11-12T08:00:00Z' });
   });
 
+  test('prList of closed lists merged and closed merge requests and maps sha and target branch', async () => {
+    runGlabJsonSpy = spyOn(glabCli, 'runGlabJson').mockImplementation(((args: string[]) =>
+      args.includes('--merged')
+        ? [{ iid: 7, title: 'm', source_branch: 'f', state: 'merged', sha: 'a'.repeat(40), target_branch: 'main' }]
+        : [{ iid: 8, title: 'c', source_branch: 'g', state: 'closed' }]) as never);
+    const prs = await new GitLabForgeAdapter('group/project').prList({ state: 'closed', limit: 100 });
+    const flags = runGlabJsonSpy.mock.calls.map((c: unknown[]) => c[0] as string[]);
+    expect(flags.some((a) => a.includes('--merged'))).toBe(true);
+    expect(flags.some((a) => a.includes('--closed'))).toBe(true);
+    expect(prs.map((p) => p.number)).toEqual([7, 8]);
+    expect(prs[0]).toMatchObject({ state: 'MERGED', headRefOid: 'a'.repeat(40), baseRefName: 'main' });
+    expect(prs[1].headRefOid).toBeUndefined();
+  });
+
   test('prView maps a single glab merge request row', async () => {
     runGlabJsonSpy = spyOn(glabCli, 'runGlabJson').mockReturnValue({
       iid: 30,
