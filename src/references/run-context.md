@@ -3,7 +3,10 @@
 Blackhole runs on hosts and surfaces that offer different tools: a local Claude Code CLI, a
 Claude Code cloud session, a Claude Project thread, a headless `claude -p` job, the Cursor
 desktop agent, Cursor Cloud, Google Antigravity (`agy` CLI or ACP / T3 Code), and Unharnessed
-(a single Python REPL tool). Run-context resolution
+(a single Python REPL tool). The host adapters (`scripts/lib/host-adapter.ts`) are `claude`, `cursor`,
+`antigravity`, `grokbot` and `generic` (any other harness, e.g. Codex, via `--host generic`); Grokbot and
+generic have no readable usage source, so they record usage `none` unless `--usage-file <path>` supplies a
+reading. Run-context resolution
 (`documentation/decisions/ADR-046-run-context-resolution.md`) records what this run can do and
 routes the campaign from that record, once, at bootstrap. No agent prompt should assume a host
 capability; it reads `.blackhole/run-context.json` instead.
