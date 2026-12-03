@@ -9,7 +9,15 @@ const root = path.resolve(import.meta.dirname, '..');
 export type ReleaseDeps = {
   build?: () => void;
   execGit?: (cmd: string) => string;
+  sleep?: (ms: number) => void;
 };
+
+const RELEASE_PUSH_RETRIES = 2;
+const RELEASE_PUSH_RETRY_DELAY_MS = 2000;
+
+function blockingSleep(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
 
 function repoPaths(repoRoot: string) {
   const releasesDir = path.join(repoRoot, '.github', 'releases');
@@ -86,7 +94,7 @@ export function findManifestVersionMismatches(
 
 function tagExists(git: (cmd: string) => string, tag: string): boolean {
   try {
-    git(`git rev-parse refs/tags/${tag}`);
+    git(`git rev-parse --verify --quiet refs/tags/${tag}`);
     return true;
   } catch {
     return false;
@@ -193,12 +201,13 @@ export function bumpVersionAndBuild(repoRoot: string, version: string, deps?: Re
   (deps?.build ?? build)();
 }
 
-export function tagRelease(repoRoot: string, tag: string, deps?: ReleaseDeps): void {
+/** Annotated tag on `rev` (default HEAD); a resume passes the prepare commit so later commits on main stay outside the release. */
+export function tagRelease(repoRoot: string, tag: string, deps?: ReleaseDeps, rev?: string): void {
   validateRelease(repoRoot, tag, { deps });
   const git = createGit(repoRoot, deps);
   const message = `Release ${tag}`;
-  git(`git tag -a ${tag} -m "${message}"`);
-  console.log(`✓ Created annotated tag ${tag} on ${git('git rev-parse --short HEAD')}`);
+  git(`git tag -a ${tag} -m "${message}"${rev ? ` ${rev}` : ''}`);
+  console.log(`✓ Created annotated tag ${tag} on ${git(`git rev-parse --short ${rev ?? 'HEAD'}`)}`);
 }
 
 export function pushRelease(repoRoot: string, tag: string, deps?: ReleaseDeps): void {
@@ -207,8 +216,18 @@ export function pushRelease(repoRoot: string, tag: string, deps?: ReleaseDeps): 
     console.error(`Tag ${tag} does not exist locally. Run: bun run release tag ${tag}`);
     process.exit(1);
   }
-  git('git push origin main');
-  git(`git push origin ${tag}`);
+  // One atomic push: a rejected tag must never leave the release commit on main without it.
+  // Retried because a transient rejection is the common cause; the last error is rethrown.
+  const sleep = deps?.sleep ?? blockingSleep;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      git(`git push --atomic origin main ${tag}`);
+      break;
+    } catch (error) {
+      if (attempt >= RELEASE_PUSH_RETRIES) throw error;
+      sleep(RELEASE_PUSH_RETRY_DELAY_MS);
+    }
+  }
   console.log(`✓ Pushed main and ${tag} — CI will publish the GitHub release`);
 }
 
