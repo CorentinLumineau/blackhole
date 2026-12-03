@@ -431,6 +431,7 @@
 | reviews/review-feat-stack-native-stacked-prs-slice-1b-snapshot-nativestack-and-guards-g1-g3.md | Review artifact for issue #1802 (LGTM) | review | current | on file change |
 | reviews/review-feat-status-page-one-call-artifactdata-refresh-via-store-kind-datasets-slice-a-o.md | Review artifact for issue #1927 (LGTM) | review | current | on file change |
 | reviews/review-feat-usage-usage-probe-from-oauth-and-claude-config-dir-cache-path.md | Review artifact for issue #1738 (LGTM) | review | current | on file change |
+| reviews/review-feat-wave-plan-r6-oversized-unit-refusal-at-implement-plan-budget-advisory.md | Review artifact for issue #1791 (LGTM) | review | current | on file change |
 | reviews/review-feat-waves-planwave-route-chain-table-and-wave-plan-ts-plan.md | Review artifact for issue #1788 (LGTM) | review | current | on file change |
 | reviews/review-feat-waves-wave-plan-check-receipt-and-mandatory-spawn-step-v-wave-01.md | Review artifact for issue #1789 (LGTM) | review | current | on file change |
 | reviews/review-feat-workflows-canonical-rolling-wave-campaign-chains-workflow-1707.md | Review artifact for issue #1707 (LGTM) | review | current | on file change |
