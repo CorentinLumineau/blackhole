@@ -3,7 +3,7 @@ import { readScope, type CampaignScope } from '../../forge-scope.ts';
 import { classPreview, groupBlockedRows, waitReason } from './blocked-classes.ts';
 import { formatMergeNextItem, mergeNextOrder, trunkFixIssues } from '../merge-next.ts';
 import { formatStackMergeOrder, stackMergeOrder } from '../stack-parent.ts';
-import { budgetRows } from './budget.ts';
+import { budgetRows, parallelMaxOf } from './budget.ts';
 import { DECIDE_HINT, runRows } from './run-state.ts';
 import { SCOPE_LABELS } from './record.ts';
 import { formatScopeLabel } from './scope-label.ts';
@@ -238,7 +238,7 @@ export function renderConfigSummary(config: ConfigSummaryInput): string {
     '',
     `**Scope:** ${formatScopeLabel(readScope(config), 'markdown')}`,
     `**Merge mode:** ${config.merge_mode ?? 'unset (bootstrap-blocking)'}`,
-    `**Parallel max:** ${config.parallel_max ?? 4}`,
+    `**Parallel max:** ${parallelMaxOf(config)}`,
     `**Kaizen:** ${enabledLabel(kz, false)}`,
     // Absent block, absent field, or explicit `false` all render "disabled" — SSOT:
     // config-template.md's `docs_governance.enabled` row (issue #477).

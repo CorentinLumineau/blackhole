@@ -22,7 +22,6 @@ export type UsageBudgetConfig = {
     orchestrator_weekly_pct_per_hour: number;
     worker_weekly_pct_per_hour: number;
   };
-  max_workers: number;
   coordination: { role: 'manager' | 'peer' | 'solo'; manager_session: string | null; peer_floor: number };
 };
 
@@ -34,7 +33,7 @@ export type UsageVerdict = {
   reasons: string[];
   wake_at: number | null;
   hours_to_reset: number | null;
-  /** Workers the weekly target leaves room for, before the max_workers/parallelMax clamp; null without a target. */
+  /** Workers the weekly target leaves room for, before the parallel_max clamp; null without a target. */
   weekly_fit: number | null;
 };
 
@@ -55,7 +54,6 @@ export const DEFAULT_USAGE_BUDGET: UsageBudgetConfig = {
   // Weekly rates are starting points for a plan where ~1.2M subagent tokens moved the weekly % by
   // under a point; probe calibration replaces them.
   rates: { orchestrator_pct_per_hour: 6, worker_pct_per_hour: 7, orchestrator_weekly_pct_per_hour: 0.1, worker_weekly_pct_per_hour: 0.15 },
-  max_workers: 4,
   coordination: { role: 'solo', manager_session: null, peer_floor: 1 },
 };
 
@@ -125,7 +123,6 @@ export const resolveUsageBudget = (config: Record<string, unknown>): UsageBudget
       orchestrator_weekly_pct_per_hour: pick(rates, 'orchestrator_weekly_pct_per_hour', `${P}.rates.orchestrator_weekly_pct_per_hour`, d.rates.orchestrator_weekly_pct_per_hour, isPositive, 'a number > 0'),
       worker_weekly_pct_per_hour: pick(rates, 'worker_weekly_pct_per_hour', `${P}.rates.worker_weekly_pct_per_hour`, d.rates.worker_weekly_pct_per_hour, isPositive, 'a number > 0'),
     },
-    max_workers: pick(block, 'max_workers', `${P}.max_workers`, d.max_workers, (v) => Number.isInteger(v) && (v as number) >= 1, 'an integer >= 1'),
     coordination: {
       role: pick(coord, 'role', `${P}.coordination.role`, d.coordination.role, (v) => typeof v === 'string' && ROLES.includes(v), 'one of manager, peer, solo'),
       manager_session: pick<string | null>(coord, 'manager_session', `${P}.coordination.manager_session`, d.coordination.manager_session, (v) => v === null || typeof v === 'string', 'a string or null'),
@@ -225,9 +222,9 @@ export const workersAllowed = (
   if (!five) {
     reasons.push(paced
       ? 'five_hour absent: 5-hour rules skipped, the weekly target sizes the round'
-      : 'five_hour absent: 5-hour rules skipped, the weekly thresholds gate and max_workers caps the round');
+      : 'five_hour absent: 5-hour rules skipped, the weekly thresholds gate and parallel_max caps the round');
   }
-  const ceiling = Math.min(budget.max_workers, parallelMax);
+  const ceiling = parallelMax;
 
   if (week && week.used_percentage >= budget.weekly.stop_campaign_at) {
     return { ...base, verdict: 'STOP-CAMPAIGN', workers: 0, wake_at: null, reasons: [`seven_day ${week.used_percentage}% >= ${budget.weekly.stop_campaign_at}%`, ...reasons] };
