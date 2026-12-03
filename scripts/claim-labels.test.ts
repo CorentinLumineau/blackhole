@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { applyClaimLabels } from './lib/claim-release.ts';
+import { applyClaimLabels, claimLabelsOrCampaign } from './lib/claim-release.ts';
 import { claimExitCode, runClaimLabels, UsageError } from './claim-labels.ts';
 import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
 
@@ -42,6 +42,42 @@ describe('runClaimLabels', () => {
     expect(f.calls).toEqual([]);
   });
 
+  test('claim_labels wins over issue_labels.campaign: only claim_labels are added', async () => {
+    write({ claim_labels: ['in-progress:claude'], issue_labels: { campaign: 'blackhole/backlog' } });
+    const f = fake();
+    const report = await runClaimLabels(['--issue', '10', '--campaign-dir', dir], { adapter: f.adapter });
+    expect(report.claimed).toEqual([{ issue: 10, label: 'in-progress:claude' }]);
+    expect(f.calls).toEqual([['labelAdd', { type: 'issue', number: 10 }, ['in-progress:claude']]]);
+  });
+
+  test('no claim_labels: the campaign label is added once', async () => {
+    write({ issue_labels: { campaign: 'blackhole/backlog' } });
+    const f = fake();
+    const report = await runClaimLabels(['--issue', '10', '--campaign-dir', dir], { adapter: f.adapter });
+    expect(report).toEqual({ claimed: [{ issue: 10, label: 'blackhole/backlog' }], failed: [] });
+    expect(f.calls).toEqual([['labelAdd', { type: 'issue', number: 10 }, ['blackhole/backlog']]]);
+  });
+
+  test('neither configured: empty sets, no adapter call and one stderr line naming the issue', async () => {
+    write({});
+    const f = fake();
+    const lines: string[] = [];
+    const orig = console.error;
+    console.error = (...a: unknown[]) => void lines.push(a.join(' '));
+    try {
+      expect(await runClaimLabels(['--issue', '10', '--campaign-dir', dir], { adapter: f.adapter })).toEqual({ claimed: [], failed: [] });
+    } finally {
+      console.error = orig;
+    }
+    expect(f.calls).toEqual([]);
+    expect(lines).toEqual(['claim-labels: no claim_labels and no issue_labels.campaign configured: #10 not claimed']);
+  });
+
+  test('a malformed issue_labels.campaign throws with the key path', async () => {
+    write({ issue_labels: { campaign: 5 } });
+    await expect(runClaimLabels(['--issue', '10', '--campaign-dir', dir], { adapter: fake().adapter })).rejects.toThrow('issue_labels.campaign');
+  });
+
   test('a forge error fails open: it lands in failed and the call returns', async () => {
     write({ claim_labels: ['in-progress:claude'] });
     const f = fake([10]);
@@ -65,6 +101,23 @@ describe('runClaimLabels', () => {
   test('exit code is 1 when any claim failed, 0 otherwise', () => {
     expect(claimExitCode({ claimed: [], failed: [{ issue: 1, label: 'l', error: 'e' }] })).toBe(1);
     expect(claimExitCode({ claimed: [{ issue: 1, label: 'l' }], failed: [] })).toBe(0);
+  });
+});
+
+describe('claimLabelsOrCampaign', () => {
+  test('claim_labels first, else the campaign label, else none', () => {
+    expect(claimLabelsOrCampaign({ claim_labels: ['a', 'a'], issue_labels: { campaign: 'c' } })).toEqual(['a']);
+    expect(claimLabelsOrCampaign({ issue_labels: { campaign: 'c' } })).toEqual(['c']);
+    expect(claimLabelsOrCampaign({ issue_labels: {} })).toEqual([]);
+    expect(claimLabelsOrCampaign({})).toEqual([]);
+  });
+
+  test('an empty claim_labels array falls back to the campaign label', () => {
+    expect(claimLabelsOrCampaign({ claim_labels: [], issue_labels: { campaign: 'c' } })).toEqual(['c']);
+  });
+
+  test.each([[5], [''], ['  '], [['x']]])('issue_labels.campaign %p throws with the key path', (campaign) => {
+    expect(() => claimLabelsOrCampaign({ issue_labels: { campaign } })).toThrow('issue_labels.campaign');
   });
 });
 

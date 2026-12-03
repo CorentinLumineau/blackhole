@@ -10,6 +10,7 @@ import {
   renderDocIndexTable,
   renderFullIndexFile,
   renderRootIndexFile,
+  setIndexStatusCell,
   rootIndexRowFor,
   ROOT_DOC_INDEX_PATH,
 } from './doc-index-generate.ts';
@@ -422,5 +423,54 @@ describe('custom archive rule (contract seam)', () => {
       expect(renderFullIndexFile(dir, rule)).not.toContain('_old/gone.md');
       expect(renderFullIndexFile(dir, rule)).toContain('live.md');
     });
+  });
+});
+
+describe('setIndexStatusCell', () => {
+  const foreign = [
+    '# Docs',
+    '',
+    '| Title | Status | Path | Owner |',
+    '|-------|--------|------|-------|',
+    '| A | current | [plans/a.md](plans/a.md) | me |',
+    '| B | current | ./documentation/plans/b.md | you |',
+    '| C | current | plans/c.md | you |',
+    '',
+  ].join('\n');
+
+  const changedLines = (a: string, b: string): number[] =>
+    a.split('\n').flatMap((l, i) => (l === b.split('\n')[i] ? [] : [i]));
+
+  test('changes exactly one cell on one line of a foreign table (extra, reordered, link-style cells)', () => {
+    const r = setIndexStatusCell(foreign, 'plans/a.md', 'archived');
+    expect(r.changed).toBe(true);
+    expect(changedLines(foreign, r.content)).toEqual([4]);
+    expect(r.content.split('\n')[4]).toBe('| A | archived | [plans/a.md](plans/a.md) | me |');
+    expect(r.content.split('\n').length).toBe(foreign.split('\n').length);
+  });
+
+  test('matches a ./documentation/-prefixed path cell', () => {
+    const r = setIndexStatusCell(foreign, 'plans/b.md', 'archived');
+    expect(r.content.split('\n')[5]).toBe('| B | archived | ./documentation/plans/b.md | you |');
+  });
+
+  test('a path not in the table returns changed false and identical content', () => {
+    expect(setIndexStatusCell(foreign, 'plans/zzz.md', 'archived')).toEqual({ content: foreign, changed: false });
+  });
+
+  test('a header without a status column returns changed false and identical content', () => {
+    const noStatus = '| path | summary |\n|---|---|\n| plans/a.md | x |\n';
+    expect(setIndexStatusCell(noStatus, 'plans/a.md', 'archived')).toEqual({ content: noStatus, changed: false });
+  });
+
+  test('an already-archived cell returns changed false', () => {
+    const done = foreign.replace('| A | current', '| A | archived');
+    expect(setIndexStatusCell(done, 'plans/a.md', 'archived')).toEqual({ content: done, changed: false });
+  });
+
+  test('a header named path in column 0 is found by name', () => {
+    const own = '# Documentation Index\n\n| path | summary | type | status | review_trigger |\n|---|---|---|---|---|\n| plans/a.md | s | plan | current | on release |\n';
+    const r = setIndexStatusCell(own, 'plans/a.md', 'archived');
+    expect(r.content).toBe(own.replace('| plan | current |', '| plan | archived |'));
   });
 });
