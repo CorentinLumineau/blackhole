@@ -17,7 +17,7 @@ export type GhBudgetVerdict = {
 
 export const DEFAULT_GH_BUDGET: GhBudgetThresholds = { backOffPct: 30, stopPct: 10 };
 
-const VERDICT_NAMES: readonly string[] = ['ok', 'back-off', 'stop', 'unavailable'];
+export const VERDICT_NAMES: readonly string[] = ['ok', 'back-off', 'stop', 'unavailable'];
 
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
