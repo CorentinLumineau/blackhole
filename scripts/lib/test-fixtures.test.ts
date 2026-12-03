@@ -102,8 +102,11 @@ describe('withLinkedWorktree — silent git failure surfaces immediately (#756/#
           // repo (macOS tmp paths can sit under one) and `worktree add` succeeds. A gitfile
           // pointing nowhere stops discovery at this directory and fails deterministically.
           const gitPath = path.join(mainRepo, '.git');
-          fs.rmSync(gitPath, { recursive: true, force: true });
+          // Renamed away rather than deleted: a recursive delete can lose a race with a stray git
+          // process writing under `.git`, leaving the directory in place for the write below.
+          fs.renameSync(gitPath, `${gitPath}-gone`);
           fs.writeFileSync(gitPath, `gitdir: ${path.join(mainRepo, 'nonexistent-gitdir')}\n`);
+          expect(fs.statSync(gitPath).isFile()).toBe(true);
           return path.join(mainRepo, '.worktrees');
         },
       );
