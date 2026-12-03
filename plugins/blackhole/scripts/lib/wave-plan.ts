@@ -126,7 +126,12 @@ export function buildReceipt(input: WaveInput, proposal: Proposal, expected: Wav
   const held = (proposal.skips ?? []).map(({ id, reason }) => ({ id, reason }));
   const { campaigns, parallelMax, pace, usage, resource } = input;
   const inputs_digest = sha256(JSON.stringify(canonical({ campaigns, parallelMax, pace, usage, resource })));
-  const approved = { units: units.map((u) => u.id).sort(), actions: actions.map((a) => `${a.id}:${a.action}`).sort(), held: held.map((h) => `${h.id}:${h.reason}`).sort() };
   const slots = { slots: expected.slots, test_slots: expected.testSlots, light_only: expected.lightOnly };
-  return { receipt_id: sha256(`${inputs_digest}\n${JSON.stringify(approved)}`), inputs_digest, units, actions, held, slots, at };
+  return { receipt_id: receiptId({ inputs_digest, units, actions, held }), inputs_digest, units, actions, held, slots, at };
+}
+
+/** The one definition of `receipt_id`: a hash of the inputs digest and the approved set, each unit with its step and chain. The writer and every verifier call it, so they cannot drift. */
+export function receiptId({ inputs_digest, units, actions, held }: Pick<Receipt, 'inputs_digest' | 'units' | 'actions' | 'held'>): string {
+  const approved = { units: units.map((u) => `${u.id}:${u.step ?? ''}:${(u.chain ?? []).join('>')}`).sort(), actions: actions.map((a) => `${a.id}:${a.action}`).sort(), held: held.map((h) => `${h.id}:${h.reason}`).sort() };
+  return sha256(`${inputs_digest}\n${JSON.stringify(approved)}`);
 }
