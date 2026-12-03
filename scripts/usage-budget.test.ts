@@ -5,6 +5,7 @@ import { spawnSync } from 'child_process';
 import { root } from './lib/build/paths.ts';
 import { withTempDir } from './lib/test-fixtures.ts';
 import { parseUsage } from './usage-budget.ts';
+import { acquireSlot, resolveStore } from './lib/worker-slots.ts';
 
 const cli = path.join(root, 'scripts', 'usage-budget.ts');
 const NOW = 1_800_000_000;
@@ -102,6 +103,30 @@ describe('usage-budget CLI', () => {
       const r = run(dir, ['--usage', usageJson(10, 10), '--ci-capacity', '{"idle_runners":0,"busy_runners":2,"queued_jobs":0}']);
       expect(r.out.workers).toBe(1);
       expect(r.out.reasons.join(' ')).toContain('busy');
+    });
+  });
+
+  test('--slot-cap lowers workers to the slots other sessions leave free, to zero when all are held', () => {
+    withTempDir('usage-budget-cli', (dir) => {
+      const slotsDir = path.join(dir, 'slots');
+      const base = run(dir, ['--usage', usageJson(10, 10)]).out.workers;
+      expect(base).toBeGreaterThan(1);
+      const store = resolveStore({ dir: slotsDir });
+      acquireSlot(store, { session: 'other', repo: 'r', issue: 1, cap: 4 }, NOW * 1000);
+      const capped = run(dir, ['--usage', usageJson(10, 10), '--slot-cap', '2', '--slots-dir', slotsDir]);
+      expect(capped.out.workers).toBe(1);
+      expect(capped.out.reasons.join(' ')).toContain('worker slots');
+      acquireSlot(store, { session: 'other', repo: 'r', issue: 2, cap: 4 }, NOW * 1000);
+      expect(run(dir, ['--usage', usageJson(10, 10), '--slot-cap', '2', '--slots-dir', slotsDir]).out.workers).toBe(0);
+    });
+  });
+
+  test('a bad --slot-cap fails open: warns, exit 0, workers unchanged', () => {
+    withTempDir('usage-budget-cli', (dir) => {
+      const r = run(dir, ['--usage', usageJson(10, 10), '--slot-cap', 'many']);
+      expect(r.code).toBe(0);
+      expect(r.out.workers).toBe(run(dir, ['--usage', usageJson(10, 10)]).out.workers);
+      expect(r.err).toContain('--slot-cap');
     });
   });
 

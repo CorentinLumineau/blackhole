@@ -37,6 +37,10 @@ step 8), so a long turn keeps its claims live.
    runners and queued jobs in the configured `ci_capacity.lanes`; no output, a non-zero exit or a warning
    means no reading, so log the warning and keep the usage `workers` (fail-open, never a pause). A CI cap
    shows in the verdict's `reasons` (`ci capacity: ...`) and can only lower `workers`.
+   When the owner pacing decision sets a worker cap shared by every campaign session on this account and host, take a slot per
+   worker with `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/worker-slots.ts acquire --cap <n> --session <id> --repo <name> --issue <N>` (exit 1: cap held, spawn nothing for it),
+   release it with `release` at merge or blocker, and pass `--slot-cap <n>` to `usage-budget.ts` and `resource-gate.ts` so a round never plans
+   past the free slots. The pool is one lock file outside any repo; a crashed session's slot is reclaimed once its lease (40 minutes) lapses.
    This round's target is the **smallest** of the pace target, the usage `workers` and (step 2) the
    resource `batch_size`.
    Pace gate: `STOP-NEW` spawns nothing (let in-flight workers finish, checkpoint, tell the owner),
