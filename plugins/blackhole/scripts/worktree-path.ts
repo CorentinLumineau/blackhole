@@ -25,6 +25,17 @@ export function defaultWorktreeRoot(repo: string | undefined, cloneTop: string, 
   return path.join(tmp, 'blackhole', slug);
 }
 
+/** The worktree root for a campaign: `scratchpad_dir` resolved against the clone top, else the per-repo default. */
+export function resolveWorktreeRoot(
+  config: { repo?: unknown; scratchpad_dir?: unknown },
+  campaignDir: string,
+  tmp: string = os.tmpdir(),
+): string {
+  const base = path.dirname(campaignDir);
+  const explicit = typeof config.scratchpad_dir === 'string' && config.scratchpad_dir.trim() ? config.scratchpad_dir : null;
+  return explicit ? path.resolve(base, explicit) : defaultWorktreeRoot(typeof config.repo === 'string' ? config.repo : undefined, base, tmp);
+}
+
 type Result = { code: number; out?: string; err?: string };
 
 const realOrSelf = (p: string): string => (fs.existsSync(p) ? fs.realpathSync(p) : p);
@@ -40,8 +51,7 @@ export function run(argv: string[], tmp: string = os.tmpdir()): Result {
 
   const configFile = path.join(campaignDir, 'config.json');
   const config = (fs.existsSync(configFile) ? readJsonFile(configFile, configFile) : {}) as { repo?: unknown; scratchpad_dir?: unknown };
-  const explicit = typeof config.scratchpad_dir === 'string' && config.scratchpad_dir.trim() ? config.scratchpad_dir : null;
-  const root = explicit ? path.resolve(base, explicit) : defaultWorktreeRoot(typeof config.repo === 'string' ? config.repo : undefined, base, tmp);
+  const root = resolveWorktreeRoot(config, campaignDir, tmp);
   const wt = path.join(root, `wt-${issue}`);
 
   if (fs.existsSync(wt) && fs.readdirSync(wt).length > 0) {

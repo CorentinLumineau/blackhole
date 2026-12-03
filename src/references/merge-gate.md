@@ -33,7 +33,8 @@ poll/retry/rerun mechanics themselves are `phase-loop.md` § Merge protocol step
   --checks <file> --runs <runs file>` (the head's `actions/runs`; a newer same-workflow run replaces an older failing or cancelled one), which reads `merge_ready.required_checks`
   (`--required <name>` overrides). Nothing executed, or a required check missing or skipped, is
   `pending`; with no list any skipped gating check is `pending`, naming `merge_ready.required_checks`.
-- **Interval**: poll `bun run scripts/pr-readiness.ts --json <n>` every 60s while the background CI-wait is outstanding; a `gate_run` of `"absent"` (the `gate-absent` reason) is not pending: the gate workflow never ran on that head.
+- **Interval**: poll `bun run scripts/pr-readiness.ts --json <n>` (only with `decisions.owner_gate.gate_workflow` set, else `gh pr checks <n>`; see `phase-loop.md` step 2) every 120s while the background CI-wait is outstanding (cadence floor: **Cadence** below); a `gate_run` of `"absent"` (the `gate-absent` reason) is not pending: the gate workflow never ran on that head.
+- **Cadence (canonical)**: Never run `gh run watch` without `--interval >= 120`; prefer one status read per turn or a background poll of at least 120 s; analyses over many runs or jobs go through a workflow or a cached export, never N REST calls.
 - **Cap**: 20 minutes of total CI-wait per PR before the 2-retry/reclassify
   path in `phase-loop.md` step 2 takes over: above the `V-PARETO-01` foreground
   10 min threshold (a background wait), well under the 40-45 min waits flagged as excessive.
@@ -133,7 +134,7 @@ exactly one in-scope issue makes this vacuously true (nothing else to wait for) 
 degrades to immediate-mode behavior for a single-issue scope.
 
 **Scope is re-evaluated every orchestrator turn**, not frozen when the batch wait begins — the same
-design already used for wave computation (`queue-dag.md` Step 4). An issue entering or leaving scope
+design already used for wave computation (`queue-dag.md` Steps 4-5). An issue entering or leaving scope
 mid-wait (label added/removed, milestone reassigned) is picked up naturally on the next
 `mergeEligible` evaluation; there is no separate "batch snapshot" state to keep in sync. Per
 ADR-005's Key Assumptions "Oversimplified" marker, this is the intended design, not an omission.
@@ -147,7 +148,7 @@ discovered only when a merge is attempted). Build one directed graph from the
 - `depends_on` edges (issue → each entry in its `depends_on`)
 - `merge_after` edges (issue → each entry in its `merge_after`)
 
-Detect cycles with the same topological-sort technique `queue-dag.md` Step 4 already uses for wave
+Detect cycles with the same topological-sort technique `queue-dag.md` Steps 4-5 already uses for wave
 computation (Kahn's algorithm or DFS with a recursion stack) — do not add a second cycle-detection
 implementation; the two graphs share detection logic even though `depends_on` and `merge_after`
 remain distinct fields with distinct semantics (implementation-start gate vs. merge-time gate).
@@ -243,6 +244,21 @@ Persisting after each individual merge — rather than issuing every `gh pr merg
 is what turns a mid-batch failure into a resumable state: the next orchestrator turn picks up
 `mergeEligible()` evaluation exactly where it left off (predecessors already merged stay resolved),
 with no rollback logic required for the PRs that already landed.
+
+### File-backed merge train
+
+`bun run scripts/merge-train.ts step --queue <file> [--json] [--config <path>]` runs the per-PR
+loop above as one idempotent step per call, so a restart resumes from the queue file instead of
+from memory. `scripts/merge-train.ts` and `scripts/lib/merge-gate/merge-train.ts` are the SSOT
+for the lock, the classification (ready, waiting, stuck, blocked) and the state transitions.
+
+- **Queue file** (`.blackhole/merge-train.json`): `version`, `repo`, `merge_command` (an argv
+  array with `{pr}` and `{head}`, spawned without a shell), optional `stuck_after_minutes` and
+  `drift_exit_code`, and `prs[]`. The caller orders `prs[]`; `mergeNextOrder` can feed it.
+- **Merge command exits**: 0 merged, 124 gate timeout (one rerun), `drift_exit_code` base drift
+  (one rebase through `updatePrBranch`, never on an owner-gated PR), anything else blocks the PR.
+- **Exit codes**: 0 for every verdict (blocked, stuck and `locked` are data), 1 for an invalid
+  queue file or a refused state write, 2 for usage.
 
 ## 5. Review artifact presence + content gate (ADR-021 D3, issue #445; content check issue #806)
 
@@ -443,6 +459,8 @@ merges into*. A stacked PR — base a sibling feature branch — produced output
 from a merge onto the campaign base, and `queue.json` then recorded a landing that never reached
 `target_branch`. Stacking stays legitimate; the silence around it does not. § 7 owns the stacked
 *children* of a merging parent; this section owns the base the merging PR itself lands on.
+
+**Native stack guard**: a PR that is a member of an open GitHub native stack merges only as the bottom of its stack and is never retargeted (`bun run scripts/native-stack.ts guard --action merge`, ADR-078; ADR-051 D4 is unchanged for Blackhole's own actions). A native member is not repaired by replay: after the bottom merges GitHub retargets and rebases the next member itself (ADR-078 D5), so § 7's retarget is refused for it by this guard.
 
 **Pre-merge assertion** (`phase-loop.md` § Merge protocol **Step 0.8**). Read the PR's `baseRefName`
 and require it to equal `config.json`'s `target_branch`. A different base proceeds only when

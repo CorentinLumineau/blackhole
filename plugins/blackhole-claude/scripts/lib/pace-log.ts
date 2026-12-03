@@ -1,4 +1,5 @@
 import { readJsonl, writeJsonlCapped } from './fs.ts';
+import { VERDICT_NAMES, type GhBudgetVerdict, type GhBudgetVerdictName } from './gh-budget.ts';
 import type { PaceGateVerdict } from './pace-gate.ts';
 import type { ResourceGateVerdict } from './resource-gate.ts';
 import type { UsageVerdict, UsageVerdictName } from './usage-budget.ts';
@@ -7,7 +8,8 @@ import type { UsageVerdict, UsageVerdictName } from './usage-budget.ts';
 // per round holding the gate verdicts, the planned batch and the effective concurrency. Newest
 // MAX_LINES lines are kept; the file is diagnostic only, except that the turn-start resume step
 // reads the latest line's `rate_limit_stop` to treat the previous turn as a pause. `usage` is
-// optional: records written before the usage leg have none and still parse.
+// optional: records written before the usage leg have none and still parse, as do records without
+// `gh_budget`, the GitHub REST budget leg (scripts/gh-budget.ts).
 
 export const MAX_LINES = 200;
 
@@ -22,12 +24,20 @@ export type UsageRecord = {
   wake_at: number | null;
 };
 
+/** The slice of `wave-receipt.json` a round records (`wave-plan.ts check`). */
+export type ReceiptInput = { receipt_id: string; units: Array<{ id: string }>; held: Array<{ id: string; reason: string }>; slots: { light_only: boolean } };
+
+/** The fields of `scripts/gh-budget.ts`'s stdout the round consumes; a consumer script may omit the rest. */
+export type GhBudgetInput = Pick<GhBudgetVerdict, 'verdict' | 'reset' | 'reason'>;
+
 export type PaceRecord = {
   at: string;
   planned: number;
   pace: PaceGateVerdict;
   resource: ResourceGateVerdict | null;
   usage?: UsageRecord | null;
+  receipt?: { receipt_id: string; units: string[]; light_only: boolean; held: string[] };
+  gh_budget?: { verdict: GhBudgetVerdictName; reset: number | null } | null;
   effective: number;
   rate_limit_stop: boolean;
   reasons: string[];
@@ -44,6 +54,8 @@ export const buildPaceRecord = (
   pace: PaceGateVerdict,
   resource: ResourceGateVerdict | null,
   usage: UsageGateOutput | null = null,
+  receipt: ReceiptInput | null = null,
+  ghBudget: GhBudgetInput | null = null,
 ): PaceRecord => {
   const counts = [pace.concurrency];
   // unavailable must fail open: a missing host sample never cuts the batch to 0, even if a
@@ -53,6 +65,9 @@ export const buildPaceRecord = (
     counts.push(size);
   }
   if (usage && USAGE_CUTS.includes(usage.verdict)) counts.push(usage.workers);
+  // back-off lowers the round to one worker; stop spawns none. ok and unavailable (fail open) never cut.
+  if (ghBudget?.verdict === 'back-off') counts.push(1);
+  if (ghBudget?.verdict === 'stop') counts.push(0);
   return {
     at: new Date(now * 1000).toISOString(),
     planned,
@@ -61,10 +76,14 @@ export const buildPaceRecord = (
     usage: usage
       ? { verdict: usage.verdict, workers: usage.workers, five_hour_pct: usage.five_hour_pct ?? null, weekly_pct: usage.weekly_pct ?? null, wake_at: usage.wake_at }
       : null,
+    ...(receipt
+      ? { receipt: { receipt_id: receipt.receipt_id, units: receipt.units.map((u) => u.id), light_only: receipt.slots.light_only, held: receipt.held.map((h) => `${h.id}: ${h.reason}`) } }
+      : {}),
+    gh_budget: ghBudget ? { verdict: ghBudget.verdict, reset: ghBudget.reset } : null,
     effective: Math.min(...counts),
     // A rate-limit stop must never be read as a task failure: this flag is what the next turn and the dashboard see.
-    rate_limit_stop: pace.verdict === 'STOP-NEW' || (usage !== null && USAGE_PAUSES.includes(usage.verdict)),
-    reasons: [...pace.reasons, ...(resource?.reasons ?? []), ...(usage?.reasons ?? [])],
+    rate_limit_stop: pace.verdict === 'STOP-NEW' || (usage !== null && USAGE_PAUSES.includes(usage.verdict)) || ghBudget?.verdict === 'stop',
+    reasons: [...pace.reasons, ...(resource?.reasons ?? []), ...(usage?.reasons ?? []), ...(ghBudget?.reason ? [ghBudget.reason] : [])],
   };
 };
 
@@ -76,6 +95,9 @@ const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isF
 const isPctOrNull = (v: unknown): boolean => v === undefined || v === null || isCount(v);
 const USAGE_VERDICTS: UsageVerdictName[] = ['GO', 'unavailable', 'NO-NEW-STARTS', ...USAGE_PAUSES];
 
+/** True for a wave receipt (`wave-plan.ts check`) carrying what a pace-log record reads from it. */
+export const isReceipt = (v: unknown): v is ReceiptInput =>
+  isObject(v) && typeof v.receipt_id === 'string' && Array.isArray(v.units) && Array.isArray(v.held) && isObject(v.slots) && typeof v.slots.light_only === 'boolean';
 export const isPaceVerdict = (v: unknown): v is PaceGateVerdict =>
   isObject(v) && PACE_VERDICTS.includes(v.verdict as string) && isCount(v.concurrency) && isReasons(v.reasons);
 export const isResourceVerdict = (v: unknown): v is ResourceGateVerdict =>
@@ -90,6 +112,9 @@ export const isUsageRecordVerdict = (v: unknown): v is UsageGateOutput =>
   isPctOrNull(v.five_hour_pct) &&
   isPctOrNull(v.weekly_pct);
 
+export const isGhBudgetVerdict = (v: unknown): v is GhBudgetInput =>
+  isObject(v) && VERDICT_NAMES.includes(v.verdict as string) && (v.reset === null || isCount(v.reset)) && (v.reason === undefined || typeof v.reason === 'string');
+
 const isRecord = (v: unknown): v is PaceRecord => isObject(v) && isObject(v.pace) && typeof v.pace.verdict === 'string' && isCount(v.effective);
 
 const readRecords = (logPath: string): PaceRecord[] => readJsonl(logPath, isRecord);
@@ -102,6 +127,7 @@ export const readLatestPaceRecord = (logPath: string): PaceRecord | null => read
 export const formatPaceLine = (r: PaceRecord): string => {
   const resource = r.resource ? `, resource ${r.resource.verdict}` : '';
   const usage = r.usage ? `, usage ${r.usage.verdict}${r.usage.wake_at ? ` until ${new Date(r.usage.wake_at * 1000).toISOString()}` : ''}` : '';
+  const ghBudget = r.gh_budget ? `, gh-budget ${r.gh_budget.verdict}` : '';
   const why = r.reasons[0] ? ` (${r.reasons[0]})` : '';
-  return `Pace: ${r.pace.verdict}${resource}${usage}, planned ${r.planned}, effective ${r.effective}${why} @ ${r.at}`;
+  return `Pace: ${r.pace.verdict}${resource}${usage}${ghBudget}, planned ${r.planned}, effective ${r.effective}${why} @ ${r.at}`;
 };

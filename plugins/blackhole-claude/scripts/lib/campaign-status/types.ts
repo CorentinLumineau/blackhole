@@ -39,8 +39,14 @@ export type QueueIssue = {
   /** Forge labels mirrored by the forge sync; `in-progress:*` / `agent:*` name the lane that owns the issue. */
   labels?: string[];
   depends_on?: number[];
+  /** Globs the plan declares it touches; `planWave` holds an issue whose globs overlap a live or admitted one. */
+  touch_paths?: string[];
+  /** Owns the schema migration; at most one such issue runs at a time. */
+  migration_slot?: boolean;
   /** What the last PR-dependency sync saw on the forge (forge-sync.md § 6.8). */
-  forge_deps?: { synced: string[]; body_cross: string[] };
+  forge_deps?: { synced: string[]; body_cross: string[]; read_at?: string };
+  /** The parent the last sub-issue sync saw on the forge, and when it was read (forge-sync.md § 6.8). */
+  forge_parent?: { synced: number | null; read_at?: string };
   size?: string;
   review_iteration?: number;
   rounds_to_lgtm?: number;
@@ -53,6 +59,8 @@ export type QueueIssue = {
   milestone?: string | null;
   /** Parent epic issue; a workstream source (`status_page.streams.from: epic`). */
   epic_parent?: number | null;
+  /** `audit` when the issue carries a label of `audit_scope_labels`; written by the forge sync, absent on every other entry. */
+  kind?: 'audit';
   route?: Route;
   /** Grouped dispatch (`wave_scheduling.pr_sizing`); absent until the grouping engine writes them. */
   group_id?: string;
@@ -66,7 +74,7 @@ export type QueueIssue = {
 export type QueueJson = {
   refreshed_at?: string;
   campaign_started_at?: string;
-  /** Owner pins: the run takes these first (`selectBatch`). */
+  /** Owner pins: the run takes these first (`planWave`). */
   user_queue_order?: number[];
   issues?: Record<string, QueueIssue>;
 };
@@ -207,7 +215,7 @@ export type PrFacts = {
   read_at: string;
 };
 
-export type StatusMode = 'dashboard' | 'config-summary' | 'json' | 'html' | 'data' | 'summary';
+export type StatusMode = 'dashboard' | 'config-summary' | 'json' | 'html' | 'data' | 'db-batch' | 'summary';
 
 export type StatusArgs = {
   mode: StatusMode;
@@ -217,6 +225,10 @@ export type StatusArgs = {
   outPath: string | null;
   /** `--data` only: absolute directory the row files are written to; null otherwise. */
   dataDir: string | null;
+  /** `--db-batch` only: absolute directory `writes.json` and its docs are written to; null otherwise. */
+  dbBatchDir: string | null;
+  /** `--db-batch` only: the `ArtifactData list` out_dir root pinning document versions; null ⇒ every doc is created. */
+  versionsDir: string | null;
   /** `--summary` only: the raw `--usage` JSON (parsed by `main`, which exits 2 on a malformed one); null otherwise. */
   usage: string | null;
   /** `--summary` only: `--now` in epoch seconds; null ⇒ the clock. */

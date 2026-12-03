@@ -49,7 +49,6 @@ scenario fails naming that argv. Extend the fake forge to answer it, with a test
   "repo": "acme/widgets",
   "steps": [
     { "run": "forge-sync" },
-    { "run": "pareto-order", "args": ["--limit", "2"] },
     { "forge_event": "open-pr", "issue": 11, "branch": "blackhole/issue-11", "body": "Closes #11" }
   ]
 }

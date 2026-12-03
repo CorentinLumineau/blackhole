@@ -246,3 +246,75 @@ describe('campaign-record park / decide / resolve', () => {
     expect(ownerWritten.decisions[0]).toEqual(existingOwner);
   });
 });
+
+describe('campaign-record --json-in', () => {
+  const parkJson = {
+    question: 'Approve the plan for #12?',
+    options: [{ label: 'Approve', consequence: 'implement as planned' }, { label: 'Rework' }],
+    recommended: 'Rework',
+    refs: [12, 14],
+    gate: 'plan-approval',
+    evidence: 'Plan PR body',
+  };
+  const writeInput = (dir: string, value: unknown): string => {
+    const file = path.join(dir, 'in.json');
+    fs.writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value));
+    return file;
+  };
+  const snapshot = (dir: string) =>
+    ['pending-decisions.json', 'owner-decisions.json'].map((f) => {
+      const p = path.join(dir, f);
+      return fs.existsSync(p) ? fs.readFileSync(p, 'utf-8') : null;
+    });
+
+  test('park prints the created row as JSON and matches the flag form byte for byte', () => {
+    const jsonDir = campaign();
+    const flagDir = campaign();
+    const out = JSON.parse(runRecord(['park', '--json-in', writeInput(jsonDir, parkJson), '--campaign-dir', jsonDir], NOW));
+    expect(out).toMatchObject({ id: 'PD-1', recommended: 1, blocks: [12, 14] });
+    runRecord(['park', '--question', parkJson.question, '--options', 'Approve: implement as planned|Rework', '--recommended', 'Rework',
+      '--refs', '12,14', '--gate', 'plan-approval', '--evidence', 'Plan PR body', '--campaign-dir', flagDir], NOW);
+    expect(pending(jsonDir)).toEqual(pending(flagDir));
+  });
+
+  test('parking identical JSON again does not duplicate', () => {
+    const dir = campaign();
+    const file = writeInput(dir, parkJson);
+    runRecord(['park', '--json-in', file, '--campaign-dir', dir], NOW);
+    runRecord(['park', '--json-in', file, '--campaign-dir', dir], NOW);
+    expect(pending(dir)).toHaveLength(1);
+  });
+
+  test('park and resolve read stdin through the injected reader', () => {
+    const dir = campaign();
+    const parked = JSON.parse(runRecord(['park', '--json-in', '-', '--campaign-dir', dir], NOW, undefined, undefined, () => JSON.stringify(parkJson)));
+    expect(parked.id).toBe('PD-1');
+    const record = JSON.parse(
+      runRecord(['resolve', '--json-in', '-', '--campaign-dir', dir], NOW, undefined, undefined, () => JSON.stringify({ id: 'PD-1', answer: 'Rework' })),
+    );
+    expect(record).toMatchObject({ id: 'PD-1', answer: 'Rework', date: '2026-11-17', refs: [12, 14] });
+  });
+
+  test('resolve via --json-in returns the record and empties the pending list', () => {
+    const dir = campaign();
+    runRecord(['park', '--json-in', writeInput(dir, parkJson), '--campaign-dir', dir], NOW);
+    const record = JSON.parse(runRecord(['resolve', '--json-in', writeInput(dir, { id: 'PD-1', answer: 'Approve', date: '2026-11-18' }), '--campaign-dir', dir], NOW));
+    expect(record).toEqual({ date: '2026-11-18', text: 'Approve the plan for #12? → Approve', refs: [12, 14], id: 'PD-1', answer: 'Approve' });
+    expect(pending(dir)).toEqual([]);
+    expect(readDecisions(dir, true)).toHaveLength(1);
+  });
+
+  test('refuses before writing: invalid park JSON, unknown id, mixed flags', () => {
+    const dir = campaign();
+    expect(() => runRecord(['park', '--json-in', writeInput(dir, { ...parkJson, options: undefined }), '--campaign-dir', dir], NOW)).toThrow(/"options"/);
+    expect(() => runRecord(['park', '--json-in', writeInput(dir, { ...parkJson, recommended: 'Nope' }), '--campaign-dir', dir], NOW)).toThrow(/recommended/);
+    expect(snapshot(dir)).toEqual([null, null]);
+
+    runRecord(['park', '--json-in', writeInput(dir, parkJson), '--campaign-dir', dir], NOW);
+    const before = snapshot(dir);
+    expect(() => runRecord(['resolve', '--json-in', writeInput(dir, { id: 'PD-9', answer: 'x' }), '--campaign-dir', dir], NOW)).toThrow(/No pending decision PD-9/);
+    expect(() => runRecord(['park', '--json-in', writeInput(dir, parkJson), '--question', 'other', '--campaign-dir', dir], NOW)).toThrow(/remove --question/);
+    expect(() => runRecord(['resolve', '--json-in', writeInput(dir, { id: 'PD-1', answer: 'x' }), '--answer', 'y', '--campaign-dir', dir], NOW)).toThrow(/remove --answer/);
+    expect(snapshot(dir)).toEqual(before);
+  });
+});

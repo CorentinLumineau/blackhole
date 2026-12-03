@@ -1,6 +1,6 @@
 import { CAMPAIGN_BRANCH_TAIL } from './campaign-branch.ts';
 import { parseDependsFromBody, parseEpicParentFromBody } from '../forge-deps.ts';
-import { issueMatchesScope, type CampaignScope } from '../forge-scope.ts';
+import { auditKey, isAuditIssue, issueMatchesScope, openAuditIssue, type CampaignScope } from '../forge-scope.ts';
 import type { ForgeIssue, ForgePr } from './forge-adapter/types.ts';
 import type { PrLanding } from './forge-adapter/pr-landing.ts';
 import { reviewOf } from './campaign-status/pr-signals.ts';
@@ -44,6 +44,8 @@ export type SyncInput = {
   livePeerSessions?: string[];
   /** PR number → its landing read for a PR outside the `prs` window (`readPrLanding`); null is an unreadable PR, absent a PR not read. */
   landings?: Record<number, PrLanding | null>;
+  /** Queue keys the forge read covered with a whole open list (shorter than its limit): such an entry on neither list is closed, not unread. An entry written after the read is never in it. */
+  closeIfUnlisted?: ReadonlySet<string>;
 };
 
 export type SyncResult = {
@@ -157,19 +159,20 @@ function ingest(i: ForgeIssue, input: SyncInput, sizePrefix: string): SyncedEntr
     milestone: f.milestone,
     epic_parent: f.epic_parent,
     ...(pareto ? { pareto } : {}),
+    ...(isAuditIssue(i, input.scope) ? { kind: 'audit' as const } : {}),
     ac_count: parseAcCount(i.body ?? ''),
     notes: 'auto-sync ingest',
   };
 }
 
-function reconcile(entry: SyncedEntry, i: ForgeIssue, sizePrefix: string): SyncedEntry {
+function reconcile(entry: SyncedEntry, i: ForgeIssue, sizePrefix: string, scope: CampaignScope): SyncedEntry {
   const f = forgeFields(i, sizePrefix);
   const deps = [...new Set([...(entry.depends_on ?? []), ...parseDependsFromBody(i.body ?? '')])];
-  const { pareto: stored, ...rest } = entry;
+  const { pareto: stored, kind: _kind, ...rest } = entry;
   const parsed = parseParetoLine(i.body ?? '');
   // scored_at/rationale describe one score: keep them only while the forge line still says the same.
   const pareto = parsed && stored && stored.priority === parsed.priority && stored.gain === parsed.gain && stored.effort === parsed.effort ? { ...stored, ...parsed } : parsed;
-  return { ...rest, ...(pareto ? { pareto } : {}), title: f.title, labels: f.labels, milestone: f.milestone, size: f.size ?? entry.size ?? null, ac_count: parseAcCount(i.body ?? ''), depends_on: deps, ...(f.epic_parent !== null ? { epic_parent: f.epic_parent } : {}) };
+  return { ...rest, ...(pareto ? { pareto } : {}), ...(isAuditIssue(i, scope) ? { kind: 'audit' as const } : {}), title: f.title, labels: f.labels, milestone: f.milestone, size: f.size ?? entry.size ?? null, ac_count: parseAcCount(i.body ?? ''), depends_on: deps, ...(f.epic_parent !== null ? { epic_parent: f.epic_parent } : {}) };
 }
 
 /**
@@ -218,12 +221,25 @@ export function syncQueue(input: SyncInput): SyncResult {
   const landed: Array<{ issue: number; pr: number }> = [];
   const released: Array<{ issue: number; pr: number }> = [];
   const forgeState = new Map<string, ForgeIssue['state']>();
+  for (const i of input.issues) forgeState.set(String(i.number), i.state);
+
+  // An audit x repo pair is one queue entry: the lowest-numbered open issue holding its key, whether
+  // queued (live and not closed on the forge) or listed this pass, wins; a later duplicate is not ingested.
+  const auditHolders = (): { number: number; title: string; state: string }[] => [
+    ...Object.entries(issues)
+      .filter(([n, e]) => e.kind === 'audit' && !DONE_STATUSES.includes(e.status ?? '') && forgeState.get(n) !== 'CLOSED')
+      .map(([n, e]) => ({ number: Number(n), title: e.title ?? '', state: 'OPEN' })),
+    ...input.issues.filter((i) => i.state === 'OPEN' && isAuditIssue(i, input.scope)),
+  ];
+  const isDuplicateAudit = (i: ForgeIssue): boolean => {
+    const key = isAuditIssue(i, input.scope) ? auditKey(i.title) : null;
+    return key !== null && openAuditIssue(key, auditHolders()) !== i.number;
+  };
 
   for (const i of [...input.issues].sort((a, b) => a.number - b.number)) {
     const key = String(i.number);
-    forgeState.set(key, i.state);
-    if (issues[key]) issues[key] = reconcile(issues[key], i, sizePrefix);
-    else if (i.state === 'OPEN' && issueMatchesScope(i, input.scope)) {
+    if (issues[key]) issues[key] = reconcile(issues[key], i, sizePrefix, input.scope);
+    else if (i.state === 'OPEN' && issueMatchesScope(i, input.scope) && !isDuplicateAudit(i)) {
       issues[key] = ingest(i, input, sizePrefix);
       added.push(i.number);
     }
@@ -253,7 +269,8 @@ export function syncQueue(input: SyncInput): SyncResult {
     const n = Number(key);
     const state = forgeState.get(key);
     const mergedPr = state === 'OPEN' ? undefined : merged.get(n);
-    if (mergedPr || state === 'CLOSED') {
+    const unlisted = state === undefined && input.closeIfUnlisted?.has(key) === true;
+    if (mergedPr || state === 'CLOSED' || unlisted) {
       issues[key] = { ...entry, status: mergedPr ? 'merged' : 'closed', phase: 'done', pr: mergedPr?.number ?? entry.pr ?? null };
       closed.push(n);
       continue;

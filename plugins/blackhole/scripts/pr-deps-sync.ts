@@ -8,8 +8,9 @@ import { isForgeType, resolveForgeForRepo } from './lib/forge-detection.ts';
 import { syncPrDependencies } from './lib/pr-dependencies.ts';
 
 // Two-way PR-dependency sync (forge-sync.md § 6.8): mirrors each open queue PR's dependencies
-// onto the forge (stack first, native "blocked by" otherwise, PR-body line as the fallback) and
-// reads the forge's back into `depends_on`. Prints the plan as JSON. With `--apply` it writes the
+// onto the forge (stack first, native "blocked by" otherwise, PR-body line as the fallback), the
+// edges of an issue with no PR yet as native edges only, and each `epic_parent` as a native
+// sub-issue link, and reads the forge's back into `depends_on` and `epic_parent`. Prints the plan as JSON. With `--apply` it writes the
 // forge and the updated queue to `--out`, which the orchestrator installs through the
 // state-write-guard; it never writes the live queue.json. Exit 0 clean, 1 some PR failed, 2 usage.
 
@@ -17,9 +18,20 @@ const USAGE =
   'Usage: bun run scripts/pr-deps-sync.ts --campaign-dir <.blackhole> [--apply --out <queue.json.tmp>]';
 
 /** The stderr line naming every issue whose forge has no native dependency feature; null when there is none. */
-export function bodyOnlyNotice(rows: Array<{ issue: number; native: boolean }>): string | null {
-  const bodyOnly = rows.filter((r) => !r.native).map((r) => `#${r.issue}`);
-  return bodyOnly.length ? `no native dependency feature (HTTP 404/410) for ${bodyOnly.join(', ')}: their edges are PR-body lines` : null;
+export function bodyOnlyNotice(rows: Array<{ issue: number; native: boolean; pr?: number | null }>): string | null {
+  const off = rows.filter((r) => !r.native);
+  const withPr = off.filter((r) => r.pr !== null).map((r) => `#${r.issue}`);
+  const noPr = off.filter((r) => r.pr === null).map((r) => `#${r.issue}`);
+  const parts = [
+    withPr.length ? `no native dependency feature (HTTP 404/410) for ${withPr.join(', ')}: their edges are PR-body lines` : null,
+    noPr.length ? `no native dependency feature (HTTP 404/410) for ${noPr.join(', ')}: no PR yet, so their edges are not mirrored` : null,
+  ].filter((p): p is string => p !== null);
+  return parts.length ? parts.join('; ') : null;
+}
+
+/** The stderr lines for work the forge cannot hold, one per skipped row; null when nothing was skipped. */
+export function skippedNotice(skipped: Array<{ kind: string; issue?: number; reason: string }>): string | null {
+  return skipped.length ? skipped.map((s) => `skipped ${s.kind}${s.issue === undefined ? '' : ` #${s.issue}`}: ${s.reason}`).join('\n') : null;
 }
 
 async function main(): Promise<number> {
@@ -45,9 +57,17 @@ async function main(): Promise<number> {
   const repo = config.repo.split('/').slice(-2).join('/');
   const result = await syncPrDependencies(adapter, queue, { apply, repo, queuePath });
   if (result.queue && out) fs.writeFileSync(out, `${JSON.stringify(result.queue, null, 2)}\n`);
-  console.log(JSON.stringify({ rows: result.rows, errors: result.errors }, null, 2));
+  console.log(
+    JSON.stringify(
+      { rows: result.rows, sub_issue_rows: result.sub_issue_rows, skipped: result.skipped, deferred_reads: result.deferred_reads, errors: result.errors },
+      null,
+      2,
+    ),
+  );
   const notice = bodyOnlyNotice(result.rows);
   if (notice) console.error(notice);
+  const skippedLines = skippedNotice(result.skipped);
+  if (skippedLines) console.error(skippedLines);
   return result.errors.length ? 1 : 0;
 }
 

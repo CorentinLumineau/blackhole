@@ -48,3 +48,13 @@ export const unknownFlagKeys = (flags: Flags, knownKeys: string[]): string[] => 
   const known = new Set(knownKeys);
   return Object.keys(flags).filter((key) => !known.has(key));
 };
+
+// parseFlags keeps the last value of a repeated flag; a flag that may repeat (`--campaign-dir a
+// --campaign-dir b`) reads every string occurrence here instead, with the same value rule as parseFlags.
+export const flagValues = (argv: string[], name: string): string[] => {
+  const out: string[] = [];
+  for (let i = 0; i < argv.length - 1; i++) {
+    if (argv[i] === `--${name}` && !argv[i + 1].startsWith('--')) out.push(argv[++i]);
+  }
+  return out;
+};

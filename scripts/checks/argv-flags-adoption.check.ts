@@ -1,7 +1,7 @@
 import { read, type CheckResult } from './check-utils.ts';
 
 // A permanent regression guard, not a one-time migration check: the closed allowlist below names
-// exactly the 19 scripts/** CLI entrypoints migrated onto scripts/lib/argv-flags.ts's shared
+// exactly the 21 scripts/** CLI entrypoints migrated onto scripts/lib/argv-flags.ts's shared
 // parseFlags/requireFlag pair (each previously hand-rolled its own ~10-line argv loop —
 // V-INT-02/V-DRY-01). Deliberately excludes scripts/lib/campaign-status/cli.ts's parseStatusArgs (subcommand dispatch, a different concern
 // from flag/value pairs — never a variant of this one). An open scripts/** regex detector was
@@ -18,6 +18,7 @@ const TARGET_SCRIPTS = [
   'scripts/decision-log-append.ts',
   'scripts/design-aggregate.ts',
   'scripts/doc-related.ts',
+  'scripts/gh-budget.ts',
   'scripts/lib/companion-file-sync.ts',
   'scripts/lib/state-write-guard.ts',
   'scripts/merge-base-guard.ts',

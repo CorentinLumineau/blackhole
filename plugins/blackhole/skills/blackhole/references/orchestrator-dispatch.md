@@ -1,8 +1,22 @@
 ## Dispatch route-artifact gate (V-AUTO-03, ADR-069)
 
-Before spawning an implementer for issue N, run
-`bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/route-artifacts.ts --issue <N> --campaign-dir <abs repo-root>/.blackhole --phase dispatch`
-(from a consumer repo, pin `--cwd <plugin root>`). The gate is **unwaivable**: no spawn brief,
+Before spawning an implementer for issue N, run these four steps in order (from a consumer repo, pin
+`--cwd <plugin root>` on each script):
+
+1. **Record** the route a router workflow returned:
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/record-route.ts --campaign-dir <abs repo-root>/.blackhole --issue <N> --route-file <path>`.
+   It validates the return with the router schema and writes the `routing_decisions` row and the queue
+   `route` together; the same route again writes nothing. Exit 1 means the return was refused and both
+   files are untouched: do not continue.
+   Record runs only when a router worker returned a route this turn: a fix-round respawn
+   (`review_iteration >= 1`) has no new router return, so skip step 1 (steps 2-4 unchanged).
+2. **Gate**:
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/route-artifacts.ts --issue <N> --campaign-dir <abs repo-root>/.blackhole --phase dispatch`.
+3. **Claim**: `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/claim-labels.ts --issue <N> --campaign-dir .blackhole` (§ Contract claim
+   labels), only after step 2 exits 0.
+4. **Spawn** the implementer.
+
+The gate is **unwaivable**: no spawn brief,
 plan note, or `docs_governance: false` setting can waive or override a refusal. On any non-zero
 exit, do not spawn: exit 1 means park (`needs_clarification`, `needs_split`, or `concept-approval`
 for `needs_design`/`needs_brainstorm`) or stage the missing plan/investigator artifacts — never
@@ -109,8 +123,8 @@ Blocker Gate mechanism (§ Human-in-the-Loop (HITL) & Blocker Gating below), unc
 ## Escalation dispatch (implementer → investigator)
 
 **Trigger condition**: `implementer` returns `status: blocked` with `escalation_trigger` set
-(`failed_attempts`, `touch_paths_overrun`, `merge_conflict_semantic`, or
-`environmental_blocker` — `worker-schemas.md` § `escalation_trigger`).
+(`failed_attempts`, `touch_paths_overrun`, `merge_conflict_semantic`,
+`environmental_blocker`, or `dispatch_refused` — `worker-schemas.md` § `escalation_trigger`).
 
 **`merge_conflict_semantic` branch** (issue #450): when `escalation_trigger ===
 'merge_conflict_semantic'`, route to the HITL Blocker Gate (`orchestrator.md` §
@@ -136,6 +150,19 @@ delivery-boundary command failed on network/DNS/forge/registry unavailability. *
 3. **Backstop**: classify `Transient` per `orchestrator-runtime.md` § Error Classification; the
    existing Blocked-Iteration Counter (`checkpoint-protocol.md`) auto-escalates after 3
    consecutive `blocked` turns to the same HITL path `merge_conflict_semantic` reaches directly.
+
+**`dispatch_refused` branch**: the implementer's Dispatch Gate refused (`implementer.md` § Dispatch
+Gate) — the gate is unwaivable, so **do not spawn `investigator`** and **do not re-spawn
+`implementer`** (it would refuse again):
+
+1. **`queue.json` mutation**: set `status: blocked`, `notes: "dispatch-refused"`
+   (`blackhole-state.md` § Write protocol).
+2. **Re-run the gate yourself**: `route-artifacts.ts --phase dispatch` (consumer repo: `--cwd`
+   plugin root pin) and act on its exit as § Dispatch route-artifact gate states (exit 1 park or
+   stage the missing artifact via the owning phase, exit 2 fix the invocation).
+3. **Resume**: once the gate exits 0, clear `notes` and transition `blocked -> ready`; the
+   Blocked-Iteration Counter (`checkpoint-protocol.md`) backstops to HITL after 3 consecutive
+   `blocked` turns.
 
 For `failed_attempts` or `touch_paths_overrun` only — do **not** re-spawn `implementer` and do
 not treat this as a generic worker error — route to root-cause investigation instead:
@@ -361,16 +388,18 @@ On release, park (`blocked-*`) and campaign end, also run `bun run "${BLACKHOLE_
 
 ## Contract claim labels
 
-Applies when `claim_labels` is set in `config.json` (for example `["in-progress:claude"]`), lane or no
-lane: a consumer contract labels the issues the campaign works, and the campaign adds the label at
-dispatch and removes it itself. The lane claim above answers `SKIP` with no lane, so it never claims
+Applies when `claim_labels` is set in `config.json` (for example `["in-progress:claude"]`), or, when it
+is not, `issue_labels.campaign` is: a consumer contract labels the issues the campaign works, and the
+campaign adds the label at dispatch (lane or no lane), the campaign label being the fallback claim.
+Release removes `claim_labels` entries only, so the campaign label is never stripped on stop. The lane claim above answers `SKIP` with no lane, so it never claims
 or releases these.
 
 **Claim at dispatch.** Before spawning an implementer for issue N (a fix-round respawn included;
 `labelAdd` is idempotent), after the lane claim step and independent of it (a lane `SKIP` still gets
 the contract labels), run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/claim-labels.ts --issue <N> --campaign-dir .blackhole`. It adds
-every `claim_labels` entry to the issue through the forge adapter and prints one JSON line `{claimed,
-failed}`; with `claim_labels` unset it writes nothing. It fails open: exit 1 or a non-empty `failed`
+every `claim_labels` entry (else the `issue_labels.campaign` label) to the issue through the forge adapter and
+prints one JSON line `{claimed, failed}`; with neither set it writes nothing and prints one stderr line
+`claim-labels: no claim_labels and no issue_labels.campaign configured: #N not claimed`. It fails open: exit 1 or a non-empty `failed`
 is logged as a warning in the turn notes and never blocks dispatch (a consumer's own label rule may then need the label by
 hand; this repo's `pr-lint` accepts the claim label as equivalent to `ready` through `READY_CLAIM_PREFIX`, so a claimed issue needs no hand-added `ready`). The campaign never pre-creates a label by hand: the GitHub and GitLab adapters add the label through the forge API, which creates a missing one with a default colour, and the Gitea adapter creates it first. Spell `claim_labels` exactly as the consumer's existing label so its colour and description are kept.
 
