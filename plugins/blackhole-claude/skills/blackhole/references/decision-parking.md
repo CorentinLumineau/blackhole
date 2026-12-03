@@ -11,6 +11,14 @@ as "process the decisions" or "answer the decisions". Parking stays on after the
 value other than `ask`) or `ask` (every gate asks as it comes). Nothing else changes it: a
 `sleep_mode` block left from retired sleep mode is ignored with a warning (ADR-059 amendment).
 
+`decisions.resolve` (`config-template.md`, a sibling of `mode`, which only says when to park or ask): `ask-user` (default) or `recommended`. In
+`recommended` mode (autonomous runs) a question that is not owner-gated is not parked or asked: the
+orchestrator takes its recommended option and records it (`campaign-record.ts decision --text
+"<question> → <recommended> (resolve: recommended)"`). **Owner gates stay blocking in every
+mode**: merges, migrations, secrets, prod, release, deletions and PRs held by
+`decisions.owner_gate` are asked as `campaign-record.ts ask --owner-gated` and follow
+`decisions.mode` alone.
+
 ## The choke point: `askOrPark()`
 
 Every owner question the campaign raises on its own — clarify gate, plan or design approval,
@@ -18,6 +26,7 @@ split sign-off, mockup gate, owner ruling, review rethink — goes through one c
 question channel is used (`clarify-gates.md` § C3 adapter). `askOrPark(config)`
 (`scripts/lib/campaign-status/pending-decisions.ts`) returns:
 
+- `recommended` — `decisions.resolve` is `recommended` and the question is not owner-gated: take the recommended option, record it, move on. Never for an owner-gated question.
 - `ask` — `decisions.mode` is `ask`: use the C3 adapter row for this session, unchanged.
 - `park` — otherwise: do not call any question tool. Park the question instead:
 
