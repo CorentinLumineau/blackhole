@@ -32,6 +32,10 @@ notifications (capabilities C1/C2 in [claude-code-native.md](references/claude-c
 prefer **Pattern C**: main chat acts as orchestrator directly, no coordinator, gate-first batched
 clarify in the foreground. Full flow: [claude-code-native.md](references/claude-code-native.md).
 
+On **Unharnessed** (one Python REPL tool, no subagent tool) the owner starts this skill with
+`/skill:blackhole <mode>`; Pattern C runs with headless child sessions as workers, each started
+from `bash()` with `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/unharnessed-worker.ts` ([claude-code-native.md](references/claude-code-native.md) § Unharnessed).
+
 Direct `/blackhole run` or `/goal` in a single session: act as orchestrator (legacy Pattern A) — still follow all phases below.
 
 ## Modes

@@ -107,8 +107,14 @@ export const detectRunContext = (
   tools: AgentTool[],
   overrides: Overrides = {},
 ): RunContext => {
-  const toolSet = new Set(tools);
   const host = overrides.host ? fact(overrides.host, 'agent') : fact(detectHost(env), 'env');
+  // Host built-ins (e.g. Unharnessed's headless child sessions) count as reported tools; a fact
+  // that only a built-in supplies is recorded as `derived`, so the route still traces to evidence.
+  const reported = new Set(tools);
+  const builtIn = new Set<AgentTool>(getHostAdapter(host.value)?.spawn.builtInTools ?? []);
+  const toolSet = new Set<AgentTool>([...reported, ...builtIn]);
+  const sourceOf = (...names: AgentTool[]): Source =>
+    names.some((n) => reported.has(n)) || !names.some((n) => builtIn.has(n)) ? 'agent' : 'derived';
   const surface = overrides.surface ? fact(overrides.surface, 'agent') : fact(detectSurface(env, host.value), 'env');
   // Cloud and Project containers, and CI runners, are reclaimed after the run.
   const persistentDisk = overrides.persistentDisk !== undefined
@@ -127,8 +133,8 @@ export const detectRunContext = (
     persistent_disk: persistentDisk,
     forge_channels: fact(channels, toolSet.has('github-mcp') ? 'agent' : 'probe'),
     question_channel: fact(pickQuestionChannel(toolSet, surface.value), 'agent'),
-    fan_out: fact(fanOut, 'agent'),
-    completion_events: fact(toolSet.has('background-agents'), 'agent'),
+    fan_out: fact(fanOut, sourceOf('workflow', 'agent')),
+    completion_events: fact(toolSet.has('background-agents'), sourceOf('background-agents')),
     pr_events: fact(toolSet.has('pr-subscriptions'), 'agent'),
     scheduler: fact(toolSet.has('routines') ? 'routines' : 'none', 'agent'),
     usage_probe: fact(toolSet.has('usage-probe'), 'agent'),

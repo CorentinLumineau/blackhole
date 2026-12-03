@@ -12,6 +12,7 @@ import {
   checkCursorRow,
   checkGeminiRow,
   checkSkillsShGlobalRow,
+  checkUnharnessedRow,
   exitCodeFromInstallChecks,
   type InstallCheck,
 } from './install-verify';
@@ -250,6 +251,33 @@ describe('checkAgentsSkillsDirRow', () => {
       }
     },
   );
+});
+
+describe('checkUnharnessedRow', () => {
+  const repoRoot = path.resolve(import.meta.dir, '..');
+  const mkHome = () => fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-uh-'));
+
+  test('PASS (not installed) when no skill folder holds blackhole', () => {
+    expect(checkUnharnessedRow(mkHome())).toEqual({ platform: 'Unharnessed', status: 'PASS', detail: 'not installed' });
+  });
+
+  test.skipIf(!supportsSymlinks())('PASS when ~/.agents/skills/blackhole links a full plugin root', () => {
+    const home = mkHome();
+    fs.mkdirSync(path.join(home, '.agents', 'skills'), { recursive: true });
+    fs.symlinkSync(repoRoot, path.join(home, '.agents', 'skills', 'blackhole'));
+    expect(checkUnharnessedRow(home).status).toBe('PASS');
+  });
+
+  test('PARTIAL when ~/.unharnessed/skills/blackhole is a skill-only copy', () => {
+    const home = mkHome();
+    const dir = path.join(home, '.unharnessed', 'skills', 'blackhole');
+    fs.mkdirSync(path.join(dir, 'references'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'SKILL.md'), '---\nname: blackhole\n---\n');
+    const check = checkUnharnessedRow(home);
+    expect(check.status).toBe('PARTIAL');
+    expect(check.detail).toContain('scripts/unharnessed-worker.ts');
+    expect(check.detail).toContain(`agents/ (0/${EXPECTED_BC_AGENTS.length})`);
+  });
 });
 
 describe('checkBrokenSymlinksRow', () => {
