@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import type { QueueJson } from '../campaign-status/types.ts';
 import { appendIndexRowIfAbsent } from '../check-common.ts';
+import { resolveDocContract } from '../doc-contract.ts';
 import { ROOT_DOC_INDEX_PATH, isRegenerableRootIndex, rootIndexRowFor } from '../doc-index-generate.ts';
 import { GENERATED_MARKER, buildRoadmap, renderRoadmapBody } from './render.ts';
 
@@ -78,7 +79,7 @@ function upsertIndexRow(repoRoot: string, rel: string, text: string): IndexOutco
   if (!rel.startsWith(docsPrefix) || !fs.existsSync(indexAbs)) return 'none';
   const existing = fs.readFileSync(indexAbs, 'utf-8');
   if (!isRegenerableRootIndex(existing)) return 'skipped';
-  const row = rootIndexRowFor(rel.slice(docsPrefix.length), text);
+  const row = rootIndexRowFor(rel.slice(docsPrefix.length), text, resolveDocContract(repoRoot).contract.archive);
   if (row === null) return 'none';
   const { content, appended } = appendIndexRowIfAbsent(existing, row);
   if (appended) fs.writeFileSync(indexAbs, content);

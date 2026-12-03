@@ -86,6 +86,8 @@ bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/forge-scope.ts list-args   # prints --
 `readScope(config)` returns `{ milestone?, labels? }`. Empty `scope_labels: []` is
 treated as unset. When both scope fields are unset, behavior matches an unscoped campaign.
 
+`readScope` also returns `auditLabels` (`audit_scope_labels`, default `["audit"]`). Issues with those labels ingest outside milestone/scope filters as `kind: "audit"`; `auditKey(title)` dedupes to one open issue per repo (`openAuditIssue`). Lane, `agent:*`, and peer holds apply unchanged. List issues unfiltered (as `scripts/forge-sync.ts` does) — `list-args` would hide them. Backlog hygiene shares `issueMatchesScope`; close gates still require evidence.
+
 If `gh issue list` fails because the milestone title does not exist, **fail sync** with a
 user-visible error — do not silently ingest zero issues.
 
@@ -146,7 +148,7 @@ For each issue in `queue.json`:
 
 | Forge state | Queue action |
 |-------------|--------------|
-| Issue closed | Set `status: merged` or `closed`; `phase: done` |
+| Issue closed, or absent from the open list when that list was read whole (shorter than its limit; never on GitLab, whose unpaged list is clamped) | Set `status: merged` or `closed`; `phase: done` |
 | PR merged (linked) | Set `pr`, `status: merged`, `phase: done` |
 | PR open, linked | Set `pr`, `phase: review` if was `implement` |
 | Entry's own `pr` merged without closing the issue (a `Part of #N` PR), issue still open | `status: blocked`, `notes: linked-pr-landed #P`, `pr` kept; parked once as an owner decision (close the issue, or re-route the remainder) and never re-dispatched |
@@ -155,18 +157,9 @@ For each issue in `queue.json`:
 | Milestone changed | Update `milestone` (title, or `null` if unassigned) from forge |
 | Still open, in queue | Refresh `depends_on` from body (step 6) |
 
-**Linked PR facts.** The `pr` rows apply to every non-done entry on an open issue, `in-flight` included; a merged
-PR whose body closes the issue by keyword is the forge's close lagging, so the forge OPEN state wins and the row does
-not fire. A `pr` outside the `prList` window is read through `readPrLanding`; a null read records `pr_facts.state:
-unknown`, never clean. Entries carry `pr_facts` (CI not cached) and `ac_count`; the park happens once, on the transition.
+**Linked PR facts.** The `pr` rows apply to every non-done open entry, `in-flight` included; keyword-close lag leaves the forge OPEN state winning. Off-window PRs use `readPrLanding`; null → `pr_facts.state: unknown`, never clean. Entries carry `pr_facts` (CI not cached) and `ac_count`; park once on transition.
 
-**`milestone`/`labels` sync** (ADR-005): every reconcile pass refreshes `queue.json`'s
-`milestone`/`labels` fields from the same `gh issue list --json number,title,labels,milestone`
-fetch already used at ingest (§4) — no second API call. These fields feed
-`merge-gate.md` § 1 Condition 3's gated-batch scope matching; they are otherwise unused by
-existing scheduling logic (Steps 2-4 below match scope via `scripts/forge-scope.ts` against
-**live forge state** at ingest time, not these cached queue fields — the cache exists
-specifically so `mergeEligible()` can scope-match without a live `gh` call mid-merge-loop).
+**`milestone`/`labels` sync** (ADR-005): reconcile refreshes `milestone`/`labels` from the same §4 `gh issue list` fetch — no second API call. They feed `merge-gate.md` § 1 Condition 3; ingest (steps 2–4) still matches live forge via `scripts/forge-scope.ts`. The cache lets `mergeEligible()` scope-match without a mid-loop `gh` call.
 
 When the orchestrator **mutated** `depends_on` this turn (handle inference, split, epic
 child deps), run **§6.5 write-back before step 6** so the queue remains authoritative until
@@ -197,12 +190,7 @@ Cache the boolean at `queue.json`'s **root** level (`queue-dag.md` Field rules):
 "pipeline_detection": { "actionman_workclaude": true, "checked_at": "2026-08-14T12:00:00.000Z" }
 ```
 
-A repo-wide `ai-review:` label existing (not necessarily applied to this specific PR) is the
-detection proxy — a label set is created once ActionMan/workclaude posts its first verdict on
-any PR, so this stays a single cheap per-turn call rather than a per-PR scan. Per-PR verdict
-checks (`merge-gate.md` §6 `pipelineVerdict()`) read this cached flag rather than re-deriving
-detection per PR — when `false`, the C1 pipeline-verdict check is skipped entirely (two-criteria
-run: C2 + C3 only).
+Any repo-wide `ai-review:` label is the proxy (set once ActionMan/workclaude posts a verdict) — one cheap turn call, not a per-PR scan. `merge-gate.md` §6 `pipelineVerdict()` reads the cache; when `false`, skip C1 (C2 + C3 only).
 
 ### 6. Parse dependencies from issue body
 
@@ -357,6 +345,7 @@ only where a stack cannot express the dependency, which keeps those edges few by
 | B depends on exactly one open PR A | B's base = A's head branch (stack); interim edge until it moves |
 | B depends on 2+ open PRs | the base carries the one it is stacked on (if any); "blocked by" for the rest |
 | B depends on an issue with no PR yet | "blocked by" that issue |
+| B itself has no PR yet and depends on issue A | "blocked by" A on B's own issue (native only; GitLab skips it) |
 | B depends on a PR in another repo (§ 6.7) | a PR-body line (GitHub/Gitea native edges join same-repo issues only) |
 
 **Both ends are queue issues on GitHub and Gitea.** Their native edges join two ISSUES (GitHub
@@ -395,6 +384,10 @@ stay body-owned (§ 6.7): body lines are pushed, a forge-only cross-repo edge is
 "Merge next" (`forgeDeclaredCrossRepo`), and one the body dropped since the last sync is removed.
 A write that does not read back as planned leaves that issue's queue state unchanged so the next
 sync retries it. Planner: `planPrDependencies` (`scripts/lib/pr-dependencies.ts`).
+
+**Issues with no PR yet.** A live queue issue with a queue edge or a recorded `forge_deps` and no PR is mirrored natively only (no stack, restack or body; `DependencyTarget.pr` is null). Only a forge edge naming a live queue issue becomes `depends_on`. A forge without the feature (404/410) writes nothing and the CLI names those issues; GitLab reports a `skipped` row. At most `PRE_PR_READ_BUDGET` (40) such issues are read per sync, oldest `forge_deps.read_at` first (an issue whose write did not read back is not stamped, so it is retried first); `deferred_reads.pre_pr` lists the rest. A 403 aborts the run with no queue change.
+
+**Sub-issues.** Each `epic_parent` is a native GitHub sub-issue link (`getSubIssues` / `addSubIssue` / `removeSubIssue`, never `replace_parent`, a pull request refused, cross-repo children ignored). The same three-way rule against `forge_parent.synced` applies: a forge-added parent reads back as `epic_parent` only, never `depends_on`; a forge-removed one clears `epic_parent`; a queue change is pushed; a child with a forge parent the queue never set is a failed row. Caps per sync: `SUB_ISSUE_PARENT_READ_BUDGET` (20) parents read, oldest `forge_parent.read_at` first, `SUB_ISSUE_WRITE_BUDGET` (30) writes, the rest `deferred`. Only parents the queue names are read. A `Part of #N` body line re-sets `epic_parent` at § 6.5 and can undo a forge-side removal. Gitea and GitLab report one `skipped` row. Planner: `planSubIssues` (`scripts/lib/sub-issues.ts`).
 
 ## Runtime issue creation
 
@@ -448,7 +441,7 @@ The `pareto:P4` label means backlog only; it does not change the
 
 A ready issue with no valid `Pareto:` line is scored before batch selection, in the same turn, and
 a scored one is re-scored when its score is stale: the queue's `pareto` is what
-`scripts/pareto-order.ts` ranks by, and an unscored issue ranks last. The scoring is the
+`planWave` (`scripts/lib/pareto-order.ts`) ranks by, and an unscored issue ranks last and is held `unscored`. The scoring is the
 orchestrator's own judgement; the script only finds and writes. The same four steps run at Phase 0
 bootstrap (after the sync, before the launch summary) and in every Phase 5 loop turn (after the
 sync, before the ready set), so the order is current when the first worker spawns and stays current
@@ -483,9 +476,8 @@ or a scored one that is stale for a reason named in step 1.
    replaced), `already-scored` (the score is current: the forge line wins and is never overwritten;
    only its label is reconciled, which also heals an interrupted earlier run) or `skipped` with a
    reason (not in the queue, not open). Re-running it with the same file changes nothing.
-4. `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/pareto-order.ts --require-scored` takes the batch and exits 1 naming any
-   unscored issue in it: a batch is never spawned from an unscored ready issue. On exit 1 the
-   orchestrator runs steps 1-3 for the issues it names, then takes the batch again.
+4. `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/wave-plan.ts plan` holds every unscored ready issue as `unscored`: a wave is never
+   spawned from one. The orchestrator runs steps 1-3 for the issues held `unscored`, then plans again.
 
 `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/pareto-score.ts verify` is the read-only audit: it lists open `ready` issues whose
 `Pareto:` line is missing or invalid, or whose labels are not exactly the one matching `pareto:P*`

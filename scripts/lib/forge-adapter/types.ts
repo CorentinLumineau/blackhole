@@ -135,11 +135,18 @@ export interface DependencyRef {
  * Whose blockers: a queue issue and its open PR. GitHub's and Gitea's native "blocked by" edges
  * join two ISSUES (GitHub answers 422 "Source issue may only be an issue" for a PR), so they are
  * read and written on `issue`; GitLab's join merge requests, so on `pr`. Body lines live in the PR
- * body. `issue` is null for a PR with no queue issue: its edges are body lines only.
+ * body. `issue` is null for a PR with no queue issue: its edges are body lines only. `pr` is null
+ * for a queue issue with no PR yet: only the native channel acts, the body channel is a no-op.
  */
 export interface DependencyTarget {
   issue: number | null;
-  pr: number;
+  pr: number | null;
+}
+
+/** The children of one parent issue as the forge lists them; `supported` is false when the forge has no native sub-issues. */
+export interface SubIssueList {
+  supported: boolean;
+  children: number[];
 }
 
 /**
@@ -176,6 +183,14 @@ export interface ForgeAdapterConfig {
   forge?: ForgeType;
 }
 
+/** One open GitHub native stack: its members in API order (never trusted as stack order) and their head refs. */
+export type ForgeStack = {
+  number: number;
+  open: boolean;
+  base: string;
+  members: { number: number; state: string; headRef: string; headSha: string }[];
+};
+
 export interface ForgeAdapter {
   readonly forge: ForgeType;
   readonly repo: string;
@@ -207,12 +222,20 @@ export interface ForgeAdapter {
 
   /** The target's forge-declared blockers (native edges and PR-body lines), each once. */
   getDependencies(target: DependencyTarget): Promise<ForgeDependencies>;
+  /** Open native stacks with their open members; GitHub only, so Gitea and GitLab leave it out. A failed read throws, never `[]`. */
+  stacks?(): Promise<ForgeStack[]>;
   /**
    * Makes the target's blockers exactly `blockedBy`: native edges where the forge holds them, a
    * PR-body line otherwise; edges and lines outside the set are removed. Writes nothing when the
    * set already matches. Returns the set read back after the write.
    */
   setDependencies(target: DependencyTarget, blockedBy: DependencyRef[]): Promise<ForgeDependencies>;
+
+  /** The same-repo children of `parent` (native sub-issues); `supported: false` when the forge has none (404/410, or no such API). */
+  getSubIssues(parent: number): Promise<SubIssueList>;
+  /** Links `child` under `parent`. Refuses a pull request and never replaces a parent the child already has. */
+  addSubIssue(parent: number, child: number): Promise<void>;
+  removeSubIssue(parent: number, child: number): Promise<void>;
 
   /**
    * Claims the issue for `lane`: adds `in-progress:<lane>` and assigns `user`. A live claim of

@@ -1645,7 +1645,78 @@ describe('reviewer finding convergence fields', () => {
     expect(validateWorker('reviewer', payload).length).toBeGreaterThan(0);
   });
 
+  test('prefixes required-field errors with the finding path', () => {
+    const errors = validateWorker('reviewer', {
+      status: 'complete',
+      findings: [{ vcode: 1, severity: 2, file: 3, line: 'x', summary: 5 }, {}, { vcode: 'V-DRY-01' }],
+    });
+    for (const [field, label] of [
+      ['vcode', 'non-empty string'],
+      ['severity', 'string'],
+      ['file', 'string'],
+      ['line', 'number'],
+      ['summary', 'string'],
+    ]) {
+      expect(errors).toContain(`findings[0].${field}: expected ${label}`);
+    }
+    expect(errors).toContain('findings[1].vcode: required');
+    expect(errors).toContain('findings[2].summary: required');
+    expect(errors.filter((e) => /^(vcode|severity|file|line|summary):/.test(e))).toEqual([]);
+  });
+
   test('rejects malformed locations[]', () => {
     expect(validateWorker('reviewer', reviewer({ locations: [{ file: 'a.ts' }] })).length).toBeGreaterThan(0);
+  });
+});
+
+describe('implementer dispatch re-verification guard', () => {
+  let tmpDir: string;
+  let campaignDir: string;
+
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'validate-worker-json-dispatch-'));
+    campaignDir = path.join(tmpDir, '.blackhole');
+    fs.mkdirSync(campaignDir);
+    fs.writeFileSync(path.join(campaignDir, 'config.json'), '{}', 'utf-8');
+  });
+
+  afterEach(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  test('--json implementer return with no recorded route is refused (issue 1849)', async () => {
+    const payload = readFixture('implementer-complete.json');
+    const result = await runValidateWorkerCli([
+      '--role', 'implementer', '--json', JSON.stringify(payload),
+      '--campaign-dir', campaignDir, '--issue', '1849',
+    ]);
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain('V-AUTO-03');
+  });
+
+  test('--recover-transcript implementer return with no recorded route is refused (issue 1849)', async () => {
+    const payload = readFixture('implementer-complete.json');
+    const transcriptPath = path.join(tmpDir, 'implementer.jsonl');
+    fs.writeFileSync(
+      transcriptPath,
+      JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: fencedJsonSummary(payload) }] } }),
+      'utf-8',
+    );
+    const result = await runValidateWorkerCli([
+      '--role', 'implementer', '--recover-transcript', transcriptPath,
+      '--campaign-dir', campaignDir, '--issue', '1849',
+    ]);
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain('V-AUTO-03');
+  });
+
+  test('a non-implementer role is not dispatch-checked (issue 1849)', async () => {
+    const payload = readFixture('router-routed.json');
+    const result = await runValidateWorkerCli([
+      '--role', 'router', '--json', JSON.stringify(payload),
+      '--campaign-dir', campaignDir, '--issue', '1849',
+    ]);
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr).not.toContain('V-AUTO-03');
   });
 });

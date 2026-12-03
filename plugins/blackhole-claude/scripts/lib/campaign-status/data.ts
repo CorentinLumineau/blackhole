@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { readJsonFile } from '../fs.ts';
 import { budgetRows } from './budget.ts';
 import { runRows } from './run-state.ts';
 import { SCOPE_LABELS } from './record.ts';
@@ -99,4 +100,116 @@ export function writeStatusData(dir: string, report: StatusReport): string[] {
     fs.renameSync(`${target}.tmp`, target);
     return target;
   });
+}
+
+/** The `ArtifactData` collection holding one store document per dataset (`status-page.md` § Claude Code). */
+export const STATUS_ROWS_COLLECTION = 'data/team/status-rows';
+const DATASETS_COLLECTION = 'datasets';
+
+/** Limits of one `ArtifactData batch` call; a refresh that exceeds one fails loud, never splits or truncates. */
+export const DB_BATCH_MAX_WRITES = 50;
+export const DB_DOC_MAX_BYTES = 240 * 1024;
+export const DB_BATCH_MAX_BYTES = 1_000_000;
+
+export const statusRowPath = (id: StatusDatasetId): string => `${STATUS_ROWS_COLLECTION}/${id}`;
+
+/** What `ArtifactData list` saved for one document: its version, where, and (for a dataset) the stored source. */
+export type DbVersionEntry = { version: number; sourcePath: string; source?: { kind?: string; path?: string; url?: string } };
+export type DbVersions = { docs: Record<string, DbVersionEntry> };
+export type DbWrite = { op: 'set'; collection: string; doc_id: string; file_path: string; if_version?: number };
+
+/** Per dataset: the title and description its `datasets/<id>` document carries; the template's `dash.loader` descriptions must equal these. */
+export const DATASET_META: Record<StatusDatasetId, { title: string; description: string }> = {
+  overview: { title: 'Overview', description: 'Campaign state, headline and stage counts' },
+  moves: { title: 'Next moves', description: 'What needs the owner next' },
+  blockers: { title: 'Blockers', description: 'What is stopping work' },
+  board: { title: 'Board', description: 'Every issue as a card, by stage' },
+  streams: { title: 'Streams', description: 'Parallel work streams' },
+  scope: { title: 'Scope', description: 'The recorded scope of the campaign' },
+  config: { title: 'Config', description: 'Campaign configuration rows' },
+  decisions: { title: 'Decisions', description: 'Owner decisions on record' },
+  links: { title: 'Links', description: 'Links to the campaign artifacts' },
+  budget: { title: 'Usage budget', description: 'Usage budget rows' },
+  run: { title: 'Run', description: 'Run route, decisions mode and coordination role' },
+  pending: { title: 'Pending decisions', description: 'Owner decisions parked for the next decide round' },
+};
+
+function datasetDoc(id: StatusDatasetId, at: string): Record<string, unknown> {
+  return {
+    title: DATASET_META[id].title,
+    description: DATASET_META[id].description,
+    source: { kind: 'store', path: statusRowPath(id) },
+    updated: { at, by: 'claude' },
+    edit: { via: 'claude', at },
+  };
+}
+
+/** Reads the `<out_dir>` an `ArtifactData list` saved (`<out_dir>/<collection>/<doc_id>.json`, each carrying `version`); a missing directory is an empty store. */
+export function loadVersions(dir: string): DbVersions {
+  const docs: Record<string, DbVersionEntry> = {};
+  for (const collection of [DATASETS_COLLECTION, STATUS_ROWS_COLLECTION]) {
+    const folder = path.join(dir, collection);
+    if (!fs.existsSync(folder)) continue;
+    for (const name of fs.readdirSync(folder)) {
+      if (!name.endsWith('.json')) continue;
+      const file = path.join(folder, name);
+      const saved = readJsonFile(file, file) as { version?: unknown; data?: { source?: DbVersionEntry['source'] }; source?: DbVersionEntry['source'] };
+      if (typeof saved.version !== 'number') continue;
+      const source = saved.data?.source ?? saved.source;
+      docs[`${collection}/${name.slice(0, -'.json'.length)}`] = { version: saved.version, sourcePath: file, ...(source ? { source } : {}) };
+    }
+  }
+  return { docs };
+}
+
+const storeSourceCurrent = (entry: DbVersionEntry | undefined, id: StatusDatasetId): boolean => entry?.source?.kind === 'store' && entry.source.path === statusRowPath(id);
+
+/**
+ * Builds the writes of one refresh: a row document per dataset every time, and a `datasets/<id>`
+ * document only when it is absent or still points at a legacy source. Rows come from
+ * `writeStatusData` into `<dir>/rows/`, so `--data` and `--db-batch` share one writer. Each doc is
+ * written to `<dir>/docs/` and referenced by `file_path`; nothing is ever deleted or truncated.
+ */
+export function buildDbBatch(dir: string, report: StatusReport, versions: DbVersions, maxWrites = DB_BATCH_MAX_WRITES): { writes: DbWrite[] } {
+  const rowsDir = path.join(dir, 'rows');
+  const docsDir = path.join(dir, 'docs');
+  writeStatusData(rowsDir, report);
+  fs.mkdirSync(docsDir, { recursive: true });
+
+  const writes: DbWrite[] = [];
+  let totalBytes = 0;
+  const add = (collection: string, id: StatusDatasetId, data: Record<string, unknown>): void => {
+    const text = `${JSON.stringify(data)}\n`;
+    const bytes = Buffer.byteLength(text);
+    const key = `${collection}/${id}`;
+    if (bytes > DB_DOC_MAX_BYTES) throw new Error(`${key} is ${bytes} bytes, over the 240 KB document limit; rows are never truncated`);
+    totalBytes += bytes;
+    const file = path.join(docsDir, `${collection.replaceAll('/', '-')}-${id}.json`);
+    fs.writeFileSync(`${file}.tmp`, text);
+    fs.renameSync(`${file}.tmp`, file);
+    const existing = versions.docs[key];
+    writes.push({ op: 'set', collection, doc_id: id, file_path: file, ...(existing ? { if_version: existing.version } : {}) });
+  };
+
+  for (const id of STATUS_DATASET_IDS) {
+    const rowFile = path.join(rowsDir, `${id}.json`);
+    const rows = readJsonFile(rowFile, rowFile) as StatusDataRow[];
+    add(STATUS_ROWS_COLLECTION, id, { rows: JSON.stringify(rows), n: rows.length, at: report.generated_at });
+  }
+  for (const id of STATUS_DATASET_IDS) {
+    if (!storeSourceCurrent(versions.docs[`${DATASETS_COLLECTION}/${id}`], id)) add(DATASETS_COLLECTION, id, datasetDoc(id, report.generated_at));
+  }
+
+  if (writes.length > maxWrites) throw new Error(`the refresh needs ${writes.length} writes, at most ${maxWrites} writes fit one batch`);
+  if (totalBytes > DB_BATCH_MAX_BYTES) throw new Error(`the refresh docs total ${totalBytes} bytes, over the 1,000,000 byte batch limit`);
+  return { writes };
+}
+
+/** Writes `<dir>/writes.json` (the array to pass to `ArtifactData batch` as `writes`) and returns its path. */
+export function writeDbBatch(dir: string, report: StatusReport, versions: DbVersions): string {
+  const { writes } = buildDbBatch(dir, report, versions);
+  const target = path.join(dir, 'writes.json');
+  fs.writeFileSync(`${target}.tmp`, `${JSON.stringify(writes, null, 2)}\n`);
+  fs.renameSync(`${target}.tmp`, target);
+  return target;
 }

@@ -1,0 +1,137 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import { flagValues, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import type { QueueJson } from './lib/campaign-status/types.ts';
+import { writeJsonAtomic } from './lib/campaign-status/record.ts';
+import { readJsonFile } from './lib/fs.ts';
+import { checkBatch, planWave, type WaveInput } from './lib/pareto-order.ts';
+import { evaluateCampaignDispatch } from './lib/route-artifacts.ts';
+import { buildReceipt, checkProposal, type Proposal } from './lib/wave-plan.ts';
+
+// Prints the next wave as JSON: merge actions, then drain, continuing and new units in Pareto order
+// (`planWave`, `queue-dag.md` § Scheduling algorithm). Read-only on queue state; `--write` also saves
+// the plan to `wave-plan.json` beside the first campaign's queue, a per-machine scratch signal.
+// `check-batch` is the drain-first gate for a fan-out built any other way: exit 1 when the batch holds
+// new issues while a spawnable drain item (own open PR that needs a worker) is left out (`checkBatch`).
+// `check --proposal` is the spawn gate (V-WAVE-01, `checkProposal` R1-R5): exit 0 writes the receipt
+// `wave-receipt.json` into every covered campaign dir, exit 1 prints the expected plan, exit 3 means
+// the queue or a gate verdict could not be read (never read as clear), exit 2 is a usage error.
+
+const USAGE =
+  'Usage: bun run scripts/wave-plan.ts plan [--write] [--campaign-dir <dir>]... [--pace <json|file>] [--usage <json|file>] [--resource <json|file>] [--parallel-max <n>]\n       bun run scripts/wave-plan.ts check-batch <n,n,...> [--light-only] [--campaign-dir <dir>]\n       bun run scripts/wave-plan.ts check --proposal <json|file> [--campaign-dir <dir>]... --pace <json|file> --usage <json|file> [--resource <json|file>] [--parallel-max <n>]';
+const DEFAULT_PARALLEL_MAX = 4;
+
+const fail = (code: number, message: string): never => {
+  console.error(message);
+  return process.exit(code);
+};
+
+const gateFlag = (value: string | true | undefined, name: string): unknown => {
+  if (value === undefined) return null;
+  if (typeof value !== 'string') return fail(2, `--${name} needs a JSON value or a file path\n${USAGE}`);
+  if (!value.trimStart().startsWith('{')) return readJsonFile(value, value);
+  try {
+    return JSON.parse(value);
+  } catch {
+    return fail(2, `--${name} is not valid JSON\n${USAGE}`);
+  }
+};
+
+type Config = { repo?: string; parallel_max?: number; wave_scheduling?: { hot_files_max_one_per_wave?: string[] } };
+
+function checkBatchMain(argv: string[]): void {
+  const lightOnly = argv.includes('--light-only');
+  const rest = argv.filter((a) => a !== '--light-only');
+  const flags = parseFlags(rest);
+  const unknown = unknownFlagKeys(flags, ['campaign-dir']);
+  const list = rest[1] ?? '';
+  const proposed = list.split(',').filter(Boolean).map(Number);
+  if (unknown.length || list.startsWith('--') || !proposed.length || proposed.some((n) => !Number.isInteger(n) || n < 1)) {
+    fail(2, `${unknown.length ? `Unknown flag(s): ${unknown.join(', ')}` : `Invalid batch: ${list}`}\n${USAGE}`);
+  }
+  const dir = path.resolve(process.cwd(), typeof flags['campaign-dir'] === 'string' ? flags['campaign-dir'] : '.blackhole');
+  const queuePath = path.join(dir, 'queue.json');
+  if (!fs.existsSync(queuePath)) fail(1, `wave-plan: no queue at ${queuePath}`);
+  const queue = readJsonFile(queuePath, queuePath) as QueueJson;
+  const r = checkBatch(queue.issues ?? {}, proposed, lightOnly);
+  if (!r.ok) {
+    fail(1, `wave-plan: drain first. The batch holds new issue(s) ${r.offenders.map((n) => `#${n}`).join(', ')} while spawnable drain item(s) ${r.skipped.map((n) => `#${n}`).join(', ')} are left out.`);
+  }
+  console.log(JSON.stringify(proposed));
+}
+
+const PLAN_FLAGS = ['campaign-dir', 'write', 'pace', 'usage', 'resource', 'parallel-max'];
+
+/** The `planWave` input from the campaign dirs and gate flags; a missing queue exits `noQueueCode`. */
+function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, noQueueCode: number) {
+  const parallelFlag = flags['parallel-max'] === undefined ? null : Number(flags['parallel-max']);
+  if (parallelFlag !== null && (!Number.isInteger(parallelFlag) || parallelFlag < 1)) fail(2, `--parallel-max must be a positive integer\n${USAGE}`);
+  const dirs = flagValues(argv, 'campaign-dir').map((d) => path.resolve(process.cwd(), d));
+  if (dirs.length === 0) dirs.push(path.resolve(process.cwd(), '.blackhole'));
+
+  const dirOf = new Map<string, string>();
+  const configs: Config[] = [];
+  const campaigns: WaveInput['campaigns'] = dirs.map((dir) => {
+    const queuePath = path.join(dir, 'queue.json');
+    if (!fs.existsSync(queuePath)) fail(noQueueCode, `wave-plan: no queue at ${queuePath}`);
+    const configPath = path.join(dir, 'config.json');
+    const config = (fs.existsSync(configPath) ? readJsonFile(configPath, configPath) : {}) as Config;
+    const queue = readJsonFile(queuePath, queuePath) as QueueJson;
+    const base = config.repo ?? path.basename(path.dirname(dir));
+    const repo = dirOf.has(base) ? `${base}@${dir}` : base;
+    dirOf.set(repo, dir);
+    configs.push(config);
+    return { repo, issues: queue.issues ?? {}, userQueueOrder: queue.user_queue_order ?? [], hotFiles: config.wave_scheduling?.hot_files_max_one_per_wave ?? [] };
+  });
+  const input: WaveInput = {
+    campaigns,
+    parallelMax: parallelFlag ?? configs[0].parallel_max ?? DEFAULT_PARALLEL_MAX,
+    pace: gateFlag(flags.pace, 'pace') as WaveInput['pace'],
+    usage: gateFlag(flags.usage, 'usage') as WaveInput['usage'],
+    resource: gateFlag(flags.resource, 'resource') as WaveInput['resource'],
+    verdictFor: (repo, issue) => evaluateCampaignDispatch(dirOf.get(repo)!, issue),
+  };
+  return { input, dirs };
+}
+
+function checkMain(argv: string[]): void {
+  const flags = parseFlags(argv);
+  const unknown = unknownFlagKeys(flags, [...PLAN_FLAGS.filter((f) => f !== 'write'), 'proposal']);
+  if (argv[0] !== 'check' || unknown.length || flags.proposal === undefined) {
+    fail(2, `${unknown.length ? `Unknown flag(s): ${unknown.join(', ')}\n` : ''}${USAGE}`);
+  }
+  const proposal = gateFlag(flags.proposal, 'proposal') as Proposal | null;
+  if (!proposal || !Array.isArray(proposal.units)) fail(2, `--proposal needs {"units":[{"id","step","chain"}],"actions":[],"skips":[]}\n${USAGE}`);
+  const { input, dirs } = loadInput(argv, flags, 3);
+  const result = checkProposal(input, proposal!);
+  if (result.expected.missingGates.length) {
+    fail(3, `wave-plan: cannot check, a heavy step is a candidate and ${result.expected.missingGates.map((g) => `--${g}`).join(', ')} is missing`);
+  }
+  if (!result.ok) {
+    for (const v of result.violations) console.error(`${v.rule}: ${v.message}`);
+    console.error(`expected plan: ${JSON.stringify(result.expected)}`);
+    process.exit(1);
+  }
+  const receipt = buildReceipt(input, proposal!, result.expected, new Date().toISOString());
+  for (const dir of dirs) writeJsonAtomic(path.join(dir, 'wave-receipt.json'), receipt);
+  console.log(JSON.stringify(receipt));
+}
+
+function main(): void {
+  const argv = process.argv.slice(2);
+  if (argv[0] === 'check-batch') return checkBatchMain(argv);
+  if (argv[0] === 'check') return checkMain(argv);
+  const flags = parseFlags(argv);
+  const unknown = unknownFlagKeys(flags, PLAN_FLAGS);
+  if (argv[0] !== 'plan' || unknown.length) fail(2, `${unknown.length ? `Unknown flag(s): ${unknown.join(', ')}\n` : ''}${USAGE}`);
+  const { input, dirs } = loadInput(argv, flags, 1);
+  const plan = planWave(input);
+  if (plan.missingGates.length) {
+    fail(2, `wave-plan: a heavy step is a candidate, so the gate verdicts are required; missing ${plan.missingGates.map((g) => `--${g}`).join(', ')}\n${USAGE}`);
+  }
+  for (const h of plan.held) console.error(`held ${h.id}: ${h.reason}${h.detail ? ` (${h.detail.join('; ')})` : ''}`);
+  if (flags.write) writeJsonAtomic(path.join(dirs[0], 'wave-plan.json'), plan);
+  console.log(JSON.stringify(plan));
+}
+
+if (import.meta.main) main();

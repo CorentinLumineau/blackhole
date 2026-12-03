@@ -1,7 +1,6 @@
 # Epic Orchestration Runbook
 
-Applies when `phase-handle.md` flags an issue as `size:l`, `size:xl`, or
-epic-shaped. The orchestrator follows this runbook instead of going directly
+Applies when `phase-handle.md` flags an issue as epic-shaped. The orchestrator follows this runbook instead of going directly
 to `phase-plan.md`.
 
 See also: `issue-splitting.md` (split triggers and child template).
@@ -12,10 +11,11 @@ See also: `issue-splitting.md` (split triggers and child template).
 
 An issue is epic-shaped when **any** of these hold:
 
-- Labelled `size:l`, `size:xl`, or `epic`
-- Body describes multiple separate concerns that cannot ship as one PR
-- Plan estimate > ~1 day or > ~400 LOC across unrelated domains
-- Orchestrator judgment: "this is too big for one comfortable review"
+- Labelled `epic`
+- Body describes multiple separately-revertable concerns (`issue-splitting.md` § Revert-unit rule)
+
+A `size:l` or `size:xl` label, an LOC estimate or a long duration estimate alone does not make
+an epic: a single concern ships as one PR whatever its size.
 
 ---
 
@@ -55,7 +55,7 @@ Conforms to `clarify-gates.md` § Gate Content Contract (R-003) — split sign-o
 AskQuestion:
 **Decision:** Approve the epic split (or request changes) before implementation begins.
 
-**Why this gate fired:** Epic #<N> is too large for one comfortable, reviewable PR (`epic-orchestration.md` § 1 detect-epic trigger) and has been decomposed into child issues that need sign-off before any child enters the pipeline.
+**Why this gate fired:** Epic #<N> holds separately-revertable concerns or carries the `epic` label (`epic-orchestration.md` § 1 detect-epic trigger) and has been decomposed into child issues that need sign-off before any child enters the pipeline.
 
 **Evidence:** Epic #<N> decomposed into 3 children:
 - #A — <title / concern>
@@ -80,6 +80,7 @@ Once the PO approves, schedule children via topological wave sort (`queue-dag.md
 2. Log `WAVE <N>` before spawning each batch.
 3. Parallelise non-overlapping children (2–4 per batch max).
 4. Children with `depends_on` wait for their dependency PR to merge before entering `plan`.
+5. Under effective `pr_sizing.mode: milestone`, schedule milestones, not children (§ 7).
 
 ---
 
@@ -90,6 +91,7 @@ Each child follows the standard campaign flow:
 
 The orchestrator treats each child as an independent issue after wave scheduling.
 Apply the 5-field delegation contract (`orchestrator.md`) to every worker spawn.
+Under effective `pr_sizing.mode: milestone` the plan and PR unit is the milestone (§ 7).
 
 ---
 
@@ -111,6 +113,30 @@ Update `queue.json`: parent `phase: done`, `status: merged`.
 If a child is deferred or archived, add a comment on the parent explaining what
 was left out and why (stamped with the same `<!-- blackhole:epic-complete -->` marker), then
 close the parent anyway.
+
+---
+
+## 7. Milestones as the unit
+
+Mirrors Mercure `x-initiative`: a milestone is one goal, one plan and one PR.
+
+- **Effective `pr_sizing.mode: milestone`**: the planner returns one milestone plan per goal, not
+  per child. Each child carries a one-line `goal` from its `Part of` / scope line; children that
+  share a goal form one milestone. Two milestones never come from one revert unit
+  (`issue-splitting.md` § Revert-unit rule).
+- **Grouping**: `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/epic-milestones.ts --input <epic.json> --config <config.json>`
+  (pure function of JSON, `scripts/lib/epic-milestones.ts`) prints each milestone's
+  `milestone_plan_id` (`<epic>-m<k>`), `lead` (first child in topological order), `children` and
+  `stack_on`. A cycle between milestones exits 1 naming the ids.
+- **Stacking**: a milestone with a child that `depends_on` a child of another milestone gets
+  `stack_on: <that milestone id>` (V-STACK-02); an independent milestone has `stack_on: null`.
+- **One plan, one PR**: the plan is `plans/issue-<lead>.md` on branch `blackhole/issue-<lead>`; its
+  frontmatter adds `milestone_plan_id` and `children`, every child's `plan_path` points to it, and
+  the PR body closes every child (`Closes #a, #b`).
+- **Queue**: the planner returns the ids and children; the orchestrator, the sole queue writer,
+  sets `milestone_plan_id` on each child (`queue-dag.md` § Per-issue fields).
+- **`pr_sizing.mode: issue`**, and any effective mode that is still `issue` (the grouping engine
+  is inactive until `PR_SIZING_ENGINE_ACTIVE`), keeps one plan and one PR per child, unchanged.
 
 ---
 

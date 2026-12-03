@@ -31,7 +31,9 @@
   batch procedure — it internally invokes steps 0-5 below, once per issue, in
   topological `merge_after` order, persisting `queue.json` after each. Do not
   duplicate § 4's ordering/persistence logic here; this section owns only the
-  per-PR merge mechanics § 4 calls into.
+  per-PR merge mechanics § 4 calls into. That loop can run as
+  `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/merge-train.ts step --queue .blackhole/merge-train.json` (`merge-gate.md` § 4,
+  "File-backed merge train").
 - `"leave-open"` (ADR-006, narrowed by ADR-026 D5): do **not** call
   `mergeEligible(issue)` and never call `gh pr merge` for these issues (see
   `merge-gate.md`'s bypass note — the three **admin-scheduling** conditions and the terminal
@@ -128,6 +130,7 @@ never merges into a branch it cannot name. A stacked merge is opted into by pass
 deliberately has no `queue.json`/`config.json` home, so it cannot be set once and forgotten.
 **Runs for `merge_mode: leave-open` too**, as part of that mode's merge-readiness dry run (same
 D5 narrowing as Step 0.5 above).
+Then run `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/native-stack.ts guard --action merge --pr <n> --repo-slug <owner/repo> --repo-root <abs>`: on exit `1` (a member that is not the bottom of its native stack) **STOP** this issue's merge for the turn and report the reason verbatim; exit `3` is a could-not-decide STOP, never a pass. A native member is merged only as the bottom and never retargeted.
 
 1. `gh pr view <n> --json headRefOid` equals local HEAD
 2. CI-wait (on `ci_wait: pr-events`, wait for the PR's CI event instead, per
@@ -144,14 +147,14 @@ D5 narrowing as Step 0.5 above).
    barrier** idiom already documented in `orchestrator-runtime.md` (§ Background
    worker barrier) to resume steps 3-5 once the CI-green signal lands,
    instead of ending the turn and chat-polling. Poll interval/cap are
-   specified in `merge-gate.md` § 0 (this section owns only the mechanics
+   specified in `merge-gate.md` § 0, including the watch-command floor and bulk-scan rule in `merge-gate.md` § CI-wait poller contract (this section owns only the mechanics
    below, not the contract numbers).
    1. **`cancelled` conclusion with no real error**: if `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/pr-readiness.ts --json <n>`
-      (or `get_failing_step_logs`/`gh run view --log-failed`) shows a run
+      (only when `decisions.owner_gate.gate_workflow` is set, else `gh pr checks <n>`; or `get_failing_step_logs`/`gh run view --log-failed`) shows a run
       concluding `cancelled` with no corresponding failing-step error, run
       `gh run rerun <run-id>` once (`&&`-chained per this file's existing gh
       convention) and resume the poll.
-   2. **"Base branch was modified"**: if `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/pr-readiness.ts --json <n>` /
+   2. **"Base branch was modified"**: if `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/pr-readiness.ts --json <n>` (same `gate_workflow` condition) /
       `mergeStateStatus` reports the PR's base was modified mid-watch,
       re-fetch `target_branch` and retry the check once.
    3. **2-retry cap**: if either rule's single retry does not resolve to a
@@ -253,7 +256,10 @@ D5 narrowing as Step 0.5 above).
    only when its tip equals the merged PR head, and delete the remote branch unless an open
    stacked child uses it as base (a refused remote delete is reported, never fatal). A failure to
    run the script is a WARN in `notes` and never gates the next issue. `merge_mode: leave-open` is
-   covered too: the orchestrator's turn-start run sweeps those branches once their PR merges.
+   covered too: the orchestrator's turn-start run sweeps those branches once their PR merges. The
+   same run also sweeps stale worktrees (`wt-*` under the scratch root or a registered worktree's
+   `.blackhole/.tmp`, on a merged or gone own-lane branch): worktrees only, never branches, each
+   refusal reported under `stale_worktrees`.
 5. Post-merge: migration apply if schema PR; deploy verify per runbook
 5.5. Release the issue's lane claim: `orchestrator-dispatch.md` § Lane claim and release.
 
@@ -267,6 +273,7 @@ For issue N, PR P:
 - `open` BLOCK on merged files → file new issue or `resolved` if obsolete
 - `deferred` → keep until deferred issue merges
 - Run `bun run --cwd <abs repo-root> "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/staged-promotion-sweep.ts --campaign-dir <abs .blackhole> --repo-root <abs repo-root> --issue N [--package-root <issue N's plan package_root>]` (read-only; `--issue` scopes the sweep to the merged issue so its own package root applies). Each `unpromoted_merged` or `target_outside_allowlist` row is a `V-AUTO-02` ledger row, deferred to a forge issue per never-drop; `legacy_manifest_shape` and `manifest_unreadable` rows are reported, not repaired
+- **Lifecycle-debt step** (gated on `docs_governance.enabled` resolving `true`): for each `campaign.repos[]` root (the single repo when there is no `repos[]`), read that root's `.blackhole/doc-health.json` `lifecycle_debt` (refreshed per `blackhole-state.md` § Doc-Health Signal). When `lifecycle_debt > 0`, write one findings-ledger row (`V-DOCHEALTH-03`) for that root and defer it to a forge issue per never-drop, titled `docs-lifecycle: lifecycle debt`, through the filing commands of the Docs-lifecycle archival sweep bullet below using `pareto_line=$(bun "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/pareto-file.ts line --gain 4 --effort 2) || exit 1` and `pareto_label=$(bun "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/pareto-file.ts label --gain 4 --effort 2) || exit 1` (Priority 36). The issue body asks the implementer for one docs PR split by folder band, not one PR per doc. If an open issue with that title already exists for the root, update its body instead of opening a second. Runs once per root per campaign: skip a root that already holds a ledger row for this step with `deferred_to_issue` set or its issue open
 - Under `merge_mode: leave-open`, `fixed-in-pr` rows stay `fixed-in-pr` (not
   `resolved`) until the later forge-sync observes the real external merge —
   do not resolve them prematurely at LGTM time.
@@ -286,7 +293,7 @@ For issue N, PR P:
    their own computed Priority rank in step 2's descending sort — this step only decides
    *whether a wave fires this turn*, not queue ordering.
 1. Run forge sync, then score what it ingested unscored or changed: `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/pareto-score.ts detect`; when it lists issues, score them and run `apply` per `forge-sync.md` § Score on ingest and re-score, so the batch below ranks them by their own current priority
-2. Build ready set per `queue-dag.md` and take the next batch from `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/pareto-order.ts --require-scored` (drain steps for own open PRs first, then wave, owner-pinned `user_queue_order`, stored priority, effort, oldest). Exit 1 names an unscored issue in the batch: run `detect` and `apply` for it per `forge-sync.md` § Score on ingest and re-score, then take the batch again.
+2. Build ready set per `queue-dag.md` and take the next wave from `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/wave-plan.ts plan` (`planWave`: merge actions, then drain, continuing and new units in Pareto order, with the gate verdicts of `orchestrator-runtime.md` § Spawn steps as `--pace`, `--usage` and `--resource`). An issue it holds `unscored` is never spawned: run `detect` and `apply` for it per `forge-sync.md` § Score on ingest and re-score, then plan again. A batch built any other way (a main-chat fan-out) must pass `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/wave-plan.ts check-batch <issue,...>` before the spawn (`orchestrator-runtime.md` § Spawn).
 3. For each selected issue, set `in-flight`, spawn worker at correct phase:
    - New issues start at **handle** or **plan** if handle complete
    - Returned-from-review start at **implement**

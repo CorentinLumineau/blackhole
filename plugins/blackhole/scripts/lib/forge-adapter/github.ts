@@ -38,6 +38,9 @@ import type {
   DependencyTarget,
   ForgeAdapter,
   ForgeDependencies,
+  SubIssueList,
+  ForgeStack,
+  SubIssueList,
   ForgeAuthStatus,
   ForgeCheck,
   ForgeIssue,
@@ -55,6 +58,41 @@ type RestBlockerRow = { id: number; number: number; repository_url?: string; pul
 
 const BLOCKER_PAGE = 100;
 const BLOCKER_MAX_PAGES = 10;
+
+/** One row of `GET repos/{repo}/stacks`; only the fields the snapshot reads. */
+type RestStackRow = {
+  number: number;
+  open: boolean;
+  base?: { ref?: string };
+  pull_requests?: { number: number; state: string; head?: { ref?: string; sha?: string } }[];
+};
+
+/**
+ * Every open native stack of `repo`, with its open members. Pages of 100, at most
+ * `BLOCKER_MAX_PAGES`; an overrun or any non-zero status throws, because an unread stack list must
+ * never look like "no stacks".
+ */
+export function listNativeStacks(repo: string): ForgeStack[] {
+  const stacks: ForgeStack[] = [];
+  for (let page = 1; page <= BLOCKER_MAX_PAGES; page++) {
+    const result = runGhApi('GET', `repos/${repo}/stacks?per_page=${BLOCKER_PAGE}&page=${page}`);
+    if (result.status !== 0) throw new Error(result.stderr.trim() || 'reading the native stacks failed');
+    const rows = JSON.parse(result.stdout || '[]') as RestStackRow[];
+    for (const row of rows) {
+      if (row.open !== true) continue;
+      stacks.push({
+        number: row.number,
+        open: true,
+        base: row.base?.ref ?? '',
+        members: (row.pull_requests ?? [])
+          .filter((pr) => pr.state === 'open')
+          .map((pr) => ({ number: pr.number, state: pr.state, headRef: pr.head?.ref ?? '', headSha: pr.head?.sha ?? '' })),
+      });
+    }
+    if (rows.length < BLOCKER_PAGE) return stacks;
+  }
+  throw new Error(`${repo} lists more than ${BLOCKER_PAGE * BLOCKER_MAX_PAGES} native stacks`);
+}
 
 // Every call is a REST call through `gh api` (ADR-048). The porcelain commands (`gh issue list`,
 // `gh pr view`, `gh pr checks`, `gh repo view`) use GraphQL, which fails where GraphQL is blocked
@@ -238,12 +276,52 @@ export class GitHubForgeAdapter implements ForgeAdapter {
     return updatePrBranch(this.repo, number, expectedHeadSha);
   }
 
+  async stacks(): Promise<ForgeStack[]> {
+    return listNativeStacks(this.repo);
+  }
+
   async getDependencies(target: DependencyTarget): Promise<ForgeDependencies> {
     return readDependencies('github', this.repo, target, this.nativeDependencies(), this.prBodies());
   }
 
   async setDependencies(target: DependencyTarget, blockedBy: DependencyRef[]): Promise<ForgeDependencies> {
     return writeDependencies('github', this.repo, target, blockedBy, this.nativeDependencies(), this.prBodies());
+  }
+
+  /**
+   * GitHub's native sub-issues: the children of `parent` are paged from `sub_issues`; a repo
+   * without the feature answers 404 or 410 and reads as unsupported, any other failure, a 403
+   * included, throws. An add names the child by its global issue `id`, so it reads the child first
+   * and refuses a pull request; it never sends `replace_parent`, so a child that already has
+   * another parent fails with the forge's 422 instead of being moved.
+   */
+  async getSubIssues(parent: number): Promise<SubIssueList> {
+    const children: number[] = [];
+    for (let page = 1; page <= BLOCKER_MAX_PAGES; page++) {
+      const result = runGhApi('GET', `repos/${this.repo}/issues/${parent}/sub_issues?per_page=${BLOCKER_PAGE}&page=${page}`);
+      if (result.status !== 0) {
+        if (page === 1 && isUnavailable(result.stderr)) return { supported: false, children: [] };
+        throw new Error(result.stderr.trim() || `reading the sub-issues of issue #${parent} failed`);
+      }
+      const rows = JSON.parse(result.stdout || '[]') as Array<{ number: number; repository_url?: string }>;
+      children.push(...rows.filter((row) => !row.repository_url || row.repository_url.endsWith(`/repos/${this.repo}`)).map((row) => row.number));
+      if (rows.length < BLOCKER_PAGE) return { supported: true, children };
+    }
+    throw new Error(`issue #${parent} lists more than ${BLOCKER_PAGE * BLOCKER_MAX_PAGES} sub-issues`);
+  }
+
+  private subIssueId(child: number): number {
+    const row = runGhApiRestJson<{ id: number; pull_request?: unknown }>('GET', `repos/${this.repo}/issues/${child}`);
+    if (row.pull_request) throw new Error(`#${child} is a pull request; GitHub sub-issues join issues only`);
+    return row.id;
+  }
+
+  async addSubIssue(parent: number, child: number): Promise<void> {
+    runGhApiRestJson('POST', `repos/${this.repo}/issues/${parent}/sub_issues`, { sub_issue_id: this.subIssueId(child) });
+  }
+
+  async removeSubIssue(parent: number, child: number): Promise<void> {
+    runGhApiRestJson('DELETE', `repos/${this.repo}/issues/${parent}/sub_issue`, { sub_issue_id: this.subIssueId(child) });
   }
 
   /**

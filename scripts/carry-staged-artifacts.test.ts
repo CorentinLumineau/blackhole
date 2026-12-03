@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from './lib/fs.ts';
+import { runGit } from './lib/test-fixtures.ts';
 
 // Issue #715 (R-10) — CLI argv-parsing/exit-code tests for scripts/carry-staged-artifacts.ts.
 // Async Bun.spawn assertions can't use lib/test-fixtures.ts's synchronous withTempDir (its
@@ -512,5 +513,117 @@ describe('carry-staged-artifacts CLI — docs_governance gate (issue #1400)', ()
     expect(stderr).toContain('carry-staged-artifacts:');
     expect(stderr).toContain(cfg);
     expect(fs.existsSync(path.join(dir, 'documentation'))).toBe(false);
+  });
+});
+
+describe('carry-staged-artifacts CLI — existing targets (issue #1831)', () => {
+  const inherited = 'documentation/plans/inherited.md';
+  const changed = 'documentation/plans/changed.md';
+  const doc = (body: string): string => `---\ntype: plan\nstatus: current\n---\n# Plan\n\n${body}\n`;
+  const read = (rel: string): string => fs.readFileSync(path.join(dir, rel), 'utf-8');
+  const put = (rel: string, content: string): void => {
+    fs.mkdirSync(path.join(dir, path.dirname(rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), content);
+  };
+  const commitAll = (message: string): void => {
+    runGit(dir, ['add', '--', 'documentation']);
+    runGit(dir, ['commit', '--quiet', '-m', message]);
+  };
+
+  /** `origin/<baseBranch>` holds both docs; the branch under HEAD then extends `changed` only. */
+  const setUp = (baseBranch = 'main'): string => {
+    runGit(dir, ['init', '--quiet']);
+    runGit(dir, ['config', 'user.email', 'campaign@example.invalid']);
+    runGit(dir, ['config', 'user.name', 'campaign']);
+    put(inherited, doc('base copy'));
+    put(changed, doc('base copy'));
+    commitAll('base');
+    runGit(dir, ['update-ref', `refs/remotes/origin/${baseBranch}`, 'HEAD']);
+    put(changed, doc('extended by this branch'));
+    commitAll('extend');
+    const entries = [inherited, changed].map((target) => {
+      const staged = `.blackhole/staged/1/${path.basename(target)}`;
+      put(staged, doc('staged revision'));
+      return {
+        route: 'plan',
+        sub_mode: null,
+        produced_by: 'planner',
+        declared_at: '2026-12-03T00:00:00.000Z',
+        staged_path: staged,
+        target_path: target,
+        target_kind: 'new_file',
+      };
+    });
+    const manifestPath = path.join(dir, 'manifest.json');
+    fs.writeFileSync(manifestPath, JSON.stringify({ issue: 1, updated_at: 'x', entries }));
+    return manifestPath;
+  };
+
+  const carry = async (args: string[]) => {
+    const proc = run(args);
+    const [code, stdout, stderr] = await Promise.all([
+      proc.exited,
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+    ]);
+    return { code, carried: JSON.parse(stdout) as string[], stderr };
+  };
+
+  test('rewrites an inherited doc, keeps a branch-modified one and reports it, exit 0', async () => {
+    const manifestPath = setUp();
+
+    const result = await carry(['--manifest', manifestPath, '--repo-root', dir]);
+
+    expect(result.code).toBe(0);
+    expect(read(inherited)).toContain('staged revision');
+    expect(read(changed)).toContain('extended by this branch');
+    expect(result.carried).toContain(inherited);
+    expect(result.carried).not.toContain(changed);
+    expect(result.stderr).toContain(`carry-staged-artifacts: preserved entries[1]: ${changed}: changed by this PR`);
+  });
+
+  test('a re-run with one skipped entry and only preserved targets exits 0', async () => {
+    const manifestPath = setUp();
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
+    const retired = { ...manifest.entries[1], target_path: 'documentation/INDEX.md', target_kind: 'append_row' };
+    fs.writeFileSync(manifestPath, JSON.stringify({ ...manifest, entries: [manifest.entries[1], retired] }));
+
+    const result = await carry(['--manifest', manifestPath, '--repo-root', dir]);
+
+    expect(result.carried).toEqual([]);
+    expect(result.stderr).toContain('skipped entries[1]');
+    expect(result.stderr).toContain(`preserved entries[0]: ${changed}`);
+    expect(result.code).toBe(0);
+  });
+
+  test('--base-ref changes the classification', async () => {
+    const manifestPath = setUp();
+
+    const result = await carry(['--manifest', manifestPath, '--repo-root', dir, '--base-ref', 'HEAD']);
+
+    expect(result.code).toBe(0);
+    expect(read(changed)).toContain('staged revision');
+    expect(result.stderr).not.toContain('preserved entries');
+  });
+
+  test('the default base ref follows config target_branch', async () => {
+    const manifestPath = setUp('release');
+    fs.writeFileSync(activeConfigPath, JSON.stringify({ target_branch: 'release', docs_governance: { enabled: true } }));
+
+    const result = await carry(['--manifest', manifestPath, '--repo-root', dir]);
+
+    expect(read(inherited)).toContain('staged revision');
+    expect(result.stderr).toContain(`preserved entries[1]: ${changed}`);
+  });
+
+  test('an unresolvable base ref preserves everything, says so, and exits 0', async () => {
+    const manifestPath = setUp();
+
+    const result = await carry(['--manifest', manifestPath, '--repo-root', dir, '--base-ref', 'origin/none']);
+
+    expect(result.code).toBe(0);
+    expect(result.carried).toEqual([]);
+    expect(read(inherited)).toContain('base copy');
+    expect(result.stderr).toContain(`preserved entries[0]: ${inherited}: ownership unknown against origin/none`);
   });
 });

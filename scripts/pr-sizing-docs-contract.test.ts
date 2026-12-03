@@ -45,8 +45,8 @@ describe('queue-dag registers the grouping queue fields', () => {
   }
 });
 
-describe('queue-dag Step 5 names the sizing switch', () => {
-  const body = section(ref('queue-dag.md'), '### Step 5');
+describe('queue-dag Steps 4-5 name the sizing switch', () => {
+  const body = section(ref('queue-dag.md'), '### Steps 4-5');
 
   test('ties parallel_max dispatch to pr_sizing.mode', () => {
     expect(body).toContain('pr_sizing');
@@ -55,6 +55,65 @@ describe('queue-dag Step 5 names the sizing switch', () => {
 
   // The milestone that makes one of these true replaces its todo with a real test.
   test.todo('Step 5 orders groups, not issues, when the engine is active');
-  test.todo('issue-splitting.md states the revert-unit rule');
-  test.todo('the router can answer needs_split');
+});
+
+describe('epic orchestration treats the milestone as the unit', () => {
+  const epic = ref('epic-orchestration.md');
+  const body = section(epic, '## 7. Milestones as the unit');
+
+  test('the section names the id, stacking and issue-mode fallback', () => {
+    for (const needle of ['milestone_plan_id', 'stack_on', 'mode: issue', 'scripts/epic-milestones.ts']) expect(body).toContain(needle);
+  });
+
+  test('sections 4 and 5 point at it without renumbering', () => {
+    expect(section(epic, '## 4. Wave scheduling')).toContain('§ 7');
+    expect(section(epic, '## 5. Implement children')).toContain('§ 7');
+    expect(epic).toContain('## 6. Parent closure');
+  });
+
+  test('the queue-dag row says the planner return feeds the orchestrator write', () => {
+    const row = ref('queue-dag.md').split('\n').find((line) => line.startsWith('| `milestone_plan_id` |'));
+    expect(row).toContain('planner');
+    expect(row).toContain('orchestrator');
+  });
+
+  test('the standard-track module names the script', () => {
+    expect(ref('planner-tracks/02-standard-track.md')).toContain('scripts/epic-milestones.ts');
+  });
+});
+
+describe('splitting follows the revert unit, not size', () => {
+  const splitting = ref('issue-splitting.md');
+  const epic = ref('epic-orchestration.md');
+  const router = ref('../agents/router.md');
+  const handle = ref('phase-handle.md');
+
+  test('issue-splitting.md states the revert-unit rule and that size alone never splits', () => {
+    expect(splitting).toContain('separately-revertable');
+    expect(splitting).toMatch(/size alone/i);
+  });
+
+  test('issue-splitting.md no longer lists a size or duration split trigger', () => {
+    const triggers = section(splitting, '## Split triggers');
+    expect(triggers).not.toMatch(/~400|>1 day|would be huge/);
+  });
+
+  test('epic detection does not fire on a size label or an LOC estimate', () => {
+    const detect = section(epic, '## 1. Detect epic');
+    expect(detect).not.toMatch(/Labelled `size:l`/);
+    expect(detect).not.toMatch(/~400 LOC|too big for one comfortable review/);
+    expect(detect).toContain('separately-revertable');
+  });
+
+  test('the router answers needs_split from separately-revertable concerns, not size', () => {
+    const body = section(router, '### needs_split classification');
+    expect(body).toContain('separately-revertable');
+    expect(body).toMatch(/`size:xl`[^\n]*single concern[^\n]*`false`/);
+    expect(body).toMatch(/size label|LOC/);
+  });
+
+  test('phase-handle.md does not route size:l/xl straight into the epic runbook', () => {
+    expect(handle).not.toMatch(/Epic-shaped \/ size:l\/xl/);
+    expect(handle).not.toMatch(/`size:l` \/ `size:xl` \/ epic-shaped/);
+  });
 });

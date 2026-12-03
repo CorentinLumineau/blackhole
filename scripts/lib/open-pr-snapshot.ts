@@ -1,8 +1,9 @@
 import { spawnSync } from 'child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { ForgeAdapter, ForgePr } from './forge-adapter/types.ts';
+import type { ForgeAdapter, ForgePr, ForgeStack } from './forge-adapter/types.ts';
 import { readJsonFile } from './fs.ts';
+import type { NativeStackRef, StackApiStatus } from './native-stack.ts';
 
 // One bounded read of every open PR in the target repo, shared by all campaign PRs in a turn
 // (stack overlap, ADR-051). Files come from one `git fetch` of the open PRs' `refs/pull/N/head`;
@@ -26,6 +27,8 @@ export type SnapshotPr = {
   createdAt: string | null;
   /** Paths the PR changes against its own base; null when they could not be read (unknown, not empty). */
   files: string[] | null;
+  /** Set only for a member of an open native stack whose members form one linear chain; absent or null otherwise. */
+  nativeStack?: NativeStackRef | null;
 };
 
 export type OpenPrSnapshot =
@@ -43,9 +46,52 @@ export type SnapshotIo = {
   /** Open PRs, at most `limit` rows. One call, however many pages the forge needs. */
   listOpenPrs(limit: number): Promise<ForgePr[]>;
   prFiles(pr: number): Promise<string[]>;
+  /** Open native stacks; bound only when the stack API is recorded `available`. A throw makes the snapshot unknown. */
+  listNativeStacks?(): Promise<ForgeStack[]>;
   git(args: string[]): GitResult;
   readCache(): PrFilesCache | null;
   writeCache(cache: PrFilesCache): void;
+};
+
+/**
+ * Position and size of each native-stack member, from the base/head chain among the members
+ * (never from API order). A stack whose members are not one linear chain of open, same-repo PRs
+ * (a fan-out, a fork head or a member missing from the open list) marks each member we can see
+ * `unsupported`, so the guards refuse to act on it and it is left to manual handling.
+ */
+const nativeStackRefs = (stacks: ForgeStack[], prs: SnapshotPr[]): Map<number, NativeStackRef> => {
+  const byNumber = new Map(prs.map((p) => [p.number, p]));
+  const refs = new Map<number, NativeStackRef>();
+  for (const stack of stacks) {
+    const members = stack.members.map((m) => byNumber.get(m.number));
+    const markUnsupported = () => {
+      for (const m of members) if (m) refs.set(m.number, { number: stack.number, position: 0, size: 0, unsupported: true });
+    };
+    if (members.length === 0 || members.some((m) => m === undefined || m.isFork)) {
+      markUnsupported();
+      continue;
+    }
+    const chain = members as SnapshotPr[];
+    const heads = new Set(chain.map((m) => m.headRefName));
+    const bottoms = chain.filter((m) => !heads.has(m.baseRefName));
+    const children = (m: SnapshotPr) => chain.filter((c) => c.baseRefName === m.headRefName);
+    const ordered: SnapshotPr[] = [];
+    if (heads.size === chain.length && bottoms.length === 1) {
+      for (let cur: SnapshotPr | undefined = bottoms[0]; cur && ordered.length <= chain.length; cur = children(cur)[0]) {
+        if (children(cur).length > 1) {
+          ordered.length = 0;
+          break;
+        }
+        ordered.push(cur);
+      }
+    }
+    if (ordered.length !== chain.length) {
+      markUnsupported();
+      continue;
+    }
+    ordered.forEach((m, i) => refs.set(m.number, { number: stack.number, position: i + 1, size: ordered.length, bottom: ordered[0].number }));
+  }
+  return refs;
 };
 
 const prRef = (n: number): string => `${PR_REF_PREFIX}${n}`;
@@ -107,6 +153,15 @@ export const buildOpenPrSnapshot = async (io: SnapshotIo): Promise<OpenPrSnapsho
     prs.push(mapped);
   }
 
+  if (io.listNativeStacks) {
+    try {
+      const refs = nativeStackRefs(await io.listNativeStacks(), prs);
+      for (const pr of prs) pr.nativeStack = refs.get(pr.number) ?? null;
+    } catch (err) {
+      return { status: 'unknown', reason: `native stack list failed: ${(err as Error).message}` };
+    }
+  }
+
   // A fork's head branch name is its own: it can never be the base another PR targets.
   const byHeadBranch = new Map(prs.filter((p) => !p.isFork).map((p) => [p.headRefName, p]));
   const fetched = fetchOpenPrRefs(io, prs, byHeadBranch);
@@ -158,10 +213,15 @@ export const fsPrFilesCacheIo = (file: string): Pick<SnapshotIo, 'readCache' | '
   },
 });
 
-/** Binds the snapshot to a forge adapter, a git checkout and the cache file. */
-export const adapterSnapshotIo = (adapter: ForgeAdapter, repoRoot: string, cacheFile: string): SnapshotIo => ({
+/**
+ * Binds the snapshot to a forge adapter, a git checkout and the cache file. Native stacks are read
+ * only when `stackApi` is `available` (the recorded probe result) and the adapter can list them;
+ * any other value leaves every PR outside a stack, as before native stacks.
+ */
+export const adapterSnapshotIo = (adapter: ForgeAdapter, repoRoot: string, cacheFile: string, stackApi: StackApiStatus = 'unknown'): SnapshotIo => ({
   listOpenPrs: (limit) => adapter.prList({ state: 'open', limit }),
   prFiles: (n) => adapter.prFiles(n),
+  ...(stackApi === 'available' && adapter.forge === 'github' && adapter.stacks ? { listNativeStacks: () => adapter.stacks!() } : {}),
   git: (args) => {
     const r = spawnSync('git', args, { cwd: repoRoot, encoding: 'utf-8' });
     return { code: r.status ?? 1, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };

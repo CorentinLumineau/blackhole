@@ -13,6 +13,7 @@ import {
   validateAgentEffortFrontmatter,
   validateAgentToolPolicyFrontmatter,
 } from './checks/agents.check.ts';
+import { SPAWN_STEP_FILES, SPAWN_STEP_MARKER, spawnStepErrors } from './lib/spawn-step.ts';
 
 describe('V-TOOLS-01 — agent tool policy deny-matrix', () => {
   const coordinatorExpected = AGENT_TOOL_POLICY_DENY_MATRIX['coordinator.md']!;
@@ -220,5 +221,21 @@ describe('implementer on-demand gate stubs (V-GATE-01)', () => {
     expect(errors).toHaveLength(1);
     expect(errors[0]).toContain('16-shadcn-skill.md');
     expect(errors[0]).toContain('implementer.md');
+  });
+});
+
+describe('spawn-step playbook marker (V-GATE-01, V-WAVE-01)', () => {
+  const FILES = SPAWN_STEP_FILES;
+  const carrying = Object.fromEntries(FILES.map((f) => [f, `Run ${SPAWN_STEP_MARKER} before every fan-out.`]));
+
+  test('the real playbooks carry the marker', () => {
+    expect(runChecks().find((r) => r.id === 'V-GATE-01')?.ok).toBe(true);
+  });
+
+  test('deleting the marker from either playbook fails the check, naming the file', () => {
+    expect(spawnStepErrors((f) => carrying[f])).toEqual([]);
+    for (const file of FILES) {
+      expect(spawnStepErrors((f) => ({ ...carrying, [file]: 'Spawn the batch.' })[f])).toEqual([`${file} missing "${SPAWN_STEP_MARKER}"`]);
+    }
   });
 });

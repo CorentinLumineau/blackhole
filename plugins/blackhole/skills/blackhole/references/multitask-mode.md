@@ -6,7 +6,8 @@ Claude Code users can use `/goal` directly on the `orchestrator` agent instead.
 
 On a harness with a deterministic fan-out primitive plus background→foreground completion
 notifications, prefer **Pattern C** instead — the main chat acts as orchestrator directly, no
-coordinator hop. See [claude-code-native.md](claude-code-native.md). This file documents
+coordinator hop. See [claude-code-native.md](claude-code-native.md); on Claude Code its fan-out is the
+shipped `campaign-chains` workflow. This file documents
 **Pattern B**, which remains the required path on harnesses without that primitive
 (Cursor/OpenCode) and the universal fallback everywhere else.
 
@@ -50,6 +51,7 @@ do not use built-in `subagent_type` enums as a stand-in.
 | Orchestrator (background) | `.cursor/agents/orchestrator.md` |
 | Workers | `.cursor/agents/planner.md`, `.cursor/agents/implementer.md`, `.cursor/agents/reviewer.md` |
 
+Every worker the orchestrator spawns comes from a `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/wave-plan.ts check --proposal` receipt (`orchestrator-runtime.md` § Spawn, V-WAVE-01).
 Spawn prompt text, model/effort policy, and mis-spawn hazard detail: `campaign-prompt.md` § Coordinator usage; `model-routing.md`.
 
 ## Coordinator MUST NOT
