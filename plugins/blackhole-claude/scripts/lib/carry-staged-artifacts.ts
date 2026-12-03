@@ -486,6 +486,10 @@ export const carryManifest = (
     }
 
     if (entry.target_kind === 'new_file') {
+      // A target already on disk was committed earlier in this PR (and may have gained sections
+      // since); re-promoting would rewrite it from the stale staged copy, so it carries as a no-op.
+      // A target another entry in this run already planned is not "on disk" yet and still chains.
+      if (fs.existsSync(targetAbs) && !pendingContent.has(targetAbs)) continue;
       const raw = fs.readFileSync(stagedAbs, 'utf-8');
       const content = decideCopyMode(entry) === 'rewrite' ? rewriteInvestigatorFrontmatter(raw, entry, today) : closeVerbatimStatus(raw, entry);
       // The root index is regenerated after the writes, so a frontmatter value it cannot render
