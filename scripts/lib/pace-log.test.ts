@@ -119,25 +119,25 @@ const hold3 = { verdict: 'HOLD' as const, concurrency: 3, reasons: ['on pace'] }
 
 describe('buildPaceRecord with a gh-budget verdict', () => {
   test('back-off cuts effective to one and is not a rate-limit stop', () => {
-    const r = buildPaceRecord(NOW, 3, hold3, null, null, ghBudget('back-off') as never);
+    const r = buildPaceRecord(NOW, 3, hold3, null, null, null, ghBudget('back-off') as never);
     expect(r).toMatchObject({ effective: 1, rate_limit_stop: false });
   });
 
   test('stop makes effective 0 and flags a rate-limit stop, never a failure', () => {
-    const r = buildPaceRecord(NOW, 3, hold3, null, null, ghBudget('stop') as never);
+    const r = buildPaceRecord(NOW, 3, hold3, null, null, null, ghBudget('stop') as never);
     expect(r).toMatchObject({ effective: 0, rate_limit_stop: true });
   });
 
   test('ok and unavailable change neither effective nor rate_limit_stop', () => {
     const base = buildPaceRecord(NOW, 3, hold3, null, null);
     for (const verdict of ['ok', 'unavailable']) {
-      const r = buildPaceRecord(NOW, 3, hold3, null, null, ghBudget(verdict) as never);
+      const r = buildPaceRecord(NOW, 3, hold3, null, null, null, ghBudget(verdict) as never);
       expect(r).toMatchObject({ effective: base.effective, rate_limit_stop: base.rate_limit_stop });
     }
   });
 
   test('stores verdict and reset, and carries the reason', () => {
-    const r = buildPaceRecord(NOW, 3, hold3, null, null, ghBudget('stop', 'core 8% remaining') as never);
+    const r = buildPaceRecord(NOW, 3, hold3, null, null, null, ghBudget('stop', 'core 8% remaining') as never);
     expect(r.gh_budget).toEqual({ verdict: 'stop', reset: NOW + 1800 });
     expect(r.reasons).toContain('core 8% remaining');
   });
@@ -147,7 +147,7 @@ describe('buildPaceRecord with a gh-budget verdict', () => {
   });
 
   test('joins the smallest-of-gates cut with the other legs', () => {
-    const r = buildPaceRecord(NOW, 4, { ...hold3, concurrency: 4 }, { ...resource, verdict: 'go', batch_size: 3 }, usage('GO', 2) as never, ghBudget('back-off') as never);
+    const r = buildPaceRecord(NOW, 4, { ...hold3, concurrency: 4 }, { ...resource, verdict: 'go', batch_size: 3 }, usage('GO', 2) as never, null, ghBudget('back-off') as never);
     expect(r.effective).toBe(1);
   });
 
@@ -161,7 +161,7 @@ describe('buildPaceRecord with a gh-budget verdict', () => {
   });
 
   test('formatPaceLine shows the gh-budget verdict only when present', () => {
-    const withBudget = buildPaceRecord(NOW, 3, hold3, null, null, ghBudget('back-off') as never);
+    const withBudget = buildPaceRecord(NOW, 3, hold3, null, null, null, ghBudget('back-off') as never);
     expect(formatPaceLine(withBudget)).toContain(', gh-budget back-off,');
     const without = buildPaceRecord(NOW, 3, hold3, null);
     expect(formatPaceLine(without)).toBe(`Pace: HOLD, planned 3, effective 3 (on pace) @ ${new Date(NOW * 1000).toISOString()}`);
