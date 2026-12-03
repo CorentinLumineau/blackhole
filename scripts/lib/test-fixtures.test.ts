@@ -101,10 +101,10 @@ describe('withLinkedWorktree — silent git failure surfaces immediately (#756/#
           // A dangling gitfile, not a bare removal: with `.git` gone git walks up to any enclosing
           // repo (macOS tmp paths can sit under one) and `worktree add` succeeds. A gitfile
           // pointing nowhere stops discovery at this directory and fails deterministically.
+          // Rename, don't rmSync: on macOS APFS, writeFileSync onto a just-removed `.git`
+          // directory races and throws EISDIR (#1812 follow-up, PR #1906).
           const gitPath = path.join(mainRepo, '.git');
-          // Renamed away rather than deleted: a recursive delete can lose a race with a stray git
-          // process writing under `.git`, leaving the directory in place for the write below.
-          fs.renameSync(gitPath, `${gitPath}-gone`);
+          fs.renameSync(gitPath, `${gitPath}.removed`);
           fs.writeFileSync(gitPath, `gitdir: ${path.join(mainRepo, 'nonexistent-gitdir')}\n`);
           expect(fs.statSync(gitPath).isFile()).toBe(true);
           return path.join(mainRepo, '.worktrees');
