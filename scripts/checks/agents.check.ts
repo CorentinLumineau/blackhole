@@ -197,7 +197,7 @@ const checkGateContentAssertions = (): CheckResult => {
     ...findMissingGateMarkers(implementerContent, IMPLEMENTER_GATE_REQUIRED_MARKERS).map((m) => `implementer.md missing "${m}"`),
     ...findMissingGateMarkers(reviewerContent, REVIEWER_PROPORTIONALITY_REQUIRED_MARKERS).map((m) => `reviewer.md missing "${m}"`),
     ...findOnDemandStubDrift(read('src/agents/implementer.md'), loadAuditModules(path.join(root, ONDEMAND_GATE_MODULE_DIR)), IMPLEMENTER_GATE_STUB_SHAPE),
-    ...spawnStepErrors(),
+    ...spawnStepErrors(read),
   ];
 
   if (errors.length) return { id: 'V-GATE-01', ok: false, detail: errors.join('; ') };

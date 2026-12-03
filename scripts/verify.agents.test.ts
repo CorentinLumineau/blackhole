@@ -229,14 +229,13 @@ describe('spawn-step playbook marker (V-GATE-01, V-WAVE-01)', () => {
   const carrying = Object.fromEntries(FILES.map((f) => [f, `Run ${SPAWN_STEP_MARKER} before every fan-out.`]));
 
   test('the real playbooks carry the marker', () => {
-    expect(spawnStepErrors()).toEqual([]);
     expect(runChecks().find((r) => r.id === 'V-GATE-01')?.ok).toBe(true);
   });
 
   test('deleting the marker from either playbook fails the check, naming the file', () => {
-    expect(spawnStepErrors(carrying)).toEqual([]);
+    expect(spawnStepErrors((f) => carrying[f])).toEqual([]);
     for (const file of FILES) {
-      expect(spawnStepErrors({ ...carrying, [file]: 'Spawn the batch.' })).toEqual([`${file} missing "${SPAWN_STEP_MARKER}"`]);
+      expect(spawnStepErrors((f) => ({ ...carrying, [file]: 'Spawn the batch.' })[f])).toEqual([`${file} missing "${SPAWN_STEP_MARKER}"`]);
     }
   });
 });
