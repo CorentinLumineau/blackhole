@@ -30,7 +30,7 @@ import {
 } from './lib/campaign-status/forge.ts';
 import { readPrLanding } from './lib/forge-adapter/pr-landing.ts';
 import { DONE_STATUSES, isSameRepoKey } from './lib/campaign-status/queue.ts';
-import { writeStatusData } from './lib/campaign-status/data.ts';
+import { loadVersions, writeDbBatch, writeStatusData } from './lib/campaign-status/data.ts';
 import { fetchPrSignals } from './lib/campaign-status/pr-signals.ts';
 import { renderStatusHtml } from './lib/campaign-status/html.ts';
 import { readPublishState, readStatusAlerts, statusPageEnabled } from './lib/campaign-status/staleness.ts';
@@ -514,7 +514,7 @@ async function main() {
     console.error(`status: ${error instanceof Error ? error.message : String(error)}`);
     process.exit(2);
   }
-  const { mode, campaignDir, skipGh, outPath, dataDir, usage, now, summaryJson, catchup, unattended } = args;
+  const { mode, campaignDir, skipGh, outPath, dataDir, dbBatchDir, versionsDir, usage, now, summaryJson, catchup, unattended } = args;
 
   if (mode === 'summary') return printLaunchSummary(campaignDir, skipGh, usage, now, summaryJson, catchup, unattended);
 
@@ -548,7 +548,7 @@ async function main() {
   }
   const { report, state, host, crossRepoBlockers } = collected;
 
-  if (mode === 'json' || mode === 'html' || mode === 'data') {
+  if (mode === 'json' || mode === 'html' || mode === 'data' || mode === 'db-batch') {
     // stdout carries the JSON, the page path or the row files, so the loud lines go to stderr.
     if (mode !== 'json') for (const alert of report.alerts) console.error(alert.message);
     if (mode === 'json') {
@@ -557,6 +557,15 @@ async function main() {
     }
     if (mode === 'data') {
       for (const file of writeStatusData(dataDir as string, report)) console.log(file);
+      return;
+    }
+    if (mode === 'db-batch') {
+      try {
+        console.log(writeDbBatch(dbBatchDir as string, report, versionsDir ? loadVersions(versionsDir) : { docs: {} }));
+      } catch (error) {
+        console.error(`status: ${error instanceof Error ? error.message : String(error)}`);
+        process.exit(1);
+      }
       return;
     }
     const target = outPath ?? path.join(campaignDir, '.tmp', 'status.html');

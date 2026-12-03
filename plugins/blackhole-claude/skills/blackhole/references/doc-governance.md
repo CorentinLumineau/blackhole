@@ -49,9 +49,8 @@ related: [<path>, ...]      # optional
 | `created` / `last_updated` | Yes | ISO dates; `last_updated` mirrors meaningful content edits, not whitespace |
 | `related` | No | Cross-references for graph navigation; the planner populates it on a plan from its advisory related-documentation lookup (`scripts/doc-related.ts`), citing only docs it opened |
 
-Five lifecycle keys (`type`, `status`, `review_trigger`, `created`, `last_updated`; the bundled
-default of the `lifecycle.required_keys` list in § Doc Contract) are
-required — any absence is `V-DOC-GOV-02`, reported per doc with the missing key names
+The lifecycle keys listed in the resolved contract's `lifecycle.required_keys` (§ Doc Contract)
+are required — any absence is `V-DOC-GOV-02`, reported per doc with the missing key names
 (`scripts/checks/doc-health.check.ts`). `summary`, `supersedes` and `related` are optional.
 The `status` vocabulary and who transitions it: § Status Vocabulary and Transitions.
 
@@ -103,6 +102,8 @@ the installed mercure's copy of that path (located through `scripts/lib/plugin-d
 valid JSON, carries a wrong type, a higher major `schema_version` or an absolute or `..` archive
 prefix is rejected with a reason and the next candidate is tried; it never fails the run. Unknown
 keys are ignored, and a section a file omits takes the bundled value.
+
+Agents read the resolved contract from `doc_contract` (`source`, `path`) in `.blackhole/doc-health.json`; the file it names is the SSOT for `lifecycle.required_keys`. A `null` path, or an absent file or field, means the bundled `scripts/lib/doc-contract.default.json`.
 
 | Field | Meaning |
 |---|---|

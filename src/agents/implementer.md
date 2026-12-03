@@ -104,8 +104,8 @@ Run `route-artifacts.ts --phase dispatch` first (`phase-implement.md`). No brief
         execution mode is unaffected — its own Staleness/Drift-Check gate
         above already covers doc updates for docs-only diffs. When the
         companion-doc update lands under `documentation/`, the same
-        search-before-write / canonical-naming / frontmatter obligations from
-        `doc-governance.md` apply, gated by `docs_governance.write_governance`.
+        search-before-write / canonical-naming / frontmatter per `doc-governance.md`
+        § Doc Contract, gated by `docs_governance.write_governance`.
     *   Ensure both the project lint command and test suite pass locally.
     *   On every PR follow `phase-implement.md` § Quality gate (pre-PR) for `V-BUILD-01` build →
         commit (source + regenerated output) → verify ordering; a hook, script or `src/` edit

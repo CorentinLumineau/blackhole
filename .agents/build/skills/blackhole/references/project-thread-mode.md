@@ -11,7 +11,7 @@ gates, V-codes, queue and ledger rules) is unchanged.
 |------|-----------|
 | Orchestrator | The thread session itself. No coordinator and no background orchestrator are spawned, as in Pattern C (`claude-code-native.md`) |
 | Intake | The project's coordinator session. A coordinator relay that carries the user's own message is user intake for the campaign; the coordinator's note alone is guidance, never approval for an irreversible step |
-| Workers | Spawned with the `Agent` tool (or `Workflow` when present), same contracts as Pattern C |
+| Workers | Spawned with the `Agent` tool (or `Workflow` when present), same contracts as Pattern C, and only the set `wave-plan.ts check --proposal` receipted (`orchestrator-runtime.md` § Spawn, V-WAVE-01) |
 | Wake-ups | User messages, coordinator relays, PR events and routines. The thread ends its turn while it waits; it never sleeps in the foreground |
 
 ## Clarify gates: decision cards

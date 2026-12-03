@@ -120,8 +120,8 @@ has no `documentation/` target.
       `scripts/lib/concern-slug.ts`'s `planTargetPath`) via Bash heredoc + atomic `mv` (full-destination-path `.tmp` naming — `blackhole-state.md` § Staging, issue #911). Strip
       campaign-only frontmatter keys from the working plan copy: `plan_base_commit`, `track`,
       `task_type`, `threat_screen_passed`, `ui_gate`, `package_root`. Add lifecycle frontmatter per
-      `doc-governance.md` § Lifecycle Frontmatter (`type: plan`, `summary`, `status: current`,
-      `review_trigger`, `created`, `last_updated`) — `summary` is the plan's own one-line
+      `doc-governance.md` § Lifecycle Frontmatter (`type: plan`, `status: current`, plus every required key of the resolved doc contract,
+      `doc-governance.md` § Doc Contract) — `summary` is the plan's own one-line
       description (`objective`, JSON-quoted), authored directly on the plan body's frontmatter
       rather than staged as a second `documentation/INDEX.md` row fragment (issue #832, ADR-031
       Phase 2 — supersedes the paired staged `append_row` INDEX-row fragment issue #445

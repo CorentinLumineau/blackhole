@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
-import { appendPaceLog, buildPaceRecord, formatPaceLine, isUsageRecordVerdict, readLatestPaceRecord } from './pace-log.ts';
+import { appendPaceLog, buildPaceRecord, formatPaceLine, isGhBudgetVerdict, isUsageRecordVerdict, readLatestPaceRecord } from './pace-log.ts';
 import { makeTempDir } from './fs.ts';
 
 const tempDirs: string[] = [];
@@ -106,6 +106,68 @@ describe('buildPaceRecord with a usage-budget verdict', () => {
   });
 });
 
+const ghBudget = (verdict: string, reason?: string) => ({
+  verdict,
+  remaining: 400,
+  limit: 5000,
+  pct: 8,
+  reset: NOW + 1800,
+  source: 'gh',
+  ...(reason ? { reason } : {}),
+});
+const hold3 = { verdict: 'HOLD' as const, concurrency: 3, reasons: ['on pace'] };
+
+describe('buildPaceRecord with a gh-budget verdict', () => {
+  test('back-off cuts effective to one and is not a rate-limit stop', () => {
+    const r = buildPaceRecord(NOW, 3, hold3, null, null, null, ghBudget('back-off') as never);
+    expect(r).toMatchObject({ effective: 1, rate_limit_stop: false });
+  });
+
+  test('stop makes effective 0 and flags a rate-limit stop, never a failure', () => {
+    const r = buildPaceRecord(NOW, 3, hold3, null, null, null, ghBudget('stop') as never);
+    expect(r).toMatchObject({ effective: 0, rate_limit_stop: true });
+  });
+
+  test('ok and unavailable change neither effective nor rate_limit_stop', () => {
+    const base = buildPaceRecord(NOW, 3, hold3, null, null);
+    for (const verdict of ['ok', 'unavailable']) {
+      const r = buildPaceRecord(NOW, 3, hold3, null, null, null, ghBudget(verdict) as never);
+      expect(r).toMatchObject({ effective: base.effective, rate_limit_stop: base.rate_limit_stop });
+    }
+  });
+
+  test('stores verdict and reset, and carries the reason', () => {
+    const r = buildPaceRecord(NOW, 3, hold3, null, null, null, ghBudget('stop', 'core 8% remaining') as never);
+    expect(r.gh_budget).toEqual({ verdict: 'stop', reset: NOW + 1800 });
+    expect(r.reasons).toContain('core 8% remaining');
+  });
+
+  test('without a gh-budget verdict the record carries gh_budget: null', () => {
+    expect(buildPaceRecord(NOW, 3, pace, null).gh_budget).toBeNull();
+  });
+
+  test('joins the smallest-of-gates cut with the other legs', () => {
+    const r = buildPaceRecord(NOW, 4, { ...hold3, concurrency: 4 }, { ...resource, verdict: 'go', batch_size: 3 }, usage('GO', 2) as never, null, ghBudget('back-off') as never);
+    expect(r.effective).toBe(1);
+  });
+
+  test('isGhBudgetVerdict accepts the gh-budget CLI output and rejects others', () => {
+    expect(isGhBudgetVerdict(ghBudget('ok'))).toBe(true);
+    expect(isGhBudgetVerdict({ verdict: 'unavailable', reset: null, reason: 'gh failed' })).toBe(true);
+    expect(isGhBudgetVerdict({ verdict: 'GO', reset: null })).toBe(false);
+    expect(isGhBudgetVerdict({ verdict: 'stop', reset: 'soon' })).toBe(false);
+    expect(isGhBudgetVerdict({ verdict: 'stop' })).toBe(false);
+    expect(isGhBudgetVerdict({ verdict: 'stop', reset: null, reason: 5 })).toBe(false);
+  });
+
+  test('formatPaceLine shows the gh-budget verdict only when present', () => {
+    const withBudget = buildPaceRecord(NOW, 3, hold3, null, null, null, ghBudget('back-off') as never);
+    expect(formatPaceLine(withBudget)).toContain(', gh-budget back-off,');
+    const without = buildPaceRecord(NOW, 3, hold3, null);
+    expect(formatPaceLine(without)).toBe(`Pace: HOLD, planned 3, effective 3 (on pace) @ ${new Date(NOW * 1000).toISOString()}`);
+  });
+});
+
 describe('appendPaceLog', () => {
   test('appends one JSON line per call', () => {
     const p = logPath();
@@ -192,6 +254,21 @@ describe('pace-log CLI', () => {
     expect(fs.existsSync(p)).toBe(false);
   });
 
+  test('--gh-budget persists the verdict and a stop is a rate-limit stop', () => {
+    const p = logPath();
+    const res = run(['--log', p, '--planned', '3', '--now', String(NOW), '--pace', JSON.stringify(hold3), '--gh-budget', JSON.stringify(ghBudget('stop', 'core 8% remaining'))]);
+    expect(res.exitCode).toBe(0);
+    const latest = readLatestPaceRecord(p);
+    expect(latest?.gh_budget).toEqual({ verdict: 'stop', reset: NOW + 1800 });
+    expect(latest).toMatchObject({ effective: 0, rate_limit_stop: true });
+  });
+
+  test('a --gh-budget of the wrong shape exits 2 and writes nothing', () => {
+    const p = logPath();
+    expect(run(['--log', p, '--planned', '1', '--pace', JSON.stringify(pace), '--gh-budget', '{"verdict":"GO"}']).exitCode).toBe(2);
+    expect(fs.existsSync(p)).toBe(false);
+  });
+
   test('bad usage exits 2', () => {
     expect(run(['--log', logPath(), '--planned', 'x']).exitCode).toBe(2);
     expect(run(['--log', logPath(), '--planned', '1', '--pace', '{bad']).exitCode).toBe(2);
@@ -204,5 +281,22 @@ describe('pace-log CLI', () => {
     expect(run([...planned, '--pace', '{}']).exitCode).toBe(2);
     expect(run([...planned, '--pace', JSON.stringify(pace), '--resource', JSON.stringify({ verdict: 'go', reasons: [] })]).exitCode).toBe(2);
     expect(fs.existsSync(p)).toBe(false);
+  });
+});
+
+describe('buildPaceRecord receipt', () => {
+  const receipt = { receipt_id: 'abc', units: [{ id: 'r#1' }, { id: 'r#2' }], held: [{ id: 'r#3', reason: 'owner-merge' }], slots: { light_only: true } };
+
+  test('records the receipt id, the unit ids, light_only from the receipt and the held reasons', () => {
+    const r = buildPaceRecord(NOW, receipt.units.length, pace, { ...resource, verdict: 'go' }, null, receipt);
+    expect(r.receipt).toEqual({ receipt_id: 'abc', units: ['r#1', 'r#2'], light_only: true, held: ['r#3: owner-merge'] });
+    expect(buildPaceRecord(NOW, 2, pace, { ...resource, verdict: 'defer', batch_size: 0 }, null, { ...receipt, slots: { light_only: false } }).receipt?.light_only).toBe(false);
+  });
+
+  test('a record without a receipt carries none, and an old line still parses', () => {
+    expect(buildPaceRecord(NOW, 1, pace, null).receipt).toBeUndefined();
+    const file = logPath();
+    appendPaceLog(file, buildPaceRecord(NOW, 1, pace, null));
+    expect(readLatestPaceRecord(file)?.planned).toBe(1);
   });
 });

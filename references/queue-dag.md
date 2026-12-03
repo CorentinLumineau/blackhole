@@ -86,6 +86,7 @@ must be a positive issue number.
 | `migration_slot` | boolean | True if issue owns schema migration |
 | `touch_paths` | string[] | Glob patterns for conflict detection |
 | `epic_parent` | number \| null | Child issues link to parent epic |
+| `kind` | `"audit"` \| absent | Optional; set by the forge sync when the issue carries a label of `audit_scope_labels` (`config-template.md`), refreshed every turn, absent on every other entry. No route behaviour reads it yet |
 | `route` | object \| absent | Optional (ADR-004); absent == today's behavior (`plan_mode: full`). See `### \`route\` object` subsection |
 | `rulings_checked_at` | number \| absent | Optional (issue #422); absent ≡ `0`. The rulings ledger (`documentation/reference/product-principles.md`) frontmatter `rulings_revision` this issue was last validated against — monotonic, never decremented, written only by the orchestrator (single-writer, `blackhole-state.md`) in the same atomic write as the phase transition it accompanies. Set from a planner return whose `ruling_conflicts: []` (`worker-schemas.md` § Rulings ledger (read-input)). Staleness predicate `stale(I)`, the single definition every consumption site cites (`orchestrator.md` § Ruling Re-Check Gate, `orchestrator-runtime.md` § Triage): `stale(I) ≡ ledgerPresent AND docs_governance.enabled AND docs_governance.companion_files AND (I.rulings_checked_at ?? 0) < ledger.rulings_revision` — absent ledger or either config flag `false` means the predicate never fires, byte-identical to today's behavior |
 | `group_id` | string \| absent | Optional; names the group of issues that ship in one pull request (`wave_scheduling.pr_sizing`, `config-template.md`). Written by the grouping engine; not written in this release, so absent is today's one-issue-one-PR behaviour |
@@ -256,7 +257,8 @@ An issue is **ready** when ALL hold:
 3. Every `depends_on` issue has `status: merged` or `closed` on forge
 4. No active `migration_slot` holder unless this issue holds the slot
 5. Issue is open on forge **within campaign scope** (`gh issue view --json state` plus
-   `issueMatchesScope` when `scope_milestone` / `scope_labels` are configured)
+   `issueMatchesScope` when `scope_milestone` / `scope_labels` are configured; an issue labelled per
+   `audit_scope_labels` is always in scope)
 6. No live peer campaign in this clone claims it (ADR-057, `multitask-mode.md` § Peer campaign
    registry). Forge sync holds a claimed entry `blocked` with `notes: another session: <session
    id>` and never links its PR; the hold lifts in forge sync once the claim is gone, and stays
@@ -353,6 +355,19 @@ overlapping paths, in any `merge_mode`; a member of an open native stack is offe
    Never rebase or force-push. When the replay reports `review_carry: true` (the child's own
    patch-id is unchanged and no conflict was resolved), the earlier LGTM carries and `phase-review.md`
    does not re-review; otherwise the child is reviewed again.
+7. **Native stack (after the child PR opens).** Run
+   `bun run scripts/stack-native.ts --repo-slug <owner/repo> --child-pr <child> --parent-pr <parent PR> --target-branch <config.target_branch>
+   --repo-root <abs>` (`decideNativeStack` and `applyNativeStack`,
+   `scripts/lib/native-stack.ts`, ADR-078). It creates a GitHub native stack of the parent and the
+   child, or adds the child to the open stack whose top is the parent, and only for a linear chain of
+   same-repo PRs on `target_branch`. Its JSON verdict is `created`, `extended` or `manual`, and it
+   writes no state. `manual`, the verdict for a `stack_api` other than `available`, a tree, a fan-out,
+   a fork, a parent mid-stack and any 403, 409 or 422 answer, leaves the base-branch stack from
+   items 1-6 exactly as it is; the exit code is 0 either way. No config key selects between them.
+   **Gated off until #1773.** A native stack's bottom PR cannot be merged by `PUT /pulls/N/merge` (403);
+   the merge-async path that can is #1773, not built yet. Until it lands the orchestrator keeps plain
+   base-branch stacking and does not call this CLI, so no native stack is created. #1773 removes this
+   gate; no config key does (V-STACK-03).
 
 **Precedence with Step 3.** When the overlapping blocker already has an open PR, stacking
 replaces the overlap deferral: the issue is not set `blocked` with `overlap with #N`. Step 3

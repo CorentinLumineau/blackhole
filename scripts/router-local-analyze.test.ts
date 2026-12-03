@@ -255,15 +255,15 @@ describe('blackhole-vcodes.md — documentation alignment registration (#446)', 
     },
   );
 
-  test('V-DOC-GOV-02 row requires all five lifecycle frontmatter fields', () => {
+  test('V-DOC-GOV-02 row cites lifecycle.required_keys instead of listing keys', () => {
     const row = vcodes().split('\n').find((line) => line.startsWith('| V-DOC-GOV-02 |'));
     expect(row).toBeDefined();
-    expect(row).toContain('`type`');
-    expect(row).not.toContain('`summary`');
-    expect(row).toContain('`status`');
-    expect(row).toContain('review_trigger');
-    expect(row).toContain('created');
-    expect(row).toContain('last_updated');
+    expect(row).toContain('lifecycle.required_keys');
+    expect(row).toContain('doc-governance.md');
+    expect(row).toMatch(/\| WARN \|/);
+    for (const key of ['`type`', '`status`', 'review_trigger', 'created', 'last_updated', '`summary`']) {
+      expect(row).not.toContain(key);
+    }
   });
 
   test('summary is optional with an H1 fallback everywhere a required-key list is stated', () => {

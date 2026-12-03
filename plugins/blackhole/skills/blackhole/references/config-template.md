@@ -50,6 +50,7 @@ Committed template: `.blackhole/config.json`
 | `backlog_hygiene.close_mode` | no | `auto` \| `propose` \| `off` (default `auto`): `auto` closes gated candidates via `ForgeAdapter.issueClose`; `propose` posts `<!-- blackhole:backlog-close-proposed -->` and adds `hygiene:close-proposed` without closing; `off` skips closing |
 | `scope_milestone` | no | Milestone **title** (not number). When set, only issues in this milestone are in campaign scope |
 | `scope_labels` | no | When set, issue must have **all** listed labels (AND). Empty array treated as unset |
+| `audit_scope_labels` | no | Labels whose issues bypass `scope_milestone` and `scope_labels` at ingest (default `["audit"]`; `[]` turns the bypass off). An ingested audit issue carries `kind: "audit"` in `queue.json`; claim labels (`in-progress:*`, `agent:*`) still apply. A non-array or non-string entry throws `audit_scope_labels must be a string array` |
 | `auto_sync` | no | Hardcoded default `true` (leave unset). Forge reconcile runs automatically; set `false` only as an escape hatch. |
 | `adaptive_routing` | no | Hardcoded default `true` (leave unset). Emergency kill switch for ADR-004 router-agent routing; when `false`, routing is inert regardless of `route` presence in `queue.json`. |
 | `router_confidence_thresholds` | no | Per-flag confidence thresholds keyed by `split`, `design`, `plan_mode`, `security`, `docs`, `brainstorm`, `analysis`, `ui` (matches `route.confidence` keys); each defaults to `70` when absent. The `brainstorm` threshold alone does not turn on `needs_brainstorm` dispatch — that is additionally gated by `autonomy.brainstorm_routing`; the `analysis` threshold alone does not turn on `needs_analysis` dispatch — that is additionally gated by `autonomy.analyze_routing` (see below); the `ui` threshold gates `route.ui`'s confidence-gate cautious default (ADR-017) (sub-keys: split, design, plan_mode, security, docs, brainstorm, analysis, ui) |
@@ -93,8 +94,8 @@ Committed template: `.blackhole/config.json`
 | `status_page` | no | Nested object for the campaign status page (`status-page.md`). **Resolution**: absent block or key ⇒ `enabled: true` |
 | `status_page.streams` | no | How issues map to the page's workstreams. **Resolution**: absent ⇒ one stream, `All work`. `from`: `label` (a label `<label_prefix><name>`, prefix default `stream:`), `milestone` (the queue entry's milestone) or `epic` (the title of the entry's `epic_parent`); `overrides`: issue or PR number → stream name, wins over `from`; `default`: the stream of an item `from` cannot place (sub-keys: from, overrides, default, label_prefix) |
 | `status_page.links` | no | Extra quick links on the page, `[{label, url}]`; only http(s) URLs are shown. The forge's PR, issue and CI pages are added without configuration |
-| `campaign_scope.entries` | no | The campaign scope in words, shown at the top of the status page. Written only by `bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-record.ts scope` (the launch configuration gate and every owner scope change, `status-page.md` § What the orchestrator records). Each entry: `kind` (`in` \| `parked` \| `deferred` \| `blocked_upstream` \| `out`), `text`, `set_at` (`YYYY-MM-DD`), optional `reason`, optional `refs` (issue or PR numbers: a non-`in` entry naming one moves its card to parked, or blocked for `blocked_upstream`), optional `filter` (the gate's description of the issue filter). Independent of `scope_milestone`/`scope_labels`, which still decide what is ingested. **Resolution**: absent ⇒ the page and `--data` show the issue filter (`all open issues` when none is set), nothing else changes |
-| `status_page.enabled` | no | When `true` (default), the page is regenerated (`bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts --data` on Claude Code, `--html` elsewhere) at campaign start, every checkpoint write and on `status`, then published to the harness's one view (Claude Code artifact, Cursor canvas `Blackhole status`, or the local file); when `false`, none of that runs and the text dashboard is unchanged |
+| `campaign_scope.entries` | no | The campaign scope in words, shown at the top of the status page. Written only by `bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-record.ts scope` (the launch configuration gate and every owner scope change, `status-page.md` § What the orchestrator records). Each entry: `kind` (`in` \| `parked` \| `deferred` \| `blocked_upstream` \| `out`), `text`, `set_at` (`YYYY-MM-DD`), optional `reason`, optional `refs` (issue or PR numbers: a non-`in` entry naming one moves its card to parked, or blocked for `blocked_upstream`), optional `filter` (the gate's description of the issue filter). Independent of `scope_milestone`/`scope_labels`, which still decide what is ingested. **Resolution**: absent ⇒ the page and `--db-batch` show the issue filter (`all open issues` when none is set), nothing else changes |
+| `status_page.enabled` | no | When `true` (default), the page is regenerated (`bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts --db-batch` on Claude Code, `--html` elsewhere) at campaign start, every checkpoint write and on `status`, then published to the harness's one view (Claude Code artifact, Cursor canvas `Blackhole status`, or the local file); when `false`, none of that runs and the text dashboard is unchanged |
 | `wave_scheduling` | no | Nested object recording campaign-specific wave-scheduling policy and owner-granted exceptions. **Resolution**: absent block ⇒ default orchestrator scheduling (no hot-file cap, no batched-checks exception) |
 | `wave_scheduling.shard_by_touch_path` | no | When `true`, shard parallel workers by declared touch-path overlap to reduce merge/rebase collisions on shared files |
 | `wave_scheduling.hot_files_max_one_per_wave` | no | Array of repo-relative paths that may have at most one in-flight worker per wave (hot-file lock) |
@@ -248,6 +249,8 @@ on their own features above.
 | unset | set | All labels present |
 | set | set | Milestone match **AND** all labels present |
 
+An issue carrying a label of `audit_scope_labels` (default `audit`) is in scope whatever the two fields say; `audit_scope_labels: []` removes that exception.
+
 `issue_labels.campaign` is independent of `scope_labels` — scope labels are additive
 filters for ingest/completion, not auto-merged into scope unless listed in `scope_labels`.
 
@@ -346,6 +349,7 @@ cell leaves out.
 | `issue_labels` | none | — | Label put on issues the run files; the filed issues show on the board | Other config |
 | `scope_milestone` | `config` | Issue filter | | Scope |
 | `scope_labels` | `config` | Issue filter | | Scope |
+| `audit_scope_labels` | none | — | Ingest bypass; nothing the owner acts on | Other config |
 | `auto_sync` | none | — | Sync cadence; its result is the board itself and the `forge not checked` header | Other config |
 | `adaptive_routing` | none | — | Per-issue routing internals; the text dashboard's Routing section shows each route | Other config |
 | `router_confidence_thresholds` | none | — | Routing internals, as `adaptive_routing` | Other config |

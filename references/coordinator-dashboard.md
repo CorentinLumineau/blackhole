@@ -59,7 +59,7 @@ disagree. The Peers row reads `scripts/peer-campaigns.ts detect` (ADR-057) and s
 `N live peers in this clone: <worktree> (turn T, heartbeat Mm ago)` for an uncoordinated peer,
 and `unknown (N unreadable: <file names>)` when records cannot be read; either makes the row the gate's stop / join / take-over question (`launch-gate.md` §
 Questions). `--summary` accepts only `--usage`, `--now`, `--json`, `--campaign-dir` and `--no-gh`,
-and cannot be combined with `--html`, `--out`, `--data` or `config-summary`.
+and cannot be combined with `--html`, `--out`, `--data`, `--db-batch` or `config-summary`.
 The CI capacity row shows `ci_capacity` as configured (absent, disabled, or enabled with its lanes and queue allowance) and
 never a live reading; it is display-only. The Roadmap row lists up to 5 entries in
 `scripts/lib/pareto-order.ts` order: `#N <step|action>` for an open PR, `#N P<priority>` for a new issue (`unscored` when the queue holds no score), then `held: #N <reason>` for held entries, then `N re-scored this run` (scores stamped at or after the queue's
@@ -85,11 +85,12 @@ numbers never diverge from `bun run scripts/campaign-status.ts`:
 ```bash
 bun run scripts/campaign-status.ts --json                    # StatusReport JSON on stdout
 bun run scripts/campaign-status.ts --html [--out <path>]     # self-contained page, default .blackhole/.tmp/status.html
-bun run scripts/campaign-status.ts --data <dir>              # row files <dir>/<id>.json for the Claude Data dashboard
+bun run scripts/campaign-status.ts --data <dir>              # row files <dir>/<id>.json (also the row source of --db-batch)
+bun run scripts/campaign-status.ts --db-batch <dir> [--versions <dir>]  # <dir>/writes.json: the one ArtifactData batch of the Claude Data dashboard
 ```
 
-All accept `--campaign-dir` and `--no-gh`. `--json`, `--html` and `--data` are mutually exclusive, and
-`--out` requires `--html`.
+All accept `--campaign-dir` and `--no-gh`. `--json`, `--html`, `--data` and `--db-batch` are mutually exclusive,
+`--out` requires `--html` and `--versions` requires `--db-batch`.
 
 `--data <dir>` writes one JSON array of flat rows per dataset, all derived from the `StatusReport`
 (`scripts/lib/campaign-status/data.ts`, `STATUS_DATASET_IDS`):
@@ -178,8 +179,8 @@ Skipped entirely when `status_page.enabled` is `false`. Procedure and per-harnes
 
 | Event | Who | Action |
 |-------|-----|--------|
-| Campaign start | `coordinator` or main-chat orchestrator | Claude Code: `bun run scripts/campaign-status.ts --data` → create the Data dashboard once (saves `.blackhole/status-artifact.json`); elsewhere `bun run scripts/campaign-status.ts --html` → publish |
-| Every checkpoint write | `orchestrator` | Claude Code: `bun run scripts/campaign-status.ts --data` → upload the row files and update the datasets of the same dashboard; else `bun run scripts/campaign-status.ts --html` → refresh the `Blackhole status` canvas / rewrite the local file (`checkpoint-protocol.md` § Write order, step 5) |
+| Campaign start | `coordinator` or main-chat orchestrator | Claude Code: `bun run scripts/campaign-status.ts --db-batch` → create the Data dashboard once (saves `.blackhole/status-artifact.json`); elsewhere `bun run scripts/campaign-status.ts --html` → publish |
+| Every checkpoint write | `orchestrator` | Claude Code: `bun run scripts/campaign-status.ts --db-batch` → one `ArtifactData` batch updates the row documents of the same dashboard; else `bun run scripts/campaign-status.ts --html` → refresh the `Blackhole status` canvas / rewrite the local file (`checkpoint-protocol.md` § Write order, step 5) |
 | Main chat hands the turn back with workers in flight (Pattern C) | main-chat orchestrator | Same refresh as a checkpoint write |
 | User asks `status` | Coordinator or orchestrator | Print the dashboard as above, then refresh the page |
 
