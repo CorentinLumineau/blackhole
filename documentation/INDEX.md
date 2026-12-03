@@ -382,6 +382,7 @@
 | reviews/review-feat-docs-resolve-a-versioned-doc-contract-per-campaign-1402.md | Review artifact for issue #1402 (LGTM) | review | current | on file change |
 | reviews/review-feat-doctor-d-dispatch-01-lint-for-waiver-text-s5-1.md | Review artifact for issue #1708 (LGTM) | review | current | on file change |
 | reviews/review-feat-findings-ledger-deferred-finding-reconciliation-on-target-closure.md | Review artifact for issue #809 (LGTM, 0 deferred WARN) | review | current | on file change |
+| reviews/review-feat-forge-sync-ingest-audit-issues-outside-the-scope-filter.md | Review artifact for issue #1858 (LGTM) | review | current | on file change |
 | reviews/review-feat-gh-budget-github-rest-rate-limit-verdict-ok-back-off-stop.md | Review artifact for issue #1870 (LGTM) | review | current | on file change |
 | reviews/review-feat-host-introduce-hostadapter-interface-and-supported-host-matrix-1754.md | Review artifact for issue #1754 (LGTM) | review | current | on file change |
 | reviews/review-feat-migrate-ledger-schema-support-ledger-path-for-consumer-ledgers-1746.md | Review artifact for issue #1746 (LGTM) | review | current | on file change |
