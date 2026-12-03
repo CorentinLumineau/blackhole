@@ -38,7 +38,9 @@ step 8), so a long turn keeps its claims live.
    means no reading, so log the warning and keep the usage `workers` (fail-open, never a pause). A CI cap
    shows in the verdict's `reasons` (`ci capacity: ...`) and can only lower `workers`.
    This round's target is the **smallest** of the pace target, the usage `workers` and (step 2) the
-   resource `batch_size`.
+   resource `batch_size`. `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/wave-plan.ts plan --pace '<pace-gate JSON>' --usage
+   '<usage-budget JSON>' --resource '<resource-gate JSON>'` (`planWave`, `scripts/lib/pareto-order.ts`)
+   applies the three verdicts below and prints the wave to spawn; the prose is its contract, the code is the rule.
    Pace gate: `STOP-NEW` spawns nothing (let in-flight workers finish, checkpoint, tell the owner),
    `THROTTLE` targets one, `HOLD` keeps the planned batch, `SCALE-UP` targets one more (only when
    another ready issue exists, never above `parallel_max`), and `unavailable` or a non-zero exit
@@ -60,8 +62,8 @@ step 8), so a long turn keeps its claims live.
    - mark a queue entry `failed` or `blocked`, or write a ledger row for the stop
    - bump `failed_attempts` or any retry counter
    - route to `stop --abandon`, or kill or abort a worker
-2. When the round includes test/build-bearing workers (implementers, or any worker that runs
-   `build`/`verify`/`test`), run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/resource-gate.ts --requested <target>` and spawn
+2. When the round includes a heavy step (`STEP_WEIGHT` in `scripts/lib/wave-shape.ts` is the one
+   light/heavy table: implementers, fix rounds, CI fixes and rebases), run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/resource-gate.ts --requested <target>` and spawn
    at most its `batch_size`; it can only cut the target, never raise it: `go` keeps it, `degrade`
    cuts it to one, `defer` spawns none this turn (log the reasons and retry next turn),
    `unavailable` keeps it and logs the reason. A non-zero exit (bad flags or a malformed config)

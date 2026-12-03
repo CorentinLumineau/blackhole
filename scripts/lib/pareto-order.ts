@@ -1,11 +1,15 @@
 import { DONE_STATUSES } from './campaign-status/queue.ts';
 import type { QueueIssue } from './campaign-status/types.ts';
 import { mergeNextOrder, trunkFixIssues } from './merge-next.ts';
-import type { DrainAction, DrainWorkerStep } from './wave-shape.ts';
+import type { PaceGateVerdict } from './pace-gate.ts';
+import type { ResourceGateVerdict } from './resource-gate.ts';
+import { globsMatchFiles, touchPathsOverlap } from './stack-parent.ts';
+import type { UsageVerdict, UsageVerdictName } from './usage-budget.ts';
+import { chainFor, STEP_WEIGHT, stepAfterPhase, type ChainStep, type DrainAction, type DrainWorkerStep } from './wave-shape.ts';
 
 export type { DrainAction, DrainWorkerStep } from './wave-shape.ts';
 
-// Batch order of `queue-dag.md` Steps 4-5, as a pure function over the queue's issues:
+// Batch order of `queue-dag.md` § Scheduling algorithm, as a pure function over the queue's issues:
 // drain -> wave -> pin -> priority -> effort -> number. Drain work (an own open PR that still needs
 // a step) outranks every new issue whatever its wave; merge actions come first, in `mergeNextOrder`
 // order. The priority is the one the forge sync stored, never recomputed here.
@@ -150,20 +154,107 @@ export function orderIssues(issues: Issues, include: (issue: QueueIssue) => bool
 export const orderReady = (issues: Issues, userQueueOrder: number[] = []): number[] =>
   orderIssues(issues, isCandidate, userQueueOrder);
 
-/**
- * Up to `limit` spawnable issues in `orderReady` order: worker steps, then new `ready` issues whose
- * dependencies are all merged or closed. Merge actions run in the orchestrator and take no slot.
- */
-export function selectBatch(issues: Issues, limit: number, userQueueOrder: number[] = []): number[] {
-  if (limit <= 0) return [];
-  const spawnable = (n: number): boolean => {
-    const issue = issues[String(n)];
-    const step = drainStep(issue);
-    if (step) return step.kind === 'worker';
-    return (issue.depends_on ?? []).every((d) => isDone(issues[String(d)]));
-  };
-  return orderReady(issues, userQueueOrder).filter(spawnable).slice(0, limit);
-}
+export type WaveInput = {
+  /** One entry per campaign dir, in flag order; `repo` names its units (`repo#issue`). */
+  campaigns: Array<{ repo: string; issues: Issues; userQueueOrder?: number[]; hotFiles?: string[] }>;
+  parallelMax: number;
+  pace?: PaceGateVerdict | null;
+  usage?: UsageVerdict | null;
+  resource?: ResourceGateVerdict | null;
+  /** The dispatch verdict (`dispatchVerdict`), asked only for an implement step; the CLI wires the I/O. */
+  verdictFor?: (repo: string, issue: number) => { ok: boolean; reasons: string[] };
+};
+type Ref = { id: string; repo: string; issue: number };
+export type WaveUnit = Ref & { kind: 'drain' | 'continue' | 'new'; step: DrainWorkerStep | ChainStep; weight: 'light' | 'heavy'; chain: Array<DrainWorkerStep | ChainStep> };
+export type WaveHold = Pick<Ref, 'id' | 'issue'> & { reason: string; detail?: string[] };
+export type WavePlan = {
+  actions: Array<Ref & { action: DrainAction }>;
+  units: WaveUnit[];
+  held: WaveHold[];
+  deferred: Array<Pick<Ref, 'id' | 'issue'> & { step: string; reason: 'resource-defer' | 'test-slots' }>;
+  slots: number;
+  testSlots: number;
+  lightOnly: boolean;
+  noNewStarts: boolean;
+  pause: boolean;
+  idle: boolean;
+  missingGates: Array<'pace' | 'usage' | 'resource'>;
+};
 
-/** The issues of `batch` that carry no stored score: `pareto-order.ts --require-scored` fails on them. */
-export const unscoredIn = (issues: Issues, batch: number[]): number[] => batch.filter((n) => !issues[String(n)]?.pareto);
+const USAGE_PAUSE: UsageVerdictName[] = ['NO-SPAWN', 'STOP-WORKERS', 'PACE-WAIT', 'STOP-CAMPAIGN', 'SKIP'];
+
+/**
+ * One wave: the gates, then the fill. `slots` is the least of the pace verdict, the usage workers and
+ * `parallelMax` less the live dispatch stamps of every campaign; a pause verdict gives 0 and keeps the
+ * merge actions. Fill order: actions (no slot), drain units, continuing units, new units, each in
+ * `orderReady` order. A heavy step needs a test slot and is deferred while the resource gate defers.
+ * Overlap, migration and hot-file holds compare only units of the same repo.
+ */
+export function planWave(input: WaveInput): WavePlan {
+  const { campaigns, parallelMax, pace, usage, resource, verdictFor } = input;
+  const live = campaigns.reduce((n, c) => n + Object.values(c.issues).filter((i) => i.dispatch).length, 0);
+  const pause = pace?.verdict === 'STOP-NEW' || (usage !== null && usage !== undefined && USAGE_PAUSE.includes(usage.verdict));
+  const paceSlots = pace?.verdict === 'THROTTLE' ? 1 : parallelMax;
+  const slots = pause ? 0 : Math.max(0, Math.min(paceSlots, usage?.workers ?? parallelMax, parallelMax - live));
+  const testSlots = resource ? Math.min(slots, resource.batch_size) : slots;
+  const lightOnly = resource?.verdict === 'defer';
+  const noNewStarts = usage?.verdict === 'NO-NEW-STARTS';
+
+  const actions: WavePlan['actions'] = [];
+  const held: WaveHold[] = [];
+  const cands: Array<{ unit: WaveUnit; issue: QueueIssue; hot: string[] }> = [];
+  for (const c of campaigns) {
+    const ref = (n: number): Ref => ({ id: `${c.repo}#${n}`, repo: c.repo, issue: n });
+    const hold = (n: number, reason: string, detail?: string[]) => held.push({ id: ref(n).id, issue: n, reason, ...(detail ? { detail } : {}) });
+    for (const h of heldOf(c.issues)) hold(h.issue, h.reason);
+    for (const n of orderReady(c.issues, c.userQueueOrder)) {
+      const issue = c.issues[String(n)];
+      const step = drainStep(issue);
+      if (step?.kind === 'action') actions.push({ ...ref(n), action: step.action });
+      else if (step?.kind === 'worker') cands.push({ unit: { ...ref(n), kind: 'drain', step: step.step, weight: step.weight, chain: [step.step] }, issue, hot: c.hotFiles ?? [] });
+      else if (!(issue.depends_on ?? []).every((d) => isDone(c.issues[String(d)]))) hold(n, 'unmet-dependency');
+      else {
+        const chain = chainFor(issue.route);
+        const next = stepAfterPhase(chain.steps, issue.phase);
+        const kind = issue.phase === undefined || issue.phase === 'handle' ? 'new' : 'continue';
+        if (chain.park) hold(n, 'park', [chain.park]);
+        else if (!issue.pareto) hold(n, 'unscored');
+        else if (!next) hold(n, 'no-next-step');
+        else if (kind === 'new' && noNewStarts) hold(n, 'no-new-starts');
+        else cands.push({ unit: { ...ref(n), kind, step: next, weight: STEP_WEIGHT[next], chain: chain.steps }, issue, hot: c.hotFiles ?? [] });
+      }
+    }
+  }
+  const missingGates = cands.some((x) => x.unit.weight === 'heavy')
+    ? (['pace', 'usage', 'resource'] as const).filter((g) => !input[g])
+    : [];
+
+  const units: WaveUnit[] = [];
+  const deferred: WavePlan['deferred'] = [];
+  const claimed = (repo: string): QueueIssue[] => [
+    ...campaigns.flatMap((c) => (c.repo === repo ? Object.values(c.issues).filter((i) => i.dispatch) : [])),
+    ...units.filter((u) => u.repo === repo).map((u) => cands.find((x) => x.unit === u)!.issue),
+  ];
+  let heavy = 0;
+  for (const kind of ['drain', 'continue', 'new'] as const) {
+    for (const { unit, issue, hot } of cands.filter((x) => x.unit.kind === kind)) {
+      const hold = (reason: string, detail?: string[]) => held.push({ id: unit.id, issue: unit.issue, reason, ...(detail ? { detail } : {}) });
+      const paths = issue.touch_paths ?? [];
+      const peers = claimed(unit.repo);
+      if (units.length >= slots) hold('no-slot');
+      else if (kind !== 'drain' && peers.some((o) => paths.length && o.touch_paths && touchPathsOverlap(paths, o.touch_paths))) hold('overlap');
+      else if (kind !== 'drain' && issue.migration_slot && peers.some((o) => o.migration_slot)) hold('migration-slot');
+      else if (kind !== 'drain' && paths.length && globsMatchFiles(paths, hot)) hold('hot-file');
+      else {
+        const verdict = unit.step === 'implement' || unit.step === 'implement-docs' ? verdictFor?.(unit.repo, unit.issue) : undefined;
+        if (verdict && !verdict.ok) hold('dispatch-refused', verdict.reasons);
+        else if (unit.weight === 'heavy' && (lightOnly || heavy >= testSlots)) deferred.push({ id: unit.id, issue: unit.issue, step: unit.step, reason: lightOnly ? 'resource-defer' : 'test-slots' });
+        else {
+          if (unit.weight === 'heavy') heavy++;
+          units.push(unit);
+        }
+      }
+    }
+  }
+  return { actions, units, held, deferred, slots, testSlots, lightOnly, noNewStarts, pause, idle: !pause && slots > 0 && units.length === 0, missingGates };
+}

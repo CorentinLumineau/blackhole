@@ -62,7 +62,7 @@ Questions). `--summary` accepts only `--usage`, `--now`, `--json`, `--campaign-d
 and cannot be combined with `--html`, `--out`, `--data` or `config-summary`.
 The CI capacity row shows `ci_capacity` as configured (absent, disabled, or enabled with its lanes and queue allowance) and
 never a live reading; it is display-only. The Roadmap row lists up to 5 entries in
-`scripts/pareto-order.ts` order: `#N <step|action>` for an open PR, `#N P<priority>` for a new issue (`unscored` when the queue holds no score), then `held: #N <reason>` for held entries, then `N re-scored this run` (scores stamped at or after the queue's
+`scripts/lib/pareto-order.ts` order: `#N <step|action>` for an open PR, `#N P<priority>` for a new issue (`unscored` when the queue holds no score), then `held: #N <reason>` for held entries, then `N re-scored this run` (scores stamped at or after the queue's
 `refreshed_at`; 0 when the queue has none) and `N more ready`.
 
 - `--usage '<json>'` is the harness's usage report (its `get_usage` tool; a malformed value exits

@@ -74,7 +74,7 @@ describe('prose coverage', () => {
   ])('%s cites scripts/pareto-file.ts', (rel) => {
     expect(read(rel)).toContain('scripts/pareto-file.ts');
   });
-  test.each(['src/references/queue-dag.md', 'src/references/phase-loop.md'])('%s cites scripts/pareto-order.ts', (rel) => {
-    expect(read(rel)).toContain('scripts/pareto-order.ts');
+  test.each(['src/references/queue-dag.md', 'src/references/phase-loop.md'])('%s cites scripts/wave-plan.ts', (rel) => {
+    expect(read(rel)).toContain('scripts/wave-plan.ts');
   });
 });

@@ -39,6 +39,10 @@ export type QueueIssue = {
   /** Forge labels mirrored by the forge sync; `in-progress:*` / `agent:*` name the lane that owns the issue. */
   labels?: string[];
   depends_on?: number[];
+  /** Globs the plan declares it touches; `planWave` holds an issue whose globs overlap a live or admitted one. */
+  touch_paths?: string[];
+  /** Owns the schema migration; at most one such issue runs at a time. */
+  migration_slot?: boolean;
   /** What the last PR-dependency sync saw on the forge (forge-sync.md § 6.8). */
   forge_deps?: { synced: string[]; body_cross: string[] };
   size?: string;
@@ -66,7 +70,7 @@ export type QueueIssue = {
 export type QueueJson = {
   refreshed_at?: string;
   campaign_started_at?: string;
-  /** Owner pins: the run takes these first (`selectBatch`). */
+  /** Owner pins: the run takes these first (`planWave`). */
   user_queue_order?: number[];
   issues?: Record<string, QueueIssue>;
 };
