@@ -32,7 +32,12 @@ const IMPL_SCHEMA = {
   properties: { status: { type: 'string' }, pr_number: { type: 'integer' } },
   required: ['status'],
 }
-const REVIEW_SCHEMA = { type: 'object', properties: { verdict: { type: 'string' } }, required: ['verdict'] }
+// `findings` is passed through untouched so the orchestrator can feed review-aggregate.ts and the ledger.
+const REVIEW_SCHEMA = {
+  type: 'object',
+  properties: { verdict: { type: 'string' }, findings: { type: 'array', items: { type: 'object' } } },
+  required: ['verdict'],
+}
 
 const flagged = (route, names) => names.some((name) => route[name] === true)
 

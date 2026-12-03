@@ -85,7 +85,7 @@ describe('argument contract', () => {
 
 describe('decide mode', () => {
   test.each(FIXTURES)('%s yields the listed outcome', async (_name, route, outcome) => {
-    const stub = (_p: string, opts: Record<string, any>) => (String(opts.label).startsWith('route') ? { route: route ?? {} } : { status: 'complete' });
+    const stub = (_p: string, opts: Record<string, any>) => (String(opts.label).startsWith('route') ? { route } : { status: 'complete' });
     const { result } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route }] }, { agent: stub });
     expect(result.outcomes).toHaveLength(1);
     expect(result.outcomes[0].outcome).toBe(outcome);
@@ -190,6 +190,14 @@ describe('the workflow cannot waive a gate', () => {
     const { result, calls } = await run({ mode: 'dispatch', ...BASE, issues: [{ issue: 9, route: {} }] }, { agent: answer({ exit: 0 }) });
     expect(calls.map((c) => String(c.opts.label).split(' ')[0])).toEqual(['resource', 'gate', 'claim', 'implement', 'review']);
     expect(result.outcomes[0]).toMatchObject({ issue: 9, outcome: 'implement', gate_exit: 0, pr_number: 7 });
+  });
+
+  test('reviewer findings reach the implement outcome', async () => {
+    const findings = [{ vcode: 'V-TEST-01', severity: 'BLOCK' }];
+    const agent = (p: string, opts: Record<string, any>) =>
+      String(opts.label).startsWith('review') ? { verdict: 'changes', findings } : answer({ exit: 0 })(p, opts);
+    const { result } = await run({ mode: 'dispatch', ...BASE, issues: [{ issue: 9, route: {} }] }, { agent });
+    expect(result.outcomes[0].review).toEqual({ verdict: 'changes', findings });
   });
 
   test.each([
