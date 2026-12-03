@@ -40,6 +40,8 @@ export const MAX_GATE_TIMEOUT_RERUNS = 1;
 export const MAX_REBASES = 1;
 /** A held queue lock older than this is reclaimed even when its pid is still alive. */
 export const MERGE_TRAIN_LOCK_LEASE_MS = 10 * 60 * 1000;
+/** A merge command is killed this long after it starts, a minute inside the lease, so the lock outlives it. */
+export const MERGE_COMMAND_TIMEOUT_MS = MERGE_TRAIN_LOCK_LEASE_MS - 60 * 1000;
 
 const CLASSES: readonly TrainClass[] = ['ready', 'waiting', 'stuck', 'blocked'];
 const isIso = (v: unknown): v is string => typeof v === 'string' && !Number.isNaN(Date.parse(v));

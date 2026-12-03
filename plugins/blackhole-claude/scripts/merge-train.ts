@@ -12,6 +12,7 @@ import {
   applyMergeExit,
   classifyPr,
   markMerged,
+  MERGE_COMMAND_TIMEOUT_MS,
   MERGE_TRAIN_LOCK_LEASE_MS,
   parseQueue,
   substituteMergeArgv,
@@ -56,13 +57,13 @@ export type StepRun = { exitCode: 0; result: StepResult } | { exitCode: 1; error
 
 /** The merge command spawned from an argv array, never through a shell. A spawn failure throws. */
 export const spawnMerge = (argv: string[]): MergeAttempt => {
-  const run = spawnSync(argv[0], argv.slice(1), { encoding: 'utf-8' });
+  const run = spawnSync(argv[0], argv.slice(1), { encoding: 'utf-8', timeout: MERGE_COMMAND_TIMEOUT_MS, killSignal: 'SIGKILL' });
   if (run.error) throw run.error;
   return { status: run.status ?? 1, stderr: run.stderr ?? '' };
 };
 
 const reconcile = (entry: TrainPr, repo: string, deps: StepDeps, nowIso: string): TrainPr => {
-  if (entry.status !== 'queued' && entry.status !== 'merging') return entry;
+  if (entry.status === 'merged' || entry.status === 'dropped') return entry;
   const landing = deps.landing(repo, entry.pr);
   if (landing === null) return entry;
   if (landing.state === 'merged') return markMerged(entry, landing.mergedAt ?? nowIso);
