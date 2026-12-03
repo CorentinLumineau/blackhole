@@ -7,6 +7,7 @@ import { readJsonFile } from './lib/fs.ts';
 import { FOREIGN_INDEX_NOTE } from './lib/doc-index-generate.ts';
 import { sweepDocLifecycle } from './lib/doc-lifecycle-sweep.ts';
 import { parseFlags } from './lib/argv-flags.ts';
+import { hashDocContract, resolveDocContract, type ResolveDocContractOptions } from './lib/doc-contract.ts';
 
 // Issue #499 (ADR-021 D6 residual) — the always-on-channel half of the Scope-1 doc-tree health
 // signal. `doc-health.check.ts` (PR #494 / issue #462) delivered detection; nothing read it
@@ -23,6 +24,14 @@ export type DocHealthSignal = {
   detail: string | null;
   decision_log_silent_prs: number;
   lifecycle_debt: number;
+  doc_contract: { source: string; path: string | null; schema_version: number; fellBackBecause: string | null };
+  doc_contract_hash: string;
+};
+
+export type DocHealthSignalOptions = {
+  /** Hash recorded by the previous run; absent or empty means first run, which never reports a change. */
+  previousContractHash?: string | null;
+  contractOptions?: ResolveDocContractOptions;
 };
 
 type QueueJsonShape = { issues?: Record<string, { status?: string; pr?: number | null }> };
@@ -47,17 +56,32 @@ export const computeDocHealthSignal = (
   docsDir: string,
   now: Date = new Date(),
   queueJsonPath = '',
+  options: DocHealthSignalOptions = {},
 ): DocHealthSignal => {
   const result = evaluateDocTreeHealth(docsDir);
+  const resolved = resolveDocContract(path.dirname(docsDir), options.contractOptions);
+  const contractHash = hashDocContract(resolved.contract);
+  const previous = options.previousContractHash;
+  const changeNote = typeof previous === 'string' && previous !== '' && previous !== contractHash
+    ? `V-DOCHEALTH-03: doc contract changed (${previous.slice(0, 12)} -> ${contractHash.slice(0, 12)}, source ${resolved.source})`
+    : null;
+  const detail = [result.detail, changeNote].filter((d): d is string => !!d).join('; ') || null;
   const decisionLogPath = path.join(docsDir, 'reference/decision-log.md');
   const sweep = sweepDocLifecycle(path.dirname(docsDir), { docsDir, queuePath: queueJsonPath });
   return {
     version: 1,
     refreshed_at: now.toISOString(),
-    doc_debt: (result.detail ?? '').split('; ').some((d) => d && d !== FOREIGN_INDEX_NOTE) ? 'yes' : 'no',
-    detail: result.detail ?? null,
+    doc_debt: (detail ?? '').split('; ').some((d) => d && d !== FOREIGN_INDEX_NOTE) ? 'yes' : 'no',
+    detail,
     decision_log_silent_prs: computeDecisionLogSilentPrs(decisionLogPath, queueJsonPath),
     lifecycle_debt: sweep.lifecycle_debt,
+    doc_contract: {
+      source: resolved.source,
+      path: resolved.path,
+      schema_version: resolved.contract.schema_version,
+      fellBackBecause: resolved.fellBackBecause,
+    },
+    doc_contract_hash: contractHash,
   };
 };
 
@@ -86,13 +110,24 @@ export const resolveRepoRoot = (argv: string[], ownRoot: string): string => {
   return resolved;
 };
 
+const readPreviousContractHash = (file: string): string | null => {
+  try {
+    const parsed = readJsonFile(file, 'doc-health.json') as { doc_contract_hash?: unknown };
+    return typeof parsed.doc_contract_hash === 'string' ? parsed.doc_contract_hash : null;
+  } catch {
+    return null;
+  }
+};
+
 // Computes the signal for one repo root and writes <repoRoot>/.blackhole/doc-health.json.
-export const runDocHealthSignal = (repoRoot: string): DocHealthSignal => {
+// The previous file's doc_contract_hash is the last-seen store; an unreadable file means no prior hash.
+export const runDocHealthSignal = (repoRoot: string, contractOptions?: ResolveDocContractOptions): DocHealthSignal => {
   const campaignDir = path.join(repoRoot, '.blackhole');
   const signal = computeDocHealthSignal(
     path.join(repoRoot, 'documentation'),
     new Date(),
     path.join(campaignDir, 'queue.json'),
+    { previousContractHash: readPreviousContractHash(path.join(campaignDir, 'doc-health.json')), contractOptions },
   );
   writeDocHealthSignalAtomic(campaignDir, signal);
   return signal;
@@ -108,7 +143,7 @@ function main(): void {
   }
   const signal = runDocHealthSignal(repoRoot);
   console.log(
-    `doc_debt=${signal.doc_debt}${signal.detail ? ` detail=${signal.detail}` : ''} decision_log_silent_prs=${signal.decision_log_silent_prs} lifecycle_debt=${signal.lifecycle_debt}`,
+    `doc_debt=${signal.doc_debt}${signal.detail ? ` detail=${signal.detail}` : ''} decision_log_silent_prs=${signal.decision_log_silent_prs} lifecycle_debt=${signal.lifecycle_debt} doc_contract=${signal.doc_contract.source} doc_contract_hash=${signal.doc_contract_hash.slice(0, 12)}`,
   );
 }
 
