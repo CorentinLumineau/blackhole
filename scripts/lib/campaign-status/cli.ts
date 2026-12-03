@@ -14,7 +14,7 @@ const resolveFromRoot = (p: string): string => (path.isAbsolute(p) ? p : path.jo
 export const STATUS_COMMAND = `bun run "${path.resolve(import.meta.dir, '..', '..', 'campaign-status.ts')}"`;
 
 const USAGE =
-  `Usage: ${STATUS_COMMAND} [config-summary | target [--stated <repo>] [--json] | usage-caps --enabled <true|false> [--stop-workers-at <6-100>] [--target-at-reset <1-100|none>]] [--json | --html [--out <path>] | --data <dir> | --db-batch <dir> [--versions <dir>] | --summary [--mode run|catchup] [--usage <json>] [--now <epoch s>] [--json] [--unattended] [catchup only: --usage-file <path> --floor <pct> --no-spawn-at <pct> --stop-workers-at <pct> --lane <name>]] [--campaign-dir <dir>] [--no-gh]`;
+  `Usage: ${STATUS_COMMAND} [config-summary | target [--stated <repo>] [--json] | usage-caps --enabled <true|false> [--stop-workers-at <6-100>] [--target-at-reset <1-100|none>]] [--json | --html [--out <path>] | --data <dir> | --db-batch <dir> [--versions <dir>] | --stale-check | --mark-refreshed | --summary [--mode run|catchup] [--usage <json>] [--now <epoch s>] [--json] [--unattended] [catchup only: --usage-file <path> --floor <pct> --no-spawn-at <pct> --stop-workers-at <pct> --lane <name>]] [--campaign-dir <dir>] [--no-gh]`;
 
 const pctFlag = (flags: Record<string, string>, name: string): number | null => {
   if (flags[name] === undefined) return null;
@@ -50,6 +50,8 @@ export function parseStatusArgs(argv: string[]): StatusArgs {
   let dbBatchDir: string | null = null;
   let versionsDir: string | null = null;
   let summary = false;
+  let staleCheck = false;
+  let markRefreshed = false;
   let unattended = false;
   let usage: string | null = null;
   let now: number | null = null;
@@ -93,6 +95,10 @@ export function parseStatusArgs(argv: string[]): StatusArgs {
       if (argv[i + 1] === undefined || argv[i + 1].startsWith('--')) throw new Error(`${argv[i]} requires a value. ${USAGE}`);
       catchupFlags[argv[i]] = argv[i + 1];
       i++;
+    } else if (argv[i] === '--stale-check') {
+      staleCheck = true;
+    } else if (argv[i] === '--mark-refreshed') {
+      markRefreshed = true;
     } else if (argv[i] === '--summary') {
       summary = true;
     } else if (argv[i] === '--unattended') {
@@ -111,6 +117,13 @@ export function parseStatusArgs(argv: string[]): StatusArgs {
     }
   }
 
+  if (staleCheck || markRefreshed) {
+    const others = [json, html, summary, dataDir !== null, dbBatchDir !== null, mode === 'config-summary'].filter(Boolean).length;
+    if (others > 0 || (staleCheck && markRefreshed)) {
+      throw new Error(`--stale-check and --mark-refreshed each stand alone: pass neither another mode nor both. ${USAGE}`);
+    }
+    return { mode: staleCheck ? 'stale-check' : 'mark-refreshed', campaignDir, skipGh, outPath: null, dataDir: null, dbBatchDir: null, versionsDir: null, usage: null, now: null, summaryJson: false, catchup: null, unattended: false };
+  }
   if (summary && (html || dataDir || dbBatchDir || outPath || mode === 'config-summary')) {
     throw new Error(`--summary takes only --usage, --now and --json. ${USAGE}`);
   }

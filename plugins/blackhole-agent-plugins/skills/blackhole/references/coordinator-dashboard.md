@@ -175,7 +175,7 @@ moves and board cards, and the `Open PR` / `Files changed` anchors of **Waiting 
 ### When to publish the status page
 
 Skipped entirely when `status_page.enabled` is `false`. Procedure and per-harness view:
-`status-page.md`.
+`status-page.md`; whether a refresh is due is `--stale-check` (`status-page.md` § Refresh procedure).
 
 | Event | Who | Action |
 |-------|-----|--------|

@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { readScope } from './forge-scope.ts';
-import { defaultCampaignDir, parseStatusArgs } from './lib/campaign-status/cli.ts';
+import { defaultCampaignDir, parseStatusArgs, STATUS_COMMAND } from './lib/campaign-status/cli.ts';
 import { readLaneConfig } from './lib/lane.ts';
 import { formatDashboard, renderConfigSummary } from './lib/campaign-status/dashboard.ts';
 import { buildBudgetPanel, givenBudgetPanel, readBudgetPanel, resolveBudgetSettings } from './lib/campaign-status/budget.ts';
@@ -44,6 +44,7 @@ import { parseUsage } from './usage-budget.ts';
 import { buildStatusReport } from './lib/campaign-status/report.ts';
 import { CampaignNotFoundError, loadCampaignState } from './lib/campaign-status/state.ts';
 import { readJsonFile } from './lib/fs.ts';
+import { checkStale, recordRefresh } from './lib/campaign-status/stale-check.ts';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { createForgeAdapter } from './lib/forge-adapter/index.ts';
 import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
@@ -504,6 +505,18 @@ function printUsageCaps(argv: string[]): void {
   }
 }
 
+/** Exit 0 when the status view is current; else exit 1 printing the one refresh command. Reads files only, no forge call. */
+function printStaleCheck(campaignDir: string): void {
+  const result = checkStale(campaignDir);
+  if (!result.stale) return;
+  const render = readPublishState(campaignDir).publishExpected ? '--db-batch .blackhole/.tmp/status-batch' : '--html';
+  const why = result.refreshedAt === null ? 'never refreshed' : `changed since ${result.refreshedAt}: ${result.newer.join(', ')}`;
+  console.log(`Status page is stale (${why}). Refresh it, then record the refresh:`);
+  console.log(`  ${STATUS_COMMAND} ${render}`);
+  console.log(`  ${STATUS_COMMAND} --mark-refreshed`);
+  process.exit(1);
+}
+
 async function main() {
   if (process.argv[2] === 'usage-caps') return printUsageCaps(process.argv.slice(3));
   if (process.argv[2] === 'target') return printTarget(process.argv.slice(3));
@@ -515,6 +528,9 @@ async function main() {
     process.exit(2);
   }
   const { mode, campaignDir, skipGh, outPath, dataDir, dbBatchDir, versionsDir, usage, now, summaryJson, catchup, unattended } = args;
+
+  if (mode === 'stale-check') return printStaleCheck(campaignDir);
+  if (mode === 'mark-refreshed') return recordRefresh(campaignDir, 'ok', new Date().toISOString());
 
   if (mode === 'summary') return printLaunchSummary(campaignDir, skipGh, usage, now, summaryJson, catchup, unattended);
 

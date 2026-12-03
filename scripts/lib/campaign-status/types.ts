@@ -215,7 +215,7 @@ export type PrFacts = {
   read_at: string;
 };
 
-export type StatusMode = 'dashboard' | 'config-summary' | 'json' | 'html' | 'data' | 'db-batch' | 'summary';
+export type StatusMode = 'dashboard' | 'config-summary' | 'json' | 'html' | 'data' | 'db-batch' | 'summary' | 'stale-check' | 'mark-refreshed';
 
 export type StatusArgs = {
   mode: StatusMode;

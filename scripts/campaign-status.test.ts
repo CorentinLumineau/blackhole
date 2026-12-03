@@ -1471,3 +1471,50 @@ describe('doc_lifecycle in campaign-status', () => {
     }
   });
 });
+
+describe('--stale-check / --mark-refreshed (issue 1929)', () => {
+  const script = path.join(root, 'scripts', 'campaign-status.ts');
+  const run = (args: string[], cwd: string) =>
+    Bun.spawnSync(['bun', 'run', script, ...args], { cwd });
+  const mkCampaign = (): string => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stale-cli-'));
+    fs.writeFileSync(path.join(dir, 'queue.json'), '{}');
+    return dir;
+  };
+  const listing = (dir: string) => fs.readdirSync(dir, { recursive: true }).map(String).sort();
+
+  test('parses to mode stale-check and mark-refreshed', () => {
+    expect(parseStatusArgs(['--stale-check']).mode).toBe('stale-check');
+    expect(parseStatusArgs(['--mark-refreshed']).mode).toBe('mark-refreshed');
+  });
+
+  for (const other of [['--json'], ['--html'], ['--data', 'x'], ['--db-batch', 'x'], ['--summary'], ['--mark-refreshed']]) {
+    test(`--stale-check with ${other.join(' ')} throws`, () => {
+      expect(() => parseStatusArgs(['--stale-check', ...other])).toThrow();
+    });
+  }
+  test('--mark-refreshed with --json throws', () => {
+    expect(() => parseStatusArgs(['--mark-refreshed', '--json'])).toThrow();
+  });
+
+  test('exit 1 and the refresh command when never refreshed; creates no file', () => {
+    const dir = mkCampaign();
+    const before = listing(dir);
+    const res = run(['--stale-check', '--campaign-dir', dir], dir);
+    const out = res.stdout.toString();
+    expect(res.exitCode).toBe(1);
+    expect(out).toContain('--mark-refreshed');
+    expect(out).toMatch(/--db-batch|--html/);
+    expect(listing(dir)).toEqual(before);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  test('exit 0 after --mark-refreshed on older state files', () => {
+    const dir = mkCampaign();
+    const old = new Date(Date.now() - 60_000);
+    fs.utimesSync(path.join(dir, 'queue.json'), old, old);
+    expect(run(['--mark-refreshed', '--campaign-dir', dir], dir).exitCode).toBe(0);
+    expect(run(['--stale-check', '--campaign-dir', dir], dir).exitCode).toBe(0);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+});

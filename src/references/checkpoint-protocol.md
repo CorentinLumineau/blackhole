@@ -32,8 +32,11 @@ On every orchestrator turn end, persist in this order:
 5. Unless `status_page.enabled` is `false`, refresh the status page
    (`bun run scripts/campaign-status.ts --db-batch` on Claude Code, `--html` elsewhere, then the per-harness view — `status-page.md` § Refresh procedure).
    It reads the checkpoint's `## Headline` and `## Blocking the run` written in step 3, so a
-   checkpoint is written before every refresh that should show a new headline. A failed refresh
-   is reported in one line and does not block ending the turn.
+   checkpoint is written before every refresh that should show a new headline. After the
+   per-harness view update succeeds, run `bun run scripts/campaign-status.ts --mark-refreshed`,
+   then `bun run scripts/campaign-status.ts --stale-check`: exit 1 means a state file changed after
+   the last refresh, so run the command it prints. A failed refresh is reported in one line and does
+   not block ending the turn (it records nothing, so the next check stays stale).
 
 Never write checkpoint before queue and ledger are valid — validate both with
 `scripts/lib/state-write-guard.ts`'s `validateStateWrite()`, never `jq empty` (it exits 0 on a

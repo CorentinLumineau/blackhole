@@ -102,6 +102,10 @@ the plugin version).
    the network. With no `queue.json` yet (a fresh checkout holding only
    `config.json`), run `bun run scripts/forge-sync.ts` first: it builds the queue and an empty ledger from
    the forge (`forge-sync.md` § Queue builder script).
+   The turn-end gate is `bun run scripts/campaign-status.ts --stale-check` (read-only: it exits 1 and prints the
+   refresh command when `queue.json`, `findings-ledger.json` or `owner-decisions.json` is newer than
+   the last refresh). The last refresh is `.blackhole/.tmp/status-refreshed.json`, written only after a
+   successful refresh by `--mark-refreshed`; a failed refresh leaves it untouched.
 2. Update the single view for this harness — the first matching row wins:
 
 
