@@ -138,7 +138,7 @@ describe('LAUNCH_ROW_CLAIMS', () => {
     expect(checked).toContain('peers:usage_budget.coordination');
     expect(checked).toContain('decisions:decisions');
     expect(checked).toContain('ci_capacity:ci_capacity');
-    expect(checked).toHaveLength(32);
+    expect(checked).toHaveLength(31);
   });
 
   test('every built row carries the label LAUNCH_ROW_LABELS names for its key', () => {

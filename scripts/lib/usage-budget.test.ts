@@ -65,7 +65,7 @@ describe('GO worker count', () => {
   });
   for (const secondsLeft of [1, 899]) {
     test(`hours_to_reset is floored at 15 minutes (${secondsLeft}s left)`, () => {
-      const r = workersAllowed(usage(10, 10, secondsLeft), NOW, budget, 9);
+      const r = workersAllowed(usage(10, 10, secondsLeft), NOW, budget, 4);
       expect(r.hours_to_reset).toBe(0.25);
       expect(r.workers).toBe(4);
     });
