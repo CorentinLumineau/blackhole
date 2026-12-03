@@ -14,6 +14,8 @@ import {
   evaluateCadenceGate,
   filterPrsSince,
   headHasSkipRelease,
+  orphanReleaseTag,
+  releasePrepareSubject,
   parseGhPullPages,
   redactSecret,
   sanitizeUntrusted,
@@ -370,5 +372,21 @@ describe('higherCutVersion', () => {
   test('takes the classified version when it is above the bumped one', () => {
     expect(higherCutVersion('0.30.2', '0.31.0')).toBe('0.31.0');
     expect(higherCutVersion('0.34.1', '1.0.0')).toBe('1.0.0');
+  });
+});
+
+describe('orphanReleaseTag', () => {
+  test('extracts the tag from a cadence prepare subject', () => {
+    expect(orphanReleaseTag('chore(release): prepare v1.2.0 [skip release]')).toBe('v1.2.0');
+  });
+
+  test('returns null for unrelated, unmarked and prerelease subjects', () => {
+    expect(orphanReleaseTag('fix(x): y (#1)')).toBeNull();
+    expect(orphanReleaseTag('chore(release): prepare v1.2.0')).toBeNull();
+    expect(orphanReleaseTag('chore(release): prepare v1.2.0-rc.1 [skip release]')).toBeNull();
+  });
+
+  test('round-trips with releasePrepareSubject', () => {
+    expect(orphanReleaseTag(releasePrepareSubject('v3.14.15'))).toBe('v3.14.15');
   });
 });
