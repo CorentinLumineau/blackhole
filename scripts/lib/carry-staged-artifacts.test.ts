@@ -603,8 +603,8 @@ describe('carryManifest — end-to-end against the blackhole-state.md § Staging
 
       // append_row entries are the property that actually matters (a wave of implementer
       // re-spawns must never re-append the same row/bullet);
-      // new_file entries are re-written every run by design (verbatim copies are byte-identical;
-      // the investigator rewrite only refreshes last_updated), so they are excluded here.
+      // new_file entries whose target already exists are left untouched on a re-run, so they
+      // are excluded here.
       const appendRowTargets = exampleManifest.entries
         .filter((e) => e.target_kind === 'append_row')
         .map((e) => e.target_path);
@@ -1550,5 +1550,55 @@ describe('carryManifest — status vocabulary normalization and in-PR plan closu
     const out = carryOne({ route: 'analyze', sub_mode: 'analyze', produced_by: 'investigator', target_path: 'documentation/audits/analysis-x.md' }, 'final');
     expect(out).toContain('status: current\n');
     expect(out).not.toContain('outcome:');
+  });
+});
+
+describe('carryManifest — new_file whose target already exists is left untouched', () => {
+  const manifestFor = (stagedPath: string, targetPath: string): Manifest => ({
+    issue: 1831,
+    updated_at: '2026-12-03T00:00:00.000Z',
+    entries: [
+      {
+        route: 'plan',
+        sub_mode: null,
+        produced_by: 'planner',
+        declared_at: '2026-12-03T00:00:00.000Z',
+        staged_path: stagedPath,
+        target_path: targetPath,
+        target_kind: 'new_file',
+      },
+    ],
+  });
+
+  test('a committed plan doc with added sections is not overwritten by the staged copy', () => {
+    withTempDir('carry-skip-existing', (repoRoot) => {
+      const staged = '.blackhole/staged/1831/plan-x.md';
+      const target = 'documentation/plans/plan-x.md';
+      fs.mkdirSync(path.join(repoRoot, path.dirname(staged)), { recursive: true });
+      fs.mkdirSync(path.join(repoRoot, path.dirname(target)), { recursive: true });
+      fs.writeFileSync(path.join(repoRoot, staged), '---\ntype: plan\nstatus: current\n---\n# Plan\n');
+      const committed = '---\ntype: plan\nstatus: current\n---\n# Plan\n\n## Scope Amendments\n\nadded\n';
+      fs.writeFileSync(path.join(repoRoot, target), committed);
+
+      const outcome = carryManifest(manifestFor(staged, target), repoRoot, { today: '2026-12-03' });
+
+      expect(fs.readFileSync(path.join(repoRoot, target), 'utf-8')).toBe(committed);
+      expect(outcome.carriedPaths).toEqual([]);
+      expect(outcome.skippedEntries).toEqual([]);
+    });
+  });
+
+  test('an absent target is still carried', () => {
+    withTempDir('carry-absent-target', (repoRoot) => {
+      const staged = '.blackhole/staged/1831/plan-y.md';
+      const target = 'documentation/plans/plan-y.md';
+      fs.mkdirSync(path.join(repoRoot, path.dirname(staged)), { recursive: true });
+      fs.writeFileSync(path.join(repoRoot, staged), '---\ntype: plan\nstatus: current\n---\n# Plan\n');
+
+      const outcome = carryManifest(manifestFor(staged, target), repoRoot, { today: '2026-12-03' });
+
+      expect(outcome.carriedPaths).toContain(target);
+      expect(fs.existsSync(path.join(repoRoot, target))).toBe(true);
+    });
   });
 });
