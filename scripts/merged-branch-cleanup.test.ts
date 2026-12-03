@@ -31,7 +31,7 @@ const stubAdapter = (openPrs: ForgePr[], closedPrs: ForgePr[]): ForgeAdapter =>
 type Fixture = { tmp: string; repo: string; wt: string; campaignDir: string; tipSha: string; git: (cwd: string, args: string[]) => string };
 
 const makeFixture = (): Fixture => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'merged-cleanup-cli-'));
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'merged-cleanup-cli-')));
   const bare = path.join(tmp, 'remote.git');
   const repo = path.join(tmp, 'repo');
   const wt = path.join(tmp, 'wt-55');
