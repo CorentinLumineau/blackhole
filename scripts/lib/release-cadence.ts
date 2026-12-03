@@ -38,10 +38,6 @@ export type CadenceGateInput = {
   mergedPrCount: number;
   threshold: number;
   force: boolean;
-  /** package.json is already above the latest tag: an unreleased PR carried its own bump. */
-  versionBumpedSinceTag?: boolean;
-  /** An unreleased first-parent commit is immediate class (release-policy `IMMEDIATE_PATHS` and subject rules). */
-  immediatePending?: boolean;
 };
 
 export type CadenceGateDecision = 'skip' | 'no-op' | 'cut';
@@ -67,14 +63,11 @@ export type ClaudeSpawnResult = {
  * `[skip release]` on HEAD marks a release commit. It stops a cut only while fewer than
  * `threshold` PRs are pending, and `force` does not override it. With a full batch pending
  * the cut proceeds so a run on the previous cut's commit can claim the next batch.
- * An already-bumped version cuts early with any pending PR, because the version-keyed plugin
- * cache keeps a change inert until a tag ships it. A pending immediate-class commit (hooks, security,
- * `Release: immediate`) cuts the same way, so hooks PRs need no version bump of their own.
+ * Only `mergedPrCount >= threshold` or `force` may cut (owner ruling 2026-12-03).
  */
 export function evaluateCadenceGate(input: CadenceGateInput): CadenceGateDecision {
   if (input.skipReleaseOnHead && input.mergedPrCount < input.threshold) return 'skip';
   if (input.mergedPrCount >= input.threshold || input.force) return 'cut';
-  if ((input.versionBumpedSinceTag || input.immediatePending) && input.mergedPrCount >= 1) return 'cut';
   return 'no-op';
 }
 
@@ -84,16 +77,12 @@ export function shouldRecheckAfterLock(
   secondCount: number,
   threshold: number,
   force: boolean,
-  versionBumpedSinceTag = false,
-  immediatePending = false,
 ): boolean {
   const first = evaluateCadenceGate({
     skipReleaseOnHead: false,
     mergedPrCount: firstCount,
     threshold,
     force,
-    versionBumpedSinceTag,
-    immediatePending,
   });
   if (first !== 'cut') return false;
 
@@ -102,8 +91,6 @@ export function shouldRecheckAfterLock(
     mergedPrCount: secondCount,
     threshold,
     force,
-    versionBumpedSinceTag,
-    immediatePending,
   });
   return second === 'cut';
 }
@@ -112,6 +99,20 @@ export function shouldRecheckAfterLock(
 export function cadenceEnvAllowsCut(env: NodeJS.ProcessEnv): boolean {
   if (env.CI !== 'true') return true;
   return env.RELEASE_CADENCE_ENABLED !== 'false';
+}
+
+/** GitHub Actions cron is UTC. Saturday 22:17 UTC is Sunday 00:17 in Europe/Paris under CEST. */
+export function isEuropeParisSunday(now: Date): boolean {
+  const weekday = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Europe/Paris',
+    weekday: 'long',
+  }).format(now);
+  return weekday === 'Sunday';
+}
+
+/** Automatic cuts skip Paris Sunday; `--force` is the maintainer emergency button. */
+export function shouldSkipCadenceForParisSunday(now: Date, force: boolean): boolean {
+  return !force && isEuropeParisSunday(now);
 }
 
 /** The subject of the cadence prepare commit for `tag`; `orphanReleaseTag` is its inverse. */

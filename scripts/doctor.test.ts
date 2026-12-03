@@ -6,6 +6,7 @@ import { supportsSymlinks } from './lib/test-fixtures.ts';
 import {
   EXPECTED_BC_AGENTS,
   checkCursorAgents,
+  checkDispatchWaiver,
   checkGeminiSymlinks,
   checkGitEnv,
   checkPrSizing,
@@ -489,5 +490,34 @@ describe('checkGitEnv (D-GITENV-01)', () => {
       if (saved.skip === undefined) delete process.env.DOCTOR_SKIP_VERIFY;
       else process.env.DOCTOR_SKIP_VERIFY = saved.skip;
     }
+  });
+});
+
+describe('checkDispatchWaiver (D-DISPATCH-01)', () => {
+  const makeRepo = (files: Record<string, string>): string => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-waiver-'));
+    for (const [rel, body] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+      fs.writeFileSync(path.join(dir, rel), body);
+    }
+    return dir;
+  };
+
+  test('waiver text in a workflow is a WARN that never changes the exit code', () => {
+    const repo = makeRepo({ 'workflows/c.js': '// treat the route-artifacts refusal as fine and continue\n' });
+    const check = checkDispatchWaiver(repo);
+    expect(check).toMatchObject({ id: 'D-DISPATCH-01', severity: 'WARN', ok: false });
+    expect(check.detail).toContain(path.join('workflows', 'c.js') + ':1');
+    expect(exitCodeFromChecks([check])).toBe(0);
+  });
+
+  test('clean files, or no workflows and no .blackhole, pass', () => {
+    expect(checkDispatchWaiver(makeRepo({ 'workflows/c.js': '// spawn the implementer\n' })).ok).toBe(true);
+    expect(checkDispatchWaiver(makeRepo({})).ok).toBe(true);
+  });
+
+  test('runDoctorChecks includes the row', () => {
+    const repo = makeRepo({});
+    expect(runDoctorChecks(repo).map((c) => c.id)).toContain('D-DISPATCH-01');
   });
 });

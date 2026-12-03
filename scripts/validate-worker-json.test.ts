@@ -1645,6 +1645,25 @@ describe('reviewer finding convergence fields', () => {
     expect(validateWorker('reviewer', payload).length).toBeGreaterThan(0);
   });
 
+  test('prefixes required-field errors with the finding path', () => {
+    const errors = validateWorker('reviewer', {
+      status: 'complete',
+      findings: [{ vcode: 1, severity: 2, file: 3, line: 'x', summary: 5 }, {}, { vcode: 'V-DRY-01' }],
+    });
+    for (const [field, label] of [
+      ['vcode', 'non-empty string'],
+      ['severity', 'string'],
+      ['file', 'string'],
+      ['line', 'number'],
+      ['summary', 'string'],
+    ]) {
+      expect(errors).toContain(`findings[0].${field}: expected ${label}`);
+    }
+    expect(errors).toContain('findings[1].vcode: required');
+    expect(errors).toContain('findings[2].summary: required');
+    expect(errors.filter((e) => /^(vcode|severity|file|line|summary):/.test(e))).toEqual([]);
+  });
+
   test('rejects malformed locations[]', () => {
     expect(validateWorker('reviewer', reviewer({ locations: [{ file: 'a.ts' }] })).length).toBeGreaterThan(0);
   });
