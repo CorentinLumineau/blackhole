@@ -157,8 +157,12 @@
 
 <script>
   /* bh-loaders:start */
-  // A store document holds its rows as JSON array text; a malformed value throws, so the dataset reads as failed.
-  const parseRows = (doc) => JSON.parse(doc.rows);
+  // A store source on one document answers [{id, rows, n, at}]; rows is JSON array text. A missing document or malformed rows throws, so the dataset reads as failed, never as a true zero.
+  const parseRows = ({ answer }) => {
+    const d = Array.isArray(answer) ? answer[0] : answer;
+    if (!d || typeof d.rows !== 'string') throw new Error('status rows document missing');
+    return JSON.parse(d.rows);
+  };
   dash.loader('overview', { description: 'Campaign state, headline and stage counts', fn: parseRows });
   dash.loader('moves', { description: 'What needs the owner next', fn: parseRows });
   dash.loader('blockers', { description: 'What is stopping work', fn: parseRows });

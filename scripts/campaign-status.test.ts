@@ -1034,6 +1034,17 @@ describe('status --summary (the launch summary)', () => {
     expect(writes.filter((w) => w.if_version !== undefined)).toHaveLength(1);
   });
 
+  test('--db-batch exits 1 with a status: line on stderr when the versions listing is malformed', () => {
+    const dir = tempCampaign({});
+    const versions = path.join(dir, 'versions');
+    fs.mkdirSync(path.join(versions, 'data/team/status-rows'), { recursive: true });
+    fs.writeFileSync(path.join(versions, 'data/team/status-rows/overview.json'), '{ not json');
+    const proc = Bun.spawnSync({ cmd: ['bun', 'run', 'scripts/campaign-status.ts', '--no-gh', '--campaign-dir', dir, '--db-batch', path.join(dir, 'batch-out'), '--versions', versions], cwd: root, stdout: 'pipe', stderr: 'pipe' });
+    expect(proc.exitCode).toBe(1);
+    expect(proc.stderr.toString()).toMatch(/^status: /m);
+    expect(proc.stdout.toString()).toBe('');
+  });
+
   test('a valid --usage changes the Budget row', () => {
     const dir = tempCampaign({ usage_budget: { enabled: true } }, { 'run-context.json': runContext('cursor', 'ask-user-question') });
     const before = row(summaryJson(dir, '--now', NOW_S), 'budget');

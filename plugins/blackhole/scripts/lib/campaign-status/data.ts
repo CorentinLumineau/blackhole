@@ -117,25 +117,26 @@ export type DbVersionEntry = { version: number; sourcePath: string; source?: { k
 export type DbVersions = { docs: Record<string, DbVersionEntry> };
 export type DbWrite = { op: 'set'; collection: string; doc_id: string; file_path: string; if_version?: number };
 
-const DATASET_DESCRIPTIONS: Record<StatusDatasetId, string> = {
-  overview: 'Campaign state, headline and stage counts',
-  moves: 'What needs the owner next',
-  blockers: 'What is stopping work',
-  board: 'Every issue as a card, by stage',
-  streams: 'Parallel work streams',
-  scope: 'The recorded scope of the campaign',
-  config: 'Campaign configuration rows',
-  decisions: 'Owner decisions on record',
-  links: 'Links to the campaign artifacts',
-  budget: 'Usage budget rows',
-  run: 'Run route, decisions mode and coordination role',
-  pending: 'Owner decisions parked for the next decide round',
+/** Per dataset: the title and description its `datasets/<id>` document carries; the template's `dash.loader` descriptions must equal these. */
+export const DATASET_META: Record<StatusDatasetId, { title: string; description: string }> = {
+  overview: { title: 'Overview', description: 'Campaign state, headline and stage counts' },
+  moves: { title: 'Next moves', description: 'What needs the owner next' },
+  blockers: { title: 'Blockers', description: 'What is stopping work' },
+  board: { title: 'Board', description: 'Every issue as a card, by stage' },
+  streams: { title: 'Streams', description: 'Parallel work streams' },
+  scope: { title: 'Scope', description: 'The recorded scope of the campaign' },
+  config: { title: 'Config', description: 'Campaign configuration rows' },
+  decisions: { title: 'Decisions', description: 'Owner decisions on record' },
+  links: { title: 'Links', description: 'Links to the campaign artifacts' },
+  budget: { title: 'Usage budget', description: 'Usage budget rows' },
+  run: { title: 'Run', description: 'Run route, decisions mode and coordination role' },
+  pending: { title: 'Pending decisions', description: 'Owner decisions parked for the next decide round' },
 };
 
 function datasetDoc(id: StatusDatasetId, at: string): Record<string, unknown> {
   return {
-    title: id,
-    description: DATASET_DESCRIPTIONS[id],
+    title: DATASET_META[id].title,
+    description: DATASET_META[id].description,
     source: { kind: 'store', path: statusRowPath(id) },
     updated: { at, by: 'claude' },
     edit: { via: 'claude', at },

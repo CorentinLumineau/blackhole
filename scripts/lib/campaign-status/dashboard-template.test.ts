@@ -2,10 +2,10 @@ import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { fixtureReport } from './data-fixture.ts';
-import { buildStatusData, STATUS_DATASET_IDS, type StatusDatasetId } from './data.ts';
+import { buildStatusData, DATASET_META, STATUS_DATASET_IDS, type StatusDatasetId } from './data.ts';
 import { isStateStale, STALE_AFTER_HOURS } from './staleness.ts';
 
-/** One over the `main` value this slice was cut from (11), read at implement time. */
+/** The marker in the template must equal this value; bump both together when the template changes. */
 const TEMPLATE_VERSION = 12;
 
 const TEMPLATE = fs.readFileSync(path.join(import.meta.dir, '../../../templates/status-dashboard/index.html'), 'utf8');
@@ -21,11 +21,11 @@ function loadStalenessFns(): {
 }
 
 /** The loaders are the template's own text between two markers; the test runs that text against a stub `dash`. */
-function loadLoaders(): Record<string, (doc: unknown) => unknown> {
+function loadLoaders(): Record<string, (ctx: unknown) => unknown> {
   const m = TEMPLATE.match(/\/\* bh-loaders:start \*\/([\s\S]*?)\/\* bh-loaders:end \*\//);
   if (!m) throw new Error('template has no bh-loaders markers');
-  const out: Record<string, (doc: unknown) => unknown> = {};
-  new Function('dash', m[1])({ loader: (id: string, def: { fn: (doc: unknown) => unknown }) => { out[id] = def.fn; } });
+  const out: Record<string, (ctx: unknown) => unknown> = {};
+  new Function('dash', m[1])({ loader: (id: string, def: { fn: (ctx: unknown) => unknown }) => { out[id] = def.fn; } });
   return out;
 }
 
@@ -37,14 +37,21 @@ describe('status dashboard template — store-kind dataset loaders', () => {
     expect(TEMPLATE).not.toMatch(/\.forEach\([^)]*dash\.loader|for \([^)]*\)\s*\{?\s*dash\.loader/);
   });
 
-  test('a loader parses the store doc rows text into the row array and throws on malformed rows', () => {
+  test('a loader reads the store answer array-wrapped or bare and throws on a missing or malformed document', () => {
     const loaders = loadLoaders();
     expect(Object.keys(loaders).sort()).toEqual([...STATUS_DATASET_IDS].sort());
     for (const id of STATUS_DATASET_IDS) {
-      expect(loaders[id]({ rows: '[{"a":1}]', n: 1, at: 'x' })).toEqual([{ a: 1 }]);
-      expect(() => loaders[id]({ rows: '[{' })).toThrow();
-      expect(() => loaders[id]({})).toThrow();
+      expect(loaders[id]({ answer: [{ id, rows: '[{"a":1}]', n: 1, at: 'x' }] })).toEqual([{ a: 1 }]);
+      expect(loaders[id]({ answer: { rows: '[{"a":1}]' } })).toEqual([{ a: 1 }]);
+      expect(() => loaders[id]({ answer: [{ rows: '[{' }] })).toThrow();
+      expect(() => loaders[id]({ answer: [] })).toThrow(/missing/);
+      expect(() => loaders[id]({ answer: {} })).toThrow(/missing/);
     }
+  });
+
+  test('each loader description equals the description its datasets document carries', () => {
+    const found = Object.fromEntries([...TEMPLATE.matchAll(/^\s*dash\.loader\('([^']+)', \{ description: '([^']*)'/gm)].map((m) => [m[1], m[2]]));
+    for (const id of STATUS_DATASET_IDS) expect(found[id]).toBe(DATASET_META[id].description);
   });
 });
 
