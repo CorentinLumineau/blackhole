@@ -58,10 +58,10 @@ Non-goals:
 
 Mercure and Blackhole are separate products with one-way awareness.
 
-- **Mercure** is the Pro, human-in-the-loop side: knowledge packs and the shared audit contract. Mercure has no `--auto` or `AUTO_MODE`.
-- **Blackhole** is autonomous and headless: campaigns and unsupervised audits. It reuses the audit contract without depending on any Mercure auto mode (there is none, and Blackhole never requires one). It is personal and marketplace-ready.
+- **Mercure** is the Pro, human-in-the-loop side: knowledge packs and the shared audit contract. Blackhole does not depend on Mercure's `--auto` or `AUTO_MODE`.
+- **Blackhole** is autonomous and headless: campaigns and unsupervised audits. It reuses the audit contract without depending on any Mercure auto mode (Blackhole never requires one). It is personal and marketplace-ready.
 - Mercure marketplace presence is undecided and out of scope for this sheet.
-- Link rule: Blackhole may cite the generic Mercure contract and philosophy (AI/mercure#1088, git.dev.e-xpertsolutions.lan); Mercure never points back to Blackhole.
+- Link rule: Blackhole may cite the generic Mercure contract and philosophy (AI/mercure#1088); Mercure never points back to Blackhole.
 
 ## Boundary with consumer repos
 
