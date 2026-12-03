@@ -24,7 +24,8 @@ import { resolveDocContract } from './lib/doc-contract.ts';
 
 const DOCS_DIR = path.join(root, 'documentation');
 const INDEX_PATH = path.join(root, ROOT_DOC_INDEX_PATH);
-const ARCHIVE_RULE = resolveDocContract(root).contract.archive;
+// Own tree only: the same candidates as doc-health.check.ts, or `--write` could emit an index `verify` rejects.
+const ARCHIVE_RULE = resolveDocContract(root, { mercureContractPaths: [] }).contract.archive;
 
 function runWrite(): number {
   const existing = fs.existsSync(INDEX_PATH) ? fs.readFileSync(INDEX_PATH, 'utf-8') : null;

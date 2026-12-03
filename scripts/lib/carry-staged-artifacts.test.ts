@@ -773,6 +773,42 @@ describe('carryManifest — root INDEX regeneration uses the repo\'s resolved ar
       expect(paths).not.toContain('_old/stale.md');
     });
   });
+
+  test('a doc under the consumer archive segment is carried even when its summary cannot render as an index row', () => {
+    withTempDir('carry-custom-archive-row-check', (repoRoot) => {
+      const write = (rel: string, content: string): void => {
+        const abs = path.join(repoRoot, rel);
+        fs.mkdirSync(path.dirname(abs), { recursive: true });
+        fs.writeFileSync(abs, content);
+      };
+      write('documentation/schema/doc-contract.json', JSON.stringify({ schema_version: 1, archive: { segment: 'old', legacy_prefixes: [] } }));
+      const stagedRel = '.blackhole/staged/1/multiline.md';
+      write(stagedRel, docFm('first line\nsecond line'));
+
+      const manifest: Manifest = {
+        issue: 1,
+        updated_at: 'x',
+        entries: [
+          {
+            route: 'design',
+            sub_mode: null,
+            produced_by: 'planner',
+            declared_at: '2026-08-06T17:40:00.000Z',
+            staged_path: stagedRel,
+            target_path: 'documentation/old/multiline.md',
+            target_kind: 'new_file',
+          },
+        ],
+      };
+
+      const outcome = carryManifest(manifest, repoRoot, { today: '2026-08-12' });
+
+      expect(outcome.skippedEntries).toEqual([]);
+      expect(outcome.carriedPaths).toContain('documentation/old/multiline.md');
+      const paths = parseIndexTableRows(fs.readFileSync(path.join(repoRoot, 'documentation', 'INDEX.md'), 'utf-8')).map((r) => r.path);
+      expect(paths).not.toContain('old/multiline.md');
+    });
+  });
 });
 
 describe('carryManifest — root INDEX regeneration respects a foreign header (issue #1388)', () => {

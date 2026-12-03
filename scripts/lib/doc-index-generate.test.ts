@@ -15,7 +15,6 @@ import {
 } from './doc-index-generate.ts';
 import { byPathByteOrder, parseIndexTableRows, renderIndexRowLine } from './check-common.ts';
 import { makeTempDir } from './fs.ts';
-import { resolveDocContract } from './doc-contract.ts';
 
 // Issue #811 (ADR-031 Phase 1, Task 3/4) — the generator half of the "generated-artifact +
 // drift-check" pattern (Codebase Conventions table). Pure function over a fixture directory:
@@ -298,26 +297,6 @@ describe('renderFullIndexFile (issue #832, Task 5 — hoisted from generate-doc-
     const docsDir = path.join(import.meta.dir, '..', '..', 'documentation');
     const cliOutput = execFileSync('bun', ['run', cliPath], { encoding: 'utf-8' });
     expect(cliOutput).toBe(renderFullIndexFile(docsDir));
-  });
-});
-
-describe('generate-doc-index --write/--check composition — resolved archive rule', () => {
-  test('the contract resolved from the repo root drives the walk: a custom segment is excluded, the bundled default is indexed', () => {
-    withFixtureDir((dir) => {
-      write(dir, 'documentation/schema/doc-contract.json', JSON.stringify({ schema_version: 1, archive: { segment: '_old', legacy_prefixes: [] } }));
-      const fm = doc({ type: 'reference', summary: JSON.stringify('s'), status: 'current', review_trigger: JSON.stringify('on release') });
-      write(dir, 'documentation/_old/stale.md', fm);
-      write(dir, 'documentation/_archive/kept.md', fm);
-      const rule = resolveDocContract(dir).contract.archive;
-      const docsDir = path.join(dir, 'documentation');
-      const resolved = parseIndexTableRows(renderRootIndexFile(null, docsDir, rule)).map((r) => r.path);
-      expect(resolved).toContain('_archive/kept.md');
-      expect(resolved).not.toContain('_old/stale.md');
-      // Without the resolved rule the bundled default would hide the wrong segment.
-      const bundled = parseIndexTableRows(renderRootIndexFile(null, docsDir)).map((r) => r.path);
-      expect(bundled).toContain('_old/stale.md');
-      expect(bundled).not.toContain('_archive/kept.md');
-    });
   });
 });
 
