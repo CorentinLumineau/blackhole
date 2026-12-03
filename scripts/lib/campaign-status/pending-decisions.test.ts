@@ -6,6 +6,7 @@ import { runRecord } from '../../campaign-record.ts';
 import {
   addPendingDecision,
   askOrPark,
+  decisionsResolve,
   decisionsMode,
   PENDING_DECISIONS_FILE,
   pendingDecisionError,
@@ -30,6 +31,20 @@ afterAll(() => {
 });
 const NOW = new Date('2026-11-17T02:00:00.000Z');
 const pending = (dir: string) => JSON.parse(fs.readFileSync(path.join(dir, PENDING_DECISIONS_FILE), 'utf-8')).decisions;
+
+describe('resolve — recommended', () => {
+  const rec = { decisions: { resolve: 'recommended' } };
+  test('absent or any other value stays ask-user', () => {
+    expect(decisionsResolve({})).toBe('ask-user');
+    expect(decisionsResolve({ decisions: { resolve: 'yes' } })).toBe('ask-user');
+    expect(askOrPark({ decisions: { resolve: 'ask-user' } })).toBe('park');
+  });
+  test('recommended takes the recommended option, except for owner-gated questions', () => {
+    expect(askOrPark(rec)).toBe('recommended');
+    expect(askOrPark(rec, { ownerGated: true })).toBe('park');
+    expect(askOrPark({ decisions: { resolve: 'recommended', mode: 'ask' } }, { ownerGated: true })).toBe('ask');
+  });
+});
 
 describe('askOrPark — the one choke point', () => {
   test('parks by default: absent config, absent block, invalid mode', () => {

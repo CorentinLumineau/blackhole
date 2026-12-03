@@ -39,6 +39,44 @@ async function runReviewAggregateCli(args: string[], { strict = false } = {}) {
 }
 
 describe('aggregateReview', () => {
+  test('a finding with no vcode is refused as an error, never passed into the output', () => {
+    const uncoded = { severity: 'WARN', file: '(PR body)', line: 0, summary: 'no Improvement Record' } as unknown as Finding;
+    const result = aggregateReview({
+      reviewer: { status: 'complete', findings: [baseFinding(), uncoded] },
+      issueRef: 1800,
+    });
+    expect(result.status).toBe('error');
+    expect(result.lgtm).toBe(false);
+    expect(result.findings).toEqual([]);
+    expect(result.error).toContain('no vcode');
+    expect(result.error).toContain('(PR body):0');
+  });
+
+  test('a finding with a whitespace-only vcode is refused the same way', () => {
+    const result = aggregateReview({
+      reviewer: { status: 'complete', findings: [baseFinding({ vcode: '   ', file: 'scripts/x.ts', line: 7 })] },
+      issueRef: 1800,
+    });
+    expect(result.status).toBe('error');
+    expect(result.lgtm).toBe(false);
+    expect(result.findings).toEqual([]);
+    expect(result.error).toContain('scripts/x.ts:7');
+  });
+
+  test('CLI reports an uncoded finding on stderr and keeps stdout JSON with exit 0', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ra-no-vcode-'));
+    const reviewerFile = path.join(dir, 'reviewer.json');
+    fs.writeFileSync(
+      reviewerFile,
+      JSON.stringify({ status: 'complete', findings: [{ severity: 'WARN', file: 'scripts/x.ts', line: 7, summary: 'uncoded' }] }),
+    );
+    const { exitCode, stdout, stderr } = await runReviewAggregateCli(['--reviewer-file', reviewerFile, '--issue-ref', '1800']);
+    expect(stderr).toContain('no vcode');
+    expect(stderr).toContain('scripts/x.ts:7');
+    expect(JSON.parse(stdout).status).toBe('error');
+    expect(exitCode).toBe(0);
+  });
+
   test('empty findings → lgtm true, approved', () => {
     const result = aggregateReview({
       reviewer: { status: 'complete', findings: [] },
