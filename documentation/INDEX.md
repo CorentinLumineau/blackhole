@@ -358,6 +358,7 @@
 | reviews/review-feat-host-introduce-hostadapter-interface-and-supported-host-matrix-1754.md | Review artifact for issue #1754 (LGTM) | review | current | on file change |
 | reviews/review-feat-migrate-ledger-schema-support-ledger-path-for-consumer-ledgers-1746.md | Review artifact for issue #1746 (LGTM) | review | current | on file change |
 | reviews/review-feat-planner-plan-quality-gate-cli-invoked-at-plan-time.md | Review artifact for issue #716 (LGTM) | review | current | on file change |
+| reviews/review-feat-planner-turn-an-epic-into-milestone-plans-one-plan-and-one-pr-per-milestone.md | Review artifact for issue #1852 (LGTM) | review | current | on file change |
 | reviews/review-feat-platform-add-platformadapter-for-linux-macos-windows-and-wsl-1755.md | Review artifact for issue #1755 (LGTM) | review | current | on file change |
 | reviews/review-feat-plugin-set-and-swap-phase-labels-on-issue-and-pr-at-every-phase-transition.md | Review artifact for issue #1778 (LGTM) | review | current | on file change |
 | reviews/review-feat-release-declare-the-version-bump-model-per-repo-with-release-version-bump-a.md | Review artifact for issue #1628 (CHANGES REQUESTED) | review | current | on file change |
