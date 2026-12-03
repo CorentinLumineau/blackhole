@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { parseConfigTemplateKeys } from './checks/config-registration.check.ts';
+import { readFileSync } from 'fs';
 import {
   allowedHit,
   evaluateRetiredConfigKeys,
@@ -7,7 +8,9 @@ import {
   findRetiredKeyConsumers,
   findUnlistedConfigKeyReads,
   parseRetiredKeysFile,
+  RETIRED_KEYS_PATH,
   runChecks,
+  unaccountedRetiredKeys,
 } from './checks/retired-config-keys.check.ts';
 
 const TABLE = (keys: string[]): string =>
@@ -101,8 +104,72 @@ describe('evaluateRetiredConfigKeys', () => {
   });
 });
 
+describe('evaluateRetiredConfigKeys top-level and parent coverage', () => {
+  const table = parseConfigTemplateKeys(TABLE(['repo', 'kaizen', 'usage_budget.enabled']));
+
+  test('fails when display_targets is removed from the table, not on the list, and still consumed', () => {
+    const files = [{ path: 'scripts/lib/audit-module-triggers.ts', text: 'const widths = config.display_targets;\n' }];
+    const result = evaluateRetiredConfigKeys({ tableKeys: table, retiredKeys: [], files, allowlist: [] });
+    expect(result.ok).toBe(false);
+    expect(result.detail).toContain('display_targets');
+  });
+
+  test('fails when worker_model_policy is removed from the table, not on the list, and still consumed', () => {
+    const files = [{ path: 'scripts/lib/campaign-status/dashboard.ts', text: 'const policy = config.worker_model_policy;\n' }];
+    const result = evaluateRetiredConfigKeys({ tableKeys: table, retiredKeys: [], files, allowlist: [] });
+    expect(result.ok).toBe(false);
+    expect(result.detail).toContain('worker_model_policy');
+  });
+
+  test('a lone kaizen row does not cover kaizen.* child reads', () => {
+    const files = [{ path: 'src/agents/coordinator.md', text: 'const cap = config.kaizen.max_waves;\n' }];
+    expect(findUnlistedConfigKeyReads(table, [], files)).toEqual([
+      { key: 'kaizen.max_waves', path: 'src/agents/coordinator.md', line: 1 },
+    ]);
+    expect(evaluateRetiredConfigKeys({ tableKeys: table, retiredKeys: [], files, allowlist: [] }).ok).toBe(false);
+  });
+});
+
+const RETIRED_KEYS_SNAPSHOT = [
+  'autonomy.granted_at',
+  'autonomy.granted_by',
+  'autonomy.note',
+  'decide_mode',
+  'entry_mode',
+  'incident_mode.pause_discovery',
+  'issue_484_disposition',
+  'issue_484_disposition.by',
+  'issue_484_disposition.note',
+  'issue_484_disposition.reaffirmed_at',
+  'issue_484_disposition.status',
+  'resource_policy.carveout_recorded_at',
+  'resource_policy.testlock_carveout.granted_at',
+  'resource_policy.testlock_carveout.granted_by',
+  'sleep_mode',
+  'stop_budget_cleared_at',
+  'usage_budget.max_workers',
+  'wave_scheduling.batched_checks_pr.constraints',
+  'wave_scheduling.batched_checks_pr.granted_at',
+  'wave_scheduling.batched_checks_pr.granted_by',
+];
+
 describe('V-CONFIG-04 live inventory', () => {
   test('the committed retired list has no unallowlisted consumers and no unlisted reads', () => {
     expect(runChecks().every((c) => c.ok)).toBe(true);
+  });
+
+  test('retired-config-keys.json matches the retired-keys snapshot', () => {
+    const parsed = parseRetiredKeysFile(JSON.parse(readFileSync(RETIRED_KEYS_PATH, 'utf8')));
+    if ('error' in parsed) throw new Error(parsed.error);
+    expect(parsed.keys).toEqual(RETIRED_KEYS_SNAPSHOT);
+  });
+
+  test('removing stop_budget_cleared_at from the list without returning it to the table fails completeness', () => {
+    const parsed = parseRetiredKeysFile(JSON.parse(readFileSync(RETIRED_KEYS_PATH, 'utf8')));
+    if ('error' in parsed) throw new Error(parsed.error);
+    const table = parseConfigTemplateKeys(readFileSync('src/references/config-template.md', 'utf8'));
+    expect(unaccountedRetiredKeys(table, parsed.keys, RETIRED_KEYS_SNAPSHOT)).toEqual([]);
+    const dropped = parsed.keys.filter((k) => k !== 'stop_budget_cleared_at');
+    expect(unaccountedRetiredKeys(table, dropped, RETIRED_KEYS_SNAPSHOT)).toEqual(['stop_budget_cleared_at']);
   });
 });

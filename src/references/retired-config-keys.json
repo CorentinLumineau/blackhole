@@ -3,6 +3,7 @@
     "autonomy.granted_at",
     "autonomy.granted_by",
     "autonomy.note",
+    "decide_mode",
     "entry_mode",
     "incident_mode.pause_discovery",
     "issue_484_disposition",

@@ -73,7 +73,7 @@ export const parseRetiredKeysFile = (raw: unknown): { keys: string[]; allowlist:
   return { keys, allowlist };
 };
 
-const stripConfigPrefix = (raw: string): string | null => {
+const stripConfigPrefix = (raw: string, stripAccessors: boolean): string | null => {
   let k = raw;
   if (k.startsWith('config.json.')) k = k.slice('config.json.'.length);
   else if (k === 'config.json' || k === 'config.example' || k.startsWith('config.example.')) return null;
@@ -81,34 +81,37 @@ const stripConfigPrefix = (raw: string): string | null => {
   if (!k || k === 'json' || k === 'config') return null;
   const segs = k.split('.');
   if (segs.some((s) => FILE_EXT.has(s))) return null;
-  const kept = segs.filter((s) => !ACCESSOR_SUFFIX.has(s));
+  const kept = stripAccessors ? segs.filter((s) => !ACCESSOR_SUFFIX.has(s)) : segs;
   return kept.length ? kept.join('.') : null;
 };
 
 export const extractConfigKeyReads = (text: string): string[] => {
   const found = new Set<string>();
-  const add = (raw: string) => {
-    const k = stripConfigPrefix(raw);
+  const add = (raw: string, stripAccessors: boolean) => {
+    const k = stripConfigPrefix(raw, stripAccessors);
     if (k) found.add(k);
   };
-  for (const m of text.matchAll(/\bconfig(?:\.[a-z][a-z0-9_]+)+/g)) add(m[0]);
-  for (const m of text.matchAll(/[`'"]([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]+)+)[`'"]/g)) add(m[1]);
+  for (const m of text.matchAll(/\bconfig(?:\.[a-z][a-z0-9_]+)+/g)) add(m[0], true);
+  for (const m of text.matchAll(/[`'"]([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]+)+)[`'"]/g)) add(m[1], false);
   return [...found];
 };
 
-const implicitParentRows = (tableKeys: Set<string>): string[] =>
-  [...tableKeys].filter((p) => ![...tableKeys].some((t) => t.startsWith(`${p}.`)));
-
-const isCovered = (key: string, tableKeys: Set<string>, retiredKeys: string[], implicitParents: string[]): boolean => {
+const isCovered = (key: string, tableKeys: Set<string>, retiredKeys: string[]): boolean => {
   if (tableKeys.has(key) || retiredKeys.includes(key)) return true;
   for (const t of tableKeys) {
     if (t.startsWith(`${key}.`)) return true;
+    if (!key.includes('.') && t.endsWith(`.${key}`)) return true;
   }
   for (const t of retiredKeys) {
     if (t.startsWith(`${key}.`) || key.startsWith(`${t}.`)) return true;
+    if (!key.includes('.') && t.endsWith(`.${key}`)) return true;
   }
-  return implicitParents.some((p) => key.startsWith(`${p}.`));
+  return false;
 };
+
+/** Keys that must stay on the retired list unless they return to the field table. */
+export const unaccountedRetiredKeys = (tableKeys: Set<string>, retiredKeys: string[], snapshot: string[]): string[] =>
+  snapshot.filter((k) => !tableKeys.has(k) && !retiredKeys.includes(k));
 
 
 export const findUnlistedConfigKeyReads = (
@@ -121,7 +124,6 @@ export const findUnlistedConfigKeyReads = (
     const parts = k.split('.');
     for (let i = 1; i <= parts.length; i++) parents.add(parts.slice(0, i).join('.'));
   }
-  const implicitParents = implicitParentRows(tableKeys);
   const hits: RetiredHit[] = [];
   for (const file of files) {
     if (isTestFile(file.path)) continue;
@@ -129,9 +131,12 @@ export const findUnlistedConfigKeyReads = (
     if (!keys.length) continue;
     const lines = file.text.split('\n');
     for (const key of keys) {
-      if (!key.includes('.')) continue;
-      if (!parents.has(key.split('.')[0] ?? key)) continue;
-      if (isCovered(key, tableKeys, retiredKeys, implicitParents)) continue;
+      if (key.includes('.')) {
+        if (!parents.has(key.split('.')[0] ?? key)) continue;
+      } else if (!key.includes('_')) {
+        continue;
+      }
+      if (isCovered(key, tableKeys, retiredKeys)) continue;
       for (const [i, line] of lines.entries()) {
         if (!line.includes(key) && !line.includes(`config.${key}`)) continue;
         hits.push({ key, path: file.path, line: i + 1 });
