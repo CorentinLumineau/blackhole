@@ -86,6 +86,18 @@ const without = (config: Record<string, unknown>, block: string, key?: string): 
   return copy;
 };
 
+/** Keys the read test exercises: every claim except `status_page` (built from page state, not config). */
+const launchClaimReadCount = (): number => {
+  let n = 0;
+  for (const [rowKey, claims] of Object.entries(LAUNCH_ROW_CLAIMS) as [LaunchRowKey, readonly RowClaim[]][]) {
+    if (rowKey === 'status_page') continue;
+    for (const claim of claims) {
+      n += typeof claim === 'string' ? 1 : claim.keys.length;
+    }
+  }
+  return n;
+};
+
 describe('LAUNCH_ROW_CLAIMS', () => {
   test('has exactly one entry per launch row key', () => {
     expect(Object.keys(LAUNCH_ROW_CLAIMS)).toEqual([...LAUNCH_ROW_KEYS]);
@@ -130,7 +142,7 @@ describe('LAUNCH_ROW_CLAIMS', () => {
     expect(checked).toContain('peers:usage_budget.coordination');
     expect(checked).toContain('decisions:decisions');
     expect(checked).toContain('ci_capacity:ci_capacity');
-    expect(checked).toHaveLength(29);
+    expect(checked).toHaveLength(launchClaimReadCount());
   });
 
   test('every built row carries the label LAUNCH_ROW_LABELS names for its key', () => {
