@@ -182,7 +182,7 @@ Top to bottom, the sections of the Data dashboard (`templates/status-dashboard/i
 of `--html` (`scripts/lib/campaign-status/html.ts`), both from one `StatusReport`, so the owner
 sees at a glance where the run stands and what to do:
 
-1. **Header** — `<campaign> · <state> · updated <age>` (state `running` / `waiting on you` /
+1. **Header** — `<campaign> · <state> · state changed <age> · page refreshed <age>` (state `running` / `waiting on you` /
    `idle` / `done`, or `stale` when the newest of the checkpoint and queue write times is older
    than `STALE_AFTER_HOURS`, `staleness.ts`; the Data dashboard decides this in the reader's
    browser, against the time it is opened), `· forge not checked` when the forge was not read,

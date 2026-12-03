@@ -1,5 +1,5 @@
 <meta name="dash-one-writer">
-<meta name="bh-template-version" content="12">
+<meta name="bh-template-version" content="13">
 <style>
   /* Colours: the artifact page's own tokens, with a fallback for a page that defines none. --cd-info,
      the warm "your move" panel and the done column have no page token, so they are set here. */
@@ -78,7 +78,7 @@
 
 <div class="cd">
   <header class="cd-head" id="state">
-    <p class="cd-meta"><span data-draw="ov" data-source="overview" data-field="title" data-row="0">—</span> · <span data-draw="state" data-source="overview" data-field="state_kind" data-row="0">—</span> · updated <span data-draw="activity" data-source="overview" data-field="last_activity_at" data-row="0">—</span><span data-draw="forge" data-source="overview" data-field="forge_checked" data-row="0"></span></p>
+    <p class="cd-meta"><span data-draw="ov" data-source="overview" data-field="title" data-row="0">—</span> · <span data-draw="state" data-source="overview" data-field="state_kind" data-row="0">—</span> · state changed <span data-draw="activity" data-source="overview" data-field="last_activity_at" data-row="0">—</span> · page refreshed <span data-draw="refreshed" data-source="overview" data-field="generated_at" data-row="0">—</span><span data-draw="forge" data-source="overview" data-field="forge_checked" data-row="0"></span></p>
     <p class="cd-stale" hidden>No campaign state was written for longer than its threshold, so what follows may be out of date.</p>
     <h1 class="cd-h1" data-draw="ov" data-source="overview" data-field="headline" data-row="0">—</h1>
     <div class="cd-bar" role="img" aria-label="Campaign progress" data-draw="bar" data-source="overview"></div>
@@ -191,6 +191,14 @@
     if (min < 48 * 60) return Math.round(min / 60) + ' h ago';
     return Math.round(min / 1440) + ' d ago';
   }
+  function bhFreshness(overview, nowMs) {
+    const s = bhState(overview, nowMs);
+    const made = overview ? Date.parse(overview.generated_at) : NaN;
+    return {
+      changed: s.ageMs === null ? '—' : bhAgo(s.ageMs),
+      refreshed: Number.isNaN(made) ? '—' : bhAgo(Math.max(0, nowMs - made)),
+    };
+  }
   /* bh-stale:end */
 
   const CARDS_SHOWN = 4;
@@ -283,7 +291,7 @@
     el.textContent = o && o.forge_checked === false ? ' · forge not checked' : '';
   });
   // The state word and the age re-draw every minute, so a page left open turns stale by itself.
-  const tick = { mount: () => setInterval(() => { dash.draw('state'); dash.draw('activity'); }, 60000), unmount: (el, t) => clearInterval(t) };
+  const tick = { mount: () => setInterval(() => { dash.draw('state'); dash.draw('activity'); dash.draw('refreshed'); }, 60000), unmount: (el, t) => clearInterval(t) };
   dash.draw('state', Object.assign({}, tick, { update: (el) => {
     const o = firstOf('overview');
     const note = document.querySelector('.cd-stale');
@@ -294,8 +302,10 @@
     if (note) note.hidden = !s.stale;
   } }));
   dash.draw('activity', Object.assign({}, tick, { update: (el) => {
-    const s = bhState(firstOf('overview'), Date.now());
-    el.textContent = s.ageMs === null ? '—' : bhAgo(s.ageMs);
+    el.textContent = bhFreshness(firstOf('overview'), Date.now()).changed;
+  } }));
+  dash.draw('refreshed', Object.assign({}, tick, { update: (el) => {
+    el.textContent = bhFreshness(firstOf('overview'), Date.now()).refreshed;
   } }));
 
   dash.draw('bar', (el) => {
