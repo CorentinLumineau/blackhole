@@ -167,3 +167,22 @@ export function selectBatch(issues: Issues, limit: number, userQueueOrder: numbe
 
 /** The issues of `batch` that carry no stored score: `pareto-order.ts --require-scored` fails on them. */
 export const unscoredIn = (issues: Issues, batch: number[]): number[] => batch.filter((n) => !issues[String(n)]?.pareto);
+
+/**
+ * Drain-first check of a proposed spawn batch: the new issues it holds (`offenders`) while an own
+ * open PR that needs a worker is left out (`skipped`). `lightOnly` is the resource-gate `defer`
+ * case, where only light worker steps count as spawnable. `ok` is false only when both are non-empty.
+ */
+export function checkBatch(
+  issues: Issues,
+  batch: number[],
+  lightOnly = false,
+): { ok: boolean; offenders: number[]; skipped: number[] } {
+  const inBatch = new Set(batch);
+  const offenders = batch.filter((n) => !drainStep(issues[String(n)] ?? {}));
+  const skipped = orderReady(issues).filter((n) => {
+    const step = drainStep(issues[String(n)]);
+    return step?.kind === 'worker' && (!lightOnly || step.weight === 'light') && !inBatch.has(n);
+  });
+  return { ok: !(offenders.length && skipped.length), offenders, skipped };
+}
