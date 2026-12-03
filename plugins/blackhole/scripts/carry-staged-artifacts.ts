@@ -105,11 +105,10 @@ function main(): void {
   }
   process.stdout.write(`${JSON.stringify(outcome.carriedPaths)}\n`);
 
-  // A manifest that resolves and has entries but carries literally nothing (every entry
-  // failed validation) is indistinguishable on stdout alone from "nothing staged" — exit 1 so
-  // the caller (`implementer.md` § Carry Staged Artifacts) cannot silently read it as success.
-  // A *partial* skip alongside a partial carry is still progress and stays exit 0.
-  if (outcome.skippedEntries.length > 0 && outcome.carriedPaths.length === 0) {
+  // A run with skips and neither a carried nor a preserved target is indistinguishable on stdout
+  // alone from "nothing staged" — exit 1 so the caller (`implementer.md` § Carry Staged
+  // Artifacts) cannot silently read it as success. A skip beside either one stays exit 0.
+  if (outcome.skippedEntries.length > 0 && outcome.carriedPaths.length === 0 && outcome.preservedEntries.length === 0) {
     process.exit(1);
   }
 }

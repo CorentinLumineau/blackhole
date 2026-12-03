@@ -42,6 +42,7 @@ export type ValidEntry = ManifestEntry & { target_kind: 'new_file' | 'append_row
 
 export type SkippedEntry = { index: number; reason: string };
 
+/** An existing `new_file` target this run did not overwrite; `reason` says why. */
 export type PreservedEntry = { index: number; target_path: string; reason: string };
 
 export type CarryOutcome = {
@@ -405,6 +406,9 @@ export const resolveDocsGovernanceActive = (configPath: string): boolean => {
  * content — the same class as a malformed field, so it joins the `skipped` array and the rest of
  * the manifest still carries — deliberately not the fatal throw below, which signals a broken
  * invocation and so invalidates every entry's result at once.
+ *
+ * An existing `new_file` target that is not safe to overwrite is returned in `preservedEntries`,
+ * in neither `carriedPaths` nor `skippedEntries`.
  *
  * Two-root resolution: `staged_path` and `target_path` never share a tree in an
  * implementer's actual working environment — `staged_path` lives under the gitignored,

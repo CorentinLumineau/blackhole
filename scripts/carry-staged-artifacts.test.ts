@@ -582,6 +582,20 @@ describe('carry-staged-artifacts CLI — existing targets (issue #1831)', () => 
     expect(result.stderr).toContain(`carry-staged-artifacts: preserved entries[1]: ${changed}: changed by this PR`);
   });
 
+  test('a re-run with one skipped entry and only preserved targets exits 0', async () => {
+    const manifestPath = setUp();
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
+    const retired = { ...manifest.entries[1], target_path: 'documentation/INDEX.md', target_kind: 'append_row' };
+    fs.writeFileSync(manifestPath, JSON.stringify({ ...manifest, entries: [manifest.entries[1], retired] }));
+
+    const result = await carry(['--manifest', manifestPath, '--repo-root', dir]);
+
+    expect(result.carried).toEqual([]);
+    expect(result.stderr).toContain('skipped entries[1]');
+    expect(result.stderr).toContain(`preserved entries[0]: ${changed}`);
+    expect(result.code).toBe(0);
+  });
+
   test('--base-ref changes the classification', async () => {
     const manifestPath = setUp();
 

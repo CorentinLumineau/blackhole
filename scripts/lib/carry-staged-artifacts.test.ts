@@ -1668,6 +1668,24 @@ describe('carryManifest — new_file whose target already exists', () => {
     });
   });
 
+  test('an existing target already planned by a review entry chains instead of being preserved', () => {
+    withTempDir('carry-chain-existing-target', (repoRoot) => {
+      const reviewStaged = '.blackhole/staged/1831/review-x.md';
+      put(repoRoot, reviewStaged, stagedDoc.replace('staged revision', 'review render'));
+      put(repoRoot, staged, stagedDoc);
+      put(repoRoot, target, committed);
+
+      const outcome = carryManifest(manifestOf(entryFor(reviewStaged, target, 'review'), entryFor(staged, target)), repoRoot, {
+        today: '2026-12-03',
+        ownershipOf: () => 'pr-owned',
+      });
+
+      expect(read(repoRoot, target)).toContain('staged revision');
+      expect(outcome.carriedPaths).toEqual([target, target, 'documentation/INDEX.md']);
+      expect(outcome.preservedEntries).toEqual([]);
+    });
+  });
+
   test('an absent target is still carried', () => {
     withTempDir('carry-absent-target', (repoRoot) => {
       put(repoRoot, staged, stagedDoc);
