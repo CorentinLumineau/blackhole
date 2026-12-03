@@ -1,0 +1,156 @@
+import { afterEach, describe, expect, test } from 'bun:test';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { collectStatusReport } from './campaign-status.ts';
+import { RETIRED_KEYS_PATH, parseRetiredKeysFile } from './checks/retired-config-keys.check.ts';
+import { NOT_PROBED } from './lib/campaign-status/budget.ts';
+import { buildLaunchSummary, type LaunchRow } from './lib/campaign-status/launch-summary.ts';
+import { resolveUsageBudget } from './lib/usage-budget.ts';
+
+// A config written before the dead keys were removed (`src/references/retired-config-keys.json`)
+// must still load and run through the real config consumers: the status report, the launch
+// summary and the usage-budget resolver. The retired keys carry no behaviour: every live row reads
+// the same with or without them.
+
+const root = path.resolve(import.meta.dirname, '..');
+const FULL = path.join(root, 'fixtures/campaign-status/full');
+const NOW_ISO = '2026-11-13T09:30:00.000Z';
+
+const parsed = parseRetiredKeysFile(JSON.parse(fs.readFileSync(path.join(root, RETIRED_KEYS_PATH), 'utf-8')));
+if ('error' in parsed) throw new Error(`${RETIRED_KEYS_PATH}: ${parsed.error}`);
+const RETIRED = parsed.keys;
+
+// Live blocks that sit beside the retired keys, so a retired key that bled into a live reading would change a row.
+const LIVE_CONFIG = {
+  autonomy: { mode: 'full', confidence_threshold: 90 },
+  resource_policy: { fan_out_override: 'owner decided', mitigations: ['m1', 'm2'], testlock_carveout: { allowed: true, conditions: ['c1'] } },
+  wave_scheduling: { shard_by_touch_path: true, hot_files_max_one_per_wave: ['a.ts'], batched_checks_pr: { allowed: true } },
+  usage_budget: { enabled: true },
+  incident_mode: { enabled: true, parallel_max_override: 2 },
+} as Record<string, unknown>;
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+const setPath = (target: Obj, dotted: string, value: unknown): void => {
+  const parts = dotted.split('.');
+  let node = target;
+  for (const part of parts.slice(0, -1)) {
+    if (!isObj(node[part])) node[part] = {};
+    node = node[part] as Obj;
+  }
+  node[parts[parts.length - 1]] = value;
+};
+const getPath = (target: Obj, dotted: string): unknown =>
+  dotted.split('.').reduce<unknown>((node, part) => (isObj(node) ? node[part] : undefined), target);
+
+// A retired key that is also the parent of another (`issue_484_disposition`) becomes that object,
+// or a scalar when `scalarParents` is set.
+const withRetiredKeys = (config: Obj, scalarParents = false): Obj => {
+  const out = JSON.parse(JSON.stringify(config)) as Obj;
+  const leaves = RETIRED.filter((k) => !RETIRED.some((other) => other.startsWith(`${k}.`)));
+  for (const key of leaves) setPath(out, key, `legacy ${key}`);
+  if (scalarParents) for (const key of RETIRED.filter((k) => !leaves.includes(k))) out[key] = `legacy ${key}`;
+  return out;
+};
+
+const tempDirs: string[] = [];
+afterEach(() => {
+  for (const d of tempDirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
+});
+
+// A copy of the fixture campaign whose config.json is the fixture config with `extra` merged over it.
+const campaignWith = (extra: Obj): string => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'blackhole-legacy-config-'));
+  tempDirs.push(dir);
+  fs.cpSync(FULL, dir, { recursive: true });
+  const base = JSON.parse(fs.readFileSync(path.join(FULL, 'config.json'), 'utf-8')) as Obj;
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ ...base, ...extra }));
+  return dir;
+};
+
+const run = async (dir: string) => {
+  const { report, state } = await collectStatusReport(dir, true, NOW_ISO);
+  const rows = buildLaunchSummary({
+    report,
+    config: state.config as Obj,
+    budget: { ...NOT_PROBED, reason: 'no --usage given' },
+    statusPage: { enabled: false, publishExpected: false, artifact: null, templateVersion: null, nowIso: NOW_ISO },
+    queue: state.queue,
+  });
+  return { report, state, rows };
+};
+const rowOf = (rows: LaunchRow[], key: string): LaunchRow => rows.find((r) => r.key === key) as LaunchRow;
+const without = (rows: LaunchRow[], ...keys: string[]): LaunchRow[] => rows.filter((r) => !keys.includes(r.key));
+
+describe('a legacy config carrying every retired key', () => {
+  test('the retired-key list is the one under test: non-empty, and every key lands in the legacy config', () => {
+    expect(RETIRED.length).toBeGreaterThanOrEqual(20);
+    const legacy = withRetiredKeys(LIVE_CONFIG);
+    for (const key of RETIRED) expect(getPath(legacy, key)).toBeDefined();
+  });
+
+  test('loads through collectStatusReport with every retired key still present, and reports what a clean config reports', async () => {
+    const legacy = await run(campaignWith(withRetiredKeys(LIVE_CONFIG)));
+    const clean = await run(campaignWith(LIVE_CONFIG));
+
+    for (const key of RETIRED) expect(getPath(legacy.state.config as Obj, key)).toBeDefined();
+    expect(legacy.report.counts).toEqual(clean.report.counts);
+    expect(legacy.report.stage_counts).toEqual(clean.report.stage_counts);
+    expect(legacy.report.board).toEqual(clean.report.board);
+    expect(legacy.report.moves).toEqual(clean.report.moves);
+    expect(legacy.report.blockers).toEqual(clean.report.blockers);
+    expect(legacy.report.headline).toEqual(clean.report.headline);
+  });
+
+  test('the launch summary keeps its 15 rows, and every live row reads the same as without the retired keys', async () => {
+    const legacy = await run(campaignWith(withRetiredKeys(LIVE_CONFIG)));
+    const clean = await run(campaignWith(LIVE_CONFIG));
+
+    expect(legacy.rows).toHaveLength(15);
+    expect(legacy.rows.map((r) => r.key)).toEqual(clean.rows.map((r) => r.key));
+    // Decisions differs by the sleep_mode warning and Other config by the names of the leftovers; both are asserted below.
+    expect(without(legacy.rows, 'decisions', 'other_config')).toEqual(without(clean.rows, 'decisions', 'other_config'));
+  });
+
+  test('the live blocks beside the retired keys still drive their rows', async () => {
+    const { rows } = await run(campaignWith(withRetiredKeys(LIVE_CONFIG)));
+    expect(rowOf(rows, 'autonomy').value).toContain('mode full');
+    expect(rowOf(rows, 'autonomy').value).toContain('confidence threshold 90');
+    expect(rowOf(rows, 'resource_policy').value).toContain('fan-out override set');
+    expect(rowOf(rows, 'resource_policy').value).toContain('2 mitigations');
+    expect(rowOf(rows, 'resource_policy').value).toContain('test-lock carve-out on (1 condition)');
+    expect(rowOf(rows, 'wave_scheduling').value).toContain('shard by touch path on');
+    expect(rowOf(rows, 'wave_scheduling').value).toContain('batched-checks PR allowed');
+  });
+
+  test('a leftover sleep_mode is named and ignored on the Decisions row', async () => {
+    const legacy = await run(campaignWith(withRetiredKeys(LIVE_CONFIG)));
+    const clean = await run(campaignWith(LIVE_CONFIG));
+    expect(rowOf(legacy.rows, 'decisions').value).toContain('retired sleep_mode ignored');
+    expect(rowOf(clean.rows, 'decisions').value).not.toContain('retired sleep_mode');
+  });
+
+  test('Other config adds only retired leftovers to what a clean config already lists', async () => {
+    const legacy = await run(campaignWith(withRetiredKeys(LIVE_CONFIG)));
+    const clean = await run(campaignWith(LIVE_CONFIG));
+    const namesOf = (rows: LaunchRow[]) => rowOf(rows, 'other_config').value.split(', ');
+    const added = namesOf(legacy.rows).filter((n) => !namesOf(clean.rows).includes(n));
+    expect(added.length).toBeGreaterThan(0);
+    for (const name of added) expect(RETIRED.some((k) => k === name || k.startsWith(`${name}.`))).toBe(true);
+  });
+
+  test('the usage-budget resolver ignores usage_budget.max_workers', () => {
+    const legacy = withRetiredKeys(LIVE_CONFIG);
+    expect(getPath(legacy, 'usage_budget.max_workers')).toBeDefined();
+    expect(resolveUsageBudget(legacy)).toEqual(resolveUsageBudget(LIVE_CONFIG));
+  });
+
+  test('a retired parent key written as a scalar (issue_484_disposition: "...") loads too', async () => {
+    const { report, state, rows } = await run(campaignWith(withRetiredKeys(LIVE_CONFIG, true)));
+    expect((state.config as Obj).issue_484_disposition).toBe('legacy issue_484_disposition');
+    expect(rows).toHaveLength(15);
+    expect(report.counts).toBeDefined();
+  });
+});
