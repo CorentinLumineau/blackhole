@@ -95,6 +95,8 @@ describe('wave-plan plan', () => {
     const ids = JSON.parse(r.out).units.map((u: { id: string }) => u.id);
     expect(new Set(ids).size).toBe(4);
     expect(ids.some((i: string) => i.includes(`@${b}#`))).toBe(true);
+    expect(ids.some((i: string) => i.includes(`@${a}#`))).toBe(true);
+    expect(ids.filter((i: string) => !i.includes('@'))).toEqual([]);
   });
 
   test('--parallel-max overrides the config value', () => {
@@ -187,6 +189,47 @@ describe('wave-plan check', () => {
   });
 });
 
+describe('wave-plan check R6', () => {
+  const dirWithPlan = (paths: number, config: unknown = { repo: 'o/a', parallel_max: 4 }) => {
+    const dir = campaign(heavy, config);
+    fs.mkdirSync(path.join(dir, 'plans'));
+    const touch = Array.from({ length: paths }, (_, i) => `- \`scripts/f${i}.ts\``).join('\n');
+    fs.writeFileSync(path.join(dir, 'plans', 'issue-1.md'), `## Touch-Paths\n${touch}\n\n## Task Breakdown\n- [ ] **T0** a\n`);
+    return dir;
+  };
+  const implementProposal = (dir: string) => {
+    const plan = JSON.parse(run('plan', '--campaign-dir', dir, ...GATES).out);
+    expect(plan.units.map((u: { step: string }) => u.step)).toEqual(['implement']);
+    return ['--proposal', JSON.stringify({ units: plan.units })];
+  };
+
+  test('an implement unit whose plan touches 13 files is refused with R6 and max_files, writing no receipt', () => {
+    const dir = dirWithPlan(13);
+    const r = run('check', '--campaign-dir', dir, ...GATES, ...implementProposal(dir));
+    expect(r.code).toBe(1);
+    expect(r.err).toContain('R6');
+    expect(r.err).toContain('max_files');
+    expect(fs.existsSync(path.join(dir, 'wave-receipt.json'))).toBe(false);
+  });
+
+  test('a plan within budget, or no plan file, is accepted', () => {
+    const within = dirWithPlan(3);
+    expect(run('check', '--campaign-dir', within, ...GATES, ...implementProposal(within)).code).toBe(0);
+    const none = campaign(heavy);
+    expect(run('check', '--campaign-dir', none, ...GATES, ...implementProposal(none)).code).toBe(0);
+  });
+
+  test('a raised max_files in the campaign config lets the 13-file plan through', () => {
+    const dir = dirWithPlan(13, { repo: 'o/a', parallel_max: 4, wave_scheduling: { pr_sizing: { max_files: 20 } } });
+    expect(run('check', '--campaign-dir', dir, ...GATES, ...implementProposal(dir)).code).toBe(0);
+  });
+
+  test('an invalid pr_sizing block exits 2', () => {
+    const dir = dirWithPlan(3, { repo: 'o/a', parallel_max: 4, wave_scheduling: { pr_sizing: { max_files: 'many' } } });
+    expect(run('check', '--campaign-dir', dir, ...GATES, ...implementProposal(dir)).code).toBe(2);
+  });
+});
+
 describe('pace-log --receipt', () => {
   test('records the receipt without --planned', () => {
     const dir = campaign(null);
@@ -196,5 +239,43 @@ describe('pace-log --receipt', () => {
     const r = Bun.spawnSync(['bun', path.join(import.meta.dir, 'pace-log.ts'), '--receipt', receipt, '--pace', JSON.stringify({ verdict: 'HOLD', concurrency: 4, reasons: [] }), '--log', log], { stderr: 'pipe', stdout: 'pipe' });
     expect(r.exitCode).toBe(0);
     expect(JSON.parse(r.stdout.toString())).toMatchObject({ planned: 1, receipt: { receipt_id: 'r1', units: ['o/a#1'], light_only: true, held: ['o/a#2: owner'] } });
+  });
+});
+
+describe('wave-plan check multi-repo receipt', () => {
+  const GUARD = path.join(import.meta.dir, 'lib', 'state-write-guard.ts');
+  const guardExit = (dir: string, candidate: unknown) => {
+    const tmp = path.join(dir, 'queue.json.tmp');
+    fs.writeFileSync(tmp, JSON.stringify({ issues: candidate }));
+    return Bun.spawnSync(['bun', GUARD, '--tmp', tmp, '--live', path.join(dir, 'queue.json'), '--entity-key', 'issues'], { stderr: 'pipe', stdout: 'pipe' }).exitCode;
+  };
+
+  test('one check writes the same receipt into both dirs, and each dir binds only its own repo units', () => {
+    const queueA = { issues: { '1': { status: 'ready', pareto: p(8, 5) } } };
+    const queueB = { issues: { '1': { status: 'ready', pareto: p(9, 1) }, '2': { status: 'ready', pareto: p(1, 10) } } };
+    const a = campaign(queueA, { repo: 'o/a', parallel_max: 3 });
+    const b = campaign(queueB, { repo: 'o/b', parallel_max: 3 });
+    const dirsArgs = ['--campaign-dir', a, '--campaign-dir', b, '--parallel-max', '1'];
+    const plan = JSON.parse(run('plan', ...dirsArgs).out);
+    expect(plan.units.map((u: { id: string }) => u.id)).toEqual(['o/a#1']);
+
+    const checked = run('check', '--proposal', JSON.stringify({ units: plan.units }), ...dirsArgs, ...GATES);
+    expect(checked.code).toBe(0);
+    const receiptA = fs.readFileSync(path.join(a, 'wave-receipt.json'));
+    expect(receiptA.equals(fs.readFileSync(path.join(b, 'wave-receipt.json')))).toBe(true);
+    expect(JSON.parse(receiptA.toString()).receipt_id).toBe(JSON.parse(checked.out).receipt_id);
+
+    // Repo b's issue 1 shares a number with the receipted o/a#1 and is still not held in dir b.
+    expect(guardExit(b, { '1': { status: 'in-flight', phase: 'handle', pareto: p(9, 1) }, '2': { status: 'ready', pareto: p(1, 10) } })).toBe(1);
+    expect(guardExit(a, { '1': { status: 'in-flight', phase: 'handle', pareto: p(8, 5) } })).toBe(0);
+    expect(guardExit(b, { '1': { status: 'ready', pareto: p(9, 1) }, '2': { status: 'in-flight', phase: 'handle', pareto: p(1, 10) } })).toBe(1);
+  });
+
+  test('a single --campaign-dir writes exactly one receipt', () => {
+    const dir = campaign(light);
+    const plan = JSON.parse(run('plan', '--campaign-dir', dir, '--parallel-max', '1').out);
+    const checked = run('check', '--proposal', JSON.stringify({ units: plan.units }), '--campaign-dir', dir, '--parallel-max', '1', ...GATES);
+    expect(checked.code).toBe(0);
+    expect(fs.readdirSync(dir).filter((f) => f === 'wave-receipt.json')).toEqual(['wave-receipt.json']);
   });
 });

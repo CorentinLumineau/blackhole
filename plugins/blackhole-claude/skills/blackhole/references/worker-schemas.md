@@ -66,6 +66,7 @@ When `status: blocked`, `failing_checks` lists failed items:
 - `ac_mapping` — acceptance criteria mapped to tasks; sibling mechanical checks `critical_files_exist` / `mitigation_concrete` — Critical Files Glob-miss and Execution Strategy vague-mitigation (Standard track only, mercure `x-plan` parity, issue #459); all three computed by `bun run --cwd <repo_root> "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/plan-quality-gate.ts --plan-file <path> --repo-root <repo_root>` (issue #716; `--repo-root` required as of issue #891), copied verbatim into `failing_checks`
 - `member_ac_mapping` — only on a plan carrying `## Member Criteria` (group plans, `plan-template.md`): at least two members, each with at least one `AC<k>:` bullet; added to the same CLI output
 - `ac_sweep_conflict` / `ac_sweep_scope` / `touch_paths_ssot_gap` — advisory-only plan-time heuristics (sweep/retain overlap, unscoped sweep AC, Touch-Paths SSOT gaps via `findTouchPathSsotGaps`) — `ADVISORY:` rows or Quick Track `## Touch-Paths Completeness Advisory`; never `failing_checks` (#575)
+- `plan_over_budget` — advisory-only: `plan-quality-gate.ts --budget` reports `plan_budget.over`, the `wave_scheduling.pr_sizing` budgets (`max_files`, `max_domains`, `max_criteria` as task count) the plan exceeds; an `ADVISORY:` row, never `failing_checks`
 - `clarification_limit` — at most 2 `[NEEDS CLARIFICATION]` markers
 - `base_commit` — `plan_base_commit` stamped in frontmatter
 - `design_pending_approval` — design track artifact produced at `plan_path`; blocked pending the
@@ -533,11 +534,30 @@ none of which carry one either.
 
 CLI: `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/design-aggregate.ts --input-file <path> [--repo-root <path>]`
 
+## Auditor (`auditor`)
+
+Returned by the audit route (`audit-route.md`); the run is read-only against the audited repo's source.
+
+| Field | Values | Required |
+|-------|--------|----------|
+| `status` | `complete` \| `blocked` \| `error` | yes |
+| `issue` | the audit issue number | yes |
+| `audited_repo` | `owner/name` from the issue, not `config.json` `repo` | when `complete` |
+| `dimension` | a dimension of the vendored audit contract | when `complete` |
+| `mode` | the audit mode from the issue title | when `complete` |
+| `report_path`, `findings_path` | repo-relative paths in the audited repo | when `complete` |
+| `pr` | `{number, url, draft}` with `draft` always `true`, or `null` | when `complete` |
+| `remediations` | `{finding_id, issue, dedup}`: `dedup` is `new` (issue filed) \| `open-issue` \| `prior-run` \| `ledger` (`issue` is `null`) | when `complete` |
+| `note` | string | when `blocked` or `error` |
+
+The `findings.json` shape is the vendored contract's (`scripts/lib/audit-findings.ts`), not a second
+schema here.
+
 ## Partial result (`status: partial`, `stop --now` leg B, issue #492)
 
 A worker's answer to the Flush Request (`orchestrator-handoff.md` § Flush request) — the response shape that
 section deliberately left undefined. `status: partial` is now a valid value on every role's
-status enum (`planner`, `implementer`, `reviewer`, `router`, `investigator`, `hunter`) via one
+status enum (`planner`, `implementer`, `reviewer`, `router`, `investigator`, `hunter`, `auditor`) via one
 shared `PARTIAL_STATUS` constant appended to each role's enum array
 (`scripts/lib/worker-json/constants.ts`) — composed onto each role's existing return shape,
 never a parallel schema (`V-DRY-01`, the issue's own framing: "a partial result is not a

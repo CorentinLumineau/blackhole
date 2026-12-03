@@ -158,6 +158,7 @@ describe('plugin-validate surface at repo root', () => {
   test('skills.sh agents carry YAML frontmatter (name + description)', () => {
     const files = fs.readdirSync(ROOT_AGENTS).filter((f) => f.endsWith('.md')).sort();
     expect(files).toEqual([
+      'auditor.md',
       'coordinator.md',
       'hunter.md',
       'implementer.md',

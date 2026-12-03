@@ -1,0 +1,77 @@
+import { extractSection } from './member-criteria.ts';
+import { extractBacktickPaths } from './plan-touch-path-ssot-pairs.ts';
+import type { PrSizing } from './pr-sizing.ts';
+
+// R6 of the spawn gate: an oversized unit is refused at the implement step and allowed at router or plan.
+// Before a plan exists a unit is judged on proxies (size-label LOC, stored `ac_count`), but only when it has
+// two or more members: labels are an estimate, so a lone issue is never refused on them. Once a plan exists
+// every unit, a singleton included, is judged on the measured plan figures (files, domains, tasks).
+// Unknown inputs never refuse: an unlabelled member adds 0 LOC and is named in the refusal detail.
+
+export type SizedMember = { issue: number; size?: string | null; ac_count?: number };
+export type PlanMeasure = { files: number; domains: number; tasks: number };
+export type SizedUnit = { key: string; step: string; members: SizedMember[]; plan?: PlanMeasure };
+export type SizeBudget = 'max_loc' | 'max_issues' | 'max_criteria' | 'max_domains' | 'max_files';
+export type OversizeRefusal = { unit: string; budget: SizeBudget; actual: number; limit: number; detail: string };
+
+const label = (size: string | null | undefined, sizing: PrSizing): keyof PrSizing['size_loc'] | null => {
+  const bare = (size ?? '').replace(/^size:/, '');
+  return Object.hasOwn(sizing.size_loc, bare) ? (bare as keyof PrSizing['size_loc']) : null;
+};
+
+/** Sum of `size_loc[label]` over the members; `unsized` lists members whose label is absent or unknown. */
+export function unitLoc(members: SizedMember[], sizing: PrSizing): { loc: number; unsized: number[] } {
+  let loc = 0;
+  const unsized: number[] = [];
+  for (const m of members) {
+    const l = label(m.size, sizing);
+    if (l === null) unsized.push(m.issue);
+    else loc += sizing.size_loc[l];
+  }
+  return { loc, unsized };
+}
+
+/** Measures from the plan's `## Touch-Paths` section text and its task count. Docs ride with the code, so `documentation/` is no domain. */
+export function measurePlan(touchPathsSection: string, taskCount: number): PlanMeasure {
+  const paths = extractBacktickPaths(touchPathsSection).map((p) => p.replace(/^\//, ''));
+  const domains = new Set(paths.map((p) => p.split('/')[0]).filter((d) => d !== 'documentation'));
+  return { files: paths.length, domains: domains.size, tasks: taskCount };
+}
+
+/** Checkbox or numbered items of the plan's `## Task Breakdown`; each carries at least one acceptance criterion. */
+export const countTasks = (planText: string): number => (extractSection(planText, 'Task Breakdown').match(/^(?:- \[[ xX]\]|\d+\.)\s/gm) ?? []).length;
+
+/** [] unless `unit.step === 'implement'`. */
+export function checkUnitSize(unit: SizedUnit, sizing: PrSizing): OversizeRefusal[] {
+  if (unit.step !== 'implement') return [];
+  const out: OversizeRefusal[] = [];
+  const { loc, unsized } = unitLoc(unit.members, sizing);
+  const gap = unsized.length ? ` (unsized: ${unsized.map((n) => `#${n}`).join(', ')})` : '';
+  const over = (budget: SizeBudget, actual: number, what: string) => {
+    const limit = sizing[budget];
+    if (actual > limit) {
+      out.push({
+        unit: unit.key,
+        budget,
+        actual,
+        limit,
+        detail: `${unit.key}: ${what} ${actual} exceeds ${budget} ${limit}${gap}; split the unit, re-size the labels, or raise wave_scheduling.pr_sizing.${budget}`,
+      });
+    }
+  };
+  over('max_issues', unit.members.length, 'members');
+  if (unit.members.length >= 2) {
+    over('max_loc', loc, 'summed size-label LOC');
+    over('max_criteria', unit.members.reduce((n, m) => n + (m.ac_count ?? 0), 0), 'summed acceptance criteria');
+  }
+  if (unit.plan) {
+    over('max_files', unit.plan.files, 'plan files');
+    over('max_domains', unit.plan.domains, 'plan domains');
+    over('max_criteria', unit.plan.tasks, 'plan tasks');
+  }
+  return out;
+}
+
+export function checkUnitsSize(units: SizedUnit[], sizing: PrSizing): OversizeRefusal[] {
+  return units.flatMap((u) => checkUnitSize(u, sizing));
+}

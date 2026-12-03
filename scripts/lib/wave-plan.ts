@@ -1,5 +1,7 @@
 import { createHash } from 'crypto';
 import { checkBatch, planWave, type WaveInput, type WavePlan } from './pareto-order.ts';
+import type { PrSizing } from './pr-sizing.ts';
+import { checkUnitsSize, type PlanMeasure, type SizedUnit } from './unit-size.ts';
 
 // The spawn gate (`wave-plan.ts check`, V-WAVE-01): a proposed batch is judged against the wave
 // `planWave` computes from the same inputs, and an accepted one yields the receipt.
@@ -8,6 +10,7 @@ import { checkBatch, planWave, type WaveInput, type WavePlan } from './pareto-or
 //   R3 the units are a Pareto prefix of the plan, short only for a declared skip with a closed reason
 //   R4 at most `slots` units, and no heavy step the resource gate defers or the test slots lack
 //   R5 each unit's chain is the one `ROUTE_CHAINS` gives its route
+//   R6 an oversized unit is refused at the implement step, allowed at router or plan (`checkUnitSize`); runs only when the caller passes `size`
 
 /** The closed set of reasons a unit may be left out of the Pareto order (R3). */
 export const SKIP_REASONS = ['clarify-pending', 'owner-instruction', 'peer-claim'] as const;
@@ -19,14 +22,17 @@ export type Proposal = {
   skips?: Array<{ id: string; reason: string }>;
 };
 /** One broken rule of `checkProposal`, naming the unit ids it concerns. */
-export type Violation = { rule: 'R1' | 'R2' | 'R3' | 'R4' | 'R5'; ids: string[]; message: string };
+export type Violation = { rule: 'R1' | 'R2' | 'R3' | 'R4' | 'R5' | 'R6'; ids: string[]; message: string };
 /** The verdict of `checkProposal`: `expected` is the plan the same inputs give. */
 export type Check = { ok: boolean; violations: Violation[]; expected: WavePlan };
 
 const list = (ids: string[]): string => ids.join(', ');
 
-/** Judges a proposed batch against `planWave` (R1-R5); `ok` is false when any rule is violated. */
-export function checkProposal(input: WaveInput, proposal: Proposal): Check {
+/** What R6 judges against: the budgets, and the measured plan figures of each unit id (absent while the unit has no plan). */
+export type SizeContext = { sizing: PrSizing; plans?: Record<string, PlanMeasure> };
+
+/** Judges a proposed batch against `planWave` (R1-R6); `ok` is false when any rule is violated. */
+export function checkProposal(input: WaveInput, proposal: Proposal, size?: SizeContext): Check {
   const skips = proposal.skips ?? [];
   const expected = planWave({ ...input, skip: skips.map((s) => s.id) });
   const violations: Violation[] = [];
@@ -77,6 +83,17 @@ export function checkProposal(input: WaveInput, proposal: Proposal): Check {
     if (!u.chain || u.chain.join() !== want.chain.join()) add('R5', [u.id], `${u.id} chain is ${u.chain ? u.chain.join(', ') : 'missing'}; its route gives ${want.chain.join(', ')}`);
     else if (u.step !== undefined && u.step !== want.step) add('R5', [u.id], `${u.id} step is ${u.step}; the next step is ${want.step}`);
   }
+
+  if (size) {
+    const units: SizedUnit[] = proposal.units.map((u) => {
+      const sep = u.id.lastIndexOf('#');
+      const repo = u.id.slice(0, sep);
+      const n = Number(u.id.slice(sep + 1));
+      const entry = input.campaigns.find((c) => c.repo === repo)?.issues[String(n)];
+      return { key: u.id, step: u.step ?? byId.get(u.id)?.step ?? '', members: [{ issue: n, size: entry?.size, ac_count: entry?.ac_count }], plan: size.plans?.[u.id] };
+    });
+    for (const r of checkUnitsSize(units, size.sizing)) add('R6', [r.unit], r.detail);
+  }
   return { ok: violations.length === 0, violations, expected };
 }
 
@@ -109,7 +126,12 @@ export function buildReceipt(input: WaveInput, proposal: Proposal, expected: Wav
   const held = (proposal.skips ?? []).map(({ id, reason }) => ({ id, reason }));
   const { campaigns, parallelMax, pace, usage, resource } = input;
   const inputs_digest = sha256(JSON.stringify(canonical({ campaigns, parallelMax, pace, usage, resource })));
-  const approved = { units: units.map((u) => u.id).sort(), actions: actions.map((a) => `${a.id}:${a.action}`).sort(), held: held.map((h) => `${h.id}:${h.reason}`).sort() };
   const slots = { slots: expected.slots, test_slots: expected.testSlots, light_only: expected.lightOnly };
-  return { receipt_id: sha256(`${inputs_digest}\n${JSON.stringify(approved)}`), inputs_digest, units, actions, held, slots, at };
+  return { receipt_id: receiptId({ inputs_digest, units, actions, held }), inputs_digest, units, actions, held, slots, at };
+}
+
+/** The one definition of `receipt_id`: a hash of the inputs digest and the approved set, each unit with its step and chain. The writer and every verifier call it, so they cannot drift. */
+export function receiptId({ inputs_digest, units, actions, held }: Pick<Receipt, 'inputs_digest' | 'units' | 'actions' | 'held'>): string {
+  const approved = { units: units.map((u) => `${u.id}:${u.step ?? ''}:${(u.chain ?? []).join('>')}`).sort(), actions: actions.map((a) => `${a.id}:${a.action}`).sort(), held: held.map((h) => `${h.id}:${h.reason}`).sort() };
+  return sha256(`${inputs_digest}\n${JSON.stringify(approved)}`);
 }

@@ -25,7 +25,8 @@ export type CampaignAgent =
   | 'implementer'
   | 'reviewer'
   | 'investigator'
-  | 'hunter';
+  | 'hunter'
+  | 'auditor';
 
 export type ResumeReason = 'orchestrator_turn_complete' | 'stale_barrier';
 
@@ -54,6 +55,7 @@ const CAMPAIGN_AGENTS = new Set<CampaignAgent>([
   'reviewer',
   'investigator',
   'hunter',
+  'auditor',
 ]);
 
 const WORKER_AGENTS = new Set<CampaignAgent>([
@@ -63,6 +65,7 @@ const WORKER_AGENTS = new Set<CampaignAgent>([
   'reviewer',
   'investigator',
   'hunter',
+  'auditor',
 ]);
 
 const AGENT_FROM_TYPE: Record<string, CampaignAgent> = {
@@ -73,6 +76,7 @@ const AGENT_FROM_TYPE: Record<string, CampaignAgent> = {
   reviewer: 'reviewer',
   investigator: 'investigator',
   hunter: 'hunter',
+  auditor: 'auditor',
   'blackhole:orchestrator': 'orchestrator',
   'blackhole:router': 'router',
   'blackhole:planner': 'planner',
@@ -80,10 +84,11 @@ const AGENT_FROM_TYPE: Record<string, CampaignAgent> = {
   'blackhole:reviewer': 'reviewer',
   'blackhole:investigator': 'investigator',
   'blackhole:hunter': 'hunter',
+  'blackhole:auditor': 'auditor',
 };
 
 const AGENT_PATTERN =
-  /\b(?:blackhole:)?(orchestrator|router|planner|implementer|reviewer|investigator|hunter)\b/i;
+  /\b(?:blackhole:)?(orchestrator|router|planner|implementer|reviewer|investigator|hunter|auditor)\b/i;
 
 const USER_GATE_PATTERN = /awaiting-user|awaiting-plan|awaiting-design/i;
 

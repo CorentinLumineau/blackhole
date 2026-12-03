@@ -53,6 +53,7 @@ this duty as a license to run the full suite locally.
 | `reviewer` | PR quality and plan-conformance audit | Spawned by the orchestrator's Review phase against an open PR |
 | `investigator` | Evidence-gathering for router re-route checkpoints | Handle spawns `investigator` for `research` when `route.needs_research`, or `investigate` when `route.needs_investigation` |
 | `hunter` | Read-only kaizen improvement scanner (ADR-006) | Spawned for one hunt wave of one kind (`quickwins`, `best-practices`, `coverage`, `refactor`, `bug`, `retrospective`, `parity`, `ux-coherence`, `docs`, `backlog`, `ci`, `deps`, `perf`) per spawn during a kaizen campaign |
+| `auditor` | Read-only dimension audit of a claimed `[audit]` issue; writes a report and `findings.json` into the audited repo and opens a DRAFT docs PR there (never merged) | Spawned by the orchestrator in place of plan/implement for an issue the audit-route predicate (`scripts/audit-route.ts route`) routes to `audit` (`audit-route.md`) |
 
 ## Cloud Agent plugins
 

@@ -71,10 +71,10 @@ describe('sizeReport', () => {
     for (const f of MANDATORY_READS) expect(report.reads[f]).toEqual({ bytes: 8, tokens: 2 });
   });
 
-  test('live tree: all eight agents and the five mandatory reads are measured', () => {
+  test('live tree: all nine agents and the five mandatory reads are measured', () => {
     const report = sizeReport(root);
     expect(Object.keys(report.agents).sort()).toEqual([
-      'coordinator', 'hunter', 'implementer', 'investigator', 'orchestrator', 'planner', 'reviewer', 'router',
+      'auditor', 'coordinator', 'hunter', 'implementer', 'investigator', 'orchestrator', 'planner', 'reviewer', 'router',
     ]);
     expect(Object.keys(report.reads).sort()).toEqual([...MANDATORY_READS].sort());
   });

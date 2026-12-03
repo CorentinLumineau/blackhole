@@ -10,6 +10,7 @@ import {
   ROUTE_STATUSES,
   INVESTIGATOR_STATUSES,
   HUNTER_STATUSES,
+  AUDITOR_STATUSES,
 } from '../lib/worker-json/constants.ts';
 
 // Issue #611 — inline-schema-drift.check.ts: advisory detector (V-BRIEF-02) for the exact
@@ -33,6 +34,7 @@ const ROLE_STATUS_MAP: Record<Role, readonly string[]> = {
   router: ROUTE_STATUSES,
   investigator: INVESTIGATOR_STATUSES,
   hunter: HUNTER_STATUSES,
+  auditor: AUDITOR_STATUSES,
 };
 
 const ROLE_NAMES = Object.keys(ROLE_STATUS_MAP) as Role[];

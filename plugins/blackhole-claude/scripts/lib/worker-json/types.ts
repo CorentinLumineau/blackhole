@@ -1,4 +1,4 @@
-export type Role = 'planner' | 'implementer' | 'reviewer' | 'router' | 'investigator' | 'hunter';
+export type Role = 'planner' | 'implementer' | 'reviewer' | 'router' | 'investigator' | 'hunter' | 'auditor';
 
 export type HookInput = {
   subagent_type?: string;

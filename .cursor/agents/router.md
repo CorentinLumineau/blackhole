@@ -35,6 +35,10 @@ fields), so it is stated once here rather than repeated at each classification s
 tie-break input only. When a human-authored label conflicts with the content-derived
 classification, resolve to the more cautious classification (ADR-004, verbatim).
 
+## Audit issues
+
+An issue carrying an audit label is routed by the deterministic predicate in `.cursor/skills/blackhole/references/audit-route.md` before you are spawned; never classify it into plan or implement work.
+
 ## Schema reference
 
 The `route{}` field names, enum values, and types are frozen at

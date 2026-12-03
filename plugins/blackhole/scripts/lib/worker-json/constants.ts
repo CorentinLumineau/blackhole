@@ -50,6 +50,10 @@ export const PLAN_MODES = ['skip', 'quick', 'full'] as const;
 export const TRIGGERS = ['initial', 'clarify-resolved', 'research-landed', 'investigation-landed', 'analysis-landed'] as const;
 export const INVESTIGATOR_STATUSES = ['complete', 'blocked', 'error', PARTIAL_STATUS] as const;
 export const HUNTER_STATUSES = ['complete', 'error', PARTIAL_STATUS] as const;
+export const AUDITOR_STATUSES = ['complete', 'blocked', 'error', PARTIAL_STATUS] as const;
+// Why a remediation row filed no new issue (`dedup`); `new` means an issue was filed. The three
+// reasons are `dedupFindings`' `DedupReason` (scripts/lib/audit-findings.ts).
+export const AUDITOR_DEDUP_VALUES = ['new', 'open-issue', 'prior-run', 'ledger'] as const;
 
 // Issue #492 — `partial_result` field shapes (`worker-schemas.md` § Partial result). A local,
 // deliberately separate list from `scripts/lib/build/facts.ts`'s `PHASE_NAMES` — that module is
@@ -79,16 +83,18 @@ export const ROLE_FROM_TYPE: Record<string, Role> = {
   router: 'router',
   investigator: 'investigator',
   hunter: 'hunter',
+  auditor: 'auditor',
   'blackhole:planner': 'planner',
   'blackhole:implementer': 'implementer',
   'blackhole:reviewer': 'reviewer',
   'blackhole:router': 'router',
   'blackhole:investigator': 'investigator',
   'blackhole:hunter': 'hunter',
+  'blackhole:auditor': 'auditor',
 };
 
 export const ROLE_PATTERN =
-  /\b(?:blackhole:)?(planner|implementer|reviewer|router|investigator|hunter)\b/i;
+  /\b(?:blackhole:)?(planner|implementer|reviewer|router|investigator|hunter|auditor)\b/i;
 
 // Terminal ledger outcomes recording how a finding was answered; each needs a one-line `reason`.
 export const OUTCOME_STATUSES = ['wrong', 'intentional', 'not-worth'] as const;
