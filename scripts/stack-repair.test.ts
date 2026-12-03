@@ -19,6 +19,7 @@ import {
   planRestack,
   recordParentTip,
   recordStackEdge,
+  nativeRetargetGuard,
   retargetAndVerify,
   squashMergeWarning,
   verifyChildFileCount,
@@ -1034,6 +1035,62 @@ describe('repair derives the merge base from the merged parent PR head', () => {
       }
     } finally {
       afterEachScene();
+    }
+  });
+});
+
+describe('G1: a native stack member is never retargeted', () => {
+  const campaignDir = (stackApi: string | null): string => {
+    const dir = makeTempDir('stack-repair-g1-');
+    if (stackApi !== null) fs.writeFileSync(`${dir}/run-context.json`, JSON.stringify({ stack_api: { status: stackApi, reason: null } }));
+    return dir;
+  };
+  const stacksRow = (member: number) => [{ number: 7, open: true, base: { ref: 'main' }, pull_requests: [{ number: member, state: 'open', head: { ref: 'f', sha: 's' } }] }];
+  const run = (stackApi: string | null, reply: (method: string, endpoint: string) => { status?: number; stdout?: unknown; stderr?: string }) => {
+    const calls: string[] = [];
+    const spy = spyOn(ghCli, 'runGhApi').mockImplementation((method: string, endpoint: string) => {
+      calls.push(`${method} ${endpoint.split('?')[0]}`);
+      const r = reply(method, endpoint);
+      return { status: r.status ?? 0, stdout: JSON.stringify(r.stdout ?? {}), stderr: r.stderr ?? '', error: null } as never;
+    });
+    const errors: string[] = [];
+    const err = console.error;
+    console.error = (m: string) => void errors.push(m);
+    try {
+      return { ok: retargetAndVerify(child(), 'main', 'owner/repo', 'github', nativeRetargetGuard(campaignDir(stackApi))), calls, errors };
+    } finally {
+      console.error = err;
+      spy.mockRestore();
+    }
+  };
+  const patchOk = (method: string, endpoint: string) => ({
+    stdout: endpoint.includes('/stacks') ? stacksRow(2403) : method === 'PATCH' ? { number: 2403 } : { number: 2403, state: 'open', head: { ref: 'x', sha: 'a' }, base: { ref: 'main' } },
+  });
+
+  test('a member of an open stack is refused with no PATCH call', () => {
+    const r = run('available', patchOk);
+    expect(r.ok).toBe(false);
+    expect(r.calls).toEqual(['GET repos/owner/repo/stacks']);
+    expect(r.errors.join('\n')).toContain('native stack #7');
+  });
+
+  test('a PR outside every stack is retargeted as before', () => {
+    const r = run('available', (method, endpoint) => (endpoint.includes('/stacks') ? { stdout: stacksRow(999) } : patchOk(method, endpoint)));
+    expect(r.ok).toBe(true);
+    expect(r.calls).toContain('PATCH repos/owner/repo/pulls/2403');
+  });
+
+  test('a failed stack read refuses the retarget instead of assuming no stack', () => {
+    const r = run('available', (_m, endpoint) => (endpoint.includes('/stacks') ? { status: 1, stderr: 'HTTP 403' } : patchOk('PATCH', endpoint)));
+    expect(r.ok).toBe(false);
+    expect(r.calls.some((c) => c.startsWith('PATCH'))).toBe(false);
+  });
+
+  test('stack_api unknown, unavailable or unrecorded reads no stacks and behaves exactly as before', () => {
+    for (const recorded of ['unknown', 'unavailable', null]) {
+      const r = run(recorded, patchOk);
+      expect(r.calls.some((c) => c.includes('/stacks'))).toBe(false);
+      expect(r.calls[0]).toBe('PATCH repos/owner/repo/pulls/2403');
     }
   });
 });

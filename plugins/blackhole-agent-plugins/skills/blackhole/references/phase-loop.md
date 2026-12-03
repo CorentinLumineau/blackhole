@@ -130,6 +130,7 @@ never merges into a branch it cannot name. A stacked merge is opted into by pass
 deliberately has no `queue.json`/`config.json` home, so it cannot be set once and forgotten.
 **Runs for `merge_mode: leave-open` too**, as part of that mode's merge-readiness dry run (same
 D5 narrowing as Step 0.5 above).
+Then run `bun run scripts/native-stack.ts guard --action merge --pr <n> --repo-slug <owner/repo> --repo-root <abs>`: on exit `1` (a member that is not the bottom of its native stack) **STOP** this issue's merge for the turn and report the reason verbatim; exit `3` is a could-not-decide STOP, never a pass. A native member is merged only as the bottom and never retargeted.
 
 1. `gh pr view <n> --json headRefOid` equals local HEAD
 2. CI-wait (on `ci_wait: pr-events`, wait for the PR's CI event instead, per
