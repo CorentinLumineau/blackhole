@@ -52,6 +52,7 @@
 | investigations/issue-1246-git-trace.md | GIT_TRACE* assignments that are quoted, quote their name or use += were not read as write targets; root cause, fix and residual risks | research | current | on file change |
 | investigations/issue-1246-guard-contract.md | Write-guard contract for GIT_TRACE* writes (issue #1246): what blocks, what warns, and the named residuals review may not block on | analysis | current | on file change |
 | investigations/issue-1252-substitutions.md | A backslash-newline between a substitution opener and its parenthesis hid the body from the write-target guard; root cause, fix and residual risks | research | current | on file change |
+| investigations/lifecycle-task-and-debt.md | Verification of F-01004/F-01006: dead CLOSED filter and undocumented lifecycle_debt semantics | analysis | current | on file change |
 | investigations/refactor-references-relocate-worker-schemas-md-s-orchestrator-side-sections-112.md | Investigation for issue #726: the ADR-007 accept-with-expiry amendment does not supersede it (worker-schemas.md's ADR_WATCH_ITEMS revisit trigger is tripped) and orchestrator-runtime.md lacks budget headroom, so the ~112 LOC of orchestrator-side sections should move out of worker-schemas.md, by default to a new `flush-request.md`, with the 43-LOC orchestrator-validation piece's placement left to the planner | analysis | current | on file change |
 | investigations/research-cross-plugin-hook-denial-visibility.md | Claude Code hooks docs confirm no cross-hook denial signal exists (PermissionDenied is auto-mode-classifier-only); issue #919's clean-pattern_id/confident-attribution ACs are not reliably deliverable as written — a Stop-time transcript heuristic is the only buildable path, with real false-positive/negative risk | research | current | on file change |
 | investigations/research-discovery-the-enforcing-pretooluse-guard-is-the-installed-plugin-copy-which-lack.md | Research for issue #800: Claude Code's installed plugin cache is version-keyed, not content-addressed, so a `templates/hooks/**` change reaches installed copies only after a version bump and reinstall (or the documented `rm -rf ~/.claude/plugins/cache` fallback); `--plugin-dir` is the only cache-bypassing dev path | research | current | on file change |
@@ -191,6 +192,7 @@
 | plans/plan-launch-gate-config-coverage.md | Plan for issue 1277: launch summary shows every config block before the first spawn - run Pacing row (usage_budget absent vs disabled, thresholds, pace gate, reading source and age), Autonomy, Resource policy and Wave scheduling rows, an Other config catch-all listing unclaimed keys by name, and a V-CONFIG-03 launch-summary leg; two PRs | plan | current | on file change |
 | plans/plan-ledger-12-deferred-findings-point-at-closed-issues-with-no-reconciliation-v-defe.md | Fixes the missing archive-snapshot step in scripts/triage-deferred-findings.ts (blackhole-state.md § Write protocol) discovered while re-measuring issue #958's stale 12-finding premise against the live 39-finding V-DEFER-01 backlog | plan | current | on triage-deferred-findings.ts change |
 | plans/plan-ledger-status-enum-guard.md | Plan: refuse out-of-enum findings-ledger status in state-write-guard, with legacy-status migration | plan | archived | on issue-close #1734 |
+| plans/plan-lifecycle-task-simplify.md | Remove dead CLOSED filter in findOpenDocLifecycleTask, cover its branches, document lifecycle_debt counting semantics | plan | archived | on issue-close #1851 |
 | plans/plan-linear-pace-floor.md | Linear pace floor over all 168 h of the week with configurable catchup.weekly_target_pct (default 80); removes catchup.pct_per_weekday and day_end_hour with a clear error; amends ADR-054 | plan | current | on file change |
 | plans/plan-make-the-lifecycle-summary-key-optional-and-fall-back-to-the-doc-h1-in-the-root.md | Make the lifecycle summary key optional and fall back to the doc H1 in the root INDEX generator, so mercure-authored docs get a non-empty INDEX cell and no false V-DOC-GOV-02 | plan | current | on file change |
 | plans/plan-mandatory-stacking.md | Make stacking the only overlap strategy: compute overlap against every open PR in the repo (GitHub and Gitea) from the files each PR changes, re-check at PR open, on each push and at every turn start, restack by merge only, recover stacked children after any parent merge (squash, merge commit, rebase, or closed unmerged) with a merge that uses the recorded parent tip as merge base, and fail any campaign PR that overlaps an open PR without being stacked on it | plan | current | on file change |
@@ -279,6 +281,7 @@
 | reviews/review-catchup-mode-m2-usage-reading.md | Readiness review of catchup-mode M2 (usage provider chain, bun run usage, pace-floor, #1272 cache-reader extraction): LGTM with three LOW notes | review | current | on file change |
 | reviews/review-catchup-mode-m3-catchup-mode-launch-gate.md | Readiness review of catchup-mode M3 (usage-budget --floor, catchup config block, catchup mode and playbook, full-config launch gate with Pacing row): no CRITICAL or HIGH, two MEDIUM and three LOW notes | review | current | on file change |
 | reviews/review-catchup-mode-m4-lane-claim.md | x-review of catchup-mode M4 (lane claim, 1a80fca1...1ce5fb39): 0 CRITICAL, 0 HIGH, 1 MEDIUM, 2 LOW; focused tests green | review | current | on file change |
+| reviews/review-chore-campaign-status-drop-dead-closed-filter-document-lifecycle-debt.md | Review artifact for issue #1851 (LGTM) | review | current | on file change |
 | reviews/review-chore-content-gates-budget-orchestrator-runtime-dispatch-delegation-md-split-off.md | Review artifact for issue #705 (LGTM) | review | current | on file change |
 | reviews/review-chore-land-the-16-stranded-decision-log-md-rows-sitting-uncommitted-in-the-main.md | Review artifact for issue #749 (LGTM) | review | current | on file change |
 | reviews/review-chore-mercure-resync-v-code-snapshot-and-watermark-to-9-18-0.md | Review artifact for issue #1702 (LGTM) | review | current | on file change |
@@ -287,6 +290,7 @@
 | reviews/review-ci-run-blackhole-ci-on-the-mac-mini-pool-runner.md | Review artifact for issue #1814 (LGTM) | review | current | on file change |
 | reviews/review-ci-setup-bun-pins-1-3-14-but-the-self-hosted-runner-has-1-4-2-every-self-hosted.md | Review artifact for issue #986 (LGTM) | review | current | on file change |
 | reviews/review-ci-verify-run-verify-matrix-on-ubuntu-macos-and-windows-1756.md | Review artifact for issue #1756 (LGTM) | review | current | on file change |
+| reviews/review-ci-verify-widen-the-windows-portable-subset-now-that-1755-has-merged.md | Review artifact for issue #1805 (LGTM) | review | current | on file change |
 | reviews/review-discovery-10-non-review-docs-have-no-summary-frontmatter-empty-cells-in-the-gene.md | Review artifact for issue #1003 (LGTM) | review | current | on file change |
 | reviews/review-discovery-3-audit-docs-lack-last-updated-lifecycle-frontmatter-v-doc-gov-02.md | Review artifact for issue #1008 (LGTM) | review | current | on file change |
 | reviews/review-discovery-bash-pretooluse-guards-miss-every-path-qualified-invocation-usr-bin-gi.md | Review artifact for issue #774 (LGTM) | review | current | on file change |
@@ -320,6 +324,7 @@
 | reviews/review-docs-lifecycle-mercure-adr-frontmatter-classified-ambiguous-by-blackhole.md | Review artifact for issue #1398 (LGTM) | review | current | on file change |
 | reviews/review-docs-lifecycle-summary-key-required-by-blackhole-absent-from-mercure-blackhole-s.md | Review artifact for issue #1403 (LGTM) | review | current | on file change |
 | reviews/review-docs-review-core-per-dispatch-mode-reviewer-prompt-requirements-verification-mod.md | Review artifact for issue #709 (LGTM) | review | current | on file change |
+| reviews/review-docs-run-context-document-hostadapter-hosts-grokbot-and-generic.md | Review artifact for issue #1772 (LGTM) | review | current | on file change |
 | reviews/review-docs-tests-strip-issue-finding-id-citations-from-hooks-validate-file-test-commen.md | Review artifact for issue #736 (LGTM) | review | current | on file change |
 | reviews/review-feat-audit-vendored-mercure-audit-contract-findings-adapter-and-conformance-chec.md | Review artifact for issue #1859 (LGTM) | review | current | on file change |
 | reviews/review-feat-campaign-clean-up-worktree-and-local-remote-branch-after-a-campaign-pr-merg.md | Review artifact for issue #1769 (LGTM) | review | current | on file change |
@@ -347,6 +352,7 @@
 | reviews/review-feat-run-context-warn-when-the-installed-mercure-is-newer-than-the-reviewed-one.md | Review artifact for issue #1406 (LGTM) | review | current | on file change |
 | reviews/review-feat-scripts-apply-owner-approval-re-labels-a-pr-after-its-head-with-the-owner-c.md | Review artifact for issue #1760 (LGTM) | review | current | on file change |
 | reviews/review-feat-scripts-carry-staged-artifacts-ts-script-the-mechanical-two-thirds-of-imple.md | Review artifact for issue #715 (LGTM) | review | current | on file change |
+| reviews/review-feat-scripts-cross-session-worker-slot-lock-file-account-host-scoped-caps.md | Review artifact for issue #1762 (LGTM) | review | current | on file change |
 | reviews/review-feat-scripts-decision-log-append-ts-bumps-last-updated-silent-log-doc-health-sig.md | Review artifact for issue #717 (LGTM) | review | current | on file change |
 | reviews/review-feat-scripts-pr-readiness-json.md | Review artifact for issue #1758 (LGTM) | review | current | on file change |
 | reviews/review-feat-stack-feature-detect-github-native-stacked-prs-api-in-run-context-1626.md | Review artifact for issue #1626 (LGTM) | review | current | on file change |
@@ -355,6 +361,7 @@
 | reviews/review-fix-campaign-record-preserve-unknown-row-fields-in-decision-writers-1747.md | Review artifact for issue #1747 (LGTM) | review | current | on file change |
 | reviews/review-fix-config-registration-parent-key-coverage-for-nested-config-blocks-router-conf.md | Review artifact for issue #707 (LGTM, 1 deferred WARN) | review | current | on file change |
 | reviews/review-fix-doctor-detect-inherited-git-dir-git-work-tree-git-index-file.md | Review artifact for issue #1777 (LGTM) | review | current | on file change |
+| reviews/review-fix-forge-adapter-pass-allow-escape-sequences-for-gh-api-job-log-reads.md | Review artifact for issue #1823 (LGTM) | review | current | on file change |
 | reviews/review-fix-forge-sync-reconcile-linked-prs-and-record-pr-facts.md | Review artifact for issue #1786 (LGTM) | review | current | on file change |
 | reviews/review-fix-hooks-admit-cwd-s-own-worktree-and-opt-in-scratchpad-dir-in-outside-worktree.md | Review artifact for issue #729 (LGTM) | review | current | on file change |
 | reviews/review-fix-hooks-extend-assigned-worktree-write-containment-to-bash-file-write-commands.md | Review artifact for issue #804 (LGTM) | review | current | on file change |
@@ -371,6 +378,7 @@
 | reviews/review-fix-review-v-test-09-unmeasurable-for-hooks-reporting-accuracy.md | Review artifact for issue #787 (LGTM) | review | current | on file change |
 | reviews/review-fix-scaffold-phase-0-journeys-md-companion-scaffold-creates-an-unindexed-doc-v-d.md | Review artifact for issue #728 (LGTM, 2 deferred WARN) | review | current | on file change |
 | reviews/review-fix-status-dashboard-pending-count-draws-an-explicit-zero-state-1680.md | Review artifact for issue #1680 (LGTM) | review | current | on file change |
+| reviews/review-fix-test-fixtures-make-the-worktree-add-failure-fixture-independent-of-enclosing.md | Review artifact for issue #1812 (LGTM) | review | current | on file change |
 | reviews/review-marketplace-json-path-fix.md | Review of the marketplace.json path fix | review | final | on release |
 | reviews/review-merge-gate-civerdict-reads-a-superseded-cancelled-run-as-failing-although-a-late.md | Review artifact for issue #1381 (LGTM) | review | current | on file change |
 | reviews/review-merge-gate-unconfigured-civerdict-still-reads-detect-passed-everything-else-skip.md | Review artifact for issue #1380 (LGTM) | review | current | on file change |

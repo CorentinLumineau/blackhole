@@ -1389,6 +1389,34 @@ describe('doc_lifecycle in campaign-status', () => {
     }
   });
 
+  test('ledger fallback ignores resolved/archived findings, foreign summaries and deferred targets already done', async () => {
+    const title = 'docs-lifecycle: archive 1 deprecated docs past the deprecation window';
+    const cases: Array<{ findings: Array<Record<string, unknown>>; issues?: Record<string, unknown> }> = [
+      { findings: [{ id: 'F-1', status: 'resolved', deferred_to_issue: 71, summary: title }] },
+      { findings: [{ id: 'F-2', status: 'archived', deferred_to_issue: 72, summary: title }] },
+      { findings: [{ id: 'F-3', status: 'deferred', deferred_to_issue: 73, summary: 'unrelated cleanup task' }] },
+      {
+        findings: [{ id: 'F-4', status: 'deferred', deferred_to_issue: 74, summary: title }],
+        issues: { '74': { status: 'merged', phase: 'done', title: 'unrelated title' } },
+      },
+    ];
+    for (const c of cases) {
+      const repo = makeLifecycleRepo({
+        config: { docs_governance: { enabled: true } },
+        withDocs: true,
+        withStaleDoc: true,
+        findings: c.findings,
+        issues: c.issues,
+      });
+      try {
+        const { report } = await collectStatusReport(repo.campaignDir, true, '2026-11-17T12:00:00.000Z');
+        expect(report.run.doc_lifecycle).toEqual({ archivable: 1, skipped: 0, task: null });
+      } finally {
+        fs.rmSync(repo.rootDir, { recursive: true, force: true });
+      }
+    }
+  });
+
   test('captures errors into doc_lifecycle_error when reading documentation/ fails', async () => {
     const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'doc-lifecycle-err-'));
     const campaignDir = path.join(rootDir, '.blackhole');

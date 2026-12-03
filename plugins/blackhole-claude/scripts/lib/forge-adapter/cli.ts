@@ -44,8 +44,19 @@ export function runGhApiJson<T>(endpoint: string, options?: { repo?: string }): 
   return runGhJson<T>(['api', endpoint], options);
 }
 
+/**
+ * Raw text from `gh api`. Newer `gh` refuses a response holding terminal escape sequences (Actions
+ * job logs carry ANSI) unless `--allow-escape-sequences` is passed; an older `gh` rejects that
+ * flag as unknown, so a refusal naming it retries once without.
+ */
 export function runGhApiText(endpoint: string, options?: { repo?: string }): string {
-  return runGhText(['api', endpoint], options);
+  const flag = '--allow-escape-sequences';
+  const result = runGh(['api', flag, endpoint], options);
+  if (result.status === 0) return result.stdout;
+  if (/unknown flag/i.test(result.stderr) && result.stderr.includes(flag)) {
+    return runGhText(['api', endpoint], options);
+  }
+  throw new Error(result.stderr.trim() || result.stdout.trim() || `gh api ${endpoint} failed`);
 }
 
 export type GhApiMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
