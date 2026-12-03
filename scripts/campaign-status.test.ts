@@ -773,6 +773,9 @@ describe('parseStatusArgs', () => {
       const run = (...args: string[]) =>
         childProcess.spawnSync('bun', ['run', path.join(root, 'scripts/campaign-status.ts'), ...args, '--campaign-dir', dir], { encoding: 'utf-8' });
       const command = 'bun run scripts/campaign-status.ts --db-batch .blackhole/.tmp/status-batch --versions .blackhole/.tmp/status-versions';
+      const missing = run('--record-refresh', path.join(dir, 'absent.json'));
+      expect(missing.status).toBe(2);
+      expect(fs.existsSync(path.join(dir, 'status-refresh.json'))).toBe(false);
       const never = run('--stale-check');
       expect(never.status).toBe(1);
       expect(never.stdout).toContain(command);
@@ -784,6 +787,11 @@ describe('parseStatusArgs', () => {
       const fresh = run('--stale-check');
       expect(fresh.status).toBe(0);
       expect(fresh.stdout).toBe('');
+      const newer = new Date(Date.now() + 10000);
+      fs.utimesSync(path.join(dir, 'queue.json'), newer, newer);
+      const stale = run('--stale-check');
+      expect(stale.status).toBe(1);
+      expect(stale.stdout).toContain('queue.json');
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

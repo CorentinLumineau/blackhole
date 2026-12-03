@@ -12,6 +12,7 @@ export const REFRESH_RECORD = 'status-refresh.json';
 export const REFRESH_COMMAND =
   'bun run scripts/campaign-status.ts --db-batch .blackhole/.tmp/status-batch --versions .blackhole/.tmp/status-versions';
 
+/** `checkStale`'s verdict: whether the page is stale, the reason line it prints, and the state files newer than the record. */
 export type StaleCheck = { stale: boolean; reason: string; newer: string[] };
 
 /** The recorded refresh time in epoch ms, or null when never recorded or the record is unreadable. */
@@ -32,7 +33,7 @@ export function checkStale(campaignDir: string): StaleCheck {
   if (last === null) return { stale: true, reason: 'status page never refreshed (no readable status-refresh.json)', newer: [] };
   const newer = STATE_FILES.filter((name) => {
     const file = path.join(campaignDir, name);
-    return fs.existsSync(file) && fs.statSync(file).mtimeMs > last;
+    return fs.existsSync(file) && Math.floor(fs.statSync(file).mtimeMs) > last;
   });
   if (!newer.length) return { stale: false, reason: 'status page is current', newer };
   const details = newer.map((name) => `${name} ${fs.statSync(path.join(campaignDir, name)).mtime.toISOString()}`).join(', ');
