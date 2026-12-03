@@ -127,7 +127,7 @@ The lifecycle `status` of a doc under `documentation/` is one of `current`, `dep
 `archived` (SSOT: `LIFECYCLE_STATUSES` in `scripts/lib/doc-status-vocabulary.ts`). Two scoped
 exemptions: ADR files keep their own enum (§ ADR Status Enum) and `status: template` marks an
 unfilled companion-file template. An optional `outcome:` frontmatter key holds one token for how
-a doc ended, such as `implemented`; INDEX rows and `V-DOCHEALTH-04` ignore it.
+a doc ended: `implemented` (closed as completed) or `not-planned` (closed as not planned); INDEX rows and `V-DOCHEALTH-04` ignore it.
 
 Aliases are collapsed to the enum at creation (`STATUS_ALIASES` in the same module): `draft`
 becomes `current`; `final`, `actioned`, `done` and `decided` become `current` plus
@@ -139,7 +139,7 @@ advisory.
 | alias collapse | carry step, on every verbatim `new_file` it promotes (outside `documentation/decisions/ADR-*`) |
 | `current` to `deprecated` | the implementing diff, per the supersede-on-overwrite rule above |
 | plan closure (`current` to `archived`, `outcome: implemented`, file left in place) | carry step, in the PR that closes the plan's issue |
-| plan closure for plans carried earlier | a lifecycle sweep, tracked in its own issue |
+| stale `current` plan whose issue the forge confirms closed (`archived` plus `outcome`, file left in place, INDEX Status cell updated) | `scripts/doc-lifecycle-sweep.ts --apply` |
 | `deprecated` to `archived` | curate (see Archival terminus above) |
 
 ## ADR Status Enum
@@ -214,6 +214,9 @@ A sixth field, `lifecycle_debt`, counts docs the offline report-mode sweep
 (`scripts/doc-lifecycle-sweep.ts`) flags: a non-enum `status`, a plan or design still `current`
 or `draft` whose issue is `merged`/`closed` in `queue.json`, or an `archived` plan whose issue is
 still open. Advisory and visibility only; it is additive and never changes `doc_debt` or `detail`.
+
+The same script with `--apply` rewrites only the report's `stale_current` docs whose single issue the
+forge confirms closed; it honours the report's `apply_limit` and never moves or deletes a file.
 
 ### Always-On Channel (issue #499)
 
