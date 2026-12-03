@@ -15,7 +15,7 @@ const usage = (): never => {
 };
 
 const flags = parseFlags(process.argv.slice(2));
-if (unknownFlagKeys(flags, ['input', 'config']).length > 0) usage();
+if (unknownFlagKeys(flags, ['input', 'config']).length > 0 || flags.config === true) usage();
 let inputPath: string;
 try {
   inputPath = requireFlag(flags, 'input');
@@ -25,6 +25,9 @@ try {
 
 try {
   const input = readJsonFile(inputPath!, 'epic input') as { epic: number; children: EpicChild[]; mode?: PrSizingMode };
+  if (input.mode !== undefined && input.mode !== 'issue' && input.mode !== 'milestone') {
+    throw new Error("mode must be 'issue' or 'milestone'");
+  }
   const mode =
     typeof flags.config === 'string'
       ? resolveEffectiveMode(readPrSizing(readJsonFile(flags.config, 'config') as Record<string, unknown>)).effective
