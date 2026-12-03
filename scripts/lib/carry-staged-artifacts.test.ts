@@ -727,6 +727,54 @@ describe('carryManifest — root documentation/INDEX.md append_row retirement (i
   });
 });
 
+describe('carryManifest — root INDEX regeneration uses the repo\'s resolved archive rule', () => {
+  const docFm = (summary: string): string =>
+    `---\ntype: reference\nsummary: ${JSON.stringify(summary)}\nstatus: current\nreview_trigger: "on release"\ncreated: 2026-01-01\nlast_updated: 2026-01-01\n---\n\n# Doc\n`;
+
+  test('a consumer doc-contract.json with a custom archive segment excludes that segment and indexes the bundled default one', () => {
+    withTempDir('carry-custom-archive-rule', (repoRoot) => {
+      const write = (rel: string, content: string): void => {
+        const abs = path.join(repoRoot, rel);
+        fs.mkdirSync(path.dirname(abs), { recursive: true });
+        fs.writeFileSync(abs, content);
+      };
+      write(
+        'documentation/schema/doc-contract.json',
+        JSON.stringify({ schema_version: 1, archive: { segment: '_old', legacy_prefixes: [] } }),
+      );
+      write('documentation/_old/stale.md', docFm('stale'));
+      write('documentation/_archive/kept.md', docFm('kept'));
+      write('documentation/INDEX.md', '# Documentation Index\n\n| path | summary | type | status | review_trigger |\n|------|---------|------|--------|----------------|\n');
+      const stagedRel = '.blackhole/staged/1/fresh.md';
+      write(stagedRel, docFm('fresh'));
+
+      const manifest: Manifest = {
+        issue: 1,
+        updated_at: 'x',
+        entries: [
+          {
+            route: 'plan',
+            sub_mode: null,
+            produced_by: 'planner',
+            declared_at: '2026-08-06T17:40:00.000Z',
+            staged_path: stagedRel,
+            target_path: 'documentation/reference/fresh.md',
+            target_kind: 'new_file',
+          },
+        ],
+      };
+
+      const outcome = carryManifest(manifest, repoRoot, { today: '2026-08-12' });
+
+      expect(outcome.carriedPaths).toContain('documentation/INDEX.md');
+      const paths = parseIndexTableRows(fs.readFileSync(path.join(repoRoot, 'documentation', 'INDEX.md'), 'utf-8')).map((r) => r.path);
+      expect(paths).toContain('_archive/kept.md');
+      expect(paths).toContain('reference/fresh.md');
+      expect(paths).not.toContain('_old/stale.md');
+    });
+  });
+});
+
 describe('carryManifest — root INDEX regeneration respects a foreign header (issue #1388)', () => {
   const carryOneNote = (repoRoot: string, indexContent: string | null) => {
     const stagedRel = '.blackhole/staged/1388/analysis-issue-1388.md';
