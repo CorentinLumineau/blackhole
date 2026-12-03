@@ -348,6 +348,7 @@
 | reviews/review-feat-scripts-decision-log-append-ts-bumps-last-updated-silent-log-doc-health-sig.md | Review artifact for issue #717 (LGTM) | review | current | on file change |
 | reviews/review-feat-scripts-pr-readiness-json.md | Review artifact for issue #1758 (LGTM) | review | current | on file change |
 | reviews/review-feat-stack-feature-detect-github-native-stacked-prs-api-in-run-context-1626.md | Review artifact for issue #1626 (LGTM) | review | current | on file change |
+| reviews/review-feat-stack-native-stacked-prs-slice-1b-snapshot-nativestack-and-guards-g1-g3.md | Review artifact for issue #1802 (LGTM) | review | current | on file change |
 | reviews/review-feat-usage-usage-probe-from-oauth-and-claude-config-dir-cache-path.md | Review artifact for issue #1738 (LGTM) | review | current | on file change |
 | reviews/review-fix-agy-usage-ignore-inherited-ssh-vars-when-desktop-keyring-session-is-active.md | Review artifact for issue #1797 (LGTM) | review | current | on file change |
 | reviews/review-fix-campaign-record-preserve-unknown-row-fields-in-decision-writers-1747.md | Review artifact for issue #1747 (LGTM) | review | current | on file change |
