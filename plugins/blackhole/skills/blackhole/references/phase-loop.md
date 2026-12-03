@@ -144,7 +144,7 @@ D5 narrowing as Step 0.5 above).
    barrier** idiom already documented in `orchestrator-runtime.md` (§ Background
    worker barrier) to resume steps 3-5 once the CI-green signal lands,
    instead of ending the turn and chat-polling. Poll interval/cap are
-   specified in `merge-gate.md` § 0 (this section owns only the mechanics
+   specified in `merge-gate.md` § 0, including the watch-command floor and bulk-scan rule in `merge-gate.md` § CI-wait poller contract (this section owns only the mechanics
    below, not the contract numbers).
    1. **`cancelled` conclusion with no real error**: if `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/pr-readiness.ts --json <n>`
       (or `get_failing_step_logs`/`gh run view --log-failed`) shows a run

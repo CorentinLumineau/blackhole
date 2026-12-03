@@ -33,7 +33,8 @@ poll/retry/rerun mechanics themselves are `phase-loop.md` § Merge protocol step
   --checks <file> --runs <runs file>` (the head's `actions/runs`; a newer same-workflow run replaces an older failing or cancelled one), which reads `merge_ready.required_checks`
   (`--required <name>` overrides). Nothing executed, or a required check missing or skipped, is
   `pending`; with no list any skipped gating check is `pending`, naming `merge_ready.required_checks`.
-- **Interval**: poll `bun run scripts/pr-readiness.ts --json <n>` every 60s while the background CI-wait is outstanding; a `gate_run` of `"absent"` (the `gate-absent` reason) is not pending: the gate workflow never ran on that head.
+- **Interval**: poll `bun run scripts/pr-readiness.ts --json <n>` every 120s while the background CI-wait is outstanding (cadence floor: **Cadence** below); a `gate_run` of `"absent"` (the `gate-absent` reason) is not pending: the gate workflow never ran on that head.
+- **Cadence (canonical)**: Never run `gh run watch` without `--interval >= 120`; prefer one status read per turn or a background poll of at least 120 s; analyses over many runs or jobs go through a workflow or a cached export, never N REST calls.
 - **Cap**: 20 minutes of total CI-wait per PR before the 2-retry/reclassify
   path in `phase-loop.md` step 2 takes over: above the `V-PARETO-01` foreground
   10 min threshold (a background wait), well under the 40-45 min waits flagged as excessive.
