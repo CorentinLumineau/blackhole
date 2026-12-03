@@ -86,14 +86,7 @@ bun scripts/forge-scope.ts list-args   # prints --milestone / --label flags
 `readScope(config)` returns `{ milestone?, labels? }`. Empty `scope_labels: []` is
 treated as unset. When both scope fields are unset, behavior matches an unscoped campaign.
 
-`readScope` also returns `auditLabels` (`audit_scope_labels`, default `["audit"]`): an open issue carrying one of
-them is ingested whatever `scope_milestone` / `scope_labels` say, with `kind: "audit"` on its entry, and the
-same audit x repo pair (`auditKey(title)`, the title minus its `(run …)` suffix) is ingested once, the
-lowest-numbered open issue winning (`openAuditIssue`, which any creator of audit issues must call first).
-The claim protocol is untouched: lane, `agent:*` and peer holds apply to an audit entry like any other.
-`list-args` flags filter the forge list, so a caller feeding the sync from `gh issue list` must list
-unfiltered (as `scripts/forge-sync.ts` does) to see audit issues.
-Audit-labelled issues are in scope for backlog hygiene too (it shares `issueMatchesScope`), so its close review and category labelling also consider them; its close gates still require evidence.
+`readScope` also returns `auditLabels` (`audit_scope_labels`, default `["audit"]`). Issues with those labels ingest outside milestone/scope filters as `kind: "audit"`; `auditKey(title)` dedupes to one open issue per repo (`openAuditIssue`). Lane, `agent:*`, and peer holds apply unchanged. List issues unfiltered (as `scripts/forge-sync.ts` does) — `list-args` would hide them. Backlog hygiene shares `issueMatchesScope`; close gates still require evidence.
 
 If `gh issue list` fails because the milestone title does not exist, **fail sync** with a
 user-visible error — do not silently ingest zero issues.
@@ -164,18 +157,9 @@ For each issue in `queue.json`:
 | Milestone changed | Update `milestone` (title, or `null` if unassigned) from forge |
 | Still open, in queue | Refresh `depends_on` from body (step 6) |
 
-**Linked PR facts.** The `pr` rows apply to every non-done entry on an open issue, `in-flight` included; a merged
-PR whose body closes the issue by keyword is the forge's close lagging, so the forge OPEN state wins and the row does
-not fire. A `pr` outside the `prList` window is read through `readPrLanding`; a null read records `pr_facts.state:
-unknown`, never clean. Entries carry `pr_facts` (CI not cached) and `ac_count`; the park happens once, on the transition.
+**Linked PR facts.** The `pr` rows apply to every non-done open entry, `in-flight` included; keyword-close lag leaves the forge OPEN state winning. Off-window PRs use `readPrLanding`; null → `pr_facts.state: unknown`, never clean. Entries carry `pr_facts` (CI not cached) and `ac_count`; park once on transition.
 
-**`milestone`/`labels` sync** (ADR-005): every reconcile pass refreshes `queue.json`'s
-`milestone`/`labels` fields from the same `gh issue list --json number,title,labels,milestone`
-fetch already used at ingest (§4) — no second API call. These fields feed
-`merge-gate.md` § 1 Condition 3's gated-batch scope matching; they are otherwise unused by
-existing scheduling logic (Steps 2-4 below match scope via `scripts/forge-scope.ts` against
-**live forge state** at ingest time, not these cached queue fields — the cache exists
-specifically so `mergeEligible()` can scope-match without a live `gh` call mid-merge-loop).
+**`milestone`/`labels` sync** (ADR-005): reconcile refreshes `milestone`/`labels` from the same §4 `gh issue list` fetch — no second API call. They feed `merge-gate.md` § 1 Condition 3; ingest (steps 2–4) still matches live forge via `scripts/forge-scope.ts`. The cache lets `mergeEligible()` scope-match without a mid-loop `gh` call.
 
 When the orchestrator **mutated** `depends_on` this turn (handle inference, split, epic
 child deps), run **§6.5 write-back before step 6** so the queue remains authoritative until
@@ -206,12 +190,7 @@ Cache the boolean at `queue.json`'s **root** level (`queue-dag.md` Field rules):
 "pipeline_detection": { "actionman_workclaude": true, "checked_at": "2026-08-14T12:00:00.000Z" }
 ```
 
-A repo-wide `ai-review:` label existing (not necessarily applied to this specific PR) is the
-detection proxy — a label set is created once ActionMan/workclaude posts its first verdict on
-any PR, so this stays a single cheap per-turn call rather than a per-PR scan. Per-PR verdict
-checks (`merge-gate.md` §6 `pipelineVerdict()`) read this cached flag rather than re-deriving
-detection per PR — when `false`, the C1 pipeline-verdict check is skipped entirely (two-criteria
-run: C2 + C3 only).
+Any repo-wide `ai-review:` label is the proxy (set once ActionMan/workclaude posts a verdict) — one cheap turn call, not a per-PR scan. `merge-gate.md` §6 `pipelineVerdict()` reads the cache; when `false`, skip C1 (C2 + C3 only).
 
 ### 6. Parse dependencies from issue body
 
