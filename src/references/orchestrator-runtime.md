@@ -68,7 +68,7 @@ step 8), so a long turn keeps its claims live.
    | `BACK-OFF` (< 30% left) | At most one worker; no bulk scans or forge sweeps; waits use the longest poll interval |
    | `STOP` (< 10% left) | Spawn nothing, let in-flight workers finish, pause until `wake_at` |
 
-   `STOP` is a pause like the usage verdicts: never `failed` or `blocked`, no ledger row, no retry bump.
+   `STOP` is a pause like the usage verdicts: the "Never on a usage stop:" list below applies to it.
    Every usage verdict is a pause, the same as `STOP-NEW`.
    Never on a usage stop:
    - mark a queue entry `failed` or `blocked`, or write a ledger row for the stop

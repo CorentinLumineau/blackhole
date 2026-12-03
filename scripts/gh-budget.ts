@@ -1,5 +1,5 @@
-import { spawnSync } from 'child_process';
 import { parseFlags } from './lib/argv-flags.ts';
+import { runGh } from './lib/forge-adapter/cli.ts';
 import { DEFAULT_GH_BUDGET, evaluateGhBudget, parseRateLimit } from './lib/gh-budget.ts';
 
 // Usage: bun run scripts/gh-budget.ts [--rate '<gh api rate_limit JSON>'] [--back-off-pct <0-100>] [--stop-pct <0-100>] [--now <epoch s>]
@@ -23,7 +23,7 @@ if (backOffPct === null || stopPct === null || stopPct > backOffPct || !Number.i
 let raw: string | null = typeof flags.rate === 'string' ? flags.rate : null;
 let readError: string | undefined;
 if (raw === null) {
-  const r = spawnSync('gh', ['api', 'rate_limit'], { encoding: 'utf-8' });
+  const r = runGh(['api', 'rate_limit']);
   if (r.status === 0 && r.stdout.trim()) raw = r.stdout;
   else readError = `gh api rate_limit failed (${r.error?.message ?? `exit ${r.status}`})`;
 }
