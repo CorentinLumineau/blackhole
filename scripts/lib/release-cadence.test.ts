@@ -14,6 +14,8 @@ import {
   evaluateCadenceGate,
   filterPrsSince,
   headHasSkipRelease,
+  isEuropeParisSunday,
+  shouldSkipCadenceForParisSunday,
   orphanReleaseTag,
   releasePrepareSubject,
   parseGhPullPages,
@@ -127,6 +129,27 @@ describe('evaluateCadenceGate threshold and force only (2026-12-03)', () => {
     expect(
       evaluateCadenceGate({ skipReleaseOnHead: false, mergedPrCount: 1, threshold: 10, force: true }),
     ).toBe('cut');
+  });
+});
+
+describe('isEuropeParisSunday', () => {
+  test('Saturday 22:17 UTC in CEST is Sunday in Paris', () => {
+    expect(isEuropeParisSunday(new Date('2026-06-06T22:17:00Z'))).toBe(true);
+    expect(shouldSkipCadenceForParisSunday(new Date('2026-06-06T22:17:00Z'), false)).toBe(true);
+    expect(shouldSkipCadenceForParisSunday(new Date('2026-06-06T22:17:00Z'), true)).toBe(false);
+  });
+
+  test('Saturday 22:17 UTC in CET is still Saturday in Paris', () => {
+    expect(isEuropeParisSunday(new Date('2026-12-05T22:17:00Z'))).toBe(false);
+    expect(shouldSkipCadenceForParisSunday(new Date('2026-12-05T22:17:00Z'), false)).toBe(false);
+  });
+
+  test('Sunday UTC morning is Sunday in Paris', () => {
+    expect(isEuropeParisSunday(new Date('2026-12-06T00:17:00Z'))).toBe(true);
+  });
+
+  test('Monday UTC is not Sunday in Paris', () => {
+    expect(isEuropeParisSunday(new Date('2026-12-07T00:17:00Z'))).toBe(false);
   });
 });
 

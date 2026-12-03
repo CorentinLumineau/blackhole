@@ -101,6 +101,20 @@ export function cadenceEnvAllowsCut(env: NodeJS.ProcessEnv): boolean {
   return env.RELEASE_CADENCE_ENABLED !== 'false';
 }
 
+/** GitHub Actions cron is UTC. Saturday 22:17 UTC is Sunday 00:17 in Europe/Paris under CEST. */
+export function isEuropeParisSunday(now: Date): boolean {
+  const weekday = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Europe/Paris',
+    weekday: 'long',
+  }).format(now);
+  return weekday === 'Sunday';
+}
+
+/** Automatic cuts skip Paris Sunday; `--force` is the maintainer emergency button. */
+export function shouldSkipCadenceForParisSunday(now: Date, force: boolean): boolean {
+  return !force && isEuropeParisSunday(now);
+}
+
 /** The subject of the cadence prepare commit for `tag`; `orphanReleaseTag` is its inverse. */
 export function releasePrepareSubject(tag: string): string {
   return `chore(release): prepare ${tag} [skip release]`;

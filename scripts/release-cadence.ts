@@ -34,6 +34,7 @@ import {
   redactSecret,
   selectBatch,
   shouldRecheckAfterLock,
+  shouldSkipCadenceForParisSunday,
   parseGhPullPages,
   validateAiNotes,
   type AiNotesAttempt,
@@ -93,6 +94,7 @@ export type ReleaseCadenceDeps = {
   pushRelease: (tag: string) => void;
   tryAiNotes: (tag: string, prs: MergedPr[]) => { notes: string | null; attempt: AiNotesAttempt };
   configureGitIdentity: () => void;
+  now?: () => Date;
 };
 
 function usage(): never {
@@ -401,6 +403,7 @@ export function createDefaultReleaseCadenceDeps(repoRoot = root): ReleaseCadence
         execSync('git config user.email "github-actions[bot]@users.noreply.github.com"', { cwd: repoRoot });
       }
     },
+    now: () => new Date(),
   };
 }
 
@@ -421,6 +424,8 @@ export async function dryRunStatus(args: CliArgs, deps: ReleaseCadenceDeps): Pro
     threshold: CADENCE_THRESHOLD,
     force: args.force,
   });
+  const now = deps.now?.() ?? new Date();
+  const parisSunday = shouldSkipCadenceForParisSunday(now, args.force);
   const batch = selectBatch(anchor.prs, CADENCE_THRESHOLD);
   const classified = batch.length > 0 ? classifyBatch(batch, anchor.baseVersion) : null;
   const proposedVersion = anchor.earlyCutVersion
@@ -428,7 +433,7 @@ export async function dryRunStatus(args: CliArgs, deps: ReleaseCadenceDeps): Pro
     : (classified?.nextVersion ?? null);
   const status = {
     ...anchor,
-    wouldCut: decision === 'cut',
+    wouldCut: decision === 'cut' && !parisSunday,
     proposedTag: proposedVersion ? `v${proposedVersion}` : null,
     proposedBump: anchor.earlyCutVersion && proposedVersion === anchor.earlyCutVersion ? 'early' : (classified?.bump ?? null),
     threshold: CADENCE_THRESHOLD,
@@ -443,6 +448,7 @@ export async function dryRunStatus(args: CliArgs, deps: ReleaseCadenceDeps): Pro
     deps.log(`  Threshold: ${CADENCE_THRESHOLD}`);
     deps.log(`  Would cut release: ${status.wouldCut ? 'yes' : 'no'}`);
     if (skipReleaseOnHead) deps.log('  HEAD commit contains [skip release]');
+    if (parisSunday) deps.log('  Europe/Paris is Sunday — automatic cut skipped (no Sunday work).');
     if (status.proposedTag) {
       deps.log(`  Proposed tag: ${status.proposedTag} (${status.proposedBump})`);
     }
@@ -597,6 +603,12 @@ export async function cutRelease(args: CliArgs, deps: ReleaseCadenceDeps): Promi
     tagAndPush(orphan, deps);
     deps.log('');
     deps.log(`✓ Release ${orphan} cut — existing release.yml will publish the GitHub Release`);
+    return;
+  }
+
+  const now = deps.now?.() ?? new Date();
+  if (shouldSkipCadenceForParisSunday(now, args.force)) {
+    deps.log('Europe/Paris is Sunday — skipping cadence cut (no Sunday work).');
     return;
   }
 

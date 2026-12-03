@@ -14,7 +14,10 @@ name: Release Cadence
 
 on:
   schedule:
-    # Every 2 hours Mon-Sat, at :17 to stay off the top-of-hour cron rush. Sunday idle.
+    # Every 2 hours Mon-Sat UTC, at :17 to stay off the top-of-hour cron rush.
+    # GitHub cron is UTC: the last Saturday slot (22:17 UTC) is Sunday 00:17 in
+    # Europe/Paris under CEST. The cut script no-ops when Europe/Paris is Sunday
+    # unless --force, so there is no Sunday work in Paris.
     - cron: "17 */2 * * 1-6"
   workflow_dispatch:
     inputs:

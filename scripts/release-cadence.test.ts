@@ -69,6 +69,8 @@ type MockBits = {
   pkgVersion?: string;
   commitVerified?: (sha: string) => boolean;
   commits?: PendingCommit[];
+  now?: () => Date;
+  logs?: string[];
 };
 
 function mockDeps(bits: MockBits = {}): ReleaseCadenceDeps & { bits: Required<Pick<MockBits, never>> & MockBits } {
@@ -79,6 +81,7 @@ function mockDeps(bits: MockBits = {}): ReleaseCadenceDeps & { bits: Required<Pi
   const tagged = bits.tagged ?? [];
   const pushed = bits.pushed ?? [];
   const builtVersions = bits.builtVersions ?? [];
+  const logs = bits.logs ?? [];
   const deps: ReleaseCadenceDeps = {
     env: bits.env ?? { CI: 'true', RELEASE_CADENCE_ENABLED: 'true' },
     git: (cmd) => {
@@ -88,7 +91,9 @@ function mockDeps(bits: MockBits = {}): ReleaseCadenceDeps & { bits: Required<Pi
       return '';
     },
     exec: () => '',
-    log: () => undefined,
+    log: (msg) => {
+      logs.push(msg);
+    },
     error: () => undefined,
     listMergedPrs: () => bits.prs ?? nPrs(CADENCE_THRESHOLD),
     pendingCommits: () => bits.commits ?? [],
@@ -117,8 +122,9 @@ function mockDeps(bits: MockBits = {}): ReleaseCadenceDeps & { bits: Required<Pi
     },
     tryAiNotes: () => ({ notes: null, attempt: { status: 'fallback', reason: 'no-token' } }),
     configureGitIdentity: () => undefined,
+    now: bits.now ?? (() => new Date('2026-12-03T18:00:00Z')),
   };
-  return Object.assign(deps, { bits: { notes, localTags, remoteTags, gitCalls, tagged, pushed, builtVersions } });
+  return Object.assign(deps, { bits: { notes, localTags, remoteTags, gitCalls, tagged, pushed, builtVersions, logs } });
 }
 
 function logCommits(...records: { subject: string; paths: string[] }[]): PendingCommit[] {
@@ -168,6 +174,15 @@ describe('cutRelease does not early-cut (2026-12-03)', () => {
     expect(deps.bits.tagged).toEqual([]);
     expect(deps.bits.pushed).toEqual([]);
     expect(deps.bits.builtVersions).toEqual([]);
+  });
+
+  test('the first cutRelease decision no-ops a bumped package.json; recheck is never reached', async () => {
+    const deps = mockDeps(bumped);
+    await cutRelease(cutArgs, deps);
+    expect(deps.bits.tagged).toEqual([]);
+    const joined = (deps.bits.logs ?? []).join('\n');
+    expect(joined).toMatch(/below threshold/);
+    expect(joined).not.toMatch(/Post-lock re-check/);
   });
 
   test('package.json equal to the tag stays a no-op', async () => {
@@ -692,6 +707,7 @@ describe('release-cadence.yml interval trigger (2026-12-03)', () => {
     expect(yaml).toContain('cron: "17 */2 * * 1-6"');
     expect(yaml).toContain('workflow_dispatch:');
     expect(yaml).toContain('force:');
+    expect(yaml).toContain('Europe/Paris');
   });
 
   test('cut job only runs on main when the kill switch is not false', () => {
@@ -749,6 +765,83 @@ describe('release policy docs (1324)', () => {
     expect(runbook).toContain('17 */2 * * 1-6');
     expect(runbook).toMatch(/only .*threshold.* or `force` may cut/i);
     expect(runbook).not.toMatch(/The \*\*immediate class\*\* is also live/);
+    expect(runbook).toMatch(/Europe\/Paris/);
+  });
+});
+
+describe('live-gate docs do not still claim early/immediate/workflow_run (2026-12-03 HOLD)', () => {
+  const yamlQuotedSummary = (content: string): string => {
+    const block = /^---\n([\s\S]*?)\n---/.exec(content);
+    if (!block) throw new Error('missing frontmatter');
+    const line = /^summary:\s+"(.*)"$/m.exec(block[1]!);
+    if (!line) throw new Error('missing summary');
+    return line[1]!;
+  };
+
+  test('protocol copies have no present-tense immediate release cut', () => {
+    const copies = [
+      'src/references/blackhole-protocol.md',
+      'rules/blackhole-protocol.mdc',
+      'skills/blackhole/references/blackhole-protocol.md',
+      'references/blackhole-protocol.md',
+      '.cursor/rules/blackhole-protocol.mdc',
+      '.cursor/skills/blackhole/references/blackhole-protocol.md',
+      '.claude/rules/blackhole-protocol.md',
+      '.claude/skills/blackhole/references/blackhole-protocol.md',
+    ];
+    for (const rel of copies) {
+      const text = fs.readFileSync(path.join(REPO, rel), 'utf-8');
+      expect(text.includes('immediate release cut')).toBe(false);
+    }
+  });
+
+  test('ADR-060 and ADR-063 YAML summaries do not describe early/immediate/workflow_run as the live gate', () => {
+    const adr060 = yamlQuotedSummary(
+      fs.readFileSync(path.join(REPO, 'documentation/decisions/ADR-060-cadence-primary-release-policy.md'), 'utf-8'),
+    );
+    const adr063 = yamlQuotedSummary(
+      fs.readFileSync(path.join(REPO, 'documentation/decisions/ADR-063-zero-token-automatic-release-pipeline.md'), 'utf-8'),
+    );
+    expect(adr060).not.toMatch(/cuts early below the threshold/);
+    expect(adr060).not.toMatch(/early cut/);
+    expect(adr063).not.toMatch(/a workflow_run on the repo's main-CI/);
+    expect(adr063).not.toMatch(/optional immediate class/);
+    expect(adr063).toMatch(/no workflow_run trigger/);
+    expect(adr063).toMatch(/no early or immediate live cut/);
+  });
+});
+
+describe('Paris Sunday skip (2026-12-03)', () => {
+  // 2026-06-06 is Saturday. 22:17 UTC = Sunday 00:17 Europe/Paris (CEST).
+  const parisSunday = () => new Date('2026-06-06T22:17:00Z');
+  // 2026-12-05 is Saturday. 22:17 UTC = Saturday 23:17 Europe/Paris (CET).
+  const parisSaturday = () => new Date('2026-12-05T22:17:00Z');
+
+  test('cutRelease no-ops a full batch when Europe/Paris is Sunday', async () => {
+    const deps = mockDeps({ now: parisSunday });
+    await cutRelease(cutArgs, deps);
+    expect(deps.bits.tagged).toEqual([]);
+    expect((deps.bits.logs ?? []).join('\n')).toMatch(/Europe\/Paris is Sunday/);
+  });
+
+  test('--force still cuts on a Paris Sunday', async () => {
+    const deps = mockDeps({ now: parisSunday, prs: nPrs(1) });
+    await cutRelease({ ...cutArgs, force: true }, deps);
+    expect(deps.bits.tagged).toEqual(['v0.31.0']);
+  });
+
+  test('a Saturday-in-Paris slot still cuts a full batch', async () => {
+    const deps = mockDeps({ now: parisSaturday });
+    await cutRelease(cutArgs, deps);
+    expect(deps.bits.tagged).toHaveLength(1);
+  });
+
+  test('dry-run wouldCut is false on a Paris Sunday even at threshold', async () => {
+    const status = await dryRunStatus(
+      { ...cutArgs, cut: false, json: true },
+      mockDeps({ now: parisSunday }),
+    );
+    expect(status.wouldCut).toBe(false);
   });
 });
 

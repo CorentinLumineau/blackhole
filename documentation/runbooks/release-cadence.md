@@ -86,9 +86,11 @@ only as `CLAUDE_CODE_OAUTH_TOKEN` in that step's environment. The script then:
 
 ## Algorithm
 
-On each run (when enabled): the 2-hourly cron (`17 */2 * * 1-6`, Monday–Saturday) or a forced
-dispatch. Interval only — never per merge (owner ruling 2026-12-03). The cut script still
-evaluates Verify freshness itself:
+On each run (when enabled): the 2-hourly cron (`17 */2 * * 1-6`, Monday–Saturday **UTC**) or a
+forced dispatch. Interval only — never per merge (owner ruling 2026-12-03). GitHub Actions cron
+is UTC: Saturday 22:17 UTC is Sunday 00:17 in Europe/Paris under CEST. The cut script no-ops
+when the Europe/Paris weekday is Sunday unless `--force` (no Sunday work in Paris). The cut
+script still evaluates Verify freshness itself:
 
 1. Skip if `github.sha` is no longer `origin/main` (queued run went stale).
 2. Skip unless the newest completed, non-cancelled, non-skipped Verify run on `main` is green and an
