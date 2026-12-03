@@ -12,6 +12,7 @@ import {
   validateWorker,
   type Role,
 } from './validate-worker-json';
+import { receiptId } from './lib/wave-plan.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const fixturesDir = path.join(root, 'fixtures/worker-json');
@@ -1718,5 +1719,72 @@ describe('implementer dispatch re-verification guard', () => {
     ]);
     expect(result.exitCode).toBe(0);
     expect(result.stderr).not.toContain('V-AUTO-03');
+  });
+});
+
+describe('validate-worker-json --receipt (V-WAVE-02)', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vwj-receipt-'));
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ repo: 'acme' }));
+  });
+  afterEach(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const writeReceipt = (units: Array<{ id: string; step: string; chain: string[] }>, edit?: (r: Record<string, unknown>) => void) => {
+    const body = { inputs_digest: 'digest', units, actions: [], held: [] };
+    const receipt: Record<string, unknown> = { ...body, receipt_id: receiptId(body), slots: { slots: 4, test_slots: 1, light_only: false }, at: '2026-12-04T00:00:00.000Z' };
+    edit?.(receipt);
+    const file = path.join(dir, 'wave-receipt.json');
+    fs.writeFileSync(file, JSON.stringify(receipt));
+    return file;
+  };
+  const REVIEW_77 = { id: 'acme#77', step: 'review', chain: ['review'] };
+  const IMPLEMENT_77 = { id: 'acme#77', step: 'implement', chain: ['plan', 'implement', 'review'] };
+  const payload = JSON.stringify(readFixture('implementer-blocked.json'));
+  const cli = (receipt: string, ...extra: string[]) =>
+    runValidateWorkerCli(['--role', 'implementer', '--json', payload, '--receipt', receipt, ...extra]);
+
+  test('a return the receipt holds under another role is refused with a V-WAVE-02 line', async () => {
+    const result = await cli(writeReceipt([REVIEW_77]), '--issue', '77');
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain('V-WAVE-02');
+    expect(result.stderr).toContain('#77');
+  });
+
+  test('a return the receipt holds for its role passes', async () => {
+    const result = await cli(writeReceipt([IMPLEMENT_77]), '--issue', '77');
+    expect(result.exitCode).toBe(0);
+  });
+
+  test('--receipt without --issue is a usage fault', async () => {
+    const result = await cli(writeReceipt([IMPLEMENT_77]));
+    expect(result.exitCode).toBe(2);
+    expect(result.stderr).toContain('--receipt requires --issue');
+  });
+
+  test('an edited receipt refuses every return', async () => {
+    const edited = writeReceipt([REVIEW_77], (r) => {
+      r.units = [...(r.units as unknown[]), IMPLEMENT_77];
+    });
+    const result = await cli(edited, '--issue', '77');
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain('receipt_id does not match');
+  });
+
+  test('a live dispatch stamp for the role passes after the receipt moved on', async () => {
+    fs.writeFileSync(
+      path.join(dir, 'queue.json'),
+      JSON.stringify({ issues: { '77': { status: 'in-flight', phase: 'implement', dispatch: { receipt_id: 'earlier', role: 'implementer', step: 'implement', at: 'then' } } } }),
+    );
+    const result = await cli(writeReceipt([REVIEW_77]), '--issue', '77', '--campaign-dir', dir);
+    expect(result.exitCode).toBe(0);
+  });
+
+  test('without --receipt the check does not run', async () => {
+    const result = await runValidateWorkerCli(['--role', 'implementer', '--json', payload]);
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr).not.toContain('V-WAVE-02');
   });
 });

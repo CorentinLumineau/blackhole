@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from './fs.ts';
 import { installStateFile, resolveArchiveRetention, validateStateWrite } from './state-write-guard.ts';
+import { receiptId } from './wave-plan.ts';
 
 const root = path.resolve(import.meta.dirname, '..', '..');
 const scriptPath = path.join(root, 'scripts/lib/state-write-guard.ts');
@@ -575,8 +576,11 @@ describe('validateStateWrite — queue entry status and phase', () => {
     const dir = makeTempDir('state-guard-enum');
     try {
       const tmpPath = path.join(dir, 'queue.json.tmp');
+      const livePath = path.join(dir, 'queue.json');
+      // The live file holds the same entries, so no in-flight transition needs a receipt here.
+      fs.writeFileSync(livePath, JSON.stringify({ [entityKey]: issues }));
       fs.writeFileSync(tmpPath, JSON.stringify({ [entityKey]: issues }));
-      return validateStateWrite({ tmpPath, livePath: null, entityKey });
+      return validateStateWrite({ tmpPath, livePath, entityKey });
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -859,5 +863,107 @@ describe('validateStateWrite ledger status enum', () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('validateStateWrite — wave receipt binding (V-WAVE-02)', () => {
+  type Unit = { id: string; step: string; chain: string[] };
+  const IMPLEMENT: Unit = { id: 'acme#42', step: 'implement', chain: ['plan', 'implement', 'review'] };
+  const REVIEW_77: Unit = { id: 'acme#77', step: 'review', chain: ['review'] };
+
+  const receiptOf = (units: Unit[]) => {
+    const body = { inputs_digest: 'digest', units, actions: [], held: [] };
+    return { ...body, receipt_id: receiptId(body), slots: { slots: 4, test_slots: 1, light_only: false }, at: '2026-12-04T00:00:00.000Z' };
+  };
+
+  type Setup = { live: Record<string, unknown>; candidate: Record<string, unknown>; receipt?: ReturnType<typeof receiptOf> };
+  const withQueue = <T,>({ live, candidate, receipt }: Setup, fn: (paths: { tmpPath: string; livePath: string }) => T): T => {
+    const dir = makeTempDir('state-guard-receipt');
+    try {
+      const livePath = path.join(dir, 'queue.json');
+      const tmpPath = `${livePath}.tmp`;
+      fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ repo: 'acme' }));
+      fs.writeFileSync(livePath, JSON.stringify({ issues: live }));
+      fs.writeFileSync(tmpPath, JSON.stringify({ issues: candidate }));
+      if (receipt) fs.writeFileSync(path.join(dir, 'wave-receipt.json'), JSON.stringify(receipt));
+      const out = fn({ tmpPath, livePath });
+      // An async body keeps its fixture until it settles.
+      if (out instanceof Promise) return out.finally(() => fs.rmSync(dir, { recursive: true, force: true })) as T;
+      fs.rmSync(dir, { recursive: true, force: true });
+      return out;
+    } catch (error) {
+      fs.rmSync(dir, { recursive: true, force: true });
+      throw error;
+    }
+  };
+  const verdict = (setup: Setup) => withQueue(setup, ({ tmpPath, livePath }) => validateStateWrite({ tmpPath, livePath, entityKey: 'issues' }));
+  const reasonOf = (setup: Setup): string => {
+    const result = verdict(setup);
+    return result.ok ? '' : result.reason;
+  };
+
+  const ready = { '42': { status: 'ready', phase: 'implement' } };
+  const flying = { '42': { status: 'in-flight', phase: 'implement' } };
+  const stamp = (receipt_id: string) => ({ receipt_id, role: 'implementer', step: 'implement', at: '2026-12-04T00:00:01.000Z' });
+
+  test('turning in-flight with no receipt file is refused naming the remedy, and the CLI exits 1', async () => {
+    const setup: Setup = { live: ready, candidate: flying };
+    expect(verdict(setup).ok).toBe(false);
+    expect(reasonOf(setup)).toContain('wave-plan.ts check');
+    const exitCode = await withQueue(setup, async ({ tmpPath, livePath }) => (await runStateWriteGuardCli(['--tmp', tmpPath, '--live', livePath, '--entity-key', 'issues'])).exitCode);
+    expect(exitCode).toBe(1);
+  });
+
+  test('turning in-flight is accepted when the receipt holds the unit, and refused when it holds another', () => {
+    expect(verdict({ live: ready, candidate: flying, receipt: receiptOf([IMPLEMENT]) })).toEqual({ ok: true });
+    expect(reasonOf({ live: ready, candidate: flying, receipt: receiptOf([REVIEW_77]) })).toContain('holds no unit acme#42');
+  });
+
+  test('a stamp the receipt does not hold, or with another receipt_id, is refused; a matching one passes', () => {
+    const receipt = receiptOf([REVIEW_77]);
+    const gained = (r: typeof receipt, id: string): Setup => ({ live: flying, candidate: { '42': { ...flying['42'], dispatch: stamp(id) } }, receipt: r });
+    expect(reasonOf(gained(receipt, receipt.receipt_id))).toContain('role implementer step implement');
+    const matching = receiptOf([IMPLEMENT]);
+    expect(verdict(gained(matching, matching.receipt_id))).toEqual({ ok: true });
+    expect(reasonOf(gained(matching, 'someone-else'))).toContain('is not the receipt');
+  });
+
+  test('a stamp for a role the unit step does not allow is refused', () => {
+    const receipt = receiptOf([IMPLEMENT]);
+    const candidate = { '42': { ...flying['42'], dispatch: { ...stamp(receipt.receipt_id), role: 'reviewer' } } };
+    expect(reasonOf({ live: flying, candidate, receipt })).toContain('role reviewer');
+  });
+
+  test('a phase change while in-flight needs the receipt or a live stamp', () => {
+    const toReview = { '42': { status: 'in-flight', phase: 'review' } };
+    expect(reasonOf({ live: flying, candidate: toReview, receipt: receiptOf([REVIEW_77]) })).toContain('changes phase implement to review');
+    expect(reasonOf({ live: flying, candidate: toReview })).toContain('wave-plan.ts check');
+    const stamped = { '42': { ...flying['42'], dispatch: stamp('earlier-wave') } };
+    expect(verdict({ live: stamped, candidate: { '42': { ...stamped['42'], phase: 'review' } } })).toEqual({ ok: true });
+    expect(verdict({ live: flying, candidate: toReview, receipt: receiptOf([IMPLEMENT]) })).toEqual({ ok: true });
+  });
+
+  test('an edited receipt (approved set changed, id kept) is refused', () => {
+    const receipt = receiptOf([REVIEW_77]);
+    const edited = { ...receipt, units: [...receipt.units, IMPLEMENT] };
+    expect(reasonOf({ live: ready, candidate: flying, receipt: edited })).toContain('receipt_id does not match');
+  });
+
+  test('a live in-flight entry that is unchanged passes with no receipt', () => {
+    expect(verdict({ live: flying, candidate: flying })).toEqual({ ok: true });
+  });
+
+  test('a legacy status remapped to in-flight is not a bound transition', () => {
+    expect(verdict({ live: { '42': { status: 'in-review', phase: 'review' } }, candidate: { '42': { status: 'in-flight', phase: 'review' } } })).toEqual({ ok: true });
+  });
+
+  test('clearing a stamp and leaving in-flight are never bound', () => {
+    const stamped = { '42': { ...flying['42'], dispatch: stamp('earlier-wave') } };
+    expect(verdict({ live: stamped, candidate: { '42': { status: 'merged', phase: 'done' } } })).toEqual({ ok: true });
+    expect(verdict({ live: stamped, candidate: flying })).toEqual({ ok: true });
+  });
+
+  test('a write with no bound transition needs no receipt', () => {
+    expect(verdict({ live: ready, candidate: { '42': { ...ready['42'], notes: 'edited' }, '43': { status: 'ready', phase: 'handle' } } })).toEqual({ ok: true });
   });
 });

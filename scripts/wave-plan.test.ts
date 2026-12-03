@@ -198,3 +198,41 @@ describe('pace-log --receipt', () => {
     expect(JSON.parse(r.stdout.toString())).toMatchObject({ planned: 1, receipt: { receipt_id: 'r1', units: ['o/a#1'], light_only: true, held: ['o/a#2: owner'] } });
   });
 });
+
+describe('wave-plan check multi-repo receipt', () => {
+  const GUARD = path.join(import.meta.dir, 'lib', 'state-write-guard.ts');
+  const guardExit = (dir: string, candidate: unknown) => {
+    const tmp = path.join(dir, 'queue.json.tmp');
+    fs.writeFileSync(tmp, JSON.stringify({ issues: candidate }));
+    return Bun.spawnSync(['bun', GUARD, '--tmp', tmp, '--live', path.join(dir, 'queue.json'), '--entity-key', 'issues'], { stderr: 'pipe', stdout: 'pipe' }).exitCode;
+  };
+
+  test('one check writes the same receipt into both dirs, and each dir binds only its own repo units', () => {
+    const queueA = { issues: { '1': { status: 'ready', pareto: p(8, 5) } } };
+    const queueB = { issues: { '1': { status: 'ready', pareto: p(9, 1) }, '2': { status: 'ready', pareto: p(1, 10) } } };
+    const a = campaign(queueA, { repo: 'o/a', parallel_max: 3 });
+    const b = campaign(queueB, { repo: 'o/b', parallel_max: 3 });
+    const dirsArgs = ['--campaign-dir', a, '--campaign-dir', b, '--parallel-max', '1'];
+    const plan = JSON.parse(run('plan', ...dirsArgs).out);
+    expect(plan.units.map((u: { id: string }) => u.id)).toEqual(['o/b#1']);
+
+    const checked = run('check', '--proposal', JSON.stringify({ units: plan.units }), ...dirsArgs, ...GATES);
+    expect(checked.code).toBe(0);
+    const receiptA = fs.readFileSync(path.join(a, 'wave-receipt.json'));
+    expect(receiptA.equals(fs.readFileSync(path.join(b, 'wave-receipt.json')))).toBe(true);
+    expect(JSON.parse(receiptA.toString()).receipt_id).toBe(JSON.parse(checked.out).receipt_id);
+
+    // Repo a's issue 1 shares a number with the receipted o/b#1 and is still not held in dir a.
+    expect(guardExit(a, { '1': { status: 'in-flight', phase: 'handle', pareto: p(8, 5) } })).toBe(1);
+    expect(guardExit(b, { '1': { status: 'in-flight', phase: 'handle', pareto: p(9, 1) }, '2': { status: 'ready', pareto: p(1, 10) } })).toBe(0);
+    expect(guardExit(b, { '1': { status: 'ready', pareto: p(9, 1) }, '2': { status: 'in-flight', phase: 'handle', pareto: p(1, 10) } })).toBe(1);
+  });
+
+  test('a single --campaign-dir writes exactly one receipt', () => {
+    const dir = campaign(light);
+    const plan = JSON.parse(run('plan', '--campaign-dir', dir, '--parallel-max', '1').out);
+    const checked = run('check', '--proposal', JSON.stringify({ units: plan.units }), '--campaign-dir', dir, '--parallel-max', '1', ...GATES);
+    expect(checked.code).toBe(0);
+    expect(fs.readdirSync(dir).filter((f) => f === 'wave-receipt.json')).toEqual(['wave-receipt.json']);
+  });
+});
