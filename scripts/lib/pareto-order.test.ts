@@ -387,8 +387,8 @@ describe('planWave fill order and holds', () => {
   });
 
   test('only the first unit whose globs match a hot file starts; the second is held', () => {
-    const issues = { '1': fresh(9, { touch_paths: ['src/*.ts'] }), '2': fresh(8, { touch_paths: ['src/x.ts'] }) };
-    const plan = planWave({ campaigns: [{ repo: 'r', issues, hotFiles: ['src/x.ts'] }], parallelMax: 4 });
+    const issues = { '1': fresh(9, { touch_paths: ['*.ts'] }), '2': fresh(8, { touch_paths: ['x.*'] }) };
+    const plan = planWave({ campaigns: [{ repo: 'r', issues, hotFiles: ['x.ts'] }], parallelMax: 4 });
     expect(nums(plan.units)).toEqual([1]);
     expect(reasonOf(plan, 2)).toBe('hot-file');
   });

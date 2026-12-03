@@ -30,7 +30,7 @@ const gateFlag = (value: string | true | undefined, name: string): unknown => {
   }
 };
 
-type Config = { repo?: string; parallel_max?: number };
+type Config = { repo?: string; parallel_max?: number; wave_scheduling?: { hot_files_max_one_per_wave?: string[] } };
 
 function main(): void {
   const argv = process.argv.slice(2);
@@ -51,10 +51,11 @@ function main(): void {
     const configPath = path.join(dir, 'config.json');
     const config = (fs.existsSync(configPath) ? readJsonFile(configPath, configPath) : {}) as Config;
     const queue = readJsonFile(queuePath, queuePath) as QueueJson;
-    const repo = config.repo ?? path.basename(path.dirname(dir));
+    const base = config.repo ?? path.basename(path.dirname(dir));
+    const repo = dirOf.has(base) ? `${base}@${dir}` : base;
     dirOf.set(repo, dir);
     configs.push(config);
-    return { repo, issues: queue.issues ?? {}, userQueueOrder: queue.user_queue_order ?? [] };
+    return { repo, issues: queue.issues ?? {}, userQueueOrder: queue.user_queue_order ?? [], hotFiles: config.wave_scheduling?.hot_files_max_one_per_wave ?? [] };
   });
 
   const plan = planWave({

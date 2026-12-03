@@ -32,8 +32,10 @@ describe('wave-plan plan', () => {
     const r = run('plan', '--campaign-dir', campaign(heavy), '--pace', GATES[1], '--usage', GATES[3]);
     expect(r.code).toBe(2);
     expect(r.out).toBe('');
-    expect(r.err).toContain('--resource');
-    expect(r.err).not.toContain('--pace');
+    const line = r.err.split('\n').find((l) => l.startsWith('wave-plan:')) ?? '';
+    expect(line).toContain('missing --resource');
+    expect(line).not.toContain('--pace');
+    expect(line).not.toContain('--usage');
   });
 
   test('all three gates given: exit 0 and a parsable plan', () => {
@@ -71,6 +73,28 @@ describe('wave-plan plan', () => {
     const r = run('plan', '--campaign-dir', dir);
     expect(r.code).toBe(1);
     expect(r.err).toContain(path.join(dir, 'queue.json'));
+  });
+
+  test('config wave_scheduling.hot_files_max_one_per_wave holds the second unit touching a hot file', () => {
+    const queue = { issues: {
+      '1': { status: 'ready', pareto: p(9, 1), touch_paths: ['*.ts'] },
+      '2': { status: 'ready', pareto: p(8, 1), touch_paths: ['x.*'] },
+    } };
+    const config = { repo: 'o/a', parallel_max: 4, wave_scheduling: { hot_files_max_one_per_wave: ['x.ts'] } };
+    const r = run('plan', '--campaign-dir', campaign(queue, config));
+    expect(JSON.parse(r.out).units.map((u: { issue: number }) => u.issue)).toEqual([1]);
+    expect(r.err).toContain('held o/a#2: hot-file');
+    const noHot = run('plan', '--campaign-dir', campaign(queue));
+    expect(JSON.parse(noHot.out).units.map((u: { issue: number }) => u.issue)).toEqual([1, 2]);
+  });
+
+  test('two campaign dirs sharing a repo name get distinct @dir ids', () => {
+    const a = campaign(light, {});
+    const b = campaign(light, {});
+    const r = run('plan', '--campaign-dir', a, '--campaign-dir', b, '--parallel-max', '8');
+    const ids = JSON.parse(r.out).units.map((u: { id: string }) => u.id);
+    expect(new Set(ids).size).toBe(4);
+    expect(ids.some((i: string) => i.includes(`@${b}#`))).toBe(true);
   });
 
   test('--parallel-max overrides the config value', () => {
