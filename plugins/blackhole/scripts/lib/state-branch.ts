@@ -2,6 +2,7 @@ import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { FORGE_CLI_MAX_BUFFER } from './forge-adapter/spawn.ts';
 
 // Branch state store (ADR-049). On a machine whose disk does not outlive the session, campaign
 // state is committed to a dedicated branch at each turn end and restored from it on resume. The
@@ -20,7 +21,7 @@ const isExcludedFile = (rel: string, name: string): boolean =>
   name.endsWith('.tmp') || (rel === STATE_DIR && MACHINE_FILES.has(name));
 
 const git = (cwd: string, args: string[], env?: NodeJS.ProcessEnv, input?: string): string => {
-  const result = spawnSync('git', args, { cwd, encoding: 'utf-8', env: env ? { ...process.env, ...env } : process.env, input });
+  const result = spawnSync('git', args, { cwd, encoding: 'utf-8', env: env ? { ...process.env, ...env } : process.env, input, maxBuffer: FORGE_CLI_MAX_BUFFER });
   if (result.error) throw new Error(`git ${args.join(' ')}: ${result.error.message}`);
   if (result.status !== 0) throw new Error(`git ${args.join(' ')}: ${result.stderr.trim()}`);
   return result.stdout.trim();
@@ -51,7 +52,9 @@ export const fetchStateTip = (repoRoot: string, remote = 'origin'): string | nul
   const result = spawnSync('git', ['fetch', '--quiet', remote, `+refs/heads/${STATE_BRANCH}:${ref}`], {
     cwd: repoRoot,
     encoding: 'utf-8',
+    maxBuffer: FORGE_CLI_MAX_BUFFER,
   });
+  if (result.error) throw new Error(`git fetch ${STATE_BRANCH}: ${result.error.message}`);
   if (result.status !== 0) {
     if (/couldn't find remote ref/i.test(result.stderr)) return null;
     throw new Error(`git fetch ${STATE_BRANCH}: ${result.stderr.trim()}`);
@@ -123,7 +126,9 @@ export const pullState = (repoRoot: string, options: { force?: boolean; remote?:
 };
 
 const blobContent = (repoRoot: string, spec: string): Buffer => {
-  const result = spawnSync('git', ['cat-file', 'blob', spec], { cwd: repoRoot });
+  const result = spawnSync('git', ['cat-file', 'blob', spec], { cwd: repoRoot, maxBuffer: FORGE_CLI_MAX_BUFFER });
+  // Output past the buffer is cut off with status 0 and `error` set: never return the partial blob.
+  if (result.error) throw new Error(`git cat-file ${spec}: ${result.error.message}`);
   if (result.status !== 0) throw new Error(`git cat-file ${spec}: ${result.stderr.toString().trim()}`);
   return result.stdout;
 };
