@@ -24,7 +24,7 @@ vcodes: [V-DOC-GOV-01, V-DOC-GOV-02, V-DOC-GOV-03, V-DOC-GOV-04, V-DOC-03]
     | Check | V-code | Trigger | Tree-wide resolution |
     |-------|--------|---------|-------------------|
     | New `documentation/` file with no search-before-write evidence | `V-DOC-GOV-01` | diff adds file | grep consumer `documentation/` + INDEX for same concern |
-    | Added/modified doc missing any of `type`/`status`/`review_trigger`/`created`/`last_updated` frontmatter | `V-DOC-GOV-02` | diff touches doc | frontmatter block at `file:1` |
+    | Added/modified doc missing a key listed in the resolved contract's `lifecycle.required_keys` (`doc_contract` in `.blackhole/doc-health.json`, else the bundled default; `doc-governance.md` § Doc Contract) | `V-DOC-GOV-02` | diff touches doc | frontmatter block at `file:1` |
     | Added/modified markdown under `documentation/` contains an internal link to a path that does not resolve | `V-DOC-03` | diff touches doc | resolve each added/changed markdown link target against the live tree |
     | New doc filename with `-YYYY-MM-DD` suffix (ADR exempt) | `V-DOC-GOV-03` | diff adds file | path only |
     | Unresolved `supersedes:` — target missing or not `deprecated`/`superseded` | `V-DOC-GOV-04` | diff sets/changes `supersedes:` **or** diff substantively replaces content without deprecating prior doc | read target file anywhere in tree |
