@@ -89,6 +89,7 @@ export const defaultGit: GitRunner = (cwd, args) => {
   };
 };
 
+/** `fs.realpathSync` that returns the input unchanged when the path cannot be resolved. */
 export const safeRealpath = (p: string): string => {
   try {
     return fs.realpathSync(p);

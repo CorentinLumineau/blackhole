@@ -17,7 +17,7 @@ import { readJsonFile } from './lib/fs.ts';
 import { claimsOf, peerClaims } from './lib/peer-campaigns.ts';
 import { sweepStaleWorktrees, type PrLists } from './lib/worktree-removal.ts';
 import { detectForCampaign } from './peer-campaigns.ts';
-import { defaultWorktreeRoot } from './worktree-path.ts';
+import { resolveWorktreeRoot } from './worktree-path.ts';
 
 // Usage: bun run scripts/merged-branch-cleanup.ts [--campaign-dir <dir>] [--repo-root <dir>]
 //        [--lane <name>] [--branch <name>] [--remote <name>] [--dry-run]
@@ -67,7 +67,7 @@ export async function runMergedBranchCleanup(
   const dryRun = flags['dry-run'] === true;
 
   const adapter = claimAdapter(campaignDir, config, configPath, 'read', opts.adapter);
-  const extra = config as { scratchpad_dir?: unknown; target_branch?: unknown };
+  const extra = config as { target_branch?: unknown };
   const targetBranch = typeof extra.target_branch === 'string' && extra.target_branch ? extra.target_branch : 'main';
   const detected = detectForCampaign(campaignDir);
   const peers = peerClaims(detected?.peers ?? []);
@@ -103,11 +103,7 @@ export async function runMergedBranchCleanup(
 
   const listing = defaultGit(repoRoot, ['worktree', 'list', '--porcelain']);
   if (!listing.ok) throw new Error(`git worktree list failed: ${listing.stderr.trim()}`);
-  const base = path.dirname(campaignDir);
-  const worktreeRoot =
-    typeof extra.scratchpad_dir === 'string' && extra.scratchpad_dir.trim()
-      ? path.resolve(base, extra.scratchpad_dir)
-      : defaultWorktreeRoot(config.repo, base);
+  const worktreeRoot = resolveWorktreeRoot(config, campaignDir);
   const stale = await sweepStaleWorktrees({
     repoRoot,
     worktrees: parseWorktreeList(listing.stdout),

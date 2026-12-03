@@ -31,6 +31,7 @@ export type RemovalRefusal =
   | 'unpushed-commits'
   | 'unpushed-unproven';
 
+/** Why a stale-worktree candidate was not removed: a removal refusal or a scope/signal skip. */
 export type StaleReason =
   | RemovalRefusal
   | 'out-of-scope'
@@ -42,6 +43,7 @@ export type StaleReason =
   | 'open-list-truncated'
   | 'remove-failed';
 
+/** Open and closed PR snapshots the sweep judges branches against; `openTruncated` marks an incomplete open list. */
 export type PrLists = { open: ForgePr[]; closed: ForgePr[]; openTruncated: boolean };
 
 export type RemovalTarget = {
@@ -73,8 +75,10 @@ export type RemovalContext = {
   mtimeMs?: (p: string) => number | null;
 };
 
+/** Outcome of a removal safety check: safe to remove, or the refusal reason. */
 export type RemovalVerdict = { ok: true } | { ok: false; reason: RemovalRefusal };
 
+/** True when `candidateDir` equals or lies under `rootDir` (both already resolved). */
 export const isPathInside = (candidateDir: string, rootDir: string): boolean => {
   const rel = path.relative(rootDir, candidateDir);
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
@@ -188,6 +192,7 @@ export const isCampaignWorktreePath = (realWt: string, allowedParents: readonly 
 
 const PROTECTED_BRANCH = /^(main|master|develop|dev|release\/.+|hotfix\/.+)$/;
 
+/** Per-worktree outcome of the stale sweep. */
 export type StaleWorktreeResult = {
   path: string;
   branch: string | null;
@@ -198,6 +203,7 @@ export type StaleWorktreeResult = {
   detail?: string;
 };
 
+/** Aggregate counts and per-worktree results of the stale sweep. */
 export type StaleWorktreeReport = {
   swept: number;
   removed: number;
