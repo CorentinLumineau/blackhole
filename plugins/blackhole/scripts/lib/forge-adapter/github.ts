@@ -262,8 +262,8 @@ export class GitHubForgeAdapter implements ForgeAdapter {
         if (page === 1 && isUnavailable(result.stderr)) return { supported: false, children: [] };
         throw new Error(result.stderr.trim() || `reading the sub-issues of issue #${parent} failed`);
       }
-      const rows = JSON.parse(result.stdout || '[]') as Array<{ number: number }>;
-      children.push(...rows.map((row) => row.number));
+      const rows = JSON.parse(result.stdout || '[]') as Array<{ number: number; repository_url?: string }>;
+      children.push(...rows.filter((row) => !row.repository_url || row.repository_url.endsWith(`/repos/${this.repo}`)).map((row) => row.number));
       if (rows.length < BLOCKER_PAGE) return { supported: true, children };
     }
     throw new Error(`issue #${parent} lists more than ${BLOCKER_PAGE * BLOCKER_MAX_PAGES} sub-issues`);

@@ -280,12 +280,12 @@ const message = (error: unknown): string => (error instanceof Error ? error.mess
 /** A 403 is a rate limit or a token without the scope: the whole run stops rather than guessing. */
 const isForbidden = (error: unknown): boolean => /\bHTTP\s*403\b/.test(message(error));
 
-/** Live pre-PR issues in read order: oldest `read_at` first (never read first), then those with a queue edge or a recorded forge view, then number, so none is starved. */
+/** Live pre-PR issues with a queue edge or a recorded forge view, in read order: oldest `read_at` first (never read first), then number, so none is starved. */
 const prePrCandidates = (issues: Record<string, PrDepsIssue>): number[] =>
   Object.entries(issues)
-    .filter(([, v]) => isPrePr(v))
-    .map(([k, v]) => ({ n: Number(k), known: (v.depends_on?.length ?? 0) > 0 || (v.forge_deps?.synced.length ?? 0) > 0, at: v.forge_deps?.read_at ?? '' }))
-    .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : Number(b.known) - Number(a.known) || a.n - b.n))
+    .filter(([, v]) => isPrePr(v) && ((v.depends_on?.length ?? 0) > 0 || (v.forge_deps?.synced.length ?? 0) > 0))
+    .map(([k, v]) => ({ n: Number(k), at: v.forge_deps?.read_at ?? '' }))
+    .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.n - b.n))
     .map((c) => c.n);
 
 const targetLabel = (issue: number, pr: number | null): string => (pr == null ? `#${issue} (no PR yet)` : `#${issue} (PR #${pr})`);
@@ -328,6 +328,7 @@ export async function syncPrDependencies(
 
   const rows: PrDepsReportRow[] = [];
   const prePrRead: number[] = [];
+  const unconfirmed = new Set<number>();
   const candidates = prePrCandidates(issues);
   if (adapter.forge === 'gitlab') {
     for (const n of candidates) {
@@ -367,6 +368,7 @@ export async function syncPrDependencies(
       } catch (error) {
         errors.push(`${targetLabel(plan.issue, plan.pr)}: writing dependencies failed: ${message(error)}`);
       }
+      if (!applied && plan.pr == null) unconfirmed.add(plan.issue);
       if (applied) {
         const readAt = plan.pr == null ? { read_at: now } : {};
         next![String(plan.issue)] = { ...next![String(plan.issue)], depends_on: plan.dependsOn, forge_deps: { ...plan.forgeDeps, ...readAt } };
@@ -391,6 +393,7 @@ export async function syncPrDependencies(
   // oldest-first rotation reaches every issue instead of re-reading the same ones.
   if (next) {
     for (const n of prePrRead) {
+      if (unconfirmed.has(n)) continue;
       const entry = next[String(n)]!;
       if (entry.forge_deps?.read_at !== now) {
         next[String(n)] = { ...entry, forge_deps: { synced: entry.forge_deps?.synced ?? [], body_cross: entry.forge_deps?.body_cross ?? [], read_at: now } };

@@ -282,7 +282,7 @@ describe('syncPrDependencies reads pre-PR issues within a budget', () => {
   const run = (f: ReturnType<typeof fixture>, queue: { issues: Record<string, PrDepsIssue> }, now: string) =>
     syncPrDependencies(f.adapter, queue, { apply: true, repo: REPO, queuePath: 'q.json', now });
 
-  test('a 150-issue fixture makes exactly 40 reads, the next run starts with the 40 not yet read, and none is starved over 4 runs', async () => {
+  test('a 150-issue fixture (each with a queue edge) makes exactly 40 reads, the next run starts with the 40 not yet read, and none is starved over 4 runs', async () => {
     const f = fixture();
     let q: { issues: Record<string, PrDepsIssue> } = f.queue();
     const seen = new Set<number>();
@@ -291,13 +291,13 @@ describe('syncPrDependencies reads pre-PR issues within a budget', () => {
       f.reads.length = 0;
       const r = await run(f, q, `2026-12-0${i + 1}T00:00:00Z`);
       expect(f.reads).toHaveLength(PRE_PR_READ_BUDGET);
-      expect(r.deferred_reads.pre_pr).toHaveLength(151 - PRE_PR_READ_BUDGET);
+      expect(r.deferred_reads.pre_pr).toHaveLength(150 - PRE_PR_READ_BUDGET);
       if (i > 0 && i < 3) expect(f.reads.filter((n) => previous.includes(n))).toEqual([]);
       previous = [...f.reads];
       for (const n of f.reads) seen.add(n);
       q = r.queue as typeof q;
     }
-    expect(seen.size).toBe(151);
+    expect(seen.size).toBe(150);
   });
 
   test('a 403 on a pre-PR read throws and the live queue is untouched', async () => {
@@ -322,6 +322,16 @@ describe('syncPrDependencies reads pre-PR issues within a budget', () => {
     const off = r.rows.filter((x) => x.pr === null);
     expect(off).toHaveLength(PRE_PR_READ_BUDGET);
     expect(off.every((x) => !x.native && !x.applied)).toBe(true);
+  });
+
+  test('a pre-PR write that does not read back is not stamped, so the next run retries it first', async () => {
+    const f = fixture();
+    const q = f.queue();
+    const adapter = { ...(f.adapter as object), setDependencies: async () => ({ native: true, blockedBy: [] }) } as never;
+    const r = await syncPrDependencies(adapter, q, { apply: true, repo: REPO, queuePath: 'q.json', now: 'T1' });
+    expect(r.errors.length).toBeGreaterThan(0);
+    const failed = r.errors.map((e) => Number(/^#(\d+)/.exec(e)![1]));
+    for (const n of failed) expect(r.queue!.issues![String(n)]!.forge_deps?.read_at).toBeUndefined();
   });
 
   test('an apply run stamps read_at and writes the edge of a pre-PR issue', async () => {
