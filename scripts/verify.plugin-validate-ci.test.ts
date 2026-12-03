@@ -33,7 +33,7 @@ describe('verify.yml Claude plugin validate step', () => {
     const line = runsOn(job);
     expect(line).toContain(TRUST);
     expect(line).not.toContain('pull_request_target');
-    expect(line).toContain('"self-hosted","mba"');
+    expect(line).toContain('"self-hosted","macmini"');
     // The fork/untrusted branch of the expression resolves to a GitHub-hosted runner.
     expect(line).toMatch(/\|\| ('"ubuntu-latest"'|format\('\["\{0\}"\]', matrix\.os\))/);
   });
@@ -50,7 +50,7 @@ describe('verify.yml Claude plugin validate step', () => {
   test('runs on pull_request: not gated to push, always installs the CLI', () => {
     expect(yaml).toContain('name: Validate Claude plugin (strict)');
     expect(yaml).toContain('name: Setup Claude Code CLI');
-    expect(runsOn('claude-plugin-validate')).toContain(`'[\"self-hosted\",\"mba\"]' || '\"ubuntu-latest\"'`);
+    expect(runsOn('claude-plugin-validate')).toContain(`'[\"self-hosted\",\"macmini\"]' || '\"ubuntu-latest\"'`);
     expect(yaml).not.toMatch(/name: Setup Claude Code CLI\n\s*if:/);
   });
 
@@ -97,7 +97,7 @@ const EVENTS: Record<string, Record<string, unknown>> = {
   forkPrTarget: { event_name: 'pull_request_target', repository: repoName, event: { pull_request: { head: { repo: { full_name: 'x/r' } } } } },
 };
 const ctx = (name: string) => EVENTS[name];
-const POOL = ['self-hosted', 'mba'];
+const POOL = ['self-hosted', 'macmini'];
 
 describe('CI runner trust gate, evaluated per job', () => {
   test.each([
@@ -135,6 +135,7 @@ describe('CI runner trust gate, evaluated per job', () => {
     expect(block).toContain('always()');
     expect(block).not.toContain('self-hosted');
     expect(block).not.toContain('mba');
+    expect(block).not.toContain('macmini');
   });
 
   test('hosted-only workflows and jobs never name the pool', () => {
@@ -142,6 +143,7 @@ describe('CI runner trust gate, evaluated per job', () => {
       const text = fs.readFileSync(path.join(WORKFLOWS, f), 'utf-8');
       expect(text, f).not.toContain('self-hosted');
       expect(text, f).not.toContain('mba');
+      expect(text, f).not.toContain('macmini');
     }
     expect(jobRunsOn('verify.yml', 'release-notes-gate')).toBe('ubuntu-latest');
   });

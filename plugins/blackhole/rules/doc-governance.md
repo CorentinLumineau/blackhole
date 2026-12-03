@@ -207,7 +207,8 @@ as `doc_debt` (`blackhole-state.md` § Doc-Health Signal, not restated here — 
 A sixth field, `lifecycle_debt`, counts docs the offline report-mode sweep
 (`scripts/doc-lifecycle-sweep.ts`) flags: a non-enum `status`, a plan or design still `current`
 or `draft` whose issue is `merged`/`closed` in `queue.json`, or an `archived` plan whose issue is
-still open. Advisory and visibility only; it is additive and never changes `doc_debt` or `detail`.
+still open. It counts unique doc paths (a doc in several buckets counts once), and non-enum
+statuses count even without a `queue.json`. Advisory and visibility only; it is additive and never changes `doc_debt` or `detail`.
 
 ### Always-On Channel (issue #499)
 
