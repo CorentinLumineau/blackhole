@@ -150,7 +150,7 @@ describe('syncRoadmap', () => {
       expect(fs.readFileSync(indexPath(r), 'utf-8')).toBe(before);
     });
 
-    test('a roadmap under the consumer contract's archive segment gets no row', () => {
+    test("a roadmap under the consumer contract's archive segment gets no row", () => {
       const r = root();
       seed(r);
       fs.mkdirSync(path.join(r, 'documentation/schema'), { recursive: true });
