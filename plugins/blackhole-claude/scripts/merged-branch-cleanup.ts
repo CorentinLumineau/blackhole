@@ -28,6 +28,12 @@ export async function runMergedBranchCleanup(
   const unknown = unknownFlagKeys(flags, KNOWN_KEYS);
   if (unknown.length) throw new UsageError(`unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}`);
 
+  // A stray token after --dry-run (`--dry-run true`) parses as a string value; reject it rather than
+  // silently reading it as "not a dry run" and running the destructive sweep live.
+  if (flags['dry-run'] !== undefined && flags['dry-run'] !== true) {
+    throw new UsageError('--dry-run takes no value');
+  }
+
   for (const key of ['campaign-dir', 'repo-root', 'lane', 'branch', 'remote'] as const) {
     if (flags[key] === true) throw new UsageError(`--${key} needs a value`);
   }
