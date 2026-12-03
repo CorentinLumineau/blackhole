@@ -71,7 +71,8 @@ describe('sweepMergedBranches', () => {
       if (args[0] === 'worktree' && args[1] === 'list') {
         return ok('worktree /repo\nbranch refs/heads/main\n\nworktree /wt/wt-10\nbranch refs/heads/antigravity/issue-10\n');
       }
-      if (args[0] === 'status') return ok('');
+      if (args.includes('status')) return ok('');
+      if (args[0] === 'rev-parse') return ok(HEAD_SHA);
       if (args[0] === 'worktree' && args[1] === 'remove') return ok('');
       if (args[0] === 'branch' && args[1] === '-D') return ok('');
       if (args[0] === 'ls-remote') return ok(`${HEAD_SHA}\trefs/heads/antigravity/issue-10\n`);
@@ -157,7 +158,7 @@ describe('sweepMergedBranches', () => {
       if (args[0] === 'worktree' && args[1] === 'list') {
         return ok('worktree /repo\nbranch refs/heads/main\n\nworktree /wt/wt-10\nbranch refs/heads/antigravity/issue-10\n');
       }
-      if (args[0] === 'status') return ok(' M scripts/foo.ts\n');
+      if (args.includes('status')) return ok(args.includes('--ignored') ? '' : ' M scripts/foo.ts\n');
       if (args[0] === 'ls-remote') return ok('');
       return fail('unexpected');
     };
@@ -210,6 +211,38 @@ describe('sweepMergedBranches', () => {
 
     expect(report.results[0].worktree).toMatchObject({ path: '/repo', outcome: 'refused', reason: 'main-worktree' });
     expect(report.results[1].worktree).toMatchObject({ path: '/wt/wt-11', outcome: 'refused', reason: 'caller-cwd' });
+  });
+
+  test('refuses a locked worktree on a merged branch and keeps its local branch', async () => {
+    const calls: string[][] = [];
+    const git: GitRunner = (_cwd, args) => {
+      calls.push(args);
+      if (args[0] === 'for-each-ref') return ok(`antigravity/issue-10|${HEAD_SHA}\n`);
+      if (args[0] === 'worktree' && args[1] === 'list') {
+        return ok('worktree /repo\nbranch refs/heads/main\n\nworktree /wt/wt-10\nbranch refs/heads/antigravity/issue-10\nlocked claimed by a session\n');
+      }
+      if (args[0] === 'ls-remote') return ok('');
+      return fail('a locked worktree must not reach any further git call');
+    };
+
+    const report = await sweepMergedBranches({
+      repoRoot: '/repo',
+      callerCwd: '/repo',
+      lane: 'antigravity',
+      adapter: makeAdapter([], [makePr({})]),
+      git,
+      realpath: (p) => p,
+    });
+
+    expect(report.results[0].worktree).toMatchObject({ path: '/wt/wt-10', outcome: 'refused', reason: 'locked' });
+    expect(report.results[0].local).toMatchObject({ outcome: 'skipped', reason: 'worktree-refused:locked' });
+    expect(calls.some((a) => a[0] === 'worktree' && a[1] === 'remove')).toBe(false);
+    expect(calls.some((a) => a[0] === 'branch')).toBe(false);
+  });
+
+  test('parseWorktreeList marks a locked worktree, with or without a reason', () => {
+    const raw = 'worktree /a\nlocked\n\nworktree /b\nlocked in use\n\nworktree /c\n';
+    expect(parseWorktreeList(raw).map((w) => w.locked)).toEqual([true, true, undefined]);
   });
 
   test('keeps local branch when local tip differs from merged PR head SHA', async () => {
@@ -301,7 +334,8 @@ describe('sweepMergedBranches', () => {
       if (args[0] === 'worktree' && args[1] === 'list') {
         return ok('worktree /repo\nbranch refs/heads/main\n\nworktree /wt/wt-10\nbranch refs/heads/antigravity/issue-10\n');
       }
-      if (args[0] === 'status') return ok('');
+      if (args.includes('status')) return ok('');
+      if (args[0] === 'rev-parse') return ok(HEAD_SHA);
       if (args[0] === 'ls-remote') return ok(`${HEAD_SHA}\trefs/heads/antigravity/issue-10\n`);
       return fail('dry-run must not mutate');
     };
