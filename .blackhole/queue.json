@@ -1,5 +1,5 @@
 {
-  "refreshed_at": "2026-12-03T06:32:35.823Z",
+  "refreshed_at": "2026-12-03T07:06:35Z",
   "campaign_started_at": "2026-12-03T06:24:11.669Z",
   "user_queue_order": [],
   "issues": {
@@ -1636,8 +1636,8 @@
     },
     "1787": {
       "title": "fix(waves): typed drainStep table and drain-before-wave ordering",
-      "phase": "review",
-      "status": "ready",
+      "phase": "done",
+      "status": "merged",
       "depends_on": [
         1786
       ],
@@ -1682,7 +1682,8 @@
         "verdict": null,
         "mergeable": null,
         "read_at": "2026-12-03T06:32:35.823Z"
-      }
+      },
+      "merged_at": "2026-12-03T07:05:42Z"
     },
     "1788": {
       "title": "feat(waves): planWave, route chain table and wave-plan.ts plan",
@@ -1897,8 +1898,8 @@
     },
     "1793": {
       "title": "feat(review): per-Closes acceptance-criteria audit for multi-issue PRs",
-      "phase": "review",
-      "status": "ready",
+      "phase": "done",
+      "status": "merged",
       "depends_on": [],
       "blocks": [],
       "worktree": null,
@@ -1939,7 +1940,8 @@
         "verdict": null,
         "mergeable": null,
         "read_at": "2026-12-03T06:32:35.823Z"
-      }
+      },
+      "merged_at": "2026-12-03T07:05:42Z"
     },
     "1794": {
       "title": "feat(waves): group related issues into one LLM-sized unit",
@@ -2026,7 +2028,7 @@
     "1796": {
       "title": "fix(ci-verdict): a check's newest run does not supersede an older FAILURE in another suite",
       "phase": "review",
-      "status": "ready",
+      "status": "in-flight",
       "depends_on": [],
       "blocks": [],
       "worktree": null,
@@ -2067,6 +2069,33 @@
         "verdict": null,
         "mergeable": null,
         "read_at": "2026-12-03T06:32:35.823Z"
+      },
+      "route": {
+        "needs_split": false,
+        "needs_clarification": false,
+        "needs_research": false,
+        "needs_investigation": false,
+        "needs_design": false,
+        "needs_brainstorm": false,
+        "needs_analysis": false,
+        "task_type": "bugfix",
+        "plan_mode": "quick",
+        "security_review_required": false,
+        "docs_impact": false,
+        "ui": false,
+        "confidence": {
+          "split": 92,
+          "design": 90,
+          "plan_mode": 85,
+          "security": 88,
+          "docs": 85,
+          "brainstorm": 95,
+          "analysis": 85,
+          "ui": 97
+        },
+        "body_hash": "842f208544700b560d222cfcf3402ccf7fb9b636cc48fcc35dcd8168c8f10b7f",
+        "computed_at_phase": "handle",
+        "revision": 1
       }
     },
     "1800": {
@@ -2319,8 +2348,8 @@
     },
     "1818": {
       "title": "fix(dispatch): campaign issues reach implement without the ready label pr-lint requires (V-GIT-01)",
-      "phase": "review",
-      "status": "ready",
+      "phase": "done",
+      "status": "merged",
       "depends_on": [],
       "blocks": [],
       "worktree": null,
@@ -2358,7 +2387,8 @@
         "verdict": null,
         "mergeable": null,
         "read_at": "2026-12-03T06:32:35.823Z"
-      }
+      },
+      "merged_at": "2026-12-03T07:05:42Z"
     },
     "1819": {
       "title": "fix(cleanup): merged-branch sweep is an inert no-op on GitLab (closed MR list excludes merged; mapMr lacks headRefOid/baseRefName)",
@@ -2506,12 +2536,12 @@
     },
     "1824": {
       "title": "fix(state-branch): pull silently truncates state files over 1 MiB (ENOBUFS ignored)",
-      "phase": "handle",
-      "status": "ready",
+      "phase": "done",
+      "status": "merged",
       "depends_on": [],
       "blocks": [],
       "worktree": null,
-      "pr": null,
+      "pr": 1825,
       "migration_slot": false,
       "touch_paths": [
         "src/**",
@@ -2533,7 +2563,8 @@
         "priority": 81
       },
       "ac_count": 3,
-      "notes": "auto-sync ingest"
+      "notes": "auto-sync ingest",
+      "merged_at": "2026-12-03T07:02:23Z"
     }
   }
 }

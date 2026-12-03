@@ -1,5 +1,49 @@
 {
-  "refreshed_at": "2026-12-03T06:24:11.669Z",
-  "next_id": 1,
-  "findings": []
+  "refreshed_at": "2026-12-03T07:08:23Z",
+  "next_id": 4,
+  "findings": [
+    {
+      "vcode": "V-AUTO-03",
+      "severity": "BLOCK",
+      "file": "documentation/plans/plan-fix-ci-verdict-a-check-s-newest-run-does-not-supersede-an-older-failure-in-anoth.md",
+      "line": 1,
+      "summary": "route-artifacts.ts refuses PR phase for #1796: no route recorded in queue.json and no staged manifest, while the diff carries a plan doc. Campaign-state gap, not a code defect.",
+      "issue_ref": 1796,
+      "pr_ref": 1816,
+      "phase": "review",
+      "status": "resolved",
+      "created_at": "2026-12-03T07:05:42Z",
+      "id": "F-00001",
+      "resolved_at": "2026-12-03T07:08:23Z",
+      "resolved_by": "e5aec8ce (fix round 1) + route/staging recorded; recheck LGTM"
+    },
+    {
+      "vcode": "V-DOCFACT-01",
+      "severity": "WARN",
+      "file": "scripts/lib/merge-gate/ci-verdict.ts",
+      "line": 119,
+      "summary": "withoutSupersededRuns comment still says only a CANCELLED run is dropped and that no chain can route around the start veto; both are false after this change (repro: FAILURE 11:05, FAILURE with unusable start, SUCCESS 11:01 returns green).",
+      "issue_ref": 1796,
+      "pr_ref": 1816,
+      "phase": "review",
+      "status": "resolved",
+      "created_at": "2026-12-03T07:05:42Z",
+      "id": "F-00002",
+      "resolved_at": "2026-12-03T07:08:23Z",
+      "resolved_by": "e5aec8ce (fix round 1) + route/staging recorded; recheck LGTM"
+    },
+    {
+      "vcode": "V-SCOPE-02",
+      "severity": "WARN",
+      "file": "scripts/lib/forge-sync.test.ts",
+      "line": 512,
+      "summary": "Touched outside plan touch-paths (also launch-summary fixtures); disclosed in the PR body and forced by the removed needsDrain import and the changed Roadmap row text.",
+      "issue_ref": 1787,
+      "pr_ref": 1810,
+      "phase": "review",
+      "status": "intentional",
+      "created_at": "2026-12-03T07:05:42Z",
+      "id": "F-00003"
+    }
+  ]
 }
