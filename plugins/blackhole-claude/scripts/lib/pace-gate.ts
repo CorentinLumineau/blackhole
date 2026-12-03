@@ -112,6 +112,8 @@ export const rollBaseline = (limits: WeeklyLimits, stored: Baseline | null, now:
   return { seven_day_resets_at: sameWeek ? stored.seven_day_resets_at : week.resets_at, day, session };
 };
 
+/** A compartment that spent its share: `reason` is the human-readable line, `wakeAt` the epoch second
+ * its compartment ends (the day's end, or the five-hour window's `resets_at`). */
 export type CompartmentBreach = { reason: string; wakeAt: number };
 
 /** One breach per compartment whose spend since its baseline has reached its share of the weekly
@@ -139,6 +141,7 @@ export const compartmentBreachDetails = (limits: RateLimits, baseline: Baseline,
   return out;
 };
 
+/** The `reason` strings of `compartmentBreachDetails`, for callers that do not need `wakeAt`. */
 export const compartmentBreaches = (limits: RateLimits, baseline: Baseline, now: number): string[] =>
   compartmentBreachDetails(limits, baseline, now).map((b) => b.reason);
 
