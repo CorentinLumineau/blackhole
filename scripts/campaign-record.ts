@@ -11,6 +11,7 @@ import {
   writeDecisionsFile,
   writeJsonAtomic,
 } from './lib/campaign-status/record.ts';
+import { parseParkJson, parseResolveJson, readJsonIn, readSource } from './lib/campaign-status/record-json.ts';
 import { latestRoute } from './lib/route-artifacts.ts';
 import {
   addPendingDecision,
@@ -56,6 +57,7 @@ import { resolveUsageBudget } from './lib/usage-budget.ts';
 //   decision --text "<one line>" [--refs 12] [--date YYYY-MM-DD] → owner-decisions.json
 //   park     --question "<q>" --options "A: why|B|C" --recommended A [--evidence "<text>"]
 //            [--refs 12,14] [--gate <name>]                      → pending-decisions.json
+//   park     --json-in <file|->                                  → the same, from a JSON object; prints the parked row as JSON (decision-parking.md)
 //   ask [--owner-gated]                                          → prints `ask`, `park` or `recommended` (askOrPark)
 //   decide                                                       → prints the report since the last round and the batched round as JSON
 //                                                                  (parked decisions, owner-gated PRs, blocked owner questions);
@@ -64,18 +66,19 @@ import { resolveUsageBudget } from './lib/usage-budget.ts';
 //                                                                  (.tmp/keep-awake-hold.json)
 //   rearm                                                        → prints the wake-ups to keep armed as JSON (keep-awake.md § Wake-ups)
 //   resolve  --id PD-1 --answer "<text>" [--date YYYY-MM-DD]     → pending-decisions.json + owner-decisions.json
+//   resolve  --json-in <file|->                                  → the same, from a JSON object; prints the recorded decision as JSON
 //
 // All take --campaign-dir (default ./.blackhole). Re-running scope, decision or park changes nothing.
 
 const USAGE =
   'Usage: bun scripts/campaign-record.ts scope --kind <in|parked|deferred|blocked-upstream|out> --text <text> ' +
   '[--reason <text>] [--refs 1,2] [--filter] [--date YYYY-MM-DD] | decision --text <text> [--refs 1,2] [--date YYYY-MM-DD] ' +
-  '| park --question <text> --options "A: consequence|B" --recommended <label> [--evidence <text>] [--refs 1,2] [--gate <name>] ' +
-  '| ask [--owner-gated] | decide | keep-awake --workers <n> [--wake-armed] | rearm | resolve --id PD-<n> --answer <text> [--date YYYY-MM-DD] [--campaign-dir <dir>]';
+  '| park --question <text> --options "A: consequence|B" --recommended <label> [--evidence <text>] [--refs 1,2] [--gate <name>] | park --json-in <file|-> ' +
+  '| ask [--owner-gated] | decide | keep-awake --workers <n> [--wake-armed] | rearm | resolve --id PD-<n> --answer <text> [--date YYYY-MM-DD] | resolve --json-in <file|-> [--campaign-dir <dir>]';
 
 type Flags = {
   kind?: string; text?: string; reason?: string; refs?: string; date?: string; filter: boolean; wakeArmed: boolean; ownerGated: boolean; campaignDir: string; workers?: string;
-  question?: string; options?: string; recommended?: string; evidence?: string; gate?: string; id?: string; answer?: string;
+  question?: string; options?: string; recommended?: string; evidence?: string; gate?: string; id?: string; answer?: string; jsonIn?: string;
 };
 
 function parseFlags(argv: string[]): Flags {
@@ -83,7 +86,7 @@ function parseFlags(argv: string[]): Flags {
   const valued: Record<string, keyof Flags> = {
     '--kind': 'kind', '--text': 'text', '--reason': 'reason', '--refs': 'refs', '--date': 'date', '--campaign-dir': 'campaignDir',
     '--question': 'question', '--options': 'options', '--recommended': 'recommended', '--evidence': 'evidence',
-    '--gate': 'gate', '--id': 'id', '--answer': 'answer', '--workers': 'workers',
+    '--gate': 'gate', '--id': 'id', '--answer': 'answer', '--workers': 'workers', '--json-in': 'jsonIn',
   };
   for (let i = 0; i < argv.length; i++) {
     const key = valued[argv[i]];
@@ -127,6 +130,19 @@ function parseOptions(raw: string | undefined): PendingOption[] {
     const consequence = at < 0 ? '' : o.slice(at + 2).trim();
     return consequence ? { label, consequence } : { label };
   });
+}
+
+/** Field flags a `--json-in` object replaces; mixing them is refused before any state is read. */
+const JSON_IN_FIELD_FLAGS: Record<string, keyof Flags> = {
+  '--question': 'question', '--options': 'options', '--recommended': 'recommended', '--evidence': 'evidence',
+  '--refs': 'refs', '--gate': 'gate', '--id': 'id', '--answer': 'answer', '--date': 'date',
+};
+
+function jsonInObject(flags: Flags, readInput: (src: string) => string): Record<string, unknown> | undefined {
+  if (flags.jsonIn === undefined) return undefined;
+  const mixed = Object.keys(JSON_IN_FIELD_FLAGS).filter((flag) => flags[JSON_IN_FIELD_FLAGS[flag]] !== undefined);
+  if (mixed.length) throw new Error(`--json-in replaces the field flags; remove ${mixed.join(', ')}.`);
+  return readJsonIn(flags.jsonIn, readInput);
 }
 
 const today = (now: Date): string => now.toISOString().slice(0, 10);
@@ -221,6 +237,7 @@ export function runRecord(
   now: Date = new Date(),
   hold: HoldDeps = systemHoldDeps,
   ownerGate: OwnerGateReader = systemOwnerGateReader,
+  readInput: (src: string) => string = readSource,
 ): string {
   const [sub, ...rest] = argv;
   if (sub !== undefined && Object.hasOwn(RETIRED, sub)) throw new Error(RETIRED[sub]);
@@ -256,20 +273,27 @@ export function runRecord(
   }
 
   if (sub === 'park') {
-    const options = parseOptions(flags.options);
-    const recommended = options.findIndex((o) => o.label === flags.recommended?.trim());
-    if (recommended < 0) throw new Error(`--recommended must name one of the options (${options.map((o) => o.label).join(', ')}).`);
+    const json = jsonInObject(flags, readInput);
+    let fields: Omit<PendingDecision, 'id' | 'created_at'>;
+    if (json) {
+      fields = parseParkJson(json);
+    } else {
+      const options = parseOptions(flags.options);
+      const recommended = options.findIndex((o) => o.label === flags.recommended?.trim());
+      if (recommended < 0) throw new Error(`--recommended must name one of the options (${options.map((o) => o.label).join(', ')}).`);
+      fields = {
+        question: requireText(flags.question, '--question'),
+        options,
+        recommended,
+        ...(flags.evidence?.trim() ? { evidence: flags.evidence.trim() } : {}),
+        blocks: parseRefs(flags.refs) ?? [],
+        ...(flags.gate?.trim() ? { gate: flags.gate.trim() } : {}),
+      };
+    }
     const before = readPendingDecisions(flags.campaignDir);
-    const { file, decision } = addPendingDecision(before, {
-      question: requireText(flags.question, '--question'),
-      options,
-      recommended,
-      ...(flags.evidence?.trim() ? { evidence: flags.evidence.trim() } : {}),
-      blocks: parseRefs(flags.refs) ?? [],
-      ...(flags.gate?.trim() ? { gate: flags.gate.trim() } : {}),
-      created_at: now.toISOString(),
-    });
+    const { file, decision } = addPendingDecision(before, { ...fields, created_at: now.toISOString() });
     writePendingDecisions(flags.campaignDir, file);
+    if (json) return JSON.stringify(decision, null, 2);
     const blocks = decision.blocks.length ? `blocks ${decision.blocks.map((b) => `#${b}`).join(', ')}` : 'blocks nothing';
     return `Parked ${decision.id}: ${decision.question} (${blocks}; ${file.decisions.length} waiting)`;
   }
@@ -329,11 +353,13 @@ export function runRecord(
   }
 
   if (sub === 'resolve') {
-    const answer = requireText(flags.answer, '--answer');
-    const { file, decision } = resolvePendingDecision(readPendingDecisions(flags.campaignDir), requireText(flags.id, '--id'));
+    const json = jsonInObject(flags, readInput);
+    const input = json ? parseResolveJson(json) : undefined;
+    const answer = input ? input.answer : requireText(flags.answer, '--answer');
+    const { file, decision } = resolvePendingDecision(readPendingDecisions(flags.campaignDir), input ? input.id : requireText(flags.id, '--id'));
     const conceptApproval = conceptApprovalForResolve(flags.campaignDir, decision, answer);
     const record: OwnerDecision = {
-      date: dateOf(flags, now),
+      date: dateOf(input ? { ...flags, date: input.date } : flags, now),
       text: `${decision.question} → ${answer}`,
       ...(decision.blocks.length ? { refs: decision.blocks } : {}),
       ...(conceptApproval ? { concept_approval: conceptApproval } : {}),
@@ -343,6 +369,7 @@ export function runRecord(
     const decisions = addDecision(readDecisions(flags.campaignDir, true), record);
     writeDecisionsFile(flags.campaignDir, decisions);
     writePendingDecisions(flags.campaignDir, file, true);
+    if (json) return JSON.stringify(record, null, 2);
     const unblock = decision.blocks.length ? `Unblock ${decision.blocks.map((b) => `#${b}`).join(', ')}` : 'Nothing to unblock';
     return `Resolved ${decision.id} → ${answer}. ${unblock} (${file.decisions.length} still pending)`;
   }
