@@ -418,6 +418,7 @@
 | reviews/review-feat-stack-native-stacked-prs-slice-1b-snapshot-nativestack-and-guards-g1-g3.md | Review artifact for issue #1802 (LGTM) | review | current | on file change |
 | reviews/review-feat-usage-usage-probe-from-oauth-and-claude-config-dir-cache-path.md | Review artifact for issue #1738 (LGTM) | review | current | on file change |
 | reviews/review-feat-waves-planwave-route-chain-table-and-wave-plan-ts-plan.md | Review artifact for issue #1788 (LGTM) | review | current | on file change |
+| reviews/review-feat-workflows-canonical-rolling-wave-campaign-chains-workflow-1707.md | Review artifact for issue #1707 (LGTM) | review | current | on file change |
 | reviews/review-fix-agy-usage-ignore-inherited-ssh-vars-when-desktop-keyring-session-is-active.md | Review artifact for issue #1797 (LGTM) | review | current | on file change |
 | reviews/review-fix-build-regenerate-plugins-blackhole-rules-doc-governance-md-trunk-red.md | Review artifact for issue #1922 (LGTM) | review | current | on file change |
 | reviews/review-fix-campaign-record-preserve-unknown-row-fields-in-decision-writers-1747.md | Review artifact for issue #1747 (LGTM) | review | current | on file change |
