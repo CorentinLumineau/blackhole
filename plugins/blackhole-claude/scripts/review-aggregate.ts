@@ -443,6 +443,21 @@ export function aggregateReview(input: {
     };
   }
 
+  // The ledger dedup key leads with `vcode`; an uncoded finding cannot be appended, so refuse it.
+  const uncoded = input.reviewer.findings.filter((f) => typeof f.vcode !== 'string' || f.vcode.trim() === '');
+  if (uncoded.length > 0) {
+    const where = uncoded.map((f) => `${f.file}:${f.line}`).join(', ');
+    return {
+      status: 'error',
+      findings: [],
+      blockers_count: 0,
+      lgtm: false,
+      pareto_candidates: [],
+      unresolved_recheck: [],
+      error: `reviewer returned ${uncoded.length} finding(s) with no vcode (${where}) — re-spawn the reviewer`,
+    };
+  }
+
   const stampedIssueRef = stampIssueRef(input.reviewer.findings, input.issueRef);
   const stamped = stampPrRef(stampedIssueRef, input.prRef ?? null);
   const prior = input.priorFindings ?? [];

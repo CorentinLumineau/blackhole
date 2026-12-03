@@ -39,6 +39,19 @@ async function runReviewAggregateCli(args: string[], { strict = false } = {}) {
 }
 
 describe('aggregateReview', () => {
+  test('a finding with no vcode is refused as an error, never passed into the output', () => {
+    const uncoded = { severity: 'WARN', file: '(PR body)', line: 0, summary: 'no Improvement Record' } as unknown as Finding;
+    const result = aggregateReview({
+      reviewer: { status: 'complete', findings: [baseFinding(), uncoded] },
+      issueRef: 1800,
+    });
+    expect(result.status).toBe('error');
+    expect(result.lgtm).toBe(false);
+    expect(result.findings).toEqual([]);
+    expect(result.error).toContain('no vcode');
+    expect(result.error).toContain('(PR body):0');
+  });
+
   test('empty findings → lgtm true, approved', () => {
     const result = aggregateReview({
       reviewer: { status: 'complete', findings: [] },
