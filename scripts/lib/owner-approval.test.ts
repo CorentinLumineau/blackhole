@@ -63,6 +63,22 @@ const run = (f: ReturnType<typeof fake>, over: Partial<OwnerApprovalInput> = {})
   });
 
 describe('runOwnerApproval', () => {
+  test('an approved decision whose refs include this PR is accepted (issue 1804)', () => {
+    const f = fake();
+    expect(run(f, { decisions: [{ ...approve, refs: [7] }] }).decision).toBe('PD-3');
+  });
+
+  test('an approved decision bound to another PR is refused naming the id and PR, with no forge call (issue 1804)', () => {
+    const f = fake();
+    expect(() => run(f, { decisions: [{ ...approve, refs: [8] }] })).toThrow(/PD-3.*#7|#7.*PD-3/);
+    expect(f.calls).toEqual([]);
+  });
+
+  test('an approved decision with no refs is accepted (issue 1804)', () => {
+    const f = fake();
+    expect(run(f, { decisions: [{ ...approve }] }).decision).toBe('PD-3');
+  });
+
   test('refuses when the PR head moved, before any mutation', () => {
     const f = fake({ heads: [MOVED] });
     expect(() => run(f)).toThrow(/head moved/);
