@@ -324,6 +324,15 @@ export const prependPath = (binDir: string, currentPath = process.env.PATH ?? ''
   currentPath ? `${binDir}${path.delimiter}${currentPath}` : binDir;
 
 /**
+ * True where a `gh` stub from `writeBunCliStub` cannot be relied on: on Windows the stub is a `.cmd`
+ * shim, and a spawned `gh` on the runner's full PATH is not observed to run it (the child reports a
+ * failed `gh api`, consistent with the runner's real gh.exe answering instead). A `gt` stub on a
+ * PATH holding only the stub dir and System32 does run, so the cause is lookup against a competing
+ * binary, not an inability to start `.cmd` files; production stays shell-less. Use as `test.skipIf(...)`.
+ */
+export const GH_CMD_STUB_UNRESOLVED = IS_WINDOWS;
+
+/**
  * Writes a cross-platform CLI stub executable under `binDir` backed by Bun (POSIX executable
  * script on Unix/macOS; `.js` + `.cmd` shim on Windows) so tests avoid `#!/bin/sh` stubs.
  */

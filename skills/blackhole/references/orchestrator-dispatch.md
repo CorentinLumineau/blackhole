@@ -121,8 +121,8 @@ Blocker Gate mechanism (§ Human-in-the-Loop (HITL) & Blocker Gating below), unc
 ## Escalation dispatch (implementer → investigator)
 
 **Trigger condition**: `implementer` returns `status: blocked` with `escalation_trigger` set
-(`failed_attempts`, `touch_paths_overrun`, `merge_conflict_semantic`, or
-`environmental_blocker` — `worker-schemas.md` § `escalation_trigger`).
+(`failed_attempts`, `touch_paths_overrun`, `merge_conflict_semantic`,
+`environmental_blocker`, or `dispatch_refused` — `worker-schemas.md` § `escalation_trigger`).
 
 **`merge_conflict_semantic` branch** (issue #450): when `escalation_trigger ===
 'merge_conflict_semantic'`, route to the HITL Blocker Gate (`orchestrator.md` §
@@ -148,6 +148,19 @@ delivery-boundary command failed on network/DNS/forge/registry unavailability. *
 3. **Backstop**: classify `Transient` per `orchestrator-runtime.md` § Error Classification; the
    existing Blocked-Iteration Counter (`checkpoint-protocol.md`) auto-escalates after 3
    consecutive `blocked` turns to the same HITL path `merge_conflict_semantic` reaches directly.
+
+**`dispatch_refused` branch**: the implementer's Dispatch Gate refused (`implementer.md` § Dispatch
+Gate) — the gate is unwaivable, so **do not spawn `investigator`** and **do not re-spawn
+`implementer`** (it would refuse again):
+
+1. **`queue.json` mutation**: set `status: blocked`, `notes: "dispatch-refused"`
+   (`blackhole-state.md` § Write protocol).
+2. **Re-run the gate yourself**: `route-artifacts.ts --phase dispatch` (consumer repo: `--cwd`
+   plugin root pin) and act on its exit as § Dispatch route-artifact gate states (exit 1 park or
+   stage the missing artifact via the owning phase, exit 2 fix the invocation).
+3. **Resume**: once the gate exits 0, clear `notes` and transition `blocked -> ready`; the
+   Blocked-Iteration Counter (`checkpoint-protocol.md`) backstops to HITL after 3 consecutive
+   `blocked` turns.
 
 For `failed_attempts` or `touch_paths_overrun` only — do **not** re-spawn `implementer` and do
 not treat this as a generic worker error — route to root-cause investigation instead:

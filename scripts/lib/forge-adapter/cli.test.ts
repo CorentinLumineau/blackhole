@@ -162,10 +162,28 @@ describe('cli (gh)', () => {
 
     expect(spawnSyncSpy).toHaveBeenCalledWith(
       'gh',
-      ['api', 'repos/owner/repo/actions/jobs/9/logs', '--repo', 'owner/repo'],
+      ['api', '--allow-escape-sequences', 'repos/owner/repo/actions/jobs/9/logs', '--repo', 'owner/repo'],
       { encoding: 'utf-8', maxBuffer: FORGE_CLI_MAX_BUFFER },
     );
     expect(log).toBe('raw log output');
+  });
+
+  test('runGhApiText retries without the flag when an older gh rejects it as unknown', () => {
+    spawnSyncSpy = spyOn(childProcess, 'spawnSync')
+      .mockReturnValueOnce({ ...mockSpawnResult('', 1), stderr: 'unknown flag: --allow-escape-sequences' } as unknown as ReturnType<typeof childProcess.spawnSync>)
+      .mockReturnValueOnce(mockSpawnResult('old gh log', 0));
+
+    const log = runGhApiText('repos/owner/repo/actions/jobs/9/logs');
+
+    expect(spawnSyncSpy.mock.calls[1]?.[1]).toEqual(['api', 'repos/owner/repo/actions/jobs/9/logs']);
+    expect(log).toBe('old gh log');
+  });
+
+  test('runGhApiText throws on any other failure without retrying', () => {
+    spawnSyncSpy = spyOn(childProcess, 'spawnSync').mockReturnValue({ ...mockSpawnResult('', 1), stderr: 'HTTP 403' } as unknown as ReturnType<typeof childProcess.spawnSync>);
+
+    expect(() => runGhApiText('repos/owner/repo/actions/jobs/9/logs')).toThrow('HTTP 403');
+    expect(spawnSyncSpy).toHaveBeenCalledTimes(1);
   });
   test('runGh raises the spawn buffer far above the 1 MiB default', () => {
     spawnSyncSpy = spyOn(childProcess, 'spawnSync').mockReturnValue(mockSpawnResult('ok', 0));
