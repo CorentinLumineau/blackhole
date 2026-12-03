@@ -83,12 +83,10 @@ describe('config-template.md — worker_effort_policy (issue #469)', () => {
   test('example JSON includes worker_effort_policy', () => {
     const jsonBlockMatch = template.match(/```json\n([\s\S]*?)\n```/);
     expect(jsonBlockMatch).not.toBeNull();
-    expect(jsonBlockMatch![1]).toContain('"worker_effort_policy"');
+    expect(jsonBlockMatch![1]).not.toContain('"worker_effort_policy"');
   });
 
-  test('field table documents worker_effort_policy', () => {
-    expect(template).toMatch(/\| `worker_effort_policy` \|/);
-    expect(template).toMatch(/inherit/);
-    expect(template).toMatch(/cost-optimized/);
+  test('field table no longer registers worker_effort_policy (hardcoded cost-optimized)', () => {
+    expect(template).not.toMatch(/\| `worker_effort_policy` \|/);
   });
 });

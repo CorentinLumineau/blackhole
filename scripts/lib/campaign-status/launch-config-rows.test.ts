@@ -39,7 +39,6 @@ const LIVE: Record<string, unknown> = {
   issue_labels: { campaign: 'x' },
   scope_labels: ['x'],
   auto_sync: true,
-  entry_mode: 'multitask',
   merge_mode: 'immediate',
   docs_governance: { enabled: true, write_governance: false, companion_files: true, docs_impact_routing: true, severity_overrides: {} },
   kaizen: { enabled: true, trigger: 'loops', loop_interval: 7 },
@@ -51,23 +50,18 @@ const LIVE: Record<string, unknown> = {
     testlock_carveout: { allowed: true, conditions: ['a', 'b', 'c', 'd'], scope: 'this repo' },
     gate: { defer_below_mem_mb: 3000 },
     pace: { max_age_seconds: 300 },
-    carveout_recorded_at: '2026-08-11T10:21:07Z',
   },
-  stop_budget_cleared_at: '2026-08-11T08:07:00Z',
-  issue_484_disposition: { status: 'parked' },
   campaign_scope: { entries: [] },
   usage_budget: {
     enabled: true,
     five_hour: { no_spawn_at: 70, stop_workers_at: 80 },
     weekly: { no_new_starts_at: 60, stop_campaign_at: 70 },
     windows: ['seven_day'],
-    max_workers: 2,
     coordination: { role: 'peer', manager_session: 'mgr-1', peer_floor: 2 },
   },
   usage_budget_note: 'note',
   ci_capacity: { enabled: true, lanes: ['ci', 'light'], queue_allowance: 2 },
   catchup: { weekly_target_pct: 80 },
-  sleep_mode: { enabled: false },
   decisions: { mode: 'ask' },
 };
 
@@ -115,7 +109,7 @@ describe('LAUNCH_ROW_CLAIMS', () => {
     const variants = [
       LIVE,
       { ...LIVE, docs_governance: { ...(LIVE.docs_governance as object), write_governance: true } },
-      { ...LIVE, usage_budget: { ...(LIVE.usage_budget as object), enabled: false }, sleep_mode: { enabled: true } },
+      { ...LIVE, usage_budget: { ...(LIVE.usage_budget as object), enabled: false } },
     ];
     const checked: string[] = [];
     for (const [rowKey, claims] of Object.entries(LAUNCH_ROW_CLAIMS) as [LaunchRowKey, readonly RowClaim[]][]) {
@@ -134,12 +128,11 @@ describe('LAUNCH_ROW_CLAIMS', () => {
       }
     }
     expect(checked).toContain('autonomy:autonomy.design_autonomy');
-    expect(checked).toContain('pacing:usage_budget.max_workers');
     expect(checked).toContain('pacing:catchup');
     expect(checked).toContain('peers:usage_budget.coordination');
     expect(checked).toContain('decisions:decisions');
     expect(checked).toContain('ci_capacity:ci_capacity');
-    expect(checked).toHaveLength(32);
+    expect(checked).toHaveLength(30);
   });
 
   test('every built row carries the label LAUNCH_ROW_LABELS names for its key', () => {
@@ -267,7 +260,7 @@ describe('the Other config row', () => {
 
   test('lists unclaimed top-level keys and unread sub-keys, sorted, by name', () => {
     const list = names(LIVE);
-    for (const k of ['usage_budget_note', 'issue_484_disposition', 'default_touch_paths', 'campaign_scope', 'autonomy.merge_note', 'resource_policy.carveout_recorded_at', 'docs_governance.companion_files']) {
+    for (const k of ['usage_budget_note', 'default_touch_paths', 'campaign_scope', 'autonomy.merge_note', 'docs_governance.companion_files']) {
       expect(list).toContain(k);
     }
     expect(list).toEqual([...list].sort());
@@ -278,7 +271,7 @@ describe('the Other config row', () => {
     expect(list).not.toContain('usage_budget.coordination');
     expect(list).not.toContain('usage_budget.max_workers');
     expect(list).not.toContain('autonomy.mode');
-    for (const k of ['repo', 'merge_mode', 'parallel_max', 'catchup', 'sleep_mode', 'status_page', 'usage_budget', 'autonomy']) expect(list).not.toContain(k);
+    for (const k of ['repo', 'merge_mode', 'parallel_max', 'catchup', 'status_page', 'usage_budget', 'autonomy']) expect(list).not.toContain(k);
   });
 
   test('prints no value', () => {

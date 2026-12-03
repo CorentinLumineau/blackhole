@@ -189,9 +189,9 @@ describe('usage-budget CLI', () => {
 
   test('exits 2 on an invalid config and names the key path', () => {
     withTempDir('usage-budget-cli', (dir) => {
-      const r = run(dir, ['--usage', usageJson(1)], { usage_budget: { enabled: true, max_workers: 0 } });
+      const r = run(dir, ['--usage', usageJson(1)], { usage_budget: { enabled: true, five_hour: { no_spawn_at: 0 } } });
       expect(r.code).toBe(2);
-      expect(r.err).toContain('usage_budget.max_workers');
+      expect(r.err).toContain('usage_budget.five_hour');
     });
   });
 });

@@ -17,13 +17,9 @@ Committed template: `.blackhole/config.json`
   "backlog_hygiene": { "enabled": true, "close_mode": "auto" },
   "scope_milestone": "v0.4.0",
   "scope_labels": ["blackhole/backlog", "size:m"],
-  "auto_sync": true,
-  "adaptive_routing": true,
-  "router_confidence_thresholds": { "split": 70, "design": 70, "plan_mode": 70, "security": 70, "docs": 70, "brainstorm": 70, "analysis": 70, "ui": 70 },
-  "docs_governance": { "enabled": true, "companion_files": true, "docs_impact_routing": true, "write_governance": true, "severity_overrides": {} },
-  "kaizen": { "enabled": false, "kinds": ["quickwins", "best-practices", "coverage", "refactor", "bug", "retrospective", "parity", "ux-coherence", "docs", "backlog", "ci", "deps", "perf"], "trigger": "on-empty", "loop_interval": 5, "min_priority": 30, "max_issues_per_wave": 10, "max_waves": 6 },
-  "incident_mode": { "enabled": false, "parallel_max_override": 1, "pause_discovery": true },
-  "autonomy": { "confidence_threshold": 80, "design_dominance_delta": 30, "design_autonomy": true, "analyze_routing": true, "brainstorm_routing": false, "never_bypass": ["destructive", "credentials", "epic-go-no-go"] },
+  "kaizen": { "enabled": false, "kinds": ["quickwins", "best-practices", "coverage", "refactor", "bug", "retrospective", "parity", "ux-coherence", "docs", "backlog", "ci", "deps", "perf"], "trigger": "on-empty", "loop_interval": 5 },
+  "incident_mode": { "enabled": false, "parallel_max_override": 1 },
+  "autonomy": { "confidence_threshold": 80, "design_dominance_delta": 30, "design_autonomy": true, "never_bypass": ["destructive", "credentials", "epic-go-no-go"] },
   "wave_scheduling": {
     "pr_sizing": {
       "mode": "milestone", "consumer_gate_ready": false,
@@ -33,11 +29,7 @@ Committed template: `.blackhole/config.json`
       "size_loc": { "xs": 30, "s": 80, "m": 200, "l": 400, "xl": 800 },
       "ac_tag_pattern": null, "gate_tiers": null
     }
-  },
-  "worker_model_policy": "cost-optimized",
-  "worker_effort_policy": "cost-optimized",
-  "entry_mode": "multitask",
-  "display_targets": []
+  }
 }
 ```
 
@@ -46,8 +38,8 @@ Committed template: `.blackhole/config.json`
 | `repo` | yes | `owner/name` for the configured forge backend |
 | `target_branch` | yes | Merge target (usually `main`) |
 | `forge` | yes | `github` \| `gitea` \| `gitlab` (v2 — see ADR-027). Default `github`. When unset at bootstrap, infer from `git remote get-url origin`; explicit value always wins. Mismatch between configured `forge` and detected origin host **must** fail bootstrap loudly (never silently fall back to `github` on a non-GitHub origin). Backend CLIs: `gh` (GitHub), `gt` (Gitea's CLI, used as a REST transport; ADR-066), `glab` (GitLab). The CLI follows from `forge`: there is no `forge_cli` key, and an unknown key such as `forge_cli` is ignored. Detection/validation implementation: #682 |
-| `parallel_max` | no | Max parallel workers (default 4) |
-| `pareto_max_age_days` | no | Days after which a stored Pareto score is stale and re-scored (default `7`; `forge-sync.md` § Score on ingest) |
+| `parallel_max` | no | The single worker cap (default 4). `usage_budget` uses this as its ceiling. While `incident_mode.enabled` is true, `incident_mode.parallel_max_override` (default 1) replaces it. There is no `usage_budget.max_workers`. |
+| `pareto_max_age_days` | no | Hardcoded default `7` (leave unset). Days after which a stored Pareto score is stale and re-scored (`forge-sync.md` § Score on ingest). |
 | `scratchpad_dir` | no | Parent dir for git worktrees (`<scratchpad_dir>/wt-<issue>`). Default when unset: `<os tmpdir>/blackhole/<owner>-<name>` from `repo`, one root per repository. Give each repo its own value: `scripts/worktree-path.ts` resolves the path and refuses a `wt-<issue>` another clone owns |
 | `size_label_prefix` | no | Label prefix for size tags (default `size:`) |
 | `default_touch_paths` | no | Glob patterns for default scope boundary |
@@ -58,8 +50,8 @@ Committed template: `.blackhole/config.json`
 | `backlog_hygiene.close_mode` | no | `auto` \| `propose` \| `off` (default `auto`): `auto` closes gated candidates via `ForgeAdapter.issueClose`; `propose` posts `<!-- blackhole:backlog-close-proposed -->` and adds `hygiene:close-proposed` without closing; `off` skips closing |
 | `scope_milestone` | no | Milestone **title** (not number). When set, only issues in this milestone are in campaign scope |
 | `scope_labels` | no | When set, issue must have **all** listed labels (AND). Empty array treated as unset |
-| `auto_sync` | no | When `true` (default), forge reconcile runs automatically |
-| `adaptive_routing` | no | Emergency kill switch for ADR-004 router-agent routing (default `true`); when `false`, routing is inert regardless of `route` presence in `queue.json` |
+| `auto_sync` | no | Hardcoded default `true` (leave unset). Forge reconcile runs automatically; set `false` only as an escape hatch. |
+| `adaptive_routing` | no | Hardcoded default `true` (leave unset). Emergency kill switch for ADR-004 router-agent routing; when `false`, routing is inert regardless of `route` presence in `queue.json`. |
 | `router_confidence_thresholds` | no | Per-flag confidence thresholds keyed by `split`, `design`, `plan_mode`, `security`, `docs`, `brainstorm`, `analysis`, `ui` (matches `route.confidence` keys); each defaults to `70` when absent. The `brainstorm` threshold alone does not turn on `needs_brainstorm` dispatch — that is additionally gated by `autonomy.brainstorm_routing`; the `analysis` threshold alone does not turn on `needs_analysis` dispatch — that is additionally gated by `autonomy.analyze_routing` (see below); the `ui` threshold gates `route.ui`'s confidence-gate cautious default (ADR-017) (sub-keys: split, design, plan_mode, security, docs, brainstorm, analysis, ui) |
 | `docs_governance` | no | Nested object of flags/thresholds for companion-file, docs-impact-routing, and write-governance features (`enabled`, `companion_files`, `docs_impact_routing`, `write_governance`, `severity_overrides`); absent block = current behavior preserved (all three sub-flags gate live features — see rows below) |
 | `docs_governance.enabled` | no | Emergency kill switch for the whole `docs_governance` block. **SSOT for the absent-block default (issue #477)** — this flag must resolve to the literal `true` for any dependent feature to run: an absent `docs_governance` block, a present block with `enabled` unset, and an explicit `enabled: false` all resolve to the same inert state (current/pre-feature behavior preserved). The per-field defaults documented on `companion_files`, `docs_impact_routing`, and `write_governance` (each defaulting to `true`) apply **only when the `docs_governance` block is present** — an entirely absent block is never read as `enabled: true`. Every other surface that reads this flag resolves it the same way and references this row rather than restating its own copy of the default (V-DRY-01) — see the contract note below for the full no-op scope and consumer list |
@@ -69,18 +61,14 @@ Committed template: `.blackhole/config.json`
 | `docs_governance.severity_overrides` | no | Map of V-code → `BLOCK`\|`WARN`, keyed by docs-governance V-code; empty/absent = defaults apply. May only escalate a WARN-default docs-governance code to BLOCK — must never de-escalate the pre-existing `V-DOCSYNC-01` BLOCK severity |
 | `roadmap.path` | no | Repo-relative `.md` path of the generated roadmap (e.g. `documentation/plans/roadmap.md`). **No default, and the framework never picks one**: absent = `scripts/roadmap.ts` is a no-op and writes nothing. A path that is absolute, leaves the repo, or is not `.md` throws with the key path. The file carries lifecycle frontmatter (`doc-governance.md`), so the script upserts its row into an existing blackhole-shaped `documentation/INDEX.md` (never creating the index, never touching a consumer-owned shape); it rewrites the roadmap only when the ranking body changed |
 | `roadmap.enabled` | no | Switch for the roadmap. **Resolution**: an explicit boolean wins; unset ⇒ follows `docs_governance.enabled` resolving to the literal `true` (SSOT row above), so an absent block is off. A wrong type throws with the key path. Only read when `roadmap.path` is set |
-| `kaizen` | no | Nested object gating the kaizen improvement-hunt loop (ADR-006): `enabled`, `kinds`, `trigger`, `loop_interval`, `min_priority`, `max_issues_per_wave`, `max_waves`; absent block = current behavior preserved (hunting is opt-in, see contract note below) |
+| `kaizen` | no | Nested object gating the kaizen improvement-hunt loop (ADR-006): `enabled`, `kinds`, `trigger`, `loop_interval`; absent block = current behavior preserved (hunting is opt-in, see contract note below) |
 | `kaizen.enabled` | no | Kill switch for the whole `kaizen` block (default `false` — hunting is opt-in, unlike `docs_governance` which defaults `true`); when `false`, hunt dispatch never fires regardless of sub-field values |
 | `kaizen.kinds` | no | Array of hunt territory kinds to scan (default `["quickwins", "best-practices", "coverage", "refactor", "bug", "retrospective", "parity", "ux-coherence", "docs", "backlog", "ci", "deps", "perf"]`); `retrospective`, `parity`, `ux-coherence`, `docs`, `backlog`, `ci`, `deps`, and `perf` are all included by default whenever `kaizen.enabled: true` |
 | `kaizen.trigger` | no | `on-empty` \| `every-n-loops` \| `manual` (default `on-empty`) — when the Phase-5 loop dispatches a hunt wave |
 | `kaizen.loop_interval` | no | Number of Phase-5 loop iterations between hunt waves when `trigger: every-n-loops` (default `5`) |
-| `kaizen.min_priority` | no | Minimum `Priority = Gain * (11 - Effort)` a finding must clear to be filed as an issue (default `30`, matching the `V-PARETO-02` Priority formula SSOT); may only be **raised** above `30`, never lowered below the `V-PARETO-02` threshold |
-| `kaizen.max_issues_per_wave` | no | Cap on issues filed per hunt wave (default `10`) — exceeding it is `V-HUNT-02` (WARN) |
-| `kaizen.max_waves` | no | Cap on total hunt waves per kind before it is marked exhausted (default `6`) |
 | `incident_mode` | no | Nested object gating the campaign-wide incident posture (`orchestrator-runtime.md` § Incident Mode): `enabled`, `parallel_max_override`, `pause_discovery`; absent block = current behavior preserved (incident mode is a rare, deliberately-armed emergency posture, opt-in like `kaizen`, see contract note below) |
 | `incident_mode.enabled` | no | Kill switch for the whole `incident_mode` block (default `false` — armed manually by a human/coordinator, unlike `docs_governance` which defaults `true`); when `false`, incident-mode dispatch behavior never fires regardless of sub-field values |
 | `incident_mode.parallel_max_override` | no | `parallel_max` value enforced while incident mode is active (default `1`), regardless of `config.json.parallel_max` |
-| `incident_mode.pause_discovery` | no | When `true` (default), `phase-loop.md` § Continuous Discovery of Improvements is paused entirely while incident mode is active |
 | `autonomy` | no | Nested object configuring the always-active autonomous thinking-route features (ADR-010, ADR-014): `confidence_threshold`, `design_dominance_delta`, `design_autonomy`, `analyze_routing`, `brainstorm_routing`, `never_bypass`; absent block = sub-field defaults apply, see contract note below |
 | `autonomy.confidence_threshold` | no | Composite confidence score (0–100) a route/design decision must clear to proceed autonomously (default `80`); see [confidence-gates.md](confidence-gates.md) for the 5-dimension kernel and two-band mapping |
 | `autonomy.design_dominance_delta` | no | Minimum point spread between the top-scored design alternative and the runner-up required for autonomous design promotion (default `30`); see [confidence-gates.md](confidence-gates.md) |
@@ -89,19 +77,11 @@ Committed template: `.blackhole/config.json`
 | `autonomy.brainstorm_routing` | no | Gates the router's `needs_brainstorm` autonomous dispatch to the planner `track: brainstorm` (default `false` — terminal-closure pin, ADR-010 D3); when `false`, brainstorm routing is inert |
 | `autonomy.never_bypass` | no | Array of categorical triggers that always force human escalation regardless of confidence score (default `["destructive", "credentials", "epic-go-no-go"]`); see [confidence-gates.md](confidence-gates.md) |
 | `autonomy.mode` | no | Campaign-wide autonomy posture override (e.g. `full` — agent decides design approvals, split sign-offs, plan waivers, and BLOCK remedies without a human gate); absent = per-sub-field `autonomy.*` defaults apply |
-| `autonomy.granted_at` | no | ISO date when `autonomy.mode` (or a broader autonomy grant) was recorded by the owner/coordinator |
-| `autonomy.granted_by` | no | Freeform provenance for who granted the autonomy override (e.g. `owner (turn-4 chat)`) |
 | `autonomy.scope` | no | Human-readable description of what the autonomy grant covers for this campaign |
-| `autonomy.note` | no | Freeform note on how the autonomy grant interacts with other config (e.g. `merge_mode`) |
-| `worker_model_policy` | no | `cost-optimized` (default) — per-spawn model from role/track/route tier matrix, cheapest capable slug on current harness (`model-routing.md`); `inherit` — parent session model, no `model` override (v0.6.1 behavior) |
-| `worker_effort_policy` | no | `cost-optimized` (default when field present) — per-spawn reasoning effort folded into the resolved task tier (`model-routing.md` § Harness tier ladders); `inherit` — omit effort parameters, session inheritance (mirror `worker_model_policy: inherit`). When absent, tier-folded effort defaults apply under `cost-optimized` semantics |
 | `decisions.mode` | no | Decision parking (`decision-parking.md`, ADR-059): `park` ⇒ every owner question the campaign raises is parked in `pending-decisions.json` and asked in one round when the owner runs `/blackhole decide`; `ask` ⇒ every gate asks as it comes. The interactive launch gate and the decide round ask directly either way. **Resolution**: absent, or any value other than `"ask"` (default) ⇒ `park`; a retired `sleep_mode` block is never read |
 | `decisions.resolve` | no | `recommended` \| `ask-user` (default). `recommended` (the mode of autonomous runs): every owner question that is not owner-gated takes its recommended option at once (`askOrPark()` returns `recommended`; the orchestrator records it with `campaign-record.ts decision` and parks nothing). **Owner gates stay blocking in every mode**: a question about a merge, migration, secret, prod change, release, deletion or a PR held by `decisions.owner_gate` is asked with `campaign-record.ts ask --owner-gated` and follows `decisions.mode` only. **Resolution**: absent or any value other than `"recommended"` ⇒ `ask-user` |
 | `decisions.owner_gate` | no | The consumer repo's owner gate on PRs, `{pending_label, approved_label, gate_workflow?}` (the labels non-empty strings; optional `gate_workflow` names the workflow whose run gates a merge, e.g. `pr-fast-gate`, and `scripts/pr-readiness.ts` requires it): a PR carrying `pending_label` and not `approved_label` waits on the owner, and the decide round asks it as an Approve / Hold card (`decision-parking.md` § Decide round). On **Approve** the orchestrator adds `approved_label` on the current head; whether an approval is still current is the consumer's merge gate to judge, and `scripts/pr-readiness.ts` reports it as `owner_approved_fresh`. **Resolution**: absent ⇒ inert: no forge read, and `decide` says nothing about gated PRs; present but missing either label ⇒ `decide` names it unusable on its Decisions line (`owner-gated PRs unchecked — forge unavailable (…)`), as it does a failed forge read |
-| `sleep_mode` | no | **Retired** (ADR-059 amendment): sleep mode is gone. Any `sleep_mode` block is ignored, never an error: `run-context.ts`, the launch summary's and the Run panel's Decisions rows, and the `decide` round name it with a warning to remove it. Parking is `decisions.mode`, the keep-awake hold follows the run (`keep-awake.md`), and an unattended start passes `--unattended`. A `sleep_mode.since`/`baseline` left by a campaign that was away at the upgrade seeds the first `decide` report once. **Resolution**: ignored |
-| `entry_mode` | no | `multitask` (default) — coordinator + orchestrator; `direct` = legacy single session |
 | `merge_mode` | **yes at bootstrap** | `"immediate"` \| `"gated-batch"` (ADR-005) \| `"leave-open"` (ADR-006) — **no default** (ruling R-002, `documentation/reference/product-principles.md`): an absent or invalid value is a bootstrap-blocking condition, not a silent fallback; see the contract note below. `immediate`: each **low-risk** green campaign PR squash-merges as soon as it reaches LGTM; any other PR stays open with `needs-chef` (`merge-risk.md`). `gated-batch` waits for all in-scope PRs (per `scope_milestone`/`scope_labels`) to reach LGTM, then merges one low-risk PR at a time in `merge_after` dependency order; high-risk siblings still get `needs-chef`. `leave-open`: blackhole never merges — every PR is driven to LGTM and left open for human review/merge; an LGTM'd open PR counts as *delivered* for campaign-complete purposes; `merged_by: blackhole` is never set for these issues; `fixed-in-pr` ledger rows stay `fixed-in-pr` until the human merge is later observed by a sync; high-risk green PRs still receive `needs-chef`; see `phase-loop.md` § Merge protocol and `merge-gate.md` |
-| `display_targets` | no | Array of viewport widths in px (e.g. `[412, 700, 2560]`) to capture visual evidence at for UI-affecting PRs (ADR-018); absent or empty (default) ⇒ both the implementer's capture step and the reviewer's Visual Evidence Audit are no-ops |
 | `merge_ready.required_checks` | no | Array of exact check names (a check-run `name` or commit-status `context`, e.g. `ci-main / ci-report (pull_request)`) that must have run and succeeded before CI counts green (`scripts/ci-verdict.ts` reads it via `--config`; `--required` overrides it). **Resolution**: absent or empty ⇒ fail closed: any SKIPPED gating check makes the verdict `pending`, naming this key; a wrong type is a usage error (exit 2) |
 | `merge_ready.ignored_checks` | no | Array of case-insensitive regular expressions; a check whose name matches never gates the merge or CI diagnosis and is listed as `ignored` (default `[]`, nothing ignored). Use it for checks the repo expects to fail, e.g. `["^Vercel"]` for preview deploys. A non-array or an invalid pattern fails the verdict closed |
 | `status_page` | no | Nested object for the campaign status page (`status-page.md`). **Resolution**: absent block or key ⇒ `enabled: true` |
@@ -115,11 +95,8 @@ Committed template: `.blackhole/config.json`
 | `wave_scheduling.rationale` | no | Human-readable rationale for the `wave_scheduling` settings (audit trail for owner decisions) |
 | `wave_scheduling.batched_checks_pr` | no | Owner-granted exception allowing one PR to implement several `scripts/checks/*.check.ts` modules together |
 | `wave_scheduling.batched_checks_pr.allowed` | no | When `true`, the batched-checks PR exception is active for this campaign |
-| `wave_scheduling.batched_checks_pr.granted_at` | no | ISO date when the batched-checks exception was granted |
-| `wave_scheduling.batched_checks_pr.granted_by` | no | Freeform provenance for who granted the batched-checks exception |
 | `wave_scheduling.batched_checks_pr.rule` | no | Normative rule text describing what the batched-checks exception permits |
 | `wave_scheduling.batched_checks_pr.rationale` | no | Human-readable rationale for granting the batched-checks exception |
-| `wave_scheduling.batched_checks_pr.constraints` | no | Array of constraints the batched PR must satisfy (e.g. independent modules, shared theme, live verify for count bump) |
 | `wave_scheduling.pr_sizing` | no | Nested object configuring how issues group into pull requests (`readPrSizing`, `scripts/lib/pr-sizing.ts`). **Resolution**: absent block ⇒ declared mode `issue` (one issue, one PR). A wrong type or an unknown key under `pr_sizing`, `weights` or `size_loc` is refused with the full key path (`bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/doctor.ts`, `D-PRSIZING-01`) |
 | `wave_scheduling.pr_sizing.mode` | no | `issue` \| `milestone`. **Resolution**: block absent ⇒ declared `issue`; block present with `mode` omitted ⇒ declared `milestone`. The **effective** mode is `milestone` only when all hold: the declared mode is `milestone`, the grouping engine is active (it is not in this release), `consumer_gate_ready` is `true`, and `ac_tag_pattern` is a string that compiles as a `RegExp`; otherwise the effective mode is `issue` and `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/doctor.ts` names each unmet condition. Setting `issue` is the rollback |
 | `wave_scheduling.pr_sizing.consumer_gate_ready` | no | The consumer attests its CI runs an affected-test lane for a multi-issue PR (default `false`); a plugin cannot inspect the consumer's CI, so this is declared, not detected |
@@ -139,8 +116,6 @@ Committed template: `.blackhole/config.json`
 | `resource_policy.mitigations` | no | Array of mitigations applied alongside a fan-out override (e.g. test-lock serialization, memory watchdog, scoped searches) |
 | `resource_policy.testlock_carveout` | no | Owner-granted exception allowing this repo's `build`/`verify`/`test` to run without the global `with-test-lock` wrapper |
 | `resource_policy.testlock_carveout.allowed` | no | When `true`, the test-lock carveout is active for this repo/campaign |
-| `resource_policy.testlock_carveout.granted_at` | no | ISO date when the test-lock carveout was granted |
-| `resource_policy.testlock_carveout.granted_by` | no | Freeform provenance for who granted the test-lock carveout |
 | `resource_policy.testlock_carveout.scope` | no | Human-readable scope of the carveout (which repos/commands it covers) |
 | `resource_policy.testlock_carveout.rationale` | no | Human-readable rationale for granting the test-lock carveout |
 | `resource_policy.testlock_carveout.conditions` | no | Array of conditions workers must honor while the carveout is active (e.g. memory self-gate, serial heavy commands) |
@@ -169,7 +144,6 @@ Committed template: `.blackhole/config.json`
 | `usage_budget.rates.worker_pct_per_hour` | no | Calibrated 5-hour percentage points per hour one worker burns (default `7`; `> 0`) |
 | `usage_budget.rates.orchestrator_weekly_pct_per_hour` | no | Weekly percentage points per hour the orchestrator burns, used by `target_at_reset` pacing; a valid measured rate wins over it (default `0.1`; `> 0`). The default is a starting point, to be replaced by probe calibration (#1201) |
 | `usage_budget.rates.worker_weekly_pct_per_hour` | no | Weekly percentage points per hour one worker burns, used by `target_at_reset` pacing; a valid measured rate wins over it (default `0.15`; `> 0`). The default is a starting point, to be replaced by probe calibration (#1201) |
-| `usage_budget.max_workers` | no | Ceiling on the worker count `GO` returns, together with `parallel_max` (the smaller wins; default `4`; integer `>= 1`) |
 | `usage_budget.coordination.role` | no | `solo`, `manager` or `peer`: how this session shares one budget with others (default `solo`) |
 | `usage_budget.coordination.manager_session` | no | Session that grants worker slots; required non-empty when `role` is `peer` (default `null`) |
 | `usage_budget.coordination.peer_floor` | no | Worker slots a peer may always use without a grant (default `1`; integer `>= 0`) |
@@ -186,13 +160,6 @@ Committed template: `.blackhole/config.json`
 | `catchup.five_hour.stop_workers_at` | no | 5-hour `used_percentage` at or above which a catchup stops its workers (default `80`; number in (0, 100]). **Resolution**: absent block or key ⇒ the default; a wrong type throws with the key path |
 | `catchup.lane` | no | Name of this account's lane, matching `[a-z0-9][a-z0-9._-]*` (default `null` = unset; read by `scripts/claim.ts`, `forge-sync` and the status surfaces). **Resolution**: absent block or key ⇒ the default; a wrong type throws with the key path |
 | `catchup.claim_lease_hours` | no | Hours a lane claim stays valid (default `24`; number > 0; read by `scripts/claim.ts` and `forge-sync`). **Resolution**: absent block or key ⇒ the default; a wrong type throws with the key path |
-| `resource_policy.carveout_recorded_at` | no | ISO8601 timestamp when the resource-policy carveout block was last recorded |
-| `stop_budget_cleared_at` | no | ISO8601 timestamp when the campaign stop-budget gate was cleared by the owner/coordinator (audit trail) |
-| `issue_484_disposition` | no | Campaign-specific disposition record for issue #484 (or analogous parked-issue pin). **Resolution**: absent block ⇒ no special disposition |
-| `issue_484_disposition.status` | no | Disposition status (e.g. `parked` — never dispatch, campaign drains around it) |
-| `issue_484_disposition.reaffirmed_at` | no | ISO date when the disposition was last reaffirmed |
-| `issue_484_disposition.by` | no | Freeform provenance for who reaffirmed the disposition |
-| `issue_484_disposition.note` | no | Human-readable note on how the disposition affects campaign scope (e.g. excluded from "until empty") |
 
 **`docs_governance` contract note**: **Resolution**: absent block, absent field, or explicit
 `false` ⇒ inert. When the block is absent, or
@@ -378,13 +345,8 @@ cell leaves out.
 | `kaizen` | `config` | Kaizen | | Kaizen and staging |
 | `incident_mode` | `config` | Concurrency | | Other config |
 | `autonomy` | `config` | Autonomy | | Autonomy |
-| `worker_model_policy` | `config` | Workers | | Other config |
-| `worker_effort_policy` | `config` | Workers | | Other config |
 | `decisions` | `run` | Decisions | | Decisions |
-| `sleep_mode` | `run` | Decisions | Retired: the row names it as ignored | Decisions |
-| `entry_mode` | none | — | Session layout fixed at bootstrap; the Run route row names the pattern that runs | Other config |
 | `merge_mode` | `config` | Merge mode | | Merge |
-| `display_targets` | `config` | Verification | | Other config |
 | `merge_ready` | none | — | Read by the merge step's CI verdict only; the merge decision it feeds is already shown on the PR cards | Other config |
 | `status_page` | `streams` | — | Configures the page itself: its streams and links; `enabled: false` publishes no page | Status page |
 | `campaign_scope` | `scope` | — | | Other config |
@@ -395,8 +357,6 @@ cell leaves out.
 | `release` | none | — | Declares who bumps the version (`release.version_bump`); read by the conflict rule, the merge-risk hold and the cache-refresh text, and shown on no panel | Other config |
 | `ci_capacity` | none | — | A pacing input: the worker cap it causes shows in the usage verdict's reasons | CI capacity |
 | `catchup` | none | — | The pacing preset is shown on the launch summary's Pacing row; the budget panel keeps the verdict | Pacing |
-| `stop_budget_cleared_at` | none | — | Audit timestamp of a past owner action | Other config |
-| `issue_484_disposition` | none | — | One campaign's historical pin; the parked issue shows on the board | Other config |
 | `roadmap` | none | — | Writes its own document at `roadmap.path`; showing its top on the page and in `campaign-status.ts` is a later slice | Other config |
 | `backlog_hygiene` | none | — | Bootstrap hygiene settings (`enabled`, `close_mode`); counts are restated on the launch summary | Other config |
 <!-- GENERATED by scripts/build.ts from src/references/config-template.md — do not hand-edit -->
