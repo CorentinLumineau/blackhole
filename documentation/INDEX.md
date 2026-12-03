@@ -383,6 +383,7 @@
 | reviews/review-docs-run-context-document-hostadapter-hosts-grokbot-and-generic.md | Review artifact for issue #1772 (LGTM) | review | current | on file change |
 | reviews/review-docs-stack-live-write-probe-settles-native-stacked-pr-behavior-u1-u4.md | Review artifact for issue #1742 (LGTM) | review | current | on file change |
 | reviews/review-docs-tests-strip-issue-finding-id-citations-from-hooks-validate-file-test-commen.md | Review artifact for issue #736 (LGTM) | review | current | on file change |
+| reviews/review-feat-audit-auditor-agent-and-audit-route-runner-1860.md | Review artifact for issue #1860 (LGTM) | review | current | on file change |
 | reviews/review-feat-audit-vendored-mercure-audit-contract-findings-adapter-and-conformance-chec.md | Review artifact for issue #1859 (LGTM) | review | current | on file change |
 | reviews/review-feat-campaign-clean-up-worktree-and-local-remote-branch-after-a-campaign-pr-merg.md | Review artifact for issue #1769 (LGTM) | review | current | on file change |
 | reviews/review-feat-campaign-record-json-input-for-park-and-resolve-schema-validated.md | Review artifact for issue #1761 (LGTM) | review | current | on file change |
