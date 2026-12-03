@@ -9,6 +9,7 @@ export const CONFIGURED_HOSTS = {
   cursor: true,
   antigravity: true,
   grokbot: true,
+  unharnessed: true,
   generic: true,
 } as const;
 
@@ -24,9 +25,18 @@ export type HostUsageDescriptor = {
   readonly unavailableReason?: string;
 };
 
+/** Capabilities a host provides outside the agent's tool list (see `HostSpawnCapabilities.builtInTools`). */
+export type HostBuiltInTool = 'agent' | 'background-agents';
+
 export type HostSpawnCapabilities = {
   readonly patternWhenNativeFanOut: 'C' | 'C-lite';
   readonly supportsProjectThread: boolean;
+  /**
+   * Run-context tools the host always provides even though no tool in the agent's list carries
+   * them, e.g. Unharnessed fans out by starting headless `unharnessed -p` child sessions from its
+   * shell function and delivers a notification when each one exits. Merged into the reported tools.
+   */
+  readonly builtInTools?: readonly HostBuiltInTool[];
 };
 
 export type HostAdapter = {
@@ -108,6 +118,28 @@ export const HOST_ADAPTERS: Readonly<Record<ConfiguredHost, HostAdapter>> = {
     spawn: {
       patternWhenNativeFanOut: 'C',
       supportsProjectThread: false,
+    },
+  },
+  unharnessed: {
+    id: 'unharnessed',
+    // Checked first: these markers are set only inside an Unharnessed kernel and the processes its
+    // `bash()` starts, so they name the harness actually running the agent even when the
+    // Unharnessed session itself was launched from another host's terminal (which leaks
+    // CLAUDECODE / CURSOR_* into its environment). A Claude Code or Cursor session started *from*
+    // an Unharnessed shell passes --host explicitly.
+    detectPriority: 5,
+    detect: (env) => Boolean(env.UNHARNESSED_KERNEL_OWNER_PID || env.UNHARNESSED_CODING_AGENT_DIR),
+    usage: {
+      kind: 'none',
+      usesRateLimitCache: false,
+      unavailableReason: 'unharnessed: no readable usage source (pass --usage-file <path> if available), usage-aware pacing not applied',
+    },
+    spawn: {
+      patternWhenNativeFanOut: 'C',
+      supportsProjectThread: false,
+      // Fan-out: `bash("unharnessed -p … ", timeout=None)` child sessions (claude-code-native.md
+      // § Unharnessed); completion: the harness notification when a background command ends.
+      builtInTools: ['agent', 'background-agents'],
     },
   },
   generic: {

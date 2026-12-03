@@ -1,0 +1,21 @@
+{
+  "description": "Unharnessed local session: only the Python REPL tool, fan-out through headless `unharnessed -p` child sessions",
+  "env": {
+    "UNHARNESSED_KERNEL_OWNER_PID": "4242",
+    "UNHARNESSED_CODING_AGENT_DIR": "/home/user/.unharnessed"
+  },
+  "probes": {
+    "ghAuthenticated": true
+  },
+  "tools": [],
+  "expected": {
+    "pattern": "C",
+    "forge_channel": "gh",
+    "question_channel": "chat",
+    "ci_wait": "poll",
+    "state_store": "local",
+    "schedule": "turn",
+    "missing": [],
+    "warnings": []
+  }
+}

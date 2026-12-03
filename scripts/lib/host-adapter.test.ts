@@ -13,15 +13,15 @@ import {
 } from './host-adapter.ts';
 
 describe('HostAdapter registry and host matrix', () => {
-  test('registers the five supported hosts and derives CLI choice strings', () => {
-    const expectedHosts = Object.keys({ antigravity: 1, claude: 1, cursor: 1, generic: 1, grokbot: 1 }).sort();
+  test('registers the six supported hosts and derives CLI choice strings', () => {
+    const expectedHosts = Object.keys({ antigravity: 1, claude: 1, cursor: 1, generic: 1, grokbot: 1, unharnessed: 1 }).sort();
     expect(Object.keys(CONFIGURED_HOSTS).sort()).toEqual(expectedHosts);
     expect(Object.keys(HOST_ADAPTERS).sort()).toEqual(Object.keys(CONFIGURED_HOSTS).sort());
-    expect(HOST_CHOICES_PIPE).toBe('claude|cursor|antigravity|grokbot|generic');
-    expect(HOST_CHOICES_LIST).toBe('claude, cursor, antigravity, grokbot, or generic');
+    expect(HOST_CHOICES_PIPE).toBe('claude|cursor|antigravity|grokbot|unharnessed|generic');
+    expect(HOST_CHOICES_LIST).toBe('claude, cursor, antigravity, grokbot, unharnessed, or generic');
   });
 
-  test('isConfiguredHost accepts all five supported hosts and rejects unknown or arbitrary strings', () => {
+  test('isConfiguredHost accepts all six supported hosts and rejects unknown or arbitrary strings', () => {
     for (const host of Object.keys(CONFIGURED_HOSTS)) {
       expect(isConfiguredHost(host)).toBe(true);
       expect(isHost(host)).toBe(true);
@@ -38,6 +38,7 @@ describe('HostAdapter registry and host matrix', () => {
     expect(getHostAdapter('cursor')?.id).toBe('cursor');
     expect(getHostAdapter('antigravity')?.id).toBe('antigravity');
     expect(getHostAdapter('grokbot')?.id).toBe('grokbot');
+    expect(getHostAdapter('unharnessed')?.id).toBe('unharnessed');
     expect(getHostAdapter('generic')?.id).toBe('generic');
     expect(getHostAdapter('unknown')).toBeNull();
   });
@@ -50,6 +51,14 @@ describe('HostAdapter registry and host matrix', () => {
     expect(detectHostFromAdapters({ GROKBOT: '1' })).toBe('grokbot');
     expect(detectHostFromAdapters({ GROKBOT_AGENT: '1' })).toBe('grokbot');
     expect(detectHostAdapter({})).toBeNull();
+  });
+
+  test('unharnessed kernel markers win over host markers leaked from a parent terminal', () => {
+    expect(detectHostFromAdapters({ UNHARNESSED_KERNEL_OWNER_PID: '4242' })).toBe('unharnessed');
+    expect(detectHostFromAdapters({ UNHARNESSED_CODING_AGENT_DIR: '/home/u/.unharnessed' })).toBe('unharnessed');
+    expect(detectHostFromAdapters({ UNHARNESSED_KERNEL_OWNER_PID: '4242', CLAUDECODE: '1', CURSOR_AGENT: '1' })).toBe('unharnessed');
+    expect(detectHostFromAdapters({ UNHARNESSED_KERNEL_OWNER_PID: '' })).toBe('unknown');
+    expect(HOST_ADAPTERS.unharnessed.detectSurface).toBeUndefined();
   });
 
   test('claude adapter owns surface detection while other adapters leave it null', () => {
@@ -72,6 +81,9 @@ describe('HostAdapter registry and host matrix', () => {
     expect(HOST_ADAPTERS.cursor.usage.usesRateLimitCache).toBe(false);
     expect(HOST_ADAPTERS.grokbot.usage.kind).toBe('none');
     expect(HOST_ADAPTERS.grokbot.usage.usesRateLimitCache).toBe(false);
+    expect(HOST_ADAPTERS.unharnessed.usage.kind).toBe('none');
+    expect(HOST_ADAPTERS.unharnessed.usage.usesRateLimitCache).toBe(false);
+    expect(HOST_ADAPTERS.unharnessed.usage.unavailableReason).toMatch(/^unharnessed:/);
     expect(HOST_ADAPTERS.generic.usage.kind).toBe('none');
     expect(HOST_ADAPTERS.generic.usage.usesRateLimitCache).toBe(false);
 
@@ -80,5 +92,13 @@ describe('HostAdapter registry and host matrix', () => {
     expect(HOST_ADAPTERS.antigravity.spawn).toEqual({ patternWhenNativeFanOut: 'C', supportsProjectThread: false });
     expect(HOST_ADAPTERS.grokbot.spawn).toEqual({ patternWhenNativeFanOut: 'C', supportsProjectThread: false });
     expect(HOST_ADAPTERS.generic.spawn).toEqual({ patternWhenNativeFanOut: 'C', supportsProjectThread: false });
+    expect(HOST_ADAPTERS.unharnessed.spawn).toEqual({
+      patternWhenNativeFanOut: 'C',
+      supportsProjectThread: false,
+      builtInTools: ['agent', 'background-agents'],
+    });
+    for (const host of ['claude', 'cursor', 'antigravity', 'grokbot', 'generic'] as const) {
+      expect(HOST_ADAPTERS[host].spawn.builtInTools).toBeUndefined();
+    }
   });
 });

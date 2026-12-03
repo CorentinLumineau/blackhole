@@ -129,6 +129,36 @@ export function checkAgentsSkillsDirRow(homeDir: string): InstallCheck {
   }
 }
 
+/** Where Unharnessed discovers user-level skills (it also reads a workspace's `.agents/skills` and `.unharnessed/skills`). */
+export const UNHARNESSED_SKILL_DIRS = [['.agents', 'skills'], ['.unharnessed', 'skills']] as const;
+
+/** Files a plugin root needs before an Unharnessed orchestrator can start workers from it. */
+export const UNHARNESSED_RUNTIME_FILES = ['SKILL.md', path.join('scripts', 'unharnessed-worker.ts'), path.join('scripts', 'run-context.ts')];
+
+/**
+ * Unharnessed reads `blackhole/SKILL.md` from its skill folders, and its workers need the whole
+ * plugin root beside it (agent files and scripts), not the skills.sh skill-only copy.
+ */
+export function checkUnharnessedRow(homeDir: string): InstallCheck {
+  const platform = 'Unharnessed';
+  const found = UNHARNESSED_SKILL_DIRS.map((parts) => path.join(homeDir, ...parts, 'blackhole')).filter((dir) => fs.existsSync(dir));
+  if (found.length === 0) return { platform, status: 'PASS', detail: 'not installed' };
+  const problems: string[] = [];
+  for (const dir of found) {
+    const missing = UNHARNESSED_RUNTIME_FILES.filter((rel) => !fs.existsSync(path.join(dir, rel)));
+    const agentsDir = path.join(dir, 'agents');
+    const agentCount = fs.existsSync(agentsDir) ? fs.readdirSync(agentsDir).filter((f) => AGENT_MD_FILES.has(f)).length : 0;
+    if (agentCount < AGENT_MD_FILES.size) missing.push(`agents/ (${agentCount}/${AGENT_MD_FILES.size})`);
+    if (missing.length) problems.push(`${dir} lacks ${missing.join(', ')}`);
+  }
+  if (problems.length === 0) return { platform, status: 'PASS' };
+  return {
+    platform,
+    status: 'PARTIAL',
+    detail: `${problems.join('; ')} — workers cannot start; symlink a blackhole clone there instead (README § Unharnessed)`,
+  };
+}
+
 export function checkBrokenSymlinksRow(scanDirs: string[]): InstallCheck {
   const ownBroken: string[] = [];
   const otherBroken: string[] = [];
@@ -182,9 +212,11 @@ export function runInstallChecks(repoRoot: string, homeDir: string): InstallChec
     checkCodexRow(repoRoot),
     checkSkillsShGlobalRow(homeDir),
     checkAgentsSkillsDirRow(homeDir),
+    checkUnharnessedRow(homeDir),
     checkBrokenSymlinksRow([
       path.join(homeDir, '.gemini', 'config', 'plugins'),
       path.join(homeDir, '.agents', 'skills'),
+      path.join(homeDir, '.unharnessed', 'skills'),
     ]),
   ];
 }

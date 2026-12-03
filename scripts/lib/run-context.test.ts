@@ -113,6 +113,40 @@ describe('detectHost', () => {
     expect(detectHost({ ANTIGRAVITY: '1', GROKBOT: '1' })).toBe('antigravity');
   });
 
+  test('detects an Unharnessed session and routes it to pattern C from its built-in fan-out', () => {
+    const env = { UNHARNESSED_KERNEL_OWNER_PID: '4242', UNHARNESSED_CODING_AGENT_DIR: '/home/u/.unharnessed' };
+    const ctx = detectRunContext(env, { ghAuthenticated: true }, []);
+    expect(ctx.host).toEqual({ value: 'unharnessed', source: 'env' });
+    expect(ctx.surface).toEqual({ value: 'local', source: 'env' });
+    expect(ctx.fan_out).toEqual({ value: 'agent', source: 'derived' });
+    expect(ctx.completion_events).toEqual({ value: true, source: 'derived' });
+    expect(ctx.question_channel).toEqual({ value: 'chat', source: 'agent' });
+    const routed = routeRunContext(ctx);
+    expect(routed.pattern).toBe('C');
+    expect(routed.question_channel).toBe('chat');
+    expect(routed.missing).toEqual([]);
+  });
+
+  test('an agent-reported tool keeps its agent source on a host with built-ins', () => {
+    const ctx = detectRunContext({ UNHARNESSED_KERNEL_OWNER_PID: '1' }, { ghAuthenticated: true }, ['agent']);
+    expect(ctx.fan_out).toEqual({ value: 'agent', source: 'agent' });
+    expect(ctx.completion_events).toEqual({ value: true, source: 'derived' });
+  });
+
+  test('a headless Unharnessed run has no question channel and still has fan-out', () => {
+    const ctx = detectRunContext({ UNHARNESSED_KERNEL_OWNER_PID: '1' }, { ghAuthenticated: true }, [], { surface: 'headless' });
+    const routed = routeRunContext(ctx);
+    expect(routed.question_channel).toBe('none');
+    expect(routed.pattern).toBe('B');
+    expect(routed.missing).toEqual([]);
+  });
+
+  test('hosts without built-ins still need a reported fan-out tool', () => {
+    const ctx = detectRunContext({ CLAUDECODE: '1' }, { ghAuthenticated: true }, []);
+    expect(ctx.fan_out).toEqual({ value: 'none', source: 'agent' });
+    expect(routeRunContext(ctx).missing.some((m) => m.startsWith('fan-out:'))).toBe(true);
+  });
+
   test('routes explicit grokbot and generic hosts with native fan-out to pattern C', () => {
     for (const host of ['grokbot', 'generic'] as const) {
       const ctx = detectRunContext({}, { ghAuthenticated: true }, ['agent', 'background-agents', 'ask-question'], { host });

@@ -15,7 +15,7 @@ import { HOST_CHOICES_PIPE, isConfiguredHost, type Host } from './lib/run-contex
 import { resolveHost, usageSourceFor, type UsageSource } from './lib/usage-source.ts';
 import { usageHistoryPathFor } from './lib/usage-history.ts';
 
-// Usage: bun run scripts/pace-gate.ts --current <n> --max <n> [--cache <path>] [--host claude|cursor|antigravity|grokbot|generic] [--config <path>] [--now <epoch s>] [--burn-asap]
+// Usage: bun run scripts/pace-gate.ts --current <n> --max <n> [--cache <path>] [--host claude|cursor|antigravity|grokbot|unharnessed|generic] [--config <path>] [--now <epoch s>] [--burn-asap]
 // Reads the host's usage source (usage-source.ts), as usage-budget.ts does: the rate-limit cache on
 // Claude, `agy -p /usage` on Antigravity, and explicit unavailable on Cursor, Grok Bot, generic, or unknown. The host is
 // --host, else the one run-context.json beside the config records, else the environment's.
