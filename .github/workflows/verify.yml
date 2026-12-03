@@ -24,6 +24,9 @@ jobs:
       matrix:
         # matrix.os keeps the check names stable; the macOS leg runs on the Mac mini pool when trusted.
         os: [ubuntu-latest, macos-latest, windows-latest]
+    # Canonical description of the pool trust expression. The same expression is repeated in the runs-on of
+    # pr-lint.yml, secret-scan.yml and the claude-plugin-validate job below; TRUST in
+    # scripts/verify.plugin-validate-ci.test.ts pins every copy against drift.
     # Trusted (push, or a PR whose head is this repo): the macOS leg runs on the Mac mini pool
     # `[self-hosted, mba]`. Only push and same-repo pull_request events reach the pool; any other event or a fork PR stays hosted, and the ubuntu and windows legs stay
     # GitHub-hosted for cross-OS coverage.
@@ -131,7 +134,10 @@ jobs:
   protocol-conformance:
     name: Protocol Conformance
     needs: [verify, claude-plugin-validate]
-    # Compares needs.*.result only and checks nothing out: it stays GitHub-hosted so an always() job never queues behind pool work.
+    # Compares needs.*.result only and checks nothing out: it stays GitHub-hosted so the aggregate job itself never queues
+    # for a runner or holds the verify-<ref> concurrency group. needs still waits for the pool jobs, so with the pool
+    # offline or its lane saturated the required check stays pending until those jobs start or time out.
+    # The pool lane limit is owned outside this repo.
     if: ${{ !startsWith(github.ref, 'refs/tags/') && always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

@@ -2,6 +2,9 @@ name: PR lint
 # Mechanical PR checks that used to be review prose: issue link (V-GIT-01),
 # main base or a live stack (V-STACK-01), no unstacked overlap (V-STACK-02). Script: scripts/pr-lint.sh.
 # Runner: the Mac mini pool `[self-hosted, mba]` on push or when the PR head is this repo, else ubuntu-latest.
+# Trust boundary: same-repo PR branches run PR code on the persistent pool, so the boundary is repo write access.
+# bun does not run dependency lifecycle scripts unless listed in trustedDependencies (none is), so
+# `bun install --frozen-lockfile` executes no dependency install hooks; --ignore-scripts is deliberately not added.
 
 on:
   pull_request:

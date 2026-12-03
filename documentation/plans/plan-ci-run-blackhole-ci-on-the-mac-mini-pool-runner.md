@@ -5,7 +5,7 @@ status: archived
 outcome: implemented
 review_trigger: "on issue-close #1814"
 created: 2026-12-02
-last_updated: 2026-12-02
+last_updated: 2026-12-03
 ---
 
 # Plan: run blackhole CI on the Mac mini pool (issue #1814)
@@ -59,6 +59,10 @@ Owner-gated paths: `.github/workflows/**` (and `.github/actions/**`) - the owner
 - **AC5 (gitleaks branches)** - **AC**: `scripts/gitleaks-scan.test.ts` runs the script with a stubbed `PATH` (fake `uname`, `curl`, `sha256sum`/`shasum`, git repo fixture) and asserts: Linux-x86_64 selects `gitleaks_8.28.0_linux_x64.tar.gz` with the linux SHA; Darwin-arm64 selects `darwin_arm64` with its SHA; any other `uname` pair exits 2 with `unsupported platform`; a wrong checksum exits 3 with `gitleaks checksum mismatch`; `shasum -a 256` fallback is exercised when `sha256sum` is absent. The test reads the pinned SHAs from the script, and a mutation (altered SHA constant) must flip the mismatch case.
 - **AC6 (CI proof)** - **AC**: on the pushed head, `gh pr checks 1815 -R CorentinLumineau/blackhole` shows verify (all 3 OS legs), Claude Plugin Validate, Protocol Conformance, pr-lint, secret-scan, agent-claim green; quote job names and states in worker_json. If the pool is offline and a pool job queues, report it; Protocol Conformance must still report.
 - **AC7 (docs)** - **AC**: workflow comments name the runner rationale; `setup-bun` description mentions the pool; no other docs change.
+
+## Deviations from the shipped PR
+
+`agent-claim.yml` stays GitHub-hosted (the shipped test asserts it never names the pool), so AC1 and Task Step 2 do not apply to `agent-claim:check` and `agent-claim:apply`. The pool set is `pr-lint`, `secret-scan`, `claude-plugin-validate` and the macOS `verify` leg.
 
 ## Dependency Notes
 

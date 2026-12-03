@@ -120,6 +120,14 @@ describe('gitleaks-scan.sh offline guards', () => {
     });
   });
 
+  // Pinned digests are read from the script so a version bump needs no test edit.
+  const pinnedSha = (platform: string): string => {
+    const text = fs.readFileSync(SCRIPT_PATH, 'utf-8');
+    const m = text.match(new RegExp(`PLATFORM=${platform}\\s+SHA256=(\\S+?)\\s*;;`));
+    expect(m, `pinned SHA256 for ${platform}`).not.toBeNull();
+    return m![1];
+  };
+
   // Platform and digest branches: every external command is a PATH stub, so nothing touches the network.
   const stubBin = (dir: string, uname: [string, string], extra: Record<string, string> = {}) => {
     const bin = path.join(dir, '.stub-bin');
@@ -158,7 +166,7 @@ describe('gitleaks-scan.sh offline guards', () => {
       expect(r.status).toBe(3);
       expect(fs.readFileSync(path.join(dir, 'curl-url'), 'utf-8')).toContain('gitleaks_8.28.0_darwin_arm64.tar.gz');
       expect(r.stderr).toContain('got feedface');
-      expect(r.stderr).toContain('want d942f3ad147250c9edbaab3fed9e482f98d3b59ba10ae97b8d75647e3ade492c');
+      expect(r.stderr).toContain(`want ${pinnedSha('darwin_arm64')}`);
       expect(r.stderr).toContain('darwin_arm64');
     });
   });
@@ -171,7 +179,24 @@ describe('gitleaks-scan.sh offline guards', () => {
       const r = runStubbed(dir, base, head, bin);
       expect(r.status).toBe(3);
       expect(fs.readFileSync(path.join(dir, 'curl-url'), 'utf-8')).toContain('gitleaks_8.28.0_linux_x64.tar.gz');
-      expect(r.stderr).toContain('want a65b5253807a68ac0cafa4414031fd740aeb55f54fb7e55f386acb52e6a840eb');
+      expect(r.stderr).toContain(`want ${pinnedSha('linux_x64')}`);
+    });
+  });
+
+  test('a matching digest passes the checksum guard and reaches tar extraction', () => {
+    withTempDir('gitleaks-match', (dir) => {
+      const base = initRepo(dir);
+      const head = commitFile(dir, 'a.txt');
+      const bin = stubBin(dir, ['Darwin', 'arm64'], {
+        sha256sum: `echo "${pinnedSha('darwin_arm64')}  $1"`,
+        // Records the call then fails, so the real gitleaks binary is never needed.
+        tar: `echo "$@" > "${dir}/tar-args"; exit 99`,
+      });
+      const r = runStubbed(dir, base, head, bin);
+      expect(r.status).not.toBe(3);
+      expect(r.status).toBe(99);
+      expect(fs.readFileSync(path.join(dir, 'tar-args'), 'utf-8')).toContain('-xzf');
+      expect(fs.readFileSync(path.join(dir, 'curl-url'), 'utf-8')).toContain('darwin_arm64');
     });
   });
 
