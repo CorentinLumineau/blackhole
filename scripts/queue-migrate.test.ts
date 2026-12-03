@@ -65,9 +65,11 @@ describe('migrateQueueEntries', () => {
       let n = 1;
       for (const status of Object.keys(LEGACY_STATUS_MAP)) entries[String(n++)] = { status, phase: 'implement', pr: 1 };
       for (const phase of Object.keys(LEGACY_PHASE_MAP)) entries[String(n++)] = { status: 'ready', phase };
+      const livePath = path.join(dir, 'queue.json');
+      fs.writeFileSync(livePath, JSON.stringify({ issues: entries }));
       const tmpPath = path.join(dir, 'queue.json.tmp');
       fs.writeFileSync(tmpPath, JSON.stringify({ issues: migrateQueueEntries(entries).issues }));
-      expect(validateStateWrite({ tmpPath, livePath: null, entityKey: 'issues' })).toEqual({ ok: true });
+      expect(validateStateWrite({ tmpPath, livePath, entityKey: 'issues' })).toEqual({ ok: true });
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

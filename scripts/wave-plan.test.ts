@@ -212,7 +212,7 @@ describe('wave-plan check multi-repo receipt', () => {
     const queueB = { issues: { '1': { status: 'ready', pareto: p(9, 1) }, '2': { status: 'ready', pareto: p(1, 10) } } };
     const a = campaign(queueA, { repo: 'o/a', parallel_max: 3 });
     const b = campaign(queueB, { repo: 'o/b', parallel_max: 3 });
-    const dirsArgs = ['--campaign-dir', a, '--campaign-dir', b, '--parallel-max', '1'];
+    const dirsArgs = ['--campaign-dir', b, '--campaign-dir', a, '--parallel-max', '1'];
     const plan = JSON.parse(run('plan', ...dirsArgs).out);
     expect(plan.units.map((u: { id: string }) => u.id)).toEqual(['o/b#1']);
 
