@@ -6,14 +6,14 @@ import * as path from 'path';
 import { root } from '../build/paths.ts';
 import { readJsonFile } from '../fs.ts';
 import type { ForgeCheck } from '../forge-adapter/types.ts';
-import { checksFromSnapshot, ciVerdict, ignoredChecksFromConfig, requiredChecksFromConfig, unconfiguredPendingMessage, withoutSupersededCancelled, type CiVerdictOptions } from './ci-verdict.ts';
+import { checksFromSnapshot, ciVerdict, ignoredChecksFromConfig, requiredChecksFromConfig, unconfiguredPendingMessage, withoutSupersededRuns, type CiVerdictOptions } from './ci-verdict.ts';
 
 const fixture = (name: string) => {
   const file = path.join(root, 'fixtures', 'ci-verdict', name);
   return readJsonFile(file, file);
 };
 
-describe('ciVerdict drops only a CANCELLED run a newer run of the same PR workflow replaced', () => {
+describe('ciVerdict drops only a non-passing run a newer run of the same PR workflow replaced', () => {
   const PRODUCER = 'actions:1:pull_request:feat:7:main';
   const run = (conclusion: ForgeCheck['conclusion'], rest: Partial<ForgeCheck> = {}): ForgeCheck =>
     ({ name: 'pr-lint', status: 'COMPLETED', conclusion, producer: PRODUCER, ...rest });
@@ -72,7 +72,7 @@ describe('ciVerdict drops only a CANCELLED run a newer run of the same PR workfl
       run('SUCCESS', { startedAt: T1, runId: 2, suiteId: 11 }),
       run('SKIPPED', { startedAt: T2, runId: 3, suiteId: 12 }),
     ];
-    expect(ciVerdict(failSucceedSkip)).toMatchObject({ verdict: 'red', failing: ['pr-lint'] });
+    expect(ciVerdict(failSucceedSkip)).toMatchObject({ verdict: 'pending', failing: [], missing_config: 'merge_ready.required_checks' });
   });
 
   test.each([
@@ -171,10 +171,52 @@ describe('ciVerdict drops only a CANCELLED run a newer run of the same PR workfl
     expect(ciVerdict([cancelled, success])).toMatchObject({ verdict: 'red', failing: ['pr-lint'] });
   });
 
-  test('matrix row 14: an older FAILURE of the same proved producer stays red behind a newer SUCCESS', () => {
-    expect(ciVerdict([older('FAILURE'), newer('SUCCESS')])).toMatchObject({ verdict: 'red', failing: ['pr-lint'] });
-    expect(ciVerdict([older('FAILURE'), newer('SUCCESS')], { requiredChecks: ['pr-lint'] })).toMatchObject({ verdict: 'red', failing: ['pr-lint'] });
-    expect(verdictOf(failedThenPassed, [workflowRun(11, 5), workflowRun(12, 5)])).toMatchObject({ verdict: 'red', failing: ['pr-lint'] });
+  test('matrix row 14 (issue 1796): an older FAILURE of the same proved producer is replaced by a newer SUCCESS, never the reverse', () => {
+    expect(ciVerdict([older('FAILURE'), newer('SUCCESS')])).toEqual({ verdict: 'green', failing: [], pending: [], ignored: [] });
+    expect(ciVerdict([older('FAILURE'), newer('SUCCESS')], { requiredChecks: ['pr-lint'] })).toEqual({ verdict: 'green', failing: [], pending: [], ignored: [] });
+    expect(verdictOf(failedThenPassed, [workflowRun(11, 5), workflowRun(12, 5)])).toMatchObject({ verdict: 'green', failing: [] });
+    expect(ciVerdict([older('SUCCESS'), newer('FAILURE')])).toMatchObject({ verdict: 'red', failing: ['pr-lint'] });
+    expect(ciVerdict([older('SUCCESS'), newer('FAILURE')], { requiredChecks: ['pr-lint'] })).toMatchObject({ verdict: 'red', failing: ['pr-lint'] });
+  });
+
+  test('matrix row 14b (issue 1796): TIMED_OUT, ACTION_REQUIRED and STARTUP_FAILURE older runs drop under the same proof', () => {
+    for (const conclusion of ['TIMED_OUT', 'ACTION_REQUIRED', 'STARTUP_FAILURE'] as const) {
+      expect(ciVerdict([older(conclusion), newer('SUCCESS')]).verdict).toBe('green');
+    }
+  });
+
+  test('matrix row 14c (issue 1796): a newer run in a lower-id suite or run, or with an earlier start, keeps the FAILURE', () => {
+    expect(ciVerdict([run('FAILURE', { startedAt: T1, runId: 1, suiteId: 12 }), run('SUCCESS', { startedAt: T2, runId: 2, suiteId: 11 })]).verdict).toBe('red');
+    expect(ciVerdict([run('FAILURE', { startedAt: T1, runId: 2, suiteId: 11 }), run('SUCCESS', { startedAt: T2, runId: 1, suiteId: 12 })]).verdict).toBe('red');
+    expect(ciVerdict([run('FAILURE', { startedAt: T2, runId: 1, suiteId: 11 }), run('SUCCESS', { startedAt: T1, runId: 2, suiteId: 12 })]).verdict).toBe('red');
+  });
+
+  test('matrix row 14d (issue 1796): a newer SKIPPED, NEUTRAL or CANCELLED run keeps the FAILURE; a newer queued run is pending', () => {
+    for (const conclusion of ['SKIPPED', 'NEUTRAL', 'CANCELLED'] as const) {
+      const result = ciVerdict([older('FAILURE'), newer(conclusion)]);
+      expect(result.verdict).toBe('red');
+      expect(result.failing).toContain('pr-lint');
+    }
+    expect(ciVerdict([older('FAILURE'), newer(null, 'QUEUED')])).toMatchObject({ verdict: 'pending', pending: ['pr-lint'], failing: [] });
+  });
+
+  test('matrix row 14e (issue 1796): an unproved or different producer keeps the FAILURE red', () => {
+    expect(ciVerdict([older('FAILURE'), { ...newer('SUCCESS'), producer: 'actions:2:pull_request:feat:7:main' }]).verdict).toBe('red');
+    const bare = (c: ForgeCheck['conclusion'], runId: number, suiteId: number): ForgeCheck => ({ name: 'pr-lint', status: 'COMPLETED', conclusion: c, startedAt: T1, runId, suiteId });
+    expect(ciVerdict([bare('FAILURE', 1, 11), bare('SUCCESS', 2, 12)]).verdict).toBe('red');
+  });
+
+  test('matrix row 14f (issue 1796): a chain FAILURE, FAILURE, SUCCESS is green and FAILURE, SUCCESS, FAILURE is red', () => {
+    const at = (c: ForgeCheck['conclusion'], n: number) => run(c, { startedAt: `2026-11-20T11:0${n}:00Z`, runId: n, suiteId: 10 + n });
+    expect(ciVerdict([at('FAILURE', 1), at('FAILURE', 2), at('SUCCESS', 3)]).verdict).toBe('green');
+    expect(ciVerdict([at('FAILURE', 1), at('SUCCESS', 2), at('FAILURE', 3)])).toMatchObject({ verdict: 'red', failing: ['pr-lint'] });
+  });
+
+  test('matrix row 14g (issue 1796): a pull_request_target FAILURE is replaced by a newer run of the same workflow, not by another workflow', () => {
+    const target = { event: 'pull_request_target' };
+    expect(verdictOf(failedThenPassed, [workflowRun(11, 5, target), workflowRun(12, 5, target)])).toMatchObject({ verdict: 'green', failing: [] });
+    expect(verdictOf(failedThenPassed, [workflowRun(11, 5, target), workflowRun(12, 6, target)])).toMatchObject({ verdict: 'red', failing: ['pr-lint'] });
+    expect(verdictOf(failedThenPassed, [workflowRun(11, 5, target), workflowRun(12, 5)])).toMatchObject({ verdict: 'red', failing: ['pr-lint'] });
   });
 
   test('matrix row 15: a newer NEUTRAL run of the same proved producer does not replace a CANCELLED run', () => {
@@ -205,10 +247,10 @@ describe('ciVerdict drops only a CANCELLED run a newer run of the same PR workfl
     expect(ciVerdict([c1, run('CANCELLED', { startedAt: '0001-01-01T00:00:00Z', runId: 2, suiteId: 12 }), n2])).toMatchObject({ verdict: 'red', failing: ['pr-lint'] });
   });
 
-  test('withoutSupersededCancelled keeps every entry but the replaced CANCELLED, in input order', () => {
+  test('withoutSupersededRuns keeps every entry but the replaced CANCELLED, in input order', () => {
     const extra = { name: 'verify', status: 'COMPLETED', conclusion: 'FAILURE', producer: PRODUCER, startedAt: T1, runId: 3, suiteId: 11 } as const;
-    expect(withoutSupersededCancelled([older('CANCELLED'), extra, newer('SUCCESS')])).toEqual([extra, newer('SUCCESS')]);
-    expect(withoutSupersededCancelled([newer('SUCCESS'), older('CANCELLED')])).toEqual([newer('SUCCESS')]);
+    expect(withoutSupersededRuns([older('CANCELLED'), extra, newer('SUCCESS')])).toEqual([extra, newer('SUCCESS')]);
+    expect(withoutSupersededRuns([newer('SUCCESS'), older('CANCELLED')])).toEqual([newer('SUCCESS')]);
   });
 
   test('a replacement needs a different suite, a higher run id and no contrary start; missing data keeps every run', () => {
@@ -242,7 +284,7 @@ describe('ciVerdict drops only a CANCELLED run a newer run of the same PR workfl
     const other = { name: 'verify', status: 'COMPLETED', conclusion: 'CANCELLED', producer: PRODUCER, startedAt: T1, runId: 1, suiteId: 11 } as const;
     expect(ciVerdict([newer('SUCCESS'), other])).toMatchObject({ verdict: 'red', failing: ['verify'] });
     const vercel = (c: ForgeCheck['conclusion'], runId: number, suiteId: number): ForgeCheck => ({ name: 'Vercel', status: 'COMPLETED', conclusion: c, producer: PRODUCER, startedAt: T1, runId, suiteId });
-    expect(ciVerdict([newer('SUCCESS'), vercel('FAILURE', 1, 11), vercel('SUCCESS', 2, 12)], { ignoredChecks: ['^Vercel'] }).ignored).toEqual(['Vercel', 'Vercel']);
+    expect(ciVerdict([newer('SUCCESS'), vercel('FAILURE', 1, 11), vercel('SUCCESS', 2, 12)], { ignoredChecks: ['^Vercel'] }).ignored).toEqual(['Vercel']);
   });
 });
 
@@ -531,6 +573,17 @@ describe('ciVerdict (ADR-050)', () => {
       const unjoined = cli(['--checks', path.join(dir, 'superseded-run.json'), ...required]);
       expect(unjoined.status).toBe(1);
       expect(JSON.parse(unjoined.stdout)).toMatchObject({ verdict: 'red', failing: ['pr-lint'] });
+    });
+
+    test('the failed-then-passed snapshot exits 0 with its runs payload and 1 without, never a false green', () => {
+      const dir = path.join(root, 'fixtures', 'ci-verdict');
+      const required = ['--required', 'apply claim labels', '--required', 'pr-lint', '--required', 'agent-claim'];
+      const joined = cli(['--checks', path.join(dir, 'failed-then-passed.json'), '--runs', path.join(dir, 'failed-then-passed-runs.json'), ...required]);
+      expect(joined.status).toBe(0);
+      expect(JSON.parse(joined.stdout)).toMatchObject({ verdict: 'green', failing: [] });
+      const unjoined = cli(['--checks', path.join(dir, 'failed-then-passed.json'), ...required]);
+      expect(unjoined.status).toBe(1);
+      expect(JSON.parse(unjoined.stdout)).toMatchObject({ verdict: 'red' });
     });
 
     test('a runs payload that is not {workflow_runs: []}, or a --runs without a file, is a usage error', () => {

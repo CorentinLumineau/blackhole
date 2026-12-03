@@ -35,4 +35,5 @@ jobs:
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           READY_LABEL: ready
+          READY_CLAIM_PREFIX: "in-progress:"
         run: bash scripts/pr-lint.sh

@@ -153,6 +153,17 @@ export function validateAcResult(row: unknown, path: string): string[] {
   return errors.map((error) => `${path}.${error}`);
 }
 
+// The reviewer's per-`Closes`-member criterion row: an `ac_results[]` row plus the `issue` it belongs to.
+export function validateCriterionRow(row: unknown, path: string): string[] {
+  const errors = validateAcResult(row, path);
+  if (isObject(row)) {
+    const issueErrors: string[] = [];
+    requireField(issueErrors, row, 'issue', isNumber, 'number');
+    errors.push(...issueErrors.map((error) => `${path}.${error}`));
+  }
+  return errors;
+}
+
 export function validateAcResultsArray(value: unknown, path: string): string[] {
   return validateArrayOf(value, path, validateAcResult);
 }

@@ -86,6 +86,10 @@ this plan is about to create belongs under Touch-Paths, never here — `critical
 ## [Standard + perf-sensitive Only] Performance Budget
 ...
 
+## [Group plans only] Member Criteria
+### #<member issue>
+- AC1: <criterion the reviewer must return a verdict for>
+
 ## [Standard Only] Execution Strategy & Stop Conditions
 ...
 
@@ -116,6 +120,7 @@ instruction to run at implement time instead: read the live value via its parser
 | `ac_mapping` | PASS \| FAIL |
 | `critical_files_exist` | PASS \| FAIL |
 | `mitigation_concrete` | PASS \| FAIL |
+| `member_ac_mapping` | PASS \| FAIL (only with `## Member Criteria`) |
 | `ac_sweep_conflict` | PASS \| ADVISORY |
 | `ac_sweep_scope` | PASS \| ADVISORY |
 | `touch_paths_ssot_gap` | PASS \| ADVISORY |
