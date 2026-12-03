@@ -1,5 +1,5 @@
 {
-  "refreshed_at": "2026-12-03T06:24:11.669Z",
+  "refreshed_at": "2026-12-03T06:32:35.823Z",
   "campaign_started_at": "2026-12-03T06:24:11.669Z",
   "user_queue_order": [],
   "issues": {
@@ -29,6 +29,8 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 0,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 5,
         "effort": 9,
@@ -39,9 +41,7 @@
           "deps": {},
           "pr": null
         }
-      },
-      "ac_count": 0,
-      "notes": "auto-sync ingest"
+      }
     },
     "1347": {
       "title": "security(hooks): unmodelled Bash writers and dangling-symlink Write leaf reach protected state-dir paths",
@@ -70,6 +70,8 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 0,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 8,
         "effort": 5,
@@ -80,9 +82,7 @@
           "deps": {},
           "pr": null
         }
-      },
-      "ac_count": 0,
-      "notes": "auto-sync ingest"
+      }
     },
     "1357": {
       "title": "security(hooks): evaluate an OS-level sandbox (read-only .blackhole for workers) instead of parsing every shell writer",
@@ -110,6 +110,8 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 0,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 3,
         "effort": 3,
@@ -120,9 +122,7 @@
           "deps": {},
           "pr": null
         }
-      },
-      "ac_count": 0,
-      "notes": "auto-sync ingest"
+      }
     },
     "1372": {
       "title": "feat(campaign): first-class multi-repo campaign (one gate, one shared budget, per-repo merge contract)",
@@ -149,6 +149,8 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 6,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 6,
         "effort": 9,
@@ -159,9 +161,7 @@
           "deps": {},
           "pr": null
         }
-      },
-      "ac_count": 6,
-      "notes": "auto-sync ingest"
+      }
     },
     "1405": {
       "title": "refactor(docs-lifecycle): Duplicate mechanisms in two shapes (blackhole side)",
@@ -188,6 +188,8 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 0,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 3,
         "effort": 8,
@@ -198,9 +200,7 @@
           "deps": {},
           "pr": null
         }
-      },
-      "ac_count": 0,
-      "notes": "auto-sync ingest"
+      }
     },
     "1466": {
       "title": "docs: decide the documented rung 1 transcript glob form (follow-up of #1459 item 4)",
@@ -227,6 +227,8 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 0,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 2,
         "effort": 1,
@@ -237,9 +239,7 @@
           "deps": {},
           "pr": null
         }
-      },
-      "ac_count": 0,
-      "notes": "auto-sync ingest"
+      }
     },
     "1506": {
       "title": "refactor(hooks): trim the Bash write-target guard to the state-dir and worktree-containment core",
@@ -266,6 +266,8 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 0,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 5,
         "effort": 6,
@@ -276,9 +278,7 @@
           "deps": {},
           "pr": null
         }
-      },
-      "ac_count": 0,
-      "notes": "auto-sync ingest"
+      }
     },
     "1507": {
       "title": "refactor(hooks): re-audit the main-clone git guard and static patterns; drop removal-shape detection from the shell scanner",
@@ -305,6 +305,8 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 0,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 3,
         "effort": 5,
@@ -315,9 +317,7 @@
           "deps": {},
           "pr": null
         }
-      },
-      "ac_count": 0,
-      "notes": "auto-sync ingest"
+      }
     },
     "1509": {
       "title": "feat(campaign): structured scope input campaign.repos[] (slice 2 of #1372)",
@@ -344,6 +344,8 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 0,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 5,
         "effort": 7,
@@ -354,9 +356,7 @@
           "deps": {},
           "pr": null
         }
-      },
-      "ac_count": 0,
-      "notes": "auto-sync ingest"
+      }
     },
     "1510": {
       "title": "feat(campaign): per-repo Merge row in the launch gate (slice 3 of #1372)",
@@ -383,6 +383,8 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 0,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 4,
         "effort": 4,
@@ -393,9 +395,7 @@
           "deps": {},
           "pr": null
         }
-      },
-      "ac_count": 0,
-      "notes": "auto-sync ingest"
+      }
     },
     "1511": {
       "title": "feat(campaign): per-repo doctor and bootstrap, park a failing repo (slice 4 of #1372)",
@@ -422,6 +422,8 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 0,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 5,
         "effort": 6,
@@ -432,9 +434,7 @@
           "deps": {},
           "pr": null
         }
-      },
-      "ac_count": 0,
-      "notes": "auto-sync ingest"
+      }
     },
     "1518": {
       "title": "epic(audit): Feature d'audit : créer/importer/améliorer (agent ou workflow dédié)",
@@ -462,6 +462,8 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 9,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 6,
         "effort": 9,
@@ -472,9 +474,7 @@
           "deps": {},
           "pr": null
         }
-      },
-      "ac_count": 9,
-      "notes": "auto-sync ingest"
+      }
     },
     "1521": {
       "title": "feat(roadmap): regenerate a consumer roadmap document from the scores on every run",
@@ -502,6 +502,8 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 0,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 4,
         "effort": 5,
@@ -512,9 +514,7 @@
           "deps": {},
           "pr": null
         }
-      },
-      "ac_count": 0,
-      "notes": "auto-sync ingest"
+      }
     },
     "1534": {
       "title": "chore(board): Tester Vercel Board comme tableau de coordination des agents",
@@ -541,6 +541,8 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 0,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 3,
         "effort": 6,
@@ -551,9 +553,7 @@
           "deps": {},
           "pr": null
         }
-      },
-      "ac_count": 0,
-      "notes": "auto-sync ingest"
+      }
     },
     "1535": {
       "title": "feat(release): zero-token, event-driven release pipeline (ADR-063)",
@@ -580,6 +580,8 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 0,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 8,
         "effort": 5,
@@ -590,9 +592,7 @@
           "deps": {},
           "pr": null
         }
-      },
-      "ac_count": 0,
-      "notes": "auto-sync ingest"
+      }
     },
     "1630": {
       "title": "feat(forge-sync): mirror the queue DAG to GitHub native issue dependencies and sub-issues",
@@ -620,6 +620,8 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 0,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 3,
         "effort": 5,
@@ -630,9 +632,7 @@
           "deps": {},
           "pr": null
         }
-      },
-      "ac_count": 0,
-      "notes": "auto-sync ingest"
+      }
     },
     "1640": {
       "title": "fix(hooks): Orchestrator config.json edits and git restore of tracked state stay denied from a linked worktree",
@@ -659,6 +659,8 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 0,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 3,
         "effort": 4,
@@ -669,9 +671,7 @@
           "deps": {},
           "pr": null
         }
-      },
-      "ac_count": 0,
-      "notes": "auto-sync ingest"
+      }
     },
     "1679": {
       "title": "epic: smarter grouping and epic splitting, one plan per PR (milestones), with a regression-proof CI",
@@ -699,6 +699,8 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 0,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 4,
         "effort": 9,
@@ -709,9 +711,7 @@
           "deps": {},
           "pr": null
         }
-      },
-      "ac_count": 0,
-      "notes": "auto-sync ingest"
+      }
     },
     "1681": {
       "title": "status page: refresh automatically at every turn end (one call, enforced) instead of a manual ~20-call step",
@@ -740,6 +740,8 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 0,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 6,
         "effort": 6,
@@ -750,9 +752,7 @@
           "deps": {},
           "pr": null
         }
-      },
-      "ac_count": 0,
-      "notes": "auto-sync ingest"
+      }
     },
     "1688": {
       "title": "fix(dispatch): route flags must be binding at dispatch: design/brainstorm need owner concept approval, research/investigate run first, no waivable V-AUTO-03",
@@ -779,6 +779,8 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 5,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 9,
         "effort": 7,
@@ -789,9 +791,7 @@
           "deps": {},
           "pr": null
         }
-      },
-      "ac_count": 5,
-      "notes": "auto-sync ingest"
+      }
     },
     "1706": {
       "title": "feat(campaign): Record routes before dispatch; claim at dispatch with campaign-label fallback; one-line claim report",
@@ -811,6 +811,7 @@
       "size": null,
       "labels": [
         "blackhole/backlog",
+        "pareto:P3",
         "kind/feature",
         "priority:P3"
       ],
@@ -848,6 +849,7 @@
       "size": null,
       "labels": [
         "blackhole/backlog",
+        "pareto:P3",
         "kind/feature",
         "priority:P3"
       ],
@@ -885,6 +887,7 @@
       "size": null,
       "labels": [
         "blackhole/backlog",
+        "pareto:P3",
         "kind/feature",
         "priority:P3"
       ],
@@ -929,6 +932,8 @@
       ],
       "milestone": null,
       "epic_parent": 1698,
+      "ac_count": 7,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 5,
         "effort": 5,
@@ -939,9 +944,7 @@
           "deps": {},
           "pr": null
         }
-      },
-      "ac_count": 7,
-      "notes": "auto-sync ingest"
+      }
     },
     "1731": {
       "title": "feat(docs-lifecycle): post-merge lifecycle_debt ledger step per repos[] root (slice 3 of #1698)",
@@ -968,6 +971,8 @@
       ],
       "milestone": null,
       "epic_parent": 1698,
+      "ac_count": 6,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 4,
         "effort": 2,
@@ -978,9 +983,7 @@
           "deps": {},
           "pr": null
         }
-      },
-      "ac_count": 6,
-      "notes": "auto-sync ingest"
+      }
     },
     "1732": {
       "title": "feat(status-page): turn-end hook that enforces the status refresh (hook leg split from #1681)",
@@ -1007,6 +1010,8 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 0,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 3,
         "effort": 4,
@@ -1017,9 +1022,7 @@
           "deps": {},
           "pr": null
         }
-      },
-      "ac_count": 0,
-      "notes": "auto-sync ingest"
+      }
     },
     "1740": {
       "title": "feat(docs-lifecycle): publish resolved doc contract and change hash in doc-health.json (slice 2 of #1402)",
@@ -1046,6 +1049,8 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 0,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 4,
         "effort": 3,
@@ -1056,9 +1061,7 @@
           "deps": {},
           "pr": null
         }
-      },
-      "ac_count": 0,
-      "notes": "auto-sync ingest"
+      }
     },
     "1741": {
       "title": "feat(docs-lifecycle): doc-writing agents cite the resolved doc contract (slice 3 of #1402)",
@@ -1085,6 +1088,8 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 0,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 4,
         "effort": 3,
@@ -1095,9 +1100,7 @@
           "deps": {},
           "pr": null
         }
-      },
-      "ac_count": 0,
-      "notes": "auto-sync ingest"
+      }
     },
     "1742": {
       "title": "feat(stack): native stacked PRs slice 2, live write probe on a throwaway base (settles restack, sync merge, PATCH base, token permissions)",
@@ -1118,12 +1121,14 @@
       "labels": [
         "size:s",
         "blackhole/backlog",
-        "pareto:P2",
+        "pareto:P3",
         "kind/feature",
         "priority:P3"
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 0,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 5,
         "effort": 3,
@@ -1134,9 +1139,7 @@
           "deps": {},
           "pr": null
         }
-      },
-      "ac_count": 0,
-      "notes": "auto-sync ingest"
+      }
     },
     "1743": {
       "title": "feat(stack): native stacked PRs slice 3, create/extend native stacks at Step 3b for linear chains with per-child manual fallback",
@@ -1163,6 +1166,8 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 0,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 5,
         "effort": 5,
@@ -1173,9 +1178,7 @@
           "deps": {},
           "pr": null
         }
-      },
-      "ac_count": 0,
-      "notes": "auto-sync ingest"
+      }
     },
     "1752": {
       "title": "feat(plugin): HostAdapter + PlatformAdapter — any agent, any OS",
@@ -1204,6 +1207,8 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 11,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 7,
         "effort": 8,
@@ -1214,9 +1219,7 @@
           "deps": {},
           "pr": null
         }
-      },
-      "ac_count": 11,
-      "notes": "auto-sync ingest"
+      }
     },
     "1757": {
       "title": "epic: campaign automation tools (CLI first, optional MCP) for PR readiness, merge trains, approvals, decisions, worker slots",
@@ -1242,6 +1245,8 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 6,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 7,
         "effort": 8,
@@ -1252,9 +1257,7 @@
           "deps": {},
           "pr": null
         }
-      },
-      "ac_count": 6,
-      "notes": "auto-sync ingest"
+      }
     },
     "1759": {
       "title": "feat(scripts): file-backed merge-train step (one idempotent step per call; stuck PRs never block)",
@@ -1280,6 +1283,8 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 0,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 8,
         "effort": 5,
@@ -1290,9 +1295,7 @@
           "deps": {},
           "pr": null
         }
-      },
-      "ac_count": 0,
-      "notes": "auto-sync ingest"
+      }
     },
     "1761": {
       "title": "feat(campaign-record): JSON input for park and resolve, schema-validated",
@@ -1318,6 +1321,8 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 0,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 4,
         "effort": 2,
@@ -1328,9 +1333,7 @@
           "deps": {},
           "pr": null
         }
-      },
-      "ac_count": 0,
-      "notes": "auto-sync ingest"
+      }
     },
     "1762": {
       "title": "feat(scripts): cross-session worker-slot lock file (account + host scoped caps)",
@@ -1356,6 +1359,8 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 0,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 5,
         "effort": 5,
@@ -1366,9 +1371,7 @@
           "deps": {},
           "pr": null
         }
-      },
-      "ac_count": 0,
-      "notes": "auto-sync ingest"
+      }
     },
     "1763": {
       "title": "docs(mcp): ADR + Claude-Code-only stdio MCP wrapping the campaign CLIs",
@@ -1394,6 +1397,8 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 0,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 3,
         "effort": 4,
@@ -1404,9 +1409,7 @@
           "deps": {},
           "pr": null
         }
-      },
-      "ac_count": 0,
-      "notes": "auto-sync ingest"
+      }
     },
     "1769": {
       "title": "feat(campaign): Clean up worktree and local/remote branch after a campaign PR merges",
@@ -1434,13 +1437,13 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 0,
+      "notes": "another lane: in-progress:antigravity",
       "pareto": {
         "gain": 7,
         "effort": 5,
         "priority": 42
-      },
-      "ac_count": 0,
-      "notes": "another lane: in-progress:antigravity"
+      }
     },
     "1772": {
       "title": "docs(run-context): document HostAdapter hosts (grokbot, generic) and stack_api field",
@@ -1466,6 +1469,8 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 0,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 3,
         "effort": 2,
@@ -1476,9 +1481,7 @@
           "deps": {},
           "pr": null
         }
-      },
-      "ac_count": 0,
-      "notes": "auto-sync ingest"
+      }
     },
     "1773": {
       "title": "feat(stack): native stacked PRs slice 4, bottom-PR-only merge-async integration and queue.json merge_after mapping",
@@ -1504,6 +1507,8 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 0,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 5,
         "effort": 7,
@@ -1514,9 +1519,7 @@
           "deps": {},
           "pr": null
         }
-      },
-      "ac_count": 0,
-      "notes": "auto-sync ingest"
+      }
     },
     "1774": {
       "title": "test(windows): verify writeBunCliStub .cmd execution on windows-latest for gh/gt CLI tests",
@@ -1543,6 +1546,8 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 0,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 3,
         "effort": 4,
@@ -1553,9 +1558,7 @@
           "deps": {},
           "pr": null
         }
-      },
-      "ac_count": 0,
-      "notes": "auto-sync ingest"
+      }
     },
     "1778": {
       "title": "feat(plugin): set and swap phase:* labels on issue and PR at every phase transition (realtime board source of truth)",
@@ -1585,13 +1588,13 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 7,
+      "notes": "another lane: in-progress:antigravity",
       "pareto": {
         "gain": 7,
         "effort": 5,
         "priority": 42
-      },
-      "ac_count": 7,
-      "notes": "another lane: in-progress:antigravity"
+      }
     },
     "1785": {
       "title": "fix(waves): drain-first is advisory only, no dispatch-time check; stale merged-PR entries pollute the drain group",
@@ -1617,6 +1620,8 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 0,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 9,
         "effort": 4,
@@ -1627,9 +1632,7 @@
           "deps": {},
           "pr": null
         }
-      },
-      "ac_count": 0,
-      "notes": "auto-sync ingest"
+      }
     },
     "1787": {
       "title": "fix(waves): typed drainStep table and drain-before-wave ordering",
@@ -1659,6 +1662,8 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 4,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 9,
         "effort": 4,
@@ -1672,13 +1677,11 @@
           "pr": 1810
         }
       },
-      "ac_count": 4,
-      "notes": "auto-sync ingest",
       "pr_facts": {
         "state": "open",
         "verdict": null,
         "mergeable": null,
-        "read_at": "2026-12-03T06:24:11.669Z"
+        "read_at": "2026-12-03T06:32:35.823Z"
       }
     },
     "1788": {
@@ -1708,6 +1711,8 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 4,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 9,
         "effort": 5,
@@ -1720,9 +1725,7 @@
           },
           "pr": null
         }
-      },
-      "ac_count": 4,
-      "notes": "auto-sync ingest"
+      }
     },
     "1789": {
       "title": "feat(waves): wave-plan.ts check, receipt and mandatory spawn step (V-WAVE-01)",
@@ -1750,6 +1753,8 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 3,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 9,
         "effort": 5,
@@ -1762,9 +1767,7 @@
           },
           "pr": null
         }
-      },
-      "ac_count": 3,
-      "notes": "auto-sync ingest"
+      }
     },
     "1790": {
       "title": "feat(waves): bind state writes and worker returns to the wave receipt (V-WAVE-02)",
@@ -1792,6 +1795,8 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 3,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 9,
         "effort": 4,
@@ -1804,9 +1809,7 @@
           },
           "pr": null
         }
-      },
-      "ac_count": 3,
-      "notes": "auto-sync ingest"
+      }
     },
     "1791": {
       "title": "feat(sizing): oversize check from ac_count and size_loc (R6)",
@@ -1834,6 +1837,8 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 1,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 6,
         "effort": 3,
@@ -1846,9 +1851,7 @@
           },
           "pr": null
         }
-      },
-      "ac_count": 1,
-      "notes": "auto-sync ingest"
+      }
     },
     "1792": {
       "title": "feat(split): stop splitting on size alone",
@@ -1876,6 +1879,8 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 1,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 6,
         "effort": 3,
@@ -1888,9 +1893,7 @@
           },
           "pr": null
         }
-      },
-      "ac_count": 1,
-      "notes": "auto-sync ingest"
+      }
     },
     "1793": {
       "title": "feat(review): per-Closes acceptance-criteria audit for multi-issue PRs",
@@ -1918,6 +1921,8 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 1,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 6,
         "effort": 5,
@@ -1929,13 +1934,11 @@
           "pr": 1809
         }
       },
-      "ac_count": 1,
-      "notes": "auto-sync ingest",
       "pr_facts": {
         "state": "open",
         "verdict": null,
         "mergeable": null,
-        "read_at": "2026-12-03T06:24:11.669Z"
+        "read_at": "2026-12-03T06:32:35.823Z"
       }
     },
     "1794": {
@@ -1965,6 +1968,8 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 1,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 6,
         "effort": 6,
@@ -1978,9 +1983,7 @@
           },
           "pr": null
         }
-      },
-      "ac_count": 1,
-      "notes": "auto-sync ingest"
+      }
     },
     "1795": {
       "title": "fix(workers): multi-repo campaign worker overwrote blackhole PR #1782's body with a monorepo PR body",
@@ -2001,10 +2004,13 @@
       "labels": [
         "priority:P2",
         "blackhole/backlog",
+        "pareto:P3",
         "kind/bug"
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 0,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 6,
         "effort": 3,
@@ -2015,9 +2021,7 @@
           "deps": {},
           "pr": null
         }
-      },
-      "ac_count": 0,
-      "notes": "auto-sync ingest"
+      }
     },
     "1796": {
       "title": "fix(ci-verdict): a check's newest run does not supersede an older FAILURE in another suite",
@@ -2039,11 +2043,14 @@
         "priority:P1",
         "blackhole/backlog",
         "ready",
+        "pareto:P1",
         "kind/bug",
         "in-progress:claude"
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 0,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 8,
         "effort": 2,
@@ -2055,13 +2062,11 @@
           "pr": 1816
         }
       },
-      "ac_count": 0,
-      "notes": "auto-sync ingest",
       "pr_facts": {
         "state": "open",
         "verdict": null,
         "mergeable": null,
-        "read_at": "2026-12-03T06:24:11.669Z"
+        "read_at": "2026-12-03T06:32:35.823Z"
       }
     },
     "1800": {
@@ -2080,7 +2085,9 @@
         "documentation/**"
       ],
       "size": null,
-      "labels": [],
+      "labels": [
+        "pareto:P2"
+      ],
       "milestone": null,
       "epic_parent": null,
       "ac_count": 0,
@@ -2113,7 +2120,9 @@
         "documentation/**"
       ],
       "size": null,
-      "labels": [],
+      "labels": [
+        "pareto:P4"
+      ],
       "milestone": null,
       "epic_parent": null,
       "ac_count": 0,
@@ -2147,6 +2156,7 @@
       ],
       "size": null,
       "labels": [
+        "pareto:P4",
         "kind/feature"
       ],
       "milestone": null,
@@ -2181,7 +2191,9 @@
         "documentation/**"
       ],
       "size": null,
-      "labels": [],
+      "labels": [
+        "pareto:P4"
+      ],
       "milestone": null,
       "epic_parent": null,
       "ac_count": 0,
@@ -2214,7 +2226,9 @@
         "documentation/**"
       ],
       "size": null,
-      "labels": [],
+      "labels": [
+        "pareto:P4"
+      ],
       "milestone": null,
       "epic_parent": null,
       "ac_count": 0,
@@ -2248,6 +2262,7 @@
       ],
       "size": null,
       "labels": [
+        "pareto:P4",
         "kind/ci"
       ],
       "milestone": null,
@@ -2283,7 +2298,8 @@
       ],
       "size": null,
       "labels": [
-        "bug"
+        "bug",
+        "pareto:P3"
       ],
       "milestone": null,
       "epic_parent": null,
@@ -2318,6 +2334,7 @@
       ],
       "size": null,
       "labels": [
+        "pareto:P2",
         "kind/bug",
         "in-progress:claude"
       ],
@@ -2325,12 +2342,6 @@
       "epic_parent": null,
       "ac_count": 0,
       "notes": "auto-sync ingest",
-      "pr_facts": {
-        "state": "open",
-        "verdict": null,
-        "mergeable": null,
-        "read_at": "2026-12-03T06:24:11.669Z"
-      },
       "pareto": {
         "gain": 7,
         "effort": 3,
@@ -2341,6 +2352,12 @@
           "deps": {},
           "pr": 1820
         }
+      },
+      "pr_facts": {
+        "state": "open",
+        "verdict": null,
+        "mergeable": null,
+        "read_at": "2026-12-03T06:32:35.823Z"
       }
     },
     "1819": {
@@ -2360,6 +2377,7 @@
       ],
       "size": null,
       "labels": [
+        "pareto:P4",
         "kind/bug"
       ],
       "milestone": null,
@@ -2395,6 +2413,7 @@
       ],
       "size": null,
       "labels": [
+        "pareto:P3",
         "kind/bug"
       ],
       "milestone": null,
@@ -2430,6 +2449,7 @@
       ],
       "size": null,
       "labels": [
+        "pareto:P4",
         "kind/chore"
       ],
       "milestone": null,
@@ -2465,6 +2485,7 @@
       ],
       "size": null,
       "labels": [
+        "pareto:P3",
         "kind/bug"
       ],
       "milestone": null,
@@ -2482,6 +2503,37 @@
           "pr": null
         }
       }
+    },
+    "1824": {
+      "title": "fix(state-branch): pull silently truncates state files over 1 MiB (ENOBUFS ignored)",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "templates/**",
+        "documentation/**"
+      ],
+      "size": null,
+      "labels": [
+        "blackhole/backlog",
+        "pareto:P1",
+        "kind/bug"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "pareto": {
+        "gain": 9,
+        "effort": 2,
+        "priority": 81
+      },
+      "ac_count": 3,
+      "notes": "auto-sync ingest"
     }
   }
 }
