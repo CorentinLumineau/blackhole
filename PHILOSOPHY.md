@@ -54,7 +54,7 @@ Non-goals:
 - No silent scope growth: unrelated discoveries become filed issues, not extra diff.
 - No merge without the configured gates; an owner-held PR stays open until the owner approves.
 
-## Boundary with Mercure
+## Boundary with Mercure: autonomous executor
 
 Mercure and Blackhole are separate products with one-way awareness.
 
