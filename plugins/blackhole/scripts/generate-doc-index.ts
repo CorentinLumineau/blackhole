@@ -9,6 +9,7 @@ import {
   ROOT_DOC_INDEX_PATH,
 } from './lib/doc-index-generate.ts';
 import { root } from './checks/check-utils.ts';
+import { resolveDocContract } from './lib/doc-contract.ts';
 
 // Issue #811 (ADR-031 Phase 1, Task 6) — thin CLI wrapper over doc-index-generate.ts. Default
 // invocation prints the full generated markdown table (header + separator + rendered rows) to
@@ -23,11 +24,13 @@ import { root } from './checks/check-utils.ts';
 
 const DOCS_DIR = path.join(root, 'documentation');
 const INDEX_PATH = path.join(root, ROOT_DOC_INDEX_PATH);
+// Own tree only: the same candidates as doc-health.check.ts, or `--write` could emit an index `verify` rejects.
+const ARCHIVE_RULE = resolveDocContract(root, { mercureContractPaths: [] }).contract.archive;
 
 function runWrite(): number {
   const existing = fs.existsSync(INDEX_PATH) ? fs.readFileSync(INDEX_PATH, 'utf-8') : null;
   try {
-    fs.writeFileSync(INDEX_PATH, renderRootIndexFile(existing, DOCS_DIR));
+    fs.writeFileSync(INDEX_PATH, renderRootIndexFile(existing, DOCS_DIR, ARCHIVE_RULE));
   } catch (err) {
     process.stderr.write(`generate-doc-index --write: cannot write ${ROOT_DOC_INDEX_PATH}: ${(err as Error).message}\n`);
     return 1;
@@ -37,7 +40,7 @@ function runWrite(): number {
 }
 
 function runCheck(): number {
-  const generated = renderDocIndexTable(buildDocIndexRows(DOCS_DIR));
+  const generated = renderDocIndexTable(buildDocIndexRows(DOCS_DIR, ARCHIVE_RULE));
   const committed = fs.readFileSync(INDEX_PATH, 'utf-8');
   // Extract the committed file's row block (everything between the header separator line and
   // the next non-`|`-prefixed line), so the diff compares row content only — not surrounding
@@ -72,7 +75,7 @@ function main(): void {
   if (process.argv.includes('--write')) {
     process.exit(runWrite());
   }
-  process.stdout.write(renderFullIndexFile(DOCS_DIR));
+  process.stdout.write(renderFullIndexFile(DOCS_DIR, ARCHIVE_RULE));
 }
 
 if (import.meta.main) {

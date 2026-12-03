@@ -1,7 +1,6 @@
 # Epic Orchestration Runbook
 
-Applies when `phase-handle.md` flags an issue as `size:l`, `size:xl`, or
-epic-shaped. The orchestrator follows this runbook instead of going directly
+Applies when `phase-handle.md` flags an issue as epic-shaped. The orchestrator follows this runbook instead of going directly
 to `phase-plan.md`.
 
 See also: `issue-splitting.md` (split triggers and child template).
@@ -12,10 +11,11 @@ See also: `issue-splitting.md` (split triggers and child template).
 
 An issue is epic-shaped when **any** of these hold:
 
-- Labelled `size:l`, `size:xl`, or `epic`
-- Body describes multiple separate concerns that cannot ship as one PR
-- Plan estimate > ~1 day or > ~400 LOC across unrelated domains
-- Orchestrator judgment: "this is too big for one comfortable review"
+- Labelled `epic`
+- Body describes multiple separately-revertable concerns (`issue-splitting.md` § Revert-unit rule)
+
+A `size:l` or `size:xl` label, an LOC estimate or a long duration estimate alone does not make
+an epic: a single concern ships as one PR whatever its size.
 
 ---
 
@@ -55,7 +55,7 @@ Conforms to `clarify-gates.md` § Gate Content Contract (R-003) — split sign-o
 AskQuestion:
 **Decision:** Approve the epic split (or request changes) before implementation begins.
 
-**Why this gate fired:** Epic #<N> is too large for one comfortable, reviewable PR (`epic-orchestration.md` § 1 detect-epic trigger) and has been decomposed into child issues that need sign-off before any child enters the pipeline.
+**Why this gate fired:** Epic #<N> holds separately-revertable concerns or carries the `epic` label (`epic-orchestration.md` § 1 detect-epic trigger) and has been decomposed into child issues that need sign-off before any child enters the pipeline.
 
 **Evidence:** Epic #<N> decomposed into 3 children:
 - #A — <title / concern>
