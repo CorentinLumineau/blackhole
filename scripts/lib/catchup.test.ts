@@ -73,11 +73,10 @@ describe('applyOverrides', () => {
 
 describe('floorBudget', () => {
   test('forces the gate on with both weekly lines at the floor', () => {
-    const b = floorBudget(resolveUsageBudget({ usage_budget: { max_workers: 2, weekly: { target_at_reset: 50 } } }), preset, 87.5);
+    const b = floorBudget(resolveUsageBudget({ usage_budget: { weekly: { target_at_reset: 50 } } }), preset, 87.5);
     expect(b.enabled).toBe(true);
     expect(b.weekly).toEqual({ no_new_starts_at: 87.5, stop_campaign_at: 87.5, target_at_reset: null });
     expect(b.five_hour).toEqual({ no_spawn_at: 75, stop_workers_at: 80 });
-    expect(b.max_workers).toBe(2);
     expect(b.rates).toEqual(budget.rates);
   });
 });
