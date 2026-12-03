@@ -80,3 +80,22 @@ describe('pareto-order CLI', () => {
     }
   });
 });
+
+describe('pareto-order --check-batch', () => {
+  const queue = { issues: { '1': { status: 'ready', pareto: p(8, 5) }, '5': { status: 'in-flight', pr: 9, pr_facts: { state: 'open', verdict: 'NEEDS_CHANGES' } } } };
+  test('exits 1 naming the new issue and the skipped drain item', () => {
+    const r = run('--campaign-dir', campaign(queue), '--check-batch', '1');
+    expect(r.code).toBe(1);
+    expect(r.err).toContain('#1');
+    expect(r.err).toContain('#5');
+  });
+  test('prints the batch and exits 0 when the drain item is in it', () => {
+    const r = run('--campaign-dir', campaign(queue), '--check-batch', '5,1');
+    expect(r.code).toBe(0);
+    expect(r.out).toBe('[5,1]');
+  });
+  test('--light-only ignores a heavy drain step; a malformed list exits 2', () => {
+    expect(run('--campaign-dir', campaign(queue), '--check-batch', '1', '--light-only').code).toBe(0);
+    expect(run('--campaign-dir', campaign(queue), '--check-batch', 'x').code).toBe(2);
+  });
+});
