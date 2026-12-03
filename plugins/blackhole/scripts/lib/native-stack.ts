@@ -1,5 +1,5 @@
-import fs from 'node:fs';
 import path from 'node:path';
+import { readJsonFile } from './fs.ts';
 import { runGhApi, type GhSpawnResult } from './forge-adapter/cli.ts';
 import { isUnavailable } from './forge-adapter/dependencies.ts';
 
@@ -102,7 +102,7 @@ export const useNativeStack = (stackApi: StackApiProbeResult | null | undefined)
 // ---- Guards on a PR that belongs to an open native stack (ADR-078, ADR-051 D4 for Blackhole's own actions) ----
 
 /** `position` 1 is the bottom of the stack, `size` the top; derived from the base/head chain, never from API order. */
-export type NativeStackRef = { number: number; position: number; size: number; bottom?: number };
+export type NativeStackRef = { number: number; position: number; size: number; bottom?: number; unsupported?: boolean };
 
 export type NativeAction = 'retarget' | 'merge' | 'parent';
 
@@ -118,6 +118,7 @@ export type GuardVerdict = { allowed: boolean; reason?: string };
 export const guardNativeMember = (action: NativeAction, pr: { number: number; nativeStack?: NativeStackRef | null }): GuardVerdict => {
   const stack = pr.nativeStack;
   if (!stack) return { allowed: true };
+  if (stack.unsupported) return { allowed: false, reason: `PR #${pr.number} is a member of native stack #${stack.number} whose shape is not a linear chain of open same-repo PRs; left to manual handling` };
   switch (action) {
     case 'retarget':
       return { allowed: false, reason: `PR #${pr.number} is a member of native stack #${stack.number}; its base belongs to the stack and is never retargeted` };
@@ -135,7 +136,7 @@ export const guardNativeMember = (action: NativeAction, pr: { number: number; na
 /** The `stack_api` status the last `run-context.ts` wrote under `campaignDir`; absent, unreadable or malformed is `unknown`. */
 export const readRecordedStackApi = (campaignDir: string): StackApiStatus => {
   try {
-    const record = JSON.parse(fs.readFileSync(path.join(campaignDir, 'run-context.json'), 'utf8')) as { stack_api?: { status?: unknown } };
+    const record = readJsonFile(path.join(campaignDir, 'run-context.json'), 'run-context.json') as { stack_api?: { status?: unknown } };
     const status = record.stack_api?.status;
     return status === 'available' || status === 'unavailable' ? status : 'unknown';
   } catch {

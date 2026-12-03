@@ -14,6 +14,7 @@ export type GuardResult = { exit: 0 | 1 | 3; message: string };
 const ACTIONS: NativeAction[] = ['merge', 'retarget', 'parent'];
 const KNOWN_KEYS = ['action', 'pr', 'repo-slug', 'repo-root'];
 
+/** Decide a guard `action` for PR `pr` from the open-PR `snapshot`: exit 3 when it cannot decide (unreadable snapshot or PR absent), 1 when a native-stack rule refuses, else 0. */
 export const evaluateGuard = (action: NativeAction, pr: number, snapshot: OpenPrSnapshot): GuardResult => {
   if (snapshot.status !== 'ok') return { exit: 3, message: `native-stack: could not read the open PRs: ${snapshot.reason}` };
   const member = snapshot.prs.find((p) => p.number === pr);

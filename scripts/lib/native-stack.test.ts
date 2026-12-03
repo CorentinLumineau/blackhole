@@ -247,6 +247,15 @@ describe('guardNativeMember', () => {
     }
   });
 
+  test('a member of an unsupported stack is refused for every action', () => {
+    const odd = { number: 105, nativeStack: { number: 7, position: 0, size: 0, unsupported: true } };
+    for (const action of ['retarget', 'merge', 'parent'] as const) {
+      const verdict = guardNativeMember(action, odd);
+      expect(verdict.allowed).toBe(false);
+      expect(verdict.reason).toContain('manual handling');
+    }
+  });
+
   test('retarget is refused at every position', () => {
     for (const position of [1, 2, 3]) {
       const verdict = guardNativeMember('retarget', member(position));

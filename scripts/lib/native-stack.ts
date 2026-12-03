@@ -102,7 +102,7 @@ export const useNativeStack = (stackApi: StackApiProbeResult | null | undefined)
 // ---- Guards on a PR that belongs to an open native stack (ADR-078, ADR-051 D4 for Blackhole's own actions) ----
 
 /** `position` 1 is the bottom of the stack, `size` the top; derived from the base/head chain, never from API order. */
-export type NativeStackRef = { number: number; position: number; size: number; bottom?: number };
+export type NativeStackRef = { number: number; position: number; size: number; bottom?: number; unsupported?: boolean };
 
 export type NativeAction = 'retarget' | 'merge' | 'parent';
 
@@ -118,6 +118,7 @@ export type GuardVerdict = { allowed: boolean; reason?: string };
 export const guardNativeMember = (action: NativeAction, pr: { number: number; nativeStack?: NativeStackRef | null }): GuardVerdict => {
   const stack = pr.nativeStack;
   if (!stack) return { allowed: true };
+  if (stack.unsupported) return { allowed: false, reason: `PR #${pr.number} is a member of native stack #${stack.number} whose shape is not a linear chain of open same-repo PRs; left to manual handling` };
   switch (action) {
     case 'retarget':
       return { allowed: false, reason: `PR #${pr.number} is a member of native stack #${stack.number}; its base belongs to the stack and is never retargeted` };

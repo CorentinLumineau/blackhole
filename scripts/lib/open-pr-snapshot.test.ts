@@ -250,18 +250,18 @@ describe('native stacks in the snapshot', () => {
     ]);
   });
 
-  test('a fan-out stack (two PRs on one member head) marks every member null', async () => {
+  test('a fan-out stack (two PRs on one member head) marks every member unsupported', async () => {
     const fan = [pr(1), pr(2, { baseRefName: 'feat-1' }), pr(3, { baseRefName: 'feat-1' })];
-    expect(refs(await build(fan, [stack([1, 2, 3])]))).toEqual([null, null, null]);
+    expect(refs(await build(fan, [stack([1, 2, 3])]))).toEqual([{ number: 9, position: 0, size: 0, unsupported: true }, { number: 9, position: 0, size: 0, unsupported: true }, { number: 9, position: 0, size: 0, unsupported: true }]);
   });
 
-  test('a fork-head member marks every member null', async () => {
+  test('a fork-head member marks every member unsupported', async () => {
     const forked = [pr(1), pr(2, { baseRefName: 'feat-1', headRepoIsFork: true })];
-    expect(refs(await build(forked, [stack([1, 2])]))).toEqual([null, null]);
+    expect(refs(await build(forked, [stack([1, 2])]))).toEqual([{ number: 9, position: 0, size: 0, unsupported: true }, { number: 9, position: 0, size: 0, unsupported: true }]);
   });
 
-  test('a member missing from the open-PR list marks the stack null', async () => {
-    expect(refs(await build(chain.slice(0, 2), [stack([1, 2, 3])]))).toEqual([null, null]);
+  test('a member missing from the open-PR list marks the visible members unsupported', async () => {
+    expect(refs(await build(chain.slice(0, 2), [stack([1, 2, 3])]))).toEqual([{ number: 9, position: 0, size: 0, unsupported: true }, { number: 9, position: 0, size: 0, unsupported: true }]);
   });
 
   test('a PR outside every stack stays null', async () => {

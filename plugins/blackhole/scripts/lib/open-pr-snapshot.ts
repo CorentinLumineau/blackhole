@@ -56,30 +56,39 @@ export type SnapshotIo = {
 /**
  * Position and size of each native-stack member, from the base/head chain among the members
  * (never from API order). A stack whose members are not one linear chain of open, same-repo PRs
- * gets no ref at all: a fan-out, a fork head or a member missing from the open list is left to
- * manual handling rather than guessed at.
+ * (a fan-out, a fork head or a member missing from the open list) marks each member we can see
+ * `unsupported`, so the guards refuse to act on it and it is left to manual handling.
  */
 const nativeStackRefs = (stacks: ForgeStack[], prs: SnapshotPr[]): Map<number, NativeStackRef> => {
   const byNumber = new Map(prs.map((p) => [p.number, p]));
   const refs = new Map<number, NativeStackRef>();
   for (const stack of stacks) {
     const members = stack.members.map((m) => byNumber.get(m.number));
-    if (members.length === 0 || members.some((m) => m === undefined || m.isFork)) continue;
+    const markUnsupported = () => {
+      for (const m of members) if (m) refs.set(m.number, { number: stack.number, position: 0, size: 0, unsupported: true });
+    };
+    if (members.length === 0 || members.some((m) => m === undefined || m.isFork)) {
+      markUnsupported();
+      continue;
+    }
     const chain = members as SnapshotPr[];
     const heads = new Set(chain.map((m) => m.headRefName));
-    if (heads.size !== chain.length) continue;
     const bottoms = chain.filter((m) => !heads.has(m.baseRefName));
     const children = (m: SnapshotPr) => chain.filter((c) => c.baseRefName === m.headRefName);
-    if (bottoms.length !== 1) continue;
     const ordered: SnapshotPr[] = [];
-    for (let cur: SnapshotPr | undefined = bottoms[0]; cur && ordered.length <= chain.length; cur = children(cur)[0]) {
-      if (children(cur).length > 1) {
-        ordered.length = 0;
-        break;
+    if (heads.size === chain.length && bottoms.length === 1) {
+      for (let cur: SnapshotPr | undefined = bottoms[0]; cur && ordered.length <= chain.length; cur = children(cur)[0]) {
+        if (children(cur).length > 1) {
+          ordered.length = 0;
+          break;
+        }
+        ordered.push(cur);
       }
-      ordered.push(cur);
     }
-    if (ordered.length !== chain.length) continue;
+    if (ordered.length !== chain.length) {
+      markUnsupported();
+      continue;
+    }
     ordered.forEach((m, i) => refs.set(m.number, { number: stack.number, position: i + 1, size: ordered.length, bottom: ordered[0].number }));
   }
   return refs;
