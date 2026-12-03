@@ -32,14 +32,15 @@ const USAGE = 'Usage: bun run scripts/forge-sync.ts [--campaign-dir <dir>] [--la
 
 type Config = { auto_sync?: boolean; repo?: string; forge?: string; scope_milestone?: string; scope_labels?: string[]; default_touch_paths?: string[]; size_label_prefix?: string; catchup?: unknown };
 
-/** Open issues, plus closed ones only when a live queue entry is missing from the open list. */
-async function readIssues(adapter: ForgeAdapter, queue: QueueJson | null): Promise<ForgeIssue[]> {
+/** Open issues, plus closed ones only when a live queue entry is missing from the open list; `openListComplete` when the open list fit its limit. */
+async function readIssues(adapter: ForgeAdapter, queue: QueueJson | null): Promise<{ issues: ForgeIssue[]; openListComplete: boolean }> {
   const open = (await adapter.issueList({ state: 'open', limit: ISSUE_LIMIT })).filter((i) => i.state === 'OPEN');
   const openNums = new Set(open.map((i) => String(i.number)));
   const live = Object.entries(queue?.issues ?? {}).filter(([n, e]) => !DONE_STATUSES.includes(e.status ?? '') && !openNums.has(n));
-  if (live.length === 0) return open;
+  const openListComplete = open.length < ISSUE_LIMIT;
+  if (live.length === 0) return { issues: open, openListComplete };
   const closed = (await adapter.issueList({ state: 'closed', limit: ISSUE_LIMIT })).filter((i) => i.state === 'CLOSED');
-  return [...open, ...closed];
+  return { issues: [...open, ...closed], openListComplete };
 }
 
 export function summaryLine(r: SyncResult, scope: ReturnType<typeof readScope>): string {
@@ -116,7 +117,7 @@ export async function runForgeSync(
   const first = readQueue(queuePath);
   const adapter = opts.adapter ?? adapterForCampaign(campaignDir, { repo: config.repo as string, forge: config.forge });
   const scope = readScope(config);
-  const issues = await readIssues(adapter, first.queue);
+  const { issues, openListComplete } = await readIssues(adapter, first.queue);
   const prs = await adapter.prList({ state: 'all', limit: MERGED_PR_LIMIT });
   const now = opts.now ?? new Date().toISOString();
   const laneConfig = readLaneConfig(config);
@@ -129,7 +130,7 @@ export async function runForgeSync(
     livePeerSessions: (detected?.peers ?? []).map((p) => p.session),
   };
   const landings = await readLandings(prsOutsideWindow(first.queue, issues, prs), opts.readLanding ?? ((n) => (config.repo ? readPrLanding(adapter.forge, config.repo, n) : null)));
-  const sync = (queue: QueueJson | null) => syncQueue({ queue, issues, prs, scope, config, now, lane, claimLeaseHours: laneConfig.leaseHours, landings, ...peers });
+  const sync = (queue: QueueJson | null) => syncQueue({ queue, issues, prs, scope, config, now, lane, claimLeaseHours: laneConfig.leaseHours, landings, openListComplete, ...peers });
   if (opts.dryRun) return sync(first.queue);
 
   // Re-read: a write made while the forge was being read is kept, and the sync applies on top of it.

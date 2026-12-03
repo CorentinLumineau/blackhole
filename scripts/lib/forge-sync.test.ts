@@ -162,6 +162,12 @@ describe('syncQueue — reconcile', () => {
     expect(r.queue.issues?.['4']).toEqual(queue.issues['4']);
   });
 
+  test('with the open list read whole, a live entry on neither list closes; a done entry is untouched', () => {
+    const r = sync({ queue, issues: [issue(1)], openListComplete: true });
+    expect(r.queue.issues?.['4']).toMatchObject({ status: 'closed', phase: 'done' });
+    expect(r.closed).toEqual([2, 3, 4]);
+  });
+
   test('the input queue is not mutated', () => {
     const before = JSON.stringify(queue);
     sync({ queue, issues: [issue(1, { title: 'changed' }), issue(5)], prs: [pr(11, { headRefName: 'claude/x', body: 'Closes #1' })] });
