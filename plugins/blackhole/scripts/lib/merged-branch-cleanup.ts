@@ -49,7 +49,7 @@ export type MergedBranchCleanupReport = {
 const HEX_40 = /^[0-9a-f]{40}$/i;
 
 const PR_LIST_START_LIMIT = 100;
-const PR_LIST_MAX_LIMIT = 3200;
+const PR_LIST_MAX_LIMIT = 6400;
 
 /**
  * Reads a whole PR state list. `prList` takes only a limit, so a list is complete when it comes back
