@@ -32,7 +32,7 @@ Mutations to `.blackhole/queue.json` and
 | `staged/<issue>/manifest.json` | Durable artifact staging manifest (gitignored, see § Staging (ADR-021 D1)) |
 | `archive/` | Rotated ledger snapshots and pre-mutation `queue.json` snapshots (gitignored) |
 | `doc-health.json` | Doc-tree health signal, own tree or a consumer `--repo-root`, including the advisory `lifecycle_debt` count and the resolved doc contract (`doc_contract`, `doc_contract_hash`) (gitignored, see § Doc-Health Signal) |
-| `pace-log.jsonl` | Per-spawn-round pace/resource verdicts, planned batch and effective concurrency, newest 200 lines (gitignored, written by `scripts/pace-log.ts`, diagnostic only) |
+| `pace-log.jsonl` | Per-spawn-round pace/resource/gh-budget verdicts, planned batch and effective concurrency, newest 200 lines (gitignored, written by `scripts/pace-log.ts`, diagnostic only) |
 | `usage-history.jsonl` | Weekly usage readings (`observed_at`, `used_percentage`, `resets_at`), one per `observed_at`, newest 200 lines (gitignored, appended by `scripts/usage-probe.ts`, read by the status page's Pace row) |
 | `wave-plan.json` | The last wave `scripts/wave-plan.ts plan --write` printed (`planWave`), per machine, diagnostic scratch beside `pace-log.jsonl`; never queue state (gitignored, stays local) |
 | `worker-context.json` | Runtime worker cost: median first-turn cache creation per role, spawns per merged PR, fix-round respawns split cache-warm/cold (gitignored, per machine, written by `scripts/worker-context-report.ts --record`, read by `campaign-status.ts`) |
