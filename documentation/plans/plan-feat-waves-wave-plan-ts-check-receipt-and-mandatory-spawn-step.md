@@ -42,7 +42,9 @@ Pareto: gain=5, effort=4, priority=35 (>= 30).
 
 - `scripts/wave-plan.ts`, `scripts/lib/wave-plan.ts`, `scripts/lib/pareto-order.ts` (`skip`)
 - `scripts/pace-log.ts`, `scripts/lib/pace-log.ts`
-- `scripts/checks/agents.check.ts`
+- `scripts/checks/agents.check.ts`, `scripts/lib/spawn-step.ts` (the marker check, kept out of `agents.check.ts` for its file budget)
+- `scripts/lib/build/facts.ts` (`VCODE_TABLE_ROW_COUNT` for the new V-code row)
+- `scripts/lib/state-branch.ts` and its test (`wave-receipt.json` is a per-machine file)
 - tests beside each of the above and `scripts/verify.agents.test.ts`
 - `src/references/` (`orchestrator-runtime.md`, `claude-code-native.md`, `project-thread-mode.md`,
   `multitask-mode.md`, `blackhole-state.md`, `blackhole-vcodes.md`) and the generated trees
