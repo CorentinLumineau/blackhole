@@ -16,7 +16,8 @@ export const STATUS_ALIASES: Record<string, { status: 'current'; keepOutcome: bo
   decided: { status: 'current', keepOutcome: true },
 };
 
-export const TERMINAL_OUTCOMES = ['implemented'] as const;
+export const TERMINAL_OUTCOMES = ['implemented', 'not-planned'] as const;
+export type TerminalOutcome = (typeof TERMINAL_OUTCOMES)[number];
 
 const FRONTMATTER = /^(---\r?\n)([\s\S]*?)(\r?\n---)/;
 const STATUS_LINE = /^status:[ \t]*(.*?)[ \t]*$/m;
@@ -46,12 +47,16 @@ export const normalizeStatusInContent = (content: string): string => {
   return alias ? rewrite(content, alias.status, alias.keepOutcome ? status : undefined) : content;
 };
 
-// In-PR plan closure: the plan stays in place, marked archived with outcome implemented.
-export const archivePlanInContent = (content: string): string => {
+// Marks a doc archived with the given outcome, in place. An existing `outcome:` line is kept;
+// `template` docs and docs with no `status:` line are returned byte-identical.
+export const archiveDocInContent = (content: string, outcome: TerminalOutcome): string => {
   const status = statusOf(content);
   if (status === undefined || EXEMPT_STATUSES.includes(status)) return content;
-  return rewrite(content, 'archived', TERMINAL_OUTCOMES[0]);
+  return rewrite(content, 'archived', outcome);
 };
+
+// In-PR plan closure: the plan stays in place, marked archived with outcome implemented.
+export const archivePlanInContent = (content: string): string => archiveDocInContent(content, 'implemented');
 
 export const isAdrPath = (relPath: string): boolean => /(^|\/)decisions\/ADR-[^/]*\.md$/.test(relPath);
 

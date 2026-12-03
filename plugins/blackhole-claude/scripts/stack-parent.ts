@@ -5,6 +5,7 @@ import { ownsBuildOutput } from './lib/build/paths.ts';
 import { createForgeAdapter } from './lib/forge-adapter/index.ts';
 import type { ForgeType } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
+import { readRecordedStackApi } from './lib/native-stack.ts';
 import { adapterSnapshotIo, buildOpenPrSnapshot, PR_REF_PREFIX, type OpenPrSnapshot } from './lib/open-pr-snapshot.ts';
 import { recheckStack, snapshotParentFiles } from './lib/stack-lifecycle.ts';
 import { childBranchFor } from './lib/stack-merge.ts';
@@ -56,7 +57,9 @@ const buildOutput = ownsBuildOutput(repoRoot);
 const readSnapshot = async (): Promise<OpenPrSnapshot> => {
   const forge = (typeof flags.forge === 'string' ? flags.forge : 'github') as ForgeType;
   const adapter = createForgeAdapter({ repo: requireFlag(flags, 'repo-slug'), forge });
-  return buildOpenPrSnapshot(adapterSnapshotIo(adapter, repoRoot, path.join(repoRoot, '.blackhole', 'pr-files-cache.json')));
+  return buildOpenPrSnapshot(
+    adapterSnapshotIo(adapter, repoRoot, path.join(repoRoot, '.blackhole', 'pr-files-cache.json'), readRecordedStackApi(path.join(repoRoot, '.blackhole'))),
+  );
 };
 
 const recheck = async (pr: number): Promise<number> => {

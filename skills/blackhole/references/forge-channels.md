@@ -20,6 +20,15 @@ records which one this run uses (`route.forge_channel`, `run-context.md`). The d
 sessions and fails on repositories that still carry a classic Project. On any channel other than
 `gh`, run the matching row below instead. Same inputs, same outputs; only the transport changes.
 
+**Name the repository on every call.** `gh` resolves the repository from the working directory,
+not from the number, and a PR or issue number can exist in two repos of one multi-repo campaign.
+Every `gh pr`, `gh issue` and `gh run` call (create, edit, comment, view, diff, checks, merge,
+close, list, rerun) carries `--repo <owner/name>`; the bare forms in the playbooks and the table
+below are shorthand, so add the flag when you run them. Every REST call spells
+`repos/<owner>/<repo>/...` from the repo the brief names, never from the cwd. A body or comment
+write is verified by reading the PR back from that repo. A `Closes #N` in a PR body must resolve
+to an issue in the PR's own repo.
+
 ## Operation table
 
 `{repo}` is `owner/name`. REST bodies go on stdin: `gh api -X POST <endpoint> --input - <<<'<json>'`.
@@ -42,6 +51,7 @@ sessions and fails on repositories that still carry a classic Project. On any ch
 | Change PR base | `gh pr edit N --base B` | `PATCH repos/{repo}/pulls/N` `{base}`, then `GET` and compare `base.ref`: the PATCH exit status is not evidence | `update_pull_request` (`base`) |
 | PR changed files | `gh pr diff N --name-only` | `GET repos/{repo}/pulls/N/files?per_page=100&page=N` until a short page (a rename lists `filename` and `previous_filename`; 3000 files is the cap) | `pull_request_read` (`get_files`) |
 | PR head as a git ref | `git fetch origin +refs/pull/N/head:refs/blackhole/pr/N` | same: git, no API call. One fetch serves every open PR, so the open-PR snapshot (`queue-dag.md` Step 3b) reads files locally | same: git |
+| List stacks | `gh api repos/{repo}/stacks` | `GET repos/{repo}/stacks?per_page=100&page=N` until a short page (`open: true` stacks, `state: open` members; GitHub only, read when the recorded `stack_api` is `available`) | none, use rest |
 | PR checks | `gh pr checks N` | `GET repos/{repo}/commits/{sha}/check-runs?per_page=100&page=N` and `GET repos/{repo}/commits/{sha}/status?per_page=100&page=N`, each until a short page (the default page is 30 rows), plus `GET repos/{repo}/actions/runs?head_sha={sha}&per_page=100` saved for `ci-verdict.ts --runs`. Merge the pages into one `check_runs` list and one `statuses` list, and carry the check-runs `total_count` as `check_runs_total_count`; `ci-verdict.ts` is pending when a list is shorter than its count, when a snapshot holding both lists has a bare `total_count` and no `check_runs_total_count` (a statuses count can equal a truncated check-runs page), or when the combined `state` is not `success` while every listed status passes | `pull_request_read` (`get_check_runs`, `get_status`), reading every page through the tool's page parameters (100 rows per page where it allows) and merging the pages the same way; `actions_list` for the runs |
 | Merge PR | `gh pr merge N --squash` | `PUT repos/{repo}/pulls/N/merge` `{merge_method: "squash", sha: "<head sha>"}` | `merge_pull_request` (`squash`, `expectedHeadSha`) |
 | List workflow runs | `gh run list --branch B` | `GET repos/{repo}/actions/runs?branch=B` or `?head_sha=S` | `actions_list` |

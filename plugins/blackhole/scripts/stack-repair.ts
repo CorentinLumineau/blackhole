@@ -1,7 +1,10 @@
 import * as fs from 'fs';
+import * as path from 'path';
 import { validateStateWrite } from './lib/state-write-guard.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { changePrBase } from './lib/forge-adapter/github-rest.ts';
+import { listNativeStacks } from './lib/forge-adapter/github.ts';
+import { guardNativeMember, readRecordedStackApi, type GuardVerdict } from './lib/native-stack.ts';
 import { changeGiteaPrBase, giteaApiSlug } from './lib/forge-adapter/gitea.ts';
 import { readPrHeadSha, readPrLanding, type PrLanding, type PrRowFetcher } from './lib/forge-adapter/pr-landing.ts';
 import { parseFlags, requireFlag, type Flags } from './lib/argv-flags.ts';
@@ -341,9 +344,29 @@ const readParentState = (flags: Flags, repoSlug: string, parentPr: number | null
   return landing === null ? null : forgeParentState(landing);
 };
 
+/** Decides before any PATCH whether Blackhole may change `pr`'s base. */
+export type RetargetGuard = (forge: ForgeType, repoSlug: string, pr: number) => GuardVerdict;
+
+/**
+ * Refuses to retarget a member of an open native stack, whose bases belong to the stack. Reads the
+ * stacks only on GitHub with the stack API recorded `available`; with any other recorded status a
+ * PR retargets exactly as before. A failed stack read throws, which `changeBase` reports as a
+ * failed retarget: an unread stack list is never "not a member".
+ */
+export const nativeRetargetGuard =
+  (campaignDir: string): RetargetGuard =>
+  (forge, repoSlug, pr) => {
+    if (forge !== 'github' || readRecordedStackApi(campaignDir) !== 'available') return { allowed: true };
+    const stack = listNativeStacks(repoSlug).find((s) => s.members.some((m) => m.number === pr));
+    // Retarget is refused at every position, so the member's position is not read.
+    return guardNativeMember('retarget', { number: pr, nativeStack: stack ? { number: stack.number, position: 0, size: 0 } : null });
+  };
+
 /** PATCH then read back, through the forge adapter's REST channel. A failed call is a failed retarget, never an exception. */
-const changeBase = (forge: ForgeType, repoSlug: string, pr: number, base: string): PrChangeBaseResult => {
+const changeBase = (forge: ForgeType, repoSlug: string, pr: number, base: string, guard: RetargetGuard): PrChangeBaseResult => {
   try {
+    const verdict = guard(forge, repoSlug, pr);
+    if (!verdict.allowed) return { ok: false, base: null, detail: verdict.reason };
     if (forge === 'github') return changePrBase(repoSlug, pr, base);
     if (forge === 'gitea') return changeGiteaPrBase(repoSlug, pr, base);
     return { ok: false, base: null, detail: `no retarget channel for forge "${forge}"` };
@@ -352,8 +375,14 @@ const changeBase = (forge: ForgeType, repoSlug: string, pr: number, base: string
   }
 };
 
-export const retargetAndVerify = (child: StackedChild, base: string, repoSlug: string, forge: ForgeType): boolean => {
-  const result = changeBase(forge, repoSlug, child.pr as number, base);
+export const retargetAndVerify = (
+  child: StackedChild,
+  base: string,
+  repoSlug: string,
+  forge: ForgeType,
+  guard: RetargetGuard = nativeRetargetGuard(path.join(process.cwd(), '.blackhole')),
+): boolean => {
+  const result = changeBase(forge, repoSlug, child.pr as number, base, guard);
   if (result.base === null) {
     console.error(`#${child.issue}: retarget failed — base not read back: ${result.detail ?? 'unknown error'}`);
     return false;
@@ -433,7 +462,7 @@ const applyOneRepair = (
   console.log(`#${child.issue}: parent landing is "${kind}" — action ${action}`);
   const expectedFiles = changedFileCount(repoRoot, parentTip, child.branch);
 
-  if (!retargetAndVerify(child, base, repoSlug, ctx.forge)) return false;
+  if (!retargetAndVerify(child, base, repoSlug, ctx.forge, nativeRetargetGuard(path.join(repoRoot, '.blackhole')))) return false;
 
   if (action === 'retarget-only') {
     const observed = changedFileCount(repoRoot, target, child.branch, true);
@@ -596,7 +625,7 @@ const restack = (flags: Flags): number => {
     console.error(`#${childIssue}: cannot resolve origin/${parentBranch}`);
     return 1;
   }
-  if (!retargetAndVerify(child, parentBranch, repoSlug, forge)) return 1;
+  if (!retargetAndVerify(child, parentBranch, repoSlug, forge, nativeRetargetGuard(path.join(repoRoot, '.blackhole')))) return 1;
 
   const forcePushed = child.parentTipSha !== null && !isAncestor(repoRoot, child.parentTipSha, parentHead);
   const push = { remote: 'origin', queue };
