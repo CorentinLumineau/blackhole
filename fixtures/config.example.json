@@ -5,23 +5,43 @@
   "parallel_max": 4,
   "scratchpad_dir": "/tmp/campaign",
   "size_label_prefix": "size:",
-  "default_touch_paths": ["src/**"],
+  "default_touch_paths": [
+    "src/**"
+  ],
   "issue_labels": {
     "campaign": "blackhole/backlog"
   },
   "scope_milestone": "v0.4.0",
-  "scope_labels": ["blackhole/backlog"],
+  "scope_labels": [
+    "blackhole/backlog"
+  ],
   "auto_sync": true,
   "docs_governance": {
     "enabled": true,
     "companion_files": true,
     "docs_impact_routing": true,
     "write_governance": true,
-    "severity_overrides": { "V-DOC-GOV-01": "BLOCK" }
+    "severity_overrides": {
+      "V-DOC-GOV-01": "BLOCK"
+    }
   },
   "kaizen": {
     "enabled": false,
-    "kinds": ["quickwins", "best-practices", "coverage", "refactor", "bug", "retrospective", "parity", "ux-coherence", "docs", "backlog", "ci", "deps", "perf"],
+    "kinds": [
+      "quickwins",
+      "best-practices",
+      "coverage",
+      "refactor",
+      "bug",
+      "retrospective",
+      "parity",
+      "ux-coherence",
+      "docs",
+      "backlog",
+      "ci",
+      "deps",
+      "perf"
+    ],
     "trigger": "on-empty",
     "loop_interval": 5,
     "min_priority": 30,
@@ -32,11 +52,11 @@
     "confidence_threshold": 80,
     "design_dominance_delta": 30,
     "design_autonomy": true,
-    "analyze_routing": true,
-    "brainstorm_routing": true,
-    "never_bypass": ["destructive", "credentials", "epic-go-no-go"]
+    "never_bypass": [
+      "destructive",
+      "credentials",
+      "epic-go-no-go"
+    ]
   },
-  "worker_model_policy": "cost-optimized",
-  "entry_mode": "multitask",
   "merge_mode": "gated-batch"
 }

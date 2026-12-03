@@ -9,7 +9,7 @@ const payload = (vcode: string) => ({
 // A blank `vcode` cannot be appended to the ledger, so worker-JSON validation refuses it.
 describe('finding vcode validation', () => {
   test.each(['', '   '])('a blank vcode %p is an error naming vcode', (vcode) => {
-    expect(validateReviewer(payload(vcode))).toEqual(['vcode: expected non-empty string']);
+    expect(validateReviewer(payload(vcode))).toEqual(['findings[0].vcode: expected non-empty string']);
   });
 
   test('a coded finding passes', () => {
