@@ -131,7 +131,7 @@ The starting set follows. The implementer may move a key between rows only if th
 | `scope` | `repo`, `scope_milestone`, `scope_labels` (`readScope` does not read `campaign_scope`, so `campaign_scope` stays unclaimed and lands in Other config) |
 | `order` | — |
 | `merge` | `merge_mode` |
-| `pacing` | `{usage_budget: [enabled, five_hour, weekly, windows, max_workers]}`, `catchup` (whole: the run row names the preset as set or absent; the catchup row renders it) |
+| `pacing` | `{usage_budget: [enabled, five_hour, weekly, windows]}`, `catchup` (whole: the run row names the preset as set or absent; the catchup row renders it). The worker cap is `parallel_max`; `usage_budget.max_workers` was later retired |
 | `budget` | `parallel_max` |
 | `status_page` | `status_page` |
 | `kaizen_staging` | `{kaizen: [enabled, trigger, loop_interval]}`, `{docs_governance: [enabled, write_governance]}` |
@@ -193,7 +193,7 @@ The post-change proof (V-INT-05) runs each consumer's own test through `with-tes
   - An absent block reads `absent: defaults`.
   - Every header is at most 12 characters, and every consequence is at most 140 characters.
 - [ ] **T4 Other config (red first)**: `otherConfigRow(config)` lists, sorted and by name only, every top-level key that no `LAUNCH_ROW_CLAIMS` entry claims, plus `block.key` for each live depth-1 key that a keyed claim does not render. — **AC**:
-  - On the live-shape fixture, the value contains `usage_budget_note`, `issue_484_disposition`, `default_touch_paths`, `campaign_scope`, `autonomy.merge_note`, `resource_policy.carveout_recorded_at`, `docs_governance.companion_files` and `usage_budget.max_workers` only when the Pacing row does not render it. It does not contain `usage_budget.coordination`.
+  - On the live-shape fixture, the value contains `usage_budget_note`, `issue_484_disposition`, `default_touch_paths`, `campaign_scope`, `autonomy.merge_note`, `resource_policy.carveout_recorded_at`, `docs_governance.companion_files` only when the Pacing row does not render it. It does not contain `usage_budget.coordination`. (`usage_budget.max_workers` was later retired; the cap is `parallel_max`.)
   - It contains no config value: the test asserts that `fan_out_override`'s text and `merge_note`'s text are absent.
   - With a config whose keys are all claimed, the value reads `none` and the consequence says every key is shown above.
   - A test adds an invented top-level key, `zz_new_block`, and asserts it appears. This is the "never dropped" proof.

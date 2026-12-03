@@ -1,0 +1,42 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { spawnSync } from 'child_process';
+import * as fs from 'fs';
+import * as path from 'path';
+import { makeTempDir } from './lib/fs.ts';
+
+const script = path.join(path.resolve(import.meta.dirname), 'worker-slots.ts');
+let dir: string;
+beforeEach(() => {
+  dir = makeTempDir('worker-slots-cli');
+});
+afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+const run = (...args: string[]) => {
+  const r = spawnSync('bun', ['run', script, ...args, '--dir', dir, '--account', 'acct', '--host', 'host'], { encoding: 'utf-8' });
+  return { status: r.status, out: r.stdout.trim() ? JSON.parse(r.stdout) : null, err: r.stderr };
+};
+const acquire = (session: string, issue: number, cap = 1) => run('acquire', '--cap', String(cap), '--session', session, '--repo', 'r', '--issue', String(issue), '--json');
+
+describe('worker-slots CLI', () => {
+  test('exit 0 with the slot, then exit 1 when the cap is held by another session', () => {
+    const first = acquire('a', 1);
+    expect(first.status).toBe(0);
+    expect(first.out.slot).toMatchObject({ session: 'a', repo: 'r', issue: 1 });
+    const second = acquire('b', 2);
+    expect(second.status).toBe(1);
+    expect(second.out).toMatchObject({ acquired: false, slot: null });
+  });
+
+  test('release frees the slot, status lists what is held', () => {
+    acquire('a', 1);
+    expect(run('status', '--json').out.live).toHaveLength(1);
+    expect(run('release', '--session', 'a', '--json').out.released).toHaveLength(1);
+    expect(run('status', '--json').out.live).toEqual([]);
+  });
+
+  test('bad usage exits 2', () => {
+    expect(run('acquire', '--session', 'a').status).toBe(2);
+    expect(run('bogus').status).toBe(2);
+    expect(run('release', '--session', 'a', '--issue', '3').status).toBe(2);
+  });
+});
