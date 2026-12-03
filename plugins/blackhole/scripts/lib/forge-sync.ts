@@ -44,8 +44,8 @@ export type SyncInput = {
   livePeerSessions?: string[];
   /** PR number → its landing read for a PR outside the `prs` window (`readPrLanding`); null is an unreadable PR, absent a PR not read. */
   landings?: Record<number, PrLanding | null>;
-  /** The open list was read whole (shorter than its limit): a live entry on neither list is closed, not unread. */
-  openListComplete?: boolean;
+  /** Queue keys the forge read covered with a whole open list (shorter than its limit): such an entry on neither list is closed, not unread. An entry written after the read is never in it. */
+  closeIfUnlisted?: ReadonlySet<string>;
 };
 
 export type SyncResult = {
@@ -255,7 +255,7 @@ export function syncQueue(input: SyncInput): SyncResult {
     const n = Number(key);
     const state = forgeState.get(key);
     const mergedPr = state === 'OPEN' ? undefined : merged.get(n);
-    const unlisted = state === undefined && input.openListComplete === true;
+    const unlisted = state === undefined && input.closeIfUnlisted?.has(key) === true;
     if (mergedPr || state === 'CLOSED' || unlisted) {
       issues[key] = { ...entry, status: mergedPr ? 'merged' : 'closed', phase: 'done', pr: mergedPr?.number ?? entry.pr ?? null };
       closed.push(n);

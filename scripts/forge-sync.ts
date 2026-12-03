@@ -130,7 +130,8 @@ export async function runForgeSync(
     livePeerSessions: (detected?.peers ?? []).map((p) => p.session),
   };
   const landings = await readLandings(prsOutsideWindow(first.queue, issues, prs), opts.readLanding ?? ((n) => (config.repo ? readPrLanding(adapter.forge, config.repo, n) : null)));
-  const sync = (queue: QueueJson | null) => syncQueue({ queue, issues, prs, scope, config, now, lane, claimLeaseHours: laneConfig.leaseHours, landings, openListComplete, ...peers });
+  const closeIfUnlisted = openListComplete ? new Set(Object.keys(first.queue?.issues ?? {})) : undefined;
+  const sync = (queue: QueueJson | null) => syncQueue({ queue, issues, prs, scope, config, now, lane, claimLeaseHours: laneConfig.leaseHours, landings, closeIfUnlisted, ...peers });
   if (opts.dryRun) return sync(first.queue);
 
   // Re-read: a write made while the forge was being read is kept, and the sync applies on top of it.
