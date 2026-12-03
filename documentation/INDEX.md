@@ -439,6 +439,7 @@
 | reviews/review-feat-status-page-show-state-age-and-refresh-age-on-the-page-slice-b-of-1681.md | Review artifact for issue #1928 (LGTM) | review | current | on file change |
 | reviews/review-feat-usage-usage-probe-from-oauth-and-claude-config-dir-cache-path.md | Review artifact for issue #1738 (LGTM) | review | current | on file change |
 | reviews/review-feat-wave-plan-r6-oversized-unit-refusal-at-implement-plan-budget-advisory.md | Review artifact for issue #1791 (LGTM) | review | current | on file change |
+| reviews/review-feat-waves-bind-state-writes-and-worker-returns-to-the-wave-receipt-v-wave-02.md | Review artifact for issue #1790 (LGTM) | review | current | on file change |
 | reviews/review-feat-waves-planwave-route-chain-table-and-wave-plan-ts-plan.md | Review artifact for issue #1788 (LGTM) | review | current | on file change |
 | reviews/review-feat-waves-wave-plan-check-receipt-and-mandatory-spawn-step-v-wave-01.md | Review artifact for issue #1789 (LGTM) | review | current | on file change |
 | reviews/review-feat-workflows-canonical-rolling-wave-campaign-chains-workflow-1707.md | Review artifact for issue #1707 (LGTM) | review | current | on file change |
