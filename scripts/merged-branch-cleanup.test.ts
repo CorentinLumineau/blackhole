@@ -147,18 +147,23 @@ describe('merged-branch-cleanup CLI', () => {
     } as unknown as ForgeAdapter;
     const realExit = process.exit;
     const realError = console.error;
-    const codes: number[] = [];
+    // The real process.exit never returns; the mock records only the first code per CLI run.
+    let current: number[] = [];
     process.exit = ((code?: number) => {
-      codes.push(code ?? 0);
+      current.push(code ?? 0);
     }) as typeof process.exit;
+    const codes: number[] = [];
     console.error = () => {};
     try {
       await runClaimCli('merged-branch-cleanup', 'usage', async () => {
         await runMergedBranchCleanup(['--campaign-dir', f.campaignDir, '--repo-root', f.repo], { adapter: throwingAdapter });
       });
+      codes.push(current[0]);
+      current = [];
       await runClaimCli('merged-branch-cleanup', 'usage', async () => {
         await runMergedBranchCleanup(['--bogus']);
       });
+      codes.push(current[0]);
     } finally {
       process.exit = realExit;
       console.error = realError;
