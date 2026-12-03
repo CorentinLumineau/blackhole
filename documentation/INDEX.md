@@ -124,6 +124,7 @@
 | plans/plan-doc-carry-status-line-artifacts-promised-vs-staged-vs-carried.md | Add a Doc carry row to the campaign status Run section showing artifacts promised vs staged vs carried, so a silent manifest stop shows as staged 0 against promised above 0 | plan | current | on file change |
 | plans/plan-doc-lifecycle-status-panel.md | Expose the archivable deprecated-doc count as a doc_lifecycle panel and a Docs lifecycle dashboard row in campaign-status, modelled on doc_carry | plan | archived | on issue-close #1717 |
 | plans/plan-docs-architecture-fix-stale-committed-trees-table-and-five-agents-in-the-archite.md | Plan — fix stale committed-target-trees table and "five agents" claim in the architecture maps (issue #706, R-03) | plan | current | on release |
+| plans/plan-docs-contract-root-index-generator-carry-step-and-roadmap-sync-should-use-the-re.md | Implementation plan for issue #1803: root-index generator, carry step and roadmap sync use the resolved doc-contract archive rule | plan | archived | on issue-close #1803 |
 | plans/plan-docs-lifecycle-blackhole-doc-health-checks-never-see-the-consumer-tree.md | Plan for issue #1395: let the advisory doc-health signal run against a consumer documentation/ tree via --repo-root and flag ADR files missing a decisions/INDEX.md row | plan | current | on file change |
 | plans/plan-docs-lifecycle-blackhole-writes-the-doc-corpus-but-does-not-read-it-back-as-plan.md | Design and plan for the planner's advisory documentation read-back: a deterministic matcher script (scripts/doc-related.ts) reusing concern-slug and doc-index-generate that emits related citations and a duplicate-plan signal from planner Step 3, never blocking and never auto-applied; carries ADR-066 text, tasks and acceptance criteria | plan | archived | on issue-close #1392 |
 | plans/plan-docs-lifecycle-contract-version-drift-unmanaged-blackhole-side.md | Ship the mercure review watermark in the plugin, warn at every campaign start, show a status-page row, and file one deduplicated upstream issue per mercure minor (option B) | plan | current | on issue-close #1406 |
@@ -324,6 +325,7 @@
 | reviews/review-discovery-worktree-removal-guard-allows-force-on-a-dirty-worktree-uncommitted-wo.md | Review artifact for issue #777 (LGTM) | review | current | on file change |
 | reviews/review-discovery-worktree-removal-guard-fails-closed-on-every-detached-head-review-work.md | Review artifact for issue #761 (LGTM) | review | current | on file change |
 | reviews/review-docs-architecture-fix-stale-committed-trees-table-and-five-agents-in-the-archite.md | Review artifact for issue #706 (LGTM) | review | current | on file change |
+| reviews/review-docs-contract-root-index-generator-carry-step-and-roadmap-sync-should-use-the-re.md | Review artifact for issue #1803 (LGTM) | review | current | on file change |
 | reviews/review-docs-decision-log-record-steady-state-baseline-for-decision-log-silent-prs.md | Review artifact for issue #767 (LGTM) | review | current | on file change |
 | reviews/review-docs-findings-ledger-id-shape-entity-key-asymmetry-consumer-path-resolution.md | Review artifact for issue #796 (LGTM, 1 deferred WARN) | review | current | on file change |
 | reviews/review-docs-implementer-document-gh-pr-edit-rest-patch-workaround.md | Review artifact for issue #813 (LGTM) | review | current | on file change |
@@ -372,6 +374,7 @@
 | reviews/review-fix-agy-usage-ignore-inherited-ssh-vars-when-desktop-keyring-session-is-active.md | Review artifact for issue #1797 (LGTM) | review | current | on file change |
 | reviews/review-fix-campaign-record-preserve-unknown-row-fields-in-decision-writers-1747.md | Review artifact for issue #1747 (LGTM) | review | current | on file change |
 | reviews/review-fix-config-registration-parent-key-coverage-for-nested-config-blocks-router-conf.md | Review artifact for issue #707 (LGTM, 1 deferred WARN) | review | current | on file change |
+| reviews/review-fix-docs-contract-use-the-resolved-archive-rule-in-index-generator-carry-step-an.md | Review artifact for issue #1803 (LGTM) | review | current | on file change |
 | reviews/review-fix-doctor-detect-inherited-git-dir-git-work-tree-git-index-file.md | Review artifact for issue #1777 (LGTM) | review | current | on file change |
 | reviews/review-fix-forge-adapter-pass-allow-escape-sequences-for-gh-api-job-log-reads.md | Review artifact for issue #1823 (LGTM) | review | current | on file change |
 | reviews/review-fix-forge-sync-reconcile-linked-prs-and-record-pr-facts.md | Review artifact for issue #1786 (LGTM) | review | current | on file change |
