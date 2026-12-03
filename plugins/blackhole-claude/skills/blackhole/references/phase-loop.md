@@ -31,7 +31,9 @@
   batch procedure — it internally invokes steps 0-5 below, once per issue, in
   topological `merge_after` order, persisting `queue.json` after each. Do not
   duplicate § 4's ordering/persistence logic here; this section owns only the
-  per-PR merge mechanics § 4 calls into.
+  per-PR merge mechanics § 4 calls into. That loop can run as
+  `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/merge-train.ts step --queue .blackhole/merge-train.json` (`merge-gate.md` § 4,
+  "File-backed merge train").
 - `"leave-open"` (ADR-006, narrowed by ADR-026 D5): do **not** call
   `mergeEligible(issue)` and never call `gh pr merge` for these issues (see
   `merge-gate.md`'s bypass note — the three **admin-scheduling** conditions and the terminal
@@ -128,6 +130,7 @@ never merges into a branch it cannot name. A stacked merge is opted into by pass
 deliberately has no `queue.json`/`config.json` home, so it cannot be set once and forgotten.
 **Runs for `merge_mode: leave-open` too**, as part of that mode's merge-readiness dry run (same
 D5 narrowing as Step 0.5 above).
+Then run `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/native-stack.ts guard --action merge --pr <n> --repo-slug <owner/repo> --repo-root <abs>`: on exit `1` (a member that is not the bottom of its native stack) **STOP** this issue's merge for the turn and report the reason verbatim; exit `3` is a could-not-decide STOP, never a pass. A native member is merged only as the bottom and never retargeted.
 
 1. `gh pr view <n> --json headRefOid` equals local HEAD
 2. CI-wait (on `ci_wait: pr-events`, wait for the PR's CI event instead, per
@@ -144,7 +147,7 @@ D5 narrowing as Step 0.5 above).
    barrier** idiom already documented in `orchestrator-runtime.md` (§ Background
    worker barrier) to resume steps 3-5 once the CI-green signal lands,
    instead of ending the turn and chat-polling. Poll interval/cap are
-   specified in `merge-gate.md` § 0 (this section owns only the mechanics
+   specified in `merge-gate.md` § 0, including the watch-command floor and bulk-scan rule in `merge-gate.md` § CI-wait poller contract (this section owns only the mechanics
    below, not the contract numbers).
    1. **`cancelled` conclusion with no real error**: if `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/pr-readiness.ts --json <n>`
       (only when `decisions.owner_gate.gate_workflow` is set, else `gh pr checks <n>`; or `get_failing_step_logs`/`gh run view --log-failed`) shows a run

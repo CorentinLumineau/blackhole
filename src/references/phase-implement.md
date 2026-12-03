@@ -5,6 +5,7 @@
 ```
 - [ ] queue.json: status NOT blocked for user gates
 - [ ] Plan approved (or narrow technical waive documented)
+- [ ] Record the router return, only when a router worker returned one this turn: `bun run scripts/record-route.ts --campaign-dir <abs repo-root>/.blackhole --issue <issue> --route-file <path>`; exit 1 = return refused, both files untouched, do not continue → orchestrator-dispatch.md § Dispatch route-artifact gate step 1
 - [ ] Route-artifact gate (V-AUTO-03, unwaivable — no brief can waive or override it): `bun run scripts/route-artifacts.ts --issue <issue> --campaign-dir <abs repo-root>/.blackhole --phase dispatch`; any non-zero exit → do not spawn; exit 1 = park (`needs_clarification`, `needs_split`, or `concept-approval` for `needs_design`/`needs_brainstorm`) or stage the missing plan/investigator artifacts, never continue; exit 2 = fix the invocation (a consumer repo pins `--cwd <plugin root>`)
 - [ ] queue.json: phase implement, status in-flight
 - [ ] git worktree prune (V-WORKTREE-01)
@@ -18,7 +19,7 @@
 - [ ] install dependencies in worktree (e.g. `npm install`, `bun install`, etc.)
 - [ ] Target-repo setup (existence-gated allowlist — first present wins; see § Target-repo setup below)
 - [ ] Spawn implementer worker (run_in_background: true)
-- [ ] Fix round (`review_iteration >= 1`): continue the warm implementer via `SendMessage` when `orchestrator-delegation.md` § Fix-round continuation (SendMessage) holds, else spawn fresh with a lean brief
+- [ ] Fix round (`review_iteration >= 1`): continue the warm implementer via `SendMessage` when `orchestrator-delegation.md` § Fix-round continuation (SendMessage) holds, else spawn fresh with a lean brief; a fix-round respawn has no new router return, so skip the Record step
 - [ ] Worker returns new_findings[] — orchestrator appends to ledger
 - [ ] Worker returns companion_repairs[] — orchestrator matches (vcode, file) against open/deferred V-ADA-01/V-ADA-05 ledger rows and sets fixed-in-pr (findings-ledger.md § Status transitions)
 - [ ] implementer status: blocked with escalation_trigger set → orchestrator-dispatch.md § Escalation dispatch (do not re-spawn implementer directly; spawn investigator instead)
