@@ -367,8 +367,8 @@ or releases these.
 the contract labels), run `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/claim-labels.ts --issue <N> --campaign-dir .blackhole`. It adds
 every `claim_labels` entry to the issue through the forge adapter and prints one JSON line `{claimed,
 failed}`; with `claim_labels` unset it writes nothing. It fails open: exit 1 or a non-empty `failed`
-is logged as a warning in the turn notes and never blocks dispatch (the merge then needs the label by
-hand). The campaign never pre-creates a label by hand: the GitHub and GitLab adapters add the label through the forge API, which creates a missing one with a default colour, and the Gitea adapter creates it first. Spell `claim_labels` exactly as the consumer's existing label so its colour and description are kept.
+is logged as a warning in the turn notes and never blocks dispatch (a consumer's own label rule may then need the label by
+hand; this repo's `pr-lint` accepts the claim label as equivalent to `ready` through `READY_CLAIM_PREFIX`, so a claimed issue needs no hand-added `ready`). The campaign never pre-creates a label by hand: the GitHub and GitLab adapters add the label through the forge API, which creates a missing one with a default colour, and the Gitea adapter creates it first. Spell `claim_labels` exactly as the consumer's existing label so its colour and description are kept.
 
 `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/release-claims.ts --campaign-dir .blackhole` reads the forge: for every `queue.json`
 issue the campaign dispatched (status `in-flight`, `merged` or `closed`, never `ready` or `blocked`,
