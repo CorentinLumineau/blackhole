@@ -10,6 +10,7 @@ import { resolveUsageBudget, workersAllowed, type UsageVerdict } from './lib/usa
 import { UsageFileError } from './lib/usage-normalize.ts';
 import { resolveHost, restrictWindows, usageSourceFor, type UsageSource } from './lib/usage-source.ts';
 import { usageHistoryPathFor } from './lib/usage-history.ts';
+import { capWorkersBySlots, readSlotPressure } from './lib/worker-slots.ts';
 
 // Usage: bun run scripts/usage-budget.ts --parallel-max <n> [--usage '<json>' | --cache <path>]
 //        [--host claude|cursor|antigravity|grokbot|unharnessed|generic] [--config <path>] [--now <epoch s>]
@@ -34,8 +35,10 @@ import { usageHistoryPathFor } from './lib/usage-history.ts';
 // queue backlog beyond idle runners and the allowance (default 1), and with every runner busy caps them at
 // idle runners plus the allowance, never below one, never above the verdict's own count. It fails open:
 // no flag, a flag without a value, both flags, an unreadable file or a malformed reading warns and changes nothing.
+// `--slot-cap <n>` [`--slots-dir <path>`] is the cross-session worker-slot pool (worker-slots.ts): it lowers `workers` to the slots
+// still free under the cap across every session on this account and host, to zero when all are held; it fails open like `--ci-capacity`.
 const USAGE =
-  `usage: usage-budget.ts --parallel-max <n> [--usage '<json>' | --usage-file <path> | --cache <path>] [--host ${HOST_CHOICES_PIPE}] [--config <path>] [--now <epoch s>] [--floor <pct>] [--ci-capacity '<json>' | --ci-capacity-file <path>]`;
+  `usage: usage-budget.ts --parallel-max <n> [--usage '<json>' | --usage-file <path> | --cache <path>] [--host ${HOST_CHOICES_PIPE}] [--config <path>] [--now <epoch s>] [--floor <pct>] [--ci-capacity '<json>' | --ci-capacity-file <path>] [--slot-cap <n>] [--slots-dir <path>]`;
 const fail = (message: string): never => {
   console.error(`usage-budget: ${message}\n${USAGE}`);
   process.exit(2);
@@ -71,7 +74,7 @@ export const parseUsage = (raw: string): RateLimits => {
 
 const main = (): void => {
   const flags = parseFlags(process.argv.slice(2));
-  const unknown = unknownFlagKeys(flags, ['parallel-max', 'usage', 'usage-file', 'cache', 'host', 'config', 'now', 'floor', 'ci-capacity', 'ci-capacity-file']);
+  const unknown = unknownFlagKeys(flags, ['parallel-max', 'usage', 'usage-file', 'cache', 'host', 'config', 'now', 'floor', 'ci-capacity', 'ci-capacity-file', 'slot-cap', 'slots-dir']);
   if (unknown.length) fail(`unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}`);
   const intFlag = (name: string): number | null => {
     const value = Number(flags[name]);
@@ -166,6 +169,14 @@ const main = (): void => {
     verdict.workers = ci.workers;
     verdict.reasons.push(ci.reason);
     console.error(`usage-budget: ${ci.reason}`);
+  }
+  const pressure = readSlotPressure(flags['slot-cap'], flags['slots-dir'], now as number * 1000);
+  if (pressure.warning) console.error(`usage-budget: ${pressure.warning}`);
+  const slots = capWorkersBySlots(verdict.workers, pressure.cap, pressure.live);
+  if (slots.applied && slots.reason) {
+    verdict.workers = slots.workers;
+    verdict.reasons.push(slots.reason);
+    console.error(`usage-budget: ${slots.reason}`);
   }
   if (verdict.verdict === 'unavailable') console.error(`usage-budget: ${verdict.reasons[0]}`);
   if (verdict.weekly_fit !== null) {
