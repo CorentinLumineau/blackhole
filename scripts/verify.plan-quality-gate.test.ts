@@ -291,8 +291,8 @@ describe('findTouchPathSsotGaps', () => {
 });
 
 describe('PLAN_QUALITY_GATE_REQUIRED_MARKERS grounding', () => {
-  test('carries exactly the six documented markers', () => {
-    expect(PLAN_QUALITY_GATE_REQUIRED_MARKERS.length).toBe(6);
+  test('carries exactly the seven documented markers', () => {
+    expect(PLAN_QUALITY_GATE_REQUIRED_MARKERS.length).toBe(7);
   });
 
   const FIXED = `
@@ -303,6 +303,7 @@ describe('PLAN_QUALITY_GATE_REQUIRED_MARKERS grounding', () => {
    * **Unscoped sweep** (\`ac_sweep_scope\`): advisory, never blocking.
    * **Touch-Paths SSOT gaps** (\`touch_paths_ssot_gap\`): advisory, never blocking.
    * **Member criteria** (\`member_ac_mapping\`): only on a plan carrying \`## Member Criteria\`.
+   * **Plan budget** (\`plan_over_budget\`): advisory, never blocking.
 `;
   const STALE = `
 8. **Verify Quality Gate**: Ensure all Touch-Paths are declared explicitly.

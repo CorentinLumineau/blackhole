@@ -183,6 +183,7 @@
 | plans/plan-feat-scripts-decision-log-append-ts-bumps-last-updated-silent-log-doc-health-sig.md | R-12: decision-log-append.ts script (dedup by pr/kind, bumps last_updated) + doc-health-signal.ts decision_log_silent_prs advisory | plan | current | on ADR acceptance |
 | plans/plan-feat-scripts-file-backed-merge-train-step-one-idempotent-step-per-call-stuck-prs.md | Implementation plan for a file-backed, idempotent merge-train step (issue #1759) | plan | archived | on issue-close #1759 |
 | plans/plan-feat-scripts-pr-readiness-json-head-gate-run-absent-explicit-approval-freshness.md | Plan for pr-readiness --json: head, gate run, approval freshness and blocking reasons in one pure lib plus CLI | plan | archived | on issue-close #1758 |
+| plans/plan-feat-sizing-oversize-check-from-ac-count-and-size-loc-r6.md | Plan for issue 1791: R6 oversize check from ac_count and size_loc in wave-plan check (refused at implement, allowed at router or plan), plus a post-plan budget advisory in plan-quality-gate | plan | archived | on issue-close #1791 |
 | plans/plan-feat-split-stop-splitting-on-size-alone.md | Stop splitting issues on size alone: split only on separately-revertable concerns (issue #1792) | plan | archived | on issue-close #1792 |
 | plans/plan-feat-stack-native-stacked-prs-slice-1b-snapshot-nativestack-guards-g1-g3-adapter.md | Slice 1b of GitHub native stacked PRs: /stacks adapter read, nativeStack in the open-PR snapshot, guards G1-G3, ADR-051 amendment and doc rows | plan | archived | on issue-close #1802 |
 | plans/plan-feat-stack-native-stacked-prs-slice-2-live-write-probe-on-a-throwaway-base-settl.md | Slice 2 of native stacked PRs: a live write probe on a throwaway stack-probe/base in this repo that settles restack, sync merge, PATCH base and token-permission behavior (U1-U4), recorded as a table in the research note | plan | archived | on issue-close #1742 |
@@ -431,6 +432,7 @@
 | reviews/review-feat-stack-native-stacked-prs-slice-1b-snapshot-nativestack-and-guards-g1-g3.md | Review artifact for issue #1802 (LGTM) | review | current | on file change |
 | reviews/review-feat-status-page-one-call-artifactdata-refresh-via-store-kind-datasets-slice-a-o.md | Review artifact for issue #1927 (LGTM) | review | current | on file change |
 | reviews/review-feat-usage-usage-probe-from-oauth-and-claude-config-dir-cache-path.md | Review artifact for issue #1738 (LGTM) | review | current | on file change |
+| reviews/review-feat-wave-plan-r6-oversized-unit-refusal-at-implement-plan-budget-advisory.md | Review artifact for issue #1791 (LGTM) | review | current | on file change |
 | reviews/review-feat-waves-planwave-route-chain-table-and-wave-plan-ts-plan.md | Review artifact for issue #1788 (LGTM) | review | current | on file change |
 | reviews/review-feat-waves-wave-plan-check-receipt-and-mandatory-spawn-step-v-wave-01.md | Review artifact for issue #1789 (LGTM) | review | current | on file change |
 | reviews/review-feat-workflows-canonical-rolling-wave-campaign-chains-workflow-1707.md | Review artifact for issue #1707 (LGTM) | review | current | on file change |
@@ -482,6 +484,7 @@
 | reviews/review-test-campaign-status-reconcile-summaryonly-test-against-mergedonly-after-1806-18.md | Review artifact for issue #1811 (LGTM) | review | current | on file change |
 | reviews/review-test-carry-target-allowlist-reject-branch-is-untested-coverage-reads-100-but-the.md | Review artifact for issue #979 (LGTM) | review | current | on file change |
 | reviews/review-test-ci-cover-the-gitleaks-scan-sh-guards-and-exit-codes.md | Review artifact for issue #1711 (LGTM) | review | current | on file change |
+| reviews/review-test-config-a-legacy-config-with-every-retired-key-still-loads-and-runs.md | Review artifact for issue #1866 (LGTM) | review | current | on file change |
 | reviews/review-test-design-track-check-ts-s-two-check-functions-are-defined-but-never-called-by.md | Review artifact for issue #982 (LGTM) | review | current | on file change |
 | reviews/review-test-harden-expectlineartime-factor-2-row-headroom-pin-the-default-cover-the-ret.md | Review artifact for issue #1369 (LGTM) | review | current | on file change |
 | reviews/review-test-hooks-hook-event-triage-test-ts-asserts-a-clean-repo-root-3-tests-fail-on-a.md | Review artifact for issue #981 (LGTM) | review | current | on file change |

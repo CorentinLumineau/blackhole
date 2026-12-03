@@ -5,15 +5,18 @@ import type { QueueJson } from './lib/campaign-status/types.ts';
 import { writeJsonAtomic } from './lib/campaign-status/record.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { checkBatch, planWave, type WaveInput } from './lib/pareto-order.ts';
+import { readPrSizing } from './lib/pr-sizing.ts';
 import { evaluateCampaignDispatch } from './lib/route-artifacts.ts';
-import { buildReceipt, checkProposal, type Proposal } from './lib/wave-plan.ts';
+import { countTasks, measurePlan, type PlanMeasure } from './lib/unit-size.ts';
+import { extractSection } from './lib/member-criteria.ts';
+import { buildReceipt, checkProposal, type Proposal, type SizeContext } from './lib/wave-plan.ts';
 
 // Prints the next wave as JSON: merge actions, then drain, continuing and new units in Pareto order
 // (`planWave`, `queue-dag.md` § Scheduling algorithm). Read-only on queue state; `--write` also saves
 // the plan to `wave-plan.json` beside the first campaign's queue, a per-machine scratch signal.
 // `check-batch` is the drain-first gate for a fan-out built any other way: exit 1 when the batch holds
 // new issues while a spawnable drain item (own open PR that needs a worker) is left out (`checkBatch`).
-// `check --proposal` is the spawn gate (V-WAVE-01, `checkProposal` R1-R5): exit 0 writes the receipt
+// `check --proposal` is the spawn gate (V-WAVE-01, `checkProposal` R1-R6): exit 0 writes the receipt
 // `wave-receipt.json` into every covered campaign dir, exit 1 prints the expected plan, exit 3 means
 // the queue or a gate verdict could not be read (never read as clear), exit 2 is a usage error.
 
@@ -91,7 +94,28 @@ function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, noQueue
     resource: gateFlag(flags.resource, 'resource') as WaveInput['resource'],
     verdictFor: (repo, issue) => evaluateCampaignDispatch(dirOf.get(repo)!, issue),
   };
-  return { input, dirs };
+  return { input, dirs, dirOf, configs };
+}
+
+/** R6's context: the budgets of the first campaign's config, and the measured plan of each implement unit whose plan file exists. */
+function sizeContext(proposal: Proposal, dirOf: Map<string, string>, configs: Config[]): SizeContext {
+  let sizing;
+  try {
+    sizing = readPrSizing(configs[0] as Record<string, unknown>);
+  } catch (error) {
+    return fail(2, `wave-plan: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  const plans: Record<string, PlanMeasure> = {};
+  for (const u of proposal.units) {
+    if (u.step !== 'implement') continue;
+    const sep = u.id.lastIndexOf('#');
+    const dir = dirOf.get(u.id.slice(0, sep));
+    const planPath = dir && path.join(dir, 'plans', `issue-${u.id.slice(sep + 1)}.md`);
+    if (!planPath || !fs.existsSync(planPath)) continue;
+    const text = fs.readFileSync(planPath, 'utf-8');
+    plans[u.id] = measurePlan(extractSection(text, 'Touch-Paths'), countTasks(text));
+  }
+  return { sizing, plans };
 }
 
 function checkMain(argv: string[]): void {
@@ -102,8 +126,8 @@ function checkMain(argv: string[]): void {
   }
   const proposal = gateFlag(flags.proposal, 'proposal') as Proposal | null;
   if (!proposal || !Array.isArray(proposal.units)) fail(2, `--proposal needs {"units":[{"id","step","chain"}],"actions":[],"skips":[]}\n${USAGE}`);
-  const { input, dirs } = loadInput(argv, flags, 3);
-  const result = checkProposal(input, proposal!);
+  const { input, dirs, dirOf, configs } = loadInput(argv, flags, 3);
+  const result = checkProposal(input, proposal!, sizeContext(proposal!, dirOf, configs));
   if (result.expected.missingGates.length) {
     fail(3, `wave-plan: cannot check, a heavy step is a candidate and ${result.expected.missingGates.map((g) => `--${g}`).join(', ')} is missing`);
   }

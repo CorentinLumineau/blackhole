@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { QueueIssue } from './campaign-status/types.ts';
 import { planWave, type WaveInput, type WavePlan } from './pareto-order.ts';
+import { PR_SIZING_DEFAULTS } from './pr-sizing.ts';
 import { buildReceipt, checkProposal, type Proposal } from './wave-plan.ts';
 
 const p = (gain: number, effort: number) => ({ gain, effort, priority: gain * (11 - effort) });
@@ -175,5 +176,29 @@ describe('buildReceipt', () => {
     expect(a.receipt_id).toMatch(/^[0-9a-f]{64}$/);
     expect(new Set([a.receipt_id, b.receipt_id, c.receipt_id]).size).toBe(3);
     expect(buildReceipt(input(wave3()), { units: [unit(1, 'fix-round', ['fix-round'])] }, plan(), '2027-01-01T00:00:00.000Z').receipt_id).toBe(a.receipt_id);
+  });
+});
+
+describe('checkProposal R6 oversized unit', () => {
+  const sized = { '1': ready({ size: 'size:xl', ac_count: 20, pareto: p(9, 2) }) };
+  const over = { 'r#1': { files: 13, domains: 4, tasks: 13 } };
+  const ctx = { sizing: PR_SIZING_DEFAULTS, plans: over };
+
+  test('a unit whose plan is over budget is refused at implement, naming R6 and the budget', () => {
+    const r = checkProposal(input(sized), { units: [unit(1, 'implement')] }, ctx);
+    expect(named(r, 'R6')).toEqual(['r#1', 'r#1', 'r#1']);
+    expect(r.violations.filter((v) => v.rule === 'R6').map((v) => v.message).join('\n')).toContain('max_files');
+  });
+
+  test('the same unit at the plan step is not judged', () => {
+    expect(rules(checkProposal(input(sized), { units: [unit(1, 'plan')] }, ctx))).not.toContain('R6');
+  });
+
+  test('a lone size:xl with no plan is not refused on its label', () => {
+    expect(rules(checkProposal(input(sized), { units: [unit(1, 'implement')] }, { sizing: PR_SIZING_DEFAULTS }))).not.toContain('R6');
+  });
+
+  test('without a size context R6 does not run', () => {
+    expect(rules(checkProposal(input(sized), { units: [unit(1, 'implement')] }))).not.toContain('R6');
   });
 });

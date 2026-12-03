@@ -124,6 +124,7 @@ instruction to run at implement time instead: read the live value via its parser
 | `ac_sweep_conflict` | PASS \| ADVISORY |
 | `ac_sweep_scope` | PASS \| ADVISORY |
 | `touch_paths_ssot_gap` | PASS \| ADVISORY |
+| `plan_over_budget` | PASS \| ADVISORY |
 | `ac_facts_literal_bump` | PASS \| ADVISORY |
 ```
 
