@@ -85,6 +85,7 @@ must be a positive issue number.
 | `migration_slot` | boolean | True if issue owns schema migration |
 | `touch_paths` | string[] | Glob patterns for conflict detection |
 | `epic_parent` | number \| null | Child issues link to parent epic |
+| `kind` | `"audit"` \| absent | Optional; set by the forge sync when the issue carries a label of `audit_scope_labels` (`config-template.md`), refreshed every turn, absent on every other entry. No route behaviour reads it yet |
 | `route` | object \| absent | Optional (ADR-004); absent == today's behavior (`plan_mode: full`). See `### \`route\` object` subsection |
 | `rulings_checked_at` | number \| absent | Optional (issue #422); absent ≡ `0`. The rulings ledger (`documentation/reference/product-principles.md`) frontmatter `rulings_revision` this issue was last validated against — monotonic, never decremented, written only by the orchestrator (single-writer, `blackhole-state.md`) in the same atomic write as the phase transition it accompanies. Set from a planner return whose `ruling_conflicts: []` (`worker-schemas.md` § Rulings ledger (read-input)). Staleness predicate `stale(I)`, the single definition every consumption site cites (`orchestrator.md` § Ruling Re-Check Gate, `orchestrator-runtime.md` § Triage): `stale(I) ≡ ledgerPresent AND docs_governance.enabled AND docs_governance.companion_files AND (I.rulings_checked_at ?? 0) < ledger.rulings_revision` — absent ledger or either config flag `false` means the predicate never fires, byte-identical to today's behavior |
 | `group_id` | string \| absent | Optional; names the group of issues that ship in one pull request (`wave_scheduling.pr_sizing`, `config-template.md`). Written by the grouping engine; not written in this release, so absent is today's one-issue-one-PR behaviour |
@@ -255,7 +256,8 @@ An issue is **ready** when ALL hold:
 3. Every `depends_on` issue has `status: merged` or `closed` on forge
 4. No active `migration_slot` holder unless this issue holds the slot
 5. Issue is open on forge **within campaign scope** (`gh issue view --json state` plus
-   `issueMatchesScope` when `scope_milestone` / `scope_labels` are configured)
+   `issueMatchesScope` when `scope_milestone` / `scope_labels` are configured; an issue labelled per
+   `audit_scope_labels` is always in scope)
 6. No live peer campaign in this clone claims it (ADR-057, `multitask-mode.md` § Peer campaign
    registry). Forge sync holds a claimed entry `blocked` with `notes: another session: <session
    id>` and never links its PR; the hold lifts in forge sync once the claim is gone, and stays

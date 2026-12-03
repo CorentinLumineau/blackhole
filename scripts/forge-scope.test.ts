@@ -2,11 +2,13 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import {
+  auditKey,
   buildCreateArgs,
   buildCreateArgsWithCampaignLabel,
   buildListArgs,
   issueMatchesScope,
   loadConfig,
+  openAuditIssue,
   readScope,
   resolveConfigPath,
   type CampaignScope,
@@ -170,7 +172,7 @@ describe('readScope', () => {
   });
 
   test('unset fields', () => {
-    expect(readScope({})).toEqual({});
+    expect(readScope({})).toEqual({ auditLabels: ['audit'] });
   });
 });
 
@@ -264,5 +266,86 @@ describe('forge-scope CLI', () => {
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('Usage: bun scripts/forge-scope.ts <list-args|create-args>');
     expect(result.stdout).toBe('');
+  });
+});
+
+describe('readScope — audit_scope_labels', () => {
+  test('defaults to ["audit"]', () => {
+    expect(readScope({ scope_labels: ['a'] }).auditLabels).toEqual(['audit']);
+  });
+
+  test('an empty array disables the bypass', () => {
+    expect(readScope({ audit_scope_labels: [] }).auditLabels).toEqual([]);
+  });
+
+  test('a configured list replaces the default', () => {
+    expect(readScope({ audit_scope_labels: ['kaizen-audit'] }).auditLabels).toEqual(['kaizen-audit']);
+  });
+
+  test('a wrong type throws with the key path', () => {
+    expect(() => readScope({ audit_scope_labels: 'audit' as unknown as string[] })).toThrow('audit_scope_labels must be a string array');
+    expect(() => readScope({ audit_scope_labels: [1] as unknown as string[] })).toThrow('audit_scope_labels must be a string array');
+  });
+
+  test('list-args and create-args ignore the audit labels', () => {
+    const scope = readScope({ scope_labels: ['a'] });
+    expect(buildListArgs(scope)).toEqual(['--label', 'a']);
+    expect(buildCreateArgs(scope)).toEqual(['--label', 'a']);
+  });
+});
+
+describe('issueMatchesScope — audit bypass', () => {
+  const issue = (milestone: string | null, labels: string[]): ForgeIssue => ({
+    milestone: milestone ? { title: milestone } : null,
+    labels: labels.map((name) => ({ name })),
+  });
+  const labelScope = readScope({ scope_labels: ['blackhole/backlog', 'size:m'] });
+  const milestoneScope = readScope({ scope_milestone: 'v1' });
+
+  test('an audit-labelled issue passes the label AND filter and the milestone filter', () => {
+    expect(issueMatchesScope(issue(null, ['audit']), labelScope)).toBe(true);
+    expect(issueMatchesScope(issue(null, ['audit']), milestoneScope)).toBe(true);
+  });
+
+  test('a non-audit issue still needs every scope label', () => {
+    expect(issueMatchesScope(issue(null, ['blackhole/backlog']), labelScope)).toBe(false);
+    expect(issueMatchesScope(issue(null, ['blackhole/backlog', 'size:m']), labelScope)).toBe(true);
+    expect(issueMatchesScope(issue('v2', ['bug']), milestoneScope)).toBe(false);
+  });
+
+  test('audit_scope_labels: [] restores the filter for an audit-labelled issue', () => {
+    const off = readScope({ scope_labels: ['blackhole/backlog'], audit_scope_labels: [] });
+    expect(issueMatchesScope(issue(null, ['audit']), off)).toBe(false);
+  });
+});
+
+describe('auditKey', () => {
+  test('lowercases, collapses whitespace and drops the run suffix', () => {
+    expect(auditKey('[audit] x-analyze  Full — Blackhole (run après 12 PRs)')).toBe('x-analyze full|blackhole');
+    expect(auditKey('[audit] x-analyze full — blackhole (run après 40 PRs)')).toBe('x-analyze full|blackhole');
+  });
+
+  test('a different mode or repo gives a different key', () => {
+    expect(auditKey('[audit] x-analyze coverage — blackhole (run après 3 PRs)')).not.toBe(auditKey('[audit] x-analyze full — blackhole (run après 3 PRs)'));
+    expect(auditKey('[audit] x-analyze full — mercure (run après 3 PRs)')).not.toBe(auditKey('[audit] x-analyze full — blackhole (run après 3 PRs)'));
+  });
+
+  test('null without the [audit] prefix or the dash separator', () => {
+    expect(auditKey('Fix the audit page')).toBeNull();
+    expect(auditKey('[audit] no separator here')).toBeNull();
+  });
+});
+
+describe('openAuditIssue', () => {
+  const key = 'x-analyze full|blackhole';
+  const t = (n: number) => `[audit] x-analyze full — blackhole (run après ${n} PRs)`;
+
+  test('returns the lowest-numbered open issue with the key', () => {
+    expect(openAuditIssue(key, [{ number: 11, title: t(2), state: 'OPEN' }, { number: 10, title: t(1), state: 'OPEN' }])).toBe(10);
+  });
+
+  test('ignores closed issues and other keys', () => {
+    expect(openAuditIssue(key, [{ number: 9, title: t(1), state: 'CLOSED' }, { number: 12, title: '[audit] x-analyze full — mercure (run après 1 PRs)', state: 'OPEN' }])).toBeNull();
+    expect(openAuditIssue(key, [{ number: 9, title: t(1), state: 'CLOSED' }, { number: 11, title: t(2), state: 'OPEN' }])).toBe(11);
   });
 });

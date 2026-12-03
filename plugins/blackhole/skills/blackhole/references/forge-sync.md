@@ -86,6 +86,14 @@ bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/forge-scope.ts list-args   # prints --
 `readScope(config)` returns `{ milestone?, labels? }`. Empty `scope_labels: []` is
 treated as unset. When both scope fields are unset, behavior matches an unscoped campaign.
 
+`readScope` also returns `auditLabels` (`audit_scope_labels`, default `["audit"]`): an open issue carrying one of
+them is ingested whatever `scope_milestone` / `scope_labels` say, with `kind: "audit"` on its entry, and the
+same audit x repo pair (`auditKey(title)`, the title minus its `(run …)` suffix) is ingested once, the
+lowest-numbered open issue winning (`openAuditIssue`, which any creator of audit issues must call first).
+The claim protocol is untouched: lane, `agent:*` and peer holds apply to an audit entry like any other.
+`list-args` flags filter the forge list, so a caller feeding the sync from `gh issue list` must list
+unfiltered (as `scripts/forge-sync.ts` does) to see audit issues.
+
 If `gh issue list` fails because the milestone title does not exist, **fail sync** with a
 user-visible error — do not silently ingest zero issues.
 

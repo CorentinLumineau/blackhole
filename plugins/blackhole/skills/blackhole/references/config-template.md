@@ -50,6 +50,7 @@ Committed template: `.blackhole/config.json`
 | `backlog_hygiene.close_mode` | no | `auto` \| `propose` \| `off` (default `auto`): `auto` closes gated candidates via `ForgeAdapter.issueClose`; `propose` posts `<!-- blackhole:backlog-close-proposed -->` and adds `hygiene:close-proposed` without closing; `off` skips closing |
 | `scope_milestone` | no | Milestone **title** (not number). When set, only issues in this milestone are in campaign scope |
 | `scope_labels` | no | When set, issue must have **all** listed labels (AND). Empty array treated as unset |
+| `audit_scope_labels` | no | Labels whose issues bypass `scope_milestone` and `scope_labels` at ingest (default `["audit"]`; `[]` turns the bypass off). An ingested audit issue carries `kind: "audit"` in `queue.json`; claim labels (`in-progress:*`, `agent:*`) still apply. A non-array or non-string entry throws `audit_scope_labels must be a string array` |
 | `auto_sync` | no | Hardcoded default `true` (leave unset). Forge reconcile runs automatically; set `false` only as an escape hatch. |
 | `adaptive_routing` | no | Hardcoded default `true` (leave unset). Emergency kill switch for ADR-004 router-agent routing; when `false`, routing is inert regardless of `route` presence in `queue.json`. |
 | `router_confidence_thresholds` | no | Per-flag confidence thresholds keyed by `split`, `design`, `plan_mode`, `security`, `docs`, `brainstorm`, `analysis`, `ui` (matches `route.confidence` keys); each defaults to `70` when absent. The `brainstorm` threshold alone does not turn on `needs_brainstorm` dispatch — that is additionally gated by `autonomy.brainstorm_routing`; the `analysis` threshold alone does not turn on `needs_analysis` dispatch — that is additionally gated by `autonomy.analyze_routing` (see below); the `ui` threshold gates `route.ui`'s confidence-gate cautious default (ADR-017) (sub-keys: split, design, plan_mode, security, docs, brainstorm, analysis, ui) |
@@ -248,6 +249,8 @@ on their own features above.
 | unset | set | All labels present |
 | set | set | Milestone match **AND** all labels present |
 
+An issue carrying a label of `audit_scope_labels` (default `audit`) is in scope whatever the two fields say; `audit_scope_labels: []` removes that exception.
+
 `issue_labels.campaign` is independent of `scope_labels` — scope labels are additive
 filters for ingest/completion, not auto-merged into scope unless listed in `scope_labels`.
 
@@ -346,6 +349,7 @@ cell leaves out.
 | `issue_labels` | none | — | Label put on issues the run files; the filed issues show on the board | Other config |
 | `scope_milestone` | `config` | Issue filter | | Scope |
 | `scope_labels` | `config` | Issue filter | | Scope |
+| `audit_scope_labels` | none | — | Ingest bypass; nothing the owner acts on | Other config |
 | `auto_sync` | none | — | Sync cadence; its result is the board itself and the `forge not checked` header | Other config |
 | `adaptive_routing` | none | — | Per-issue routing internals; the text dashboard's Routing section shows each route | Other config |
 | `router_confidence_thresholds` | none | — | Routing internals, as `adaptive_routing` | Other config |
