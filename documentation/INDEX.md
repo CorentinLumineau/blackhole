@@ -147,6 +147,7 @@
 | plans/plan-enum-source-local-const-name-by-members-collision-drop-path-has-no-test-a-future.md | Test-only fix: enum-source LOCAL_CONST_NAME_BY_MEMBERS collision-drop path gains regression coverage, gated on WAIVABLE_ENUMS surviving future collisions | plan | current | on file change |
 | plans/plan-epic-m1-smarter-grouping-one-plan-per-pr-milestones.md | Plan for issue 1679 milestone M1: scenario harness over a PATH-shimmed fake forge with a golden of today's singleton dispatch, wave_scheduling.pr_sizing config with an inert effective-mode resolver and doctor check, queue field registration, docs-contract skeleton | plan | current | on issue-close #1679 |
 | plans/plan-expect-linear-time-hardening.md | Harden expectLinearTime: injectable clock seam, tests pinning the default limit, floor and retry path, a decisive quadratic reject, and factor-3 headroom for the PATH_MAX-bounded call (issue #1369) | plan | current | on file change |
+| plans/plan-feat-audit-vendored-mercure-audit-contract-findings-adapter-and-conformance-chec.md | Plan for vendoring the Mercure audit contract, a findings adapter with three-way dedup and an audit conformance check (epic 1518) | plan | archived | on issue-close #1859 |
 | plans/plan-feat-backlog-hygiene-every-run-closes-done-duplicate-issues-releases-stale-own-l.md | Plan for issue 1522: bootstrap backlog hygiene that releases stale own-lane claims, closes done or duplicate issues only after cited evidence and two failed refutations, and normalises app and kind labels, with a dry-run mode and a launch-summary report line | plan | archived | on issue-close #1522 |
 | plans/plan-feat-campaign-clean-up-worktree-and-local-remote-branch-after-a-campaign-pr-merg.md | Sweep that removes a merged campaign PR's worktree, local branch and remote branch, wired into phase-loop and turn-start hygiene | plan | archived | on issue-close #1769 |
 | plans/plan-feat-campaign-record-routes-before-dispatch-claim-at-dispatch-with-campaign-labe.md | Plan for S3 of #1688: record the workflow-returned route before dispatch through a new record-route script, claim at dispatch with the campaign label as fallback, and document the record, gate, claim, spawn sequence | plan | archived | on issue-close #1706 |
@@ -291,6 +292,7 @@
 | plans/windows-gh-gt-stub-tests.md | Run the gh/gt stub-driven tests on the Windows CI leg and harden their env | plan | archived | on issue-close #1774 |
 | reference/check-utils-blast-radius.md | Blast-radius reference for shared check-utils.ts consumers across scripts/checks | reference | current | on check-utils.ts or scripts/checks/*.check.ts import change |
 | reference/decision-log.md | Running decision log of Hard Choice / Bugfix / Refactoring decision records | reference | current | on file change |
+| reference/mercure-audit-contract.md | Vendored Mercure audit contract: snapshot shape, version policy, re-sync, findings adapter, dedup and conformance check | reference | current | on release |
 | reference/product-principles.md | Owner-rulings ledger of durable product preferences binding on future diffs | reference | current | on new ruling |
 | reviews/release-v0.13.1-to-head-audit.md | Release audit covering all changes from v0.13.1 to HEAD | review | current | on release |
 | reviews/review-agent-claim-apply-claim-labels-job-fails-with-http-403-on-campaign-prs.md | Review artifact for issue #1728 (LGTM) | review | current | on file change |
@@ -350,6 +352,7 @@
 | reviews/review-docs-run-context-document-hostadapter-hosts-grokbot-and-generic.md | Review artifact for issue #1772 (LGTM) | review | current | on file change |
 | reviews/review-docs-stack-live-write-probe-settles-native-stacked-pr-behavior-u1-u4.md | Review artifact for issue #1742 (LGTM) | review | current | on file change |
 | reviews/review-docs-tests-strip-issue-finding-id-citations-from-hooks-validate-file-test-commen.md | Review artifact for issue #736 (LGTM) | review | current | on file change |
+| reviews/review-feat-audit-vendored-mercure-audit-contract-findings-adapter-and-conformance-chec.md | Review artifact for issue #1859 (LGTM) | review | current | on file change |
 | reviews/review-feat-campaign-clean-up-worktree-and-local-remote-branch-after-a-campaign-pr-merg.md | Review artifact for issue #1769 (LGTM) | review | current | on file change |
 | reviews/review-feat-campaign-record-routes-before-dispatch-claim-with-campaign-label-fallback.md | Review artifact for issue #1706 (LGTM) | review | current | on file change |
 | reviews/review-feat-campaign-status-expose-doc-lifecycle-panel-and-dashboard-line-1717.md | Review artifact for issue #1717 (LGTM) | review | current | on file change |
