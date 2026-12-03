@@ -1,16 +1,37 @@
-import { describe, expect, test } from 'bun:test';
+import { afterAll, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { root } from './lib/build/paths.ts';
 import { parseTools } from './run-context.ts';
-import { withTempDir } from './lib/test-fixtures.ts';
+import { prependPath, withTempDir, writeBunCliStub } from './lib/test-fixtures.ts';
 import { REVIEWED_MERCURE } from './lib/mercure-compat.ts';
 
 const cli = path.join(root, 'scripts', 'run-context.ts');
+// The CLI probes `gh auth status` and `gh api rate_limit`/`stacks`; a stub `gh` first on PATH answers
+// them and appends each argv to GH_STUB_LOG, so no test reaches GitHub.
+const stubRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'run-context-gh-'));
+const ghStubBin = path.join(stubRoot, 'bin');
+const ghStubLog = path.join(stubRoot, 'gh-calls.log');
+writeBunCliStub(
+  ghStubBin,
+  'gh',
+  `require('fs').appendFileSync(process.env.GH_STUB_LOG, process.argv.slice(2).join(' ') + '\\n');
+const args = process.argv.slice(2);
+if (args[0] === 'auth') console.log('Logged in to github.com as stub');
+else console.log('{}');`,
+);
+afterAll(() => fs.rmSync(stubRoot, { recursive: true, force: true }));
+const ghCalls = (): string[] => (fs.existsSync(ghStubLog) ? fs.readFileSync(ghStubLog, 'utf-8').split('\n').filter(Boolean) : []);
+
 // A bare environment so the host's own CLAUDECODE/GH_TOKEN never leak into the result.
 const run = (args: string[], cwd: string, env: Record<string, string> = {}) =>
-  spawnSync('bun', ['run', cli, ...args], { cwd, encoding: 'utf-8', env: { PATH: process.env.PATH ?? '', ...env } });
+  spawnSync('bun', ['run', cli, ...args], {
+    cwd,
+    encoding: 'utf-8',
+    env: { PATH: prependPath(ghStubBin), GH_STUB_LOG: ghStubLog, ...env },
+  });
 
 describe('parseTools', () => {
   test('accepts known tools and rejects unknown ones by name', () => {
@@ -267,6 +288,20 @@ describe('run-context CLI mercure drift warning', () => {
 describe('run-context CLI stack_api probe', () => {
   const TOOLS = 'agent,background-agents,ask-decision,github-mcp';
   const ENV = { CLAUDECODE: '1', CLAUDE_CODE_PROJECTS_SESSION: '1' };
+
+  test('resolves forge auth and the stack probe through the PATH gh, never a real GitHub call', () => {
+    withTempDir('run-context-stack', (dir) => {
+      fs.rmSync(ghStubLog, { force: true });
+      fs.mkdirSync(path.join(dir, '.blackhole'), { recursive: true });
+      fs.writeFileSync(path.join(dir, '.blackhole', 'config.json'), JSON.stringify({ repo: 'org/repo', forge: 'github' }));
+      const res = run(['--tools', TOOLS, '--no-write'], dir, ENV);
+      expect(res.status).toBe(0);
+      expect(res.stdout).toContain('forge gh');
+      const calls = ghCalls();
+      expect(calls).toContain('auth status');
+      expect(calls.some((c) => c.startsWith('api') && c.includes('repos/org/repo/stacks'))).toBe(true);
+    });
+  });
 
   test('records stack_api unknown when no repo is configured', () => {
     withTempDir('run-context-stack', (dir) => {
