@@ -10,6 +10,7 @@ import { AGENT_NAMES } from './lib/build/facts.ts';
 import { readPrSizing, resolveEffectiveMode } from './lib/pr-sizing.ts';
 import { readVersionBump } from './lib/version-bump-model.ts';
 import { checkStateWrite } from './lib/repo-state-kind.ts';
+import { lintWaiverText, waiverLintTargets } from './lib/dispatch-waiver-lint.ts';
 import { inheritedGitEnvConflict, type GitLocation } from './lib/git-env-guard.ts';
 
 const DEFAULT_CONFIG_PATH = '.blackhole/config.json';
@@ -198,6 +199,18 @@ export function checkVersionBump(config: Record<string, unknown>): DoctorCheck {
   }
 }
 
+/** Flags text a worker reads that tells it to continue past, ignore or treat as fine a dispatch-gate refusal. Advisory: the gate itself refuses. */
+export function checkDispatchWaiver(repoRoot: string): DoctorCheck {
+  const id = 'D-DISPATCH-01';
+  const hits = waiverLintTargets(repoRoot).flatMap((file) =>
+    lintWaiverText(fs.readFileSync(file, 'utf8')).map((f) => `${path.relative(repoRoot, file)}:${f.line}`),
+  );
+  if (hits.length === 0) return { id, severity: 'WARN', ok: true };
+  const shown = hits.slice(0, 5).join(', ');
+  const more = hits.length > 5 ? `, +${hits.length - 5} more` : '';
+  return { id, severity: 'WARN', ok: false, detail: `text waives a dispatch refusal: ${shown}${more}` };
+}
+
 export function exitCodeFromChecks(checks: DoctorCheck[]): number {
   const blockFailed = checks.some((c) => c.severity === 'BLOCK' && !c.ok);
   return blockFailed ? 1 : 0;
@@ -377,6 +390,8 @@ export function runDoctorChecks(repoRoot: string = process.cwd()): DoctorCheck[]
       if (stateKind) checks.push(stateKind);
     }
   }
+
+  checks.push(checkDispatchWaiver(repoRoot));
 
   if (inCheckout) checks.push(checkCursorAgents(repoRoot));
 

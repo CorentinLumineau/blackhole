@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
+/** One waiver sentence: its 1-based starting line and an excerpt of at most 160 characters. */
 export interface WaiverFinding {
   line: number;
   excerpt: string;
@@ -13,6 +14,7 @@ const NEGATION = /\b(never|cannot|can't|must not|do not|don't|no|not|unwaivable|
 
 // Same-sentence rule: a sentence naming a dispatch refusal that tells the reader to get past it,
 // with no negation anywhere in it. Sentences end at ". ", "? ", "! " or a blank line.
+/** Returns every sentence in `text` that tells the reader to get past a dispatch refusal. */
 export function lintWaiverText(text: string): WaiverFinding[] {
   const findings: WaiverFinding[] = [];
   const lines = text.split('\n');

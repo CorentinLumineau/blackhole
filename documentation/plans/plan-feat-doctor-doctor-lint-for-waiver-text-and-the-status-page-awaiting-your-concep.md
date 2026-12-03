@@ -106,3 +106,5 @@ Plain text line with the number, then one row per parked `concept-approval` deci
 ## Sprint Contract
 
 S5.1 + S5.3 are done when `D-DISPATCH-01` exists with its lint, its tests (red then green in CI) and CI is green on the pushed head. The issue is done when S5.2 is also merged after UI approval.
+
+S5.2 moved to #1898 (S5.2a and S5.2b are tracked there, not built in this plan).
