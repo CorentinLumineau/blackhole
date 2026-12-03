@@ -22,12 +22,16 @@ export type UsageRecord = {
   wake_at: number | null;
 };
 
+/** The slice of `wave-receipt.json` a round records (`wave-plan.ts check`). */
+export type ReceiptInput = { receipt_id: string; units: Array<{ id: string }>; held: Array<{ id: string; reason: string }> };
+
 export type PaceRecord = {
   at: string;
   planned: number;
   pace: PaceGateVerdict;
   resource: ResourceGateVerdict | null;
   usage?: UsageRecord | null;
+  receipt?: { receipt_id: string; units: string[]; light_only: boolean; held: string[] };
   effective: number;
   rate_limit_stop: boolean;
   reasons: string[];
@@ -44,6 +48,7 @@ export const buildPaceRecord = (
   pace: PaceGateVerdict,
   resource: ResourceGateVerdict | null,
   usage: UsageGateOutput | null = null,
+  receipt: ReceiptInput | null = null,
 ): PaceRecord => {
   const counts = [pace.concurrency];
   // unavailable must fail open: a missing host sample never cuts the batch to 0, even if a
@@ -61,6 +66,9 @@ export const buildPaceRecord = (
     usage: usage
       ? { verdict: usage.verdict, workers: usage.workers, five_hour_pct: usage.five_hour_pct ?? null, weekly_pct: usage.weekly_pct ?? null, wake_at: usage.wake_at }
       : null,
+    ...(receipt
+      ? { receipt: { receipt_id: receipt.receipt_id, units: receipt.units.map((u) => u.id), light_only: resource?.verdict === 'defer', held: receipt.held.map((h) => `${h.id}: ${h.reason}`) } }
+      : {}),
     effective: Math.min(...counts),
     // A rate-limit stop must never be read as a task failure: this flag is what the next turn and the dashboard see.
     rate_limit_stop: pace.verdict === 'STOP-NEW' || (usage !== null && USAGE_PAUSES.includes(usage.verdict)),
@@ -76,6 +84,8 @@ const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isF
 const isPctOrNull = (v: unknown): boolean => v === undefined || v === null || isCount(v);
 const USAGE_VERDICTS: UsageVerdictName[] = ['GO', 'unavailable', 'NO-NEW-STARTS', ...USAGE_PAUSES];
 
+export const isReceipt = (v: unknown): v is ReceiptInput =>
+  isObject(v) && typeof v.receipt_id === 'string' && Array.isArray(v.units) && Array.isArray(v.held);
 export const isPaceVerdict = (v: unknown): v is PaceGateVerdict =>
   isObject(v) && PACE_VERDICTS.includes(v.verdict as string) && isCount(v.concurrency) && isReasons(v.reasons);
 export const isResourceVerdict = (v: unknown): v is ResourceGateVerdict =>

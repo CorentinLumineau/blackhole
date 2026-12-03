@@ -144,3 +144,55 @@ describe('wave-plan check-batch', () => {
     expect(run('check-batch', 'x', '--campaign-dir', campaign(queue)).code).toBe(2);
   });
 });
+
+describe('wave-plan check', () => {
+  const drain = { issues: {
+    '1': { status: 'in-flight', phase: 'review', pr: 11, pr_facts: { state: 'open', verdict: 'NEEDS_CHANGES', mergeable: true } },
+    '2': { status: 'ready', pareto: p(9, 2) },
+  } };
+  const proposal = (units: unknown[]) => ['--proposal', JSON.stringify({ units })];
+  const newUnit = { id: 'o/a#2', step: 'plan', chain: ['plan', 'implement', 'review'] };
+  const fixRound = { id: 'o/a#1', step: 'fix-round', chain: ['fix-round'] };
+
+  test('a refusal exits 1, names the drain item and prints the expected plan, writing no receipt', () => {
+    const dir = campaign(drain);
+    const r = run('check', '--campaign-dir', dir, ...GATES, ...proposal([newUnit]));
+    expect(r.code).toBe(1);
+    expect(r.err).toContain('R2: drain first: o/a#1');
+    expect(JSON.parse(r.err.split('expected plan: ')[1]).units.map((u: { id: string }) => u.id)).toEqual(['o/a#1', 'o/a#2']);
+    expect(fs.existsSync(path.join(dir, 'wave-receipt.json'))).toBe(false);
+  });
+
+  test('an accepted proposal exits 0 and writes the receipt, holding exactly the approved set, in every dir', () => {
+    const a = campaign(drain);
+    const b = campaign({ issues: {} }, { repo: 'o/b', parallel_max: 4 });
+    const r = run('check', '--campaign-dir', a, '--campaign-dir', b, ...GATES, ...proposal([fixRound]));
+    expect(r.code).toBe(0);
+    const receipts = [a, b].map((d) => JSON.parse(fs.readFileSync(path.join(d, 'wave-receipt.json'), 'utf-8')));
+    expect(receipts[0]).toEqual(receipts[1]);
+    expect(receipts[0].units.map((u: { id: string }) => u.id)).toEqual(['o/a#1']);
+    expect(receipts[0].receipt_id).toBe(JSON.parse(r.out).receipt_id);
+    expect(fs.readdirSync(a).filter((f) => f.endsWith('.tmp'))).toEqual([]);
+  });
+
+  test('a missing proposal or unknown flag exits 2; a missing queue or a missing gate for a heavy step exits 3', () => {
+    expect(run('check', '--campaign-dir', campaign(drain)).code).toBe(2);
+    expect(run('check', '--bogus', '--proposal', '{}').code).toBe(2);
+    expect(run('check', '--campaign-dir', campaign(null), ...proposal([])).code).toBe(3);
+    const r = run('check', '--campaign-dir', campaign(drain), ...proposal([fixRound]));
+    expect(r.code).toBe(3);
+    expect(r.err).toContain('--pace');
+  });
+});
+
+describe('pace-log --receipt', () => {
+  test('records the receipt without --planned', () => {
+    const dir = campaign(null);
+    const receipt = path.join(dir, 'wave-receipt.json');
+    fs.writeFileSync(receipt, JSON.stringify({ receipt_id: 'r1', units: [{ id: 'o/a#1' }], held: [{ id: 'o/a#2', reason: 'owner' }] }));
+    const log = path.join(dir, 'pace-log.jsonl');
+    const r = Bun.spawnSync(['bun', path.join(import.meta.dir, 'pace-log.ts'), '--receipt', receipt, '--pace', JSON.stringify({ verdict: 'HOLD', concurrency: 4, reasons: [] }), '--log', log], { stderr: 'pipe', stdout: 'pipe' });
+    expect(r.exitCode).toBe(0);
+    expect(JSON.parse(r.stdout.toString())).toMatchObject({ planned: 1, receipt: { receipt_id: 'r1', units: ['o/a#1'], light_only: false, held: ['o/a#2: owner'] } });
+  });
+});

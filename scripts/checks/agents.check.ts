@@ -4,6 +4,7 @@ import { parseFrontmatterFields, parseMdFrontmatter } from '../lib/build/content
 import { root, read, type CheckResult } from './check-utils.ts';
 import { findMissingGateMarkers, readComposedAgentDoc } from '../lib/check-common.ts';
 import { loadAuditModules } from './audit-modules.check.ts';
+import { spawnStepErrors } from '../lib/spawn-step.ts';
 import { findOnDemandStubDrift, IMPLEMENTER_GATE_STUB_SHAPE, ONDEMAND_GATE_MODULE_DIR } from '../lib/on-demand-stubs.ts';
 
 // ADR-007 T5/R2' — agents.check.ts: agent roster frontmatter, tool-policy, delegation-contract,
@@ -192,13 +193,11 @@ const checkGateContentAssertions = (): CheckResult => {
   const implementerContent = readComposedAgentDoc('src/agents/implementer.md');
   const reviewerContent = readComposedAgentDoc('src/agents/reviewer.md');
 
-  const implementerMissing = findMissingGateMarkers(implementerContent, IMPLEMENTER_GATE_REQUIRED_MARKERS);
-  const reviewerMissing = findMissingGateMarkers(reviewerContent, REVIEWER_PROPORTIONALITY_REQUIRED_MARKERS);
-
   const errors = [
-    ...implementerMissing.map((m) => `implementer.md missing "${m}"`),
-    ...reviewerMissing.map((m) => `reviewer.md missing "${m}"`),
+    ...findMissingGateMarkers(implementerContent, IMPLEMENTER_GATE_REQUIRED_MARKERS).map((m) => `implementer.md missing "${m}"`),
+    ...findMissingGateMarkers(reviewerContent, REVIEWER_PROPORTIONALITY_REQUIRED_MARKERS).map((m) => `reviewer.md missing "${m}"`),
     ...findOnDemandStubDrift(read('src/agents/implementer.md'), loadAuditModules(path.join(root, ONDEMAND_GATE_MODULE_DIR)), IMPLEMENTER_GATE_STUB_SHAPE),
+    ...spawnStepErrors(),
   ];
 
   if (errors.length) return { id: 'V-GATE-01', ok: false, detail: errors.join('; ') };

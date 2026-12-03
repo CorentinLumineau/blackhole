@@ -206,3 +206,19 @@ describe('pace-log CLI', () => {
     expect(fs.existsSync(p)).toBe(false);
   });
 });
+
+describe('buildPaceRecord receipt', () => {
+  const receipt = { receipt_id: 'abc', units: [{ id: 'r#1' }, { id: 'r#2' }], held: [{ id: 'r#3', reason: 'owner-merge' }] };
+
+  test('records the receipt id, the unit ids, light_only from a defer verdict and the held reasons', () => {
+    const r = buildPaceRecord(NOW, receipt.units.length, pace, { ...resource, verdict: 'defer', batch_size: 0 }, null, receipt);
+    expect(r.receipt).toEqual({ receipt_id: 'abc', units: ['r#1', 'r#2'], light_only: true, held: ['r#3: owner-merge'] });
+  });
+
+  test('a record without a receipt carries none, and an old line still parses', () => {
+    expect(buildPaceRecord(NOW, 1, pace, null).receipt).toBeUndefined();
+    const file = logPath();
+    appendPaceLog(file, buildPaceRecord(NOW, 1, pace, null));
+    expect(readLatestPaceRecord(file)?.planned).toBe(1);
+  });
+});

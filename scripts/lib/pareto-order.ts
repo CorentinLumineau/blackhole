@@ -163,6 +163,8 @@ export type WaveInput = {
   resource?: ResourceGateVerdict | null;
   /** The dispatch verdict (`dispatchVerdict`), asked only for an implement step; the CLI wires the I/O. */
   verdictFor?: (repo: string, issue: number) => { ok: boolean; reasons: string[] };
+  /** Unit ids (`repo#issue`) the orchestrator declares skipped (`checkProposal` R3); they take no part in the fill. */
+  skip?: string[];
 };
 type Ref = { id: string; repo: string; issue: number };
 export type WaveUnit = Ref & { kind: 'drain' | 'continue' | 'new'; step: DrainWorkerStep | ChainStep; weight: 'light' | 'heavy'; chain: Array<DrainWorkerStep | ChainStep> };
@@ -192,6 +194,7 @@ const USAGE_PAUSE: UsageVerdictName[] = ['NO-SPAWN', 'STOP-WORKERS', 'PACE-WAIT'
  */
 export function planWave(input: WaveInput): WavePlan {
   const { campaigns, parallelMax, pace, usage, resource, verdictFor } = input;
+  const skipped = new Set(input.skip ?? []);
   const live = campaigns.reduce((n, c) => n + Object.values(c.issues).filter((i) => i.dispatch).length, 0);
   const pause = pace?.verdict === 'STOP-NEW' || (usage !== null && usage !== undefined && USAGE_PAUSE.includes(usage.verdict));
   const paceSlots = pace?.verdict === 'THROTTLE' ? 1 : parallelMax;
@@ -208,6 +211,7 @@ export function planWave(input: WaveInput): WavePlan {
     const hold = (n: number, reason: string, detail?: string[]) => held.push({ id: ref(n).id, issue: n, reason, ...(detail ? { detail } : {}) });
     for (const h of heldOf(c.issues)) hold(h.issue, h.reason);
     for (const n of orderReady(c.issues, c.userQueueOrder)) {
+      if (skipped.has(ref(n).id)) continue;
       const issue = c.issues[String(n)];
       const step = drainStep(issue);
       if (step?.kind === 'action') actions.push({ ...ref(n), action: step.action });
