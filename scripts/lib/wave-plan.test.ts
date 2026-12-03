@@ -72,6 +72,21 @@ describe('checkProposal wave-4 replay', () => {
   });
 });
 
+describe('checkProposal R2 against R4 test slots', () => {
+  test('a heavy drain item deferred for test slots does not make a new light unit a drain-first breach', () => {
+    const issues: Record<string, QueueIssue> = {
+      '1': openPr(1, 'NEEDS_CHANGES'),
+      '2': openPr(2, 'NEEDS_CHANGES'),
+      '3': ready({ pareto: p(9, 2) }),
+    };
+    const gated = input(issues, { resource: { verdict: 'go', batch_size: 1, reasons: [] } } as unknown as Partial<WaveInput>);
+    const expected = planWave(gated);
+    expect(expected.deferred.length).toBeGreaterThan(0);
+    const r = checkProposal(gated, { units: [...expected.units.filter((u) => u.id !== 'r#3'), unit(3)] });
+    expect(rules(r)).not.toContain('R2');
+  });
+});
+
 describe('checkProposal R1, R3, R4, R5', () => {
   test('R5: the generic chain on a needs_design issue is refused with the expected chain', () => {
     const issues = { '5': ready({ pareto: p(9, 2), route: { needs_design: true } }) };
@@ -119,15 +134,37 @@ describe('buildReceipt', () => {
   const at = '2026-12-03T12:00:00.000Z';
   const plan = (): WavePlan => planWave(input(wave3()));
 
-  test('holds exactly the approved set, the held reasons and the slots', () => {
+  test('holds exactly the approved proposal and the slot arithmetic of the plan', () => {
     const issues = wave3();
-    const proposal: Proposal = { units: [unit(1, 'fix-round', ['fix-round'])] };
+    const proposal: Proposal = {
+      units: [unit(1, 'fix-round', ['fix-round'])],
+      actions: [{ id: 'r#3', action: 'merge-gate' }],
+      skips: [{ id: 'r#2', reason: 'owner-instruction' }],
+    };
     const receipt = buildReceipt(input(issues), proposal, plan(), at);
-    expect(receipt.units.map((u) => u.id)).toEqual(['r#1']);
-    expect(receipt.actions).toEqual([]);
-    expect(receipt.slots).toBe(4);
-    expect(receipt.held.map((h) => h.id)).toContain('r#3');
+    expect(receipt.units).toEqual([{ id: 'r#1', step: 'fix-round', chain: ['fix-round'] }]);
+    expect(receipt.actions).toEqual([{ id: 'r#3', action: 'merge-gate' }]);
+    expect(receipt.held).toEqual([{ id: 'r#2', reason: 'owner-instruction' }]);
+    expect(receipt.slots).toEqual({ slots: 4, test_slots: 4, light_only: false });
     expect(receipt.at).toBe(at);
+  });
+
+  test('light_only and test_slots come from the plan, not from a field of the proposal', () => {
+    const issues = wave4();
+    const deferred = input(issues, defer);
+    const receipt = buildReceipt(deferred, { units: [] }, planWave(deferred), at);
+    expect(receipt.slots).toMatchObject({ test_slots: 0, light_only: true });
+  });
+
+  test('the digest is canonical: key order of the inputs does not change it', () => {
+    const reorder = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).reverse());
+    const a = input(wave3());
+    const b = { ...a, pace: reorder(a.pace as never), usage: reorder(a.usage as never), resource: reorder(a.resource as never) } as WaveInput;
+    const proposal: Proposal = { units: [unit(1, 'fix-round', ['fix-round'])] };
+    const ra = buildReceipt(a, proposal, plan(), at);
+    const rb = buildReceipt(b, proposal, plan(), at);
+    expect(rb.inputs_digest).toBe(ra.inputs_digest);
+    expect(rb.receipt_id).toBe(ra.receipt_id);
   });
 
   test('the id changes with the approved set and with the inputs, not with the time', () => {

@@ -208,11 +208,12 @@ describe('pace-log CLI', () => {
 });
 
 describe('buildPaceRecord receipt', () => {
-  const receipt = { receipt_id: 'abc', units: [{ id: 'r#1' }, { id: 'r#2' }], held: [{ id: 'r#3', reason: 'owner-merge' }] };
+  const receipt = { receipt_id: 'abc', units: [{ id: 'r#1' }, { id: 'r#2' }], held: [{ id: 'r#3', reason: 'owner-merge' }], slots: { light_only: true } };
 
-  test('records the receipt id, the unit ids, light_only from a defer verdict and the held reasons', () => {
-    const r = buildPaceRecord(NOW, receipt.units.length, pace, { ...resource, verdict: 'defer', batch_size: 0 }, null, receipt);
+  test('records the receipt id, the unit ids, light_only from the receipt and the held reasons', () => {
+    const r = buildPaceRecord(NOW, receipt.units.length, pace, { ...resource, verdict: 'go' }, null, receipt);
     expect(r.receipt).toEqual({ receipt_id: 'abc', units: ['r#1', 'r#2'], light_only: true, held: ['r#3: owner-merge'] });
+    expect(buildPaceRecord(NOW, 2, pace, { ...resource, verdict: 'defer', batch_size: 0 }, null, { ...receipt, slots: { light_only: false } }).receipt?.light_only).toBe(false);
   });
 
   test('a record without a receipt carries none, and an old line still parses', () => {

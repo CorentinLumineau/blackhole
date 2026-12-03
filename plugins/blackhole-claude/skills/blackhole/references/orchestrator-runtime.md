@@ -40,8 +40,8 @@ nothing else, then record the round with `pace-log.ts --receipt` (step 3). Exit 
 violated rules (R1 unit not runnable, R2 drain first, R3 Pareto prefix, R4 slots and test slots,
 R5 chain) and the expected plan: spawn that plan, or fix the proposal and check again. Exit 3
 cannot check (queue or gate unread) and is never read as clear. A batch never reaches the spawn
-call without a receipt, whoever built it. `check-batch` stays the drain-first-only check for a
-fan-out with no plan.
+call without a receipt, whoever built it. `check-batch` is the drain-first sub-check that
+`wave-plan.ts check` runs (R2), never a spawn gate of its own: no fan-out spawns without a receipt.
 
 1. Every spawn round, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/pace-gate.ts --current <planned batch> --max <parallel_max>`,
    which reads the cached statusline `rate_limits` (a `STOP-NEW` verdict carries `wake_at`, epoch seconds, the time every

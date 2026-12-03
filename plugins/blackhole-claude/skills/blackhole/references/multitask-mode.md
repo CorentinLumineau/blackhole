@@ -51,7 +51,7 @@ do not use built-in `subagent_type` enums as a stand-in.
 | Orchestrator (background) | `.cursor/agents/orchestrator.md` |
 | Workers | `.cursor/agents/planner.md`, `.cursor/agents/implementer.md`, `.cursor/agents/reviewer.md` |
 
-Every worker the orchestrator spawns comes from a `wave-plan.ts check` receipt (`orchestrator-runtime.md` § Spawn, V-WAVE-01).
+Every worker the orchestrator spawns comes from a `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/wave-plan.ts check --proposal` receipt (`orchestrator-runtime.md` § Spawn, V-WAVE-01).
 Spawn prompt text, model/effort policy, and mis-spawn hazard detail: `campaign-prompt.md` § Coordinator usage; `model-routing.md`.
 
 ## Coordinator MUST NOT

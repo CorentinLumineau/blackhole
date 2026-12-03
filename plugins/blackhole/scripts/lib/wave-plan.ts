@@ -1,5 +1,5 @@
 import { createHash } from 'crypto';
-import { checkBatch, planWave, type WaveHold, type WaveInput, type WavePlan, type WaveUnit } from './pareto-order.ts';
+import { checkBatch, planWave, type WaveInput, type WavePlan } from './pareto-order.ts';
 
 // The spawn gate (`wave-plan.ts check`, V-WAVE-01): a proposed batch is judged against the wave
 // `planWave` computes from the same inputs, and an accepted one yields the receipt.
@@ -9,18 +9,23 @@ import { checkBatch, planWave, type WaveHold, type WaveInput, type WavePlan, typ
 //   R4 at most `slots` units, and no heavy step the resource gate defers or the test slots lack
 //   R5 each unit's chain is the one `ROUTE_CHAINS` gives its route
 
+/** The closed set of reasons a unit may be left out of the Pareto order (R3). */
 export const SKIP_REASONS = ['clarify-pending', 'owner-instruction', 'peer-claim'] as const;
 
+/** The batch an orchestrator proposes: units with their chain, merge-gate actions, and `skips` (the proposal's held rows). */
 export type Proposal = {
   units: Array<{ id: string; step?: string; chain?: string[] }>;
   actions?: Array<{ id: string; action: string }>;
   skips?: Array<{ id: string; reason: string }>;
 };
+/** One broken rule of `checkProposal`, naming the unit ids it concerns. */
 export type Violation = { rule: 'R1' | 'R2' | 'R3' | 'R4' | 'R5'; ids: string[]; message: string };
+/** The verdict of `checkProposal`: `expected` is the plan the same inputs give. */
 export type Check = { ok: boolean; violations: Violation[]; expected: WavePlan };
 
 const list = (ids: string[]): string => ids.join(', ');
 
+/** Judges a proposed batch against `planWave` (R1-R5); `ok` is false when any rule is violated. */
 export function checkProposal(input: WaveInput, proposal: Proposal): Check {
   const skips = proposal.skips ?? [];
   const expected = planWave({ ...input, skip: skips.map((s) => s.id) });
@@ -48,7 +53,8 @@ export function checkProposal(input: WaveInput, proposal: Proposal): Check {
     const batch = mine.map((id) => Number(id.slice(c.repo.length + 1)));
     const declared = new Set(skips.map((s) => s.id));
     const { offenders, skipped } = checkBatch(c.issues, batch, expected.lightOnly);
-    const left = skipped.map((n) => `${c.repo}#${n}`).filter((id) => !declared.has(id));
+    // A drain item `planWave` defers for test slots cannot run in this wave (R4), so leaving it out is not a drain-first breach.
+    const left = skipped.map((n) => `${c.repo}#${n}`).filter((id) => !declared.has(id) && !deferred.has(id));
     if (offenders.length && left.length) add('R2', left, `drain first: ${list(left)} need a worker and are left out while ${list(offenders.map((n) => `${c.repo}#${n}`))} start`);
   }
 
@@ -74,25 +80,36 @@ export function checkProposal(input: WaveInput, proposal: Proposal): Check {
   return { ok: violations.length === 0, violations, expected };
 }
 
+/** The receipt of an accepted proposal (plan § Database/API Schema Changes): `units`, `actions` and `held` are exactly the approved proposal, `slots` is the plan's slot arithmetic. */
 export type Receipt = {
   receipt_id: string;
   inputs_digest: string;
-  units: WaveUnit[];
+  units: Proposal['units'];
   actions: Array<{ id: string; action: string }>;
-  held: WaveHold[];
-  slots: number;
+  held: Array<{ id: string; reason: string }>;
+  slots: { slots: number; test_slots: number; light_only: boolean };
   at: string;
 };
 
 const sha256 = (s: string): string => createHash('sha256').update(s).digest('hex');
 
-/** The receipt of an accepted proposal: only the approved units and actions, `receipt_id` over the inputs digest and that set. */
+// Object keys sorted recursively, so two equal inputs digest alike whatever their key order.
+const canonical = (v: unknown): unknown => {
+  if (Array.isArray(v)) return v.map(canonical);
+  if (typeof v === 'object' && v !== null) {
+    return Object.fromEntries(Object.entries(v as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, x]) => [k, canonical(x)]));
+  }
+  return v;
+};
+
+/** The receipt of an accepted proposal: `receipt_id` is a hash of the canonical inputs digest and the approved set. */
 export function buildReceipt(input: WaveInput, proposal: Proposal, expected: WavePlan, at: string): Receipt {
-  const ids = new Set(proposal.units.map((u) => u.id));
-  const units = expected.units.filter((u) => ids.has(u.id));
+  const units = proposal.units.map(({ id, step, chain }) => ({ id, ...(step !== undefined ? { step } : {}), ...(chain !== undefined ? { chain } : {}) }));
   const actions = (proposal.actions ?? []).map(({ id, action }) => ({ id, action }));
+  const held = (proposal.skips ?? []).map(({ id, reason }) => ({ id, reason }));
   const { campaigns, parallelMax, pace, usage, resource } = input;
-  const inputs_digest = sha256(JSON.stringify({ campaigns, parallelMax, pace, usage, resource }));
-  const approved = { units: units.map((u) => u.id).sort(), actions: actions.map((a) => `${a.id}:${a.action}`).sort() };
-  return { receipt_id: sha256(`${inputs_digest}\n${JSON.stringify(approved)}`), inputs_digest, units, actions, held: expected.held, slots: expected.slots, at };
+  const inputs_digest = sha256(JSON.stringify(canonical({ campaigns, parallelMax, pace, usage, resource })));
+  const approved = { units: units.map((u) => u.id).sort(), actions: actions.map((a) => `${a.id}:${a.action}`).sort(), held: held.map((h) => `${h.id}:${h.reason}`).sort() };
+  const slots = { slots: expected.slots, test_slots: expected.testSlots, light_only: expected.lightOnly };
+  return { receipt_id: sha256(`${inputs_digest}\n${JSON.stringify(approved)}`), inputs_digest, units, actions, held, slots, at };
 }

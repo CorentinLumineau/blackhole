@@ -13,7 +13,7 @@ import {
   validateAgentEffortFrontmatter,
   validateAgentToolPolicyFrontmatter,
 } from './checks/agents.check.ts';
-import { SPAWN_STEP_MARKER, spawnStepErrors } from './lib/spawn-step.ts';
+import { SPAWN_STEP_FILES, SPAWN_STEP_MARKER, spawnStepErrors } from './lib/spawn-step.ts';
 
 describe('V-TOOLS-01 — agent tool policy deny-matrix', () => {
   const coordinatorExpected = AGENT_TOOL_POLICY_DENY_MATRIX['coordinator.md']!;
@@ -225,7 +225,7 @@ describe('implementer on-demand gate stubs (V-GATE-01)', () => {
 });
 
 describe('spawn-step playbook marker (V-GATE-01, V-WAVE-01)', () => {
-  const FILES = ['src/references/orchestrator-runtime.md', 'src/references/claude-code-native.md'];
+  const FILES = SPAWN_STEP_FILES;
   const carrying = Object.fromEntries(FILES.map((f) => [f, `Run ${SPAWN_STEP_MARKER} before every fan-out.`]));
 
   test('the real playbooks carry the marker', () => {

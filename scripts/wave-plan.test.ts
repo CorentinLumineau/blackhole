@@ -171,6 +171,8 @@ describe('wave-plan check', () => {
     const receipts = [a, b].map((d) => JSON.parse(fs.readFileSync(path.join(d, 'wave-receipt.json'), 'utf-8')));
     expect(receipts[0]).toEqual(receipts[1]);
     expect(receipts[0].units.map((u: { id: string }) => u.id)).toEqual(['o/a#1']);
+    expect(receipts[0].slots).toMatchObject({ light_only: false });
+    expect(receipts[0].slots.test_slots).toBeLessThanOrEqual(receipts[0].slots.slots);
     expect(receipts[0].receipt_id).toBe(JSON.parse(r.out).receipt_id);
     expect(fs.readdirSync(a).filter((f) => f.endsWith('.tmp'))).toEqual([]);
   });
@@ -189,10 +191,10 @@ describe('pace-log --receipt', () => {
   test('records the receipt without --planned', () => {
     const dir = campaign(null);
     const receipt = path.join(dir, 'wave-receipt.json');
-    fs.writeFileSync(receipt, JSON.stringify({ receipt_id: 'r1', units: [{ id: 'o/a#1' }], held: [{ id: 'o/a#2', reason: 'owner' }] }));
+    fs.writeFileSync(receipt, JSON.stringify({ receipt_id: 'r1', units: [{ id: 'o/a#1' }], held: [{ id: 'o/a#2', reason: 'owner' }], slots: { slots: 4, test_slots: 0, light_only: true } }));
     const log = path.join(dir, 'pace-log.jsonl');
     const r = Bun.spawnSync(['bun', path.join(import.meta.dir, 'pace-log.ts'), '--receipt', receipt, '--pace', JSON.stringify({ verdict: 'HOLD', concurrency: 4, reasons: [] }), '--log', log], { stderr: 'pipe', stdout: 'pipe' });
     expect(r.exitCode).toBe(0);
-    expect(JSON.parse(r.stdout.toString())).toMatchObject({ planned: 1, receipt: { receipt_id: 'r1', units: ['o/a#1'], light_only: false, held: ['o/a#2: owner'] } });
+    expect(JSON.parse(r.stdout.toString())).toMatchObject({ planned: 1, receipt: { receipt_id: 'r1', units: ['o/a#1'], light_only: true, held: ['o/a#2: owner'] } });
   });
 });
