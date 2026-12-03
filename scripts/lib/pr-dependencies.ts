@@ -1,6 +1,7 @@
 import { parseCrossRepoDepsFromBody, type CrossRepoDep } from '../forge-deps.ts';
 import { dedupeRefs, refKey } from './forge-adapter/dependencies.ts';
 import type { DependencyRef, ForgeAdapter, ForgeType } from './forge-adapter/types.ts';
+import { syncSubIssues, type ForgeParentState, type SubIssueRow } from './sub-issues.ts';
 import { isOpenPr } from './stack-parent.ts';
 
 // Mirrors each open PR's queue dependencies onto the forge and reads the forge's back
@@ -17,14 +18,19 @@ import { isOpenPr } from './stack-parent.ts';
 // the body dropped since the last sync is removed.
 
 /** What the last sync saw on the forge (`synced`) and which cross-repo edges it pushed from the issue body (`body_cross`). */
-export type ForgeDepsState = { synced: string[]; body_cross: string[] };
+export type ForgeDepsState = { synced: string[]; body_cross: string[]; read_at?: string };
 
 export type PrDepsIssue = {
   status?: string;
   pr?: number | null;
   depends_on?: number[];
   forge_deps?: ForgeDepsState;
+  epic_parent?: number | null;
+  forge_parent?: ForgeParentState;
 };
+
+/** Pre-PR issues whose blockers are read per sync, oldest `forge_deps.read_at` first. */
+export const PRE_PR_READ_BUDGET = 40;
 
 /** One PR's forge state: its declared blockers and the branch it targets. */
 export type PrForgeRead = { blockedBy: DependencyRef[]; baseRefName?: string };
@@ -47,7 +53,8 @@ export type Restack = { parent: number; parentPr: number; parentBranch: string }
 
 export type PrDepsPlan = {
   issue: number;
-  pr: number;
+  /** Null for an issue with no PR yet: native edges only, no stack, no restack, no cross-repo. */
+  pr: number | null;
   /** The issue's new `depends_on`. */
   dependsOn: number[];
   /** The issue's new `forge_deps`, as the forge reads once `blockedBy` is written. */
@@ -65,6 +72,8 @@ export type PrDepsPlan = {
 };
 
 const SATISFIED = new Set(['merged', 'closed']);
+/** A live queue issue with no PR yet. */
+export const isPrePr = (issue: PrDepsIssue): boolean => issue.pr == null && !SATISFIED.has(issue.status ?? '');
 const issueKey = (n: number) => `#${n}`;
 const keyIssue = (k: string) => Number(k.slice(1));
 const isIssueKey = (k: string) => /^#\d+$/.test(k);
@@ -105,11 +114,54 @@ export function planPrDependencies(input: PlanInput): PrDepsPlan[] {
   };
   const crossKey = (d: CrossRepoDep) => refKey({ repo: d.repo, number: d.number, kind: 'pr' }, forge);
 
+  /**
+   * An issue with no PR yet: its native blocked-by edges only, merged three-way like a PR's. A
+   * forge edge is adopted only when it names a live queue issue; any other (an issue outside the
+   * queue, another repo) stays on the forge untouched and is never a DAG edge. Null when there is
+   * nothing to mirror and nothing recorded.
+   */
+  const planPrePr = (n: number, me: PrDepsIssue, read: PrForgeRead): PrDepsPlan | null => {
+    const forgeSame = new Set<string>();
+    const unresolved: DependencyRef[] = [];
+    for (const r of read.blockedBy) {
+      const dep = r.repo === repo ? resolve(r) : null;
+      if (dep == null || issues[String(dep)] === undefined) unresolved.push(r);
+      else if (dep !== n && !satisfied(dep)) forgeSame.add(issueKey(dep));
+    }
+    const deps = me.depends_on ?? [];
+    const queueSame = new Set(deps.filter((d) => !satisfied(d)).map(issueKey));
+    const last = me.forge_deps ? new Set(me.forge_deps.synced.filter((k) => isIssueKey(k) && !satisfied(keyIssue(k)))) : null;
+    const merged = [...merge3(queueSame, forgeSame, last)].map(keyIssue).sort((a, b) => a - b);
+    const blockedBy = dedupeRefs([...merged.map((d): DependencyRef => ({ repo, number: d, kind: 'issue' })), ...unresolved], forge);
+    if (!blockedBy.length && !read.blockedBy.length && !me.forge_deps?.synced.length) return null;
+    const want = new Set(blockedBy.map((r) => refKey(r, forge)));
+    const have = new Set(dedupeRefs(read.blockedBy, forge).map((r) => refKey(r, forge)));
+    return {
+      issue: n,
+      pr: null,
+      dependsOn: [...new Set([...merged, ...deps.filter(satisfied)])].sort((a, b) => a - b),
+      forgeDeps: { synced: merged.map(issueKey), body_cross: me.forge_deps?.body_cross ?? [] },
+      blockedBy,
+      write: want.size !== have.size || [...want].some((k) => !have.has(k)),
+      restack: null,
+      stackedOn: null,
+      unresolved,
+    };
+  };
+
   const plans: PrDepsPlan[] = [];
   for (const [key, me] of Object.entries(issues).sort(([a], [b]) => Number(a) - Number(b))) {
     const read = input.reads[key];
-    if (!isOpenPr(me) || !read) continue;
+    if (!read) continue;
     const n = Number(key);
+    if (isPrePr(me)) {
+      if (forge !== 'gitlab') {
+        const plan = planPrePr(n, me, read);
+        if (plan) plans.push(plan);
+      }
+      continue;
+    }
+    if (!isOpenPr(me)) continue;
 
     // The forge side, in issue space: blocked_by edges plus the live stacked base.
     const forgeSame = new Set<string>();
@@ -193,24 +245,31 @@ export function forgeDeclaredCrossRepo(issues: Record<string, PrDepsIssue>): Map
   return out;
 }
 
-/** One planned PR as the CLI reports it; `applied` is false on a dry run or when the write did not read back. */
+/** One planned PR (or pre-PR issue, `pr: null`) as the CLI reports it; `applied` is false on a dry run or when the write did not read back. */
 export type PrDepsReportRow = {
   issue: number;
-  pr: number;
+  pr: number | null;
   depends_on: number[];
   blocked_by: string[];
   write: boolean;
   applied: boolean;
-  /** False when the forge said it has no native dependency feature (404/410): every edge is a PR-body line. Never silent. */
+  /** False when the forge said it has no native dependency feature (404/410): every edge is a PR-body line, or none is mirrored for an issue with no PR. Never silent. */
   native: boolean;
   restack: (Restack & { command: string }) | null;
   unresolved: string[];
 };
 
+/** Work the forge cannot hold, reported rather than dropped. */
+export type SkippedRow = { kind: 'pre-pr-dependency' | 'sub-issues'; issue?: number; reason: string };
+
 export type PrDepsSyncResult = {
-  /** The queue with each planned issue's `depends_on` and `forge_deps` updated; null on a dry run. */
+  /** The queue with each planned issue's `depends_on`, `forge_deps`, `epic_parent` and `forge_parent` updated; null on a dry run. */
   queue: { issues?: Record<string, PrDepsIssue>; refreshed_at?: string } | null;
   rows: PrDepsReportRow[];
+  sub_issue_rows: SubIssueRow[];
+  skipped: SkippedRow[];
+  /** Pre-PR issues and sub-issue parents whose read waits for the next sync (per-sync budgets). */
+  deferred_reads: { pre_pr: number[]; parents: number[] };
   errors: string[];
 };
 
@@ -218,12 +277,26 @@ const FORGE_LIMIT = 1000;
 
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
+/** A 403 is a rate limit or a token without the scope: the whole run stops rather than guessing. */
+const isForbidden = (error: unknown): boolean => /\bHTTP\s*403\b/.test(message(error));
+
+/** Live pre-PR issues in read order: oldest `read_at` first (never read first), then those with a queue edge or a recorded forge view, then number, so none is starved. */
+const prePrCandidates = (issues: Record<string, PrDepsIssue>): number[] =>
+  Object.entries(issues)
+    .filter(([, v]) => isPrePr(v))
+    .map(([k, v]) => ({ n: Number(k), known: (v.depends_on?.length ?? 0) > 0 || (v.forge_deps?.synced.length ?? 0) > 0, at: v.forge_deps?.read_at ?? '' }))
+    .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : Number(b.known) - Number(a.known) || a.n - b.n))
+    .map((c) => c.n);
+
+const targetLabel = (issue: number, pr: number | null): string => (pr == null ? `#${issue} (no PR yet)` : `#${issue} (PR #${pr})`);
+
 /**
- * Reads every open queue PR's forge dependencies, plans the two-way sync, and with `apply` writes
- * the planned blocker sets and returns the updated queue (the orchestrator installs it through the
- * state-write-guard: blackhole-state.md § Single-writer invariant). A PR whose read fails is left
- * out of the plan; a write that does not read back as planned keeps that issue's old queue state,
- * so the next sync retries it rather than recording an edge the forge does not hold.
+ * Reads every open queue PR's and pre-PR issue's forge dependencies, plans the two-way sync, and
+ * with `apply` writes the planned blocker sets and returns the updated queue (the orchestrator
+ * installs it through the state-write-guard: blackhole-state.md § Single-writer invariant). A PR
+ * whose read fails is left out of the plan; a write that does not read back as planned keeps that
+ * issue's old queue state, so the next sync retries it rather than recording an edge the forge
+ * does not hold. A 403 on a pre-PR or sub-issue read aborts the run with no queue change.
  */
 export async function syncPrDependencies(
   adapter: ForgeAdapter,
@@ -231,7 +304,9 @@ export async function syncPrDependencies(
   opts: { apply: boolean; repo: string; queuePath: string; now?: string },
 ): Promise<PrDepsSyncResult> {
   const issues = queue.issues ?? {};
+  const now = opts.now ?? new Date().toISOString();
   const errors: string[] = [];
+  const skipped: SkippedRow[] = [];
   const openPrs = await adapter.prList({ state: 'open', limit: FORGE_LIMIT });
   const openIssues = await adapter.issueList({ state: 'open', limit: FORGE_LIMIT });
   const crossRepoBody: Record<string, CrossRepoDep[]> = {};
@@ -251,9 +326,35 @@ export async function syncPrDependencies(
     }
   }
 
+  const rows: PrDepsReportRow[] = [];
+  const prePrRead: number[] = [];
+  const candidates = prePrCandidates(issues);
+  if (adapter.forge === 'gitlab') {
+    for (const n of candidates) {
+      if (!(issues[String(n)]!.depends_on?.length ?? 0)) continue;
+      skipped.push({ kind: 'pre-pr-dependency', issue: n, reason: 'unsupported: gitlab has no pre-PR native edge' });
+    }
+  } else {
+    for (const n of candidates.slice(0, PRE_PR_READ_BUDGET)) {
+      try {
+        const deps = await adapter.getDependencies({ issue: n, pr: null });
+        if (deps.native) {
+          reads[String(n)] = { blockedBy: deps.blockedBy };
+          native[String(n)] = true;
+        } else {
+          rows.push({ issue: n, pr: null, depends_on: issues[String(n)]!.depends_on ?? [], blocked_by: [], write: false, applied: false, native: false, restack: null, unresolved: [] });
+        }
+        prePrRead.push(n);
+      } catch (error) {
+        if (isForbidden(error)) throw error;
+        errors.push(`${targetLabel(n, null)}: reading dependencies failed: ${message(error)}`);
+      }
+    }
+  }
+  const deferredPrePr = adapter.forge === 'gitlab' ? [] : candidates.slice(PRE_PR_READ_BUDGET);
+
   const plans = planPrDependencies({ repo: opts.repo, forge: adapter.forge, issues, openPrs, reads, crossRepoBody });
   const next = opts.apply ? structuredClone(issues) : null;
-  const rows: PrDepsReportRow[] = [];
   for (const plan of plans) {
     let applied = false;
     if (opts.apply) {
@@ -262,11 +363,14 @@ export async function syncPrDependencies(
         const want = new Set(plan.blockedBy.map((r) => refKey(r, adapter.forge)));
         const got = new Set(dedupeRefs(back.blockedBy, adapter.forge).map((r) => refKey(r, adapter.forge)));
         applied = want.size === got.size && [...want].every((k) => got.has(k));
-        if (!applied) errors.push(`#${plan.issue} (PR #${plan.pr}): the blockers read back as ${[...got].join(', ') || 'none'}, not as planned`);
+        if (!applied) errors.push(`${targetLabel(plan.issue, plan.pr)}: the blockers read back as ${[...got].join(', ') || 'none'}, not as planned`);
       } catch (error) {
-        errors.push(`#${plan.issue} (PR #${plan.pr}): writing dependencies failed: ${message(error)}`);
+        errors.push(`${targetLabel(plan.issue, plan.pr)}: writing dependencies failed: ${message(error)}`);
       }
-      if (applied) next![String(plan.issue)] = { ...next![String(plan.issue)], depends_on: plan.dependsOn, forge_deps: plan.forgeDeps };
+      if (applied) {
+        const readAt = plan.pr == null ? { read_at: now } : {};
+        next![String(plan.issue)] = { ...next![String(plan.issue)], depends_on: plan.dependsOn, forge_deps: { ...plan.forgeDeps, ...readAt } };
+      }
     }
     rows.push({
       issue: plan.issue,
@@ -283,5 +387,26 @@ export async function syncPrDependencies(
       unresolved: plan.unresolved.map((r) => refKey(r, adapter.forge)),
     });
   }
-  return { queue: next ? { ...queue, issues: next, refreshed_at: opts.now ?? new Date().toISOString() } : null, rows, errors };
+  // A pre-PR issue read cleanly but with nothing to mirror still gets its read stamped, so the
+  // oldest-first rotation reaches every issue instead of re-reading the same ones.
+  if (next) {
+    for (const n of prePrRead) {
+      const entry = next[String(n)]!;
+      if (entry.forge_deps?.read_at !== now) {
+        next[String(n)] = { ...entry, forge_deps: { synced: entry.forge_deps?.synced ?? [], body_cross: entry.forge_deps?.body_cross ?? [], read_at: now } };
+      }
+    }
+  }
+
+  const sub = await syncSubIssues(adapter, issues, next, now);
+  if (sub.skipped) skipped.push({ kind: 'sub-issues', reason: sub.skipped });
+  errors.push(...sub.errors);
+  return {
+    queue: next ? { ...queue, issues: next, refreshed_at: now } : null,
+    rows,
+    sub_issue_rows: sub.rows,
+    skipped,
+    deferred_reads: { pre_pr: deferredPrePr, parents: sub.deferredReads },
+    errors,
+  };
 }

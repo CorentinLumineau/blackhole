@@ -38,6 +38,7 @@ import type {
   DependencyTarget,
   ForgeAdapter,
   ForgeDependencies,
+  SubIssueList,
   ForgeAuthStatus,
   ForgeCheck,
   ForgeIssue,
@@ -244,6 +245,42 @@ export class GitHubForgeAdapter implements ForgeAdapter {
 
   async setDependencies(target: DependencyTarget, blockedBy: DependencyRef[]): Promise<ForgeDependencies> {
     return writeDependencies('github', this.repo, target, blockedBy, this.nativeDependencies(), this.prBodies());
+  }
+
+  /**
+   * GitHub's native sub-issues: the children of `parent` are paged from `sub_issues`; a repo
+   * without the feature answers 404 or 410 and reads as unsupported, any other failure, a 403
+   * included, throws. An add names the child by its global issue `id`, so it reads the child first
+   * and refuses a pull request; it never sends `replace_parent`, so a child that already has
+   * another parent fails with the forge's 422 instead of being moved.
+   */
+  async getSubIssues(parent: number): Promise<SubIssueList> {
+    const children: number[] = [];
+    for (let page = 1; page <= BLOCKER_MAX_PAGES; page++) {
+      const result = runGhApi('GET', `repos/${this.repo}/issues/${parent}/sub_issues?per_page=${BLOCKER_PAGE}&page=${page}`);
+      if (result.status !== 0) {
+        if (page === 1 && isUnavailable(result.stderr)) return { supported: false, children: [] };
+        throw new Error(result.stderr.trim() || `reading the sub-issues of issue #${parent} failed`);
+      }
+      const rows = JSON.parse(result.stdout || '[]') as Array<{ number: number }>;
+      children.push(...rows.map((row) => row.number));
+      if (rows.length < BLOCKER_PAGE) return { supported: true, children };
+    }
+    throw new Error(`issue #${parent} lists more than ${BLOCKER_PAGE * BLOCKER_MAX_PAGES} sub-issues`);
+  }
+
+  private subIssueId(child: number): number {
+    const row = runGhApiRestJson<{ id: number; pull_request?: unknown }>('GET', `repos/${this.repo}/issues/${child}`);
+    if (row.pull_request) throw new Error(`#${child} is a pull request; GitHub sub-issues join issues only`);
+    return row.id;
+  }
+
+  async addSubIssue(parent: number, child: number): Promise<void> {
+    runGhApiRestJson('POST', `repos/${this.repo}/issues/${parent}/sub_issues`, { sub_issue_id: this.subIssueId(child) });
+  }
+
+  async removeSubIssue(parent: number, child: number): Promise<void> {
+    runGhApiRestJson('DELETE', `repos/${this.repo}/issues/${parent}/sub_issue`, { sub_issue_id: this.subIssueId(child) });
   }
 
   /**

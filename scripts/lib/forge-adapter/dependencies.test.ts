@@ -373,3 +373,108 @@ describe('GitLab getDependencies / setDependencies (glab api)', () => {
     expect(f.body()).toBe('Closes #9');
   });
 });
+
+describe('an issue with no PR yet (pr: null)', () => {
+  const NO_PR = { issue: 9, pr: null };
+
+  function spyBodies(f: ReturnType<typeof fakeForge>) {
+    const calls: string[] = [];
+    const bodies: BodyChannel = {
+      read: (n) => (calls.push(`read ${n}`), f.bodies.read(n)),
+      write: (n, text) => (calls.push(`write ${n}`), f.bodies.write(n, text)),
+    };
+    return { calls, bodies };
+  }
+
+  test('native available: the edge is written and read back, the body channel is never touched', () => {
+    const f = fakeForge({ native: true });
+    const s = spyBodies(f);
+    const after = writeDependencies('github', REPO, NO_PR, [issue(12)], f.channel, s.bodies);
+    expect(f.log).toEqual(['add acme/app#12']);
+    expect(after).toEqual({ native: true, blockedBy: [native(issue(12))] });
+    expect(s.calls).toEqual([]);
+  });
+
+  test('native unavailable (404): nothing is written and the read says native: false', () => {
+    const f = fakeForge({ native: false });
+    const s = spyBodies(f);
+    const after = writeDependencies('github', REPO, NO_PR, [issue(12)], f.channel, s.bodies);
+    expect(f.log).toEqual([]);
+    expect(after).toEqual({ native: false, blockedBy: [] });
+    expect(s.calls).toEqual([]);
+  });
+});
+
+describe('GitHub sub-issues (REST)', () => {
+  const calls: string[] = [];
+  function sub(mode: 'ok' | '404' | '403' | 'pr' = 'ok') {
+    calls.length = 0;
+    spies.push(
+      spyOn(childProcess, 'spawnSync').mockImplementation((_cmd, args, options) => {
+        const [, , method, endpoint] = args as string[];
+        const input = (options as { input?: string } | undefined)?.input;
+        calls.push(`${method} ${endpoint}${input ? ` ${input}` : ''}`);
+        const ok = (stdout: unknown) => ({ status: 0, stdout: JSON.stringify(stdout), stderr: '' }) as never;
+        const fail = (stderr: string) => ({ status: 1, stdout: '', stderr }) as never;
+        if (endpoint.startsWith('repos/o/r/issues/1/sub_issue')) {
+          if (mode === '404') return fail('gh: Not Found (HTTP 404)');
+          if (mode === '403') return fail('gh: API rate limit exceeded (HTTP 403)');
+          return method === 'GET' ? ok([{ number: 7 }, { number: 8 }]) : ok(null);
+        }
+        const one = endpoint.match(/^repos\/o\/r\/issues\/(\d+)$/);
+        if (one) return ok({ id: 1000 + Number(one[1]), ...(mode === 'pr' ? { pull_request: {} } : {}) });
+        throw new Error(`unexpected gh api ${method} ${endpoint}`);
+      }),
+    );
+  }
+  const gh = () => new GitHubForgeAdapter('o/r');
+
+  test('lists the children of a parent', async () => {
+    sub();
+    expect(await gh().getSubIssues(1)).toEqual({ supported: true, children: [7, 8] });
+    expect(calls).toEqual(['GET repos/o/r/issues/1/sub_issues?per_page=100&page=1']);
+  });
+
+  test('a repo without the feature (404) is unsupported, a 403 throws', async () => {
+    sub('404');
+    expect(await gh().getSubIssues(1)).toEqual({ supported: false, children: [] });
+    spies.pop()!.mockRestore();
+    sub('403');
+    await expect(gh().getSubIssues(1)).rejects.toThrow('HTTP 403');
+  });
+
+  test('add posts the child global id and never sends replace_parent', async () => {
+    sub();
+    await gh().addSubIssue(1, 9);
+    expect(calls).toEqual(['GET repos/o/r/issues/9', 'POST repos/o/r/issues/1/sub_issues {"sub_issue_id":1009}']);
+  });
+
+  test('remove deletes on the singular sub_issue endpoint with the child id', async () => {
+    sub();
+    await gh().removeSubIssue(1, 7);
+    expect(calls).toEqual(['GET repos/o/r/issues/7', 'DELETE repos/o/r/issues/1/sub_issue {"sub_issue_id":1007}']);
+  });
+
+  test('a pull request is refused before any write', async () => {
+    sub('pr');
+    await expect(gh().addSubIssue(1, 5)).rejects.toThrow('is a pull request');
+    expect(calls.some((c) => c.startsWith('POST'))).toBe(false);
+  });
+});
+
+describe('Gitea and GitLab have no sub-issues', () => {
+  test('every method answers unsupported or no-ops without spawning a command', async () => {
+    const spawn = spyOn(childProcess, 'spawnSync');
+    const gt = spyOn(gtCli, 'runGtApiJson');
+    const glab = spyOn(glabCli, 'runGlabText');
+    spies.push(spawn, gt, glab);
+    for (const adapter of [new GiteaForgeAdapter('host/owner/repo'), new GitLabForgeAdapter('group/app')]) {
+      expect(await adapter.getSubIssues(1)).toEqual({ supported: false, children: [] });
+      await adapter.addSubIssue(1, 2);
+      await adapter.removeSubIssue(1, 2);
+    }
+    expect(spawn).not.toHaveBeenCalled();
+    expect(gt).not.toHaveBeenCalled();
+    expect(glab).not.toHaveBeenCalled();
+  });
+});

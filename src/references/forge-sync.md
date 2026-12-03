@@ -370,6 +370,7 @@ only where a stack cannot express the dependency, which keeps those edges few by
 | B depends on exactly one open PR A | B's base = A's head branch (stack); interim edge until it moves |
 | B depends on 2+ open PRs | the base carries the one it is stacked on (if any); "blocked by" for the rest |
 | B depends on an issue with no PR yet | "blocked by" that issue |
+| B itself has no PR yet and depends on issue A | "blocked by" A on B's own issue (native only; GitLab skips it) |
 | B depends on a PR in another repo (§ 6.7) | a PR-body line (GitHub/Gitea native edges join same-repo issues only) |
 
 **Both ends are queue issues on GitHub and Gitea.** Their native edges join two ISSUES (GitHub
@@ -408,6 +409,30 @@ stay body-owned (§ 6.7): body lines are pushed, a forge-only cross-repo edge is
 "Merge next" (`forgeDeclaredCrossRepo`), and one the body dropped since the last sync is removed.
 A write that does not read back as planned leaves that issue's queue state unchanged so the next
 sync retries it. Planner: `planPrDependencies` (`scripts/lib/pr-dependencies.ts`).
+
+**Issues with no PR yet.** A live queue issue with no PR is mirrored too, native only: no stack, no
+restack, no PR body (`DependencyTarget.pr` is null, so the adapter's body channel is a no-op). A
+forge edge is adopted into `depends_on` only when it names a live queue issue; an edge to an issue
+outside the queue or in another repo stays on the forge and is never a DAG edge. A forge without the
+native feature (404/410) writes nothing for these issues and the CLI names them on stderr; GitLab
+has no pre-PR native edge and reports a `skipped` row. Budget: at most `PRE_PR_READ_BUDGET` (40)
+such issues are read per sync, oldest `forge_deps.read_at` first (never read first, a queue edge or
+a recorded `forge_deps` breaking ties), so none is starved; `deferred_reads.pre_pr` lists the rest. A 403 on one of these reads
+aborts the run with no queue change.
+
+**Sub-issues.** Each `epic_parent` is mirrored as a native GitHub sub-issue link
+(`getSubIssues` / `addSubIssue` / `removeSubIssue`; `repos/{o}/{r}/issues/{parent}/sub_issues`,
+never `replace_parent`, a pull request is refused). Same three-way rule against
+`forge_parent.synced`: a parent the forge added is read back as `epic_parent` only, never as a
+`depends_on` edge; a parent removed on the forge clears `epic_parent`; a queue change since the
+last sync is pushed; a child that has a forge parent the queue never set is a failed row, not moved.
+Caps per sync: `SUB_ISSUE_PARENT_READ_BUDGET` (20) parents read, oldest `forge_parent.read_at`
+first, and `SUB_ISSUE_WRITE_BUDGET` (30) writes; the rest are `deferred` rows. Only parents the
+queue names (`epic_parent` or `forge_parent.synced`) are read, so a forge parent over a child no
+queue issue names is not found. A `Part of #N` line in an issue body re-sets `epic_parent` at § 6.5
+and can undo a forge-side removal; the next sync pushes it back to the forge. Gitea and GitLab have
+no native sub-issues: the stage reports one `skipped` row naming the backend and writes nothing.
+Planner: `planSubIssues` (`scripts/lib/sub-issues.ts`).
 
 ## Runtime issue creation
 
