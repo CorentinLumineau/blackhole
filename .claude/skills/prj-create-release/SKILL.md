@@ -14,8 +14,7 @@ Every tag `vX.Y.Z` must have a matching notes file before the tag is pushed.
 The merged-PR cadence (every `CADENCE_THRESHOLD` merged PRs, currently 10; on unless the owner set the kill switch `RELEASE_CADENCE_ENABLED=false`) is the
 **primary** release path ([ADR-060](../../../documentation/decisions/ADR-060-cadence-primary-release-policy.md),
 [runbook](../../../documentation/runbooks/release-cadence.md)). This skill is the **hotfix /
-off-cadence** path only: use it when a fix cannot wait for the cadence and no merged PR already
-bumped `package.json` (a bumped version cuts early by itself). Cadence reuses `bun run release`
+off-cadence** path only: use it when a fix cannot wait for the cadence. Cadence reuses `bun run release`
 validate/tag/push and never publishes a GitHub Release itself. Agents must not set repo variables
 or secrets.
 
