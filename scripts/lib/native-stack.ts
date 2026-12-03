@@ -1,5 +1,5 @@
-import fs from 'node:fs';
 import path from 'node:path';
+import { readJsonFile } from './fs.ts';
 import { runGhApi, type GhSpawnResult } from './forge-adapter/cli.ts';
 import { isUnavailable } from './forge-adapter/dependencies.ts';
 
@@ -135,7 +135,7 @@ export const guardNativeMember = (action: NativeAction, pr: { number: number; na
 /** The `stack_api` status the last `run-context.ts` wrote under `campaignDir`; absent, unreadable or malformed is `unknown`. */
 export const readRecordedStackApi = (campaignDir: string): StackApiStatus => {
   try {
-    const record = JSON.parse(fs.readFileSync(path.join(campaignDir, 'run-context.json'), 'utf8')) as { stack_api?: { status?: unknown } };
+    const record = readJsonFile(path.join(campaignDir, 'run-context.json'), 'run-context.json') as { stack_api?: { status?: unknown } };
     const status = record.stack_api?.status;
     return status === 'available' || status === 'unavailable' ? status : 'unknown';
   } catch {
