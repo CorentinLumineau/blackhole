@@ -327,7 +327,11 @@ describe('syncPrDependencies reads pre-PR issues within a budget', () => {
   test('a pre-PR write that does not read back is not stamped, so the next run retries it first', async () => {
     const f = fixture();
     const q = f.queue();
-    const adapter = { ...(f.adapter as object), setDependencies: async () => ({ native: true, blockedBy: [] }) } as never;
+    const adapter = {
+      ...(f.adapter as object),
+      getDependencies: async () => ({ native: true, blockedBy: [] }),
+      setDependencies: async () => ({ native: true, blockedBy: [] }),
+    } as never;
     const r = await syncPrDependencies(adapter, q, { apply: true, repo: REPO, queuePath: 'q.json', now: 'T1' });
     expect(r.errors.length).toBeGreaterThan(0);
     const failed = r.errors.map((e) => Number(/^#(\d+)/.exec(e)![1]));
