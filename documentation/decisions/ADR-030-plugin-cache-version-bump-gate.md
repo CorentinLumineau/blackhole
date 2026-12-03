@@ -4,7 +4,7 @@ summary: "Retired by #1628 (ADR-072): the reviewer BLOCK gate (`V-PLUGIN-01`) th
 status: accepted
 review_trigger: "on protocol change"
 created: 2026-09-03
-last_updated: 2026-11-30
+last_updated: 2026-12-03
 ---
 
 # ADR-030: Reviewer version-bump BLOCK gate plus advisory plugin-cache drift signal
@@ -176,3 +176,10 @@ per-task TDD acceptance criteria: `.blackhole/plans/issue-800.md` § Task Breakd
   Residual risks: a red or missing Verify on `main` delays the cut until green (the backstop cron
   and the `force` dispatch bound it), and project-scope installs are not refreshed by `autoUpdate`
   (ADR-063 question 12, unchanged).
+- **2026-12-03 — live cut no longer uses the immediate class (owner ruling, Paris).** The decision
+  to guard the version-keyed plugin cache is unchanged; the live cut no longer ships a
+  `templates/hooks/**` change on the next verified run. Owner ruling 2026-12-03: one release every
+  `CADENCE_THRESHOLD` (10) merged PRs, on a time interval, never per merge. Only `count >= 10` or
+  `force` may cut. A hooks, `fix(hooks)`, `*(security)`, or `Release: immediate` commit waits for
+  the next full batch (or a maintainer `force` dispatch). Residual risk: a hooks change stays inert
+  in the version-keyed cache until that cut. The `force` dispatch is the hotfix.
