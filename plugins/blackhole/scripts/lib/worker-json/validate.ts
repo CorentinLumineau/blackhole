@@ -1,6 +1,7 @@
 import { extractWorkerJson } from './extract.ts';
 import { hasAssistantTurn, readTranscriptTail, transcriptReturnCandidates } from './transcript.ts';
 import type { HookInput, Role } from './types.ts';
+import { validateAuditor } from './validators/auditor.ts';
 import { validateHunter } from './validators/hunter.ts';
 import { validateImplementer } from './validators/implementer.ts';
 import { validateInvestigator } from './validators/investigator.ts';
@@ -22,6 +23,8 @@ export function validateWorker(role: Role, data: unknown): string[] {
       return validateInvestigator(data);
     case 'hunter':
       return validateHunter(data);
+    case 'auditor':
+      return validateAuditor(data);
     default:
       return [`role: unsupported role "${role as string}"`];
   }

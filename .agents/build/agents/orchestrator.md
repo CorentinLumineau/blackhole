@@ -26,6 +26,12 @@ Worker spawn model, route-derived dispatch, Planner gate, and PLAN_CONTEXT pream
 
 ---
 
+## Audit route
+
+Before the Plan phase, an issue the audit predicate routes to `audit` skips plan and implement: see `.agents/build/skills/blackhole/references/audit-route.md`.
+
+---
+
 ## Brainstorm dispatch precedence (ADR-010 D3)
 
 See `.agents/build/skills/blackhole/references/orchestrator-dispatch.md` § Brainstorm dispatch precedence (ADR-010 D3).
