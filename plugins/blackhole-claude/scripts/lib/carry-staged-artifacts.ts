@@ -7,6 +7,7 @@ import { fencedLineMask, markdownHeadings, openFenceAtEnd, sectionEnd, type Mark
 import { writeGovernanceActive, type DocsGovernanceConfig } from './merge-gate/review-artifact.ts';
 import { archivePlanInContent, isAdrPath, normalizeStatusInContent } from './doc-status-vocabulary.ts';
 import { isCarryTargetAllowed } from './carry-target-allowlist.ts';
+import { resolveDocContract } from './doc-contract.ts';
 import { ROOT_DOC_INDEX_PATH, isRegenerableRootIndex, renderRootIndexFile, rootIndexRowFor } from './doc-index-generate.ts';
 
 // Mechanizes the mechanical two-thirds of `implementer.md` § Carry Staged Artifacts: the
@@ -424,6 +425,7 @@ export const carryManifest = (
   if (opts.docsGovernanceActive === false) return { carriedPaths: [], skippedEntries: [] };
   const today = opts.today ?? new Date().toISOString().slice(0, 10);
   const stagingRoot = opts.stagingRoot ?? repoRoot;
+  const archiveRule = resolveDocContract(repoRoot).contract.archive;
   const entries = manifest.entries ?? [];
   const { valid, skipped } = validateEntries(entries);
   const carriedPaths: string[] = [];
@@ -491,7 +493,7 @@ export const carryManifest = (
       // The root index is regenerated after the writes, so a frontmatter value it cannot render
       // (an embedded newline in `summary`, say) must refuse here, before anything is on disk.
       if (entry.target_path.startsWith('documentation/')) {
-        const row = rootIndexRowFor(entry.target_path.slice('documentation/'.length), content);
+        const row = rootIndexRowFor(entry.target_path.slice('documentation/'.length), content, archiveRule);
         if (row) renderIndexRowLine(row);
       }
       planned.push({ index, entry, targetAbs });
@@ -567,7 +569,7 @@ export const carryManifest = (
         reason: `${ROOT_DOC_INDEX_PATH} is not a blackhole-generated index (foreign header, link-style path cells, prose, or a second table); regeneration skipped to keep the consumer index intact (V-INT-01 WARN)`,
       });
     } else {
-      const written = writeCarryTarget(indexAbs, renderRootIndexFile(existing, path.join(repoRoot, 'documentation')));
+      const written = writeCarryTarget(indexAbs, renderRootIndexFile(existing, path.join(repoRoot, 'documentation'), archiveRule));
       if (written.ok) {
         carriedPaths.push(ROOT_DOC_INDEX_PATH);
       } else {

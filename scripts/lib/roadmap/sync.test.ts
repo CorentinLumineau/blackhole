@@ -150,6 +150,16 @@ describe('syncRoadmap', () => {
       expect(fs.readFileSync(indexPath(r), 'utf-8')).toBe(before);
     });
 
+    test('a roadmap under the consumer contract's archive segment gets no row', () => {
+      const r = root();
+      seed(r);
+      fs.mkdirSync(path.join(r, 'documentation/schema'), { recursive: true });
+      fs.writeFileSync(path.join(r, 'documentation/schema/doc-contract.json'), JSON.stringify({ schema_version: 1, archive: { segment: 'old', legacy_prefixes: [] } }));
+      const before = fs.readFileSync(indexPath(r), 'utf-8');
+      expect(run(r, queue(), '2026-11-26', { ...on, roadmap: { path: 'documentation/old/roadmap.md' } })).toMatchObject({ status: 'written', index: 'none' });
+      expect(fs.readFileSync(indexPath(r), 'utf-8')).toBe(before);
+    });
+
     test('a consumer-owned index shape is left alone', () => {
       const r = root();
       fs.mkdirSync(path.join(r, 'documentation'), { recursive: true });
