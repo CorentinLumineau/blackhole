@@ -4,7 +4,6 @@ import * as os from 'os';
 import * as path from 'path';
 import { collectStatusReport } from './campaign-status.ts';
 import { RETIRED_KEYS_PATH, parseRetiredKeysFile } from './checks/retired-config-keys.check.ts';
-import { root } from './checks/check-utils.ts';
 import { NOT_PROBED } from './lib/campaign-status/budget.ts';
 import { buildLaunchSummary, type LaunchRow } from './lib/campaign-status/launch-summary.ts';
 import { resolveUsageBudget } from './lib/usage-budget.ts';
@@ -14,6 +13,7 @@ import { resolveUsageBudget } from './lib/usage-budget.ts';
 // summary and the usage-budget resolver. The retired keys carry no behaviour: every live row reads
 // the same with or without them.
 
+const root = path.resolve(import.meta.dirname, '..');
 const FULL = path.join(root, 'fixtures/campaign-status/full');
 const NOW_ISO = '2026-11-13T09:30:00.000Z';
 
