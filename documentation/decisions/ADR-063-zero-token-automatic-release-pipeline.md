@@ -1,10 +1,10 @@
 ---
 type: adr
-summary: "One release model for blackhole and the monorepo, zero model tokens: a workflow_run on the repo's main-CI workflow (daily cron only as backstop) cuts when a deterministic policy says so (batch threshold, age flush, cooldown, optional immediate class) from first-parent commit subjects, once the newest green CI run is an ancestor of the tip; the cut publishes its release commit and tag on HEAD in one atomic push, creates the Release by REST, resumes from state read from git, and runs post-publish work in the same run; notes are drafted once per release by one Sonnet run over the user-facing PRs, grouped by feature, with a deterministic fallback; consumers pull (marketplace autoUpdate, an orchestrator update-available line, a consumer-owned vendor-bump poll), the publisher never pushes into a consumer; blackhole never cuts, enforces or assumes a release model in a consumer repo and reads that repo's declared conventions instead; supersedes the trigger and notes parts of ADR-060"
+summary: "One release model for blackhole and the monorepo, zero model tokens: blackhole cuts on a 2-hourly Mon-Sat UTC cron plus workflow_dispatch force, only at CADENCE_THRESHOLD or force, after Verify freshness (no workflow_run trigger and no early or immediate live cut); the cut publishes its release commit and tag on HEAD in one atomic push, creates the Release by REST, resumes from state read from git, and runs post-publish work in the same run; notes are drafted once per release by one Sonnet run over the user-facing PRs, grouped by feature, with a deterministic fallback; consumers pull (marketplace autoUpdate, an orchestrator update-available line, a consumer-owned vendor-bump poll), the publisher never pushes into a consumer; blackhole never cuts, enforces or assumes a release model in a consumer repo and reads that repo's declared conventions instead; supersedes the trigger and notes parts of ADR-060"
 status: accepted
 review_trigger: "on a change to the release workflows, the cut policy constants, the marketplace catalogs, branch protection on main, the consumer release contract, or the monorepo release cadence"
 created: 2026-11-25
-last_updated: 2026-11-30
+last_updated: 2026-12-03
 related:
   - documentation/decisions/ADR-060-cadence-primary-release-policy.md
   - documentation/decisions/ADR-030-plugin-cache-version-bump-gate.md
@@ -484,3 +484,14 @@ Questions that concern only the monorepo are in its adoption record (A and B the
   only bumper in blackhole's own repo. Every other repo declares its model with
   `release.version_bump` (ADR-072); an undeclared repo is `at-cut`. ADR-030 mechanism 1 is retired
   by the amendment recorded on ADR-030.
+
+- **2026-12-03, owner ruling (Paris, 19:35): interval only, never per merge.** For blackhole,
+  M1's `workflow_run` trigger is retired. The live triggers are the 2-hourly cron
+  `17 */2 * * 1-6` (Monday–Saturday) and `workflow_dispatch` with `force`. The live gate
+  (`evaluateCadenceGate` / `shouldRecheckAfterLock`) cuts only when `count >= CADENCE_THRESHOLD`
+  (10) or `force` is set. Early-cut (`package.json` already above the latest tag) and the
+  immediate class (`templates/hooks/**`, `fix(hooks)`, `*(security)`, `Release: immediate`) no
+  longer cut. `release.yml` remains the publisher; `runs-on: ubuntu-latest` is unchanged. M1 and
+  M4 remain the model for the monorepo until that repo adopts the same parameters. `bun run
+  release-policy` still classifies immediate / age / cooldown for offline inspection; the live
+  cut does not read them.

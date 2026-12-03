@@ -1,10 +1,10 @@
 ---
 type: adr
-summary: "The merged-PR cadence (every CADENCE_THRESHOLD merged PRs) is the primary release path; manual bun run release is hotfix-only with [skip release] on its commit; a package.json already above the latest tag cuts early below the threshold at that version; the marketplace catalogs resolve the versioned commit on main, with no registry step"
+summary: "The merged-PR cadence (every CADENCE_THRESHOLD merged PRs, on a time interval) is the primary release path; only count at the threshold or force may cut; manual bun run release is hotfix-only with [skip release] on its commit; the marketplace catalogs resolve the versioned commit on main, with no registry step"
 status: accepted
-review_trigger: "on a change to the cadence gate, CADENCE_THRESHOLD, the early-cut rule, the marketplace catalogs, or the release skill"
+review_trigger: "on a change to the cadence gate, CADENCE_THRESHOLD, the interval-only cut rule, the marketplace catalogs, or the release skill"
 created: 2026-11-24
-last_updated: 2026-11-24
+last_updated: 2026-12-03
 related:
   - scripts/lib/release-cadence.ts
   - scripts/release-cadence.ts
@@ -57,3 +57,8 @@ also stays inert until a tag ships its version: the installed plugin cache is ke
 - **2026-11-29, owner ruling (cadence stays).** The threshold stays at 10 merged PRs
   (`CADENCE_THRESHOLD`); a proposal to drop it to 3 was closed by the owner. This text names the
   constant instead of a number so it cannot go stale again.
+- **2026-12-03, owner ruling (interval only).** Decision 2 (early cut) is retired for the live
+  gate. One release every `CADENCE_THRESHOLD` merged PRs, on a time interval, never per merge.
+  Only `count >= 10` or `force` may cut. A `package.json` already above the latest tag no longer
+  cuts below the threshold; when a full batch does cut, the tag is still the higher of that
+  version and the classified version.

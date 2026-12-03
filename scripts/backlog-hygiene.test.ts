@@ -4,7 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import type { ForgeAdapter, ForgeIssue, ForgePr, ReleaseResult } from './lib/forge-adapter/types.ts';
 import type { DetectResult } from './lib/peer-campaigns.ts';
-import { prependPath, writeBunCliStub } from './lib/test-fixtures.ts';
+import { GH_CMD_STUB_UNRESOLVED, prependPath, writeBunCliStub } from './lib/test-fixtures.ts';
 import { formatReportLine, runClose, runDetect, runHygiene } from './backlog-hygiene.ts';
 
 const NOW = Date.parse('2026-12-01T12:00:00Z');
@@ -273,7 +273,7 @@ describe('scripts/backlog-hygiene.ts', () => {
     expect(result.reportLine).toMatch(/^Backlog hygiene: released 1, closed 0, relabelled 1/);
   });
 
-  test('CLI exits 2 on unknown flags, unknown command, or close missing --proposals-file, and prints report line on last stdout line', () => {
+  test('CLI exits 2 on unknown flags, unknown command, or close missing --proposals-file', () => {
     const runCli = (...args: string[]) =>
       Bun.spawnSync(['bun', path.join(import.meta.dir, 'backlog-hygiene.ts'), ...args], {
         stderr: 'pipe',
@@ -285,7 +285,9 @@ describe('scripts/backlog-hygiene.ts', () => {
       expect(r.exitCode).toBe(2);
       expect(r.stderr.toString()).toContain('Usage:');
     }
+  });
 
+  test.skipIf(GH_CMD_STUB_UNRESOLVED)('CLI dry-run prints the report line on the last stdout line', () => {
     // Dry-run via CLI subprocess with gh stub on PATH
     const bin = path.join(dir, 'bin');
     writeBunCliStub(bin, 'gh', 'console.log("[]");');
