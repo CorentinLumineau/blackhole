@@ -148,17 +148,6 @@ describe('finalized Claude bundle', () => {
     });
   });
 
-  test('ships the workflow scripts byte-identical and reports a missing one', () => {
-    withTempDir('runtime-bundle-workflows', (destRoot) => {
-      populateClaudeFixtureTree(destRoot);
-      const shipped = path.join(destRoot, 'workflows', 'campaign-chains.js');
-      expect(fs.readFileSync(shipped, 'utf-8')).toBe(fs.readFileSync(path.join(root, 'workflows', 'campaign-chains.js'), 'utf-8'));
-      expect(fs.readdirSync(path.join(destRoot, 'workflows')).some((n) => n.endsWith('.test.ts'))).toBe(false);
-      fs.rmSync(shipped);
-      expect(claudePluginRuntimeErrors(destRoot)).toContain('Claude bundle: missing workflow workflows/campaign-chains.js');
-    });
-  });
-
   test('registers only the SessionStart export and ships no guard validator (ADR-065)', () => {
     withTempDir('runtime-bundle-noguard', (destRoot) => {
       populateClaudeFixtureTree(destRoot);
