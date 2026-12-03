@@ -1,39 +1,24 @@
-import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { read, root, type CheckResult } from './check-utils.ts';
 import { parseConfigTemplateKeys } from './config-registration.check.ts';
+import { readJsonFile } from '../lib/fs.ts';
 
-// V-CONFIG-04 — a key dropped from the config-template.md field table (vs origin/main)
-// must have no leftover consumers in scripts, protocols, skills, V-codes or agents,
-// except an explicit allowlist (retired leftover warnings, named "ignored" tests).
+// V-CONFIG-04 — committed retired-config-keys.json (no git): listed keys have no unallowlisted consumers; dotted reads under a registered parent must be in the table or the list.
 
 const CONSUMER_ROOTS = ['src', 'scripts', 'rules', 'agents'];
 const CONSUMER_EXTS = new Set(['.ts', '.md', '.mdc']);
 const SKIP_DIR = new Set(['node_modules', 'plugins']);
-const SKIP_FILE = new Set(['config-template.md']);
+const SKIP_FILE = new Set(['config-template.md', 'retired-config-keys.check.ts', 'retired-config-keys.json']);
+const ACCESSOR_SUFFIX = new Set(['length', 'includes', 'split', 'trim', 'every', 'map', 'filter', 'some', 'join', 'push', 'slice', 'keys', 'values', 'entries', 'at', 'get', 'has', 'forEach', 'toString']);
+const FILE_EXT = new Set(['ts', 'tsx', 'js', 'md', 'mdc', 'json', 'yml', 'yaml', 'lock', 'lockb', 'html', 'sh', 'py', 'gz', 'css', 'toml', 'txt', 'jsonl']);
+
+export const RETIRED_KEYS_PATH = 'src/references/retired-config-keys.json';
 
 export type RetiredAllow = { key: string; path: string; reason: string };
-
-/** Intentional leftover readers: retired sleep_mode still warns (ADR-059). */
-export const RETIRED_KEY_CONSUMER_ALLOWLIST: RetiredAllow[] = [
-  { key: 'sleep_mode', path: 'src/references/run-context.md', reason: 'ADR-059 leftover warning' },
-  { key: 'sleep_mode', path: 'src/references/decision-parking.md', reason: 'ADR-059 leftover warning' },
-  { key: 'sleep_mode', path: 'src/references/status-page.md', reason: 'ADR-059 leftover warning' },
-  { key: 'sleep_mode', path: 'src/references/coordinator-dashboard.md', reason: 'ADR-059 leftover warning' },
-  { key: 'sleep_mode', path: 'src/references/launch-gate.md', reason: 'ADR-059 leftover warning' },
-  { key: 'sleep_mode', path: 'scripts/campaign-status.ts', reason: 'ADR-059 leftover warning' },
-  { key: 'sleep_mode', path: 'scripts/lib/campaign-status/launch-summary.ts', reason: 'ADR-059 leftover warning' },
-  { key: 'sleep_mode', path: 'scripts/lib/campaign-status/run-state.ts', reason: 'ADR-059 leftover warning' },
-  { key: 'sleep_mode', path: 'scripts/lib/campaign-status/types.ts', reason: 'ADR-059 leftover warning' },
-  { key: 'sleep_mode', path: 'scripts/lib/campaign-status/decide-round.ts', reason: 'ADR-059 leftover warning' },
-  { key: 'sleep_mode', path: 'scripts/lib/campaign-status/pending-decisions.ts', reason: 'ADR-059 leftover warning' },
-  { key: 'sleep_mode', path: 'scripts/lib/campaign-status/launch-config-rows.ts', reason: 'omit leftover block from Other config; warning already names it' },
-];
-
 export type RetiredHit = { key: string; path: string; line: number };
 
-export const allowedHit = (hit: RetiredHit, allowlist: RetiredAllow[] = RETIRED_KEY_CONSUMER_ALLOWLIST): boolean =>
+export const allowedHit = (hit: RetiredHit, allowlist: RetiredAllow[] = []): boolean =>
   allowlist.some((a) => a.key === hit.key && hit.path.replace(/\\/g, '/') === a.path.replace(/\\/g, '/'));
 
 export const isTestFile = (rel: string): boolean => /\.test\.ts$/.test(rel) || /\/[^/]+\.test\.ts$/.test(rel);
@@ -41,7 +26,7 @@ export const isTestFile = (rel: string): boolean => /\.test\.ts$/.test(rel) || /
 export const findRetiredKeyConsumers = (
   removed: string[],
   files: { path: string; text: string }[],
-  allowlist: RetiredAllow[] = RETIRED_KEY_CONSUMER_ALLOWLIST,
+  allowlist: RetiredAllow[] = [],
 ): RetiredHit[] => {
   const hits: RetiredHit[] = [];
   for (const key of removed) {
@@ -58,47 +43,127 @@ export const findRetiredKeyConsumers = (
   return hits;
 };
 
-export const removedKeysFromTemplates = (base: string, head: string): string[] => {
-  const lost: string[] = [];
-  for (const key of parseConfigTemplateKeys(base)) {
-    if (!parseConfigTemplateKeys(head).has(key)) lost.push(key);
+const parseAllow = (raw: unknown): RetiredAllow[] | { error: string } => {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) return { error: `${RETIRED_KEYS_PATH} allowlist must be an array` };
+  const out: RetiredAllow[] = [];
+  for (const row of raw) {
+    if (!row || typeof row !== 'object' || typeof (row as RetiredAllow).key !== 'string' || typeof (row as RetiredAllow).path !== 'string' || typeof (row as RetiredAllow).reason !== 'string') {
+      return { error: `${RETIRED_KEYS_PATH} allowlist entries need key, path, and reason strings` };
+    }
+    out.push({ key: (row as RetiredAllow).key, path: (row as RetiredAllow).path, reason: (row as RetiredAllow).reason });
   }
-  return lost.sort();
+  return out;
 };
 
-const showTemplate = (cwd: string, ref: string): string | null => {
-  const r = spawnSync('git', ['show', `${ref}:src/references/config-template.md`], {
-    cwd,
-    encoding: 'utf8',
-  });
-  return r.status === 0 && r.stdout ? r.stdout : null;
+export const parseRetiredKeysFile = (raw: unknown): { keys: string[]; allowlist: RetiredAllow[] } | { error: string } => {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw) || !('keys' in raw) || !Array.isArray((raw as { keys: unknown }).keys)) {
+    return { error: `${RETIRED_KEYS_PATH} must be a JSON object with a "keys" array of strings` };
+  }
+  const keys: string[] = [];
+  const seen = new Set<string>();
+  for (const k of (raw as { keys: unknown[] }).keys) {
+    if (typeof k !== 'string' || !k.trim()) return { error: `${RETIRED_KEYS_PATH} keys must be non-empty strings` };
+    if (seen.has(k)) return { error: `${RETIRED_KEYS_PATH} has a duplicate key: ${k}` };
+    seen.add(k);
+    keys.push(k);
+  }
+  const allowlist = parseAllow((raw as { allowlist?: unknown }).allowlist);
+  if ('error' in allowlist) return allowlist;
+  return { keys, allowlist };
 };
 
-const baseRefs = (): string[] => {
-  const branch = process.env.GITHUB_BASE_REF || 'main';
-  return [`origin/${branch}`, 'origin/main', 'main', 'FETCH_HEAD'];
+const stripConfigPrefix = (raw: string): string | null => {
+  let k = raw;
+  if (k.startsWith('config.json.')) k = k.slice('config.json.'.length);
+  else if (k === 'config.json' || k === 'config.example' || k.startsWith('config.example.')) return null;
+  else if (k.startsWith('config.')) k = k.slice('config.'.length);
+  if (!k || k === 'json' || k === 'config') return null;
+  const segs = k.split('.');
+  if (segs.some((s) => FILE_EXT.has(s))) return null;
+  const kept = segs.filter((s) => !ACCESSOR_SUFFIX.has(s));
+  return kept.length ? kept.join('.') : null;
 };
 
-/** The PR/base template: local refs first, then a depth-1 fetch of origin/main (or GITHUB_BASE_REF).
- * Verify CI checkouts the PR head only — we must not change verify.yml (owner-gated). */
-export const readBaseTemplate = (cwd = root): string | null => {
-  for (const ref of baseRefs()) {
-    const hit = showTemplate(cwd, ref);
-    if (hit) return hit;
+export const extractConfigKeyReads = (text: string): string[] => {
+  const found = new Set<string>();
+  const add = (raw: string) => {
+    const k = stripConfigPrefix(raw);
+    if (k) found.add(k);
+  };
+  for (const m of text.matchAll(/\bconfig(?:\.[a-z][a-z0-9_]+)+/g)) add(m[0]);
+  for (const m of text.matchAll(/[`'"]([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]+)+)[`'"]/g)) add(m[1]);
+  return [...found];
+};
+
+const implicitParentRows = (tableKeys: Set<string>): string[] =>
+  [...tableKeys].filter((p) => ![...tableKeys].some((t) => t.startsWith(`${p}.`)));
+
+const isCovered = (key: string, tableKeys: Set<string>, retiredKeys: string[], implicitParents: string[]): boolean => {
+  if (tableKeys.has(key) || retiredKeys.includes(key)) return true;
+  for (const t of tableKeys) {
+    if (t.startsWith(`${key}.`)) return true;
   }
-  const branch = process.env.GITHUB_BASE_REF || 'main';
-  const fetch = spawnSync('git', ['fetch', '--depth=1', '--quiet', 'origin', branch], {
-    cwd,
-    encoding: 'utf8',
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
-    timeout: 30_000,
-  });
-  if (fetch.status !== 0) return null;
-  for (const ref of [`origin/${branch}`, 'origin/main', 'FETCH_HEAD', 'main']) {
-    const hit = showTemplate(cwd, ref);
-    if (hit) return hit;
+  for (const t of retiredKeys) {
+    if (t.startsWith(`${key}.`) || key.startsWith(`${t}.`)) return true;
   }
-  return null;
+  return implicitParents.some((p) => key.startsWith(`${p}.`));
+};
+
+
+export const findUnlistedConfigKeyReads = (
+  tableKeys: Set<string>,
+  retiredKeys: string[],
+  files: { path: string; text: string }[],
+): RetiredHit[] => {
+  const parents = new Set<string>();
+  for (const k of [...tableKeys, ...retiredKeys]) {
+    const parts = k.split('.');
+    for (let i = 1; i <= parts.length; i++) parents.add(parts.slice(0, i).join('.'));
+  }
+  const implicitParents = implicitParentRows(tableKeys);
+  const hits: RetiredHit[] = [];
+  for (const file of files) {
+    if (isTestFile(file.path)) continue;
+    const keys = extractConfigKeyReads(file.text);
+    if (!keys.length) continue;
+    const lines = file.text.split('\n');
+    for (const key of keys) {
+      if (!key.includes('.')) continue;
+      if (!parents.has(key.split('.')[0] ?? key)) continue;
+      if (isCovered(key, tableKeys, retiredKeys, implicitParents)) continue;
+      for (const [i, line] of lines.entries()) {
+        if (!line.includes(key) && !line.includes(`config.${key}`)) continue;
+        hits.push({ key, path: file.path, line: i + 1 });
+        break;
+      }
+    }
+  }
+  return hits;
+};
+
+export type RetiredCheckInput = {
+  tableKeys: Set<string>;
+  retiredKeys: string[];
+  files: { path: string; text: string }[];
+  allowlist?: RetiredAllow[];
+};
+
+const preview = (hits: RetiredHit[]): string => {
+  const detail = hits.slice(0, 20).map((h) => `${h.key} at ${h.path}:${h.line}`).join('; ');
+  return hits.length > 20 ? `${detail} (+${hits.length - 20} more)` : detail;
+};
+
+export const evaluateRetiredConfigKeys = (input: RetiredCheckInput): CheckResult => {
+  const hits = findRetiredKeyConsumers(input.retiredKeys, input.files, input.allowlist ?? []);
+  if (hits.length) {
+    return { id: 'V-CONFIG-04', ok: false, detail: `keys removed from the config-template field table still have consumers (hardcode the constant or keep the table row): ${preview(hits)}` };
+  }
+  const unlisted = findUnlistedConfigKeyReads(input.tableKeys, input.retiredKeys, input.files);
+  if (unlisted.length) {
+    return { id: 'V-CONFIG-04', ok: false, detail: `keys read in code are in neither the config-template field table nor ${RETIRED_KEYS_PATH} (add the key to the list when removing it from the table): ${preview(unlisted)}` };
+  }
+  return { id: 'V-CONFIG-04', ok: true };
 };
 
 const listConsumerFiles = (): { path: string; text: string }[] => {
@@ -113,7 +178,6 @@ const listConsumerFiles = (): { path: string; text: string }[] => {
         continue;
       }
       if (SKIP_FILE.has(ent.name)) continue;
-      if (ent.name === 'retired-config-keys.check.ts') continue;
       if (!CONSUMER_EXTS.has(path.extname(ent.name))) continue;
       const relPath = path.join(rel, ent.name);
       out.push({ path: relPath.replace(/\\/g, '/'), text: fs.readFileSync(path.join(dir, ent.name), 'utf8') });
@@ -126,27 +190,14 @@ const listConsumerFiles = (): { path: string; text: string }[] => {
 };
 
 const checkRetiredConfigKeys = (): CheckResult => {
-  const base = readBaseTemplate();
-  if (base === null) {
-    return { id: 'V-CONFIG-04', ok: false, detail: 'cannot read origin/main (or main) src/references/config-template.md to compare retired keys' };
-  }
-  const head = read('src/references/config-template.md');
-  const removed = removedKeysFromTemplates(base, head);
-  if (removed.length === 0) return { id: 'V-CONFIG-04', ok: true };
-  const hits = findRetiredKeyConsumers(removed, listConsumerFiles());
-  if (hits.length) {
-    const detail = hits
-      .slice(0, 20)
-      .map((h) => `${h.key} at ${h.path}:${h.line}`)
-      .join('; ');
-    const more = hits.length > 20 ? ` (+${hits.length - 20} more)` : '';
-    return {
-      id: 'V-CONFIG-04',
-      ok: false,
-      detail: `keys removed from the config-template field table still have consumers (hardcode the constant or keep the table row): ${detail}${more}`,
-    };
-  }
-  return { id: 'V-CONFIG-04', ok: true };
+  const parsed = parseRetiredKeysFile(readJsonFile(path.join(root, RETIRED_KEYS_PATH), RETIRED_KEYS_PATH));
+  if ('error' in parsed) return { id: 'V-CONFIG-04', ok: false, detail: parsed.error };
+  return evaluateRetiredConfigKeys({
+    tableKeys: parseConfigTemplateKeys(read('src/references/config-template.md')),
+    retiredKeys: parsed.keys,
+    files: listConsumerFiles(),
+    allowlist: parsed.allowlist,
+  });
 };
 
 export const runChecks = (): CheckResult[] => [checkRetiredConfigKeys()];
