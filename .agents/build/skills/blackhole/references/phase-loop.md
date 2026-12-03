@@ -256,7 +256,10 @@ Then run `bun run scripts/native-stack.ts guard --action merge --pr <n> --repo-s
    only when its tip equals the merged PR head, and delete the remote branch unless an open
    stacked child uses it as base (a refused remote delete is reported, never fatal). A failure to
    run the script is a WARN in `notes` and never gates the next issue. `merge_mode: leave-open` is
-   covered too: the orchestrator's turn-start run sweeps those branches once their PR merges.
+   covered too: the orchestrator's turn-start run sweeps those branches once their PR merges. The
+   same run also sweeps stale worktrees (`wt-*` under the scratch root or a registered worktree's
+   `.blackhole/.tmp`, on a merged or gone own-lane branch): worktrees only, never branches, each
+   refusal reported under `stale_worktrees`.
 5. Post-merge: migration apply if schema PR; deploy verify per runbook
 5.5. Release the issue's lane claim: `orchestrator-dispatch.md` § Lane claim and release.
 
