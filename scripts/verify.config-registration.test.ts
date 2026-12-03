@@ -94,6 +94,12 @@ describe('runChecks live tree', () => {
     expect(row?.ok).toBe(true);
   });
 
+  test('a retired key, and a leaf under a retired parent, is never reported as unregistered', () => {
+    const templateKeys = parseConfigTemplateKeys(TEMPLATE_SNIPPET);
+    const configKeys = flattenConfigKeys({ auto_sync: true, router_confidence_thresholds: { split: 70 }, undocumented: 1 });
+    expect(findUnregisteredConfigKeys(configKeys, templateKeys, ['auto_sync', 'router_confidence_thresholds'])).toEqual(['undocumented']);
+  });
+
   test('live config-template.md parses to a non-empty key set', () => {
     const keys = parseConfigTemplateKeys(read('src/references/config-template.md'));
     expect(keys.size).toBeGreaterThan(10);

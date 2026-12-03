@@ -62,8 +62,9 @@ export const flattenConfigKeys = (obj: Record<string, unknown>, prefix = ''): st
   return keys;
 };
 
-export const findUnregisteredConfigKeys = (configKeys: string[], templateKeys: Set<string>): string[] =>
-  configKeys.filter((k) => !templateKeys.has(k));
+/** A retired key (`retired-config-keys.json`) is tolerated in a legacy config: it is ignored, never reported as unregistered. */
+export const findUnregisteredConfigKeys = (configKeys: string[], templateKeys: Set<string>, retiredKeys: readonly string[] = []): string[] =>
+  configKeys.filter((k) => !templateKeys.has(k) && !retiredKeys.some((r) => k === r || k.startsWith(`${r}.`)));
 
 const configPath = path.join(root, '.blackhole', 'config.json');
 
@@ -73,7 +74,8 @@ const checkConfigRegistration = (): CheckResult => {
     return { id: 'V-CONFIG-02', ok: true };
   }
   const config = readJsonFile(configPath, configPath) as Record<string, unknown>;
-  const unregistered = findUnregisteredConfigKeys(flattenConfigKeys(config), templateKeys);
+  const retired = (readJsonFile(path.join(root, 'src/references/retired-config-keys.json'), 'retired-config-keys.json') as { keys: string[] }).keys;
+  const unregistered = findUnregisteredConfigKeys(flattenConfigKeys(config), templateKeys, retired);
   if (unregistered.length) {
     return {
       id: 'V-CONFIG-02',

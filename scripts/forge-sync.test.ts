@@ -182,9 +182,9 @@ describe('forge-sync --lane', () => {
     const config = path.join(campaign(), 'config.json');
     const base = JSON.parse(fs.readFileSync(config, 'utf8'));
     fs.writeFileSync(config, JSON.stringify({ ...base, catchup: { lane: 'acct-a' } }));
-    expect(await runForgeSync(campaign(), { adapter: adapter(), now: NOW }).queue.issues['2']).toMatchObject({ status: 'blocked' });
+    expect((await runForgeSync(campaign(), { adapter: adapter(), now: NOW })).queue.issues['2']).toMatchObject({ status: 'blocked' });
     fs.writeFileSync(config, JSON.stringify(base));
-    expect(await runForgeSync(campaign(), { adapter: adapter(), now: NOW }).queue.issues['2']).toMatchObject({ status: 'ready' });
+    expect((await runForgeSync(campaign(), { adapter: adapter(), now: NOW })).queue.issues['2']).toMatchObject({ status: 'ready' });
   });
 });
 
