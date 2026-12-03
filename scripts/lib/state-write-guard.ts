@@ -109,11 +109,14 @@ const ledgerEnumError = (candidate: unknown, live: unknown): string | null => {
 const asRecord = (value: unknown): Record<string, unknown> | undefined =>
   typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 
-/** A pure forge-sync advance: an in-flight entry moving implement to review with its own `pr` as the only field gained. Any other changed field makes it a bound transition. */
+// The fields a forge-sync link of an entry's own PR writes: the PR number, the phase, and `pr_facts` (the facts forge-sync derives from that PR).
+const ADVANCE_KEYS = ['pr', 'phase', 'pr_facts'];
+
+/** A pure forge-sync advance: an in-flight entry moving implement to review with its own `pr` (and the `pr_facts` derived from it) as the only fields gained. Any other changed field makes it a bound transition. */
 const isForgeSyncAdvance = (cur: Record<string, unknown>, prev: Record<string, unknown>): boolean => {
   const gainsPr = (prev.pr === undefined || prev.pr === null) && typeof cur.pr === 'number';
   if (!gainsPr || prev.phase !== 'implement' || cur.phase !== 'review') return false;
-  const rest = (e: Record<string, unknown>) => Object.fromEntries(Object.entries(e).filter(([k]) => k !== 'pr' && k !== 'phase'));
+  const rest = (e: Record<string, unknown>) => Object.fromEntries(Object.entries(e).filter(([k]) => !ADVANCE_KEYS.includes(k)));
   return isDeepStrictEqual(rest(cur), rest(prev));
 };
 
