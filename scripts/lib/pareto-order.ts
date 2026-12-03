@@ -244,7 +244,7 @@ export function planWave(input: WaveInput): WavePlan {
       if (units.length >= slots) hold('no-slot');
       else if (kind !== 'drain' && peers.some((o) => paths.length && o.touch_paths && touchPathsOverlap(paths, o.touch_paths))) hold('overlap');
       else if (kind !== 'drain' && issue.migration_slot && peers.some((o) => o.migration_slot)) hold('migration-slot');
-      else if (kind !== 'drain' && paths.length && globsMatchFiles(paths, hot)) hold('hot-file');
+      else if (kind !== 'drain' && paths.length && globsMatchFiles(paths, hot) && peers.some((o) => o.touch_paths && globsMatchFiles(o.touch_paths, hot))) hold('hot-file');
       else {
         const verdict = unit.step === 'implement' || unit.step === 'implement-docs' ? verdictFor?.(unit.repo, unit.issue) : undefined;
         if (verdict && !verdict.ok) hold('dispatch-refused', verdict.reasons);

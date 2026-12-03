@@ -386,9 +386,11 @@ describe('planWave fill order and holds', () => {
     expect(reasonOf(plan, 2)).toBe('migration-slot');
   });
 
-  test('a unit whose globs match a hot file is held', () => {
-    const plan = planWave({ campaigns: [{ repo: 'r', issues: { '1': fresh(9, { touch_paths: ['src/*.ts'] }) }, hotFiles: ['src/x.ts'] }], parallelMax: 4 });
-    expect(reasonOf(plan, 1)).toBe('hot-file');
+  test('only the first unit whose globs match a hot file starts; the second is held', () => {
+    const issues = { '1': fresh(9, { touch_paths: ['src/*.ts'] }), '2': fresh(8, { touch_paths: ['src/x.ts'] }) };
+    const plan = planWave({ campaigns: [{ repo: 'r', issues, hotFiles: ['src/x.ts'] }], parallelMax: 4 });
+    expect(nums(plan.units)).toEqual([1]);
+    expect(reasonOf(plan, 2)).toBe('hot-file');
   });
 
   test('an unmet dependency, a missing score and a park flag each hold with their reason', () => {
