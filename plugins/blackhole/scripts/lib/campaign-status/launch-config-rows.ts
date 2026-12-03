@@ -1,7 +1,7 @@
 import { resolveCiCapacityConfig } from '../ci-capacity-reader.ts';
 import { DEFAULT_PACE_GATE, resolvePaceGateThresholds, type PaceGateThresholds } from '../pace-gate.ts';
 import { DEFAULT_RESOURCE_GATE, resolveResourceGateThresholds, type ResourceGateThresholds } from '../resource-gate.ts';
-import { resolveBudgetSettings } from './budget.ts';
+import { parallelMaxOf, resolveBudgetSettings } from './budget.ts';
 import type { BudgetPanel, LaunchRow, LaunchRowKey } from './types.ts';
 
 // The launch summary's config rows: Pacing (run form), Autonomy, Resource policy, Wave scheduling and
@@ -23,7 +23,7 @@ export const LAUNCH_ROW_CLAIMS: Record<LaunchRowKey, readonly RowClaim[]> = {
   merge: ['merge_mode'],
   // `catchup` is claimed whole because the Pacing row is where a catchup's settings are shown: a run names only that the preset
   // exists (its values belong to the catchup form's own Pacing row), so the block is not repeated key by key in Other config.
-  pacing: [{ block: 'usage_budget', keys: ['enabled', 'five_hour', 'weekly', 'windows', 'max_workers'] }, 'catchup'],
+  pacing: [{ block: 'usage_budget', keys: ['enabled', 'five_hour', 'weekly', 'windows'] }, 'catchup'],
   ci_capacity: ['ci_capacity'],
   budget: ['parallel_max'],
   status_page: ['status_page'],
@@ -35,7 +35,7 @@ export const LAUNCH_ROW_CLAIMS: Record<LaunchRowKey, readonly RowClaim[]> = {
   resource_policy: [{ block: 'resource_policy', keys: ['fan_out_override', 'mitigations', 'testlock_carveout', 'gate', 'pace'] }],
   wave_scheduling: [{ block: 'wave_scheduling', keys: ['shard_by_touch_path', 'hot_files_max_one_per_wave', 'batched_checks_pr'] }],
   peers: [{ block: 'usage_budget', keys: ['coordination'] }],
-  decisions: ['decisions', 'sleep_mode'],
+  decisions: ['decisions'],
   other_config: [],
 };
 
@@ -117,7 +117,7 @@ export function runPacingRow(config: Obj, budget: BudgetPanel): LaunchRow {
     `5h ${s.five_hour.no_spawn_at}/${s.five_hour.stop_workers_at}%`,
     `weekly ${s.weekly.no_new_starts_at}/${s.weekly.stop_campaign_at}%`,
     `windows ${s.windows === null ? 'all' : s.windows.join('+')}`,
-    `max ${plural(s.max_workers, 'worker')}`,
+    `max ${plural(parallelMaxOf(config), 'worker')}`,
   );
 }
 
@@ -204,6 +204,8 @@ export function unclaimedKeys(config: Obj): string[] {
   }
   const out: string[] = [];
   for (const [key, value] of Object.entries(config)) {
+    // Retired (ADR-059): the leftover warning on the Decisions / launch surfaces already names it.
+    if (key === 'sleep_mode') continue;
     if (whole.has(key)) continue;
     const claimed = keyed.get(key);
     if (!claimed) out.push(key);

@@ -1,0 +1,86 @@
+{
+  "keys": [
+    "autonomy.granted_at",
+    "autonomy.granted_by",
+    "autonomy.note",
+    "decide_mode",
+    "entry_mode",
+    "incident_mode.pause_discovery",
+    "issue_484_disposition",
+    "issue_484_disposition.by",
+    "issue_484_disposition.note",
+    "issue_484_disposition.reaffirmed_at",
+    "issue_484_disposition.status",
+    "resource_policy.carveout_recorded_at",
+    "resource_policy.testlock_carveout.granted_at",
+    "resource_policy.testlock_carveout.granted_by",
+    "sleep_mode",
+    "stop_budget_cleared_at",
+    "usage_budget.max_workers",
+    "wave_scheduling.batched_checks_pr.constraints",
+    "wave_scheduling.batched_checks_pr.granted_at",
+    "wave_scheduling.batched_checks_pr.granted_by"
+  ],
+  "allowlist": [
+    {
+      "key": "sleep_mode",
+      "path": "src/references/run-context.md",
+      "reason": "ADR-059 leftover warning"
+    },
+    {
+      "key": "sleep_mode",
+      "path": "src/references/decision-parking.md",
+      "reason": "ADR-059 leftover warning"
+    },
+    {
+      "key": "sleep_mode",
+      "path": "src/references/status-page.md",
+      "reason": "ADR-059 leftover warning"
+    },
+    {
+      "key": "sleep_mode",
+      "path": "src/references/coordinator-dashboard.md",
+      "reason": "ADR-059 leftover warning"
+    },
+    {
+      "key": "sleep_mode",
+      "path": "src/references/launch-gate.md",
+      "reason": "ADR-059 leftover warning"
+    },
+    {
+      "key": "sleep_mode",
+      "path": "scripts/campaign-status.ts",
+      "reason": "ADR-059 leftover warning"
+    },
+    {
+      "key": "sleep_mode",
+      "path": "scripts/lib/campaign-status/launch-summary.ts",
+      "reason": "ADR-059 leftover warning"
+    },
+    {
+      "key": "sleep_mode",
+      "path": "scripts/lib/campaign-status/run-state.ts",
+      "reason": "ADR-059 leftover warning"
+    },
+    {
+      "key": "sleep_mode",
+      "path": "scripts/lib/campaign-status/types.ts",
+      "reason": "ADR-059 leftover warning"
+    },
+    {
+      "key": "sleep_mode",
+      "path": "scripts/lib/campaign-status/decide-round.ts",
+      "reason": "ADR-059 leftover warning"
+    },
+    {
+      "key": "sleep_mode",
+      "path": "scripts/lib/campaign-status/pending-decisions.ts",
+      "reason": "ADR-059 leftover warning"
+    },
+    {
+      "key": "sleep_mode",
+      "path": "scripts/lib/campaign-status/launch-config-rows.ts",
+      "reason": "omit leftover block from Other config; warning already names it"
+    }
+  ]
+}
