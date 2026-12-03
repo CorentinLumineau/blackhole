@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'bun:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import {
   classifyStackApiResponse,
+  guardNativeMember,
+  readRecordedStackApi,
   probeStackApi,
   useNativeStack,
   type StackApiProbeFn,
@@ -229,5 +234,59 @@ describe('useNativeStack', () => {
     expect(useNativeStack({ status: 'unknown', reason: 'timeout' })).toBe(false);
     expect(useNativeStack(null)).toBe(false);
     expect(useNativeStack(undefined)).toBe(false);
+  });
+});
+
+describe('guardNativeMember', () => {
+  const member = (position: number) => ({ number: 100 + position, nativeStack: { number: 7, position, size: 3, bottom: 101 } });
+
+  test('a PR outside any stack is always allowed, null or absent', () => {
+    for (const action of ['retarget', 'merge', 'parent'] as const) {
+      expect(guardNativeMember(action, { number: 5, nativeStack: null }).allowed).toBe(true);
+      expect(guardNativeMember(action, { number: 5 }).allowed).toBe(true);
+    }
+  });
+
+  test('retarget is refused at every position', () => {
+    for (const position of [1, 2, 3]) {
+      const verdict = guardNativeMember('retarget', member(position));
+      expect(verdict.allowed).toBe(false);
+      expect(verdict.reason).toContain('native stack #7');
+    }
+  });
+
+  test('merge is allowed at the bottom only and the refusal names the bottom PR', () => {
+    expect(guardNativeMember('merge', member(1)).allowed).toBe(true);
+    for (const position of [2, 3]) {
+      const verdict = guardNativeMember('merge', member(position));
+      expect(verdict.allowed).toBe(false);
+      expect(verdict.reason).toContain('#101');
+    }
+  });
+
+  test('parent is allowed at the top only', () => {
+    expect(guardNativeMember('parent', member(3)).allowed).toBe(true);
+    expect(guardNativeMember('parent', member(1)).allowed).toBe(false);
+    expect(guardNativeMember('parent', member(2)).allowed).toBe(false);
+  });
+});
+
+describe('readRecordedStackApi', () => {
+  const dirWith = (content: string | null): string => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'native-stack-'));
+    if (content !== null) fs.writeFileSync(path.join(dir, 'run-context.json'), content);
+    return dir;
+  };
+
+  test('reads the recorded status', () => {
+    expect(readRecordedStackApi(dirWith(JSON.stringify({ stack_api: { status: 'available', reason: null } })))).toBe('available');
+    expect(readRecordedStackApi(dirWith(JSON.stringify({ stack_api: { status: 'unavailable', reason: 'x' } })))).toBe('unavailable');
+  });
+
+  test('absent file, malformed JSON, missing or unknown value all read as unknown', () => {
+    expect(readRecordedStackApi(dirWith(null))).toBe('unknown');
+    expect(readRecordedStackApi(dirWith('{not json'))).toBe('unknown');
+    expect(readRecordedStackApi(dirWith('{}'))).toBe('unknown');
+    expect(readRecordedStackApi(dirWith(JSON.stringify({ stack_api: { status: 'bogus' } })))).toBe('unknown');
   });
 });

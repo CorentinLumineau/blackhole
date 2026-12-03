@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import * as childProcess from 'child_process';
+import { readFileSync } from 'node:fs';
 import { GitHubForgeAdapter } from './github.ts';
 import { classifyUpdateBranchFailure, mapRestCheckRun, mapRestStatus, repoSlugFromOrigin, suiteProducers } from './github-rest.ts';
 
@@ -625,5 +626,68 @@ describe('classifyUpdateBranchFailure', () => {
     expect(classifyUpdateBranchFailure("expected head sha didn't match current head ref. (HTTP 422)")).toBe('STALE-HEAD');
     expect(classifyUpdateBranchFailure('merge conflict (HTTP 500)')).toBe('FAILED');
     expect(classifyUpdateBranchFailure('')).toBe('FAILED');
+  });
+});
+
+describe('GitHubForgeAdapter.stacks (REST /stacks)', () => {
+  let spy: ReturnType<typeof spyOn<typeof childProcess, 'spawnSync'>>;
+  const endpoints: string[] = [];
+  const adapter = new GitHubForgeAdapter('owner/repo');
+  // The fixture is the verbatim live response and holds only a closed stack; the open cases below
+  // are synthetic variants of that same row shape.
+  const liveRows = JSON.parse(readFileSync(new URL('./fixtures/stacks-response.json', import.meta.url), 'utf8')) as Record<string, unknown>[];
+
+  const reply = (answer: (endpoint: string) => { status?: number; stdout?: unknown; stderr?: string }): void => {
+    spy = spyOn(childProcess, 'spawnSync').mockImplementation((_cmd, args) => {
+      const endpoint = (args as string[])[3];
+      endpoints.push(endpoint);
+      const r = answer(endpoint);
+      return { status: r.status ?? 0, stdout: JSON.stringify(r.stdout ?? []), stderr: r.stderr ?? '' } as never;
+    });
+  };
+
+  afterEach(() => {
+    spy?.mockRestore();
+    endpoints.length = 0;
+  });
+
+  test('the live closed stack is dropped: only open stacks count', async () => {
+    reply(() => ({ stdout: liveRows }));
+    expect(await adapter.stacks!()).toEqual([]);
+    expect(endpoints).toEqual(['repos/owner/repo/stacks?per_page=100&page=1']);
+  });
+
+  test('an open stack maps to its number, base and open members with head refs', async () => {
+    const open = liveRows.map((row) => ({
+      ...row,
+      open: true,
+      pull_requests: (row.pull_requests as { state: string }[]).map((pr, i) => ({ ...pr, state: i === 0 ? 'open' : 'closed' })),
+    }));
+    reply(() => ({ stdout: open }));
+    expect(await adapter.stacks!()).toEqual([
+      {
+        number: 1151,
+        open: true,
+        base: 'main',
+        members: [{ number: 1147, state: 'open', headRef: 'fix/1146-unknown-status-and-pr-only-work', headSha: '5af7885fe8eb79f18f06decd29a9a9119dd5b0cf' }],
+      },
+    ]);
+  });
+
+  test('a full page asks for the next one; a short page ends the read', async () => {
+    const row = (n: number) => ({ number: n, open: true, base: { ref: 'main' }, pull_requests: [] });
+    reply((endpoint) => ({ stdout: endpoint.endsWith('page=1') ? Array.from({ length: 100 }, (_, i) => row(i + 1)) : [row(101)] }));
+    expect((await adapter.stacks!()).length).toBe(101);
+    expect(endpoints).toHaveLength(2);
+  });
+
+  test('a full page ten times throws instead of truncating', async () => {
+    reply(() => ({ stdout: Array.from({ length: 100 }, (_, i) => ({ number: i + 1, open: false })) }));
+    await expect(adapter.stacks!()).rejects.toThrow('more than 1000 native stacks');
+  });
+
+  test('a non-zero status throws and never reads as no stacks', async () => {
+    reply(() => ({ status: 1, stderr: 'HTTP 403' }));
+    await expect(adapter.stacks!()).rejects.toThrow('HTTP 403');
   });
 });
