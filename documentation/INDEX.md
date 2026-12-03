@@ -351,6 +351,7 @@
 | reviews/review-feat-usage-usage-probe-from-oauth-and-claude-config-dir-cache-path.md | Review artifact for issue #1738 (LGTM) | review | current | on file change |
 | reviews/review-fix-agy-usage-ignore-inherited-ssh-vars-when-desktop-keyring-session-is-active.md | Review artifact for issue #1797 (LGTM) | review | current | on file change |
 | reviews/review-fix-campaign-record-preserve-unknown-row-fields-in-decision-writers-1747.md | Review artifact for issue #1747 (LGTM) | review | current | on file change |
+| reviews/review-fix-carry-carry-step-rewrites-already-committed-plan-investigate-docs-at-promote.md | Review artifact for issue #1831 (LGTM) | review | current | on file change |
 | reviews/review-fix-config-registration-parent-key-coverage-for-nested-config-blocks-router-conf.md | Review artifact for issue #707 (LGTM, 1 deferred WARN) | review | current | on file change |
 | reviews/review-fix-doctor-detect-inherited-git-dir-git-work-tree-git-index-file.md | Review artifact for issue #1777 (LGTM) | review | current | on file change |
 | reviews/review-fix-forge-sync-reconcile-linked-prs-and-record-pr-facts.md | Review artifact for issue #1786 (LGTM) | review | current | on file change |
