@@ -79,6 +79,17 @@ Contract: `setPhase` reads labels (1 read); wanted label the only `phase:*` pres
 
 [NEEDS CLARIFICATION: ledger code for a failed label write. The issue wants a WARN ledger row but no `V-PHASE-*` code exists and `findings-ledger.md` requires a vcode. Proposed: no new V-code; record the row as WARN under `V-INT-03` (tracked-state/convention drift, closest existing) with message prefix `phase-label-sync:`, because a new code would bump `VCODE_TABLE_ROW_COUNT`, the mercure parity snapshot and the reviewer audit registry for an advisory signal. Implementer confirms against `findings-ledger.md` before writing the doc line.]
 
+## Dependency Blast-Radius
+
+Consumers of the extended `ForgeAdapter` interface (`setPhase`, `clearPhase`, `upsertStateComment`):
+
+- `scripts/lib/forge-adapter/github.ts` (`GitHubForgeAdapter`)
+- `scripts/lib/forge-adapter/gitea.ts` (`GiteaForgeAdapter`)
+- `scripts/lib/forge-adapter/gitlab.ts` (`GitLabForgeAdapter`)
+- `scripts/lib/backlog-hygiene.ts` and its test fake `makeFakeForge` in `scripts/backlog-hygiene.test.ts`
+
+Verification is CI-only (typecheck plus the per-backend and hygiene tests); no local run.
+
 ## Execution Strategy & Stop Conditions
 - If `ForgeAdapter` gains methods and any existing fake or backend stops compiling (typecheck), then stop and add the missing methods to that fake rather than widening types to optional.
 - If a backend's PR label read returns no labels field and the issue-endpoint fallback is unavailable (GitLab MR), then abort that backend's `read` with `FAILED`; never write without a successful read.

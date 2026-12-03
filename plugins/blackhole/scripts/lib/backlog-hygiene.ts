@@ -3,7 +3,7 @@ import { issueMatchesScope } from '../forge-scope.ts';
 import type { QueueJson } from './campaign-status/types.ts';
 import { prLinksIssue } from './claim-release.ts';
 import { latestClosingPrActivity } from './forge-adapter/claim.ts';
-import { PHASE_LABEL_PREFIX } from './forge-adapter/phase.ts';
+import { isPhaseLabel } from './forge-adapter/phase.ts';
 import type { ForgeAdapter, ForgeIssue, ForgePr } from './forge-adapter/types.ts';
 import { DEFAULT_CLAIM_LEASE_HOURS, isClaimStale, LANE_LABEL_PREFIX, laneOfLabel, ownLanes } from './lane.ts';
 import { ISSUE_LIMIT } from './pareto-score.ts';
@@ -672,7 +672,7 @@ export function findStrayPhaseLabels(input: {
   for (const issue of input.issues) {
     const key = `issue:${issue.number}`;
     if (seen.has(key)) continue;
-    const phaseLabels = issue.labels.map((l) => l.name).filter((n) => n.startsWith(PHASE_LABEL_PREFIX));
+    const phaseLabels = issue.labels.map((l) => l.name).filter(isPhaseLabel);
     if (phaseLabels.length === 0) continue;
     seen.add(key);
 
@@ -695,7 +695,7 @@ export function findStrayPhaseLabels(input: {
     const key = `pr:${pr.number}`;
     if (seen.has(key)) continue;
     if (pr.state === 'OPEN') continue;
-    const phaseLabels = (pr.labels ?? []).filter((n) => n.startsWith(PHASE_LABEL_PREFIX));
+    const phaseLabels = (pr.labels ?? []).filter(isPhaseLabel);
     if (phaseLabels.length === 0) continue;
     seen.add(key);
     candidates.push({ type: 'pr', number: pr.number, labels: phaseLabels, reason: 'closed' });

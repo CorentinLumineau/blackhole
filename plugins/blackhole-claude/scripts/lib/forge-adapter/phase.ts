@@ -87,7 +87,7 @@ export async function setPhase(
 ): Promise<PhaseResult> {
   const wanted = phaseLabelFor(phase);
   const current = await ops.readLabels(target);
-  const existingPhases = current.filter((l) => l.startsWith(PHASE_LABEL_PREFIX));
+  const existingPhases = current.filter(isPhaseLabel);
 
   if (existingPhases.length === 1 && existingPhases[0] === wanted) {
     return { verdict: 'UNCHANGED', phase, label: wanted, added: false, removed: [], removeErrors: [] };
@@ -125,7 +125,7 @@ export async function setPhase(
 /** Removes every `phase:*` label from `target`; performs zero writes when none exist. */
 export async function clearPhase(ops: PhaseOps, target: PhaseTarget): Promise<ClearPhaseResult> {
   const current = await ops.readLabels(target);
-  const existingPhases = current.filter((l) => l.startsWith(PHASE_LABEL_PREFIX));
+  const existingPhases = current.filter(isPhaseLabel);
   if (existingPhases.length === 0) {
     return { verdict: 'UNCHANGED', removed: [], removeErrors: [] };
   }
