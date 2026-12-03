@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { walkFilesAbs } from '../fs.ts';
 import { root, srcDir, CLAUDE_DISTRIBUTION_AGENT_DIR } from './paths.ts';
+import { copyWorkflows } from './trees.ts';
 
 // The Claude Code marketplace bundle must work from wherever Claude Code installs it (the
 // version-keyed plugin cache), not only from a blackhole checkout. Three things make that true:
@@ -132,6 +133,7 @@ export const finalizeClaudePluginBundle = (destRoot: string, repoRoot: string = 
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.copyFileSync(path.join(repoRoot, rel), dest);
   }
+  copyWorkflows(destRoot, repoRoot);
   for (const file of walkFilesAbs(destRoot)) {
     if (!file.endsWith('.md')) continue;
     const before = fs.readFileSync(file, 'utf-8');
@@ -149,13 +151,17 @@ export const finalizeClaudePluginBundle = (destRoot: string, repoRoot: string = 
   fs.writeFileSync(hooksPath, `${JSON.stringify(withSessionStartExport({}), null, 2)}\n`, 'utf-8');
 };
 
-/** Shape errors for a finalized bundle: missing runtime scripts, a compiled markdown file that
+/** Shape errors for a finalized bundle: missing runtime scripts or workflows, a compiled markdown file that
  * still cites the repo-relative bundle path or runs a repo-relative script, or no SessionStart
  * export. */
 export const claudePluginRuntimeErrors = (destRoot: string, repoRoot: string = root): string[] => {
   const errors: string[] = [];
   for (const rel of listRuntimeScriptEntrypoints(path.join(repoRoot, 'src'))) {
     if (!fs.existsSync(path.join(destRoot, rel))) errors.push(`Claude bundle: missing runtime script ${rel}`);
+  }
+  const workflowsDir = path.join(repoRoot, 'workflows');
+  for (const name of fs.existsSync(workflowsDir) ? fs.readdirSync(workflowsDir).filter((n) => n.endsWith('.js')).sort() : []) {
+    if (!fs.existsSync(path.join(destRoot, 'workflows', name))) errors.push(`Claude bundle: missing workflow workflows/${name}`);
   }
   // A citation into the bundle's own content tree; prose that merely names the build output
   // directory (hook-schemas.md's install notes) is fine.

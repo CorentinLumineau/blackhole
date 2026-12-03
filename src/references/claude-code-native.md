@@ -74,7 +74,9 @@ campaign raises goes through `askOrPark()` and is parked until the owner runs `/
    (`orchestrator-runtime.md` § Background worker barrier, Spawn steps 1-3): `scripts/pace-gate.ts`,
    `scripts/usage-budget.ts` and, for test/build-bearing workers, `scripts/resource-gate.ts`. The
    fan-out is at most the smallest of their counts, and a usage stop drains and wakes per
-   `phase-stop.md` § Usage stop.
+   `phase-stop.md` § Usage stop. The one exemption is a wave run by the shipped `campaign-chains`
+   workflow (§ Claude Code below): it has no concurrency cap and honours only the `defer` verdict of
+   `resource-gate.ts`; the usage stop stays with the orchestrator.
 
 ## Per-issue chain granularity
 
@@ -102,6 +104,22 @@ no coordinator, no background orchestrator agent. Fan-out for a wave's backgroun
 uses the `Workflow` tool when available; if a specific fan-out does not meet the `Workflow` tool's
 trigger conditions, fall back to the `Agent` tool with the same in-turn barrier discipline Pattern
 B already documents.
+
+The shipped `campaign-chains` workflow (`workflows/campaign-chains.js`, installed beside the agents)
+is the fan-out for a wave. The orchestrator hands it one wave as `computeWaves` cut it, with no
+re-sorting and no slicing, in two modes:
+
+1. `decide` routes, investigates and plans each issue and returns each issue's route.
+2. The orchestrator itself records those routes, serially, one issue at a time, with
+   `bun run scripts/record-route.ts --campaign-dir <abs repo-root>/.blackhole --issue <N> --route-file <path>`,
+   because `queue.json` and `findings-ledger.json` have one writer (`blackhole-state.md` § Single-writer
+   invariant) and the workflow writes neither.
+3. `dispatch` checks the host memory floor, then per issue runs the dispatch gate, the claim, the
+   implementer and the reviewer. Any gate result other than the integer 0 parks the issue, or stages
+   its concept when it needs a design, and no implementer is spawned.
+
+An `outcome` of `park`, `investigate` or `design-concept` is the orchestrator's to record and park;
+only `implement` carries a pull request.
 {{/claude}}
 {{#cursor}}
 ### Cursor (desktop, Cloud, CLI)

@@ -90,6 +90,8 @@ Per `queue-dag.md` Step 4: compute execution waves via topological sort on `depe
 
 See `.agents/build/skills/blackhole/references/orchestrator-runtime.md` § Background worker barrier (Cursor / Pattern B).
 
+Pattern C on Claude Code fans a wave out through the shipped `campaign-chains` workflow and records its routes itself, serially: `.agents/build/skills/blackhole/references/claude-code-native.md` § Claude Code.
+
 ---
 
 ## Stop mode
