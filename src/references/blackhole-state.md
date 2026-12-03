@@ -390,7 +390,7 @@ read-only; the blocking `V-DOCHEALTH-01/02/04` stay Scope-1, and `reviewer.md` �
 Doc-Governance Judgment Audit still judges a consumer tree at review time.
 
 `doc_debt: "yes"` is visibility only: no ledger append, no phase gate. `V-DOCHEALTH-03` stays
-advisory. Full rationale for this turn-start mechanism over a literal `SessionStart` hook:
+advisory. `lifecycle_debt` is likewise advisory visibility, except that post-merge `phase-loop.md` § Ledger cleanup on merge records one deferred ledger row per repo root when it is `> 0`. Full rationale for this turn-start mechanism over a literal `SessionStart` hook:
 `doc-governance.md` § Doc-Tree Health Signal, "Always-On Channel" (`V-DOC-05` — not restated
 here).
 
