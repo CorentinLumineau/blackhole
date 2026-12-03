@@ -1,5 +1,5 @@
 {
-  "refreshed_at": "2026-12-03T07:06:35Z",
+  "refreshed_at": "2026-12-03T07:34:15Z",
   "campaign_started_at": "2026-12-03T06:24:11.669Z",
   "user_queue_order": [],
   "issues": {
@@ -2027,8 +2027,8 @@
     },
     "1796": {
       "title": "fix(ci-verdict): a check's newest run does not supersede an older FAILURE in another suite",
-      "phase": "review",
-      "status": "in-flight",
+      "phase": "done",
+      "status": "merged",
       "depends_on": [],
       "blocks": [],
       "worktree": null,
@@ -2096,7 +2096,8 @@
         "body_hash": "842f208544700b560d222cfcf3402ccf7fb9b636cc48fcc35dcd8168c8f10b7f",
         "computed_at_phase": "handle",
         "revision": 1
-      }
+      },
+      "merged_at": "2026-12-03T07:34:15Z"
     },
     "1800": {
       "title": "review-aggregate passes a finding with no vcode into its output",
