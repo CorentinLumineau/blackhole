@@ -353,6 +353,19 @@ overlapping paths, in any `merge_mode`; a member of an open native stack is offe
    Never rebase or force-push. When the replay reports `review_carry: true` (the child's own
    patch-id is unchanged and no conflict was resolved), the earlier LGTM carries and `phase-review.md`
    does not re-review; otherwise the child is reviewed again.
+7. **Native stack (after the child PR opens).** Run
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/stack-native.ts --repo-slug <owner/repo> --child-pr <child> --parent-pr <parent PR> --target-branch <config.target_branch>
+   --repo-root <abs>` (`decideNativeStack` and `applyNativeStack`,
+   `scripts/lib/native-stack.ts`, ADR-078). It creates a GitHub native stack of the parent and the
+   child, or adds the child to the open stack whose top is the parent, and only for a linear chain of
+   same-repo PRs on `target_branch`. Its JSON verdict is `created`, `extended` or `manual`, and it
+   writes no state. `manual`, the verdict for a `stack_api` other than `available`, a tree, a fan-out,
+   a fork, a parent mid-stack and any 403, 409 or 422 answer, leaves the base-branch stack from
+   items 1-6 exactly as it is; the exit code is 0 either way. No config key selects between them.
+   **Gated off until #1773.** A native stack's bottom PR cannot be merged by `PUT /pulls/N/merge` (403);
+   the merge-async path that can is #1773, not built yet. Until it lands the orchestrator keeps plain
+   base-branch stacking and does not call this CLI, so no native stack is created. #1773 removes this
+   gate; no config key does (V-STACK-03).
 
 **Precedence with Step 3.** When the overlapping blocker already has an open PR, stacking
 replaces the overlap deferral: the issue is not set `blocked` with `overlap with #N`. Step 3
