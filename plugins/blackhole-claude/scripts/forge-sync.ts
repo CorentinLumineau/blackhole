@@ -37,7 +37,8 @@ async function readIssues(adapter: ForgeAdapter, queue: QueueJson | null): Promi
   const open = (await adapter.issueList({ state: 'open', limit: ISSUE_LIMIT })).filter((i) => i.state === 'OPEN');
   const openNums = new Set(open.map((i) => String(i.number)));
   const live = Object.entries(queue?.issues ?? {}).filter(([n, e]) => !DONE_STATUSES.includes(e.status ?? '') && !openNums.has(n));
-  const openListComplete = open.length < ISSUE_LIMIT;
+  // glab issue list takes one unpaged call that GitLab clamps to 100 rows, so its length proves nothing about completeness.
+  const openListComplete = adapter.forge !== 'gitlab' && open.length < ISSUE_LIMIT;
   if (live.length === 0) return { issues: open, openListComplete };
   const closed = (await adapter.issueList({ state: 'closed', limit: ISSUE_LIMIT })).filter((i) => i.state === 'CLOSED');
   return { issues: [...open, ...closed], openListComplete };

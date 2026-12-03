@@ -146,7 +146,7 @@ For each issue in `queue.json`:
 
 | Forge state | Queue action |
 |-------------|--------------|
-| Issue closed, or absent from the open list when that list was read whole (shorter than its limit) | Set `status: merged` or `closed`; `phase: done` |
+| Issue closed, or absent from the open list when that list was read whole (shorter than its limit; never on GitLab, whose unpaged list is clamped) | Set `status: merged` or `closed`; `phase: done` |
 | PR merged (linked) | Set `pr`, `status: merged`, `phase: done` |
 | PR open, linked | Set `pr`, `phase: review` if was `implement` |
 | Entry's own `pr` merged without closing the issue (a `Part of #N` PR), issue still open | `status: blocked`, `notes: linked-pr-landed #P`, `pr` kept; parked once as an owner decision (close the issue, or re-route the remainder) and never re-dispatched |
