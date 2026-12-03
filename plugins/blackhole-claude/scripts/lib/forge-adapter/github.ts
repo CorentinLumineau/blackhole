@@ -38,6 +38,7 @@ import type {
   DependencyTarget,
   ForgeAdapter,
   ForgeDependencies,
+  ForgeStack,
   ForgeAuthStatus,
   ForgeCheck,
   ForgeIssue,
@@ -55,6 +56,41 @@ type RestBlockerRow = { id: number; number: number; repository_url?: string; pul
 
 const BLOCKER_PAGE = 100;
 const BLOCKER_MAX_PAGES = 10;
+
+/** One row of `GET repos/{repo}/stacks`; only the fields the snapshot reads. */
+type RestStackRow = {
+  number: number;
+  open: boolean;
+  base?: { ref?: string };
+  pull_requests?: { number: number; state: string; head?: { ref?: string; sha?: string } }[];
+};
+
+/**
+ * Every open native stack of `repo`, with its open members. Pages of 100, at most
+ * `BLOCKER_MAX_PAGES`; an overrun or any non-zero status throws, because an unread stack list must
+ * never look like "no stacks".
+ */
+export function listNativeStacks(repo: string): ForgeStack[] {
+  const stacks: ForgeStack[] = [];
+  for (let page = 1; page <= BLOCKER_MAX_PAGES; page++) {
+    const result = runGhApi('GET', `repos/${repo}/stacks?per_page=${BLOCKER_PAGE}&page=${page}`);
+    if (result.status !== 0) throw new Error(result.stderr.trim() || 'reading the native stacks failed');
+    const rows = JSON.parse(result.stdout || '[]') as RestStackRow[];
+    for (const row of rows) {
+      if (row.open !== true) continue;
+      stacks.push({
+        number: row.number,
+        open: true,
+        base: row.base?.ref ?? '',
+        members: (row.pull_requests ?? [])
+          .filter((pr) => pr.state === 'open')
+          .map((pr) => ({ number: pr.number, state: pr.state, headRef: pr.head?.ref ?? '', headSha: pr.head?.sha ?? '' })),
+      });
+    }
+    if (rows.length < BLOCKER_PAGE) return stacks;
+  }
+  throw new Error(`${repo} lists more than ${BLOCKER_PAGE * BLOCKER_MAX_PAGES} native stacks`);
+}
 
 // Every call is a REST call through `gh api` (ADR-048). The porcelain commands (`gh issue list`,
 // `gh pr view`, `gh pr checks`, `gh repo view`) use GraphQL, which fails where GraphQL is blocked
@@ -236,6 +272,10 @@ export class GitHubForgeAdapter implements ForgeAdapter {
 
   async prUpdateBranch(number: number, expectedHeadSha: string): Promise<PrUpdateBranchResult> {
     return updatePrBranch(this.repo, number, expectedHeadSha);
+  }
+
+  async stacks(): Promise<ForgeStack[]> {
+    return listNativeStacks(this.repo);
   }
 
   async getDependencies(target: DependencyTarget): Promise<ForgeDependencies> {

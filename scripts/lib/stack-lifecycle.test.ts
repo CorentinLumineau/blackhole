@@ -116,6 +116,13 @@ describe('recheckStack', () => {
     expect(recheckStack(9, snap, opts())).toEqual({ action: 'restack', parent: 7, parentBranch: 'blackhole/issue-7', alsoOverlaps: [] });
   });
 
+  test('a parent in an unsupported native stack defers with the native-stack reason, not the depth cap', () => {
+    const snap = snapshot(spr(7, ['a.ts'], { nativeStack: { number: 3, position: 0, size: 0, unsupported: true } }), spr(9, ['a.ts']));
+    const d = recheckStack(9, snap, opts());
+    expect(d.action).toBe('defer');
+    expect(d).toEqual({ action: 'defer', reason: 'native stack parent #7 is not a supported stack member' });
+  });
+
   test('a younger overlapping PR triggers nothing for the older one', () => {
     const snap = snapshot(spr(7, ['a.ts']), spr(9, ['a.ts']));
     expect(recheckStack(7, snap, opts())).toEqual({ action: 'none' });

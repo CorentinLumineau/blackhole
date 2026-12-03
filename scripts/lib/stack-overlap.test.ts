@@ -187,6 +187,22 @@ describe('pickParent', () => {
     });
   });
 
+  test('a parent below the top of its native stack is deferred; the top of the stack is a valid parent', () => {
+    const middle = spr(1, ['a.ts'], { nativeStack: { number: 7, position: 2, size: 3, bottom: 5 } });
+    expect(pickParent(9, snapshot(middle, spr(9, ['a.ts'])), { conflicts: always('conflict') })).toEqual({
+      kind: 'defer',
+      reason: 'native-stack',
+      parent: 1,
+    });
+    const top = spr(1, ['a.ts'], { nativeStack: { number: 7, position: 3, size: 3, bottom: 5 } });
+    expect(pickParent(9, snapshot(top, spr(9, ['a.ts'])), { conflicts: always('conflict') })).toMatchObject({ kind: 'stack', parent: 1 });
+  });
+
+  test('a parent with a null or absent nativeStack is picked exactly as before', () => {
+    const plain = spr(1, ['a.ts'], { nativeStack: null });
+    expect(pickParent(9, snapshot(plain, spr(9, ['a.ts'])), { conflicts: always('conflict') })).toMatchObject({ kind: 'stack', parent: 1 });
+  });
+
   test('a branching tree: the parent is the tip under the overlapping PR, not an unrelated sibling', () => {
     const snap = snapshot(
       spr(10, ['root.ts']),

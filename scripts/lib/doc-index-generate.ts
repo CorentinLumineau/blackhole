@@ -2,7 +2,14 @@ import * as path from 'path';
 import * as fs from 'fs';
 import { parseMdFrontmatter, parseFrontmatterFields } from './build/content.ts';
 import { isArchivedDocPath, type ArchiveRule } from './doc-contract.ts';
-import { byPathByteOrder, findTableBlock, renderIndexRowLine, walkMdFilesAbs, type RootIndexRow } from './check-common.ts';
+import {
+  byPathByteOrder,
+  findTableBlock,
+  renderIndexRowLine,
+  splitUnescapedPipes,
+  walkMdFilesAbs,
+  type RootIndexRow,
+} from './check-common.ts';
 
 // Issue #811 (ADR-031 Phase 1) — pure generator half of the "generated-artifact + drift-check"
 // pattern (Codebase Conventions table): tree walk + frontmatter read + sorted row build. Reuses
@@ -156,4 +163,47 @@ export const diffDocIndexRows = (committed: RootIndexRow[], generated: RootIndex
     });
 
   return { dangling, orphan, stale };
+};
+
+// Row path as the INDEX renders it (bare, or a markdown link, optionally `./`- or
+// `documentation/`-prefixed) reduced to the doc's path relative to `documentation/`.
+const indexCellPath = (cell: string): string => {
+  const trimmed = cell.trim();
+  const link = /^\[[^\]]*\]\((.*)\)$/.exec(trimmed);
+  return (link ? link[1] : trimmed).replace(/^\.\//, '').replace(/^documentation\//, '');
+};
+
+/**
+ * Sets one doc's Status cell in an INDEX table, touching nothing else: the table is located by its
+ * separator row, the `path` and `status` columns by header name (path falls back to column 0), and
+ * only that one cell's text is replaced, keeping its padding. An absent row, an absent status
+ * column or an already-matching cell leaves the content unchanged.
+ */
+export const setIndexStatusCell = (
+  content: string,
+  relPath: string,
+  status: string,
+): { content: string; changed: boolean } => {
+  const unchanged = { content, changed: false };
+  const lines = content.split('\n');
+  const { separatorIdx, blockEnd } = findTableBlock(lines);
+  if (separatorIdx < 1) return unchanged;
+
+  const header = splitUnescapedPipes(lines[separatorIdx - 1]).slice(1).map((c) => c.trim().toLowerCase());
+  const statusCol = header.indexOf('status');
+  if (statusCol === -1) return unchanged;
+  const pathCol = Math.max(header.indexOf('path'), 0);
+
+  for (let i = separatorIdx + 1; i < blockEnd; i++) {
+    const cells = splitUnescapedPipes(lines[i]);
+    if (indexCellPath(cells[pathCol + 1] ?? '') !== relPath) continue;
+    const cell = cells[statusCol + 1];
+    if (cell === undefined || cell.trim() === status) return unchanged;
+    const lead = /^\s*/.exec(cell)![0];
+    const trail = /\s*$/.exec(cell)![0];
+    cells[statusCol + 1] = `${lead || ' '}${status}${trail || ' '}`;
+    lines[i] = cells.join('|');
+    return { content: lines.join('\n'), changed: true };
+  }
+  return unchanged;
 };
