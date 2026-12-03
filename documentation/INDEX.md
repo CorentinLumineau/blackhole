@@ -444,6 +444,7 @@
 | reviews/review-fix-config-registration-parent-key-coverage-for-nested-config-blocks-router-conf.md | Review artifact for issue #707 (LGTM, 1 deferred WARN) | review | current | on file change |
 | reviews/review-fix-docs-contract-use-the-resolved-archive-rule-in-index-generator-carry-step-an.md | Review artifact for issue #1803 (LGTM) | review | current | on file change |
 | reviews/review-fix-doctor-detect-inherited-git-dir-git-work-tree-git-index-file.md | Review artifact for issue #1777 (LGTM) | review | current | on file change |
+| reviews/review-fix-doctor-report-a-split-waiver-subject-at-the-sentence-start-line.md | Review artifact for issue #1909 (LGTM) | review | current | on file change |
 | reviews/review-fix-forge-adapter-pass-allow-escape-sequences-for-gh-api-job-log-reads.md | Review artifact for issue #1823 (LGTM) | review | current | on file change |
 | reviews/review-fix-forge-sync-close-live-entries-missing-from-a-whole-open-list.md | Review artifact for issue #1821 (LGTM) | review | current | on file change |
 | reviews/review-fix-forge-sync-reconcile-linked-prs-and-record-pr-facts.md | Review artifact for issue #1786 (LGTM) | review | current | on file change |
@@ -482,10 +483,12 @@
 | reviews/review-test-campaign-status-reconcile-summaryonly-test-against-mergedonly-after-1806-18.md | Review artifact for issue #1811 (LGTM) | review | current | on file change |
 | reviews/review-test-carry-target-allowlist-reject-branch-is-untested-coverage-reads-100-but-the.md | Review artifact for issue #979 (LGTM) | review | current | on file change |
 | reviews/review-test-ci-cover-the-gitleaks-scan-sh-guards-and-exit-codes.md | Review artifact for issue #1711 (LGTM) | review | current | on file change |
+| reviews/review-test-config-a-legacy-config-with-every-retired-key-still-loads-and-runs.md | Review artifact for issue #1866 (LGTM) | review | current | on file change |
 | reviews/review-test-design-track-check-ts-s-two-check-functions-are-defined-but-never-called-by.md | Review artifact for issue #982 (LGTM) | review | current | on file change |
 | reviews/review-test-harden-expectlineartime-factor-2-row-headroom-pin-the-default-cover-the-ret.md | Review artifact for issue #1369 (LGTM) | review | current | on file change |
 | reviews/review-test-hooks-hook-event-triage-test-ts-asserts-a-clean-repo-root-3-tests-fail-on-a.md | Review artifact for issue #981 (LGTM) | review | current | on file change |
 | reviews/review-test-pin-expectlineartime-s-1-ms-floor-from-both-sides.md | Review artifact for issue #1376 (LGTM) | review | current | on file change |
+| reviews/review-test-run-context-stub-gh-on-path-no-real-github-calls.md | Review artifact for issue #1911 (LGTM) | review | current | on file change |
 | reviews/review-test-state-write-guard-s-zero-collapse-refusal-is-untested-the-one-branch-that-p.md | Review artifact for issue #983 (LGTM) | review | current | on file change |
 | reviews/review-test-windows-run-gh-gt-cli-stub-tests-on-windows-latest.md | Review artifact for issue #1774 (LGTM) | review | current | on file change |
 | reviews/review-usage-normalize-pin-mixed-shape-precedence-and-the-expired-desktop-window-in-fil.md | Review artifact for issue #1374 (LGTM) | review | current | on file change |
