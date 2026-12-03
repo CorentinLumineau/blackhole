@@ -378,7 +378,7 @@ instructions: |
       the script create a duplicate.
   *   **Invoke**: `bun run --cwd <this worktree's absolute path> scripts/carry-staged-artifacts.ts
       --manifest {repo_root}/.blackhole/staged/<issue>/manifest.json --repo-root <this worktree's
-      absolute path> --staging-root {repo_root}` (optional `--config <path>`; `--base-ref <ref>`, see **Existing `new_file` targets**; `--package-root <plan package_root>` when the plan sets one, which also admits that package's `documentation/**` and `ARCHITECTURE.md`) — `--cwd` MUST equal `--repo-root` (pins module
+      absolute path> --staging-root {repo_root}` (optional `--config <path>`; `--package-root <plan package_root>` when the plan sets one, which also admits that package's `documentation/**` and `ARCHITECTURE.md`) — `--cwd` MUST equal `--repo-root` (pins module
       resolution to the worktree, issue #798). `{repo_root}` is the main-clone path used for the plan
       file (§ "Plan artifact paths (worktree rule)"); `staged_path` entries live only there
       (`blackhole-state.md` § Staging), so `--staging-root` points there while `--repo-root` and
@@ -398,24 +398,12 @@ instructions: |
       header's column count (blackhole header) or one of its two recognised row shapes (ADR-style
       header), or the carry refuses it and exits 1 too; every entry is checked before any file is written,
       so a refusal leaves the worktree untouched (issue #1478) — fix the fragment and re-run.
-  *   **Existing `new_file` targets**: for a target already on disk and not planned earlier in the
-      same run:
-
-      | Case | Action |
-      |---|---|
-      | `route: review` | rewritten: the artifact is re-rendered from the ledger, so the new render wins |
-      | equal to its content at merge-base(base ref, HEAD): inherited | rewritten from the staged copy |
-      | absent at the merge-base, or different from it: added or changed by this PR, committed or not | preserved and reported |
-      | ownership cannot be determined (no git, unresolvable base ref, git failure) | preserved and reported |
-
-      The base ref defaults to `origin/<target_branch>` from the same config (`main` when the key is
-      absent); a stacked PR passes `--base-ref <parent branch ref>`. A preserved target is left out
-      of the printed carried paths and reported on stderr as `carry-staged-artifacts: preserved
-      entries[<i>]: <target_path>: <reason>`. It never changes the exit code and is not a bug
-      finding. The PR-body `Carried Artifact:` line still lists a preserved doc that is in the PR
-      diff; if the staged copy holds newer content, merge it into the committed doc by hand. If the
-      reason is `ownership unknown` and the target is not in the PR diff, fix `--base-ref` and
-      re-run.
+  *   **Existing `new_file` targets**: rewritten when `route: review` (a fresh ledger render) or
+      unchanged since merge-base(base ref, HEAD). Preserved, with a stderr `preserved entries[<i>]`
+      line, when this PR added or changed it or ownership cannot be determined. Not a bug finding:
+      keep its `Carried Artifact:` line if it is in the PR diff and merge newer staged content by
+      hand. `--base-ref <ref>` (default `origin/<target_branch>`, else `main`): a stacked PR passes
+      the parent branch; fix it when `ownership unknown` hits a target outside the PR diff.
   *   **Status handling** (`doc-governance.md` § Status Vocabulary and Transitions): a verbatim `new_file` has an aliased `status` collapsed to the enum, and a `route: plan` entry lands `status: archived` plus `outcome: implemented`, in place, because the plan's issue closes in this PR.
   *   **What the script dispatches** (not restated here): `new_file` entries copy verbatim except an
       investigator analyze/investigate note, which gets the 9-row frontmatter rewrite (working-note
@@ -441,7 +429,7 @@ instructions: |
   *   **Do not delete** `.blackhole/staged/<issue>/` after carrying — it remains as campaign
       state so the reviewer audit (`reviewer.md` § Staged Artifact Carry Audit, `V-AUTO-02`) has stable data to diff
       against, and so a resumed session after interruption can re-derive what was already carried
-      via the script's idempotent dedup and preserved-target report.
+      via the script's idempotent dedup.
   *   **Declared-ADR-supersession stamping** (`V-ADR-06` leg 1, independent of the manifest.json
       branch above — `supersedes_adr` is read directly from the plan's own frontmatter, already
       available via `<PLAN_CONTEXT>`, never staged). When the plan's `supersedes_adr` is
