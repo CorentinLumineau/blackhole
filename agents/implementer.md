@@ -400,6 +400,12 @@ this section states only what the script does not decide.
     header's column count (blackhole header) or one of its two recognised row shapes (ADR-style
     header), or the carry refuses it and exits 1 too; every entry is checked before any file is written,
     so a refusal leaves the worktree untouched (issue #1478) — fix the fragment and re-run.
+*   **Existing `new_file` targets**: rewritten when `route: review` (a fresh ledger render) or
+    unchanged since merge-base(base ref, HEAD). Preserved, with a stderr `preserved entries[<i>]`
+    line, when this PR added or changed it or ownership cannot be determined. Not a bug finding:
+    keep its `Carried Artifact:` line if it is in the PR diff and merge newer staged content by
+    hand. `--base-ref <ref>` (default `origin/<target_branch>`, else `main`): a stacked PR passes
+    the parent branch; fix it when `ownership unknown` hits a target outside the PR diff.
 *   **Status handling** (`doc-governance.md` § Status Vocabulary and Transitions): a verbatim `new_file` has an aliased `status` collapsed to the enum, and a `route: plan` entry lands `status: archived` plus `outcome: implemented`, in place, because the plan's issue closes in this PR.
 *   **What the script dispatches** (not restated here): `new_file` entries copy verbatim except an
     investigator analyze/investigate note, which gets the 9-row frontmatter rewrite (working-note

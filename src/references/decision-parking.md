@@ -37,6 +37,19 @@ bun scripts/campaign-record.ts park --question "<the question as it would have b
   [--evidence "<one line>"]
 ```
 
+The same record from a JSON object, schema-validated before any write, printing the parked row
+as JSON (`--json-in <file>` reads a file, `-` reads stdin; field flags cannot be combined with it,
+only `--campaign-dir`):
+
+```bash
+bun scripts/campaign-record.ts park --json-in - <<'JSON'
+{"question": "<the question>", "options": [{"label": "<label>", "consequence": "<consequence>"}, {"label": "<label>"}],
+ "recommended": "<an option label>", "refs": [12, 14], "gate": "ruling", "evidence": "<one line>"}
+JSON
+```
+
+Unknown keys are refused. A complete example is `fixtures/decision-parking/park-input.example.json`.
+
 Then set each blocked item `status: blocked`, `notes: "awaiting-owner-on-return"`
 (`clarify-gates.md` § Queue status when waiting on user) and move on. Parking the same question
 again with the same options adds its new blocked items to the existing record; it is never listed
@@ -110,7 +123,8 @@ Schema and fixture: `pending-decisions.ts`, `fixtures/decision-parking/pending-d
    option first; more than four decisions means more cards, never a dropped question.
 4. For each answer, by id:
    - `PD-<n>`: `bun scripts/campaign-record.ts resolve --id PD-<n> --answer "<label or text>"`.
-     It removes the decision, records it in `owner-decisions.json` with its blocked items as
+     `--json-in <file|->` takes `{"id": "PD-<n>", "answer": "...", "date"?: "YYYY-MM-DD"}` instead and prints the
+     recorded decision as JSON. It removes the decision, records it in `owner-decisions.json` with its blocked items as
      `refs`, and prints the items to unblock — promote them `blocked → ready` in the same turn.
      When `gate` is `concept-approval` (and the answer is not a rejection), `resolve` also records
      `concept_approval: {issue, body_hash}` from the issue's latest `route.body_hash`, covering

@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { readJsonFile } from '../fs.ts';
 import { budgetRows } from './budget.ts';
 import { runRows } from './run-state.ts';
 import { SCOPE_LABELS } from './record.ts';
@@ -152,7 +153,7 @@ export function loadVersions(dir: string): DbVersions {
     for (const name of fs.readdirSync(folder)) {
       if (!name.endsWith('.json')) continue;
       const file = path.join(folder, name);
-      const saved = JSON.parse(fs.readFileSync(file, 'utf8')) as { version?: unknown; data?: { source?: DbVersionEntry['source'] }; source?: DbVersionEntry['source'] };
+      const saved = readJsonFile(file, file) as { version?: unknown; data?: { source?: DbVersionEntry['source'] }; source?: DbVersionEntry['source'] };
       if (typeof saved.version !== 'number') continue;
       const source = saved.data?.source ?? saved.source;
       docs[`${collection}/${name.slice(0, -'.json'.length)}`] = { version: saved.version, sourcePath: file, ...(source ? { source } : {}) };
@@ -191,7 +192,8 @@ export function buildDbBatch(dir: string, report: StatusReport, versions: DbVers
   };
 
   for (const id of STATUS_DATASET_IDS) {
-    const rows = JSON.parse(fs.readFileSync(path.join(rowsDir, `${id}.json`), 'utf8')) as StatusDataRow[];
+    const rowFile = path.join(rowsDir, `${id}.json`);
+    const rows = readJsonFile(rowFile, rowFile) as StatusDataRow[];
     add(STATUS_ROWS_COLLECTION, id, { rows: JSON.stringify(rows), n: rows.length, at: report.generated_at });
   }
   for (const id of STATUS_DATASET_IDS) {

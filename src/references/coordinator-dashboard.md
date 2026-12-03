@@ -62,7 +62,7 @@ Questions). `--summary` accepts only `--usage`, `--now`, `--json`, `--campaign-d
 and cannot be combined with `--html`, `--out`, `--data`, `--db-batch` or `config-summary`.
 The CI capacity row shows `ci_capacity` as configured (absent, disabled, or enabled with its lanes and queue allowance) and
 never a live reading; it is display-only. The Roadmap row lists up to 5 entries in
-`scripts/pareto-order.ts` order: `#N <step|action>` for an open PR, `#N P<priority>` for a new issue (`unscored` when the queue holds no score), then `held: #N <reason>` for held entries, then `N re-scored this run` (scores stamped at or after the queue's
+`scripts/lib/pareto-order.ts` order: `#N <step|action>` for an open PR, `#N P<priority>` for a new issue (`unscored` when the queue holds no score), then `held: #N <reason>` for held entries, then `N re-scored this run` (scores stamped at or after the queue's
 `refreshed_at`; 0 when the queue has none) and `N more ready`.
 
 - `--usage '<json>'` is the harness's usage report (its `get_usage` tool; a malformed value exits
@@ -213,7 +213,7 @@ The status script emits markdown with:
    by the `investigator` agent's research/investigate sub-modes). Omitted when no active issue
    carries a route. Capped at 10 issue blocks with a `…and N more` line beyond that.
 7. **Waves** — execution waves from a topological sort on `depends_on`, behaviorally identical to
-   `queue-dag.md` § Step 4 (Wave 0 = no unsatisfied deps; Wave N = deps placed in prior waves;
+   `queue-dag.md` § Steps 4-5 (Wave 0 = no unsatisfied deps; Wave N = deps placed in prior waves;
    merged/closed deps count as satisfied). Dependency cycles surface in an **Unresolved** line,
    never silently dropped. Omitted when there are no active issues. Capped at 10 `Wave N` lines
    with a `…and N more` line beyond that.

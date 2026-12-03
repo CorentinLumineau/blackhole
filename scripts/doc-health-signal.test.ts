@@ -10,6 +10,13 @@ import {
 } from './doc-health-signal.ts';
 import { DOC_HEALTH_THRESHOLDS } from './lib/build/facts.ts';
 import { makeTempDir } from './lib/fs.ts';
+import { BUNDLED_DOC_CONTRACT, DOC_CONTRACT_RELATIVE_PATH, hashDocContract } from './lib/doc-contract.ts';
+
+// Keeps the machine's installed mercure contract out of every resolution under test.
+const NO_MERCURE = { mercureContractPaths: [] as string[] };
+const BUNDLED_HASH = hashDocContract(BUNDLED_DOC_CONTRACT);
+const BUNDLED_FIELD = { source: 'bundled', path: null, schema_version: 1, fellBackBecause: null };
+const CONSUMER_CONTRACT = JSON.stringify({ schema_version: 1, lifecycle: { required_keys: ['type', 'status'] } });
 
 // Issue #499 (ADR-021 D6 residual) — doc-health-signal.ts is the always-on-channel half of the
 // Scope-1 doc-tree health signal: it maps evaluateDocTreeHealth's CheckResult onto the
@@ -49,7 +56,7 @@ describe('computeDocHealthSignal', () => {
   test('a clean fixture tree yields doc_debt: no, detail: null, decision_log_silent_prs: 0', () => {
     withFixtureDir((dir) => {
       write(dir, 'audits/foo.md', FM({ type: 'audit', status: 'current' }));
-      const signal = computeDocHealthSignal(dir, new Date('2026-08-11T00:00:00.000Z'));
+      const signal = computeDocHealthSignal(dir, new Date('2026-08-11T00:00:00.000Z'), '', { contractOptions: NO_MERCURE });
       expect(signal).toEqual({
         version: 1,
         refreshed_at: '2026-08-11T00:00:00.000Z',
@@ -57,7 +64,10 @@ describe('computeDocHealthSignal', () => {
         detail: null,
         decision_log_silent_prs: 0,
         lifecycle_debt: 0,
+        doc_contract: BUNDLED_FIELD,
+        doc_contract_hash: BUNDLED_HASH,
       });
+      expect(signal.doc_contract_hash).toMatch(/^[0-9a-f]{64}$/);
     });
   });
 
@@ -162,6 +172,8 @@ describe('writeDocHealthSignalAtomic', () => {
         detail: null,
         decision_log_silent_prs: 0,
         lifecycle_debt: 0,
+        doc_contract: BUNDLED_FIELD,
+        doc_contract_hash: BUNDLED_HASH,
       };
       writeDocHealthSignalAtomic(dir, signal);
       const target = path.join(dir, 'doc-health.json');
@@ -188,6 +200,8 @@ describe('writeDocHealthSignalAtomic', () => {
         detail: null,
         decision_log_silent_prs: 0,
         lifecycle_debt: 0,
+        doc_contract: BUNDLED_FIELD,
+        doc_contract_hash: BUNDLED_HASH,
       };
       writeDocHealthSignalAtomic(dir, second);
       const target = path.join(dir, 'doc-health.json');
@@ -255,6 +269,88 @@ describe('runDocHealthSignal against a consumer root', () => {
       const [code, stdout] = await Promise.all([proc.exited, new Response(proc.stdout).text()]);
       expect(code).toBe(0);
       expect(stdout).toContain('lifecycle_debt=1');
+    });
+  });
+});
+
+// A consumer repo is `<dir>/documentation` plus `<dir>/.blackhole`; resolution reads `<dir>`.
+const CHANGE_LINE = 'V-DOCHEALTH-03: doc contract changed';
+const countChangeLines = (detail: string | null): number => (detail ?? '').split(CHANGE_LINE).length - 1;
+
+describe('doc contract publication', () => {
+  const consumerRepo = (dir: string): string => {
+    write(dir, 'documentation/audits/foo.md', FM({ type: 'audit', status: 'current' }));
+    write(dir, DOC_CONTRACT_RELATIVE_PATH, CONSUMER_CONTRACT);
+    return path.join(dir, 'documentation');
+  };
+
+  test('a consumer contract file is reported with its source and a different hash', () => {
+    withFixtureDir((dir) => {
+      const signal = computeDocHealthSignal(consumerRepo(dir), new Date(), '', { contractOptions: NO_MERCURE });
+      expect(signal.doc_contract.source).toBe('consumer');
+      expect(signal.doc_contract.path).toBe(path.join(dir, DOC_CONTRACT_RELATIVE_PATH));
+      expect(signal.doc_contract_hash).not.toBe(BUNDLED_HASH);
+    });
+  });
+
+  test('a previous hash that differs emits one change line and doc_debt yes', () => {
+    withFixtureDir((dir) => {
+      const signal = computeDocHealthSignal(consumerRepo(dir), new Date(), '', { previousContractHash: BUNDLED_HASH, contractOptions: NO_MERCURE });
+      expect(countChangeLines(signal.detail)).toBe(1);
+      expect(signal.detail).toContain(`${BUNDLED_HASH.slice(0, 12)} ->`);
+      expect(signal.detail).toContain('source consumer');
+      expect(signal.doc_debt).toBe('yes');
+    });
+  });
+
+  test('the same previous hash emits no change line', () => {
+    withFixtureDir((dir) => {
+      const docs = consumerRepo(dir);
+      const first = computeDocHealthSignal(docs, new Date(), '', { contractOptions: NO_MERCURE });
+      const second = computeDocHealthSignal(docs, new Date(), '', { previousContractHash: first.doc_contract_hash, contractOptions: NO_MERCURE });
+      expect(countChangeLines(second.detail)).toBe(0);
+      expect(second.doc_debt).toBe('no');
+    });
+  });
+
+  test('no previous hash (null, undefined or empty) never emits a change line', () => {
+    withFixtureDir((dir) => {
+      const docs = consumerRepo(dir);
+      for (const previousContractHash of [null, undefined, '']) {
+        const signal = computeDocHealthSignal(docs, new Date(), '', { previousContractHash, contractOptions: NO_MERCURE });
+        expect(countChangeLines(signal.detail)).toBe(0);
+      }
+    });
+  });
+
+  test('an invalid consumer file falls back to bundled and names the rejected file', () => {
+    withFixtureDir((dir) => {
+      write(dir, 'documentation/audits/foo.md', FM({ type: 'audit', status: 'current' }));
+      write(dir, DOC_CONTRACT_RELATIVE_PATH, '{ not json');
+      const signal = computeDocHealthSignal(path.join(dir, 'documentation'), new Date(), '', { contractOptions: NO_MERCURE });
+      expect(signal.doc_contract.source).toBe('bundled');
+      expect(signal.doc_contract.fellBackBecause).toContain(path.join(dir, DOC_CONTRACT_RELATIVE_PATH));
+      expect(signal.doc_contract_hash).toBe(BUNDLED_HASH);
+    });
+  });
+
+  test('runDocHealthSignal reports a contract edit once: silent, then the line, then silent again', () => {
+    withFixtureDir((dir) => {
+      write(dir, 'documentation/audits/foo.md', FM({ type: 'audit', status: 'current' }));
+      const runs = [] as Array<string | null>;
+      runs.push(runDocHealthSignal(dir, NO_MERCURE).detail);
+      write(dir, DOC_CONTRACT_RELATIVE_PATH, CONSUMER_CONTRACT);
+      runs.push(runDocHealthSignal(dir, NO_MERCURE).detail);
+      runs.push(runDocHealthSignal(dir, NO_MERCURE).detail);
+      expect(runs.map(countChangeLines)).toEqual([0, 1, 0]);
+    });
+  });
+
+  test('an unparseable previous doc-health.json counts as no prior hash', () => {
+    withFixtureDir((dir) => {
+      write(dir, 'documentation/audits/foo.md', FM({ type: 'audit', status: 'current' }));
+      write(dir, '.blackhole/doc-health.json', '{ truncated');
+      expect(countChangeLines(runDocHealthSignal(dir, NO_MERCURE).detail)).toBe(0);
     });
   });
 });
