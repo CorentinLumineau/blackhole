@@ -13,19 +13,21 @@ const WAIVER_VERB =
 const NEGATION = /\b(never|cannot|can't|must not|do not|don't|no|not|unwaivable|without)\b/i;
 
 // Same-sentence rule: a sentence naming a dispatch refusal that tells the reader to get past it,
-// with no negation anywhere in it. The reported line is the one naming the refusal. Sentences end at ". ", "? ", "! " or a blank line.
+// with no negation anywhere in it. The reported line is the one naming the refusal, or the sentence's first line when the subject is split across a line break. Sentences end at ". ", "? ", "! " or a blank line.
 /** Returns every sentence in `text` that tells the reader to get past a dispatch refusal. */
 export function lintWaiverText(text: string): WaiverFinding[] {
   const findings: WaiverFinding[] = [];
   const lines = text.split('\n');
   let sentence = '';
   let subjectLine = 0;
+  let subjectFound = false;
   const flush = (): void => {
     if (sentence && REFUSAL_SUBJECT.test(sentence) && WAIVER_VERB.test(sentence) && !NEGATION.test(sentence)) {
       findings.push({ line: subjectLine, excerpt: sentence.trim().slice(0, 160) });
     }
     sentence = '';
     subjectLine = 0;
+    subjectFound = false;
   };
   lines.forEach((raw, index) => {
     if (raw.trim() === '') {
@@ -34,7 +36,11 @@ export function lintWaiverText(text: string): WaiverFinding[] {
     }
     const parts = raw.split(/(?<=[.?!])\s+/);
     parts.forEach((part, partIndex) => {
-      if (!subjectLine && REFUSAL_SUBJECT.test(part)) subjectLine = index + 1;
+      if (!subjectLine) subjectLine = index + 1;
+      if (!subjectFound && REFUSAL_SUBJECT.test(part)) {
+        subjectLine = index + 1;
+        subjectFound = true;
+      }
       sentence += `${sentence ? ' ' : ''}${part}`;
       if (partIndex < parts.length - 1 || /[.?!]$/.test(part)) flush();
     });
