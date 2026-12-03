@@ -48,7 +48,7 @@ single-account only (ADR-054 Consequences, migration order).
 
 | # | Assumption | Consequence if wrong |
 |---|-----------|----------------------|
-| A1 | `--floor` forces the gate on whatever `usage_budget.enabled` says: the mode is itself the gate, so a disabled budget must not make it ungated. The base `usage_budget` still supplies `max_workers`, `rates`, `coordination` and `windows`; `weekly.target_at_reset` is ignored under `--floor` | An owner who wants a disabled budget to skip the gate would get a gate anyway; that is the safe direction |
+| A1 | `--floor` forces the gate on whatever `usage_budget.enabled` says: the mode is itself the gate, so a disabled budget must not make it ungated. The base `usage_budget` still supplies `rates`, `coordination` and `windows` (the worker cap is `parallel_max`; `usage_budget.max_workers` was retired); `weekly.target_at_reset` is ignored under `--floor` | An owner who wants a disabled budget to skip the gate would get a gate anyway; that is the safe direction |
 | A2 | Under `--floor` both weekly lines (`no_new_starts_at`, `stop_campaign_at`) are set to the floor, on the already-resolved `UsageBudgetConfig`. Setting only `stop_campaign_at` would let the default 78% `no_new_starts_at` end the run below an 87.5% floor. `resolveUsageBudget` rejects equal lines without a target, so the override is built after resolution (`floorBudget`), never through the config | A future rule change to the resolver does not touch the floor path |
 | A3 | `SKIP` is a new verdict name, exit 0 like every verdict. It fires when: usage cannot be read, no current window exists, the reading has no weekly window (a five-hour-only reading, or `usage_budget.windows` leaving none), or the plan has no limits (`no plan limits`). At or over the floor the existing `STOP-CAMPAIGN` is returned (`wake_at` null) and the mode logs and exits | A weekly-only plan still works: the five-hour leg is simply absent |
 | A4 | A missing `catchup` block means the defaults. An invalid block is exit 2 for the CLIs and shows as `invalid` on the Pacing row, never a throw in the summary | Same contract as `usage_budget` |
@@ -99,7 +99,7 @@ Tests (new `scripts/lib/catchup.test.ts`; one case added to `scripts/lib/pace-lo
 | `resolveCatchup({})` | the defaults: 17.5, 75/80, `lane` null, 24, 18 |
 | partial block, then each wrong type, `no_spawn_at >= stop_workers_at`, bad lane, `claim_lease_hours` 0 | merged values, then a throw naming the key path |
 | `applyOverrides` with `stop_workers_at` 70 and `no_spawn_at` 75 | throws; a valid override leaves the input preset unchanged |
-| `floorBudget` | `enabled` true, both weekly lines equal the floor, `target_at_reset` null, 5h caps from the preset, `max_workers` and `rates` kept |
+| `floorBudget` | `enabled` true, both weekly lines equal the floor, `target_at_reset` null, 5h caps from the preset, `rates` kept (the worker cap is `parallel_max`) |
 | week 70%, floor 87.5, five-hour 40% | `GO`, workers sized by the 5h headroom |
 | week 87.5% and 90% with floor 87.5 | `STOP-CAMPAIGN`, `wake_at` null |
 | week 80%, floor 87.5, 5h 76% and 81% | `NO-SPAWN` and `STOP-WORKERS` (caps 75/80, not 85/90) |

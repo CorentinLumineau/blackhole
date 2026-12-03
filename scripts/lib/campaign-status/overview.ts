@@ -1,6 +1,7 @@
 import { checkpointSection, hasCheckpointSection } from './dashboard.ts';
 import { writeGovernanceActive } from '../merge-gate/review-artifact.ts';
 import { formatScopeLabel } from './scope-label.ts';
+import { parallelMaxOf } from './budget.ts';
 import type { BlockedClass, BoardItem, ConfigSummaryInput, StageCounts, StatusReport, Tone } from './types.ts';
 
 // The header of the status page: the headline, what blocks the run, the quick links and the config
@@ -91,7 +92,7 @@ const docsGovernance = (c: ConfigSummaryInput): string => {
 
 /** The rules the run works under, read from `config.json`; defaults are the ones `config-template.md` documents. */
 export function buildConfigRows(c: ConfigSummaryInput, pluginVersion: string | null): StatusReport['config_rows'] {
-  const incident = c.incident_mode?.enabled ? `, ${c.incident_mode.parallel_max_override ?? 1} while the incident lasts` : '';
+  const incident = c.incident_mode?.enabled === true ? ' (incident cap)' : '';
   const verification = [
     'LGTM, CI green and no conflict before a merge',
     c.display_targets?.length ? `visual evidence at ${c.display_targets.join(', ')} px` : null,
@@ -100,7 +101,7 @@ export function buildConfigRows(c: ConfigSummaryInput, pluginVersion: string | n
   return [
     { key: 'Merge mode', value: c.merge_mode ?? 'unset' },
     { key: 'Autonomy', value: c.autonomy?.mode ?? `gates below confidence ${c.autonomy?.confidence_threshold ?? 80}` },
-    { key: 'Concurrency', value: `${c.parallel_max ?? 4} workers${incident}` },
+    { key: 'Concurrency', value: `${parallelMaxOf(c)} workers${incident}` },
     { key: 'Verification', value: verification },
     { key: 'Issue filter', value: scopeFilter(c) },
     { key: 'Kaizen', value: c.kaizen?.enabled ? 'on' : 'off' },

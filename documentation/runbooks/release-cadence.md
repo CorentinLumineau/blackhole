@@ -4,7 +4,7 @@ summary: "Day-2 operations for the every-10-merged-PR release cadence: owner kil
 status: current
 review_trigger: "on release workflow, release-cadence, or release script change"
 created: 2026-11-18
-last_updated: 2026-12-02
+last_updated: 2026-12-03
 ---
 
 # Release cadence
@@ -86,8 +86,11 @@ only as `CLAUDE_CODE_OAUTH_TOKEN` in that step's environment. The script then:
 
 ## Algorithm
 
-On each run (when enabled): a completed Verify run on `main` (`workflow_run`, a green push run
-from this repository only), the 2-hourly cron backstop, or a forced dispatch:
+On each run (when enabled): the 2-hourly cron (`17 */2 * * 1-6`, Monday–Saturday **UTC**) or a
+forced dispatch. Interval only — never per merge (owner ruling 2026-12-03). GitHub Actions cron
+is UTC: Saturday 22:17 UTC is Sunday 00:17 in Europe/Paris under CEST. The cut script no-ops
+when the Europe/Paris weekday is Sunday unless `--force` (no Sunday work in Paris). The cut
+script still evaluates Verify freshness itself:
 
 1. Skip if `github.sha` is no longer `origin/main` (queued run went stale).
 2. Skip unless the newest completed, non-cancelled, non-skipped Verify run on `main` is green and an
@@ -101,20 +104,13 @@ from this repository only), the 2-hourly cron backstop, or a forced dispatch:
    which publishes the GitHub Release from the notes file. A tag pushed with `GITHUB_TOKEN`
    starts no `push: tags` run by itself, so this call is what publishes a cadence release.
 
-`N<10` is a no-op unless `workflow_dispatch` `force: true`, with one exception: the **early cut**.
-When `package.json` is strictly above the latest `v*` tag (an unreleased PR bumped it by hand;
-no gate requires one, a hook change cuts through the immediate class instead, ADR-030 amendment) and at least one PR is pending, the cut fires
-below the threshold and tags `v<package.json version>`, or the classified version when the
-pending batch classifies higher: never below the classified version. `[skip release]` on HEAD still blocks a below-threshold cut,
-force or early. A second run after the tag lands does not retag.
-
-The **immediate class** is also live: a pending first-parent commit that touches `templates/hooks/**`,
-is `fix(hooks)` or `*(security)`, or carries a `Release: immediate` trailer cuts on the next verified run
-without waiting for the threshold (at least one PR pending, a green Verify on the tip, `[skip release]`
-on HEAD still blocks). The cut classifies the version itself, so a hook PR needs no `package.json`
-bump. A `package.json` above the latest tag stays a manual early-cut path. Detection reuses
-`parseFirstParentLog` from `scripts/lib/release-policy.ts`; `bun run release-cadence --json` reports
-`immediatePending`.
+Only `count >= CADENCE_THRESHOLD` or `force` may cut. `N<10` is a no-op unless
+`workflow_dispatch` `force: true`. Early-cut (a `package.json` already above the latest tag) and
+immediate-class (`templates/hooks/**`, `fix(hooks)`, `*(security)`, `Release: immediate`) paths
+are retired. `[skip release]` on HEAD still blocks a below-threshold cut, including `force`.
+A second run after the tag lands does not retag. When a full batch does cut and `package.json`
+is already above the latest tag, the tag is the higher of that version and the classified
+version: never below the classified version.
 
 Catalog availability: there is no registry step. The versioned commit on `main` is what the
 Claude `marketplace.json` and Codex `codex-marketplace.json` catalogs resolve, and the tag only
@@ -145,7 +141,7 @@ gh workflow run release-cadence.yml --ref main -f force=true
 or locally: `bun run release-cadence --cut --force` (local cuts do not require the repo
 variable). Not for routine use.
 
-A `force=true` dispatch queued behind a running cut can be replaced by a merge-triggered (`workflow_run`) run, so re-dispatch it if it was superseded.
+A `force=true` dispatch queued behind a running cut can be replaced by a later cron run, so re-dispatch it if it was superseded.
 
 ## Failures
 
@@ -174,6 +170,4 @@ Follow-up issues must include `Pareto: gain=G effort=E priority=N` (Priority = G
 | `bun run release-cadence --prepare` | Write artifacts only (no tag/push) |
 | `bun run release-cadence --cut` | Full CI cut path |
 | `bun run release-cadence --cut --force` | Cut below the 10-PR threshold |
-| `bun run release-policy [--json] [--force] [--verified-sha <sha>]` | Offline ADR-063 decision from first-parent git history (`--verified-sha` is the newest green main run, asserted green by the caller and not checked by the CLI; without it only `--force` cuts): class (`immediate`, `batch`, `age`, `cooldown`, `force`, `none`), reason, pending count, next version. The immediate class it computes is also read by the live cut; the other classes are not |
-
-A `package.json` already above the latest tag cuts early at that version without `--force`.
+| `bun run release-policy [--json] [--force] [--verified-sha <sha>]` | Offline ADR-063 decision from first-parent git history (`--verified-sha` is the newest green main run, asserted green by the caller and not checked by the CLI; without it only `--force` cuts): class (`immediate`, `batch`, `age`, `cooldown`, `force`, `none`), reason, pending count, next version. The live cut does not read this policy: only the threshold or `force` may cut |
