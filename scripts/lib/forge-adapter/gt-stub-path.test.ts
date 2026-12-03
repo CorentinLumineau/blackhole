@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from '../fs.ts';
-import { writeBunCliStub } from '../test-fixtures.ts';
+import { IS_WINDOWS, writeBunCliStub } from '../test-fixtures.ts';
 import { resetGtIdentityCache } from './gt-cli.ts';
 import { createForgeAdapter } from './index.ts';
 
@@ -53,7 +53,8 @@ describe('Gitea backend with only a stub gt on PATH', () => {
 
   const install = (version: string) => {
     writeBunCliStub(dir, 'gt', stubScript(dir, version));
-    process.env.PATH = dir;
+    // Windows needs System32 beside the stub dir so the cmd.exe shim can start; still no tea.
+    process.env.PATH = IS_WINDOWS ? [dir, path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32')].join(path.delimiter) : dir;
     resetGtIdentityCache();
   };
   const log = (): string[] => (fs.existsSync(path.join(dir, 'calls.log')) ? fs.readFileSync(path.join(dir, 'calls.log'), 'utf-8').split('\n').filter(Boolean) : []);
