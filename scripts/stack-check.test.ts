@@ -32,6 +32,14 @@ describe('evaluateStackGate', () => {
     expect(r.message).toContain('feat-7');
   });
 
+  test('a parent below the top of a native stack: exit 1 with the native-stack reason, not the depth cap', () => {
+    const middle = spr(7, ['a.ts'], { nativeStack: { number: 3, position: 1, size: 2, bottom: 7 } });
+    const r = evaluateStackGate(9, snap(middle, spr(9, ['a.ts'])), conflict);
+    expect(r.exit).toBe(1);
+    expect(r.message).toContain('native stack');
+    expect(r.message).not.toContain('depth cap');
+  });
+
   test('stacked on the right tip of the chain: exit 0', () => {
     const r = evaluateStackGate(9, snap(spr(7, ['a.ts']), spr(8, ['a.ts'], { baseRefName: 'feat-7' }), spr(9, ['a.ts'], { baseRefName: 'feat-8' })), conflict);
     expect(r.exit).toBe(0);

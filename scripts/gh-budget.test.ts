@@ -1,0 +1,125 @@
+import { describe, expect, test } from 'bun:test';
+import { spawnSync } from 'child_process';
+import * as fs from 'fs';
+import * as path from 'path';
+import { withTempDir } from './lib/test-fixtures.ts';
+import { DEFAULT_GH_BUDGET, evaluateGhBudget, parseRateLimit, resolveGhBudgetThresholds } from './lib/gh-budget.ts';
+
+const script = path.resolve(import.meta.dir, 'gh-budget.ts');
+const RESET = 1800000000;
+const rateJson = (remaining: number, limit = 5000) => JSON.stringify({ resources: { core: { limit, remaining, reset: RESET } } });
+
+// A stub `gh` first on PATH: prints `stdout` and exits `code`; a marker file records each call.
+const stubGh = (dir: string, stdout: string, code = 0): string => {
+  const bin = path.join(dir, 'bin');
+  fs.mkdirSync(bin, { recursive: true });
+  fs.writeFileSync(path.join(bin, 'gh'), `#!/bin/sh\ntouch "${dir}/gh-called"\ncat <<'EOF_STUB'\n${stdout}\nEOF_STUB\nexit ${code}\n`, { mode: 0o755 });
+  return bin;
+};
+
+const run = (dir: string, bin: string, args: string[] = []) => {
+  const bunDir = path.dirname(process.execPath);
+  return spawnSync('bun', ['run', script, '--repo-root', dir, '--config', path.join(dir, 'config.json'), ...args], {
+    encoding: 'utf-8',
+    env: { PATH: `${bin}:${bunDir}:/usr/bin:/bin` },
+  });
+};
+
+const verdictFor = (remaining: number, config?: object) => {
+  let out: { verdict: string; reset: number | null; pct: number | null } | null = null;
+  withTempDir('gh-budget', (dir) => {
+    if (config) fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(config));
+    const r = run(dir, stubGh(dir, rateJson(remaining)));
+    expect(r.status).toBe(0);
+    out = JSON.parse(r.stdout);
+  });
+  return out!;
+};
+
+describe('evaluateGhBudget boundaries', () => {
+  test('ok at 100% and exactly 30%', () => {
+    expect(verdictFor(5000).verdict).toBe('ok');
+    expect(verdictFor(1500).verdict).toBe('ok');
+  });
+  test('back-off just below 30% and exactly 10%', () => {
+    expect(verdictFor(1499).verdict).toBe('back-off');
+    expect(verdictFor(500).verdict).toBe('back-off');
+  });
+  test('stop just below 10% and at 0 remaining', () => {
+    expect(verdictFor(499).verdict).toBe('stop');
+    expect(verdictFor(0).verdict).toBe('stop');
+  });
+  test('reset epoch and pct are echoed', () => {
+    const v = verdictFor(2500);
+    expect(v.reset).toBe(RESET);
+    expect(v.pct).toBe(50);
+  });
+  test('configured thresholds move the boundaries', () => {
+    expect(verdictFor(2500, { resource_policy: { gh_budget: { back_off_pct: 60, stop_pct: 55 } } }).verdict).toBe('stop');
+    expect(verdictFor(500, { resource_policy: { gh_budget: { back_off_pct: 5, stop_pct: 2 } } }).verdict).toBe('ok');
+  });
+});
+
+describe('unavailable is never ok', () => {
+  const unavailable = (stdout: string, code: number) => {
+    let r!: ReturnType<typeof run>;
+    withTempDir('gh-budget', (dir) => {
+      r = run(dir, stubGh(dir, stdout, code));
+    });
+    expect(r.status).toBe(0);
+    return JSON.parse(r.stdout);
+  };
+  test('gh non-zero exit', () => expect(unavailable(rateJson(5000), 1).verdict).toBe('unavailable'));
+  test('invalid JSON', () => expect(unavailable('not json', 0).verdict).toBe('unavailable'));
+  test('missing resources.core', () => expect(unavailable('{"resources":{}}', 0).verdict).toBe('unavailable'));
+  test('limit 0', () => expect(unavailable(rateJson(0, 0), 0).verdict).toBe('unavailable'));
+  test('lib returns unavailable with null reset for a null rate', () => {
+    const v = evaluateGhBudget(null, DEFAULT_GH_BUDGET);
+    expect(v.verdict).toBe('unavailable');
+    expect(v.reset).toBeNull();
+  });
+});
+
+describe('consumer scripts/gh-budget.sh', () => {
+  const withConsumer = (body: string) => {
+    let result!: { r: ReturnType<typeof run>; ghCalled: boolean };
+    withTempDir('gh-budget', (dir) => {
+      fs.mkdirSync(path.join(dir, 'scripts'));
+      fs.writeFileSync(path.join(dir, 'scripts', 'gh-budget.sh'), body);
+      const r = run(dir, stubGh(dir, rateJson(5000), 1));
+      result = { r, ghCalled: fs.existsSync(path.join(dir, 'gh-called')) };
+    });
+    return result;
+  };
+  test('wins over gh, which is never called', () => {
+    const { r, ghCalled } = withConsumer(`echo '{"verdict":"back-off","remaining":10,"limit":100,"reset":${RESET}}'\n`);
+    const v = JSON.parse(r.stdout);
+    expect(v.verdict).toBe('back-off');
+    expect(v.source).toBe('consumer');
+    expect(ghCalled).toBe(false);
+  });
+  test('garbage output is unavailable', () => {
+    const { r } = withConsumer('echo garbage\n');
+    expect(JSON.parse(r.stdout).verdict).toBe('unavailable');
+  });
+});
+
+describe('thresholds and parsing', () => {
+  test('wrong-typed threshold exits 2', () => {
+    withTempDir('gh-budget', (dir) => {
+      fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ resource_policy: { gh_budget: { stop_pct: 'x' } } }));
+      const r = run(dir, stubGh(dir, rateJson(5000)));
+      expect(r.status).toBe(2);
+      expect(r.stderr).toContain('resource_policy.gh_budget.stop_pct');
+    });
+  });
+  test('stop_pct not below back_off_pct throws', () => {
+    expect(() => resolveGhBudgetThresholds({ resource_policy: { gh_budget: { stop_pct: 40 } } })).toThrow(/less than/);
+  });
+  test('absent block gives the defaults', () => {
+    expect(resolveGhBudgetThresholds({})).toEqual({ backOffPct: 30, stopPct: 10 });
+  });
+  test('parseRateLimit reads resources.core', () => {
+    expect(parseRateLimit(rateJson(7))).toEqual({ limit: 5000, remaining: 7, reset: RESET });
+  });
+});

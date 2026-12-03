@@ -141,7 +141,10 @@ const toDecision = (result: PickParentResult): RecheckDecision => {
     case 'stack':
       return { action: 'restack', parent: result.parent, parentBranch: result.parentBranch, alsoOverlaps: result.alsoOverlaps };
     case 'defer':
-      return { action: 'defer', reason: `stack depth cap reached under #${result.parent}` };
+      return {
+        action: 'defer',
+        reason: result.reason === 'native-stack' ? `native stack parent #${result.parent} is not a supported stack member` : `stack depth cap reached under #${result.parent}`,
+      };
     case 'unstackable':
       return { action: 'hold', reason: `unstackable-parent:${result.reason}:#${result.parent}` };
     case 'unknown':

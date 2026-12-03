@@ -50,7 +50,7 @@ Project threads), replace the detached poll of `phase-loop.md` § Merge protocol
    - exit `1` (red): apply step 2's rules (rerun a cancelled run once, then `ci-diagnosis.md`).
    - exit `3` (pending): end the turn again.
 
-The poll contract in `merge-gate.md` (60 s interval, 20 min cap) applies only to `ci_wait: poll`.
+The poll contract in `merge-gate.md` (120 s interval, 20 min cap) applies only to `ci_wait: poll`.
 The cap's purpose, never waiting on CI forever, is kept by a safety-net check-in (see below).
 
 ## Scheduling: routines

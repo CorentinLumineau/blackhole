@@ -80,6 +80,10 @@
     consumers, omit the section entirely — no `## Dependency Blast-Radius` heading, no
     placeholder — same conditional-omission discipline as Threat Model and Performance Budget
     above.
+*   **Epic milestones (conditional)**: when the issue is an epic with children and the effective
+    `pr_sizing.mode` is `milestone`, run `scripts/epic-milestones.ts` (`epic-orchestration.md` § 7),
+    write one plan per milestone and return each child's `milestone_plan_id`. Otherwise plan per
+    issue, unchanged.
 *   **Execution Strategy & Stop Conditions**: Scoped risk-mitigation rules (e.g. "if schema generated migration lacks column X, abort").
 *   **Sprint Contract**: Restates, in one place, the per-task acceptance criteria already
     attached to each `## Task Breakdown` item (`— **AC**: <condition>`, see Plan Output File
