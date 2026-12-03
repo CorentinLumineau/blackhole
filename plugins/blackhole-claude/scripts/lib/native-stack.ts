@@ -2,6 +2,7 @@ import path from 'node:path';
 import { readJsonFile } from './fs.ts';
 import { runGhApi, type GhSpawnResult } from './forge-adapter/cli.ts';
 import { isUnavailable } from './forge-adapter/dependencies.ts';
+import type { OpenPrSnapshot } from './open-pr-snapshot.ts';
 
 // Single seam for GitHub native stacked PRs (ADR-078, issue #1626).
 // Slice 1 owns read-only per-repo feature detection; fail-closed to manual stacking whenever
@@ -204,6 +205,27 @@ export function decideNativeStack(i: NativeStackInput): NativeStackDecision {
   return { action: 'extend', stack: stack.number, reason: `parent #${parent.pr} is the top of native stack #${stack.number}` };
 }
 
+/**
+ * The parent PR as `decideNativeStack` reads it, from a readable snapshot; null when it is not open.
+ * A native-stack ref the snapshot marks unsupported, or whose bottom PR is not open, reports
+ * position 0 and size 0, so `extend` is refused for it.
+ */
+export const parentFromSnapshot = (snapshot: OpenPrSnapshot & { status: 'ok' }, repo: string, parentPr: number): NativeStackParent | null => {
+  const parent = snapshot.prs.find((p) => p.number === parentPr);
+  if (!parent) return null;
+  const ref = parent.nativeStack;
+  const bottom = ref ? snapshot.prs.find((p) => p.number === ref.bottom) : undefined;
+  const usable = ref && !ref.unsupported && bottom;
+  return {
+    pr: parent.number,
+    headRepo: parent.isFork ? null : repo,
+    baseRef: parent.baseRefName,
+    headRef: parent.headRefName,
+    nativeStack: ref ? { number: ref.number, position: usable ? ref.position : 0, size: usable ? ref.size : 0, base: bottom?.baseRefName ?? '' } : null,
+    openChildren: snapshot.prs.filter((p) => p.baseRefName === parent.headRefName).map((p) => p.number),
+  };
+};
+
 export type StackCall = (
   method: 'POST',
   endpoint: string,
@@ -225,7 +247,7 @@ const isStackRetryable = (result: Pick<GhSpawnResult, 'stderr' | 'error'>): bool
 export function applyNativeStack(decision: NativeStackDecision, opts: ApplyNativeStackOptions): ApplyResult {
   if (decision.action === 'manual') return { action: 'manual', reason: decision.reason, attempts: 0 };
   if (!isValidRepoSlug(opts.repo)) return { action: 'manual', reason: 'invalid repository slug', attempts: 0 };
-  const call: StackCall = opts.call ?? ((method, endpoint, body) => runGhApi(method, endpoint, body));
+  const call: StackCall = opts.call ?? ((method, endpoint, body) => runGhApi(method, endpoint, body, { timeoutMs: DEFAULT_PROBE_TIMEOUT_MS }));
   const [endpoint, body] =
     decision.action === 'create'
       ? [`repos/${opts.repo}/stacks`, { pull_requests: [opts.parentPr, opts.childPr] }]

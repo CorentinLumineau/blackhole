@@ -7,38 +7,45 @@ import path from 'node:path';
 const script = path.join(import.meta.dir, 'stack-native.ts');
 
 // A `gh` that records every invocation and fails, so a REST call from the CLI shows up as a log line.
-const runCli = (stackApi: string, extra: string[] = []) => {
+// The stack API status comes from the run-context.json under the repo root, as in production.
+const runCli = (stackApi: string | null, args?: string[]) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stack-native-'));
   const log = path.join(dir, 'gh.log');
   fs.writeFileSync(path.join(dir, 'gh'), `#!/bin/sh\necho "$@" >> "${log}"\necho 'gh: boom (HTTP 500)' >&2\nexit 1\n`, { mode: 0o755 });
-  const r = spawnSync(
-    'bun',
-    ['run', script, '--repo-slug', 'owner/repo', '--child-pr', '11', '--parent-pr', '10', '--target-branch', 'main', '--stack-api', stackApi, ...extra],
-    { encoding: 'utf-8', env: { ...process.env, PATH: `${dir}:${process.env.PATH}` } },
-  );
+  const root = path.join(dir, 'repo');
+  fs.mkdirSync(path.join(root, '.blackhole'), { recursive: true });
+  if (stackApi !== null) fs.writeFileSync(path.join(root, '.blackhole', 'run-context.json'), JSON.stringify({ stack_api: { status: stackApi } }));
+  const argv = args ?? ['--repo-slug', 'owner/repo', '--child-pr', '11', '--parent-pr', '10', '--target-branch', 'main', '--repo-root', root];
+  const r = spawnSync('bun', ['run', script, ...argv], { encoding: 'utf-8', env: { ...process.env, PATH: `${dir}:${process.env.PATH}` } });
   const calls = fs.existsSync(log) ? fs.readFileSync(log, 'utf-8') : '';
   return { r, calls };
 };
 
 describe('stack-native CLI', () => {
-  test.each(['unknown', 'unavailable'])('--stack-api %s prints manual, exits 0 and makes no REST call', (status) => {
+  test.each(['unknown', 'unavailable', null])('recorded stack API %s prints manual, exits 0 and makes no REST call', (status) => {
     const { r, calls } = runCli(status);
     expect(r.status).toBe(0);
     const out = JSON.parse(r.stdout);
     expect(out.action).toBe('manual');
     expect(out.attempts).toBe(0);
-    expect(out.reason).toContain(status);
+    expect(out.reason).toContain(status ?? 'unknown');
     expect(calls).toBe('');
   });
 
-  test('--stack-api available with an unreadable forge is still manual and exit 0', () => {
-    const { r } = runCli('available');
+  test('a recorded available API with an unreadable forge is still manual, exit 0, and gh was attempted', () => {
+    const { r, calls } = runCli('available');
     expect(r.status).toBe(0);
     expect(JSON.parse(r.stdout).action).toBe('manual');
+    expect(calls).toContain('api');
   });
 
-  test('a missing required flag exits non-zero', () => {
-    const r = spawnSync('bun', ['run', script, '--repo-slug', 'owner/repo'], { encoding: 'utf-8' });
-    expect(r.status).not.toBe(0);
+  test.each([
+    ['a missing required flag', ['--repo-slug', 'owner/repo']],
+    ['a non-integer --child-pr', ['--repo-slug', 'owner/repo', '--child-pr', 'x', '--parent-pr', '10', '--target-branch', 'main']],
+    ['an unknown flag', ['--repo-slug', 'owner/repo', '--child-pr', '11', '--parent-pr', '10', '--target-branch', 'main', '--stack-api', 'available']],
+  ])('%s exits 2 with usage text', (_name, args) => {
+    const { r } = runCli('available', args);
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain('Usage:');
   });
 });

@@ -4,7 +4,7 @@ summary: "GitHub native stacked PRs are used only where a per-repo REST probe fi
 status: accepted
 review_trigger: "on the slice-2 live write probe result, on any proposal to create native stacks or merge through merge-async, or on GitHub documenting plan or private-repo availability"
 created: 2026-12-01
-last_updated: 2026-12-01
+last_updated: 2026-12-03
 related:
   - documentation/decisions/ADR-051-stacking-only-overlap-strategy.md
   - documentation/decisions/ADR-048-github-rest-forge-channel.md
@@ -17,7 +17,7 @@ related:
 
 Accepted — 2026-12-01 (owner concept approval for issue #1626, PD-22; slice 1 only: detection, visibility, guards).
 
-Delivery: the probe and the `stack_api` run-context fact (Decision 1) ship first; the snapshot visibility (Decision 2) and the three guards (Decision 3) are specified here and ship in the follow-up slice tracked by #1802. Until then no code retargets, merges or parents differently for a native member.
+Delivery: the probe and the `stack_api` run-context fact (Decision 1) ship first; the snapshot visibility (Decision 2) and the three guards (Decision 3) are specified here and ship in the follow-up slice tracked by #1802. Slice 3 (#1743) adds creating or extending a native stack for a stacked child (`scripts/stack-native.ts`), gated off in the playbook until the merge-async path (#1773) exists, since a native stack's bottom PR cannot be merged by the plain merge endpoint. Until then no code retargets, merges or parents differently for a native member.
 
 ## Context
 

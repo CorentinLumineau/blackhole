@@ -7,6 +7,7 @@ import {
   classifyStackApiResponse,
   decideNativeStack,
   guardNativeMember,
+  parentFromSnapshot,
   readRecordedStackApi,
   probeStackApi,
   useNativeStack,
@@ -14,6 +15,7 @@ import {
   type StackApiProbeFn,
   type StackCall,
 } from './native-stack.ts';
+import type { OpenPrSnapshot, SnapshotPr } from './open-pr-snapshot.ts';
 
 describe('classifyStackApiResponse', () => {
   test('maps HTTP 200 (status 0) to available', () => {
@@ -472,5 +474,52 @@ describe('applyNativeStack', () => {
     const result = applyNativeStack(create, { repo: '../x', parentPr: 10, childPr: 11, call: () => (n++, { status: 0, stdout: '', stderr: '' }) });
     expect(n).toBe(0);
     expect(result.action).toBe('manual');
+  });
+});
+
+describe('parentFromSnapshot', () => {
+  const pr = (number: number, headRefName: string, baseRefName: string, extra: Partial<SnapshotPr> = {}): SnapshotPr => ({
+    number, headRefName, headSha: 'sha', baseRefName, isFork: false, draft: false, createdAt: null, files: [], ...extra,
+  });
+  const snap = (prs: SnapshotPr[]): OpenPrSnapshot & { status: 'ok' } => ({ status: 'ok', prs, filesSource: 'rest' });
+
+  test('linear: a parent with one child and no native stack', () => {
+    const s = snap([pr(10, 'a', 'main'), pr(11, 'b', 'a')]);
+    expect(parentFromSnapshot(s, 'o/r', 10)).toEqual({ pr: 10, headRepo: 'o/r', baseRef: 'main', headRef: 'a', nativeStack: null, openChildren: [11] });
+  });
+
+  test('extend: the parent is the top of a two-member native stack', () => {
+    const s = snap([
+      pr(9, 'z', 'main', { nativeStack: { number: 5, position: 1, size: 2, bottom: 9 } }),
+      pr(10, 'a', 'z', { nativeStack: { number: 5, position: 2, size: 2, bottom: 9 } }),
+    ]);
+    expect(parentFromSnapshot(s, 'o/r', 10)?.nativeStack).toEqual({ number: 5, position: 2, size: 2, base: 'main' });
+  });
+
+  test('unsupported ref reports position 0 and size 0 so extend refuses', () => {
+    const s = snap([pr(10, 'a', 'main', { nativeStack: { number: 5, position: 0, size: 0, unsupported: true } })]);
+    const parent = parentFromSnapshot(s, 'o/r', 10);
+    expect(parent?.nativeStack).toEqual({ number: 5, position: 0, size: 0, base: '' });
+    expect(decideNativeStack({ stackApi: { status: 'available', reason: null }, repo: 'o/r', targetBranch: 'main', child: { pr: 11, headRepo: 'o/r' }, parent: parent && { ...parent, openChildren: [11] } }).action).toBe('manual');
+  });
+
+  test('mid-stack: position below size is carried through', () => {
+    const s = snap([
+      pr(9, 'z', 'main', { nativeStack: { number: 5, position: 1, size: 2, bottom: 9 } }),
+      pr(10, 'a', 'z', { nativeStack: { number: 5, position: 1, size: 2, bottom: 9 } }),
+    ]);
+    const n = parentFromSnapshot(s, 'o/r', 10)?.nativeStack;
+    expect(n?.position).toBeLessThan(n?.size ?? 0);
+  });
+
+  test('fan-out: every open PR based on the parent head is listed', () => {
+    const s = snap([pr(10, 'a', 'main'), pr(11, 'b', 'a'), pr(12, 'c', 'a')]);
+    expect(parentFromSnapshot(s, 'o/r', 10)?.openChildren).toEqual([11, 12]);
+  });
+
+  test('a fork parent has no head repo and an absent parent is null', () => {
+    const s = snap([pr(10, 'a', 'main', { isFork: true })]);
+    expect(parentFromSnapshot(s, 'o/r', 10)?.headRepo).toBeNull();
+    expect(parentFromSnapshot(s, 'o/r', 99)).toBeNull();
   });
 });
