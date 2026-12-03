@@ -121,7 +121,7 @@ The lifecycle `status` of a doc under `documentation/` is one of `current`, `dep
 `archived` (SSOT: `LIFECYCLE_STATUSES` in `scripts/lib/doc-status-vocabulary.ts`). Two scoped
 exemptions: ADR files keep their own enum (§ ADR Status Enum) and `status: template` marks an
 unfilled companion-file template. An optional `outcome:` frontmatter key holds one token for how
-a doc ended, such as `implemented`; INDEX rows and `V-DOCHEALTH-04` ignore it.
+a doc ended: `implemented` or `not-planned`; INDEX rows and `V-DOCHEALTH-04` ignore it.
 
 Aliases are collapsed to the enum at creation (`STATUS_ALIASES` in the same module): `draft`
 becomes `current`; `final`, `actioned`, `done` and `decided` become `current` plus
@@ -133,7 +133,7 @@ advisory.
 | alias collapse | carry step, on every verbatim `new_file` it promotes (outside `documentation/decisions/ADR-*`) |
 | `current` to `deprecated` | the implementing diff, per the supersede-on-overwrite rule above |
 | plan closure (`current` to `archived`, `outcome: implemented`, file left in place) | carry step, in the PR that closes the plan's issue |
-| plan closure for plans carried earlier | a lifecycle sweep, tracked in its own issue |
+| stale `current` plan to `archived` plus `outcome` (forge-confirmed) | `doc-lifecycle-sweep.ts --apply` |
 | `deprecated` to `archived` | curate (see Archival terminus above) |
 
 ## ADR Status Enum
@@ -209,6 +209,8 @@ A sixth field, `lifecycle_debt`, counts docs the offline report-mode sweep
 or `draft` whose issue is `merged`/`closed` in `queue.json`, or an `archived` plan whose issue is
 still open. It counts unique doc paths (a doc in several buckets counts once), and non-enum
 statuses count even without a `queue.json`. Advisory and visibility only; it is additive and never changes `doc_debt` or `detail`.
+
+`--apply` archives `stale_current` docs the forge confirms closed.
 
 ### Always-On Channel (issue #499)
 
