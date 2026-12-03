@@ -54,13 +54,13 @@ describe('GO worker count', () => {
   test('clamps to 1 when the formula is below 1', () => {
     expect(decide(usage(84, 10)).workers).toBe(1);
   });
-  test('clamps to max_workers when the formula is above it', () => {
-    expect(workersAllowed(usage(0, 0, 5 * HOUR), NOW, { ...budget, max_workers: 1 }, 3).workers).toBe(1);
-    expect(workersAllowed(usage(0, 0, 900), NOW, budget, 9).workers).toBe(4);
+  test('clamps to parallelMax when the formula is above it', () => {
+    expect(workersAllowed(usage(0, 0, 5 * HOUR), NOW, budget, 1).workers).toBe(1);
+    expect(workersAllowed(usage(0, 0, 900), NOW, budget, 4).workers).toBe(4);
   });
   for (const secondsLeft of [1, 899]) {
     test(`hours_to_reset is floored at 15 minutes (${secondsLeft}s left)`, () => {
-      const r = workersAllowed(usage(10, 10, secondsLeft), NOW, budget, 9);
+      const r = workersAllowed(usage(10, 10, secondsLeft), NOW, budget, 4);
       expect(r.hours_to_reset).toBe(0.25);
       expect(r.workers).toBe(4);
     });
@@ -109,10 +109,9 @@ describe('resolveUsageBudget', () => {
     expect(DEFAULT_USAGE_BUDGET.enabled).toBe(false);
   });
   test('overrides merge per key', () => {
-    const r = resolveUsageBudget({ usage_budget: { enabled: true, five_hour: { no_spawn_at: 70 }, max_workers: 2 } });
+    const r = resolveUsageBudget({ usage_budget: { enabled: true, five_hour: { no_spawn_at: 70 } } });
     expect(r.enabled).toBe(true);
     expect(r.five_hour).toEqual({ no_spawn_at: 70, stop_workers_at: 90 });
-    expect(r.max_workers).toBe(2);
   });
   const invalid: [string, Record<string, unknown>, string][] = [
     ['usage_budget not an object', { usage_budget: 3 }, 'usage_budget must be an object'],
@@ -125,8 +124,6 @@ describe('resolveUsageBudget', () => {
     ['stop_campaign_at above 100', { usage_budget: { weekly: { stop_campaign_at: 120 } } }, 'usage_budget.weekly.stop_campaign_at'],
     ['orchestrator rate zero', { usage_budget: { rates: { orchestrator_pct_per_hour: 0 } } }, 'usage_budget.rates.orchestrator_pct_per_hour'],
     ['worker rate negative', { usage_budget: { rates: { worker_pct_per_hour: -1 } } }, 'usage_budget.rates.worker_pct_per_hour'],
-    ['max_workers zero', { usage_budget: { max_workers: 0 } }, 'usage_budget.max_workers'],
-    ['max_workers fractional', { usage_budget: { max_workers: 2.5 } }, 'usage_budget.max_workers'],
     ['unknown role', { usage_budget: { coordination: { role: 'boss' } } }, 'usage_budget.coordination.role'],
     ['peer without manager_session', { usage_budget: { coordination: { role: 'peer' } } }, 'usage_budget.coordination.manager_session'],
     ['peer with empty manager_session', { usage_budget: { coordination: { role: 'peer', manager_session: '' } } }, 'usage_budget.coordination.manager_session'],
@@ -178,7 +175,6 @@ describe('config registration of the usage_budget block (V-CONFIG-02)', () => {
       five_hour: { no_spawn_at: 85, stop_workers_at: 90 },
       weekly: { no_new_starts_at: 78, stop_campaign_at: 80 },
       rates: { orchestrator_pct_per_hour: 6, worker_pct_per_hour: 7 },
-      max_workers: 4,
       coordination: { role: 'solo', manager_session: null, peer_floor: 1 },
     },
   };
@@ -186,7 +182,7 @@ describe('config registration of the usage_budget block (V-CONFIG-02)', () => {
   const template = fs.readFileSync(path.join(root, 'src', 'references', 'config-template.md'), 'utf-8');
 
   test('every leaf is registered in config-template.md', () => {
-    expect(keys.length).toBe(11);
+    expect(keys.length).toBe(10);
     expect(findUnregisteredConfigKeys(keys, parseConfigTemplateKeys(template))).toEqual([]);
   });
   test('removing any one row makes a leaf unregistered', () => {
@@ -201,12 +197,31 @@ describe('config registration of the usage_budget block (V-CONFIG-02)', () => {
 });
 
 describe('GO worker count is clamped to parallelMax', () => {
-  test('min of max_workers and parallelMax', () => {
-    // formula gives 4 (max_workers) on a 15-minute window; parallelMax 2 caps it
+  test('clamps to parallelMax', () => {
+    // formula would exceed the cap on a 15-minute window; parallelMax 2 caps it
     expect(workersAllowed(usage(0, 0, 900), NOW, budget, 2).workers).toBe(2);
-    expect(workersAllowed(usage(0, 0, 900), NOW, budget, 9).workers).toBe(4);
+    expect(workersAllowed(usage(0, 0, 900), NOW, budget, 4).workers).toBe(4);
   });
 });
+
+
+describe('a leftover usage_budget.max_workers is ignored', () => {
+  test('does not cap or raise the worker count: parallelMax is the only ceiling', () => {
+    const leftoverLow = { ...budget, max_workers: 1 } as typeof budget & { max_workers: number };
+    const leftoverHigh = { ...budget, max_workers: 8 } as typeof budget & { max_workers: number };
+    expect(workersAllowed(usage(0, 0, 900), NOW, leftoverLow, 4).workers).toBe(4);
+    expect(workersAllowed(usage(0, 0, 900), NOW, leftoverHigh, 2).workers).toBe(2);
+  });
+
+  test('resolveUsageBudget does not read max_workers from config.json', () => {
+    const resolved = resolveUsageBudget({ usage_budget: { enabled: true, max_workers: 1 }, parallel_max: 4 });
+    expect('max_workers' in resolved).toBe(false);
+    expect(workersAllowed(usage(0, 0, 900), NOW, resolved, 4).workers).toBe(4);
+    const raised = resolveUsageBudget({ usage_budget: { enabled: true, max_workers: 8 }, parallel_max: 2 });
+    expect(workersAllowed(usage(0, 0, 900), NOW, raised, 2).workers).toBe(2);
+  });
+});
+
 
 describe('weekly pacing to target_at_reset', () => {
   const target = (t: number, extra: Record<string, unknown> = {}): UsageBudgetConfig =>
@@ -227,8 +242,8 @@ describe('weekly pacing to target_at_reset', () => {
     ['owner case: seven_day only, 21% at 110h, target 100, shipped defaults -> GO', weekOnly(21, 110), target(100), 'GO', 4],
     // 0.05% left over the 15-minute floor = 0.2 %/h < one worker's 0.25 -> wait for the reset
     ['near the target at 1h -> PACE-WAIT', weekOnly(99.95, 1), target(100), 'PACE-WAIT', 0],
-    // under pace: (50/10 - 0.1)/0.2 = 24.5 -> clamped to max_workers 4
-    ['under pace clamps to max_workers', weekOnly(50, 10), target(100, light), 'GO', 4],
+    // under pace: (50/10 - 0.1)/0.2 = 24.5 -> clamped to parallelMax 4
+    ['under pace clamps to parallelMax', weekOnly(50, 10), target(100, light), 'GO', 4],
     // over pace with default rates: 10/100 = 0.1 %/h, all of it the orchestrator's -> nothing fits
     ['over pace with default rates -> PACE-WAIT', weekOnly(90, 100), target(100), 'PACE-WAIT', 0],
     // 5h leg gives 2 (see GO worker count), weekly leg gives 3 -> min 2
@@ -241,7 +256,7 @@ describe('weekly pacing to target_at_reset', () => {
   ];
   for (const [name, u, b, verdict, workers] of rows) {
     test(name, () => {
-      const r = workersAllowed(u, NOW, b, 9);
+      const r = workersAllowed(u, NOW, b, 4);
       expect(r.verdict).toBe(verdict as never);
       expect(r.workers).toBe(workers);
     });

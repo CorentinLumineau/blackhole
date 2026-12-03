@@ -13,7 +13,7 @@ const FIELDS = [
   '|-------|----------|-------------|',
   '| `repo` | yes | owner/name |',
   '| `parallel_max` | no | workers |',
-  '| `sleep_mode.enabled` | no | park owner questions |',
+  '| `decisions.mode` | no | park or ask |',
   '| `scratchpad_dir` | no | worktree parent |',
   '',
   'Prose after the table.',
@@ -26,7 +26,7 @@ const COVERAGE = [
   '|-------|-------------|-----|--------|----------------|',
   '| `repo` | `links` | — | forge pages | Scope |',
   '| `parallel_max` | `config` | Concurrency | | Budget |',
-  '| `sleep_mode` | `run` | Decisions | | Decisions |',
+  '| `decisions` | `run` | Decisions | | Decisions |',
   '| `scratchpad_dir` | none | — | where worktrees live; not run state | Other config |',
   '',
   '## Next section',
@@ -47,14 +47,14 @@ describe('V-CONFIG-03 status page coverage', () => {
     expect(parseCoverageTable(doc())).toEqual([
       { block: 'repo', dataset: 'links', rows: [], reason: 'forge pages', launch: ['Scope'] },
       { block: 'parallel_max', dataset: 'config', rows: ['Concurrency'], reason: '', launch: ['Budget'] },
-      { block: 'sleep_mode', dataset: 'run', rows: ['Decisions'], reason: '', launch: ['Decisions'] },
+      { block: 'decisions', dataset: 'run', rows: ['Decisions'], reason: '', launch: ['Decisions'] },
       { block: 'scratchpad_dir', dataset: 'none', rows: [], reason: 'where worktrees live; not run state', launch: ['Other config'] },
     ]);
   });
 
   test('removing a panel mapping fails: the block declares nothing', () => {
-    expect(findStatusCoverageGaps(doc(without('sleep_mode')), TEMPLATE)).toEqual([
-      `sleep_mode: registered in config-template.md but declares no status dataset or none (${COVERAGE_HEADING})`,
+    expect(findStatusCoverageGaps(doc(without('decisions')), TEMPLATE)).toEqual([
+      `decisions: registered in config-template.md but declares no status dataset or none (${COVERAGE_HEADING})`,
     ]);
   });
 
@@ -64,7 +64,7 @@ describe('V-CONFIG-03 status page coverage', () => {
 
   test('removing the panel from the template fails the block that names its dataset', () => {
     expect(findStatusCoverageGaps(doc(), TEMPLATE.replace('<dl data-source="run"></dl>', ''))).toEqual([
-      'sleep_mode: dataset "run" is drawn by no panel of templates/status-dashboard/index.html',
+      'decisions: dataset "run" is drawn by no panel of templates/status-dashboard/index.html',
     ]);
   });
 
@@ -104,8 +104,8 @@ describe('V-CONFIG-03 status page coverage', () => {
   });
 
   test('a registered sub-block may add its own row; an unregistered one fails', () => {
-    const sub = [...COVERAGE.slice(0, -2), '| `sleep_mode.enabled` | `run` | Decisions | |', '| `sleep_mode.ghost` | `run` | — | |', '', '## Next section'];
-    expect(findStatusCoverageGaps(doc(sub), TEMPLATE)).toEqual([`sleep_mode.ghost: listed in ${COVERAGE_HEADING} but registered in no field row`]);
+    const sub = [...COVERAGE.slice(0, -2), '| `decisions.mode` | `run` | Decisions | |', '| `decisions.ghost` | `run` | — | |', '', '## Next section'];
+    expect(findStatusCoverageGaps(doc(sub), TEMPLATE)).toEqual([`decisions.ghost: listed in ${COVERAGE_HEADING} but registered in no field row`]);
   });
 
   describe('launch summary leg', () => {
@@ -113,7 +113,7 @@ describe('V-CONFIG-03 status page coverage', () => {
       expect(findStatusCoverageGaps(doc(replaced('parallel_max', '| `parallel_max` | `config` | Concurrency | | |')), TEMPLATE)).toEqual([
         `parallel_max: declares no launch summary row or Other config (${COVERAGE_HEADING})`,
       ]);
-      const sub = [...COVERAGE.slice(0, -2), '| `sleep_mode.enabled` | `run` | Decisions | | — |', '', '## Next section'];
+      const sub = [...COVERAGE.slice(0, -2), '| `decisions.mode` | `run` | Decisions | | — |', '', '## Next section'];
       expect(findStatusCoverageGaps(doc(sub), TEMPLATE)).toEqual([]);
     });
 
@@ -137,9 +137,9 @@ describe('V-CONFIG-03 status page coverage', () => {
     });
 
     test('Other config on a claimed block fails, and so does a claim the cell leaves out', () => {
-      expect(findStatusCoverageGaps(doc(replaced('sleep_mode', '| `sleep_mode` | `run` | Decisions | | Other config |')), TEMPLATE)).toEqual([
-        'sleep_mode: Other config, but the Decisions row shows it (LAUNCH_ROW_CLAIMS)',
-        'sleep_mode: claimed by the Decisions row (LAUNCH_ROW_CLAIMS) but its Launch summary cell does not name it',
+      expect(findStatusCoverageGaps(doc(replaced('decisions', '| `decisions` | `run` | Decisions | | Other config |')), TEMPLATE)).toEqual([
+        'decisions: Other config, but the Decisions row shows it (LAUNCH_ROW_CLAIMS)',
+        'decisions: claimed by the Decisions row (LAUNCH_ROW_CLAIMS) but its Launch summary cell does not name it',
       ]);
     });
 
