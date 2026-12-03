@@ -6,7 +6,7 @@ import { buildStatusData, DATASET_META, STATUS_DATASET_IDS, type StatusDatasetId
 import { isStateStale, STALE_AFTER_HOURS } from './staleness.ts';
 
 /** The marker in the template must equal this value; bump both together when the template changes. */
-const TEMPLATE_VERSION = 12;
+const TEMPLATE_VERSION = 13;
 
 const TEMPLATE = fs.readFileSync(path.join(import.meta.dir, '../../../templates/status-dashboard/index.html'), 'utf8');
 
@@ -14,10 +14,11 @@ const TEMPLATE = fs.readFileSync(path.join(import.meta.dir, '../../../templates/
 function loadStalenessFns(): {
   bhState: (overview: Record<string, unknown> | null, nowMs: number) => { kind: string; stale: boolean; ageMs: number | null };
   bhAgo: (ageMs: number) => string;
+  bhFreshness: (overview: Record<string, unknown> | null, nowMs: number) => { changed: string; refreshed: string };
 } {
   const m = TEMPLATE.match(/\/\* bh-stale:start \*\/([\s\S]*?)\/\* bh-stale:end \*\//);
   if (!m) throw new Error('template has no bh-stale markers');
-  return new Function(`${m[1]}; return { bhState, bhAgo };`)();
+  return new Function(`${m[1]}; return { bhState, bhAgo, bhFreshness };`)();
 }
 
 /** The loaders are the template's own text between two markers; the test runs that text against a stub `dash`. */
@@ -258,6 +259,43 @@ describe('status dashboard template — client-side staleness', () => {
     expect(bhAgo(3 * HOUR)).toBe('3 h ago');
     expect(bhAgo(72 * HOUR)).toBe('3 d ago');
     expect(bhAgo(-5000)).toBe('0 min ago');
+  });
+});
+
+describe('status dashboard template — header freshness line', () => {
+  const { bhFreshness } = loadStalenessFns();
+  const now = Date.parse('2026-11-11T10:30:00.000Z');
+  const minutesBefore = (n: number) => new Date(now - n * 60_000).toISOString();
+  const overview = (over: Record<string, unknown>) => ({
+    state_kind: 'running',
+    stale_after_hours: STALE_AFTER_HOURS,
+    last_activity_at: minutesBefore(4),
+    generated_at: minutesBefore(1),
+    ...over,
+  });
+
+  test('state age and refresh age come from different fields', () => {
+    expect(bhFreshness(overview({}), now)).toEqual({ changed: '4 min ago', refreshed: '1 min ago' });
+    expect(bhFreshness(overview({ last_activity_at: minutesBefore(30) }), now)).toEqual({
+      changed: '30 min ago',
+      refreshed: '1 min ago',
+    });
+  });
+
+  test('no overview gives a dash for both ages', () => {
+    expect(bhFreshness(null, now)).toEqual({ changed: '—', refreshed: '—' });
+  });
+
+  test('an unparseable generated_at blanks only the refresh age', () => {
+    expect(bhFreshness(overview({ generated_at: 'not a date' }), now)).toEqual({ changed: '4 min ago', refreshed: '—' });
+  });
+
+  test('the header names both ages and no longer says "updated"', () => {
+    const meta = TEMPLATE.match(/<p class="cd-meta">[\s\S]*?<\/p>/);
+    expect(meta).not.toBeNull();
+    expect(meta![0]).toContain('state changed <span data-draw="activity"');
+    expect(meta![0]).toContain('page refreshed <span data-draw="refreshed"');
+    expect(meta![0]).not.toContain('updated <span');
   });
 });
 
