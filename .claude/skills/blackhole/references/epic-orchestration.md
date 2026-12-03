@@ -55,7 +55,7 @@ Conforms to `clarify-gates.md` § Gate Content Contract (R-003) — split sign-o
 AskQuestion:
 **Decision:** Approve the epic split (or request changes) before implementation begins.
 
-**Why this gate fired:** Epic #<N> is too large for one comfortable, reviewable PR (`epic-orchestration.md` § 1 detect-epic trigger) and has been decomposed into child issues that need sign-off before any child enters the pipeline.
+**Why this gate fired:** Epic #<N> holds separately-revertable concerns or carries the `epic` label (`epic-orchestration.md` § 1 detect-epic trigger) and has been decomposed into child issues that need sign-off before any child enters the pipeline.
 
 **Evidence:** Epic #<N> decomposed into 3 children:
 - #A — <title / concern>

@@ -13,7 +13,7 @@ Orchestrator-led. Workers: read-only `explore` only — `router` is the one scop
       row to `findings-ledger.json` (see § Router agent (ADR-004))
 - [ ] Triage size label — label alone does not determine split
 - [ ] clarify-gates.md — AskQuestion if ANY ambiguity (all sizes)
-- [ ] issue-splitting.md — split if not one reviewable PR (not only l/xl/epic)
+- [ ] issue-splitting.md — split only on separately-revertable concerns (not on size alone)
 - [ ] Epic-shaped (`epic` label or separately-revertable concerns) → `epic-orchestration.md` runbook + PO gate
 - [ ] queue.json: phase plan, status ready OR blocked (awaiting-user-*)
 - [ ] After setting `depends_on` in queue.json, persist to issue body ([forge-sync.md](forge-sync.md) §6.5)
