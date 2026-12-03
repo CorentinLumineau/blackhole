@@ -14,7 +14,7 @@ Orchestrator-led. Workers: read-only `explore` only — `router` is the one scop
 - [ ] Triage size label — label alone does not determine split
 - [ ] clarify-gates.md — AskQuestion if ANY ambiguity (all sizes)
 - [ ] issue-splitting.md — split if not one reviewable PR (not only l/xl/epic)
-- [ ] Epic-shaped / size:l/xl → `epic-orchestration.md` runbook + PO gate
+- [ ] Epic-shaped (`epic` label or separately-revertable concerns) → `epic-orchestration.md` runbook + PO gate
 - [ ] queue.json: phase plan, status ready OR blocked (awaiting-user-*)
 - [ ] After setting `depends_on` in queue.json, persist to issue body ([forge-sync.md](forge-sync.md) §6.5)
 - [ ] Split children: write-back each child's deps after queue update ([forge-sync.md](forge-sync.md) §6.5)
@@ -27,12 +27,11 @@ Even `size:xs`: if AC missing or vague → `AskQuestion` (through `askOrPark()`,
 
 ## Split (all sizes)
 
-Triggers in `issue-splitting.md` — multiple concerns, schema+UI, large plan,
-vague multi-part body. File children with AC, deps, touch hints.
+Triggers in `issue-splitting.md` — separately-revertable concerns, never size alone. File children with AC, deps, touch hints.
 
 ## Epic handoff
 
-`size:l` / `size:xl` / epic-shaped → follow `epic-orchestration.md` runbook;
+Epic-shaped (never on a size label alone) → follow `epic-orchestration.md` runbook;
 parent blocked until PO sign-off on design + children.
 
 ## Output
