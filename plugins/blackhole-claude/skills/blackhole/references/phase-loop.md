@@ -256,7 +256,10 @@ Then run `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plug
    only when its tip equals the merged PR head, and delete the remote branch unless an open
    stacked child uses it as base (a refused remote delete is reported, never fatal). A failure to
    run the script is a WARN in `notes` and never gates the next issue. `merge_mode: leave-open` is
-   covered too: the orchestrator's turn-start run sweeps those branches once their PR merges.
+   covered too: the orchestrator's turn-start run sweeps those branches once their PR merges. The
+   same run also sweeps stale worktrees (`wt-*` under the scratch root or a registered worktree's
+   `.blackhole/.tmp`, on a merged or gone own-lane branch): worktrees only, never branches, each
+   refusal reported under `stale_worktrees`.
 5. Post-merge: migration apply if schema PR; deploy verify per runbook
 5.5. Release the issue's lane claim: `orchestrator-dispatch.md` § Lane claim and release.
 
@@ -290,7 +293,7 @@ For issue N, PR P:
    their own computed Priority rank in step 2's descending sort — this step only decides
    *whether a wave fires this turn*, not queue ordering.
 1. Run forge sync, then score what it ingested unscored or changed: `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/pareto-score.ts detect`; when it lists issues, score them and run `apply` per `forge-sync.md` § Score on ingest and re-score, so the batch below ranks them by their own current priority
-2. Build ready set per `queue-dag.md` and take the next batch from `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/pareto-order.ts --require-scored` (drain steps for own open PRs first, then wave, owner-pinned `user_queue_order`, stored priority, effort, oldest). Exit 1 names an unscored issue in the batch: run `detect` and `apply` for it per `forge-sync.md` § Score on ingest and re-score, then take the batch again.
+2. Build ready set per `queue-dag.md` and take the next wave from `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/wave-plan.ts plan` (`planWave`: merge actions, then drain, continuing and new units in Pareto order, with the gate verdicts of `orchestrator-runtime.md` § Spawn steps as `--pace`, `--usage` and `--resource`). An issue it holds `unscored` is never spawned: run `detect` and `apply` for it per `forge-sync.md` § Score on ingest and re-score, then plan again. A batch built any other way (a main-chat fan-out) must pass `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/wave-plan.ts check-batch <issue,...>` before the spawn (`orchestrator-runtime.md` § Spawn).
 3. For each selected issue, set `in-flight`, spawn worker at correct phase:
    - New issues start at **handle** or **plan** if handle complete
    - Returned-from-review start at **implement**

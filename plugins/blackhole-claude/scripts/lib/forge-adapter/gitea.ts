@@ -20,6 +20,7 @@ import type {
   DependencyTarget,
   ForgeAdapter,
   ForgeDependencies,
+  SubIssueList,
   ForgeAuthStatus,
   ForgeCheck,
   ForgeIssue,
@@ -313,6 +314,15 @@ export class GiteaForgeAdapter implements ForgeAdapter {
       },
     };
   }
+
+  // Gitea has no sub-issue API: the sync reports the forge as unsupported and writes nothing.
+  async getSubIssues(_parent: number): Promise<SubIssueList> {
+    return { supported: false, children: [] };
+  }
+
+  async addSubIssue(_parent: number, _child: number): Promise<void> {}
+
+  async removeSubIssue(_parent: number, _child: number): Promise<void> {}
 
   private prBodies(): BodyChannel {
     const endpoint = (pr: number) => `repos/${this.apiSlug()}/pulls/${pr}`;

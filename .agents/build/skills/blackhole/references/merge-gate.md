@@ -134,7 +134,7 @@ exactly one in-scope issue makes this vacuously true (nothing else to wait for) 
 degrades to immediate-mode behavior for a single-issue scope.
 
 **Scope is re-evaluated every orchestrator turn**, not frozen when the batch wait begins — the same
-design already used for wave computation (`queue-dag.md` Step 4). An issue entering or leaving scope
+design already used for wave computation (`queue-dag.md` Steps 4-5). An issue entering or leaving scope
 mid-wait (label added/removed, milestone reassigned) is picked up naturally on the next
 `mergeEligible` evaluation; there is no separate "batch snapshot" state to keep in sync. Per
 ADR-005's Key Assumptions "Oversimplified" marker, this is the intended design, not an omission.
@@ -148,7 +148,7 @@ discovered only when a merge is attempted). Build one directed graph from the
 - `depends_on` edges (issue → each entry in its `depends_on`)
 - `merge_after` edges (issue → each entry in its `merge_after`)
 
-Detect cycles with the same topological-sort technique `queue-dag.md` Step 4 already uses for wave
+Detect cycles with the same topological-sort technique `queue-dag.md` Steps 4-5 already uses for wave
 computation (Kahn's algorithm or DFS with a recursion stack) — do not add a second cycle-detection
 implementation; the two graphs share detection logic even though `depends_on` and `merge_after`
 remain distinct fields with distinct semantics (implementation-start gate vs. merge-time gate).

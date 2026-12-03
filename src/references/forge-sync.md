@@ -370,6 +370,7 @@ only where a stack cannot express the dependency, which keeps those edges few by
 | B depends on exactly one open PR A | B's base = A's head branch (stack); interim edge until it moves |
 | B depends on 2+ open PRs | the base carries the one it is stacked on (if any); "blocked by" for the rest |
 | B depends on an issue with no PR yet | "blocked by" that issue |
+| B itself has no PR yet and depends on issue A | "blocked by" A on B's own issue (native only; GitLab skips it) |
 | B depends on a PR in another repo (§ 6.7) | a PR-body line (GitHub/Gitea native edges join same-repo issues only) |
 
 **Both ends are queue issues on GitHub and Gitea.** Their native edges join two ISSUES (GitHub
@@ -408,6 +409,10 @@ stay body-owned (§ 6.7): body lines are pushed, a forge-only cross-repo edge is
 "Merge next" (`forgeDeclaredCrossRepo`), and one the body dropped since the last sync is removed.
 A write that does not read back as planned leaves that issue's queue state unchanged so the next
 sync retries it. Planner: `planPrDependencies` (`scripts/lib/pr-dependencies.ts`).
+
+**Issues with no PR yet.** A live queue issue with a queue edge or a recorded `forge_deps` and no PR is mirrored natively only (no stack, restack or body; `DependencyTarget.pr` is null). Only a forge edge naming a live queue issue becomes `depends_on`. A forge without the feature (404/410) writes nothing and the CLI names those issues; GitLab reports a `skipped` row. At most `PRE_PR_READ_BUDGET` (40) such issues are read per sync, oldest `forge_deps.read_at` first (an issue whose write did not read back is not stamped, so it is retried first); `deferred_reads.pre_pr` lists the rest. A 403 aborts the run with no queue change.
+
+**Sub-issues.** Each `epic_parent` is a native GitHub sub-issue link (`getSubIssues` / `addSubIssue` / `removeSubIssue`, never `replace_parent`, a pull request refused, cross-repo children ignored). The same three-way rule against `forge_parent.synced` applies: a forge-added parent reads back as `epic_parent` only, never `depends_on`; a forge-removed one clears `epic_parent`; a queue change is pushed; a child with a forge parent the queue never set is a failed row. Caps per sync: `SUB_ISSUE_PARENT_READ_BUDGET` (20) parents read, oldest `forge_parent.read_at` first, `SUB_ISSUE_WRITE_BUDGET` (30) writes, the rest `deferred`. Only parents the queue names are read. A `Part of #N` body line re-sets `epic_parent` at § 6.5 and can undo a forge-side removal. Gitea and GitLab report one `skipped` row. Planner: `planSubIssues` (`scripts/lib/sub-issues.ts`).
 
 ## Runtime issue creation
 
@@ -461,7 +466,7 @@ The `pareto:P4` label means backlog only; it does not change the
 
 A ready issue with no valid `Pareto:` line is scored before batch selection, in the same turn, and
 a scored one is re-scored when its score is stale: the queue's `pareto` is what
-`scripts/pareto-order.ts` ranks by, and an unscored issue ranks last. The scoring is the
+`planWave` (`scripts/lib/pareto-order.ts`) ranks by, and an unscored issue ranks last and is held `unscored`. The scoring is the
 orchestrator's own judgement; the script only finds and writes. The same four steps run at Phase 0
 bootstrap (after the sync, before the launch summary) and in every Phase 5 loop turn (after the
 sync, before the ready set), so the order is current when the first worker spawns and stays current
@@ -496,9 +501,8 @@ or a scored one that is stale for a reason named in step 1.
    replaced), `already-scored` (the score is current: the forge line wins and is never overwritten;
    only its label is reconciled, which also heals an interrupted earlier run) or `skipped` with a
    reason (not in the queue, not open). Re-running it with the same file changes nothing.
-4. `bun run scripts/pareto-order.ts --require-scored` takes the batch and exits 1 naming any
-   unscored issue in it: a batch is never spawned from an unscored ready issue. On exit 1 the
-   orchestrator runs steps 1-3 for the issues it names, then takes the batch again.
+4. `bun run scripts/wave-plan.ts plan` holds every unscored ready issue as `unscored`: a wave is never
+   spawned from one. The orchestrator runs steps 1-3 for the issues held `unscored`, then plans again.
 
 `bun run scripts/pareto-score.ts verify` is the read-only audit: it lists open `ready` issues whose
 `Pareto:` line is missing or invalid, or whose labels are not exactly the one matching `pareto:P*`

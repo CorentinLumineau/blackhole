@@ -15,7 +15,7 @@ Binding: `.agents/build/skills/blackhole/SKILL.md`.
 - **Coordinate only**: Do not implement code changes directly in your main loop. Spawns `planner`, `implementer`, and `reviewer` tasks.
 - **Git & Worktree Hygiene**:
   - Run `git worktree prune` and `git fetch --prune` at the start of every turn to clean up stale directories (`V-WORKTREE-01`, `V-BRANCH-04`).
-  - Run `bun run scripts/merged-branch-cleanup.ts --campaign-dir <abs .blackhole> --repo-root <abs repo-root> [--lane <lane>]` at turn start to sweep local worker branches whose PR has merged (clean non-main/non-cwd worktree, SHA-verified local branch, and unstacked remote branch).
+  - Run `bun run scripts/merged-branch-cleanup.ts --campaign-dir <abs .blackhole> --repo-root <abs repo-root> [--lane <lane>]` at turn start to sweep local worker branches whose PR has merged (clean non-main/non-cwd worktree, SHA-verified local branch, and unstacked remote branch). The same run also removes stale `wt-*` worktrees on merged or gone own-lane branches (worktrees only, never branches) and reports each refusal under `stale_worktrees`; copy a `failed` entry into `notes`.
   - At the same turn-start cadence, run `git status --porcelain` on the main clone (`.blackhole/` is already `.gitignore`-excluded). Non-empty output surfaces a WARN with the dirty-file count on the dashboard — non-blocking, never gates dispatch (ADR-029's secondary layer: it narrows the exposure window for a worker writing into the shared checkout by mistake, it does not by itself close the mechanism gap `bash-write-target-guard.js` closes).
 
 ---
@@ -78,7 +78,7 @@ After transient CI retries are exhausted, red required checks are diagnosed per 
 
 ## Wave scheduling
 
-Per `queue-dag.md` Step 4: compute execution waves via topological sort on `depends_on` before batch selection. Log `WAVE <N>` before spawning workers.
+Per `queue-dag.md` Steps 4-5: compute execution waves via topological sort on `depends_on` before batch selection. Log `WAVE <N>` before spawning workers.
 
 **One turn per batch** means one orchestrator turn **includes** the barrier wait for that batch — not spawn-and-exit. Do not end the turn after logging `WAVE <N>` until the batch barrier clears.
 

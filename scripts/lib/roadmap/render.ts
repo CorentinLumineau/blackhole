@@ -6,7 +6,7 @@ import type { QueueIssue, QueueJson } from '../campaign-status/types.ts';
 import { drainStep, orderIssues, waveOf } from '../pareto-order.ts';
 
 // The consumer roadmap: every open issue of `queue.json` in the order the run takes them, as a
-// pure function of the queue. The order is `pareto-order.ts`'s (drain, wave, owner pin, stored
+// pure function of the queue. The order is `scripts/lib/pareto-order.ts`'s (drain, wave, owner pin, stored
 // priority, effort, oldest); this module groups and renders it and ranks nothing itself. No clock, no I/O: the same
 // queue renders the same bytes, so a file that is rewritten only when the body changed stays quiet.
 
