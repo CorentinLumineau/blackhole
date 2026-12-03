@@ -125,3 +125,22 @@ describe('wave-plan plan', () => {
     expect(fs.readFileSync(path.join(dir, 'queue.json')).equals(before)).toBe(true);
   });
 });
+
+describe('wave-plan check-batch', () => {
+  const queue = { issues: { '1': { status: 'ready', pareto: p(8, 5) }, '5': { status: 'in-flight', pr: 9, pr_facts: { state: 'open', verdict: 'NEEDS_CHANGES' } } } };
+  test('exits 1 naming the new issue and the skipped drain item', () => {
+    const r = run('check-batch', '1', '--campaign-dir', campaign(queue));
+    expect(r.code).toBe(1);
+    expect(r.err).toContain('#1');
+    expect(r.err).toContain('#5');
+  });
+  test('prints the batch and exits 0 when the drain item is in it', () => {
+    const r = run('check-batch', '5,1', '--campaign-dir', campaign(queue));
+    expect(r.code).toBe(0);
+    expect(r.out).toBe('[5,1]');
+  });
+  test('--light-only ignores a heavy drain step; a malformed list exits 2', () => {
+    expect(run('check-batch', '1', '--light-only', '--campaign-dir', campaign(queue)).code).toBe(0);
+    expect(run('check-batch', 'x', '--campaign-dir', campaign(queue)).code).toBe(2);
+  });
+});

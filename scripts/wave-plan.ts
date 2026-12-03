@@ -3,15 +3,17 @@ import * as path from 'path';
 import { flagValues, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
 import { readJsonFile } from './lib/fs.ts';
-import { planWave, type WaveInput } from './lib/pareto-order.ts';
+import { checkBatch, planWave, type WaveInput } from './lib/pareto-order.ts';
 import { evaluateCampaignDispatch } from './lib/route-artifacts.ts';
 
 // Prints the next wave as JSON: merge actions, then drain, continuing and new units in Pareto order
 // (`planWave`, `queue-dag.md` § Scheduling algorithm). Read-only on queue state; `--write` also saves
 // the plan to `wave-plan.json` beside the first campaign's queue, a per-machine scratch signal.
+// `check-batch` is the drain-first gate for a fan-out built any other way: exit 1 when the batch holds
+// new issues while a spawnable drain item (own open PR that needs a worker) is left out (`checkBatch`).
 
 const USAGE =
-  'Usage: bun run scripts/wave-plan.ts plan [--write] [--campaign-dir <dir>]... [--pace <json|file>] [--usage <json|file>] [--resource <json|file>] [--parallel-max <n>]';
+  'Usage: bun run scripts/wave-plan.ts plan [--write] [--campaign-dir <dir>]... [--pace <json|file>] [--usage <json|file>] [--resource <json|file>] [--parallel-max <n>]\n       bun run scripts/wave-plan.ts check-batch <n,n,...> [--light-only] [--campaign-dir <dir>]';
 const DEFAULT_PARALLEL_MAX = 4;
 
 const fail = (code: number, message: string): never => {
@@ -32,8 +34,30 @@ const gateFlag = (value: string | true | undefined, name: string): unknown => {
 
 type Config = { repo?: string; parallel_max?: number; wave_scheduling?: { hot_files_max_one_per_wave?: string[] } };
 
+function checkBatchMain(argv: string[]): void {
+  const lightOnly = argv.includes('--light-only');
+  const rest = argv.filter((a) => a !== '--light-only');
+  const flags = parseFlags(rest);
+  const unknown = unknownFlagKeys(flags, ['campaign-dir']);
+  const list = rest[1] ?? '';
+  const proposed = list.split(',').filter(Boolean).map(Number);
+  if (unknown.length || list.startsWith('--') || !proposed.length || proposed.some((n) => !Number.isInteger(n) || n < 1)) {
+    fail(2, `${unknown.length ? `Unknown flag(s): ${unknown.join(', ')}` : `Invalid batch: ${list}`}\n${USAGE}`);
+  }
+  const dir = path.resolve(process.cwd(), typeof flags['campaign-dir'] === 'string' ? flags['campaign-dir'] : '.blackhole');
+  const queuePath = path.join(dir, 'queue.json');
+  if (!fs.existsSync(queuePath)) fail(1, `wave-plan: no queue at ${queuePath}`);
+  const queue = readJsonFile(queuePath, queuePath) as QueueJson;
+  const r = checkBatch(queue.issues ?? {}, proposed, lightOnly);
+  if (!r.ok) {
+    fail(1, `wave-plan: drain first. The batch holds new issue(s) ${r.offenders.map((n) => `#${n}`).join(', ')} while spawnable drain item(s) ${r.skipped.map((n) => `#${n}`).join(', ')} are left out.`);
+  }
+  console.log(JSON.stringify(proposed));
+}
+
 function main(): void {
   const argv = process.argv.slice(2);
+  if (argv[0] === 'check-batch') return checkBatchMain(argv);
   const flags = parseFlags(argv);
   const unknown = unknownFlagKeys(flags, ['campaign-dir', 'write', 'pace', 'usage', 'resource', 'parallel-max']);
   const parallelFlag = flags['parallel-max'] === undefined ? null : Number(flags['parallel-max']);
