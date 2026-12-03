@@ -121,7 +121,7 @@ Pop stash in the correct `wt-<issue>`; spawn implementers one wave at a time, re
 
 `gh pr view` shows PR for `blackhole/issue-11` merged; `wt-11` still exists.
 
-The turn-end sweep `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/merged-branch-cleanup.ts --campaign-dir <abs .blackhole> --repo-root <abs repo-root>` applies these refusals itself (dirty tree, tip mismatch, main and caller cwd); run it with `--dry-run` first when unsure.
+The turn-end sweep `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/merged-branch-cleanup.ts --campaign-dir <abs .blackhole> --repo-root <abs repo-root>` applies these refusals itself through `assessWorktreeRemoval` (dirty tree, unpushed commits, lock, active claim, ignored campaign state, main and caller cwd), and also removes stale `wt-*` worktrees on merged or gone branches without deleting any branch. It runs only while a campaign runs: on a machine with no campaign, run it with `--dry-run`, read the JSON, then run it live. Run it with `--dry-run` first whenever unsure.
 
 **Action — check before removing, then Abort/cleanup:**
 

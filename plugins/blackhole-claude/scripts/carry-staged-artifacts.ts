@@ -1,7 +1,9 @@
 #!/usr/bin/env bun
 import * as path from 'path';
 import { carryManifest, loadManifest, resolveDocsGovernanceActive } from './lib/carry-staged-artifacts.ts';
+import { targetOwnership } from './lib/carry-target-ownership.ts';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { readJsonFile } from './lib/fs.ts';
 
 // Issue #715 (R-10) — CLI entrypoint for the ADR-021 D2 carry-step mechanization. Invoked from
 // `implementer.md` § Carry Staged Artifacts before opening the PR; see that section for the
@@ -12,7 +14,7 @@ import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 // can do on its own.
 function usage(): never {
   console.error(
-    'Usage: bun run --cwd <abs repo-root> scripts/carry-staged-artifacts.ts --manifest <path> --repo-root <path> [--staging-root <path>] [--config <path>] [--package-root <dir>]',
+    'Usage: bun run --cwd <abs repo-root> scripts/carry-staged-artifacts.ts --manifest <path> --repo-root <path> [--staging-root <path>] [--config <path>] [--package-root <dir>] [--base-ref <ref>]',
   );
   process.exit(2);
 }
@@ -20,9 +22,18 @@ function usage(): never {
 // The original `for (i = 2; i += 2)` loop structurally rejected any token outside a clean
 // --key/value alternation, including an unrecognized flag — restored explicitly here since
 // parseFlags has no such structural check on its own.
-const KNOWN_KEYS = ['manifest', 'repo-root', 'staging-root', 'config', 'package-root'];
+const KNOWN_KEYS = ['manifest', 'repo-root', 'staging-root', 'config', 'package-root', 'base-ref'];
 
-function parseArgs(argv: string[]): { manifestPath: string; repoRoot: string; stagingRoot?: string; configPath?: string; packageRoot?: string } {
+type CliArgs = {
+  manifestPath: string;
+  repoRoot: string;
+  stagingRoot?: string;
+  configPath?: string;
+  packageRoot?: string;
+  baseRef?: string;
+};
+
+function parseArgs(argv: string[]): CliArgs {
   const flags = parseFlags(argv.slice(2));
   if (unknownFlagKeys(flags, KNOWN_KEYS).length > 0) usage();
   if (typeof flags.manifest !== 'string' || typeof flags['repo-root'] !== 'string') usage();
@@ -32,11 +43,17 @@ function parseArgs(argv: string[]): { manifestPath: string; repoRoot: string; st
     stagingRoot: typeof flags['staging-root'] === 'string' ? flags['staging-root'] : undefined,
     configPath: typeof flags.config === 'string' ? flags.config : undefined,
     packageRoot: typeof flags['package-root'] === 'string' ? flags['package-root'] : undefined,
+    baseRef: typeof flags['base-ref'] === 'string' ? flags['base-ref'] : undefined,
   };
 }
 
+function defaultBaseRef(configPath: string): string {
+  const { target_branch: branch } = readJsonFile(configPath, configPath) as { target_branch?: unknown };
+  return `origin/${typeof branch === 'string' && branch !== '' ? branch : 'main'}`;
+}
+
 function main(): void {
-  const { manifestPath, repoRoot, stagingRoot, configPath, packageRoot } = parseArgs(process.argv);
+  const { manifestPath, repoRoot, stagingRoot, configPath, packageRoot, baseRef: baseRefFlag } = parseArgs(process.argv);
 
   // docs_governance kill switch (config-template.md § docs_governance.enabled): inert means
   // nothing is read or written, so the manifest is not even loaded.
@@ -71,7 +88,9 @@ function main(): void {
 
   let outcome: ReturnType<typeof carryManifest>;
   try {
-    outcome = carryManifest(manifest, repoRoot, { stagingRoot, docsGovernanceActive, packageRoot });
+    const baseRef = baseRefFlag ?? defaultBaseRef(config);
+    const ownershipOf = (targetPath: string) => targetOwnership(repoRoot, targetPath, baseRef);
+    outcome = carryManifest(manifest, repoRoot, { stagingRoot, docsGovernanceActive, packageRoot, baseRef, ownershipOf });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.error(`carry-staged-artifacts: ${message}`);
@@ -81,13 +100,15 @@ function main(): void {
   for (const skipped of outcome.skippedEntries) {
     console.error(`carry-staged-artifacts: skipped entries[${skipped.index}]: ${skipped.reason}`);
   }
+  for (const preserved of outcome.preservedEntries) {
+    console.error(`carry-staged-artifacts: preserved entries[${preserved.index}]: ${preserved.target_path}: ${preserved.reason}`);
+  }
   process.stdout.write(`${JSON.stringify(outcome.carriedPaths)}\n`);
 
-  // A manifest that resolves and has entries but carries literally nothing (every entry
-  // failed validation) is indistinguishable on stdout alone from "nothing staged" — exit 1 so
-  // the caller (`implementer.md` § Carry Staged Artifacts) cannot silently read it as success.
-  // A *partial* skip alongside a partial carry is still progress and stays exit 0.
-  if (outcome.skippedEntries.length > 0 && outcome.carriedPaths.length === 0) {
+  // A run with skips and neither a carried nor a preserved target is indistinguishable on stdout
+  // alone from "nothing staged" — exit 1 so the caller (`implementer.md` § Carry Staged
+  // Artifacts) cannot silently read it as success. A skip beside either one stays exit 0.
+  if (outcome.skippedEntries.length > 0 && outcome.carriedPaths.length === 0 && outcome.preservedEntries.length === 0) {
     process.exit(1);
   }
 }
