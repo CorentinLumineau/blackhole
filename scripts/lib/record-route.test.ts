@@ -71,7 +71,7 @@ describe('planRecordRoute', () => {
 
   test.each([
     ['a missing route flag', input({ route: { ...route(), needs_split: undefined } }), 'needs_split'],
-    ['status not routed', input({ status: 'error', error: 'x' }), 'route'],
+    ['status not routed', input({ status: 'error', error: 'x' }), 'status'],
     ['a trigger outside the enum', input({ trigger: 'whenever' }), 'trigger'],
   ])('%s is refused naming the field', (_n, bad, field) => {
     const plan = planRecordRoute({ input: bad, ledger: ledger(), queue: queue(), issue: 7, now });

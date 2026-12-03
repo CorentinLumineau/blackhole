@@ -85,6 +85,40 @@ describe('record-route CLI', () => {
     expect(read('findings-ledger.json')).toBe(l);
   });
 
+  test('a refused queue install restores the ledger byte-identical', async () => {
+    // A queue entry with an out-of-enum status makes the write guard refuse the queue candidate
+    // after the ledger has already been installed.
+    fs.writeFileSync(
+      path.join(dir, 'queue.json'),
+      JSON.stringify({ refreshed_at: 'x', issues: { '7': { status: 'ready', phase: 'handle' }, '8': { status: 'bogus', phase: 'handle' } } }),
+    );
+    const q = read('queue.json');
+    const l = read('findings-ledger.json');
+    const r = await record(good());
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain('queue write refused (ledger restored)');
+    expect(read('queue.json')).toBe(q);
+    expect(read('findings-ledger.json')).toBe(l);
+  });
+
+  test('an absent ledger is created on record, and removed again when the queue install is refused', async () => {
+    fs.rmSync(path.join(dir, 'findings-ledger.json'));
+    const ok = await record(good());
+    expect(ok.code).toBe(0);
+    const created = JSON.parse(read('findings-ledger.json'));
+    expect(created.routing_decisions).toHaveLength(1);
+    expect(created.routing_decisions[0].id).toBe('R-00001');
+
+    fs.rmSync(path.join(dir, 'findings-ledger.json'));
+    fs.writeFileSync(
+      path.join(dir, 'queue.json'),
+      JSON.stringify({ refreshed_at: 'x', issues: { '7': { status: 'ready', phase: 'handle' }, '8': { status: 'bogus', phase: 'handle' } } }),
+    );
+    const refused = await record(good());
+    expect(refused.code).toBe(1);
+    expect(fs.existsSync(path.join(dir, 'findings-ledger.json'))).toBe(false);
+  });
+
   test.each([[['--nope', 'x']], [['--issue', 'abc', '--route-file', 'f']], [[]]])('bad usage %p exits 2', async (extra) => {
     const r = await run(script, ['--campaign-dir', dir, ...extra]);
     expect(r.code).toBe(2);
