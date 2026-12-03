@@ -73,6 +73,20 @@ export const readClaimLabels = (config: { claim_labels?: unknown }): string[] =>
   return [...new Set(raw as string[])];
 };
 
+/**
+ * The labels a dispatch claim adds: `claim_labels` when it names any, else the campaign label
+ * `issue_labels.campaign`, else none. Release keeps reading `readClaimLabels` only, so the campaign
+ * label is never stripped on stop. A wrong type for the campaign label throws with its key path.
+ */
+export const claimLabelsOrCampaign = (config: { claim_labels?: unknown; issue_labels?: unknown }): string[] => {
+  const claim = readClaimLabels(config);
+  if (claim.length > 0) return claim;
+  const campaign = (config.issue_labels as { campaign?: unknown } | null | undefined)?.campaign;
+  if (campaign === undefined) return [];
+  if (typeof campaign !== 'string' || campaign.trim() === '') throw new Error('issue_labels.campaign must be a non-empty label name');
+  return [campaign];
+};
+
 export type ClaimApplyReport = {
   claimed: Array<{ issue: number; label: string }>;
   failed: Array<{ issue: number; label: string; error: string }>;

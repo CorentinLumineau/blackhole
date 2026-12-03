@@ -91,7 +91,7 @@ must be a positive issue number.
 | `group_id` | string \| absent | Optional; names the group of issues that ship in one pull request (`wave_scheduling.pr_sizing`, `config-template.md`). Written by the grouping engine; not written in this release, so absent is today's one-issue-one-PR behaviour |
 | `group_lead` | number \| absent | Optional; the member issue whose branch and PR carry the group. Written by the grouping engine; not written in this release |
 | `group_members` | number[] \| absent | Optional; every issue number of the group, the lead included. Written by the grouping engine; not written in this release |
-| `milestone_plan_id` | string \| absent | Optional; the id of the plan whose milestone this issue's PR delivers. Written by the grouping engine; not written in this release |
+| `milestone_plan_id` | string \| absent | Optional; the id (`<epic>-m<k>`) of the plan whose milestone this issue's PR delivers. Written by the orchestrator from a planner milestone-plan return, only when the effective `pr_sizing.mode` is `milestone` (`epic-orchestration.md` § 7); absent under `issue` |
 
 ### Legacy values
 
@@ -324,7 +324,7 @@ The queue entry's own `touch_paths` is set from the same plan when the planner r
 (`phase-plan.md`, `--plan-touch-paths <N>`), so Step 3's overlap deferral reads the plan's paths too. The same script re-checks a PR that already exists
 (`phase-loop.md` Step 0.4). When it names a
 parent — the **tip** of the chain rooted at the lowest-numbered other issue with an open PR and
-overlapping paths, in any `merge_mode` — then:
+overlapping paths, in any `merge_mode`; a member of an open native stack is offered as that parent only when it is the top of its stack (`scripts/lib/native-stack.ts` `guardNativeMember`, ADR-078), otherwise `stack-check.ts` defers — then:
 
 1. Cut the branch from the parent's branch (`git worktree add --no-track <path> -b
    blackhole/issue-<N> origin/blackhole/issue-<parent>`) and open the PR with `--base

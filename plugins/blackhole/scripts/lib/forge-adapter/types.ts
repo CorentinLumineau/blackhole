@@ -183,6 +183,14 @@ export interface ForgeAdapterConfig {
   forge?: ForgeType;
 }
 
+/** One open GitHub native stack: its members in API order (never trusted as stack order) and their head refs. */
+export type ForgeStack = {
+  number: number;
+  open: boolean;
+  base: string;
+  members: { number: number; state: string; headRef: string; headSha: string }[];
+};
+
 export interface ForgeAdapter {
   readonly forge: ForgeType;
   readonly repo: string;
@@ -214,6 +222,8 @@ export interface ForgeAdapter {
 
   /** The target's forge-declared blockers (native edges and PR-body lines), each once. */
   getDependencies(target: DependencyTarget): Promise<ForgeDependencies>;
+  /** Open native stacks with their open members; GitHub only, so Gitea and GitLab leave it out. A failed read throws, never `[]`. */
+  stacks?(): Promise<ForgeStack[]>;
   /**
    * Makes the target's blockers exactly `blockedBy`: native edges where the forge holds them, a
    * PR-body line otherwise; edges and lines outside the set are removed. Writes nothing when the

@@ -1,12 +1,13 @@
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { claimAdapter, loadClaimConfig, resolveCampaignDir, runClaimCli, UsageError } from './lib/claim-cli.ts';
-import { applyClaimLabels, type ClaimApplyReport } from './lib/claim-release.ts';
+import { applyClaimLabels, claimLabelsOrCampaign, type ClaimApplyReport } from './lib/claim-release.ts';
 import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
 
 // Usage: bun run scripts/claim-labels.ts --issue <N> [--campaign-dir <dir>]
-// Claims issue N on the forge with the contract claim labels (`claim_labels` in config.json, e.g.
-// ["in-progress:claude"]) at implementer dispatch, the mirror of release-claims.ts, and prints one
-// JSON line `{claimed, failed}`. With no `claim_labels` it prints empty sets and touches no forge.
+// Claims issue N on the forge at implementer dispatch with the contract claim labels (`claim_labels`
+// in config.json, e.g. ["in-progress:claude"]), else the campaign label `issue_labels.campaign`, and
+// prints one JSON line `{claimed, failed}`. With neither it prints empty sets, touches no forge and
+// says so on stderr. release-claims.ts reads `claim_labels` only, so the campaign label is never released.
 // Exit 0 on success, 2 on bad usage, 1 when a label could not be added (the report still prints,
 // `failed` lists them) or the config could not be read (message on stderr). Callers treat exit 1 as
 // a warning: a claim never blocks dispatch.
@@ -23,8 +24,12 @@ export async function runClaimLabels(argv: string[], opts: { adapter?: ForgeAdap
   const issue = typeof flags.issue === 'string' && /^[1-9]\d*$/.test(flags.issue) ? Number(flags.issue) : 0;
   if (!issue) throw new UsageError('--issue needs a positive issue number');
   const campaignDir = resolveCampaignDir(flags['campaign-dir']);
-  const { config, configPath, labels } = loadClaimConfig(campaignDir);
-  if (labels.length === 0) return { claimed: [], failed: [] };
+  const { config, configPath } = loadClaimConfig(campaignDir);
+  const labels = claimLabelsOrCampaign(config);
+  if (labels.length === 0) {
+    console.error(`claim-labels: no claim_labels and no issue_labels.campaign configured: #${issue} not claimed`);
+    return { claimed: [], failed: [] };
+  }
 
   const adapter = claimAdapter(campaignDir, config, configPath, 'written', opts.adapter);
   return applyClaimLabels(adapter, issue, labels);

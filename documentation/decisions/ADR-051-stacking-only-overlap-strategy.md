@@ -80,3 +80,4 @@ never saw.
   rule, item 1). `V-DOCHEALTH-04` on the PR head and on `main` is the blocking backstop. The
   predicate stays a real merge-tree conflict, with no toggle and no config key; owner-approved
   2026-11-18.
+- **2026-12-03 — Native stacked PRs leave D4 unchanged for Blackhole's own actions (#1802, ADR-078).** A PR that is a member of an open GitHub native stack is never retargeted, merges only as the bottom of its stack, and is offered as a stack parent only as the top (`guardNativeMember`, `scripts/lib/native-stack.ts`). These guards narrow what Blackhole does to a stack it does not own; the V-STACK-02 overlap predicate, the stack depth cap and D4 itself are untouched, and nothing creates a native stack or changes the merge transport.
