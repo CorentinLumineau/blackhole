@@ -77,13 +77,14 @@ campaign raises goes through `askOrPark()` and is parked until the owner runs `/
    `phase-stop.md` § Usage stop. The one exemption is a wave run by the shipped `campaign-chains`
    workflow (§ Claude Code below): the script slices nothing (the Workflow runtime still queues `agent()` calls) and honours only the `defer` verdict of
    `resource-gate.ts`; the usage stop stays with the orchestrator.
-   Then check the batch itself: `bun run scripts/wave-plan.ts check-batch <issue,...>` (add
-   `--light-only` while the resource gate defers), refused on exit 1 per `orchestrator-runtime.md` § Spawn.
+   Then run `bun run scripts/wave-plan.ts check --proposal '<json|file>'` on the batch itself
+   (V-WAVE-01): no fan-out without its receipt, refused on exit 1 per `orchestrator-runtime.md` § Spawn.
 
 ## Per-issue chain granularity
 
-One orchestration unit is one issue chain — handle → plan → implement → review for a single
-issue — not one unit per wave. Between plan and implement, each chain runs
+One orchestration unit is one issue chain — the steps `ROUTE_CHAINS` (`scripts/lib/wave-shape.ts`)
+gives its route, never a fixed handle → plan → implement → review — not one unit per wave; the
+receipt's `chain` for the unit is the chain to run. Between plan and implement, each chain runs
 `bun run scripts/route-artifacts.ts --issue <N> --campaign-dir <abs repo-root>/.blackhole --phase dispatch`
 (`V-AUTO-03`, unwaivable — no brief can waive or override it): any non-zero exit means the chain does not spawn the implementer; exit 1 = park or stage the missing artifacts (never continue), exit 2 = fix the invocation. Earliest-finish chains merge and unblock dependents without
 waiting for wave stragglers, which is what per-issue granularity buys over wave-grained

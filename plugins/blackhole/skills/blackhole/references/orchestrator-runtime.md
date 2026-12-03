@@ -28,12 +28,20 @@ Every spawn round, and again at Triage, refreshes the peer heartbeat (§ Session
 step 8), so a long turn keeps its claims live.
 
 
-**Drain-first check (mandatory before every fan-out).** Run
-`bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/wave-plan.ts check-batch <issue,...>` on the batch you are about to spawn, adding
-`--light-only` when the resource gate said `defer`. Exit 1 names the new issues in the batch and the
-spawnable drain items (own open PRs that need a worker) it leaves out: swap them in, spawn the drain
-items first, and run light drain steps (review, recheck, artifact promotion) before routing anything
-new. A batch never reaches the spawn call unchecked, whoever built it.
+**Wave check (mandatory before every fan-out, V-WAVE-01).** The spawn round is one fixed order: run
+the gates (steps 1-2), `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/wave-plan.ts plan` for the wave, then write the batch as a
+proposal and run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/wave-plan.ts check --proposal '<json|file>'` with the same gate
+flags (`--pace`, `--usage`, `--resource`, and one `--campaign-dir` per campaign). The plan output
+is verbatim passable as the proposal; a unit carries its `chain` (`ROUTE_CHAINS`,
+`scripts/lib/wave-shape.ts`), and a unit left out of the Pareto order needs a `skips` row with the
+reason `clarify-pending`, `owner-instruction` or `peer-claim`. Exit 0 writes
+`.blackhole/wave-receipt.json`, the approved set, into every campaign dir: spawn that set and
+nothing else, then record the round with `pace-log.ts --receipt` (step 3). Exit 1 prints the
+violated rules (R1 unit not runnable, R2 drain first, R3 Pareto prefix, R4 slots and test slots,
+R5 chain) and the expected plan: spawn that plan, or fix the proposal and check again. Exit 3
+cannot check (queue or gate unread) and is never read as clear. A batch never reaches the spawn
+call without a receipt, whoever built it. `check-batch` is the drain-first sub-check that
+`wave-plan.ts check` runs (R2), never a spawn gate of its own: no fan-out spawns without a receipt.
 
 1. Every spawn round, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/pace-gate.ts --current <planned batch> --max <parallel_max>`,
    which reads the cached statusline `rate_limits` (a `STOP-NEW` verdict carries `wake_at`, epoch seconds, the time every
@@ -85,10 +93,10 @@ new. A batch never reaches the spawn call unchecked, whoever built it.
    cuts it to one, `defer` spawns none this turn (log the reasons and retry next turn),
    `unavailable` keeps it and logs the reason. A non-zero exit (bad flags or a malformed config)
    is handled as `unavailable`, with its stderr line logged. Thresholds: `resource_policy.gate`.
-3. Record the round: `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/pace-log.ts --planned <planned batch> --pace '<pace-gate JSON>'
-   [--resource '<resource-gate JSON>'] [--usage '<usage-budget JSON>'] [--gh-budget '<gh-budget JSON>']` appends the pace verdict,
-   resource verdict, usage verdict (with its 5-hour %, weekly %, `workers` and `wake_at`), planned
-   batch, effective concurrency (the smallest of the gates) and reasons to
+3. Record the round: `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/pace-log.ts --receipt .blackhole/wave-receipt.json --pace '<pace-gate JSON>'
+   [--resource '<resource-gate JSON>'] [--usage '<usage-budget JSON>'] [--gh-budget '<gh-budget JSON>']` (`--planned <n>` for a round
+   with no receipt) appends the pace verdict, resource verdict, usage verdict (with its 5-hour %,
+   weekly %, `workers` and `wake_at`), planned batch, the receipt id, unit ids, `light_only` and held reasons, effective concurrency (the smallest of the gates) and reasons to
    `.blackhole/pace-log.jsonl` (newest 200 rounds kept), plus the gh-budget verdict and `reset` when one ran. Pass the usage-budget and gh-budget stdout unchanged.
    Run it even when a gate said `STOP-NEW`, `defer` or a usage pause; a non-zero exit is logged and
    the turn goes on.

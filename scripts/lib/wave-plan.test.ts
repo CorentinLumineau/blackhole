@@ -1,0 +1,179 @@
+import { describe, expect, test } from 'bun:test';
+import type { QueueIssue } from './campaign-status/types.ts';
+import { planWave, type WaveInput, type WavePlan } from './pareto-order.ts';
+import { buildReceipt, checkProposal, type Proposal } from './wave-plan.ts';
+
+const p = (gain: number, effort: number) => ({ gain, effort, priority: gain * (11 - effort) });
+const ready = (extra: QueueIssue = {}): QueueIssue => ({ status: 'ready', ...extra });
+const openPr = (n: number, verdict: string | null, extra: QueueIssue = {}): QueueIssue => ({
+  status: 'in-flight',
+  phase: 'review',
+  pr: 100 + n,
+  pr_facts: { state: 'open', verdict, mergeable: true, read_at: '2026-12-03T00:00:00.000Z' },
+  ...extra,
+});
+const gates = {
+  pace: { verdict: 'HOLD', concurrency: 4, reasons: [], wake_at: null },
+  usage: { verdict: 'GO', workers: 4, reasons: [], wake_at: null, hours_to_reset: null, weekly_fit: null },
+  resource: { verdict: 'go', batch_size: 4, reasons: [] },
+} as unknown as Pick<WaveInput, 'pace' | 'usage' | 'resource'>;
+const input = (issues: Record<string, QueueIssue>, over: Partial<WaveInput> = {}): WaveInput => ({
+  campaigns: [{ repo: 'r', issues }],
+  parallelMax: 4,
+  ...gates,
+  ...over,
+});
+// A proposal as an orchestrator would write it: the generic chain for every new unit.
+const generic = ['plan', 'implement', 'review'];
+const unit = (n: number, step = 'plan', chain: string[] = generic) => ({ id: `r#${n}`, step, chain });
+const rules = (r: ReturnType<typeof checkProposal>) => r.violations.map((v) => v.rule);
+const named = (r: ReturnType<typeof checkProposal>, rule: string) => r.violations.filter((v) => v.rule === rule).flatMap((v) => v.ids);
+
+// Wave 3: 2 fix rounds and 5 other open PRs (delivered, waiting on the owner), 5 new issues behind them.
+const wave3 = (): Record<string, QueueIssue> => ({
+  '1': openPr(1, 'NEEDS_CHANGES'),
+  '2': openPr(2, 'CRITICAL_ISSUES'),
+  ...Object.fromEntries([3, 4, 5, 6, 7].map((n) => [String(n), openPr(n, 'LGTM', { notes: 'delivered-at-LGTM (leave-open)' })])),
+  ...Object.fromEntries([11, 12, 13, 14, 15].map((n, i) => [String(n), ready({ pareto: p(10 - i, 2) })])),
+});
+
+describe('checkProposal R2 drain first', () => {
+  test('wave-3 replay: four new units while two fix rounds are left out is refused, naming both', () => {
+    const r = checkProposal(input(wave3()), { units: [11, 12, 13, 14].map((n) => unit(n)) });
+    expect(r.ok).toBe(false);
+    expect(named(r, 'R2').sort()).toEqual(['r#1', 'r#2']);
+    expect(r.expected.units.map((u) => u.id)).toEqual(['r#1', 'r#2', 'r#11', 'r#12']);
+  });
+
+  test('the expected plan itself, passed verbatim, is accepted', () => {
+    const plan = planWave(input(wave3()));
+    expect(checkProposal(input(wave3()), { units: plan.units, actions: plan.actions })).toMatchObject({ ok: true, violations: [] });
+  });
+});
+
+// Wave 4: the resource gate defers, two LGTM PRs wait for artifact promotion, four new router units compete.
+const wave4 = (): Record<string, QueueIssue> => ({
+  '1': openPr(1, 'LGTM', { notes: 'artifact-unpromoted' }),
+  '2': openPr(2, 'LGTM', { notes: 'artifact-unpromoted' }),
+  ...Object.fromEntries([21, 22, 23, 24].map((n, i) => [String(n), ready({ pareto: p(9 - i, 2) })])),
+});
+const defer = { resource: { verdict: 'defer', batch_size: 0, reasons: [] } } as unknown as Partial<WaveInput>;
+
+describe('checkProposal wave-4 replay', () => {
+  test('router units while promote-artifact drain is pending is refused under defer', () => {
+    const r = checkProposal(input(wave4(), defer), { units: [21, 22, 23, 24].map((n) => unit(n)) });
+    expect(r.ok).toBe(false);
+    expect(named(r, 'R2').sort()).toEqual(['r#1', 'r#2']);
+  });
+
+  test('the light drain proposal passes', () => {
+    const r = checkProposal(input(wave4(), defer), { units: [unit(1, 'promote-artifact', ['promote-artifact']), unit(2, 'promote-artifact', ['promote-artifact'])] });
+    expect(r).toMatchObject({ ok: true, violations: [] });
+  });
+});
+
+describe('checkProposal R2 against R4 test slots', () => {
+  test('a heavy drain item deferred for test slots does not make a new light unit a drain-first breach', () => {
+    const issues: Record<string, QueueIssue> = {
+      '1': openPr(1, 'NEEDS_CHANGES'),
+      '2': openPr(2, 'NEEDS_CHANGES'),
+      '3': ready({ pareto: p(9, 2) }),
+    };
+    const gated = input(issues, { resource: { verdict: 'go', batch_size: 1, reasons: [] } } as unknown as Partial<WaveInput>);
+    const expected = planWave(gated);
+    expect(expected.deferred.length).toBeGreaterThan(0);
+    const r = checkProposal(gated, { units: [...expected.units.filter((u) => u.id !== 'r#3'), unit(3)] });
+    expect(rules(r)).not.toContain('R2');
+  });
+});
+
+describe('checkProposal R1, R3, R4, R5', () => {
+  test('R5: the generic chain on a needs_design issue is refused with the expected chain', () => {
+    const issues = { '5': ready({ pareto: p(9, 2), route: { needs_design: true } }) };
+    const r = checkProposal(input(issues), { units: [unit(5)] });
+    expect(rules(r)).toEqual(['R5']);
+    expect(r.violations[0].message).toContain('design, plan, implement, review');
+    expect(checkProposal(input(issues), { units: [unit(5, 'design', ['design', 'plan', 'implement', 'review'])] }).ok).toBe(true);
+  });
+
+  test('R5: a unit with no chain is refused', () => {
+    const r = checkProposal(input({ '5': ready({ pareto: p(9, 2) }) }), { units: [{ id: 'r#5' }] });
+    expect(rules(r)).toEqual(['R5']);
+  });
+
+  test('R3: skipping the top-ranked issue without a reason is refused; a closed reason passes', () => {
+    const issues = { '1': ready({ pareto: p(10, 1) }), '2': ready({ pareto: p(5, 5) }) };
+    const r = checkProposal(input(issues, { parallelMax: 1 }), { units: [unit(2)] });
+    expect(named(r, 'R3')).toEqual(['r#1']);
+    expect(checkProposal(input(issues, { parallelMax: 1 }), { units: [unit(2)], skips: [{ id: 'r#1', reason: 'peer-claim' }] }).ok).toBe(true);
+  });
+
+  test('R3: a skip reason outside the closed set is refused', () => {
+    const issues = { '1': ready({ pareto: p(10, 1) }), '2': ready({ pareto: p(5, 5) }) };
+    const r = checkProposal(input(issues, { parallelMax: 1 }), { units: [unit(2)], skips: [{ id: 'r#1', reason: 'looks hard' }] });
+    expect(rules(r)).toContain('R3');
+  });
+
+  test('R4: more units than slots, and a heavy step under defer, are refused', () => {
+    const issues = { '1': ready({ pareto: p(9, 2) }), '2': ready({ pareto: p(8, 2) }) };
+    expect(rules(checkProposal(input(issues, { parallelMax: 1 }), { units: [unit(1), unit(2)] }))).toContain('R4');
+    const heavy = { '1': ready({ pareto: p(9, 2), phase: 'implement' }) };
+    const r = checkProposal(input(heavy, defer), { units: [unit(1, 'implement')] });
+    expect(rules(r)).toContain('R4');
+  });
+
+  test('R1: a held or unknown unit and an action the plan does not hold are refused', () => {
+    const issues = { '1': ready({ pareto: p(9, 2), notes: 'awaiting-user-clarification' }) };
+    expect(named(checkProposal(input(issues), { units: [unit(1)] }), 'R1')).toEqual(['r#1']);
+    expect(named(checkProposal(input(issues), { units: [unit(9)] }), 'R1')).toEqual(['r#9']);
+    expect(named(checkProposal(input(issues), { units: [], actions: [{ id: 'r#1', action: 'merge-gate' }] }), 'R1')).toEqual(['r#1']);
+  });
+});
+
+describe('buildReceipt', () => {
+  const at = '2026-12-03T12:00:00.000Z';
+  const plan = (): WavePlan => planWave(input(wave3()));
+
+  test('holds exactly the approved proposal and the slot arithmetic of the plan', () => {
+    const issues = wave3();
+    const proposal: Proposal = {
+      units: [unit(1, 'fix-round', ['fix-round'])],
+      actions: [{ id: 'r#3', action: 'merge-gate' }],
+      skips: [{ id: 'r#2', reason: 'owner-instruction' }],
+    };
+    const receipt = buildReceipt(input(issues), proposal, plan(), at);
+    expect(receipt.units).toEqual([{ id: 'r#1', step: 'fix-round', chain: ['fix-round'] }]);
+    expect(receipt.actions).toEqual([{ id: 'r#3', action: 'merge-gate' }]);
+    expect(receipt.held).toEqual([{ id: 'r#2', reason: 'owner-instruction' }]);
+    expect(receipt.slots).toEqual({ slots: 4, test_slots: 4, light_only: false });
+    expect(receipt.at).toBe(at);
+  });
+
+  test('light_only and test_slots come from the plan, not from a field of the proposal', () => {
+    const issues = wave4();
+    const deferred = input(issues, defer);
+    const receipt = buildReceipt(deferred, { units: [] }, planWave(deferred), at);
+    expect(receipt.slots).toMatchObject({ test_slots: 0, light_only: true });
+  });
+
+  test('the digest is canonical: key order of the inputs does not change it', () => {
+    const reorder = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).reverse());
+    const a = input(wave3());
+    const b = { ...a, pace: reorder(a.pace as never), usage: reorder(a.usage as never), resource: reorder(a.resource as never) } as WaveInput;
+    const proposal: Proposal = { units: [unit(1, 'fix-round', ['fix-round'])] };
+    const ra = buildReceipt(a, proposal, plan(), at);
+    const rb = buildReceipt(b, proposal, plan(), at);
+    expect(rb.inputs_digest).toBe(ra.inputs_digest);
+    expect(rb.receipt_id).toBe(ra.receipt_id);
+  });
+
+  test('the id changes with the approved set and with the inputs, not with the time', () => {
+    const a = buildReceipt(input(wave3()), { units: [unit(1, 'fix-round', ['fix-round'])] }, plan(), at);
+    const b = buildReceipt(input(wave3()), { units: [unit(1, 'fix-round', ['fix-round']), unit(2, 'fix-round', ['fix-round'])] }, plan(), at);
+    const moved = { ...wave3(), '11': ready({ pareto: p(1, 9) }) };
+    const c = buildReceipt(input(moved), { units: [unit(1, 'fix-round', ['fix-round'])] }, planWave(input(moved)), at);
+    expect(a.receipt_id).toMatch(/^[0-9a-f]{64}$/);
+    expect(new Set([a.receipt_id, b.receipt_id, c.receipt_id]).size).toBe(3);
+    expect(buildReceipt(input(wave3()), { units: [unit(1, 'fix-round', ['fix-round'])] }, plan(), '2027-01-01T00:00:00.000Z').receipt_id).toBe(a.receipt_id);
+  });
+});
