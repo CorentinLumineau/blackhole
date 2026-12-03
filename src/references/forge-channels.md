@@ -20,6 +20,14 @@ records which one this run uses (`route.forge_channel`, `run-context.md`). The d
 sessions and fails on repositories that still carry a classic Project. On any channel other than
 `gh`, run the matching row below instead. Same inputs, same outputs; only the transport changes.
 
+**Name the repository on every call.** `gh` resolves the repository from the working directory,
+not from the number, and a PR or issue number can exist in two repos of one multi-repo campaign.
+Every porcelain call that takes a number or acts on a PR (`gh pr create|edit|comment|view|merge`,
+`gh issue edit|comment|close`) carries `--repo <owner/name>`, and every REST call spells
+`repos/<owner>/<repo>/...` from the repo the brief names, never from the cwd. A body or comment
+write is verified by reading the PR back from that repo. A `Closes #N` in a PR body must resolve
+to an issue in the PR's own repo.
+
 ## Operation table
 
 `{repo}` is `owner/name`. REST bodies go on stdin: `gh api -X POST <endpoint> --input - <<<'<json>'`.
