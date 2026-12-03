@@ -90,7 +90,7 @@ must be a positive issue number.
 | `group_id` | string \| absent | Optional; names the group of issues that ship in one pull request (`wave_scheduling.pr_sizing`, `config-template.md`). Written by the grouping engine; not written in this release, so absent is today's one-issue-one-PR behaviour |
 | `group_lead` | number \| absent | Optional; the member issue whose branch and PR carry the group. Written by the grouping engine; not written in this release |
 | `group_members` | number[] \| absent | Optional; every issue number of the group, the lead included. Written by the grouping engine; not written in this release |
-| `milestone_plan_id` | string \| absent | Optional; the id of the plan whose milestone this issue's PR delivers. Written by the grouping engine; not written in this release |
+| `milestone_plan_id` | string \| absent | Optional; the id (`<epic>-m<k>`) of the plan whose milestone this issue's PR delivers. Written by the orchestrator from a planner milestone-plan return, only when the effective `pr_sizing.mode` is `milestone` (`epic-orchestration.md` § 7); absent under `issue` |
 
 ### Legacy values
 
