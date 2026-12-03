@@ -106,6 +106,7 @@ lowest-numbered open issue winning (`openAuditIssue`, which any creator of audit
 The claim protocol is untouched: lane, `agent:*` and peer holds apply to an audit entry like any other.
 `list-args` flags filter the forge list, so a caller feeding the sync from `gh issue list` must list
 unfiltered (as `scripts/forge-sync.ts` does) to see audit issues.
+Audit-labelled issues are in scope for backlog hygiene too (it shares `issueMatchesScope`), so its close review and category labelling also consider them; its close gates still require evidence.
 
 If `gh issue list` fails because the milestone title does not exist, **fail sync** with a
 user-visible error — do not silently ingest zero issues.
