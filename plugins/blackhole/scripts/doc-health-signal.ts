@@ -112,7 +112,7 @@ export const resolveRepoRoot = (argv: string[], ownRoot: string): string => {
 
 const readPreviousContractHash = (file: string): string | null => {
   try {
-    const parsed = JSON.parse(fs.readFileSync(file, 'utf-8')) as { doc_contract_hash?: unknown };
+    const parsed = readJsonFile(file, 'doc-health.json') as { doc_contract_hash?: unknown };
     return typeof parsed.doc_contract_hash === 'string' ? parsed.doc_contract_hash : null;
   } catch {
     return null;
