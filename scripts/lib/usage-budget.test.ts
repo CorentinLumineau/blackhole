@@ -204,6 +204,25 @@ describe('GO worker count is clamped to parallelMax', () => {
   });
 });
 
+
+describe('a leftover usage_budget.max_workers is ignored', () => {
+  test('does not cap or raise the worker count: parallelMax is the only ceiling', () => {
+    const leftoverLow = { ...budget, max_workers: 1 } as typeof budget & { max_workers: number };
+    const leftoverHigh = { ...budget, max_workers: 8 } as typeof budget & { max_workers: number };
+    expect(workersAllowed(usage(0, 0, 900), NOW, leftoverLow, 4).workers).toBe(4);
+    expect(workersAllowed(usage(0, 0, 900), NOW, leftoverHigh, 2).workers).toBe(2);
+  });
+
+  test('resolveUsageBudget does not read max_workers from config.json', () => {
+    const resolved = resolveUsageBudget({ usage_budget: { enabled: true, max_workers: 1 }, parallel_max: 4 });
+    expect('max_workers' in resolved).toBe(false);
+    expect(workersAllowed(usage(0, 0, 900), NOW, resolved, 4).workers).toBe(4);
+    const raised = resolveUsageBudget({ usage_budget: { enabled: true, max_workers: 8 }, parallel_max: 2 });
+    expect(workersAllowed(usage(0, 0, 900), NOW, raised, 2).workers).toBe(2);
+  });
+});
+
+
 describe('weekly pacing to target_at_reset', () => {
   const target = (t: number, extra: Record<string, unknown> = {}): UsageBudgetConfig =>
     resolveUsageBudget({ usage_budget: { enabled: true, weekly: { target_at_reset: t }, ...extra } });

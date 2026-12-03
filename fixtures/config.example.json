@@ -43,7 +43,10 @@
       "perf"
     ],
     "trigger": "on-empty",
-    "loop_interval": 5
+    "loop_interval": 5,
+    "min_priority": 30,
+    "max_issues_per_wave": 10,
+    "max_waves": 6
   },
   "autonomy": {
     "confidence_threshold": 80,

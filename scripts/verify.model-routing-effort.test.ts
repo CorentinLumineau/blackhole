@@ -80,13 +80,13 @@ describe('model-routing.md — reasoning effort (issue #469)', () => {
 describe('config-template.md — worker_effort_policy (issue #469)', () => {
   const template = readConfigTemplate();
 
-  test('example JSON includes worker_effort_policy', () => {
+  test('example JSON does not contain worker_effort_policy', () => {
     const jsonBlockMatch = template.match(/```json\n([\s\S]*?)\n```/);
     expect(jsonBlockMatch).not.toBeNull();
     expect(jsonBlockMatch![1]).not.toContain('"worker_effort_policy"');
   });
 
-  test('field table no longer registers worker_effort_policy (hardcoded cost-optimized)', () => {
-    expect(template).not.toMatch(/\| `worker_effort_policy` \|/);
+  test('field table registers worker_effort_policy as a hardcoded cost-optimized escape hatch', () => {
+    expect(template).toMatch(/\| `worker_effort_policy` \| no \| Hardcoded default `cost-optimized` \(leave unset\)/);
   });
 });

@@ -204,6 +204,8 @@ export function unclaimedKeys(config: Obj): string[] {
   }
   const out: string[] = [];
   for (const [key, value] of Object.entries(config)) {
+    // Retired (ADR-059): the leftover warning on the Decisions / launch surfaces already names it.
+    if (key === 'sleep_mode') continue;
     if (whole.has(key)) continue;
     const claimed = keyed.get(key);
     if (!claimed) out.push(key);

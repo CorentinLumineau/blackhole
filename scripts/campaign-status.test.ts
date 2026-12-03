@@ -569,7 +569,7 @@ describe('renderConfigSummary', () => {
 
     expect(out).toContain('milestone **v0.14.0**');
     expect(out).toContain('**Merge mode:** gated-batch');
-    expect(out).toContain('**Parallel max:** 2');
+    expect(out).toContain('**Parallel max:** 1');
     expect(out).toContain('**Kaizen:** enabled');
     expect(out).toContain('**Docs governance:** disabled');
     expect(out).toContain('**Incident mode:** enabled');

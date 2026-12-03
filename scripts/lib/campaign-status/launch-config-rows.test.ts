@@ -289,4 +289,8 @@ describe('the Other config row', () => {
   test('an invented top-level key is never dropped', () => {
     expect(names({ ...LIVE, zz_new_block: { x: 1 } })).toContain('zz_new_block');
   });
+
+  test('a leftover sleep_mode block is not listed: the retired warning already names it', () => {
+    expect(names({ ...LIVE, sleep_mode: { enabled: true } })).not.toContain('sleep_mode');
+  });
 });

@@ -294,4 +294,24 @@ describe('parallelMaxOf', () => {
     expect(parallelMaxOf({ parallel_max: 6, incident_mode: { enabled: true, parallel_max_override: 2 } })).toBe(2);
     expect(parallelMaxOf({ parallel_max: 6, incident_mode: { enabled: false, parallel_max_override: 2 } })).toBe(6);
   });
+
+  it('enabled must be the boolean true: 1, "true" and a missing flag do not arm the override', () => {
+    const over = { parallel_max_override: 2 };
+    expect(parallelMaxOf({ parallel_max: 6, incident_mode: { enabled: 1, ...over } })).toBe(6);
+    expect(parallelMaxOf({ parallel_max: 6, incident_mode: { enabled: 'true', ...over } })).toBe(6);
+    expect(parallelMaxOf({ parallel_max: 6, incident_mode: over })).toBe(6);
+  });
+
+  it('rejects 0, negative and NaN for parallel_max and for the incident override', () => {
+    expect(parallelMaxOf({ parallel_max: 0 })).toBe(4);
+    expect(parallelMaxOf({ parallel_max: -3 })).toBe(4);
+    expect(parallelMaxOf({ parallel_max: Number.NaN })).toBe(4);
+    expect(parallelMaxOf({ parallel_max: 1.5 })).toBe(4);
+    const armed = (over: unknown) => parallelMaxOf({ parallel_max: 6, incident_mode: { enabled: true, parallel_max_override: over } });
+    expect(armed(0)).toBe(1);
+    expect(armed(-2)).toBe(1);
+    expect(armed(Number.NaN)).toBe(1);
+    expect(armed(1.5)).toBe(1);
+    expect(armed(3)).toBe(3);
+  });
 });
