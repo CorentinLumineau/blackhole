@@ -7,6 +7,7 @@ import { fencedLineMask, markdownHeadings, openFenceAtEnd, sectionEnd, type Mark
 import { writeGovernanceActive, type DocsGovernanceConfig } from './merge-gate/review-artifact.ts';
 import { archivePlanInContent, isAdrPath, normalizeStatusInContent } from './doc-status-vocabulary.ts';
 import { isCarryTargetAllowed } from './carry-target-allowlist.ts';
+import type { TargetOwnership } from './carry-target-ownership.ts';
 import { ROOT_DOC_INDEX_PATH, isRegenerableRootIndex, renderRootIndexFile, rootIndexRowFor } from './doc-index-generate.ts';
 
 // Mechanizes the mechanical two-thirds of `implementer.md` § Carry Staged Artifacts: the
@@ -41,9 +42,13 @@ export type ValidEntry = ManifestEntry & { target_kind: 'new_file' | 'append_row
 
 export type SkippedEntry = { index: number; reason: string };
 
+export type PreservedEntry = { index: number; target_path: string; reason: string };
+
 export type CarryOutcome = {
   carriedPaths: string[];
   skippedEntries: SkippedEntry[];
+  /** `new_file` targets left as they are on disk: a normal re-run result, never a skip. */
+  preservedEntries: PreservedEntry[];
 };
 
 const REQUIRED_FIELDS = [
@@ -378,6 +383,17 @@ const writeCarryTarget = (
 };
 
 /**
+ * Resolves the `docs_governance` kill switch from the campaign config (`config-template.md`
+ * § `docs_governance.enabled` is the SSOT for the default). A missing config file is an absent
+ * block, hence inert; a malformed one throws via `readJsonFile`.
+ */
+export const resolveDocsGovernanceActive = (configPath: string): boolean => {
+  if (!fs.existsSync(configPath)) return false;
+  const config = readJsonFile(configPath, configPath) as { docs_governance?: DocsGovernanceConfig };
+  return writeGovernanceActive(config.docs_governance);
+};
+
+/**
  * Runs the full carry: shape guard already applied by the caller (`loadManifest`) → validate →
  * dispatch per entry. Returns carried target paths (manifest order) and skipped-entry reasons
  * for the caller to log as `new_findings[]` — this function never writes to the ledger itself.
@@ -404,29 +420,28 @@ const writeCarryTarget = (
  * applied on top of the previous one's result. A write failure in the second pass stays
  * entry-scoped, as below.
  */
-/**
- * Resolves the `docs_governance` kill switch from the campaign config (`config-template.md`
- * § `docs_governance.enabled` is the SSOT for the default). A missing config file is an absent
- * block, hence inert; a malformed one throws via `readJsonFile`.
- */
-export const resolveDocsGovernanceActive = (configPath: string): boolean => {
-  if (!fs.existsSync(configPath)) return false;
-  const config = readJsonFile(configPath, configPath) as { docs_governance?: DocsGovernanceConfig };
-  return writeGovernanceActive(config.docs_governance);
-};
-
 export const carryManifest = (
   manifest: Manifest,
   repoRoot: string,
-  opts: { today?: string; stagingRoot?: string; docsGovernanceActive?: boolean; packageRoot?: string } = {},
+  opts: {
+    today?: string;
+    stagingRoot?: string;
+    docsGovernanceActive?: boolean;
+    packageRoot?: string;
+    ownershipOf?: (targetPath: string) => TargetOwnership;
+    /** Names the ref `ownershipOf` compares against, for the `unknown` preservation reason. */
+    baseRef?: string;
+  } = {},
 ): CarryOutcome => {
   // The CLI always passes the resolved flag; direct library callers default to active.
-  if (opts.docsGovernanceActive === false) return { carriedPaths: [], skippedEntries: [] };
+  if (opts.docsGovernanceActive === false) return { carriedPaths: [], skippedEntries: [], preservedEntries: [] };
   const today = opts.today ?? new Date().toISOString().slice(0, 10);
   const stagingRoot = opts.stagingRoot ?? repoRoot;
   const entries = manifest.entries ?? [];
   const { valid, skipped } = validateEntries(entries);
   const carriedPaths: string[] = [];
+  const preservedEntries: PreservedEntry[] = [];
+  const ownershipOf = opts.ownershipOf ?? ((): TargetOwnership => 'unknown');
   // Issue #832 (ADR-031 Phase 2, Task 7b): set when this run carried a `new_file` entry into the
   // root documentation/ tree (excluding decisions/**, governed by its own per-folder INDEX.md) —
   // the trigger to auto-regenerate documentation/INDEX.md once, after the loop, instead of the
@@ -486,10 +501,19 @@ export const carryManifest = (
     }
 
     if (entry.target_kind === 'new_file') {
-      // A target already on disk was committed earlier in this PR (and may have gained sections
-      // since); re-promoting would rewrite it from the stale staged copy, so it carries as a no-op.
-      // A target another entry in this run already planned is not "on disk" yet and still chains.
-      if (fs.existsSync(targetAbs) && !pendingContent.has(targetAbs)) continue;
+      // A doc this PR added or changed may have gained sections the staged copy lacks, so only an
+      // inherited one is overwritten. The review artifact is exempt: it is re-rendered from the
+      // ledger and the committed file must equal that render. A target planned earlier in this run
+      // still chains.
+      if (entry.route !== 'review' && fs.existsSync(targetAbs) && !pendingContent.has(targetAbs)) {
+        const ownership = ownershipOf(entry.target_path);
+        if (ownership !== 'inherited') {
+          const reason =
+            ownership === 'pr-owned' ? 'changed by this PR' : `ownership unknown against ${opts.baseRef ?? 'the base ref'}`;
+          preservedEntries.push({ index, target_path: entry.target_path, reason });
+          continue;
+        }
+      }
       const raw = fs.readFileSync(stagedAbs, 'utf-8');
       const content = decideCopyMode(entry) === 'rewrite' ? rewriteInvestigatorFrontmatter(raw, entry, today) : closeVerbatimStatus(raw, entry);
       // The root index is regenerated after the writes, so a frontmatter value it cannot render
@@ -580,5 +604,5 @@ export const carryManifest = (
     }
   }
 
-  return { carriedPaths, skippedEntries: skipped };
+  return { carriedPaths, skippedEntries: skipped, preservedEntries };
 };

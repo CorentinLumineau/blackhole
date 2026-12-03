@@ -603,8 +603,8 @@ describe('carryManifest — end-to-end against the blackhole-state.md § Staging
 
       // append_row entries are the property that actually matters (a wave of implementer
       // re-spawns must never re-append the same row/bullet);
-      // new_file entries whose target already exists are left untouched on a re-run, so they
-      // are excluded here.
+      // new_file entries are excluded here: without an ownershipOf, a re-run preserves every
+      // existing target except the review artifact (see the ownership suite below).
       const appendRowTargets = exampleManifest.entries
         .filter((e) => e.target_kind === 'append_row')
         .map((e) => e.target_path);
@@ -1326,7 +1326,7 @@ describe('docs_governance kill switch (issue #1400)', () => {
 
       const outcome = carryManifest(manifest, repoRoot, { docsGovernanceActive: false });
 
-      expect(outcome).toEqual({ carriedPaths: [], skippedEntries: [] });
+      expect(outcome).toEqual({ carriedPaths: [], skippedEntries: [], preservedEntries: [] });
       expect(fs.existsSync(path.join(repoRoot, entry.target_path))).toBe(false);
       expect(fs.existsSync(path.join(repoRoot, 'documentation/INDEX.md'))).toBe(false);
     });
@@ -1553,49 +1553,126 @@ describe('carryManifest — status vocabulary normalization and in-PR plan closu
   });
 });
 
-describe('carryManifest — new_file whose target already exists is left untouched', () => {
-  const manifestFor = (stagedPath: string, targetPath: string): Manifest => ({
+describe('carryManifest — new_file whose target already exists', () => {
+  const entryFor = (stagedPath: string, targetPath: string, route = 'plan') => ({
+    route,
+    sub_mode: null,
+    produced_by: route === 'review' ? 'implementer' : 'planner',
+    declared_at: '2026-12-03T00:00:00.000Z',
+    staged_path: stagedPath,
+    target_path: targetPath,
+    target_kind: 'new_file',
+  });
+  const manifestOf = (...entries: Manifest['entries']): Manifest => ({
     issue: 1831,
     updated_at: '2026-12-03T00:00:00.000Z',
-    entries: [
-      {
-        route: 'plan',
-        sub_mode: null,
-        produced_by: 'planner',
-        declared_at: '2026-12-03T00:00:00.000Z',
-        staged_path: stagedPath,
-        target_path: targetPath,
-        target_kind: 'new_file',
-      },
-    ],
+    entries,
   });
+  const put = (root: string, rel: string, content: string): void => {
+    fs.mkdirSync(path.join(root, path.dirname(rel)), { recursive: true });
+    fs.writeFileSync(path.join(root, rel), content);
+  };
+  const staged = '.blackhole/staged/1831/plan-x.md';
+  const target = 'documentation/plans/plan-x.md';
+  const stagedDoc = '---\ntype: plan\nstatus: current\n---\n# Plan\n\nstaged revision\n';
+  const committed = '---\ntype: plan\nstatus: current\n---\n# Plan\n\n## Scope Amendments\n\nadded\n';
+  const read = (root: string, rel: string): string => fs.readFileSync(path.join(root, rel), 'utf-8');
 
-  test('a committed plan doc with added sections is not overwritten by the staged copy', () => {
-    withTempDir('carry-skip-existing', (repoRoot) => {
-      const staged = '.blackhole/staged/1831/plan-x.md';
-      const target = 'documentation/plans/plan-x.md';
-      fs.mkdirSync(path.join(repoRoot, path.dirname(staged)), { recursive: true });
-      fs.mkdirSync(path.join(repoRoot, path.dirname(target)), { recursive: true });
-      fs.writeFileSync(path.join(repoRoot, staged), '---\ntype: plan\nstatus: current\n---\n# Plan\n');
-      const committed = '---\ntype: plan\nstatus: current\n---\n# Plan\n\n## Scope Amendments\n\nadded\n';
-      fs.writeFileSync(path.join(repoRoot, target), committed);
+  test('a target this PR added or changed is left byte-identical and reported as preserved', () => {
+    withTempDir('carry-preserve-owned', (repoRoot) => {
+      put(repoRoot, staged, stagedDoc);
+      put(repoRoot, target, committed);
 
-      const outcome = carryManifest(manifestFor(staged, target), repoRoot, { today: '2026-12-03' });
+      const outcome = carryManifest(manifestOf(entryFor(staged, target)), repoRoot, {
+        today: '2026-12-03',
+        ownershipOf: () => 'pr-owned',
+      });
 
-      expect(fs.readFileSync(path.join(repoRoot, target), 'utf-8')).toBe(committed);
+      expect(read(repoRoot, target)).toBe(committed);
       expect(outcome.carriedPaths).toEqual([]);
       expect(outcome.skippedEntries).toEqual([]);
+      expect(outcome.preservedEntries).toEqual([{ index: 0, target_path: target, reason: 'changed by this PR' }]);
+    });
+  });
+
+  test('a target inherited unchanged from the base takes the staged update', () => {
+    withTempDir('carry-update-inherited', (repoRoot) => {
+      put(repoRoot, staged, stagedDoc);
+      put(repoRoot, target, committed);
+      const asked: string[] = [];
+
+      const outcome = carryManifest(manifestOf(entryFor(staged, target)), repoRoot, {
+        today: '2026-12-03',
+        ownershipOf: (t) => {
+          asked.push(t);
+          return 'inherited';
+        },
+      });
+
+      expect(asked).toEqual([target]);
+      expect(read(repoRoot, target)).toContain('staged revision');
+      expect(outcome.carriedPaths).toEqual([target, 'documentation/INDEX.md']);
+      expect(outcome.preservedEntries).toEqual([]);
+    });
+  });
+
+  test('unknown ownership, the library default, preserves and names the base ref', () => {
+    withTempDir('carry-preserve-unknown', (repoRoot) => {
+      put(repoRoot, staged, stagedDoc);
+      put(repoRoot, target, committed);
+
+      const outcome = carryManifest(manifestOf(entryFor(staged, target)), repoRoot, {
+        today: '2026-12-03',
+        baseRef: 'origin/main',
+      });
+
+      expect(read(repoRoot, target)).toBe(committed);
+      expect(outcome.carriedPaths).toEqual([]);
+      expect(outcome.preservedEntries).toEqual([
+        { index: 0, target_path: target, reason: 'ownership unknown against origin/main' },
+      ]);
+    });
+  });
+
+  test('a review artifact is re-rendered over a copy this PR already committed', () => {
+    withTempDir('carry-review-rerender', (repoRoot) => {
+      const reviewStaged = '.blackhole/staged/1831/review-x.md';
+      const reviewTarget = 'documentation/reviews/review-x.md';
+      put(repoRoot, reviewStaged, '---\ntype: review\nstatus: current\n---\n# Review\n\nround 2\n');
+      put(repoRoot, reviewTarget, '---\ntype: review\nstatus: current\n---\n# Review\n\nround 1\n');
+
+      const outcome = carryManifest(manifestOf(entryFor(reviewStaged, reviewTarget, 'review')), repoRoot, {
+        today: '2026-12-03',
+        ownershipOf: () => 'pr-owned',
+      });
+
+      expect(read(repoRoot, reviewTarget)).toContain('round 2');
+      expect(outcome.carriedPaths).toContain(reviewTarget);
+      expect(outcome.preservedEntries).toEqual([]);
+    });
+  });
+
+  test('two entries on one target in a run chain, the later one winning', () => {
+    withTempDir('carry-chain-same-target', (repoRoot) => {
+      const later = '.blackhole/staged/1831/plan-x-later.md';
+      put(repoRoot, staged, stagedDoc);
+      put(repoRoot, later, stagedDoc.replace('staged revision', 'later revision'));
+
+      const outcome = carryManifest(manifestOf(entryFor(staged, target), entryFor(later, target)), repoRoot, {
+        today: '2026-12-03',
+      });
+
+      expect(read(repoRoot, target)).toContain('later revision');
+      expect(outcome.carriedPaths).toEqual([target, target, 'documentation/INDEX.md']);
+      expect(outcome.preservedEntries).toEqual([]);
     });
   });
 
   test('an absent target is still carried', () => {
     withTempDir('carry-absent-target', (repoRoot) => {
-      const staged = '.blackhole/staged/1831/plan-y.md';
-      const target = 'documentation/plans/plan-y.md';
-      fs.mkdirSync(path.join(repoRoot, path.dirname(staged)), { recursive: true });
-      fs.writeFileSync(path.join(repoRoot, staged), '---\ntype: plan\nstatus: current\n---\n# Plan\n');
+      put(repoRoot, staged, stagedDoc);
 
-      const outcome = carryManifest(manifestFor(staged, target), repoRoot, { today: '2026-12-03' });
+      const outcome = carryManifest(manifestOf(entryFor(staged, target)), repoRoot, { today: '2026-12-03' });
 
       expect(outcome.carriedPaths).toContain(target);
       expect(fs.existsSync(path.join(repoRoot, target))).toBe(true);
