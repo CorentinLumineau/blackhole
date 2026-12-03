@@ -22,8 +22,9 @@ sessions and fails on repositories that still carry a classic Project. On any ch
 
 **Name the repository on every call.** `gh` resolves the repository from the working directory,
 not from the number, and a PR or issue number can exist in two repos of one multi-repo campaign.
-Every porcelain call that takes a number or acts on a PR (`gh pr create|edit|comment|view|merge`,
-`gh issue edit|comment|close`) carries `--repo <owner/name>`, and every REST call spells
+Every `gh pr`, `gh issue` and `gh run` call (create, edit, comment, view, diff, checks, merge,
+close, list, rerun) carries `--repo <owner/name>`; the bare forms in the playbooks and the table
+below are shorthand, so add the flag when you run them. Every REST call spells
 `repos/<owner>/<repo>/...` from the repo the brief names, never from the cwd. A body or comment
 write is verified by reading the PR back from that repo. A `Closes #N` in a PR body must resolve
 to an issue in the PR's own repo.
