@@ -207,3 +207,44 @@ describe('plan-quality-gate CLI — --repo-root scoping (issue #891)', () => {
     expect(result.critical_files_exist).toBe(false);
   });
 });
+
+describe('plan-quality-gate CLI — member_ac_mapping (batch PR per-member criteria)', () => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = makeTempDir('plan-quality-gate-members');
+  });
+
+  afterEach(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const gate = async (lines: string[]) => {
+    const planPath = path.join(dir, 'plan.md');
+    fs.writeFileSync(planPath, lines.join('\n'));
+    const proc = run(['--plan-file', planPath, '--repo-root', dir]);
+    const [code, stdout] = await Promise.all([proc.exited, new Response(proc.stdout).text()]);
+    expect(code).toBe(0);
+    return JSON.parse(stdout);
+  };
+
+  test('a member block with no AC bullet makes member_ac_mapping false', async () => {
+    const result = await gate(['## Member Criteria', '### #1', '- AC1: a', '### #2', 'no bullets here']);
+    expect(result.member_ac_mapping).toBe(false);
+  });
+
+  test('every member mapped makes member_ac_mapping true', async () => {
+    const result = await gate(['## Member Criteria', '### #1', '- AC1: a', '### #2', '- AC1: b']);
+    expect(result.member_ac_mapping).toBe(true);
+  });
+
+  test('a single-member section is not a batch and fails the mapping', async () => {
+    const result = await gate(['## Member Criteria', '### #1', '- AC1: a']);
+    expect(result.member_ac_mapping).toBe(false);
+  });
+
+  test('a plan without the section carries no member_ac_mapping key', async () => {
+    const result = await gate(['## Objective', 'single issue']);
+    expect('member_ac_mapping' in result).toBe(false);
+  });
+});

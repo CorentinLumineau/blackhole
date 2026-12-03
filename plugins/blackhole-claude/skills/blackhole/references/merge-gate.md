@@ -30,7 +30,7 @@ poll/retry/rerun mechanics themselves are `phase-loop.md` § Merge protocol step
 
 - **Applies to `ci_wait: poll` only.** With `ci_wait: pr-events` (run context) the wait is event
   driven (`project-thread-mode.md` § CI wait). Either way the verdict comes from `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/ci-verdict.ts
-  --checks <file> --runs <runs file>` (the head's `actions/runs`), which reads `merge_ready.required_checks`
+  --checks <file> --runs <runs file>` (the head's `actions/runs`; a newer same-workflow run replaces an older failing or cancelled one), which reads `merge_ready.required_checks`
   (`--required <name>` overrides). Nothing executed, or a required check missing or skipped, is
   `pending`; with no list any skipped gating check is `pending`, naming `merge_ready.required_checks`.
 - **Interval**: poll `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/pr-readiness.ts --json <n>` every 60s while the background CI-wait is outstanding; a `gate_run` of `"absent"` (the `gate-absent` reason) is not pending: the gate workflow never ran on that head.
@@ -44,6 +44,13 @@ poll/retry/rerun mechanics themselves are `phase-loop.md` § Merge protocol step
   implementer fix-loop routing via `V-CI-01`).
 - **Coverage**: the polled CI run's `verify` job includes `bun test` (`verify.yml`'s
   "Run test suite" step, issue #747) — C3 "CI green" already covers the full suite.
+
+## Refusal note tokens
+
+A refusal that leaves the PR open writes one `queue-dag.md` § notes token, which `drainStep` reads
+to pick the next step: a red `ci-verdict` writes `ci-red`; a moved base writes `restack`; § 5's
+missing review artifact writes `artifact-unpromoted`; a `pr-lint` label failure writes
+`label-missing`. A refusal with no token leaves the entry at `merge-gate`, which re-reads state.
 
 ## 1. `mergeEligible(issue) -> bool`
 

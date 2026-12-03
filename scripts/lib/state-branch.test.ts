@@ -56,6 +56,19 @@ const withRemote = (fn: (clone: (name: string) => string) => void) =>
   });
 
 describe('state branch store (ADR-049)', () => {
+  test('a state file over 1 MiB restores byte-for-byte (regression for #1824)', () => {
+    withRemote((clone) => {
+      const a = clone('a');
+      const big = Buffer.from(Array.from({ length: 2 * 1024 * 1024 }, (_, i) => (i * 31 + 7) % 251));
+      write(a, { '.blackhole/queue.json': big });
+      expect(pushState(a, 'big').status).toBe('pushed');
+
+      const b = clone('b');
+      expect(pullState(b).status).toBe('restored');
+      expect(fs.readFileSync(path.join(b, '.blackhole/queue.json')).equals(big)).toBe(true);
+    });
+  });
+
   test('a fresh clone restores queue, ledger, checkpoint, plans and staging byte-for-byte', () => {
     withRemote((clone) => {
       const a = clone('a');

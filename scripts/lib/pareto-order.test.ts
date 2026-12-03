@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { QueueIssue } from './campaign-status/types.ts';
-import { needsDrain, orderIssues, orderReady, selectBatch, unscoredIn, waveOf } from './pareto-order.ts';
+import { drainStep, heldOf, orderIssues, orderReady, readyHold, selectBatch, unscoredIn, waveOf, type DrainStep } from './pareto-order.ts';
 
 const p = (gain: number, effort: number) => ({ gain, effort, priority: gain * (11 - effort) });
 const ready = (extra: QueueIssue = {}): QueueIssue => ({ status: 'ready', ...extra });
@@ -97,39 +97,137 @@ describe('orderIssues', () => {
   });
 });
 
-describe('needsDrain', () => {
-  test('a numeric pr that is not done and not a delivered/foreign/owner-gate note needs work', () => {
-    expect(needsDrain({ status: 'in-flight', phase: 'review', pr: 10 })).toBe(true);
-    expect(needsDrain({ status: 'in-flight', phase: 'implement', pr: 11 })).toBe(true);
-    expect(needsDrain({ status: 'blocked', pr: 12, notes: 'merge-conflict-semantic:a.ts' })).toBe(true);
-    expect(needsDrain({ status: 'ready' })).toBe(false);
-    expect(needsDrain({ status: 'in-flight' })).toBe(false);
-    expect(needsDrain({ status: 'merged', pr: 13 })).toBe(false);
-    expect(needsDrain({ status: 'closed', pr: 14 })).toBe(false);
-    expect(needsDrain({ status: 'in-flight', pr: 15, notes: 'delivered-at-LGTM (leave-open) — awaiting human merge' })).toBe(false);
-    expect(needsDrain({ status: 'in-flight', pr: 16, notes: 'needs-chef: workflows' })).toBe(false);
-    expect(needsDrain({ status: 'blocked', pr: 17, notes: 'another lane: in-progress:antigravity' })).toBe(false);
-    expect(needsDrain({ status: 'blocked', pr: 18, notes: 'open PR: renovate/foo' })).toBe(false);
-    expect(needsDrain({ status: 'blocked', pr: 19, notes: 'another session: abc' })).toBe(false);
-    expect(needsDrain({ status: 'blocked', pr: 20, notes: 'awaiting-user-clarification' })).toBe(false);
-    expect(needsDrain({ status: 'blocked', pr: 21, notes: 'waiting-on-trunk-fix #9' })).toBe(false);
-    expect(needsDrain({ status: 'blocked', pr: 22, notes: 'awaiting-plan-approval' })).toBe(false);
-    expect(needsDrain({ status: 'blocked', pr: 23, notes: 'awaiting-plan' })).toBe(false);
+const openPr = (extra: QueueIssue = {}): QueueIssue => ({ status: 'in-flight', phase: 'review', pr: 10, ...extra });
+const facts = (verdict: string | null, mergeable: boolean | null = true, state: 'open' | 'merged' | 'closed-unmerged' | 'unknown' = 'open') =>
+  ({ pr_facts: { state, verdict, mergeable, read_at: '2026-12-02T00:00:00.000Z' } }) as QueueIssue;
+const worker = (step: string, weight: 'light' | 'heavy'): DrainStep => ({ kind: 'worker', step, weight }) as DrainStep;
+const action = (name: string): DrainStep => ({ kind: 'action', action: name, weight: 'light' }) as DrainStep;
+const held = (reason: string): DrainStep => ({ kind: 'held', reason, weight: null }) as DrainStep;
+
+describe('drainStep', () => {
+  test.each([
+    ['1 stamped', openPr({ dispatch: { receipt_id: 'r', role: 'implementer', step: 'fix-round', at: 't' }, ...facts('LGTM') }), held('running')],
+    ['2 another lane', openPr({ status: 'blocked', notes: 'another lane: in-progress:antigravity' }), held('foreign')],
+    ['2 open PR', openPr({ status: 'blocked', notes: 'open PR: renovate/foo' }), held('foreign')],
+    ['2 another session', openPr({ status: 'blocked', notes: 'another session: abc' }), held('foreign')],
+    ['3 awaiting-user', openPr({ status: 'blocked', notes: 'awaiting-user-clarification' }), held('owner')],
+    ['3 awaiting-plan', openPr({ status: 'blocked', notes: 'awaiting-plan-approval' }), held('owner')],
+    ['3 linked-pr-landed', openPr({ status: 'blocked', notes: 'linked-pr-landed #10' }), held('owner')],
+    ['4 trunk fix', openPr({ status: 'blocked', notes: 'waiting-on-trunk-fix #9' }), held('trunk-fix')],
+    ['5 delivered', openPr({ notes: 'delivered-at-LGTM (leave-open) — awaiting human merge', ...facts('LGTM') }), held('owner-merge')],
+    ['5 needs-chef', openPr({ notes: 'needs-chef: workflows' }), held('owner-merge')],
+    ['6 merged state', openPr(facts('LGTM', true, 'merged')), held('pr-state-unknown')],
+    ['6 unknown state', openPr(facts(null, null, 'unknown')), held('pr-state-unknown')],
+    ['7 no verdict', openPr(facts(null)), worker('review', 'light')],
+    ['7 unknown verdict', openPr(facts('PENDING')), worker('review', 'light')],
+    ['8 needs changes', openPr(facts('NEEDS_CHANGES')), worker('fix-round', 'heavy')],
+    ['8 critical', openPr(facts('CRITICAL_ISSUES')), worker('fix-round', 'heavy')],
+    ['9 ci-red', openPr({ notes: 'ci-red', ...facts('LGTM') }), worker('ci-fix', 'heavy')],
+    ['10 conflicting', openPr(facts('LGTM', false)), worker('rebase', 'heavy')],
+    ['10 restack', openPr({ notes: 'restack', ...facts('LGTM') }), worker('rebase', 'heavy')],
+    ['10 semantic conflict', openPr({ status: 'blocked', notes: 'merge-conflict-semantic:a.ts', ...facts('LGTM') }), worker('rebase', 'heavy')],
+    ['11 artifact', openPr({ notes: 'artifact-unpromoted', ...facts('LGTM') }), worker('promote-artifact', 'light')],
+    ['12 label', openPr({ notes: 'label-missing', ...facts('LGTM') }), action('fix-metadata')],
+    ['13 clean', openPr(facts('LGTM')), action('merge-gate')],
+    ['13 mergeable unread is not clean but is not a conflict', openPr(facts('LGTM', null)), action('merge-gate')],
+  ] as Array<[string, QueueIssue, DrainStep]>)('row %s', (_row, issue, expected) => {
+    expect(drainStep(issue)).toEqual(expected);
   });
 
-  test('a linked PR that landed while the issue stays open is never drained or selected', () => {
-    const landed = { status: 'blocked', phase: 'review', pr: 5825, notes: 'linked-pr-landed #5825' } as QueueIssue;
-    expect(needsDrain(landed)).toBe(false);
-    const issues = { '42': landed, '43': { status: 'ready', phase: 'handle' } } as Record<string, QueueIssue>;
-    expect(orderReady(issues)).toEqual([43]);
-    expect(selectBatch(issues, 4)).toEqual([43]);
+  test('an unstamped in-flight PR at phase review with no pr_facts reads as review', () => {
+    expect(drainStep({ status: 'in-flight', phase: 'review', pr: 12 })).toEqual(worker('review', 'light'));
+  });
+
+  test('a stamped entry with no PR is held running; a done entry or one with neither PR nor stamp is not drain work', () => {
+    expect(drainStep({ status: 'in-flight', dispatch: { receipt_id: 'r', role: 'planner', step: 'plan', at: 't' } })).toEqual(held('running'));
+    expect(drainStep({ status: 'merged', pr: 13 })).toBeNull();
+    expect(drainStep({ status: 'closed', pr: 14 })).toBeNull();
+    expect(drainStep({ status: 'ready' })).toBeNull();
+    expect(drainStep({ status: 'in-flight' })).toBeNull();
   });
 
   test('foreign and delivered notes match only at the start; owner-gate tokens match as a substring', () => {
-    expect(needsDrain({ status: 'blocked', pr: 24, notes: 'overlap with #9; another lane: later' })).toBe(true);
-    expect(needsDrain({ status: 'in-flight', pr: 25, notes: 'review then needs-chef' })).toBe(true);
-    expect(needsDrain({ status: 'blocked', pr: 26, notes: 'open PR without colon' })).toBe(true);
-    expect(needsDrain({ status: 'blocked', pr: 27, notes: 'blocked; awaiting-plan later' })).toBe(false);
+    expect(drainStep({ status: 'blocked', pr: 24, notes: 'overlap with #9; another lane: later' })).toEqual(worker('review', 'light'));
+    expect(drainStep({ status: 'in-flight', pr: 25, notes: 'review then needs-chef' })).toEqual(worker('review', 'light'));
+    expect(drainStep({ status: 'blocked', pr: 26, notes: 'open PR without colon' })).toEqual(worker('review', 'light'));
+    expect(drainStep({ status: 'blocked', pr: 27, notes: 'blocked; awaiting-plan later' })).toEqual(held('owner'));
+  });
+
+  test('a linked PR that landed while the issue stays open is held and never selected', () => {
+    const landed = { status: 'blocked', phase: 'review', pr: 5825, notes: 'linked-pr-landed #5825' } as QueueIssue;
+    const issues = { '42': landed, '43': { status: 'ready', phase: 'handle' } } as Record<string, QueueIssue>;
+    expect(orderReady(issues)).toEqual([43]);
+    expect(selectBatch(issues, 4)).toEqual([43]);
+    expect(heldOf(issues)).toEqual([{ issue: 42, reason: 'owner' }]);
+  });
+});
+
+describe('readyHold', () => {
+  test('names the gate that holds a ready entry, null when none does', () => {
+    expect(readyHold(ready({ notes: 'awaiting-user-clarification' }))).toBe('owner');
+    expect(readyHold(ready({ notes: 'another lane: in-progress:x' }))).toBe('foreign');
+    expect(readyHold(ready({ notes: 'waiting-on-trunk-fix #4' }))).toBe('trunk-fix');
+    expect(readyHold(ready({ notes: 'overlap with #9' }))).toBeNull();
+    expect(readyHold(ready())).toBeNull();
+  });
+});
+
+describe('heldOf', () => {
+  test('lists held drain entries and held ready entries by issue number with their reason', () => {
+    const issues = {
+      '3': ready({ notes: 'awaiting-user-clarification' }),
+      '7': openPr({ dispatch: { receipt_id: 'r', role: 'implementer', step: 'review', at: 't' } }),
+      '5': openPr({ notes: 'delivered-at-LGTM (leave-open)', ...facts('LGTM') }),
+      '6': openPr(facts('LGTM')),
+      '8': ready(),
+    } as Record<string, QueueIssue>;
+    expect(heldOf(issues)).toEqual([
+      { issue: 3, reason: 'owner' },
+      { issue: 5, reason: 'owner-merge' },
+      { issue: 7, reason: 'running' },
+    ]);
+  });
+});
+
+describe('ready entries behind a gate', () => {
+  test('a ready entry with an owner note is neither ordered nor selected, and is listed as held', () => {
+    const issues = { '1': ready({ notes: 'awaiting-user-clarification', pareto: p(10, 1) }), '2': ready({ pareto: p(2, 9) }) } as Record<string, QueueIssue>;
+    expect(orderReady(issues)).toEqual([2]);
+    expect(selectBatch(issues, 4)).toEqual([2]);
+    expect(heldOf(issues)).toEqual([{ issue: 1, reason: 'owner' }]);
+  });
+});
+
+describe('merge actions', () => {
+  test('an LGTM PR is a merge-gate action that takes no batch slot', () => {
+    const issues = { '1': openPr(facts('LGTM')), '2': ready({ pareto: p(5, 5) }) } as Record<string, QueueIssue>;
+    expect(drainStep(issues['1'])).toEqual(action('merge-gate'));
+    expect(orderReady(issues)).toEqual([1, 2]);
+    expect(selectBatch(issues, 4)).toEqual([2]);
+  });
+
+  test('actions follow the merge order: a stacked parent before its higher-Pareto child', () => {
+    const issues = {
+      '1': openPr({ pr: 11, stacked_on: 2, pareto: p(10, 1), ...facts('LGTM') }),
+      '2': openPr({ pr: 12, pareto: p(2, 9), ...facts('LGTM') }),
+    } as Record<string, QueueIssue>;
+    expect(orderReady(issues)).toEqual([2, 1]);
+  });
+});
+
+describe('dependency hold', () => {
+  test('a ready issue behind an unmet dependency is not selected even when wave 0 is empty', () => {
+    const issues = {
+      '1': { status: 'in-flight', phase: 'implement' },
+      '2': ready({ depends_on: [1], pareto: p(10, 1) }),
+    } as Record<string, QueueIssue>;
+    expect(orderReady(issues)).toEqual([2]);
+    expect(selectBatch(issues, 4)).toEqual([]);
+  });
+
+  test('a merged dependency releases the issue', () => {
+    const issues = { '1': { status: 'merged' }, '2': ready({ depends_on: [1] }) } as Record<string, QueueIssue>;
+    expect(selectBatch(issues, 4)).toEqual([2]);
   });
 });
 
@@ -154,13 +252,15 @@ describe('drain-first', () => {
     expect(selectBatch(issues, 2, [2])).toEqual([1, 2]);
   });
 
-  test('a drain PR in a later wave does not leapfrog a wave-0 ready issue', () => {
+  test('a wave-1 drain PR ranks before a wave-0 new issue and takes a batch slot', () => {
     const issues = {
       '1': fresh,
-      '2': { status: 'in-flight', phase: 'review', pr: 60, pareto: p(2, 9), depends_on: [1] },
+      '2': { status: 'in-flight', phase: 'review', pr: 60, pareto: p(2, 9), depends_on: [3] },
+      '3': { status: 'in-flight', phase: 'implement' },
     } as Record<string, QueueIssue>;
-    expect(selectBatch(issues, 1)).toEqual([1]);
-    expect(orderReady(issues)).toEqual([1, 2]);
+    expect(orderReady(issues)).toEqual([2, 1]);
+    expect(selectBatch(issues, 2)).toEqual([2, 1]);
+    expect(selectBatch(issues, 1)).toEqual([2]);
   });
 
   test('delivered-at-LGTM and foreign-lane PRs are not selected over new ready issues', () => {
@@ -171,6 +271,7 @@ describe('drain-first', () => {
     } as Record<string, QueueIssue>;
     expect(orderReady(issues)).toEqual([3]);
     expect(selectBatch(issues, 2)).toEqual([3]);
+    expect(heldOf(issues)).toEqual([{ issue: 1, reason: 'owner-merge' }, { issue: 2, reason: 'foreign' }]);
   });
 
   test('two drain PRs follow Pareto, then a pin, inside the drain group; drain-only queues still select', () => {
