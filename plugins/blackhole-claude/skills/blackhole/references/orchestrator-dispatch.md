@@ -8,6 +8,8 @@ Before spawning an implementer for issue N, run these four steps in order (from 
    It validates the return with the router schema and writes the `routing_decisions` row and the queue
    `route` together; the same route again writes nothing. Exit 1 means the return was refused and both
    files are untouched: do not continue.
+   Record runs only when a router worker returned a route this turn: a fix-round respawn
+   (`review_iteration >= 1`) has no new router return, so skip step 1 (steps 2-4 unchanged).
 2. **Gate**:
    `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/route-artifacts.ts --issue <N> --campaign-dir <abs repo-root>/.blackhole --phase dispatch`.
 3. **Claim**: `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/claim-labels.ts --issue <N> --campaign-dir .blackhole` (§ Contract claim

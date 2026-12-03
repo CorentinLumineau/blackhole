@@ -307,13 +307,14 @@ co-located `*.test.ts`.
 ---
 
 ## Active Constraints
-- GitHub native stacked PRs are gated by the probed `stack_api` run-context fact (`available`, `unavailable` or `unknown`), never a config key; only `available` enables anything native, and the retarget, mid-stack-merge and parent guards that ADR-078 specifies follow in a later slice (ADR-078)
+- GitHub native stacked PRs are gated by the probed `stack_api` run-context fact (`available`, `unavailable` or `unknown`), never a config key; only `available` enables anything native, and a member of an open native stack is never retargeted, merges only as the bottom and is a stack parent only as the top (ADR-078)
 - No tool-call-denying hook ships in any harness build; gates are non-hook (ADR-065)
 - A campaign session must register a heartbeat in the git common dir campaign registry and must not start, dispatch, or link a PR for an issue held by another live session's claims; a clean detection states its reach (clone), never a bare solo (ADR-057)
 - Playbook prose invokes bundled scripts only by source path (`bun run scripts/<file>.ts`), never by a `package.json` alias; `status` and `doctor` resolve the campaign from the working directory (ADR-056)
 - A path may be exempted from the V-STACK-02 overlap test only when it is regenerated wholesale from the merged tree and a blocking verify check fails when it is stale — list it in the `REGENERATED_PATHS` code constant, never through a config key, repo attribute, or path prefix, and keep every conflict outside it stacking, except pure row additions to an `APPEND_ONLY_PATHS` file (ADR-055)
 - A mechanical check whose second data source lives in a separate, private repository must compare against a periodically-refreshed vendored snapshot committed to this repo — never a live cross-repo parse or a wait-for-remote-emission design — because GitHub Actions does not forward repository secrets to fork-triggered `pull_request` runs, so a PR-gating check has no reachable path to a private counterpart repo regardless of any future secret configuration (analyze: issue #869)
 - An `{{INCLUDE}}` marker is a directive only in a file declared in `INCLUDE_MARKER_SITES`;
+- A forge sub-issue edge is read back into `epic_parent` only and never becomes a scheduling edge; only a native blocked-by edge naming a queue issue becomes `depends_on` (ADR-079)
   everywhere else — in every entry path into `expandIncludes`, including the build — it is inert
   prose, never a build-time or check-time expansion (ADR-039)
 - An agent prompt may be authored as many files but must compile to exactly one file per agent

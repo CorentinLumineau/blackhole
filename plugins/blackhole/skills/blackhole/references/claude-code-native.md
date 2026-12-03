@@ -141,6 +141,10 @@ Rules that differ from the other harnesses:
   lists them) and `--thinking` one of `off|minimal|low|medium|high|xhigh|max` (`model-routing.md`
   § Unharnessed). A worker's session log is dropped unless `--keep-session` is passed.
 
+## CI-wait cadence
+
+An unharnessed barrier (a detached background poll standing in for a missing completion notification) follows the cadence rule in `merge-gate.md` § CI-wait poller contract; this file does not restate it.
+
 ## Cross-session budget transport
 
 The manager/peer shared-budget protocol (`multitask-mode.md` § Shared usage budget) needs a way

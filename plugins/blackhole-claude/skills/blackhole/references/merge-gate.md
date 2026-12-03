@@ -33,7 +33,8 @@ poll/retry/rerun mechanics themselves are `phase-loop.md` § Merge protocol step
   --checks <file> --runs <runs file>` (the head's `actions/runs`; a newer same-workflow run replaces an older failing or cancelled one), which reads `merge_ready.required_checks`
   (`--required <name>` overrides). Nothing executed, or a required check missing or skipped, is
   `pending`; with no list any skipped gating check is `pending`, naming `merge_ready.required_checks`.
-- **Interval**: poll `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/pr-readiness.ts --json <n>` (only with `decisions.owner_gate.gate_workflow` set, else `gh pr checks <n>`; see `phase-loop.md` step 2) every 60s while the background CI-wait is outstanding; a `gate_run` of `"absent"` (the `gate-absent` reason) is not pending: the gate workflow never ran on that head.
+- **Interval**: poll `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/pr-readiness.ts --json <n>` (only with `decisions.owner_gate.gate_workflow` set, else `gh pr checks <n>`; see `phase-loop.md` step 2) every 120s while the background CI-wait is outstanding (cadence floor: **Cadence** below); a `gate_run` of `"absent"` (the `gate-absent` reason) is not pending: the gate workflow never ran on that head.
+- **Cadence (canonical)**: Never run `gh run watch` without `--interval >= 120`; prefer one status read per turn or a background poll of at least 120 s; analyses over many runs or jobs go through a workflow or a cached export, never N REST calls.
 - **Cap**: 20 minutes of total CI-wait per PR before the 2-retry/reclassify
   path in `phase-loop.md` step 2 takes over: above the `V-PARETO-01` foreground
   10 min threshold (a background wait), well under the 40-45 min waits flagged as excessive.
@@ -458,6 +459,8 @@ merges into*. A stacked PR — base a sibling feature branch — produced output
 from a merge onto the campaign base, and `queue.json` then recorded a landing that never reached
 `target_branch`. Stacking stays legitimate; the silence around it does not. § 7 owns the stacked
 *children* of a merging parent; this section owns the base the merging PR itself lands on.
+
+**Native stack guard**: a PR that is a member of an open GitHub native stack merges only as the bottom of its stack and is never retargeted (`bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/native-stack.ts guard --action merge`, ADR-078; ADR-051 D4 is unchanged for Blackhole's own actions).
 
 **Pre-merge assertion** (`phase-loop.md` § Merge protocol **Step 0.8**). Read the PR's `baseRefName`
 and require it to equal `config.json`'s `target_branch`. A different base proceeds only when

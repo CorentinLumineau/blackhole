@@ -5,6 +5,7 @@ import { ownsBuildOutput } from './lib/build/paths.ts';
 import { createForgeAdapter } from './lib/forge-adapter/index.ts';
 import type { ForgeType } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
+import { readRecordedStackApi } from './lib/native-stack.ts';
 import { adapterSnapshotIo, buildOpenPrSnapshot, PR_REF_PREFIX, type OpenPrSnapshot } from './lib/open-pr-snapshot.ts';
 import { olderOnly } from './lib/stack-lifecycle.ts';
 import { mergeTreeVerdict, pickParent, type ConflictVerdict } from './lib/stack-overlap.ts';
@@ -34,7 +35,10 @@ export const evaluateStackGate = (pr: number, snapshot: OpenPrSnapshot, conflict
     case 'defer':
       return {
         exit: 1,
-        message: `V-STACK-02: PR #${pr} overlaps #${result.parent} but the stack depth cap is reached; wait for the chain under #${result.parent} to land`,
+        message:
+          result.reason === 'native-stack'
+            ? `V-STACK-02: PR #${pr} overlaps #${result.parent}, which is inside a native stack and not its top; wait for the stack to land or until #${result.parent} is the top`
+            : `V-STACK-02: PR #${pr} overlaps #${result.parent} but the stack depth cap is reached; wait for the chain under #${result.parent} to land`,
       };
     case 'stack': {
       const also = result.alsoOverlaps.length > 0 ? ` It also overlaps #${result.alsoOverlaps.join(', #')} in another chain.` : '';
@@ -90,7 +94,9 @@ const main = async (): Promise<number> => {
     if (!FORGES.includes(forgeFlag)) usage();
     const forge = forgeFlag as ForgeType;
     const adapter = createForgeAdapter({ repo: flags['repo-slug'] as string, forge });
-    snapshot = await buildOpenPrSnapshot(adapterSnapshotIo(adapter, repoRoot, path.join(repoRoot, '.blackhole', 'pr-files-cache.json')));
+    snapshot = await buildOpenPrSnapshot(
+      adapterSnapshotIo(adapter, repoRoot, path.join(repoRoot, '.blackhole', 'pr-files-cache.json'), readRecordedStackApi(path.join(repoRoot, '.blackhole'))),
+    );
     conflicts = (me, other) =>
       mergeTreeVerdict(
         (args) => {

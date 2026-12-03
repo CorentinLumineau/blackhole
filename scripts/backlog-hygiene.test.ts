@@ -89,6 +89,9 @@ function makeFakeForge(opts: {
     prUpdateBranch: async () => ({ verdict: 'UPDATED' }),
     getDependencies: async () => ({ native: false, blockedBy: [] }),
     setDependencies: async () => ({ native: false, blockedBy: [] }),
+    getSubIssues: async () => ({ supported: false, children: [] }),
+    addSubIssue: async () => {},
+    removeSubIssue: async () => {},
     claim: async () => ({ verdict: 'CLAIMED' }),
     release: async (issue, lane): Promise<ReleaseResult> => {
       if (opts.failOn?.release === issue) throw new Error('release failed');

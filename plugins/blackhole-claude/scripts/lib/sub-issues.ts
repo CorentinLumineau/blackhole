@@ -1,0 +1,170 @@
+import type { ForgeAdapter } from './forge-adapter/types.ts';
+
+// Mirrors a queue issue's `epic_parent` to a native GitHub sub-issue link and reads a forge-added
+// parent back (forge-sync.md § 6.8). The queue stays the source of truth: a forge sub-issue edge
+// only ever becomes `epic_parent`, never a `depends_on` edge, so a tree the queue does not
+// schedule by cannot block a merge. Same three-way rule as the dependency sync, against the parent
+// recorded at the last sync (`forge_parent.synced`).
+
+/** Parents read per sync; the rest wait for the next run, oldest read first. */
+export const SUB_ISSUE_PARENT_READ_BUDGET = 20;
+/** Sub-issue adds and removes per sync; the rest wait for the next run. */
+export const SUB_ISSUE_WRITE_BUDGET = 30;
+
+/** The parent the last sync saw on the forge (null: none) and when that parent was last read. */
+export type ForgeParentState = { synced: number | null; read_at?: string };
+
+export type SubIssueEntry = { status?: string; epic_parent?: number | null; forge_parent?: ForgeParentState };
+
+export type SubIssueOp = { op: 'add' | 'remove'; parent: number; child: number };
+
+export type SubIssueRow = {
+  child: number;
+  /** The queue's `epic_parent` before the sync. */
+  queue: number | null;
+  /** The parent the forge lists the child under. */
+  forge: number | null;
+  action: 'none' | 'adopt' | 'push' | 'failed' | 'deferred';
+  ops: SubIssueOp[];
+  /** The child's new `epic_parent`. */
+  epicParent: number | null;
+  /** The child's new `forge_parent.synced`. */
+  synced: number | null;
+  reason?: string;
+  /** False on a dry run or when a write did not read back; set by `syncSubIssues`. */
+  applied?: boolean;
+};
+
+const SATISFIED = new Set(['merged', 'closed']);
+const live = (e: SubIssueEntry) => !SATISFIED.has(e.status ?? '');
+
+/** Every parent a live child names in the queue or recorded at the last sync, oldest read first, split at the read budget. */
+export function parentsToRead(issues: Record<string, SubIssueEntry>): { read: number[]; deferred: number[] } {
+  const readAt = new Map<number, string>();
+  for (const e of Object.values(issues)) {
+    if (!live(e)) continue;
+    for (const p of [e.epic_parent, e.forge_parent?.synced]) {
+      if (p == null) continue;
+      const at = e.forge_parent?.read_at ?? '';
+      const seen = readAt.get(p);
+      readAt.set(p, seen === undefined || at < seen ? at : seen);
+    }
+  }
+  const ordered = [...readAt].sort(([a, ta], [b, tb]) => (ta < tb ? -1 : ta > tb ? 1 : a - b)).map(([p]) => p);
+  return { read: ordered.slice(0, SUB_ISSUE_PARENT_READ_BUDGET), deferred: ordered.slice(SUB_ISSUE_PARENT_READ_BUDGET) };
+}
+
+/**
+ * `children` is the forge's child list of each parent that was read, keyed by parent number. A
+ * child whose queue or recorded parent was not read is deferred, never guessed.
+ */
+export function planSubIssues(issues: Record<string, SubIssueEntry>, children: Record<string, number[]>): SubIssueRow[] {
+  const rows: SubIssueRow[] = [];
+  let writes = 0;
+  for (const [key, e] of Object.entries(issues).sort(([a], [b]) => Number(a) - Number(b))) {
+    if (!live(e)) continue;
+    const child = Number(key);
+    const queue = e.epic_parent ?? null;
+    const hasLast = e.forge_parent !== undefined;
+    const last = e.forge_parent?.synced ?? null;
+    const holder = Object.entries(children).find(([, list]) => list.includes(child));
+    const forge = holder ? Number(holder[0]) : null;
+    const row = (action: SubIssueRow['action'], ops: SubIssueOp[], epicParent: number | null, synced: number | null, reason?: string): SubIssueRow => ({
+      child, queue, forge, action, ops, epicParent, synced, ...(reason ? { reason } : {}),
+    });
+
+    if (forge === null && [queue, last].some((p) => p !== null && children[String(p)] === undefined)) {
+      rows.push(row('deferred', [], queue, last, 'parent read deferred by the per-sync read budget'));
+      continue;
+    }
+
+    let planned: SubIssueRow;
+    if (queue === forge) {
+      if (queue === null && !hasLast) continue;
+      if (hasLast && last === forge) continue;
+      planned = row('none', [], queue, forge);
+    } else if (queue === null) {
+      // Cleared in the queue since the last sync: take the child off the parent we set. Otherwise the forge added it.
+      planned = hasLast && last === forge
+        ? row('push', [{ op: 'remove', parent: forge as number, child }], null, null)
+        : row('adopt', [], forge, forge);
+    } else if (hasLast && last === queue) {
+      planned = row('adopt', [], forge, forge);
+    } else if (forge === null) {
+      planned = row('push', [{ op: 'add', parent: queue, child }], queue, queue);
+    } else if (hasLast && last === forge) {
+      planned = row('push', [{ op: 'remove', parent: forge, child }, { op: 'add', parent: queue, child }], queue, queue);
+    } else {
+      planned = row('failed', [], queue, last, `#${child} is a sub-issue of #${forge} on the forge, which the queue never set; not replaced`);
+    }
+
+    if (writes + planned.ops.length > SUB_ISSUE_WRITE_BUDGET) {
+      rows.push(row('deferred', [], queue, last, 'sub-issue write budget reached'));
+      continue;
+    }
+    writes += planned.ops.length;
+    rows.push(planned);
+  }
+  return rows;
+}
+
+export type SubIssueSync = {
+  rows: SubIssueRow[];
+  /** Parents whose read waits for the next sync. */
+  deferredReads: number[];
+  /** Set when the forge has no native sub-issues: the stage did nothing. */
+  skipped: string | null;
+  errors: string[];
+};
+
+const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+/**
+ * Reads the parents (a read failure, a 403 included, aborts the run), plans, and with `next` set
+ * writes the forge and records `epic_parent` and `forge_parent` into `next` only for a child whose
+ * link reads back as planned.
+ */
+export async function syncSubIssues(
+  adapter: ForgeAdapter,
+  issues: Record<string, SubIssueEntry>,
+  next: Record<string, SubIssueEntry> | null,
+  now: string,
+): Promise<SubIssueSync> {
+  const { read, deferred } = parentsToRead(issues);
+  const result: SubIssueSync = { rows: [], deferredReads: deferred, skipped: null, errors: [] };
+  const children: Record<string, number[]> = {};
+  for (const parent of read) {
+    const list = await adapter.getSubIssues(parent);
+    if (!list.supported) {
+      result.skipped = `unsupported: ${adapter.forge} has no native sub-issues`;
+      result.deferredReads = [];
+      return result;
+    }
+    children[String(parent)] = list.children;
+  }
+
+  result.rows = planSubIssues(issues, children);
+  if (!next) return result;
+  for (const row of result.rows) {
+    if (row.action === 'deferred') continue;
+    if (row.action === 'failed') {
+      result.errors.push(row.reason!);
+      continue;
+    }
+    try {
+      for (const op of row.ops) await (op.op === 'add' ? adapter.addSubIssue(op.parent, op.child) : adapter.removeSubIssue(op.parent, op.child));
+      for (const parent of new Set(row.ops.map((o) => o.parent))) {
+        const back = (await adapter.getSubIssues(parent)).children;
+        for (const op of row.ops.filter((o) => o.parent === parent)) {
+          if (back.includes(op.child) !== (op.op === 'add')) throw new Error(`#${op.child} did not read back as ${op.op === 'add' ? 'a sub-issue' : 'removed'} of #${parent}`);
+        }
+      }
+      row.applied = true;
+      next[String(row.child)] = { ...next[String(row.child)], epic_parent: row.epicParent, forge_parent: { synced: row.synced, read_at: now } };
+    } catch (error) {
+      row.applied = false;
+      result.errors.push(`#${row.child}: writing sub-issues failed: ${message(error)}`);
+    }
+  }
+  return result;
+}
