@@ -74,7 +74,7 @@ export const COMMITTED_TARGET_TREES: CommittedTargetTree[] = [
  * The `.claude/` subdirs the build rewrites. The rest of `.claude/` (settings.json, progress.md,
  * initiatives/, maintainer-only skills) is hand-maintained state the build never cleans.
  */
-export const CLAUDE_NATIVE_GENERATED_DIRS = ['agents', 'rules', 'skills/blackhole', 'skills/shadcn', 'hooks'].map(
+export const CLAUDE_NATIVE_GENERATED_DIRS = ['agents', 'rules', 'skills/blackhole', 'skills/shadcn', 'hooks', 'workflows'].map(
   (d) => `${CLAUDE_NATIVE_ROOT}/${d}`,
 );
 

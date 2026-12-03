@@ -93,6 +93,8 @@ should be hand-edited directly — changes made there are overwritten on the nex
 | `plugins/blackhole-agent-plugins/` | agent-plugins.org (distribution) | Portable skills-only shell — root `plugin.json` (agent-plugins schema) + `skills/blackhole/{SKILL.md,references/}` + bundled `skills/shadcn/` (verbatim from `vendor/shadcn/`); no `agents/`, `rules/`, or `mcp.json` (ADR-021, issue #484). Full campaign harness remains on vendor targets B–E. | Edit via `src/` only — never hand-edit. |
 | `plugins/blackhole/` | Antigravity / Gemini (distribution) | Redistributable plugin bundle — co-located `plugin.json` + `skills/` + `rules/`, no `agents/` (AC4: not part of the plugin schema) | Edit via `src/` only — never hand-edit. |
 
+The repo-root `workflows/*.js` runtime scripts (the `Workflow` tool is Claude Code's) are not compiled from `src/`: the build copies them verbatim, through `copyWorkflows` in `scripts/lib/build/trees.ts`, into `.claude/workflows/` and `plugins/blackhole-claude/workflows/` only, and no `.test.ts` ships. `claudePluginRuntimeErrors` fails the bundle when one is missing.
+
 ## Build & verify
 
 ```bash
