@@ -3,6 +3,7 @@ import { readJsonFile } from './lib/fs.ts';
 import { parseFlags } from './lib/argv-flags.ts';
 import { decide, gitIo } from './lib/slop-citation/slop-citation-check.mjs';
 import { severityRank } from './lib/worker-json/constants.ts';
+import { isNonEmptyString } from './lib/worker-json/predicates.ts';
 import { closedIssues } from './lib/campaign-status/merged.ts';
 import { auditMemberCriteria, parseMemberCriteria, type CriteriaGap, type CriterionRow } from './lib/member-criteria.ts';
 import { directReviewBlockers, findUnloadedAuditModules, type AuditContext } from './lib/audit-module-triggers.ts';
@@ -443,6 +444,21 @@ export function aggregateReview(input: {
     };
   }
 
+  // The ledger dedup key leads with `vcode`; an uncoded finding cannot be appended, so refuse it.
+  const uncoded = input.reviewer.findings.filter((f) => !isNonEmptyString(f.vcode));
+  if (uncoded.length > 0) {
+    const where = uncoded.map((f) => `${f.file}:${f.line}`).join(', ');
+    return {
+      status: 'error',
+      findings: [],
+      blockers_count: 0,
+      lgtm: false,
+      pareto_candidates: [],
+      unresolved_recheck: [],
+      error: `reviewer returned ${uncoded.length} finding(s) with no vcode (${where}) — re-spawn the reviewer`,
+    };
+  }
+
   const stampedIssueRef = stampIssueRef(input.reviewer.findings, input.issueRef);
   const stamped = stampPrRef(stampedIssueRef, input.prRef ?? null);
   const prior = input.priorFindings ?? [];
@@ -708,6 +724,7 @@ if (import.meta.main) {
       const issues = [...new Set(result.criteria_gaps.map((g) => `#${g.issue}`))].join(', ');
       console.error(`${result.criteria_gaps.length} criteria_gaps for ${issues} — see the "criteria_gaps" field in stdout output`);
     }
+    if (result.status === 'error' && result.error) console.error(result.error);
     const echoed = auditContext.noPlanReason ? { ...result, no_plan_reason: auditContext.noPlanReason } : result;
     process.stdout.write(`${JSON.stringify(echoed, null, 2)}\n`);
   } catch (error) {

@@ -43,7 +43,7 @@ export function validateFinding(finding: unknown, path: string): string[] {
     return errors;
   }
 
-  requireField(errors, finding, 'vcode', isString, 'string');
+  requireField(errors, finding, 'vcode', isNonEmptyString, 'non-empty string');
   requireField(errors, finding, 'severity', isString, 'string');
   if (isString(finding.severity)) {
     pushEnumError(errors, `${path}.severity`, finding.severity, SEVERITIES);
