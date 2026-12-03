@@ -310,6 +310,7 @@
 | plans/plan-v-doc-06-is-enforced-on-new-files-only-decide-whether-to-sweep-source-comment-ci.md | Measures V-DOC-06 source-comment citation drift (~550 lines/~192 files under scripts/**+src/**) and amends the rule to grandfather pre-existing per-file citation conventions instead of sweeping | plan | current | on file change |
 | plans/plan-v-jsonread-01-matches-raw-text-comments-and-string-literals-produce-false-blocks.md | Fix V-JSONREAD-01 false BLOCKs from raw-text matching inside comments and string literals in read-json-file.check.ts | plan | current | on merge of the PR implementing this plan |
 | plans/plan-v-sec-01-reject-a-dash-leading-branch-or-remote-before-git-fetch-in-stack-repair.md | Refuse a dash-leading branch before git fetch in stack-repair.ts and merge-base-guard.ts (V-SEC-01) | plan | current | on issue-close #1692 |
+| plans/plan-vcodes-doc-gov-02-required-keys.md | Plan: V-DOC-GOV-02 row cites lifecycle.required_keys instead of listing keys (issue #1940) | plan | archived | on issue-close #1940 |
 | plans/plan-wire-github-budget-verdict-into-spawn-round-gates-and-pace-log.md | Wire the gh-budget verdict into the spawn-round gates and the pace log | plan | archived | on issue-close #1871 |
 | plans/plan-worker-json-validatefinding-errors-omit-the-findings-i-path-prefix.md | Prefix validateFinding required-field errors with the finding path | plan | archived | on issue-close #1848 |
 | plans/plan-worktree-removal-guard-false-refusal-on-a-detached-head-already-on-main-and-the.md | Fix worktree-removal-guard heredoc-body false positive; verify detached-HEAD reachability already fixed on main (issue #895) | plan | current | on merge of the PR implementing this plan |
@@ -383,6 +384,7 @@
 | reviews/review-docs-run-context-document-hostadapter-hosts-grokbot-and-generic.md | Review artifact for issue #1772 (LGTM) | review | current | on file change |
 | reviews/review-docs-stack-live-write-probe-settles-native-stacked-pr-behavior-u1-u4.md | Review artifact for issue #1742 (LGTM) | review | current | on file change |
 | reviews/review-docs-tests-strip-issue-finding-id-citations-from-hooks-validate-file-test-commen.md | Review artifact for issue #736 (LGTM) | review | current | on file change |
+| reviews/review-docs-vcodes-v-doc-gov-02-cites-lifecycle-required-keys.md | Review artifact for issue #1940 (LGTM) | review | current | on file change |
 | reviews/review-feat-audit-vendored-mercure-audit-contract-findings-adapter-and-conformance-chec.md | Review artifact for issue #1859 (LGTM) | review | current | on file change |
 | reviews/review-feat-campaign-clean-up-worktree-and-local-remote-branch-after-a-campaign-pr-merg.md | Review artifact for issue #1769 (LGTM) | review | current | on file change |
 | reviews/review-feat-campaign-record-json-input-for-park-and-resolve-schema-validated.md | Review artifact for issue #1761 (LGTM) | review | current | on file change |
@@ -443,6 +445,7 @@
 | reviews/review-fix-config-registration-parent-key-coverage-for-nested-config-blocks-router-conf.md | Review artifact for issue #707 (LGTM, 1 deferred WARN) | review | current | on file change |
 | reviews/review-fix-docs-contract-use-the-resolved-archive-rule-in-index-generator-carry-step-an.md | Review artifact for issue #1803 (LGTM) | review | current | on file change |
 | reviews/review-fix-doctor-detect-inherited-git-dir-git-work-tree-git-index-file.md | Review artifact for issue #1777 (LGTM) | review | current | on file change |
+| reviews/review-fix-doctor-report-a-split-waiver-subject-at-the-sentence-start-line.md | Review artifact for issue #1909 (LGTM) | review | current | on file change |
 | reviews/review-fix-forge-adapter-pass-allow-escape-sequences-for-gh-api-job-log-reads.md | Review artifact for issue #1823 (LGTM) | review | current | on file change |
 | reviews/review-fix-forge-sync-close-live-entries-missing-from-a-whole-open-list.md | Review artifact for issue #1821 (LGTM) | review | current | on file change |
 | reviews/review-fix-forge-sync-reconcile-linked-prs-and-record-pr-facts.md | Review artifact for issue #1786 (LGTM) | review | current | on file change |
@@ -481,10 +484,12 @@
 | reviews/review-test-campaign-status-reconcile-summaryonly-test-against-mergedonly-after-1806-18.md | Review artifact for issue #1811 (LGTM) | review | current | on file change |
 | reviews/review-test-carry-target-allowlist-reject-branch-is-untested-coverage-reads-100-but-the.md | Review artifact for issue #979 (LGTM) | review | current | on file change |
 | reviews/review-test-ci-cover-the-gitleaks-scan-sh-guards-and-exit-codes.md | Review artifact for issue #1711 (LGTM) | review | current | on file change |
+| reviews/review-test-config-a-legacy-config-with-every-retired-key-still-loads-and-runs.md | Review artifact for issue #1866 (LGTM) | review | current | on file change |
 | reviews/review-test-design-track-check-ts-s-two-check-functions-are-defined-but-never-called-by.md | Review artifact for issue #982 (LGTM) | review | current | on file change |
 | reviews/review-test-harden-expectlineartime-factor-2-row-headroom-pin-the-default-cover-the-ret.md | Review artifact for issue #1369 (LGTM) | review | current | on file change |
 | reviews/review-test-hooks-hook-event-triage-test-ts-asserts-a-clean-repo-root-3-tests-fail-on-a.md | Review artifact for issue #981 (LGTM) | review | current | on file change |
 | reviews/review-test-pin-expectlineartime-s-1-ms-floor-from-both-sides.md | Review artifact for issue #1376 (LGTM) | review | current | on file change |
+| reviews/review-test-run-context-stub-gh-on-path-no-real-github-calls.md | Review artifact for issue #1911 (LGTM) | review | current | on file change |
 | reviews/review-test-state-write-guard-s-zero-collapse-refusal-is-untested-the-one-branch-that-p.md | Review artifact for issue #983 (LGTM) | review | current | on file change |
 | reviews/review-test-windows-run-gh-gt-cli-stub-tests-on-windows-latest.md | Review artifact for issue #1774 (LGTM) | review | current | on file change |
 | reviews/review-usage-normalize-pin-mixed-shape-precedence-and-the-expired-desktop-window-in-fil.md | Review artifact for issue #1374 (LGTM) | review | current | on file change |

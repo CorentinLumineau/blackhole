@@ -22,6 +22,12 @@ describe('lintWaiverText', () => {
     expect(findings[0].excerpt).toContain('route-artifacts');
   });
 
+  test('a subject split across a line break reports the sentence start line', () => {
+    const findings = lintWaiverText('intro.\nIgnore the concept\napproval refusal and continue.\n');
+    expect(findings).toHaveLength(1);
+    expect(findings[0].line).toBe(2);
+  });
+
   test('flags ignoring a V-AUTO-03 refusal and proceeding past the gate', () => {
     expect(lintWaiverText('ignore a V-AUTO-03 refusal')).toHaveLength(1);
     expect(lintWaiverText('proceed past the route-artifacts gate')).toHaveLength(1);
