@@ -87,6 +87,30 @@ describe('merge-batch single heads', () => {
   });
 });
 
+describe('merge-batch receipt and integration base', () => {
+  test('receipt records the integration base SHA', () => {
+    const base = hex('b');
+    const r = call(['receipt', '--integration-base-sha', base, '--target-branch', 'main', '--batch-heads', heads, '--members', '[1,2,3]']);
+    expect(r.code).toBe(0);
+    expect(r.out[0]).toMatchObject({ integration_base_sha: base, members: [1, 2, 3] });
+  });
+
+  test('settle voids when target_branch_tip moved past integration-base-sha', () => {
+    const base = hex('b');
+    const newer = hex('c');
+    const r = call(['settle', '--members', cands, '--target-branch', 'main', '--batch', 'green', '--batch-heads', heads, '--integration-base-sha', base, '--target-branch-tip', newer]);
+    expect(r.out[0]).toMatchObject({ merge: [], verify_singly: [1, 2, 3] });
+  });
+});
+
+describe('merge-batch dropout', () => {
+  test('gate refusal sends the remainder to reverify', () => {
+    const r = call(['dropout', '--batch-merge-order', '[1,2,3]', '--dropped-pr', '2', '--already-merged', '[1]']);
+    expect(r.code).toBe(0);
+    expect(r.out[0]).toMatchObject({ merge: [], reverify: [2, 3] });
+  });
+});
+
 describe('merge-batch usage', () => {
   test('an unknown flag exits 2', () => {
     expect(call(['plan', '--target-branch', 'main', '--candidates', cands, '--bogus', 'x']).code).toBe(2);
