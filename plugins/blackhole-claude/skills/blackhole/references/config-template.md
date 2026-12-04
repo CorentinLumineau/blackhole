@@ -357,7 +357,7 @@ cell leaves out.
 | `scope_labels` | `config` | Issue filter | | Scope |
 | `audit_scope_labels` | none | — | Ingest bypass; nothing the owner acts on | Other config |
 | `docs_governance` | `config` | Docs governance | | Kaizen and staging |
-| `docs_governance.enabled` | `run` | Doc carry | Artifacts promised vs staged vs carried; `off` when governance is off | Kaizen and staging |
+| `docs_governance.enabled` | `run` | Doc carry, Docs lifecycle | Doc carry: artifacts promised vs staged vs carried; Docs lifecycle: archivable deprecated docs and open archive task; both `off` when governance is off | Kaizen and staging |
 | `kaizen` | `config` | Kaizen | | Kaizen and staging |
 | `incident_mode` | `config` | Concurrency | | Other config |
 | `autonomy` | `config` | Autonomy | | Autonomy |
