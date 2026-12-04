@@ -29,13 +29,19 @@ describe('verify.yml Claude plugin validate step', () => {
     return m![1];
   };
 
-  test.each(['verify'])('%s routes to the pool only on a trusted event, hosted otherwise', (job) => {
+  test.each(['verify-macos'])('%s routes to the pool only on a trusted event, hosted otherwise', (job) => {
     const line = runsOn(job);
     expect(line).toContain(TRUST);
     expect(line).not.toContain('pull_request_target');
     expect(line).toContain('"self-hosted","macmini"');
     // The fork/untrusted branch of the expression resolves to a GitHub-hosted runner.
-    expect(line).toMatch(/\|\| ('"ubuntu-latest"'|format\('\["\{0\}"\]', matrix\.os\))/);
+    expect(line).toMatch(/\|\| ('"\["macos-latest"\]"'|'\["macos-latest"\]')/);
+  });
+
+  test('verify matrix stays hosted-only (ubuntu and windows)', () => {
+    expect(yaml).toMatch(/os: \[ubuntu-latest, windows-latest\]/);
+    expect(runsOn('verify')).toBe('${{ matrix.os }}');
+    expect(runsOn('verify')).not.toContain('self-hosted');
   });
 
   test('the protocol-conformance aggregate and claude-plugin-validate stay GitHub-hosted', () => {
@@ -113,25 +119,22 @@ describe('CI runner trust gate, evaluated per job', () => {
     expect(resolveRunner(line, ctx('forkPrTarget'))).toEqual(['ubuntu-latest']);
   });
 
-  test('verify matrix: only the macOS leg reaches the pool, never on a fork', () => {
-    const line = jobRunsOn('verify.yml', 'verify');
-    for (const name of Object.keys(EVENTS)) {
-      expect(resolveRunner(line, ctx(name), 'ubuntu-latest')).toEqual(['ubuntu-latest']);
-      expect(resolveRunner(line, ctx(name), 'windows-latest')).toEqual(['windows-latest']);
-    }
-    expect(resolveRunner(line, ctx('push'), 'macos-latest')).toEqual(POOL);
-    expect(resolveRunner(line, ctx('sameRepoPr'), 'macos-latest')).toEqual(POOL);
-    expect(resolveRunner(line, ctx('forkPr'), 'macos-latest')).toEqual(['macos-latest']);
-    expect(resolveRunner(line, ctx('forkPrTarget'), 'macos-latest')).toEqual(['macos-latest']);
+  test('verify-macos reaches the pool on trusted events, hosted macOS on forks', () => {
+    const line = jobRunsOn('verify.yml', 'verify-macos');
+    expect(resolveRunner(line, ctx('push'))).toEqual(POOL);
+    expect(resolveRunner(line, ctx('sameRepoPr'))).toEqual(POOL);
+    expect(resolveRunner(line, ctx('forkPr'))).toEqual(['macos-latest']);
+    expect(resolveRunner(line, ctx('forkPrTarget'))).toEqual(['macos-latest']);
   });
 
-  test('the aggregate keeps always() and its needs, and never selects the pool', () => {
+  test('the aggregate keeps always() and hosted needs only (not verify-macos), and never selects the pool', () => {
     const yaml = fs.readFileSync(path.join(WORKFLOWS, 'verify.yml'), 'utf-8');
     const start = yaml.indexOf('\n  protocol-conformance:\n');
     const rest = yaml.slice(start + 1);
     const next = rest.slice(1).search(/\n {2}[a-z][\w-]*:\n/);
     const block = next === -1 ? rest : rest.slice(0, next + 1);
     expect(block).toContain('needs: [verify, claude-plugin-validate]');
+    expect(block).not.toContain('verify-macos');
     expect(block).toContain('always()');
     expect(block).not.toContain('self-hosted');
     expect(block).not.toContain('mba');
