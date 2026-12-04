@@ -48,6 +48,16 @@ else
     [ "$state" = "OPEN" ] || err "V-GIT-01: 'Part of/Related to #$ref' must point to an OPEN issue (got $state)."
   fi
 fi
+# V-GIT-01: a group PR closes exactly the issues its commits name (one commit per issue). Only a
+# body closing two or more issues is a group PR; every other PR skips the commit read.
+if [ "$closing" -gt 1 ]; then
+  commits_file=$(mktemp)
+  trap 'rm -f "$commits_file"' EXIT
+  gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/commits?per_page=100" -q '.[].commit.message' >"$commits_file"
+  if ! mismatch=$(bun run scripts/lib/group-closes.ts --closes "$closing_issues" --commits-file "$commits_file" 2>&1); then
+    err "V-GIT-01: $mismatch"
+  fi
+fi
 # Weak references never count as a link (chef-review: WARN for the reviewer).
 if grep -qiE '\brefs? +#[0-9]+' <<<"$body"; then warn "V-GIT-01: 'Refs #N' is not an issue link; use Closes/Part of."; fi
 if [ "$closing" -eq 0 ] && sed -E 's/(closes|fixes|resolves|part of|related to|follows|follow-up to|refs?) +#[0-9]+//Ig' <<<"$body" | grep -qE '(^|[[:space:](])#[0-9]+'; then

@@ -94,6 +94,8 @@ must be a positive issue number.
 | `group_members` | number[] \| absent | Optional; every issue number of the group, the lead included. Written with `group_id`, identical on every member |
 | `milestone_plan_id` | string \| absent | Optional; the id (`<epic>-m<k>`) of the plan whose milestone this issue's PR delivers. Written by the orchestrator from a planner milestone-plan return, only when the effective `pr_sizing.mode` is `milestone` (`epic-orchestration.md` § 7); absent under `issue` |
 
+**Group plan**: the lead issue's plan is the group plan (`group_members` has two or more entries). It carries `## Issues` (one `### #N` block per member, criteria `#N.k`, each mapped to a test) and `## Group Size`, checked by `scripts/group-check.ts --queue <queue.json> --issue <lead>`; `scripts/pr-lint.sh` fails a PR whose body `Closes` set differs from the issues its commits name. A one-issue plan has neither section.
+
 ### Legacy values
 
 A queue written before the enums above were enforced can still carry a legacy `status` or

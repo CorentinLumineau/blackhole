@@ -36,6 +36,27 @@ describe('parseMemberCriteria', () => {
   });
 });
 
+describe('parseMemberCriteria with a group plan `## Issues`', () => {
+  const ISSUES_PLAN = [
+    '## Issues',
+    '### #12',
+    '- #12.1: first - test: `scripts/a.test.ts`',
+    '- #12.2: second - test: `scripts/b.test.ts`',
+    '### #13',
+    '- #13.1: only - test: `e2e/x`',
+    '## Group Size',
+    '- loc: 10',
+  ].join('\n');
+
+  test('numbers #N.k criteria as AC<k> per member', () => {
+    expect(parseMemberCriteria(ISSUES_PLAN)).toEqual({ 12: ['AC1', 'AC2'], 13: ['AC1'] });
+  });
+
+  test('## Issues wins over a leftover ## Member Criteria', () => {
+    expect(parseMemberCriteria(`${ISSUES_PLAN}\n## Member Criteria\n### #9\n- AC1: old\n`)).toEqual({ 12: ['AC1', 'AC2'], 13: ['AC1'] });
+  });
+});
+
 describe('extractSection', () => {
   test('a missing heading returns an empty string', () => {
     expect(extractSection('## A\nx\n', 'B')).toBe('');
