@@ -17,7 +17,7 @@ related:
 
 Accepted — 2026-12-01 (owner concept approval for issue #1626, PD-22; slice 1 only: detection, visibility, guards).
 
-Delivery: the probe and the `stack_api` run-context fact (Decision 1) ship first; the snapshot visibility (Decision 2) and the three guards (Decision 3) are specified here and ship in the follow-up slice tracked by #1802. Slice 3 (#1743) adds creating or extending a native stack for a stacked child (`scripts/stack-native.ts`), gated off in the playbook until the merge-async path (#1773) exists, since a native stack's bottom PR cannot be merged by the plain merge endpoint. Until then no code retargets, merges or parents differently for a native member.
+Delivery: the probe and the `stack_api` run-context fact (Decision 1) ship first; the snapshot visibility (Decision 2) and the three guards (Decision 3) are specified here and ship in the follow-up slice tracked by #1802. Slice 3 (#1743) adds creating or extending a native stack for a stacked child (`scripts/stack-native.ts`). Slice 4 (#1773) adds bottom-only `merge-async` (`merge_stacks`, `scripts/merge-stacks.ts`) and `merge_after` mapping with manual fallback.
 
 ## Context
 
@@ -49,3 +49,4 @@ Blackhole stacks by hand (ADR-051): the child targets the parent's branch, a squ
 ## Post-acceptance amendments
 
 - 2026-12-03 (issue #1743, slice 3): Decision 4 is relaxed for creation. `scripts/lib/native-stack.ts` (`decideNativeStack`, `applyNativeStack`) now creates a native stack with `POST /stacks`, or appends with `POST /stacks/{n}/add`, for the child of a stacked PR, only for a linear chain of same-repo PRs on the target branch and only when `stack_api` is `available`; every other case, and any 403, 409 (after two retries) or 422, is the `manual` verdict and leaves the base-branch stack untouched. R-005 re-check: there is still no toggle (availability is probed, `stacking-only.check.ts` is unchanged), Blackhole itself never rebases or force-pushes, and the server-side restack of a native member after the bottom merges is accepted under Decision 5 on the slice-2 live write probe (the next member was retargeted and rebased by GitHub, `mergeable: true`, not CONFLICTING). `merge-async` stays out of scope (slice 4, #1773).
+- 2026-12-04 (issue #1773, slice 4): Decision 4 now includes bottom-only merge transport. `merge_stacks` and `scripts/merge-stacks.ts` enqueue `PUT /pulls/{n}/merge-async` only when `guardNativeMember('merge')` allows (position 1); every other PR keeps the sync merge path. A `pending` poll is never written as merged; mid-stack merges stay refused. `mapStackMergeAfter` unions `merge_after` with `stacked_on` for both native and manual stacks so V-STACK-02 merge-time ordering stays the same when native creation falls back to manual.

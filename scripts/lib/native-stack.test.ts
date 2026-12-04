@@ -5,12 +5,19 @@ import path from 'node:path';
 import {
   applyNativeStack,
   classifyStackApiResponse,
+  decideMergeStacksTransport,
   decideNativeStack,
   guardNativeMember,
+  mapStackMergeAfter,
+  merge_stacks,
+  mergeAfterFromStackNative,
+  nativeChildSkipsManualRepair,
   parentFromSnapshot,
+  parseMergeAsyncPoll,
   readRecordedStackApi,
   probeStackApi,
   useNativeStack,
+  type MergeAsyncCall,
   type NativeStackParent,
   type StackApiProbeFn,
   type StackCall,
@@ -521,5 +528,120 @@ describe('parentFromSnapshot', () => {
     const s = snap([pr(10, 'a', 'main', { isFork: true })]);
     expect(parentFromSnapshot(s, 'o/r', 10)?.headRepo).toBeNull();
     expect(parentFromSnapshot(s, 'o/r', 99)).toBeNull();
+  });
+});
+
+describe('decideMergeStacksTransport', () => {
+  test('sync outside a stack, async at the bottom, refused mid-stack', () => {
+    expect(decideMergeStacksTransport({ number: 1, nativeStack: null }).transport).toBe('sync');
+    expect(decideMergeStacksTransport({ number: 9, nativeStack: { number: 5, position: 1, size: 2, bottom: 9 } }).transport).toBe('async');
+    expect(decideMergeStacksTransport({ number: 10, nativeStack: { number: 5, position: 2, size: 2, bottom: 9 } }).transport).toBe('refused');
+  });
+});
+
+describe('parseMergeAsyncPoll', () => {
+  test('parses pending and merged bodies', () => {
+    expect(parseMergeAsyncPoll('{"status":"pending","details":{"uuid":"u1"}}').details?.uuid).toBe('u1');
+    expect(parseMergeAsyncPoll('{"status":"merged"}').status).toBe('merged');
+    expect(parseMergeAsyncPoll('not-json').status).toBeUndefined();
+  });
+});
+
+describe('merge_stacks', () => {
+  const bottom = { number: 9, nativeStack: { number: 5, position: 1, size: 2, bottom: 9 } };
+  const mid = { number: 10, nativeStack: { number: 5, position: 2, size: 2, bottom: 9 } };
+
+  test('advises sync for a non-member without calling the API', () => {
+    let calls = 0;
+    const call: MergeAsyncCall = () => (calls++, { status: 0, stdout: '{}', stderr: '' });
+    const r = merge_stacks({ repo: 'o/r', pr: 1, sha: 'a'.repeat(40), mergeMethod: 'squash', nativeStack: null, call });
+    expect(r).toMatchObject({ transport: 'sync', status: 'advised', attempts: 0 });
+    expect(calls).toBe(0);
+  });
+
+  test('refuses a mid-stack merge without calling the API', () => {
+    let calls = 0;
+    const call: MergeAsyncCall = () => (calls++, { status: 0, stdout: '{}', stderr: '' });
+    const r = merge_stacks({ repo: 'o/r', pr: mid.number, sha: 'b'.repeat(40), mergeMethod: 'squash', nativeStack: mid.nativeStack, call });
+    expect(r.status).toBe('refused');
+    expect(calls).toBe(0);
+  });
+
+  test('polls until merged for a stack bottom', () => {
+    const calls: { method: string; endpoint: string }[] = [];
+    const call: MergeAsyncCall = (method, endpoint) => {
+      calls.push({ method, endpoint });
+      if (method === 'PUT') {
+        return { status: 0, stdout: '{"status":"pending","details":{"uuid":"job-1","message":"enqueued"}}', stderr: '' };
+      }
+      return { status: 0, stdout: '{"status":"merged","details":{"message":"Pull request was merged."}}', stderr: '' };
+    };
+    const r = merge_stacks({
+      repo: 'owner/repo',
+      pr: bottom.number,
+      sha: 'c'.repeat(40),
+      mergeMethod: 'squash',
+      nativeStack: bottom.nativeStack,
+      call,
+      pollAttempts: 3,
+      pollIntervalMs: 0,
+    });
+    expect(r).toMatchObject({ transport: 'async', status: 'merged', uuid: 'job-1' });
+    expect(calls[0]).toEqual({ method: 'PUT', endpoint: 'repos/owner/repo/pulls/9/merge-async' });
+    expect(calls.at(-1)?.endpoint).toBe('repos/owner/repo/pulls/9/merge-async/job-1');
+  });
+
+  test('pending when the poll budget exhausts while still enqueued', () => {
+    const call: MergeAsyncCall = (method) =>
+      method === 'PUT'
+        ? { status: 0, stdout: '{"status":"enqueued","details":{"uuid":"job-2"}}', stderr: '' }
+        : { status: 0, stdout: '{"status":"pending"}', stderr: '' };
+    const r = merge_stacks({
+      repo: 'o/r',
+      pr: bottom.number,
+      sha: 'd'.repeat(40),
+      mergeMethod: 'squash',
+      nativeStack: bottom.nativeStack,
+      call,
+      pollAttempts: 2,
+      pollIntervalMs: 0,
+    });
+    expect(r).toMatchObject({ transport: 'async', status: 'pending', uuid: 'job-2' });
+  });
+
+  test('failed when enqueue returns a forge error', () => {
+    const r = merge_stacks({
+      repo: 'o/r',
+      pr: bottom.number,
+      sha: 'e'.repeat(40),
+      mergeMethod: 'squash',
+      nativeStack: bottom.nativeStack,
+      call: () => ({ status: 1, stdout: '', stderr: 'gh: Forbidden (HTTP 403)' }),
+    });
+    expect(r).toMatchObject({ transport: 'async', status: 'failed' });
+    expect(r.reason).toContain('403');
+  });
+});
+
+describe('mapStackMergeAfter', () => {
+  test('unions stacked_on with existing merge_after and dedupes', () => {
+    expect(mapStackMergeAfter({ issue: 3, stacked_on: 2, merge_after: [1] })).toEqual([1, 2]);
+    expect(mapStackMergeAfter({ issue: 3, stacked_on: 2, merge_after: [2, 4] })).toEqual([2, 4]);
+    expect(mapStackMergeAfter({ issue: 2, stacked_on: null, merge_after: [] })).toEqual([]);
+  });
+
+  test('manual native verdict keeps the same merge_after edge as created', () => {
+    const row = { issue: 11, stacked_on: 10, merge_after: [9] };
+    expect(mergeAfterFromStackNative(row, 'manual')).toEqual({ merge_after: [9, 10], native_applied: false });
+    expect(mergeAfterFromStackNative(row, 'created')).toEqual({ merge_after: [9, 10], native_applied: true });
+  });
+});
+
+describe('nativeChildSkipsManualRepair', () => {
+  test('true only for a native member when the parent merged in the same stack', () => {
+    const stack = { number: 5, position: 2, size: 2, bottom: 9 };
+    expect(nativeChildSkipsManualRepair({ nativeStack: stack }, true)).toBe(true);
+    expect(nativeChildSkipsManualRepair({ nativeStack: stack }, false)).toBe(false);
+    expect(nativeChildSkipsManualRepair({ nativeStack: null }, true)).toBe(false);
   });
 });

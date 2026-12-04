@@ -191,11 +191,16 @@ Then run `bun run scripts/native-stack.ts guard --action merge --pr <n> --repo-s
    (pass `--patches` from `gh pr diff <n>` so `deletes-data` sees SQL, not only deleted paths; `--config` lets
    `release.version_bump` decide whether a version change is held, and without it every repo is read as `at-cut`).
    Exit 0 (`automerge: true`): CI is already green from step 1, the PR is blackhole's own
-   (`blackhole/issue-N[-slug]`), and the diff touches none of the high-risk categories — `gh pr merge
-   <flag>` where `<flag>` comes from `bun run scripts/stack-repair.ts merge-method --queue <abs
-   queue.json> --repo-slug <owner/repo> --forge <config.forge> --issue <N>`: `--merge` when the PR has open stacked
-   children and the repo allows merge commits, `--squash` otherwise; exit 3 (`hold: true`) when the repo's merge settings are unreadable and the PR has open stacked children: do not merge this turn (`merge-risk.md`; use `&&`
-   only, never `;`). Immediately after this command succeeds, in the
+   (`blackhole/issue-N[-slug]`), and the diff touches none of the high-risk categories — run
+   `bun run scripts/merge-stacks.ts merge --repo-slug <owner/repo> --pr <N> --sha <head sha from step 0.8>
+   --merge-method squash|merge|rebase --repo-root <abs>` first: exit `1` refuses mid-stack; exit `3`
+   leaves the PR unmerged for a pending async job; exit `0` with `"transport":"async"` and `"status":"merged"`
+   means merge-async succeeded; exit `0` with `"transport":"sync"` means use `gh pr merge <flag>` where
+   `<flag>` comes from `bun run scripts/stack-repair.ts merge-method --queue <abs queue.json> --repo-slug
+   <owner/repo> --forge <config.forge> --issue <N>`: `--merge` when the PR has open stacked children and
+   the repo allows merge commits, `--squash` otherwise; exit 3 (`hold: true`) when the repo's merge
+   settings are unreadable and the PR has open stacked children: do not merge this turn (`merge-risk.md`;
+   use `&&` only, never `;`). Immediately after the merge command succeeds, in the
    **same** atomic `queue.json` write that sets `status: merged`, also set `merged_by: blackhole`
    on the issue (ADR-005 — see `merge-gate.md` § 3 for why: this is the sole signal
    `V-MERGE-01`/`V-MERGE-02` attribution relies on; `status: in-flight` alone does not indicate
