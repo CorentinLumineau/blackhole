@@ -294,11 +294,9 @@ describe('forge-sync peer holds (ADR-057)', () => {
     const { campaignA, campaignB } = twoWorktrees();
     expect(peerCampaigns(['heartbeat', '--turn', '1', '--campaign-dir', campaignA]).code).toBe(0);
     const token = JSON.parse(fs.readFileSync(path.join(campaignA, '.tmp', 'campaign-session.json'), 'utf-8')).session;
-    const r = 
-      await asHost('dddddddd-0000-4000-8000-00000000000d', process.pid, () =>
-        runForgeSync(campaignB, { adapter: adapter(), now: new Date().toISOString(), dryRun: true }),
-      ),
-    ;
+    const r = await asHost('dddddddd-0000-4000-8000-00000000000d', process.pid, () =>
+      runForgeSync(campaignB, { adapter: adapter(), now: new Date().toISOString(), dryRun: true }),
+    );
     expect(r.queue.issues['1']).toMatchObject({ status: 'blocked', notes: `another session: ${token}`, pr: null });
   });
 
@@ -307,11 +305,9 @@ describe('forge-sync peer holds (ADR-057)', () => {
     const prior = 'eeeeeeee-0000-4000-8000-00000000000e';
     const dead = spawnSync('true').pid;
     await asHost(prior, dead, () => expect(peerCampaigns(['heartbeat', '--turn', '1', '--campaign-dir', campaignA]).code).toBe(0));
-    const r = 
-      await asHost('ffffffff-0000-4000-8000-00000000000f', process.pid, () =>
-        runForgeSync(campaignA, { adapter: adapter(), now: new Date().toISOString(), dryRun: true }),
-      ),
-    ;
+    const r = await asHost('ffffffff-0000-4000-8000-00000000000f', process.pid, () =>
+      runForgeSync(campaignA, { adapter: adapter(), now: new Date().toISOString(), dryRun: true }),
+    );
     expect(String(r.queue.issues['1'].notes ?? '')).not.toContain('another session:');
     expect(r.queue.issues['1'].status).not.toBe('blocked');
   });
