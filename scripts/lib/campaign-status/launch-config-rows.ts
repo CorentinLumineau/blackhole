@@ -29,7 +29,7 @@ export const LAUNCH_ROW_CLAIMS: Record<LaunchRowKey, readonly RowClaim[]> = {
   status_page: ['status_page'],
   kaizen_staging: [
     { block: 'kaizen', keys: ['enabled', 'trigger', 'loop_interval'] },
-    { block: 'docs_governance', keys: ['enabled', 'write_governance'] },
+    { block: 'docs_governance', keys: ['enabled'] },
   ],
   autonomy: [{ block: 'autonomy', keys: ['mode', 'confidence_threshold', 'design_autonomy', 'never_bypass'] }],
   resource_policy: [{ block: 'resource_policy', keys: ['fan_out_override', 'mitigations', 'testlock_carveout', 'gate', 'pace'] }],

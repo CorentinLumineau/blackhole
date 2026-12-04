@@ -65,17 +65,14 @@ like any other: amend the plan per `orchestrator-dispatch.md` § Spawn-Time Touc
 
 ### Worker spawn model
 
-Read `.blackhole/config.json` → `worker_model_policy` and `worker_effort_policy` (defaults
-`cost-optimized` when absent; full matrix: `references/model-routing.md`).
+The worker model and effort policy is always `cost-optimized` (full matrix:
+`references/model-routing.md`); no config key changes it.
 
-`Task` / subagent spawns must align **model cost to task**, not use one tier for every role:
+`Task` / subagent spawns must align **model cost to task**, not use one tier for every role: resolve
+per spawn `economy` / `standard` / `premium` from role + track + `route{}` signals, then pass the
+**cheapest capable** harness slug for that tier.
 
-| Policy | Spawn behavior |
-|--------|----------------|
-| `cost-optimized` | Resolve per spawn: `economy` / `standard` / `premium` from role + track + `route{}` signals, then pass the **cheapest capable** harness slug for that tier. |
-| `inherit` | Omit `model` — workers inherit the parent session's harness default (v0.6.1 behavior). |
-
-**Task-tier examples (cost-optimized):** see `model-routing.md` § Task-tier matrix and § Harness
+**Task-tier examples:** see `model-routing.md` § Task-tier matrix and § Harness
 tier ladders for model slug and tier-folded effort defaults — do not duplicate ladder rows here.
 
 Do **not** derive the spawn `model` from agent markdown frontmatter — that `model` sizes the
@@ -124,15 +121,14 @@ Before spawning `planner`, derive its spawn directive from the issue's `queue.js
 `route{}` object (schema: `queue-dag.md` § `route` object). Evaluate in this precedence
 order — each step is a hard gate over the ones below it:
 
-1. **Void route** — `route` absent, or `.blackhole/config.json` `adaptive_routing: false`
+1. **Void route** — `route` absent
    → send no explicit `track` directive; `planner` self-assesses Quick/Standard exactly
    as today (`plan_mode: full` semantics, zero behavior change). This is every issue in
    today's queue — the `router` agent (#95) has landed (PR #118) but has not yet
    re-triaged any issue already in today's queue, so no `route` object is populated yet —
    and is byte-for-byte identical to pre-ADR-004 dispatch.
 2. **Split precedence** — before consulting `route.needs_split`, compare
-   `route.confidence.split` against `.blackhole/config.json`
-   `router_confidence_thresholds.split` (default 70). Below threshold, resolve to
+   `route.confidence.split` against the fixed confidence threshold (70). Below threshold, resolve to
    `needs_split`'s cautious default (`true`) instead of the computed value; at or above
    threshold, use the computed value as-is. If the resolved value is `true`, it voids
    every other route flag on this parent issue (hard rule, not an ordering). Dispatch
@@ -141,18 +137,17 @@ order — each step is a hard gate over the ones below it:
    re-enter at dedup with their own independent `route`. If `false`, continue to step 3.
 2.5. **Brainstorm precedence (ADR-010 D3)** — see § Brainstorm dispatch precedence below.
 3. **Per-flag confidence gate** — before consulting `plan_mode` or `needs_design`,
-   compare `route.confidence.<flag>` against `.blackhole/config.json`
-   `router_confidence_thresholds.<flag>` (default 70 per flag). Below threshold, resolve
+   compare `route.confidence.<flag>` against the fixed confidence
+   threshold (70, the same for every flag). Below threshold, resolve
    to that flag's cautious default instead of the computed value: `plan_mode` low
    confidence → treat as `full` (no directive); `needs_design` low confidence → treat as
    `true` (dispatch to design track — never skip the human design gate on an uncertain
    classification). Note for completeness: `security_review_required`'s cautious default
    is `true`; its dispatch is out of scope for this step (#98). `docs_impact`'s confidence
    gate follows the identical rule — compare `route.confidence.docs` against
-   `router_confidence_thresholds.docs` (default 70); below threshold, **or** when
+   the fixed threshold (70); below threshold, **or** when
    `.blackhole/config.json` `docs_governance.enabled` does not resolve to `true` (per
-   `config-template.md` § `docs_governance` resolution — cautious default wins) or
-   `docs_governance.docs_impact_routing` is `false`, resolve to
+   `config-template.md` § `docs_governance` resolution — cautious default wins), resolve to
    `docs_impact`'s cautious default (`true`) instead of the computed value. Its dispatch —
    enriching planner/reviewer prompts — is out of scope for this step (see #177 scope note;
    mirrors `security_review_required`'s #98 precedent).
@@ -176,7 +171,7 @@ order — each step is a hard gate over the ones below it:
    explicit `quick`/`full` directive is out of scope for this step.
 7. **`route.ui` pass-through (ADR-017)** — before spawning `planner`, confidence-gate
    `route.ui` the same way as step 3: compare `route.confidence.ui` against
-   `.blackhole/config.json` `router_confidence_thresholds.ui` (default 70); below
+   the fixed threshold (70); below
    threshold, resolve to `ui`'s cautious default (`true`) instead of the computed value.
    Pass the resolved value into the `planner` spawn context — **no explicit `track`
    directive** (this does not select Quick vs. Standard; `planner`'s own Quick/Standard

@@ -19,7 +19,7 @@ const write = (rel: string, data: unknown) => {
   fs.writeFileSync(p, typeof data === 'string' ? data : JSON.stringify(data));
 };
 const config = (docs: Record<string, unknown> | undefined) => write('config.json', docs ? { docs_governance: docs } : {});
-const ON = { enabled: true, write_governance: true };
+const ON = { enabled: true };
 const route = (flags: Record<string, unknown> = {}) =>
   write('findings-ledger.json', { routing_decisions: [{ id: 'R-00001', issue_ref: 7, route: flags }] });
 const approval = (issueNum = 7, bodyHash = 'hash-7') =>
@@ -85,9 +85,11 @@ describe('route-artifacts CLI — governance gate', () => {
     config(undefined); route();
     expect((await dispatch()).stdout).toContain('skipped');
   });
-  test('write_governance false skips manifest check with exit 0 for plain issue', async () => {
+  test('a legacy write_governance false is ignored: the gate stays active and does not skip', async () => {
     config({ enabled: true, write_governance: false }); route();
-    expect((await dispatch()).code).toBe(0);
+    const r = await dispatch();
+    expect(r.stdout.includes('skipped')).toBe(false);
+    expect(r.code).toBe(1);
   });
   test('docs_governance.enabled: false still refuses unapproved needs_design (exits 1)', async () => {
     config({ enabled: false }); route({ needs_design: true, body_hash: 'hash-7' });
@@ -122,8 +124,9 @@ describe('route-artifacts CLI — governance gate', () => {
   // Same truth table as the shared resolver (carry-staged-artifacts.test.ts) so the call sites cannot drift.
   test.each([
     ['empty block', {}, true],
-    ['enabled unset, write_governance true', { write_governance: true }, true],
-    ['enabled true, write_governance unset', { enabled: true }, false],
+    ['enabled unset, legacy write_governance true', { write_governance: true }, true],
+    ['enabled true', { enabled: true }, false],
+    ['enabled true, legacy write_governance false', { enabled: true, write_governance: false }, false],
   ] as Array<[string, Record<string, unknown>, boolean]>)('%s: skipped=%p', async (_n, block, skipped) => {
     config(block); route();
     const r = await dispatch();

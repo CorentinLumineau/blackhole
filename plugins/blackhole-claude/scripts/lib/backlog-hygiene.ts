@@ -13,17 +13,8 @@ import { ISSUE_LIMIT } from './pareto-score.ts';
 
 export const MARKER_RELEASE = '<!-- blackhole:backlog-release -->';
 export const MARKER_CLOSE = '<!-- blackhole:backlog-close -->';
-export const MARKER_CLOSE_PROPOSED = '<!-- blackhole:backlog-close-proposed -->';
-export const CLOSE_PROPOSED_LABEL = 'hygiene:close-proposed';
 
 const BODY_EXCERPT = 4000;
-const CLOSE_MODES = ['auto', 'propose', 'off'] as const;
-export type CloseMode = (typeof CLOSE_MODES)[number];
-
-export type BacklogHygieneConfig = {
-  enabled: boolean;
-  close_mode: CloseMode;
-};
 
 export type StaleClaimCandidate = {
   issue: number;
@@ -89,7 +80,6 @@ export type GateContext = {
   peerClaims?: Record<string, string>;
   citedPr?: ForgePr | null;
   duplicateTarget?: ForgeIssue | null;
-  closeMode?: CloseMode;
 };
 
 export type GateDecision =
@@ -98,9 +88,7 @@ export type GateDecision =
 
 export type CloseExecutionReport = {
   closed: Array<{ number: number; verdict: CloseVerdict; reason_kind: 'completed' | 'not_planned' | 'duplicate' }>;
-  proposed: number[];
   rejected: Array<{ number: number; reason: string }>;
-  skipped: Array<{ number: number; reason: string }>;
   failed: Array<{ number: number; error: string }>;
 };
 
@@ -123,24 +111,6 @@ export const CONVENTIONAL_KIND_LABELS: Readonly<Record<string, string>> = {
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
-
-/** Reads and validates `backlog_hygiene` config (defaults: `enabled: true`, `close_mode: 'auto'`). */
-export function readBacklogHygieneConfig(config: { backlog_hygiene?: unknown }): BacklogHygieneConfig {
-  const raw = config.backlog_hygiene;
-  if (raw === undefined) return { enabled: true, close_mode: 'auto' };
-  if (!isPlainObject(raw)) throw new Error('backlog_hygiene must be an object');
-  const { enabled, close_mode: mode } = raw;
-  if (enabled !== undefined && typeof enabled !== 'boolean') {
-    throw new Error('backlog_hygiene.enabled must be a boolean');
-  }
-  if (mode !== undefined && (typeof mode !== 'string' || !CLOSE_MODES.includes(mode as CloseMode))) {
-    throw new Error(`backlog_hygiene.close_mode must be one of ${CLOSE_MODES.join(', ')}`);
-  }
-  return {
-    enabled: enabled ?? true,
-    close_mode: (mode as CloseMode | undefined) ?? 'auto',
-  };
-}
 
 /** Reads and validates `issue_labels.apps` (`label -> patterns[]`), or null when absent. */
 export function readAppLabelMap(config: { issue_labels?: unknown }): Record<string, string[]> | null {
@@ -266,11 +236,7 @@ export function closeCandidates(input: {
   queue: QueueJson | null;
   peerClaims?: Record<string, string>;
   scope?: CampaignScope;
-  config?: { backlog_hygiene?: unknown };
 }): CloseCandidate[] {
-  const hygiene = readBacklogHygieneConfig(input.config ?? {});
-  if (!hygiene.enabled || hygiene.close_mode === 'off') return [];
-
   const mergedPrs = input.prs.filter((p) => p.state === 'MERGED');
   const out: CloseCandidate[] = [];
 
@@ -278,7 +244,6 @@ export function closeCandidates(input: {
     if (issue.state !== 'OPEN') continue;
     if (input.scope && !issueMatchesScope(issue, input.scope)) continue;
     if (protectedIssueReason(issue, input.queue, input.peerClaims)) continue;
-    if (hygiene.close_mode === 'propose' && issue.labels.some((l) => l.name === CLOSE_PROPOSED_LABEL)) continue;
 
     const issueRefRe = new RegExp(`#${issue.number}(?:[^0-9]|$)`);
     const related = mergedPrs
@@ -380,10 +345,6 @@ export function gateCloseProposal(proposal: CloseProposal, ctx: GateContext): Ga
   const blocked = protectedIssueReason(issue, ctx.queue, ctx.peerClaims);
   if (blocked) return { admitted: false, reason: blocked };
 
-  if (ctx.closeMode === 'propose' && issue.labels.some((l) => l.name === CLOSE_PROPOSED_LABEL)) {
-    return { admitted: false, reason: `already has ${CLOSE_PROPOSED_LABEL}` };
-  }
-
   const refutations = proposal.refutations;
   if (!Array.isArray(refutations) || refutations.length < 2) {
     return { admitted: false, reason: 'requires at least two independent failed refutation attempts' };
@@ -458,20 +419,18 @@ function formatCloseComment(proposal: CloseProposal, marker: string): string {
   return lines.join('\n');
 }
 
-/** Re-reads live issue/PR state from `adapter`, runs `gateCloseProposal`, and closes or proposes. */
+/** Re-reads live issue/PR state from `adapter`, runs `gateCloseProposal`, and closes each admitted proposal. */
 export async function applyCloseProposals(
-  adapter: Pick<ForgeAdapter, 'issueList' | 'prView' | 'issueComment' | 'issueClose' | 'labelAdd'>,
+  adapter: Pick<ForgeAdapter, 'issueList' | 'prView' | 'issueComment' | 'issueClose'>,
   proposals: CloseProposal[],
   opts: {
     queue: QueueJson | null;
     peerClaims?: Record<string, string>;
-    closeMode: CloseMode;
-    enabled: boolean;
     dryRun?: boolean;
   },
 ): Promise<CloseExecutionReport> {
-  const report: CloseExecutionReport = { closed: [], proposed: [], rejected: [], skipped: [], failed: [] };
-  if (!opts.enabled || opts.closeMode === 'off' || proposals.length === 0) return report;
+  const report: CloseExecutionReport = { closed: [], rejected: [], failed: [] };
+  if (proposals.length === 0) return report;
 
   const openIssues = await adapter.issueList({ state: 'open', limit: ISSUE_LIMIT });
   const byNumber = new Map<number, ForgeIssue>(openIssues.map((i) => [i.number, i]));
@@ -502,11 +461,6 @@ export async function applyCloseProposals(
 
   for (const proposal of proposals) {
     const issue = (await lookupIssue(proposal.number)) ?? undefined;
-    if (opts.closeMode === 'propose' && issue?.labels.some((l) => l.name === CLOSE_PROPOSED_LABEL)) {
-      report.skipped.push({ number: proposal.number, reason: `already has ${CLOSE_PROPOSED_LABEL}` });
-      continue;
-    }
-
     const citedPr = proposal.evidence?.pr ? await lookupPr(proposal.evidence.pr) : undefined;
     const duplicateTarget = proposal.evidence?.duplicate_of
       ? await lookupIssue(proposal.evidence.duplicate_of)
@@ -518,7 +472,6 @@ export async function applyCloseProposals(
       peerClaims: opts.peerClaims,
       citedPr,
       duplicateTarget,
-      closeMode: opts.closeMode,
     });
 
     if (!decision.admitted) {
@@ -527,21 +480,14 @@ export async function applyCloseProposals(
     }
 
     if (opts.dryRun) {
-      if (opts.closeMode === 'propose') report.proposed.push(proposal.number);
-      else report.closed.push({ number: proposal.number, verdict: proposal.verdict, reason_kind: decision.reason_kind });
+      report.closed.push({ number: proposal.number, verdict: proposal.verdict, reason_kind: decision.reason_kind });
       continue;
     }
 
     try {
-      if (opts.closeMode === 'propose') {
-        await adapter.issueComment(proposal.number, formatCloseComment(proposal, MARKER_CLOSE_PROPOSED));
-        await adapter.labelAdd({ type: 'issue', number: proposal.number }, [CLOSE_PROPOSED_LABEL]);
-        report.proposed.push(proposal.number);
-      } else {
-        await adapter.issueComment(proposal.number, formatCloseComment(proposal, MARKER_CLOSE));
-        await adapter.issueClose(proposal.number, decision.reason_kind);
-        report.closed.push({ number: proposal.number, verdict: proposal.verdict, reason_kind: decision.reason_kind });
-      }
+      await adapter.issueComment(proposal.number, formatCloseComment(proposal, MARKER_CLOSE));
+      await adapter.issueClose(proposal.number, decision.reason_kind);
+      report.closed.push({ number: proposal.number, verdict: proposal.verdict, reason_kind: decision.reason_kind });
     } catch (error) {
       report.failed.push({
         number: proposal.number,

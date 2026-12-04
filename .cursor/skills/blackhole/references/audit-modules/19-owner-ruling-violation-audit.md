@@ -5,8 +5,7 @@ vcodes: [V-RULE-01]
 ### Owner-Ruling Violation Audit (`V-RULE-01`)
 *   **Config gate**: read `.blackhole/config.json`. Skip this entire section — emit no § Owner-Ruling Violation Audit
     findings — when `docs_governance.enabled` does not resolve to `true` (per
-    `config-template.md` § `docs_governance` resolution — no findings) or
-    `docs_governance.companion_files === false`.
+    `config-template.md` § `docs_governance` resolution — no findings).
 *   **Detection**: `documentation/reference/product-principles.md` present in the reviewed
     repo. Absent file — emit no § Owner-Ruling Violation Audit findings (vacuous gate, same discipline as § Threat Model Audit and § Performance Budget Audit).
 *   **Check**: the diff contradicts an `active`-status ruling's `Interpretation` field (never

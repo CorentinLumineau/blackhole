@@ -71,7 +71,7 @@ pattern (full-destination-path `.tmp` naming — `blackhole-state.md` § Staging
 used for the note file itself (see § Tool policy above), at the absolute repo-root
 staging directory the orchestrator passes at spawn time (`blackhole-state.md` § Staging (ADR-021
 D1)). Append the entry via `bun run --cwd <abs repo-root> scripts/stage-manifest.ts append --manifest <abs repo-root>/.blackhole/staged/<issue>/manifest.json --issue <N> --entry-json '<entry json>'` (atomic `.tmp` + rename, never a shell redirect; exit 1 means refused, fix and re-run; an entry containing an apostrophe goes in a file in the worktree passed as `--entry-file <path>` instead of `--entry-json`).
-When `docs_governance.enabled` or `docs_governance.write_governance` resolves absent or `false`,
+When `docs_governance.enabled` resolves absent or `false`,
 skip staging entirely — write nothing, append no manifest entry. This is staging, not a
 promotion commit — no branch exists at Phase 2 (ADR-021 D1); the implementer's carry-step
 (`implementer.md` § Carry Staged Artifacts, ADR-021 D2) copies the staged file into
@@ -87,8 +87,8 @@ content and why it matters to this issue (never a mechanical title copy); the ca
 via the **same** frontmatter-rewrite mapping table already used for `type`/`status`/
 `review_trigger` — never re-derived independently, so the file's frontmatter and its INDEX row
 can never disagree (`V-DRY-01`). No second staged file, no second manifest entry. Same gate as
-above — omit the `summary` field (and staging entirely) when `docs_governance.enabled`/
-`docs_governance.write_governance` resolves absent or `false`.
+above — omit the `summary` field (and staging entirely) when `docs_governance.enabled`
+resolves absent or `false`.
 
 ## `research` sub-mode
 

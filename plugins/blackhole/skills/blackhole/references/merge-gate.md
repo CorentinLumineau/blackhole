@@ -262,7 +262,7 @@ for the lock, the classification (ready, waiting, stuck, blocked) and the state 
 
 ## 5. Review artifact presence + content gate (ADR-021 D3, issue #445; content check issue #806)
 
-When `docs_governance.enabled` and `docs_governance.write_governance` both resolve `true`, an
+When `docs_governance.enabled` resolves `true`, an
 LGTM'd issue's PR must contain the promoted review artifact, and that artifact's content must
 agree with the live findings ledger, before `mergeEligible(issue)` may proceed to
 `phase-loop.md` step 4 (`gh pr merge`):
@@ -270,7 +270,6 @@ agree with the live findings ledger, before `mergeEligible(issue)` may proceed t
 ```
 function reviewArtifactPresent(issue, pr_diff_paths, config):
     if config.docs_governance.enabled != true: return true
-    if config.docs_governance.write_governance != true: return true
     expected = deriveReviewTargetPath(issue.title, issue.number)  # scripts/lib/concern-slug.ts
     return expected in pr_diff_paths
 ```

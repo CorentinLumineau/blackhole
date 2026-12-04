@@ -40,7 +40,7 @@ Clarify and split (ALL issue sizes):
 Docs governance spawn contract (binding when `docs_governance.enabled` resolves true):
 - Run `bun run scripts/campaign-status.ts config-summary` and copy every `Docs governance*` line from that output
   verbatim into SESSION_HANDOFF / orchestrator spawn text — never paraphrase on/off.
-- Never restate `write_governance` (or sibling subflags) from memory or coordinator prose.
+- Never restate the docs-governance on/off state from memory or coordinator prose.
 
 <SESSION_HANDOFF if resuming — else omit>
 ```
@@ -85,10 +85,8 @@ outside `Touch-Paths`; reviewers audit against them (`V-SCOPE-02`).
 2. **Attach** the orchestrator agent definition: `.cursor/agents/orchestrator.md`
    (built from `src/agents/orchestrator.md`).
 3. Set `prompt` to the campaign-prompt body above (verbatim).
-4. When `.blackhole/config.json` `worker_model_policy` is `cost-optimized` (default), resolve
-   `model` per spawn from `model-routing.md` (role/track/route tier — not one model for all).
-   When `worker_effort_policy` is `cost-optimized` or absent, resolve reasoning effort from the
-   same tier row (`model-routing.md` § Harness tier ladders); omit effort parameters when `inherit`.
+4. Resolve `model` per spawn from `model-routing.md` (role/track/route tier — not one model for
+   all), and the reasoning effort from the same tier row (`model-routing.md` § Harness tier ladders).
 5. Do **not** set `subagent_type` to a built-in enum (`generalPurpose`, `explore`,
    `shell`, etc.) — that spawns a generic subagent without blackhole bindings.
 
@@ -97,8 +95,8 @@ outside `Touch-Paths`; reviewers audit against them (`V-SCOPE-02`).
 Same rule: attach the matching `.cursor/agents/bc-<role>.md` file
 (`.cursor/agents/planner.md`, `.cursor/agents/implementer.md`,
 `.cursor/agents/reviewer.md`). Do not substitute built-in `subagent_type`
-enums or free-text role names without the agent file. Apply `worker_model_policy` and
-`worker_effort_policy` from `model-routing.md` (see `orchestrator-delegation.md` § Worker spawn model).
+enums or free-text role names without the agent file. Apply the model and
+effort policy of `model-routing.md` (see `orchestrator-delegation.md` § Worker spawn model).
 
 **Mis-spawn hazard:**
 

@@ -176,6 +176,12 @@ other step keeps it as is.
 Run `bun run scripts/campaign-status.ts --html`, then print the path once per session (`📄 Status page: .blackhole/.tmp/status.html`).
 Later refreshes rewrite the same file silently.
 
+3. After the view is updated, record the refresh:
+   `bun run scripts/campaign-status.ts --record-refresh <the file step 1 wrote: status-batch/writes.json, or status.html>`.
+   It stores that file's mtime in `.blackhole/status-refresh.json` (per machine, never committed), and
+   `bun run scripts/campaign-status.ts --stale-check` exits 1 with the refresh command while
+   `queue.json`, `findings-ledger.json` or `owner-decisions.json` is newer than it. A failed refresh is never recorded.
+
 ## Page layout
 
 Top to bottom, the sections of the Data dashboard (`templates/status-dashboard/index.html`) and

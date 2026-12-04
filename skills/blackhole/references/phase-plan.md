@@ -53,8 +53,8 @@ When the issue has a `route` object on its `queue.json` entry, the orchestrator 
 the `planner` spawn directive from it before running the checklist above. See
 `orchestrator-delegation.md` § Route-derived dispatch for the full precedence rules
 (`needs_split` > `needs_design` > `plan_mode`, each gated by `route.confidence.<flag>`
-against `router_confidence_thresholds`). Zero-regression guarantee: absent/void `route`,
-or `adaptive_routing: false`, preserves today's exact behavior — no explicit directive,
+against the fixed 70 threshold). Zero-regression guarantee: absent/void `route`
+preserves today's exact behavior — no explicit directive,
 planner self-assesses Quick/Standard unchanged.
 
 For the `track: design` and `resume_context: design_approved` spawn cases, the orchestrator

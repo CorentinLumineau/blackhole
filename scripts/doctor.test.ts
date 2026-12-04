@@ -18,7 +18,6 @@ import {
   isBlackholeCheckout,
   checkoutSkipNote,
   runDoctorChecks,
-  shouldRunGhAuth,
   validateConfigJson,
   type DoctorCheck,
 } from './doctor';
@@ -103,20 +102,6 @@ describe('checkCursorAgents', () => {
     const check = checkCursorAgents(root);
     expect(check.ok).toBe(false);
     expect(check.detail).toMatch(/build/);
-  });
-});
-
-describe('shouldRunGhAuth', () => {
-  test('true when auto_sync is true', () => {
-    expect(shouldRunGhAuth({ auto_sync: true })).toBe(true);
-  });
-
-  test('false when auto_sync is false', () => {
-    expect(shouldRunGhAuth({ auto_sync: false })).toBe(false);
-  });
-
-  test('true when auto_sync absent (default)', () => {
-    expect(shouldRunGhAuth({})).toBe(true);
   });
 });
 

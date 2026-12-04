@@ -87,9 +87,11 @@ bun run scripts/campaign-status.ts --json                    # StatusReport JSON
 bun run scripts/campaign-status.ts --html [--out <path>]     # self-contained page, default .blackhole/.tmp/status.html
 bun run scripts/campaign-status.ts --data <dir>              # row files <dir>/<id>.json (also the row source of --db-batch)
 bun run scripts/campaign-status.ts --db-batch <dir> [--versions <dir>]  # <dir>/writes.json: the one ArtifactData batch of the Claude Data dashboard
+bun run scripts/campaign-status.ts --stale-check             # exit 1 + the refresh command when state is newer than the last recorded refresh
+bun run scripts/campaign-status.ts --record-refresh <file>   # records <file>'s mtime as the last refresh, after a successful refresh
 ```
 
-All accept `--campaign-dir` and `--no-gh`. `--json`, `--html`, `--data` and `--db-batch` are mutually exclusive,
+All accept `--campaign-dir` and `--no-gh`. `--json`, `--html`, `--data`, `--db-batch`, `--stale-check` and `--record-refresh` are mutually exclusive,
 `--out` requires `--html` and `--versions` requires `--db-batch`.
 
 `--data <dir>` writes one JSON array of flat rows per dataset, all derived from the `StatusReport`

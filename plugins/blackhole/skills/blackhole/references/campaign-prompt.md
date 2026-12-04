@@ -29,7 +29,7 @@ Clarify and split (ALL issue sizes):
 Docs governance spawn contract (binding when `docs_governance.enabled` resolves true):
 - Run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts config-summary` and copy every `Docs governance*` line from that output
   verbatim into SESSION_HANDOFF / orchestrator spawn text — never paraphrase on/off.
-- Never restate `write_governance` (or sibling subflags) from memory or coordinator prose.
+- Never restate the docs-governance on/off state from memory or coordinator prose.
 
 <SESSION_HANDOFF if resuming — else omit>
 ```

@@ -41,7 +41,11 @@ const rowOf = async (dir: string): Promise<string | undefined> => {
 describe('Doc carry through collectStatusReport', () => {
   test('governance off or absent renders off', async () => {
     expect(await rowOf(campaign(undefined, { '1': { status: 'ready', phase: 'handle', route } }))).toBe('off (docs governance off)');
-    expect(await rowOf(campaign({ enabled: true, write_governance: false }, { '1': { status: 'ready', phase: 'handle', route } }))).toBe('off (docs governance off)');
+    expect(await rowOf(campaign({ enabled: false }, { '1': { status: 'ready', phase: 'handle', route } }))).toBe('off (docs governance off)');
+  });
+
+  test('a legacy write_governance false is ignored: the row is not off', async () => {
+    expect(await rowOf(campaign({ enabled: true, write_governance: false }, { '1': { status: 'ready', phase: 'handle', route } }))).not.toBe('off (docs governance off)');
   });
 
   test('scopes issues: live headline, named implement gap, merged history tail, unrouted and unreadable counted', async () => {

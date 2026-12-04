@@ -9,8 +9,7 @@ vcodes: [V-DOC-GOV-01, V-DOC-GOV-02, V-DOC-GOV-03, V-DOC-GOV-04, V-DOC-03]
     convention — cited, not restated (`V-INT-02`/`V-DRY-01`).
 *   **Config gate**: read `.blackhole/config.json` directly — never inferred from an absent diff.
     Skip this entire section (emit no findings) when `docs_governance.enabled` does not resolve to
-    `true` (per `config-template.md` § `docs_governance` resolution) or
-    `docs_governance.write_governance === false` — the same two-flag gate as § Staged Artifact
+    `true` (per `config-template.md` § `docs_governance` resolution) — the same gate as § Staged Artifact
     Carry Audit.
 *   **Detection (diff-scoped trigger)**: fires when the PR diff adds, modifies, renames, or deletes
     any file under `documentation/` in the reviewed repo. No such paths → vacuous gate, emit no
@@ -18,7 +17,7 @@ vcodes: [V-DOC-GOV-01, V-DOC-GOV-02, V-DOC-GOV-03, V-DOC-GOV-04, V-DOC-03]
 *   **Tree-wide resolution (binding)**: supersession and INDEX target checks read the **live repo
     tree**, not only diff hunks — an unresolved `supersedes:` target or dangling INDEX row often
     sits in an untouched file; cite that file's `file:line` anyway.
-*   **Severity**: default `WARN` per `blackhole-vcodes.md`; honor `docs_governance.severity_overrides`.
+*   **Severity**: default `WARN` per `blackhole-vcodes.md`; there is no per-campaign override.
 *   **Checks** — each finding uses an existing `V-DOC-GOV-01..04` code only (hunt `docs` kind keeps
     tree-wide periodic `V-DOC-04`; this audit never emits `V-DOC-04`):
     | Check | V-code | Trigger | Tree-wide resolution |

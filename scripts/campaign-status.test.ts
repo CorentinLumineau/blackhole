@@ -549,9 +549,10 @@ describe('renderConfigSummary', () => {
     // cases covered by the two tests below.
     expect(out).toContain('**Docs governance:** disabled');
     expect(out).toContain('**Incident mode:** disabled');
-    expect(out).toContain('**Worker model policy:** cost-optimized');
-    expect(out).toContain('**Auto-sync:** on');
-    expect(out).toContain('**Adaptive routing:** on');
+    // The hardcoded behaviours (worker policy, auto-sync, adaptive routing) are not config: the summary lists none of them.
+    expect(out).not.toContain('Worker model policy');
+    expect(out).not.toContain('Auto-sync');
+    expect(out).not.toContain('Adaptive routing');
   });
 
   test('renders explicitly-set values over the defaults', () => {
@@ -562,9 +563,8 @@ describe('renderConfigSummary', () => {
       kaizen: { enabled: true },
       docs_governance: { enabled: false },
       incident_mode: { enabled: true },
-      worker_model_policy: 'quality-first',
-      auto_sync: false,
-      adaptive_routing: false,
+      // Legacy keys a pre-hardcoding config may still carry: ignored, so the summary reads the same.
+      ...({ worker_model_policy: 'quality-first', auto_sync: false, adaptive_routing: false } as object),
     });
 
     expect(out).toContain('milestone **v0.14.0**');
@@ -573,9 +573,9 @@ describe('renderConfigSummary', () => {
     expect(out).toContain('**Kaizen:** enabled');
     expect(out).toContain('**Docs governance:** disabled');
     expect(out).toContain('**Incident mode:** enabled');
-    expect(out).toContain('**Worker model policy:** quality-first');
-    expect(out).toContain('**Auto-sync:** off');
-    expect(out).toContain('**Adaptive routing:** off');
+    expect(out).not.toContain('quality-first');
+    expect(out).not.toContain('Auto-sync');
+    expect(out).not.toContain('Adaptive routing');
   });
 
   // Explicit-true leg (issue #477): pinned separately from the absent-block case above so a
@@ -585,27 +585,15 @@ describe('renderConfigSummary', () => {
     const out = renderConfigSummary({ docs_governance: { enabled: true } });
 
     expect(out).toContain('**Docs governance:** enabled');
-    expect(out).toContain('**Docs governance.companion_files:** enabled');
-    expect(out).toContain('**Docs governance.docs_impact_routing:** enabled');
-    expect(out).toContain('**Docs governance.write_governance:** enabled');
+    expect(out).not.toContain('Docs governance.');
   });
 
-  test('renders docs_governance subflags when enabled with write_governance false', () => {
-    const out = renderConfigSummary({
-      docs_governance: { enabled: true, write_governance: false, companion_files: true, docs_impact_routing: false },
+  test('legacy docs_governance sub-flags are ignored: a block that only enables the gate reads the same', () => {
+    const plain = renderConfigSummary({ docs_governance: { enabled: true } });
+    const legacy = renderConfigSummary({
+      docs_governance: { enabled: true, ...({ write_governance: false, companion_files: false, docs_impact_routing: false } as object) },
     });
-
-    expect(out).toContain('**Docs governance:** enabled');
-    expect(out).toContain('**Docs governance.companion_files:** enabled');
-    expect(out).toContain('**Docs governance.docs_impact_routing:** disabled');
-    expect(out).toContain('**Docs governance.write_governance:** disabled');
-  });
-
-  test('omits docs_governance subflags when the block is disabled', () => {
-    const out = renderConfigSummary({ docs_governance: { enabled: false, write_governance: true } });
-
-    expect(out).toContain('**Docs governance:** disabled');
-    expect(out).not.toContain('write_governance');
+    expect(legacy).toBe(plain);
   });
 
   // V-DRY-01 regression guard: the summary must not grow a second scope-label formatter that
@@ -757,6 +745,46 @@ describe('fetchForgeCounts', () => {
 });
 
 describe('parseStatusArgs', () => {
+  test('--stale-check and --record-refresh select their modes and exclude every other output mode', () => {
+    expect(parseStatusArgs(['--stale-check']).mode).toBe('stale-check');
+    expect(parseStatusArgs(['--record-refresh', 'w.json']).mode).toBe('record-refresh');
+    for (const other of [['--json'], ['--html'], ['--data', 'x'], ['--db-batch', 'x'], ['--record-refresh', 'f']]) {
+      expect(() => parseStatusArgs(['--stale-check', ...other])).toThrow(/only one of/);
+    }
+    expect(() => parseStatusArgs(['--record-refresh'])).toThrow(/requires a file/);
+  });
+
+  test('--stale-check gates on the recorded refresh without a forge call', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stale-cli-'));
+    try {
+      for (const name of ['queue.json', 'findings-ledger.json', 'owner-decisions.json']) fs.writeFileSync(path.join(dir, name), '{}');
+      const run = (...args: string[]) =>
+        childProcess.spawnSync('bun', ['run', path.join(root, 'scripts/campaign-status.ts'), ...args, '--campaign-dir', dir], { encoding: 'utf-8' });
+      const command = 'bun run scripts/campaign-status.ts --db-batch .blackhole/.tmp/status-batch --versions .blackhole/.tmp/status-versions';
+      const missing = run('--record-refresh', path.join(dir, 'absent.json'));
+      expect(missing.status).toBe(2);
+      expect(fs.existsSync(path.join(dir, 'status-refresh.json'))).toBe(false);
+      const never = run('--stale-check');
+      expect(never.status).toBe(1);
+      expect(never.stdout).toContain(command);
+      const batch = path.join(dir, 'writes.json');
+      fs.writeFileSync(batch, '[]');
+      const later = new Date(Date.now() + 5000);
+      fs.utimesSync(batch, later, later);
+      expect(run('--record-refresh', batch).status).toBe(0);
+      const fresh = run('--stale-check');
+      expect(fresh.status).toBe(0);
+      expect(fresh.stdout).toBe('');
+      const newer = new Date(Date.now() + 10000);
+      fs.utimesSync(path.join(dir, 'queue.json'), newer, newer);
+      const stale = run('--stale-check');
+      expect(stale.status).toBe(1);
+      expect(stale.stdout).toContain('queue.json');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test('no subcommand defaults to the dashboard, preserving existing invocations', () => {
     expect(parseStatusArgs([]).mode).toBe('dashboard');
     expect(parseStatusArgs(['--no-gh'])).toMatchObject({ mode: 'dashboard', skipGh: true });
@@ -1329,7 +1357,7 @@ describe('doc_lifecycle in campaign-status', () => {
 
   test('counts archivable deprecated docs with not filed when no archive task is open, and kaizen disabled does not suppress it', async () => {
     const { rootDir, campaignDir } = makeLifecycleRepo({
-      config: { docs_governance: { enabled: true, write_governance: false }, kaizen: { enabled: false } },
+      config: { docs_governance: { enabled: true }, kaizen: { enabled: false } },
       withDocs: true,
       withStaleDoc: true,
       issues: { '12': { status: 'merged', phase: 'done', title: 'docs-lifecycle: archive 1 deprecated docs past the deprecation window' } },

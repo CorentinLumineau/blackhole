@@ -4,8 +4,6 @@
 // `src/agents/reviewer.md` stubs stay the reviewer-facing wording; `findAuditModuleTriggerDrift`
 // (audit-modules.check.ts) keeps this table and the module directory from diverging.
 
-import { writeGovernanceActive } from './merge-gate/review-artifact.ts';
-
 export type AuditContext = {
   /** Repo-relative paths of the reviewed diff (for a recheck dispatch: the fix commits' files). */
   changedFiles: string[];
@@ -14,7 +12,7 @@ export type AuditContext = {
   /** The declared reason no plan exists (a no-plan track); absent when a plan was read. */
   noPlanReason?: string;
   /** Parsed `.blackhole/config.json`. */
-  config?: { docs_governance?: { enabled?: boolean; companion_files?: boolean; write_governance?: boolean }; display_targets?: unknown[] };
+  config?: { docs_governance?: { enabled?: boolean }; display_targets?: unknown[] };
   route?: { ui?: boolean; size?: string; task_type?: string; security_review_required?: boolean };
   /** Parsed `queue.json`. */
   queue?: { pipeline_detection?: { actionman_workclaude?: boolean } };
@@ -48,7 +46,6 @@ const changedSource = (c: AuditContext): string[] =>
   c.changedFiles.filter((f) => matchesAny(SOURCE_ROOT_GLOBS, f) && !matchesAny(TEST_GLOBS, f) && !isDocPath(f));
 
 const docsGate = (c: AuditContext): boolean => c.config?.docs_governance?.enabled === true;
-const writeGate = (c: AuditContext): boolean => writeGovernanceActive(c.config?.docs_governance);
 const planHasHeading = (c: AuditContext, heading: string): boolean =>
   new RegExp(`^## ${heading}\\b`, 'm').test(c.planText ?? '');
 const planFrontmatterValue = (c: AuditContext, key: string): string | undefined =>
@@ -59,19 +56,19 @@ export const AUDIT_MODULE_TRIGGERS: Record<string, (c: AuditContext) => boolean>
     planFrontmatterValue(c, 'execution_mode') === 'docs-only' ||
     c.route?.task_type === 'docs' ||
     (c.planText === undefined && c.changedFiles.length > 0 && c.changedFiles.every(isDocPath)),
-  '10-companion-file-audit.md': (c) => docsGate(c) && c.config?.docs_governance?.companion_files !== false,
+  '10-companion-file-audit.md': docsGate,
   '13-recheck-mode-compliance.md': (c) => c.dispatch?.recheck === true,
   '14-information-hierarchy-audit.md': (c) => c.frontendDiff === true,
   '16-threat-model-audit.md': (c) =>
     planHasHeading(c, 'Threat Model') ||
     (c.route?.security_review_required === true && planFrontmatterValue(c, 'track') === 'quick'),
   '17-performance-budget-audit.md': (c) => planHasHeading(c, 'Performance Budget'),
-  '19-owner-ruling-violation-audit.md': (c) => docsGate(c) && c.config?.docs_governance?.companion_files !== false && c.productPrinciplesExists === true,
+  '19-owner-ruling-violation-audit.md': (c) => docsGate(c) && c.productPrinciplesExists === true,
   '21-ui-interpretation-gate-audit.md': (c) => c.route?.ui === true && c.route?.size !== 'size:xs',
   '22-visual-evidence-audit.md': (c) =>
     Array.isArray(c.config?.display_targets) && c.config.display_targets.length > 0 && (c.route?.ui === true || c.frontendDiff === true),
-  '25-staged-artifact-carry-audit.md': writeGate,
-  '27-doc-governance-judgment-audit.md': (c) => writeGate(c) && c.changedFiles.some((f) => f.startsWith('documentation/')),
+  '25-staged-artifact-carry-audit.md': docsGate,
+  '27-doc-governance-judgment-audit.md': (c) => docsGate(c) && c.changedFiles.some((f) => f.startsWith('documentation/')),
   '28-actionman-workclaude-discipline-audit.md': (c) => c.queue?.pipeline_detection?.actionman_workclaude === true,
   '30-v-test09-hooks-claim-audit.md': (c) => changedSource(c).length > 0 && changedSource(c).every(isHooksPath),
 };

@@ -14,7 +14,7 @@ const resolveFromRoot = (p: string): string => (path.isAbsolute(p) ? p : path.jo
 export const STATUS_COMMAND = `bun run "${path.resolve(import.meta.dir, '..', '..', 'campaign-status.ts')}"`;
 
 const USAGE =
-  `Usage: ${STATUS_COMMAND} [config-summary | target [--stated <repo>] [--json] | usage-caps --enabled <true|false> [--stop-workers-at <6-100>] [--target-at-reset <1-100|none>]] [--json | --html [--out <path>] | --data <dir> | --db-batch <dir> [--versions <dir>] | --summary [--mode run|catchup] [--usage <json>] [--now <epoch s>] [--json] [--unattended] [catchup only: --usage-file <path> --floor <pct> --no-spawn-at <pct> --stop-workers-at <pct> --lane <name>]] [--campaign-dir <dir>] [--no-gh]`;
+  `Usage: ${STATUS_COMMAND} [config-summary | target [--stated <repo>] [--json] | usage-caps --enabled <true|false> [--stop-workers-at <6-100>] [--target-at-reset <1-100|none>]] [--json | --html [--out <path>] | --data <dir> | --db-batch <dir> [--versions <dir>] | --stale-check | --record-refresh <file> | --summary [--mode run|catchup] [--usage <json>] [--now <epoch s>] [--json] [--unattended] [catchup only: --usage-file <path> --floor <pct> --no-spawn-at <pct> --stop-workers-at <pct> --lane <name>]] [--campaign-dir <dir>] [--no-gh]`;
 
 const pctFlag = (flags: Record<string, string>, name: string): number | null => {
   if (flags[name] === undefined) return null;
@@ -49,6 +49,8 @@ export function parseStatusArgs(argv: string[]): StatusArgs {
   let dataDir: string | null = null;
   let dbBatchDir: string | null = null;
   let versionsDir: string | null = null;
+  let staleCheck = false;
+  let recordRefreshFile: string | null = null;
   let summary = false;
   let unattended = false;
   let usage: string | null = null;
@@ -72,6 +74,12 @@ export function parseStatusArgs(argv: string[]): StatusArgs {
       if (!argv[i + 1] || argv[i + 1].startsWith('--')) throw new Error(`--db-batch requires a directory. ${USAGE}`);
       dbBatchDir = resolveFromRoot(argv[i + 1]);
       i++;
+    } else if (argv[i] === '--record-refresh') {
+      if (!argv[i + 1] || argv[i + 1].startsWith('--')) throw new Error(`--record-refresh requires a file. ${USAGE}`);
+      recordRefreshFile = resolveFromRoot(argv[i + 1]);
+      i++;
+    } else if (argv[i] === '--stale-check') {
+      staleCheck = true;
     } else if (argv[i] === '--versions') {
       if (!argv[i + 1] || argv[i + 1].startsWith('--')) throw new Error(`--versions requires a directory. ${USAGE}`);
       versionsDir = resolveFromRoot(argv[i + 1]);
@@ -111,7 +119,7 @@ export function parseStatusArgs(argv: string[]): StatusArgs {
     }
   }
 
-  if (summary && (html || dataDir || dbBatchDir || outPath || mode === 'config-summary')) {
+  if (summary && (html || dataDir || dbBatchDir || staleCheck || recordRefreshFile || outPath || mode === 'config-summary')) {
     throw new Error(`--summary takes only --usage, --now and --json. ${USAGE}`);
   }
   if (!summary && unattended) throw new Error(`--unattended requires --summary. ${USAGE}`);
@@ -122,16 +130,18 @@ export function parseStatusArgs(argv: string[]): StatusArgs {
   if (summaryMode === 'catchup' && usage !== null) throw new Error(`--usage (inline) is not accepted with --mode catchup: pass --usage-file <path>. ${USAGE}`);
   if (summary) {
     const catchup = summaryMode === 'catchup' ? catchupArgs(catchupFlags) : null;
-    return { mode: 'summary', campaignDir, skipGh, outPath: null, dataDir: null, dbBatchDir: null, versionsDir: null, usage, now, summaryJson: json, catchup, unattended };
+    return { mode: 'summary', campaignDir, skipGh, outPath: null, dataDir: null, dbBatchDir: null, recordRefreshFile: null, versionsDir: null, usage, now, summaryJson: json, catchup, unattended };
   }
   if (json && html) throw new Error(`Pass either --json or --html, not both. ${USAGE}`);
   if (versionsDir && !dbBatchDir) throw new Error(`--versions requires --db-batch. ${USAGE}`);
-  if ([json, html, dataDir !== null, dbBatchDir !== null].filter(Boolean).length > 1) throw new Error(`Pass only one of --json, --html, --data or --db-batch. ${USAGE}`);
+  if ([json, html, dataDir !== null, dbBatchDir !== null, staleCheck, recordRefreshFile !== null].filter(Boolean).length > 1) throw new Error(`Pass only one of --json, --html, --data, --db-batch, --stale-check or --record-refresh. ${USAGE}`);
   if (outPath && !html) throw new Error(`--out requires --html. ${USAGE}`);
   if (json) mode = 'json';
   if (html) mode = 'html';
   if (dataDir) mode = 'data';
   if (dbBatchDir) mode = 'db-batch';
+  if (staleCheck) mode = 'stale-check';
+  if (recordRefreshFile) mode = 'record-refresh';
 
-  return { mode, campaignDir, skipGh, outPath, dataDir, dbBatchDir, versionsDir, usage: null, now: null, summaryJson: false, catchup: null, unattended: false };
+  return { mode, campaignDir, skipGh, outPath, dataDir, dbBatchDir, recordRefreshFile, versionsDir, usage: null, now: null, summaryJson: false, catchup: null, unattended: false };
 }
