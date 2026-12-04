@@ -36,14 +36,19 @@ export const extractSection = (content: string, heading: string): string => {
 
 const MEMBER_HEADING = /^###\s+#(\d+)\s*$/;
 const CRITERION_BULLET = /^\s*[-*]\s+(AC\d+)\s*:/;
+// A group plan's `## Issues` numbers criteria `#N.k`; the reviewer audit knows them as `AC<k>`.
+const ISSUES_CRITERION_BULLET = /^\s*[-*]\s+#\d+\.(\d+)\s*:/;
 
 /**
- * Criterion ids the plan's `## Member Criteria` section lists per member (`### #N` blocks of
- * `- AC<k>: ...` bullets). `null` when the plan has no such section.
+ * Criterion ids a group plan lists per member: `## Issues` first (`### #N` blocks of `- #N.k: ...`
+ * bullets, id `AC<k>`), else the older `## Member Criteria` (`- AC<k>: ...` bullets). `null` when
+ * the plan has neither section.
  */
 export function parseMemberCriteria(planText: string): Record<number, string[]> | null {
-  const section = extractSection(planText, 'Member Criteria');
+  const issues = extractSection(planText, 'Issues');
+  const section = issues !== '' ? issues : extractSection(planText, 'Member Criteria');
   if (section === '') return null;
+  const bulletPattern = issues !== '' ? ISSUES_CRITERION_BULLET : CRITERION_BULLET;
   const byMember: Record<number, string[]> = {};
   let current: number | null = null;
   for (const line of section.split('\n').slice(1)) {
@@ -53,8 +58,8 @@ export function parseMemberCriteria(planText: string): Record<number, string[]> 
       byMember[current] = [];
       continue;
     }
-    const bullet = CRITERION_BULLET.exec(line);
-    if (bullet && current !== null) byMember[current].push(bullet[1]);
+    const bullet = bulletPattern.exec(line);
+    if (bullet && current !== null) byMember[current].push(issues !== '' ? `AC${bullet[1]}` : bullet[1]);
   }
   return byMember;
 }

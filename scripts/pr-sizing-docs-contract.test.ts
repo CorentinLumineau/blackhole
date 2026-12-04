@@ -62,6 +62,19 @@ describe('queue-dag registers the grouping queue fields', () => {
   }
 });
 
+describe('the group plan shape is documented', () => {
+  test('queue-dag and plan-template both name ## Issues and group-check.ts', () => {
+    for (const name of ['queue-dag.md', 'plan-template.md']) {
+      expect(ref(name)).toContain('## Issues');
+      expect(ref(name)).toContain('group-check.ts');
+    }
+  });
+
+  test('plan-template no longer offers a second per-member format', () => {
+    expect(ref('plan-template.md')).not.toContain('## [Group plans only] Member Criteria');
+  });
+});
+
 describe('queue-dag Steps 4-5 name the sizing switch', () => {
   const body = section(ref('queue-dag.md'), '### Steps 4-5');
 
