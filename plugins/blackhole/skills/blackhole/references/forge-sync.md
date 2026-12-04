@@ -499,7 +499,7 @@ after `forge-sync.ts` and before the Pareto re-score (`pareto-score.ts`). Comman
    `close --proposals-file`. The gate requires live open state, two independent failed refutations,
    and typed evidence (merged PR + `file:line` per acceptance item, or open `duplicate_of`), and
    always rejects `in-flight`, peer-claimed, `tracking`/`epic` or open `- [ ] #N` children, and
-   `Dependency Dashboard`. The close mode is always `auto`: comment + `<!-- blackhole:backlog-close -->`
+   `Dependency Dashboard`. Admitted candidates are closed by the campaign itself: comment + `<!-- blackhole:backlog-close -->`
    then `ForgeAdapter.issueClose`.
 3. **Category labels**: add one `kind/*` (conventional title prefix) and one `app:*` (`issue_labels.apps`:
    path globs on title+body tokens, whole-word case-insensitive match on title, first match wins;
@@ -553,7 +553,7 @@ Sites that stamp this marker today:
 | `phase-plan.md` § Reformulation posting | `<!-- blackhole:reformulation -->` |
 | `epic-orchestration.md` § 6 Parent closure | `<!-- blackhole:epic-complete -->` |
 | `forge-sync.md` § Backlog hygiene (stale claim release) | `<!-- blackhole:backlog-release -->` |
-| `forge-sync.md` § Backlog hygiene (close / close-proposed) | `<!-- blackhole:backlog-close -->`, `<!-- blackhole:backlog-close-proposed -->` |
+| `forge-sync.md` § Backlog hygiene (close) | `<!-- blackhole:backlog-close -->` |
 | `scripts/phase-label.ts` (wave state comment) | `<!-- blackhole:state wave=<N> run=<run-id> phase=<name> lane=<lane> at=<ISO8601> -->` |
 
 Any new campaign comment-posting site MUST stamp a `<!-- blackhole:<purpose> -->` marker at

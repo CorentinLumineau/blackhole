@@ -34,13 +34,12 @@ directive, treat it as absent — behave exactly as `standard`.
       syntactically valid against the current API — verify the referenced symbol/signature
       against its actual current source location (parameter names, return shape, import
       path). Record a one-line confirmation per verified block in the PR description.
-    - **Write-governance (`doc-governance.md`, gated by `docs_governance.write_governance`)**:
+    - **Write-governance (`doc-governance.md`, gated by `docs_governance.enabled`)**:
       when the diff creates a new file under `documentation/`, apply search-before-write and
       canonical-naming before creating it. When the diff substantially replaces an existing
       doc's content, apply supersede-on-overwrite instead — mark the old doc `status:
       deprecated`, link `supersedes:` from the new file — rather than overwriting in place.
       Inert when `docs_governance.enabled` does not resolve to `true` (per `config-template.md`
-      § `docs_governance` resolution — step stays a no-op) or
-      `docs_governance.write_governance === false`.
+      § `docs_governance` resolution — step stays a no-op).
 
 ---

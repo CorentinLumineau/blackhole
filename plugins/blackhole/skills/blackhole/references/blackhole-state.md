@@ -161,9 +161,9 @@ artifact paths (worktree rule)" already uses for the plan file
 exists. `phase-plan.md`, `phase-handle.md`, and `orchestrator-dispatch.md` each point back to
 this section for that absolute-path-passing convention rather than restating it.
 
-Gated by `docs_governance.enabled` / `docs_governance.write_governance`, "absent or false ⇒
-inert" — identical phrasing to `artifact-contract.md`'s existing kill switch: when either flag
-resolves absent or `false`, no staging write happens and no manifest entry is appended.
+Gated by `docs_governance.enabled`, "absent or false ⇒ inert" — identical phrasing to
+`artifact-contract.md`'s existing kill switch: when it resolves absent or `false`, no staging
+write happens and no manifest entry is appended.
 
 **Scratch-file naming (issue #911)**: every heredoc-authored write under this staging
 convention — including the plan file itself (`{repo_root}/.blackhole/plans/issue-N.md`) —

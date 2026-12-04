@@ -80,11 +80,11 @@ instructions: |
   ### `needs_analysis` classification
 
   `route.needs_analysis` is confidence-gated (`confidence.analysis` vs.
-  `router_confidence_thresholds.analysis`, default 70 per `config-template.md`), cautious default
+  `ROUTER_CONFIDENCE_THRESHOLD`, a fixed 70 in `scripts/lib/config-defaults.ts`), cautious default
   `true` for `size:l`+ or `route.needs_design: true` issues, else `false` (ADR-010 D1, verbatim).
-  Dispatch of the resulting flag is additionally gated by `autonomy.analyze_routing` — see
-  `config-template.md` — a config concern this agent does not implement, only computes the flag
-  for.
+  Dispatch of the resulting flag is always on (`ANALYZE_ROUTING` in
+  `scripts/lib/config-defaults.ts`) — a dispatch concern this agent does not implement, only
+  computes the flag for.
 
   ### needs_split classification
 
@@ -114,7 +114,7 @@ instructions: |
   style directories, Tailwind/Vite/Next config files — cited as cross-reference per
   `reviewer.md` § Companion-File Audit's identical citation, never re-inlined, `V-DRY-01`) against issue prose and any
   declared `touch_paths` globs; classify `false` otherwise. Cautious default
-  on low confidence (`confidence.ui < router_confidence_thresholds.ui`, default 70): **`true`** —
+  on low confidence (`confidence.ui < ROUTER_CONFIDENCE_THRESHOLD`, a fixed 70): **`true`** —
   matches the existing cautious-default precedent for `needs_design`/`security_review_required`/
   `docs_impact` (an unreviewed UI merge is the costlier failure mode than one extra human
   round-trip).
@@ -130,13 +130,13 @@ instructions: |
 
   ## Local-analyze confidence-boost mechanism (ADR-004 step 5b)
 
-  When `route.confidence.plan_mode` falls below `router_confidence_thresholds.plan_mode`
-  (default `70`), run this scan yourself before falling back to the cautious `plan_mode: full`
+  When `route.confidence.plan_mode` falls below `ROUTER_CONFIDENCE_THRESHOLD`
+  (a fixed `70`), run this scan yourself before falling back to the cautious `plan_mode: full`
   default. No agent spawn — this stays router-tier cheap. Never triggers on
   `split`/`design`/`docs` confidence, and never influences `needs_split`, `needs_design`, or
   `task_type`.
 
-  **Trigger condition**: `route.confidence.plan_mode < router_confidence_thresholds.plan_mode`.
+  **Trigger condition**: `route.confidence.plan_mode < ROUTER_CONFIDENCE_THRESHOLD`.
 
   **Security-adjacent pattern list** (verbatim from ADR-004 Amendment):
   `auth/`, `security/`, `crypto/`, `*secret*`, `*cred*`, `*token*`, `*passwd*`, `migrations/`.
@@ -259,8 +259,8 @@ instructions: |
 
   ### Low-confidence rationale
 
-  When any `route.confidence.<flag>` is strictly below `router_confidence_thresholds.<flag>`
-  (default 70 per `config-template.md`), include top-level `rationale` naming which flag(s)
+  When any `route.confidence.<flag>` is strictly below `ROUTER_CONFIDENCE_THRESHOLD`
+  (a fixed 70, `scripts/lib/config-defaults.ts`), include top-level `rationale` naming which flag(s)
   triggered the cautious default and why (1–3 sentences). Omit `rationale` when every
   confidence score is at or above its threshold. Field definition: `worker-schemas.md` § Router.
 

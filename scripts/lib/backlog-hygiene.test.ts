@@ -350,76 +350,20 @@ describe('gateCloseProposal and closeCandidates', () => {
 
     const comments: Array<[number, string]> = [];
     const closed: Array<[number, string]> = [];
-    const adapter: Pick<ForgeAdapter, 'issueList' | 'prView' | 'issueComment' | 'issueClose' | 'labelAdd'> = {
+    const adapter: Pick<ForgeAdapter, 'issueList' | 'prView' | 'issueComment' | 'issueClose'> = {
       issueList: async () => [issue],
       prView: async () => mergedPr,
       issueComment: async (n, body) => void comments.push([n, body]),
       issueClose: async (n, reason) => void closed.push([n, reason]),
-      labelAdd: async () => undefined,
     };
     const res = await applyCloseProposals(adapter, [validDone()], {
       queue: null,
-      closeMode: 'auto',
-      enabled: true,
     });
     expect(res.closed).toEqual([{ number: 10, verdict: 'done', reason_kind: 'completed' }]);
     expect(comments).toHaveLength(1);
     expect(comments[0]![1]).toContain('<!-- blackhole:backlog-close -->');
     expect(comments[0]![1]).toContain('src/widget.ts:12');
     expect(closed).toEqual([[10, 'completed']]);
-  });
-
-  test('in propose mode posts backlog-close-proposed comment and hygiene:close-proposed label, never closes, and skips already-proposed', async () => {
-    const issue10 = makeIssue(10);
-    const issue11 = makeIssue(11, { labels: [{ name: 'hygiene:close-proposed' }] });
-    const comments: Array<[number, string]> = [];
-    const labelsAdded: Array<[number, string[]]> = [];
-    const closed: unknown[] = [];
-    const adapter: Pick<ForgeAdapter, 'issueList' | 'prView' | 'issueComment' | 'issueClose' | 'labelAdd'> = {
-      issueList: async () => [issue10, issue11],
-      prView: async () => mergedPr,
-      issueComment: async (n, body) => void comments.push([n, body]),
-      issueClose: async (n, reason) => void closed.push([n, reason]),
-      labelAdd: async (e, labels) => void labelsAdded.push([e.number, labels]),
-    };
-    const res = await applyCloseProposals(adapter, [validDone({ number: 10 }), validDone({ number: 11 })], {
-      queue: null,
-      closeMode: 'propose',
-      enabled: true,
-    });
-    expect(closed).toEqual([]);
-    expect(comments).toHaveLength(1);
-    expect(comments[0]![0]).toBe(10);
-    expect(comments[0]![1]).toContain('<!-- blackhole:backlog-close-proposed -->');
-    expect(labelsAdded).toEqual([[10, ['hygiene:close-proposed']]]);
-    expect(res.proposed).toEqual([10]);
-    expect(res.skipped).toEqual([{ number: 11, reason: 'already has hygiene:close-proposed' }]);
-  });
-
-  test('off and enabled: false do nothing', async () => {
-    const issue = makeIssue(10);
-    expect(
-      closeCandidates({
-        issues: [issue],
-        prs: [],
-        queue: null,
-        closeMode: 'off',
-      }),
-    ).toEqual([]);
-
-    const writes: unknown[] = [];
-    const adapter: Pick<ForgeAdapter, 'issueList' | 'prView' | 'issueComment' | 'issueClose' | 'labelAdd'> = {
-      issueList: async () => [issue],
-      prView: async () => mergedPr,
-      issueComment: async () => void writes.push('comment'),
-      issueClose: async () => void writes.push('close'),
-      labelAdd: async () => void writes.push('label'),
-    };
-    const r1 = await applyCloseProposals(adapter, [validDone()], { queue: null, closeMode: 'off', enabled: true });
-    const r2 = await applyCloseProposals(adapter, [validDone()], { queue: null, closeMode: 'auto', enabled: false });
-    expect(writes).toEqual([]);
-    expect(r1.closed).toEqual([]);
-    expect(r2.closed).toEqual([]);
   });
 });
 

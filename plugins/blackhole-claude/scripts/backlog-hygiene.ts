@@ -17,7 +17,6 @@ import {
   type PlannedLabelUpdate,
   type StaleClaimCandidate,
 } from './lib/backlog-hygiene.ts';
-import { BACKLOG_HYGIENE } from './lib/config-defaults.ts';
 import { MERGED_PR_LIMIT } from './lib/campaign-status/forge.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
 import { adapterForCampaign } from './lib/forge-adapter/for-campaign.ts';
@@ -164,11 +163,7 @@ function appendCloseActions(actions: string[], closeReport: CloseExecutionReport
   for (const c of closeReport.closed) {
     actions.push(`${dryRun ? 'would close' : 'closed'} #${c.number} (${c.verdict})`);
   }
-  for (const n of closeReport.proposed) {
-    actions.push(`${dryRun ? 'would propose close for' : 'proposed close for'} #${n}`);
-  }
   for (const r of closeReport.rejected) actions.push(`rejected #${r.number}: ${r.reason}`);
-  for (const s of closeReport.skipped) actions.push(`skipped #${s.number}: ${s.reason}`);
   for (const f of closeReport.failed) actions.push(`failed #${f.number}: ${f.error}`);
 }
 
@@ -186,8 +181,6 @@ export async function runClose(
   const closeReport = await applyCloseProposals(ctx.adapter, proposals, {
     queue: ctx.queue,
     peerClaims: ctx.peers,
-    closeMode: BACKLOG_HYGIENE.closeMode,
-    enabled: BACKLOG_HYGIENE.enabled,
     dryRun,
   });
   appendCloseActions(actions, closeReport, dryRun);
@@ -246,8 +239,6 @@ export async function runHygiene(campaignDir: string, opts: RunOptions = {}): Pr
     const closeReport = await applyCloseProposals(ctx.adapter, proposals, {
       queue: ctx.queue,
       peerClaims: ctx.peers,
-      closeMode: BACKLOG_HYGIENE.closeMode,
-      enabled: BACKLOG_HYGIENE.enabled,
       dryRun,
     });
     appendCloseActions(actions, closeReport, dryRun);

@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
+import { collectStatusReport } from './campaign-status.ts';
 
 // Regression/structural tests locking in Milestone 1's autonomy contract (ADR-010) and its
 // ADR-014 "default and only mode" flip: the config schema, confidence-gates kernel, and
@@ -46,6 +48,27 @@ describe('config-template.md — autonomy sub-field documentation', () => {
   ])('autonomy.%s is a retired key with a fixed behavior, not a field row', (field, retiredRow) => {
     expect(template).toMatch(retiredRow);
     expect(template).not.toMatch(new RegExp(`\\| \`autonomy\\.${field}\` \\| no \\|`));
+  });
+
+  // The routing keys have no script reader: a config that still carries them loads through the real config consumer.
+  test('a config carrying the retired routing keys still loads and runs', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'blackhole-legacy-routing-'));
+    try {
+      fs.cpSync(path.join(root, 'fixtures/campaign-status/full'), dir, { recursive: true });
+      const base = JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf-8'));
+      const legacy = {
+        ...base,
+        adaptive_routing: false,
+        router_confidence_thresholds: { analysis: 1, plan_mode: 1, ui: 1 },
+        autonomy: { ...base.autonomy, analyze_routing: false, brainstorm_routing: true },
+      };
+      fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(legacy));
+      const { report } = await collectStatusReport(dir, true, '2026-11-13T09:30:00.000Z');
+      expect(report).toBeTypeOf('object');
+      expect(JSON.stringify(report)).not.toContain('analyze_routing');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

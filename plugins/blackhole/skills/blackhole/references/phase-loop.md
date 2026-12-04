@@ -166,7 +166,7 @@ Then run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/native-stack.ts guard --
       failing-step logs, classify, and route per that doc's fix-loop protocol.
       Do not advance to merge step 3 until diagnosis resolves or escalates.
 2.5. **Review artifact promotion (ADR-021 D3, issue #445)** — when `docs_governance.enabled`
-   and `docs_governance.write_governance` both resolve `true`, spawn `implementer` (or run the
+   resolves `true`, spawn `implementer` (or run the
    promotion inline when the harness has no subagent) per `implementer.md` § Promote Review
    Artifact: run `scripts/promote-review-artifact.ts`, carry staged `route: review` entries into
    `documentation/reviews/` + `documentation/INDEX.md`, commit and push on the PR branch. If

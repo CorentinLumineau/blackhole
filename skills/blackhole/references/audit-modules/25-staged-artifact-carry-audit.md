@@ -14,9 +14,8 @@ vcodes: [V-AUTO-02, V-AUTO-03]
     (`blackhole-vcodes.md`), restated here because a severity must be stated at its enforcement site.
 *   **Config gate**: read `.blackhole/config.json` directly — never infer from manifest absence.
     Skip this entire section (emit no findings) when `docs_governance.enabled` does not resolve to
-    `true` (per `config-template.md` § `docs_governance` resolution) or
-    `docs_governance.write_governance === false` (the gate `implementer.md` § Carry Staged
-    Artifacts uses).
+    `true` (per `config-template.md` § `docs_governance` resolution) — the gate `implementer.md` § Carry
+    Staged Artifacts uses.
 *   **Manifest path derivation**: take `PLAN_ABSOLUTE_PATH` from `<PLAN_CONTEXT>`, replace its
     `.blackhole/plans/issue-N(-design)?.md` suffix with `.blackhole/staged/N/manifest.json`, where
     `N` is the issue number from this PR's `Closes #N`/`Fixes #N` linkage (§ PR & Git Hygiene).

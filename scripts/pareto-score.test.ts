@@ -134,19 +134,24 @@ describe('pareto-score detect --max-age-days', () => {
 });
 
 describe('pareto-score legacy max-age key', () => {
+  const NOW = new Date('2026-12-04T00:00:00Z');
+  // A ready issue whose stored score is 10 days old: stale at the fixed 7-day age, current at 30 or 365.
   const withConfig = (value: unknown) => {
     const d = fs.mkdtempSync(path.join(os.tmpdir(), 'pareto-score-cfg-'));
     try {
-      fs.writeFileSync(path.join(d, 'queue.json'), JSON.stringify({ issues: {} }));
+      const pareto = { gain: 8, effort: 3, priority: 64, scored_at: '2026-11-24T00:00:00Z' };
+      fs.writeFileSync(path.join(d, 'queue.json'), JSON.stringify({ issues: { '3': { status: 'ready', pareto } } }));
       fs.writeFileSync(path.join(d, 'config.json'), JSON.stringify({ repo: 'o/r', pareto_max_age_days: value }));
-      return runDetect(d, { adapter: { issueList: async () => [] } as unknown as ForgeAdapter });
+      return runDetect(d, { now: NOW, adapter: { issueList: async () => [issue(3)] } as unknown as ForgeAdapter });
     } finally {
       fs.rmSync(d, { recursive: true, force: true });
     }
   };
 
-  test.each([[-1], ['7'], [null], [0]])('ignores %j without throwing', async (value) => {
-    await expect(withConfig(value)).resolves.toEqual([]);
+  test.each([[-1], ['7'], [null], [0], [30], [365]])('ignores %j: the stored score is still re-scored at the fixed 7-day age', async (value) => {
+    const requests = await withConfig(value);
+    expect(requests.map((r) => r.number)).toEqual([3]);
+    expect(requests[0]!.rescore).toEqual({ gain: 8, effort: 3, priority: 64, reason: 'aged' });
   });
 });
 

@@ -7,8 +7,8 @@ Invoked at **merge-readiness** (after LGTM and CI-green, before `gh pr merge`) �
 PR open. The `reviewer` never authors this artifact (`reviewer.md` `disallowedTools: [Write, Edit,
 Delete]` — ADR-021 A2).
 
-*   **Gate**: identical kill switch to § Carry Staged Artifacts — both `docs_governance.enabled`
-    and `docs_governance.write_governance` must resolve `true`; otherwise skip entirely (zero
+*   **Gate**: identical kill switch to § Carry Staged Artifacts — `docs_governance.enabled`
+    must resolve `true`; otherwise skip entirely (zero
     `route: review` manifest entries, zero promotion spawn).
 *   **Run** (plugin repo): `bun run scripts/promote-review-artifact.ts --ledger <ledger> --issue <N> --title
     "<title>" --pr <P> --branch <branch> --head <sha> --out-dir .blackhole/staged/<issue>/` —

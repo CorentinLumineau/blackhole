@@ -14,7 +14,6 @@ import {
   checkPluginVersionDrift,
   checkStaleGlobalSkill,
   checkStateKind,
-  shouldRunGhAuth,
   exitCodeFromChecks,
   isBlackholeCheckout,
   checkoutSkipNote,
@@ -103,17 +102,6 @@ describe('checkCursorAgents', () => {
     const check = checkCursorAgents(root);
     expect(check.ok).toBe(false);
     expect(check.detail).toMatch(/build/);
-  });
-});
-
-describe('shouldRunGhAuth', () => {
-  test('true with no sync entry in config.json', () => {
-    expect(shouldRunGhAuth({})).toBe(true);
-  });
-
-  test('true with a legacy offline-sync key of either value: the key is ignored', () => {
-    expect(shouldRunGhAuth({ auto_sync: true })).toBe(true);
-    expect(shouldRunGhAuth({ auto_sync: false })).toBe(true);
   });
 });
 

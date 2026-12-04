@@ -71,14 +71,6 @@ export function checkCursorAgents(repoRoot: string): DoctorCheck {
   return { id: 'D-AGENTS-01', severity: 'BLOCK', ok: true };
 }
 
-/** Forge CLI auth is always checked: auto sync is fixed (`config-defaults.ts`), so a legacy offline-sync key in `config.json` changes nothing. */
-export function shouldRunGhAuth(_config: Record<string, unknown>): boolean {
-  return FORGE_AUTO_SYNC;
-}
-
-/** @deprecated alias — use shouldRunGhAuth; checks forge CLI auth for any backend */
-export const shouldRunForgeAuth = shouldRunGhAuth;
-
 export function checkStaleGlobalSkill(homeDir: string): DoctorCheck {
   for (const name of LEGACY_SKILL_NAMES) {
     const stalePath = path.join(homeDir, '.agents', 'skills', name);
@@ -384,7 +376,8 @@ export function runDoctorChecks(repoRoot: string = process.cwd()): DoctorCheck[]
       checks.push(
         checkForgeResolution(repoRoot, config),
       );
-      if (shouldRunGhAuth(config) && checks[checks.length - 1].ok) {
+      // Forge CLI auth is checked whenever sync runs, which is always (`FORGE_AUTO_SYNC`); a legacy offline-sync key changes nothing.
+      if (FORGE_AUTO_SYNC && checks[checks.length - 1].ok) {
         checks.push(runGhAuth(repoRoot, config));
       }
       const stateKind = checkStateKind(repoRoot, config);

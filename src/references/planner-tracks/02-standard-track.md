@@ -13,7 +13,7 @@ track: standard
     When this section names a new file under `documentation/` (rather than an update to an
     existing one), note whether search-before-write was considered — confirm no existing doc
     already covers the concern — per `doc-governance.md`, gated by
-    `docs_governance.write_governance`.
+    `docs_governance.enabled`.
 *   **Critical Files**: Highly sensitive **pre-existing** touchpoint files (e.g. database client, auth config) requiring extra care. Step 8's `critical_files_exist` check Globs every path listed here and blocks on a miss — a file the plan is about to *create* never belongs here; list it under Touch-Paths instead, where no existence check applies.
 *   **Codebase Conventions**: Existing patterns to follow (e.g. Drizzle query style, tailwind version).
     When `plans/issue-N-analysis.md` exists (produced by `investigator`'s `analyze` sub-mode),

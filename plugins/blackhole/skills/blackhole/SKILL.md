@@ -67,10 +67,9 @@ Direct `/blackhole run` or `/goal` in a single session: act as orchestrator (leg
    ([launch-gate.md](references/launch-gate.md)).
    The gate applies in `run` and `catchup` modes only; every other mode in the table above loads config with no
    confirm step.
-2. **Companion-file scaffold** — gated by `docs_governance.companion_files` (default `true`,
-   config already loaded from step 1); skip entirely when `docs_governance.enabled` does not
-   resolve to `true` (per `config-template.md` § `docs_governance` resolution — no scaffold) or
-   `docs_governance.companion_files` is explicitly `false`. For
+2. **Companion-file scaffold** — runs whenever `docs_governance.enabled` resolves to `true`
+   (config already loaded from step 1); skip entirely otherwise (per `config-template.md`
+   § `docs_governance` resolution — no scaffold). For
    `ARCHITECTURE.md`/`AGENTS.md`/`documentation/reference/product-principles.md`
    (the owner-rulings ledger — `V-RULE-01`), create the file from
    `templates/companion-files/{name}.template` **only if it does not already exist**,

@@ -106,3 +106,14 @@ Each task's AC above is the contract: AC1 (hardcoded behavior with no entry and 
 | `ac_sweep_scope` | PASS |
 | `touch_paths_ssot_gap` | PASS |
 | `ac_facts_literal_bump` | PASS |
+
+## Scope Amendments
+
+Orchestrator decision 115 overrides the Touch-Paths prohibition on `src/agents/` and widens the plan to every hand-authored path below. Reason: prose in these files described the retired keys as live gates, so leaving it contradicted the fixed behaviour (`V-DOCSYNC-01`); the same decision shrank the retired-key allowlist and removed the dead backlog-hygiene propose/off paths.
+
+- Agent prose (`src/agents/`): `coordinator.md`, `implementer.md`, `investigator.md`, `orchestrator.md`, `planner.md`, `reviewer.md`, `router.md`.
+- Reference and template prose: `src/SKILL.md`, `src/references/artifact-contract.md`, `audit-modules/10-companion-file-audit.md`, `19-owner-ruling-violation-audit.md`, `25-staged-artifact-carry-audit.md`, `27-doc-governance-judgment-audit.md`, `blackhole-state.md`, `blackhole-vcodes.md`, `companion-file-sync.md`, `doc-governance.md`, `gate-modules/11-promote-review-artifact.md`, `gate-modules/12-companion-file-sync.md`, `gates/06-execution-mode.md`, `gates/10-carry-staged-artifacts.md`, `hunt/parity.md`, `implementer-schemas.md`, `merge-gate.md`, `orchestrator-runtime.md`, `phase-implement.md`, `phase-loop.md`, `phase-review.md`, `plan-template.md`, `planner-tracks/02-standard-track.md`, `planner-tracks/04-design-track.md`, `review-core.md`, `reviewer-schemas.md`, `worker-schemas.md`, `templates/companion-files/README.md`.
+- Retired-key registry: `src/references/retired-config-keys.json` (allowlist cut to the `sleep_mode` leftover-warning mentions), `scripts/verify.retired-config-keys.test.ts`.
+- Scripts outside the listed set: `scripts/campaign-status.ts`, `scripts/carry-staged-artifacts.ts`, `scripts/checks/vcode-parity.check.ts` (stale `severity_overrides` mention), `scripts/lib/pareto-score.ts`, `fixtures/config.example.json`.
+- Tests that follow the changed readers: `scripts/backlog-hygiene.test.ts`, `scripts/campaign-status.test.ts`, `scripts/carry-staged-artifacts.test.ts`, `scripts/check-review-artifact.test.ts`, `scripts/lib/audit-module-triggers.test.ts`, `scripts/lib/campaign-status/doc-carry.test.ts`, `scripts/lib/campaign-status/launch-config-rows.test.ts`, `scripts/lib/carry-staged-artifacts.test.ts`, `scripts/lib/docs-governance-gate.test.ts`, `scripts/lib/merge-gate/review-artifact.test.ts`, `scripts/lib/worker-json/dispatch-reverify.test.ts`, `scripts/route-artifacts.test.ts`.
+- Generated: `documentation/INDEX.md`, and this plan (carried from staging).

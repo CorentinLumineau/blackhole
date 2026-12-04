@@ -8,7 +8,7 @@ Companion-doc sync bullet). Promotes artifacts staged at thinking time
 discriminator shapes are mechanized by `scripts/carry-staged-artifacts.ts` (issue #715, R-10) —
 this section states only what the script does not decide.
 
-*   **Gate**: `docs_governance.enabled` and `docs_governance.write_governance` both resolve
+*   **Gate**: `docs_governance.enabled` resolves
     `true` per `config-template.md` § `docs_governance.enabled` (the SSOT for the absent-block
     default); otherwise this entire section is inert. The script enforces this itself: it reads
     `<staging-root>/.blackhole/config.json` (override with `--config <path>`), prints `[]` and
