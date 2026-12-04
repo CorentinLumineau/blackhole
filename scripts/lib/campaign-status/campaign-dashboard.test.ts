@@ -95,6 +95,7 @@ describe('a campaign with every record written, forge reachable', () => {
       Verification: 'LGTM, CI green and no conflict before a merge; visual evidence at 1440 px',
       'Issue filter': 'milestone v2.0',
       Kaizen: 'off',
+      'Fresh session experiment': 'off',
       'Docs governance': 'off',
       Roadmap: roadmapRow(state.queue, state.config).value,
       Workers: 'model cost-optimized · effort cost-optimized',

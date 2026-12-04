@@ -311,6 +311,22 @@ after reading checkpoint and forge sync:
 `implementer` when any in-flight issue has a dirty worktree or recovery stash. Do not spawn
 implementer until worktree scope matches a single issue.
 
+6. **Fresh-session experiment** (issue #1916, opt-in): when `experiment.fresh_session_every_turns`
+   resolves to an integer (`config-template.md` contract note), on the **first turn after** a
+   coordinator-spawned fresh session run
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/fresh-session-experiment.ts --session-resumed --orchestrator-turn-id <n>`.
+   After the normal checkpoint write order (`checkpoint-protocol.md`) on turn end — only when
+   `## In-flight workers` is empty — run
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/fresh-session-experiment.ts --turn-end --orchestrator-turn-id <n>`. Exit code
+   `10` means **handoff required**: append one `## Notes` line
+   `fresh-session handoff: epoch <e> ended after <t> session turns — coordinator starts a fresh orchestrator session`
+   and end the turn without spawning workers again. The coordinator starts a new orchestrator
+   session; recovery uses the existing compaction path (read checkpoint → forge sync → validate).
+   Render or refresh the comparison table with
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/fresh-session-experiment.ts --comparison-table` (full protocol:
+   `documentation/runbooks/orchestrator-fresh-session-experiment.md`). Absent config ⇒ skip both
+   commands entirely.
+
 
 ## Incident Mode
 
