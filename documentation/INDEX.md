@@ -521,3 +521,4 @@
 | runbooks/pr-sizing-consumer-gate.md | Consumer CI contract for grouped PRs under wave_scheduling.pr_sizing milestone mode | runbook | current | on change to wave_scheduling.pr_sizing or merge-gate consumer verification |
 | runbooks/release-cadence.md | Day-2 operations for the every-10-merged-PR release cadence: owner kill switch, grouped user-facing notes (script first, optional Sonnet run), force cuts, and failure recovery | runbook | current | on release workflow, release-cadence, or release script change |
 | runbooks/shadcn-skill.md | Blackhole vendors the official shadcn/ui skill at a pinned commit and loads it for UI work when components.json exists | runbook | current | on file change |
+| runbooks/stale-queued-workflow-runs.md | List and remove ghost queued GitHub Actions workflow runs (zero jobs, uncancelable) without excess API use | runbook | current | on file change |
