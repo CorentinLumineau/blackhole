@@ -8,6 +8,7 @@ import { campaignName } from './report.ts';
 import { formatScopeLabel } from './scope-label.ts';
 import { STALE_AFTER_HOURS } from './staleness.ts';
 import type { ScopeKind, StatusReport } from './types.ts';
+import { conceptHeadText, conceptRowText } from './concept-rows.ts';
 
 /** The datasets of the Claude "Data" dashboard, one `<id>.json` file each (`status-page.md` § Claude Code). */
 export const STATUS_DATASET_IDS = [
@@ -72,11 +73,20 @@ function scopeRows(r: StatusReport): StatusDataRow[] {
     }));
 }
 
+/** The concept-approval rows that ride the `moves` dataset: the count line, then one linked row per approval; none at zero. */
+function conceptMoveRows(rows: StatusReport['concept_approvals']): StatusDataRow[] {
+  if (rows.length === 0) return [];
+  return [
+    { text: conceptHeadText(rows.length), url: null, ref: null, kind: 'concept_head' },
+    ...rows.map((c) => ({ text: conceptRowText(c), url: c.url, ref: c.issue, kind: 'concept' })),
+  ];
+}
+
 /** Every dataset, derived from the one `StatusReport` that `--json` prints; nothing is recomputed. */
 export function buildStatusData(r: StatusReport): StatusDatasets {
   return {
     overview: [overviewRow(r)],
-    moves: r.moves.map((m) => ({ text: m.text, url: m.url, ref: m.ref })),
+    moves: [...r.moves.map((m) => ({ text: m.text, url: m.url, ref: m.ref })), ...conceptMoveRows(r.concept_approvals)],
     blockers: r.blockers.map((b) => ({ text: b.text, tone: b.tone, source: b.source })),
     board: r.board.map((c) => ({ stage: c.stage, ref: c.ref, kind: c.kind, title: c.title, status: c.status, tone: c.tone, url: c.url, stream: c.stream })),
     streams: r.streams.map((s) => ({ ...s })),

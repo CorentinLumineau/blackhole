@@ -201,6 +201,7 @@
 | plans/plan-feat-status-page-one-call-artifactdata-refresh-via-store-kind-datasets-slice-a-o.md | Plan for issue 1927 (slice A of 1681): status page datasets become store documents so a Claude Code refresh is one ArtifactData batch with no asset uploads or deletes | plan | archived | on issue-close #1927 |
 | plans/plan-feat-status-page-show-state-age-and-refresh-age-on-the-page-slice-b-of-1681.md | Status page header shows state changed N min ago and page refreshed M min ago, computed in the reader's browser (slice B of #1681) | plan | archived | on issue-close #1928 |
 | plans/plan-feat-status-page-stale-check-gate-for-the-turn-end-refresh-slice-c-of-1681.md | Plan for the --stale-check gate and last-refresh record on the status page turn-end refresh (slice C of #1681) | plan | archived | on issue-close #1929 |
+| plans/plan-feat-status-waiver-status-row-s5-2.md | Status page 'Your move' panel gains an 'awaiting your concept approval: N' line and one link per parked concept-approval decision | plan | archived | on issue-close #1898 |
 | plans/plan-feat-waves-bind-state-writes-and-worker-returns-to-the-wave-receipt-v-wave-02.md | Plan for issue 1790: bind queue writes (state-write-guard) and worker returns (validate-worker-json --receipt) to the wave receipt, V-WAVE-02 | plan | archived | on issue-close #1790 |
 | plans/plan-feat-waves-deterministic-group-writer-and-stricter-group-coherence-guard.md | Deterministic group_* writer script and stricter queue group coherence guard (issue 1952) | plan | archived | on issue-close #1952 |
 | plans/plan-feat-waves-group-related-issues-into-one-llm-sized-unit.md | Plan for grouping related issues into one LLM-sized unit: affinityScore, one slot per group, R6 missed-group refusal, guarded group_* fields, engine flip (wave-plan slice S8b) | plan | archived | on issue-close #1794 |
@@ -453,6 +454,7 @@
 | reviews/review-feat-stack-create-or-extend-a-native-stack-for-a-stacked-child-1743.md | Review artifact for issue #1743 (LGTM) | review | current | on file change |
 | reviews/review-feat-stack-feature-detect-github-native-stacked-prs-api-in-run-context-1626.md | Review artifact for issue #1626 (LGTM) | review | current | on file change |
 | reviews/review-feat-stack-native-stacked-prs-slice-1b-snapshot-nativestack-and-guards-g1-g3.md | Review artifact for issue #1802 (LGTM) | review | current | on file change |
+| reviews/review-feat-status-awaiting-your-concept-approval-row-in-your-move-s5-2.md | Review artifact for issue #1898 (LGTM) | review | current | on file change |
 | reviews/review-feat-status-page-one-call-artifactdata-refresh-via-store-kind-datasets-slice-a-o.md | Review artifact for issue #1927 (LGTM) | review | current | on file change |
 | reviews/review-feat-status-page-show-state-age-and-refresh-age-on-the-page-slice-b-of-1681.md | Review artifact for issue #1928 (LGTM) | review | current | on file change |
 | reviews/review-feat-status-stale-check-gate-for-the-turn-end-status-refresh.md | Review artifact for issue #1929 (LGTM) | review | current | on file change |

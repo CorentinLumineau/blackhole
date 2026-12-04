@@ -283,3 +283,27 @@ describe('parseStatusArgs --db-batch', () => {
     expect(() => parseStatusArgs(['--versions', 'v'])).toThrow(/--versions requires --db-batch/);
   });
 });
+
+describe('moves dataset — concept approvals', () => {
+  const r = report();
+  const concepts = [
+    { id: 'PD-7', issue: 2, title: 'motion', url: 'https://github.com/acme/widgets/issues/2' },
+    { id: 'PD-8', issue: 9, title: 'next', url: null },
+  ];
+
+  test('ends with one concept_head row then one concept row per approval', () => {
+    const rows = buildStatusData({ ...r, concept_approvals: concepts }).moves;
+    expect(rows.slice(0, r.moves.length)).toEqual(r.moves);
+    expect(rows.slice(r.moves.length)).toEqual([
+      { text: 'awaiting your concept approval: 2', url: null, ref: null, kind: 'concept_head' },
+      { text: '#2 motion', url: 'https://github.com/acme/widgets/issues/2', ref: 2, kind: 'concept' },
+      { text: '#9 next', url: null, ref: 9, kind: 'concept' },
+    ]);
+  });
+
+  test('with no approvals the rows are exactly the report moves, no kind key', () => {
+    const rows = buildStatusData(r).moves;
+    expect(rows).toEqual(r.moves);
+    expect(rows.some((m) => 'kind' in m)).toBe(false);
+  });
+});

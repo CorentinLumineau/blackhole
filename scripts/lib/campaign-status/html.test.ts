@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { escapeHtml, renderStatusHtml } from './html.ts';
+import { fixtureReport } from './data-fixture.ts';
 import { buildStatusReport } from './report.ts';
 import type { QueueJson, StatusReport } from './types.ts';
 
@@ -456,5 +457,46 @@ describe('renderStatusHtml — the Page layout sections the Data dashboard also 
     expect(page).toContain('Nothing is waiting on you.');
     expect(page).toContain('Nothing blocks the run.');
     expect(page).toContain('No workstream yet: the queue is empty.');
+  });
+});
+
+describe('Your move — concept approvals', () => {
+  const CONCEPTS = [
+  { id: 'PD-7', issue: 2, title: 'motion', url: 'https://github.com/acme/widgets/issues/2' },
+  { id: 'PD-8', issue: 9, title: 'next <b>', url: null },
+];
+  const withConcepts = { ...fixtureReport(), concept_approvals: CONCEPTS };
+  const panel = (r: StatusReport): string => {
+    const h = renderStatusHtml(r);
+    const start = h.indexOf('<h2>Your move');
+    return h.slice(start, h.indexOf('</section>', start));
+  };
+
+  test('the count line and one row per approval follow the moves, each a link when it has a url', () => {
+    const s = panel(withConcepts);
+    expect(s).toContain('awaiting your concept approval: 2');
+    expect(s.indexOf('</ol>')).toBeLessThan(s.indexOf('awaiting your concept approval: 2'));
+    expect(s).toContain('href="https://github.com/acme/widgets/issues/2"');
+    expect(s.match(/<a [^>]*href=/g)!.length).toBe(fixtureReport().moves.filter((m) => m.url).length + 1);
+    expect(s).toContain('#9 next &lt;b&gt;');
+  });
+
+  test('at zero nothing is added and the panel equals the pre-change panel', () => {
+    const s = panel(fixtureReport());
+    expect(s).not.toContain('concept approval');
+    expect(s).not.toContain('class="concepts"');
+  });
+
+  test('only concept approvals pending still hides the empty line', () => {
+    const s = panel({ ...fixtureReport(), moves: [], concept_approvals: CONCEPTS });
+    expect(s).not.toContain('Nothing is waiting on you.');
+    expect(s).toContain('awaiting your concept approval: 2');
+  });
+
+  test('the rows add no new section, pill or uppercase label', () => {
+    const s = panel(withConcepts);
+    expect(s).not.toContain('<section');
+    expect(s).not.toContain('<h2>awaiting');
+    expect(s).not.toContain('pill');
   });
 });

@@ -8,6 +8,7 @@ import { DECIDE_HINT, runRows } from './run-state.ts';
 import { SCOPE_LABELS } from './record.ts';
 import { formatScopeLabel } from './scope-label.ts';
 import { severityRank } from '../worker-json/constants.ts';
+import { conceptHeadText, conceptRowText } from './concept-rows.ts';
 import {
   computeStatusCounts,
   computeWaves,
@@ -322,7 +323,7 @@ export function renderStackMergeOrderSection(issues: Record<string, QueueIssue>)
 
 /** The campaign facts the page leads with, from the same report as `--json`: what the text dashboard repeats. */
 export type DashboardView = Pick<StatusReport, 'headline' | 'stage_counts' | 'moves' | 'scope_record' | 'decisions' | 'forge_checked'> &
-  Partial<Pick<StatusReport, 'budget' | 'run' | 'pending_decisions'>>;
+  Partial<Pick<StatusReport, 'budget' | 'run' | 'pending_decisions' | 'concept_approvals'>>;
 
 const DECISIONS_SHOWN = 3;
 
@@ -334,8 +335,11 @@ export function renderViewSection(view: DashboardView, scopeLabel: string): stri
     `**Board:** ${c.done} done · ${c.in_review} in review · ${c.on_you} on you · ${c.blocked} blocked · ${c.parked} parked · ${c.not_started} not started${view.forge_checked ? '' : ' · forge not checked'}`,
     '',
   ];
-  if (view.moves.length) {
-    lines.push('### Your move', ...view.moves.map((m, i) => `${i + 1}. ${m.text}`), '');
+  const concepts = view.concept_approvals ?? [];
+  if (view.moves.length || concepts.length) {
+    lines.push('### Your move', ...view.moves.map((m, i) => `${i + 1}. ${m.text}`));
+    if (concepts.length) lines.push(conceptHeadText(concepts.length), ...concepts.map((c) => `- ${conceptRowText(c)}`));
+    lines.push('');
   }
   lines.push('### Scope');
   if (!view.scope_record.recorded) lines.push(scopeLabel);

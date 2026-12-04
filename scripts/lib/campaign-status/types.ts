@@ -1,6 +1,7 @@
 import type { WorkerContextRecord } from '../worker-context-report.ts';
 import type { UsageVerdictName, WeeklyPace } from '../usage-budget.ts';
 import type { PrSizingEscapeRate } from './pr-sizing-escape.ts';
+import type { ConceptApprovalRow } from './concept-rows.ts';
 
 // Mirrors the `route` object SSOT — `queue-dag.md` § `route` object. Field names and enum
 // values are frozen there; this type must not rename or add fields (V-INT-01 / V-DRY-01).
@@ -421,6 +422,8 @@ export type StatusReport = {
   budget: BudgetPanel;
   /** Run route, the decisions mode with its parked count and the owner's absence, and the coordination role (`run-state.ts`). Additive. */
   run: RunPanel;
+  /** Parked concept approvals, one per `concept-approval` decision in file order; the "Your move" panel's count line and links. Not part of `moves` or `stage_counts.on_you`. Additive. */
+  concept_approvals: ConceptApprovalRow[];
   /** The parked owner decisions, most-blocking first: the "Decisions waiting for you" panel. Additive. */
   pending_decisions: PendingRow[];
   /** The runtime worker-context report `scripts/worker-context-report.ts --record` wrote; null when none is recorded. Additive. */
