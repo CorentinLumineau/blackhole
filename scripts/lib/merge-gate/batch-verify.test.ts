@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { PR_SIZING_DEFAULTS, type PrSizing } from '../pr-sizing.ts';
-import { planBatch, resolveBatchVerify, settleBatch, type BatchCandidate } from './batch-verify.ts';
+import { buildBatchReceipt, dropoutAfterBatchVerdict, planBatch, resolveBatchVerify, settleBatch, type BatchCandidate } from './batch-verify.ts';
 
 const on: PrSizing = { ...PR_SIZING_DEFAULTS, batch_verify: true, batch_gate_allows: true };
 const hex = (n: number | string): string => String(n).padStart(40, '0').replace(/[^0-9a-f]/g, 'a').slice(-40);
@@ -163,6 +163,42 @@ describe('(g) pending singles', () => {
     const out = settleBatch({ members: three, target_branch: 'main', batch: 'red', batch_heads: heads(three), singles: { 1: 'green' }, single_heads: heads(three) });
     expect(out.merge).toEqual([1]);
     expect(out.verify_singly).toEqual([2, 3]);
+  });
+});
+
+describe('(h) integration base SHA pins the throwaway integration', () => {
+  const base = hex('base');
+  const newer = hex('newer');
+
+  test('buildBatchReceipt records integration_base_sha and member heads', () => {
+    const receipt = buildBatchReceipt({ integration_base_sha: base, target_branch: 'main', batch_heads: heads(three), members: [1, 2, 3] });
+    expect(receipt).toMatchObject({ integration_base_sha: base, target_branch: 'main', members: [1, 2, 3] });
+  });
+
+  test('settle voids a green batch when target_branch moved past the integration base', () => {
+    const out = settleBatch({ members: three, target_branch: 'main', batch: 'green', batch_heads: heads(three), integration_base_sha: base, target_branch_tip: newer });
+    expect(out.merge).toEqual([]);
+    expect(out.verify_singly).toEqual([1, 2, 3]);
+    expect(out.reason).toContain('target_branch moved past integration base');
+  });
+
+  test('settle merges on a green batch when the target tip still matches the integration base', () => {
+    const out = settleBatch({ members: three, target_branch: 'main', batch: 'green', batch_heads: heads(three), integration_base_sha: base, target_branch_tip: base });
+    expect(out.merge).toEqual([1, 2, 3]);
+  });
+});
+
+describe('(i) per-PR gate dropout never merges an unverified remainder', () => {
+  test('a refusal on #2 re-verifies #2 and #3 but not already-merged #1', () => {
+    const out = dropoutAfterBatchVerdict({ batch_merge_order: [1, 2, 3], dropped_pr: 2, already_merged: [1] });
+    expect(out.merge).toEqual([]);
+    expect(out.reverify).toEqual([2, 3]);
+    expect(out.reason).toContain('#2');
+  });
+
+  test('a refusal before any merge re-verifies the whole batch order', () => {
+    const out = dropoutAfterBatchVerdict({ batch_merge_order: [1, 2, 3], dropped_pr: 1, already_merged: [] });
+    expect(out.reverify).toEqual([1, 2, 3]);
   });
 });
 

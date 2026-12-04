@@ -516,12 +516,20 @@ batch and what a verdict entitles; the orchestrator does the git and CI work and
    (usage, a `head_sha` that is not 40-hex) means the per-PR path. `mode: "batch"` needs two or more members
    whose `mergeEligible` is true, whose base is `target_branch` and that are not stacked; every other PR is in
    `excluded` and takes the per-PR path.
-2. **Verify once.** Build a throwaway integration ref of the member heads, never pushed to
-   `target_branch`, run the consumer gate on it once, and record each member's head SHA as the run saw it.
+2. **Verify once.** Build a throwaway integration ref of the member heads on the current
+   `target_branch` tip, never pushed to `target_branch`, run the consumer gate on it once, and record
+   each member's head SHA as the run saw it. Immediately write a **batch receipt** pinning that base:
+   `merge-batch.ts receipt --integration-base-sha <tip> --target-branch <b> --batch-heads <json> --members <json>`
+   (`integration_base_sha` is the `target_branch` commit the integration was built from). The
+   orchestrator persists that JSON for every later `settle` on this batch.
 3. **Settle.** Re-read `gh pr view <n> --json headRefOid` for every member right before each call and pass
-   those values as `members[].head_sha`; plan-time heads are never reused.
-   `merge-batch.ts settle --members <json> --target-branch <b> --batch <green|red|pending> --batch-heads <json> [--singles <json>]`
+   those values as `members[].head_sha`; plan-time heads are never reused. Read `target_branch`'s current
+   tip and pass it with the receipt's `integration_base_sha`:
+   `merge-batch.ts settle --members <json> --target-branch <b> --batch <green|red|pending> --batch-heads <json> --integration-base-sha <sha> --target-branch-tip <sha> [--singles <json>]`
    re-applies the plan's exclusions (an excluded member, or fewer than two members, never enters `merge`).
+   - **Integration-base guard**: when `target_branch_tip` differs from `integration_base_sha`,
+     `settle` voids the batch for every member (`verify_singly`) — the combination was verified on a
+     base that has since moved, so no member may merge on the old verdict.
    - **Stale-verdict guard**: a green batch merges its members only when every member's current head is a
      40-hex SHA equal to the head the batch ran on. A moved, unrecorded or malformed head voids the verdict.
    - Red or void: every member lands in `verify_singly`; verify each per PR (steps 1-2) and call `settle`
@@ -532,6 +540,11 @@ batch and what a verdict entitles; the orchestrator does the git and CI work and
    `sha`). A head that moved since (a promotion commit included) is refused by the forge and the member goes back to
    the per-PR path. Name each `failing` PR in the issue note and
    `blocked` reason.
+   - **Gate-dropout guard**: when a batch-settled member is refused at steps 0-0.8 (conflict, pipeline,
+     review artifact, base assertion, automerge hold, and the like) after the batch went green, call
+     `merge-batch.ts dropout --batch-merge-order <json> --dropped-pr <n> --already-merged <json>`. The
+     remainder — every PR not yet merged, including those after the refused member in merge order —
+     must be re-verified or re-planned; `dropout` never leaves them in `merge` on the stale batch verdict.
 
 A red batch is a per-PR fallback, not a bisection: batches are small, so re-verifying each member is linear
 and names the failing PR directly.
@@ -560,6 +573,8 @@ and names the failing PR directly.
 | `batch_verify` or `batch_gate_allows` absent or `false` | § 9 never runs; steps 1-2 verify each PR, exactly as before |
 | Only one PR is merge-ready, or fewer than two are batchable | `merge-batch.ts plan` returns `per-pr`; no integration ref is built |
 | A member's head moved after the batch ran (a push, a rebase) | `settle` voids the green batch for all members (`verify_singly`); each verifies on its own current head |
+| `target_branch` advanced after verify once (`target_branch_tip` ≠ receipt `integration_base_sha`) | `settle` voids the batch (`verify_singly`) — the integration base is stale |
+| A batch-settled member refused at per-PR gates (steps 0-0.8) mid-merge | `dropout` sends every not-yet-merged member to `reverify`; none merge as an unverified subset of the green batch |
 | `merged_into` absent on an older `merged` row | `mergedIntoVerdict()` reports `unknown`, not `base` — an unverified landing stays visibly unverified rather than being backfilled by assumption |
 
 ## Consulted by

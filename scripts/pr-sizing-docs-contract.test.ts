@@ -43,6 +43,13 @@ describe('merge-gate documents batched verification', () => {
     expect(body).toContain('head SHA');
   });
 
+  test('pins the integration base and covers gate dropout', () => {
+    expect(body).toContain('integration_base_sha');
+    expect(body).toContain('Integration-base guard');
+    expect(body).toContain('Gate-dropout guard');
+    expect(body).toContain('merge-batch.ts dropout');
+  });
+
   test('phase-loop points steps 1-2 at it', () => {
     expect(ref('phase-loop.md')).toContain('merge-gate.md` § 9');
   });
