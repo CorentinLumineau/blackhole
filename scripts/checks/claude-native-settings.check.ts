@@ -10,7 +10,14 @@ import { runFullBuildOnce } from '../lib/check-common.ts';
 // the build edits in place rather than regenerates: `.claude/settings.json` must be parseable and
 // carry no blackhole guard entry left over from the builds that used to merge one in.
 
-const RETIRED_GUARD_FINGERPRINTS = ['validate-bash-command.js', 'validate-file-changes.js'];
+const RETIRED_GUARD_FINGERPRINTS = [
+  'validate-bash-command.js',
+  'validate-file-changes.js',
+  'shell-invocation-scan.js',
+  'git-main-clone-guard.js',
+  'worktree-removal-guard.js',
+  'bash-write-target-guard.js',
+];
 
 type HookCommand = { command?: unknown };
 type PreToolUseEntry = { matcher?: unknown; hooks?: HookCommand[] };

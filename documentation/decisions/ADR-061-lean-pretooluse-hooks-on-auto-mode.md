@@ -84,3 +84,4 @@ Bash write-target guard must keep the fallback #1495 asks for.
 ## Post-acceptance amendments
 
 - 2026-11-26 (issue #1644): superseded in full by ADR-065. No blocking PreToolUse guard ships in any harness build, so the guards and trust rules this ADR describes are deleted; auto mode is the gate.
+- 2026-12-04 (issue #1507): follow-up B (drop `findRemovalInvocations` removal-shape detection) is **closed without a partial trim** — ADR-065 removed `utils/shell-invocation-scan.js` with the validators. Follow-ups A and C are likewise moot on built trees; see ADR-065 Post-acceptance amendments for the re-audit outcome.
