@@ -22,6 +22,7 @@ export function resolveBatchVerify(sizing: PrSizing): { enabled: boolean; reason
   return { enabled: reasons.length === 0, reasons };
 }
 
+/** Why a candidate may not join a batch (`null` when it may): malformed head, ineligible, stacked, or off the target branch. */
 export const exclusion = (c: BatchCandidate, target: string): string | null => {
   if (!isHeadSha(c.head_sha)) return 'head_sha is not a 40-hex SHA';
   if (!c.eligible) return 'not merge-eligible';
@@ -52,11 +53,11 @@ const tag = (prs: number[]): string => prs.map((p) => `#${p}`).join(', ');
  * member never enters `merge`; fewer than two left means no batch, all to `excluded`). A green batch merges
  * its members only when every member's current head is a 40-hex SHA equal to the head the batch ran on, so a
  * verdict can never cover a head it did not run against. Any other outcome sends members to single
- * verification; `singles` then settles them, and a member is merged only on its own green single. The caller
+ * verification; `singles` then settles them, and a member is merged only on its own green single whose `single_heads` entry is a 40-hex SHA equal to the member's current head (a green single on another head goes back to `verify_singly`). The caller
  * passes the head read from the forge right before each call and merges pinned to it. `merge` keeps input order.
  */
-export function settleBatch(input: { members: BatchCandidate[]; target_branch: string; batch: Verdict; batch_heads: Record<number, string>; singles?: Record<number, Verdict> }): BatchSettlement {
-  const { target_branch, batch, batch_heads, singles = {} } = input;
+export function settleBatch(input: { members: BatchCandidate[]; target_branch: string; batch: Verdict; batch_heads: Record<number, string>; singles?: Record<number, Verdict>; single_heads?: Record<number, string> }): BatchSettlement {
+  const { target_branch, batch, batch_heads, singles = {}, single_heads = {} } = input;
   const excluded: BatchSettlement['excluded'] = [];
   const members = input.members.filter((m) => {
     const why = exclusion(m, target_branch);
@@ -68,6 +69,7 @@ export function settleBatch(input: { members: BatchCandidate[]; target_branch: s
     return { merge: [], failing: [], verify_singly: [], pending: [], excluded, reason: 'no batch: per-PR path' };
   }
   const all = members.map((m) => m.pr);
+  const headOf = new Map(members.map((m) => [m.pr, m.head_sha]));
   const moved = members.filter((m) => !isHeadSha(batch_heads[m.pr]) || batch_heads[m.pr] !== m.head_sha).map((m) => m.pr);
 
   if (batch === 'pending') return { merge: [], failing: [], verify_singly: [], pending: all, excluded, reason: 'batch verification pending' };
@@ -79,7 +81,8 @@ export function settleBatch(input: { members: BatchCandidate[]; target_branch: s
   const verify_singly: number[] = [];
   for (const pr of all) {
     const v = singles[pr];
-    if (v === 'green') merge.push(pr);
+    if (v === 'green' && single_heads[pr] === headOf.get(pr) && isHeadSha(single_heads[pr])) merge.push(pr);
+    else if (v === 'green') verify_singly.push(pr);
     else if (v === 'red') failing.push(pr);
     else if (v === 'pending') pending.push(pr);
     else verify_singly.push(pr);

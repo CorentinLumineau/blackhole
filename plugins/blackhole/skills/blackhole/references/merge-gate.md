@@ -525,7 +525,8 @@ batch and what a verdict entitles; the orchestrator does the git and CI work and
    - **Stale-verdict guard**: a green batch merges its members only when every member's current head is a
      40-hex SHA equal to the head the batch ran on. A moved, unrecorded or malformed head voids the verdict.
    - Red or void: every member lands in `verify_singly`; verify each per PR (steps 1-2) and call `settle`
-     again with `--singles`. `merge` holds the green ones, `failing` the red ones, `pending` the rest.
+     again with `--singles` and `--single-heads` (the head each single ran on); a green single merges only on
+     that same current head, else the member stays in `verify_singly`. `merge` holds the green ones, `failing` the red ones, `pending` the rest.
 4. **Merge** the `merge` list one PR at a time per § 4, steps 0-0.8, LGTM and step 4's automerge gate still
    per PR, pinned to the head `settle` was given: `gh pr merge <n> --match-head-commit <that sha>` (REST:
    `sha`). A head that moved since (a promotion commit included) is refused by the forge and the member goes back to

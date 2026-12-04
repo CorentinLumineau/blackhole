@@ -57,7 +57,7 @@ describe('merge-batch settle', () => {
   });
 
   test('singles after a red batch name the failing PR', () => {
-    const r = call(['settle', '--members', cands, '--target-branch', 'main', '--batch', 'red', '--batch-heads', heads, '--singles', JSON.stringify({ 1: 'green', 2: 'red', 3: 'green' })]);
+    const r = call(['settle', '--members', cands, '--target-branch', 'main', '--batch', 'red', '--batch-heads', heads, '--singles', JSON.stringify({ 1: 'green', 2: 'red', 3: 'green' }), '--single-heads', heads]);
     expect(r.out[0]).toMatchObject({ merge: [1, 3], failing: [2] });
   });
 });
@@ -73,6 +73,17 @@ describe('merge-batch head validation', () => {
   });
   test('settle without --target-branch exits 2', () => {
     expect(call(['settle', '--members', cands, '--batch', 'green', '--batch-heads', heads]).code).toBe(2);
+  });
+});
+
+describe('merge-batch single heads', () => {
+  const greens = JSON.stringify({ 1: 'green', 2: 'green', 3: 'green' });
+  test('a green single run on another head is not merged', () => {
+    const r = call(['settle', '--members', cands, '--target-branch', 'main', '--batch', 'red', '--batch-heads', heads, '--singles', greens, '--single-heads', JSON.stringify({ 1: hex('1'), 2: hex('a'), 3: hex('3') })]);
+    expect(r.out[0]).toMatchObject({ merge: [1, 3], verify_singly: [2] });
+  });
+  test('--singles without --single-heads exits 2', () => {
+    expect(call(['settle', '--members', cands, '--target-branch', 'main', '--batch', 'red', '--batch-heads', heads, '--singles', greens]).code).toBe(2);
   });
 });
 

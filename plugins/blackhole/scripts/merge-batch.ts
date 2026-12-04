@@ -8,9 +8,9 @@ import { isHeadSha, planBatch, settleBatch, type BatchCandidate, type Verdict } 
 // object. Exit 0 ok, 1 a refused config, 2 usage (a non-40-hex head included); 1 or 2 means the per-PR path.
 
 const USAGE = 'Usage: bun run scripts/merge-batch.ts plan --target-branch <b> --candidates <json> [--config <path>]\n' +
-  '       bun run scripts/merge-batch.ts settle --members <json> --target-branch <b> --batch <green|red|pending> --batch-heads <json> [--singles <json>]\n' +
+  '       bun run scripts/merge-batch.ts settle --members <json> --target-branch <b> --batch <green|red|pending> --batch-heads <json> [--singles <json> --single-heads <json>]\n' +
   '  plan: BatchPlan for candidates [{pr, issue, head_sha, base, stacked_on, eligible}]; config default .blackhole/config.json\n' +
-  '  settle: BatchSettlement; --batch-heads maps pr to the head the batch ran on, --singles maps pr to a verdict';
+  '  settle: BatchSettlement; --batch-heads maps pr to the head the batch ran on, --singles maps pr to a verdict, --single-heads maps pr to the head that single ran on (required with --singles)';
 
 export type MergeBatchDeps = { write: (line: string) => void; error: (line: string) => void };
 
@@ -44,6 +44,11 @@ const verdicts = (name: string, value: unknown): Record<number, Verdict> => {
   return value as Record<number, Verdict>;
 };
 
+const heads = (name: string, value: unknown): Record<number, string> => {
+  if (!isRecord(value) || !Object.values(value).every(isHeadSha)) throw new UsageError(`--${name} must map a PR number to a 40-hex head SHA`);
+  return value as Record<number, string>;
+};
+
 const plan = (flags: Flags): unknown => {
   const target = flags['target-branch'];
   if (typeof target !== 'string') throw new UsageError('missing required flag --target-branch');
@@ -65,9 +70,10 @@ const settle = (flags: Flags): unknown => {
   const batch = flags.batch;
   if (typeof batch !== 'string' || !VERDICTS.includes(batch)) throw new UsageError('--batch must be green, red or pending');
   const batch_heads = jsonFlag(flags, 'batch-heads');
-  if (!isRecord(batch_heads) || !Object.values(batch_heads).every(isHeadSha)) throw new UsageError('--batch-heads must map a PR number to a 40-hex head SHA');
+  const batchHeads = heads('batch-heads', batch_heads);
   const singles = 'singles' in flags ? verdicts('singles', jsonFlag(flags, 'singles')) : undefined;
-  return settleBatch({ members, target_branch: target, batch: batch as Verdict, batch_heads: batch_heads as Record<number, string>, singles });
+  const single_heads = singles ? heads('single-heads', jsonFlag(flags, 'single-heads')) : undefined;
+  return settleBatch({ members, target_branch: target, batch: batch as Verdict, batch_heads: batchHeads, singles, single_heads });
 };
 
 export const run = (argv: string[], deps: MergeBatchDeps): number => {
@@ -75,7 +81,7 @@ export const run = (argv: string[], deps: MergeBatchDeps): number => {
   const flags = parseFlags(rest);
   try {
     if (command !== 'plan' && command !== 'settle') throw new UsageError('unknown or missing subcommand');
-    const known = command === 'plan' ? ['target-branch', 'candidates', 'config'] : ['members', 'target-branch', 'batch', 'batch-heads', 'singles'];
+    const known = command === 'plan' ? ['target-branch', 'candidates', 'config'] : ['members', 'target-branch', 'batch', 'batch-heads', 'singles', 'single-heads'];
     if (unknownFlagKeys(flags, known).length > 0) throw new UsageError(`unknown flag --${unknownFlagKeys(flags, known)[0]}`);
     deps.write(JSON.stringify(command === 'plan' ? plan(flags) : settle(flags)));
     return 0;

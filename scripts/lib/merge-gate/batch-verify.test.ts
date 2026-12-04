@@ -36,7 +36,7 @@ describe('(b) a red batch falls back to per-PR verification', () => {
 
 describe('(c) singles after a red batch name the failing PR and merge the rest', () => {
   test('merge keeps input order, failing names #2', () => {
-    const out = settleBatch({ members: three, target_branch: 'main', batch: 'red', batch_heads: heads(three), singles: { 1: 'green', 2: 'red', 3: 'green' } });
+    const out = settleBatch({ members: three, target_branch: 'main', batch: 'red', batch_heads: heads(three), singles: { 1: 'green', 2: 'red', 3: 'green' }, single_heads: heads(three) });
     expect(out.merge).toEqual([1, 3]);
     expect(out.failing).toEqual([2]);
     expect(out.verify_singly).toEqual([]);
@@ -59,7 +59,7 @@ describe('(d) stale-verdict guard: a moved head voids a green batch', () => {
   });
 
   test('a void batch merges a member only on its own green single, run on the head passed as current', () => {
-    const out = settleBatch({ members: three, target_branch: 'main', batch: 'green', batch_heads: { ...heads(three), 2: hex('older') }, singles: { 1: 'green', 2: 'green', 3: 'red' } });
+    const out = settleBatch({ members: three, target_branch: 'main', batch: 'green', batch_heads: { ...heads(three), 2: hex('older') }, singles: { 1: 'green', 2: 'green', 3: 'red' }, single_heads: heads(three) });
     expect(out.merge).toEqual([1, 2]);
     expect(out.failing).toEqual([3]);
   });
@@ -71,12 +71,23 @@ describe('(d) stale-verdict guard: a moved head voids a green batch', () => {
     expect(out.excluded.map((e) => e.pr)).toEqual([1, 2]);
   });
 
-  test('a non-hex or short batch head is refused even when it equals the member head', () => {
-    const members = [cand(1), cand(2, { head_sha: 'sha2' })];
-    expect(planBatch({ sizing: on, target_branch: 'main', candidates: members }).mode).toBe('per-pr');
+  test('a non-hex recorded batch head voids the batch', () => {
     const out = settleBatch({ members: three, target_branch: 'main', batch: 'green', batch_heads: { ...heads(three), 3: 'zz'.repeat(20) } });
     expect(out.merge).toEqual([]);
     expect(out.verify_singly).toEqual([1, 2, 3]);
+  });
+
+  test('a green single on head A is not merged when the member is re-read at head B', () => {
+    const atB = [cand(1), cand(2, { head_sha: hex('b') }), cand(3)];
+    const out = settleBatch({ members: atB, target_branch: 'main', batch: 'red', batch_heads: heads(three), singles: { 1: 'green', 2: 'green', 3: 'green' }, single_heads: { ...heads(three), 2: hex('a') } });
+    expect(out.merge).toEqual([1, 3]);
+    expect(out.verify_singly).toEqual([2]);
+  });
+
+  test('a green single with no recorded or a non-hex head is not merged', () => {
+    const out = settleBatch({ members: three, target_branch: 'main', batch: 'red', batch_heads: heads(three), singles: { 1: 'green', 2: 'green', 3: 'green' }, single_heads: { 1: hex(1), 2: '' } });
+    expect(out.merge).toEqual([1]);
+    expect(out.verify_singly).toEqual([2, 3]);
   });
 
   test('a head that moved after the batch ran is not merged by the batch', () => {
@@ -142,14 +153,14 @@ describe('(f) exclusions', () => {
 
 describe('(g) pending singles', () => {
   test('a pending single is neither merged nor failing, and does not hide the other verdicts', () => {
-    const out = settleBatch({ members: three, target_branch: 'main', batch: 'red', batch_heads: heads(three), singles: { 1: 'green', 2: 'pending', 3: 'red' } });
+    const out = settleBatch({ members: three, target_branch: 'main', batch: 'red', batch_heads: heads(three), singles: { 1: 'green', 2: 'pending', 3: 'red' }, single_heads: heads(three) });
     expect(out.merge).toEqual([1]);
     expect(out.failing).toEqual([3]);
     expect(out.pending).toEqual([2]);
   });
 
   test('members with no single yet stay in verify_singly while others are settled', () => {
-    const out = settleBatch({ members: three, target_branch: 'main', batch: 'red', batch_heads: heads(three), singles: { 1: 'green' } });
+    const out = settleBatch({ members: three, target_branch: 'main', batch: 'red', batch_heads: heads(three), singles: { 1: 'green' }, single_heads: heads(three) });
     expect(out.merge).toEqual([1]);
     expect(out.verify_singly).toEqual([2, 3]);
   });
