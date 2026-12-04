@@ -24,7 +24,7 @@ same rules on this repo (label from branch prefix, fail a lane PR without `Close
 
 ## Skill namespace
 
-**`blackhole`** — modes: `run`, `status`, `handle`, `plan`, `implement`, `review`, `hunt [kind]`, `campaign-audit`
+**`blackhole`** — modes: `run`, `catchup`, `status`, `handle`, `plan`, `implement`, `review`, `hunt [kind]`, `stop`, `decide`, `campaign-audit`
 
 Skill entry: [`SKILL.md`](SKILL.md) (skills.sh), [`.cursor/skills/blackhole/SKILL.md`](.cursor/skills/blackhole/SKILL.md) (Cursor), or [`codex-skills/blackhole/SKILL.md`](codex-skills/blackhole/SKILL.md) (Codex).
 
