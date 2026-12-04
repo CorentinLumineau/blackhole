@@ -1,0 +1,65 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import * as fs from 'fs';
+import * as path from 'path';
+import { makeTempDir } from './fs.ts';
+import { planRecordGroup } from './record-group.ts';
+import { receiptId, type Receipt } from './wave-plan.ts';
+
+let campaignDir: string;
+beforeEach(() => {
+  campaignDir = makeTempDir('record-group-lib');
+  fs.writeFileSync(path.join(campaignDir, 'config.json'), JSON.stringify({ repo: 'acme' }));
+});
+afterEach(() => fs.rmSync(campaignDir, { recursive: true, force: true }));
+
+type Unit = Receipt['units'][number];
+const receiptOf = (units: Unit[]): Receipt => {
+  const body = { inputs_digest: 'digest', units, actions: [], held: [] };
+  return { ...body, receipt_id: receiptId(body), slots: { slots: 4, test_slots: 1, light_only: false }, at: '2026-12-04T00:00:00.000Z' };
+};
+const ready = { status: 'ready', phase: 'handle' };
+const queueOf = (...nums: number[]) => ({ refreshed_at: 'x', issues: Object.fromEntries(nums.map((n) => [String(n), { ...ready }])) });
+const pair: Unit = { id: 'acme#11', step: 'implement', members: [12, 11] };
+const now = '2026-12-04T10:00:00.000Z';
+const grouped = { group_id: 'grp-11', group_lead: 11, group_members: [11, 12] };
+
+describe('planRecordGroup', () => {
+  test('writes the group fields on every member, lead = lowest, and a second run writes nothing', () => {
+    const plan = planRecordGroup({ queue: queueOf(11, 12), receipt: receiptOf([pair]), campaignDir, now });
+    if (!plan.ok) throw new Error(plan.reason);
+    expect(plan.written).toBe(true);
+    expect(plan.grouped).toEqual([{ lead: 11, members: [11, 12] }]);
+    expect(plan.queue.issues['11']).toEqual({ ...ready, ...grouped });
+    expect(plan.queue.issues['12']).toEqual({ ...ready, ...grouped });
+
+    const again = planRecordGroup({ queue: plan.queue, receipt: receiptOf([pair]), campaignDir, now });
+    expect(again.ok && again.written).toBe(false);
+  });
+
+  test('a member missing from the queue is refused naming the issue, and nothing is planned', () => {
+    const plan = planRecordGroup({ queue: queueOf(11, 12), receipt: receiptOf([{ ...pair, members: [11, 12, 99] }]), campaignDir, now });
+    expect(plan.ok).toBe(false);
+    expect(plan.ok ? '' : plan.reason).toContain('#99');
+  });
+
+  test('a unit key that is not the lead is refused', () => {
+    const plan = planRecordGroup({ queue: queueOf(11, 12), receipt: receiptOf([{ ...pair, id: 'acme#12' }]), campaignDir, now });
+    expect(plan.ok).toBe(false);
+    expect(plan.ok ? '' : plan.reason).toContain('acme#12');
+  });
+
+  test('a singleton unit and a unit without members write no group fields', () => {
+    const units: Unit[] = [{ id: 'acme#11', step: 'implement', members: [11] }, { id: 'acme#12', step: 'implement' }];
+    const plan = planRecordGroup({ queue: queueOf(11, 12), receipt: receiptOf(units), campaignDir, now });
+    expect(plan).toMatchObject({ ok: true, written: false, grouped: [] });
+    expect(plan.ok && plan.queue.issues['11']).toEqual(ready);
+  });
+
+  test('a stale partial group on a member is overwritten with the planned values', () => {
+    const queue = queueOf(11, 12);
+    queue.issues['12'] = { ...ready, group_id: 'grp-old' } as typeof queue.issues['12'];
+    const plan = planRecordGroup({ queue, receipt: receiptOf([pair]), campaignDir, now });
+    expect(plan.ok && plan.written).toBe(true);
+    expect(plan.ok && plan.queue.issues['12']).toEqual({ ...ready, ...grouped });
+  });
+});

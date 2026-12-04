@@ -1,0 +1,65 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import * as fs from 'fs';
+import * as path from 'path';
+import { makeTempDir } from './lib/fs.ts';
+import { receiptId } from './lib/wave-plan.ts';
+
+// CLI contract for scripts/record-group.ts against a tmp campaign dir.
+const root = path.resolve(import.meta.dirname);
+const script = path.join(root, 'record-group.ts');
+
+let dir: string;
+const writeReceipt = (tamper = false) => {
+  const body = { inputs_digest: 'digest', units: [{ id: 'acme#11', step: 'implement', members: [11, 12] }], actions: [], held: [] };
+  const receipt = { ...body, receipt_id: tamper ? 'tampered' : receiptId(body), slots: { slots: 4, test_slots: 1, light_only: false }, at: '2026-12-04T00:00:00.000Z' };
+  fs.writeFileSync(path.join(dir, 'wave-receipt.json'), JSON.stringify(receipt));
+};
+beforeEach(() => {
+  dir = makeTempDir('record-group');
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ repo: 'acme' }));
+  fs.writeFileSync(
+    path.join(dir, 'queue.json'),
+    JSON.stringify({ refreshed_at: 'x', issues: { '11': { status: 'ready', phase: 'handle' }, '12': { status: 'ready', phase: 'handle' } } }),
+  );
+});
+afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+const read = (name: string): string => fs.readFileSync(path.join(dir, name), 'utf-8');
+const run = async (args: string[]) => {
+  const proc = Bun.spawn(['bun', 'run', script, ...args], { cwd: root, stdout: 'pipe', stderr: 'pipe' });
+  const [code, stdout, stderr] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
+  return { code, stdout, stderr };
+};
+
+describe('record-group CLI', () => {
+  test('installs the group fields through the guard, snapshots the queue, and a rerun writes nothing', async () => {
+    writeReceipt();
+    const r = await run(['--campaign-dir', dir]);
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.stdout)).toEqual({ grouped: [{ lead: 11, members: [11, 12] }], written: true });
+    const issues = JSON.parse(read('queue.json')).issues;
+    for (const n of ['11', '12']) expect(issues[n]).toMatchObject({ group_id: 'grp-11', group_lead: 11, group_members: [11, 12] });
+    expect(fs.readdirSync(path.join(dir, 'archive')).some((f) => /^queue-.*\.json$/.test(f))).toBe(true);
+
+    const before = read('queue.json');
+    const again = await run(['--campaign-dir', dir]);
+    expect(again.code).toBe(0);
+    expect(JSON.parse(again.stdout).written).toBe(false);
+    expect(read('queue.json')).toBe(before);
+  });
+
+  test('a tampered receipt is refused and queue.json is byte-identical', async () => {
+    writeReceipt(true);
+    const before = read('queue.json');
+    const r = await run(['--campaign-dir', dir]);
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain('receipt_id');
+    expect(read('queue.json')).toBe(before);
+  });
+
+  test('bad usage exits 2', async () => {
+    expect((await run([])).code).toBe(2);
+    expect((await run(['--campaign-dir', 'relative'])).code).toBe(2);
+    expect((await run(['--campaign-dir', dir, '--nope', '1'])).code).toBe(2);
+  });
+});
