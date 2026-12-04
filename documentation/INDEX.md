@@ -31,12 +31,12 @@
 | audits/documentation-framework-alignment.md | Documentation-framework alignment audit that identified the gaps this issue closes | analysis | draft | on mercure release |
 | audits/full-audit.md | Full-codebase x-analyze audit (coverage + best-practices + ux): 87.4% line coverage with 3 test-isolation failures in hook-event-triage.test.ts that CI cannot see, a carry-target-allowlist.ts reject-branch gap later corrected to the CLI boundary only (unit-level rejection was already tested; closed by #994), SOLID/DRY debt concentrated in the shared PreToolUse hook modules, no UX findings (CLI-only tool), and a post-audit discovery that main was red from 2026-09-07 on the self-hosted runner while PRs went green on ubuntu-latest (resolved 2026-09-22 by #987). Remediation filed as epic #978. | analysis | current | on file change |
 | audits/harness-alignment-and-rule-enforcement.md | Audit of blackhole against current Claude Code, Cursor and Grok features, and of V-code enforcement coverage, with ranked gaps | analysis | current | on release |
-| audits/work-environment-audit.md | Seven-day Claude token concentration on the campaign host — orchestrator long sessions dominate cache-read volume; fresh-context A/B signal insufficient | audit | current | on file change |
 | audits/mercure-companion-files-gap-analysis.md | Gap analysis of mercure companion-file (V-ADA) protocol coverage in blackhole | analysis | current | on protocol change |
 | audits/mercure-parity-matrix.md | Mechanism-by-mechanism parity matrix between mercure and blackhole | reference | current | on release |
 | audits/mercure-parity-surface.md | Survey of the mercure surface blackhole parity work targets | research | current | on ADR acceptance |
 | audits/mercure-sync.md | Mercure sync audit tracking upstream skill/agent drift | analysis | current | on mercure release |
 | audits/platform-build-verification.md | Platform build verification audit for generated distribution targets | audit | current | on release |
+| audits/work-environment-audit.md | Seven-day Claude token concentration on the campaign host — orchestrator long sessions dominate cache-read volume; fresh-context A/B signal insufficient | audit | current | on file change |
 | brainstorms/implement-side-quality-parity.md | Early exploration of implement-side quality parity with mercure, superseded by later ADRs | brainstorm | deprecated | on ADR acceptance |
 | brainstorms/mercure-parity-program.md | Brainstorm scoping the multi-milestone mercure parity program | brainstorm | current | on ADR acceptance |
 | brainstorms/weekly-quota-pacing.md | Requirements and priorities for spending the weekly plan quota up to a 17.5%-per-weekday pace floor with blackhole, under an 80% 5h cap and without colliding with other sessions or accounts | brainstorm | current | on ADR acceptance |
@@ -524,8 +524,8 @@
 | reviews/review-usage-ts-pace-floor-ts-usage-reject-the-ccd-get-usage-payload-that-usage-probe-f.md | Review artifact for issue #1361 (LGTM) | review | current | on file change |
 | runbooks/cloud-agent-plugins.md | Cloud Agents on this repo install Mercure and Blackhole from GitHub, not the marketplace cache | runbook | current | on file change |
 | runbooks/e2e-suite.md | How to run the scenario e2e suite (bun run e2e), add a scenario, read a golden diff and update goldens | runbook | current | on change to e2e/, scripts/e2e.ts or scripts/lib/e2e/ |
+| runbooks/orchestrator-fresh-session-experiment.md | Opt-in orchestrator fresh-session experiment — checkpoint handoff every 100–150 turns and compare tokens per merged PR | runbook | current | on file change |
 | runbooks/pr-sizing-consumer-gate.md | Consumer CI contract for grouped PRs under wave_scheduling.pr_sizing milestone mode | runbook | current | on change to wave_scheduling.pr_sizing or merge-gate consumer verification |
 | runbooks/release-cadence.md | Day-2 operations for the every-10-merged-PR release cadence: owner kill switch, deterministic grouped notes from first-parent commit subjects, force cuts, and failure recovery | runbook | current | on release workflow, release-cadence, or release script change |
 | runbooks/shadcn-skill.md | Blackhole vendors the official shadcn/ui skill at a pinned commit and loads it for UI work when components.json exists | runbook | current | on file change |
 | runbooks/stale-queued-workflow-runs.md | List and remove ghost queued GitHub Actions workflow runs (zero jobs, uncancelable) without excess API use | runbook | current | on file change |
-| runbooks/orchestrator-fresh-session-experiment.md | Opt-in orchestrator fresh-session experiment — checkpoint handoff every 100–150 turns and compare tokens per merged PR | runbook | current | on file change |
