@@ -293,7 +293,7 @@ GNU `timeout` needed); a timeout is a warning and no reading, the worker count u
 ## catchup
 
 The `catchup` block is read only by `catchup` mode, `scripts/usage-budget.ts --floor`,
-`scripts/pace-floor.ts` and the launch gate's Pacing row; it never changes `run`. The invocation
+`scripts/pace-floor.ts` and the catchup form's Pacing row; it never changes `run`. The invocation
 overrides (`--floor`, `--no-spawn-at`, `--stop-workers-at`, `--lane`) never write it. `lane` is also read by
 `scripts/claim.ts`, `forge-sync` and the status surfaces. `catchup.pct_per_weekday` and
 `catchup.day_end_hour` were removed; a block that still carries either is rejected with an error naming the
@@ -369,9 +369,9 @@ cell leaves out.
 | `campaign_scope` | `scope` | — | | Other config |
 | `wave_scheduling` | none | — | How a wave is sharded; the board shows what is in flight | Wave scheduling |
 | `resource_policy` | `config` | Verification | The test-lock carve-out; the host pace line is on the `--html` Host section | Resource policy |
+| `catchup` | none | — | Catchup pacing preset; catchup mode shows the floor on the catchup Pacing row, not on a status panel | Other config |
+| `ci_capacity` | none | — | Optional forge runner cap; lowering shows in the usage verdict reasons, not a dedicated panel row | Other config |
 | `usage_budget` | `budget` | Workers allowed, Weekly, Weekly target, Pace | Verdict, weekly %, target, pace against the target and reset | Pacing, Peers |
 | `usage_budget.coordination` | `run` | Coordination | | Peers |
 | `release` | none | — | Declares who bumps the version (`release.version_bump`); read by the conflict rule, the merge-risk hold and the cache-refresh text, and shown on no panel | Other config |
-| `ci_capacity` | none | — | A pacing input: the worker cap it causes shows in the usage verdict's reasons | CI capacity |
-| `catchup` | none | — | The pacing preset is shown on the launch summary's Pacing row; the budget panel keeps the verdict | Pacing |
 | `roadmap` | none | — | Writes its own document at `roadmap.path`; showing its top on the page and in `campaign-status.ts` is a later slice | Other config |

@@ -1,4 +1,3 @@
-import { resolveCiCapacityConfig } from '../ci-capacity-reader.ts';
 import { DEFAULT_PACE_GATE, resolvePaceGateThresholds, type PaceGateThresholds } from '../pace-gate.ts';
 import { DEFAULT_RESOURCE_GATE, resolveResourceGateThresholds, type ResourceGateThresholds } from '../resource-gate.ts';
 import { parallelMaxOf, resolveBudgetSettings } from './budget.ts';
@@ -21,10 +20,7 @@ export const LAUNCH_ROW_CLAIMS: Record<LaunchRowKey, readonly RowClaim[]> = {
   order: [],
   roadmap: [],
   merge: ['merge_mode'],
-  // `catchup` is claimed whole because the Pacing row is where a catchup's settings are shown: a run names only that the preset
-  // exists (its values belong to the catchup form's own Pacing row), so the block is not repeated key by key in Other config.
-  pacing: [{ block: 'usage_budget', keys: ['enabled', 'five_hour', 'weekly', 'windows'] }, 'catchup'],
-  ci_capacity: ['ci_capacity'],
+  pacing: [{ block: 'usage_budget', keys: ['enabled', 'five_hour', 'weekly', 'windows'] }],
   budget: ['parallel_max'],
   status_page: ['status_page'],
   kaizen_staging: [
@@ -32,7 +28,7 @@ export const LAUNCH_ROW_CLAIMS: Record<LaunchRowKey, readonly RowClaim[]> = {
     { block: 'docs_governance', keys: ['enabled'] },
   ],
   autonomy: [{ block: 'autonomy', keys: ['mode', 'confidence_threshold', 'design_autonomy', 'never_bypass'] }],
-  resource_policy: [{ block: 'resource_policy', keys: ['fan_out_override', 'mitigations', 'testlock_carveout', 'gate', 'pace'] }],
+  resource_policy: [{ block: 'resource_policy', keys: ['fan_out_override', 'mitigations', 'testlock_carveout', 'pace'] }],
   wave_scheduling: [{ block: 'wave_scheduling', keys: ['shard_by_touch_path', 'hot_files_max_one_per_wave', 'batched_checks_pr'] }],
   peers: [{ block: 'usage_budget', keys: ['coordination'] }],
   decisions: ['decisions'],
@@ -46,7 +42,6 @@ export const LAUNCH_ROW_LABELS: Record<LaunchRowKey, string> = {
   roadmap: 'Roadmap',
   merge: 'Merge',
   pacing: 'Pacing',
-  ci_capacity: 'CI capacity',
   budget: 'Budget',
   status_page: 'Status page',
   kaizen_staging: 'Kaizen and staging',
@@ -102,8 +97,7 @@ const readingText = (b: BudgetPanel): string =>
 /** The Pacing row of a run: whether pacing is off, absent or on, its thresholds, the pace gate and where the reading came from. Display-only. */
 export function runPacingRow(config: Obj, budget: BudgetPanel): LaunchRow {
   const maxAge = paceGate(config).maxAgeSeconds;
-  const catchup = Object.hasOwn(config, 'catchup') ? 'catchup preset set' : 'no catchup preset';
-  const tail = [`pace gate max age ${maxAge} s`, readingText(budget), catchup];
+  const tail = [`pace gate max age ${maxAge} s`, readingText(budget)];
   const resolved = resolveBudgetSettings(config);
   const make = (state: string, consequence: string, ...detail: string[]): LaunchRow =>
     row('pacing', 'Pacing', [state, ...detail, ...tail].join(' · '), consequence);
@@ -119,25 +113,6 @@ export function runPacingRow(config: Obj, budget: BudgetPanel): LaunchRow {
     `windows ${s.windows === null ? 'all' : s.windows.join('+')}`,
     `max ${plural(parallelMaxOf(config), 'worker')}`,
   );
-}
-
-/**
- * The CI capacity row: whether the worker count is lowered from the consumer's own runner queue, and the lanes it reads.
- * It shows the configuration only, never a live reading (the summary reads no forge). Display-only.
- */
-export function ciCapacityRow(config: Obj): LaunchRow {
-  const make = (value: string, consequence: string): LaunchRow => row('ci_capacity', 'CI capacity', value, consequence);
-  let resolved;
-  try {
-    resolved = resolveCiCapacityConfig(config);
-  } catch (error) {
-    return make('ci_capacity invalid', `${error instanceof Error ? error.message : String(error)}: the CI reading is ignored, the worker count follows the token budget.`);
-  }
-  if (!resolved.enabled) return make(absent(config, 'ci_capacity') ? 'ci_capacity absent' : 'ci_capacity disabled', 'The worker count follows the token budget alone: the CI runner queue is not read.');
-  const lanes = resolved.lanes.length ? `lanes ${resolved.lanes.join('+')}` : 'no lanes';
-  const value = ['ci_capacity enabled', lanes, `queue allowance ${resolved.queue_allowance}`, 'repo-level runners, admin token'].join(' · ');
-  if (!resolved.lanes.length) return make(value, 'No lane is configured: nothing is read, the worker count follows the token budget alone.');
-  return make(value, `Workers are lowered, never raised, when queued jobs exceed idle runners plus ${resolved.queue_allowance}; a failed read leaves the count as is.`);
 }
 
 /** The Autonomy row: the grant mode and the thresholds a route must clear to proceed without asking. Display-only. */
