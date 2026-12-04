@@ -555,10 +555,28 @@ export async function cutRelease(args: CliArgs, deps: ReleaseCadenceDeps): Promi
       deps.error('Manifest version disagrees with release tags — refusing to cut. Fix the repo state manually.');
       process.exit(1);
       break;
-    case 'done':
+    case 'done': {
+      const donePrepare = orphanReleaseTag(headSubject);
+      if (
+        donePrepare &&
+        (deps.tagExists(donePrepare) || deps.remoteTagExists(donePrepare))
+      ) {
+        const doneVer = versionFromTag(donePrepare, pkgVersion);
+        if (doneVer && deps.notesExist(donePrepare) && deps.readPkgVersion() === doneVer) {
+          deps.error('Tag already exists. Refusing to retag.');
+          process.exit(1);
+        }
+        if (headHasSkipRelease(headSubject) && pendingShipped < CADENCE_THRESHOLD) {
+          deps.log(
+            `HEAD contains [skip release] and only ${pendingShipped} shipped PR(s) are pending (threshold ${CADENCE_THRESHOLD}) — skipping cadence cut.`,
+          );
+          return;
+        }
+      }
       deps.error('Tag already exists. Refusing to retag.');
       process.exit(1);
       break;
+    }
     case 'release-commit-without-tag': {
       const orphan = orphanReleaseTag(headSubject);
       if (orphan) {
