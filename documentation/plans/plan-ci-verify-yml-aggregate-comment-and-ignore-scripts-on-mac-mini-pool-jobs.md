@@ -11,10 +11,10 @@ related: [documentation/plans/plan-ci-verify-run-verify-matrix-on-ubuntu-macos-a
 # Plan - Issue #1971
 
 ## Objective
-Make the Mac mini pool jobs safe against lifecycle-script execution and make the `Protocol Conformance` aggregate report when the pool is offline. Pareto: Gain 6, Effort 2, Priority 6 x 9 = 54 (>= 30).
+Make the Mac mini pool jobs safe against lifecycle-script execution and remove the `claude-plugin-validate` pool dependency (the aggregate still needs the `verify` macOS leg, tracked in #1976). Pareto: Gain 6, Effort 2, Priority 6 x 9 = 54 (>= 30).
 
 Decision (Hard Choice): move `claude-plugin-validate` to a hosted runner rather than reword the `verify.yml` comment.
-- Rewording leaves the required check queued behind a pool job (about 35 min observed when the Mac mini is offline), so the comment would document a weakness instead of fixing it.
+- Rewording leaves `claude-plugin-validate` queued on the pool (about 35 min observed when the Mac mini is offline), so the comment would document a weakness instead of fixing it. Moving it hosted removes that job's pool dependency only: the aggregate still waits on the `verify` macOS leg, which queues on the pool (#1976).
 - The job also runs `npm i -g @anthropic-ai/claude-code@2.1.296` on the pool. That install runs the package's lifecycle scripts on a persistent runner, and `--ignore-scripts` is not a safe fix there: the CLI's postinstall provisions its native binary, so skipping it risks breaking `claude plugin validate`. Moving the job hosted removes the exposure instead of working around it.
 - Cost: one 10-minute job loses the Mac mini pool. The job needs only node and npm, no bun and no pool-specific state, and its name is already `Claude Plugin Validate (ubuntu-latest)`.
 
