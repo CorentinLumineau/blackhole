@@ -494,7 +494,7 @@ Each module keeps the `###` heading shown here, so `§ <Section>` citations reso
 *   **Read**: `.agents/build/skills/blackhole/references/audit-modules/08-docs-only-execution-mode.md`
 
 ### Companion-File Audit (`V-ADA-01/02/03/04/05/06/07/08`)
-*   **Load when**: `.blackhole/config.json` resolves `docs_governance.enabled` to `true` and `docs_governance.companion_files` is not `false`.
+*   **Load when**: `.blackhole/config.json` resolves `docs_governance.enabled` to `true`.
 *   **Read**: `.agents/build/skills/blackhole/references/audit-modules/10-companion-file-audit.md` (codes: `V-ADA-01`, `V-ADA-02`, `V-ADA-03`, `V-ADA-04`, `V-ADA-05`, `V-ADA-06`, `V-ADA-07`)
 
 ### Recheck-Mode Compliance
@@ -526,7 +526,7 @@ Each module keeps the `###` heading shown here, so `§ <Section>` citations reso
 *   **Read**: `.agents/build/skills/blackhole/references/audit-modules/22-visual-evidence-audit.md` (codes: `V-VIS-01`, `V-VIS-02`)
 
 ### Staged Artifact Carry Audit (`V-AUTO-02`)
-*   **Load when**: `.blackhole/config.json` resolves `docs_governance.enabled` to `true` and `docs_governance.write_governance` is not `false`.
+*   **Load when**: `.blackhole/config.json` resolves `docs_governance.enabled` to `true`.
 *   **Read**: `.agents/build/skills/blackhole/references/audit-modules/25-staged-artifact-carry-audit.md` (codes: `V-AUTO-02`, `V-AUTO-03`)
 
 ### Doc-Governance Judgment Audit (`V-DOC-GOV-01..04`)

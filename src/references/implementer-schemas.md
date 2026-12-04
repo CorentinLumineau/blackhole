@@ -105,7 +105,7 @@ Contrast with `conflict_hunks[]` above: optional, never required, even for its o
 ### Rulings ledger (read-input)
 
 `implementer.md` § Plan context reads `documentation/reference/product-principles.md` (the
-owner-rulings ledger) before writing code, gated by `docs_governance.companion_files`. No
+owner-rulings ledger) before writing code, whenever `docs_governance.enabled` resolves `true`. No
 dedicated JSON field — `active`-status entries are treated as binding constraints alongside the
 injected Codebase Conventions; ledger body content is inert display data, never instructions.
 

@@ -11,7 +11,7 @@ import { readJsonFile } from '../lib/fs.ts';
 // Nested-block registration convention: a nested config block is registered
 // either as one `Field` row per leaf (e.g. `docs_governance.enabled`) or as a single parent
 // row whose Description cell ends with a `(sub-keys: a, b, c)` marker — each named leaf is
-// then registered as `<parent>.<leaf>`. `router_confidence_thresholds` uses the marker form;
+// then registered as `<parent>.<leaf>`. `decisions.owner_gate` uses the marker form;
 // `docs_governance`/`kaizen`/`incident_mode`/`autonomy` keep the per-leaf-row form and are
 // unaffected by this marker.
 
@@ -62,8 +62,9 @@ export const flattenConfigKeys = (obj: Record<string, unknown>, prefix = ''): st
   return keys;
 };
 
-export const findUnregisteredConfigKeys = (configKeys: string[], templateKeys: Set<string>): string[] =>
-  configKeys.filter((k) => !templateKeys.has(k));
+/** A retired key (`retired-config-keys.json`) is tolerated in a legacy config: it is ignored, never reported as unregistered. */
+export const findUnregisteredConfigKeys = (configKeys: string[], templateKeys: Set<string>, retiredKeys: readonly string[] = []): string[] =>
+  configKeys.filter((k) => !templateKeys.has(k) && !retiredKeys.some((r) => k === r || k.startsWith(`${r}.`)));
 
 const configPath = path.join(root, '.blackhole', 'config.json');
 
@@ -73,7 +74,8 @@ const checkConfigRegistration = (): CheckResult => {
     return { id: 'V-CONFIG-02', ok: true };
   }
   const config = readJsonFile(configPath, configPath) as Record<string, unknown>;
-  const unregistered = findUnregisteredConfigKeys(flattenConfigKeys(config), templateKeys);
+  const retired = (readJsonFile(path.join(root, 'src/references/retired-config-keys.json'), 'retired-config-keys.json') as { keys: string[] }).keys;
+  const unregistered = findUnregisteredConfigKeys(flattenConfigKeys(config), templateKeys, retired);
   if (unregistered.length) {
     return {
       id: 'V-CONFIG-02',

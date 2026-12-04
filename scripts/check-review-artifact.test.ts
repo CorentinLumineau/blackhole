@@ -12,29 +12,30 @@ const fixturesDir = path.join(root, '..', 'fixtures', 'staging');
 describe('reviewArtifactPresent', () => {
   test('passes when governance off', () => {
     expect(
-      reviewArtifactPresent('Fix review promotion', 687, [], { enabled: false, write_governance: true }),
+      reviewArtifactPresent('Fix review promotion', 687, [], { enabled: false }),
     ).toBe(true);
   });
 
   test('requires documentation/reviews path when governance on', () => {
     const title = 'Pattern B review promotion';
     const target = reviewTargetPath(title, 687);
-    expect(reviewArtifactPresent(title, 687, ['src/foo.ts'], { enabled: true, write_governance: true })).toBe(
+    expect(reviewArtifactPresent(title, 687, ['src/foo.ts'], { enabled: true })).toBe(
       false,
     );
-    expect(reviewArtifactPresent(title, 687, [target], { enabled: true, write_governance: true })).toBe(true);
+    expect(reviewArtifactPresent(title, 687, [target], { enabled: true })).toBe(true);
   });
 
-  // config-template.md: write_governance defaults to true once the block is present.
-  test('enabled:true with write_governance unset is active: the artifact is required', () => {
-    const title = 'Unset write governance';
+  // A legacy write_governance key is ignored (config-defaults.ts): only `enabled` gates the artifact.
+  test('a legacy write_governance:false is ignored: the artifact is still required', () => {
+    const title = 'Legacy write governance';
     const target = reviewTargetPath(title, 688);
-    expect(reviewArtifactPresent(title, 688, ['src/foo.ts'], { enabled: true })).toBe(false);
-    expect(reviewArtifactPresent(title, 688, [target], { enabled: true })).toBe(true);
+    const legacy = { enabled: true, ...({ write_governance: false } as object) };
+    expect(reviewArtifactPresent(title, 688, ['src/foo.ts'], legacy)).toBe(false);
+    expect(reviewArtifactPresent(title, 688, [target], legacy)).toBe(true);
   });
 
-  test('enabled unset (block present) is inert even with write_governance true', () => {
-    expect(reviewArtifactPresent('Inert', 689, [], { write_governance: true })).toBe(true);
+  test('enabled unset (block present) is inert even with a legacy write_governance true', () => {
+    expect(reviewArtifactPresent('Inert', 689, [], ({ write_governance: true } as object))).toBe(true);
   });
 });
 
@@ -55,7 +56,7 @@ describe('check-review-artifact CLI — absolute-path enforcement', () => {
     configPath = path.join(repoRoot, 'config.json');
     fs.writeFileSync(
       configPath,
-      JSON.stringify({ docs_governance: { enabled: true, write_governance: true } }),
+      JSON.stringify({ docs_governance: { enabled: true } }),
     );
     ledgerPath = path.join(repoRoot, 'findings-ledger.json');
     fs.copyFileSync(path.join(fixturesDir, 'review-ledger-sample.json'), ledgerPath);

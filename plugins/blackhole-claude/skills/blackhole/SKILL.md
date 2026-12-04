@@ -68,10 +68,9 @@ Direct `/blackhole run` or `/goal` in a single session: act as orchestrator (leg
    ([launch-gate.md](references/launch-gate.md)).
    The gate applies in `run` and `catchup` modes only; every other mode in the table above loads config with no
    confirm step.
-2. **Companion-file scaffold** — gated by `docs_governance.companion_files` (default `true`,
-   config already loaded from step 1); skip entirely when `docs_governance.enabled` does not
-   resolve to `true` (per `config-template.md` § `docs_governance` resolution — no scaffold) or
-   `docs_governance.companion_files` is explicitly `false`. For
+2. **Companion-file scaffold** — runs whenever `docs_governance.enabled` resolves to `true`
+   (config already loaded from step 1); skip entirely otherwise (per `config-template.md`
+   § `docs_governance` resolution — no scaffold). For
    `ARCHITECTURE.md`/`AGENTS.md`/`documentation/reference/product-principles.md`
    (the owner-rulings ledger — `V-RULE-01`), create the file from
    `templates/companion-files/{name}.template` **only if it does not already exist**,
@@ -92,7 +91,7 @@ Direct `/blackhole run` or `/goal` in a single session: act as orchestrator (leg
 3. **State init** — `queue.json`, `findings-ledger.json`, `plans/`
 4. **Validate** — `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/lib/state-write-guard.ts` on both JSON files (never `jq empty`
    alone — `blackhole-state.md` § Write protocol)
-5. **Forge sync** — if `auto_sync` true (default): `gh auth status` then [forge-sync.md](references/forge-sync.md). Sandbox: `full_network`. In `run` and `catchup` modes, run backlog hygiene (`bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/backlog-hygiene.ts`, `forge-sync.md` § Backlog hygiene) after the sync and before the Pareto re-score.
+5. **Forge sync** — `gh auth status` then [forge-sync.md](references/forge-sync.md). Sandbox: `full_network`. In `run` and `catchup` modes, run backlog hygiene (`bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/backlog-hygiene.ts`, `forge-sync.md` § Backlog hygiene) after the sync and before the Pareto re-score.
 6. **Dashboard** — print the text dashboard: open issues/PRs, new since sync, in-flight, LEDGER
    OPEN, ready set
 7. **Status page** — in `run` and `catchup` modes, publish or refresh the campaign's status page before the

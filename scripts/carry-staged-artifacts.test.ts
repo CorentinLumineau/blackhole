@@ -485,13 +485,13 @@ describe('carry-staged-artifacts CLI — docs_governance gate (issue #1400)', ()
     expect(fs.existsSync(path.join(dir, 'documentation'))).toBe(false);
   });
 
-  test('write_governance:false is inert: prints [] and exits 0', async () => {
+  test('a legacy write_governance:false is ignored: the carry still runs', async () => {
     const manifestPath = writeStagedPlan(dir);
     const cfg = path.join(dir, 'cfg.json');
     writeConfig(cfg, { docs_governance: { enabled: true, write_governance: false } });
     const { code, stdout } = await collect(runRaw(['--config', cfg, '--manifest', manifestPath, '--repo-root', dir]));
     expect(code).toBe(0);
-    expect(JSON.parse(stdout)).toEqual([]);
+    expect(JSON.parse(stdout)).toContain('documentation/plans/plan-x.md');
   });
 
   test('inert config never loads the manifest: a malformed manifest does not error', async () => {

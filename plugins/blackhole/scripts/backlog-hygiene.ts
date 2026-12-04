@@ -12,7 +12,6 @@ import {
   parseCloseProposals,
   planCategoryLabels,
   readAppLabelMap,
-  readBacklogHygieneConfig,
   type CloseCandidate,
   type CloseExecutionReport,
   type PlannedLabelUpdate,
@@ -45,7 +44,6 @@ type HygieneConfigJson = {
   scope_milestone?: string;
   scope_labels?: string[];
   catchup?: unknown;
-  backlog_hygiene?: unknown;
   issue_labels?: unknown;
 };
 
@@ -131,9 +129,6 @@ type RunOptions = {
 /** Inspects stale claims, close candidates, and category labels without writing to the forge. */
 export async function runDetect(campaignDir: string, opts: RunOptions = {}): Promise<DetectOutput> {
   const ctx = loadContext(campaignDir, opts);
-  const hygiene = readBacklogHygieneConfig(ctx.config);
-  if (!hygiene.enabled) return { claims: [], candidates: [], labels: [] };
-
   const appMap = readAppLabelMap(ctx.config);
   const scope = readScope(ctx.config);
   const [issues, prs] = await Promise.all([
@@ -158,7 +153,6 @@ export async function runDetect(campaignDir: string, opts: RunOptions = {}): Pro
     queue: ctx.queue,
     peerClaims: ctx.peers,
     scope,
-    config: ctx.config,
   });
 
   const labels = planCategoryLabels(issues, appMap, scope);
@@ -169,15 +163,11 @@ function appendCloseActions(actions: string[], closeReport: CloseExecutionReport
   for (const c of closeReport.closed) {
     actions.push(`${dryRun ? 'would close' : 'closed'} #${c.number} (${c.verdict})`);
   }
-  for (const n of closeReport.proposed) {
-    actions.push(`${dryRun ? 'would propose close for' : 'proposed close for'} #${n}`);
-  }
   for (const r of closeReport.rejected) actions.push(`rejected #${r.number}: ${r.reason}`);
-  for (const s of closeReport.skipped) actions.push(`skipped #${s.number}: ${s.reason}`);
   for (const f of closeReport.failed) actions.push(`failed #${f.number}: ${f.error}`);
 }
 
-/** Validates and applies close proposals from `--proposals-file` (respecting `backlog_hygiene.close_mode` and `--dry-run`). */
+/** Validates and applies close proposals from `--proposals-file` (respecting `--dry-run`). */
 export async function runClose(
   campaignDir: string,
   proposalsFile: string,
@@ -185,15 +175,12 @@ export async function runClose(
 ): Promise<HygieneRunResult> {
   const proposals = parseCloseProposals(readJsonFile(proposalsFile, proposalsFile));
   const ctx = loadContext(campaignDir, opts);
-  const hygiene = readBacklogHygieneConfig(ctx.config);
   const dryRun = opts.dryRun === true;
   const actions: string[] = [];
 
   const closeReport = await applyCloseProposals(ctx.adapter, proposals, {
     queue: ctx.queue,
     peerClaims: ctx.peers,
-    closeMode: hygiene.close_mode,
-    enabled: hygiene.enabled,
     dryRun,
   });
   appendCloseActions(actions, closeReport, dryRun);
@@ -205,7 +192,7 @@ export async function runClose(
       released: 0,
       closed: closeReport.closed.length,
       relabelled: 0,
-      held: closeReport.rejected.length + closeReport.skipped.length,
+      held: closeReport.rejected.length,
       unresolved: 0,
       failed: closeReport.failed.length,
     }),
@@ -215,17 +202,8 @@ export async function runClose(
 /** Runs stale own-lane claim release, optional close proposals, and category labelling. */
 export async function runHygiene(campaignDir: string, opts: RunOptions = {}): Promise<HygieneRunResult> {
   const ctx = loadContext(campaignDir, opts);
-  const hygiene = readBacklogHygieneConfig(ctx.config);
   const dryRun = opts.dryRun === true;
   const actions: string[] = [];
-
-  if (!hygiene.enabled) {
-    return {
-      actions: ['backlog_hygiene.enabled is false: skipped'],
-      failedCount: 0,
-      reportLine: formatReportLine({ released: 0, closed: 0, relabelled: 0 }),
-    };
-  }
 
   const appMap = readAppLabelMap(ctx.config);
   const scope = readScope(ctx.config);
@@ -261,8 +239,6 @@ export async function runHygiene(campaignDir: string, opts: RunOptions = {}): Pr
     const closeReport = await applyCloseProposals(ctx.adapter, proposals, {
       queue: ctx.queue,
       peerClaims: ctx.peers,
-      closeMode: hygiene.close_mode,
-      enabled: hygiene.enabled,
       dryRun,
     });
     appendCloseActions(actions, closeReport, dryRun);

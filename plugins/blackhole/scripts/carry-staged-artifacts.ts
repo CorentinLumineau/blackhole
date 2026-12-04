@@ -67,7 +67,7 @@ function main(): void {
     process.exit(1);
   }
   if (!docsGovernanceActive) {
-    console.error('carry-staged-artifacts: docs_governance inactive (absent block, enabled not true, or write_governance false) — nothing carried');
+    console.error('carry-staged-artifacts: docs_governance inactive (absent block or enabled not true) — nothing carried');
     process.stdout.write('[]\n');
     return;
   }

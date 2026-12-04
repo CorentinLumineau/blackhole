@@ -20,8 +20,7 @@ import { detectForCampaign, sessionIdentity } from './peer-campaigns.ts';
 // Builds or refreshes `.blackhole/queue.json` from the forge (`forge-sync.md` § Queue builder script):
 // open and closed issues plus open and merged PRs, read through the configured forge's adapter.
 // Works from a fresh checkout holding only `config.json`: it also creates an empty findings ledger,
-// so `scripts/campaign-status.ts` can render the page right after. Nothing is written when a forge read fails,
-// and nothing is read when `auto_sync` is false (the queue is kept offline).
+// so `scripts/campaign-status.ts` can render the page right after. Nothing is written when a forge read fails.
 //
 // Single writer: the orchestrator is the only writer of `queue.json` (`blackhole-state.md`
 // § Single-writer invariant). Run this from the orchestrator's own turn, or when no orchestrator
@@ -30,7 +29,7 @@ import { detectForCampaign, sessionIdentity } from './peer-campaigns.ts';
 
 const USAGE = 'Usage: bun run scripts/forge-sync.ts [--campaign-dir <dir>] [--lane <name>] [--dry-run]';
 
-type Config = { auto_sync?: boolean; repo?: string; forge?: string; scope_milestone?: string; scope_labels?: string[]; audit_scope_labels?: string[]; default_touch_paths?: string[]; size_label_prefix?: string; catchup?: unknown };
+type Config = { repo?: string; forge?: string; scope_milestone?: string; scope_labels?: string[]; audit_scope_labels?: string[]; default_touch_paths?: string[]; size_label_prefix?: string; catchup?: unknown };
 
 /** Open issues, plus closed ones only when a live queue entry is missing from the open list; `openListComplete` when the open list fit its limit. */
 async function readIssues(adapter: ForgeAdapter, queue: QueueJson | null): Promise<{ issues: ForgeIssue[]; openListComplete: boolean }> {
@@ -50,8 +49,6 @@ export function summaryLine(r: SyncResult, scope: ReturnType<typeof readScope>):
   const refs = (ns: number[]) => (ns.length ? ` (${ns.map((n) => `#${n}`).join(', ')})` : '');
   return `Forge sync${where}: ${total} in queue, +${r.added.length} new${refs(r.added)}, ${r.closed.length} closed${refs(r.closed)}, ${r.linked.length} PR linked${refs(r.linked)}, ${r.landed.length} landed${refs(r.landed.map((l) => l.issue))}, ${r.released.length} released${refs(r.released.map((l) => l.issue))}`;
 }
-
-export type ForgeSyncOutcome = SyncResult | { skipped: string };
 
 const readQueue = (queuePath: string): { raw: string | null; queue: QueueJson | null } => {
   if (!fs.existsSync(queuePath)) return { raw: null, queue: null };
@@ -108,11 +105,10 @@ function parkLanded(campaignDir: string, result: SyncResult, now: string): void 
 export async function runForgeSync(
   campaignDir: string,
   opts: { adapter?: ForgeAdapter; now?: string; dryRun?: boolean; lane?: string; peers?: DetectResult | null; readLanding?: (pr: number) => PrLanding | null | Promise<PrLanding | null> } = {},
-): Promise<ForgeSyncOutcome> {
+): Promise<SyncResult> {
   const configPath = path.join(campaignDir, 'config.json');
   if (!fs.existsSync(configPath)) throw new Error(`No ${configPath}: forge-sync builds the queue of an existing campaign config.`);
   const config = readJsonFile(configPath, configPath) as Config;
-  if (config.auto_sync === false) return { skipped: 'auto_sync is false in config.json: the queue is kept offline, the forge was not read' };
   if (!config.repo && !opts.adapter) throw new Error(`${configPath} has no "repo": the forge cannot be read.`);
   const queuePath = path.join(campaignDir, 'queue.json');
   const first = readQueue(queuePath);
@@ -157,7 +153,6 @@ async function main(): Promise<void> {
   const campaignDir = path.resolve(process.cwd(), dir);
   try {
     const result = await runForgeSync(campaignDir, { dryRun: flags['dry-run'] === true, lane: typeof flags.lane === 'string' ? flags.lane : undefined });
-    if ('skipped' in result) return console.log(`Forge sync skipped: ${result.skipped}`);
     if (flags['dry-run'] === true) console.log(JSON.stringify(result.queue, null, 2));
     const config = readJsonFile(path.join(campaignDir, 'config.json'), 'config.json') as Config;
     console.log(summaryLine(result, readScope(config)));

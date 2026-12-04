@@ -59,13 +59,13 @@ against real repo state — a plausible-sounding but unread suspicion is `STALE`
    `documentation/` artifact for (including unconditional `plan` and `review` rows per ADR-021
    D3, issue #445), confirm the artifact exists at the documented path **and**
    landed in that issue's own merged PR (not added later in an unrelated PR, not missing
-   entirely). **Gated**: only runs when `docs_governance.enabled &&
-   docs_governance.write_governance` (absent block/`false` ⇒ this heuristic is inapplicable
+   entirely). **Gated**: only runs when `docs_governance.enabled`
+   (absent block/`false` ⇒ this heuristic is inapplicable
    this wave, not a finding — matches `artifact-contract.md`'s own kill-switch contract).
 2. **Frontmatter governance** (per `PM-019`). For any `documentation/` file created or touched
    in a merged PR, confirm required lifecycle frontmatter (`type`, `status` at minimum, per
    [doc-governance.md](../doc-governance.md)) is present and well-formed. **Gated**: only runs
-   when `docs_governance.enabled && docs_governance.companion_files` (mirrors `reviewer.md` § Companion-File Audit's
+   when `docs_governance.enabled` (mirrors `reviewer.md` § Companion-File Audit's
    own gating for the same underlying obligation).
 3. **Enforcement evidence in PR bodies** (per `PM-029`). For a merged PR whose issue passed
    through the `review` phase (`queue.json` `phase` field history, `queue-dag.md`), confirm

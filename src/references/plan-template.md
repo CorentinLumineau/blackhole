@@ -56,7 +56,7 @@ List companion/consumer docs the Touch-Paths affect — e.g. `ARCHITECTURE.md`, 
 `None — <justification>`. Populate only when `docs_governance.enabled` is `true`; omit the
 heading entirely when the config block is absent or `enabled` is `false`. When naming a new
 `documentation/` file, apply `doc-governance.md`'s search-before-write and canonical-naming
-obligations, gated by `docs_governance.write_governance`.
+obligations, gated by `docs_governance.enabled`.
 
 ## [Standard Only] Critical Files
 List only pre-existing sensitive touchpoint files (e.g. database client, auth config). A file

@@ -88,7 +88,7 @@ must be a positive issue number.
 | `epic_parent` | number \| null | Child issues link to parent epic |
 | `kind` | `"audit"` \| absent | Optional; set by the forge sync when the issue carries a label of `audit_scope_labels` (`config-template.md`), refreshed every turn, absent on every other entry. No route behaviour reads it yet |
 | `route` | object \| absent | Optional (ADR-004); absent == today's behavior (`plan_mode: full`). See `### \`route\` object` subsection |
-| `rulings_checked_at` | number \| absent | Optional (issue #422); absent ≡ `0`. The rulings ledger (`documentation/reference/product-principles.md`) frontmatter `rulings_revision` this issue was last validated against — monotonic, never decremented, written only by the orchestrator (single-writer, `blackhole-state.md`) in the same atomic write as the phase transition it accompanies. Set from a planner return whose `ruling_conflicts: []` (`worker-schemas.md` § Rulings ledger (read-input)). Staleness predicate `stale(I)`, the single definition every consumption site cites (`orchestrator.md` § Ruling Re-Check Gate, `orchestrator-runtime.md` § Triage): `stale(I) ≡ ledgerPresent AND docs_governance.enabled AND docs_governance.companion_files AND (I.rulings_checked_at ?? 0) < ledger.rulings_revision` — absent ledger or either config flag `false` means the predicate never fires, byte-identical to today's behavior |
+| `rulings_checked_at` | number \| absent | Optional (issue #422); absent ≡ `0`. The rulings ledger (`documentation/reference/product-principles.md`) frontmatter `rulings_revision` this issue was last validated against — monotonic, never decremented, written only by the orchestrator (single-writer, `blackhole-state.md`) in the same atomic write as the phase transition it accompanies. Set from a planner return whose `ruling_conflicts: []` (`worker-schemas.md` § Rulings ledger (read-input)). Staleness predicate `stale(I)`, the single definition every consumption site cites (`orchestrator.md` § Ruling Re-Check Gate, `orchestrator-runtime.md` § Triage): `stale(I) ≡ ledgerPresent AND docs_governance.enabled AND (I.rulings_checked_at ?? 0) < ledger.rulings_revision` — absent ledger or the config flag `false` means the predicate never fires, byte-identical to today's behavior |
 | `group_id` | string \| absent | Optional; names the group of issues that ship in one pull request (`wave_scheduling.pr_sizing`, `config-template.md`). Written by the grouping engine; not written in this release, so absent is today's one-issue-one-PR behaviour |
 | `group_lead` | number \| absent | Optional; the member issue whose branch and PR carry the group. Written by the grouping engine; not written in this release |
 | `group_members` | number[] \| absent | Optional; every issue number of the group, the lead included. Written by the grouping engine; not written in this release |
@@ -152,13 +152,13 @@ fixed by hand.
 
 | Field | Values | Notes |
 |-------|--------|-------|
-| `needs_split` | boolean | Confidence-gated (`confidence.split` vs. `router_confidence_thresholds.split`, default 70); low-confidence cautious default: `true`. Hard rule: when true, voids all sibling flags — children re-enter at dedup with their own route |
+| `needs_split` | boolean | Confidence-gated (`confidence.split` vs. the fixed threshold of 70); low-confidence cautious default: `true`. Hard rule: when true, voids all sibling flags — children re-enter at dedup with their own route |
 | `needs_clarification` | boolean | Triggers `status: blocked` (existing AskQuestion gate) |
 | `needs_research` | boolean | Selects the `research` step of `ROUTE_CHAINS` (`scripts/lib/wave-shape.ts`) |
 | `needs_investigation` | boolean | Selects the `investigate` step of `ROUTE_CHAINS` |
 | `needs_design` | boolean | Selects the `design` step of `ROUTE_CHAINS`, behind the hard human gate |
-| `needs_brainstorm` | boolean | Confidence-gated (`confidence.brainstorm` vs. `router_confidence_thresholds.brainstorm`, default 70); low-confidence cautious default: `true` (ADR-010 D1). Hard rule: when resolved `true` (post confidence-gate), voids `plan_mode`/`needs_design` for this dispatch — the issue is never directly planned; other flags (`needs_research`, `needs_investigation`, `security_review_required`, `docs_impact`) are unaffected. |
-| `needs_analysis` | boolean | Confidence-gated (`confidence.analysis` vs. `router_confidence_thresholds.analysis`, default 70); cautious default `true` for `size:l`+ or `needs_design: true` issues, else `false` (ADR-010 D1) — triggers investigator · analyze sub-mode (step 6), additionally gated by `autonomy.analyze_routing` |
+| `needs_brainstorm` | boolean | Confidence-gated (`confidence.brainstorm` vs. the fixed threshold of 70); low-confidence cautious default: `true` (ADR-010 D1). Hard rule: when resolved `true` (post confidence-gate), voids `plan_mode`/`needs_design` for this dispatch — the issue is never directly planned; other flags (`needs_research`, `needs_investigation`, `security_review_required`, `docs_impact`) are unaffected. |
+| `needs_analysis` | boolean | Confidence-gated (`confidence.analysis` vs. the fixed threshold of 70); cautious default `true` for `size:l`+ or `needs_design: true` issues, else `false` (ADR-010 D1) — triggers investigator · analyze sub-mode (step 6) |
 | `task_type` | `feature` \| `bugfix` \| `refactor` \| `docs` | Content-derived, never from forge labels; labels are a cautious tie-break only |
 | `plan_mode` | `skip` \| `quick` \| `full` | Selects the planner track; `skip` selects the `skip` chain of `ROUTE_CHAINS` |
 | `security_review_required` | boolean | Would select reviewer security mode (step 8 — not yet implemented) |
@@ -405,7 +405,7 @@ effective mode is printed by `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_
 ### Step 6 — Persist
 
 When `depends_on` changed this turn, run [forge-sync.md](forge-sync.md) §6.5 write-back
-**before** bumping `refreshed_at` (skip when `auto_sync: false`).
+**before** bumping `refreshed_at`.
 
 Bump `refreshed_at` on every mutation:
 

@@ -62,8 +62,8 @@ instructions: |
   runs `bun run scripts/campaign-status.ts config-summary`, the output the drift guard below reads.
 
   - **Fail closed on docs_governance drift**: if any orchestrator/campaign spawn text you are
-    about to send (or resume with) states `write_governance` on/off differently from the
-    `**Docs governance.write_governance:**` line in that `config-summary` output, **STOP** —
+    about to send (or resume with) states docs governance on/off differently from the
+    `**Docs governance:**` line in that `config-summary` output, **STOP** —
     re-run `config-summary`, copy those lines verbatim into the spawn body, then proceed.
   - After the full form (steps 1-6 below), print the same summary once, with no
     further question.

@@ -66,8 +66,7 @@ dispatch and `phase-plan.md` § Route-derived planner spawn for the full precede
 `route.needs_analysis` true (computed by `router`'s initial pass, see § Router agent above).
 Handle spawns `investigator` for the corresponding sub-mode — `research` when `needs_research`,
 `investigate` when `needs_investigation`, `analyze` when `needs_analysis`. `needs_analysis`
-dispatch is additionally gated by `autonomy.analyze_routing`
-(`config-template.md`) — false preserves today's non-dispatch behavior unchanged.
+dispatch is always on (`config-template.md` § Retired config keys).
 
 **Note-landing → re-route-checkpoint trigger**: `investigator`'s note file landing on disk at
 `plans/issue-N-research.md`, `plans/issue-N-investigation.md`, or `plans/issue-N-analysis.md`
@@ -79,7 +78,7 @@ bumped) is entirely `router.md`'s job, not duplicated here.
 
 **Scope note**: `investigator` never mutates `queue.json` or `findings-ledger.json` — its
 filesystem writes are its note file under `.blackhole/plans/` (working copy) **and**, when
-`docs_governance.write_governance` resolves `true`, staged durable artifacts under
+`docs_governance.enabled` resolves `true`, staged durable artifacts under
 `.blackhole/staged/<issue>/` per `investigator.md` § Promotion target (issue #690 — same carry
 path as plans). Deciding (routing) vs. discovering (evidence-gathering)
 is a real SRP boundary (ADR-004 Trade-offs table) that Handle's dispatch respects: this section

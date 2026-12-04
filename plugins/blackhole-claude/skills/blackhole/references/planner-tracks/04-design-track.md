@@ -100,8 +100,8 @@ The artifact consolidates 8 ordered subsections:
       `schema=foreign` (index layer) preserve the consumer's columns by reading its header cells and
       emit no `V-INT-01`; on `schema=ambiguous` for either artifact, render in blackhole's own schema and include a
       `V-INT-01` WARN finding (citing the offending `file:line`) in the same worker JSON return.
-      Then, when `docs_governance.enabled` and `docs_governance.write_governance` both resolve
-      present and `true` (absent or `false` on either ⇒ skip staging entirely — write nothing,
+      Then, when `docs_governance.enabled` resolves
+      present and `true` (absent or `false` ⇒ skip staging entirely — write nothing,
       append no manifest entry), stage the rendered ADR body at
       `.blackhole/staged/<issue>/ADR-{NNN}-{slug}.md` and the INDEX row fragment at
       `.blackhole/staged/<issue>/decisions-index-row.md`, via Bash heredoc + atomic `mv` (full-destination-path `.tmp` naming — `blackhole-state.md` § Staging, issue #911), at the
@@ -156,8 +156,7 @@ The artifact consolidates 8 ordered subsections:
       repo-convention-precedence detection, ADR-012 E1) and render
       `documentation/decisions/ADR-{NNN}-{slug}.md` plus the matching
       `documentation/decisions/INDEX.md` row in the detected schema. When `docs_governance.enabled`
-      and `docs_governance.write_governance` both resolve present and `true` (absent or `false` on
-      either ⇒ skip staging entirely — write nothing, append no manifest entry), stage both at
+      resolves present and `true` (absent or `false` ⇒ skip staging entirely — write nothing, append no manifest entry), stage both at
       `.blackhole/staged/<issue>/ADR-{NNN}-{slug}.md` and
       `.blackhole/staged/<issue>/decisions-index-row.md` via the same Bash heredoc + atomic `mv` (full-destination-path `.tmp` naming — `blackhole-state.md` § Staging, issue #911)
       write and manifest append as the `ready` branch above. **Manifest write is mandatory, not

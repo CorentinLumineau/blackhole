@@ -4,8 +4,9 @@ import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { adapterForCampaign } from './lib/forge-adapter/for-campaign.ts';
 import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
+import { PARETO_MAX_AGE_DAYS } from './lib/config-defaults.ts';
 import { readJsonFile } from './lib/fs.ts';
-import { applyScores, DEFAULT_MAX_AGE_DAYS, DuplicateScoreError, findParetoLineViolations, ISSUE_LIMIT, parseScores, scoreRequests, type ApplyOutcome, type ParetoViolation, type ScoreRequest } from './lib/pareto-score.ts';
+import { applyScores, DuplicateScoreError, findParetoLineViolations, ISSUE_LIMIT, parseScores, scoreRequests, type ApplyOutcome, type ParetoViolation, type ScoreRequest } from './lib/pareto-score.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
 
 // Score-on-ingest, mechanical side (`forge-sync.md` § Score on ingest). `detect` prints the ready
@@ -19,7 +20,7 @@ const USAGE = [
   '       bun run scripts/pareto-score.ts verify [--campaign-dir <dir>]',
 ].join('\n');
 
-type Config = { repo?: string; forge?: string; pareto_max_age_days?: number };
+type Config = { repo?: string; forge?: string };
 
 function load(campaignDir: string, adapter?: ForgeAdapter): { queue: QueueJson; adapter: ForgeAdapter; maxAgeDays: number } {
   const queuePath = path.join(campaignDir, 'queue.json');
@@ -27,12 +28,8 @@ function load(campaignDir: string, adapter?: ForgeAdapter): { queue: QueueJson; 
   const configPath = path.join(campaignDir, 'config.json');
   const config = (fs.existsSync(configPath) ? readJsonFile(configPath, configPath) : {}) as Config;
   if (!adapter && !config.repo) throw new Error(`${configPath} has no "repo": the forge cannot be read.`);
-  const configured = config.pareto_max_age_days;
-  if (configured !== undefined && !(typeof configured === 'number' && Number.isFinite(configured) && configured >= 0)) {
-    throw new Error(`${configPath}: pareto_max_age_days must be a finite non-negative number, got ${JSON.stringify(configured)}`);
-  }
   return {
-    maxAgeDays: configured ?? DEFAULT_MAX_AGE_DAYS,
+    maxAgeDays: PARETO_MAX_AGE_DAYS,
     queue: readJsonFile(queuePath, queuePath) as QueueJson,
     adapter: adapter ?? adapterForCampaign(campaignDir, { repo: config.repo as string, forge: config.forge }),
   };
