@@ -192,7 +192,7 @@ export async function runClose(
       released: 0,
       closed: closeReport.closed.length,
       relabelled: 0,
-      held: closeReport.rejected.length + closeReport.skipped.length,
+      held: closeReport.rejected.length,
       unresolved: 0,
       failed: closeReport.failed.length,
     }),

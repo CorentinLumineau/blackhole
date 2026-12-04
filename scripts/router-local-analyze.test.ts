@@ -163,10 +163,11 @@ describe('reviewer.md — § Staged Artifact Carry Audit content (ADR-021 D4, #4
     expect(section).toMatch(/`V-AUTO-02`[^\n]*`BLOCK`|`BLOCK`[^\n]*`V-AUTO-02`/);
   });
 
-  test('re-checks docs_governance.write_governance directly from config, not inferred from manifest absence', () => {
-    expect(reviewer).toContain('docs_governance.write_governance');
+  test('re-checks docs_governance.enabled directly from config, not inferred from manifest absence', () => {
+    expect(reviewer).toMatch(/read `\.blackhole\/config\.json` directly — never infer from manifest absence/);
     expect(section).toMatch(/docs_governance\.enabled/);
-    expect(section).toMatch(/docs_governance\.write_governance/);
+    expect(section).toMatch(/config-template\.md` § `docs_governance` resolution/);
+    expect(section).not.toMatch(/docs_governance\.write_governance/);
   });
 
   test('treats an absent/empty manifest as a vacuous gate — a route that declared nothing is unaffected', () => {
