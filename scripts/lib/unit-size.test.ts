@@ -83,4 +83,10 @@ describe('measurePlan and countTasks', () => {
     expect(countTasks(plan)).toBe(3);
     expect(countTasks('## Objective\nx')).toBe(0);
   });
+
+  test('falls back to the numbered Task Steps of a Quick Track plan when Task Breakdown is absent', () => {
+    const quick = '## Task Steps\n1. edit a\n2. edit b\n3. test\n\n## Sprint Contract\n1. not a task';
+    expect(countTasks(quick)).toBe(3);
+    expect(countTasks(`## Task Breakdown\n- [ ] one\n\n${quick}`)).toBe(1);
+  });
 });

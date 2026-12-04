@@ -279,3 +279,57 @@ describe('wave-plan check multi-repo receipt', () => {
     expect(fs.readdirSync(dir).filter((f) => f === 'wave-receipt.json')).toEqual(['wave-receipt.json']);
   });
 });
+
+describe('wave-plan check groups (R6)', () => {
+  const MILESTONE = { repo: 'o/a', parallel_max: 4, wave_scheduling: { pr_sizing: { consumer_gate_ready: true, ac_tag_pattern: 'x' } } };
+  const ISSUE_MODE = { repo: 'o/a', parallel_max: 4, wave_scheduling: { pr_sizing: { consumer_gate_ready: false, ac_tag_pattern: 'x' } } };
+  const member = (paths: string[]) => ({ status: 'ready', phase: 'implement', pareto: p(8, 5), route: { task_type: 'feature' }, ac_count: 2, size: 'size:s', epic_parent: 10, touch_paths: paths });
+  const pair = { issues: { '1': member(['scripts/a/**']), '2': member(['src/b/**']) } };
+  const separate = (dir: string) => {
+    const plan = JSON.parse(run('plan', '--campaign-dir', dir, ...GATES).out);
+    return { plan, units: plan.units.map((u: { id: string; step: string; chain: string[] }) => ({ id: u.id, step: u.step, chain: u.chain })) };
+  };
+
+  test('milestone mode: two issues the proposer would merge are one unit, and proposing them apart exits 1', () => {
+    const dir = campaign(pair, MILESTONE);
+    const { plan } = separate(dir);
+    expect(plan.units.map((u: { id: string; members?: number[] }) => [u.id, u.members])).toEqual([['o/a#1', [1, 2]]]);
+    const lead = plan.units[0];
+    const apart = [{ id: 'o/a#1', step: lead.step, chain: lead.chain }, { id: 'o/a#2', step: lead.step, chain: lead.chain }];
+    const refused = run('check', '--campaign-dir', dir, ...GATES, '--proposal', JSON.stringify({ units: apart }));
+    expect(refused.code).toBe(1);
+    expect(refused.err).toContain('should be one unit');
+    expect(refused.err).toContain('o/a#1');
+    expect(refused.err).toContain('o/a#2');
+    expect(fs.existsSync(path.join(dir, 'wave-receipt.json'))).toBe(false);
+  });
+
+  test('milestone mode: the grouped proposal exits 0 and the receipt carries the members', () => {
+    const dir = campaign(pair, MILESTONE);
+    const { units } = separate(dir);
+    const ok = run('check', '--campaign-dir', dir, ...GATES, '--proposal', JSON.stringify({ units }));
+    expect(ok.code).toBe(0);
+    expect(JSON.parse(ok.out).units).toMatchObject([{ id: 'o/a#1', members: [1, 2] }]);
+  });
+
+  test('issue mode: the same two issues are two units and proposing them apart exits 0', () => {
+    const dir = campaign(pair, ISSUE_MODE);
+    const { units } = separate(dir);
+    expect(units.map((u: { id: string }) => u.id)).toEqual(['o/a#1', 'o/a#2']);
+    expect(run('check', '--campaign-dir', dir, ...GATES, '--proposal', JSON.stringify({ units })).code).toBe(0);
+  });
+
+  test('a multi-member group unit trips R6 max_criteria at implement from its plan tasks', () => {
+    const dir = campaign(pair, MILESTONE);
+    fs.mkdirSync(path.join(dir, 'plans'));
+    const tasks = Array.from({ length: 13 }, (_, i) => `- [ ] **T${i}** step`).join('\n');
+    fs.writeFileSync(path.join(dir, 'plans', 'issue-1.md'), `## Touch-Paths\n- \`scripts/a.ts\`\n\n## Task Breakdown\n${tasks}\n`);
+    const { units } = separate(dir);
+    expect(units).toHaveLength(1);
+    const r = run('check', '--campaign-dir', dir, ...GATES, '--proposal', JSON.stringify({ units }));
+    expect(r.code).toBe(1);
+    expect(r.err).toContain('R6');
+    expect(r.err).toContain('max_criteria');
+    expect(fs.existsSync(path.join(dir, 'wave-receipt.json'))).toBe(false);
+  });
+});

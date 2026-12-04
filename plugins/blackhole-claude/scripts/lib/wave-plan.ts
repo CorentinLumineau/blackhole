@@ -10,14 +10,15 @@ import { checkUnitsSize, type PlanMeasure, type SizedUnit } from './unit-size.ts
 //   R3 the units are a Pareto prefix of the plan, short only for a declared skip with a closed reason
 //   R4 at most `slots` units, and no heavy step the resource gate defers or the test slots lack
 //   R5 each unit's chain is the one `ROUTE_CHAINS` gives its route
-//   R6 an oversized unit is refused at the implement step, allowed at router or plan (`checkUnitSize`); runs only when the caller passes `size`
+//   R6 an oversized unit is refused at the implement step, allowed at router or plan (`checkUnitSize`), and in effective milestone mode a split of what `proposeGroups` merges is refused; runs only when the caller passes `size`
 
 /** The closed set of reasons a unit may be left out of the Pareto order (R3). */
 export const SKIP_REASONS = ['clarify-pending', 'owner-instruction', 'peer-claim'] as const;
 
 /** The batch an orchestrator proposes: units with their chain, merge-gate actions, and `skips` (the proposal's held rows). */
 export type Proposal = {
-  units: Array<{ id: string; step?: string; chain?: string[] }>;
+  /** `members` is set by the receipt on a group unit (id = lead); a proposal need not carry it. */
+  units: Array<{ id: string; step?: string; chain?: string[]; members?: number[] }>;
   actions?: Array<{ id: string; action: string }>;
   skips?: Array<{ id: string; reason: string }>;
 };
@@ -34,11 +35,12 @@ export type SizeContext = { sizing: PrSizing; plans?: Record<string, PlanMeasure
 /** Judges a proposed batch against `planWave` (R1-R6); `ok` is false when any rule is violated. */
 export function checkProposal(input: WaveInput, proposal: Proposal, size?: SizeContext): Check {
   const skips = proposal.skips ?? [];
-  const expected = planWave({ ...input, skip: skips.map((s) => s.id) });
+  const expected = planWave({ ...input, sizing: input.sizing ?? size?.sizing, skip: skips.map((s) => s.id) });
   const violations: Violation[] = [];
   const add = (rule: Violation['rule'], ids: string[], message: string) => violations.push({ rule, ids, message });
   const byId = new Map(expected.units.map((u) => [u.id, u]));
   const heldBy = new Map(expected.held.map((h) => [h.id, h.reason]));
+  const leadOf = new Map(expected.held.filter((h) => h.reason === 'grouped').map((h) => [h.id, h.detail?.[0] ?? '']));
   const deferred = new Map(expected.deferred.map((d) => [d.id, d.reason]));
   const ids = proposal.units.map((u) => u.id);
 
@@ -47,6 +49,7 @@ export function checkProposal(input: WaveInput, proposal: Proposal, size?: SizeC
   for (const id of new Set(ids)) {
     const reason = heldBy.get(id);
     if (byId.has(id) || deferred.has(id) || reason === 'no-slot') continue;
+    if (reason === 'grouped' && ids.includes(leadOf.get(id) ?? '')) continue; // reported once by R6
     add('R1', [id], `${id} cannot run now: ${reason ? `held (${reason})` : 'not a unit of the plan'}`);
   }
   for (const a of proposal.actions ?? []) {
@@ -85,12 +88,17 @@ export function checkProposal(input: WaveInput, proposal: Proposal, size?: SizeC
   }
 
   if (size) {
+    for (const id of ids) {
+      const lead = leadOf.get(id);
+      if (lead && ids.includes(lead)) add('R6', [lead, id], `${lead} and ${id} should be one unit: propose ${lead} with its members`);
+    }
     const units: SizedUnit[] = proposal.units.map((u) => {
       const sep = u.id.lastIndexOf('#');
       const repo = u.id.slice(0, sep);
-      const n = Number(u.id.slice(sep + 1));
-      const entry = input.campaigns.find((c) => c.repo === repo)?.issues[String(n)];
-      return { key: u.id, step: u.step ?? byId.get(u.id)?.step ?? '', members: [{ issue: n, size: entry?.size, ac_count: entry?.ac_count }], plan: size.plans?.[u.id] };
+      const issues = input.campaigns.find((c) => c.repo === repo)?.issues ?? {};
+      const numbers = byId.get(u.id)?.members ?? [Number(u.id.slice(sep + 1))];
+      const members = numbers.map((n) => ({ issue: n, size: issues[String(n)]?.size, ac_count: issues[String(n)]?.ac_count }));
+      return { key: u.id, step: u.step ?? byId.get(u.id)?.step ?? '', members, plan: size.plans?.[u.id] };
     });
     for (const r of checkUnitsSize(units, size.sizing)) add('R6', [r.unit], r.detail);
   }
@@ -121,7 +129,10 @@ const canonical = (v: unknown): unknown => {
 
 /** The receipt of an accepted proposal: `receipt_id` is a hash of the canonical inputs digest and the approved set. */
 export function buildReceipt(input: WaveInput, proposal: Proposal, expected: WavePlan, at: string): Receipt {
-  const units = proposal.units.map(({ id, step, chain }) => ({ id, ...(step !== undefined ? { step } : {}), ...(chain !== undefined ? { chain } : {}) }));
+  const units = proposal.units.map(({ id, step, chain }) => {
+    const members = expected.units.find((u) => u.id === id)?.members;
+    return { id, ...(step !== undefined ? { step } : {}), ...(chain !== undefined ? { chain } : {}), ...(members ? { members } : {}) };
+  });
   const actions = (proposal.actions ?? []).map(({ id, action }) => ({ id, action }));
   const held = (proposal.skips ?? []).map(({ id, reason }) => ({ id, reason }));
   const { campaigns, parallelMax, pace, usage, resource } = input;

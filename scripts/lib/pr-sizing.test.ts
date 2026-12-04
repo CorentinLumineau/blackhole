@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { PR_SIZING_DEFAULTS, PR_SIZING_ENGINE_ACTIVE, readPrSizing, resolveEffectiveMode } from './pr-sizing.ts';
+import { affinityScore, PR_SIZING_DEFAULTS, PR_SIZING_ENGINE_ACTIVE, readPrSizing, resolveEffectiveMode } from './pr-sizing.ts';
 
 const withBlock = (block: unknown) => ({ wave_scheduling: { pr_sizing: block } });
 const TAG = '\\[US-[A-Z]+-\\d+#\\d+\\]';
@@ -16,17 +16,15 @@ describe('readPrSizing + resolveEffectiveMode', () => {
     expect(result.declared).toBe('milestone');
     expect(result.effective).toBe('issue');
     expect(result.reasons).toEqual([
-      'grouping engine not active',
       'consumer_gate_ready is not true',
       'ac_tag_pattern is not set',
     ]);
   });
 
-  test('(c) every config condition met still resolves to issue solely because the engine constant is off', () => {
+  test('(c) every config condition met resolves to milestone now the engine is active', () => {
+    expect(PR_SIZING_ENGINE_ACTIVE).toBe(true);
     const result = resolveEffectiveMode(readPrSizing(withBlock({ consumer_gate_ready: true, ac_tag_pattern: TAG })));
-    expect(result.declared).toBe('milestone');
-    expect(result.reasons).toEqual(PR_SIZING_ENGINE_ACTIVE ? [] : ['grouping engine not active']);
-    expect(result.effective).toBe(PR_SIZING_ENGINE_ACTIVE ? 'milestone' : 'issue');
+    expect(result).toEqual({ declared: 'milestone', effective: 'milestone', reasons: [] });
   });
 
   test('an explicit issue mode stays issue whatever else is set', () => {
@@ -67,4 +65,35 @@ describe('readPrSizing rejects a bad block with the full key path', () => {
       expect(() => readPrSizing(withBlock(block))).toThrow(message);
     });
   }
+});
+
+describe('affinityScore', () => {
+  const w = PR_SIZING_DEFAULTS.weights;
+
+  test('a shared epic and overlapping touch paths score epic + touch_paths', () => {
+    const a = { epic_parent: 7, touch_paths: ['scripts/lib/a.ts'] };
+    const b = { epic_parent: 7, touch_paths: ['scripts/lib/**'] };
+    expect(affinityScore(a, b, w)).toBe(w.epic + w.touch_paths);
+    expect(w.epic + w.touch_paths).toBe(70);
+  });
+
+  test('unrelated entries score 0, and absent fields never match each other', () => {
+    expect(affinityScore({ epic_parent: 1, milestone: 'A', touch_paths: ['x/a'] }, { epic_parent: 2, milestone: 'B', touch_paths: ['y/b'] }, w)).toBe(0);
+    expect(affinityScore({}, {}, w)).toBe(0);
+    expect(affinityScore({ epic_parent: null, milestone: null }, { epic_parent: null, milestone: null }, w)).toBe(0);
+  });
+
+  test('plan id, forge milestone, area label and task type add their weights; root_cause adds none', () => {
+    const a = { milestone_plan_id: 'p', milestone: 'M', labels: ['area:ci', 'bug'], route: { task_type: 'bugfix' } } as never;
+    const b = { milestone_plan_id: 'p', milestone: 'M', labels: ['area:ci'], route: { task_type: 'bugfix' } } as never;
+    expect(affinityScore(a, b, w)).toBe(w.milestone_plan + w.forge_milestone + w.area_label + w.task_type);
+    expect(affinityScore(a, b, { ...w, root_cause: 999 })).toBe(w.milestone_plan + w.forge_milestone + w.area_label + w.task_type + 0);
+  });
+
+  test('depends_on counts in either direction when the issue numbers are given', () => {
+    expect(affinityScore({ depends_on: [2] }, {}, w, [1, 2])).toBe(w.depends_on);
+    expect(affinityScore({}, { depends_on: [1] }, w, [1, 2])).toBe(w.depends_on);
+    expect(affinityScore({ depends_on: [2] }, {}, w)).toBe(0);
+    expect(affinityScore({ depends_on: [9] }, {}, w, [1, 2])).toBe(0);
+  });
 });

@@ -38,8 +38,11 @@ export function measurePlan(touchPathsSection: string, taskCount: number): PlanM
   return { files: paths.length, domains: domains.size, tasks: taskCount };
 }
 
-/** Checkbox or numbered items of the plan's `## Task Breakdown`; each carries at least one acceptance criterion. */
-export const countTasks = (planText: string): number => (extractSection(planText, 'Task Breakdown').match(/^(?:- \[[ xX]\]|\d+\.)\s/gm) ?? []).length;
+/** Checkbox or numbered items of the plan's `## Task Breakdown`, or of `## Task Steps` (Quick Track) when that section is absent; each carries at least one acceptance criterion. */
+export const countTasks = (planText: string): number => {
+  const items = (section: string): number => (extractSection(planText, section).match(/^(?:- \[[ xX]\]|\d+\.)\s/gm) ?? []).length;
+  return extractSection(planText, 'Task Breakdown') ? items('Task Breakdown') : items('Task Steps');
+};
 
 /** [] unless `unit.step === 'implement'`. */
 export function checkUnitSize(unit: SizedUnit, sizing: PrSizing): OversizeRefusal[] {
