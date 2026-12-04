@@ -86,9 +86,21 @@ this plan is about to create belongs under Touch-Paths, never here — `critical
 ## [Standard + perf-sensitive Only] Performance Budget
 ...
 
-## [Group plans only] Member Criteria
+## [Group plans only] Issues
 ### #<member issue>
-- AC1: <criterion the reviewer must return a verdict for>
+- #<member issue>.1: <criterion the reviewer must return a verdict for> - test: `<file>[::<test name>]`
+
+## [Group plans only] Group Size
+- loc: <hand-written estimate>
+- files: <hand-written estimate>
+- domains: <hand-written estimate>
+
+A group plan (one PR closing several issues, `group_members` in `queue.json`) lists every member
+as one `### #N` block, numbers each criterion `#N.k`, and names the test proving it; the test cell
+must be a `.test.`/`.spec.`/`e2e/` path, so `tbd` fails. `scripts/group-check.ts` checks the plan
+(members present, criteria mapped, size inside `wave_scheduling.pr_sizing`); `issues` and
+`criteria` are counted from the blocks, never written. Plans written before this heading still
+carry `## Member Criteria` with `AC<k>:` bullets, which the readers accept.
 
 ## [Standard Only] Execution Strategy & Stop Conditions
 ...
@@ -120,7 +132,7 @@ instruction to run at implement time instead: read the live value via its parser
 | `ac_mapping` | PASS \| FAIL |
 | `critical_files_exist` | PASS \| FAIL |
 | `mitigation_concrete` | PASS \| FAIL |
-| `member_ac_mapping` | PASS \| FAIL (only with `## Member Criteria`) |
+| `member_ac_mapping` | PASS \| FAIL (only with `## Issues`) |
 | `ac_sweep_conflict` | PASS \| ADVISORY |
 | `ac_sweep_scope` | PASS \| ADVISORY |
 | `touch_paths_ssot_gap` | PASS \| ADVISORY |

@@ -1,0 +1,81 @@
+import { describe, expect, test } from 'bun:test';
+import * as fs from 'fs';
+import * as path from 'path';
+import { checkGroupPlan, parseGroupSize, parseIssuesSection } from './group-plan.ts';
+import { PR_SIZING_DEFAULTS } from './pr-sizing.ts';
+
+const fixture = (name: string): string => fs.readFileSync(path.join(import.meta.dir, 'fixtures', 'group-plans', name), 'utf-8');
+const check = (name: string, members: number[]) => checkGroupPlan({ planText: fixture(name), members, sizing: PR_SIZING_DEFAULTS });
+
+describe('parseIssuesSection', () => {
+  test('reads one block per member with the test target of each criterion', () => {
+    const blocks = parseIssuesSection(fixture('complete.md'));
+    expect(blocks.map((b) => b.member)).toEqual([12, 13]);
+    expect(blocks[0].criteria.map((c) => [c.index, c.test])).toEqual([
+      [1, 'scripts/lib/foo.test.ts::parses the section'],
+      [2, 'e2e/scenarios/gap'],
+    ]);
+    expect(blocks[1].criteria[0].test).toBe('scripts/bar.spec.ts');
+  });
+
+  test('a test cell that names no path is unmapped', () => {
+    const blocks = parseIssuesSection(fixture('unmapped-criterion.md'));
+    expect(blocks[0].criteria[1].test).toBeNull();
+  });
+});
+
+describe('parseGroupSize', () => {
+  test('reads the hand-written figures and ignores a non-numeric bullet', () => {
+    expect(parseGroupSize(fixture('complete.md'))).toEqual({ loc: 340, files: 7, domains: 2 });
+    expect(parseGroupSize('## Group Size\n- loc: lots\n- files: 3\n')).toEqual({ files: 3 });
+  });
+});
+
+describe('checkGroupPlan', () => {
+  test('a complete plan has no findings', () => {
+    expect(check('complete.md', [12, 13])).toEqual([]);
+  });
+
+  test('a member without a block is named', () => {
+    const findings = check('missing-member.md', [12, 13]);
+    expect(findings).toEqual([{ code: 'missing-member', message: 'issue #13 is a group member but has no ### #13 block' }]);
+  });
+
+  test('a block for a non-member is extra', () => {
+    expect(check('complete.md', [12]).map((f) => f.code)).toEqual(['extra-member']);
+  });
+
+  test('an unmapped criterion is named by its id', () => {
+    const findings = check('unmapped-criterion.md', [12, 13]);
+    expect(findings.map((f) => f.code)).toEqual(['unmapped-criterion']);
+    expect(findings[0].message).toContain('#12.2');
+  });
+
+  test('a criterion under the wrong member or out of sequence is a bad id', () => {
+    const plan = '## Issues\n### #12\n- #13.1: x - test: `a.test.ts`\n- #12.3: y - test: `a.test.ts`\n### #13\n- #13.1: z - test: `a.test.ts`\n## Group Size\n- loc: 1\n- files: 1\n- domains: 1\n';
+    const findings = checkGroupPlan({ planText: plan, members: [12, 13], sizing: PR_SIZING_DEFAULTS });
+    expect(findings.map((f) => f.code)).toEqual(['bad-criterion-id', 'bad-criterion-id']);
+    expect(findings[0].message).toContain('#13.1');
+  });
+
+  test('a block with no criterion lists none', () => {
+    const plan = '## Issues\n### #12\n### #13\n- #13.1: z - test: `a.test.ts`\n## Group Size\n- loc: 1\n- files: 1\n- domains: 1\n';
+    const findings = checkGroupPlan({ planText: plan, members: [12, 13], sizing: PR_SIZING_DEFAULTS });
+    expect(findings).toEqual([{ code: 'no-criteria', message: '#12 lists no criteria' }]);
+  });
+
+  test('an over-budget figure and a missing one name their keys', () => {
+    const findings = check('over-budget.md', [12, 13]);
+    expect(findings).toContainEqual({ code: 'over-budget', message: 'loc 9000 exceeds 600 (wave_scheduling.pr_sizing.max_loc)' });
+    expect(findings).toContainEqual({ code: 'size-missing', message: '## Group Size has no domains' });
+  });
+
+  test('issues and criteria are counted from the section against max_issues and max_criteria', () => {
+    const sizing = { ...PR_SIZING_DEFAULTS, max_issues: 1, max_criteria: 2 };
+    const findings = checkGroupPlan({ planText: fixture('complete.md'), members: [12, 13], sizing });
+    expect(findings.map((f) => f.message)).toEqual([
+      'issues 2 exceeds 1 (wave_scheduling.pr_sizing.max_issues)',
+      'criteria 3 exceeds 2 (wave_scheduling.pr_sizing.max_criteria)',
+    ]);
+  });
+});

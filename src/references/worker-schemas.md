@@ -64,7 +64,7 @@ When `status: blocked`, `failing_checks` lists failed items:
 - `schema_baseline` — API/schema changes specified for standard track (`V-API-01`)
 - `tdd_tasks` — TDD baseline and failing-test tasks present (`V-TEST-01/02`)
 - `ac_mapping` — acceptance criteria mapped to tasks; sibling mechanical checks `critical_files_exist` / `mitigation_concrete` — Critical Files Glob-miss and Execution Strategy vague-mitigation (Standard track only, mercure `x-plan` parity, issue #459); all three computed by `bun run --cwd <repo_root> scripts/plan-quality-gate.ts --plan-file <path> --repo-root <repo_root>` (issue #716; `--repo-root` required as of issue #891), copied verbatim into `failing_checks`
-- `member_ac_mapping` — only on a plan carrying `## Member Criteria` (group plans, `plan-template.md`): at least two members, each with at least one `AC<k>:` bullet; added to the same CLI output
+- `member_ac_mapping` — only on a plan carrying `## Issues` or the older `## Member Criteria` (group plans, `plan-template.md`): at least two members, each with at least one criterion (`#N.k:` or `AC<k>:`); added to the same CLI output. `scripts/group-check.ts` (members, criterion-to-test map, `## Group Size` budgets) is a separate CLI and never a `failing_checks` key
 - `ac_sweep_conflict` / `ac_sweep_scope` / `touch_paths_ssot_gap` — advisory-only plan-time heuristics (sweep/retain overlap, unscoped sweep AC, Touch-Paths SSOT gaps via `findTouchPathSsotGaps`) — `ADVISORY:` rows or Quick Track `## Touch-Paths Completeness Advisory`; never `failing_checks` (#575)
 - `plan_over_budget` — advisory-only: `plan-quality-gate.ts --budget` reports `plan_budget.over`, the `wave_scheduling.pr_sizing` budgets (`max_files`, `max_domains`, `max_criteria` as task count) the plan exceeds; an `ADVISORY:` row, never `failing_checks`
 - `clarification_limit` — at most 2 `[NEEDS CLARIFICATION]` markers
@@ -478,7 +478,7 @@ Orchestrator invokes after `reviewer` completes. Not a worker agent — determin
 | `lgtm` | boolean | yes |
 | `pareto_candidates` | `{ summary, priority, file }[]` | yes (may be empty) |
 | `unresolved_recheck` | `{ finding_id, verdict, reason }[]` | yes (may be empty) — issue #485: a `recheck[]` `verdict: fixed` entry whose `finding_id` could not be linked to any prior finding's ledger `id`; non-empty forces `lgtm: false` |
-| `criteria_gaps` | `{ issue, reason, criterion? }[]` | only on a batch PR (two or more members from `--pr-body-file` and `--group-members`) — `reason` is `no-verdicts` (member has no `criteria[]` row), `missing-criterion` (a criterion the plan's `## Member Criteria` lists has no row) or `unmet` (row `verdict: FAIL`); non-empty forces `lgtm: false`. A group member with no `Closes` line is a `V-GIT-01` BLOCK finding instead |
+| `criteria_gaps` | `{ issue, reason, criterion? }[]` | only on a batch PR (two or more members from `--pr-body-file` and `--group-members`) — `reason` is `no-verdicts` (member has no `criteria[]` row), `missing-criterion` (a criterion the plan's `## Issues` lists has no row) or `unmet` (row `verdict: FAIL`); non-empty forces `lgtm: false`. A group member with no `Closes` line is a `V-GIT-01` BLOCK finding instead |
 | `rechecked` | `{ ledger_id, vcode, file }[]` | only with `--review-iteration` — fresh findings dropped as repeats of an already-ledgered root cause |
 | `error` | string | when `status: error` |
 
@@ -492,7 +492,7 @@ CLI: `bun run scripts/review-aggregate.ts --reviewer-file <path> --issue-ref <N>
 
 `--base-ref` (ADR-134) enables the slop citation check. Without it, or when it does not resolve, every `V-UX-09`/`V-UX-10` `BLOCK` downgrades with an `[unverified slop citation: no-base-ref]` or `ref-unresolved` caveat.
 
-`--pr-body-file` names the PR description: its `Closes`/`Fixes`/`Resolves #N` lines (one keyword per issue) are the member set. `--group-members` adds the queue's `group_members`; `--plan-file` supplies the criterion ids from the plan's `## Member Criteria`. All three are omitted for a single-issue PR, which then behaves as before.
+`--pr-body-file` names the PR description: its `Closes`/`Fixes`/`Resolves #N` lines (one keyword per issue) are the member set. `--group-members` adds the queue's `group_members`; `--plan-file` supplies the criterion ids from the plan's `## Issues` (`#N.k` is `AC<k>`; the older `## Member Criteria` is still read). All three are omitted for a single-issue PR, which then behaves as before.
 
 `--verification-file` (issue #439, § `verification` above) points to the independent security
 verification spawn's own `verification[]` array, serialized as a plain JSON array — omitted

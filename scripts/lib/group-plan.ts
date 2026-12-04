@@ -1,0 +1,131 @@
+import { extractSection } from './member-criteria.ts';
+import type { PrSizing } from './pr-sizing.ts';
+
+// A group plan (one PR closing several issues) lists every member under `## Issues`, one `### #N`
+// block per member, each criterion numbered `#N.k` with the test that proves it, and the planner's
+// hand-written size under `## Group Size`. Pure: no I/O, no process access.
+
+export type GroupFindingCode =
+  | 'missing-member'
+  | 'extra-member'
+  | 'no-criteria'
+  | 'unmapped-criterion'
+  | 'bad-criterion-id'
+  | 'size-missing'
+  | 'over-budget';
+
+export type GroupFinding = { code: GroupFindingCode; message: string };
+
+export type GroupCriterion = { member: number; index: number; text: string; test: string | null };
+
+export type GroupBlock = { member: number; criteria: GroupCriterion[] };
+
+const MEMBER_HEADING = /^###\s+#(\d+)\s*$/;
+const CRITERION_LINE = /^\s*[-*]\s+#(\d+)\.(\d+):\s*(.*)$/;
+const TEST_CELL = /\s-\s+test:\s*(.*)$/;
+const TEST_PATH = /\.(test|spec)\.|(^|\/)e2e\//;
+
+// The test cell must name a path in backticks (`<file>[::<test name>]`), so `test: tbd` fails.
+const testOf = (rest: string): string | null => {
+  const cell = TEST_CELL.exec(rest);
+  if (!cell) return null;
+  const quoted = /`([^`]+)`/.exec(cell[1]);
+  const target = quoted?.[1].split('::')[0].trim() ?? '';
+  return TEST_PATH.test(target) ? quoted![1].trim() : null;
+};
+
+export function parseIssuesSection(planText: string): GroupBlock[] {
+  const section = extractSection(planText, 'Issues');
+  const blocks: GroupBlock[] = [];
+  let current: GroupBlock | null = null;
+  for (const line of section.split('\n').slice(1)) {
+    const heading = MEMBER_HEADING.exec(line);
+    if (heading) {
+      current = { member: Number(heading[1]), criteria: [] };
+      blocks.push(current);
+      continue;
+    }
+    const criterion = CRITERION_LINE.exec(line);
+    if (criterion && current) {
+      const rest = criterion[3];
+      current.criteria.push({
+        member: Number(criterion[1]),
+        index: Number(criterion[2]),
+        text: rest.replace(TEST_CELL, '').trim(),
+        test: testOf(rest),
+      });
+    }
+  }
+  return blocks;
+}
+
+export type GroupSizeKey = 'loc' | 'files' | 'domains';
+
+const SIZE_KEYS: GroupSizeKey[] = ['loc', 'files', 'domains'];
+
+// Hand-written figures only; `issues` and `criteria` are counted from `## Issues`.
+export function parseGroupSize(planText: string): Partial<Record<GroupSizeKey, number>> {
+  const sizes: Partial<Record<GroupSizeKey, number>> = {};
+  for (const line of extractSection(planText, 'Group Size').split('\n').slice(1)) {
+    const bullet = /^\s*[-*]\s+(loc|files|domains):\s*(\d+)\s*$/.exec(line);
+    if (bullet) sizes[bullet[1] as GroupSizeKey] = Number(bullet[2]);
+  }
+  return sizes;
+}
+
+const BUDGET_KEYS = {
+  loc: 'max_loc',
+  files: 'max_files',
+  domains: 'max_domains',
+  issues: 'max_issues',
+  criteria: 'max_criteria',
+} as const;
+
+const tag = (n: number): string => `#${n}`;
+
+export function checkGroupPlan(input: { planText: string; members: number[]; sizing: PrSizing }): GroupFinding[] {
+  const findings: GroupFinding[] = [];
+  const add = (code: GroupFindingCode, message: string) => findings.push({ code, message });
+  const members = [...new Set(input.members)];
+  const blocks = parseIssuesSection(input.planText);
+
+  for (const member of members) {
+    if (!blocks.some((b) => b.member === member)) {
+      add('missing-member', `issue ${tag(member)} is a group member but has no ### ${tag(member)} block`);
+    }
+  }
+  for (const block of blocks) {
+    if (!members.includes(block.member)) {
+      add('extra-member', `### ${tag(block.member)} is not a member of this group`);
+    }
+    if (block.criteria.length === 0) add('no-criteria', `${tag(block.member)} lists no criteria`);
+    block.criteria.forEach((c, position) => {
+      const id = `#${c.member}.${c.index}`;
+      if (c.member !== block.member || c.index !== position + 1) {
+        add('bad-criterion-id', `${id} under ### ${tag(block.member)} must be #${block.member}.${position + 1}`);
+      }
+      if (c.test === null) add('unmapped-criterion', `${id} has no test (expected: test: \`<file>[::<test name>]\`)`);
+    });
+  }
+
+  const written = parseGroupSize(input.planText);
+  const figures: Record<keyof typeof BUDGET_KEYS, number | undefined> = {
+    loc: written.loc,
+    files: written.files,
+    domains: written.domains,
+    issues: blocks.length,
+    criteria: blocks.reduce((sum, b) => sum + b.criteria.length, 0),
+  };
+  for (const key of SIZE_KEYS) {
+    if (written[key] === undefined) add('size-missing', `## Group Size has no ${key}`);
+  }
+  for (const key of Object.keys(BUDGET_KEYS) as (keyof typeof BUDGET_KEYS)[]) {
+    const value = figures[key];
+    const budgetKey = BUDGET_KEYS[key];
+    const budget = input.sizing[budgetKey];
+    if (value !== undefined && value > budget) {
+      add('over-budget', `${key} ${value} exceeds ${budget} (wave_scheduling.pr_sizing.${budgetKey})`);
+    }
+  }
+  return findings;
+}

@@ -17,24 +17,38 @@ beforeEach(() => {
 case "$*" in
   *"/issues/"*) printf '%s\\n' "$FAKE_LABELS" ;;
   *"/files"*) echo a.txt ;;
-  *"/pulls/"*) echo '{"body":"Closes #7","base":{"ref":"main"}}' ;;
+  *"/commits"*) printf '%s\\n' "$FAKE_COMMITS" ;;
+  *"/pulls/"*) jq -n --arg b "$FAKE_BODY" '{body: $b, base: {ref: "main"}}' ;;
   *default_branch*) echo main ;;
 esac
 `,
     { mode: 0o755 },
   );
-  fs.writeFileSync(path.join(bin, 'bun'), '#!/usr/bin/env bash\nexit 0\n', { mode: 0o755 });
+  // Fake bun stubs stack-check; the exact-Closes helper runs for real.
+  fs.writeFileSync(
+    path.join(bin, 'bun'),
+    `#!/usr/bin/env bash
+case "$*" in
+  *group-closes*) exec "${process.execPath}" "$@" ;;
+esac
+exit 0
+`,
+    { mode: 0o755 },
+  );
 });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 const lint = (labels: string[], env: Record<string, string> = {}) => {
   const r = Bun.spawnSync(['bash', SCRIPT], {
+    cwd: path.resolve(import.meta.dir, '..'),
     env: {
       PATH: `${path.join(dir, 'bin')}:${process.env.PATH}`,
       REPO: 'o/r',
       PR_NUMBER: '1',
       READY_LABEL: 'ready',
       FAKE_LABELS: labels.join('\n'),
+      FAKE_BODY: 'Closes #7',
+      FAKE_COMMITS: '',
       ...env,
     },
   });
@@ -68,5 +82,30 @@ describe('pr-lint ready label (V-GIT-01)', () => {
 
   test('the prefix matches only at the start of a label', () => {
     expect(lint(['not-in-progress:x'], { READY_CLAIM_PREFIX: 'in-progress:' }).code).toBe(1);
+  });
+});
+
+describe('pr-lint exact Closes set (V-GIT-01)', () => {
+  const group = (body: string, commits: string[]) =>
+    lint(['ready'], { FAKE_BODY: body, FAKE_COMMITS: commits.join('\n') });
+
+  test('a body Closes set equal to the commit-named set passes', () => {
+    const r = group('Closes #1\nCloses #2', ['feat: a\n\nCloses #1', 'feat: b\n\nPart of #2']);
+    expect(r.code).toBe(0);
+  });
+
+  test('an extra Closes and a missing Closes fail and name both issues', () => {
+    const r = group('Closes #1\nCloses #2', ['feat: a\n\nCloses #1', 'feat: c\n\nCloses #3']);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('missing {#3}');
+    expect(r.out).toContain('extra {#2}');
+  });
+
+  test('no commit naming an issue skips the check', () => {
+    expect(group('Closes #1\nCloses #2', ['feat: a', 'feat: b']).code).toBe(0);
+  });
+
+  test('a single-issue PR whose commit names its issue is unchanged', () => {
+    expect(group('Closes #7', ['fix: x\n\nCloses #7']).code).toBe(0);
   });
 });
