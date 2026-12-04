@@ -43,6 +43,10 @@ describe('merge-gate documents batched verification', () => {
     expect(body).toContain('head SHA');
   });
 
+  test('states the pinned base and the drop-out rule', () => {
+    for (const needle of ['Pinned base', 'Drop-out', '--batch-base', '--base-now', '--dropped']) expect(body).toContain(needle);
+  });
+
   test('phase-loop points steps 1-2 at it', () => {
     expect(ref('phase-loop.md')).toContain('merge-gate.md` § 9');
   });
