@@ -95,3 +95,11 @@ Per-task ACs above are the contract. Done when the issue's AC holds: two issues 
 | `ac_sweep_scope` | PASS |
 | `touch_paths_ssot_gap` | PASS |
 | `ac_facts_literal_bump` | PASS |
+
+## Scope Amendments
+
+Files the diff touches beyond the Touch-Paths above, each needed by the change itself:
+
+- `src/references/epic-orchestration.md` and its generated copies: the milestone-as-unit section (`milestone_plan_id`) the grouping engine reads.
+- `scripts/lib/unit-size.ts` and `scripts/lib/unit-size.test.ts`: the R6 size measures and the shared `domainsOf(paths)` helper that `measurePlan` and `wave-group.ts` both use.
+- `scripts/doctor.test.ts`: the effective-mode message changed once the engine became active.
