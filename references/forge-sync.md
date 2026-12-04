@@ -19,7 +19,7 @@ confirm before syncing.
 | Session resume / handoff | Full sync |
 | Any agent using `queue.json` for scheduling | Sync first if `refreshed_at` older than current turn |
 
-When `.blackhole/config.json` has `auto_sync: false`, skip forge calls (offline only).
+The sync always runs: no config key keeps the queue offline.
 
 **User-visible output:** only report material changes — e.g. `Synced: +2 new
 issues (#333, #334)`, closed issues merged, or drift fixed. No prompt.
@@ -58,7 +58,7 @@ writes `queue.json` through the state write guard (`blackhole-state.md` § Write
 
 It never removes an entry. On a fresh checkout holding only `config.json` it also writes an empty
 `findings-ledger.json`, so `bun run scripts/campaign-status.ts` can publish the page right after. A failed forge read
-writes nothing (exit 1); `auto_sync: false` reads and writes nothing; `--dry-run` prints the queue.
+writes nothing (exit 1); `--dry-run` prints the queue.
 The orchestrator stays the single writer: run it in the orchestrator's turn or when none runs; the
 queue is re-read just before the write and the sync re-applied to that copy. Write-back (§ 6.5),
 merge-hold drift (§ 5.5) and PR dependencies (§ 6.8) stay with the orchestrator.
@@ -163,7 +163,7 @@ For each issue in `queue.json`:
 
 When the orchestrator **mutated** `depends_on` this turn (handle inference, split, epic
 child deps), run **§6.5 write-back before step 6** so the queue remains authoritative until
-the issue body is synced. Skip write-back when `auto_sync: false` (offline — queue-only).
+the issue body is synced.
 
 **Preserve** `in-flight` entries — do not demote to `ready` while worker active
 unless forge shows issue closed.
@@ -216,7 +216,6 @@ matching GitHub issue body so the next forge sync does not drop inferred deps.
 - After issue split sets child `depends_on`
 - After epic orchestration assigns child deps
 
-Skip when `.blackhole/config.json` has `auto_sync: false` (offline — queue-only).
 
 **Idempotent merge rules:**
 
@@ -329,7 +328,7 @@ bun run scripts/pr-deps-sync.ts --campaign-dir .blackhole --apply --out .blackho
 ```
 
 `--apply` writes the forge and the updated queue to `--out`; install it through the
-state-write-guard (`blackhole-state.md` § Write protocol). Skip on `auto_sync: false`.
+state-write-guard (`blackhole-state.md` § Write protocol).
 
 **Stack first (owner rule).** Stacking is the main way to express a PR dependency: when PR B
 depends on exactly one open PR A in the same repo, the forge edge is B's base branch = A's head
@@ -453,7 +452,7 @@ or a scored one that is stale for a reason named in step 1.
    (body capped at 4000 characters), plus, with a `rescore: {gain, effort, priority, reason}` key,
    those whose stored score is stale. Stale (`reason`): `unrecorded` (the score has no `scored_at`,
    as when set by hand), `edited` (the issue was updated after `scored_at`), or `aged` (`scored_at`
-   is older than `pareto_max_age_days`, default 7; `--max-age-days` overrides it), `dependency` (a
+   is older than 7 days; `--max-age-days` overrides it), `dependency` (a
    `depends_on` issue changed queue status, or the edge set changed, since the score) or `linked-pr`
    (the entry's `pr` appeared, changed or cleared, as when a PR merged or was closed). The last two
    compare the queue now with the `basis` (`{deps: {<n>: <status>}, pr}`) that `apply` stores beside
@@ -500,9 +499,8 @@ after `forge-sync.ts` and before the Pareto re-score (`pareto-score.ts`). Comman
    `close --proposals-file`. The gate requires live open state, two independent failed refutations,
    and typed evidence (merged PR + `file:line` per acceptance item, or open `duplicate_of`), and
    always rejects `in-flight`, peer-claimed, `tracking`/`epic` or open `- [ ] #N` children, and
-   `Dependency Dashboard`. `backlog_hygiene.close_mode`: `auto` (default, comment + `<!-- blackhole:backlog-close -->`
-   then `ForgeAdapter.issueClose`), `propose` (`<!-- blackhole:backlog-close-proposed -->` + `hygiene:close-proposed`,
-   skipped when already labelled), or `off`.
+   `Dependency Dashboard`. Admitted candidates are closed by the campaign itself: comment + `<!-- blackhole:backlog-close -->`
+   then `ForgeAdapter.issueClose`.
 3. **Category labels**: add one `kind/*` (conventional title prefix) and one `app:*` (`issue_labels.apps`:
    path globs on title+body tokens, whole-word case-insensitive match on title, first match wins;
    never replace existing `kind/*`/`app:*`; absent map skips the app pass; never guess).
@@ -555,7 +553,7 @@ Sites that stamp this marker today:
 | `phase-plan.md` § Reformulation posting | `<!-- blackhole:reformulation -->` |
 | `epic-orchestration.md` § 6 Parent closure | `<!-- blackhole:epic-complete -->` |
 | `forge-sync.md` § Backlog hygiene (stale claim release) | `<!-- blackhole:backlog-release -->` |
-| `forge-sync.md` § Backlog hygiene (close / close-proposed) | `<!-- blackhole:backlog-close -->`, `<!-- blackhole:backlog-close-proposed -->` |
+| `forge-sync.md` § Backlog hygiene (close) | `<!-- blackhole:backlog-close -->` |
 | `scripts/phase-label.ts` (wave state comment) | `<!-- blackhole:state wave=<N> run=<run-id> phase=<name> lane=<lane> at=<ISO8601> -->` |
 
 Any new campaign comment-posting site MUST stamp a `<!-- blackhole:<purpose> -->` marker at

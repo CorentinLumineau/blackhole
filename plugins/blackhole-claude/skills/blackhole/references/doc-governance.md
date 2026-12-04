@@ -1,8 +1,7 @@
 # Doc Governance
 
-Gated by `docs_governance.write_governance`: inert when `docs_governance.enabled` does
-not resolve to `true` (per `config-template.md` § `docs_governance` resolution — this whole
-file is inert) or `docs_governance.write_governance === false`. Every obligation below is
+Gated by `docs_governance.enabled`: inert when it does not resolve to `true` (per
+`config-template.md` § `docs_governance` resolution — this whole file is inert). Every obligation below is
 advisory (`V-DOC-GOV-01..04`) — see `blackhole-vcodes.md` for enforcement weight.
 
 ## Search-Before-Write
@@ -177,7 +176,7 @@ Blocking needs either a frozen grandfather allowlist — the `V-CONTENTGATE-03` 
 
 Scope split (ADR-021 D6): this section is the **Scope-1** enforcer — blackhole's own
 `documentation/` tree, checked unconditionally by `bun run verify`
-(`scripts/checks/doc-health.check.ts`) and **not** gated by `docs_governance.write_governance`
+(`scripts/checks/doc-health.check.ts`) and **not** gated by `docs_governance.enabled`
 (the everything-else in this file governs Scope 2 — writes the campaign makes into a *consumer*
 repo's `documentation/` tree, which is gated). **Scope-2** enforcement — the reviewer judgment
 audit for consumer-repo trees (supersession-chain coherence, `V-DOC-GOV-01..04`) — is the sibling
@@ -311,7 +310,7 @@ a byproduct of that same carry pass). Every doc under `documentation/` needs a c
 (`V-DOCHEALTH-02`, blocking), every row needs to resolve to a file that still exists
 (`V-DOCHEALTH-01`, blocking), and every row present on both sides must match its doc's own
 frontmatter content (`V-DOCHEALTH-04`, blocking) — all three enforced unconditionally by
-`scripts/checks/doc-health.check.ts` regardless of `docs_governance.write_governance`, per the
+`scripts/checks/doc-health.check.ts` regardless of `docs_governance.enabled`, per the
 Scope-1/Scope-2 split above.
 
 The carry-step's INDEX-upsert wiring for artifacts staged outside the ADR/design route (e.g.

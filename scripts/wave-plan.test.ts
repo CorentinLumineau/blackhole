@@ -226,7 +226,8 @@ describe('wave-plan check R6', () => {
 
   test('an invalid pr_sizing block exits 2', () => {
     const dir = dirWithPlan(3, { repo: 'o/a', parallel_max: 4, wave_scheduling: { pr_sizing: { max_files: 'many' } } });
-    expect(run('check', '--campaign-dir', dir, ...GATES, ...implementProposal(dir)).code).toBe(2);
+    // `plan` reads the same block, so the proposal comes from a valid campaign and only `check` meets the bad one.
+    expect(run('check', '--campaign-dir', dir, ...GATES, ...implementProposal(dirWithPlan(3))).code).toBe(2);
   });
 });
 

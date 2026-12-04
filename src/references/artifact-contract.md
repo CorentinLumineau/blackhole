@@ -1,7 +1,7 @@
 # Durable Artifact Contract (ADR-010 D5)
 
 Per-route durable artifacts in the consumer repo, gated by
-`docs_governance.write_governance` (absent or `false` ⇒ this entire contract is inert —
+`docs_governance.enabled` (absent or `false` ⇒ this entire contract is inert —
 no route writes a `documentation/` artifact, no reviewer audits one; see
 [doc-governance.md](doc-governance.md) for the kill switch), honoring search-before-write and
 repo-convention precedence.
@@ -73,7 +73,7 @@ write, and no post-merge mutation. Once the PR merges, the artifact is final.
 The gitignored `.blackhole/plans/` copy (see [blackhole-state.md](blackhole-state.md)) is
 the **working copy only** during Handle/Plan turns — including `issue-N-investigation.md` and
 `issue-N-analysis.md` notes. It is never the record of truth and does not survive campaign state
-rotation. When `docs_governance.write_governance` resolves `true`, `investigator` must also
+rotation. When `docs_governance.enabled` resolves `true`, `investigator` must also
 stage the durable artifact under `.blackhole/staged/<issue>/` (issue #690); `implementer` carries
 it into `documentation/investigations/` or `documentation/audits/` in the same PR as plans.
 The `documentation/` copy committed in the PR is the durable record; only that copy is subject

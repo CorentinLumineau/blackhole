@@ -38,7 +38,7 @@ describe('validate-worker-json dispatch re-verification (S2)', () => {
       path.join(dir, 'config.json'),
       JSON.stringify({
         repo: 'acme/widgets',
-        docs_governance: { enabled: true, write_governance: true },
+        docs_governance: { enabled: true },
       }),
     );
 

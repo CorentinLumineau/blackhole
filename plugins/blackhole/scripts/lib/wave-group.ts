@@ -1,6 +1,6 @@
 import type { QueueIssue } from './campaign-status/types.ts';
 import { affinityScore, type PrSizing } from './pr-sizing.ts';
-import { unitLoc } from './unit-size.ts';
+import { domainsOf, unitLoc } from './unit-size.ts';
 
 // Pure grouping of related issues into one LLM-sized unit (`wave_scheduling.pr_sizing`). Candidates are
 // taken in ascending issue order and joined greedily (single link): a candidate joins the group it is
@@ -13,7 +13,7 @@ export type ProposedGroup = { lead: number; members: number[]; score: number };
 type Issues = Record<string, QueueIssue>;
 
 const domains = (issues: Issues, members: number[]): number =>
-  new Set(members.flatMap((n) => (issues[String(n)]?.touch_paths ?? []).map((p) => p.replace(/^\//, '').split('/')[0]).filter((d) => d !== 'documentation'))).size;
+  domainsOf(members.flatMap((n) => issues[String(n)]?.touch_paths ?? [])).size;
 
 const criteria = (issues: Issues, members: number[]): number => members.reduce((n, m) => n + (issues[String(m)]?.ac_count ?? 0), 0);
 

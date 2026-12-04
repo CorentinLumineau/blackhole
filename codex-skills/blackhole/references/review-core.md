@@ -111,7 +111,7 @@ Rules 1, 3, 4, 5 and 6 are enforced by `aggregateReview` in `scripts/review-aggr
    current-checklist-only review (`queue-dag.md` "void route" convention).
 2. **Confidence gate**: mirrors `orchestrator-delegation.md` § Route-derived dispatch's exact
    precedence — before consulting the flag, compare `route.confidence.security` against
-   `.blackhole/config.json` `router_confidence_thresholds.security` (default 70); below
+   the fixed route-confidence threshold (70); below
    threshold, treat as `true` (cautious default, matches `orchestrator-delegation.md`'s own stated
    note verbatim).
 3. **Mechanism**: single `reviewer` spawn — when the gate resolves `true`, the Reviewer

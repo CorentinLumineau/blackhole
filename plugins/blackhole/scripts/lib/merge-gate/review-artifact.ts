@@ -5,13 +5,13 @@ import { renderReviewMarkdown, type LedgerFile } from '../promote-review-artifac
 
 export type DocsGovernanceConfig = {
   enabled?: boolean;
-  write_governance?: boolean;
 };
 
 // `config-template.md` § `docs_governance.enabled` is the SSOT: `enabled` must be the literal
-// `true`; `write_governance` defaults to `true` once the block is present.
+// `true`. Every docs-governance feature (write governance, companion files, docs-impact routing)
+// is then on: none has a switch of its own.
 export function writeGovernanceActive(config: DocsGovernanceConfig | undefined): boolean {
-  return config?.enabled === true && config?.write_governance !== false;
+  return config?.enabled === true;
 }
 
 /** merge-gate.md §5 — review artifact must be on the PR before merge. */

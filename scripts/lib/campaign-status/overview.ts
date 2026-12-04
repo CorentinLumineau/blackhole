@@ -2,6 +2,7 @@ import { checkpointSection, hasCheckpointSection } from './dashboard.ts';
 import { writeGovernanceActive } from '../merge-gate/review-artifact.ts';
 import { formatScopeLabel } from './scope-label.ts';
 import { parallelMaxOf } from './budget.ts';
+import { WORKER_EFFORT_POLICY, WORKER_MODEL_POLICY } from '../config-defaults.ts';
 import type { BlockedClass, BoardItem, ConfigSummaryInput, StageCounts, StatusReport, Tone } from './types.ts';
 
 // The header of the status page: the headline, what blocks the run, the quick links and the config
@@ -84,11 +85,8 @@ export function buildLinks(repoUrl: string | null, forge: string, configured: Co
 const scopeFilter = (c: ConfigSummaryInput): string => formatScopeLabel({ milestone: c.scope_milestone, labels: c.scope_labels });
 
 // Absent block or `enabled` not true ⇒ off (config-template.md's `docs_governance.enabled` row);
-// staging carry follows `write_governance`, default on.
-const docsGovernance = (c: ConfigSummaryInput): string => {
-  if (c.docs_governance?.enabled !== true) return 'off';
-  return `on · staging carry ${writeGovernanceActive(c.docs_governance) ? 'on' : 'off'}`;
-};
+// when on, the staging carry is on with it.
+const docsGovernance = (c: ConfigSummaryInput): string => (writeGovernanceActive(c.docs_governance) ? 'on · staging carry on' : 'off');
 
 /** The rules the run works under, read from `config.json`; defaults are the ones `config-template.md` documents. */
 export function buildConfigRows(c: ConfigSummaryInput, pluginVersion: string | null): StatusReport['config_rows'] {
@@ -106,7 +104,7 @@ export function buildConfigRows(c: ConfigSummaryInput, pluginVersion: string | n
     { key: 'Issue filter', value: scopeFilter(c) },
     { key: 'Kaizen', value: c.kaizen?.enabled ? 'on' : 'off' },
     { key: 'Docs governance', value: docsGovernance(c) },
-    { key: 'Workers', value: `model ${c.worker_model_policy ?? 'cost-optimized'} · effort ${c.worker_effort_policy ?? 'cost-optimized'}` },
+    { key: 'Workers', value: `model ${WORKER_MODEL_POLICY} · effort ${WORKER_EFFORT_POLICY}` },
     { key: 'Plugin', value: pluginVersion ? `blackhole ${pluginVersion}` : 'version unknown' },
   ];
 }

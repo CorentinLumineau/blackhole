@@ -94,8 +94,8 @@ A JSON home for a **clean/negative investigation leg** (checked something, found
 ### Rulings ledger (read-input)
 
 `reviewer.md` § Owner-Ruling Violation Audit "Owner-Ruling Violation Audit" reads `documentation/reference/
-product-principles.md` (the owner-rulings ledger) when present, gated by
-`docs_governance.companion_files`. A diff contradicting an `active`-status ruling's
+product-principles.md` (the owner-rulings ledger) when present, whenever
+`docs_governance.enabled` resolves `true`. A diff contradicting an `active`-status ruling's
 `Interpretation` field surfaces as a normal `findings[]` entry with `vcode: "V-RULE-01"`,
 `severity: "BLOCK"` — no dedicated JSON field beyond the shared Finding shape below.
 

@@ -209,6 +209,23 @@ describe('scripts/backlog-hygiene.ts', () => {
     expect(detected.labels).toEqual([{ number: 1, add: ['kind/feature'], unresolved: ['app'] }]);
   });
 
+  test.each([
+    ['a disabled block', { enabled: false, close_mode: 'off' }],
+    ['a wrong-typed block', []],
+  ])('a legacy backlog_hygiene key (%s) in config.json is ignored: detect still finds candidates and hygiene still runs', async (_name, legacy) => {
+    fs.writeFileSync(
+      path.join(dir, 'config.json'),
+      JSON.stringify({ repo: 'owner/repo', forge: 'github', backlog_hygiene: legacy, issue_labels: { apps: { 'app:web': ['apps/web/**'] } } }),
+    );
+    const issues = [makeIssue(1, { title: 'feat: item', labels: [{ name: 'in-progress:claude' }] })];
+    const prs = [makePr(90, { state: 'MERGED', body: 'Refs #1', mergedAt: STALE })];
+    const detected = await runDetect(dir, { adapter: makeFakeForge({ issues, prs }).adapter, now: NOW, peers: soloPeers });
+    expect(detected.candidates.map((c) => c.number)).toEqual([1]);
+    const ran = await runHygiene(dir, { adapter: makeFakeForge({ issues, prs }).adapter, now: NOW, peers: soloPeers });
+    expect(ran.actions.join('\n')).not.toContain('skipped');
+    expect(ran.reportLine).toContain('released 1');
+  });
+
   test('close posts evidence comment with <!-- blackhole:backlog-close --> then calls issueClose; rejects invalid proposals', async () => {
     const proposalsFile = path.join(dir, 'proposals.json');
     fs.writeFileSync(

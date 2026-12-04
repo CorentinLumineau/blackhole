@@ -18,7 +18,6 @@ import {
   isBlackholeCheckout,
   checkoutSkipNote,
   runDoctorChecks,
-  shouldRunGhAuth,
   validateConfigJson,
   type DoctorCheck,
 } from './doctor';
@@ -103,20 +102,6 @@ describe('checkCursorAgents', () => {
     const check = checkCursorAgents(root);
     expect(check.ok).toBe(false);
     expect(check.detail).toMatch(/build/);
-  });
-});
-
-describe('shouldRunGhAuth', () => {
-  test('true when auto_sync is true', () => {
-    expect(shouldRunGhAuth({ auto_sync: true })).toBe(true);
-  });
-
-  test('false when auto_sync is false', () => {
-    expect(shouldRunGhAuth({ auto_sync: false })).toBe(false);
-  });
-
-  test('true when auto_sync absent (default)', () => {
-    expect(shouldRunGhAuth({})).toBe(true);
   });
 });
 
@@ -348,7 +333,9 @@ describe('checkPrSizing (D-PRSIZING-01)', () => {
     expect(check.ok).toBe(true);
     expect(check.detail).toContain('declared=milestone');
     expect(check.detail).toContain('effective=issue');
-    expect(check.detail).toContain('grouping engine not active');
+    expect(check.detail).toContain('consumer_gate_ready is not true');
+    expect(check.detail).toContain('ac_tag_pattern is not set');
+    expect(check.detail).not.toContain('grouping engine not active');
   });
 
   test('an invalid block fails with the key path and never blocks', () => {

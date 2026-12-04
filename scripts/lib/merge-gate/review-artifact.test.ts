@@ -137,7 +137,7 @@ describe('mergeReadinessForReviewPromotion', () => {
     const result = mergeReadinessForReviewPromotion({
       ...baseOpts,
       prDiffPaths: [],
-      config: { enabled: false, write_governance: true },
+      config: { enabled: false },
       repoRoot,
     });
     expect(result.ok).toBe(true);
@@ -151,7 +151,7 @@ describe('mergeReadinessForReviewPromotion', () => {
     const result = mergeReadinessForReviewPromotion({
       ...baseOpts,
       prDiffPaths: [targetPath],
-      config: { enabled: true, write_governance: true },
+      config: { enabled: true },
       repoRoot,
     });
     expect(result.ok).toBe(true);
@@ -162,7 +162,7 @@ describe('mergeReadinessForReviewPromotion', () => {
     const result = mergeReadinessForReviewPromotion({
       ...baseOpts,
       prDiffPaths: [],
-      config: { enabled: true, write_governance: true },
+      config: { enabled: true },
       repoRoot,
     });
     expect(result.ok).toBe(false);
@@ -173,7 +173,7 @@ describe('mergeReadinessForReviewPromotion', () => {
     const result = mergeReadinessForReviewPromotion({
       ...baseOpts,
       prDiffPaths: [],
-      config: { enabled: true, write_governance: true },
+      config: { enabled: true },
       repoRoot,
     });
     expect(result.reasons).toHaveLength(1);
@@ -184,7 +184,7 @@ describe('mergeReadinessForReviewPromotion', () => {
     const result = mergeReadinessForReviewPromotion({
       ...baseOpts,
       prDiffPaths: [targetPath],
-      config: { enabled: true, write_governance: true },
+      config: { enabled: true },
       repoRoot,
     });
     expect(result.ok).toBe(false);

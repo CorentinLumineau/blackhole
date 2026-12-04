@@ -75,14 +75,10 @@ mandate in this issue is somehow bypassed.
 Referenced from § Route-derived dispatch step 2.5 above (identical shape to the `docs_impact`
 config-gate precedent in that same section) — separately budgeted per `V-CONTENTGATE-01`.
 
-When `autonomy.brainstorm_routing` is true (`config-template.md`),
-compare `route.confidence.brainstorm` against `.blackhole/config.json`
-`router_confidence_thresholds.brainstorm` (default 70); below threshold, resolve to
-`needs_brainstorm`'s cautious default (`true`) instead of the computed value. If the resolved
-value is `true`: spawn `planner` with an explicit `track: brainstorm` directive; dispatch stops
-here — `plan_mode`/`needs_design` are not evaluated for this issue (`queue-dag.md`'s voiding
-rule). If `false`, or the config gate is off, continue to step 3 of § Route-derived dispatch
-unchanged (zero-regression).
+Autonomous brainstorm dispatch is always off (terminal-closure pin, `config-template.md` §
+Retired config keys): a route never spawns `planner` with `track: brainstorm` by itself, so
+`needs_brainstorm` is not evaluated here and dispatch continues to step 3 of § Route-derived
+dispatch unchanged (zero-regression).
 
 
 
