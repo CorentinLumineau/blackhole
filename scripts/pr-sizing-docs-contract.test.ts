@@ -31,6 +31,23 @@ describe('config-template registers every pr_sizing key the reader defaults', ()
   });
 });
 
+describe('merge-gate documents batched verification', () => {
+  const body = section(ref('merge-gate.md'), '## 9. Batched verification');
+
+  test('names both opt-in keys and the script', () => {
+    for (const needle of ['batch_verify', 'batch_gate_allows', 'merge-batch.ts']) expect(body).toContain(needle);
+  });
+
+  test('states the stale-verdict guard', () => {
+    expect(body).toContain('Stale-verdict guard');
+    expect(body).toContain('head SHA');
+  });
+
+  test('phase-loop points steps 1-2 at it', () => {
+    expect(ref('phase-loop.md')).toContain('merge-gate.md` § 9');
+  });
+});
+
 describe('queue-dag registers the grouping queue fields', () => {
   const queueDag = ref('queue-dag.md');
   const fields = section(queueDag, '**Per-issue fields**');

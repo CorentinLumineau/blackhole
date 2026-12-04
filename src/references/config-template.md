@@ -21,7 +21,7 @@ Committed template: `.blackhole/config.json`
   "autonomy": { "confidence_threshold": 80, "design_dominance_delta": 30, "design_autonomy": true, "never_bypass": ["destructive", "credentials", "epic-go-no-go"] },
   "wave_scheduling": {
     "pr_sizing": {
-      "mode": "milestone", "consumer_gate_ready": false,
+      "mode": "milestone", "consumer_gate_ready": false, "batch_verify": false, "batch_gate_allows": false,
       "max_loc": 600, "max_files": 12, "max_issues": 5, "max_criteria": 12, "max_domains": 3,
       "join_threshold": 40, "mean_threshold": 25,
       "weights": { "milestone_plan": 60, "root_cause": 50, "epic": 40, "touch_paths": 30, "forge_milestone": 25, "depends_on": 20, "area_label": 10, "task_type": 5 },
@@ -91,6 +91,8 @@ Committed template: `.blackhole/config.json`
 | `wave_scheduling.pr_sizing` | no | Nested object configuring how issues group into pull requests (`readPrSizing`, `scripts/lib/pr-sizing.ts`). **Resolution**: absent block ⇒ declared mode `issue` (one issue, one PR). A wrong type or an unknown key under `pr_sizing`, `weights` or `size_loc` is refused with the full key path (`bun run scripts/doctor.ts`, `D-PRSIZING-01`) |
 | `wave_scheduling.pr_sizing.mode` | no | `issue` \| `milestone`. **Resolution**: block absent ⇒ declared `issue`; block present with `mode` omitted ⇒ declared `milestone`. The **effective** mode is `milestone` only when all hold: the declared mode is `milestone`, `consumer_gate_ready` is `true`, and `ac_tag_pattern` is a string that compiles as a `RegExp`; otherwise the effective mode is `issue` and `bun run scripts/doctor.ts` names each unmet condition. Setting `issue` is the rollback |
 | `wave_scheduling.pr_sizing.consumer_gate_ready` | no | The consumer attests its CI runs an affected-test lane for a multi-issue PR (default `false`); a plugin cannot inspect the consumer's CI, so this is declared, not detected |
+| `wave_scheduling.pr_sizing.batch_verify` | no | Owner opt-in to batched verification at the merge gate (default `false`): with `batch_gate_allows` also `true` and two or more PRs merge-ready together, the consumer verification runs once on a throwaway integration of the batch (`merge-gate.md` § 9). Independent of `mode` |
+| `wave_scheduling.pr_sizing.batch_gate_allows` | no | The consumer attests its gate tolerates a combined run of several PRs (default `false`); declared, not detected, like `consumer_gate_ready`. Batching needs both keys `true`; either absent or `false` leaves per-PR verification unchanged |
 | `wave_scheduling.pr_sizing.max_loc` | no | Positive integer; most changed lines one grouped PR may plan for (default `600`); `wave-plan.ts check` R6 refuses a multi-member unit whose size labels sum past it at the implement step, never a single-issue unit, whose labels are an estimate |
 | `wave_scheduling.pr_sizing.max_files` | no | Positive integer; most files one grouped PR may touch (default `12`); read by R6 and `plan-quality-gate.ts --budget` against the plan's Touch-Paths |
 | `wave_scheduling.pr_sizing.max_issues` | no | Positive integer; most issues one grouped PR may close (default `5`); read by R6 |

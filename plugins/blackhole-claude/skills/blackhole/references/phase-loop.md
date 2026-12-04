@@ -132,7 +132,7 @@ deliberately has no `queue.json`/`config.json` home, so it cannot be set once an
 D5 narrowing as Step 0.5 above).
 Then run `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/native-stack.ts guard --action merge --pr <n> --repo-slug <owner/repo> --repo-root <abs>`: on exit `1` (a member that is not the bottom of its native stack) **STOP** this issue's merge for the turn and report the reason verbatim; exit `3` is a could-not-decide STOP, never a pass. A native member is merged only as the bottom and never retargeted.
 
-1. `gh pr view <n> --json headRefOid` equals local HEAD
+1. `gh pr view <n> --json headRefOid` equals local HEAD (opt-in `wave_scheduling.pr_sizing.batch_verify` with `batch_gate_allows`: `merge-gate.md` § 9 may settle steps 1-2 once for a merge batch, merged with `--match-head-commit <verified sha>`; otherwise per PR as below)
 2. CI-wait (on `ci_wait: pr-events`, wait for the PR's CI event instead, per
    `project-thread-mode.md` § CI wait): a detached background poll, never a foreground agent sleep. With
    `decisions.owner_gate.gate_workflow` set, `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/pr-readiness.ts --json <n>` must reach an empty
