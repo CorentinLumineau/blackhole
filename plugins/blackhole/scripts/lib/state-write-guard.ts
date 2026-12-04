@@ -6,6 +6,7 @@ import { parseFlags } from './argv-flags.ts';
 import { QUEUE_PHASES, QUEUE_STATUSES } from './campaign-status/queue.ts';
 import { LEDGER_STATUSES } from './worker-json/constants.ts';
 import { RECEIPT_FILE, readReceiptFile, receiptHolds, unitKeys } from './wave-receipt.ts';
+import type { Receipt } from './wave-plan.ts';
 
 // Issue #489 — the write-protocol guard `blackhole-state.md` § Write protocol prescribes before
 // every atomic install of a `.tmp` file over `queue.json`/`findings-ledger.json`. Replaces the
@@ -88,21 +89,19 @@ const queueEnumError = (entries: unknown): string | null => {
 const GROUP_FIELDS = ['group_id', 'group_lead', 'group_members'] as const;
 
 /**
- * The first queue entry whose grouping fields are incoherent, as a refusal reason. Checked only for an
- * entry whose group fields are new or changed against the live entry, so a queue written before the
- * rule stays writable. Coherent: all three fields or none; a string `group_id`; two or more unique
- * positive-integer members, the lead among them; every member present in the written queue with the
- * same `group_id`.
+ * The first queue entry whose grouping fields are incoherent, as a refusal reason. Judged on the written
+ * queue, never on what changed: an entry that carries any group field, changed or not, and every member it
+ * names must agree. Coherent: all three fields or none; a string `group_id`; two or more unique
+ * positive-integer members, the lead among them; every member present with the same `group_id`,
+ * `group_lead` and `group_members`. An entry with no group fields is judged only through the members that
+ * name it, so a member that lost its fields, or a group dissolved on one side, is refused.
  */
-const groupError = (entries: unknown, live: unknown): string | null => {
+const groupError = (entries: unknown): string | null => {
   const queue = asRecord(entries);
   if (!queue) return null;
-  const before = asRecord(live) ?? {};
   for (const [num, raw] of Object.entries(queue)) {
     const entry = asRecord(raw);
     if (!entry || GROUP_FIELDS.every((f) => entry[f] === undefined)) continue;
-    const prev = asRecord(before[num]);
-    if (prev && GROUP_FIELDS.every((f) => isDeepStrictEqual(entry[f], prev[f]))) continue;
     const fail = (why: string) => `queue entry #${num} has an incoherent group: ${why}`;
     const missing = GROUP_FIELDS.filter((f) => entry[f] === undefined);
     if (missing.length) return fail(`${missing.join(', ')} absent while the other group fields are set`);
@@ -116,6 +115,9 @@ const groupError = (entries: unknown, live: unknown): string | null => {
       const other = asRecord(queue[String(m)]);
       if (!other) return fail(`member #${m} is not in the queue`);
       if (other.group_id !== id) return fail(`member #${m} carries group_id ${JSON.stringify(other.group_id)}, not ${JSON.stringify(id)}`);
+      if (!isDeepStrictEqual(other.group_lead, lead) || !isDeepStrictEqual(other.group_members, members)) {
+        return fail(`member #${m} carries group_lead ${JSON.stringify(other.group_lead)} / group_members ${JSON.stringify(other.group_members)} that differ from #${num}'s`);
+      }
     }
   }
   return null;
@@ -160,6 +162,18 @@ const isForgeSyncAdvance = (cur: Record<string, unknown>, prev: Record<string, u
   return isDeepStrictEqual(rest(cur), rest(prev));
 };
 
+/** True when a non-lead group member rides its lead's receipt unit: `group_lead` names an entry whose unit lists
+ *  this issue in `members`, and the entry's own `group_members` equals that list in sorted order (the writer in
+ *  scripts/lib/record-group.ts sorts and dedups, the receipt keeps planner order). A member the unit omits holds nothing. */
+const holdsAsGroupMember = (receipt: Receipt, receiptDir: string, num: string, entry: Record<string, unknown>): boolean => {
+  const lead = entry.group_lead;
+  if (typeof lead !== 'number' || String(lead) === num) return false;
+  const leadKeys = unitKeys(receiptDir, lead, receipt);
+  const members = receipt.units.find((u) => leadKeys.includes(u.id))?.members;
+  if (!Array.isArray(members) || !members.includes(Number(num))) return false;
+  return isDeepStrictEqual(entry.group_members, [...members].sort((a, b) => a - b));
+};
+
 /** The first queue entry whose candidate transition needs the wave receipt and is not authorized by it, as a refusal reason.
  *  Bound: a `dispatch` stamp gained or changed, an entry turning `in-flight`, a phase change while in-flight. Never bound: a
  *  stamp cleared, an entry leaving in-flight, an unchanged entry, a live value outside the enums (legacy), and a pure
@@ -185,7 +199,9 @@ const receiptBindingError = (candidate: unknown, live: unknown, receiptDir: stri
       const r = load();
       if (!r.ok) return r.reason;
       const keys = unitKeys(receiptDir, num, r.receipt);
-      return receiptHolds(r.receipt, keys, role, step) ? null : `the receipt holds no unit ${keys[0]}${role ? ` for role ${role} step ${step}` : ''}`;
+      if (receiptHolds(r.receipt, keys, role, step)) return null;
+      if (role === undefined && holdsAsGroupMember(r.receipt, receiptDir, num, cur)) return null;
+      return `the receipt holds no unit ${keys[0]}${role ? ` for role ${role} step ${step}` : ''}`;
     };
 
     const stamp = asRecord(cur.dispatch);
@@ -312,7 +328,7 @@ export const validateStateWrite = ({
   }
 
   if (entityKey === QUEUE_ENTITY_KEY) {
-    const groupProblem = groupError((parsed as Record<string, unknown>)[entityKey], (liveParsed as Record<string, unknown> | null)?.[entityKey]);
+    const groupProblem = groupError((parsed as Record<string, unknown>)[entityKey]);
     if (groupProblem) return { ok: false, reason: groupProblem };
   }
 
