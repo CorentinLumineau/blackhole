@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from './fs.ts';
 import { isDeepStrictEqual } from 'util';
-import { installStateFile, RECONCILE_FIELDS, resolveArchiveRetention, validateStateWrite } from './state-write-guard.ts';
+import { installStateFile, RECONCILE_KEYS, resolveArchiveRetention, validateStateWrite } from './state-write-guard.ts';
 import { syncQueue } from './forge-sync.ts';
 import { receiptId } from './wave-plan.ts';
 
@@ -1042,11 +1042,38 @@ describe('validateStateWrite — wave receipt binding (V-WAVE-02)', () => {
     expect(verdict({ live: flying, candidate: { '42': { status: 'in-flight', phase: 'review', pr: 7, pr_facts: { state: 'OPEN' } } } })).toEqual({ ok: true });
   });
 
-  test('the same advance is bound when it changes anything besides pr and phase, or when pr was already set', () => {
+  test('a forge-sync advance also tolerates reconcile field rewrites (e.g. labels) in the same write', () => {
+    expect(
+      verdict({
+        live: { '42': { ...flying['42'], labels: ['kind/bug'] } },
+        candidate: { '42': { status: 'in-flight', phase: 'review', pr: 7, labels: ['kind/bug', 'pareto:P2'] } },
+      }),
+    ).toEqual({ ok: true });
+    expect(
+      verdict({
+        live: { '42': { ...flying['42'], title: 'old', milestone: null, size: 'xs', ac_count: 0, depends_on: [] } },
+        candidate: {
+          '42': {
+            status: 'in-flight',
+            phase: 'review',
+            pr: 7,
+            title: 'new title',
+            milestone: 'v1.0',
+            size: 's',
+            ac_count: 2,
+            depends_on: [41],
+          },
+        },
+      }),
+    ).toEqual({ ok: true });
+  });
+
+  test('the same advance is bound when it changes anything outside advance and reconcile keys, or when pr was already set', () => {
     const toReview = { status: 'in-flight', phase: 'review', pr: 7 };
     expect(reasonOf({ live: flying, candidate: { '42': { ...toReview, notes: 'also edited' } } })).toContain('changes phase implement to review');
     expect(reasonOf({ live: { '42': { ...flying['42'], pr: 3 } }, candidate: { '42': toReview } })).toContain('changes phase implement to review');
     expect(reasonOf({ live: flying, candidate: { '42': { status: 'in-flight', phase: 'review' } } })).toContain('changes phase implement to review');
+    expect(reasonOf({ live: flying, candidate: { '42': { ...toReview, route: { ui: true } } } })).toContain('changes phase implement to review');
   });
 
   test('the advance also passes when a forge edit changes the fields reconcile rewrites in the same write', () => {
@@ -1072,10 +1099,10 @@ describe('validateStateWrite — wave receipt binding (V-WAVE-02)', () => {
     const after = r.queue.issues['42'] as Record<string, unknown>;
     const changed = Object.keys(after).filter((k) => !isDeepStrictEqual(after[k], (entry as Record<string, unknown>)[k]));
     expect(changed.length).toBeGreaterThan(5);
-    for (const k of changed) expect(RECONCILE_FIELDS).toContain(k);
+    for (const k of changed) expect(RECONCILE_KEYS).toContain(k);
     // The fixture only varies the forge inputs reconcile reads today; the allowlist itself must never
     // admit the keys the advance binds.
-    for (const k of ['status', 'dispatch', 'notes', 'worktree', 'migration_slot']) expect(RECONCILE_FIELDS).not.toContain(k);
+    for (const k of ['status', 'dispatch', 'notes', 'worktree', 'migration_slot']) expect(RECONCILE_KEYS).not.toContain(k);
   });
 
   test('a write with no bound transition needs no receipt', () => {

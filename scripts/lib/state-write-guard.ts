@@ -147,17 +147,16 @@ const asRecord = (value: unknown): Record<string, unknown> | undefined =>
 
 // The fields a forge-sync link of an entry's own PR writes: the PR number, the phase, and `pr_facts` (the facts forge-sync derives from that PR).
 const ADVANCE_KEYS = ['pr', 'phase', 'pr_facts'];
-
 /** The keys `reconcile` (`forge-sync.ts`) rewrites from the forge on every sync pass. It runs in the same pass as the PR link, so a forge edit can change any of them alongside it; the advance exemption tolerates them. Declared here, not in `forge-sync.ts`, so the guard CLI does not load forge-sync's import graph; a test ties it to `reconcile`'s output. */
-export const RECONCILE_FIELDS = ['title', 'labels', 'milestone', 'size', 'ac_count', 'depends_on', 'pareto', 'kind', 'epic_parent'];
+export const RECONCILE_KEYS = ['title', 'labels', 'milestone', 'size', 'ac_count', 'depends_on', 'pareto', 'kind', 'epic_parent'];
+const FORGE_SYNC_EXEMPT_KEYS = [...ADVANCE_KEYS, ...RECONCILE_KEYS];
 
-const ADVANCE_TOLERATED = [...ADVANCE_KEYS, ...RECONCILE_FIELDS];
-
-/** A pure forge-sync advance: an in-flight entry moving implement to review with its own `pr` (and the `pr_facts` derived from it) gained, alongside any fields `reconcile` rewrites (`RECONCILE_FIELDS`). Any other changed field makes it a bound transition. */
+/** A pure forge-sync advance: an in-flight entry moving implement to review with its own `pr` (and the `pr_facts` derived from it) while reconcile may refresh forge metadata. Any other changed field makes it a bound transition. */
 const isForgeSyncAdvance = (cur: Record<string, unknown>, prev: Record<string, unknown>): boolean => {
   const gainsPr = (prev.pr === undefined || prev.pr === null) && typeof cur.pr === 'number';
   if (!gainsPr || prev.phase !== 'implement' || cur.phase !== 'review') return false;
-  const rest = (e: Record<string, unknown>) => Object.fromEntries(Object.entries(e).filter(([k]) => !ADVANCE_TOLERATED.includes(k)));
+  const rest = (e: Record<string, unknown>) =>
+    Object.fromEntries(Object.entries(e).filter(([k]) => !FORGE_SYNC_EXEMPT_KEYS.includes(k)));
   return isDeepStrictEqual(rest(cur), rest(prev));
 };
 
