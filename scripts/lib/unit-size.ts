@@ -31,15 +31,21 @@ export function unitLoc(members: SizedMember[], sizing: PrSizing): { loc: number
   return { loc, unsized };
 }
 
-/** Measures from the plan's `## Touch-Paths` section text and its task count. Docs ride with the code, so `documentation/` is no domain. */
+/** Distinct top-level directories of `paths` (a leading `/` ignored). Docs ride with the code, so `documentation/` is no domain. */
+export const domainsOf = (paths: string[]): Set<string> =>
+  new Set(paths.map((p) => p.replace(/^\//, '').split('/')[0]).filter((d) => d !== 'documentation'));
+
+/** Measures from the plan's `## Touch-Paths` section text and its task count. */
 export function measurePlan(touchPathsSection: string, taskCount: number): PlanMeasure {
   const paths = extractBacktickPaths(touchPathsSection).map((p) => p.replace(/^\//, ''));
-  const domains = new Set(paths.map((p) => p.split('/')[0]).filter((d) => d !== 'documentation'));
-  return { files: paths.length, domains: domains.size, tasks: taskCount };
+  return { files: paths.length, domains: domainsOf(paths).size, tasks: taskCount };
 }
 
-/** Checkbox or numbered items of the plan's `## Task Breakdown`; each carries at least one acceptance criterion. */
-export const countTasks = (planText: string): number => (extractSection(planText, 'Task Breakdown').match(/^(?:- \[[ xX]\]|\d+\.)\s/gm) ?? []).length;
+/** Checkbox or numbered items of the plan's `## Task Breakdown`, or of `## Task Steps` (Quick Track) when that section is absent; each carries at least one acceptance criterion. */
+export const countTasks = (planText: string): number => {
+  const items = (section: string): number => (extractSection(planText, section).match(/^(?:- \[[ xX]\]|\d+\.)\s/gm) ?? []).length;
+  return extractSection(planText, 'Task Breakdown') ? items('Task Breakdown') : items('Task Steps');
+};
 
 /** [] unless `unit.step === 'implement'`. */
 export function checkUnitSize(unit: SizedUnit, sizing: PrSizing): OversizeRefusal[] {

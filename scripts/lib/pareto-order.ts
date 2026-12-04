@@ -2,9 +2,11 @@ import { DONE_STATUSES } from './campaign-status/queue.ts';
 import type { QueueIssue } from './campaign-status/types.ts';
 import { mergeNextOrder, trunkFixIssues } from './merge-next.ts';
 import type { PaceGateVerdict } from './pace-gate.ts';
+import { resolveEffectiveMode, type PrSizing } from './pr-sizing.ts';
 import type { ResourceGateVerdict } from './resource-gate.ts';
 import { globsMatchFiles, touchPathsOverlap } from './stack-parent.ts';
 import type { UsageVerdict, UsageVerdictName } from './usage-budget.ts';
+import { proposeGroups } from './wave-group.ts';
 import { chainFor, STEP_WEIGHT, stepAfterPhase, type ChainStep, type DrainAction, type DrainWorkerStep } from './wave-shape.ts';
 
 export type { DrainAction, DrainWorkerStep } from './wave-shape.ts';
@@ -165,9 +167,14 @@ export type WaveInput = {
   verdictFor?: (repo: string, issue: number) => { ok: boolean; reasons: string[] };
   /** Unit ids (`repo#issue`) the orchestrator declares skipped (`checkProposal` R3); they take no part in the fill. */
   skip?: string[];
+  /** The `pr_sizing` budgets; in effective `milestone` mode related candidates form one unit (`proposeGroups`). */
+  sizing?: PrSizing;
 };
 type Ref = { id: string; repo: string; issue: number };
-export type WaveUnit = Ref & { kind: 'drain' | 'continue' | 'new'; step: DrainWorkerStep | ChainStep; weight: 'light' | 'heavy'; chain: Array<DrainWorkerStep | ChainStep> };
+export type WaveUnit = Ref & { kind: 'drain' | 'continue' | 'new'; step: DrainWorkerStep | ChainStep; weight: 'light' | 'heavy'; chain: Array<DrainWorkerStep | ChainStep>;
+  /** A group unit (id = its lead): every member issue number, the lead first. Absent on a one-issue unit. */
+  members?: number[];
+};
 export type WaveHold = Pick<Ref, 'id' | 'issue'> & { reason: string; detail?: string[] };
 export type WavePlan = {
   actions: Array<Ref & { action: DrainAction }>;
@@ -226,6 +233,26 @@ export function planWave(input: WaveInput): WavePlan {
         else if (!next) hold(n, 'no-next-step');
         else if (kind === 'new' && noNewStarts) hold(n, 'no-new-starts');
         else cands.push({ unit: { ...ref(n), kind, step: next, weight: STEP_WEIGHT[next], chain: chain.steps }, issue, hot: c.hotFiles ?? [] });
+      }
+    }
+  }
+  if (input.sizing && resolveEffectiveMode(input.sizing).effective === 'milestone') {
+    for (const c of campaigns) {
+      const mine = cands.filter((x) => x.unit.repo === c.repo && x.unit.kind !== 'drain');
+      const keys = new Set(mine.map((x) => `${x.unit.kind}:${x.unit.step}`));
+      for (const key of keys) {
+        const same = mine.filter((x) => `${x.unit.kind}:${x.unit.step}` === key);
+        for (const g of proposeGroups(c.issues, input.sizing, same.map((x) => x.unit.issue))) {
+          if (g.members.length < 2) continue;
+          const lead = same.find((x) => x.unit.issue === g.lead)!;
+          const rest = g.members.map((m) => c.issues[String(m)]);
+          lead.unit.members = g.members;
+          lead.issue = { ...lead.issue, touch_paths: rest.flatMap((i) => i.touch_paths ?? []), migration_slot: rest.some((i) => i.migration_slot) };
+          for (const m of g.members.slice(1)) {
+            cands.splice(cands.findIndex((x) => x.unit.repo === c.repo && x.unit.issue === m), 1);
+            held.push({ id: `${c.repo}#${m}`, issue: m, reason: 'grouped', detail: [lead.unit.id] });
+          }
+        }
       }
     }
   }

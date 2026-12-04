@@ -5,7 +5,7 @@ import type { QueueJson } from './lib/campaign-status/types.ts';
 import { writeJsonAtomic } from './lib/campaign-status/record.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { checkBatch, planWave, type WaveInput } from './lib/pareto-order.ts';
-import { readPrSizing } from './lib/pr-sizing.ts';
+import { readPrSizing, type PrSizing } from './lib/pr-sizing.ts';
 import { evaluateCampaignDispatch } from './lib/route-artifacts.ts';
 import { countTasks, measurePlan, type PlanMeasure } from './lib/unit-size.ts';
 import { extractSection } from './lib/member-criteria.ts';
@@ -65,6 +65,15 @@ function checkBatchMain(argv: string[]): void {
 
 const PLAN_FLAGS = ['campaign-dir', 'write', 'pace', 'usage', 'resource', 'parallel-max'];
 
+/** The `pr_sizing` budgets of the first campaign's config; a malformed block is a usage error. */
+function sizingOf(config: Config): PrSizing {
+  try {
+    return readPrSizing(config as Record<string, unknown>);
+  } catch (error) {
+    return fail(2, `wave-plan: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 /** The `planWave` input from the campaign dirs and gate flags; a missing queue exits `noQueueCode`. */
 function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, noQueueCode: number) {
   const parallelFlag = flags['parallel-max'] === undefined ? null : Number(flags['parallel-max']);
@@ -100,6 +109,7 @@ function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, noQueue
     pace: gateFlag(flags.pace, 'pace') as WaveInput['pace'],
     usage: gateFlag(flags.usage, 'usage') as WaveInput['usage'],
     resource: gateFlag(flags.resource, 'resource') as WaveInput['resource'],
+    sizing: sizingOf(configs[0]),
     verdictFor: (repo, issue) => evaluateCampaignDispatch(dirOf.get(repo)!, issue),
   };
   return { input, dirs, dirOf, configs };
@@ -107,12 +117,7 @@ function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, noQueue
 
 /** R6's context: the budgets of the first campaign's config, and the measured plan of each implement unit whose plan file exists. */
 function sizeContext(proposal: Proposal, dirOf: Map<string, string>, configs: Config[]): SizeContext {
-  let sizing;
-  try {
-    sizing = readPrSizing(configs[0] as Record<string, unknown>);
-  } catch (error) {
-    return fail(2, `wave-plan: ${error instanceof Error ? error.message : String(error)}`);
-  }
+  const sizing = sizingOf(configs[0]);
   const plans: Record<string, PlanMeasure> = {};
   for (const u of proposal.units) {
     if (u.step !== 'implement') continue;

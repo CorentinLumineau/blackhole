@@ -135,8 +135,8 @@ Mirrors Mercure `x-initiative`: a milestone is one goal, one plan and one PR.
   the PR body closes every child (`Closes #a, #b`).
 - **Queue**: the planner returns the ids and children; the orchestrator, the sole queue writer,
   sets `milestone_plan_id` on each child (`queue-dag.md` § Per-issue fields).
-- **`pr_sizing.mode: issue`**, and any effective mode that is still `issue` (the grouping engine
-  is inactive until `PR_SIZING_ENGINE_ACTIVE`), keeps one plan and one PR per child, unchanged.
+- **`pr_sizing.mode: issue`**, and any effective mode that is still `issue` (`consumer_gate_ready` or
+  `ac_tag_pattern` unmet), keeps one plan and one PR per child, unchanged.
 
 ---
 

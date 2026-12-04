@@ -2,6 +2,9 @@
 // effective-mode resolver. The declared mode is what the config asks for; the effective mode is what
 // dispatch may act on, and stays `issue` until every condition below holds.
 
+import type { QueueIssue } from './campaign-status/types.ts';
+import { touchPathsOverlap } from './stack-parent.ts';
+
 export type PrSizingMode = 'issue' | 'milestone';
 
 export type PrSizingWeights = {
@@ -51,8 +54,8 @@ export const PR_SIZING_DEFAULTS: PrSizing = {
 
 const fresh = (): PrSizing => ({ ...PR_SIZING_DEFAULTS, weights: { ...PR_SIZING_DEFAULTS.weights }, size_loc: { ...PR_SIZING_DEFAULTS.size_loc } });
 
-/** False until the grouping engine ships; the one switch that keeps every config at `issue` dispatch. */
-export const PR_SIZING_ENGINE_ACTIVE = false;
+/** The grouping engine (`proposeGroups`, `planWave`, R6) is in; the effective mode still waits on `consumer_gate_ready` and `ac_tag_pattern`, so no config changes behaviour by this switch alone. */
+export const PR_SIZING_ENGINE_ACTIVE = true;
 
 const ROOT = 'wave_scheduling.pr_sizing';
 
@@ -135,4 +138,26 @@ export function resolveEffectiveMode(sizing: PrSizing): EffectiveMode {
   if (sizing.consumer_gate_ready !== true) reasons.push('consumer_gate_ready is not true');
   if (typeof sizing.ac_tag_pattern !== 'string') reasons.push('ac_tag_pattern is not set');
   return { declared: 'milestone', effective: reasons.length === 0 ? 'milestone' : 'issue', reasons };
+}
+
+const AREA_LABEL = /^area[:/]/;
+
+/**
+ * Affinity of two queue entries: the sum of `weights` for each signal they share. Scores only; it
+ * never groups. `ids` are the two issue numbers, needed for the `depends_on` signal (either
+ * direction). `root_cause` has no source field on a queue entry, so it contributes 0.
+ */
+export function affinityScore(a: QueueIssue, b: QueueIssue, weights: PrSizingWeights, ids?: [number, number]): number {
+  const same = <T>(x: T | null | undefined, y: T | null | undefined): boolean => x !== undefined && x !== null && x === y;
+  const paths = (i: QueueIssue): string[] => i.touch_paths ?? [];
+  const areas = (i: QueueIssue): string[] => (i.labels ?? []).filter((l) => AREA_LABEL.test(l));
+  let score = 0;
+  if (same(a.milestone_plan_id, b.milestone_plan_id)) score += weights.milestone_plan;
+  if (same(a.epic_parent, b.epic_parent)) score += weights.epic;
+  if (paths(a).length > 0 && paths(b).length > 0 && touchPathsOverlap(paths(a), paths(b))) score += weights.touch_paths;
+  if (same(a.milestone, b.milestone)) score += weights.forge_milestone;
+  if (ids && ((a.depends_on ?? []).includes(ids[1]) || (b.depends_on ?? []).includes(ids[0]))) score += weights.depends_on;
+  if (areas(a).some((l) => areas(b).includes(l))) score += weights.area_label;
+  if (same(a.route?.task_type, b.route?.task_type)) score += weights.task_type;
+  return score;
 }

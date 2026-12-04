@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { QueueIssue } from './campaign-status/types.ts';
 import type { PaceGateVerdict } from './pace-gate.ts';
 import { checkBatch, drainStep, heldOf, orderIssues, orderReady, planWave, readyHold, waveOf, type DrainStep, type WaveInput } from './pareto-order.ts';
+import { PR_SIZING_DEFAULTS, type PrSizing } from './pr-sizing.ts';
 import type { ResourceGateVerdict } from './resource-gate.ts';
 import type { UsageVerdict, UsageVerdictName } from './usage-budget.ts';
 
@@ -443,5 +444,39 @@ describe('checkBatch', () => {
   test('an entry whose PR merged or closed is not a drain item after sync', () => {
     expect(checkBatch(issues(open('NEEDS_CHANGES', { pr_facts: { state: 'merged', verdict: 'NEEDS_CHANGES' } })), [1]).ok).toBe(true);
     expect(checkBatch(issues({ status: 'merged', pr: 9 }), [1]).ok).toBe(true);
+  });
+});
+
+describe('planWave grouping', () => {
+  const milestone: PrSizing = { ...PR_SIZING_DEFAULTS, mode: 'milestone', consumer_gate_ready: true, ac_tag_pattern: 'x' };
+  const related = (extra: QueueIssue = {}) => ready({ pareto: p(8, 5), ac_count: 2, size: 'size:s', epic_parent: 10, touch_paths: ['scripts/lib/**'], ...extra });
+  const issues = (): Record<string, QueueIssue> => ({ '1': related(), '2': related() });
+  const wave = (sizing: PrSizing, slots = 4) => planWave({ campaigns: [{ repo: 'r', issues: issues() }], parallelMax: slots, sizing });
+
+  test('in effective milestone mode two grouped issues are one unit in one slot, keyed by the lead', () => {
+    const plan = wave(milestone, 1);
+    expect(plan.units.map((u) => [u.id, u.members])).toEqual([['r#1', [1, 2]]]);
+    expect(plan.held).toEqual([{ id: 'r#2', issue: 2, reason: 'grouped', detail: ['r#1'] }]);
+    expect(plan.held.some((h) => h.reason === 'no-slot')).toBe(false);
+  });
+
+  test('in effective issue mode the same issues are two units, one slot each (touch-path overlap holds the second)', () => {
+    const issueMode: PrSizing = { ...milestone, consumer_gate_ready: false };
+    const plan = wave(issueMode);
+    expect(plan.units.map((u) => [u.id, u.members])).toEqual([['r#1', undefined]]);
+    expect(plan.held).toEqual([{ id: 'r#2', issue: 2, reason: 'overlap' }]);
+    const noOverlap = planWave({ campaigns: [{ repo: 'r', issues: { '1': related({ touch_paths: ['a/x'] }), '2': related({ touch_paths: ['b/y'] }) } }], parallelMax: 4, sizing: issueMode });
+    expect(noOverlap.units.map((u) => u.id)).toEqual(['r#1', 'r#2']);
+  });
+
+  test('a group claims the union of its members touch paths against later units', () => {
+    const three = { '1': related({ touch_paths: ['scripts/lib/**'] }), '2': related({ touch_paths: ['src/**'] }), '3': related({ epic_parent: 99, touch_paths: ['src/**'] }) };
+    const plan = planWave({ campaigns: [{ repo: 'r', issues: three }], parallelMax: 4, sizing: milestone });
+    expect(plan.units.map((u) => u.id)).toEqual(['r#1']);
+    expect(plan.held.find((h) => h.id === 'r#3')?.reason).toBe('overlap');
+  });
+
+  test('without sizing nothing is grouped', () => {
+    expect(planWave({ campaigns: [{ repo: 'r', issues: issues() }], parallelMax: 4 }).units.every((u) => u.members === undefined)).toBe(true);
   });
 });

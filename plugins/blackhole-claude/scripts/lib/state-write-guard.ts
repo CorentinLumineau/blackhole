@@ -85,6 +85,42 @@ const queueEnumError = (entries: unknown): string | null => {
   return null;
 };
 
+const GROUP_FIELDS = ['group_id', 'group_lead', 'group_members'] as const;
+
+/**
+ * The first queue entry whose grouping fields are incoherent, as a refusal reason. Checked only for an
+ * entry whose group fields are new or changed against the live entry, so a queue written before the
+ * rule stays writable. Coherent: all three fields or none; a string `group_id`; two or more unique
+ * positive-integer members, the lead among them; every member present in the written queue with the
+ * same `group_id`.
+ */
+const groupError = (entries: unknown, live: unknown): string | null => {
+  const queue = asRecord(entries);
+  if (!queue) return null;
+  const before = asRecord(live) ?? {};
+  for (const [num, raw] of Object.entries(queue)) {
+    const entry = asRecord(raw);
+    if (!entry || GROUP_FIELDS.every((f) => entry[f] === undefined)) continue;
+    const prev = asRecord(before[num]);
+    if (prev && GROUP_FIELDS.every((f) => isDeepStrictEqual(entry[f], prev[f]))) continue;
+    const fail = (why: string) => `queue entry #${num} has an incoherent group: ${why}`;
+    const missing = GROUP_FIELDS.filter((f) => entry[f] === undefined);
+    if (missing.length) return fail(`${missing.join(', ')} absent while the other group fields are set`);
+    const { group_id: id, group_lead: lead, group_members: members } = entry;
+    if (typeof id !== 'string' || id === '') return fail('group_id is not a non-empty string');
+    if (!Array.isArray(members) || !members.every((m) => Number.isInteger(m) && (m as number) > 0)) return fail('group_members is not an array of positive issue numbers');
+    if (new Set(members).size !== members.length) return fail('group_members has a duplicate');
+    if (members.length < 2) return fail('a group has 2 or more members; a singleton carries no group fields');
+    if (!members.includes(lead)) return fail(`group_lead ${JSON.stringify(lead)} is not in group_members`);
+    for (const m of members as number[]) {
+      const other = asRecord(queue[String(m)]);
+      if (!other) return fail(`member #${m} is not in the queue`);
+      if (other.group_id !== id) return fail(`member #${m} carries group_id ${JSON.stringify(other.group_id)}, not ${JSON.stringify(id)}`);
+    }
+  }
+  return null;
+};
+
 /** The first ledger row whose `status` is out of enum and new or changed against the live row
  *  with the same `id`, as a refusal reason. An unchanged out-of-enum row passes, so a ledger
  *  holding legacy values stays writable and migratable. */
@@ -269,6 +305,11 @@ export const validateStateWrite = ({
     const liveRows = (liveParsed as Record<string, unknown> | null)?.[entityKey];
     const statusError = ledgerEnumError((parsed as Record<string, unknown>)[entityKey], liveRows);
     if (statusError) return { ok: false, reason: statusError };
+  }
+
+  if (entityKey === QUEUE_ENTITY_KEY) {
+    const groupProblem = groupError((parsed as Record<string, unknown>)[entityKey], (liveParsed as Record<string, unknown> | null)?.[entityKey]);
+    if (groupProblem) return { ok: false, reason: groupProblem };
   }
 
   // A first write has no live state to advance and no live file whose directory holds a receipt.

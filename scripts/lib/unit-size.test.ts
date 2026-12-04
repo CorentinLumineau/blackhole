@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { PR_SIZING_DEFAULTS } from './pr-sizing.ts';
-import { checkUnitSize, checkUnitsSize, countTasks, measurePlan, unitLoc, type SizedMember, type SizedUnit } from './unit-size.ts';
+import { checkUnitSize, checkUnitsSize, countTasks, domainsOf, measurePlan, unitLoc, type SizedMember, type SizedUnit } from './unit-size.ts';
 
 const sizing = PR_SIZING_DEFAULTS;
 const members = (n: number, size: string, ac_count?: number): SizedMember[] => Array.from({ length: n }, (_, i) => ({ issue: i + 1, size, ac_count }));
@@ -82,5 +82,22 @@ describe('measurePlan and countTasks', () => {
     const plan = '## Task Breakdown\n- [ ] **T0** a\n- [x] **T1** b\n3. c\n\n## Sprint Contract\n- [ ] not a task';
     expect(countTasks(plan)).toBe(3);
     expect(countTasks('## Objective\nx')).toBe(0);
+  });
+
+  test('falls back to the numbered Task Steps of a Quick Track plan when Task Breakdown is absent', () => {
+    const quick = '## Task Steps\n1. edit a\n2. edit b\n3. test\n\n## Sprint Contract\n1. not a task';
+    expect(countTasks(quick)).toBe(3);
+    expect(countTasks(`## Task Breakdown\n- [ ] one\n\n${quick}`)).toBe(1);
+  });
+});
+
+describe('domainsOf', () => {
+  test('collapses paths to distinct top-level directories, ignoring a leading slash', () => {
+    expect([...domainsOf(['scripts/a.ts', '/scripts/lib/b.ts', 'src/x.md', 'README.md'])].sort()).toEqual(['README.md', 'scripts', 'src']);
+  });
+
+  test('documentation is no domain and no paths gives none', () => {
+    expect(domainsOf(['documentation/plans/p.md', '/documentation/x.md']).size).toBe(0);
+    expect(domainsOf([]).size).toBe(0);
   });
 });

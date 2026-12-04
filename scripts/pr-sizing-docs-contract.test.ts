@@ -53,8 +53,10 @@ describe('queue-dag Steps 4-5 name the sizing switch', () => {
     expect(body).toContain('parallel_max');
   });
 
-  // The milestone that makes one of these true replaces its todo with a real test.
-  test.todo('Step 5 orders groups, not issues, when the engine is active');
+  test('Step 5 orders groups, not issues, in effective milestone mode', () => {
+    expect(body).toContain('proposeGroups');
+    expect(body).toContain('one slot');
+  });
 });
 
 describe('epic orchestration treats the milestone as the unit', () => {

@@ -765,19 +765,82 @@ describe('installStateFile — archive snapshot retention', () => {
 });
 
 describe('installStateFile with grouping fields', () => {
-  test('a queue entry carrying group_id, group_lead, group_members and milestone_plan_id installs', () => {
+  const groupFields = { group_id: 'grp-11', group_lead: 11, group_members: [11, 12] };
+
+  test('a coherent group on every member, with milestone_plan_id, installs', () => {
     const dir = makeTempDir('install-group-fields-');
     try {
       const livePath = path.join(dir, 'queue.json');
       const archiveDir = path.join(dir, 'archive');
-      fs.writeFileSync(livePath, JSON.stringify({ issues: { '11': { status: 'ready', phase: 'handle' } } }));
-      const entry = { status: 'ready', phase: 'handle', group_id: 'epic-10', group_lead: 11, group_members: [11, 12], milestone_plan_id: 'plan-10-m1' };
-      const content = JSON.stringify({ issues: { '11': entry } });
+      fs.writeFileSync(livePath, JSON.stringify({ issues: { '11': { status: 'ready', phase: 'handle' }, '12': { status: 'ready', phase: 'handle' } } }));
+      const entry = { status: 'ready', phase: 'handle', ...groupFields, milestone_plan_id: 'plan-10-m1' };
+      const content = JSON.stringify({ issues: { '11': entry, '12': { ...entry } } });
       expect(installStateFile({ livePath, archiveDir, content, entityKey: 'issues' })).toEqual({ ok: true });
       expect(JSON.parse(fs.readFileSync(livePath, 'utf-8')).issues['11']).toEqual(entry);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('validateStateWrite — queue group coherence', () => {
+  const groupFields = { group_id: 'grp-11', group_lead: 11, group_members: [11, 12] };
+  const check = (issues: Record<string, unknown>, live: Record<string, unknown> | null = null) => {
+    const dir = makeTempDir('state-guard-group-');
+    try {
+      const tmpPath = path.join(dir, 'queue.json.tmp');
+      fs.writeFileSync(tmpPath, JSON.stringify({ issues }));
+      let livePath: string | null = null;
+      if (live) {
+        livePath = path.join(dir, 'queue.json');
+        fs.writeFileSync(livePath, JSON.stringify({ issues: live }));
+      }
+      return validateStateWrite({ tmpPath, livePath, entityKey: 'issues' });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const refusal = (issues: Record<string, unknown>, live: Record<string, unknown> | null = null): string => {
+    const r = check(issues, live);
+    return r.ok ? '' : r.reason;
+  };
+
+  test('a coherent group installs', () => {
+    expect(check({ '11': { ...groupFields }, '12': { ...groupFields } })).toEqual({ ok: true });
+  });
+
+  test('a lead outside the members is refused', () => {
+    const bad = { ...groupFields, group_lead: 13 };
+    expect(refusal({ '11': bad, '12': bad })).toContain('group_lead 13 is not in group_members');
+  });
+
+  test('a one-member group is refused', () => {
+    const solo = { group_id: 'grp-11', group_lead: 11, group_members: [11] };
+    expect(refusal({ '11': solo })).toContain('2 or more members');
+  });
+
+  test('a mismatched group_id across members is refused', () => {
+    expect(refusal({ '11': { ...groupFields }, '12': { ...groupFields, group_id: 'grp-other' } })).toContain('member #12 carries group_id "grp-other"');
+  });
+
+  test('a member missing from the queue, or without the group, is refused', () => {
+    expect(refusal({ '11': { ...groupFields } })).toContain('member #12 is not in the queue');
+    expect(refusal({ '11': { ...groupFields }, '12': {} })).toContain('member #12 carries group_id undefined');
+  });
+
+  test('a partial triple is refused naming what is absent', () => {
+    expect(refusal({ '11': { group_id: 'grp-11' } })).toContain('group_lead, group_members absent');
+  });
+
+  test('a duplicate member is refused', () => {
+    const dup = { ...groupFields, group_members: [11, 12, 12] };
+    expect(refusal({ '11': dup, '12': dup })).toContain('duplicate');
+  });
+
+  test('an unchanged legacy incoherent entry still passes; a changed one is refused', () => {
+    const legacy = { group_id: 'grp-old' };
+    expect(check({ '11': legacy }, { '11': legacy })).toEqual({ ok: true });
+    expect(refusal({ '11': { ...legacy, status: 'ready' }, '12': {} }, { '11': { group_id: 'grp-older' } })).toContain('incoherent group');
   });
 });
 
