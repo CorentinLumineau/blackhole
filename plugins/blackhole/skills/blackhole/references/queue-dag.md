@@ -398,8 +398,9 @@ closed table over an own open PR's `notes` and `pr_facts`) ahead of every new is
 in `mergeNextOrder` order taking no slot. A held entry is listed with its reason and never spawned.
 Each spawnable unit carries the step chain of its route (`ROUTE_CHAINS`, `chainFor`,
 `scripts/lib/wave-shape.ts`); `STEP_WEIGHT` in the same file is the one light/heavy definition. Log
-`WAVE <N>: issues [...]` before spawning. This describes `wave_scheduling.pr_sizing.mode: issue`; in
-effective `milestone` mode `planWave` proposes groups (`proposeGroups`, `scripts/lib/wave-group.ts`) and a group takes one slot as one unit
+`WAVE <N>: issues [...]` before spawning. Dispatch caps each wave at `parallel_max` issues from
+`config.json` (overridable with `--parallel-max` on `wave-plan.ts`) while
+`wave_scheduling.pr_sizing.mode` is effective `issue`; in effective `milestone` mode `planWave` proposes groups (`proposeGroups`, `scripts/lib/wave-group.ts`) and a group takes one slot as one unit
 keyed by its lead; its other members are held as `grouped`. An issue with no parsed acceptance criteria stays a singleton.
 `wave-plan.ts check` refuses (R6) a proposal that splits a group. The effective mode is printed by `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/doctor.ts`.
 

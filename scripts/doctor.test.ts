@@ -333,7 +333,9 @@ describe('checkPrSizing (D-PRSIZING-01)', () => {
     expect(check.ok).toBe(true);
     expect(check.detail).toContain('declared=milestone');
     expect(check.detail).toContain('effective=issue');
-    expect(check.detail).toContain('grouping engine not active');
+    expect(check.detail).toContain('consumer_gate_ready is not true');
+    expect(check.detail).toContain('ac_tag_pattern is not set');
+    expect(check.detail).not.toContain('grouping engine not active');
   });
 
   test('an invalid block fails with the key path and never blocks', () => {
