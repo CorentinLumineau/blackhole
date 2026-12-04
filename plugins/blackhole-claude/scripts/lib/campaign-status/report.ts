@@ -440,7 +440,7 @@ export function buildStatusReport(input: StatusReportInput): StatusReport {
     moves,
     streams: buildStreams(board),
     links: buildLinks(repoWebUrl(forgeKind, forgeHost, config.repo ?? ''), forgeKind, config.status_page),
-    config_rows: buildConfigRows(config, input.pluginVersion ?? null),
+    config_rows: buildConfigRows(config, input.pluginVersion ?? null, queue),
     budget: input.budget ?? NOT_PROBED,
     run: buildRunPanel({
       config: config as Record<string, unknown>,

@@ -18,7 +18,7 @@ export type RowClaim = string | { block: string; keys: readonly string[] };
 export const LAUNCH_ROW_CLAIMS: Record<LaunchRowKey, readonly RowClaim[]> = {
   scope: ['repo', 'scope_milestone', 'scope_labels'],
   order: [],
-  roadmap: [],
+  roadmap: [{ block: 'roadmap', keys: ['enabled', 'path'] }],
   merge: ['merge_mode'],
   pacing: [{ block: 'usage_budget', keys: ['enabled', 'five_hour', 'weekly', 'windows'] }],
   budget: ['parallel_max'],

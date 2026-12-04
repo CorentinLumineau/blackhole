@@ -9,6 +9,7 @@ import { formatScopeLabel } from './scope-label.ts';
 import { buildStatusData } from './data.ts';
 import { fakeForge, prRow } from './forge-fake.ts';
 import { renderStatusHtml } from './html.ts';
+import { roadmapRow } from './roadmap-row.ts';
 import { buildStatusReport } from './report.ts';
 import { loadCampaignState } from './state.ts';
 import type { ForgeCounts, PrSignal, StatusReport } from './types.ts';
@@ -85,6 +86,7 @@ describe('a campaign with every record written, forge reachable', () => {
       { label: 'CI runs', url: 'https://github.com/acme/widgets/actions' },
       { label: 'Release plan', url: 'https://example.com/plan' },
     ]);
+    const state = loadCampaignState(path.join(FIXTURES, 'full'));
     expect(Object.fromEntries(r.config_rows.map((c) => [c.key, c.value]))).toEqual({
       'Merge mode': 'leave-open',
       'PR sizing': 'declared issue, effective issue',
@@ -94,6 +96,7 @@ describe('a campaign with every record written, forge reachable', () => {
       'Issue filter': 'milestone v2.0',
       Kaizen: 'off',
       'Docs governance': 'off',
+      Roadmap: roadmapRow(state.queue, state.config).value,
       Workers: 'model cost-optimized · effort cost-optimized',
       Plugin: 'blackhole 9.9.9',
     });
