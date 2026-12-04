@@ -59,6 +59,8 @@ export type StatusReportInput = {
   mergedPrs?: MergedPr[] | null;
   /** The plugin's own version, shown in the config rows. */
   pluginVersion?: string | null;
+  /** Advisory release-tag line from `.blackhole/plugin-update.json` (`detail`). */
+  pluginUpdateDetail?: string | null;
   /** The usage-budget panel (`readBudgetPanel`); absent ⇒ not probed. */
   budget?: BudgetPanel;
   /** `run-context.json` as read, or null when absent or unreadable. */
@@ -440,7 +442,7 @@ export function buildStatusReport(input: StatusReportInput): StatusReport {
     moves,
     streams: buildStreams(board),
     links: buildLinks(repoWebUrl(forgeKind, forgeHost, config.repo ?? ''), forgeKind, config.status_page),
-    config_rows: buildConfigRows(config, input.pluginVersion ?? null, queue),
+    config_rows: buildConfigRows(config, input.pluginVersion ?? null, queue, input.pluginUpdateDetail ?? null),
     budget: input.budget ?? NOT_PROBED,
     run: buildRunPanel({
       config: config as Record<string, unknown>,

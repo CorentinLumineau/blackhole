@@ -32,6 +32,7 @@ Mutations to `.blackhole/queue.json` and
 | `staged/<issue>/manifest.json` | Durable artifact staging manifest (gitignored, see § Staging (ADR-021 D1)) |
 | `archive/` | Rotated ledger snapshots and pre-mutation `queue.json` snapshots (gitignored) |
 | `doc-health.json` | Doc-tree health signal, own tree or a consumer `--repo-root`, including the advisory `lifecycle_debt` count and the resolved doc contract (`doc_contract`, `doc_contract_hash`) (gitignored, see § Doc-Health Signal) |
+| `plugin-update.json` | Advisory release-tag signal comparing the running plugin with the newest `v*` tag from `git ls-remote --tags` (gitignored, see § Plugin-Update Signal) |
 | `pace-log.jsonl` | Per-spawn-round pace/resource/gh-budget verdicts, planned batch and effective concurrency, newest 200 lines (gitignored, written by `scripts/pace-log.ts`, diagnostic only) |
 | `usage-history.jsonl` | Weekly usage readings (`observed_at`, `used_percentage`, `resets_at`), one per `observed_at`, newest 200 lines (gitignored, appended by `scripts/usage-probe.ts`, read by the status page's Pace row) |
 | `wave-receipt.json` | The approved set of the last `scripts/wave-plan.ts check --proposal` that exited 0 (`receipt_id`, `inputs_digest`, `units`, `actions`, `held`, `slots`, `at`), written into every covered campaign dir; per machine, the spawn gate's receipt (V-WAVE-01) |
@@ -56,7 +57,7 @@ host-scoped session records itself in `.tmp/campaign-last-session.json` (see `mu
 On a machine whose disk does not outlive the session (`state_store: branch`), these files are
 also kept on the `blackhole/state` branch: pushed at every turn end and restored on resume
 (`state-branch.md`). `archive/`, `hook-events/`, `.tmp/`, `*.tmp` and the per-machine signals
-(`run-context.json`, `doc-health.json`, `pace-log.jsonl`, `usage-history.jsonl`, `worker-context.json`, `wave-plan.json`, `wave-receipt.json`) stay local.
+(`run-context.json`, `doc-health.json`, `plugin-update.json`, `pace-log.jsonl`, `usage-history.jsonl`, `worker-context.json`, `wave-plan.json`, `wave-receipt.json`) stay local.
 
 ### Durable vs scratch
 
@@ -397,6 +398,22 @@ source <source>)` entry for that run only. A first run, or an unreadable previou
 advisory. `lifecycle_debt` is likewise advisory visibility, except that post-merge `phase-loop.md` § Ledger cleanup on merge records one deferred ledger row per repo root when it is `> 0`. Full rationale for this turn-start mechanism over a literal `SessionStart` hook:
 `doc-governance.md` § Doc-Tree Health Signal, "Always-On Channel" (`V-DOC-05` — not restated
 here).
+
+## Plugin-Update Signal
+
+Same cadence as § Sync above — start of every orchestrator turn (ADR-063 M10).
+
+Refresh `.blackhole/plugin-update.json` via `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/plugin-update-signal.ts`
+(`--campaign-dir` defaults to `.blackhole`; `--plugin-root` defaults to the installed plugin
+checkout). The script compares the running plugin version with the newest `v*` tag from
+`git ls-remote --tags origin` (5 s timeout, fail-open: offline or ls-remote failure writes
+`behind: false` and prints no advisory line). `bootstrap` also refreshes the file when
+`run-context.ts` writes `run-context.json` (not with `--no-write`).
+
+The advisory line is one sentence: `update available: X -> Y; run /plugin update, then
+/reload-plugins at the next wave boundary`. Never applied mid-wave. Visibility only: no ledger
+append, no phase gate. `campaign-status.ts` surfaces `detail` on the launch summary (`warnings`
+and `--json`) and on the status page Plugin row when the file is present.
 
 ## Worktree & Branch obligations
 

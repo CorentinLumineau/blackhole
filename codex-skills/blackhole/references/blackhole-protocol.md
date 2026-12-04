@@ -69,7 +69,9 @@ Playbooks: `codex-skills/blackhole/references/phase-*.md`
   (`.blackhole/plans/issue-800-research.md` § Assumption Audit) — when in doubt, use the
   documented unconditional fallback instead: `rm -rf ~/.claude/plugins/cache`, restart Claude
   Code, then reinstall. `pluginVersionWarning` (`scripts/lib/plugin-drift.ts`) surfaces a
-  running plugin older than an installed one. **Local-only**: on a machine the run
+  running plugin older than an installed one; `pluginUpdateWarning` (`scripts/lib/plugin-update.ts`)
+  surfaces a running plugin older than the newest `v*` release tag (`scripts/plugin-update-signal.ts`,
+  refreshed each orchestrator turn per `blackhole-state.md` § Plugin-Update Signal). **Local-only**: on a machine the run
   context marks ephemeral (`state_store: branch`), the plugin is installed fresh for each session,
   so there is no stale cache to refresh.
 
