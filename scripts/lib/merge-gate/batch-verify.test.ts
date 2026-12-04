@@ -250,6 +250,24 @@ describe('(i) drop-out: a green batch never merges an unverified subset', () => 
     expect(out.excluded).toEqual([]);
   });
 
+  test('a dropped member that is also ineligible still voids the green batch', () => {
+    const mixed = [cand(1), cand(2, { eligible: false }), cand(3)];
+    const out = settleBatch({ members: mixed, target_branch: 'main', batch_base: base, base_now: base, dropped: [2], batch: 'green', batch_heads: heads(mixed) });
+    expect(out.merge).toEqual([]);
+    expect(out.verify_singly).toEqual([1, 3]);
+    expect(out.excluded.map((e) => e.pr)).toEqual([2]);
+    expect(out.reason).toContain('member dropped #2');
+  });
+
+  test('a dropped member combined with a moved head and a moved base names every cause', () => {
+    const out = settleBatch({ members: three, target_branch: 'main', batch_base: base, base_now: hex('c'), dropped: [2], batch: 'green', batch_heads: { ...heads(three), 3: hex('older') } });
+    expect(out.merge).toEqual([]);
+    expect(out.verify_singly).toEqual([1, 3]);
+    expect(out.reason).toContain('head moved on #3');
+    expect(out.reason).toContain('base moved');
+    expect(out.reason).toContain('member dropped #2');
+  });
+
   test('dropping one of two members leaves no batch', () => {
     const two = [cand(1), cand(2)];
     const out = settleBatch({ members: two, target_branch: 'main', batch_base: base, base_now: base, dropped: [2], batch: 'green', batch_heads: heads(two) });

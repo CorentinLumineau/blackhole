@@ -68,13 +68,11 @@ export function settleBatch(input: { members: BatchCandidate[]; target_branch: s
   const droppedMembers: number[] = [];
   const members = input.members.filter((m) => {
     const why = exclusion(m, target_branch);
+    const isDropped = dropped.includes(m.pr);
+    if (isDropped) droppedMembers.push(m.pr);
     if (why !== null) excluded.push({ pr: m.pr, reason: why });
-    else if (dropped.includes(m.pr)) {
-      droppedMembers.push(m.pr);
-      excluded.push({ pr: m.pr, reason: 'dropped at per-PR gate' });
-      return false;
-    }
-    return why === null;
+    else if (isDropped) excluded.push({ pr: m.pr, reason: 'dropped at per-PR gate' });
+    return why === null && !isDropped;
   });
   if (members.length < 2) {
     for (const m of members) excluded.push({ pr: m.pr, reason: 'fewer than 2 batchable PRs' });

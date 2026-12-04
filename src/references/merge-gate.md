@@ -531,8 +531,8 @@ batch and what a verdict entitles; the orchestrator does the git and CI work and
      missing or malformed base voids the verdict, because the combination verified is no longer the one that
      would land.
    - **Drop-out**: a member refused at steps 0-0.8, LGTM or step 4's automerge hold is passed back as
-     `--dropped <json array of PR numbers>`; it leaves the batch and the remainder goes to `verify_singly`,
-     never merged as an unverified subset.
+     `--dropped <json array of PR numbers>`; it leaves the batch (even when it was also excluded) and the remainder goes to `verify_singly`,
+     never merged as an unverified subset; when fewer than two members remain, the remainder is in `excluded` and takes the per-PR path (step 1).
    - Red or void: every member lands in `verify_singly`; verify each per PR (steps 1-2) and call `settle`
      again with `--singles` and `--single-heads` (the head each single ran on); a green single merges only on
      that same current head, else the member stays in `verify_singly`. `merge` holds the green ones, `failing` the red ones, `pending` the rest.
@@ -570,7 +570,7 @@ and names the failing PR directly.
 | Only one PR is merge-ready, or fewer than two are batchable | `merge-batch.ts plan` returns `per-pr`; no integration ref is built |
 | A member's head moved after the batch ran (a push, a rebase) | `settle` voids the green batch for all members (`verify_singly`); each verifies on its own current head |
 | The target branch tip moved after the batch ran (another merge landed, a member of this batch merged first) | `settle` voids the green batch on the pinned base (`--batch-base` vs `--base-now`); every member verifies singly |
-| A member is refused at a per-PR gate after the batch went green | Re-call `settle` with `--dropped`; the remainder is voided to `verify_singly` and merges only on its own green single |
+| A member is refused at a per-PR gate after the batch went green | Re-call `settle` with `--dropped`; the remainder is voided to `verify_singly` and merges only on its own green single; with fewer than two left it is in `excluded` and takes the per-PR path (step 1) |
 | `merged_into` absent on an older `merged` row | `mergedIntoVerdict()` reports `unknown`, not `base` — an unverified landing stays visibly unverified rather than being backfilled by assumption |
 
 ## Consulted by
