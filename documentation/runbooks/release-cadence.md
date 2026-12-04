@@ -1,6 +1,6 @@
 ---
 type: runbook
-summary: "Day-2 operations for the every-10-merged-PR release cadence: owner kill switch, grouped user-facing notes (script first, optional Sonnet run), force cuts, and failure recovery"
+summary: "Day-2 operations for the every-10-merged-PR release cadence: owner kill switch, deterministic grouped notes from first-parent commit subjects, force cuts, and failure recovery"
 status: current
 review_trigger: "on release workflow, release-cadence, or release script change"
 created: 2026-11-18
@@ -10,8 +10,8 @@ last_updated: 2026-12-03
 # Release cadence
 
 Automated every-**10**-merged-PR release cut for this repository. The threshold is the single
-exported constant `CADENCE_THRESHOLD` in `scripts/lib/release-cadence.ts` — do not copy the
-number into the workflow.
+exported constant `CADENCE_THRESHOLD` in `scripts/lib/release-policy.ts` (re-exported by
+`scripts/lib/release-cadence.ts`) — do not copy the number into the workflow.
 
 Modeled on the monorepo Release Cadence, minus invest catalog / pcfixe. This repo is
 GitHub-hosted `ubuntu-latest` only. `scripts/release.ts`, `VERSIONED_MANIFESTS`, and
@@ -42,11 +42,15 @@ lightweight `disabled-notice` job emits a workflow warning so skips are not sile
 
 Check after a cut: `gh release view vX.Y.Z` — body matches `.github/releases/vX.Y.Z.md`.
 
-## Release notes: grouped and user-facing (script first, optional Sonnet)
+## Release notes: deterministic, from first-parent history
 
 Notes read like a changelog for the person running a campaign: grouped by feature, each item a
 short bold title plus one or two plain sentences on what changes and why it helps. No PR numbers,
-V-codes, ADR ids or file paths. The script does everything it can before any model runs:
+V-codes, ADR ids or file paths. The cut never calls a model.
+
+The pending set comes from `git log --first-parent` since the latest `v*` tag (ADR-063 M3). The
+cadence script maps each squash-merge commit on that chain to a pending PR and builds notes only
+through `buildDeterministicNotes`:
 
 - **Internal work is dropped.** `refactor`, `test`, `ci`, `chore`, `docs`, `perf`, `build`,
   `memory:` and release bookkeeping never appear. A `feat` or `fix` whose title carries an
@@ -59,30 +63,9 @@ V-codes, ADR ids or file paths. The script does everything it can before any mod
   (`launch-gate`, `merge-gate`/`stack`, `status`, `hooks`, `release`, `decisions`) maps to an
   area; anything else lands under `General`, always last.
 
-The deterministic notes (trailer sentences or cleaned titles, grouped by area) are always written
-first and pass `bun run release validate` (100+ characters, TEMPLATE-shaped). A batch with no
-user-facing PR gets the maintenance sentence and never calls the model.
-
-If the owner wants model-drafted prose on top, create a repo secret named
-`CLAUDE_CODE_OAUTH_TOKEN` from a Claude Code subscription token (`claude setup-token` on a machine
-already logged into that subscription). Agents must not create or print this secret.
-
-The cut step is the **only** workflow step that receives the secret, and it passes the value
-only as `CLAUDE_CODE_OAUTH_TOKEN` in that step's environment. The script then:
-
-1. Installs the pinned Claude Code CLI (`@anthropic-ai/claude-code@2.1.296`, same pin as Verify)
-   only when the secret is non-empty.
-2. Runs one `claude -p` with `--model sonnet` (the pinned alias `NOTES_MODEL_ALIAS`),
-   `--max-turns 1`, `--permission-mode dontAsk`, `--permission-prompts none`. No `--allowedTools`.
-   Prompt goes on stdin and carries only the user-facing PRs. Spawn cwd is an empty temp
-   directory so repo `CLAUDE.md` / hooks / tools do not load. `--bare` is **not** used: bare mode
-   skips OAuth, and this path authenticates with the subscription token.
-3. Treats every PR title/body as untrusted data (delimited blocks, stripped control characters,
-   size-capped). Model output is validated (heading, What's new, footer, size cap, at least one
-   `####` group, every bullet bold-titled, no PR number, V-code, ADR id, link, backtick or path,
-   no script / tool-call / secret markers) and written **only** to `.github/releases/vX.Y.Z.md`.
-4. On absent secret, spawn failure, timeout (90s), or validation failure: keep the grouped
-   deterministic notes. The cut never blocks on the model.
+Notes pass `bun run release validate` (100+ characters, TEMPLATE-shaped). A batch with no
+user-facing PR gets the maintenance sentence. Tuning without cutting: `bun run release-policy
+--json` prints class, reason, and pending count offline from the same first-parent history.
 
 ## Algorithm
 
@@ -95,8 +78,9 @@ script still evaluates Verify freshness itself:
 1. Skip if `github.sha` is no longer `origin/main` (queued run went stale).
 2. Skip unless the newest completed, non-cancelled, non-skipped Verify run on `main` is green and an
    ancestor of the tip (ADR-063 M2). A listing failure skips: it never cuts on a guess.
-3. Count merged PRs into `main` since the latest `v*` tag. Cut one batch of 10 even if `N>10`
-   (oldest first). Semver from conventional titles: `feat` = minor, else patch,
+3. Read pending PR commits from first-parent `git log` since the latest `v*` tag and run
+   `decideCut` (batch at `CADENCE_THRESHOLD`, age, immediate, or `force`). One batch of 10 even
+   if `N>10` (oldest first). Semver from conventional titles: `feat` = minor, else patch,
    `BREAKING CHANGE:` / `type!:` = major.
 4. Write `.github/releases/vX.Y.Z.md`, bump `package.json`, `bun run build` so all 7
    `VERSIONED_MANIFESTS` match, commit with `[skip release]`, annotated tag, push `main` + tag.
@@ -104,13 +88,11 @@ script still evaluates Verify freshness itself:
    which publishes the GitHub Release from the notes file. A tag pushed with `GITHUB_TOKEN`
    starts no `push: tags` run by itself, so this call is what publishes a cadence release.
 
-Only `count >= CADENCE_THRESHOLD` or `force` may cut. `N<10` is a no-op unless
-`workflow_dispatch` `force: true`. Early-cut (a `package.json` already above the latest tag) and
-immediate-class (`templates/hooks/**`, `fix(hooks)`, `*(security)`, `Release: immediate`) paths
-are retired. `[skip release]` on HEAD still blocks a below-threshold cut, including `force`.
-A second run after the tag lands does not retag. When a full batch does cut and `package.json`
-is already above the latest tag, the tag is the higher of that version and the classified
-version: never below the classified version.
+Cuts follow `decideCut` classes: `immediate` (`templates/hooks/**`, `fix(hooks)`, `*(security)`,
+`Release: immediate` when the commit is verified), `batch` at `CADENCE_THRESHOLD`, `age` after
+`MAX_AGE`, or `force` on dispatch. `[skip release]` on HEAD still blocks a below-threshold cut,
+including `force`. A second run after the tag lands does not retag. When `package.json` is
+already above the latest tag, `nextCutVersion` never tags below the classified version.
 
 Catalog availability: there is no registry step. The versioned commit on `main` is what the
 Claude `marketplace.json` and Codex `codex-marketplace.json` catalogs resolve, and the tag only

@@ -2,15 +2,17 @@
 // the four cut classes, the freshness predicate and the version rule. Pure functions only: the
 // caller supplies git output, run lists and the clock, so every branch is offline-testable.
 import {
-  CADENCE_THRESHOLD,
   classifyBatch,
+  earlyCutVersion,
   headHasSkipRelease,
   higherCutVersion,
+  orphanReleaseTag,
   type MergedPr,
   type SemverBump,
 } from './release-cadence.ts';
 
-/** Pending PRs that cut a batch release. */
+/** Pending PRs that cut a batch release (sole definition site; re-exported from `release-cadence.ts`). */
+export const CADENCE_THRESHOLD = 10;
 export const RELEASE_THRESHOLD = CADENCE_THRESHOLD;
 /** Age of the oldest pending PR that flushes a release. */
 export const RELEASE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -219,4 +221,80 @@ export function nextCutVersion(
     return { bump: 'minor', version: higherCutVersion(manifestVersion, minor) };
   }
   return { bump: classified.bump, version: higherCutVersion(manifestVersion, classified.nextVersion) };
+}
+
+export type CutState =
+  | 'nothing-pending'
+  | 'tag-without-release'
+  | 'release-commit-without-tag'
+  | 'done'
+  | 'conflict';
+
+export type DetectCutStateInput = {
+  latestTag: string | null;
+  latestTagVersion: string | null;
+  manifestVersion: string;
+  headSubject: string;
+  localTagExists: (tag: string) => boolean;
+  remoteTagExists: (tag: string) => boolean;
+  releaseExists: (tag: string) => boolean;
+  notesExist: (tag: string) => boolean;
+  openPendingCount: number;
+};
+
+/** ADR-063 M8: derive resumable cut state before policy evaluation. */
+export function detectCutState(input: DetectCutStateInput): CutState {
+  const prepareTag = orphanReleaseTag(input.headSubject);
+  const headIsPrepare = prepareTag !== null;
+
+  if (input.latestTag && input.latestTagVersion) {
+    const bumped = earlyCutVersion(input.manifestVersion, input.latestTagVersion);
+    if (bumped !== null) {
+      const bumpedTag = `v${bumped}`;
+      if (
+        !headIsPrepare &&
+        input.openPendingCount === 0 &&
+        !input.localTagExists(bumpedTag) &&
+        !input.remoteTagExists(bumpedTag) &&
+        !(input.manifestVersion === bumped && input.notesExist(bumpedTag))
+      ) {
+        return 'conflict';
+      }
+    }
+  }
+
+  if (headIsPrepare && prepareTag) {
+    if (!input.localTagExists(prepareTag) && !input.remoteTagExists(prepareTag)) {
+      return 'release-commit-without-tag';
+    }
+    return 'done';
+  }
+
+  if (
+    input.latestTag &&
+    (input.localTagExists(input.latestTag) || input.remoteTagExists(input.latestTag)) &&
+    !input.releaseExists(input.latestTag) &&
+    input.openPendingCount === 0
+  ) {
+    return 'tag-without-release';
+  }
+
+  if (input.openPendingCount === 0 && !headIsPrepare) {
+    return 'nothing-pending';
+  }
+
+  return 'nothing-pending';
+}
+
+export function pendingCommitsForCut(commits: PendingCommit[]): PendingCommit[] {
+  return commits.filter((c) => !c.isReleaseCommit && c.prNumber !== null && c.touchesShipped);
+}
+
+export function pendingToMergedPr(commit: PendingCommit): MergedPr {
+  return {
+    number: commit.prNumber ?? 0,
+    title: commit.subject,
+    body: commit.body,
+    mergedAt: commit.committedAt,
+  };
 }
