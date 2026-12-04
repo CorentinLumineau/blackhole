@@ -1040,11 +1040,38 @@ describe('validateStateWrite — wave receipt binding (V-WAVE-02)', () => {
     expect(verdict({ live: flying, candidate: { '42': { status: 'in-flight', phase: 'review', pr: 7, pr_facts: { state: 'OPEN' } } } })).toEqual({ ok: true });
   });
 
-  test('the same advance is bound when it changes anything besides pr and phase, or when pr was already set', () => {
+  test('a forge-sync advance also tolerates reconcile field rewrites (e.g. labels) in the same write', () => {
+    expect(
+      verdict({
+        live: { '42': { ...flying['42'], labels: ['kind/bug'] } },
+        candidate: { '42': { status: 'in-flight', phase: 'review', pr: 7, labels: ['kind/bug', 'pareto:P2'] } },
+      }),
+    ).toEqual({ ok: true });
+    expect(
+      verdict({
+        live: { '42': { ...flying['42'], title: 'old', milestone: null, size: 'xs', ac_count: 0, depends_on: [] } },
+        candidate: {
+          '42': {
+            status: 'in-flight',
+            phase: 'review',
+            pr: 7,
+            title: 'new title',
+            milestone: 'v1.0',
+            size: 's',
+            ac_count: 2,
+            depends_on: [41],
+          },
+        },
+      }),
+    ).toEqual({ ok: true });
+  });
+
+  test('the same advance is bound when it changes anything outside advance and reconcile keys, or when pr was already set', () => {
     const toReview = { status: 'in-flight', phase: 'review', pr: 7 };
     expect(reasonOf({ live: flying, candidate: { '42': { ...toReview, notes: 'also edited' } } })).toContain('changes phase implement to review');
     expect(reasonOf({ live: { '42': { ...flying['42'], pr: 3 } }, candidate: { '42': toReview } })).toContain('changes phase implement to review');
     expect(reasonOf({ live: flying, candidate: { '42': { status: 'in-flight', phase: 'review' } } })).toContain('changes phase implement to review');
+    expect(reasonOf({ live: flying, candidate: { '42': { ...toReview, route: { ui: true } } } })).toContain('changes phase implement to review');
   });
 
   test('a write with no bound transition needs no receipt', () => {
