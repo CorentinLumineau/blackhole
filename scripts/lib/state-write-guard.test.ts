@@ -1073,6 +1073,9 @@ describe('validateStateWrite — wave receipt binding (V-WAVE-02)', () => {
     const changed = Object.keys(after).filter((k) => !isDeepStrictEqual(after[k], (entry as Record<string, unknown>)[k]));
     expect(changed.length).toBeGreaterThan(5);
     for (const k of changed) expect(RECONCILE_FIELDS).toContain(k);
+    // The fixture only varies the forge inputs reconcile reads today; the allowlist itself must never
+    // admit the keys the advance binds.
+    for (const k of ['status', 'dispatch', 'notes', 'worktree', 'migration_slot']) expect(RECONCILE_FIELDS).not.toContain(k);
   });
 
   test('a write with no bound transition needs no receipt', () => {
