@@ -344,6 +344,14 @@ describe('checkPrSizing (D-PRSIZING-01)', () => {
     expect(check.detail).toContain('wave_scheduling.pr_sizing.max_loc');
     expect(exitCodeFromChecks([check])).toBe(0);
   });
+
+  test('readiness met declares and resolves to milestone', () => {
+    const check = checkPrSizing({
+      wave_scheduling: { pr_sizing: { consumer_gate_ready: true, ac_tag_pattern: 'x' } },
+    });
+    expect(check.detail).toContain('declared=milestone');
+    expect(check.detail).toContain('effective=milestone');
+  });
 });
 
 describe('checkVersionBump (D-RELEASE-01)', () => {

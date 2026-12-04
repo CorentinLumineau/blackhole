@@ -403,7 +403,7 @@ Each spawnable unit carries the step chain of its route (`ROUTE_CHAINS`, `chainF
 `WAVE <N>: issues [...]` before spawning. This describes `wave_scheduling.pr_sizing.mode: issue`; in
 effective `milestone` mode `planWave` proposes groups (`proposeGroups`, `scripts/lib/wave-group.ts`) and a group takes one slot as one unit
 of the `parallel_max` dispatch, keyed by its lead; its other members are held as `grouped`. An issue with no parsed acceptance criteria stays a singleton.
-`wave-plan.ts check` refuses (R6) a proposal that splits a group. The effective mode is printed by `bun run scripts/doctor.ts`.
+`wave-plan.ts check` refuses (R6) a proposal that splits a group. The effective mode is printed by `bun run scripts/doctor.ts`. Consumer CI prerequisites for effective `milestone` mode: `documentation/runbooks/pr-sizing-consumer-gate.md`. Post-merge escape rates for grouped vs singleton PRs: `pr_sizing_escape` on `bun run scripts/campaign-status.ts --json`.
 
 ### Step 6 — Persist
 

@@ -92,7 +92,7 @@ scrubbing its values.
 ## Narrowings of ADR-053 slice S1
 
 - Only the `gh` shim exists. A `tea` or `glab` call exits 97 until the slice that needs one adds it.
-- Two scenarios ship: `ingest-new-issue` and `singleton-dispatch` (today's one-issue-one-PR dispatch for two issues of one epic).
+- Three scenarios ship: `ingest-new-issue`, `singleton-dispatch` (`mode: issue` rollback, two PRs for two epic siblings) and `grouped-dispatch` (effective `milestone`, one wave unit and one PR closing both issues).
 
 ## Placeholders
 

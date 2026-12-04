@@ -518,5 +518,6 @@
 | reviews/review-usage-ts-pace-floor-ts-usage-reject-the-ccd-get-usage-payload-that-usage-probe-f.md | Review artifact for issue #1361 (LGTM) | review | current | on file change |
 | runbooks/cloud-agent-plugins.md | Cloud Agents on this repo install Mercure and Blackhole from GitHub, not the marketplace cache | runbook | current | on file change |
 | runbooks/e2e-suite.md | How to run the scenario e2e suite (bun run e2e), add a scenario, read a golden diff and update goldens | runbook | current | on change to e2e/, scripts/e2e.ts or scripts/lib/e2e/ |
+| runbooks/pr-sizing-consumer-gate.md | Consumer CI contract for grouped PRs under wave_scheduling.pr_sizing milestone mode | runbook | current | on change to wave_scheduling.pr_sizing or merge-gate consumer verification |
 | runbooks/release-cadence.md | Day-2 operations for the every-10-merged-PR release cadence: owner kill switch, grouped user-facing notes (script first, optional Sonnet run), force cuts, and failure recovery | runbook | current | on release workflow, release-cadence, or release script change |
 | runbooks/shadcn-skill.md | Blackhole vendors the official shadcn/ui skill at a pinned commit and loads it for UI work when components.json exists | runbook | current | on file change |

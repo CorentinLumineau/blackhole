@@ -3,6 +3,7 @@ import { writeGovernanceActive } from '../merge-gate/review-artifact.ts';
 import { formatScopeLabel } from './scope-label.ts';
 import { parallelMaxOf } from './budget.ts';
 import { WORKER_EFFORT_POLICY, WORKER_MODEL_POLICY } from '../config-defaults.ts';
+import { readPrSizing, resolveEffectiveMode } from '../pr-sizing.ts';
 import type { BlockedClass, BoardItem, ConfigSummaryInput, StageCounts, StatusReport, Tone } from './types.ts';
 
 // The header of the status page: the headline, what blocks the run, the quick links and the config
@@ -96,8 +97,10 @@ export function buildConfigRows(c: ConfigSummaryInput, pluginVersion: string | n
     c.display_targets?.length ? `visual evidence at ${c.display_targets.join(', ')} px` : null,
     c.resource_policy?.testlock_carveout?.allowed ? `test-lock carve-out${c.resource_policy.testlock_carveout.scope ? ` (${c.resource_policy.testlock_carveout.scope})` : ''}` : null,
   ].filter(Boolean).join('; ');
+  const sizing = resolveEffectiveMode(readPrSizing(c as Record<string, unknown>));
   return [
     { key: 'Merge mode', value: c.merge_mode ?? 'unset' },
+    { key: 'PR sizing', value: `declared ${sizing.declared}, effective ${sizing.effective}` },
     { key: 'Autonomy', value: c.autonomy?.mode ?? `gates below confidence ${c.autonomy?.confidence_threshold ?? 80}` },
     { key: 'Concurrency', value: `${parallelMaxOf(c)} workers${incident}` },
     { key: 'Verification', value: verification },

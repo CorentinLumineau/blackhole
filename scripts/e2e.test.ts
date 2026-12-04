@@ -91,14 +91,26 @@ describe('bun run e2e', () => {
 });
 
 // Placeholders: each names behaviour a later milestone of the grouping epic makes true.
-describe('placeholders for grouped dispatch', () => {
-  test.failing('group dispatch: two issues of one epic open one PR closing both', async () => {
-    const out = await runScenario(path.join(SCENARIOS_DIR, 'singleton-dispatch'));
+describe('grouped-dispatch pins milestone-mode behaviour', () => {
+  test('two issues of one epic open one PR closing both and wave-plan groups them', async () => {
+    const out = await runScenario(path.join(SCENARIOS_DIR, 'grouped-dispatch'));
     const created = (out['forge-writes.jsonl'] as Array<{ op: string; body: string }>).filter((w) => w.op === 'pr-create');
     expect(created).toHaveLength(1);
     expect(created[0].body).toMatch(/Closes #11/);
     expect(created[0].body).toMatch(/Closes #12/);
+    const issues = (out['queue.json'] as { issues: Record<string, { pr: number | null }> }).issues;
+    expect(issues['11'].pr).toBe(issues['12'].pr);
+    const trace = out['trace.json'] as Array<{ name: string; stdout: string }>;
+    const plan = trace.find((t) => t.name === 'wave-plan');
+    expect(plan?.stdout).toContain('"members":[11,12]');
   });
+
+  test('singleton-dispatch stays byte-identical with explicit mode issue rollback', async () => {
+    expect(compareGolden(path.join(SCENARIOS_DIR, 'singleton-dispatch'), await runScenario(path.join(SCENARIOS_DIR, 'singleton-dispatch')))).toEqual([]);
+  });
+});
+
+describe('placeholders for grouped dispatch', () => {
 
   test.todo('group-demotion-after-plan-rescore');
   test.todo('epic-to-stacked-milestone-prs');

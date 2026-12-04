@@ -121,6 +121,25 @@ describe('epic orchestration treats the milestone as the unit', () => {
   });
 });
 
+describe('consumer gate contract is documented', () => {
+  const runbook = read('documentation/runbooks/pr-sizing-consumer-gate.md');
+
+  test('the runbook links monorepo 6110 and names the attestation keys', () => {
+    expect(runbook).toContain('monorepo/issues/6110');
+    for (const key of ['consumer_gate_ready', 'ac_tag_pattern', 'gate_tiers']) expect(runbook).toContain(key);
+  });
+
+  test('config-template points at the runbook from consumer_gate_ready', () => {
+    const row = ref('config-template.md').split('\n').find((line) => line.startsWith('| `wave_scheduling.pr_sizing.consumer_gate_ready`'));
+    expect(row).toContain('pr-sizing-consumer-gate.md');
+  });
+
+  test('queue-dag batch selection names escape-rate status data', () => {
+    expect(ref('queue-dag.md')).toContain('pr_sizing_escape');
+    expect(ref('queue-dag.md')).toContain('pr-sizing-consumer-gate.md');
+  });
+});
+
 describe('splitting follows the revert unit, not size', () => {
   const splitting = ref('issue-splitting.md');
   const epic = ref('epic-orchestration.md');
@@ -130,6 +149,7 @@ describe('splitting follows the revert unit, not size', () => {
   test('issue-splitting.md states the revert-unit rule and that size alone never splits', () => {
     expect(splitting).toContain('separately-revertable');
     expect(splitting).toMatch(/size alone/i);
+    expect(splitting).toContain('pr-sizing-consumer-gate.md');
   });
 
   test('issue-splitting.md no longer lists a size or duration split trigger', () => {

@@ -266,6 +266,15 @@ function eventsSection(r: StatusReport): string {
   return section('Recent events', body);
 }
 
+function prSizingEscapeSection(r: StatusReport): string {
+  const fmt = (label: string, b: StatusReport['pr_sizing_escape']['grouped']) => {
+    const rate = b.escape_rate == null ? 'n/a' : `${(b.escape_rate * 100).toFixed(0)}%`;
+    return `${label}: ${b.merged_prs} merged, ${b.post_merge_regressions} post-merge BLOCK, escape ${rate}`;
+  };
+  const lines = [fmt('Grouped', r.pr_sizing_escape.grouped), fmt('Singleton', r.pr_sizing_escape.singleton)];
+  return section('PR sizing escape rate', lineList(lines));
+}
+
 function findingsSection(r: StatusReport): string {
   if (r.ledger_open.length === 0) return section('Open findings', empty('No open findings.'), 0);
   const rows = r.ledger_open.map(
@@ -373,6 +382,7 @@ export function renderStatusHtml(report: StatusReport): string {
     '<details><summary>Details</summary>',
     hostSection(report),
     eventsSection(report),
+    prSizingEscapeSection(report),
     findingsSection(report),
       '</details>',
     '</main>',
