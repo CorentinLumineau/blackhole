@@ -11,8 +11,15 @@ import { readJsonFile, walkFilesAbs } from '../lib/fs.ts';
 // owner decision removed. Only SessionStart (the plugin-root export) may stay registered; the one
 // data file that still ships under hooks/ is the staging gate's sensitive-filename pattern list.
 
-/** Basenames of the retired guard validators; a tracked copy anywhere in a built tree is a regression. */
-export const RETIRED_GUARD_SCRIPTS = ['validate-bash-command.js', 'validate-file-changes.js'];
+/** Basenames of retired guard modules; a copy anywhere in a built tree is a regression (ADR-065, issue #1507). */
+export const RETIRED_GUARD_SCRIPTS = [
+  'validate-bash-command.js',
+  'validate-file-changes.js',
+  'shell-invocation-scan.js',
+  'git-main-clone-guard.js',
+  'worktree-removal-guard.js',
+  'bash-write-target-guard.js',
+];
 
 /** Plugin-bundle file whose `hooks` key registers hook events. `.claude/settings.json` is hand-owned
  * state the build edits in place, so claude-native-settings.check.ts judges it by fingerprint instead. */

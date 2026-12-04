@@ -13,8 +13,15 @@ import * as path from 'path';
 type HookCommand = { command?: unknown };
 type PreToolUseEntry = { matcher?: unknown; hooks?: unknown };
 
-/** Substrings that fingerprint a command as one of the retired guard validators. */
-const RETIRED_GUARD_FINGERPRINTS = ['validate-bash-command.js', 'validate-file-changes.js'];
+/** Substrings that fingerprint a command as a retired guard (keep aligned with hooks.check RETIRED_GUARD_SCRIPTS). */
+const RETIRED_GUARD_FINGERPRINTS = [
+  'validate-bash-command.js',
+  'validate-file-changes.js',
+  'shell-invocation-scan.js',
+  'git-main-clone-guard.js',
+  'worktree-removal-guard.js',
+  'bash-write-target-guard.js',
+];
 
 /** True when `entry` runs a retired blackhole validator — identified by the script filename in its
  * command, not by matcher alone, so a maintainer's own Bash-matcher entry is never removed. */
