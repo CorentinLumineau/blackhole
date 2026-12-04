@@ -1,46 +1,35 @@
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
-import { execSync, spawnSync } from 'child_process';
+import { execSync } from 'child_process';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { readJsonFile } from './lib/fs.ts';
 import {
+  CADENCE_THRESHOLD,
+  decideCut,
+  detectCutState,
   evaluateFreshness,
   FIRST_PARENT_LOG_FORMAT,
+  nextCutVersion,
   parseFirstParentLog,
+  pendingCommitsForCut,
+  pendingToMergedPr,
+  type CutClass,
+  type CutDecision,
   type PendingCommit,
   type VerifyRun,
 } from './lib/release-policy.ts';
-import { publicEntries } from './lib/release-notes.ts';
-import { isAncestor } from './lib/stack-merge.ts';
 import {
-  AI_NOTES_TIMEOUT_MS,
-  CADENCE_THRESHOLD,
-  CLAUDE_CODE_PACKAGE,
-  NOTES_MAX_BYTES,
-  NOTES_MODEL_ALIAS,
-  buildAiNotesPrompt,
   buildDeterministicNotes,
   cadenceEnvAllowsCut,
-  classifyBatch,
-  claudePrintArgs,
-  earlyCutVersion,
-  higherCutVersion,
-  evaluateCadenceGate,
-  filterPrsSince,
   headHasSkipRelease,
   orphanReleaseTag,
   releasePrepareSubject,
-  redactSecret,
   selectBatch,
-  shouldRecheckAfterLock,
   shouldSkipCadenceForParisSunday,
-  parseGhPullPages,
-  validateAiNotes,
-  type AiNotesAttempt,
-  type ClaudeSpawnResult,
+  TRACKING_ISSUE_TITLE,
   type MergedPr,
 } from './lib/release-cadence.ts';
+import { isAncestor } from './lib/stack-merge.ts';
 import {
   bumpVersionAndBuild as bumpPackageVersionAndBuild,
   MANIFEST_PATHS,
@@ -50,7 +39,47 @@ import {
   type ReleaseDeps,
 } from './release.ts';
 
-export { CADENCE_THRESHOLD, CLAUDE_CODE_PACKAGE, NOTES_MODEL_ALIAS };
+export { CADENCE_THRESHOLD };
+
+/**
+ * ADR-063 M2: the newest completed Verify run on `main` is green and an ancestor of the tip.
+ */
+export function verifyFreshness(
+  listRuns: () => VerifyRun[],
+  reachesTip: (runSha: string) => boolean,
+  log: (msg: string) => void,
+): boolean {
+  try {
+    const freshness = evaluateFreshness(listRuns(), reachesTip);
+    if (!freshness.ok) log(`Verify freshness not met: ${freshness.reason}`);
+    return freshness.ok;
+  } catch (err) {
+    log(`Verify freshness could not be determined: ${err instanceof Error ? err.message : String(err)}`);
+    return false;
+  }
+}
+
+/** ADR-063 M2: a commit is verified when it is an ancestor of the newest green Verify run. */
+export function commitVerified(
+  listRuns: () => VerifyRun[],
+  isAncestorOf: (commitSha: string, greenSha: string) => boolean,
+  sha: string,
+  log: (msg: string) => void,
+): boolean {
+  try {
+    const green = evaluateFreshness(listRuns(), () => true);
+    if (!green.ok || green.sha === null) {
+      log(`Commit ${sha} not verified: ${green.reason}`);
+      return false;
+    }
+    const covered = isAncestorOf(sha, green.sha);
+    if (!covered) log(`Commit ${sha} not verified: not an ancestor of green run ${green.sha}`);
+    return covered;
+  } catch (err) {
+    log(`Commit ${sha} verification could not be determined: ${err instanceof Error ? err.message : String(err)}`);
+    return false;
+  }
+}
 
 const root = path.resolve(import.meta.dirname, '..');
 
@@ -66,7 +95,18 @@ export type CadenceAnchor = {
   latestTag: string | null;
   prs: MergedPr[];
   baseVersion: string;
-  earlyCutVersion: string | null;
+};
+
+export type CadenceJsonStatus = {
+  class: CutClass;
+  cut: boolean;
+  reason: string;
+  pending: number;
+  freshness: { ok: boolean; sha: string | null; reason: string };
+  latestTag: string | null;
+  proposedTag: string | null;
+  proposedBump: string | null;
+  threshold: number;
 };
 
 export type ReleaseCadenceDeps = {
@@ -75,14 +115,13 @@ export type ReleaseCadenceDeps = {
   exec: (cmd: string) => string;
   log: (msg: string) => void;
   error: (msg: string) => void;
-  listMergedPrs: () => MergedPr[] | Promise<MergedPr[]>;
   pendingCommits: (latestTag: string | null) => PendingCommit[];
+  listVerifyRuns: () => VerifyRun[];
   latestVTag: () => string | null;
   tagDateIso: (tag: string) => string | null;
   tagExists: (tag: string) => boolean;
   remoteTagExists: (tag: string) => boolean;
-  verifySucceeded: (sha: string) => boolean;
-  /** M2: the commit is covered by the newest green Verify run (an ancestor of it). */
+  releaseExists: (tag: string) => boolean;
   isVerified: (sha: string) => boolean;
   headSha: () => string;
   readPkgVersion: () => string;
@@ -92,7 +131,6 @@ export type ReleaseCadenceDeps = {
   validateRelease: (tag: string) => void;
   tagRelease: (tag: string, rev?: string) => void;
   pushRelease: (tag: string) => void;
-  tryAiNotes: (tag: string, prs: MergedPr[]) => { notes: string | null; attempt: AiNotesAttempt };
   configureGitIdentity: () => void;
   now?: () => Date;
 };
@@ -103,9 +141,9 @@ function usage(): never {
   bun run release-cadence --json                   Machine-readable dry-run
   bun run release-cadence --prepare                Write next-batch notes + bump + build
   bun run release-cadence --cut                    CI: gate → notes → commit → tag → push
-  bun run release-cadence --cut --force            Cut when N < ${CADENCE_THRESHOLD} (maintainer emergency)
+  bun run release-cadence --cut --force            Cut when pending < ${CADENCE_THRESHOLD} (maintainer emergency)
 
-Threshold is CADENCE_THRESHOLD = ${CADENCE_THRESHOLD}; only a full batch or --force may cut. Existing .github/workflows/release.yml
+Threshold is CADENCE_THRESHOLD = ${CADENCE_THRESHOLD}; decideCut classes batch, age, immediate, or force. Existing .github/workflows/release.yml
 publishes the GitHub Release from the annotated tag — this command never creates one itself.`);
   process.exit(1);
 }
@@ -144,15 +182,6 @@ function repoSlug(env: NodeJS.ProcessEnv, git: (cmd: string) => string): string 
   const match = /github\.com[:/](.+?)(?:\.git)?$/.exec(remote);
   if (!match) throw new Error(`Cannot parse GitHub repo from remote: ${remote}`);
   return match[1];
-}
-
-function defaultListMergedPrs(git: (cmd: string) => string, env: NodeJS.ProcessEnv): MergedPr[] {
-  const repo = repoSlug(env, git);
-  const raw = execSync(
-    `gh api --paginate "repos/${repo}/pulls?state=closed&base=main&per_page=100"`,
-    { cwd: root, encoding: 'utf-8', maxBuffer: 64 * 1024 * 1024 },
-  );
-  return parseGhPullPages(raw);
 }
 
 export function parseLatestVTagList(tagList: string): string | null {
@@ -203,23 +232,8 @@ function defaultRemoteTagExists(git: (cmd: string) => string, tag: string): bool
   }
 }
 
-/**
- * ADR-063 M2: the newest completed, non-cancelled, non-skipped Verify run on `main` is green and an
- * ancestor of the tip. Any listing or ancestry failure fails closed (no cut).
- */
-export function verifyFreshness(
-  listRuns: () => VerifyRun[],
-  reachesTip: (runSha: string) => boolean,
-  log: (msg: string) => void,
-): boolean {
-  try {
-    const freshness = evaluateFreshness(listRuns(), reachesTip);
-    if (!freshness.ok) log(`Verify freshness not met: ${freshness.reason}`);
-    return freshness.ok;
-  } catch (err) {
-    log(`Verify freshness could not be determined: ${err instanceof Error ? err.message : String(err)}`);
-    return false;
-  }
+function defaultReleaseExists(_tag: string): boolean {
+  return false;
 }
 
 type GhVerifyRun = { status?: string; conclusion?: string | null; head_sha?: string };
@@ -238,95 +252,13 @@ function listVerifyRuns(git: (cmd: string) => string, env: NodeJS.ProcessEnv): V
   }));
 }
 
-function defaultVerifyFresh(sha: string, git: (cmd: string) => string, env: NodeJS.ProcessEnv): boolean {
-  return verifyFreshness(
-    () => listVerifyRuns(git, env),
-    (runSha) => isAncestor(root, runSha, sha),
-    (msg) => console.log(msg),
-  );
-}
-
-/** ADR-063 M2: a commit is verified when it is an ancestor of the newest green Verify run. Fails closed. */
-export function commitVerified(
-  listRuns: () => VerifyRun[],
-  isAncestorOf: (commitSha: string, greenSha: string) => boolean,
-  sha: string,
-  log: (msg: string) => void,
-): boolean {
-  try {
-    const green = evaluateFreshness(listRuns(), () => true);
-    if (!green.ok || green.sha === null) {
-      log(`Commit ${sha} not verified: ${green.reason}`);
-      return false;
-    }
-    const covered = isAncestorOf(sha, green.sha);
-    if (!covered) log(`Commit ${sha} not verified: not an ancestor of green run ${green.sha}`);
-    return covered;
-  } catch (err) {
-    log(`Commit ${sha} verification could not be determined: ${err instanceof Error ? err.message : String(err)}`);
-    return false;
-  }
-}
-
 function defaultCommitVerified(sha: string, git: (cmd: string) => string, env: NodeJS.ProcessEnv): boolean {
   return commitVerified(
     () => listVerifyRuns(git, env),
     (commitSha, greenSha) => isAncestor(root, commitSha, greenSha),
     sha,
-    (msg) => console.log(msg),
+    () => undefined,
   );
-}
-
-function defaultSpawnClaude(args: string[], input: string, env: NodeJS.ProcessEnv, cwd: string): ClaudeSpawnResult {
-  const result = spawnSync('claude', args, {
-    cwd,
-    encoding: 'utf-8',
-    timeout: AI_NOTES_TIMEOUT_MS,
-    input,
-    env,
-    maxBuffer: NOTES_MAX_BYTES + 64 * 1024,
-  });
-  return {
-    status: result.status,
-    stdout: result.stdout ?? '',
-    stderr: result.stderr ?? '',
-    timedOut: result.error?.message.includes('ETIMEDOUT') === true || result.signal === 'SIGTERM',
-  };
-}
-
-export function tryAiNotesFromSpawn(opts: {
-  tag: string;
-  prs: MergedPr[];
-  token: string | undefined;
-  spawn: (args: string[], input: string, env: NodeJS.ProcessEnv, cwd: string) => ClaudeSpawnResult;
-  env?: NodeJS.ProcessEnv;
-  mkdtemp?: (prefix: string) => string;
-  rm?: (dir: string) => void;
-}): { notes: string | null; attempt: AiNotesAttempt } {
-  const token = opts.token;
-  if (!token) return { notes: null, attempt: { status: 'fallback', reason: 'no-token' } };
-
-  const tmp = (opts.mkdtemp ?? ((prefix) => fs.mkdtempSync(path.join(os.tmpdir(), prefix))))(
-    'cadence-ai-notes-',
-  );
-  try {
-    const childEnv: NodeJS.ProcessEnv = {
-      PATH: opts.env?.PATH ?? process.env.PATH,
-      HOME: opts.env?.HOME ?? process.env.HOME,
-      LANG: opts.env?.LANG ?? process.env.LANG,
-      CLAUDE_CODE_OAUTH_TOKEN: token,
-    };
-    const result = opts.spawn(claudePrintArgs(), buildAiNotesPrompt(opts.tag, opts.prs), childEnv, tmp);
-    if (result.timedOut) return { notes: null, attempt: { status: 'fallback', reason: 'timeout' } };
-    if (result.status !== 0) return { notes: null, attempt: { status: 'fallback', reason: 'spawn-failed' } };
-    const validated = validateAiNotes(opts.tag, redactSecret(result.stdout, token));
-    if (!validated) return { notes: null, attempt: { status: 'fallback', reason: 'invalid-output' } };
-    return { notes: validated, attempt: { status: 'written' } };
-  } catch {
-    return { notes: null, attempt: { status: 'fallback', reason: 'spawn-failed' } };
-  } finally {
-    (opts.rm ?? ((dir) => fs.rmSync(dir, { recursive: true, force: true })))(tmp);
-  }
 }
 
 function versionFromTag(tag: string | null, pkgVersion: string): string {
@@ -334,25 +266,59 @@ function versionFromTag(tag: string | null, pkgVersion: string): string {
   return tag.startsWith('v') ? tag.slice(1) : tag;
 }
 
-export async function resolveAnchor(deps: ReleaseCadenceDeps): Promise<CadenceAnchor> {
+export type CadenceEvaluation = {
+  anchor: CadenceAnchor;
+  decision: CutDecision;
+  freshness: ReturnType<typeof evaluateFreshness>;
+  proposedTag: string | null;
+  proposedBump: string | null;
+};
+
+function evaluateCadence(deps: ReleaseCadenceDeps, force: boolean): CadenceEvaluation {
   const latestTag = deps.latestVTag();
+  const commits = deps.pendingCommits(latestTag);
   const pkgVersion = deps.readPkgVersion();
-  const all = await Promise.resolve(deps.listMergedPrs());
-  const since = latestTag ? deps.tagDateIso(latestTag) : null;
-  if (latestTag && !since) {
-    throw new Error(`Cannot read commit date for tag ${latestTag}`);
-  }
-  const prs = filterPrsSince(all, since);
   const baseVersion = versionFromTag(latestTag, pkgVersion);
-  const bumped = latestTag ? earlyCutVersion(pkgVersion, baseVersion) : null;
-  const manualRelease = bumped !== null && deps.notesExist(`v${bumped}`);
-  return {
-    count: prs.length,
+  const batch = pendingCommitsForCut(commits);
+  const prs = batch.map(pendingToMergedPr);
+  const anchor: CadenceAnchor = {
+    count: batch.length,
     latestTag,
     prs,
     baseVersion,
-    earlyCutVersion: manualRelease ? null : bumped,
   };
+
+  const since = latestTag ? deps.tagDateIso(latestTag) : null;
+  const lastTagAt = since ? new Date(since) : null;
+  const tip = deps.headSha();
+  let freshness: ReturnType<typeof evaluateFreshness>;
+  try {
+    freshness = evaluateFreshness(deps.listVerifyRuns(), (runSha) => isAncestor(root, runSha, tip));
+  } catch (err) {
+    freshness = {
+      ok: false,
+      sha: null,
+      reason: err instanceof Error ? err.message : String(err),
+    };
+  }
+  const decision = decideCut({
+    commits,
+    now: deps.now?.() ?? new Date(),
+    lastTagAt,
+    force,
+    freshness,
+    isVerified: deps.isVerified,
+  });
+
+  let proposedTag: string | null = null;
+  let proposedBump: string | null = null;
+  if (decision.cut && latestTag) {
+    const { bump, version } = nextCutVersion(baseVersion, pkgVersion, commits);
+    proposedTag = `v${version}`;
+    proposedBump = bump;
+  }
+
+  return { anchor, decision, freshness, proposedTag, proposedBump };
 }
 
 function writeNotesFile(repoRoot: string, tag: string, markdown: string): void {
@@ -370,13 +336,13 @@ export function createDefaultReleaseCadenceDeps(repoRoot = root): ReleaseCadence
     exec: git,
     log: (msg) => console.log(msg),
     error: (msg) => console.error(msg),
-    listMergedPrs: () => defaultListMergedPrs(git, process.env),
     pendingCommits: (latestTag) => defaultPendingCommits(git, latestTag),
+    listVerifyRuns: () => listVerifyRuns(git, process.env),
     latestVTag: () => defaultLatestVTag(git),
     tagDateIso: (tag) => defaultTagDateIso(git, tag),
     tagExists: (tag) => defaultTagExists(git, tag),
     remoteTagExists: (tag) => defaultRemoteTagExists(git, tag),
-    verifySucceeded: (sha) => defaultVerifyFresh(sha, git, process.env),
+    releaseExists: (tag) => defaultReleaseExists(tag),
     isVerified: (sha) => defaultCommitVerified(sha, git, process.env),
     headSha: () => git('git rev-parse HEAD'),
     readPkgVersion: () => {
@@ -389,14 +355,6 @@ export function createDefaultReleaseCadenceDeps(repoRoot = root): ReleaseCadence
     validateRelease: (tag) => validateRelease(repoRoot, tag, { allowDirty: true, deps: releaseDeps }),
     tagRelease: (tag, rev) => tagRelease(repoRoot, tag, releaseDeps, rev),
     pushRelease: (tag) => pushRelease(repoRoot, tag, releaseDeps),
-    tryAiNotes: (tag, prs) =>
-      tryAiNotesFromSpawn({
-        tag,
-        prs,
-        token: process.env.CLAUDE_CODE_OAUTH_TOKEN,
-        spawn: defaultSpawnClaude,
-        env: process.env,
-      }),
     configureGitIdentity: () => {
       if (process.env.CI === 'true') {
         execSync('git config user.name "github-actions[bot]"', { cwd: repoRoot });
@@ -411,52 +369,6 @@ function quotedGitPaths(paths: string[]): string {
   return paths.map((p) => `'${p.replace(/'/g, `'\\''`)}'`).join(' ');
 }
 
-export async function dryRunStatus(args: CliArgs, deps: ReleaseCadenceDeps): Promise<CadenceAnchor & {
-  wouldCut: boolean;
-  proposedTag: string | null;
-  proposedBump: string | null;
-}> {
-  const anchor = await resolveAnchor(deps);
-  const skipReleaseOnHead = headHasSkipRelease(safeHeadSubject(deps));
-  const decision = evaluateCadenceGate({
-    skipReleaseOnHead,
-    mergedPrCount: anchor.count,
-    threshold: CADENCE_THRESHOLD,
-    force: args.force,
-  });
-  const now = deps.now?.() ?? new Date();
-  const parisSunday = shouldSkipCadenceForParisSunday(now, args.force);
-  const batch = selectBatch(anchor.prs, CADENCE_THRESHOLD);
-  const classified = batch.length > 0 ? classifyBatch(batch, anchor.baseVersion) : null;
-  const proposedVersion = anchor.earlyCutVersion
-    ? (classified ? higherCutVersion(anchor.earlyCutVersion, classified.nextVersion) : anchor.earlyCutVersion)
-    : (classified?.nextVersion ?? null);
-  const status = {
-    ...anchor,
-    wouldCut: decision === 'cut' && !parisSunday,
-    proposedTag: proposedVersion ? `v${proposedVersion}` : null,
-    proposedBump: anchor.earlyCutVersion && proposedVersion === anchor.earlyCutVersion ? 'early' : (classified?.bump ?? null),
-    threshold: CADENCE_THRESHOLD,
-    skipReleaseOnHead,
-  };
-
-  if (args.json) {
-    deps.log(JSON.stringify(status, null, 2));
-  } else {
-    deps.log('Release cadence status (dry-run):');
-    deps.log(`  Merged PRs since ${anchor.latestTag ?? 'beginning'}: ${anchor.count}`);
-    deps.log(`  Threshold: ${CADENCE_THRESHOLD}`);
-    deps.log(`  Would cut release: ${status.wouldCut ? 'yes' : 'no'}`);
-    if (skipReleaseOnHead) deps.log('  HEAD commit contains [skip release]');
-    if (parisSunday) deps.log('  Europe/Paris is Sunday — automatic cut skipped (no Sunday work).');
-    if (status.proposedTag) {
-      deps.log(`  Proposed tag: ${status.proposedTag} (${status.proposedBump})`);
-    }
-    if (anchor.count === 0) deps.log('  Nothing to release.');
-  }
-  return status;
-}
-
 function safeHeadSubject(deps: ReleaseCadenceDeps): string {
   try {
     return deps.git('git log -1 --format=%s');
@@ -465,37 +377,51 @@ function safeHeadSubject(deps: ReleaseCadenceDeps): string {
   }
 }
 
-function notesForBatch(
-  tag: string,
-  batch: MergedPr[],
-  deps: ReleaseCadenceDeps,
-): { notes: string; source: 'ai' | 'deterministic' } {
-  const deterministic = buildDeterministicNotes(tag, batch);
-  const publicPrs = publicEntries(batch).map((entry) => entry.pr);
-  if (publicPrs.length === 0) {
-    deps.log('No user-facing PR in this batch — using deterministic notes, no model call');
-    return { notes: deterministic, source: 'deterministic' };
+export async function dryRunStatus(args: CliArgs, deps: ReleaseCadenceDeps): Promise<CadenceJsonStatus> {
+  const evald = evaluateCadence(deps, args.force);
+  const now = deps.now?.() ?? new Date();
+  const parisSunday = shouldSkipCadenceForParisSunday(now, args.force);
+  const wouldCut = evald.decision.cut && !parisSunday;
+
+  const status: CadenceJsonStatus = {
+    class: evald.decision.class,
+    cut: wouldCut,
+    reason: evald.decision.reason,
+    pending: evald.decision.pending,
+    freshness: evald.freshness,
+    latestTag: evald.anchor.latestTag,
+    proposedTag: wouldCut ? evald.proposedTag : null,
+    proposedBump: wouldCut ? evald.proposedBump : null,
+    threshold: CADENCE_THRESHOLD,
+  };
+
+  if (args.json) {
+    deps.log(JSON.stringify(status, null, 2));
+  } else {
+    deps.log('Release cadence status (dry-run):');
+    deps.log(`  Class: ${status.class} (${status.reason})`);
+    deps.log(`  Pending shipped PRs since ${evald.anchor.latestTag ?? 'beginning'}: ${status.pending}`);
+    deps.log(`  Threshold: ${CADENCE_THRESHOLD}`);
+    deps.log(`  Would cut release: ${wouldCut ? 'yes' : 'no'}`);
+    if (parisSunday) deps.log('  Europe/Paris is Sunday — automatic cut skipped (no Sunday work).');
+    if (status.proposedTag) {
+      deps.log(`  Proposed tag: ${status.proposedTag} (${status.proposedBump})`);
+    }
+    if (status.pending === 0) deps.log('  Nothing to release.');
   }
-  const ai = deps.tryAiNotes(tag, publicPrs);
-  if (ai.notes) {
-    deps.log(`AI release notes written for ${tag} (Sonnet)`);
-    return { notes: ai.notes, source: 'ai' };
-  }
-  if (ai.attempt.status === 'fallback' && ai.attempt.reason !== 'no-token') {
-    deps.log(`AI release notes fallback (${ai.attempt.reason}) — using deterministic notes`);
-  } else if (ai.attempt.status === 'fallback' && ai.attempt.reason === 'no-token') {
-    deps.log('CLAUDE_CODE_OAUTH_TOKEN unset — using deterministic notes');
-  }
-  return { notes: deterministic, source: 'deterministic' };
+  return status;
 }
 
-function resolveTargetRelease(anchor: CadenceAnchor) {
+function notesForBatch(tag: string, batch: MergedPr[], deps: ReleaseCadenceDeps): string {
+  const notes = buildDeterministicNotes(tag, batch);
+  deps.log(`Deterministic release notes for ${tag}`);
+  return notes;
+}
+
+function resolveTargetRelease(anchor: CadenceAnchor, commits: PendingCommit[], pkgVersion: string) {
   const batch = selectBatch(anchor.prs, CADENCE_THRESHOLD);
-  const classified = classifyBatch(batch, anchor.baseVersion);
-  const version = anchor.earlyCutVersion
-    ? higherCutVersion(anchor.earlyCutVersion, classified.nextVersion)
-    : classified.nextVersion;
-  return { batch, classified, version, tag: `v${version}` };
+  const { bump, version } = nextCutVersion(anchor.baseVersion, pkgVersion, commits);
+  return { batch, bump, version, tag: `v${version}` };
 }
 
 /** True when a prior cadence run already committed notes and bumped package.json on main without pushing the tag. */
@@ -517,32 +443,25 @@ export function isAlreadyPreparedCadenceRelease(
 export async function prepareCadenceRelease(
   args: CliArgs,
   deps: ReleaseCadenceDeps,
-  opts: { skipThresholdCheck?: boolean } = {},
+  opts: { skipPolicyCheck?: boolean } = {},
 ): Promise<string | null> {
-  const anchor = await resolveAnchor(deps);
-  if (anchor.prs.length === 0) {
+  const evald = evaluateCadence(deps, args.force);
+  if (evald.anchor.prs.length === 0 && evald.decision.class === 'none') {
     deps.log('Nothing to release.');
     return null;
   }
-  if (
-    !opts.skipThresholdCheck &&
-    anchor.count < CADENCE_THRESHOLD &&
-    !args.force
-  ) {
-    deps.log(
-      `Only ${anchor.count} pending PR(s) since ${anchor.latestTag ?? 'beginning'} — below threshold ${CADENCE_THRESHOLD}.`,
-    );
+  if (!opts.skipPolicyCheck && !evald.decision.cut) {
+    deps.log(`No cut: ${evald.decision.class} — ${evald.decision.reason}`);
     return null;
   }
-  if (!anchor.latestTag) {
+  if (!evald.anchor.latestTag) {
     deps.error('No v* tag found — refusing to prepare. Create a baseline release first.');
     process.exit(1);
   }
 
-  const { batch, classified, version, tag } = resolveTargetRelease(anchor);
-  if (anchor.earlyCutVersion) {
-    deps.log(`package.json already at ${anchor.earlyCutVersion}, tagging ${version} (latest tag ${anchor.latestTag})`);
-  }
+  const commits = deps.pendingCommits(evald.anchor.latestTag);
+  const pkgVersion = deps.readPkgVersion();
+  const { batch, bump, version, tag } = resolveTargetRelease(evald.anchor, commits, pkgVersion);
 
   if (deps.tagExists(tag) || deps.remoteTagExists(tag)) {
     deps.error(`Tag ${tag} already exists. Refusing to retag.`);
@@ -554,11 +473,13 @@ export async function prepareCadenceRelease(
     process.exit(1);
   }
 
-  const { notes, source } = notesForBatch(tag, batch, deps);
+  const notes = notesForBatch(tag, batch, deps);
   deps.writeNotes(tag, notes);
   deps.bumpVersionAndBuild(version);
-  deps.log(`Prepared release ${tag} (${anchor.earlyCutVersion && version === anchor.earlyCutVersion ? 'early' : classified.bump}, notes=${source})`);
-  deps.log(`  PR range: #${batch[0]!.number}–#${batch[batch.length - 1]!.number} (${batch.length} of ${anchor.count})`);
+  deps.log(`Prepared release ${tag} (${bump})`);
+  if (batch.length > 0) {
+    deps.log(`  PR range: #${batch[0]!.number}–#${batch[batch.length - 1]!.number} (${batch.length} of ${evald.anchor.count})`);
+  }
   return tag;
 }
 
@@ -588,6 +509,15 @@ function tagAndPush(tag: string, deps: ReleaseCadenceDeps, rev?: string): void {
   }
 }
 
+async function tagReleaseOnceOrFail(tag: string, deps: ReleaseCadenceDeps, rev?: string): Promise<void> {
+  try {
+    tagAndPush(tag, deps, rev);
+  } catch {
+    deps.error(`Tagging refused for ${tag} — tracking issue: ${TRACKING_ISSUE_TITLE}`);
+    process.exit(1);
+  }
+}
+
 export async function cutRelease(args: CliArgs, deps: ReleaseCadenceDeps): Promise<void> {
   if (!cadenceEnvAllowsCut(deps.env)) {
     deps.log("RELEASE_CADENCE_ENABLED is 'false' (kill switch) — skipping cadence cut.");
@@ -597,6 +527,58 @@ export async function cutRelease(args: CliArgs, deps: ReleaseCadenceDeps): Promi
   deps.configureGitIdentity();
 
   const headSubject = safeHeadSubject(deps);
+  const latestTag = deps.latestVTag();
+  const commits = deps.pendingCommits(latestTag);
+  const pendingShipped = pendingCommitsForCut(commits).length;
+  const pkgVersion = deps.readPkgVersion();
+  const tagVersion = latestTag ? versionFromTag(latestTag, pkgVersion) : null;
+
+  const m8 = detectCutState({
+    latestTag,
+    latestTagVersion: tagVersion,
+    manifestVersion: pkgVersion,
+    headSubject,
+    localTagExists: (t) => deps.tagExists(t),
+    remoteTagExists: (t) => deps.remoteTagExists(t),
+    releaseExists: (t) => deps.releaseExists(t),
+    notesExist: (t) => deps.notesExist(t),
+    openPendingCount: pendingShipped,
+  });
+
+  deps.log(`M8 cut state: ${m8}`);
+
+  switch (m8) {
+    case 'tag-without-release':
+      deps.log(`Tag ${latestTag} exists without a GitHub Release — finishRelease (workflow slice 2b)`);
+      return;
+    case 'conflict':
+      deps.error('Manifest version disagrees with release tags — refusing to cut. Fix the repo state manually.');
+      process.exit(1);
+      break;
+    case 'done':
+      deps.error('Tag already exists. Refusing to retag.');
+      process.exit(1);
+      break;
+    case 'release-commit-without-tag': {
+      const orphan = orphanReleaseTag(headSubject);
+      if (orphan) {
+        deps.log(`M8: tagging orphaned prepare commit as ${orphan}`);
+        const rev = commits.find((c) => c.subject === releasePrepareSubject(orphan))?.sha;
+        await tagReleaseOnceOrFail(orphan, deps, rev);
+        deps.log('');
+        deps.log(`✓ Release ${orphan} cut — existing release.yml will publish the GitHub Release`);
+        return;
+      }
+      break;
+    }
+    case 'nothing-pending':
+      break;
+    default: {
+      const exhaustive: never = m8;
+      throw new Error(`Unhandled cut state: ${exhaustive}`);
+    }
+  }
+
   const orphan = orphanReleaseTag(headSubject);
   if (orphan && !deps.tagExists(orphan) && !deps.remoteTagExists(orphan)) {
     deps.log(`Resuming orphaned release ${orphan}: release commit at HEAD has no tag.`);
@@ -612,67 +594,53 @@ export async function cutRelease(args: CliArgs, deps: ReleaseCadenceDeps): Promi
     return;
   }
 
-  const skipReleaseOnHead = headHasSkipRelease(headSubject);
-  const first = await resolveAnchor(deps);
-  const firstDecision = evaluateCadenceGate({
-    skipReleaseOnHead,
-    mergedPrCount: first.count,
-    threshold: CADENCE_THRESHOLD,
-    force: args.force,
-  });
+  if (headHasSkipRelease(headSubject) && pendingShipped < CADENCE_THRESHOLD) {
+    deps.log(
+      `HEAD contains [skip release] and only ${pendingShipped} shipped PR(s) are pending (threshold ${CADENCE_THRESHOLD}) — skipping cadence cut.`,
+    );
+    return;
+  }
 
-  if (firstDecision === 'skip') {
-    deps.log(
-      `HEAD contains [skip release] and only ${first.count} PR(s) are pending (threshold ${CADENCE_THRESHOLD}) — skipping cadence cut.`,
-    );
+  const first = evaluateCadence(deps, args.force);
+  if (!first.decision.cut) {
+    deps.log(`No cut (${first.decision.class}): ${first.decision.reason}`);
     return;
   }
-  if (firstDecision === 'no-op') {
-    deps.log(
-      `Only ${first.count} merged PR(s) since ${first.latestTag ?? 'beginning'} — below threshold ${CADENCE_THRESHOLD}.`,
-    );
-    return;
-  }
-  if (!first.latestTag) {
+  if (!first.anchor.latestTag) {
     deps.error('No v* tag found — refusing to cut. Create a baseline release first.');
     process.exit(1);
   }
 
-  const sha = deps.headSha();
-  if (!deps.verifySucceeded(sha)) {
-    deps.log(`Verify freshness not satisfied for ${sha} — skipping cadence cut.`);
+  if (!first.freshness.ok) {
+    deps.log(`Verify freshness not satisfied: ${first.freshness.reason} — skipping cadence cut.`);
     return;
   }
 
-  const second = await resolveAnchor(deps);
-  if (!shouldRecheckAfterLock(
-      first.count,
-      second.count,
-      CADENCE_THRESHOLD,
-      args.force,
-    )) {
+  const second = evaluateCadence(deps, args.force);
+  if (!second.decision.cut) {
     deps.log(
-      `Post-lock re-check: ${second.count} PR(s) since ${second.latestTag ?? 'beginning'} — below threshold; another run may have released.`,
+      `Post-lock re-check: ${second.decision.class} — ${second.decision.reason}; another run may have released.`,
     );
     return;
   }
 
-  const target = second.prs.length > 0 ? resolveTargetRelease(second) : null;
-  let tag: string | null;
+  const allCommits = deps.pendingCommits(second.anchor.latestTag);
+  const { version, tag } = resolveTargetRelease(second.anchor, allCommits, deps.readPkgVersion());
   let tagRev: string | undefined;
-  if (target && isAlreadyPreparedCadenceRelease(target.tag, target.version, second.latestTag, deps)) {
-    tag = target.tag;
-    tagRev = deps.pendingCommits(second.latestTag).find((c) => c.subject === releasePrepareSubject(target.tag))?.sha;
-    deps.log(
-      `Resuming already-prepared release ${target.tag} (notes and package.json ${target.version} already on main) — skipping prepare and commit.`,
-    );
+  if (isAlreadyPreparedCadenceRelease(tag, version, second.anchor.latestTag, deps)) {
+    tagRev = allCommits.find((c) => c.subject === releasePrepareSubject(tag))?.sha;
+    deps.log(`Resuming already-prepared release ${tag} — skipping prepare and commit.`);
   } else {
-    tag = await prepareCadenceRelease(args, deps, { skipThresholdCheck: true });
-    if (!tag) return;
+    if (deps.notesExist(tag)) {
+      deps.error(`Release notes already exist: .github/releases/${tag}.md`);
+      process.exit(1);
+    }
+    const prepared = await prepareCadenceRelease(args, deps, { skipPolicyCheck: true });
+    if (!prepared) return;
 
     try {
-      deps.git(`git add ${quotedGitPaths(releaseCommitPaths(tag))}`);
-      deps.git(`git commit -m "${releasePrepareSubject(tag)}"`);
+      deps.git(`git add ${quotedGitPaths(releaseCommitPaths(prepared))}`);
+      deps.git(`git commit -m "${releasePrepareSubject(prepared)}"`);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       deps.error(`Failed to commit release artifacts: ${message}`);
@@ -684,7 +652,7 @@ export async function cutRelease(args: CliArgs, deps: ReleaseCadenceDeps): Promi
 
   deps.log('');
   deps.log(`✓ Release ${tag} cut — existing release.yml will publish the GitHub Release`);
-  deps.log(`  PRs since ${first.latestTag}: ${first.count} (threshold ${CADENCE_THRESHOLD})`);
+  deps.log(`  Policy: ${second.decision.class} — ${second.decision.reason} (threshold ${CADENCE_THRESHOLD})`);
 }
 
 async function main(): Promise<void> {
@@ -706,7 +674,7 @@ async function main(): Promise<void> {
 if (import.meta.main) {
   main().catch((error) => {
     const message = error instanceof Error ? error.message : String(error);
-    console.error(redactSecret(message, process.env.CLAUDE_CODE_OAUTH_TOKEN));
+    console.error(message);
     process.exit(1);
   });
 }

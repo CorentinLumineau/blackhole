@@ -10,13 +10,7 @@ import {
   readChangelogTrailer,
   scanPublicLines,
 } from './release-notes.ts';
-import {
-  NOTES_FOOTER,
-  buildAiNotesPrompt,
-  buildDeterministicNotes,
-  validateAiNotes,
-  type MergedPr,
-} from './release-cadence.ts';
+import { NOTES_FOOTER, buildDeterministicNotes, type MergedPr } from './release-cadence.ts';
 
 function pr(number: number, title: string, body = ''): MergedPr {
   return { number, title, body, mergedAt: `2026-11-01T00:${String(number % 60).padStart(2, '0')}:00Z` };
@@ -184,88 +178,6 @@ describe('deterministic and AI notes use the public format', () => {
     expect(notes).not.toContain('####');
   });
 
-  test('the prompt carries area hints and omits internal PRs and PR numbers', () => {
-    const prompt = buildAiNotesPrompt('v0.39.0', batch);
-    expect(prompt).toContain('area: Launch gate');
-    expect(prompt).not.toContain('split module');
-    expect(prompt).not.toContain('v0.39.0 [skip');
-    expect(prompt).not.toMatch(/PR #\d/);
-    expect(prompt).toContain('- **Short title.**');
-  });
-});
-
-describe('validateAiNotes output scan', () => {
-  const doc = (tag: string, body: string[]): string =>
-    [
-      `## Release — backlog-campaign ${tag}`,
-      '',
-      `### ✨ What's new in ${tag}`,
-      '',
-      ...body,
-      '',
-      '---',
-      '',
-      NOTES_FOOTER,
-      '',
-    ].join('\n');
-  const good = ['#### Releases', '', '- **Readable notes.** Each release now explains what changed for you and why it helps.'];
-
-  test('accepts a well-formed grouped document', () => {
-    expect(validateAiNotes('v0.39.0', doc('v0.39.0', good))).toContain('**Readable notes.**');
-  });
-
-  test('rejects a PR link, V-code, path, number, or backtick in a bullet', () => {
-    const bad = [
-      '- **Readable notes.** See [#5](https://github.com/CorentinLumineau/blackhole/pull/5) for the change.',
-      '- **Readable notes.** Tracked as V-INT-02 in the catalog of rules.',
-      '- **Readable notes.** Lives in scripts/lib/release-cadence.ts today and tomorrow.',
-      '- **Readable notes.** Closes #5 and makes every future release easier to read.',
-      '- **Readable notes.** Uses `claude` to write each release summary for the owner.',
-      '- **Readable notes.** Described in ADR-063 and the wider release runbook for you.',
-    ];
-    for (const line of bad) {
-      expect(validateAiNotes('v0.39.0', doc('v0.39.0', ['#### Releases', '', line]))).toBeNull();
-    }
-  });
-
-  test('rejects a bullet that is not bold-title shaped, a missing group heading, or no bullets', () => {
-    expect(validateAiNotes('v0.39.0', doc('v0.39.0', ['#### Releases', '', '- Plain bullet with no bold title at all in it.']))).toBeNull();
-    expect(validateAiNotes('v0.39.0', doc('v0.39.0', [good[2]]))).toBeNull();
-    expect(
-      validateAiNotes('v0.39.0', doc('v0.39.0', ['#### Releases', '', 'Just prose with no bullets, long enough to pass the floor on its own.'])),
-    ).toBeNull();
-  });
-
-  test('allow-list: rejects markup GitHub renders that no identifier check would catch', () => {
-    const t = '- **Readable notes.** ';
-    const bad = [
-      t + 'Each release now says <b>what</b> changed for you and why it helps.',
-      t + 'Read [the details](somewhere) for what changed for you and why.',
-      '- **Readable notes.** ![chart](pic) shows what changed for you and why it helps.',
-      t + 'See <https://example.org> for what changed for you and why it helps.',
-      t + 'Thanks @someone for the change that helps you and every other user.',
-      '| a | b |',
-      '> Quoted advice that changes nothing for you but still renders as a quote.',
-      '```',
-      '- **Readable *notes*.** Each release now explains what changed for you and why.',
-      t + 'Each release now explains what changed for you at www.example.com today.',
-      t + 'Each release now explains what changed for you and why it_helps a lot.',
-      '- Plain bullet with no bold title at all, long enough to pass the floor.',
-    ];
-    for (const line of bad) {
-      expect(validateAiNotes('v0.39.0', doc('v0.39.0', ['#### Releases', '', line]))).toBeNull();
-    }
-    expect(validateAiNotes('v0.39.0', doc('v0.39.0', ['#### Releases & more!', '', good[2]]))).toBeNull();
-  });
-
-  test('allow-list: accepts a French sentence with accents and allowed punctuation', () => {
-    const fr = [
-      '#### Qualité & sécurité',
-      '',
-      '- **Notes plus claires.** Chaque version explique ce qui change pour vous : l’essentiel, en 3 phrases (50 % plus court) - sans jargon !',
-    ];
-    expect(validateAiNotes('v0.39.0', doc('v0.39.0', fr))).toContain('Notes plus claires.');
-  });
 });
 
 describe('deterministic path allow-list', () => {
@@ -289,25 +201,4 @@ describe('deterministic path allow-list', () => {
     ]);
   });
 
-  test('a bullet with an em dash and quotes passes validation', () => {
-    const notes = [
-      "## Release — backlog-campaign v0.39.0",
-      '',
-      "### ✨ What's new in v0.39.0",
-      '',
-      '#### Releases',
-      '',
-      '- **Readable notes.** Each release now says “what changed” — and why it helps you.',
-      '',
-      '---',
-      '',
-      NOTES_FOOTER,
-      '',
-    ].join('\n');
-    expect(validateAiNotes('v0.39.0', notes)).toContain('“what changed” —');
-  });
-
-  test('the prompt asks for single-line bullets without slashes, ampersands or plus signs', () => {
-    expect(buildAiNotesPrompt('v0.39.0', [])).toContain('no slashes, ampersands or plus signs');
-  });
 });

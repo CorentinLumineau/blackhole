@@ -6,6 +6,7 @@ import {
   RELEASE_THRESHOLD,
   SHIPPED_PATHS,
   decideCut,
+  detectCutState,
   matchesPathRule,
   evaluateFreshness,
   nextCutVersion,
@@ -235,6 +236,117 @@ describe('SHIPPED_PATHS', () => {
   test('leaves maintainer-only trees out', () => {
     expect(matchesPathRule('.cursor/rules/x.mdc', SHIPPED_PATHS)).toBe(false);
     expect(matchesPathRule('.claude/settings.json', SHIPPED_PATHS)).toBe(false);
+  });
+});
+
+describe('detectCutState (M8)', () => {
+  const base = {
+    latestTag: 'v1.0.0' as string | null,
+    latestTagVersion: '1.0.0' as string | null,
+    manifestVersion: '1.0.0',
+    headSubject: 'feat: work (#1)',
+    openPendingCount: 1,
+  };
+
+  test('nothing pending when no shipped work and HEAD is not a prepare commit', () => {
+    expect(
+      detectCutState({
+        ...base,
+        openPendingCount: 0,
+        localTagExists: () => false,
+        remoteTagExists: () => false,
+        releaseExists: () => false,
+        notesExist: () => false,
+      }),
+    ).toBe('nothing-pending');
+  });
+
+  test('release-commit-without-tag when HEAD is a prepare commit without the tag', () => {
+    expect(
+      detectCutState({
+        ...base,
+        headSubject: 'chore(release): prepare v1.2.0 [skip release]',
+        localTagExists: () => false,
+        remoteTagExists: () => false,
+        releaseExists: () => false,
+        notesExist: () => false,
+      }),
+    ).toBe('release-commit-without-tag');
+  });
+
+  test('done when HEAD prepare commit already has the tag', () => {
+    expect(
+      detectCutState({
+        ...base,
+        headSubject: 'chore(release): prepare v1.2.0 [skip release]',
+        localTagExists: (t) => t === 'v1.2.0',
+        remoteTagExists: () => false,
+        releaseExists: () => false,
+        notesExist: () => false,
+      }),
+    ).toBe('done');
+  });
+
+  test('tag-without-release when the latest tag has no Release object', () => {
+    expect(
+      detectCutState({
+        ...base,
+        openPendingCount: 0,
+        localTagExists: (t) => t === 'v1.0.0',
+        remoteTagExists: () => false,
+        releaseExists: () => false,
+        notesExist: () => false,
+      }),
+    ).toBe('tag-without-release');
+  });
+
+  test('conflict when manifest is above the tag without a prepare commit', () => {
+    expect(
+      detectCutState({
+        ...base,
+        manifestVersion: '1.2.0',
+        openPendingCount: 0,
+        localTagExists: () => false,
+        remoteTagExists: () => false,
+        releaseExists: () => false,
+        notesExist: () => false,
+      }),
+    ).toBe('conflict');
+  });
+
+  test('every returned value is a known CutState', () => {
+    const values = new Set([
+      detectCutState({
+        ...base,
+        openPendingCount: 0,
+        localTagExists: () => false,
+        remoteTagExists: () => false,
+        releaseExists: () => false,
+        notesExist: () => false,
+      }),
+      detectCutState({
+        ...base,
+        headSubject: 'chore(release): prepare v1.2.0 [skip release]',
+        localTagExists: () => false,
+        remoteTagExists: () => false,
+        releaseExists: () => false,
+        notesExist: () => false,
+      }),
+    ]);
+    for (const v of values) {
+      switch (v) {
+        case 'nothing-pending':
+        case 'tag-without-release':
+        case 'release-commit-without-tag':
+        case 'done':
+        case 'conflict':
+          break;
+        default: {
+          const exhaustive: never = v;
+          throw new Error(String(exhaustive));
+        }
+      }
+    }
   });
 });
 
