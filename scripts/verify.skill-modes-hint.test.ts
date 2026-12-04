@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { agentsModes, findAgentsModesDrift, findHintDrift, hintModes, modesTableModes, runChecks } from './checks/skill-modes-hint.check.ts';
 
 // V-HINT-01: the SKILL.md argument-hint lists exactly the modes of its Modes table, by first word.
-// V-HINT-02: the AGENTS.md modes line does the same (issue 1983).
+// V-HINT-02: the AGENTS.md modes line does the same.
 
 const skill = (hint: string, rows: string[]) =>
   ['---', 'name: blackhole', `argument-hint: "${hint}"`, '---', '', '## Modes', '', '| Mode | Trigger | Agent |', '|---|---|---|', ...rows, '', '## Next', '| `ghost` | x | y |'].join('\n');
