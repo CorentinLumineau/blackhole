@@ -35,3 +35,5 @@ Validate must appear **first** in the `subagentStop` array so worker JSON is val
 ```
 
 See [`src/references/hook-schemas.md`](../../src/references/hook-schemas.md) for resume contract, gates, and manual test runbook.
+
+Policy helpers for a future PreToolUse restoration (`templates/hooks/pretooluse/utils/campaign-scope.js`, `orchestrator-linked-worktree-grants.js`, issue #1640) are tested by `bun test scripts/orchestrator-linked-worktree-grants.test.ts`. They do not register hooks while ADR-065 holds.
