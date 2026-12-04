@@ -245,3 +245,10 @@ All three scorers pick Option A unanimously, but the two critics' margins are be
   it. That reason still holds for consumers, which is why the registry is applied only where the
   repo owns the build; it no longer holds for the build-owning repo, whose conflicts there are
   resolved by `bun run build`. The decision that `REGENERATED_PATHS` stays a fixed constant is unchanged.
+- **2026-12-04 — native stack merge lifecycle (#1773, ADR-078 slice 4).** The V-STACK-02 overlap
+  predicate and `REGENERATED_PATHS` exemptions are unchanged. When a stacked child shares a GitHub
+  native stack with its parent, `merge_stacks` merges only the bottom and GitHub restacks the child
+  (`nativeChildSkipsManualRepair`); `merge-gate.md` §7 manual replay does not run for that child.
+  `mapStackMergeAfter` still unions `merge_after` with `stacked_on` whether `stack-native` returned
+  `created`, `extended`, or `manual`, so merge-time ordering matches manual stacks even when native
+  creation falls back.

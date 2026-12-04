@@ -366,10 +366,11 @@ overlapping paths, in any `merge_mode`; a member of an open native stack is offe
    writes no state. `manual`, the verdict for a `stack_api` other than `available`, a tree, a fan-out,
    a fork, a parent mid-stack and any 403, 409 or 422 answer, leaves the base-branch stack from
    items 1-6 exactly as it is; the exit code is 0 either way. No config key selects between them.
-   **Gated off until #1773.** A native stack's bottom PR cannot be merged by `PUT /pulls/N/merge` (403);
-   the merge-async path that can is #1773, not built yet. Until it lands the orchestrator keeps plain
-   base-branch stacking and does not call this CLI, so no native stack is created. #1773 removes this
-   gate; no config key does (V-STACK-03).
+   After a native stack exists, persist `merge_after` with
+   `bun run scripts/stack-merge-after.ts --queue <abs queue.json> --child-issue <N> --native-result created|extended|manual`
+   (`mapStackMergeAfter`, `scripts/lib/native-stack.ts`) in the same atomic write that sets `stacked_on`
+   and `in-flight`. A `manual` verdict uses the same `merge_after` union as `created`/`extended` — only
+   GitHub topology and merge transport fall back to the base-branch stack (V-STACK-03).
 
 **Precedence with Step 3.** When the overlapping blocker already has an open PR, stacking
 replaces the overlap deferral: the issue is not set `blocked` with `overlap with #N`. Step 3

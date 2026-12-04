@@ -257,3 +257,157 @@ export function applyNativeStack(decision: NativeStackDecision, opts: ApplyNativ
   const detail = (result.stderr.trim() || 'native stack call failed').split('\n')[0];
   return { action: 'manual', reason: `native stack call failed after ${attempts} attempt(s): ${detail}`, attempts };
 }
+
+// ---- Bottom-only merge-async for native stack members (ADR-078 slice 4, issue #1773) ----
+
+export type MergeStackMethod = 'squash' | 'merge' | 'rebase';
+
+export type MergeStacksVerdict =
+  | { transport: 'sync'; reason: string }
+  | { transport: 'async'; reason: string }
+  | { transport: 'refused'; reason: string };
+
+/**
+ * Whether the merge gate should use the sync `PUT /pulls/N/merge` transport or `merge-async`.
+ * A PR outside any native stack keeps today's sync path; a mid-stack member is refused outright.
+ */
+export const decideMergeStacksTransport = (pr: { number: number; nativeStack?: NativeStackRef | null }): MergeStacksVerdict => {
+  const stack = pr.nativeStack;
+  if (!stack) return { transport: 'sync', reason: `PR #${pr.number} is not in an open native stack` };
+  const verdict = guardNativeMember('merge', pr);
+  if (!verdict.allowed) return { transport: 'refused', reason: verdict.reason ?? `merge of PR #${pr.number} refused` };
+  return { transport: 'async', reason: `PR #${pr.number} is the bottom of native stack #${stack.number}` };
+};
+
+export type MergeAsyncPollRow = { status?: string; details?: { message?: string; uuid?: string } };
+
+export const parseMergeAsyncPoll = (stdout: string): MergeAsyncPollRow => {
+  try {
+    return JSON.parse(stdout || '{}') as MergeAsyncPollRow;
+  } catch {
+    return {};
+  }
+};
+
+export type MergeAsyncCall = (
+  method: 'PUT' | 'GET',
+  endpoint: string,
+  body?: unknown,
+) => Pick<GhSpawnResult, 'status' | 'stdout' | 'stderr' | 'error'>;
+
+export type MergeStacksResult =
+  | { transport: 'sync'; status: 'advised'; reason: string; attempts: 0 }
+  | { transport: 'refused'; status: 'refused'; reason: string; attempts: 0 }
+  | { transport: 'async'; status: 'merged' | 'failed' | 'pending'; reason: string; uuid: string; attempts: number };
+
+const PENDING_ASYNC = new Set(['pending', 'enqueued']);
+
+export type MergeStacksOptions = {
+  repo: string;
+  pr: number;
+  sha: string;
+  mergeMethod: MergeStackMethod;
+  nativeStack?: NativeStackRef | null;
+  call?: MergeAsyncCall;
+  pollAttempts?: number;
+  pollIntervalMs?: number;
+  sleep?: (ms: number) => void;
+};
+
+/**
+ * Chooses merge transport and, for a native-stack bottom PR, enqueues `merge-async` and polls to a
+ * terminal or budget-exhausted verdict. `pending` is never `merged` — the orchestrator re-polls next turn.
+ * A non-member returns `sync`/`advised` so the caller keeps `PUT /pulls/N/merge` or `gh pr merge`.
+ */
+export function merge_stacks(opts: MergeStacksOptions): MergeStacksResult {
+  const route = decideMergeStacksTransport({ number: opts.pr, nativeStack: opts.nativeStack });
+  if (route.transport === 'sync') return { transport: 'sync', status: 'advised', reason: route.reason, attempts: 0 };
+  if (route.transport === 'refused') return { transport: 'refused', status: 'refused', reason: route.reason, attempts: 0 };
+  if (!isValidRepoSlug(opts.repo)) return { transport: 'refused', status: 'refused', reason: 'invalid repository slug', attempts: 0 };
+
+  const call: MergeAsyncCall =
+    opts.call ?? ((method, endpoint, body) => runGhApi(method, endpoint, body, { timeoutMs: DEFAULT_PROBE_TIMEOUT_MS }));
+  const mergePath = `repos/${opts.repo}/pulls/${opts.pr}/merge-async`;
+  const enqueue = call('PUT', mergePath, { sha: opts.sha, merge_method: opts.mergeMethod });
+  if (enqueue.status !== 0) {
+    const detail = (enqueue.stderr.trim() || 'merge-async enqueue failed').split('\n')[0];
+    return { transport: 'async', status: 'failed', reason: detail, uuid: '', attempts: 1 };
+  }
+
+  const first = parseMergeAsyncPoll(enqueue.stdout);
+  if (first.status === 'merged') {
+    return {
+      transport: 'async',
+      status: 'merged',
+      reason: first.details?.message ?? 'Pull request was merged.',
+      uuid: first.details?.uuid ?? '',
+      attempts: 1,
+    };
+  }
+
+  const uuid = first.details?.uuid;
+  if (!uuid) {
+    return { transport: 'async', status: 'failed', reason: 'merge-async response missing uuid', uuid: '', attempts: 1 };
+  }
+
+  const max = opts.pollAttempts ?? 12;
+  const interval = opts.pollIntervalMs ?? 5_000;
+  const sleep = opts.sleep ?? (() => {});
+
+  for (let attempt = 1; attempt <= max; attempt++) {
+    if (attempt > 1) sleep(interval);
+    const poll = call('GET', `${mergePath}/${uuid}`);
+    if (poll.status !== 0) {
+      const detail = (poll.stderr.trim() || 'merge-async poll failed').split('\n')[0];
+      return { transport: 'async', status: 'pending', reason: detail, uuid, attempts: attempt };
+    }
+    const row = parseMergeAsyncPoll(poll.stdout);
+    const state = row.status ?? '';
+    if (state === 'merged') {
+      return { transport: 'async', status: 'merged', reason: row.details?.message ?? 'merged', uuid, attempts: attempt };
+    }
+    if (state === 'failed' || state === 'error') {
+      return { transport: 'async', status: 'failed', reason: row.details?.message ?? state, uuid, attempts: attempt };
+    }
+    if (!PENDING_ASYNC.has(state) && state !== '') {
+      return { transport: 'async', status: 'pending', reason: `merge-async status ${state}`, uuid, attempts: attempt };
+    }
+  }
+  return {
+    transport: 'async',
+    status: 'pending',
+    reason: `merge-async poll budget exhausted after ${max} attempt(s)`,
+    uuid,
+    attempts: max,
+  };
+}
+
+export type StackMergeAfterRow = {
+  issue: number;
+  stacked_on?: number | null;
+  merge_after?: number[];
+};
+
+/**
+ * `queue-dag.md` Step 3b: union declared `merge_after` with `stacked_on`. Native create/extend and
+ * manual base-branch stacking share the same merge-time edge; a `manual` native verdict only means
+ * transport and GitHub topology stay on the base-branch stack.
+ */
+export const mapStackMergeAfter = (row: StackMergeAfterRow): number[] => {
+  const out = [...(row.merge_after ?? [])];
+  const parent = row.stacked_on;
+  if (parent != null && parent !== row.issue && !out.includes(parent)) out.push(parent);
+  return out.sort((a, b) => a - b);
+};
+
+export const mergeAfterFromStackNative = (
+  row: StackMergeAfterRow,
+  nativeResult: 'created' | 'extended' | 'manual',
+): { merge_after: number[]; native_applied: boolean } => ({
+  merge_after: mapStackMergeAfter(row),
+  native_applied: nativeResult !== 'manual',
+});
+
+/** When the parent was in the same native stack as the child, §7 replay is skipped — GitHub restacks (ADR-078 D5). */
+export const nativeChildSkipsManualRepair = (child: { nativeStack?: NativeStackRef | null }, parentMergedInSameStack: boolean): boolean =>
+  parentMergedInSameStack && child.nativeStack != null && !child.nativeStack.unsupported;
