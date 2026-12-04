@@ -710,3 +710,39 @@ describe('buildStatusReport — configured lane', () => {
     expect(laneReport(null).blocked_classes.map((c) => c.class)).toEqual(['another_lane']);
   });
 });
+
+describe('concept_approvals', () => {
+  const pendingDecision = (id: string, gate: string, blocks: number[], evidence?: string) => ({
+    id,
+    question: 'q',
+    options: [{ label: 'Approve' }],
+    recommended: 0,
+    blocks,
+    gate,
+    evidence,
+    created_at: '2026-12-04T00:00:00.000Z',
+  });
+  const build = (pending: Parameters<typeof buildStatusReport>[0]['pending']) =>
+    buildStatusReport({
+      config: { repo: 'acme/widgets' },
+      queue: { issues: { '1': { title: 'concept one', status: 'blocked', phase: 'plan', notes: 'awaiting-owner-on-return' }, '2': { title: 'other', status: 'ready', phase: 'handle' } } },
+      ledger: {},
+      generatedAt: GENERATED_AT,
+      pending,
+    });
+
+  test('one row per concept-approval decision with the queue title and issue url; on_you still counts only moves', () => {
+    const r = build([pendingDecision('PD-1', 'concept-approval', [1]), pendingDecision('PD-2', 'clarify', [2]), pendingDecision('PD-3', 'concept-approval', [2], 'card https://example.com/adr')]);
+    expect(r.concept_approvals).toEqual([
+      { id: 'PD-1', issue: 1, title: 'concept one', url: 'https://github.com/acme/widgets/issues/1' },
+      { id: 'PD-3', issue: 2, title: 'other', url: 'https://example.com/adr' },
+    ]);
+    expect(r.stage_counts.on_you).toBe(r.moves.length);
+  });
+
+  test('empty without a pending file or without concept decisions', () => {
+    expect(build(undefined).concept_approvals).toEqual([]);
+    expect(build([pendingDecision('PD-2', 'clarify', [2])]).concept_approvals).toEqual([]);
+    expect(build({ error: 'unreadable' }).concept_approvals).toEqual([]);
+  });
+});

@@ -7,6 +7,7 @@ import { SCOPE_LABELS } from './record.ts';
 import { formatScopeLabel } from './scope-label.ts';
 import { campaignName, elseClasses, inProgressItems, ownerDetail, readyToMergeDetail } from './report.ts';
 import type { BlockedClass, BoardItem, ReadyToMergeItem, StatusItem, StatusReport, StatusStateKind, Tone } from './types.ts';
+import { conceptHeadText, conceptRowText } from './concept-rows.ts';
 
 /** Cards shown per board column before the rest fold into "N more" — the template's `CARDS_SHOWN`. */
 const BOARD_CARDS_SHOWN = 4;
@@ -106,9 +107,12 @@ function overview(r: StatusReport): string {
 const toneClass = (tone: Tone): string => (tone ? ` class="t-${tone}"` : '');
 
 function movesSection(r: StatusReport): string {
-  if (r.moves.length === 0) return section('Your move', empty('Nothing is waiting on you.'), 0);
+  const concepts = r.concept_approvals;
+  if (r.moves.length === 0 && concepts.length === 0) return section('Your move', empty('Nothing is waiting on you.'), 0);
   const rows = r.moves.map((m) => `<li>${m.url && isHttpUrl(m.url) ? link(m.url, m.text) : escapeHtml(m.text)}</li>`);
-  return section('Your move', `<ol class="moves">${rows.join('')}</ol>`, r.moves.length);
+  const conceptRows = concepts.map((c) => `<li class="concept">${c.url && isHttpUrl(c.url) ? link(c.url, conceptRowText(c)) : escapeHtml(conceptRowText(c))}</li>`);
+  const conceptBlock = concepts.length ? `<p class="concept-head">${escapeHtml(conceptHeadText(concepts.length))}</p><ul class="concepts">${conceptRows.join('')}</ul>` : '';
+  return section('Your move', `${rows.length ? `<ol class="moves">${rows.join('')}</ol>` : ''}${conceptBlock}`, r.moves.length);
 }
 
 function blockersSection(r: StatusReport): string {
@@ -322,6 +326,7 @@ h2 { font-size: 1.05rem; margin: 0 0 8px; }
 h3 { font-size: 0.9rem; color: var(--muted); margin: 12px 0 4px; }
 .t-ok { color: var(--ok); } .t-info { color: var(--accent); } .t-warn { color: var(--warn); } .t-bad { color: var(--block); }
 .moves { list-style: decimal outside; padding-left: 24px; }
+.concepts { list-style: none; padding-left: 24px; }
 .board { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
 .col h3 { margin-top: 0; color: var(--text); } .col h3 b { font-size: 1.3rem; }
 .cards li { padding: 4px 0; } .cards a { margin-left: 0; font-weight: 600; }

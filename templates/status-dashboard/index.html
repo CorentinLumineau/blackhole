@@ -1,5 +1,5 @@
 <meta name="dash-one-writer">
-<meta name="bh-template-version" content="13">
+<meta name="bh-template-version" content="14">
 <style>
   /* Colours: the artifact page's own tokens, with a fallback for a page that defines none. --cd-info,
      the warm "your move" panel and the done column have no page token, so they are set here. */
@@ -41,6 +41,8 @@
   .cd-big { margin: 0; padding-left: 26px; display: flex; flex-direction: column; gap: 5px; font-size: 14px; }
   .cd ol.cd-big { list-style: decimal outside; } .cd ul.cd-big, .cd ul.cd-list { list-style: disc outside; }
   .cd-big > li, .cd-list > li { display: list-item; }
+  .cd-big > li.cd-concept-head, .cd-big > li.cd-concept { list-style: none; }
+  .cd-big > li.cd-concept { margin-left: 18px; }
   .cd-strong { font-weight: 600; }
   .cd-filter { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 12px; }
   .cd button { font: inherit; color: inherit; background: none; border: 1px solid var(--cd-line); border-radius: 6px; padding: 3px 6px; cursor: pointer; min-height: 26px; }
@@ -341,6 +343,12 @@
 
   dash.draw('moves', (ol) => fill(ol, 'moves', () => rowsOf('moves').map((r, i) => {
     const li = document.createElement('li');
+    if (r.kind === 'concept_head') {
+      li.className = 'cd-concept-head';
+      li.append(mk('span', '', String(r.text || ''), { source: 'moves', field: 'text', row: i }));
+      return li;
+    }
+    if (r.kind === 'concept') li.className = 'cd-concept';
     li.append(link(r.url, String(r.text || ''), { source: 'moves', field: 'text', row: i }));
     return li;
   })));

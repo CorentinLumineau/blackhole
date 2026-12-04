@@ -207,7 +207,11 @@ sees at a glance where the run stands and what to do:
    the headline, one progress bar, six counts (done, in review, on you, blocked, parked, not
    started) and the quick links
 2. **Your move** (numbered, each a link: PRs delivered at LGTM or held for the owner first, then
-   owner gates, then other PRs ready to merge; "Nothing is waiting on you.") beside **Blocking
+   owner gates, then other PRs ready to merge; then, when a `concept-approval` decision is parked, an
+   unnumbered `awaiting your concept approval: N` line and one linked row per decision, linking its evidence URL
+   when it holds one, else the issue page; `concept_approvals` in `--json`, rows of the `moves` dataset with a
+   `kind` column; nothing renders at N = 0 and `on_you` still counts only the numbered moves; "Nothing is waiting
+   on you.") beside **Blocking
    the run** ("Nothing blocks the run.") and **Decisions waiting for you** (a count, then each
    parked question, most-blocking first, with its recommended answer, then `Answer them all with
    /blackhole decide`; `pending-decisions.json`, read with `decision-parking.md`'s helpers)

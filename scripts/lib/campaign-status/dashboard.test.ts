@@ -4,6 +4,7 @@ import type { PrLanding } from '../forge-adapter/pr-landing.ts';
 import {
   computeQueueHealth,
   formatDashboard,
+  renderViewSection,
   renderLedgerOpenSection,
   renderMergeNextSection,
   renderRoutingSection,
@@ -413,5 +414,32 @@ describe('renderRunSection: Doc carry line', () => {
     expect(lines.indexOf('### Run')).toBe(0);
     expect(lines).toContain('- **Doc carry:** off (docs governance off)');
     expect(lines).toContain('- **Docs lifecycle:** off (docs governance off / no documentation/)');
+  });
+});
+
+describe('renderViewSection — concept approvals', () => {
+  const base = {
+    headline: { text: 'h', source: 'generated' as const },
+    stage_counts: { done: 0, in_review: 0, on_you: 1, blocked: 0, parked: 0, not_started: 0 },
+    moves: [{ text: 'Merge #4', url: null, ref: 4 }],
+    scope_record: { recorded: false, entries: [] },
+    decisions: [],
+    forge_checked: true,
+  };
+  const concepts = [
+    { id: 'PD-7', issue: 2, title: 'motion', url: null },
+    { id: 'PD-8', issue: 9, title: '', url: null },
+  ];
+
+  test('prints the count line and one row each under Your move, after the numbered moves', () => {
+    const out = renderViewSection({ ...base, concept_approvals: concepts } as never, 'all open issues');
+    const i = out.indexOf('### Your move');
+    expect(out.slice(i, i + 5)).toEqual(['### Your move', '1. Merge #4', 'awaiting your concept approval: 2', '- #2 motion', '- #9']);
+  });
+
+  test('prints nothing extra with no approvals, or when the view has no such key', () => {
+    const none = renderViewSection({ ...base, concept_approvals: [] } as never, 'all open issues');
+    expect(none.join('\n')).not.toContain('concept approval');
+    expect(renderViewSection(base as never, 'all open issues')).toEqual(none);
   });
 });

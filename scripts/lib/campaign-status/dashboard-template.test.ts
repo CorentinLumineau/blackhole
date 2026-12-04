@@ -6,7 +6,7 @@ import { buildStatusData, DATASET_META, STATUS_DATASET_IDS, type StatusDatasetId
 import { isStateStale, STALE_AFTER_HOURS } from './staleness.ts';
 
 /** The marker in the template must equal this value; bump both together when the template changes. */
-const TEMPLATE_VERSION = 13;
+const TEMPLATE_VERSION = 14;
 
 const TEMPLATE = fs.readFileSync(path.join(import.meta.dir, '../../../templates/status-dashboard/index.html'), 'utf8');
 
@@ -300,7 +300,7 @@ describe('status dashboard template — header freshness line', () => {
 });
 
 describe('status dashboard template — every field it reads is a field the plugin writes', () => {
-  const data = buildStatusData(fixtureReport());
+  const data = buildStatusData({ ...fixtureReport(), concept_approvals: [{ id: 'PD-7', issue: 2, title: 'motion', url: null }] });
   const fieldsOf = (id: string): Set<string> => new Set(data[id as StatusDatasetId]?.flatMap((row) => Object.keys(row)));
   const isDataset = (id: string): boolean => (STATUS_DATASET_IDS as readonly string[]).includes(id);
   const script = TEMPLATE.slice(TEMPLATE.indexOf('<script>'));
@@ -427,5 +427,43 @@ describe('status dashboard template — every field it reads is a field the plug
     const segs = [...TEMPLATE.matchAll(/\{ field: '([a-z_]+)', label:/g)].map((m) => m[1]);
     expect(segs).toEqual(['done', 'in_review', 'blocked', 'parked', 'not_started']);
     for (const f of [...segs, 'on_you']) expect(fieldsOf('overview').has(f)).toBe(true);
+  });
+});
+
+describe('status dashboard template — concept approval rows in the moves drawing', () => {
+  const script = TEMPLATE.slice(TEMPLATE.indexOf('<script>'));
+  const chunk = script.slice(script.indexOf("dash.draw('moves', (")).split(/\n {2}dash\.draw\('(?!moves')/)[0];
+
+  type El = { tag: string; className: string; text: string; href?: string; kids: El[] };
+  const mk = (tag: string, className: string, text: string): El => ({ tag, className, text, kids: [] });
+  const drawRows = (rows: Array<Record<string, unknown>>): El[] => {
+    let out: El[] = [];
+    const doc = { createElement: (t: string): El & { append: (...k: El[]) => void } => { const e = mk(t, '', ''); return Object.assign(e, { append: (...k: El[]) => { e.kids.push(...k); } }); } };
+    const link = (url: string | null, text: string): El => { const a = mk(url ? 'a' : 'span', '', text); if (url) a.href = url; return a; };
+    const fill = (_el: unknown, _src: string, build: () => El[]) => { out = build(); };
+    let drawFn: (ol: unknown) => void = () => {};
+    new Function('dash', 'fill', 'rowsOf', 'link', 'mk', 'document', chunk)(
+      { draw: (_n: string, fn: typeof drawFn) => { drawFn = fn; } },
+      fill,
+      () => rows,
+      link,
+      (_t: string, c: string, text: string) => mk('span', c, text),
+      doc,
+    );
+    drawFn({});
+    return out;
+  };
+
+  test('a concept_head row is an unlinked line, concept rows are linked, plain rows are unchanged', () => {
+    const lis = drawRows([
+      { text: 'Merge #4', url: 'https://x.test/4', ref: 4 },
+      { text: 'awaiting your concept approval: 1', url: null, ref: null, kind: 'concept_head' },
+      { text: '#2 motion', url: 'https://x.test/2', ref: 2, kind: 'concept' },
+    ]);
+    expect(lis.map((l) => l.className)).toEqual(['', 'cd-concept-head', 'cd-concept']);
+    expect(lis[1].kids[0].tag).toBe('span');
+    expect(lis[1].kids[0].text).toBe('awaiting your concept approval: 1');
+    expect(lis[2].kids[0].href).toBe('https://x.test/2');
+    expect(lis[0].kids[0].href).toBe('https://x.test/4');
   });
 });

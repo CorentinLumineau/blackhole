@@ -8,6 +8,7 @@ import { checkpointSection, computeQueueHealth, sortOpenFindings } from './dashb
 import { buildBlockers, buildConfigRows, buildHeadline, buildLinks } from './overview.ts';
 import { NOT_PROBED } from './budget.ts';
 import { formatScopeLabel } from './scope-label.ts';
+import { conceptApprovalRows } from './concept-rows.ts';
 import { buildRunPanel, pendingRows, type DocCarryRead, type DocLifecycleRead, type PendingRead } from './run-state.ts';
 import { reconcileMerged } from './merged.ts';
 import { computePrSizingEscapeRate } from './pr-sizing-escape.ts';
@@ -448,6 +449,10 @@ export function buildStatusReport(input: StatusReportInput): StatusReport {
       pending: input.pending ?? [],
       docCarry: input.docCarry,
       docLifecycle: input.docLifecycle,
+    }),
+    concept_approvals: conceptApprovalRows(input.pending ?? [], {
+      titleOf: (n) => issues[String(n)]?.title ?? '',
+      issueUrl: (n) => issueWebUrl(forgeKind, forgeHost, config.repo ?? '', n),
     }),
     pending_decisions: pendingRows(input.pending ?? []),
     worker_context: input.workerContext ?? null,
