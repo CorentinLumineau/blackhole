@@ -23,6 +23,8 @@ export type PrSizingSizeLoc = { xs: number; s: number; m: number; l: number; xl:
 export type PrSizing = {
   mode: PrSizingMode;
   consumer_gate_ready: boolean;
+  batch_verify: boolean;
+  batch_gate_allows: boolean;
   max_loc: number;
   max_files: number;
   max_issues: number;
@@ -39,6 +41,8 @@ export type PrSizing = {
 export const PR_SIZING_DEFAULTS: PrSizing = {
   mode: 'milestone',
   consumer_gate_ready: false,
+  batch_verify: false,
+  batch_gate_allows: false,
   max_loc: 600,
   max_files: 12,
   max_issues: 5,
@@ -83,6 +87,7 @@ const group = <T extends Record<string, number>>(path: string, raw: unknown, def
   return out as T;
 };
 
+const BOOLEANS = ['consumer_gate_ready', 'batch_verify', 'batch_gate_allows'] as const;
 const SCALARS = ['max_loc', 'max_files', 'max_issues', 'max_criteria', 'max_domains', 'join_threshold', 'mean_threshold'] as const;
 
 /**
@@ -102,9 +107,10 @@ export function readPrSizing(config: Record<string, unknown>): PrSizing {
     if (raw.mode !== 'issue' && raw.mode !== 'milestone') throw new Error(`${ROOT}.mode: expected "issue" or "milestone", got ${describe(raw.mode)}`);
     sizing.mode = raw.mode;
   }
-  if (raw.consumer_gate_ready !== undefined) {
-    if (typeof raw.consumer_gate_ready !== 'boolean') throw new Error(`${ROOT}.consumer_gate_ready: expected a boolean, got ${describe(raw.consumer_gate_ready)}`);
-    sizing.consumer_gate_ready = raw.consumer_gate_ready;
+  for (const key of BOOLEANS) {
+    if (raw[key] === undefined) continue;
+    if (typeof raw[key] !== 'boolean') throw new Error(`${ROOT}.${key}: expected a boolean, got ${describe(raw[key])}`);
+    sizing[key] = raw[key];
   }
   for (const key of SCALARS) if (raw[key] !== undefined) sizing[key] = integer(`${ROOT}.${key}`, raw[key], 1);
   sizing.weights = group(`${ROOT}.weights`, raw.weights, PR_SIZING_DEFAULTS.weights, 0);

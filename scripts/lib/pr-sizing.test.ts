@@ -42,6 +42,21 @@ describe('readPrSizing + resolveEffectiveMode', () => {
     expect(readPrSizing(withBlock(PR_SIZING_DEFAULTS))).toEqual(PR_SIZING_DEFAULTS);
   });
 
+  test('the batch keys default to false for an absent block, an empty block and a block without them', () => {
+    for (const config of [{}, withBlock({}), withBlock({ max_loc: 100 })]) {
+      const sizing = readPrSizing(config);
+      expect(sizing.batch_verify).toBe(false);
+      expect(sizing.batch_gate_allows).toBe(false);
+    }
+    expect(readPrSizing({})).toEqual({ ...PR_SIZING_DEFAULTS, mode: 'issue', batch_verify: false, batch_gate_allows: false });
+  });
+
+  test('the batch keys read back true when set', () => {
+    const sizing = readPrSizing(withBlock({ batch_verify: true, batch_gate_allows: true }));
+    expect(sizing.batch_verify).toBe(true);
+    expect(sizing.batch_gate_allows).toBe(true);
+  });
+
   test('gate_tiers and ac_tag_pattern accept null and a list of tiers', () => {
     expect(readPrSizing(withBlock({ gate_tiers: null, ac_tag_pattern: null })).gate_tiers).toBeNull();
     expect(readPrSizing(withBlock({ gate_tiers: ['unit', 'e2e'] })).gate_tiers).toEqual(['unit', 'e2e']);
@@ -58,6 +73,8 @@ describe('readPrSizing rejects a bad block with the full key path', () => {
     ['a pattern that does not compile', { ac_tag_pattern: '(' }, 'wave_scheduling.pr_sizing.ac_tag_pattern: not a valid regular expression'],
     ['a mode outside issue and milestone', { mode: 'both' }, 'wave_scheduling.pr_sizing.mode: expected "issue" or "milestone", got "both"'],
     ['a non-boolean gate flag', { consumer_gate_ready: 'yes' }, 'wave_scheduling.pr_sizing.consumer_gate_ready: expected a boolean, got "yes"'],
+    ['a non-boolean batch_verify', { batch_verify: 'yes' }, 'wave_scheduling.pr_sizing.batch_verify: expected a boolean, got "yes"'],
+    ['a non-boolean batch_gate_allows', { batch_gate_allows: 1 }, 'wave_scheduling.pr_sizing.batch_gate_allows: expected a boolean, got 1'],
     ['a non-object block', 'milestone', 'wave_scheduling.pr_sizing: expected an object, got "milestone"'],
   ];
   for (const [name, block, message] of cases) {

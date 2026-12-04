@@ -233,7 +233,7 @@ multi-PR operation. Compute the merge order and execute sequentially:
    minus cycles since § 2 already guarantees none remain unresolved at this point).
 3. For each issue in that order: re-check `mergeEligible(issue)` (a `merge_after` entry may resolve
    mid-batch as earlier PRs merge), then run the normal `phase-loop.md` § Merge protocol for that
-   one PR (merge method per `merge-risk.md`), then persist `queue.json` (`status: merged`, `refreshed_at` bump)
+   one PR (merge method per `merge-risk.md`; `phase-loop.md` steps 1-2 may be satisfied by § 9's batch verdict when opted in), then persist `queue.json` (`status: merged`, `refreshed_at` bump)
    **before** moving to the next issue in the order.
 4. If the merged PR had open stacked children, run step 4.6's recovery (§ 7) for each of them
    inside this loop, before the next issue's turn. A recovered child gets a new head, so it must
@@ -502,6 +502,32 @@ once the landing is *verified*, not by step 4, which knows only that the merge w
 inferred as the base ref, so neither a failed verification nor a row predating the field is
 mistaken for a verified base-ref landing.
 
+## 9. Batched verification — opt-in, one consumer run per merge batch
+
+Off by default. Both `wave_scheduling.pr_sizing.batch_verify` (the owner's opt-in) and
+`wave_scheduling.pr_sizing.batch_gate_allows` (the consumer attests its gate tolerates a combined
+run) must be `true`; either absent or `false` leaves `phase-loop.md` steps 1-2 per PR, unchanged.
+Independent of `pr_sizing.mode`. `scripts/lib/merge-gate/batch-verify.ts` is the SSOT for who may
+batch and what a verdict entitles; the orchestrator does the git and CI work and passes verdicts in.
+
+1. **Plan.** `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" scripts/merge-batch.ts plan --target-branch <b> --candidates <json>`
+   (one `{pr, issue, head_sha, base, stacked_on, eligible}` per merge-ready PR, `head_sha` read from the
+   forge now). `mode: "batch"` needs two or more members whose `mergeEligible` is true, whose base is
+   `target_branch` and that are not stacked; every other PR is listed in `excluded` and takes the per-PR path.
+2. **Verify once.** Build a throwaway integration ref of the member heads, never pushed to
+   `target_branch`, run the consumer gate on it once, and record each member's head SHA as the run saw it.
+3. **Settle.** `merge-batch.ts settle --members <json> --batch <green|red|pending> --batch-heads <json> [--singles <json>]`.
+   - **Stale-verdict guard**: a green batch merges its members only when every member's current head equals
+     the head the batch ran on. A moved or unrecorded head voids the verdict, so a PR is never merged on a
+     batch that did not verify its own head SHA.
+   - Red or void: every member lands in `verify_singly`; verify each per PR (steps 1-2) and call `settle`
+     again with `--singles`. `merge` holds the green ones, `failing` the red ones, `pending` the rest.
+4. **Merge** the `merge` list one PR at a time per § 4, steps 0-0.8, LGTM and step 4's automerge gate still
+   per PR. Name each `failing` PR in the issue note and `blocked` reason.
+
+A red batch is a per-PR fallback, not a bisection: batches are small, so re-verifying each member is linear
+and names the failing PR directly.
+
 ## Edge cases
 
 | Scenario | Resolution |
@@ -523,6 +549,9 @@ mistaken for a verified base-ref landing.
 | PR base is a sibling feature branch, opt-in names that same branch | Step 0.8 proceeds (§ 8); step 4.7 verifies against that branch and records it in `merged_into`, so `merged` on this row is never read as a base-ref landing |
 | Post-merge `git log <target_branch> --grep=#<PR>` finds nothing after the retry budget | Terminal (§ 8, step 4.7, exit `1`) — the merge did not land on the base ref; never reclassified as replication lag, `merged_into` stays absent, and the issue does not advance to `done` |
 | Post-merge `git fetch`/`git log` exits non-zero, or `target_branch` resolves to no ref | Exit `3` (§ 8, step 4.7) — reported as *verification could not run*, never as a miss and never as `ok`; `merged_into` stays absent and the issue does not advance to `done`, but the failure names the transport, not the landing |
+| `batch_verify` or `batch_gate_allows` absent or `false` | § 9 never runs; steps 1-2 verify each PR, exactly as before |
+| Only one PR is merge-ready, or fewer than two are batchable | `merge-batch.ts plan` returns `per-pr`; no integration ref is built |
+| A member's head moved after the batch ran (a push, a rebase) | `settle` voids the green batch for all members (`verify_singly`); each verifies on its own current head |
 | `merged_into` absent on an older `merged` row | `mergedIntoVerdict()` reports `unknown`, not `base` — an unverified landing stays visibly unverified rather than being backfilled by assumption |
 
 ## Consulted by
@@ -534,6 +563,7 @@ mistaken for a verified base-ref landing.
 - `phase-loop.md` § Merge protocol, **Step 0.8** — hard pre-merge base assertion (§ 8) between Step 0.7 and step 1.
 - `phase-loop.md` § Merge protocol, **step 4** — low-risk automerge gate (`merge-risk.md`) immediately before `gh pr merge` with the method it names; hold path applies `needs-chef`.
 - `phase-loop.md` § Merge protocol, **step 4.7** — post-merge landing verification (§ 8) after step 4.6's stacked-child repair.
+- `phase-loop.md` § Merge protocol, **steps 1-2** — opt-in batched verification (§ 9) in place of per-PR head match and CI-wait for the members it settles `merge`.
 - `forge-sync.md` — cycle detection (§ 2), drift reconciliation (§ 3), and pipeline detection (§ 5.6, feeds § 6).
 - `orchestrator.md` Phase 5 — pointer reference only, no inline logic.
 
