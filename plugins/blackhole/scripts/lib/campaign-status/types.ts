@@ -206,7 +206,7 @@ export type PrFacts = {
   read_at: string;
 };
 
-export type StatusMode = 'dashboard' | 'config-summary' | 'json' | 'html' | 'data' | 'db-batch' | 'summary';
+export type StatusMode = 'dashboard' | 'config-summary' | 'json' | 'html' | 'data' | 'db-batch' | 'summary' | 'stale-check' | 'record-refresh';
 
 export type StatusArgs = {
   mode: StatusMode;
@@ -218,6 +218,8 @@ export type StatusArgs = {
   dataDir: string | null;
   /** `--db-batch` only: absolute directory `writes.json` and its docs are written to; null otherwise. */
   dbBatchDir: string | null;
+  /** `--record-refresh` only: absolute path of the file whose mtime becomes the refresh time; null otherwise. */
+  recordRefreshFile: string | null;
   /** `--db-batch` only: the `ArtifactData list` out_dir root pinning document versions; null ⇒ every doc is created. */
   versionsDir: string | null;
   /** `--summary` only: the raw `--usage` JSON (parsed by `main`, which exits 2 on a malformed one); null otherwise. */

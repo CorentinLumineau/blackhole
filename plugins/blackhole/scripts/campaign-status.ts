@@ -3,6 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { readScope } from './forge-scope.ts';
 import { defaultCampaignDir, parseStatusArgs } from './lib/campaign-status/cli.ts';
+import { checkStale, recordRefresh, REFRESH_COMMAND } from './lib/campaign-status/stale-check.ts';
 import { readLaneConfig } from './lib/lane.ts';
 import { formatDashboard, renderConfigSummary } from './lib/campaign-status/dashboard.ts';
 import { buildBudgetPanel, givenBudgetPanel, readBudgetPanel, resolveBudgetSettings } from './lib/campaign-status/budget.ts';
@@ -516,6 +517,23 @@ async function main() {
     process.exit(2);
   }
   const { mode, campaignDir, skipGh, outPath, dataDir, dbBatchDir, versionsDir, usage, now, summaryJson, catchup, unattended } = args;
+
+  // Both modes answer from the filesystem alone: no forge call, no report build.
+  if (mode === 'stale-check') {
+    const result = checkStale(campaignDir);
+    if (!result.stale) return;
+    console.log(`${result.reason}\nRefresh: ${REFRESH_COMMAND} (see status-page.md § Refresh procedure)`);
+    process.exit(1);
+  }
+  if (mode === 'record-refresh') {
+    try {
+      console.log(`status refresh recorded: ${recordRefresh(campaignDir, args.recordRefreshFile as string)}`);
+    } catch (error) {
+      console.error(`status: ${error instanceof Error ? error.message : String(error)}`);
+      process.exit(2);
+    }
+    return;
+  }
 
   if (mode === 'summary') return printLaunchSummary(campaignDir, skipGh, usage, now, summaryJson, catchup, unattended);
 
