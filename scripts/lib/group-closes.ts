@@ -1,30 +1,29 @@
 import * as fs from 'fs';
 import { parseFlags } from './argv-flags.ts';
+import { closedIssues } from './campaign-status/merged.ts';
 
 // A group PR's body `Closes` set must equal the set of issues its commits name (one commit per
 // issue). The commit messages are the independent source: CI has no queue, and the body and a
 // `Group:` line would come from the same author. Pure helpers plus a CLI for scripts/pr-lint.sh.
 
-const CLOSING = /\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?):? +#(\d+)/gi;
 const PART_OF = /\bpart of +#(\d+)/gi;
-
-const numbers = (text: string, pattern: RegExp): number[] => [...text.matchAll(pattern)].map((m) => Number(m[1]));
 
 const sorted = (ids: Iterable<number>): number[] => [...new Set(ids)].sort((a, b) => a - b);
 
 const fmt = (ids: number[]): string => `{${ids.map((n) => `#${n}`).join(' ')}}`;
 
 /** Issues a text names with a closing keyword (`Closes #N`) or `Part of #N`. */
-export const namedIssues = (text: string): number[] => sorted([...numbers(text, CLOSING), ...numbers(text, PART_OF)]);
+export const namedIssues = (text: string): number[] => sorted([...closedIssues(text), ...[...text.matchAll(PART_OF)].map((m) => Number(m[1]))]);
 
 /**
  * `null` when the body's Closes set equals what the commits name, or when no commit names an
  * issue (today's single-issue PRs); otherwise the failure message.
  */
 export function closesMismatch(closes: number[], commitMessages: string[]): string | null {
+  const body = sorted(closes);
+  if (body.length <= 1) return null;
   const named = namedIssues(commitMessages.join('\n'));
   if (named.length === 0) return null;
-  const body = sorted(closes);
   const missing = named.filter((n) => !body.includes(n));
   const extra = body.filter((n) => !named.includes(n));
   if (missing.length === 0 && extra.length === 0) return null;

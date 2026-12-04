@@ -9,7 +9,7 @@ import { readPrSizing } from './lib/pr-sizing.ts';
 // Validates a group plan (`## Issues`, `## Group Size`; `plan-template.md`): every member present,
 // every criterion mapped to a test, hand-written size inside the `wave_scheduling.pr_sizing`
 // budgets. stdout JSON; exit 0 ok, 1 findings, 2 usage or unreadable input. A group of fewer than
-// two members is a singleton and is never refused.
+// two members is a singleton and is never refused; a lead issue absent from the queue is a usage error.
 
 export type GroupCheckResult = { ok: boolean; findings: GroupFinding[]; skipped?: 'singleton' };
 
@@ -44,7 +44,9 @@ function membersFrom(flags: ReturnType<typeof parseFlags>): number[] {
   }
   if (issue === null) usage();
   const parsed = readJsonFile(queue!, queue!) as { issues?: Record<string, { group_members?: number[] }> };
-  return parsed.issues?.[issue!]?.group_members ?? [];
+  const entry = parsed.issues?.[issue!];
+  if (!entry) fail(`issue #${issue} has no entry in ${queue}`);
+  return entry!.group_members ?? [];
 }
 
 if (import.meta.main) {

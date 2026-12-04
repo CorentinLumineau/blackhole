@@ -70,6 +70,18 @@ describe('checkGroupPlan', () => {
     expect(findings).toContainEqual({ code: 'size-missing', message: '## Group Size has no domains' });
   });
 
+  test('hand-written files and domains must match the measure of the plan Touch-Paths', () => {
+    const touch = '## Touch-Paths\n- `scripts/a.ts`, `scripts/b.ts`\n- `src/c.md`\n';
+    const plan = (files: number, domains: number) =>
+      `${touch}## Issues\n### #12\n- #12.1: x - test: \`a.test.ts\`\n### #13\n- #13.1: z - test: \`a.test.ts\`\n## Group Size\n- loc: 1\n- files: ${files}\n- domains: ${domains}\n`;
+    const run = (files: number, domains: number) => checkGroupPlan({ planText: plan(files, domains), members: [12, 13], sizing: PR_SIZING_DEFAULTS });
+    expect(run(3, 2)).toEqual([]);
+    expect(run(7, 2)).toEqual([
+      { code: 'size-mismatch', message: "## Group Size files 7 differs from files 3 measured on the plan's Touch-Paths" },
+    ]);
+    expect(run(3, 1).map((f) => f.message)).toEqual(["## Group Size domains 1 differs from domains 2 measured on the plan's Touch-Paths"]);
+  });
+
   test('issues and criteria are counted from the section against max_issues and max_criteria', () => {
     const sizing = { ...PR_SIZING_DEFAULTS, max_issues: 1, max_criteria: 2 };
     const findings = checkGroupPlan({ planText: fixture('complete.md'), members: [12, 13], sizing });

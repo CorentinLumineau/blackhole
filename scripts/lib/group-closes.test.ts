@@ -21,4 +21,14 @@ describe('closesMismatch', () => {
       'PR body Closes {#1 #2} differs from the issues its commits name {#1 #3}: missing {#3}, extra {#2}.',
     );
   });
+
+  test('a single-issue PR is never checked, whatever its commits mention', () => {
+    expect(closesMismatch([7], ['feat: a\n\nPart of #9', 'fixes #3'])).toBeNull();
+  });
+
+  test('a group body still fails on a mismatch', () => {
+    expect(closesMismatch([7, 8], ['Closes #7\n\nPart of #9'])).toBe(
+      'PR body Closes {#7 #8} differs from the issues its commits name {#7 #9}: missing {#9}, extra {#8}.',
+    );
+  });
 });

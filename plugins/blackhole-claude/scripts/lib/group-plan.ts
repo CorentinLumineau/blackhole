@@ -1,5 +1,6 @@
 import { extractSection } from './member-criteria.ts';
 import type { PrSizing } from './pr-sizing.ts';
+import { measurePlan } from './unit-size.ts';
 
 // A group plan (one PR closing several issues) lists every member under `## Issues`, one `### #N`
 // block per member, each criterion numbered `#N.k` with the test that proves it, and the planner's
@@ -12,6 +13,7 @@ export type GroupFindingCode =
   | 'unmapped-criterion'
   | 'bad-criterion-id'
   | 'size-missing'
+  | 'size-mismatch'
   | 'over-budget';
 
 export type GroupFinding = { code: GroupFindingCode; message: string };
@@ -118,6 +120,17 @@ export function checkGroupPlan(input: { planText: string; members: number[]; siz
   };
   for (const key of SIZE_KEYS) {
     if (written[key] === undefined) add('size-missing', `## Group Size has no ${key}`);
+  }
+  // A plan that lists its Touch-Paths is measured the way the spawn gate measures it; the hand-written
+  // figures must agree. A plan with no Touch-Paths section has nothing to measure against.
+  const touchPaths = extractSection(input.planText, 'Touch-Paths');
+  if (touchPaths !== '') {
+    const measured = measurePlan(touchPaths, 0);
+    for (const key of ['files', 'domains'] as const) {
+      if (written[key] !== undefined && written[key] !== measured[key]) {
+        add('size-mismatch', `## Group Size ${key} ${written[key]} differs from ${key} ${measured[key]} measured on the plan's Touch-Paths`);
+      }
+    }
   }
   for (const key of Object.keys(BUDGET_KEYS) as (keyof typeof BUDGET_KEYS)[]) {
     const value = figures[key];
