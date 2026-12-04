@@ -352,6 +352,7 @@
 | reviews/review-chore-release-replace-stale-haiku-wording-with-sonnet-in-release-cadence-yml-168.md | Review artifact for issue #1686 (LGTM) | review | current | on file change |
 | reviews/review-ci-agent-claim-diagnose-startup-failure-on-pull-request-target-no-workflow-chang.md | Review artifact for issue #1847 (LGTM) | review | current | on file change |
 | reviews/review-ci-harden-the-self-hosted-pipeline-no-job-timeout-on-a-single-runner-plus-two-me.md | Review artifact for issue #988 (LGTM) | review | current | on file change |
+| reviews/review-ci-host-claude-plugin-validate-and-skip-lifecycle-scripts-on-pool-installs.md | Review artifact for issue #1971 (LGTM) | review | current | on file change |
 | reviews/review-ci-run-blackhole-ci-on-the-mac-mini-pool-runner.md | Review artifact for issue #1814 (LGTM) | review | current | on file change |
 | reviews/review-ci-setup-bun-pins-1-3-14-but-the-self-hosted-runner-has-1-4-2-every-self-hosted.md | Review artifact for issue #986 (LGTM) | review | current | on file change |
 | reviews/review-ci-verify-run-verify-matrix-on-ubuntu-macos-and-windows-1756.md | Review artifact for issue #1756 (LGTM) | review | current | on file change |
