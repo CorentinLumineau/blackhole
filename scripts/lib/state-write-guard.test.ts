@@ -842,10 +842,14 @@ describe('validateStateWrite — queue group coherence', () => {
     expect(refusal({ '11': lone }, { '11': lone })).toContain('incoherent group');
   });
 
-  test('an unchanged group whose member lost its fields is refused, as is a dissolve of one member', () => {
+  test('a member that lost its group fields is refused, as is a dissolve of one member', () => {
+    expect(refusal({ '11': { ...groupFields }, '12': {} })).toContain('member #12 carries group_id undefined');
+    expect(refusal({ '11': { ...groupFields }, '12': { status: 'ready' } })).toContain('member #12 carries group_id undefined');
+  });
+
+  test('a coherent group identical to live still installs', () => {
     const grouped = { '11': { ...groupFields }, '12': { ...groupFields } };
-    expect(refusal({ '11': { ...groupFields }, '12': {} }, grouped)).toContain('member #12 carries group_id undefined');
-    expect(refusal({ '11': { ...groupFields }, '12': { status: 'ready' } }, grouped)).toContain('member #12 carries group_id undefined');
+    expect(refusal(grouped, grouped)).toBe('');
   });
 
   test('a member carrying another lead or another member list is refused naming the field and the member', () => {
@@ -996,6 +1000,35 @@ describe('validateStateWrite — wave receipt binding (V-WAVE-02)', () => {
     expect(verdict({ live: queue('ready'), candidate: queue('in-flight'), receipt: receiptOf([lead([11, 12])]) })).toEqual({ ok: true });
     expect(reasonOf({ live: queue('ready'), candidate: queue('in-flight'), receipt: receiptOf([lead([11, 13])]) })).toContain('turns in-flight without the wave receipt');
     expect(reasonOf({ live: queue('ready'), candidate: queue('in-flight'), receipt: receiptOf([lead([11, 12, 13])]) })).toContain('turns in-flight without the wave receipt');
+  });
+
+  describe('grouped non-lead members', () => {
+    const group = { group_id: 'grp-11', group_lead: 11, group_members: [11, 12] };
+    const queue = (status: string, extra: Record<string, unknown> = {}) => ({
+      '11': { status: 'ready', phase: 'implement', ...group },
+      '12': { status, phase: 'implement', ...group, ...extra },
+    });
+    const lead = (members: number[]): Unit => ({ id: 'acme#11', step: 'implement', chain: ['plan', 'implement', 'review'], members });
+
+    test('a non-lead gaining a dispatch stamp is refused, the stamp binds the member own unit only', () => {
+      const receipt = receiptOf([lead([11, 12])]);
+      const candidate = queue('in-flight', { dispatch: stamp(receipt.receipt_id) });
+      expect(reasonOf({ live: queue('in-flight'), candidate, receipt })).toContain('gains a dispatch stamp without the wave receipt');
+    });
+
+    test('a non-lead turning in-flight is refused when the receipt has no unit for its lead', () => {
+      expect(reasonOf({ live: queue('ready'), candidate: queue('in-flight'), receipt: receiptOf([REVIEW_77]) })).toContain('turns in-flight without the wave receipt');
+    });
+
+    test('a member naming itself as lead holds nothing on the lead unit', () => {
+      const selfLed = { group_id: 'grp-11', group_lead: 12, group_members: [11, 12] };
+      const at = (status: string) => ({ '11': { status: 'ready', phase: 'implement', ...selfLed }, '12': { status, phase: 'implement', ...selfLed } });
+      expect(reasonOf({ live: at('ready'), candidate: at('in-flight'), receipt: receiptOf([lead([11, 12])]) })).toContain('turns in-flight without the wave receipt');
+    });
+
+    test('a receipt listing members out of order still authorizes the sorted group', () => {
+      expect(verdict({ live: queue('ready'), candidate: queue('in-flight'), receipt: receiptOf([lead([12, 11])]) })).toEqual({ ok: true });
+    });
   });
 
   test('a stamp the receipt does not hold, or with another receipt_id, is refused; a matching one passes', () => {
