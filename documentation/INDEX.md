@@ -392,6 +392,7 @@
 | reviews/review-docs-lifecycle-mercure-adr-frontmatter-classified-ambiguous-by-blackhole.md | Review artifact for issue #1398 (LGTM) | review | current | on file change |
 | reviews/review-docs-lifecycle-summary-key-required-by-blackhole-absent-from-mercure-blackhole-s.md | Review artifact for issue #1403 (LGTM) | review | current | on file change |
 | reviews/review-docs-philosophy-philosophy-md-plugin-philosophy-sheet-epic-1518-step-0.md | Review artifact for issue #1857 (LGTM) | review | current | on file change |
+| reviews/review-docs-philosophy-record-owner-approval-of-philosophy-md-1518.md | Review artifact for issue #1518 (LGTM) | review | current | on file change |
 | reviews/review-docs-pin-cwd-on-ledger-migration-example-and-document-dispatch-refused-branch.md | Review artifact for issue #1850 (LGTM) | review | current | on file change |
 | reviews/review-docs-plans-carry-retro-staged-plans-for-7-campaign-prs.md | Review artifact for issue #1886 (LGTM) | review | current | on file change |
 | reviews/review-docs-playbooks-never-gh-run-watch-without-interval-120-budget-bulk-scans.md | Review artifact for issue #1869 (LGTM) | review | current | on file change |
