@@ -338,7 +338,7 @@ export function decisionsRow(config: Record<string, unknown>, waiting: number | 
 export function buildLaunchSummary({ report, config, budget, statusPage, catchup, peers, queue }: LaunchSummaryInput): LaunchRow[] {
   const floorBudget = catchup && !('invalid' in catchup) ? catchup.budget : undefined;
   return [
-    scopeRow(report, config), orderRow(), roadmapRow(queue), mergeRow(config.merge_mode),
+    scopeRow(report, config), orderRow(), roadmapRow(queue, config), mergeRow(config.merge_mode),
     catchup ? pacingRow(catchup) : runPacingRow(config, budget),
     budgetRow(budget, config, floorBudget), statusPageRow(statusPage), kaizenRow(config),
     autonomyRow(config), resourcePolicyRow(config), waveSchedulingRow(config),

@@ -68,6 +68,7 @@ const LIVE: Record<string, unknown> = {
   ci_capacity: { enabled: true, lanes: ['ci', 'light'], queue_allowance: 2 },
   catchup: { weekly_target_pct: 80 },
   decisions: { mode: 'ask' },
+  roadmap: { enabled: true, path: 'documentation/plans/roadmap.md' },
 };
 
 const probed = (over: Partial<BudgetPanel> = {}): BudgetPanel => ({ ...NOT_PROBED, probed: true, reason: null, source: 'rate-limit-cache', age_seconds: 120, ...over });

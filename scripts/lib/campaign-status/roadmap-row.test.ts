@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { MAX_CONSEQUENCE_CHARS } from './launch-summary.ts';
-import { rescoredCount, roadmapRow, ROADMAP_TOP } from './roadmap-row.ts';
+import { rescoredCount, roadmapDocLine, roadmapRow, ROADMAP_TOP } from './roadmap-row.ts';
 import type { QueueIssue, QueueJson } from './types.ts';
 
 const SYNC = '2026-11-26T09:00:00.000Z';
@@ -27,6 +27,17 @@ describe('rescoredCount', () => {
   test('ignores a score with no scored_at and one with an unparseable stamp', () => {
     const q = queue({ '1': { status: 'ready', pareto: { gain: 8, effort: 4, priority: 56 } }, '2': scored(56, 4, 'not-a-date') });
     expect(rescoredCount(q)).toBe(0);
+  });
+});
+
+describe('roadmapDocLine', () => {
+  test('names path, explicit enablement and the docs_governance default', () => {
+    expect(roadmapDocLine({})).toBe('no doc path');
+    expect(roadmapDocLine({ roadmap: { path: 'documentation/plans/roadmap.md', enabled: true } })).toBe('doc on at documentation/plans/roadmap.md');
+    expect(roadmapDocLine({ roadmap: { path: 'documentation/plans/roadmap.md', enabled: false } })).toBe('doc off at documentation/plans/roadmap.md');
+    expect(roadmapDocLine({ roadmap: { path: 'documentation/plans/roadmap.md' }, docs_governance: { enabled: true } })).toBe(
+      'doc default on at documentation/plans/roadmap.md',
+    );
   });
 });
 

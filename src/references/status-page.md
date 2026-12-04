@@ -84,8 +84,8 @@ what blocks most), and a campaign with no recorded scope shows its issue filter 
 Derived, never recorded: the stage of each card (queue state, the scope entry naming it, and the
 PR's review label, CI and mergeability when the forge is read), the workstream of each issue
 (`status_page.streams`, `config-template.md`; one stream when absent), the quick links (the
-forge's PR, issue and CI pages, plus `status_page.links`) and the config rows (`config.json` and
-the plugin version).
+forge's PR, issue and CI pages, plus `status_page.links`) and the config rows (`config.json`, the
+plugin version, and the Roadmap row — the same top ranks and held lines as the launch summary).
 
 ## Refresh procedure
 

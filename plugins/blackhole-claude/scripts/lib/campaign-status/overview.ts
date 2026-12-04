@@ -4,7 +4,8 @@ import { formatScopeLabel } from './scope-label.ts';
 import { parallelMaxOf } from './budget.ts';
 import { WORKER_EFFORT_POLICY, WORKER_MODEL_POLICY } from '../config-defaults.ts';
 import { readPrSizing, resolveEffectiveMode } from '../pr-sizing.ts';
-import type { BlockedClass, BoardItem, ConfigSummaryInput, StageCounts, StatusReport, Tone } from './types.ts';
+import { roadmapRow } from './roadmap-row.ts';
+import type { BlockedClass, BoardItem, ConfigSummaryInput, QueueJson, StageCounts, StatusReport, Tone } from './types.ts';
 
 // The header of the status page: the headline, what blocks the run, the quick links and the config
 // the run works under. The orchestrator writes the headline and the blockers into the checkpoint
@@ -90,7 +91,7 @@ const scopeFilter = (c: ConfigSummaryInput): string => formatScopeLabel({ milest
 const docsGovernance = (c: ConfigSummaryInput): string => (writeGovernanceActive(c.docs_governance) ? 'on · staging carry on' : 'off');
 
 /** The rules the run works under, read from `config.json`; defaults are the ones `config-template.md` documents. */
-export function buildConfigRows(c: ConfigSummaryInput, pluginVersion: string | null): StatusReport['config_rows'] {
+export function buildConfigRows(c: ConfigSummaryInput, pluginVersion: string | null, queue?: QueueJson): StatusReport['config_rows'] {
   const incident = c.incident_mode?.enabled === true ? ' (incident cap)' : '';
   const verification = [
     'LGTM, CI green and no conflict before a merge',
@@ -107,6 +108,7 @@ export function buildConfigRows(c: ConfigSummaryInput, pluginVersion: string | n
     { key: 'Issue filter', value: scopeFilter(c) },
     { key: 'Kaizen', value: c.kaizen?.enabled ? 'on' : 'off' },
     { key: 'Docs governance', value: docsGovernance(c) },
+    { key: 'Roadmap', value: roadmapRow(queue, c).value },
     { key: 'Workers', value: `model ${WORKER_MODEL_POLICY} · effort ${WORKER_EFFORT_POLICY}` },
     { key: 'Plugin', value: pluginVersion ? `blackhole ${pluginVersion}` : 'version unknown' },
   ];

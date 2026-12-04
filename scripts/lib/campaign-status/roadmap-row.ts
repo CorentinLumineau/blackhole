@@ -1,6 +1,24 @@
 import { drainStep, heldOf, orderReady } from '../pareto-order.ts';
 import type { LaunchRow, QueueJson } from './types.ts';
 
+/** `config.json` keys the Roadmap row's doc prefix reads (`roadmap.enabled`, `roadmap.path`). */
+export type RoadmapRowConfig = {
+  roadmap?: { enabled?: boolean; path?: string };
+  docs_governance?: { enabled?: boolean };
+};
+
+/** How the generated markdown doc is configured; empty when `config` is omitted (tests without config). */
+export function roadmapDocLine(config: RoadmapRowConfig | undefined): string | null {
+  if (config === undefined) return null;
+  const path = typeof config.roadmap?.path === 'string' ? config.roadmap.path : null;
+  if (!path) return 'no doc path';
+  const declared = config.roadmap?.enabled;
+  if (declared === false) return `doc off at ${path}`;
+  if (declared === true) return `doc on at ${path}`;
+  const docsOn = config.docs_governance?.enabled === true;
+  return `doc default ${docsOn ? 'on' : 'off'} at ${path}`;
+}
+
 // The launch summary's Roadmap row: the first issues the run will take, in the order
 // `scripts/lib/pareto-order.ts` orders them (drain, wave, owner pins, priority), the entries held back
 // and why, and how many scores the bootstrap re-score wrote. Display only: it reads `queue.json` and ranks nothing itself.
@@ -28,7 +46,7 @@ function entryLabel(n: number, issues: NonNullable<QueueJson['issues']>): string
   return `#${n} ${issue?.pareto ? `P${issue.pareto.priority}` : 'unscored'}`;
 }
 
-export function roadmapRow(queue: QueueJson | undefined): LaunchRow {
+export function roadmapRow(queue: QueueJson | undefined, config?: RoadmapRowConfig): LaunchRow {
   const issues = queue?.issues ?? {};
   const ready = orderReady(issues, queue?.user_queue_order ?? []);
   const top = ready.slice(0, ROADMAP_TOP).map((n) => entryLabel(n, issues));
@@ -37,11 +55,13 @@ export function roadmapRow(queue: QueueJson | undefined): LaunchRow {
   const heldText = held.length ? [`held: ${heldShown.join(', ')}${held.length > heldShown.length ? ` +${held.length - heldShown.length}` : ''}`] : [];
   const rescored = `${rescoredCount(queue)} re-scored this run`;
   const rest = ready.length - top.length;
+  const doc = roadmapDocLine(config);
+  const ranking = [...(top.length ? top : ['no ready issue']), ...heldText, rescored, ...(rest > 0 ? [`${rest} more ready`] : [])].join(' · ');
   return {
     key: 'roadmap',
     label: 'Roadmap',
     header: 'Roadmap',
-    value: [...(top.length ? top : ['no ready issue']), ...heldText, rescored, ...(rest > 0 ? [`${rest} more ready`] : [])].join(' · '),
+    value: doc === null ? ranking : [doc, ranking].join(' · '),
     consequence: 'Open PRs go first: merge actions, then workers; held ones wait on the owner or a lane. New issues: wave, pins, priority, effort.',
     adjustable: false,
   };
