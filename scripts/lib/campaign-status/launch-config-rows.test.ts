@@ -301,6 +301,12 @@ describe('a legacy config that still carries a dropped optional key', () => {
     expect(() => readVersionBump(LEGACY)).not.toThrow();
   });
 
+  test('a malformed ci_capacity block does not throw the launch summary and is still named under Other config', () => {
+    const malformed = { ...LIVE, ci_capacity: { enabled: 'yes', lanes: 7, queue_allowance: -1 } };
+    expect(() => rowsOf(malformed)).not.toThrow();
+    expect(unclaimedKeys(malformed)).toContain('ci_capacity');
+  });
+
   test('the dropped keys are named under Other config and no row of their own shows them', () => {
     const list = unclaimedKeys(LEGACY);
     for (const k of ['catchup', 'ci_capacity', 'resource_policy.gate']) expect(list).toContain(k);

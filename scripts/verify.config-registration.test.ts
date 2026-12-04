@@ -5,8 +5,6 @@ import {
   findUnregisteredConfigKeys,
   flattenConfigKeys,
   parseConfigTemplateKeys,
-  parseOptionalConfigKeys,
-  registeredConfigKeys,
   runChecks,
 } from './checks/config-registration.check.ts';
 import { read } from './checks/check-utils.ts';
@@ -107,16 +105,13 @@ describe('runChecks live tree', () => {
     expect(keys.size).toBeGreaterThan(10);
   });
 
-  test('live template registers catchup keys in the optional-without-field-row section', () => {
-    const content = read('src/references/config-template.md');
-    const fieldKeys = parseConfigTemplateKeys(content);
-    const registered = registeredConfigKeys(content);
+  test('live template registers the catchup keys', () => {
+    const templateKeys = parseConfigTemplateKeys(read('src/references/config-template.md'));
     const configKeys = flattenConfigKeys({
       catchup: { weekly_target_pct: 80, five_hour: { no_spawn_at: 75, stop_workers_at: 80 }, lane: null, claim_lease_hours: 24 },
     });
     expect(configKeys).toHaveLength(5);
-    expect(fieldKeys.has('catchup')).toBe(false);
-    expect(parseOptionalConfigKeys(content).has('catchup.weekly_target_pct')).toBe(true);
-    expect(findUnregisteredConfigKeys(configKeys, registered)).toEqual([]);
+    expect(findUnregisteredConfigKeys(configKeys, templateKeys)).toEqual([]);
+    expect(templateKeys.has('catchup')).toBe(true);
   });
 });

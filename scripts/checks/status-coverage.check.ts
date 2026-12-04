@@ -1,5 +1,5 @@
 import { read, type CheckResult } from './check-utils.ts';
-import { parseConfigTemplateKeys, registeredConfigKeys } from './config-registration.check.ts';
+import { parseConfigTemplateKeys } from './config-registration.check.ts';
 import { budgetRows, NOT_PROBED } from '../lib/campaign-status/budget.ts';
 import { LAUNCH_ROW_CLAIMS, LAUNCH_ROW_LABELS } from '../lib/campaign-status/launch-config-rows.ts';
 import type { LaunchRowKey } from '../lib/campaign-status/types.ts';
@@ -125,7 +125,7 @@ const launchGaps = (r: CoverageRow): string[] => {
 const isRegistered = (block: string, keys: Set<string>): boolean => [...keys].some((k) => k === block || k.startsWith(`${block}.`));
 
 export const findStatusCoverageGaps = (configTemplate: string, template: string): string[] => {
-  const templateKeys = registeredConfigKeys(configTemplate);
+  const templateKeys = parseConfigTemplateKeys(configTemplate);
   const blocks = registeredBlocks(templateKeys);
   const rows = parseCoverageTable(configTemplate);
   const drawn = templateDatasets(template);

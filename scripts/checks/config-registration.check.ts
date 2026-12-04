@@ -6,7 +6,7 @@ import { readJsonFile } from '../lib/fs.ts';
 // ADR-007 T5/R2' — config-registration.check.ts: matches verify.config-registration.test.ts.
 //
 // V-CONFIG-02: keys present in committed `.blackhole/config.json` must appear in
-// `config-template.md`'s field table or the optional-without-field-row sections (dot-path notation).
+// `config-template.md`'s field table (dot-path notation for nested keys).
 //
 // Nested-block registration convention: a nested config block is registered
 // either as one `Field` row per leaf (e.g. `docs_governance.enabled`) or as a single parent
@@ -49,81 +49,6 @@ export const parseConfigTemplateKeys = (content: string): Set<string> => {
   return keys;
 };
 
-const CATCHUP_HEADING = '## catchup';
-const OPTIONAL_HEADING = '## Optional keys without a field row';
-
-const addRegisteredKey = (keys: Set<string>, key: string): void => {
-  keys.add(key);
-  const parts = key.split('.');
-  for (let i = 1; i < parts.length; i++) keys.add(parts.slice(0, i).join('.'));
-};
-
-const backtickIdentifiers = (text: string): string[] =>
-  [...text.matchAll(/`([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*)`/g)].map((m) => m[1]);
-
-/** Keys documented outside the field table: `## catchup` defaults and `## Optional keys without a field row`. */
-export const parseOptionalConfigKeys = (content: string): Set<string> => {
-  const keys = new Set<string>();
-  const lines = content.split('\n');
-
-  const catchupStart = lines.findIndex((l) => l.trimEnd() === CATCHUP_HEADING);
-  if (catchupStart >= 0) {
-    addRegisteredKey(keys, 'catchup');
-    for (let i = catchupStart + 1; i < lines.length; i++) {
-      const line = lines[i];
-      if (line.startsWith('## ')) break;
-      if (!line.startsWith('|') || /^\|[-| ]+\|/.test(line.trim()) || /^\|\s*Key\s*\|/.test(line)) continue;
-      const cols = line.split('|').map((c) => c.trim());
-      const key = cols[1] ? stripCell(cols[1]) : '';
-      if (key && key !== 'Key') addRegisteredKey(keys, key);
-    }
-  }
-
-  const optionalStart = lines.findIndex((l) => l.trimEnd() === OPTIONAL_HEADING);
-  if (optionalStart >= 0) {
-    let paragraph = '';
-    const flush = (): void => {
-      if (!paragraph) return;
-      const blockMatch = paragraph.match(/^- `([^`]+)`/);
-      if (!blockMatch) {
-        paragraph = '';
-        return;
-      }
-      const block = blockMatch[1];
-      addRegisteredKey(keys, block);
-      const keysIdx = paragraph.indexOf('Keys ');
-      const scan = keysIdx >= 0 ? paragraph.slice(keysIdx) : paragraph;
-      for (const token of backtickIdentifiers(scan)) {
-        if (token === block || token.startsWith(`${block}.`)) addRegisteredKey(keys, token);
-        else if (!token.includes('.')) addRegisteredKey(keys, `${block}.${token}`);
-      }
-      paragraph = '';
-    };
-    for (let i = optionalStart + 1; i < lines.length; i++) {
-      const line = lines[i];
-      if (line.startsWith('## ')) {
-        flush();
-        break;
-      }
-      if (line.startsWith('- `')) {
-        flush();
-        paragraph = line;
-        continue;
-      }
-      if (paragraph && line.trim()) paragraph += ` ${line.trim()}`;
-    }
-    flush();
-  }
-
-  return keys;
-};
-
-export const registeredConfigKeys = (content: string): Set<string> => {
-  const keys = parseConfigTemplateKeys(content);
-  for (const k of parseOptionalConfigKeys(content)) keys.add(k);
-  return keys;
-};
-
 export const flattenConfigKeys = (obj: Record<string, unknown>, prefix = ''): string[] => {
   const keys: string[] = [];
   for (const [k, v] of Object.entries(obj)) {
@@ -144,7 +69,7 @@ export const findUnregisteredConfigKeys = (configKeys: string[], templateKeys: S
 const configPath = path.join(root, '.blackhole', 'config.json');
 
 const checkConfigRegistration = (): CheckResult => {
-  const templateKeys = registeredConfigKeys(read('src/references/config-template.md'));
+  const templateKeys = parseConfigTemplateKeys(read('src/references/config-template.md'));
   if (!fs.existsSync(configPath)) {
     return { id: 'V-CONFIG-02', ok: true };
   }
