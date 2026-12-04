@@ -510,20 +510,27 @@ run) must be `true`; either absent or `false` leaves `phase-loop.md` steps 1-2 p
 Independent of `pr_sizing.mode`. `scripts/lib/merge-gate/batch-verify.ts` is the SSOT for who may
 batch and what a verdict entitles; the orchestrator does the git and CI work and passes verdicts in.
 
-1. **Plan.** `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" scripts/merge-batch.ts plan --target-branch <b> --candidates <json>`
-   (one `{pr, issue, head_sha, base, stacked_on, eligible}` per merge-ready PR, `head_sha` read from the
-   forge now). `mode: "batch"` needs two or more members whose `mergeEligible` is true, whose base is
-   `target_branch` and that are not stacked; every other PR is listed in `excluded` and takes the per-PR path.
+1. **Plan.** `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" scripts/merge-batch.ts plan --config <abs consumer repo>/.blackhole/config.json --target-branch <b> --candidates <json>`
+   (`--cwd` moves to the plugin root, so the consumer config path is absolute; one
+   `{pr, issue, head_sha, base, stacked_on, eligible}` per merge-ready PR). Exit 1 (refused config) or 2
+   (usage, a `head_sha` that is not 40-hex) means the per-PR path. `mode: "batch"` needs two or more members
+   whose `mergeEligible` is true, whose base is `target_branch` and that are not stacked; every other PR is in
+   `excluded` and takes the per-PR path.
 2. **Verify once.** Build a throwaway integration ref of the member heads, never pushed to
    `target_branch`, run the consumer gate on it once, and record each member's head SHA as the run saw it.
-3. **Settle.** `merge-batch.ts settle --members <json> --batch <green|red|pending> --batch-heads <json> [--singles <json>]`.
-   - **Stale-verdict guard**: a green batch merges its members only when every member's current head equals
-     the head the batch ran on. A moved or unrecorded head voids the verdict, so a PR is never merged on a
-     batch that did not verify its own head SHA.
+3. **Settle.** Re-read `gh pr view <n> --json headRefOid` for every member right before each call and pass
+   those values as `members[].head_sha`; plan-time heads are never reused.
+   `merge-batch.ts settle --members <json> --target-branch <b> --batch <green|red|pending> --batch-heads <json> [--singles <json>]`
+   re-applies the plan's exclusions (an excluded member, or fewer than two members, never enters `merge`).
+   - **Stale-verdict guard**: a green batch merges its members only when every member's current head is a
+     40-hex SHA equal to the head the batch ran on. A moved, unrecorded or malformed head voids the verdict.
    - Red or void: every member lands in `verify_singly`; verify each per PR (steps 1-2) and call `settle`
      again with `--singles`. `merge` holds the green ones, `failing` the red ones, `pending` the rest.
 4. **Merge** the `merge` list one PR at a time per § 4, steps 0-0.8, LGTM and step 4's automerge gate still
-   per PR. Name each `failing` PR in the issue note and `blocked` reason.
+   per PR, pinned to the head `settle` was given: `gh pr merge <n> --match-head-commit <that sha>` (REST:
+   `sha`). A head that moved since (a promotion commit included) is refused by the forge and the member goes back to
+   the per-PR path. Name each `failing` PR in the issue note and
+   `blocked` reason.
 
 A red batch is a per-PR fallback, not a bisection: batches are small, so re-verifying each member is linear
 and names the failing PR directly.

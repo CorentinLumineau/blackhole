@@ -3,7 +3,8 @@ import { PR_SIZING_DEFAULTS, type PrSizing } from '../pr-sizing.ts';
 import { planBatch, resolveBatchVerify, settleBatch, type BatchCandidate } from './batch-verify.ts';
 
 const on: PrSizing = { ...PR_SIZING_DEFAULTS, batch_verify: true, batch_gate_allows: true };
-const cand = (pr: number, extra: Partial<BatchCandidate> = {}): BatchCandidate => ({ pr, issue: pr + 1000, head_sha: `sha${pr}`, base: 'main', stacked_on: null, eligible: true, ...extra });
+const hex = (n: number | string): string => String(n).padStart(40, '0').replace(/[^0-9a-f]/g, 'a').slice(-40);
+const cand = (pr: number, extra: Partial<BatchCandidate> = {}): BatchCandidate => ({ pr, issue: pr + 1000, head_sha: hex(pr), base: 'main', stacked_on: null, eligible: true, ...extra });
 const three = [cand(1), cand(2), cand(3)];
 const heads = (members: BatchCandidate[]) => Object.fromEntries(members.map((m) => [m.pr, m.head_sha]));
 
@@ -16,7 +17,7 @@ describe('(a) a green batch on matching heads merges every member', () => {
   });
 
   test('settleBatch merges all three', () => {
-    const out = settleBatch({ members: three, batch: 'green', batch_heads: heads(three) });
+    const out = settleBatch({ members: three, target_branch: 'main', batch: 'green', batch_heads: heads(three) });
     expect(out.merge).toEqual([1, 2, 3]);
     expect(out.failing).toEqual([]);
     expect(out.verify_singly).toEqual([]);
@@ -26,7 +27,7 @@ describe('(a) a green batch on matching heads merges every member', () => {
 
 describe('(b) a red batch falls back to per-PR verification', () => {
   test('every member verifies singly and nothing merges', () => {
-    const out = settleBatch({ members: three, batch: 'red', batch_heads: heads(three) });
+    const out = settleBatch({ members: three, target_branch: 'main', batch: 'red', batch_heads: heads(three) });
     expect(out.verify_singly).toEqual([1, 2, 3]);
     expect(out.merge).toEqual([]);
     expect(out.failing).toEqual([]);
@@ -35,7 +36,7 @@ describe('(b) a red batch falls back to per-PR verification', () => {
 
 describe('(c) singles after a red batch name the failing PR and merge the rest', () => {
   test('merge keeps input order, failing names #2', () => {
-    const out = settleBatch({ members: three, batch: 'red', batch_heads: heads(three), singles: { 1: 'green', 2: 'red', 3: 'green' } });
+    const out = settleBatch({ members: three, target_branch: 'main', batch: 'red', batch_heads: heads(three), singles: { 1: 'green', 2: 'red', 3: 'green' } });
     expect(out.merge).toEqual([1, 3]);
     expect(out.failing).toEqual([2]);
     expect(out.verify_singly).toEqual([]);
@@ -45,26 +46,58 @@ describe('(c) singles after a red batch name the failing PR and merge the rest',
 
 describe('(d) stale-verdict guard: a moved head voids a green batch', () => {
   test('one head moved: no PR merges on the batch, all verify singly', () => {
-    const out = settleBatch({ members: three, batch: 'green', batch_heads: { ...heads(three), 2: 'older-sha' } });
+    const out = settleBatch({ members: three, target_branch: 'main', batch: 'green', batch_heads: { ...heads(three), 2: hex('older') } });
     expect(out.merge).toEqual([]);
     expect(out.verify_singly).toEqual([1, 2, 3]);
     expect(out.reason).toContain('#2');
   });
 
   test('a member with no recorded batch head voids the batch', () => {
-    const out = settleBatch({ members: three, batch: 'green', batch_heads: { 1: 'sha1', 2: 'sha2' } });
+    const out = settleBatch({ members: three, target_branch: 'main', batch: 'green', batch_heads: { 1: hex(1), 2: hex(2) } });
     expect(out.merge).toEqual([]);
     expect(out.verify_singly).toEqual([1, 2, 3]);
   });
 
-  test('a stale batch still merges a member whose own single is green on its current head', () => {
-    const out = settleBatch({ members: three, batch: 'green', batch_heads: { ...heads(three), 2: 'older-sha' }, singles: { 1: 'green', 2: 'green', 3: 'red' } });
+  test('a void batch merges a member only on its own green single, run on the head passed as current', () => {
+    const out = settleBatch({ members: three, target_branch: 'main', batch: 'green', batch_heads: { ...heads(three), 2: hex('older') }, singles: { 1: 'green', 2: 'green', 3: 'red' } });
     expect(out.merge).toEqual([1, 2]);
     expect(out.failing).toEqual([3]);
   });
 
+  test('an empty head on both sides is never merged', () => {
+    const empty = [cand(1, { head_sha: '' }), cand(2, { head_sha: '' })];
+    const out = settleBatch({ members: empty, target_branch: 'main', batch: 'green', batch_heads: { 1: '', 2: '' }, singles: { 1: 'green', 2: 'green' } });
+    expect(out.merge).toEqual([]);
+    expect(out.excluded.map((e) => e.pr)).toEqual([1, 2]);
+  });
+
+  test('a non-hex or short batch head is refused even when it equals the member head', () => {
+    const members = [cand(1), cand(2, { head_sha: 'sha2' })];
+    expect(planBatch({ sizing: on, target_branch: 'main', candidates: members }).mode).toBe('per-pr');
+    const out = settleBatch({ members: three, target_branch: 'main', batch: 'green', batch_heads: { ...heads(three), 3: 'zz'.repeat(20) } });
+    expect(out.merge).toEqual([]);
+    expect(out.verify_singly).toEqual([1, 2, 3]);
+  });
+
+  test('a head that moved after the batch ran is not merged by the batch', () => {
+    const moved = [cand(1), cand(2, { head_sha: hex('moved') }), cand(3)];
+    const out = settleBatch({ members: moved, target_branch: 'main', batch: 'green', batch_heads: heads(three) });
+    expect(out.merge).toEqual([]);
+    expect(out.reason).toContain('#2');
+  });
+
+  test('settle re-applies the plan exclusions: stacked, foreign base and fewer than two never merge', () => {
+    const mixed = [cand(1), cand(2), cand(3, { stacked_on: 9 }), cand(4, { base: 'dev' })];
+    const out = settleBatch({ members: mixed, target_branch: 'main', batch: 'green', batch_heads: heads(mixed) });
+    expect(out.merge).toEqual([1, 2]);
+    expect(out.excluded.map((e) => e.pr)).toEqual([3, 4]);
+    const lone = settleBatch({ members: [cand(1), cand(2, { eligible: false })], target_branch: 'main', batch: 'green', batch_heads: heads(three) });
+    expect(lone.merge).toEqual([]);
+    expect(lone.excluded.map((e) => e.pr)).toEqual([2, 1]);
+  });
+
   test('a pending batch never merges anything', () => {
-    const out = settleBatch({ members: three, batch: 'pending', batch_heads: heads(three) });
+    const out = settleBatch({ members: three, target_branch: 'main', batch: 'pending', batch_heads: heads(three) });
     expect(out.merge).toEqual([]);
     expect(out.pending).toEqual([1, 2, 3]);
     expect(out.verify_singly).toEqual([]);
@@ -109,14 +142,14 @@ describe('(f) exclusions', () => {
 
 describe('(g) pending singles', () => {
   test('a pending single is neither merged nor failing, and does not hide the other verdicts', () => {
-    const out = settleBatch({ members: three, batch: 'red', batch_heads: heads(three), singles: { 1: 'green', 2: 'pending', 3: 'red' } });
+    const out = settleBatch({ members: three, target_branch: 'main', batch: 'red', batch_heads: heads(three), singles: { 1: 'green', 2: 'pending', 3: 'red' } });
     expect(out.merge).toEqual([1]);
     expect(out.failing).toEqual([3]);
     expect(out.pending).toEqual([2]);
   });
 
   test('members with no single yet stay in verify_singly while others are settled', () => {
-    const out = settleBatch({ members: three, batch: 'red', batch_heads: heads(three), singles: { 1: 'green' } });
+    const out = settleBatch({ members: three, target_branch: 'main', batch: 'red', batch_heads: heads(three), singles: { 1: 'green' } });
     expect(out.merge).toEqual([1]);
     expect(out.verify_singly).toEqual([2, 3]);
   });

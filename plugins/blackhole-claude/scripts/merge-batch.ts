@@ -2,13 +2,13 @@ import * as fs from 'fs';
 import { parseFlags, unknownFlagKeys, type Flags } from './lib/argv-flags.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { readPrSizing } from './lib/pr-sizing.ts';
-import { planBatch, settleBatch, type BatchCandidate, type Verdict } from './lib/merge-gate/batch-verify.ts';
+import { isHeadSha, planBatch, settleBatch, type BatchCandidate, type Verdict } from './lib/merge-gate/batch-verify.ts';
 
 // Batched merge verification for the merge gate (merge-gate.md § 9). Each subcommand prints one JSON
-// object. Exit 0 ok, 1 a refused config, 2 usage.
+// object. Exit 0 ok, 1 a refused config, 2 usage (a non-40-hex head included); 1 or 2 means the per-PR path.
 
 const USAGE = 'Usage: bun run scripts/merge-batch.ts plan --target-branch <b> --candidates <json> [--config <path>]\n' +
-  '       bun run scripts/merge-batch.ts settle --members <json> --batch <green|red|pending> --batch-heads <json> [--singles <json>]\n' +
+  '       bun run scripts/merge-batch.ts settle --members <json> --target-branch <b> --batch <green|red|pending> --batch-heads <json> [--singles <json>]\n' +
   '  plan: BatchPlan for candidates [{pr, issue, head_sha, base, stacked_on, eligible}]; config default .blackhole/config.json\n' +
   '  settle: BatchSettlement; --batch-heads maps pr to the head the batch ran on, --singles maps pr to a verdict';
 
@@ -31,8 +31,8 @@ const jsonFlag = (flags: Flags, name: string): unknown => {
 };
 
 const candidates = (value: unknown): BatchCandidate[] => {
-  if (!Array.isArray(value) || !value.every((c) => isRecord(c) && Number.isInteger(c.pr) && Number.isInteger(c.issue) && typeof c.head_sha === 'string' && typeof c.base === 'string' && typeof c.eligible === 'boolean')) {
-    throw new UsageError('--candidates must be an array of {pr, issue, head_sha, base, stacked_on?, eligible}');
+  if (!Array.isArray(value) || !value.every((c) => isRecord(c) && Number.isInteger(c.pr) && Number.isInteger(c.issue) && isHeadSha(c.head_sha) && typeof c.base === 'string' && typeof c.eligible === 'boolean')) {
+    throw new UsageError('--candidates must be an array of {pr, issue, head_sha (40-hex), base, stacked_on?, eligible}');
   }
   return value as BatchCandidate[];
 };
@@ -60,12 +60,14 @@ const plan = (flags: Flags): unknown => {
 
 const settle = (flags: Flags): unknown => {
   const members = candidates(jsonFlag(flags, 'members'));
+  const target = flags['target-branch'];
+  if (typeof target !== 'string') throw new UsageError('missing required flag --target-branch');
   const batch = flags.batch;
   if (typeof batch !== 'string' || !VERDICTS.includes(batch)) throw new UsageError('--batch must be green, red or pending');
   const batch_heads = jsonFlag(flags, 'batch-heads');
-  if (!isRecord(batch_heads) || !Object.values(batch_heads).every((h) => typeof h === 'string')) throw new UsageError('--batch-heads must map a PR number to a head SHA');
+  if (!isRecord(batch_heads) || !Object.values(batch_heads).every(isHeadSha)) throw new UsageError('--batch-heads must map a PR number to a 40-hex head SHA');
   const singles = 'singles' in flags ? verdicts('singles', jsonFlag(flags, 'singles')) : undefined;
-  return settleBatch({ members, batch: batch as Verdict, batch_heads: batch_heads as Record<number, string>, singles });
+  return settleBatch({ members, target_branch: target, batch: batch as Verdict, batch_heads: batch_heads as Record<number, string>, singles });
 };
 
 export const run = (argv: string[], deps: MergeBatchDeps): number => {
@@ -73,7 +75,7 @@ export const run = (argv: string[], deps: MergeBatchDeps): number => {
   const flags = parseFlags(rest);
   try {
     if (command !== 'plan' && command !== 'settle') throw new UsageError('unknown or missing subcommand');
-    const known = command === 'plan' ? ['target-branch', 'candidates', 'config'] : ['members', 'batch', 'batch-heads', 'singles'];
+    const known = command === 'plan' ? ['target-branch', 'candidates', 'config'] : ['members', 'target-branch', 'batch', 'batch-heads', 'singles'];
     if (unknownFlagKeys(flags, known).length > 0) throw new UsageError(`unknown flag --${unknownFlagKeys(flags, known)[0]}`);
     deps.write(JSON.stringify(command === 'plan' ? plan(flags) : settle(flags)));
     return 0;
