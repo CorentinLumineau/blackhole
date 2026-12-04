@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { read, root, type CheckResult } from './check-utils.ts';
-import { parseConfigTemplateKeys } from './config-registration.check.ts';
+import { registeredConfigKeys } from './config-registration.check.ts';
 import { readJsonFile } from '../lib/fs.ts';
 
 // V-CONFIG-04 — committed retired-config-keys.json (no git): listed keys have no unallowlisted consumers; dotted reads under a registered parent must be in the table or the list.
@@ -198,7 +198,7 @@ const checkRetiredConfigKeys = (): CheckResult => {
   const parsed = parseRetiredKeysFile(readJsonFile(path.join(root, RETIRED_KEYS_PATH), RETIRED_KEYS_PATH));
   if ('error' in parsed) return { id: 'V-CONFIG-04', ok: false, detail: parsed.error };
   return evaluateRetiredConfigKeys({
-    tableKeys: parseConfigTemplateKeys(read('src/references/config-template.md')),
+    tableKeys: registeredConfigKeys(read('src/references/config-template.md')),
     retiredKeys: parsed.keys,
     files: listConsumerFiles(),
     allowlist: parsed.allowlist,

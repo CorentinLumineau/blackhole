@@ -380,6 +380,9 @@ cell leaves out.
 | `campaign_scope` | `scope` | — | | Other config |
 | `wave_scheduling` | none | — | How a wave is sharded; the board shows what is in flight | Wave scheduling |
 | `resource_policy` | `config` | Verification | The test-lock carve-out; the host pace line is on the `--html` Host section | Resource policy |
+| `resource_policy.gate` | none | — | Host batch gate thresholds before spawn rounds; the verdict applies at runtime, not on a status panel | — |
+| `catchup` | none | — | Catchup pacing preset; catchup mode shows the floor on the catchup Pacing row, not on a status panel | Other config |
+| `ci_capacity` | none | — | Optional forge runner cap; lowering shows in the usage verdict reasons, not a dedicated panel row | Other config |
 | `usage_budget` | `budget` | Workers allowed, Weekly, Weekly target, Pace | Verdict, weekly %, target, pace against the target and reset | Pacing, Peers |
 | `usage_budget.coordination` | `run` | Coordination | | Peers |
 | `release` | none | — | Declares who bumps the version (`release.version_bump`); read by the conflict rule, the merge-risk hold and the cache-refresh text, and shown on no panel | Other config |
