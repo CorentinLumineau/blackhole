@@ -125,6 +125,7 @@ export type ConfigSummaryInput = {
   kaizen?: { enabled?: boolean };
   docs_governance?: { enabled?: boolean };
   incident_mode?: { enabled?: boolean; parallel_max_override?: number };
+  experiment?: { fresh_session_every_turns?: number | null };
   status_page?: {
     enabled?: boolean;
     streams?: StreamConfig;

@@ -107,6 +107,13 @@ export function buildConfigRows(c: ConfigSummaryInput, pluginVersion: string | n
     { key: 'Verification', value: verification },
     { key: 'Issue filter', value: scopeFilter(c) },
     { key: 'Kaizen', value: c.kaizen?.enabled ? 'on' : 'off' },
+    {
+      key: 'Fresh session experiment',
+      value:
+        c.experiment?.fresh_session_every_turns != null
+          ? `armed · every ${c.experiment.fresh_session_every_turns} session turns`
+          : 'off',
+    },
     { key: 'Docs governance', value: docsGovernance(c) },
     { key: 'Roadmap', value: roadmapRow(queue, c).value },
     { key: 'Workers', value: `model ${WORKER_MODEL_POLICY} · effort ${WORKER_EFFORT_POLICY}` },

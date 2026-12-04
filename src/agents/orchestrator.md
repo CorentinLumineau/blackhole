@@ -137,6 +137,7 @@ Per `checkpoint-protocol.md` — **Turn-end checklist** (when any issue is `in-f
       that is every answer (`bun scripts/campaign-record.ts`, `clarify-gates.md` § Chat feedback
       intake, item 6)
 - [ ] orchestrator_turn_id incremented (monotonic); post-recovery first turn increments per compaction recovery
+- [ ] When `experiment.fresh_session_every_turns` is set: first post-handoff turn runs `fresh-session-experiment.ts --session-resumed`; turn end (workers empty) runs `--turn-end` and honors exit `10` with a `fresh-session handoff` note (`orchestrator-runtime.md` § Session resume step 6)
 - [ ] Session handoff includes CHECKPOINT line (turn N | in-flight issues | LEDGER OPEN count)
 ```
 

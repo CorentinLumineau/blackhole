@@ -18,6 +18,7 @@ Committed template: `.blackhole/config.json`
   "scope_labels": ["blackhole/backlog", "size:m"],
   "kaizen": { "enabled": false, "kinds": ["quickwins", "best-practices", "coverage", "refactor", "bug", "retrospective", "parity", "ux-coherence", "docs", "backlog", "ci", "deps", "perf"], "trigger": "on-empty", "loop_interval": 5, "min_priority": 30, "max_issues_per_wave": 10, "max_waves": 6 },
   "incident_mode": { "enabled": false, "parallel_max_override": 1 },
+  "experiment": { "fresh_session_every_turns": null },
   "autonomy": { "confidence_threshold": 80, "design_dominance_delta": 30, "design_autonomy": true, "never_bypass": ["destructive", "credentials", "epic-go-no-go"] },
   "wave_scheduling": {
     "pr_sizing": {
@@ -61,6 +62,8 @@ Committed template: `.blackhole/config.json`
 | `incident_mode` | no | Nested object gating the campaign-wide incident posture (`orchestrator-runtime.md` § Incident Mode): `enabled`, `parallel_max_override`; absent block = current behavior preserved (incident mode is a rare, deliberately-armed emergency posture, opt-in like `kaizen`, see contract note below). While incident mode is armed, Continuous Discovery of Improvements (`phase-loop.md`) is paused — that pause is hardcoded, not a config key. |
 | `incident_mode.enabled` | no | Kill switch for the whole `incident_mode` block (default `false` — armed manually by a human/coordinator, unlike `docs_governance` which defaults `true`); when `false`, incident-mode dispatch behavior never fires regardless of sub-field values |
 | `incident_mode.parallel_max_override` | no | `parallel_max` value enforced while incident mode is active (default `1`), regardless of `config.json.parallel_max` |
+| `experiment` | no | Nested object for **opt-in** campaign experiments that do not change default behavior when absent (`documentation/runbooks/orchestrator-fresh-session-experiment.md`); absent block = inert |
+| `experiment.fresh_session_every_turns` | no | Integer in `[100, 150]` — when set, the orchestrator checkpoints to `.blackhole/` and ends after that many **orchestrator turns in the current session**, then the coordinator starts a **fresh orchestrator session** that resumes from checkpoint state. **Resolution**: absent, `null`, or invalid ⇒ inert (current long-session behavior preserved). Adoption after A/B measurement is owner-gated (issue #1916) |
 | `autonomy` | no | Nested object configuring the always-active autonomous thinking-route features (ADR-010, ADR-014): `confidence_threshold`, `design_dominance_delta`, `design_autonomy`, `never_bypass`; absent block = sub-field defaults apply, see contract note below |
 | `autonomy.confidence_threshold` | no | Composite confidence score (0–100) a route/design decision must clear to proceed autonomously (default `80`); see [confidence-gates.md](confidence-gates.md) for the 5-dimension kernel and two-band mapping |
 | `autonomy.design_dominance_delta` | no | Minimum point spread between the top-scored design alternative and the runner-up required for autonomous design promotion (default `30`); see [confidence-gates.md](confidence-gates.md) |
@@ -187,6 +190,15 @@ existing baseline rule, no pausing of `phase-loop.md` § Continuous Discovery of
 Improvements. This is the same obligation `docs_governance.enabled` and
 `kaizen.enabled` already impose on their respective features.
 
+**`experiment` contract note**: **Resolution**: absent block, or `experiment.fresh_session_every_turns`
+absent/`null`/invalid ⇒ inert. When inert, `scripts/fresh-session-experiment.ts` MUST NOT request a
+session handoff and no `experiment-fresh-session.json` state is required. When armed, the orchestrator
+MUST run the turn-end hook in `orchestrator-runtime.md` § Fresh-session experiment and the coordinator
+MUST spawn a new orchestrator session on exit code `10` from `--turn-end` — same checkpoint SSOT as
+compaction recovery (`checkpoint-protocol.md`), not a campaign stop. **No default change**: production
+campaigns leave this unset until the owner adopts after the comparison table in
+`documentation/runbooks/orchestrator-fresh-session-experiment.md`.
+
 **`autonomy` contract note**: **Resolution**: never inert as a whole (ADR-014) — absent block or
 an unset sub-field falls back to that sub-field's own default; there is no master off switch.
 Autonomy is unconditionally active — there is no master
@@ -244,6 +256,7 @@ Runtime state files (gitignored in consumer repos):
 | `findings-ledger.json` | V-code findings SSOT |
 | `plans/<issue>.md` | Implementation plans |
 | `campaign-checkpoint.md` | Resume summary (see `checkpoint-protocol.md`) |
+| `experiment-fresh-session.json` | Opt-in fresh-session experiment segment log (`scripts/fresh-session-experiment.ts`; written only when `experiment.fresh_session_every_turns` is set) |
 | `owner-decisions.json` | The owner's decisions, one dated line each (`status-page.md` § What the orchestrator records) |
 | `pending-decisions.json` | Owner questions parked for the decide round, `/blackhole decide` (`decision-parking.md`) |
 
@@ -360,6 +373,7 @@ cell leaves out.
 | `docs_governance.enabled` | `run` | Doc carry, Docs lifecycle | Doc carry: artifacts promised vs staged vs carried; Docs lifecycle: archivable deprecated docs and open archive task; both `off` when governance is off | Kaizen and staging |
 | `kaizen` | `config` | Kaizen | | Kaizen and staging |
 | `incident_mode` | `config` | Concurrency | | Other config |
+| `experiment` | `config` | Fresh session experiment | | Other config |
 | `autonomy` | `config` | Autonomy | | Autonomy |
 | `display_targets` | `config` | Verification | | Other config |
 | `decisions` | `run` | Decisions | | Decisions |
