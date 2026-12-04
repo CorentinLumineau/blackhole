@@ -449,6 +449,7 @@
 | reviews/review-feat-stack-create-or-extend-a-native-stack-for-a-stacked-child-1743.md | Review artifact for issue #1743 (LGTM) | review | current | on file change |
 | reviews/review-feat-stack-feature-detect-github-native-stacked-prs-api-in-run-context-1626.md | Review artifact for issue #1626 (LGTM) | review | current | on file change |
 | reviews/review-feat-stack-native-stacked-prs-slice-1b-snapshot-nativestack-and-guards-g1-g3.md | Review artifact for issue #1802 (LGTM) | review | current | on file change |
+| reviews/review-feat-status-awaiting-your-concept-approval-row-in-your-move-s5-2.md | Review artifact for issue #1898 (LGTM) | review | current | on file change |
 | reviews/review-feat-status-page-one-call-artifactdata-refresh-via-store-kind-datasets-slice-a-o.md | Review artifact for issue #1927 (LGTM) | review | current | on file change |
 | reviews/review-feat-status-page-show-state-age-and-refresh-age-on-the-page-slice-b-of-1681.md | Review artifact for issue #1928 (LGTM) | review | current | on file change |
 | reviews/review-feat-status-stale-check-gate-for-the-turn-end-status-refresh.md | Review artifact for issue #1929 (LGTM) | review | current | on file change |
