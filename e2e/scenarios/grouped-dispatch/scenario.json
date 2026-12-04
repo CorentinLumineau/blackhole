@@ -1,0 +1,27 @@
+{
+  "id": "grouped-dispatch",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [
+    { "run": "forge-sync" },
+    {
+      "run": "wave-plan",
+      "args": [
+        "plan",
+        "--pace",
+        ".blackhole/e2e-pace.json",
+        "--usage",
+        ".blackhole/e2e-usage.json",
+        "--resource",
+        ".blackhole/e2e-resource.json"
+      ]
+    },
+    {
+      "forge_event": "open-pr",
+      "issue": 11,
+      "branch": "blackhole/issue-11-12",
+      "body": "Closes #11\n\nCloses #12"
+    },
+    { "run": "forge-sync" }
+  ]
+}

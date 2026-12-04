@@ -24,6 +24,15 @@ seam. No means one concern, however many files or lines it touches.
 
 Not triggers: size label, LOC estimate, estimated duration, file count, touch-path breadth.
 
+## Grouping (the other direction)
+
+When issues share an epic, milestone plan or overlapping touch-paths and each carries parsed
+acceptance criteria, `wave_scheduling.pr_sizing` in effective `milestone` mode may **group** them
+into one chain and one PR instead of splitting. Grouping and splitting are independent: several
+small, same-concern issues ship together; one issue that mixes separately-revertable concerns
+still splits. Consumer CI must attest an affected-test lane before effective `milestone` mode
+activates — see `documentation/runbooks/pr-sizing-consumer-gate.md`.
+
 ## Do not split
 
 - Single-file bug with clear AC and one test

@@ -1,5 +1,6 @@
 import type { WorkerContextRecord } from '../worker-context-report.ts';
 import type { UsageVerdictName, WeeklyPace } from '../usage-budget.ts';
+import type { PrSizingEscapeRate } from './pr-sizing-escape.ts';
 
 // Mirrors the `route` object SSOT — `queue-dag.md` § `route` object. Field names and enum
 // values are frozen there; this type must not rename or add fields (V-INT-01 / V-DRY-01).
@@ -423,6 +424,8 @@ export type StatusReport = {
   pending_decisions: PendingRow[];
   /** The runtime worker-context report `scripts/worker-context-report.ts --record` wrote; null when none is recorded. Additive. */
   worker_context: WorkerContextRecord | null;
+  /** Post-merge BLOCK findings on grouped vs singleton merged PRs since campaign start (`pr-sizing-escape.ts`). Additive. */
+  pr_sizing_escape: PrSizingEscapeRate;
 };
 
 /** The status page's usage-budget panel. Times are ISO 8601; every number is null when the window or the reading is absent. */

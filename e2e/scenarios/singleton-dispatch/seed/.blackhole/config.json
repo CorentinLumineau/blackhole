@@ -3,5 +3,10 @@
   "target_branch": "main",
   "forge": "github",
   "parallel_max": 2,
-  "default_touch_paths": ["src/sync/**"]
+  "default_touch_paths": ["src/sync/**"],
+  "wave_scheduling": {
+    "pr_sizing": {
+      "mode": "issue"
+    }
+  }
 }
