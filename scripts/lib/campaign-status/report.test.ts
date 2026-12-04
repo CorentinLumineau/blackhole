@@ -728,6 +728,7 @@ describe('concept_approvals', () => {
       queue: { issues: { '1': { title: 'concept one', status: 'blocked', phase: 'plan', notes: 'awaiting-owner-on-return' }, '2': { title: 'other', status: 'ready', phase: 'handle' } } },
       ledger: {},
       generatedAt: GENERATED_AT,
+      forge: FORGE_OK,
       pending,
     });
 

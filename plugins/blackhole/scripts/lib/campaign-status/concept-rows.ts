@@ -14,6 +14,10 @@ export const conceptRowText = (r: ConceptApprovalRow): string => (r.title ? `#${
 
 const HTTP_URL = /https?:\/\/[^\s<>()"']+/;
 
+/** Sentence punctuation and markdown that trails a URL pasted into prose is not part of the link. */
+const TRAILING_URL_PUNCT = /[.,;:!?*\]`]+$/;
+const evidenceUrl = (evidence: string | undefined): string | undefined => evidence?.match(HTTP_URL)?.[0].replace(TRAILING_URL_PUNCT, '');
+
 /**
  * One row per parked `concept-approval` decision, in file order. The link is the first http(s) URL
  * in the decision's evidence, else the issue's page, else none; a decision holding no issue is skipped.
@@ -28,7 +32,7 @@ export function conceptApprovalRows(
     if (d.gate !== CONCEPT_APPROVAL_GATE) continue;
     const issue = d.blocks[0];
     if (issue === undefined) continue;
-    rows.push({ id: d.id, issue, title: ctx.titleOf(issue), url: d.evidence?.match(HTTP_URL)?.[0] ?? (ctx.issueUrl(issue) || null) });
+    rows.push({ id: d.id, issue, title: ctx.titleOf(issue), url: evidenceUrl(d.evidence) ?? (ctx.issueUrl(issue) || null) });
   }
   return rows;
 }

@@ -33,6 +33,11 @@ describe('conceptApprovalRows', () => {
     expect(row.url).toBe('https://github.com/acme/widgets/pull/77');
   });
 
+  test('trailing sentence punctuation is stripped from the evidence URL', () => {
+    const [row] = conceptApprovalRows([decision({ evidence: 'design card: https://github.com/acme/widgets/pull/77.' })], ctx);
+    expect(row.url).toBe('https://github.com/acme/widgets/pull/77');
+  });
+
   test('a non-http evidence is ignored and the issue URL is used', () => {
     const [row] = conceptApprovalRows([decision({ evidence: 'see javascript:alert(1) or .blackhole/designs/x.md' })], ctx);
     expect(row.url).toBe('https://github.com/acme/widgets/issues/1402');

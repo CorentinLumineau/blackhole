@@ -468,7 +468,8 @@ describe('Your move — concept approvals', () => {
   const withConcepts = { ...fixtureReport(), concept_approvals: CONCEPTS };
   const panel = (r: StatusReport): string => {
     const h = renderStatusHtml(r);
-    return h.slice(h.indexOf('<h2>Your move'), h.indexOf('<h2>Blocking the run'));
+    const start = h.indexOf('<h2>Your move');
+    return h.slice(start, h.indexOf('</section>', start));
   };
 
   test('the count line and one row per approval follow the moves, each a link when it has a url', () => {

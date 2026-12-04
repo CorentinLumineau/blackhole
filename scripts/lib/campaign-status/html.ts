@@ -112,7 +112,7 @@ function movesSection(r: StatusReport): string {
   const rows = r.moves.map((m) => `<li>${m.url && isHttpUrl(m.url) ? link(m.url, m.text) : escapeHtml(m.text)}</li>`);
   const conceptRows = concepts.map((c) => `<li class="concept">${c.url && isHttpUrl(c.url) ? link(c.url, conceptRowText(c)) : escapeHtml(conceptRowText(c))}</li>`);
   const conceptBlock = concepts.length ? `<p class="concept-head">${escapeHtml(conceptHeadText(concepts.length))}</p><ul class="concepts">${conceptRows.join('')}</ul>` : '';
-  return section('Your move', `${rows.length ? `<ol class="moves">${rows.join('')}</ol>` : ''}${conceptBlock}`, r.moves.length);
+  return section('Your move', `${rows.length ? `<ol class="moves">${rows.join('')}</ol>` : ''}${conceptBlock}`, r.moves.length || undefined);
 }
 
 function blockersSection(r: StatusReport): string {
