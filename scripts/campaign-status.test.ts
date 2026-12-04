@@ -745,6 +745,46 @@ describe('fetchForgeCounts', () => {
 });
 
 describe('parseStatusArgs', () => {
+  test('--stale-check and --record-refresh select their modes and exclude every other output mode', () => {
+    expect(parseStatusArgs(['--stale-check']).mode).toBe('stale-check');
+    expect(parseStatusArgs(['--record-refresh', 'w.json']).mode).toBe('record-refresh');
+    for (const other of [['--json'], ['--html'], ['--data', 'x'], ['--db-batch', 'x'], ['--record-refresh', 'f']]) {
+      expect(() => parseStatusArgs(['--stale-check', ...other])).toThrow(/only one of/);
+    }
+    expect(() => parseStatusArgs(['--record-refresh'])).toThrow(/requires a file/);
+  });
+
+  test('--stale-check gates on the recorded refresh without a forge call', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stale-cli-'));
+    try {
+      for (const name of ['queue.json', 'findings-ledger.json', 'owner-decisions.json']) fs.writeFileSync(path.join(dir, name), '{}');
+      const run = (...args: string[]) =>
+        childProcess.spawnSync('bun', ['run', path.join(root, 'scripts/campaign-status.ts'), ...args, '--campaign-dir', dir], { encoding: 'utf-8' });
+      const command = 'bun run scripts/campaign-status.ts --db-batch .blackhole/.tmp/status-batch --versions .blackhole/.tmp/status-versions';
+      const missing = run('--record-refresh', path.join(dir, 'absent.json'));
+      expect(missing.status).toBe(2);
+      expect(fs.existsSync(path.join(dir, 'status-refresh.json'))).toBe(false);
+      const never = run('--stale-check');
+      expect(never.status).toBe(1);
+      expect(never.stdout).toContain(command);
+      const batch = path.join(dir, 'writes.json');
+      fs.writeFileSync(batch, '[]');
+      const later = new Date(Date.now() + 5000);
+      fs.utimesSync(batch, later, later);
+      expect(run('--record-refresh', batch).status).toBe(0);
+      const fresh = run('--stale-check');
+      expect(fresh.status).toBe(0);
+      expect(fresh.stdout).toBe('');
+      const newer = new Date(Date.now() + 10000);
+      fs.utimesSync(path.join(dir, 'queue.json'), newer, newer);
+      const stale = run('--stale-check');
+      expect(stale.status).toBe(1);
+      expect(stale.stdout).toContain('queue.json');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test('no subcommand defaults to the dashboard, preserving existing invocations', () => {
     expect(parseStatusArgs([]).mode).toBe('dashboard');
     expect(parseStatusArgs(['--no-gh'])).toMatchObject({ mode: 'dashboard', skipGh: true });

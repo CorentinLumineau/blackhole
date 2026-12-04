@@ -33,7 +33,10 @@ On every orchestrator turn end, persist in this order:
    (`bun run scripts/campaign-status.ts --db-batch` on Claude Code, `--html` elsewhere, then the per-harness view — `status-page.md` § Refresh procedure).
    It reads the checkpoint's `## Headline` and `## Blocking the run` written in step 3, so a
    checkpoint is written before every refresh that should show a new headline. A failed refresh
-   is reported in one line and does not block ending the turn.
+   is reported in one line and does not block ending the turn. After the batch (or the `--html`
+   write) succeeds, run `bun run scripts/campaign-status.ts --record-refresh .blackhole/.tmp/status-batch/writes.json`
+   (the `--html` file on other harnesses). Before ending the turn, run
+   `bun run scripts/campaign-status.ts --stale-check`: on exit 1, run the refresh it prints and retry once.
 
 Never write checkpoint before queue and ledger are valid — validate both with
 `scripts/lib/state-write-guard.ts`'s `validateStateWrite()`, never `jq empty` (it exits 0 on a
