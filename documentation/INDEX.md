@@ -417,6 +417,7 @@
 | reviews/review-feat-checks-declare-adr-shapes-and-check-adr-headings-against-either.md | Review artifact for issue #711 (LGTM) | review | current | on file change |
 | reviews/review-feat-checks-enforce-shape-exhaustive-markers-via-v-shape-01-second-leg.md | Review artifact for issue #762 (LGTM) | review | current | on file change |
 | reviews/review-feat-checks-v-gate-02-gate-resolution-citations-v-prose-01-mechanical-vs-judgmen.md | Review artifact for issue #723 (LGTM) | review | current | on file change |
+| reviews/review-feat-checks-v-hint-02-guards-the-agents-md-modes-line-1983.md | Review artifact for issue #1983 (LGTM) | review | current | on file change |
 | reviews/review-feat-checks-v-shape-01-route-field-set-parity-router-validator-status-type-schem.md | Review artifact for issue #708 (LGTM) | review | current | on file change |
 | reviews/review-feat-dispatch-refuse-unapproved-dispatch-in-implementer-and-re-verify-in-validat.md | Review artifact for issue #1705 (LGTM) | review | current | on file change |
 | reviews/review-feat-docs-generate-documentation-index-md-from-frontmatter-adr-031-phase-1.md | Review artifact for issue #811 (LGTM) | review | current | on file change |
