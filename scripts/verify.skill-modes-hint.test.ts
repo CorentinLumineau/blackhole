@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
-import { findHintDrift, hintModes, modesTableModes, runChecks } from './checks/skill-modes-hint.check.ts';
+import { agentsModes, findAgentsModesDrift, findHintDrift, hintModes, modesTableModes, runChecks } from './checks/skill-modes-hint.check.ts';
 
 // V-HINT-01: the SKILL.md argument-hint lists exactly the modes of its Modes table, by first word.
+// V-HINT-02: the AGENTS.md modes line does the same (issue 1983).
 
 const skill = (hint: string, rows: string[]) =>
   ['---', 'name: blackhole', `argument-hint: "${hint}"`, '---', '', '## Modes', '', '| Mode | Trigger | Agent |', '|---|---|---|', ...rows, '', '## Next', '| `ghost` | x | y |'].join('\n');
@@ -44,8 +45,47 @@ describe('findHintDrift', () => {
   });
 });
 
-describe('runChecks on the real src/SKILL.md', () => {
+const agents = (modes: string) => ['# Agents', '', '`ghost` and `other` words', modes, '', 'Skill entry: `SKILL.md`'].join('\n');
+const line = (...items: string[]) => `**\`blackhole\`** — modes: ${items.map((i) => `\`${i}\``).join(', ')}`;
+const rows = ['| `run` | a | b |', '| `hunt [kind]` | a | b |', '| `decide` | a | b |'];
+
+describe('agentsModes', () => {
+  test('first word of each backticked mode on the blackhole line only', () => {
+    expect(agentsModes(agents(line('run', 'hunt [kind]', 'decide')))).toEqual(['run', 'hunt', 'decide']);
+  });
+
+  test('no blackhole modes line yields none', () => {
+    expect(agentsModes('`run` and `stop`\n')).toEqual([]);
+  });
+});
+
+describe('findAgentsModesDrift (issue 1983)', () => {
+  const doc = skill('[run]', rows);
+
+  test('an aligned line has no drift', () => {
+    expect(findAgentsModesDrift(agents(line('run', 'hunt [kind]', 'decide')), doc)).toEqual([]);
+  });
+
+  test('a table mode missing from the line', () => {
+    expect(findAgentsModesDrift(agents(line('run', 'hunt [kind]')), doc)).toEqual([
+      'mode "decide" is in the Modes table but not in the AGENTS.md modes line',
+    ]);
+  });
+
+  test('a line mode the table does not have', () => {
+    expect(findAgentsModesDrift(agents(line('run', 'hunt', 'decide', 'sleep')), doc)).toEqual([
+      'the AGENTS.md modes line lists "sleep", which the Modes table does not have',
+    ]);
+  });
+
+  test('a missing line or an empty table is drift, never a silent pass', () => {
+    expect(findAgentsModesDrift('# Agents\n', doc)).toEqual(['AGENTS.md has no "blackhole" modes line']);
+    expect(findAgentsModesDrift(agents(line('run')), skill('[run]', []))).toEqual(['src/SKILL.md has no Modes table rows']);
+  });
+});
+
+describe('runChecks on the real repo', () => {
   test('passes', () => {
-    expect(runChecks()).toEqual([{ id: 'V-HINT-01', ok: true }]);
+    expect(runChecks()).toEqual([{ id: 'V-HINT-01', ok: true }, { id: 'V-HINT-02', ok: true }]);
   });
 });
