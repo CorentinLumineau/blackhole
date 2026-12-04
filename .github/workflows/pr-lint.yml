@@ -28,7 +28,7 @@ jobs:
       - name: Setup Bun
         uses: ./.github/actions/setup-bun
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        run: bun install --frozen-lockfile --ignore-scripts
       - name: Lint PR metadata
         env:
           GH_TOKEN: ${{ github.token }}
