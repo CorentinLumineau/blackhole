@@ -4,7 +4,7 @@ summary: "Blast-radius reference for shared check-utils.ts consumers across scri
 status: current
 review_trigger: "on check-utils.ts or scripts/checks/*.check.ts import change"
 created: 2026-07-26
-last_updated: 2026-11-26
+last_updated: 2026-12-04
 related:
   - scripts/checks/check-utils.ts
   - scripts/verify.ts
@@ -66,7 +66,10 @@ describes now has a mechanical enforcement point instead of only prose prescript
 with the § Maintenance `rg` commands after the new module and its paired test file landed: 58
 `*.check.ts` modules import from `check-utils.ts` today, and `check-utils.ts`'s own header
 comment is now checked against a live scan by `V-BLASTRADIUS-01` on every `bun run verify`,
-closing the recurring six-time drift — #410/#462/#498/#570/#882/#945 — this history documents).
+closing the recurring six-time drift — #410/#462/#498/#570/#882/#945 — this history documents);
+refreshed again at #1981 (`scripts/plugin-update-signal.ts` imports `root` for default
+`--plugin-root`; re-measured with the § Maintenance `rg` command #2: 100 files under `scripts/`
+import from `check-utils.ts` today).
 
 | Consumer | Imports from `check-utils.ts` | Role |
 |----------|-------------------------------|------|
@@ -185,7 +188,7 @@ rg -l "from ['\"].*check-utils" scripts/checks/*.check.ts scripts/verify.ts | wc
 #    comment ("Dependency blast-radius (N direct consumers)") should always match — and, as of
 #    issue #960, is now mechanically enforced by V-BLASTRADIUS-01
 #    (scripts/checks/check-utils-blast-radius.check.ts) rather than only prescribed here.
-rg -l "from ['\"].*check-utils" scripts --glob '!wt-*' | wc -l                        # 99
+rg -l "from ['\"].*check-utils" scripts --glob '!wt-*' | wc -l                        # 100
 
 # 3. Files anywhere under scripts/ that import the `read` symbol specifically — a subset of
 #    #2, orthogonal to #1 (a file can import `read` without being a *.check.ts module, e.g.
