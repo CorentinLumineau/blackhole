@@ -163,13 +163,15 @@ const isForgeSyncAdvance = (cur: Record<string, unknown>, prev: Record<string, u
 };
 
 /** True when a non-lead group member rides its lead's receipt unit: `group_lead` names an entry whose unit lists
- *  this issue in `members`, and the entry's own `group_members` equals that list. A member the unit omits holds nothing. */
+ *  this issue in `members`, and the entry's own `group_members` equals that list in sorted order (the writer in
+ *  scripts/lib/record-group.ts sorts and dedups, the receipt keeps planner order). A member the unit omits holds nothing. */
 const holdsAsGroupMember = (receipt: Receipt, receiptDir: string, num: string, entry: Record<string, unknown>): boolean => {
   const lead = entry.group_lead;
   if (typeof lead !== 'number' || String(lead) === num) return false;
   const leadKeys = unitKeys(receiptDir, lead, receipt);
   const members = receipt.units.find((u) => leadKeys.includes(u.id))?.members;
-  return Array.isArray(members) && members.includes(Number(num)) && isDeepStrictEqual(entry.group_members, members);
+  if (!Array.isArray(members) || !members.includes(Number(num))) return false;
+  return isDeepStrictEqual(entry.group_members, [...members].sort((a, b) => a - b));
 };
 
 /** The first queue entry whose candidate transition needs the wave receipt and is not authorized by it, as a refusal reason.
