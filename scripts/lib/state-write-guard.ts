@@ -148,18 +148,23 @@ const asRecord = (value: unknown): Record<string, unknown> | undefined =>
 // The fields a forge-sync link of an entry's own PR writes: the PR number, the phase, and `pr_facts` (the facts forge-sync derives from that PR).
 const ADVANCE_KEYS = ['pr', 'phase', 'pr_facts'];
 
-/** A pure forge-sync advance: an in-flight entry moving implement to review with its own `pr` (and the `pr_facts` derived from it) as the only fields gained. Any other changed field makes it a bound transition. */
+/** The keys `reconcile` (`forge-sync.ts`) rewrites from the forge on every sync pass. It runs in the same pass as the PR link, so a forge edit can change any of them alongside it; the advance exemption tolerates them. Declared here, not in `forge-sync.ts`, so the guard CLI does not load forge-sync's import graph; a test ties it to `reconcile`'s output. */
+export const RECONCILE_FIELDS = ['title', 'labels', 'milestone', 'size', 'ac_count', 'depends_on', 'pareto', 'kind', 'epic_parent'];
+
+const ADVANCE_TOLERATED = [...ADVANCE_KEYS, ...RECONCILE_FIELDS];
+
+/** A pure forge-sync advance: an in-flight entry moving implement to review with its own `pr` (and the `pr_facts` derived from it) gained, alongside any fields `reconcile` rewrites (`RECONCILE_FIELDS`). Any other changed field makes it a bound transition. */
 const isForgeSyncAdvance = (cur: Record<string, unknown>, prev: Record<string, unknown>): boolean => {
   const gainsPr = (prev.pr === undefined || prev.pr === null) && typeof cur.pr === 'number';
   if (!gainsPr || prev.phase !== 'implement' || cur.phase !== 'review') return false;
-  const rest = (e: Record<string, unknown>) => Object.fromEntries(Object.entries(e).filter(([k]) => !ADVANCE_KEYS.includes(k)));
+  const rest = (e: Record<string, unknown>) => Object.fromEntries(Object.entries(e).filter(([k]) => !ADVANCE_TOLERATED.includes(k)));
   return isDeepStrictEqual(rest(cur), rest(prev));
 };
 
 /** The first queue entry whose candidate transition needs the wave receipt and is not authorized by it, as a refusal reason.
  *  Bound: a `dispatch` stamp gained or changed, an entry turning `in-flight`, a phase change while in-flight. Never bound: a
  *  stamp cleared, an entry leaving in-flight, an unchanged entry, a live value outside the enums (legacy), and a pure
- *  forge-sync advance (`isForgeSyncAdvance`). The caller skips the whole check on a first write (no live file). The receipt is
+ *  forge-sync advance (`isForgeSyncAdvance`, which tolerates the fields reconcile rewrites). The caller skips the whole check on a first write (no live file). The receipt is
  *  `wave-receipt.json` in `receiptDir`; it is judged for integrity and membership, never freshness (`wave-plan.ts check` owns that). */
 const receiptBindingError = (candidate: unknown, live: unknown, receiptDir: string): string | null => {
   const entries = asRecord(candidate);

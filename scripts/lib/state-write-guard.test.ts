@@ -2,7 +2,9 @@ import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from './fs.ts';
-import { installStateFile, resolveArchiveRetention, validateStateWrite } from './state-write-guard.ts';
+import { isDeepStrictEqual } from 'util';
+import { installStateFile, RECONCILE_FIELDS, resolveArchiveRetention, validateStateWrite } from './state-write-guard.ts';
+import { syncQueue } from './forge-sync.ts';
 import { receiptId } from './wave-plan.ts';
 
 const root = path.resolve(import.meta.dirname, '..', '..');
@@ -1045,6 +1047,32 @@ describe('validateStateWrite — wave receipt binding (V-WAVE-02)', () => {
     expect(reasonOf({ live: flying, candidate: { '42': { ...toReview, notes: 'also edited' } } })).toContain('changes phase implement to review');
     expect(reasonOf({ live: { '42': { ...flying['42'], pr: 3 } }, candidate: { '42': toReview } })).toContain('changes phase implement to review');
     expect(reasonOf({ live: flying, candidate: { '42': { status: 'in-flight', phase: 'review' } } })).toContain('changes phase implement to review');
+  });
+
+  test('the advance also passes when a forge edit changes the fields reconcile rewrites in the same write', () => {
+    const live = { '42': { ...flying['42'], pr: null, labels: ['a'], title: 'old', depends_on: [] } };
+    const candidate = { '42': { status: 'in-flight', phase: 'review', pr: 7, labels: ['a', 'b'], title: 'new', depends_on: [5], milestone: 'v2', size: 's', ac_count: 3, epic_parent: 2, kind: 'audit', pareto: { gain: 8, effort: 5, priority: 48 } } };
+    expect(verdict({ live, candidate })).toEqual({ ok: true });
+  });
+
+  test('the advance with a field outside the reconcile set is bound, and a stamped entry still binds', () => {
+    const toReview = { status: 'in-flight', phase: 'review', pr: 7, labels: ['b'] };
+    expect(reasonOf({ live: flying, candidate: { '42': { ...toReview, notes: 'also edited' } } })).toContain('changes phase implement to review');
+    expect(reasonOf({ live: flying, candidate: { '42': { ...toReview, worktree: 'wt' } } })).toContain('changes phase implement to review');
+    expect(reasonOf({ live: flying, candidate: { '42': { ...toReview, dispatch: stamp('x') } } })).toContain('gains a dispatch stamp');
+    const readyLive = { '42': { status: 'ready', phase: 'implement' } };
+    expect(reasonOf({ live: readyLive, candidate: { '42': toReview } })).toContain('turns in-flight');
+  });
+
+  test('the allowlist covers every key reconcile changes on an entry', () => {
+    const entry = { title: 'old', phase: 'handle', status: 'ready', depends_on: [], blocks: [], worktree: null, pr: null, migration_slot: false, touch_paths: [], size: null, labels: [], milestone: null, epic_parent: null, ac_count: 0, notes: null };
+    const body = 'Part of #2\nBlocked by #5\n- [ ] one\nPareto: gain=8 effort=5 priority=48';
+    const forgeIssue = { number: 42, title: 'new', body, labels: [{ name: 'size:s' }, { name: 'audit' }], milestone: { title: 'v2' }, state: 'OPEN' as const };
+    const r = syncQueue({ queue: { issues: { '42': entry } } as never, issues: [forgeIssue], prs: [], scope: { auditLabels: ['audit'] }, config: {}, now: '2026-12-04T00:00:00.000Z' });
+    const after = r.queue.issues['42'] as Record<string, unknown>;
+    const changed = Object.keys(after).filter((k) => !isDeepStrictEqual(after[k], (entry as Record<string, unknown>)[k]));
+    expect(changed.length).toBeGreaterThan(5);
+    for (const k of changed) expect(RECONCILE_FIELDS).toContain(k);
   });
 
   test('a write with no bound transition needs no receipt', () => {

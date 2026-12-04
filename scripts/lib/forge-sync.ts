@@ -165,6 +165,7 @@ function ingest(i: ForgeIssue, input: SyncInput, sizePrefix: string): SyncedEntr
   };
 }
 
+// Every key this returns that differs from the entry must be in `RECONCILE_FIELDS` (`state-write-guard.ts`); a test enforces it.
 function reconcile(entry: SyncedEntry, i: ForgeIssue, sizePrefix: string, scope: CampaignScope): SyncedEntry {
   const f = forgeFields(i, sizePrefix);
   const deps = [...new Set([...(entry.depends_on ?? []), ...parseDependsFromBody(i.body ?? '')])];
