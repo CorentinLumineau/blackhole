@@ -138,20 +138,26 @@ below, classify each worker into exactly one of:
 
 **Recovery ladder (case B only, stop at first success)**:
 
-1. If `$CLAUDE_CODE_SESSION_ID` is set in the orchestrator's Bash environment, glob
-   `~/.claude/projects/*/$CLAUDE_CODE_SESSION_ID/subagents/agent-a<name>-*.jsonl`, where `<name>`
-   is the exact spawn `name` this worker was given (`orchestrator-delegation.md` § Worker spawn
-   model, deterministic spawn name). On more than one match, take the most recently modified; on
-   a tied or unavailable `mtime`, abort this rung and fall through to rung 2 rather than risk
-   applying a stale prior-turn return. Run `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/validate-worker-json.ts
-   --recover-transcript <path> --role <role>`. Exit `0` → parse stdout as the recovered return
-   JSON, tag `notes: recovered-via-transcript`, done. **Claude desktop**: there the transcript is
-   the session's `tasks/<task id>.output` (`/tmp/claude-<uid>/<project slug>/$CLAUDE_CODE_SESSION_ID/tasks/`,
-   `<task id>` being the id the spawn returned; a symlink to that session's
-   `subagents/agent-<task id>.jsonl`), and the return is the worker's last `SubagentHandback`
+1. Resolve the worker's on-disk transcript at `subagents/agent-<agent id>.jsonl` under the
+   orchestrator session directory (`~/.claude/projects/*/$CLAUDE_CODE_SESSION_ID/` when
+   `$CLAUDE_CODE_SESSION_ID` is set in Bash; Cursor and other hosts use the project transcript
+   roots in `claude-code-native.md`). `<agent id>` is the identifier the spawn call returned
+   (Claude desktop `task id`, Cursor background `Task` id, etc.) — record it on the matching
+   `## In-flight workers` row when the spawn succeeds so a dropped return can still locate the
+   file. Run `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/validate-worker-json.ts --recover-transcript <path> --role <role>`.
+   Exit `0` → parse stdout as the recovered return JSON, tag `notes: recovered-via-transcript`,
+   done. **Claude desktop**: the same file is also the session's `tasks/<agent id>.output`
+   (`/tmp/claude-<uid>/<project slug>/$CLAUDE_CODE_SESSION_ID/tasks/`, a symlink to that session's
+   `subagents/agent-<agent id>.jsonl`), and the return is the worker's last `SubagentHandback`
    tool input rather than assistant text — pass that file to the same command, which prefers a
-   handback input in the last assistant turn over that turn's text. If `$CLAUDE_CODE_SESSION_ID` is unset —
-   skip this rung entirely (a harness-capability check, not a fault) and go straight to rung 2.
+   handback input in the last assistant turn over that turn's text. **Legacy fallback**: Claude
+   Code CLI may still persist `agent-a<spawn name>-<suffix>.jsonl` when no id-named file exists;
+   glob `~/.claude/projects/*/$CLAUDE_CODE_SESSION_ID/subagents/agent-a<name>-*.jsonl` with the
+   deterministic spawn `name` (`orchestrator-delegation.md` § Worker spawn model), taking the
+   most recently modified match; on a tied or unavailable `mtime`, abort this rung and fall
+   through to rung 2 rather than risk applying a stale prior-turn return. When neither an
+   `<agent id>` nor a transcript root is available — skip this rung entirely (a harness-capability
+   check, not a fault) and go straight to rung 2.
 2. On rung 1's absence or failure (unset env var, empty glob, or the script's non-zero exit for
    any reason — missing file, neither assistant text nor a `SubagentHandback` call, extraction
    failure, schema-validation failure) — **do not retry the same transcript file.** `SendMessage` the worker by its spawn `name`

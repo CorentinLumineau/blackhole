@@ -83,9 +83,10 @@ context window, not the tier (`V-AGENT-01`, `model-routing.md` § Harness tier l
 (`router`, `planner`, `implementer`, `reviewer`, `investigator`, `hunter`) MUST pass an explicit
 `name: "<role>-<issue-number>"` — matching the existing `## In-flight workers` row convention
 `"<role> on #<issue>"` in `checkpoint-protocol.md` § In-flight workers (no new field there). This
-is what makes a worker's Claude Code subagent transcript deterministically locatable at recovery
-time (`agent-a<name>-*.jsonl`, `recovery-protocol.md` §10) — an undiscoverable transcript is an
-undiscoverable return.
+is what makes a worker's transcript locatable via rung 1's legacy name-based glob when no
+`<agent id>` was recorded (`recovery-protocol.md` §10); the canonical path is
+`subagents/agent-<agent id>.jsonl` using the spawn-returned id (`orchestrator-runtime.md`
+recovery rung 1) — an undiscoverable transcript is an undiscoverable return.
 
 **Name shape**: `<role>-<issue-number>`, optionally followed by `-<suffix>` segments such as
 `-recheck1` or `-t159` (`implementer-5333`, `reviewer-5333-recheck1`). `scripts/worker-context-report.ts`
@@ -101,7 +102,13 @@ of the matching `agent()` call in a `Workflow` fan-out; without it those runs ar
 
 A fix round (`phase: implement` re-entered with `review_iteration >= 1`, from a review `changes_requested` or a `V-CI-01` row) re-enters the same issue with a worker that already holds its plan, worktree and diff in context. Continue it with `SendMessage` addressed by its spawn name `implementer-<issue>` (§ Deterministic spawn name) instead of spawning a fresh one, **only when every condition holds**:
 
-1. **Warm**: the transcript `~/.claude/projects/*/$CLAUDE_CODE_SESSION_ID/subagents/agent-aimplementer-<issue>-*.jsonl` (most recent on several matches, `orchestrator-runtime.md` recovery rung 1; on Claude desktop the session's `tasks/<task id>.output`, the same file recovery rung 1 names) was last modified within 5 minutes of the send, the cache TTL `WARM_TTL_MS` in `scripts/lib/worker-context-report.ts`. A cold resume re-bills the whole prior transcript, so past the TTL spawn fresh.
+1. **Warm**: the transcript at `subagents/agent-<agent id>.jsonl` for the continued worker (same
+   path as `orchestrator-runtime.md` recovery rung 1; on Claude desktop also
+   `tasks/<agent id>.output`; legacy Claude Code CLI files may still match
+   `agent-aimplementer-<issue>-*.jsonl` under `subagents/`, most recent on several matches) was
+   last modified within 5 minutes of the send, the cache TTL `WARM_TTL_MS` in
+   `scripts/lib/worker-context-report.ts`. A cold resume re-bills the whole prior transcript, so
+   past the TTL spawn fresh.
 2. **Small**: that file is at most 600000 bytes (about 150k tokens, `CONTINUATION_MAX_TRANSCRIPT_BYTES` in `scripts/lib/worker-context-report.ts`). A larger transcript costs more to carry than a fresh brief.
 3. **Same worker shape**: the previous return was `status: complete`, no `escalation_trigger` bump changed the model tier, and the plan's Touch-Paths are unchanged (an amendment, `orchestrator-dispatch.md` § Spawn-Time Touch-Paths Amendment, needs a fresh spawn).
 4. **Clean state**: `recovery-protocol.md` § 5 steps 2-4 pass for `wt-<issue>`, and `git -C <worktree> ls-remote origin refs/heads/blackhole/issue-<issue>` equals `git -C <worktree> rev-parse HEAD`, so the worker resumes on the pushed head and not on a stale or mixed worktree.
