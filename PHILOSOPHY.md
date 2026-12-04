@@ -1,8 +1,8 @@
 # Blackhole Philosophy
 
-Version: 1.0.0 (2026-12-03)
+Version: 1.0.1 (2026-12-04)
 
-Change log: 1.0.0 - first versioned sheet (owner approval required before it is final).
+Change log: 1.0.1 - the owner approved the sheet on 2026-12-04 in the campaign decide round; no content change. 1.0.0 - first versioned sheet.
 
 ## Key role
 
