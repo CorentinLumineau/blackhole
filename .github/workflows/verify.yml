@@ -56,7 +56,7 @@ jobs:
         uses: ./.github/actions/setup-bun
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        run: bun install --frozen-lockfile --ignore-scripts
 
       # Must run before "Run build" below: scripts/verify.hooks.test.ts reads the git-tracked
       # bundle trees straight off disk, with no build self-invocation, to assert the committed
@@ -102,7 +102,7 @@ jobs:
   claude-plugin-validate:
     name: Claude Plugin Validate (ubuntu-latest)
     if: ${{ !startsWith(github.ref, 'refs/tags/') }}
-    runs-on: ${{ fromJSON((github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","macmini"]' || '"ubuntu-latest"') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: Checkout repository
@@ -131,7 +131,7 @@ jobs:
   protocol-conformance:
     name: Protocol Conformance
     needs: [verify, claude-plugin-validate]
-    # Compares needs.*.result only and checks nothing out: it stays GitHub-hosted so an always() job never queues behind pool work.
+    # Compares needs.*.result only and checks nothing out. It and claude-plugin-validate run on GitHub-hosted runners, but it still needs the verify macOS leg, which queues on the Mac mini pool when the pool is offline (#1976).
     if: ${{ !startsWith(github.ref, 'refs/tags/') && always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

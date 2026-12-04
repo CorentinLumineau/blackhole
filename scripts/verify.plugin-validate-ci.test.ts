@@ -29,7 +29,7 @@ describe('verify.yml Claude plugin validate step', () => {
     return m![1];
   };
 
-  test.each(['verify', 'claude-plugin-validate'])('%s routes to the pool only on a trusted event, hosted otherwise', (job) => {
+  test.each(['verify'])('%s routes to the pool only on a trusted event, hosted otherwise', (job) => {
     const line = runsOn(job);
     expect(line).toContain(TRUST);
     expect(line).not.toContain('pull_request_target');
@@ -38,8 +38,9 @@ describe('verify.yml Claude plugin validate step', () => {
     expect(line).toMatch(/\|\| ('"ubuntu-latest"'|format\('\["\{0\}"\]', matrix\.os\))/);
   });
 
-  test('the protocol-conformance aggregate stays GitHub-hosted', () => {
+  test('the protocol-conformance aggregate and claude-plugin-validate stay GitHub-hosted', () => {
     expect(runsOn('protocol-conformance')).toBe('ubuntu-latest');
+    expect(runsOn('claude-plugin-validate')).toBe('ubuntu-latest');
   });
 
   test('runs claude plugin validate --strict against the repo root and the marketplace bundle', () => {
@@ -50,7 +51,7 @@ describe('verify.yml Claude plugin validate step', () => {
   test('runs on pull_request: not gated to push, always installs the CLI', () => {
     expect(yaml).toContain('name: Validate Claude plugin (strict)');
     expect(yaml).toContain('name: Setup Claude Code CLI');
-    expect(runsOn('claude-plugin-validate')).toContain(`'[\"self-hosted\",\"macmini\"]' || '\"ubuntu-latest\"'`);
+    expect(runsOn('claude-plugin-validate')).toBe('ubuntu-latest');
     expect(yaml).not.toMatch(/name: Setup Claude Code CLI\n\s*if:/);
   });
 
@@ -103,7 +104,6 @@ describe('CI runner trust gate, evaluated per job', () => {
   test.each([
     ['pr-lint.yml', 'pr-lint'],
     ['secret-scan.yml', 'secret-scan'],
-    ['verify.yml', 'claude-plugin-validate'],
   ])('%s:%s uses the pool on push and same-repo PRs, hosted on forks', (file, job) => {
     const line = jobRunsOn(file, job);
     expect(line).toContain(TRUST);
@@ -136,6 +136,14 @@ describe('CI runner trust gate, evaluated per job', () => {
     expect(block).not.toContain('self-hosted');
     expect(block).not.toContain('mba');
     expect(block).not.toContain('macmini');
+  });
+
+  test('every bun install in a pool-capable workflow skips lifecycle scripts', () => {
+    for (const f of ['verify.yml', 'pr-lint.yml']) {
+      const lines = fs.readFileSync(path.join(WORKFLOWS, f), 'utf-8').split('\n').filter((l) => /\bbun install\b/.test(l));
+      expect(lines.length, f).toBeGreaterThan(0);
+      for (const l of lines) expect(l, f).toContain('--ignore-scripts');
+    }
   });
 
   test('hosted-only workflows and jobs never name the pool', () => {
