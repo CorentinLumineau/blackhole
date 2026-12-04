@@ -1,15 +1,21 @@
 import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
+import { resolveCiCapacityConfig } from '../ci-capacity-reader.ts';
+import { readLaneConfig } from '../lane.ts';
+import { resolveCatchup } from '../catchup.ts';
+import { readClaimLabels } from '../claim-release.ts';
+import { resolveResourceGateThresholds } from '../resource-gate.ts';
+import { readVersionBump } from '../version-bump-model.ts';
 import { NOT_PROBED } from './budget.ts';
 import {
   autonomyRow,
-  ciCapacityRow,
   LAUNCH_ROW_CLAIMS,
   LAUNCH_ROW_LABELS,
   otherConfigRow,
   resourcePolicyRow,
   runPacingRow,
+  unclaimedKeys,
   waveSchedulingRow,
   type RowClaim,
 } from './launch-config-rows.ts';
@@ -138,10 +144,8 @@ describe('LAUNCH_ROW_CLAIMS', () => {
       }
     }
     expect(checked).toContain('autonomy:autonomy.design_autonomy');
-    expect(checked).toContain('pacing:catchup');
     expect(checked).toContain('peers:usage_budget.coordination');
     expect(checked).toContain('decisions:decisions');
-    expect(checked).toContain('ci_capacity:ci_capacity');
     expect(checked).toHaveLength(launchClaimReadCount());
   });
 
@@ -184,35 +188,6 @@ describe('the run Pacing row', () => {
   });
 });
 
-describe('the CI capacity row', () => {
-  test('absent, disabled and enabled read differently', () => {
-    const absent = ciCapacityRow({});
-    const disabled = ciCapacityRow({ ci_capacity: { enabled: false } });
-    expect(absent.value).toBe('ci_capacity absent');
-    expect(disabled.value).toBe('ci_capacity disabled');
-    expect(absent.consequence).toContain('token budget alone');
-  });
-
-  test('an enabled block names its lanes, the allowance and the repo-level admin-token scope', () => {
-    const row = ciCapacityRow({ ci_capacity: { enabled: true, lanes: ['ci', 'light'], queue_allowance: 2 } });
-    expect(row.value).toBe('ci_capacity enabled · lanes ci+light · queue allowance 2 · repo-level runners, admin token');
-    expect(row.consequence).toContain('plus 2');
-    expect(row.consequence).toContain('never raised');
-  });
-
-  test('enabled with no lane says nothing is read', () => {
-    const row = ciCapacityRow({ ci_capacity: { enabled: true } });
-    expect(row.value).toContain('no lanes');
-    expect(row.consequence).toContain('nothing is read');
-  });
-
-  test('an invalid block is named with its key path, not thrown', () => {
-    const row = ciCapacityRow({ ci_capacity: { lanes: 'ci' } });
-    expect(row.value).toBe('ci_capacity invalid');
-    expect(row.consequence).toContain('ci_capacity.lanes');
-  });
-});
-
 describe('the Autonomy, Resource policy and Wave scheduling rows', () => {
   test('Autonomy names the mode and what it decides without asking', () => {
     const row = autonomyRow({ autonomy: { mode: 'full' } });
@@ -250,7 +225,7 @@ describe('the Autonomy, Resource policy and Wave scheduling rows', () => {
   test('every new row is display-only, has a header of 12 characters at most and a consequence within the limit', () => {
     const configs = [LIVE, {}, { autonomy: {}, resource_policy: {}, wave_scheduling: {}, usage_budget: {} }];
     for (const config of configs) {
-      for (const r of [runPacingRow(config, probed()), ciCapacityRow(config), autonomyRow(config), resourcePolicyRow(config), waveSchedulingRow(config), otherConfigRow(config)]) {
+      for (const r of [runPacingRow(config, probed()), autonomyRow(config), resourcePolicyRow(config), waveSchedulingRow(config), otherConfigRow(config)]) {
         expect(r.adjustable).toBe(false);
         expect(r.header.length).toBeLessThanOrEqual(12);
         expect(r.consequence.length).toBeGreaterThan(0);
@@ -281,7 +256,7 @@ describe('the Other config row', () => {
     expect(list).not.toContain('usage_budget.coordination');
     expect(list).not.toContain('usage_budget.max_workers');
     expect(list).not.toContain('autonomy.mode');
-    for (const k of ['repo', 'merge_mode', 'parallel_max', 'catchup', 'status_page', 'usage_budget', 'autonomy']) expect(list).not.toContain(k);
+    for (const k of ['repo', 'merge_mode', 'parallel_max', 'status_page', 'usage_budget', 'autonomy']) expect(list).not.toContain(k);
   });
 
   test('prints no value', () => {
@@ -302,5 +277,34 @@ describe('the Other config row', () => {
 
   test('a leftover sleep_mode block is not listed: the retired warning already names it', () => {
     expect(names({ ...LIVE, sleep_mode: { enabled: true } })).not.toContain('sleep_mode');
+  });
+});
+
+describe('a legacy config that still carries a dropped optional key', () => {
+  const LEGACY: Record<string, unknown> = {
+    ...LIVE,
+    catchup: { weekly_target_pct: 70, five_hour: { no_spawn_at: 60, stop_workers_at: 70 }, lane: 'a', claim_lease_hours: 12 },
+    ci_capacity: { enabled: true, lanes: ['ci'], queue_allowance: 1 },
+    claim_labels: ['claimed'],
+    release: { version_bump: 'per-pr' },
+    display_targets: ['desktop'],
+    resource_policy: { ...(LIVE.resource_policy as object), gate: { defer_below_mem_mb: 3000 } },
+  };
+
+  test('the launch summary builds and every reader still resolves it', () => {
+    expect(() => rowsOf(LEGACY)).not.toThrow();
+    expect(() => resolveCatchup(LEGACY)).not.toThrow();
+    expect(readLaneConfig(LEGACY)).toMatchObject({ lane: 'a' });
+    expect(resolveCiCapacityConfig(LEGACY)).toMatchObject({ enabled: true, lanes: ['ci'] });
+    expect(resolveResourceGateThresholds(LEGACY).deferBelowMemMb).toBe(3000);
+    expect(() => readClaimLabels(LEGACY)).not.toThrow();
+    expect(() => readVersionBump(LEGACY)).not.toThrow();
+  });
+
+  test('the dropped keys are named under Other config and no row of their own shows them', () => {
+    const list = unclaimedKeys(LEGACY);
+    for (const k of ['catchup', 'ci_capacity', 'resource_policy.gate']) expect(list).toContain(k);
+    expect(rowsOf(LEGACY).map((r) => r.key)).not.toContain('ci_capacity' as LaunchRowKey);
+    expect(Object.keys(LAUNCH_ROW_CLAIMS)).not.toContain('ci_capacity');
   });
 });

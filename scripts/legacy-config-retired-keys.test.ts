@@ -104,11 +104,11 @@ describe('a legacy config carrying every retired key', () => {
     expect(legacy.report.headline).toEqual(clean.report.headline);
   });
 
-  test('the launch summary keeps its 15 rows, and every live row reads the same as without the retired keys', async () => {
+  test('the launch summary keeps its 14 rows, and every live row reads the same as without the retired keys', async () => {
     const legacy = await run(campaignWith(withRetiredKeys(LIVE_CONFIG)));
     const clean = await run(campaignWith(LIVE_CONFIG));
 
-    expect(legacy.rows).toHaveLength(15);
+    expect(legacy.rows).toHaveLength(14);
     expect(legacy.rows.map((r) => r.key)).toEqual(clean.rows.map((r) => r.key));
     // Decisions differs by the sleep_mode warning and Other config by the names of the leftovers; both are asserted below.
     expect(without(legacy.rows, 'decisions', 'other_config')).toEqual(without(clean.rows, 'decisions', 'other_config'));
@@ -150,7 +150,7 @@ describe('a legacy config carrying every retired key', () => {
   test('a retired parent key written as a scalar (issue_484_disposition: "...") loads too', async () => {
     const { report, state, rows } = await run(campaignWith(withRetiredKeys(LIVE_CONFIG, true)));
     expect((state.config as Obj).issue_484_disposition).toBe('legacy issue_484_disposition');
-    expect(rows).toHaveLength(15);
+    expect(rows).toHaveLength(14);
     expect(report.counts).toBeDefined();
   });
 });

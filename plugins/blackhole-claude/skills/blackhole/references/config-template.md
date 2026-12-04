@@ -112,13 +112,7 @@ Committed template: `.blackhole/config.json`
 | `resource_policy.testlock_carveout.scope` | no | Human-readable scope of the carveout (which repos/commands it covers) |
 | `resource_policy.testlock_carveout.rationale` | no | Human-readable rationale for granting the test-lock carveout |
 | `resource_policy.testlock_carveout.conditions` | no | Array of conditions workers must honor while the carveout is active (e.g. memory self-gate, serial heavy commands) |
-| `resource_policy.gate` | no | Thresholds for `scripts/resource-gate.ts`, the host check run before each test/build-bearing batch. **Resolution**: absent block or key ⇒ the defaults below |
-| `resource_policy.gate.defer_below_mem_mb` | no | MemAvailable (MB) below which the batch is deferred to a later turn (default `2500`) |
-| `resource_policy.gate.full_above_mem_mb` | no | MemAvailable (MB) at or above which the full batch may spawn; between the two the batch is cut to one (default `3500`) |
-| `resource_policy.gate.defer_above_load_ratio` | no | 1-minute load ÷ core count above which the batch is deferred (default `2.0`) |
-| `resource_policy.gate.full_below_load_ratio` | no | Load ratio at or below which the full batch may spawn; above it the batch is cut to one (default `1.0`) |
-| `resource_policy.gate.defer_above_dstate` | no | Count of uninterruptible-sleep (D-state) processes above which the batch is deferred, whatever the load (default `10`) |
-| `resource_policy.pace` | no | Thresholds for `scripts/pace-gate.ts`, the usage-pace check run beside `resource_policy.gate` before each spawn round. **Resolution**: absent block or key ⇒ the defaults below; absent or stale cache ⇒ `unavailable` (gate not applied, reason logged) |
+| `resource_policy.pace` | no | Thresholds for `scripts/pace-gate.ts`, the usage-pace check run beside the resource gate (`## Optional keys without a field row`) before each spawn round. **Resolution**: absent block or key ⇒ the defaults below; absent or stale cache ⇒ `unavailable` (gate not applied, reason logged) |
 | `resource_policy.pace.cache_path` | no | File holding Claude Code's statusline stdin payload, whose `rate_limits` the gate reads (default `$CLAUDE_CONFIG_DIR/cache/rate-limits.json`, else `~/.claude/cache/rate-limits.json`). A statusline command fills it and still prints its own status text, e.g. `input=$(cat); mkdir -p ~/.claude/cache; printf '%s' "$input" > ~/.claude/cache/rate-limits.json.tmp && mv ~/.claude/cache/rate-limits.json.tmp ~/.claude/cache/rate-limits.json; echo "<your status line>"`; `rate_limits` is present only for Pro/Max subscribers, after the session's first response |
 | `resource_policy.pace.baseline_path` | no | File where the gate records `seven_day` usage at the start of the current day and five-hour session (default `pace-baseline.json` beside `cache_path` on Claude or an unknown host, beside `config.json` on every other host). `pace-gate.ts --burn-asap` (passed by catchup) skips this check when `usage_budget.weekly.target_at_reset` is null and then reads and writes no baseline. A day or session that has spent its share of the weekly allowance left when it began (remaining ÷ remaining days, remaining ÷ remaining sessions) forces `STOP-NEW` even when the weekly total looks fine. A missing or corrupt file is replaced and that run's reasons say `compartments unavailable` |
 | `resource_policy.pace.max_age_seconds` | no | Cache older than this many seconds is treated as `unavailable` (default `600`) |
@@ -145,17 +139,7 @@ Committed template: `.blackhole/config.json`
 | `usage_budget.coordination.peer_floor` | no | Worker slots a peer may always use without a grant (default `1`; integer `>= 0`) |
 | `release` | no | Optional nested object declaring this repo's release model (ADR-072). Sub-key: `version_bump`. **Resolution**: absent block or key ⇒ `at-cut`; a wrong type or unknown value throws with the key path (`readVersionBump`, `scripts/lib/version-bump-model.ts`; `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/doctor.ts` reports it as `D-RELEASE-01`) |
 | `release.version_bump` | no | `per-pr` \| `at-cut` (default `at-cut`): who bumps the repo's `version`. `per-pr`: every PR carries its own bump, the hot-file conflict rule keeps `max(target, child)` bumped above the target's (`merge-conflict-protocol.md` § Hot files), and `merge-risk` treats a version change as routine. `at-cut`: only the release cut bumps, so the plugin never authors a version bump, the conflict rule keeps the target's `version`, and `merge-risk` holds a PR that changes a `version` as `release-tag` (`merge-risk.md`) |
-| `ci_capacity` | no | Optional lowering of the worker count from the consumer's own CI runner capacity, read by `scripts/ci-capacity-read.ts` and judged by `usage-budget.ts --ci-capacity`; off by default. **Resolution**: absent block or key ⇒ the defaults below; a wrong type throws with the key path (sub-keys: enabled, lanes, queue_allowance) |
-| `ci_capacity.enabled` | no | Master switch for the forge reader (default `false`; `false` ⇒ it prints nothing and the worker count is the token budget's) |
-| `ci_capacity.lanes` | no | Runner labels the consumer's PR gate needs (default `[]`; an empty list reads nothing). A runner or queued job counts when it carries any of them; no label is assumed by the plugin |
-| `ci_capacity.queue_allowance` | no | Backlog beyond idle runners tolerated before workers are lowered, and the workers allowed once every runner in the lanes is busy (default `1`; integer `>= 0`) |
 | `claim_labels` | no | Contract claim labels the campaign adds to an issue at implementer dispatch (`scripts/claim-labels.ts`) and releases on `stop` and on a drained queue, for issues with no open PR in flight (for example `["in-progress:claude"]`; default `[]` = off, in which case dispatch claims `issue_labels.campaign` instead; `scripts/release-claims.ts` reads this key only, so the campaign label is never released). **Resolution**: absent key ⇒ the default; a wrong type throws with the key path |
-| `catchup` | no | Pacing preset of `/blackhole catchup` mode (ADR-054): the keys below. Never read by `run`. **Resolution**: absent block or key ⇒ the default; a wrong type throws with the key path |
-| `catchup.weekly_target_pct` | no | Share of the weekly allowance the pace floor reaches at the reset; the floor grows linearly over all 168 h of the week (default `80`; number in (0, 100]). **Resolution**: absent block or key ⇒ the default; a wrong type or range throws with the key path |
-| `catchup.five_hour.no_spawn_at` | no | 5-hour `used_percentage` at or above which a catchup spawns no new worker (default `75`; must be `<` `stop_workers_at`). **Resolution**: absent block or key ⇒ the default; a wrong type throws with the key path |
-| `catchup.five_hour.stop_workers_at` | no | 5-hour `used_percentage` at or above which a catchup stops its workers (default `80`; number in (0, 100]). **Resolution**: absent block or key ⇒ the default; a wrong type throws with the key path |
-| `catchup.lane` | no | Name of this account's lane, matching `[a-z0-9][a-z0-9._-]*` (default `null` = unset; read by `scripts/claim.ts`, `forge-sync` and the status surfaces). **Resolution**: absent block or key ⇒ the default; a wrong type throws with the key path |
-| `catchup.claim_lease_hours` | no | Hours a lane claim stays valid (default `24`; number > 0; read by `scripts/claim.ts` and `forge-sync`). **Resolution**: absent block or key ⇒ the default; a wrong type throws with the key path |
 
 **`docs_governance` contract note**: **Resolution**: absent block, absent field, or explicit
 `false` ⇒ inert. When the block is absent, or
@@ -293,11 +277,38 @@ GNU `timeout` needed); a timeout is a warning and no reading, the worker count u
 ## catchup
 
 The `catchup` block is read only by `catchup` mode, `scripts/usage-budget.ts --floor`,
-`scripts/pace-floor.ts` and the launch gate's Pacing row; it never changes `run`. The invocation
+`scripts/pace-floor.ts` and the catchup form's Pacing row; it never changes `run`. The invocation
 overrides (`--floor`, `--no-spawn-at`, `--stop-workers-at`, `--lane`) never write it. `lane` is also read by
 `scripts/claim.ts`, `forge-sync` and the status surfaces. `catchup.pct_per_weekday` and
 `catchup.day_end_hour` were removed; a block that still carries either is rejected with an error naming the
 replacement.
+
+The block has no field row: every key is optional and an absent block or key takes its default. The launch
+summary names a present block under Other config, by name only. A wrong type or range throws with the key path.
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `catchup.weekly_target_pct` | `80` | Share of the weekly allowance the pace floor reaches at the reset; number in (0, 100] |
+| `catchup.five_hour.no_spawn_at` | `75` | 5-hour `used_percentage` at or above which a catchup spawns no new worker; must be below `stop_workers_at` |
+| `catchup.five_hour.stop_workers_at` | `80` | 5-hour `used_percentage` at or above which a catchup stops its workers; number in (0, 100] |
+| `catchup.lane` | unset | This account's lane name, matching `[a-z0-9][a-z0-9._-]*` |
+| `catchup.claim_lease_hours` | `24` | Hours a lane claim stays valid; number > 0 |
+
+## Optional keys without a field row
+
+Two optional blocks are read by their scripts but have no field row, no Status page coverage row and no launch
+summary row of their own; a present block is named under Other config. An absent block or key takes the default,
+and a wrong type throws with the key path.
+
+- `ci_capacity` (`scripts/lib/ci-capacity-reader.ts`): off by default. Keys `enabled` (`false`), `lanes` (`[]`: an
+  empty list reads nothing; a runner or queued job counts when it carries any lane label) and `queue_allowance`
+  (`1`, integer `>= 0`). The reader, its flag and the lowering rule are described under `## usage_budget`.
+- `resource_policy.gate` (`scripts/lib/resource-gate.ts`, the host check before each test or build batch):
+  `defer_below_mem_mb` `2500` (MemAvailable below it defers the batch), `full_above_mem_mb` `3500` (at or above it the
+  full batch may spawn; between the two it is cut to one), `defer_above_load_ratio` `2.0` (1-minute load divided by
+  core count above it defers the batch), `full_below_load_ratio` `1.0` (at or below it the full batch may spawn; above
+  it the batch is cut to one) and `defer_above_dstate` `10` (uninterruptible-sleep processes above it defer the batch,
+  whatever the load).
 
 ## Retired config keys
 
@@ -372,7 +383,5 @@ cell leaves out.
 | `usage_budget` | `budget` | Workers allowed, Weekly, Weekly target, Pace | Verdict, weekly %, target, pace against the target and reset | Pacing, Peers |
 | `usage_budget.coordination` | `run` | Coordination | | Peers |
 | `release` | none | — | Declares who bumps the version (`release.version_bump`); read by the conflict rule, the merge-risk hold and the cache-refresh text, and shown on no panel | Other config |
-| `ci_capacity` | none | — | A pacing input: the worker cap it causes shows in the usage verdict's reasons | CI capacity |
-| `catchup` | none | — | The pacing preset is shown on the launch summary's Pacing row; the budget panel keeps the verdict | Pacing |
 | `roadmap` | none | — | Writes its own document at `roadmap.path`; showing its top on the page and in `campaign-status.ts` is a later slice | Other config |
 <!-- GENERATED by scripts/build.ts from src/references/config-template.md — do not hand-edit -->

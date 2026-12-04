@@ -326,7 +326,7 @@ function readPrintOnly(campaignDir: string, unattended: boolean): boolean {
 }
 
 /**
- * `--summary`: the launch gate's 15 rows and question cards. The Budget row reads the same
+ * `--summary`: the launch gate's 14 rows and question cards. The Budget row reads the same
  * `BudgetPanel` the status page shows: built from `--usage` (restricted to `usage_budget.windows`)
  * when given, else from the host's usage source at `--now`, as `report.budget` is.
  */
