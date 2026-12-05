@@ -91,7 +91,18 @@ const scopeFilter = (c: ConfigSummaryInput): string => formatScopeLabel({ milest
 const docsGovernance = (c: ConfigSummaryInput): string => (writeGovernanceActive(c.docs_governance) ? 'on · staging carry on' : 'off');
 
 /** The rules the run works under, read from `config.json`; defaults are the ones `config-template.md` documents. */
-export function buildConfigRows(c: ConfigSummaryInput, pluginVersion: string | null, queue?: QueueJson): StatusReport['config_rows'] {
+const formatPluginRow = (pluginVersion: string | null, pluginUpdateDetail: string | null | undefined): string => {
+  if (!pluginVersion) return 'version unknown';
+  const base = `blackhole ${pluginVersion}`;
+  return pluginUpdateDetail ? `${base} — ${pluginUpdateDetail}` : base;
+};
+
+export function buildConfigRows(
+  c: ConfigSummaryInput,
+  pluginVersion: string | null,
+  queue?: QueueJson,
+  pluginUpdateDetail?: string | null,
+): StatusReport['config_rows'] {
   const incident = c.incident_mode?.enabled === true ? ' (incident cap)' : '';
   const verification = [
     'LGTM, CI green and no conflict before a merge',
@@ -117,6 +128,6 @@ export function buildConfigRows(c: ConfigSummaryInput, pluginVersion: string | n
     { key: 'Docs governance', value: docsGovernance(c) },
     { key: 'Roadmap', value: roadmapRow(queue, c).value },
     { key: 'Workers', value: `model ${WORKER_MODEL_POLICY} · effort ${WORKER_EFFORT_POLICY}` },
-    { key: 'Plugin', value: pluginVersion ? `blackhole ${pluginVersion}` : 'version unknown' },
+    { key: 'Plugin', value: formatPluginRow(pluginVersion, pluginUpdateDetail) },
   ];
 }

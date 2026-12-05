@@ -1,0 +1,66 @@
+import { describe, expect, test } from 'bun:test';
+import * as fs from 'fs';
+import * as path from 'path';
+import {
+  checkPluginReleaseUpdate,
+  newestReleaseVersion,
+  parseReleaseTagVersionsFromLsRemote,
+  pluginUpdateWarning,
+} from './lib/plugin-update.ts';
+import { buildPluginUpdateSignal, readPluginUpdateDetail, runPluginUpdateSignal } from './plugin-update-signal.ts';
+import { makeTempDir } from './lib/fs.ts';
+
+const SAMPLE_LS_REMOTE = [
+  'abc111\trefs/tags/v0.29.0',
+  'abc222\trefs/tags/v0.30.0',
+  'abc222\trefs/tags/v0.30.0^{}',
+  'abc333\trefs/tags/v0.31.0',
+  'deadbeef\trefs/tags/not-a-version',
+].join('\n');
+
+describe('plugin release update', () => {
+  test('parseReleaseTagVersionsFromLsRemote keeps only peeled v-prefixed semver tags', () => {
+    expect(parseReleaseTagVersionsFromLsRemote(SAMPLE_LS_REMOTE).sort()).toEqual(['0.29.0', '0.30.0', '0.31.0']);
+  });
+
+  test('newestReleaseVersion picks the highest semver', () => {
+    expect(newestReleaseVersion(['0.9.0', '0.10.0', '0.31.0'])).toBe('0.31.0');
+  });
+
+  test('a newer release tag prints the advisory line', () => {
+    const check = checkPluginReleaseUpdate('0.30.0', SAMPLE_LS_REMOTE);
+    expect(check.behind).toBe(true);
+    expect(check.newest).toBe('0.31.0');
+    const warning = pluginUpdateWarning(check) as string;
+    expect(warning).not.toContain('\n');
+    expect(warning).toContain('update available: 0.30.0 -> 0.31.0');
+    expect(warning).toContain('/plugin update');
+    expect(warning).toContain('/reload-plugins at the next wave boundary');
+  });
+
+  test('offline or ls-remote failure prints nothing', () => {
+    for (const output of [null, '', 'fatal: unable to access']) {
+      const check = checkPluginReleaseUpdate('0.30.0', output);
+      expect(check.behind).toBe(false);
+      expect(pluginUpdateWarning(check)).toBeNull();
+    }
+  });
+
+  test('runPluginUpdateSignal writes plugin-update.json and readPluginUpdateDetail returns the line', () => {
+    const campaignDir = makeTempDir('plugin-update-signal');
+    const pluginRoot = makeTempDir('plugin-root');
+    try {
+      fs.writeFileSync(path.join(pluginRoot, 'package.json'), JSON.stringify({ version: '0.30.0' }));
+      const signal = runPluginUpdateSignal(campaignDir, pluginRoot, {
+        lsRemoteTags: () => SAMPLE_LS_REMOTE,
+      });
+      expect(signal.detail).toContain('update available:');
+      expect(fs.existsSync(path.join(campaignDir, 'plugin-update.json'))).toBe(true);
+      expect(buildPluginUpdateSignal('0.30.0', SAMPLE_LS_REMOTE).detail).toBe(signal.detail);
+      expect(readPluginUpdateDetail(campaignDir)).toBe(signal.detail);
+    } finally {
+      fs.rmSync(campaignDir, { recursive: true, force: true });
+      fs.rmSync(pluginRoot, { recursive: true, force: true });
+    }
+  });
+});
