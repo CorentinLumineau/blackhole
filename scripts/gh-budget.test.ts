@@ -102,6 +102,28 @@ describe('consumer scripts/gh-budget.sh', () => {
     const { r } = withConsumer('echo garbage\n');
     expect(JSON.parse(r.stdout).verdict).toBe('unavailable');
   });
+  const verdictLine = (verdict: string) => `echo '{"verdict":"${verdict}","remaining":10,"limit":100,"reset":${RESET}}'`;
+  test('passes --json to the consumer script', () => {
+    const { r } = withConsumer(`echo '{"verdict":"ok","reason":"args:'"$*"'"}'\n`);
+    expect(JSON.parse(r.stdout).reason).toBe('args:--json');
+  });
+  test.each([['back-off', 3], ['stop', 1]])('non-zero exit with a %s JSON verdict line is honoured', (verdict, code) => {
+    const { r } = withConsumer(`${verdictLine(verdict)}\nexit ${code}\n`);
+    const v = JSON.parse(r.stdout);
+    expect(v.verdict).toBe(verdict);
+    expect(v.source).toBe('consumer');
+  });
+  test('falls back to a bare call when --json yields no JSON', () => {
+    const { r } = withConsumer(`if [ "$#" -gt 0 ]; then echo "unknown argument: $1" >&2; exit 2; fi\n${verdictLine('back-off')}\n`);
+    expect(JSON.parse(r.stdout).verdict).toBe('back-off');
+  });
+  test('unavailable names both attempts when neither call yields a verdict', () => {
+    const { r } = withConsumer('echo nope >&2\nexit 2\n');
+    const v = JSON.parse(r.stdout);
+    expect(v.verdict).toBe('unavailable');
+    expect(v.reason).toContain('--json');
+    expect(v.reason).toContain('bare');
+  });
 });
 
 describe('thresholds and parsing', () => {
