@@ -122,7 +122,12 @@ re-sorting and no slicing, in two modes:
    its concept when it needs a design, and no implementer is spawned.
 
 An `outcome` of `park`, `investigate` or `design-concept` is the orchestrator's to record and park;
-only `implement` carries a pull request. An `implement` outcome also carries an optional `review`
+only `implement` carries a pull request. A chain whose agent threw, returned nothing or returned a
+non-`complete` investigator or planner status comes back as `{issue, outcome: "error", reason}`, never
+absent; the orchestrator treats it as a blocked issue. Campaign roles spawn under the plugin namespace
+(`blackhole:router`, `blackhole:investigator`, ...); the optional `agentPrefix` arg (default `blackhole:`)
+overrides it. `decide` spawns one investigator per set `needs_research`, `needs_investigation` or
+`needs_analysis` flag and names its sub-mode in the prompt. An `implement` outcome also carries an optional `review`
 field, the reviewer's `{verdict, findings[]}` passed through unchanged, so `findings` reach
 `scripts/review-aggregate.ts` and the ledger.
 {{/claude}}

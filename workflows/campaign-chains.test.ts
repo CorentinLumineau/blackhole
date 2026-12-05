@@ -40,7 +40,8 @@ const run = async (args: unknown, stubs: Stubs = {}) => {
 };
 
 const BASE = { campaignDir: '/r/.blackhole', pluginRoot: '/p' };
-const roleOf = (c: Call) => c.opts.agentType as string;
+const PLUGIN_NS = 'blackhole:';
+const roleOf = (c: Call) => (c.opts.agentType as string).replace(PLUGIN_NS, '');
 const byRole = (calls: Call[], role: string) => calls.filter((c) => roleOf(c) === role);
 const GO = { verdict: 'go', reasons: [] };
 
@@ -247,5 +248,94 @@ describe('the workflow cannot waive a gate', () => {
 
   test('the workflow text passes the waiver lint', () => {
     expect(lintWaiverText(SOURCE)).toEqual([]);
+  });
+});
+
+const registeredAgents = (): string[] => {
+  const plugin = JSON.parse(fs.readFileSync(path.join(import.meta.dir, '..', '.claude-plugin', 'plugin.json'), 'utf-8'));
+  expect(PLUGIN_NS).toBe(`${plugin.name}:`);
+  const dir = path.join(import.meta.dir, '..', 'src', 'agents');
+  return fs.readdirSync(dir).filter((f) => f.endsWith('.md')).map((f) => /^name:\s*(\S+)/m.exec(fs.readFileSync(path.join(dir, f), 'utf-8'))![1]);
+};
+
+describe('agent type namespacing', () => {
+  test('every campaign role resolves to a plugin-registered name; only general-purpose stays bare', async () => {
+    const registry = registeredAgents();
+    const decide = await run({ mode: 'decide', ...BASE, issues: FIXTURES.map(([, route], i) => ({ issue: i + 1, route })) }, { agent: answer(null) });
+    const dispatch = await run({ mode: 'dispatch', ...BASE, issues: [{ issue: 1, route: {} }] }, { agent: answer({ exit: 0 }) });
+    const types = new Set([...decide.calls, ...dispatch.calls].map((c) => c.opts.agentType as string));
+    for (const t of types) {
+      if (t === 'general-purpose') continue;
+      expect(t.startsWith(PLUGIN_NS)).toBe(true);
+      expect(registry).toContain(t.slice(PLUGIN_NS.length));
+    }
+    expect([...types].filter((t) => t !== 'general-purpose').sort()).toEqual(
+      ['implementer', 'investigator', 'planner', 'reviewer', 'router'].map((r) => PLUGIN_NS + r),
+    );
+  });
+
+  test('agentPrefix overrides the namespace in one place', async () => {
+    const { calls } = await run({ mode: 'decide', ...BASE, agentPrefix: 'x:', issues: [{ issue: 1, route: { needs_research: true } }] }, { agent: answer(null) });
+    expect(calls.map((c) => c.opts.agentType)).toEqual(['x:investigator', 'x:planner', 'x:router']);
+  });
+});
+
+describe('failed chains surface as error outcomes', () => {
+  test('an agent that throws yields an error outcome, not an absent one', async () => {
+    const stub = () => { throw new Error('agent type not found'); };
+    const { result } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 3, route: null }, { issue: 4, route: {} }] }, { agent: stub });
+    expect(result.outcomes).toHaveLength(2);
+    expect(result.outcomes[0]).toEqual({ issue: 3, outcome: 'error', reason: 'agent type not found' });
+    expect(result.outcomes[1].outcome).toBe('implement');
+  });
+
+  test('an unrouted issue whose router returns nothing is an error', async () => {
+    const { result } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 3, route: null }] }, { agent: () => null });
+    expect(result.outcomes[0]).toMatchObject({ issue: 3, outcome: 'error' });
+  });
+
+  test('dispatch surfaces a thrown agent as an error outcome', async () => {
+    const stub = (p: string, o: Record<string, any>) => { if (String(o.label).startsWith('implement')) throw new Error('boom'); return answer({ exit: 0 })(p, o); };
+    const { result } = await run({ mode: 'dispatch', ...BASE, issues: [{ issue: 9, route: {} }] }, { agent: stub });
+    expect(result.outcomes[0]).toEqual({ issue: 9, outcome: 'error', reason: 'boom' });
+  });
+
+  test('a non-complete investigator status is an error and the planner never runs', async () => {
+    const stub = (p: string, o: Record<string, any>) => (String(o.label).startsWith('investigate') ? { status: 'error' } : answer(null)(p, o));
+    const { result, calls } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: { needs_analysis: true } }] }, { agent: stub });
+    expect(result.outcomes[0]).toMatchObject({ issue: 5, outcome: 'error' });
+    expect(result.outcomes[0].reason).toContain('investigator (analyze)');
+    expect(byRole(calls.map((c) => ({ ...c, opts: { ...c.opts, agentType: roleOf(c) } })), 'planner')).toHaveLength(0);
+  });
+
+  test('a blocked planner is an error, not an investigate outcome', async () => {
+    const stub = (p: string, o: Record<string, any>) => (String(o.label).startsWith('plan') ? { status: 'blocked' } : answer(null)(p, o));
+    const { result } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: { needs_research: true } }] }, { agent: stub });
+    expect(result.outcomes[0]).toMatchObject({ issue: 5, outcome: 'error', reason: 'planner returned blocked' });
+  });
+});
+
+describe('design planner failure', () => {
+  test('a blocked design planner is an error, not a design-concept outcome', async () => {
+    const stub = (p: string, o: Record<string, any>) => (String(o.label).startsWith('design') ? { status: 'blocked' } : answer(null)(p, o));
+    const { result } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 6, route: { needs_design: true } }] }, { agent: stub });
+    expect(result.outcomes[0]).toEqual({ issue: 6, outcome: 'error', reason: 'planner (design) returned blocked' });
+  });
+});
+
+describe('investigator sub-mode directive', () => {
+  test('one investigator per set flag, each naming its sub-mode', async () => {
+    const route = { needs_research: true, needs_investigation: true, needs_analysis: true };
+    const { calls } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route }] }, { agent: answer(null) });
+    const inv = calls.filter((c) => roleOf(c) === 'investigator');
+    expect(inv).toHaveLength(3);
+    expect(inv.map((c) => /Sub-mode: (\w+)/.exec(c.prompt)![1])).toEqual(['research', 'investigate', 'analyze']);
+  });
+
+  test('a single flag spawns a single investigator with its sub-mode', async () => {
+    const { calls } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: { needs_investigation: true } }] }, { agent: answer(null) });
+    const inv = calls.filter((c) => roleOf(c) === 'investigator');
+    expect(inv).toHaveLength(1);
+    expect(inv[0].prompt).toContain('Sub-mode: investigate');
   });
 });

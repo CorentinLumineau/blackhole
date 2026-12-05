@@ -9,11 +9,16 @@ export const meta = {
   ],
 }
 
-// Invoked with args {mode: 'decide' | 'dispatch', campaignDir, pluginRoot, issues: [{issue, route, depends_on?}]}.
+// Invoked with args {mode: 'decide' | 'dispatch', campaignDir, pluginRoot, agentPrefix?, issues: [{issue, route, depends_on?}]}.
+// `agentPrefix` (default 'blackhole:') namespaces the campaign roles: a plugin install registers them as
+// `blackhole:router`, `blackhole:investigator` and so on. `general-purpose` is built in and never prefixed.
 // `issues` is one wave as computeWaves cut it: this script never re-sorts it and never slices it, and it
 // writes no campaign state. The only forge write is the claim label.
 
 const ROUTE_FLAGS_INVESTIGATE = ['needs_research', 'needs_investigation', 'needs_analysis']
+// Each investigate flag names the investigator sub-mode its contract requires.
+const SUB_MODE_BY_FLAG = { needs_research: 'research', needs_investigation: 'investigate', needs_analysis: 'analyze' }
+const DEFAULT_AGENT_PREFIX = 'blackhole:'
 const ROUTE_FLAGS_DESIGN = ['needs_design', 'needs_brainstorm']
 const ROUTE_FLAGS_PARK = ['needs_clarification', 'needs_split']
 
@@ -57,11 +62,15 @@ const passesGate = (gate) =>
 
 const invalid = (reason) => ({ error: reason })
 
-// A chain that threw resolves to null; report it instead of dropping it silently.
-const settled = (results, wave) => {
-  const kept = results.filter(Boolean)
-  if (kept.length < wave.length) log(`${wave.length - kept.length} chain(s) returned nothing and are absent from outcomes`)
-  return kept
+const failed = (it, reason) => ({ issue: it.issue, outcome: 'error', reason })
+
+// A chain that threw or resolved to nothing is reported as an error outcome, never dropped.
+const guarded = (chain) => async (it) => {
+  try {
+    return (await chain(it)) || failed(it, 'chain returned nothing')
+  } catch (err) {
+    return failed(it, err && err.message ? err.message : String(err))
+  }
 }
 
 const validate = (input) => {
@@ -70,6 +79,7 @@ const validate = (input) => {
   if (typeof input.campaignDir !== 'string' || input.campaignDir === '') return 'campaignDir is required'
   if (typeof input.pluginRoot !== 'string' || input.pluginRoot === '') return 'pluginRoot is required'
   if (!Array.isArray(input.issues)) return 'issues must be an array'
+  if (input.agentPrefix !== undefined && typeof input.agentPrefix !== 'string') return 'agentPrefix must be a string'
   const bad = input.issues.find((it) => !it || !Number.isInteger(it.issue) || it.issue < 1)
   if (bad !== undefined) return 'every issue needs a positive integer issue number'
   return null
@@ -79,15 +89,18 @@ const problem = validate(args)
 if (problem) return invalid(problem)
 
 const { mode, campaignDir, pluginRoot, issues } = args
+const prefix = args.agentPrefix === undefined ? DEFAULT_AGENT_PREFIX : args.agentPrefix
+const role = (name) => `${prefix}${name}`
 const bun = (script) => `bun run --cwd ${pluginRoot} scripts/${script}`
 const context = (it) => `issue #${it.issue}, campaign dir ${campaignDir}, plugin root ${pluginRoot}`
 
 const routeIssue = async (it) => {
   const got = await agent(
     `Route ${context(it)}. Follow the router role contract and return the complete route object.`,
-    { agentType: 'router', model: 'haiku', label: `route #${it.issue}`, phase: 'Decide', schema: ROUTE_SCHEMA },
+    { agentType: role('router'), model: 'haiku', label: `route #${it.issue}`, phase: 'Decide', schema: ROUTE_SCHEMA },
   )
-  return got ? got.route : null
+  if (!got) throw new Error('router returned nothing')
+  return got.route
 }
 
 const decideOne = async (it) => {
@@ -95,21 +108,27 @@ const decideOne = async (it) => {
   const first = classify(route)
   if (first === 'park') return { issue: it.issue, outcome: 'park', route }
   if (first === 'investigate') {
-    await agent(
-      `Gather the evidence this route asks for, ${context(it)}. Follow the investigator role contract.`,
-      { agentType: 'investigator', model: 'haiku', label: `investigate #${it.issue}`, phase: 'Decide', schema: DONE_SCHEMA },
-    )
-    await agent(
+    for (const flag of ROUTE_FLAGS_INVESTIGATE.filter((name) => route[name] === true)) {
+      const subMode = SUB_MODE_BY_FLAG[flag]
+      const note = await agent(
+        `Gather the evidence this route asks for, ${context(it)}. Sub-mode: ${subMode}. Follow the investigator role contract.`,
+        { agentType: role('investigator'), model: 'haiku', label: `investigate #${it.issue} ${subMode}`, phase: 'Decide', schema: DONE_SCHEMA },
+      )
+      if (!note || note.status !== 'complete') return failed(it, `investigator (${subMode}) returned ${note ? note.status : 'nothing'}`)
+    }
+    const plan = await agent(
       `Write the plan for ${context(it)} from the investigator note. Follow the planner role contract.`,
-      { agentType: 'planner', model: 'sonnet', label: `plan #${it.issue}`, phase: 'Decide', schema: DONE_SCHEMA },
+      { agentType: role('planner'), model: 'sonnet', label: `plan #${it.issue}`, phase: 'Decide', schema: DONE_SCHEMA },
     )
+    if (!plan || plan.status !== 'complete') return failed(it, `planner returned ${plan ? plan.status : 'nothing'}`)
     return { issue: it.issue, outcome: 'investigate', route: await routeIssue(it) }
   }
   if (first === 'design-concept') {
-    await agent(
+    const staged = await agent(
       `Stage the design artifact for ${context(it)} with planner track design. Stage it only; the orchestrator parks the concept decision.`,
-      { agentType: 'planner', model: 'opus', label: `design #${it.issue}`, phase: 'Decide', schema: DONE_SCHEMA },
+      { agentType: role('planner'), model: 'opus', label: `design #${it.issue}`, phase: 'Decide', schema: DONE_SCHEMA },
     )
+    if (!staged || staged.status !== 'complete') return failed(it, `planner (design) returned ${staged ? staged.status : 'nothing'}`)
     return { issue: it.issue, outcome: 'design-concept', route }
   }
   return { issue: it.issue, outcome: 'implement', route }
@@ -139,22 +158,22 @@ const dispatchOne = async (it) => {
   )
   const done = await agent(
     `Implement ${context(it)} in its own worktree and open the pull request. Follow the implementer role contract.`,
-    { agentType: 'implementer', model: 'sonnet', label: `implement #${it.issue}`, phase: 'Dispatch', schema: IMPL_SCHEMA },
+    { agentType: role('implementer'), model: 'sonnet', label: `implement #${it.issue}`, phase: 'Dispatch', schema: IMPL_SCHEMA },
   )
   if (!done || done.status !== 'complete' || !Number.isInteger(done.pr_number)) {
     return { issue: it.issue, outcome: 'park', route, gate_exit: 0 }
   }
   const review = await agent(
     `Review pull request #${done.pr_number} for ${context(it)}. Follow the reviewer role contract.`,
-    { agentType: 'reviewer', model: 'sonnet', label: `review #${it.issue}`, phase: 'Dispatch', schema: REVIEW_SCHEMA },
+    { agentType: role('reviewer'), model: 'sonnet', label: `review #${it.issue}`, phase: 'Dispatch', schema: REVIEW_SCHEMA },
   )
   return { issue: it.issue, outcome: 'implement', route, gate_exit: 0, pr_number: done.pr_number, review }
 }
 
 if (mode === 'decide') {
   phase('Decide')
-  const outcomes = await pipeline(issues, (it) => decideOne(it))
-  return { mode, outcomes: settled(outcomes, issues) }
+  const outcomes = await pipeline(issues, guarded(decideOne))
+  return { mode, outcomes: outcomes }
 }
 
 phase('Resource')
@@ -169,5 +188,5 @@ if (host === null || host.verdict === 'defer') {
 }
 
 phase('Dispatch')
-const outcomes = await pipeline(issues, (it) => dispatchOne(it))
-return { mode, outcomes: settled(outcomes, issues) }
+const outcomes = await pipeline(issues, guarded(dispatchOne))
+return { mode, outcomes: outcomes }
