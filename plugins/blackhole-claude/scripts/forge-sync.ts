@@ -29,7 +29,7 @@ import { detectForCampaign, sessionIdentity } from './peer-campaigns.ts';
 
 const USAGE = 'Usage: bun run scripts/forge-sync.ts [--campaign-dir <dir>] [--lane <name>] [--dry-run]';
 
-type Config = { repo?: string; forge?: string; scope_milestone?: string; scope_labels?: string[]; audit_scope_labels?: string[]; default_touch_paths?: string[]; size_label_prefix?: string; catchup?: unknown };
+type Config = { repo?: string; forge?: string; scope_milestone?: string; scope_labels?: string[]; audit_scope_labels?: string[]; default_touch_paths?: string[]; touch_paths_by_label?: Record<string, string[]>; size_label_prefix?: string; catchup?: unknown };
 
 /** Open issues, plus closed ones only when a live queue entry is missing from the open list; `openListComplete` when the open list fit its limit. */
 async function readIssues(adapter: ForgeAdapter, queue: QueueJson | null): Promise<{ issues: ForgeIssue[]; openListComplete: boolean }> {

@@ -42,6 +42,7 @@ Committed template: `.blackhole/config.json`
 | `scratchpad_dir` | no | Parent dir for git worktrees (`<scratchpad_dir>/wt-<issue>`). Default when unset: `<os tmpdir>/blackhole/<owner>-<name>` from `repo`, one root per repository. Give each repo its own value: `scripts/worktree-path.ts` resolves the path and refuses a `wt-<issue>` another clone owns |
 | `size_label_prefix` | no | Label prefix for size tags (default `size:`) |
 | `default_touch_paths` | no | Glob patterns for default scope boundary |
+| `touch_paths_by_label` | no | Optional `Record<string, string[]>` mapping an issue label to the globs its issues touch, e.g. `{"app:invest": ["apps/invest/**"], "kind/ci": [".github/**", "scripts/**"]}`. At ingest an issue's `touch_paths` is the union of the paths its labels map to; with no matching label it falls back to `default_touch_paths`, so issues in disjoint trees are not held `overlap` by `planWave` while two in one tree still serialise. A label mapped to `[]` contributes nothing, so an issue whose labels all map to `[]` also falls back to `default_touch_paths`. Every sync re-stamps an existing entry's `touch_paths` from its current labels only when the stored value equals `default_touch_paths` or the stamp its previous labels produced (so enabling or editing the map re-scopes entries already queued); any other value, such as paths a planner wrote, is kept unless it happens to equal one of those two Absent = every issue gets `default_touch_paths`; a non-object or a non-string-array value throws with the key path |
 | `issue_labels.campaign` | no | Label applied on runtime `gh issue create` (see `forge-sync.md`); also the dispatch claim label when `claim_labels` is unset (`scripts/claim-labels.ts`). A wrong type throws with the key path |
 | `issue_labels.apps` | no | Optional `Record<string, string[]>` mapping `app:*` label names to patterns for bootstrap category labelling (`scripts/backlog-hygiene.ts`). A pattern with `/` or a glob character matches path-like tokens (backticked or whitespace-delimited containing `/`) in title and body via `Bun.Glob`; any other pattern is a case-insensitive whole-word match on the title. First matching label wins; existing `app:*` labels are never replaced; absent skips the app pass; wrong type throws with the key path |
 | `scope_milestone` | no | Milestone **title** (not number). When set, only issues in this milestone are in campaign scope |
@@ -365,6 +366,7 @@ cell leaves out.
 | `scratchpad_dir` | none | — | Where worktrees live on this machine; nothing the owner acts on | Other config |
 | `size_label_prefix` | none | — | Label spelling the sync reads; sizes appear on no panel | Other config |
 | `default_touch_paths` | none | — | Per-issue plan scope; each plan carries its own | Other config |
+| `touch_paths_by_label` | none | — | Per-label scope the sync stamps at ingest; each plan still carries its own | Other config |
 | `issue_labels` | none | — | Label put on issues the run files; the filed issues show on the board | Other config |
 | `scope_milestone` | `config` | Issue filter | | Scope |
 | `scope_labels` | `config` | Issue filter | | Scope |

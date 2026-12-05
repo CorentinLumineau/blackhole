@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { ForgeIssue, ForgePr } from './forge-adapter/types.ts';
-import { drainStep } from './pareto-order.ts';
+import { drainStep, planWave } from './pareto-order.ts';
 import { parseAcCount, prsOutsideWindow, syncQueue } from './forge-sync.ts';
 import type { QueueJson } from './campaign-status/types.ts';
 import { claimsOf, peerClaims } from './peer-campaigns.ts';
@@ -671,5 +671,79 @@ describe('syncQueue — audit issues bypass the scope filter', () => {
     queue.issues['10'] = { ...queue.issues['10'], status: 'merged', phase: 'done' };
     const r = sync({ scope, queue, issues: [audit(10, { state: 'CLOSED' }), audit(11)] });
     expect(r.added).toEqual([11]);
+  });
+});
+
+describe('syncQueue — touch_paths_by_label', () => {
+  const MAP = { 'app:invest': ['apps/invest/**'], 'kind/ci': ['.github/**', 'scripts/**'], 'app:web': ['apps/web/**'] };
+  const config = { default_touch_paths: ['src/**'], touch_paths_by_label: MAP };
+  const labelled = (n: number, ...names: string[]) => issue(n, { body: 'Pareto: gain=8 effort=5 priority=48', labels: names.map((name) => ({ name })) });
+  const pathsOf = (r: ReturnType<typeof sync>, n: number) => r.queue.issues?.[String(n)].touch_paths;
+
+  test('a label-mapped issue gets the mapped paths; several labels union without duplicates, in label order', () => {
+    const r = sync({ config, issues: [labelled(1, 'app:invest'), labelled(2, 'kind/ci', 'app:invest', 'kind/ci')] });
+    expect(pathsOf(r, 1)).toEqual(['apps/invest/**']);
+    expect(pathsOf(r, 2)).toEqual(['.github/**', 'scripts/**', 'apps/invest/**']);
+  });
+
+  test('an unmapped issue falls back to default_touch_paths; an absent map keeps today behaviour', () => {
+    expect(pathsOf(sync({ config, issues: [labelled(1, 'bug')] }), 1)).toEqual(['src/**']);
+    expect(pathsOf(sync({ config: { default_touch_paths: ['src/**'] }, issues: [labelled(1, 'app:invest')] }), 1)).toEqual(['src/**']);
+  });
+
+  test('a malformed map throws with the key path', () => {
+    expect(() => sync({ config: { touch_paths_by_label: ['x'] as never }, issues: [issue(1)] })).toThrow('touch_paths_by_label must be an object');
+    expect(() => sync({ config: { touch_paths_by_label: { a: 'src/**' } as never }, issues: [issue(1)] })).toThrow('touch_paths_by_label.a must be a string array');
+  });
+
+  test('a label named like an Object.prototype member is not a map hit', () => {
+    const r = sync({ config, issues: [labelled(1, 'constructor', 'toString')] });
+    expect(pathsOf(r, 1)).toEqual(['src/**']);
+  });
+
+  test('an empty mapped array falls back to default_touch_paths', () => {
+    const r = sync({ config: { default_touch_paths: ['src/**'], touch_paths_by_label: { 'app:none': [] } }, issues: [labelled(1, 'app:none')] });
+    expect(pathsOf(r, 1)).toEqual(['src/**']);
+  });
+
+  describe('re-sync', () => {
+    const first = () => sync({ config, issues: [labelled(1, 'app:invest')] }).queue;
+
+    test('re-stamps while the entry still holds the ingest-stamped value, when its labels change', () => {
+      const r = sync({ config, queue: first(), issues: [labelled(1, 'app:web')] });
+      expect(pathsOf(r, 1)).toEqual(['apps/web/**']);
+    });
+
+    test('a legacy entry holding default_touch_paths is re-stamped once the map is enabled', () => {
+      const legacy = sync({ config: { default_touch_paths: ['src/**'] }, issues: [labelled(1, 'app:invest')] }).queue;
+      expect(pathsOf({ queue: legacy } as never, 1)).toEqual(['src/**']);
+      const r = sync({ config, queue: legacy, issues: [labelled(1, 'app:invest')] });
+      expect(pathsOf(r, 1)).toEqual(['apps/invest/**']);
+    });
+
+    test('never overwrites paths a planner wrote', () => {
+      const queue = first();
+      queue.issues['1'] = { ...queue.issues['1'], touch_paths: ['apps/invest/lib/x.ts'] };
+      const r = sync({ config, queue, issues: [labelled(1, 'app:web')] });
+      expect(pathsOf(r, 1)).toEqual(['apps/invest/lib/x.ts']);
+    });
+
+    test('an unchanged label set leaves the entry alone', () => {
+      const r = sync({ config, queue: first(), issues: [labelled(1, 'app:invest')] });
+      expect(pathsOf(r, 1)).toEqual(['apps/invest/**']);
+    });
+  });
+
+  test('planWave: disjoint label-mapped trees run in one wave; the same tree still serialises', () => {
+    const queue = sync({ config, issues: [labelled(1, 'app:invest'), labelled(2, 'app:web'), labelled(3, 'app:invest')] }).queue;
+    const plan = planWave({ campaigns: [{ repo: 'r', issues: queue.issues }], parallelMax: 4 });
+    expect(plan.units.map((u) => u.issue)).toEqual([1, 2]);
+    expect(plan.held).toEqual([expect.objectContaining({ issue: 3, reason: 'overlap' })]);
+  });
+
+  test('planWave: unscoped issues all carry the default and collapse to one unit (today behaviour)', () => {
+    const queue = sync({ config, issues: [labelled(1), labelled(2)] }).queue;
+    const plan = planWave({ campaigns: [{ repo: 'r', issues: queue.issues }], parallelMax: 4 });
+    expect(plan.units).toHaveLength(1);
   });
 });
