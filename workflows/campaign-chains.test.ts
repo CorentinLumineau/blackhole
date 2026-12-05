@@ -315,6 +315,14 @@ describe('failed chains surface as error outcomes', () => {
   });
 });
 
+describe('design planner failure', () => {
+  test('a blocked design planner is an error, not a design-concept outcome', async () => {
+    const stub = (p: string, o: Record<string, any>) => (String(o.label).startsWith('design') ? { status: 'blocked' } : answer(null)(p, o));
+    const { result } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 6, route: { needs_design: true } }] }, { agent: stub });
+    expect(result.outcomes[0]).toEqual({ issue: 6, outcome: 'error', reason: 'planner (design) returned blocked' });
+  });
+});
+
 describe('investigator sub-mode directive', () => {
   test('one investigator per set flag, each naming its sub-mode', async () => {
     const route = { needs_research: true, needs_investigation: true, needs_analysis: true };

@@ -73,9 +73,6 @@ const guarded = (chain) => async (it) => {
   }
 }
 
-const settled = (results, wave) =>
-  wave.map((it, i) => results[i] || failed(it, 'chain returned nothing'))
-
 const validate = (input) => {
   if (!input || typeof input !== 'object') return 'args must be an object'
   if (input.mode !== 'decide' && input.mode !== 'dispatch') return 'mode must be decide or dispatch'
@@ -176,7 +173,7 @@ const dispatchOne = async (it) => {
 if (mode === 'decide') {
   phase('Decide')
   const outcomes = await pipeline(issues, guarded(decideOne))
-  return { mode, outcomes: settled(outcomes, issues) }
+  return { mode, outcomes: outcomes }
 }
 
 phase('Resource')
@@ -192,4 +189,4 @@ if (host === null || host.verdict === 'defer') {
 
 phase('Dispatch')
 const outcomes = await pipeline(issues, guarded(dispatchOne))
-return { mode, outcomes: settled(outcomes, issues) }
+return { mode, outcomes: outcomes }
