@@ -87,7 +87,3 @@ export const findConsumerVerdict = (stdout: string): GhBudgetVerdict | null => {
     ...(typeof obj.reason === 'string' ? { reason: obj.reason } : {}),
   };
 };
-
-/** A consumer `scripts/gh-budget.sh` result: one JSON object with a known `verdict`, else unavailable. */
-export const parseConsumerVerdict = (stdout: string): GhBudgetVerdict =>
-  findConsumerVerdict(stdout) ?? unavailableVerdict('consumer gh-budget.sh output has no known verdict', 'consumer');
