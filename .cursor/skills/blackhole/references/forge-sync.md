@@ -139,8 +139,9 @@ stored Pareto priority. Legacy ingest-appended entries are removed by `scripts/q
 Track `new_issue_numbers[]` for the sync summary line.
 
 **`touch_paths` stamp:** the union of `config.touch_paths_by_label` paths for the issue's labels,
-else `default_touch_paths`. Step 5 re-stamps it when labels change, only while the entry still
-holds the stamp its previous labels produced; planner-written paths are kept.
+else `default_touch_paths` (a label mapped to `[]` adds nothing, so all-`[]` also falls back).
+Step 5 re-stamps it from the current labels only when the stored value equals `default_touch_paths`
+or the stamp the entry's previous labels produced; any other value (a planner's paths) is kept.
 
 **Reconcile (step 5):** continue updating existing queue entries even if they later fall
 out of scope (preserve in-flight work; do not delete queue rows). Do not ingest new

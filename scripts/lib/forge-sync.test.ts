@@ -696,12 +696,29 @@ describe('syncQueue — touch_paths_by_label', () => {
     expect(() => sync({ config: { touch_paths_by_label: { a: 'src/**' } as never }, issues: [issue(1)] })).toThrow('touch_paths_by_label.a must be a string array');
   });
 
+  test('a label named like an Object.prototype member is not a map hit', () => {
+    const r = sync({ config, issues: [labelled(1, 'constructor', 'toString')] });
+    expect(pathsOf(r, 1)).toEqual(['src/**']);
+  });
+
+  test('an empty mapped array falls back to default_touch_paths', () => {
+    const r = sync({ config: { default_touch_paths: ['src/**'], touch_paths_by_label: { 'app:none': [] } }, issues: [labelled(1, 'app:none')] });
+    expect(pathsOf(r, 1)).toEqual(['src/**']);
+  });
+
   describe('re-sync', () => {
     const first = () => sync({ config, issues: [labelled(1, 'app:invest')] }).queue;
 
     test('re-stamps while the entry still holds the ingest-stamped value, when its labels change', () => {
       const r = sync({ config, queue: first(), issues: [labelled(1, 'app:web')] });
       expect(pathsOf(r, 1)).toEqual(['apps/web/**']);
+    });
+
+    test('a legacy entry holding default_touch_paths is re-stamped once the map is enabled', () => {
+      const legacy = sync({ config: { default_touch_paths: ['src/**'] }, issues: [labelled(1, 'app:invest')] }).queue;
+      expect(pathsOf({ queue: legacy } as never, 1)).toEqual(['src/**']);
+      const r = sync({ config, queue: legacy, issues: [labelled(1, 'app:invest')] });
+      expect(pathsOf(r, 1)).toEqual(['apps/invest/**']);
     });
 
     test('never overwrites paths a planner wrote', () => {

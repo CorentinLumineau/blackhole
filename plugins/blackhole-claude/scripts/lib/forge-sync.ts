@@ -154,7 +154,7 @@ export function readTouchPathsByLabel(config: SyncInput['config']): Record<strin
 
 /** The ingest stamp for a label set: the union of the paths its labels map to, else `default_touch_paths`. */
 function stampTouchPaths(labels: string[], config: SyncInput['config'], byLabel: Record<string, string[]>): string[] {
-  const mapped = [...new Set(labels.flatMap((l) => byLabel[l] ?? []))];
+  const mapped = [...new Set(labels.flatMap((l) => (Object.hasOwn(byLabel, l) ? byLabel[l] : [])))];
   return mapped.length > 0 ? mapped : [...(config.default_touch_paths ?? [])];
 }
 
@@ -184,8 +184,9 @@ function ingest(i: ForgeIssue, input: SyncInput, sizePrefix: string, byLabel: Re
 
 function reconcile(entry: SyncedEntry, i: ForgeIssue, sizePrefix: string, scope: CampaignScope, config: SyncInput['config'], byLabel: Record<string, string[]>): SyncedEntry {
   const f = forgeFields(i, sizePrefix);
-  // Re-stamp only an entry still holding the stamp its previous labels produced; paths a planner wrote differ from it and are kept.
-  const stamped = Array.isArray(entry.touch_paths) && JSON.stringify(entry.touch_paths) === JSON.stringify(stampTouchPaths(entry.labels ?? [], config, byLabel));
+  // Re-stamp only an entry holding the stamp its previous labels produced or `default_touch_paths` (a legacy ingest); any other value is a planner's and is kept.
+  const held = JSON.stringify(entry.touch_paths);
+  const stamped = Array.isArray(entry.touch_paths) && (held === JSON.stringify(stampTouchPaths(entry.labels ?? [], config, byLabel)) || held === JSON.stringify(config.default_touch_paths ?? []));
   const touchPaths = stamped ? { touch_paths: stampTouchPaths(f.labels, config, byLabel) } : {};
   const deps = [...new Set([...(entry.depends_on ?? []), ...parseDependsFromBody(i.body ?? '')])];
   const { pareto: stored, kind: _kind, ...rest } = entry;
