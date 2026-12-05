@@ -67,18 +67,16 @@ export const evaluateGhBudget = (rate: RateLimit | null, t: GhBudgetThresholds, 
   return { verdict, remaining: rate.remaining, limit: rate.limit, pct, reset: rate.reset, source: 'gh' };
 };
 
-/** A consumer `scripts/gh-budget.sh` result: one JSON object with a known `verdict`, else unavailable. */
-export const parseConsumerVerdict = (stdout: string): GhBudgetVerdict => {
+/** The verdict on the last stdout line of a consumer `scripts/gh-budget.sh`, or null when there is no JSON line with a known `verdict`. */
+export const findConsumerVerdict = (stdout: string): GhBudgetVerdict | null => {
   let parsed: unknown;
   try {
     parsed = JSON.parse(stdout.trim().split('\n').pop() ?? '');
   } catch {
-    return unavailableVerdict('consumer gh-budget.sh output is not valid JSON', 'consumer');
+    return null;
   }
   const obj = parsed as Record<string, unknown> | null;
-  if (!obj || typeof obj.verdict !== 'string' || !VERDICT_NAMES.includes(obj.verdict)) {
-    return unavailableVerdict('consumer gh-budget.sh output has no known verdict', 'consumer');
-  }
+  if (!obj || typeof obj.verdict !== 'string' || !VERDICT_NAMES.includes(obj.verdict)) return null;
   return {
     verdict: obj.verdict as GhBudgetVerdictName,
     remaining: isNum(obj.remaining) ? obj.remaining : null,
@@ -89,3 +87,7 @@ export const parseConsumerVerdict = (stdout: string): GhBudgetVerdict => {
     ...(typeof obj.reason === 'string' ? { reason: obj.reason } : {}),
   };
 };
+
+/** A consumer `scripts/gh-budget.sh` result: one JSON object with a known `verdict`, else unavailable. */
+export const parseConsumerVerdict = (stdout: string): GhBudgetVerdict =>
+  findConsumerVerdict(stdout) ?? unavailableVerdict('consumer gh-budget.sh output has no known verdict', 'consumer');

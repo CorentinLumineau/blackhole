@@ -5,11 +5,10 @@ import { parseFlags } from './lib/argv-flags.ts';
 import { readJsonFile } from './lib/fs.ts';
 import {
   evaluateGhBudget,
-  parseConsumerVerdict,
+  findConsumerVerdict,
   parseRateLimit,
   resolveGhBudgetThresholds,
   unavailableVerdict,
-  VERDICT_NAMES,
   type GhBudgetThresholds,
   type GhBudgetVerdict,
 } from './lib/gh-budget.ts';
@@ -49,20 +48,9 @@ const run = (cmd: string, args: string[]): { stdout: string; error: string | nul
 const consumerAttempt = (script: string, args: string[]): { verdict: GhBudgetVerdict | null; failure: string } => {
   const r = spawnSync('bash', [script, ...args], { encoding: 'utf-8' });
   if (r.error) return { verdict: null, failure: r.error.message };
-  const stdout = r.stdout ?? '';
-  const parsed = parseConsumerVerdict(stdout);
-  if (hasVerdictLine(stdout)) return { verdict: parsed, failure: '' };
-  const detail = r.status !== 0 ? `exited ${r.status}: ${(r.stderr ?? '').trim().slice(0, 200)}` : parsed.reason ?? 'no verdict line';
-  return { verdict: null, failure: detail };
-};
-
-const hasVerdictLine = (stdout: string): boolean => {
-  try {
-    const obj = JSON.parse(stdout.trim().split('\n').pop() ?? '') as { verdict?: unknown } | null;
-    return typeof obj?.verdict === 'string' && VERDICT_NAMES.includes(obj.verdict);
-  } catch {
-    return false;
-  }
+  const verdict = findConsumerVerdict(r.stdout ?? '');
+  if (verdict) return { verdict, failure: '' };
+  return { verdict: null, failure: r.status !== 0 ? `exited ${r.status}: ${(r.stderr ?? '').trim().slice(0, 200)}` : 'no verdict line' };
 };
 
 const consumerScript = path.join(repoRoot, 'scripts', 'gh-budget.sh');
