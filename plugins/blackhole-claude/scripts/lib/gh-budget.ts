@@ -17,6 +17,12 @@ export type GhBudgetVerdict = {
 
 export const DEFAULT_GH_BUDGET: GhBudgetThresholds = { backOffPct: 30, stopPct: 10 };
 
+/** How long one consumer scripts/gh-budget.sh call may run before it is killed and counted as a failed attempt. */
+export const GH_BUDGET_CONSUMER_TIMEOUT_MS = 30_000;
+
+/** Env var that overrides GH_BUDGET_CONSUMER_TIMEOUT_MS (a positive integer in ms); tests use it to avoid a 30 s wait. */
+export const GH_BUDGET_CONSUMER_TIMEOUT_ENV = 'BLACKHOLE_GH_BUDGET_CONSUMER_TIMEOUT_MS';
+
 export const VERDICT_NAMES: readonly string[] = ['ok', 'back-off', 'stop', 'unavailable'];
 
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);

@@ -3,7 +3,7 @@ import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { withTempDir } from './lib/test-fixtures.ts';
-import { DEFAULT_GH_BUDGET, evaluateGhBudget, parseRateLimit, resolveGhBudgetThresholds } from './lib/gh-budget.ts';
+import { DEFAULT_GH_BUDGET, GH_BUDGET_CONSUMER_TIMEOUT_ENV, GH_BUDGET_CONSUMER_TIMEOUT_MS, evaluateGhBudget, parseRateLimit, resolveGhBudgetThresholds } from './lib/gh-budget.ts';
 
 const script = path.resolve(import.meta.dir, 'gh-budget.ts');
 const RESET = 1800000000;
@@ -17,11 +17,11 @@ const stubGh = (dir: string, stdout: string, code = 0): string => {
   return bin;
 };
 
-const run = (dir: string, bin: string, args: string[] = []) => {
+const run = (dir: string, bin: string, args: string[] = [], extraEnv: Record<string, string> = {}) => {
   const bunDir = path.dirname(process.execPath);
   return spawnSync('bun', ['run', script, '--repo-root', dir, '--config', path.join(dir, 'config.json'), ...args], {
     encoding: 'utf-8',
-    env: { PATH: `${bin}:${bunDir}:/usr/bin:/bin` },
+    env: { PATH: `${bin}:${bunDir}:/usr/bin:/bin`, ...extraEnv },
   });
 };
 
@@ -81,12 +81,12 @@ describe('unavailable is never ok', () => {
 });
 
 describe('consumer scripts/gh-budget.sh', () => {
-  const withConsumer = (body: string) => {
+  const withConsumer = (body: string, extraEnv: Record<string, string> = {}) => {
     let result!: { r: ReturnType<typeof run>; ghCalled: boolean; calls: string[] };
     withTempDir('gh-budget', (dir) => {
       fs.mkdirSync(path.join(dir, 'scripts'));
       fs.writeFileSync(path.join(dir, 'scripts', 'gh-budget.sh'), body);
-      const r = run(dir, stubGh(dir, rateJson(5000), 1));
+      const r = run(dir, stubGh(dir, rateJson(5000), 1), [], extraEnv);
       const callsFile = path.join(dir, 'scripts', 'calls');
       const calls = fs.existsSync(callsFile) ? fs.readFileSync(callsFile, 'utf-8').split('\n').filter(Boolean) : [];
       result = { r, ghCalled: fs.existsSync(path.join(dir, 'gh-called')), calls };
@@ -134,6 +134,20 @@ describe('consumer scripts/gh-budget.sh', () => {
   test('falls back to a bare call when --json yields no JSON', () => {
     const { r } = withConsumer(`if [ "$#" -gt 0 ]; then echo "unknown argument: $1" >&2; exit 2; fi\n${verdictLine('back-off')}\n`);
     expect(JSON.parse(r.stdout).verdict).toBe('back-off');
+  });
+  test('a hung consumer is killed at the timeout and ends unavailable naming it', () => {
+    const started = Date.now();
+    const { r } = withConsumer('sleep 20\n', { [GH_BUDGET_CONSUMER_TIMEOUT_ENV]: '300' });
+    const v = JSON.parse(r.stdout);
+    expect(v.verdict).toBe('unavailable');
+    expect(v.source).toBe('consumer');
+    expect(v.reason).toContain('timed out after 300ms');
+    expect(v.reason).toContain('--json');
+    expect(v.reason).toContain('bare');
+    expect(Date.now() - started).toBeLessThan(10000);
+  });
+  test('the consumer timeout defaults to 30 seconds', () => {
+    expect(GH_BUDGET_CONSUMER_TIMEOUT_MS).toBe(30000);
   });
   test('unavailable names both attempts when neither call yields a verdict', () => {
     const { r } = withConsumer('echo nope >&2\nexit 2\n');

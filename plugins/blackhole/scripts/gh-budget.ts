@@ -4,6 +4,8 @@ import { spawnSync } from 'child_process';
 import { parseFlags } from './lib/argv-flags.ts';
 import { readJsonFile } from './lib/fs.ts';
 import {
+  GH_BUDGET_CONSUMER_TIMEOUT_ENV,
+  GH_BUDGET_CONSUMER_TIMEOUT_MS,
   evaluateGhBudget,
   findConsumerVerdict,
   parseRateLimit,
@@ -17,7 +19,8 @@ import {
 // Reads the free `gh api rate_limit` call (REST resources.core) and prints one JSON verdict line:
 // ok (>= back_off_pct remaining), back-off (< back_off_pct), stop (< stop_pct), or unavailable on any gh
 // error or unreadable output. A consumer <repo-root>/scripts/gh-budget.sh, when present, replaces the gh call: it is run as
-// `bash <script> --json` (a bare `bash <script>` when that prints no verdict line) and its stdout verdict wins over its exit code.
+// `bash <script> --json` (a bare `bash <script>` when that prints no verdict line) and its stdout verdict wins over its exit code;
+// a call still running after GH_BUDGET_CONSUMER_TIMEOUT_MS is killed and counts as a failed attempt.
 // Exit 0 on any verdict, 2 on bad usage or a malformed config.
 const usage = 'usage: gh-budget.ts [--config <path>] [--repo-root <path>]';
 const flags = parseFlags(process.argv.slice(2));
@@ -45,8 +48,12 @@ const run = (cmd: string, args: string[]): { stdout: string; error: string | nul
 };
 
 // A consumer script may signal back-off or stop through its exit code and still print its verdict, so stdout is read first.
+const envTimeout = Number(process.env[GH_BUDGET_CONSUMER_TIMEOUT_ENV]);
+const consumerTimeoutMs = Number.isInteger(envTimeout) && envTimeout > 0 ? envTimeout : GH_BUDGET_CONSUMER_TIMEOUT_MS;
+
 const consumerAttempt = (script: string, args: string[]): { verdict: GhBudgetVerdict | null; failure: string } => {
-  const r = spawnSync('bash', [script, ...args], { encoding: 'utf-8' });
+  const r = spawnSync('bash', [script, ...args], { encoding: 'utf-8', timeout: consumerTimeoutMs, killSignal: 'SIGKILL' });
+  if ((r.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT') return { verdict: null, failure: `timed out after ${consumerTimeoutMs}ms` };
   if (r.error) return { verdict: null, failure: r.error.message };
   const verdict = findConsumerVerdict(r.stdout ?? '');
   if (verdict) return { verdict, failure: '' };
