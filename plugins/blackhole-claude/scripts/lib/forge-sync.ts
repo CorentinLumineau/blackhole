@@ -28,7 +28,7 @@ export type SyncInput = {
   /** Open and merged PRs. */
   prs: ForgePr[];
   scope: CampaignScope;
-  config: { default_touch_paths?: string[]; size_label_prefix?: string };
+  config: { default_touch_paths?: string[]; touch_paths_by_label?: Record<string, string[]>; size_label_prefix?: string };
   now: string;
   /** The account's lane (ADR-054 C4). Absent or null: the legacy `claude`/`blackhole` ownership. */
   lane?: string | null;
@@ -141,7 +141,24 @@ function yieldsToPeer(notes: string | null | undefined, input: SyncInput): boole
   return input.selfSession !== undefined && input.selfSession > peer && (input.livePeerSessions ?? []).includes(peer);
 }
 
-function ingest(i: ForgeIssue, input: SyncInput, sizePrefix: string): SyncedEntry {
+/** `touch_paths_by_label`, validated: a label name to the globs its issues touch. Absent is an empty map. */
+export function readTouchPathsByLabel(config: SyncInput['config']): Record<string, string[]> {
+  const map = config.touch_paths_by_label;
+  if (map === undefined) return {};
+  if (map === null || typeof map !== 'object' || Array.isArray(map)) throw new Error('touch_paths_by_label must be an object');
+  for (const [label, paths] of Object.entries(map)) {
+    if (!Array.isArray(paths) || paths.some((p) => typeof p !== 'string')) throw new Error(`touch_paths_by_label.${label} must be a string array`);
+  }
+  return map;
+}
+
+/** The ingest stamp for a label set: the union of the paths its labels map to, else `default_touch_paths`. */
+function stampTouchPaths(labels: string[], config: SyncInput['config'], byLabel: Record<string, string[]>): string[] {
+  const mapped = [...new Set(labels.flatMap((l) => byLabel[l] ?? []))];
+  return mapped.length > 0 ? mapped : [...(config.default_touch_paths ?? [])];
+}
+
+function ingest(i: ForgeIssue, input: SyncInput, sizePrefix: string, byLabel: Record<string, string[]>): SyncedEntry {
   const f = forgeFields(i, sizePrefix);
   const pareto = parseParetoLine(i.body ?? '');
   return {
@@ -153,7 +170,7 @@ function ingest(i: ForgeIssue, input: SyncInput, sizePrefix: string): SyncedEntr
     worktree: null,
     pr: null,
     migration_slot: false,
-    touch_paths: [...(input.config.default_touch_paths ?? [])],
+    touch_paths: stampTouchPaths(f.labels, input.config, byLabel),
     size: f.size,
     labels: f.labels,
     milestone: f.milestone,
@@ -165,14 +182,17 @@ function ingest(i: ForgeIssue, input: SyncInput, sizePrefix: string): SyncedEntr
   };
 }
 
-function reconcile(entry: SyncedEntry, i: ForgeIssue, sizePrefix: string, scope: CampaignScope): SyncedEntry {
+function reconcile(entry: SyncedEntry, i: ForgeIssue, sizePrefix: string, scope: CampaignScope, config: SyncInput['config'], byLabel: Record<string, string[]>): SyncedEntry {
   const f = forgeFields(i, sizePrefix);
+  // Re-stamp only an entry still holding the stamp its previous labels produced; paths a planner wrote differ from it and are kept.
+  const stamped = Array.isArray(entry.touch_paths) && JSON.stringify(entry.touch_paths) === JSON.stringify(stampTouchPaths(entry.labels ?? [], config, byLabel));
+  const touchPaths = stamped ? { touch_paths: stampTouchPaths(f.labels, config, byLabel) } : {};
   const deps = [...new Set([...(entry.depends_on ?? []), ...parseDependsFromBody(i.body ?? '')])];
   const { pareto: stored, kind: _kind, ...rest } = entry;
   const parsed = parseParetoLine(i.body ?? '');
   // scored_at/rationale describe one score: keep them only while the forge line still says the same.
   const pareto = parsed && stored && stored.priority === parsed.priority && stored.gain === parsed.gain && stored.effort === parsed.effort ? { ...stored, ...parsed } : parsed;
-  return { ...rest, ...(pareto ? { pareto } : {}), ...(isAuditIssue(i, scope) ? { kind: 'audit' as const } : {}), title: f.title, labels: f.labels, milestone: f.milestone, size: f.size ?? entry.size ?? null, ac_count: parseAcCount(i.body ?? ''), depends_on: deps, ...(f.epic_parent !== null ? { epic_parent: f.epic_parent } : {}) };
+  return { ...rest, ...touchPaths, ...(pareto ? { pareto } : {}), ...(isAuditIssue(i, scope) ? { kind: 'audit' as const } : {}), title: f.title, labels: f.labels, milestone: f.milestone, size: f.size ?? entry.size ?? null, ac_count: parseAcCount(i.body ?? ''), depends_on: deps, ...(f.epic_parent !== null ? { epic_parent: f.epic_parent } : {}) };
 }
 
 /**
@@ -213,6 +233,7 @@ export function prsOutsideWindow(queue: SyncInput['queue'], issues: ForgeIssue[]
 
 export function syncQueue(input: SyncInput): SyncResult {
   const sizePrefix = input.config.size_label_prefix ?? 'size:';
+  const byLabel = readTouchPathsByLabel(input.config);
   const issues: Record<string, SyncedEntry> = {};
   for (const [n, e] of Object.entries(input.queue?.issues ?? {})) issues[n] = { ...(e as SyncedEntry) };
   const added: number[] = [];
@@ -238,9 +259,9 @@ export function syncQueue(input: SyncInput): SyncResult {
 
   for (const i of [...input.issues].sort((a, b) => a.number - b.number)) {
     const key = String(i.number);
-    if (issues[key]) issues[key] = reconcile(issues[key], i, sizePrefix, input.scope);
+    if (issues[key]) issues[key] = reconcile(issues[key], i, sizePrefix, input.scope, input.config, byLabel);
     else if (i.state === 'OPEN' && issueMatchesScope(i, input.scope) && !isDuplicateAudit(i)) {
-      issues[key] = ingest(i, input, sizePrefix);
+      issues[key] = ingest(i, input, sizePrefix, byLabel);
       added.push(i.number);
     }
   }

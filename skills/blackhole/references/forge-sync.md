@@ -125,7 +125,7 @@ required labels). Do not create new queue entries for out-of-scope issues.
   "worktree": null,
   "pr": null,
   "migration_slot": false,
-  "touch_paths": ["<from config default_touch_paths or issue body hints>"],
+  "touch_paths": ["<from config touch_paths_by_label (union over the issue's labels), else default_touch_paths>"],
   "size": "<size: label or null>",
   "epic_parent": null,
   "notes": "auto-sync ingest"
@@ -137,6 +137,10 @@ stored Pareto priority. Legacy ingest-appended entries are removed by `scripts/q
 (`queue-dag.md` § Legacy values).
 
 Track `new_issue_numbers[]` for the sync summary line.
+
+**`touch_paths` stamp:** the union of `config.touch_paths_by_label` paths for the issue's labels,
+else `default_touch_paths`. Step 5 re-stamps it when labels change, only while the entry still
+holds the stamp its previous labels produced; planner-written paths are kept.
 
 **Reconcile (step 5):** continue updating existing queue entries even if they later fall
 out of scope (preserve in-flight work; do not delete queue rows). Do not ingest new
