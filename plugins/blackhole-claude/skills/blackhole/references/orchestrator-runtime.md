@@ -50,7 +50,7 @@ call without a receipt, whoever built it. `check-batch` is the drain-first sub-c
    whose `--usage` is the harness usage probe's output (#1201; without it the same cache is read).
    First run `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/gh-budget.ts`, a free GitHub REST rate-limit read, ahead of any bulk forge scan (`ci-capacity-read.ts`, run or job scans).
    `back-off` targets one worker, `stop` spawns nothing and runs no bulk forge scan until the verdict's `reset` (epoch seconds), and `unavailable` or a non-zero exit changes nothing and
-   logs the reason. Thresholds and the optional consumer `scripts/gh-budget.sh` override: `config-template.md`
+   logs the reason. Thresholds and the optional consumer `scripts/gh-budget.sh` override (called with `--json`, stdout verdict first): `config-template.md`
    `resource_policy.gh_budget`.
    When `ci_capacity.enabled` is `true`, then run `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/ci-capacity-read.ts` (it bounds its own forge calls to 60 s) and pass its
    stdout, when it printed any, as `usage-budget.ts --ci-capacity '<reading JSON>'`. It reads the consumer's
