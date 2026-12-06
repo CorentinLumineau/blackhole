@@ -11,7 +11,7 @@ last_updated: 2026-12-06
 # Plan - Issue #2016
 
 ## Objective
-Decide mode returns `outcome: implement` with the route when the plan is written. The planner spawned by `planOne` runs before the orchestrator records the route, so its contract-final `route-artifacts.ts --phase dispatch` check refuses with `V-AUTO-03: no route recorded` and the planner returns `partial`. Fix: the decide planner prompt states the route is not recorded yet and the dispatch check is skipped; the orchestrator runs it after `record-route`. Chosen over accepting `partial` in `planOne` because that would also swallow a real partial plan (a prompt-side skip changes nothing about what counts as failure).
+Decide mode returns `outcome: implement` with the route when the plan is written. The planner spawned by `planOne` runs before the orchestrator records the route. No planner contract step runs `route-artifacts.ts --phase dispatch`, but the planner ran that check on its own initiative (the campaign docs name it as the dispatch gate), and it refuses with `V-AUTO-03: no route recorded` and the planner returns `partial`. Fix: the decide planner prompt states the route is not recorded yet and the dispatch check is skipped; the orchestrator runs it after `record-route`. Chosen over accepting `partial` in `planOne` because that would also swallow a real partial plan (a prompt-side skip changes nothing about what counts as failure).
 
 ## Touch-Paths
 - `workflows/campaign-chains.js`
