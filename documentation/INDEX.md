@@ -470,6 +470,7 @@
 | reviews/review-feat-workflows-canonical-rolling-wave-campaign-chains-workflow-1707.md | Review artifact for issue #1707 (LGTM) | review | current | on file change |
 | reviews/review-fix-agy-usage-ignore-inherited-ssh-vars-when-desktop-keyring-session-is-active.md | Review artifact for issue #1797 (LGTM) | review | current | on file change |
 | reviews/review-fix-build-regenerate-plugins-blackhole-rules-doc-governance-md-trunk-red.md | Review artifact for issue #1922 (LGTM) | review | current | on file change |
+| reviews/review-fix-campaign-chains-plan-an-implement-route-issue-in-decide-mode.md | Review artifact for issue #2005 (LGTM) | review | current | on file change |
 | reviews/review-fix-campaign-record-preserve-unknown-row-fields-in-decision-writers-1747.md | Review artifact for issue #1747 (LGTM) | review | current | on file change |
 | reviews/review-fix-carry-carry-step-rewrites-already-committed-plan-investigate-docs-at-promote.md | Review artifact for issue #1831 (LGTM) | review | current | on file change |
 | reviews/review-fix-carry-preserve-docs-this-pr-added-or-changed-update-inherited-docs-re-render.md | Review artifact for issue #1831 (LGTM) | review | current | on file change |
