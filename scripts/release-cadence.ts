@@ -561,6 +561,10 @@ export async function cutRelease(args: CliArgs, deps: ReleaseCadenceDeps): Promi
         donePrepare &&
         (deps.tagExists(donePrepare) || deps.remoteTagExists(donePrepare))
       ) {
+        if (deps.releaseExists(donePrepare)) {
+          deps.log(`Release ${donePrepare} is already released (tag and GitHub Release exist) — nothing to cut.`);
+          return;
+        }
         const doneVer = versionFromTag(donePrepare, pkgVersion);
         if (doneVer && deps.notesExist(donePrepare) && deps.readPkgVersion() === doneVer) {
           deps.error('Tag already exists. Refusing to retag.');
