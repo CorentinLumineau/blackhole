@@ -274,7 +274,7 @@ describe('usage-budget CLI --floor (catchup gate)', () => {
 
   test('at or over the floor waits for the line instead of stopping, with a wake in the future', () => {
     withTempDir('usage-budget-floor', (dir) => {
-      const r = run(dir, ['--floor', '61.25', '--usage', week(62)]);
+      const r = run(dir, ['--floor', '51.43', '--usage', week(52)]);
       expect(r.out).toMatchObject({ verdict: 'PACE-WAIT', workers: 0 });
       expect(r.out.wake_at).toBeGreaterThan(NOW);
     });
@@ -291,11 +291,24 @@ describe('usage-budget CLI --floor (catchup gate)', () => {
     });
   });
 
+  test('--weekly-target and --five-hour-target without --floor exit 2 instead of being ignored', () => {
+    withTempDir('usage-budget-floor', (dir) => {
+      for (const flag of ['--weekly-target', '--five-hour-target']) {
+        const r = run(dir, [flag, '100', '--usage', week(10)]);
+        expect(r.code).toBe(2);
+        expect(r.err).toContain('need --floor');
+      }
+    });
+  });
+
   test('--weekly-target moves the wake of this call only', () => {
     withTempDir('usage-budget-floor', (dir) => {
-      const wake = (extra: string[]) => run(dir, ['--floor', '61.25', '--usage', week(62), ...extra]).out.wake_at;
-      expect(wake(['--weekly-target', '100'])).toBeLessThan(wake([]));
-      expect(run(dir, ['--floor', '61.25', '--usage', week(62), '--five-hour-target', '0']).code).toBe(2);
+      // The floor passed is the line pace-floor.ts prints for the same target (51.43 at 90%, 57.14 at 100%).
+      const wake = (floor: string, extra: string[]) => run(dir, ['--floor', floor, '--usage', week(58), ...extra]).out.wake_at;
+      expect(wake('57.14', ['--weekly-target', '100'])).toBeGreaterThan(NOW);
+      expect(run(dir, ['--floor', '51.43', '--usage', week(52)]).out.wake_at).toBeGreaterThan(NOW);
+      expect(run(dir, ['--floor', '57.14', '--usage', week(58)]).out).toMatchObject({ verdict: 'STOP-CAMPAIGN', wake_at: null });
+      expect(run(dir, ['--floor', '51.43', '--usage', week(52), '--five-hour-target', '0']).code).toBe(2);
     });
   });
 
@@ -334,11 +347,11 @@ describe('usage-budget CLI --floor (catchup gate)', () => {
     });
   });
 
-  test('a 0 floor (nothing owed yet) waits, not a usage error', () => {
+  test('a 0 floor pinned by the owner stops the campaign, not a usage error', () => {
     withTempDir('usage-budget-floor', (dir) => {
       const r = run(dir, ['--floor', '0', '--usage', week(3)]);
       expect(r.code).toBe(0);
-      expect(r.out).toMatchObject({ verdict: 'PACE-WAIT', floor_pct: 0 });
+      expect(r.out).toMatchObject({ verdict: 'STOP-CAMPAIGN', floor_pct: 0, wake_at: null });
     });
   });
 

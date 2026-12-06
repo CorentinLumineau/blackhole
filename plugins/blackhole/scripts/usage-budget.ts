@@ -94,6 +94,7 @@ const main = (): void => {
     floor = value;
   }
 
+  if (floor === null && (flags['weekly-target'] !== undefined || flags['five-hour-target'] !== undefined)) fail('--weekly-target and --five-hour-target need --floor');
   if (flags['usage-file'] !== undefined && typeof flags['usage-file'] !== 'string') fail('--usage-file needs a path');
   if (flags['usage-file'] !== undefined && flags.usage !== undefined) fail('--usage and --usage-file are exclusive');
   const usageFile = flags['usage-file'] as string | undefined;

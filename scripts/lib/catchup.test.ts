@@ -135,6 +135,24 @@ describe('workersAtFloor: the issue examples', () => {
   });
 });
 
+describe('workersAtFloor with a pinned --floor', () => {
+  // 148 h elapsed: the 90% line stands at 79.29, above the pinned 70.
+  const pinned = (used: number) => workersAtFloor({ seven_day: { used_percentage: used, resets_at: NOW + 20 * HOUR } }, NOW, budget, 4, 70, preset);
+  test('usage within a point of a constant floor is STOP-CAMPAIGN, never a wake at now', () => {
+    const v = pinned(69.5);
+    expect(v).toMatchObject({ verdict: 'STOP-CAMPAIGN', wake_at: null, workers: 0 });
+    expect(v.reasons[0]).toContain('pinned floor 70%');
+  });
+  test('a pinned floor with room above the usage still runs', () => {
+    expect(pinned(40).verdict).toBe('GO');
+  });
+  test('a floor equal to the preset line (not pinned) still waits for the rising line', () => {
+    const v = workersAtFloor({ seven_day: { used_percentage: 79, resets_at: NOW + 20 * HOUR } }, NOW, budget, 4, 79.29, preset);
+    expect(v.verdict).toBe('PACE-WAIT');
+    expect(v.wake_at).toBeGreaterThan(NOW);
+  });
+});
+
 describe('workersAtFloor', () => {
   test('a waiting run past the weekly reset reserve has no wake: the line never reaches the used share', () => {
     expect(run(95, 5)).toMatchObject({ verdict: 'STOP-CAMPAIGN', wake_at: null });
