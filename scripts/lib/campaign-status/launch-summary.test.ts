@@ -427,9 +427,11 @@ describe('the catchup launch summary', () => {
     expect(rows.map((r) => r.key)).toEqual(fullRows().map((r) => r.key));
   });
 
-  test('Pacing shows the floor and the shortfall, Budget the 5h caps; equals the committed fixture', () => {
-    expect(pacingOf(rows).value).toContain('floor 100% (96 h / 168 h x 100%)');
-    expect(pacingOf(rows).value).toContain('shortfall 70%');
+  test('Pacing shows both lines, the gaps and the reserve, Budget the 5h caps; equals the committed fixture', () => {
+    expect(pacingOf(rows).value).toContain('line 51.43% (96 h / 168 h × 90%) · gap 21.43 pts');
+    expect(pacingOf(rows).value).toContain('5h 40% · line 16% (60 / 300 min × 80%) · gap 0 pts');
+    expect(pacingOf(rows).value).toContain('reserve 10% weekly, 20% 5h');
+    expect(pacingOf(rows).value).toContain('override: none');
     expect(pacingOf(rows).value).toContain('lane unset');
     expect(rows.find((r) => r.key === 'budget')?.value).toContain('5h 75/80');
     expect(renderLaunchSummary(rows)).toBe(fs.readFileSync(EXPECTED_CATCHUP, 'utf-8'));
@@ -450,7 +452,7 @@ describe('the catchup launch summary', () => {
       expect(row.consequence.length).toBeGreaterThan(0);
       expect(row.consequence.length).toBeLessThanOrEqual(MAX_CONSEQUENCE_CHARS);
     }
-    expect(pacingOf(all[3]).consequence).toContain('at or above the floor');
+    expect(pacingOf(all[3]).consequence).toContain('at or above a line');
     expect(pacingOf(all[4]).consequence).toContain('invalid');
   });
 
@@ -462,10 +464,39 @@ describe('the catchup launch summary', () => {
     expect(gateCards(rows, { printOnly: true })).toEqual([]);
   });
 
+  test('example A: weekly 47 under the line, 5h 30 under its line: the row is the issue section 7 format and runs', () => {
+    const wk = NOW + 61 * HOUR; // 107 h elapsed of 168
+    const r = rowsFor(input({ report: { ...fileReport(), windows: [{ name: 'seven_day', used_pct: 47, resets_at: wk }, { name: 'five_hour', used_pct: 30, resets_at: NOW + 150 * 60 }] } }));
+    const v = pacingOf(r).value;
+    expect(v).toContain('weekly 47%');
+    expect(v).toContain('line 57.32% (107 h / 168 h × 90%) · gap 10.32 pts');
+    expect(v).toContain('5h 30% · line 40% (150 / 300 min × 80%) · gap 10 pts');
+    expect(v).toContain('reserve 10% weekly, 20% 5h');
+    expect(pacingOf(r).consequence).toContain('Spends up to 10.32 weekly points');
+  });
+
+  test('a plan with no 5-hour window reads "5h: none on this plan" and reserves the weekly only', () => {
+    const weeklyOnly: UsageReport = { ...fileReport(), windows: [{ name: 'seven_day', used_pct: 40, resets_at: NOW + 72 * HOUR }] };
+    const v = pacingOf(rowsFor(input({ report: weeklyOnly }), { seven_day: { used_percentage: 40, resets_at: NOW + 72 * HOUR } })).value;
+    expect(v).toContain('5h: none on this plan');
+    expect(v).toContain('reserve 10% weekly ·');
+    expect(v).not.toContain('20% 5h');
+  });
+
+  test('target overrides move both lines for that input only and are named on the row', () => {
+    const preset = applyOverrides(DEFAULT_CATCHUP, { weekly_target_pct: 100, five_hour_target_pct: 95 });
+    const pacing = readPacing(fileReport(), preset, NOW);
+    const v = pacingOf(rowsFor({ preset, floorPct: pacing.floor_pct, pacing, budget: floorBudget(DEFAULT_USAGE_BUDGET, preset, pacing.floor_pct ?? 100), overridden: ['--weekly-target', '--five-hour-target'] })).value;
+    expect(v).toContain('× 100%');
+    expect(v).toContain('× 95%');
+    expect(v).toContain('override: --weekly-target, --five-hour-target');
+    expect(readPacing(fileReport(), DEFAULT_CATCHUP, NOW).target_pct).toBe(90);
+  });
+
   test('overrides: floor 80 and 5h caps 70/80 show on the rows and leave the preset alone', () => {
     const before = structuredClone(DEFAULT_CATCHUP);
     const r = rowsFor(input({ overrides: { floor_pct: 80, no_spawn_at: 70 } }));
-    expect(pacingOf(r).value).toContain('floor 80%');
+    expect(pacingOf(r).value).toContain('line 80% (adjusted)');
     expect(pacingOf(r).value).toContain('5h caps 70/80');
     expect(r.find((x) => x.key === 'budget')?.value).toContain('weekly 80%');
     expect(DEFAULT_CATCHUP).toEqual(before);

@@ -26,6 +26,8 @@ const pctFlag = (flags: Record<string, string>, name: string): number | null => 
 const catchupArgs = (flags: Record<string, string>): CatchupArgs => ({
   usageFile: flags['--usage-file'] === undefined ? null : resolveFromRoot(flags['--usage-file']),
   floorPct: pctFlag(flags, '--floor'),
+  weeklyTarget: pctFlag(flags, '--weekly-target'),
+  fiveHourTarget: pctFlag(flags, '--five-hour-target'),
   noSpawnAt: pctFlag(flags, '--no-spawn-at'),
   stopWorkersAt: pctFlag(flags, '--stop-workers-at'),
   lane: flags['--lane'] ?? null,
@@ -57,7 +59,7 @@ export function parseStatusArgs(argv: string[]): StatusArgs {
   let now: number | null = null;
   let summaryMode = 'run';
   const catchupFlags: Record<string, string> = {};
-  const CATCHUP_FLAGS = ['--usage-file', '--floor', '--no-spawn-at', '--stop-workers-at', '--lane'];
+  const CATCHUP_FLAGS = ['--usage-file', '--floor', '--weekly-target', '--five-hour-target', '--no-spawn-at', '--stop-workers-at', '--lane'];
 
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--campaign-dir' && argv[i + 1]) {

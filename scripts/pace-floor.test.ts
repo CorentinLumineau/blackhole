@@ -32,13 +32,30 @@ describe('pace-floor CLI', () => {
       const r = run(dir, ['--usage', usageFile(dir, week)]);
       expect(r.code).toBe(0);
       expect(r.stdout.trim().split('\n')).toHaveLength(1);
-      expect(r.out).toMatchObject({ status: 'ok', floor_pct: 100, elapsed_h: 96, target_pct: 100, shortfall_pct: 50, used_pct: 50, plan: 'max', source: 'usage-file' });
+      expect(r.out).toMatchObject({ status: 'ok', floor_pct: 51.43, elapsed_h: 96, target_pct: 90, shortfall_pct: 1.43, used_pct: 50, plan: 'max', source: 'usage-file' });
     });
   });
 
-  test('usage_budget.weekly.target_at_reset a number keeps the linear floor', () => {
+  test('usage_budget.weekly.target_at_reset does not move the catchup line', () => {
     withTempDir('pace-floor-cli', (dir) => {
-      expect(run(dir, ['--usage', usageFile(dir, week)], { usage_budget: { weekly: { target_at_reset: 60 } } }).out.floor_pct).toBe(34.29);
+      expect(run(dir, ['--usage', usageFile(dir, week)], { usage_budget: { weekly: { target_at_reset: 60 } } }).out.floor_pct).toBe(51.43);
+    });
+  });
+
+  test('the five-hour line is reported when the reading has the window, null otherwise', () => {
+    withTempDir('pace-floor-cli', (dir) => {
+      const withFive = { ...week, windows: [...week.windows, { name: 'five_hour', used_pct: 30, resets_at: NOW + 2 * 3600 }] };
+      expect(run(dir, ['--usage', usageFile(dir, withFive)]).out).toMatchObject({ five_hour_pct: 30, five_hour_line_pct: 48, five_hour_target_pct: 80, five_hour_gap_pct: 18 });
+      expect(run(dir, ['--usage', usageFile(dir, week)]).out).toMatchObject({ five_hour_pct: null, five_hour_line_pct: null, five_hour_gap_pct: null });
+    });
+  });
+
+  test('--weekly-target and --five-hour-target apply to that call only; a bad one exits 2', () => {
+    withTempDir('pace-floor-cli', (dir) => {
+      const file = usageFile(dir, week);
+      expect(run(dir, ['--usage', file, '--weekly-target', '100']).out).toMatchObject({ floor_pct: 57.14, target_pct: 100 });
+      expect(run(dir, ['--usage', file]).out).toMatchObject({ floor_pct: 51.43, target_pct: 90 });
+      expect(run(dir, ['--usage', file, '--weekly-target', '0']).code).toBe(2);
     });
   });
 

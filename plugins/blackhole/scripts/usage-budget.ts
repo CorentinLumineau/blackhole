@@ -4,7 +4,7 @@ import { readJsonFile } from './lib/fs.ts';
 import * as path from 'path';
 import type { RateLimits, RateWindow } from './lib/rate-limit-cache.ts';
 import { HOST_CHOICES_LIST, HOST_CHOICES_PIPE, isConfiguredHost, type Host } from './lib/run-context.ts';
-import { resolveCatchup, workersAtFloor, type CatchupConfig } from './lib/catchup.ts';
+import { applyOverrides, resolveCatchup, workersAtFloor, type CatchupConfig } from './lib/catchup.ts';
 import { capWorkersByCi, resolveCiCapacityInput } from './lib/ci-capacity.ts';
 import { resolveUsageBudget, workersAllowed, type UsageVerdict } from './lib/usage-budget.ts';
 import { UsageFileError } from './lib/usage-normalize.ts';
@@ -27,6 +27,9 @@ import { capWorkersBySlots, readSlotPressure } from './lib/worker-slots.ts';
 // `--floor <pct>` is the catchup gate (ADR-054 C3), for this invocation only: it replaces both
 // weekly lines, takes the 5h caps from the `catchup` block, forces the gate on, never writes the
 // config, and fails closed: unreadable usage, no weekly window or no plan limits is verdict `SKIP`.
+// The weekly floor is the weekly line now (`pace-floor.ts`); the five-hour line is derived from the reading's
+// own window and only when it has one. A run at a line is `PACE-WAIT` with `wake_at`, not a stop.
+// `--weekly-target` / `--five-hour-target` set the targets of the lines for this call only.
 // The output line then carries `floor_pct`. A 0 floor (nothing owed yet this week) is a valid
 // floor, judged like any other. `--usage-file <path>` hands the gate a reading saved from a host's
 // usage tool, read first in the usage-source chain; under `--floor` an unreadable file is `SKIP`.
@@ -38,7 +41,7 @@ import { capWorkersBySlots, readSlotPressure } from './lib/worker-slots.ts';
 // `--slot-cap <n>` [`--slots-dir <path>`] is the cross-session worker-slot pool (worker-slots.ts): it lowers `workers` to the slots
 // still free under the cap across every session on this account and host, to zero when all are held; it fails open like `--ci-capacity`.
 const USAGE =
-  `usage: usage-budget.ts --parallel-max <n> [--usage '<json>' | --usage-file <path> | --cache <path>] [--host ${HOST_CHOICES_PIPE}] [--config <path>] [--now <epoch s>] [--floor <pct>] [--ci-capacity '<json>' | --ci-capacity-file <path>] [--slot-cap <n>] [--slots-dir <path>]`;
+  `usage: usage-budget.ts --parallel-max <n> [--usage '<json>' | --usage-file <path> | --cache <path>] [--host ${HOST_CHOICES_PIPE}] [--config <path>] [--now <epoch s>] [--floor <pct>] [--weekly-target <pct>] [--five-hour-target <pct>] [--ci-capacity '<json>' | --ci-capacity-file <path>] [--slot-cap <n>] [--slots-dir <path>]`;
 const fail = (message: string): never => {
   console.error(`usage-budget: ${message}\n${USAGE}`);
   process.exit(2);
@@ -74,7 +77,7 @@ export const parseUsage = (raw: string): RateLimits => {
 
 const main = (): void => {
   const flags = parseFlags(process.argv.slice(2));
-  const unknown = unknownFlagKeys(flags, ['parallel-max', 'usage', 'usage-file', 'cache', 'host', 'config', 'now', 'floor', 'ci-capacity', 'ci-capacity-file', 'slot-cap', 'slots-dir']);
+  const unknown = unknownFlagKeys(flags, ['parallel-max', 'usage', 'usage-file', 'cache', 'host', 'config', 'now', 'floor', 'weekly-target', 'five-hour-target', 'ci-capacity', 'ci-capacity-file', 'slot-cap', 'slots-dir']);
   if (unknown.length) fail(`unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}`);
   const intFlag = (name: string): number | null => {
     const value = Number(flags[name]);
@@ -91,6 +94,7 @@ const main = (): void => {
     floor = value;
   }
 
+  if (floor === null && (flags['weekly-target'] !== undefined || flags['five-hour-target'] !== undefined)) fail('--weekly-target and --five-hour-target need --floor');
   if (flags['usage-file'] !== undefined && typeof flags['usage-file'] !== 'string') fail('--usage-file needs a path');
   if (flags['usage-file'] !== undefined && flags.usage !== undefined) fail('--usage and --usage-file are exclusive');
   const usageFile = flags['usage-file'] as string | undefined;
@@ -107,7 +111,12 @@ const main = (): void => {
   try {
     const config = fs.existsSync(configPath) ? (readJsonFile(configPath, configPath) as Record<string, unknown>) : {};
     budget = resolveUsageBudget(config);
-    if (floor !== null) preset = resolveCatchup(config);
+    if (floor !== null) {
+      preset = applyOverrides(resolveCatchup(config), {
+        weekly_target_pct: typeof flags['weekly-target'] === 'string' ? Number(flags['weekly-target']) : undefined,
+        five_hour_target_pct: typeof flags['five-hour-target'] === 'string' ? Number(flags['five-hour-target']) : undefined,
+      });
+    }
     source = usageSourceFor(host, config, {
       cachePath: typeof flags.cache === 'string' ? flags.cache : undefined,
       usageFile,
