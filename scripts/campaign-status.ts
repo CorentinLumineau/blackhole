@@ -343,7 +343,7 @@ function readCatchup(config: Record<string, unknown>, host: ReturnType<typeof re
     return { input: { invalid: error instanceof Error ? error.message : String(error) } as CatchupInput, budget: null, pacing: null, preset: null };
   }
   try {
-    preset = applyOverrides(preset, { floor_pct: flags.floorPct ?? undefined, no_spawn_at: flags.noSpawnAt ?? undefined, stop_workers_at: flags.stopWorkersAt ?? undefined, lane: flags.lane ?? undefined });
+    preset = applyOverrides(preset, { floor_pct: flags.floorPct ?? undefined, weekly_target_pct: flags.weeklyTarget ?? undefined, five_hour_target_pct: flags.fiveHourTarget ?? undefined, no_spawn_at: flags.noSpawnAt ?? undefined, stop_workers_at: flags.stopWorkersAt ?? undefined, lane: flags.lane ?? undefined });
     const source = usageSourceFor(host, config, { usageFile: flags.usageFile ?? undefined, historyPath });
     const reading = source.read(nowS);
     const pacing = readPacing(source.report(nowS), preset, nowS);
@@ -351,7 +351,10 @@ function readCatchup(config: Record<string, unknown>, host: ReturnType<typeof re
     const settings = resolveBudgetSettings(config);
     const budget = floorBudget(settings.invalid === null ? settings.budget : DEFAULT_USAGE_BUDGET, preset, floorPct ?? 100);
     const panel = buildBudgetPanel({ limits: reading.limits, reason: reading.reason, ageSeconds: 0, now: nowS, config, source: reading.source, budget });
-    return { input: { preset, floorPct, pacing, budget } as CatchupInput, budget: panel, pacing: adjustPacing(pacing, floorPct), preset };
+    const overridden = (['floorPct', 'weeklyTarget', 'fiveHourTarget', 'noSpawnAt', 'stopWorkersAt', 'lane'] as const)
+      .filter((k) => flags[k] !== null)
+      .map((k) => ({ floorPct: '--floor', weeklyTarget: '--weekly-target', fiveHourTarget: '--five-hour-target', noSpawnAt: '--no-spawn-at', stopWorkersAt: '--stop-workers-at', lane: '--lane' })[k]);
+    return { input: { preset, floorPct, pacing, budget, overridden } as CatchupInput, budget: panel, pacing: adjustPacing(pacing, floorPct), preset };
   } catch (error) {
     console.error(`status --summary: ${error instanceof Error ? error.message : String(error)}`);
     return process.exit(2);

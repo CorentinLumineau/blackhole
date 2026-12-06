@@ -100,11 +100,10 @@ gate adds two steps of its own:
 (`catchup` block, `config-template.md`) pre-fills what the run gate leaves to `usage_budget`:
 
 - Run `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/campaign-status.ts --summary --mode catchup [--usage-file <path>] --json` instead of the plain
-  summary. The rows are the run's 14, with the run's Pacing row swapped for the catchup's **Pacing**: the usage reading, the floor (`floor 45.71% (96 h / 168 h x 80%)`: hours elapsed of the week times the weekly target), the shortfall,
-  the 5h caps and the lane. The Budget row judges by the floor budget.
+  summary. The rows are the run's 14, with the run's Pacing row swapped for the catchup's **Pacing**: the usage reading against the weekly line (`line 57.32% (107 h / 168 h × 90%) · gap 10.32 pts`: hours elapsed of the week times the weekly target) and, when the reading has a five_hour window, the 5-hour line (`5h 30% · line 40% (150 / 300 min × 80%) · gap 10 pts`, else `5h: none on this plan`), the reserve, the 5h caps, the lane and `override: none` or the flags in force. The Budget row judges by the floor budget.
 - Every value stays adjustable for this invocation only, as in a run: re-print the summary with
-  `--floor <pct>`, `--no-spawn-at <pct>`, `--stop-workers-at <pct>` or `--lane <name>`. Nothing
-  writes `config.json`, and the adjusted floor is pinned in the spawn text.
+  `--weekly-target <pct>`, `--five-hour-target <pct>`, `--floor <pct>`, `--no-spawn-at <pct>`, `--stop-workers-at <pct>` or `--lane <name>`. Nothing
+  writes `config.json`; the flags are pinned in the spawn text of this invocation and its wakes only, and the next invocation starts from the defaults again.
 - Unreadable usage, or a reading with no weekly window, reads as fail-closed on the Pacing row: the
   catchup skips rather than spends.
 - A catchup is single-account until lane claims land: `lane unset` is shown, not enforced.
@@ -151,7 +150,7 @@ row as shown. Adjust opens only that row's form steps, never the whole form:
 | Scope | Step 1 (scope and the targeted-issues preview) |
 | Order | Display only: bugs first, then Pareto order; stacking is always on |
 | Merge | Step 2, then step 3 when the answer is gated batch |
-| Pacing (catchup) | The floor, the 5h caps or the lane, for this invocation only; `config.json` is untouched |
+| Pacing (catchup) | The weekly or 5-hour target, the floor, the 5h caps or the lane, for this invocation only; `config.json` is untouched |
 | Pacing (run) | Display only: `usage_budget` absent, disabled or on, its thresholds, the pace gate's max age and where the reading came from |
 | Budget | Step 4 (`parallel_max`, then the usage caps: `enabled`, the 5-hour stop line, the weekly target); a stale or missing reading is refreshed with `usage-probe.ts`, then the summary re-runs |
 | Status page | Reuse the stored page, reuse another, publish new, or refresh template |

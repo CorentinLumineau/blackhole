@@ -363,7 +363,7 @@ describe('resolveBaselinePath', () => {
   });
 });
 
-describe('pace-gate CLI --burn-asap and wake_at', () => {
+describe('pace-gate CLI --catchup and wake_at', () => {
   const run = (args: string[]) => {
     const r = Bun.spawnSync(['bun', 'run', SCRIPT_PATH, ...args], { stdout: 'pipe', stderr: 'pipe', env: { PATH: process.env.PATH ?? '' } });
     return { code: r.exitCode, out: r.stdout.toString(), err: r.stderr.toString() };
@@ -386,27 +386,34 @@ describe('pace-gate CLI --burn-asap and wake_at', () => {
     expect(out.wake_at).toBeGreaterThan(NOW);
   });
 
-  test('--burn-asap with a null target skips compartments and writes no baseline', () => {
-    const { dir, args } = setup(null);
-    fs.rmSync(path.join(dir, 'pace-baseline.json'));
-    const out = JSON.parse(run([...args, '--burn-asap']).out);
+  test('--catchup skips compartments and writes no baseline, with a null or a numeric target', () => {
+    for (const target of [null, 80]) {
+      const { dir, args } = setup(target);
+      fs.rmSync(path.join(dir, 'pace-baseline.json'));
+      const out = JSON.parse(run([...args, '--catchup']).out);
+      expect(out.verdict).not.toBe('STOP-NEW');
+      expect(out.wake_at).toBeNull();
+      expect(out.reasons.join()).toContain('compartments skipped');
+      expect(fs.existsSync(path.join(dir, 'pace-baseline.json'))).toBe(false);
+    }
+  });
+
+  test('--catchup on a weekly-only plan (no five_hour window) never stops: the weekly line alone gates', () => {
+    const { args } = setup(null);
+    fs.writeFileSync(args[args.indexOf('--cache') + 1], JSON.stringify({ rate_limits: { seven_day: { used_percentage: 40, resets_at: NOW + 3 * DAY } } }));
+    const t = new Date(NOW * 1000);
+    fs.utimesSync(args[args.indexOf('--cache') + 1], t, t);
+    const out = JSON.parse(run([...args, '--catchup']).out);
     expect(out.verdict).not.toBe('STOP-NEW');
-    expect(out.wake_at).toBeNull();
-    expect(out.reasons.join()).toContain('compartments skipped');
-    expect(fs.existsSync(path.join(dir, 'pace-baseline.json'))).toBe(false);
+    expect(out.concurrency).toBeGreaterThanOrEqual(1);
   });
 
-  test('--burn-asap with a numeric target still enforces compartments', () => {
-    const { args } = setup(80);
-    expect(JSON.parse(run([...args, '--burn-asap']).out).verdict).toBe('STOP-NEW');
-  });
-
-  test('--burn-asap still stops at the window stop_pct', () => {
+  test('--catchup still stops at the window stop_pct', () => {
     const { dir, args } = setup(null);
     fs.writeFileSync(args[args.indexOf('--cache') + 1], JSON.stringify({ rate_limits: limits([96, 6 * DAY], [10, HOUR]) }));
     const t = new Date(NOW * 1000);
     fs.utimesSync(args[args.indexOf('--cache') + 1], t, t);
-    const out = JSON.parse(run([...args, '--burn-asap']).out);
+    const out = JSON.parse(run([...args, '--catchup']).out);
     expect(out).toMatchObject({ verdict: 'STOP-NEW', wake_at: NOW + DAY });
   });
 });

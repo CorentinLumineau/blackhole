@@ -261,7 +261,7 @@ describe('parseUsage', () => {
 });
 
 describe('usage-budget CLI --floor (catchup gate)', () => {
-  const week = (used: number) => JSON.stringify({ five_hour: { used_percentage: 40, resets_at: NOW + 4 * HOUR }, seven_day: { used_percentage: used, resets_at: NOW + 3 * 24 * HOUR } });
+  const week = (used: number) => JSON.stringify({ five_hour: { used_percentage: 40, resets_at: NOW + HOUR }, seven_day: { used_percentage: used, resets_at: NOW + 3 * 24 * HOUR } });
   const base = { usage_budget: { enabled: false } };
 
   test('below the floor is GO and echoes floor_pct, whatever usage_budget.enabled says', () => {
@@ -272,10 +272,30 @@ describe('usage-budget CLI --floor (catchup gate)', () => {
     });
   });
 
-  test('at or over the floor is STOP-CAMPAIGN with no wake', () => {
+  test('at or over the floor waits for the line instead of stopping, with a wake in the future', () => {
     withTempDir('usage-budget-floor', (dir) => {
       const r = run(dir, ['--floor', '61.25', '--usage', week(62)]);
-      expect(r.out).toMatchObject({ verdict: 'STOP-CAMPAIGN', wake_at: null });
+      expect(r.out).toMatchObject({ verdict: 'PACE-WAIT', workers: 0 });
+      expect(r.out.wake_at).toBeGreaterThan(NOW);
+    });
+  });
+
+  test('a plan with no five_hour window passes on the weekly line alone, with no burn flag', () => {
+    withTempDir('usage-budget-floor', (dir) => {
+      const weeklyOnly = JSON.stringify({ seven_day: { used_percentage: 40, resets_at: NOW + 3 * 24 * HOUR } });
+      const r = run(dir, ['--floor', '51.43', '--usage', weeklyOnly]);
+      expect(r.out).toMatchObject({ verdict: 'GO', five_hour_pct: null, weekly_pct: 40 });
+      expect(r.out.workers).toBeGreaterThanOrEqual(1);
+      const ahead = run(dir, ['--floor', '51.43', '--usage', JSON.stringify({ seven_day: { used_percentage: 60, resets_at: NOW + 3 * 24 * HOUR } })]);
+      expect(ahead.out.verdict).toBe('PACE-WAIT');
+    });
+  });
+
+  test('--weekly-target moves the wake of this call only', () => {
+    withTempDir('usage-budget-floor', (dir) => {
+      const wake = (extra: string[]) => run(dir, ['--floor', '61.25', '--usage', week(62), ...extra]).out.wake_at;
+      expect(wake(['--weekly-target', '100'])).toBeLessThan(wake([]));
+      expect(run(dir, ['--floor', '61.25', '--usage', week(62), '--five-hour-target', '0']).code).toBe(2);
     });
   });
 
@@ -298,8 +318,8 @@ describe('usage-budget CLI --floor (catchup gate)', () => {
 
   test('the catchup.five_hour block is honoured', () => {
     withTempDir('usage-budget-floor', (dir) => {
-      const usage = JSON.stringify({ five_hour: { used_percentage: 65, resets_at: NOW + 4 * HOUR }, seven_day: { used_percentage: 50, resets_at: NOW + 3 * 24 * HOUR } });
-      const r = run(dir, ['--floor', '87.5', '--usage', usage], { catchup: { five_hour: { no_spawn_at: 60, stop_workers_at: 70 } } });
+      const usage = JSON.stringify({ five_hour: { used_percentage: 65, resets_at: NOW + HOUR }, seven_day: { used_percentage: 50, resets_at: NOW + 3 * 24 * HOUR } });
+      const r = run(dir, ['--floor', '87.5', '--usage', usage], { catchup: { five_hour_target_pct: 100, five_hour: { no_spawn_at: 60, stop_workers_at: 70 } } });
       expect(r.out.verdict).toBe('NO-SPAWN');
     });
   });
@@ -314,11 +334,11 @@ describe('usage-budget CLI --floor (catchup gate)', () => {
     });
   });
 
-  test('a 0 floor (nothing owed yet) is STOP-CAMPAIGN, not a usage error', () => {
+  test('a 0 floor (nothing owed yet) waits, not a usage error', () => {
     withTempDir('usage-budget-floor', (dir) => {
       const r = run(dir, ['--floor', '0', '--usage', week(3)]);
       expect(r.code).toBe(0);
-      expect(r.out).toMatchObject({ verdict: 'STOP-CAMPAIGN', floor_pct: 0 });
+      expect(r.out).toMatchObject({ verdict: 'PACE-WAIT', floor_pct: 0 });
     });
   });
 
@@ -326,7 +346,7 @@ describe('usage-budget CLI --floor (catchup gate)', () => {
     withTempDir('usage-budget-floor', (dir) => {
       const file = path.join(dir, 'usage.json');
       fs.writeFileSync(file, JSON.stringify({ plan: 'max', read_at: NOW - 5, windows: [
-        { name: 'five_hour', used_pct: 40, resets_at: NOW + 4 * HOUR },
+        { name: 'five_hour', used_pct: 40, resets_at: NOW + HOUR },
         { name: 'seven_day', used_pct: 70, resets_at: NOW + 3 * 24 * HOUR },
       ] }));
       const none = ['--cache', path.join(dir, 'missing.json'), '--host', 'claude'];

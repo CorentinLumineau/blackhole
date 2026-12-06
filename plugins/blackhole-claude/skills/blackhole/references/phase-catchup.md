@@ -1,7 +1,8 @@
 # Phase — Catchup
 
-Binding playbook for the `catchup` mode (`SKILL.md` § Modes): burn the weekly quota down to the pace
-floor by running the normal campaign, gated by `usage-budget.ts --floor`. The decision and the
+Binding playbook for the `catchup` mode (`SKILL.md` § Modes): spend the unused share of the weekly quota
+up to two linear lines, leaving the owner a reserve, by running the normal campaign gated by
+`usage-budget.ts --floor`. The decision and the
 floor math are `documentation/decisions/ADR-054-catchup-mode-quota-pacing.md` (C1-C3); this file
 owns the steps. It composes with the five phase playbooks and replaces none of them. A catchup is
 a `run`: it takes the same launch gate (`launch-gate.md`, catchup form) and drains with `stop`
@@ -29,32 +30,37 @@ Set `catchup.lane` per account before a second account runs on the same repo (th
    (`AGY_BIN` overrides the binary path); in ACP / T3 Code sessions where `agy` is absent from `PATH`,
    `agy-usage.ts` fails closed with an explicit not-found reason — supply `--usage <file>` / `--usage-file <file>`
    from an external probe or run from a host where `agy` is installed.
-3. **Compute the floor.** `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/pace-floor.ts [--usage <file>]` prints `status`, `floor_pct`,
-   `elapsed_h`, `target_pct` and `shortfall_pct`. `unreadable` or `no-weekly` means log the reason and
-   exit. A `floor_pct` of 0 (the instant the week starts) is a valid floor: pass it to the gate, which
-   returns `STOP-CAMPAIGN`. When `usage_budget.weekly.target_at_reset` is `null` (the default,
-   burn-ASAP), the floor is a constant 100%, not the linear 80% ramp, so early-week usage does not
-   `STOP-CAMPAIGN`. When `target_at_reset` is a number, the floor stays linear to that target over 168 h.
-4. **Gate.** `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/usage-budget.ts --parallel-max <n> --floor <pct> [--usage-file <file>]`
-   (the sibling pace gate, `pace-gate.ts`, runs beside it in every spawn round with `--burn-asap` appended: with `usage_budget.weekly.target_at_reset: null` it skips the per-day and per-session compartments so the floor decides, and the `stop_pct` window stop still applies).
+3. **Compute the lines.** `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/pace-floor.ts [--usage <file>] [--weekly-target <pct>] [--five-hour-target <pct>]` prints
+   `status`, `floor_pct` (the weekly line now), `elapsed_h`, `target_pct`, `shortfall_pct` and, only when the reading has
+   a `five_hour` window, `five_hour_line_pct` and `five_hour_gap_pct`. `unreadable` or `no-weekly` means log the
+   reason and exit. The weekly line is `elapsed_h / 168 x catchup.weekly_target_pct` (default 90) and the 5-hour line
+   `minutes since the window start / 300 x catchup.five_hour_target_pct` (default 80); `usage_budget.weekly.target_at_reset`
+   plays no part, and nothing from a previous invocation is reused. The flags override a target for this invocation
+   only; the line keeps rising with the clock. A `floor_pct` of 0 (the instant the week starts) is valid: the gate waits.
+4. **Gate.** `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/usage-budget.ts --parallel-max <n> --floor <pct> [--weekly-target <pct>] [--five-hour-target <pct>] [--usage-file <file>]`
+   is the catchup's pace check. With no five_hour window in the reading the weekly line alone decides (a plan without a
+   5-hour limit needs no flag). The sibling `pace-gate.ts` runs beside it in every spawn round with `--catchup`
+   appended: it skips the per-day and per-session compartments, which the lines replace, and the `stop_pct` window stop still applies.
    `--floor` is for this invocation only, forces the gate on and never writes `config.json`:
 
    | Verdict | Do |
    |---------|----|
-   | `GO` | Continue with `workers` |
-   | `STOP-CAMPAIGN` | Usage is at or above the floor: log it and exit; no wake |
+   | `GO` | Start up to `workers` chains: the number that fit the smaller gap, at most `parallel_max`. Re-read usage and re-run the gate before every spawn round |
+   | `PACE-WAIT` | At a line: spawn nothing, let in-flight workers finish, hold keep-awake and arm a wake for `wake_at` (the earliest moment one chain fits every gap again: a line has risen, or the 5-hour window reset). On wake re-check and continue (`phase-stop.md` § Usage stop) |
+   | `STOP-CAMPAIGN` | The weekly line cannot get ahead of the usage before the weekly reset: log it and exit; no wake |
    | `SKIP` | Usage unreadable, or no weekly window or plan limits (fail-closed): log the reason and exit |
-   | `PACE-WAIT`, `NO-SPAWN`, `STOP-WORKERS` | Log the reason and exit; the next scheduled start decides again |
+   | `NO-SPAWN`, `STOP-WORKERS` | The 5h caps of the `catchup` block: log the reason; the wake follows the 5-hour window |
 
-   No ready work is its own skip reason: log it and exit.
+   No ready work is its own skip reason: log it and exit. The run ends only on `stop`, the weekly reset or an empty ready set.
 5. **Launch gate.** Run `launch-gate.md` in its catchup form: the 14 rows with the catchup Pacing row, the
    preset pre-filled, every value adjustable for this invocation through the summary flags. An
    `--unattended` invocation passes `--unattended` to the summary, which makes it print-only.
 6. **Run the normal campaign** with the floor pinned in the orchestrator's spawn text, so every
-   spawn round runs `usage-budget.ts --floor <pct> [--usage-file <file>]` in place of the plain call in
-   `orchestrator-runtime.md` § Spawn step 1. The floor is recomputed at every start and wake (it
-   grows with the clock); an owner-adjusted floor stays pinned for the invocation. A `SKIP` in a
-   later round is a `STOP-CAMPAIGN`: drain, no wake (`phase-stop.md` § Usage stop).
+   spawn round runs `usage-budget.ts --floor <pct> [--weekly-target <pct>] [--five-hour-target <pct>] [--usage-file <file>]`
+   in place of the plain call in `orchestrator-runtime.md` § Spawn step 1. The weekly line is recomputed
+   at every start, wake and spawn round (it grows with the clock); a `--floor` or target the owner set stays
+   pinned for this invocation and its wakes, and is gone at the next one. A `SKIP` in a later round is a
+   `STOP-CAMPAIGN`: drain, no wake (`phase-stop.md` § Usage stop).
 
 ## Stop
 

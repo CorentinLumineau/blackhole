@@ -4,7 +4,7 @@ summary: "A catchup mode burns the weekly plan quota up to a linear weekly pace 
 status: accepted
 review_trigger: "on a change to plan usage windows, the usage provider chain, or the lane claim convention"
 created: 2026-11-17
-last_updated: 2026-11-18
+last_updated: 2026-12-06
 related:
   - documentation/brainstorms/weekly-quota-pacing.md
   - documentation/decisions/ADR-027-forge-adapter-interface.md
@@ -180,3 +180,20 @@ one account is unsafe until then.
   via `ForgeAdapter.setPhase`/`clearPhase` and an in-place wave state comment marker
   (`<!-- blackhole:state ... -->`). `phase:*` labels are orthogonal to `in-progress:<lane>` claim
   labels and are ignored by `claimIssue`, `laneOfLabel`, and `classifyBlocked`.
+- 2026-12-06 (issue #1998, owner ruling of that date): catchup paces to two linear lines and keeps
+  the owner a reserve, replacing burn-ASAP. The weekly line is `weekly_target_pct x elapsed_h / 168`
+  with the default raised from 80 to 90, and it no longer follows `usage_budget.weekly.target_at_reset`
+  (`null` used to make the floor a constant 100%, which spent the whole remaining quota; the
+  `target_at_reset` copy on the preset and `BURN_TO_RESET_FLOOR_PCT` are gone). When the usage reading
+  carries a `five_hour` window it is paced the same way, `minutes_since_window_start / 300 x
+  catchup.five_hour_target_pct` (new key, default 80, window start `resets_at - 5 h`); with no such window
+  only the weekly line applies, so a plan without a 5-hour limit passes on the weekly line alone.
+  A chain starts only when the line stands at least one point above the usage on every window the
+  reading carries, and the worker count is the smaller gap's worth of worker-hours (`usage_budget.rates`),
+  at least 1, capped at `parallel_max`. At a line the gate no longer ends the run: `usage-budget.ts --floor`
+  returns `PACE-WAIT` with `wake_at`, the moment every blocking line has risen one point above the usage
+  (a 5-hour window never waits past its own reset), and `STOP-CAMPAIGN` only when the weekly line cannot get
+  there before the weekly reset. `--weekly-target` and `--five-hour-target` override the targets for one
+  invocation and are never stored; the launch gate writes the same flags. `pace-gate.ts --burn-asap` is
+  replaced by `--catchup`, which skips the per-day and per-session compartments unconditionally, since the
+  lines replace them. `run` mode and `usage_budget.weekly.target_at_reset` for non-catchup runs are unchanged.

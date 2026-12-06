@@ -241,6 +241,8 @@ export type StatusArgs = {
 export type CatchupArgs = {
   usageFile: string | null;
   floorPct: number | null;
+  weeklyTarget: number | null;
+  fiveHourTarget: number | null;
   noSpawnAt: number | null;
   stopWorkersAt: number | null;
   lane: string | null;

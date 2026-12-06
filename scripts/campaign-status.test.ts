@@ -955,6 +955,8 @@ describe('status --summary (the launch summary)', () => {
   test('--mode catchup parses the catchup flags; inline --usage and stray catchup flags are rejected', () => {
     const parsed = parseStatusArgs(['--summary', '--mode', 'catchup', '--floor', '80', '--lane', 'b', '--no-spawn-at', '70']);
     expect(parsed.catchup).toMatchObject({ floorPct: 80, lane: 'b', noSpawnAt: 70, stopWorkersAt: null, usageFile: null });
+    expect(parseStatusArgs(['--summary', '--mode', 'catchup', '--weekly-target', '100', '--five-hour-target', '95']).catchup).toMatchObject({ weeklyTarget: 100, fiveHourTarget: 95, floorPct: null });
+    expect(parseStatusArgs(['--summary', '--mode', 'catchup']).catchup).toMatchObject({ weeklyTarget: null, fiveHourTarget: null });
     expect(parseStatusArgs(['--summary']).catchup).toBeNull();
     expect(() => parseStatusArgs(['--summary', '--mode', 'catchup', '--usage', '{}'])).toThrow(/--usage-file/);
     expect(() => parseStatusArgs(['--summary', '--floor', '80'])).toThrow(/--mode catchup/);
@@ -972,10 +974,16 @@ describe('status --summary (the launch summary)', () => {
       'scope', 'order', 'roadmap', 'merge', 'pacing', 'budget', 'status_page', 'kaizen_staging',
       'autonomy', 'resource_policy', 'wave_scheduling', 'peers', 'decisions', 'other_config',
     ]);
-    expect(parsed.pacing).toMatchObject({ status: 'ok', floor_pct: 100, elapsed_h: 96, target_pct: 100, shortfall_pct: 70 });
+    expect(parsed.pacing).toMatchObject({ status: 'ok', floor_pct: 51.43, elapsed_h: 96, target_pct: 90, shortfall_pct: 21.43 });
     expect(JSON.parse(summary('--campaign-dir', FULL, '--now', NOW_FRI, '--json').stdout.toString()).rows).toHaveLength(14);
     const adjusted = JSON.parse(summary('--campaign-dir', FULL, '--mode', 'catchup', '--usage-file', file, '--floor', '80', '--now', NOW_FRI, '--json').stdout.toString());
     expect(adjusted.pacing).toMatchObject({ floor_pct: 80, shortfall_pct: 50 });
+    const target = JSON.parse(summary('--campaign-dir', FULL, '--mode', 'catchup', '--usage-file', file, '--weekly-target', '100', '--now', NOW_FRI, '--json').stdout.toString());
+    expect(target.pacing).toMatchObject({ floor_pct: 57.14, target_pct: 100 });
+    expect(target.rows.find((r: { key: string }) => r.key === 'pacing').value).toContain('override: --weekly-target');
+    const again = JSON.parse(summary('--campaign-dir', FULL, '--mode', 'catchup', '--usage-file', file, '--now', NOW_FRI, '--json').stdout.toString());
+    expect(again.pacing).toMatchObject({ floor_pct: 51.43, target_pct: 90 });
+    expect(again.rows.find((r: { key: string }) => r.key === 'pacing').value).toContain('override: none');
   });
 
   test('catchup exits 2 on inline --usage, a stray --floor, a bad override and a missing usage file', () => {

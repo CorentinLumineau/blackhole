@@ -1,7 +1,7 @@
 import { readScope } from '../../forge-scope.ts';
 import { adjustPacing, type CatchupConfig, type Pacing } from '../catchup.ts';
 import { joinTarget, type DetectedPeer, type DetectResult } from '../peer-campaigns.ts';
-import { WEEK_HOURS } from '../pace-floor.ts';
+import { FIVE_HOUR_MINUTES, WEEK_HOURS } from '../pace-floor.ts';
 import { DEFAULT_USAGE_BUDGET, type UsageBudgetConfig } from '../usage-budget.ts';
 import { parallelMaxOf, resolveBudgetSettings, when } from './budget.ts';
 import { formatScopeLabel } from './dashboard.ts';
@@ -44,7 +44,7 @@ export type LaunchSummaryInput = {
 /** The catchup launch inputs (ADR-054 C2): the effective preset after the invocation's overrides, the
  * effective floor (null when usage is unreadable), the pace reading and the floor budget the Budget
  * row judges by; or the invalid-block message, shown on the Pacing row instead of a throw. */
-export type CatchupInput = { invalid: string } | { preset: CatchupConfig; floorPct: number | null; pacing: Pacing; budget: UsageBudgetConfig };
+export type CatchupInput = { invalid: string } | { preset: CatchupConfig; floorPct: number | null; pacing: Pacing; budget: UsageBudgetConfig; overridden?: string[] };
 
 const ACCEPT: GateOption = { label: 'Accept', description: 'Keep this section as shown.' };
 
@@ -54,7 +54,7 @@ const ADJUST: Partial<Record<LaunchRowKey, string>> = {
   budget: 'Open step 4: parallel_max, then the usage caps (enabled, 5-hour stop line, weekly target).',
   status_page: 'Turn the status page on or off in config.json.',
   kaizen_staging: 'Open step 5: the kaizen block.',
-  pacing: 'Change the floor, the 5h caps or the lane for this invocation only; config.json is untouched.',
+  pacing: 'Change the weekly or 5h target, the 5h caps or the lane for this invocation only; config.json is untouched.',
 };
 
 const MERGE_MODES: GateOption[] = [
@@ -199,7 +199,8 @@ export function budgetRow(b: BudgetPanel, config: Record<string, unknown>, floor
 
 const PACING_BASE = { key: 'pacing' as const, label: 'Pacing', header: 'Pacing', adjustable: true };
 
-/** The Pacing row of a catchup (ADR-054 C2): the reading, the floor, the shortfall, the 5h caps and the lane. */
+/** The Pacing row of a catchup (ADR-054 C2 and its amendment): the reading against the weekly line and, when the
+ * reading has a five_hour window, the five-hour line, with the owner's reserve and this invocation's overrides. */
 export function pacingRow(input: CatchupInput): LaunchRow {
   if ('invalid' in input) {
     return { ...PACING_BASE, value: `catchup config invalid: ${input.invalid}`, consequence: 'catchup config is invalid, so the catchup cannot start.' };
@@ -216,18 +217,27 @@ export function pacingRow(input: CatchupInput): LaunchRow {
     };
   }
   const shortfall = pacing.shortfall_pct;
-  const floorText = floorPct === input.pacing.floor_pct ? `floor ${pct(floorPct)} (${Number((input.pacing.elapsed_h ?? 0).toFixed(1))} h / ${WEEK_HOURS} h x ${pct(input.pacing.target_pct ?? preset.weekly_target_pct)})` : `floor ${pct(floorPct)} (adjusted)`;
+  const weeklyTarget = input.pacing.target_pct ?? preset.weekly_target_pct;
+  const lineText = floorPct === input.pacing.floor_pct ? `line ${pct(floorPct)} (${Number((input.pacing.elapsed_h ?? 0).toFixed(1))} h / ${WEEK_HOURS} h × ${pct(weeklyTarget)})` : `line ${pct(floorPct)} (adjusted)`;
+  const hasFive = pacing.five_hour_pct !== null && pacing.five_hour_line_pct !== null && pacing.five_hour_gap_pct !== null;
+  const fiveText = hasFive
+    ? `5h ${pct(pacing.five_hour_pct as number)} · line ${pct(pacing.five_hour_line_pct as number)} (${Number((pacing.five_hour_elapsed_min ?? 0).toFixed(1))} / ${FIVE_HOUR_MINUTES} min × ${pct(pacing.five_hour_target_pct ?? preset.five_hour_target_pct)}) · gap ${Number((pacing.five_hour_gap_pct as number).toFixed(2))} pts`
+    : '5h: none on this plan';
+  const reserve = `reserve ${pct(100 - weeklyTarget)} weekly${hasFive ? `, ${pct(100 - (pacing.five_hour_target_pct ?? preset.five_hour_target_pct))} 5h` : ''}`;
   const value = [
     `plan ${pacing.plan}`,
     `weekly ${pct(pacing.used_pct)}${pacing.resets_at ? ` (resets ${when(new Date(pacing.resets_at * 1000).toISOString())})` : ''}`,
-    floorText,
-    `shortfall ${pct(shortfall)}`,
+    lineText,
+    `gap ${Number(shortfall.toFixed(2))} pts`,
+    fiveText,
+    reserve,
     tail,
+    `override: ${input.overridden?.length ? input.overridden.join(', ') : 'none'}`,
   ].join(' · ');
-  const consequence =
-    shortfall > 0
-      ? `Spends about ${Number(shortfall.toFixed(2))} points of weekly quota on backlog work and stops at ${pct(floorPct)}; 5h spawns stop at ${preset.five_hour.no_spawn_at}%, workers at ${preset.five_hour.stop_workers_at}%.`
-      : 'Usage is at or above the floor: the catchup exits without spawning.';
+  const fits = shortfall > 0 && (!hasFive || (pacing.five_hour_gap_pct as number) > 0);
+  const consequence = fits
+    ? `Spends up to ${Number(shortfall.toFixed(2))} weekly points on backlog work, then waits at the line; 5h spawns stop at ${preset.five_hour.no_spawn_at}%.`
+    : 'Usage is at or above a line: the catchup spawns nothing now and waits for the line to rise.';
   return { ...PACING_BASE, value, consequence };
 }
 
