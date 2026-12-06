@@ -47,6 +47,12 @@ describe('usage-budget CLI', () => {
     });
   }
 
+  test('run mode keeps a NO-SPAWN with no wake (only catchup maps it to a wait)', () => {
+    withTempDir('usage-budget-cli', (dir) => {
+      expect(run(dir, ['--usage', usageJson(85, 10)]).out).toMatchObject({ verdict: 'NO-SPAWN', wake_at: null });
+    });
+  });
+
   test('--ci-capacity lowers workers when queued jobs exceed idle runners and reports why', () => {
     withTempDir('usage-budget-cli', (dir) => {
       const r = run(dir, ['--usage', usageJson(10, 10), '--ci-capacity', '{"idle_runners":0,"queued_jobs":3}']);
@@ -333,7 +339,7 @@ describe('usage-budget CLI --floor (catchup gate)', () => {
     withTempDir('usage-budget-floor', (dir) => {
       const usage = JSON.stringify({ five_hour: { used_percentage: 65, resets_at: NOW + HOUR }, seven_day: { used_percentage: 50, resets_at: NOW + 3 * 24 * HOUR } });
       const r = run(dir, ['--floor', '87.5', '--usage', usage], { catchup: { five_hour_target_pct: 100, five_hour: { no_spawn_at: 60, stop_workers_at: 70 } } });
-      expect(r.out.verdict).toBe('NO-SPAWN');
+      expect(r.out).toMatchObject({ verdict: 'PACE-WAIT', wake_at: NOW + HOUR });
     });
   });
 

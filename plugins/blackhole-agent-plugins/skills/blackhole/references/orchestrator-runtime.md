@@ -78,7 +78,7 @@ call without a receipt, whoever built it. `check-batch` is the drain-first sub-c
    | `GO` | Cap the target at `workers` |
    | `unavailable` or a non-zero exit | No cut (`workers` is `parallel_max`); log the reason |
    | `NO-NEW-STARTS` | Start no new issue (none leaves `ready`); workers that continue an issue already past handle still spawn at the other gates' target |
-   | `NO-SPAWN` | Spawn nothing this round; in-flight workers finish; the next turn re-runs the gates (no wake, the verdict carries no `wake_at`) |
+   | `NO-SPAWN` | Spawn nothing this round; in-flight workers finish; the next turn re-runs the gates (run mode: no wake, the verdict carries no `wake_at`; under catchup the gate returns it as `PACE-WAIT` with `wake_at` at the five-hour reset) |
    | `STOP-WORKERS`, `PACE-WAIT` | **Drain and wake**: spawn nothing, let in-flight workers finish, then run `phase-stop.md` § Usage stop with the verdict's `wake_at` |
    | `STOP-CAMPAIGN` | Drain and stop: `phase-stop.md` § Usage stop with `wake_at: null`, and tell the owner the weekly line was crossed |
 

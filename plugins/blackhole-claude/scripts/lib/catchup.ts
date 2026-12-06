@@ -171,6 +171,11 @@ export const workersAtFloor = (
   }
 
   const verdict = workersAllowed(limits, now, floorBudget(budget, preset, floor), parallelMax, measured);
+  // A 5h NO-SPAWN is a percentage cap that only falls when the window rolls: wait for that reset, as STOP-WORKERS does.
+  if (verdict.verdict === 'NO-SPAWN' && five) {
+    const [cap = '', ...rest] = verdict.reasons;
+    return { ...verdict, verdict: 'PACE-WAIT', wake_at: five.resets_at, reasons: [`${cap}: waiting for the five-hour reset`, ...rest] };
+  }
   if (verdict.verdict !== 'GO') return verdict;
   const weekWorkers = Math.floor(weekGap / budget.rates.worker_weekly_pct_per_hour);
   const fiveWorkers = fiveGap === null ? Infinity : Math.floor(fiveGap / budget.rates.worker_pct_per_hour);

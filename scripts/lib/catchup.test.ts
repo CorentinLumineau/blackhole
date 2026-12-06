@@ -165,8 +165,16 @@ describe('workersAtFloor', () => {
   test('the 5h caps still come from the preset', () => {
     const late = { seven_day: { used_percentage: 10, resets_at: RESET }, five_hour: { used_percentage: 76, resets_at: NOW + 1800 } }; // line 72 at 270 min: ahead
     const wide = { ...preset, five_hour_target_pct: 100 }; // line 90
-    expect(workersAtFloor(late, NOW, budget, 4, WEEK_LINE, wide).verdict).toBe('NO-SPAWN');
+    expect(workersAtFloor(late, NOW, budget, 4, WEEK_LINE, wide).verdict).toBe('PACE-WAIT');
     expect(workersAtFloor({ ...late, five_hour: { used_percentage: 81, resets_at: NOW + 1800 } }, NOW, budget, 4, WEEK_LINE, wide).verdict).toBe('STOP-WORKERS');
+  });
+  test('a 5h NO-SPAWN under catchup waits for the five-hour reset instead of idling with no wake', () => {
+    const late = { seven_day: { used_percentage: 10, resets_at: RESET }, five_hour: { used_percentage: 76, resets_at: NOW + 1800 } };
+    const wide = { ...preset, five_hour_target_pct: 100 };
+    const v = workersAtFloor(late, NOW, budget, 4, WEEK_LINE, wide);
+    expect(v).toMatchObject({ verdict: 'PACE-WAIT', workers: 0, wake_at: NOW + 1800 });
+    expect(v.reasons[0]).toContain('five_hour');
+    expect(v.reasons[0]).toContain('waiting for the five-hour reset');
   });
   test('a disabled base budget still gates', () => {
     const off = resolveUsageBudget({ usage_budget: { enabled: false } });
