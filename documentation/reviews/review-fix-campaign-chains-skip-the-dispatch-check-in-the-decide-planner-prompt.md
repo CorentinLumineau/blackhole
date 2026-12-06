@@ -8,7 +8,7 @@ last_updated: 2026-12-06
 issue: 2016
 ---
 
-# Review: `blackhole/issue-2016` (fa91df1)
+# Review: `blackhole/issue-2016` (220b53c)
 
 **Verdict: LGTM** — 0 BLOCK, 0 WARN at merge-readiness.
 
