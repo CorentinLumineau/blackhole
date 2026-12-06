@@ -209,7 +209,7 @@ before each grant; a peer runs the smaller of its own verdict's count and its gr
 | `GO` | Up to the free slots | Its grant plus `peer_floor`, capped by its own `workers` |
 | `unavailable` (or a non-zero exit) | No cut: the pool is `workers` = `parallel_max`, granted as under `GO`; the reason is logged | No cut from its own gate; still bounded by its grant plus `peer_floor` |
 | `NO-NEW-STARTS` | Slots only for workers that continue an issue already past handle; none for a new start | The same: no issue leaves `ready`; in-flight workers continue |
-| `NO-SPAWN` | `0`; slots already granted stay held until returned or expired (under catchup a 5h `NO-SPAWN` arrives as `PACE-WAIT` with a `wake_at`; held-slot semantics are otherwise unchanged) | No new spawn; in-flight workers finish |
+| `NO-SPAWN` | `0`; slots already granted stay held until returned or expired | No new spawn; in-flight workers finish |
 | `STOP-WORKERS`, `PACE-WAIT`, `STOP-CAMPAIGN` | `0` | No new spawn; drain per `phase-stop.md` § Usage stop |
 
 ### Grant lease
