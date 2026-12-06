@@ -100,6 +100,7 @@ function makeDeps(opts: {
       pushed.push(tag);
     },
     configureGitIdentity: () => undefined,
+    now: () => new Date('2026-12-03T18:00:00Z'),
   };
 
   return { deps, gitCalls, validated, tagged, taggedRevs, pushed, builtVersions, writtenNotes, logs, errors };
