@@ -37,8 +37,9 @@ Set `catchup.lane` per account before a second account runs on the same repo (th
    `minutes since the window start / 300 x catchup.five_hour_target_pct` (default 80); `usage_budget.weekly.target_at_reset`
    plays no part, and nothing from a previous invocation is reused. The flags override a target for this invocation
    only; the line keeps rising with the clock. A `floor_pct` of 0 (the instant the week starts) is valid: the gate waits.
-4. **Gate.** `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/usage-budget.ts --parallel-max <n> --floor <pct> [--weekly-target <pct>] [--five-hour-target <pct>] [--usage-file <file>]`
-   is the catchup's pace check. With no five_hour window in the reading the weekly line alone decides (a plan without a
+4. **Gate.** `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/usage-budget.ts --parallel-max <n> --floor <pct> [--pinned-floor] [--weekly-target <pct>] [--five-hour-target <pct>] [--usage-file <file>]`
+   is the catchup's pace check. `--pinned-floor` marks a `--floor` the owner set (it never rises, so reaching it is
+   `STOP-CAMPAIGN`); a computed line is passed without it, so reaching it is `PACE-WAIT`. With no five_hour window in the reading the weekly line alone decides (a plan without a
    5-hour limit needs no flag). The sibling `pace-gate.ts` runs beside it in every spawn round with `--catchup`
    appended: it skips the per-day and per-session compartments, which the lines replace, and the `stop_pct` window stop still applies.
    `--floor` is for this invocation only, forces the gate on and never writes `config.json`:
@@ -47,7 +48,7 @@ Set `catchup.lane` per account before a second account runs on the same repo (th
    |---------|----|
    | `GO` | Start up to `workers` chains: the number that fit the smaller gap, at most `parallel_max`. Re-read usage and re-run the gate before every spawn round |
    | `PACE-WAIT` | At a line: spawn nothing, let in-flight workers finish, hold keep-awake and arm a wake for `wake_at` (the earliest moment one chain fits every gap again: a line has risen, or the 5-hour window reset; a `NO-SPAWN` 5h cap arrives here with `wake_at` at that reset). On wake re-check and continue (`phase-stop.md` § Usage stop) |
-   | `STOP-CAMPAIGN` | The weekly line cannot get ahead of the usage before the weekly reset: log it and exit; no wake |
+   | `STOP-CAMPAIGN` | The weekly line cannot get ahead of the usage before the weekly reset, or usage reached an owner-pinned `--floor`: log it and exit; no wake |
    | `SKIP` | Usage unreadable, or no weekly window or plan limits (fail-closed): log the reason and exit |
    | `STOP-WORKERS` | The 5h stop cap of the `catchup` block: log the reason; the wake follows the 5-hour window (a `NO-SPAWN` cap never reaches this step: the gate returns it as `PACE-WAIT`) |
 
@@ -56,10 +57,10 @@ Set `catchup.lane` per account before a second account runs on the same repo (th
    preset pre-filled, every value adjustable for this invocation through the summary flags. An
    `--unattended` invocation passes `--unattended` to the summary, which makes it print-only.
 6. **Run the normal campaign** with the floor pinned in the orchestrator's spawn text, so every
-   spawn round runs `usage-budget.ts --floor <pct> [--weekly-target <pct>] [--five-hour-target <pct>] [--usage-file <file>]`
-   in place of the plain call in `orchestrator-runtime.md` § Spawn step 1. The weekly line is recomputed
-   at every start, wake and spawn round (it grows with the clock); a `--floor` or target the owner set stays
-   pinned for this invocation and its wakes, and is gone at the next one. A `SKIP` in a later round is a
+   spawn round runs `usage-budget.ts --floor <pct> [--pinned-floor] [--weekly-target <pct>] [--five-hour-target <pct>] [--usage-file <file>]`
+   in place of the plain call in `orchestrator-runtime.md` § Spawn step 1. Recompute the floor every round
+   with `pace-floor.ts` (it grows with the clock) and pass it without `--pinned-floor`; add `--pinned-floor`
+   only for a `--floor` the owner set, which stays pinned for this invocation and its wakes, and is gone at the next one. A `SKIP` in a later round is a
    `STOP-CAMPAIGN`: drain, no wake (`phase-stop.md` § Usage stop).
 
 ## Stop

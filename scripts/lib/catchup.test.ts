@@ -137,7 +137,7 @@ describe('workersAtFloor: the issue examples', () => {
 
 describe('workersAtFloor with a pinned --floor', () => {
   // 148 h elapsed: the 90% line stands at 79.29, above the pinned 70.
-  const pinned = (used: number) => workersAtFloor({ seven_day: { used_percentage: used, resets_at: NOW + 20 * HOUR } }, NOW, budget, 4, 70, preset);
+  const pinned = (used: number) => workersAtFloor({ seven_day: { used_percentage: used, resets_at: NOW + 20 * HOUR } }, NOW, budget, 4, 70, preset, {}, null, true);
   test('usage within a point of a constant floor is STOP-CAMPAIGN, never a wake at now', () => {
     const v = pinned(69.5);
     expect(v).toMatchObject({ verdict: 'STOP-CAMPAIGN', wake_at: null, workers: 0 });
@@ -150,6 +150,14 @@ describe('workersAtFloor with a pinned --floor', () => {
     const v = workersAtFloor({ seven_day: { used_percentage: 79, resets_at: NOW + 20 * HOUR } }, NOW, budget, 4, 79.29, preset);
     expect(v.verdict).toBe('PACE-WAIT');
     expect(v.wake_at).toBeGreaterThan(NOW);
+  });
+  test('a floor computed 6 minutes earlier, passed without the marker, waits for the rising line', () => {
+    const stale = 78.8; // the line stood here 6 minutes ago; it is 79.29 now
+    const reading = { seven_day: { used_percentage: 78.5, resets_at: NOW + 20 * HOUR } };
+    const v = workersAtFloor(reading, NOW, budget, 4, stale, preset);
+    expect(v.verdict).toBe('PACE-WAIT');
+    expect(v.wake_at).toBeGreaterThan(NOW);
+    expect(workersAtFloor(reading, NOW, budget, 4, stale, preset, {}, null, true).verdict).toBe('STOP-CAMPAIGN');
   });
 });
 

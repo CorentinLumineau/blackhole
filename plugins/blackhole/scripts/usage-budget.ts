@@ -30,6 +30,8 @@ import { capWorkersBySlots, readSlotPressure } from './lib/worker-slots.ts';
 // The weekly floor is the weekly line now (`pace-floor.ts`); the five-hour line is derived from the reading's
 // own window and only when it has one. A run at a line is `PACE-WAIT` with `wake_at`, not a stop.
 // `--weekly-target` / `--five-hour-target` set the targets of the lines for this call only.
+// `--pinned-floor` marks a `--floor` the owner set: it never rises, so reaching it is `STOP-CAMPAIGN`; without it
+// the floor is the rising line and reaching it is `PACE-WAIT`. It needs `--floor`.
 // The output line then carries `floor_pct`. A 0 floor (nothing owed yet this week) is a valid
 // floor, judged like any other. `--usage-file <path>` hands the gate a reading saved from a host's
 // usage tool, read first in the usage-source chain; under `--floor` an unreadable file is `SKIP`.
@@ -41,7 +43,7 @@ import { capWorkersBySlots, readSlotPressure } from './lib/worker-slots.ts';
 // `--slot-cap <n>` [`--slots-dir <path>`] is the cross-session worker-slot pool (worker-slots.ts): it lowers `workers` to the slots
 // still free under the cap across every session on this account and host, to zero when all are held; it fails open like `--ci-capacity`.
 const USAGE =
-  `usage: usage-budget.ts --parallel-max <n> [--usage '<json>' | --usage-file <path> | --cache <path>] [--host ${HOST_CHOICES_PIPE}] [--config <path>] [--now <epoch s>] [--floor <pct>] [--weekly-target <pct>] [--five-hour-target <pct>] [--ci-capacity '<json>' | --ci-capacity-file <path>] [--slot-cap <n>] [--slots-dir <path>]`;
+  `usage: usage-budget.ts --parallel-max <n> [--usage '<json>' | --usage-file <path> | --cache <path>] [--host ${HOST_CHOICES_PIPE}] [--config <path>] [--now <epoch s>] [--floor <pct> [--pinned-floor]] [--weekly-target <pct>] [--five-hour-target <pct>] [--ci-capacity '<json>' | --ci-capacity-file <path>] [--slot-cap <n>] [--slots-dir <path>]`;
 const fail = (message: string): never => {
   console.error(`usage-budget: ${message}\n${USAGE}`);
   process.exit(2);
@@ -77,7 +79,7 @@ export const parseUsage = (raw: string): RateLimits => {
 
 const main = (): void => {
   const flags = parseFlags(process.argv.slice(2));
-  const unknown = unknownFlagKeys(flags, ['parallel-max', 'usage', 'usage-file', 'cache', 'host', 'config', 'now', 'floor', 'weekly-target', 'five-hour-target', 'ci-capacity', 'ci-capacity-file', 'slot-cap', 'slots-dir']);
+  const unknown = unknownFlagKeys(flags, ['parallel-max', 'usage', 'usage-file', 'cache', 'host', 'config', 'now', 'floor', 'pinned-floor', 'weekly-target', 'five-hour-target', 'ci-capacity', 'ci-capacity-file', 'slot-cap', 'slots-dir']);
   if (unknown.length) fail(`unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}`);
   const intFlag = (name: string): number | null => {
     const value = Number(flags[name]);
@@ -94,6 +96,7 @@ const main = (): void => {
     floor = value;
   }
 
+  if (floor === null && flags['pinned-floor'] !== undefined) fail('--pinned-floor needs --floor');
   if (floor === null && (flags['weekly-target'] !== undefined || flags['five-hour-target'] !== undefined)) fail('--weekly-target and --five-hour-target need --floor');
   if (flags['usage-file'] !== undefined && typeof flags['usage-file'] !== 'string') fail('--usage-file needs a path');
   if (flags['usage-file'] !== undefined && flags.usage !== undefined) fail('--usage and --usage-file are exclusive');
@@ -153,7 +156,7 @@ const main = (): void => {
       }
     }
     judged = limits;
-    verdict = workersAtFloor(limits, now as number, budget, parallelMax as number, floor, preset, {}, reason);
+    verdict = workersAtFloor(limits, now as number, budget, parallelMax as number, floor, preset, {}, reason, flags['pinned-floor'] === true);
     if (verdict.verdict === 'SKIP') console.error(`usage-budget: SKIP: ${verdict.reasons[0]}`);
   } else if (!budget.enabled) {
     verdict = { verdict: 'unavailable', workers: parallelMax as number, reasons: ['usage_budget disabled'], wake_at: null, hours_to_reset: null, weekly_fit: null };
