@@ -31,6 +31,11 @@ describe('detectCitations', () => {
     expect(found).toEqual([expect.objectContaining({ ref: 'evil/repo#9', foreign: true })]);
   });
 
+  test('a dot-only repo segment is flagged foreign, so it is never fetched', () => {
+    const found = detectCitations('Owner/..#5 is superseded', 'Owner/plugin', 1);
+    expect(found).toEqual([expect.objectContaining({ foreign: true })]);
+  });
+
   test('github issue and pull URLs are citations', () => {
     const found = detectCitations("won't do: https://github.com/Owner/other/pull/12", 'Owner/plugin', 1);
     expect(found.map((c) => c.ref)).toEqual(['Owner/other#12']);

@@ -55,7 +55,9 @@ const normalize = (campaignRepo: string, owner: string | null, name: string | nu
   const own = campaignRepo.split('/')[0];
   if (name === null) return { repo: campaignRepo, foreign: false };
   const o = owner ?? own;
-  return { repo: `${o}/${name}`, foreign: o.toLowerCase() !== own.toLowerCase() };
+  // A dot-only segment would turn the REST path into a traversal (`repos/o/../issues/N`): never fetch it.
+  const dotOnly = /^\.+$/.test(o) || /^\.+$/.test(name);
+  return { repo: `${o}/${name}`, foreign: dotOnly || o.toLowerCase() !== own.toLowerCase() };
 };
 
 export const detectCitations = (body: string, campaignRepo: string, selfIssue: number): Citation[] => {
@@ -113,7 +115,7 @@ const evaluateAdr = (c: Citation, ctx: PriorVerdictContext): Candidate => {
     }
     const state = ctx.lookupIssue(ctx.campaignRepo, t.issue)?.state;
     if (state === undefined) unverifiable = true;
-    else if (state !== 'OPEN') fired = true;
+    else if (state.toUpperCase() !== 'OPEN') fired = true;
   }
   const triggers = !standing ? 'n/a' : fired ? 'fired' : unverifiable || parts.length === 0 ? 'unverifiable' : 'none';
   return { ...base, resolution: 'resolved', standing, triggers, review_triggers: parts, suggest_close: standing && triggers !== 'fired' };
