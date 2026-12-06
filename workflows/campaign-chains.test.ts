@@ -282,6 +282,17 @@ describe('the workflow cannot waive a gate', () => {
     expect(result.outcomes[0]).toMatchObject({ issue: 9, outcome: 'implement', gate_exit: 0, pr_number: 7 });
   });
 
+  test.each([['/r/.blackhole'], ['/r/.blackhole/']])('the implement prompt names the repo root, plan and manifest for campaignDir %s', async (campaignDir) => {
+    const { calls } = await run({ mode: 'dispatch', ...BASE, campaignDir, issues: [{ issue: 9, route: {} }] }, { agent: answer({ exit: 0 }) });
+    const prompt = String(calls.find((c) => String(c.opts.label).startsWith('implement'))!.prompt);
+    expect(prompt).toContain('Repo root: /r.');
+    expect(prompt).toContain('Plan file: /r/.blackhole/plans/issue-9.md');
+    expect(prompt).toContain('Staged manifest: /r/.blackhole/staged/9/manifest.json');
+    expect(prompt).toContain('--staging-root /r');
+    const review = String(calls.find((c) => String(c.opts.label).startsWith('review'))!.prompt);
+    expect(review).not.toContain('Staged manifest');
+  });
+
   test('reviewer findings reach the implement outcome', async () => {
     const findings = [{ vcode: 'V-TEST-01', severity: 'BLOCK' }];
     const agent = (p: string, opts: Record<string, any>) =>
