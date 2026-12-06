@@ -57,7 +57,7 @@ Set `catchup.lane` per account before a second account runs on the same repo (th
    preset pre-filled, every value adjustable for this invocation through the summary flags. An
    `--unattended` invocation passes `--unattended` to the summary, which makes it print-only.
 6. **Run the normal campaign** with the floor pinned in the orchestrator's spawn text, so every
-   spawn round runs `usage-budget.ts --floor <pct> [--weekly-target <pct>] [--five-hour-target <pct>] [--usage-file <file>]`
+   spawn round runs `usage-budget.ts --floor <pct> [--pinned-floor] [--weekly-target <pct>] [--five-hour-target <pct>] [--usage-file <file>]`
    in place of the plain call in `orchestrator-runtime.md` § Spawn step 1. Recompute the floor every round
    with `pace-floor.ts` (it grows with the clock) and pass it without `--pinned-floor`; add `--pinned-floor`
    only for a `--floor` the owner set, which stays pinned for this invocation and its wakes, and is gone at the next one. A `SKIP` in a later round is a
