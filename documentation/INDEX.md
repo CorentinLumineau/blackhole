@@ -136,6 +136,7 @@
 | plans/plan-doc-carry-headline-scoping.md | Scope the Doc carry headline and unrouted count to issues past handle, name unrouted issues, fix a stale Scope comment and scope two label tests to the Scope section | plan | current | on file change |
 | plans/plan-doc-carry-status-line-artifacts-promised-vs-staged-vs-carried.md | Add a Doc carry row to the campaign status Run section showing artifacts promised vs staged vs carried, so a silent manifest stop shows as staged 0 against promised above 0 | plan | current | on file change |
 | plans/plan-doc-lifecycle-status-panel.md | Expose the archivable deprecated-doc count as a doc_lifecycle panel and a Docs lifecycle dashboard row in campaign-status, modelled on doc_carry | plan | archived | on issue-close #1717 |
+| plans/plan-docs-adr-054-summary-and-skill-trigger-state-the-90-weekly-line-2004-part-3.md | Make ADR-054's summary and the catchup trigger phrase in src/SKILL.md state the 90% weekly line and optional 80% five-hour line | plan | archived | on issue-close #2010 |
 | plans/plan-docs-architecture-fix-stale-committed-trees-table-and-five-agents-in-the-archite.md | Plan — fix stale committed-target-trees table and "five agents" claim in the architecture maps (issue #706, R-03) | plan | current | on release |
 | plans/plan-docs-contract-root-index-generator-carry-step-and-roadmap-sync-should-use-the-re.md | Implementation plan for issue #1803: root-index generator, carry step and roadmap sync use the resolved doc-contract archive rule | plan | archived | on issue-close #1803 |
 | plans/plan-docs-dispatch-phase-implement-checklist-names-the-record-route-step-and-fix-roun.md | Plan for naming the record-route step and fix-round respawn skip in the dispatch playbooks | plan | archived | on issue-close #1900 |
@@ -390,6 +391,7 @@
 | reviews/review-discovery-validate-bash-command-js-handletieredresult-s-allowedtiers-limit-is-un.md | Review artifact for issue #997 (LGTM) | review | current | on file change |
 | reviews/review-discovery-worktree-removal-guard-allows-force-on-a-dirty-worktree-uncommitted-wo.md | Review artifact for issue #777 (LGTM) | review | current | on file change |
 | reviews/review-discovery-worktree-removal-guard-fails-closed-on-every-detached-head-review-work.md | Review artifact for issue #761 (LGTM) | review | current | on file change |
+| reviews/review-docs-adr-054-summary-and-skill-trigger-state-the-90-weekly-line.md | Review artifact for issue #2010 (LGTM) | review | current | on file change |
 | reviews/review-docs-architecture-fix-stale-committed-trees-table-and-five-agents-in-the-archite.md | Review artifact for issue #706 (LGTM) | review | current | on file change |
 | reviews/review-docs-contract-root-index-generator-carry-step-and-roadmap-sync-should-use-the-re.md | Review artifact for issue #1803 (LGTM) | review | current | on file change |
 | reviews/review-docs-decision-log-record-steady-state-baseline-for-decision-log-silent-prs.md | Review artifact for issue #767 (LGTM) | review | current | on file change |

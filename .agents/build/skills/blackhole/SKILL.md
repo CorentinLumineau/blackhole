@@ -41,7 +41,7 @@ Direct `/blackhole run` or `/goal` in a single session: act as orchestrator (leg
 | Mode | Trigger | Who runs it |
 |------|---------|-------------|
 | `run` | `run`, `campaign`, "finish the backlog" | Coordinator spawns orchestrator; holds keep-awake while a worker is in flight or a wake is armed ([keep-awake.md](references/keep-awake.md)) |
-| `catchup` | `catchup`, "burn the weekly quota down to the pace floor" | Coordinator spawns orchestrator — gated by `usage-budget.ts --floor` ([phase-catchup.md](references/phase-catchup.md)); `--unattended` (the scheduled task) makes the launch gate print-only for that invocation ([launch-gate.md](references/launch-gate.md) § Print-only mode) |
+| `catchup` | `catchup`, "pace usage to the weekly line" | Coordinator spawns orchestrator — gated by `usage-budget.ts --floor` ([phase-catchup.md](references/phase-catchup.md)); `--unattended` (the scheduled task) makes the launch gate print-only for that invocation ([launch-gate.md](references/launch-gate.md) § Print-only mode) |
 | `status` | default, `status`, `sync` | Coordinator or orchestrator — auto-sync + dashboard, then refresh the status page ([status-page.md](references/status-page.md)) |
 | `handle #N` | `handle #N` | Orchestrator — phase 1 only |
 | `plan #N` | `plan #N` | Orchestrator — phase 2 only |
