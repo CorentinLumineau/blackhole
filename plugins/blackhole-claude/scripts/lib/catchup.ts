@@ -114,8 +114,6 @@ const skip = (reason: string): UsageVerdict => ({
 });
 
 const HOUR_S = 3600;
-// `readPacing` rounds the line to 2 decimals; a passed floor within this of the preset line is that line, not a pin.
-const PINNED_FLOOR_TOLERANCE_PCT = 0.05;
 
 /** Fail-closed line gate: `SKIP` unless the reading carries a current weekly window. `floor` is the
  * weekly line now; the five-hour line is derived here from the window's own reset, and only when the
@@ -123,7 +121,9 @@ const PINNED_FLOOR_TOLERANCE_PCT = 0.05;
  * worker count is the smaller gap's worth of worker-hours (`budget.rates`), at least 1, capped at
  * `parallelMax`. With no room the verdict is `PACE-WAIT` with the earliest `wake_at` at which every
  * blocking line has risen enough (a five-hour window never waits past its own reset), or
- * `STOP-CAMPAIGN` when the weekly line cannot get there before the weekly reset. */
+ * `STOP-CAMPAIGN` when the weekly line cannot get there before the weekly reset. `pinned` marks a
+ * `floor` the owner set: it never rises, so reaching it is `STOP-CAMPAIGN`; an unmarked floor is the
+ * rising line, however stale, and waits. */
 export const workersAtFloor = (
   limits: RateLimits | null,
   now: number,
@@ -133,6 +133,7 @@ export const workersAtFloor = (
   preset: CatchupConfig,
   measured: MeasuredWeeklyRates = {},
   unreadableReason: string | null = null,
+  pinned = false,
 ): UsageVerdict => {
   if (limits === null) return skip(`usage unreadable: catchup skips (fail-closed)${unreadableReason ? `: ${unreadableReason}` : ''}`);
   if (!limits.seven_day || limits.seven_day.resets_at <= now) {
@@ -150,9 +151,7 @@ export const workersAtFloor = (
     const reasons: string[] = [];
     let wake = now;
     if (weekFull) {
-      // A `floor` that is not the preset's own line now was pinned by the owner: it never rises, so waiting for it is futile.
-      const presetLine = computePaceFloor({ now, resetsAt: week.resets_at, usedPct: week.used_percentage, weeklyTargetPct: preset.weekly_target_pct }).floor_pct;
-      if (Math.abs(floor - presetLine) > PINNED_FLOOR_TOLERANCE_PCT) {
+      if (pinned) {
         return { ...skip(''), verdict: 'STOP-CAMPAIGN', reasons: [`seven_day ${week.used_percentage}% is within ${MIN_FIT_GAP_PCT} point of the pinned floor ${floor}%, which never rises`] };
       }
       const reaches = lineReachesAt({ windowStart: week.resets_at - WEEK_HOURS * HOUR_S, lengthSeconds: WEEK_HOURS * HOUR_S, targetPct: preset.weekly_target_pct, usedPct: week.used_percentage, gapPct: MIN_FIT_GAP_PCT });

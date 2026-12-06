@@ -313,7 +313,7 @@ describe('usage-budget CLI --floor (catchup gate)', () => {
       const wake = (floor: string, extra: string[]) => run(dir, ['--floor', floor, '--usage', week(58), ...extra]).out.wake_at;
       expect(wake('57.14', ['--weekly-target', '100'])).toBeGreaterThan(NOW);
       expect(run(dir, ['--floor', '51.43', '--usage', week(52)]).out.wake_at).toBeGreaterThan(NOW);
-      expect(run(dir, ['--floor', '57.14', '--usage', week(58)]).out).toMatchObject({ verdict: 'STOP-CAMPAIGN', wake_at: null });
+      expect(run(dir, ['--floor', '57.14', '--pinned-floor', '--usage', week(58)]).out).toMatchObject({ verdict: 'STOP-CAMPAIGN', wake_at: null });
       expect(run(dir, ['--floor', '51.43', '--usage', week(52), '--five-hour-target', '0']).code).toBe(2);
     });
   });
@@ -355,9 +355,25 @@ describe('usage-budget CLI --floor (catchup gate)', () => {
 
   test('a 0 floor pinned by the owner stops the campaign, not a usage error', () => {
     withTempDir('usage-budget-floor', (dir) => {
-      const r = run(dir, ['--floor', '0', '--usage', week(3)]);
+      const r = run(dir, ['--floor', '0', '--pinned-floor', '--usage', week(3)]);
       expect(r.code).toBe(0);
       expect(r.out).toMatchObject({ verdict: 'STOP-CAMPAIGN', floor_pct: 0, wake_at: null });
+    });
+  });
+
+  test('an unmarked 0 floor with usage at the line waits instead of stopping', () => {
+    withTempDir('usage-budget-floor', (dir) => {
+      const r = run(dir, ['--floor', '0', '--usage', week(3)]);
+      expect(r.code).toBe(0);
+      expect(r.out).toMatchObject({ verdict: 'PACE-WAIT', floor_pct: 0, workers: 0 });
+      // The 0 floor is below the line standing now, so the next round recomputes at once.
+      expect(r.out.wake_at).toBe(NOW);
+    });
+  });
+
+  test('--pinned-floor without --floor exits 2', () => {
+    withTempDir('usage-budget-floor', (dir) => {
+      expect(run(dir, ['--pinned-floor', '--usage', week(3)]).code).toBe(2);
     });
   });
 
