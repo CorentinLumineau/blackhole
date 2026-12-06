@@ -49,14 +49,16 @@ const flagged = (route, names) => names.some((name) => route[name] === true)
 
 // A worker sometimes returns the whole return object as a JSON string in `status`; it reads as a
 // failed worker although the work was done. Merge the parsed object over the result; any other
-// string is left for the strict `=== 'complete'` comparison to refuse.
+// A status that merely starts with an enum word ("complete: PR #12 opened") is cut to that word;
+// any other string is left for the strict `=== 'complete'` comparison to refuse.
 const unwrapStatus = (result) => {
   if (!result || typeof result.status !== 'string') return result
   try {
     const parsed = JSON.parse(result.status)
     if (parsed && typeof parsed === 'object' && typeof parsed.status === 'string') return { ...result, ...parsed }
   } catch {}
-  return result
+  const lead = /^(complete|blocked|partial)\b/.exec(result.status)
+  return lead ? { ...result, status: lead[1] } : result
 }
 
 // The router sometimes puts its whole return ({status, route, trigger, local_analyze}) in `route`;

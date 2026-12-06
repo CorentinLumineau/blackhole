@@ -161,6 +161,19 @@ describe('decide mode', () => {
       expect(byRole(dispatch.calls, 'implementer')[0].opts.schema.properties.status.enum).toEqual(['complete', 'blocked', 'partial']);
     });
 
+    test('a prose-prefixed implementer status reaches review', async () => {
+      const stub = (_p: string, opts: Record<string, any>) => {
+        const label = String(opts.label);
+        if (label.startsWith('gate')) return { exit: 0 };
+        if (label.startsWith('implement')) return { status: 'complete: PR #12 opened on blackhole/issue-12', pr_number: 12 };
+        if (label.startsWith('review')) return { verdict: 'LGTM' };
+        return { status: 'complete' };
+      };
+      const { result, calls } = await run({ mode: 'dispatch', ...BASE, issues: [{ issue: 1, route: {} }] }, { agent: stub });
+      expect(result.outcomes[0].outcome).toBe('implement');
+      expect(byRole(calls, 'reviewer')).toHaveLength(1);
+    });
+
     test('a stringified implementer status still reaches review', async () => {
       const stub = (_p: string, opts: Record<string, any>) => {
         const label = String(opts.label);
