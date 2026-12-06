@@ -118,6 +118,13 @@ describe('decide mode', () => {
     expect(result.outcomes[0]).toEqual({ issue: 5, outcome: 'implement', route });
   });
 
+  test('the plan prompt skips the dispatch check because the route is not recorded yet', async () => {
+    const { calls } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: { plan_mode: 'quick' } }] }, { agent: answer(null) });
+    const prompt = String(calls[0].prompt);
+    expect(prompt).toContain('route-artifacts.ts --phase dispatch');
+    expect(prompt).toContain('record-route');
+  });
+
   test.each([['blocked', { status: 'blocked' }], ['nothing', null]])('an implement-route planner returning %s is an error', async (_n, ret) => {
     const stub = (p: string, o: Record<string, any>) => (String(o.label).startsWith('plan') ? ret : answer(null)(p, o));
     const { result } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: {} }] }, { agent: stub });

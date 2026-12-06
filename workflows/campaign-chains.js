@@ -132,7 +132,7 @@ const routeIssue = async (it) => {
 const planOne = async (it, route, source) => {
   const mode = route.plan_mode ? ` Plan mode: ${route.plan_mode}.` : ''
   const plan = unwrapStatus(await agent(
-    `Write the plan for ${context(it)}${source}.${mode} Follow the planner role contract.`,
+    `Write the plan for ${context(it)}${source}.${mode} Follow the planner role contract. The route is not recorded yet (the orchestrator runs record-route after you return), so skip the route-artifacts.ts --phase dispatch check; the orchestrator runs it once the route is recorded.`,
     { agentType: role('planner'), model: 'sonnet', label: `plan #${it.issue}`, phase: 'Decide', schema: DONE_SCHEMA },
   ))
   return plan && plan.status === 'complete' ? null : failed(it, `planner returned ${plan ? plan.status : 'nothing'}`)

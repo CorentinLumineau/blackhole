@@ -90,6 +90,9 @@ receipt's `chain` for the unit is the chain to run. Between plan and implement, 
 waiting for wave stragglers, which is what per-issue granularity buys over wave-grained
 scheduling.
 
+In decide mode the planner returns before the route is recorded, so the orchestrator records it first
+(`record-route.ts`) and only then runs the dispatch check; the planner skips that check.
+
 ## Per-harness mapping appendix
 
 
