@@ -399,13 +399,21 @@ describe('pace-gate CLI --catchup and wake_at', () => {
   });
 
   test('--catchup on a weekly-only plan (no five_hour window) never stops: the weekly line alone gates', () => {
-    const { args } = setup(null);
-    fs.writeFileSync(args[args.indexOf('--cache') + 1], JSON.stringify({ rate_limits: { seven_day: { used_percentage: 40, resets_at: NOW + 3 * DAY } } }));
-    const t = new Date(NOW * 1000);
-    fs.utimesSync(args[args.indexOf('--cache') + 1], t, t);
-    const out = JSON.parse(run([...args, '--catchup']).out);
+    // 56% used against a 40% day baseline breaches the day compartment, so the plain gate stops.
+    const weeklyOnly = { rate_limits: { seven_day: { used_percentage: 56, resets_at: WEEK_START + 7 * DAY } } };
+    const prepare = () => {
+      const { args } = setup(null);
+      const cache = args[args.indexOf('--cache') + 1];
+      fs.writeFileSync(cache, JSON.stringify(weeklyOnly));
+      const t = new Date(NOW * 1000);
+      fs.utimesSync(cache, t, t);
+      return args;
+    };
+    expect(JSON.parse(run(prepare()).out).verdict).toBe('STOP-NEW');
+    const out = JSON.parse(run([...prepare(), '--catchup']).out);
     expect(out.verdict).not.toBe('STOP-NEW');
     expect(out.concurrency).toBeGreaterThanOrEqual(1);
+    expect(out.reasons.join()).toContain('compartments skipped');
   });
 
   test('--catchup still stops at the window stop_pct', () => {
