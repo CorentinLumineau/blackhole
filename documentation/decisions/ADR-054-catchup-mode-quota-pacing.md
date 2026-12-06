@@ -1,6 +1,6 @@
 ---
 type: adr
-summary: "A catchup mode burns the weekly plan quota up to a linear weekly pace floor (a configurable target, default 80%, reached at the reset) through the existing campaign run: usage-budget.ts gains a fail-closed --floor flag, usage is read through a host-agnostic provider chain, and issues are claimed with an account-stable lane label and assignee under a lease before any work starts"
+summary: "A catchup mode paces the weekly plan quota to a linear weekly line (weekly_target_pct x elapsed_h / 168, default 90%) and, when the plan has a five-hour window, an 80% five-hour line through the existing campaign run: usage-budget.ts gains a fail-closed --floor flag, usage is read through a host-agnostic provider chain, and issues are claimed with an account-stable lane label and assignee under a lease before any work starts"
 status: accepted
 review_trigger: "on a change to plan usage windows, the usage provider chain, or the lane claim convention"
 created: 2026-11-17
