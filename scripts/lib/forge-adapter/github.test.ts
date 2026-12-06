@@ -467,6 +467,22 @@ describe('GitHubForgeAdapter (REST)', () => {
       expect(calls.find((c) => c.method === 'DELETE' && c.endpoint.endsWith('/assignees'))?.body).toEqual({ assignees: ['me'] });
     });
 
+    test('release_withAppTokenForbiddenUser_stillRemovesLaneLabel_issue1997', async () => {
+      mockApi((_m, endpoint) =>
+        endpoint === 'user'
+          ? { status: 1, stderr: 'gh: Resource not accessible by integration (HTTP 403)' }
+          : { stdout: issueRow(7, { labels: [{ name: 'in-progress:acct-a' }], assignees: [{ login: 'bot[bot]' }] }) },
+      );
+      expect(await adapter.release(7, 'acct-a')).toEqual({ verdict: 'RELEASED' });
+      expect(calls.some((c) => c.method === 'DELETE' && c.endpoint.includes('/labels/'))).toBe(true);
+      expect(calls.some((c) => c.endpoint.endsWith('/assignees'))).toBe(false);
+    });
+
+    test('release_whenUserLookupFailsForAnotherReason_propagates', async () => {
+      mockApi((_m, endpoint) => (endpoint === 'user' ? { status: 1, stderr: 'gh: Bad credentials (HTTP 401)' } : { stdout: issueRow(7, { labels: [{ name: 'in-progress:acct-a' }] }) }));
+      await expect(adapter.release(7, 'acct-a')).rejects.toThrow(/Bad credentials/);
+    });
+
     test('viewerLogin reads GET user', async () => {
       mockApi(() => ({ stdout: { login: 'me' } }));
       expect(await adapter.viewerLogin()).toBe('me');
