@@ -118,6 +118,20 @@ describe('decide mode', () => {
     expect(result.outcomes[0]).toEqual({ issue: 5, outcome: 'implement', route });
   });
 
+  test('the plan prompt skips the dispatch check because the route is not recorded yet', async () => {
+    const { calls } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: { plan_mode: 'quick' } }] }, { agent: answer(null) });
+    const prompt = String(calls[0].prompt);
+    expect(prompt).toContain('skip the route-artifacts.ts --phase dispatch check');
+    expect(prompt).toContain('record-route');
+  });
+
+  test('the investigate-route plan prompt skips the dispatch check too', async () => {
+    const { calls } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: { needs_research: true } }] }, { agent: answer(null) });
+    const prompt = String(byRole(calls, 'planner')[0].prompt);
+    expect(prompt).toContain('skip the route-artifacts.ts --phase dispatch check');
+    expect(prompt).toContain('record-route');
+  });
+
   test.each([['blocked', { status: 'blocked' }], ['nothing', null]])('an implement-route planner returning %s is an error', async (_n, ret) => {
     const stub = (p: string, o: Record<string, any>) => (String(o.label).startsWith('plan') ? ret : answer(null)(p, o));
     const { result } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: {} }] }, { agent: stub });
