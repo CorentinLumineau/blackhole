@@ -4,7 +4,7 @@ summary: "Running decision log of Hard Choice / Bugfix / Refactoring decision re
 status: current
 review_trigger: "on file change"
 created: 2026-07-20
-last_updated: 2026-09-06
+last_updated: 2026-12-06
 related:
   - documentation/decisions/ADR-012-shared-artifact-substrate.md
 ---
@@ -236,3 +236,4 @@ records why the number is what it is, so the question is not re-litigated on eve
 | 961 | root-cause | scripts/lib/worker-json/shared-validators.ts | Tightened validateDecisionRecord's pr/issue guard from at-least-one to hasPr === hasIssue | Error message already promised exactly-one; no confirmed caller relies on both-present, so tightening is zero-risk |
 | 961 | reuse | scripts/lib/worker-json/shared-validators.ts | No shared exactly-one-of-N-fields helper existed to reuse; kept the local boolean rewrite | Repo-wide search found zero existing occurrences of this concern in scripts/lib/worker-json/ |
 | 961 | improvement | scripts/lib/worker-json/shared-validators.ts | Named hasPr/hasIssue booleans instead of inlining isNumber() twice | Makes the exactly-one condition self-documenting at the call site |
+| 2017 | root-cause | workflows/campaign-chains.js | Derive repo root, plan path and staged manifest path from campaignDir and pass them in the dispatch implement prompt. | The prompt gave only the campaign dir, so the implementer searched its own worktree for .blackhole/staged, found nothing and skipped the carry step; inferring the main clone per worker from git worktree metadata was rejected as more fragile. |
