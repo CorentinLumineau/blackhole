@@ -115,6 +115,65 @@ describe('decide mode', () => {
     expect(calls.filter((c) => /^(gate|claim|resource)/.test(String(c.opts.label)))).toEqual([]);
     expect(byRole(calls, 'implementer')).toHaveLength(0);
   });
+
+  describe('malformed StructuredOutput shapes', () => {
+    const NOTE = JSON.stringify({ status: 'complete', note_path: 'x', sub_mode: 'research' });
+
+    test('a stringified status from the investigator and planner is read as complete', async () => {
+      const stub = (_p: string, opts: Record<string, any>) => (String(opts.label).startsWith('route') ? { route: {} } : { status: NOTE });
+      const { result } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: { needs_research: true } }] }, { agent: stub });
+      expect(result.outcomes[0].outcome).toBe('investigate');
+    });
+
+    test('a stringified status from the design planner is read as complete', async () => {
+      const stub = () => ({ status: NOTE });
+      const { result } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: { needs_design: true } }] }, { agent: stub });
+      expect(result.outcomes[0].outcome).toBe('design-concept');
+    });
+
+    test('a status that is neither an enum value nor a JSON object is still a failure', async () => {
+      const stub = () => ({ status: 'not json' });
+      const { result } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: { needs_research: true } }] }, { agent: stub });
+      expect(result.outcomes[0].outcome).toBe('error');
+    });
+
+    test('a route wrapped in the whole router return is unwrapped before classify', async () => {
+      const inner = { needs_design: true };
+      const wrapper = { status: 'routed', route: inner, trigger: 'initial', local_analyze: null };
+      const stub = (_p: string, opts: Record<string, any>) => (String(opts.label).startsWith('route') ? { route: wrapper } : { status: 'complete' });
+      const { result } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: null }] }, { agent: stub });
+      expect(result.outcomes[0].outcome).toBe('design-concept');
+      expect(result.outcomes[0].route).toEqual(inner);
+    });
+
+    test('a wrapped all-false route is implement and returns the inner route', async () => {
+      const inner = { needs_design: false };
+      const stub = () => ({ route: { status: 'routed', route: inner, trigger: 'initial', local_analyze: null } });
+      const { result } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: null }] }, { agent: stub });
+      expect(result.outcomes[0].outcome).toBe('implement');
+      expect(result.outcomes[0].route).toEqual(inner);
+    });
+
+    test('the done and implementer schemas restrict status to the contract enum', async () => {
+      const { calls } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: { needs_research: true } }] }, { agent: answer(null) });
+      expect(byRole(calls, 'investigator')[0].opts.schema.properties.status.enum).toEqual(['complete', 'blocked', 'partial']);
+      const dispatch = await run({ mode: 'dispatch', ...BASE, issues: [{ issue: 1, route: {} }] }, { agent: answer({ exit: 0 }) });
+      expect(byRole(dispatch.calls, 'implementer')[0].opts.schema.properties.status.enum).toEqual(['complete', 'blocked', 'partial']);
+    });
+
+    test('a stringified implementer status still reaches review', async () => {
+      const stub = (_p: string, opts: Record<string, any>) => {
+        const label = String(opts.label);
+        if (label.startsWith('gate')) return { exit: 0 };
+        if (label.startsWith('implement')) return { status: '{"status":"complete","pr_number":7}', pr_number: 7 };
+        if (label.startsWith('review')) return { verdict: 'LGTM' };
+        return { status: 'complete' };
+      };
+      const { result, calls } = await run({ mode: 'dispatch', ...BASE, issues: [{ issue: 1, route: {} }] }, { agent: stub });
+      expect(result.outcomes[0].outcome).toBe('implement');
+      expect(byRole(calls, 'reviewer')).toHaveLength(1);
+    });
+  });
 });
 
 describe('every agent call is pinned', () => {
