@@ -46,10 +46,10 @@ Set `catchup.lane` per account before a second account runs on the same repo (th
    | Verdict | Do |
    |---------|----|
    | `GO` | Start up to `workers` chains: the number that fit the smaller gap, at most `parallel_max`. Re-read usage and re-run the gate before every spawn round |
-   | `PACE-WAIT` | At a line: spawn nothing, let in-flight workers finish, hold keep-awake and arm a wake for `wake_at` (the earliest moment one chain fits every gap again: a line has risen, or the 5-hour window reset). On wake re-check and continue (`phase-stop.md` § Usage stop) |
+   | `PACE-WAIT` | At a line: spawn nothing, let in-flight workers finish, hold keep-awake and arm a wake for `wake_at` (the earliest moment one chain fits every gap again: a line has risen, or the 5-hour window reset; a `NO-SPAWN` 5h cap arrives here with `wake_at` at that reset). On wake re-check and continue (`phase-stop.md` § Usage stop) |
    | `STOP-CAMPAIGN` | The weekly line cannot get ahead of the usage before the weekly reset: log it and exit; no wake |
    | `SKIP` | Usage unreadable, or no weekly window or plan limits (fail-closed): log the reason and exit |
-   | `NO-SPAWN`, `STOP-WORKERS` | The 5h caps of the `catchup` block: log the reason; the wake follows the 5-hour window |
+   | `STOP-WORKERS` | The 5h stop cap of the `catchup` block: log the reason; the wake follows the 5-hour window (a `NO-SPAWN` cap never reaches this step: the gate returns it as `PACE-WAIT`) |
 
    No ready work is its own skip reason: log it and exit. The run ends only on `stop`, the weekly reset or an empty ready set.
 5. **Launch gate.** Run `launch-gate.md` in its catchup form: the 14 rows with the catchup Pacing row, the
