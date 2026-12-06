@@ -112,7 +112,9 @@ The shipped `campaign-chains` workflow (`workflows/campaign-chains.js`, installe
 is the fan-out for a wave. The orchestrator hands it one wave as `computeWaves` cut it, with no
 re-sorting and no slicing, in two modes:
 
-1. `decide` routes, investigates and plans each issue and returns each issue's route.
+1. `decide` routes each issue, investigates it when the route asks, and plans every issue that is not parked
+   or a design concept (design stages its own artifact), so an `implement` outcome carries a staged plan.
+   It returns each issue's route.
 2. The orchestrator itself records those routes, serially, one issue at a time, with
    `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/record-route.ts --campaign-dir <abs repo-root>/.blackhole --issue <N> --route-file <path>`,
    because `queue.json` and `findings-ledger.json` have one writer (`blackhole-state.md` § Single-writer

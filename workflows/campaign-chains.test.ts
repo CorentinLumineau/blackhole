@@ -109,6 +109,22 @@ describe('decide mode', () => {
     expect(result.outcomes[0].outcome).toBe('investigate');
   });
 
+  test('an implement-route issue is planned before it is returned, with the route unchanged', async () => {
+    const route = { plan_mode: 'quick' };
+    const { calls, result } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route }] }, { agent: answer(null) });
+    expect(calls.map(roleOf)).toEqual(['planner']);
+    expect(calls[0].opts.label).toBe('plan #5');
+    expect(String(calls[0].prompt)).toContain('Plan mode: quick');
+    expect(result.outcomes[0]).toEqual({ issue: 5, outcome: 'implement', route });
+  });
+
+  test.each([['blocked', { status: 'blocked' }], ['nothing', null]])('an implement-route planner returning %s is an error', async (_n, ret) => {
+    const stub = (p: string, o: Record<string, any>) => (String(o.label).startsWith('plan') ? ret : answer(null)(p, o));
+    const { result } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: {} }] }, { agent: stub });
+    expect(result.outcomes[0]).toMatchObject({ issue: 5, outcome: 'error' });
+    expect(String(result.outcomes[0].reason)).toContain('planner returned');
+  });
+
   test('makes no gate, claim or implementer call and spawns no resource check', async () => {
     const issues = FIXTURES.map(([, route], i) => ({ issue: i + 1, route }));
     const { calls } = await run({ mode: 'decide', ...BASE, issues }, { agent: answer(null) });
@@ -148,7 +164,8 @@ describe('decide mode', () => {
 
     test('a wrapped all-false route is implement and returns the inner route', async () => {
       const inner = { needs_design: false };
-      const stub = () => ({ route: { status: 'routed', route: inner, trigger: 'initial', local_analyze: null } });
+      const wrapped = { route: { status: 'routed', route: inner, trigger: 'initial', local_analyze: null } };
+      const stub = (_p: string, o: Record<string, any>) => (String(o.label).startsWith('route') ? wrapped : { status: 'complete' });
       const { result } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: null }] }, { agent: stub });
       expect(result.outcomes[0].outcome).toBe('implement');
       expect(result.outcomes[0].route).toEqual(inner);
@@ -358,7 +375,7 @@ describe('failed chains surface as error outcomes', () => {
     const { result } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 3, route: null }, { issue: 4, route: {} }] }, { agent: stub });
     expect(result.outcomes).toHaveLength(2);
     expect(result.outcomes[0]).toEqual({ issue: 3, outcome: 'error', reason: 'agent type not found' });
-    expect(result.outcomes[1].outcome).toBe('implement');
+    expect(result.outcomes[1]).toEqual({ issue: 4, outcome: 'error', reason: 'agent type not found' });
   });
 
   test('an unrouted issue whose router returns nothing is an error', async () => {

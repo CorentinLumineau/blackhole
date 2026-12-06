@@ -122,6 +122,16 @@ const routeIssue = async (it) => {
   return unwrapRoute(got.route)
 }
 
+// Returns a failed outcome, or null once the planner has staged the plan.
+const planOne = async (it, route, source) => {
+  const mode = route.plan_mode ? ` Plan mode: ${route.plan_mode}.` : ''
+  const plan = unwrapStatus(await agent(
+    `Write the plan for ${context(it)}${source}.${mode} Follow the planner role contract.`,
+    { agentType: role('planner'), model: 'sonnet', label: `plan #${it.issue}`, phase: 'Decide', schema: DONE_SCHEMA },
+  ))
+  return plan && plan.status === 'complete' ? null : failed(it, `planner returned ${plan ? plan.status : 'nothing'}`)
+}
+
 const decideOne = async (it) => {
   const route = it.route || (await routeIssue(it))
   const first = classify(route)
@@ -135,11 +145,8 @@ const decideOne = async (it) => {
       ))
       if (!note || note.status !== 'complete') return failed(it, `investigator (${subMode}) returned ${note ? note.status : 'nothing'}`)
     }
-    const plan = unwrapStatus(await agent(
-      `Write the plan for ${context(it)} from the investigator note. Follow the planner role contract.`,
-      { agentType: role('planner'), model: 'sonnet', label: `plan #${it.issue}`, phase: 'Decide', schema: DONE_SCHEMA },
-    ))
-    if (!plan || plan.status !== 'complete') return failed(it, `planner returned ${plan ? plan.status : 'nothing'}`)
+    const failure = await planOne(it, route, ' from the investigator note')
+    if (failure) return failure
     return { issue: it.issue, outcome: 'investigate', route: await routeIssue(it) }
   }
   if (first === 'design-concept') {
@@ -150,6 +157,8 @@ const decideOne = async (it) => {
     if (!staged || staged.status !== 'complete') return failed(it, `planner (design) returned ${staged ? staged.status : 'nothing'}`)
     return { issue: it.issue, outcome: 'design-concept', route }
   }
+  const failure = await planOne(it, route, '')
+  if (failure) return failure
   return { issue: it.issue, outcome: 'implement', route }
 }
 
