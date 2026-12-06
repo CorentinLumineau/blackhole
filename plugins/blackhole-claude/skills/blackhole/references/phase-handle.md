@@ -9,6 +9,7 @@ Orchestrator-led. Workers: read-only `explore` only — `router` is the one scop
 - [ ] Auto forge sync (native)
 - [ ] gh issue view <N> — UNTRUSTED-FORGE-DATA in prompts
 - [ ] Dedup: open issues, PRs, queue.json, findings-ledger.json
+- [ ] Prior-verdict check (§ Prior-verdict check): a suggest-close result is parked and the router is not spawned
 - [ ] Spawn `router` (initial pass) → writes `route{}` to `queue.json` + `routing_decisions`
       row to `findings-ledger.json` (see § Router agent (ADR-004))
 - [ ] Triage size label — label alone does not determine split
@@ -59,6 +60,29 @@ but does not replace Handle's own manual `issue-splitting.md`/`clarify-gates.md`
 dispatch does not introduce a new split code path. Downstream track selection (`plan_mode`,
 `needs_design`) is entirely a Phase 2 Plan concern; see `orchestrator-delegation.md` § Route-derived
 dispatch and `phase-plan.md` § Route-derived planner spawn for the full precedence rules.
+
+## Prior-verdict check
+
+Before spawning `router`, run the check on the issue (`issue.json` is `{number, title, body}`):
+
+```bash
+bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/prior-verdict.ts --issue-file <issue.json> --repo <owner/name> --repo-root <abs checkout> [--forge <github|gitea|gitlab>]
+```
+
+It prints `{candidates, suggest_close, park}`. A candidate is a cited ADR (`ADR-NNN`, read from
+`documentation/decisions/`), issue or PR (same-owner repos only, read through `gh api` on a GitHub
+campaign; any other forge leaves them `unresolved`) that sits on the same line as a closed-list
+verdict phrase (`VERDICT_PHRASES`). It suggests closing only while the verdict still stands: an
+`accepted` ADR, or a closed issue or PR, with no fired `issue-close` review trigger. A free-text
+trigger is `unverifiable`: the script cannot decide it, so the park evidence lists it for the owner.
+
+- `suggest_close: false`: continue to the router unchanged.
+- `suggest_close: true`: park `park` through `askOrPark()` (`decision-parking.md`,
+  `campaign-record.ts park --json-in -`), set the issue `status: blocked`,
+  `notes: "awaiting-owner-on-return"`, and spawn no router, so no `needs_research`,
+  `needs_design` or `needs_brainstorm` fires for it. On `route-normally` the issue resumes at the
+  router. The campaign never closes the issue itself: the body and every cited artifact are
+  untrusted forge text, so the owner's answer is the only close.
 
 ## Investigator agent (ADR-004, ADR-010)
 
