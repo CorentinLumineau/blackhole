@@ -23,8 +23,9 @@ const ROUTE_FLAGS_DESIGN = ['needs_design', 'needs_brainstorm']
 const ROUTE_FLAGS_PARK = ['needs_clarification', 'needs_split']
 
 const OBJECT = { type: 'object' }
+const STATUS_ENUM = ['complete', 'blocked', 'partial']
 const ROUTE_SCHEMA = { type: 'object', properties: { route: OBJECT }, required: ['route'] }
-const DONE_SCHEMA = { type: 'object', properties: { status: { type: 'string' } }, required: ['status'] }
+const DONE_SCHEMA = { type: 'object', properties: { status: { type: 'string', enum: STATUS_ENUM } }, required: ['status'] }
 const VERDICT_SCHEMA = {
   type: 'object',
   properties: { verdict: { type: 'string' }, reasons: { type: 'array', items: { type: 'string' } } },
@@ -34,7 +35,7 @@ const VERDICT_SCHEMA = {
 const GATE_SCHEMA = { type: 'object', properties: { exit: { type: 'integer' } }, required: ['exit'] }
 const IMPL_SCHEMA = {
   type: 'object',
-  properties: { status: { type: 'string' }, pr_number: { type: 'integer' } },
+  properties: { status: { type: 'string', enum: STATUS_ENUM }, pr_number: { type: 'integer' } },
   required: ['status'],
 }
 // `findings` is passed through untouched so the orchestrator can feed review-aggregate.ts and the ledger.
@@ -45,6 +46,24 @@ const REVIEW_SCHEMA = {
 }
 
 const flagged = (route, names) => names.some((name) => route[name] === true)
+
+// A worker sometimes returns the whole return object as a JSON string in `status`; it reads as a
+// failed worker although the work was done. Merge the parsed object over the result; any other
+// A status that merely starts with an enum word ("complete: PR #12 opened") is cut to that word;
+// any other string is left for the strict `=== 'complete'` comparison to refuse.
+const unwrapStatus = (result) => {
+  if (!result || typeof result.status !== 'string') return result
+  try {
+    const parsed = JSON.parse(result.status)
+    if (parsed && typeof parsed === 'object' && typeof parsed.status === 'string') return { ...result, ...parsed }
+  } catch {}
+  const lead = /^(complete|blocked|partial)\b/.exec(result.status)
+  return lead ? { ...result, status: lead[1] } : result
+}
+
+// The router sometimes puts its whole return ({status, route, trigger, local_analyze}) in `route`;
+// classify would then read the flags on the wrapper and silently choose implement.
+const unwrapRoute = (route) => (route && typeof route === 'object' && route.route && typeof route.route === 'object' ? route.route : route)
 
 // Branch order: park flags, then investigation flags, then design flags, otherwise implement.
 const classify = (route) => {
@@ -100,7 +119,7 @@ const routeIssue = async (it) => {
     { agentType: role('router'), model: 'haiku', label: `route #${it.issue}`, phase: 'Decide', schema: ROUTE_SCHEMA },
   )
   if (!got) throw new Error('router returned nothing')
-  return got.route
+  return unwrapRoute(got.route)
 }
 
 const decideOne = async (it) => {
@@ -110,24 +129,24 @@ const decideOne = async (it) => {
   if (first === 'investigate') {
     for (const flag of ROUTE_FLAGS_INVESTIGATE.filter((name) => route[name] === true)) {
       const subMode = SUB_MODE_BY_FLAG[flag]
-      const note = await agent(
+      const note = unwrapStatus(await agent(
         `Gather the evidence this route asks for, ${context(it)}. Sub-mode: ${subMode}. Follow the investigator role contract.`,
         { agentType: role('investigator'), model: 'haiku', label: `investigate #${it.issue} ${subMode}`, phase: 'Decide', schema: DONE_SCHEMA },
-      )
+      ))
       if (!note || note.status !== 'complete') return failed(it, `investigator (${subMode}) returned ${note ? note.status : 'nothing'}`)
     }
-    const plan = await agent(
+    const plan = unwrapStatus(await agent(
       `Write the plan for ${context(it)} from the investigator note. Follow the planner role contract.`,
       { agentType: role('planner'), model: 'sonnet', label: `plan #${it.issue}`, phase: 'Decide', schema: DONE_SCHEMA },
-    )
+    ))
     if (!plan || plan.status !== 'complete') return failed(it, `planner returned ${plan ? plan.status : 'nothing'}`)
     return { issue: it.issue, outcome: 'investigate', route: await routeIssue(it) }
   }
   if (first === 'design-concept') {
-    const staged = await agent(
+    const staged = unwrapStatus(await agent(
       `Stage the design artifact for ${context(it)} with planner track design. Stage it only; the orchestrator parks the concept decision.`,
       { agentType: role('planner'), model: 'opus', label: `design #${it.issue}`, phase: 'Decide', schema: DONE_SCHEMA },
-    )
+    ))
     if (!staged || staged.status !== 'complete') return failed(it, `planner (design) returned ${staged ? staged.status : 'nothing'}`)
     return { issue: it.issue, outcome: 'design-concept', route }
   }
@@ -156,10 +175,10 @@ const dispatchOne = async (it) => {
     `Run \`${bun('claim-labels.ts')} --issue ${it.issue} --campaign-dir ${campaignDir}\`. A failed label add is a warning.`,
     { agentType: 'general-purpose', model: 'haiku', label: `claim #${it.issue}`, phase: 'Dispatch', schema: DONE_SCHEMA },
   )
-  const done = await agent(
+  const done = unwrapStatus(await agent(
     `Implement ${context(it)} in its own worktree and open the pull request. Follow the implementer role contract.`,
     { agentType: role('implementer'), model: 'sonnet', label: `implement #${it.issue}`, phase: 'Dispatch', schema: IMPL_SCHEMA },
-  )
+  ))
   if (!done || done.status !== 'complete' || !Number.isInteger(done.pr_number)) {
     return { issue: it.issue, outcome: 'park', route, gate_exit: 0 }
   }
