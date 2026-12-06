@@ -45,6 +45,7 @@ function makeDeps(opts: {
   notes?: Map<string, string>;
   localTags?: Set<string>;
   remoteTags?: Set<string>;
+  releases?: Set<string>;
 } = {}) {
   const notes = opts.notes ?? new Map<string, string>([['v1.2.0', 'existing notes']]);
   const localTags = opts.localTags ?? new Set<string>();
@@ -76,7 +77,7 @@ function makeDeps(opts: {
     tagDateIso: () => '2020-01-01T00:00:00Z',
     tagExists: (tag) => localTags.has(tag),
     remoteTagExists: (tag) => remoteTags.has(tag),
-    releaseExists: () => false,
+    releaseExists: (tag) => (opts.releases ?? new Set<string>()).has(tag),
     isVerified: () => true,
     headSha: () => REPO_HEAD,
     readPkgVersion: () => opts.pkgVersion ?? '1.2.0',
@@ -197,6 +198,25 @@ describe('cutRelease recovery for untagged prepared cadence releases (#1776)', (
       } finally {
         exitSpy.mockRestore();
       }
+    }
+  });
+});
+
+describe('cutRelease after a completed cut (#1996)', () => {
+  test('is a no-op exiting 0 when the prepare commit is HEAD and its tag and release both exist', async () => {
+    const state = makeDeps({ localTags: new Set(['v1.2.0']), remoteTags: new Set(['v1.2.0']), releases: new Set(['v1.2.0']) });
+    const exitSpy = spyOn(process, 'exit').mockImplementation(((code?: number) => {
+      throw new ProcessExitError(code);
+    }) as never);
+    try {
+      await cutRelease(cutArgs, state.deps);
+      expect(exitSpy).not.toHaveBeenCalled();
+      expect(state.errors).toEqual([]);
+      expect(state.tagged).toEqual([]);
+      expect(state.pushed).toEqual([]);
+      expect(state.logs.some((l) => l.includes('v1.2.0') && l.includes('already released'))).toBe(true);
+    } finally {
+      exitSpy.mockRestore();
     }
   });
 });
