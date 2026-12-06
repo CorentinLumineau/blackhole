@@ -112,6 +112,12 @@ const prefix = args.agentPrefix === undefined ? DEFAULT_AGENT_PREFIX : args.agen
 const role = (name) => `${prefix}${name}`
 const bun = (script) => `bun run --cwd ${pluginRoot} scripts/${script}`
 const context = (it) => `issue #${it.issue}, campaign dir ${campaignDir}, plugin root ${pluginRoot}`
+// The implementer works in a worktree, so it needs the main clone's paths to find the plan and staged manifest.
+const stateDir = campaignDir.replace(/\/+$/, '')
+const repoRoot = stateDir.replace(/\/\.blackhole$/, '')
+const implementPaths = (it) =>
+  `Repo root: ${repoRoot}. Plan file: ${stateDir}/plans/issue-${it.issue}.md. Staged manifest: ${stateDir}/staged/${it.issue}/manifest.json. ` +
+  `Run the carry step with --staging-root ${repoRoot} from the worktree.`
 
 const routeIssue = async (it) => {
   const got = await agent(
@@ -185,7 +191,7 @@ const dispatchOne = async (it) => {
     { agentType: 'general-purpose', model: 'haiku', label: `claim #${it.issue}`, phase: 'Dispatch', schema: DONE_SCHEMA },
   )
   const done = unwrapStatus(await agent(
-    `Implement ${context(it)} in its own worktree and open the pull request. Follow the implementer role contract.`,
+    `Implement ${context(it)} in its own worktree and open the pull request. ${implementPaths(it)} Follow the implementer role contract.`,
     { agentType: role('implementer'), model: 'sonnet', label: `implement #${it.issue}`, phase: 'Dispatch', schema: IMPL_SCHEMA },
   ))
   if (!done || done.status !== 'complete' || !Number.isInteger(done.pr_number)) {
