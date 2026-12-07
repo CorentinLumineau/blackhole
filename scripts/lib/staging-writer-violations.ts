@@ -1,4 +1,3 @@
-import { read } from '../checks/check-utils.ts';
 import { readComposedAgentDoc, readPlannerWithTracks } from './check-common.ts';
 
 // V-STAGE-04: `scripts/stage-manifest.ts append` is the sole manifest writer
@@ -34,12 +33,13 @@ export const findManifestWriterViolations = (content: string, source: string): s
   return violations;
 };
 
-export const WRITER_SCANNED_SOURCES: { source: string; read: () => string }[] = [
-  { source: 'src/agents/planner.md', read: readPlannerWithTracks },
-  { source: 'src/agents/investigator.md', read: () => readComposedAgentDoc('src/agents/investigator.md') },
-  { source: 'src/agents/implementer.md', read: () => readComposedAgentDoc('src/agents/implementer.md') },
-  { source: 'src/references/gate-modules/11-promote-review-artifact.md', read: () => read('src/references/gate-modules/11-promote-review-artifact.md') },
-];
+const GATE_MODULE_SOURCE = 'src/references/gate-modules/11-promote-review-artifact.md';
 
-export const findScannedManifestWriterViolations = (): string[] =>
-  WRITER_SCANNED_SOURCES.flatMap(({ source, read: load }) => findManifestWriterViolations(load(), source));
+// `readSource` is injected so this module never imports the check harness's file reader.
+export const findScannedManifestWriterViolations = (readSource: (rel: string) => string): string[] =>
+  [
+    { source: 'src/agents/planner.md', content: readPlannerWithTracks() },
+    { source: 'src/agents/investigator.md', content: readComposedAgentDoc('src/agents/investigator.md') },
+    { source: 'src/agents/implementer.md', content: readComposedAgentDoc('src/agents/implementer.md') },
+    { source: GATE_MODULE_SOURCE, content: readSource(GATE_MODULE_SOURCE) },
+  ].flatMap(({ source, content }) => findManifestWriterViolations(content, source));

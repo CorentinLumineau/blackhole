@@ -199,7 +199,7 @@ const checkStagingInstructionPairing = (): CheckResult => {
 };
 
 const checkManifestWriter = (): CheckResult => {
-  const violations = findScannedManifestWriterViolations();
+  const violations = findScannedManifestWriterViolations(read);
   return violations.length ? { id: 'V-STAGE-04', ok: false, detail: violations.join('; ') } : { id: 'V-STAGE-04', ok: true };
 };
 
