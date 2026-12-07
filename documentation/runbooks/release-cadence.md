@@ -79,7 +79,7 @@ script still evaluates Verify freshness itself:
 2. Skip unless the newest completed, non-cancelled, non-skipped Verify run on `main` is green and an
    ancestor of the tip (ADR-063 M2). A listing failure skips: it never cuts on a guess.
 3. Read pending PR commits from first-parent `git log` since the latest `v*` tag and run
-   `decideCut` (batch at `CADENCE_THRESHOLD`, age, immediate, or `force`). One batch of 10 even
+   `decideCut` (live gate: `CADENCE_THRESHOLD` or `force` only). One batch of 10 even
    if `N>10` (oldest first). Semver from conventional titles: `feat` = minor, else patch,
    `BREAKING CHANGE:` / `type!:` = major.
 4. Write `.github/releases/vX.Y.Z.md`, bump `package.json`, `bun run build` so all 7
@@ -88,11 +88,13 @@ script still evaluates Verify freshness itself:
    which publishes the GitHub Release from the notes file. A tag pushed with `GITHUB_TOKEN`
    starts no `push: tags` run by itself, so this call is what publishes a cadence release.
 
-Cuts follow `decideCut` classes: `immediate` (`templates/hooks/**`, `fix(hooks)`, `*(security)`,
-`Release: immediate` when the commit is verified), `batch` at `CADENCE_THRESHOLD`, `age` after
-`MAX_AGE`, or `force` on dispatch. `[skip release]` on HEAD still blocks a below-threshold cut,
-including `force`. A second run after the tag lands does not retag. When `package.json` is
-already above the latest tag, `nextCutVersion` never tags below the classified version.
+The live cut fires only at `CADENCE_THRESHOLD` pending PRs or on a `force` dispatch (ADR-063,
+owner ruling 2026-12-03). The `immediate` (`templates/hooks/**`, `fix(hooks)`, `*(security)`,
+`Release: immediate`) and `age` (after `MAX_AGE`) classes are offline classifications from
+`bun run release-policy` and no longer cut by themselves. `[skip release]` on HEAD still blocks a
+below-threshold cut, including `force`. A second run after the tag lands does not retag. When
+`package.json` is already above the latest tag, `nextCutVersion` never tags below the classified
+version.
 
 Catalog availability: there is no registry step. The versioned commit on `main` is what the
 Claude `marketplace.json` and Codex `codex-marketplace.json` catalogs resolve, and the tag only
@@ -101,9 +103,7 @@ names it (ADR-060).
 ## Hotfix and forced cuts
 
 There is no manual release path: the cron (`17 */2 * * 1-6`) and the `workflow_dispatch` `force`
-input are the only ways a release is cut (ADR-063, owner ruling 2026-12-03). For a hotfix, land an
-`immediate` commit (`Release: immediate` when verified, `fix(hooks)`, `*(security)`) and let the
-next cron run cut it, or dispatch a force cut straight away. Verify the result with
+input are the only ways a release is cut (ADR-063, owner ruling 2026-12-03). For a hotfix, land it on `main`, then dispatch a force cut (below). Verify the result with
 `gh release view vX.Y.Z`; see [prj-create-release](../../.claude/skills/prj-create-release/SKILL.md).
 
 When `N < 10` but a maintainer must cut immediately:

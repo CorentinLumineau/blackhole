@@ -1,6 +1,6 @@
 ---
 type: plan
-summary: "ADR-063 slice 3: ADR-060 partial-supersession banner, runbook rewrite to the cron/force model, and removal of the manual release prepare path"
+summary: "ADR-063 slice 3: ADR-060 partial-supersession banner, runbook rewrite to the cron/force model, and removal of the manual prepare path"
 status: archived
 outcome: implemented
 review_trigger: "on issue-close #2023"
