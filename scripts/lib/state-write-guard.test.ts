@@ -896,9 +896,38 @@ describe('validateStateWrite ledger status enum', () => {
   test.each(['open', 'fixed-in-pr', 'deferred', 'resolved', 'wrong', 'intentional', 'not-worth'])(
     'status %s is accepted',
     (status) => {
-      expect(check([{ id: 'F-1', status }], null).ok).toBe(true);
+      expect(check([{ id: 'F-1', status, reason: 'one line' }], null).ok).toBe(true);
     },
   );
+
+  test('a new outcome row without a reason is refused, naming the row id', () => {
+    const result = check([{ id: 'F-7', status: 'intentional' }], null);
+    expect(result.ok).toBe(false);
+    expect(result.reason).toContain('F-7');
+    expect(result.reason).toContain('requires a non-empty single-line reason');
+  });
+
+  test('a new outcome row with a single-line reason is accepted', () => {
+    expect(check([{ id: 'F-7', status: 'intentional', reason: 'by design' }], null).ok).toBe(true);
+  });
+
+  test('an untouched legacy reasonless outcome row passes', () => {
+    const row = { id: 'F-7', status: 'wrong' };
+    expect(check([row], [{ ...row }]).ok).toBe(true);
+  });
+
+  test('resolution or notes without a reason is still refused', () => {
+    expect(check([{ id: 'F-7', status: 'not-worth', resolution: 'x' }], null).ok).toBe(false);
+    expect(check([{ id: 'F-8', status: 'wrong', notes: 'x' }], null).ok).toBe(false);
+  });
+
+  test.each(['', '   ', 'two\nlines', 5])('an outcome row with reason %j is refused', (reason) => {
+    expect(check([{ id: 'F-7', status: 'wrong', reason }], null).ok).toBe(false);
+  });
+
+  test('an existing row changing to an outcome status without a reason is refused', () => {
+    expect(check([{ id: 'F-7', status: 'wrong' }], [{ id: 'F-7', status: 'open' }]).ok).toBe(false);
+  });
 
   test('a legacy status identical to the live row with the same id passes', () => {
     expect(check([{ id: 'F-1', status: 'archived' }], [{ id: 'F-1', status: 'archived' }]).ok).toBe(true);

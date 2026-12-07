@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from 'util';
 import { readJsonFile } from './fs.ts';
 import { parseFlags } from './argv-flags.ts';
 import { QUEUE_PHASES, QUEUE_STATUSES } from './campaign-status/queue.ts';
-import { LEDGER_STATUSES } from './worker-json/constants.ts';
+import { isOutcomeReasonMissing, LEDGER_STATUSES } from './worker-json/constants.ts';
 import { RECEIPT_FILE, readReceiptFile, receiptHolds, unitKeys } from './wave-receipt.ts';
 import type { Receipt } from './wave-plan.ts';
 
@@ -140,6 +140,28 @@ const ledgerEnumError = (candidate: unknown, live: unknown): string | null => {
     if (status === undefined || (typeof status === 'string' && (LEDGER_STATUSES as readonly string[]).includes(status))) continue;
     if (liveStatus.has(id) && Object.is(liveStatus.get(id), status)) continue;
     return `ledger entry ${String(id)} has status ${JSON.stringify(status)} — valid values: ${LEDGER_STATUSES.join(', ')}. ${LEDGER_MIGRATE_REMEDY}`;
+  }
+  return null;
+};
+
+/** The first ledger row with an outcome status and no valid one-line `reason` that is new or changed
+ *  (status or reason) against the live row with the same `id`, as a refusal reason. An unchanged
+ *  legacy reasonless row passes, so the ledger stays writable. */
+const ledgerReasonError = (candidate: unknown, live: unknown): string | null => {
+  if (!Array.isArray(candidate)) return null;
+  const liveRows = new Map<unknown, Record<string, unknown>>();
+  if (Array.isArray(live)) {
+    for (const row of live) {
+      if (typeof row === 'object' && row !== null) liveRows.set((row as Record<string, unknown>).id, row as Record<string, unknown>);
+    }
+  }
+  for (const row of candidate) {
+    if (typeof row !== 'object' || row === null) continue;
+    const { id, status, reason } = row as Record<string, unknown>;
+    if (!isOutcomeReasonMissing(row)) continue;
+    const prev = liveRows.get(id);
+    if (prev && Object.is(prev.status, status) && Object.is(prev.reason, reason)) continue;
+    return `ledger entry ${String(id)} has status ${JSON.stringify(status)} which requires a non-empty single-line reason; add a one-line "reason" to the row.`;
   }
   return null;
 };
@@ -325,6 +347,8 @@ export const validateStateWrite = ({
     const liveRows = (liveParsed as Record<string, unknown> | null)?.[entityKey];
     const statusError = ledgerEnumError((parsed as Record<string, unknown>)[entityKey], liveRows);
     if (statusError) return { ok: false, reason: statusError };
+    const reasonError = ledgerReasonError((parsed as Record<string, unknown>)[entityKey], liveRows);
+    if (reasonError) return { ok: false, reason: reasonError };
   }
 
   if (entityKey === QUEUE_ENTITY_KEY) {

@@ -99,6 +99,11 @@ export const ROLE_PATTERN =
 // Terminal ledger outcomes recording how a finding was answered; each needs a one-line `reason`.
 export const OUTCOME_STATUSES = ['wrong', 'intentional', 'not-worth'] as const;
 
+/** True when an outcome-status row lacks the required one-line `reason` (blank, absent, non-string or multi-line). */
+export const isOutcomeReasonMissing = (row: { status?: unknown; reason?: unknown }): boolean =>
+  (OUTCOME_STATUSES as readonly unknown[]).includes(row.status) &&
+  (typeof row.reason !== 'string' || row.reason.trim() === '' || /[\r\n]/.test(row.reason.trim()));
+
 // The closed ledger status vocabulary; `findings-ledger.md` documents the same seven values.
 export const LEDGER_STATUSES = [
   'open',
