@@ -9,6 +9,8 @@ import { checkForgeAuthSync } from './lib/forge-doctor.ts';
 import { resolveForgeForRepo } from './lib/forge-detection.ts';
 import { retiredSleepModeWarning } from './lib/campaign-status/pending-decisions.ts';
 import { pluginVersionWarning, readPluginVersion, readPluginVersionCheck } from './lib/plugin-drift.ts';
+import { pluginUpdateWarning, checkPluginReleaseUpdate } from './lib/plugin-update.ts';
+import { defaultLsRemoteTags, writePluginUpdateSignalAtomic, buildPluginUpdateSignal } from './plugin-update-signal.ts';
 import { mercureCompanion, mercureDriftWarning, readInstalledMercure } from './lib/mercure-drift.ts';
 import { projectIdentity } from './project-identity.ts';
 import { keepAwakeStatus, systemHoldDeps } from './lib/campaign-status/keep-awake.ts';
@@ -125,6 +127,10 @@ const main = () => {
     pluginName: projectIdentity.name,
   });
   const versionWarning = pluginVersionWarning(pluginCheck);
+  const pluginRoot = path.join(import.meta.dir, '..');
+  const lsRemoteTagsOutput = defaultLsRemoteTags(pluginRoot);
+  const releaseUpdateCheck = checkPluginReleaseUpdate(readPluginVersion(pluginRoot), lsRemoteTagsOutput);
+  const releaseUpdateWarning = pluginUpdateWarning(releaseUpdateCheck);
   const mercure = mercureCompanion(readInstalledMercure({ homeDir: os.homedir() }));
   const mercureWarning = mercureDriftWarning(mercure);
   const keepAwake = keepAwakeStatus(campaignDir, route.state_store, systemHoldDeps.identify);
@@ -134,9 +140,20 @@ const main = () => {
     fs.mkdirSync(campaignDir, { recursive: true });
     const target = path.join(campaignDir, 'run-context.json');
     const tmp = `${target}.tmp`;
-    const record = { refreshed_at: new Date().toISOString(), context, route, usage, stack_api: stackApi, keep_awake: keepAwake, plugin: { running: pluginCheck.running, newest: pluginCheck.newest, behind: pluginCheck.behind }, companions: { mercure } };
+    const record = {
+      refreshed_at: new Date().toISOString(),
+      context,
+      route,
+      usage,
+      stack_api: stackApi,
+      keep_awake: keepAwake,
+      plugin: { running: pluginCheck.running, newest: pluginCheck.newest, behind: pluginCheck.behind },
+      plugin_release: { running: releaseUpdateCheck.running, newest: releaseUpdateCheck.newest, behind: releaseUpdateCheck.behind },
+      companions: { mercure },
+    };
     fs.writeFileSync(tmp, `${JSON.stringify(record, null, 2)}\n`);
     fs.renameSync(tmp, target);
+    writePluginUpdateSignalAtomic(campaignDir, buildPluginUpdateSignal(releaseUpdateCheck.running, lsRemoteTagsOutput));
   }
 
   console.log(
@@ -155,6 +172,7 @@ const main = () => {
   if (retiredSleepMode) console.log(`  warn: ${retiredSleepMode}`);
   if (budget.unreadable) console.log('  warn: config.json unreadable, usage_budget treated as disabled');
   if (versionWarning) console.log(`  warn: ${versionWarning}`);
+  if (releaseUpdateWarning) console.log(`  warn: ${releaseUpdateWarning}`);
   if (mercureWarning) console.log(`  warn: ${mercureWarning}`);
   for (const warning of route.warnings) console.log(`  warn: ${warning}`);
   for (const gap of route.missing) console.log(`  missing: ${gap}`);

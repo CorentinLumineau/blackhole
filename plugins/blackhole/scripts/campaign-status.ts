@@ -55,6 +55,7 @@ import { USAGE_HISTORY_FILE } from './lib/usage-history.ts';
 import { forgeDeclaredCrossRepo } from './lib/pr-dependencies.ts';
 import type { CatchupArgs, StatusReport } from './lib/campaign-status/types.ts';
 import { pluginVersionWarning, readPluginVersion, readPluginVersionCheck } from './lib/plugin-drift.ts';
+import { readPluginUpdateDetail } from './plugin-update-signal.ts';
 import { readWorkerContext } from './lib/worker-context-report.ts';
 import { projectIdentity } from './project-identity.ts';
 
@@ -165,6 +166,7 @@ export async function collectStatusReport(
     prSignals,
     mergedPrs,
     pluginVersion: readPluginVersion(PLUGIN_ROOT),
+    pluginUpdateDetail: readPluginUpdateDetail(campaignDir),
     budget: summaryOnly ? undefined : readBudgetPanel(config as Record<string, unknown>, resolveHost(campaignDir, process.env), undefined, path.join(campaignDir, USAGE_HISTORY_FILE)),
     runContext: readJsonOrNull(path.join(campaignDir, 'run-context.json')),
     pending: readPending(campaignDir),
@@ -422,7 +424,8 @@ async function printLaunchSummary(
   const versionWarning = pluginVersionWarning(
     readPluginVersionCheck({ running: readPluginVersion(PLUGIN_ROOT), homeDir: os.homedir(), pluginName: projectIdentity.name }),
   );
-  const warnings = versionWarning ? [versionWarning] : [];
+  const pluginUpdateWarningLine = readPluginUpdateDetail(campaignDir);
+  const warnings = [versionWarning, pluginUpdateWarningLine].filter((w): w is string => Boolean(w));
   const target = readLaunchTarget(campaignDir, collected.state.config.repo);
   if (asJson) {
     const pacing = catchup?.pacing ? { pacing: { ...catchup.pacing, preset: catchup.preset } } : {};
