@@ -88,15 +88,13 @@ script still evaluates Verify freshness itself:
    which publishes the GitHub Release from the notes file. A tag pushed with `GITHUB_TOKEN`
    starts no `push: tags` run by itself, so this call is what publishes a cadence release.
 
-The live cut fires only at `CADENCE_THRESHOLD` pending PRs or on a `force` dispatch (ADR-063,
+The live gate (`evaluateCadence` calling `decideCut` with `intervalOnly: true`) fires only at `CADENCE_THRESHOLD` pending PRs or on a `force` dispatch (ADR-063,
 owner ruling 2026-12-03). The `immediate` (`templates/hooks/**`, `fix(hooks)`, `*(security)`,
 `Release: immediate`) and `age` (after `MAX_AGE`) classes are offline classifications from
 `bun run release-policy` and no longer cut by themselves. `[skip release]` on HEAD still blocks a
 below-threshold cut, including `force`. A second run after the tag lands does not retag. When
 `package.json` is already above the latest tag, `nextCutVersion` never tags below the classified
 version.
-
-Code alignment with this ruling is tracked in #2033; until it lands, the cut script still evaluates the immediate and age classes.
 
 Catalog availability: there is no registry step. The versioned commit on `main` is what the
 Claude `marketplace.json` and Codex `codex-marketplace.json` catalogs resolve, and the tag only
@@ -146,4 +144,4 @@ Follow-up issues must include `Pareto: gain=G effort=E priority=N` (Priority = G
 | `bun run release-cadence --prepare` | Write artifacts only (no tag/push) |
 | `bun run release-cadence --cut` | Full CI cut path |
 | `bun run release-cadence --cut --force` | Cut below the 10-PR threshold |
-| `bun run release-policy [--json] [--force] [--verified-sha <sha>]` | Offline ADR-063 decision from first-parent git history (`--verified-sha` is the newest green main run, asserted green by the caller and not checked by the CLI; without it only `--force` cuts): class (`immediate`, `batch`, `age`, `cooldown`, `force`, `none`), reason, pending count, next version. The live cut does not read this policy: only the threshold or `force` may cut. Code alignment with this ruling is tracked in #2033; until it lands, the cut script still evaluates the immediate and age classes. |
+| `bun run release-policy [--json] [--force] [--verified-sha <sha>]` | Offline ADR-063 decision from first-parent git history (`--verified-sha` is the newest green main run, asserted green by the caller and not checked by the CLI; without it only `--force` cuts): class (`immediate`, `batch`, `age`, `cooldown`, `force`, `none`), reason, pending count, next version. The live cut does not read this policy: only the threshold or `force` may cut. |

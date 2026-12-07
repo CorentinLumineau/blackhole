@@ -143,7 +143,7 @@ function usage(): never {
   bun run release-cadence --cut                    CI: gate → notes → commit → tag → push
   bun run release-cadence --cut --force            Cut when pending < ${CADENCE_THRESHOLD} (maintainer emergency)
 
-Threshold is CADENCE_THRESHOLD = ${CADENCE_THRESHOLD}; decideCut classes batch, age, immediate, or force. Existing .github/workflows/release.yml
+Threshold is CADENCE_THRESHOLD = ${CADENCE_THRESHOLD}; decideCut (interval only) cuts on batch or force. Existing .github/workflows/release.yml
 publishes the GitHub Release from the annotated tag — this command never creates one itself.`);
   process.exit(1);
 }
@@ -308,6 +308,7 @@ function evaluateCadence(deps: ReleaseCadenceDeps, force: boolean): CadenceEvalu
     force,
     freshness,
     isVerified: deps.isVerified,
+    intervalOnly: true,
   });
 
   let proposedTag: string | null = null;

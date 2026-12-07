@@ -128,6 +128,15 @@ describe('decideCut', () => {
     expect(decide({ commits, isVerified: (s) => s === commits[0].sha })).toMatchObject({ class: 'immediate', cut: true });
   });
 
+  test('intervalOnly refuses immediate and age, and still cuts batch and force', () => {
+    const urgent = [commit(1, { immediate: true })];
+    expect(decide({ commits: urgent, intervalOnly: true })).toMatchObject({ class: 'none', cut: false });
+    expect(decide({ commits: [commit(1, { committedAt: ago(30) })], intervalOnly: true })).toMatchObject({ class: 'none', cut: false });
+    expect(decide({ commits: batchOf(RELEASE_THRESHOLD), intervalOnly: true })).toMatchObject({ class: 'batch', cut: true });
+    expect(decide({ commits: [...batchOf(RELEASE_THRESHOLD - 1), ...urgent], intervalOnly: true })).toMatchObject({ class: 'batch', cut: true });
+    expect(decide({ commits: urgent, intervalOnly: true, force: true })).toMatchObject({ class: 'force', cut: true });
+  });
+
   test('without a fresh green run no class cuts, and the reason is the freshness reason', () => {
     for (const commits of [batchOf(10), [commit(1, { committedAt: ago(30) })], [commit(1, { immediate: true })]]) {
       expect(decide({ commits, freshness: STALE })).toMatchObject({ class: 'none', cut: false, reason: STALE.reason });
