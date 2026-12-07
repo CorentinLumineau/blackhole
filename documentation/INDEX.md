@@ -502,6 +502,7 @@
 | reviews/review-fix-hooks-validate-file-changes-js-510-512-tests-fail-on-macos-os-tmpdir-under-p.md | Review artifact for issue #714 (LGTM, one deferred WARN) | review | current | on file change |
 | reviews/review-fix-hooks-validate-upstream-branch-identity-before-trusting-u-in-checkunpushedco.md | Review artifact for issue #781 (LGTM) | review | current | on file change |
 | reviews/review-fix-ledger-refuse-out-of-enum-finding-status-in-the-write-guard.md | Review artifact for issue #1734 (LGTM) | review | current | on file change |
+| reviews/review-fix-ledger-write-guard-admits-wrong-intentional-not-worth-rows-with-no-reason-so.md | Review artifact for issue #2025 (LGTM) | review | current | on file change |
 | reviews/review-fix-merge-gate-review-artifact-content-verification-against-live-ledger.md | Review artifact for issue #806 (LGTM, 2 deferred WARN) | review | current | on file change |
 | reviews/review-fix-orchestrator-refresh-main-clone-from-origin-main-post-merge-and-turn-start.md | Review artifact for issue #792 (LGTM, 1 deferred WARN) | review | current | on file change |
 | reviews/review-fix-pace-gate-catchup-burn-asap-no-longer-blocked-by-compartment-stop-new.md | Review artifact for issue #1775 (LGTM) | review | current | on file change |
