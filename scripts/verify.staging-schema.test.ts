@@ -9,7 +9,7 @@ import {
   parseManifestFieldTable,
   runChecks,
 } from './checks/staging-schema.check.ts';
-import { findManifestWriterViolations } from './lib/staging-writer-violations.ts';
+import { findManifestWriterViolations, findScannedManifestWriterViolations } from './lib/staging-writer-violations.ts';
 
 // Issue #482: pins the ADR-021 D1 staging contract (`.blackhole/staged/<issue>/manifest.json`'s
 // field names and enum values, documented in `blackhole-state.md` § Staging) against silent
@@ -264,6 +264,49 @@ describe('findManifestWriterViolations', () => {
 
   test('an unrelated top-level JSON array in a fence is not flagged', () => {
     expect(findManifestWriterViolations(['```json', '["a", "b"]', '```'].join('\n'), 'f.md')).toEqual([]);
+  });
+
+  test('a writer named in an earlier section does not cover a later section\'s append instruction', () => {
+    const content = [
+      '## Plan',
+      'Append the entry via `scripts/stage-manifest.ts append`.',
+      '',
+      '## Review',
+      'Stage the output and append one manifest entry for review.md.',
+    ].join('\n');
+    const v = findManifestWriterViolations(content, 'fixture.md');
+    expect(v.length).toBe(1);
+    expect(v[0]).toContain('fixture.md:4');
+  });
+
+  test('a back-reference paragraph in the section that names the writer is not flagged', () => {
+    const content = [
+      '## Design',
+      'Append both entries via `scripts/stage-manifest.ts append`.',
+      '',
+      'Then append a manifest entry for the architecture constraint alongside them.',
+    ].join('\n');
+    expect(findManifestWriterViolations(content, 'fixture.md')).toEqual([]);
+  });
+
+  test('a heading-less prompt is one section, so a writer named in another paragraph covers it', () => {
+    const content = ['Append the entry via `scripts/stage-manifest.ts append`.', '', 'Write a manifest entry by hand.'].join('\n');
+    expect(findManifestWriterViolations(content, 'fixture.md')).toEqual([]);
+  });
+});
+
+describe('findScannedManifestWriterViolations (stub reader)', () => {
+  const GATE = 'src/references/gate-modules/11-promote-review-artifact.md';
+  test('a gate module 11 that appends a manifest entry without naming the writer yields a violation', () => {
+    const v = findScannedManifestWriterViolations((rel) => (rel === GATE ? 'Stage it and append one manifest entry by hand.' : ''));
+    expect(v.length).toBe(1);
+    expect(v[0]).toContain(GATE);
+    expect(v[0]).toContain('stage-manifest.ts');
+  });
+
+  test('a compliant stub gate module 11 yields no violation', () => {
+    const v = findScannedManifestWriterViolations((rel) => (rel === GATE ? 'Append one manifest entry via scripts/stage-manifest.ts append.' : ''));
+    expect(v).toEqual([]);
   });
 });
 
