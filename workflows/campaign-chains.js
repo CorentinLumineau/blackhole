@@ -12,6 +12,8 @@ export const meta = {
 // Invoked with args {mode: 'decide' | 'dispatch', campaignDir, pluginRoot, agentPrefix?, issues: [{issue, route, depends_on?}]}.
 // `agentPrefix` (default 'blackhole:') namespaces the campaign roles: a plugin install registers them as
 // `blackhole:router`, `blackhole:investigator` and so on. `general-purpose` is built in and never prefixed.
+// `decide` outcomes carry `route` (the flags) and, when the router ran, `router` (its whole return, the
+// file scripts/record-route.ts --route-file takes).
 // `issues` is one wave as computeWaves cut it: this script never re-sorts it and never slices it, and it
 // writes no campaign state. The only forge write is the claim label.
 
@@ -24,7 +26,12 @@ const ROUTE_FLAGS_PARK = ['needs_clarification', 'needs_split']
 
 const OBJECT = { type: 'object' }
 const STATUS_ENUM = ['complete', 'blocked', 'partial']
-const ROUTE_SCHEMA = { type: 'object', properties: { route: OBJECT }, required: ['route'] }
+// The router's whole return: scripts/record-route.ts validates all four fields, so the outcome must carry them.
+const ROUTE_SCHEMA = {
+  type: 'object',
+  properties: { status: { type: 'string' }, route: OBJECT, trigger: { type: 'string' }, local_analyze: { type: ['object', 'null'] } },
+  required: ['status', 'route', 'trigger', 'local_analyze'],
+}
 const DONE_SCHEMA = { type: 'object', properties: { status: { type: 'string', enum: STATUS_ENUM } }, required: ['status'] }
 const VERDICT_SCHEMA = {
   type: 'object',
@@ -125,7 +132,8 @@ const routeIssue = async (it) => {
     { agentType: role('router'), model: 'haiku', label: `route #${it.issue}`, phase: 'Decide', schema: ROUTE_SCHEMA },
   )
   if (!got) throw new Error('router returned nothing')
-  return unwrapRoute(got.route)
+  const wrapped = unwrapRoute(got.route) !== got.route
+  return { route: unwrapRoute(got.route), router: wrapped ? got.route : got }
 }
 
 // Returns a failed outcome, or null once the planner has staged the plan.
@@ -138,10 +146,14 @@ const planOne = async (it, route, source) => {
   return plan && plan.status === 'complete' ? null : failed(it, `planner returned ${plan ? plan.status : 'nothing'}`)
 }
 
+// An issue that arrived with its route made no router call, so its outcome has no `router` key.
+const withRouter = ({ router }) => (router === undefined ? {} : { router })
+
 const decideOne = async (it) => {
-  const route = it.route || (await routeIssue(it))
+  const routed = it.route ? { route: it.route } : await routeIssue(it)
+  const { route } = routed
   const first = classify(route)
-  if (first === 'park') return { issue: it.issue, outcome: 'park', route }
+  if (first === 'park') return { issue: it.issue, outcome: 'park', route, ...withRouter(routed) }
   if (first === 'investigate') {
     for (const flag of ROUTE_FLAGS_INVESTIGATE.filter((name) => route[name] === true)) {
       const subMode = SUB_MODE_BY_FLAG[flag]
@@ -153,7 +165,8 @@ const decideOne = async (it) => {
     }
     const failure = await planOne(it, route, ' from the investigator note')
     if (failure) return failure
-    return { issue: it.issue, outcome: 'investigate', route: await routeIssue(it) }
+    const rerouted = await routeIssue(it)
+    return { issue: it.issue, outcome: 'investigate', route: rerouted.route, ...withRouter(rerouted) }
   }
   if (first === 'design-concept') {
     const staged = unwrapStatus(await agent(
@@ -161,11 +174,11 @@ const decideOne = async (it) => {
       { agentType: role('planner'), model: 'opus', label: `design #${it.issue}`, phase: 'Decide', schema: DONE_SCHEMA },
     ))
     if (!staged || staged.status !== 'complete') return failed(it, `planner (design) returned ${staged ? staged.status : 'nothing'}`)
-    return { issue: it.issue, outcome: 'design-concept', route }
+    return { issue: it.issue, outcome: 'design-concept', route, ...withRouter(routed) }
   }
   const failure = await planOne(it, route, '')
   if (failure) return failure
-  return { issue: it.issue, outcome: 'implement', route }
+  return { issue: it.issue, outcome: 'implement', route, ...withRouter(routed) }
 }
 
 const gateIssue = (it) =>

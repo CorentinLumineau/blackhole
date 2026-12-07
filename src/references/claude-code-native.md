@@ -117,9 +117,11 @@ re-sorting and no slicing, in two modes:
 
 1. `decide` routes each issue, investigates it when the route asks, and plans every issue that is not parked
    or a design concept (design stages its own artifact), so an `implement` outcome carries a staged plan.
-   It returns each issue's route.
+   It returns each issue's route flags as `outcomes[].route` and, beside it, `outcomes[].router`: the
+   complete router return (`status`, `route`, `trigger`, `local_analyze`), present when the router ran.
 2. The orchestrator itself records those routes, serially, one issue at a time, with
    `bun run scripts/record-route.ts --campaign-dir <abs repo-root>/.blackhole --issue <N> --route-file <path>`,
+   writing `outcomes[N].router` to the file (never `route`, which `record-route.ts` refuses),
    because `queue.json` and `findings-ledger.json` have one writer (`blackhole-state.md` § Single-writer
    invariant) and the workflow writes neither.
 3. `dispatch` checks the host memory floor, then per issue runs the dispatch gate, the claim, the
