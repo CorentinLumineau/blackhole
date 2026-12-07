@@ -36,6 +36,15 @@ describe('rootCauseRecordErrors (issue #2043)', () => {
     expect(rootCauseRecordErrors('Closes #7\n\n## Root-Cause Decision Record\n', bugfixPlan)).toHaveLength(1);
   });
 
+  test('### sub-headings inside the record do not end the section', () => {
+    const body = 'Closes #7\n\n## Root-Cause Decision Record\n### Root cause\nfoo\n### Why\nbar\n\n## Reuse Check\nnone\n';
+    expect(rootCauseRecordErrors(body, bugfixPlan)).toEqual([]);
+  });
+
+  test('a record heading inside a code fence does not count', () => {
+    expect(rootCauseRecordErrors('```\n## Root-Cause Decision Record\nx\n```\n', bugfixPlan)).toHaveLength(1);
+  });
+
   test('non-bugfix plan never requires the record', () => {
     expect(rootCauseRecordErrors('Closes #7\n', featurePlan)).toEqual([]);
   });
@@ -53,5 +62,10 @@ describe('main', () => {
     writeFileSync(body, goodBody);
     expect(main(['--body-file', body, '--plan', plan])).toBe(0);
     expect(main(['--plan', plan])).toBe(2);
+  });
+
+  test('exit 2 with a clear message when an input file is missing', () => {
+    expect(main(['--body-file', path.join(dir, 'absent.md'), '--plan', plan])).toBe(2);
+    expect(main(['--body-file', body, '--plan', path.join(dir, 'absent-plan.md')])).toBe(2);
   });
 });
