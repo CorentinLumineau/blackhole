@@ -4,12 +4,12 @@ import {
   extractProducerFieldValueLiterals,
   findManifestExampleEnumViolations,
   findManifestFieldNameMismatch,
-  findManifestWriterViolations,
   findMissingMandatoryPairing,
   findProducerEnumViolations,
   parseManifestFieldTable,
   runChecks,
 } from './checks/staging-schema.check.ts';
+import { findManifestWriterViolations } from './lib/staging-writer-violations.ts';
 
 // Issue #482: pins the ADR-021 D1 staging contract (`.blackhole/staged/<issue>/manifest.json`'s
 // field names and enum values, documented in `blackhole-state.md` § Staging) against silent

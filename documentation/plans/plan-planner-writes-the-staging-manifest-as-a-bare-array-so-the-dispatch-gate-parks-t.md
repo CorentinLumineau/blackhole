@@ -21,6 +21,7 @@ Finding: `planner.md` and `investigator.md` already name `stage-manifest.ts appe
 - `src/references/gate-modules/11-promote-review-artifact.md`
 - `scripts/checks/staging-schema.check.ts`
 - `scripts/verify.staging-schema.test.ts`
+- `scripts/lib/staging-writer-violations.ts` (new; Scope Amendment 2026-12-07, review round 1, F-01405: holds `findManifestWriterViolations`, its regexes and scanned-source list so `staging-schema.check.ts` stays under its 218-LOC file budget)
 
 Plus all generated dist trees per `scripts/lib/build/targets.ts`.
 
