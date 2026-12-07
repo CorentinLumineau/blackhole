@@ -20,7 +20,7 @@ Delete]` — ADR-021 A2).
     consumer repo (resolves `vendor/blackhole` or `BLACKHOLE_PLUGIN_ROOT`).
 *   **Stage**: write CLI outputs under `.blackhole/staged/<issue>/` and append one manifest entry
     for `review.md` (`route: "review"`, `produced_by: "implementer"`, `sub_mode: null`,
-    `target_kind: "new_file"`). No `documentation/INDEX.md` `append_row` entry — the root index
+    `target_kind: "new_file"`) via `bun run --cwd <abs repo-root> scripts/stage-manifest.ts append --manifest <abs repo-root>/.blackhole/staged/<issue>/manifest.json --issue <N> --entry-json '<entry json>'` (atomic `.tmp` + rename, never a shell redirect; exit 1 means refused, fix and re-run; an entry containing an apostrophe goes in a file passed as `--entry-file <path>`). No `documentation/INDEX.md` `append_row` entry — the root index
     is regenerated at carry time (issue #832, ADR-031 Phase 2), so the CLI's `index-row.md` is
     not staged.
 *   **Carry**: run the § Carry Staged Artifacts branches for the new entries; commit and push on the

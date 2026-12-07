@@ -4,6 +4,7 @@ import {
   extractProducerFieldValueLiterals,
   findManifestExampleEnumViolations,
   findManifestFieldNameMismatch,
+  findManifestWriterViolations,
   findMissingMandatoryPairing,
   findProducerEnumViolations,
   parseManifestFieldTable,
@@ -213,13 +214,66 @@ describe('findMissingMandatoryPairing (V-STAGE-03)', () => {
   });
 });
 
-describe('runChecks (real tree)', () => {
-  test('returns exactly V-STAGE-01 through V-STAGE-03, in that order', () => {
-    const results = runChecks();
-    expect(results.map((r) => r.id)).toEqual(['V-STAGE-01', 'V-STAGE-02', 'V-STAGE-03']);
+describe('findManifestWriterViolations', () => {
+  const compliant = [
+    'Append the entry via `bun run scripts/stage-manifest.ts append --manifest <m> --issue 1 --entry-json \'{}\'`',
+    '(never a shell redirect).',
+    '',
+    '```json',
+    '{ "issue": 1, "entries": [] }',
+    '```',
+  ].join('\n');
+
+  test('a compliant prompt (writer named, object-form example) yields no violations', () => {
+    expect(findManifestWriterViolations(compliant, 'fixture.md')).toEqual([]);
   });
 
-  test('all three checks pass against the current, unmodified tree', () => {
+  test('an append instruction in a prompt that never names stage-manifest.ts is flagged', () => {
+    const content = 'Stage the output and append one manifest entry for review.md.';
+    const v = findManifestWriterViolations(content, 'fixture.md');
+    expect(v.length).toBe(1);
+    expect(v[0]).toContain('fixture.md');
+    expect(v[0]).toContain('stage-manifest.ts');
+  });
+
+  test('a negated mention ("append no manifest entry") is not an instruction', () => {
+    expect(findManifestWriterViolations('skip staging: append no manifest entry.', 'fixture.md')).toEqual([]);
+  });
+
+  test('a shell redirect into manifest.json is flagged', () => {
+    const v = findManifestWriterViolations('Run `echo "$E" > .blackhole/staged/1/manifest.json` via stage-manifest.ts.', 'fixture.md');
+    expect(v.length).toBe(1);
+    expect(v[0]).toContain('redirect');
+  });
+
+  test('a heredoc or tee into manifest.json is flagged', () => {
+    expect(findManifestWriterViolations('cat <<EOF > staged/1/manifest.json', 'f.md').length).toBe(1);
+    expect(findManifestWriterViolations('echo x | tee staged/1/manifest.json', 'f.md').length).toBe(1);
+  });
+
+  test('a read of manifest.json (grep) is not a write', () => {
+    expect(findManifestWriterViolations('grep -q \'"route": "plan"\' .blackhole/staged/1/manifest.json', 'f.md')).toEqual([]);
+  });
+
+  test('a fenced JSON manifest example whose top level is an array is flagged', () => {
+    const content = ['```json', '[', '  { "route": "plan", "staged_path": "a", "target_kind": "new_file" }', ']', '```'].join('\n');
+    const v = findManifestWriterViolations(content, 'fixture.md');
+    expect(v.length).toBe(1);
+    expect(v[0]).toContain('bare array');
+  });
+
+  test('an unrelated top-level JSON array in a fence is not flagged', () => {
+    expect(findManifestWriterViolations(['```json', '["a", "b"]', '```'].join('\n'), 'f.md')).toEqual([]);
+  });
+});
+
+describe('runChecks (real tree)', () => {
+  test('returns exactly V-STAGE-01 through V-STAGE-04, in that order', () => {
+    const results = runChecks();
+    expect(results.map((r) => r.id)).toEqual(['V-STAGE-01', 'V-STAGE-02', 'V-STAGE-03', 'V-STAGE-04']);
+  });
+
+  test('all checks pass against the current, unmodified tree', () => {
     const results = runChecks();
     for (const r of results) {
       expect(r.ok).toBe(true);
