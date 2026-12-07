@@ -3,8 +3,10 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { computeWaves } from '../scripts/lib/campaign-status/queue.ts';
 import { lintWaiverText } from '../scripts/lib/dispatch-waiver-lint.ts';
+import { findUnloadedAuditModules, requiredAuditModules } from '../scripts/lib/audit-module-triggers.ts';
 import { planRecordRoute } from '../scripts/lib/record-route.ts';
 import { DEFAULT_RESOURCE_GATE, evaluateResourceGate } from '../scripts/lib/resource-gate.ts';
+import { isReviewerInput } from '../scripts/review-aggregate.ts';
 
 // The script is plain JavaScript with no exports: run its text as an async function body with the
 // workflow hooks passed in as parameters.
@@ -52,7 +54,7 @@ const answer = (gate: unknown, host: unknown = GO) => (_p: string, opts: Record<
   if (label.startsWith('gate')) return gate;
   if (label === 'resource gate') return host;
   if (label.startsWith('implement')) return { status: 'complete', pr_number: 7 };
-  if (label.startsWith('review')) return { verdict: 'LGTM' };
+  if (label.startsWith('review')) return { status: 'complete', findings: [] };
   if (label.startsWith('route')) return { status: 'routed', route: {}, trigger: 'initial', local_analyze: null };
   return { status: 'complete' };
 };
@@ -265,7 +267,7 @@ describe('decide mode', () => {
         const label = String(opts.label);
         if (label.startsWith('gate')) return { exit: 0 };
         if (label.startsWith('implement')) return { status: 'complete: PR #12 opened on blackhole/issue-12', pr_number: 12 };
-        if (label.startsWith('review')) return { verdict: 'LGTM' };
+        if (label.startsWith('review')) return { status: 'complete', findings: [] };
         return { status: 'complete' };
       };
       const { result, calls } = await run({ mode: 'dispatch', ...BASE, issues: [{ issue: 1, route: {} }] }, { agent: stub });
@@ -278,7 +280,7 @@ describe('decide mode', () => {
         const label = String(opts.label);
         if (label.startsWith('gate')) return { exit: 0 };
         if (label.startsWith('implement')) return { status: '{"status":"complete","pr_number":7}', pr_number: 7 };
-        if (label.startsWith('review')) return { verdict: 'LGTM' };
+        if (label.startsWith('review')) return { status: 'complete', findings: [] };
         return { status: 'complete' };
       };
       const { result, calls } = await run({ mode: 'dispatch', ...BASE, issues: [{ issue: 1, route: {} }] }, { agent: stub });
@@ -375,12 +377,64 @@ describe('the workflow cannot waive a gate', () => {
     expect(review).not.toContain('Staged manifest');
   });
 
-  test('reviewer findings reach the implement outcome', async () => {
-    const findings = [{ vcode: 'V-TEST-01', severity: 'BLOCK' }];
-    const agent = (p: string, opts: Record<string, any>) =>
-      String(opts.label).startsWith('review') ? { verdict: 'changes', findings } : answer({ exit: 0 })(p, opts);
-    const { result } = await run({ mode: 'dispatch', ...BASE, issues: [{ issue: 9, route: {} }] }, { agent });
-    expect(result.outcomes[0].review).toEqual({ verdict: 'changes', findings });
+  describe('the dispatch outcome carries the whole worker returns', () => {
+    const ctx = { changedFiles: ['src/a.ts'], config: { docs_governance: { enabled: true } } };
+    const loaded = requiredAuditModules(ctx);
+    const reviewReturn = {
+      status: 'complete',
+      findings: [{ vcode: 'V-TEST-01', severity: 'BLOCK' }],
+      loaded_modules: loaded,
+      recheck: [{ id: 'F-1', result: 'fixed' }],
+      verification: [{ id: 'F-2', verdict: 'CONFIRMED' }],
+      verification_legs: [{ mode: 'executed' }],
+      criteria: [{ criterion: 'c', verdict: 'PASS' }],
+    };
+    const implReturn = {
+      status: 'complete',
+      pr_number: 7,
+      evidence: { command: 'c', result: 'r' },
+      decision_records: [{ kind: 'root-cause' }],
+    };
+    const agent = (p: string, opts: Record<string, any>) => {
+      const label = String(opts.label);
+      if (label.startsWith('review')) return reviewReturn;
+      if (label.startsWith('implement')) return implReturn;
+      return answer({ exit: 0 })(p, opts);
+    };
+    const dispatch = () => run({ mode: 'dispatch', ...BASE, issues: [{ issue: 9, route: {} }] }, { agent });
+
+    test('review is the reviewer return that review-aggregate accepts as is', async () => {
+      const { result } = await dispatch();
+      const review = result.outcomes[0].review;
+      expect(review).toEqual(reviewReturn);
+      expect(isReviewerInput(review)).toBe(true);
+      expect(loaded).toContain('10-companion-file-audit.md');
+      expect(findUnloadedAuditModules(ctx, review.loaded_modules)).toEqual([]);
+    });
+
+    test('the retired verdict shape is refused by the aggregate validator', () => {
+      expect(isReviewerInput({ verdict: 'LGTM', findings: [] })).toBe(false);
+    });
+
+    test('the review schema declares the reviewer contract and the prompt names it', async () => {
+      const { calls } = await dispatch();
+      const call = byRole(calls, 'reviewer')[0];
+      expect(call.opts.schema.required).toEqual(['status', 'findings']);
+      for (const key of ['status', 'findings', 'error', 'recheck', 'verification', 'verification_legs', 'criteria', 'loaded_modules']) {
+        expect(Object.keys(call.opts.schema.properties)).toContain(key);
+      }
+      expect(call.prompt).toContain('reviewer-schemas.md');
+      expect(call.prompt).toContain('loaded_modules');
+    });
+
+    test('implementer is the implementer return and its schema declares the contract', async () => {
+      const { result, calls } = await dispatch();
+      expect(result.outcomes[0].implementer).toEqual(implReturn);
+      const keys = Object.keys(byRole(calls, 'implementer')[0].opts.schema.properties);
+      for (const key of ['decision_records', 'evidence', 'branch', 'tests_passed', 'touch_paths_honored', 'ac_results', 'new_findings', 'filed_issues']) {
+        expect(keys).toContain(key);
+      }
+    });
   });
 
   test.each([

@@ -40,16 +40,48 @@ const VERDICT_SCHEMA = {
 }
 // The gate result is a bare integer; a missing or non-integer value is a refusal (see passesGate).
 const GATE_SCHEMA = { type: 'object', properties: { exit: { type: 'integer' } }, required: ['exit'] }
+// The schemas are the structured-output contracts the harness enforces: a field they leave out is dropped
+// from the agent return. Both carry the role's whole return (implementer-schemas.md, reviewer-schemas.md),
+// loosely typed, so the outcome hands the orchestrator the same object a direct spawn would return.
+const OBJECTS = { type: 'array', items: OBJECT }
 const IMPL_SCHEMA = {
   type: 'object',
-  properties: { status: { type: 'string', enum: STATUS_ENUM }, pr_number: { type: 'integer' } },
+  properties: {
+    status: { type: 'string', enum: STATUS_ENUM },
+    pr_number: { type: 'integer' },
+    branch: { type: 'string' },
+    tests_passed: { type: 'boolean' },
+    touch_paths_honored: { type: 'boolean' },
+    execution_mode: { type: 'string' },
+    task_type: { type: 'string' },
+    escalation_trigger: { type: 'string' },
+    blocked_step: { type: 'string' },
+    evidence: OBJECT,
+    new_findings: OBJECTS,
+    filed_issues: { type: 'array' },
+    decision_records: OBJECTS,
+    sprint_contract_status: { type: 'string' },
+    ac_results: OBJECTS,
+    visual_evidence: OBJECTS,
+    companion_repairs: OBJECTS,
+    conflict_hunks: OBJECTS,
+  },
   required: ['status'],
 }
-// `findings` is passed through untouched so the orchestrator can feed review-aggregate.ts and the ledger.
+// The reviewer's whole return: scripts/review-aggregate.ts --reviewer-file takes it as is.
 const REVIEW_SCHEMA = {
   type: 'object',
-  properties: { verdict: { type: 'string' }, findings: { type: 'array', items: { type: 'object' } } },
-  required: ['verdict'],
+  properties: {
+    status: { type: 'string', enum: ['complete', 'error'] },
+    findings: OBJECTS,
+    error: { type: 'string' },
+    recheck: OBJECTS,
+    verification: OBJECTS,
+    verification_legs: OBJECTS,
+    criteria: OBJECTS,
+    loaded_modules: { type: 'array', items: { type: 'string' } },
+  },
+  required: ['status', 'findings'],
 }
 
 const flagged = (route, names) => names.some((name) => route[name] === true)
@@ -211,10 +243,10 @@ const dispatchOne = async (it) => {
     return { issue: it.issue, outcome: 'park', route, gate_exit: 0 }
   }
   const review = await agent(
-    `Review pull request #${done.pr_number} for ${context(it)}. Follow the reviewer role contract.`,
+    `Review pull request #${done.pr_number} for ${context(it)}. Follow the reviewer role contract and return the shape in reviewer-schemas.md § Reviewer (\`status\`, \`findings\`, never \`verdict\`). Read every on-demand audit module from reviewer.md § On-demand audit modules whose \`Load when\` holds for the diff, and list each one's file name in \`loaded_modules\`.`,
     { agentType: role('reviewer'), model: 'sonnet', label: `review #${it.issue}`, phase: 'Dispatch', schema: REVIEW_SCHEMA },
   )
-  return { issue: it.issue, outcome: 'implement', route, gate_exit: 0, pr_number: done.pr_number, review }
+  return { issue: it.issue, outcome: 'implement', route, gate_exit: 0, pr_number: done.pr_number, review, implementer: done }
 }
 
 if (mode === 'decide') {

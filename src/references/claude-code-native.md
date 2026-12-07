@@ -135,8 +135,10 @@ absent; the orchestrator treats it as a blocked issue. Campaign roles spawn unde
 (`blackhole:router`, `blackhole:investigator`, ...); the optional `agentPrefix` arg (default `blackhole:`)
 overrides it. `decide` spawns one investigator per set `needs_research`, `needs_investigation` or
 `needs_analysis` flag and names its sub-mode in the prompt. An `implement` outcome also carries an optional `review`
-field, the reviewer's `{verdict, findings[]}` passed through unchanged, so `findings` reach
-`scripts/review-aggregate.ts` and the ledger.
+field, the reviewer's whole return (`reviewer-schemas.md` § Reviewer) passed through unchanged, so it
+can be written to a file as is for `scripts/review-aggregate.ts --reviewer-file`, and an `implementer`
+field, the implementer's whole return (`implementer-schemas.md` § Implementer), so `decision_records`
+and `evidence` are available for the V-FIX-01 cross-check.
 {{/claude}}
 {{#cursor}}
 ### Cursor (desktop, Cloud, CLI)

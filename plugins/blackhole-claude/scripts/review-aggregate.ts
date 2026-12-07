@@ -553,7 +553,8 @@ function parseArgs(argv: string[]): {
   };
 }
 
-function isReviewerInput(value: unknown): value is ReviewerInput {
+/** Validates the reviewer return shape `{status: complete|error, findings[]}` that `--reviewer-file` reads. */
+export function isReviewerInput(value: unknown): value is ReviewerInput {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     return false;
   }
