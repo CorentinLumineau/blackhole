@@ -161,7 +161,7 @@ appears by name under Other config.
 (`usage-source.ts`; the host `run-context.json` records, else the environment's; Cursor has none, so
 the panel says `usage not probed — <reason>`): on Claude, the rate-limit cache
 `pace-gate.ts` and `usage-budget.ts` read (`resolveRateLimitCachePath`: `resource_policy.pace.cache_path`,
-else `$CLAUDE_CONFIG_DIR/cache/rate-limits.json`, else `~/.claude/cache/rate-limits.json`; stale past `resource_policy.pace.max_age_seconds`) and
+else `$CLAUDE_CONFIG_DIR/cache/rate-limits.json`, else `~/.claude/cache/rate-limits.json`; stale past the pace gate's fixed `600` s max age) and
 shows: the **5-hour** % and reset, only when the plan has a current five_hour window (a weekly-only
 plan shows no 5-hour row); the **Weekly** % and reset; **Workers allowed** with the
 `workersAllowed()` verdict and its first reason (`unavailable` with `parallel_max` when
@@ -169,7 +169,7 @@ plan shows no 5-hour row); the **Weekly** % and reset; **Workers allowed** with 
 threshold (`no_new_starts_at`, `stop_campaign_at`): `weekly X% reached around <day HH:MM UTC>`,
 or `not reached before the reset`, from the pace since the weekly window opened at 0%
 (`forecastWeekly()`); **Weekly target** (`usage_budget.weekly.target_at_reset`, when set); **Pace**; the reading's age; and **Usage windows**, the windows the reading shows and its source. With no current reading it says
-`usage not probed — <reason>`, except when the cache is only older than `max_age_seconds` and still
+`usage not probed — <reason>`, except when the cache is only older than that max age and still
 carries a current weekly window: then it shows that last reading, its age and, with a target, where
 the line from 0% at the window start to `target_at_reset` at the reset stands now
 (`weekly 21% at Tue 17 Nov 05:54 UTC, 4h 15m old (stale); target line 22.5% now`). Pacing still

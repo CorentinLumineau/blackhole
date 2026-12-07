@@ -3,7 +3,7 @@ import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { withTempDir } from './lib/test-fixtures.ts';
-import { DEFAULT_GH_BUDGET, GH_BUDGET_CONSUMER_TIMEOUT_ENV, GH_BUDGET_CONSUMER_TIMEOUT_MS, evaluateGhBudget, parseRateLimit, resolveGhBudgetThresholds } from './lib/gh-budget.ts';
+import { DEFAULT_GH_BUDGET, GH_BUDGET_CONSUMER_TIMEOUT_ENV, GH_BUDGET_CONSUMER_TIMEOUT_MS, evaluateGhBudget, parseRateLimit } from './lib/gh-budget.ts';
 
 const script = path.resolve(import.meta.dir, 'gh-budget.ts');
 const RESET = 1800000000;
@@ -54,9 +54,10 @@ describe('evaluateGhBudget boundaries', () => {
     expect(v.reset).toBe(RESET);
     expect(v.pct).toBe(50);
   });
-  test('configured thresholds move the boundaries', () => {
-    expect(verdictFor(2500, { resource_policy: { gh_budget: { back_off_pct: 60, stop_pct: 55 } } }).verdict).toBe('stop');
-    expect(verdictFor(500, { resource_policy: { gh_budget: { back_off_pct: 5, stop_pct: 2 } } }).verdict).toBe('ok');
+  test('a retired resource_policy.gh_budget block in config leaves the fixed thresholds in force', () => {
+    expect(verdictFor(2500, { resource_policy: { gh_budget: { back_off_pct: 60, stop_pct: 55 } } }).verdict).toBe('ok');
+    expect(verdictFor(499, { resource_policy: { gh_budget: { back_off_pct: 5, stop_pct: 2 } } }).verdict).toBe('stop');
+    expect(verdictFor(499, { resource_policy: { gh_budget: { stop_pct: 'x' } } }).verdict).toBe('stop');
   });
 });
 
@@ -159,20 +160,6 @@ describe('consumer scripts/gh-budget.sh', () => {
 });
 
 describe('thresholds and parsing', () => {
-  test('wrong-typed threshold exits 2', () => {
-    withTempDir('gh-budget', (dir) => {
-      fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ resource_policy: { gh_budget: { stop_pct: 'x' } } }));
-      const r = run(dir, stubGh(dir, rateJson(5000)));
-      expect(r.status).toBe(2);
-      expect(r.stderr).toContain('resource_policy.gh_budget.stop_pct');
-    });
-  });
-  test('stop_pct not below back_off_pct throws', () => {
-    expect(() => resolveGhBudgetThresholds({ resource_policy: { gh_budget: { stop_pct: 40 } } })).toThrow(/less than/);
-  });
-  test('absent block gives the defaults', () => {
-    expect(resolveGhBudgetThresholds({})).toEqual({ backOffPct: 30, stopPct: 10 });
-  });
   test('parseRateLimit reads resources.core', () => {
     expect(parseRateLimit(rateJson(7))).toEqual({ limit: 5000, remaining: 7, reset: RESET });
   });

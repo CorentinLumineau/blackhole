@@ -1,5 +1,5 @@
-import { DEFAULT_PACE_GATE, resolvePaceGateThresholds, type PaceGateThresholds } from '../pace-gate.ts';
-import { DEFAULT_RESOURCE_GATE, resolveResourceGateThresholds, type ResourceGateThresholds } from '../resource-gate.ts';
+import { DEFAULT_PACE_GATE } from '../pace-gate.ts';
+import { DEFAULT_RESOURCE_GATE } from '../resource-gate.ts';
 import { parallelMaxOf, resolveBudgetSettings } from './budget.ts';
 import type { BudgetPanel, LaunchRow, LaunchRowKey } from './types.ts';
 
@@ -28,7 +28,7 @@ export const LAUNCH_ROW_CLAIMS: Record<LaunchRowKey, readonly RowClaim[]> = {
     { block: 'docs_governance', keys: ['enabled'] },
   ],
   autonomy: [{ block: 'autonomy', keys: ['mode', 'confidence_threshold', 'design_autonomy', 'never_bypass'] }],
-  resource_policy: [{ block: 'resource_policy', keys: ['fan_out_override', 'mitigations', 'testlock_carveout', 'pace'] }],
+  resource_policy: [{ block: 'resource_policy', keys: ['fan_out_override', 'mitigations', 'testlock_carveout'] }],
   wave_scheduling: [{ block: 'wave_scheduling', keys: ['shard_by_touch_path', 'hot_files_max_one_per_wave', 'batched_checks_pr'] }],
   peers: [{ block: 'usage_budget', keys: ['coordination'] }],
   decisions: ['decisions'],
@@ -73,22 +73,6 @@ const row = (key: LaunchRowKey, header: string, value: string, consequence: stri
   adjustable: false,
 });
 
-// A bad threshold is reported by the resolvers' own error where it matters; a display row shows the defaults.
-function paceGate(config: Obj): PaceGateThresholds {
-  try {
-    return resolvePaceGateThresholds(config);
-  } catch {
-    return DEFAULT_PACE_GATE;
-  }
-}
-function resourceGate(config: Obj): ResourceGateThresholds {
-  try {
-    return resolveResourceGateThresholds(config);
-  } catch {
-    return DEFAULT_RESOURCE_GATE;
-  }
-}
-
 const ageText = (seconds: number): string => (seconds < 90 ? `${Math.round(seconds)} s old` : `${Math.round(seconds / 60)} min old`);
 
 const readingText = (b: BudgetPanel): string =>
@@ -96,7 +80,7 @@ const readingText = (b: BudgetPanel): string =>
 
 /** The Pacing row of a run: whether pacing is off, absent or on, its thresholds, the pace gate and where the reading came from. Display-only. */
 export function runPacingRow(config: Obj, budget: BudgetPanel): LaunchRow {
-  const maxAge = paceGate(config).maxAgeSeconds;
+  const maxAge = DEFAULT_PACE_GATE.maxAgeSeconds;
   const tail = [`pace gate max age ${maxAge} s`, readingText(budget)];
   const resolved = resolveBudgetSettings(config);
   const make = (state: string, consequence: string, ...detail: string[]): LaunchRow =>
@@ -132,7 +116,7 @@ export function autonomyRow(config: Obj): LaunchRow {
 
 /** The Resource policy row: the fan-out override, mitigations, test-lock carve-out and the two gate thresholds. Names presence and counts, never the free text. Display-only. */
 export function resourcePolicyRow(config: Obj): LaunchRow {
-  const gate = resourceGate(config);
+  const gate = DEFAULT_RESOURCE_GATE;
   if (absent(config, 'resource_policy')) {
     return row('resource_policy', 'Resources', 'absent: defaults', `The resource gate defers a batch below ${gate.deferBelowMemMb} MB free memory; the test-lock wrapper is mandatory.`);
   }
@@ -145,7 +129,7 @@ export function resourcePolicyRow(config: Obj): LaunchRow {
     plural(count(p.mitigations), 'mitigation'),
     carveOn ? `test-lock carve-out on (${plural(count(carve.conditions), 'condition')})` : 'test-lock carve-out off',
     `gate defers below ${gate.deferBelowMemMb} MB`,
-    `pace max age ${paceGate(config).maxAgeSeconds} s`,
+    `pace max age ${DEFAULT_PACE_GATE.maxAgeSeconds} s`,
   ].join(' · ');
   const consequence = override
     ? `Fan-out above the host cap runs by your earlier decision; the gate defers a batch below ${gate.deferBelowMemMb} MB.`

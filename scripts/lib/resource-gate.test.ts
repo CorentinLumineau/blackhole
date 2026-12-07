@@ -14,7 +14,6 @@ import {
   readHostSample,
   readNodeOsSample,
   readWindowsHostSample,
-  resolveResourceGateThresholds,
   type HostSample,
 } from './resource-gate.ts';
 import { makeTempDir } from './fs.ts';
@@ -123,23 +122,6 @@ describe('evaluateResourceGate', () => {
   });
 });
 
-describe('resolveResourceGateThresholds', () => {
-  test('absent resource_policy.gate resolves to the defaults', () => {
-    expect(resolveResourceGateThresholds({})).toEqual(DEFAULT_RESOURCE_GATE);
-  });
-
-  test('configured keys override only what they name', () => {
-    const t = resolveResourceGateThresholds({ resource_policy: { gate: { defer_below_mem_mb: 1000 } } });
-    expect(t.deferBelowMemMb).toBe(1000);
-    expect(t.fullAboveMemMb).toBe(DEFAULT_RESOURCE_GATE.fullAboveMemMb);
-  });
-
-  test('a non-numeric override is rejected rather than silently ignored', () => {
-    expect(() => resolveResourceGateThresholds({ resource_policy: { gate: { defer_above_dstate: 'ten' } } })).toThrow(
-      'resource_policy.gate.defer_above_dstate',
-    );
-  });
-});
 
 describe('readHostSample', () => {
   test('reads meminfo, loadavg and per-process stat files under the given proc root', () => {
@@ -196,13 +178,13 @@ describe('resource-gate CLI', () => {
     expect(run(['--requested', '2', '--proc-root', dir, '--nproc', 'abc']).code).toBe(2);
   });
 
-  test('a malformed resource_policy.gate value exits 2 with a one-line message', () => {
-    const dir = fakeProc('MemAvailable: 9000000 kB\n', '1.0 1 1 1/1 1\n', []);
+  test('a retired resource_policy.gate block in config is ignored: the fixed thresholds decide', () => {
+    const dir = fakeProc('MemAvailable: 2048000 kB\n', '1.0 1 1 1/1 1\n', []);
     const config = path.join(dir, 'config.json');
-    fs.writeFileSync(config, JSON.stringify({ resource_policy: { gate: { defer_above_dstate: 'ten' } } }));
-    const r = run(['--requested', '2', '--proc-root', dir, '--config', config]);
-    expect(r.code).toBe(2);
-    expect(r.err).toContain('resource_policy.gate.defer_above_dstate');
+    fs.writeFileSync(config, JSON.stringify({ resource_policy: { gate: { defer_below_mem_mb: 100, defer_above_dstate: 'ten' } } }));
+    const r = run(['--requested', '2', '--proc-root', dir, '--nproc', '4', '--config', config]);
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.out).verdict).toBe('defer');
   });
 
   test('missing --requested exits 2', () => {

@@ -35,13 +35,6 @@ export const DEFAULT_RESOURCE_GATE: ResourceGateThresholds = {
   deferAboveDState: 10,
 };
 
-const CONFIG_KEYS: Record<keyof ResourceGateThresholds, string> = {
-  deferBelowMemMb: 'defer_below_mem_mb',
-  fullAboveMemMb: 'full_above_mem_mb',
-  deferAboveLoadRatio: 'defer_above_load_ratio',
-  fullBelowLoadRatio: 'full_below_load_ratio',
-  deferAboveDState: 'defer_above_dstate',
-};
 
 export const parseMemAvailableMb = (meminfo: string): number | null => {
   const match = meminfo.match(/^MemAvailable:\s+(\d+)\s+kB/m);
@@ -195,17 +188,6 @@ export const collectHostSample = (opts: CollectHostSampleOptions): HostSample | 
   });
 };
 
-export const resolveResourceGateThresholds = (config: Record<string, unknown>): ResourceGateThresholds => {
-  const policy = (config.resource_policy ?? {}) as Record<string, unknown>;
-  const gate = (policy.gate ?? {}) as Record<string, unknown>;
-  const thresholds = { ...DEFAULT_RESOURCE_GATE };
-  for (const [field, key] of Object.entries(CONFIG_KEYS) as [keyof ResourceGateThresholds, string][]) {
-    if (gate[key] === undefined) continue;
-    if (typeof gate[key] !== 'number') throw new Error(`resource_policy.gate.${key} must be a number`);
-    thresholds[field] = gate[key] as number;
-  }
-  return thresholds;
-};
 
 export const evaluateResourceGate = (
   sample: HostSample | null,
