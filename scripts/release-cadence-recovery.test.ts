@@ -125,7 +125,7 @@ describe('cutRelease recovery for untagged prepared cadence releases (#1776)', (
   });
 
   test('resumes even when another PR landed on top of the prepare commit', async () => {
-    const shipped = makePrs(CADENCE_THRESHOLD).map((p) => p.title);
+    const shipped = makePrs(CADENCE_THRESHOLD).map((p) => `${p.title} (#${p.number})`);
     const state = makeDeps({
       headSubject: 'fix(doctor): later merged PR (#1782)',
       commits: logCommits('fix(doctor): later merged PR (#1782)', ...shipped, 'chore(release): prepare v1.2.0 [skip release]'),
@@ -140,6 +140,37 @@ describe('cutRelease recovery for untagged prepared cadence releases (#1776)', (
     expect(state.tagged).toEqual(['v1.2.0']);
     expect(state.pushed).toEqual(['v1.2.0']);
     expect(state.taggedRevs).toEqual([String(11).padStart(40, '0')]);
+  });
+
+  test('resumes a below-threshold prepared release (forced cut) with a PR on top, without --force', async () => {
+    const state = makeDeps({
+      headSubject: 'fix(doctor): later merged PR (#1782)',
+      commits: logCommits(
+        'fix(doctor): later merged PR (#1782)',
+        'feat: forced change (#1726)',
+        'chore(release): prepare v1.2.0 [skip release]',
+      ),
+    });
+    await cutRelease(cutArgs, state.deps);
+
+    expect(state.writtenNotes).toEqual([]);
+    expect(state.builtVersions).toEqual([]);
+    expect(state.validated).toEqual(['v1.2.0']);
+    expect(state.tagged).toEqual(['v1.2.0']);
+    expect(state.pushed).toEqual(['v1.2.0']);
+  });
+
+  test('a below-threshold untagged repo without a prepared release still does not cut', async () => {
+    const state = makeDeps({
+      notes: new Map<string, string>(),
+      headSubject: 'fix(doctor): later merged PR (#1782)',
+      commits: logCommits('fix(doctor): later merged PR (#1782)'),
+    });
+    await cutRelease(cutArgs, state.deps);
+
+    expect(state.tagged).toEqual([]);
+    expect(state.pushed).toEqual([]);
+    expect(state.logs.some((line) => line.startsWith('No cut'))).toBe(true);
   });
 
   test('fails closed when notes exist with matching package version but no matching prepare commit exists', async () => {

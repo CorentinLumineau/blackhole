@@ -696,9 +696,10 @@ describe('interval-only live cut (ADR-063 2026-12-03)', () => {
   });
 
   test('one age-due PR below the threshold does not cut', async () => {
-    const status = await dryRunStatus(dry, mockDeps({ prs: nPrs(1), tagDate: old }));
+    const ageDue = [pr(1, 'feat: cadence', '2026-12-01T00:00:00Z')];
+    const status = await dryRunStatus(dry, mockDeps({ prs: ageDue, tagDate: old }));
     expect(status.cut).toBe(false);
-    const deps = mockDeps({ prs: nPrs(1), tagDate: old });
+    const deps = mockDeps({ prs: ageDue, tagDate: old });
     await cutRelease(cutArgs, deps);
     expect(deps.bits.tagged).toEqual([]);
     expect(deps.bits.pushed).toEqual([]);

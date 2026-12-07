@@ -50,4 +50,4 @@ The immediate cut that would replace the per-PR bump is not live. `IMMEDIATE_PAT
 
 ## Post-acceptance amendments
 
-None yet.
+- 2026-12-07 (#2033): the owner ruling of 2026-12-03 (ADR-063) makes the live cut interval-only. The immediate class in decision 4 and the Consequences is offline `release-policy` classification only: a `templates/hooks/**` change ships in the next cut, which fires at the 10-PR threshold or on a `force` dispatch, not at once. The "one cut" guarantee therefore bounds the window by the interval, not by one Verify run; the `force` dispatch remains the way to shorten it.

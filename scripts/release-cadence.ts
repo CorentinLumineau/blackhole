@@ -624,7 +624,15 @@ export async function cutRelease(args: CliArgs, deps: ReleaseCadenceDeps): Promi
     return;
   }
 
-  const first = evaluateCadence(deps, args.force);
+  // An untagged prepared release always resumes: its notes and version bump are already on main,
+  // so the interval gate (which a forced below-threshold cut never met) must not strand it.
+  const resumePrepared = commits.some((c) => {
+    const preparedTag = orphanReleaseTag(c.subject);
+    return preparedTag !== null && isAlreadyPreparedCadenceRelease(preparedTag, preparedTag.slice(1), latestTag, deps);
+  });
+  const gateForce = args.force || resumePrepared;
+
+  const first = evaluateCadence(deps, gateForce);
   if (!first.decision.cut) {
     deps.log(`No cut (${first.decision.class}): ${first.decision.reason}`);
     return;
@@ -639,7 +647,7 @@ export async function cutRelease(args: CliArgs, deps: ReleaseCadenceDeps): Promi
     return;
   }
 
-  const second = evaluateCadence(deps, args.force);
+  const second = evaluateCadence(deps, gateForce);
   if (!second.decision.cut) {
     deps.log(
       `Post-lock re-check: ${second.decision.class} — ${second.decision.reason}; another run may have released.`,
