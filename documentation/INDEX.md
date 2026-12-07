@@ -416,6 +416,7 @@
 | reviews/review-docs-pin-cwd-on-ledger-migration-example-and-document-dispatch-refused-branch.md | Review artifact for issue #1850 (LGTM) | review | current | on file change |
 | reviews/review-docs-plans-carry-retro-staged-plans-for-7-campaign-prs.md | Review artifact for issue #1886 (LGTM) | review | current | on file change |
 | reviews/review-docs-playbooks-never-gh-run-watch-without-interval-120-budget-bulk-scans.md | Review artifact for issue #1869 (LGTM) | review | current | on file change |
+| reviews/review-docs-release-adr-060-banner-runbook-and-manual-path-cleanup-adr-063-slice-3.md | Review artifact for issue #2023 (LGTM) | review | current | on file change |
 | reviews/review-docs-review-core-per-dispatch-mode-reviewer-prompt-requirements-verification-mod.md | Review artifact for issue #709 (LGTM) | review | current | on file change |
 | reviews/review-docs-run-context-document-hostadapter-hosts-grokbot-and-generic.md | Review artifact for issue #1772 (LGTM) | review | current | on file change |
 | reviews/review-docs-stack-live-write-probe-settles-native-stacked-pr-behavior-u1-u4.md | Review artifact for issue #1742 (LGTM) | review | current | on file change |
