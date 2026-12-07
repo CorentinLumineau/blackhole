@@ -160,6 +160,49 @@ describe('cutRelease recovery for untagged prepared cadence releases (#1776)', (
     expect(state.pushed).toEqual(['v1.2.0']);
   });
 
+  test('does not resume a below-threshold prepared release when a later PR raises the bump', async () => {
+    const state = makeDeps({
+      pkgVersion: '1.1.1',
+      notes: new Map([['v1.1.1', 'existing notes']]),
+      headSubject: 'feat: later (#1782)',
+      commits: logCommits('feat: later (#1782)', 'fix: small (#1726)', 'chore(release): prepare v1.1.1 [skip release]'),
+    });
+    await cutRelease(cutArgs, state.deps);
+
+    expect(state.tagged).toEqual([]);
+    expect(state.pushed).toEqual([]);
+    expect(state.logs.some((line) => line.startsWith('No cut'))).toBe(true);
+  });
+
+  describe('resume evidence legs, each missing leg means no cut below the threshold', () => {
+    const below = {
+      headSubject: 'fix(doctor): later merged PR (#1782)',
+      commits: logCommits(
+        'fix(doctor): later merged PR (#1782)',
+        'feat: forced change (#1726)',
+        'chore(release): prepare v1.2.0 [skip release]',
+      ),
+    };
+    test.each([
+      ['notes missing', { notes: new Map<string, string>() }],
+      ['package version mismatch', { pkgVersion: '1.1.0' }],
+      ['tag already present locally', { localTags: new Set(['v1.2.0']) }],
+      ['tag already present remotely', { remoteTags: new Set(['v1.2.0']) }],
+    ])('%s', async (_name, extra) => {
+      const state = makeDeps({ ...below, ...extra });
+      const exitSpy = spyOn(process, 'exit').mockImplementation(((code?: number) => {
+        throw new ProcessExitError(code);
+      }) as never);
+      try {
+        await cutRelease(cutArgs, state.deps).catch(() => undefined);
+      } finally {
+        exitSpy.mockRestore();
+      }
+      expect(state.tagged).toEqual([]);
+      expect(state.pushed).toEqual([]);
+    });
+  });
+
   test('a below-threshold untagged repo without a prepared release still does not cut', async () => {
     const state = makeDeps({
       notes: new Map<string, string>(),
