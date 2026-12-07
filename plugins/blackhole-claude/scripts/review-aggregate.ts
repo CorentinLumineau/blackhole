@@ -553,7 +553,7 @@ function parseArgs(argv: string[]): {
   };
 }
 
-function isReviewerInput(value: unknown): value is ReviewerInput {
+export function isReviewerInput(value: unknown): value is ReviewerInput {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     return false;
   }
