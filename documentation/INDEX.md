@@ -516,6 +516,7 @@
 | reviews/review-fix-plan-template-generalize-facts-ts-literal-bump-prohibition.md | Review artifact for issue #769 (LGTM) | review | current | on file change |
 | reviews/review-fix-promote-review-artifact-byte-order-safe-sort-comparator.md | Review artifact for issue #791 (LGTM, 0 deferred WARN) | review | current | on file change |
 | reviews/review-fix-release-atomic-push-and-resume-for-untagged-cadence-releases-1776.md | Review artifact for issue #1776 (LGTM) | review | current | on file change |
+| reviews/review-fix-release-live-cut-still-cuts-on-immediate-and-age-classes-against-the-adr-063.md | Review artifact for issue #2033 (LGTM) | review | current | on file change |
 | reviews/review-fix-review-followups-bind-owner-approval-to-its-pr-correct-pace-gate-docs.md | Review artifact for issue #1804 (LGTM) | review | current | on file change |
 | reviews/review-fix-review-v-test-09-unmeasurable-for-hooks-reporting-accuracy.md | Review artifact for issue #787 (LGTM) | review | current | on file change |
 | reviews/review-fix-scaffold-phase-0-journeys-md-companion-scaffold-creates-an-unindexed-doc-v-d.md | Review artifact for issue #728 (LGTM, 2 deferred WARN) | review | current | on file change |
