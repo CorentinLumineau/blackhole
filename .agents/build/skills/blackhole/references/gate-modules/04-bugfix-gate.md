@@ -13,6 +13,13 @@ whether or not this gate is active.
     "no bypass" shape as `planner.md`'s Design Track `needs_design` gate. Also append this
     Decision Record as a `decision_records[]` row with `kind: "root-cause"` in the return JSON —
     see `implementer-schemas.md` § `decision_records[]` for the row shape.
+*   **PR-body exit check (`V-FIX-01`, BLOCK at the reviewer)**: the record's three lines (Root
+    cause identified / Alternatives considered / Why this fix) go under a
+    `## Root-Cause Decision Record` heading in the PR body when the PR is opened. Before reporting,
+    write the final body to a file and run `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/check-pr-body.ts --body-file <body file> --plan {repo_root}/.blackhole/plans/issue-<N>.md`.
+    Exit 1 means the heading is missing or empty: add the record to the PR body (REST body PATCH, see
+    step 6) and re-run. Never return `status: complete` while it exits non-zero. The reviewer's
+    `V-FIX-01` stays BLOCK regardless of this check.
 *   **Escalation triggers**: after 2 distinct failed fix attempts within the session (a fix
     applied, tests still failing, tried again, tests still failing) — stop; do not attempt a third
     approach. Return `status: blocked`, `escalation_trigger: "failed_attempts"`. If the fix has
