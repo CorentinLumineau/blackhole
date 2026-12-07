@@ -2,10 +2,11 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { readJsonFile } from './fs.ts';
 
-// ADR-081 (issue #1357 Slice 1): pure state-protection path resolver and posture evaluator.
+// ADR-081: pure state-protection path resolver and posture evaluator.
 // Workers legitimately write plans, designs, and staged artifacts inside `.blackhole/`, so the
 // protected surface is the single-writer state files rather than the directory as a whole.
 
+/** Single-writer campaign state files and directories inside `.blackhole/` protected by sandbox deny rules. */
 export const PROTECTED_STATE_FILES = [
   'queue.json',
   'findings-ledger.json',
@@ -16,8 +17,10 @@ export const PROTECTED_STATE_FILES = [
   'archive',
 ] as const;
 
+/** Evaluated write-protection posture for single-writer campaign state paths. */
 export type StateProtectionPosture = 'kernel-protected' | 'detect-only' | 'unavailable';
 
+/** Minimal subset of Claude user settings read for sandbox and permission deny evaluation. */
 export type SandboxSettingsInput = {
   sandbox?: {
     enabled?: unknown;
@@ -32,6 +35,7 @@ export type SandboxSettingsInput = {
   };
 };
 
+/** Result of evaluating sandbox write protection across the resolved campaign state paths. */
 export type StateProtectionEvaluation = {
   posture: StateProtectionPosture;
   protectedPaths: string[];
@@ -39,11 +43,13 @@ export type StateProtectionEvaluation = {
   reason: string;
 };
 
+/** Options for discovering `.blackhole/` directories across the main repo and live peer worktrees. */
 export type CollectCampaignDirsOptions = {
   peerWorktrees?: readonly string[];
   existsSync?: (p: string) => boolean;
 };
 
+/** Options for resolving protected state file paths inside campaign directories. */
 export type ResolvePathsOptions = {
   includeAbsent?: boolean;
   existsSync?: (p: string) => boolean;
@@ -146,6 +152,7 @@ const isUnsupportedHarness = (env: Record<string, string | undefined>, platform:
   return null;
 };
 
+/** Input configuration and environment overrides for `evaluateStateProtection`. */
 export type EvaluateStateProtectionInput = {
   protectedPaths: readonly string[];
   settings?: SandboxSettingsInput | null;
