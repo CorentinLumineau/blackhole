@@ -1,5 +1,6 @@
 import { read, type CheckResult } from './check-utils.ts';
 import { readComposedAgentDoc, readPlannerWithTracks, splitUnescapedPipes } from '../lib/check-common.ts';
+import { findScannedManifestWriterViolations } from '../lib/staging-writer-violations.ts';
 
 // Issue #482: pins the ADR-021 D1 durable-artifact staging contract —
 // `.blackhole/staged/<issue>/manifest.json`'s field names and enum values, documented in
@@ -197,6 +198,11 @@ const checkStagingInstructionPairing = (): CheckResult => {
   return missing.length ? { id: 'V-STAGE-03', ok: false, detail: missing.join('; ') } : { id: 'V-STAGE-03', ok: true };
 };
 
+const checkManifestWriter = (): CheckResult => {
+  const violations = findScannedManifestWriterViolations(read);
+  return violations.length ? { id: 'V-STAGE-04', ok: false, detail: violations.join('; ') } : { id: 'V-STAGE-04', ok: true };
+};
+
 // ADR-007 T5/R2': domain entrypoint — see adr-status.check.ts's runChecks doc comment for the
 // shared contract (pure, no side effects, glob-discovered by scripts/verify.ts).
-export const runChecks = (): CheckResult[] => [checkManifestSelfConsistency(), checkProducerConformance(), checkStagingInstructionPairing()];
+export const runChecks = (): CheckResult[] => [checkManifestSelfConsistency(), checkProducerConformance(), checkStagingInstructionPairing(), checkManifestWriter()];

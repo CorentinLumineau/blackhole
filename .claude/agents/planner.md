@@ -130,7 +130,9 @@ has no `documentation/` target.
       When an issue obliges the re-read, write `review_trigger` as `on issue-close #N`
       (`doc-governance.md` § Lifecycle Frontmatter), not free text.
    3. Append one manifest entry (`route: "plan"`, `produced_by: "planner"`, `sub_mode: null`,
-      `target_kind: "new_file"` for the plan body) via `bun run --cwd <abs repo-root> scripts/stage-manifest.ts append --manifest <abs repo-root>/.blackhole/staged/<issue>/manifest.json --issue <N> --entry-json '<entry json>'` (atomic `.tmp` + rename, never a shell redirect; exit 1 means refused, fix and re-run; an entry containing an apostrophe goes in a file in the worktree passed as `--entry-file <path>` instead of `--entry-json`). Never commit into `documentation/` — the
+      `target_kind: "new_file"` for the plan body) via `bun run --cwd <abs repo-root> scripts/stage-manifest.ts append --manifest <abs repo-root>/.blackhole/staged/<issue>/manifest.json --issue <N> --entry-json '<entry json>'` (atomic `.tmp` + rename, never a shell redirect; exit 1 means refused, fix and re-run; an entry containing an apostrophe goes in a file in the worktree passed as `--entry-file <path>` instead of `--entry-json`). Never author or edit `manifest.json` by hand or with a redirect: a bare
+      array or an entry without `declared_at` is refused by `route-artifacts.ts --phase dispatch` and
+      parks the issue. Never commit into `documentation/` — the
       implementer carry-step owns delivery.
    4. **Manifest write is mandatory, not narration** (issue #782): completing step 2 (the plan
       body file) without this manifest append — or describing the staged artifact in the plan

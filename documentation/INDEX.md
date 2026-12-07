@@ -280,6 +280,7 @@
 | plans/plan-perf-campaign-status-summary-mode-catchup-stalls-45s-with-sequential-pr-signal-c.md | Plan for issue 1771: campaign-status --summary skips per-PR signal and budget reads and probes usage once, so catchup stops stalling | plan | archived | on issue-close #1771 |
 | plans/plan-planner-acs-referencing-a-data-structure-s-keys-values-must-cite-the-production.md | Planner ACs referencing a data structure's keys/values must cite the production read site, not the doc comment (issue #917) | plan | current | on ADR acceptance |
 | plans/plan-planner-scratch-files-collide-across-concurrent-agents-cross-issue-plan-contamin.md | Adds a full-destination-path-first `.tmp` naming rule to blackhole-state.md's Staging section, cited (not restated) at planner.md's and investigator.md's heredoc-based staging-write sites, closing the cross-issue scratch-file collision hazard issue #911 documented | plan | current | on ADR-021 amendment |
+| plans/plan-planner-writes-the-staging-manifest-as-a-bare-array-so-the-dispatch-gate-parks-t.md | Route every producer prompt's staging-manifest write through stage-manifest.ts and pin it with a verify check (issue #2035) | plan | archived | on issue-close #2035 |
 | plans/plan-playbooks-never-gh-run-watch-without-interval-120-budget-bulk-rest-scans.md | Add one canonical gh run watch cadence rule (--interval >= 120, no bulk REST scans) to merge-gate.md and cross-reference it from phase-loop.md and claude-code-native.md | plan | archived | on issue-close #1869 |
 | plans/plan-post-merge-lifecycle-debt-ledger-step.md | Post-merge lifecycle_debt ledger step per campaign.repos[] root (slice 3 of #1698) | plan | archived | on issue-close #1731 |
 | plans/plan-pr-merge-gate-dependency-ordering.md | Implementation plan for ADR-005's PR merge-gate and dependency ordering | plan | current | on file change |
@@ -520,6 +521,7 @@
 | reviews/review-fix-review-followups-bind-owner-approval-to-its-pr-correct-pace-gate-docs.md | Review artifact for issue #1804 (LGTM) | review | current | on file change |
 | reviews/review-fix-review-v-test-09-unmeasurable-for-hooks-reporting-accuracy.md | Review artifact for issue #787 (LGTM) | review | current | on file change |
 | reviews/review-fix-scaffold-phase-0-journeys-md-companion-scaffold-creates-an-unindexed-doc-v-d.md | Review artifact for issue #728 (LGTM, 2 deferred WARN) | review | current | on file change |
+| reviews/review-fix-staging-pin-stage-manifest-ts-as-sole-manifest-writer-v-stage-04.md | Review artifact for issue #2035 (LGTM) | review | current | on file change |
 | reviews/review-fix-status-dashboard-pending-count-draws-an-explicit-zero-state-1680.md | Review artifact for issue #1680 (LGTM) | review | current | on file change |
 | reviews/review-fix-test-fixtures-make-the-worktree-add-failure-fixture-independent-of-enclosing.md | Review artifact for issue #1812 (LGTM) | review | current | on file change |
 | reviews/review-fix-test-fixtures-stop-git-auto-maintenance-racing-the-worktree-add-failure-fixt.md | Review artifact for issue #1907 (LGTM) | review | current | on file change |
