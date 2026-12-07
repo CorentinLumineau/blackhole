@@ -482,6 +482,7 @@
 | reviews/review-feat-workflows-canonical-rolling-wave-campaign-chains-workflow-1707.md | Review artifact for issue #1707 (LGTM) | review | current | on file change |
 | reviews/review-fix-agy-usage-ignore-inherited-ssh-vars-when-desktop-keyring-session-is-active.md | Review artifact for issue #1797 (LGTM) | review | current | on file change |
 | reviews/review-fix-build-regenerate-plugins-blackhole-rules-doc-governance-md-trunk-red.md | Review artifact for issue #1922 (LGTM) | review | current | on file change |
+| reviews/review-fix-campaign-chains-decide-returns-the-bare-route-but-record-route-needs-the-ful.md | Review artifact for issue #2026 (LGTM) | review | current | on file change |
 | reviews/review-fix-campaign-chains-plan-an-implement-route-issue-in-decide-mode.md | Review artifact for issue #2005 (LGTM) | review | current | on file change |
 | reviews/review-fix-campaign-chains-skip-the-dispatch-check-in-the-decide-planner-prompt.md | Review artifact for issue #2016 (LGTM) | review | current | on file change |
 | reviews/review-fix-campaign-record-preserve-unknown-row-fields-in-decision-writers-1747.md | Review artifact for issue #1747 (LGTM) | review | current | on file change |
