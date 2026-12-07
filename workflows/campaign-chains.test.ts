@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { computeWaves } from '../scripts/lib/campaign-status/queue.ts';
 import { lintWaiverText } from '../scripts/lib/dispatch-waiver-lint.ts';
+import { planRecordRoute } from '../scripts/lib/record-route.ts';
 import { DEFAULT_RESOURCE_GATE, evaluateResourceGate } from '../scripts/lib/resource-gate.ts';
 
 // The script is plain JavaScript with no exports: run its text as an async function body with the
@@ -52,7 +53,7 @@ const answer = (gate: unknown, host: unknown = GO) => (_p: string, opts: Record<
   if (label === 'resource gate') return host;
   if (label.startsWith('implement')) return { status: 'complete', pr_number: 7 };
   if (label.startsWith('review')) return { verdict: 'LGTM' };
-  if (label.startsWith('route')) return { route: {} };
+  if (label.startsWith('route')) return { status: 'routed', route: {}, trigger: 'initial', local_analyze: null };
   return { status: 'complete' };
 };
 
@@ -184,6 +185,73 @@ describe('decide mode', () => {
       expect(result.outcomes[0].outcome).toBe('implement');
       expect(result.outcomes[0].route).toEqual(inner);
     });
+
+  describe('the full router return', () => {
+    const routerReturn = (route: Record<string, unknown>) => ({ status: 'routed', route, trigger: 'initial', local_analyze: null });
+    const routing = (route: Record<string, unknown>) => (_p: string, opts: Record<string, any>) =>
+      String(opts.label).startsWith('route') ? routerReturn(route) : { status: 'complete' };
+
+    test.each([
+      ['park', { needs_clarification: true }],
+      ['design-concept', { needs_design: true }],
+      ['implement', { plan_mode: 'quick' }],
+    ])('a %s outcome carries the whole router return beside the inner route', async (outcome, route) => {
+      const { result } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: null }] }, { agent: routing(route) });
+      expect(result.outcomes[0].outcome).toBe(outcome);
+      expect(result.outcomes[0].router).toEqual(routerReturn(route));
+      expect(result.outcomes[0].route).toEqual(route);
+    });
+
+    test('an investigate outcome carries the post-investigation re-route', async () => {
+      let routed = 0;
+      const stub = (_p: string, opts: Record<string, any>) => {
+        if (!String(opts.label).startsWith('route')) return { status: 'complete' };
+        routed += 1;
+        return routerReturn({ needs_research: false, marker: routed });
+      };
+      const { result } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: { needs_research: true } }] }, { agent: stub });
+      expect(result.outcomes[0].outcome).toBe('investigate');
+      expect(result.outcomes[0].router).toEqual(routerReturn({ needs_research: false, marker: 1 }));
+    });
+
+    test('a router that wrapped its return inside route yields that inner whole return', async () => {
+      const inner = routerReturn({ needs_design: true });
+      const stub = (_p: string, opts: Record<string, any>) => (String(opts.label).startsWith('route') ? { route: inner } : { status: 'complete' });
+      const { result } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: null }] }, { agent: stub });
+      expect(result.outcomes[0].router).toEqual(inner);
+      expect(result.outcomes[0].route).toEqual({ needs_design: true });
+    });
+
+    test('an issue arriving with a route carries no router key', async () => {
+      const { result } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: { needs_split: true } }] }, { agent: answer(null) });
+      expect('router' in result.outcomes[0]).toBe(false);
+    });
+
+    test('the router call requires the four fields record-route validates and accepts a null local_analyze', async () => {
+      const { calls } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: null }] }, { agent: routing({}) });
+      const schema = byRole(calls, 'router')[0].opts.schema;
+      expect(schema.required).toEqual(['status', 'route', 'trigger', 'local_analyze']);
+      expect(schema.properties.local_analyze.type).toContain('null');
+    });
+
+    test('record-route accepts the outcome router and refuses the bare route', async () => {
+      const complete = {
+        needs_split: false, needs_clarification: false, needs_research: false, needs_investigation: false,
+        needs_design: false, needs_brainstorm: false, needs_analysis: false,
+        task_type: 'feature', plan_mode: 'quick', security_review_required: false, docs_impact: false, ui: false,
+        confidence: { split: 90, design: 90, plan_mode: 90, security: 90, docs: 90, brainstorm: 90, analysis: 90, ui: 90 },
+        body_hash: 'a'.repeat(64), computed_at_phase: 'handle', revision: 1,
+      };
+      const { result } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: null }] }, { agent: routing(complete) });
+      const queue = { issues: { '5': { status: 'ready' } } };
+      const now = '2026-12-07T00:00:00.000Z';
+      const file = JSON.parse(JSON.stringify(result.outcomes[0].router));
+      expect(planRecordRoute({ input: file, ledger: null, queue, issue: 5, now }).ok).toBe(true);
+      const bare = planRecordRoute({ input: result.outcomes[0].route, ledger: null, queue, issue: 5, now });
+      expect(bare.ok).toBe(false);
+      expect(bare.ok === false && bare.reason).toContain('invalid router return: status: required');
+    });
+  });
 
     test('the done and implementer schemas restrict status to the contract enum', async () => {
       const { calls } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: { needs_research: true } }] }, { agent: answer(null) });
