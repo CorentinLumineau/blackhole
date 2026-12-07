@@ -521,6 +521,7 @@
 | reviews/review-fix-review-followups-bind-owner-approval-to-its-pr-correct-pace-gate-docs.md | Review artifact for issue #1804 (LGTM) | review | current | on file change |
 | reviews/review-fix-review-v-test-09-unmeasurable-for-hooks-reporting-accuracy.md | Review artifact for issue #787 (LGTM) | review | current | on file change |
 | reviews/review-fix-scaffold-phase-0-journeys-md-companion-scaffold-creates-an-unindexed-doc-v-d.md | Review artifact for issue #728 (LGTM, 2 deferred WARN) | review | current | on file change |
+| reviews/review-fix-staging-pin-stage-manifest-ts-as-sole-manifest-writer-v-stage-04.md | Review artifact for issue #2035 (LGTM) | review | current | on file change |
 | reviews/review-fix-status-dashboard-pending-count-draws-an-explicit-zero-state-1680.md | Review artifact for issue #1680 (LGTM) | review | current | on file change |
 | reviews/review-fix-test-fixtures-make-the-worktree-add-failure-fixture-independent-of-enclosing.md | Review artifact for issue #1812 (LGTM) | review | current | on file change |
 | reviews/review-fix-test-fixtures-stop-git-auto-maintenance-racing-the-worktree-add-failure-fixt.md | Review artifact for issue #1907 (LGTM) | review | current | on file change |
