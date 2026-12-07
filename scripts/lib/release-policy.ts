@@ -128,6 +128,12 @@ export type CutInput = {
   freshness: Freshness;
   /** M2: only an immediate commit already verified by main CI may cut at once. */
   isVerified: (sha: string) => boolean;
+  /**
+   * ADR-063 owner ruling 2026-12-03: the live cut is interval-only. When true, the `immediate`
+   * and `age` classes never cut; only the threshold batch and `force` do. The offline
+   * `release-policy` classifier omits it.
+   */
+  intervalOnly?: boolean;
 };
 
 const validDate = (d: Date): boolean => Number.isFinite(d.getTime());
@@ -137,7 +143,8 @@ const validDate = (d: Date): boolean => Number.isFinite(d.getTime());
  * ADR-063 M1 emergency button, exempt from M2 freshness), no shipped path changed, stale
  * freshness (`none`), `immediate` (only a verified commit), then an invalid date (`none`, so a
  * bad timestamp cannot silently skip the age or cooldown check), then `batch`/`age` unless the
- * last tag is inside the cooldown (`cooldown`, no cut), else `none`.
+ * last tag is inside the cooldown (`cooldown`, no cut), else `none`. With `intervalOnly`, the
+ * `immediate` and `age` classes are skipped, so only `batch` and `force` cut.
  */
 export function decideCut(input: CutInput): CutDecision {
   const open = input.commits.filter((c) => !c.isReleaseCommit);
@@ -150,7 +157,7 @@ export function decideCut(input: CutInput): CutDecision {
   if (!open.some((c) => c.touchesShipped)) return none('no shipped path changed');
   if (!input.freshness.ok) return none(input.freshness.reason);
 
-  const urgent = open.filter((c) => c.immediate && input.isVerified(c.sha));
+  const urgent = input.intervalOnly ? [] : open.filter((c) => c.immediate && input.isVerified(c.sha));
   if (urgent.length > 0) {
     return { class: 'immediate', cut: true, reason: `immediate change ${urgent[0].sha.slice(0, 7)}`, pending };
   }
@@ -163,7 +170,7 @@ export function decideCut(input: CutInput): CutDecision {
   const cooling = input.lastTagAt !== null && input.now.getTime() - input.lastTagAt.getTime() < RELEASE_COOLDOWN_MS;
   const oldest = batch.reduce((min, c) => Math.min(min, Date.parse(c.committedAt)), Infinity);
   const batchDue = pending >= RELEASE_THRESHOLD;
-  const ageDue = pending >= 1 && input.now.getTime() - oldest >= RELEASE_MAX_AGE_MS;
+  const ageDue = !input.intervalOnly && pending >= 1 && input.now.getTime() - oldest >= RELEASE_MAX_AGE_MS;
 
   if (batchDue || ageDue) {
     if (cooling) return { class: 'cooldown', cut: false, reason: 'last tag is within the cooldown window', pending };

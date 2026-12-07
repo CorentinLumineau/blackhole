@@ -682,27 +682,47 @@ describe('Paris Sunday skip (2026-12-03)', () => {
   });
 });
 
-describe('immediate class (decideCut)', () => {
-  test('dryRunStatus cuts for one verified hooks PR', async () => {
-    const status = await dryRunStatus(
-      { prepare: false, cut: false, force: false, json: true },
-      mockDeps({ prs: nPrs(1), commits: hooksCommit, tagDate: '2020-01-01T00:00:00Z' }),
-    );
-    expect(status.class).toBe('immediate');
-    expect(status.cut).toBe(true);
-  });
+describe('interval-only live cut (ADR-063 2026-12-03)', () => {
+  const dry = { prepare: false, cut: false, force: false, json: true };
+  const old = '2020-01-01T00:00:00Z';
 
-  test('cutRelease tags one immediate PR below the threshold', async () => {
-    const deps = mockDeps({ prs: nPrs(1), commits: hooksCommit, tagDate: '2020-01-01T00:00:00Z' });
-    await cutRelease(cutArgs, deps);
-    expect(deps.bits.tagged).toHaveLength(1);
-    expect(deps.bits.pushed).toHaveLength(1);
-  });
-
-  test('without an immediate commit one PR still waits for the threshold', async () => {
-    const deps = mockDeps({ prs: nPrs(1) });
+  test('one verified hooks commit below the threshold does not cut', async () => {
+    const status = await dryRunStatus(dry, mockDeps({ prs: nPrs(1), commits: hooksCommit, tagDate: old }));
+    expect(status.cut).toBe(false);
+    const deps = mockDeps({ prs: nPrs(1), commits: hooksCommit, tagDate: old });
     await cutRelease(cutArgs, deps);
     expect(deps.bits.tagged).toEqual([]);
+    expect(deps.bits.pushed).toEqual([]);
+  });
+
+  test('one age-due PR below the threshold does not cut', async () => {
+    const ageDue = [pr(1, 'feat: cadence', '2026-12-01T00:00:00Z')];
+    const status = await dryRunStatus(dry, mockDeps({ prs: ageDue, tagDate: old }));
+    expect(status.cut).toBe(false);
+    const deps = mockDeps({ prs: ageDue, tagDate: old });
+    await cutRelease(cutArgs, deps);
+    expect(deps.bits.tagged).toEqual([]);
+    expect(deps.bits.pushed).toEqual([]);
+  });
+
+  test('the threshold cuts as batch', async () => {
+    const status = await dryRunStatus(dry, mockDeps({ prs: nPrs(CADENCE_THRESHOLD), tagDate: old }));
+    expect(status).toMatchObject({ class: 'batch', cut: true });
+  });
+
+  test('force cuts one PR', async () => {
+    const deps = mockDeps({ prs: nPrs(1), commits: hooksCommit, tagDate: old });
+    await cutRelease({ ...cutArgs, force: true }, deps);
+    expect(deps.bits.tagged).toHaveLength(1);
+  });
+
+  test('an immediate commit inside a full batch cuts as batch', async () => {
+    const commits = logCommits(
+      ...Array.from({ length: CADENCE_THRESHOLD - 1 }, (_, i) => ({ subject: `fix(x): change ${i} (#${i + 1})`, paths: ['skills/a.md'] })),
+      { subject: 'fix(hooks): guard the thing (#42)', paths: ['templates/hooks/x.ts'] },
+    );
+    const status = await dryRunStatus(dry, mockDeps({ commits, tagDate: old }));
+    expect(status).toMatchObject({ class: 'batch', cut: true });
   });
 });
 

@@ -143,7 +143,7 @@ function usage(): never {
   bun run release-cadence --cut                    CI: gate → notes → commit → tag → push
   bun run release-cadence --cut --force            Cut when pending < ${CADENCE_THRESHOLD} (maintainer emergency)
 
-Threshold is CADENCE_THRESHOLD = ${CADENCE_THRESHOLD}; decideCut classes batch, age, immediate, or force. Existing .github/workflows/release.yml
+Threshold is CADENCE_THRESHOLD = ${CADENCE_THRESHOLD}; decideCut (interval only) cuts on batch or force. Existing .github/workflows/release.yml
 publishes the GitHub Release from the annotated tag — this command never creates one itself.`);
   process.exit(1);
 }
@@ -308,6 +308,7 @@ function evaluateCadence(deps: ReleaseCadenceDeps, force: boolean): CadenceEvalu
     force,
     freshness,
     isVerified: deps.isVerified,
+    intervalOnly: true,
   });
 
   let proposedTag: string | null = null;
@@ -623,7 +624,21 @@ export async function cutRelease(args: CliArgs, deps: ReleaseCadenceDeps): Promi
     return;
   }
 
-  const first = evaluateCadence(deps, args.force);
+  // An untagged prepared release always resumes: its notes and version bump are already on main,
+  // so the interval gate (which a forced below-threshold cut never met) must not strand it.
+  const resumePrepared = commits.some((c) => {
+    const preparedTag = orphanReleaseTag(c.subject);
+    if (preparedTag === null || !isAlreadyPreparedCadenceRelease(preparedTag, preparedTag.slice(1), latestTag, deps)) {
+      return false;
+    }
+    // Only when a fresh cut would produce this same tag: a later PR that raises the bump must not
+    // turn the resume into an unintended new release, so the normal interval gate decides instead.
+    const recomputed = nextCutVersion(versionFromTag(latestTag, pkgVersion), pkgVersion, commits).version;
+    return `v${recomputed}` === preparedTag;
+  });
+  const gateForce = args.force || resumePrepared;
+
+  const first = evaluateCadence(deps, gateForce);
   if (!first.decision.cut) {
     deps.log(`No cut (${first.decision.class}): ${first.decision.reason}`);
     return;
@@ -638,7 +653,7 @@ export async function cutRelease(args: CliArgs, deps: ReleaseCadenceDeps): Promi
     return;
   }
 
-  const second = evaluateCadence(deps, args.force);
+  const second = evaluateCadence(deps, gateForce);
   if (!second.decision.cut) {
     deps.log(
       `Post-lock re-check: ${second.decision.class} — ${second.decision.reason}; another run may have released.`,

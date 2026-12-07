@@ -488,7 +488,7 @@ Questions that concern only the monorepo are in its adoption record (A and B the
 - **2026-12-03, owner ruling (Paris, 19:35): interval only, never per merge.** For blackhole,
   M1's `workflow_run` trigger is retired. The live triggers are the 2-hourly cron
   `17 */2 * * 1-6` (Monday–Saturday) and `workflow_dispatch` with `force`. The live gate
-  (`evaluateCadenceGate` / `shouldRecheckAfterLock`) cuts only when `count >= CADENCE_THRESHOLD`
+  (`evaluateCadence` in `scripts/release-cadence.ts`, calling `decideCut` with `intervalOnly: true`) cuts only when `count >= CADENCE_THRESHOLD`
   (10) or `force` is set. Early-cut (`package.json` already above the latest tag) and the
   immediate class (`templates/hooks/**`, `fix(hooks)`, `*(security)`, `Release: immediate`) no
   longer cut. `release.yml` remains the publisher; `runs-on: ubuntu-latest` is unchanged. M1 and

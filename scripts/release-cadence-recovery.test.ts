@@ -125,7 +125,7 @@ describe('cutRelease recovery for untagged prepared cadence releases (#1776)', (
   });
 
   test('resumes even when another PR landed on top of the prepare commit', async () => {
-    const shipped = makePrs(CADENCE_THRESHOLD).map((p) => p.title);
+    const shipped = makePrs(CADENCE_THRESHOLD).map((p) => `${p.title} (#${p.number})`);
     const state = makeDeps({
       headSubject: 'fix(doctor): later merged PR (#1782)',
       commits: logCommits('fix(doctor): later merged PR (#1782)', ...shipped, 'chore(release): prepare v1.2.0 [skip release]'),
@@ -140,6 +140,80 @@ describe('cutRelease recovery for untagged prepared cadence releases (#1776)', (
     expect(state.tagged).toEqual(['v1.2.0']);
     expect(state.pushed).toEqual(['v1.2.0']);
     expect(state.taggedRevs).toEqual([String(11).padStart(40, '0')]);
+  });
+
+  test('resumes a below-threshold prepared release (forced cut) with a PR on top, without --force', async () => {
+    const state = makeDeps({
+      headSubject: 'fix(doctor): later merged PR (#1782)',
+      commits: logCommits(
+        'fix(doctor): later merged PR (#1782)',
+        'feat: forced change (#1726)',
+        'chore(release): prepare v1.2.0 [skip release]',
+      ),
+    });
+    await cutRelease(cutArgs, state.deps);
+
+    expect(state.writtenNotes).toEqual([]);
+    expect(state.builtVersions).toEqual([]);
+    expect(state.validated).toEqual(['v1.2.0']);
+    expect(state.tagged).toEqual(['v1.2.0']);
+    expect(state.pushed).toEqual(['v1.2.0']);
+  });
+
+  test('does not resume a below-threshold prepared release when a later PR raises the bump', async () => {
+    const state = makeDeps({
+      pkgVersion: '1.1.1',
+      notes: new Map([['v1.1.1', 'existing notes']]),
+      headSubject: 'feat: later (#1782)',
+      commits: logCommits('feat: later (#1782)', 'fix: small (#1726)', 'chore(release): prepare v1.1.1 [skip release]'),
+    });
+    await cutRelease(cutArgs, state.deps);
+
+    expect(state.tagged).toEqual([]);
+    expect(state.pushed).toEqual([]);
+    expect(state.logs.some((line) => line.startsWith('No cut'))).toBe(true);
+  });
+
+  describe('resume evidence legs, each missing leg means no cut below the threshold', () => {
+    const below = {
+      headSubject: 'fix(doctor): later merged PR (#1782)',
+      commits: logCommits(
+        'fix(doctor): later merged PR (#1782)',
+        'feat: forced change (#1726)',
+        'chore(release): prepare v1.2.0 [skip release]',
+      ),
+    };
+    test.each([
+      ['notes missing', { notes: new Map<string, string>() }],
+      ['package version mismatch', { pkgVersion: '1.1.0' }],
+      ['tag already present locally', { localTags: new Set(['v1.2.0']) }],
+      ['tag already present remotely', { remoteTags: new Set(['v1.2.0']) }],
+    ])('%s', async (_name, extra) => {
+      const state = makeDeps({ ...below, ...extra });
+      const exitSpy = spyOn(process, 'exit').mockImplementation(((code?: number) => {
+        throw new ProcessExitError(code);
+      }) as never);
+      try {
+        await cutRelease(cutArgs, state.deps).catch(() => undefined);
+      } finally {
+        exitSpy.mockRestore();
+      }
+      expect(state.tagged).toEqual([]);
+      expect(state.pushed).toEqual([]);
+    });
+  });
+
+  test('a below-threshold untagged repo without a prepared release still does not cut', async () => {
+    const state = makeDeps({
+      notes: new Map<string, string>(),
+      headSubject: 'fix(doctor): later merged PR (#1782)',
+      commits: logCommits('fix(doctor): later merged PR (#1782)'),
+    });
+    await cutRelease(cutArgs, state.deps);
+
+    expect(state.tagged).toEqual([]);
+    expect(state.pushed).toEqual([]);
+    expect(state.logs.some((line) => line.startsWith('No cut'))).toBe(true);
   });
 
   test('fails closed when notes exist with matching package version but no matching prepare commit exists', async () => {
