@@ -15,14 +15,14 @@ alwaysApply: true
 
 ## Release path
 
-The merged-PR cadence (every `CADENCE_THRESHOLD` merged PRs, currently 10) is the **primary** path ([ADR-060](../../documentation/decisions/ADR-060-cadence-primary-release-policy.md)). Cuts run on a time interval (cron), never per merge; only the threshold or `force` may cut. Manual `bun run release` is for **hotfixes only**, and its release commit carries `[skip release]`.
+The merged-PR cadence (every `CADENCE_THRESHOLD` merged PRs, currently 10) is the **primary** path ([ADR-060](../../documentation/decisions/ADR-060-cadence-primary-release-policy.md)). Cuts run on a time interval (cron), never per merge; only the threshold or `force` may cut. There is no manual release path ([ADR-063](../../documentation/decisions/ADR-063-zero-token-automatic-release-pipeline.md)): a hotfix lands as an `immediate` commit, then a forced cut.
 
-## Hotfix workflow (manual)
+## Hotfix workflow
 
 When a hotfix must ship before the cadence, or when all issues on milestone `vX.Y.Z` are done and the maintainer pass is closing it:
 
 1. Follow [`.claude/skills/prj-create-release/SKILL.md`](../../.claude/skills/prj-create-release/SKILL.md):
-   `bun run release prepare|validate|tag|push` with `.github/releases/vX.Y.Z.md`
+   land an `immediate` commit, then `gh workflow run release-cadence.yml --ref main -f force=true`
 2. Verify: `gh release view vX.Y.Z` — body matches the notes file
 3. Close the milestone (after release is live):
    ```bash
@@ -41,7 +41,7 @@ When a hotfix must ship before the cadence, or when all issues on milestone `vX.
 
 ## Automated cadence
 
-Unless the owner's kill switch `RELEASE_CADENCE_ENABLED` is `false`, `.github/workflows/release-cadence.yml` cuts a `vX.Y.Z` tag every `CADENCE_THRESHOLD` merged PRs, currently 10, on the 2-hourly Mon–Sat cron. That path still uses `scripts/release.ts` + `.github/workflows/release.yml` to publish; it does **not** close a milestone. Close milestones only through the hotfix workflow's close step above, in the maintainer pass.
+Unless the owner's kill switch `RELEASE_CADENCE_ENABLED` is `false`, `.github/workflows/release-cadence.yml` cuts a `vX.Y.Z` tag every `CADENCE_THRESHOLD` merged PRs, currently 10, on the 2-hourly Mon–Sat cron. That path publishes through `.github/workflows/release.yml`; it does **not** close a milestone. Close milestones only through the hotfix workflow's close step above, in the maintainer pass.
 
 ## Campaign scope alignment
 

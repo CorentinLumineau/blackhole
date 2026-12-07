@@ -1,35 +1,24 @@
 # Release checklist
 
-## Before prepare
+## Before the force dispatch
 
-- [ ] This is a hotfix or off-cadence release; if not, the cadence cuts it — stop
-- [ ] `main` is up to date
-- [ ] `bun run build` passes
-- [ ] Semver bump agreed with user
+- [ ] The cut cannot wait for the next cron run; if it can, stop
+- [ ] `main` has a green Verify run
+- [ ] A hotfix is already on `main` as an `immediate` commit
 
-## Notes file
+## Trigger
 
-- [ ] `.github/releases/vX.Y.Z.md` exists
-- [ ] **v0.1.0 only:** full product overview (goal, flow, agents, install)
-- [ ] **v0.2.0+:** diff-focused — only "What's new" section with changes since previous tag
-- [ ] No references to external projects
-- [ ] Links to v0.1.0 + README for full overview (minor/patch releases)
-
-## Mechanical
-
-- [ ] `package.json` version matches tag (without `v`)
-- [ ] `bun run release validate vX.Y.Z` passes
-- [ ] Committed on `main` with `[skip release]` in the commit message, and pushed
-- [ ] `bun run release tag vX.Y.Z`
-- [ ] `bun run release push vX.Y.Z`
+- [ ] `gh workflow run release-cadence.yml --ref main -f force=true`
+- [ ] The run was not superseded by a later cron run; re-dispatch if it was
 
 ## After CI
 
-- [ ] `gh release view vX.Y.Z` — body matches notes file
+- [ ] `gh release view vX.Y.Z` — body matches `.github/releases/vX.Y.Z.md`
+- [ ] `package.json` version matches the tag (without `v`)
 - [ ] Release title reasonable
 
 ## Milestone closure (project policy)
 
 - [ ] `gh issue list --milestone "vX.Y.Z" --state open` returns empty
 - [ ] GitHub milestone `vX.Y.Z` closed **after** release is published (not before)
-- [ ] Did **not** use ad-hoc `gh release create` — used this skill + `bun run release` only
+- [ ] Did **not** use ad-hoc `gh release create`

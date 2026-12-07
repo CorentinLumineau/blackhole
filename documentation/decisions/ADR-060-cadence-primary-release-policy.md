@@ -1,10 +1,10 @@
 ---
 type: adr
-summary: "The merged-PR cadence (every CADENCE_THRESHOLD merged PRs, on a time interval) is the primary release path; only count at the threshold or force may cut; manual bun run release is hotfix-only with [skip release] on its commit; the marketplace catalogs resolve the versioned commit on main, with no registry step"
+summary: "The merged-PR cadence (every CADENCE_THRESHOLD merged PRs, on a time interval) is the primary release path; only count at the threshold or force may cut; manual bun run release is hotfix-only with [skip release] on its commit; the marketplace catalogs resolve the versioned commit on main, with no registry step; partially superseded by ADR-063 (decision 1 manual hotfix path, trigger rule, notes); the rest stands"
 status: accepted
 review_trigger: "on a change to the cadence gate, CADENCE_THRESHOLD, the interval-only cut rule, the marketplace catalogs, or the release skill"
 created: 2026-11-24
-last_updated: 2026-12-03
+last_updated: 2026-12-07
 related:
   - scripts/lib/release-cadence.ts
   - scripts/release-cadence.ts
@@ -13,6 +13,8 @@ related:
 ---
 
 # ADR-060: Cadence-primary release policy and early cut
+
+> ADR-063 supersedes decision 1 (manual hotfix path), the trigger rule and the notes parts of this ADR; the rest stands. Status stays accepted: partial supersession.
 
 ## Status
 

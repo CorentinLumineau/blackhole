@@ -4,7 +4,7 @@ summary: "Day-2 operations for the every-10-merged-PR release cadence: owner kil
 status: current
 review_trigger: "on release workflow, release-cadence, or release script change"
 created: 2026-11-18
-last_updated: 2026-12-03
+last_updated: 2026-12-07
 ---
 
 # Release cadence
@@ -63,7 +63,7 @@ through `buildDeterministicNotes`:
   (`launch-gate`, `merge-gate`/`stack`, `status`, `hooks`, `release`, `decisions`) maps to an
   area; anything else lands under `General`, always last.
 
-Notes pass `bun run release validate` (100+ characters, TEMPLATE-shaped). A batch with no
+Notes pass `validateRelease` (100+ characters, written by the cut itself; no hand-edited template). A batch with no
 user-facing PR gets the maintenance sentence. Tuning without cutting: `bun run release-policy
 --json` prints class, reason, and pending count offline from the same first-parent history.
 
@@ -98,21 +98,13 @@ Catalog availability: there is no registry step. The versioned commit on `main` 
 Claude `marketplace.json` and Codex `codex-marketplace.json` catalogs resolve, and the tag only
 names it (ADR-060).
 
-## Manual / hotfix path
+## Hotfix and forced cuts
 
-Hotfix-only; the cadence is the primary path (ADR-060). The release commit carries
-`[skip release]`. Off-cadence releases use [prj-create-release](../../.claude/skills/prj-create-release/SKILL.md):
-
-```bash
-bun run release prepare vX.Y.Z
-# edit notes
-bun run release validate vX.Y.Z
-git commit && git push
-bun run release tag vX.Y.Z
-bun run release push vX.Y.Z
-```
-
-## Emergency `--force`
+There is no manual release path: the cron (`17 */2 * * 1-6`) and the `workflow_dispatch` `force`
+input are the only ways a release is cut (ADR-063, owner ruling 2026-12-03). For a hotfix, land an
+`immediate` commit (`Release: immediate` when verified, `fix(hooks)`, `*(security)`) and let the
+next cron run cut it, or dispatch a force cut straight away. Verify the result with
+`gh release view vX.Y.Z`; see [prj-create-release](../../.claude/skills/prj-create-release/SKILL.md).
 
 When `N < 10` but a maintainer must cut immediately:
 
@@ -121,7 +113,7 @@ gh workflow run release-cadence.yml --ref main -f force=true
 ```
 
 or locally: `bun run release-cadence --cut --force` (local cuts do not require the repo
-variable). Not for routine use.
+variable). Not for routine use. `[skip release]` on HEAD still blocks a below-threshold cut.
 
 A `force=true` dispatch queued behind a running cut can be replaced by a later cron run, so re-dispatch it if it was superseded.
 

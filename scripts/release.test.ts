@@ -7,7 +7,6 @@ import {
   findManifestVersionMismatches,
   MANIFEST_PATHS,
   normalizeTag,
-  prepareRelease,
   pushRelease,
   tagRelease,
   validateRelease,
@@ -53,7 +52,6 @@ type SeedRepoOptions = {
   notesContent?: string;
   localTag?: boolean;
   remoteTag?: boolean;
-  template?: boolean;
   dirty?: boolean;
 };
 
@@ -69,14 +67,6 @@ function seedRepo(opts: SeedRepoOptions): string {
     JSON.stringify({ name: 'blackhole-test', version: opts.pkgVersion }, null, 2) + '\n',
     'utf-8',
   );
-
-  if (opts.template !== false) {
-    fs.writeFileSync(
-      path.join(root, '.github', 'releases', 'TEMPLATE.md'),
-      '## Release vX.Y.Z\n\nNotes for X.Y.Z with enough placeholder text to satisfy validate when substituted.\n',
-      'utf-8',
-    );
-  }
 
   if (opts.notesContent !== undefined) {
     fs.writeFileSync(path.join(root, '.github', 'releases', `${TAG}.md`), opts.notesContent, 'utf-8');
@@ -334,44 +324,6 @@ describe('validateRelease', () => {
       expect(warnSpy).not.toHaveBeenCalled();
       expect(logSpy).toHaveBeenCalledWith(`✓ ${TAG} validated — notes file OK, package.json ${VERSION}`);
     });
-  });
-});
-
-describe('prepareRelease', () => {
-  test('exits when TEMPLATE.md is missing', () => {
-    const root = seedRepo({ pkgVersion: '0.0.1', template: false });
-    withExitMocked((exitSpy, errorSpy) => {
-      expect(() => prepareRelease(root, TAG, { build: () => undefined })).toThrow(ProcessExitError);
-      expect(exitSpy).toHaveBeenCalledWith(1);
-      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('Missing template'));
-    });
-  });
-
-  test('exits when release notes file already exists', () => {
-    const root = seedRepo({ pkgVersion: VERSION, notesContent: LONG_NOTES });
-    withExitMocked((exitSpy, errorSpy) => {
-      expect(() => prepareRelease(root, TAG, { build: () => undefined })).toThrow(ProcessExitError);
-      expect(exitSpy).toHaveBeenCalledWith(1);
-      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('already exist'));
-    });
-  });
-
-  test('creates notes from template, bumps package.json, and invokes build', () => {
-    const root = seedRepo({ pkgVersion: '0.0.1' });
-    let buildCalled = false;
-    prepareRelease(root, TAG, { build: () => {
-      buildCalled = true;
-    } });
-
-    const notesFile = path.join(root, '.github', 'releases', `${TAG}.md`);
-    const notes = fs.readFileSync(notesFile, 'utf-8');
-    expect(notes).toContain(TAG);
-    expect(notes).toContain(VERSION);
-    expect(notes).not.toContain('vX.Y.Z');
-
-    const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf-8')) as { version: string };
-    expect(pkg.version).toBe(VERSION);
-    expect(buildCalled).toBe(true);
   });
 });
 
