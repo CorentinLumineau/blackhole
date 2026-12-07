@@ -13,6 +13,13 @@ import { readVersionBump } from './lib/version-bump-model.ts';
 import { checkStateWrite } from './lib/repo-state-kind.ts';
 import { lintWaiverText, waiverLintTargets } from './lib/dispatch-waiver-lint.ts';
 import { inheritedGitEnvConflict, type GitLocation } from './lib/git-env-guard.ts';
+import {
+  collectCampaignDirs,
+  evaluateStateProtection,
+  readSandboxSettings,
+  resolveProtectedStatePaths,
+} from './lib/state-protection.ts';
+import { detectForCampaign } from './peer-campaigns.ts';
 
 const DEFAULT_CONFIG_PATH = '.blackhole/config.json';
 
@@ -204,6 +211,56 @@ export function checkDispatchWaiver(repoRoot: string): DoctorCheck {
   return { id, severity: 'WARN', ok: false, detail: `text waives a dispatch refusal: ${shown}${more}` };
 }
 
+/** Reports kernel sandbox state-protection posture (`kernel-protected`, `detect-only`, or `unavailable`, ADR-081). Advisory `WARN` only. */
+export function checkStateProtection(
+  repoRoot: string,
+  opts: {
+    homeDir?: string;
+    env?: NodeJS.ProcessEnv;
+    platform?: NodeJS.Platform;
+    peerWorktrees?: readonly string[];
+  } = {},
+): DoctorCheck {
+  const id = 'D-SANDBOX-01';
+  const homeDir = opts.homeDir ?? os.homedir();
+  const env = opts.env ?? process.env;
+  const platform = opts.platform ?? process.platform;
+  const campaignDir = path.join(repoRoot, '.blackhole');
+
+  let peerWorktrees = opts.peerWorktrees;
+  if (peerWorktrees === undefined) {
+    try {
+      const detected = fs.existsSync(campaignDir) ? detectForCampaign(campaignDir) : null;
+      peerWorktrees = detected ? detected.peers.map((p) => p.worktree) : [];
+    } catch {
+      peerWorktrees = [];
+    }
+  }
+
+  const dirs = collectCampaignDirs(repoRoot, { peerWorktrees });
+  const protectedPaths = resolveProtectedStatePaths(dirs);
+  if (protectedPaths.length === 0) {
+    return { id, severity: 'WARN', ok: true, detail: 'no .blackhole state files present' };
+  }
+
+  const settingsPath = path.join(homeDir, '.claude', 'settings.json');
+  const { settings, error } = readSandboxSettings(settingsPath);
+  const evaluation = evaluateStateProtection({
+    protectedPaths,
+    settings,
+    settingsError: error,
+    env,
+    platform,
+  });
+
+  return {
+    id,
+    severity: 'WARN',
+    ok: evaluation.posture === 'kernel-protected',
+    detail: `${evaluation.posture} (${evaluation.protectedPaths.length} state path(s); ${evaluation.reason})`,
+  };
+}
+
 export function exitCodeFromChecks(checks: DoctorCheck[]): number {
   const blockFailed = checks.some((c) => c.severity === 'BLOCK' && !c.ok);
   return blockFailed ? 1 : 0;
@@ -386,6 +443,7 @@ export function runDoctorChecks(repoRoot: string = process.cwd()): DoctorCheck[]
   }
 
   checks.push(checkDispatchWaiver(repoRoot));
+  checks.push(checkStateProtection(repoRoot));
 
   if (inCheckout) checks.push(checkCursorAgents(repoRoot));
 

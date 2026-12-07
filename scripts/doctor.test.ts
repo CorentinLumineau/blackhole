@@ -14,6 +14,7 @@ import {
   checkPluginVersionDrift,
   checkStaleGlobalSkill,
   checkStateKind,
+  checkStateProtection,
   exitCodeFromChecks,
   isBlackholeCheckout,
   checkoutSkipNote,
@@ -514,5 +515,68 @@ describe('checkDispatchWaiver (D-DISPATCH-01)', () => {
   test('runDoctorChecks includes the row', () => {
     const repo = makeRepo({});
     expect(runDoctorChecks(repo).map((c) => c.id)).toContain('D-DISPATCH-01');
+  });
+});
+
+describe('checkStateProtection (D-SANDBOX-01)', () => {
+  test('reports kernel-protected when user settings cover the campaign state files', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-sandbox-ok-'));
+    try {
+      const repo = path.join(dir, 'repo');
+      const home = path.join(dir, 'home');
+      fs.mkdirSync(path.join(repo, '.blackhole'), { recursive: true });
+      fs.writeFileSync(path.join(repo, '.blackhole', 'queue.json'), '{}\n');
+      const realQueue = path.join(fs.realpathSync(path.join(repo, '.blackhole')), 'queue.json');
+      fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+      fs.writeFileSync(
+        path.join(home, '.claude', 'settings.json'),
+        JSON.stringify({
+          sandbox: { enabled: true, allowUnsandboxedCommands: false, filesystem: { denyWrite: [realQueue] } },
+          permissions: { deny: [`Edit(${realQueue})`, `Write(${realQueue})`] },
+        }),
+      );
+
+      const check = checkStateProtection(repo, { homeDir: home, env: {}, platform: 'darwin', peerWorktrees: [] });
+      expect(check).toMatchObject({ id: 'D-SANDBOX-01', severity: 'WARN', ok: true });
+      expect(check.detail).toContain('kernel-protected');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('reports detect-only or unavailable as non-blocking WARN when unprotected', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-sandbox-warn-'));
+    try {
+      const repo = path.join(dir, 'repo');
+      const home = path.join(dir, 'home');
+      fs.mkdirSync(path.join(repo, '.blackhole'), { recursive: true });
+      fs.writeFileSync(path.join(repo, '.blackhole', 'queue.json'), '{}\n');
+
+      const detectOnly = checkStateProtection(repo, { homeDir: home, env: {}, platform: 'darwin', peerWorktrees: [] });
+      expect(detectOnly).toMatchObject({ id: 'D-SANDBOX-01', severity: 'WARN', ok: false });
+      expect(detectOnly.detail).toContain('detect-only');
+      expect(exitCodeFromChecks([detectOnly])).toBe(0);
+
+      const unavailable = checkStateProtection(repo, {
+        homeDir: home,
+        env: { ANTIGRAVITY: '1' },
+        platform: 'darwin',
+        peerWorktrees: [],
+      });
+      expect(unavailable).toMatchObject({ id: 'D-SANDBOX-01', severity: 'WARN', ok: false });
+      expect(unavailable.detail).toContain('unavailable');
+      expect(exitCodeFromChecks([unavailable])).toBe(0);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('runDoctorChecks includes D-SANDBOX-01', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-sandbox-run-'));
+    try {
+      expect(runDoctorChecks(dir).map((c) => c.id)).toContain('D-SANDBOX-01');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
