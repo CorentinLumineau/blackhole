@@ -217,7 +217,7 @@ jobs:
           fi
           if [ ! -f ".github/releases/${TAG}.md" ]; then
             echo "Error: Missing .github/releases/${TAG}.md for annotated tag ${TAG}."
-            echo "Run: bun run release prepare ${TAG}"
+            echo "Releases are cut by release-cadence.yml; see documentation/runbooks/release-cadence.md"
             echo "See: .claude/skills/prj-create-release/SKILL.md"
             exit 1
           fi

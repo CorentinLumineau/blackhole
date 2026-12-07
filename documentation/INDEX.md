@@ -153,6 +153,7 @@
 | plans/plan-docs-lifecycle-status-vocabularies-diverge-and-lifecycle-states-are-never-transi.md | Slice 1 of doc status lifecycle ownership: alias normalization at carry, plans archived in place with outcome implemented in the PR that closes their issue, a doc-health advisory for non-enum status, and the transition-owner contract (ADR-075) | plan | archived | on issue-close #1404 |
 | plans/plan-docs-philosophy-philosophy-md-plugin-philosophy-sheet-epic-1518-step-0.md | Plan for the root PHILOSOPHY.md plugin philosophy sheet (epic #1518 step 0), owner-gated | plan | archived | on issue-close #1857 |
 | plans/plan-docs-pin-cwd-on-the-ledger-migration-example-and-document-the-dispatch-refused-e.md | Pin --cwd on the migrate-ledger-schema example and add a dispatch_refused branch to Escalation dispatch (issue #1850) | plan | archived | on issue-close #1850 |
+| plans/plan-docs-release-adr-060-banner-runbook-and-manual-path-cleanup-adr-063-slice-3.md | ADR-063 slice 3: ADR-060 partial-supersession banner, runbook rewrite to the cron/force model, and removal of the manual prepare path | plan | archived | on issue-close #2023 |
 | plans/plan-docs-review-core-per-dispatch-mode-reviewer-prompt-requirements-verification-mod.md | Plan for issue #709 (R-06): per-dispatch-mode reviewer prompt requirements table reconciling review-core.md's universal checklist claim with reviewer.md §13/§24's narrower scopes | plan | current | on file change |
 | plans/plan-docs-run-context-document-hostadapter-hosts-grokbot-generic-and-stack-api-field.md | Document HostAdapter hosts grokbot and generic in the run-context intro (issue #1772) | plan | archived | on issue-close #1772 |
 | plans/plan-doctor-detect-inherited-git-env.md | Doctor D-GITENV-01 BLOCK row detecting inherited GIT_DIR/GIT_WORK_TREE/GIT_INDEX_FILE that redirect git away from the campaign repo (issue #1777) | plan | archived | on issue-close #1777 |
@@ -415,6 +416,7 @@
 | reviews/review-docs-pin-cwd-on-ledger-migration-example-and-document-dispatch-refused-branch.md | Review artifact for issue #1850 (LGTM) | review | current | on file change |
 | reviews/review-docs-plans-carry-retro-staged-plans-for-7-campaign-prs.md | Review artifact for issue #1886 (LGTM) | review | current | on file change |
 | reviews/review-docs-playbooks-never-gh-run-watch-without-interval-120-budget-bulk-scans.md | Review artifact for issue #1869 (LGTM) | review | current | on file change |
+| reviews/review-docs-release-adr-060-banner-runbook-and-manual-path-cleanup-adr-063-slice-3.md | Review artifact for issue #2023 (LGTM) | review | current | on file change |
 | reviews/review-docs-review-core-per-dispatch-mode-reviewer-prompt-requirements-verification-mod.md | Review artifact for issue #709 (LGTM) | review | current | on file change |
 | reviews/review-docs-run-context-document-hostadapter-hosts-grokbot-and-generic.md | Review artifact for issue #1772 (LGTM) | review | current | on file change |
 | reviews/review-docs-stack-live-write-probe-settles-native-stacked-pr-behavior-u1-u4.md | Review artifact for issue #1742 (LGTM) | review | current | on file change |

@@ -23,18 +23,8 @@ function repoPaths(repoRoot: string) {
   const releasesDir = path.join(repoRoot, '.github', 'releases');
   return {
     releasesDir,
-    templatePath: path.join(releasesDir, 'TEMPLATE.md'),
     pkgPath: path.join(repoRoot, 'package.json'),
   };
-}
-
-function usage(): never {
-  console.log(`Usage:
-  bun run release prepare <vX.Y.Z>   Copy TEMPLATE → notes file, bump package.json
-  bun run release validate <vX.Y.Z>  Verify notes file, version sync, clean tree
-  bun run release tag <vX.Y.Z>       Validate + create annotated git tag on HEAD
-  bun run release push <vX.Y.Z>      Push main + tag to origin (triggers CI release)`);
-  process.exit(1);
 }
 
 export function normalizeTag(tag: string): string {
@@ -122,7 +112,7 @@ export function validateRelease(
 
   if (!fs.existsSync(notes)) {
     console.error(`Missing release notes: ${path.relative(repoRoot, notes)}`);
-    console.error(`Run: bun run release prepare ${tag}`);
+    console.error('The release-cadence cut writes the notes file (documentation/runbooks/release-cadence.md).');
     process.exit(1);
   }
 
@@ -159,39 +149,6 @@ export function validateRelease(
   console.log(`✓ ${tag} validated — notes file OK, package.json ${version}`);
 }
 
-export function prepareRelease(repoRoot: string, tag: string, deps?: ReleaseDeps): void {
-  const { releasesDir, templatePath, pkgPath } = repoPaths(repoRoot);
-  const version = versionFromTag(tag);
-  const dest = notesPath(releasesDir, tag);
-
-  if (!fs.existsSync(templatePath)) {
-    console.error(`Missing template: ${path.relative(repoRoot, templatePath)}`);
-    process.exit(1);
-  }
-
-  if (fs.existsSync(dest)) {
-    console.error(`Release notes already exist: ${path.relative(repoRoot, dest)}`);
-    process.exit(1);
-  }
-
-  let template = fs.readFileSync(templatePath, 'utf-8');
-  template = template.replaceAll('vX.Y.Z', tag).replaceAll('X.Y.Z', version);
-  fs.writeFileSync(dest, template, 'utf-8');
-
-  bumpVersionAndBuild(repoRoot, version, deps);
-
-  console.log(`Created ${path.relative(repoRoot, dest)}`);
-  console.log(`Bumped package.json → ${version}`);
-  console.log(`Ran bun run build — regenerated the ${MANIFEST_PATHS.length} version-carrying manifests`);
-  console.log('');
-  console.log('Next steps:');
-  console.log(`  1. Edit ${path.relative(repoRoot, dest)} with product-focused release notes`);
-  console.log(`  2. bun run release validate ${tag}`);
-  console.log(`  3. Commit notes + package.json + the ${MANIFEST_PATHS.length} regenerated manifests, then push`);
-  console.log(`  4. bun run release tag ${tag}`);
-  console.log(`  5. bun run release push ${tag}`);
-}
-
 /** Bump package.json and regenerate VERSIONED_MANIFESTS via `bun run build`. */
 export function bumpVersionAndBuild(repoRoot: string, version: string, deps?: ReleaseDeps): void {
   const { pkgPath } = repoPaths(repoRoot);
@@ -213,7 +170,7 @@ export function tagRelease(repoRoot: string, tag: string, deps?: ReleaseDeps, re
 export function pushRelease(repoRoot: string, tag: string, deps?: ReleaseDeps): void {
   const git = createGit(repoRoot, deps);
   if (!tagExists(git, tag)) {
-    console.error(`Tag ${tag} does not exist locally. Run: bun run release tag ${tag}`);
+    console.error(`Tag ${tag} does not exist locally. Tag it with tagRelease first`);
     process.exit(1);
   }
   // One atomic push: a rejected tag must never leave the release commit on main without it.
@@ -229,32 +186,4 @@ export function pushRelease(repoRoot: string, tag: string, deps?: ReleaseDeps): 
     }
   }
   console.log(`✓ Pushed main and ${tag} — CI will publish the GitHub release`);
-}
-
-function main(): void {
-  const [, , command, rawTag] = process.argv;
-  if (!command || !rawTag) usage();
-
-  const tagArg = normalizeTag(rawTag);
-
-  switch (command) {
-    case 'prepare':
-      prepareRelease(root, tagArg);
-      break;
-    case 'validate':
-      validateRelease(root, tagArg);
-      break;
-    case 'tag':
-      tagRelease(root, tagArg);
-      break;
-    case 'push':
-      pushRelease(root, tagArg);
-      break;
-    default:
-      usage();
-  }
-}
-
-if (import.meta.main) {
-  main();
 }

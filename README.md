@@ -273,20 +273,14 @@ Automated every-10-merged-PR cadence (on by default; owner kill switch `RELEASE_
 [documentation/runbooks/release-cadence.md](documentation/runbooks/release-cadence.md). Agents must
 not set that variable or the optional `CLAUDE_CODE_OAUTH_TOKEN` secret.
 
-Off-cadence / hotfix tags **must** use the release skill — see
-[`.claude/skills/prj-create-release/SKILL.md`](.claude/skills/prj-create-release/SKILL.md). The CLI is
-[`scripts/release.ts`](scripts/release.ts) (`bun run release …`); every tag needs a matching
-`.github/releases/vX.Y.Z.md` committed on `main` first. `.github/workflows/release.yml` is the
-sole GitHub Release publisher.
+There is no manual release path. The cron cuts at the threshold; a hotfix lands as an `immediate`
+commit, then a forced cut (see the
+[`release skill`](.claude/skills/prj-create-release/SKILL.md)):
 
 ```bash
-bun run release prepare vX.Y.Z
-# edit .github/releases/vX.Y.Z.md
-bun run release validate vX.Y.Z
-git add -A && git commit -m "docs: add vX.Y.Z release notes" && git push origin main
-bun run release tag vX.Y.Z
-bun run release push vX.Y.Z
+gh workflow run release-cadence.yml --ref main -f force=true
+gh release view vX.Y.Z
 ```
 
-Blocked: manual `gh release create` without committed notes, tagging without `release validate`,
-retagging/force-pushing without explicit approval.
+`.github/workflows/release.yml` is the sole GitHub Release publisher. Blocked: manual
+`gh release create`, retagging/force-pushing without explicit approval.
