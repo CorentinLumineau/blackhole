@@ -195,21 +195,37 @@ function resolveRecheckExclusions(
   prior: Finding[],
   recheck: RecheckEntry[],
 ): { resolvedPrior: Finding[]; unresolved: UnresolvedRecheckEntry[] } {
-  const fixedIds = new Set(
-    recheck.filter((r) => r.verdict === 'fixed').map((r) => r.finding_id),
+  const fixedIds = recheck.filter((r) => r.verdict === 'fixed').map((r) => r.finding_id);
+  const matchedKeys = new Set(
+    prior
+      .map((f) => ledgerIdKey(f.id))
+      .filter((key): key is string => key !== undefined && fixedIds.some((id) => ledgerIdKey(id) === key)),
   );
-  const matchedIds = new Set(
-    prior.filter((f) => f.id && fixedIds.has(f.id)).map((f) => f.id!),
-  );
-  const unresolved = [...fixedIds]
-    .filter((id) => !matchedIds.has(id))
+  const unresolved = [...new Set(fixedIds)]
+    .filter((id) => !matchedKeys.has(ledgerIdKey(id) ?? ''))
     .map((finding_id) => ({
       finding_id,
       verdict: 'fixed',
       reason: 'no prior finding matched finding_id — linkage could not be resolved',
     }));
-  const resolvedPrior = prior.filter((f) => !f.id || !matchedIds.has(f.id));
+  const resolvedPrior = prior.filter((f) => {
+    if (CLOSED_PRIOR_STATUSES.has(f.status ?? '')) return false;
+    const key = ledgerIdKey(f.id);
+    return key === undefined || !matchedKeys.has(key);
+  });
   return { resolvedPrior, unresolved };
+}
+
+/**
+ * A ledger row's `id` is stored as a number (`1206`) or as `F-NNNNN`, and a reviewer names it
+ * either way; both reduce to the bare unpadded digits so they compare equal. A non-numeric id
+ * keeps its own text.
+ */
+export function ledgerIdKey(id: unknown): string | undefined {
+  if (id === undefined || id === null || id === '') return undefined;
+  const text = String(id).trim();
+  const digits = /^(?:F-)?0*(\d+)$/i.exec(text);
+  return digits ? digits[1] : text;
 }
 
 /**
