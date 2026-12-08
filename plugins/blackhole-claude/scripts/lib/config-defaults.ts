@@ -48,3 +48,15 @@ export const DOCS_WRITE_GOVERNANCE = true;
 
 /** Docs-governance V-code severities are the table defaults; there is no per-campaign override. */
 export const DOCS_SEVERITY_OVERRIDES: Readonly<Record<string, never>> = Object.freeze({});
+
+/** Composite confidence a route or design decision must reach to proceed alone (`confidence-gates.md`). */
+export const CONFIDENCE_THRESHOLD = 80;
+
+/** Categorical triggers that always ask the owner, whatever the confidence score (`confidence-gates.md`). */
+export const NEVER_BYPASS: readonly string[] = Object.freeze(['destructive', 'credentials', 'epic-go-no-go']);
+
+/** Percentage margin the winning design must hold over the runner-up under every scorer to promote autonomously. */
+export const DESIGN_DOMINANCE_DELTA = 30;
+
+/** Phase-5 loops between hunt waves under `kaizen.trigger: every-n-loops`. */
+export const KAIZEN_LOOP_INTERVAL = 5;

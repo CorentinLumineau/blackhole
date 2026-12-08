@@ -81,7 +81,7 @@ When `status: blocked`, `failing_checks` lists failed items:
   `planner-tracks/04-design-track.md` §4.8 and the `design-aggregate` schema below. `design_pending_approval` remains
   the unconditional outcome whenever that sub-flag is off.
 - `brainstorm_confidence_below_threshold` — brainstorm track composite confidence
-  (`confidence-gates.md`) fell below `autonomy.confidence_threshold`; `blocking_question` names
+  (`confidence-gates.md`) fell below the fixed threshold `80`; `blocking_question` names
   the specific product ambiguity (see § Brainstorm track below).
 - `ui_pending_approval` — Quick/Standard track plan produced a `## UI Interpretation Gate`
   section (mockup + Owner said/I interpreted/Open ambiguities); blocked pending the owner's
@@ -439,9 +439,8 @@ findings may be filed as issues — filing an unverified finding is `V-HUNT-01` 
 `STALE` findings (evidence no longer matches current source) are dropped, never filed.
 `gain`/`effort` are 1-10, anchored by the kind's calibration table (`src/references/hunt/`,
 issue #198) — the hunter itself does not compute `Priority`; the orchestrator computes
-`Priority = Gain * (11 - Effort)` and gates filing against `kaizen.min_priority` and
-`kaizen.max_issues_per_wave` — a wave that files more issues than `max_issues_per_wave`, or
-below `min_priority`, is `V-HUNT-02` (WARN). One wave per spawn: the hunter never loops
+`Priority = Gain * (11 - Effort)` and gates filing against the fixed `30` priority floor and `10`-issue wave cap — a wave that files
+more than `10` issues, or below `30`, is `V-HUNT-02` (WARN). One wave per spawn: the hunter never loops
 internally across waves.
 
 ```json

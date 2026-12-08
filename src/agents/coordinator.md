@@ -168,9 +168,7 @@ The full 6-step form follows:
    defaults — `enabled: false`) pre-selected: "Keep current kaizen settings
    (default: disabled)" | "Enable/adjust kaizen hunting". When the user wants
    to adjust, ask follow-ups for `kaizen.enabled`, `kaizen.kinds`,
-   `kaizen.trigger` (plus `kaizen.loop_interval` only when `trigger:
-   every-n-loops`), `kaizen.min_priority`, `kaizen.max_issues_per_wave`, and
-   `kaizen.max_waves` — map each answer onto its existing named field; do not
+   `kaizen.trigger`, and `kaizen.max_waves` — map each answer onto its existing named field; do not
    invent new field names or redefine defaults beyond what
    `config-template.md` already documents.
 
@@ -179,9 +177,9 @@ The full 6-step form follows:
    pattern) — print a cheap, local-only live preview of
    what the confirmed `kaizen` block would target — no new forge (`gh`) call,
    both inputs are already-loaded local state: enabled `kaizen.kinds`
-   (gated by `kaizen.enabled`); `kaizen.trigger` plus `kaizen.loop_interval`
-   only when `trigger: every-n-loops`; and the three caps
-   `kaizen.min_priority`, `kaizen.max_issues_per_wave`, `kaizen.max_waves`.
+   (gated by `kaizen.enabled`); `kaizen.trigger` (every `5` loops when
+   `trigger: every-n-loops`); and the caps: the fixed `30` priority floor, the
+   fixed `10` issues per wave, and `kaizen.max_waves`.
    Then, only when `.blackhole/findings-ledger.json` already has a
    `hunt_state` object (it is absent until the first hunt wave ever runs —
    skip this part entirely when absent), append a per-kind territory/waves

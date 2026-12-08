@@ -289,7 +289,7 @@ For issue N, PR P:
    `kaizen` block is absent or `kaizen.enabled: false`, per `config-template.md`'s contract
    note): when `kaizen.trigger == "every-n-loops"`, increment `hunt_state.loop_counter` (new,
    additive top-level integer field under `hunt_state`, sibling to `kinds`) as part of this
-   turn's normal `hunt_state` read-modify-write. If `loop_counter % kaizen.loop_interval == 0`,
+   turn's normal `hunt_state` read-modify-write. If `loop_counter % 5 == 0` (a fixed interval),
    dispatch **one** hunt wave — round-robin kind selection per the "Round-robin kind selection"
    convention (cycle `kaizen.kinds` in array order; among kinds where
    `hunt_state.kinds.<kind>.exhausted != true`, pick the lowest `waves` count, ties broken by
@@ -438,7 +438,7 @@ increment, do not mark a dry wave, do not touch `hunt_state` at all. Re-evaluate
         issues not yet ingested rely on the forge comment alone until the next forge sync.
      Duplicate and stale-referent backlog findings follow the ordinary `[Kaizen]` filing path above;
      only low-info findings use this enrichment pass instead of (or in addition to) filing.
-4. **Cap.** File at most `kaizen.max_issues_per_wave` issues this wave. Excess `CONFIRMED`,
+4. **Cap.** File at most `10` issues this wave. Excess `CONFIRMED`,
    above-floor findings stay `status: open` in the ledger — never dropped, never
    silently archived — to be filed in a future wave once the cap resets.
 5. **Watermark.** Update `hunt_state.kinds.<kind>` atomically in the same write: merge this

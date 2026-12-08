@@ -4,6 +4,7 @@ import { readJsonFile } from './lib/fs.ts';
 import { hasPostAcceptanceAmendmentSection } from './checks/adr-supersession.check.ts';
 import { findAdrFileByNumber } from './lib/check-common.ts';
 import { parseFlags } from './lib/argv-flags.ts';
+import { DESIGN_DOMINANCE_DELTA } from './lib/config-defaults.ts';
 
 // ADR-010 D4 — deterministic Design Track verdict script. Same shape as review-aggregate.ts
 // (ADR-003): pure aggregateDesign(input) core, typed I/O, CLI entrypoint reading via the shared
@@ -63,9 +64,6 @@ export type DesignAggregateInput = {
   weights: ColumnWeights;
   primary: PrimaryDesignInput;
   critics: CriticScore[];
-  /** Percentage dominance margin an option must exceed (not merely meet) over the runner-up,
-   *  under every scorer, to be eligible for `ready`. Defaults to 30 (`autonomy.design_dominance_delta`). */
-  design_dominance_delta?: number;
 };
 
 export type ScorerName = 'primary' | 'critic_a' | 'critic_b';
@@ -94,7 +92,6 @@ export type DesignAggregateOutput = {
   detail?: string;
 };
 
-const DEFAULT_DOMINANCE_DELTA = 30;
 const WEIGHT_SUM_TOLERANCE = 0.001;
 
 function isColumnScore(value: unknown): value is ColumnScore {
@@ -272,7 +269,7 @@ export function aggregateDesign(input: DesignAggregateInput): DesignAggregateOut
     };
   }
 
-  const delta = input.design_dominance_delta ?? DEFAULT_DOMINANCE_DELTA;
+  const delta = DESIGN_DOMINANCE_DELTA;
 
   const scorerResults: ScorerVerdict[] = [
     computeScorerVerdict('primary', input.primary.per_option_scores, input.weights),

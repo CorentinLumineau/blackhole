@@ -1,3 +1,4 @@
+import { CONFIDENCE_THRESHOLD, NEVER_BYPASS } from '../config-defaults.ts';
 import { DEFAULT_PACE_GATE } from '../pace-gate.ts';
 import { DEFAULT_RESOURCE_GATE } from '../resource-gate.ts';
 import { parallelMaxOf, resolveBudgetSettings } from './budget.ts';
@@ -24,10 +25,10 @@ export const LAUNCH_ROW_CLAIMS: Record<LaunchRowKey, readonly RowClaim[]> = {
   budget: ['parallel_max'],
   status_page: ['status_page'],
   kaizen_staging: [
-    { block: 'kaizen', keys: ['enabled', 'trigger', 'loop_interval'] },
+    { block: 'kaizen', keys: ['enabled', 'trigger'] },
     { block: 'docs_governance', keys: ['enabled'] },
   ],
-  autonomy: [{ block: 'autonomy', keys: ['mode', 'confidence_threshold', 'design_autonomy', 'never_bypass'] }],
+  autonomy: [{ block: 'autonomy', keys: ['mode', 'design_autonomy'] }],
   resource_policy: [{ block: 'resource_policy', keys: ['fan_out_override', 'mitigations', 'testlock_carveout'] }],
   wave_scheduling: [{ block: 'wave_scheduling', keys: ['shard_by_touch_path', 'hot_files_max_one_per_wave', 'batched_checks_pr'] }],
   peers: [{ block: 'usage_budget', keys: ['coordination'] }],
@@ -55,8 +56,6 @@ export const LAUNCH_ROW_LABELS: Record<LaunchRowKey, string> = {
 
 export const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-const DEFAULT_CONFIDENCE_THRESHOLD = 80;
-const DEFAULT_NEVER_BYPASS = 3;
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -103,14 +102,12 @@ export function runPacingRow(config: Obj, budget: BudgetPanel): LaunchRow {
 export function autonomyRow(config: Obj): LaunchRow {
   const a = sub(config, 'autonomy');
   const mode = typeof a.mode === 'string' ? a.mode : null;
-  const threshold = typeof a.confidence_threshold === 'number' ? a.confidence_threshold : DEFAULT_CONFIDENCE_THRESHOLD;
   const design = a.design_autonomy !== false;
-  const bypass = Array.isArray(a.never_bypass) ? a.never_bypass.length : DEFAULT_NEVER_BYPASS;
-  const value = [`mode ${mode ?? 'unset'}`, `confidence threshold ${threshold}`, `design autonomy ${design ? 'on' : 'off'}`, `${plural(bypass, 'never-bypass trigger')}`].join(' · ');
+  const value = [`mode ${mode ?? 'unset'}`, `confidence threshold ${CONFIDENCE_THRESHOLD}`, `design autonomy ${design ? 'on' : 'off'}`, `${plural(NEVER_BYPASS.length, 'never-bypass trigger')}`].join(' · ');
   const consequence =
     mode === 'full'
       ? 'Design approvals, split sign-offs, plan waivers and BLOCK remedies are decided without asking you.'
-      : `Decisions proceed alone at confidence ${threshold} or more; ${plural(bypass, 'trigger')} always ask you.`;
+      : `Decisions proceed alone at confidence ${CONFIDENCE_THRESHOLD} or more; ${plural(NEVER_BYPASS.length, 'trigger')} always ask you.`;
   return row('autonomy', 'Autonomy', value, consequence);
 }
 

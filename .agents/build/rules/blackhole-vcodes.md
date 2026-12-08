@@ -116,7 +116,7 @@ into a prompt (token cost, drift). Persist every finding to `findings-ledger.jso
 | V-MERGE-01 | drift-reconciled merge with merged_by:blackhole present — step 0 bypassed | BLOCK | merge-gate.md §3 |
 | V-MERGE-02 | drift-reconciled merge with merged_by absent — external bypass of hold/merge_after | WARN | merge-gate.md §3 |
 | V-HUNT-01 | Kaizen issue filed from a finding without a `CONFIRMED` verification pass | BLOCK | hunter.md (CONFIRMED verification gate) |
-| V-HUNT-02 | Hunt wave filed more than `max_issues_per_wave` issues, or filed below `min_priority` | WARN | hunter.md (filing caps) |
+| V-HUNT-02 | Hunt wave filed more than `10` issues, or filed below the `30` priority floor | WARN | hunter.md (filing caps) |
 | V-AUTO-01 | Autonomous design proceeds without a `design-aggregate.ts` verdict artifact | BLOCK | scripts/design-aggregate.ts + 04-design-track.md §4.8 |
 | V-AUTO-02 | Thinking-route artifact staged but not carried into the PR — route declared an artifact and none reached the PR; a route that declared nothing is unaffected | BLOCK | reviewer.md § Staged Artifact Carry Audit |
 | V-AUTO-03 | Route-artifact & dispatch-flag refusal — `route-artifacts.ts` refuses dispatch when no route is recorded, a park flag (`needs_clarification`/`needs_split`) is set, an investigator note is missing (governance off), `needs_design`/`needs_brainstorm` lacks a matching `concept_approval` for `(issue, route.body_hash)`, or (with docs governance on) a promised artifact (`plan`/`design`/`analyze`/`investigate`/`research`) has no staged manifest entry or fails to reach the PR; unwaivable, an absent route/manifest is a refusal, never a pass | BLOCK | scripts/route-artifacts.ts + reviewer.md § Staged Artifact Carry Audit |

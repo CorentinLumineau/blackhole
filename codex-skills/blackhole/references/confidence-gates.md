@@ -52,7 +52,7 @@ cites its mercure source profile.
 composite = sum(dimension_score * dimension_weight)
 ```
 
-Compared against a single composite threshold: `autonomy.confidence_threshold`, default `80`.
+Compared against a single composite threshold, fixed at `80` (not a config key).
 
 ## Async Two-Band Mapping
 
@@ -71,16 +71,16 @@ issue thread is the audit surface, not a live chat):
   existing planner marker convention). Otherwise `status: blocked` + `AskQuestion` (today's
   behavior, unchanged) — the resulting question's Why element must disclose the composite
   score, the threshold, and that this is a **threshold rule** flip (the score fell below
-  `autonomy.confidence_threshold`, not a considered judgment that the cautious default is
+  the threshold, not a considered judgment that the cautious default is
   correct), per `clarify-gates.md` § Gate Content Contract (R-003)'s confidence-gate addendum.
 
 ## Never-Bypass List
 
 Always blocks regardless of composite score — checked **before** any confidence math runs.
-Cross-references `.blackhole/config.json` `autonomy.never_bypass` exactly:
+The list is fixed (not a config key):
 
 ```json
-"never_bypass": ["destructive", "credentials", "epic-go-no-go"]
+["destructive", "credentials", "epic-go-no-go"]
 ```
 
 | Value | Covers |
