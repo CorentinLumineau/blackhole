@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { buildDecisionJournal } from '../decision-journal.ts';
 import { buildStatusReport } from './report.ts';
 import { buildDbBatch, buildStatusData, loadVersions, STATUS_DATASET_IDS, STATUS_ROWS_COLLECTION, statusRowPath, writeDbBatch, writeStatusData, type DbVersions } from './data.ts';
 import { parseStatusArgs, STATUS_COMMAND } from './cli.ts';
@@ -66,6 +67,27 @@ describe('buildStatusData — one source with --json', () => {
 
   test('the decisions dataset holds no security text and no store locator column', () => {
     for (const row of data.decisions) expect(Object.keys(row).sort()).toEqual(['actor', 'at', 'id', 'issues', 'kind', 'outcome', 'prs', 'reason', 'text']);
+  });
+
+  test('a V-SEC ledger finding reaches no dataset: its summary and reason strings are absent', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'data-sec-'));
+    try {
+      const dir = path.join(root, '.blackhole');
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ repo: 'acme/widgets' }));
+      fs.writeFileSync(path.join(dir, 'findings-ledger.json'), JSON.stringify({ findings: [
+        { id: 'F-1', vcode: 'V-SEC-03', summary: 'unique-secret-summary-xyz', reason: 'unique-secret-reason-xyz', issue_ref: 4, status: 'deferred', gain: 5, effort: 5, priority: 30, updated_at: '2026-11-27T00:00:00Z' },
+      ] }));
+      const journal = buildDecisionJournal(dir);
+      expect(journal.records.some((x) => x.kind === 'pareto')).toBe(true);
+      const sec = buildStatusReport({ config: { repo: 'acme/widgets' }, queue: { issues: {} }, ledger: { findings: [] }, checkpoint: {}, checkpointBody: '', forge: { openIssues: 0, openPrs: 0, ok: false }, paceLine: null, hostNotes: [], generatedAt: '2026-11-11T12:00:00.000Z', decisionJournal: journal });
+      const json = JSON.stringify(buildStatusData(sec));
+      expect(buildStatusData(sec).decisions.some((x) => x.kind === 'pareto')).toBe(true);
+      expect(json).not.toContain('unique-secret-summary-xyz');
+      expect(json).not.toContain('unique-secret-reason-xyz');
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 
   test('your move holds the PR delivered at LGTM with its link, then the owner gate', () => {

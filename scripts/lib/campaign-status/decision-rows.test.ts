@@ -24,9 +24,20 @@ describe('toDecisionRows', () => {
     ]);
   });
 
-  test('keeps the journal order', () => {
+  test('keeps the journal order for records it cannot tell apart', () => {
     const journal: DecisionJournal = { records: [record({ id: 'b' }), record({ id: 'a' })], skipped: 0 };
     expect(toDecisionRows(journal).map((r) => r.id)).toEqual(['b', 'a']);
+  });
+
+  test('lists the newest date first whatever order the journal gives', () => {
+    const journal: DecisionJournal = { records: [record({ id: 'old', at: '2026-11-01' }), record({ id: 'new', at: '2026-12-05' }), record({ id: 'mid', at: '2026-11-20' })], skipped: 0 };
+    expect(toDecisionRows(journal).map((r) => r.id)).toEqual(['new', 'mid', 'old']);
+  });
+
+  test('same-day owner rows list the later file position first, numerically (#10 before #2, not lexicographically)', () => {
+    const owner = (n: number) => record({ id: `owner-decisions.json#${n}`, source: { store: 'owner-decisions.json', locator: `decisions[${n}]` } });
+    const journal: DecisionJournal = { records: [owner(2), owner(10), owner(9)], skipped: 0 };
+    expect(toDecisionRows(journal).map((r) => r.id)).toEqual(['owner-decisions.json#10', 'owner-decisions.json#9', 'owner-decisions.json#2']);
   });
 
   test('cuts text and reason longer than the cap, and leaves one at the cap whole', () => {

@@ -98,14 +98,14 @@ All accept `--campaign-dir` and `--no-gh`. `--json`, `--html`, `--data`, `--db-b
 
 | Dataset | Rows |
 |---------|------|
-| `overview` | One: `title`, `headline`, `headline_source`, `state_kind`, `last_activity_at`, `stale_after_hours` (the one `STALE_AFTER_HOURS`, so the page computes stale when it is opened), `generated_at`, `forge_checked`, and the `stage_counts` |
+| `overview` | One: `title`, `headline`, `headline_source`, `state_kind`, `last_activity_at`, `stale_after_hours` (the one `STALE_AFTER_HOURS`, so the page computes stale when it is opened), `generated_at`, `forge_checked`, `decisions_skipped` (journal records that failed the decision-record contract, counted never drawn), and the `stage_counts` |
 | `moves` | `text`, `url`, `ref` per item of `moves` |
 | `blockers` | `text`, `tone`, `source` |
-| `board` | `stage`, `ref`, `kind`, `title`, `status`, `tone`, `url`, `stream` per card |
+| `board` | `stage`, `ref`, `kind`, `issue`, `title`, `status`, `tone`, `url`, `stream`, `decisions` (non-route decision records naming the card's issue) per card |
 | `streams` | `stream`, `done`, `in_review`, `left`, `next` |
 | `scope` | `kind` (`In`, `Parked`, `Deferred`, `Blocked upstream`, `Out`), `text`, `reason`, `date`; empty when no scope is recorded |
 | `config` | `key`, `value` |
-| `decisions` | `date`, `text`, newest first |
+| `decisions` | The decision journal (`decision-journal.ts`), newest first, capped (`decision-rows.ts`): `id`, `kind`, `at`, `actor`, `issues`, `prs` (comma-joined), `text`, `reason`, `outcome`; security findings and store locators never appear |
 | `links` | `label`, `url` |
 
 The page (`templates/status-dashboard/index.html`) reads these and nothing else; a contract test
@@ -142,7 +142,7 @@ definition of the shape; bump `schema_version` on a breaking change):
 | `worker_context` | The runtime worker-context report from `.blackhole/worker-context.json` (`scripts/worker-context-report.ts --record`), or `null` when none is recorded: `recorded_at`, `workers`, `unattributed` (workers with no issue number in the file name, the `.meta.json` `name` or its `description`), `median_first_turn_tokens`, `roles` (`spawns` and `median_first_turn_tokens` per role), `merged_prs`, `spawns_per_merged_pr` and `respawns` (`total`, `warm`, `cold`: a same-role respawn on an issue within the 5-minute cache TTL of the previous worker's last turn is warm). The `overview` dataset carries it as `worker_median_first_turn_tokens`, `worker_spawns_per_merged_pr`, `worker_respawns`, `worker_respawns_warm`, `worker_respawns_cold` and `worker_context_recorded_at`, and none of them when nothing is recorded. Additive |
 | `host` | `pace` (the pace line or `null`) and `notes` (host notes; none are produced today) |
 | `scope_record` | `recorded` and the `entries` of `config.json` `campaign_scope` (`kind`, `text`, `set_at`, optional `reason`, `refs`, `filter`); malformed entries are dropped. Additive |
-| `decisions` | `owner-decisions.json`, newest first (`date`, `text`, optional `refs`). Additive |
+| `decisions` | The decision journal as `DecisionRow`s, newest first (`id`, `kind`, `at`, `actor`, `issues`, `prs`, `text`, `reason`, `outcome`), with `decisions_skipped` the count of records that failed the contract. Additive |
 | `headline` | `{text, source}`: the checkpoint's `## Headline` (`checkpoint`), else one sentence from the stage counts (`generated`). Additive |
 | `blockers` | `{text, tone, source}`: the checkpoint's `## Blocking the run` lines, matched on a heading that starts its line (`none` ⇒ empty), else the failing or conflicting PRs, the three largest blocked reason classes and, offline, a "forge not checked" line. Additive |
 | `forge_checked` | True when the forge counts and the PR signals were read this render; false under `--no-gh` or a forge failure. Additive |
