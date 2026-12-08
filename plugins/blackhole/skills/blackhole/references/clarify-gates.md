@@ -67,7 +67,7 @@ four elements:
 
 **Confidence-gate addendum**: a question triggered by `confidence-gates.md`'s two-band mapping
 must disclose in its Why element that the composite score fell below
-`autonomy.confidence_threshold` — a **threshold rule**, not a considered judgment that the
+the fixed confidence threshold (`80`, `confidence-gates.md`) — a **threshold rule**, not a considered judgment that the
 cautious default is correct. The owner is overriding a heuristic, not a conclusion.
 
 Binds all seven gate classes, each detailed in its owning file:

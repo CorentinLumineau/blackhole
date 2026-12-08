@@ -16,10 +16,10 @@ Committed template: `.blackhole/config.json`
   },
   "scope_milestone": "v0.4.0",
   "scope_labels": ["blackhole/backlog", "size:m"],
-  "kaizen": { "enabled": false, "kinds": ["quickwins", "best-practices", "coverage", "refactor", "bug", "retrospective", "parity", "ux-coherence", "docs", "backlog", "ci", "deps", "perf"], "trigger": "on-empty", "loop_interval": 5, "min_priority": 30, "max_issues_per_wave": 10, "max_waves": 6 },
+  "kaizen": { "enabled": false, "kinds": ["quickwins", "best-practices", "coverage", "refactor", "bug", "retrospective", "parity", "ux-coherence", "docs", "backlog", "ci", "deps", "perf"], "trigger": "on-empty", "max_waves": 6 },
   "incident_mode": { "enabled": false, "parallel_max_override": 1 },
   "experiment": { "fresh_session_every_turns": null },
-  "autonomy": { "confidence_threshold": 80, "design_dominance_delta": 30, "design_autonomy": true, "never_bypass": ["destructive", "credentials", "epic-go-no-go"] },
+  "autonomy": { "design_autonomy": true },
   "wave_scheduling": {
     "pr_sizing": {
       "mode": "milestone", "consumer_gate_ready": false, "batch_verify": false, "batch_gate_allows": false,
@@ -48,24 +48,18 @@ Committed template: `.blackhole/config.json`
 | `docs_governance.enabled` | no | Emergency kill switch for the whole `docs_governance` block. **SSOT for the absent-block default (issue #477)** — this flag must resolve to the literal `true` for any dependent feature to run: an absent `docs_governance` block, a present block with `enabled` unset, and an explicit `enabled: false` all resolve to the same inert state (current/pre-feature behavior preserved). The block has no per-field toggles: companion files, docs-impact routing and write governance are always on whenever `enabled` resolves to `true` (§ Retired config keys) — an entirely absent block is never read as `enabled: true`. Every other surface that reads this flag resolves it the same way and references this row rather than restating its own copy of the default (V-DRY-01) — see the contract note below for the full no-op scope and consumer list |
 | `roadmap.path` | no | Repo-relative `.md` path of the generated roadmap (e.g. `documentation/plans/roadmap.md`). **No default, and the framework never picks one**: absent = `scripts/roadmap.ts` is a no-op and writes nothing. A path that is absolute, leaves the repo, or is not `.md` throws with the key path. The file carries lifecycle frontmatter (`doc-governance.md`), so the script upserts its row into an existing blackhole-shaped `documentation/INDEX.md` (never creating the index, never touching a consumer-owned shape); it rewrites the roadmap only when the ranking body changed |
 | `roadmap.enabled` | no | Switch for the roadmap. **Resolution**: an explicit boolean wins; unset ⇒ follows `docs_governance.enabled` resolving to the literal `true` (SSOT row above), so an absent block is off. A wrong type throws with the key path. Only read when `roadmap.path` is set |
-| `kaizen` | no | Nested object gating the kaizen improvement-hunt loop (ADR-006): `enabled`, `kinds`, `trigger`, `loop_interval`, `min_priority`, `max_issues_per_wave`, `max_waves`; absent block = current behavior preserved (hunting is opt-in, see contract note below) |
+| `kaizen` | no | Nested object gating the kaizen improvement-hunt loop (ADR-006): `enabled`, `kinds`, `trigger`, `max_waves`; the hunt interval, priority floor and per-wave cap are fixed (§ Retired config keys); absent block = current behavior preserved (hunting is opt-in, see contract note below) |
 | `kaizen.enabled` | no | Kill switch for the whole `kaizen` block (default `false` — hunting is opt-in, unlike `docs_governance` which defaults `true`); when `false`, hunt dispatch never fires regardless of sub-field values |
 | `kaizen.kinds` | no | Array of hunt territory kinds to scan (default `["quickwins", "best-practices", "coverage", "refactor", "bug", "retrospective", "parity", "ux-coherence", "docs", "backlog", "ci", "deps", "perf"]`); `retrospective`, `parity`, `ux-coherence`, `docs`, `backlog`, `ci`, `deps`, and `perf` are all included by default whenever `kaizen.enabled: true` |
 | `kaizen.trigger` | no | `on-empty` \| `every-n-loops` \| `manual` (default `on-empty`) — when the Phase-5 loop dispatches a hunt wave |
-| `kaizen.loop_interval` | no | Number of Phase-5 loop iterations between hunt waves when `trigger: every-n-loops` (default `5`) |
-| `kaizen.min_priority` | no | Minimum `Priority = Gain * (11 - Effort)` a finding must clear to be filed as an issue (default `30`, matching the `V-PARETO-02` Priority formula SSOT); may only be **raised** above `30`, never lowered below the `V-PARETO-02` threshold |
-| `kaizen.max_issues_per_wave` | no | Cap on issues filed per hunt wave (default `10`) — exceeding it is `V-HUNT-02` (WARN) |
 | `kaizen.max_waves` | no | Cap on total hunt waves per kind before it is marked exhausted (default `6`) |
 | `incident_mode` | no | Nested object gating the campaign-wide incident posture (`orchestrator-runtime.md` § Incident Mode): `enabled`, `parallel_max_override`; absent block = current behavior preserved (incident mode is a rare, deliberately-armed emergency posture, opt-in like `kaizen`, see contract note below). While incident mode is armed, Continuous Discovery of Improvements (`phase-loop.md`) is paused — that pause is hardcoded, not a config key. |
 | `incident_mode.enabled` | no | Kill switch for the whole `incident_mode` block (default `false` — armed manually by a human/coordinator, unlike `docs_governance` which defaults `true`); when `false`, incident-mode dispatch behavior never fires regardless of sub-field values |
 | `incident_mode.parallel_max_override` | no | `parallel_max` value enforced while incident mode is active (default `1`), regardless of `config.json.parallel_max` |
 | `experiment` | no | Nested object for **opt-in** campaign experiments that do not change default behavior when absent (`documentation/runbooks/orchestrator-fresh-session-experiment.md`); absent block = inert |
 | `experiment.fresh_session_every_turns` | no | Integer in `[100, 150]` — when set, the orchestrator checkpoints to `.blackhole/` and ends after that many **orchestrator turns in the current session**, then the coordinator starts a **fresh orchestrator session** that resumes from checkpoint state. **Resolution**: absent, `null`, or invalid ⇒ inert (current long-session behavior preserved). Adoption after A/B measurement is owner-gated (issue #1916) |
-| `autonomy` | no | Nested object configuring the always-active autonomous thinking-route features (ADR-010, ADR-014): `confidence_threshold`, `design_dominance_delta`, `design_autonomy`, `never_bypass`; absent block = sub-field defaults apply, see contract note below |
-| `autonomy.confidence_threshold` | no | Composite confidence score (0–100) a route/design decision must clear to proceed autonomously (default `80`); see [confidence-gates.md](confidence-gates.md) for the 5-dimension kernel and two-band mapping |
-| `autonomy.design_dominance_delta` | no | Minimum point spread between the top-scored design alternative and the runner-up required for autonomous design promotion (default `30`); see [confidence-gates.md](confidence-gates.md) |
+| `autonomy` | no | Nested object configuring the always-active autonomous thinking-route features (ADR-010, ADR-014): `mode`, `design_autonomy`; the confidence threshold, design dominance margin and never-bypass list are fixed (§ Retired config keys); absent block = sub-field defaults apply, see contract note below |
 | `autonomy.design_autonomy` | no | Gates the autonomous design tier — blind-critic scoring, `design-aggregate.ts` verdict, and in-PR ADR promotion (default `true`); when `false`, design decisions always route to human ADR review |
-| `autonomy.never_bypass` | no | Array of categorical triggers that always force human escalation regardless of confidence score (default `["destructive", "credentials", "epic-go-no-go"]`); see [confidence-gates.md](confidence-gates.md) |
 | `autonomy.mode` | no | Campaign-wide autonomy posture override (e.g. `full` — agent decides design approvals, split sign-offs, plan waivers, and BLOCK remedies without a human gate); absent = per-sub-field `autonomy.*` defaults apply |
 | `autonomy.scope` | no | Human-readable description of what the autonomy grant covers for this campaign |
 | `decisions.mode` | no | Decision parking (`decision-parking.md`, ADR-059): `park` ⇒ every owner question the campaign raises is parked in `pending-decisions.json` and asked in one round when the owner runs `/blackhole decide`; `ask` ⇒ every gate asks as it comes. The interactive launch gate and the decide round ask directly either way. **Resolution**: absent, or any value other than `"ask"` (default) ⇒ `park`; a retired `sleep_mode` block is never read |
@@ -150,8 +144,7 @@ the docs-governance V-code severities are the table defaults (§ Retired config 
 ⇒ inert. When the block is absent, or `kaizen.enabled` is
 `false`, the kaizen improvement-hunt loop (ADR-006) MUST be a no-op and
 current behavior is preserved exactly — no hunt wave dispatches, no hunter
-agent spawns, `hunt_state` is never written. `kaizen.min_priority` may only be
-**raised** above its default of `30`, never lowered below the `V-PARETO-02` threshold. This is the same obligation `docs_governance.enabled`
+agent spawns, `hunt_state` is never written. This is the same obligation `docs_governance.enabled`
 already imposes on its feature.
 
 **`incident_mode` contract note**: **Resolution**: absent block, or `incident_mode.enabled`
@@ -178,8 +171,7 @@ Autonomy is unconditionally active — there is no master
 switch and no "off" state for the block as a whole. The confidence-gate kernel
 ([confidence-gates.md](confidence-gates.md)) always runs its composite math. When the block is
 absent, or an individual sub-field is unset, that sub-field's own default applies
-(`confidence_threshold: 80`, `design_dominance_delta: 30`, `design_autonomy: true`,
-`never_bypass: ["destructive", "credentials", "epic-go-no-go"]`) — `design_autonomy` gates only
+(`design_autonomy: true`) — `design_autonomy` gates only
 the design tier's *dispatch*, never the kernel itself. Analyze routing is always on and brainstorm
 routing is always off (§ Retired config keys).
 
@@ -312,6 +304,8 @@ value or type, and the launch summary lists it by name under Other config
 | `usage_budget.coordination.peer_floor` | A peer may always run `1` worker without a grant (`DEFAULT_USAGE_BUDGET`, `scripts/lib/usage-budget.ts`) |
 | `ci_capacity.queue_allowance` | The CI-capacity reading tolerates a backlog of `1` job beyond idle runners (`DEFAULT_QUEUE_ALLOWANCE`, `scripts/lib/ci-capacity.ts`); the reading's own `queue_allowance` field stays |
 | `catchup.claim_lease_hours` | A lane claim stays valid for `24` hours (`DEFAULT_CLAIM_LEASE_HOURS`, `scripts/lib/lane.ts`); `scripts/claim.ts --lease-hours` still overrides it per call |
+| `kaizen.loop_interval`, `kaizen.min_priority`, `kaizen.max_issues_per_wave` | With `trigger: every-n-loops` a hunt wave runs every `5` loops (`KAIZEN_LOOP_INTERVAL`); a finding files only at `Priority = Gain * (11 - Effort) >= 30` (the `V-PARETO-03` floor) and a wave files at most `10` issues (`V-HUNT-02`) |
+| `autonomy.confidence_threshold`, `autonomy.design_dominance_delta`, `autonomy.never_bypass` | A decision proceeds alone at composite confidence `80` or more (`CONFIDENCE_THRESHOLD`, `scripts/lib/config-defaults.ts`); autonomous design promotion needs a `30`% dominance margin (`DESIGN_DOMINANCE_DELTA`); `destructive`, `credentials` and `epic-go-no-go` always ask (`NEVER_BYPASS`) |
 
 Two switches stay config because no single value fits every consumer: `docs_governance.enabled`
 (an absent block is off, so writing into a consumer's `documentation/` tree is opt-in) and

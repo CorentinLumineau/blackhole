@@ -2,7 +2,7 @@ import { checkpointSection, hasCheckpointSection } from './dashboard.ts';
 import { writeGovernanceActive } from '../merge-gate/review-artifact.ts';
 import { formatScopeLabel } from './scope-label.ts';
 import { parallelMaxOf } from './budget.ts';
-import { WORKER_EFFORT_POLICY, WORKER_MODEL_POLICY } from '../config-defaults.ts';
+import { CONFIDENCE_THRESHOLD, WORKER_EFFORT_POLICY, WORKER_MODEL_POLICY } from '../config-defaults.ts';
 import { readPrSizing, resolveEffectiveMode } from '../pr-sizing.ts';
 import { roadmapRow } from './roadmap-row.ts';
 import type { BlockedClass, BoardItem, ConfigSummaryInput, QueueJson, StageCounts, StatusReport, Tone } from './types.ts';
@@ -113,7 +113,7 @@ export function buildConfigRows(
   return [
     { key: 'Merge mode', value: c.merge_mode ?? 'unset' },
     { key: 'PR sizing', value: `declared ${sizing.declared}, effective ${sizing.effective}` },
-    { key: 'Autonomy', value: c.autonomy?.mode ?? `gates below confidence ${c.autonomy?.confidence_threshold ?? 80}` },
+    { key: 'Autonomy', value: c.autonomy?.mode ?? `gates below confidence ${CONFIDENCE_THRESHOLD}` },
     { key: 'Concurrency', value: `${parallelMaxOf(c)} workers${incident}` },
     { key: 'Verification', value: verification },
     { key: 'Issue filter', value: scopeFilter(c) },

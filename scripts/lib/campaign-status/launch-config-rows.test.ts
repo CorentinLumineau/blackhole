@@ -192,11 +192,11 @@ describe('the Autonomy, Resource policy and Wave scheduling rows', () => {
     for (const word of ['design approvals', 'split sign-offs', 'plan waivers', 'BLOCK remedies']) expect(row.consequence.toLowerCase()).toContain(word.toLowerCase());
   });
 
-  test('Autonomy without a mode shows the confidence threshold, 80 by default', () => {
+  test('Autonomy without a mode shows the fixed confidence threshold 80, whatever the config says', () => {
     const row = autonomyRow({});
     expect(row.value).toContain('mode unset');
     expect(row.value).toContain('confidence threshold 80');
-    expect(autonomyRow({ autonomy: { confidence_threshold: 90 } }).consequence).toContain('confidence 90');
+    expect(autonomyRow({ autonomy: { confidence_threshold: 90, never_bypass: [] } }).consequence).toBe(autonomyRow({}).consequence);
   });
 
   test('Resource policy shows presence and counts, never the free text', () => {

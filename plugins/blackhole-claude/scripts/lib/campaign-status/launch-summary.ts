@@ -1,5 +1,6 @@
 import { readScope } from '../../forge-scope.ts';
 import { adjustPacing, type CatchupConfig, type Pacing } from '../catchup.ts';
+import { KAIZEN_LOOP_INTERVAL } from '../config-defaults.ts';
 import { joinTarget, type DetectedPeer, type DetectResult } from '../peer-campaigns.ts';
 import { FIVE_HOUR_MINUTES, WEEK_HOURS } from '../pace-floor.ts';
 import { DEFAULT_USAGE_BUDGET, type UsageBudgetConfig } from '../usage-budget.ts';
@@ -243,11 +244,11 @@ export function pacingRow(input: CatchupInput): LaunchRow {
 
 const TRIGGERS: Record<string, string> = { 'on-empty': 'when the queue empties', manual: 'only on request' };
 
-export function kaizenRow(config: ConfigSummaryInput & { kaizen?: { trigger?: string; loop_interval?: number } }): LaunchRow {
+export function kaizenRow(config: ConfigSummaryInput & { kaizen?: { trigger?: string } }): LaunchRow {
   const kz = config.kaizen?.enabled === true;
   const trigger = config.kaizen?.trigger ?? 'on-empty';
   const staging = writeGovernanceActive(config.docs_governance);
-  const cadence = TRIGGERS[trigger] ?? `every ${config.kaizen?.loop_interval ?? 5} loops`;
+  const cadence = TRIGGERS[trigger] ?? `every ${KAIZEN_LOOP_INTERVAL} loops`;
   return {
     key: 'kaizen_staging',
     label: 'Kaizen and staging',

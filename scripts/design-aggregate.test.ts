@@ -100,8 +100,8 @@ describe('aggregateDesign — dominance', () => {
     expect(result.reasons).toEqual(['dominance']);
   });
 
-  test('custom design_dominance_delta (15) changes the verdict for a case that would block at the default 30', () => {
-    // margin = (5 - 4) / 5 = 20% — blocks at default 30, passes at custom 15
+  test('a design_dominance_delta in the input is ignored: the fixed 30% margin still blocks a 20% lead', () => {
+    // margin = (5 - 4) / 5 = 20%
     const scoresA = scores(5, 4);
     const input = baseInput({
       primary: basePrimaryInput({ per_option_scores: scoresA }),
@@ -115,8 +115,9 @@ describe('aggregateDesign — dominance', () => {
     expect(atDefault.status).toBe('blocked');
     expect(atDefault.reasons).toContain('dominance');
 
-    const atCustomDelta = aggregateDesign({ ...input, design_dominance_delta: 15 });
-    expect(atCustomDelta.status).toBe('ready');
+    const withLegacyDelta = aggregateDesign({ ...input, design_dominance_delta: 15 } as typeof input);
+    expect(withLegacyDelta.status).toBe('blocked');
+    expect(withLegacyDelta.reasons).toContain('dominance');
   });
 });
 

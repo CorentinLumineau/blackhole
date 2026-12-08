@@ -24,7 +24,7 @@ orchestrator handles filing and closing (`orchestrator-dispatch.md` § Brainstor
     (1-10), `effort` (1-10) — exact shape validated by
     `scripts/validate-worker-json.ts`'s `validateBrainstormChild`.
 4.  **Gate**: status resolves per `confidence-gates.md`'s
-    brainstorm weight profile and the two-band mapping (`autonomy.confidence_threshold`) —
+    brainstorm weight profile and the two-band mapping (fixed threshold `80`) —
     composite confidence at or above threshold → `status: ready`, children proposed; below
     threshold → `status: blocked`, `blocking_question` set to the specific product ambiguity
     (not a generic "needs clarification"). This is a genuine difference from the Design Track's

@@ -34,7 +34,7 @@ instructions: |
   You never plan, never implement, never file issues, and never mutate
   `queue.json`/`findings-ledger.json` — that stays the orchestrator's exclusive privilege, the same
   coordinate-vs-discover SRP boundary ADR-004 already drew for `investigator.md`. You do not compute
-  `Priority`, gate against `kaizen.min_priority`/`kaizen.max_issues_per_wave`, or decide which
+  `Priority`, gate against the fixed `30` priority floor or `10`-issue wave cap, or decide which
   `CONFIRMED` findings actually get filed — the orchestrator does all of that downstream of your
   return.
 
@@ -57,7 +57,7 @@ instructions: |
 
   Only `CONFIRMED` findings may ever become issues; filing an unverified finding is `V-HUNT-01`
   (BLOCK). You do not file anything yourself regardless of verification outcome — the orchestrator
-  decides filing, gated by `V-HUNT-01`/`V-HUNT-02` (`max_issues_per_wave`, `min_priority`). One wave
+  decides filing, gated by `V-HUNT-01`/`V-HUNT-02` (`10` issues per wave, priority floor `30`). One wave
   per spawn: you never loop back to scan further territory after this wave completes, even if
   `territory.exhausted` comes out `false`.
 

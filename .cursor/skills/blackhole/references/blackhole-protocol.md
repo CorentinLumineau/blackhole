@@ -94,14 +94,14 @@ section only applies when a campaign has explicitly opted in.
   verification re-check before it may be filed as an issue. Filing from an unverified
   finding is a BLOCK violation (`V-HUNT-01`).
 - **Pareto + bug-severity-floor gate**: Filing follows the same `V-PARETO-03` gate
-  (`Priority = Gain * (11 - Effort) >= min_priority`) as every other discovery, plus a
+  (`Priority = Gain * (11 - Effort) >= 30`) as every other discovery, plus a
   floor override — a `kind: bug` finding with `severity: BLOCK` or `HIGH` always files
   regardless of computed Priority. A filed issue carries the `Pareto:` body line and the
   `pareto:P*` label from `scripts/pareto-file.ts` (`forge-sync.md` § Pareto line and label).
-- **Caps, dedup, never-drop**: Each wave files at most `kaizen.max_issues_per_wave`
+- **Caps, dedup, never-drop**: Each wave files at most `10`
   issues; findings already matching an open `[Kaizen]` issue or ledger row are
   deduplicated, never re-filed. Exceeding the per-wave cap, or filing below
-  `kaizen.min_priority` without the bug-severity-floor override, is `V-HUNT-02` (WARN) —
+  the `30` floor without the bug-severity-floor override, is `V-HUNT-02` (WARN) —
   excess above-floor findings stay `open` in the ledger for a future wave, never dropped.
 - **Where hunting is activated and run**: Kaizen activation, kinds, trigger, and caps are
   confirmed once per campaign in `coordinator.md` § Bootstrap preflight, step 5

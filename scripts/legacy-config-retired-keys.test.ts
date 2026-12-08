@@ -9,6 +9,7 @@ import { buildLaunchSummary, type LaunchRow } from './lib/campaign-status/launch
 import { DEFAULT_PACE_GATE, resolvePaceGateThresholds } from './lib/pace-gate.ts';
 import { DEFAULT_RESOURCE_GATE } from './lib/resource-gate.ts';
 import { resolveCatchup } from './lib/catchup.ts';
+import { CONFIDENCE_THRESHOLD, KAIZEN_LOOP_INTERVAL, NEVER_BYPASS } from './lib/config-defaults.ts';
 import { DEFAULT_QUEUE_ALLOWANCE } from './lib/ci-capacity.ts';
 import { resolveCiCapacityConfig } from './lib/ci-capacity-reader.ts';
 import { DEFAULT_CLAIM_LEASE_HOURS, readLaneConfig } from './lib/lane.ts';
@@ -30,7 +31,7 @@ const RETIRED = parsed.keys;
 
 // Live blocks that sit beside the retired keys, so a retired key that bled into a live reading would change a row.
 const LIVE_CONFIG = {
-  autonomy: { mode: 'full', confidence_threshold: 90 },
+  autonomy: { mode: 'full', design_autonomy: false },
   resource_policy: { fan_out_override: 'owner decided', mitigations: ['m1', 'm2'], testlock_carveout: { allowed: true, conditions: ['c1'] } },
   wave_scheduling: { shard_by_touch_path: true, hot_files_max_one_per_wave: ['a.ts'], batched_checks_pr: { allowed: true } },
   usage_budget: { enabled: true },
@@ -124,7 +125,7 @@ describe('a legacy config carrying every retired key', () => {
   test('the live blocks beside the retired keys still drive their rows', async () => {
     const { rows } = await run(campaignWith(withRetiredKeys(LIVE_CONFIG)));
     expect(rowOf(rows, 'autonomy').value).toContain('mode full');
-    expect(rowOf(rows, 'autonomy').value).toContain('confidence threshold 90');
+    expect(rowOf(rows, 'autonomy').value).toContain('design autonomy off');
     expect(rowOf(rows, 'resource_policy').value).toContain('fan-out override set');
     expect(rowOf(rows, 'resource_policy').value).toContain('2 mitigations');
     expect(rowOf(rows, 'resource_policy').value).toContain('test-lock carve-out on (1 condition)');
@@ -197,6 +198,18 @@ describe('a legacy config carrying every retired key', () => {
     expect(DEFAULT_QUEUE_ALLOWANCE).toBe(1);
     expect(readLaneConfig(tuned)).toEqual({ lane: 'acct-a', leaseHours: DEFAULT_CLAIM_LEASE_HOURS });
     expect(resolveCatchup(tuned)).not.toHaveProperty('claim_lease_hours');
+  });
+
+  test('retired kaizen and autonomy knobs set to non-default values leave the fixed values in force', async () => {
+    const tuned = {
+      ...LIVE_CONFIG,
+      kaizen: { enabled: true, trigger: 'every-n-loops', loop_interval: 2, min_priority: 50, max_issues_per_wave: 3 },
+      autonomy: { confidence_threshold: 95, design_dominance_delta: 5, never_bypass: ['destructive'] },
+    };
+    const { rows } = await run(campaignWith(tuned));
+    expect(rowOf(rows, 'autonomy').value).toContain(`confidence threshold ${CONFIDENCE_THRESHOLD}`);
+    expect(rowOf(rows, 'autonomy').value).toContain(`${NEVER_BYPASS.length} never-bypass triggers`);
+    expect(rowOf(rows, 'kaizen_staging').consequence).toContain(`every ${KAIZEN_LOOP_INTERVAL} loops`);
   });
 
   test('a retired parent key written as a scalar (issue_484_disposition: "...") loads too', async () => {

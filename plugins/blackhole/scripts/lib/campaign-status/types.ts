@@ -134,7 +134,7 @@ export type ConfigSummaryInput = {
   };
   /** The recorded campaign scope (`config-template.md` § `campaign_scope`), written by `scripts/campaign-record.ts`. */
   campaign_scope?: { entries?: ScopeEntry[] };
-  autonomy?: { mode?: string; confidence_threshold?: number };
+  autonomy?: { mode?: string };
   display_targets?: number[];
   resource_policy?: { testlock_carveout?: { allowed?: boolean; scope?: string } };
 };

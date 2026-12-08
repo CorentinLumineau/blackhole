@@ -32,13 +32,13 @@ describe('config-template.md — autonomy sub-field documentation', () => {
     expect(template).toContain('autonomy');
   });
 
-  test.each([
-    'confidence_threshold',
-    'design_dominance_delta',
-    'design_autonomy',
-    'never_bypass',
-  ])('documents autonomy.%s', (field) => {
-    expect(template).toContain(field);
+  test('documents autonomy.design_autonomy as a field row', () => {
+    expect(template).toMatch(/\| `autonomy\.design_autonomy` \| no \|/);
+  });
+
+  test.each(['confidence_threshold', 'design_dominance_delta', 'never_bypass'])('autonomy.%s is a retired key, not a field row', (field) => {
+    expect(template).toContain(`\`autonomy.${field}\``);
+    expect(template).not.toMatch(new RegExp(`\\| \`autonomy\\.${field}\` \\| no \\|`));
   });
 
   // Analyze routing is always on and brainstorm routing always off (ADR-010 D3): neither is a field row any more, both are listed as retired.
@@ -89,8 +89,8 @@ describe('confidence-gates.md — dimension kernel and never-bypass contract', (
     expect(gates).toContain(dimension);
   });
 
-  test('documents confidence_threshold', () => {
-    expect(gates).toContain('confidence_threshold');
+  test('states the fixed composite threshold', () => {
+    expect(gates).toContain('fixed at `80`');
   });
 
   test.each(['destructive', 'credentials', 'epic-go-no-go'])(
