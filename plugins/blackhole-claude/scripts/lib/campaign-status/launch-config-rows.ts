@@ -29,8 +29,8 @@ export const LAUNCH_ROW_CLAIMS: Record<LaunchRowKey, readonly RowClaim[]> = {
     { block: 'docs_governance', keys: ['enabled'] },
   ],
   autonomy: [{ block: 'autonomy', keys: ['mode', 'design_autonomy'] }],
-  resource_policy: [{ block: 'resource_policy', keys: ['fan_out_override', 'mitigations', 'testlock_carveout'] }],
-  wave_scheduling: [{ block: 'wave_scheduling', keys: ['shard_by_touch_path', 'hot_files_max_one_per_wave', 'batched_checks_pr'] }],
+  resource_policy: [],
+  wave_scheduling: [{ block: 'wave_scheduling', keys: ['hot_files_max_one_per_wave'] }],
   peers: [{ block: 'usage_budget', keys: ['coordination'] }],
   decisions: ['decisions'],
   other_config: [],
@@ -111,41 +111,19 @@ export function autonomyRow(config: Obj): LaunchRow {
   return row('autonomy', 'Autonomy', value, consequence);
 }
 
-/** The Resource policy row: the fan-out override, mitigations, test-lock carve-out and the two gate thresholds. Names presence and counts, never the free text. Display-only. */
-export function resourcePolicyRow(config: Obj): LaunchRow {
+/** The Resource policy row: the fixed resource and pace gate thresholds every run applies. Display-only. */
+export function resourcePolicyRow(): LaunchRow {
   const gate = DEFAULT_RESOURCE_GATE;
-  if (absent(config, 'resource_policy')) {
-    return row('resource_policy', 'Resources', 'absent: defaults', `The resource gate defers a batch below ${gate.deferBelowMemMb} MB free memory; the test-lock wrapper is mandatory.`);
-  }
-  const p = sub(config, 'resource_policy');
-  const override = typeof p.fan_out_override === 'string' && p.fan_out_override !== '';
-  const carve = sub(p, 'testlock_carveout');
-  const carveOn = carve.allowed === true;
-  const value = [
-    override ? 'fan-out override set' : 'no fan-out override',
-    plural(count(p.mitigations), 'mitigation'),
-    carveOn ? `test-lock carve-out on (${plural(count(carve.conditions), 'condition')})` : 'test-lock carve-out off',
-    `gate defers below ${gate.deferBelowMemMb} MB`,
-    `pace max age ${DEFAULT_PACE_GATE.maxAgeSeconds} s`,
-  ].join(' · ');
-  const consequence = override
-    ? `Fan-out above the host cap runs by your earlier decision; the gate defers a batch below ${gate.deferBelowMemMb} MB.`
-    : `The resource gate defers a batch below ${gate.deferBelowMemMb} MB free memory${carveOn ? '; the test-lock carve-out is on' : '; the test-lock wrapper is mandatory'}.`;
-  return row('resource_policy', 'Resources', value, consequence);
+  const value = [`gate defers below ${gate.deferBelowMemMb} MB`, `pace max age ${DEFAULT_PACE_GATE.maxAgeSeconds} s`].join(' · ');
+  return row('resource_policy', 'Resources', value, `The resource gate defers a batch below ${gate.deferBelowMemMb} MB free memory; the test-lock wrapper is mandatory.`);
 }
 
-/** The Wave scheduling row: path sharding, the hot-file lock and the batched-checks exception. Display-only. */
+/** The Wave scheduling row: the hot-file lock. Display-only. */
 export function waveSchedulingRow(config: Obj): LaunchRow {
-  if (absent(config, 'wave_scheduling')) {
-    return row('wave_scheduling', 'Waves', 'absent: defaults', 'No path sharding or hot-file lock: parallel workers may collide on shared files.');
-  }
-  const w = sub(config, 'wave_scheduling');
-  const shard = w.shard_by_touch_path === true;
-  const hot = count(w.hot_files_max_one_per_wave);
-  const batched = sub(w, 'batched_checks_pr').allowed === true;
-  const value = [`shard by touch path ${shard ? 'on' : 'off'}`, plural(hot, 'hot file'), `batched-checks PR ${batched ? 'allowed' : 'not allowed'}`].join(' · ');
-  const consequence = `${shard ? 'Workers are sharded by touch path' : 'Workers are not sharded by touch path'}; ${hot ? `each of ${plural(hot, 'hot file')} has at most one worker per wave` : 'no file is locked to one worker'}.`;
-  return row('wave_scheduling', 'Waves', value, consequence);
+  if (absent(config, 'wave_scheduling')) return row('wave_scheduling', 'Waves', 'absent: defaults', 'No file is locked to one worker: parallel workers may collide on shared files.');
+  const hot = count(sub(config, 'wave_scheduling').hot_files_max_one_per_wave);
+  const consequence = hot ? `Each of ${plural(hot, 'hot file')} has at most one worker per wave.` : 'No file is locked to one worker: parallel workers may collide on shared files.';
+  return row('wave_scheduling', 'Waves', plural(hot, 'hot file'), consequence);
 }
 
 /** Every key no row above claims, by name only: a top-level key, or `block.key` for a block a row reads only partly. Never a value. */

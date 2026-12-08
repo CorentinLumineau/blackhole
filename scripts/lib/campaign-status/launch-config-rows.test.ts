@@ -199,30 +199,26 @@ describe('the Autonomy, Resource policy and Wave scheduling rows', () => {
     expect(autonomyRow({ autonomy: { confidence_threshold: 90, never_bypass: [] } }).consequence).toBe(autonomyRow({}).consequence);
   });
 
-  test('Resource policy shows presence and counts, never the free text', () => {
-    const row = resourcePolicyRow(LIVE);
-    expect(row.value).toContain('fan-out override set');
-    expect(row.value).toContain('3 mitigations');
-    expect(row.value).toContain('test-lock carve-out on (4 conditions)');
-    expect(row.value + row.consequence).not.toContain('parallel_max raised');
+  test('Resource policy shows the fixed gate thresholds, never an owner note', () => {
+    const row = resourcePolicyRow();
+    expect(row.value).toBe('gate defers below 2500 MB · pace max age 600 s');
+    expect(row.value + row.consequence).not.toMatch(/parallel_max raised|mitigation|carve-out/);
     expect(OVERRIDE_TEXT.length).toBeGreaterThan(500);
   });
 
-  test('Wave scheduling shows the shard flag, hot files and the batched-checks state', () => {
-    const row = waveSchedulingRow(LIVE);
-    expect(row.value).toContain('shard by touch path on');
-    expect(row.value).toContain('2 hot files');
-    expect(row.value).toContain('batched-checks PR allowed');
+  test('Wave scheduling shows the hot-file count only', () => {
+    expect(waveSchedulingRow(LIVE).value).toBe('2 hot files');
+    expect(waveSchedulingRow({ wave_scheduling: {} }).value).toBe('0 hot files');
   });
 
-  test('an absent block reads absent: defaults', () => {
-    for (const r of [resourcePolicyRow({}), waveSchedulingRow({})]) expect(r.value).toBe('absent: defaults');
+  test('an absent wave_scheduling block reads absent: defaults', () => {
+    expect(waveSchedulingRow({}).value).toBe('absent: defaults');
   });
 
   test('every new row is display-only, has a header of 12 characters at most and a consequence within the limit', () => {
     const configs = [LIVE, {}, { autonomy: {}, resource_policy: {}, wave_scheduling: {}, usage_budget: {} }];
     for (const config of configs) {
-      for (const r of [runPacingRow(config, probed()), autonomyRow(config), resourcePolicyRow(config), waveSchedulingRow(config), otherConfigRow(config)]) {
+      for (const r of [runPacingRow(config, probed()), autonomyRow(config), resourcePolicyRow(), waveSchedulingRow(config), otherConfigRow(config)]) {
         expect(r.adjustable).toBe(false);
         expect(r.header.length).toBeLessThanOrEqual(12);
         expect(r.consequence.length).toBeGreaterThan(0);
@@ -293,7 +289,7 @@ describe('a legacy config that still carries a dropped optional key', () => {
     expect(() => resolveCatchup(LEGACY)).not.toThrow();
     expect(readLaneConfig(LEGACY)).toMatchObject({ lane: 'a' });
     expect(resolveCiCapacityConfig(LEGACY)).toMatchObject({ enabled: true, lanes: ['ci'] });
-    expect(resourcePolicyRow(LEGACY).value).toContain('gate defers below 2500 MB');
+    expect(resourcePolicyRow().value).toContain('gate defers below 2500 MB');
     expect(() => readClaimLabels(LEGACY)).not.toThrow();
     expect(() => readVersionBump(LEGACY)).not.toThrow();
   });
@@ -306,7 +302,7 @@ describe('a legacy config that still carries a dropped optional key', () => {
 
   test('the dropped keys are named under Other config and no row of their own shows them', () => {
     const list = unclaimedKeys(LEGACY);
-    for (const k of ['catchup', 'ci_capacity', 'resource_policy.gate']) expect(list).toContain(k);
+    for (const k of ['catchup', 'ci_capacity', 'resource_policy']) expect(list).toContain(k);
     expect(rowsOf(LEGACY).map((r) => r.key)).not.toContain('ci_capacity' as LaunchRowKey);
     expect(Object.keys(LAUNCH_ROW_CLAIMS)).not.toContain('ci_capacity');
   });
