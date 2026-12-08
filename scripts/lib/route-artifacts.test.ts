@@ -202,6 +202,8 @@ describe('planGateVerdict', () => {
   });
   test('skips the UI leg for size:xs and for a non-ui route', () => {
     expect(planGateVerdict({ route: ui, size: 'size:xs', frontmatter: {} }).ok).toBe(true);
+    expect(planGateVerdict({ route: ui, size: 'xs', frontmatter: {} }).ok).toBe(true);
+    expect(planGateVerdict({ route: ui, size: 'm', frontmatter: {} }).ok).toBe(false);
     expect(planGateVerdict({ route: { ui: false }, size: null, frontmatter: {} }).ok).toBe(true);
     expect(planGateVerdict({ route: null, size: null, frontmatter: {} }).ok).toBe(true);
   });

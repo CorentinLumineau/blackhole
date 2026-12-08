@@ -6,30 +6,27 @@ import { parseFrontmatterFields, parseMdFrontmatter } from './lib/build/content.
 import { readJsonFile } from './lib/fs.ts';
 import { planGateVerdict, routeNeedsPlanGate, type RouteFlags } from './lib/route-artifacts.ts';
 
-// V-UI-01 decide-time plan gate. Decide runs before `record-route`, so the route arrives as
-// `--route-json`. Exit 0 pass, 1 refusal (reasons on stderr), 2 usage. A missing plan for a route that
+// V-UI-01 decide-time plan gate. Decide runs before `record-route`, so the two route booleans it reads
+// arrive as `--ui` and `--security-review-required`; no free-text route field reaches the command line. Exit 0 pass, 1 refusal (reasons on stderr), 2 usage. A missing plan for a route that
 // needs a gate is a refusal, never a pass.
 const usage = (): never => {
-  console.error('Usage: bun run --cwd <plugin root> scripts/plan-gate.ts --issue <N> --campaign-dir <abs .blackhole> --route-json <json>');
+  console.error('Usage: bun run --cwd <plugin root> scripts/plan-gate.ts --issue <N> --campaign-dir <abs .blackhole> --ui <true|false> --security-review-required <true|false>');
   return process.exit(2);
 };
 
 const flags = parseFlags(process.argv.slice(2));
-if (unknownFlagKeys(flags, ['issue', 'campaign-dir', 'route-json']).length > 0) usage();
+if (unknownFlagKeys(flags, ['issue', 'campaign-dir', 'ui', 'security-review-required']).length > 0) usage();
 const issue = Number(flags.issue);
 const campaignDir = flags['campaign-dir'];
-const routeJson = flags['route-json'];
-if (!Number.isInteger(issue) || issue <= 0 || typeof campaignDir !== 'string' || typeof routeJson !== 'string') usage();
+const bool = (value: unknown): boolean => {
+  if (value === 'true') return true;
+  if (value === 'false') return false;
+  return usage();
+};
+if (!Number.isInteger(issue) || issue <= 0 || typeof campaignDir !== 'string') usage();
 if (!path.isAbsolute(campaignDir as string)) usage();
 
-let route: RouteFlags | null;
-try {
-  const parsed = JSON.parse(routeJson as string);
-  route = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as RouteFlags) : null;
-} catch {
-  console.error('plan-gate: --route-json is not valid JSON');
-  process.exit(2);
-}
+const route: RouteFlags = { ui: bool(flags.ui), security_review_required: bool(flags['security-review-required']) };
 
 type QueueShape = { issues?: Record<string, { size?: string | null; labels?: string[] } | undefined> };
 const sizeOf = (entry: NonNullable<QueueShape['issues']>[string]): string | null => {

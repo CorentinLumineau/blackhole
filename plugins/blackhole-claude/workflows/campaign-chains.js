@@ -184,7 +184,7 @@ const withRouter = ({ router }) => (router === undefined ? {} : { router })
 
 const planGateIssue = (it, route) =>
   agent(
-    `Run \`${bun('plan-gate.ts')} --issue ${it.issue} --campaign-dir ${campaignDir} --route-json '${JSON.stringify(route)}'\` for issue #${it.issue}. ` +
+    `Run \`${bun('plan-gate.ts')} --issue ${it.issue} --campaign-dir ${campaignDir} --ui ${route.ui === true} --security-review-required ${route.security_review_required === true}\` for issue #${it.issue}. ` +
       'Return its process exit code as the integer `exit`, exactly as the process reported it.',
     { agentType: 'general-purpose', model: 'haiku', label: `plan gate #${it.issue}`, phase: 'Decide', schema: GATE_SCHEMA },
   )

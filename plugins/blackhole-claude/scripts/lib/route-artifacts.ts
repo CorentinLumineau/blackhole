@@ -8,6 +8,7 @@ import {
 } from './carry-staged-artifacts.ts';
 import { conceptApprovalsFor, parseConceptApproval, type ConceptApproval } from './concept-approval.ts';
 import { readJsonFile } from './fs.ts';
+import { bareSize } from './unit-size.ts';
 
 // V-AUTO-03 — pure checks that a route's promised documentation artifacts were
 // staged (dispatch) and carried (PR). The manifest loader and entry validator are
@@ -196,13 +197,13 @@ export const routeNeedsPlanGate = (route: RouteFlags | null): boolean =>
   route !== null && (route.ui === true || route.security_review_required === true);
 
 /**
- * Decide-time plan check (V-UI-01): a ui:true issue past size:xs needs `ui_gate: approved`, and a
+ * Decide-time plan check (V-UI-01): a ui:true issue past size xs needs `ui_gate: approved`, and a
  * security_review_required issue needs `threat_screen_passed: true` or a Threat Model section.
  * An unset size is gated (ADR-017 cautious default).
  */
 export const planGateVerdict = ({ route, size, frontmatter, hasThreatModel }: PlanGateInput): DispatchVerdict => {
   const reasons: string[] = [];
-  if (route?.ui === true && size !== 'size:xs') {
+  if (route?.ui === true && bareSize(size) !== 'xs') {
     const gate = unquote(frontmatter.ui_gate);
     if (gate === 'pending') reasons.push('ui_gate: pending, awaiting owner interpretation approval');
     else if (gate !== 'approved') reasons.push('ui_gate missing (route.ui: true, size not xs)');

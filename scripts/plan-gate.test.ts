@@ -10,7 +10,7 @@ let dir: string;
 beforeEach(() => {
   dir = makeTempDir('plan-gate');
   fs.writeFileSync(path.join(dir, 'config.json'), '{}');
-  fs.writeFileSync(path.join(dir, 'queue.json'), JSON.stringify({ issues: { '7': { size: null, labels: [] }, '8': { labels: ['size:xs'] } } }));
+  fs.writeFileSync(path.join(dir, 'queue.json'), JSON.stringify({ issues: { '7': { size: null, labels: [] }, '8': { labels: ['size:xs'] }, '9': { size: 'xs' } } }));
 });
 afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
 
@@ -18,8 +18,8 @@ const plan = (issue: number, frontmatter: string) => {
   fs.mkdirSync(path.join(dir, 'plans'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'plans', `issue-${issue}.md`), `---\n${frontmatter}\n---\n\n# Plan\n`);
 };
-const run = (issue: number, route: unknown) =>
-  Bun.spawnSync(['bun', 'run', script, '--issue', String(issue), '--campaign-dir', dir, '--route-json', JSON.stringify(route)], { stderr: 'pipe', stdout: 'pipe' });
+const run = (issue: number, route: { ui?: boolean; security_review_required?: boolean }) =>
+  Bun.spawnSync(['bun', 'run', script, '--issue', String(issue), '--campaign-dir', dir, '--ui', String(route.ui === true), '--security-review-required', String(route.security_review_required === true)], { stderr: 'pipe', stdout: 'pipe' });
 
 describe('plan-gate CLI', () => {
   test('exit 1 for a ui:true unsized issue whose plan lacks ui_gate', () => {
@@ -38,6 +38,16 @@ describe('plan-gate CLI', () => {
   test('size:xs from the label fallback skips the UI leg', () => {
     plan(8, 'issue: 8');
     expect(run(8, { ui: true }).exitCode).toBe(0);
+  });
+  test('a bare queue size xs skips the UI leg', () => {
+    plan(9, 'issue: 9');
+    expect(run(9, { ui: true }).exitCode).toBe(0);
+  });
+  test('exit 2 on a non-boolean flag value or the retired --route-json flag', () => {
+    const base = ['bun', 'run', script, '--issue', '7', '--campaign-dir', dir];
+    expect(Bun.spawnSync([...base, '--ui', 'yes', '--security-review-required', 'false'], { stderr: 'pipe' }).exitCode).toBe(2);
+    expect(Bun.spawnSync([...base, '--ui', 'true'], { stderr: 'pipe' }).exitCode).toBe(2);
+    expect(Bun.spawnSync([...base, '--route-json', '{}'], { stderr: 'pipe' }).exitCode).toBe(2);
   });
   test('exit 0 with no plan when the route needs no gate; exit 2 on bad usage', () => {
     expect(run(7, {}).exitCode).toBe(0);

@@ -14,8 +14,11 @@ export type SizedUnit = { key: string; step: string; members: SizedMember[]; pla
 export type SizeBudget = 'max_loc' | 'max_issues' | 'max_criteria' | 'max_domains' | 'max_files';
 export type OversizeRefusal = { unit: string; budget: SizeBudget; actual: number; limit: number; detail: string };
 
+/** The bare size label: queue.json stores `xs`, a size label carries `size:xs`. */
+export const bareSize = (size: string | null | undefined): string => (size ?? '').replace(/^size:/, '');
+
 const label = (size: string | null | undefined, sizing: PrSizing): keyof PrSizing['size_loc'] | null => {
-  const bare = (size ?? '').replace(/^size:/, '');
+  const bare = bareSize(size);
   return Object.hasOwn(sizing.size_loc, bare) ? (bare as keyof PrSizing['size_loc']) : null;
 };
 

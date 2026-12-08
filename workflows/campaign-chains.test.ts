@@ -619,6 +619,14 @@ describe('decide plan gate', () => {
     const { result } = await decide(gate);
     expect(result.outcomes[0].outcome).toBe('park');
   });
+  test('the gate command carries only the two booleans, never route free text', async () => {
+    const hostile = { ui: true, rationale: "it's odd'; rm -rf / #" };
+    const { calls } = await decide({ exit: 0 }, hostile);
+    const prompt = String(calls.find((c) => String(c.opts.label).startsWith('plan gate'))?.prompt);
+    expect(prompt).toContain('--ui true --security-review-required false');
+    expect(prompt).not.toContain('odd');
+    expect(prompt).not.toContain('rm -rf');
+  });
   test('a route needing no gate spawns no gate agent', async () => {
     const { result, calls } = await decide({ exit: 1 }, {});
     expect(result.outcomes[0].outcome).toBe('implement');
