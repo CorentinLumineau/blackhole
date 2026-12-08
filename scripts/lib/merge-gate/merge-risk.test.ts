@@ -39,10 +39,9 @@ describe('classifyMergeRisk', () => {
       { path: 'db/migrations/001_init.sql', category: 'migrations' },
       { path: 'prisma/migrations/20240101_add_users/migration.sql', category: 'migrations' },
       { path: '.github/workflows/ci.yml', category: 'github-workflows' },
-      { path: 'scripts/release.ts', category: 'release-tag' },
-      { path: 'scripts/release-cadence.ts', category: 'release-tag' },
-      { path: 'scripts/lib/release-cadence.ts', category: 'release-tag' },
-      { path: '.github/releases/v1.0.0.md', category: 'release-tag' },
+      { path: '.releaserc.json', category: 'release-tag' },
+      { path: 'release-please-config.json', category: 'release-tag' },
+      { path: 'semantic-release.config.js', category: 'release-tag' },
     ];
     for (const { path: p, category } of cases) {
       const verdict = classifyMergeRisk({ files: [file(p)], headRef: 'blackhole/issue-1' });
@@ -127,10 +126,47 @@ describe('classifyMergeRisk', () => {
     });
 
     test('release tooling paths stay release-tag under per-pr', () => {
-      for (const p of ['scripts/release.ts', 'scripts/release-cadence.ts', 'scripts/lib/release-cadence.ts', '.github/releases/v1.0.0.md']) {
+      for (const p of ['.releaserc.json', 'release-please-config.json', 'semantic-release.config.js']) {
         expect(categories('per-pr', { files: [file(p)], patches: [], headRef: 'blackhole/issue-1' }), p).toEqual(['release-tag']);
       }
     });
+  });
+
+  test('blackhole-specific release paths are not release-tag without holdPaths', () => {
+    for (const p of [
+      'scripts/release.ts',
+      'scripts/release-cadence.ts',
+      'scripts/lib/release-cadence.ts',
+      '.github/releases/v1.0.0.md',
+      '.claude/skills/git-create-release/SKILL.md',
+      '.claude/skills/prj-create-release/SKILL.md',
+    ]) {
+      const verdict = classifyMergeRisk({ files: [file(p)], headRef: 'blackhole/issue-1' });
+      expect(verdict.reasons, p).toEqual([]);
+      expect(verdict.automerge, p).toBe(true);
+    }
+  });
+
+  describe('holdPaths', () => {
+    for (const versionBump of ['at-cut', 'per-pr'] as const) {
+      test(`matches exact path, trailing-/ prefix, glob, and renamed previousPath under ${versionBump}`, () => {
+        const holdPaths = ['scripts/release.ts', '.github/releases/', 'ops/*.sh'];
+        for (const p of ['scripts/release.ts', '.github/releases/v1.0.0.md', 'ops/publish.sh']) {
+          const verdict = classifyMergeRisk({ files: [file(p)], headRef: 'blackhole/issue-1', versionBump, holdPaths });
+          expect(verdict.automerge, p).toBe(false);
+          expect(verdict.reasons, p).toEqual([{ category: 'release-tag', paths: [p] }]);
+        }
+        const renamed = classifyMergeRisk({
+          files: [{ path: 'docs/notes.md', status: 'R', previousPath: '.github/releases/v1.0.0.md' }],
+          headRef: 'blackhole/issue-1',
+          versionBump,
+          holdPaths,
+        });
+        expect(renamed.reasons).toEqual([{ category: 'release-tag', paths: ['.github/releases/v1.0.0.md'] }]);
+        const untouched = classifyMergeRisk({ files: [file('src/app.ts')], headRef: 'blackhole/issue-1', versionBump, holdPaths });
+        expect(untouched.automerge).toBe(true);
+      });
+    }
   });
 
   test('a renamed high-risk path still classifies against both names', () => {
@@ -376,6 +412,21 @@ describe('merge-risk CLI', () => {
     expect(run(['--files', snap, '--config', config({ release: { version_bump: 'at-cut' } })]).status).toBe(1);
     expect(run(['--files', snap, '--config', config({ release: { version_bump: 'per-pr' } })]).status).toBe(0);
     expect(run(['--files', snap, '--config', config({ release: { version_bump: 'weekly' } })]).status).toBe(2);
+  });
+
+  test('--config forwards valid release.hold_paths and rejects invalid release.hold_paths (exit 2)', () => {
+    const snap = path.join(tmp, 'held.json');
+    fs.writeFileSync(snap, JSON.stringify({ files: [{ path: 'ops/tag.sh', status: 'M' }], headRef: 'blackhole/issue-1' }));
+    const writeCfg = (name: string, value: unknown) => {
+      const file = path.join(tmp, name);
+      fs.writeFileSync(file, JSON.stringify(value));
+      return file;
+    };
+    expect(run(['--files', snap, '--config', writeCfg('cfg-empty.json', {})]).status).toBe(0);
+    const heldRun = run(['--files', snap, '--config', writeCfg('cfg-hold.json', { release: { hold_paths: ['ops/*.sh'] } })]);
+    expect(heldRun.status).toBe(1);
+    expect(JSON.parse(heldRun.stdout).reasons).toEqual([{ category: 'release-tag', paths: ['ops/tag.sh'] }]);
+    expect(run(['--files', snap, '--config', writeCfg('cfg-bad-hold.json', { release: { hold_paths: 'ops/*.sh' } })]).status).toBe(2);
   });
 
   test('a malformed JSON snapshot is usage (exit 2), not a silent hold', () => {

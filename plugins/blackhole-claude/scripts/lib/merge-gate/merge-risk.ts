@@ -3,7 +3,7 @@
 // label, comment, and `gh pr merge` call stay in phase-loop.md.
 
 import { isBlackholeBranchName, parseCampaignWorkerBranch } from '../campaign-branch.ts';
-import { DEFAULT_VERSION_BUMP, type VersionBumpModel } from '../version-bump-model.ts';
+import { DEFAULT_VERSION_BUMP, normalizeHoldPath, type VersionBumpModel } from '../version-bump-model.ts';
 
 export const RISK_CATEGORIES = [
   'auth-login',
@@ -48,7 +48,7 @@ export type MergeRiskVerdict = {
   comment: string;
 };
 
-const posix = (p: string): string => p.replace(/\\/g, '/').replace(/^\.\//, '');
+const posix = normalizeHoldPath;
 
 export const isTestPath = (p: string): boolean =>
   /(^|\/)(test|tests|__tests__|spec|fixtures)\//i.test(p) || /\.(test|spec)\.[jt]sx?$/.test(p);
@@ -102,12 +102,7 @@ const PATH_RULES: PathRule[] = [
   },
   {
     category: 'release-tag',
-    test: (p) =>
-      /(^|\/)scripts\/(lib\/)?release(-cadence)?\.ts$/i.test(p) ||
-      /^\.github\/releases\//.test(p) ||
-      /(^|\/)(git-create-release|prj-create-release)\//i.test(p) ||
-      /(^|\/)(\.releaserc|release-please|semantic-release)/i.test(p) ||
-      /(^|\/)release\.ts$/i.test(p),
+    test: (p) => /(^|\/)(\.releaserc|release-please|semantic-release)/i.test(p),
   },
 ];
 
@@ -214,14 +209,27 @@ export const buildNeedsChefComment = (opts: {
   return lines.join('\n').trimEnd() + '\n';
 };
 
+const compileHoldPathMatchers = (holdPaths: readonly string[] = []): Array<(p: string) => boolean> =>
+  holdPaths
+    .map(posix)
+    .filter((raw) => raw.length > 0)
+    .map((raw) => {
+      if (raw.endsWith('/')) return (p: string) => p.startsWith(raw);
+      const glob = new Bun.Glob(raw);
+      return (p: string) => glob.match(p);
+    });
+
 export const classifyMergeRisk = (input: {
   files: ChangedFile[];
   patches?: FilePatch[];
   headRef?: string | null;
   /** The repo's declared `release.version_bump`; a version change is release tooling only under `at-cut`. */
   versionBump?: VersionBumpModel;
+  /** Optional repo-configured `release.hold_paths` held as `release-tag` under both `at-cut` and `per-pr`. */
+  holdPaths?: readonly string[];
 }): MergeRiskVerdict => {
   const versionBump = input.versionBump ?? DEFAULT_VERSION_BUMP;
+  const holdMatchers = compileHoldPathMatchers(input.holdPaths);
   const bucket = new Map<RiskCategory, string[]>();
 
   for (const file of input.files) {
@@ -229,6 +237,9 @@ export const classifyMergeRisk = (input: {
     for (const p of paths) {
       for (const rule of PATH_RULES) {
         if (rule.test(p)) addPath(bucket, rule.category, p);
+      }
+      if (holdMatchers.some((match) => match(p))) {
+        addPath(bucket, 'release-tag', p);
       }
       if (file.status.startsWith('D') && !isTestPath(p) && (DATA_DIR.test(p) || DATA_EXT.test(p))) {
         addPath(bucket, 'deletes-data', p);

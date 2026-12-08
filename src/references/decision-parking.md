@@ -71,7 +71,7 @@ mentions (harness capability tables, this contract) are allowlisted in that chec
 reason; an entry that stops matching fails too.
 
 **Allowed without asking:** only what config or an earlier owner ruling already authorizes —
-`merge_mode`, the release permission, `usage_budget`. Anything else that is destructive,
+`merge_mode`, `usage_budget`. Anything else that is destructive,
 outward-facing or irreversible is parked, never decided by the agent.
 
 **Nothing left but parked items.** When every remaining item waits on a parked decision, the turn

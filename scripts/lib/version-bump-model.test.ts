@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { DEFAULT_VERSION_BUMP, readVersionBump } from './version-bump-model.ts';
+import { DEFAULT_VERSION_BUMP, readReleaseHoldPaths, readVersionBump } from './version-bump-model.ts';
 
 describe('readVersionBump', () => {
   test('a config with no release block resolves to the at-cut default, undeclared', () => {
@@ -27,5 +27,34 @@ describe('readVersionBump', () => {
     expect(() => readVersionBump({ release: { version_bump: 'weekly' } })).toThrow('release.version_bump');
     expect(() => readVersionBump({ release: { version_bump: true } })).toThrow('release.version_bump');
     expect(() => readVersionBump({ release: { version_bump: null } })).toThrow('release.version_bump');
+  });
+});
+
+describe('readReleaseHoldPaths', () => {
+  test('returns [] when release or release.hold_paths is absent', () => {
+    expect(readReleaseHoldPaths({})).toEqual([]);
+    expect(readReleaseHoldPaths({ release: null })).toEqual([]);
+    expect(readReleaseHoldPaths({ release: { version_bump: 'per-pr' } })).toEqual([]);
+  });
+
+  test('normalizes backslashes and leading ./ on valid string entries', () => {
+    expect(
+      readReleaseHoldPaths({
+        release: {
+          hold_paths: ['./ops/*.sh', '.\\deploy\\releases\\', 'scripts/release.ts', 'src/[a-z]*.ts', 'deploy/{prod,staging}/**'],
+        },
+      }),
+    ).toEqual(['ops/*.sh', 'deploy/releases/', 'scripts/release.ts', 'src/[a-z]*.ts', 'deploy/{prod,staging}/**']);
+  });
+
+  test('refuses non-object config or release block', () => {
+    expect(() => readReleaseHoldPaths(null)).toThrow('config: expected an object');
+    expect(() => readReleaseHoldPaths({ release: 'ops/*.sh' })).toThrow('release: expected an object');
+  });
+
+  test('refuses non-array, null, non-string, empty-string, or invalid glob entries with release.hold_paths:', () => {
+    for (const bad of ['ops/*.sh', 42, null, {}, [''], ['   '], ['./'], [123], [null], ['[unclosed'], ['{unclosed'], ['bad}'], ['[]'], ['a]b'], ['{}'], ['foo\0bar']]) {
+      expect(() => readReleaseHoldPaths({ release: { hold_paths: bad } })).toThrow(/^release\.hold_paths:/);
+    }
   });
 });

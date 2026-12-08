@@ -58,7 +58,7 @@ to an issue in the PR's own repo.
 | Failed run log | `gh run view R --log-failed` | `GET repos/{repo}/actions/runs/R/jobs`, then `GET repos/{repo}/actions/jobs/J/logs` per failed job | `get_job_logs` (`run_id`, `failed_only`) |
 | Re-run failed jobs | `gh run rerun R --failed` | `POST repos/{repo}/actions/runs/R/rerun-failed-jobs` | `actions_run_trigger` (`rerun_failed_jobs`) |
 | View release | `gh release view T` | `GET repos/{repo}/releases/tags/T` | `get_release_by_tag` |
-| Create release | `gh release create T --notes …` | `POST repos/{repo}/releases` `{tag_name, name, body}` | none, use `rest` |
+| Create release (forge capability only, never a campaign duty) | `gh release create T --notes …` | `POST repos/{repo}/releases` `{tag_name, name, body}` | none, use `rest` |
 
 On Gitea the base change is `PATCH repos/{owner}/{repo}/pulls/N` with `{base}`, read back with `GET`
 and compared on `base.ref`; the Gitea adapter (`scripts/lib/forge-adapter/gitea.ts`) does both

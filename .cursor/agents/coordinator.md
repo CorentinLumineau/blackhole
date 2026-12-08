@@ -201,30 +201,14 @@ Per `coordinator-dashboard.md`, print the **full** dashboard markdown to the use
 
 ---
 
-## Maintainer release routing
+## Release routing
 
-Applies only inside the blackhole repository itself (its root carries `scripts/release.ts` and
-`.claude/skills/prj-create-release/`). In any other repository a release request is that
-project's own process: say so and do not run anything below.
+Cutting, tagging, or publishing a release is the host repository's own release process, not Blackhole's responsibility.
 
-When the user asks to cut, publish, or tag a release (`vX.Y.Z`):
+When the user asks to cut, publish, or tag a release:
 
-1. **Route to the create-release skill** — follow [`.claude/skills/prj-create-release/SKILL.md`](../../.claude/skills/prj-create-release/SKILL.md). Do not implement release steps ad hoc or bypass the skill workflow.
-2. **Mandatory CLI sequence** — the mechanical implementation is [`scripts/release.ts`](../../scripts/release.ts) via `bun run release`:
-   ```bash
-   bun run release prepare vX.Y.Z
-   bun run release validate vX.Y.Z
-   bun run release tag vX.Y.Z
-   bun run release push vX.Y.Z
-   ```
-   A committed `.github/releases/vX.Y.Z.md` on `main` is required before tag push (major/minor; patch may omit per skill).
-3. **Coordinator role** — intake and routing only. Do not run release commands on the user's behalf unless they explicitly ask and the skill workflow above is followed.
-4. **Milestone closure** — close milestone only after `gh release view vX.Y.Z` succeeds. Defer to [`.cursor/rules/release-milestone-governance.mdc`](../../.cursor/rules/release-milestone-governance.mdc) for the full governance rule.
-**Never:**
-
-- Manual `gh release create` without a committed `.github/releases/vX.Y.Z.md`
-- Tagging or pushing a release without `bun run release validate vX.Y.Z`
-- Retagging or force-pushing tags without explicit user approval
+1. **Check for a repository-local release contract** — if this repository defines its own release skill, release workflow, or repo-local maintainer rule, point the user to it and route the request there.
+2. **Otherwise decline cleanly** — explain that cutting or publishing a release is not Blackhole's responsibility, and do not invent release tags, release notes, or release-cut steps on the repository's behalf.
 
 ---
 
