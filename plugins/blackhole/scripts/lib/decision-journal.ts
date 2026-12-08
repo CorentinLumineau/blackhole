@@ -272,6 +272,12 @@ function projectImplLog(sink: Sink): void {
   });
 }
 
+/** Position of an owner decision in `owner-decisions.json` (the file is append-only, so a higher one is newer); -1 for any other record. */
+export const ownerIndex = (r: DecisionRecord): number => {
+  const m = r.source.store === DECISIONS_FILE ? /^decisions\[(\d+)\]$/.exec(r.source.locator) : null;
+  return m ? Number(m[1]) : -1;
+};
+
 /** Projects every decision store under `campaignDir` (plus the decision log under `repoRoot`) into one newest-first journal; unreadable or contract-failing rows are counted in `skipped`, never thrown. */
 export function buildDecisionJournal(campaignDir: string, opts: DecisionJournalOptions = {}): DecisionJournal {
   const section = opts.contract ?? BUNDLED_DOC_CONTRACT.decision_record;
@@ -296,7 +302,7 @@ export function buildDecisionJournal(campaignDir: string, opts: DecisionJournalO
   [projectOwner, projectParked, projectScope, projectLedger, projectQueue, projectImplLog].forEach((project) => project(sink));
 
   const time = (r: DecisionRecord): number => Date.parse(r.at);
-  records.sort((a, b) => time(b) - time(a) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  records.sort((a, b) => time(b) - time(a) || ownerIndex(b) - ownerIndex(a) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   return { records, skipped };
 }
 
