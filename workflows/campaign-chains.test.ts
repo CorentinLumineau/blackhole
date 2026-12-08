@@ -7,6 +7,8 @@ import { findUnloadedAuditModules, requiredAuditModules } from '../scripts/lib/a
 import { planRecordRoute } from '../scripts/lib/record-route.ts';
 import { DEFAULT_RESOURCE_GATE, evaluateResourceGate } from '../scripts/lib/resource-gate.ts';
 import { isReviewerInput } from '../scripts/review-aggregate.ts';
+import { ROUTER_RATIONALE_MAX_LENGTH } from '../scripts/lib/worker-json/constants.ts';
+import { validateWorker } from '../scripts/validate-worker-json.ts';
 
 // The script is plain JavaScript with no exports: run its text as an async function body with the
 // workflow hooks passed in as parameters.
@@ -573,5 +575,27 @@ describe('investigator sub-mode directive', () => {
     const inv = calls.filter((c) => roleOf(c) === 'investigator');
     expect(inv).toHaveLength(1);
     expect(inv[0].prompt).toContain('Sub-mode: investigate');
+  });
+});
+
+describe('router rationale cap', () => {
+  test('ROUTE_SCHEMA caps rationale at the validator constant', () => {
+    const m = /rationale: \{ type: 'string', maxLength: (\d+) \}/.exec(SOURCE);
+    expect(m).not.toBeNull();
+    expect(Number(m![1])).toBe(ROUTER_RATIONALE_MAX_LENGTH);
+  });
+
+  test('router validator accepts a rationale at the cap and refuses one char over', () => {
+    const routed = (rationale: string) => ({
+      status: 'routed',
+      route: {},
+      trigger: 'initial',
+      local_analyze: null,
+      rationale,
+    });
+    const at = validateWorker('router', routed('x'.repeat(ROUTER_RATIONALE_MAX_LENGTH))).filter((e) => e.startsWith('rationale'));
+    const over = validateWorker('router', routed('x'.repeat(ROUTER_RATIONALE_MAX_LENGTH + 1))).filter((e) => e.startsWith('rationale'));
+    expect(at).toEqual([]);
+    expect(over).toEqual([`rationale: exceeds maximum length ${ROUTER_RATIONALE_MAX_LENGTH}`]);
   });
 });

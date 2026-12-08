@@ -27,9 +27,10 @@ const ROUTE_FLAGS_PARK = ['needs_clarification', 'needs_split']
 const OBJECT = { type: 'object' }
 const STATUS_ENUM = ['complete', 'blocked', 'partial']
 // The router's whole return: scripts/record-route.ts validates all four fields, so the outcome must carry them.
+// `rationale` maxLength repeats ROUTER_RATIONALE_MAX_LENGTH (scripts/lib/worker-json/constants.ts, the SSOT): a parity test pins them.
 const ROUTE_SCHEMA = {
   type: 'object',
-  properties: { status: { type: 'string' }, route: OBJECT, trigger: { type: 'string' }, local_analyze: { type: ['object', 'null'] } },
+  properties: { status: { type: 'string' }, route: OBJECT, trigger: { type: 'string' }, local_analyze: { type: ['object', 'null'] }, rationale: { type: 'string', maxLength: 500 } },
   required: ['status', 'route', 'trigger', 'local_analyze'],
 }
 const DONE_SCHEMA = { type: 'object', properties: { status: { type: 'string', enum: STATUS_ENUM } }, required: ['status'] }

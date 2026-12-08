@@ -12,6 +12,9 @@ export const REVIEWER_STATUSES = ['complete', 'error', PARTIAL_STATUS] as const;
 export const TRACKS = ['quick', 'standard', 'skip', 'design', 'brainstorm'] as const;
 export const SIZE_ESTIMATES = ['xs', 's', 'm', 'l', 'xl'] as const;
 export const EXECUTION_MODES = ['standard', 'refactor-strict', 'docs-only'] as const;
+// Router `rationale` length cap: the validator enforces it and `workflows/campaign-chains.js`
+// `ROUTE_SCHEMA` repeats the literal (plain JS, cannot import), pinned by a parity test.
+export const ROUTER_RATIONALE_MAX_LENGTH = 500;
 export const SEVERITIES = ['BLOCK', 'WARN', 'INFO'] as const;
 // Mercure's four-tier severities collapse onto blackhole's: CRITICAL|HIGH -> BLOCK, MEDIUM|LOW ->
 // WARN (blackhole's INFO is optional, so LOW is not INFO). The one tier map V-MPARITY-01 and the

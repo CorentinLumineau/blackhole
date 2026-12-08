@@ -1,4 +1,4 @@
-import { PLAN_MODES, ROUTE_STATUSES, TASK_TYPES, TRIGGERS } from '../constants.ts';
+import { PLAN_MODES, ROUTE_STATUSES, ROUTER_RATIONALE_MAX_LENGTH, TASK_TYPES, TRIGGERS } from '../constants.ts';
 import {
   isBodyHash,
   isBoolean,
@@ -85,8 +85,8 @@ export function validateRouter(data: unknown): string[] {
       } else {
         if (data.rationale.trim().length === 0) {
           errors.push('rationale: must be non-empty after trim');
-        } else if (data.rationale.length > 500) {
-          errors.push('rationale: exceeds maximum length 500');
+        } else if (data.rationale.length > ROUTER_RATIONALE_MAX_LENGTH) {
+          errors.push(`rationale: exceeds maximum length ${ROUTER_RATIONALE_MAX_LENGTH}`);
         }
       }
     }
