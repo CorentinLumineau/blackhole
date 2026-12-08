@@ -6,5 +6,28 @@
   "index": {
     "root_columns": ["path", "summary", "type", "status", "review_trigger"],
     "adr_columns": ["adr", "title", "status", "date"]
+  },
+  "decision_record": {
+    "schema_version": 1,
+    "fields": [
+      { "name": "id", "type": "string", "required": true },
+      { "name": "kind", "type": "kind", "required": true },
+      { "name": "at", "type": "date", "required": true },
+      { "name": "actor", "type": "string", "required": true },
+      { "name": "repo", "type": "string", "required": true },
+      { "name": "refs", "type": "refs", "required": true },
+      { "name": "text", "type": "string", "required": true },
+      { "name": "reason", "type": "string|null", "required": true },
+      { "name": "outcome", "type": "string|null", "required": true },
+      { "name": "pareto", "type": "pareto|null", "required": true },
+      { "name": "source", "type": "source", "required": true }
+    ],
+    "kinds": ["owner", "parked", "pareto", "route", "impl"],
+    "outcomes": {
+      "parked": ["open", "answered"],
+      "pareto": ["filed", "deferred", "parked", "not-worth"],
+      "impl": ["root-cause", "approach", "reuse", "refactor", "improvement", "other"]
+    },
+    "decision_log_columns": ["PR/Issue", "Kind", "Touch Paths", "Decision", "Why"]
   }
 }
