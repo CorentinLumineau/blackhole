@@ -384,6 +384,7 @@
 | reviews/review-catchup-mode-m3-catchup-mode-launch-gate.md | Readiness review of catchup-mode M3 (usage-budget --floor, catchup config block, catchup mode and playbook, full-config launch gate with Pacing row): no CRITICAL or HIGH, two MEDIUM and three LOW notes | review | current | on file change |
 | reviews/review-catchup-mode-m4-lane-claim.md | x-review of catchup-mode M4 (lane claim, 1a80fca1...1ce5fb39): 0 CRITICAL, 0 HIGH, 1 MEDIUM, 2 LOW; focused tests green | review | current | on file change |
 | reviews/review-chore-campaign-status-drop-dead-closed-filter-document-lifecycle-debt.md | Review artifact for issue #1851 (LGTM) | review | current | on file change |
+| reviews/review-chore-config-decide-wave-scheduling-rationale-retire-or-keep-as-a-documented-not.md | Review artifact for issue #2056 (LGTM) | review | current | on file change |
 | reviews/review-chore-config-drop-catchup-ci-capacity-and-resource-policy-gate-from-the-launch-c.md | Review artifact for issue #1868 (LGTM) | review | current | on file change |
 | reviews/review-chore-config-hardcode-owner-knobs-every-run-leaves-at-the-default-2037-slice-b.md | Review artifact for issue #2038 (LGTM) | review | current | on file change |
 | reviews/review-chore-config-hardcode-the-always-default-toggles-as-one-constants-module-1867.md | Review artifact for issue #1867 (LGTM) | review | current | on file change |
