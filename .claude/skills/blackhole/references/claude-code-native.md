@@ -125,10 +125,12 @@ re-sorting and no slicing, in two modes:
    because `queue.json` and `findings-ledger.json` have one writer (`blackhole-state.md` § Single-writer
    invariant) and the workflow writes neither.
 3. `dispatch` checks the host memory floor, then per issue runs the dispatch gate, the claim, the
-   implementer and the reviewer. Any gate result other than the integer 0 parks the issue, or stages
-   its concept when it needs a design, and no implementer is spawned.
+   implementer and the reviewer. Only a park flag skips the gate: a route whose investigate flag is
+   still set after `decide` is gated like any other, since the gate refuses a missing investigation
+   artifact. Any gate result other than the integer 0 parks the issue, or stages its concept when a
+   design flag is set, and no implementer is spawned.
 
-An `outcome` of `park`, `investigate` or `design-concept` is the orchestrator's to record and park;
+An `outcome` of `park`, `investigate` (from `decide`) or `design-concept` is the orchestrator's to record and park;
 only `implement` carries a pull request. A chain whose agent threw, returned nothing or returned a
 non-`complete` investigator or planner status comes back as `{issue, outcome: "error", reason}`, never
 absent; the orchestrator treats it as a blocked issue. Campaign roles spawn under the plugin namespace

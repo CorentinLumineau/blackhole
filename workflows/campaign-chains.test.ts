@@ -470,12 +470,30 @@ describe('the workflow cannot waive a gate', () => {
     expect(result.outcomes[0].outcome).toBe('implement');
   });
 
-  test('park and investigate routes never reach the gate in dispatch mode', async () => {
+  test('park routes never reach the gate in dispatch mode', async () => {
     const { calls } = await run(
-      { mode: 'dispatch', ...BASE, issues: [{ issue: 1, route: { needs_split: true } }, { issue: 2, route: { needs_research: true } }, { issue: 3, route: null }] },
+      { mode: 'dispatch', ...BASE, issues: [{ issue: 1, route: { needs_split: true } }, { issue: 3, route: null }] },
       { agent: answer({ exit: 0 }) },
     );
     expect(calls.map((c) => c.opts.label)).toEqual(['resource gate']);
+  });
+
+  test.each(['needs_research', 'needs_investigation', 'needs_analysis'])(
+    'an investigated route (%s) with gate exit 0 is implemented',
+    async (flag) => {
+      const { result, calls } = await run({ mode: 'dispatch', ...BASE, issues: [{ issue: 9, route: { [flag]: true } }] }, { agent: answer({ exit: 0 }) });
+      expect(result.outcomes[0].outcome).toBe('implement');
+      expect(byRole(calls, 'implementer')).toHaveLength(1);
+    },
+  );
+
+  test('an investigated route the gate refuses is parked, or design-concept when a design flag is set', async () => {
+    const { result, calls } = await run(
+      { mode: 'dispatch', ...BASE, issues: [{ issue: 1, route: { needs_research: true } }, { issue: 2, route: { needs_research: true, needs_design: true } }] },
+      { agent: answer({ exit: 1 }) },
+    );
+    expect(result.outcomes.map((o: Record<string, unknown>) => o.outcome)).toEqual(['park', 'design-concept']);
+    expect(byRole(calls, 'implementer')).toHaveLength(0);
   });
 
   test('an implementer that returns no PR is parked, never reported as implemented', async () => {

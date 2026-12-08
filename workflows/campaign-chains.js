@@ -240,11 +240,12 @@ const dispatchOne = async (it) => {
   const route = it.route
   const branch = classify(route)
   if (branch === 'park') return { issue: it.issue, outcome: 'park', route }
-  if (branch === 'investigate') return { issue: it.issue, outcome: 'investigate', route }
+  // A recorded route keeps its investigate flag after decide ran the investigation, so the flag
+  // alone never means "still pending": the V-AUTO-03 gate refuses one whose artifact is missing.
   const gate = await gateIssue(it)
   const gateExit = gate && Number.isInteger(gate.exit) ? gate.exit : undefined
   if (!passesGate(gate)) {
-    const refused = branch === 'design-concept' ? 'design-concept' : 'park'
+    const refused = flagged(route, ROUTE_FLAGS_DESIGN) ? 'design-concept' : 'park'
     return { issue: it.issue, outcome: refused, route, gate_exit: gateExit }
   }
   await agent(
