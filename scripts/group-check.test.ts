@@ -19,10 +19,10 @@ describe('runGroupCheck', () => {
     expect(runGroupCheck({ planText, members: [12], config: {} })).toEqual({ ok: true, findings: [], skipped: 'singleton' });
   });
 
-  test('budgets come from the config', () => {
+  test('a retired budget in the config is ignored and the fixed budget wins', () => {
     const config = { wave_scheduling: { pr_sizing: { max_loc: 50 } } };
     const result = runGroupCheck({ planText: fs.readFileSync(fixture('complete.md'), 'utf-8'), members: [12, 13], config });
-    expect(result.findings.map((f) => f.message)).toEqual(['loc 340 exceeds 50 (wave_scheduling.pr_sizing.max_loc)']);
+    expect(result.findings).toEqual([]);
   });
 });
 

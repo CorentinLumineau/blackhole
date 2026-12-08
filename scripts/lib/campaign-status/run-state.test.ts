@@ -64,12 +64,12 @@ describe('run panel: route, sleep mode and coordination', () => {
     expect(valueOf(runRows(panel), 'Decisions')).toBe('park · parked decisions unreadable: no "decisions" array · retired sleep_mode ignored');
   });
 
-  test('coordination role: solo, manager, and peer with its manager and floor', () => {
+  test('coordination role: solo, manager, and peer with its manager and the fixed floor', () => {
     const role = (coordination: Record<string, unknown>) =>
       valueOf(runRows(buildRunPanel({ config: { usage_budget: { coordination } }, runContext: null, pending: [] })), 'Coordination');
     expect(role({})).toBe('solo');
     expect(role({ role: 'manager' })).toBe('manager · grants worker slots to its peer sessions');
-    expect(role({ role: 'peer', manager_session: 'session_abc', peer_floor: 2 })).toBe('peer of session_abc · 2 workers before a grant');
+    expect(role({ role: 'peer', manager_session: 'session_abc', peer_floor: 2 })).toBe('peer of session_abc · 1 worker before a grant');
   });
 
   test('an invalid usage_budget leaves coordination unknown, with the reason', () => {

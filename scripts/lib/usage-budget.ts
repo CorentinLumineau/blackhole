@@ -126,7 +126,7 @@ export const resolveUsageBudget = (config: Record<string, unknown>): UsageBudget
     coordination: {
       role: pick(coord, 'role', `${P}.coordination.role`, d.coordination.role, (v) => typeof v === 'string' && ROLES.includes(v), 'one of manager, peer, solo'),
       manager_session: pick<string | null>(coord, 'manager_session', `${P}.coordination.manager_session`, d.coordination.manager_session, (v) => v === null || typeof v === 'string', 'a string or null'),
-      peer_floor: pick(coord, 'peer_floor', `${P}.coordination.peer_floor`, d.coordination.peer_floor, (v) => Number.isInteger(v) && (v as number) >= 0, 'an integer >= 0'),
+      peer_floor: d.coordination.peer_floor,
     },
   };
 

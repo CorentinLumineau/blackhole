@@ -137,7 +137,7 @@ export function checkGroupPlan(input: { planText: string; members: number[]; siz
     const budgetKey = BUDGET_KEYS[key];
     const budget = input.sizing[budgetKey];
     if (value !== undefined && value > budget) {
-      add('over-budget', `${key} ${value} exceeds ${budget} (wave_scheduling.pr_sizing.${budgetKey})`);
+      add('over-budget', `${key} ${value} exceeds ${budget} (${budgetKey})`);
     }
   }
   return findings;

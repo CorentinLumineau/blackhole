@@ -8,7 +8,12 @@ import { NOT_PROBED } from './lib/campaign-status/budget.ts';
 import { buildLaunchSummary, type LaunchRow } from './lib/campaign-status/launch-summary.ts';
 import { DEFAULT_PACE_GATE, resolvePaceGateThresholds } from './lib/pace-gate.ts';
 import { DEFAULT_RESOURCE_GATE } from './lib/resource-gate.ts';
-import { resolveUsageBudget } from './lib/usage-budget.ts';
+import { resolveCatchup } from './lib/catchup.ts';
+import { DEFAULT_QUEUE_ALLOWANCE } from './lib/ci-capacity.ts';
+import { resolveCiCapacityConfig } from './lib/ci-capacity-reader.ts';
+import { DEFAULT_CLAIM_LEASE_HOURS, readLaneConfig } from './lib/lane.ts';
+import { PR_SIZING_BUDGETS, readPrSizing } from './lib/pr-sizing.ts';
+import { DEFAULT_USAGE_BUDGET, resolveUsageBudget } from './lib/usage-budget.ts';
 
 // A config written before the dead keys were removed (`src/references/retired-config-keys.json`)
 // must still load and run through the real config consumers: the status report, the launch
@@ -169,6 +174,29 @@ describe('a legacy config carrying every retired key', () => {
   test('resource_policy.pace.stop_pct stays live beside the retired pace keys', () => {
     const t = resolvePaceGateThresholds({ resource_policy: { pace: { stop_pct: 100, max_age_seconds: 30 } } });
     expect(t).toEqual({ ...DEFAULT_PACE_GATE, stopPct: 100 });
+  });
+
+  test('retired pr_sizing budgets, peer_floor, queue_allowance and claim_lease_hours set to valid non-default values leave the defaults in force', () => {
+    const tuned = {
+      wave_scheduling: {
+        pr_sizing: {
+          consumer_gate_ready: true,
+          max_loc: 50, max_files: 2, max_issues: 9, max_criteria: 3, max_domains: 1, join_threshold: 5, mean_threshold: 5,
+          weights: { epic: 99 }, size_loc: { xs: 1 },
+        },
+      },
+      usage_budget: { coordination: { role: 'peer', manager_session: 's', peer_floor: 4 } },
+      ci_capacity: { enabled: true, lanes: ['ci'], queue_allowance: 7 },
+      catchup: { lane: 'acct-a', claim_lease_hours: 2 },
+    };
+    const sizing = readPrSizing(tuned);
+    expect(sizing.consumer_gate_ready).toBe(true);
+    for (const key of Object.keys(PR_SIZING_BUDGETS) as (keyof typeof PR_SIZING_BUDGETS)[]) expect(sizing[key]).toEqual(PR_SIZING_BUDGETS[key]);
+    expect(resolveUsageBudget(tuned).coordination).toEqual({ role: 'peer', manager_session: 's', peer_floor: DEFAULT_USAGE_BUDGET.coordination.peer_floor });
+    expect(resolveCiCapacityConfig(tuned)).toEqual({ enabled: true, lanes: ['ci'] });
+    expect(DEFAULT_QUEUE_ALLOWANCE).toBe(1);
+    expect(readLaneConfig(tuned)).toEqual({ lane: 'acct-a', leaseHours: DEFAULT_CLAIM_LEASE_HOURS });
+    expect(resolveCatchup(tuned)).not.toHaveProperty('claim_lease_hours');
   });
 
   test('a retired parent key written as a scalar (issue_484_disposition: "...") loads too', async () => {

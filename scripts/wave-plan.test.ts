@@ -219,13 +219,15 @@ describe('wave-plan check R6', () => {
     expect(run('check', '--campaign-dir', none, ...GATES, ...implementProposal(none)).code).toBe(0);
   });
 
-  test('a raised max_files in the campaign config lets the 13-file plan through', () => {
+  test('a retired max_files in the campaign config is ignored, so the 13-file plan is still refused', () => {
     const dir = dirWithPlan(13, { repo: 'o/a', parallel_max: 4, wave_scheduling: { pr_sizing: { max_files: 20 } } });
-    expect(run('check', '--campaign-dir', dir, ...GATES, ...implementProposal(dir)).code).toBe(0);
+    const r = run('check', '--campaign-dir', dir, ...GATES, ...implementProposal(dir));
+    expect(r.code).toBe(1);
+    expect(r.err).toContain('max_files');
   });
 
   test('an invalid pr_sizing block exits 2', () => {
-    const dir = dirWithPlan(3, { repo: 'o/a', parallel_max: 4, wave_scheduling: { pr_sizing: { max_files: 'many' } } });
+    const dir = dirWithPlan(3, { repo: 'o/a', parallel_max: 4, wave_scheduling: { pr_sizing: { mode: 'both' } } });
     // `plan` reads the same block, so the proposal comes from a valid campaign and only `check` meets the bad one.
     expect(run('check', '--campaign-dir', dir, ...GATES, ...implementProposal(dirWithPlan(3))).code).toBe(2);
   });

@@ -15,11 +15,11 @@ const limits = (week: number | null, five: number | null) => ({
 
 describe('resolveCatchup', () => {
   test('the empty block is the defaults', () => {
-    expect(resolveCatchup({})).toEqual({ weekly_target_pct: 90, five_hour_target_pct: 80, five_hour: { no_spawn_at: 75, stop_workers_at: 80 }, lane: null, claim_lease_hours: 24 });
+    expect(resolveCatchup({})).toEqual({ weekly_target_pct: 90, five_hour_target_pct: 80, five_hour: { no_spawn_at: 75, stop_workers_at: 80 }, lane: null });
   });
   test('a partial block merges over the defaults', () => {
     const c = resolveCatchup({ catchup: { weekly_target_pct: 60, five_hour: { no_spawn_at: 60 }, lane: 'acct-b' } });
-    expect(c).toMatchObject({ weekly_target_pct: 60, lane: 'acct-b', claim_lease_hours: 24 });
+    expect(c).toMatchObject({ weekly_target_pct: 60, lane: 'acct-b' });
     expect(c.five_hour).toEqual({ no_spawn_at: 60, stop_workers_at: 80 });
   });
   test('usage_budget.weekly.target_at_reset never reaches the preset', () => {
@@ -37,7 +37,6 @@ describe('resolveCatchup', () => {
     [{ catchup: { five_hour: 'x' } }, 'catchup.five_hour must be an object'],
     [{ catchup: { five_hour: { no_spawn_at: 80, stop_workers_at: 80 } } }, 'catchup.five_hour.no_spawn_at must be less than'],
     [{ catchup: { lane: 'Bad Lane' } }, 'catchup.lane'],
-    [{ catchup: { claim_lease_hours: 0 } }, 'catchup.claim_lease_hours'],
   ])('%j throws naming the key path', (config, message) => {
     expect(() => resolveCatchup(config as Record<string, unknown>)).toThrow(message);
   });

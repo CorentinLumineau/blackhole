@@ -5,9 +5,9 @@ import { DEFAULT_QUEUE_ALLOWANCE, type CiCapacity } from './ci-capacity.ts';
 // runner labels the consumer's own PR gate needs; a runner or job counts when it carries any of them,
 // so nothing here assumes a runner layout. Fail-open: any forge error is no reading and a warning.
 
-export type CiCapacityConfig = { enabled: boolean; lanes: string[]; queue_allowance: number };
+export type CiCapacityConfig = { enabled: boolean; lanes: string[] };
 
-/** `ci_capacity`: absent block or key means the defaults (off, no lanes, allowance 1); a wrong type throws with the key path. */
+/** `ci_capacity`: absent block or key means the defaults (off, no lanes); a wrong type throws with the key path. */
 export const resolveCiCapacityConfig = (config: Record<string, unknown>): CiCapacityConfig => {
   const raw = config.ci_capacity;
   if (raw !== undefined && (typeof raw !== 'object' || raw === null || Array.isArray(raw))) throw new Error('ci_capacity must be an object');
@@ -16,7 +16,6 @@ export const resolveCiCapacityConfig = (config: Record<string, unknown>): CiCapa
   return {
     enabled: pick(block, 'enabled', 'ci_capacity.enabled', false, (v) => typeof v === 'boolean', 'a boolean'),
     lanes: [...new Set(lanes)],
-    queue_allowance: pick(block, 'queue_allowance', 'ci_capacity.queue_allowance', DEFAULT_QUEUE_ALLOWANCE, (v) => typeof v === 'number' && Number.isInteger(v) && v >= 0, 'a non-negative integer'),
   };
 };
 
@@ -91,7 +90,7 @@ export const readCiCapacity = (repo: string, config: CiCapacityConfig, get: Forg
     for (const run of all.slice(0, MAX_RUNS_INSPECTED)) {
       queued += countQueuedJobs(get(`repos/${repo}/actions/runs/${String(run.id)}/jobs?per_page=100`), config.lanes);
     }
-    return { capacity: { idle_runners: idle, busy_runners: busy, queued_jobs: queued, queue_allowance: config.queue_allowance }, warning: null };
+    return { capacity: { idle_runners: idle, busy_runners: busy, queued_jobs: queued, queue_allowance: DEFAULT_QUEUE_ALLOWANCE }, warning: null };
   } catch (error) {
     return { capacity: null, warning: `ci capacity unread, workers unchanged: ${error instanceof Error ? error.message : String(error)}` };
   }

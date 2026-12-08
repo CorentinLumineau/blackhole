@@ -6,6 +6,7 @@ export const LEGACY_OWN_LANES: ReadonlySet<string> = new Set(['claude', 'blackho
 
 export const LANE_NAME = /^[a-z0-9][a-z0-9._-]*$/;
 export const LANE_LABEL_PREFIX = 'in-progress:';
+/** Hours a lane claim stays valid; fixed, never read from config (`config-template.md` § Retired config keys). */
 export const DEFAULT_CLAIM_LEASE_HOURS = 24;
 
 const LANE_LABEL = /^(?:in-progress|agent):(.+)$/;
@@ -20,16 +21,14 @@ export const ownLanes = (lane: string | null | undefined): ReadonlySet<string> =
 
 export type LaneConfig = { lane: string | null; leaseHours: number };
 
-/** Tolerant read for surfaces `run` shares: an invalid or absent `catchup` block reads as no lane. */
+/** Tolerant read for surfaces `run` shares: an invalid or absent `catchup` block reads as no lane. The lease is always `DEFAULT_CLAIM_LEASE_HOURS`. */
 export const readLaneConfig = (config: { catchup?: unknown }): LaneConfig => {
   const none: LaneConfig = { lane: null, leaseHours: DEFAULT_CLAIM_LEASE_HOURS };
   const block = config.catchup;
   if (typeof block !== 'object' || block === null || Array.isArray(block)) return none;
-  const { lane, claim_lease_hours: lease } = block as { lane?: unknown; claim_lease_hours?: unknown };
-  const leaseHours = typeof lease === 'number' && Number.isFinite(lease) && lease > 0 ? lease : DEFAULT_CLAIM_LEASE_HOURS;
-  if (lane === undefined || lane === null) return { lane: null, leaseHours };
+  const { lane } = block as { lane?: unknown };
   if (typeof lane !== 'string' || !LANE_NAME.test(lane)) return none;
-  return { lane, leaseHours };
+  return { lane, leaseHours: DEFAULT_CLAIM_LEASE_HOURS };
 };
 
 const parse = (t: string | null | undefined): number | null => {

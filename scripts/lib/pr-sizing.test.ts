@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { affinityScore, PR_SIZING_DEFAULTS, PR_SIZING_ENGINE_ACTIVE, readPrSizing, resolveEffectiveMode } from './pr-sizing.ts';
+import { affinityScore, PR_SIZING_BUDGETS, PR_SIZING_DEFAULTS, PR_SIZING_ENGINE_ACTIVE, readPrSizing, resolveEffectiveMode } from './pr-sizing.ts';
 
 const withBlock = (block: unknown) => ({ wave_scheduling: { pr_sizing: block } });
 const TAG = '\\[US-[A-Z]+-\\d+#\\d+\\]';
@@ -32,10 +32,11 @@ describe('readPrSizing + resolveEffectiveMode', () => {
     expect(result).toEqual({ declared: 'issue', effective: 'issue', reasons: [] });
   });
 
-  test('a partial weights block keeps the other defaults', () => {
-    const sizing = readPrSizing(withBlock({ weights: { epic: 55 } }));
-    expect(sizing.weights).toEqual({ ...PR_SIZING_DEFAULTS.weights, epic: 55 });
-    expect(sizing.max_loc).toBe(PR_SIZING_DEFAULTS.max_loc);
+  test('retired budget keys load and the fixed budgets win, whatever their value', () => {
+    const retired = { max_loc: 1, max_files: 'many', max_issues: 0, max_criteria: 1, max_domains: 1, join_threshold: 1, mean_threshold: 1, weights: { epic: 55, q: 1 }, size_loc: { xs: 1 } };
+    const sizing = readPrSizing(withBlock(retired));
+    expect(sizing).toEqual({ ...PR_SIZING_DEFAULTS, mode: 'milestone' });
+    for (const key of Object.keys(PR_SIZING_BUDGETS) as (keyof typeof PR_SIZING_BUDGETS)[]) expect(sizing[key]).toEqual(PR_SIZING_BUDGETS[key]);
   });
 
   test('(e) the defaults round-trip unchanged', () => {
@@ -65,10 +66,6 @@ describe('readPrSizing + resolveEffectiveMode', () => {
 
 describe('readPrSizing rejects a bad block with the full key path', () => {
   const cases: Array<[string, unknown, string]> = [
-    ['a string where a positive integer belongs', { max_loc: '600' }, 'wave_scheduling.pr_sizing.max_loc: expected a positive integer, got "600"'],
-    ['a zero cap', { max_files: 0 }, 'wave_scheduling.pr_sizing.max_files: expected a positive integer, got 0'],
-    ['a negative weight', { weights: { epic: -1 } }, 'wave_scheduling.pr_sizing.weights.epic: expected a non-negative integer, got -1'],
-    ['an unknown size_loc key', { size_loc: { q: 1 } }, 'wave_scheduling.pr_sizing.size_loc.q: unknown key'],
     ['an unknown pr_sizing key', { max_locc: 1 }, 'wave_scheduling.pr_sizing.max_locc: unknown key'],
     ['a pattern that does not compile', { ac_tag_pattern: '(' }, 'wave_scheduling.pr_sizing.ac_tag_pattern: not a valid regular expression'],
     ['a mode outside issue and milestone', { mode: 'both' }, 'wave_scheduling.pr_sizing.mode: expected "issue" or "milestone", got "both"'],

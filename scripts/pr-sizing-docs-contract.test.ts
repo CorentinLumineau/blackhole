@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { findUnregisteredConfigKeys, flattenConfigKeys, parseConfigTemplateKeys } from './checks/config-registration.check.ts';
-import { PR_SIZING_DEFAULTS } from './lib/pr-sizing.ts';
+import { PR_SIZING_CONFIG_DEFAULTS } from './lib/pr-sizing.ts';
 
 const root = join(import.meta.dir, '..');
 const read = (relative: string) => readFileSync(join(root, relative), 'utf8');
@@ -19,8 +19,8 @@ const section = (doc: string, heading: string) => {
 describe('config-template registers every pr_sizing key the reader defaults', () => {
   const template = ref('config-template.md');
 
-  test('no default key is unregistered', () => {
-    const keys = flattenConfigKeys({ wave_scheduling: { pr_sizing: PR_SIZING_DEFAULTS } });
+  test('no key the reader reads is unregistered', () => {
+    const keys = flattenConfigKeys({ wave_scheduling: { pr_sizing: PR_SIZING_CONFIG_DEFAULTS } });
     expect(findUnregisteredConfigKeys(keys, parseConfigTemplateKeys(template))).toEqual([]);
   });
 

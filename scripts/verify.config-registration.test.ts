@@ -108,9 +108,9 @@ describe('runChecks live tree', () => {
   test('live template registers the catchup keys', () => {
     const templateKeys = parseConfigTemplateKeys(read('src/references/config-template.md'));
     const configKeys = flattenConfigKeys({
-      catchup: { weekly_target_pct: 80, five_hour: { no_spawn_at: 75, stop_workers_at: 80 }, lane: null, claim_lease_hours: 24 },
+      catchup: { weekly_target_pct: 80, five_hour: { no_spawn_at: 75, stop_workers_at: 80 }, lane: null },
     });
-    expect(configKeys).toHaveLength(5);
+    expect(configKeys).toHaveLength(4);
     expect(findUnregisteredConfigKeys(configKeys, templateKeys)).toEqual([]);
     expect(templateKeys.has('catchup')).toBe(true);
   });

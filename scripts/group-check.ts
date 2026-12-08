@@ -7,8 +7,8 @@ import { checkGroupPlan, type GroupFinding } from './lib/group-plan.ts';
 import { readPrSizing } from './lib/pr-sizing.ts';
 
 // Validates a group plan (`## Issues`, `## Group Size`; `plan-template.md`): every member present,
-// every criterion mapped to a test, hand-written size inside the `wave_scheduling.pr_sizing`
-// budgets. stdout JSON; exit 0 ok, 1 findings, 2 usage or unreadable input. A group of fewer than
+// every criterion mapped to a test, hand-written size inside the fixed
+// `PR_SIZING_BUDGETS`. stdout JSON; exit 0 ok, 1 findings, 2 usage or unreadable input. A group of fewer than
 // two members is a singleton and is never refused; a lead issue absent from the queue is a usage error.
 
 export type GroupCheckResult = { ok: boolean; findings: GroupFinding[]; skipped?: 'singleton' };

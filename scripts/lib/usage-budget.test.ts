@@ -127,7 +127,6 @@ describe('resolveUsageBudget', () => {
     ['unknown role', { usage_budget: { coordination: { role: 'boss' } } }, 'usage_budget.coordination.role'],
     ['peer without manager_session', { usage_budget: { coordination: { role: 'peer' } } }, 'usage_budget.coordination.manager_session'],
     ['peer with empty manager_session', { usage_budget: { coordination: { role: 'peer', manager_session: '' } } }, 'usage_budget.coordination.manager_session'],
-    ['peer_floor negative', { usage_budget: { coordination: { peer_floor: -1 } } }, 'usage_budget.coordination.peer_floor'],
     ['section not an object', { usage_budget: { rates: [] } }, 'usage_budget.rates must be an object'],
   ];
   for (const [name, config, path] of invalid) {
@@ -175,14 +174,14 @@ describe('config registration of the usage_budget block (V-CONFIG-02)', () => {
       five_hour: { no_spawn_at: 85, stop_workers_at: 90 },
       weekly: { no_new_starts_at: 78, stop_campaign_at: 80 },
       rates: { orchestrator_pct_per_hour: 6, worker_pct_per_hour: 7 },
-      coordination: { role: 'solo', manager_session: null, peer_floor: 1 },
+      coordination: { role: 'solo', manager_session: null },
     },
   };
   const keys = flattenConfigKeys(full);
   const template = fs.readFileSync(path.join(root, 'src', 'references', 'config-template.md'), 'utf-8');
 
   test('every leaf is registered in config-template.md', () => {
-    expect(keys.length).toBe(10);
+    expect(keys.length).toBe(9);
     expect(findUnregisteredConfigKeys(keys, parseConfigTemplateKeys(template))).toEqual([]);
   });
   test('removing any one row makes a leaf unregistered', () => {
