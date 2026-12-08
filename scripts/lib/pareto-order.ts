@@ -202,7 +202,7 @@ const USAGE_PAUSE: UsageVerdictName[] = ['NO-SPAWN', 'STOP-WORKERS', 'PACE-WAIT'
 export function planWave(input: WaveInput): WavePlan {
   const { campaigns, parallelMax, pace, usage, resource, verdictFor } = input;
   const skipped = new Set(input.skip ?? []);
-  const holdsStamp = (i: QueueIssue): boolean => Boolean(i.dispatch) && !DONE_STATUSES.includes(i.status ?? '');
+  const holdsStamp = (i: QueueIssue): boolean => Boolean(i.dispatch) && !isDone(i);
   const live = campaigns.reduce((n, c) => n + Object.values(c.issues).filter(holdsStamp).length, 0);
   const pause = pace?.verdict === 'STOP-NEW' || (usage !== null && usage !== undefined && USAGE_PAUSE.includes(usage.verdict));
   const paceSlots = pace?.verdict === 'THROTTLE' ? 1 : parallelMax;

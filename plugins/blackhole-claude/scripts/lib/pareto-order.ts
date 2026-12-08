@@ -202,7 +202,8 @@ const USAGE_PAUSE: UsageVerdictName[] = ['NO-SPAWN', 'STOP-WORKERS', 'PACE-WAIT'
 export function planWave(input: WaveInput): WavePlan {
   const { campaigns, parallelMax, pace, usage, resource, verdictFor } = input;
   const skipped = new Set(input.skip ?? []);
-  const live = campaigns.reduce((n, c) => n + Object.values(c.issues).filter((i) => i.dispatch).length, 0);
+  const holdsStamp = (i: QueueIssue): boolean => Boolean(i.dispatch) && !isDone(i);
+  const live = campaigns.reduce((n, c) => n + Object.values(c.issues).filter(holdsStamp).length, 0);
   const pause = pace?.verdict === 'STOP-NEW' || (usage !== null && usage !== undefined && USAGE_PAUSE.includes(usage.verdict));
   const paceSlots = pace?.verdict === 'THROTTLE' ? 1 : parallelMax;
   const slots = pause ? 0 : Math.max(0, Math.min(paceSlots, usage?.workers ?? parallelMax, parallelMax - live));
@@ -263,7 +264,7 @@ export function planWave(input: WaveInput): WavePlan {
   const units: WaveUnit[] = [];
   const deferred: WavePlan['deferred'] = [];
   const claimed = (repo: string): QueueIssue[] => [
-    ...campaigns.flatMap((c) => (c.repo === repo ? Object.values(c.issues).filter((i) => i.dispatch) : [])),
+    ...campaigns.flatMap((c) => (c.repo === repo ? Object.values(c.issues).filter(holdsStamp) : [])),
     ...units.filter((u) => u.repo === repo).map((u) => cands.find((x) => x.unit === u)!.issue),
   ];
   let heavy = 0;

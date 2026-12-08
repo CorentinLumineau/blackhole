@@ -293,7 +293,8 @@ export function syncQueue(input: SyncInput): SyncResult {
     const mergedPr = state === 'OPEN' ? undefined : merged.get(n);
     const unlisted = state === undefined && input.closeIfUnlisted?.has(key) === true;
     if (mergedPr || state === 'CLOSED' || unlisted) {
-      issues[key] = { ...entry, status: mergedPr ? 'merged' : 'closed', phase: 'done', pr: mergedPr?.number ?? entry.pr ?? null };
+      const { dispatch: _stamp, ...rest } = entry;
+      issues[key] = { ...rest, status: mergedPr ? 'merged' : 'closed', phase: 'done', pr: mergedPr?.number ?? entry.pr ?? null };
       closed.push(n);
       continue;
     }
