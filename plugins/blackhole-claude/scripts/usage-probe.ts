@@ -9,7 +9,8 @@ import { fetchOAuthUsage, type KeychainReader, OAuthUsageError, readOAuthCredent
 
 // Usage: bun run scripts/usage-probe.ts (--from-events <file|-> | --from-ccd-usage <file|-> | --from-oauth) [--cache <path>] [--config <path>] [--now <epoch s>]
 // --from-oauth reads the OAuth access token from `$CLAUDE_CONFIG_DIR/.credentials.json` (default
-// `~/.claude/.credentials.json`), calls the Anthropic OAuth usage endpoint once and writes the cache
+// `~/.claude/.credentials.json`); on darwin, when that file cannot be read or parsed, it falls back to
+// one macOS Keychain lookup of the service derived from the config dir. It then calls the Anthropic OAuth usage endpoint once and writes the cache
 // with `source: "oauth_usage"`. The token is never printed, cached or put in an error message, and an
 // expired token is refused rather than refreshed.
 // --from-ccd-usage takes the Claude desktop app's `get_usage` JSON: `plan.windows[]` rows
