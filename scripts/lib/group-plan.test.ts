@@ -66,7 +66,7 @@ describe('checkGroupPlan', () => {
 
   test('an over-budget figure and a missing one name their keys', () => {
     const findings = check('over-budget.md', [12, 13]);
-    expect(findings).toContainEqual({ code: 'over-budget', message: 'loc 9000 exceeds 600 (wave_scheduling.pr_sizing.max_loc)' });
+    expect(findings).toContainEqual({ code: 'over-budget', message: 'loc 9000 exceeds 600 (max_loc)' });
     expect(findings).toContainEqual({ code: 'size-missing', message: '## Group Size has no domains' });
   });
 
@@ -86,8 +86,8 @@ describe('checkGroupPlan', () => {
     const sizing = { ...PR_SIZING_DEFAULTS, max_issues: 1, max_criteria: 2 };
     const findings = checkGroupPlan({ planText: fixture('complete.md'), members: [12, 13], sizing });
     expect(findings.map((f) => f.message)).toEqual([
-      'issues 2 exceeds 1 (wave_scheduling.pr_sizing.max_issues)',
-      'criteria 3 exceeds 2 (wave_scheduling.pr_sizing.max_criteria)',
+      'issues 2 exceeds 1 (max_issues)',
+      'criteria 3 exceeds 2 (max_criteria)',
     ]);
   });
 });

@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { readJsonFile } from './fs.ts';
-import { resolvePaceGateThresholds } from './pace-gate.ts';
+import { DEFAULT_PACE_GATE } from './pace-gate.ts';
 import { getHostAdapter, isHost, UNKNOWN_HOST_USAGE } from './host-adapter.ts';
 import { RATE_WINDOW_NAMES, readRateLimits, resolveRateLimitCachePath, type RateLimits } from './rate-limit-cache.ts';
 import { detectHost, type Host } from './run-context.ts';
@@ -195,10 +195,10 @@ const antigravityProvider = (runner: AgyUsageRunner): Provider => ({
  * except that a stale `usageFile` ends the chain with no reading. Non-Claude hosts and `unknown`
  * never fall through to the Claude statusline cache. `historyPath` (the campaign's usage-history.jsonl)
  * anchors the Claude cache to this campaign's account; it is required, so turning the check off is a
- * deliberate `null`. Throws on an invalid `resource_policy.pace` or `usage_budget.windows`,
+ * deliberate `null`. Throws on an invalid `usage_budget.windows`,
  * and a missing or malformed `usageFile` throws UsageFileError when read. */
 export const usageSourceFor = (host: Host, config: Record<string, unknown>, options: { historyPath: string | null; cachePath?: string; usageFile?: string; agyRunner?: AgyUsageRunner }): UsageSource => {
-  const maxAge = resolvePaceGateThresholds(config).maxAgeSeconds;
+  const maxAge = DEFAULT_PACE_GATE.maxAgeSeconds;
   const only = resolveUsageWindows(config);
   const cachePath = options.cachePath || resolveRateLimitCachePath(config);
   const usageSpec = getHostAdapter(host)?.usage ?? UNKNOWN_HOST_USAGE;

@@ -1,8 +1,8 @@
 import type { UsageReport } from './usage-source.ts';
 import { DEFAULT_FIVE_HOUR_TARGET_PCT, DEFAULT_WEEKLY_TARGET_PCT, FIVE_HOUR_MINUTES, WEEK_HOURS, computeFiveHourLine, computePaceFloor, lineReachesAt } from './pace-floor.ts';
-import { DEFAULT_CLAIM_LEASE_HOURS, LANE_NAME } from './lane.ts';
+import { LANE_NAME } from './lane.ts';
 import type { RateLimits } from './rate-limit-cache.ts';
-import { isPct, isPositive, pick, section, workersAllowed, type MeasuredWeeklyRates, type UsageBudgetConfig, type UsageVerdict } from './usage-budget.ts';
+import { isPct, pick, section, workersAllowed, type MeasuredWeeklyRates, type UsageBudgetConfig, type UsageVerdict } from './usage-budget.ts';
 
 // Catchup mode (ADR-054 C2, C3 and its post-acceptance amendment): the pacing preset, its
 // invocation-only overrides, and the line gate. Catchup paces to two linear lines, weekly to
@@ -16,7 +16,6 @@ export type CatchupConfig = {
   five_hour_target_pct: number;
   five_hour: { no_spawn_at: number; stop_workers_at: number };
   lane: string | null;
-  claim_lease_hours: number;
 };
 
 export const DEFAULT_CATCHUP: CatchupConfig = {
@@ -24,7 +23,6 @@ export const DEFAULT_CATCHUP: CatchupConfig = {
   five_hour_target_pct: DEFAULT_FIVE_HOUR_TARGET_PCT,
   five_hour: { no_spawn_at: 75, stop_workers_at: 80 },
   lane: null,
-  claim_lease_hours: DEFAULT_CLAIM_LEASE_HOURS,
 };
 
 /** A chain fits a window when its line stands at least this many points above the usage. */
@@ -60,7 +58,6 @@ export const resolveCatchup = (config: Record<string, unknown>): CatchupConfig =
       stop_workers_at: pick(five, 'stop_workers_at', `${P}.five_hour.stop_workers_at`, d.five_hour.stop_workers_at, isPct, 'a number in (0, 100]'),
     },
     lane: pick<string | null>(block, 'lane', `${P}.lane`, d.lane, (v) => v === null || (typeof v === 'string' && LANE_NAME.test(v)), 'null or a name matching [a-z0-9][a-z0-9._-]*'),
-    claim_lease_hours: pick(block, 'claim_lease_hours', `${P}.claim_lease_hours`, d.claim_lease_hours, isPositive, 'a number > 0'),
   };
   return validate(resolved, { no_spawn: `${P}.five_hour.no_spawn_at`, stop_workers: `${P}.five_hour.stop_workers_at` });
 };

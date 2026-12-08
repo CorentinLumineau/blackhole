@@ -27,7 +27,7 @@ describe('ownLanes', () => {
 describe('readLaneConfig', () => {
   test('reads tolerantly', () => {
     expect(readLaneConfig({})).toEqual({ lane: null, leaseHours: 24 });
-    expect(readLaneConfig({ catchup: { lane: 'acct-a', claim_lease_hours: 6 } })).toEqual({ lane: 'acct-a', leaseHours: 6 });
+    expect(readLaneConfig({ catchup: { lane: 'acct-a', claim_lease_hours: 6 } })).toEqual({ lane: 'acct-a', leaseHours: 24 });
     expect(readLaneConfig({ catchup: { lane: 'Bad Lane' } })).toEqual({ lane: null, leaseHours: 24 });
     expect(readLaneConfig({ catchup: 'x' })).toEqual({ lane: null, leaseHours: 24 });
   });

@@ -27,21 +27,6 @@ export const VERDICT_NAMES: readonly string[] = ['ok', 'back-off', 'stop', 'unav
 
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
-export const resolveGhBudgetThresholds = (config: Record<string, unknown>): GhBudgetThresholds => {
-  const policy = (config.resource_policy ?? {}) as Record<string, unknown>;
-  const budget = (policy.gh_budget ?? {}) as Record<string, unknown>;
-  const thresholds = { ...DEFAULT_GH_BUDGET };
-  for (const [field, key] of [['backOffPct', 'back_off_pct'], ['stopPct', 'stop_pct']] as const) {
-    if (budget[key] === undefined) continue;
-    if (typeof budget[key] !== 'number') throw new Error(`resource_policy.gh_budget.${key} must be a number`);
-    thresholds[field] = budget[key] as number;
-  }
-  for (const [field, key] of [['backOffPct', 'back_off_pct'], ['stopPct', 'stop_pct']] as const) {
-    if (!(thresholds[field] > 0 && thresholds[field] <= 100)) throw new Error(`resource_policy.gh_budget.${key} must be in (0, 100]`);
-  }
-  if (thresholds.stopPct >= thresholds.backOffPct) throw new Error('resource_policy.gh_budget.stop_pct must be less than back_off_pct');
-  return thresholds;
-};
 
 /** `resources.core` of `gh api rate_limit` output, or null when it is not valid JSON or lacks usable numbers. */
 export const parseRateLimit = (stdout: string): RateLimit | null => {

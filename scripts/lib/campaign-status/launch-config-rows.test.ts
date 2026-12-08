@@ -5,7 +5,6 @@ import { resolveCiCapacityConfig } from '../ci-capacity-reader.ts';
 import { readLaneConfig } from '../lane.ts';
 import { resolveCatchup } from '../catchup.ts';
 import { readClaimLabels } from '../claim-release.ts';
-import { resolveResourceGateThresholds } from '../resource-gate.ts';
 import { readVersionBump } from '../version-bump-model.ts';
 import { NOT_PROBED } from './budget.ts';
 import {
@@ -53,8 +52,6 @@ const LIVE: Record<string, unknown> = {
     fan_out_override: OVERRIDE_TEXT,
     mitigations: ['one', 'two', 'three'],
     testlock_carveout: { allowed: true, conditions: ['a', 'b', 'c', 'd'], scope: 'this repo' },
-    gate: { defer_below_mem_mb: 3000 },
-    pace: { max_age_seconds: 300 },
   },
   campaign_scope: { entries: [] },
   usage_budget: {
@@ -166,12 +163,11 @@ describe('the run Pacing row', () => {
     expect(absent.value).not.toBe(disabled.value);
   });
 
-  test('an enabled budget shows both thresholds and the pace gate max age, 600 s by default', () => {
+  test('an enabled budget shows both thresholds and the fixed pace gate max age, 600 s', () => {
     const row = runPacingRow({ usage_budget: { enabled: true, five_hour: { no_spawn_at: 70, stop_workers_at: 80 }, weekly: { no_new_starts_at: 60, stop_campaign_at: 70 } } }, NOT_PROBED);
     expect(row.value).toContain('5h 70/80%');
     expect(row.value).toContain('weekly 60/70%');
     expect(row.value).toContain('pace gate max age 600 s');
-    expect(runPacingRow({ usage_budget: { enabled: true }, resource_policy: { pace: { max_age_seconds: 120 } } }, NOT_PROBED).value).toContain('pace gate max age 120 s');
   });
 
   test('a probed panel names its source and age; a not-probed one names the reason', () => {
@@ -297,7 +293,7 @@ describe('a legacy config that still carries a dropped optional key', () => {
     expect(() => resolveCatchup(LEGACY)).not.toThrow();
     expect(readLaneConfig(LEGACY)).toMatchObject({ lane: 'a' });
     expect(resolveCiCapacityConfig(LEGACY)).toMatchObject({ enabled: true, lanes: ['ci'] });
-    expect(resolveResourceGateThresholds(LEGACY).deferBelowMemMb).toBe(3000);
+    expect(resourcePolicyRow(LEGACY).value).toContain('gate defers below 2500 MB');
     expect(() => readClaimLabels(LEGACY)).not.toThrow();
     expect(() => readVersionBump(LEGACY)).not.toThrow();
   });

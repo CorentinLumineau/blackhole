@@ -65,7 +65,7 @@ function checkBatchMain(argv: string[]): void {
 
 const PLAN_FLAGS = ['campaign-dir', 'write', 'pace', 'usage', 'resource', 'parallel-max'];
 
-/** The `pr_sizing` budgets of the first campaign's config; a malformed block is a usage error. */
+/** The `pr_sizing` block of the first campaign's config; a malformed block is a usage error. */
 function sizingOf(config: Config): PrSizing {
   try {
     return readPrSizing(config as Record<string, unknown>);

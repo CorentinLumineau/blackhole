@@ -61,7 +61,7 @@ export function checkUnitSize(unit: SizedUnit, sizing: PrSizing): OversizeRefusa
         budget,
         actual,
         limit,
-        detail: `${unit.key}: ${what} ${actual} exceeds ${budget} ${limit}${gap}; split the unit, re-size the labels, or raise wave_scheduling.pr_sizing.${budget}`,
+        detail: `${unit.key}: ${what} ${actual} exceeds ${budget} ${limit}${gap}; split the unit or re-size the labels`,
       });
     }
   };

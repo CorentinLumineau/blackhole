@@ -6,7 +6,14 @@ import { collectStatusReport } from './campaign-status.ts';
 import { RETIRED_KEYS_PATH, parseRetiredKeysFile } from './checks/retired-config-keys.check.ts';
 import { NOT_PROBED } from './lib/campaign-status/budget.ts';
 import { buildLaunchSummary, type LaunchRow } from './lib/campaign-status/launch-summary.ts';
-import { resolveUsageBudget } from './lib/usage-budget.ts';
+import { DEFAULT_PACE_GATE, resolvePaceGateThresholds } from './lib/pace-gate.ts';
+import { DEFAULT_RESOURCE_GATE } from './lib/resource-gate.ts';
+import { resolveCatchup } from './lib/catchup.ts';
+import { DEFAULT_QUEUE_ALLOWANCE } from './lib/ci-capacity.ts';
+import { resolveCiCapacityConfig } from './lib/ci-capacity-reader.ts';
+import { DEFAULT_CLAIM_LEASE_HOURS, readLaneConfig } from './lib/lane.ts';
+import { PR_SIZING_BUDGETS, readPrSizing } from './lib/pr-sizing.ts';
+import { DEFAULT_USAGE_BUDGET, resolveUsageBudget } from './lib/usage-budget.ts';
 
 // A config written before the dead keys were removed (`src/references/retired-config-keys.json`)
 // must still load and run through the real config consumers: the status report, the launch
@@ -145,6 +152,51 @@ describe('a legacy config carrying every retired key', () => {
     const legacy = withRetiredKeys(LIVE_CONFIG);
     expect(getPath(legacy, 'usage_budget.max_workers')).toBeDefined();
     expect(resolveUsageBudget(legacy)).toEqual(resolveUsageBudget(LIVE_CONFIG));
+  });
+
+  test('retired gate and pace thresholds set to valid non-default numbers leave the defaults in force', async () => {
+    const tuned = {
+      ...LIVE_CONFIG,
+      resource_policy: {
+        ...(LIVE_CONFIG.resource_policy as Obj),
+        gate: { defer_below_mem_mb: 1000, full_above_mem_mb: 1500, defer_above_load_ratio: 9, full_below_load_ratio: 8, defer_above_dstate: 99 },
+        pace: { max_age_seconds: 30, throttle_pct: 10, throttle_ratio: 5, scale_up_ratio: 0.1 },
+        gh_budget: { back_off_pct: 60, stop_pct: 50 },
+      },
+    };
+    const { rows } = await run(campaignWith(tuned));
+    expect(rowOf(rows, 'resource_policy').value).toContain(`gate defers below ${DEFAULT_RESOURCE_GATE.deferBelowMemMb} MB`);
+    expect(rowOf(rows, 'resource_policy').value).toContain(`pace max age ${DEFAULT_PACE_GATE.maxAgeSeconds} s`);
+    expect(rowOf(rows, 'pacing').value).toContain(`pace gate max age ${DEFAULT_PACE_GATE.maxAgeSeconds} s`);
+    expect(resolvePaceGateThresholds(tuned)).toEqual(DEFAULT_PACE_GATE);
+  });
+
+  test('resource_policy.pace.stop_pct stays live beside the retired pace keys', () => {
+    const t = resolvePaceGateThresholds({ resource_policy: { pace: { stop_pct: 100, max_age_seconds: 30 } } });
+    expect(t).toEqual({ ...DEFAULT_PACE_GATE, stopPct: 100 });
+  });
+
+  test('retired pr_sizing budgets, peer_floor, queue_allowance and claim_lease_hours set to valid non-default values leave the defaults in force', () => {
+    const tuned = {
+      wave_scheduling: {
+        pr_sizing: {
+          consumer_gate_ready: true,
+          max_loc: 50, max_files: 2, max_issues: 9, max_criteria: 3, max_domains: 1, join_threshold: 5, mean_threshold: 5,
+          weights: { epic: 99 }, size_loc: { xs: 1 },
+        },
+      },
+      usage_budget: { coordination: { role: 'peer', manager_session: 's', peer_floor: 4 } },
+      ci_capacity: { enabled: true, lanes: ['ci'], queue_allowance: 7 },
+      catchup: { lane: 'acct-a', claim_lease_hours: 2 },
+    };
+    const sizing = readPrSizing(tuned);
+    expect(sizing.consumer_gate_ready).toBe(true);
+    for (const key of Object.keys(PR_SIZING_BUDGETS) as (keyof typeof PR_SIZING_BUDGETS)[]) expect(sizing[key]).toEqual(PR_SIZING_BUDGETS[key]);
+    expect(resolveUsageBudget(tuned).coordination).toEqual({ role: 'peer', manager_session: 's', peer_floor: DEFAULT_USAGE_BUDGET.coordination.peer_floor });
+    expect(resolveCiCapacityConfig(tuned)).toEqual({ enabled: true, lanes: ['ci'] });
+    expect(DEFAULT_QUEUE_ALLOWANCE).toBe(1);
+    expect(readLaneConfig(tuned)).toEqual({ lane: 'acct-a', leaseHours: DEFAULT_CLAIM_LEASE_HOURS });
+    expect(resolveCatchup(tuned)).not.toHaveProperty('claim_lease_hours');
   });
 
   test('a retired parent key written as a scalar (issue_484_disposition: "...") loads too', async () => {

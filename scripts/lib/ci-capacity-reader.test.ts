@@ -8,19 +8,18 @@ import { countQueuedJobs, countRunners, MAX_RUNS_INSPECTED, readCiCapacity, reso
 
 const runner = (status: string, busy: boolean, ...labels: string[]) => ({ id: 1, status, busy, labels: labels.map((name) => ({ id: 1, name, type: 'custom' })) });
 const job = (status: string, ...labels: string[]) => ({ status, labels });
-const config: CiCapacityConfig = { enabled: true, lanes: ['ci'], queue_allowance: 1 };
+const config: CiCapacityConfig = { enabled: true, lanes: ['ci'] };
 
 describe('resolveCiCapacityConfig', () => {
-  test('an absent block is off with no lanes and the default allowance', () => {
-    expect(resolveCiCapacityConfig({})).toEqual({ enabled: false, lanes: [], queue_allowance: 1 });
+  test('an absent block is off with no lanes', () => {
+    expect(resolveCiCapacityConfig({})).toEqual({ enabled: false, lanes: [] });
   });
   test('reads the keys and dedupes lanes', () => {
-    expect(resolveCiCapacityConfig({ ci_capacity: { enabled: true, lanes: ['ci', 'ci', 'light'], queue_allowance: 2 } })).toEqual({ enabled: true, lanes: ['ci', 'light'], queue_allowance: 2 });
+    expect(resolveCiCapacityConfig({ ci_capacity: { enabled: true, lanes: ['ci', 'ci', 'light'] } })).toEqual({ enabled: true, lanes: ['ci', 'light'] });
   });
   test('a wrong type throws with the key path', () => {
     expect(() => resolveCiCapacityConfig({ ci_capacity: { enabled: 'yes' } })).toThrow('ci_capacity.enabled');
     expect(() => resolveCiCapacityConfig({ ci_capacity: { lanes: 'ci' } })).toThrow('ci_capacity.lanes');
-    expect(() => resolveCiCapacityConfig({ ci_capacity: { queue_allowance: -1 } })).toThrow('ci_capacity.queue_allowance');
     expect(() => resolveCiCapacityConfig({ ci_capacity: [] })).toThrow('ci_capacity');
   });
 });
@@ -58,8 +57,8 @@ describe('readCiCapacity', () => {
       '/runs/7/jobs': { jobs: [job('queued', 'ci'), job('queued', 'ubuntu-latest')] },
       '/runs/8/jobs': { jobs: [job('queued', 'ci')] },
     });
-    expect(readCiCapacity('o/r', { ...config, queue_allowance: 2 }, get)).toEqual({
-      capacity: { idle_runners: 1, busy_runners: 1, queued_jobs: 2, queue_allowance: 2 },
+    expect(readCiCapacity('o/r', config, get)).toEqual({
+      capacity: { idle_runners: 1, busy_runners: 1, queued_jobs: 2, queue_allowance: 1 },
       warning: null,
     });
   });
@@ -186,11 +185,11 @@ if (!key) { console.error('unexpected ' + endpoint); process.exit(1); }
 console.log(JSON.stringify(answers[key]));`,
       );
       const configPath = path.join(dir, 'config.json');
-      fs.writeFileSync(configPath, JSON.stringify({ repo: 'o/r', forge: 'github', ci_capacity: { enabled: true, lanes: ['ci'], queue_allowance: 2 } }));
+      fs.writeFileSync(configPath, JSON.stringify({ repo: 'o/r', forge: 'github', ci_capacity: { enabled: true, lanes: ['ci'], queue_allowance: 5 } }));
       const r = spawnSync('bun', ['run', cli, '--config', configPath], { encoding: 'utf-8', env: { ...process.env, PATH: prependPath(bin) } });
       expect(r.status).toBe(0);
       expect(r.stderr).toBe('');
-      expect(parseCiCapacity(r.stdout.trim())).toEqual({ idle_runners: 1, busy_runners: 1, queued_jobs: 2, queue_allowance: 2 });
+      expect(parseCiCapacity(r.stdout.trim())).toEqual({ idle_runners: 1, busy_runners: 1, queued_jobs: 2, queue_allowance: 1 });
     });
   });
 

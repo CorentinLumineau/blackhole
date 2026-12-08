@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import { readRateLimits, type RateLimits } from '../rate-limit-cache.ts';
-import { resolvePaceGateThresholds } from '../pace-gate.ts';
+import { DEFAULT_PACE_GATE } from '../pace-gate.ts';
 import type { Host } from '../run-context.ts';
 import { forecastWeekly, resolveUsageBudget, resolveUsageWindows, weeklyPace, workersAllowed, USAGE_WINDOWS, type UsageBudgetConfig, type UsageVerdict, type WeeklyPace, type WeeklyReading } from '../usage-budget.ts';
 import { readUsageHistory } from '../usage-history.ts';
@@ -177,7 +177,7 @@ export function readBudgetPanel(config: Record<string, unknown>, host: Host, now
   }
   // Past max age the gate treats the cache as not probed; the page still shows its last reading, unrestricted by age.
   let stale: { limits: RateLimits; ageSeconds: number } | null = null;
-  if (!reading.limits && cachePath && ageSeconds !== null && ageSeconds > resolvePaceGateThresholds(config).maxAgeSeconds) {
+  if (!reading.limits && cachePath && ageSeconds !== null && ageSeconds > DEFAULT_PACE_GATE.maxAgeSeconds) {
     const last = readRateLimits(cachePath, now, Number.POSITIVE_INFINITY).limits;
     // Another account's last reading is not this campaign's, stale or not.
     const ours = last && !foreignCacheReason(last, historyPath, now) ? last : null;

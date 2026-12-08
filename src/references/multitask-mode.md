@@ -144,7 +144,7 @@ place that turns usage into a worker count.
 |---|---|
 | `solo` (default) | This session sizes its own rounds from its own gate verdict. The budget is per-session; nothing is exchanged |
 | `manager` | This session owns the shared pool: the `workers` its own gate returns. It grants worker slots to peers and runs its own workers out of the same pool |
-| `peer` | This session asks `coordination.manager_session` for slots before each round and uses only what it was granted, plus `coordination.peer_floor` |
+| `peer` | This session asks `coordination.manager_session` for slots before each round and uses only what it was granted, plus the peer floor |
 
 A `solo` session whose `detect` lists a live peer naming it as `manager_session` (`names_me`)
 acts as manager for that peer: it answers the peer's messages below as a `manager` would.
@@ -231,8 +231,8 @@ a fresh `slot-request` carrying `running=<R>`.
 
 ### Peer floor
 
-`peer_floor` is the number of workers a peer may always run without a grant (default `1`; `0`
-makes every worker wait on a grant). It is counted inside the manager's pool, never on top of
+`peer_floor` is the number of workers a peer may always run without a grant, fixed at `1`; there
+is no config key for it. It is counted inside the manager's pool, never on top of
 it, and it never overrides the peer's own gate verdict (table above).
 
 ### No-reply timeout

@@ -23,10 +23,6 @@ Committed template: `.blackhole/config.json`
   "wave_scheduling": {
     "pr_sizing": {
       "mode": "milestone", "consumer_gate_ready": false, "batch_verify": false, "batch_gate_allows": false,
-      "max_loc": 600, "max_files": 12, "max_issues": 5, "max_criteria": 12, "max_domains": 3,
-      "join_threshold": 40, "mean_threshold": 25,
-      "weights": { "milestone_plan": 60, "root_cause": 50, "epic": 40, "touch_paths": 30, "forge_milestone": 25, "depends_on": 20, "area_label": 10, "task_type": 5 },
-      "size_loc": { "xs": 30, "s": 80, "m": 200, "l": 400, "xl": 800 },
       "ac_tag_pattern": null, "gate_tiers": null
     }
   }
@@ -92,20 +88,11 @@ Committed template: `.blackhole/config.json`
 | `wave_scheduling.batched_checks_pr.allowed` | no | When `true`, the batched-checks PR exception is active for this campaign |
 | `wave_scheduling.batched_checks_pr.rule` | no | Normative rule text describing what the batched-checks exception permits |
 | `wave_scheduling.batched_checks_pr.rationale` | no | Human-readable rationale for granting the batched-checks exception |
-| `wave_scheduling.pr_sizing` | no | Nested object configuring how issues group into pull requests (`readPrSizing`, `scripts/lib/pr-sizing.ts`). **Resolution**: absent block ⇒ declared mode `issue` (one issue, one PR). A wrong type or an unknown key under `pr_sizing`, `weights` or `size_loc` is refused with the full key path (`bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/doctor.ts`, `D-PRSIZING-01`) |
+| `wave_scheduling.pr_sizing` | no | Nested object configuring how issues group into pull requests (`readPrSizing`, `scripts/lib/pr-sizing.ts`). **Resolution**: absent block ⇒ declared mode `issue` (one issue, one PR). The grouping budgets and affinity weights are fixed (`PR_SIZING_BUDGETS`, § Retired config keys); a retired budget key is ignored. A wrong type or any other unknown key under `pr_sizing` is refused with the full key path (`bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/doctor.ts`, `D-PRSIZING-01`) |
 | `wave_scheduling.pr_sizing.mode` | no | `issue` \| `milestone`. **Resolution**: block absent ⇒ declared `issue`; block present with `mode` omitted ⇒ declared `milestone`. The **effective** mode is `milestone` only when all hold: the declared mode is `milestone`, `consumer_gate_ready` is `true`, and `ac_tag_pattern` is a string that compiles as a `RegExp`; otherwise the effective mode is `issue` and `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/doctor.ts` names each unmet condition. Setting `issue` is the rollback |
 | `wave_scheduling.pr_sizing.consumer_gate_ready` | no | The consumer attests its CI runs an affected-test lane for a multi-issue PR (default `false`); a plugin cannot inspect the consumer's CI, so this is declared, not detected. Full contract: `documentation/runbooks/pr-sizing-consumer-gate.md` (monorepo [CorentinLumineau/monorepo#6110](https://github.com/CorentinLumineau/monorepo/issues/6110)) |
 | `wave_scheduling.pr_sizing.batch_verify` | no | Owner opt-in to batched verification at the merge gate (default `false`): with `batch_gate_allows` also `true` and two or more PRs merge-ready together, the consumer verification runs once on a throwaway integration of the batch (`merge-gate.md` § 9). Independent of `mode` |
 | `wave_scheduling.pr_sizing.batch_gate_allows` | no | The consumer attests its gate tolerates a combined run of several PRs (default `false`); declared, not detected, like `consumer_gate_ready`. Batching needs both keys `true`; either absent or `false` leaves per-PR verification unchanged |
-| `wave_scheduling.pr_sizing.max_loc` | no | Positive integer; most changed lines one grouped PR may plan for (default `600`); `wave-plan.ts check` R6 refuses a multi-member unit whose size labels sum past it at the implement step, never a single-issue unit, whose labels are an estimate |
-| `wave_scheduling.pr_sizing.max_files` | no | Positive integer; most files one grouped PR may touch (default `12`); read by R6 and `plan-quality-gate.ts --budget` against the plan's Touch-Paths |
-| `wave_scheduling.pr_sizing.max_issues` | no | Positive integer; most issues one grouped PR may close (default `5`); read by R6 |
-| `wave_scheduling.pr_sizing.max_criteria` | no | Positive integer; most acceptance criteria one grouped PR may carry (default `12`); read by R6 as the summed `ac_count` of a multi-member unit and, with `--budget`, as the plan's task count |
-| `wave_scheduling.pr_sizing.max_domains` | no | Positive integer; most distinct code domains one grouped PR may span (default `3`); read by R6 and `--budget` as the distinct first path segments of the plan's Touch-Paths, `documentation` excluded |
-| `wave_scheduling.pr_sizing.join_threshold` | no | Positive integer; pairwise affinity score at or above which two issues may share a PR (default `40`) |
-| `wave_scheduling.pr_sizing.mean_threshold` | no | Positive integer; mean pairwise affinity a whole group must reach (default `25`) |
-| `wave_scheduling.pr_sizing.weights` | no | Affinity weight per signal, each a non-negative integer; a key left out keeps its default (sub-keys: milestone_plan, root_cause, epic, touch_paths, forge_milestone, depends_on, area_label, task_type) |
-| `wave_scheduling.pr_sizing.size_loc` | no | Changed-line estimate per size label, each a positive integer; a key left out keeps its default (sub-keys: xs, s, m, l, xl); R6 sums them per unit |
 | `wave_scheduling.pr_sizing.ac_tag_pattern` | no | The consumer's acceptance-criterion test tag convention as a `RegExp` source string, or `null` (default). It must compile; unset keeps the effective mode at `issue` |
 | `wave_scheduling.pr_sizing.gate_tiers` | no | Array of test-tier names the consumer's gate runs for a grouped PR, or `null` (default) |
 | `resource_policy` | no | Nested object recording campaign-specific resource/fan-out overrides and mitigations. **Resolution**: absent block ⇒ default resource posture |
@@ -116,23 +103,10 @@ Committed template: `.blackhole/config.json`
 | `resource_policy.testlock_carveout.scope` | no | Human-readable scope of the carveout (which repos/commands it covers) |
 | `resource_policy.testlock_carveout.rationale` | no | Human-readable rationale for granting the test-lock carveout |
 | `resource_policy.testlock_carveout.conditions` | no | Array of conditions workers must honor while the carveout is active (e.g. memory self-gate, serial heavy commands) |
-| `resource_policy.gate` | no | Thresholds for `scripts/resource-gate.ts`, the host check run before each test/build-bearing batch. **Resolution**: absent block or key ⇒ the defaults below |
-| `resource_policy.gate.defer_below_mem_mb` | no | MemAvailable (MB) below which the batch is deferred to a later turn (default `2500`) |
-| `resource_policy.gate.full_above_mem_mb` | no | MemAvailable (MB) at or above which the full batch may spawn; between the two the batch is cut to one (default `3500`) |
-| `resource_policy.gate.defer_above_load_ratio` | no | 1-minute load ÷ core count above which the batch is deferred (default `2.0`) |
-| `resource_policy.gate.full_below_load_ratio` | no | Load ratio at or below which the full batch may spawn; above it the batch is cut to one (default `1.0`) |
-| `resource_policy.gate.defer_above_dstate` | no | Count of uninterruptible-sleep (D-state) processes above which the batch is deferred, whatever the load (default `10`) |
-| `resource_policy.pace` | no | Thresholds for `scripts/pace-gate.ts`, the usage-pace check run beside `resource_policy.gate` before each spawn round. **Resolution**: absent block or key ⇒ the defaults below; absent or stale cache ⇒ `unavailable` (gate not applied, reason logged) |
+| `resource_policy.pace` | no | Settings for `scripts/pace-gate.ts`, the usage-pace check run beside `scripts/resource-gate.ts` before each spawn round. Its tuning thresholds are fixed (§ Retired config keys); only `cache_path`, `baseline_path` and `stop_pct` are read. **Resolution**: absent block or key ⇒ the defaults below; absent or stale cache ⇒ `unavailable` (gate not applied, reason logged) |
 | `resource_policy.pace.cache_path` | no | File holding Claude Code's statusline stdin payload, whose `rate_limits` the gate reads (default `$CLAUDE_CONFIG_DIR/cache/rate-limits.json`, else `~/.claude/cache/rate-limits.json`). A statusline command fills it and still prints its own status text, e.g. `input=$(cat); mkdir -p ~/.claude/cache; printf '%s' "$input" > ~/.claude/cache/rate-limits.json.tmp && mv ~/.claude/cache/rate-limits.json.tmp ~/.claude/cache/rate-limits.json; echo "<your status line>"`; `rate_limits` is present only for Pro/Max subscribers, after the session's first response |
 | `resource_policy.pace.baseline_path` | no | File where the gate records `seven_day` usage at the start of the current day and five-hour session (default `pace-baseline.json` beside `cache_path` on Claude or an unknown host, beside `config.json` on every other host). `pace-gate.ts --catchup` (passed by catchup) skips this check, whatever `usage_budget.weekly.target_at_reset` says, and then reads and writes no baseline. A day or session that has spent its share of the weekly allowance left when it began (remaining ÷ remaining days, remaining ÷ remaining sessions) forces `STOP-NEW` even when the weekly total looks fine. A missing or corrupt file is replaced and that run's reasons say `compartments unavailable` |
-| `resource_policy.pace.max_age_seconds` | no | Cache older than this many seconds is treated as `unavailable` (default `600`) |
-| `resource_policy.pace.stop_pct` | no | `used_percentage` at or above which either window forces `STOP-NEW` (default `95`) |
-| `resource_policy.pace.throttle_pct` | no | Five-hour `used_percentage` at or above which the round is capped at one worker (default `80`) |
-| `resource_policy.pace.throttle_ratio` | no | Seven-day pace (used share ÷ elapsed share) above which the round is capped at one worker (default `1.2`) |
-| `resource_policy.pace.scale_up_ratio` | no | Seven-day pace below which one more worker is allowed, up to `parallel_max` (default `0.7`) |
-| `resource_policy.gh_budget` | no | Thresholds for `scripts/gh-budget.ts`, the GitHub REST rate-limit verdict (`ok`, `back-off`, `stop`) read from the free `gh api rate_limit` call. **Resolution**: absent block or key ⇒ the defaults below; a wrong type or range throws with the key path; a `gh` error or unreadable output ⇒ `unavailable`, never `ok`; a consumer `scripts/gh-budget.sh` takes precedence over the `gh` call, is called with `--json` (a bare call when that prints no JSON verdict line), and its stdout verdict is honoured whatever its exit code (0, 3 or 1); only a run with no verdict line is `unavailable`; a consumer call still running after 30 seconds is killed and counts as a failed attempt, so its `unavailable` reason names the timeout |
-| `resource_policy.gh_budget.back_off_pct` | no | Remaining share of the REST core limit below which the verdict is `back-off` (default `30`; number in (0, 100]) |
-| `resource_policy.gh_budget.stop_pct` | no | Remaining share below which the verdict is `stop` (default `10`; must be less than `back_off_pct`) |
+| `resource_policy.pace.stop_pct` | no | `used_percentage` at or above which either window forces `STOP-NEW` (default `95`; a campaign may raise it, e.g. to `100`, so new work never stops before the weekly reset). A wrong type throws with the key path |
 | `usage_budget.enabled` | no | Master switch for `scripts/usage-budget.ts`, the usage-aware pacing gate (default `false`; `false` ⇒ verdict `unavailable`, `workers` = `parallel_max`, campaigns unchanged). **Resolution**: absent block or key ⇒ the defaults in this block; a wrong type throws with the key path |
 | `usage_budget.windows` | no | Which rate-limit windows the gate reads (default `null` = auto-detect: the windows present in the usage reading, so a plan whose reading carries no `five_hour` window gates on the weekly window alone with no config; a non-empty list of `five_hour`, `seven_day` keeps only those). Read through `scripts/lib/usage-source.ts` and by `usage-budget.ts --usage`. **Resolution**: absent or `null` ⇒ auto-detect; any other value that is not a non-empty list of those names throws with the key path |
 | `usage_budget.five_hour.no_spawn_at` | no | 5-hour `used_percentage` at or above which no new worker spawns, in-flight workers finish (default `85`; must be `>` 0 and `<` `stop_workers_at`) |
@@ -146,13 +120,11 @@ Committed template: `.blackhole/config.json`
 | `usage_budget.rates.worker_weekly_pct_per_hour` | no | Weekly percentage points per hour one worker burns, used by `target_at_reset` pacing; a valid measured rate wins over it (default `0.15`; `> 0`). The default is a starting point, to be replaced by probe calibration (#1201) |
 | `usage_budget.coordination.role` | no | `solo`, `manager` or `peer`: how this session shares one budget with others (default `solo`) |
 | `usage_budget.coordination.manager_session` | no | Session that grants worker slots; required non-empty when `role` is `peer` (default `null`) |
-| `usage_budget.coordination.peer_floor` | no | Worker slots a peer may always use without a grant (default `1`; integer `>= 0`) |
 | `release` | no | Optional nested object declaring this repo's release model (ADR-072). Sub-key: `version_bump`. **Resolution**: absent block or key ⇒ `at-cut`; a wrong type or unknown value throws with the key path (`readVersionBump`, `scripts/lib/version-bump-model.ts`; `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/doctor.ts` reports it as `D-RELEASE-01`) |
 | `release.version_bump` | no | `per-pr` \| `at-cut` (default `at-cut`): who bumps the repo's `version`. `per-pr`: every PR carries its own bump, the hot-file conflict rule keeps `max(target, child)` bumped above the target's (`merge-conflict-protocol.md` § Hot files), and `merge-risk` treats a version change as routine. `at-cut`: only the release cut bumps, so the plugin never authors a version bump, the conflict rule keeps the target's `version`, and `merge-risk` holds a PR that changes a `version` as `release-tag` (`merge-risk.md`) |
-| `ci_capacity` | no | Optional lowering of the worker count from the consumer's own CI runner capacity, read by `scripts/ci-capacity-read.ts` and judged by `usage-budget.ts --ci-capacity`; off by default. **Resolution**: absent block or key ⇒ the defaults below; a wrong type throws with the key path (sub-keys: enabled, lanes, queue_allowance) |
+| `ci_capacity` | no | Optional lowering of the worker count from the consumer's own CI runner capacity, read by `scripts/ci-capacity-read.ts` and judged by `usage-budget.ts --ci-capacity`; off by default. **Resolution**: absent block or key ⇒ the defaults below; a wrong type throws with the key path (sub-keys: enabled, lanes) |
 | `ci_capacity.enabled` | no | Master switch for the forge reader (default `false`; `false` ⇒ it prints nothing and the worker count is the token budget's) |
 | `ci_capacity.lanes` | no | Runner labels the consumer's PR gate needs (default `[]`; an empty list reads nothing). A runner or queued job counts when it carries any of them; no label is assumed by the plugin |
-| `ci_capacity.queue_allowance` | no | Backlog beyond idle runners tolerated before workers are lowered, and the workers allowed once every runner in the lanes is busy (default `1`; integer `>= 0`) |
 | `claim_labels` | no | Contract claim labels the campaign adds to an issue at implementer dispatch (`scripts/claim-labels.ts`) and releases on `stop` and on a drained queue, for issues with no open PR in flight (for example `["in-progress:claude"]`; default `[]` = off, in which case dispatch claims `issue_labels.campaign` instead; `scripts/release-claims.ts` reads this key only, so the campaign label is never released). **Resolution**: absent key ⇒ the default; a wrong type throws with the key path |
 | `catchup` | no | Pacing preset of `/blackhole catchup` mode (ADR-054): the keys below. Never read by `run`. **Resolution**: absent block or key ⇒ the default; a wrong type throws with the key path |
 | `catchup.weekly_target_pct` | no | Share of the weekly allowance the catchup weekly line reaches at the reset; the line grows linearly over all 168 h of the week and the rest is the owner's reserve (default `90`; number in (0, 100]); independent of `usage_budget.weekly.target_at_reset`. **Resolution**: absent block or key ⇒ the default; a wrong type or range throws with the key path |
@@ -160,7 +132,6 @@ Committed template: `.blackhole/config.json`
 | `catchup.five_hour.no_spawn_at` | no | 5-hour `used_percentage` at or above which a catchup spawns no new worker (default `75`; must be `<` `stop_workers_at`). **Resolution**: absent block or key ⇒ the default; a wrong type throws with the key path |
 | `catchup.five_hour.stop_workers_at` | no | 5-hour `used_percentage` at or above which a catchup stops its workers (default `80`; number in (0, 100]). **Resolution**: absent block or key ⇒ the default; a wrong type throws with the key path |
 | `catchup.lane` | no | Name of this account's lane, matching `[a-z0-9][a-z0-9._-]*` (default `null` = unset; read by `scripts/claim.ts`, `forge-sync` and the status surfaces). **Resolution**: absent block or key ⇒ the default; a wrong type throws with the key path |
-| `catchup.claim_lease_hours` | no | Hours a lane claim stays valid (default `24`; number > 0; read by `scripts/claim.ts` and `forge-sync`). **Resolution**: absent block or key ⇒ the default; a wrong type throws with the key path |
 
 **`docs_governance` contract note**: **Resolution**: absent block, absent field, or explicit
 `false` ⇒ inert. When the block is absent, or
@@ -286,8 +257,8 @@ the verdict `PACE-WAIT` (drain, wake at `wake_at`, resume) is part of the gate's
 
 `usage-budget.ts` also takes an optional CI-capacity reading, `--ci-capacity
 '{"idle_runners":n,"queued_jobs":n[,"busy_runners":n][,"queue_allowance":n]}'` or `--ci-capacity-file <path>`.
-`busy_runners` and `queue_allowance` are optional fields of the reading; `queue_allowance` (default 1, or the
-config's) is the backlog tolerated beyond idle runners. Each queued job beyond idle runners plus the allowance
+`busy_runners` and `queue_allowance` are optional fields of the reading; `queue_allowance` (default 1, the value
+`ci-capacity-read.ts` always writes) is the backlog tolerated beyond idle runners. Each queued job beyond idle runners plus the allowance
 lowers `workers` by one; with `idle_runners` 0 and `busy_runners` above 0 (every runner busy) `workers` is also
 capped at `idle_runners + queue_allowance` before anything queues. Both terms keep at least one worker and never
 go above the token-budget count. It fails open: no reading, a flag without a value, both flags together, an
@@ -317,7 +288,7 @@ replacement.
 ## Retired config keys
 
 Each key below was an optional toggle whose default was the only value anyone used. It now has one
-fixed value for every consumer, defined once in `scripts/lib/config-defaults.ts`. A `config.json`
+fixed value for every consumer, defined once in `scripts/lib/config-defaults.ts`, or, for a gate threshold, in the `DEFAULT_*` constant of the module that applies it. A `config.json`
 that still carries one loads and runs: the key is never read and never rejected, whatever its
 value or type, and the launch summary lists it by name under Other config
 (`src/references/retired-config-keys.json`).
@@ -334,6 +305,13 @@ value or type, and the launch summary lists it by name under Other config
 | `autonomy.brainstorm_routing` | A route that needs brainstorming never dispatches autonomously (terminal-closure pin, ADR-010 D3) |
 | `docs_governance.companion_files`, `docs_governance.docs_impact_routing`, `docs_governance.write_governance` | All on whenever `docs_governance.enabled` is `true` |
 | `docs_governance.severity_overrides` | None: docs-governance V-code severities are the `blackhole-vcodes.md` table defaults |
+| `resource_policy.gate` (and each sub-key `defer_below_mem_mb`, `full_above_mem_mb`, `defer_above_load_ratio`, `full_below_load_ratio`, `defer_above_dstate`) | `scripts/resource-gate.ts` defers a batch below `2500` MB MemAvailable, above load ÷ cores `2.0` or above `10` D-state processes, and cuts it to one below `3500` MB or above load ratio `1.0` (`DEFAULT_RESOURCE_GATE`, `scripts/lib/resource-gate.ts`) |
+| `resource_policy.pace.max_age_seconds`, `throttle_pct`, `throttle_ratio`, `scale_up_ratio` | The pace gate treats a reading older than `600` s as `unavailable`, caps the round at one worker at five-hour `80`% or seven-day pace above `1.2`, and allows one more worker below pace `0.7` (`DEFAULT_PACE_GATE`); `stop_pct` stays config |
+| `resource_policy.gh_budget` (and each sub-key `back_off_pct`, `stop_pct`) | `scripts/gh-budget.ts` answers `back-off` below `30`% of the REST core limit remaining and `stop` below `10`% (`DEFAULT_GH_BUDGET`, `scripts/lib/gh-budget.ts`); a `gh` error or unreadable output is `unavailable`, never `ok`, and a consumer `scripts/gh-budget.sh` still takes precedence over the `gh` call |
+| `wave_scheduling.pr_sizing.max_loc`, `max_files`, `max_issues`, `max_criteria`, `max_domains`, `join_threshold`, `mean_threshold`, `weights`, `size_loc` | One grouped PR may plan `600` changed lines, `12` files, `5` issues, `12` acceptance criteria and `3` domains; two issues share a PR at pairwise affinity `40`, a group at mean `25`, under the fixed affinity weights and size-label line estimates (`PR_SIZING_BUDGETS`, `scripts/lib/pr-sizing.ts`); the other `pr_sizing` keys stay config |
+| `usage_budget.coordination.peer_floor` | A peer may always run `1` worker without a grant (`DEFAULT_USAGE_BUDGET`, `scripts/lib/usage-budget.ts`) |
+| `ci_capacity.queue_allowance` | The CI-capacity reading tolerates a backlog of `1` job beyond idle runners (`DEFAULT_QUEUE_ALLOWANCE`, `scripts/lib/ci-capacity.ts`); the reading's own `queue_allowance` field stays |
+| `catchup.claim_lease_hours` | A lane claim stays valid for `24` hours (`DEFAULT_CLAIM_LEASE_HOURS`, `scripts/lib/lane.ts`); `scripts/claim.ts --lease-hours` still overrides it per call |
 
 Two switches stay config because no single value fits every consumer: `docs_governance.enabled`
 (an absent block is off, so writing into a consumer's `documentation/` tree is opt-in) and

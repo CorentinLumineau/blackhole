@@ -36,6 +36,13 @@ describe('runClaim', () => {
     writeConfig({ catchup: { lane: 'acct-a', claim_lease_hours: 6 } });
     const f = fakeAdapter();
     expect(await runClaim(args('--claim', '12', '--now', '5'), { adapter: f.adapter })).toEqual({ verdict: 'CLAIMED', issue: 12, lane: 'acct-a', user: 'me' });
+    expect(f.calls).toEqual([['claim', 12, 'acct-a', 'me', { leaseHours: 24, now: 5 }]]);
+  });
+
+  test('--lease-hours overrides the fixed lease for one call', async () => {
+    writeConfig({ catchup: { lane: 'acct-a' } });
+    const f = fakeAdapter();
+    await runClaim(args('--claim', '12', '--now', '5', '--lease-hours', '6'), { adapter: f.adapter });
     expect(f.calls).toEqual([['claim', 12, 'acct-a', 'me', { leaseHours: 6, now: 5 }]]);
   });
 

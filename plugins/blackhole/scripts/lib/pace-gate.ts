@@ -35,14 +35,6 @@ export const DEFAULT_PACE_GATE: PaceGateThresholds = {
   scaleUpRatio: 0.7,
 };
 
-const CONFIG_KEYS: Record<keyof PaceGateThresholds, string> = {
-  maxAgeSeconds: 'max_age_seconds',
-  stopPct: 'stop_pct',
-  throttlePct: 'throttle_pct',
-  throttleRatio: 'throttle_ratio',
-  scaleUpRatio: 'scale_up_ratio',
-};
-
 const WINDOW_SECONDS = { five_hour: 5 * 3600, seven_day: 7 * 24 * 3600 } as const;
 type WindowName = keyof typeof WINDOW_SECONDS;
 
@@ -155,16 +147,13 @@ export const resolveBaselinePath = (host: Host, config: Record<string, unknown>,
   return path.join(dir, 'pace-baseline.json');
 };
 
+/** The pace thresholds: fixed, except `resource_policy.pace.stop_pct`, which a campaign may raise
+ * (e.g. to 100 so the gate never stops new work before the weekly reset). */
 export const resolvePaceGateThresholds = (config: Record<string, unknown>): PaceGateThresholds => {
-  const policy = (config.resource_policy ?? {}) as Record<string, unknown>;
-  const pace = (policy.pace ?? {}) as Record<string, unknown>;
-  const thresholds = { ...DEFAULT_PACE_GATE };
-  for (const [field, key] of Object.entries(CONFIG_KEYS) as [keyof PaceGateThresholds, string][]) {
-    if (pace[key] === undefined) continue;
-    if (typeof pace[key] !== 'number') throw new Error(`resource_policy.pace.${key} must be a number`);
-    thresholds[field] = pace[key] as number;
-  }
-  return thresholds;
+  const pace = (((config.resource_policy ?? {}) as Record<string, unknown>).pace ?? {}) as Record<string, unknown>;
+  if (pace.stop_pct === undefined) return { ...DEFAULT_PACE_GATE };
+  if (typeof pace.stop_pct !== 'number') throw new Error('resource_policy.pace.stop_pct must be a number');
+  return { ...DEFAULT_PACE_GATE, stopPct: pace.stop_pct };
 };
 
 export const evaluatePaceGate = (

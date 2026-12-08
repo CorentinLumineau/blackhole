@@ -52,8 +52,8 @@ writes `queue.json` through the state write guard (`blackhole-state.md` § Write
   With a lane set (`catchup.lane`, or `--lane <name>`) ownership is the own lane label, and the
   `claude/`/`blackhole/` branch prefix decides only for an issue with no lane label at all; with no
   lane the legacy `claude` and `blackhole` lanes are the own ones. An `in-progress:*` claim of
-  another lane whose issue and open closing PR show no activity for `catchup.claim_lease_hours` is
-  stale: the entry stays `ready` and the next claim takes it over (`agent:*` never leases);
+  another lane whose issue and open closing PR show no activity for the fixed 24-hour lease
+  (`DEFAULT_CLAIM_LEASE_HOURS`) is stale: the entry stays `ready` and the next claim takes it over (`agent:*` never leases);
 - holds every issue a live peer campaign in this clone claims (ADR-057: the peer's `in-flight`
   entries and its entries carrying a `pr`, read with `scripts/peer-campaigns.ts detect`,
   coordinated peers included) the same way, with `another session: <session id>`. A lane label
@@ -508,7 +508,7 @@ after `forge-sync.ts` and before the Pareto re-score (`pareto-score.ts`). Comman
 `.blackhole`). Four steps:
 
 1. **Release stale own-lane claims**: release an open issue's own-lane `in-progress:*` label (`ownLanes`,
-   `isClaimStale` over `catchup.claim_lease_hours`) via `ForgeAdapter.release` + `<!-- blackhole:backlog-release -->`
+   `isClaimStale` over `DEFAULT_CLAIM_LEASE_HOURS`) via `ForgeAdapter.release` + `<!-- blackhole:backlog-release -->`
    when no open linking PR (`prLinksIssue`) exists and it is neither `in-flight` nor peer-claimed (`NOT-HELD`
    posts no comment; unreadable peers abort releases fail-closed with `held: peers unreadable`). Known
    limit: branch activity without an open PR is invisible.

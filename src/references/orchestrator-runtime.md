@@ -50,8 +50,8 @@ call without a receipt, whoever built it. `check-batch` is the drain-first sub-c
    whose `--usage` is the harness usage probe's output (#1201; without it the same cache is read).
    First run `bun run scripts/gh-budget.ts`, a free GitHub REST rate-limit read, ahead of any bulk forge scan (`ci-capacity-read.ts`, run or job scans).
    `back-off` targets one worker, `stop` spawns nothing and runs no bulk forge scan until the verdict's `reset` (epoch seconds), and `unavailable` or a non-zero exit changes nothing and
-   logs the reason. Thresholds and the optional consumer `scripts/gh-budget.sh` override (called with `--json`, stdout verdict first): `config-template.md`
-   `resource_policy.gh_budget`.
+   logs the reason. Fixed thresholds and the optional consumer `scripts/gh-budget.sh` override (called with `--json`, stdout verdict first): `config-template.md`
+   § Retired config keys.
    When `ci_capacity.enabled` is `true`, then run `bun run scripts/ci-capacity-read.ts` (it bounds its own forge calls to 60 s) and pass its
    stdout, when it printed any, as `usage-budget.ts --ci-capacity '<reading JSON>'`. It reads the consumer's
    runners and queued jobs in the configured `ci_capacity.lanes`; no output, a non-zero exit or a warning
@@ -91,8 +91,8 @@ call without a receipt, whoever built it. `check-batch` is the drain-first sub-c
    light/heavy table: implementers, fix rounds, CI fixes and rebases), run `bun run scripts/resource-gate.ts --requested <target>` and spawn
    at most its `batch_size`; it can only cut the target, never raise it: `go` keeps it, `degrade`
    cuts it to one, `defer` spawns none this turn (log the reasons and retry next turn),
-   `unavailable` keeps it and logs the reason. A non-zero exit (bad flags or a malformed config)
-   is handled as `unavailable`, with its stderr line logged. Thresholds: `resource_policy.gate`.
+   `unavailable` keeps it and logs the reason. A non-zero exit (bad flags)
+   is handled as `unavailable`, with its stderr line logged. Fixed thresholds: `config-template.md` § Retired config keys.
 3. Record the round: `bun run scripts/pace-log.ts --receipt .blackhole/wave-receipt.json --pace '<pace-gate JSON>'
    [--resource '<resource-gate JSON>'] [--usage '<usage-budget JSON>'] [--gh-budget '<gh-budget JSON>']` (`--planned <n>` for a round
    with no receipt) appends the pace verdict, resource verdict, usage verdict (with its 5-hour %,

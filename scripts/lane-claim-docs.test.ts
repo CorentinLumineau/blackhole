@@ -22,7 +22,7 @@ describe('lane claim wiring in src/references', () => {
   test('forge-sync.md states lane-label ownership and the lease', () => {
     const doc = ref('forge-sync.md');
     expect(doc).toContain('own lane label');
-    expect(doc).toContain('catchup.claim_lease_hours');
+    expect(doc).toContain('DEFAULT_CLAIM_LEASE_HOURS');
   });
 
   test('config-template.md no longer defers the lane keys to M4', () => {

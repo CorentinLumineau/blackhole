@@ -287,6 +287,11 @@ describe('plan-quality-gate CLI — --budget (plan_over_budget advisory)', () =>
   });
 
   test('an invalid pr_sizing block exits 2', async () => {
-    expect((await gate(3, ['--budget'], { wave_scheduling: { pr_sizing: { max_files: 'many' } } })).code).toBe(2);
+    expect((await gate(3, ['--budget'], { wave_scheduling: { pr_sizing: { mode: 'both' } } })).code).toBe(2);
+  });
+
+  test('a retired max_files in config is ignored and the fixed budget still flags 13 files', async () => {
+    const { json } = await gate(13, ['--budget'], { wave_scheduling: { pr_sizing: { max_files: 20 } } });
+    expect(json.plan_budget.over).toEqual(['max_files']);
   });
 });

@@ -340,9 +340,9 @@ describe('checkPrSizing (D-PRSIZING-01)', () => {
   });
 
   test('an invalid block fails with the key path and never blocks', () => {
-    const check = checkPrSizing({ wave_scheduling: { pr_sizing: { max_loc: 'x' } } });
+    const check = checkPrSizing({ wave_scheduling: { pr_sizing: { consumer_gate_ready: 'x' } } });
     expect(check.ok).toBe(false);
-    expect(check.detail).toContain('wave_scheduling.pr_sizing.max_loc');
+    expect(check.detail).toContain('wave_scheduling.pr_sizing.consumer_gate_ready');
     expect(exitCodeFromChecks([check])).toBe(0);
   });
 

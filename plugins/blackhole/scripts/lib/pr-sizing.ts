@@ -38,11 +38,8 @@ export type PrSizing = {
   gate_tiers: string[] | null;
 };
 
-export const PR_SIZING_DEFAULTS: PrSizing = {
-  mode: 'milestone',
-  consumer_gate_ready: false,
-  batch_verify: false,
-  batch_gate_allows: false,
+/** Grouping budgets and affinity tuning; fixed, never read from config (`config-template.md` § Retired config keys). */
+export const PR_SIZING_BUDGETS = {
   max_loc: 600,
   max_files: 12,
   max_issues: 5,
@@ -52,9 +49,19 @@ export const PR_SIZING_DEFAULTS: PrSizing = {
   mean_threshold: 25,
   weights: { milestone_plan: 60, root_cause: 50, epic: 40, touch_paths: 30, forge_milestone: 25, depends_on: 20, area_label: 10, task_type: 5 },
   size_loc: { xs: 30, s: 80, m: 200, l: 400, xl: 800 },
+} as const satisfies Pick<PrSizing, 'max_loc' | 'max_files' | 'max_issues' | 'max_criteria' | 'max_domains' | 'join_threshold' | 'mean_threshold' | 'weights' | 'size_loc'>;
+
+/** The keys `readPrSizing` reads from `wave_scheduling.pr_sizing`, with their defaults. */
+export const PR_SIZING_CONFIG_DEFAULTS = {
+  mode: 'milestone',
+  consumer_gate_ready: false,
+  batch_verify: false,
+  batch_gate_allows: false,
   ac_tag_pattern: null,
   gate_tiers: null,
-};
+} as const satisfies Omit<PrSizing, keyof typeof PR_SIZING_BUDGETS>;
+
+export const PR_SIZING_DEFAULTS: PrSizing = { ...PR_SIZING_CONFIG_DEFAULTS, ...PR_SIZING_BUDGETS, weights: { ...PR_SIZING_BUDGETS.weights }, size_loc: { ...PR_SIZING_BUDGETS.size_loc } };
 
 const fresh = (): PrSizing => ({ ...PR_SIZING_DEFAULTS, weights: { ...PR_SIZING_DEFAULTS.weights }, size_loc: { ...PR_SIZING_DEFAULTS.size_loc } });
 
@@ -71,36 +78,20 @@ const rejectUnknown = (path: string, block: Record<string, unknown>, known: stri
   if (extra !== undefined) throw new Error(`${path}.${extra}: unknown key`);
 };
 
-const integer = (path: string, value: unknown, min: 0 | 1): number => {
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < min) {
-    throw new Error(`${path}: expected a ${min === 1 ? 'positive' : 'non-negative'} integer, got ${describe(value)}`);
-  }
-  return value;
-};
-
-const group = <T extends Record<string, number>>(path: string, raw: unknown, defaults: T, min: 0 | 1): T => {
-  if (raw === undefined) return { ...defaults };
-  if (!isObject(raw)) throw new Error(`${path}: expected an object, got ${describe(raw)}`);
-  rejectUnknown(path, raw, Object.keys(defaults));
-  const out: Record<string, number> = { ...defaults };
-  for (const [key, value] of Object.entries(raw)) out[key] = integer(`${path}.${key}`, value, min);
-  return out as T;
-};
-
 const BOOLEANS = ['consumer_gate_ready', 'batch_verify', 'batch_gate_allows'] as const;
-const SCALARS = ['max_loc', 'max_files', 'max_issues', 'max_criteria', 'max_domains', 'join_threshold', 'mean_threshold'] as const;
 
 /**
  * The block under `wave_scheduling.pr_sizing`, with defaults filled in. An absent block declares
- * `issue`; a present block that omits `mode` declares `milestone`. A wrong type or an unknown key
- * throws an `Error` that starts with the full key path.
+ * `issue`; a present block that omits `mode` declares `milestone`. A `PR_SIZING_BUDGETS` key is
+ * ignored, so a legacy config still loads and the fixed budget wins. A wrong type or any other
+ * unknown key throws an `Error` that starts with the full key path.
  */
 export function readPrSizing(config: Record<string, unknown>): PrSizing {
   const wave = config.wave_scheduling;
   const raw = isObject(wave) ? wave.pr_sizing : undefined;
   if (raw === undefined) return { ...fresh(), mode: 'issue' };
   if (!isObject(raw)) throw new Error(`${ROOT}: expected an object, got ${describe(raw)}`);
-  rejectUnknown(ROOT, raw, Object.keys(PR_SIZING_DEFAULTS));
+  rejectUnknown(ROOT, raw, [...Object.keys(PR_SIZING_CONFIG_DEFAULTS), ...Object.keys(PR_SIZING_BUDGETS)]);
 
   const sizing = fresh();
   if (raw.mode !== undefined) {
@@ -112,9 +103,6 @@ export function readPrSizing(config: Record<string, unknown>): PrSizing {
     if (typeof raw[key] !== 'boolean') throw new Error(`${ROOT}.${key}: expected a boolean, got ${describe(raw[key])}`);
     sizing[key] = raw[key];
   }
-  for (const key of SCALARS) if (raw[key] !== undefined) sizing[key] = integer(`${ROOT}.${key}`, raw[key], 1);
-  sizing.weights = group(`${ROOT}.weights`, raw.weights, PR_SIZING_DEFAULTS.weights, 0);
-  sizing.size_loc = group(`${ROOT}.size_loc`, raw.size_loc, PR_SIZING_DEFAULTS.size_loc, 1);
 
   if (raw.ac_tag_pattern !== undefined && raw.ac_tag_pattern !== null) {
     if (typeof raw.ac_tag_pattern !== 'string') throw new Error(`${ROOT}.ac_tag_pattern: expected a string or null, got ${describe(raw.ac_tag_pattern)}`);
