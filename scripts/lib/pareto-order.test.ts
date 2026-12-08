@@ -273,6 +273,7 @@ const wave = (issues: Record<string, QueueIssue>, over: Partial<WaveInput> = {})
   planWave({ campaigns: [{ repo: 'r', issues }], parallelMax: 4, ...over });
 const nums = (xs: Array<{ issue: number }>) => xs.map((x) => x.issue);
 const reasonOf = (plan: ReturnType<typeof wave>, issue: number) => plan.held.find((h) => h.issue === issue)?.reason;
+const detailOf = (plan: ReturnType<typeof wave>, issue: number) => plan.held.find((h) => h.issue === issue)?.detail;
 const promote = () => openPr({ notes: 'artifact-unpromoted', ...facts('LGTM') });
 const fresh = (n: number, extra: QueueIssue = {}) => ready({ pareto: p(n, 1), ...extra });
 
@@ -331,6 +332,21 @@ describe('planWave gates', () => {
     expect(reasonOf(plan, 9)).toBe('running');
   });
 
+  test.each([
+    ['merged, stamped', 'merged', true],
+    ['closed, stamped', 'closed', true],
+    ['merged, unstamped', 'merged', false],
+    ['closed, unstamped', 'closed', false],
+  ] as const)('a %s entry holds no new unit and takes no slot', (_kind, status, stamped) => {
+    const stamp = { receipt_id: 'r', role: 'implementer', step: 'implement', at: 't' };
+    const done = { status, phase: 'done', touch_paths: ['scripts/**'], migration_slot: true, ...(stamped ? { dispatch: stamp } : {}) } as QueueIssue;
+    const next = fresh(9, { touch_paths: ['scripts/lib/x.ts'], migration_slot: true });
+    const plan = wave({ '9': done, '1': next }, { parallelMax: 1 });
+    expect(nums(plan.units)).toEqual([1]);
+    expect(plan.slots).toBe(1);
+    expect(plan.held.some((h) => ['overlap', 'migration-slot', 'hot-file'].includes(h.reason))).toBe(false);
+  });
+
   test('test_slots is the slot count capped by the resource batch size; extra heavy units are deferred', () => {
     const issues = { '1': fresh(9, { phase: 'implement' }), '2': fresh(8, { phase: 'implement' }) };
     const plan = wave(issues, { ...gates, resource: resource('degrade', 1) });
@@ -378,6 +394,8 @@ describe('planWave fill order and holds', () => {
     expect(reasonOf(wave({ '1': a, '2': b }), 2)).toBe('overlap');
     const live = { status: 'in-flight', dispatch: stamp, touch_paths: ['src/a/**'] } as QueueIssue;
     expect(reasonOf(wave({ '3': live, '2': b }), 2)).toBe('overlap');
+    expect(detailOf(wave({ '1': a, '2': b }), 2)).toEqual(['r#1']);
+    expect(detailOf(wave({ '3': live, '2': b }), 2)).toEqual(['r#3']);
     expect(nums(wave({ '1': a, '2': fresh(8, { touch_paths: ['docs/**'] }) }).units)).toEqual([1, 2]);
   });
 
@@ -385,6 +403,7 @@ describe('planWave fill order and holds', () => {
     const plan = wave({ '1': fresh(9, { migration_slot: true }), '2': fresh(8, { migration_slot: true }) });
     expect(nums(plan.units)).toEqual([1]);
     expect(reasonOf(plan, 2)).toBe('migration-slot');
+    expect(detailOf(plan, 2)).toEqual(['r#1']);
   });
 
   test('only the first unit whose globs match a hot file starts; the second is held', () => {
@@ -392,6 +411,7 @@ describe('planWave fill order and holds', () => {
     const plan = planWave({ campaigns: [{ repo: 'r', issues, hotFiles: ['x.ts'] }], parallelMax: 4 });
     expect(nums(plan.units)).toEqual([1]);
     expect(reasonOf(plan, 2)).toBe('hot-file');
+    expect(detailOf(plan, 2)).toEqual(['r#1']);
   });
 
   test('an unmet dependency, a missing score and a park flag each hold with their reason', () => {
@@ -464,7 +484,7 @@ describe('planWave grouping', () => {
     const issueMode: PrSizing = { ...milestone, consumer_gate_ready: false };
     const plan = wave(issueMode);
     expect(plan.units.map((u) => [u.id, u.members])).toEqual([['r#1', undefined]]);
-    expect(plan.held).toEqual([{ id: 'r#2', issue: 2, reason: 'overlap' }]);
+    expect(plan.held).toEqual([{ id: 'r#2', issue: 2, reason: 'overlap', detail: ['r#1'] }]);
     const noOverlap = planWave({ campaigns: [{ repo: 'r', issues: { '1': related({ touch_paths: ['a/x'] }), '2': related({ touch_paths: ['b/y'] }) } }], parallelMax: 4, sizing: issueMode });
     expect(noOverlap.units.map((u) => u.id)).toEqual(['r#1', 'r#2']);
   });

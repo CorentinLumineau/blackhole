@@ -16,8 +16,11 @@ export const ADAPTIVE_ROUTING = true;
 /** Confidence a route flag must reach to be trusted; below it the flag resolves to its cautious default. One value for every flag. */
 export const ROUTER_CONFIDENCE_THRESHOLD = 70;
 
-/** Bootstrap backlog hygiene always runs, and closes gated candidates itself. */
+/** Backlog hygiene always runs, and closes gated candidates itself. */
 export const BACKLOG_HYGIENE = { enabled: true, closeMode: 'auto' } as const;
+
+/** Forge requests one hygiene run may spend on state-label repair (claim, phase, park), counted by `executeStateLabelPlan`; the rest waits for the next run. */
+export const STATE_LABEL_WRITE_CAP = 30;
 
 /** Days after which a stored Pareto score is stale and re-scored; the `--max-age-days` CLI flag overrides it per run. */
 export const PARETO_MAX_AGE_DAYS = 7;

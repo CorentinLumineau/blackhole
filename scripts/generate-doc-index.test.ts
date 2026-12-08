@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
-import { DOC_CONTRACT_RELATIVE_PATH, defaultMercureContractPaths } from './lib/doc-contract.ts';
+import { MERCURE_CONTRACT_RELATIVE_PATH, defaultMercureContractPaths } from './lib/doc-contract.ts';
 import { withTempDir } from './lib/test-fixtures.ts';
 
 const REPO_ROOT = path.resolve(import.meta.dir, '..');
@@ -10,7 +10,7 @@ const REPO_ROOT = path.resolve(import.meta.dir, '..');
 describe('generate-doc-index --check — own-tree contract resolution', () => {
   test('an installed mercure contract does not change the archive rule', () => {
     withTempDir('generate-doc-index-mercure', (configDir) => {
-      const contract = path.join(configDir, 'plugins/cache/mercure/mercure/1.0.0', DOC_CONTRACT_RELATIVE_PATH);
+      const contract = path.join(configDir, 'plugins/cache/mercure/mercure/1.0.0', MERCURE_CONTRACT_RELATIVE_PATH);
       fs.mkdirSync(path.dirname(contract), { recursive: true });
       fs.writeFileSync(contract, JSON.stringify({ schema_version: 1, archive: { segment: 'plans', legacy_prefixes: [] } }));
       const env = { ...process.env, CLAUDE_CONFIG_DIR: configDir };

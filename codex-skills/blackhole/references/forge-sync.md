@@ -492,7 +492,7 @@ bucket, and exits 1 when the list is non-empty. Run it after `apply` when a batc
 In `run` and `catchup` modes, run `bun run scripts/backlog-hygiene.ts` once at Phase 0 bootstrap,
 after `forge-sync.ts` and before the Pareto re-score (`pareto-score.ts`). Commands: `run [--dry-run]`,
 `detect`, and `close --proposals-file <json>` (`--dry-run` writes nothing; `--campaign-dir` overrides
-`.blackhole`). Four steps:
+`.blackhole`). Steps:
 
 1. **Release stale own-lane claims**: release an open issue's own-lane `in-progress:*` label (`ownLanes`,
    `isClaimStale` over `DEFAULT_CLAIM_LEASE_HOURS`) via `ForgeAdapter.release` + `<!-- blackhole:backlog-release -->`
@@ -510,8 +510,9 @@ after `forge-sync.ts` and before the Pareto re-score (`pareto-score.ts`). Comman
    path globs on title+body tokens, whole-word case-insensitive match on title, first match wins;
    never replace existing `kind/*`/`app:*`; absent map skips the app pass; never guess).
 4. **Stray phase labels**: remove stray `phase:*` labels on closed issues/PRs and open issues with no live `in-progress:*` claim and no `in-flight` queue entry (`findStrayPhaseLabels` / `executeStrayPhaseCleanup`).
-5. **Report**: `Backlog hygiene: released N, closed N, relabelled N, held N, unresolved N` (restated
-   in the launch summary).
+5. **State labels** (ADR-082): `planStateLabels` adds or removes the configured `claim_labels` and the `phase:*` label where the forge disagrees with `queue.json`, and adds a blocked entry's `park_kind` label (never removes one), own lane only, at most `STATE_LABEL_WRITE_CAP` forge requests per run (the rest is `deferred`).
+6. **Report**: `Backlog hygiene: released N, closed N, relabelled N, held N, unresolved N` (restated
+   in the launch summary), with `state labels N`, `deferred N (cap C)`, `state held N`, `state labels held: <reason>` and `claim_labels unset: N open issues carry in-progress:*` when they apply.
 
 ## Phase labels (issue #1778)
 

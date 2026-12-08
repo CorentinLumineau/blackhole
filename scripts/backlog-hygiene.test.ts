@@ -4,6 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import type { ForgeAdapter, ForgeIssue, ForgePr, ReleaseResult } from './lib/forge-adapter/types.ts';
 import type { DetectResult } from './lib/peer-campaigns.ts';
+import { ISSUE_LIMIT } from './lib/pareto-score.ts';
 import { GH_CMD_STUB_UNRESOLVED, prependPath, writeBunCliStub } from './lib/test-fixtures.ts';
 import { formatReportLine, runClose, runDetect, runHygiene } from './backlog-hygiene.ts';
 
@@ -43,6 +44,7 @@ function makeFakeForge(opts: {
   issues?: ForgeIssue[];
   prs?: ForgePr[];
   failOn?: { release?: number; labelAdd?: number; issueClose?: number };
+  failClosedLabelRead?: boolean;
 } = {}) {
   const writes: Array<{ op: string; args: unknown[] }> = [];
   const adapter: ForgeAdapter = {
@@ -50,7 +52,9 @@ function makeFakeForge(opts: {
     repo: 'owner/repo',
     authStatus: async () => ({ ok: true, forge: 'github', host: 'github.com' }),
     issueList: async (filter) => {
-      const all = opts.issues ?? [];
+      if (opts.failClosedLabelRead && filter?.state === 'closed' && filter.labels?.length) throw new Error('closed read failed');
+      const wanted = filter?.labels ?? [];
+      const all = (opts.issues ?? []).filter((i) => wanted.every((w) => i.labels.some((l) => l.name === w)));
       if (filter?.state === 'closed') return all.filter((i) => i.state === 'CLOSED');
       if (filter?.state === 'open') return all.filter((i) => i.state === 'OPEN');
       return all;
@@ -367,5 +371,122 @@ describe('scripts/backlog-hygiene.ts', () => {
       { op: 'labelRemove', args: [{ type: 'pr', number: 10 }, ['phase:loop']] },
     ]);
     expect(result.actions.some((a) => a.includes('cleared stray phase label(s) on issue #2'))).toBe(true);
+  });
+});
+
+describe('state-label repair in run', () => {
+  const FRESH = new Date(NOW).toISOString();
+  const withClaimLabels = () => {
+    const configPath = path.join(dir, 'config.json');
+    const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+    fs.writeFileSync(configPath, JSON.stringify({ ...config, claim_labels: ['in-progress:claude'] }));
+  };
+  const inFlightFixture = () => {
+    withClaimLabels();
+    fs.writeFileSync(
+      path.join(dir, 'queue.json'),
+      JSON.stringify({ issues: { '1': { status: 'in-flight', phase: 'implement' } } }),
+    );
+    return makeFakeForge({ issues: [makeIssue(1, { labels: [{ name: 'kind/feature' }], updatedAt: FRESH })] });
+  };
+
+  test('repairs an in-flight entry that lacks its claim and phase', async () => {
+    const fake = inFlightFixture();
+    const result = await runHygiene(dir, { adapter: fake.adapter, now: NOW, peers: soloPeers });
+    expect(fake.writes).toEqual([
+      { op: 'setPhase', args: [{ type: 'issue', number: 1 }, 'implement'] },
+      { op: 'labelAdd', args: [{ type: 'issue', number: 1 }, ['in-progress:claude']] },
+    ]);
+    expect(result.actions).toContain('repaired state labels on #1: +in-progress:claude +phase:implement');
+    expect(result.reportLine).toContain('state labels 1');
+  });
+
+  test('--dry-run plans the repair and writes nothing', async () => {
+    const fake = inFlightFixture();
+    const result = await runHygiene(dir, { adapter: fake.adapter, now: NOW, dryRun: true, peers: soloPeers });
+    expect(fake.writes).toEqual([]);
+    expect(result.actions).toContain('would repair state labels on #1: +in-progress:claude +phase:implement');
+  });
+
+  test('removes the claim label from a closed issue found by the targeted closed read', async () => {
+    withClaimLabels();
+    const fake = makeFakeForge({
+      issues: [makeIssue(7, { state: 'CLOSED', labels: [{ name: 'in-progress:claude' }, { name: 'kind/bug' }] })],
+    });
+    await runHygiene(dir, { adapter: fake.adapter, now: NOW, peers: soloPeers });
+    expect(fake.writes).toEqual([{ op: 'labelRemove', args: [{ type: 'issue', number: 7 }, ['in-progress:claude']] }]);
+  });
+
+  test('cleans a closed issue carrying both a stray phase label and a claim label in one run', async () => {
+    withClaimLabels();
+    const fake = makeFakeForge({
+      issues: [makeIssue(7, { state: 'CLOSED', labels: [{ name: 'in-progress:claude' }, { name: 'phase:review' }] })],
+    });
+    await runHygiene(dir, { adapter: fake.adapter, now: NOW, peers: soloPeers });
+    expect(fake.writes).toEqual([
+      { op: 'labelRemove', args: [{ type: 'issue', number: 7 }, ['phase:review']] },
+      { op: 'labelRemove', args: [{ type: 'issue', number: 7 }, ['in-progress:claude']] },
+    ]);
+  });
+
+  test('an open list at its limit plans no state labels, even when an earlier pass wrote one of its issues', async () => {
+    withClaimLabels();
+    fs.writeFileSync(
+      path.join(dir, 'queue.json'),
+      JSON.stringify({ issues: { '1': { status: 'in-flight', phase: 'implement' } } }),
+    );
+    const issues = Array.from({ length: ISSUE_LIMIT }, (_, i) =>
+      makeIssue(i + 1, { labels: [{ name: 'kind/feature' }], updatedAt: FRESH }),
+    );
+    issues[1] = makeIssue(2, { labels: [{ name: 'kind/feature' }, { name: 'phase:plan' }], updatedAt: FRESH });
+    const fake = makeFakeForge({ issues });
+    const result = await runHygiene(dir, { adapter: fake.adapter, now: NOW, peers: soloPeers });
+    expect(fake.writes).toEqual([{ op: 'labelRemove', args: [{ type: 'issue', number: 2 }, ['phase:plan']] }]);
+    expect(result.reportLine).toContain('state labels held: open issue list incomplete');
+  });
+
+  test('reports an issue the planner holds', async () => {
+    withClaimLabels();
+    fs.writeFileSync(
+      path.join(dir, 'queue.json'),
+      JSON.stringify({ issues: { '1': { status: 'in-flight', phase: 'implement' } } }),
+    );
+    const fake = makeFakeForge({
+      issues: [makeIssue(1, { labels: [{ name: 'kind/feature' }, { name: 'in-progress:cursor' }, { name: 'phase:implement' }], updatedAt: FRESH })],
+    });
+    const result = await runHygiene(dir, { adapter: fake.adapter, now: NOW, peers: soloPeers });
+    expect(fake.writes).toEqual([]);
+    expect(result.actions).toContain('held state labels on #1: another-lane');
+    expect(result.reportLine).toContain('state held 1');
+  });
+
+  test('a failing closed-issue read stops the run before any write', async () => {
+    withClaimLabels();
+    const fake = makeFakeForge({
+      issues: [makeIssue(2, { labels: [{ name: 'phase:plan' }], updatedAt: FRESH })],
+      failClosedLabelRead: true,
+    });
+    await expect(runHygiene(dir, { adapter: fake.adapter, now: NOW, peers: soloPeers })).rejects.toThrow('closed read failed');
+    expect(fake.writes).toEqual([]);
+  });
+
+  test('notes an unset claim_labels when open issues carry in-progress labels', async () => {
+    const fake = makeFakeForge({
+      issues: [
+        makeIssue(1, { labels: [{ name: 'in-progress:claude' }, { name: 'kind/feature' }], updatedAt: FRESH }),
+        makeIssue(2, { labels: [{ name: 'in-progress:claude' }, { name: 'kind/feature' }], updatedAt: FRESH }),
+        makeIssue(3, { labels: [{ name: 'kind/feature' }], updatedAt: FRESH }),
+      ],
+    });
+    const result = await runHygiene(dir, { adapter: fake.adapter, now: NOW, peers: soloPeers });
+    expect(result.reportLine).toContain('claim_labels unset: 2 open issues carry in-progress:*');
+  });
+
+  test('formatReportLine adds the state-label notes only when they are non-zero', () => {
+    const base = { released: 0, closed: 0, relabelled: 0 };
+    expect(formatReportLine(base)).toBe('Backlog hygiene: released 0, closed 0, relabelled 0, held 0, unresolved 0');
+    expect(formatReportLine({ ...base, stateLabels: 3, stateDeferred: 2, stateCap: 30 })).toBe(
+      'Backlog hygiene: released 0, closed 0, relabelled 0, held 0, unresolved 0; state labels 3; deferred 2 (cap 30)',
+    );
   });
 });

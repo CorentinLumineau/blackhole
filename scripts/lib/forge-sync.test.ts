@@ -157,6 +157,23 @@ describe('syncQueue — reconcile', () => {
     expect(r.closed).toEqual([2, 3]);
   });
 
+  test('moving an entry to merged or closed drops its dispatch stamp', () => {
+    const dispatch = { receipt_id: 'r', role: 'implementer', step: 'implement', at: '2026-11-16T00:00:00Z' };
+    const stamped = { issues: {
+      '3': { title: 'three', phase: 'review', status: 'in-flight', pr: 30, dispatch },
+      '2': { title: 'two', phase: 'implement', status: 'in-flight', pr: null, dispatch },
+    } };
+    const r = sync({
+      queue: stamped,
+      issues: [issue(2, { state: 'CLOSED' }), issue(3, { state: 'CLOSED' })],
+      prs: [pr(30, { state: 'MERGED', mergedAt: '2026-11-16T00:00:00Z', body: 'Fixes #3' })],
+    });
+    expect(r.queue.issues?.['3']).toMatchObject({ status: 'merged', phase: 'done' });
+    expect(r.queue.issues?.['2']).toMatchObject({ status: 'closed', phase: 'done' });
+    expect(r.queue.issues?.['3']).not.toHaveProperty('dispatch');
+    expect(r.queue.issues?.['2']).not.toHaveProperty('dispatch');
+  });
+
   test('a queue entry the forge did not list is kept as is, never dropped', () => {
     const r = sync({ queue, issues: [issue(1)] });
     expect(Object.keys(r.queue.issues ?? {}).sort()).toEqual(['1', '2', '3', '4']);
