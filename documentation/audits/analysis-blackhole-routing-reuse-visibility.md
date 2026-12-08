@@ -5,7 +5,7 @@ skill: x-analyze
 created: 2026-07-13
 last_updated: 2026-09-04
 target: "blackhole plugin — V-INT reuse enforcement, routing status visibility, wave monitoring"
-status: draft
+status: current
 review_trigger: "on ADR acceptance"
 ---
 
