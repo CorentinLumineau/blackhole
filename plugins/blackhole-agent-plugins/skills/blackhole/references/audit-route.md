@@ -40,10 +40,15 @@ is added to `route{}`: the predicate reads the audit label the ingest already ke
    `audit/remediation`, carrying a `<!-- audit-dedup: <key> -->` marker. A finding is dropped,
    never refiled, when its dedup key matches a prior run's `findings.json`, an open
    `audit/remediation` issue, or a ledger row. The return lists every finding as `new`,
-   `open-issue`, `prior-run` or `ledger`.
+   `open-issue`, `prior-run` or `ledger`. Each filed issue carries one
+   `Pareto: gain=G effort=E priority=P` body line and the matching `pareto:P*` label. The auditor
+   scores each finding's optional `gain` and `effort` (integers 1..10); an unscored finding takes
+   effort 5 and gain 9, 7, 5 or 3 for CRITICAL, HIGH, MEDIUM or LOW. A finding whose Priority is
+   under the `V-PARETO-03` filing floor (30) files no issue: it stays in `findings.json` and
+   returns `below-threshold`.
 5. **Stop**: the orchestrator ingests the auditor return (`validate-worker-json.ts`, role
    `auditor`), runs `bun run scripts/audit-route.ts ledger --issue-file <issue.json> --config-file <config.json> --return-file <return.json> --findings-file <findings.json>`
-   and appends the ledger rows it prints (one per finding filed as a new issue). The route never merges the draft PR
+   and appends the ledger rows it prints (one per finding filed as a new issue or returned `below-threshold`). The route never merges the draft PR
    and never marks it ready: the runner has no merge call site and the validator rejects
    `pr.draft: false`.
 

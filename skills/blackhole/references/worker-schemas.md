@@ -546,7 +546,7 @@ Returned by the audit route (`audit-route.md`); the run is read-only against the
 | `mode` | the audit mode from the issue title | when `complete` |
 | `report_path`, `findings_path` | repo-relative paths in the audited repo | when `complete` |
 | `pr` | `{number, url, draft}` with `draft` always `true`, or `null` | when `complete` |
-| `remediations` | `{finding_id, issue, dedup}`: `dedup` is `new` (issue filed) \| `open-issue` \| `prior-run` \| `ledger` (`issue` is `null`) | when `complete` |
+| `remediations` | `{finding_id, issue, dedup}`: `dedup` is `new` (issue filed) \| `open-issue` \| `prior-run` \| `ledger` \| `below-threshold` (Priority under the filing floor; `issue` is `null` for every value but `new`) | when `complete` |
 | `note` | string | when `blocked` or `error` |
 
 The `findings.json` shape is the vendored contract's (`scripts/lib/audit-findings.ts`), not a second

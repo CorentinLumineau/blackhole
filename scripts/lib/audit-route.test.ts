@@ -183,6 +183,23 @@ describe('target safety', () => {
   });
 });
 
+describe('below-threshold findings', () => {
+  it('files only the worth finding, keeps both in findings.json and ledger rows', async () => {
+    const { ops, calls } = stub();
+    const findings = [finding('A-1'), finding('A-2', { severity: 'LOW' })];
+    const r = await run(ops, findings);
+    expect(calls.issues).toHaveLength(1);
+    expect(r.remediations).toEqual([
+      { finding_id: 'A-1', issue: 101, dedup: 'new' },
+      { finding_id: 'A-2', issue: null, dedup: 'below-threshold' },
+    ]);
+    const saved = JSON.parse(Object.entries(calls.writes).find(([k]) => k.endsWith('findings.json'))![1]);
+    expect(saved.findings.map((f: AuditFinding) => f.id)).toEqual(['A-1', 'A-2']);
+    expect(ledgerRowsFor(findings, r, new Date('2026-12-04T00:00:00Z'))).toHaveLength(2);
+    expect(validateAuditor(r)).toEqual([]);
+  });
+});
+
 describe('ledgerRowsFor', () => {
   it('drafts a row only for findings filed as new issues', () => {
     const rows = ledgerRowsFor([finding('A-1'), finding('A-2')], { issue: 40, pr: { number: 7, url: 'u', draft: true }, remediations: [

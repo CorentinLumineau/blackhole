@@ -13,6 +13,9 @@ export const PARETO_BUCKETS: ReadonlyArray<{ bucket: ParetoBucket; min: number }
   { bucket: 'P4', min: 0 },
 ];
 
+/** Filing floor of V-PARETO-03: a finding scoring below it files no issue. */
+export const PARETO_FILING_FLOOR = 30;
+
 const inScale = (n: number): boolean => Number.isInteger(n) && n >= 1 && n <= 10;
 
 export function paretoPriority(gain: number, effort: number): number {

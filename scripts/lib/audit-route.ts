@@ -10,6 +10,7 @@ import {
   type IssueDraft,
   type LedgerRowDraft,
   mapToLedgerRows,
+  splitByWorth,
 } from './audit-findings.ts';
 
 // The audit route: a claimed audit issue bypasses plan/implement. This module holds
@@ -39,7 +40,7 @@ export type AuditOps = {
   createIssue(repo: string, draft: IssueDraft): Promise<number>;
 };
 
-export type AuditRemediation = { finding_id: string; issue: number | null; dedup: 'new' | DedupReason };
+export type AuditRemediation = { finding_id: string; issue: number | null; dedup: 'new' | 'below-threshold' | DedupReason };
 
 export type AuditorReturn = {
   status: 'complete';
@@ -95,9 +96,9 @@ export const assertCheckoutMatches = (repo: string, originUrl: string): void => 
   if (slug?.toLowerCase() !== repo.toLowerCase()) throw new Error(`audit target ${repo} does not match the --repo-dir checkout origin ${JSON.stringify(originUrl)}`);
 };
 
-/** Ledger rows for the findings this run filed as new issues; deduped findings are already tracked. */
+/** Ledger rows for the findings this run filed as new issues or held below the filing floor; deduped findings are already tracked. */
 export const ledgerRowsFor = (findings: AuditFinding[], ret: Pick<AuditorReturn, 'issue' | 'pr' | 'remediations'>, now: Date): LedgerRowDraft[] => {
-  const fresh = new Set(ret.remediations.filter((r) => r.dedup === 'new').map((r) => r.finding_id));
+  const fresh = new Set(ret.remediations.filter((r) => r.dedup === 'new' || r.dedup === 'below-threshold').map((r) => r.finding_id));
   return mapToLedgerRows(findings.filter((f) => fresh.has(f.id)), { issue_ref: ret.issue, pr_ref: ret.pr?.number ?? null, phase: 'hunt', now });
 };
 
@@ -127,7 +128,7 @@ const reportDocument = (c: AuditContract, t: AuditTarget, now: Date, body: strin
 
 /**
  * Report and `findings.json` into the audited repo, one deduped `audit/remediation` issue per new
- * finding, then one draft PR on it (issues first, so a rerun after a failed PR step dedups against them). Throws on an envelope the contract rejects before any
+ * finding at or above the Pareto filing floor, then one draft PR on it (issues first, so a rerun after a failed PR step dedups against them). Throws on an envelope the contract rejects before any
  * write happens.
  */
 export const runAudit = async (input: RunAuditInput, ops: AuditOps, contract: AuditContract = loadContract()): Promise<AuditorReturn> => {
@@ -149,10 +150,13 @@ export const runAudit = async (input: RunAuditInput, ops: AuditOps, contract: Au
   ops.writeFile(target.repo, findingsPath, `${JSON.stringify({ contract_version: contract.contract_version, findings: validated.findings }, null, 2)}\n`);
 
   const remediations: AuditRemediation[] = dropped.map((d) => ({ finding_id: d.finding.id, issue: null, dedup: d.reason }));
-  const drafts = mapToIssueDrafts(kept, { skill: target.skill, mode: target.mode, repo: target.repo }, contract);
+  const { worth, below } = splitByWorth(kept);
+  const drafts = mapToIssueDrafts(worth, { skill: target.skill, mode: target.mode, repo: target.repo }, contract);
   for (const [i, draft] of drafts.entries()) {
-    remediations.push({ finding_id: kept[i].id, issue: await ops.createIssue(target.repo, draft), dedup: 'new' });
+    remediations.push({ finding_id: worth[i].id, issue: await ops.createIssue(target.repo, draft), dedup: 'new' });
   }
+
+  remediations.push(...below.map((f): AuditRemediation => ({ finding_id: f.id, issue: null, dedup: 'below-threshold' })));
 
   const pr = await ops.openDraftPr(target.repo, {
     title: `docs(audit): ${target.dimension} run-${input.run} (${target.skill} ${target.mode})`,
