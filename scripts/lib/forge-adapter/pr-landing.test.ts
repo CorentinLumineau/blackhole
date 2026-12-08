@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { prLandingFromRow, readPrHeadSha, readPrLanding } from './pr-landing.ts';
+import { prLandingFromRow, readPrHeadRef, readPrHeadSha, readPrLanding } from './pr-landing.ts';
 
 describe('readPrHeadSha', () => {
   const SHA = 'c'.repeat(40);
@@ -76,5 +76,43 @@ describe('readPrLanding', () => {
 
   test('a forge with no reader is null', () => {
     expect(readPrLanding('gitlab' as never, 'o/r', 7, () => ({ state: 'open' }))).toBeNull();
+  });
+});
+
+describe('readPrHeadRef', () => {
+  test('reads head.ref off a GitHub or Gitea PR row', () => {
+    expect(
+      readPrHeadRef('github', 'o/r', 2067, () => ({ state: 'open', head: { ref: 'antigravity/issue-2065', sha: 'a'.repeat(40) } })),
+    ).toBe('antigravity/issue-2065');
+    expect(
+      readPrHeadRef('gitea', 'o/r', 2068, () => ({
+        state: 'closed',
+        merged_at: '2026-01-02T03:04:05Z',
+        head: { ref: 'cursor/issue-2066' },
+      })),
+    ).toBe('cursor/issue-2066');
+  });
+
+  test('returns null for missing, empty, whitespace, dash-leading, or unreadable refs', () => {
+    for (const row of [
+      { state: 'open' },
+      { head: {} },
+      { head: { ref: null } },
+      { head: { ref: '' } },
+      { head: { ref: '   ' } },
+      { head: { ref: 'bad ref' } },
+      { head: { ref: '-oFoo' } },
+      { head: { ref: '--upload-pack=x' } },
+      { head: { ref: 123 as never } },
+      null,
+    ]) {
+      expect(readPrHeadRef('github', 'o/r', 7, () => row)).toBeNull();
+    }
+    expect(
+      readPrHeadRef('github', 'o/r', 7, () => {
+        throw new Error('network down');
+      }),
+    ).toBeNull();
+    expect(readPrHeadRef('gitlab' as never, 'o/r', 7, () => ({ head: { ref: 'antigravity/issue-7' } }))).toBeNull();
   });
 });
