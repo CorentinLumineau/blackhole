@@ -11,8 +11,9 @@ last_updated: 2026-12-08
 
 ## Objective
 
-Withhold the free-text rationale that PR #2076 (issue #2073) left exposed on two surfaces, so a
-V-SEC-named or security-routed issue never leaks a vulnerability description. Priority 40
+Withhold the free-text rationale that PR #2076 (issue #2073) left exposed on two surfaces: the
+router rationale of a security-routed issue (route records) and the Pareto rationale of a
+V-SEC-named issue (roadmap `Why` cell). Other free-text surfaces are out of scope. Priority 40
 (gain 5, effort 3), above the filing gate.
 
 Stamped against `origin/main` (`24a7b89`), not local `HEAD` (`be17f6b`), which is 3 commits
