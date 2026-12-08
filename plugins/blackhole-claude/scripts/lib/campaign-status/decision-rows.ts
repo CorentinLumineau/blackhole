@@ -1,4 +1,4 @@
-import type { DecisionJournal } from '../decision-journal.ts';
+import { ROUTE_KIND, type DecisionJournal } from '../decision-journal.ts';
 import type { DecisionRow } from './types.ts';
 
 /** Newest non-route rows a dataset or page keeps; a dataset document has a size ceiling. */
@@ -7,8 +7,6 @@ export const DECISION_ROWS_CAP = 200;
 export const ROUTE_ROWS_CAP = 100;
 /** Longest `text` or `reason` a row carries, ellipsis included; owner text is untrusted and unbounded. */
 export const DECISION_TEXT_CAP = 300;
-
-const ROUTE_KIND = 'route';
 
 const cut = (text: string): string => (text.length > DECISION_TEXT_CAP ? `${text.slice(0, DECISION_TEXT_CAP - 1)}…` : text);
 

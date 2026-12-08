@@ -5,6 +5,7 @@ import * as path from 'path';
 import { buildDecisionJournal, type DecisionJournal, type DecisionRecord } from '../decision-journal.ts';
 import { withTempDir } from '../test-fixtures.ts';
 import { FIXTURE_JOURNAL, fixtureReport } from './data-fixture.ts';
+import { DECISION_ROWS_CAP } from './decision-rows.ts';
 import { buildStatusReport } from './report.ts';
 import type { QueueJson, StatusReport } from './types.ts';
 
@@ -548,6 +549,14 @@ describe('renderStatusHtml — the Decisions panel below the stage board', () =>
     expect(html).toContain('<a href="#decisions">2 decisions</a>');
     expect(html).toContain('<a href="#decisions">1 decision</a>');
     expect(html.match(/<a href="#decisions">/g)).toHaveLength(3);
+  });
+
+  test('a board card count equals the capped rows its link opens, once the cap is exceeded', () => {
+    const over = DECISION_ROWS_CAP + 5;
+    const r = report(QUEUE_BENIGN, { decisionJournal: { skipped: 0, records: Array.from({ length: over }, (_, i) => owner(i, `row ${i}`, [4])) } });
+    const shown = r.decisions.filter((d) => d.kind !== 'route' && d.issues.includes(4));
+    expect(shown).toHaveLength(DECISION_ROWS_CAP);
+    expect(r.board.find((c) => c.issue === 4)?.decisions).toBe(shown.length);
   });
 
   test('the page never carries the text of a security finding the journal omits', () => {

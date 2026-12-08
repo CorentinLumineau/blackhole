@@ -44,7 +44,8 @@ export type RecordFilters = { kind?: string; issue?: number; pr?: number; actor?
 
 export const DECISION_LOG_RELATIVE = 'documentation/reference/decision-log.md';
 const DECISION_LOG_ARCHIVE_DIR = 'documentation/reference/_archive';
-const ROUTE_KIND = 'route';
+/** The record kind the default decision views hide; the one definition the journal and the status page share. */
+export const ROUTE_KIND = 'route';
 const NEVER_DATED = '1970-01-01';
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);

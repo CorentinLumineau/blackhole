@@ -528,9 +528,135 @@ describe('status dashboard template — the Decisions panel', () => {
     expect(fns.bhDecisionHref('route', 12)).toBe('#decisions?kind=route&issue=12');
   });
 
-  test('a board card with decisions draws an in-page link to its issue, from the board columns', () => {
-    const data = buildStatusData(fixtureReport());
-    expect(data.board.some((c) => Number(c.decisions) > 0 && c.issue != null)).toBe(true);
-    expect(TEMPLATE).toContain("bhDecisionHref('all', Number(r.issue))");
+  // The panel drawings, run against a fake DOM: the script from the panel's own state to the end is
+  // evaluated with stub helpers, and every draw is re-run on demand as the page's `dash.draw(name)` does.
+  type El = { tag: string; className: string; textContent: string; href?: string; hidden: boolean; value: string; type: string; kids: El[]; on: Record<string, (e: unknown) => void>; attrs: Record<string, string> };
+  const mkEl = (tag: string, className = '', text = ''): El => ({ tag, className, textContent: text, hidden: false, value: '', type: '', kids: [], on: {}, attrs: {} });
+  const textOf = (e: El): string => e.textContent + e.kids.map(textOf).join('');
+  const panelScript = TEMPLATE.slice(TEMPLATE.indexOf('// The Decisions panel:'), TEMPLATE.lastIndexOf('</script>'));
+  const helperSrc = m![1];
+
+  function mount(decisionRows: Array<Record<string, unknown>>, overview: Record<string, unknown> | null = null) {
+    const els: Record<string, El> = {};
+    const fns: Record<string, (el: El) => void> = {};
+    const withMethods = (e: El): El => Object.assign(e, {
+      append: (...k: El[]) => { e.kids.push(...k); },
+      replaceChildren: (...k: El[]) => { e.kids = k; },
+      addEventListener: (ev: string, fn: (x: unknown) => void) => { e.on[ev] = fn; },
+      setAttribute: (k: string, v: string) => { e.attrs[k] = v; },
+    });
+    const mk = (tag: string, cls: string, text: string): El => withMethods(mkEl(tag, cls, text));
+    const dash = {
+      draw: (name: string, fn?: (el: El) => void) => {
+        if (fn) { fns[name] = fn; els[name] ??= mk('div', '', ''); return; }
+        fns[name](els[name]);
+      },
+      data: () => ({ status: 'ok' }),
+    };
+    const fill = (el: El, _src: string, build: () => El[]) => { el.kids = build(); };
+    const doc = { createElement: (t: string) => mk(t, '', ''), createTextNode: (t: string) => mkEl('#text', '', t), getElementById: () => null };
+    const win = { addEventListener: () => {}, location: { hash: '' } };
+    const run = new Function('dash', 'fill', 'rowsOf', 'firstOf', 'mk', 'document', 'window', 'history',
+      `${helperSrc}\n${panelScript}\nreturn { view: () => decView };`);
+    const api = run(dash, fill, () => decisionRows, () => overview, mk, doc, win, { replaceState: () => {} }) as { view: () => { kind: string; issue: number | null; limit: number } };
+    const redraw = () => Object.keys(fns).forEach((n) => dash.draw(n));
+    redraw();
+    return { els, api, redraw };
+  }
+  const owners = (n: number, issue = 5) => Array.from({ length: n }, (_, i) => ({ id: `o${i}`, kind: 'owner', at: '2026-12-01', actor: 'owner', issues: String(issue), text: `t${i}`, reason: '', outcome: '' }));
+
+  test('Show more reveals 20 more rows per click and disappears once every hit is shown', () => {
+    const p = mount(owners(45));
+    expect(p.els.decisions.kids).toHaveLength(10);
+    expect(textOf(p.els.decisions_more.kids[0])).toBe('Show more (35 left)');
+    p.els.decisions_more.kids[0].on.click({});
+    expect(p.els.decisions.kids).toHaveLength(30);
+    expect(textOf(p.els.decisions_more.kids[0])).toBe('Show more (15 left)');
+    p.els.decisions_more.kids[0].on.click({});
+    expect(p.els.decisions.kids).toHaveLength(45);
+    expect(p.els.decisions_more.kids).toHaveLength(0);
+  });
+
+  test('Show more is absent when every hit already fits the first page', () => {
+    expect(mount(owners(10)).els.decisions_more.kids).toHaveLength(0);
+  });
+
+  test('applying an issue filters the rows and the count, and clear removes it', () => {
+    const rows = [...owners(3, 5), ...owners(2, 9).map((r, i) => ({ ...r, id: `n${i}` }))];
+    const p = mount(rows);
+    expect(p.els.decisions_count.textContent).toBe('5');
+    const [, input, apply] = p.els.decisions_issue.kids;
+    input.value = '9';
+    apply.on.click({});
+    expect(p.api.view().issue).toBe(9);
+    expect(p.els.decisions_count.textContent).toBe('2');
+    expect(p.els.decisions.kids).toHaveLength(2);
+    const clear = p.els.decisions_issue.kids[3];
+    expect(clear.textContent).toBe('clear');
+    clear.on.click({ preventDefault: () => {} });
+    expect(p.api.view().issue).toBeNull();
+    expect(p.els.decisions_count.textContent).toBe('5');
+    expect(p.els.decisions_issue.kids).toHaveLength(3);
+  });
+
+  test('an invalid issue input applies no filter', () => {
+    const p = mount(owners(3));
+    const [, input, apply] = p.els.decisions_issue.kids;
+    input.value = 'abc';
+    apply.on.click({});
+    expect(p.api.view().issue).toBeNull();
+  });
+
+  test('the kind links list every kind, mark the current one, and a click switches the view', () => {
+    const rows = [...owners(2), { id: 'r', kind: 'route', at: '2026-12-01', actor: 'router', issues: '5', text: 'route', reason: '', outcome: '' }];
+    const p = mount(rows);
+    expect(p.els.decisions_kinds.kids.map((k) => k.textContent)).toEqual(fns.BH_DEC_KINDS);
+    expect(p.els.decisions_kinds.kids.filter((k) => k.attrs['aria-current'] === 'true').map((k) => k.textContent)).toEqual(['all']);
+    const route = p.els.decisions_kinds.kids.find((k) => k.textContent === 'route')!;
+    expect(route.href).toBe('#decisions?kind=route');
+    route.on.click({ preventDefault: () => {} });
+    expect(p.api.view().kind).toBe('route');
+    expect(p.els.decisions.kids).toHaveLength(1);
+    expect(p.els.decisions_kinds.kids.filter((k) => k.attrs['aria-current'] === 'true').map((k) => k.textContent)).toEqual(['route']);
+  });
+
+  test('a filter that matches nothing draws the empty-filter line, not an empty list', () => {
+    const p = mount(owners(2, 5));
+    const [, input, apply] = p.els.decisions_issue.kids;
+    input.value = '99';
+    apply.on.click({});
+    expect(p.els.decisions.kids.map(textOf)).toEqual(['No decision matches this filter.']);
+  });
+
+  test('the skipped note is hidden at zero and says record or records otherwise', () => {
+    const skipped = (n: unknown) => mount(owners(1), { decisions_skipped: n }).els.decisions_skipped;
+    expect(skipped(0).hidden).toBe(true);
+    expect(skipped(0).textContent).toBe('');
+    expect(skipped(1).hidden).toBe(false);
+    expect(skipped(1).textContent).toBe('1 record skipped: they failed the decision record contract.');
+    expect(skipped(3).textContent).toBe('3 records skipped: they failed the decision record contract.');
+  });
+
+  test('a board card with decisions draws an in-page link to its issue; a card with none or no issue draws none', () => {
+    const cardSrc = TEMPLATE.slice(TEMPLATE.indexOf('  function card(r, i) {'), TEMPLATE.indexOf('  /* bh-filter:start */'));
+    const picked: unknown[][] = [];
+    const build = new Function('mk', 'link', 'safeUrl', 'TONES', 'bhDecisionHref', 'setDecisionView', 'document', `${cardSrc}\nreturn card;`);
+    const mkK = (tag: string, cls: string, text: string): El => {
+      const e = mkEl(tag, cls, text) as El & { append: (...k: El[]) => void; addEventListener: (ev: string, fn: (x: unknown) => void) => void };
+      e.append = (...k: El[]) => { e.kids.push(...k); };
+      e.addEventListener = (ev, fn) => { e.on[ev] = fn; };
+      return e;
+    };
+    const card = build(mkK, (_u: unknown, text: string) => mkK('a', '', text), () => true, {}, fns.bhDecisionHref,
+      (...a: unknown[]) => { picked.push(a); }, { getElementById: () => null }) as (r: Record<string, unknown>, i: number) => El;
+    const make = (r: Record<string, unknown>): El => card(r, 0);
+    const withLink = make({ ref: 7, title: 'x', url: 'https://x.test/7', issue: 7, decisions: 3 });
+    const a = withLink.kids.find((k) => k.href === '#decisions?issue=7')!;
+    expect(a.textContent).toBe('3 decisions');
+    a.on.click({ preventDefault: () => {} });
+    expect(picked).toEqual([['all', 7, true]]);
+    expect(make({ ref: 7, title: 'x', issue: 7, decisions: 1 }).kids.find((k) => k.href === '#decisions?issue=7')!.textContent).toBe('1 decision');
+    expect(make({ ref: 7, title: 'x', issue: 7, decisions: 0 }).kids.some((k) => k.href !== undefined && k.href.startsWith('#decisions'))).toBe(false);
+    expect(make({ ref: 60, title: 'pr', issue: null, decisions: 2 }).kids.some((k) => k.href !== undefined && k.href.startsWith('#decisions'))).toBe(false);
   });
 });

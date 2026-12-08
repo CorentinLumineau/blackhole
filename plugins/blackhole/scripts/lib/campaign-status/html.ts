@@ -1,3 +1,4 @@
+import { ROUTE_KIND } from '../decision-journal.ts';
 import { SECTION_CAP } from './dashboard.ts';
 import { classPreview } from './blocked-classes.ts';
 import { BOARD_COLUMNS } from './board.ts';
@@ -172,7 +173,7 @@ function decisionLi(d: DecisionRow): string {
 }
 
 function decisionsPanel(r: StatusReport): string {
-  const rows = r.decisions.filter((d) => d.kind !== 'route');
+  const rows = r.decisions.filter((d) => d.kind !== ROUTE_KIND);
   const skipped = r.decisions_skipped > 0 ? `<p class="meta">${escapeHtml(r.decisions_skipped)} record${r.decisions_skipped === 1 ? '' : 's'} skipped: they failed the decision record contract.</p>` : '';
   const note = '<p class="meta">Route records, and the kind and issue filters, are in the Data dashboard; this page shows the default view.</p>';
   const rest = rows.slice(DECISIONS_SHOWN);

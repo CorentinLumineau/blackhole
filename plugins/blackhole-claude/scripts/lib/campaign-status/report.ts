@@ -357,7 +357,7 @@ export function buildStatusReport(input: StatusReportInput): StatusReport {
   const untracked = untrackedPrs(issues, forge);
   const scopeEntries = readScopeEntries(config);
   const forgeChecked = forge.ok && input.prSignals != null;
-  const decisionRows = toDecisionRows(journal);
+  const decisionRows = capDecisionRows(toDecisionRows(journal));
   const board = buildBoard({
     issues,
     readyToMerge: readyItems,
@@ -438,7 +438,7 @@ export function buildStatusReport(input: StatusReportInput): StatusReport {
     })),
     host: { pace: input.paceLine, notes: input.hostNotes },
     scope_record: { recorded: scopeEntries.length > 0, entries: scopeEntries },
-    decisions: capDecisionRows(decisionRows),
+    decisions: decisionRows,
     decisions_skipped: journal.skipped,
     headline: buildHeadline(checkpointBody, boardCounts, topBlocked && topBlocked.count > 0 ? topBlocked : null),
     blockers: buildBlockers(checkpointBody, board, elseRows, forgeChecked),
