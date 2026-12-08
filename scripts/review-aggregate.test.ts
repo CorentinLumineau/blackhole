@@ -611,6 +611,34 @@ describe('recheck-aware dedup and lgtm (issue #485)', () => {
     expect(result.unresolved_recheck[0].finding_id).toBe('F-99999');
     expect(result.lgtm).toBe(false);
   });
+
+  test.each([
+    ['numeric ledger id, F- recheck id', 1206, 'F-1206'],
+    ['padded F- ledger id, bare recheck id', 'F-01206', '1206'],
+  ])('a fixed recheck links to its prior row across id shapes (%s)', (_label, priorId, findingId) => {
+    const result = aggregateReview({
+      reviewer: { status: 'complete', findings: [], recheck: [{ finding_id: findingId, verdict: 'fixed', evidence: 'fixed' }] },
+      issueRef: 470,
+      priorFindings: [baseFinding({ id: priorId as unknown as string, severity: 'BLOCK', file: 'src/a.ts', line: 42 })],
+    });
+    expect(result.unresolved_recheck).toHaveLength(0);
+    expect(result.blockers_count).toBe(0);
+    expect(result.lgtm).toBe(true);
+  });
+
+  test.each(['fixed-in-pr', 'resolved'])('a %s prior row never re-enters blockers', (status) => {
+    const result = aggregateReview({
+      reviewer: { status: 'complete', findings: [] },
+      issueRef: 470,
+      priorFindings: [
+        baseFinding({ id: 'F-00010', status, vcode: 'V-FIX-01', severity: 'BLOCK', file: 'src/a.ts', line: 3 }),
+        baseFinding({ id: 'F-00011', status: 'open', severity: 'BLOCK', file: 'src/b.ts', line: 9 }),
+      ],
+    });
+    expect(result.blockers_count).toBe(1);
+    expect(result.findings.map((f) => f.id)).toEqual(['F-00011']);
+    expect(result.lgtm).toBe(false);
+  });
 });
 
 describe('independent verification downgrades (V-SEC-07, issue #439)', () => {

@@ -350,6 +350,8 @@ flag downgrades every such row, so a missing flag can never let an unverified sl
 `--prior-file` rows must include each finding's ledger `id` (issue #485) — without it, a
 `recheck[]` `verdict: fixed` entry naming that finding cannot resolve, and it surfaces in
 `unresolved_recheck` (fail-loud) instead of silently applying the § Dedup key recheck exclusion.
+The id matches in either shape (`1206`, `F-1206`, `F-01206`). The file may hold every ledger row for
+the PR: a row whose `status` is `fixed-in-pr` or `resolved` never counts as a blocker again.
 
 `--pr-ref`, when passed, is stamped as `pr_ref` (number) onto every finding lacking its own
 `pr_ref` (issue #754) — previously accepted by the CLI but silently dropped before reaching the
