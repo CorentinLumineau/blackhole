@@ -29,9 +29,9 @@ describe('toDecisionRows', () => {
     expect(toDecisionRows(journal).map((r) => r.id)).toEqual(['b', 'a']);
   });
 
-  test('lists the newest date first whatever order the journal gives', () => {
+  test('keeps the journal order across dates and never re-sorts (buildDecisionJournal owns the order)', () => {
     const journal: DecisionJournal = { records: [record({ id: 'old', at: '2026-11-01' }), record({ id: 'new', at: '2026-12-05' }), record({ id: 'mid', at: '2026-11-20' })], skipped: 0 };
-    expect(toDecisionRows(journal).map((r) => r.id)).toEqual(['new', 'mid', 'old']);
+    expect(toDecisionRows(journal).map((r) => r.id)).toEqual(['old', 'new', 'mid']);
   });
 
   test('keeps the journal order for same-day owner rows (later file position first)', () => {
