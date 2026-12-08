@@ -14,6 +14,8 @@ const write = (root: string, rel: string, content: unknown): void => {
 };
 const LOG_HEAD = '---\ntype: reference\nlast_updated: 2026-12-01\n---\n# Decision Log\n\n| PR/Issue | Kind | Touch Paths | Decision | Why |\n|---|---|---|---|---|\n';
 const SEC_SUMMARY = 'token pattern leaks in the hook';
+const QUEUE_SEC_RATIONALE_A = 'unauthenticated token check bypass';
+const QUEUE_SEC_RATIONALE_B = 'path traversal in the staging writer';
 const SEC_REASON = 'attacker reads the secret store';
 
 /** A repo root holding a campaign dir with at least one row of every kind and Pareto outcome. */
@@ -47,6 +49,8 @@ const buildFixture = (root: string): string => {
   write(dir, 'queue.json', { refreshed_at: '2026-12-03T00:00:00Z', issues: {
     5: { title: 'Add search', pr: 50, pareto: { gain: 7, effort: 5, priority: 42, scored_at: '2026-11-28T00:00:00Z', rationale: 'one PR' } },
     6: { title: 'Polish', pareto: { gain: 2, effort: 9, priority: 4 } },
+    8: { title: 'Harden token check (V-SEC-03)', pareto: { gain: 7, effort: 4, priority: 49, scored_at: '2026-11-29T00:00:00Z', rationale: QUEUE_SEC_RATIONALE_A } },
+    9: { title: 'Tighten staging writer', labels: ['V-SEC-04'], pareto: { gain: 6, effort: 5, priority: 36, scored_at: '2026-11-29T00:00:00Z', rationale: QUEUE_SEC_RATIONALE_B } },
   } });
   write(root, 'documentation/reference/decision-log.md', `${LOG_HEAD}| 2018 | root-cause | a.ts | Skip the check | decideOne ran early |\n| 2018 | reuse | b.ts | Reuse helper \\| pipe | exists already |\n| PR #428 / #421 | reuse | d.ts | Reused parity shape | one-file-per-kind |\n`);
   write(root, 'documentation/reference/_archive/decision-log-1-100.md', `${LOG_HEAD}| 77 | approach | c.ts | Old approach | history |\n`);
@@ -61,10 +65,10 @@ describe('buildDecisionJournal projection', () => {
     withTempDir('journal', (root) => {
       const { records, skipped } = buildDecisionJournal(buildFixture(root));
       expect(skipped).toBe(0);
-      expect(records).toHaveLength(14);
+      expect(records).toHaveLength(16);
       for (const r of records) expect(checkRecord(r, SECTION)).toEqual([]);
       expect(kinds(records)).toEqual(['impl', 'owner', 'pareto', 'parked', 'route']);
-      expect(records.filter((r) => r.kind === 'pareto').map((r) => r.outcome).sort()).toEqual(['deferred', 'deferred', 'deferred', 'filed', 'not-worth', 'parked']);
+      expect(records.filter((r) => r.kind === 'pareto').map((r) => r.outcome).sort()).toEqual(['deferred', 'deferred', 'deferred', 'filed', 'filed', 'filed', 'not-worth', 'parked']);
       expect(new Set(records.map((r) => r.id)).size).toBe(records.length);
       expect(records.every((r) => r.repo === 'o/r')).toBe(true);
     });
@@ -191,6 +195,25 @@ describe('security findings', () => {
       expect(hidden.records.find((r) => r.id === 'pareto:F-00003')).toMatchObject({ text: 'V-SEC-03', reason: null, refs: { issues: [16], prs: [17] } });
       const shown = buildDecisionJournal(dir, { includeSecurityText: true }).records.find((r) => r.id === 'pareto:F-00003');
       expect(shown).toMatchObject({ text: SEC_SUMMARY, reason: SEC_REASON });
+    });
+  });
+
+  test('a queue issue naming a V-SEC code in its title or labels withholds its Pareto rationale unless includeSecurityText', () => {
+    withTempDir('journal', (root) => {
+      const dir = buildFixture(root);
+      const hidden = buildDecisionJournal(dir);
+      const text = JSON.stringify(hidden);
+      expect(text).not.toContain(QUEUE_SEC_RATIONALE_A);
+      expect(text).not.toContain(QUEUE_SEC_RATIONALE_B);
+      const byId = Object.fromEntries(hidden.records.map((r) => [r.id, r]));
+      expect(byId['pareto:8']).toMatchObject({ outcome: 'filed', reason: null, pareto: { priority: 49 } });
+      expect(byId['pareto:8'].text).toContain('Harden token check (V-SEC-03)');
+      expect(byId['pareto:9']).toMatchObject({ outcome: 'filed', reason: null, pareto: { priority: 36 } });
+      expect(byId['pareto:9'].text).toContain('Tighten staging writer');
+      expect(byId['pareto:5']).toMatchObject({ reason: 'one PR' });
+      const shown = Object.fromEntries(buildDecisionJournal(dir, { includeSecurityText: true }).records.map((r) => [r.id, r]));
+      expect(shown['pareto:8'].reason).toBe(QUEUE_SEC_RATIONALE_A);
+      expect(shown['pareto:9'].reason).toBe(QUEUE_SEC_RATIONALE_B);
     });
   });
 });

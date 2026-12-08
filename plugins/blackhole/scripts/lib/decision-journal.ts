@@ -37,7 +37,7 @@ export type DecisionJournalOptions = {
   contract?: DecisionRecordSection;
   /** Also project the rotated `documentation/reference/_archive/decision-log-*.md` rows. */
   includeArchives?: boolean;
-  /** Keep the summary and reason of `V-SEC-*` findings; off by default. */
+  /** Keep the summary and reason of `V-SEC-*` findings and the Pareto rationale of an issue naming a `V-SEC-<n>` code; off by default. */
   includeSecurityText?: boolean;
 };
 export type RecordFilters = { kind?: string; issue?: number; pr?: number; actor?: string; since?: string; text?: string };
@@ -52,6 +52,10 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const posInts = (v: unknown): number[] => (Array.isArray(v) ? v.filter((n): n is number => Number.isInteger(n) && n > 0) : []);
+const SECURITY_CODE = /\bV-SEC-\d+/i;
+/** A queue issue whose title or labels name a `V-SEC-<n>` code: its Pareto rationale may describe an unfixed vulnerability. */
+const namesSecurityCode = (issue: Record<string, unknown>): boolean =>
+  [issue.title, ...(Array.isArray(issue.labels) ? issue.labels : [])].some((v) => typeof v === 'string' && SECURITY_CODE.test(v));
 const DATE_LIKE = /^\d{4}-\d{2}-\d{2}(T[\d:.]+(Z|[+-]\d{2}:?\d{2})?)?$/;
 
 const FIELD_CHECKS: Record<string, (v: unknown, section: DecisionRecordSection, rec: Record<string, unknown>) => string | null> = {
@@ -211,7 +215,7 @@ function projectLedger(sink: Sink): void {
 
 /** Issues filed at a Pareto priority of 30 or more (the P4 bucket is below the filing gate). */
 function projectQueue(sink: Sink): void {
-  const { campaignDir, add } = sink;
+  const { campaignDir, opts, add } = sink;
   const queue = loadJson(path.join(campaignDir, 'queue.json'));
   if (queue.state === 'bad') sink.skip();
   if (queue.state === 'ok' && isRecord(queue.value) && isRecord(queue.value.issues)) {
@@ -223,10 +227,11 @@ function projectQueue(sink: Sink): void {
         continue;
       }
       if (paretoBucket(p.priority) === 'P4') continue;
+      const redacted = namesSecurityCode(issue) && !opts.includeSecurityText;
       add({
         id: `pareto:${key}`, kind: 'pareto', at: dateOf(p.scored_at, queue.value.refreshed_at), actor: 'orchestrator',
         refs: { issues: posInts([Number(key)]), prs: posInts([issue.pr]) },
-        text: `#${key} filed at Pareto ${p.priority}${str(issue.title) ? `: ${str(issue.title)}` : ''}`, reason: str(p.rationale), outcome: 'filed',
+        text: `#${key} filed at Pareto ${p.priority}${str(issue.title) ? `: ${str(issue.title)}` : ''}`, reason: redacted ? null : str(p.rationale), outcome: 'filed',
         pareto: { gain: p.gain, effort: p.effort, priority: p.priority },
         source: { store: 'queue.json', locator: `issues.${key}.pareto` },
       });
