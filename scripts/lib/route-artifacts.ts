@@ -7,6 +7,7 @@ import {
   type Manifest,
 } from './carry-staged-artifacts.ts';
 import { conceptApprovalsFor, parseConceptApproval, type ConceptApproval } from './concept-approval.ts';
+import { unquote } from './doc-status-vocabulary.ts';
 import { readJsonFile } from './fs.ts';
 import { bareSize } from './unit-size.ts';
 
@@ -190,8 +191,6 @@ export type PlanGateInput = {
   hasThreatModel?: boolean;
 };
 
-const unquote = (value: string | undefined): string => (value ?? '').replace(/^["']|["']$/g, '').trim();
-
 /** True when the route asks for a plan gate, so a missing plan is itself a refusal. */
 export const routeNeedsPlanGate = (route: RouteFlags | null): boolean =>
   route !== null && (route.ui === true || route.security_review_required === true);
@@ -204,12 +203,12 @@ export const routeNeedsPlanGate = (route: RouteFlags | null): boolean =>
 export const planGateVerdict = ({ route, size, frontmatter, hasThreatModel }: PlanGateInput): DispatchVerdict => {
   const reasons: string[] = [];
   if (route?.ui === true && bareSize(size) !== 'xs') {
-    const gate = unquote(frontmatter.ui_gate);
+    const gate = unquote(frontmatter.ui_gate ?? '');
     if (gate === 'pending') reasons.push('ui_gate: pending, awaiting owner interpretation approval');
     else if (gate !== 'approved') reasons.push('ui_gate missing (route.ui: true, size not xs)');
   }
   if (route?.security_review_required === true) {
-    if (unquote(frontmatter.threat_screen_passed) !== 'true' && hasThreatModel !== true) {
+    if (unquote(frontmatter.threat_screen_passed ?? '') !== 'true' && hasThreatModel !== true) {
       reasons.push('threat_screen_passed missing (security_review_required: true)');
     }
   }

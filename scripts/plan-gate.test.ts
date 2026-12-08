@@ -14,9 +14,9 @@ beforeEach(() => {
 });
 afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
 
-const plan = (issue: number, frontmatter: string) => {
+const plan = (issue: number, frontmatter: string, body = '') => {
   fs.mkdirSync(path.join(dir, 'plans'), { recursive: true });
-  fs.writeFileSync(path.join(dir, 'plans', `issue-${issue}.md`), `---\n${frontmatter}\n---\n\n# Plan\n`);
+  fs.writeFileSync(path.join(dir, 'plans', `issue-${issue}.md`), `---\n${frontmatter}\n---\n\n# Plan\n${body}`);
 };
 const run = (issue: number, route: { ui?: boolean; security_review_required?: boolean }) =>
   Bun.spawnSync(['bun', 'run', script, '--issue', String(issue), '--campaign-dir', dir, '--ui', String(route.ui === true), '--security-review-required', String(route.security_review_required === true)], { stderr: 'pipe', stdout: 'pipe' });
@@ -42,6 +42,20 @@ describe('plan-gate CLI', () => {
   test('a bare queue size xs skips the UI leg', () => {
     plan(9, 'issue: 9');
     expect(run(9, { ui: true }).exitCode).toBe(0);
+  });
+  test('security leg: exit 1 without threat_screen_passed or a Threat Model section', () => {
+    plan(7, 'issue: 7');
+    const r = run(7, { security_review_required: true });
+    expect(r.exitCode).toBe(1);
+    expect(r.stderr.toString()).toContain('threat_screen_passed missing');
+  });
+  test('security leg: a ## Threat Model heading in the body passes', () => {
+    plan(7, 'issue: 7', '\n## Threat Model\n\nSTRIDE table\n');
+    expect(run(7, { security_review_required: true }).exitCode).toBe(0);
+  });
+  test('security leg: threat_screen_passed true passes', () => {
+    plan(7, 'issue: 7\nthreat_screen_passed: true');
+    expect(run(7, { security_review_required: true }).exitCode).toBe(0);
   });
   test('exit 2 on a non-boolean flag value or the retired --route-json flag', () => {
     const base = ['bun', 'run', script, '--issue', '7', '--campaign-dir', dir];

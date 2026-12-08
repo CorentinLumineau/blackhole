@@ -627,6 +627,12 @@ describe('decide plan gate', () => {
     expect(prompt).not.toContain('odd');
     expect(prompt).not.toContain('rm -rf');
   });
+  test('parks a security-only route when the gate refuses and passes the security flag', async () => {
+    const { result, calls } = await decide({ exit: 1 }, { security_review_required: true });
+    expect(result.outcomes[0]).toMatchObject({ outcome: 'park', gate_exit: 1 });
+    const prompt = String(calls.find((c) => String(c.opts.label).startsWith('plan gate'))?.prompt);
+    expect(prompt).toContain('--ui false --security-review-required true');
+  });
   test('a route needing no gate spawns no gate agent', async () => {
     const { result, calls } = await decide({ exit: 1 }, {});
     expect(result.outcomes[0].outcome).toBe('implement');

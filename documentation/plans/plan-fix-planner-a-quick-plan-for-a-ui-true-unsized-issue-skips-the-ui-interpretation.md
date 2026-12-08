@@ -18,6 +18,7 @@ The `campaign-chains` decide mode returns `outcome: implement` for a `route.ui: 
 - `scripts/lib/route-artifacts.test.ts` (existing)
 - `scripts/plan-gate.ts` (new CLI, thin wrapper; exit 0 pass, 1 refuse with reasons on stderr, 2 usage)
 - `scripts/plan-gate.test.ts`
+- `scripts/lib/unit-size.ts` (shared `bareSize` normalizer for queue sizes such as `xs` and `size:xs`)
 - `workflows/campaign-chains.js` (decideOne runs the gate after `planOne`)
 - `workflows/campaign-chains.test.ts`
 - `src/references/phase-plan.md` and `src/references/worker-schemas.md` (one sentence each naming the decide-time check; no restatement of the rule)
