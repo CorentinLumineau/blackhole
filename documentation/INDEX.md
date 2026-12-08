@@ -487,6 +487,7 @@
 | reviews/review-feat-status-stale-check-gate-for-the-turn-end-status-refresh.md | Review artifact for issue #1929 (LGTM) | review | current | on file change |
 | reviews/review-feat-usage-usage-probe-from-oauth-and-claude-config-dir-cache-path.md | Review artifact for issue #1738 (LGTM) | review | current | on file change |
 | reviews/review-feat-wave-plan-r6-oversized-unit-refusal-at-implement-plan-budget-advisory.md | Review artifact for issue #1791 (LGTM) | review | current | on file change |
+| reviews/review-feat-waves-an-overlap-migration-slot-or-hot-file-hold-names-the-issue-it-conflic.md | Review artifact for issue #2051 (LGTM) | review | current | on file change |
 | reviews/review-feat-waves-bind-state-writes-and-worker-returns-to-the-wave-receipt-v-wave-02.md | Review artifact for issue #1790 (LGTM) | review | current | on file change |
 | reviews/review-feat-waves-deterministic-group-writer-and-stricter-group-coherence-guard-1952.md | Review artifact for issue #1952 (LGTM) | review | current | on file change |
 | reviews/review-feat-waves-group-related-issues-into-one-llm-sized-unit-1794.md | Review artifact for issue #1794 (LGTM) | review | current | on file change |
