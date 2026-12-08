@@ -560,6 +560,7 @@
 | reviews/review-refactor-hooks-validate-bash-command-js-repeats-the-same-tier-dispatch-block-fou.md | Review artifact for issue #980 (LGTM) | review | current | on file change |
 | reviews/review-refactor-validate-worker-json-dedupe-the-dispatch-reverify-guard.md | Review artifact for issue #1849 (LGTM) | review | current | on file change |
 | reviews/review-review-aggregate-passes-a-finding-with-no-vcode-into-its-output.md | Review artifact for issue #1800 (LGTM) | review | current | on file change |
+| reviews/review-status-page-decisions-panel-and-board-card-decision-counts-adr-083-slice-2.md | Review artifact for issue #2059 (LGTM) | review | current | on file change |
 | reviews/review-test-build-harness-integration-test-for-the-skills-sh-branch-of-model-routing-md.md | Review artifact for issue #713 (LGTM) | review | current | on file change |
 | reviews/review-test-campaign-status-reconcile-summaryonly-test-against-mergedonly-after-1806-18.md | Review artifact for issue #1811 (LGTM) | review | current | on file change |
 | reviews/review-test-carry-target-allowlist-reject-branch-is-untested-coverage-reads-100-but-the.md | Review artifact for issue #979 (LGTM) | review | current | on file change |
