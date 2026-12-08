@@ -197,12 +197,14 @@ const USAGE_PAUSE: UsageVerdictName[] = ['NO-SPAWN', 'STOP-WORKERS', 'PACE-WAIT'
  * `parallelMax` less the live dispatch stamps of every campaign; a pause verdict gives 0 and keeps the
  * merge actions. Fill order: actions (no slot), drain units, continuing units, new units, each in
  * `orderReady` order. A heavy step needs a test slot and is deferred while the resource gate defers.
- * Overlap, migration and hot-file holds compare only units of the same repo.
+ * Overlap, migration and hot-file holds compare only units of the same repo and name the blocking
+ * peer (`repo#N`) in the hold's `detail`.
  */
 export function planWave(input: WaveInput): WavePlan {
   const { campaigns, parallelMax, pace, usage, resource, verdictFor } = input;
   const skipped = new Set(input.skip ?? []);
-  const live = campaigns.reduce((n, c) => n + Object.values(c.issues).filter((i) => i.dispatch).length, 0);
+  const holdsStamp = (i: QueueIssue): boolean => Boolean(i.dispatch) && !isDone(i);
+  const live = campaigns.reduce((n, c) => n + Object.values(c.issues).filter(holdsStamp).length, 0);
   const pause = pace?.verdict === 'STOP-NEW' || (usage !== null && usage !== undefined && USAGE_PAUSE.includes(usage.verdict));
   const paceSlots = pace?.verdict === 'THROTTLE' ? 1 : parallelMax;
   const slots = pause ? 0 : Math.max(0, Math.min(paceSlots, usage?.workers ?? parallelMax, parallelMax - live));
@@ -262,20 +264,25 @@ export function planWave(input: WaveInput): WavePlan {
 
   const units: WaveUnit[] = [];
   const deferred: WavePlan['deferred'] = [];
-  const claimed = (repo: string): QueueIssue[] => [
-    ...campaigns.flatMap((c) => (c.repo === repo ? Object.values(c.issues).filter((i) => i.dispatch) : [])),
-    ...units.filter((u) => u.repo === repo).map((u) => cands.find((x) => x.unit === u)!.issue),
+  const claimed = (repo: string): { id: string; issue: QueueIssue }[] => [
+    ...campaigns.flatMap((c) => (c.repo === repo
+      ? Object.entries(c.issues).filter(([, i]) => holdsStamp(i)).map(([key, issue]) => ({ id: `${c.repo}#${key}`, issue }))
+      : [])),
+    ...units.filter((u) => u.repo === repo).map((u) => ({ id: u.id, issue: cands.find((x) => x.unit === u)!.issue })),
   ];
   let heavy = 0;
   for (const kind of ['drain', 'continue', 'new'] as const) {
     for (const { unit, issue, hot } of cands.filter((x) => x.unit.kind === kind)) {
       const hold = (reason: string, detail?: string[]) => held.push({ id: unit.id, issue: unit.issue, reason, ...(detail ? { detail } : {}) });
       const paths = issue.touch_paths ?? [];
-      const peers = claimed(unit.repo);
+      const peers = kind === 'drain' ? [] : claimed(unit.repo);
+      const overlap = paths.length ? peers.find((o) => o.issue.touch_paths && touchPathsOverlap(paths, o.issue.touch_paths)) : undefined;
+      const migration = issue.migration_slot ? peers.find((o) => o.issue.migration_slot) : undefined;
+      const hotPeer = paths.length && globsMatchFiles(paths, hot) ? peers.find((o) => o.issue.touch_paths && globsMatchFiles(o.issue.touch_paths, hot)) : undefined;
       if (units.length >= slots) hold('no-slot');
-      else if (kind !== 'drain' && peers.some((o) => paths.length && o.touch_paths && touchPathsOverlap(paths, o.touch_paths))) hold('overlap');
-      else if (kind !== 'drain' && issue.migration_slot && peers.some((o) => o.migration_slot)) hold('migration-slot');
-      else if (kind !== 'drain' && paths.length && globsMatchFiles(paths, hot) && peers.some((o) => o.touch_paths && globsMatchFiles(o.touch_paths, hot))) hold('hot-file');
+      else if (overlap) hold('overlap', [overlap.id]);
+      else if (migration) hold('migration-slot', [migration.id]);
+      else if (hotPeer) hold('hot-file', [hotPeer.id]);
       else {
         const verdict = unit.step === 'implement' || unit.step === 'implement-docs' ? verdictFor?.(unit.repo, unit.issue) : undefined;
         if (verdict && !verdict.ok) hold('dispatch-refused', verdict.reasons);

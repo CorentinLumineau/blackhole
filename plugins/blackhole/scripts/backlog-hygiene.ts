@@ -6,11 +6,13 @@ import {
   applyCloseProposals,
   closeCandidates,
   executeStaleClaimReleases,
+  executeStateLabelPlan,
   executeStrayPhaseCleanup,
   findStaleOwnClaims,
   findStrayPhaseLabels,
   parseCloseProposals,
   planCategoryLabels,
+  planStateLabels,
   readAppLabelMap,
   type CloseCandidate,
   type CloseExecutionReport,
@@ -18,17 +20,19 @@ import {
   type StaleClaimCandidate,
 } from './lib/backlog-hygiene.ts';
 import { MERGED_PR_LIMIT } from './lib/campaign-status/forge.ts';
+import { readClaimLabels } from './lib/claim-release.ts';
+import { STATE_LABEL_WRITE_CAP } from './lib/config-defaults.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
 import { adapterForCampaign } from './lib/forge-adapter/for-campaign.ts';
 import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
-import { readLaneConfig } from './lib/lane.ts';
+import { LANE_LABEL_PREFIX, readLaneConfig } from './lib/lane.ts';
 import { ISSUE_LIMIT } from './lib/pareto-score.ts';
 import { peerClaims, type DetectResult } from './lib/peer-campaigns.ts';
 import { detectForCampaign } from './peer-campaigns.ts';
 
 // Backlog hygiene at bootstrap (`forge-sync.md` § Backlog hygiene, ADR-067):
-//   run     release stale own-lane claims and add missing kind/* and app:* labels (plus optional --proposals-file)
+//   run     release stale own-lane claims, add missing kind/* and app:* labels, repair state labels (plus optional --proposals-file)
 //   detect  print {claims, candidates, labels} JSON for the orchestrator's classifier
 //   close   gate and apply classifier proposals from --proposals-file <json>
 
@@ -45,12 +49,14 @@ type HygieneConfigJson = {
   scope_labels?: string[];
   catchup?: unknown;
   issue_labels?: unknown;
+  claim_labels?: unknown;
 };
 
 type LoadedContext = {
   config: HygieneConfigJson;
   queue: QueueJson | null;
   adapter: ForgeAdapter;
+  claimLabels: string[];
   lane: string | null;
   leaseHours: number;
   peers: Record<string, string>;
@@ -77,6 +83,7 @@ function loadContext(
     config,
     queue,
     adapter: opts.adapter ?? adapterForCampaign(campaignDir, { repo: config.repo as string, forge: config.forge }),
+    claimLabels: readClaimLabels(config),
     lane: opts.lane ?? laneConfig.lane,
     leaseHours: laneConfig.leaseHours,
     peers: peerClaims(detected?.peers ?? []),
@@ -93,6 +100,12 @@ export type ReportCounts = {
   failed?: number;
   abortedReason?: string;
   appPassSkipped?: boolean;
+  stateLabels?: number;
+  stateDeferred?: number;
+  stateCap?: number;
+  stateHeld?: number;
+  stateAbortedReason?: string;
+  claimLabelsUnset?: number;
 };
 
 /** Formats the single-line launch-summary hygiene report. */
@@ -102,6 +115,11 @@ export function formatReportLine(counts: ReportCounts): string {
   if (counts.failed) notes.push(`failed ${counts.failed}`);
   if (counts.abortedReason) notes.push(`held: ${counts.abortedReason}`);
   if (counts.appPassSkipped) notes.push('app labels skipped: issue_labels.apps unset');
+  if (counts.stateLabels) notes.push(`state labels ${counts.stateLabels}`);
+  if (counts.stateDeferred) notes.push(`deferred ${counts.stateDeferred} (cap ${counts.stateCap})`);
+  if (counts.stateHeld) notes.push(`state held ${counts.stateHeld}`);
+  if (counts.stateAbortedReason) notes.push(`state labels held: ${counts.stateAbortedReason}`);
+  if (counts.claimLabelsUnset) notes.push(`claim_labels unset: ${counts.claimLabelsUnset} open issues carry in-progress:*`);
   return notes.length ? `${base}; ${notes.join('; ')}` : base;
 }
 
@@ -207,11 +225,14 @@ export async function runHygiene(campaignDir: string, opts: RunOptions = {}): Pr
 
   const appMap = readAppLabelMap(ctx.config);
   const scope = readScope(ctx.config);
-  const [issues, prs, closedIssuesList, closedPrsList] = await Promise.all([
+  const [issues, prs, closedIssuesList, closedPrsList, closedByClaimLabel] = await Promise.all([
     ctx.adapter.issueList({ state: 'open', limit: ISSUE_LIMIT }),
     ctx.adapter.prList({ state: 'open', limit: MERGED_PR_LIMIT }),
     ctx.adapter.issueList({ state: 'closed', limit: 100 }),
     ctx.adapter.prList({ state: 'closed', limit: 100 }),
+    Promise.all(
+      ctx.claimLabels.map((label) => ctx.adapter.issueList({ state: 'closed', labels: [label], limit: ISSUE_LIMIT })),
+    ),
   ]);
 
   const stale = findStaleOwnClaims({
@@ -287,7 +308,56 @@ export async function runHygiene(campaignDir: string, opts: RunOptions = {}): Pr
     actions.push(`failed phase clear on ${f.type} #${f.number}: ${f.error}`);
   }
 
-  const failedCount = releaseReport.failed.length + closeFailedCount + labelFailed + phaseCleanup.failed.length;
+  // Feeds `PlanStateLabelsInput.skip`. A closed issue only ever loses its claim label in that plan,
+  // which no earlier pass removes, so it is not skipped.
+  const openNumbers = new Set(issues.map((i) => i.number));
+  const touched = new Set<number>([
+    ...releasedSet,
+    ...closedNumbers,
+    ...phaseCleanup.cleared.filter((c) => c.type === 'issue' && openNumbers.has(c.number)).map((c) => c.number),
+  ]);
+  const closedWithClaim = closedByClaimLabel
+    .flat()
+    .filter((i) => i.state !== 'OPEN' && i.labels.some((l) => ctx.claimLabels.includes(l.name)));
+  const stateIssues = [...new Map([...closedWithClaim, ...issues].map((i) => [i.number, i])).values()];
+  const statePlan = planStateLabels({
+    issues: stateIssues,
+    skip: touched,
+    prs,
+    queue: ctx.queue,
+    claimLabels: ctx.claimLabels,
+    lane: ctx.lane,
+    leaseHours: ctx.leaseHours,
+    now: opts.now ?? Date.now(),
+    peerClaims: ctx.peers,
+    peersUnreadable: ctx.peersUnreadable,
+    issueLimit: ISSUE_LIMIT,
+    prLimit: MERGED_PR_LIMIT,
+  });
+  const stateReport = await executeStateLabelPlan(ctx.adapter, statePlan.changes, {
+    dryRun,
+    cap: STATE_LABEL_WRITE_CAP,
+  });
+  const describeChange = (c: { add: string[]; remove: string[] }): string =>
+    [...c.add.map((l) => `+${l}`), ...c.remove.map((l) => `-${l}`)].join(' ');
+  for (const c of stateReport.applied) {
+    actions.push(`${dryRun ? 'would repair' : 'repaired'} state labels on #${c.issue}: ${describeChange(c)}`);
+  }
+  for (const c of stateReport.deferred) actions.push(`deferred state labels on #${c.issue}: ${describeChange(c)}`);
+  for (const f of stateReport.failed) actions.push(`failed state labels on #${f.issue}: ${f.error}`);
+  const stateHeld = statePlan.abortedReason ? [] : statePlan.held;
+  for (const h of stateHeld) actions.push(`held state labels on #${h.issue}: ${h.reason}`);
+  const claimLabelsUnset =
+    ctx.claimLabels.length === 0
+      ? issues.filter((i) => i.labels.some((l) => l.name.startsWith(LANE_LABEL_PREFIX))).length
+      : 0;
+
+  const failedCount =
+    releaseReport.failed.length +
+    closeFailedCount +
+    labelFailed +
+    phaseCleanup.failed.length +
+    stateReport.failed.length;
   return {
     actions,
     failedCount,
@@ -300,6 +370,12 @@ export async function runHygiene(campaignDir: string, opts: RunOptions = {}): Pr
       failed: failedCount,
       abortedReason: stale.abortedReason,
       appPassSkipped: appMap === null,
+      stateLabels: stateReport.applied.length,
+      stateDeferred: stateReport.deferred.length,
+      stateCap: STATE_LABEL_WRITE_CAP,
+      stateHeld: stateHeld.length,
+      stateAbortedReason: statePlan.abortedReason,
+      claimLabelsUnset,
     }),
   };
 }
