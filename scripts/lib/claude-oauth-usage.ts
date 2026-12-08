@@ -49,6 +49,7 @@ export const keychainServiceName = (env: NodeJS.ProcessEnv = process.env): strin
   return `${KEYCHAIN_SERVICE_PREFIX}-${createHash('sha256').update(dir).digest('hex').slice(0, 8)}`;
 };
 
+/** Injection seam for the Keychain lookup: takes a service name, returns the stored secret text or null when unavailable. */
 export type KeychainReader = (service: string) => string | null;
 
 /** Read-only `find-generic-password` lookup; stdout is returned in memory and stderr is discarded.
