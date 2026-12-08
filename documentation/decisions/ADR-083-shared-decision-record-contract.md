@@ -1,6 +1,6 @@
 ---
 type: adr
-summary: "One decision-record contract shared by mercure and blackhole: a record shape and kind enum published as a decision_record section of the doc contract both plugins already exchange; blackhole projects its existing decision stores into it at read time, with no new store, for a status-page Decisions panel and board-card counts; three follow-up slices"
+summary: "One decision-record contract shared by mercure and blackhole: a record shape and kind enum published as a decision_record section of the doc contract each plugin already ships; blackhole projects its existing decision stores into it at read time, with no new store, for a status-page Decisions panel and board-card counts; three follow-up slices"
 status: accepted
 review_trigger: "on ADR acceptance"
 created: 2026-12-08
@@ -41,8 +41,9 @@ Mercure's documentation framework (read 2026-12-08 at the mercure checkout) alre
 the lifecycle frontmatter schema and doc types (`mercure-plugin/rules/mercure-doc-governance.md`
 § Lifecycle Frontmatter Schema), the ADR template with frontmatter
 (`mercure-plugin/templates/adr-template.md`), the ADR and decisions-INDEX conventions, and a
-machine-readable contract for consuming plugins (`mercure-plugin/schemas/doc-contract.json`,
-which blackhole resolves per campaign under ADR-077). It also defines the Hard Choice Decision
+machine-readable contract for consuming plugins (`mercure-plugin/schemas/doc-contract.json`).
+Blackhole resolves a doc contract per campaign under ADR-077, but its loader does not read that
+file today (see D3). It also defines the Hard Choice Decision
 Record format (Context, Alternatives, Choice, Rationale, Confidence:
 `mercure-plugin/rules/references/hard-choice-protocol.md`,
 `skills/x-implement/references/approach-verification.md`). Mercure does not persist those
@@ -107,10 +108,13 @@ keeps its one home, the store its writer already owns (ADR-052 § Decision, "eac
 home"). The journal is a pure read-time projection of those stores. `owner-decisions.json`
 keeps its readable shape because `scripts/lib/concept-approval.ts:29` reads it for the V-AUTO-03
 gate. The orchestrator stays the sole writer of every store it writes today. The contract
-travels as an optional `decision_record` section of the doc contract both plugins already
-exchange (`scripts/lib/doc-contract.default.json` in blackhole,
-`mercure-plugin/schemas/doc-contract.json` in mercure, resolved by `scripts/lib/doc-contract.ts`
-under ADR-077). The section declares `schema_version`, the field table D1, the kind and outcome
+travels as an optional `decision_record` section of the doc contract each plugin already
+ships (`scripts/lib/doc-contract.default.json` in blackhole,
+`mercure-plugin/schemas/doc-contract.json` in mercure). The two files are not exchanged yet:
+`scripts/lib/doc-contract.ts` looks for mercure's copy at `documentation/schema/doc-contract.json`
+under the installed mercure root (`DOC_CONTRACT_RELATIVE_PATH`), not at `schemas/doc-contract.json`,
+and mercure's file has other top-level keys than the `lifecycle` and `archive` sections the
+loader parses. Slice 1 closes that gap. The section declares `schema_version`, the field table D1, the kind and outcome
 enums D2 and the decision-log columns (`PR/Issue | Kind | Touch Paths | Decision | Why`). A
 loader that does not know the section drops it (unknown keys are dropped), so either plugin can
 ship it first.
@@ -125,7 +129,7 @@ by default.
 
 **D5. One header convention.** Every ADR either plugin adds from now on uses lifecycle
 frontmatter (`type`, `summary`, `status`, `review_trigger`, `created`, `last_updated`,
-`related`), as blackhole's ADRs and mercure's newer ADRs (for example ADR-140) already do.
+`related`), as blackhole's ADRs and mercure's newer ADRs (for example mercure's own ADR numbered 140) already do.
 Mercure's extra template keys (`number`, `title`, `supersedes`, `scope`, `tracking_initiative`)
 stay mercure-only and optional. Older bold-header ADRs are not migrated.
 
@@ -159,6 +163,8 @@ Touch paths: `scripts/lib/doc-contract.default.json`, `scripts/lib/doc-contract.
 - [ ] `--kind`, `--issue`, `--pr`, `--actor`, `--since`, `--text` each return only matching records; `route` records appear only under `--kind route` (unit tests).
 - [ ] Archived decision-log rows appear only with `--include-archives` (unit test).
 - [ ] A malformed store row is skipped and counted in a `skipped` field, never thrown (unit test).
+- [ ] The loader resolves mercure's contract at the path mercure publishes (`schemas/doc-contract.json` under the installed plugin root), parses the `decision_record` section into the resolved contract, and `hashDocContract` covers it: a fixture whose mercure section differs from the bundled one changes the hash (unit test).
+- [ ] A `pareto` record built from a `V-SEC-*` finding carries only the V-code and its issue or PR ref; its summary and reason are omitted from the projection unless `--include-security-text` is passed (unit test).
 - [ ] The projection reuses `readDecisions` (`scripts/lib/campaign-status/record.ts:93`) and the pending-decisions helpers instead of re-reading those files (review check, V-INT-02).
 
 **Slice 2: status page Decisions panel and board view** (blackhole repo).
@@ -169,6 +175,7 @@ Touch paths: `scripts/lib/campaign-status/**`, `templates/status-dashboard/index
 - [ ] Route records are absent by default and present when the `route` filter is active (test).
 - [ ] Each board card with at least one record shows `N decisions` linking to the panel filtered on that issue (test).
 - [ ] Every record field is HTML-escaped before render; a record whose text is `<script>alert(1)</script>` renders as text (test, V-SEC-04).
+- [ ] The page never passes `--include-security-text`: a fixture `V-SEC-*` finding's summary and reason are absent from the rendered HTML (test), and `src/references/status-page.md` states that the page's visibility is the publishing platform's, not a repo control.
 - [ ] R-006 in `product-principles.md` is amended to the new order with `rulings_revision` incremented by 1, and the PR carries visual evidence (V-VIS-01).
 
 **Slice 3: mercure persists and publishes decision records** (filed on the mercure repo).
@@ -297,9 +304,13 @@ for decisions it currently loses, through a contract it already publishes.
 
 Negative: the projection must follow every change to a source shape. Derived ids for
 `queue.json` and scope rows are less stable than stored ids. The contract exists in two files
-(one per plugin); a drift between them surfaces as a doc-contract hash change on the doc-health
-signal (`V-DOCHEALTH-03`), not as a blocking check. Records shown on the status page include
-owner free text and route rationales, so the page's private-by-default publishing matters more.
+(one per plugin). Until slice 1 lands, nothing detects a drift between them: the loader does not
+read mercure's file, and `hashDocContract` hashes only the parsed contract, which drops unknown
+sections. After slice 1 a drift surfaces as a doc-contract hash change on the doc-health signal
+(`V-DOCHEALTH-03`), not as a blocking check. Records shown on the status page include owner free
+text, route rationales and finding reasons. The page's private-by-default publishing is platform
+behaviour that nothing in the repo enforces, and the owner can share the link, so slice 2 keeps
+security finding text out of the page instead of relying on it.
 
 ## Gate
 
