@@ -2,12 +2,15 @@ import { describe, expect, it } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from './fs.ts';
+import { parseParetoLine } from './pareto.ts';
 import {
   computeDedupKey,
   dedupFindings,
   loadContract,
   mapToIssueDrafts,
   mapToLedgerRows,
+  scoreFinding,
+  splitByWorth,
   validateFindingsEnvelope,
   type AuditFinding,
 } from './audit-findings.ts';
@@ -117,7 +120,7 @@ describe('mapToIssueDrafts', () => {
     const [d] = mapToIssueDrafts([finding()], { skill: 'x-analyze', mode: 'quality', repo: 'org/repo' });
     expect(d.title.startsWith('[audit] x-analyze quality')).toBe(true);
     expect(d.title).toContain('org/repo');
-    expect(d.labels).toEqual(['audit/remediation']);
+    expect(d.labels).toEqual(['audit/remediation', 'pareto:P3']);
     expect(d.body).toContain(`<!-- audit-dedup: ${computeDedupKey(finding())} -->`);
     expect(d.body).toContain('category: audit');
   });
@@ -143,5 +146,47 @@ describe('dedupFindings', () => {
     const r = dedupFindings([finding()], { priorRuns: [], openIssueBodies: [], ledgerSummaries: [] });
     expect(r.kept).toHaveLength(1);
     expect(r.dropped).toHaveLength(0);
+  });
+});
+
+describe('optional gain and effort', () => {
+  const envelope = (over: Record<string, unknown>) => ({ contract_version: '1.2.0', findings: [{ ...finding(), ...over }] });
+
+  it('accepts a finding with and without gain/effort', () => {
+    expect(validateFindingsEnvelope(envelope({}), contract).ok).toBe(true);
+    expect(validateFindingsEnvelope(envelope({ gain: 9, effort: 2 }), contract).ok).toBe(true);
+  });
+
+  it.each([
+    ['gain', 0],
+    ['effort', 11],
+    ['gain', 5.5],
+    ['gain', '5'],
+  ])('rejects %s=%p', (key, value) => {
+    const r = validateFindingsEnvelope(envelope({ [key]: value }), contract);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errors).toContain('findings[0]: gain|effort must be an integer in 1..10');
+  });
+
+  it('scores an unscored finding from its severity', () => {
+    expect(scoreFinding(finding({ severity: 'HIGH' }))).toEqual({ gain: 7, effort: 5, priority: 42 });
+    expect(scoreFinding(finding({ severity: 'LOW' })).priority).toBe(18);
+    expect(scoreFinding(finding({ gain: 9, effort: 2 }))).toEqual({ gain: 9, effort: 2, priority: 81 });
+  });
+
+  it('puts an unscored LOW below the floor and an unscored MEDIUM at it', () => {
+    const { worth, below } = splitByWorth([finding({ id: 'L', severity: 'LOW' }), finding({ id: 'M', severity: 'MEDIUM' })]);
+    expect(below.map((f) => f.id)).toEqual(['L']);
+    expect(worth.map((f) => f.id)).toEqual(['M']);
+  });
+
+  it('drafts one Pareto line and the pareto label', () => {
+    const [d] = mapToIssueDrafts([finding()], { skill: 's', mode: 'm', repo: 'a/b' }, contract);
+    expect(d.body.split('\n').filter((l) => l.startsWith('Pareto:'))).toEqual(['Pareto: gain=7 effort=5 priority=42']);
+    expect(d.labels).toEqual(['audit/remediation', 'pareto:P3']);
+    expect(parseParetoLine(d.body)).toEqual({ gain: 7, effort: 5, priority: 42 });
+    const [hi] = mapToIssueDrafts([finding({ gain: 9, effort: 2 })], { skill: 's', mode: 'm', repo: 'a/b' }, contract);
+    expect(hi.body).toContain('Pareto: gain=9 effort=2 priority=81');
+    expect(hi.labels).toEqual(['audit/remediation', 'pareto:P1']);
   });
 });

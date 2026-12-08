@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import * as path from 'path';
 import { readJsonFile } from './fs.ts';
+import { PARETO_FILING_FLOOR, formatParetoLine, paretoLabel, paretoPriority } from './pareto.ts';
 import { MERCURE_SEVERITY_TIERS } from './worker-json/constants.ts';
 
 // Adapter for the Mercure-owned audit contract vendored at documentation/audits/mercure-audit-contract.json.
@@ -31,6 +32,8 @@ export type AuditFinding = {
   remediation: string;
   dedup_key: string;
   rule?: string;
+  gain?: number;
+  effort?: number;
 };
 
 export type LedgerRowDraft = {
@@ -88,6 +91,13 @@ export const validateFindingsEnvelope = (
     if (typeof f.dimension === 'string' && !contract.dimensions.includes(f.dimension)) {
       errors.push(`findings[${i}]: dimension ${f.dimension} not in contract`);
     }
+    for (const key of ['gain', 'effort']) {
+      const v = f[key];
+      if (v !== undefined && !(typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 10)) {
+        errors.push(`findings[${i}]: gain|effort must be an integer in 1..10`);
+        break;
+      }
+    }
   });
   return errors.length > 0 ? { ok: false, errors } : { ok: true, findings: env.findings as AuditFinding[] };
 };
@@ -117,6 +127,21 @@ export const mapToLedgerRows = (
     created_at: ctx.now.toISOString(),
   }));
 
+// Severity fallback for a finding the auditor left unscored: effort 5, gain by severity.
+const FALLBACK_EFFORT = 5;
+const FALLBACK_GAIN: Record<string, number> = { CRITICAL: 9, HIGH: 7, MEDIUM: 5, LOW: 3 };
+
+export const scoreFinding = (f: Pick<AuditFinding, 'severity' | 'gain' | 'effort'>): { gain: number; effort: number; priority: number } => {
+  const gain = f.gain ?? FALLBACK_GAIN[f.severity] ?? FALLBACK_GAIN.LOW;
+  const effort = f.effort ?? FALLBACK_EFFORT;
+  return { gain, effort, priority: paretoPriority(gain, effort) };
+};
+
+export const splitByWorth = (findings: AuditFinding[]): { worth: AuditFinding[]; below: AuditFinding[] } => ({
+  worth: findings.filter((f) => scoreFinding(f).priority >= PARETO_FILING_FLOOR),
+  below: findings.filter((f) => scoreFinding(f).priority < PARETO_FILING_FLOOR),
+});
+
 export const mapToIssueDrafts = (
   findings: AuditFinding[],
   ctx: { skill: string; mode: string; repo: string },
@@ -128,7 +153,7 @@ export const mapToIssueDrafts = (
       .replace('<mode>', ctx.mode)
       .replace('<repo>', ctx.repo)
       .replace(/ …$/, ` ${f.title}`),
-    labels: [contract.labels.remediation],
+    labels: [contract.labels.remediation, paretoLabel(scoreFinding(f).priority)],
     body: [
       `<!-- audit-dedup: ${computeDedupKey(f)} -->`,
       `category: ${contract.category}`,
@@ -141,6 +166,8 @@ export const mapToIssueDrafts = (
       '',
       '## Remediation',
       f.remediation,
+      '',
+      formatParetoLine(scoreFinding(f)),
     ].join('\n'),
   }));
 

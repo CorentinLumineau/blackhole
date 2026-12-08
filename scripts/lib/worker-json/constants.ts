@@ -53,7 +53,7 @@ export const HUNTER_STATUSES = ['complete', 'error', PARTIAL_STATUS] as const;
 export const AUDITOR_STATUSES = ['complete', 'blocked', 'error', PARTIAL_STATUS] as const;
 // Why a remediation row filed no new issue (`dedup`); `new` means an issue was filed. The three
 // reasons are `dedupFindings`' `DedupReason` (scripts/lib/audit-findings.ts).
-export const AUDITOR_DEDUP_VALUES = ['new', 'open-issue', 'prior-run', 'ledger'] as const;
+export const AUDITOR_DEDUP_VALUES = ['new', 'open-issue', 'prior-run', 'ledger', 'below-threshold'] as const;
 
 // Issue #492 — `partial_result` field shapes (`worker-schemas.md` § Partial result). A local,
 // deliberately separate list from `scripts/lib/build/facts.ts`'s `PHASE_NAMES` — that module is
