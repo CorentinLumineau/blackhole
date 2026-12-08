@@ -48,7 +48,7 @@ const buildFixture = (root: string): string => {
     5: { title: 'Add search', pr: 50, pareto: { gain: 7, effort: 5, priority: 42, scored_at: '2026-11-28T00:00:00Z', rationale: 'one PR' } },
     6: { title: 'Polish', pareto: { gain: 2, effort: 9, priority: 4 } },
   } });
-  write(root, 'documentation/reference/decision-log.md', `${LOG_HEAD}| 2018 | root-cause | a.ts | Skip the check | decideOne ran early |\n| 2018 | reuse | b.ts | Reuse helper \\| pipe | exists already |\n`);
+  write(root, 'documentation/reference/decision-log.md', `${LOG_HEAD}| 2018 | root-cause | a.ts | Skip the check | decideOne ran early |\n| 2018 | reuse | b.ts | Reuse helper \\| pipe | exists already |\n| PR #428 / #421 | reuse | d.ts | Reused parity shape | one-file-per-kind |\n`);
   write(root, 'documentation/reference/_archive/decision-log-1-100.md', `${LOG_HEAD}| 77 | approach | c.ts | Old approach | history |\n`);
   return dir;
 };
@@ -61,7 +61,7 @@ describe('buildDecisionJournal projection', () => {
     withTempDir('journal', (root) => {
       const { records, skipped } = buildDecisionJournal(buildFixture(root));
       expect(skipped).toBe(0);
-      expect(records).toHaveLength(13);
+      expect(records).toHaveLength(14);
       for (const r of records) expect(checkRecord(r, SECTION)).toEqual([]);
       expect(kinds(records)).toEqual(['impl', 'owner', 'pareto', 'parked', 'route']);
       expect(records.filter((r) => r.kind === 'pareto').map((r) => r.outcome).sort()).toEqual(['deferred', 'deferred', 'deferred', 'filed', 'not-worth', 'parked']);
@@ -83,6 +83,7 @@ describe('buildDecisionJournal projection', () => {
       expect(byId['campaign_scope#1']).toMatchObject({ kind: 'pareto', outcome: 'parked', reason: 'Pareto 27' });
       expect(byId['impl:2018#1']).toMatchObject({ kind: 'impl', outcome: 'root-cause', actor: 'implementer', at: '2026-12-01' });
       expect(byId['impl:2018#2'].text).toBe('Reuse helper | pipe');
+      expect(byId['impl:421#1']).toMatchObject({ kind: 'impl', refs: { issues: [421], prs: [428] } });
       expect(OUTCOME_BY_ID(Object.values(byId))['owner-decisions.json#1']).toBeNull();
     });
   });
@@ -109,6 +110,11 @@ describe('filterRecords', () => {
   test('kind', () => expect(filterRecords(journal(), { kind: 'parked' }).map((r) => r.id)).toEqual(['parked:PD-2']));
   test('issue', () => expect(filterRecords(journal(), { issue: 13 }).map((r) => r.id).sort()).toEqual(['pareto:F-00001', 'pareto:F-00002']));
   test('pr', () => expect(filterRecords(journal(), { pr: 50 }).map((r) => r.id)).toEqual(['pareto:5']));
+  test('a decision-log PR cell matches --pr, never --issue', () => {
+    expect(filterRecords(journal(), { pr: 428 }).map((r) => r.id)).toEqual(['impl:421#1']);
+    expect(filterRecords(journal(), { issue: 428 })).toEqual([]);
+    expect(filterRecords(journal(), { issue: 421 }).map((r) => r.id)).toEqual(['impl:421#1']);
+  });
   test('actor', () => expect(new Set(filterRecords(journal(), { actor: 'implementer' }).map((r) => r.kind))).toEqual(new Set(['impl'])));
   test('since keeps records on or after the date', () => {
     const ids = filterRecords(journal(), { since: '2026-11-27' }).map((r) => r.id);

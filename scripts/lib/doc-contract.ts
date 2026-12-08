@@ -24,6 +24,7 @@ export type DocContract = {
   decision_record: DecisionRecordSection;
 };
 export type DecisionRecordField = { name: string; type: string; required: boolean };
+/** The `decision_record` contract section: the field set, kinds and per-kind outcomes every decision record must satisfy, plus the decision-log table columns. */
 export type DecisionRecordSection = {
   schema_version: number;
   fields: DecisionRecordField[];

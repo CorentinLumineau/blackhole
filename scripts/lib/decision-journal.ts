@@ -5,6 +5,7 @@ import { readJsonFile } from './fs.ts';
 import { DECISIONS_FILE, readDecisions, readScopeEntries } from './campaign-status/record.ts';
 import { readPendingDecisions } from './campaign-status/pending-decisions.ts';
 import { paretoBucket } from './pareto.ts';
+import { splitUnescapedPipes, unescapeTableCell } from './check-common.ts';
 
 // A read-time projection of the campaign's existing decision stores into the shared decision
 // record shape (ADR-083 D1/D2). Nothing here opens a file for writing: each fact keeps its one
@@ -12,6 +13,7 @@ import { paretoBucket } from './pareto.ts';
 
 export type DecisionRefs = { issues: number[]; prs: number[] };
 export type DecisionPareto = { gain: number; effort: number; priority: number };
+/** One decision projected from a store into the shared record shape; `source` names the one store that owns the fact. */
 export type DecisionRecord = {
   id: string;
   kind: string;
@@ -25,7 +27,9 @@ export type DecisionRecord = {
   pareto: DecisionPareto | null;
   source: { store: string; locator: string };
 };
+/** The projected records, newest first, and the count of rows skipped for failing the contract. */
 export type DecisionJournal = { records: DecisionRecord[]; skipped: number };
+/** Where to read from and what to include when building a journal; every field is optional. */
 export type DecisionJournalOptions = {
   /** Repo root holding `documentation/`; defaults to the campaign dir's parent. */
   repoRoot?: string;
@@ -91,10 +95,6 @@ const loadJson = (file: string): Loaded => {
 
 const dateOf = (...candidates: unknown[]): string => candidates.map(str).find((c) => c !== null && DATE_LIKE.test(c)) ?? NEVER_DATED;
 
-/** Splits one markdown table row on unescaped pipes, unescaping `\|` in each cell. */
-const splitRow = (line: string): string[] =>
-  line.trim().replace(/^\|/, '').replace(/\|$/, '').split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|'));
-
 const logDate = (file: string, text: string): string => {
   const declared = /^last_updated:\s*(\S+)/m.exec(text.slice(0, 600))?.[1];
   return dateOf(declared, fs.statSync(file).mtime.toISOString());
@@ -102,33 +102,26 @@ const logDate = (file: string, text: string): string => {
 
 const scopeOutcome = (kind: string): string => kind.replace(/_/g, '-');
 
-export function buildDecisionJournal(campaignDir: string, opts: DecisionJournalOptions = {}): DecisionJournal {
-  const section = opts.contract ?? BUNDLED_DOC_CONTRACT.decision_record;
-  const repoRoot = opts.repoRoot ?? path.dirname(path.resolve(campaignDir));
-  const records: DecisionRecord[] = [];
-  let skipped = 0;
+type Sink = {
+  campaignDir: string;
+  repoRoot: string;
+  section: DecisionRecordSection;
+  configValue: Record<string, unknown>;
+  opts: DecisionJournalOptions;
+  add: (rec: Omit<DecisionRecord, 'repo'>) => void;
+  skip: (n?: number) => void;
+};
 
-  const config = loadJson(path.join(campaignDir, 'config.json'));
-  const configValue = config.state === 'ok' && isRecord(config.value) ? config.value : {};
-  const repo = str(configValue.repo) ?? 'unknown';
-  if (config.state === 'bad') skipped++;
-
-  const add = (rec: Omit<DecisionRecord, 'repo'>): void => {
-    const full: DecisionRecord = { ...rec, repo };
-    if (checkRecord(full, section).length) skipped++;
-    else records.push(full);
-  };
-  const noRefs = (): DecisionRefs => ({ issues: [], prs: [] });
-
-  // Owner rows. `readDecisions` validates and drops rows silently, so the raw row count is read
-  // only to count what it dropped.
+/** Owner rows. `readDecisions` validates and drops rows silently, so the raw row count is read only to count what it dropped. */
+function projectOwner(sink: Sink): void {
+  const { campaignDir, add } = sink;
   const ownerFile = path.join(campaignDir, DECISIONS_FILE);
   const owner = loadJson(ownerFile);
-  if (owner.state === 'bad') skipped++;
+  if (owner.state === 'bad') sink.skip();
   if (owner.state === 'ok') {
     const rows = isRecord(owner.value) && Array.isArray(owner.value.decisions) ? owner.value.decisions.length : null;
     const valid = readDecisions(campaignDir);
-    skipped += rows === null ? 1 : rows - valid.length;
+    sink.skip(rows === null ? 1 : rows - valid.length);
     valid.forEach((d, i) => {
       const issues = [...new Set([...(d.refs ?? []), ...(d.concept_approval ? [d.concept_approval.issue] : [])])].filter((n) => Number.isInteger(n) && n > 0);
       add({
@@ -139,8 +132,11 @@ export function buildDecisionJournal(campaignDir: string, opts: DecisionJournalO
       });
     });
   }
+}
 
-  // Parked questions: a malformed file makes the reader throw, which counts as one skipped source.
+/** Parked questions: a malformed file makes the reader throw, which counts as one skipped source. */
+function projectParked(sink: Sink): void {
+  const { campaignDir, add } = sink;
   try {
     for (const d of readPendingDecisions(campaignDir).decisions) {
       add({
@@ -150,13 +146,16 @@ export function buildDecisionJournal(campaignDir: string, opts: DecisionJournalO
       });
     }
   } catch {
-    skipped++;
+    sink.skip();
   }
+}
 
-  // Scope arbitration. Parked and deferred entries are Pareto arbitrations, the rest owner decisions.
+/** Scope arbitration. Parked and deferred entries are Pareto arbitrations, the rest owner decisions. */
+function projectScope(sink: Sink): void {
+  const { configValue, add } = sink;
   const entries = isRecord(configValue.campaign_scope) && Array.isArray(configValue.campaign_scope.entries) ? configValue.campaign_scope.entries : null;
   const scope = readScopeEntries(configValue);
-  if (entries) skipped += entries.length - scope.length;
+  if (entries) sink.skip(entries.length - scope.length);
   scope.forEach((e, i) => {
     const arbitration = e.kind === 'parked' || e.kind === 'deferred';
     add({
@@ -165,16 +164,19 @@ export function buildDecisionJournal(campaignDir: string, opts: DecisionJournalO
       source: { store: 'config.json', locator: `campaign_scope.entries[${i}]` },
     });
   });
+}
 
-  // Ledger: route records and Pareto arbitrations on findings.
+/** Ledger: route records and Pareto arbitrations on findings. */
+function projectLedger(sink: Sink): void {
+  const { campaignDir, opts, add } = sink;
   const ledgerFile = 'findings-ledger.json';
   const ledger = loadJson(path.join(campaignDir, ledgerFile));
-  if (ledger.state === 'bad') skipped++;
+  if (ledger.state === 'bad') sink.skip();
   if (ledger.state === 'ok' && isRecord(ledger.value)) {
     const refreshed = ledger.value.refreshed_at;
     const routes = Array.isArray(ledger.value.routing_decisions) ? ledger.value.routing_decisions : [];
     routes.forEach((r: unknown, i: number) => {
-      if (!isRecord(r)) return void skipped++;
+      if (!isRecord(r)) return void sink.skip();
       const flags = isRecord(r.route) ? r.route : {};
       const set = Object.keys(flags).filter((k) => flags[k] === true && (k.startsWith('needs_') || k === 'security_review_required' || k === 'docs_impact' || k === 'ui'));
       const shape = [str(flags.plan_mode), str(flags.task_type)].filter(Boolean).join('/');
@@ -187,7 +189,7 @@ export function buildDecisionJournal(campaignDir: string, opts: DecisionJournalO
     });
     const findings = Array.isArray(ledger.value.findings) ? ledger.value.findings : [];
     findings.forEach((f: unknown, i: number) => {
-      if (!isRecord(f)) return void skipped++;
+      if (!isRecord(f)) return void sink.skip();
       const scored = num(f.gain) && num(f.effort);
       const outcome = f.status === 'not-worth' || (f.status === 'deferred' && scored) ? String(f.status) : null;
       if (!outcome) return;
@@ -204,16 +206,19 @@ export function buildDecisionJournal(campaignDir: string, opts: DecisionJournalO
       });
     });
   }
+}
 
-  // Issues filed at a Pareto priority of 30 or more (the P4 bucket is below the filing gate).
+/** Issues filed at a Pareto priority of 30 or more (the P4 bucket is below the filing gate). */
+function projectQueue(sink: Sink): void {
+  const { campaignDir, add } = sink;
   const queue = loadJson(path.join(campaignDir, 'queue.json'));
-  if (queue.state === 'bad') skipped++;
+  if (queue.state === 'bad') sink.skip();
   if (queue.state === 'ok' && isRecord(queue.value) && isRecord(queue.value.issues)) {
     for (const [key, issue] of Object.entries(queue.value.issues)) {
       if (!isRecord(issue) || issue.pareto === undefined || issue.pareto === null) continue;
       const p = issue.pareto;
       if (!isRecord(p) || !num(p.gain) || !num(p.effort) || !num(p.priority)) {
-        skipped++;
+        sink.skip();
         continue;
       }
       if (paretoBucket(p.priority) === 'P4') continue;
@@ -226,8 +231,11 @@ export function buildDecisionJournal(campaignDir: string, opts: DecisionJournalO
       });
     }
   }
+}
 
-  // Implementation decision records: the live log, then the rotated archives on request.
+/** Implementation decision records: the live log, then the rotated archives on request. */
+function projectImplLog(sink: Sink): void {
+  const { repoRoot, section, opts, add } = sink;
   const logs = [path.join(repoRoot, DECISION_LOG_RELATIVE)];
   if (opts.includeArchives) {
     const dir = path.join(repoRoot, DECISION_LOG_ARCHIVE_DIR);
@@ -242,22 +250,49 @@ export function buildDecisionJournal(campaignDir: string, opts: DecisionJournalO
     const store = path.relative(repoRoot, file);
     text.split('\n').forEach((line, lineNo) => {
       if (!line.trim().startsWith('|')) return;
-      const cells = splitRow(line);
+      const cells = splitUnescapedPipes(line.trim().replace(/^\|/, '').replace(/\|$/, '')).map((c) => unescapeTableCell(c.trim()));
       if (cells.every((c) => /^:?-+:?$/.test(c)) || cells[0].toLowerCase() === columns[0].toLowerCase()) return;
-      if (cells.length !== columns.length) return void skipped++;
+      if (cells.length !== columns.length) return void sink.skip();
       const [issueCell, kind, , decision, why] = cells;
-      const numbers = [...new Set((issueCell.match(/\d+/g) ?? []).map(Number))].filter((n) => n > 0);
+      // A cell reads `PR #428 / #421` (PR first, then the issue) or a bare issue number.
+      const prPart = /PR\s*#?(\d+)/i.exec(issueCell);
+      const prs = prPart ? [Number(prPart[1])].filter((n) => n > 0) : [];
+      const numbers = [...new Set((issueCell.replace(/PR\s*#?\d+/gi, '').match(/\d+/g) ?? []).map(Number))].filter((n) => n > 0);
       const nativeId = numbers[0] !== undefined ? String(numbers[0]) : null;
       const seen = (perIssue.get(nativeId ?? '') ?? 0) + 1;
       perIssue.set(nativeId ?? '', seen);
       add({
         id: nativeId ? `impl:${nativeId}#${seen}` : `decision-log#${lineNo}`,
-        kind: 'impl', at, actor: 'implementer', refs: { issues: numbers, prs: [] },
+        kind: 'impl', at, actor: 'implementer', refs: { issues: numbers, prs },
         text: decision, reason: why || null, outcome: kind,
         pareto: null, source: { store, locator: `line ${lineNo + 1}` },
       });
     });
   });
+}
+
+/** Projects every decision store under `campaignDir` (plus the decision log under `repoRoot`) into one newest-first journal; unreadable or contract-failing rows are counted in `skipped`, never thrown. */
+export function buildDecisionJournal(campaignDir: string, opts: DecisionJournalOptions = {}): DecisionJournal {
+  const section = opts.contract ?? BUNDLED_DOC_CONTRACT.decision_record;
+  const repoRoot = opts.repoRoot ?? path.dirname(path.resolve(campaignDir));
+  const records: DecisionRecord[] = [];
+  let skipped = 0;
+
+  const config = loadJson(path.join(campaignDir, 'config.json'));
+  const configValue = config.state === 'ok' && isRecord(config.value) ? config.value : {};
+  const repo = str(configValue.repo) ?? 'unknown';
+  if (config.state === 'bad') skipped++;
+
+  const sink: Sink = {
+    campaignDir, repoRoot, section, configValue, opts,
+    add: (rec) => {
+      const full: DecisionRecord = { ...rec, repo };
+      if (checkRecord(full, section).length) skipped++;
+      else records.push(full);
+    },
+    skip: (n = 1) => { skipped += n; },
+  };
+  [projectOwner, projectParked, projectScope, projectLedger, projectQueue, projectImplLog].forEach((project) => project(sink));
 
   const time = (r: DecisionRecord): number => Date.parse(r.at);
   records.sort((a, b) => time(b) - time(a) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
