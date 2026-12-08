@@ -538,6 +538,7 @@
 | reviews/review-fix-worker-json-prefix-validatefinding-required-field-errors-with-findings-i-pat.md | Review artifact for issue #1848 (LGTM) | review | current | on file change |
 | reviews/review-fix-workers-name-repo-on-every-pr-issue-forge-call-1795.md | Review artifact for issue #1795 (LGTM) | review | current | on file change |
 | reviews/review-fix-workflows-campaign-chains-reads-a-stringified-structuredoutput-status-as-a-f.md | Review artifact for issue #2003 (LGTM) | review | current | on file change |
+| reviews/review-journal-de-d-cisions-consultable.md | Review artifact for issue #2046 (LGTM) | review | current | on file change |
 | reviews/review-marketplace-json-path-fix.md | Review of the marketplace.json path fix | review | final | on release |
 | reviews/review-merge-gate-civerdict-reads-a-superseded-cancelled-run-as-failing-although-a-late.md | Review artifact for issue #1381 (LGTM) | review | current | on file change |
 | reviews/review-merge-gate-unconfigured-civerdict-still-reads-detect-passed-everything-else-skip.md | Review artifact for issue #1380 (LGTM) | review | current | on file change |
