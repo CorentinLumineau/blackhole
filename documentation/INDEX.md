@@ -379,6 +379,7 @@
 | reviews/review-chore-config-drop-catchup-ci-capacity-and-resource-policy-gate-from-the-launch-c.md | Review artifact for issue #1868 (LGTM) | review | current | on file change |
 | reviews/review-chore-config-hardcode-owner-knobs-every-run-leaves-at-the-default-2037-slice-b.md | Review artifact for issue #2038 (LGTM) | review | current | on file change |
 | reviews/review-chore-config-hardcode-the-always-default-toggles-as-one-constants-module-1867.md | Review artifact for issue #1867 (LGTM) | review | current | on file change |
+| reviews/review-chore-config-retire-config-keys-that-only-feed-a-status-page-row-2037-slice-c.md | Review artifact for issue #2039 (LGTM) | review | current | on file change |
 | reviews/review-chore-content-gates-budget-orchestrator-runtime-dispatch-delegation-md-split-off.md | Review artifact for issue #705 (LGTM) | review | current | on file change |
 | reviews/review-chore-follow-ups-deferred-review-warns-takeover-drain-1801.md | Verification disposition for deferred takeover-drain WARNs (issue #1801) | review | current | on file change |
 | reviews/review-chore-land-the-16-stranded-decision-log-md-rows-sitting-uncommitted-in-the-main.md | Review artifact for issue #749 (LGTM) | review | current | on file change |
