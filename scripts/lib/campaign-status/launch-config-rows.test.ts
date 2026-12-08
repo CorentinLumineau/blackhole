@@ -200,10 +200,10 @@ describe('the Autonomy, Resource policy and Wave scheduling rows', () => {
   });
 
   test('Resource policy shows the fixed gate thresholds, never an owner note', () => {
-    const row = resourcePolicyRow();
-    expect(row.value).toBe('gate defers below 2500 MB · pace max age 600 s');
-    expect(row.value + row.consequence).not.toMatch(/parallel_max raised|mitigation|carve-out/);
-    expect(OVERRIDE_TEXT.length).toBeGreaterThan(500);
+    expect(resourcePolicyRow().value).toBe('gate defers below 2500 MB · pace max age 600 s');
+    const row = rowsOf(LIVE).find((r) => r.key === 'resource_policy');
+    expect(row).toEqual(rowsOf(without(LIVE, 'resource_policy')).find((r) => r.key === 'resource_policy'));
+    expect(row?.value + (row?.consequence ?? '')).not.toContain(OVERRIDE_TEXT.slice(0, 40));
   });
 
   test('Wave scheduling shows the hot-file count only', () => {
