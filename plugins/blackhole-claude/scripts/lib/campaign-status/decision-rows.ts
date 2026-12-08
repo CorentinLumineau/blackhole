@@ -1,4 +1,4 @@
-import { ROUTE_KIND, type DecisionJournal, type DecisionRecord } from '../decision-journal.ts';
+import { ROUTE_KIND, type DecisionJournal } from '../decision-journal.ts';
 import type { DecisionRow } from './types.ts';
 
 /** Newest non-route rows a dataset or page keeps; a dataset document has a size ceiling. */
@@ -10,22 +10,9 @@ export const DECISION_TEXT_CAP = 300;
 
 const cut = (text: string): string => (text.length > DECISION_TEXT_CAP ? `${text.slice(0, DECISION_TEXT_CAP - 1)}…` : text);
 
-const OWNER_STORE = 'owner-decisions.json';
-
-/** Position of an owner decision in `owner-decisions.json` (the file is append-only, so a higher one is newer); -1 for any other record. */
-const ownerIndex = (r: DecisionRecord): number => {
-  const m = r.source.store === OWNER_STORE ? /^decisions\[(\d+)\]$/.exec(r.source.locator) : null;
-  return m ? Number(m[1]) : -1;
-};
-
-/**
- * The journal's records as page rows, newest first: by `at` descending, then, for owner rows of
- * one date, by their numeric position in the file descending. The journal's own tiebreak is
- * lexicographic on the id (`#10` before `#2`), so it is not reused for same-day owner rows.
- */
+/** The journal's records as page rows, in the journal's own newest-first order (`buildDecisionJournal` is the ordering source). */
 export function toDecisionRows(journal: DecisionJournal): DecisionRow[] {
-  const ordered = [...journal.records].sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || ownerIndex(b) - ownerIndex(a));
-  return ordered.map((r) => ({
+  return journal.records.map((r) => ({
     id: r.id,
     kind: r.kind,
     at: r.at,

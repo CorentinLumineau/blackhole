@@ -232,6 +232,7 @@
 | plans/plan-fix-ci-verdict-a-check-s-newest-run-does-not-supersede-an-older-failure-in-anoth.md | ci-verdict: a newer run of the same proved PR workflow replaces an older FAILURE or CANCELLED run, and pull_request_target suites prove a producer (issue #1796) | plan | archived | on issue-close #1796 |
 | plans/plan-fix-cleanup-merged-branch-sweep-is-an-inert-no-op-on-gitlab-closed-mr-list-exclu.md | Plan for #1819: list merged GitLab MRs for the closed state and map head sha and target branch | plan | archived | on issue-close #1819 |
 | plans/plan-fix-config-registration-parent-key-coverage-for-nested-config-blocks-router-conf.md | Bugfix plan for V-CONFIG-02 nested-block leaf coverage — parent-row `(sub-keys: ...)` marker convention for `router_confidence_thresholds` | plan | current | on file change |
+| plans/plan-fix-decisions-journal-breaks-same-day-ties-as-text-so-owner-decisions-list-oldes.md | Plan: decision journal breaks same-day ties on numeric owner index, not id text (issue 2074) | plan | archived | on issue-close #2074 |
 | plans/plan-fix-forge-adapter-gh-api-job-log-reads-fail-on-newer-gh-cli-without-allow-escape.md | Plan for issue #1823: pass --allow-escape-sequences for gh api job log reads, with older-gh fallback | plan | archived | on file change |
 | plans/plan-fix-forge-sync-closed-issues-stay-ready-in-queue-json-and-block-pareto-order-req.md | Plan for closing live queue entries missing from a whole open forge list during sync step 5 | plan | archived | on issue-close #1821 |
 | plans/plan-fix-forge-sync-reconcile-linked-prs-and-record-pr-facts.md | Plan for issue 1786: reconcile a queue entry's linked PR in the forge sync (merged-while-open parks, closed-unmerged releases, out-of-window fallback), record pr_facts and ac_count, drop the in-memory QueueDrift correction | plan | archived | on issue-close #1786 |
@@ -519,6 +520,7 @@
 | reviews/review-fix-catchup-no-spawn-at-the-5h-caps-waits-with-a-wake-instead-of-idling-2004-par.md | Review artifact for issue #2009 (LGTM) | review | current | on file change |
 | reviews/review-fix-cleanup-list-merged-gitlab-mrs-for-the-closed-state-and-map-head-sha-and-tar.md | Review artifact for issue #1819 (LGTM) | review | current | on file change |
 | reviews/review-fix-config-registration-parent-key-coverage-for-nested-config-blocks-router-conf.md | Review artifact for issue #707 (LGTM, 1 deferred WARN) | review | current | on file change |
+| reviews/review-fix-decisions-journal-breaks-same-day-ties-as-text-so-owner-decisions-list-oldes.md | Review artifact for issue #2074 (LGTM) | review | current | on file change |
 | reviews/review-fix-docs-contract-use-the-resolved-archive-rule-in-index-generator-carry-step-an.md | Review artifact for issue #1803 (LGTM) | review | current | on file change |
 | reviews/review-fix-doctor-detect-inherited-git-dir-git-work-tree-git-index-file.md | Review artifact for issue #1777 (LGTM) | review | current | on file change |
 | reviews/review-fix-doctor-report-a-split-waiver-subject-at-the-sentence-start-line.md | Review artifact for issue #1909 (LGTM) | review | current | on file change |
