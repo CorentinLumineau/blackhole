@@ -19,6 +19,12 @@ describe('fixtures/config.example.json — autonomy block', () => {
     expect(config).toBeTypeOf('object');
   });
 
+  test('sets no key listed in retired-config-keys.json', () => {
+    const retired = (JSON.parse(read('src/references/retired-config-keys.json')) as { keys: string[] }).keys;
+    const at = (key: string) => key.split('.').reduce<unknown>((node, part) => (node && typeof node === 'object' ? (node as Record<string, unknown>)[part] : undefined), config);
+    expect(retired.filter((key) => at(key) !== undefined)).toEqual([]);
+  });
+
   test('autonomy block has no enabled master switch (ADR-014 — always active)', () => {
     expect(config.autonomy).toBeTypeOf('object');
     expect(config.autonomy.enabled).toBeUndefined();

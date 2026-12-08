@@ -36,20 +36,10 @@
       "perf"
     ],
     "trigger": "on-empty",
-    "loop_interval": 5,
-    "min_priority": 30,
-    "max_issues_per_wave": 10,
     "max_waves": 6
   },
   "autonomy": {
-    "confidence_threshold": 80,
-    "design_dominance_delta": 30,
-    "design_autonomy": true,
-    "never_bypass": [
-      "destructive",
-      "credentials",
-      "epic-go-no-go"
-    ]
+    "design_autonomy": true
   },
   "merge_mode": "gated-batch"
 }
