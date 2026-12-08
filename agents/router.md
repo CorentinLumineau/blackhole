@@ -263,7 +263,7 @@ When any `route.confidence.<flag>` is strictly below `ROUTER_CONFIDENCE_THRESHOL
 (a fixed 70, `scripts/lib/config-defaults.ts`), include top-level `rationale` naming which flag(s)
 triggered the cautious default and why (1–3 sentences). Omit `rationale` when every
 confidence score is at or above its threshold. `rationale` must not exceed
-`ROUTER_RATIONALE_MAX_LENGTH` (`scripts/lib/worker-json/constants.ts`); an over-long return is refused. Field definition: `worker-schemas.md` § Router.
+`ROUTER_RATIONALE_MAX_LENGTH` (a fixed 500 characters, `scripts/lib/worker-json/constants.ts`); an over-long return is refused. Field definition: `worker-schemas.md` § Router.
 
 `local_analyze` is `null` when the confidence-boost mechanism (§ above) did not trigger, or the
 full object (same shape as `skills/blackhole/references/findings-ledger.md` §
