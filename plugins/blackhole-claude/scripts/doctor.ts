@@ -9,7 +9,7 @@ import { FORGE_AUTO_SYNC } from './lib/config-defaults.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { AGENT_NAMES } from './lib/build/facts.ts';
 import { readPrSizing, resolveEffectiveMode } from './lib/pr-sizing.ts';
-import { readVersionBump } from './lib/version-bump-model.ts';
+import { readReleaseHoldPaths, readVersionBump } from './lib/version-bump-model.ts';
 import { checkStateWrite } from './lib/repo-state-kind.ts';
 import { lintWaiverText, waiverLintTargets } from './lib/dispatch-waiver-lint.ts';
 import { inheritedGitEnvConflict, type GitLocation } from './lib/git-env-guard.ts';
@@ -188,12 +188,14 @@ export function checkPrSizing(config: Record<string, unknown>): DoctorCheck {
   }
 }
 
-/** Reports the repo's version bump model and whether it was declared; an invalid `release.version_bump` is the failure. */
+/** Reports the repo's release config (`release.version_bump` and `release.hold_paths`); an invalid `release` key is the failure. */
 export function checkVersionBump(config: Record<string, unknown>): DoctorCheck {
   const id = 'D-RELEASE-01';
   try {
     const { model, declared } = readVersionBump(config);
-    return { id, severity: 'WARN', ok: true, detail: `release.version_bump ${model} (${declared ? 'declared' : 'default, undeclared'})` };
+    const holdPaths = readReleaseHoldPaths(config);
+    const holdSummary = holdPaths.length ? `; release.hold_paths ${holdPaths.length} pattern(s)` : '';
+    return { id, severity: 'WARN', ok: true, detail: `release.version_bump ${model} (${declared ? 'declared' : 'default, undeclared'})${holdSummary}` };
   } catch (error) {
     return { id, severity: 'WARN', ok: false, detail: error instanceof Error ? error.message : String(error) };
   }

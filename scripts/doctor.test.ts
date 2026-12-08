@@ -377,6 +377,20 @@ describe('checkVersionBump (D-RELEASE-01)', () => {
     expect(check.detail).toContain('release.version_bump');
     expect(exitCodeFromChecks([check])).toBe(0);
   });
+
+  test('valid release.hold_paths passes and malformed release.hold_paths warns with key path', () => {
+    const valid = checkVersionBump({ release: { version_bump: 'per-pr', hold_paths: ['ops/*.sh', '.github/releases/'] } });
+    expect(valid).toMatchObject({ id: 'D-RELEASE-01', severity: 'WARN', ok: true });
+    expect(valid.detail).toContain('release.hold_paths');
+    expect(valid.detail).toContain('2 pattern(s)');
+
+    for (const bad of ['ops/*.sh', [''], ['[unclosed']]) {
+      const invalid = checkVersionBump({ release: { hold_paths: bad } });
+      expect(invalid).toMatchObject({ id: 'D-RELEASE-01', severity: 'WARN', ok: false });
+      expect(invalid.detail).toContain('release.hold_paths:');
+      expect(exitCodeFromChecks([invalid])).toBe(0);
+    }
+  });
 });
 
 describe('checkStateKind', () => {

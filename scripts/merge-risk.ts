@@ -8,7 +8,7 @@ import {
   parseMergeRiskSnapshot,
   patchesFromUnifiedDiff,
 } from './lib/merge-gate/merge-risk.ts';
-import { readVersionBump } from './lib/version-bump-model.ts';
+import { readReleaseHoldPaths, readVersionBump } from './lib/version-bump-model.ts';
 
 // Merge-gate low-risk classifier (merge-risk.md). Exit 0 automerge, 1 needs-chef hold, 2 usage.
 
@@ -18,7 +18,7 @@ const USAGE =
   '       (either form) [--config <abs .blackhole/config.json>]\n' +
   '  --files: JSON { files: [{path, status}], patches?, headRef? }\n' +
   '  --name-status: git / gh pr diff --name-status output\n' +
-  '  --config: the campaign config; its release.version_bump decides whether a version change is held (default at-cut)\n' +
+  '  --config: the campaign config; release.version_bump decides version holds (default at-cut) and release.hold_paths adds held paths\n' +
   'Exit 0 automerge (low-risk campaign PR), 1 needs-chef hold, 2 usage';
 
 const KNOWN = ['files', 'name-status', 'patches', 'head-ref', 'config'];
@@ -34,8 +34,13 @@ const main = (): number => {
   let patches;
   let headRef: string | undefined;
   let versionBump;
+  let holdPaths;
   try {
-    if (typeof flags.config === 'string') versionBump = readVersionBump(readJsonFile(flags.config, flags.config)).model;
+    if (typeof flags.config === 'string') {
+      const config = readJsonFile(flags.config, flags.config);
+      versionBump = readVersionBump(config).model;
+      holdPaths = readReleaseHoldPaths(config);
+    }
     if (typeof flags.files === 'string') {
       if (flags['name-status'] || flags.patches) {
         console.error(`--files cannot be combined with --name-status or --patches\n${USAGE}`);
@@ -60,7 +65,7 @@ const main = (): number => {
     return 2;
   }
 
-  const result = classifyMergeRisk({ files, patches, headRef, versionBump });
+  const result = classifyMergeRisk({ files, patches, headRef, versionBump, holdPaths });
   console.log(JSON.stringify(result));
   return result.automerge ? 0 : 1;
 };
