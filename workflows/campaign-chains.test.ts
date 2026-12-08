@@ -599,3 +599,43 @@ describe('router rationale cap', () => {
     expect(over).toEqual([`rationale: exceeds maximum length ${ROUTER_RATIONALE_MAX_LENGTH}`]);
   });
 });
+
+describe('decide plan gate', () => {
+  const stub = (gate: unknown) => (_p: string, opts: Record<string, any>) =>
+    String(opts.label).startsWith('plan gate') ? gate : { status: 'complete' };
+  const decide = (gate: unknown, route: Record<string, unknown> = { ui: true }) =>
+    run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route }] }, { agent: stub(gate) });
+
+  test('parks a ui:true issue when the gate refuses', async () => {
+    const { result } = await decide({ exit: 1 });
+    expect(result.outcomes[0]).toMatchObject({ outcome: 'park', gate_exit: 1 });
+  });
+  test('keeps implement when the gate passes', async () => {
+    const { result, calls } = await decide({ exit: 0 });
+    expect(result.outcomes[0].outcome).toBe('implement');
+    expect(calls.find((c) => String(c.opts.label).startsWith('plan gate'))?.prompt).toContain('plan-gate.ts');
+  });
+  test.each([[null], [{}], [{ exit: '0' }], [{ exit: 0.5 }]])('fails closed on gate result %j', async (gate) => {
+    const { result } = await decide(gate);
+    expect(result.outcomes[0].outcome).toBe('park');
+  });
+  test('the gate command carries only the two booleans, never route free text', async () => {
+    const hostile = { ui: true, rationale: "it's odd'; rm -rf / #" };
+    const { calls } = await decide({ exit: 0 }, hostile);
+    const prompt = String(calls.find((c) => String(c.opts.label).startsWith('plan gate'))?.prompt);
+    expect(prompt).toContain('--ui true --security-review-required false');
+    expect(prompt).not.toContain('odd');
+    expect(prompt).not.toContain('rm -rf');
+  });
+  test('parks a security-only route when the gate refuses and passes the security flag', async () => {
+    const { result, calls } = await decide({ exit: 1 }, { security_review_required: true });
+    expect(result.outcomes[0]).toMatchObject({ outcome: 'park', gate_exit: 1 });
+    const prompt = String(calls.find((c) => String(c.opts.label).startsWith('plan gate'))?.prompt);
+    expect(prompt).toContain('--ui false --security-review-required true');
+  });
+  test('a route needing no gate spawns no gate agent', async () => {
+    const { result, calls } = await decide({ exit: 1 }, {});
+    expect(result.outcomes[0].outcome).toBe('implement');
+    expect(calls.some((c) => String(c.opts.label).startsWith('plan gate'))).toBe(false);
+  });
+});

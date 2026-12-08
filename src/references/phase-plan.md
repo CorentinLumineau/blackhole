@@ -61,6 +61,9 @@ For the `track: design` and `resume_context: design_approved` spawn cases, the o
 passes `.blackhole/staged/<issue>/` as an absolute repo-root path per `blackhole-state.md` §
 Staging (ADR-021 D1) — not restated here.
 
+Campaign-chains decide mode checks the finished plan's `ui_gate` and `threat_screen_passed` with
+`bun run --cwd <plugin root> scripts/plan-gate.ts --issue <N> --campaign-dir <abs .blackhole> --ui <true|false> --security-review-required <true|false>` and parks the issue instead of returning `implement` when either is missing.
+
 ## Plan approval gate
 
 Every `AskQuestion` row below (all except "Design track, autonomy gate ready") conforms to

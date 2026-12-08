@@ -7,7 +7,9 @@ import {
   type Manifest,
 } from './carry-staged-artifacts.ts';
 import { conceptApprovalsFor, parseConceptApproval, type ConceptApproval } from './concept-approval.ts';
+import { unquote } from './doc-status-vocabulary.ts';
 import { readJsonFile } from './fs.ts';
+import { bareSize } from './unit-size.ts';
 
 // V-AUTO-03 — pure checks that a route's promised documentation artifacts were
 // staged (dispatch) and carried (PR). The manifest loader and entry validator are
@@ -180,4 +182,35 @@ export const evaluateCampaignDispatch = (campaignDir: string, issue: number): Ca
   const approvals = conceptApprovalsFor(campaignDir, issue);
   const verdict = dispatchVerdict({ route, manifest, docsGovernance, investigatorNotes, approvals, issue });
   return { ...verdict, route, docsGovernance, manifest };
+};
+
+export type PlanGateInput = {
+  route: RouteFlags | null;
+  size: string | null;
+  frontmatter: Record<string, string>;
+  hasThreatModel?: boolean;
+};
+
+/** True when the route asks for a plan gate, so a missing plan is itself a refusal. */
+export const routeNeedsPlanGate = (route: RouteFlags | null): boolean =>
+  route !== null && (route.ui === true || route.security_review_required === true);
+
+/**
+ * Decide-time plan check (V-UI-01): a ui:true issue past size xs needs `ui_gate: approved`, and a
+ * security_review_required issue needs `threat_screen_passed: true` or a Threat Model section.
+ * An unset size is gated (ADR-017 cautious default).
+ */
+export const planGateVerdict = ({ route, size, frontmatter, hasThreatModel }: PlanGateInput): DispatchVerdict => {
+  const reasons: string[] = [];
+  if (route?.ui === true && bareSize(size) !== 'xs') {
+    const gate = unquote(frontmatter.ui_gate ?? '');
+    if (gate === 'pending') reasons.push('ui_gate: pending, awaiting owner interpretation approval');
+    else if (gate !== 'approved') reasons.push('ui_gate missing (route.ui: true, size not xs)');
+  }
+  if (route?.security_review_required === true) {
+    if (unquote(frontmatter.threat_screen_passed ?? '') !== 'true' && hasThreatModel !== true) {
+      reasons.push('threat_screen_passed missing (security_review_required: true)');
+    }
+  }
+  return { ok: reasons.length === 0, reasons };
 };

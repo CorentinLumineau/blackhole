@@ -92,7 +92,8 @@ When `status: blocked`, `failing_checks` lists failed items:
   is otherwise complete and ready, the block is narrowly on the human interpretation-review, not
   on plan quality generally. The orchestrator, not the planner, flips `ui_gate: pending` →
   `ui_gate: approved` after the owner signals approval via the existing clarify gate — see
-  `orchestrator-delegation.md` § Planner gate.
+  `orchestrator-delegation.md` § Planner gate. Decide mode enforces it with `scripts/plan-gate.ts`,
+  which parks a plan that skipped the gate.
 
 ### Brainstorm track (optional — ADR-010 D3)
 

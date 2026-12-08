@@ -182,6 +182,13 @@ const planOne = async (it, route, source) => {
 // An issue that arrived with its route made no router call, so its outcome has no `router` key.
 const withRouter = ({ router }) => (router === undefined ? {} : { router })
 
+const planGateIssue = (it, route) =>
+  agent(
+    `Run \`${bun('plan-gate.ts')} --issue ${it.issue} --campaign-dir ${campaignDir} --ui ${route.ui === true} --security-review-required ${route.security_review_required === true}\` for issue #${it.issue}. ` +
+      'Return its process exit code as the integer `exit`, exactly as the process reported it.',
+    { agentType: 'general-purpose', model: 'haiku', label: `plan gate #${it.issue}`, phase: 'Decide', schema: GATE_SCHEMA },
+  )
+
 const decideOne = async (it) => {
   const routed = it.route ? { route: it.route } : await routeIssue(it)
   const { route } = routed
@@ -211,6 +218,14 @@ const decideOne = async (it) => {
   }
   const failure = await planOne(it, route, '')
   if (failure) return failure
+  // The planner can report complete while skipping the UI or threat gate; plan-gate.ts reads the plan itself.
+  if (route.ui === true || route.security_review_required === true) {
+    const gate = await planGateIssue(it, route)
+    if (!passesGate(gate)) {
+      const gateExit = gate && Number.isInteger(gate.exit) ? gate.exit : undefined
+      return { issue: it.issue, outcome: 'park', route, gate_exit: gateExit, ...withRouter(routed) }
+    }
+  }
   return { issue: it.issue, outcome: 'implement', route, ...withRouter(routed) }
 }
 
