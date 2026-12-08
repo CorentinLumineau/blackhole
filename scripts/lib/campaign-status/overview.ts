@@ -107,7 +107,6 @@ export function buildConfigRows(
   const verification = [
     'LGTM, CI green and no conflict before a merge',
     c.display_targets?.length ? `visual evidence at ${c.display_targets.join(', ')} px` : null,
-    c.resource_policy?.testlock_carveout?.allowed ? `test-lock carve-out${c.resource_policy.testlock_carveout.scope ? ` (${c.resource_policy.testlock_carveout.scope})` : ''}` : null,
   ].filter(Boolean).join('; ');
   const sizing = resolveEffectiveMode(readPrSizing(c as Record<string, unknown>));
   return [

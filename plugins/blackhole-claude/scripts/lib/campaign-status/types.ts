@@ -138,7 +138,6 @@ export type ConfigSummaryInput = {
   campaign_scope?: { entries?: ScopeEntry[] };
   autonomy?: { mode?: string };
   display_targets?: number[];
-  resource_policy?: { testlock_carveout?: { allowed?: boolean; scope?: string } };
 };
 
 /** The kinds a scope entry can have. `in` includes work; the others say why work is not being done. */

@@ -6,6 +6,7 @@ import { collectStatusReport } from './campaign-status.ts';
 import { RETIRED_KEYS_PATH, parseRetiredKeysFile } from './checks/retired-config-keys.check.ts';
 import { NOT_PROBED } from './lib/campaign-status/budget.ts';
 import { buildLaunchSummary, type LaunchRow } from './lib/campaign-status/launch-summary.ts';
+import { buildConfigRows } from './lib/campaign-status/overview.ts';
 import { DEFAULT_PACE_GATE, resolvePaceGateThresholds } from './lib/pace-gate.ts';
 import { DEFAULT_RESOURCE_GATE } from './lib/resource-gate.ts';
 import { resolveCatchup } from './lib/catchup.ts';
@@ -32,8 +33,7 @@ const RETIRED = parsed.keys;
 // Live blocks that sit beside the retired keys, so a retired key that bled into a live reading would change a row.
 const LIVE_CONFIG = {
   autonomy: { mode: 'full', design_autonomy: false },
-  resource_policy: { fan_out_override: 'owner decided', mitigations: ['m1', 'm2'], testlock_carveout: { allowed: true, conditions: ['c1'] } },
-  wave_scheduling: { shard_by_touch_path: true, hot_files_max_one_per_wave: ['a.ts'], batched_checks_pr: { allowed: true } },
+  wave_scheduling: { hot_files_max_one_per_wave: ['a.ts'] },
   usage_budget: { enabled: true },
   incident_mode: { enabled: true, parallel_max_override: 2 },
 } as Record<string, unknown>;
@@ -126,11 +126,23 @@ describe('a legacy config carrying every retired key', () => {
     const { rows } = await run(campaignWith(withRetiredKeys(LIVE_CONFIG)));
     expect(rowOf(rows, 'autonomy').value).toContain('mode full');
     expect(rowOf(rows, 'autonomy').value).toContain('design autonomy off');
-    expect(rowOf(rows, 'resource_policy').value).toContain('fan-out override set');
-    expect(rowOf(rows, 'resource_policy').value).toContain('2 mitigations');
-    expect(rowOf(rows, 'resource_policy').value).toContain('test-lock carve-out on (1 condition)');
-    expect(rowOf(rows, 'wave_scheduling').value).toContain('shard by touch path on');
-    expect(rowOf(rows, 'wave_scheduling').value).toContain('batched-checks PR allowed');
+    expect(rowOf(rows, 'wave_scheduling').value).toBe('1 hot file');
+  });
+
+  test('slice C: an owner note under resource_policy or wave_scheduling loads and no row shows it', async () => {
+    const notes = {
+      resource_policy: { fan_out_override: 'owner decided', mitigations: ['m1', 'm2'], testlock_carveout: { allowed: true, scope: 'this repo', conditions: ['c1'] } },
+      wave_scheduling: { shard_by_touch_path: true, hot_files_max_one_per_wave: ['a.ts'], batched_checks_pr: { allowed: true, rule: 'r' } },
+    };
+    const { rows } = await run(campaignWith({ ...LIVE_CONFIG, ...notes }));
+    const clean = await run(campaignWith(LIVE_CONFIG));
+    expect(rowOf(rows, 'resource_policy')).toEqual(rowOf(clean.rows, 'resource_policy'));
+    expect(rowOf(rows, 'wave_scheduling')).toEqual(rowOf(clean.rows, 'wave_scheduling'));
+    for (const r of rows.filter((x) => x.key !== 'other_config')) expect(r.value).not.toMatch(/owner decided|mitigation|carve-out|shard|batched/);
+    expect(rowOf(rows, 'other_config').value).toContain('resource_policy');
+    expect(rowOf(rows, 'other_config').value).toContain('wave_scheduling.shard_by_touch_path');
+    const verification = (config: object) => buildConfigRows(config as never, null).find((r) => r.key === 'Verification')?.value;
+    expect(verification(notes)).toBe(verification({}));
   });
 
   test('a leftover sleep_mode is named and ignored on the Decisions row', async () => {

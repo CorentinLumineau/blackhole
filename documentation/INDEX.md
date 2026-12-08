@@ -110,6 +110,7 @@
 | plans/plan-chore-config-hardcode-always-default-toggles-and-stop-exposing-them-as-config-la.md | Hardcode always-default config toggles as one constants module and drop them from config-template and launch rows (issue 1867) | plan | archived | on issue-close #1867 |
 | plans/plan-chore-config-hardcode-never-set-tuning-keys.md | Retire 23 never-set config tuning keys (resource_policy gate/pace/gh_budget, pr_sizing budgets, usage_budget.coordination.peer_floor, ci_capacity.queue_allowance, catchup.claim_lease_hours): readers use their module default constants, legacy configs still load | plan | current | on issue-close #2037 |
 | plans/plan-chore-config-hardcode-owner-knobs-every-run-leaves-at-the-default-2037-slice-b.md | Slice B of #2037: retire six owner config knobs left at default and fix their values in code and prose (PR #2050 takeover) | plan | archived | on issue-close #2038 |
+| plans/plan-chore-config-retire-config-keys-that-only-feed-a-status-page-row-2037-slice-c.md | Plan for retiring status-page-only config keys (issue 2039, slice C of 2037) | plan | archived | on issue-close #2039 |
 | plans/plan-chore-content-gates-budget-orchestrator-runtime-dispatch-delegation-md-split-off.md | Content-gate budget rows for the three orchestrator split-off files, seeded at measured × 1.2 | plan | current | on ADR acceptance |
 | plans/plan-ci-agent-claim-every-run-ends-in-startup-failure-since-2026-12-03-so-lane-claim.md | Find why every agent-claim run ends in startup_failure and restore lane claim labels | plan | archived | on issue-close #1847 |
 | plans/plan-ci-run-blackhole-ci-on-the-mac-mini-pool-runner.md | Move blackhole CI to the Mac mini pool for trusted events; aggregate, releases and forks stay hosted | plan | archived | on issue-close #1814 |
@@ -378,6 +379,7 @@
 | reviews/review-chore-config-drop-catchup-ci-capacity-and-resource-policy-gate-from-the-launch-c.md | Review artifact for issue #1868 (LGTM) | review | current | on file change |
 | reviews/review-chore-config-hardcode-owner-knobs-every-run-leaves-at-the-default-2037-slice-b.md | Review artifact for issue #2038 (LGTM) | review | current | on file change |
 | reviews/review-chore-config-hardcode-the-always-default-toggles-as-one-constants-module-1867.md | Review artifact for issue #1867 (LGTM) | review | current | on file change |
+| reviews/review-chore-config-retire-config-keys-that-only-feed-a-status-page-row-2037-slice-c.md | Review artifact for issue #2039 (LGTM) | review | current | on file change |
 | reviews/review-chore-content-gates-budget-orchestrator-runtime-dispatch-delegation-md-split-off.md | Review artifact for issue #705 (LGTM) | review | current | on file change |
 | reviews/review-chore-follow-ups-deferred-review-warns-takeover-drain-1801.md | Verification disposition for deferred takeover-drain WARNs (issue #1801) | review | current | on file change |
 | reviews/review-chore-land-the-16-stranded-decision-log-md-rows-sitting-uncommitted-in-the-main.md | Review artifact for issue #749 (LGTM) | review | current | on file change |

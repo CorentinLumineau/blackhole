@@ -352,7 +352,7 @@ export function buildLaunchSummary({ report, config, budget, statusPage, catchup
     scopeRow(report, config), orderRow(), roadmapRow(queue, config), mergeRow(config.merge_mode),
     catchup ? pacingRow(catchup) : runPacingRow(config, budget),
     budgetRow(budget, config, floorBudget), statusPageRow(statusPage), kaizenRow(config),
-    autonomyRow(config), resourcePolicyRow(config), waveSchedulingRow(config),
+    autonomyRow(config), resourcePolicyRow(), waveSchedulingRow(config),
     peersRow(config, peers), decisionsRow(config, report.run ? report.run.parked : 0), otherConfigRow(config),
   ];
 }
