@@ -132,15 +132,16 @@ describe('a legacy config carrying every retired key', () => {
   test('slice C: an owner note under resource_policy or wave_scheduling loads and no row shows it', async () => {
     const notes = {
       resource_policy: { fan_out_override: 'owner decided', mitigations: ['m1', 'm2'], testlock_carveout: { allowed: true, scope: 'this repo', conditions: ['c1'] } },
-      wave_scheduling: { shard_by_touch_path: true, hot_files_max_one_per_wave: ['a.ts'], batched_checks_pr: { allowed: true, rule: 'r' } },
+      wave_scheduling: { shard_by_touch_path: true, rationale: 'owner note text', hot_files_max_one_per_wave: ['a.ts'], batched_checks_pr: { allowed: true, rule: 'r' } },
     };
     const { rows } = await run(campaignWith({ ...LIVE_CONFIG, ...notes }));
     const clean = await run(campaignWith(LIVE_CONFIG));
     expect(rowOf(rows, 'resource_policy')).toEqual(rowOf(clean.rows, 'resource_policy'));
     expect(rowOf(rows, 'wave_scheduling')).toEqual(rowOf(clean.rows, 'wave_scheduling'));
-    for (const r of rows.filter((x) => x.key !== 'other_config')) expect(r.value).not.toMatch(/owner decided|mitigation|carve-out|shard|batched/);
+    for (const r of rows.filter((x) => x.key !== 'other_config')) expect(r.value).not.toMatch(/owner decided|owner note text|mitigation|carve-out|shard|batched/);
     expect(rowOf(rows, 'other_config').value).toContain('resource_policy');
     expect(rowOf(rows, 'other_config').value).toContain('wave_scheduling.shard_by_touch_path');
+    expect(rowOf(rows, 'other_config').value).toContain('wave_scheduling.rationale');
     const verification = (config: object) => buildConfigRows(config as never, null).find((r) => r.key === 'Verification')?.value;
     expect(verification(notes)).toBe(verification({}));
   });
