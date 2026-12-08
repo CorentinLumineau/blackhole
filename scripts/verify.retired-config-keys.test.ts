@@ -214,6 +214,7 @@ const RETIRED_KEYS_SNAPSHOT = [
   'wave_scheduling.pr_sizing.mean_threshold',
   'wave_scheduling.pr_sizing.size_loc',
   'wave_scheduling.pr_sizing.weights',
+  'wave_scheduling.rationale',
   'wave_scheduling.shard_by_touch_path',
   'worker_effort_policy',
   'worker_model_policy',

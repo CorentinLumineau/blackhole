@@ -20,6 +20,7 @@ Pareto gate: gain=2 effort=1 priority=20 is under 30, waived because the owner d
 ## Touch-Paths
 - `src/references/config-template.md` (delete the `wave_scheduling.rationale` field row; add the key to the existing retired row for `wave_scheduling.shard_by_touch_path` / `batched_checks_pr`)
 - `src/references/retired-config-keys.json` (add `"wave_scheduling.rationale"` between `wave_scheduling.pr_sizing.weights` and `wave_scheduling.shard_by_touch_path`, keeping the list sorted)
+- `scripts/verify.retired-config-keys.test.ts` (add `wave_scheduling.rationale` to `RETIRED_KEYS_SNAPSHOT`, amended at review round 1, F-01469)
 - `scripts/legacy-config-retired-keys.test.ts` (add `rationale` to the existing `wave_scheduling` legacy fixture so a leftover note is proven to load and be ignored)
 - plus all generated dist trees per `scripts/lib/build/targets.ts`
 
