@@ -162,7 +162,8 @@ track's whole section; every `§ <Track>` citation resolves to the stub heading 
 ### 1. Quick Track
 *   **Objective**: Clear, testable goal.
 *   **Touch-Paths**: List of files allowed to be modified. When a Touch-Path is a build source
-    under `src/**` (e.g. `src/agents/*.md`, `src/references/*.md`), declare the source path(s)
+    under `src/**` (e.g. `src/agents/*.md`, `src/references/*.md`) or a script a build target
+    mirrors (`scripts/**`, e.g. `scripts/lib/*.ts`), declare the source path(s)
     plus the single phrase "plus all generated dist trees per `scripts/lib/build/targets.ts`" —
     do not hand-enumerate the compiled output trees (`.cursor/`, `.claude/`, `skills/`,
     `codex-*`, `.agents/build/`, `plugins/`). `scripts/lib/build/targets.ts` is the SSOT for
