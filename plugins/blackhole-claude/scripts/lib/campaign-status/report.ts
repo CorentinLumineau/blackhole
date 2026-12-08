@@ -3,6 +3,8 @@ import { readScope } from '../../forge-scope.ts';
 import { issueWebUrl, prWebUrl, repoWebUrl } from '../forge-detection.ts';
 import { readLaneConfig } from '../lane.ts';
 import { classifyBlocked, CLASS_PREVIEW, groupBlockedRows, waitReason, type WaitReason } from './blocked-classes.ts';
+import type { DecisionJournal } from '../decision-journal.ts';
+import { capDecisionRows, decisionCountsByIssue, toDecisionRows } from './decision-rows.ts';
 import { buildBoard, buildMoves, buildStreams, stageCounts } from './board.ts';
 import { checkpointSection, computeQueueHealth, sortOpenFindings } from './dashboard.ts';
 import { buildBlockers, buildConfigRows, buildHeadline, buildLinks } from './overview.ts';
@@ -12,7 +14,7 @@ import { conceptApprovalRows } from './concept-rows.ts';
 import { buildRunPanel, pendingRows, type DocCarryRead, type DocLifecycleRead, type PendingRead } from './run-state.ts';
 import { reconcileMerged } from './merged.ts';
 import { computePrSizingEscapeRate } from './pr-sizing-escape.ts';
-import { newestFirst, readScopeEntries } from './record.ts';
+import { readScopeEntries } from './record.ts';
 import { computeStatusAlerts, isStateStale, newestStateWrite, stateAgeHours, statusPageEnabled } from './staleness.ts';
 import { computeStatusCounts, groupIssuesByPhase, isSameRepoKey, QUEUE_STATUSES } from './queue.ts';
 import type {
@@ -25,7 +27,6 @@ import type {
   IssueRow,
   LedgerJson,
   MergedPr,
-  OwnerDecision,
   PrSignal,
   QueueIssue,
   QueueJson,
@@ -52,8 +53,8 @@ export type StatusReportInput = {
   forgeWeb?: { forge: string; host: string | null };
   /** Whether `.blackhole/status-artifact.json` exists, and whether this host publishes one. Absent ⇒ no never-published alert. */
   publish?: { artifactPublished: boolean; publishExpected: boolean };
-  /** `owner-decisions.json`, in recorded order. Absent ⇒ none. */
-  decisions?: OwnerDecision[];
+  /** The read-time decision journal (`buildDecisionJournal`); absent ⇒ none recorded. */
+  decisionJournal?: DecisionJournal;
   /** Per-PR forge signals; absent or null ⇒ the forge was not read (`--no-gh`), and the page says "not checked". */
   prSignals?: Record<number, PrSignal> | null;
   /** The forge's merged PRs; absent or null ⇒ not read, and no PR is counted as merged on the forge's word. */
@@ -329,6 +330,7 @@ function untrackedPrs(issues: Record<string, QueueIssue>, forge: ForgeCounts): S
 /** Builds the `bun run status --json` report from already-loaded state. Pure: no I/O. */
 export function buildStatusReport(input: StatusReportInput): StatusReport {
   const { config, queue, ledger, checkpoint, checkpointBody, forge } = input;
+  const journal = input.decisionJournal ?? { records: [], skipped: 0 };
   // The forge sync writes merged and landed PRs into the queue; the merged list only adds the PRs no entry names.
   const reconciled = reconcileMerged(queue.issues ?? {}, input.mergedPrs ?? null, queue.campaign_started_at ?? null, readScope(config));
   const issues = reconciled.issues;
@@ -355,6 +357,7 @@ export function buildStatusReport(input: StatusReportInput): StatusReport {
   const untracked = untrackedPrs(issues, forge);
   const scopeEntries = readScopeEntries(config);
   const forgeChecked = forge.ok && input.prSignals != null;
+  const decisionRows = capDecisionRows(toDecisionRows(journal));
   const board = buildBoard({
     issues,
     readyToMerge: readyItems,
@@ -367,6 +370,7 @@ export function buildStatusReport(input: StatusReportInput): StatusReport {
     streams: config.status_page?.streams,
     prUrl: (n) => prWebUrl(forgeKind, forgeHost, config.repo ?? '', n),
     issueUrl: (n) => issueWebUrl(forgeKind, forgeHost, config.repo ?? '', n),
+    decisionCounts: decisionCountsByIssue(decisionRows),
   });
   const moves = buildMoves(board, new Set(readyItems.map((i) => i.issue)));
   const boardCounts = stageCounts(board, moves.length);
@@ -434,7 +438,8 @@ export function buildStatusReport(input: StatusReportInput): StatusReport {
     })),
     host: { pace: input.paceLine, notes: input.hostNotes },
     scope_record: { recorded: scopeEntries.length > 0, entries: scopeEntries },
-    decisions: newestFirst(input.decisions ?? []),
+    decisions: decisionRows,
+    decisions_skipped: journal.skipped,
     headline: buildHeadline(checkpointBody, boardCounts, topBlocked && topBlocked.count > 0 ? topBlocked : null),
     blockers: buildBlockers(checkpointBody, board, elseRows, forgeChecked),
     forge_checked: forgeChecked,

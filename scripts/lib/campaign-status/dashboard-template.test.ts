@@ -6,7 +6,7 @@ import { buildStatusData, DATASET_META, STATUS_DATASET_IDS, type StatusDatasetId
 import { isStateStale, STALE_AFTER_HOURS } from './staleness.ts';
 
 /** The marker in the template must equal this value; bump both together when the template changes. */
-const TEMPLATE_VERSION = 14;
+const TEMPLATE_VERSION = 15;
 
 const TEMPLATE = fs.readFileSync(path.join(import.meta.dir, '../../../templates/status-dashboard/index.html'), 'utf8');
 
@@ -127,7 +127,7 @@ describe('status dashboard template — the Data type page contract', () => {
   });
 
   test('holds the sections of the approved layout, top to bottom', () => {
-    const ids = ['state', 'your-move', 'blocking', 'pending', 'board', 'streams', 'scope', 'config', 'run', 'decisions'];
+    const ids = ['state', 'your-move', 'blocking', 'pending', 'board', 'decisions', 'streams', 'scope', 'config', 'run'];
     const at = ids.map((id) => TEMPLATE.indexOf(`id="${id}"`));
     expect(at.every((i) => i > 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
@@ -354,7 +354,7 @@ describe('status dashboard template — every field it reads is a field the plug
   // A helper declared before the first drawing (card, ...) is outside every `dash.draw(` chunk, so the
   // per-drawing check above never sees it, and the union check below passes a field any dataset emits.
   // Each helper that reads row fields is therefore pinned to the one dataset whose rows it receives.
-  const HELPER_DATASETS: Record<string, StatusDatasetId> = { card: 'board', streamNames: 'streams' };
+  const HELPER_DATASETS: Record<string, StatusDatasetId> = { card: 'board', streamNames: 'streams', bhDecisionView: 'decisions' };
   const helpers = [...script.matchAll(/\n {2}function (\w+)\(/g)].map((m) => {
     const start = m.index! + 1;
     const rest = script.slice(start + 1);
@@ -465,5 +465,198 @@ describe('status dashboard template — concept approval rows in the moves drawi
     expect(lis[1].kids[0].text).toBe('awaiting your concept approval: 1');
     expect(lis[2].kids[0].href).toBe('https://x.test/2');
     expect(lis[0].kids[0].href).toBe('https://x.test/4');
+  });
+});
+
+describe('status dashboard template — the Decisions panel', () => {
+  const m = TEMPLATE.match(/\/\* bh-decisions:start \*\/([\s\S]*?)\/\* bh-decisions:end \*\//);
+  const fns = new Function(`${m![1]}; return { bhDecisionView, bhDecisionHash, bhDecisionHref, bhIssuesOf, BH_DEC_KINDS };`)() as {
+    bhDecisionView: (rows: Array<Record<string, unknown>>, o: { kind?: string; issue?: unknown; limit?: unknown }) => { items: Array<{ r: Record<string, unknown>; i: number }>; total: number; kind: string; issue: number | null };
+    bhDecisionHash: (h: string) => { kind: string; issue: number | null } | null;
+    bhDecisionHref: (kind: string, issue: number | null) => string;
+    BH_DEC_KINDS: string[];
+  };
+  const rows = [
+    { id: 'a', kind: 'route', issues: '12' },
+    { id: 'b', kind: 'owner', issues: '12,14' },
+    { id: 'c', kind: 'impl', issues: '14' },
+    { id: 'd', kind: 'owner', issues: '' },
+    { id: 'e', kind: 'pareto', issues: '12' },
+  ];
+  const ids = (v: { items: Array<{ r: Record<string, unknown> }> }) => v.items.map((x) => x.r.id);
+
+  test('the template no longer says "Your decisions" anywhere', () => {
+    expect(TEMPLATE).not.toContain('Your decisions');
+    expect(TEMPLATE).toContain('Decisions waiting for you');
+  });
+
+  test('the kind links are exactly all, owner, parked, pareto, route, impl', () => {
+    expect(fns.BH_DEC_KINDS).toEqual(['all', 'owner', 'parked', 'pareto', 'route', 'impl']);
+  });
+
+  test('the default view hides route rows and keeps newest-first order', () => {
+    expect(ids(fns.bhDecisionView(rows, { kind: 'all', limit: 10 }))).toEqual(['b', 'c', 'd', 'e']);
+  });
+
+  test('kind route shows only route rows, any other kind only its own', () => {
+    expect(ids(fns.bhDecisionView(rows, { kind: 'route', limit: 10 }))).toEqual(['a']);
+    expect(ids(fns.bhDecisionView(rows, { kind: 'owner', limit: 10 }))).toEqual(['b', 'd']);
+  });
+
+  test('the issue filter matches an issue among several, and keeps the dataset index', () => {
+    const v = fns.bhDecisionView(rows, { kind: 'all', issue: 14, limit: 10 });
+    expect(ids(v)).toEqual(['b', 'c']);
+    expect(v.items.map((x) => x.i)).toEqual([1, 2]);
+    expect(fns.bhDecisionView(rows, { kind: 'route', issue: 12, limit: 10 }).total).toBe(1);
+  });
+
+  test('limit slices the items but total counts every hit', () => {
+    const v = fns.bhDecisionView(rows, { kind: 'all', limit: 2 });
+    expect(ids(v)).toEqual(['b', 'c']);
+    expect(v.total).toBe(4);
+  });
+
+  test('an unknown kind reads as all and a bad issue as no filter', () => {
+    expect(fns.bhDecisionView(rows, { kind: '<script>', issue: '12', limit: 10 })).toMatchObject({ kind: 'all', issue: null, total: 4 });
+  });
+
+  test('the hash parses against the closed kind list and an integer issue, and links are built from validated values', () => {
+    expect(fns.bhDecisionHash('#decisions?kind=route&issue=12')).toEqual({ kind: 'route', issue: 12 });
+    expect(fns.bhDecisionHash('#decisions?kind=evil&issue=1x')).toEqual({ kind: 'all', issue: null });
+    expect(fns.bhDecisionHash('#streams')).toBeNull();
+    expect(fns.bhDecisionHref('all', null)).toBe('#decisions');
+    expect(fns.bhDecisionHref('route', 12)).toBe('#decisions?kind=route&issue=12');
+  });
+
+  // The panel drawings, run against a fake DOM: the script from the panel's own state to the end is
+  // evaluated with stub helpers, and every draw is re-run on demand as the page's `dash.draw(name)` does.
+  type El = { tag: string; className: string; textContent: string; href?: string; hidden: boolean; value: string; type: string; kids: El[]; on: Record<string, (e: unknown) => void>; attrs: Record<string, string> };
+  const mkEl = (tag: string, className = '', text = ''): El => ({ tag, className, textContent: text, hidden: false, value: '', type: '', kids: [], on: {}, attrs: {} });
+  const textOf = (e: El): string => e.textContent + e.kids.map(textOf).join('');
+  const panelScript = TEMPLATE.slice(TEMPLATE.indexOf('// The Decisions panel:'), TEMPLATE.lastIndexOf('</script>'));
+  const helperSrc = m![1];
+
+  function mount(decisionRows: Array<Record<string, unknown>>, overview: Record<string, unknown> | null = null) {
+    const els: Record<string, El> = {};
+    const fns: Record<string, (el: El) => void> = {};
+    const withMethods = (e: El): El => Object.assign(e, {
+      append: (...k: El[]) => { e.kids.push(...k); },
+      replaceChildren: (...k: El[]) => { e.kids = k; },
+      addEventListener: (ev: string, fn: (x: unknown) => void) => { e.on[ev] = fn; },
+      setAttribute: (k: string, v: string) => { e.attrs[k] = v; },
+    });
+    const mk = (tag: string, cls: string, text: string): El => withMethods(mkEl(tag, cls, text));
+    const dash = {
+      draw: (name: string, fn?: (el: El) => void) => {
+        if (fn) { fns[name] = fn; els[name] ??= mk('div', '', ''); return; }
+        fns[name](els[name]);
+      },
+      data: () => ({ status: 'ok' }),
+    };
+    const fill = (el: El, _src: string, build: () => El[]) => { el.kids = build(); };
+    const doc = { createElement: (t: string) => mk(t, '', ''), createTextNode: (t: string) => mkEl('#text', '', t), getElementById: () => null };
+    const win = { addEventListener: () => {}, location: { hash: '' } };
+    const run = new Function('dash', 'fill', 'rowsOf', 'firstOf', 'mk', 'document', 'window', 'history',
+      `${helperSrc}\n${panelScript}\nreturn { view: () => decView };`);
+    const api = run(dash, fill, () => decisionRows, () => overview, mk, doc, win, { replaceState: () => {} }) as { view: () => { kind: string; issue: number | null; limit: number } };
+    const redraw = () => Object.keys(fns).forEach((n) => dash.draw(n));
+    redraw();
+    return { els, api, redraw };
+  }
+  const owners = (n: number, issue = 5) => Array.from({ length: n }, (_, i) => ({ id: `o${i}`, kind: 'owner', at: '2026-12-01', actor: 'owner', issues: String(issue), text: `t${i}`, reason: '', outcome: '' }));
+
+  test('Show more reveals 20 more rows per click and disappears once every hit is shown', () => {
+    const p = mount(owners(45));
+    expect(p.els.decisions.kids).toHaveLength(10);
+    expect(textOf(p.els.decisions_more.kids[0])).toBe('Show more (35 left)');
+    p.els.decisions_more.kids[0].on.click({});
+    expect(p.els.decisions.kids).toHaveLength(30);
+    expect(textOf(p.els.decisions_more.kids[0])).toBe('Show more (15 left)');
+    p.els.decisions_more.kids[0].on.click({});
+    expect(p.els.decisions.kids).toHaveLength(45);
+    expect(p.els.decisions_more.kids).toHaveLength(0);
+  });
+
+  test('Show more is absent when every hit already fits the first page', () => {
+    expect(mount(owners(10)).els.decisions_more.kids).toHaveLength(0);
+  });
+
+  test('applying an issue filters the rows and the count, and clear removes it', () => {
+    const rows = [...owners(3, 5), ...owners(2, 9).map((r, i) => ({ ...r, id: `n${i}` }))];
+    const p = mount(rows);
+    expect(p.els.decisions_count.textContent).toBe('5');
+    const [, input, apply] = p.els.decisions_issue.kids;
+    input.value = '9';
+    apply.on.click({});
+    expect(p.api.view().issue).toBe(9);
+    expect(p.els.decisions_count.textContent).toBe('2');
+    expect(p.els.decisions.kids).toHaveLength(2);
+    const clear = p.els.decisions_issue.kids[3];
+    expect(clear.textContent).toBe('clear');
+    clear.on.click({ preventDefault: () => {} });
+    expect(p.api.view().issue).toBeNull();
+    expect(p.els.decisions_count.textContent).toBe('5');
+    expect(p.els.decisions_issue.kids).toHaveLength(3);
+  });
+
+  test('an invalid issue input applies no filter', () => {
+    const p = mount(owners(3));
+    const [, input, apply] = p.els.decisions_issue.kids;
+    input.value = 'abc';
+    apply.on.click({});
+    expect(p.api.view().issue).toBeNull();
+  });
+
+  test('the kind links list every kind, mark the current one, and a click switches the view', () => {
+    const rows = [...owners(2), { id: 'r', kind: 'route', at: '2026-12-01', actor: 'router', issues: '5', text: 'route', reason: '', outcome: '' }];
+    const p = mount(rows);
+    expect(p.els.decisions_kinds.kids.map((k) => k.textContent)).toEqual(fns.BH_DEC_KINDS);
+    expect(p.els.decisions_kinds.kids.filter((k) => k.attrs['aria-current'] === 'true').map((k) => k.textContent)).toEqual(['all']);
+    const route = p.els.decisions_kinds.kids.find((k) => k.textContent === 'route')!;
+    expect(route.href).toBe('#decisions?kind=route');
+    route.on.click({ preventDefault: () => {} });
+    expect(p.api.view().kind).toBe('route');
+    expect(p.els.decisions.kids).toHaveLength(1);
+    expect(p.els.decisions_kinds.kids.filter((k) => k.attrs['aria-current'] === 'true').map((k) => k.textContent)).toEqual(['route']);
+  });
+
+  test('a filter that matches nothing draws the empty-filter line, not an empty list', () => {
+    const p = mount(owners(2, 5));
+    const [, input, apply] = p.els.decisions_issue.kids;
+    input.value = '99';
+    apply.on.click({});
+    expect(p.els.decisions.kids.map(textOf)).toEqual(['No decision matches this filter.']);
+  });
+
+  test('the skipped note is hidden at zero and says record or records otherwise', () => {
+    const skipped = (n: unknown) => mount(owners(1), { decisions_skipped: n }).els.decisions_skipped;
+    expect(skipped(0).hidden).toBe(true);
+    expect(skipped(0).textContent).toBe('');
+    expect(skipped(1).hidden).toBe(false);
+    expect(skipped(1).textContent).toBe('1 record skipped: they failed the decision record contract.');
+    expect(skipped(3).textContent).toBe('3 records skipped: they failed the decision record contract.');
+  });
+
+  test('a board card with decisions draws an in-page link to its issue; a card with none or no issue draws none', () => {
+    const cardSrc = TEMPLATE.slice(TEMPLATE.indexOf('  function card(r, i) {'), TEMPLATE.indexOf('  /* bh-filter:start */'));
+    const picked: unknown[][] = [];
+    const build = new Function('mk', 'link', 'safeUrl', 'TONES', 'bhDecisionHref', 'setDecisionView', 'document', `${cardSrc}\nreturn card;`);
+    const mkK = (tag: string, cls: string, text: string): El => {
+      const e = mkEl(tag, cls, text) as El & { append: (...k: El[]) => void; addEventListener: (ev: string, fn: (x: unknown) => void) => void };
+      e.append = (...k: El[]) => { e.kids.push(...k); };
+      e.addEventListener = (ev, fn) => { e.on[ev] = fn; };
+      return e;
+    };
+    const card = build(mkK, (_u: unknown, text: string) => mkK('a', '', text), () => true, {}, fns.bhDecisionHref,
+      (...a: unknown[]) => { picked.push(a); }, { getElementById: () => null }) as (r: Record<string, unknown>, i: number) => El;
+    const make = (r: Record<string, unknown>): El => card(r, 0);
+    const withLink = make({ ref: 7, title: 'x', url: 'https://x.test/7', issue: 7, decisions: 3 });
+    const a = withLink.kids.find((k) => k.href === '#decisions?issue=7')!;
+    expect(a.textContent).toBe('3 decisions');
+    a.on.click({ preventDefault: () => {} });
+    expect(picked).toEqual([['all', 7, true]]);
+    expect(make({ ref: 7, title: 'x', issue: 7, decisions: 1 }).kids.find((k) => k.href === '#decisions?issue=7')!.textContent).toBe('1 decision');
+    expect(make({ ref: 7, title: 'x', issue: 7, decisions: 0 }).kids.some((k) => k.href !== undefined && k.href.startsWith('#decisions'))).toBe(false);
+    expect(make({ ref: 60, title: 'pr', issue: null, decisions: 2 }).kids.some((k) => k.href !== undefined && k.href.startsWith('#decisions'))).toBe(false);
   });
 });

@@ -336,6 +336,7 @@
 | plans/plan-status-dashboard-completed-dumps-every-done-entry-issues-filed-is-oldest-first-s.md | Plan for issue 1270: the text status dashboard shows the newest 10 completed entries and filed issues with an overflow count, newest first, and prints Scope from the same source as the summary | plan | current | on a change to the status dashboard sections |
 | plans/plan-status-dashboard-the-pending-count-drawing-is-empty-when-no-decision-is-parked-s.md | Plan for issue 1680: the pending_count drawing prints an explicit zero state (0 decisions waiting) so the Data page check passes; template version 10 to 11 | plan | current | on issue-close #1680 |
 | plans/plan-status-page-and-data-print-the-shared-scope-label.md | Plan for issue 1306: one shared scope-label formatter, and the HTML page and --data Scope panel print it (all open issues) instead of Scope not recorded; template version 7 to 8 | plan | current | on file change |
+| plans/plan-status-page-decisions-panel-and-board-card-decision-counts-adr-083-slice-2.md | Plan for the status page Decisions panel below the board, the board-card decision counts and the R-006 amendment (ADR-083 slice 2) | plan | archived | on issue-close #2059 |
 | plans/plan-stop-release-contract-claim-labels-in-progress-even-when-no-lane-is-set.md | Release contract claim labels for issues a stop resets or triages, lane or no lane | plan | current | on release |
 | plans/plan-tea-json-output-flag.md | Plan for making Gitea adapter tea calls work on tea 0.14.2 (output flag, paged lists, REST create) | plan | current | on file change |
 | plans/plan-test-build-harness-integration-test-for-the-skills-sh-branch-of-model-routing-md.md | skills.sh-target integration test for model-routing.md's per-role tier resolution, closing the self-declared Unverified note | plan | current | on ADR acceptance |
@@ -563,6 +564,7 @@
 | reviews/review-refactor-hooks-validate-bash-command-js-repeats-the-same-tier-dispatch-block-fou.md | Review artifact for issue #980 (LGTM) | review | current | on file change |
 | reviews/review-refactor-validate-worker-json-dedupe-the-dispatch-reverify-guard.md | Review artifact for issue #1849 (LGTM) | review | current | on file change |
 | reviews/review-review-aggregate-passes-a-finding-with-no-vcode-into-its-output.md | Review artifact for issue #1800 (LGTM) | review | current | on file change |
+| reviews/review-status-page-decisions-panel-and-board-card-decision-counts-adr-083-slice-2.md | Review artifact for issue #2059 (LGTM) | review | current | on file change |
 | reviews/review-test-build-harness-integration-test-for-the-skills-sh-branch-of-model-routing-md.md | Review artifact for issue #713 (LGTM) | review | current | on file change |
 | reviews/review-test-campaign-status-reconcile-summaryonly-test-against-mergedonly-after-1806-18.md | Review artifact for issue #1811 (LGTM) | review | current | on file change |
 | reviews/review-test-carry-target-allowlist-reject-branch-is-untested-coverage-reads-100-but-the.md | Review artifact for issue #979 (LGTM) | review | current | on file change |

@@ -1,5 +1,5 @@
 <meta name="dash-one-writer">
-<meta name="bh-template-version" content="14">
+<meta name="bh-template-version" content="15">
 <style>
   /* Colours: the artifact page's own tokens, with a fallback for a page that defines none. --cd-info,
      the warm "your move" panel and the done column have no page token, so they are set here. */
@@ -70,6 +70,9 @@
   .cd-kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 9px; margin: 0; }
   .cd-kv dt { color: var(--cd-muted); } .cd-kv dt.t-ok { color: var(--cd-ok); font-weight: 600; } .cd-kv dd { margin: 0; }
   .cd-list { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 3px; }
+  .cd ul.cd-dec { list-style: none; padding-left: 0; gap: 0; font-size: 12px; }
+  .cd-dec > li { border-top: 1px solid var(--cd-line); padding: 4px 0; overflow-wrap: anywhere; }
+  .cd-filter input { font: inherit; color: inherit; background: none; border: 1px solid var(--cd-line); border-radius: 6px; padding: 3px 6px; min-height: 26px; width: 7ch; }
   .cd-three { display: flex; flex-wrap: wrap; gap: 13px; }
   .cd-three > .cd-panel { flex: 1 1 260px; } .cd-three > .cd-panel.is-wide { flex: 2 1 420px; }
   .cd-stale { margin: 0; color: var(--cd-bad); font-size: 12px; }
@@ -101,7 +104,7 @@
       <p class="cd-empty" data-empty="blockers" hidden>Nothing blocks the run.</p>
     </section>
     <section class="cd-panel" id="pending" aria-labelledby="cd-pending-h">
-      <h2 class="cd-h2" id="cd-pending-h">Your decisions <b class="t-warn" data-draw="pending_count" data-source="pending">0 decisions waiting</b></h2>
+      <h2 class="cd-h2" id="cd-pending-h">Decisions waiting for you <b class="t-warn" data-draw="pending_count" data-source="pending">0 decisions waiting</b></h2>
       <ol class="cd-list" data-draw="pending" data-source="pending"></ol>
       <p class="cd-empty" data-empty="pending" hidden>No decision is waiting for you.</p>
       <p class="cd-note" data-filled="pending" hidden>Answer them all with <code>/blackhole decide</code>.</p>
@@ -114,6 +117,16 @@
     <div class="cd-board-wrap">
       <div class="cd-board" data-draw="board" data-source="board"></div>
     </div>
+  </section>
+
+  <section class="cd-panel" id="decisions" aria-labelledby="cd-dec-h">
+    <h2 class="cd-h2" id="cd-dec-h">Decisions <b class="cd-muted" data-draw="decisions_count" data-source="decisions">0</b></h2>
+    <div class="cd-filter" data-draw="decisions_kinds" data-source="decisions" role="group" aria-label="Show one kind of decision"></div>
+    <div class="cd-filter" data-draw="decisions_issue" data-source="decisions" role="group" aria-label="Show the decisions of one issue"></div>
+    <ul class="cd-list cd-dec" data-draw="decisions" data-source="decisions"></ul>
+    <p class="cd-empty" data-empty="decisions" hidden>No decision recorded yet.</p>
+    <div class="cd-filter" data-draw="decisions_more" data-source="decisions"></div>
+    <p class="cd-note" data-draw="decisions_skipped" data-source="overview" hidden></p>
   </section>
 
   <section class="cd-panel" id="streams" aria-labelledby="cd-streams-h">
@@ -149,11 +162,6 @@
       <dl class="cd-kv" data-draw="run" data-source="run"></dl>
       <p class="cd-empty" data-empty="run" hidden>Run state not recorded.</p>
     </section>
-    <section class="cd-panel" id="decisions" aria-labelledby="cd-dec-h">
-      <h2 class="cd-h2" id="cd-dec-h">Your decisions</h2>
-      <ul class="cd-list" data-draw="decisions" data-source="decisions"></ul>
-      <p class="cd-empty" data-empty="decisions" hidden>No decision recorded yet.</p>
-    </section>
   </div>
 </div>
 
@@ -172,7 +180,7 @@
   dash.loader('streams', { description: 'Parallel work streams', fn: parseRows });
   dash.loader('scope', { description: 'The recorded scope of the campaign', fn: parseRows });
   dash.loader('config', { description: 'Campaign configuration rows', fn: parseRows });
-  dash.loader('decisions', { description: 'Owner decisions on record', fn: parseRows });
+  dash.loader('decisions', { description: 'Decision journal: owner, parked, Pareto, route and implementation records', fn: parseRows });
   dash.loader('links', { description: 'Links to the campaign artifacts', fn: parseRows });
   dash.loader('budget', { description: 'Usage budget rows', fn: parseRows });
   dash.loader('run', { description: 'Run route, decisions mode and coordination role', fn: parseRows });
@@ -203,8 +211,45 @@
   }
   /* bh-stale:end */
 
+  /* bh-decisions:start */
+  var BH_DEC_KINDS = ['all', 'owner', 'parked', 'pareto', 'route', 'impl'];
+  var BH_DEC_FIRST = 10;
+  var BH_DEC_STEP = 20;
+  // The issue numbers a decisions row names; the dataset joins them with commas.
+  function bhIssuesOf(row) {
+    return String(row.issues || '').split(',').filter(Boolean).map(Number);
+  }
+  // The rows one view shows: every kind but route for "all", route rows only for "route", then the issue filter.
+  // Each hit keeps its dataset index. A kind outside the closed list reads as "all", an issue that is not a positive integer as none.
+  function bhDecisionView(rows, opts) {
+    var kind = BH_DEC_KINDS.indexOf(opts.kind) < 0 ? 'all' : opts.kind;
+    var issue = Number.isInteger(opts.issue) && opts.issue > 0 ? opts.issue : null;
+    var limit = Number.isInteger(opts.limit) && opts.limit >= 0 ? opts.limit : BH_DEC_FIRST;
+    var hits = [];
+    rows.forEach(function (r, i) {
+      if (kind === 'all' ? r.kind === 'route' : r.kind !== kind) return;
+      if (issue !== null && bhIssuesOf(r).indexOf(issue) < 0) return;
+      hits.push({ r: r, i: i });
+    });
+    return { items: hits.slice(0, limit), total: hits.length, kind: kind, issue: issue };
+  }
+  // "#decisions?kind=route&issue=12" as a view; anything else is no view (null).
+  function bhDecisionHash(hash) {
+    var m = /^#decisions\?(.*)$/.exec(String(hash || ''));
+    if (!m) return null;
+    var q = new URLSearchParams(m[1]);
+    var issue = /^[1-9][0-9]*$/.test(q.get('issue') || '') ? Number(q.get('issue')) : null;
+    return { kind: BH_DEC_KINDS.indexOf(q.get('kind')) < 0 ? 'all' : q.get('kind'), issue: issue };
+  }
+  function bhDecisionHref(kind, issue) {
+    var parts = [];
+    if (kind !== 'all') parts.push('kind=' + kind);
+    if (issue !== null) parts.push('issue=' + issue);
+    return '#decisions' + (parts.length ? '?' + parts.join('&') : '');
+  }
+  /* bh-decisions:end */
+
   const CARDS_SHOWN = 4;
-  const DECISIONS_SHOWN = 4;
   const STATES = { running: 'running', waiting_on_you: 'waiting on you', idle: 'idle', done: 'done', stale: 'stale' };
   const COLUMNS = [
     { key: 'review', label: 'in review', tone: 't-info', stages: ['ready', 'review', 'active'] },
@@ -260,6 +305,13 @@
     if (!safeUrl(r.url)) title.className = 'cd-card-title';
     li.append(title);
     if (r.status) li.append(mk('span', TONES[r.tone] || 'cd-muted', String(r.status), { source: 'board', field: 'status', row: i }));
+    const n = Number(r.decisions) || 0;
+    if (n > 0 && r.issue != null) {
+      const a = mk('a', 'cd-muted', n + (n === 1 ? ' decision' : ' decisions'), { source: 'board', field: 'decisions', row: i });
+      a.href = bhDecisionHref('all', Number(r.issue));
+      a.addEventListener('click', (e) => { e.preventDefault(); setDecisionView('all', Number(r.issue), true); const panel = document.getElementById('decisions'); if (panel && panel.scrollIntoView) panel.scrollIntoView(); });
+      li.append(a);
+    }
     return li;
   }
 
@@ -449,25 +501,81 @@
       mk('span', 'cd-muted', ' recommended: ' + String(r.recommended || '—') + ' \u00b7 holds ' + waits + (waits === 1 ? ' item' : ' items')));
     return li;
   })));
+  // The Decisions panel: one view state, redrawn by every control. The hash only mirrors it.
+  let decView = { kind: 'all', issue: null, limit: BH_DEC_FIRST };
+  const DEC_DRAWS = ['decisions_count', 'decisions_kinds', 'decisions_issue', 'decisions', 'decisions_more'];
+  const OUTCOME_TONES = { open: 't-warn', filed: 't-ok', answered: 't-ok' };
+  function setDecisionView(kind, issue, mirror) {
+    decView = { kind: kind, issue: issue, limit: BH_DEC_FIRST };
+    DEC_DRAWS.forEach((n) => dash.draw(n));
+    if (mirror) { try { history.replaceState(null, '', bhDecisionHref(kind, issue)); } catch (e) { /* a sandboxed frame may refuse; the view is already drawn */ } }
+  }
+  function decisionLink(label, kind, issue) {
+    const a = mk('a', '', label);
+    a.href = bhDecisionHref(kind, issue);
+    a.addEventListener('click', (e) => { e.preventDefault(); setDecisionView(kind, issue, true); });
+    return a;
+  }
+  window.addEventListener('hashchange', () => {
+    const v = bhDecisionHash(window.location.hash);
+    if (v) setDecisionView(v.kind, v.issue, false);
+  });
+  const decisionView = () => bhDecisionView(rowsOf('decisions'), decView);
+
+  dash.draw('decisions_count', (el) => {
+    el.textContent = dash.data('decisions').status === 'ok' ? String(decisionView().total) : '—';
+  });
+  dash.draw('decisions_kinds', (el) => {
+    const view = decisionView();
+    el.replaceChildren(...BH_DEC_KINDS.map((k) => {
+      if (k === view.kind) { const s = mk('span', 'cd-strong', k); s.setAttribute('aria-current', 'true'); return s; }
+      return decisionLink(k, k, view.issue);
+    }));
+  });
+  dash.draw('decisions_issue', (el) => {
+    const view = decisionView();
+    const input = mk('input', '', '');
+    input.type = 'number'; input.min = '1'; input.step = '1';
+    input.setAttribute('aria-label', 'Issue number');
+    if (view.issue !== null) input.value = String(view.issue);
+    const apply = () => { const n = Number(input.value); setDecisionView(view.kind, Number.isInteger(n) && n > 0 ? n : null, true); };
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') apply(); });
+    const b = mk('button', '', 'Apply');
+    b.type = 'button';
+    b.addEventListener('click', apply);
+    el.replaceChildren(mk('span', 'cd-muted', 'Issue'), input, b, ...(view.issue !== null ? [decisionLink('clear', view.kind, null)] : []));
+  });
   dash.draw('decisions', (ul) => fill(ul, 'decisions', () => {
     const rows = rowsOf('decisions');
-    const item = (r, i) => {
+    if (rows.length === 0) return [];
+    const view = bhDecisionView(rows, decView);
+    if (view.total === 0) return [mk('li', 'cd-muted', 'No decision matches this filter.')];
+    return view.items.map((x) => {
+      const r = x.r;
       const li = document.createElement('li');
-      li.append(mk('span', 'cd-muted', String(r.date || '') + ' '), mk('span', '', String(r.text || ''), { source: 'decisions', field: 'text', row: i }));
+      const refs = bhIssuesOf(r).map((n) => '#' + n).join(' ');
+      li.append(mk('span', 'cd-muted', String(r.at || '').slice(0, 10) + ' ' + String(r.kind || '') + ' ' + String(r.actor || '') + ' '),
+        document.createTextNode(refs ? refs + ' ' : ''),
+        mk('span', '', String(r.text || ''), { source: 'decisions', field: 'text', row: x.i }));
+      if (r.reason) li.append(document.createTextNode(' \u2014 '), mk('span', 'cd-muted', String(r.reason), { source: 'decisions', field: 'reason', row: x.i }));
+      if (r.outcome) li.append(document.createTextNode(' '), mk('span', OUTCOME_TONES[r.outcome] || 'cd-muted', String(r.outcome), { source: 'decisions', field: 'outcome', row: x.i }));
       return li;
-    };
-    const out = rows.slice(0, DECISIONS_SHOWN).map(item);
-    if (rows.length > DECISIONS_SHOWN) {
-      const li = document.createElement('li');
-      li.style.listStyle = 'none';
-      const d = mk('details', 'cd-more', '');
-      d.append(mk('summary', '', (rows.length - DECISIONS_SHOWN) + ' more'));
-      const inner = mk('ul', 'cd-list', '');
-      rows.slice(DECISIONS_SHOWN).forEach((r, k) => inner.append(item(r, k + DECISIONS_SHOWN)));
-      d.append(inner);
-      li.append(d);
-      out.push(li);
-    }
-    return out;
+    });
   }));
+  dash.draw('decisions_more', (el) => {
+    const view = decisionView();
+    const shown = view.items.length;
+    if (dash.data('decisions').status !== 'ok' || shown >= view.total) { el.replaceChildren(); return; }
+    const b = mk('button', '', 'Show more (' + (view.total - shown) + ' left)');
+    b.type = 'button';
+    b.addEventListener('click', () => { decView = { kind: decView.kind, issue: decView.issue, limit: decView.limit + BH_DEC_STEP }; DEC_DRAWS.forEach((n) => dash.draw(n)); });
+    el.replaceChildren(b);
+  });
+  dash.draw('decisions_skipped', (el) => {
+    const o = firstOf('overview');
+    const n = o ? Number(o.decisions_skipped) || 0 : 0;
+    el.hidden = n === 0;
+    el.textContent = n === 0 ? '' : n + (n === 1 ? ' record' : ' records') + ' skipped: they failed the decision record contract.';
+  });
+  { const first = bhDecisionHash(window.location.hash); if (first) decView = { kind: first.kind, issue: first.issue, limit: BH_DEC_FIRST }; }
 </script>

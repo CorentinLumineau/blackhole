@@ -1,3 +1,4 @@
+import { ROUTE_KIND } from '../decision-journal.ts';
 import type { CrossRepoBlocker } from '../../forge-deps.ts';
 import { readScope, type CampaignScope } from '../../forge-scope.ts';
 import { classPreview, groupBlockedRows, waitReason } from './blocked-classes.ts';
@@ -348,9 +349,10 @@ export function renderViewSection(view: DashboardView, scopeLabel: string): stri
     lines.push(`- **${SCOPE_LABELS[e.kind]}:** ${e.text}${refs}${e.reason ? ` — ${e.reason}` : ''} · since ${e.set_at}`);
   }
   lines.push('');
-  if (view.decisions.length) {
-    const shown = view.decisions.slice(0, DECISIONS_SHOWN);
-    lines.push('### Your decisions', ...shown.map((d) => `- ${d.date} ${d.text}`), ...capOverflowLine(view.decisions.length, shown.length), '');
+  const decisions = view.decisions.filter((d) => d.kind !== ROUTE_KIND);
+  if (decisions.length) {
+    const shown = decisions.slice(0, DECISIONS_SHOWN);
+    lines.push('### Decisions', ...shown.map((d) => `- ${d.at.slice(0, 10)} ${d.text}`), ...capOverflowLine(decisions.length, shown.length), '');
   }
   return lines;
 }

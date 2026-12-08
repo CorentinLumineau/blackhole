@@ -4,8 +4,8 @@ summary: "Owner-rulings ledger of durable product preferences binding on future 
 status: current
 review_trigger: "on new ruling"
 created: 2026-08-06
-last_updated: 2026-11-30
-rulings_revision: 8
+last_updated: 2026-12-08
+rulings_revision: 9
 ---
 
 # Product Principles: blackhole
@@ -176,13 +176,16 @@ rulings_revision: 8
 - **Interpretation**: the campaign status page is one generated page, refreshed on every run with
   no hand-kept file, laid out top to bottom as header (campaign, state, age, headline, one
   progress bar, six counts, quick links), "Your move" beside "Blocking the run", a five-column
-  stage board, workstreams, then scope, config and decisions. Status colours sit on numbers and
+  stage board, the Decisions panel, workstreams, then scope and config. Status colours sit on numbers and
   status words only (green done, blue in review, orange your move, red conflict or failing,
   grey otherwise) and never carry meaning alone; sections and board columns are pale panels with
   a small radius and plain bordered cards. A diff that adds status pills, uppercase letter-spaced
   labels, coloured top or left borders, dashed outlines, per-row mini bars, gradients, shadows,
   emoji or a second accent block, or that strips the panels and colours entirely, contradicts this
   ruling (V-RULE-01).
+  Amended 2026-12-08 (issue #2059): the decisions list moves from the last section to a Decisions
+  panel directly below the stage board, with an `N decisions` link on each board card (ADR-083
+  D7; the owner approved this layout on 2026-12-08). Every visual rule above is unchanged.
 - **Related**: issue #1145; `documentation/decisions/ADR-052-campaign-dashboard-state.md`;
   `src/references/status-page.md`; `templates/status-dashboard/index.html`
 

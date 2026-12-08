@@ -390,6 +390,14 @@ describe('formatDashboard — Completed, Issues filed and Scope are bounded and 
     forge_checked: true,
   });
 
+  test('Decisions lists the non-route journal rows newest first and never prints "Your decisions"', () => {
+    const row = (kind: string, at: string, text: string) => ({ id: text, kind, at, actor: 'owner', issues: [], prs: [], text, reason: null, outcome: null });
+    const v = { ...view(true), decisions: [row('route', '2026-11-03T00:00:00Z', 'routed'), row('owner', '2026-11-02T00:00:00Z', 'kept open'), row('impl', '2026-11-01T00:00:00Z', 'reused cache')] };
+    const out = formatDashboard({ ...baseOpts, scope: { milestone: 'v2' }, view: v } as never);
+    expect(section(out, '### Decisions')).toEqual(['- 2026-11-02 kept open', '- 2026-11-01 reused cache']);
+    expect(out).not.toContain('Your decisions');
+  });
+
   test('an unrecorded scope prints the shared scope label, never "Scope not recorded"', () => {
     const out = formatDashboard({ ...baseOpts, scope: { milestone: 'v2' }, view: view(false) } as never);
     expect(section(out, '### Scope')).toEqual(['milestone **v2**']);

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { buildDecisionJournal } from '../decision-journal.ts';
 import { buildStatusReport } from './report.ts';
 import { buildDbBatch, buildStatusData, loadVersions, STATUS_DATASET_IDS, STATUS_ROWS_COLLECTION, statusRowPath, writeDbBatch, writeStatusData, type DbVersions } from './data.ts';
 import { parseStatusArgs, STATUS_COMMAND } from './cli.ts';
@@ -51,8 +52,42 @@ describe('buildStatusData — one source with --json', () => {
     expect(data.blockers.map((b) => b.text)).toEqual(r.blockers.map((b) => b.text));
     expect(data.streams).toEqual(r.streams);
     expect(data.config).toEqual(r.config_rows);
-    expect(data.decisions).toEqual([{ date: '2026-11-10', text: 'Leave every PR open for review' }]);
+    expect(data.decisions).toEqual(r.decisions.map((d) => ({ ...d, issues: d.issues.join(','), prs: d.prs.join(',') })));
+    expect(data.decisions.map((d) => d.kind)).toEqual(['route', 'impl', 'pareto', 'parked', 'owner']);
     expect(data.links).toEqual(r.links);
+  });
+
+  test('every board row carries its issue and a numeric count of non-route decisions, matching the journal', () => {
+    for (const c of data.board) expect(typeof c.decisions).toBe('number');
+    const byIssue = Object.fromEntries(data.board.map((c) => [String(c.issue), c.decisions]));
+    expect(byIssue['2']).toBe(2);
+    expect(byIssue['1']).toBe(1);
+    expect(byIssue['3']).toBe(0);
+  });
+
+  test('the decisions dataset holds no security text and no store locator column', () => {
+    for (const row of data.decisions) expect(Object.keys(row).sort()).toEqual(['actor', 'at', 'id', 'issues', 'kind', 'outcome', 'prs', 'reason', 'text']);
+  });
+
+  test('a V-SEC ledger finding reaches no dataset: its summary and reason strings are absent', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'data-sec-'));
+    try {
+      const dir = path.join(root, '.blackhole');
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ repo: 'acme/widgets' }));
+      fs.writeFileSync(path.join(dir, 'findings-ledger.json'), JSON.stringify({ findings: [
+        { id: 'F-1', vcode: 'V-SEC-03', summary: 'unique-secret-summary-xyz', reason: 'unique-secret-reason-xyz', issue_ref: 4, status: 'deferred', gain: 5, effort: 5, priority: 30, updated_at: '2026-11-27T00:00:00Z' },
+      ] }));
+      const journal = buildDecisionJournal(dir);
+      expect(journal.records.some((x) => x.kind === 'pareto')).toBe(true);
+      const sec = buildStatusReport({ config: { repo: 'acme/widgets' }, queue: { issues: {} }, ledger: { findings: [] }, checkpoint: {}, checkpointBody: '', forge: { openIssues: 0, openPrs: 0, ok: false }, paceLine: null, hostNotes: [], generatedAt: '2026-11-11T12:00:00.000Z', decisionJournal: journal });
+      const json = JSON.stringify(buildStatusData(sec));
+      expect(buildStatusData(sec).decisions.some((x) => x.kind === 'pareto')).toBe(true);
+      expect(json).not.toContain('unique-secret-summary-xyz');
+      expect(json).not.toContain('unique-secret-reason-xyz');
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 
   test('your move holds the PR delivered at LGTM with its link, then the owner gate', () => {
@@ -227,7 +262,7 @@ describe('buildDbBatch — one ArtifactData batch from the same report', () => {
     withTmp((dir) => {
       const r = report();
       const pad = (n: number) => 'y'.repeat(n);
-      const heavy = { ...r, moves: [{ text: pad(200_000), url: null, ref: 1 }], blockers: [{ text: pad(200_000), tone: 'bad', source: 's' }], decisions: [{ date: 'd', text: pad(200_000) }], links: [{ label: pad(200_000), url: 'u' }], streams: [{ name: pad(200_000) }] } as unknown as typeof r;
+      const heavy = { ...r, moves: [{ text: pad(200_000), url: null, ref: 1 }], blockers: [{ text: pad(200_000), tone: 'bad', source: 's' }], decisions: [{ id: 'i', kind: 'owner', at: 'd', actor: 'a', issues: [1], prs: [], text: pad(200_000), reason: null, outcome: null }], links: [{ label: pad(200_000), url: 'u' }], streams: [{ name: pad(200_000) }] } as unknown as typeof r;
       expect(() => buildDbBatch(dir, heavy, { docs: {} })).toThrow(/1,000,000/);
     }));
 

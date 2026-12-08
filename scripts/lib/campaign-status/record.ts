@@ -147,13 +147,6 @@ export function writeDecisionsFile(campaignDir: string, decisions: OwnerDecision
   if (!result.ok) throw new Error(`Refused to write ${livePath}: ${result.reason}`);
 }
 
-/** Newest first; decisions of one date keep their reverse recorded order. */
-export const newestFirst = (decisions: OwnerDecision[]): OwnerDecision[] =>
-  decisions
-    .map((d, i) => ({ d, i }))
-    .sort((a, b) => b.d.date.localeCompare(a.d.date) || b.i - a.i)
-    .map((x) => x.d);
-
 /** Writes `<file>.tmp`, parses it back, then renames it over `file`. */
 export function writeJsonAtomic(file: string, value: unknown): void {
   const text = `${JSON.stringify(value, null, 2)}\n`;

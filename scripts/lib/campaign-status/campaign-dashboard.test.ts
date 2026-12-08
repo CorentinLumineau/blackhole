@@ -3,6 +3,7 @@ import * as childProcess from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { buildDecisionJournal } from '../decision-journal.ts';
 import { collectStatusReport } from '../../campaign-status.ts';
 import { formatDashboard } from './dashboard.ts';
 import { formatScopeLabel } from './scope-label.ts';
@@ -34,6 +35,7 @@ function reportOf(name: 'full' | 'empty', mode: 'online' | 'offline'): StatusRep
     hostNotes: [],
     generatedAt: GENERATED_AT,
     pluginVersion: '9.9.9',
+    decisionJournal: buildDecisionJournal(path.join(FIXTURES, name)),
   });
 }
 
@@ -77,7 +79,7 @@ describe('a campaign with every record written, forge reachable', () => {
   test('scope, decisions, streams, links and config come from state, not a hand-kept file', () => {
     expect(r.scope_record.recorded).toBe(true);
     expect(r.scope_record.entries.map((e) => e.kind)).toEqual(['in', 'in', 'parked', 'deferred', 'blocked_upstream', 'out']);
-    expect(r.decisions.map((d) => d.date)).toEqual(['2026-11-12', '2026-11-11', '2026-11-10']);
+    expect([...new Set(r.decisions.filter((d) => d.kind === 'owner').map((d) => d.at.slice(0, 10)))]).toEqual(['2026-11-12', '2026-11-11', '2026-11-10']);
     expect(r.streams.map((s) => s.stream)).toEqual(['Dependencies', 'Docs', 'Payments', 'Platform']);
     expect(r.streams.find((s) => s.stream === 'Payments')).toEqual({ stream: 'Payments', done: 0, in_review: 3, left: 1, next: '#204 LGTM, CI green: held for you (workflows)' });
     expect(r.links).toEqual([
@@ -161,10 +163,13 @@ describe('--json, --html and the text dashboard show the same facts', () => {
       expect(html).toContain(board);
       expect(JSON.parse(JSON.stringify(r)).stage_counts).toEqual(c);
       const escaped = (s: string) => s.replace(/'/g, '&#39;');
-      for (const facts of [r.headline.text, ...r.decisions.map((d) => d.text), ...r.scope_record.entries.map((e) => e.text)]) {
+      const decisions = r.decisions.filter((d) => d.kind !== 'route').map((d) => d.text);
+      for (const facts of [r.headline.text, ...r.scope_record.entries.map((e) => e.text)]) {
         expect(text).toContain(facts);
         expect(html).toContain(escaped(facts));
       }
+      for (const fact of decisions.slice(0, 3)) expect(text).toContain(fact);
+      for (const fact of decisions) expect(html).toContain(escaped(fact));
       if (!r.scope_record.recorded) {
         expect(text).not.toContain('Scope not recorded');
         expect(html).not.toContain('Scope not recorded');
