@@ -97,6 +97,16 @@ describe('buildDecisionJournal projection', () => {
       expect(sameDay).toEqual([...sameDay].sort());
     });
   });
+
+  test('same-day owner decisions list the later file position first, numerically (#10, #9, #2)', () => {
+    withTempDir('journal', (root) => {
+      const dir = path.join(root, '.blackhole');
+      const decisions = Array.from({ length: 11 }, (_, i) => ({ date: [2, 9, 10].includes(i) ? '2026-12-05' : '2026-11-01', text: `decision ${i}` }));
+      write(dir, 'owner-decisions.json', { decisions });
+      const sameDay = buildDecisionJournal(dir).records.filter((r) => r.at === '2026-12-05').map((r) => r.source.locator);
+      expect(sameDay).toEqual(['decisions[10]', 'decisions[9]', 'decisions[2]']);
+    });
+  });
 });
 
 describe('filterRecords', () => {

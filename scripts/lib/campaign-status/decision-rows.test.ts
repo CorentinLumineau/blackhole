@@ -34,9 +34,9 @@ describe('toDecisionRows', () => {
     expect(toDecisionRows(journal).map((r) => r.id)).toEqual(['new', 'mid', 'old']);
   });
 
-  test('same-day owner rows list the later file position first, numerically (#10 before #2, not lexicographically)', () => {
+  test('keeps the journal order for same-day owner rows (later file position first)', () => {
     const owner = (n: number) => record({ id: `owner-decisions.json#${n}`, source: { store: 'owner-decisions.json', locator: `decisions[${n}]` } });
-    const journal: DecisionJournal = { records: [owner(2), owner(10), owner(9)], skipped: 0 };
+    const journal: DecisionJournal = { records: [owner(10), owner(9), owner(2)], skipped: 0 };
     expect(toDecisionRows(journal).map((r) => r.id)).toEqual(['owner-decisions.json#10', 'owner-decisions.json#9', 'owner-decisions.json#2']);
   });
 
