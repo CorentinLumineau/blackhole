@@ -38,6 +38,8 @@ export type QueueIssue = {
   /** Checkbox lines in the issue body (acceptance criteria), refreshed by the forge sync. */
   ac_count?: number;
   notes?: string | null;
+  /** The park label the campaign wants on this entry while it is blocked (`needs-owner`, `awaiting-decision`, `blocked/<reason>`). */
+  park_kind?: string;
   /** Forge labels mirrored by the forge sync; `in-progress:*` / `agent:*` name the lane that owns the issue. */
   labels?: string[];
   depends_on?: number[];

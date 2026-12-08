@@ -1,9 +1,10 @@
 import type { CampaignScope } from '../forge-scope.ts';
 import { issueMatchesScope } from '../forge-scope.ts';
+import { DONE_STATUSES } from './campaign-status/queue.ts';
 import type { QueueJson } from './campaign-status/types.ts';
 import { prLinksIssue } from './claim-release.ts';
 import { latestClosingPrActivity } from './forge-adapter/claim.ts';
-import { isPhaseLabel } from './forge-adapter/phase.ts';
+import { isPhaseLabel, PHASE_LABEL_PREFIX, phaseLabelFor, type LifecyclePhase, type PhaseLabelName } from './forge-adapter/phase.ts';
 import type { ForgeAdapter, ForgeIssue, ForgePr } from './forge-adapter/types.ts';
 import { DEFAULT_CLAIM_LEASE_HOURS, isClaimStale, LANE_LABEL_PREFIX, laneOfLabel, ownLanes } from './lane.ts';
 import { ISSUE_LIMIT } from './pareto-score.ts';
@@ -671,6 +672,201 @@ export async function executeStrayPhaseCleanup(
         number: c.number,
         error: error instanceof Error ? error.message : String(error),
       });
+    }
+  }
+  return report;
+}
+
+const PARK_LABEL = /^(?:needs-owner|awaiting-decision|blocked\/[a-z0-9][a-z0-9-]{0,39})$/;
+
+/** The park label a queue entry's `park_kind` names, or null when the value is absent or malformed. */
+export const parkLabelOf = (value: unknown): string | null =>
+  typeof value === 'string' && PARK_LABEL.test(value) ? value : null;
+
+export type StateLabelChange = { issue: number; add: string[]; remove: string[] };
+
+export type PlanStateLabelsInput = {
+  /** Open issues, plus the closed ones that still carry a claim label. */
+  issues: ForgeIssue[];
+  prs: ForgePr[];
+  queue: QueueJson | null;
+  claimLabels: string[];
+  lane?: string | null;
+  leaseHours?: number;
+  now: number;
+  peerClaims?: Record<string, string>;
+  peersUnreadable?: boolean;
+  /** Row counts at which a list read is taken as truncated; the forge gives no truncation signal. */
+  issueLimit?: number;
+  prLimit?: number;
+  /** Issues already written this run: counted for completeness, never planned (their labels are stale). */
+  skip?: ReadonlySet<number>;
+};
+
+export type StateLabelPlan = {
+  changes: StateLabelChange[];
+  held: Array<{ issue: number; reason: string }>;
+  abortedReason?: string;
+};
+
+export type StateLabelExecutionReport = {
+  applied: StateLabelChange[];
+  deferred: StateLabelChange[];
+  failed: Array<{ issue: number; error: string }>;
+};
+
+/**
+ * Queue phases that project to a `phase:*` label. `done` and unknown values plan no phase change:
+ * no playbook writes `done` on an in-flight entry, and removing a label there could fight `phase:loop`.
+ */
+const LABELLED_QUEUE_PHASES: ReadonlySet<string> = new Set(['handle', 'plan', 'implement', 'review']);
+
+const STATUS_RANK: Readonly<Record<string, number>> = { 'in-flight': 0, blocked: 1 };
+
+/**
+ * Plans the claim, phase and park labels the queue expects on the campaign's own issues. The queue
+ * is projected onto three label families only (the configured claim labels, `phase:*`, the entry's
+ * own `park_kind`), so a wrong queue entry can never add or strip an unrelated label. A park label
+ * is only ever added: the queue cannot tell one the campaign set from one a person set, so removal
+ * stays with a person. Plans nothing on a list it cannot prove complete or with unreadable peers,
+ * like `findStaleOwnClaims`.
+ */
+export function planStateLabels(input: PlanStateLabelsInput): StateLabelPlan {
+  const openPrs = input.prs.filter((p) => p.state === 'OPEN');
+  const openCount = input.issues.filter((i) => i.state === 'OPEN').length;
+  if (openCount >= (input.issueLimit ?? ISSUE_LIMIT)) {
+    return { changes: [], held: [], abortedReason: 'open issue list incomplete' };
+  }
+  if (input.prLimit !== undefined && openPrs.length >= input.prLimit) {
+    return { changes: [], held: [], abortedReason: 'open pr list incomplete' };
+  }
+
+  const leaseHours = input.leaseHours ?? DEFAULT_CLAIM_LEASE_HOURS;
+  const own = new Set<string>(ownLanes(input.lane));
+  for (const label of input.claimLabels) {
+    const lane = laneOfLabel(label);
+    if (lane) own.add(lane);
+  }
+
+  const ranked: Array<{ rank: number; change: StateLabelChange }> = [];
+  const held: StateLabelPlan['held'] = [];
+
+  for (const issue of input.issues) {
+    if (input.skip?.has(issue.number)) continue;
+    const key = String(issue.number);
+    const labels = issue.labels.map((l) => l.name);
+    const carried = input.claimLabels.filter((l) => labels.includes(l));
+    const entry = issue.state === 'OPEN' ? input.queue?.issues?.[key] : undefined;
+    const status = entry?.status;
+    const add: string[] = [];
+    const remove: string[] = [];
+    let holdReason: string | null = null;
+    let parkInvalid = false;
+
+    if (issue.state !== 'OPEN') {
+      remove.push(...carried);
+    } else if (entry) {
+      if (status === 'in-flight') {
+        add.push(...input.claimLabels.filter((l) => !labels.includes(l)));
+        if (typeof entry.phase === 'string' && LABELLED_QUEUE_PHASES.has(entry.phase)) {
+          const wanted = phaseLabelFor(entry.phase as LifecyclePhase);
+          const phases = labels.filter(isPhaseLabel);
+          const inMergeTriage = entry.phase === 'review' && phases.includes('phase:loop');
+          if (inMergeTriage) remove.push(...phases.filter((l) => l !== 'phase:loop'));
+          else {
+            if (!phases.includes(wanted)) add.push(wanted);
+            remove.push(...phases.filter((l) => l !== wanted));
+          }
+        }
+      } else if (DONE_STATUSES.includes(status ?? '') && carried.length > 0) {
+        if (openPrs.some((p) => prLinksIssue(p, issue.number))) holdReason = 'open-pr';
+        else if (
+          !isClaimStale({
+            updatedAt: issue.updatedAt,
+            activityAt: latestClosingPrActivity(openPrs, issue.number),
+            now: input.now,
+            leaseHours,
+          })
+        ) {
+          holdReason = 'live';
+        } else remove.push(...carried);
+      }
+
+      const parkKind: unknown = entry.park_kind;
+      if (parkKind !== undefined && parkKind !== null) {
+        const park = parkLabelOf(parkKind);
+        if (!park) parkInvalid = true;
+        else if (status === 'blocked' && !labels.includes(park)) add.push(park);
+      }
+    }
+
+    const pending = add.length > 0 || remove.length > 0;
+    if (pending && input.peerClaims?.[key]) holdReason ??= 'peer-claimed';
+    else if (pending && labels.some((l) => { const lane = laneOfLabel(l); return lane !== null && !own.has(lane); })) {
+      holdReason ??= 'another-lane';
+    }
+    if (holdReason) {
+      held.push({ issue: issue.number, reason: holdReason });
+      continue;
+    }
+    if (parkInvalid) held.push({ issue: issue.number, reason: 'invalid park_kind' });
+    if (pending) ranked.push({ rank: STATUS_RANK[String(status)] ?? 2, change: { issue: issue.number, add, remove } });
+  }
+
+  ranked.sort((a, b) => a.rank - b.rank || a.change.issue - b.change.issue);
+  const changes = ranked.map((r) => r.change);
+
+  if (input.peersUnreadable && changes.length > 0) {
+    const changed = new Set(changes.map((c) => c.issue));
+    const others = held.filter((h) => !changed.has(h.issue));
+    for (const c of changes) others.push({ issue: c.issue, reason: 'peers unreadable' });
+    return { changes: [], held: others, abortedReason: 'peers unreadable' };
+  }
+  return { changes, held };
+}
+
+/**
+ * Applies a state-label plan, one issue whole or not at all, and stops before the first issue whose
+ * forge requests would pass `cap`; the rest is `deferred` to the next run. A phase label goes
+ * through `adapter.setPhase`, which owns the exclusive swap, so the phase labels it replaces are not
+ * removed a second time here. Requests are counted as the GitHub adapter spends them: a swap is
+ * three (read, ensure, add) plus one per label it replaces, an add is one, a remove is one per label.
+ */
+export async function executeStateLabelPlan(
+  adapter: Pick<ForgeAdapter, 'setPhase' | 'labelAdd' | 'labelRemove'>,
+  changes: StateLabelChange[],
+  opts: { dryRun?: boolean; cap: number },
+): Promise<StateLabelExecutionReport> {
+  const report: StateLabelExecutionReport = { applied: [], deferred: [], failed: [] };
+  let writes = 0;
+
+  for (let i = 0; i < changes.length; i += 1) {
+    const change = changes[i]!;
+    const phase = change.add.find(isPhaseLabel) as PhaseLabelName | undefined;
+    const add = change.add.filter((l) => l !== phase);
+    const remove = phase ? change.remove.filter((l) => !isPhaseLabel(l)) : change.remove;
+    const swapCost = phase ? 3 + (change.remove.length - remove.length) : 0;
+    const calls = swapCost + (add.length > 0 ? 1 : 0) + remove.length;
+    if (writes + calls > opts.cap) {
+      report.deferred.push(...changes.slice(i));
+      break;
+    }
+    writes += calls;
+    if (opts.dryRun) {
+      report.applied.push(change);
+      continue;
+    }
+    const target = { type: 'issue' as const, number: change.issue };
+    try {
+      if (phase) {
+        const swap = await adapter.setPhase(target, phase.slice(PHASE_LABEL_PREFIX.length) as LifecyclePhase);
+        if (swap.verdict === 'PARTIAL') throw new Error('phase label swap incomplete');
+      }
+      if (add.length > 0) await adapter.labelAdd(target, add);
+      if (remove.length > 0) await adapter.labelRemove(target, remove);
+      report.applied.push(change);
+    } catch (error) {
+      report.failed.push({ issue: change.issue, error: error instanceof Error ? error.message : String(error) });
     }
   }
   return report;

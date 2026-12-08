@@ -7,13 +7,19 @@ import {
   deriveAppLabel,
   deriveKindLabel,
   executeStaleClaimReleases,
+  executeStateLabelPlan,
   executeStrayPhaseCleanup,
   findStaleOwnClaims,
   findStrayPhaseLabels,
   gateCloseProposal,
+  parkLabelOf,
+  planStateLabels,
   readAppLabelMap,
   type CloseProposal,
+  type PlanStateLabelsInput,
+  type StateLabelChange,
 } from './backlog-hygiene.ts';
+import { PHASE_LABELS } from './forge-adapter/phase.ts';
 
 const NOW = Date.parse('2026-12-01T12:00:00Z');
 const STALE_TIME = '2026-11-29T00:00:00Z';
@@ -489,5 +495,355 @@ describe('findStrayPhaseLabels and executeStrayPhaseCleanup', () => {
     ]);
     expect(report.cleared).toEqual([candidates[1]]);
     expect(report.failed).toEqual([{ type: 'issue', number: 1, error: 'boom' }]);
+  });
+});
+
+describe('parkLabelOf', () => {
+  test.each(['needs-owner', 'awaiting-decision', 'blocked/adr-087'])('accepts %s', (value) => {
+    expect(parkLabelOf(value)).toBe(value);
+  });
+
+  test.each([
+    ['absent', undefined],
+    ['non-string', 7],
+    ['empty reason', 'blocked/'],
+    ['uppercase reason', 'blocked/Bad'],
+    ['reason with a space', 'blocked/bad reason'],
+    ['41-character reason', `blocked/${'a'.repeat(41)}`],
+    ['a phase label', 'phase:plan'],
+  ])('rejects %s', (_name, value) => {
+    expect(parkLabelOf(value)).toBeNull();
+  });
+});
+
+describe('planStateLabels', () => {
+  const CLAIM = 'in-progress:claude';
+  const lbl = (...names: string[]) => names.map((name) => ({ name }));
+  const queueOf = (issues: Record<string, Record<string, unknown>>) => ({ issues }) as unknown as QueueJson;
+  const plan = (input: Partial<PlanStateLabelsInput>) =>
+    planStateLabels({ issues: [], prs: [], queue: null, claimLabels: [CLAIM], now: NOW, ...input });
+
+
+  test('1: in-flight with no labels gets the claim and its phase', () => {
+    const res = plan({ issues: [makeIssue(1)], queue: queueOf({ '1': { status: 'in-flight', phase: 'implement' } }) });
+    expect(res.changes).toEqual([{ issue: 1, add: [CLAIM, 'phase:implement'], remove: [] }]);
+    expect(res.held).toEqual([]);
+  });
+
+  test('2: in-flight already carrying claim and phase is left alone', () => {
+    const res = plan({
+      issues: [makeIssue(1, { labels: lbl(CLAIM, 'phase:implement') })],
+      queue: queueOf({ '1': { status: 'in-flight', phase: 'implement' } }),
+    });
+    expect(res.changes).toEqual([]);
+  });
+
+  test('3: phase review carrying phase:loop is not drift', () => {
+    const res = plan({
+      issues: [makeIssue(1, { labels: lbl(CLAIM, 'phase:loop') })],
+      queue: queueOf({ '1': { status: 'in-flight', phase: 'review' } }),
+    });
+    expect(res.changes).toEqual([]);
+  });
+
+  test('4: a wrong phase label is swapped', () => {
+    const res = plan({
+      issues: [makeIssue(1, { labels: lbl(CLAIM, 'phase:plan') })],
+      queue: queueOf({ '1': { status: 'in-flight', phase: 'implement' } }),
+    });
+    expect(res.changes).toEqual([{ issue: 1, add: ['phase:implement'], remove: ['phase:plan'] }]);
+  });
+
+  test('5: with no claim labels configured only the phase is planned', () => {
+    const res = plan({
+      issues: [makeIssue(1)],
+      queue: queueOf({ '1': { status: 'in-flight', phase: 'plan' } }),
+      claimLabels: [],
+    });
+    expect(res.changes).toEqual([{ issue: 1, add: ['phase:plan'], remove: [] }]);
+  });
+
+  test('6: a closed issue loses the claim label', () => {
+    const res = plan({ issues: [makeIssue(1, { state: 'CLOSED', labels: lbl(CLAIM, 'bug') })] });
+    expect(res.changes).toEqual([{ issue: 1, add: [], remove: [CLAIM] }]);
+  });
+
+  test('7: queue merged, issue open, open PR links it: held', () => {
+    const res = plan({
+      issues: [makeIssue(1, { labels: lbl(CLAIM) })],
+      prs: [makePr(9, { body: 'Closes #1' })],
+      queue: queueOf({ '1': { status: 'merged' } }),
+    });
+    expect(res.changes).toEqual([]);
+    expect(res.held).toEqual([{ issue: 1, reason: 'open-pr' }]);
+  });
+
+  test('8: queue merged, issue open, no PR: held while fresh, removed once stale', () => {
+    const queue = queueOf({ '1': { status: 'merged' } });
+    const fresh = plan({ issues: [makeIssue(1, { labels: lbl(CLAIM), updatedAt: FRESH_TIME })], queue });
+    expect(fresh.changes).toEqual([]);
+    expect(fresh.held).toEqual([{ issue: 1, reason: 'live' }]);
+    const stale = plan({ issues: [makeIssue(1, { labels: lbl(CLAIM) })], queue });
+    expect(stale.changes).toEqual([{ issue: 1, add: [], remove: [CLAIM] }]);
+  });
+
+  test('9: a peer-claimed issue is held for an add and for a remove', () => {
+    const add = plan({
+      issues: [makeIssue(1)],
+      queue: queueOf({ '1': { status: 'in-flight', phase: 'plan' } }),
+      peerClaims: { '1': 'peer-session' },
+    });
+    expect(add.changes).toEqual([]);
+    expect(add.held).toEqual([{ issue: 1, reason: 'peer-claimed' }]);
+    const remove = plan({
+      issues: [makeIssue(2, { state: 'CLOSED', labels: lbl(CLAIM) })],
+      peerClaims: { '2': 'peer-session' },
+    });
+    expect(remove.changes).toEqual([]);
+    expect(remove.held).toEqual([{ issue: 2, reason: 'peer-claimed' }]);
+  });
+
+  test('10: a foreign lane label holds the issue; the claim label lane counts as own', () => {
+    const queue = queueOf({ '1': { status: 'in-flight', phase: 'plan' } });
+    const foreign = plan({ issues: [makeIssue(1, { labels: lbl('in-progress:cursor') })], queue });
+    expect(foreign.changes).toEqual([]);
+    expect(foreign.held).toEqual([{ issue: 1, reason: 'another-lane' }]);
+    const own = plan({ issues: [makeIssue(1, { labels: lbl(CLAIM) })], queue, lane: 'claude-a' });
+    expect(own.held).toEqual([]);
+    expect(own.changes).toEqual([{ issue: 1, add: ['phase:plan'], remove: [] }]);
+  });
+
+  test('11: blocked with park_kind gets its park label once', () => {
+    const queue = queueOf({ '1': { status: 'blocked', park_kind: 'needs-owner' } });
+    expect(plan({ issues: [makeIssue(1)], queue }).changes).toEqual([{ issue: 1, add: ['needs-owner'], remove: [] }]);
+    expect(plan({ issues: [makeIssue(1, { labels: lbl('needs-owner') })], queue }).changes).toEqual([]);
+  });
+
+  test('12: blocked without park_kind is never touched', () => {
+    const res = plan({
+      issues: [makeIssue(1, { labels: lbl('needs-owner') })],
+      queue: queueOf({ '1': { status: 'blocked' } }),
+    });
+    expect(res.changes).toEqual([]);
+    expect(res.held).toEqual([]);
+  });
+
+  test('13: a park label is never removed, even once the entry is unparked', () => {
+    const queue = queueOf({ '1': { status: 'ready', park_kind: 'awaiting-decision' } });
+    const res = plan({ issues: [makeIssue(1, { labels: lbl('awaiting-decision', 'needs-owner') })], queue });
+    expect(res.changes).toEqual([]);
+    expect(res.held).toEqual([]);
+  });
+
+  test('14: an invalid park_kind is held and plans no park label', () => {
+    const res = plan({
+      issues: [makeIssue(1)],
+      queue: queueOf({ '1': { status: 'blocked', park_kind: 'Blocked/Bad Reason' } }),
+    });
+    expect(res.changes).toEqual([]);
+    expect(res.held).toEqual([{ issue: 1, reason: 'invalid park_kind' }]);
+  });
+
+  test('14b: an invalid park_kind does not suppress the claim and phase repair', () => {
+    const res = plan({
+      issues: [makeIssue(1)],
+      queue: queueOf({ '1': { status: 'in-flight', phase: 'plan', park_kind: 7 } }),
+    });
+    expect(res.changes).toEqual([{ issue: 1, add: [CLAIM, 'phase:plan'], remove: [] }]);
+    expect(res.held).toEqual([{ issue: 1, reason: 'invalid park_kind' }]);
+  });
+
+  test('3c: an in-flight entry in phase done plans no phase change', () => {
+    const res = plan({
+      issues: [makeIssue(1, { labels: lbl(CLAIM, 'phase:loop') })],
+      queue: queueOf({ '1': { status: 'in-flight', phase: 'done' } }),
+    });
+    expect(res.changes).toEqual([]);
+  });
+
+  test('14c: an invalid park_kind on an issue held for another reason is held once', () => {
+    const res = plan({
+      issues: [makeIssue(1, { labels: lbl('in-progress:cursor') })],
+      queue: queueOf({ '1': { status: 'in-flight', phase: 'plan', park_kind: 7 } }),
+    });
+    expect(res.held).toEqual([{ issue: 1, reason: 'another-lane' }]);
+  });
+
+  test('3b: phase review carrying both phase:review and phase:loop loses phase:review', () => {
+    const res = plan({
+      issues: [makeIssue(1, { labels: lbl(CLAIM, 'phase:review', 'phase:loop') })],
+      queue: queueOf({ '1': { status: 'in-flight', phase: 'review' } }),
+    });
+    expect(res.changes).toEqual([{ issue: 1, add: [], remove: ['phase:review'] }]);
+  });
+
+  test('15: an open issue list at its limit plans nothing', () => {
+    const res = plan({
+      issues: [makeIssue(1), makeIssue(2)],
+      queue: queueOf({ '1': { status: 'in-flight', phase: 'plan' } }),
+      issueLimit: 2,
+    });
+    expect(res).toEqual({ changes: [], held: [], abortedReason: 'open issue list incomplete' });
+  });
+
+  test('15b: skipped issues still count toward the limit and are never planned', () => {
+    const queue = queueOf({ '1': { status: 'in-flight', phase: 'plan' }, '2': { status: 'in-flight', phase: 'plan' } });
+    const issues = [makeIssue(1), makeIssue(2)];
+    const atLimit = plan({ issues, queue, issueLimit: 2, skip: new Set([2]) });
+    expect(atLimit.abortedReason).toBe('open issue list incomplete');
+    const below = plan({ issues, queue, skip: new Set([2]) });
+    expect(below.changes.map((c) => c.issue)).toEqual([1]);
+    expect(below.held).toEqual([]);
+  });
+
+  test('16: unreadable peers move every pending change to held', () => {
+    const res = plan({
+      issues: [makeIssue(1)],
+      queue: queueOf({ '1': { status: 'in-flight', phase: 'plan' } }),
+      peersUnreadable: true,
+    });
+    expect(res.changes).toEqual([]);
+    expect(res.held).toEqual([{ issue: 1, reason: 'peers unreadable' }]);
+    expect(res.abortedReason).toBe('peers unreadable');
+  });
+
+  test('16b: unreadable peers hold an issue once, even with an invalid park_kind', () => {
+    const res = plan({
+      issues: [makeIssue(1)],
+      queue: queueOf({ '1': { status: 'in-flight', phase: 'plan', park_kind: 7 } }),
+      peersUnreadable: true,
+    });
+    expect(res.held).toEqual([{ issue: 1, reason: 'peers unreadable' }]);
+  });
+
+  test('17: with no queue only closed issues carrying a claim are planned', () => {
+    const res = plan({
+      issues: [makeIssue(1, { labels: lbl(CLAIM) }), makeIssue(2, { state: 'CLOSED', labels: lbl(CLAIM) })],
+      queue: null,
+    });
+    expect(res.changes).toEqual([{ issue: 2, add: [], remove: [CLAIM] }]);
+  });
+
+  test('18: every planned label is a claim label, a phase label or a park label', () => {
+    const noise = ['bug', 'kind/feature', 'agent:claude', 'ready', 'blocked/by-hand'];
+    const res = plan({
+      issues: [
+        makeIssue(1, { labels: lbl(...noise) }),
+        makeIssue(2, { labels: lbl(...noise, CLAIM, 'phase:plan') }),
+        makeIssue(3, { labels: lbl(...noise) }),
+        makeIssue(4, { labels: lbl(...noise, CLAIM) }),
+        makeIssue(5, { state: 'CLOSED', labels: lbl(...noise, CLAIM) }),
+      ],
+      queue: queueOf({
+        '1': { status: 'in-flight', phase: 'implement' },
+        '2': { status: 'in-flight', phase: 'review' },
+        '3': { status: 'blocked', park_kind: 'needs-owner' },
+        '4': { status: 'merged' },
+      }),
+    });
+    expect(res.changes.map((c) => c.issue)).toEqual([1, 2, 3, 4, 5]);
+    const allowed = new Set<string>([CLAIM, ...PHASE_LABELS, 'needs-owner']);
+    for (const change of res.changes) {
+      for (const label of [...change.add, ...change.remove]) expect(allowed.has(label)).toBe(true);
+    }
+  });
+
+  test('19: changes are ordered in-flight, blocked, the rest, then by issue number', () => {
+    const res = plan({
+      issues: [
+        makeIssue(1, { state: 'CLOSED', labels: lbl(CLAIM) }),
+        makeIssue(2, { labels: lbl(CLAIM) }),
+        makeIssue(3),
+        makeIssue(4),
+        makeIssue(5),
+      ],
+      queue: queueOf({
+        '2': { status: 'merged' },
+        '3': { status: 'blocked', park_kind: 'needs-owner' },
+        '4': { status: 'in-flight', phase: 'plan' },
+        '5': { status: 'in-flight', phase: 'plan' },
+      }),
+    });
+    expect(res.changes.map((c) => c.issue)).toEqual([4, 5, 3, 1, 2]);
+  });
+});
+
+describe('executeStateLabelPlan', () => {
+  const changes: StateLabelChange[] = [
+    { issue: 1, add: ['in-progress:claude', 'phase:implement'], remove: [] },
+    { issue: 2, add: ['needs-owner'], remove: ['awaiting-decision'] },
+    { issue: 3, add: ['phase:plan'], remove: ['in-progress:claude'] },
+  ];
+
+  const recorder = (failAddOn?: number, partialOn?: number) => {
+    const calls: Array<{ op: string; issue: number; value: unknown }> = [];
+    const adapter = {
+      setPhase: async (target: { number: number }, phase: string) => {
+        calls.push({ op: 'setPhase', issue: target.number, value: phase });
+        return { verdict: target.number === partialOn ? 'PARTIAL' : 'UPDATED', removeErrors: [] };
+      },
+      labelAdd: async (target: { number: number }, labels: string[]) => {
+        calls.push({ op: 'labelAdd', issue: target.number, value: labels });
+        if (target.number === failAddOn) throw new Error('boom');
+      },
+      labelRemove: async (target: { number: number }, labels: string[]) =>
+        void calls.push({ op: 'labelRemove', issue: target.number, value: labels }),
+      issueComment: async (issue: number) => void calls.push({ op: 'issueComment', issue, value: null }),
+    };
+    return { calls, adapter };
+  };
+
+  test('stops before the first issue whose requests would pass the cap; a phase swap costs three', async () => {
+    const { calls, adapter } = recorder();
+    const report = await executeStateLabelPlan(adapter as never, changes, { cap: 6 });
+    expect(report.applied.map((c) => c.issue)).toEqual([1, 2]);
+    expect(report.deferred.map((c) => c.issue)).toEqual([3]);
+    expect(calls).toEqual([
+      { op: 'setPhase', issue: 1, value: 'implement' },
+      { op: 'labelAdd', issue: 1, value: ['in-progress:claude'] },
+      { op: 'labelAdd', issue: 2, value: ['needs-owner'] },
+      { op: 'labelRemove', issue: 2, value: ['awaiting-decision'] },
+    ]);
+  });
+
+  test('dry run writes nothing and reports the capped plan', async () => {
+    const { calls, adapter } = recorder();
+    const report = await executeStateLabelPlan(adapter as never, changes, { cap: 6, dryRun: true });
+    expect(calls).toEqual([]);
+    expect(report.applied.map((c) => c.issue)).toEqual([1, 2]);
+    expect(report.deferred.map((c) => c.issue)).toEqual([3]);
+  });
+
+  test('a failed write lands in failed and the next issue is still applied', async () => {
+    const { adapter } = recorder(1);
+    const report = await executeStateLabelPlan(adapter as never, changes, { cap: 30 });
+    expect(report.failed).toEqual([{ issue: 1, error: 'boom' }]);
+    expect(report.applied.map((c) => c.issue)).toEqual([2, 3]);
+  });
+
+  test('a phase swap leaves the phase labels it replaces to setPhase and counts them', async () => {
+    const swap: StateLabelChange[] = [{ issue: 1, add: ['phase:implement'], remove: ['phase:plan', 'in-progress:claude'] }];
+    const { calls, adapter } = recorder();
+    const report = await executeStateLabelPlan(adapter as never, swap, { cap: 5 });
+    expect(report.applied).toEqual(swap);
+    expect(calls).toEqual([
+      { op: 'setPhase', issue: 1, value: 'implement' },
+      { op: 'labelRemove', issue: 1, value: ['in-progress:claude'] },
+    ]);
+    const capped = await executeStateLabelPlan(recorder().adapter as never, swap, { cap: 4 });
+    expect(capped.deferred).toEqual(swap);
+  });
+
+  test('a partial phase swap lands in failed', async () => {
+    const { adapter } = recorder(undefined, 1);
+    const report = await executeStateLabelPlan(adapter as never, changes, { cap: 30 });
+    expect(report.failed).toEqual([{ issue: 1, error: 'phase label swap incomplete' }]);
+    expect(report.applied.map((c) => c.issue)).toEqual([2, 3]);
+  });
+
+  test('posts no comment', async () => {
+    const { calls, adapter } = recorder();
+    await executeStateLabelPlan(adapter as never, changes, { cap: 30 });
+    expect(calls.some((c) => c.op === 'issueComment')).toBe(false);
   });
 });
