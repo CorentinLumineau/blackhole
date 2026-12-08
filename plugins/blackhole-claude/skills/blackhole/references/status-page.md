@@ -62,7 +62,7 @@ facts come from the owner or the orchestrator; each has one home (ADR-052):
 | Headline (one sentence) | checkpoint `## Headline` | orchestrator | every checkpoint write |
 | Blocking the run (one line each) | checkpoint `## Blocking the run` (`none` when nothing blocks) | orchestrator | every checkpoint write |
 | Scope (in, parked, deferred, blocked upstream, out; date and optional reason) | `config.json` → `campaign_scope.entries` | the coordinator (Pattern B) or the main-chat orchestrator (Pattern C), with `bun "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/campaign-record.ts scope` | the launch configuration gate, and every owner scope change |
-| Your decisions (date, one line) | `owner-decisions.json` | the coordinator (Pattern B) or the main-chat orchestrator (Pattern C), with `bun "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/campaign-record.ts decision` | every owner answer to a gate, and every scope or priority instruction |
+| Owner decisions (journal source; the Decisions panel reads the journal, not this file directly) | `owner-decisions.json` | the coordinator (Pattern B) or the main-chat orchestrator (Pattern C), with `bun "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/campaign-record.ts decision` | every owner answer to a gate, and every scope or priority instruction |
 
 In Pattern B the orchestrator records only an answer given to it directly, never one the
 coordinator relayed, so each answer is written once (`clarify-gates.md` § Chat feedback intake,
@@ -207,12 +207,28 @@ sees at a glance where the run stands and what to do:
    without a PR yet), blocked, not started (`you`: an owner gate, `todo`), parked, done. Four
    cards per column, the rest in a native `<details>` "N more". Each card is a link `#ref title`
    and a one-line status whose colour repeats its words: green done, blue in review, orange your
-   move, red a conflict, failing CI or a bad queue entry, grey otherwise
+   move, red a conflict, failing CI or a bad queue entry, grey otherwise. A card with decision
+   records carries a second line `N decisions` that opens the Decisions panel on that issue
+   (an in-page link on the Data dashboard, an anchor on `--html`); none renders at zero.
+   Directly below the board sits the **Decisions** panel (the read-time decision journal,
+   `scripts/lib/decision-journal.ts`, ADR-083 D7), newest first, one row per record:
+   `<date> <kind> <actor> #issues <text> -- <reason> [outcome]`. `route` records are hidden
+   unless the `route` kind link is chosen. The Data dashboard has kind links (`all`, `owner`,
+   `parked`, `pareto`, `route`, `impl`), an issue filter and a "Show more" button (10 rows,
+   then 20 per click) and keeps the view in the page hash (`#decisions?kind=route&issue=12`);
+   `--html` ships no script, so it shows the default view (the first 10 non-route rows, the rest
+   in a native `<details>`) and says that the filters live on the Data dashboard. A journal row
+   that fails the decision-record contract is counted, never drawn, and noted as `N records
+   skipped`. The page carries the newest 200 non-route and 100 route rows, text and reason cut
+   at 300 characters; rotated decision-log archives are never loaded by the page, only on demand
+   through `scripts/decision-journal.ts --include-archives`. The page never passes
+   `--include-security-text`: the text of a `V-SEC-*` finding stays off it, and who can open the
+   published page is the publishing platform's access control, not a repo control.
 4. **Workstreams** — done / in review / left / next per stream. On the Data dashboard a stream
    button above the board, or a row, shows only that stream (no buttons when there is one
    stream); `--html` ships no script, so it has the table without the filter
 5. **Scope** (in, parked, deferred, blocked upstream, out; the issue filter, `all open issues` when none is set, when no entry is recorded),
-   **Config**, **Your decisions** (newest first; the Data dashboard shows four and folds the rest),
+   **Config**,
    **Usage budget** — see below — and **Run**: the run route from `run-context.json` (pattern,
    host, state store, question and forge channels, any missing capability), the decisions mode with
    the waiting count, `run /blackhole decide`, `retired sleep_mode ignored` while that block remains in `config.json`, and the coordination role (solo, manager, or peer of its manager)

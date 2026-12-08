@@ -51,8 +51,21 @@ describe('buildStatusData — one source with --json', () => {
     expect(data.blockers.map((b) => b.text)).toEqual(r.blockers.map((b) => b.text));
     expect(data.streams).toEqual(r.streams);
     expect(data.config).toEqual(r.config_rows);
-    expect(data.decisions).toEqual([{ date: '2026-11-10', text: 'Leave every PR open for review' }]);
+    expect(data.decisions).toEqual(r.decisions.map((d) => ({ ...d, issues: d.issues.join(','), prs: d.prs.join(',') })));
+    expect(data.decisions.map((d) => d.kind)).toEqual(['route', 'impl', 'pareto', 'parked', 'owner']);
     expect(data.links).toEqual(r.links);
+  });
+
+  test('every board row carries its issue and a numeric count of non-route decisions, matching the journal', () => {
+    for (const c of data.board) expect(typeof c.decisions).toBe('number');
+    const byIssue = Object.fromEntries(data.board.map((c) => [String(c.issue), c.decisions]));
+    expect(byIssue['2']).toBe(2);
+    expect(byIssue['1']).toBe(1);
+    expect(byIssue['3']).toBe(0);
+  });
+
+  test('the decisions dataset holds no security text and no store locator column', () => {
+    for (const row of data.decisions) expect(Object.keys(row).sort()).toEqual(['actor', 'at', 'id', 'issues', 'kind', 'outcome', 'prs', 'reason', 'text']);
   });
 
   test('your move holds the PR delivered at LGTM with its link, then the owner gate', () => {
@@ -227,7 +240,7 @@ describe('buildDbBatch — one ArtifactData batch from the same report', () => {
     withTmp((dir) => {
       const r = report();
       const pad = (n: number) => 'y'.repeat(n);
-      const heavy = { ...r, moves: [{ text: pad(200_000), url: null, ref: 1 }], blockers: [{ text: pad(200_000), tone: 'bad', source: 's' }], decisions: [{ date: 'd', text: pad(200_000) }], links: [{ label: pad(200_000), url: 'u' }], streams: [{ name: pad(200_000) }] } as unknown as typeof r;
+      const heavy = { ...r, moves: [{ text: pad(200_000), url: null, ref: 1 }], blockers: [{ text: pad(200_000), tone: 'bad', source: 's' }], decisions: [{ id: 'i', kind: 'owner', at: 'd', actor: 'a', issues: [1], prs: [], text: pad(200_000), reason: null, outcome: null }], links: [{ label: pad(200_000), url: 'u' }], streams: [{ name: pad(200_000) }] } as unknown as typeof r;
       expect(() => buildDbBatch(dir, heavy, { docs: {} })).toThrow(/1,000,000/);
     }));
 

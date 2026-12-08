@@ -166,6 +166,19 @@ export type OwnerDecision = {
   answer?: string;
 };
 
+/** One decision-journal record as the status page lists it; store locators and Pareto scores stay off the page. */
+export type DecisionRow = {
+  id: string;
+  kind: string;
+  at: string;
+  actor: string;
+  issues: number[];
+  prs: number[];
+  text: string;
+  reason: string | null;
+  outcome: string | null;
+};
+
 /** How issues map to workstreams. Absent ⇒ one stream holding everything. */
 export type StreamConfig = {
   from?: 'label' | 'milestone' | 'epic';
@@ -401,8 +414,10 @@ export type StatusReport = {
   };
   /** The recorded campaign scope; `recorded: false` when `config.json` has none; surfaces then print the shared label from `scope-label.ts`. Additive. */
   scope_record: { recorded: boolean; entries: ScopeEntry[] };
-  /** The owner's decisions, newest first. Additive. */
-  decisions: OwnerDecision[];
+  /** The decision journal's records, newest first (`decision-journal.ts`); `route` records included, the surfaces hide them by default. Additive. */
+  decisions: DecisionRow[];
+  /** Journal rows skipped for failing the record contract; the page notes the count only when above zero. Additive. */
+  decisions_skipped: number;
   /** One sentence on where the run stands: the checkpoint's `## Headline`, else generated from the counts. Additive. */
   headline: { text: string; source: 'checkpoint' | 'generated' };
   /** What holds the run back: the checkpoint's `## Blocking the run` lines, else generated. Additive. */
@@ -496,6 +511,8 @@ export type BoardItem = {
   tone: Tone;
   url: string | null;
   stream: string;
+  /** Non-route decision records naming this card's issue; 0 for a card with no issue. */
+  decisions: number;
 };
 
 export type StageCounts = {

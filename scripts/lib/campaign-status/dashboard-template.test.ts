@@ -6,7 +6,7 @@ import { buildStatusData, DATASET_META, STATUS_DATASET_IDS, type StatusDatasetId
 import { isStateStale, STALE_AFTER_HOURS } from './staleness.ts';
 
 /** The marker in the template must equal this value; bump both together when the template changes. */
-const TEMPLATE_VERSION = 14;
+const TEMPLATE_VERSION = 15;
 
 const TEMPLATE = fs.readFileSync(path.join(import.meta.dir, '../../../templates/status-dashboard/index.html'), 'utf8');
 
@@ -127,7 +127,7 @@ describe('status dashboard template — the Data type page contract', () => {
   });
 
   test('holds the sections of the approved layout, top to bottom', () => {
-    const ids = ['state', 'your-move', 'blocking', 'pending', 'board', 'streams', 'scope', 'config', 'run', 'decisions'];
+    const ids = ['state', 'your-move', 'blocking', 'pending', 'board', 'decisions', 'streams', 'scope', 'config', 'run'];
     const at = ids.map((id) => TEMPLATE.indexOf(`id="${id}"`));
     expect(at.every((i) => i > 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
@@ -354,7 +354,7 @@ describe('status dashboard template — every field it reads is a field the plug
   // A helper declared before the first drawing (card, ...) is outside every `dash.draw(` chunk, so the
   // per-drawing check above never sees it, and the union check below passes a field any dataset emits.
   // Each helper that reads row fields is therefore pinned to the one dataset whose rows it receives.
-  const HELPER_DATASETS: Record<string, StatusDatasetId> = { card: 'board', streamNames: 'streams' };
+  const HELPER_DATASETS: Record<string, StatusDatasetId> = { card: 'board', streamNames: 'streams', bhDecisionView: 'decisions' };
   const helpers = [...script.matchAll(/\n {2}function (\w+)\(/g)].map((m) => {
     const start = m.index! + 1;
     const rest = script.slice(start + 1);
@@ -465,5 +465,72 @@ describe('status dashboard template — concept approval rows in the moves drawi
     expect(lis[1].kids[0].text).toBe('awaiting your concept approval: 1');
     expect(lis[2].kids[0].href).toBe('https://x.test/2');
     expect(lis[0].kids[0].href).toBe('https://x.test/4');
+  });
+});
+
+describe('status dashboard template — the Decisions panel', () => {
+  const m = TEMPLATE.match(/\/\* bh-decisions:start \*\/([\s\S]*?)\/\* bh-decisions:end \*\//);
+  const fns = new Function(`${m![1]}; return { bhDecisionView, bhDecisionHash, bhDecisionHref, bhIssuesOf, BH_DEC_KINDS };`)() as {
+    bhDecisionView: (rows: Array<Record<string, unknown>>, o: { kind?: string; issue?: unknown; limit?: unknown }) => { items: Array<{ r: Record<string, unknown>; i: number }>; total: number; kind: string; issue: number | null };
+    bhDecisionHash: (h: string) => { kind: string; issue: number | null } | null;
+    bhDecisionHref: (kind: string, issue: number | null) => string;
+    BH_DEC_KINDS: string[];
+  };
+  const rows = [
+    { id: 'a', kind: 'route', issues: '12' },
+    { id: 'b', kind: 'owner', issues: '12,14' },
+    { id: 'c', kind: 'impl', issues: '14' },
+    { id: 'd', kind: 'owner', issues: '' },
+    { id: 'e', kind: 'pareto', issues: '12' },
+  ];
+  const ids = (v: { items: Array<{ r: Record<string, unknown> }> }) => v.items.map((x) => x.r.id);
+
+  test('the template no longer says "Your decisions" anywhere', () => {
+    expect(TEMPLATE).not.toContain('Your decisions');
+    expect(TEMPLATE).toContain('Decisions waiting for you');
+  });
+
+  test('the kind links are exactly all, owner, parked, pareto, route, impl', () => {
+    expect(fns.BH_DEC_KINDS).toEqual(['all', 'owner', 'parked', 'pareto', 'route', 'impl']);
+  });
+
+  test('the default view hides route rows and keeps newest-first order', () => {
+    expect(ids(fns.bhDecisionView(rows, { kind: 'all', limit: 10 }))).toEqual(['b', 'c', 'd', 'e']);
+  });
+
+  test('kind route shows only route rows, any other kind only its own', () => {
+    expect(ids(fns.bhDecisionView(rows, { kind: 'route', limit: 10 }))).toEqual(['a']);
+    expect(ids(fns.bhDecisionView(rows, { kind: 'owner', limit: 10 }))).toEqual(['b', 'd']);
+  });
+
+  test('the issue filter matches an issue among several, and keeps the dataset index', () => {
+    const v = fns.bhDecisionView(rows, { kind: 'all', issue: 14, limit: 10 });
+    expect(ids(v)).toEqual(['b', 'c']);
+    expect(v.items.map((x) => x.i)).toEqual([1, 2]);
+    expect(fns.bhDecisionView(rows, { kind: 'route', issue: 12, limit: 10 }).total).toBe(1);
+  });
+
+  test('limit slices the items but total counts every hit', () => {
+    const v = fns.bhDecisionView(rows, { kind: 'all', limit: 2 });
+    expect(ids(v)).toEqual(['b', 'c']);
+    expect(v.total).toBe(4);
+  });
+
+  test('an unknown kind reads as all and a bad issue as no filter', () => {
+    expect(fns.bhDecisionView(rows, { kind: '<script>', issue: '12', limit: 10 })).toMatchObject({ kind: 'all', issue: null, total: 4 });
+  });
+
+  test('the hash parses against the closed kind list and an integer issue, and links are built from validated values', () => {
+    expect(fns.bhDecisionHash('#decisions?kind=route&issue=12')).toEqual({ kind: 'route', issue: 12 });
+    expect(fns.bhDecisionHash('#decisions?kind=evil&issue=1x')).toEqual({ kind: 'all', issue: null });
+    expect(fns.bhDecisionHash('#streams')).toBeNull();
+    expect(fns.bhDecisionHref('all', null)).toBe('#decisions');
+    expect(fns.bhDecisionHref('route', 12)).toBe('#decisions?kind=route&issue=12');
+  });
+
+  test('a board card with decisions draws an in-page link to its issue, from the board columns', () => {
+    const data = buildStatusData(fixtureReport());
+    expect(data.board.some((c) => Number(c.decisions) > 0 && c.issue != null)).toBe(true);
+    expect(TEMPLATE).toContain("bhDecisionHref('all', Number(r.issue))");
   });
 });

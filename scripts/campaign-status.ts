@@ -9,6 +9,7 @@ import { formatDashboard, renderConfigSummary } from './lib/campaign-status/dash
 import { buildBudgetPanel, givenBudgetPanel, readBudgetPanel, resolveBudgetSettings } from './lib/campaign-status/budget.ts';
 import { adjustPacing, applyOverrides, floorBudget, readPacing, resolveCatchup } from './lib/catchup.ts';
 import { DEFAULT_USAGE_BUDGET } from './lib/usage-budget.ts';
+import { buildDecisionJournal } from './lib/decision-journal.ts';
 import { readPendingDecisions } from './lib/campaign-status/pending-decisions.ts';
 import {
   buildDocCarry,
@@ -134,7 +135,7 @@ export async function collectStatusReport(
 }> {
   const summaryOnly = opts?.summaryOnly === true;
   const state = loadCampaignState(campaignDir);
-  const { config, queue, ledger, checkpoint, checkpointBody, decisions } = state;
+  const { config, queue, ledger, checkpoint, checkpointBody } = state;
   const scope = readScope(config);
   const resolved = resolveForgeForRepo(path.dirname(path.resolve(campaignDir)), config.forge);
   const forgeType = resolved.ok ? resolved.forge : config.forge && isForgeType(config.forge) ? config.forge : 'github';
@@ -162,7 +163,7 @@ export async function collectStatusReport(
     hostNotes: [],
     generatedAt,
     publish: readPublishState(campaignDir),
-    decisions,
+    decisionJournal: buildDecisionJournal(campaignDir),
     prSignals,
     mergedPrs,
     pluginVersion: readPluginVersion(PLUGIN_ROOT),

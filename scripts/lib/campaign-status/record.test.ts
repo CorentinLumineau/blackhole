@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { runRecord } from '../../campaign-record.ts';
-import { addScopeEntry, isAffirmativeAnswer, isConceptRejection, newestFirst, readDecisions, readScopeEntries, scopeEntryFor } from './record.ts';
+import { addScopeEntry, isAffirmativeAnswer, isConceptRejection, readDecisions, readScopeEntries, scopeEntryFor } from './record.ts';
 import type { ScopeEntry } from './types.ts';
 
 const dirs: string[] = [];
@@ -68,16 +68,6 @@ describe('readScopeEntries / readDecisions — malformed state is skipped, never
       { kind: 'parked', text: 'z', set_at: '2026-11-10', refs: [3] },
     ]);
     expect(readScopeEntries({})).toEqual([]);
-  });
-
-  test('decisions are newest first, same-day ones last recorded first', () => {
-    expect(
-      newestFirst([
-        { date: '2026-11-10', text: 'a' },
-        { date: '2026-11-12', text: 'b' },
-        { date: '2026-11-12', text: 'c' },
-      ]).map((d) => d.text),
-    ).toEqual(['c', 'b', 'a']);
   });
 });
 

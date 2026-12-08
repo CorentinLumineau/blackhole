@@ -189,12 +189,18 @@ describe('merged pull requests on the board', () => {
     ...over,
   });
 
+  test('an issue card carries its decision count, a PR-only card carries none', () => {
+    const board = buildBoard(base({ decisionCounts: { 4: 3 }, mergedPrs: [{ number: 60, title: 'x', mergedAt: '2026-11-12T08:00:00Z' }] }));
+    expect(Object.fromEntries(board.map((c) => [c.ref, c.decisions]))).toMatchObject({ 60: 0 });
+    expect(board.filter((c) => c.issue != null).map((c) => c.decisions)).toEqual(board.filter((c) => c.issue != null).map((c) => (c.issue === 4 ? 3 : 0)));
+  });
+
   test('a merged PR no queue entry names is a done card in its stream', () => {
     const board = buildBoard(base({ mergedPrs: [{ number: 60, title: 'fix(api): handle empty input', mergedAt: '2026-11-12T08:00:00Z' }], streams: { overrides: { '60': 'Fixes' } } }));
     expect(board).toEqual([
       {
         stage: 'done', status: '', tone: 'ok', ref: 60, kind: 'pr', issue: null, pr: 60,
-        title: 'Handle empty input', url: 'https://forge.example/acme/widgets/pulls/60', stream: 'Fixes',
+        title: 'Handle empty input', url: 'https://forge.example/acme/widgets/pulls/60', stream: 'Fixes', decisions: 0,
       },
     ]);
   });

@@ -1,6 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import { escapeHtml, renderStatusHtml } from './html.ts';
-import { fixtureReport } from './data-fixture.ts';
+import * as fs from 'fs';
+import * as path from 'path';
+import { buildDecisionJournal, type DecisionJournal, type DecisionRecord } from '../decision-journal.ts';
+import { withTempDir } from '../test-fixtures.ts';
+import { FIXTURE_JOURNAL, fixtureReport } from './data-fixture.ts';
 import { buildStatusReport } from './report.ts';
 import type { QueueJson, StatusReport } from './types.ts';
 
@@ -413,7 +417,7 @@ describe('renderStatusHtml — the Page layout sections the Data dashboard also 
   const between = (a: string, b: string) => html.slice(html.indexOf(a), html.indexOf(b));
 
   test('Your move, Blocking the run, the stage board and Workstreams come before Scope, in that order', () => {
-    const order = ['Your move', 'Blocking the run', 'Stage board', 'Workstreams', 'Scope', 'Config', 'Your decisions', 'In progress'].map((h) =>
+    const order = ['Your move', 'Blocking the run', 'Stage board', 'Decisions <span', 'Workstreams', 'Scope', 'Config', 'In progress'].map((h) =>
       html.indexOf(`<h2>${h}`),
     );
     expect(order.every((i) => i > 0)).toBe(true);
@@ -498,5 +502,71 @@ describe('Your move — concept approvals', () => {
     expect(s).not.toContain('<section');
     expect(s).not.toContain('<h2>awaiting');
     expect(s).not.toContain('pill');
+  });
+});
+
+describe('renderStatusHtml — the Decisions panel below the stage board', () => {
+  const owner = (n: number, text: string, issues: number[] = [], kind = 'owner'): DecisionRecord => ({
+    id: `${kind}:${n}`, kind, at: `2026-11-${String(10 + (n % 15)).padStart(2, '0')}T00:00:00Z`, actor: 'owner', repo: 'acme/widgets',
+    refs: { issues, prs: [] }, text, reason: null, outcome: null, pareto: null, source: { store: 'fixture', locator: String(n) },
+  });
+  const withJournal = (journal: DecisionJournal) => renderStatusHtml(report(QUEUE_BENIGN, { decisionJournal: journal }));
+  const panelOf = (html: string) => html.slice(html.indexOf('<section id="decisions">'), html.indexOf('</section>', html.indexOf('<section id="decisions">')));
+
+  test('Decisions sits between the Stage board and Workstreams, and "Your decisions" is gone', () => {
+    const html = renderStatusHtml(fixtureReport());
+    const at = ['<h2>Stage board', '<section id="decisions">', '<h2>Workstreams'].map((h) => html.indexOf(h));
+    expect(at.every((i) => i > 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    expect(html).not.toContain('Your decisions');
+  });
+
+  test('the default view leaves route records out and keeps every other kind', () => {
+    const panel = panelOf(renderStatusHtml(fixtureReport()));
+    expect(panel).not.toContain('needs_design: false, plan_mode: quick');
+    for (const text of ['Reuse the existing cache', 'Defer the cosmetic cleanup', 'Ship the gate as a draft?', 'Leave every PR open for review']) expect(panel).toContain(text);
+  });
+
+  test('a record text carrying markup renders as text only', () => {
+    const panel = panelOf(withJournal({ skipped: 0, records: [owner(1, '<script>alert(1)</script><img src=x onerror=alert(2)>', [1])] }));
+    expect(panel).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+    expect(panel).not.toContain('<script>');
+    expect(panel).not.toContain('<img');
+  });
+
+  test('ten rows show, the rest fold into a native details, and a skipped count is stated only above zero', () => {
+    const many = Array.from({ length: 13 }, (_, i) => owner(i, `row ${i}`));
+    const panel = panelOf(withJournal({ skipped: 2, records: many }));
+    expect(panel).toContain('<details class="more"><summary>3 more</summary>');
+    expect(panel).toContain('2 records skipped');
+    expect(panelOf(withJournal({ skipped: 0, records: many.slice(0, 2) }))).not.toContain('skipped');
+    expect(panelOf(withJournal({ skipped: 0, records: [] }))).toContain('No decision recorded yet.');
+  });
+
+  test('a board card with records links to the panel with its count, and a card with none shows nothing', () => {
+    const html = renderStatusHtml(fixtureReport());
+    expect(html).toContain('<a href="#decisions">2 decisions</a>');
+    expect(html).toContain('<a href="#decisions">1 decision</a>');
+    expect(html.match(/<a href="#decisions">/g)).toHaveLength(3);
+  });
+
+  test('the page never carries the text of a security finding the journal omits', () => {
+    withTempDir('html-sec', (root) => {
+      const dir = path.join(root, '.blackhole');
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ repo: 'acme/widgets' }));
+      fs.writeFileSync(path.join(dir, 'findings-ledger.json'), JSON.stringify({ findings: [
+        { id: 'F-1', vcode: 'V-SEC-03', summary: 'unique-secret-summary-xyz', reason: 'unique-secret-reason-xyz', issue_ref: 4, status: 'deferred', gain: 5, effort: 5, priority: 30, updated_at: '2026-11-27T00:00:00Z' },
+      ] }));
+      const journal = buildDecisionJournal(dir);
+      expect(journal.records.some((r) => r.kind === 'pareto')).toBe(true);
+      const html = withJournal(journal);
+      expect(html).not.toContain('unique-secret-summary-xyz');
+      expect(html).not.toContain('unique-secret-reason-xyz');
+    });
+  });
+
+  test('the fixture journal holds a route record, so the route exclusion above is exercised', () => {
+    expect(FIXTURE_JOURNAL.records.some((r) => r.kind === 'route')).toBe(true);
   });
 });

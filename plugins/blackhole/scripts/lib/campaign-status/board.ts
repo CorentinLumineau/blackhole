@@ -41,6 +41,8 @@ export type BoardInput = {
   streams?: StreamConfig;
   prUrl: (pr: number) => string | null;
   issueUrl: (issue: number) => string | null;
+  /** Non-route decision records per issue number (`decisionCountsByIssue`); absent ⇒ none. */
+  decisionCounts?: Record<number, number>;
 };
 
 export const clip = (text: string, max: number): string => (text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`);
@@ -165,6 +167,7 @@ export function buildBoard(input: BoardInput): BoardItem[] {
       title: cardTitle(issue.title ?? ''),
       url: (pr != null ? input.prUrl(pr) : null) ?? input.issueUrl(num),
       stream: streamOf(input.streams, input.issues, num, pr),
+      decisions: input.decisionCounts?.[num] ?? 0,
     });
   }
   for (const p of input.untrackedPrs ?? []) {
@@ -173,12 +176,12 @@ export function buildBoard(input: BoardInput): BoardItem[] {
       scoped && scoped.kind !== 'in'
         ? { stage: scoped.kind === 'blocked_upstream' ? 'blocked' : 'parked', status: clip(`${SCOPE_WORD[scoped.kind]}${scoped.reason ? `: ${scoped.reason}` : ''}`, STATUS_MAX), tone: '' }
         : prPlacement(input.signals?.[p.pr], { delivered: false, phase: null });
-    cards.push({ ...place, ref: p.pr, kind: 'pr', issue: null, pr: p.pr, title: cardTitle(p.title), url: input.prUrl(p.pr), stream: streamOf(input.streams, input.issues, null, p.pr) });
+    cards.push({ ...place, ref: p.pr, kind: 'pr', issue: null, pr: p.pr, title: cardTitle(p.title), url: input.prUrl(p.pr), stream: streamOf(input.streams, input.issues, null, p.pr), decisions: 0 });
   }
   for (const p of input.mergedPrs ?? []) {
     cards.push({
       stage: 'done', status: '', tone: 'ok', ref: p.number, kind: 'pr', issue: null, pr: p.number,
-      title: cardTitle(p.title), url: input.prUrl(p.number), stream: streamOf(input.streams, input.issues, null, p.number),
+      title: cardTitle(p.title), url: input.prUrl(p.number), stream: streamOf(input.streams, input.issues, null, p.number), decisions: 0,
     });
   }
   return cards.sort((a, b) => STAGE_ORDER[a.stage] - STAGE_ORDER[b.stage] || TONE_ORDER[a.tone] - TONE_ORDER[b.tone] || b.ref - a.ref);

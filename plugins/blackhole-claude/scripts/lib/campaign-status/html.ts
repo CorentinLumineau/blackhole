@@ -6,7 +6,7 @@ import { runRows } from './run-state.ts';
 import { SCOPE_LABELS } from './record.ts';
 import { formatScopeLabel } from './scope-label.ts';
 import { campaignName, elseClasses, inProgressItems, ownerDetail, readyToMergeDetail } from './report.ts';
-import type { BlockedClass, BoardItem, ReadyToMergeItem, StatusItem, StatusReport, StatusStateKind, Tone } from './types.ts';
+import type { BlockedClass, BoardItem, DecisionRow, ReadyToMergeItem, StatusItem, StatusReport, StatusStateKind, Tone } from './types.ts';
 import { conceptHeadText, conceptRowText } from './concept-rows.ts';
 
 /** Cards shown per board column before the rest fold into "N more" — the template's `CARDS_SHOWN`. */
@@ -124,7 +124,8 @@ function boardCard(c: BoardItem): string {
   const head = `#${c.ref} ${c.title}`;
   const title = c.url && isHttpUrl(c.url) ? link(c.url, head) : `<span class="num">${escapeHtml(head)}</span>`;
   const status = c.status ? `<div${toneClass(c.tone) || ' class="meta"'}>${escapeHtml(c.status)}</div>` : '';
-  return `<li>${title}${status}</li>`;
+  const decisions = c.decisions > 0 ? `<div class="meta"><a href="#decisions">${escapeHtml(c.decisions)} decision${c.decisions === 1 ? '' : 's'}</a></div>` : '';
+  return `<li>${title}${status}${decisions}</li>`;
 }
 
 function boardSection(r: StatusReport): string {
@@ -160,11 +161,25 @@ function scopeSection(r: StatusReport): string {
   return section('Scope', `<ul class="lines">${rows.join('')}</ul>`);
 }
 
-function decisionsSection(r: StatusReport): string {
-  const body = r.decisions.length
-    ? `<ul class="lines">${r.decisions.map((d) => `<li><span class="meta">${escapeHtml(d.date)}</span> ${escapeHtml(d.text)}</li>`).join('')}</ul>`
+/** Journal rows the page shows before the rest fold into "N more". */
+const DECISIONS_SHOWN = 10;
+
+function decisionLi(d: DecisionRow): string {
+  const refs = d.issues.length ? ` ${d.issues.map((n) => `#${n}`).join(' ')}` : '';
+  const why = d.reason ? ` — ${d.reason}` : '';
+  const outcome = d.outcome ? ` <span class="wait">${escapeHtml(d.outcome)}</span>` : '';
+  return `<li><span class="meta">${escapeHtml(d.at.slice(0, 10))} ${escapeHtml(d.kind)} ${escapeHtml(d.actor)}</span>${escapeHtml(refs)} ${escapeHtml(d.text)}${escapeHtml(why)}${outcome}</li>`;
+}
+
+function decisionsPanel(r: StatusReport): string {
+  const rows = r.decisions.filter((d) => d.kind !== 'route');
+  const skipped = r.decisions_skipped > 0 ? `<p class="meta">${escapeHtml(r.decisions_skipped)} record${r.decisions_skipped === 1 ? '' : 's'} skipped: they failed the decision record contract.</p>` : '';
+  const note = '<p class="meta">Route records, and the kind and issue filters, are in the Data dashboard; this page shows the default view.</p>';
+  const rest = rows.slice(DECISIONS_SHOWN);
+  const body = rows.length
+    ? `<ul class="lines">${rows.slice(0, DECISIONS_SHOWN).map(decisionLi).join('')}</ul>${rest.length ? `<details class="more"><summary>${escapeHtml(rest.length)} more</summary><ul class="lines">${rest.map(decisionLi).join('')}</ul></details>` : ''}`
     : empty('No decision recorded yet.');
-  return section('Your decisions', body, r.decisions.length);
+  return `<section id="decisions"><h2>Decisions <span class="count">${escapeHtml(rows.length)}</span></h2>${body}${note}${skipped}</section>`;
 }
 
 function configSection(r: StatusReport): string {
@@ -373,12 +388,12 @@ export function renderStatusHtml(report: StatusReport): string {
     blockersSection(report),
     pendingSection(report),
     boardSection(report),
+    decisionsPanel(report),
     streamsSection(report),
     scopeSection(report),
     configSection(report),
     budgetSection(report),
     runSection(report),
-    decisionsSection(report),
     progressSection(report),
     ownerSection(report),
     elseSection(report),
