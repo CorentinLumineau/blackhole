@@ -109,6 +109,8 @@ Run `route-artifacts.ts --phase dispatch` first (`phase-implement.md`). No brief
     *   On every PR follow `phase-implement.md` § Quality gate (pre-PR) for `V-BUILD-01` build →
         commit (source + regenerated output) → verify ordering; a hook, script or `src/` edit
         regenerates committed output — never run `bun run verify` before committing it.
+        Before `git push`: `bun run build`; do not push or open the PR until
+        `git status --porcelain` is empty.
     *   **Coverage-regression gate (`V-TEST-09`, BLOCK)**: capture touched-file line/function
         coverage at the § 1 baseline pass (before the first edit), then again after the final
         incremental step; a drop vs. the pre-change baseline on any file this diff touched blocks
