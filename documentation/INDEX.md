@@ -211,6 +211,7 @@
 | plans/plan-feat-status-page-show-state-age-and-refresh-age-on-the-page-slice-b-of-1681.md | Status page header shows state changed N min ago and page refreshed M min ago, computed in the reader's browser (slice B of #1681) | plan | archived | on issue-close #1928 |
 | plans/plan-feat-status-page-stale-check-gate-for-the-turn-end-refresh-slice-c-of-1681.md | Plan for the --stale-check gate and last-refresh record on the status page turn-end refresh (slice C of #1681) | plan | archived | on issue-close #1929 |
 | plans/plan-feat-status-waiver-status-row-s5-2.md | Status page 'Your move' panel gains an 'awaiting your concept approval: N' line and one link per parked concept-approval decision | plan | archived | on issue-close #1898 |
+| plans/plan-feat-waves-an-overlap-migration-slot-or-hot-file-hold-names-the-issue-it-conflic.md | Name the blocking issue in overlap, migration-slot and hot-file wave holds (#2051) | plan | archived | on issue-close #2051 |
 | plans/plan-feat-waves-bind-state-writes-and-worker-returns-to-the-wave-receipt-v-wave-02.md | Plan for issue 1790: bind queue writes (state-write-guard) and worker returns (validate-worker-json --receipt) to the wave receipt, V-WAVE-02 | plan | archived | on issue-close #1790 |
 | plans/plan-feat-waves-deterministic-group-writer-and-stricter-group-coherence-guard.md | Deterministic group_* writer script and stricter queue group coherence guard (issue 1952) | plan | archived | on issue-close #1952 |
 | plans/plan-feat-waves-group-related-issues-into-one-llm-sized-unit.md | Plan for grouping related issues into one LLM-sized unit: affinityScore, one slot per group, R6 missed-group refusal, guarded group_* fields, engine flip (wave-plan slice S8b) | plan | archived | on issue-close #1794 |
@@ -488,6 +489,7 @@
 | reviews/review-feat-status-stale-check-gate-for-the-turn-end-status-refresh.md | Review artifact for issue #1929 (LGTM) | review | current | on file change |
 | reviews/review-feat-usage-usage-probe-from-oauth-and-claude-config-dir-cache-path.md | Review artifact for issue #1738 (LGTM) | review | current | on file change |
 | reviews/review-feat-wave-plan-r6-oversized-unit-refusal-at-implement-plan-budget-advisory.md | Review artifact for issue #1791 (LGTM) | review | current | on file change |
+| reviews/review-feat-waves-an-overlap-migration-slot-or-hot-file-hold-names-the-issue-it-conflic.md | Review artifact for issue #2051 (LGTM) | review | current | on file change |
 | reviews/review-feat-waves-bind-state-writes-and-worker-returns-to-the-wave-receipt-v-wave-02.md | Review artifact for issue #1790 (LGTM) | review | current | on file change |
 | reviews/review-feat-waves-deterministic-group-writer-and-stricter-group-coherence-guard-1952.md | Review artifact for issue #1952 (LGTM) | review | current | on file change |
 | reviews/review-feat-waves-group-related-issues-into-one-llm-sized-unit-1794.md | Review artifact for issue #1794 (LGTM) | review | current | on file change |
