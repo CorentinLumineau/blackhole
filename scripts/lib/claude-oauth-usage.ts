@@ -1,10 +1,14 @@
+import { spawnSync } from 'child_process';
+import { createHash } from 'crypto';
+import * as os from 'os';
 import * as path from 'path';
 import { readJsonFile } from './fs.ts';
 import { claudeConfigDir } from './rate-limit-cache.ts';
 
-// The only module that touches the Claude OAuth credentials file. It reads `claudeAiOauth.accessToken`
-// and `claudeAiOauth.expiresAt` and nothing else (the refresh token is never read), never writes the
-// file and never refreshes the token. The token goes into one Authorization header and nowhere else.
+// The only module that touches the Claude OAuth credentials (the file, else on macOS one Keychain item).
+// It reads `claudeAiOauth.accessToken` and `claudeAiOauth.expiresAt` and nothing else (the refresh token
+// is never read), never writes either store and never refreshes the token. The token goes into one
+// Authorization header and nowhere else.
 
 /** Hardcoded on purpose: no env or flag override, because an override would let a caller send the
  * bearer token to another host. */
@@ -33,20 +37,78 @@ const networkErrorMessage = (error: unknown): string => {
 
 export const credentialsPath = (env: NodeJS.ProcessEnv = process.env): string => path.join(claudeConfigDir(env), '.credentials.json');
 
-export const readOAuthCredentials = (now: number, env: NodeJS.ProcessEnv = process.env): string => {
+const KEYCHAIN_SERVICE_PREFIX = 'Claude Code-credentials';
+const SECURITY_BIN = '/usr/bin/security';
+const KEYCHAIN_TIMEOUT_MS = 5_000;
+
+/** The one Keychain service Claude Code uses for this config dir: bare for the default dir, else the
+ * prefix plus the first 8 hex of the SHA-256 of the resolved path. Only the prefix and hex reach argv. */
+export const keychainServiceName = (env: NodeJS.ProcessEnv = process.env): string => {
+  const dir = path.resolve(claudeConfigDir(env));
+  if (dir === path.join(os.homedir(), '.claude')) return KEYCHAIN_SERVICE_PREFIX;
+  return `${KEYCHAIN_SERVICE_PREFIX}-${createHash('sha256').update(dir).digest('hex').slice(0, 8)}`;
+};
+
+/** Injection seam for the Keychain lookup: takes a service name, returns the stored secret text or null when unavailable. */
+export type KeychainReader = (service: string) => string | null;
+
+/** Read-only `find-generic-password` lookup; stdout is returned in memory and stderr is discarded.
+ * A timeout, non-zero exit or missing binary is null. */
+export const readKeychainSecret = (service: string, spawn: typeof spawnSync = spawnSync): string | null => {
+  const result = spawn(SECURITY_BIN, ['find-generic-password', '-s', service, '-w'], {
+    timeout: KEYCHAIN_TIMEOUT_MS,
+    encoding: 'utf-8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+  });
+  if (result.error || result.status !== 0 || typeof result.stdout !== 'string') return null;
+  return result.stdout.trim() || null;
+};
+
+/** One token-and-expiry check for every credential source; `missing` is the refusal when no token is present. */
+const tokenFrom = (parsed: unknown, now: number, missing: string): string => {
+  const oauth = (parsed as { claudeAiOauth?: { accessToken?: unknown; expiresAt?: unknown } } | null)?.claudeAiOauth;
+  const token = oauth?.accessToken;
+  if (typeof token !== 'string' || token === '') throw new OAuthUsageError(missing);
+  const expiresAt = oauth?.expiresAt;
+  if (typeof expiresAt === 'number' && expiresAt <= now * 1000) throw new OAuthUsageError('token expired: run any claude command to refresh it');
+  return token;
+};
+
+const tokenFromKeychain = (now: number, file: string, service: string, readKeychain: KeychainReader): string => {
+  const unusable = `cannot read Claude credentials at ${file} or Keychain service ${service}`;
+  let output: string | null;
+  try {
+    output = readKeychain(service);
+  } catch {
+    throw new OAuthUsageError(unusable);
+  }
+  if (output === null || output.trim() === '') throw new OAuthUsageError(unusable);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(output);
+  } catch {
+    throw new OAuthUsageError('Keychain credentials are not valid JSON');
+  }
+  return tokenFrom(parsed, now, `no claudeAiOauth.accessToken in Keychain service ${service}`);
+};
+
+/** The Keychain is tried only on darwin and only when the file cannot be read or parsed; a file that
+ * parses always wins, whatever it holds. */
+export const readOAuthCredentials = (
+  now: number,
+  env: NodeJS.ProcessEnv = process.env,
+  options: { platform?: NodeJS.Platform; readKeychain?: KeychainReader } = {},
+): string => {
+  const { platform = process.platform, readKeychain = readKeychainSecret } = options;
   const file = credentialsPath(env);
   let parsed: unknown;
   try {
     parsed = readJsonFile(file, file);
   } catch {
-    throw new OAuthUsageError(`cannot read Claude credentials at ${file}`);
+    if (platform !== 'darwin') throw new OAuthUsageError(`cannot read Claude credentials at ${file}`);
+    return tokenFromKeychain(now, file, keychainServiceName(env), readKeychain);
   }
-  const oauth = (parsed as { claudeAiOauth?: { accessToken?: unknown; expiresAt?: unknown } } | null)?.claudeAiOauth;
-  const token = oauth?.accessToken;
-  if (typeof token !== 'string' || token === '') throw new OAuthUsageError(`no claudeAiOauth.accessToken in ${file}`);
-  const expiresAt = oauth?.expiresAt;
-  if (typeof expiresAt === 'number' && expiresAt <= now * 1000) throw new OAuthUsageError('token expired: run any claude command to refresh it');
-  return token;
+  return tokenFrom(parsed, now, `no claudeAiOauth.accessToken in ${file}`);
 };
 
 export const fetchOAuthUsage = async (

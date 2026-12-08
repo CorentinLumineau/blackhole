@@ -5,11 +5,12 @@ import { readJsonFile } from './lib/fs.ts';
 import { ccdRowsToWindows } from './lib/usage-normalize.ts';
 import { resolveRateLimitCachePath, type RateLimits } from './lib/rate-limit-cache.ts';
 import { appendUsageReading, usageHistoryPathFor } from './lib/usage-history.ts';
-import { fetchOAuthUsage, OAuthUsageError, readOAuthCredentials } from './lib/claude-oauth-usage.ts';
+import { fetchOAuthUsage, type KeychainReader, OAuthUsageError, readOAuthCredentials } from './lib/claude-oauth-usage.ts';
 
 // Usage: bun run scripts/usage-probe.ts (--from-events <file|-> | --from-ccd-usage <file|-> | --from-oauth) [--cache <path>] [--config <path>] [--now <epoch s>]
 // --from-oauth reads the OAuth access token from `$CLAUDE_CONFIG_DIR/.credentials.json` (default
-// `~/.claude/.credentials.json`), calls the Anthropic OAuth usage endpoint once and writes the cache
+// `~/.claude/.credentials.json`); on darwin, when that file cannot be read or parsed, it falls back to
+// one macOS Keychain lookup of the service derived from the config dir. It then calls the Anthropic OAuth usage endpoint once and writes the cache
 // with `source: "oauth_usage"`. The token is never printed, cached or put in an error message, and an
 // expired token is refused rather than refreshed.
 // --from-ccd-usage takes the Claude desktop app's `get_usage` JSON: `plan.windows[]` rows
@@ -166,8 +167,10 @@ export const runOAuthProbe = async (options: {
   fetchImpl?: typeof fetch;
   cachePath: string;
   historyPath: string;
+  platform?: NodeJS.Platform;
+  readKeychain?: KeychainReader;
 }): Promise<Reading> => {
-  const token = readOAuthCredentials(options.now, options.env);
+  const token = readOAuthCredentials(options.now, options.env, { platform: options.platform, readKeychain: options.readKeychain });
   const reading = oauthUsageToRateLimits(await fetchOAuthUsage(token, { fetchImpl: options.fetchImpl }), options.now);
   writeReading(options.cachePath, options.historyPath, 'oauth_usage', reading);
   return reading;

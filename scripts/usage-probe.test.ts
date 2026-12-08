@@ -535,11 +535,74 @@ describe('usage-probe --from-oauth', () => {
         return new Response(oauth());
       }) as unknown as typeof fetch;
       const { cachePath, historyPath } = paths(dir);
-      const e = await runOAuthProbe({ env: { CLAUDE_CONFIG_DIR: dir }, now: OAUTH_NOW, fetchImpl, cachePath, historyPath }).catch((x) => x);
+      const e = await runOAuthProbe({ env: { CLAUDE_CONFIG_DIR: dir }, now: OAUTH_NOW, fetchImpl, cachePath, historyPath, platform: 'linux' }).catch((x) => x);
       expect(e).toBeInstanceOf(OAuthUsageError);
       expect(called).toBe(false);
       expect(fs.existsSync(cachePath)).toBe(false);
       expect(fs.existsSync(historyPath)).toBe(false);
+    });
+  });
+
+  describe('macOS Keychain fallback', () => {
+    const REFRESH = 'sk-ant-REFRESH-do-not-leak';
+    const payload = (extra: Record<string, unknown> = {}) =>
+      JSON.stringify({ claudeAiOauth: { accessToken: SENTINEL, refreshToken: REFRESH, expiresAt: (OAUTH_NOW + 3600) * 1000, ...extra } });
+    const leaks = (text: string) => text.includes(SENTINEL) || text.includes(REFRESH);
+    const captureConsole = async <T>(fn: () => Promise<T>): Promise<{ result: T; output: string }> => {
+      const lines: string[] = [];
+      const originals = { log: console.log, error: console.error, warn: console.warn };
+      console.log = console.error = console.warn = (...args: unknown[]) => void lines.push(args.map(String).join(' '));
+      try {
+        return { result: await fn(), output: lines.join('\n') };
+      } finally {
+        Object.assign(console, originals);
+      }
+    };
+
+    test('no credentials file on darwin: the Keychain token is used, and the cache, history and output carry no secret', async () => {
+      await withAsyncTempDir(async (dir) => {
+        const { cachePath, historyPath } = paths(dir);
+        const seen: string[] = [];
+        const fetchImpl = (async (_url: string, init: RequestInit) => {
+          seen.push(String((init.headers as Record<string, string>).Authorization));
+          return new Response(oauth());
+        }) as unknown as typeof fetch;
+        const { result, output } = await captureConsole(() =>
+          runOAuthProbe({ env: { CLAUDE_CONFIG_DIR: dir }, now: OAUTH_NOW, fetchImpl, cachePath, historyPath, platform: 'darwin', readKeychain: () => payload() }),
+        );
+        expect(seen).toEqual([`Bearer ${SENTINEL}`]);
+        expect(result.limits.seven_day?.used_percentage).toBe(4);
+        expect(JSON.parse(fs.readFileSync(cachePath, 'utf-8')).source).toBe('oauth_usage');
+        expect(readUsageHistory(historyPath)).toEqual([{ observed_at: OAUTH_NOW, used_percentage: 4, resets_at: OAUTH_WEEK_RESET }]);
+        expect(leaks(fs.readFileSync(cachePath, 'utf-8'))).toBe(false);
+        expect(leaks(fs.readFileSync(historyPath, 'utf-8'))).toBe(false);
+        expect(leaks(output)).toBe(false);
+      });
+    });
+
+    test.each([
+      ['no Keychain item', () => null],
+      ['non-JSON output', () => `garbage ${SENTINEL} ${REFRESH}`],
+      ['wrong-shape JSON', () => JSON.stringify({ other: SENTINEL, claudeAiOauth: { refreshToken: REFRESH } })],
+      ['an expired token', () => payload({ expiresAt: (OAUTH_NOW - 1) * 1000 })],
+    ])('%s refuses with exit 4, no request, no secret in the message, nothing written', async (_label, readKeychain) => {
+      await withAsyncTempDir(async (dir) => {
+        const { cachePath, historyPath } = paths(dir);
+        let called = false;
+        const fetchImpl = (async () => {
+          called = true;
+          return new Response(oauth());
+        }) as unknown as typeof fetch;
+        const { result: e } = await captureConsole(() =>
+          runOAuthProbe({ env: { CLAUDE_CONFIG_DIR: dir }, now: OAUTH_NOW, fetchImpl, cachePath, historyPath, platform: 'darwin', readKeychain }).catch((x) => x),
+        );
+        expect(e).toBeInstanceOf(OAuthUsageError);
+        expect(probeExitCode(e)).toBe(4);
+        expect(leaks(String(e.message))).toBe(false);
+        expect(called).toBe(false);
+        expect(fs.existsSync(cachePath)).toBe(false);
+        expect(fs.existsSync(historyPath)).toBe(false);
+      });
     });
   });
 
