@@ -146,7 +146,34 @@ describe('fetchOAuthUsage', () => {
     },
   );
 
-  test.each([`bad ${SENTINEL}`, 'lower_case', 42, null])('a code outside the allowlist shape (%p) is ignored', async (code) => {
+  test.each(['ConnectionRefused', 'a'.repeat(64)])('error.code %s is echoed', async (code) => {
+    const e = await failure(Object.assign(new Error('x'), { code }));
+    expect(e.message).toBe(`network error (${code})`);
+  });
+
+  test.each(['ConnectionRefused', 'a'.repeat(64)])('error.cause.code %s is echoed', async (code) => {
+    const e = await failure(Object.assign(new TypeError('fetch failed'), { cause: { code } }));
+    expect(e.message).toBe(`network error (${code})`);
+  });
+
+  test('a 65-character code is not echoed', async () => {
+    const e = await failure(Object.assign(new Error('x'), { code: 'a'.repeat(65) }));
+    expect(e.message).toBe('network error');
+  });
+
+  test('a token-shaped error.code is not echoed', async () => {
+    const e = await failure(Object.assign(new Error('x'), { code: 'sk-ant-oat01-abc_DEF' }));
+    expect(e.message).toBe('network error');
+    expect(e.message).not.toContain('sk-ant');
+  });
+
+  test('a token-shaped error.cause.code alone is not echoed', async () => {
+    const e = await failure(Object.assign(new TypeError('fetch failed'), { cause: { code: 'sk-ant-oat01-abc_DEF' } }));
+    expect(e.message).toBe('network error');
+    expect(e.message).not.toContain('sk-ant');
+  });
+
+  test.each([`bad ${SENTINEL}`, 'has-dash', 42, null])('a code outside the allowlist shape (%p) is ignored', async (code) => {
     const e = await failure(Object.assign(new Error('x'), { code }));
     expect(e.message).toBe('network error');
     expect(e.message).not.toContain(SENTINEL);
