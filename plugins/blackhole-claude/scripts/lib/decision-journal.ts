@@ -54,7 +54,7 @@ const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinit
 const posInts = (v: unknown): number[] => (Array.isArray(v) ? v.filter((n): n is number => Number.isInteger(n) && n > 0) : []);
 const SECURITY_CODE = /\bV-SEC-\d+/i;
 /** A queue issue whose title or labels name a `V-SEC-<n>` code: its Pareto rationale may describe an unfixed vulnerability. */
-const namesSecurityCode = (issue: Record<string, unknown>): boolean =>
+export const namesSecurityCode = (issue: Record<string, unknown>): boolean =>
   [issue.title, ...(Array.isArray(issue.labels) ? issue.labels : [])].some((v) => typeof v === 'string' && SECURITY_CODE.test(v));
 const DATE_LIKE = /^\d{4}-\d{2}-\d{2}(T[\d:.]+(Z|[+-]\d{2}:?\d{2})?)?$/;
 
@@ -188,7 +188,7 @@ function projectLedger(sink: Sink): void {
       add({
         id: str(r.id) ? `route:${String(r.id)}` : `${ledgerFile}#${i}`,
         kind: ROUTE_KIND, at: dateOf(r.created_at, refreshed), actor: 'router', refs: { issues: posInts([r.issue_ref]), prs: [] },
-        text: `Route${shape ? ` ${shape}` : ''}: ${set.length ? set.join(', ') : 'no flags set'}`, reason: str(r.rationale), outcome: null, pareto: null,
+        text: `Route${shape ? ` ${shape}` : ''}: ${set.length ? set.join(', ') : 'no flags set'}`, reason: flags.security_review_required === true && !opts.includeSecurityText ? null : str(r.rationale), outcome: null, pareto: null,
         source: { store: ledgerFile, locator: `routing_decisions[${i}]` },
       });
     });

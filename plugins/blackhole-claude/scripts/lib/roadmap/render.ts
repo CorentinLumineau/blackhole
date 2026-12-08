@@ -3,6 +3,7 @@ import { waitReason } from '../campaign-status/blocked-classes.ts';
 import { DONE_STATUSES, isSameRepoKey } from '../campaign-status/queue.ts';
 import { ADDRESSES_OWNER } from '../campaign-status/report.ts';
 import type { QueueIssue, QueueJson } from '../campaign-status/types.ts';
+import { namesSecurityCode } from '../decision-journal.ts';
 import { drainStep, orderIssues, waveOf } from '../pareto-order.ts';
 
 // The consumer roadmap: every open issue of `queue.json` in the order the run takes them, as a
@@ -54,7 +55,7 @@ function drainPrefix(issue: QueueIssue): string {
 
 const whyOf = (issue: QueueIssue): string => {
   const prefix = drainPrefix(issue);
-  const rationale = issue.pareto?.rationale ?? '';
+  const rationale = namesSecurityCode(issue as unknown as Record<string, unknown>) ? '' : issue.pareto?.rationale ?? '';
   return oneLine(prefix && rationale ? `${prefix} - ${rationale}` : prefix || rationale);
 };
 

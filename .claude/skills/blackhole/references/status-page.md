@@ -222,9 +222,11 @@ sees at a glance where the run stands and what to do:
    skipped`. The page carries the newest 200 non-route and 100 route rows, text and reason cut
    at 300 characters; rotated decision-log archives are never loaded by the page, only on demand
    through `scripts/decision-journal.ts --include-archives`. The page never passes
-   `--include-security-text`, so two kinds of text stay off it: a ledger finding whose `vcode`
-   starts `V-SEC-` (its summary and reason), and the Pareto rationale of a queue issue whose
-   title or labels contain a `V-SEC-<n>` code (the title stays, being the public issue title).
+   `--include-security-text`, so three kinds of text stay off it: a ledger finding whose `vcode`
+   starts `V-SEC-` (its summary and reason), the Pareto rationale of a queue issue whose
+   title or labels contain a `V-SEC-<n>` code (the title stays, being the public issue title),
+   and the `reason` of a route record whose route has `security_review_required: true` (its
+   flag-name text stays). The roadmap `Why` cell likewise omits the rationale of a `V-SEC`-named issue.
    Who can open the published page is the publishing platform's access control, not a repo control.
 4. **Workstreams** — done / in review / left / next per stream. On the Data dashboard a stream
    button above the board, or a row, shows only that stream (no buttons when there is one

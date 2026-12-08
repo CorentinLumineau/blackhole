@@ -17,6 +17,7 @@ const SEC_SUMMARY = 'token pattern leaks in the hook';
 const QUEUE_SEC_RATIONALE_A = 'unauthenticated token check bypass';
 const QUEUE_SEC_RATIONALE_B = 'path traversal in the staging writer';
 const SEC_REASON = 'attacker reads the secret store';
+const ROUTE_SEC_RATIONALE = 'the token check is bypassable without credentials';
 
 /** A repo root holding a campaign dir with at least one row of every kind and Pareto outcome. */
 const buildFixture = (root: string): string => {
@@ -214,6 +215,23 @@ describe('security findings', () => {
       const shown = Object.fromEntries(buildDecisionJournal(dir, { includeSecurityText: true }).records.map((r) => [r.id, r]));
       expect(shown['pareto:8'].reason).toBe(QUEUE_SEC_RATIONALE_A);
       expect(shown['pareto:9'].reason).toBe(QUEUE_SEC_RATIONALE_B);
+    });
+  });
+
+  test('a route record with security_review_required withholds its rationale unless includeSecurityText', () => {
+    withTempDir('journal', (root) => {
+      const dir = buildFixture(root);
+      const file = path.join(dir, 'findings-ledger.json');
+      const ledger = JSON.parse(fs.readFileSync(file, 'utf8'));
+      ledger.routing_decisions.push({ id: 'R-00002', issue_ref: 18, route: { security_review_required: true, plan_mode: 'quick' }, rationale: ROUTE_SEC_RATIONALE, created_at: '2026-11-28T09:00:00Z' });
+      fs.writeFileSync(file, JSON.stringify(ledger));
+      const hidden = buildDecisionJournal(dir);
+      expect(JSON.stringify(hidden)).not.toContain(ROUTE_SEC_RATIONALE);
+      const byId = Object.fromEntries(hidden.records.map((r) => [r.id, r]));
+      expect(byId['route:R-00002']).toMatchObject({ reason: null, text: expect.stringContaining('security_review_required') });
+      expect(byId['route:R-00001']).toMatchObject({ reason: 'small change' });
+      const shown = buildDecisionJournal(dir, { includeSecurityText: true }).records.find((r) => r.id === 'route:R-00002');
+      expect(shown?.reason).toBe(ROUTE_SEC_RATIONALE);
     });
   });
 });
