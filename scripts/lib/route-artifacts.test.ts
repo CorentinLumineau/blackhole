@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { Manifest } from './carry-staged-artifacts.ts';
-import { checkRouteArtifacts, collectDocCarry, dispatchGaps, dispatchVerdict, latestRoute, promisedRoutes } from './route-artifacts.ts';
+import { checkRouteArtifacts, collectDocCarry, dispatchGaps, dispatchVerdict, latestRoute, planGateVerdict, promisedRoutes } from './route-artifacts.ts';
 
 const entry = (route: string, target: string, kind = 'new_file') => ({
   route, sub_mode: null, produced_by: 'planner', declared_at: '2026-11-18T00:00:00Z',
@@ -184,5 +184,33 @@ describe('dispatchVerdict', () => {
         approvals: [{ issue: 9, body_hash: 'h1' }],
       }),
     ).toEqual({ ok: true, reasons: [] });
+  });
+});
+
+describe('planGateVerdict', () => {
+  const ui = { ui: true };
+  test('refuses a ui:true unsized issue whose plan has no ui_gate', () => {
+    const v = planGateVerdict({ route: ui, size: null, frontmatter: {} });
+    expect(v.ok).toBe(false);
+    expect(v.reasons.join('\n')).toContain('ui_gate missing');
+  });
+  test('refuses ui_gate: pending and accepts approved', () => {
+    const pending = planGateVerdict({ route: ui, size: null, frontmatter: { ui_gate: 'pending' } });
+    expect(pending.ok).toBe(false);
+    expect(pending.reasons[0]).toContain('pending');
+    expect(planGateVerdict({ route: ui, size: 'size:m', frontmatter: { ui_gate: '"approved"' } })).toEqual({ ok: true, reasons: [] });
+  });
+  test('skips the UI leg for size:xs and for a non-ui route', () => {
+    expect(planGateVerdict({ route: ui, size: 'size:xs', frontmatter: {} }).ok).toBe(true);
+    expect(planGateVerdict({ route: { ui: false }, size: null, frontmatter: {} }).ok).toBe(true);
+    expect(planGateVerdict({ route: null, size: null, frontmatter: {} }).ok).toBe(true);
+  });
+  test('refuses security_review_required without threat_screen_passed or a Threat Model', () => {
+    const sec = { security_review_required: true };
+    const v = planGateVerdict({ route: sec, size: null, frontmatter: { threat_screen_passed: 'null' } });
+    expect(v.ok).toBe(false);
+    expect(v.reasons[0]).toContain('threat_screen_passed missing');
+    expect(planGateVerdict({ route: sec, size: null, frontmatter: { threat_screen_passed: 'true' } }).ok).toBe(true);
+    expect(planGateVerdict({ route: sec, size: null, frontmatter: {}, hasThreatModel: true }).ok).toBe(true);
   });
 });
