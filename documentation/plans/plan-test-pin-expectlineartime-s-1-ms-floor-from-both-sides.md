@@ -1,7 +1,8 @@
 ---
 type: plan
 summary: "Pin expectLinearTime's 1 ms floor from both sides with an injected-clock test (issue 1376)"
-status: current
+status: archived
+outcome: implemented
 review_trigger: "on file change"
 created: 2026-11-23
 last_updated: 2026-11-23

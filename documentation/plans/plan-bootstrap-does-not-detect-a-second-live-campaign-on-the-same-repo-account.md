@@ -1,7 +1,8 @@
 ---
 type: plan
 summary: "Plan for issue 1267: per-session heartbeat registry in the git common dir (peer-campaigns lib + CLI), launch-gate peer detection asking stop / join as peer / take over and parking under sleep mode, forge-sync another session: hold so a live peer's claims leave the ready set, Peers row stating reach"
-status: current
+status: archived
+outcome: implemented
 review_trigger: "on file change"
 created: 2026-11-18
 last_updated: 2026-11-18

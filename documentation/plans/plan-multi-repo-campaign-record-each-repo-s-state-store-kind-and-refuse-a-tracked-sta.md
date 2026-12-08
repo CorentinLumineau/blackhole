@@ -1,7 +1,8 @@
 ---
 type: plan
 summary: "Plan for issue 1512: record each repo's state kind (tracked or local) and refuse a tracked .blackhole write behind origin/<target_branch>; library, CLI and protocol paragraph"
-status: current
+status: archived
+outcome: implemented
 review_trigger: "on issue-close #1512"
 created: 2026-11-29
 last_updated: 2026-11-29

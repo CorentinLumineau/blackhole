@@ -1,7 +1,8 @@
 ---
 type: plan
 summary: "Plan for issue #1395: let the advisory doc-health signal run against a consumer documentation/ tree via --repo-root and flag ADR files missing a decisions/INDEX.md row"
-status: current
+status: archived
+outcome: implemented
 review_trigger: "on file change"
 created: 2026-11-26
 last_updated: 2026-11-26

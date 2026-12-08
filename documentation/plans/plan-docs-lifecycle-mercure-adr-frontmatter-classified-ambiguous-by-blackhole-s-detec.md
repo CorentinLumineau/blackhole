@@ -1,7 +1,8 @@
 ---
 type: plan
 summary: "Make detect-doc-schema.sh frontmatter mode compare mercure-only vs blackhole-only key counts so a real mercure ADR is classified mercure instead of ambiguous"
-status: current
+status: archived
+outcome: implemented
 review_trigger: "on file change"
 created: 2026-11-23
 last_updated: 2026-11-23

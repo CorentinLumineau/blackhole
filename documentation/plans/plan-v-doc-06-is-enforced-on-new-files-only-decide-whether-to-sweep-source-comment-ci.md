@@ -2,7 +2,8 @@
 issue: #951
 type: plan
 summary: "Measures V-DOC-06 source-comment citation drift (~550 lines/~192 files under scripts/**+src/**) and amends the rule to grandfather pre-existing per-file citation conventions instead of sweeping"
-status: current
+status: archived
+outcome: implemented
 review_trigger: "on file change"
 created: 2026-09-07
 last_updated: 2026-09-07
