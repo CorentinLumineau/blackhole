@@ -1,9 +1,10 @@
 import { describe, expect, test } from 'bun:test';
+import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { withTempDir } from './test-fixtures.ts';
-import { OAUTH_USAGE_URL, OAuthUsageError, credentialsPath, fetchOAuthUsage, readOAuthCredentials } from './claude-oauth-usage.ts';
+import { OAUTH_USAGE_URL, OAuthUsageError, credentialsPath, fetchOAuthUsage, keychainServiceName, readKeychainSecret, readOAuthCredentials } from './claude-oauth-usage.ts';
 
 const SENTINEL = 'sk-ant-SENTINEL-do-not-leak';
 const REFRESH = 'sk-ant-REFRESH-do-not-leak';
@@ -45,8 +46,8 @@ describe('readOAuthCredentials', () => {
 
   test('a missing file names the path, never contents', () => {
     withTempDir('oauth-creds', (dir) => {
-      const e = refusal(() => readOAuthCredentials(NOW, { CLAUDE_CONFIG_DIR: dir }));
-      expect(e.message).toContain(path.join(dir, '.credentials.json'));
+      const e = refusal(() => readOAuthCredentials(NOW, { CLAUDE_CONFIG_DIR: dir }, { platform: 'linux' }));
+      expect(e.message).toBe(`cannot read Claude credentials at ${path.join(dir, '.credentials.json')}`);
     });
   });
 
@@ -59,7 +60,7 @@ describe('readOAuthCredentials', () => {
   ])('%s is refused without echoing the file', (_label, body) => {
     withTempDir('oauth-creds', (dir) => {
       writeCreds(dir, body);
-      const e = refusal(() => readOAuthCredentials(NOW, { CLAUDE_CONFIG_DIR: dir }));
+      const e = refusal(() => readOAuthCredentials(NOW, { CLAUDE_CONFIG_DIR: dir }, { platform: 'linux' }));
       expect(e.message).not.toContain(SENTINEL);
       expect(e.message).not.toContain(REFRESH);
     });
@@ -73,6 +74,163 @@ describe('readOAuthCredentials', () => {
         expect(e.message).toBe('token expired: run any claude command to refresh it');
       }
     });
+  });
+});
+
+const digest8 = (dir: string) => createHash('sha256').update(dir).digest('hex').slice(0, 8);
+const BARE = 'Claude Code-credentials';
+const keychainPayload = (extra: Record<string, unknown> = {}) => JSON.stringify(oauthCreds(extra));
+const failReader = () => {
+  throw new Error('the Keychain reader must not be called');
+};
+
+describe('keychainServiceName', () => {
+  test('a non-default dir appends the first 8 hex of the SHA-256 of the resolved path', () => {
+    expect(keychainServiceName({ CLAUDE_CONFIG_DIR: '/home/test/.claude-x' })).toBe(`${BARE}-${digest8('/home/test/.claude-x')}`);
+    expect(keychainServiceName({ CLAUDE_CONFIG_DIR: '/home/test/.claude-x' })).toBe(`${BARE}-397d5b3f`);
+  });
+
+  test('the default dir (unset env, with or without trailing slash) gives the bare name', () => {
+    const home = os.homedir();
+    expect(keychainServiceName({})).toBe(BARE);
+    expect(keychainServiceName({ CLAUDE_CONFIG_DIR: path.join(home, '.claude') })).toBe(BARE);
+    expect(keychainServiceName({ CLAUDE_CONFIG_DIR: `${path.join(home, '.claude')}/` })).toBe(BARE);
+  });
+
+  test('a trailing slash does not change a non-default name', () => {
+    expect(keychainServiceName({ CLAUDE_CONFIG_DIR: '/home/test/.claude-x/' })).toBe(keychainServiceName({ CLAUDE_CONFIG_DIR: '/home/test/.claude-x' }));
+  });
+
+  test('a relative dir hashes its absolute resolution', () => {
+    const before = process.cwd();
+    withTempDir('oauth-keychain-cwd', (dir) => {
+      process.chdir(dir);
+      try {
+        expect(keychainServiceName({ CLAUDE_CONFIG_DIR: 'rel/cfg' })).toBe(`${BARE}-${digest8(path.resolve('rel/cfg'))}`);
+      } finally {
+        process.chdir(before);
+      }
+    });
+  });
+
+  test.each(['/x/"quoted"', '/x/with space', '/x/-leading', '/x/new\nline', '/x/../y', "/x/'; rm -rf /; '"])('hostile dir %j yields only the fixed prefix and 8 hex', (dir) => {
+    expect(keychainServiceName({ CLAUDE_CONFIG_DIR: dir })).toMatch(/^Claude Code-credentials(-[0-9a-f]{8})?$/);
+  });
+});
+
+describe('readOAuthCredentials Keychain fallback', () => {
+  const env = (dir: string) => ({ CLAUDE_CONFIG_DIR: dir });
+
+  test('a readable file wins and the reader is not called', () => {
+    withTempDir('oauth-creds', (dir) => {
+      writeCreds(dir, oauthCreds());
+      expect(readOAuthCredentials(NOW, env(dir), { platform: 'darwin', readKeychain: failReader })).toBe(SENTINEL);
+    });
+  });
+
+  test('a missing file on darwin returns the Keychain token, asking for the derived service only', () => {
+    withTempDir('oauth-creds', (dir) => {
+      const asked: string[] = [];
+      const token = readOAuthCredentials(NOW, env(dir), {
+        platform: 'darwin',
+        readKeychain: (service) => {
+          asked.push(service);
+          return keychainPayload();
+        },
+      });
+      expect(token).toBe(SENTINEL);
+      expect(asked).toEqual([keychainServiceName(env(dir))]);
+    });
+  });
+
+  test('an unparseable file falls back; a parseable file without accessToken does not', () => {
+    withTempDir('oauth-creds', (dir) => {
+      writeCreds(dir, '{not json');
+      expect(readOAuthCredentials(NOW, env(dir), { platform: 'darwin', readKeychain: () => keychainPayload() })).toBe(SENTINEL);
+      writeCreds(dir, { claudeAiOauth: { refreshToken: REFRESH } });
+      const e = refusal(() => readOAuthCredentials(NOW, env(dir), { platform: 'darwin', readKeychain: failReader }));
+      expect(e.message).toBe(`no claudeAiOauth.accessToken in ${path.join(dir, '.credentials.json')}`);
+    });
+  });
+
+  test('an expired token from a readable file is refused without a fallback', () => {
+    withTempDir('oauth-creds', (dir) => {
+      writeCreds(dir, oauthCreds({ expiresAt: (NOW - 1) * 1000 }));
+      const e = refusal(() => readOAuthCredentials(NOW, env(dir), { platform: 'darwin', readKeychain: failReader }));
+      expect(e.message).toBe('token expired: run any claude command to refresh it');
+    });
+  });
+
+  test.each(['linux', 'win32'] as const)('%s never calls the reader and keeps the file-only message', (platform) => {
+    withTempDir('oauth-creds', (dir) => {
+      const e = refusal(() => readOAuthCredentials(NOW, env(dir), { platform, readKeychain: failReader }));
+      expect(e.message).toBe(`cannot read Claude credentials at ${path.join(dir, '.credentials.json')}`);
+    });
+  });
+
+  test.each([
+    ['null', () => null],
+    ['empty output', () => '  \n'],
+    [
+      'a throw',
+      () => {
+        throw new Error(`boom ${SENTINEL}`);
+      },
+    ],
+  ])('an unusable Keychain (%s) refuses naming the file and the service, no secret', (_label, readKeychain) => {
+    withTempDir('oauth-creds', (dir) => {
+      const e = refusal(() => readOAuthCredentials(NOW, env(dir), { platform: 'darwin', readKeychain }));
+      expect(e.message).toBe(`cannot read Claude credentials at ${path.join(dir, '.credentials.json')} or Keychain service ${keychainServiceName(env(dir))}`);
+      expect(e.message).not.toContain(SENTINEL);
+    });
+  });
+
+  test.each([
+    ['non-JSON output carrying the sentinel', `not json ${SENTINEL} ${REFRESH}`, 'Keychain credentials are not valid JSON'],
+    ['wrong-shape JSON carrying the sentinel elsewhere', JSON.stringify({ other: SENTINEL, claudeAiOauth: { refreshToken: REFRESH } }), 'no claudeAiOauth.accessToken in Keychain service'],
+  ])('%s is refused with a fixed message', (_label, output, prefix) => {
+    withTempDir('oauth-creds', (dir) => {
+      const e = refusal(() => readOAuthCredentials(NOW, env(dir), { platform: 'darwin', readKeychain: () => output }));
+      expect(e.message.startsWith(prefix)).toBe(true);
+      expect(e.message).not.toContain(SENTINEL);
+      expect(e.message).not.toContain(REFRESH);
+    });
+  });
+
+  test('the shared expiry check refuses a Keychain token at expiresAt === now', () => {
+    withTempDir('oauth-creds', (dir) => {
+      const e = refusal(() => readOAuthCredentials(NOW, env(dir), { platform: 'darwin', readKeychain: () => keychainPayload({ expiresAt: NOW * 1000 }) }));
+      expect(e.message).toBe('token expired: run any claude command to refresh it');
+      expect(readOAuthCredentials(NOW, env(dir), { platform: 'darwin', readKeychain: () => keychainPayload({ expiresAt: NOW * 1000 + 1 }) })).toBe(SENTINEL);
+    });
+  });
+});
+
+describe('readKeychainSecret (default reader)', () => {
+  type SpawnCall = { command: string; args: readonly string[]; options: Record<string, unknown> };
+  const fakeSpawn = (result: Record<string, unknown>, calls: SpawnCall[] = []) =>
+    ((command: string, args: readonly string[], options: Record<string, unknown>) => {
+      calls.push({ command, args, options });
+      return result;
+    }) as unknown as typeof import('child_process').spawnSync;
+
+  test('runs /usr/bin/security with the exact argv, a 5 s timeout, no shell and stderr ignored', () => {
+    const calls: SpawnCall[] = [];
+    expect(readKeychainSecret('Claude Code-credentials-397d5b3f', fakeSpawn({ status: 0, stdout: `${SENTINEL}\n` }, calls))).toBe(SENTINEL);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].command).toBe('/usr/bin/security');
+    expect(calls[0].args).toEqual(['find-generic-password', '-s', 'Claude Code-credentials-397d5b3f', '-w']);
+    expect(calls[0].options.timeout).toBe(5000);
+    expect(calls[0].options.shell).toBeUndefined();
+    expect((calls[0].options.stdio as unknown[])[2]).toBe('ignore');
+  });
+
+  test.each([
+    ['non-zero status', { status: 44, stdout: SENTINEL }],
+    ['null status (timeout)', { status: null, stdout: '', error: Object.assign(new Error('spawnSync ETIMEDOUT'), { code: 'ETIMEDOUT' }) }],
+    ['ENOENT binary', { status: null, stdout: null, error: Object.assign(new Error('spawnSync /usr/bin/security ENOENT'), { code: 'ENOENT' }) }],
+  ])('%s maps to null', (_label, result) => {
+    expect(readKeychainSecret('svc', fakeSpawn(result))).toBeNull();
   });
 });
 
