@@ -40,9 +40,11 @@ describe('readReleaseHoldPaths', () => {
   test('normalizes backslashes and leading ./ on valid string entries', () => {
     expect(
       readReleaseHoldPaths({
-        release: { hold_paths: ['./ops/*.sh', '.\\deploy\\releases\\', 'scripts/release.ts'] },
+        release: {
+          hold_paths: ['./ops/*.sh', '.\\deploy\\releases\\', 'scripts/release.ts', 'src/[a-z]*.ts', 'deploy/{prod,staging}/**'],
+        },
       }),
-    ).toEqual(['ops/*.sh', 'deploy/releases/', 'scripts/release.ts']);
+    ).toEqual(['ops/*.sh', 'deploy/releases/', 'scripts/release.ts', 'src/[a-z]*.ts', 'deploy/{prod,staging}/**']);
   });
 
   test('refuses non-object config or release block', () => {
@@ -51,7 +53,7 @@ describe('readReleaseHoldPaths', () => {
   });
 
   test('refuses non-array, null, non-string, empty-string, or invalid glob entries with release.hold_paths:', () => {
-    for (const bad of ['ops/*.sh', 42, null, {}, [''], ['   '], ['./'], [123], [null], ['[unclosed'], ['{unclosed'], ['bad}']]) {
+    for (const bad of ['ops/*.sh', 42, null, {}, [''], ['   '], ['./'], [123], [null], ['[unclosed'], ['{unclosed'], ['bad}'], ['[]'], ['a]b'], ['{}'], ['foo\0bar']]) {
       expect(() => readReleaseHoldPaths({ release: { hold_paths: bad } })).toThrow(/^release\.hold_paths:/);
     }
   });
