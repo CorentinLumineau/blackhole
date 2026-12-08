@@ -331,6 +331,21 @@ describe('planWave gates', () => {
     expect(reasonOf(plan, 9)).toBe('running');
   });
 
+  test.each([
+    ['merged, stamped', 'merged', true],
+    ['closed, stamped', 'closed', true],
+    ['merged, unstamped', 'merged', false],
+    ['closed, unstamped', 'closed', false],
+  ] as const)('a %s entry holds no new unit and takes no slot', (_kind, status, stamped) => {
+    const stamp = { receipt_id: 'r', role: 'implementer', step: 'implement', at: 't' };
+    const done = { status, phase: 'done', touch_paths: ['scripts/**'], migration_slot: true, ...(stamped ? { dispatch: stamp } : {}) } as QueueIssue;
+    const next = fresh(9, { touch_paths: ['scripts/lib/x.ts'], migration_slot: true });
+    const plan = wave({ '9': done, '1': next }, { parallelMax: 1 });
+    expect(nums(plan.units)).toEqual([1]);
+    expect(plan.slots).toBe(1);
+    expect(plan.held.some((h) => ['overlap', 'migration-slot', 'hot-file'].includes(h.reason))).toBe(false);
+  });
+
   test('test_slots is the slot count capped by the resource batch size; extra heavy units are deferred', () => {
     const issues = { '1': fresh(9, { phase: 'implement' }), '2': fresh(8, { phase: 'implement' }) };
     const plan = wave(issues, { ...gates, resource: resource('degrade', 1) });
