@@ -123,6 +123,41 @@ describe('fetchOAuthUsage', () => {
     expect(e.message).not.toContain(SENTINEL);
   });
 
+  const rejectWith = (error: unknown) => (async () => { throw error; }) as unknown as typeof fetch;
+  const failure = (error: unknown) => fetchOAuthUsage(SENTINEL, { fetchImpl: rejectWith(error) }).catch((x) => x);
+
+  test('a rejection carrying an error code appends only that code', async () => {
+    const e = await failure(Object.assign(new Error(`x ${SENTINEL}`), { code: 'ECONNREFUSED' }));
+    expect(e).toBeInstanceOf(OAuthUsageError);
+    expect(e.message).toBe('network error (ECONNREFUSED)');
+    expect(e.message).not.toContain(SENTINEL);
+  });
+
+  test('the code is read from error.cause when the error has none', async () => {
+    const e = await failure(Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } }));
+    expect(e.message).toBe('network error (ENOTFOUND)');
+  });
+
+  test.each(['PATH_LENGTH_EXCEEDED', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'SELF_SIGNED_CERT_IN_CHAIN', 'DEPTH_ZERO_SELF_SIGNED_CERT', 'CERT_HAS_EXPIRED', 'ERR_TLS_CERT_ALTNAME_INVALID'])(
+    'TLS code %s adds the system CA hint',
+    async (code) => {
+      const e = await failure(Object.assign(new TypeError('fetch failed'), { cause: { code } }));
+      expect(e.message).toBe(`network error (${code}); try NODE_USE_SYSTEM_CA=1`);
+    },
+  );
+
+  test.each([`bad ${SENTINEL}`, 'lower_case', 42, null])('a code outside the allowlist shape (%p) is ignored', async (code) => {
+    const e = await failure(Object.assign(new Error('x'), { code }));
+    expect(e.message).toBe('network error');
+    expect(e.message).not.toContain(SENTINEL);
+  });
+
+  test('a body read failure reports its code the same way', async () => {
+    const fetchImpl = (async () => ({ status: 200, text: async () => { throw Object.assign(new Error('x'), { code: 'ECONNRESET' }); } })) as unknown as typeof fetch;
+    const e = await fetchOAuthUsage(SENTINEL, { fetchImpl }).catch((x) => x);
+    expect(e.message).toBe('network error (ECONNRESET)');
+  });
+
   test('a hung fetch is aborted by the timeout and reported as timeout', async () => {
     const fetchImpl = ((_url: string, init: RequestInit) =>
       new Promise((_resolve, reject) => {
