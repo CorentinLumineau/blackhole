@@ -15,7 +15,7 @@ const REQUEST_TIMEOUT_MS = 15_000;
  * code: it never carries the token, the file's contents, a response body, or a caught error's own message. */
 export class OAuthUsageError extends Error {}
 
-const ERROR_CODE_SHAPE = /^[A-Z][A-Z0-9_]*$/;
+const ERROR_CODE_SHAPE = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 const TLS_CODE_SHAPE = /^(?:CERT_|ERR_TLS_|UNABLE_TO_|SELF_SIGNED_|DEPTH_ZERO_SELF_SIGNED_CERT$|PATH_LENGTH_EXCEEDED$)/;
 
 const errorCode = (error: unknown): string | undefined => {
