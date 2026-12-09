@@ -200,9 +200,12 @@ export const makeDeps = (configPath: string): StepDeps => {
     targetHealth: (repo, branch) => {
       const checks = checksFromSnapshot(listCheckRunsSnapshot(repo, viewBranchHeadSha(repo, branch)));
       // A required check that runs only on pull_request (pr-lint) never appears on the tip, so only the
-      // required checks present there are judged; the rest of the tip's gating runs still count.
+      // required checks present there are judged. When none is present the list is kept whole (fail
+      // closed): a late-registering aggregator or a mistyped name must read pending, never green.
       const onTip = required.filter((name) => checks.some((c) => c.name === name));
-      return ciVerdict(checks, { requiredChecks: onTip, ignoredChecks: ignored });
+      if (onTip.length > 0 || required.length === 0) return ciVerdict(checks, { requiredChecks: onTip, ignoredChecks: ignored });
+      const verdict = ciVerdict(checks, { requiredChecks: required, ignoredChecks: ignored });
+      return verdict.verdict === 'red' ? verdict : { ...verdict, verdict: 'pending', missing_config: 'merge_ready.required_checks' };
     },
     readiness: (repo, pr) => prReadiness({ repo, pr, gate }, githubReadinessReader),
     landing: (repo, pr) => readPrLanding('github', repo, pr),

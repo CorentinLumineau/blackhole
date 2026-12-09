@@ -474,6 +474,20 @@ describe('makeDeps targetHealth', () => {
     }
   });
 
+  test('required list non-empty with none present on the tip stays pending even when other gating checks passed (fail closed)', () => {
+    const spy = mockApi([
+      { name: 'Protocol Conformance (ubuntu)', status: 'completed', conclusion: 'success' },
+      { name: 'Protocol Conformance (windows)', status: 'completed', conclusion: 'success' },
+      { name: 'Claude Plugin Validate', status: 'completed', conclusion: 'success' },
+    ]);
+    try {
+      const required = { merge_ready: { required_checks: ['Protocol Conformance'] } };
+      expect(makeDeps(config(required)).targetHealth('o/n', 'main').verdict).toBe('pending');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   test('a present required check that failed still turns the target red', () => {
     const spy = mockApi([{ name: 'Protocol Conformance', status: 'completed', conclusion: 'failure' }]);
     try {
