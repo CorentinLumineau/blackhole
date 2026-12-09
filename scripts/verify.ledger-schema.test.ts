@@ -197,3 +197,30 @@ describe('findLedgerSchemaDrift status enum (issue 1734)', () => {
     }
   });
 });
+
+describe('ledger-schema.check.ts CLI', () => {
+  const dirs: string[] = [];
+  afterEach(() => {
+    for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
+  });
+  const run = (findings: unknown[]) => {
+    const dir = makeTempDir('ledger-schema-cli-');
+    dirs.push(dir);
+    const ledger = path.join(dir, 'findings-ledger.json');
+    fs.writeFileSync(ledger, JSON.stringify({ findings }));
+    const script = path.join(import.meta.dir, 'checks', 'ledger-schema.check.ts');
+    return Bun.spawnSync(['bun', 'run', script, '--ledger', ledger], { stdout: 'pipe', stderr: 'pipe' });
+  };
+
+  test('exits 0 on a clean ledger and 1 on a drifted one, printing the result JSON', () => {
+    const clean = run([{ id: 'F-1', issue_ref: 100, pr_ref: null, status: 'open' }]);
+    expect(clean.exitCode).toBe(0);
+    expect(JSON.parse(clean.stdout.toString())).toEqual({ id: 'V-LEDGER-01', ok: true });
+
+    const drifted = run([{ id: 'F-2', issue_ref: '715', pr_ref: null }]);
+    expect(drifted.exitCode).toBe(1);
+    const out = JSON.parse(drifted.stdout.toString());
+    expect(out.ok).toBe(false);
+    expect(out.detail).toContain('F-2');
+  });
+});

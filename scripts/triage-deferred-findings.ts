@@ -154,16 +154,15 @@ export const triageFindings = (
 
 export type OpenReconcileSummary = {
   examined: number;
-  resolved: number;
   manualTriage: number;
 };
 
 /**
  * Deterministic reconciliation for stale `open` findings whose `issue_ref` is `merged` or `closed`
- * in `queue.json` and which have not yet been reconciled (`reconciled_at` absent). Matched
- * closures resolve via `closed-pr-title-match`; unmatched rows stay `open` and are stamped with
- * `reconciled_at` + `reconciliation_rule: "manual-triage"` (never auto-closing unmatched BLOCK
- * findings without verifiable title/body evidence).
+ * in `queue.json` and which have not yet been reconciled (`reconciled_at` absent). An open row's
+ * `issue_ref` is the issue the finding was raised on, not a fix, so a title match is no evidence
+ * of a fix: every such row stays `open` and is stamped with `reconciled_at` +
+ * `reconciliation_rule: "manual-triage"`.
  */
 export const reconcileOpenFindings = (
   findings: LedgerFinding[],
@@ -171,7 +170,7 @@ export const reconcileOpenFindings = (
   now = new Date().toISOString(),
 ): { findings: LedgerFinding[]; summary: OpenReconcileSummary } => {
   const out: LedgerFinding[] = [];
-  const summary: OpenReconcileSummary = { examined: 0, resolved: 0, manualTriage: 0 };
+  const summary: OpenReconcileSummary = { examined: 0, manualTriage: 0 };
 
   for (const f of findings) {
     if (f.status !== 'open' || f.reconciled_at || typeof f.issue_ref !== 'number') {
@@ -186,13 +185,8 @@ export const reconcileOpenFindings = (
     }
 
     summary.examined++;
-    if (mentionsFinding(entry.title, f)) {
-      summary.resolved++;
-      out.push({ ...f, status: 'resolved', reconciled_at: now, reconciliation_rule: 'closed-pr-title-match' });
-    } else {
-      summary.manualTriage++;
-      out.push({ ...f, status: 'open', reconciled_at: now, reconciliation_rule: 'manual-triage' });
-    }
+    summary.manualTriage++;
+    out.push({ ...f, status: 'open', reconciled_at: now, reconciliation_rule: 'manual-triage' });
   }
 
   return { findings: out, summary };
@@ -203,7 +197,6 @@ export type QueueReconcileSummary = {
   deferredResolved: number;
   deferredReopened: number;
   openExamined: number;
-  openResolved: number;
   openManualTriage: number;
   changed: number;
 };
@@ -246,9 +239,8 @@ export const reconcileLedgerFromQueue = (
       deferredResolved,
       deferredReopened,
       openExamined: openPass.summary.examined,
-      openResolved: openPass.summary.resolved,
       openManualTriage: openPass.summary.manualTriage,
-      changed: deferredResolved + deferredReopened + openPass.summary.resolved + openPass.summary.manualTriage,
+      changed: deferredResolved + deferredReopened + openPass.summary.manualTriage,
     },
   };
 };
@@ -314,7 +306,6 @@ function main(): number {
     console.log(`Resolved (deferred): ${res.summary.deferredResolved}`);
     console.log(`Reopened (flagged manual-triage): ${res.summary.deferredReopened}`);
     console.log(`Examined (open): ${res.summary.openExamined}`);
-    console.log(`Resolved (open): ${res.summary.openResolved}`);
     console.log(`Flagged manual-triage (open): ${res.summary.openManualTriage}`);
   } else {
     const repo = repoSlugFromOrigin(readOriginUrl(process.cwd()));
@@ -338,7 +329,6 @@ function main(): number {
     findings = openPass.findings;
     if (openPass.summary.examined > 0) {
       console.log(`Examined (open): ${openPass.summary.examined}`);
-      console.log(`Resolved (open): ${openPass.summary.resolved}`);
       console.log(`Flagged manual-triage (open): ${openPass.summary.manualTriage}`);
     }
   }

@@ -46,7 +46,7 @@ async function readIssues(adapter: ForgeAdapter, queue: QueueJson | null): Promi
 }
 
 export type ForgeSyncResult = SyncResult & {
-  ledgerSync?: { migrated: number; reconciled: QueueReconcileSummary };
+  ledgerSync?: { migrated: number; reconciled: QueueReconcileSummary; skipped: string[] };
 };
 
 export function summaryLine(r: ForgeSyncResult, scope: ReturnType<typeof readScope>): string {
@@ -55,13 +55,14 @@ export function summaryLine(r: ForgeSyncResult, scope: ReturnType<typeof readSco
   const refs = (ns: number[]) => (ns.length ? ` (${ns.map((n) => `#${n}`).join(', ')})` : '');
   const base = `Forge sync${where}: ${total} in queue, +${r.added.length} new${refs(r.added)}, ${r.closed.length} closed${refs(r.closed)}, ${r.linked.length} PR linked${refs(r.linked)}, ${r.landed.length} landed${refs(r.landed.map((l) => l.issue))}, ${r.released.length} released${refs(r.released.map((l) => l.issue))}`;
   const ledger = r.ledgerSync;
-  if (!ledger || (ledger.migrated === 0 && ledger.reconciled.changed === 0)) return base;
-  const { deferredResolved, deferredReopened, openResolved, openManualTriage } = ledger.reconciled;
+  if (!ledger || (ledger.migrated === 0 && ledger.reconciled.changed === 0 && ledger.skipped.length === 0)) return base;
+  const { deferredResolved, deferredReopened, openManualTriage } = ledger.reconciled;
   const parts: string[] = [];
   if (ledger.migrated > 0) parts.push(`${ledger.migrated} migrated`);
-  if (deferredResolved + openResolved > 0) parts.push(`${deferredResolved + openResolved} resolved`);
+  if (deferredResolved > 0) parts.push(`${deferredResolved} resolved`);
   if (deferredReopened > 0) parts.push(`${deferredReopened} reopened`);
   if (openManualTriage > 0) parts.push(`${openManualTriage} manual-triage`);
+  if (ledger.skipped.length > 0) parts.push(`${ledger.skipped.length} skipped (${ledger.skipped.join('; ')})`);
   return `${base}, ledger: ${parts.join(', ')}`;
 }
 
@@ -157,13 +158,25 @@ export async function runForgeSync(
     install(ledgerPath, archiveDir, { refreshed_at: now, next_id: 1, findings: [] }, 'findings');
   } else {
     const ledger = readJsonFile(ledgerPath, ledgerPath) as { findings?: unknown[]; [key: string]: unknown };
-    const { migrated, changed } = migrateFindings(ledger.findings ?? [], { repo: config.repo });
+    // One un-migratable row (e.g. issue_ref "n/a") is skipped and reported, never fatal to the sync.
+    const skipped: string[] = [];
+    let changed = 0;
+    const migrated = (ledger.findings ?? []).map((row) => {
+      try {
+        const one = migrateFindings([row], { repo: config.repo });
+        changed += one.changed;
+        return one.migrated[0];
+      } catch (error) {
+        skipped.push(error instanceof Error ? error.message : String(error));
+        return row;
+      }
+    });
     const { findings: reconciledFindings, summary: reconciled } = reconcileLedgerFromQueue(
       migrated as unknown as LedgerFinding[],
       result.queue.issues ?? {},
       now,
     );
-    result.ledgerSync = { migrated: changed, reconciled };
+    result.ledgerSync = { migrated: changed, reconciled, skipped };
     if (changed > 0 || reconciled.changed > 0) {
       install(ledgerPath, archiveDir, { ...ledger, refreshed_at: now, findings: reconciledFindings }, 'findings');
     }

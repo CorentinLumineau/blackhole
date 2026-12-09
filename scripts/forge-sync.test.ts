@@ -34,6 +34,20 @@ describe('forge-sync from a fresh checkout (only config.json)', () => {
       checks: { 10: [] },
     });
 
+  test('a ledger row with an unrecognized issue_ref is skipped and reported, never fatal', async () => {
+    await runForgeSync(campaign(), { adapter: forge(), now: NOW });
+    const bad = { id: 'F-00001', vcode: 'V-X-01', severity: 'WARN', status: 'open', issue_ref: 'n/a' };
+    const good = { id: 'F-00002', vcode: 'V-X-01', severity: 'WARN', status: 'open', issue_ref: '7' };
+    fs.writeFileSync(path.join(campaign(), 'findings-ledger.json'), JSON.stringify({ next_id: 3, findings: [bad, good] }));
+    const r = await runForgeSync(campaign(), { adapter: forge(), now: NOW });
+    expect(r.ledgerSync?.skipped).toHaveLength(1);
+    expect(r.ledgerSync?.skipped[0]).toContain('F-00001');
+    expect(r.ledgerSync?.migrated).toBe(1);
+    const rows = (read('findings-ledger.json') as { findings: Array<{ id: string; issue_ref: unknown }> }).findings;
+    expect(rows.find((f) => f.id === 'F-00001')?.issue_ref).toBe('n/a');
+    expect(rows.find((f) => f.id === 'F-00002')?.issue_ref).toBe(7);
+  });
+
   test('writes queue.json and an empty ledger, with the forge issues and the linked PR', async () => {
     const result = await runForgeSync(campaign(), { adapter: forge(), now: NOW });
     expect(result.added).toEqual([1, 2]);
