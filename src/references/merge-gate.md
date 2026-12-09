@@ -299,6 +299,24 @@ file, or content mismatch against the ledger re-render) is a **hard stop** at me
 class as a missing plan manifest declaration at implement time (`implementer.md` § Carry Staged
 Artifacts). Inert when either governance flag is `false`.
 
+## Review independence (unconditional)
+
+A reviewer pass only gates a merge when the party that judged can verify the closure and is not
+the party that authored the code. Two mechanical checks, neither gated by `docs_governance`:
+
+- **Review step**: `review-aggregate.ts --reviewer-agent <type>` refuses a type outside
+  `GIT_CAPABLE_REVIEWER_AGENTS` (`scripts/lib/merge-gate/review-independence.ts`).
+- **Merge step** (`phase-loop.md` step 2.5): `bun run --cwd <abs repo-root>
+  scripts/check-review-independence.ts --ledger <abs findings-ledger.json> --pr <P> --head <sha>`
+  exits `1`, one line per finding, when a ledger row for the PR with severity `BLOCK` or `WARN`
+  (MEDIUM or higher) has status `wrong`, `intentional` or `not-worth` and its latest `recheck[]`
+  entry is not from a git-capable `reviewer_agent` at the PR's current `head` with a verdict
+  other than `not_fixed`. Exit `2` is a usage error or an unreadable ledger, never a pass.
+
+Does not catch: an orchestrator that passes the wrong `--reviewer-agent`, a forged `recheck[]`
+entry at the current head, or a consumer merge path that never runs the CLI. `fixed-in-pr` and
+`deferred` rows, `INFO` rows and other PRs' rows are out of scope.
+
 ## 6. `pipelineVerdict(pr, queue) -> "lgtm" | "needs_changes" | "not_detected"` (ADR-026 D2)
 
 Merge-readiness is independent of `merge_mode`; who merges is not (`merge_mode` names only the
