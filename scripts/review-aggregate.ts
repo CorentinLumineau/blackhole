@@ -633,8 +633,7 @@ if (import.meta.main) {
       throw new Error('reviewer file: invalid reviewer JSON shape');
     }
 
-    // The orchestrator passes the agent type it spawned; a reviewer without git access cannot
-    // verify a closure, so its pass never reaches the ledger.
+    // See GIT_CAPABLE_REVIEWER_AGENTS.
     if (!reviewerAgent) {
       throw new Error(`--reviewer-agent is required (one of: ${GIT_CAPABLE_REVIEWER_AGENTS.join(', ')})`);
     }
