@@ -123,11 +123,12 @@ Schema and fixture: `pending-decisions.ts`, `fixtures/decision-parking/pending-d
    option first; more than four decisions means more cards, never a dropped question.
    A card that carries `landed` blocks an issue that merged or closed while the question waited,
    often settled by a parallel session: the question names each landed issue with its status and
-   PR, and its options become **Supersede** (apply the answer over what landed, recommended only
-   when the answer differs from it) and **Drop** (the landed outcome stands).
+   PR. The card keeps its own options (picking one supersedes what landed) and adds **Drop** (the
+   landed outcome stands), recommended unless what landed contradicts the recommended option.
 4. For each answer, by id:
    - `PD-<n>`: `bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-record.ts resolve --id PD-<n> --answer "<label or text>"`.
-     A **Drop** answer resolves with `--answer "dropped: #<n> already <status>"` and unblocks nothing new.
+     A **Drop** answer resolves with `--answer "dropped: <each landed #n and its status>"`; the
+     blocked items that have not landed are promoted as for any other answer.
      `--json-in <file|->` takes `{"id": "PD-<n>", "answer": "...", "date"?: "YYYY-MM-DD"}` instead and prints the
      recorded decision as JSON. It removes the decision, records it in `owner-decisions.json` with its blocked items as
      `refs`, and prints the items to unblock — promote them `blocked → ready` in the same turn.
