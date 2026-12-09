@@ -10,7 +10,7 @@ import { DONE_STATUSES } from './lib/campaign-status/queue.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
 import { readLaneConfig } from './lib/lane.ts';
-import { BLOCKED_RECHECK_COMMENT_CAP, blockedEntriesToRead, LINKED_PR_LANDED, OWNER_DECISION_COMMENT, prsOutsideWindow, syncQueue, type SyncInput, type SyncResult } from './lib/forge-sync.ts';
+import { BLOCKED_RECHECK_COMMENT_CAP, blockedEntriesToRead, LINKED_PR_LANDED, OWNER_ASSOCIATIONS, OWNER_DECISION_COMMENT, prsOutsideWindow, syncQueue, type SyncInput, type SyncResult } from './lib/forge-sync.ts';
 import { readPrLanding, type PrLanding } from './lib/forge-adapter/pr-landing.ts';
 import { addPendingDecision, readPendingDecisions, writePendingDecisions } from './lib/campaign-status/pending-decisions.ts';
 import { ISSUE_LIMIT } from './lib/pareto-score.ts';
@@ -75,15 +75,19 @@ async function readLandings(prs: number[], read: (pr: number) => PrLanding | nul
 
 /**
  * The owner-decision recheck's reads: the latest `Owner decision PD-NN` comment of each selected
- * blocked entry's issue, read serially. A read that throws (or an adapter without `issueComments`)
- * leaves that entry out of `read`, so it stays blocked and is read again next sync; a malformed
- * `pending-decisions.json` turns the whole leg off, since an answered id cannot be told from a pending one.
+ * blocked entry's issue, read serially, from a commenter with write access only (`OWNER_ASSOCIATIONS`;
+ * the repo may be public). Fails closed: a read that throws, an adapter without `issueComments` and a
+ * malformed `pending-decisions.json` (an answered id cannot be told from a pending one) leave the
+ * entries blocked, and a failed read is repeated next sync.
  */
 async function readOwnerDecisions(adapter: ForgeAdapter, campaignDir: string, queue: QueueJson | null, issues: ForgeIssue[], readAt: string): Promise<NonNullable<SyncInput['blockedRecheck']> | undefined> {
   if (!adapter.issueComments) return undefined;
   let pendingIds: Set<string>;
+  let pendingBlocks: Set<string>;
   try {
-    pendingIds = new Set(readPendingDecisions(campaignDir).decisions.map((d) => d.id));
+    const pending = readPendingDecisions(campaignDir).decisions;
+    pendingIds = new Set(pending.map((d) => d.id));
+    pendingBlocks = new Set(pending.flatMap((d) => d.blocks.map(String)));
   } catch (error) {
     console.error(`forge-sync: owner-decision recheck skipped: ${error instanceof Error ? error.message : String(error)}`);
     return undefined;
@@ -96,14 +100,14 @@ async function readOwnerDecisions(adapter: ForgeAdapter, campaignDir: string, qu
     try {
       const comments = await adapter.issueComments(n);
       read.add(String(n));
-      const latest = [...comments].reverse().find((c) => OWNER_DECISION_COMMENT.test(c.body));
+      const latest = [...comments].reverse().find((c) => OWNER_DECISION_COMMENT.test(c.body) && OWNER_ASSOCIATIONS.has((c.authorAssociation ?? '').toUpperCase()));
       if (latest) ownerDecisions[String(n)] = { id: (OWNER_DECISION_COMMENT.exec(latest.body) as RegExpExecArray)[1].toUpperCase(), at: latest.createdAt };
     } catch {
       failures += 1;
     }
   }
   if (selected.length > 0 && failures === selected.length) console.error(`forge-sync: owner-decision recheck read no comments (${failures} failed); blocked entries stay blocked`);
-  return { ownerDecisions, pendingIds, readAt, read };
+  return { ownerDecisions, pendingIds, pendingBlocks, readAt, read };
 }
 
 /**

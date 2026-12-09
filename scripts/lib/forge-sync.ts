@@ -47,12 +47,13 @@ export type SyncInput = {
   /** Queue keys the forge read covered with a whole open list (shorter than its limit): such an entry on neither list is closed, not unread. An entry written after the read is never in it. */
   closeIfUnlisted?: ReadonlySet<string>;
   /**
-   * What the owner-decision recheck read (`scripts/forge-sync.ts`): the latest `Owner decision PD-NN`
-   * comment per queue key, the ids still open in `pending-decisions.json`, when it was read, and the
-   * keys whose comments were read at all (an unread entry is left as it is). Absent: no owner-decision
-   * recheck; the blocker-landed recheck needs no read and always runs.
+   * What the owner-decision recheck read (`readOwnerDecisions`, `scripts/forge-sync.ts`): the latest
+   * `Owner decision PD-NN` comment per queue key from a trusted author only, the ids still open in
+   * `pending-decisions.json`, the queue keys those decisions block, when it was read, and the keys whose
+   * comments were read at all. Fail closed: an unread entry, an entry a pending decision blocks, or an
+   * absent `blockedRecheck` leaves the entry as it is; the blocker-landed recheck needs no read and always runs.
    */
-  blockedRecheck?: { ownerDecisions: Record<string, { id: string; at: string | null }>; pendingIds: ReadonlySet<string>; readAt: string; read?: ReadonlySet<string> };
+  blockedRecheck?: { ownerDecisions: Record<string, { id: string; at: string | null }>; pendingIds: ReadonlySet<string>; pendingBlocks: ReadonlySet<string>; readAt: string; read?: ReadonlySet<string> };
 };
 
 export type SyncResult = {
@@ -91,8 +92,10 @@ export const RECHECK_RELEASED = 'recheck-released';
 export const BLOCKED_RECHECK_COMMENT_CAP = 25;
 /** The comment an answered pending decision leaves on its issue (`decision-parking.md`). */
 export const OWNER_DECISION_COMMENT = /\bOwner decision (PD-\d+)\b/i;
-/** Notes the recheck never releases: each one carries its own decision (a close-or-reroute, a conflict, a trunk fix, a drain refusal, a permanent escalation). */
-const NEVER_RELEASE = /^linked-pr-landed\b|merge-conflict-semantic|waiting-on-trunk-fix|\bci-red\b|\brestack\b|\bartifact-unpromoted\b|\blabel-missing\b|^blocked-escalated:Permanent/;
+/** Author associations whose `Owner decision PD-NN` comment counts: a commenter with write access, never an outside account on a public repo. */
+export const OWNER_ASSOCIATIONS: ReadonlySet<string> = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
+/** Notes the recheck never releases: each one carries its own decision (a close-or-reroute, a conflict, a trunk fix, a drain refusal, a permanent escalation) or cites an issue as context rather than as a blocker (a tracker, a sequence, a duplicate). */
+const NEVER_RELEASE = /^linked-pr-landed\b|merge-conflict-semantic|waiting-on-trunk-fix|\bci-red\b|\brestack\b|\bartifact-unpromoted\b|\blabel-missing\b|^blocked-escalated:Permanent|\btracking issue\b|\bin sequence\b|\bduplicate of\b/i;
 
 const isLaneNote = (notes: string | null | undefined): boolean => LANE_NOTE.test(notes ?? '');
 
@@ -388,9 +391,7 @@ export function syncQueue(input: SyncInput): SyncResult {
     issues[key] = next;
   }
 
-  // A blocked entry whose wait is over goes back to `ready`: its owner decision was answered (the
-  // comment is on the issue, the pending decision is resolved) or every blocker landed. Nothing
-  // unread or unreadable releases; in-flight work and the held notes (`rechecks`) are never touched.
+  // A blocked entry whose wait is over goes back to `ready`; the fail-closed rules are on `SyncInput.blockedRecheck`.
   const rc = input.blockedRecheck;
   const landedOnForge = (n: number): boolean => forgeState.get(String(n)) === 'CLOSED' || prRows.get(n)?.state === 'MERGED' || input.landings?.[n]?.state === 'merged';
   for (const [key, entry] of Object.entries(issues)) {
@@ -398,10 +399,11 @@ export function syncQueue(input: SyncInput): SyncResult {
     const n = Number(key);
     if (waitReason(entry, issues).owner) {
       const decision = rc?.ownerDecisions[key];
+      if (rc?.pendingBlocks.has(key)) continue;
       if (decision && !rc.pendingIds.has(decision.id) && decision.id !== entry.recheck_decision) {
         issues[key] = { ...entry, status: 'ready', notes: `${RECHECK_RELEASED} owner-decision ${decision.id}`, recheck_decision: decision.id, recheck_at: rc.readAt };
         rechecked.push({ issue: n, reason: 'owner-decision', ref: decision.id });
-      } else if (rc?.read?.has(key) && !decision) {
+      } else if (rc?.read?.has(key) && (!decision || decision.id === entry.recheck_decision)) {
         issues[key] = { ...entry, recheck_at: rc.readAt };
       }
       continue;
