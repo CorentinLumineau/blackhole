@@ -116,7 +116,8 @@ export const targetHealthBlock = (branch: string, health: CiVerdict | Error): Ta
   if (health instanceof Error) return { state: 'unreadable', reason: `${branch} checks unreadable: ${health.message}` };
   if (health.verdict === 'green') return null;
   const names = health.verdict === 'red' ? health.failing : health.pending;
-  return { state: health.verdict, reason: `${branch} checks ${health.verdict}${names.length ? `: ${names.join(', ')}` : ''}` };
+  const config = health.missing_config ? ` (missing_config ${health.missing_config}: no required check ran on the tip)` : '';
+  return { state: health.verdict, reason: `${branch} checks ${health.verdict}${names.length ? `: ${names.join(', ')}` : ''}${config}` };
 };
 
 export type Classification = { class: TrainClass; reason: string; gate_absent_since: string | null };

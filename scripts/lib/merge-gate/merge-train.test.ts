@@ -180,6 +180,11 @@ describe('targetHealthBlock', () => {
     expect(block?.state).toBe('pending');
     expect(block?.reason).toContain('verify');
   });
+  test('a pending verdict from missing config names the config key', () => {
+    const block = targetHealthBlock('main', { ...verdict('pending', { pending: ['Release Notes Gate'] }), missing_config: 'merge_ready.required_checks' });
+    expect(block?.reason).toContain('Release Notes Gate');
+    expect(block?.reason).toContain('missing_config merge_ready.required_checks');
+  });
   test('a failed read blocks with its message', () => {
     const block = targetHealthBlock('main', new Error('rate limited'));
     expect(block?.state).toBe('unreadable');

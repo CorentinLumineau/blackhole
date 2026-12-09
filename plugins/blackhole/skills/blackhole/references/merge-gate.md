@@ -259,8 +259,9 @@ for the lock, the classification (ready, waiting, stuck, blocked) and the state 
   array with `{pr}` and `{head}`, spawned without a shell), optional `stuck_after_minutes`,
   `drift_exit_code` and `target_branch` (default `main`), and `prs[]`. The caller orders `prs[]`; `mergeNextOrder` can feed it.
 - **Target health**: before the write-ahead `merging` persist, `step` reads the check verdict of
-  `target_branch`'s tip (`merge_ready.required_checks` and `ignored_checks` apply as for PR
-  readiness). Only green lets the merge proceed; red, pending and an unreadable read hold every
+  `target_branch`'s tip (`ignored_checks` applies as for PR readiness; `required_checks` applies only for the
+  names that ran on the tip, since a pull_request-only check such as `pr-lint` never runs there, and
+  a skipped-only tip with none of them present is pending with `missing_config`). Only green lets the merge proceed; red, pending and an unreadable read hold every
   ready PR `queued` and return `action: none` with `target: {branch, state, reason}`, where `state`
   is `red`, `pending` or `unreadable`. A later call merges once the target is green.
 - **Merge command exits**: 0 merged, 124 gate timeout (one rerun), `drift_exit_code` base drift

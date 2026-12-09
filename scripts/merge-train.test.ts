@@ -460,6 +460,40 @@ describe('makeDeps targetHealth', () => {
     }
   });
 
+  test('a PR-only required check absent from the tip does not hold the target (pr-lint never runs on a push)', () => {
+    const spy = mockApi([
+      { name: 'Protocol Conformance', status: 'completed', conclusion: 'success' },
+      { name: 'Claude Plugin Validate', status: 'completed', conclusion: 'success' },
+      { name: 'Release Notes Gate', status: 'completed', conclusion: 'skipped' },
+    ]);
+    try {
+      const required = { merge_ready: { required_checks: ['Protocol Conformance', 'pr-lint'] } };
+      expect(makeDeps(config(required)).targetHealth('o/n', 'main')).toMatchObject({ verdict: 'green', pending: [], failing: [] });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test('a present required check that failed still turns the target red', () => {
+    const spy = mockApi([{ name: 'Protocol Conformance', status: 'completed', conclusion: 'failure' }]);
+    try {
+      const required = { merge_ready: { required_checks: ['Protocol Conformance', 'pr-lint'] } };
+      expect(makeDeps(config(required)).targetHealth('o/n', 'main')).toMatchObject({ verdict: 'red', failing: ['Protocol Conformance'] });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test('when no required check ran on the tip, skipped checks leave it pending with missing_config', () => {
+    const spy = mockApi([{ name: 'Release Notes Gate', status: 'completed', conclusion: 'skipped' }]);
+    try {
+      const required = { merge_ready: { required_checks: ['pr-lint'] } };
+      expect(makeDeps(config(required)).targetHealth('o/n', 'main')).toMatchObject({ verdict: 'pending', missing_config: 'merge_ready.required_checks' });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   test('a green tip is green', () => {
     const spy = mockApi([{ name: 'verify', status: 'completed', conclusion: 'success' }]);
     try {

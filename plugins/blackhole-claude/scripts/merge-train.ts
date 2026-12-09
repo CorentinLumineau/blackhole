@@ -197,8 +197,13 @@ export const makeDeps = (configPath: string): StepDeps => {
   const ignored = ignoredChecksFromConfig(config);
   return {
     now: () => new Date(),
-    targetHealth: (repo, branch) =>
-      ciVerdict(checksFromSnapshot(listCheckRunsSnapshot(repo, viewBranchHeadSha(repo, branch))), { requiredChecks: required, ignoredChecks: ignored }),
+    targetHealth: (repo, branch) => {
+      const checks = checksFromSnapshot(listCheckRunsSnapshot(repo, viewBranchHeadSha(repo, branch)));
+      // A required check that runs only on pull_request (pr-lint) never appears on the tip, so only the
+      // required checks present there are judged; the rest of the tip's gating runs still count.
+      const onTip = required.filter((name) => checks.some((c) => c.name === name));
+      return ciVerdict(checks, { requiredChecks: onTip, ignoredChecks: ignored });
+    },
     readiness: (repo, pr) => prReadiness({ repo, pr, gate }, githubReadinessReader),
     landing: (repo, pr) => readPrLanding('github', repo, pr),
     runMerge: spawnMerge,
