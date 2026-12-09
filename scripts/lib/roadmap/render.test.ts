@@ -68,24 +68,63 @@ describe('buildRoadmap', () => {
   });
 });
 
-describe('security-named issues', () => {
+describe('security-sensitive issues', () => {
   const RA = 'unauthenticated token check bypass';
   const RB = 'path traversal in the staging writer';
-  test('the Why cell omits the rationale of an issue naming a V-SEC code, and keeps an ordinary one', () => {
+  const RC = 'missing CSRF token on admin endpoint';
+  const WAIT_VSEC = 'owner: disable weak cipher suite in TLS config?';
+  const WAIT_ROUTE = 'awaiting-user-clarification: confirm OAuth callback allowlist';
+
+  test('the Why cell omits the rationale of V-SEC and security_review_required issues unless includeSecurityText', () => {
     const q = queue({
       '1': { title: 'Fix X (V-SEC-03)', status: 'ready', pareto: p(8, 3, RA) },
       '2': { title: 'Tighten writer', status: 'ready', labels: ['V-SEC-04'], pareto: p(7, 3, RB) },
-      '3': { title: 'Plain', status: 'ready', pareto: p(6, 3, 'one-line fix') },
+      '3': { title: 'Harden admin', status: 'ready', route: { security_review_required: true }, pareto: p(7, 3, RC) },
+      '4': { title: 'Plain', status: 'ready', pareto: p(6, 3, 'one-line fix') },
     });
     const model = buildRoadmap(q);
     const why = Object.fromEntries(model.rows.map((r) => [r.issue, r.why]));
     expect(why[1]).toBe('');
     expect(why[2]).toBe('');
-    expect(why[3]).toBe('one-line fix');
+    expect(why[3]).toBe('');
+    expect(why[4]).toBe('one-line fix');
     const body = renderRoadmapBody(model);
     expect(body).not.toContain(RA);
     expect(body).not.toContain(RB);
+    expect(body).not.toContain(RC);
     expect(body).toContain('one-line fix');
+
+    const shown = buildRoadmap(q, { includeSecurityText: true });
+    const shownWhy = Object.fromEntries(shown.rows.map((r) => [r.issue, r.why]));
+    expect(shownWhy[1]).toBe(RA);
+    expect(shownWhy[2]).toBe(RB);
+    expect(shownWhy[3]).toBe(RC);
+  });
+
+  test('the Waiting for cell omits security-sensitive owner notes unless includeSecurityText, while keeping non-security owner notes', () => {
+    const q = queue({
+      '1': { title: 'Fix X (V-SEC-03)', status: 'blocked', notes: WAIT_VSEC, pareto: p(8, 3, RA) },
+      '2': { title: 'Harden auth', status: 'blocked', route: { security_review_required: true }, notes: WAIT_ROUTE, pareto: p(7, 3, RC) },
+      '3': { title: 'Pick storage', status: 'blocked', notes: 'owner: pick S3 or GCS' },
+    });
+    const hidden = buildRoadmap(q);
+    const byIssue = Object.fromEntries(hidden.owner.map((r) => [r.issue, r]));
+    expect(byIssue[1]).toMatchObject({ issue: 1, waitingFor: '' });
+    expect(byIssue[2]).toMatchObject({ issue: 2, waitingFor: '' });
+    expect(byIssue[3]).toMatchObject({ issue: 3, waitingFor: 'owner: pick S3 or GCS' });
+
+    const body = renderRoadmapBody(hidden);
+    expect(body).not.toContain(WAIT_VSEC);
+    expect(body).not.toContain(WAIT_ROUTE);
+    expect(body).not.toContain('awaiting-user-clarification');
+    expect(body).toContain('| #1 Fix X (V-SEC-03) | - | - | 8 | 3 | 64 | - |');
+    expect(body).toContain('| #2 Harden auth | - | - | 7 | 3 | 56 | - |');
+    expect(body).toContain('owner: pick S3 or GCS');
+
+    const shown = buildRoadmap(q, { includeSecurityText: true });
+    const shownByIssue = Object.fromEntries(shown.owner.map((r) => [r.issue, r]));
+    expect(shownByIssue[1].waitingFor).toBe(WAIT_VSEC);
+    expect(shownByIssue[2].waitingFor).toBe('awaiting-user-clarification');
   });
 });
 
