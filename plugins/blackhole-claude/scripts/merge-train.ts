@@ -1,11 +1,12 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
+import { checksFromSnapshot, ciVerdict, ignoredChecksFromConfig, requiredChecksFromConfig, type CiVerdict } from './lib/merge-gate/ci-verdict.ts';
 import { ownerGateConfig } from './lib/campaign-status/owner-gate.ts';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { acquireLock, processAlive } from './lib/file-lock.ts';
 import { readJsonFile } from './lib/fs.ts';
-import { updatePrBranch } from './lib/forge-adapter/github-rest.ts';
+import { listCheckRunsSnapshot, updatePrBranch, viewBranchHeadSha } from './lib/forge-adapter/github-rest.ts';
 import { readPrLanding, type PrLanding } from './lib/forge-adapter/pr-landing.ts';
 import type { PrUpdateBranchResult } from './lib/forge-adapter/types.ts';
 import {
@@ -16,6 +17,8 @@ import {
   MERGE_TRAIN_LOCK_LEASE_MS,
   parseQueue,
   substituteMergeArgv,
+  targetHealthBlock,
+  type TargetBlock,
   withClassification,
   type MergeAttempt,
   type StepAction,
@@ -31,13 +34,15 @@ import { installStateFile } from './lib/state-write-guard.ts';
 // state write or an invalid queue file; exit 2 is usage.
 
 const USAGE = 'Usage: bun run scripts/merge-train.ts step --queue <file> [--json] [--config <path>]\n' +
-  '  step: classify every queued PR, merge at most one ready PR, persist the queue file\n' +
+  '  step: classify every queued PR, merge at most one ready PR while the target branch checks are green, persist the queue file\n' +
   '  --queue: queue file (version, repo, merge_command, prs[]), see merge-gate.md "File-backed merge train"\n' +
-  '  --json: print one result object {action, pr, classes[], refreshed_at}\n' +
+  '  --json: print one result object {action, pr, classes[], refreshed_at, target?}\n' +
   '  --config: campaign config (default .blackhole/config.json); decisions.owner_gate must carry gate_workflow';
 
 export type StepDeps = {
   now: () => Date;
+  /** The check verdict of the target branch tip; throws when it cannot be read. */
+  targetHealth: (repo: string, branch: string) => CiVerdict;
   readiness: (repo: string, pr: number) => PrReadiness;
   landing: (repo: string, pr: number) => PrLanding | null;
   runMerge: (argv: string[]) => MergeAttempt;
@@ -51,6 +56,8 @@ export type StepResult = {
   pr: number | null;
   classes: { pr: number; class: string; reason: string }[];
   refreshed_at: string;
+  /** Set when a ready PR was held back because the target branch is not green. */
+  target?: TargetBlock & { branch: string };
 };
 
 export type StepRun = { exitCode: 0; result: StepResult } | { exitCode: 1; error: string };
@@ -117,6 +124,18 @@ const step = (queuePath: string, deps: StepDeps): StepResult => {
     return { action: 'none', pr: null, classes, refreshed_at: queue.refreshed_at };
   }
 
+  let health: CiVerdict | Error;
+  try {
+    health = deps.targetHealth(queue.repo, queue.target_branch);
+  } catch (error) {
+    health = error instanceof Error ? error : new Error(String(error));
+  }
+  const held = targetHealthBlock(queue.target_branch, health);
+  if (held !== null) {
+    persist();
+    return { action: 'none', pr: null, classes, refreshed_at: queue.refreshed_at, target: { branch: queue.target_branch, ...held } };
+  }
+
   const readiness = readyReads.get(first.pr) as PrReadiness;
   const argv = substituteMergeArgv(queue.merge_command, first.pr, readiness.head_sha);
   const current = queue.prs.find((p) => p.pr === first.pr) as TrainPr;
@@ -174,8 +193,12 @@ export const makeDeps = (configPath: string): StepDeps => {
     throw new Error(owner && 'invalid' in owner ? owner.invalid : 'config decisions.owner_gate with gate_workflow is required');
   }
   const gate: ReadinessGate = { ...owner, gate_workflow: owner.gate_workflow };
+  const required = requiredChecksFromConfig(config);
+  const ignored = ignoredChecksFromConfig(config);
   return {
     now: () => new Date(),
+    targetHealth: (repo, branch) =>
+      ciVerdict(checksFromSnapshot(listCheckRunsSnapshot(repo, viewBranchHeadSha(repo, branch))), { requiredChecks: required, ignoredChecks: ignored }),
     readiness: (repo, pr) => prReadiness({ repo, pr, gate }, githubReadinessReader),
     landing: (repo, pr) => readPrLanding('github', repo, pr),
     runMerge: spawnMerge,
@@ -214,7 +237,7 @@ export const main = (argv: string[], io: MainIo = realIo): number => {
     return 1;
   }
   if (flags.json === true) io.write(JSON.stringify(run.result));
-  else io.write([`${run.result.action}${run.result.pr === null ? '' : ` #${run.result.pr}`}`, ...run.result.classes.map((c) => `  #${c.pr} ${c.class}: ${c.reason}`)].join('\n'));
+  else io.write([`${run.result.action}${run.result.pr === null ? '' : ` #${run.result.pr}`}`, ...run.result.classes.map((c) => `  #${c.pr} ${c.class}: ${c.reason}`), ...(run.result.target ? [`  target held: ${run.result.target.reason}`] : [])].join('\n'));
   return 0;
 };
 

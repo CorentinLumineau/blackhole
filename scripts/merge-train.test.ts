@@ -4,6 +4,7 @@ import * as path from 'path';
 import { cleanupDirEntries, makeTempDir } from './lib/fs.ts';
 import { resolveArchiveRetention } from './lib/state-write-guard.ts';
 import { MERGE_COMMAND_TIMEOUT_MS, MERGE_TRAIN_LOCK_LEASE_MS } from './lib/merge-gate/merge-train.ts';
+import type { CiVerdict } from './lib/merge-gate/ci-verdict.ts';
 import type { PrReadiness } from './lib/merge-gate/pr-readiness.ts';
 import type { PrLanding } from './lib/forge-adapter/pr-landing.ts';
 import { main, runStep, spawnMerge, type MainIo, type StepDeps, type StepRun } from './merge-train.ts';
@@ -23,19 +24,27 @@ const readiness = (pr: number, over: Partial<PrReadiness> = {}): PrReadiness => 
 const OPEN: PrLanding = { state: 'open', mergedAt: null, mergeCommitSha: null };
 const MERGED: PrLanding = { state: 'merged', mergedAt: '2026-12-03T12:05:00.000Z', mergeCommitSha: 'f'.repeat(40) };
 
+const GREEN: CiVerdict = { verdict: 'green', failing: [], pending: [], ignored: [] };
+
 type Harness = {
   deps: StepDeps;
   merged: number[];
   mergeArgv: string[][];
   rebased: { pr: number; head: string }[];
-  state: { now: Date; readiness: Record<number, PrReadiness>; landing: Record<number, PrLanding | null>; exit: number; throwOnMerge: boolean; alive: boolean };
+  targetReads: string[];
+  state: { target: CiVerdict | Error; now: Date; readiness: Record<number, PrReadiness>; landing: Record<number, PrLanding | null>; exit: number; throwOnMerge: boolean; alive: boolean };
 };
 
 const harness = (): Harness => {
-  const state: Harness['state'] = { now: T0, readiness: {}, landing: {}, exit: 0, throwOnMerge: false, alive: true };
-  const h: Harness = { merged: [], mergeArgv: [], rebased: [], state, deps: undefined as unknown as StepDeps };
+  const state: Harness['state'] = { target: GREEN, now: T0, readiness: {}, landing: {}, exit: 0, throwOnMerge: false, alive: true };
+  const h: Harness = { targetReads: [], merged: [], mergeArgv: [], rebased: [], state, deps: undefined as unknown as StepDeps };
   h.deps = {
     now: () => state.now,
+    targetHealth: (repo, branch) => {
+      h.targetReads.push(`${repo}@${branch}`);
+      if (state.target instanceof Error) throw state.target;
+      return state.target;
+    },
     readiness: (_repo, pr) => state.readiness[pr] ?? readiness(pr),
     landing: (_repo, pr) => (pr in state.landing ? state.landing[pr] : OPEN),
     runMerge: (argv) => {
@@ -197,6 +206,72 @@ describe('merge-train step', () => {
     const run = runStep(queuePath, h.deps) as Extract<StepRun, { exitCode: 0 }>;
     expect(run.result.action).toBe('none');
     expect(entryOf(1).status).toBe('merging');
+  });
+
+  describe('target branch health', () => {
+    const stepOf = (h: Harness) => (runStep(queuePath, h.deps) as Extract<StepRun, { exitCode: 0 }>).result;
+
+    test('a red target merges nothing, leaves the PR queued and reports the failing checks', () => {
+      writeQueue([{ pr: 1 }, { pr: 2 }]);
+      const h = harness();
+      h.state.target = { verdict: 'red', failing: ['verify'], pending: [], ignored: [] };
+      const result = stepOf(h);
+      expect(result.action).toBe('none');
+      expect(result.pr).toBeNull();
+      expect(h.merged).toEqual([]);
+      expect(result.target).toMatchObject({ branch: 'main', state: 'red' });
+      expect(result.target?.reason).toContain('verify');
+      expect(entryOf(1)).toMatchObject({ status: 'queued', last_class: 'ready' });
+      expect(entryOf(2).status).toBe('queued');
+    });
+
+    test('a pending target blocks the merge', () => {
+      writeQueue([{ pr: 1 }]);
+      const h = harness();
+      h.state.target = { verdict: 'pending', failing: [], pending: ['verify'], ignored: [] };
+      const result = stepOf(h);
+      expect(h.merged).toEqual([]);
+      expect(result.target?.state).toBe('pending');
+    });
+
+    test('an unreadable target fails closed', () => {
+      writeQueue([{ pr: 1 }]);
+      const h = harness();
+      h.state.target = new Error('rate limited');
+      const result = stepOf(h);
+      expect(h.merged).toEqual([]);
+      expect(result.target).toMatchObject({ state: 'unreadable' });
+      expect(result.target?.reason).toContain('rate limited');
+      expect(entryOf(1).status).toBe('queued');
+    });
+
+    test('a green target merges as before and reports no block', () => {
+      writeQueue([{ pr: 1 }]);
+      const h = harness();
+      const result = stepOf(h);
+      expect(h.merged).toEqual([1]);
+      expect(result.target).toBeUndefined();
+      expect(h.targetReads).toEqual(['o/n@main']);
+    });
+
+    test('the queue target_branch is the branch read; the next step merges once the target is green', () => {
+      writeQueue([{ pr: 1 }], { target_branch: 'release' });
+      const h = harness();
+      h.state.target = { verdict: 'red', failing: ['verify'], pending: [], ignored: [] };
+      stepOf(h);
+      expect(h.targetReads).toEqual(['o/n@release']);
+      h.state.target = GREEN;
+      expect(stepOf(h).action).toBe('merged');
+      expect(h.merged).toEqual([1]);
+    });
+
+    test('the target is not read when no PR is ready', () => {
+      writeQueue([{ pr: 1 }]);
+      const h = harness();
+      h.state.readiness[1] = readiness(1, { gate_run: 'absent' });
+      stepOf(h);
+      expect(h.targetReads).toEqual([]);
+    });
   });
 
   describe('lock', () => {
