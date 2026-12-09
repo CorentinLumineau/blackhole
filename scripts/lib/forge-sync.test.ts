@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { ForgeIssue, ForgePr } from './forge-adapter/types.ts';
 import { drainStep, planWave } from './pareto-order.ts';
-import { parseAcCount, prsOutsideWindow, syncQueue } from './forge-sync.ts';
+import { BLOCKED_RECHECK_COMMENT_CAP, blockedEntriesToRead, parseAcCount, prsOutsideWindow, syncQueue } from './forge-sync.ts';
 import type { QueueJson } from './campaign-status/types.ts';
 import { claimsOf, peerClaims } from './peer-campaigns.ts';
 import { readScope } from '../forge-scope.ts';
@@ -1104,5 +1104,147 @@ describe('syncQueue — same-lane peer PR guard', () => {
     expect(r.linked).toEqual([]);
     expect(r.queue.issues['14']).toMatchObject({ status: 'blocked', pr: null, notes: 'another lane: cursor/issue-14' });
     expect(r.queue.issues['15']).toMatchObject({ status: 'blocked', pr: null, notes: `another session: ${PEER}` });
+  });
+});
+
+describe('syncQueue — blocked-entry recheck', () => {
+  const queueOf = (entries: Record<string, Record<string, unknown>>): QueueJson =>
+    ({ issues: Object.fromEntries(Object.entries(entries).map(([n, e]) => [n, { title: `Issue ${n}`, status: 'blocked', phase: 'plan', pr: null, depends_on: [], ...e }])) }) as QueueJson;
+  const recheck = (over: Partial<NonNullable<Parameters<typeof syncQueue>[0]['blockedRecheck']>> = {}) => ({
+    ownerDecisions: { '78': { id: 'PD-5', at: '2026-11-17T11:00:00Z' } },
+    pendingIds: new Set<string>(),
+    readAt: NOW,
+    read: new Set(['78']),
+    ...over,
+  });
+  const parked = () => queueOf({ '78': { notes: 'awaiting-owner-on-return' } });
+
+  test('an owner-gated entry whose Owner decision comment is no longer pending becomes ready', () => {
+    const r = sync({ queue: parked(), issues: [issue(78)], blockedRecheck: recheck() });
+    expect(r.queue.issues['78']).toMatchObject({ status: 'ready', notes: 'recheck-released owner-decision PD-5', recheck_decision: 'PD-5' });
+    expect(r.rechecked).toEqual([{ issue: 78, reason: 'owner-decision', ref: 'PD-5' }]);
+  });
+
+  test('a decision still pending keeps the entry blocked', () => {
+    const r = sync({ queue: parked(), issues: [issue(78)], blockedRecheck: recheck({ pendingIds: new Set(['PD-5']) }) });
+    expect(r.queue.issues['78']).toMatchObject({ status: 'blocked', notes: 'awaiting-owner-on-return' });
+    expect(r.rechecked).toEqual([]);
+  });
+
+  test('a decision already used to release the entry does not release it again', () => {
+    const q = queueOf({ '78': { notes: 'awaiting-owner-on-return', recheck_decision: 'PD-5' } });
+    expect(sync({ queue: q, issues: [issue(78)], blockedRecheck: recheck() }).rechecked).toEqual([]);
+  });
+
+  test('a read entry with no decision comment records recheck_at and stays blocked', () => {
+    const r = sync({ queue: parked(), issues: [issue(78)], blockedRecheck: recheck({ ownerDecisions: {} }) });
+    expect(r.queue.issues['78']).toMatchObject({ status: 'blocked', recheck_at: NOW });
+  });
+
+  test('an entry that was not read keeps its recheck_at and stays blocked', () => {
+    const q = queueOf({ '78': { notes: 'awaiting-owner-on-return', recheck_at: 'old' } });
+    const r = sync({ queue: q, issues: [issue(78)], blockedRecheck: recheck({ ownerDecisions: {}, read: new Set() }) });
+    expect(r.queue.issues['78']).toMatchObject({ status: 'blocked', recheck_at: 'old' });
+  });
+
+  test('a blocked entry whose depends_on blocker closed becomes ready; an open blocker keeps it blocked', () => {
+    const q = queueOf({ '8': { depends_on: [7], notes: 'blocked' } });
+    const done = sync({ queue: q, issues: [issue(8), issue(7, { state: 'CLOSED' })] });
+    expect(done.queue.issues['8']).toMatchObject({ status: 'ready', notes: 'recheck-released blocker-landed #7' });
+    expect(done.rechecked).toEqual([{ issue: 8, reason: 'blocker-landed', ref: '#7' }]);
+    const open = sync({ queue: q, issues: [issue(8), issue(7)] });
+    expect(open.queue.issues['8']).toMatchObject({ status: 'blocked', notes: 'blocked' });
+  });
+
+  test('a blocker named in notes releases once its PR merged, and every blocker must have landed', () => {
+    const q = queueOf({ '8': { notes: 'blocked on #9 and #10' } });
+    const merged = pr(9, { state: 'MERGED', mergedAt: '2026-11-17T10:00:00Z' });
+    expect(sync({ queue: q, issues: [issue(8)], prs: [merged] }).queue.issues['8']).toMatchObject({ status: 'blocked' });
+    const both = sync({ queue: q, issues: [issue(8), issue(10, { state: 'CLOSED' })], prs: [merged] });
+    expect(both.queue.issues['8']).toMatchObject({ status: 'ready', notes: 'recheck-released blocker-landed #9,#10' });
+  });
+
+  test('a PR outside the window counts only through its landing read', () => {
+    const q = queueOf({ '8': { notes: 'blocked on #9' } });
+    const landing = { state: 'merged' as const, mergedAt: '2026-11-17T10:00:00Z', mergeCommitSha: null };
+    expect(sync({ queue: q, issues: [issue(8)], landings: { 9: landing } }).queue.issues['8'].status).toBe('ready');
+    expect(sync({ queue: q, issues: [issue(8)], landings: { 9: null } }).queue.issues['8'].status).toBe('blocked');
+  });
+
+  test('an unreadable blocker stays blocked', () => {
+    const q = queueOf({ '8': { depends_on: [7] } });
+    expect(sync({ queue: q, issues: [issue(8)] }).queue.issues['8'].status).toBe('blocked');
+  });
+
+  test('a blocker closed unmerged on the forge as a PR is not a landing', () => {
+    const q = queueOf({ '8': { notes: 'blocked on #9' } });
+    expect(sync({ queue: q, issues: [issue(8)], prs: [pr(9, { state: 'CLOSED' })] }).queue.issues['8'].status).toBe('blocked');
+  });
+
+  test.each([
+    ['linked-pr-landed #7', { pr: 7 }],
+    ['merge-conflict-semantic:a.ts,b.ts after #7', {}],
+    ['waiting-on-trunk-fix #7', {}],
+    ['ci-red #7', {}],
+    ['restack #7', {}],
+    ['blocked-escalated:Permanent:2 on #7', {}],
+  ])('never releases the note %p', (notes, extra) => {
+    const q = queueOf({ '8': { depends_on: [7], notes, ...extra } });
+    const r = sync({ queue: q, issues: [issue(8), issue(7, { state: 'CLOSED' })], prs: [pr(7, { state: 'MERGED', mergedAt: NOW })] });
+    expect(r.queue.issues['8']).toMatchObject({ status: 'blocked', notes });
+    expect(r.rechecked).toEqual([]);
+  });
+
+  test('a lane hold and a peer hold are never released by a landed blocker', () => {
+    const q = queueOf({ '8': { depends_on: [7], notes: 'another lane: in-progress:codex' }, '9': { depends_on: [7], notes: 'another session: s-1' } });
+    const r = sync({
+      queue: q,
+      issues: [issue(8, { labels: [{ name: 'in-progress:codex' }] }), issue(9), issue(7, { state: 'CLOSED' })],
+      peerClaims: { '9': 's-1' },
+    });
+    expect(r.queue.issues['8']).toMatchObject({ status: 'blocked', notes: 'another lane: in-progress:codex' });
+    expect(r.queue.issues['9']).toMatchObject({ status: 'blocked', notes: 'another session: s-1' });
+    expect(r.rechecked).toEqual([]);
+  });
+
+  test('an in-flight entry is never touched', () => {
+    const q = queueOf({ '8': { status: 'in-flight', depends_on: [7], notes: 'blocked' } });
+    const r = sync({ queue: q, issues: [issue(8), issue(7, { state: 'CLOSED' })] });
+    expect(r.queue.issues['8']).toMatchObject({ status: 'in-flight', notes: 'blocked' });
+    expect(r.rechecked).toEqual([]);
+  });
+
+  test('an owner-gated entry is released by a decision only, never by its dependencies', () => {
+    const q = queueOf({ '8': { depends_on: [7], notes: 'awaiting-plan-approval' } });
+    expect(sync({ queue: q, issues: [issue(8), issue(7, { state: 'CLOSED' })] }).queue.issues['8'].status).toBe('blocked');
+  });
+
+  test('applying the sync again to the released result changes nothing', () => {
+    const first = sync({ queue: queueOf({ '8': { depends_on: [7] } }), issues: [issue(8), issue(7, { state: 'CLOSED' })] });
+    const again = sync({ queue: first.queue, issues: [issue(8), issue(7, { state: 'CLOSED' })] });
+    expect(again.rechecked).toEqual([]);
+    expect(again.queue.issues['8']).toEqual(first.queue.issues['8']);
+  });
+});
+
+describe('blockedEntriesToRead', () => {
+  const entry = (extra: Record<string, unknown> = {}) => ({ title: 't', status: 'blocked', phase: 'plan', notes: 'awaiting-owner-on-return', ...extra });
+  const q = (entries: Record<string, Record<string, unknown>>) => ({ issues: entries }) as QueueJson;
+
+  test('picks owner-gated blocked entries on open issues, newest update first, capped', () => {
+    const queue = q({ '1': entry(), '2': entry(), '3': entry(), '4': entry({ notes: 'blocked on #1' }), '5': entry({ status: 'ready' }), '6': entry({ notes: 'blocked-escalated:Permanent:3' }) });
+    const issues = [1, 2, 3, 4, 5, 6].map((n) => issue(n, { updatedAt: `2026-11-1${n}T00:00:00Z` }));
+    expect(blockedEntriesToRead(queue, issues, 2)).toEqual([3, 2]);
+    expect(blockedEntriesToRead(queue, issues, BLOCKED_RECHECK_COMMENT_CAP)).toEqual([3, 2, 1]);
+  });
+
+  test('skips an issue not updated since the entry last read it, and one that is not open', () => {
+    const queue = q({ '1': entry({ recheck_at: '2026-11-15T00:00:00Z' }), '2': entry({ recheck_at: '2026-11-10T00:00:00Z' }), '3': entry() });
+    const issues = [issue(1, { updatedAt: '2026-11-14T00:00:00Z' }), issue(2, { updatedAt: '2026-11-14T00:00:00Z' }), issue(3, { state: 'CLOSED' })];
+    expect(blockedEntriesToRead(queue, issues, 25)).toEqual([2]);
+  });
+
+  test('a null queue reads nothing', () => {
+    expect(blockedEntriesToRead(null, [], 25)).toEqual([]);
   });
 });

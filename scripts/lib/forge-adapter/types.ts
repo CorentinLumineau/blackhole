@@ -16,6 +16,12 @@ export interface ForgeIssue {
   updatedAt?: string | null;
 }
 
+export interface IssueComment {
+  id: number;
+  body: string;
+  createdAt: string | null;
+}
+
 export interface ForgePr {
   number: number;
   title: string;
@@ -267,6 +273,12 @@ export interface ForgeAdapter {
   clearPhase(target: PhaseTarget): Promise<ClearPhaseResult>;
   /** Edits an existing issue comment containing `markerPrefix` in place, or creates one if absent. */
   upsertStateComment(issue: number, markerPrefix: string, body: string): Promise<'created' | 'updated'>;
+  /**
+   * The comments of an issue, oldest first, one page of up to 100. A failed read throws, never `[]`.
+   * Optional: an adapter without it is an unreadable comment source (the owner-decision recheck of
+   * `forge-sync.ts` leaves its entries blocked).
+   */
+  issueComments?(issue: number): Promise<IssueComment[]>;
   /** The login the forge CLI is authenticated as. */
   viewerLogin(): Promise<string>;
 }
