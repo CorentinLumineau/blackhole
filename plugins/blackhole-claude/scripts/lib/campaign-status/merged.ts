@@ -9,9 +9,11 @@ export type Reconciled = {
   mergedOnly: MergedPr[];
 };
 
-// A closing keyword followed directly by `#N` names an issue of this repository; `owner/repo#N`
-// names another one and does not match. GitHub, Gitea and GitLab share these keywords.
-const CLOSING = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+#(\d+)/gi;
+// A standalone closing keyword (not preceded by a word character or hyphen, so hyphenated prose
+// like `issue-close #N` or `pre-closes #N` does not match) followed directly by `#N` names an issue
+// of this repository; `owner/repo#N` names another one and does not match. GitHub, Gitea and
+// GitLab share these keywords.
+const CLOSING = /(?:^|[^A-Za-z0-9_-])(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+#(\d+)/gi;
 
 /** The issues of this repository a PR body closes, in order of appearance. */
 export function closedIssues(body: string): number[] {
