@@ -1007,13 +1007,15 @@ describe('status --summary (the launch summary)', () => {
   });
 
   test('--mode catchup parses the catchup flags; inline --usage and stray catchup flags are rejected', () => {
-    const parsed = parseStatusArgs(['--summary', '--mode', 'catchup', '--floor', '80', '--lane', 'b', '--no-spawn-at', '70']);
-    expect(parsed.catchup).toMatchObject({ floorPct: 80, lane: 'b', noSpawnAt: 70, stopWorkersAt: null, usageFile: null });
-    expect(parseStatusArgs(['--summary', '--mode', 'catchup', '--weekly-target', '100', '--five-hour-target', '95']).catchup).toMatchObject({ weeklyTarget: 100, fiveHourTarget: 95, floorPct: null });
-    expect(parseStatusArgs(['--summary', '--mode', 'catchup']).catchup).toMatchObject({ weeklyTarget: null, fiveHourTarget: null });
+    const parsed = parseStatusArgs(['--summary', '--mode', 'catchup', '--floor', '80', '--lane', 'b', '--no-spawn-at', '70', '--parallel-max', '3']);
+    expect(parsed.catchup).toMatchObject({ floorPct: 80, lane: 'b', noSpawnAt: 70, stopWorkersAt: null, usageFile: null, parallelMax: 3 });
+    expect(parseStatusArgs(['--summary', '--mode', 'catchup', '--weekly-target', '100', '--five-hour-target', '95']).catchup).toMatchObject({ weeklyTarget: 100, fiveHourTarget: 95, floorPct: null, parallelMax: null });
+    expect(parseStatusArgs(['--summary', '--mode', 'catchup']).catchup).toMatchObject({ weeklyTarget: null, fiveHourTarget: null, parallelMax: null });
     expect(parseStatusArgs(['--summary']).catchup).toBeNull();
     expect(() => parseStatusArgs(['--summary', '--mode', 'catchup', '--usage', '{}'])).toThrow(/--usage-file/);
     expect(() => parseStatusArgs(['--summary', '--floor', '80'])).toThrow(/--mode catchup/);
+    expect(() => parseStatusArgs(['--summary', '--parallel-max', '3'])).toThrow(/--mode catchup/);
+    expect(() => parseStatusArgs(['--summary', '--mode', 'catchup', '--parallel-max', '0'])).toThrow(/--parallel-max/);
     expect(() => parseStatusArgs(['--summary', '--mode', 'catchup', '--floor', '101'])).toThrow(/--floor/);
     expect(() => parseStatusArgs(['--summary', '--mode', 'other'])).toThrow(/--mode/);
   });
@@ -1073,6 +1075,30 @@ describe('status --summary (the launch summary)', () => {
     return JSON.parse(proc.stdout.toString()) as { rows: Array<{ key: string; value: string; consequence: string }>; cards: unknown[] };
   };
   const row = (out: ReturnType<typeof summaryJson>, key: string) => out.rows.find((r) => r.key === key) as { value: string; consequence: string };
+
+  test('--mode catchup autoscales Budget past config.parallel_max and supports per-invocation --parallel-max cap without touching config.json', () => {
+    const dir = tempCampaign({ parallel_max: 2 });
+    const nowS = 1794562200; // Fri 13 Nov 2026 09:30 UTC (96h elapsed of 168h -> weekly line 51.43%)
+    const usageFile = path.join(dir, 'usage-autoscale.json');
+    fs.writeFileSync(usageFile, JSON.stringify({
+      plan: 'max',
+      windows: [
+        { name: 'five_hour', used_pct: 10, resets_at: nowS + 3600 }, // 240/300 min -> line 64%, gap 54 -> 7 workers
+        { name: 'seven_day', used_pct: 30, resets_at: nowS + 72 * 3600 }, // gap 21.43 -> 142 workers
+      ],
+    }));
+    const configBefore = fs.readFileSync(path.join(dir, 'config.json'));
+    const auto = summaryJson(dir, '--mode', 'catchup', '--usage-file', usageFile, '--now', String(nowS));
+    expect(row(auto, 'budget').value).toContain('autoscaled: 7 workers now (smaller gap under lines; resource & gh gates cap)');
+    expect(row(auto, 'budget').consequence).toContain('7 workers start now (autoscaled from pace lines');
+    expect(row(auto, 'pacing').value).toContain('override: none');
+
+    const capped = summaryJson(dir, '--mode', 'catchup', '--usage-file', usageFile, '--now', String(nowS), '--parallel-max', '3');
+    expect(row(capped, 'budget').value).toContain('autoscaled: 3 workers now (capped at 3 by --parallel-max)');
+    expect(row(capped, 'budget').consequence).toContain('3 workers start now (autoscaled, capped at 3');
+    expect(row(capped, 'pacing').value).toContain('override: --parallel-max');
+    expect(fs.readFileSync(path.join(dir, 'config.json')).equals(configBefore)).toBe(true);
+  });
   const NOW_S = '1763026200';
   const runContext = (host: string, questions: string) => ({ context: { host: { value: host } }, route: { question_channel: questions } });
 

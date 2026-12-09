@@ -116,7 +116,7 @@ const HOUR_S = 3600;
  * weekly line now; the five-hour line is derived here from the window's own reset, and only when the
  * reading has that window. A chain starts only when both gaps leave room (`MIN_FIT_GAP_PCT`), and the
  * worker count is the smaller gap's worth of worker-hours (`budget.rates`), at least 1, capped at
- * `parallelMax`. With no room the verdict is `PACE-WAIT` with the earliest `wake_at` at which every
+ * `parallelMax` when non-null (or autoscaled uncapped when `parallelMax` is null). With no room the verdict is `PACE-WAIT` with the earliest `wake_at` at which every
  * blocking line has risen enough (a five-hour window never waits past its own reset), or
  * `STOP-CAMPAIGN` when the weekly line cannot get there before the weekly reset. `pinned` marks a
  * `floor` the owner set: it never rises, so reaching it is `STOP-CAMPAIGN`; an unmarked floor is the
@@ -125,7 +125,7 @@ export const workersAtFloor = (
   limits: RateLimits | null,
   now: number,
   budget: UsageBudgetConfig,
-  parallelMax: number,
+  parallelMax: number | null,
   floor: number,
   preset: CatchupConfig,
   measured: MeasuredWeeklyRates = {},
@@ -166,7 +166,7 @@ export const workersAtFloor = (
     return { ...skip(''), verdict: 'PACE-WAIT', reasons, wake_at: wake };
   }
 
-  const verdict = workersAllowed(limits, now, floorBudget(budget, preset, floor), parallelMax, measured);
+  const verdict = workersAllowed(limits, now, floorBudget(budget, preset, floor), parallelMax ?? Number.POSITIVE_INFINITY, measured);
   // A 5h NO-SPAWN is a percentage cap that only falls when the window rolls: wait for that reset, as STOP-WORKERS does.
   if (verdict.verdict === 'NO-SPAWN' && five) {
     const [cap = '', ...rest] = verdict.reasons;
@@ -175,8 +175,10 @@ export const workersAtFloor = (
   if (verdict.verdict !== 'GO') return verdict;
   const weekWorkers = Math.floor(weekGap / budget.rates.worker_weekly_pct_per_hour);
   const fiveWorkers = fiveGap === null ? Infinity : Math.floor(fiveGap / budget.rates.worker_pct_per_hour);
-  const fit = Math.min(parallelMax, Math.max(1, Math.min(weekWorkers, fiveWorkers)), verdict.workers);
-  verdict.reasons.unshift(`${fit} worker(s) fit the gap under the lines (weekly ${weekGap.toFixed(1)} pts${fiveGap === null ? ', no five_hour window' : `, 5h ${fiveGap.toFixed(1)} pts`})`);
+  const uncapped = Math.max(1, Math.min(weekWorkers, fiveWorkers, verdict.workers));
+  const fit = parallelMax === null ? uncapped : Math.min(parallelMax, uncapped);
+  const capNote = parallelMax === null ? '; autoscaled' : `, capped at ${parallelMax}`;
+  verdict.reasons.unshift(`${fit} worker(s) fit the gap under the lines (weekly ${weekGap.toFixed(1)} pts${fiveGap === null ? ', no five_hour window' : `, 5h ${fiveGap.toFixed(1)} pts`}${capNote})`);
   return { ...verdict, workers: fit };
 };
 

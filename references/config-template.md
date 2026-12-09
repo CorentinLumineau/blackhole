@@ -34,7 +34,7 @@ Committed template: `.blackhole/config.json`
 | `repo` | yes | `owner/name` for the configured forge backend |
 | `target_branch` | yes | Merge target (usually `main`) |
 | `forge` | yes | `github` \| `gitea` \| `gitlab` (v2 — see ADR-027). Default `github`. When unset at bootstrap, infer from `git remote get-url origin`; explicit value always wins. Mismatch between configured `forge` and detected origin host **must** fail bootstrap loudly (never silently fall back to `github` on a non-GitHub origin). Backend CLIs: `gh` (GitHub), `gt` (Gitea's CLI, used as a REST transport; ADR-066), `glab` (GitLab). The CLI follows from `forge`: there is no `forge_cli` key, and an unknown key such as `forge_cli` is ignored. Detection/validation implementation: #682 |
-| `parallel_max` | no | The single worker cap (default 4). `usage_budget` uses this as its ceiling. While `incident_mode.enabled` is true, `incident_mode.parallel_max_override` (default 1) replaces it. There is no `usage_budget.max_workers`. |
+| `parallel_max` | no | The single worker cap (default 4). `run` mode (`usage_budget`) uses this as its ceiling; `catchup` mode autoscales from the pace lines by default (pass `--parallel-max <n>` for a per-invocation cap). While `incident_mode.enabled` is true, `incident_mode.parallel_max_override` (default 1) replaces it. There is no `usage_budget.max_workers`. |
 | `scratchpad_dir` | no | Parent dir for git worktrees (`<scratchpad_dir>/wt-<issue>`). Default when unset: `<os tmpdir>/blackhole/<owner>-<name>` from `repo`, one root per repository. Give each repo its own value: `scripts/worktree-path.ts` resolves the path and refuses a `wt-<issue>` another clone owns |
 | `size_label_prefix` | no | Label prefix for size tags (default `size:`) |
 | `default_touch_paths` | no | Glob patterns for default scope boundary |
@@ -260,7 +260,7 @@ GNU `timeout` needed); a timeout is a warning and no reading, the worker count u
 
 The `catchup` block is read only by `catchup` mode, `scripts/usage-budget.ts --floor`,
 `scripts/pace-floor.ts` and the catchup form's Pacing row; it never changes `run`. The invocation
-overrides (`--weekly-target`, `--five-hour-target`, `--floor`, `--no-spawn-at`, `--stop-workers-at`, `--lane`) never write it and are gone at the next invocation: the default is always the configured `weekly_target_pct` and `five_hour_target_pct` lines, recomputed fresh. `lane` is also read by
+overrides (`--weekly-target`, `--five-hour-target`, `--floor`, `--no-spawn-at`, `--stop-workers-at`, `--lane`, `--parallel-max`) never write it and are gone at the next invocation: by default workers autoscale from the smaller gap under the configured `weekly_target_pct` and `five_hour_target_pct` lines (the resource, gh-budget, CI-capacity, and cross-session slot gates remain the cuts; pass `--parallel-max <n>` for a per-invocation cap), recomputed fresh. `lane` is also read by
 `scripts/claim.ts`, `forge-sync` and the status surfaces. `catchup.pct_per_weekday` and
 `catchup.day_end_hour` were removed; a block that still carries either is rejected with an error naming the
 replacement.

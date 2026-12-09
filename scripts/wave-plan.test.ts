@@ -336,3 +336,52 @@ describe('wave-plan check groups (R6)', () => {
     expect(fs.existsSync(path.join(dir, 'wave-receipt.json'))).toBe(false);
   });
 });
+
+describe('wave-plan catchup autoscaling', () => {
+  const sixReady = {
+    issues: Object.fromEntries(Array.from({ length: 6 }, (_, i) => [String(i + 1), { status: 'ready', pareto: p(9 - i, 1) }])),
+  };
+  const catchupUsage = (workers: number, withFloor = true) =>
+    JSON.stringify({ verdict: 'GO', workers, reasons: [], wake_at: null, hours_to_reset: null, weekly_fit: null, ...(withFloor ? { floor_pct: 51.43 } : {}) });
+
+  test('plan and check size slots from usage.workers when floor_pct is present without --parallel-max, while run mode clamps to config.parallel_max', () => {
+    const dir = campaign(sixReady, { repo: 'o/a', parallel_max: 2 });
+    const pace = ['--pace', JSON.stringify({ verdict: 'HOLD', concurrency: 10, reasons: [], wake_at: null })];
+    const resource = ['--resource', JSON.stringify({ verdict: 'go', batch_size: 10, reasons: [] })];
+
+    // Run mode (no floor_pct, no --catchup): clamped to config.parallel_max (2)
+    const runPlan = JSON.parse(run('plan', '--campaign-dir', dir, ...pace, '--usage', catchupUsage(6, false), ...resource).out);
+    expect(runPlan.slots).toBe(2);
+    expect(runPlan.units).toHaveLength(2);
+
+    // Catchup via floor_pct in usage: slots = 6 without --parallel-max
+    const plan = JSON.parse(run('plan', '--campaign-dir', dir, ...pace, '--usage', catchupUsage(6, true), ...resource).out);
+    expect(plan.slots).toBe(6);
+    expect(plan.units).toHaveLength(6);
+
+    // check agrees with plan and writes matching slots into wave-receipt.json
+    const proposal = plan.units.map((u: { id: string; step: string; chain: string[] }) => ({ id: u.id, step: u.step, chain: u.chain }));
+    const checked = run('check', '--campaign-dir', dir, ...pace, '--usage', catchupUsage(6, true), ...resource, '--proposal', JSON.stringify({ units: proposal }));
+    expect(checked.code).toBe(0);
+    expect(JSON.parse(checked.out).slots.slots).toBe(6);
+
+    // Explicit --parallel-max overrides autoscaled slots as a per-invocation cap
+    const capped = JSON.parse(run('plan', '--campaign-dir', dir, '--parallel-max', '3', ...pace, '--usage', catchupUsage(6, true), ...resource).out);
+    expect(capped.slots).toBe(3);
+    expect(capped.units).toHaveLength(3);
+  });
+
+  test('--catchup flag enables usage.workers sizing even without floor_pct, and resource gate still cuts testSlots', () => {
+    const dir = campaign(sixReady, { repo: 'o/a', parallel_max: 2 });
+    const pace = ['--pace', JSON.stringify({ verdict: 'HOLD', concurrency: 10, reasons: [], wake_at: null })];
+    const resource = ['--resource', JSON.stringify({ verdict: 'go', batch_size: 3, reasons: [] })];
+    const plan = JSON.parse(run('plan', '--catchup', '--campaign-dir', dir, ...pace, '--usage', catchupUsage(6, false), ...resource).out);
+    expect(plan.slots).toBe(6);
+    expect(plan.testSlots).toBe(3);
+
+    const proposal = plan.units.map((u: { id: string; step: string; chain: string[] }) => ({ id: u.id, step: u.step, chain: u.chain }));
+    const checked = run('check', '--catchup', '--campaign-dir', dir, ...pace, '--usage', catchupUsage(6, false), ...resource, '--proposal', JSON.stringify({ units: proposal }));
+    expect(checked.code).toBe(0);
+    expect(JSON.parse(checked.out).slots).toMatchObject({ slots: 6, test_slots: 3 });
+  });
+});
