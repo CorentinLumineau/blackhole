@@ -24,6 +24,12 @@ import {
 } from './campaign-status';
 import { DOC_HEALTH_THRESHOLDS } from './lib/build/facts.ts';
 import { fakeForge } from './lib/campaign-status/forge-fake.ts';
+import {
+  hermeticEnv as buildHermeticEnv,
+  restoreHostEnv,
+  type SavedHostEnv,
+  stripHostEnv,
+} from './lib/campaign-status/test-host-env.ts';
 import { runRows } from './lib/campaign-status/run-state.ts';
 import { doneIssues } from './lib/campaign-status/decide-round.ts';
 import { computeStatusCounts } from './lib/campaign-status/queue.ts';
@@ -41,56 +47,9 @@ const fullRoute: Route = {
   revision: 1,
 };
 
-const HOST_ENV_KEYS = [
-  'ANTIGRAVITY',
-  'ANTIGRAVITY_CLI',
-  'ANTIGRAVITY_AGENT',
-  'ANTIGRAVITY_CONVERSATION_ID',
-  'ANTIGRAVITY_LS_VERSION',
-  'AGY_BIN',
-  'CLAUDECODE',
-  'CLAUDE_CODE_ENTRYPOINT',
-  'CLAUDE_CODE_PROJECTS_SESSION',
-  'CLAUDE_CODE_REMOTE',
-  'CLAUDE_CONFIG_DIR',
-  'CLAUDE_CODE_SESSION_ID',
-  'CLAUDE_PID',
-  'CURSOR_AGENT',
-  'CURSOR_TRACE_ID',
-  'GROKBOT',
-  'GROKBOT_AGENT',
-  'UNHARNESSED_KERNEL_OWNER_PID',
-  'UNHARNESSED_CODING_AGENT_DIR',
-  'UNHARNESSED_BIN',
-] as const;
-
-const HOST_ENV_PREFIX = /^(?:ANTIGRAVITY|AGY|CLAUDE|CURSOR|GROKBOT|UNHARNESSED)(?:_|$)/;
-
-function stripHostEnv(target: Record<string, string | undefined>): Array<[string, string | undefined]> {
-  const saved: Array<[string, string | undefined]> = [];
-  const toDelete = new Set<string>(HOST_ENV_KEYS);
-  for (const key of Object.keys(target)) {
-    if (HOST_ENV_PREFIX.test(key)) toDelete.add(key);
-  }
-  for (const key of toDelete) {
-    if (key in target) {
-      saved.push([key, target[key]]);
-      delete target[key];
-    }
-  }
-  return saved;
-}
-
 // The fixtures sit inside this checkout. A git ceiling at the checkout root stops peer detection
 // from resolving the checkout's own git common dir, where a live campaign's registry may be.
-function hermeticEnv(overrides: Record<string, string> = {}): Record<string, string> {
-  const env: Record<string, string> = {};
-  for (const [k, v] of Object.entries(process.env)) {
-    if (v !== undefined) env[k] = v;
-  }
-  stripHostEnv(env);
-  return { ...env, GIT_CEILING_DIRECTORIES: root, ...overrides };
-}
+const hermeticEnv = (overrides?: Record<string, string>) => buildHermeticEnv({ ceilingDir: root, overrides });
 
 describe('renderRouteChain', () => {
   test('absent route renders a not-yet-routed placeholder, no crash', () => {
@@ -943,10 +902,7 @@ describe('status --summary (the launch summary)', () => {
       UNHARNESSED_CODING_AGENT_DIR: '/nonexistent/unharnessed',
       UNHARNESSED_BIN: '/nonexistent/unharnessed',
     };
-    const prev = stripHostEnv(process.env as Record<string, string | undefined>);
-    for (const key of Object.keys(ambient)) {
-      if (!prev.some(([k]) => k === key)) prev.push([key, process.env[key]]);
-    }
+    const prev = stripHostEnv(process.env);
     const checkIsolated = (proc: ReturnType<typeof summary>) => {
       expect(proc.exitCode).toBe(0);
       const parsed = JSON.parse(proc.stdout.toString()) as { rows: Array<{ key: string; value: string }> };
@@ -964,10 +920,7 @@ describe('status --summary (the launch summary)', () => {
       checkIsolated(summaryWithEnv(homeWithRow('999.0.0'), '--campaign-dir', FULL, '--json'));
       checkIsolated(status('--summary', '--no-gh', '--campaign-dir', FULL, '--json'));
     } finally {
-      for (const [key, value] of prev) {
-        if (value === undefined) delete process.env[key];
-        else process.env[key] = value;
-      }
+      restoreHostEnv(process.env, prev);
     }
   });
 
@@ -1385,16 +1338,15 @@ describe('cross-repo queue keys (#1499)', () => {
 });
 
 describe('doc_lifecycle in campaign-status', () => {
-  let savedHostEnv: Array<[string, string | undefined]> = [];
+  let savedHostEnv: SavedHostEnv | undefined;
   beforeEach(() => {
-    savedHostEnv = stripHostEnv(process.env as Record<string, string | undefined>);
+    savedHostEnv = stripHostEnv(process.env);
   });
   afterEach(() => {
-    for (const [key, value] of savedHostEnv) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
+    if (savedHostEnv) {
+      restoreHostEnv(process.env, savedHostEnv);
+      savedHostEnv = undefined;
     }
-    savedHostEnv = [];
   });
   const staleDate = new Date(Date.now() - (DOC_HEALTH_THRESHOLDS.deprecationWindowDays + 5) * 86_400_000)
     .toISOString()
