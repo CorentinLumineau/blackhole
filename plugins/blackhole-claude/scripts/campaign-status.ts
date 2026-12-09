@@ -5,6 +5,7 @@ import { readScope } from './forge-scope.ts';
 import { defaultCampaignDir, parseStatusArgs } from './lib/campaign-status/cli.ts';
 import { checkStale, recordRefresh, REFRESH_COMMAND } from './lib/campaign-status/stale-check.ts';
 import { readLaneConfig } from './lib/lane.ts';
+import { ownerGateLabelOf } from './lib/campaign-status/blocked-classes.ts';
 import { formatDashboard, renderConfigSummary } from './lib/campaign-status/dashboard.ts';
 import { buildBudgetPanel, givenBudgetPanel, readBudgetPanel, resolveBudgetSettings } from './lib/campaign-status/budget.ts';
 import { adjustPacing, applyOverrides, floorBudget, readPacing, resolveCatchup } from './lib/catchup.ts';
@@ -612,6 +613,7 @@ async function main() {
     view: report,
     crossRepoBlockers,
     lane: readLaneConfig(state.config as { catchup?: unknown }).lane,
+    ownerGateLabel: ownerGateLabelOf(state.config),
   });
 
   for (const alert of readStatusAlerts(campaignDir, state, report.generated_at)) console.log(alert.message);
