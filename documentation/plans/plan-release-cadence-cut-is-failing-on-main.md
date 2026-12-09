@@ -1,58 +1,38 @@
 ---
 type: plan
-summary: "Atomic main+tag push with bounded retry and orphan-release resume for the release-cadence cut (issue 1776)"
+summary: "Replace the always-false defaultReleaseExists stub so the release-cadence cut no-ops on an already-released prepare commit (issue #2102)"
 status: archived
 outcome: implemented
-review_trigger: "on issue-close #1776"
-created: 2026-12-02
-last_updated: 2026-12-02
-related: [documentation/runbooks/release-cadence.md]
+review_trigger: "on issue-close #2102"
+created: 2026-12-09
+last_updated: 2026-12-09
 ---
-# Plan - Issue #1776
+
+# Plan - Issue #2102
 
 ## Objective
-Make the release-cadence cut self-healing after a tag push failure (run 46688738994: `main` was pushed with `chore(release): prepare v1.2.0 [skip release]`, then the `v1.2.0` tag push was remote-rejected, leaving an orphan release commit that the `[skip release]` HEAD guard then keeps skipping).
-1. `pushRelease` pushes `main` and the tag in ONE `git push --atomic`, with a bounded retry (2 retries) on rejection.
-2. `cutRelease` detects the orphan state (HEAD is a `chore(release): prepare vX.Y.Z [skip release]` commit whose tag exists neither locally nor on origin) and resumes tagging instead of skipping.
+Stop the 2-hourly `release-cadence` cut from exiting 1 on a prepare-commit HEAD whose tag and GitHub Release both exist. Root cause (investigation `.blackhole/plans/issue-2102-investigation.md`, confidence 85): `defaultReleaseExists` (`scripts/release-cadence.ts:235`) is a stub returning `false`, so the `done` branch (`scripts/release-cadence.ts:561-584`) never reaches its `#1996` no-op and falls through to `Tag already exists. Refusing to retag.`. Replace the stub with a real `gh release view` check and cover the default wiring with a test. Pareto: Gain 8, Effort 3, Priority 64.
 
-Root cause evidence: `.blackhole/staged/1776/investigate-release-cadence-tag-push.md` (`scripts/release.ts:210-211` two separate pushes; `scripts/release-cadence.ts:564` skip guard). Proximate rejection is likely transient and is not reproducible; this plan fixes the structural gap. The already-stranded `v1.2.0` is recovered by the first cadence run on the fixed code, or by an owner dispatch after merge (no owner-only step blocks the code work).
+Decision on the open design question (tag exists, release not yet published, i.e. release.yml mid-publish): keep refusing (exit 1). Rationale: the refusal is the existing, tested fail-closed behavior (`scripts/release-cadence-recovery.test.ts:259`); the publish window is minutes against a 2-hour cron, and a release.yml that never publishes should stay loud. The `tag-without-release` branch (`release-cadence.ts:552`) is a separate, out-of-scope slice. The strongest alternative (no-op with a log line) is rejected because it would silently mask a failed publish indefinitely.
 
 ## Touch-Paths
-- `scripts/release.ts`
-- `scripts/release.test.ts`
-- `scripts/lib/release-cadence.ts`
-- `scripts/lib/release-cadence.test.ts`
 - `scripts/release-cadence.ts`
-- `scripts/release-cadence.test.ts`
-- `documentation/runbooks/release-cadence.md`
-
-No `src/**` path is touched, so no dist tree regenerates. No owner-gated path: `contributor-contract.json` does not exist in this checkout, and none of these paths is a workflow, ADR, or config file (`.github/workflows/release-cadence.yml` stays untouched; the fix lives in the script it runs).
+- `scripts/release-cadence-recovery.test.ts`
 
 ## Documentation Impact
-`documentation/runbooks/release-cadence.md` § Failures: replace "Push failure after a local tag deletes that local tag before exiting 1" with the atomic push, the bounded retry, and the orphan-resume behavior.
+None — `documentation/runbooks/release-cadence.md` already documents `gh release view` as the check; no behavior it describes changes.
+
+## Threat Screen
+STRIDE-lite screen (router raised `security_review_required`): (1) auth/authz touched? No: the cut reuses the existing `GH_TOKEN` and `contents: write` of the cut job, adding only a read-only `gh release view`. (2) user data read or written? No. (3) endpoint added or modified? No. All three no, Quick Track stands, `threat_screen_passed: true`. Residual: a `gh` failure other than not-found rethrows (fail closed) rather than being read as "release missing" or "release exists".
 
 ## Task Steps
-1. **Atomic push with bounded retry** (`scripts/release.ts` `pushRelease`). Replace the two `git push` calls with `git push --atomic origin main ${tag}`. On a thrown push error retry up to `RELEASE_PUSH_RETRIES = 2` more times with a short pause (injectable `ReleaseDeps.sleep`, default a blocking 2 s wait; tests inject a no-op), then rethrow the last error. The "tag missing locally" refusal stays first. Success log line unchanged.
-   - **AC**: `scripts/release.test.ts` asserts the happy path issues exactly one push, `git push --atomic origin main v<TAG>`, and never a bare `git push origin main`; a failing-then-succeeding `execGit` (fail once) results in 2 push calls and no throw; a push failing 3 times throws after exactly 3 push calls; the existing "does not exist locally" test still passes.
-2. **Orphan detector** (`scripts/lib/release-cadence.ts`). Add pure `orphanReleaseTag(subject: string): string | null` returning `vX.Y.Z` when the subject matches `^chore\(release\): prepare (v\d+\.\d+\.\d+) \[skip release\]$`, else `null`. Reuse `headHasSkipRelease`'s subject convention; the commit-message literal is already produced at `scripts/release-cadence.ts:612`, so build both from one exported helper/constant rather than two copies of the string (V-DRY-01).
-   - **AC**: `scripts/lib/release-cadence.test.ts` asserts `orphanReleaseTag('chore(release): prepare v1.2.0 [skip release]') === 'v1.2.0'`, `null` for `'fix(x): y (#1)'`, `null` for `'chore(release): prepare v1.2.0'` (no marker) and for a subject with a prerelease suffix not matching the pattern, and that the cut commit message produced in `cutRelease` equals the helper's inverse form (round-trip test).
-3. **Resume in `cutRelease`** (`scripts/release-cadence.ts`). After the kill-switch check and `configureGitIdentity()`, and BEFORE the `[skip release]` gate: `const orphan = orphanReleaseTag(safeHeadSubject(deps))`; when non-null and `!deps.tagExists(orphan) && !deps.remoteTagExists(orphan)`: log `Resuming orphaned release <tag>: release commit at HEAD has no tag.`, then `deps.validateRelease(orphan)`, `deps.tagRelease(orphan)`, `deps.pushRelease(orphan)` through the same try/catch + local-tag-delete failure handling the normal path uses (extract the shared tag-and-push block into one local function instead of duplicating it), log the same success lines, and `return`. When the tag exists remotely or locally, fall through to the existing gate unchanged (a completed cut still skips on `[skip release]`). Skip the Verify-freshness check on resume (the release commit already sits on main; tagging adds nothing unverified).
-   - **AC**: `scripts/release-cadence.test.ts` adds tests with fake deps: (a) HEAD subject `chore(release): prepare v0.30.1 [skip release]`, no local/remote tag, only 1 pending PR (would be `skip` today) -> `bits.tagged` equals `['v0.30.1']`, `bits.pushed` equals `['v0.30.1']`, no `bumpVersionAndBuild`/`writeNotes` call; (b) same subject with the tag present on remote -> no tag, no push (existing skip log); (c) same subject, `pushRelease` throws -> local tag deleted via `git tag -d v0.30.1` and `process.exit(1)` path as in the normal failure test; (d) kill switch `false` -> nothing runs. The existing cutRelease tests still pass unchanged.
-4. **Runbook update** (`documentation/runbooks/release-cadence.md` § Failures).
-   - **AC**: `grep -c "atomic" documentation/runbooks/release-cadence.md` >= 1 and `grep -c "orphan" documentation/runbooks/release-cadence.md` >= 1; the stale sentence "Push failure after a local tag deletes that local tag before exiting 1." is reworded to include the retry and resume, and `last_updated` frontmatter is bumped.
+1. Add an exported helper `releaseExistsVia(run: (cmd: string) => string, tag: string): boolean` in `scripts/release-cadence.ts`. It runs `gh release view <tag> --json isDraft --jq .isDraft`; returns `true` only when the output is `false` (published, not draft); returns `false` for a draft or when the thrown error text (message or `stderr`) matches `/release not found/i`; rethrows any other error so the cut fails closed instead of retagging.
+2. Make `defaultReleaseExists` delegate to it, and wire `releaseExists: (tag) => releaseExistsVia(runGh, tag)` in `createDefaultReleaseCadenceDeps`, where `runGh` is `execSync` with `cwd: root`, `encoding: 'utf-8'`, `stdio: 'pipe'` (so stderr is captured on failure), reusing the existing `GH_TOKEN` env (`.github/workflows/release-cadence.yml:99`). Remove the constant stub (subtract-before-add, `V-PAT-05`).
+3. Add tests in `scripts/release-cadence-recovery.test.ts` for `releaseExistsVia` with an injected runner: published returns true, draft returns false, not-found error returns false, any other error rethrows.
+4. Add one end-to-end test of the production-shaped path: `cutRelease` with `releaseExists` built from `releaseExistsVia` over a fake runner returning published, prepare commit at HEAD, tag local and remote, asserting exit 0 and the `already released` log (the #1996 no-op), plus the not-found variant still asserting `Refusing to retag` exit 1.
 
-## Codebase Conventions
-- Git side effects go through the injected `ReleaseDeps.execGit` / `ReleaseCadenceDeps.git` seams; tests use `defaultExecGit` (`scripts/release.test.ts:112`) and `makeDeps` (`scripts/release-cadence.test.ts`) fakes, never a real remote.
-- `scripts/release.ts` signals failure by `console.error` + `process.exit(1)` (tests use `withExitMocked`); `pushRelease` push errors currently propagate as thrown `execSync` errors and `cutRelease` catches them (`release-cadence.ts` around the `deps.pushRelease` try/catch); keep that contract.
-- Pure decision helpers live in `scripts/lib/release-cadence.ts` (`headHasSkipRelease`, `evaluateCadenceGate`) with tests in `scripts/lib/release-cadence.test.ts`; keep `cutRelease` thin.
-- Invoke scripts by source path in docs/prose, not via package aliases (V-INVOKE-01); no issue numbers in source comments (V-DOC-06), anchor the rationale once at `pushRelease`.
-- Tests: scoped `bun test scripts/release.test.ts scripts/release-cadence.test.ts scripts/lib/release-cadence.test.ts` through `with-test-lock`; then `bun run verify`. No `bun run build` needed (no `src/` change).
-
-## Quality Gate Notes
-- Touch-Paths declared; no schema/API contract change (`pushRelease` signature unchanged, `ReleaseDeps` gains one optional field).
-- Retry sleeps are injected, so tests add no wall-clock time.
-- Risk: `--atomic` needs server support (GitHub supports it). If the atomic push is rejected the whole push fails and nothing is half-applied, which is the intended outcome; the resume path then still has nothing to resume (no orphan commit was pushed).
-- Pareto: Gain 8, Effort 3, Priority 64 (>= 30).
-
-## Scope Amendments
-- 2026-12-02 — widen — `scripts/release-cadence-recovery.test.ts` — the cutRelease recovery cases live in a new test file next to the planned `scripts/release-cadence.test.ts`, which stays untouched.
+## Task Breakdown
+- [ ] **TDD Baseline Verification**: Run `bun test scripts/release-cadence.test.ts scripts/release-cadence-recovery.test.ts` before changes. — **AC**: baseline pass/fail counts quoted in the completion evidence.
+- [ ] **Write Failing Tests**: Add the `releaseExistsVia` unit tests and the `cutRelease` wiring tests (steps 3-4). — **AC**: the new tests fail before implementation (missing export `releaseExistsVia`), reason quoted.
+- [ ] **Implement Minimal Logic**: Add `releaseExistsVia`, remove the stub, wire the default dep (steps 1-2). — **AC**: `grep -n "return false" scripts/release-cadence.ts` shows no constant-false `defaultReleaseExists`, scope `scripts/release-cadence.ts`, no exemptions; new tests pass; only the two Touch-Paths modified.
+- [ ] **Verify Integrity**: Run the two release-cadence test files plus `bun run typecheck` and lint. — **AC**: all green, output quoted; the existing `refuses to retag` test (`release-cadence-recovery.test.ts:259`) unchanged and passing.

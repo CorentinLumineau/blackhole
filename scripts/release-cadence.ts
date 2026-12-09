@@ -232,8 +232,23 @@ function defaultRemoteTagExists(git: (cmd: string) => string, tag: string): bool
   }
 }
 
-function defaultReleaseExists(_tag: string): boolean {
-  return false;
+function ghErrorText(err: unknown): string {
+  const e = err as { message?: unknown; stderr?: unknown };
+  return `${String(e?.message ?? '')} ${String(e?.stderr ?? '')}`;
+}
+
+/** True only for a published (non-draft) release; any gh failure other than not-found rethrows so the cut fails closed. */
+export function releaseExistsVia(run: (cmd: string) => string, tag: string): boolean {
+  try {
+    return run(`gh release view ${tag} --json isDraft --jq .isDraft`).trim() === 'false';
+  } catch (err) {
+    if (/release not found/i.test(ghErrorText(err))) return false;
+    throw err;
+  }
+}
+
+function defaultReleaseExists(tag: string): boolean {
+  return releaseExistsVia((cmd) => execSync(cmd, { cwd: root, encoding: 'utf-8', stdio: 'pipe' }), tag);
 }
 
 type GhVerifyRun = { status?: string; conclusion?: string | null; head_sha?: string };

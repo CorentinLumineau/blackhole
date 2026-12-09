@@ -5,6 +5,7 @@ import {
   CADENCE_THRESHOLD,
   cutRelease,
   isAlreadyPreparedCadenceRelease,
+  releaseExistsVia,
   type CliArgs,
   type ReleaseCadenceDeps,
 } from './release-cadence.ts';
@@ -289,6 +290,67 @@ describe('cutRelease after a completed cut (#1996)', () => {
       expect(state.tagged).toEqual([]);
       expect(state.pushed).toEqual([]);
       expect(state.logs.some((l) => l.includes('v1.2.0') && l.includes('already released'))).toBe(true);
+    } finally {
+      exitSpy.mockRestore();
+    }
+  });
+});
+
+describe('releaseExistsVia', () => {
+  const notFound = () => {
+    throw Object.assign(new Error('Command failed: gh release view'), { stderr: 'release not found' });
+  };
+
+  test('is true for a published release and queries the tag as a non-draft check', () => {
+    const cmds: string[] = [];
+    const run = (cmd: string) => {
+      cmds.push(cmd);
+      return 'false\n';
+    };
+    expect(releaseExistsVia(run, 'v1.2.0')).toBe(true);
+    expect(cmds).toEqual(['gh release view v1.2.0 --json isDraft --jq .isDraft']);
+  });
+
+  test('is false for a draft release', () => {
+    expect(releaseExistsVia(() => 'true\n', 'v1.2.0')).toBe(false);
+  });
+
+  test('is false when gh reports the release not found', () => {
+    expect(releaseExistsVia(notFound, 'v1.2.0')).toBe(false);
+  });
+
+  test('rethrows any other gh failure so the cut fails closed', () => {
+    const boom = () => {
+      throw Object.assign(new Error('Command failed'), { stderr: 'HTTP 502: bad gateway' });
+    };
+    expect(() => releaseExistsVia(boom, 'v1.2.0')).toThrow('Command failed');
+  });
+
+  test('cutRelease no-ops with the production-shaped check when the release is published', async () => {
+    const state = makeDeps({ localTags: new Set(['v1.2.0']), remoteTags: new Set(['v1.2.0']) });
+    const deps = { ...state.deps, releaseExists: (t: string) => releaseExistsVia(() => 'false', t) };
+    const exitSpy = spyOn(process, 'exit').mockImplementation(((code?: number) => {
+      throw new ProcessExitError(code);
+    }) as never);
+    try {
+      await cutRelease(cutArgs, deps);
+      expect(exitSpy).not.toHaveBeenCalled();
+      expect(state.logs.some((l) => l.includes('v1.2.0') && l.includes('already released'))).toBe(true);
+    } finally {
+      exitSpy.mockRestore();
+    }
+  });
+
+  test('cutRelease still refuses to retag when the production-shaped check finds no release', async () => {
+    const state = makeDeps({ localTags: new Set(['v1.2.0']), remoteTags: new Set(['v1.2.0']) });
+    const deps = { ...state.deps, releaseExists: (t: string) => releaseExistsVia(notFound, t) };
+    const exitSpy = spyOn(process, 'exit').mockImplementation(((code?: number) => {
+      throw new ProcessExitError(code);
+    }) as never);
+    try {
+      await expect(cutRelease(cutArgs, deps)).rejects.toThrow(ProcessExitError);
+      expect(exitSpy).toHaveBeenCalledWith(1);
+      expect(state.errors.some((e) => e.includes('Refusing to retag'))).toBe(true);
     } finally {
       exitSpy.mockRestore();
     }
