@@ -802,4 +802,11 @@ describe('buildStatusReport — owner items re-read against the forge', () => {
     const item = { issue: 7, pr: null, notes: 'awaiting-plan-approval' };
     expect(dropStaleOwnerItems([item], { openIssues: { ok: true, issues: [issueRow(7, [])] } })).toEqual([item]);
   });
+
+  test('a read that filled the forge page limit never drops an item as closed', () => {
+    const item = { issue: 7, pr: null, notes: 'needs-owner' };
+    const full = Array.from({ length: 1000 }, (_, n) => issueRow(100 + n, ['needs-owner']));
+    expect(dropStaleOwnerItems([item], { openIssues: { ok: true, issues: full } })).toEqual([item]);
+    expect(dropStaleOwnerItems([item], { openIssues: { ok: true, issues: full.slice(1) } })).toEqual([]);
+  });
 });
