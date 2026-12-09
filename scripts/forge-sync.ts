@@ -77,13 +77,13 @@ async function readLandings(prs: number[], read: (pr: number) => PrLanding | nul
 
 /**
  * The owner-decision recheck's reads: the latest `Owner decision PD-NN` comment of each selected
- * blocked entry's issue, read serially, from a commenter with write access only (`OWNER_ASSOCIATIONS`;
- * the repo may be public). Fails closed: a read that throws, an adapter without `issueComments` and a
- * malformed `pending-decisions.json` (an answered id cannot be told from a pending one) leave the
- * entries blocked, and a failed read is repeated next sync.
+ * blocked entry's issue, read serially, from an owner, member or collaborator only (`OWNER_ASSOCIATIONS`;
+ * the repo may be public). Entries a pending decision blocks are not read. Fails closed: a read that throws,
+ * an adapter without `issueComments` (nothing is read, the pending holds still apply) and a malformed
+ * `pending-decisions.json` (an answered id cannot be told from a pending one) leave the entries blocked,
+ * and a failed read is repeated next sync.
  */
 async function readOwnerDecisions(adapter: ForgeAdapter, campaignDir: string, queue: QueueJson | null, issues: ForgeIssue[], readAt: string): Promise<NonNullable<SyncInput['blockedRecheck']> | undefined> {
-  if (!adapter.issueComments) return undefined;
   let pendingIds: Set<string>;
   let pendingBlocks: Set<string>;
   try {
@@ -97,10 +97,11 @@ async function readOwnerDecisions(adapter: ForgeAdapter, campaignDir: string, qu
   const ownerDecisions: Record<string, { id: string; at: string | null }> = {};
   const read = new Set<string>();
   let failures = 0;
-  const selected = blockedEntriesToRead(queue, issues, BLOCKED_RECHECK_COMMENT_CAP);
+  const readComments = adapter.issueComments?.bind(adapter);
+  const selected = readComments ? blockedEntriesToRead(queue, issues, BLOCKED_RECHECK_COMMENT_CAP, pendingBlocks) : [];
   for (const n of selected) {
     try {
-      const comments = await adapter.issueComments(n);
+      const comments = await (readComments as NonNullable<typeof readComments>)(n);
       read.add(String(n));
       const latest = [...comments].reverse().find((c) => OWNER_DECISION_COMMENT.test(c.body) && OWNER_ASSOCIATIONS.has((c.authorAssociation ?? '').toUpperCase()));
       if (latest) ownerDecisions[String(n)] = { id: (OWNER_DECISION_COMMENT.exec(latest.body) as RegExpExecArray)[1].toUpperCase(), at: latest.createdAt };
