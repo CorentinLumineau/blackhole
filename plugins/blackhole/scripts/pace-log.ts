@@ -11,13 +11,13 @@ import {
   isUsageRecordVerdict,
 } from './lib/pace-log.ts';
 
-// Usage: bun run scripts/pace-log.ts (--planned <n> | --receipt <wave-receipt.json>) --pace '<pace-gate JSON>' [--resource '<resource-gate JSON>']
+// Usage: bun run scripts/pace-log.ts (--planned <n> | --receipt <wave-receipt.json> --gh-budget '<gh-budget JSON>') --pace '<pace-gate JSON>' [--resource '<resource-gate JSON>']
 //        [--usage '<usage-budget JSON>'] [--gh-budget '<gh-budget JSON>'] [--log <path>] [--now <epoch s>]
-// `--receipt` is `wave-plan.ts check`'s receipt: it records receipt_id, units, light_only and held, and `planned` defaults to its unit count.
+// `--receipt` is `wave-plan.ts check`'s receipt: it records receipt_id, units, light_only and held, and `planned` defaults to its unit count; `--gh-budget` is required whenever `--receipt` is passed.
 // `--usage` is scripts/usage-budget.ts's stdout and `--gh-budget` is scripts/gh-budget.ts's, each passed through unchanged.
 // Appends this spawn round's record to .blackhole/pace-log.jsonl and prints it; exit 0, or 2 on bad usage.
 const usage =
-  "usage: pace-log.ts (--planned <n> | --receipt <file>) --pace '<json>' [--resource '<json>'] [--usage '<json>'] [--gh-budget '<json>'] [--log <path>] [--now <epoch s>]";
+  "usage: pace-log.ts (--planned <n> | --receipt <file> --gh-budget '<json>') --pace '<json>' [--resource '<json>'] [--usage '<json>'] [--gh-budget '<json>'] [--log <path>] [--now <epoch s>]";
 const flags = parseFlags(process.argv.slice(2));
 const fail = (message: string): never => {
   console.error(`pace-log: ${message}\n${usage}`);
@@ -48,7 +48,7 @@ const record = buildPaceRecord(
   parseVerdict('resource', false, isResourceVerdict),
   parseVerdict('usage', false, isUsageRecordVerdict),
   receipt && isReceipt(receipt) ? receipt : null,
-  parseVerdict('gh-budget', false, isGhBudgetVerdict),
+  parseVerdict('gh-budget', Boolean(receipt), isGhBudgetVerdict),
 );
 appendPaceLog(typeof flags.log === 'string' ? flags.log : '.blackhole/pace-log.jsonl', record);
 console.log(JSON.stringify(record));

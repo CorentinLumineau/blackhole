@@ -5,6 +5,8 @@ import { makeTempDir } from './lib/fs.ts';
 import {
   classifyDeferredFinding,
   installTriagedLedger,
+  reconcileLedgerFromQueue,
+  reconcileOpenFindings,
   resolveClosureInfo,
   triageFindings,
   type FetchedIssue,
@@ -279,5 +281,97 @@ describe('triage-deferred-findings CLI (subprocess, temp-dir fixtures)', () => {
     const [code, stderr] = await Promise.all([proc.exited, new Response(proc.stderr).text()]);
     expect(code).toBe(1);
     expect(stderr).toContain('not found');
+  });
+
+  test('--offline reconciles deferred and open findings from queue.json without gh calls and leaves untracked targets untouched', async () => {
+    const ledgerPath = path.join(dir, 'findings-ledger.json');
+    const queuePath = path.join(dir, 'queue.json');
+    fs.writeFileSync(
+      ledgerPath,
+      JSON.stringify({
+        refreshed_at: '2026-08-01T00:00:00.000Z',
+        next_id: 5,
+        findings: [
+          finding({ id: 'F-00001', deferred_to_issue: 545 }),
+          finding({ id: 'F-00002', deferred_to_issue: 9999 }),
+          finding({ id: 'F-00003', status: 'open', issue_ref: 545, deferred_to_issue: null }),
+          finding({ id: 'F-00004', status: 'open', severity: 'BLOCK', issue_ref: 546, deferred_to_issue: null, summary: 'Unrelated open blocker' }),
+        ],
+      }),
+    );
+    fs.writeFileSync(
+      queuePath,
+      JSON.stringify({
+        issues: {
+          '545': { status: 'merged', title: 'V-CONTENTGATE-01 fix' },
+          '546': { status: 'closed', title: 'Unrelated closed issue' },
+        },
+      }),
+    );
+
+    const proc = run(['--offline', '--ledger', ledgerPath, '--queue', queuePath]);
+    const [code, stdout] = await Promise.all([proc.exited, new Response(proc.stdout).text()]);
+
+    expect(code).toBe(0);
+    expect(stdout).toContain('Resolved (deferred): 1');
+    expect(stdout).toContain('Resolved (open): 1');
+    expect(stdout).toContain('Flagged manual-triage (open): 1');
+    const updated = JSON.parse(fs.readFileSync(ledgerPath, 'utf-8'));
+    const byId = Object.fromEntries(updated.findings.map((f: LedgerFinding) => [f.id, f]));
+    expect(byId['F-00001'].status).toBe('resolved');
+    expect(byId['F-00002'].status).toBe('deferred');
+    expect(byId['F-00002'].reconciled_at).toBeUndefined();
+    expect(byId['F-00003'].status).toBe('resolved');
+    expect(byId['F-00003'].reconciliation_rule).toBe('closed-pr-title-match');
+    expect(byId['F-00004'].status).toBe('open');
+    expect(byId['F-00004'].reconciliation_rule).toBe('manual-triage');
+    expect(byId['F-00004'].reconciled_at).toBeDefined();
+  });
+});
+
+describe('reconcileOpenFindings and reconcileLedgerFromQueue', () => {
+  test('reconcileOpenFindings resolves matched open findings and marks unmatched BLOCK rows manual-triage without closing them', () => {
+    const findings: LedgerFinding[] = [
+      finding({ id: 'F-00010', status: 'open', severity: 'BLOCK', issue_ref: 545, deferred_to_issue: null }),
+      finding({ id: 'F-00011', status: 'open', severity: 'BLOCK', issue_ref: 546, deferred_to_issue: null, summary: 'Unmatched blocker' }),
+      finding({ id: 'F-00012', status: 'open', severity: 'SHOULD', issue_ref: 547, deferred_to_issue: null }),
+    ];
+    const queueIssues: QueueIssues = {
+      '545': { status: 'merged', title: 'V-CONTENTGATE-01 fix' },
+      '546': { status: 'closed', title: 'Completely different title' },
+      '547': { status: 'in-flight', title: 'Still open' },
+    };
+
+    const { findings: out, summary } = reconcileOpenFindings(findings, queueIssues, '2026-12-08T00:00:00.000Z');
+    const byId = Object.fromEntries(out.map((f) => [f.id, f]));
+    expect(summary).toEqual({ examined: 2, resolved: 1, manualTriage: 1 });
+    expect(byId['F-00010']).toMatchObject({ status: 'resolved', reconciliation_rule: 'closed-pr-title-match', reconciled_at: '2026-12-08T00:00:00.000Z' });
+    expect(byId['F-00011']).toMatchObject({ status: 'open', reconciliation_rule: 'manual-triage', reconciled_at: '2026-12-08T00:00:00.000Z' });
+    expect(byId['F-00012'].reconciled_at).toBeUndefined();
+  });
+
+  test('reconcileLedgerFromQueue handles both deferred and open rows offline and is idempotent on re-run', () => {
+    const findings: LedgerFinding[] = [
+      finding({ id: 'F-00020', status: 'deferred', severity: 'BLOCK', deferred_to_issue: 545 }),
+      finding({ id: 'F-00021', status: 'deferred', severity: 'BLOCK', deferred_to_issue: 546, summary: 'Unmatched deferred blocker' }),
+      finding({ id: 'F-00022', status: 'deferred', severity: 'BLOCK', deferred_to_issue: 9999 }),
+      finding({ id: 'F-00023', status: 'open', severity: 'BLOCK', issue_ref: 545, deferred_to_issue: null }),
+    ];
+    const queueIssues: QueueIssues = {
+      '545': { status: 'merged', title: 'V-CONTENTGATE-01 fix' },
+      '546': { status: 'closed', title: 'Unrelated change' },
+    };
+
+    const first = reconcileLedgerFromQueue(findings, queueIssues, '2026-12-08T00:00:00.000Z');
+    expect(first.summary.changed).toBe(3);
+    const byId = Object.fromEntries(first.findings.map((f) => [f.id, f]));
+    expect(byId['F-00020'].status).toBe('resolved');
+    expect(byId['F-00021'].status).toBe('open');
+    expect(byId['F-00021'].reconciliation_rule).toBe('manual-triage');
+    expect(byId['F-00022'].status).toBe('deferred');
+    expect(byId['F-00023'].status).toBe('resolved');
+
+    const second = reconcileLedgerFromQueue(first.findings, queueIssues, '2026-12-08T00:05:00.000Z');
+    expect(second.summary.changed).toBe(0);
   });
 });

@@ -73,6 +73,14 @@ export const HUNTER_VERIFICATIONS = ['CONFIRMED', 'STALE'] as const;
 // (`executed`) or by static analysis / code-reading only (`reasoned`).
 export const FINDING_ORIGINS = ['new', 'pre-existing'] as const;
 export const VERIFICATION_MODES = ['executed', 'reasoned'] as const;
+export const LEGACY_VERIFICATION_MODE_ALIASES: Readonly<Record<string, (typeof VERIFICATION_MODES)[number]>> = {
+  read: 'reasoned',
+  static: 'reasoned',
+};
+export const isLegacyVerificationMode = (mode: unknown): mode is string =>
+  typeof mode === 'string' && Object.hasOwn(LEGACY_VERIFICATION_MODE_ALIASES, mode);
+export const normalizeVerificationMode = (mode: string): string =>
+  isLegacyVerificationMode(mode) ? LEGACY_VERIFICATION_MODE_ALIASES[mode] : mode;
 export const SUB_MODES = ['research', 'investigate', 'analyze'] as const;
 export const BRAINSTORM_CHILDREN_CAP = 5;
 export const CAPTURE_STATUSES = ['captured', 'unavailable'] as const;
@@ -124,6 +132,9 @@ export const LEGACY_STATUS_ALIASES: Readonly<Record<string, (typeof LEDGER_STATU
   retracted: 'wrong',
   wontfix: 'not-worth',
   fixed: 'fixed-in-pr',
+  superseded: 'resolved',
+  accepted: 'intentional',
+  noted: 'not-worth',
 };
 /** True when `status` is an own key of the alias table (not an inherited `toString` etc.). */
 export const isLegacyStatus = (status: unknown): status is string =>

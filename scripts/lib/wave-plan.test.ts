@@ -17,7 +17,8 @@ const gates = {
   pace: { verdict: 'HOLD', concurrency: 4, reasons: [], wake_at: null },
   usage: { verdict: 'GO', workers: 4, reasons: [], wake_at: null, hours_to_reset: null, weekly_fit: null },
   resource: { verdict: 'go', batch_size: 4, reasons: [] },
-} as unknown as Pick<WaveInput, 'pace' | 'usage' | 'resource'>;
+  ghBudget: { verdict: 'ok', reset: null },
+} as unknown as Pick<WaveInput, 'pace' | 'usage' | 'resource' | 'ghBudget'>;
 const input = (issues: Record<string, QueueIssue>, over: Partial<WaveInput> = {}): WaveInput => ({
   campaigns: [{ repo: 'r', issues }],
   parallelMax: 4,
@@ -160,12 +161,28 @@ describe('buildReceipt', () => {
   test('the digest is canonical: key order of the inputs does not change it', () => {
     const reorder = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).reverse());
     const a = input(wave3());
-    const b = { ...a, pace: reorder(a.pace as never), usage: reorder(a.usage as never), resource: reorder(a.resource as never) } as WaveInput;
+    const b = {
+      ...a,
+      pace: reorder(a.pace as never),
+      usage: reorder(a.usage as never),
+      resource: reorder(a.resource as never),
+      ghBudget: reorder(a.ghBudget as never),
+    } as WaveInput;
     const proposal: Proposal = { units: [unit(1, 'fix-round', ['fix-round'])] };
     const ra = buildReceipt(a, proposal, plan(), at);
     const rb = buildReceipt(b, proposal, plan(), at);
     expect(rb.inputs_digest).toBe(ra.inputs_digest);
     expect(rb.receipt_id).toBe(ra.receipt_id);
+  });
+
+  test('the digest changes when ghBudget changes', () => {
+    const proposal: Proposal = { units: [unit(1, 'fix-round', ['fix-round'])] };
+    const okInput = input(wave3(), { ghBudget: { verdict: 'ok', reset: null } });
+    const backOffInput = input(wave3(), { ghBudget: { verdict: 'back-off', reset: 1800000000 } });
+    const rOk = buildReceipt(okInput, proposal, planWave(okInput), at);
+    const rBackOff = buildReceipt(backOffInput, proposal, planWave(backOffInput), at);
+    expect(rBackOff.inputs_digest).not.toBe(rOk.inputs_digest);
+    expect(rBackOff.receipt_id).not.toBe(rOk.receipt_id);
   });
 
   test('the id changes with the approved set and with the inputs, not with the time', () => {

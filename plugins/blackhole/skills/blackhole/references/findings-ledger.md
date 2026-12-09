@@ -93,18 +93,13 @@ deferred → open        (deferred_to_issue closed WITHOUT the work shipping —
                          closed issue; set reconciled_at + reconciliation_rule, issue #809)
 ```
 
-`wrong`, `intentional` and `not-worth` are terminal: no outgoing transitions, and they count as closed (never `open`) in dashboards. The transitions above are documentation only; no code enforces them. The only mechanical check is `V-LEDGER-01`'s single-line `reason` requirement. Existing ledgers need no migration — `reason` is only required on these three statuses.
+`wrong`, `intentional` and `not-worth` are terminal: no outgoing transitions, and they count as closed (never `open`) in dashboards. `V-LEDGER-01` enforces the single-line `reason` requirement on those three statuses and rejects legacy schema drift; `scripts/forge-sync.ts` runs schema normalization (`migrateFindings`) and closure reconciliation (`reconcileLedgerFromQueue`) on every sync turn inside the single-writer boundary (`installStateFile`).
 
-**Reconciliation (issue #809)**: nothing previously reconciled a `deferred` finding once its
-`deferred_to_issue` target closed — the ledger's never-drop invariant was enforced at filing time
-(§ Write protocol step 5) but not at closure time. `scripts/checks/deferred-reconciliation.check.ts`
-(`V-DEFER-01`, advisory — see `blackhole-vcodes.md`) surfaces every `deferred` row whose target has
-closed (`queue.json` status `merged`/`closed`, or the target is absent from `queue.json` entirely —
-an "untracked" category) with no `reconciled_at` set, at the same per-turn cadence as forge sync
-(`forge-sync.md` § Native auto-sync). `scripts/triage-deferred-findings.ts` is the one-time
-migration that classifies the existing backlog via a reproducible rule (closed via a merged PR
-whose title/body references the finding's `vcode`/`file` → `resolved`; every other closed-target
-row → reopened to `open`, flagged `manual-triage` for human confirmation).
+**Reconciliation (issue #809)**: `scripts/forge-sync.ts` automatically reconciles newly `merged` or `closed` issues in `queue.json` against `.blackhole/findings-ledger.json` on every sync turn:
+- `deferred` rows whose `deferred_to_issue` is `merged`/`closed` in `queue.json` resolve to `resolved` (`closed-pr-title-match`) when the closed issue title mentions the finding's `vcode` or `file` basename, or reopen to `open` with `reconciliation_rule: "manual-triage"` and `reconciled_at` stamped.
+- Stale `open` rows whose `issue_ref` is `merged`/`closed` in `queue.json` resolve to `resolved` (`closed-pr-title-match`) when matched, or remain `open` stamped with `reconciled_at` and `reconciliation_rule: "manual-triage"` (never auto-closing unmatched `BLOCK` findings).
+
+`scripts/checks/deferred-reconciliation.check.ts` (`V-DEFER-01`, offline — reads only local `.blackhole/findings-ledger.json` and `.blackhole/queue.json`) fails (`ok: false`) whenever any unreconciled `deferred` finding with `severity: "BLOCK"` points to a `merged`/`closed` issue in `queue.json`, while keeping non-`BLOCK` and untracked deferrals as advisory warnings (`ok: true` with `detail`). `scripts/triage-deferred-findings.ts` provides the standalone CLI for one-time or manual reconciliation (pass `--offline` for queue-only reconciliation without live forge lookups).
 
 ### Known limitation: prose-only sub-deferrals are not mechanically detected
 

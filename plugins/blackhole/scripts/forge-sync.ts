@@ -16,6 +16,8 @@ import { addPendingDecision, readPendingDecisions, writePendingDecisions } from 
 import { ISSUE_LIMIT } from './lib/pareto-score.ts';
 import { peerClaims, type DetectResult } from './lib/peer-campaigns.ts';
 import { detectForCampaign, sessionIdentity } from './peer-campaigns.ts';
+import { migrateFindings } from './migrate-ledger-schema.ts';
+import { reconcileLedgerFromQueue, type LedgerFinding, type QueueReconcileSummary } from './triage-deferred-findings.ts';
 
 // Builds or refreshes `.blackhole/queue.json` from the forge (`forge-sync.md` § Queue builder script):
 // open and closed issues plus open and merged PRs, read through the configured forge's adapter.
@@ -43,11 +45,24 @@ async function readIssues(adapter: ForgeAdapter, queue: QueueJson | null): Promi
   return { issues: [...open, ...closed], openListComplete };
 }
 
-export function summaryLine(r: SyncResult, scope: ReturnType<typeof readScope>): string {
+export type ForgeSyncResult = SyncResult & {
+  ledgerSync?: { migrated: number; reconciled: QueueReconcileSummary };
+};
+
+export function summaryLine(r: ForgeSyncResult, scope: ReturnType<typeof readScope>): string {
   const where = scope.milestone ? ` (scope: milestone ${scope.milestone})` : scope.labels?.length ? ` (scope: labels ${scope.labels.join(', ')})` : '';
   const total = Object.keys(r.queue.issues).length;
   const refs = (ns: number[]) => (ns.length ? ` (${ns.map((n) => `#${n}`).join(', ')})` : '');
-  return `Forge sync${where}: ${total} in queue, +${r.added.length} new${refs(r.added)}, ${r.closed.length} closed${refs(r.closed)}, ${r.linked.length} PR linked${refs(r.linked)}, ${r.landed.length} landed${refs(r.landed.map((l) => l.issue))}, ${r.released.length} released${refs(r.released.map((l) => l.issue))}, ${r.rechecked.length} rechecked${refs(r.rechecked.map((l) => l.issue))}`;
+  const base = `Forge sync${where}: ${total} in queue, +${r.added.length} new${refs(r.added)}, ${r.closed.length} closed${refs(r.closed)}, ${r.linked.length} PR linked${refs(r.linked)}, ${r.landed.length} landed${refs(r.landed.map((l) => l.issue))}, ${r.released.length} released${refs(r.released.map((l) => l.issue))}, ${r.rechecked.length} rechecked${refs(r.rechecked.map((l) => l.issue))}`;
+  const ledger = r.ledgerSync;
+  if (!ledger || (ledger.migrated === 0 && ledger.reconciled.changed === 0)) return base;
+  const { deferredResolved, deferredReopened, openResolved, openManualTriage } = ledger.reconciled;
+  const parts: string[] = [];
+  if (ledger.migrated > 0) parts.push(`${ledger.migrated} migrated`);
+  if (deferredResolved + openResolved > 0) parts.push(`${deferredResolved + openResolved} resolved`);
+  if (deferredReopened > 0) parts.push(`${deferredReopened} reopened`);
+  if (openManualTriage > 0) parts.push(`${openManualTriage} manual-triage`);
+  return `${base}, ledger: ${parts.join(', ')}`;
 }
 
 const readQueue = (queuePath: string): { raw: string | null; queue: QueueJson | null } => {
@@ -78,7 +93,7 @@ async function readLandings(prs: number[], read: (pr: number) => PrLanding | nul
  * blocked entry's issue, read serially, from an owner, member or collaborator only (`OWNER_ASSOCIATIONS`;
  * the repo may be public). Entries a pending decision blocks are not read. Fails closed: a read that throws,
  * an adapter without `issueComments` (nothing is read, the pending holds still apply) and a malformed
- * `pending-decisions.json` (an answered id cannot be told from a pending one) leave the entries blocked,
+ * `pending-decisions.json` (an answered id cannot be told from a pending one, so `holdAll` releases no entry on either leg) leave the entries blocked,
  * and a failed read is repeated next sync.
  */
 async function readOwnerDecisions(adapter: ForgeAdapter, campaignDir: string, queue: QueueJson | null, issues: ForgeIssue[], readAt: string): Promise<NonNullable<SyncInput['blockedRecheck']> | undefined> {
@@ -89,8 +104,8 @@ async function readOwnerDecisions(adapter: ForgeAdapter, campaignDir: string, qu
     pendingIds = new Set(pending.map((d) => d.id));
     pendingBlocks = new Set(pending.flatMap((d) => d.blocks.map(String)));
   } catch (error) {
-    console.error(`forge-sync: owner-decision recheck skipped: ${error instanceof Error ? error.message : String(error)}`);
-    return undefined;
+    console.error(`forge-sync: owner-decision recheck skipped: ${error instanceof Error ? error.message : String(error)}; no blocked entry is released`);
+    return { ownerDecisions: {}, pendingIds: new Set(), pendingBlocks: new Set(), readAt, holdAll: true };
   }
   const ownerDecisions: Record<string, { id: string; at: string | null }> = {};
   const read = new Set<string>();
@@ -143,7 +158,7 @@ function parkLanded(campaignDir: string, result: SyncResult, now: string): void 
 export async function runForgeSync(
   campaignDir: string,
   opts: { adapter?: ForgeAdapter; now?: string; dryRun?: boolean; lane?: string; peers?: DetectResult | null; readLanding?: (pr: number) => PrLanding | null | Promise<PrLanding | null> } = {},
-): Promise<SyncResult> {
+): Promise<ForgeSyncResult> {
   const configPath = path.join(campaignDir, 'config.json');
   if (!fs.existsSync(configPath)) throw new Error(`No ${configPath}: forge-sync builds the queue of an existing campaign config.`);
   const config = readJsonFile(configPath, configPath) as Config;
@@ -172,12 +187,26 @@ export async function runForgeSync(
 
   // Re-read: a write made while the forge was being read is kept, and the sync applies on top of it.
   const latest = readQueue(queuePath);
-  const result = sync(latest.raw === first.raw ? first.queue : latest.queue);
+  const result: ForgeSyncResult = sync(latest.raw === first.raw ? first.queue : latest.queue);
   const archiveDir = path.join(campaignDir, 'archive');
   parkLanded(campaignDir, result, now);
   install(queuePath, archiveDir, result.queue, 'issues');
   const ledgerPath = path.join(campaignDir, 'findings-ledger.json');
-  if (!fs.existsSync(ledgerPath)) install(ledgerPath, archiveDir, { refreshed_at: now, next_id: 1, findings: [] }, 'findings');
+  if (!fs.existsSync(ledgerPath)) {
+    install(ledgerPath, archiveDir, { refreshed_at: now, next_id: 1, findings: [] }, 'findings');
+  } else {
+    const ledger = readJsonFile(ledgerPath, ledgerPath) as { findings?: unknown[]; [key: string]: unknown };
+    const { migrated, changed } = migrateFindings(ledger.findings ?? [], { repo: config.repo });
+    const { findings: reconciledFindings, summary: reconciled } = reconcileLedgerFromQueue(
+      migrated as unknown as LedgerFinding[],
+      result.queue.issues ?? {},
+      now,
+    );
+    result.ledgerSync = { migrated: changed, reconciled };
+    if (changed > 0 || reconciled.changed > 0) {
+      install(ledgerPath, archiveDir, { ...ledger, refreshed_at: now, findings: reconciledFindings }, 'findings');
+    }
+  }
   return result;
 }
 

@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { isLegacySeverity, isLegacyStatus, isOutcomeReasonMissing, LEDGER_STATUSES, OUTCOME_STATUSES, SEVERITIES, VERIFICATION_MODES } from '../lib/worker-json/constants.ts';
+import { parseFlags } from '../lib/argv-flags.ts';
 import { root, type CheckResult } from './check-utils.ts';
 import { readJsonFile } from '../lib/fs.ts';
 
@@ -104,3 +105,14 @@ export const checkLedgerSchema = (ledgerFile: string): CheckResult => {
 export const runChecks = (): CheckResult[] => [
   checkLedgerSchema(path.join(root, '.blackhole', 'findings-ledger.json')),
 ];
+
+if (import.meta.main) {
+  const flags = parseFlags(process.argv.slice(2));
+  const ledgerFile =
+    typeof flags.ledger === 'string'
+      ? path.resolve(process.cwd(), flags.ledger)
+      : path.join(root, '.blackhole', 'findings-ledger.json');
+  const result = checkLedgerSchema(ledgerFile);
+  console.log(JSON.stringify(result));
+  process.exit(result.ok ? 0 : 1);
+}

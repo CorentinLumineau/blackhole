@@ -23,31 +23,59 @@ const GATES = [
   '--pace', JSON.stringify({ verdict: 'HOLD', concurrency: 4, reasons: [], wake_at: null }),
   '--usage', JSON.stringify({ verdict: 'GO', workers: 4, reasons: [], wake_at: null, hours_to_reset: null, weekly_fit: null }),
   '--resource', JSON.stringify({ verdict: 'go', batch_size: 4, reasons: [] }),
+  '--gh-budget', JSON.stringify({ verdict: 'ok', reset: null }),
 ];
 const light = { issues: { '1': { status: 'ready', pareto: p(8, 5) }, '2': { status: 'ready', pareto: p(10, 1) } } };
 const heavy = { issues: { '1': { status: 'ready', phase: 'implement', pareto: p(8, 5), route: { task_type: 'feature' } } } };
 
 describe('wave-plan plan', () => {
   test('a heavy candidate without --resource exits 2 naming the flag, printing no plan', () => {
-    const r = run('plan', '--campaign-dir', campaign(heavy), '--pace', GATES[1], '--usage', GATES[3]);
+    const r = run('plan', '--campaign-dir', campaign(heavy), '--pace', GATES[1], '--usage', GATES[3], '--gh-budget', GATES[7]);
     expect(r.code).toBe(2);
     expect(r.out).toBe('');
     const line = r.err.split('\n').find((l) => l.startsWith('wave-plan:')) ?? '';
     expect(line).toContain('missing --resource');
     expect(line).not.toContain('--pace');
     expect(line).not.toContain('--usage');
+    expect(line).not.toContain('--gh-budget');
   });
 
-  test('all three gates given: exit 0 and a parsable plan', () => {
+  test('a heavy candidate without --gh-budget exits 2 naming the flag, printing no plan', () => {
+    const r = run('plan', '--campaign-dir', campaign(heavy), '--pace', GATES[1], '--usage', GATES[3], '--resource', GATES[5]);
+    expect(r.code).toBe(2);
+    expect(r.out).toBe('');
+    const line = r.err.split('\n').find((l) => l.startsWith('wave-plan:')) ?? '';
+    expect(line).toContain('missing --gh-budget');
+    expect(line).not.toContain('--resource');
+  });
+
+  test('all four gates given: exit 0 and a parsable plan', () => {
     const r = run('plan', '--campaign-dir', campaign(heavy), ...GATES);
     expect(r.code).toBe(0);
     expect(JSON.parse(r.out)).toMatchObject({ slots: 4, units: [{ id: 'o/a#1', step: 'implement', weight: 'heavy' }], missingGates: [] });
   });
 
+  test('--gh-budget back-off caps slots to 1 and stop pauses with 0 slots', () => {
+    const twoLight = campaign(light);
+    const backOff = run('plan', '--campaign-dir', twoLight, '--gh-budget', JSON.stringify({ verdict: 'back-off', reset: 1800000000 }));
+    expect(backOff.code).toBe(0);
+    expect(JSON.parse(backOff.out)).toMatchObject({ slots: 1, pause: false });
+    expect(JSON.parse(backOff.out).units).toHaveLength(1);
+
+    const stop = run('plan', '--campaign-dir', twoLight, '--gh-budget', JSON.stringify({ verdict: 'stop', reset: 1800000000 }));
+    expect(stop.code).toBe(0);
+    expect(JSON.parse(stop.out)).toMatchObject({ slots: 0, pause: true, units: [] });
+
+    const unavailable = run('plan', '--campaign-dir', twoLight, '--gh-budget', JSON.stringify({ verdict: 'unavailable', reset: null }));
+    expect(unavailable.code).toBe(0);
+    expect(JSON.parse(unavailable.out)).toMatchObject({ slots: 4, pause: false });
+    expect(JSON.parse(unavailable.out).units).toHaveLength(2);
+  });
+
   test('a gate flag may be a file path', () => {
     const file = path.join(campaign(null), 'resource.json');
     fs.writeFileSync(file, GATES[5]);
-    const r = run('plan', '--campaign-dir', campaign(heavy), GATES[0], GATES[1], GATES[2], GATES[3], '--resource', file);
+    const r = run('plan', '--campaign-dir', campaign(heavy), GATES[0], GATES[1], GATES[2], GATES[3], '--resource', file, GATES[6], GATES[7]);
     expect(r.code).toBe(0);
   });
 
@@ -234,14 +262,35 @@ describe('wave-plan check R6', () => {
 });
 
 describe('pace-log --receipt', () => {
-  test('records the receipt without --planned', () => {
+  test('records the receipt without --planned when --gh-budget is passed', () => {
     const dir = campaign(null);
     const receipt = path.join(dir, 'wave-receipt.json');
     fs.writeFileSync(receipt, JSON.stringify({ receipt_id: 'r1', units: [{ id: 'o/a#1' }], held: [{ id: 'o/a#2', reason: 'owner' }], slots: { slots: 4, test_slots: 0, light_only: true } }));
     const log = path.join(dir, 'pace-log.jsonl');
-    const r = Bun.spawnSync(['bun', path.join(import.meta.dir, 'pace-log.ts'), '--receipt', receipt, '--pace', JSON.stringify({ verdict: 'HOLD', concurrency: 4, reasons: [] }), '--log', log], { stderr: 'pipe', stdout: 'pipe' });
+    const r = Bun.spawnSync(
+      ['bun', path.join(import.meta.dir, 'pace-log.ts'), '--receipt', receipt, '--pace', JSON.stringify({ verdict: 'HOLD', concurrency: 4, reasons: [] }), '--gh-budget', JSON.stringify({ verdict: 'ok', reset: null }), '--log', log],
+      { stderr: 'pipe', stdout: 'pipe' },
+    );
     expect(r.exitCode).toBe(0);
-    expect(JSON.parse(r.stdout.toString())).toMatchObject({ planned: 1, receipt: { receipt_id: 'r1', units: ['o/a#1'], light_only: true, held: ['o/a#2: owner'] } });
+    expect(JSON.parse(r.stdout.toString())).toMatchObject({
+      planned: 1,
+      gh_budget: { verdict: 'ok', reset: null },
+      receipt: { receipt_id: 'r1', units: ['o/a#1'], light_only: true, held: ['o/a#2: owner'] },
+    });
+  });
+
+  test('exits 2 when --receipt is passed without --gh-budget', () => {
+    const dir = campaign(null);
+    const receipt = path.join(dir, 'wave-receipt.json');
+    fs.writeFileSync(receipt, JSON.stringify({ receipt_id: 'r1', units: [{ id: 'o/a#1' }], held: [], slots: { slots: 4, test_slots: 4, light_only: false } }));
+    const log = path.join(dir, 'pace-log.jsonl');
+    const r = Bun.spawnSync(
+      ['bun', path.join(import.meta.dir, 'pace-log.ts'), '--receipt', receipt, '--pace', JSON.stringify({ verdict: 'HOLD', concurrency: 4, reasons: [] }), '--log', log],
+      { stderr: 'pipe', stdout: 'pipe' },
+    );
+    expect(r.exitCode).toBe(2);
+    expect(r.stderr.toString()).toContain('--gh-budget');
+    expect(fs.existsSync(log)).toBe(false);
   });
 });
 

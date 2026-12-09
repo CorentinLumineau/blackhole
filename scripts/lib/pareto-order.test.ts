@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { QueueIssue } from './campaign-status/types.ts';
 import type { PaceGateVerdict } from './pace-gate.ts';
-import { checkBatch, drainStep, heldOf, orderIssues, orderReady, planWave, readyHold, waveOf, type DrainStep, type WaveInput } from './pareto-order.ts';
+import { checkBatch, drainStep, heldOf, orderIssues, orderReady, planWave, readyHold, waveOf, type DrainStep, type GhBudgetGateVerdict, type WaveInput } from './pareto-order.ts';
 import { PR_SIZING_DEFAULTS, type PrSizing } from './pr-sizing.ts';
 import type { ResourceGateVerdict } from './resource-gate.ts';
 import type { UsageVerdict, UsageVerdictName } from './usage-budget.ts';
@@ -268,7 +268,8 @@ describe('drain-first', () => {
 const pace = (verdict: PaceGateVerdict['verdict']): PaceGateVerdict => ({ verdict, concurrency: 4, reasons: [], wake_at: null });
 const usage = (verdict: UsageVerdictName, workers = 4): UsageVerdict => ({ verdict, workers, reasons: [], wake_at: null, hours_to_reset: null, weekly_fit: null });
 const resource = (verdict: ResourceGateVerdict['verdict'], batch_size = 4): ResourceGateVerdict => ({ verdict, batch_size, reasons: [] });
-const gates = { pace: pace('HOLD'), usage: usage('GO'), resource: resource('go') };
+const ghBudget = (verdict: GhBudgetGateVerdict['verdict'], reset: number | null = null): GhBudgetGateVerdict => ({ verdict, reset });
+const gates = { pace: pace('HOLD'), usage: usage('GO'), resource: resource('go'), ghBudget: ghBudget('ok') };
 const wave = (issues: Record<string, QueueIssue>, over: Partial<WaveInput> = {}) =>
   planWave({ campaigns: [{ repo: 'r', issues }], parallelMax: 4, ...over });
 const nums = (xs: Array<{ issue: number }>) => xs.map((x) => x.issue);
@@ -301,6 +302,7 @@ describe('planWave gates', () => {
     ['pace STOP-NEW', { pace: pace('STOP-NEW') }],
     ['usage NO-SPAWN', { usage: usage('NO-SPAWN') }],
     ['usage STOP-CAMPAIGN', { usage: usage('STOP-CAMPAIGN') }],
+    ['ghBudget stop', { ghBudget: ghBudget('stop', 1800000000) }],
   ] as const)('%s: no slots, a merge action is still listed', (_name, over) => {
     const plan = wave({ '1': openPr(facts('LGTM')), '2': fresh(5) }, { ...gates, ...over });
     expect(plan).toMatchObject({ slots: 0, pause: true, idle: false });
@@ -316,11 +318,14 @@ describe('planWave gates', () => {
     expect(reasonOf(plan, 1)).toBe('no-new-starts');
   });
 
-  test('THROTTLE allows one slot; usage workers cut the pool', () => {
+  test('THROTTLE allows one slot; usage workers and ghBudget back-off cut the pool; ghBudget ok/unavailable leave slots unchanged', () => {
     const issues = { '1': fresh(9), '2': fresh(8), '3': fresh(7) };
     expect(wave(issues, { ...gates, pace: pace('THROTTLE') }).slots).toBe(1);
     expect(wave(issues, { ...gates, usage: usage('GO', 2) }).slots).toBe(2);
     expect(wave(issues, { ...gates, pace: pace('SCALE-UP') }).slots).toBe(4);
+    expect(wave(issues, { ...gates, ghBudget: ghBudget('back-off', 1800000000) }).slots).toBe(1);
+    expect(wave(issues, { ...gates, ghBudget: ghBudget('ok') }).slots).toBe(4);
+    expect(wave(issues, { ...gates, ghBudget: ghBudget('unavailable') }).slots).toBe(4);
   });
 
   test('live dispatch stamps are subtracted from the slot pool', () => {
@@ -362,8 +367,9 @@ describe('planWave gates', () => {
   });
 
   test('missing gates are named only when a heavy candidate exists', () => {
-    expect(wave({ '1': fresh(9, { phase: 'implement' }) }).missingGates).toEqual(['pace', 'usage', 'resource']);
-    expect(wave({ '1': fresh(9, { phase: 'implement' }) }, { pace: pace('HOLD') }).missingGates).toEqual(['usage', 'resource']);
+    expect(wave({ '1': fresh(9, { phase: 'implement' }) }).missingGates).toEqual(['pace', 'usage', 'resource', 'gh-budget']);
+    expect(wave({ '1': fresh(9, { phase: 'implement' }) }, { pace: pace('HOLD') }).missingGates).toEqual(['usage', 'resource', 'gh-budget']);
+    expect(wave({ '1': fresh(9, { phase: 'implement' }) }, gates).missingGates).toEqual([]);
     expect(wave({ '1': fresh(9) }).missingGates).toEqual([]);
   });
 });

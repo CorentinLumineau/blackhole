@@ -50,10 +50,10 @@ export type SyncInput = {
    * What the owner-decision recheck read (`readOwnerDecisions`, `scripts/forge-sync.ts`): the latest
    * `Owner decision PD-NN` comment per queue key from a trusted author only, the ids still open in
    * `pending-decisions.json`, the queue keys those decisions block, when it was read, and the keys whose
-   * comments were read at all. Fail closed: an unread entry, an entry a pending decision blocks, or an
+   * comments were read at all; `holdAll` (an unreadable pending file) releases nothing. Fail closed: an unread entry, an entry a pending decision blocks, or an
    * absent `blockedRecheck` leaves the entry as it is; the blocker-landed recheck needs no read and always runs.
    */
-  blockedRecheck?: { ownerDecisions: Record<string, { id: string; at: string | null }>; pendingIds: ReadonlySet<string>; pendingBlocks: ReadonlySet<string>; readAt: string; read?: ReadonlySet<string> };
+  blockedRecheck?: { ownerDecisions: Record<string, { id: string; at: string | null }>; pendingIds: ReadonlySet<string>; pendingBlocks: ReadonlySet<string>; readAt: string; read?: ReadonlySet<string>; holdAll?: true };
 };
 
 export type SyncResult = {
@@ -398,7 +398,7 @@ export function syncQueue(input: SyncInput): SyncResult {
   for (const [key, entry] of Object.entries(issues)) {
     if (forgeState.get(key) !== 'OPEN' || !rechecks(entry)) continue;
     const n = Number(key);
-    if (rc?.pendingBlocks.has(key)) continue;
+    if (rc?.holdAll || rc?.pendingBlocks.has(key)) continue;
     if (waitReason(entry, issues).owner) {
       const decision = rc?.ownerDecisions[key];
       if (decision && !rc.pendingIds.has(decision.id) && decision.id !== entry.recheck_decision) {

@@ -269,6 +269,21 @@ describe('pace-log CLI', () => {
     expect(fs.existsSync(p)).toBe(false);
   });
 
+  test('--receipt requires --gh-budget and exits 2 without writing when omitted', () => {
+    const p = logPath();
+    const receiptPath = path.join(path.dirname(p), 'wave-receipt.json');
+    fs.writeFileSync(receiptPath, JSON.stringify({ receipt_id: 'r1', units: [{ id: 'o/a#1' }], held: [], slots: { light_only: false } }));
+
+    const missing = run(['--log', p, '--receipt', receiptPath, '--pace', JSON.stringify(hold3)]);
+    expect(missing.exitCode).toBe(2);
+    expect(missing.stderr.toString()).toContain('--gh-budget');
+    expect(fs.existsSync(p)).toBe(false);
+
+    const present = run(['--log', p, '--receipt', receiptPath, '--pace', JSON.stringify(hold3), '--gh-budget', JSON.stringify(ghBudget('back-off'))]);
+    expect(present.exitCode).toBe(0);
+    expect(readLatestPaceRecord(p)?.gh_budget).toEqual({ verdict: 'back-off', reset: NOW + 1800 });
+  });
+
   test('bad usage exits 2', () => {
     expect(run(['--log', logPath(), '--planned', 'x']).exitCode).toBe(2);
     expect(run(['--log', logPath(), '--planned', '1', '--pace', '{bad']).exitCode).toBe(2);
