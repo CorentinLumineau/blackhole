@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { formatDashboard } from './dashboard.ts';
 import { buildStatusReport } from './report.ts';
-import { classifyBlocked, classPreview, foreignLaneLabel, groupBlockedRows } from './blocked-classes.ts';
+import { classifyBlocked, classPreview, foreignLaneLabel, groupBlockedRows, ownerGateHoldLabelOf } from './blocked-classes.ts';
 import type { QueueIssue, QueueJson } from './types.ts';
 
 const blocked = (title: string, notes: string, extra: Partial<QueueIssue> = {}): QueueIssue => ({
@@ -170,5 +170,13 @@ describe('single-source classifier (V-DRY)', () => {
     });
     expect(customReport.waiting_on_owner.map((i) => i.issue)).toEqual([20]);
     expect(customReport.blocked_classes.find((c) => c.class === 'other')?.issues.map((i) => i.issue)).toEqual([21]);
+  });
+});
+
+describe('ownerGateHoldLabelOf', () => {
+  test('holds a ready entry only by a configured pending_label, never by the default park label', () => {
+    expect(ownerGateHoldLabelOf({})).toBeNull();
+    expect(ownerGateHoldLabelOf({ decisions: {} })).toBeNull();
+    expect(ownerGateHoldLabelOf({ decisions: { owner_gate: { pending_label: 'gate:pending', approved_label: 'a' } } })).toBe('gate:pending');
   });
 });

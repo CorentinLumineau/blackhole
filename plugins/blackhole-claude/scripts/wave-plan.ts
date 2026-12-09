@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { flagValues, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
-import { ownerGateLabelOf } from './lib/campaign-status/blocked-classes.ts';
+import { ownerGateHoldLabelOf } from './lib/campaign-status/blocked-classes.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
 import { writeJsonAtomic } from './lib/campaign-status/record.ts';
 import { readJsonFile } from './lib/fs.ts';
@@ -107,7 +107,7 @@ function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, noQueue
       issues: queue.issues ?? {},
       userQueueOrder: queue.user_queue_order ?? [],
       hotFiles: config.wave_scheduling?.hot_files_max_one_per_wave ?? [],
-      ownerGateLabel: ownerGateLabelOf(config),
+      ownerGateLabel: ownerGateHoldLabelOf(config),
     };
   });
   const input: WaveInput = {

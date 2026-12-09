@@ -20,6 +20,15 @@ export function ownerGateLabelOf(config: unknown): string {
   return typeof label === 'string' && label.trim() !== '' ? label.trim() : DEFAULT_OWNER_GATE_LABEL;
 }
 
+/**
+ * The label that holds a `ready` entry as owner-gated: only a `decisions.owner_gate.pending_label`
+ * the consumer configured. The default `needs-owner` is also the campaign park label, which the
+ * campaign never removes, so an unblocked entry still carrying it must not stay held.
+ */
+export function ownerGateHoldLabelOf(config: unknown): string | null {
+  return ownerGateBlock(config) === undefined ? null : ownerGateLabelOf(config);
+}
+
 export type WaitReason = { waitsOn: string; owner: boolean };
 
 export function waitReason(
