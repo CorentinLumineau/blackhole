@@ -2,6 +2,10 @@ export type RecheckEntry = {
   verdict: 'fixed' | 'not_fixed';
   evidence?: string;
   at?: string;
+  /** Agent type of the independent reviewer that re-checked (`review-independence.ts` closed set). */
+  reviewer_agent?: string;
+  /** PR head the re-check ran against. */
+  head?: string;
 };
 
 export type LedgerFinding = {

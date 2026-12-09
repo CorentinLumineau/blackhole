@@ -252,6 +252,7 @@
 | plans/plan-fix-merge-a-merge-sweep-merges-individually-green-prs-without-re-verifying-main.md | The file-backed merge train must not merge the next ready PR while the target branch's own checks are red, pending or unreadable. | plan | archived | on issue-close #2116 |
 | plans/plan-fix-planner-a-quick-plan-for-a-ui-true-unsized-issue-skips-the-ui-interpretation.md | Make campaign-chains decide mode park a ui:true unsized issue whose plan lacks ui_gate or threat_screen_passed instead of returning implement | plan | archived | on issue-close #2079 |
 | plans/plan-fix-release-live-cut-still-cuts-on-immediate-and-age-classes-against-the-adr-063.md | Make the live release cut interval-only (threshold or force) per the ADR-063 ruling by disabling the immediate and age classes in the live decideCut path | plan | archived | on issue-close #2033 |
+| plans/plan-fix-review-catchup-merged-a-pr-whose-review-had-no-git-access-and-whose-medium-f.md | Reviewer/judge separation gates: refuse non-git reviewer agent types and author-closed MEDIUM+ findings at merge | plan | archived | on issue-close #2115 |
 | plans/plan-fix-router-router-md-states-no-cap-on-rationale-but-record-route-refuses-one-ove.md | Single-source the router rationale 500-char cap: constant, router.md citation, campaign-chains ROUTE_SCHEMA maxLength (issue #2078) | plan | archived | on issue-close #2078 |
 | plans/plan-fix-scaffold-phase-0-journeys-md-companion-scaffold-creates-an-unindexed-doc-v-d.md | Implementation plan for closing the Phase-0 journeys.md companion-scaffold INDEX gap and correcting its documented target path (issue #728) | plan | archived | on file change |
 | plans/plan-fix-summaryonly-merged-pr-reconciliation-test.md | Plan for issue 1811: correct the stale summaryOnly merged-PR reconciliation test after the forge sync took over queue reconciliation (trunk-red base fix) | plan | archived | on issue-close #1811 |
@@ -565,6 +566,7 @@
 | reviews/review-fix-promote-review-artifact-byte-order-safe-sort-comparator.md | Review artifact for issue #791 (LGTM, 0 deferred WARN) | review | current | on file change |
 | reviews/review-fix-release-atomic-push-and-resume-for-untagged-cadence-releases-1776.md | Review artifact for issue #1776 (LGTM) | review | current | on file change |
 | reviews/review-fix-release-live-cut-still-cuts-on-immediate-and-age-classes-against-the-adr-063.md | Review artifact for issue #2033 (LGTM) | review | current | on file change |
+| reviews/review-fix-review-catchup-merged-a-pr-whose-review-had-no-git-access-and-whose-medium-f.md | Review artifact for issue #2115 (LGTM) | review | current | on file change |
 | reviews/review-fix-review-followups-bind-owner-approval-to-its-pr-correct-pace-gate-docs.md | Review artifact for issue #1804 (LGTM) | review | current | on file change |
 | reviews/review-fix-review-v-test-09-unmeasurable-for-hooks-reporting-accuracy.md | Review artifact for issue #787 (LGTM) | review | current | on file change |
 | reviews/review-fix-router-router-md-states-no-cap-on-rationale-but-record-route-refuses-one-ove.md | Review artifact for issue #2078 (LGTM) | review | current | on file change |
