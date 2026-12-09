@@ -18,7 +18,9 @@ import { parseFlags } from './lib/argv-flags.ts';
 export type LedgerFinding = {
   id: string;
   vcode: string;
+  severity?: string;
   file?: string;
+  issue_ref?: number | null;
   status: string;
   deferred_to_issue: number | null;
   reconciled_at?: string | null;
@@ -150,6 +152,107 @@ export const triageFindings = (
   return { findings: out, summary };
 };
 
+export type OpenReconcileSummary = {
+  examined: number;
+  resolved: number;
+  manualTriage: number;
+};
+
+/**
+ * Deterministic reconciliation for stale `open` findings whose `issue_ref` is `merged` or `closed`
+ * in `queue.json` and which have not yet been reconciled (`reconciled_at` absent). Matched
+ * closures resolve via `closed-pr-title-match`; unmatched rows stay `open` and are stamped with
+ * `reconciled_at` + `reconciliation_rule: "manual-triage"` (never auto-closing unmatched BLOCK
+ * findings without verifiable title/body evidence).
+ */
+export const reconcileOpenFindings = (
+  findings: LedgerFinding[],
+  queueIssues: QueueIssues,
+  now = new Date().toISOString(),
+): { findings: LedgerFinding[]; summary: OpenReconcileSummary } => {
+  const out: LedgerFinding[] = [];
+  const summary: OpenReconcileSummary = { examined: 0, resolved: 0, manualTriage: 0 };
+
+  for (const f of findings) {
+    if (f.status !== 'open' || f.reconciled_at || typeof f.issue_ref !== 'number') {
+      out.push(f);
+      continue;
+    }
+
+    const entry = queueIssues[String(f.issue_ref)];
+    if (!entry || (entry.status !== 'merged' && entry.status !== 'closed')) {
+      out.push(f);
+      continue;
+    }
+
+    summary.examined++;
+    if (mentionsFinding(entry.title, f)) {
+      summary.resolved++;
+      out.push({ ...f, status: 'resolved', reconciled_at: now, reconciliation_rule: 'closed-pr-title-match' });
+    } else {
+      summary.manualTriage++;
+      out.push({ ...f, status: 'open', reconciled_at: now, reconciliation_rule: 'manual-triage' });
+    }
+  }
+
+  return { findings: out, summary };
+};
+
+export type QueueReconcileSummary = {
+  deferredExamined: number;
+  deferredResolved: number;
+  deferredReopened: number;
+  openExamined: number;
+  openResolved: number;
+  openManualTriage: number;
+  changed: number;
+};
+
+/**
+ * Offline, deterministic closure reconciliation using only `queue.json` (no network/gh calls).
+ * Reconciles `deferred` rows whose `deferred_to_issue` is `merged`/`closed` in `queueIssues`
+ * (skipping untracked targets without aborting) and stale `open` rows whose `issue_ref` is
+ * `merged`/`closed` in `queueIssues`.
+ */
+export const reconcileLedgerFromQueue = (
+  findings: LedgerFinding[],
+  queueIssues: QueueIssues,
+  now = new Date().toISOString(),
+): { findings: LedgerFinding[]; summary: QueueReconcileSummary } => {
+  let deferredExamined = 0;
+  let deferredResolved = 0;
+  let deferredReopened = 0;
+
+  const afterDeferred = findings.map((f) => {
+    if (f.status !== 'deferred' || f.reconciled_at || f.deferred_to_issue == null) return f;
+    const entry = queueIssues[String(f.deferred_to_issue)];
+    if (!entry || (entry.status !== 'merged' && entry.status !== 'closed')) return f;
+
+    deferredExamined++;
+    const classification = classifyDeferredFinding(f, { kind: 'tracked', closed: true, title: entry.title });
+    if (classification.outcome === 'resolved') {
+      deferredResolved++;
+      return { ...f, status: 'resolved', reconciled_at: now, reconciliation_rule: classification.rule };
+    }
+    deferredReopened++;
+    return { ...f, status: 'open', reconciled_at: now, reconciliation_rule: 'manual-triage' };
+  });
+
+  const openPass = reconcileOpenFindings(afterDeferred, queueIssues, now);
+  return {
+    findings: openPass.findings,
+    summary: {
+      deferredExamined,
+      deferredResolved,
+      deferredReopened,
+      openExamined: openPass.summary.examined,
+      openResolved: openPass.summary.resolved,
+      openManualTriage: openPass.summary.manualTriage,
+      changed: deferredResolved + deferredReopened + openPass.summary.resolved + openPass.summary.manualTriage,
+    },
+  };
+};
+
 // The one forge read this script makes — only for a target absent from `queueIssues` entirely.
 // A GitHub REST call through the forge adapter (ADR-048, V-FORGE-01). Any failure (auth, rate
 // limit, issue truly gone, no GitHub origin) returns `null`, which `resolveClosureInfo` turns into
@@ -182,17 +285,18 @@ export function installTriagedLedger(
   });
 }
 
-function parseCliArgs(argv: string[]): { dryRun: boolean; ledgerPath: string; queuePath: string } {
+function parseCliArgs(argv: string[]): { dryRun: boolean; offline: boolean; ledgerPath: string; queuePath: string } {
   const flags = parseFlags(argv);
   return {
     dryRun: flags['dry-run'] === true,
+    offline: flags.offline === true,
     ledgerPath: typeof flags.ledger === 'string' ? flags.ledger : path.join(root, '.blackhole', 'findings-ledger.json'),
     queuePath: typeof flags.queue === 'string' ? flags.queue : path.join(root, '.blackhole', 'queue.json'),
   };
 }
 
 function main(): number {
-  const { dryRun, ledgerPath, queuePath } = parseCliArgs(process.argv.slice(2));
+  const { dryRun, offline, ledgerPath, queuePath } = parseCliArgs(process.argv.slice(2));
 
   if (!fs.existsSync(ledgerPath)) {
     console.error(`Ledger file not found: ${ledgerPath}`);
@@ -200,21 +304,43 @@ function main(): number {
   }
   const ledger: { findings?: LedgerFinding[]; [key: string]: unknown } = readJsonFile(ledgerPath, ledgerPath) as { findings?: LedgerFinding[]; [key: string]: unknown };
   const queue: { issues?: QueueIssues } = fs.existsSync(queuePath) ? (readJsonFile(queuePath, queuePath) as { issues?: QueueIssues }) : { issues: {} };
+  const now = new Date().toISOString();
 
-  const repo = repoSlugFromOrigin(readOriginUrl(process.cwd()));
-  const { findings, summary } = triageFindings(ledger.findings ?? [], queue.issues ?? {}, (n) => fetchUntrackedIssue(n, repo));
+  let findings: LedgerFinding[];
+  if (offline) {
+    const res = reconcileLedgerFromQueue(ledger.findings ?? [], queue.issues ?? {}, now);
+    findings = res.findings;
+    console.log(`Examined (deferred): ${res.summary.deferredExamined}`);
+    console.log(`Resolved (deferred): ${res.summary.deferredResolved}`);
+    console.log(`Reopened (flagged manual-triage): ${res.summary.deferredReopened}`);
+    console.log(`Examined (open): ${res.summary.openExamined}`);
+    console.log(`Resolved (open): ${res.summary.openResolved}`);
+    console.log(`Flagged manual-triage (open): ${res.summary.openManualTriage}`);
+  } else {
+    const repo = repoSlugFromOrigin(readOriginUrl(process.cwd()));
+    const deferredPass = triageFindings(ledger.findings ?? [], queue.issues ?? {}, (n) => fetchUntrackedIssue(n, repo));
+    const { summary } = deferredPass;
 
-  console.log(`Examined: ${summary.examined}`);
-  console.log(`Resolved: ${summary.resolved}`);
-  console.log(`Reopened (flagged manual-triage): ${summary.reopened}`);
-  console.log(`Untracked/unreachable: ${summary.untrackedOrUnreachable}`);
+    console.log(`Examined: ${summary.examined}`);
+    console.log(`Resolved: ${summary.resolved}`);
+    console.log(`Reopened (flagged manual-triage): ${summary.reopened}`);
+    console.log(`Untracked/unreachable: ${summary.untrackedOrUnreachable}`);
 
-  if (summary.aborted) {
-    console.error(
-      `Aborted: reading issue #${summary.abortedAt} from the forge failed (rate limit, auth failure or no GitHub origin) — stopping run, ` +
-        'reporting the partial result above rather than risking a false classification. No write performed.',
-    );
-    return 1;
+    if (summary.aborted) {
+      console.error(
+        `Aborted: reading issue #${summary.abortedAt} from the forge failed (rate limit, auth failure or no GitHub origin) — stopping run, ` +
+          'reporting the partial result above rather than risking a false classification. No write performed.',
+      );
+      return 1;
+    }
+
+    const openPass = reconcileOpenFindings(deferredPass.findings, queue.issues ?? {}, now);
+    findings = openPass.findings;
+    if (openPass.summary.examined > 0) {
+      console.log(`Examined (open): ${openPass.summary.examined}`);
+      console.log(`Resolved (open): ${openPass.summary.resolved}`);
+      console.log(`Flagged manual-triage (open): ${openPass.summary.manualTriage}`);
+    }
   }
 
   if (dryRun) {
@@ -222,7 +348,7 @@ function main(): number {
     return 0;
   }
 
-  const updatedLedger = { ...ledger, findings, refreshed_at: new Date().toISOString() };
+  const updatedLedger = { ...ledger, findings, refreshed_at: now };
   const archiveDir = path.join(path.dirname(ledgerPath), 'archive');
   const result = installTriagedLedger(ledgerPath, archiveDir, updatedLedger);
   if (!result.ok) {

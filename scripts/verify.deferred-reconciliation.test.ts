@@ -109,15 +109,64 @@ describe('checkDeferredReconciliation / runChecks (advisory shape — ok: true a
     expect(checkDeferredReconciliation(ledgerFile, queueFile)).toEqual([{ id: 'V-DEFER-01', ok: true }]);
   });
 
-  test('violating fixture: single V-DEFER-01 result, still ok: true (advisory), with detail', () => {
+  test('violating fixture (non-BLOCK): single V-DEFER-01 result, still ok: true (advisory), with detail', () => {
     const dir = makeTempDir('deferred-reconciliation-');
     tempDirs.push(dir);
-    const { ledgerFile, queueFile } = writeFixture(dir, [baseFinding({ deferred_to_issue: 305 })], { '305': { status: 'merged' } });
+    const { ledgerFile, queueFile } = writeFixture(dir, [baseFinding({ severity: 'WARN', deferred_to_issue: 305 })], { '305': { status: 'merged' } });
     const results = checkDeferredReconciliation(ledgerFile, queueFile);
     expect(results).toHaveLength(1);
     expect(results[0].id).toBe('V-DEFER-01');
     expect(results[0].ok).toBe(true);
     expect(results[0].detail).toBeDefined();
+  });
+
+  test('violating fixture with unreconciled BLOCK deferral to merged/closed issue returns ok: false', () => {
+    const dir = makeTempDir('deferred-reconciliation-');
+    tempDirs.push(dir);
+    const { ledgerFile, queueFile } = writeFixture(
+      dir,
+      [baseFinding({ id: 'F-00010', severity: 'BLOCK', deferred_to_issue: 305 })],
+      { '305': { status: 'merged' } },
+    );
+    const results = checkDeferredReconciliation(ledgerFile, queueFile);
+    expect(results).toHaveLength(1);
+    expect(results[0].id).toBe('V-DEFER-01');
+    expect(results[0].ok).toBe(false);
+    expect(results[0].detail).toContain('F-00010');
+  });
+
+  test('reconciled BLOCK deferral to merged issue returns ok: true', () => {
+    const dir = makeTempDir('deferred-reconciliation-');
+    tempDirs.push(dir);
+    const { ledgerFile, queueFile } = writeFixture(
+      dir,
+      [baseFinding({ id: 'F-00011', severity: 'BLOCK', deferred_to_issue: 305, reconciled_at: '2026-12-08T00:00:00.000Z' })],
+      { '305': { status: 'merged' } },
+    );
+    expect(checkDeferredReconciliation(ledgerFile, queueFile)).toEqual([{ id: 'V-DEFER-01', ok: true }]);
+  });
+
+  test('CLI exits 1 on unreconciled BLOCK deferral and 0 when only WARN or reconciled rows exist', () => {
+    const script = path.join(import.meta.dir, 'checks', 'deferred-reconciliation.check.ts');
+    const dir = makeTempDir('deferred-reconciliation-cli-');
+    tempDirs.push(dir);
+    const { ledgerFile, queueFile } = writeFixture(
+      dir,
+      [baseFinding({ id: 'F-00012', severity: 'BLOCK', deferred_to_issue: 305 })],
+      { '305': { status: 'closed' } },
+    );
+    const failRes = Bun.spawnSync(['bun', 'run', script, '--ledger', ledgerFile, '--queue', queueFile], { stdout: 'pipe', stderr: 'pipe' });
+    expect(failRes.exitCode).toBe(1);
+    expect(JSON.parse(failRes.stdout.toString()).ok).toBe(false);
+
+    writeFixture(
+      dir,
+      [baseFinding({ id: 'F-00013', severity: 'WARN', deferred_to_issue: 305 })],
+      { '305': { status: 'closed' } },
+    );
+    const okRes = Bun.spawnSync(['bun', 'run', script, '--ledger', ledgerFile, '--queue', queueFile], { stdout: 'pipe', stderr: 'pipe' });
+    expect(okRes.exitCode).toBe(0);
+    expect(JSON.parse(okRes.stdout.toString()).ok).toBe(true);
   });
 
   test('missing ledger file is SKIPped — ok: true, never crashes', () => {

@@ -21,7 +21,7 @@ import { buildReceipt, checkProposal, type Proposal, type SizeContext } from './
 // the queue or a gate verdict could not be read (never read as clear), exit 2 is a usage error.
 
 const USAGE =
-  'Usage: bun run scripts/wave-plan.ts plan [--write] [--campaign-dir <dir>]... [--pace <json|file>] [--usage <json|file>] [--resource <json|file>] [--parallel-max <n>]\n       bun run scripts/wave-plan.ts check-batch <n,n,...> [--light-only] [--campaign-dir <dir>]\n       bun run scripts/wave-plan.ts check --proposal <json|file> [--campaign-dir <dir>]... --pace <json|file> --usage <json|file> [--resource <json|file>] [--parallel-max <n>]';
+  'Usage: bun run scripts/wave-plan.ts plan [--write] [--campaign-dir <dir>]... [--pace <json|file>] [--usage <json|file>] [--resource <json|file>] [--gh-budget <json|file>] [--parallel-max <n>]\n       bun run scripts/wave-plan.ts check-batch <n,n,...> [--light-only] [--campaign-dir <dir>]\n       bun run scripts/wave-plan.ts check --proposal <json|file> [--campaign-dir <dir>]... --pace <json|file> --usage <json|file> [--resource <json|file>] --gh-budget <json|file> [--parallel-max <n>]';
 const DEFAULT_PARALLEL_MAX = 4;
 
 const fail = (code: number, message: string): never => {
@@ -63,7 +63,7 @@ function checkBatchMain(argv: string[]): void {
   console.log(JSON.stringify(proposed));
 }
 
-const PLAN_FLAGS = ['campaign-dir', 'write', 'pace', 'usage', 'resource', 'parallel-max'];
+const PLAN_FLAGS = ['campaign-dir', 'write', 'pace', 'usage', 'resource', 'gh-budget', 'parallel-max'];
 
 /** The `pr_sizing` block of the first campaign's config; a malformed block is a usage error. */
 function sizingOf(config: Config): PrSizing {
@@ -109,6 +109,7 @@ function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, noQueue
     pace: gateFlag(flags.pace, 'pace') as WaveInput['pace'],
     usage: gateFlag(flags.usage, 'usage') as WaveInput['usage'],
     resource: gateFlag(flags.resource, 'resource') as WaveInput['resource'],
+    ghBudget: gateFlag(flags['gh-budget'], 'gh-budget') as WaveInput['ghBudget'],
     sizing: sizingOf(configs[0]),
     verdictFor: (repo, issue) => evaluateCampaignDispatch(dirOf.get(repo)!, issue),
   };

@@ -372,3 +372,60 @@ describe('forge-sync of a linked PR that landed outside the prList window', () =
     expect(entry()).toMatchObject({ status: 'ready' });
   });
 });
+
+describe('forge-sync ledger normalization and closure reconciliation', () => {
+  test('reconciles deferred and stale open findings on newly merged/closed issues, archives prior ledger, and normalizes drift', async () => {
+    await runForgeSync(campaign(), {
+      adapter: fakeForge({
+        issues: [issue(1, { title: 'Fix V-DRY-01 duplication' }), issue(2, { title: 'Unrelated chore' })],
+        prs: { all: [] },
+      }),
+      now: NOW,
+    });
+
+    const ledgerPath = path.join(campaign(), 'findings-ledger.json');
+    const initialLedger = {
+      refreshed_at: NOW,
+      next_id: 4,
+      findings: [
+        { id: 'F-00001', vcode: 'V-DRY-01', severity: 'BLOCK', status: 'deferred', issue_ref: '1', pr_ref: null, deferred_to_issue: 1 },
+        { id: 'F-00002', vcode: 'V-SEC-01', severity: 'BLOCK', status: 'deferred', issue_ref: 2, pr_ref: null, deferred_to_issue: 2 },
+        { id: 'F-00003', vcode: 'V-TEST-01', severity: 'BLOCK', status: 'open', issue_ref: 2, pr_ref: null, deferred_to_issue: null },
+      ],
+    };
+    fs.writeFileSync(ledgerPath, JSON.stringify(initialLedger, null, 2));
+
+    const closing = fakeForge({
+      issues: [
+        issue(1, { state: 'CLOSED', title: 'Fix V-DRY-01 duplication' }),
+        issue(2, { state: 'CLOSED', title: 'Unrelated chore' }),
+      ],
+      prs: { all: [] },
+    });
+    const r = await runForgeSync(campaign(), { adapter: closing, now: '2026-11-17T14:00:00.000Z' });
+
+    const updated = read('findings-ledger.json') as { findings: Array<Record<string, unknown>> };
+    const byId = Object.fromEntries(updated.findings.map((f) => [f.id as string, f]));
+    expect(byId['F-00001']).toMatchObject({
+      issue_ref: 1,
+      status: 'resolved',
+      reconciled_at: '2026-11-17T14:00:00.000Z',
+      reconciliation_rule: 'closed-pr-title-match',
+    });
+    expect(byId['F-00002']).toMatchObject({
+      status: 'open',
+      reconciled_at: '2026-11-17T14:00:00.000Z',
+      reconciliation_rule: 'manual-triage',
+    });
+    expect(byId['F-00003']).toMatchObject({
+      status: 'open',
+      reconciled_at: '2026-11-17T14:00:00.000Z',
+      reconciliation_rule: 'manual-triage',
+    });
+
+    const archived = fs.readdirSync(path.join(campaign(), 'archive')).filter((f) => f.startsWith('findings-ledger-'));
+    expect(archived.length).toBeGreaterThanOrEqual(1);
+    expect(fs.readdirSync(campaign()).filter((f) => f.endsWith('.tmp'))).toEqual([]);
+    expect(summaryLine(r, {})).toContain('ledger:');
+  });
+});

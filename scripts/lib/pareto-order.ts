@@ -1,5 +1,6 @@
 import { DONE_STATUSES } from './campaign-status/queue.ts';
 import type { QueueIssue } from './campaign-status/types.ts';
+import type { GhBudgetVerdict } from './gh-budget.ts';
 import { mergeNextOrder, trunkFixIssues } from './merge-next.ts';
 import type { PaceGateVerdict } from './pace-gate.ts';
 import { resolveEffectiveMode, type PrSizing } from './pr-sizing.ts';
@@ -156,6 +157,8 @@ export function orderIssues(issues: Issues, include: (issue: QueueIssue) => bool
 export const orderReady = (issues: Issues, userQueueOrder: number[] = []): number[] =>
   orderIssues(issues, isCandidate, userQueueOrder);
 
+export type GhBudgetGateVerdict = Pick<GhBudgetVerdict, 'verdict'> & Partial<Omit<GhBudgetVerdict, 'verdict'>>;
+
 export type WaveInput = {
   /** One entry per campaign dir, in flag order; `repo` names its units (`repo#issue`). */
   campaigns: Array<{ repo: string; issues: Issues; userQueueOrder?: number[]; hotFiles?: string[] }>;
@@ -163,6 +166,7 @@ export type WaveInput = {
   pace?: PaceGateVerdict | null;
   usage?: UsageVerdict | null;
   resource?: ResourceGateVerdict | null;
+  ghBudget?: GhBudgetGateVerdict | null;
   /** The dispatch verdict (`dispatchVerdict`), asked only for an implement step; the CLI wires the I/O. */
   verdictFor?: (repo: string, issue: number) => { ok: boolean; reasons: string[] };
   /** Unit ids (`repo#issue`) the orchestrator declares skipped (`checkProposal` R3); they take no part in the fill. */
@@ -187,27 +191,31 @@ export type WavePlan = {
   noNewStarts: boolean;
   pause: boolean;
   idle: boolean;
-  missingGates: Array<'pace' | 'usage' | 'resource'>;
+  missingGates: Array<'pace' | 'usage' | 'resource' | 'gh-budget'>;
 };
 
 const USAGE_PAUSE: UsageVerdictName[] = ['NO-SPAWN', 'STOP-WORKERS', 'PACE-WAIT', 'STOP-CAMPAIGN', 'SKIP'];
 
 /**
- * One wave: the gates, then the fill. `slots` is the least of the pace verdict, the usage workers and
- * `parallelMax` less the live dispatch stamps of every campaign; a pause verdict gives 0 and keeps the
- * merge actions. Fill order: actions (no slot), drain units, continuing units, new units, each in
- * `orderReady` order. A heavy step needs a test slot and is deferred while the resource gate defers.
- * Overlap, migration and hot-file holds compare only units of the same repo and name the blocking
- * peer (`repo#N`) in the hold's `detail`.
+ * One wave: the gates, then the fill. `slots` is the least of the pace verdict, the usage workers,
+ * the gh-budget verdict and `parallelMax` less the live dispatch stamps of every campaign; a pause
+ * verdict gives 0 and keeps the merge actions. Fill order: actions (no slot), drain units,
+ * continuing units, new units, each in `orderReady` order. A heavy step needs a test slot and is
+ * deferred while the resource gate defers. Overlap, migration and hot-file holds compare only units
+ * of the same repo and name the blocking peer (`repo#N`) in the hold's `detail`.
  */
 export function planWave(input: WaveInput): WavePlan {
-  const { campaigns, parallelMax, pace, usage, resource, verdictFor } = input;
+  const { campaigns, parallelMax, pace, usage, resource, ghBudget, verdictFor } = input;
   const skipped = new Set(input.skip ?? []);
   const holdsStamp = (i: QueueIssue): boolean => Boolean(i.dispatch) && !isDone(i);
   const live = campaigns.reduce((n, c) => n + Object.values(c.issues).filter(holdsStamp).length, 0);
-  const pause = pace?.verdict === 'STOP-NEW' || (usage !== null && usage !== undefined && USAGE_PAUSE.includes(usage.verdict));
+  const pause =
+    pace?.verdict === 'STOP-NEW' ||
+    (usage !== null && usage !== undefined && USAGE_PAUSE.includes(usage.verdict)) ||
+    ghBudget?.verdict === 'stop';
   const paceSlots = pace?.verdict === 'THROTTLE' ? 1 : parallelMax;
-  const slots = pause ? 0 : Math.max(0, Math.min(paceSlots, usage?.workers ?? parallelMax, parallelMax - live));
+  const ghBudgetSlots = ghBudget?.verdict === 'back-off' ? 1 : parallelMax;
+  const slots = pause ? 0 : Math.max(0, Math.min(paceSlots, ghBudgetSlots, usage?.workers ?? parallelMax, parallelMax - live));
   const testSlots = resource ? Math.min(slots, resource.batch_size) : slots;
   const lightOnly = resource?.verdict === 'defer';
   const noNewStarts = usage?.verdict === 'NO-NEW-STARTS';
@@ -258,8 +266,14 @@ export function planWave(input: WaveInput): WavePlan {
       }
     }
   }
+  const gateValues: Record<'pace' | 'usage' | 'resource' | 'gh-budget', unknown> = {
+    pace,
+    usage,
+    resource,
+    'gh-budget': ghBudget,
+  };
   const missingGates = cands.some((x) => x.unit.weight === 'heavy')
-    ? (['pace', 'usage', 'resource'] as const).filter((g) => !input[g])
+    ? (['pace', 'usage', 'resource', 'gh-budget'] as const).filter((g) => !gateValues[g])
     : [];
 
   const units: WaveUnit[] = [];

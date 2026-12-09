@@ -95,6 +95,42 @@ describe('migrateFindings', () => {
     const { migrated } = migrateFindings(input);
     expect(migrated).toHaveLength(input.length);
   });
+
+  test('normalizes #N refs, dash placeholders, cross-repo refs, legacy verification_mode, and same-repo deferred URLs', () => {
+    const { migrated, changed } = migrateFindings(
+      [
+        { id: 'F-12', issue_ref: '#5142', pr_ref: '#5247', verification_mode: 'static' },
+        { id: 'F-13', issue_ref: '-', pr_ref: '-', verification_mode: 'read' },
+        { id: 'F-14', issue_ref: 'blackhole#1169', pr_ref: 'blackhole#1172', status: 'superseded' },
+        { id: 'F-15', issue_ref: 100, pr_ref: null, status: 'accepted', notes: 'accepted by orchestrator' },
+        { id: 'F-16', issue_ref: 100, pr_ref: null, status: 'noted' },
+        { id: 'F-17', issue_ref: 100, pr_ref: null, status: 'intentional', accepted_reason: 'expected carry' },
+        {
+          id: 'F-18',
+          issue_ref: 100,
+          pr_ref: null,
+          status: 'deferred',
+          deferred_to_issue: 'https://github.com/CorentinLumineau/monorepo/issues/5512',
+        },
+      ],
+      { repo: 'CorentinLumineau/monorepo' },
+    );
+    expect(changed).toBe(7);
+    const byId = Object.fromEntries(migrated.map((f) => [f.id, f as Record<string, unknown>]));
+    expect(byId['F-12']).toMatchObject({ issue_ref: 5142, pr_ref: 5247, verification_mode: 'reasoned' });
+    expect(byId['F-13']).toMatchObject({ issue_ref: null, pr_ref: null, verification_mode: 'reasoned' });
+    expect(byId['F-14']).toMatchObject({
+      issue_ref: null,
+      external_issue_ref: 'blackhole#1169',
+      pr_ref: null,
+      external_pr_ref: 'blackhole#1172',
+      status: 'resolved',
+    });
+    expect(byId['F-15']).toMatchObject({ status: 'intentional', reason: 'accepted by orchestrator' });
+    expect(byId['F-16']).toMatchObject({ status: 'not-worth', reason: 'migrated from legacy status "noted"' });
+    expect(byId['F-17']).toMatchObject({ status: 'intentional', reason: 'expected carry' });
+    expect(byId['F-18']).toMatchObject({ deferred_to_issue: 5512 });
+  });
 });
 
 describe('runMigration (file protocol, temp-dir isolated)', () => {
