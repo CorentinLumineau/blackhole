@@ -3,7 +3,8 @@ issue: 766
 rulings_checked_at: 5
 ruling_conflicts: []
 type: plan
-status: current
+status: archived
+outcome: implemented
 summary: "Implementation plan widening V-ADR-06 leg 2's scan to the three root companion files (ARCHITECTURE.md, AGENTS.md, README.md) via an explicit file list, closing the coverage gap that left ARCHITECTURE.md's Active Constraints section unscanned for undisclosed ADR reversals"
 review_trigger: "on file change"
 created: 2026-09-04

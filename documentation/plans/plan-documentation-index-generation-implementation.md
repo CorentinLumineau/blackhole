@@ -1,7 +1,8 @@
 ---
 type: plan
 summary: "Standard Track implementation plan for ADR-031 (documentation/INDEX.md generation): Phase 1 task breakdown — summary: frontmatter schema addition, one-time migration, generate-doc-index.ts, advisory round-trip parity signal; Phase 2 (breaking call-site retirement + blocking check + prose updates) deferred as a follow-up"
-status: current
+status: archived
+outcome: implemented
 review_trigger: "on file change"
 created: 2026-09-04
 last_updated: 2026-09-04

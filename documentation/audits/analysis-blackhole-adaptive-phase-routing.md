@@ -1,7 +1,7 @@
 ---
 type: analysis
 summary: "Comparative analysis of blackhole's fixed pipeline against mercure's x-auto router"
-status: draft
+status: current
 review_trigger: "on ADR acceptance"
 created: 2026-07-07
 last_updated: 2026-07-07

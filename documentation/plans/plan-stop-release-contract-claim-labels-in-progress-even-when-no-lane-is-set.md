@@ -1,7 +1,8 @@
 ---
 type: plan
 summary: "Release contract claim labels for issues a stop resets or triages, lane or no lane"
-status: current
+status: archived
+outcome: implemented
 review_trigger: "on release"
 created: 2026-11-27
 last_updated: 2026-11-27

@@ -1,6 +1,7 @@
 ---
 type: plan
-status: current
+status: archived
+outcome: implemented
 review_trigger: "on file change"
 created: 2026-09-04
 last_updated: 2026-09-04

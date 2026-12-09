@@ -1,7 +1,8 @@
 ---
 type: plan
 summary: "Exempt the regenerated documentation/INDEX.md from V-STACK-02 overlap at the prefilter and inside the merge-tree decider, so unrelated doc-carrying PRs stop stacking while a real source conflict still stacks (issue #1303)"
-status: current
+status: archived
+outcome: implemented
 review_trigger: "on a change to the V-STACK-02 overlap predicate or to the set of regenerated files"
 created: 2026-11-18
 last_updated: 2026-11-18

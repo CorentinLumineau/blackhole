@@ -1,7 +1,8 @@
 ---
 type: plan
 summary: "Launch gate Budget card says 'No usage limit' and offers Set usage caps first when no cap is enforced; Adjust asks for the 5-hour stop line, weekly target_at_reset and enabled, deriving no_spawn_at"
-status: current
+status: archived
+outcome: implemented
 review_trigger: "on file change"
 created: 2026-11-18
 last_updated: 2026-11-18
