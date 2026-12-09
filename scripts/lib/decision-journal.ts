@@ -314,13 +314,14 @@ export function buildDecisionJournal(campaignDir: string, opts: DecisionJournalO
   const ledger = loadJson(path.join(campaignDir, 'findings-ledger.json'));
   const queue = loadJson(path.join(campaignDir, 'queue.json'));
   const queueIssues = queue.state === 'ok' && isRecord(queue.value) && isRecord(queue.value.issues) ? queue.value.issues : null;
-  const routesByIssue = new Map<number, Record<string, unknown>>();
+  const routeIdNum = (id: unknown): number => Number(String(id ?? '').replace(/\D/g, '')) || 0;
+  const routesByIssue = new Map<number, { num: number; route: Record<string, unknown> }>();
   if (ledger.state === 'ok' && isRecord(ledger.value) && Array.isArray(ledger.value.routing_decisions)) {
     for (const r of ledger.value.routing_decisions) {
-      if (isRecord(r) && Number.isInteger(r.issue_ref) && (r.issue_ref as number) > 0) {
-        if (isRecord(r.route)) routesByIssue.set(r.issue_ref as number, r.route);
-        else routesByIssue.delete(r.issue_ref as number);
-      }
+      if (!isRecord(r) || !Number.isInteger(r.issue_ref) || (r.issue_ref as number) <= 0 || !isRecord(r.route)) continue;
+      const num = routeIdNum(r.id);
+      const prev = routesByIssue.get(r.issue_ref as number);
+      if (prev === undefined || num >= prev.num) routesByIssue.set(r.issue_ref as number, { num, route: r.route });
     }
   }
   const issueFor = (issueNumber: unknown): Record<string, unknown> | null => {
@@ -330,7 +331,7 @@ export function buildDecisionJournal(campaignDir: string, opts: DecisionJournalO
   };
   const routeFor = (issueNumber: unknown): Record<string, unknown> | null =>
     typeof issueNumber === 'number' && Number.isInteger(issueNumber) && issueNumber > 0
-      ? routesByIssue.get(issueNumber) ?? null
+      ? routesByIssue.get(issueNumber)?.route ?? null
       : null;
 
   const sink: Sink = {

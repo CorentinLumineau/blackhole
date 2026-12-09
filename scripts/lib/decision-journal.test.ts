@@ -330,6 +330,47 @@ describe('security findings', () => {
       expect(shown['parked:PD-4']).toMatchObject({ text: qRoute, reason: eRoute });
     });
   });
+
+  test('out-of-order and malformed routing_decisions rows still keep the highest-id route for security redaction', () => {
+    withTempDir('journal', (root) => {
+      const dir = buildFixture(root);
+      const queuePath = path.join(dir, 'queue.json');
+      const queue = JSON.parse(fs.readFileSync(queuePath, 'utf8'));
+      const secretPareto = 'SSRF vector in webhook fetcher';
+      queue.issues['22'] = { title: 'Harden webhook fetcher', pareto: { gain: 7, effort: 4, priority: 49, scored_at: '2026-11-29T00:00:00Z', rationale: secretPareto } };
+      fs.writeFileSync(queuePath, JSON.stringify(queue));
+
+      const ledgerPath = path.join(dir, 'findings-ledger.json');
+      const ledger = JSON.parse(fs.readFileSync(ledgerPath, 'utf8'));
+      ledger.routing_decisions.push(
+        { id: 'R-00022', issue_ref: 22, route: { security_review_required: true, plan_mode: 'full' }, rationale: 'needs security audit', created_at: '2026-11-28T10:00:00Z' },
+        { id: 'R-00021', issue_ref: 22, route: { security_review_required: false, plan_mode: 'quick' }, rationale: 'initial pass', created_at: '2026-11-28T09:00:00Z' },
+        { id: 'R-00023', issue_ref: 22, route: null, rationale: 'malformed row', created_at: '2026-11-28T11:00:00Z' },
+      );
+      fs.writeFileSync(ledgerPath, JSON.stringify(ledger));
+
+      const qSecret = 'Allow private IP webhook targets?';
+      const eSecret = 'metadata endpoint reachable via redirect';
+      const pendingPath = path.join(dir, 'pending-decisions.json');
+      const pending = JSON.parse(fs.readFileSync(pendingPath, 'utf8'));
+      pending.next_id = 6;
+      pending.decisions.push({ id: 'PD-5', question: qSecret, options: [{ label: 'no' }, { label: 'yes' }], recommended: 0, evidence: eSecret, blocks: [22], created_at: '2026-11-29T01:00:00Z' });
+      fs.writeFileSync(pendingPath, JSON.stringify(pending));
+
+      const hidden = buildDecisionJournal(dir);
+      expect(hidden.skipped).toBe(0);
+      const json = JSON.stringify(hidden);
+      expect(json).not.toContain(secretPareto);
+      expect(json).not.toContain(qSecret);
+      expect(json).not.toContain(eSecret);
+      expect(hidden.records.find((r) => r.id === 'pareto:22')).toMatchObject({ reason: null });
+      expect(hidden.records.find((r) => r.id === 'parked:PD-5')).toMatchObject({ text: 'Security-sensitive decision (details withheld)', reason: null });
+
+      const shown = buildDecisionJournal(dir, { includeSecurityText: true });
+      expect(shown.records.find((r) => r.id === 'pareto:22')?.reason).toBe(secretPareto);
+      expect(shown.records.find((r) => r.id === 'parked:PD-5')).toMatchObject({ text: qSecret, reason: eSecret });
+    });
+  });
 });
 
 describe('read-only', () => {

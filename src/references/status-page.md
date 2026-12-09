@@ -233,7 +233,7 @@ sees at a glance where the run stands and what to do:
    that fails the decision-record contract is counted, never drawn, and noted as `N records
    skipped`. The page carries the newest 200 non-route and 100 route rows, text and reason cut
    at 300 characters; rotated decision-log archives are never loaded by the page, only on demand
-   through `scripts/decision-journal.ts --include-archives`. The page never passes
+   through `scripts/decision-journal.ts --include-archives`. The Decisions panel never passes
    `--include-security-text`, so `V-SEC-*` finding summaries/reasons and any text tied to a
    security-sensitive issue (`isSecuritySensitive(issue, route?)`: `V-SEC-<n>` in title or
    labels, or `security_review_required: true`) stay off it — route rationale (flag-name text
