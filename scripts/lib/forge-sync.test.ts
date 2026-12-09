@@ -842,6 +842,19 @@ describe('syncQueue — blocked-entry recheck', () => {
     expect(both.queue.issues['8']).toMatchObject({ status: 'ready', notes: 'recheck-released blocker-landed #9,#10' });
   });
 
+  test('a blocker already done in the queue and closed on the forge releases without a closed-list read', () => {
+    const q = queueOf({ '8': { depends_on: [7], notes: 'blocked' }, '7': { status: 'merged' } });
+    const r = sync({ queue: q, issues: [issue(8)] });
+    expect(r.queue.issues['8']).toMatchObject({ status: 'ready', notes: 'recheck-released blocker-landed #7' });
+  });
+
+  test('a pending decision that blocks a non-owner-gated entry keeps it blocked despite a landed blocker', () => {
+    const q = queueOf({ '8': { depends_on: [7], notes: 'blocked' } });
+    const r = sync({ queue: q, issues: [issue(8), issue(7, { state: 'CLOSED' })], blockedRecheck: recheck({ ownerDecisions: {}, pendingBlocks: new Set(['8']), read: new Set() }) });
+    expect(r.queue.issues['8']).toMatchObject({ status: 'blocked', notes: 'blocked' });
+    expect(r.rechecked).toEqual([]);
+  });
+
   test('a PR outside the window counts only through its landing read', () => {
     const q = queueOf({ '8': { notes: 'blocked on #9' } });
     const landing = { state: 'merged' as const, mergedAt: '2026-11-17T10:00:00Z', mergeCommitSha: null };
@@ -920,6 +933,12 @@ describe('blockedEntriesToRead', () => {
     const queue = q({ '1': entry({ recheck_at: '2026-11-15T00:00:00Z' }), '2': entry({ recheck_at: '2026-11-10T00:00:00Z' }), '3': entry() });
     const issues = [issue(1, { updatedAt: '2026-11-14T00:00:00Z' }), issue(2, { updatedAt: '2026-11-14T00:00:00Z' }), issue(3, { state: 'CLOSED' })];
     expect(blockedEntriesToRead(queue, issues, 25)).toEqual([2]);
+  });
+
+  test('skips the keys a pending decision blocks', () => {
+    const queue = q({ '1': entry(), '2': entry() });
+    const issues = [issue(1, { updatedAt: '2026-11-11T00:00:00Z' }), issue(2, { updatedAt: '2026-11-12T00:00:00Z' })];
+    expect(blockedEntriesToRead(queue, issues, 25, new Set(['2']))).toEqual([1]);
   });
 
   test('a null queue reads nothing', () => {

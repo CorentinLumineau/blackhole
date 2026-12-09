@@ -90,9 +90,9 @@ export const PR_CLOSED_UNMERGED = 'pr-closed-unmerged';
 export const RECHECK_RELEASED = 'recheck-released';
 /** Issues whose comments one sync reads for the owner-decision recheck; the rest wait for the next sync. */
 export const BLOCKED_RECHECK_COMMENT_CAP = 25;
-/** The comment an answered pending decision leaves on its issue (`decision-parking.md`). */
+/** The comment that answers a pending decision on its issue: a manual convention, not written by `campaign-record.ts resolve`. A comment older than the block still counts (the entry records no block time), so only an id that is no longer pending releases an entry. */
 export const OWNER_DECISION_COMMENT = /\bOwner decision (PD-\d+)\b/i;
-/** Author associations whose `Owner decision PD-NN` comment counts: a commenter with write access, never an outside account on a public repo. */
+/** Author associations whose `Owner decision PD-NN` comment counts: the repo's owner and its members and collaborators (a role may be read-only), never an outside account on a public repo. */
 export const OWNER_ASSOCIATIONS: ReadonlySet<string> = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 /** Notes the recheck never releases: each one carries its own decision (a close-or-reroute, a conflict, a trunk fix, a drain refusal, a permanent escalation) or cites an issue as context rather than as a blocker (a tracker, a sequence, a duplicate). */
 const NEVER_RELEASE = /^linked-pr-landed\b|merge-conflict-semantic|waiting-on-trunk-fix|\bci-red\b|\brestack\b|\bartifact-unpromoted\b|\blabel-missing\b|^blocked-escalated:Permanent|\btracking issue\b|\bin sequence\b|\bduplicate of\b/i;
@@ -261,14 +261,15 @@ const ownerGated = (e: SyncedEntry, queue: Record<string, SyncedEntry>): boolean
 
 /**
  * The queue keys whose issue comments to read for the owner-decision recheck: owner-gated blocked entries
- * on an open issue updated since the entry last read it (`recheck_at`), newest update first, at most `cap`.
+ * on an open issue updated since the entry last read it (`recheck_at`), newest update first, at most `cap`;
+ * `skip` holds the keys a pending decision blocks, which the sync will not release however they read.
  */
-export function blockedEntriesToRead(queue: SyncInput['queue'], issues: ForgeIssue[], cap: number): number[] {
+export function blockedEntriesToRead(queue: SyncInput['queue'], issues: ForgeIssue[], cap: number, skip: ReadonlySet<string> = new Set()): number[] {
   const all = (queue?.issues ?? {}) as Record<string, SyncedEntry>;
   const open = new Map(issues.filter((i) => i.state === 'OPEN').map((i) => [String(i.number), i.updatedAt ?? null] as const));
   return Object.entries(all)
     .filter(([key, e]) => {
-      if (!open.has(key) || !ownerGated(e, all)) return false;
+      if (!open.has(key) || skip.has(key) || !ownerGated(e, all)) return false;
       const updated = open.get(key);
       const read = typeof e.recheck_at === 'string' ? Date.parse(e.recheck_at) : Number.NaN;
       return Number.isNaN(read) || updated === null || Date.parse(updated) > read;
@@ -393,13 +394,13 @@ export function syncQueue(input: SyncInput): SyncResult {
 
   // A blocked entry whose wait is over goes back to `ready`; the fail-closed rules are on `SyncInput.blockedRecheck`.
   const rc = input.blockedRecheck;
-  const landedOnForge = (n: number): boolean => forgeState.get(String(n)) === 'CLOSED' || prRows.get(n)?.state === 'MERGED' || input.landings?.[n]?.state === 'merged';
+  const landedOnForge = (n: number): boolean => DONE_STATUSES.includes(issues[String(n)]?.status ?? '') || forgeState.get(String(n)) === 'CLOSED' || prRows.get(n)?.state === 'MERGED' || input.landings?.[n]?.state === 'merged';
   for (const [key, entry] of Object.entries(issues)) {
     if (forgeState.get(key) !== 'OPEN' || !rechecks(entry)) continue;
     const n = Number(key);
+    if (rc?.pendingBlocks.has(key)) continue;
     if (waitReason(entry, issues).owner) {
       const decision = rc?.ownerDecisions[key];
-      if (rc?.pendingBlocks.has(key)) continue;
       if (decision && !rc.pendingIds.has(decision.id) && decision.id !== entry.recheck_decision) {
         issues[key] = { ...entry, status: 'ready', notes: `${RECHECK_RELEASED} owner-decision ${decision.id}`, recheck_decision: decision.id, recheck_at: rc.readAt };
         rechecked.push({ issue: n, reason: 'owner-decision', ref: decision.id });
