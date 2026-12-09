@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
+import * as childProcess from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { cleanupDirEntries, makeTempDir } from './lib/fs.ts';
@@ -7,7 +8,7 @@ import { MERGE_COMMAND_TIMEOUT_MS, MERGE_TRAIN_LOCK_LEASE_MS } from './lib/merge
 import type { CiVerdict } from './lib/merge-gate/ci-verdict.ts';
 import type { PrReadiness } from './lib/merge-gate/pr-readiness.ts';
 import type { PrLanding } from './lib/forge-adapter/pr-landing.ts';
-import { main, runStep, spawnMerge, type MainIo, type StepDeps, type StepRun } from './merge-train.ts';
+import { main, makeDeps, runStep, spawnMerge, type MainIo, type StepDeps, type StepRun } from './merge-train.ts';
 
 const T0 = new Date('2026-12-03T12:00:00.000Z');
 const sha = (pr: number): string => String(pr % 10).repeat(40);
@@ -405,5 +406,66 @@ describe('spawnMerge', () => {
   });
   test('throws when the command cannot be spawned', () => {
     expect(() => spawnMerge(['/nonexistent/merge-binary'])).toThrow();
+  });
+});
+
+describe('makeDeps targetHealth', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = makeTempDir('merge-train-deps');
+  });
+  afterEach(() => {
+    cleanupDirEntries(dir);
+    fs.rmdirSync(dir);
+  });
+  const config = (extra: Record<string, unknown> = {}): string => {
+    const file = path.join(dir, 'config.json');
+    fs.writeFileSync(file, JSON.stringify({ decisions: { owner_gate: { pending_label: 'p', approved_label: 'a', gate_workflow: 'gate' } }, ...extra }));
+    return file;
+  };
+  const mockApi = (checkRuns: unknown[]) =>
+    spyOn(childProcess, 'spawnSync').mockImplementation(((_cmd: string, args: string[]) => {
+      const endpoint = args[3];
+      const body = endpoint.includes('/check-runs') ? { total_count: checkRuns.length, check_runs: checkRuns } : { sha: 'b'.repeat(40) };
+      return { status: 0, stdout: JSON.stringify(body), stderr: '' };
+    }) as never);
+
+  test('reads the branch tip and judges its check runs, honouring ignored_checks', () => {
+    const spy = mockApi([{ name: 'verify', status: 'completed', conclusion: 'failure' }, { name: 'Vercel', status: 'completed', conclusion: 'failure' }]);
+    try {
+      expect(makeDeps(config()).targetHealth('o/n', 'main')).toMatchObject({ verdict: 'red', failing: ['verify', 'Vercel'] });
+      expect(makeDeps(config({ merge_ready: { ignored_checks: ['^Vercel'] } })).targetHealth('o/n', 'main')).toMatchObject({ verdict: 'red', failing: ['verify'], ignored: ['Vercel'] });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test('the remaining wiring is bound to the queue repo and the process clock', () => {
+    const spy = mockApi([]);
+    try {
+      const deps = makeDeps(config());
+      expect(deps.pendingLabel).toBe('p');
+      expect(deps.now().getTime()).toBeGreaterThan(0);
+      expect(deps.pidAlive(process.pid)).toBe(true);
+      for (const call of [() => deps.readiness('o/n', 1), () => deps.landing('o/n', 1), () => deps.updateBranch('o/n', 1, 'c'.repeat(40))]) {
+        try {
+          call();
+        } catch {
+          // the stubbed forge reply is not a PR; only the binding to the real readers is under test
+        }
+      }
+      expect(spy).toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test('a green tip is green', () => {
+    const spy = mockApi([{ name: 'verify', status: 'completed', conclusion: 'success' }]);
+    try {
+      expect(makeDeps(config()).targetHealth('o/n', 'main').verdict).toBe('green');
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
