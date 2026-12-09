@@ -132,7 +132,7 @@ export type QueueLike = { issues?: Record<string, unknown> };
 /**
  * Refuses any push target that is not a bare `<lane>/issue-N[-slug]` branch of an issue in the
  * queue. `parseCampaignWorkerBranch` also accepts `refs/heads/` and `origin/` forms; a push target
- * must be the bare branch name, so those are refused here.
+ * must be the bare branch name, and the `startsWith` test on the raw input is what refuses them.
  */
 export const assertOwnedBranch = (branch: string, queue: QueueLike): void => {
   const parsed = parseCampaignWorkerBranch(branch);

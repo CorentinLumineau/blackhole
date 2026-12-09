@@ -414,6 +414,8 @@ describe('assertOwnedBranch', () => {
     expect(() => assertOwnedBranch('blackhole/issue-9-fix', QUEUE)).toThrow(/refusing to push/);
     expect(() => assertOwnedBranch('origin/blackhole/issue-2', QUEUE)).toThrow(/refusing to push/);
     expect(() => assertOwnedBranch('refs/heads/blackhole/issue-2-fix', QUEUE)).toThrow(/refusing to push/);
+    expect(() => assertOwnedBranch('blackhole/issue-02-fix', QUEUE)).toThrow(/refusing to push/);
+    expect(() => assertOwnedBranch('blackhole/issue-23-fix', { issues: { '2': {} } })).toThrow(/refusing to push/);
   });
 });
 
