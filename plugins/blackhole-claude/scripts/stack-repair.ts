@@ -6,7 +6,8 @@ import { changePrBase } from './lib/forge-adapter/github-rest.ts';
 import { listNativeStacks } from './lib/forge-adapter/github.ts';
 import { guardNativeMember, readRecordedStackApi, type GuardVerdict } from './lib/native-stack.ts';
 import { changeGiteaPrBase, giteaApiSlug } from './lib/forge-adapter/gitea.ts';
-import { readPrHeadSha, readPrLanding, type PrLanding, type PrRowFetcher } from './lib/forge-adapter/pr-landing.ts';
+import { readPrHeadRef, readPrHeadSha, readPrLanding, type PrLanding, type PrRowFetcher } from './lib/forge-adapter/pr-landing.ts';
+import { isValidBranchRef, uniqueLaneFromLabels } from './lib/stack-parent.ts';
 import { parseFlags, requireFlag, type Flags } from './lib/argv-flags.ts';
 import {
   changedFileCount,
@@ -45,8 +46,10 @@ export type StackedIssue = {
   title?: string;
   status?: string;
   pr?: number | null;
+  labels?: string[];
   stacked_on?: number | null;
   stacked_on_pr?: number | null;
+  parent_branch?: string | null;
   parent_tip_sha?: string | null;
   [key: string]: unknown;
 };
@@ -69,19 +72,55 @@ export type StackedChild = {
 
 const OPEN_STATUSES_EXCLUDED = new Set(['merged', 'closed']);
 
+export type ResolveBranchOptions = {
+  repoSlug?: string;
+  forge?: ForgeType;
+  fetchRow?: PrRowFetcher;
+  allowForge?: boolean;
+};
+
+export type ResolveIssueBranchInput = ResolveBranchOptions & {
+  issueId: number;
+  entry?: StackedIssue;
+  explicitBranch?: string | null;
+  pr?: number | null;
+  recordedParentBranch?: string | null;
+};
+
+/**
+ * Resolve the head branch for a queue issue across stack repair/capture/restack.
+ * Precedence: explicit CLI branch > `readPrHeadRef` when `allowForge` is true and a PR exists >
+ * recorded `parent_branch` (for a matching `stacked_on` parent) > unique lane from `labels` >
+ * `childBranchFor(issueId)`.
+ */
+export const resolveIssueBranch = (input: ResolveIssueBranchInput): string => {
+  if (typeof input.explicitBranch === 'string' && input.explicitBranch !== '') return input.explicitBranch;
+  const pr = input.pr ?? input.entry?.pr ?? null;
+  if (input.allowForge === true && input.repoSlug && pr != null) {
+    const ref = readPrHeadRef(input.forge ?? 'github', input.repoSlug, pr, input.fetchRow);
+    if (ref !== null) return ref;
+  }
+  if (isValidBranchRef(input.recordedParentBranch)) return input.recordedParentBranch;
+  return childBranchFor(input.issueId, uniqueLaneFromLabels(input.entry?.labels));
+};
+
 /**
  * Open children stacked on `parentIssue`, ascending by issue number. A child whose own status is
  * already `merged`/`closed` needs no repair; everything else does, including one whose
  * `parent_tip_sha` was never recorded — that child is reported with a null tip so `planRepair`
  * can refuse loudly instead of the caller never learning it exists.
  */
-export const findStackedChildren = (issues: QueueIssues, parentIssue: number): StackedChild[] =>
+export const findStackedChildren = (
+  issues: QueueIssues,
+  parentIssue: number,
+  opts: ResolveBranchOptions = {},
+): StackedChild[] =>
   Object.entries(issues)
     .filter(([, issue]) => effectiveParent(issues, issue) === parentIssue && !OPEN_STATUSES_EXCLUDED.has(issue.status ?? ''))
     .map(([id, issue]) => ({
       issue: Number(id),
       pr: issue.pr ?? null,
-      branch: childBranchFor(Number(id)),
+      branch: resolveIssueBranch({ issueId: Number(id), entry: issue, ...opts }),
       parentTipSha: issue.parent_tip_sha ?? null,
     }))
     .sort((a, b) => a.issue - b.issue);
@@ -237,8 +276,13 @@ export const verifyChildFileCount = (expected: number, observed: number): Verdic
       };
 
 /** Verifies the commit that was published, so the evidence cannot drift onto a stale local branch. */
-export const verifyPublishedReplay = (repoRoot: string, target: string, sha: string, expectedFiles: number): Verdict =>
-  verifyChildFileCount(expectedFiles, changedFileCount(repoRoot, target, sha, true));
+export const verifyPublishedReplay = (
+  repoRoot: string,
+  target: string,
+  sha: string,
+  expectedFiles: number,
+  git: GitRunner = realGit,
+): Verdict => verifyChildFileCount(expectedFiles, changedFileCount(repoRoot, target, sha, true, git));
 
 export type MergeSettings = RepoMergeSettings;
 
@@ -273,24 +317,40 @@ const forgeOf = (flags: Flags): ForgeType => (typeof flags.forge === 'string' ? 
 
 const fetchMergeSettings = (forge: ForgeType, repoSlug: string): MergeSettings | null => readRepoMergeSettings(forge, repoSlug);
 
-const capture = (flags: Flags): number => {
+const capture = (flags: Flags, fetchRow?: PrRowFetcher, git: GitRunner = realGit): number => {
   const queuePath = requireFlag(flags, 'queue');
   const repoRoot = requireFlag(flags, 'repo-root');
   const childIssue = Number(requireFlag(flags, 'child-issue'));
   const parentIssue = Number(requireFlag(flags, 'parent-issue'));
-  const parentBranch = typeof flags['parent-branch'] === 'string' ? flags['parent-branch'] : childBranchFor(parentIssue);
+  const repoSlug = typeof flags['repo-slug'] === 'string' ? flags['repo-slug'] : null;
+  const forge = forgeOf(flags);
+  const queue = readQueue(queuePath);
+  const issues = queue.issues ?? {};
+  const childEntry = issues[String(childIssue)];
+  const parentEntry = issues[String(parentIssue)];
+  const parentBranch = resolveIssueBranch({
+    issueId: parentIssue,
+    entry: parentEntry,
+    explicitBranch: typeof flags['parent-branch'] === 'string' ? flags['parent-branch'] : null,
+    recordedParentBranch: childEntry?.stacked_on === parentIssue ? childEntry.parent_branch : null,
+    repoSlug: repoSlug ?? undefined,
+    forge,
+    fetchRow,
+    allowForge: repoSlug !== null,
+  });
 
-  const tip = revParse(repoRoot, parentBranch);
+  const tip = parentBranch.startsWith('-')
+    ? null
+    : (revParse(repoRoot, parentBranch, git) ?? revParse(repoRoot, `origin/${parentBranch}`, git));
   if (tip === null) {
     console.error(`cannot resolve ${parentBranch} in ${repoRoot} — the parent tip must be captured while its branch still exists`);
     return 1;
   }
 
-  const repoSlug = typeof flags['repo-slug'] === 'string' ? flags['repo-slug'] : null;
   if (repoSlug === null) {
     console.log('no --repo-slug given — skipping the squash-merge warning (merge settings not read)');
   } else {
-    const settings = fetchMergeSettings(forgeOf(flags), repoSlug);
+    const settings = fetchMergeSettings(forge, repoSlug);
     if (settings === null) console.log(`could not read merge settings for ${repoSlug} — squash-merge warning not evaluated`);
     else {
       const warning = squashMergeWarning(settings);
@@ -305,14 +365,12 @@ const capture = (flags: Flags): number => {
     return 0;
   }
 
-  const queue = readQueue(queuePath);
-  const entry = queue.issues?.[String(childIssue)];
-  if (entry === undefined) {
+  if (childEntry === undefined) {
     console.error(`issue #${childIssue} is not in ${queuePath}`);
     return 1;
   }
-  entry.stacked_on = parentIssue;
-  entry.parent_tip_sha = tip;
+  childEntry.stacked_on = parentIssue;
+  childEntry.parent_tip_sha = tip;
   const failure = writeQueue(queuePath, queue);
   if (failure !== null) {
     console.error(`state-write-guard refused install: ${failure}`);
@@ -457,15 +515,15 @@ const applyOneRepair = (
     return false;
   }
 
-  const kind: ParentLanding = classifyParentLanding({ repoRoot, parentTip, target, forge: ctx.parentState });
+  const kind: ParentLanding = classifyParentLanding({ repoRoot, parentTip, target, forge: ctx.parentState, git });
   const action = landingAction(kind);
   console.log(`#${child.issue}: parent landing is "${kind}" — action ${action}`);
-  const expectedFiles = changedFileCount(repoRoot, parentTip, child.branch);
+  const expectedFiles = changedFileCount(repoRoot, parentTip, child.branch, false, git);
 
   if (!retargetAndVerify(child, base, repoSlug, ctx.forge, nativeRetargetGuard(path.join(repoRoot, '.blackhole')))) return false;
 
   if (action === 'retarget-only') {
-    const observed = changedFileCount(repoRoot, target, child.branch, true);
+    const observed = changedFileCount(repoRoot, target, child.branch, true, git);
     const counts = verifyChildFileCount(expectedFiles, observed);
     console.log(`#${child.issue}: repair — no commit, no push needed; ${counts.reason}`);
     printCiRetrigger(ctx.forge, child, base, action, null);
@@ -499,10 +557,10 @@ const applyOneRepair = (
     return true;
   }
 
-  if (!fastForwardLocal(repoRoot, result.sha)) {
+  if (!fastForwardLocal(repoRoot, result.sha, git)) {
     console.error(`#${child.issue}: pushed ${result.sha} but the local fast-forward failed (dirty tree, wrong HEAD or diverged local branch) — local ${child.branch} is stale`);
   }
-  const counts = verifyPublishedReplay(repoRoot, target, result.sha, expectedFiles);
+  const counts = verifyPublishedReplay(repoRoot, target, result.sha, expectedFiles, git);
   console.log(`#${child.issue}: repair — ${counts.reason}; pushed ${result.sha} as a fast-forward`);
   console.log(`#${child.issue}: review_carry: ${result.reviewCarry}`);
   printCiRetrigger(ctx.forge, child, base, action, result.sha);
@@ -520,7 +578,12 @@ const repair = (flags: Flags, fetchRow?: PrRowFetcher, git: GitRunner = realGit)
 
   const queue = readQueue(queuePath);
   const forge = forgeOf(flags);
-  const all = findStackedChildren(queue.issues ?? {}, parentIssue);
+  const all = findStackedChildren(queue.issues ?? {}, parentIssue, {
+    repoSlug,
+    forge,
+    fetchRow,
+    allowForge: (flags.apply === true && only !== null) || fetchRow !== undefined,
+  });
   const selected = only === null ? all : all.filter((c) => c.issue === only);
   const children = deriveParentTips(selected, queue.issues ?? {}, parentIssue, forge, repoSlug, fetchRow);
   if (children.length === 0) {
@@ -575,25 +638,49 @@ const repair = (flags: Flags, fetchRow?: PrRowFetcher, git: GitRunner = realGit)
 // Late or lazy restack: the child gains overlap with an open parent, or conflicts against it. An
 // ordinary merge of the parent head; a parent whose head no longer descends from the recorded tip
 // (force-pushed by its author) is replayed with the recorded tip as the merge base instead.
-const restack = (flags: Flags): number => {
+const restack = (flags: Flags, fetchRow?: PrRowFetcher, git: GitRunner = realGit): number => {
   const queuePath = requireFlag(flags, 'queue');
   const repoRoot = requireFlag(flags, 'repo-root');
   const repoSlug = requireFlag(flags, 'repo-slug');
   const childIssue = Number(requireFlag(flags, 'child-issue'));
   const parentPr = typeof flags['parent-pr'] === 'string' ? Number(flags['parent-pr']) : undefined;
+  const queue = readQueue(queuePath);
+  const issues = queue.issues ?? {};
+  const entry = issues[String(childIssue)];
   const parentIssue =
     typeof flags['parent-issue'] === 'string'
       ? Number(flags['parent-issue'])
-      : issueOfPr(readQueue(queuePath).issues ?? {}, parentPr);
-  const parentBranch =
-    typeof flags['parent-branch'] === 'string'
-      ? flags['parent-branch']
-      : parentIssue !== undefined
-        ? childBranchFor(parentIssue)
-        : requireFlag(flags, 'parent-branch');
+      : issueOfPr(issues, parentPr);
+  const parentEntry = parentIssue !== undefined ? issues[String(parentIssue)] : undefined;
+  const forge = forgeOf(flags);
+  const allowForge = flags.apply === true || fetchRow !== undefined;
+  const explicitParentBranch = typeof flags['parent-branch'] === 'string' ? flags['parent-branch'] : null;
+  const effectiveParentPr = parentPr ?? parentEntry?.pr ?? null;
+  const matchingEdge =
+    (parentIssue !== undefined && entry?.stacked_on === parentIssue) ||
+    (effectiveParentPr !== null && entry?.stacked_on_pr === effectiveParentPr);
 
-  const queue = readQueue(queuePath);
-  const entry = queue.issues?.[String(childIssue)];
+  let parentBranch: string;
+  if (explicitParentBranch !== null) {
+    parentBranch = explicitParentBranch;
+  } else if (parentIssue !== undefined) {
+    parentBranch = resolveIssueBranch({
+      issueId: parentIssue,
+      entry: parentEntry,
+      pr: effectiveParentPr,
+      recordedParentBranch: matchingEdge ? entry?.parent_branch : null,
+      repoSlug,
+      forge,
+      fetchRow,
+      allowForge,
+    });
+  } else {
+    const fromPr =
+      allowForge && effectiveParentPr !== null ? readPrHeadRef(forge, repoSlug, effectiveParentPr, fetchRow) : null;
+    const fromEdge = fromPr ?? (matchingEdge && isValidBranchRef(entry?.parent_branch) ? entry.parent_branch : null);
+    parentBranch = fromEdge ?? requireFlag(flags, 'parent-branch');
+  }
+
   if (entry === undefined) {
     console.error(`issue #${childIssue} is not in ${queuePath}`);
     return 1;
@@ -601,10 +688,17 @@ const restack = (flags: Flags): number => {
   const child: StackedChild = {
     issue: childIssue,
     pr: entry.pr ?? null,
-    branch: childBranchFor(childIssue),
+    branch: resolveIssueBranch({
+      issueId: childIssue,
+      entry,
+      explicitBranch: typeof flags['child-branch'] === 'string' ? flags['child-branch'] : null,
+      repoSlug,
+      forge,
+      fetchRow,
+      allowForge,
+    }),
     parentTipSha: entry.parent_tip_sha ?? null,
   };
-  const forge = forgeOf(flags);
   const plan = planRestack(child, parentBranch, repoSlug, repoRoot, forge);
   if (plan.refusal !== null) {
     console.error(`#${childIssue}: REFUSED — ${plan.refusal}`);
@@ -616,22 +710,22 @@ const restack = (flags: Flags): number => {
     return 0;
   }
 
-  if (!gitFetch(repoRoot, parentBranch)) {
+  if (!gitFetch(repoRoot, parentBranch, git)) {
     console.error(`#${childIssue}: git fetch origin ${parentBranch} failed`);
     return 1;
   }
-  const parentHead = revParse(repoRoot, `origin/${parentBranch}`);
+  const parentHead = revParse(repoRoot, `origin/${parentBranch}`, git);
   if (parentHead === null) {
     console.error(`#${childIssue}: cannot resolve origin/${parentBranch}`);
     return 1;
   }
   if (!retargetAndVerify(child, parentBranch, repoSlug, forge, nativeRetargetGuard(path.join(repoRoot, '.blackhole')))) return 1;
 
-  const forcePushed = child.parentTipSha !== null && !isAncestor(repoRoot, child.parentTipSha, parentHead);
+  const forcePushed = child.parentTipSha !== null && !isAncestor(repoRoot, child.parentTipSha, parentHead, git);
   const push = { remote: 'origin', queue };
   const result = forcePushed
-    ? replayMerge({ repoRoot, child: child.branch, newBase: parentHead, mergeBase: child.parentTipSha as string, push })
-    : restackOnto({ repoRoot, child: child.branch, parentHead, push });
+    ? replayMerge({ repoRoot, child: child.branch, newBase: parentHead, mergeBase: child.parentTipSha as string, push, git })
+    : restackOnto({ repoRoot, child: child.branch, parentHead, push, git });
   if (result.status === 'conflict') {
     console.error(`#${childIssue}: restack conflict in: ${result.conflicts.join(', ')} — nothing pushed`);
     return 1;
@@ -645,7 +739,7 @@ const restack = (flags: Flags): number => {
     return 1;
   }
   if (result.status === 'merged') {
-    fastForwardLocal(repoRoot, result.sha);
+    fastForwardLocal(repoRoot, result.sha, git);
     console.log(`#${childIssue}: restacked onto ${parentBranch} with ${result.sha} as a fast-forward push`);
     printCiRetrigger(forge, child, parentBranch, 'restack', result.sha);
   } else {
@@ -710,7 +804,7 @@ const USAGE = `Usage:
       --repo-slug <owner/repo> --base <branch> --parent-issue <M> \\
       [--child-issue <N> --apply] [--parent-state merged|closed-unmerged] [--forge <github|gitea>] [--accept-patch-id-change]
   bun run scripts/stack-repair.ts restack --queue <path> --repo-root <abs> \\
-      --repo-slug <owner/repo> --child-issue <N> (--parent-issue <M> | --parent-branch <b>) [--parent-pr <P>] [--forge <github|gitea>] [--apply]
+      --repo-slug <owner/repo> --child-issue <N> (--parent-issue <M> | --parent-branch <b> | --parent-pr <P>) [--child-branch <b>] [--parent-pr <P>] [--forge <github|gitea>] [--apply]
   bun run scripts/stack-repair.ts parent-landed --repo-slug <owner/repo> [--forge <github|gitea>] (--parent-pr <P> | --queue <path> --child-issue <N>) [--parent-state open|merged|closed-unmerged]
       (exit 0 merged, 1 open, 4 closed unmerged, 3 unreadable)
   bun run scripts/stack-repair.ts merge-method --queue <path> --repo-slug <owner/repo> [--forge <github|gitea>] --issue <N>   (exit 3: hold)`;
@@ -719,9 +813,9 @@ export const main = (argv: string[], fetchRow?: PrRowFetcher, git: GitRunner = r
   const [subcommand, ...rest] = argv;
   const flags = parseFlags(rest);
   try {
-    if (subcommand === 'capture') return capture(flags);
+    if (subcommand === 'capture') return capture(flags, fetchRow, git);
     if (subcommand === 'repair') return repair(flags, fetchRow, git);
-    if (subcommand === 'restack') return restack(flags);
+    if (subcommand === 'restack') return restack(flags, fetchRow, git);
     if (subcommand === 'merge-method') return mergeMethod(flags);
     if (subcommand === 'parent-landed') return parentLanded(flags, fetchRow);
   } catch (error) {
