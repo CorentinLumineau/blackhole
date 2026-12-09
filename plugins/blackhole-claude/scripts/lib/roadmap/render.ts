@@ -73,19 +73,19 @@ const rowOf = (n: number, issue: QueueIssue): RoadmapRow => ({
 });
 
 /** What an owner-only issue waits for, or null when the owner is not the one it waits on. */
-function ownerWait(issue: QueueIssue, issues: Record<string, QueueIssue>): string | null {
+function ownerWait(issue: QueueIssue, issues: Record<string, QueueIssue>, ownerGateLabel?: string): string | null {
   if (issue.status !== 'blocked') return null;
-  const reason = waitReason(issue, issues);
+  const reason = waitReason(issue, issues, ownerGateLabel);
   if (reason.owner) return reason.waitsOn;
   const notes = (issue.notes ?? '').trim();
   return ADDRESSES_OWNER.test(notes) ? oneLine(notes) : null;
 }
 
-export function buildRoadmap(queue: QueueJson | undefined): RoadmapModel {
+export function buildRoadmap(queue: QueueJson | undefined, ownerGateLabel?: string): RoadmapModel {
   const issues = Object.fromEntries(Object.entries(queue?.issues ?? {}).filter(([key]) => isSameRepoKey(key)));
   const isOpen = (i: QueueIssue) => !DONE_STATUSES.includes(i.status ?? '');
   const open = orderIssues(issues, isOpen, queue?.user_queue_order);
-  const waits = new Map(open.map((n) => [n, ownerWait(issues[String(n)], issues)]));
+  const waits = new Map(open.map((n) => [n, ownerWait(issues[String(n)], issues, ownerGateLabel)]));
 
   const owner: RoadmapRow[] = open
     .filter((n) => waits.get(n) !== null)
