@@ -2,6 +2,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { readJsonFile } from '../fs.ts';
 import { installStateFile } from '../state-write-guard.ts';
+import { DONE_STATUSES } from './queue.ts';
+import type { QueueIssue } from './types.ts';
 
 // Decision parking (`decision-parking.md`, ADR-059): every owner question the campaign raises is
 // parked here by default, and `/blackhole decide` asks them all in one round. `.blackhole/pending-decisions.json`
@@ -167,21 +169,34 @@ export function resolvePendingDecision(file: PendingFile, id: string): { file: P
   return { file: { ...file, decisions: file.decisions.filter((d) => d !== decision) }, decision };
 }
 
-export type WakeCardQuestion = PendingDecision & { waiting_items: number };
+/**
+ * A blocked issue that already merged or closed while its question waited: a parallel session may
+ * have settled it, so the round shows what landed before the owner's answer is applied.
+ */
+export type LandedBlock = { issue: number; status: string; pr: number | null };
+export type WakeCardQuestion = PendingDecision & { waiting_items: number; landed?: LandedBlock[] };
 export type WakeBatch = { total: number; blocked_items: number[]; cards: WakeCardQuestion[][] };
 
 /**
  * The decision round (`decide`, and `wake` after it ends the absence): every parked decision, the most-blocking first (oldest first on a tie), in
  * cards of at most four questions — one AskUserQuestion call (or one decision-card set) per card.
  */
-export function wakeBatch(list: PendingDecision[]): WakeBatch {
+export function wakeBatch(list: PendingDecision[], issues?: Record<string, QueueIssue> | null): WakeBatch {
+  const landedOf = (d: PendingDecision): LandedBlock[] =>
+    d.blocks.flatMap((n) => {
+      const issue = issues?.[String(n)];
+      return issue && DONE_STATUSES.includes(issue.status ?? '') ? [{ issue: n, status: issue.status as string, pr: issue.pr ?? null }] : [];
+    });
   const sorted = list
     .map((d, i) => ({ d, i }))
     .sort(
       (a, b) =>
         b.d.blocks.length - a.d.blocks.length || a.d.created_at.localeCompare(b.d.created_at) || a.i - b.i,
     )
-    .map(({ d }) => ({ ...d, waiting_items: d.blocks.length }));
+    .map(({ d }) => {
+      const landed = landedOf(d);
+      return { ...d, waiting_items: d.blocks.length, ...(landed.length ? { landed } : {}) };
+    });
   const cards: WakeCardQuestion[][] = [];
   for (let i = 0; i < sorted.length; i += QUESTIONS_PER_CARD) cards.push(sorted.slice(i, i + QUESTIONS_PER_CARD));
   const blocked_items = [...new Set(list.flatMap((d) => d.blocks))].sort((a, b) => a - b);
