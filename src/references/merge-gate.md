@@ -234,7 +234,10 @@ multi-PR operation. Compute the merge order and execute sequentially:
 3. For each issue in that order: re-check `mergeEligible(issue)` (a `merge_after` entry may resolve
    mid-batch as earlier PRs merge), then run the normal `phase-loop.md` § Merge protocol for that
    one PR (merge method per `merge-risk.md`; `phase-loop.md` steps 1-2 may be satisfied by § 9's batch verdict when opted in), then persist `queue.json` (`status: merged`, `refreshed_at` bump)
-   **before** moving to the next issue in the order.
+   **before** moving to the next issue in the order. Before each merge, read the check verdict of
+   `target_branch`'s tip (`scripts/ci-verdict.ts`) and stop the sweep when it is red, pending or
+   unreadable: individually green PRs can turn the target red together, and the next merge must not
+   stack on a red base.
 4. If the merged PR had open stacked children, run step 4.6's recovery (§ 7) for each of them
    inside this loop, before the next issue's turn. A recovered child gets a new head, so it must
    re-reach CI green before its own turn in the batch. That costs one CI cycle per stack level;
@@ -253,8 +256,14 @@ from memory. `scripts/merge-train.ts` and `scripts/lib/merge-gate/merge-train.ts
 for the lock, the classification (ready, waiting, stuck, blocked) and the state transitions.
 
 - **Queue file** (`.blackhole/merge-train.json`): `version`, `repo`, `merge_command` (an argv
-  array with `{pr}` and `{head}`, spawned without a shell), optional `stuck_after_minutes` and
-  `drift_exit_code`, and `prs[]`. The caller orders `prs[]`; `mergeNextOrder` can feed it.
+  array with `{pr}` and `{head}`, spawned without a shell), optional `stuck_after_minutes`,
+  `drift_exit_code` and `target_branch` (default `main`), and `prs[]`. The caller orders `prs[]`; `mergeNextOrder` can feed it.
+- **Target health**: before the write-ahead `merging` persist, `step` reads the check verdict of
+  `target_branch`'s tip (`ignored_checks` applies as for PR readiness; `required_checks` applies only for the
+  names that ran on the tip, since a pull_request-only check such as `pr-lint` never runs there, and
+  a skipped-only tip with none of them present is pending with `missing_config`). Only green lets the merge proceed; red, pending and an unreadable read hold every
+  ready PR `queued` and return `action: none` with `target: {branch, state, reason}`, where `state`
+  is `red`, `pending` or `unreadable`. A later call merges once the target is green.
 - **Merge command exits**: 0 merged, 124 gate timeout (one rerun), `drift_exit_code` base drift
   (one rebase through `updatePrBranch`, never on an owner-gated PR), anything else blocks the PR.
 - **Exit codes**: 0 for every verdict (blocked, stuck and `locked` are data), 1 for an invalid
