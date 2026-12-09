@@ -11,7 +11,7 @@ type PrRow = {
   merged?: boolean;
   merged_at?: string | null;
   merge_commit_sha?: string | null;
-  head?: { sha?: string | null } | null;
+  head?: { sha?: string | null; ref?: string | null } | null;
 };
 
 /**
@@ -37,20 +37,27 @@ const defaultFetch = (forge: ForgeType, repo: string, pr: number): PrRow | null 
   return null;
 };
 
+const fetchPrRow = (
+  forge: ForgeType,
+  repo: string,
+  pr: number,
+  fetchRow: PrRowFetcher = defaultFetch,
+): PrRow | null => {
+  if (forge !== 'github' && forge !== 'gitea') return null;
+  try {
+    return fetchRow(forge, repo, pr);
+  } catch {
+    return null;
+  }
+};
+
 /** The landing of `pr`, read through the forge's REST channel. Null when the read fails or the forge has no reader. */
 export const readPrLanding = (
   forge: ForgeType,
   repo: string,
   pr: number,
   fetchRow: PrRowFetcher = defaultFetch,
-): PrLanding | null => {
-  if (forge !== 'github' && forge !== 'gitea') return null;
-  try {
-    return prLandingFromRow(fetchRow(forge, repo, pr));
-  } catch {
-    return null;
-  }
-};
+): PrLanding | null => prLandingFromRow(fetchPrRow(forge, repo, pr, fetchRow));
 
 /**
  * Head commit of `pr` as the forge reports it. A merged PR keeps this value after its branch is
@@ -63,11 +70,21 @@ export const readPrHeadSha = (
   pr: number,
   fetchRow: PrRowFetcher = defaultFetch,
 ): string | null => {
-  if (forge !== 'github' && forge !== 'gitea') return null;
-  try {
-    const sha = fetchRow(forge, repo, pr)?.head?.sha;
-    return typeof sha === 'string' && /^[0-9a-f]{40}$/.test(sha) ? sha : null;
-  } catch {
-    return null;
-  }
+  const sha = fetchPrRow(forge, repo, pr, fetchRow)?.head?.sha;
+  return typeof sha === 'string' && /^[0-9a-f]{40}$/.test(sha) ? sha : null;
+};
+
+/**
+ * Head branch ref of `pr` as the forge reports it (e.g. `antigravity/issue-2065`).
+ * Null when the read fails or the ref is missing, empty, whitespace-containing, or dash-leading.
+ */
+export const readPrHeadRef = (
+  forge: ForgeType,
+  repo: string,
+  pr: number,
+  fetchRow: PrRowFetcher = defaultFetch,
+): string | null => {
+  const ref = fetchPrRow(forge, repo, pr, fetchRow)?.head?.ref;
+  if (typeof ref !== 'string' || ref === '' || ref.startsWith('-') || /\s/.test(ref)) return null;
+  return ref;
 };

@@ -1,7 +1,8 @@
 ---
 type: plan
 summary: "Claim the issue on the forge with the consumer claim_labels at implementer dispatch"
-status: current
+status: archived
+outcome: implemented
 review_trigger: "on file change"
 created: 2026-11-26
 last_updated: 2026-11-26

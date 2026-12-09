@@ -149,6 +149,18 @@ describe('wakeBatch — one round, most-blocking first, four per card', () => {
   test('nothing parked ⇒ no cards', () => {
     expect(wakeBatch([])).toEqual({ total: 0, blocked_items: [], cards: [] });
   });
+
+  test('a question whose blocked issue already merged or closed names it in landed', () => {
+    const { file } = addPendingDecision({ next_id: 1, decisions: [] }, {
+      question: 'Move or keep #6960?', options: [{ label: 'Move' }, { label: 'Keep' }], recommended: 0,
+      blocks: [6960, 6961, 6962], created_at: '2026-12-08T10:00:00.000Z',
+    });
+    const issues = { '6960': { status: 'merged', pr: 6992 }, '6961': { status: 'closed' }, '6962': { status: 'ready' } };
+    const [question] = wakeBatch(file.decisions, issues).cards.flat();
+    expect(question.landed).toEqual([{ issue: 6960, status: 'merged', pr: 6992 }, { issue: 6961, status: 'closed', pr: null }]);
+    expect(wakeBatch(file.decisions).cards.flat()[0]).not.toHaveProperty('landed');
+    expect(wakeBatch(file.decisions, { '6962': { status: 'ready' } }).cards.flat()[0]).not.toHaveProperty('landed');
+  });
 });
 
 describe('campaign-record park / decide / resolve', () => {

@@ -1,7 +1,8 @@
 ---
 type: plan
 summary: "Migrate the Gitea forge backend from the archived tea CLI to gt 2.0 used as a transport over REST v1: gt-cli.ts is the sole spawn site with a Graphite identity gate, every adapter call goes through gt api with stdin bodies, doctor, stack-repair, the V-FORGE-01 check and docs follow, with ADR-066 amending ADR-027"
-status: current
+status: archived
+outcome: implemented
 review_trigger: "on issue-close #1519"
 created: 2026-11-29
 last_updated: 2026-11-30

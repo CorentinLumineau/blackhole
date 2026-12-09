@@ -2,7 +2,8 @@
 issue: #1692
 type: plan
 summary: "Refuse a dash-leading branch before git fetch in stack-repair.ts and merge-base-guard.ts (V-SEC-01)"
-status: current
+status: archived
+outcome: implemented
 review_trigger: "on issue-close #1692"
 created: 2026-11-30
 last_updated: 2026-11-30

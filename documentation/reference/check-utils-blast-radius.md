@@ -4,7 +4,7 @@ summary: "Blast-radius reference for shared check-utils.ts consumers across scri
 status: current
 review_trigger: "on check-utils.ts or scripts/checks/*.check.ts import change"
 created: 2026-07-26
-last_updated: 2026-12-04
+last_updated: 2026-12-08
 related:
   - scripts/checks/check-utils.ts
   - scripts/verify.ts
@@ -22,14 +22,14 @@ This note is the consumer graph for `V-SCOPE-03` planning — update it when imp
 | Symbol | Kind | Contract |
 |--------|------|----------|
 | `root` | `string` | Absolute repo root (`path.resolve(import.meta.dirname, '..', '..')`) |
-| `read(rel)` | function | Sync UTF-8 read of `path.join(root, rel)` |
+| `read(rel)` | function | Sync UTF-8 read of `path.join(root, rel)` with `{{INCLUDE:...}}` expansion |
 | `CheckResult` | type | `{ id: string; ok: boolean; detail?: string }` — one verify assertion row |
 
 `scripts/verify.ts` glob-discovers `scripts/checks/*.check.ts`, calls each module's
 `runChecks(): CheckResult[]`, and aggregates results. Any change to the `CheckResult` shape
 is **BREAKING** for all rows below.
 
-## `CheckResult` consumers (58 modules)
+## `CheckResult` consumers (69 modules)
 
 All paths are repo-relative. Imports verified against `main` at issue #410; refreshed at issue
 #462 (added `hooks.check.ts`, `stop-mode.check.ts` — both landed on `main` since #410 and were
@@ -69,7 +69,13 @@ comment is now checked against a live scan by `V-BLASTRADIUS-01` on every `bun r
 closing the recurring six-time drift — #410/#462/#498/#570/#882/#945 — this history documents);
 refreshed again at #1981 (`scripts/plugin-update-signal.ts` imports `root` for default
 `--plugin-root`; re-measured with the § Maintenance `rg` command #2: 100 files under `scripts/`
-import from `check-utils.ts` today).
+import from `check-utils.ts` today); refreshed again at #2066 (found during #2022 / PR #2064,
+which added `consumer-release-imposition.check.ts` and bumped `check-utils.ts` to `101`): added
+`consumer-release-imposition.check.ts` plus 7 pre-existing missing modules (`doc-related`,
+`retired-config-keys`, `skill-modes-hint`, `sleep-choke-point`, `stacking-only`,
+`status-coverage`, `status-page-wiring`), corrected drifted `Imports` cells (`schema.check.ts`,
+`stop-mode.check.ts`), reconciled non-check `scripts/` helpers and test-file counts, and
+re-measured all three § Maintenance scopes (`70`, `101`, `52`).
 
 | Consumer | Imports from `check-utils.ts` | Role |
 |----------|-------------------------------|------|
@@ -93,6 +99,7 @@ import from `check-utils.ts` today).
 | `scripts/checks/companion-docs.check.ts` | `read`, `CheckResult` | Companion documentation checks |
 | `scripts/checks/config-gate.check.ts` | `read`, `CheckResult` | Config gate marker checks |
 | `scripts/checks/config-registration.check.ts` | `read`, `root`, `CheckResult` | Config-key registration checks |
+| `scripts/checks/consumer-release-imposition.check.ts` | `root`, `CheckResult` | Consumer-facing prompt release imposition checks (`V-RELEASE-01`) |
 | `scripts/checks/content-gates.check.ts` | `root`, `read`, `CheckResult` | Content gate marker checks |
 | `scripts/checks/control-char.check.ts` | `root`, `CheckResult` | Control-character source integrity checks |
 | `scripts/checks/coverage-regression.check.ts` | `read`, `CheckResult` | Coverage regression gate checks |
@@ -100,6 +107,7 @@ import from `check-utils.ts` today).
 | `scripts/checks/deferred-reconciliation.check.ts` | `root`, `CheckResult` | Deferred-finding reconciliation checks |
 | `scripts/checks/design-track.check.ts` | `read`, `CheckResult` | Design-track gate checks |
 | `scripts/checks/doc-health.check.ts` | `root`, `CheckResult` | Doc-tree health + INDEX.md integrity checks |
+| `scripts/checks/doc-related.check.ts` | `read`, `root`, `CheckResult` | Advisory `doc-related` lookup grounding checks (`V-DOCRELATED-01`) |
 | `scripts/checks/forge-adapter-routing.check.ts` | `root`, `CheckResult` | Forge-adapter CLI routing checks |
 | `scripts/checks/gate-content-contract.check.ts` | `read`, `CheckResult` | R-003 Gate Content Contract checks |
 | `scripts/checks/gate-resolution-citation.check.ts` | `read`, `CheckResult` | Gate-resolution clause citation checks |
@@ -121,11 +129,17 @@ import from `check-utils.ts` today).
 | `scripts/checks/queue-coherence.check.ts` | `root`, `CheckResult` | Live `.blackhole/queue.json` coherence checks |
 | `scripts/checks/read-json-file.check.ts` | `root`, `CheckResult` | Bare `JSON.parse`-of-`readFileSync` checks |
 | `scripts/checks/reformulation-surface.check.ts` | `read`, `root`, `CheckResult` | Reformulation-surface checks |
+| `scripts/checks/retired-config-keys.check.ts` | `read`, `root`, `CheckResult` | Retired config-key consumer and registration checks (`V-CONFIG-04`) |
 | `scripts/checks/route-shape.check.ts` | `read`, `root`, `CheckResult` | Route field-set parity checks |
-| `scripts/checks/schema.check.ts` | `root`, `read`, `CheckResult` | JSON schema checks |
+| `scripts/checks/schema.check.ts` | `read`, `CheckResult` | JSON schema checks |
 | `scripts/checks/single-writer.check.ts` | `read`, `CheckResult` | Single-writer invariant checks |
+| `scripts/checks/skill-modes-hint.check.ts` | `read`, `CheckResult` | `SKILL.md` `argument-hint` and `AGENTS.md` mode-table parity checks (`V-HINT-01/02`) |
+| `scripts/checks/sleep-choke-point.check.ts` | `read`, `root`, `CheckResult` | Decision-parking choke-point routing checks (`V-SLEEP-01`) |
+| `scripts/checks/stacking-only.check.ts` | `read`, `root`, `CheckResult` | Stacking-only config and prose invariant checks (`V-STACK-03`) |
 | `scripts/checks/staging-schema.check.ts` | `read`, `CheckResult` | Durable-artifact staging schema checks |
-| `scripts/checks/stop-mode.check.ts` | `read`, `CheckResult` | Campaign stop-mode gate checks |
+| `scripts/checks/status-coverage.check.ts` | `read`, `CheckResult` | Config-block status-page coverage table checks (`V-CONFIG-03`) |
+| `scripts/checks/status-page-wiring.check.ts` | `read`, `CheckResult` | Run-path status-page citation checks (`V-STATUSPAGE-01`) |
+| `scripts/checks/stop-mode.check.ts` | `read`, `root`, `CheckResult` | Campaign stop-mode gate checks |
 | `scripts/checks/test-integrity.check.ts` | `read`, `CheckResult` | Test integrity checks |
 | `scripts/checks/tree-registry.check.ts` | `read`, `CheckResult` | Committed target-tree registry checks |
 | `scripts/checks/v-test09-hooks-claim.check.ts` | `read`, `CheckResult` | Hooks-only coverage-claim checks |
@@ -135,15 +149,32 @@ import from `check-utils.ts` today).
 | `scripts/checks/vocabulary.check.ts` | `root`, `CheckResult` | Vocabulary / naming checks |
 | `scripts/checks/worker-git-safety.check.ts` | `read`, `CheckResult` | Worker git safety checks |
 
-**Count:** 59 `*.check.ts` domain modules + `verify.ts` = **60** direct `CheckResult` consumers.
+**Count:** 69 `*.check.ts` domain modules + `verify.ts` = **70** direct `CheckResult` consumers.
 
-## `root`-only consumer (no `CheckResult`)
+## Non-check `scripts/` consumers (no `CheckResult`)
 
 | Consumer | Imports | Notes |
 |----------|---------|-------|
-| `scripts/lib/check-common.ts` | `root` | Shared cross-domain helpers (ADR-007 R6 / #375); imported by some `*.check.ts` modules |
+| `scripts/analyze-doc06-citations.ts` | `root` | Comment-citation scan helper |
+| `scripts/backfill-adr-frontmatter.ts` | `root` | ADR lifecycle frontmatter backfill CLI |
+| `scripts/decision-log-append.ts` | `root` | Single-writer `decision-log.md` append CLI |
+| `scripts/doc-health-signal.ts` | `root` | Scope-1 doc-tree health signal CLI |
+| `scripts/generate-doc-index.ts` | `root` | Root `documentation/INDEX.md` generator CLI |
+| `scripts/lib/check-common.ts` | `root`, `read` | Shared cross-domain helpers (ADR-007 R6 / #375); imported by `*.check.ts` modules |
+| `scripts/lib/mercure-vcode-snapshot.ts` | `root` | Mercure V-code snapshot generator CLI |
+| `scripts/migrate-doc-index-summaries.ts` | `root` | Root `documentation/INDEX.md` summary migration CLI |
+| `scripts/plugin-update-signal.ts` | `root` | Release-tag update signal CLI (default `--plugin-root`) |
+| `scripts/triage-deferred-findings.ts` | `root` | Deferred-findings ledger triage CLI |
 
-Changes to `root` resolution affect every check module above **plus** `check-common.ts`.
+**Non-test helper count:** **10** modules (`10` `root`, `1` `read`). In addition, **21** `*.test.ts`
+files match § Maintenance scan #2 (`11` importing `root`, `9` importing `read`, plus
+`scripts/verify.check-utils-blast-radius.test.ts` whose inline test fixtures match the
+`from ['"].*check-utils` substring scan), bringing the full `scripts/**/*.ts` superset to
+`70 + 10 + 21 = 101`.
+
+Changes to `root` resolution affect all 47 `root`-importing `*.check.ts` modules above (plus any
+`read()`-importing check transitively via `path.join(root, rel)`), all 10 non-test `scripts/`
+helpers (`57` non-test direct `root` importers total), and 11 direct test importers.
 
 ## Indirect consumers
 
@@ -158,11 +189,11 @@ Changes to `root` resolution affect every check module above **plus** `check-com
 | Change | Classification | Affected consumers |
 |--------|----------------|-------------------|
 | Add optional field to `CheckResult` | TRANSPARENT (if optional) | Type-only; runtime unchanged |
-| Rename / remove `CheckResult` field | BREAKING | All 58 direct consumers + verify output formatting |
-| Change `runChecks()` return type away from `CheckResult[]` | BREAKING | `verify.ts` + every `*.check.ts` |
+| Rename / remove `CheckResult` field | BREAKING | All 70 direct consumers (`69` `*.check.ts` + `verify.ts`) + verify output formatting |
+| Change `runChecks()` return type away from `CheckResult[]` | BREAKING | `verify.ts` + all 69 `*.check.ts` |
 | Move `CheckResult` to another module | BREAKING | All import sites (grep `check-utils`) |
-| Change `root` path resolution | BREAKING | All 57 checks + `check-common.ts` |
-| Change `read()` encoding or path join | BREAKING | Modules importing `read()` — see the `Imports` column in the consumer table above |
+| Change `root` path resolution | BREAKING | Direct `root` importers (`47` `*.check.ts` + `10` non-test `scripts/` helpers + `11` test files = `68`) plus `read()` callers via `path.join(root, rel)` |
+| Change `read()` encoding or path join | BREAKING | Modules importing `read()` (`41` `*.check.ts` + `check-common.ts` + `9` test files; `52` matches in scan #3) — see the `Imports` column in the consumer table above |
 
 **Overall blast radius:** HIGH — `CheckResult` is the shared verify wire format across the
 entire `scripts/checks/` domain split (ADR-007 T5/R2').
@@ -181,18 +212,18 @@ reconciliation. Re-run all three and update every consumer of the corresponding 
 
 ```bash
 # 1. This table's own scope — *.check.ts domain modules + verify.ts (the "Count:" line above).
-rg -l "from ['\"].*check-utils" scripts/checks/*.check.ts scripts/verify.ts | wc -l   # 59
+rg -l "from ['\"].*check-utils" scripts/checks/*.check.ts scripts/verify.ts | wc -l   # 70
 
 # 2. Every scripts/ file (tests and utility scripts included) importing anything from
 #    check-utils.ts — a strict superset of #1. This is what check-utils.ts's own header
 #    comment ("Dependency blast-radius (N direct consumers)") should always match — and, as of
 #    issue #960, is now mechanically enforced by V-BLASTRADIUS-01
 #    (scripts/checks/check-utils-blast-radius.check.ts) rather than only prescribed here.
-rg -l "from ['\"].*check-utils" scripts --glob '!wt-*' | wc -l                        # 100
+rg -l "from ['\"].*check-utils" scripts --glob '!wt-*' | wc -l                        # 101
 
 # 3. Files anywhere under scripts/ that import the `read` symbol specifically — a subset of
 #    #2, orthogonal to #1 (a file can import `read` without being a *.check.ts module, e.g.
 #    scripts/lib/check-common.ts's readComposedAgentDoc).
 rg -l "from ['\"].*check-utils" scripts --glob '!wt-*' \
-  | xargs grep -lE "import\s*\{[^}]*\bread\b" | wc -l                              # 44
+  | xargs grep -lE "import\s*\{[^}]*\bread\b" | wc -l                              # 52
 ```

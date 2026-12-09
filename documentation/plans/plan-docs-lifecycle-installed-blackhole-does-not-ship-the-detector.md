@@ -1,7 +1,8 @@
 ---
 type: plan
 summary: "Make the Claude plugin bundle ship the bash-invoked detector scripts and root-anchor the planner's detect-doc-schema.sh calls"
-status: current
+status: archived
+outcome: implemented
 review_trigger: "on file change"
 created: 2026-11-23
 last_updated: 2026-11-23

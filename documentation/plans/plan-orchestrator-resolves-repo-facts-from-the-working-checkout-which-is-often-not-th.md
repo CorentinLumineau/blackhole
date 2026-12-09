@@ -1,7 +1,8 @@
 ---
 type: plan
 summary: "Protocol fix: mandatory post-merge + turn-start main-clone freshness refresh so orchestrator repo-facts reads never operate on a stale checkout"
-status: current
+status: archived
+outcome: implemented
 review_trigger: "on file change"
 created: 2026-09-03
 last_updated: 2026-09-03

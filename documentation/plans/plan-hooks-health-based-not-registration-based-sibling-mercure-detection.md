@@ -1,7 +1,8 @@
 ---
 type: plan
 summary: "Add a health-verification leg to blackhole's sibling-mercure defer guard so a registered-but-broken mercure install no longer silently stands down blackhole's own containment; Option A partial fix per issue #969's owner-ruled design"
-status: current
+status: archived
+outcome: implemented
 issue: #969
 review_trigger: "on file change"
 created: 2026-09-07

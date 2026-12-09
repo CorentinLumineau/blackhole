@@ -108,4 +108,36 @@ describe('pr-lint exact Closes set (V-GIT-01)', () => {
   test('a single-issue PR whose commit names its issue is unchanged', () => {
     expect(group('Closes #7', ['fix: x\n\nCloses #7']).code).toBe(0);
   });
+
+  test('quoted review_trigger prose with issue-close #N is ignored when PR closes #7', () => {
+    const r = group('review_trigger: "on issue-close #1626"\n\nCloses #7', ['fix: x\n\nCloses #7']);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain('pr-lint: OK');
+  });
+
+  test('hyphenated or word-prefixed prose alone fails with no issue link', () => {
+    for (const body of ['on issue-close #1626', 'on issue-close (#1626)', 'on issue-close + #1626', 'pre-closes #4', 'foo_closes #5']) {
+      const r = group(body, []);
+      expect(r.code).toBe(1);
+      expect(r.out).toContain('no issue link');
+    }
+  });
+
+  test('standalone closing keywords across comma, space, and parens continue to match', () => {
+    const comma = group('Closes #1, fixes #2', ['feat: a\n\nCloses #1', 'feat: b\n\nCloses #2']);
+    expect(comma.code).toBe(0);
+    expect(comma.out).toContain('pr-lint: OK');
+
+    const space = group('Closes #1 fixes #2', ['feat: a\n\nCloses #1', 'feat: b\n\nCloses #2']);
+    expect(space.code).toBe(0);
+    expect(space.out).toContain('pr-lint: OK');
+
+    const tightComma = group('Closes #1,fixes #2', ['feat: a\n\nCloses #1', 'feat: b\n\nCloses #2']);
+    expect(tightComma.code).toBe(0);
+    expect(tightComma.out).toContain('pr-lint: OK');
+
+    const parens = group('(closes #3)', ['fix: c\n\nCloses #3']);
+    expect(parens.code).toBe(0);
+    expect(parens.out).toContain('pr-lint: OK');
+  });
 });

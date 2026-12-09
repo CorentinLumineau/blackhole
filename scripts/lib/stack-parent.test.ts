@@ -3,9 +3,11 @@ import {
   collectParentFiles,
   formatStackMergeOrder,
   globsMatchFiles,
+  isOwnedQueueBranch,
   pickStackParent,
   planPackageRoot,
   planTouchPaths,
+  snapshotParentBranches,
   underRoot,
   stackMergeOrder,
   touchPathsOverlap,
@@ -443,5 +445,78 @@ describe('a plan path normalizing above the repo root is dropped (#1462 review)'
     expect(planTouchPaths('---\npackage_root: apps/invest\n---\n## Touch-Paths\n- `lib/a.ts`\n- `../../../etc/x.ts`\n')).toEqual([
       'apps/invest/lib/a.ts',
     ]);
+  });
+});
+
+describe('lane-prefixed and PR headRefName stack parent resolution (#2096)', () => {
+  test('pickStackParent prefers parentBranches[parent] over label lane and default', () => {
+    const q = {
+      '2065': { status: 'in-flight', pr: 2067, labels: ['in-progress:cursor'], touch_paths: ['scripts/a.ts'] },
+      '2070': { status: 'ready', pr: null, touch_paths: ['scripts/a.ts'] },
+    };
+    expect(pickStackParent(q, 2070, { parentBranches: { '2065': 'antigravity/issue-2065' } })).toEqual({
+      parent: 2065,
+      parentBranch: 'antigravity/issue-2065',
+      parentPr: 2067,
+      issueLinkKeyword: 'Part of',
+    });
+    expect(pickStackParent(q, 2070, { parentBranches: { '2065': 'antigravity/issue-2065-slug' } })?.parentBranch).toBe(
+      'antigravity/issue-2065-slug',
+    );
+  });
+
+  test('pickStackParent falls back to unique laneOfLabel when parentBranches omits parent', () => {
+    const q = {
+      '2065': { status: 'in-flight', pr: 2067, labels: ['blackhole/backlog', 'in-progress:antigravity'], touch_paths: ['scripts/a.ts'] },
+      '2066': { status: 'in-flight', pr: 2068, labels: ['agent:codex'], touch_paths: ['scripts/b.ts'] },
+      '2070': { status: 'ready', pr: null, touch_paths: ['scripts/a.ts'] },
+      '2071': { status: 'ready', pr: null, touch_paths: ['scripts/b.ts'] },
+    };
+    expect(pickStackParent(q, 2070)?.parentBranch).toBe('antigravity/issue-2065');
+    expect(pickStackParent(q, 2071)?.parentBranch).toBe('codex/issue-2066');
+  });
+
+  test('pickStackParent falls back to blackhole/issue-N on empty parentBranches or ambiguous/absent lane labels', () => {
+    const q = {
+      '2065': { status: 'in-flight', pr: 2067, labels: ['in-progress:antigravity', 'in-progress:cursor'], touch_paths: ['scripts/a.ts'] },
+      '2070': { status: 'ready', pr: null, touch_paths: ['scripts/a.ts'] },
+    };
+    expect(pickStackParent(q, 2070, { parentBranches: { '2065': '' } })?.parentBranch).toBe('blackhole/issue-2065');
+  });
+
+  test('snapshotParentBranches extracts open PR headRefName keyed by queue issue ID', () => {
+    const issues = {
+      '2065': { status: 'in-flight', pr: 2067 },
+      '2066': { pr: 2068 },
+      '2069': { status: 'merged', pr: 2069 },
+      '2070': { status: 'ready', pr: null },
+    };
+    const snapshot = {
+      status: 'ok' as const,
+      filesSource: 'refs' as const,
+      prs: [
+        { number: 2067, headRefName: 'antigravity/issue-2065', headSha: 'a', baseRefName: 'main', isFork: false, draft: false, createdAt: null, files: [] },
+        { number: 2068, headRefName: 'cursor/issue-2066', headSha: 'b', baseRefName: 'main', isFork: false, draft: false, createdAt: null, files: [] },
+        { number: 2069, headRefName: 'blackhole/issue-2069', headSha: 'c', baseRefName: 'main', isFork: false, draft: false, createdAt: null, files: [] },
+      ],
+    };
+    expect(snapshotParentBranches(issues, snapshot)).toEqual({
+      '2065': 'antigravity/issue-2065',
+      '2066': 'cursor/issue-2066',
+    });
+    expect(snapshotParentBranches(issues, { status: 'unknown', reason: 'down' })).toEqual({});
+  });
+
+  test('isOwnedQueueBranch matches all campaign lanes for queued issues and rejects unknown branches', () => {
+    const issues = { '2065': { status: 'in-flight', pr: 2067 } };
+    expect(isOwnedQueueBranch('antigravity/issue-2065', issues)).toBe(true);
+    expect(isOwnedQueueBranch('cursor/issue-2065', issues)).toBe(true);
+    expect(isOwnedQueueBranch('codex/issue-2065', issues)).toBe(true);
+    expect(isOwnedQueueBranch('claude/issue-2065', issues)).toBe(true);
+    expect(isOwnedQueueBranch('blackhole/issue-2065', issues)).toBe(true);
+    expect(isOwnedQueueBranch('antigravity/issue-2065-fix', issues)).toBe(true);
+    expect(isOwnedQueueBranch('antigravity/issue-9999', issues)).toBe(false);
+    expect(isOwnedQueueBranch('feature/custom', issues)).toBe(false);
+    expect(isOwnedQueueBranch('main', issues)).toBe(false);
   });
 });

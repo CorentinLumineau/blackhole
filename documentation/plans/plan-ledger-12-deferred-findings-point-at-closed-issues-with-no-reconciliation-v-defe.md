@@ -1,7 +1,8 @@
 ---
 type: plan
 summary: "Fixes the missing archive-snapshot step in scripts/triage-deferred-findings.ts (blackhole-state.md § Write protocol) discovered while re-measuring issue #958's stale 12-finding premise against the live 39-finding V-DEFER-01 backlog"
-status: current
+status: archived
+outcome: implemented
 review_trigger: "on triage-deferred-findings.ts change"
 created: 2026-09-07
 last_updated: 2026-09-07

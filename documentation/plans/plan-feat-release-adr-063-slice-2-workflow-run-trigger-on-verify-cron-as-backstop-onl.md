@@ -1,7 +1,8 @@
 ---
 type: plan
 summary: "Run release-cadence on workflow_run of Verify on main, with the cron as backstop and ADR-063 M2 ancestor freshness replacing the exact-SHA check"
-status: current
+status: archived
+outcome: implemented
 review_trigger: "on release workflow, release-cadence, or release script change"
 created: 2026-11-26
 last_updated: 2026-11-26

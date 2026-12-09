@@ -1,7 +1,8 @@
 ---
 type: plan
 summary: "Refuse a state-file write whose entity container type (array vs object) differs from the live file, and non-numeric issue keys"
-status: current
+status: archived
+outcome: implemented
 review_trigger: "on file change"
 created: 2026-11-26
 last_updated: 2026-11-26
