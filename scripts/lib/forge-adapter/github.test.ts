@@ -220,6 +220,31 @@ describe('GitHubForgeAdapter (REST)', () => {
     }
   });
 
+  describe('issue comments', () => {
+    const comment = (id: number, body: string | null, extra: Record<string, unknown> = {}) => ({ id, body, created_at: `2026-11-1${id}T00:00:00Z`, ...extra });
+
+    test('issueComments lists the comments of one issue, oldest first, with their ids, bodies and times', async () => {
+      mockApi(() => ({ stdout: [comment(1, 'first'), comment(2, 'Owner decision PD-5: go'), comment(3, null)] }));
+      expect(await adapter.issueComments(78)).toEqual([
+        { id: 1, body: 'first', createdAt: '2026-11-11T00:00:00Z' },
+        { id: 2, body: 'Owner decision PD-5: go', createdAt: '2026-11-12T00:00:00Z' },
+        { id: 3, body: '', createdAt: '2026-11-13T00:00:00Z' },
+      ]);
+      expect(calls).toEqual([{ method: 'GET', endpoint: 'repos/owner/repo/issues/78/comments?per_page=100', body: undefined }]);
+    });
+
+    test('a failed read throws instead of answering an empty list', async () => {
+      mockApi(() => ({ status: 1, stderr: 'HTTP 404: Not Found' }));
+      await expect(adapter.issueComments(78)).rejects.toThrow('HTTP 404');
+    });
+
+    test('upsertStateComment still finds its marker comment through the shared list call', async () => {
+      mockApi((method) => (method === 'GET' ? { stdout: [comment(7, 'blackhole:state wave=1 old')] } : { stdout: {} }));
+      expect(await adapter.upsertStateComment(78, 'blackhole:state', 'blackhole:state wave=2 new')).toBe('updated');
+      expect(calls.map((c) => `${c.method} ${c.endpoint}`)).toEqual(['GET repos/owner/repo/issues/78/comments?per_page=100', 'PATCH repos/owner/repo/issues/comments/7']);
+    });
+  });
+
   test('issueCreate posts title, body and labels as JSON on stdin', async () => {
     mockApi(() => ({ stdout: issueRow(9, { labels: ['bug'] }) }));
     const issue = await adapter.issueCreate({ title: 't9', body: 'b', labels: ['bug'] });

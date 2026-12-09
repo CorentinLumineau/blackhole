@@ -1,4 +1,4 @@
-import type { ForgeAdapter, ForgeCheck, ForgeIssue, ForgePr, ForgeType } from '../forge-adapter/types.ts';
+import type { ForgeAdapter, ForgeCheck, ForgeIssue, ForgePr, ForgeType, IssueComment } from '../forge-adapter/types.ts';
 
 /** What a test script of the status page answers; a read it leaves out fails as the forge would. */
 export type FakeForge = {
@@ -10,6 +10,8 @@ export type FakeForge = {
   views?: Record<number, ForgePr>;
   /** The checks `prChecks` answers, by number; a number left out rejects. */
   checks?: Record<number, ForgeCheck[]>;
+  /** The comments `issueComments` answers, by issue number; a number left out rejects. */
+  comments?: Record<number, IssueComment[]>;
 };
 
 export type FakeForgeAdapter = ForgeAdapter & { calls: string[] };
@@ -41,6 +43,10 @@ export function fakeForge(script: FakeForge = {}): FakeForgeAdapter {
     async prChecks(n: number) {
       calls.push(`prChecks:${n}`);
       return script.checks?.[n] ?? missing(`prChecks ${n}`);
+    },
+    async issueComments(n: number) {
+      calls.push(`issueComments:${n}`);
+      return script.comments?.[n] ?? missing(`issueComments ${n}`);
     },
   };
   return adapter as unknown as FakeForgeAdapter;
