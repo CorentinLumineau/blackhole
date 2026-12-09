@@ -247,8 +247,8 @@ export function releaseExistsVia(run: (cmd: string) => string, tag: string): boo
   }
 }
 
-function defaultReleaseExists(tag: string): boolean {
-  return releaseExistsVia((cmd) => execSync(cmd, { cwd: root, encoding: 'utf-8', stdio: 'pipe' }), tag);
+function defaultRunGh(cmd: string): string {
+  return execSync(cmd, { cwd: root, encoding: 'utf-8', stdio: 'pipe' });
 }
 
 type GhVerifyRun = { status?: string; conclusion?: string | null; head_sha?: string };
@@ -343,7 +343,10 @@ function writeNotesFile(repoRoot: string, tag: string, markdown: string): void {
   fs.writeFileSync(dest, markdown.endsWith('\n') ? markdown : `${markdown}\n`, 'utf-8');
 }
 
-export function createDefaultReleaseCadenceDeps(repoRoot = root): ReleaseCadenceDeps {
+export function createDefaultReleaseCadenceDeps(
+  repoRoot = root,
+  runGh: (cmd: string) => string = defaultRunGh,
+): ReleaseCadenceDeps {
   const git = defaultGit;
   const releaseDeps: ReleaseDeps = { execGit: git };
   return {
@@ -358,7 +361,7 @@ export function createDefaultReleaseCadenceDeps(repoRoot = root): ReleaseCadence
     tagDateIso: (tag) => defaultTagDateIso(git, tag),
     tagExists: (tag) => defaultTagExists(git, tag),
     remoteTagExists: (tag) => defaultRemoteTagExists(git, tag),
-    releaseExists: (tag) => defaultReleaseExists(tag),
+    releaseExists: (tag) => releaseExistsVia(runGh, tag),
     isVerified: (sha) => defaultCommitVerified(sha, git, process.env),
     headSha: () => git('git rev-parse HEAD'),
     readPkgVersion: () => {

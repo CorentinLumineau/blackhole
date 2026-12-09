@@ -3,6 +3,7 @@ import { execSync } from 'child_process';
 import * as path from 'path';
 import {
   CADENCE_THRESHOLD,
+  createDefaultReleaseCadenceDeps,
   cutRelease,
   isAlreadyPreparedCadenceRelease,
   releaseExistsVia,
@@ -326,9 +327,20 @@ describe('releaseExistsVia', () => {
     expect(() => releaseExistsVia(boom, 'v1.2.0')).toThrow('Command failed');
   });
 
+  test('the default deps wire releaseExists through the gh runner, not a constant', () => {
+    const cmds: string[] = [];
+    const published = createDefaultReleaseCadenceDeps(process.cwd(), (cmd) => {
+      cmds.push(cmd);
+      return 'false\n';
+    });
+    expect(published.releaseExists('v1.2.0')).toBe(true);
+    expect(cmds).toEqual(['gh release view v1.2.0 --json isDraft --jq .isDraft']);
+    expect(createDefaultReleaseCadenceDeps(process.cwd(), notFound).releaseExists('v1.2.0')).toBe(false);
+  });
+
   test('cutRelease no-ops with the production-shaped check when the release is published', async () => {
     const state = makeDeps({ localTags: new Set(['v1.2.0']), remoteTags: new Set(['v1.2.0']) });
-    const deps = { ...state.deps, releaseExists: (t: string) => releaseExistsVia(() => 'false', t) };
+    const deps = { ...state.deps, releaseExists: createDefaultReleaseCadenceDeps(process.cwd(), () => 'false').releaseExists };
     const exitSpy = spyOn(process, 'exit').mockImplementation(((code?: number) => {
       throw new ProcessExitError(code);
     }) as never);
@@ -343,7 +355,7 @@ describe('releaseExistsVia', () => {
 
   test('cutRelease still refuses to retag when the production-shaped check finds no release', async () => {
     const state = makeDeps({ localTags: new Set(['v1.2.0']), remoteTags: new Set(['v1.2.0']) });
-    const deps = { ...state.deps, releaseExists: (t: string) => releaseExistsVia(notFound, t) };
+    const deps = { ...state.deps, releaseExists: createDefaultReleaseCadenceDeps(process.cwd(), notFound).releaseExists };
     const exitSpy = spyOn(process, 'exit').mockImplementation(((code?: number) => {
       throw new ProcessExitError(code);
     }) as never);
