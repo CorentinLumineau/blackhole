@@ -325,7 +325,7 @@ export function runRecord(
         : null;
     const gated = usableGate && gate?.status === 'ok' ? ownerGateDecisions(gate.prs, usableGate, issues, now.toISOString()) : [];
     const asked = [...parked, ...gated];
-    const batch = wakeBatch([...asked, ...blockedReturnDecisions(issues, asked, now.toISOString())]);
+    const batch = wakeBatch([...asked, ...blockedReturnDecisions(issues, asked, now.toISOString())], issues);
     const budget = readBudget(flags.campaignDir, config, now);
     const report = buildDecideReport({
       baseline: readDecideBaseline(flags.campaignDir, config),

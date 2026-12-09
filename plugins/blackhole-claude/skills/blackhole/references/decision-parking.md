@@ -121,8 +121,13 @@ Schema and fixture: `pending-decisions.ts`, `fixtures/decision-parking/pending-d
 3. Ask each entry of `cards` (at most four questions, the most-blocking first) as **one**
    AskUserQuestion call (or one set of decision cards, `project-thread-mode.md`), the recommended
    option first; more than four decisions means more cards, never a dropped question.
+   A card that carries `landed` blocks an issue that merged or closed while the question waited,
+   often settled by a parallel session: the question names each landed issue with its status and
+   PR, and its options become **Supersede** (apply the answer over what landed, recommended only
+   when the answer differs from it) and **Drop** (the landed outcome stands).
 4. For each answer, by id:
    - `PD-<n>`: `bun "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/campaign-record.ts resolve --id PD-<n> --answer "<label or text>"`.
+     A **Drop** answer resolves with `--answer "dropped: #<n> already <status>"` and unblocks nothing new.
      `--json-in <file|->` takes `{"id": "PD-<n>", "answer": "...", "date"?: "YYYY-MM-DD"}` instead and prints the
      recorded decision as JSON. It removes the decision, records it in `owner-decisions.json` with its blocked items as
      `refs`, and prints the items to unblock — promote them `blocked → ready` in the same turn.
