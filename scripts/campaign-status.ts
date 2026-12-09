@@ -166,6 +166,7 @@ export async function collectStatusReport(
     decisionJournal: buildDecisionJournal(campaignDir),
     prSignals,
     mergedPrs,
+    openIssues,
     pluginVersion: readPluginVersion(PLUGIN_ROOT),
     pluginUpdateDetail: readPluginUpdateDetail(campaignDir),
     budget: summaryOnly ? undefined : readBudgetPanel(config as Record<string, unknown>, resolveHost(campaignDir, process.env), undefined, path.join(campaignDir, USAGE_HISTORY_FILE)),

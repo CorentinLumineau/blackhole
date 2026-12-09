@@ -13,6 +13,7 @@ import { formatScopeLabel } from './scope-label.ts';
 import { conceptApprovalRows } from './concept-rows.ts';
 import { buildRunPanel, pendingRows, type DocCarryRead, type DocLifecycleRead, type PendingRead } from './run-state.ts';
 import { reconcileMerged } from './merged.ts';
+import type { OpenIssueRead } from './forge.ts';
 import { computePrSizingEscapeRate } from './pr-sizing-escape.ts';
 import { readScopeEntries } from './record.ts';
 import { computeStatusAlerts, isStateStale, newestStateWrite, stateAgeHours, statusPageEnabled } from './staleness.ts';
@@ -59,6 +60,8 @@ export type StatusReportInput = {
   prSignals?: Record<number, PrSignal> | null;
   /** The forge's merged PRs; absent or null ⇒ not read, and no PR is counted as merged on the forge's word. */
   mergedPrs?: MergedPr[] | null;
+  /** The open issues as read; absent, null or `ok: false` ⇒ not read, and no owner item is dropped on the forge's word. */
+  openIssues?: OpenIssueRead | null;
   /** The plugin's own version, shown in the config rows. */
   pluginVersion?: string | null;
   /** Advisory release-tag line from `.blackhole/plugin-update.json` (`detail`). */
@@ -86,6 +89,28 @@ const OWNER_GATE_STEPS: Record<string, string> = {
   'awaiting-owner-on-return': 'Owner: answer the parked decision — run /blackhole decide',
 };
 export const ADDRESSES_OWNER = /^\s*owner:|needs-owner/i;
+
+const NEEDS_OWNER = /needs-owner/i;
+
+/**
+ * Drops owner items the forge already resolved: their PR merged, their issue closed, or the
+ * `needs-owner` label they wait on is gone. Each rule applies only when its forge read succeeded,
+ * so a failed or skipped read keeps the item ("not read" is never "gone").
+ */
+export function dropStaleOwnerItems<T extends { issue: number; pr: number | null; notes: string | null }>(
+  items: T[],
+  forge: { mergedPrs?: MergedPr[] | null; openIssues?: OpenIssueRead | null },
+): T[] {
+  const merged = forge.mergedPrs ? new Set(forge.mergedPrs.map((p) => p.number)) : null;
+  const open = forge.openIssues?.ok ? new Map(forge.openIssues.issues.map((i) => [i.number, i])) : null;
+  return items.filter((item) => {
+    if (merged && item.pr != null && merged.has(item.pr)) return false;
+    if (!open) return true;
+    const live = open.get(item.issue);
+    if (!live) return false;
+    return !(NEEDS_OWNER.test(item.notes ?? '') && !live.labels.some((l) => NEEDS_OWNER.test(l.name)));
+  });
+}
 
 function classifyBlockedRows(blocked: IssueRow[], issues: Record<string, QueueIssue>, lane: string | null): BlockedClass[] {
   return groupBlockedRows(blocked, issues, lane).map(({ kind, label, rows }) => {
@@ -344,10 +369,10 @@ export function buildStatusReport(input: StatusReportInput): StatusReport {
   const readyItems = readyToMerge(issues, config.repo, forgeKind, forgeHost);
   const deliveredIssues = new Set(readyItems.map((r) => r.issue));
   const working = inFlight.filter((r) => !deliveredIssues.has(r.num)).map((r) => toItem(r));
-  const waitingOnOwner = blockedGroups
-    .filter((g) => g.owner)
-    .flatMap((g) => g.issues)
-    .map((item) => ({
+  const waitingOnOwner = dropStaleOwnerItems(
+    blockedGroups.filter((g) => g.owner).flatMap((g) => g.issues),
+    { mergedPrs: input.mergedPrs, openIssues: input.openIssues },
+  ).map((item) => ({
       ...item,
       pr_url: item.pr != null ? prWebUrl(forgeKind, forgeHost, config.repo ?? '', item.pr) || null : null,
     }));

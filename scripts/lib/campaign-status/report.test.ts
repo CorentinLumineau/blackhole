@@ -6,7 +6,7 @@ import { parseStatusArgs } from './cli.ts';
 import { formatDashboard } from './dashboard.ts';
 import { buildStatusData } from './data.ts';
 import { renderStatusHtml } from './html.ts';
-import { buildStatusReport, classifyBlocked, inProgressItems, READY_TO_MERGE_DETAIL, readyToMergeDetail } from './report.ts';
+import { buildStatusReport, classifyBlocked, dropStaleOwnerItems, inProgressItems, READY_TO_MERGE_DETAIL, readyToMergeDetail } from './report.ts';
 import { loadCampaignState } from './state.ts';
 import type { ForgeCounts, QueueJson } from './types.ts';
 
@@ -748,5 +748,58 @@ describe('concept_approvals', () => {
     expect(build(undefined).concept_approvals).toEqual([]);
     expect(build([pendingDecision('PD-2', 'clarify', [2])]).concept_approvals).toEqual([]);
     expect(build({ error: 'unreadable' }).concept_approvals).toEqual([]);
+  });
+});
+
+describe('buildStatusReport — owner items re-read against the forge', () => {
+  const issueRow = (number: number, labels: string[]) => ({
+    number, title: 't', body: '', labels: labels.map((name) => ({ name })), milestone: null, state: 'OPEN' as const,
+  });
+  const queue: QueueJson = {
+    refreshed_at: '2026-11-12T11:50:00.000Z',
+    issues: { '7': { title: 'g', status: 'blocked', phase: 'review', pr: 70, notes: 'awaiting-owner-review: needs-owner approve the PR' } },
+  };
+  const build = (over: Partial<Parameters<typeof buildStatusReport>[0]>) =>
+    buildStatusReport({
+      config: { repo: 'acme/widgets' },
+      queue,
+      ledger: {},
+      checkpoint: { orchestrator_turn_id: 3, refreshed_at: '2026-11-12T11:56:00.000Z' },
+      forge: FORGE_OK,
+      paceLine: null,
+      hostNotes: [],
+      generatedAt: '2026-11-12T12:00:00.000Z',
+      ...over,
+    });
+
+  test('an owner item whose PR merged is dropped and no longer makes the state waiting_on_you', () => {
+    const kept = build({ mergedPrs: [] });
+    expect(kept.waiting_on_owner.map((i) => i.issue)).toEqual([7]);
+    expect(kept.state.kind).toBe('waiting_on_you');
+    const r = build({ mergedPrs: [{ number: 70, title: 'x', mergedAt: '2026-11-12T11:00:00.000Z' }] });
+    expect(r.waiting_on_owner).toEqual([]);
+    expect(r.state.kind).not.toBe('waiting_on_you');
+  });
+
+  test('an item whose issue lost needs-owner is dropped; with the label it stays', () => {
+    const withLabel = build({ openIssues: { ok: true, issues: [issueRow(7, ['needs-owner'])] } });
+    expect(withLabel.waiting_on_owner.map((i) => i.issue)).toEqual([7]);
+    const without = build({ openIssues: { ok: true, issues: [issueRow(7, ['other'])] } });
+    expect(without.waiting_on_owner).toEqual([]);
+  });
+
+  test('an item whose issue is absent from the open list (closed) is dropped', () => {
+    expect(build({ openIssues: { ok: true, issues: [issueRow(8, [])] } }).waiting_on_owner).toEqual([]);
+  });
+
+  test('unread or failed forge reads never drop an item', () => {
+    for (const over of [{}, { openIssues: null, mergedPrs: null }, { openIssues: { ok: false as const, error: 'offline' }, mergedPrs: null }]) {
+      expect(build(over).waiting_on_owner.map((i) => i.issue)).toEqual([7]);
+    }
+  });
+
+  test('dropStaleOwnerItems keeps an item without needs-owner notes when the issue is open', () => {
+    const item = { issue: 7, pr: null, notes: 'awaiting-plan-approval' };
+    expect(dropStaleOwnerItems([item], { openIssues: { ok: true, issues: [issueRow(7, [])] } })).toEqual([item]);
   });
 });

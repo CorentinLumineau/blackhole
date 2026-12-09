@@ -276,7 +276,7 @@ or Remote session the history only grows if the orchestrator probes at every tur
 
 `--html` keeps its detail sections after these: in progress, waiting on you, waiting on
 something else by reason class (`elseClasses()`), up next, recently done, and a closed native
-`<details>` with host, checkpoint notes, and open findings. The text dashboard (`dashboard.ts`)
+`<details>` with host, checkpoint notes, and open findings. Owner items are re-read against the forge reads of the same run before rendering: an item whose PR merged, whose issue closed, or that no longer carries `needs-owner` is dropped, and a read that failed drops nothing (`dropStaleOwnerItems()`). The text dashboard (`dashboard.ts`)
 is shorter: it prints the headline, the board counts, your move, the scope, the newest
 decisions and a **Usage budget** section (the same rows) above its queue sections, with no card list and no workstreams.
 Among its queue sections, **Merge next** numbers every open PR in the order to merge it
