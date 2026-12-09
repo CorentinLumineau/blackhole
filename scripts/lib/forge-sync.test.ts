@@ -1113,6 +1113,7 @@ describe('syncQueue — blocked-entry recheck', () => {
   const recheck = (over: Partial<NonNullable<Parameters<typeof syncQueue>[0]['blockedRecheck']>> = {}) => ({
     ownerDecisions: { '78': { id: 'PD-5', at: '2026-11-17T11:00:00Z' } },
     pendingIds: new Set<string>(),
+    pendingBlocks: new Set<string>(),
     readAt: NOW,
     read: new Set(['78']),
     ...over,
@@ -1134,6 +1135,25 @@ describe('syncQueue — blocked-entry recheck', () => {
   test('a decision already used to release the entry does not release it again', () => {
     const q = queueOf({ '78': { notes: 'awaiting-owner-on-return', recheck_decision: 'PD-5' } });
     expect(sync({ queue: q, issues: [issue(78)], blockedRecheck: recheck() }).rechecked).toEqual([]);
+  });
+
+  test('an entry a pending decision blocks stays blocked next to an answered older decision', () => {
+    const r = sync({ queue: parked(), issues: [issue(78)], blockedRecheck: recheck({ pendingIds: new Set(['PD-90']), pendingBlocks: new Set(['78']) }) });
+    expect(r.queue.issues['78']).toMatchObject({ status: 'blocked', notes: 'awaiting-owner-on-return' });
+    expect(r.rechecked).toEqual([]);
+  });
+
+  test('a read entry whose decision already released it records recheck_at so it is not read again', () => {
+    const q = queueOf({ '78': { notes: 'awaiting-owner-on-return', recheck_decision: 'PD-5' } });
+    const r = sync({ queue: q, issues: [issue(78)], blockedRecheck: recheck() });
+    expect(r.queue.issues['78']).toMatchObject({ status: 'blocked', recheck_at: NOW });
+  });
+
+  test('notes that cite an issue as context (tracker, sequence, duplicate) never release on its closure', () => {
+    for (const notes of ['tracking issue for #40', 'phase 2 in sequence after #40', 'duplicate of #40']) {
+      const r = sync({ queue: queueOf({ '8': { notes } }), issues: [issue(8), issue(40, { state: 'CLOSED' })] });
+      expect(r.queue.issues['8']).toMatchObject({ status: 'blocked', notes });
+    }
   });
 
   test('a read entry with no decision comment records recheck_at and stays blocked', () => {

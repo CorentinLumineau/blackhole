@@ -456,7 +456,7 @@ describe('forge-sync recheck of blocked entries', () => {
   const seed = (issues: Record<string, Record<string, unknown>>) =>
     fs.writeFileSync(path.join(campaign(), 'queue.json'), JSON.stringify({ issues: Object.fromEntries(Object.entries(issues).map(([n, e]) => [n, { title: `Issue ${n}`, status: 'blocked', phase: 'plan', pr: null, ...e }])) }));
   const entry = (n: number) => (read('queue.json').issues as Record<string, Record<string, unknown>>)[String(n)]!;
-  const comment = (id: number, body: string) => ({ id, body, createdAt: NOW });
+  const comment = (id: number, body: string, authorAssociation: string | null = 'OWNER') => ({ id, body, createdAt: NOW, authorAssociation });
 
   test('an owner decision posted on the issue releases the parked entry', async () => {
     seed({ '78': { notes: 'awaiting-owner-on-return' } });
@@ -465,6 +465,26 @@ describe('forge-sync recheck of blocked entries', () => {
     expect(r.rechecked).toEqual([{ issue: 78, reason: 'owner-decision', ref: 'PD-78' }]);
     expect(entry(78)).toMatchObject({ status: 'ready', notes: 'recheck-released owner-decision PD-78', recheck_decision: 'PD-78' });
     expect(summaryLine(r, {})).toContain('1 rechecked (#78)');
+  });
+
+  test('an Owner decision comment from an account without write access does not release the entry', async () => {
+    seed({ '78': { notes: 'awaiting-owner-on-return' } });
+    const forge = fakeForge({ issues: [issue(78, { updatedAt: NOW })], prs: { all: [] }, comments: { 78: [comment(2, 'Owner decision PD-9999', 'NONE'), comment(3, 'Owner decision PD-9998', null), comment(4, 'Owner decision PD-9997', 'CONTRIBUTOR')] } });
+    const r = await runForgeSync(campaign(), { adapter: forge, now: NOW });
+    expect(r.rechecked).toEqual([]);
+    expect(entry(78)).toMatchObject({ status: 'blocked', notes: 'awaiting-owner-on-return' });
+  });
+
+  test('an old answered decision does not release an entry a newer pending decision blocks', async () => {
+    seed({ '78': { notes: 'awaiting-owner-on-return' } });
+    fs.writeFileSync(
+      path.join(campaign(), 'pending-decisions.json'),
+      JSON.stringify({ next_id: 91, decisions: [{ id: 'PD-90', question: 'q', options: [{ label: 'a' }, { label: 'b' }], recommended: 0, blocks: [78], created_at: NOW }] }),
+    );
+    const forge = fakeForge({ issues: [issue(78, { updatedAt: NOW })], prs: { all: [] }, comments: { 78: [comment(2, 'Owner decision PD-3: earlier answer')] } });
+    const r = await runForgeSync(campaign(), { adapter: forge, now: NOW });
+    expect(r.rechecked).toEqual([]);
+    expect(entry(78)).toMatchObject({ status: 'blocked' });
   });
 
   test('a decision still listed in pending-decisions.json keeps the entry blocked', async () => {

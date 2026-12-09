@@ -281,14 +281,14 @@ describe('GitHubForgeAdapter (REST)', () => {
   });
 
   describe('issue comments', () => {
-    const comment = (id: number, body: string | null, extra: Record<string, unknown> = {}) => ({ id, body, created_at: `2026-11-1${id}T00:00:00Z`, ...extra });
+    const comment = (id: number, body: string | null, extra: Record<string, unknown> = {}) => ({ id, body, created_at: `2026-11-1${id}T00:00:00Z`, author_association: id === 2 ? 'OWNER' : 'NONE', ...extra });
 
     test('issueComments lists the comments of one issue, oldest first, with their ids, bodies and times', async () => {
       mockApi(() => ({ stdout: [comment(1, 'first'), comment(2, 'Owner decision PD-5: go'), comment(3, null)] }));
       expect(await adapter.issueComments(78)).toEqual([
-        { id: 1, body: 'first', createdAt: '2026-11-11T00:00:00Z' },
-        { id: 2, body: 'Owner decision PD-5: go', createdAt: '2026-11-12T00:00:00Z' },
-        { id: 3, body: '', createdAt: '2026-11-13T00:00:00Z' },
+        { id: 1, body: 'first', createdAt: '2026-11-11T00:00:00Z', authorAssociation: 'NONE' },
+        { id: 2, body: 'Owner decision PD-5: go', createdAt: '2026-11-12T00:00:00Z', authorAssociation: 'OWNER' },
+        { id: 3, body: '', createdAt: '2026-11-13T00:00:00Z', authorAssociation: 'NONE' },
       ]);
       expect(calls).toEqual([{ method: 'GET', endpoint: 'repos/owner/repo/issues/78/comments?per_page=100', body: undefined }]);
     });
