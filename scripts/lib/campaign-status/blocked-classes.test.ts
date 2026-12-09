@@ -179,4 +179,12 @@ describe('ownerGateHoldLabelOf', () => {
     expect(ownerGateHoldLabelOf({ decisions: {} })).toBeNull();
     expect(ownerGateHoldLabelOf({ decisions: { owner_gate: { pending_label: 'gate:pending', approved_label: 'a' } } })).toBe('gate:pending');
   });
+
+  test('an owner_gate block without a configured pending_label holds nothing', () => {
+    expect(ownerGateHoldLabelOf({ decisions: { owner_gate: null } })).toBeNull();
+    expect(ownerGateHoldLabelOf({ decisions: { owner_gate: {} } })).toBeNull();
+    expect(ownerGateHoldLabelOf({ decisions: { owner_gate: { approved_label: 'a' } } })).toBeNull();
+    expect(ownerGateHoldLabelOf({ decisions: { owner_gate: { pending_label: '  ' } } })).toBeNull();
+    expect(ownerGateHoldLabelOf({ decisions: { owner_gate: { pending_label: 'x' } } })).toBe('x');
+  });
 });

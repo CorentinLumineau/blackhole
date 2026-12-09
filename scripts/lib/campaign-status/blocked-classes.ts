@@ -26,7 +26,9 @@ export function ownerGateLabelOf(config: unknown): string {
  * campaign never removes, so an unblocked entry still carrying it must not stay held.
  */
 export function ownerGateHoldLabelOf(config: unknown): string | null {
-  return ownerGateBlock(config) === undefined ? null : ownerGateLabelOf(config);
+  const block = ownerGateBlock(config);
+  const label = block && typeof block === 'object' ? (block as { pending_label?: unknown }).pending_label : undefined;
+  return typeof label === 'string' && label.trim() !== '' ? label.trim() : null;
 }
 
 export type WaitReason = { waitsOn: string; owner: boolean };
