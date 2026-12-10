@@ -202,6 +202,21 @@ bun run verify
 reads as dirty porcelain, so verify fails with a false BLOCK if build output is not committed
 before verify. Commit source and regenerated mirrors in one commit, then verify.
 
+**Pre-PR forge duplicate guard**: immediately before `gh pr create`, run:
+
+```bash
+gh issue view <N> --repo <owner/name> --json state,labels
+gh pr list --repo <owner/name> --state open --search "#<N>"
+gh pr list --repo <owner/name> --state open --search "<keyword>"   # primary touched file or config key
+```
+
+Abort without opening a PR and release the claim when `<N>` is closed, lost the `ready` label
+after a split, carries another lane's `in-progress:*` label, or an open or just-merged PR
+already fixes `<N>` or makes the same change to the target files or symbols (the keyword search
+catches non-linked `chore/*` and `kaizen/*` PRs). Distinct, non-duplicate PRs that only overlap
+on files still stack (R-005). Evidence, 2026-W50 closed-unmerged PRs: #1985/#1984, #1961/#1959,
+#1954/#1953, #1950/#1948, #1885/#1840, #1901/#1884.
+
 ## Recovery (mixed worktrees)
 
 When a worktree is dirty after crash, compaction, or mixed-issue edits, the orchestrator **must** complete the recovery checklist in [recovery-protocol.md](recovery-protocol.md) §5 before any `implementer` (re)spawn — do not resume implementation until the worktree matches a single issue scope.
