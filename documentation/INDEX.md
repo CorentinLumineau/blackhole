@@ -460,6 +460,7 @@
 | reviews/review-docs-lifecycle-installed-blackhole-does-not-ship-the-detector.md | Review artifact for issue #1399 (LGTM) | review | current | on file change |
 | reviews/review-docs-lifecycle-mercure-adr-frontmatter-classified-ambiguous-by-blackhole.md | Review artifact for issue #1398 (LGTM) | review | current | on file change |
 | reviews/review-docs-lifecycle-summary-key-required-by-blackhole-absent-from-mercure-blackhole-s.md | Review artifact for issue #1403 (LGTM) | review | current | on file change |
+| reviews/review-docs-merge-gate-target-health-bullet-understates-the-fail-closed-missing-config.md | Review artifact for issue #2140 (LGTM) | review | current | on file change |
 | reviews/review-docs-philosophy-philosophy-md-plugin-philosophy-sheet-epic-1518-step-0.md | Review artifact for issue #1857 (LGTM) | review | current | on file change |
 | reviews/review-docs-philosophy-record-owner-approval-of-philosophy-md-1518.md | Review artifact for issue #1518 (LGTM) | review | current | on file change |
 | reviews/review-docs-pin-cwd-on-ledger-migration-example-and-document-dispatch-refused-branch.md | Review artifact for issue #1850 (LGTM) | review | current | on file change |
