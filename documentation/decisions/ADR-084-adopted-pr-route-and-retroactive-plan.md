@@ -279,7 +279,7 @@ flowchart LR
 | `scripts/lib/state-write-guard.ts` (V-WAVE-02) | TRANSPARENT | Stage writes touch no stamp, status or phase |
 | `scripts/lib/campaign-status/types.ts` `QueueIssue` | TRANSPARENT | Optional field |
 | `gate-modules/11-promote-review-artifact.md` | TRANSPARENT | Adds a branch; review promotion unchanged |
-| `scripts/lib/stack-merge.ts:137` `assertOwnedBranch` | TRANSPARENT | Not touched; it still refuses foreign branches for replay merges (see A7) |
+| `scripts/lib/stack-merge.ts` `assertOwnedBranch` | TRANSPARENT | Not touched by this ADR; #2143 later made it accept the `head_ref` of a live marker (see A7) |
 
 No BREAKING consumers.
 
@@ -293,7 +293,7 @@ No BREAKING consumers.
 | A4 | An `adoption` directive is not a new planner track under the ADR-004 Accretion Guard | ~ | Contestable. It reuses the Quick and Standard templates unchanged and only changes the input |
 | A5 | `drainStep` stays a pure function of the queue | ✓ | Stage lives in the queue; files are read only by `record-adoption.ts` |
 | A6 | V-AUTO-03 is unchanged | ✓ | No edit to `route-artifacts.ts` or `lib/route-artifacts.ts` |
-| A7 | An adopted PR can merge once LGTM | ◐ | `assertOwnedBranch` (`stack-merge.ts:137`) refuses replay-merge pushes to a foreign branch, so restacking an adopted PR under R-005 would fail with `unowned`. This is outside the AC (which stops at LGTM) and is a follow-up issue |
+| A7 | An adopted PR can merge once LGTM | ◐ | `assertOwnedBranch` (`stack-merge.ts:137`) refuses replay-merge pushes to a foreign branch, so restacking an adopted PR under R-005 would fail with `unowned`. This is outside the AC (which stops at LGTM); resolved by #2143, which accepts the `head_ref` of a live marker |
 | A8 | #2142 will read `adopted` rather than its own marker | ~ | Needs a `depends_on` edge or coordination; otherwise two markers would exist (V-INT-04) |
 
 ## Gate

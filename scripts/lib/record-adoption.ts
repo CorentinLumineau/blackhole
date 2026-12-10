@@ -31,7 +31,9 @@ const withEntry = (queue: Queue, issue: number, entry: QueueIssue, now: string):
 });
 
 /** The entry's marker while it is live: it names the entry's current PR. */
-const liveMarker = (entry: QueueIssue): Adopted | null => (entry.adopted && entry.adopted.pr === entry.pr ? entry.adopted : null);
+/** The entry's adoption marker while it is live: its `pr` is the entry's own, numeric `pr`. */
+export const liveMarker = (entry: QueueIssue): Adopted | null =>
+  entry.adopted && typeof entry.pr === 'number' && entry.adopted.pr === entry.pr ? entry.adopted : null;
 
 export type AdoptInput = { queue: Queue | null; issue: number; pr: number; headRef: string; prView: unknown; now: string };
 

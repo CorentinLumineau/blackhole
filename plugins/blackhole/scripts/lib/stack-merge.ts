@@ -1,5 +1,7 @@
 import { spawnSync } from 'child_process';
 import { CAMPAIGN_BRANCH_TAIL, parseCampaignWorkerBranch, workerBranchFor } from './campaign-branch.ts';
+import type { QueueIssue } from './campaign-status/types.ts';
+import { liveMarker } from './record-adoption.ts';
 
 // Merge-only stacked-PR recovery. Every operation here produces a NEW commit on top of the
 // child's remote head and publishes it as a fast-forward push, so history is only ever appended.
@@ -129,13 +131,11 @@ const mergeTree = (repoRoot: string, git: GitRunner, sides: [string, string], me
 
 export type QueueLike = { issues?: Record<string, unknown> };
 
-/** True when a queue entry carries a live adoption marker (its `pr` is the entry's PR) whose head is `branch`. */
+/** True when a queue entry carries a live adoption marker (`liveMarker`) whose head is `branch`. */
 const isAdoptedHead = (branch: string, queue: QueueLike): boolean =>
-  Object.values(queue.issues ?? {}).some((entry) => {
-    if (typeof entry !== 'object' || entry === null) return false;
-    const { pr, adopted } = entry as { pr?: unknown; adopted?: { pr?: unknown; head_ref?: unknown } };
-    return adopted?.head_ref === branch && adopted.pr === pr;
-  });
+  Object.values(queue.issues ?? {}).some(
+    (entry) => typeof entry === 'object' && entry !== null && liveMarker(entry as QueueIssue)?.head_ref === branch,
+  );
 
 /**
  * Refuses any push target that is not a bare `<lane>/issue-N[-slug]` branch of an issue in the

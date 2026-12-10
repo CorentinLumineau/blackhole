@@ -425,6 +425,7 @@ describe('assertOwnedBranch', () => {
     expect(() => assertOwnedBranch(foreign, { issues: { '5': { pr: 77 } } })).toThrow(/refusing to push/);
     expect(() => assertOwnedBranch('stitch/other-branch', { issues: { '5': { pr: 77, adopted } } })).toThrow(/refusing to push/);
     expect(() => assertOwnedBranch(foreign, { issues: { '5': { pr: 78, adopted } } })).toThrow(/refusing to push/);
+    expect(() => assertOwnedBranch(foreign, { issues: { '5': { adopted: { ...adopted, pr: undefined } } } })).toThrow(/refusing to push/);
   });
 });
 
