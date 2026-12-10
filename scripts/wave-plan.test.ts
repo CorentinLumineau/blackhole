@@ -336,3 +336,72 @@ describe('wave-plan check groups (R6)', () => {
     expect(fs.existsSync(path.join(dir, 'wave-receipt.json'))).toBe(false);
   });
 });
+
+describe('wave-plan check automatic pace-log.jsonl writes', () => {
+  const drain = { issues: {
+    '1': { status: 'in-flight', phase: 'review', pr: 11, pr_facts: { state: 'open', verdict: 'NEEDS_CHANGES', mergeable: true } },
+  } };
+  const fixRound = { id: 'o/a#1', step: 'fix-round', chain: ['fix-round'] };
+
+  test('writes wave-receipt.json and appends matching PaceRecord to pace-log.jsonl in one command', () => {
+    const dir = campaign(drain);
+    const r = run('check', '--campaign-dir', dir, ...GATES, '--proposal', JSON.stringify({ units: [fixRound] }));
+    expect(r.code).toBe(0);
+    const receipt = JSON.parse(fs.readFileSync(path.join(dir, 'wave-receipt.json'), 'utf-8'));
+    const logPath = path.join(dir, 'pace-log.jsonl');
+    expect(fs.existsSync(logPath)).toBe(true);
+    const rows = fs.readFileSync(logPath, 'utf-8').trim().split('\n').map((l) => JSON.parse(l));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      planned: 1,
+      effective: 4,
+      rate_limit_stop: false,
+      pace: { verdict: 'HOLD', concurrency: 4 },
+      usage: { verdict: 'GO', workers: 4 },
+      receipt: { receipt_id: receipt.receipt_id, units: ['o/a#1'] },
+    });
+  });
+
+  test('appends rate_limit_stop record when wave is held on STOP-NEW or usage pause', () => {
+    const dirStop = campaign(drain);
+    const stopPace = JSON.stringify({ verdict: 'STOP-NEW', concurrency: 0, reasons: ['seven_day 96% >= 95%'], wake_at: 1800003600 });
+    const r1 = run('check', '--campaign-dir', dirStop, '--pace', stopPace, '--usage', GATES[3], '--resource', GATES[5], '--proposal', JSON.stringify({ units: [] }));
+    expect(r1.code).toBe(0);
+    const stopRows = fs.readFileSync(path.join(dirStop, 'pace-log.jsonl'), 'utf-8').trim().split('\n').map((l) => JSON.parse(l));
+    expect(stopRows).toHaveLength(1);
+    expect(stopRows[0]).toMatchObject({ planned: 0, effective: 0, rate_limit_stop: true, pace: { verdict: 'STOP-NEW' } });
+
+    const dirPause = campaign(drain);
+    const pauseUsage = JSON.stringify({ verdict: 'PACE-WAIT', workers: 0, reasons: ['at weekly line'], wake_at: 1800001800, hours_to_reset: 2, weekly_fit: null });
+    const r2 = run('check', '--campaign-dir', dirPause, '--pace', GATES[1], '--usage', pauseUsage, '--resource', GATES[5], '--proposal', JSON.stringify({ units: [] }));
+    expect(r2.code).toBe(0);
+    const pauseRows = fs.readFileSync(path.join(dirPause, 'pace-log.jsonl'), 'utf-8').trim().split('\n').map((l) => JSON.parse(l));
+    expect(pauseRows).toHaveLength(1);
+    expect(pauseRows[0]).toMatchObject({ planned: 0, effective: 0, rate_limit_stop: true, usage: { verdict: 'PACE-WAIT', wake_at: 1800001800 } });
+  });
+
+  test('--no-pace-log skips writing pace-log.jsonl', () => {
+    const dir = campaign(drain);
+    const r = run('check', '--campaign-dir', dir, ...GATES, '--proposal', JSON.stringify({ units: [fixRound] }), '--no-pace-log');
+    expect(r.code).toBe(0);
+    expect(fs.existsSync(path.join(dir, 'wave-receipt.json'))).toBe(true);
+    expect(fs.existsSync(path.join(dir, 'pace-log.jsonl'))).toBe(false);
+  });
+
+  test('calling pace-log.ts --receipt after wave-plan.ts check does not create a duplicate receipt_id row', () => {
+    const dir = campaign(drain);
+    const r = run('check', '--campaign-dir', dir, ...GATES, '--proposal', JSON.stringify({ units: [fixRound] }));
+    expect(r.code).toBe(0);
+    const receiptPath = path.join(dir, 'wave-receipt.json');
+    const logPath = path.join(dir, 'pace-log.jsonl');
+    const legacy = Bun.spawnSync(
+      ['bun', path.join(import.meta.dir, 'pace-log.ts'), '--receipt', receiptPath, '--pace', GATES[1], '--usage', GATES[3], '--log', logPath],
+      { stdout: 'pipe', stderr: 'pipe' },
+    );
+    expect(legacy.exitCode).toBe(0);
+    const rows = fs.readFileSync(logPath, 'utf-8').trim().split('\n').map((l) => JSON.parse(l));
+    expect(rows).toHaveLength(1);
+    expect(rows[0].receipt.receipt_id).toBe(JSON.parse(r.out).receipt_id);
+  });
+});
+
