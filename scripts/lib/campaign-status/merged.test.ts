@@ -72,6 +72,24 @@ describe('closedIssues, the issues a PR body closes', () => {
   test('an empty body closes nothing', () => {
     expect(closedIssues('')).toEqual([]);
   });
+
+  test('ignores hyphenated and word-prefixed prose such as review_trigger on issue-close #N', () => {
+    expect(closedIssues('review_trigger: "on issue-close #1626"\nCloses #2093')).toEqual([2093]);
+    expect(closedIssues('on issue-close #1626')).toEqual([]);
+    expect(closedIssues('on issue-close (#1626)')).toEqual([]);
+    expect(closedIssues('on issue-close + #1626')).toEqual([]);
+    expect(closedIssues('pre-closes #4')).toEqual([]);
+    expect(closedIssues('foo_closes #5')).toEqual([]);
+    expect(closedIssues('recloses #6')).toEqual([]);
+  });
+
+  test('continues to match standalone closing keywords after punctuation or spaces', () => {
+    expect(closedIssues('Closes #1, fixes #2')).toEqual([1, 2]);
+    expect(closedIssues('Closes #1 fixes #2')).toEqual([1, 2]);
+    expect(closedIssues('Closes #1,fixes #2')).toEqual([1, 2]);
+    expect(closedIssues('(closes #3)')).toEqual([3]);
+    expect(closedIssues('- Closes #12')).toEqual([12]);
+  });
 });
 
 describe('a queue entry with no linked PR whose issue a merged PR closed', () => {

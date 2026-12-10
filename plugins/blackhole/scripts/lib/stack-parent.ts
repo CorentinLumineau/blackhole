@@ -1,8 +1,11 @@
 import path from 'node:path';
-import { childBranchFor } from '../stack-repair.ts';
 import { parseFrontmatterFields, parseMdFrontmatter } from './build/content.ts';
+import { parseCampaignWorkerBranch } from './campaign-branch.ts';
+import { LANE_NAME, laneOfLabel } from './lane.ts';
 import { headingSectionsOnce } from './markdown-headings.ts';
+import type { OpenPrSnapshot } from './open-pr-snapshot.ts';
 import { extractBacktickPaths } from './plan-touch-path-ssot-pairs.ts';
+import { childBranchFor } from './stack-merge.ts';
 import { chainTip as graphChainTip, effectiveParent, reachesNode, REGENERATED_PATHS, withoutRegenerated, type StackGraph } from './stack-overlap.ts';
 
 // Dispatch-time stack-parent selection (queue-dag.md § Step 3b). A ready issue whose touch_paths
@@ -13,6 +16,7 @@ export type StackCandidate = {
   status?: string;
   pr?: number | null;
   touch_paths?: string[];
+  labels?: string[];
   stacked_on?: number | null;
   /** External stack edge: the open PR number this issue's PR is based on, queue issue or not. */
   stacked_on_pr?: number | null;
@@ -73,6 +77,8 @@ export type StackParentOptions = {
    * clean. Absent or unlisted means unknown, so the file still counts.
    */
   pureAdditions?: Record<string, string[]>;
+  /** Parent issue -> open PR `headRefName` (e.g. `antigravity/issue-2065`), overriding lane/default fallback. */
+  parentBranches?: Record<string, string>;
   /** True in the repo that owns the build (`ownsBuildOutput`): build-output trees are then no overlap. */
   buildOutput?: boolean;
 };
@@ -171,6 +177,52 @@ const queueGraph = (issues: Record<string, StackCandidate>): StackGraph => ({
 
 const chainTip = (issues: Record<string, StackCandidate>, root: number): number => graphChainTip(queueGraph(issues), root);
 
+/** Unique valid campaign lane from `labels` (`in-progress:*` / `agent:*`), or null when zero or ambiguous. */
+export const uniqueLaneFromLabels = (labels: readonly string[] | undefined): string | null => {
+  if (!labels?.length) return null;
+  const lanes = new Set(
+    labels.map(laneOfLabel).filter((l): l is string => l !== null && LANE_NAME.test(l)),
+  );
+  return lanes.size === 1 ? [...lanes][0] : null;
+};
+
+const isValidBranchRef = (ref: string | undefined | null): ref is string =>
+  typeof ref === 'string' && ref !== '' && !ref.startsWith('-') && !/\s/.test(ref);
+
+export { isValidBranchRef };
+
+const resolveParentBranch = (
+  parent: number,
+  entry: StackCandidate | undefined,
+  parentBranches: Record<string, string> | undefined,
+): string => {
+  const explicit = parentBranches?.[String(parent)];
+  if (isValidBranchRef(explicit)) return explicit;
+  return childBranchFor(parent, uniqueLaneFromLabels(entry?.labels));
+};
+
+/** Head branch names of each open queue issue's PR, read from the open-PR snapshot. */
+export const snapshotParentBranches = (
+  issues: Record<string, StackCandidate>,
+  snapshot: OpenPrSnapshot,
+): Record<string, string> => {
+  if (snapshot.status !== 'ok') return {};
+  const byPr = new Map(snapshot.prs.map((p) => [p.number, p.headRefName]));
+  const out: Record<string, string> = {};
+  for (const [id, issue] of Object.entries(issues)) {
+    if (!isOpenPr(issue)) continue;
+    const headRefName = byPr.get(issue.pr as number);
+    if (isValidBranchRef(headRefName)) out[id] = headRefName;
+  }
+  return out;
+};
+
+/** True when `branch` is a `<lane>/issue-<N>[-<slug>]` campaign worker branch whose issue exists in `issues`. */
+export const isOwnedQueueBranch = (branch: string, issues: Record<string, StackCandidate>): boolean => {
+  const parsed = parseCampaignWorkerBranch(branch);
+  return parsed !== null && Object.hasOwn(issues, String(parsed.issue));
+};
+
 /**
  * Parent for `issue`: among other open-PR issues whose changed files (`parentFiles`) or narrowed
  * touch_paths overlap, the lowest-numbered is the chain root and the parent is that chain's tip, so
@@ -208,7 +260,7 @@ export const pickStackParent = (
   if (parent === issue || reachesNode(queueGraph(issues), parent, issue)) return null;
   return {
     parent,
-    parentBranch: childBranchFor(parent),
+    parentBranch: resolveParentBranch(parent, issues[String(parent)], opts.parentBranches),
     parentPr: issues[String(parent)]!.pr as number,
     issueLinkKeyword: 'Part of',
   };

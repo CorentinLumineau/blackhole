@@ -129,11 +129,15 @@ const mergeTree = (repoRoot: string, git: GitRunner, sides: [string, string], me
 
 export type QueueLike = { issues?: Record<string, unknown> };
 
-/** Refuses any push target that is not a `<lane>/issue-N` branch of an issue in the queue. */
+/**
+ * Refuses any push target that is not a bare `<lane>/issue-N[-slug]` branch of an issue in the
+ * queue. `parseCampaignWorkerBranch` also accepts `refs/heads/` and `origin/` forms; a push target
+ * must be the bare branch name, and the `startsWith` test on the raw input is what refuses them.
+ */
 export const assertOwnedBranch = (branch: string, queue: QueueLike): void => {
   const parsed = parseCampaignWorkerBranch(branch);
   const ids = new Set(Object.keys(queue.issues ?? {}).map(Number));
-  if (!parsed || !ids.has(parsed.issue) || branch !== `${parsed.lane}/issue-${parsed.issue}`) {
+  if (!parsed || !ids.has(parsed.issue) || !branch.startsWith(`${parsed.lane}/issue-${parsed.issue}`)) {
     throw new Error(`refusing to push "${branch}": not a queue-owned campaign issue-N branch`);
   }
 };

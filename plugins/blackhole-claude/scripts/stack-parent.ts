@@ -8,9 +8,15 @@ import { readJsonFile } from './lib/fs.ts';
 import { readRecordedStackApi } from './lib/native-stack.ts';
 import { adapterSnapshotIo, buildOpenPrSnapshot, PR_REF_PREFIX, type OpenPrSnapshot } from './lib/open-pr-snapshot.ts';
 import { recheckStack, snapshotParentFiles } from './lib/stack-lifecycle.ts';
-import { childBranchFor } from './lib/stack-merge.ts';
 import { pureAdditionFiles, verifiedPrMergeTree } from './lib/stack-overlap.ts';
-import { pickStackParent, planTouchPaths, withPlanTouchPaths, type StackCandidate } from './lib/stack-parent.ts';
+import {
+  isOwnedQueueBranch,
+  pickStackParent,
+  planTouchPaths,
+  snapshotParentBranches,
+  withPlanTouchPaths,
+  type StackCandidate,
+} from './lib/stack-parent.ts';
 
 // CLI for queue-dag.md Step 3b and Step 0.4. Both modes read the same bounded open-PR snapshot
 // (one fetch of the open PRs' heads, no per-PR API call).
@@ -18,6 +24,8 @@ import { pickStackParent, planTouchPaths, withPlanTouchPaths, type StackCandidat
 //   --pr <N>     re-check of an open campaign PR: prints the restack decision as JSON; exit 3 when
 //                the snapshot could not be read in full, because "could not look" is not "no overlap".
 // --repo-slug <owner/repo> and --repo-root <abs> locate the forge and the checkout; --forge defaults to github.
+// --open-prs <path> reads a prebuilt OpenPrSnapshot JSON fixture instead of querying the forge.
+// --parent-branches <json> overrides open PR head branches by parent issue ID in --issue mode.
 // --plans-dir <abs> (default: `plans/` beside the queue file): in --issue mode, an issue whose
 // `issue-<N>.md` (else `<N>.md`) plan declares Touch-Paths is matched on those paths, not its queue touch_paths;
 // a plan `package_root` frontmatter joins sub-package-relative paths to that root.
@@ -62,11 +70,24 @@ const readSnapshot = async (): Promise<OpenPrSnapshot> => {
   );
 };
 
+const readSnapshotFile = (file: string): OpenPrSnapshot => {
+  try {
+    const parsed = readJsonFile(file, file) as OpenPrSnapshot;
+    if (parsed?.status === 'ok' && Array.isArray(parsed.prs)) return parsed;
+    if (parsed?.status === 'unknown') return parsed;
+    return { status: 'unknown', reason: `${file} is not a readable open-PR snapshot` };
+  } catch (err) {
+    return { status: 'unknown', reason: `${file} could not be read: ${err instanceof Error ? err.message : String(err)}` };
+  }
+};
+
+const snapshotForRun = async (): Promise<OpenPrSnapshot> =>
+  typeof flags['open-prs'] === 'string' ? readSnapshotFile(flags['open-prs']) : readSnapshot();
+
 const recheck = async (pr: number): Promise<number> => {
-  const snapshot = await readSnapshot();
-  const owned = new Set(Object.keys(issues).map((id) => childBranchFor(Number(id))));
+  const snapshot = await snapshotForRun();
   const decision = recheckStack(pr, snapshot, {
-    isOwned: (branch) => owned.has(branch),
+    isOwned: (branch) => isOwnedQueueBranch(branch, issues),
     conflicts: (me, other) =>
       verifiedPrMergeTree(git, PR_REF_PREFIX, me, other, buildOutput),
     buildOutput,
@@ -100,13 +121,25 @@ const pureAdditions = (parentFiles: Record<string, string[]>): Record<string, st
 
 const dispatch = async (issue: number): Promise<number> => {
   let parentFiles = jsonFlag('parent-files') as Record<string, string[]> | undefined;
-  if (parentFiles === undefined && flags['repo-slug'] !== undefined) {
-    parentFiles = snapshotParentFiles(issues, await readSnapshot());
+  let parentBranches = jsonFlag('parent-branches') as Record<string, string> | undefined;
+  const hasSnapshotSource = typeof flags['open-prs'] === 'string' || flags['repo-slug'] !== undefined;
+  if (hasSnapshotSource && (parentFiles === undefined || parentBranches === undefined)) {
+    const snapshot = await snapshotForRun();
+    if (parentFiles === undefined) parentFiles = snapshotParentFiles(issues, snapshot);
+    if (parentBranches === undefined) parentBranches = snapshotParentBranches(issues, snapshot);
   }
   const planned = withPlanTouchPaths(issues, readPlan);
   // No snapshot and no --parent-files: every open PR's files are unknown, so declared touch_paths decide.
   console.log(
-    JSON.stringify(pickStackParent(planned, issue, { parentFiles: parentFiles ?? {}, pureAdditions: pureAdditions(parentFiles ?? {}), defaultTouchPaths: defaultTouchPaths(), buildOutput })),
+    JSON.stringify(
+      pickStackParent(planned, issue, {
+        parentFiles: parentFiles ?? {},
+        parentBranches,
+        pureAdditions: pureAdditions(parentFiles ?? {}),
+        defaultTouchPaths: defaultTouchPaths(),
+        buildOutput,
+      }),
+    ),
   );
   return 0;
 };

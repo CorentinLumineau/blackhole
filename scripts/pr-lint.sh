@@ -18,10 +18,11 @@ default_branch=$(gh api "repos/$REPO" -q .default_branch)
 files=$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files?per_page=100" -q '.[].filename')
 
 # Issues the body closes. GitHub resolves a closing keyword only on a PR targeting the default
-# branch, so a stacked PR has none and links with 'Part of #N'.
+# branch, so a stacked PR has none and links with 'Part of #N'. Guard against preceding hyphens
+# and word chars (portable POSIX ERE) so `issue-close #N` or `pre-closes #N` is not counted.
 closing_issues=""
 if [ "$base" = "$default_branch" ]; then
-  closing_issues=$(grep -oiE '\b(close[sd]?|fix(es|ed)?|resolve[sd]?):? +#[0-9]+' <<<"$body" | grep -oE '[0-9]+$' | sort -un | paste -sd' ' - || true)
+  closing_issues=$(grep -oiE '(^|[^A-Za-z0-9_-])(close[sd]?|fix(es|ed)?|resolve[sd]?):? +#[0-9]+' <<<"$body" | grep -oE '[0-9]+$' | sort -un | paste -sd' ' - || true)
 fi
 
 # V-GIT-01: an English closing keyword GitHub resolves, or a reference marker to an OPEN issue.

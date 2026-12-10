@@ -10,7 +10,7 @@ import { DONE_STATUSES } from './lib/campaign-status/queue.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
 import { readLaneConfig } from './lib/lane.ts';
-import { LINKED_PR_LANDED, prsOutsideWindow, syncQueue, type SyncResult } from './lib/forge-sync.ts';
+import { BLOCKED_RECHECK_COMMENT_CAP, blockedEntriesToRead, LINKED_PR_LANDED, OWNER_ASSOCIATIONS, OWNER_DECISION_COMMENT, prsOutsideWindow, syncQueue, type SyncInput, type SyncResult } from './lib/forge-sync.ts';
 import { readPrLanding, type PrLanding } from './lib/forge-adapter/pr-landing.ts';
 import { addPendingDecision, readPendingDecisions, writePendingDecisions } from './lib/campaign-status/pending-decisions.ts';
 import { ISSUE_LIMIT } from './lib/pareto-score.ts';
@@ -53,7 +53,7 @@ export function summaryLine(r: ForgeSyncResult, scope: ReturnType<typeof readSco
   const where = scope.milestone ? ` (scope: milestone ${scope.milestone})` : scope.labels?.length ? ` (scope: labels ${scope.labels.join(', ')})` : '';
   const total = Object.keys(r.queue.issues).length;
   const refs = (ns: number[]) => (ns.length ? ` (${ns.map((n) => `#${n}`).join(', ')})` : '');
-  const base = `Forge sync${where}: ${total} in queue, +${r.added.length} new${refs(r.added)}, ${r.closed.length} closed${refs(r.closed)}, ${r.linked.length} PR linked${refs(r.linked)}, ${r.landed.length} landed${refs(r.landed.map((l) => l.issue))}, ${r.released.length} released${refs(r.released.map((l) => l.issue))}`;
+  const base = `Forge sync${where}: ${total} in queue, +${r.added.length} new${refs(r.added)}, ${r.closed.length} closed${refs(r.closed)}, ${r.linked.length} PR linked${refs(r.linked)}, ${r.landed.length} landed${refs(r.landed.map((l) => l.issue))}, ${r.released.length} released${refs(r.released.map((l) => l.issue))}, ${r.rechecked.length} rechecked${refs(r.rechecked.map((l) => l.issue))}`;
   const ledger = r.ledgerSync;
   if (!ledger || (ledger.migrated === 0 && ledger.reconciled.changed === 0 && ledger.skipped.length === 0)) return base;
   const { deferredResolved, deferredReopened, openManualTriage } = ledger.reconciled;
@@ -87,6 +87,44 @@ async function readLandings(prs: number[], read: (pr: number) => PrLanding | nul
     }
   }
   return out;
+}
+
+/**
+ * The owner-decision recheck's reads: the latest `Owner decision PD-NN` comment of each selected
+ * blocked entry's issue, read serially, from an owner, member or collaborator only (`OWNER_ASSOCIATIONS`;
+ * the repo may be public). Entries a pending decision blocks are not read. Fails closed: a read that throws,
+ * an adapter without `issueComments` (nothing is read, the pending holds still apply) and a malformed
+ * `pending-decisions.json` (an answered id cannot be told from a pending one, so `holdAll` releases no entry on either leg) leave the entries blocked,
+ * and a failed read is repeated next sync.
+ */
+async function readOwnerDecisions(adapter: ForgeAdapter, campaignDir: string, queue: QueueJson | null, issues: ForgeIssue[], readAt: string): Promise<NonNullable<SyncInput['blockedRecheck']> | undefined> {
+  let pendingIds: Set<string>;
+  let pendingBlocks: Set<string>;
+  try {
+    const pending = readPendingDecisions(campaignDir).decisions;
+    pendingIds = new Set(pending.map((d) => d.id));
+    pendingBlocks = new Set(pending.flatMap((d) => d.blocks.map(String)));
+  } catch (error) {
+    console.error(`forge-sync: owner-decision recheck skipped: ${error instanceof Error ? error.message : String(error)}; no blocked entry is released`);
+    return { ownerDecisions: {}, pendingIds: new Set(), pendingBlocks: new Set(), readAt, holdAll: true };
+  }
+  const ownerDecisions: Record<string, { id: string; at: string | null }> = {};
+  const read = new Set<string>();
+  let failures = 0;
+  const readComments = adapter.issueComments?.bind(adapter);
+  const selected = readComments ? blockedEntriesToRead(queue, issues, BLOCKED_RECHECK_COMMENT_CAP, pendingBlocks) : [];
+  for (const n of selected) {
+    try {
+      const comments = await (readComments as NonNullable<typeof readComments>)(n);
+      read.add(String(n));
+      const latest = [...comments].reverse().find((c) => OWNER_DECISION_COMMENT.test(c.body) && OWNER_ASSOCIATIONS.has((c.authorAssociation ?? '').toUpperCase()));
+      if (latest) ownerDecisions[String(n)] = { id: (OWNER_DECISION_COMMENT.exec(latest.body) as RegExpExecArray)[1].toUpperCase(), at: latest.createdAt };
+    } catch {
+      failures += 1;
+    }
+  }
+  if (selected.length > 0 && failures === selected.length) console.error(`forge-sync: owner-decision recheck read no comments (${failures} failed); blocked entries stay blocked`);
+  return { ownerDecisions, pendingIds, pendingBlocks, readAt, read };
 }
 
 /**
@@ -144,7 +182,8 @@ export async function runForgeSync(
   };
   const landings = await readLandings(prsOutsideWindow(first.queue, issues, prs), opts.readLanding ?? ((n) => (config.repo ? readPrLanding(adapter.forge, config.repo, n) : null)));
   const closeIfUnlisted = openListComplete ? new Set(Object.keys(first.queue?.issues ?? {})) : undefined;
-  const sync = (queue: QueueJson | null) => syncQueue({ queue, issues, prs, scope, config, now, lane, claimLeaseHours: laneConfig.leaseHours, landings, closeIfUnlisted, ...peers });
+  const blockedRecheck = await readOwnerDecisions(adapter, campaignDir, first.queue, issues, now);
+  const sync = (queue: QueueJson | null) => syncQueue({ queue, issues, prs, scope, config, now, lane, claimLeaseHours: laneConfig.leaseHours, landings, closeIfUnlisted, blockedRecheck, ...peers });
   if (opts.dryRun) return sync(first.queue);
 
   // Re-read: a write made while the forge was being read is kept, and the sync applies on top of it.

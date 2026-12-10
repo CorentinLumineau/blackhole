@@ -1094,3 +1094,358 @@ describe('G1: a native stack member is never retargeted', () => {
     }
   });
 });
+
+describe('lane-prefixed branches & PR head.ref resolution (#2096)', () => {
+  const quiet = <T>(fn: () => T): { value: T; logs: string[] } => {
+    const logs: string[] = [];
+    const [log, err] = [console.log, console.error];
+    console.log = (m: string) => void logs.push(m);
+    console.error = (m: string) => void logs.push(m);
+    try {
+      return { value: fn(), logs };
+    } finally {
+      console.log = log;
+      console.error = err;
+    }
+  };
+
+  test('findStackedChildren resolves lane from labels in pure mode and prefers readPrHeadRef when allowForge is true', () => {
+    const issues: QueueIssues = {
+      '2066': { status: 'ready', pr: 2070, stacked_on: 2065, parent_tip_sha: 'aaa111', labels: ['in-progress:antigravity'] },
+      '2067': { status: 'ready', pr: 2071, stacked_on: 2065, parent_tip_sha: 'bbb222', labels: ['agent:cursor'] },
+      '2068': { status: 'ready', pr: 2072, stacked_on: 2065, parent_tip_sha: 'ccc333' },
+    };
+    expect(findStackedChildren(issues, 2065).map((c) => c.branch)).toEqual([
+      'antigravity/issue-2066',
+      'cursor/issue-2067',
+      'blackhole/issue-2068',
+    ]);
+
+    let fetched = 0;
+    const fetchRow = (_f: unknown, _r: string, pr: number) => {
+      fetched++;
+      return pr === 2070 ? { head: { ref: 'codex/issue-2066-override' } } : null;
+    };
+    expect(
+      findStackedChildren(issues, 2065, { repoSlug: 'o/r', forge: 'github', fetchRow, allowForge: false }).map((c) => c.branch),
+    ).toEqual(['antigravity/issue-2066', 'cursor/issue-2067', 'blackhole/issue-2068']);
+    expect(fetched).toBe(0);
+
+    expect(
+      findStackedChildren(issues, 2065, { repoSlug: 'o/r', forge: 'github', fetchRow, allowForge: true }).map((c) => c.branch),
+    ).toEqual(['codex/issue-2066-override', 'cursor/issue-2067', 'blackhole/issue-2068']);
+    expect(fetched).toBe(3);
+  });
+
+  test('capture resolves parent branch from queue labels or readPrHeadRef and falls back to origin/<parentBranch>', () => {
+    const repo = makeTempDir('blackhole-capture-lane');
+    try {
+      const git = (...args: string[]) => spawnSync('git', ['-C', repo, ...args], { encoding: 'utf-8' });
+      git('init', '-q', '-b', 'main', '.');
+      git('config', 'user.email', 'campaign@example.invalid');
+      git('config', 'user.name', 'campaign');
+      fs.writeFileSync(`${repo}/base.txt`, 'base\n');
+      git('add', '-A');
+      git('commit', '-qm', 'base');
+
+      git('checkout', '-qb', 'antigravity/issue-298');
+      fs.writeFileSync(`${repo}/p1.txt`, 'p1\n');
+      git('add', '-A');
+      git('commit', '-qm', 'antigravity parent');
+      const localTip = git('rev-parse', 'HEAD').stdout.trim();
+
+      git('checkout', '-q', 'main');
+      git('checkout', '-qb', 'tmp-remote');
+      fs.writeFileSync(`${repo}/p2.txt`, 'p2\n');
+      git('add', '-A');
+      git('commit', '-qm', 'cursor parent');
+      const remoteTip = git('rev-parse', 'HEAD').stdout.trim();
+      git('update-ref', 'refs/remotes/origin/cursor/issue-299', remoteTip);
+      git('checkout', '-q', 'main');
+      git('branch', '-qD', 'tmp-remote');
+
+      const queuePath = `${repo}/queue.json`;
+      fs.writeFileSync(
+        queuePath,
+        JSON.stringify({
+          refreshed_at: '2026-09-04T00:00:00.000Z',
+          issues: {
+            '298': { status: 'in-flight', pr: 1298, labels: ['in-progress:antigravity'] },
+            '299': { status: 'in-flight', pr: 1299 },
+            '301': { status: 'ready', pr: 1301 },
+          },
+        }),
+      );
+
+      const r1 = quiet(() =>
+        main(['capture', '--queue', queuePath, '--repo-root', repo, '--child-issue', '301', '--parent-issue', '298', '--apply']),
+      );
+      expect(r1.value).toBe(0);
+      expect(r1.logs.join('\n')).toContain(`parent_tip_sha = ${localTip} (antigravity/issue-298)`);
+
+      const r2 = quiet(() =>
+        main(
+          ['capture', '--queue', queuePath, '--repo-root', repo, '--child-issue', '301', '--parent-issue', '299', '--repo-slug', 'o/r', '--apply'],
+          (_f, _r, pr) => (pr === 1299 ? { head: { ref: 'cursor/issue-299' } } : null),
+        ),
+      );
+      expect(r2.value).toBe(0);
+      expect(r2.logs.join('\n')).toContain(`parent_tip_sha = ${remoteTip} (cursor/issue-299)`);
+      const saved = JSON.parse(fs.readFileSync(queuePath, 'utf-8')).issues['301'];
+      expect(saved.parent_tip_sha).toBe(remoteTip);
+      expect(saved.stacked_on).toBe(299);
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  test('restack dry-run resolves lane-prefixed branches with zero git/forge I/O and honors --child-branch and injected fetchRow', () => {
+    const dir = makeTempDir('blackhole-restack-lane');
+    const spawnSpy = spyOn(childProcess, 'spawnSync');
+    try {
+      const queuePath = `${dir}/queue.json`;
+      fs.writeFileSync(
+        queuePath,
+        JSON.stringify({
+          issues: {
+            '2400': { status: 'in-flight', pr: 10, labels: ['in-progress:antigravity'] },
+            '2403': { status: 'ready', pr: 11, labels: ['in-progress:cursor'], parent_tip_sha: 'aaa111' },
+          },
+        }),
+      );
+
+      const dry = quiet(() =>
+        main(['restack', '--queue', queuePath, '--repo-root', dir, '--repo-slug', 'o/r', '--child-issue', '2403', '--parent-issue', '2400']),
+      );
+      expect(dry.value).toBe(0);
+      expect(dry.logs.join('\n')).toContain('git -C ' + dir + ' fetch origin antigravity/issue-2400');
+      expect(dry.logs.join('\n')).toContain('gh api -X PATCH repos/o/r/pulls/11 -f base=antigravity/issue-2400');
+      expect(dry.logs.join('\n')).toContain('push origin <merge-commit>:refs/heads/cursor/issue-2403');
+      expect(spawnSpy).not.toHaveBeenCalled();
+
+      const overridden = quiet(() =>
+        main([
+          'restack',
+          '--queue',
+          queuePath,
+          '--repo-root',
+          dir,
+          '--repo-slug',
+          'o/r',
+          '--child-issue',
+          '2403',
+          '--parent-issue',
+          '2400',
+          '--child-branch',
+          'codex/issue-2403-alt',
+        ]),
+      );
+      expect(overridden.value).toBe(0);
+      expect(overridden.logs.join('\n')).toContain('push origin <merge-commit>:refs/heads/codex/issue-2403-alt');
+
+      const fetched = quiet(() =>
+        main(
+          ['restack', '--queue', queuePath, '--repo-root', dir, '--repo-slug', 'o/r', '--child-issue', '2403', '--parent-issue', '2400'],
+          (_f, _r, pr) =>
+            pr === 10
+              ? { head: { ref: 'antigravity/issue-2400-head' } }
+              : pr === 11
+                ? { head: { ref: 'cursor/issue-2403-head' } }
+                : null,
+        ),
+      );
+      expect(fetched.value).toBe(0);
+      expect(fetched.logs.join('\n')).toContain('base=antigravity/issue-2400-head');
+      expect(fetched.logs.join('\n')).toContain(':refs/heads/cursor/issue-2403-head');
+
+      const externalPr = quiet(() =>
+        main(
+          ['restack', '--queue', queuePath, '--repo-root', dir, '--repo-slug', 'o/r', '--child-issue', '2403', '--parent-pr', '999'],
+          (_f, _r, pr) => (pr === 999 ? { head: { ref: 'feat/external-parent' } } : null),
+        ),
+      );
+      expect(externalPr.value).toBe(0);
+      expect(externalPr.logs.join('\n')).toContain('base=feat/external-parent');
+
+      // Matching stacked_on uses recorded parent_branch in dry-run; mismatched stacked_on ignores it.
+      const edgeQueue = `${dir}/queue-edge.json`;
+      fs.writeFileSync(
+        edgeQueue,
+        JSON.stringify({
+          issues: {
+            '2400': { status: 'in-flight', pr: 10 },
+            '2401': { status: 'in-flight', pr: 12 },
+            '2403': { status: 'ready', pr: 11, stacked_on: 2400, parent_branch: 'antigravity/issue-2400-saved' },
+          },
+        }),
+      );
+      const matchingEdge = quiet(() =>
+        main(['restack', '--queue', edgeQueue, '--repo-root', dir, '--repo-slug', 'o/r', '--child-issue', '2403', '--parent-issue', '2400']),
+      );
+      expect(matchingEdge.value).toBe(0);
+      expect(matchingEdge.logs.join('\n')).toContain('base=antigravity/issue-2400-saved');
+
+      const mismatchedEdge = quiet(() =>
+        main(['restack', '--queue', edgeQueue, '--repo-root', dir, '--repo-slug', 'o/r', '--child-issue', '2403', '--parent-issue', '2401']),
+      );
+      expect(mismatchedEdge.value).toBe(0);
+      expect(mismatchedEdge.logs.join('\n')).toContain('base=blackhole/issue-2401');
+    } finally {
+      spawnSpy.mockRestore();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('repair dry-run without --apply and without fetchRow makes zero git/forge calls and resolves child lane from labels', () => {
+    const dir = makeTempDir('blackhole-repair-dry');
+    const spawnSpy = spyOn(childProcess, 'spawnSync');
+    try {
+      const queuePath = `${dir}/queue.json`;
+      fs.writeFileSync(
+        queuePath,
+        JSON.stringify({
+          issues: {
+            '2400': { status: 'merged' },
+            '2403': { status: 'ready', pr: 11, stacked_on: 2400, parent_tip_sha: 'aaa111', labels: ['in-progress:antigravity'] },
+          },
+        }),
+      );
+      const dry = quiet(() =>
+        main(['repair', '--queue', queuePath, '--repo-root', dir, '--repo-slug', 'o/r', '--base', 'main', '--parent-issue', '2400']),
+      );
+      expect(dry.value).toBe(0);
+      expect(dry.logs.join('\n')).toContain(':refs/heads/antigravity/issue-2403');
+      expect(spawnSpy).not.toHaveBeenCalled();
+    } finally {
+      spawnSpy.mockRestore();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('repair --apply and restack --apply operate on antigravity/issue-N branches with injected fetchRow and git runner', () => {
+    const root = makeTempDir('blackhole-lane-apply');
+    const origin = `${root}/origin.git`;
+    const work = `${root}/work`;
+    const git = (cwd: string, ...args: string[]) => spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf-8' });
+    let ghSpy: ReturnType<typeof spyOn> | undefined;
+    try {
+      git(root, 'init', '-q', '--bare', '-b', 'main', origin);
+      git(root, 'init', '-q', '-b', 'main', work);
+      git(work, 'config', 'user.email', 'campaign@example.invalid');
+      git(work, 'config', 'user.name', 'campaign');
+      git(work, 'remote', 'add', 'origin', origin);
+      fs.writeFileSync(`${work}/base.txt`, 'base\n');
+      git(work, 'add', '-A');
+      git(work, 'commit', '-qm', 'base');
+      git(work, 'push', '-q', 'origin', 'main');
+
+      git(work, 'checkout', '-qb', 'antigravity/issue-1');
+      fs.writeFileSync(`${work}/p1.txt`, 'p1\n');
+      git(work, 'add', '-A');
+      git(work, 'commit', '-qm', 'parent work');
+      const parentHead = git(work, 'rev-parse', 'HEAD').stdout.trim();
+      git(work, 'push', '-q', 'origin', 'antigravity/issue-1');
+
+      git(work, 'checkout', '-q', 'main');
+      git(work, 'checkout', '-qb', 'cursor/issue-2');
+      fs.writeFileSync(`${work}/c2.txt`, 'c2\n');
+      git(work, 'add', '-A');
+      git(work, 'commit', '-qm', 'child work');
+      git(work, 'push', '-q', 'origin', 'cursor/issue-2');
+
+      const queuePath = `${root}/queue.json`;
+      fs.writeFileSync(
+        queuePath,
+        JSON.stringify({
+          issues: {
+            '1': { status: 'in-flight', pr: 41 },
+            '2': { status: 'ready', pr: 42 },
+          },
+        }),
+      );
+
+      const pushes: string[] = [];
+      const recordingGit: GitRunner = (repoRoot, args, input) => {
+        if (args[0] === 'push') pushes.push(args[2]);
+        return realGit(repoRoot, args, input);
+      };
+      ghSpy = spyOn(ghCli, 'runGhApi').mockImplementation((method: string, endpoint: string) => ({
+        status: 0,
+        stdout: JSON.stringify(
+          method === 'PATCH'
+            ? { number: 42 }
+            : {
+                number: 42,
+                state: 'open',
+                head: { ref: 'cursor/issue-2', sha: 'abc' },
+                base: { ref: endpoint.includes('42') ? 'antigravity/issue-1' : 'main' },
+              },
+        ),
+        stderr: '',
+        error: null,
+      }));
+      const fetchRow = (_f: unknown, _r: string, pr: number) =>
+        pr === 41
+          ? { state: 'open', head: { ref: 'antigravity/issue-1', sha: parentHead } }
+          : { state: 'open', head: { ref: 'cursor/issue-2', sha: 'abc' } };
+
+      const restackRes = quiet(() =>
+        main(
+          ['restack', '--queue', queuePath, '--repo-root', work, '--repo-slug', 'o/r', '--child-issue', '2', '--parent-pr', '41', '--apply'],
+          fetchRow,
+          recordingGit,
+        ),
+      );
+      expect(restackRes.value).toBe(0);
+      expect(pushes).toHaveLength(1);
+      expect(pushes[0]).toMatch(/^[0-9a-f]{40}:refs\/heads\/cursor\/issue-2$/);
+      const qAfterRestack = JSON.parse(fs.readFileSync(queuePath, 'utf-8'));
+      expect(qAfterRestack.issues['2']).toMatchObject({
+        stacked_on: 1,
+        stacked_on_pr: 41,
+        parent_branch: 'antigravity/issue-1',
+        parent_tip_sha: parentHead,
+      });
+
+      // Now squash-merge parent PR #41 on origin/main and run repair --apply with injected fetchRow + gitRunner.
+      git(work, 'checkout', '-q', 'main');
+      git(work, 'merge', '--squash', '-q', 'antigravity/issue-1');
+      git(work, 'commit', '-qm', 'parent squashed');
+      git(work, 'push', '-q', 'origin', 'main');
+      git(origin, 'update-ref', 'refs/pull/41/head', parentHead);
+      git(work, 'checkout', '-q', 'cursor/issue-2');
+
+      qAfterRestack.issues['1'].status = 'merged';
+      fs.writeFileSync(queuePath, JSON.stringify(qAfterRestack));
+
+      ghSpy.mockImplementation((method: string) => ({
+        status: 0,
+        stdout: JSON.stringify(
+          method === 'PATCH'
+            ? { number: 42 }
+            : { number: 42, state: 'open', head: { ref: 'cursor/issue-2', sha: 'abc' }, base: { ref: 'main' } },
+        ),
+        stderr: '',
+        error: null,
+      }));
+      const fetchRepair = (_f: unknown, _r: string, pr: number) =>
+        pr === 41
+          ? { state: 'closed', merged: true, merged_at: '2026-01-02T03:04:05Z', head: { ref: 'antigravity/issue-1', sha: parentHead } }
+          : { state: 'open', head: { ref: 'cursor/issue-2', sha: 'abc' } };
+
+      const repairRes = quiet(() =>
+        main(
+          ['repair', '--queue', queuePath, '--repo-root', work, '--repo-slug', 'o/r', '--base', 'main', '--parent-issue', '1', '--child-issue', '2', '--apply'],
+          fetchRepair,
+          recordingGit,
+        ),
+      );
+      expect(repairRes.value).toBe(0);
+      expect(pushes).toHaveLength(2);
+      expect(pushes[1]).toMatch(/^[0-9a-f]{40}:refs\/heads\/cursor\/issue-2$/);
+    } finally {
+      ghSpy?.mockRestore();
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+});

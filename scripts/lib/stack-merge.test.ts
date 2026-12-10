@@ -407,6 +407,16 @@ describe('assertOwnedBranch', () => {
     expect(() => assertOwnedBranch('antigravity/issue-2', QUEUE)).not.toThrow();
     expect(() => assertOwnedBranch('antigravity/issue-9', QUEUE)).toThrow(/refusing to push/);
   });
+
+  test('accepts a queue-owned slugged worker branch and refuses a prefixed or unowned one', () => {
+    expect(() => assertOwnedBranch('antigravity/issue-2-fix', QUEUE)).not.toThrow();
+    expect(() => assertOwnedBranch('blackhole/issue-2-fix-stack.v2', QUEUE)).not.toThrow();
+    expect(() => assertOwnedBranch('blackhole/issue-9-fix', QUEUE)).toThrow(/refusing to push/);
+    expect(() => assertOwnedBranch('origin/blackhole/issue-2', QUEUE)).toThrow(/refusing to push/);
+    expect(() => assertOwnedBranch('refs/heads/blackhole/issue-2-fix', QUEUE)).toThrow(/refusing to push/);
+    expect(() => assertOwnedBranch('blackhole/issue-02-fix', QUEUE)).toThrow(/refusing to push/);
+    expect(() => assertOwnedBranch('blackhole/issue-23-fix', { issues: { '2': {} } })).toThrow(/refusing to push/);
+  });
 });
 
 describe('no history rewriting', () => {

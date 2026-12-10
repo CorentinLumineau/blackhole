@@ -163,3 +163,172 @@ describe('stack-parent.ts --issue pure-addition glue (#1555)', () => {
     expect(dispatchWith(repo, { target_branch: 'develop' })).toBeNull();
   });
 });
+
+describe('stack-parent.ts lane-prefixed branches & --open-prs (#2096)', () => {
+  test('--issue --parent-branches emits antigravity/issue-2065 and falls back to label lane', () => {
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'stack-parent-lane-'));
+    const state = path.join(tmp, '.blackhole');
+    fs.mkdirSync(state, { recursive: true });
+    fs.writeFileSync(
+      path.join(state, 'queue.json'),
+      JSON.stringify({
+        issues: {
+          '2065': { status: 'in-flight', pr: 2067, labels: ['in-progress:antigravity'], touch_paths: ['scripts/lib/bar.ts'] },
+          '2070': { status: 'ready', pr: null, touch_paths: ['scripts/lib/bar.ts'] },
+        },
+      }),
+    );
+
+    const withOverride = Bun.spawnSync(
+      [
+        'bun',
+        'run',
+        script,
+        '--queue',
+        path.join(state, 'queue.json'),
+        '--issue',
+        '2070',
+        '--parent-files',
+        JSON.stringify({ '2065': ['scripts/lib/bar.ts'] }),
+        '--parent-branches',
+        JSON.stringify({ '2065': 'antigravity/issue-2065-custom' }),
+      ],
+      { cwd: tmp },
+    );
+    expect(withOverride.exitCode).toBe(0);
+    expect(JSON.parse(withOverride.stdout.toString())).toMatchObject({
+      parent: 2065,
+      parentBranch: 'antigravity/issue-2065-custom',
+      parentPr: 2067,
+    });
+
+    const fromLabel = Bun.spawnSync(
+      [
+        'bun',
+        'run',
+        script,
+        '--queue',
+        path.join(state, 'queue.json'),
+        '--issue',
+        '2070',
+        '--parent-files',
+        JSON.stringify({ '2065': ['scripts/lib/bar.ts'] }),
+      ],
+      { cwd: tmp },
+    );
+    expect(fromLabel.exitCode).toBe(0);
+    expect(JSON.parse(fromLabel.stdout.toString())).toMatchObject({
+      parent: 2065,
+      parentBranch: 'antigravity/issue-2065',
+      parentPr: 2067,
+    });
+  });
+
+  test('recheck with --open-prs treats lane-prefixed branches as owned and emits parent PR headRefName', () => {
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'stack-parent-recheck-'));
+    const repo = path.join(tmp, 'repo');
+    fs.mkdirSync(repo, { recursive: true });
+    const git = (...args: string[]): string => {
+      const r = Bun.spawnSync(['git', '-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args]);
+      expect(r.exitCode).toBe(0);
+      return r.stdout.toString().trim();
+    };
+    git('init', '-q', '-b', 'main');
+    fs.writeFileSync(path.join(repo, 'shared.ts'), 'export const v = 0;\n');
+    git('add', '.');
+    git('commit', '-qm', 'base');
+    const baseSha = git('rev-parse', 'HEAD');
+
+    git('checkout', '-qb', 'antigravity/issue-2065');
+    fs.writeFileSync(path.join(repo, 'shared.ts'), 'export const v = 1;\n');
+    git('commit', '-qam', 'parent');
+    const parentSha = git('rev-parse', 'HEAD');
+    git('update-ref', 'refs/blackhole/pr/2067', parentSha);
+
+    git('checkout', '-q', 'main');
+    git('checkout', '-qb', 'cursor/issue-2068');
+    fs.writeFileSync(path.join(repo, 'shared.ts'), 'export const v = 2;\n');
+    git('commit', '-qam', 'child');
+    const childSha = git('rev-parse', 'HEAD');
+    git('update-ref', 'refs/blackhole/pr/2069', childSha);
+
+    git('checkout', '-q', 'main');
+    git('checkout', '-qb', 'external/feat', baseSha);
+    fs.writeFileSync(path.join(repo, 'shared.ts'), 'export const v = 3;\n');
+    git('commit', '-qam', 'external');
+    const extSha = git('rev-parse', 'HEAD');
+    git('update-ref', 'refs/blackhole/pr/2071', extSha);
+
+    const state = path.join(tmp, '.blackhole');
+    fs.mkdirSync(state, { recursive: true });
+    const queuePath = path.join(state, 'queue.json');
+    fs.writeFileSync(
+      queuePath,
+      JSON.stringify({
+        issues: {
+          '2065': { status: 'in-flight', pr: 2067 },
+          '2068': { status: 'in-flight', pr: 2069 },
+        },
+      }),
+    );
+    const snapPath = path.join(tmp, 'open-prs.json');
+    fs.writeFileSync(
+      snapPath,
+      JSON.stringify({
+        status: 'ok',
+        filesSource: 'refs',
+        prs: [
+          { number: 2067, headRefName: 'antigravity/issue-2065', headSha: parentSha, baseRefName: 'main', isFork: false, draft: false, createdAt: null, files: ['shared.ts'] },
+          { number: 2069, headRefName: 'cursor/issue-2068', headSha: childSha, baseRefName: 'main', isFork: false, draft: false, createdAt: null, files: ['shared.ts'] },
+          { number: 2071, headRefName: 'external/feat', headSha: extSha, baseRefName: 'main', isFork: false, draft: false, createdAt: null, files: ['shared.ts'] },
+        ],
+      }),
+    );
+
+    const owned = Bun.spawnSync(
+      ['bun', 'run', script, '--queue', queuePath, '--pr', '2069', '--open-prs', snapPath, '--repo-root', repo],
+      { cwd: tmp },
+    );
+    expect(owned.exitCode).toBe(0);
+    expect(JSON.parse(owned.stdout.toString())).toEqual({
+      action: 'restack',
+      parent: 2067,
+      parentBranch: 'antigravity/issue-2065',
+      alsoOverlaps: [],
+    });
+
+    const external = Bun.spawnSync(
+      ['bun', 'run', script, '--queue', queuePath, '--pr', '2071', '--open-prs', snapPath, '--repo-root', repo],
+      { cwd: tmp },
+    );
+    expect(external.exitCode).toBe(0);
+    expect(JSON.parse(external.stdout.toString())).toEqual({ action: 'none' });
+
+    const missing = Bun.spawnSync(
+      ['bun', 'run', script, '--queue', queuePath, '--pr', '2069', '--open-prs', path.join(tmp, 'missing.json'), '--repo-root', repo],
+      { cwd: tmp },
+    );
+    expect(missing.exitCode).toBe(3);
+    expect(JSON.parse(missing.stdout.toString()).action).toBe('unknown');
+
+    // --issue --open-prs populates both parentFiles and parentBranches from the snapshot without forge calls.
+    const qWithChild = {
+      issues: {
+        '2065': { status: 'in-flight', pr: 2067, touch_paths: ['src/unrelated.ts'] },
+        '2072': { status: 'ready', pr: null, touch_paths: ['shared.ts'] },
+      },
+    };
+    const qChildPath = path.join(state, 'queue-dispatch.json');
+    fs.writeFileSync(qChildPath, JSON.stringify(qWithChild));
+    const dispatchSnap = Bun.spawnSync(
+      ['bun', 'run', script, '--queue', qChildPath, '--issue', '2072', '--open-prs', snapPath, '--repo-root', repo],
+      { cwd: tmp },
+    );
+    expect(dispatchSnap.exitCode).toBe(0);
+    expect(JSON.parse(dispatchSnap.stdout.toString())).toMatchObject({
+      parent: 2065,
+      parentBranch: 'antigravity/issue-2065',
+      parentPr: 2067,
+    });
+  });
+});
