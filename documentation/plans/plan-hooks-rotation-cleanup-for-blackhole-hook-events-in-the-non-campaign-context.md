@@ -1,7 +1,8 @@
 ---
 type: plan
 summary: "Sentinel-gated, age-only archive rotation for .blackhole/hook-events/ in the non-campaign context (issue #970), reusing hook-event-triage.ts's archive-not-delete shape"
-status: current
+status: archived
+outcome: implemented
 review_trigger: "on file change"
 created: 2026-09-07
 last_updated: 2026-09-07

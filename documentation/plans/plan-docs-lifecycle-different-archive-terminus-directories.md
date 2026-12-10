@@ -1,7 +1,8 @@
 ---
 type: plan
 summary: "Archive deprecated docs to documentation/_archive/ and exclude any _archive/ path from index generation"
-status: current
+status: archived
+outcome: implemented
 review_trigger: "on issue-close #1396"
 created: 2026-11-29
 last_updated: 2026-11-29

@@ -122,6 +122,13 @@ match: set `status: fixed-in-pr`, `pr_ref` from the worker's PR, append
 `companion-repair: <action>` to `summary`. Unmatched rows are no-ops (repair without a prior
 ledger finding is valid).
 
+A `recheck[]` entry is `{verdict, evidence?, at?, reviewer_agent?, head?}`. `reviewer_agent` (the
+agent type the orchestrator spawned) and `head` (the PR head it re-checked) are what make an entry
+count as an independent confirmation at merge (`merge-gate.md` § Review independence). The
+orchestrator writes them: when a git-capable reviewer's `recheck[]` item answers a closed row, append
+`{verdict, evidence, at, reviewer_agent: <the `--reviewer-agent` value passed to aggregate>, head: <PR head sha
+re-checked>}` to that row; no script stamps them.
+
 A `recheck[]` `verdict: fixed` prior row (issue #485) transitions `open → resolved` before the
 orchestrator runs § Write protocol step 3's dedup check for the current append batch — this is
 what keeps that check's `open`/`deferred` status filter (step 3, above) from silently absorbing

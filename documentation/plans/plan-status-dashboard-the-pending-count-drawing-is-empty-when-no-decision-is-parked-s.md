@@ -1,7 +1,8 @@
 ---
 type: plan
 summary: "Plan for issue 1680: the pending_count drawing prints an explicit zero state (0 decisions waiting) so the Data page check passes; template version 10 to 11"
-status: current
+status: archived
+outcome: implemented
 review_trigger: "on issue-close #1680"
 created: 2026-11-29
 last_updated: 2026-11-29

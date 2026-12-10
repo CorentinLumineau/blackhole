@@ -1,7 +1,8 @@
 ---
 type: plan
 summary: "Plan for issue 1380: fail-closed unconfigured merge gate - ciVerdict is pending and names merge_ready.required_checks whenever a gating check is SKIPPED; skipped_is_not_green dropped"
-status: current
+status: archived
+outcome: implemented
 review_trigger: "on file change"
 created: 2026-11-20
 last_updated: 2026-11-20

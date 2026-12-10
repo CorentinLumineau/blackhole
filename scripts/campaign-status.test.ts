@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import * as childProcess from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -24,6 +24,12 @@ import {
 } from './campaign-status';
 import { DOC_HEALTH_THRESHOLDS } from './lib/build/facts.ts';
 import { fakeForge } from './lib/campaign-status/forge-fake.ts';
+import {
+  hermeticEnv as buildHermeticEnv,
+  restoreHostEnv,
+  type SavedHostEnv,
+  stripHostEnv,
+} from './lib/campaign-status/test-host-env.ts';
 import { runRows } from './lib/campaign-status/run-state.ts';
 import { doneIssues } from './lib/campaign-status/decide-round.ts';
 import { computeStatusCounts } from './lib/campaign-status/queue.ts';
@@ -40,6 +46,10 @@ const fullRoute: Route = {
   computed_at_phase: 'handle',
   revision: 1,
 };
+
+// The fixtures sit inside this checkout. A git ceiling at the checkout root stops peer detection
+// from resolving the checkout's own git common dir, where a live campaign's registry may be.
+const hermeticEnv = (overrides?: Record<string, string>) => buildHermeticEnv({ ceilingDir: root, overrides });
 
 describe('renderRouteChain', () => {
   test('absent route renders a not-yet-routed placeholder, no crash', () => {
@@ -759,7 +769,7 @@ describe('parseStatusArgs', () => {
     try {
       for (const name of ['queue.json', 'findings-ledger.json', 'owner-decisions.json']) fs.writeFileSync(path.join(dir, name), '{}');
       const run = (...args: string[]) =>
-        childProcess.spawnSync('bun', ['run', path.join(root, 'scripts/campaign-status.ts'), ...args, '--campaign-dir', dir], { encoding: 'utf-8' });
+        childProcess.spawnSync('bun', ['run', path.join(root, 'scripts/campaign-status.ts'), ...args, '--campaign-dir', dir], { encoding: 'utf-8', env: hermeticEnv() });
       const command = 'bun run scripts/campaign-status.ts --db-batch .blackhole/.tmp/status-batch --versions .blackhole/.tmp/status-versions';
       const missing = run('--record-refresh', path.join(dir, 'absent.json'));
       expect(missing.status).toBe(2);
@@ -812,6 +822,7 @@ describe('main() CLI entrypoint — no campaign directory', () => {
     const proc = Bun.spawnSync({
       cmd: ['bun', 'run', 'scripts/campaign-status.ts', '--campaign-dir', missingDir, '--no-gh'],
       cwd: root,
+      env: hermeticEnv(),
       stdout: 'pipe',
       stderr: 'pipe',
     });
@@ -833,6 +844,7 @@ describe('main() CLI entrypoint — no campaign directory', () => {
       const proc = Bun.spawnSync({
         cmd: ['bun', 'run', 'scripts/campaign-status.ts', '--campaign-dir', campaignDir, '--no-gh'],
         cwd: root,
+        env: hermeticEnv(),
         stdout: 'pipe',
         stderr: 'pipe',
       });
@@ -843,19 +855,12 @@ describe('main() CLI entrypoint — no campaign directory', () => {
   });
 });
 
+const FULL = path.join(root, 'fixtures/campaign-status/full');
+const status = (...args: string[]) =>
+  Bun.spawnSync({ cmd: ['bun', 'run', 'scripts/campaign-status.ts', ...args], cwd: root, env: hermeticEnv(), stdout: 'pipe', stderr: 'pipe' });
+
 describe('status --summary (the launch summary)', () => {
-  const FULL = path.join(root, 'fixtures/campaign-status/full');
-  // The fixtures sit inside this checkout. A git ceiling at the checkout root stops peer detection
-  // from resolving the checkout's own git common dir, where a live campaign's registry may be.
-  const HERMETIC = { GIT_CEILING_DIRECTORIES: root };
-  const summary = (...args: string[]) =>
-    Bun.spawnSync({
-      cmd: ['bun', 'run', 'scripts/campaign-status.ts', '--summary', '--no-gh', ...args],
-      cwd: root,
-      env: { ...(process.env as Record<string, string>), ...HERMETIC },
-      stdout: 'pipe',
-      stderr: 'pipe',
-    });
+  const summary = (...args: string[]) => status('--summary', '--no-gh', ...args);
   // A temp HOME whose installed_plugins.json carries one blackhole row at `version`.
   const homeWithRow = (version: string): Record<string, string> => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'blackhole-home-'));
@@ -865,10 +870,59 @@ describe('status --summary (the launch summary)', () => {
       path.join(home, '.claude', 'plugins', 'installed_plugins.json'),
       JSON.stringify({ plugins: { 'blackhole@blackhole-marketplace': [{ scope: 'user', version }] } }),
     );
-    return { ...(process.env as Record<string, string>), HOME: home };
+    return { HOME: home };
   };
   const summaryWithEnv = (env: Record<string, string>, ...args: string[]) =>
-    Bun.spawnSync({ cmd: ['bun', 'run', 'scripts/campaign-status.ts', '--summary', '--no-gh', ...args], cwd: root, env: { ...env, ...HERMETIC }, stdout: 'pipe', stderr: 'pipe' });
+    Bun.spawnSync({ cmd: ['bun', 'run', 'scripts/campaign-status.ts', '--summary', '--no-gh', ...args], cwd: root, env: hermeticEnv(env), stdout: 'pipe', stderr: 'pipe' });
+
+  test('subprocess helpers isolate ambient host, usage, peer, and plugin env vars', () => {
+    const ambient: Record<string, string> = {
+      ANTIGRAVITY: '1',
+      ANTIGRAVITY_CLI: '1',
+      ANTIGRAVITY_AGENT: '1',
+      ANTIGRAVITY_CONVERSATION_ID: 'conv-1',
+      ANTIGRAVITY_LS_VERSION: '1.0.0',
+      ANTIGRAVITY_TRAJECTORY_ID: 'traj-1',
+      ANTIGRAVITY_AGENTAPI_EXE: '/nonexistent/agy',
+      AGY_BIN: '/nonexistent/agy',
+      AGY_ACP_FORCE_FILE_STORAGE: '1',
+      CLAUDECODE: '1',
+      CLAUDE_CODE_ENTRYPOINT: 'cli',
+      CLAUDE_CODE_PROJECTS_SESSION: '1',
+      CLAUDE_CODE_REMOTE: 'true',
+      CLAUDE_CONFIG_DIR: '/nonexistent/claude',
+      CLAUDE_CODE_SESSION_ID: 'session-1',
+      CLAUDE_PID: '999999',
+      CLAUDE_AGENT_SDK_VERSION: '0.3.0',
+      CURSOR_AGENT: '1',
+      CURSOR_TRACE_ID: 'trace',
+      GROKBOT: '1',
+      GROKBOT_AGENT: '1',
+      UNHARNESSED_KERNEL_OWNER_PID: '1',
+      UNHARNESSED_CODING_AGENT_DIR: '/nonexistent/unharnessed',
+      UNHARNESSED_BIN: '/nonexistent/unharnessed',
+    };
+    const prev = stripHostEnv(process.env);
+    const checkIsolated = (proc: ReturnType<typeof summary>) => {
+      expect(proc.exitCode).toBe(0);
+      const parsed = JSON.parse(proc.stdout.toString()) as { rows: Array<{ key: string; value: string }> };
+      const budget = parsed.rows.find((r) => r.key === 'budget')?.value ?? '';
+      expect(budget).toContain('host unknown');
+    };
+    try {
+      process.env.ANTIGRAVITY = '1';
+      process.env.ANTIGRAVITY_AGENT = '1';
+      process.env.AGY_BIN = '/nonexistent/agy';
+      checkIsolated(summary('--campaign-dir', FULL, '--json'));
+
+      Object.assign(process.env, ambient);
+      checkIsolated(summary('--campaign-dir', FULL, '--json'));
+      checkIsolated(summaryWithEnv(homeWithRow('999.0.0'), '--campaign-dir', FULL, '--json'));
+      checkIsolated(status('--summary', '--no-gh', '--campaign-dir', FULL, '--json'));
+    } finally {
+      restoreHostEnv(process.env, prev);
+    }
+  });
 
   test('the fixture campaign is outside any clone for peer detection: Peers shows the configured role', () => {
     const peers = JSON.parse(summary('--campaign-dir', FULL, '--json').stdout.toString()).rows.find((r: { key: string }) => r.key === 'peers');
@@ -1044,7 +1098,7 @@ describe('status --summary (the launch summary)', () => {
   test('--data reads a recorded worker-context.json into the overview, and omits worker columns without one', () => {
     const overviewOf = (dir: string) => {
       const out = path.join(dir, 'data-out');
-      const proc = Bun.spawnSync({ cmd: ['bun', 'run', 'scripts/campaign-status.ts', '--no-gh', '--campaign-dir', dir, '--data', out], cwd: root });
+      const proc = Bun.spawnSync({ cmd: ['bun', 'run', 'scripts/campaign-status.ts', '--no-gh', '--campaign-dir', dir, '--data', out], cwd: root, env: hermeticEnv() });
       expect(proc.exitCode).toBe(0);
       return JSON.parse(fs.readFileSync(path.join(out, 'overview.json'), 'utf-8'))[0] as Record<string, unknown>;
     };
@@ -1060,7 +1114,7 @@ describe('status --summary (the launch summary)', () => {
     const versions = path.join(dir, 'versions');
     fs.mkdirSync(path.join(versions, 'data/team/status-rows'), { recursive: true });
     fs.writeFileSync(path.join(versions, 'data/team/status-rows/overview.json'), JSON.stringify({ version: 3, data: {} }));
-    const proc = Bun.spawnSync({ cmd: ['bun', 'run', 'scripts/campaign-status.ts', '--no-gh', '--campaign-dir', dir, '--db-batch', out, '--versions', versions], cwd: root });
+    const proc = Bun.spawnSync({ cmd: ['bun', 'run', 'scripts/campaign-status.ts', '--no-gh', '--campaign-dir', dir, '--db-batch', out, '--versions', versions], cwd: root, env: hermeticEnv() });
     expect(proc.exitCode).toBe(0);
     expect(proc.stdout.toString().trim()).toBe(path.join(out, 'writes.json'));
     const writes = JSON.parse(fs.readFileSync(path.join(out, 'writes.json'), 'utf8')) as { collection: string; doc_id: string; file_path: string; if_version?: number }[];
@@ -1075,7 +1129,7 @@ describe('status --summary (the launch summary)', () => {
     const versions = path.join(dir, 'versions');
     fs.mkdirSync(path.join(versions, 'data/team/status-rows'), { recursive: true });
     fs.writeFileSync(path.join(versions, 'data/team/status-rows/overview.json'), '{ not json');
-    const proc = Bun.spawnSync({ cmd: ['bun', 'run', 'scripts/campaign-status.ts', '--no-gh', '--campaign-dir', dir, '--db-batch', path.join(dir, 'batch-out'), '--versions', versions], cwd: root, stdout: 'pipe', stderr: 'pipe' });
+    const proc = Bun.spawnSync({ cmd: ['bun', 'run', 'scripts/campaign-status.ts', '--no-gh', '--campaign-dir', dir, '--db-batch', path.join(dir, 'batch-out'), '--versions', versions], cwd: root, env: hermeticEnv(), stdout: 'pipe', stderr: 'pipe' });
     expect(proc.exitCode).toBe(1);
     expect(proc.stderr.toString()).toMatch(/^status: /m);
     expect(proc.stdout.toString()).toBe('');
@@ -1102,6 +1156,7 @@ describe('status --summary (the launch summary)', () => {
     const gate = Bun.spawnSync({
       cmd: ['bun', 'run', 'scripts/usage-budget.ts', '--parallel-max', '3', '--config', path.join(dir, 'config.json'), '--now', NOW_S, '--usage', usage],
       cwd: root,
+      env: hermeticEnv(),
       stdout: 'pipe',
       stderr: 'pipe',
     });
@@ -1134,7 +1189,7 @@ describe('status --summary (the launch summary)', () => {
 
 describe('usage-caps subcommand', () => {
   const run = (campaign: string, ...flags: string[]) =>
-    Bun.spawnSync({ cmd: ['bun', 'run', 'scripts/campaign-status.ts', 'usage-caps', '--campaign-dir', campaign, ...flags], cwd: root, stdout: 'pipe', stderr: 'pipe' });
+    Bun.spawnSync({ cmd: ['bun', 'run', 'scripts/campaign-status.ts', 'usage-caps', '--campaign-dir', campaign, ...flags], cwd: root, env: hermeticEnv(), stdout: 'pipe', stderr: 'pipe' });
   const campaignWith = (config: object): string => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'blackhole-usage-caps-'));
     fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(config));
@@ -1191,11 +1246,6 @@ describe('usage-caps subcommand', () => {
 });
 
 describe('the launch target (issue #1410)', () => {
-  const FULL = path.join(root, 'fixtures/campaign-status/full');
-  const HERMETIC = { ...(process.env as Record<string, string>), GIT_CEILING_DIRECTORIES: root };
-  const status = (...args: string[]) =>
-    Bun.spawnSync({ cmd: ['bun', 'run', 'scripts/campaign-status.ts', ...args], cwd: root, env: HERMETIC, stdout: 'pipe', stderr: 'pipe' });
-
   test('the summary heading names owner/repo and the absolute campaign directory', () => {
     const out = status('--summary', '--no-gh', '--campaign-dir', FULL).stdout.toString();
     expect(out.split('\n')[0]).toBe(`## Launch summary — acme/widgets · ${FULL}`);
@@ -1230,7 +1280,7 @@ describe('the launch target (issue #1410)', () => {
       childProcess.execFileSync('git', ['init', '-q', dir]);
       childProcess.execFileSync('git', ['-C', dir, 'remote', 'add', 'origin', 'git@github.com:someone/elsewhere.git']);
       const campaign = path.join(dir, '.blackhole');
-      const proc = Bun.spawnSync({ cmd: ['bun', 'run', 'scripts/campaign-status.ts', 'target', '--campaign-dir', campaign, '--stated', 'monorepo', '--json'], cwd: root, stdout: 'pipe', stderr: 'pipe' });
+      const proc = Bun.spawnSync({ cmd: ['bun', 'run', 'scripts/campaign-status.ts', 'target', '--campaign-dir', campaign, '--stated', 'monorepo', '--json'], cwd: root, env: hermeticEnv(), stdout: 'pipe', stderr: 'pipe' });
       expect(proc.exitCode).toBe(3);
       expect(JSON.parse(proc.stdout.toString())).toMatchObject({ repo: 'someone/elsewhere', source: 'origin', mismatch: true });
       expect(fs.existsSync(campaign)).toBe(false);
@@ -1288,6 +1338,16 @@ describe('cross-repo queue keys (#1499)', () => {
 });
 
 describe('doc_lifecycle in campaign-status', () => {
+  let savedHostEnv: SavedHostEnv | undefined;
+  beforeEach(() => {
+    savedHostEnv = stripHostEnv(process.env);
+  });
+  afterEach(() => {
+    if (savedHostEnv) {
+      restoreHostEnv(process.env, savedHostEnv);
+      savedHostEnv = undefined;
+    }
+  });
   const staleDate = new Date(Date.now() - (DOC_HEALTH_THRESHOLDS.deprecationWindowDays + 5) * 86_400_000)
     .toISOString()
     .slice(0, 10);

@@ -1,7 +1,8 @@
 ---
 type: plan
 summary: "Steady-state decision on `decision_log_silent_prs`: pre-mechanism history plus a closed 2026-07-20→2026-09-02 implementation gap, not a live defect"
-status: current
+status: archived
+outcome: implemented
 issue: #767
 review_trigger: "on file change"
 created: 2026-09-03

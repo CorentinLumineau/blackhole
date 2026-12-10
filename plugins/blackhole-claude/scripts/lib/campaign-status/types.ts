@@ -70,6 +70,12 @@ export type QueueIssue = {
   group_id?: string;
   group_lead?: number;
   group_members?: number[];
+  /**
+   * Marks an open PR of another lane or a bot that this campaign adopted, so it gets a route and a retroactive plan carried onto its branch before review.
+   * Written only by `scripts/record-adoption.ts`; live only while `pr` equals this entry's `pr`, so a closed or replaced PR leaves it inert.
+   * `stage` walks plan -> carry -> done; `plan_attempts` counts adoption plans that did not come back ready.
+   */
+  adopted?: { pr: number; head_ref: string; at: string; stage: 'plan' | 'carry' | 'done'; plan_attempts?: number };
   milestone_plan_id?: string;
   /** Parsed from the forge body's `Pareto:` line by the forge sync (`scripts/lib/pareto.ts`); absent when unscored. `scored_at`/`rationale`/`basis` are written by `scripts/pareto-score.ts apply` and kept by the sync while the forge line is unchanged. */
   pareto?: { gain: number; effort: number; priority: number; scored_at?: string; rationale?: string; basis?: ScoreBasis };

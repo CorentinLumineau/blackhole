@@ -321,11 +321,20 @@ bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/review-aggregate.ts \
   [--verification-file <verification-entries.json>] \
   --review-iteration <queue review_iteration> \
   --audit-context-file <audit-context.json> \
+  --reviewer-agent <agent type spawned> \
   --base-ref <PR base branch> \
   --repo-dir <PR worktree> \
   --head <PR head ref> \
   [--pr-body-file <PR description> --plan-file <plan> --group-members <a,b,...>]
 ```
+
+`--reviewer-agent` is required: pass the agent type you spawned (`reviewer` or `blackhole:reviewer`,
+`GIT_CAPABLE_REVIEWER_AGENTS` in `scripts/lib/merge-gate/review-independence.ts`), never a type the
+reviewer reported about itself. The aggregate exits non-zero for an absent flag or any other type
+(`mercure:x-reviewer` has no git access, so it cannot verify a closure) and echoes the value as
+`reviewer_agent`. A finding the author closed by ruling (`wrong`, `intentional`, `not-worth`) is
+cleared only by a later independent `recheck[]` entry (`findings-ledger.md`); `merge-gate.md` §
+Review independence enforces it at merge.
 
 `--audit-context-file` is required (V-AUDIT-01): without it the aggregate exits non-zero, because a
 reviewer that skipped an on-demand audit module whose trigger holds would otherwise pass unseen.

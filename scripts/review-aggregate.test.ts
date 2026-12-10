@@ -22,10 +22,11 @@ const baseFinding = (overrides: Partial<Finding> = {}): Finding => ({
 const docsOnlyContextFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ra-docs-ctx-')), 'ctx.json');
 fs.writeFileSync(docsOnlyContextFile, JSON.stringify({ changedFiles: ['documentation/a.md'] }));
 
-async function runReviewAggregateCli(args: string[], { strict = false } = {}) {
+async function runReviewAggregateCli(args: string[], { strict = false, withAgent = true } = {}) {
   const gate = strict || args.includes('--audit-context-file') ? [] : ['--audit-context-file', docsOnlyContextFile, '--direct-review'];
+  const agent = withAgent && !args.includes('--reviewer-agent') ? ['--reviewer-agent', 'blackhole:reviewer'] : [];
   const proc = Bun.spawn({
-    cmd: ['bun', 'run', scriptPath, ...args, ...gate],
+    cmd: ['bun', 'run', scriptPath, ...args, ...gate, ...agent],
     stdout: 'pipe',
     stderr: 'pipe',
     cwd: root,
@@ -1422,5 +1423,38 @@ describe('per-Closes acceptance-criteria audit (batch PR)', () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('review-aggregate --reviewer-agent (reviewer/judge separation)', () => {
+  let tmpDir: string;
+  let reviewer: string;
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'review-aggregate-agent-'));
+    reviewer = path.join(tmpDir, 'reviewer.json');
+    fs.writeFileSync(reviewer, JSON.stringify({ status: 'complete', findings: [] }));
+  });
+  afterEach(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const args = (extra: string[] = []) => ['--reviewer-file', reviewer, '--issue-ref', '1', ...extra];
+
+  test('refuses a reviewer type without git access and names the allowed set', async () => {
+    const r = await runReviewAggregateCli(args(['--reviewer-agent', 'mercure:x-reviewer']));
+    expect(r.exitCode).not.toBe(0);
+    expect(r.stderr).toContain('mercure:x-reviewer');
+    expect(r.stderr).toContain('blackhole:reviewer');
+    expect(r.stdout).toBe('');
+  });
+
+  test('refuses an absent flag', async () => {
+    const r = await runReviewAggregateCli(args(), { withAgent: false });
+    expect(r.exitCode).not.toBe(0);
+    expect(r.stderr).toContain('--reviewer-agent is required');
+  });
+
+  test('accepts blackhole:reviewer and echoes it in the output', async () => {
+    const r = await runReviewAggregateCli(args(['--reviewer-agent', 'blackhole:reviewer']));
+    expect(r.exitCode).toBe(0);
+    expect(JSON.parse(r.stdout).reviewer_agent).toBe('blackhole:reviewer');
   });
 });
