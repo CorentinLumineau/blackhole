@@ -400,6 +400,7 @@
 | reviews/review-catchup-mode-m2-usage-reading.md | Readiness review of catchup-mode M2 (usage provider chain, bun run usage, pace-floor, #1272 cache-reader extraction): LGTM with three LOW notes | review | current | on file change |
 | reviews/review-catchup-mode-m3-catchup-mode-launch-gate.md | Readiness review of catchup-mode M3 (usage-budget --floor, catchup config block, catchup mode and playbook, full-config launch gate with Pacing row): no CRITICAL or HIGH, two MEDIUM and three LOW notes | review | current | on file change |
 | reviews/review-catchup-mode-m4-lane-claim.md | x-review of catchup-mode M4 (lane claim, 1a80fca1...1ce5fb39): 0 CRITICAL, 0 HIGH, 1 MEDIUM, 2 LOW; focused tests green | review | current | on file change |
+| reviews/review-chore-agents-lessons-from-2026-w50.md | Review artifact for issue #2148 (LGTM) | review | current | on file change |
 | reviews/review-chore-campaign-status-drop-dead-closed-filter-document-lifecycle-debt.md | Review artifact for issue #1851 (LGTM) | review | current | on file change |
 | reviews/review-chore-config-decide-wave-scheduling-rationale-retire-or-keep-as-a-documented-not.md | Review artifact for issue #2056 (LGTM) | review | current | on file change |
 | reviews/review-chore-config-drop-catchup-ci-capacity-and-resource-policy-gate-from-the-launch-c.md | Review artifact for issue #1868 (LGTM) | review | current | on file change |
