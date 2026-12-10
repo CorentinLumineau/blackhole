@@ -8,7 +8,7 @@ review_trigger: "on issue-close #2164"
 created: 2026-12-10
 last_updated: 2026-12-10
 supersedes_adr: null
-related: [documentation/plans/plan-fix-state-stage-tracked-archive-deletions-with-git-rm-during-snapshot-rotation.md]
+related: []
 ---
 
 # Plan — Issue #2164

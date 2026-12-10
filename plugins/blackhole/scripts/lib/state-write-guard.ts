@@ -294,6 +294,7 @@ const pruneArchiveSnapshots = (archiveDir: string, base: string, keep: number, n
       ? new Set(listed.stdout.split('\0').filter(Boolean))
       : new Set<string>();
   const tracked = toRemove.filter((name) => trackedSet.has(name));
+  let trackedRemoved = false;
   if (tracked.length > 0) {
     const removed = gitIn(absDir, ['rm', '-f', '-q', '--', ...tracked]);
     if (removed.error || removed.status !== 0) {
@@ -301,14 +302,17 @@ const pruneArchiveSnapshots = (archiveDir: string, base: string, keep: number, n
         const full = path.join(absDir, name);
         if (fs.existsSync(full)) fs.rmSync(full);
       }
-    } else if (newestName && fs.existsSync(path.join(absDir, newestName))) {
-      gitIn(absDir, ['add', '--', newestName]);
+    } else {
+      trackedRemoved = true;
     }
   }
   for (const name of toRemove) {
     if (trackedSet.has(name)) continue;
     const full = path.join(absDir, name);
     if (fs.existsSync(full)) fs.rmSync(full);
+  }
+  if (trackedRemoved && newestName && !toRemove.includes(newestName) && fs.existsSync(path.join(absDir, newestName))) {
+    gitIn(absDir, ['add', '--', newestName]);
   }
 };
 

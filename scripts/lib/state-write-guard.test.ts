@@ -3,6 +3,7 @@ import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from './fs.ts';
+import { GIT_REPO_ENV_VARS } from './git-env-guard.ts';
 import { installStateFile, resolveArchiveRetention, validateStateWrite } from './state-write-guard.ts';
 import { receiptId } from './wave-plan.ts';
 
@@ -766,10 +767,12 @@ describe('installStateFile — archive snapshot retention', () => {
 
   describe('git-tracked archive rotation', () => {
     const git = (cwd: string, args: string[]) => {
+      const env = { ...process.env };
+      for (const name of GIT_REPO_ENV_VARS) delete env[name];
       const r = spawnSync(
         'git',
         ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args],
-        { encoding: 'utf-8' },
+        { encoding: 'utf-8', env },
       );
       if (r.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${r.stderr || r.stdout}`);
       return r.stdout;
@@ -898,6 +901,55 @@ describe('installStateFile — archive snapshot retention', () => {
         }
         fs.rmSync(dir, { recursive: true, force: true });
         fs.rmSync(decoy, { recursive: true, force: true });
+      }
+    });
+
+    test('consecutive uncommitted rotations and ignored archives leave no unstaged deletions or force-adds', () => {
+      const { dir, archiveDir, livePath } = initRepo('install-git-consec-');
+      try {
+        const snap1 = 'queue-2020-01-01T00-00-00-000Z.json';
+        const snap2 = 'queue-2020-01-02T00-00-00-000Z.json';
+        seed(archiveDir, [snap1, snap2]);
+        git(dir, ['add', '.blackhole']);
+        git(dir, ['commit', '-q', '-m', 'seed tracked archive']);
+
+        // Two consecutive writes without committing in between (second rotates a tracked+committed snap2)
+        expect(installStateFile({ livePath, archiveDir, content: JSON.stringify({ issues: { 1: {}, 2: {} } }), entityKey: 'issues' })).toEqual({ ok: true });
+        const afterFirst = queueSnaps(archiveDir);
+        // Ensure distinct timestamp for the second write
+        const futureLive = JSON.stringify({ issues: { 1: {}, 2: {}, 3: {} } });
+        // Seed an earlier tracked-in-index file or wait 2ms so timestamp strictly increases
+        Bun.sleepSync(5);
+        expect(installStateFile({ livePath, archiveDir, content: futureLive, entityKey: 'issues' })).toEqual({ ok: true });
+
+        const statusLines = git(dir, ['status', '--porcelain']).split('\n').filter(Boolean);
+        expect(statusLines.filter((line) => line.startsWith(' D') || line.startsWith('AD'))).toEqual([]);
+        expect(statusLines).toContain(`D  .blackhole/archive/${snap1}`);
+        expect(statusLines).toContain(`D  .blackhole/archive/${snap2}`);
+        expect(afterFirst).toHaveLength(2);
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+
+      // Ignored archive directory: never force-added even when git repo exists
+      const ignored = initRepo('install-git-ignored-');
+      try {
+        fs.writeFileSync(path.join(ignored.dir, '.gitignore'), '.blackhole/archive/\n');
+        git(ignored.dir, ['add', '.gitignore', '.blackhole/queue.json']);
+        git(ignored.dir, ['commit', '-q', '-m', 'seed with ignored archive']);
+        seed(ignored.archiveDir, ['queue-2020-01-01T00-00-00-000Z.json', 'queue-2020-01-02T00-00-00-000Z.json']);
+        expect(
+          installStateFile({
+            livePath: ignored.livePath,
+            archiveDir: ignored.archiveDir,
+            content: JSON.stringify({ issues: { 1: {}, 2: {} } }),
+            entityKey: 'issues',
+          }),
+        ).toEqual({ ok: true });
+        const statusLines = git(ignored.dir, ['status', '--porcelain']).split('\n').filter(Boolean);
+        expect(statusLines.some((line) => line.includes('.blackhole/archive/'))).toBe(false);
+      } finally {
+        fs.rmSync(ignored.dir, { recursive: true, force: true });
       }
     });
   });
