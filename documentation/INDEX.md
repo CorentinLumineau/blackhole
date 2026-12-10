@@ -559,6 +559,7 @@
 | reviews/review-fix-docs-contract-use-the-resolved-archive-rule-in-index-generator-carry-step-an.md | Review artifact for issue #1803 (LGTM) | review | current | on file change |
 | reviews/review-fix-doctor-detect-inherited-git-dir-git-work-tree-git-index-file.md | Review artifact for issue #1777 (LGTM) | review | current | on file change |
 | reviews/review-fix-doctor-report-a-split-waiver-subject-at-the-sentence-start-line.md | Review artifact for issue #1909 (LGTM) | review | current | on file change |
+| reviews/review-fix-doctor-warn-in-d-prsizing-01-when-declared-and-effective-modes-diverge.md | Review artifact for issue #2133 (LGTM) | review | current | on file change |
 | reviews/review-fix-forge-adapter-pass-allow-escape-sequences-for-gh-api-job-log-reads.md | Review artifact for issue #1823 (LGTM) | review | current | on file change |
 | reviews/review-fix-forge-sync-close-live-entries-missing-from-a-whole-open-list.md | Review artifact for issue #1821 (LGTM) | review | current | on file change |
 | reviews/review-fix-forge-sync-reconcile-linked-prs-and-record-pr-facts.md | Review artifact for issue #1786 (LGTM) | review | current | on file change |
