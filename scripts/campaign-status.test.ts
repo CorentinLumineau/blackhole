@@ -1506,4 +1506,61 @@ describe('doc_lifecycle in campaign-status', () => {
       fs.rmSync(rootDir, { recursive: true, force: true });
     }
   });
+
+  test('offline status displays doc-health.json metrics and completed-issue unpromoted_merged counts in Run panel', async () => {
+    const { rootDir, campaignDir } = makeLifecycleRepo({
+      config: { docs_governance: { enabled: true } },
+      withDocs: true,
+      withStaleDoc: true,
+      issues: { '50': { status: 'merged', phase: 'done', title: 'Merged issue with unpromoted plan' } },
+    });
+    try {
+      fs.writeFileSync(
+        path.join(campaignDir, 'doc-health.json'),
+        JSON.stringify({ version: 1, doc_debt: 'yes', lifecycle_debt: 12, decision_log_silent_prs: 44 }),
+      );
+      const stagedDir = path.join(campaignDir, 'staged', '50');
+      fs.mkdirSync(stagedDir, { recursive: true });
+      fs.writeFileSync(path.join(stagedDir, 'plan.md'), '# Plan\n');
+      fs.writeFileSync(
+        path.join(stagedDir, 'manifest.json'),
+        JSON.stringify({
+          issue: 50,
+          updated_at: '2026-11-17T00:00:00.000Z',
+          entries: [
+            {
+              route: 'plan',
+              sub_mode: null,
+              produced_by: 'planner',
+              declared_at: '2026-11-17T00:00:00.000Z',
+              staged_path: '.blackhole/staged/50/plan.md',
+              target_path: 'documentation/plans/unpromoted-50.md',
+              target_kind: 'new_file',
+            },
+          ],
+        }),
+      );
+      const { report, state } = await collectStatusReport(campaignDir, true, '2026-11-17T12:00:00.000Z');
+      expect(report.run.doc_lifecycle).toEqual({
+        archivable: 1,
+        skipped: 0,
+        task: null,
+        doc_debt: 'yes',
+        lifecycle_debt: 12,
+        decision_log_silent_prs: 44,
+      });
+      expect(report.run.doc_carry?.unpromoted_merged).toBe(1);
+      const dashboard = formatDashboard({
+        checkpoint: state.checkpoint,
+        queue: state.queue,
+        ledger: state.ledger,
+        forge: report.forge,
+        view: report,
+      });
+      expect(dashboard).toContain('unpromoted_merged 1');
+      expect(dashboard).toContain('doc_debt yes · lifecycle_debt 12 · decision_log_silent_prs 44');
+    } finally {
+      fs.rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
 });

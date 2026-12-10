@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { sweepStaged, type SweepInput } from './staged-promotion-sweep.ts';
+import { evaluatePreMergeStagedGate, sweepStaged, type SweepInput } from './staged-promotion-sweep.ts';
 
 const entry = (target_path: string, staged_path = '.blackhole/staged/7/a.md') => ({
   route: 'plan',
@@ -138,6 +138,39 @@ describe('sweepStaged', () => {
     test('a new_file entry is still judged by target existence alone', () => {
       const input = base({ targetExists: () => true, readTarget: () => 'x', readStaged: () => null, manifests: [{ issue: 7, manifest: { entries: [entry('documentation/plans/p.md')] } }] });
       expect(stateOf(input)).toEqual(['carried']);
+    });
+  });
+
+  describe('waivers and pre-merge gate', () => {
+    test('waiver_reason classifies an uncarried allowed target as waived, never waiving target_outside_allowlist', () => {
+      const waivedEntry = { ...entry('documentation/plans/p.md'), waiver_reason: 'superseded by #42' };
+      const outsideWaived = { ...entry('package.json'), waiver_reason: 'not allowed' };
+      const rows = sweepStaged(base({ manifests: [{ issue: 7, manifest: { entries: [waivedEntry, outsideWaived] } }] }));
+      expect(rows[0]).toMatchObject({ state: 'waived', waiver_reason: 'superseded by #42' });
+      expect(rows[1]).toMatchObject({ state: 'target_outside_allowlist' });
+    });
+
+    test('evaluatePreMergeStagedGate passes carried and waived rows and blocks uncarried rows with target_path', () => {
+      const rows = sweepStaged(
+        base({
+          manifests: [
+            {
+              issue: 7,
+              manifest: {
+                entries: [
+                  entry('documentation/plans/missing.md'),
+                  { ...entry('documentation/plans/waived.md'), waiver_reason: 'duplicate' },
+                ],
+              },
+            },
+          ],
+        }),
+      );
+      const gate = evaluatePreMergeStagedGate(rows);
+      expect(gate.ok).toBe(false);
+      expect(gate.blocking).toHaveLength(1);
+      expect(gate.messages[0]).toContain('documentation/plans/missing.md');
+      expect(evaluatePreMergeStagedGate([rows[1]]).ok).toBe(true);
     });
   });
 });
