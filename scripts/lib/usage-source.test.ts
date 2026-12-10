@@ -497,12 +497,13 @@ describe('fileProvider usage-history.jsonl recording', () => {
     });
   });
 
-  test('fails soft with a warning when the history target directory is read-only', () => {
-    withTempDir('usage-source-ro', (dir) => {
-      const roDir = path.join(dir, 'readonly');
-      fs.mkdirSync(roDir);
-      fs.chmodSync(roDir, 0o555);
-      const historyPath = path.join(roDir, 'usage-history.jsonl');
+  test('fails soft with a warning when the history target path cannot be written', () => {
+    withTempDir('usage-source-unwritable', (dir) => {
+      // A regular file where the parent directory would be makes mkdirSync/writeFileSync fail
+      // deterministically on Linux, macOS, Windows, and under root (unlike chmod 0o555 on NTFS).
+      const blocker = path.join(dir, 'not-a-dir');
+      fs.writeFileSync(blocker, 'x');
+      const historyPath = path.join(blocker, 'usage-history.jsonl');
       const usageFile = writeUsageFile(dir, { windows: fileWindows });
       const origErr = console.error;
       const errs: string[] = [];
@@ -511,12 +512,9 @@ describe('fileProvider usage-history.jsonl recording', () => {
         const reading = usageSourceFor('claude', cfg('/none.json'), { usageFile, historyPath }).read(NOW);
         expect(reading.source).toBe('usage-file');
         expect(reading.limits?.seven_day?.used_percentage).toBe(30);
-        if (process.getuid?.() !== 0) {
-          expect(errs.some((e) => e.includes('usage-source: cannot append usage history'))).toBe(true);
-        }
+        expect(errs.some((e) => e.includes('usage-source: cannot append usage history'))).toBe(true);
       } finally {
         console.error = origErr;
-        fs.chmodSync(roDir, 0o755);
       }
     });
   });
