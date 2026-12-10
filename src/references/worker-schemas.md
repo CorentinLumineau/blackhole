@@ -486,7 +486,7 @@ Each `findings[]` entry additionally carries `issue_ref: number` and `pr_ref: nu
 stamped by the script (issue #754) — never present on the raw `reviewer` input's Finding shape
 (`reviewer-schemas.md` § Finding shape (shared)), only on this aggregator's stamped output.
 
-CLI: `bun run scripts/review-aggregate.ts --reviewer-file <path> --issue-ref <N> [--pr-ref <P>] [--prior-file <ledger-rows.json>] [--verification-file <verification-entries.json>] [--review-iteration <N>] [--base-ref <PR base branch>] [--repo-dir <PR worktree>] [--head <PR head ref>] [--pr-body-file <path>] [--group-members <a,b,...>] [--plan-file <path>] --audit-context-file <audit-context.json> [--direct-review]`
+CLI: `bun run scripts/review-aggregate.ts --reviewer-file <path> --issue-ref <N> [--pr-ref <P>] [--prior-file <ledger-rows.json>] [--verification-file <verification-entries.json>] [--review-iteration <N>] [--reviewer-agent <agent type spawned>] [--base-ref <PR base branch>] [--repo-dir <PR worktree>] [--head <PR head ref>] [--pr-body-file <path>] [--group-members <a,b,...>] [--plan-file <path>] --audit-context-file <audit-context.json> [--direct-review]`
 
 `--audit-context-file` (built by `scripts/audit-context.ts`) is required and the CLI exits non-zero without it (V-AUDIT-01); `--direct-review` (an orchestrator review that spawned no reviewer) is accepted only with that context and only for a docs-only diff on which no other module trigger holds; otherwise the CLI exits non-zero.
 
