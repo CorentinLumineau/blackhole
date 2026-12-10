@@ -417,6 +417,15 @@ describe('assertOwnedBranch', () => {
     expect(() => assertOwnedBranch('blackhole/issue-02-fix', QUEUE)).toThrow(/refusing to push/);
     expect(() => assertOwnedBranch('blackhole/issue-23-fix', { issues: { '2': {} } })).toThrow(/refusing to push/);
   });
+
+  test('accepts the foreign head branch of a live adopted PR and refuses an unrecorded or stale one', () => {
+    const foreign = 'stitch/fix-queue-scheduling-owner-gate';
+    const adopted = { pr: 77, head_ref: foreign, at: '2026-12-10T00:00:00Z', stage: 'carry' };
+    expect(() => assertOwnedBranch(foreign, { issues: { '5': { pr: 77, adopted } } })).not.toThrow();
+    expect(() => assertOwnedBranch(foreign, { issues: { '5': { pr: 77 } } })).toThrow(/refusing to push/);
+    expect(() => assertOwnedBranch('stitch/other-branch', { issues: { '5': { pr: 77, adopted } } })).toThrow(/refusing to push/);
+    expect(() => assertOwnedBranch(foreign, { issues: { '5': { pr: 78, adopted } } })).toThrow(/refusing to push/);
+  });
 });
 
 describe('no history rewriting', () => {
