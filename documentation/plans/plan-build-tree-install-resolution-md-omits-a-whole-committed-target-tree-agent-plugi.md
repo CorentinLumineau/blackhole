@@ -1,8 +1,7 @@
 ---
 type: plan
 summary: "Implementation plan closing the audit's missing agent-plugins tree row (issue #937): adds Evidence-table row 11 with an evidence-derived Unknown disposition, updates the Classification summary, and adds an explicit 8/8 COMMITTED_TARGET_TREES coverage statement to documentation/audits/build-tree-install-resolution.md"
-status: archived
-outcome: implemented
+status: current
 review_trigger: "on file change"
 created: 2026-09-07
 last_updated: 2026-09-07

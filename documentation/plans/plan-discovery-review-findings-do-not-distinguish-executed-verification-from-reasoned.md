@@ -1,8 +1,7 @@
 ---
 type: plan
 summary: "Adds an optional verification_mode field and verification_legs[] array to the reviewer JSON contract (ADR-036) so a review can disclose executed-vs-reasoned verification, including for a clean investigation leg that produces no finding"
-status: archived
-outcome: implemented
+status: current
 review_trigger: "on file change"
 created: 2026-09-04
 last_updated: 2026-09-04

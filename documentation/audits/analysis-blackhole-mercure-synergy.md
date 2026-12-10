@@ -5,7 +5,7 @@ skill: x-analyze
 created: 2026-07-22
 last_updated: 2026-09-04
 target: "blackhole ↔ mercure autonomous-parity synergy"
-status: current
+status: draft
 review_trigger: "on ADR acceptance"
 related:
   - documentation/decisions/ADR-010-autonomous-thinking-routes.md

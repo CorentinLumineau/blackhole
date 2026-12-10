@@ -1,8 +1,7 @@
 ---
 type: plan
 summary: "Design Track note for issue #811 (documentation/INDEX.md merge contention): generate-vs-append trade-off matrix, adversarial evaluation, refactoring impact — Gate blocked (dominance + breaking-consumer), pending orchestrator override"
-status: archived
-outcome: implemented
+status: current
 review_trigger: "on file change"
 created: 2026-09-03
 last_updated: 2026-09-03

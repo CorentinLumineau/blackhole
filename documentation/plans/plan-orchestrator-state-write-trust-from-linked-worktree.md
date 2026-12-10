@@ -1,8 +1,7 @@
 ---
 type: plan
 summary: "Plan for letting an orchestrator-class caller write the campaign state dirs of its own and declared main clones from a linked-worktree cwd, with workers, config.json, hook-events and settings files still denied"
-status: archived
-outcome: implemented
+status: current
 review_trigger: "on ADR acceptance"
 created: 2026-11-26
 last_updated: 2026-11-26

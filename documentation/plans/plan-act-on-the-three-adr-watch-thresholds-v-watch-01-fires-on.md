@@ -4,8 +4,7 @@ rulings_checked_at: 5
 ruling_conflicts: []
 resume_context: design_approved
 type: plan
-status: archived
-outcome: implemented
+status: current
 summary: "Implementation plan executing ADR-037's disposition of the three ADR_WATCH_ITEMS trips (accept-with-expiry item 1, split item 2 into implementer-schemas.md, raise+correct item 3) in one coordinated PR"
 review_trigger: "on ADR acceptance"
 created: 2026-09-04

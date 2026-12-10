@@ -324,13 +324,6 @@ export const viewCommitDate = (repo: string, sha: string): string => {
   return date;
 };
 
-/** The head commit sha of a branch. */
-export const viewBranchHeadSha = (repo: string, branch: string): string => {
-  const sha = runGhApiRestJson<{ sha?: string } | null>('GET', `repos/${repo}/commits/${branch}`)?.sha;
-  if (typeof sha !== 'string' || sha === '') throw new Error(`branch ${branch} carries no sha`);
-  return sha;
-};
-
 /** Removing a label the issue does not carry is not an error, matching `gh issue edit`. */
 export const removeLabel = (repo: string, number: number, label: string): void => {
   const result = runGhApi('DELETE', `repos/${repo}/issues/${number}/labels/${encodeURIComponent(label)}`);

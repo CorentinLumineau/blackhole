@@ -2,7 +2,7 @@
 type: analysis
 summary: "Autonomous workflow parity audit against mercure's thinking-route coverage"
 skill: x-analyze
-status: current
+status: draft
 review_trigger: "on ADR acceptance"
 created: 2026-07-15
 last_updated: 2026-07-15

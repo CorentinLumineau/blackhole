@@ -1,8 +1,7 @@
 ---
 type: plan
 summary: "Drop a CANCELLED run in ciVerdict only when a newer pull_request run of the same workflow and single PR, in a newer suite with a higher check-run id, replaced it; judge everything else (issue #1381)"
-status: archived
-outcome: implemented
+status: current
 review_trigger: "on file change"
 created: 2026-11-20
 last_updated: 2026-11-23

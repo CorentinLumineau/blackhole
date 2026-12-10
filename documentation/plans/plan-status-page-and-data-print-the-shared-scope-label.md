@@ -1,8 +1,7 @@
 ---
 type: plan
 summary: "Plan for issue 1306: one shared scope-label formatter, and the HTML page and --data Scope panel print it (all open issues) instead of Scope not recorded; template version 7 to 8"
-status: archived
-outcome: implemented
+status: current
 review_trigger: "on file change"
 created: 2026-11-18
 last_updated: 2026-11-18

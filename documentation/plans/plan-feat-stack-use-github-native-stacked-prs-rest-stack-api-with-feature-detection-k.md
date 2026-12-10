@@ -3,7 +3,7 @@ type: plan
 summary: "Slice 1 of the GitHub native stacked PRs feature: per-repo stack_api detection, native stacks in the open-PR snapshot and bottom-only/no-retarget/top-only-parent guards, with base-branch stacking as the automatic fallback"
 status: archived
 outcome: implemented
-review_trigger: "on issue-close #1626"
+review_trigger: "on issue-close #1802"
 created: 2026-12-01
 last_updated: 2026-12-03
 related:

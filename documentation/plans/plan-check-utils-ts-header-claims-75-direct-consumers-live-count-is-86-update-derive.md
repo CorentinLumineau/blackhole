@@ -4,8 +4,7 @@ rulings_checked_at: 5
 ruling_conflicts: []
 type: plan
 summary: "Implementation plan for check-utils.ts's stale header consumer-count comment: chooses mechanical enforcement (V-BLASTRADIUS-01, a new bun run verify check) over a one-time hand-fix, reusing ground-truth.check.ts's existing declared-vs-scanned comparator"
-status: archived
-outcome: implemented
+status: current
 review_trigger: "on scripts/checks/check-utils.ts import-site change"
 created: 2026-09-07
 last_updated: 2026-09-07

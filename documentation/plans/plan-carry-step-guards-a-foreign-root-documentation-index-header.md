@@ -1,8 +1,7 @@
 ---
 type: plan
 summary: "Carry step skips regenerating the root documentation/INDEX.md when its table header is not blackhole's, leaving a consumer index intact and reporting a V-INT-01 skip"
-status: archived
-outcome: implemented
+status: current
 review_trigger: "on file change"
 created: 2026-11-23
 last_updated: 2026-11-23

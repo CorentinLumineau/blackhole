@@ -1,14 +1,12 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
-import * as childProcess from 'child_process';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { cleanupDirEntries, makeTempDir } from './lib/fs.ts';
 import { resolveArchiveRetention } from './lib/state-write-guard.ts';
 import { MERGE_COMMAND_TIMEOUT_MS, MERGE_TRAIN_LOCK_LEASE_MS } from './lib/merge-gate/merge-train.ts';
-import type { CiVerdict } from './lib/merge-gate/ci-verdict.ts';
 import type { PrReadiness } from './lib/merge-gate/pr-readiness.ts';
 import type { PrLanding } from './lib/forge-adapter/pr-landing.ts';
-import { main, makeDeps, runStep, spawnMerge, type MainIo, type StepDeps, type StepRun } from './merge-train.ts';
+import { main, runStep, spawnMerge, type MainIo, type StepDeps, type StepRun } from './merge-train.ts';
 
 const T0 = new Date('2026-12-03T12:00:00.000Z');
 const sha = (pr: number): string => String(pr % 10).repeat(40);
@@ -25,27 +23,19 @@ const readiness = (pr: number, over: Partial<PrReadiness> = {}): PrReadiness => 
 const OPEN: PrLanding = { state: 'open', mergedAt: null, mergeCommitSha: null };
 const MERGED: PrLanding = { state: 'merged', mergedAt: '2026-12-03T12:05:00.000Z', mergeCommitSha: 'f'.repeat(40) };
 
-const GREEN: CiVerdict = { verdict: 'green', failing: [], pending: [], ignored: [] };
-
 type Harness = {
   deps: StepDeps;
   merged: number[];
   mergeArgv: string[][];
   rebased: { pr: number; head: string }[];
-  targetReads: string[];
-  state: { target: CiVerdict | Error; now: Date; readiness: Record<number, PrReadiness>; landing: Record<number, PrLanding | null>; exit: number; throwOnMerge: boolean; alive: boolean };
+  state: { now: Date; readiness: Record<number, PrReadiness>; landing: Record<number, PrLanding | null>; exit: number; throwOnMerge: boolean; alive: boolean };
 };
 
 const harness = (): Harness => {
-  const state: Harness['state'] = { target: GREEN, now: T0, readiness: {}, landing: {}, exit: 0, throwOnMerge: false, alive: true };
-  const h: Harness = { targetReads: [], merged: [], mergeArgv: [], rebased: [], state, deps: undefined as unknown as StepDeps };
+  const state: Harness['state'] = { now: T0, readiness: {}, landing: {}, exit: 0, throwOnMerge: false, alive: true };
+  const h: Harness = { merged: [], mergeArgv: [], rebased: [], state, deps: undefined as unknown as StepDeps };
   h.deps = {
     now: () => state.now,
-    targetHealth: (repo, branch) => {
-      h.targetReads.push(`${repo}@${branch}`);
-      if (state.target instanceof Error) throw state.target;
-      return state.target;
-    },
     readiness: (_repo, pr) => state.readiness[pr] ?? readiness(pr),
     landing: (_repo, pr) => (pr in state.landing ? state.landing[pr] : OPEN),
     runMerge: (argv) => {
@@ -209,72 +199,6 @@ describe('merge-train step', () => {
     expect(entryOf(1).status).toBe('merging');
   });
 
-  describe('target branch health', () => {
-    const stepOf = (h: Harness) => (runStep(queuePath, h.deps) as Extract<StepRun, { exitCode: 0 }>).result;
-
-    test('a red target merges nothing, leaves the PR queued and reports the failing checks', () => {
-      writeQueue([{ pr: 1 }, { pr: 2 }]);
-      const h = harness();
-      h.state.target = { verdict: 'red', failing: ['verify'], pending: [], ignored: [] };
-      const result = stepOf(h);
-      expect(result.action).toBe('none');
-      expect(result.pr).toBeNull();
-      expect(h.merged).toEqual([]);
-      expect(result.target).toMatchObject({ branch: 'main', state: 'red' });
-      expect(result.target?.reason).toContain('verify');
-      expect(entryOf(1)).toMatchObject({ status: 'queued', last_class: 'ready' });
-      expect(entryOf(2).status).toBe('queued');
-    });
-
-    test('a pending target blocks the merge', () => {
-      writeQueue([{ pr: 1 }]);
-      const h = harness();
-      h.state.target = { verdict: 'pending', failing: [], pending: ['verify'], ignored: [] };
-      const result = stepOf(h);
-      expect(h.merged).toEqual([]);
-      expect(result.target?.state).toBe('pending');
-    });
-
-    test('an unreadable target fails closed', () => {
-      writeQueue([{ pr: 1 }]);
-      const h = harness();
-      h.state.target = new Error('rate limited');
-      const result = stepOf(h);
-      expect(h.merged).toEqual([]);
-      expect(result.target).toMatchObject({ state: 'unreadable' });
-      expect(result.target?.reason).toContain('rate limited');
-      expect(entryOf(1).status).toBe('queued');
-    });
-
-    test('a green target merges as before and reports no block', () => {
-      writeQueue([{ pr: 1 }]);
-      const h = harness();
-      const result = stepOf(h);
-      expect(h.merged).toEqual([1]);
-      expect(result.target).toBeUndefined();
-      expect(h.targetReads).toEqual(['o/n@main']);
-    });
-
-    test('the queue target_branch is the branch read; the next step merges once the target is green', () => {
-      writeQueue([{ pr: 1 }], { target_branch: 'release' });
-      const h = harness();
-      h.state.target = { verdict: 'red', failing: ['verify'], pending: [], ignored: [] };
-      stepOf(h);
-      expect(h.targetReads).toEqual(['o/n@release']);
-      h.state.target = GREEN;
-      expect(stepOf(h).action).toBe('merged');
-      expect(h.merged).toEqual([1]);
-    });
-
-    test('the target is not read when no PR is ready', () => {
-      writeQueue([{ pr: 1 }]);
-      const h = harness();
-      h.state.readiness[1] = readiness(1, { gate_run: 'absent' });
-      stepOf(h);
-      expect(h.targetReads).toEqual([]);
-    });
-  });
-
   describe('lock', () => {
     const lockPath = (): string => `${queuePath}.lock`;
 
@@ -406,114 +330,5 @@ describe('spawnMerge', () => {
   });
   test('throws when the command cannot be spawned', () => {
     expect(() => spawnMerge(['/nonexistent/merge-binary'])).toThrow();
-  });
-});
-
-describe('makeDeps targetHealth', () => {
-  let dir: string;
-  beforeEach(() => {
-    dir = makeTempDir('merge-train-deps');
-  });
-  afterEach(() => {
-    cleanupDirEntries(dir);
-    fs.rmdirSync(dir);
-  });
-  const config = (extra: Record<string, unknown> = {}): string => {
-    const file = path.join(dir, 'config.json');
-    fs.writeFileSync(file, JSON.stringify({ decisions: { owner_gate: { pending_label: 'p', approved_label: 'a', gate_workflow: 'gate' } }, ...extra }));
-    return file;
-  };
-  const mockApi = (checkRuns: unknown[]) =>
-    spyOn(childProcess, 'spawnSync').mockImplementation(((_cmd: string, args: string[]) => {
-      const endpoint = args[3];
-      const body = endpoint.includes('/check-runs') ? { total_count: checkRuns.length, check_runs: checkRuns } : { sha: 'b'.repeat(40) };
-      return { status: 0, stdout: JSON.stringify(body), stderr: '' };
-    }) as never);
-
-  test('reads the branch tip and judges its check runs, honouring ignored_checks', () => {
-    const spy = mockApi([{ name: 'verify', status: 'completed', conclusion: 'failure' }, { name: 'Vercel', status: 'completed', conclusion: 'failure' }]);
-    try {
-      expect(makeDeps(config()).targetHealth('o/n', 'main')).toMatchObject({ verdict: 'red', failing: ['verify', 'Vercel'] });
-      expect(makeDeps(config({ merge_ready: { ignored_checks: ['^Vercel'] } })).targetHealth('o/n', 'main')).toMatchObject({ verdict: 'red', failing: ['verify'], ignored: ['Vercel'] });
-    } finally {
-      spy.mockRestore();
-    }
-  });
-
-  test('the remaining wiring is bound to the queue repo and the process clock', () => {
-    const spy = mockApi([]);
-    try {
-      const deps = makeDeps(config());
-      expect(deps.pendingLabel).toBe('p');
-      expect(deps.now().getTime()).toBeGreaterThan(0);
-      expect(deps.pidAlive(process.pid)).toBe(true);
-      for (const call of [() => deps.readiness('o/n', 1), () => deps.landing('o/n', 1), () => deps.updateBranch('o/n', 1, 'c'.repeat(40))]) {
-        try {
-          call();
-        } catch {
-          // the stubbed forge reply is not a PR; only the binding to the real readers is under test
-        }
-      }
-      expect(spy).toHaveBeenCalled();
-    } finally {
-      spy.mockRestore();
-    }
-  });
-
-  test('a PR-only required check absent from the tip does not hold the target (pr-lint never runs on a push)', () => {
-    const spy = mockApi([
-      { name: 'Protocol Conformance', status: 'completed', conclusion: 'success' },
-      { name: 'Claude Plugin Validate', status: 'completed', conclusion: 'success' },
-      { name: 'Release Notes Gate', status: 'completed', conclusion: 'skipped' },
-    ]);
-    try {
-      const required = { merge_ready: { required_checks: ['Protocol Conformance', 'pr-lint'] } };
-      expect(makeDeps(config(required)).targetHealth('o/n', 'main')).toMatchObject({ verdict: 'green', pending: [], failing: [] });
-    } finally {
-      spy.mockRestore();
-    }
-  });
-
-  test('required list non-empty with none present on the tip stays pending even when other gating checks passed (fail closed)', () => {
-    const spy = mockApi([
-      { name: 'Protocol Conformance (ubuntu)', status: 'completed', conclusion: 'success' },
-      { name: 'Protocol Conformance (windows)', status: 'completed', conclusion: 'success' },
-      { name: 'Claude Plugin Validate', status: 'completed', conclusion: 'success' },
-    ]);
-    try {
-      const required = { merge_ready: { required_checks: ['Protocol Conformance'] } };
-      expect(makeDeps(config(required)).targetHealth('o/n', 'main').verdict).toBe('pending');
-    } finally {
-      spy.mockRestore();
-    }
-  });
-
-  test('a present required check that failed still turns the target red', () => {
-    const spy = mockApi([{ name: 'Protocol Conformance', status: 'completed', conclusion: 'failure' }]);
-    try {
-      const required = { merge_ready: { required_checks: ['Protocol Conformance', 'pr-lint'] } };
-      expect(makeDeps(config(required)).targetHealth('o/n', 'main')).toMatchObject({ verdict: 'red', failing: ['Protocol Conformance'] });
-    } finally {
-      spy.mockRestore();
-    }
-  });
-
-  test('when no required check ran on the tip, skipped checks leave it pending with missing_config', () => {
-    const spy = mockApi([{ name: 'Release Notes Gate', status: 'completed', conclusion: 'skipped' }]);
-    try {
-      const required = { merge_ready: { required_checks: ['pr-lint'] } };
-      expect(makeDeps(config(required)).targetHealth('o/n', 'main')).toMatchObject({ verdict: 'pending', missing_config: 'merge_ready.required_checks' });
-    } finally {
-      spy.mockRestore();
-    }
-  });
-
-  test('a green tip is green', () => {
-    const spy = mockApi([{ name: 'verify', status: 'completed', conclusion: 'success' }]);
-    try {
-      expect(makeDeps(config()).targetHealth('o/n', 'main').verdict).toBe('green');
-    } finally {
-      spy.mockRestore();
-    }
   });
 });

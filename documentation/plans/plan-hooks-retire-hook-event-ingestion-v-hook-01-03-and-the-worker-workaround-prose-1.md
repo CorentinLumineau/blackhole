@@ -1,8 +1,7 @@
 ---
 type: plan
 summary: "Slice 2 of #1644: retire hook-event ingestion, V-HOOK-01..03, the deny-counts dashboard section, the plugin-drift signal and the guard workaround prose after ADR-065"
-status: archived
-outcome: implemented
+status: current
 review_trigger: "on release"
 created: 2026-11-26
 last_updated: 2026-11-26

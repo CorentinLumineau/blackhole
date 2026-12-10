@@ -2,8 +2,7 @@
 issue: #1296
 type: plan
 summary: "One shared trustedWriteRoots(cwd, input) helper for the Write and Bash containment guards: admit the validated harness scratchpad in both tools and the linked worktrees of other blackhole repos listed in permissions.additionalDirectories, never a directory the guard cannot tie to a campaign"
-status: archived
-outcome: implemented
+status: current
 review_trigger: "on rule update"
 created: 2026-11-19
 last_updated: 2026-11-19

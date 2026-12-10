@@ -176,18 +176,13 @@ export function isBlackholeCheckout(repoRoot: string): boolean {
   }
 }
 
-/** Reports the declared and the effective PR sizing mode, and warns when they diverge or the block is malformed. */
+/** Reports the declared and the effective PR sizing mode, and why they differ; a malformed block is the failure. */
 export function checkPrSizing(config: Record<string, unknown>): DoctorCheck {
   const id = 'D-PRSIZING-01';
   try {
     const { declared, effective, reasons } = resolveEffectiveMode(readPrSizing(config));
     const why = reasons.length ? ` (${reasons.join('; ')})` : '';
-    return {
-      id,
-      severity: 'WARN',
-      ok: declared === effective,
-      detail: `pr_sizing declared=${declared} effective=${effective}${why}`,
-    };
+    return { id, severity: 'WARN', ok: true, detail: `pr_sizing declared=${declared} effective=${effective}${why}` };
   } catch (error) {
     return { id, severity: 'WARN', ok: false, detail: error instanceof Error ? error.message : String(error) };
   }

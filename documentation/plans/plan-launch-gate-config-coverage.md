@@ -1,8 +1,7 @@
 ---
 type: plan
 summary: "Plan for issue 1277: launch summary shows every config block before the first spawn - run Pacing row (usage_budget absent vs disabled, thresholds, pace gate, reading source and age), Autonomy, Resource policy and Wave scheduling rows, an Other config catch-all listing unclaimed keys by name, and a V-CONFIG-03 launch-summary leg; two PRs"
-status: archived
-outcome: implemented
+status: current
 review_trigger: "on file change"
 created: 2026-11-19
 last_updated: 2026-11-19

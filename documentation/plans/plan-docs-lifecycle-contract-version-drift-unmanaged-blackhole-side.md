@@ -1,8 +1,7 @@
 ---
 type: plan
 summary: "Ship the mercure review watermark in the plugin, warn at every campaign start, show a status-page row, and file one deduplicated upstream issue per mercure minor (option B)"
-status: archived
-outcome: implemented
+status: current
 review_trigger: "on issue-close #1406"
 created: 2026-11-30
 last_updated: 2026-11-30

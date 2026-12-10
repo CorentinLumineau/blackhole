@@ -1,8 +1,7 @@
 ---
 type: plan
 summary: "Declares ADR_SHAPES (classic-5 / design-track-8) and checks tracked ADR headings against either"
-status: archived
-outcome: implemented
+status: current
 review_trigger: "on ADR acceptance"
 created: 2026-09-02
 last_updated: 2026-09-02

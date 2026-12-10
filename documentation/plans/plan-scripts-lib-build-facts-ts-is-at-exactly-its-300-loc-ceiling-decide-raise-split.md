@@ -3,8 +3,7 @@ issue: #952
 rulings_checked_at: 5
 ruling_conflicts: []
 type: plan
-status: archived
-outcome: implemented
+status: current
 summary: "Implementation plan retiring scripts/lib/build/facts.ts's stale ADR-007-cited grandfather entry: confirms ADR-007 is fully implemented, then splits its self-contained CONTENT_GATE_* config into a new content-gate-facts.ts module (2 consumers only) rather than raising the ceiling or leaving the misattributed citation in place"
 review_trigger: "on file change"
 created: 2026-09-07

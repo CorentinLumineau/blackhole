@@ -307,7 +307,6 @@ co-located `*.test.ts`.
 ---
 
 ## Active Constraints
-- Record a PR adoption only through `scripts/record-adoption.ts`; an adopted PR is reviewed only after its retroactive plan is carried onto its branch, and the `adopted` queue marker is the one adoption marker every reader (drainStep, forge-sync) consults (ADR-084)
 - Keep the `owner-decisions.json` readable shape (`decisions[]` rows with `date`, `text` and an optional `concept_approval`) that `scripts/lib/concept-approval.ts` reads for the V-AUTO-03 dispatch gate; a change to that shape must migrate the gate under a test in the same PR (analyze: issue #2046)
 - A campaign decision record keeps its one home, the store its writer already owns; the decision journal is a read-time projection of those stores through the shared `decision_record` doc-contract section, never a second written store (ADR-083)
 - GitHub native stacked PRs are gated by the probed `stack_api` run-context fact (`available`, `unavailable` or `unknown`), never a config key; only `available` enables anything native, and a member of an open native stack is never retargeted, merges only as the bottom and is a stack parent only as the top (ADR-078)

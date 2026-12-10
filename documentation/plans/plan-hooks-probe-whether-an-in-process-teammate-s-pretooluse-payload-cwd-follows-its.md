@@ -1,8 +1,7 @@
 ---
 type: plan
 summary: "Issue #1642 is moot: ADR-065 removed the PreToolUse guards and the ADR-064 cwd discriminator, so there is nothing to probe; close as superseded"
-status: archived
-outcome: implemented
+status: current
 review_trigger: "on issue-close #1642"
 created: 2026-11-29
 last_updated: 2026-11-29

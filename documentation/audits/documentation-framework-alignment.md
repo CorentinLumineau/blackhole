@@ -2,7 +2,7 @@
 type: analysis
 summary: "Documentation-framework alignment audit that identified the gaps this issue closes"
 skill: x-analyze
-status: current
+status: draft
 review_trigger: "on mercure release"
 created: 2026-08-06
 last_updated: 2026-08-11

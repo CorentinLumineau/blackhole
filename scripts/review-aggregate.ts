@@ -6,7 +6,6 @@ import { severityRank } from './lib/worker-json/constants.ts';
 import { isNonEmptyString } from './lib/worker-json/predicates.ts';
 import { closedIssues } from './lib/campaign-status/merged.ts';
 import { auditMemberCriteria, parseMemberCriteria, type CriteriaGap, type CriterionRow } from './lib/member-criteria.ts';
-import { GIT_CAPABLE_REVIEWER_AGENTS, isGitCapableReviewer } from './lib/merge-gate/review-independence.ts';
 import { directReviewBlockers, findUnloadedAuditModules, type AuditContext } from './lib/audit-module-triggers.ts';
 
 export type Finding = {
@@ -549,7 +548,6 @@ function parseArgs(argv: string[]): {
   prBodyFile?: string;
   groupMembers?: string;
   planFile?: string;
-  reviewerAgent?: string;
   directReview: boolean;
 } {
   const flags = parseFlags(argv.slice(2));
@@ -567,7 +565,6 @@ function parseArgs(argv: string[]): {
     prBodyFile: typeof flags['pr-body-file'] === 'string' ? flags['pr-body-file'] : undefined,
     groupMembers: typeof flags['group-members'] === 'string' ? flags['group-members'] : undefined,
     planFile: typeof flags['plan-file'] === 'string' ? flags['plan-file'] : undefined,
-    reviewerAgent: typeof flags['reviewer-agent'] === 'string' ? flags['reviewer-agent'] : undefined,
     directReview: flags['direct-review'] === true,
   };
 }
@@ -603,11 +600,11 @@ function isVerificationEntryArray(value: unknown): value is VerificationEntry[] 
 }
 
 if (import.meta.main) {
-  const { reviewerFile, issueRef, prRef, priorFile, verificationFile, reviewIteration, baseRef, repoDir, head, auditContextFile, prBodyFile, groupMembers, planFile, reviewerAgent, directReview } = parseArgs(process.argv);
+  const { reviewerFile, issueRef, prRef, priorFile, verificationFile, reviewIteration, baseRef, repoDir, head, auditContextFile, prBodyFile, groupMembers, planFile, directReview } = parseArgs(process.argv);
 
   if (!reviewerFile || !issueRef) {
     console.error(
-      'Usage: bun run scripts/review-aggregate.ts --reviewer-file <path> --issue-ref <N> [--pr-ref <P>] [--prior-file <ledger-rows.json>] [--verification-file <verification-entries.json>] [--review-iteration <N>] [--base-ref <PR base ref>] [--repo-dir <PR checkout>] [--head <PR head ref>] [--pr-body-file <path>] [--group-members <a,b,...>] [--plan-file <path>] --audit-context-file <audit-context.json> --reviewer-agent <agent type spawned> [--direct-review]',
+      'Usage: bun run scripts/review-aggregate.ts --reviewer-file <path> --issue-ref <N> [--pr-ref <P>] [--prior-file <ledger-rows.json>] [--verification-file <verification-entries.json>] [--review-iteration <N>] [--base-ref <PR base ref>] [--repo-dir <PR checkout>] [--head <PR head ref>] [--pr-body-file <path>] [--group-members <a,b,...>] [--plan-file <path>] --audit-context-file <audit-context.json> [--direct-review]',
     );
     process.exit(1);
   }
@@ -631,16 +628,6 @@ if (import.meta.main) {
     const reviewerRaw = readJsonFile(reviewerFile, 'reviewer file');
     if (!isReviewerInput(reviewerRaw)) {
       throw new Error('reviewer file: invalid reviewer JSON shape');
-    }
-
-    // See GIT_CAPABLE_REVIEWER_AGENTS.
-    if (!reviewerAgent) {
-      throw new Error(`--reviewer-agent is required (one of: ${GIT_CAPABLE_REVIEWER_AGENTS.join(', ')})`);
-    }
-    if (!isGitCapableReviewer(reviewerAgent)) {
-      throw new Error(
-        `--reviewer-agent ${reviewerAgent} is not git-capable (allowed: ${GIT_CAPABLE_REVIEWER_AGENTS.join(', ')}) — re-spawn the reviewer`,
-      );
     }
 
     // Fail closed: a review whose diff matches an on-demand module's trigger but whose
@@ -755,11 +742,7 @@ if (import.meta.main) {
       console.error(`${result.criteria_gaps.length} criteria_gaps for ${issues} — see the "criteria_gaps" field in stdout output`);
     }
     if (result.status === 'error' && result.error) console.error(result.error);
-    const echoed = {
-      ...result,
-      reviewer_agent: reviewerAgent,
-      ...(auditContext.noPlanReason ? { no_plan_reason: auditContext.noPlanReason } : {}),
-    };
+    const echoed = auditContext.noPlanReason ? { ...result, no_plan_reason: auditContext.noPlanReason } : result;
     process.stdout.write(`${JSON.stringify(echoed, null, 2)}\n`);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

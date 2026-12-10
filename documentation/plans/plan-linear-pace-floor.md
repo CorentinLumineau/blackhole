@@ -1,8 +1,7 @@
 ---
 type: plan
 summary: "Linear pace floor over all 168 h of the week with configurable catchup.weekly_target_pct (default 80); removes catchup.pct_per_weekday and day_end_hour with a clear error; amends ADR-054"
-status: archived
-outcome: implemented
+status: current
 review_trigger: "on file change"
 created: 2026-11-18
 last_updated: 2026-11-18

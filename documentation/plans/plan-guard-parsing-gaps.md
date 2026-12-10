@@ -1,8 +1,7 @@
 ---
 type: plan
 summary: "Issue #1347 plan: close the Bash and Write/Edit guard gaps that let a worker reach the main clone's .blackhole/config.json and hook-events/**, split into three PRs with a head-vs-main no-new-allows differential"
-status: archived
-outcome: not-planned
+status: current
 review_trigger: "on file change"
 created: 2026-11-19
 last_updated: 2026-11-20

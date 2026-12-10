@@ -1,8 +1,7 @@
 ---
 type: plan
 summary: "Plan for issue 1312: doc-only close-out of the REGENERATED_PATHS follow-ups, scoping the merge-conflict-protocol class-1 INDEX regenerate step to blackhole's own repo with class 3 for consumers (ADR-055 A4), and applying REGENERATED_PATHS in the queue-dag Step 3 conflict filter, guarded by a doc-contract test"
-status: archived
-outcome: implemented
+status: current
 review_trigger: "on file change"
 created: 2026-11-18
 last_updated: 2026-11-18

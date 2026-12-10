@@ -184,10 +184,6 @@ Then run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/native-stack.ts guard --
    live findings ledger and diffs it against the committed file, not just checking it exists
    (`merge-gate.md` §5) — exit non-zero blocks merge the same way. Inert when either governance
    flag is `false`. Bypassed under `merge_mode: leave-open`.
-   **Review independence** — unconditional, not gated by `docs_governance` — also run, in the same
-   places (consumer `merge-pr.sh` / Pattern B included), `bun run --cwd <abs repo-root> "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/check-review-independence.ts --ledger <abs findings-ledger.json> --pr <P> --head <sha>`
-   with `--cwd` equal to the repo root and `--head` the PR's current head; exit non-zero blocks
-   merge (`merge-gate.md` § Review independence).
 3. Run the project's build command in main clone (if applicable)
 4. **Low-risk automerge gate** (`merge-risk.md`), then merge. Snapshot the PR's
    files (`gh pr diff <n> --name-status`) and run

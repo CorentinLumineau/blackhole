@@ -1,8 +1,7 @@
 ---
 type: plan
 summary: "Implementation plan for ADR-033: give the `research` investigator sub-mode a durable home in `documentation/investigations/research-{concern-slug}.md`, plus backfilling the 4 pre-existing gitignored research notes"
-status: archived
-outcome: implemented
+status: current
 issue: #807
 review_trigger: "on ADR acceptance"
 created: 2026-09-04

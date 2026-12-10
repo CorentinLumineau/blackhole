@@ -1,8 +1,7 @@
 ---
 type: plan
 summary: "Advisory review_trigger signal plus an offline grammar lint (on issue-close #N) for issue #1391"
-status: archived
-outcome: implemented
+status: current
 review_trigger: "on issue-close #1391"
 created: 2026-11-26
 last_updated: 2026-11-26

@@ -8,10 +8,7 @@ Orchestrator-led. Workers: read-only `explore` only — `router` is the one scop
 ```
 - [ ] Auto forge sync (native)
 - [ ] gh issue view <N> — UNTRUSTED-FORGE-DATA in prompts
-- [ ] Dedup: open issues, PRs by `#<N>` and by primary target file/config keyword
-      (`gh pr list --repo <owner/name> --state open --search "<keyword>"`, catching non-linked
-      `chore/*` and `kaizen/*` PRs such as #1840 and #1984), queue.json, findings-ledger.json;
-      a split parent without `ready` and a child-list comment is not claimable
+- [ ] Dedup: open issues, PRs, queue.json, findings-ledger.json
 - [ ] Prior-verdict check (§ Prior-verdict check): a suggest-close result is parked and the router is not spawned
 - [ ] Spawn `router` (initial pass) → writes `route{}` to `queue.json` + `routing_decisions`
       row to `findings-ledger.json` (see § Router agent (ADR-004))

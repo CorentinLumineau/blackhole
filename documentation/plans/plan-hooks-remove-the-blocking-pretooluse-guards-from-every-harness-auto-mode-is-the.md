@@ -1,8 +1,7 @@
 ---
 type: plan
 summary: "Plan to remove every blocking PreToolUse guard from all harness builds, split in two slices (ADR-065)"
-status: archived
-outcome: implemented
+status: current
 review_trigger: "on release"
 created: 2026-11-26
 last_updated: 2026-11-26

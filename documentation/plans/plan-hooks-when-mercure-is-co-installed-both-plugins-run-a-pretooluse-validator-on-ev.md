@@ -1,8 +1,7 @@
 ---
 type: plan
 summary: "Standard-track implementation plan for issue #870 Option A-prime — blackhole's two PreToolUse validators exit early when a sibling mercure plugin is registered and no .blackhole/config.json is present, recording a human-greppable-only defer event"
-status: archived
-outcome: implemented
+status: current
 review_trigger: "on ADR-030 amendment or on mercure shipping its own counterpart defer change"
 created: 2026-09-07
 last_updated: 2026-09-07

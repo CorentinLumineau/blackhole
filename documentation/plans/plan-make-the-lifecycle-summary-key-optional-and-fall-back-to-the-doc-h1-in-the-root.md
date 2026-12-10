@@ -1,8 +1,7 @@
 ---
 type: plan
 summary: "Make the lifecycle summary key optional and fall back to the doc H1 in the root INDEX generator, so mercure-authored docs get a non-empty INDEX cell and no false V-DOC-GOV-02"
-status: archived
-outcome: implemented
+status: current
 review_trigger: "on file change"
 created: 2026-11-23
 last_updated: 2026-11-23

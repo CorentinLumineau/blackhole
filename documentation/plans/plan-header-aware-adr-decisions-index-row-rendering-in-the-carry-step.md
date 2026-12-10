@@ -1,8 +1,7 @@
 ---
 type: plan
 summary: "Header-aware ADR decisions INDEX row rendering in the carry-step (issue #1390): render by column name for ADR-style headers, idempotent and id-sorted"
-status: archived
-outcome: implemented
+status: current
 review_trigger: "on file change"
 created: 2026-11-23
 last_updated: 2026-11-23

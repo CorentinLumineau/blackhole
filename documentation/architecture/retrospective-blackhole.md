@@ -2,7 +2,7 @@
 type: retrospective
 summary: "Architectural retrospective of blackhole (v0.21.0) — governance measured in lines while the system accretes in concerns; 14-metric dashboard, verified findings, remediation blueprint"
 skill: x-rearchitect
-status: current
+status: draft
 created: 2026-07-06
 last_updated: 2026-09-01
 supersedes: "prior revision of this file (2026-07-24, v0.16.0 / ADR-001..014 — preserved in git history)"

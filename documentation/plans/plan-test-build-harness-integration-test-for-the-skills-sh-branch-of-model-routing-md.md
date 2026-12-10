@@ -1,8 +1,7 @@
 ---
 type: plan
 summary: "skills.sh-target integration test for model-routing.md's per-role tier resolution, closing the self-declared Unverified note"
-status: archived
-outcome: implemented
+status: current
 review_trigger: "on ADR acceptance"
 created: 2026-09-02
 last_updated: 2026-09-02

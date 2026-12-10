@@ -84,32 +84,6 @@ const worker = (step: string, weight: 'light' | 'heavy'): DrainStep => ({ kind: 
 const action = (name: string): DrainStep => ({ kind: 'action', action: name, weight: 'light' }) as DrainStep;
 const held = (reason: string): DrainStep => ({ kind: 'held', reason, weight: null }) as DrainStep;
 
-const adoptedPr = (stage: 'plan' | 'carry' | 'done', extra: QueueIssue = {}): QueueIssue =>
-  openPr({ status: 'blocked', adopted: { pr: 10, head_ref: 'antigravity/issue-9', at: '2026-12-10T00:00:00.000Z', stage }, ...extra });
-
-describe('drainStep adopted entry (#2141)', () => {
-  test.each([
-    ['plan despite another lane note', adoptedPr('plan', { notes: 'another lane: antigravity' }), worker('plan', 'light')],
-    ['plan with NEEDS_CHANGES is plan, never fix-round', adoptedPr('plan', facts('NEEDS_CHANGES')), worker('plan', 'light')],
-    ['plan with no note and no facts', adoptedPr('plan'), worker('plan', 'light')],
-    ['another session stays foreign', adoptedPr('plan', { notes: 'another session: x' }), held('foreign')],
-    ['awaiting-plan-approval stays owner', adoptedPr('plan', { notes: 'awaiting-plan-approval: adoption plan blocked' }), held('owner')],
-    ['awaiting-owner-on-return is owner', adoptedPr('plan', { notes: 'awaiting-owner-on-return' }), held('owner')],
-    ['an uncleared awaiting-plan (#2141) note holds as owner', adoptedPr('plan', { notes: 'awaiting-plan (#2141): adoption' }), held('owner')],
-    ['trunk fix stays held', adoptedPr('plan', { notes: 'waiting-on-trunk-fix #9' }), held('trunk-fix')],
-    ['delivered-at-LGTM at stage plan is held owner-merge, not planned', adoptedPr('plan', { notes: 'delivered-at-LGTM (leave-open)' }), held('owner-merge')],
-    ['non-open pr_facts at stage plan is held', adoptedPr('plan', facts(null, null, 'merged')), held('pr-state-unknown')],
-    ['carry promotes the artifact', adoptedPr('carry', facts('NEEDS_CHANGES')), worker('promote-artifact', 'light')],
-    ['done with no verdict reviews', adoptedPr('done'), worker('review', 'light')],
-    ['done with LGTM merges', adoptedPr('done', facts('LGTM')), action('merge-gate')],
-    ['done with NEEDS_CHANGES is a fix round', adoptedPr('done', facts('NEEDS_CHANGES')), worker('fix-round', 'heavy')],
-    ['a stale marker (adopted.pr differs) is ignored', openPr({ adopted: { pr: 99, head_ref: 'x', at: 't', stage: 'plan' }, ...facts('NEEDS_CHANGES') }), worker('fix-round', 'heavy')],
-    ['a live dispatch stamp still wins', adoptedPr('plan', { dispatch: { receipt_id: 'r', role: 'planner', step: 'plan', at: 't' } }), held('running')],
-  ] as Array<[string, QueueIssue, DrainStep]>)('%s', (_name, issue, expected) => {
-    expect(drainStep(issue)).toEqual(expected);
-  });
-});
-
 describe('drainStep', () => {
   test.each([
     ['1 stamped', openPr({ dispatch: { receipt_id: 'r', role: 'implementer', step: 'fix-round', at: 't' }, ...facts('LGTM') }), held('running')],

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import * as childProcess from 'child_process';
-import { listCheckRunsSnapshot, listLabelEvents, listWorkflowRunsForSha, viewBranchHeadSha, viewCommitDate } from './github-rest.ts';
+import { listCheckRunsSnapshot, listLabelEvents, listWorkflowRunsForSha, viewCommitDate } from './github-rest.ts';
 
 // Same `gh api` mock as github.test.ts: answers by endpoint, records each one.
 
@@ -51,13 +51,5 @@ describe('readiness readers (REST)', () => {
     expect(endpoints).toEqual(['repos/o/r/commits/abc']);
     mockApi(() => ({ commit: {} }));
     expect(() => viewCommitDate('o/r', 'abc')).toThrow('no committer date');
-  });
-
-  test('viewBranchHeadSha reads the branch tip sha and refuses a reply without one', () => {
-    mockApi(() => ({ sha: 'a'.repeat(40) }));
-    expect(viewBranchHeadSha('o/r', 'main')).toBe('a'.repeat(40));
-    expect(endpoints).toEqual(['repos/o/r/commits/main']);
-    mockApi(() => ({}));
-    expect(() => viewBranchHeadSha('o/r', 'main')).toThrow('carries no sha');
   });
 });

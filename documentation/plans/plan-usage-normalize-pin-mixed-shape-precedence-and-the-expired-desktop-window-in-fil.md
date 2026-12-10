@@ -1,8 +1,7 @@
 ---
 type: plan
 summary: "Reject a usage payload that mixes the desktop get_usage shape with top-level normalized windows, and pin the mixed-shape rule and the expired desktop window through usage.ts --usage with specs"
-status: archived
-outcome: implemented
+status: current
 review_trigger: "on file change"
 created: 2026-11-20
 last_updated: 2026-11-20

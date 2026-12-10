@@ -1,8 +1,7 @@
 ---
 type: plan
 summary: "Close the six detect-doc-schema follow-ups from #1389: record near-variant and row-rendering decisions, update stale outcome-contract consumers, add vocabulary cross-reference, fix V-ADA-02 wording, harden tests"
-status: archived
-outcome: implemented
+status: current
 review_trigger: "on issue-close #1671"
 created: 2026-11-29
 last_updated: 2026-11-29

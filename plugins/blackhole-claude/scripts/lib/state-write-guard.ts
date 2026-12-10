@@ -1,10 +1,8 @@
-import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { isDeepStrictEqual } from 'util';
 import { readJsonFile } from './fs.ts';
 import { parseFlags } from './argv-flags.ts';
-import { GIT_REPO_ENV_VARS } from './git-env-guard.ts';
 import { QUEUE_PHASES, QUEUE_STATUSES } from './campaign-status/queue.ts';
 import { isOutcomeReasonMissing, LEDGER_STATUSES } from './worker-json/constants.ts';
 import { RECEIPT_FILE, readReceiptFile, receiptHolds, unitKeys } from './wave-receipt.ts';
@@ -272,48 +270,12 @@ export const resolveArchiveRetention = (env: NodeJS.ProcessEnv = process.env): n
   return raw !== undefined && /^[1-9]\d*$/.test(raw) ? Number(raw) : DEFAULT_ARCHIVE_RETENTION;
 };
 
-const gitIn = (cwd: string, args: string[]) => {
-  const env = { ...process.env };
-  for (const name of GIT_REPO_ENV_VARS) delete env[name];
-  return spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf-8', env });
-};
-
 /** Delete all but the newest `keep` `<base>-<ISO timestamp>.json` snapshots; ISO names sort by age.
- *  Tracked snapshots are removed with `git rm` (and the replacement snapshot staged) so tracked
- *  consumer checkouts are never left with unstaged deletions. Other archive content never matches. */
-const pruneArchiveSnapshots = (archiveDir: string, base: string, keep: number, newestName?: string): void => {
+ *  Other archive content (other bases, `hook-events-*` dirs) never matches the pattern. */
+const pruneArchiveSnapshots = (archiveDir: string, base: string, keep: number): void => {
   const pattern = new RegExp(`^${base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-\\d{4}-\\d{2}-\\d{2}T[\\d-]+Z\\.json$`);
   const snaps = fs.readdirSync(archiveDir).filter((name) => pattern.test(name)).sort();
-  const toRemove = snaps.slice(0, Math.max(0, snaps.length - keep));
-  if (toRemove.length === 0) return;
-
-  const absDir = path.resolve(archiveDir);
-  const listed = gitIn(absDir, ['ls-files', '-z', '--', ...toRemove]);
-  const trackedSet =
-    !listed.error && listed.status === 0
-      ? new Set(listed.stdout.split('\0').filter(Boolean))
-      : new Set<string>();
-  const tracked = toRemove.filter((name) => trackedSet.has(name));
-  let trackedRemoved = false;
-  if (tracked.length > 0) {
-    const removed = gitIn(absDir, ['rm', '-f', '-q', '--', ...tracked]);
-    if (removed.error || removed.status !== 0) {
-      for (const name of tracked) {
-        const full = path.join(absDir, name);
-        if (fs.existsSync(full)) fs.rmSync(full);
-      }
-    } else {
-      trackedRemoved = true;
-    }
-  }
-  for (const name of toRemove) {
-    if (trackedSet.has(name)) continue;
-    const full = path.join(absDir, name);
-    if (fs.existsSync(full)) fs.rmSync(full);
-  }
-  if (trackedRemoved && newestName && !toRemove.includes(newestName) && fs.existsSync(path.join(absDir, newestName))) {
-    gitIn(absDir, ['add', '--', newestName]);
-  }
+  for (const name of snaps.slice(0, Math.max(0, snaps.length - keep))) fs.rmSync(path.join(archiveDir, name));
 };
 
 /** Write protocol steps 1-4: snapshot the live file (when one exists) into `archiveDir`, write the candidate to
@@ -331,10 +293,9 @@ export const installStateFile = ({
   const base = path.basename(livePath, path.extname(livePath));
   // A first write has nothing to snapshot yet.
   if (fs.existsSync(livePath)) {
-    const newestName = `${base}-${timestamp}.json`;
-    fs.copyFileSync(livePath, path.join(archiveDir, newestName));
+    fs.copyFileSync(livePath, path.join(archiveDir, `${base}-${timestamp}.json`));
     // Prune right after the copy, before validation, so a refused write keeps its snapshot.
-    pruneArchiveSnapshots(archiveDir, base, resolveArchiveRetention(), newestName);
+    pruneArchiveSnapshots(archiveDir, base, resolveArchiveRetention());
   }
 
   const tmpPath = `${livePath}.tmp`;

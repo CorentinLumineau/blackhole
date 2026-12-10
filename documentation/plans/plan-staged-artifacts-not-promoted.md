@@ -1,8 +1,7 @@
 ---
 type: plan
 summary: "Post-merge staged-artifact promotion sweep plus package-scoped carry allowlist for monorepos (issue 1394)"
-status: archived
-outcome: implemented
+status: current
 review_trigger: "on file change"
 created: 2026-11-26
 last_updated: 2026-11-26

@@ -1,8 +1,7 @@
 ---
 type: plan
 summary: "Plan — fix stale committed-target-trees table and \"five agents\" claim in the architecture maps (issue #706, R-03)"
-status: archived
-outcome: implemented
+status: current
 review_trigger: "on release"
 created: 2026-09-02
 last_updated: 2026-09-02

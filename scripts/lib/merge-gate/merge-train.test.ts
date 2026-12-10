@@ -5,7 +5,6 @@ import {
   markMerged,
   parseQueue,
   substituteMergeArgv,
-  targetHealthBlock,
   withClassification,
   type TrainPr,
 } from './merge-train.ts';
@@ -149,45 +148,5 @@ describe('parseQueue', () => {
     expect(() => parseQueue({ ...valid, prs: [{ pr: 5 }, { pr: 5 }] }, 'x')).toThrow('repeat');
     expect(() => parseQueue({ ...valid, prs: [{ pr: 5, status: 'weird' }] }, 'x')).toThrow('status');
     expect(() => parseQueue({ ...valid, prs: [{ pr: -1 }] }, 'x')).toThrow('positive integer');
-  });
-});
-
-describe('parseQueue target_branch', () => {
-  const valid = { version: 1, repo: 'o/n', merge_command: ['bash', 'm.sh', '{pr}'], prs: [{ pr: 5 }] };
-  test('defaults to main and keeps a declared branch', () => {
-    expect(parseQueue(valid, 'x').target_branch).toBe('main');
-    expect(parseQueue({ ...valid, target_branch: 'release/1' }, 'x').target_branch).toBe('release/1');
-  });
-  test('rejects a non-string or empty branch', () => {
-    expect(() => parseQueue({ ...valid, target_branch: 7 }, 'x')).toThrow('target_branch');
-    expect(() => parseQueue({ ...valid, target_branch: '' }, 'x')).toThrow('target_branch');
-  });
-});
-
-describe('targetHealthBlock', () => {
-  const verdict = (v: 'green' | 'red' | 'pending', over: Record<string, string[]> = {}) => ({ verdict: v, failing: [], pending: [], ignored: [], ...over });
-  test('only a green verdict passes', () => {
-    expect(targetHealthBlock('main', verdict('green'))).toBeNull();
-  });
-  test('red names the branch and the failing checks', () => {
-    const block = targetHealthBlock('main', verdict('red', { failing: ['verify', 'lint'] }));
-    expect(block?.state).toBe('red');
-    expect(block?.reason).toContain('main');
-    expect(block?.reason).toContain('verify, lint');
-  });
-  test('pending names the pending checks', () => {
-    const block = targetHealthBlock('main', verdict('pending', { pending: ['verify'] }));
-    expect(block?.state).toBe('pending');
-    expect(block?.reason).toContain('verify');
-  });
-  test('a pending verdict from missing config names the config key', () => {
-    const block = targetHealthBlock('main', { ...verdict('pending', { pending: ['Release Notes Gate'] }), missing_config: 'merge_ready.required_checks' });
-    expect(block?.reason).toContain('Release Notes Gate');
-    expect(block?.reason).toContain('missing_config merge_ready.required_checks');
-  });
-  test('a failed read blocks with its message', () => {
-    const block = targetHealthBlock('main', new Error('rate limited'));
-    expect(block?.state).toBe('unreadable');
-    expect(block?.reason).toContain('rate limited');
   });
 });

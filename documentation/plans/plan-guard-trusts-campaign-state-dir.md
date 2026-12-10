@@ -4,8 +4,7 @@ related_issues: ["#1296"]
 supersedes_adr: null
 type: plan
 summary: "PreToolUse write guards (Write/Edit and Bash) trust single-file writes into the campaign state dir, the main clone's .blackhole/, for campaign-scoped workers through an allow-list of write shapes, keep main-clone protection for everything else, and treat variable-built Bash targets as one consistent unknown tier"
-status: archived
-outcome: implemented
+status: current
 review_trigger: "on file change"
 created: 2026-11-19
 last_updated: 2026-11-19

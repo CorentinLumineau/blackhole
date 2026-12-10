@@ -1,8 +1,7 @@
 ---
 type: plan
 summary: "Implementation plan renaming the --upsert-journeys-index CLI flag to --backfill-journeys-summary to match its post-#832 behavior, with the full caller enumeration and rename-vs-alias-vs-leave decision (issue #955)"
-status: archived
-outcome: implemented
+status: current
 review_trigger: "on file change"
 created: 2026-09-07
 last_updated: 2026-09-07
