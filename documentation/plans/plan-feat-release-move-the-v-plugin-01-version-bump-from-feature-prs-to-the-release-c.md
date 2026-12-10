@@ -1,7 +1,8 @@
 ---
 type: plan
 summary: "Make the version bump each repo's declared choice (release.version_bump, absent means at-cut): wire ADR-063's immediate class into the live cut, add the resolver and its three reads, then retire V-PLUGIN-01 once one real immediate cut is observed"
-status: current
+status: archived
+outcome: implemented
 review_trigger: "on issue-close #1628"
 created: 2026-11-29
 last_updated: 2026-11-30

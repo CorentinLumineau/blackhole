@@ -1,7 +1,8 @@
 ---
 type: plan
 summary: "Bugfix plan for V-CONFIG-02 nested-block leaf coverage — parent-row `(sub-keys: ...)` marker convention for `router_confidence_thresholds`"
-status: current
+status: archived
+outcome: implemented
 review_trigger: "on file change"
 created: 2026-09-02
 last_updated: 2026-09-02

@@ -1,7 +1,8 @@
 ---
 type: plan
 summary: "Plan for issue 1679 milestone M1: scenario harness over a PATH-shimmed fake forge with a golden of today's singleton dispatch, wave_scheduling.pr_sizing config with an inert effective-mode resolver and doctor check, queue field registration, docs-contract skeleton"
-status: current
+status: archived
+outcome: implemented
 review_trigger: "on issue-close #1679"
 created: 2026-11-29
 last_updated: 2026-11-29

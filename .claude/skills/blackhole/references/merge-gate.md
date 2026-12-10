@@ -1,23 +1,8 @@
 # Merge Gate — Eligibility, Cycle Detection, Drift Reconciliation
 
-Owns the entire merge-eligibility algorithm (ADR-005): whether an LGTM'd issue's PR may actually be
-merged this turn. No merge mechanics live here — HEAD/CI/build checks and the `gh pr merge` call
-itself stay in `phase-loop.md` § Merge protocol (on the `rest` or `mcp` forge channel, every `gh`
-command here and there runs through its row in `forge-channels.md`); this doc is consulted from that
-section's own **step 0** as a single delegated precondition (`mergeEligible(issue)` — `false` stops
-the protocol before step 1), never inlined and never satisfied merely by citation from a different
-heading. The merge method and the low-risk automerge gate (formerly § 9) live in `merge-risk.md`.
+Owns the merge-eligibility algorithm (ADR-005): whether an LGTM'd issue's PR may merge this turn. Merge mechanics (HEAD/CI/build checks, `gh pr merge`) stay in `phase-loop.md` § Merge protocol (on `rest`/`mcp`, every `gh` command runs via `forge-channels.md`); its **step 0** consults this doc as a single delegated precondition (`mergeEligible(issue)` — `false` stops before step 1), never inlined or satisfied by citation from another heading. Merge method and low-risk automerge gate (formerly § 9) live in `merge-risk.md`.
 
-**`merge_mode: leave-open` bypass note** (ADR-006, narrowed by ADR-026 D5): for issues under
-this mode, `mergeEligible(issue)` is never invoked at all, and the campaign never calls
-`gh pr merge` — `phase-loop.md`'s Merge protocol trigger paragraph bypasses `mergeEligible()`'s
-three **admin-scheduling** conditions (`merge_hold`, `merge_after`, gated-batch sibling wait) and
-the terminal merge call for these issues. This is a **bypass**, not a new eligibility condition;
-do not add a fourth numbered condition to `mergeEligible()` below for `leave-open`. It no longer
-means Step 0.5/0.6/1 are skipped: those three steps are PR-quality signals (no conflict, pipeline
-verdict, CI green) a human merge actor still benefits from, not admin scheduling, and now run for
-`leave-open` PRs too as a merge-readiness dry run with no `gh pr merge` call at the end
-(`phase-loop.md` § Merge protocol, `leave-open` branch).
+**`merge_mode: leave-open` bypass note** (ADR-006, narrowed by ADR-026 D5): `mergeEligible(issue)` is never invoked and the campaign never calls `gh pr merge` — `phase-loop.md`'s Merge protocol trigger bypasses its three **admin-scheduling** conditions (`merge_hold`, `merge_after`, gated-batch sibling wait) and terminal merge call. This is a **bypass**, not a fourth `mergeEligible()` condition. Step 0.5/0.6/1 (no conflict, pipeline verdict, CI green) still run as PR-quality signals for the human merge actor — a merge-readiness dry run with no `gh pr merge` (`phase-loop.md` § Merge protocol, `leave-open` branch).
 
 Consumes `queue.json`'s `merge_hold` / `merge_after` fields (see `queue-dag.md` Field rules) and
 `config.json`'s `merge_mode` field (see `config-template.md`). Reuses `scripts/forge-scope.ts`
@@ -25,26 +10,14 @@ Consumes `queue.json`'s `merge_hold` / `merge_after` fields (see `queue-dag.md` 
 
 ## CI-wait poller contract
 
-Specification only — no merge mechanics live here (this doc's own charter, above): the
-poll/retry/rerun mechanics themselves are `phase-loop.md` § Merge protocol step 2's, unchanged.
+Specification only — poll/retry/rerun mechanics stay in `phase-loop.md` § Merge protocol step 2, unchanged.
 
-- **Applies to `ci_wait: poll` only.** With `ci_wait: pr-events` (run context) the wait is event
-  driven (`project-thread-mode.md` § CI wait). Either way the verdict comes from `bun run scripts/ci-verdict.ts
-  --checks <file> --runs <runs file>` (the head's `actions/runs`; a newer same-workflow run replaces an older failing or cancelled one), which reads `merge_ready.required_checks`
-  (`--required <name>` overrides). Nothing executed, or a required check missing or skipped, is
-  `pending`; with no list any skipped gating check is `pending`, naming `merge_ready.required_checks`.
+- **Applies to `ci_wait: poll` only.** With `ci_wait: pr-events` (run context) the wait is event-driven (`project-thread-mode.md` § CI wait). Either way the verdict comes from `bun run scripts/ci-verdict.ts --checks <file> --runs <runs file>` (the head's `actions/runs`; a newer same-workflow run replaces an older failing or cancelled one), reading `merge_ready.required_checks` (`--required <name>` overrides). Nothing executed, or a required check missing/skipped, is `pending`; with no list any skipped gating check is `pending`, naming `merge_ready.required_checks`.
 - **Interval**: poll `bun run scripts/pr-readiness.ts --json <n>` (only with `decisions.owner_gate.gate_workflow` set, else `gh pr checks <n>`; see `phase-loop.md` step 2) every 120s while the background CI-wait is outstanding (cadence floor: **Cadence** below); a `gate_run` of `"absent"` (the `gate-absent` reason) is not pending: the gate workflow never ran on that head.
 - **Cadence (canonical)**: Never run `gh run watch` without `--interval >= 120`; prefer one status read per turn or a background poll of at least 120 s; analyses over many runs or jobs go through a workflow or a cached export, never N REST calls.
-- **Cap**: 20 minutes of total CI-wait per PR before the 2-retry/reclassify
-  path in `phase-loop.md` step 2 takes over: above the `V-PARETO-01` foreground
-  10 min threshold (a background wait), well under the 40-45 min waits flagged as excessive.
-- **Reclassification**: governed entirely by `phase-loop.md` step 2's rules (`cancelled` → rerun
-  once; "Base branch was modified" → re-fetch + retry once; 2-retry cap → `orchestrator-runtime.md`
-  § Error Classification) — not restated here. After the 2-retry cap, still-red Permanent CI is
-  diagnosed per `ci-diagnosis.md` (failing-step logs, environment/genuine classification,
-  implementer fix-loop routing via `V-CI-01`).
-- **Coverage**: the polled CI run's `verify` job includes `bun test` (`verify.yml`'s
-  "Run test suite" step, issue #747) — C3 "CI green" already covers the full suite.
+- **Cap**: 20 minutes total CI-wait per PR before `phase-loop.md` step 2's 2-retry/reclassify path takes over: above the `V-PARETO-01` foreground 10 min threshold (background wait), well under the 40-45 min waits flagged as excessive.
+- **Reclassification**: governed by `phase-loop.md` step 2 (`cancelled` → rerun once; "Base branch was modified" → re-fetch + retry once; 2-retry cap → `orchestrator-runtime.md` § Error Classification) — not restated here. Past the 2-retry cap, still-red Permanent CI is diagnosed per `ci-diagnosis.md` (failing-step logs, environment/genuine classification, implementer fix-loop routing via `V-CI-01`).
+- **Coverage**: the polled CI run's `verify` job includes `bun test` (`verify.yml`'s "Run test suite" step, issue #747) — C3 "CI green" already covers the full suite.
 
 ## Refusal note tokens
 
@@ -159,13 +132,7 @@ listing itself — is a degenerate 1-node cycle of the same class):
 1. Set `status: blocked` on **both** `A` and `B` (every issue on the cycle, if longer than 2).
 2. Set each one's `notes` to `merge-order cycle with #N` (`N` = the other
    issue's number; for cycles >2 nodes, name the next node in the cycle).
-3. Surface via the existing `AskQuestion` user gate (`coordinator.md` /
-   `orchestrator.md`'s existing interactive-gate convention) — never silently
-   deadlock or auto-resolve a cycle. Conforms to `clarify-gates.md` § Gate Content Contract
-   (R-003), merge escalation gate class: Why is that a merge-order cycle cannot resolve itself
-   — picking an edge to break is the owner's call; Evidence is the cycle's issue numbers and
-   their `merge_after`/`depends_on` edges (`coordinator.md`'s "Resolving Blockers" §
-   merge-order-cycle bullet presents the same edges — cross-referenced there, not restated).
+3. Surface via the existing `AskQuestion` user gate (`coordinator.md` / `orchestrator.md`) — never silently deadlock or auto-resolve a cycle. Conforms to `clarify-gates.md` § Gate Content Contract (R-003), merge escalation gate class: Why is that a merge-order cycle cannot resolve itself — picking an edge to break is the owner's call; Evidence is the cycle's issue numbers and their `merge_after`/`depends_on` edges (`coordinator.md`'s "Resolving Blockers" § merge-order-cycle bullet presents the same edges — cross-referenced there, not restated).
 
 This step is consulted (by pointer) from `forge-sync.md`'s sync sequence — the
 algorithm lives here once; `forge-sync.md` does not duplicate it inline.
@@ -234,16 +201,16 @@ multi-PR operation. Compute the merge order and execute sequentially:
 3. For each issue in that order: re-check `mergeEligible(issue)` (a `merge_after` entry may resolve
    mid-batch as earlier PRs merge), then run the normal `phase-loop.md` § Merge protocol for that
    one PR (merge method per `merge-risk.md`; `phase-loop.md` steps 1-2 may be satisfied by § 9's batch verdict when opted in), then persist `queue.json` (`status: merged`, `refreshed_at` bump)
-   **before** moving to the next issue in the order.
+   **before** moving to the next issue in the order. Before each merge, read the check verdict of
+   `target_branch`'s tip (`scripts/ci-verdict.ts`) and stop the sweep when it is red, pending or
+   unreadable: individually green PRs can turn the target red together, and the next merge must not
+   stack on a red base.
 4. If the merged PR had open stacked children, run step 4.6's recovery (§ 7) for each of them
    inside this loop, before the next issue's turn. A recovered child gets a new head, so it must
    re-reach CI green before its own turn in the batch. That costs one CI cycle per stack level;
    collapsing a chain into one merge is a follow-up, not part of this procedure.
 
-Persisting after each individual merge — rather than issuing every `gh pr merge` call as one batch —
-is what turns a mid-batch failure into a resumable state: the next orchestrator turn picks up
-`mergeEligible()` evaluation exactly where it left off (predecessors already merged stay resolved),
-with no rollback logic required for the PRs that already landed.
+Persisting after each merge — rather than issuing every `gh pr merge` as one batch — makes a mid-batch failure resumable: the next orchestrator turn picks up `mergeEligible()` right where it left off (merged predecessors stay resolved), with no rollback logic needed for already-landed PRs.
 
 ### File-backed merge train
 
@@ -253,8 +220,14 @@ from memory. `scripts/merge-train.ts` and `scripts/lib/merge-gate/merge-train.ts
 for the lock, the classification (ready, waiting, stuck, blocked) and the state transitions.
 
 - **Queue file** (`.blackhole/merge-train.json`): `version`, `repo`, `merge_command` (an argv
-  array with `{pr}` and `{head}`, spawned without a shell), optional `stuck_after_minutes` and
-  `drift_exit_code`, and `prs[]`. The caller orders `prs[]`; `mergeNextOrder` can feed it.
+  array with `{pr}` and `{head}`, spawned without a shell), optional `stuck_after_minutes`,
+  `drift_exit_code` and `target_branch` (default `main`), and `prs[]`. The caller orders `prs[]`; `mergeNextOrder` can feed it.
+- **Target health**: before the write-ahead `merging` persist, `step` reads the check verdict of
+  `target_branch`'s tip (`ignored_checks` applies as for PR readiness; `required_checks` applies only for the
+  names that ran on the tip, since a pull_request-only check such as `pr-lint` never runs there, and
+  a tip where none of them ran is pending with `missing_config`, failing closed whatever else is green, unless a gating check there is red). Only green lets the merge proceed; red, pending and an unreadable read hold every
+  ready PR `queued` and return `action: none` with `target: {branch, state, reason}`, where `state`
+  is `red`, `pending` or `unreadable`. A later call merges once the target is green.
 - **Merge command exits**: 0 merged, 124 gate timeout (one rerun), `drift_exit_code` base drift
   (one rebase through `updatePrBranch`, never on an owner-gated PR), anything else blocks the PR.
 - **Exit codes**: 0 for every verdict (blocked, stuck and `locked` are data), 1 for an invalid
@@ -298,6 +271,17 @@ cwd-relative-*argument*-resolution hazard class rather than sequencing behind it
 file, or content mismatch against the ledger re-render) is a **hard stop** at merge step 2.5 — same
 class as a missing plan manifest declaration at implement time (`implementer.md` § Carry Staged
 Artifacts). Inert when either governance flag is `false`.
+
+## Review independence (unconditional)
+
+Not gated by `docs_governance`. `review-aggregate.ts --reviewer-agent <type>` refuses a type outside
+`GIT_CAPABLE_REVIEWER_AGENTS` (`scripts/lib/merge-gate/review-independence.ts`). At merge step 2.5,
+`bun run --cwd <abs repo-root> scripts/check-review-independence.ts --ledger <abs
+findings-ledger.json> --pr <P> --head <sha>` exits `1` for each `BLOCK`/`WARN` row of the PR with
+status `wrong`, `intentional` or `not-worth` whose latest `recheck[]` entry is not from a git-capable
+`reviewer_agent` at the current `head` (verdict not `not_fixed`); exit `2` is usage or an unreadable
+ledger. It does not catch a wrong `--reviewer-agent`, a forged current-head entry, a null `pr_ref`
+(aggregate run without `--pr-ref`), or a merge path that never runs the CLI.
 
 ## 6. `pipelineVerdict(pr, queue) -> "lgtm" | "needs_changes" | "not_detected"` (ADR-026 D2)
 
@@ -590,7 +574,5 @@ and names the failing PR directly.
 - `forge-sync.md` — cycle detection (§ 2), drift reconciliation (§ 3), and pipeline detection (§ 5.6, feeds § 6).
 - `orchestrator.md` Phase 5 — pointer reference only, no inline logic.
 
-None of these three files duplicate the algorithm above inline — they cite this doc by pointer
-(`` Per `merge-gate.md` § N `` style, matching the existing `orchestrator.md`/`queue-dag.md`
-citation convention) and call `mergeEligible()` as a black box.
+None of these files duplicate the algorithm above inline — they cite this doc by pointer (``Per `merge-gate.md` § N`` style, matching `orchestrator.md`/`queue-dag.md`) and call `mergeEligible()` as a black box.
 <!-- GENERATED by scripts/build.ts from src/references/merge-gate.md — do not hand-edit -->
