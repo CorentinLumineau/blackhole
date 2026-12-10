@@ -203,7 +203,7 @@ function docCarryValue(p: RunPanel): string {
     parts.push(`gaps: ${namedShown(d.gaps.map((g) => `#${g.issue} ${g.staged}/${g.promised}`))}`);
   }
   if (d.history) parts.push(`history: ${d.history.staged}/${d.history.promised} routes staged`);
-  if (d.unpromoted_merged !== undefined) parts.push(`unpromoted_merged ${d.unpromoted_merged}`);
+  if (d.unpromoted_merged) parts.push(`unpromoted_merged ${d.unpromoted_merged}`);
   return parts.join(' · ');
 }
 

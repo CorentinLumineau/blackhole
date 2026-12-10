@@ -250,10 +250,14 @@ describe('buildDocLifecycle: archivable deprecated docs and archive task', () =>
     expect(lifecycleRowOf(dl)).toBe('5 archivable (not filed) · doc_debt yes · lifecycle_debt 169 · decision_log_silent_prs 681');
   });
 
-  test('renders unpromoted_merged count on Doc carry row when provided', () => {
+  test('renders unpromoted_merged count on Doc carry row when non-zero and omits it when zero', () => {
     const dc = buildDocCarry({ enabled: true, issues: [], isCarried: () => false, unpromotedMerged: 60 })!;
     expect(dc.unpromoted_merged).toBe(60);
     expect(rowOf(dc)).toBe('routes promised 0 · staged 0 · docs carried 0 · unpromoted_merged 60');
+
+    const clean = buildDocCarry({ enabled: true, issues: [], isCarried: () => false, unpromotedMerged: 0 })!;
+    expect(clean.unpromoted_merged).toBe(0);
+    expect(rowOf(clean)).toBe('routes promised 0 · staged 0 · docs carried 0');
   });
 });
 
