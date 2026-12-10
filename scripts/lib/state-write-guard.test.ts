@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from './fs.ts';
@@ -761,6 +762,144 @@ describe('installStateFile — archive snapshot retention', () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  describe('git-tracked archive rotation', () => {
+    const git = (cwd: string, args: string[]) => {
+      const r = spawnSync(
+        'git',
+        ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args],
+        { encoding: 'utf-8' },
+      );
+      if (r.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${r.stderr || r.stdout}`);
+      return r.stdout;
+    };
+
+    const initRepo = (prefix: string) => {
+      const dir = makeTempDir(prefix);
+      git(dir, ['init', '-q']);
+      const stateDir = path.join(dir, '.blackhole');
+      const archiveDir = path.join(stateDir, 'archive');
+      const livePath = path.join(stateDir, 'queue.json');
+      fs.mkdirSync(archiveDir, { recursive: true });
+      fs.writeFileSync(livePath, JSON.stringify({ issues: { 1: {} } }));
+      return { dir, stateDir, archiveDir, livePath };
+    };
+
+    test('stages tracked snapshot deletion with git rm and stages the new snapshot without unstaged deletions', () => {
+      const { dir, archiveDir, livePath } = initRepo('install-git-tracked-');
+      try {
+        const oldSnap = 'queue-2020-01-01T00-00-00-000Z.json';
+        const keepSnap = 'queue-2020-01-02T00-00-00-000Z.json';
+        seed(archiveDir, [oldSnap, keepSnap]);
+        git(dir, ['add', '.blackhole']);
+        git(dir, ['commit', '-q', '-m', 'seed tracked archive']);
+
+        const content = JSON.stringify({ issues: { 1: {}, 2: {} } });
+        expect(installStateFile({ livePath, archiveDir, content, entityKey: 'issues' })).toEqual({ ok: true });
+
+        const snaps = queueSnaps(archiveDir);
+        expect(snaps).toHaveLength(2);
+        expect(snaps[0]).toBe(keepSnap);
+        const newestSnap = snaps[1];
+
+        const statusLines = git(dir, ['status', '--porcelain']).split('\n').filter(Boolean);
+        // No unstaged deletion (` D`) for rotated snapshots.
+        expect(statusLines.filter((line) => line.startsWith(' D') || line.startsWith('MD'))).toEqual([]);
+        expect(statusLines).toContain(`D  .blackhole/archive/${oldSnap}`);
+        expect(statusLines).toContain(`A  .blackhole/archive/${newestSnap}`);
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    test('leaves untracked archive snapshots unstaged when no tracked snapshot is rotated', () => {
+      const { dir, archiveDir, livePath } = initRepo('install-git-untracked-');
+      try {
+        git(dir, ['add', '.blackhole/queue.json']);
+        git(dir, ['commit', '-q', '-m', 'seed live file only']);
+        seed(archiveDir, ['queue-2020-01-01T00-00-00-000Z.json', 'queue-2020-01-02T00-00-00-000Z.json']);
+
+        const content = JSON.stringify({ issues: { 1: {}, 2: {} } });
+        expect(installStateFile({ livePath, archiveDir, content, entityKey: 'issues' })).toEqual({ ok: true });
+
+        expect(queueSnaps(archiveDir)).toHaveLength(2);
+        const statusLines = git(dir, ['status', '--porcelain']).split('\n').filter(Boolean);
+        expect(statusLines.some((line) => line.startsWith('A ') || line.startsWith('D '))).toBe(false);
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    test('handles mixed tracked and untracked rotated snapshots in one rotation', () => {
+      const { dir, archiveDir, livePath } = initRepo('install-git-mixed-');
+      try {
+        const trackedOld = 'queue-2020-01-01T00-00-00-000Z.json';
+        const untrackedOld = 'queue-2020-01-02T00-00-00-000Z.json';
+        const trackedKeep = 'queue-2020-01-03T00-00-00-000Z.json';
+        seed(archiveDir, [trackedOld, trackedKeep]);
+        git(dir, ['add', '.blackhole']);
+        git(dir, ['commit', '-q', '-m', 'seed tracked snapshots']);
+        seed(archiveDir, [untrackedOld]);
+
+        const content = JSON.stringify({ issues: { 1: {}, 2: {} } });
+        expect(installStateFile({ livePath, archiveDir, content, entityKey: 'issues' })).toEqual({ ok: true });
+
+        const snaps = queueSnaps(archiveDir);
+        expect(snaps).toHaveLength(2);
+        expect(snaps[0]).toBe(trackedKeep);
+        expect(fs.existsSync(path.join(archiveDir, trackedOld))).toBe(false);
+        expect(fs.existsSync(path.join(archiveDir, untrackedOld))).toBe(false);
+
+        const statusLines = git(dir, ['status', '--porcelain']).split('\n').filter(Boolean);
+        expect(statusLines.filter((line) => line.startsWith(' D'))).toEqual([]);
+        expect(statusLines).toContain(`D  .blackhole/archive/${trackedOld}`);
+        expect(statusLines).toContain(`A  .blackhole/archive/${snaps[1]}`);
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    test('ignores inherited GIT_DIR/GIT_WORK_TREE pointing elsewhere during tracked rotation', () => {
+      const { dir, archiveDir, livePath } = initRepo('install-git-env-');
+      const decoy = makeTempDir('install-git-decoy-');
+      const prev = {
+        GIT_DIR: process.env.GIT_DIR,
+        GIT_WORK_TREE: process.env.GIT_WORK_TREE,
+        GIT_INDEX_FILE: process.env.GIT_INDEX_FILE,
+      };
+      try {
+        const oldSnap = 'queue-2020-01-01T00-00-00-000Z.json';
+        const keepSnap = 'queue-2020-01-02T00-00-00-000Z.json';
+        seed(archiveDir, [oldSnap, keepSnap]);
+        git(dir, ['add', '.blackhole']);
+        git(dir, ['commit', '-q', '-m', 'seed tracked archive']);
+
+        process.env.GIT_DIR = path.join(decoy, 'nonexistent.git');
+        process.env.GIT_WORK_TREE = decoy;
+        process.env.GIT_INDEX_FILE = path.join(decoy, 'index');
+
+        const content = JSON.stringify({ issues: { 1: {}, 2: {} } });
+        expect(installStateFile({ livePath, archiveDir, content, entityKey: 'issues' })).toEqual({ ok: true });
+
+        delete process.env.GIT_DIR;
+        delete process.env.GIT_WORK_TREE;
+        delete process.env.GIT_INDEX_FILE;
+
+        const snaps = queueSnaps(archiveDir);
+        const statusLines = git(dir, ['status', '--porcelain']).split('\n').filter(Boolean);
+        expect(statusLines.filter((line) => line.startsWith(' D'))).toEqual([]);
+        expect(statusLines).toContain(`D  .blackhole/archive/${oldSnap}`);
+        expect(statusLines).toContain(`A  .blackhole/archive/${snaps[1]}`);
+      } finally {
+        for (const [k, v] of Object.entries(prev)) {
+          if (v === undefined) delete process.env[k];
+          else process.env[k] = v;
+        }
+        fs.rmSync(dir, { recursive: true, force: true });
+        fs.rmSync(decoy, { recursive: true, force: true });
+      }
+    });
   });
 });
 
