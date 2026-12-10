@@ -568,6 +568,7 @@
 | reviews/review-fix-status-dashboard-pending-count-draws-an-explicit-zero-state-1680.md | Review artifact for issue #1680 (LGTM) | review | current | on file change |
 | reviews/review-fix-test-fixtures-make-the-worktree-add-failure-fixture-independent-of-enclosing.md | Review artifact for issue #1812 (LGTM) | review | current | on file change |
 | reviews/review-fix-test-fixtures-stop-git-auto-maintenance-racing-the-worktree-add-failure-fixt.md | Review artifact for issue #1907 (LGTM) | review | current | on file change |
+| reviews/review-fix-tests-isolate-antigravity-and-host-usage-env-in-campaign-status-test-ts-herm.md | Review artifact for issue #2065 (LGTM) | review | current | on file change |
 | reviews/review-fix-usage-probe-name-bun-camelcase-network-codes-bound-the-code-length-test-the.md | Review artifact for issue #2042 (LGTM) | review | current | on file change |
 | reviews/review-fix-waves-a-dispatch-stamp-left-on-a-merged-queue-entry-holds-new-work-as-overla.md | Review artifact for issue #2049 (LGTM) | review | current | on file change |
 | reviews/review-fix-waves-pareto-order-check-batch-refuses-a-fan-out-that-skips-drain-work.md | Review artifact for issue #1785 (LGTM) | review | current | on file change |
