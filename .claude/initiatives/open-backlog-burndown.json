@@ -2,14 +2,15 @@
   "version": "2.0",
   "name": "open-backlog-burndown",
   "status": "in_progress",
-  "currentMilestone": "M6",
+  "currentMilestone": "M7",
   "currentPhase": "plan",
-  "lastUpdated": "2026-12-11T08:49:51Z",
+  "lastUpdated": "2026-12-11T08:58:32Z",
   "progress": {
     "M1": "completed",
     "M2": "completed",
     "M3": "completed",
-    "M5": "completed"
+    "M5": "completed",
+    "M6": "completed"
   },
   "milestones": {
     "M1": {
@@ -35,6 +36,12 @@
       "prUrl": "https://github.com/CorentinLumineau/blackhole/pull/2186",
       "headSha": "c54b7fbe51b3d0249019d215be6a28cb83c8ddce",
       "completedAt": "2026-12-11T08:49:51Z"
+    },
+    "M6": {
+      "branch": "initiative/open-backlog-burndown-m6",
+      "prUrl": "https://github.com/CorentinLumineau/blackhole/pull/2187",
+      "headSha": "efc945131f45b3dddbcaebfdf39ad93659f8dcb7",
+      "completedAt": "2026-12-11T08:58:32Z"
     }
   },
   "execConfig": {
@@ -330,7 +337,14 @@
       "prUrl": "https://github.com/CorentinLumineau/blackhole/pull/2186",
       "headSha": "c54b7fbe51b3d0249019d215be6a28cb83c8ddce",
       "note": "M5 PR opened"
+    },
+    {
+      "milestone": "M6",
+      "at": "2026-12-11T08:58:32Z",
+      "prUrl": "https://github.com/CorentinLumineau/blackhole/pull/2187",
+      "headSha": "efc945131f45b3dddbcaebfdf39ad93659f8dcb7",
+      "note": "M6 PR opened"
     }
   ],
-  "nextAction": "Plan M6 (Campaign state flow: decide to origin, fix-round from own review)"
+  "nextAction": "Plan milestone M7"
 }

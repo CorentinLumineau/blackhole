@@ -36,3 +36,10 @@ last_updated: 2026-12-11
 - Diverged from plan: none.
 - Constraint hit: none; every existing removal guard unchanged, no scope cut.
 - Dropped issues: []
+
+## M6: Campaign state flow: decide to origin, fix-round from own review
+
+- Shipped: decide-round writes (park, resolve, decision) are published to origin (state branch push or fast-forward commit of the two decision files); a last_review queue field lets drainStep plan a fix-round after a changes_requested aggregate with no ai-review label, kept by forge sync (closes #2165, #2117, #2090). PR: https://github.com/CorentinLumineau/blackhole/pull/2187
+- Diverged from plan: none; no scope cut, 12-file budget respected.
+- Constraint hit: 12-file budget; phase-loop.md edit and orchestrator.md/blackhole-state.md left untouched as planned.
+- Dropped issues: []
