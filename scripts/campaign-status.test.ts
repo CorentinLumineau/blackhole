@@ -856,6 +856,8 @@ describe('main() CLI entrypoint — no campaign directory', () => {
 });
 
 const FULL = path.join(root, 'fixtures/campaign-status/full');
+const RELEASE_LINE = 'Release contract:';
+const RELEASE_LINE_QUOTED = `> ${RELEASE_LINE}`;
 const status = (...args: string[]) =>
   Bun.spawnSync({ cmd: ['bun', 'run', 'scripts/campaign-status.ts', ...args], cwd: root, env: hermeticEnv(), stdout: 'pipe', stderr: 'pipe' });
 
@@ -993,17 +995,25 @@ describe('status --summary (the launch summary)', () => {
   test('a newer installed plugin version adds exactly one warning line, in text and in --json', () => {
     const env = homeWithRow('999.0.0');
     const text = summaryWithEnv(env, '--campaign-dir', FULL, '--now', '1763026200').stdout.toString();
-    const quoted = text.split('\n').filter((l) => l.startsWith('> '));
+    const quoted = text.split('\n').filter((l) => l.startsWith('> ') && !l.startsWith(RELEASE_LINE_QUOTED));
     expect(quoted).toHaveLength(1);
     expect(quoted[0]).toContain('999.0.0');
     const json = JSON.parse(summaryWithEnv(env, '--campaign-dir', FULL, '--json').stdout.toString());
-    expect(json.warnings).toHaveLength(1);
+    expect(json.warnings.filter((w: string) => !w.startsWith(RELEASE_LINE))).toHaveLength(1);
   });
 
   test('no newer installed version: warnings is empty and no blockquote line prints', () => {
     const env = homeWithRow('0.0.1');
-    expect(summaryWithEnv(env, '--campaign-dir', FULL, '--now', '1763026200').stdout.toString().split('\n').some((l) => l.startsWith('> '))).toBe(false);
-    expect(JSON.parse(summaryWithEnv(env, '--campaign-dir', FULL, '--json').stdout.toString()).warnings).toEqual([]);
+    expect(summaryWithEnv(env, '--campaign-dir', FULL, '--now', '1763026200').stdout.toString().split('\n').some((l) => l.startsWith('> ') && !l.startsWith(RELEASE_LINE_QUOTED))).toBe(false);
+    expect(JSON.parse(summaryWithEnv(env, '--campaign-dir', FULL, '--json').stdout.toString()).warnings.filter((w: string) => !w.startsWith(RELEASE_LINE))).toEqual([]);
+  });
+
+  test('the launch summary carries one Release contract line, in text and in --json', () => {
+    const env = homeWithRow('0.0.1');
+    const json = JSON.parse(summaryWithEnv(env, '--campaign-dir', FULL, '--json').stdout.toString());
+    expect(json.warnings.filter((w: string) => w.startsWith('Release contract: undeclared'))).toHaveLength(1);
+    const text = summaryWithEnv(env, '--campaign-dir', FULL, '--now', '1763026200').stdout.toString();
+    expect(text.split('\n').filter((l) => l.startsWith(`${RELEASE_LINE_QUOTED} undeclared`))).toHaveLength(1);
   });
 
   test('--mode catchup parses the catchup flags; inline --usage and stray catchup flags are rejected', () => {
