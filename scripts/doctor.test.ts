@@ -10,6 +10,7 @@ import {
   checkGeminiSymlinks,
   checkGitEnv,
   checkPrSizing,
+  checkRetiredConfigKeys,
   checkVersionBump,
   checkPluginVersionDriftChecks,
   checkStaleGlobalSkill,
@@ -57,6 +58,64 @@ describe('validateConfigJson', () => {
     );
     expect(result.ok).toBe(false);
     expect(result.detail).toMatch(/repo/);
+  });
+});
+
+describe('checkRetiredConfigKeys (D-CONFIG-03)', () => {
+  test('passes when config has only active keys', () => {
+    const check = checkRetiredConfigKeys({
+      repo: 'owner/repo',
+      target_branch: 'main',
+      forge: 'github',
+      parallel_max: 4,
+      docs_governance: { enabled: true },
+      kaizen: { enabled: false, max_waves: 10 },
+      incident_mode: { enabled: false, parallel_max_override: 1 },
+      usage_budget: { enabled: true, weekly: { stop_campaign_at: 100 } },
+    });
+    expect(check).toEqual({ id: 'D-CONFIG-03', severity: 'WARN', ok: true });
+  });
+
+  test('warns on top-level, nested, and empty-object retired keys without blocking', () => {
+    const check = checkRetiredConfigKeys({
+      repo: 'owner/repo',
+      target_branch: 'main',
+      forge: 'github',
+      auto_sync: true,
+      worker_model_policy: 'cost-optimized',
+      docs_governance: { enabled: true, severity_overrides: {} },
+      router_confidence_thresholds: { split: 70 },
+      usage_budget: { enabled: true, max_workers: 12 },
+    });
+    expect(check).toMatchObject({ id: 'D-CONFIG-03', severity: 'WARN', ok: false });
+    expect(check.detail).toContain('auto_sync');
+    expect(check.detail).toContain('worker_model_policy');
+    expect(check.detail).toContain('docs_governance.severity_overrides');
+    expect(check.detail).toContain('router_confidence_thresholds.split');
+    expect(check.detail).toContain('usage_budget.max_workers');
+    expect(exitCodeFromChecks([check])).toBe(0);
+  });
+
+  test('runDoctorChecks emits D-CONFIG-03 as WARN for a valid config with retired keys', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-retired-'));
+    try {
+      fs.mkdirSync(path.join(dir, '.blackhole'), { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, '.blackhole', 'config.json'),
+        JSON.stringify({
+          repo: 'owner/repo',
+          target_branch: 'main',
+          forge: 'github',
+          worker_model_policy: 'cost-optimized',
+        }),
+      );
+      const checks = runDoctorChecks(dir);
+      const retiredCheck = checks.find((c) => c.id === 'D-CONFIG-03');
+      expect(retiredCheck).toMatchObject({ id: 'D-CONFIG-03', severity: 'WARN', ok: false });
+      expect(retiredCheck?.detail).toContain('worker_model_policy');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

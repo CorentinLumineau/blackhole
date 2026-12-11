@@ -7,6 +7,7 @@ import { resolveForgeForRepo } from './lib/forge-detection.ts';
 import type { ForgeType } from './lib/forge-adapter/types.ts';
 import { FORGE_AUTO_SYNC } from './lib/config-defaults.ts';
 import { readJsonFile } from './lib/fs.ts';
+import { flattenConfigKeys } from './checks/config-registration.check.ts';
 import { AGENT_NAMES } from './lib/build/facts.ts';
 import { readPrSizing, resolveEffectiveMode } from './lib/pr-sizing.ts';
 import { readReleaseHoldPaths, readVersionBump } from './lib/version-bump-model.ts';
@@ -354,6 +355,59 @@ function checkConfigValid(configPath: string): DoctorCheck {
   return { id: 'D-CONFIG-02', severity: 'BLOCK', ok: true };
 }
 
+function loadRetiredConfigKeys(): string[] {
+  const pluginRoot = path.resolve(import.meta.dirname, '..');
+  const candidates = [
+    path.join(pluginRoot, 'src', 'references', 'retired-config-keys.json'),
+    path.join(pluginRoot, 'skills', 'blackhole', 'references', 'retired-config-keys.json'),
+    path.join(pluginRoot, 'references', 'retired-config-keys.json'),
+  ];
+  for (const filePath of candidates) {
+    if (!fs.existsSync(filePath)) continue;
+    const raw = fs.readFileSync(filePath, 'utf-8').replace(/\s*<!--\s*GENERATED[\s\S]*?-->\s*$/u, '');
+    const parsed = JSON.parse(raw) as { keys?: unknown };
+    if (Array.isArray(parsed.keys)) {
+      return parsed.keys.filter((k): k is string => typeof k === 'string');
+    }
+  }
+  return [];
+}
+
+function collectEmptyObjectKeys(obj: Record<string, unknown>, prefix = ''): string[] {
+  const keys: string[] = [];
+  for (const [k, v] of Object.entries(obj)) {
+    const dotted = prefix ? `${prefix}.${k}` : k;
+    if (v !== null && typeof v === 'object' && !Array.isArray(v)) {
+      const entries = Object.entries(v as Record<string, unknown>);
+      if (entries.length === 0) {
+        keys.push(dotted);
+      } else {
+        keys.push(...collectEmptyObjectKeys(v as Record<string, unknown>, dotted));
+      }
+    }
+  }
+  return keys;
+}
+
+/** Warns when `.blackhole/config.json` still carries keys listed in `retired-config-keys.json` (advisory `WARN`, never blocks legacy repos). */
+export function checkRetiredConfigKeys(
+  config: Record<string, unknown>,
+  retiredKeys: readonly string[] = loadRetiredConfigKeys(),
+): DoctorCheck {
+  const id = 'D-CONFIG-03';
+  const allKeys = [...flattenConfigKeys(config), ...collectEmptyObjectKeys(config)];
+  const matched = [...new Set(allKeys.filter((k) => retiredKeys.some((r) => k === r || k.startsWith(`${r}.`))))];
+  if (matched.length === 0) {
+    return { id, severity: 'WARN', ok: true };
+  }
+  return {
+    id,
+    severity: 'WARN',
+    ok: false,
+    detail: `retired config key(s) present: ${matched.join(', ')} — remove them (ignored at runtime)`,
+  };
+}
+
 /** WARN row for the state kind of the campaign repo (blackhole-state.md § State kind per repo):
  * `tracked` or `local`, or the refusal `checkStateWrite` would give. Null outside a git work tree. */
 export function checkStateKind(repoRoot: string, config: Record<string, unknown>): DoctorCheck | null {
@@ -509,6 +563,7 @@ export function runDoctorChecks(
 
       if (resolveCheckStatus(checks[checks.length - 1]) === 'pass') {
         const config = readJsonFile(configPath, configPath) as Record<string, unknown>;
+        checks.push(checkRetiredConfigKeys(config));
         checks.push(checkPrSizing(config));
         checks.push(checkVersionBump(config));
         checks.push(
