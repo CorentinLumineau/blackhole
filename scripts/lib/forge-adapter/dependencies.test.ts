@@ -136,6 +136,69 @@ describe('readDependencies / writeDependencies', () => {
     expect(f.log).toEqual(['add acme/app#3', 'write body']);
     expect(f.body()).toBe('Closes #9\n\n## Dependencies\nBlocked by #8');
   });
+
+  test('writeDependencies with initial state performs zero extra reads and returns identical ForgeDependencies', () => {
+    const f = fakeForge({ native: true, holds: (r) => r.repo === REPO && r.kind === 'issue', edges: [issue(12)], body: 'Closes #9\nBlocked by #13' });
+    let listCalls = 0;
+    let bodyReadCalls = 0;
+    const initialEdges = f.channel.list(T);
+    const initialBody = f.bodies.read(T.pr);
+    const countingNative: NativeDependencyChannel = {
+      ...f.channel,
+      list: (t) => (listCalls++, f.channel.list(t)),
+    };
+    const countingBodies: BodyChannel = {
+      ...f.bodies,
+      read: (p) => (bodyReadCalls++, f.bodies.read(p)),
+    };
+    const after = writeDependencies(
+      'github',
+      REPO,
+      T,
+      [issue(14), pr(20, 'other/lib')],
+      countingNative,
+      countingBodies,
+      { edges: initialEdges, body: initialBody },
+    );
+    expect(listCalls).toBe(0);
+    expect(bodyReadCalls).toBe(0);
+    expect(after).toEqual(readDependencies('github', REPO, T, f.channel, f.bodies));
+    expect(after).toEqual({ native: true, blockedBy: [native(issue(14)), body(issue(20, 'other/lib'))] });
+
+    // Unavailable native feature (edges: null) with initial body performs zero extra reads.
+    const fNoNative = fakeForge({ native: false, body: 'Closes #9' });
+    let noNativeLists = 0;
+    let noNativeReads = 0;
+    const afterNoNative = writeDependencies(
+      'github',
+      REPO,
+      T,
+      [issue(12)],
+      { ...fNoNative.channel, list: (t) => (noNativeLists++, fNoNative.channel.list(t)) },
+      { ...fNoNative.bodies, read: (p) => (noNativeReads++, fNoNative.bodies.read(p)) },
+      { edges: null, body: 'Closes #9' },
+    );
+    expect(noNativeLists).toBe(0);
+    expect(noNativeReads).toBe(0);
+    expect(afterNoNative).toEqual({ native: false, blockedBy: [body(issue(12))] });
+
+    // Pre-PR target (pr: null) with initial edges performs zero extra reads and never touches bodies.
+    const fPrePr = fakeForge({ native: true });
+    let prePrLists = 0;
+    let prePrReads = 0;
+    const afterPrePr = writeDependencies(
+      'github',
+      REPO,
+      { issue: 9, pr: null },
+      [issue(12)],
+      { ...fPrePr.channel, list: (t) => (prePrLists++, fPrePr.channel.list(t)) },
+      { ...fPrePr.bodies, read: (p) => (prePrReads++, fPrePr.bodies.read(p)) },
+      { edges: [] },
+    );
+    expect(prePrLists).toBe(0);
+    expect(prePrReads).toBe(0);
+    expect(afterPrePr).toEqual({ native: true, blockedBy: [native(issue(12))] });
+  });
 });
 
 describe('isUnavailable', () => {
@@ -264,6 +327,141 @@ describe('GitHub getDependencies / setDependencies (REST)', () => {
     const f = github('403');
     await expect(gh().setDependencies({ issue: 9, pr: 5 }, [issue(12, 'o/r')])).rejects.toThrow('HTTP 403');
     expect(f.body()).toBe('Closes #9');
+  });
+
+  test('10-PR, 5-write sync sharing one blocker drops REST calls to 18 with zero GET /pulls/{pr}', async () => {
+    const calls: string[] = [];
+    const prs = Array.from({ length: 10 }, (_, idx) => {
+      const issueNum = idx + 1;
+      const prNum = 101 + idx;
+      return {
+        number: prNum,
+        title: `PR #${prNum}`,
+        body: `Closes #${issueNum}`,
+        head: { ref: `feat-${issueNum}`, sha: `sha-${issueNum}` },
+        base: { ref: 'main' },
+        state: 'open',
+        merged_at: null,
+      };
+    });
+    const issues = Array.from({ length: 10 }, (_, idx) => ({
+      number: idx + 1,
+      title: `Issue #${idx + 1}`,
+      body: '',
+      labels: [],
+      milestone: null,
+      state: 'open',
+    }));
+    const blockersByIssue = new Map<number, number[]>();
+    spies.push(
+      spyOn(childProcess, 'spawnSync').mockImplementation((_cmd, args, options) => {
+        const [, , method, endpoint] = args as string[];
+        const input = (options as { input?: string } | undefined)?.input;
+        calls.push(`${method} ${endpoint}${input ? ` ${input}` : ''}`);
+        const ok = (stdout: unknown) => ({ status: 0, stdout: JSON.stringify(stdout), stderr: '' }) as never;
+        if (method === 'GET' && endpoint.startsWith('repos/o/r/pulls?')) return ok(prs);
+        if (method === 'GET' && endpoint.startsWith('repos/o/r/issues?')) return ok(issues);
+        const dep = endpoint.match(/^repos\/o\/r\/issues\/(\d+)\/dependencies\/blocked_by/);
+        if (dep) {
+          const n = Number(dep[1]);
+          if (method === 'GET') {
+            return ok((blockersByIssue.get(n) ?? []).map((b) => ({ id: 9000 + b, number: b, repository_url: 'https://api.github.com/repos/o/r' })));
+          }
+          if (method === 'POST') {
+            const id = JSON.parse(input!).issue_id as number;
+            blockersByIssue.set(n, [...(blockersByIssue.get(n) ?? []), id - 9000]);
+            return ok(null);
+          }
+        }
+        if (method === 'GET' && endpoint === 'repos/o/r/issues/99') return ok({ id: 9099, number: 99 });
+        throw new Error(`unexpected gh api ${method} ${endpoint}`);
+      }),
+    );
+
+    const adapter = gh();
+    await Promise.all([adapter.prList({ state: 'open' }), adapter.issueList({ state: 'open' })]);
+    for (let i = 1; i <= 10; i++) {
+      expect(await adapter.getDependencies({ issue: i, pr: 100 + i })).toEqual({ native: true, blockedBy: [] });
+    }
+    for (let i = 1; i <= 5; i++) {
+      expect(await adapter.setDependencies({ issue: i, pr: 100 + i }, [issue(99, 'o/r')])).toEqual({
+        native: true,
+        blockedBy: [native(issue(99, 'o/r'))],
+      });
+    }
+
+    // 2 list + 10 native planning + 1 cached blocker lookup + 5 native posts = 18 calls.
+    expect(calls.length).toBe(18);
+    expect(calls.filter((c) => /^GET repos\/o\/r\/pulls\/\d+/.test(c))).toEqual([]);
+    expect(calls.filter((c) => c === 'GET repos/o/r/issues/99').length).toBe(1);
+    expect(calls.filter((c) => c.startsWith('POST ')).length).toBe(5);
+  });
+
+  test('partial write failure evicts nativeEdgesCache and does not update prBodyCache', async () => {
+    const calls: string[] = [];
+    let failPost = true;
+    let failPatch = true;
+    let blockers: number[] = [];
+    let text = 'Closes #9';
+    spies.push(
+      spyOn(childProcess, 'spawnSync').mockImplementation((_cmd, args, options) => {
+        const [, , method, endpoint] = args as string[];
+        const input = (options as { input?: string } | undefined)?.input;
+        calls.push(`${method} ${endpoint}`);
+        const ok = (stdout: unknown) => ({ status: 0, stdout: JSON.stringify(stdout), stderr: '' }) as never;
+        const fail = (stderr: string) => ({ status: 1, stdout: '', stderr }) as never;
+        if (method === 'GET' && endpoint.startsWith('repos/o/r/pulls?')) {
+          return ok([{ number: 5, title: 'p', body: text, head: { ref: 'f', sha: 's' }, state: 'open', merged_at: null }]);
+        }
+        if (endpoint.startsWith('repos/o/r/issues/9/dependencies/blocked_by')) {
+          if (method === 'GET') return ok(blockers.map((n) => ({ id: 900 + n, number: n, repository_url: 'https://api.github.com/repos/o/r' })));
+          if (method === 'POST') {
+            if (failPost) return fail('gh: Internal Server Error (HTTP 500)');
+            blockers = [...blockers, 13];
+            return ok(null);
+          }
+        }
+        if (endpoint === 'repos/o/r/issues/13') return ok({ id: 913, number: 13 });
+        if (endpoint === 'repos/o/r/pulls/5' && method === 'PATCH') {
+          if (failPatch) return fail('gh: Internal Server Error (HTTP 500)');
+          text = JSON.parse(input!).body;
+          return ok({ number: 5, title: 'p', body: text, head: { ref: 'f', sha: 's' }, state: 'open', merged_at: null });
+        }
+        throw new Error(`unexpected gh api ${method} ${endpoint}`);
+      }),
+    );
+
+    const adapter = gh();
+    await adapter.prList({ state: 'open' });
+    await adapter.getDependencies({ issue: 9, pr: 5 });
+
+    // First write fails on POST -> nativeEdgesCache must be evicted.
+    await expect(adapter.setDependencies({ issue: 9, pr: 5 }, [issue(13, 'o/r')])).rejects.toThrow('HTTP 500');
+    const callsBeforeRetry = calls.length;
+    failPost = false;
+    await adapter.setDependencies({ issue: 9, pr: 5 }, [issue(13, 'o/r')]);
+    // Retry must have re-listed native blockers live instead of using evicted cache.
+    expect(calls.slice(callsBeforeRetry)).toContain('GET repos/o/r/issues/9/dependencies/blocked_by?per_page=100&page=1');
+
+    // Body PATCH failure must not poison prBodyCache.
+    await adapter.getDependencies({ issue: 9, pr: 5 });
+    await expect(adapter.setDependencies({ issue: 9, pr: 5 }, [issue(13, 'o/r'), pr(185, 'other/lib')])).rejects.toThrow('HTTP 500');
+    const afterFailedPatch = await adapter.getDependencies({ issue: 9, pr: 5 });
+    expect(afterFailedPatch).toEqual({ native: true, blockedBy: [native(issue(13, 'o/r'))] });
+  });
+
+  test('cached pull-request blocker in issueIdCache still throws before any POST', async () => {
+    const f = github();
+    const adapter = gh();
+    // Passing PR #20 typed as kind: 'issue' triggers native.add's GET /issues/20 check.
+    await expect(adapter.setDependencies({ issue: 9, pr: 5 }, [issue(12, 'o/r'), issue(20, 'o/r')])).rejects.toThrow(
+      '#20 is a pull request; GitHub blocked_by joins issues only',
+    );
+    await expect(adapter.setDependencies({ issue: 9, pr: 5 }, [issue(12, 'o/r'), issue(20, 'o/r')])).rejects.toThrow(
+      '#20 is a pull request; GitHub blocked_by joins issues only',
+    );
+    expect(f.calls.filter((c) => c === 'GET repos/o/r/issues/20').length).toBe(1);
+    expect(f.calls.some((c) => c.startsWith('POST '))).toBe(false);
   });
 });
 

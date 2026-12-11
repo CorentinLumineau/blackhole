@@ -100,6 +100,9 @@ export function listNativeStacks(repo: string): ForgeStack[] {
 
 export class GitHubForgeAdapter implements ForgeAdapter {
   readonly forge = 'github' as const;
+  private readonly prBodyCache = new Map<number, string>();
+  private readonly nativeEdgesCache = new Map<number, NativeEdge[] | null>();
+  private readonly issueIdCache = new Map<string, { id: number; isPr: boolean }>();
 
   constructor(readonly repo: string) {}
 
@@ -150,11 +153,15 @@ export class GitHubForgeAdapter implements ForgeAdapter {
   }
 
   async prList(filter: { state?: 'open' | 'closed' | 'all'; limit?: number } = {}): Promise<ForgePr[]> {
-    return listPrs(this.repo, filter.state ?? 'open', filter.limit ?? 100);
+    const prs = listPrs(this.repo, filter.state ?? 'open', filter.limit ?? 100);
+    for (const pr of prs) this.prBodyCache.set(pr.number, pr.body);
+    return prs;
   }
 
   async prView(number: number): Promise<ForgePr> {
-    return viewPr(this.repo, number);
+    const pr = viewPr(this.repo, number);
+    this.prBodyCache.set(pr.number, pr.body);
+    return pr;
   }
 
   async prCreate(params: PrCreateParams): Promise<ForgePr> {
@@ -299,7 +306,19 @@ export class GitHubForgeAdapter implements ForgeAdapter {
   }
 
   async setDependencies(target: DependencyTarget, blockedBy: DependencyRef[]): Promise<ForgeDependencies> {
-    return writeDependencies('github', this.repo, target, blockedBy, this.nativeDependencies(), this.prBodies());
+    const hasCachedEdges = target.issue == null || this.nativeEdgesCache.has(target.issue);
+    const cachedBody = target.pr != null ? this.prBodyCache.get(target.pr) : undefined;
+    const initial = hasCachedEdges
+      ? {
+          edges: target.issue == null ? [] : this.nativeEdgesCache.get(target.issue)!,
+          ...(cachedBody !== undefined ? { body: cachedBody } : {}),
+        }
+      : undefined;
+    try {
+      return writeDependencies('github', this.repo, target, blockedBy, this.nativeDependencies(), this.prBodies(), initial);
+    } finally {
+      if (target.issue != null) this.nativeEdgesCache.delete(target.issue);
+    }
   }
 
   /**
@@ -355,23 +374,36 @@ export class GitHubForgeAdapter implements ForgeAdapter {
         for (let page = 1; page <= BLOCKER_MAX_PAGES; page++) {
           const result = runGhApi('GET', `${endpoint(issue)}?per_page=${BLOCKER_PAGE}&page=${page}`);
           if (result.status !== 0) {
-            if (page === 1 && isUnavailable(result.stderr)) return null;
+            if (page === 1 && isUnavailable(result.stderr)) {
+              this.nativeEdgesCache.set(issue, null);
+              return null;
+            }
             throw new Error(result.stderr.trim() || `reading the blockers of issue #${issue} failed`);
           }
           const rows = JSON.parse(result.stdout || '[]') as RestBlockerRow[];
           for (const row of rows) {
             const repo = row.repository_url?.split('/repos/')[1] ?? this.repo;
+            this.issueIdCache.set(`${repo}#${row.number}`, { id: row.id, isPr: Boolean(row.pull_request) });
             edges.push({ ref: { repo, number: row.number, kind: row.pull_request ? 'pr' : 'issue' }, handle: row.id });
           }
-          if (rows.length < BLOCKER_PAGE) return edges;
+          if (rows.length < BLOCKER_PAGE) {
+            this.nativeEdgesCache.set(issue, edges);
+            return edges;
+          }
         }
         throw new Error(`issue #${issue} lists more than ${BLOCKER_PAGE * BLOCKER_MAX_PAGES} blockers`);
       },
       holds: (ref, target) => target.issue != null && ref.repo === this.repo && ref.kind === 'issue',
       add: ({ issue }, ref) => {
-        const row = runGhApiRestJson<{ id: number; pull_request?: unknown }>('GET', `repos/${ref.repo}/issues/${ref.number}`);
-        if (row.pull_request) throw new Error(`#${ref.number} is a pull request; GitHub blocked_by joins issues only`);
-        runGhApiRestJson('POST', endpoint(issue as number), { issue_id: row.id });
+        const key = `${ref.repo}#${ref.number}`;
+        let info = this.issueIdCache.get(key);
+        if (!info) {
+          const row = runGhApiRestJson<{ id: number; pull_request?: unknown }>('GET', `repos/${ref.repo}/issues/${ref.number}`);
+          info = { id: row.id, isPr: Boolean(row.pull_request) };
+          this.issueIdCache.set(key, info);
+        }
+        if (info.isPr) throw new Error(`#${ref.number} is a pull request; GitHub blocked_by joins issues only`);
+        runGhApiRestJson('POST', endpoint(issue as number), { issue_id: info.id });
       },
       remove: ({ issue }, edge) => {
         runGhApiRestJson('DELETE', `${endpoint(issue as number)}/${edge.handle}`);
@@ -381,9 +413,16 @@ export class GitHubForgeAdapter implements ForgeAdapter {
 
   private prBodies(): BodyChannel {
     return {
-      read: (pr) => viewPr(this.repo, pr).body,
+      read: (pr) => {
+        const cached = this.prBodyCache.get(pr);
+        if (cached !== undefined) return cached;
+        const body = viewPr(this.repo, pr).body;
+        this.prBodyCache.set(pr, body);
+        return body;
+      },
       write: (pr, body) => {
         runGhApiRestJson('PATCH', `repos/${this.repo}/pulls/${pr}`, { body });
+        this.prBodyCache.set(pr, body);
       },
     };
   }
