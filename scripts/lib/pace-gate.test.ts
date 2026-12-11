@@ -96,6 +96,11 @@ describe('evaluatePaceGate', () => {
     expect(evaluatePaceGate(limits([95, 6 * DAY], [90, 4 * HOUR]), 4, 6, NOW, raised).verdict).not.toBe('STOP-NEW');
   });
 
+  test('STOP-NEW: an explicit stop_pct equal to the weekly default still applies to five_hour', () => {
+    const explicit = resolvePaceGateThresholds({ resource_policy: { pace: { stop_pct: 92 } } });
+    expect(evaluatePaceGate(limits([20, 3.5 * DAY], [90, 4 * HOUR]), 4, 6, NOW, explicit).verdict).not.toBe('STOP-NEW');
+  });
+
   test('weekly-first: a weekly STOP-NEW is not softened by a cool five-hour window', () => {
     expect(evaluatePaceGate(limits([99, 6 * DAY], [1, 1 * HOUR]), 4, 6, NOW, DEFAULT_PACE_GATE).verdict).toBe('STOP-NEW');
   });

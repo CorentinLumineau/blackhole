@@ -14,7 +14,7 @@ import type { Host } from './run-context.ts';
 export type PaceGateThresholds = {
   maxAgeSeconds: number;
   stopPct: number;
-  fiveHourStopPct?: number;
+  fiveHourStopPct: number;
   throttlePct: number;
   throttleRatio: number;
   scaleUpRatio: number;
@@ -33,6 +33,7 @@ export const DEFAULT_FIVE_HOUR_STOP_PCT = 85;
 export const DEFAULT_PACE_GATE: PaceGateThresholds = {
   maxAgeSeconds: 600,
   stopPct: 92,
+  fiveHourStopPct: DEFAULT_FIVE_HOUR_STOP_PCT,
   throttlePct: 80,
   throttleRatio: 1.2,
   scaleUpRatio: 0.7,
@@ -156,16 +157,10 @@ export const resolvePaceGateThresholds = (config: Record<string, unknown>): Pace
   const pace = (((config.resource_policy ?? {}) as Record<string, unknown>).pace ?? {}) as Record<string, unknown>;
   if (pace.stop_pct === undefined) return { ...DEFAULT_PACE_GATE };
   if (typeof pace.stop_pct !== 'number') throw new Error('resource_policy.pace.stop_pct must be a number');
-  return { ...DEFAULT_PACE_GATE, stopPct: pace.stop_pct };
+  return { ...DEFAULT_PACE_GATE, stopPct: pace.stop_pct, fiveHourStopPct: pace.stop_pct };
 };
 
-const stopThresholdFor = (name: WindowName, t: PaceGateThresholds): number => {
-  if (name === 'five_hour') {
-    if (t.fiveHourStopPct !== undefined) return t.fiveHourStopPct;
-    return t.stopPct === DEFAULT_PACE_GATE.stopPct ? DEFAULT_FIVE_HOUR_STOP_PCT : t.stopPct;
-  }
-  return t.stopPct;
-};
+const stopThresholdFor = (name: WindowName, t: PaceGateThresholds): number => (name === 'five_hour' ? t.fiveHourStopPct : t.stopPct);
 
 export const evaluatePaceGate = (
   limits: RateLimits | null,
