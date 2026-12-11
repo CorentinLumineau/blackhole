@@ -498,9 +498,10 @@ async function printLaunchSummary(
     readPluginVersionCheck({ running: readPluginVersion(PLUGIN_ROOT), homeDir: os.homedir(), pluginName: projectIdentity.name }),
   );
   const pluginUpdateWarningLine = readPluginUpdateDetail(campaignDir);
-  const printOnlyState = readPrintOnly(campaignDir, unattended);
-  const warnings = [versionWarning, pluginUpdateWarningLine, printOnlyState.warning].filter((w): w is string => Boolean(w));
+  const warnings = [versionWarning, pluginUpdateWarningLine].filter((w): w is string => Boolean(w));
   const target = readLaunchTarget(campaignDir, collected.state.config.repo);
+  const printOnlyState = readPrintOnly(campaignDir, unattended);
+  if (printOnlyState.warning) warnings.push(printOnlyState.warning);
   if (asJson) {
     const pacing = catchup?.pacing ? { pacing: { ...catchup.pacing, preset: catchup.preset } } : {};
     const targetJson = { repo: target.repo, campaign_dir: target.campaignDir, source: target.source };
