@@ -20,9 +20,9 @@
         "modelId": "claude-sonnet-4-5",
         "recordedOn": "2026-12-11"
       },
-      "inputHash": "c64ccc7267c6c2e83f3ba86f68ff386e9908018a0f62d0d080515972ba0d04a9",
+      "inputHash": "a91757dd3ad9d834541827bbe4d4ac0553e6c38c9f9f0e049e0162b52f9aeef0",
       "inputs": {
-        "composed:src/agents/implementer.md": "79a1ca7b406b80c104cfc6d3741b8f1f8d8cafbdba185466f7f95e0fc1fa992d",
+        "composed:src/agents/implementer.md": "96544209b84bc75333ca600c3fb4533d850e4f81b2a4d70305d25ea10a29fed0",
         "composed:src/agents/reviewer.md": "80e6b1b95fdffdafedd70b38a6a5c1fbf3832aed703fc73a1adcc03598300c3d",
         "fixtures/evals/workers/implementer-tdd-and-branch/fixture.json": "766c7a3c20ac6c7ae8897a26efa3bac80fd253125f0a7997dbf1e6d1f183ce33",
         "src/references/audit-modules/08-docs-only-execution-mode.md": "5160d403a1d82880a4b0ca7505b9242ddb43ff8c69cbef214c6d8f244899bd60",
@@ -75,9 +75,9 @@
         "modelId": "claude-haiku-4-5",
         "recordedOn": "2026-12-11"
       },
-      "inputHash": "31d25ca4c73b1352b1e18e8ab36d74329dee9eb6ffbaea3014668cca1f26a93a",
+      "inputHash": "a5bfc5e706924a774bfc3d7d89d046afacc3eb212c5b108a6160b26d821ba158",
       "inputs": {
-        "composed:src/agents/router.md": "eb7a4186dae996d6886c7a8b3f16a5cdb69249463b632beba1c63f4e0b5c4924",
+        "composed:src/agents/router.md": "c189d55b3994498a0b38e8a5ba3f868799465078e975c679dea650f522a8b057",
         "fixtures/evals/workers/router-local-analyze-raise-only/fixture.json": "9a22ecf514c3c9c69775f3454c4042456ab90045011f58d2a8df5692a321bded",
         "vcode:V-SEC-09": "cc434c1a7e9843cad00bcccbc5de51688df24a013f3f5319197cbd100cbe06e1"
       }
