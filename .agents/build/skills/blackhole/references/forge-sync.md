@@ -129,7 +129,7 @@ required labels). Do not create new queue entries for out-of-scope issues.
   "worktree": null,
   "pr": null,
   "migration_slot": false,
-  "touch_paths": ["<from config touch_paths_by_label (union over the issue's labels), else default_touch_paths>"],
+  "touch_paths": ["<from config touch_paths_by_label (union over the issue's labels), else repo path tokens from title/body, else default_touch_paths>"],
   "size": "<size: label or null>",
   "epic_parent": null,
   "notes": "auto-sync ingest"
@@ -142,10 +142,12 @@ stored Pareto priority. Legacy ingest-appended entries are removed by `scripts/q
 
 Track `new_issue_numbers[]` for the sync summary line.
 
-**`touch_paths` stamp:** the union of `config.touch_paths_by_label` paths for the issue's labels,
-else `default_touch_paths` (a label mapped to `[]` adds nothing, so all-`[]` also falls back).
-Step 5 re-stamps it from the current labels only when the stored value equals `default_touch_paths`
-or the stamp the entry's previous labels produced; any other value (a planner's paths) is kept.
+**`touch_paths` stamp:** the union of `config.touch_paths_by_label` paths for the issue's labels;
+else, when no label maps to a path, the repo path tokens (files, `dir/**` globs, or a known
+workspace root) found in the issue title and body; else `default_touch_paths` (a label mapped to
+`[]` adds nothing, so all-`[]` also falls back). Step 5 re-stamps it from the current labels and
+text only when the stored value equals `default_touch_paths` or the stamp the entry's previous
+labels, with or without the text, produced; any other value (a planner's paths) is kept.
 
 **Reconcile (step 5):** continue updating existing queue entries even if they later fall
 out of scope (preserve in-flight work; do not delete queue rows). Do not ingest new

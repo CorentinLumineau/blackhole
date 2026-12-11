@@ -1,3 +1,4 @@
+import { extractPathTokens } from './backlog-hygiene.ts';
 import { CAMPAIGN_BRANCH_TAIL } from './campaign-branch.ts';
 import { parseDependsFromBody, parseEpicParentFromBody } from '../forge-deps.ts';
 import { auditKey, isAuditIssue, issueMatchesScope, openAuditIssue, type CampaignScope } from '../forge-scope.ts';
@@ -47,6 +48,8 @@ export type SyncInput = {
   landings?: Record<number, PrLanding | null>;
   /** Queue keys the forge read covered with a whole open list (shorter than its limit): such an entry on neither list is closed, not unread. An entry written after the read is never in it. */
   closeIfUnlisted?: ReadonlySet<string>;
+  /** Local branch names (`refs/heads/*`, short form) present in this clone; when set, a same-lane open PR is own only if already linked or matching a local branch. */
+  localBranches?: ReadonlySet<string>;
 };
 
 export type SyncResult = {
@@ -94,13 +97,21 @@ type LaneLabels = (issue: number) => readonly string[];
 /**
  * Open PRs per issue. With a lane, the issue's lane label decides: the own lane label makes the PR
  * the campaign's own, another lane's label makes it foreign, and only an issue with no lane label
- * falls back to the branch prefix (ADR-054 C4). Without a lane the prefix always decides. Own PRs:
- * closing keyword first, then an `…/issue-N` branch, then lowest number. A foreign PR holds the
- * issue elsewhere, with the note to write.
+ * falls back to the branch prefix (ADR-054 C4). Without a lane the prefix always decides. When
+ * `isOwnedPr` is provided, a same-lane PR that fails the ownership predicate is held as a peer
+ * `open PR:` unless an owned PR or a higher-precedence foreign hold already exists for that issue.
+ * Own PRs: closing keyword first, then an `…/issue-N` branch, then lowest number. A foreign PR
+ * holds the issue elsewhere, with the note to write.
  */
-function openPrIndex(prs: ForgePr[], lane: string | null, labelsOf: LaneLabels): { own: Map<number, ForgePr>; foreign: Map<number, string> } {
+function openPrIndex(
+  prs: ForgePr[],
+  lane: string | null,
+  labelsOf: LaneLabels,
+  isOwnedPr?: (issue: number, pr: ForgePr) => boolean,
+): { own: Map<number, ForgePr>; foreign: Map<number, string> } {
   const own = new Map<number, ForgePr>();
   const foreign = new Map<number, string>();
+  const peerPr = new Map<number, string>();
   const open = prs.filter((p) => p.state === 'OPEN').sort((a, b) => a.number - b.number);
   const isOwn = (n: number, branch: string): boolean => {
     if (lane === null) return isOwnLaneBranch(branch);
@@ -116,10 +127,13 @@ function openPrIndex(prs: ForgePr[], lane: string | null, labelsOf: LaneLabels):
       for (const n of targets) {
         if (!isOwn(n, branch)) {
           if (!foreign.has(n)) foreign.set(n, `${BOT_BRANCH.test(branch) ? OPEN_PR : ANOTHER_LANE} ${branch}`);
+        } else if (isOwnedPr && !isOwnedPr(n, p)) {
+          if (!peerPr.has(n)) peerPr.set(n, `${OPEN_PR} ${branch || `#${p.number}`}`);
         } else if (!own.has(n)) own.set(n, p);
       }
     }
   }
+  for (const [n, note] of peerPr) if (!own.has(n) && !foreign.has(n)) foreign.set(n, note);
   return { own, foreign };
 }
 
@@ -153,15 +167,72 @@ export function readTouchPathsByLabel(config: SyncInput['config']): Record<strin
   return map;
 }
 
-/** The ingest stamp for a label set: the union of the paths its labels map to, else `default_touch_paths`. */
-function stampTouchPaths(labels: string[], config: SyncInput['config'], byLabel: Record<string, string[]>): string[] {
+const WORKSPACE_ROOT_SEGMENTS = new Set([
+  'apps',
+  'services',
+  'tools',
+  'packages',
+  'scripts',
+  'lib',
+  'src',
+  'components',
+  'docs',
+  'documentation',
+  '.github',
+  'ci',
+  'secrets',
+  'e2e',
+  'tests',
+]);
+
+const CLEAN_REPO_PATH_RE = /^(?:\.[A-Za-z0-9_-]+|[A-Za-z0-9_-]+)(?:\/[A-Za-z0-9._-]+)+(?:\/\*\*)?$/;
+const FILE_EXT_RE = /\.[A-Za-z0-9]{1,8}$/;
+
+/**
+ * Deterministic repo-relative touch paths extracted from issue title/body tokens via `extractPathTokens`.
+ * Ignores URLs, absolute/parent paths, label/branch tokens, and prose; normalizes directory-only
+ * workspace paths (e.g. `apps/voyage` or `apps/voyage/`) to `apps/voyage/**`.
+ */
+export function extractRepoTouchPaths(text: string): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of extractPathTokens(text)) {
+    if (!raw || raw.includes('://') || raw.startsWith('/') || raw.startsWith('./') || raw.startsWith('../') || raw.startsWith('~') || raw.startsWith('#') || raw.startsWith('@')) {
+      continue;
+    }
+    const hadTrailingSlash = raw.endsWith('/');
+    const trimmed = hadTrailingSlash ? raw.replace(/\/+$/, '') : raw;
+    if (!trimmed.includes('/')) continue;
+    const firstSegment = trimmed.split('/')[0] ?? '';
+    if (!CLEAN_REPO_PATH_RE.test(trimmed)) continue;
+    const isFile = !hadTrailingSlash && FILE_EXT_RE.test(trimmed);
+    const isGlob = trimmed.endsWith('/**');
+    const isWorkspacePath = WORKSPACE_ROOT_SEGMENTS.has(firstSegment);
+    if (!isFile && !isGlob && !isWorkspacePath) continue;
+    const normalized = isFile || isGlob ? trimmed : `${trimmed}/**`;
+    if (!seen.has(normalized)) {
+      seen.add(normalized);
+      out.push(normalized);
+    }
+  }
+  return out;
+}
+
+/** The ingest stamp for a label set: the union of the paths its labels map to, else extracted path tokens, else `default_touch_paths`. */
+function stampTouchPaths(labels: string[], config: SyncInput['config'], byLabel: Record<string, string[]>, text?: string): string[] {
   const mapped = [...new Set(labels.flatMap((l) => (Object.hasOwn(byLabel, l) ? byLabel[l] : [])))];
-  return mapped.length > 0 ? mapped : [...(config.default_touch_paths ?? [])];
+  if (mapped.length > 0) return mapped;
+  if (text) {
+    const extracted = extractRepoTouchPaths(text);
+    if (extracted.length > 0) return extracted;
+  }
+  return [...(config.default_touch_paths ?? [])];
 }
 
 function ingest(i: ForgeIssue, input: SyncInput, sizePrefix: string, byLabel: Record<string, string[]>): SyncedEntry {
   const f = forgeFields(i, sizePrefix);
   const pareto = parseParetoLine(i.body ?? '');
+  const text = `${i.title}\n${i.body ?? ''}`;
   return {
     title: f.title,
     phase: 'handle',
@@ -171,7 +242,7 @@ function ingest(i: ForgeIssue, input: SyncInput, sizePrefix: string, byLabel: Re
     worktree: null,
     pr: null,
     migration_slot: false,
-    touch_paths: stampTouchPaths(f.labels, input.config, byLabel),
+    touch_paths: stampTouchPaths(f.labels, input.config, byLabel, text),
     size: f.size,
     labels: f.labels,
     milestone: f.milestone,
@@ -185,10 +256,15 @@ function ingest(i: ForgeIssue, input: SyncInput, sizePrefix: string, byLabel: Re
 
 function reconcile(entry: SyncedEntry, i: ForgeIssue, sizePrefix: string, scope: CampaignScope, config: SyncInput['config'], byLabel: Record<string, string[]>): SyncedEntry {
   const f = forgeFields(i, sizePrefix);
-  // Re-stamp only an entry holding the stamp its previous labels produced or `default_touch_paths` (a legacy ingest); any other value is a planner's and is kept.
+  const text = `${i.title}\n${i.body ?? ''}`;
+  // Re-stamp only an entry holding the stamp its previous labels/text produced or `default_touch_paths` (a legacy ingest); any other value is a planner's and is kept.
   const held = JSON.stringify(entry.touch_paths);
-  const stamped = Array.isArray(entry.touch_paths) && (held === JSON.stringify(stampTouchPaths(entry.labels ?? [], config, byLabel)) || held === JSON.stringify(config.default_touch_paths ?? []));
-  const touchPaths = stamped ? { touch_paths: stampTouchPaths(f.labels, config, byLabel) } : {};
+  const stamped =
+    Array.isArray(entry.touch_paths) &&
+    (held === JSON.stringify(stampTouchPaths(entry.labels ?? [], config, byLabel, text)) ||
+      held === JSON.stringify(stampTouchPaths(entry.labels ?? [], config, byLabel)) ||
+      held === JSON.stringify(config.default_touch_paths ?? []));
+  const touchPaths = stamped ? { touch_paths: stampTouchPaths(f.labels, config, byLabel, text) } : {};
   const deps = [...new Set([...(entry.depends_on ?? []), ...parseDependsFromBody(i.body ?? '')])];
   const { pareto: stored, kind: _kind, ...rest } = entry;
   const parsed = parseParetoLine(i.body ?? '');
@@ -286,7 +362,11 @@ export function syncQueue(input: SyncInput): SyncResult {
     return stale.has(key) ? labels.filter((l) => !l.startsWith(LANE_LABEL_PREFIX)) : labels;
   };
   const prRows = new Map(input.prs.map((p) => [p.number, p] as const));
-  const open = openPrIndex(input.prs, lane, (n) => liveLabels(String(n)));
+  const localBranches = input.localBranches;
+  const isOwnedPr = localBranches
+    ? (n: number, p: ForgePr): boolean => issues[String(n)]?.pr === p.number || (Boolean(p.headRefName) && localBranches.has(p.headRefName))
+    : undefined;
+  const open = openPrIndex(input.prs, lane, (n) => liveLabels(String(n)), isOwnedPr);
   for (const [key, entry] of Object.entries(issues)) {
     if (DONE_STATUSES.includes(entry.status ?? '')) continue;
     const n = Number(key);

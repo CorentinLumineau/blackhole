@@ -372,3 +372,82 @@ describe('forge-sync of a linked PR that landed outside the prList window', () =
     expect(entry()).toMatchObject({ status: 'ready' });
   });
 });
+
+describe('forge-sync same-lane peer PR guard (local branches)', () => {
+  const git = (cwd: string, args: string[]) => {
+    const out = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8' });
+    if (out.status !== 0) throw new Error(`git ${args.join(' ')}: ${out.stderr}`);
+  };
+  const initRepo = () => {
+    const repo = path.join(dir, 'repo');
+    fs.mkdirSync(repo);
+    git(repo, ['init', '-q', '-b', 'main']);
+    git(repo, ['-c', 'user.email=t@example.com', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'init']);
+    const camp = path.join(repo, '.blackhole');
+    fs.mkdirSync(camp);
+    fs.copyFileSync(path.join(campaign(), 'config.json'), path.join(camp, 'config.json'));
+    return { repo, camp };
+  };
+  const peerPr = prRow(77, { headRefName: 'blackhole/issue-1-peer', body: 'Closes #1' });
+  const forge = () => fakeForge({ issues: [issue(1)], prs: { all: [peerPr], open: [peerPr] }, views: { 77: peerPr }, checks: { 77: [] } });
+
+  test('(a) holds a same-prefix open PR whose branch does not exist in refs/heads with pr: null', async () => {
+    const { camp } = initRepo();
+    const r = await runForgeSync(camp, { adapter: forge(), now: NOW });
+    expect(r.linked).toEqual([]);
+    expect(r.queue.issues['1']).toMatchObject({ status: 'blocked', phase: 'handle', pr: null, notes: 'open PR: blackhole/issue-1-peer' });
+  });
+
+  test('(b) links the PR once that local branch exists in the git repo', async () => {
+    const { repo, camp } = initRepo();
+    await runForgeSync(camp, { adapter: forge(), now: NOW });
+    git(repo, ['branch', 'blackhole/issue-1-peer']);
+    const r = await runForgeSync(camp, { adapter: forge(), now: NOW });
+    expect(r.linked).toEqual([1]);
+    expect(r.queue.issues['1']).toMatchObject({ status: 'ready', phase: 'review', pr: 77, notes: null });
+  });
+
+  test('(c) opts.localBranches overrides git discovery cleanly (Set and null)', async () => {
+    const { repo, camp } = initRepo();
+    const forcedOwn = await runForgeSync(camp, { adapter: forge(), now: NOW, dryRun: true, localBranches: new Set(['blackhole/issue-1-peer']) });
+    expect(forcedOwn.linked).toEqual([1]);
+    expect(forcedOwn.queue.issues['1']).toMatchObject({ status: 'ready', phase: 'review', pr: 77 });
+
+    git(repo, ['branch', 'blackhole/issue-1-peer']);
+    const forcedPeer = await runForgeSync(camp, { adapter: forge(), now: NOW, dryRun: true, localBranches: new Set(['main']) });
+    expect(forcedPeer.linked).toEqual([]);
+    expect(forcedPeer.queue.issues['1']).toMatchObject({ status: 'blocked', pr: null, notes: 'open PR: blackhole/issue-1-peer' });
+
+    const disabled = await runForgeSync(camp, { adapter: forge(), now: NOW, dryRun: true, localBranches: null });
+    expect(disabled.linked).toEqual([1]);
+    expect(disabled.queue.issues['1']).toMatchObject({ status: 'ready', phase: 'review', pr: 77 });
+  });
+
+  test('(d) ignores inherited GIT_DIR / GIT_WORK_TREE / GIT_INDEX_FILE pointing at another repo', async () => {
+    const { camp } = initRepo();
+    const other = path.join(dir, 'other-repo');
+    fs.mkdirSync(other);
+    git(other, ['init', '-q', '-b', 'main']);
+    git(other, ['-c', 'user.email=t@example.com', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'init']);
+    git(other, ['branch', 'blackhole/issue-1-peer']);
+
+    const saved = {
+      GIT_DIR: process.env.GIT_DIR,
+      GIT_WORK_TREE: process.env.GIT_WORK_TREE,
+      GIT_INDEX_FILE: process.env.GIT_INDEX_FILE,
+    };
+    process.env.GIT_DIR = path.join(other, '.git');
+    process.env.GIT_WORK_TREE = other;
+    process.env.GIT_INDEX_FILE = path.join(other, '.git', 'index');
+    try {
+      const r = await runForgeSync(camp, { adapter: forge(), now: NOW, dryRun: true });
+      expect(r.linked).toEqual([]);
+      expect(r.queue.issues['1']).toMatchObject({ status: 'blocked', pr: null, notes: 'open PR: blackhole/issue-1-peer' });
+    } finally {
+      for (const [k, v] of Object.entries(saved)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  });
+});

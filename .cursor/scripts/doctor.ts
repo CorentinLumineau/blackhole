@@ -11,6 +11,8 @@ import { flattenConfigKeys } from './checks/config-registration.check.ts';
 import { AGENT_NAMES } from './lib/build/facts.ts';
 import { readPrSizing, resolveEffectiveMode } from './lib/pr-sizing.ts';
 import { readReleaseHoldPaths, readVersionBump } from './lib/version-bump-model.ts';
+import { ownerGateConfig } from './lib/campaign-status/owner-gate.ts';
+import { ignoredChecksFromConfig, requiredChecksFromConfig } from './lib/merge-gate/ci-verdict.ts';
 import { checkStateWrite } from './lib/repo-state-kind.ts';
 import { lintWaiverText, waiverLintTargets } from './lib/dispatch-waiver-lint.ts';
 import { inheritedGitEnvConflict, type GitLocation } from './lib/git-env-guard.ts';
@@ -233,6 +235,108 @@ export function checkVersionBump(config: Record<string, unknown>): DoctorCheck {
   } catch (error) {
     return { id, severity: 'WARN', ok: false, detail: error instanceof Error ? error.message : String(error) };
   }
+}
+
+/** Parses a top-level `name:` field from a GitHub Actions workflow YAML file, or null when absent. */
+function parseWorkflowName(yamlContent: string): string | null {
+  const lines = yamlContent.replace(/^\ufeff/, '').split(/\r?\n/);
+  for (const line of lines) {
+    const match = /^name:\s*(.+)$/.exec(line);
+    if (!match) continue;
+    const raw = match[1].trim();
+    if (!raw) return null;
+    if ((raw.startsWith('"') && raw.includes('"', 1)) || (raw.startsWith("'") && raw.includes("'", 1))) {
+      const quote = raw[0];
+      const end = raw.indexOf(quote, 1);
+      const inner = raw.slice(1, end).trim();
+      return inner || null;
+    }
+    const stripped = raw.replace(/\s+#.*$/, '').trim();
+    return stripped || null;
+  }
+  return null;
+}
+
+/** Reads declared workflow `name:` values under `.github/workflows/`; returns null when the directory is absent. */
+function readWorkflowNames(repoRoot: string): string[] | null {
+  const workflowsDir = path.join(repoRoot, '.github', 'workflows');
+  if (!fs.existsSync(workflowsDir)) return null;
+  let entries: string[];
+  try {
+    if (!fs.statSync(workflowsDir).isDirectory()) return null;
+    entries = fs.readdirSync(workflowsDir);
+  } catch {
+    return null;
+  }
+  const names: string[] = [];
+  for (const entry of entries) {
+    if (!/\.ya?ml$/i.test(entry)) continue;
+    const fullPath = path.join(workflowsDir, entry);
+    try {
+      if (!fs.statSync(fullPath).isFile()) continue;
+      const name = parseWorkflowName(fs.readFileSync(fullPath, 'utf-8'));
+      if (name) names.push(name);
+    } catch {
+      // Unreadable workflow file is skipped; if no file matches, the check warns.
+    }
+  }
+  return names;
+}
+
+/**
+ * `D-MERGEGATE-01`: validates `decisions.owner_gate`, `merge_ready.required_checks`, and
+ * `merge_ready.ignored_checks`, and, when `decisions.owner_gate.gate_workflow` is set (it is
+ * optional), checks that it matches a workflow `name:` under `.github/workflows/`. Advisory `WARN` only so `leave-open` and non-GitHub repos stay unblocked.
+ */
+export function checkMergeGate(repoRoot: string, config: Record<string, unknown>): DoctorCheck {
+  const id = 'D-MERGEGATE-01';
+  const issues: string[] = [];
+
+  let requiredChecks: string[] = [];
+  let ignoredChecks: string[] = [];
+  if (
+    config.merge_ready !== undefined &&
+    (config.merge_ready === null || typeof config.merge_ready !== 'object' || Array.isArray(config.merge_ready))
+  ) {
+    issues.push('config merge_ready must be an object');
+  } else {
+    try {
+      requiredChecks = requiredChecksFromConfig(config);
+    } catch (error) {
+      issues.push(error instanceof Error ? error.message : String(error));
+    }
+    try {
+      ignoredChecks = ignoredChecksFromConfig(config);
+    } catch (error) {
+      issues.push(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  const owner = ownerGateConfig(config);
+  let gateWorkflow: string | undefined;
+
+  if (owner !== null && 'invalid' in owner) {
+    issues.push(owner.invalid);
+  } else {
+    gateWorkflow = owner?.gate_workflow;
+    if (gateWorkflow) {
+      const workflowNames = readWorkflowNames(repoRoot);
+      if (workflowNames === null) {
+        issues.push(`gate_workflow=${gateWorkflow} cannot be verified: .github/workflows/ not found`);
+      } else if (!workflowNames.includes(gateWorkflow)) {
+        issues.push(`gate_workflow=${gateWorkflow} does not match any workflow name: in .github/workflows/ (only top-level plain or quoted name: lines are read; escapes and multi-line scalars are not)`);
+      }
+    }
+  }
+
+  if (issues.length > 0) {
+    return { id, severity: 'WARN', ok: false, detail: issues.join('; ') };
+  }
+
+  const detail = gateWorkflow
+    ? `gate_workflow=${gateWorkflow}; required_checks=${requiredChecks.length}; ignored_checks=${ignoredChecks.length}`
+    : 'gate_workflow not set (optional: merge gate uses gh pr checks)';
+  return { id, severity: 'WARN', ok: true, detail };
 }
 
 /** Flags text a worker reads that tells it to continue past, ignore or treat as fine a dispatch-gate refusal. Advisory: the gate itself refuses. */
@@ -566,6 +670,7 @@ export function runDoctorChecks(
         checks.push(checkRetiredConfigKeys(config));
         checks.push(checkPrSizing(config));
         checks.push(checkVersionBump(config));
+        checks.push(checkMergeGate(repoRoot, config));
         checks.push(
           checkForgeResolution(repoRoot, config),
         );

@@ -1,3 +1,4 @@
+import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
@@ -5,6 +6,7 @@ import { readScope } from './forge-scope.ts';
 import { adapterForCampaign } from './lib/forge-adapter/for-campaign.ts';
 import type { ForgeAdapter, ForgeIssue } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
+import { GIT_REPO_ENV_VARS } from './lib/git-env-guard.ts';
 import { MERGED_PR_LIMIT } from './lib/campaign-status/forge.ts';
 import { DONE_STATUSES } from './lib/campaign-status/queue.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
@@ -97,14 +99,34 @@ function parkLanded(campaignDir: string, result: SyncResult, now: string): void 
   writePendingDecisions(campaignDir, file);
 }
 
+/** Local branch names (`refs/heads/*`, short form) of the clone `campaignDir` sits in; undefined outside a git repo. */
+function readLocalBranches(campaignDir: string): ReadonlySet<string> | undefined {
+  const repoRoot = path.dirname(path.resolve(campaignDir));
+  const env = { ...process.env };
+  for (const name of GIT_REPO_ENV_VARS) delete env[name];
+  const res = spawnSync('git', ['-C', repoRoot, 'for-each-ref', '--format=%(refname:short)', 'refs/heads'], { encoding: 'utf8', env });
+  if (res.status !== 0) return undefined;
+  return new Set((res.stdout ?? '').split(/\r?\n/).map((line) => line.trim()).filter((line) => line.length > 0));
+}
+
 /**
  * Reads the forge and writes `queue.json` (and an empty ledger when none exists). `adapter` replaces
  * the configured forge's, `peers` the clone's peer registry read (`peer-campaigns.ts detect`,
- * read-only) and `readLanding` the REST landing read of a PR outside the `prList` window, for a test. Outside a git repo there is no registry, so no peer.
+ * read-only), `localBranches` the clone's `refs/heads/*` branch list (null disables local-branch
+ * ownership gating), and `readLanding` the REST landing read of a PR outside the `prList` window,
+ * for a test. Outside a git repo there is no registry or local branch set.
  */
 export async function runForgeSync(
   campaignDir: string,
-  opts: { adapter?: ForgeAdapter; now?: string; dryRun?: boolean; lane?: string; peers?: DetectResult | null; readLanding?: (pr: number) => PrLanding | null | Promise<PrLanding | null> } = {},
+  opts: {
+    adapter?: ForgeAdapter;
+    now?: string;
+    dryRun?: boolean;
+    lane?: string;
+    peers?: DetectResult | null;
+    localBranches?: ReadonlySet<string> | null;
+    readLanding?: (pr: number) => PrLanding | null | Promise<PrLanding | null>;
+  } = {},
 ): Promise<SyncResult> {
   const configPath = path.join(campaignDir, 'config.json');
   if (!fs.existsSync(configPath)) throw new Error(`No ${configPath}: forge-sync builds the queue of an existing campaign config.`);
@@ -128,7 +150,8 @@ export async function runForgeSync(
   };
   const landings = await readLandings(prsOutsideWindow(first.queue, issues, prs), opts.readLanding ?? ((n) => (config.repo ? readPrLanding(adapter.forge, config.repo, n) : null)));
   const closeIfUnlisted = openListComplete ? new Set(Object.keys(first.queue?.issues ?? {})) : undefined;
-  const sync = (queue: QueueJson | null) => syncQueue({ queue, issues, prs, scope, config, now, lane, claimLeaseHours: laneConfig.leaseHours, landings, closeIfUnlisted, ...peers });
+  const localBranches = opts.localBranches === undefined ? readLocalBranches(campaignDir) : (opts.localBranches ?? undefined);
+  const sync = (queue: QueueJson | null) => syncQueue({ queue, issues, prs, scope, config, now, lane, claimLeaseHours: laneConfig.leaseHours, landings, closeIfUnlisted, localBranches, ...peers });
   if (opts.dryRun) return sync(first.queue);
 
   // Re-read: a write made while the forge was being read is kept, and the sync applies on top of it.

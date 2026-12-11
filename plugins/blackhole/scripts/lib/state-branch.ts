@@ -2,15 +2,25 @@ import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { isDeepStrictEqual } from 'util';
 import { FORGE_CLI_MAX_BUFFER } from './forge-adapter/spawn.ts';
+import { readJsonFile } from './fs.ts';
+import { validateStateWrite } from './state-write-guard.ts';
 
-// Branch state store (ADR-049). On a machine whose disk does not outlive the session, campaign
-// state is committed to a dedicated branch at each turn end and restored from it on resume. The
-// commit is built with plumbing against a throwaway index, so the working tree, the real index
-// and the checked-out branch are never touched.
+// Branch state store (ADR-049). On a machine whose disk does not outlive the session, or in a
+// linked git worktree sharing a repo with concurrent slots, campaign state is committed to a
+// dedicated branch at each turn end and restored from it on resume. The commit is built with
+// plumbing against a throwaway index, so the working tree, the real index and the checked-out
+// branch are never touched.
 
 export const STATE_BRANCH = 'blackhole/state';
 export const STATE_DIR = '.blackhole';
+
+const QUEUE_STATE_FILE = `${STATE_DIR}/queue.json`;
+const LEDGER_STATE_FILE = `${STATE_DIR}/findings-ledger.json`;
+const BASE_TIP_REL = path.join(STATE_DIR, '.tmp', 'state-branch-base');
+const DEFAULT_MAX_PUSH_RETRIES = 3;
+const NON_FAST_FORWARD_RE = /non-fast-forward|fetch first|\[rejected\]/i;
 
 /** Scratch and machine-local material that must not travel: rotation snapshots, hook-event
  * inboxes, write intermediates, and signals that describe this machine (each is re-derived on
@@ -25,6 +35,328 @@ export const git = (cwd: string, args: string[], env?: NodeJS.ProcessEnv, input?
   if (result.error) throw new Error(`git ${args.join(' ')}: ${result.error.message}`);
   if (result.status !== 0) throw new Error(`git ${args.join(' ')}: ${result.stderr.trim()}`);
   return result.stdout.trim();
+};
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const newerIso = (a: unknown, b: unknown): string | undefined => {
+  const sa = typeof a === 'string' && a.trim() ? a : undefined;
+  const sb = typeof b === 'string' && b.trim() ? b : undefined;
+  if (!sa) return sb;
+  if (!sb) return sa;
+  const ta = Date.parse(sa);
+  const tb = Date.parse(sb);
+  if (!Number.isFinite(ta)) return sb;
+  if (!Number.isFinite(tb)) return sa;
+  return ta >= tb ? sa : sb;
+};
+
+const mergeRecord3Way = (
+  base: Record<string, unknown> | undefined,
+  local: Record<string, unknown>,
+  remote: Record<string, unknown>,
+): Record<string, unknown> => {
+  const out: Record<string, unknown> = { ...remote };
+  for (const key of Object.keys(local)) {
+    const l = local[key];
+    const r = remote[key];
+    if (isDeepStrictEqual(l, r)) {
+      out[key] = l;
+      continue;
+    }
+    if (base) {
+      const b = base[key];
+      if (isDeepStrictEqual(l, b)) {
+        // Local did not modify this field; keep remote's value.
+        continue;
+      }
+      if (isDeepStrictEqual(r, b)) {
+        out[key] = l;
+        continue;
+      }
+    }
+    out[key] = l;
+  }
+  return out;
+};
+
+const compareIssueKeys = (a: string, b: string): number => {
+  const na = Number(a);
+  const nb = Number(b);
+  if (Number.isInteger(na) && Number.isInteger(nb)) return na - nb;
+  return a < b ? -1 : a > b ? 1 : 0;
+};
+
+/** Deterministic entity-level 3-way (or 2-way when base is absent) merge for `.blackhole/queue.json`. */
+export const mergeQueueJson = (
+  base: unknown,
+  local: unknown,
+  remote: unknown,
+): Record<string, unknown> => {
+  if (!isPlainObject(local) || !isPlainObject(local.issues)) {
+    throw new Error('local queue.json is missing a valid "issues" object');
+  }
+  if (!isPlainObject(remote) || !isPlainObject(remote.issues)) {
+    throw new Error('remote queue.json is missing a valid "issues" object');
+  }
+  const baseObj = isPlainObject(base) ? base : undefined;
+  const baseIssues = baseObj && isPlainObject(baseObj.issues) ? baseObj.issues : undefined;
+  const localIssues = local.issues;
+  const remoteIssues = remote.issues;
+
+  const mergedTop = mergeRecord3Way(baseObj, local, remote);
+  const refreshed = newerIso(local.refreshed_at, remote.refreshed_at);
+  if (refreshed !== undefined) mergedTop.refreshed_at = refreshed;
+
+  const allKeys = Array.from(new Set([...Object.keys(remoteIssues), ...Object.keys(localIssues)])).sort(compareIssueKeys);
+  const mergedIssues: Record<string, unknown> = {};
+  for (const key of allKeys) {
+    const l = localIssues[key];
+    const r = remoteIssues[key];
+    const b = baseIssues?.[key];
+    if (l === undefined) {
+      // Absent locally and unchanged remotely since base: a local deletion. A remote edit wins over it.
+      if (!(baseIssues && key in baseIssues && isDeepStrictEqual(r, b))) mergedIssues[key] = r;
+    } else if (r === undefined) {
+      if (!(baseIssues && key in baseIssues && isDeepStrictEqual(l, b))) mergedIssues[key] = l;
+    } else if (isDeepStrictEqual(l, r)) {
+      mergedIssues[key] = l;
+    } else if (baseIssues && key in baseIssues) {
+      if (isDeepStrictEqual(l, b)) {
+        mergedIssues[key] = r;
+      } else if (isDeepStrictEqual(r, b)) {
+        mergedIssues[key] = l;
+      } else if (isPlainObject(b) && isPlainObject(l) && isPlainObject(r)) {
+        mergedIssues[key] = mergeRecord3Way(b, l, r);
+      } else {
+        mergedIssues[key] = l;
+      }
+    } else if (isPlainObject(l) && isPlainObject(r)) {
+      mergedIssues[key] = { ...r, ...l };
+    } else {
+      mergedIssues[key] = l;
+    }
+  }
+
+  mergedTop.issues = mergedIssues;
+  return mergedTop;
+};
+
+const parseFindingNum = (id: unknown): number => {
+  if (typeof id !== 'string') return 0;
+  const match = /^F-(\d+)$/.exec(id);
+  return match ? Number(match[1]) : 0;
+};
+
+/** Deterministic entity-level 3-way (or 2-way when base is absent) merge for `.blackhole/findings-ledger.json`. */
+export const mergeFindingsLedgerJson = (
+  base: unknown,
+  local: unknown,
+  remote: unknown,
+): Record<string, unknown> => {
+  if (!isPlainObject(local) || !Array.isArray(local.findings)) {
+    throw new Error('local findings-ledger.json is missing a valid "findings" array');
+  }
+  if (!isPlainObject(remote) || !Array.isArray(remote.findings)) {
+    throw new Error('remote findings-ledger.json is missing a valid "findings" array');
+  }
+  const baseObj = isPlainObject(base) ? base : undefined;
+  const baseRows = new Map<unknown, Record<string, unknown>>();
+  if (baseObj && Array.isArray(baseObj.findings)) {
+    for (const row of baseObj.findings) {
+      if (isPlainObject(row) && row.id !== undefined) baseRows.set(row.id, row);
+    }
+  }
+  const localById = new Map<unknown, Record<string, unknown>>();
+  for (const row of local.findings) {
+    if (isPlainObject(row) && row.id !== undefined) localById.set(row.id, row);
+  }
+
+  const mergedTop = mergeRecord3Way(baseObj, local, remote);
+  const refreshed = newerIso(local.refreshed_at, remote.refreshed_at);
+  if (refreshed !== undefined) mergedTop.refreshed_at = refreshed;
+
+  const seenIds = new Set<unknown>();
+  const mergedFindings: unknown[] = [];
+
+  for (const r of remote.findings) {
+    if (!isPlainObject(r) || r.id === undefined) {
+      mergedFindings.push(r);
+      continue;
+    }
+    seenIds.add(r.id);
+    const l = localById.get(r.id);
+    if (!l) {
+      // Absent locally and unchanged remotely since base: a local deletion (rotation to archive/).
+      const b = baseRows.get(r.id);
+      if (!(b && isDeepStrictEqual(r, b))) mergedFindings.push(r);
+    } else if (isDeepStrictEqual(l, r)) {
+      mergedFindings.push(l);
+    } else {
+      const b = baseRows.get(r.id);
+      if (b && isDeepStrictEqual(l, b)) {
+        mergedFindings.push(r);
+      } else if (b && isDeepStrictEqual(r, b)) {
+        mergedFindings.push(l);
+      } else {
+        mergedFindings.push(mergeRecord3Way(b, l, r));
+      }
+    }
+  }
+
+  for (const l of local.findings) {
+    if (isPlainObject(l) && l.id !== undefined) {
+      if (seenIds.has(l.id)) continue;
+      // Absent remotely and unchanged locally since base: a remote deletion.
+      const b = baseRows.get(l.id);
+      if (b && isDeepStrictEqual(l, b)) continue;
+    }
+    mergedFindings.push(l);
+  }
+
+  let maxIdNum = 0;
+  for (const row of mergedFindings) {
+    if (isPlainObject(row)) {
+      const n = parseFindingNum(row.id);
+      if (n > maxIdNum) maxIdNum = n;
+    }
+  }
+  const localNext = typeof local.next_id === 'number' && Number.isFinite(local.next_id) ? local.next_id : 0;
+  const remoteNext = typeof remote.next_id === 'number' && Number.isFinite(remote.next_id) ? remote.next_id : 0;
+  if (localNext > 0 || remoteNext > 0 || maxIdNum > 0) {
+    mergedTop.next_id = Math.max(localNext, remoteNext, maxIdNum + 1);
+  }
+
+  mergedTop.findings = mergedFindings;
+  return mergedTop;
+};
+
+const readBaseTip = (repoRoot: string): string | null => {
+  const abs = path.join(repoRoot, BASE_TIP_REL);
+  if (!fs.existsSync(abs)) return null;
+  const tip = fs.readFileSync(abs, 'utf-8').trim();
+  if (!tip) return null;
+  const check = spawnSync('git', ['cat-file', '-e', `${tip}^{commit}`], { cwd: repoRoot, encoding: 'utf-8' });
+  return !check.error && check.status === 0 ? tip : null;
+};
+
+const writeBaseTip = (repoRoot: string, commit: string): void => {
+  const abs = path.join(repoRoot, BASE_TIP_REL);
+  fs.mkdirSync(path.dirname(abs), { recursive: true });
+  fs.writeFileSync(abs, `${commit}\n`, 'utf-8');
+};
+
+const tryBlobJson = (repoRoot: string, commit: string, rel: string): unknown | undefined => {
+  const result = spawnSync('git', ['cat-file', 'blob', `${commit}:${rel}`], {
+    cwd: repoRoot,
+    encoding: 'utf-8',
+    maxBuffer: FORGE_CLI_MAX_BUFFER,
+  });
+  if (result.error || result.status !== 0) return undefined;
+  return JSON.parse(result.stdout);
+};
+
+const countObjEntities = (obj: unknown, entityKey: 'issues' | 'findings'): number => {
+  if (!isPlainObject(obj)) return 0;
+  const val = obj[entityKey];
+  if (Array.isArray(val)) return val.length;
+  return isPlainObject(val) ? Object.keys(val).length : 0;
+};
+
+const validateMergedJson = (
+  repoRoot: string,
+  rel: string,
+  entityKey: 'issues' | 'findings',
+  mergedObj: Record<string, unknown>,
+  remoteObj: unknown,
+): string => {
+  const serialized = `${JSON.stringify(mergedObj, null, 2)}\n`;
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'blackhole-merge-guard-'));
+  try {
+    const baseName = path.basename(rel);
+    const livePath = path.join(tmpDir, baseName);
+    const tmpPath = path.join(tmpDir, `${baseName}.tmp`);
+    fs.writeFileSync(livePath, `${JSON.stringify(remoteObj, null, 2)}\n`, 'utf-8');
+    fs.writeFileSync(tmpPath, serialized, 'utf-8');
+    // Carry this worktree's wave-receipt.json into the validation directory so legitimate local
+    // in-flight transitions remain authorized when validating against the remote snapshot.
+    if (entityKey === 'issues') {
+      const receiptSrc = path.join(repoRoot, STATE_DIR, 'wave-receipt.json');
+      if (fs.existsSync(receiptSrc)) {
+        fs.copyFileSync(receiptSrc, path.join(tmpDir, 'wave-receipt.json'));
+      }
+    }
+    // The merge removes an entity only for a deletion it detected against the base, so a shrink below
+    // the remote is deliberate; a collapse to zero stays refused by the guard.
+    const allowShrink = countObjEntities(mergedObj, entityKey) < countObjEntities(remoteObj, entityKey);
+    const guard = validateStateWrite({ tmpPath, livePath, entityKey, allowShrink });
+    if (!guard.ok) {
+      throw new Error(`state-write-guard refused merged ${rel}: ${guard.reason}`);
+    }
+    return serialized;
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+};
+
+const writeAtomic = (absPath: string, content: string): void => {
+  const tmp = `${absPath}.tmp`;
+  fs.mkdirSync(path.dirname(absPath), { recursive: true });
+  fs.writeFileSync(tmp, content, 'utf-8');
+  fs.renameSync(tmp, absPath);
+};
+
+const mergeLocalWithRemote = (
+  repoRoot: string,
+  baseTip: string | null,
+  remoteTip: string,
+): void => {
+  const targets: Array<{
+    rel: string;
+    entityKey: 'issues' | 'findings';
+    merge: (base: unknown, local: unknown, remote: unknown) => Record<string, unknown>;
+  }> = [
+    { rel: QUEUE_STATE_FILE, entityKey: 'issues', merge: mergeQueueJson },
+    { rel: LEDGER_STATE_FILE, entityKey: 'findings', merge: mergeFindingsLedgerJson },
+  ];
+
+  for (const { rel, entityKey, merge } of targets) {
+    const abs = path.join(repoRoot, rel);
+    if (!fs.existsSync(abs)) continue;
+    const remoteObj = tryBlobJson(repoRoot, remoteTip, rel);
+    if (remoteObj === undefined) continue;
+    let localObj: unknown;
+    try {
+      localObj = readJsonFile(abs, rel);
+    } catch (err) {
+      throw new Error(`cannot merge malformed local ${rel}: ${(err as Error).message}`);
+    }
+    const baseObj = baseTip ? tryBlobJson(repoRoot, baseTip, rel) : undefined;
+    const merged = merge(baseObj, localObj, remoteObj);
+    const validated = validateMergedJson(
+      repoRoot,
+      rel,
+      entityKey,
+      merged,
+      remoteObj,
+    );
+    writeAtomic(abs, validated);
+  }
+};
+
+const remoteTreeEntries = (repoRoot: string, tip: string): Array<{ mode: string; hash: string; rel: string }> => {
+  const out = git(repoRoot, ['ls-tree', '-r', tip, '--', STATE_DIR]);
+  if (!out) return [];
+  const entries: Array<{ mode: string; hash: string; rel: string }> = [];
+  for (const line of out.split('\n')) {
+    const tab = line.indexOf('\t');
+    if (tab < 0) continue;
+    const meta = line.slice(0, tab).split(' ');
+    const rel = line.slice(tab + 1);
+    if (meta.length >= 3 && rel) entries.push({ mode: meta[0], hash: meta[2], rel });
+  }
+  return entries;
 };
 
 /** Repo-relative POSIX paths of every state file under `.blackhole/`, sorted. */
@@ -64,32 +396,99 @@ export const fetchStateTip = (repoRoot: string, remote = 'origin'): string | nul
 
 export type PushResult = { status: 'pushed' | 'unchanged' | 'empty'; commit: string | null; files: number };
 
-/** Commits the current state files on top of the remote tip and pushes them (fast-forward only). */
-export const pushState = (repoRoot: string, message: string, remote = 'origin'): PushResult => {
-  const files = listStateFiles(repoRoot);
-  if (files.length === 0) return { status: 'empty', commit: null, files: 0 };
+export type PushOptions = {
+  /** Maximum retry attempts after a non-fast-forward push rejection (default: 3). */
+  maxRetries?: number;
+  /** Test hook invoked right before each `git push` attempt (0-indexed). */
+  onBeforePush?: (attempt: number) => void;
+};
 
+const buildStateTree = (repoRoot: string, files: string[], remoteTip: string | null, preserveRemoteOnly: boolean): { tree: string; fileCount: number } => {
   const indexFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'blackhole-state-')), 'index');
   try {
     const env = { GIT_INDEX_FILE: indexFile };
     // One git process for every file: a spawn per file costs ~3 ms, paid at every turn end.
     const hashes = git(repoRoot, ['hash-object', '-w', '--stdin-paths'], undefined, `${files.join('\n')}\n`).split('\n');
     if (hashes.length !== files.length) throw new Error(`git hash-object returned ${hashes.length} hashes for ${files.length} state files`);
-    const cacheinfo = files.map((rel, i) => `100644 ${hashes[i]}\t${rel}`).join('\n');
-    git(repoRoot, ['update-index', '--add', '--index-info'], env, `${cacheinfo}\n`);
-    const tree = git(repoRoot, ['write-tree'], env);
-
-    const parent = fetchStateTip(repoRoot, remote);
-    if (parent && git(repoRoot, ['rev-parse', `${parent}^{tree}`]) === tree) {
-      return { status: 'unchanged', commit: parent, files: files.length };
+    const lines = files.map((rel, i) => `100644 ${hashes[i]}\t${rel}`);
+    let totalCount = files.length;
+    if (preserveRemoteOnly && remoteTip) {
+      const localSet = new Set(files);
+      for (const entry of remoteTreeEntries(repoRoot, remoteTip)) {
+        if (!localSet.has(entry.rel)) {
+          lines.push(`${entry.mode} ${entry.hash}\t${entry.rel}`);
+          totalCount += 1;
+        }
+      }
     }
-    const commit = git(repoRoot, ['commit-tree', tree, ...(parent ? ['-p', parent] : []), '-m', message]);
-    git(repoRoot, ['push', '--quiet', remote, `${commit}:refs/heads/${STATE_BRANCH}`]);
-    git(repoRoot, ['update-ref', `refs/remotes/${remote}/${STATE_BRANCH}`, commit]);
-    return { status: 'pushed', commit, files: files.length };
+    git(repoRoot, ['update-index', '--add', '--index-info'], env, `${lines.join('\n')}\n`);
+    const tree = git(repoRoot, ['write-tree'], env);
+    return { tree, fileCount: totalCount };
   } finally {
     fs.rmSync(path.dirname(indexFile), { recursive: true, force: true });
   }
+};
+
+/**
+ * Commits the current state files on top of the remote tip and pushes them (fast-forward only).
+ * When the remote tip has moved since the last pull/push or `git push` is rejected as
+ * non-fast-forward, fetches the latest remote tip, runs a deterministic entity-level JSON merge
+ * for `.blackhole/queue.json` and `.blackhole/findings-ledger.json`, validates the merged payload
+ * with `state-write-guard.ts`, and retries up to `maxRetries` (default 3) times.
+ */
+export const pushState = (
+  repoRoot: string,
+  message: string,
+  remote = 'origin',
+  options: PushOptions = {},
+): PushResult => {
+  const initialFiles = listStateFiles(repoRoot);
+  if (initialFiles.length === 0) return { status: 'empty', commit: null, files: 0 };
+
+  const maxRetries = options.maxRetries ?? DEFAULT_MAX_PUSH_RETRIES;
+  let baseTip = readBaseTip(repoRoot);
+  let lastError: Error | null = null;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const parent = fetchStateTip(repoRoot, remote);
+    // With no recorded base (a worktree that never ran pullState) the remote is assumed to hold
+    // state this one has not seen, so merge rather than overwrite it.
+    const diverged = parent !== null && (attempt > 0 || baseTip === null || parent !== baseTip);
+    if (diverged && parent) {
+      mergeLocalWithRemote(repoRoot, baseTip, parent);
+      baseTip = parent;
+    }
+
+    const files = listStateFiles(repoRoot);
+    const { tree, fileCount } = buildStateTree(repoRoot, files, parent, diverged);
+    if (parent && git(repoRoot, ['rev-parse', `${parent}^{tree}`]) === tree) {
+      writeBaseTip(repoRoot, parent);
+      return { status: 'unchanged', commit: parent, files: fileCount };
+    }
+
+    const commit = git(repoRoot, ['commit-tree', tree, ...(parent ? ['-p', parent] : []), '-m', message]);
+    options.onBeforePush?.(attempt);
+
+    const push = spawnSync('git', ['push', '--quiet', remote, `${commit}:refs/heads/${STATE_BRANCH}`], {
+      cwd: repoRoot,
+      encoding: 'utf-8',
+      maxBuffer: FORGE_CLI_MAX_BUFFER,
+    });
+    if (push.error) throw new Error(`git push ${STATE_BRANCH}: ${push.error.message}`);
+    if (push.status === 0) {
+      git(repoRoot, ['update-ref', `refs/remotes/${remote}/${STATE_BRANCH}`, commit]);
+      writeBaseTip(repoRoot, commit);
+      return { status: 'pushed', commit, files: fileCount };
+    }
+
+    const stderr = push.stderr.trim();
+    if (!NON_FAST_FORWARD_RE.test(stderr)) {
+      throw new Error(`git push --quiet ${remote} ${commit}:refs/heads/${STATE_BRANCH}: ${stderr}`);
+    }
+    lastError = new Error(`git push ${STATE_BRANCH} rejected after ${attempt + 1} attempt(s): ${stderr}`);
+  }
+
+  throw lastError ?? new Error(`git push ${STATE_BRANCH} failed after ${maxRetries} retries`);
 };
 
 export type PullResult =
@@ -123,6 +522,7 @@ export const pullState = (repoRoot: string, options: { force?: boolean; remote?:
     fs.writeFileSync(abs, content);
     written.push(rel);
   }
+  writeBaseTip(repoRoot, tip);
   return { status: 'restored', commit: tip, written, unchanged: blobs.length - written.length };
 };
 
