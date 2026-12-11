@@ -349,7 +349,7 @@ function readCatchup(config: Record<string, unknown>, host: ReturnType<typeof re
   }
   try {
     preset = applyOverrides(preset, { floor_pct: flags.floorPct ?? undefined, weekly_target_pct: flags.weeklyTarget ?? undefined, five_hour_target_pct: flags.fiveHourTarget ?? undefined, no_spawn_at: flags.noSpawnAt ?? undefined, stop_workers_at: flags.stopWorkersAt ?? undefined, lane: flags.lane ?? undefined });
-    const source = usageSourceFor(host, config, { usageFile: flags.usageFile ?? undefined, historyPath });
+    const source = usageSourceFor(host, config, { usageFile: flags.usageFile ?? undefined, historyPath, recordHistory: false });
     const reading = source.read(nowS);
     const pacing = readPacing(source.report(nowS), preset, nowS);
     const floorPct = flags.floorPct ?? pacing.floor_pct;

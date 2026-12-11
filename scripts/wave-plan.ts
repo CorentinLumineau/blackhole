@@ -5,6 +5,7 @@ import { ownerGateLabelOf } from './lib/campaign-status/blocked-classes.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
 import { writeJsonAtomic } from './lib/campaign-status/record.ts';
 import { readJsonFile } from './lib/fs.ts';
+import { appendPaceLog, buildPaceRecord, isPaceVerdict, isResourceVerdict, isUsageRecordVerdict } from './lib/pace-log.ts';
 import { checkBatch, planWave, type WaveInput } from './lib/pareto-order.ts';
 import { readPrSizing, type PrSizing } from './lib/pr-sizing.ts';
 import { evaluateCampaignDispatch } from './lib/route-artifacts.ts';
@@ -22,7 +23,7 @@ import { buildReceipt, checkProposal, type Proposal, type SizeContext } from './
 // the queue or a gate verdict could not be read (never read as clear), exit 2 is a usage error.
 
 const USAGE =
-  'Usage: bun run scripts/wave-plan.ts plan [--write] [--catchup] [--campaign-dir <dir>]... [--pace <json|file>] [--usage <json|file>] [--resource <json|file>] [--parallel-max <n>]\n       bun run scripts/wave-plan.ts check-batch <n,n,...> [--light-only] [--campaign-dir <dir>]\n       bun run scripts/wave-plan.ts check --proposal <json|file> [--catchup] [--campaign-dir <dir>]... --pace <json|file> --usage <json|file> [--resource <json|file>] [--parallel-max <n>]';
+  'Usage: bun run scripts/wave-plan.ts plan [--write] [--catchup] [--campaign-dir <dir>]... [--pace <json|file>] [--usage <json|file>] [--resource <json|file>] [--parallel-max <n>]\n       bun run scripts/wave-plan.ts check-batch <n,n,...> [--light-only] [--campaign-dir <dir>]\n       bun run scripts/wave-plan.ts check --proposal <json|file> [--catchup] [--campaign-dir <dir>]... --pace <json|file> --usage <json|file> [--resource <json|file>] [--parallel-max <n>] [--no-pace-log]';
 const DEFAULT_PARALLEL_MAX = 4;
 
 const fail = (code: number, message: string): never => {
@@ -149,9 +150,12 @@ function sizeContext(proposal: Proposal, dirOf: Map<string, string>, configs: Co
 
 function checkMain(argv: string[]): void {
   const flags = parseFlags(argv);
-  const unknown = unknownFlagKeys(flags, [...PLAN_FLAGS.filter((f) => f !== 'write'), 'proposal']);
+  const unknown = unknownFlagKeys(flags, [...PLAN_FLAGS.filter((f) => f !== 'write'), 'proposal', 'no-pace-log']);
   if (argv[0] !== 'check' || unknown.length || flags.proposal === undefined) {
     fail(2, `${unknown.length ? `Unknown flag(s): ${unknown.join(', ')}\n` : ''}${USAGE}`);
+  }
+  if (flags['no-pace-log'] !== undefined && flags['no-pace-log'] !== true) {
+    fail(2, `--no-pace-log takes no value\n${USAGE}`);
   }
   const proposal = gateFlag(flags.proposal, 'proposal') as Proposal | null;
   if (!proposal || !Array.isArray(proposal.units)) fail(2, `--proposal needs {"units":[{"id","step","chain"}],"actions":[],"skips":[]}\n${USAGE}`);
@@ -165,8 +169,21 @@ function checkMain(argv: string[]): void {
     console.error(`expected plan: ${JSON.stringify(result.expected)}`);
     process.exit(1);
   }
-  const receipt = buildReceipt(input, proposal!, result.expected, new Date().toISOString());
+  const now = new Date();
+  const receipt = buildReceipt(input, proposal!, result.expected, now.toISOString());
   for (const dir of dirs) writeJsonAtomic(path.join(dir, 'wave-receipt.json'), receipt);
+  if (flags['no-pace-log'] !== true && isPaceVerdict(input.pace)) {
+    const record = buildPaceRecord(
+      Math.floor(now.getTime() / 1000),
+      receipt.units.length,
+      input.pace,
+      isResourceVerdict(input.resource) ? input.resource : null,
+      isUsageRecordVerdict(input.usage) ? input.usage : null,
+      receipt,
+      null,
+    );
+    for (const dir of dirs) appendPaceLog(path.join(dir, 'pace-log.jsonl'), record);
+  }
   console.log(JSON.stringify(receipt));
 }
 

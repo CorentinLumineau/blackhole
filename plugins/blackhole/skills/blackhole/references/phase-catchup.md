@@ -25,7 +25,7 @@ Set `catchup.lane` per account before a second account runs on the same repo (th
    the run context (`run-context.md`), as for any `run`.
 2. **Read usage.** On a Claude host whose rate-limit cache is missing or stale and that has a credentials file, first run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/usage-probe.ts --from-oauth` (`run-context.md` § Claude usage sources, item 4; exit `4` means refused, continue with the other sources). `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/usage.ts` prints one normalized reading. On a host with only an app
    usage tool (no statusline cache), write that tool's output to a file as is (the raw desktop `get_usage` payload is accepted) and pass it to `usage` and
-   `pace-floor` as `--usage <file>`, and to the gate as `--usage-file <file>` (the gate's own
+   `pace-floor` as `--usage <file>`, and to the gate as `--usage-file <file>` (`pace-gate.ts` and `usage-budget.ts` each take it; a valid reading is also appended to `usage-history.jsonl`, deduped by `observed_at`, except for read-only callers such as `campaign-status.ts`) (the gate's own
    `--usage` takes inline JSON). On Antigravity, `usage.ts` runs `agy -p /usage --output-format json`
    (`AGY_BIN` overrides the binary path); in ACP / T3 Code sessions where `agy` is absent from `PATH`,
    `agy-usage.ts` fails closed with an explicit not-found reason — supply `--usage <file>` / `--usage-file <file>`

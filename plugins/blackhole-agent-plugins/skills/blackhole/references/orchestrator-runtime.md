@@ -36,7 +36,7 @@ is verbatim passable as the proposal; a unit carries its `chain` (`ROUTE_CHAINS`
 `scripts/lib/wave-shape.ts`), and a unit left out of the Pareto order needs a `skips` row with the
 reason `clarify-pending`, `owner-instruction` or `peer-claim`. Exit 0 writes
 `.blackhole/wave-receipt.json`, the approved set, into every campaign dir: spawn that set and
-nothing else, then record the round with `pace-log.ts --receipt` (step 3). Exit 1 prints the
+nothing else; the same call appends the round's `pace-log.jsonl` row (`--no-pace-log` skips it; step 3). Exit 1 prints the
 violated rules (R1 unit not runnable, R2 drain first, R3 Pareto prefix, R4 slots and test slots,
 R5 chain) and the expected plan: spawn that plan, or fix the proposal and check again. Exit 3
 cannot check (queue or gate unread) and is never read as clear. A batch never reaches the spawn
@@ -93,7 +93,7 @@ call without a receipt, whoever built it. `check-batch` is the drain-first sub-c
    cuts it to one, `defer` spawns none this turn (log the reasons and retry next turn),
    `unavailable` keeps it and logs the reason. A non-zero exit (bad flags)
    is handled as `unavailable`, with its stderr line logged. Fixed thresholds: `config-template.md` § Retired config keys.
-3. Record the round: `bun run scripts/pace-log.ts --receipt .blackhole/wave-receipt.json --pace '<pace-gate JSON>'
+3. Record the round: `wave-plan.ts check` already appended the row on exit 0, so this call is an idempotent re-record (deduped by `receipt_id`) that adds the gate verdicts the check did not see; `wave-plan.ts check --no-pace-log` opts out of the automatic append. `bun run scripts/pace-log.ts --receipt .blackhole/wave-receipt.json --pace '<pace-gate JSON>'
    [--resource '<resource-gate JSON>'] [--usage '<usage-budget JSON>'] [--gh-budget '<gh-budget JSON>']` (`--planned <n>` for a round
    with no receipt) appends the pace verdict, resource verdict, usage verdict (with its 5-hour %,
    weekly %, `workers` and `wake_at`), planned batch, the receipt id, unit ids, `light_only` and held reasons, effective concurrency (the smallest of the gates) and reasons to
