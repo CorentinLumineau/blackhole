@@ -144,7 +144,7 @@ describe('finalized Claude bundle', () => {
       const skill = fs.readFileSync(path.join(destRoot, 'skills', 'blackhole', 'SKILL.md'), 'utf-8');
       expect(skill).toContain(PLUGIN_ROOT_NOTE);
       const agent = fs.readFileSync(path.join(destRoot, 'agents', 'router.md'), 'utf-8');
-      expect(agent).toContain('${CLAUDE_PLUGIN_ROOT}/rules/blackhole-vcodes.md');
+      expect(agent).toContain('${CLAUDE_PLUGIN_ROOT}/skills/blackhole/references/blackhole-vcodes.md');
     });
   });
 

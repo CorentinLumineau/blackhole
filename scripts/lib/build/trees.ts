@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { RULES_LIST } from './facts.ts';
+import { CLAUDE_RULES_LIST, RULES_LIST } from './facts.ts';
 import { root, srcDir, templatesDir } from './paths.ts';
 import { compileFolder, processFile } from './content.ts';
 import type { Target } from './facts.ts';
@@ -105,7 +105,8 @@ export const compileGeminiTree = (
   if (options.includeAgents !== false) {
     compileFolder('agents', path.join(destRoot, 'agents'), agentDir, rulesPath, target, true);
   }
-  for (const rule of RULES_LIST) {
+  const rulesList = target === 'claude' ? CLAUDE_RULES_LIST : RULES_LIST;
+  for (const rule of rulesList) {
     processFile(
       path.join(srcDir, 'references', rule),
       path.join(destRoot, 'rules', rule),

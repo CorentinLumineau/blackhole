@@ -40,7 +40,7 @@ import {
   AGENT_PLUGINS_DISTRIBUTION_AGENT_DIR,
   AGENT_PLUGINS_DISTRIBUTION_VCODES,
 } from './lib/build/paths.ts';
-import { AGENT_NAMES, PLATFORM_TARGETS, BUILD_INPUT_ONLY_DIRS, INCLUDE_MARKER_SITES, RULES_LIST } from './lib/build/facts.ts';
+import { AGENT_NAMES, PLATFORM_TARGETS, BUILD_INPUT_ONLY_DIRS, INCLUDE_MARKER_SITES, RULES_LIST, CLAUDE_RULES_LIST } from './lib/build/facts.ts';
 import { projectIdentity } from './project-identity.ts';
 import { makeTempDir as sharedMakeTempDir } from './lib/fs.ts';
 import { read } from './checks/check-utils.ts';
@@ -479,6 +479,11 @@ describe('compileGeminiTree', () => {
       expect(protocol).toContain('**Use `/goal`**');
       expect(protocol).not.toContain('**No `/goal`**');
 
+      expect(fs.readdirSync(path.join(destRoot, 'rules')).sort()).toEqual([...CLAUDE_RULES_LIST].sort());
+      for (const ref of RULES_LIST) {
+        expect(fs.existsSync(path.join(destRoot, 'skills', 'blackhole', 'references', ref))).toBe(true);
+      }
+
       expect(fs.existsSync(path.join(destRoot, 'agents'))).toBe(true);
       expect(fs.readdirSync(path.join(destRoot, 'agents')).length).toBe(AGENT_NAMES.length);
     } finally {
@@ -503,7 +508,7 @@ describe('CLAUDE_DISTRIBUTION_ROOT', () => {
   test('is plugins/blackhole-claude, distinct from the Gemini DISTRIBUTION_ROOT (ADR-009)', () => {
     expect(CLAUDE_DISTRIBUTION_ROOT).toBe(path.join('plugins', 'blackhole-claude'));
     expect(CLAUDE_DISTRIBUTION_AGENT_DIR).toBe('plugins/blackhole-claude');
-    expect(CLAUDE_DISTRIBUTION_VCODES).toBe('plugins/blackhole-claude/rules/blackhole-vcodes.md');
+    expect(CLAUDE_DISTRIBUTION_VCODES).toBe('plugins/blackhole-claude/skills/blackhole/references/blackhole-vcodes.md');
   });
 });
 

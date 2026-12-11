@@ -2,8 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { AGENT_NAMES } from './lib/build/facts.ts';
-import { computeAgentTokens, estimateTokens, MANDATORY_READS, sizeReport } from './worker-context-size.ts';
+import { AGENT_NAMES, CLAUDE_RULES_BYTE_CEILING, CLAUDE_RULES_LIST } from './lib/build/facts.ts';
+import { computeAgentTokens, estimateTokens, MANDATORY_READS, measureClaudeRules, sizeReport } from './worker-context-size.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 
@@ -86,6 +86,27 @@ describe('sizeReport', () => {
   test('live tree: the implementer definition stays at or below the ceiling', () => {
     expect(sizeReport(root).agents.implementer.tokens).toBeLessThanOrEqual(IMPLEMENTER_TOKEN_CEILING);
   });
+
+  test('measures .claude/rules/*.md bytes and estimated tokens', () => {
+    const dir = tmpRoot({
+      '.claude/rules/blackhole-protocol.md': 'p'.repeat(400),
+      '.claude/rules/opportunistic-fix.md': 'o'.repeat(200),
+    });
+    const measured = measureClaudeRules(dir);
+    expect(measured.files).toEqual({
+      '.claude/rules/blackhole-protocol.md': { bytes: 400, tokens: 100 },
+      '.claude/rules/opportunistic-fix.md': { bytes: 200, tokens: 50 },
+    });
+    expect(measured.total).toEqual({ bytes: 600, tokens: 150 });
+  });
+
+  test('live tree: .claude/rules/ contains only always-on rules and stays under the byte ceiling', () => {
+    const report = sizeReport(root);
+    expect(Object.keys(report.claudeRules.files).sort()).toEqual(
+      CLAUDE_RULES_LIST.map((f) => `.claude/rules/${f}`).sort(),
+    );
+    expect(report.claudeRules.total.bytes).toBeLessThanOrEqual(CLAUDE_RULES_BYTE_CEILING);
+  });
 });
 
 describe('per-role schema split', () => {
@@ -120,6 +141,7 @@ describe('CLI', () => {
     expect(run.exitCode).toBe(0);
     const parsed = JSON.parse(run.stdout.toString());
     expect(parsed.agents.reviewer.tokens).toBeLessThanOrEqual(REVIEWER_TOKEN_CEILING);
+    expect(parsed.claudeRules.total.bytes).toBeLessThanOrEqual(CLAUDE_RULES_BYTE_CEILING);
     expect(parsed.estimate).toBe('bytes/4');
   });
 
