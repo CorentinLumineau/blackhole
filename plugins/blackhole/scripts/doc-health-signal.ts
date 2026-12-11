@@ -3,7 +3,7 @@ import * as path from 'path';
 import { evaluateDocTreeHealth } from './checks/doc-health.check.ts';
 import { root } from './checks/check-utils.ts';
 import { parseDecisionLogIds } from './decision-log-append.ts';
-import { readJsonFile } from './lib/fs.ts';
+import { readJsonFile, writeJsonAtomic } from './lib/fs.ts';
 import { FOREIGN_INDEX_NOTE } from './lib/doc-index-generate.ts';
 import { sweepDocLifecycle } from './lib/doc-lifecycle-sweep.ts';
 import { parseFlags } from './lib/argv-flags.ts';
@@ -90,11 +90,7 @@ export const computeDocHealthSignal = (
 // source every turn and never read as authoritative campaign state (blackhole-state.md §
 // Write protocol scopes that guard to queue.json/findings-ledger.json only).
 export const writeDocHealthSignalAtomic = (campaignDir: string, signal: DocHealthSignal): void => {
-  fs.mkdirSync(campaignDir, { recursive: true });
-  const target = path.join(campaignDir, 'doc-health.json');
-  const tmp = `${target}.tmp`;
-  fs.writeFileSync(tmp, `${JSON.stringify(signal, null, 2)}\n`);
-  fs.renameSync(tmp, target);
+  writeJsonAtomic(path.join(campaignDir, 'doc-health.json'), signal, { ensureDir: true });
 };
 
 // `--repo-root <abs>` points the signal at a consumer checkout (Scope-2 read-only evaluation, its

@@ -30,6 +30,8 @@ export function stateAgeHours(lastIso: string | null, nowIso: string): number | 
 /** An unknown age is stale: a state file that never recorded a write must not look live. */
 export const isStateStale = (ageHours: number | null): boolean => ageHours === null || ageHours > STALE_AFTER_HOURS;
 
+export type CorruptStateFile = { file: string; error: string };
+
 type AlertInput = {
   checkpointRefreshedAt: string | null | undefined;
   queueRefreshedAt: string | null | undefined;
@@ -38,10 +40,12 @@ type AlertInput = {
   artifactPublished: boolean;
   /** Whether this harness publishes the page as an artifact (Claude Code); elsewhere the marker never exists. */
   publishExpected: boolean;
+  /** State files that exist on disk but failed to parse as JSON. */
+  corruptFiles?: CorruptStateFile[];
 };
 
-/** Loud lines for a campaign whose state stopped being written or whose status page was never published.
- * Same freshness inputs as the status page banner, so the two can never disagree. */
+/** Loud lines for a campaign whose state stopped being written, whose status page was never published,
+ * or whose state files failed to parse. Same freshness inputs as the status page banner, so the two can never disagree. */
 export function computeStatusAlerts(i: AlertInput): StatusAlert[] {
   const alerts: StatusAlert[] = [];
   const ageHours = stateAgeHours(newestStateWrite(i.checkpointRefreshedAt, i.queueRefreshedAt), i.nowIso);
@@ -54,7 +58,15 @@ export function computeStatusAlerts(i: AlertInput): StatusAlert[] {
           : `⚠ Campaign state last written ${ageHours}h ago (threshold ${STALE_AFTER_HOURS}h): the checkpoint may have stopped.`,
     });
   }
-  if (i.statusPageEnabled && i.publishExpected && !i.artifactPublished) {
+  const corruptFiles = i.corruptFiles ?? [];
+  for (const entry of corruptFiles) {
+    alerts.push({
+      kind: 'corrupt_state',
+      message: `⚠ Corrupt state file .blackhole/${entry.file}: ${entry.error}`,
+    });
+  }
+  const artifactCorrupt = corruptFiles.some((c) => c.file === 'status-artifact.json');
+  if (i.statusPageEnabled && i.publishExpected && !i.artifactPublished && !artifactCorrupt) {
     alerts.push({
       kind: 'page_never_published',
       message:
@@ -67,19 +79,43 @@ export function computeStatusAlerts(i: AlertInput): StatusAlert[] {
 /** `status_page.enabled` defaults to true when the block or key is absent (`config-template.md`). */
 export const statusPageEnabled = (config: ConfigSummaryInput): boolean => config.status_page?.enabled !== false;
 
-/** Whether the published-page marker exists, and whether this host publishes one at all. The host is the
- * `context.host.value` of `run-context.json`; `claude` is the artifact flow in `status-page.md`. */
-export function readPublishState(campaignDir: string): { artifactPublished: boolean; publishExpected: boolean } {
+const hasValidArtifactUrl = (value: unknown): boolean => {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
+  const url = (value as { url?: unknown }).url;
+  return typeof url === 'string' && url.trim().length > 0;
+};
+
+/** Whether the published-page marker exists with a valid `url`, whether this host publishes one at all,
+ * and any state files (`run-context.json`, `status-artifact.json`) that exist but fail to parse.
+ * The host is the `context.host.value` of `run-context.json`; `claude` is the artifact flow in `status-page.md`. */
+export function readPublishState(campaignDir: string): {
+  artifactPublished: boolean;
+  publishExpected: boolean;
+  corruptFiles: CorruptStateFile[];
+} {
+  const corruptFiles: CorruptStateFile[] = [];
   let host: unknown;
-  try {
-    const file = path.join(campaignDir, 'run-context.json');
-    host = (readJsonFile(file, file) as { context?: { host?: { value?: unknown } } })?.context?.host?.value;
-  } catch {
-    host = undefined;
+  const runContextPath = path.join(campaignDir, 'run-context.json');
+  if (fs.existsSync(runContextPath)) {
+    try {
+      host = (readJsonFile(runContextPath, runContextPath) as { context?: { host?: { value?: unknown } } } | null)?.context?.host?.value;
+    } catch (error) {
+      corruptFiles.push({ file: 'run-context.json', error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+  let artifactPublished = false;
+  const artifactPath = path.join(campaignDir, 'status-artifact.json');
+  if (fs.existsSync(artifactPath)) {
+    try {
+      artifactPublished = hasValidArtifactUrl(readJsonFile(artifactPath, artifactPath));
+    } catch (error) {
+      corruptFiles.push({ file: 'status-artifact.json', error: error instanceof Error ? error.message : String(error) });
+    }
   }
   return {
-    artifactPublished: fs.existsSync(path.join(campaignDir, 'status-artifact.json')),
+    artifactPublished,
     publishExpected: host === 'claude',
+    corruptFiles,
   };
 }
 

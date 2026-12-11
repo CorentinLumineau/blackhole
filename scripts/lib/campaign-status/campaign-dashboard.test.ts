@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import * as childProcess from 'child_process';
+import { EventEmitter } from 'events';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -191,6 +192,7 @@ describe('--json, --html and the text dashboard show the same facts', () => {
 
 describe('collectStatusReport — the forge path', () => {
   let spy: ReturnType<typeof spyOn<typeof childProcess, 'spawnSync'>> | undefined;
+  let spawnSpy: ReturnType<typeof spyOn<typeof childProcess, 'spawn'>> | undefined;
   let savedHostEnv: SavedHostEnv | undefined;
   const tmp: string[] = [];
   beforeEach(() => {
@@ -199,6 +201,8 @@ describe('collectStatusReport — the forge path', () => {
   afterEach(() => {
     spy?.mockRestore();
     spy = undefined;
+    spawnSpy?.mockRestore();
+    spawnSpy = undefined;
     if (savedHostEnv) {
       restoreHostEnv(process.env, savedHostEnv);
       savedHostEnv = undefined;
@@ -218,7 +222,10 @@ describe('collectStatusReport — the forge path', () => {
     }
     return campaign;
   };
-  const ghCalls = () => (spy?.mock.calls ?? []).filter((c) => c[0] === 'gh');
+  const ghCalls = () => [
+    ...(spy?.mock.calls ?? []).filter((c) => c[0] === 'gh'),
+    ...(spawnSpy?.mock.calls ?? []).filter((c) => c[0] === 'gh'),
+  ];
   const agyCalls = () =>
     (spy?.mock.calls ?? []).filter(
       (c) =>
@@ -229,6 +236,7 @@ describe('collectStatusReport — the forge path', () => {
 
   test('--no-gh makes no forge call at all', async () => {
     spy = spyOn(childProcess, 'spawnSync');
+    spawnSpy = spyOn(childProcess, 'spawn');
     const { report } = await collectStatusReport(copy('full'), true, GENERATED_AT);
     expect(ghCalls()).toHaveLength(0);
     expect(agyCalls()).toHaveLength(0);
@@ -238,18 +246,36 @@ describe('collectStatusReport — the forge path', () => {
   });
 
   test('on GitHub, each open PR is read for its verdict, CI and mergeability', async () => {
-    const rest = (stdout: unknown) => ({ status: 0, stdout: JSON.stringify(stdout), stderr: '' }) as childProcess.SpawnSyncReturns<string>;
-    const original = childProcess.spawnSync;
-    spy = spyOn(childProcess, 'spawnSync').mockImplementation(((cmd: string, args: string[], opts: unknown) => {
-      if (cmd !== 'gh') return original(cmd, args, opts as childProcess.SpawnSyncOptions);
+    const rest = (stdout: unknown, status = 0, stderr = '') => {
+      const child = new EventEmitter() as childProcess.ChildProcess & {
+        stdout: EventEmitter;
+        stderr: EventEmitter;
+        stdin: EventEmitter & { write: () => boolean; end: () => void };
+        kill: () => boolean;
+      };
+      child.stdout = new EventEmitter() as never;
+      child.stderr = new EventEmitter() as never;
+      child.stdin = Object.assign(new EventEmitter(), { write: () => true, end: () => {} }) as never;
+      child.kill = () => true;
+      const text = typeof stdout === 'string' ? stdout : JSON.stringify(stdout);
+      queueMicrotask(() => {
+        if (text) child.stdout.emit('data', Buffer.from(text, 'utf-8'));
+        if (stderr) child.stderr.emit('data', Buffer.from(stderr, 'utf-8'));
+        child.emit('close', status, null);
+      });
+      return child;
+    };
+    const original = childProcess.spawn;
+    spawnSpy = spyOn(childProcess, 'spawn').mockImplementation(((cmd: string, args: string[], opts: unknown) => {
+      if (cmd !== 'gh') return original(cmd, args, opts as childProcess.SpawnOptions);
       const endpoint = String(args[3]);
       if (endpoint.includes('/issues?')) return rest([]);
       if (/\/pulls\?/.test(endpoint)) return rest([{ number: 206, title: 'Cache the price table', body: null, head: { ref: 'b', sha: 'abc' }, state: 'open', merged_at: null }]);
       if (endpoint.endsWith('/pulls/206')) return rest({ number: 206, title: 'Cache the price table', body: null, mergeable: false, head: { ref: 'b', sha: 'abc' }, state: 'open', merged_at: null, labels: [{ name: 'ai-review:LGTM' }] });
       if (endpoint.includes('/check-runs')) return rest({ total_count: 1, check_runs: [{ name: 'test', status: 'completed', conclusion: 'success' }] });
       if (endpoint.includes('/status?')) return rest({ statuses: [] });
-      return { status: 1, stdout: '', stderr: `unexpected ${endpoint}` } as childProcess.SpawnSyncReturns<string>;
-    }) as typeof childProcess.spawnSync);
+      return rest('', 1, `unexpected ${endpoint}`);
+    }) as typeof childProcess.spawn);
     const { report } = await collectStatusReport(copy('full'), false, GENERATED_AT);
     expect(report.forge_checked).toBe(true);
     expect(report.board.find((c) => c.ref === 206)).toMatchObject({ stage: 'blocked', status: 'conflict with its base', tone: 'bad' });

@@ -119,8 +119,11 @@ const isRecord = (v: unknown): v is PaceRecord => isObject(v) && isObject(v.pace
 
 const readRecords = (logPath: string): PaceRecord[] => readJsonl(logPath, isRecord);
 
-export const appendPaceLog = (logPath: string, record: PaceRecord, maxLines = MAX_LINES): void =>
-  writeJsonlCapped(logPath, [...readRecords(logPath), record], maxLines);
+export const appendPaceLog = (logPath: string, record: PaceRecord, maxLines = MAX_LINES): void => {
+  const rid = record.receipt?.receipt_id;
+  const existing = rid ? readRecords(logPath).filter((r) => r.receipt?.receipt_id !== rid) : readRecords(logPath);
+  writeJsonlCapped(logPath, [...existing, record], maxLines);
+};
 
 export const readLatestPaceRecord = (logPath: string): PaceRecord | null => readRecords(logPath).at(-1) ?? null;
 

@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
-import { readJsonFile } from './lib/fs.ts';
+import { readJsonFile, writeJsonAtomic } from './lib/fs.ts';
 import { PROBE_FRESH_MINUTES, type ProbeRecord, type StatusArtifact } from './lib/campaign-status/status-page-row.ts';
 
 // Usage: bun run scripts/status-probe.ts record --ok|--fail [--reason <text>] [--url <url>]
@@ -70,8 +70,7 @@ const main = (): void => {
     console.log(`status-probe: last_probe unchanged (${stored.last_probe?.at})`);
     return;
   }
-  fs.writeFileSync(`${file}.tmp`, `${JSON.stringify(next, null, 2)}\n`);
-  fs.renameSync(`${file}.tmp`, file);
+  writeJsonAtomic(file, next);
   console.log(`status-probe: last_probe ${next.last_probe?.ok ? 'ok' : 'failed'} recorded in ${file}`);
 };
 
