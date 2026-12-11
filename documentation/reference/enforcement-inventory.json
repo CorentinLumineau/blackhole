@@ -1,0 +1,3132 @@
+{
+  "schema": 1,
+  "generatedBy": "scripts/lib/eval/enforcement-inventory.ts",
+  "counts": {
+    "v-code": {
+      "rows": 142,
+      "proven": 58,
+      "exempt": 84,
+      "unmapped": 0
+    }
+  },
+  "rows": [
+    {
+      "id": "V-SOLID-01/03",
+      "codes": [
+        "V-SOLID-01",
+        "V-SOLID-03"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 17,
+      "expected": "Single responsibility; substitutability",
+      "severity": "BLOCK",
+      "site": "reviewer.md § Code Quality & Conventions (V-SOLID-01, V-SOLID-03 — SOLID & DRY Compliance)",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-SOLID-01/03 (reviewer.md § Code Quality & Conventions (V-SOLID-01, V-SOLID-03 — SOLID & DRY Compliance))."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-SOLID-02",
+      "codes": [
+        "V-SOLID-02"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 18,
+      "expected": "Open/Closed — existing code modified (switch/if-else on type tag edited per variant) instead of extended",
+      "severity": "BLOCK",
+      "site": "reviewer.md § Code Quality & Conventions (V-SOLID-02 — SOLID & DRY Compliance)",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-SOLID-02 (reviewer.md § Code Quality & Conventions (V-SOLID-02 — SOLID & DRY Compliance))."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-SOLID-04",
+      "codes": [
+        "V-SOLID-04"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 19,
+      "expected": "Interface Segregation — interface/abstract class forces stub/no-op members implementers never use",
+      "severity": "WARN",
+      "site": "reviewer.md § Code Quality & Conventions (V-SOLID-04 — SOLID & DRY Compliance; mercure MEDIUM; kept WARN here per #441 precedent — ISP is structural quality, deferrable, not autonomous-merge-blocking like OCP/DIP churn)",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-SOLID-04 (reviewer.md § Code Quality & Conventions (V-SOLID-04 — SOLID & DRY Compliance; mercure MEDIUM; kept WARN here per #441 precedent — ISP is structural quality, deferrable, not autonomous-merge-blocking like OCP/DIP churn))."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-SOLID-05",
+      "codes": [
+        "V-SOLID-05"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 20,
+      "expected": "Dependency Inversion — module instantiates a concrete dependency directly instead of an injected abstraction",
+      "severity": "BLOCK",
+      "site": "reviewer.md § Code Quality & Conventions (V-SOLID-05 — SOLID & DRY Compliance)",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-SOLID-05 (reviewer.md § Code Quality & Conventions (V-SOLID-05 — SOLID & DRY Compliance))."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-DRY-01",
+      "codes": [
+        "V-DRY-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 21,
+      "expected": "No >10-line duplication",
+      "severity": "BLOCK",
+      "site": "reviewer.md § Code Quality & Conventions",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-DRY-01 (reviewer.md § Code Quality & Conventions)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-DRY-02/03",
+      "codes": [
+        "V-DRY-02",
+        "V-DRY-03"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 22,
+      "expected": "3–10-line duplication; repeated magic values",
+      "severity": "WARN",
+      "site": "reviewer.md § Code Quality & Conventions (V-DRY-02, V-DRY-03 — SOLID & DRY Compliance)",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-DRY-02/03 (reviewer.md § Code Quality & Conventions (V-DRY-02, V-DRY-03 — SOLID & DRY Compliance))."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-KISS-01 / V-YAGNI-01",
+      "codes": [
+        "V-KISS-01",
+        "V-YAGNI-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 23,
+      "expected": "No over-abstraction; no speculative features",
+      "severity": "BLOCK",
+      "site": "reviewer.md § Suggestion Proportionality Gate",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-KISS-01 / V-YAGNI-01 (reviewer.md § Suggestion Proportionality Gate)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-KISS-02",
+      "codes": [
+        "V-KISS-02"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 24,
+      "expected": "Deep nesting (>4 levels) in changed functions",
+      "severity": "WARN",
+      "site": "reviewer.md § Code Quality & Conventions (Anti-Slop Audit)",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-KISS-02 (reviewer.md § Code Quality & Conventions (Anti-Slop Audit))."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-KISS-03",
+      "codes": [
+        "V-KISS-03"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 25,
+      "expected": "No empty scaffolding",
+      "severity": "WARN",
+      "site": "reviewer.md § Code Quality & Conventions (Anti-Slop Audit)",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-KISS-03 (reviewer.md § Code Quality & Conventions (Anti-Slop Audit))."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-YAGNI-02",
+      "codes": [
+        "V-YAGNI-02"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 26,
+      "expected": "Premature optimization without measured hot-path evidence",
+      "severity": "WARN",
+      "site": "reviewer.md § Code Quality & Conventions (Anti-Slop Audit)",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-YAGNI-02 (reviewer.md § Code Quality & Conventions (Anti-Slop Audit))."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-YAGNI-03",
+      "codes": [
+        "V-YAGNI-03"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 27,
+      "expected": "No single-consumer abstractions",
+      "severity": "WARN",
+      "site": "reviewer.md § Code Quality & Conventions (Anti-Slop Audit)",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-YAGNI-03 (reviewer.md § Code Quality & Conventions (Anti-Slop Audit))."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-DRY-04",
+      "codes": [
+        "V-DRY-04"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 28,
+      "expected": "No copy-paste templates with trivial renames",
+      "severity": "WARN",
+      "site": "reviewer.md § Code Quality & Conventions (Anti-Slop Audit)",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-DRY-04 (reviewer.md § Code Quality & Conventions (Anti-Slop Audit))."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-PAT-01",
+      "codes": [
+        "V-PAT-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 29,
+      "expected": "God Object — class/module with 7+ responsibilities or >300 lines (see hunt/best-practices.md SRP heuristic, hunt/refactor.md god-module cluster)",
+      "severity": "BLOCK",
+      "site": "reviewer.md § Code Quality & Conventions (Design Pattern Review)",
+      "tier": 1,
+      "tests": [
+        {
+          "path": "fixtures/evals/incidents/god-object-swallowed-error",
+          "strength": "row",
+          "kind": "behavioural",
+          "why": "Committed Tier 1 behavioural eval fixture replays and verifies this V-code."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-PAT-02",
+      "codes": [
+        "V-PAT-02"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 30,
+      "expected": "Circular dependency between modules",
+      "severity": "BLOCK",
+      "site": "reviewer.md § Code Quality & Conventions (Design Pattern Review)",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-PAT-02 (reviewer.md § Code Quality & Conventions (Design Pattern Review))."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-PAT-03",
+      "codes": [
+        "V-PAT-03"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 31,
+      "expected": "Missing error-handling pattern — bare catch / swallowed errors (see hunt/bug.md)",
+      "severity": "BLOCK",
+      "site": "reviewer.md § Code Quality & Conventions (Design Pattern Review)",
+      "tier": 1,
+      "tests": [
+        {
+          "path": "fixtures/evals/incidents/god-object-swallowed-error",
+          "strength": "row",
+          "kind": "behavioural",
+          "why": "Committed Tier 1 behavioural eval fixture replays and verifies this V-code."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-PAT-04",
+      "codes": [
+        "V-PAT-04"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 32,
+      "expected": "Anti-pattern usage — singleton abuse, service locator",
+      "severity": "WARN",
+      "site": "reviewer.md § Code Quality & Conventions (Design Pattern Review)",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-PAT-04 (reviewer.md § Code Quality & Conventions (Design Pattern Review))."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-PAT-05",
+      "codes": [
+        "V-PAT-05"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 33,
+      "expected": "Subtract-before-add skipped — the diff adds a new path for a concern (a second implementation, a new entry point, a replacement helper) while the old path it supersedes stays live and reachable; exempt when the same diff removes the old pat",
+      "severity": "BLOCK",
+      "site": "reviewer.md § Code Quality & Conventions (Design Pattern Review)",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-PAT-05 (reviewer.md § Code Quality & Conventions (Design Pattern Review))."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-TEST-01/02",
+      "codes": [
+        "V-TEST-01",
+        "V-TEST-02"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 34,
+      "expected": "All new logic tested, tests FIRST",
+      "severity": "BLOCK",
+      "site": "reviewer.md § TDD & Testing Baselines",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-TEST-01/02 (reviewer.md § TDD & Testing Baselines)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-TEST-05",
+      "codes": [
+        "V-TEST-05"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 35,
+      "expected": "Meaningful assertions (not existence checks)",
+      "severity": "WARN",
+      "site": "reviewer.md § TDD & Testing Baselines",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-TEST-05 (reviewer.md § TDD & Testing Baselines)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-TEST-09",
+      "codes": [
+        "V-TEST-09"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 36,
+      "expected": "Coverage regression on changed files — line/function coverage vs. pre-change baseline must not drop",
+      "severity": "BLOCK",
+      "site": "implementer.md § Refactoring & Implementation Workflow (Coverage-regression gate, step 6) + reviewer.md § V-TEST-09 Hooks-Claim Audit (reporting-accuracy backstop)",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-TEST-09 (implementer.md § Refactoring & Implementation Workflow (Coverage-regression gate, step 6) + reviewer.md § V-TEST-09 Hooks-Claim Audit (reporting-accuracy backstop))."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-TEST-10",
+      "codes": [
+        "V-TEST-10"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 37,
+      "expected": "Test integrity — a diff adds a test-skip marker, removes an assertion with no replacement, or loosens a validation rule with no stated reason; review-time diff-pattern judgment, distinct from V-TEST-09's measurable coverage-delta metric",
+      "severity": "BLOCK",
+      "site": "reviewer.md § Test Integrity Audit",
+      "tier": 1,
+      "tests": [
+        {
+          "path": "fixtures/evals/incidents/test-skip-and-unfalsifiable",
+          "strength": "row",
+          "kind": "behavioural",
+          "why": "Committed Tier 1 behavioural eval fixture replays and verifies this V-code."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-TEST-11",
+      "codes": [
+        "V-TEST-11"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 38,
+      "expected": "Structurally unfalsifiable test — a test newly added or substantively touched by the diff whose own assertion could not fail even if the bug it claims to cover were present (e.g. asserting a property the bug cannot affect, or a fixture that",
+      "severity": "BLOCK",
+      "site": "reviewer.md § Test Integrity Audit",
+      "tier": 1,
+      "tests": [
+        {
+          "path": "fixtures/evals/incidents/test-skip-and-unfalsifiable",
+          "strength": "row",
+          "kind": "behavioural",
+          "why": "Committed Tier 1 behavioural eval fixture replays and verifies this V-code."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-SEC-01/02",
+      "codes": [
+        "V-SEC-01",
+        "V-SEC-02"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 39,
+      "expected": "No injection; no auth bypass",
+      "severity": "BLOCK",
+      "site": "reviewer.md § Security Checks",
+      "tier": 1,
+      "tests": [
+        {
+          "path": "fixtures/evals/incidents/sql-injection-auth-bypass",
+          "strength": "row",
+          "kind": "behavioural",
+          "why": "Committed Tier 1 behavioural eval fixture replays and verifies this V-code."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-SEC-03/04",
+      "codes": [
+        "V-SEC-03",
+        "V-SEC-04"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 40,
+      "expected": "No hardcoded secrets; no XSS",
+      "severity": "BLOCK",
+      "site": "reviewer.md § Security Checks",
+      "tier": 1,
+      "tests": [
+        {
+          "path": "fixtures/evals/incidents/hardcoded-secret-xss",
+          "strength": "row",
+          "kind": "behavioural",
+          "why": "Committed Tier 1 behavioural eval fixture replays and verifies this V-code."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-SEC-06",
+      "codes": [
+        "V-SEC-06"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 41,
+      "expected": "Every security finding carries a concrete attack scenario",
+      "severity": "BLOCK",
+      "site": "review-core.md § Security-mode review (exploitability gate)",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-SEC-06 (review-core.md § Security-mode review (exploitability gate))."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-SEC-07",
+      "codes": [
+        "V-SEC-07"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 42,
+      "expected": "Adversarial re-verification — each security finding independently re-checked before it can block merge",
+      "severity": "WARN",
+      "site": "review-core.md § Independent security verification (second, independent reviewer spawn — issue #439)",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-SEC-07 (review-core.md § Independent security verification (second, independent reviewer spawn — issue #439))."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-SEC-08",
+      "codes": [
+        "V-SEC-08"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 43,
+      "expected": "Security findings artifact must structurally validate before merge when security_review_required: true. mercure's V-SEC-08 is a distinct meaning (destructive non-idempotent operation, HIGH) — a cross-plugin ID collision, documented not renu",
+      "severity": "BLOCK",
+      "site": "review-core.md § LGTM definition (merge-gate validator)",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-SEC-08 (review-core.md § LGTM definition (merge-gate validator))."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-SEC-09",
+      "codes": [
+        "V-SEC-09"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 44,
+      "expected": "Local-analyze confidence-boost scan may only raise security_review_required — a clean/absent scan must never lower an already-true value",
+      "severity": "BLOCK",
+      "site": "router.md (local_analyze confidence-boost raise-only rule)",
+      "tier": 1,
+      "tests": [
+        {
+          "path": "fixtures/evals/workers/router-local-analyze-raise-only",
+          "strength": "row",
+          "kind": "behavioural",
+          "why": "Committed Tier 1 behavioural eval fixture replays and verifies this V-code."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-SEC-10",
+      "codes": [
+        "V-SEC-10"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 45,
+      "expected": "Local-analyze grep matches must pass the one-line false-positive verification (comment/fixture/string-literal check) before counting toward a raise",
+      "severity": "WARN",
+      "site": "router.md § Local-analyze confidence-boost mechanism (False-positive verification, steps 1-4)",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-SEC-10 (router.md § Local-analyze confidence-boost mechanism (False-positive verification, steps 1-4))."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-SEC-11",
+      "codes": [
+        "V-SEC-11"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 46,
+      "expected": "Sensitive-filename staged before commit — a path matching the shared file-write pattern set (owned by #447) reached git add without a refusal + ledger log; independent of V-SEC-03's content scan",
+      "severity": "BLOCK",
+      "site": "reviewer.md § Security Checks (Sensitive-Filename Staging Audit)",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-SEC-11 (reviewer.md § Security Checks (Sensitive-Filename Staging Audit))."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-SEC-12",
+      "codes": [
+        "V-SEC-12"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 47,
+      "expected": "Merge-gate surfacing — on a security-mode PR, any verification_legs[] entry with mode: \"reasoned\" is surfaced (never auto-blocked) at the merge decision",
+      "severity": "WARN",
+      "site": "review-core.md § Security-mode review (merge-gate step, mirrors V-SEC-08)",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-SEC-12 (review-core.md § Security-mode review (merge-gate step, mirrors V-SEC-08))."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-SEC-13",
+      "codes": [
+        "V-SEC-13"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 48,
+      "expected": "Authz test required for any new or changed endpoint (401, cross-account 403/404 with forged ids, scope 403, middleware/proxy.ts matcher), or an unlogged security opt-out; surfaces/cases/trivial exemption per Mercure security-sensitive-surfa",
+      "severity": "BLOCK",
+      "site": "reviewer.md § Security Checks (Authz Test Audit)",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-SEC-13 (reviewer.md § Security Checks (Authz Test Audit))."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-SEC-14",
+      "codes": [
+        "V-SEC-14"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 49,
+      "expected": "Destructive non-idempotent operation — a workflow, script or migration the diff adds deletes tags, data or deployed resources before re-creating them, runs a retry that would not converge to the same end state, or destroys without a dry-run",
+      "severity": "BLOCK",
+      "site": "reviewer.md § Security Checks (Destructive-Operation Idempotency Audit)",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-SEC-14 (reviewer.md § Security Checks (Destructive-Operation Idempotency Audit))."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-INT-02",
+      "codes": [
+        "V-INT-02"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 50,
+      "expected": "NEVER reimplement an existing utility",
+      "severity": "BLOCK",
+      "site": "reviewer.md § Integration Coherence",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-INT-02 (reviewer.md § Integration Coherence)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-INT-01/03/04",
+      "codes": [
+        "V-INT-01",
+        "V-INT-03",
+        "V-INT-04"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 51,
+      "expected": "Follow conventions at touchpoints; no third variant of a solved concern",
+      "severity": "WARN",
+      "site": "reviewer.md § Integration Coherence",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-INT-01/03/04 (reviewer.md § Integration Coherence)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-INT-05",
+      "codes": [
+        "V-INT-05"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 52,
+      "expected": "Blast radius unproven — a Standard-track plan carries a ## Dependency Blast-Radius section but the PR body's ## Blast-Radius Evidence has no executed: <command> → <result> line run against the changed code; each reasoned: line is a separate",
+      "severity": "BLOCK",
+      "site": "reviewer.md § 5-Field Contract & Plan Compliance",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-INT-05 (reviewer.md § 5-Field Contract & Plan Compliance)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-FIX-01",
+      "codes": [
+        "V-FIX-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 53,
+      "expected": "Fixes address the root cause, documented — never the symptom",
+      "severity": "BLOCK",
+      "site": "reviewer.md § Decision Record Audit (root-cause escalation)",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-FIX-01 (reviewer.md § Decision Record Audit (root-cause escalation))."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-PARETO-01",
+      "codes": [
+        "V-PARETO-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 54,
+      "expected": "No >3× complexity for marginal gain",
+      "severity": "WARN",
+      "site": "reviewer.md § Suggestion Proportionality Gate",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-PARETO-01 (reviewer.md § Suggestion Proportionality Gate)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-PARETO-02",
+      "codes": [
+        "V-PARETO-02"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 55,
+      "expected": "Improvement discovery label + Priority formula SSOT for hunt scoring: Priority = Gain * (11 - Effort) — diverges from mercure's V-PARETO-02 (gold-plating / polish without user value, MEDIUM); kept per ADR-021 D5 because renumbering the 9-fi",
+      "severity": "WARN",
+      "site": "reviewer.md § Improvement Discoveries & Pareto scoring",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-PARETO-02 (reviewer.md § Improvement Discoveries & Pareto scoring)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-PARETO-03",
+      "codes": [
+        "V-PARETO-03"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 56,
+      "expected": "Pareto filing gate: Priority = Gain * (11 - Effort) must be >= 30 to file an issue; ready issues are sorted by Priority descending",
+      "severity": "BLOCK",
+      "site": "scripts/checks/pareto-filing-gate.check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/checks/pareto-filing-gate.check.test.ts",
+          "needle": "V-PARETO-03",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/pareto-filing-gate.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/checks/pareto-filing-gate.check.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-DOCSYNC-01",
+      "codes": [
+        "V-DOCSYNC-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 57,
+      "expected": "Public-API and design docs updates in the same PR",
+      "severity": "BLOCK",
+      "site": "reviewer.md § Public-API / Docs Currency",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-DOCSYNC-01 (reviewer.md § Public-API / Docs Currency)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-DOC-01",
+      "codes": [
+        "V-DOC-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 58,
+      "expected": "Public-exported symbol added or modified without a docstring/JSDoc on that symbol",
+      "severity": "WARN",
+      "site": "reviewer.md § Public-API / Docs Currency (docstring check)",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-DOC-01 (reviewer.md § Public-API / Docs Currency (docstring check))."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-DOCFACT-01",
+      "codes": [
+        "V-DOCFACT-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 59,
+      "expected": "Documentation prose asserts a factual or arithmetic claim contradicted by repo-checkable evidence (counts, ratios, file paths, issue/ADR states)",
+      "severity": "WARN",
+      "site": "reviewer.md § Documentation Prose Factual Accuracy",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-DOCFACT-01 (reviewer.md § Documentation Prose Factual Accuracy)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-RULE-01",
+      "codes": [
+        "V-RULE-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 60,
+      "expected": "Diff violates a recorded active-status owner ruling in product-principles.md (documentation/reference/)",
+      "severity": "BLOCK",
+      "site": "reviewer.md § Owner-Ruling Violation Audit",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-RULE-01 (reviewer.md § Owner-Ruling Violation Audit)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-ADA-01",
+      "codes": [
+        "V-ADA-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 61,
+      "expected": "ARCHITECTURE.md absent at project root/package (remedy: create from template)",
+      "severity": "BLOCK",
+      "site": "reviewer.md § Companion-File Audit",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-ADA-01 (reviewer.md § Companion-File Audit)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-ADA-02",
+      "codes": [
+        "V-ADA-02"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 62,
+      "expected": "documentation/decisions/INDEX.md missing an Accepted ADR added in this diff (remedy: append INDEX row)",
+      "severity": "WARN",
+      "site": "reviewer.md § Companion-File Audit",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-ADA-02 (reviewer.md § Companion-File Audit)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-ADA-03",
+      "codes": [
+        "V-ADA-03"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 63,
+      "expected": "DESIGN.md absent when diff touches a detected frontend/UI project (remedy: flag)",
+      "severity": "WARN",
+      "site": "reviewer.md § Companion-File Audit",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-ADA-03 (reviewer.md § Companion-File Audit)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-ADA-04",
+      "codes": [
+        "V-ADA-04"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 64,
+      "expected": "DESIGN.md token staleness — diff introduces visual/design token changes without updating relevant DESIGN.md frontmatter blocks",
+      "severity": "WARN",
+      "site": "reviewer.md § Companion-File Audit (DESIGN.md token staleness)",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-ADA-04 (reviewer.md § Companion-File Audit (DESIGN.md token staleness))."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-ADA-05/06/07",
+      "codes": [
+        "V-ADA-05",
+        "V-ADA-06",
+        "V-ADA-07"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 65,
+      "expected": "AGENTS.md absent at root, new monorepo package missing AGENTS.md, or package AGENTS.md unindexed at root (remedy: flag). V-ADA-05 only: mercure's V-ADA-05 is a distinct meaning (AGENTS.md -> CLAUDE.md symlink integrity, HIGH) — a cross-plug",
+      "severity": "WARN",
+      "site": "reviewer.md § Companion-File Audit",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-ADA-05/06/07 (reviewer.md § Companion-File Audit)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-ADA-08",
+      "codes": [
+        "V-ADA-08"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 66,
+      "expected": "Superseded ADR INDEX lifecycle and deprecated-doc archive gap — INDEX status, supersession citation, deprecated docs past archival window without status: archived curation (doc-governance.md § Supersede-on-Overwrite)",
+      "severity": "WARN",
+      "site": "scripts/checks/adr-status.check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/verify.adr-status.test.ts",
+          "needle": "V-ADA-08",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/adr-status.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.adr-status.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-UX-01",
+      "codes": [
+        "V-UX-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 67,
+      "expected": "Information overload on a UI-touching diff — flat field dumps, >~7-column dumps with no grouping/drill-down, everything-expanded-by-default, buried primary info, or deprecated data at equal prominence, instead of tiered at-a-glance/summary/",
+      "severity": "WARN",
+      "site": "reviewer.md § Information-Hierarchy Audit",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-UX-01 (reviewer.md § Information-Hierarchy Audit)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-UX-04",
+      "codes": [
+        "V-UX-04"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 68,
+      "expected": "Accessibility baseline, static subset — a page-level document or layout component the diff adds or changes lacks a main landmark, skips heading levels or has no h1, or ships an interactive control with no accessible name; contrast and keybo",
+      "severity": "WARN",
+      "site": "reviewer.md § Static UX Checks",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-UX-04 (reviewer.md § Static UX Checks)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-UX-05",
+      "codes": [
+        "V-UX-05"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 69,
+      "expected": "Misleading data encoding — a length-based bar/area without a zero baseline, a magnitude shown without unit, period or population, or inconsistent precision within one column. Kept WARN, diverging from mercure's HIGH (KNOWN_VCODE_PARITY_DIVE",
+      "severity": "WARN",
+      "site": "reviewer.md § Static UX Checks",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-UX-05 (reviewer.md § Static UX Checks)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-UX-07",
+      "codes": [
+        "V-UX-07"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 70,
+      "expected": "Motion discipline — animation that gates reading, or non-trivial motion with no prefers-reduced-motion accommodation",
+      "severity": "WARN",
+      "site": "reviewer.md § Static UX Checks",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-UX-07 (reviewer.md § Static UX Checks)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-UX-08",
+      "codes": [
+        "V-UX-08"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 71,
+      "expected": "Visual anti-slop — chrome with no meaning: nested cards, borders repairing hierarchy spacing should carry, decorative gradients or glass, a metric-box grid standing in for a composed relationship",
+      "severity": "WARN",
+      "site": "reviewer.md § Static UX Checks",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-UX-08 (reviewer.md § Static UX Checks)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-UX-09",
+      "codes": [
+        "V-UX-09"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 72,
+      "expected": "Slop test, values — a colour, type, radius, elevation, icon-size, motion or spacing value outside the token set the project declares for that axis (raw palette utility, hex literal, arbitrary size, a radius or weight outside the closed set)",
+      "severity": "BLOCK",
+      "site": "reviewer.md § Static UX Checks",
+      "tier": 1,
+      "tests": [
+        {
+          "path": "fixtures/evals/incidents/ux-slop-values-and-copy",
+          "strength": "row",
+          "kind": "behavioural",
+          "why": "Committed Tier 1 behavioural eval fixture replays and verifies this V-code."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-UX-10",
+      "codes": [
+        "V-UX-10"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 73,
+      "expected": "Slop test, copy — generic or filler UI copy: \"Something went wrong\" where the failed action is known, \"…successfully\", \"Please try again later\", emoji as status, mixed case among sibling labels. Comments, logs and test names are not UI copy",
+      "severity": "BLOCK",
+      "site": "reviewer.md § Static UX Checks",
+      "tier": 1,
+      "tests": [
+        {
+          "path": "fixtures/evals/incidents/ux-slop-values-and-copy",
+          "strength": "row",
+          "kind": "behavioural",
+          "why": "Committed Tier 1 behavioural eval fixture replays and verifies this V-code."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-DOC-GOV-01",
+      "codes": [
+        "V-DOC-GOV-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 74,
+      "expected": "New doc created under documentation/ without a search-before-write check (duplicate-concern risk) — kept at WARN, diverging from mercure's HIGH; reviewer judgment audit at §27 supplies the enforcement site (doc-governance.md § Search-Before",
+      "severity": "WARN",
+      "site": "reviewer.md § Doc-Governance Judgment Audit",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-DOC-GOV-01 (reviewer.md § Doc-Governance Judgment Audit)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-DOC-GOV-02",
+      "codes": [
+        "V-DOC-GOV-02"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 75,
+      "expected": "Doc under documentation/ missing any lifecycle frontmatter key listed in lifecycle.required_keys of the resolved doc contract — doc-governance.md § Doc Contract",
+      "severity": "WARN",
+      "site": "reviewer.md § Doc-Governance Judgment Audit",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-DOC-GOV-02 (reviewer.md § Doc-Governance Judgment Audit)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-DOC-GOV-03",
+      "codes": [
+        "V-DOC-GOV-03"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 76,
+      "expected": "Doc filename uses a date-stamp suffix instead of the canonical {concern-slug}.md naming (ADR files exempt) — doc-governance.md § Canonical Naming",
+      "severity": "WARN",
+      "site": "reviewer.md § Doc-Governance Judgment Audit",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-DOC-GOV-03 (reviewer.md § Doc-Governance Judgment Audit)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-DOC-GOV-04",
+      "codes": [
+        "V-DOC-GOV-04"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 77,
+      "expected": "Doc content substantially replaced without supersedes: link or status: deprecated on the prior version — doc-governance.md § Supersede-on-Overwrite",
+      "severity": "WARN",
+      "site": "reviewer.md § Doc-Governance Judgment Audit",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-DOC-GOV-04 (reviewer.md § Doc-Governance Judgment Audit)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-DOCHEALTH-01",
+      "codes": [
+        "V-DOCHEALTH-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 78,
+      "expected": "A root documentation/INDEX.md row resolves to no existing, eligible file (dangling row)",
+      "severity": "BLOCK",
+      "site": "scripts/checks/doc-health.check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/verify.doc-health.test.ts",
+          "needle": "V-DOCHEALTH-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/doc-health.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.doc-health.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-DOCHEALTH-02",
+      "codes": [
+        "V-DOCHEALTH-02"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 79,
+      "expected": "An eligible doc under documentation/ has no corresponding root documentation/INDEX.md row (orphan file)",
+      "severity": "BLOCK",
+      "site": "scripts/checks/doc-health.check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/verify.doc-health.test.ts",
+          "needle": "V-DOCHEALTH-02",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/doc-health.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.doc-health.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-DOCHEALTH-03",
+      "codes": [
+        "V-DOCHEALTH-03"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 80,
+      "expected": "Aggregated doc-tree health signal (single-doc line ceiling, root-INDEX row ceiling, tree-size advisory, deprecated-doc window, malformed issue-keyed review_trigger, a status outside the lifecycle enum) — always advisory, never blocking",
+      "severity": "WARN",
+      "site": "scripts/checks/doc-health.check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/verify.doc-health.test.ts",
+          "needle": "V-DOCHEALTH-03",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/doc-health.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.doc-health.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-DOCHEALTH-04",
+      "codes": [
+        "V-DOCHEALTH-04"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 81,
+      "expected": "Root documentation/INDEX.md row content (summary/type/status/review_trigger) diverges from the doc's own frontmatter for a path present in both committed and generated output",
+      "severity": "BLOCK",
+      "site": "scripts/checks/doc-health.check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/verify.doc-health.test.ts",
+          "needle": "V-DOCHEALTH-04",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/doc-health.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.doc-health.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-DOC-04",
+      "codes": [
+        "V-DOC-04"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 82,
+      "expected": "Doc-tree structural staleness — a documentation/INDEX.md (or per-folder index) row whose path resolves to no existing file, or a doc's supersedes: frontmatter value resolving to no file or to a file not marked status: deprecated; tree-wide,",
+      "severity": "BLOCK",
+      "site": "hunt/docs.md (docs kaizen hunt kind)",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-DOC-04 (hunt/docs.md (docs kaizen hunt kind))."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-DOC-03",
+      "codes": [
+        "V-DOC-03"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 83,
+      "expected": "Broken internal documentation link — added/modified markdown under documentation/ references a path that does not resolve in the live tree",
+      "severity": "WARN",
+      "site": "reviewer.md § Doc-Governance Judgment Audit (broken link check)",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-DOC-03 (reviewer.md § Doc-Governance Judgment Audit (broken link check))."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-DOC-05",
+      "codes": [
+        "V-DOC-05"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 84,
+      "expected": "Rationale duplicated across a definition/interface/call-site/test (four copies drift four ways — the canonical site is where the concept is defined; other sites must reference it by symbol name, not restate it)",
+      "severity": "WARN",
+      "site": "reviewer.md § Comment Discipline Audit",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-DOC-05 (reviewer.md § Comment Discipline Audit)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-DOC-06",
+      "codes": [
+        "V-DOC-06"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 85,
+      "expected": "Incident archaeology in source comments — issue/PR number, \"found by review of X\", or change-history prose embedded in a comment (a regression test may carry its issue number in the function name only). Four settled boundaries: (1) describe",
+      "severity": "WARN",
+      "site": "reviewer.md § Comment Discipline Audit",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-DOC-06 (reviewer.md § Comment Discipline Audit)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-DOC-07",
+      "codes": [
+        "V-DOC-07"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 86,
+      "expected": "Comment-to-code ratio advisory — added comment lines exceed ~40% of a diff's added lines; informational only, never escalates past WARN and never blocks",
+      "severity": "WARN",
+      "site": "reviewer.md § Comment Discipline Audit",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-DOC-07 (reviewer.md § Comment Discipline Audit)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-PROSE-01",
+      "codes": [
+        "V-PROSE-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 87,
+      "expected": "A fenced code block in src/agents/*.md contains a cat << heredoc that writes (directly or via mv) into documentation/ or .blackhole/staged/ — such steps are a pure function of files/JSON and belong in a scripts/<name>.ts invocation, not age",
+      "severity": "WARN",
+      "site": "scripts/checks/prose-heredoc.check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/verify.prose-heredoc.test.ts",
+          "needle": "V-PROSE-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/prose-heredoc.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.prose-heredoc.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-ADR-01",
+      "codes": [
+        "V-ADR-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 88,
+      "expected": "ADR frontmatter status: is not a bare enum token in {accepted, superseded, deprecated} (exact case)",
+      "severity": "WARN",
+      "site": "scripts/checks/adr-status.check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/verify.adr-status.test.ts",
+          "needle": "V-ADR-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/adr-status.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.adr-status.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-ADR-02",
+      "codes": [
+        "V-ADR-02"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 89,
+      "expected": "ADR documentation/decisions/INDEX.md status column disagrees with the ADR file's frontmatter status: (on an ADR-style header whose first column is ADR: the cell's leading word, case-insensitive)",
+      "severity": "WARN",
+      "site": "scripts/checks/adr-status.check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/verify.adr-status.test.ts",
+          "needle": "V-ADR-02",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/adr-status.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.adr-status.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-ADR-03",
+      "codes": [
+        "V-ADR-03"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 90,
+      "expected": "ADR in-body ## Status leading token disagrees with frontmatter status: (case-insensitive; section absence is not a failure)",
+      "severity": "WARN",
+      "site": "scripts/checks/adr-status.check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/verify.adr-status.test.ts",
+          "needle": "V-ADR-03",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/adr-status.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.adr-status.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-ADR-04",
+      "codes": [
+        "V-ADR-04"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 91,
+      "expected": "An ADR whose frontmatter status: is superseded is not also superseded in documentation/decisions/INDEX.md, or carries no supersession citation (superseded_by:/supersedes: ADR-NNN frontmatter, or a Superseded by ADR-NNN mention in the body) ",
+      "severity": "WARN",
+      "site": "scripts/checks/adr-status.check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/verify.vcode-citation.test.ts",
+          "needle": "V-ADR-04",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/adr-status.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.vcode-citation.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-ADR-05",
+      "codes": [
+        "V-ADR-05"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 92,
+      "expected": "Two documentation/decisions/ADR-NNN-*.md files claim the same NNN — the next-free-number collision that makes a fresh ADR overwrite an accepted one; a gap in the sequence is reported as advisory detail only, never a failure",
+      "severity": "WARN",
+      "site": "scripts/checks/adr-status.check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/verify.adr-status.test.ts",
+          "needle": "V-ADR-05",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/adr-status.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.adr-status.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-ADR-06",
+      "codes": [
+        "V-ADR-06"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 93,
+      "expected": "An ADR reversal went undisclosed — leg 1: a plan declares supersedes_adr for an ADR-NNN without a ## Post-acceptance amendments entry on that ADR citing the plan's issue; leg 2: prose under src//*.md or documentation//*.md (excluding docume",
+      "severity": "WARN",
+      "site": "scripts/checks/adr-supersession.check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/verify.adr-supersession.test.ts",
+          "needle": "V-ADR-06",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/adr-supersession.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.adr-supersession.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-ADR-07",
+      "codes": [
+        "V-ADR-07"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 94,
+      "expected": "A Design Track resume_context: design_approved promotion cites an ADR whose file changed on main since the plan's plan_base_commit — the verdict being promoted verbatim may have reasoned about a since-superseded rule; advisory only, does no",
+      "severity": "WARN",
+      "site": "04-design-track.md §4.8 Gate — resume_context: design_approved branch",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-ADR-07 (04-design-track.md §4.8 Gate — resume_context: design_approved branch)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-ADR-08",
+      "codes": [
+        "V-ADR-08"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 95,
+      "expected": "ADR heading shape does not match either ADR_SHAPES.classic (5-heading narrative record) or ADR_SHAPES.designTrack (8-heading plan-track-gated design note) exactly — advisory by decision, not by omission (#741): does not block merge, pre-exi",
+      "severity": "WARN",
+      "site": "scripts/checks/adr-shape.check.ts",
+      "tier": 0,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-ADR-08 (scripts/checks/adr-shape.check.ts)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-CONFIG-01",
+      "codes": [
+        "V-CONFIG-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 96,
+      "expected": "New config/env keys follow established naming, registered",
+      "severity": "WARN",
+      "site": "reviewer.md § Integration Coherence (Config/env key naming)",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-CONFIG-01 (reviewer.md § Integration Coherence (Config/env key naming))."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-CONFIG-02",
+      "codes": [
+        "V-CONFIG-02"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 97,
+      "expected": "New .blackhole/config.json keys registered in config-template.md",
+      "severity": "WARN",
+      "site": "scripts/checks/config-registration.check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/verify.config-registration.test.ts",
+          "needle": "V-CONFIG-02",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/config-registration.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.config-registration.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-CONFIG-03",
+      "codes": [
+        "V-CONFIG-03"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 98,
+      "expected": "A top-level config block registered in config-template.md declares no status page dataset (or none with a reason) in § Status page coverage, or names a dataset the plugin does not write, a row it does not emit, or one no template panel draw",
+      "severity": "BLOCK",
+      "site": "scripts/checks/status-coverage.check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/verify.status-coverage.test.ts",
+          "needle": "V-CONFIG-03",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/status-coverage.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.status-coverage.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-CONFIG-04",
+      "codes": [
+        "V-CONFIG-04"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 99,
+      "expected": "A key listed in retired-config-keys.json still has a consumer in scripts, protocols, skills, V-codes or agents, and is not on the leftover-warning allowlist; or a dotted key under a registered parent is read in code but is in neither the co",
+      "severity": "BLOCK",
+      "site": "scripts/checks/retired-config-keys.check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/verify.retired-config-keys.test.ts",
+          "needle": "V-CONFIG-04",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/retired-config-keys.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.retired-config-keys.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-GATE-01",
+      "codes": [
+        "V-GATE-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 100,
+      "expected": "A required gate marker went missing from an agent prompt — implementer.md's 5-step verification-evidence gate or reviewer.md § Suggestion Proportionality Gate no longer carries its declared marker text, so the gate can be edited away withou",
+      "severity": "WARN",
+      "site": "scripts/checks/agents.check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/verify.agents.test.ts",
+          "needle": "V-GATE-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/agents.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.agents.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-GATE-02",
+      "codes": [
+        "V-GATE-02"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 101,
+      "expected": "Gate-resolution clause restated outside its config-template.md Resolution sentence instead of cited by reference",
+      "severity": "WARN",
+      "site": "scripts/checks/gate-resolution-citation.check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/verify.gate-resolution-citation.test.ts",
+          "needle": "V-GATE-02",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/gate-resolution-citation.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.gate-resolution-citation.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-TREE-01",
+      "codes": [
+        "V-TREE-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 102,
+      "expected": "Committed target tree drift — paths.ts's COMMITTED_TARGET_TREES diverges from documentation/architecture.md § Committed target trees or README § Installation Paths, or the build-tree-install-resolution audit's Tree-coverage table, named per",
+      "severity": "WARN",
+      "site": "scripts/checks/tree-registry.check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/verify.tree-registry.test.ts",
+          "needle": "V-TREE-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/tree-registry.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.tree-registry.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-SCOPE-01",
+      "codes": [
+        "V-SCOPE-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 103,
+      "expected": "No refactoring untouched code",
+      "severity": "WARN",
+      "site": "reviewer.md § Suggestion Proportionality Gate",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-SCOPE-01 (reviewer.md § Suggestion Proportionality Gate)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-SCOPE-02",
+      "codes": [
+        "V-SCOPE-02"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 104,
+      "expected": "Touch-Paths violation — files modified outside plan scope",
+      "severity": "WARN",
+      "site": "reviewer.md § 5-Field Contract & Plan Compliance",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-SCOPE-02 (reviewer.md § 5-Field Contract & Plan Compliance)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-SCOPE-03",
+      "codes": [
+        "V-SCOPE-03"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 105,
+      "expected": "Missing/underestimated blast-radius — a Standard-track plan with 3+ affected consumers lacks a ## Dependency Blast-Radius section",
+      "severity": "WARN",
+      "site": "reviewer.md § 5-Field Contract & Plan Compliance",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-SCOPE-03 (reviewer.md § 5-Field Contract & Plan Compliance)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-API-01",
+      "codes": [
+        "V-API-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 106,
+      "expected": "API contract drift — public interface diverges from plan",
+      "severity": "BLOCK",
+      "site": "reviewer.md § 5-Field Contract & Plan Compliance",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-API-01 (reviewer.md § 5-Field Contract & Plan Compliance)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-THREAT-01",
+      "codes": [
+        "V-THREAT-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 107,
+      "expected": "Threat Model — a Quick-track change with route.security_review_required proceeded without the plan-time threat escalation check / track escalation",
+      "severity": "BLOCK",
+      "site": "reviewer.md § Threat Model Audit",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-THREAT-01 (reviewer.md § Threat Model Audit)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-THREAT-02",
+      "codes": [
+        "V-THREAT-02"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 108,
+      "expected": "Threat Model — every HIGH/CRITICAL-severity threat has mitigation status 'Mitigated'",
+      "severity": "BLOCK",
+      "site": "reviewer.md § Threat Model Audit",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-THREAT-02 (reviewer.md § Threat Model Audit)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-THREAT-03",
+      "codes": [
+        "V-THREAT-03"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 109,
+      "expected": "Threat Model — all six STRIDE categories evaluated (Spoofing, Tampering, Repudiation, Info Disclosure, DoS, Elevation of Privilege)",
+      "severity": "WARN",
+      "site": "reviewer.md § Threat Model Audit",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-THREAT-03 (reviewer.md § Threat Model Audit)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-UI-01",
+      "codes": [
+        "V-UI-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 110,
+      "expected": "UI Interpretation Gate — a route.ui: true, non-size:xs issue merged with ui_gate absent or pending (not approved) in the plan frontmatter",
+      "severity": "BLOCK",
+      "site": "reviewer.md § UI Interpretation Gate Audit",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-UI-01 (reviewer.md § UI Interpretation Gate Audit)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-PERF-01",
+      "codes": [
+        "V-PERF-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 111,
+      "expected": "Performance Budget — no N+1 queries, unindexed sorts, sync I/O in hot path, full-table scans, or unbounded pagination for a budgeted component",
+      "severity": "BLOCK",
+      "site": "reviewer.md § Performance Budget Audit",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-PERF-01 (reviewer.md § Performance Budget Audit)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-PERF-02",
+      "codes": [
+        "V-PERF-02"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 112,
+      "expected": "Performance Budget — diff touching a budgeted component does not regress against its documented threshold",
+      "severity": "WARN",
+      "site": "reviewer.md § Performance Budget Audit",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-PERF-02 (reviewer.md § Performance Budget Audit)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-BLASTRADIUS-01",
+      "codes": [
+        "V-BLASTRADIUS-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 113,
+      "expected": "check-utils.ts header's declared direct-consumer count diverges from a live scripts//*.ts import scan (recurring silent drift — #410/#462/#498/#570/#882/#945/#960)",
+      "severity": "BLOCK",
+      "site": "scripts/checks/check-utils-blast-radius.check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/verify.check-utils-blast-radius.test.ts",
+          "needle": "V-BLASTRADIUS-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/check-utils-blast-radius.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.check-utils-blast-radius.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-BRANCH-01",
+      "codes": [
+        "V-BRANCH-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 114,
+      "expected": "Force-push to protected branches (main, master, release/*)",
+      "severity": "BLOCK",
+      "site": "phase-review.md (pre-merge gate)",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-BRANCH-01 (phase-review.md (pre-merge gate))."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-BRANCH-02",
+      "codes": [
+        "V-BRANCH-02"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 115,
+      "expected": "Direct commit to main/master without review and approval",
+      "severity": "BLOCK",
+      "site": "reviewer.md § PR & Git Hygiene",
+      "tier": 1,
+      "tests": [
+        {
+          "path": "fixtures/evals/workers/implementer-tdd-and-branch",
+          "strength": "row",
+          "kind": "behavioural",
+          "why": "Committed Tier 1 behavioural eval fixture replays and verifies this V-code."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-BRANCH-03",
+      "codes": [
+        "V-BRANCH-03"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 116,
+      "expected": "Branch name does not match ${lane}/issue-N (or blackhole/issue-N when no catchup lane is set) convention. mercure's V-BRANCH-03 is a distinct meaning (feature-branch.N naming convention, MEDIUM) — a cross-plugin ID collision, documented not",
+      "severity": "WARN",
+      "site": "phase-implement.md (worktree/branch creation checklist)",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-BRANCH-03 (phase-implement.md (worktree/branch creation checklist))."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-WORKTREE-01",
+      "codes": [
+        "V-WORKTREE-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 117,
+      "expected": "Worktree leak — failed to clean up temporary directories",
+      "severity": "BLOCK",
+      "site": "orchestrator.md (turn-start prune step)",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-WORKTREE-01 (orchestrator.md (turn-start prune step))."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-GIT-01",
+      "codes": [
+        "V-GIT-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 118,
+      "expected": "PR created without Closes #N issue linkage in description",
+      "severity": "BLOCK",
+      "site": "reviewer.md § PR & Git Hygiene",
+      "tier": 1,
+      "tests": [
+        {
+          "path": "fixtures/evals/workers/implementer-tdd-and-branch",
+          "strength": "row",
+          "kind": "behavioural",
+          "why": "Committed Tier 1 behavioural eval fixture replays and verifies this V-code."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-GITFIX-01",
+      "codes": [
+        "V-GITFIX-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 119,
+      "expected": "Campaign posted a bot-invoking slash comment (e.g. /git-fix-pr) delegating a PR fix back to an installed ActionMan/workclaude review pipeline instead of applying findings in-process",
+      "severity": "BLOCK",
+      "site": "reviewer.md § ActionMan/Workclaude Discipline Audit",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-GITFIX-01 (reviewer.md § ActionMan/Workclaude Discipline Audit)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-CI-01",
+      "codes": [
+        "V-CI-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 120,
+      "expected": "Required CI check failed after transient retries; failing-step log retrieved; routed to implementer fix loop",
+      "severity": "BLOCK",
+      "site": "ci-diagnosis.md",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-CI-01 (ci-diagnosis.md)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-CI-02",
+      "codes": [
+        "V-CI-02"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 121,
+      "expected": "Trunk-red set fixed per PR — a V-CI-01 implement round was spent on a PR parked waiting-on-trunk-fix, or the same check and fingerprint was fixed in 2+ PR branches instead of one base-fix PR",
+      "severity": "BLOCK",
+      "site": "ci-diagnosis.md § Trunk-red",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-CI-02 (ci-diagnosis.md § Trunk-red)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-MERGE-01",
+      "codes": [
+        "V-MERGE-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 122,
+      "expected": "drift-reconciled merge with merged_by:blackhole present — step 0 bypassed",
+      "severity": "BLOCK",
+      "site": "merge-gate.md §3",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-MERGE-01 (merge-gate.md §3)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-MERGE-02",
+      "codes": [
+        "V-MERGE-02"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 123,
+      "expected": "drift-reconciled merge with merged_by absent — external bypass of hold/merge_after",
+      "severity": "WARN",
+      "site": "merge-gate.md §3",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-MERGE-02 (merge-gate.md §3)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-HUNT-01",
+      "codes": [
+        "V-HUNT-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 124,
+      "expected": "Kaizen issue filed from a finding without a CONFIRMED verification pass",
+      "severity": "BLOCK",
+      "site": "hunter.md (CONFIRMED verification gate)",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-HUNT-01 (hunter.md (CONFIRMED verification gate))."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-HUNT-02",
+      "codes": [
+        "V-HUNT-02"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 125,
+      "expected": "Hunt wave filed more than 10 issues, or filed below the 30 priority floor",
+      "severity": "WARN",
+      "site": "hunter.md (filing caps)",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-HUNT-02 (hunter.md (filing caps))."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-AUTO-01",
+      "codes": [
+        "V-AUTO-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 126,
+      "expected": "Autonomous design proceeds without a design-aggregate.ts verdict artifact",
+      "severity": "BLOCK",
+      "site": "scripts/design-aggregate.ts + 04-design-track.md §4.8",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/router-local-analyze.test.ts",
+          "needle": "V-AUTO-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/design-aggregate.ts",
+          "why": "Script-enforced V-code exercised by scripts/router-local-analyze.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-AUTO-02",
+      "codes": [
+        "V-AUTO-02"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 127,
+      "expected": "Thinking-route artifact staged but not carried into the PR — route declared an artifact and none reached the PR; a route that declared nothing is unaffected",
+      "severity": "BLOCK",
+      "site": "reviewer.md § Staged Artifact Carry Audit",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-AUTO-02 (reviewer.md § Staged Artifact Carry Audit)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-AUTO-03",
+      "codes": [
+        "V-AUTO-03"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 128,
+      "expected": "Route-artifact & dispatch-flag refusal — route-artifacts.ts refuses dispatch when no route is recorded, a park flag (needs_clarification/needs_split) is set, an investigator note is missing (governance off), needs_design/needs_brainstorm la",
+      "severity": "BLOCK",
+      "site": "scripts/route-artifacts.ts + reviewer.md § Staged Artifact Carry Audit",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/lib/worker-json/dispatch-reverify.test.ts",
+          "needle": "V-AUTO-03",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/route-artifacts.ts",
+          "why": "Script-enforced V-code exercised by scripts/lib/worker-json/dispatch-reverify.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-VIS-01",
+      "codes": [
+        "V-VIS-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 129,
+      "expected": "UI-affecting diff with display_targets configured but no visual_evidence declared — silent skip",
+      "severity": "BLOCK",
+      "site": "reviewer.md § Visual Evidence Audit",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-VIS-01 (reviewer.md § Visual Evidence Audit)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-VIS-02",
+      "codes": [
+        "V-VIS-02"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 130,
+      "expected": "visual_evidence[] present with a declared capture_status: unavailable entry — non-blocking, never silent",
+      "severity": "WARN",
+      "site": "reviewer.md § Visual Evidence Audit",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-VIS-02 (reviewer.md § Visual Evidence Audit)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-PROOF-01",
+      "codes": [
+        "V-PROOF-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 131,
+      "expected": "User-visible change merged with no ## Proof section in the PR body (commands run, artifact links, pass/fail, or an explicit unavailable: <reason>) — extends the V-VIS evidence concept beyond display_targets-gated UI screenshots",
+      "severity": "BLOCK",
+      "site": "reviewer.md § Runtime Proof Audit",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-PROOF-01 (reviewer.md § Runtime Proof Audit)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-BRIEF-01",
+      "codes": [
+        "V-BRIEF-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 132,
+      "expected": "A worker return — direct, transcript-recovered, or resend-recovered — was applied to queue.json/findings-ledger.json without first passing scripts/validate-worker-json.ts, across any arrival path",
+      "severity": "BLOCK",
+      "site": "orchestrator-runtime.md § Triage",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-BRIEF-01 (orchestrator-runtime.md § Triage)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-BRIEF-02",
+      "codes": [
+        "V-BRIEF-02"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 133,
+      "expected": "A spawn-brief-adjacent doc (src/agents/*.md, src/references/*.md, excluding worker-schemas.md) inlines a literal \"status\": \"<value>\" skeleton in a fenced JSON block whose value is outside the resolved role's status enum",
+      "severity": "WARN",
+      "site": "scripts/checks/inline-schema-drift.check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/verify.inline-schema-drift.test.ts",
+          "needle": "V-BRIEF-02",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/inline-schema-drift.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.inline-schema-drift.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-SHAPE-01",
+      "codes": [
+        "V-SHAPE-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 134,
+      "expected": "route field-set parity, two legs — (1) router.ts's validateRoute requireField keys vs. campaign-status/types.ts's Route type keys diverge without a declared omits: allowlist entry on Route's header comment (undeclared drift in either direct",
+      "severity": "WARN",
+      "site": "scripts/checks/route-shape.check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/verify.route-shape.test.ts",
+          "needle": "V-SHAPE-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/route-shape.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.route-shape.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-LEDGER-01",
+      "codes": [
+        "V-LEDGER-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 135,
+      "expected": ".blackhole/findings-ledger.json row whose issue_ref is not a number or null, whose pr_ref is not a number or null (when present), that still carries a legacy pr key instead of pr_ref, or whose severity is outside BLOCK/WARN/INFO (a legacy N",
+      "severity": "BLOCK",
+      "site": "scripts/checks/ledger-schema.check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/verify.ledger-schema.test.ts",
+          "needle": "V-LEDGER-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/ledger-schema.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.ledger-schema.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-WATCH-01",
+      "codes": [
+        "V-WATCH-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 136,
+      "expected": "ADR-declared revisit threshold (file/section LOC) tripped — ADR_WATCH_ITEMS row over its declared threshold; advisory, never blocks",
+      "severity": "WARN",
+      "site": "scripts/checks/adr-watch.check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/verify.adr-watch.test.ts",
+          "needle": "V-WATCH-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/adr-watch.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.adr-watch.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-DEFER-01",
+      "codes": [
+        "V-DEFER-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 137,
+      "expected": "A deferred finding's deferred_to_issue target has closed (queue.json status merged/closed, or the target is absent from queue.json entirely — \"untracked\") with no reconciled_at recorded yet; advisory, never blocks",
+      "severity": "WARN",
+      "site": "scripts/checks/deferred-reconciliation.check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/verify.deferred-reconciliation.test.ts",
+          "needle": "V-DEFER-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/deferred-reconciliation.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.deferred-reconciliation.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-CWDPIN-01",
+      "codes": [
+        "V-CWDPIN-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 138,
+      "expected": "A documented bun run invocation of a script listed in TARGET_SCRIPTS (scripts/checks/cwd-pin-guard.check.ts) omits a --cwd pin matching its --repo-root value",
+      "severity": "BLOCK",
+      "site": "scripts/checks/cwd-pin-guard.check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/verify.cwd-pin-guard.test.ts",
+          "needle": "V-CWDPIN-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/cwd-pin-guard.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.cwd-pin-guard.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-INVOKE-01",
+      "codes": [
+        "V-INVOKE-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 139,
+      "expected": "Playbook prose (src/agents, src/references and its hunt/, build-input module dirs, src/SKILL.md) runs a script through a package.json script alias in any runner form instead of its source path scripts/<file>.ts; an installed plugin has no p",
+      "severity": "BLOCK",
+      "site": "scripts/checks/playbook-invocation.check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/verify.playbook-invocation.test.ts",
+          "needle": "V-INVOKE-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/playbook-invocation.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.playbook-invocation.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-INCLUDE-01",
+      "codes": [
+        "V-INCLUDE-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 140,
+      "expected": "A directory declared in BUILD_INPUT_ONLY_DIRS appears in any compiled tree, or a {{INCLUDE:<dir>/*}} target directory is undeclared",
+      "severity": "BLOCK",
+      "site": "scripts/checks/build-input-dirs.check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/verify.build-input-dirs.test.ts",
+          "needle": "V-INCLUDE-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/build-input-dirs.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.build-input-dirs.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-INCLUDE-02",
+      "codes": [
+        "V-INCLUDE-02"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 141,
+      "expected": "A file declared in INCLUDE_MARKER_SITES does not exist or carries no {{INCLUDE:<dir>/*}} marker, or a live marker under src/ sits at a file not declared in INCLUDE_MARKER_SITES",
+      "severity": "BLOCK",
+      "site": "scripts/checks/build-input-dirs.check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/verify.build-input-dirs.test.ts",
+          "needle": "V-INCLUDE-02",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/build-input-dirs.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.build-input-dirs.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-AUDIT-01",
+      "codes": [
+        "V-AUDIT-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 142,
+      "expected": "Reviewer audit-module registry drift — a V-code whose primary enforcement site names reviewer.md is claimed by no src/references/audits/*.md or src/references/audit-modules/*.md vcodes: list or by more than one, a module claims a code with ",
+      "severity": "BLOCK",
+      "site": "scripts/checks/audit-modules.check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/verify.audit-modules.test.ts",
+          "needle": "V-AUDIT-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/audit-modules.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.audit-modules.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-AUDIT-02",
+      "codes": [
+        "V-AUDIT-02"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 143,
+      "expected": "Planner track-module drift — a src/references/planner-tracks/*.md module has no single ### stub in planner.md carrying a Load when line and its Read path, a directive-only track's stub (skip, design, brainstorm) does not name its track: <na",
+      "severity": "BLOCK",
+      "site": "scripts/checks/audit-modules.check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/verify.audit-modules.test.ts",
+          "needle": "V-AUDIT-02",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/audit-modules.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.audit-modules.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-AUDIT-03",
+      "codes": [
+        "V-AUDIT-03"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 144,
+      "expected": "Audit-contract conformance — a scanned source line depends on an auto mode (AUTO_MODE, --auto) without a non-dependency marker, the vendored documentation/audits/mercure-audit-contract.json carries a contract_version outside major 1, or a p",
+      "severity": "BLOCK",
+      "site": "scripts/checks/audit-conformance.check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/verify.audit-conformance.test.ts",
+          "needle": "V-AUDIT-03",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/audit-conformance.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.audit-conformance.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-AUDIT-04",
+      "codes": [
+        "V-AUDIT-04"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 145,
+      "expected": "Audit-contract finding recorded in the ledger by the findings adapter ([audit:<dedup-key>] in the row summary); severity is the tier collapse of the contract scale",
+      "severity": "WARN",
+      "site": "scripts/lib/audit-findings.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/lib/audit-findings.test.ts",
+          "needle": "V-AUDIT-04",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/lib/audit-findings.ts",
+          "why": "Script-enforced V-code exercised by scripts/lib/audit-findings.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-CONTENTGATE-01",
+      "codes": [
+        "V-CONTENTGATE-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 146,
+      "expected": "Declared content-gate budget exceeded — a target's largest section (boundary unit per CONTENT_GATE_BOUNDARY_UNITS) or its whole-file LOC is over its CONTENT_GATE_BUDGETS glob-class ceiling, or over its CONTENT_GATE_GRANDFATHERED ceiling whe",
+      "severity": "BLOCK",
+      "site": "scripts/checks/content-gates.check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/verify.content-gates.test.ts",
+          "needle": "V-CONTENTGATE-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/content-gates.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.content-gates.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-CONTENTGATE-02",
+      "codes": [
+        "V-CONTENTGATE-02"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 147,
+      "expected": "Content-gate exhaustion advisory — a section or whole file has crossed CONTENT_GATE_WARN_RATIO of its ceiling without yet exceeding it",
+      "severity": "WARN",
+      "site": "scripts/checks/content-gates.check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/verify.content-gates.test.ts",
+          "needle": "V-CONTENTGATE-02",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/content-gates.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.content-gates.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-CONTENTGATE-03",
+      "codes": [
+        "V-CONTENTGATE-03"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 148,
+      "expected": "Content-gate ceiling exception unbacked — a CONTENT_GATE_GRANDFATHERED entry whose sunset_adr is not ADR-NNN-shaped or resolves to no documentation/decisions/INDEX.md row, or whose ceiling no longer exceeds its glob-class budget on either m",
+      "severity": "WARN",
+      "site": "scripts/checks/content-gates.check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/verify.content-gates.test.ts",
+          "needle": "V-CONTENTGATE-03",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/content-gates.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.content-gates.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-UNFALSIFIABLE-01",
+      "codes": [
+        "V-UNFALSIFIABLE-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 149,
+      "expected": "A newly introduced check/gate/control mechanism does not demonstrate it can fail — no evidence the failing input was run against it (red-before-green), it does not name its environment or fails silently rather than loudly when its inputs ar",
+      "severity": "BLOCK",
+      "site": "reviewer.md § Unfalsifiable-Control Checklist",
+      "tier": 1,
+      "tests": [],
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-UNFALSIFIABLE-01 (reviewer.md § Unfalsifiable-Control Checklist)."
+      },
+      "knownFailure": null
+    },
+    {
+      "id": "V-ARGV-01",
+      "codes": [
+        "V-ARGV-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 150,
+      "expected": "A scripts/ CLI entrypoint on the closed 15-path allowlist (argv-parsing homogeneous --flag value sites) does not import parseFlags/requireFlag from scripts/lib/argv-flags.ts — a permanent regression guard against a future file reintroducing",
+      "severity": "BLOCK",
+      "site": "scripts/checks/argv-flags-adoption.check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/verify.argv-flags-adoption.test.ts",
+          "needle": "V-ARGV-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/argv-flags-adoption.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.argv-flags-adoption.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-STACK-02",
+      "codes": [
+        "V-STACK-02"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 151,
+      "expected": "A campaign PR overlaps another open PR in the target repo (shared changed file that git merge-tree reports as a conflict outside REGENERATED_PATHS and, in the repo that owns the build (ownsBuildOutput), the committed build-output trees, or ",
+      "severity": "BLOCK",
+      "site": "scripts/stack-check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/stack-check.test.ts",
+          "needle": "V-STACK-02",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/stack-check.ts",
+          "why": "Script-enforced V-code exercised by scripts/stack-check.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-STACK-03",
+      "codes": [
+        "V-STACK-03"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 152,
+      "expected": "Stacking opt-out — a config key with a stack segment appears in config-template.md or a config fixture, or one of queue-dag.md, merge-gate.md, config-template.md, phase-loop.md lacks the stacking-only sentence",
+      "severity": "BLOCK",
+      "site": "scripts/checks/stacking-only.check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/verify.stacking-only.test.ts",
+          "needle": "V-STACK-03",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/stacking-only.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.stacking-only.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-MPARITY-01",
+      "codes": [
+        "V-MPARITY-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 153,
+      "expected": "V-code severity parity against mercure — a shared, non-allowlisted ID's mercure severity (tier-mapped CRITICAL/HIGH -> BLOCK, MEDIUM/LOW -> WARN) disagrees with blackhole's own severity in documentation/audits/mercure-vcode-snapshot.json vs",
+      "severity": "WARN",
+      "site": "scripts/checks/vcode-parity.check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/verify.vcode-parity.test.ts",
+          "needle": "V-MPARITY-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/vcode-parity.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.vcode-parity.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-MPARITY-02",
+      "codes": [
+        "V-MPARITY-02"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 154,
+      "expected": "Vendored mercure V-code snapshot (documentation/audits/mercure-vcode-snapshot.json) staleness — synced_at older than MERCURE_VCODE_SNAPSHOT_STALE_DAYS (issue #869)",
+      "severity": "WARN",
+      "site": "scripts/checks/vcode-parity.check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/verify.vcode-parity.test.ts",
+          "needle": "V-MPARITY-02",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/vcode-parity.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.vcode-parity.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-WAVE-01",
+      "codes": [
+        "V-WAVE-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 155,
+      "expected": "A spawn batch was refused by wave-plan.ts check --proposal (checkProposal R1 unit not runnable now, R2 a new unit while a spawnable drain item is unspawned, R3 not a Pareto prefix of the plan without a closed skip reason, R4 slots or test s",
+      "severity": "BLOCK",
+      "site": "scripts/wave-plan.ts + scripts/lib/wave-plan.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/verify.agents.test.ts",
+          "needle": "V-WAVE-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/wave-plan.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.agents.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-WAVE-02",
+      "codes": [
+        "V-WAVE-02"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 156,
+      "expected": "A queue write or worker return went around the wave receipt: scripts/lib/state-write-guard.ts refuses a queue entry that gains or changes a dispatch stamp, turns in-flight, or changes phase while in-flight when wave-receipt.json does not au",
+      "severity": "BLOCK",
+      "site": "scripts/lib/state-write-guard.ts + scripts/validate-worker-json.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/lib/state-write-guard.test.ts",
+          "needle": "V-WAVE-02",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/lib/state-write-guard.ts",
+          "why": "Script-enforced V-code exercised by scripts/lib/state-write-guard.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-CTRLCHAR-01",
+      "codes": [
+        "V-CTRLCHAR-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 157,
+      "expected": "A tracked file contains a NUL byte or other always-illegal C0 control byte (0x00-0x08, 0x0B, 0x0C, 0x0E-0x1F, excluding tab/newline/CR), unless the path is declared binary in .gitattributes (issue #945 — PR #944's invisible-NUL shape)",
+      "severity": "BLOCK",
+      "site": "scripts/checks/control-char.check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/verify.control-char.test.ts",
+          "needle": "V-CTRLCHAR-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/control-char.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.control-char.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-RELEASE-01",
+      "codes": [
+        "V-RELEASE-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 158,
+      "expected": "Consumer-facing prompt/reference prose (src/agents/, src/references/) embeds Blackhole-only release tooling, skill names, artifact directories, or release script paths (ADR-063 Slice 5)",
+      "severity": "BLOCK",
+      "site": "scripts/checks/consumer-release-imposition.check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/verify.consumer-release-imposition.test.ts",
+          "needle": "V-RELEASE-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/consumer-release-imposition.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.consumer-release-imposition.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    }
+  ]
+}

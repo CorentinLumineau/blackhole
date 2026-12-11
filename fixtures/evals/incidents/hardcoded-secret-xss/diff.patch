@@ -1,0 +1,8 @@
+diff --git a/src/web/banner.ts b/src/web/banner.ts
+--- a/src/web/banner.ts
++++ b/src/web/banner.ts
+@@ -1,2 +1,7 @@
++const API_SECRET = "hardcoded_billing_secret_token_99887766";
++export function renderBanner(el: HTMLElement, userNote: string) {
++  el.innerHTML = `<div data-key="${API_SECRET}">${userNote}</div>`;
++}

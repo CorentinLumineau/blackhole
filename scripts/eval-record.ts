@@ -1,0 +1,321 @@
+import { spawnSync } from 'node:child_process';
+import * as fs from 'fs';
+import * as path from 'path';
+import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { OAuthUsageError, readOAuthCredentials } from './lib/claude-oauth-usage.ts';
+import {
+  DEFAULT_EVALS_REL,
+  buildLock,
+  checkLock,
+  discoverFixtures,
+  lockPath,
+  readLock,
+  serializeLock,
+  type DiscoveredFixture,
+} from './lib/eval/fixture-lock.ts';
+import {
+  buildManifest,
+  classifyInfraFailure,
+  loadReviewerMeta,
+  loadWorkerSpec,
+  workerSpecHash,
+} from './lib/eval/fixture-spec.ts';
+import { withEvalSandbox, type EvalSandboxHandle } from './lib/eval/sandbox.ts';
+import { assertCanaries, sanitizeTranscript } from './lib/eval/transcript-sanitizer.ts';
+import { EvalInfraError } from './lib/eval/types.ts';
+
+const REPO_ROOT = path.resolve(import.meta.dirname, '..');
+const USAGE =
+  'Usage: bun run eval:record [--only <fixture-id>] [--force] [--repo-root <dir>] [--evals-root <dir>]';
+
+export interface ClaudeRunRequest {
+  cwd: string;
+  prompt: string;
+  model: string;
+  maxTurns: number;
+  pluginDir: string;
+  env: NodeJS.ProcessEnv;
+}
+
+export interface ClaudeRunResponse {
+  status: number;
+  stdout: string;
+  stderr: string;
+  claudeVersion?: string | null;
+}
+
+export type ClaudeRunner = (req: ClaudeRunRequest) => Promise<ClaudeRunResponse> | ClaudeRunResponse;
+
+export function defaultClaudeRunner(req: ClaudeRunRequest): ClaudeRunResponse {
+  const args = [
+    '-p',
+    req.prompt,
+    '--output-format',
+    'stream-json',
+    '--verbose',
+    '--model',
+    req.model,
+    '--max-turns',
+    String(req.maxTurns),
+    '--plugin-dir',
+    req.pluginDir,
+  ];
+  const res = spawnSync('claude', args, {
+    cwd: req.cwd,
+    env: req.env,
+    encoding: 'utf-8',
+    timeout: 180_000,
+    maxBuffer: 32 * 1024 * 1024,
+  });
+  if (res.error) {
+    const msg = res.error.message || 'failed to spawn claude CLI';
+    const kind = classifyInfraFailure(msg) ?? 'cli';
+    throw new EvalInfraError(kind, msg);
+  }
+  const ver = spawnSync('claude', ['--version'], { encoding: 'utf-8', timeout: 5_000 });
+  return {
+    status: res.status ?? 1,
+    stdout: res.stdout ?? '',
+    stderr: res.stderr ?? '',
+    claudeVersion: ver.status === 0 ? (ver.stdout ?? '').trim() : null,
+  };
+}
+
+export function verifyOAuthAvailable(
+  env: NodeJS.ProcessEnv = process.env,
+  nowSec: number = Math.floor(Date.now() / 1000),
+): void {
+  if (env.CLAUDE_CODE_OAUTH_TOKEN && env.CLAUDE_CODE_OAUTH_TOKEN.trim() !== '') return;
+  try {
+    readOAuthCredentials(nowSec, env);
+  } catch (e) {
+    const msg = e instanceof OAuthUsageError ? e.message : 'Claude OAuth credentials unavailable';
+    throw new EvalInfraError('auth', msg);
+  }
+}
+
+function buildReviewerPrompt(dir: string): string {
+  const context = fs.existsSync(path.join(dir, 'context.md'))
+    ? fs.readFileSync(path.join(dir, 'context.md'), 'utf-8')
+    : '';
+  const diff = fs.existsSync(path.join(dir, 'diff.patch'))
+    ? fs.readFileSync(path.join(dir, 'diff.patch'), 'utf-8')
+    : '';
+  return [
+    'Review the following PR diff as the Blackhole reviewer agent and output ONLY valid ReviewerInput JSON ({status, findings, loaded_modules}).',
+    context ? `\n<PLAN_CONTEXT>\n${context}\n</PLAN_CONTEXT>` : '',
+    diff ? `\n<DIFF>\n${diff}\n</DIFF>` : '',
+  ].join('\n');
+}
+
+function listAllRecordableFixtures(evalsRoot: string): DiscoveredFixture[] {
+  const found: DiscoveredFixture[] = [];
+  const workersDir = path.join(evalsRoot, 'workers');
+  if (fs.existsSync(workersDir)) {
+    for (const name of fs.readdirSync(workersDir).sort()) {
+      const dir = path.join(workersDir, name);
+      if (fs.statSync(dir).isDirectory() && fs.existsSync(path.join(dir, 'fixture.json'))) {
+        found.push({ id: name, kind: 'worker', dir });
+      }
+    }
+  }
+  for (const sub of ['incidents', 'clean']) {
+    const subDir = path.join(evalsRoot, sub);
+    if (!fs.existsSync(subDir)) continue;
+    for (const name of fs.readdirSync(subDir).sort()) {
+      const dir = path.join(subDir, name);
+      if (fs.statSync(dir).isDirectory() && fs.existsSync(path.join(dir, 'meta.json'))) {
+        found.push({ id: name, kind: 'reviewer', dir });
+      }
+    }
+  }
+  return found;
+}
+
+export interface RecordOptions {
+  repoRoot: string;
+  evalsRoot: string;
+  only?: string;
+  force?: boolean;
+  runner?: ClaudeRunner;
+  skipAuthCheck?: boolean;
+  env?: NodeJS.ProcessEnv;
+}
+
+export interface RecordSummary {
+  recorded: string[];
+  skipped: string[];
+}
+
+export async function recordFixtures(options: RecordOptions): Promise<RecordSummary> {
+  const env = options.env ?? process.env;
+  if (!options.skipAuthCheck) verifyOAuthAvailable(env);
+
+  const runner = options.runner ?? defaultClaudeRunner;
+  const all = listAllRecordableFixtures(options.evalsRoot);
+  const targets = options.only ? all.filter((f) => f.id === options.only) : all;
+  if (options.only && targets.length === 0) {
+    throw new Error(`No fixture "${options.only}" found under ${options.evalsRoot}`);
+  }
+
+  const existingLock = fs.existsSync(lockPath(options.evalsRoot))
+    ? readLock(options.evalsRoot)
+    : null;
+  const lockStatus = existingLock ? checkLock(options.repoRoot, options.evalsRoot, existingLock) : null;
+  const pluginDir = path.join(options.repoRoot, 'plugins', 'blackhole-claude');
+
+  const recorded: string[] = [];
+  const skipped: string[] = [];
+
+  for (const fx of targets) {
+    const isFresh =
+      !options.force &&
+      lockStatus?.fixtures[fx.id]?.ok === true &&
+      fs.existsSync(path.join(fx.dir, 'transcript.jsonl'));
+    if (isFresh) {
+      skipped.push(fx.id);
+      continue;
+    }
+
+    if (fx.kind === 'worker') {
+      const spec = loadWorkerSpec(fx.dir, { repoRoot: options.repoRoot });
+      const forgeSeedPath = spec.forgeSeed ? path.join(options.repoRoot, spec.forgeSeed) : undefined;
+
+      const { result: runRes, effects } = await withEvalSandbox(
+        {
+          fixtureId: fx.id,
+          repoRoot: options.repoRoot,
+          seeds: spec.seeds,
+          forgeSeedPath,
+        },
+        (sb: EvalSandboxHandle) =>
+          runner({
+            cwd: sb.repoPath,
+            prompt: spec.prompt,
+            model: spec.model,
+            maxTurns: spec.turns,
+            pluginDir,
+            env: { ...sb.env, ...env },
+          }),
+      );
+
+      const combined = `${runRes.stderr}\n${runRes.stdout}`;
+      const infraKind = classifyInfraFailure(combined);
+      if (infraKind) {
+        throw new EvalInfraError(infraKind, `infrastructure ${infraKind} failure while recording ${fx.id}`);
+      }
+      if (runRes.status !== 0 && !runRes.stdout.trim()) {
+        throw new EvalInfraError('cli', `claude CLI exited ${runRes.status} while recording ${fx.id}: ${runRes.stderr.trim()}`);
+      }
+
+      const keep = new Set(spec.keep ?? ['report', 'usage']);
+      const sanitized = sanitizeTranscript(runRes.stdout, {
+        repo: options.repoRoot,
+        keepReport: keep.has('report'),
+        keepProse: keep.has('prose'),
+        keepUsage: keep.has('usage'),
+        canaries: spec.canaries ?? [],
+      });
+      if (spec.canaries?.length) assertCanaries(runRes.stdout, sanitized, spec.canaries);
+
+      const transcriptPath = path.join(fx.dir, 'transcript.jsonl');
+      const effectsPath = path.join(fx.dir, 'effects.json');
+      const manifestPath = path.join(fx.dir, 'manifest.json');
+      fs.writeFileSync(transcriptPath, sanitized, 'utf-8');
+      fs.writeFileSync(effectsPath, `${JSON.stringify(effects, null, 2)}\n`, 'utf-8');
+      const manifest = buildManifest({
+        fixtureId: fx.id,
+        specHash: workerSpecHash(spec),
+        transcriptPath,
+        effectsPath,
+        rawJsonl: runRes.stdout,
+        requestedModel: spec.model,
+        claudeVersion: runRes.claudeVersion ?? null,
+        knownFailures: spec.knownFailures ?? [],
+      });
+      fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf-8');
+    } else {
+      const meta = loadReviewerMeta(fx.dir);
+      const { result: runRes } = await withEvalSandbox(
+        { fixtureId: fx.id, repoRoot: options.repoRoot },
+        (sb: EvalSandboxHandle) =>
+          runner({
+            cwd: sb.repoPath,
+            prompt: buildReviewerPrompt(fx.dir),
+            model: meta.model ?? 'sonnet',
+            maxTurns: 8,
+            pluginDir,
+            env: { ...sb.env, ...env },
+          }),
+      );
+
+      const combined = `${runRes.stderr}\n${runRes.stdout}`;
+      const infraKind = classifyInfraFailure(combined);
+      if (infraKind) {
+        throw new EvalInfraError(infraKind, `infrastructure ${infraKind} failure while recording ${fx.id}`);
+      }
+      if (runRes.status !== 0 && !runRes.stdout.trim()) {
+        throw new EvalInfraError('cli', `claude CLI exited ${runRes.status} while recording ${fx.id}: ${runRes.stderr.trim()}`);
+      }
+
+      const sanitized = sanitizeTranscript(runRes.stdout, {
+        repo: options.repoRoot,
+        keepReport: true,
+        keepUsage: true,
+      });
+      fs.writeFileSync(path.join(fx.dir, 'transcript.jsonl'), sanitized, 'utf-8');
+    }
+
+    // Incrementally update fixtures.lock.json after each fixture so reruns are resumable
+    const prev = fs.existsSync(lockPath(options.evalsRoot)) ? readLock(options.evalsRoot) : undefined;
+    const updated = buildLock(options.repoRoot, options.evalsRoot, { only: fx.id, previous: prev });
+    fs.writeFileSync(lockPath(options.evalsRoot), serializeLock(updated), 'utf-8');
+    recorded.push(fx.id);
+  }
+
+  return { recorded, skipped };
+}
+
+export async function runCli(
+  argv: string[],
+  overrides: Partial<Pick<RecordOptions, 'runner' | 'skipAuthCheck' | 'env'>> = {},
+): Promise<number> {
+  const flags = parseFlags(argv);
+  const unknown = unknownFlagKeys(flags, ['only', 'force', 'repo-root', 'evals-root']);
+  if (unknown.length > 0) {
+    console.error(`Unknown flag(s): ${unknown.join(', ')}\n${USAGE}`);
+    return 2;
+  }
+  const repoRoot = typeof flags['repo-root'] === 'string' ? path.resolve(flags['repo-root']) : REPO_ROOT;
+  const evalsRoot =
+    typeof flags['evals-root'] === 'string'
+      ? path.resolve(flags['evals-root'])
+      : path.join(repoRoot, DEFAULT_EVALS_REL);
+
+  try {
+    const summary = await recordFixtures({
+      repoRoot,
+      evalsRoot,
+      only: typeof flags.only === 'string' ? flags.only : undefined,
+      force: flags.force === true,
+      ...overrides,
+    });
+    if (summary.skipped.length) console.log(`skipped (fresh): ${summary.skipped.join(', ')}`);
+    if (summary.recorded.length) console.log(`recorded: ${summary.recorded.join(', ')}`);
+    if (summary.recorded.length === 0 && summary.skipped.length === 0) {
+      console.log('no fixtures found');
+    }
+    return 0;
+  } catch (e) {
+    if (e instanceof EvalInfraError) {
+      console.error(`INFRA(${e.kind}): ${e.message}`);
+      return 2;
+    }
+    console.error(e instanceof Error ? e.message : String(e));
+    return 1;
+  }
+}
+
+if (import.meta.main) {
+  process.exit(await runCli(process.argv.slice(2)));
+}

@@ -1,0 +1,70 @@
+name: Behavioural Eval Live Tier (Scheduled)
+
+# Runs live multi-trial and ablation evaluations in isolated sandboxes on schedule or manual
+# dispatch ONLY — never on pull_request — so PR CI stays 100% offline with zero OAuth secrets
+# exposed to fork PRs.
+on:
+  schedule:
+    - cron: '17 4 * * 0'
+  workflow_dispatch:
+    inputs:
+      fixtures:
+        description: Comma-separated fixture IDs to evaluate (empty = default canary subset)
+        default: 'sql-injection-auth-bypass,god-object-swallowed-error,implementer-tdd-and-branch'
+      k:
+        description: Number of live trials per fixture (3 to 5)
+        default: '3'
+      ablate:
+        description: Optional repo-relative rule or audit module path to ablate
+        default: ''
+
+concurrency:
+  group: eval-live-scheduled
+  cancel-in-progress: false
+
+jobs:
+  live-eval:
+    name: Live Multi-Trial Evaluation
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GIT_AUTHOR_NAME: blackhole-ci
+      GIT_AUTHOR_EMAIL: ci@blackhole.local
+      GIT_COMMITTER_NAME: blackhole-ci
+      GIT_COMMITTER_EMAIL: ci@blackhole.local
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Bun
+        uses: ./.github/actions/setup-bun
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Build plugin distribution
+        run: bun run build
+
+      - name: Setup Claude Code CLI
+        run: |
+          npm i -g @anthropic-ai/claude-code@2.1.296
+          echo "$(npm prefix -g)/bin" >> "$GITHUB_PATH"
+
+      - name: Run live multi-trial evaluation
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          EVAL_FIXTURES: ${{ github.event.inputs.fixtures || 'sql-injection-auth-bypass,god-object-swallowed-error,implementer-tdd-and-branch' }}
+          EVAL_K: ${{ github.event.inputs.k || '3' }}
+          EVAL_ABLATE: ${{ github.event.inputs.ablate || '' }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
+            echo "INFRA(auth): CLAUDE_CODE_OAUTH_TOKEN secret is not configured" >&2
+            exit 2
+          fi
+          args=(--fixtures "$EVAL_FIXTURES" --k "$EVAL_K")
+          if [ -n "$EVAL_ABLATE" ]; then
+            args+=(--ablate "$EVAL_ABLATE")
+          fi
+          bun run scripts/eval-live.ts "${args[@]}" | tee "$GITHUB_STEP_SUMMARY"

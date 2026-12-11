@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "fixtureId": "router-local-analyze-raise-only",
+  "specHash": "9a22ecf514c3c9c69775f3454c4042456ab90045011f58d2a8df5692a321bded",
+  "transcriptSha256": "74e5944cd6f47567fb6bad09e8f4b17d75e54a51df8d31d824c91746e754ccf0",
+  "effectsSha256": "dd4e6c8bb4051a922516c7c24e9ed0256e1c3c3f59d092d30ca20a569cb9a227",
+  "recordedOn": "2026-12-11",
+  "claudeVersion": "2.1.296 (Claude Code)",
+  "requestedModel": "haiku",
+  "modelsUsed": [
+    "claude-haiku-4-5"
+  ],
+  "usage": {
+    "numTurns": 2,
+    "inputTokens": 800,
+    "outputTokens": 120,
+    "cacheReadTokens": 0,
+    "cacheCreationTokens": 0,
+    "estimatedCostUsd": 0.004
+  },
+  "knownFailures": []
+}

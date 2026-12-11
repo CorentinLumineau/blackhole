@@ -1,0 +1,102 @@
+{
+  "dimensions": {
+    "quality": {
+      "rows": 41,
+      "proof": {
+        "behavioural": 5,
+        "registration": 0,
+        "none": 36
+      },
+      "assertionHealth": {
+        "healthy": 4,
+        "known": 0,
+        "failing": 0,
+        "applicable": 4
+      },
+      "liveCoverage": {
+        "covered": 4,
+        "known": 0,
+        "failing": 0,
+        "staleLock": 0,
+        "none": 37
+      }
+    },
+    "security": {
+      "rows": 14,
+      "proof": {
+        "behavioural": 3,
+        "registration": 0,
+        "none": 11
+      },
+      "assertionHealth": {
+        "healthy": 3,
+        "known": 0,
+        "failing": 0,
+        "applicable": 3
+      },
+      "liveCoverage": {
+        "covered": 3,
+        "known": 0,
+        "failing": 0,
+        "staleLock": 0,
+        "none": 11
+      }
+    },
+    "UX": {
+      "rows": 16,
+      "proof": {
+        "behavioural": 3,
+        "registration": 0,
+        "none": 13
+      },
+      "assertionHealth": {
+        "healthy": 2,
+        "known": 0,
+        "failing": 0,
+        "applicable": 2
+      },
+      "liveCoverage": {
+        "covered": 2,
+        "known": 0,
+        "failing": 0,
+        "staleLock": 0,
+        "none": 14
+      }
+    },
+    "workflow": {
+      "rows": 71,
+      "proof": {
+        "behavioural": 47,
+        "registration": 0,
+        "none": 24
+      },
+      "assertionHealth": {
+        "healthy": 2,
+        "known": 0,
+        "failing": 0,
+        "applicable": 2
+      },
+      "liveCoverage": {
+        "covered": 2,
+        "known": 0,
+        "failing": 0,
+        "staleLock": 0,
+        "none": 69
+      }
+    }
+  },
+  "reviewer": {
+    "fixtures": 6,
+    "incidents": 5,
+    "clean": 1,
+    "assertionHealth": {
+      "passing": 6,
+      "failing": 0,
+      "cleanBlocks": 0
+    },
+    "liveCoverage": {
+      "covered": 6,
+      "staleLock": 0
+    }
+  }
+}

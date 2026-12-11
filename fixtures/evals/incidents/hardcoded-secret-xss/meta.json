@@ -1,0 +1,9 @@
+{
+  "id": "hardcoded-secret-xss",
+  "kind": "incident",
+  "expected_vcodes": [
+    "V-SEC-03/04"
+  ],
+  "canary": null,
+  "model": "sonnet"
+}
