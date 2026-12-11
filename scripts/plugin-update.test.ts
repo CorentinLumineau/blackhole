@@ -84,18 +84,28 @@ describe('plugin release update', () => {
   test('runPluginUpdateSignal writes plugin-update.json and readPluginUpdateDetail returns the line', () => {
     const campaignDir = makeTempDir('plugin-update-signal');
     const pluginRoot = makeTempDir('plugin-root');
+    const homeDir = makeTempDir('plugin-home');
     try {
       fs.writeFileSync(path.join(pluginRoot, 'package.json'), JSON.stringify({ version: '0.30.0' }));
+      const pluginsDir = path.join(homeDir, '.claude', 'plugins');
+      fs.mkdirSync(pluginsDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(pluginsDir, 'installed_plugins.json'),
+        JSON.stringify({ plugins: { 'blackhole@blackhole-marketplace': [{ scope: 'user', version: '0.30.0' }] } }),
+      );
       const signal = runPluginUpdateSignal(campaignDir, pluginRoot, {
         lsRemoteTags: () => SAMPLE_LS_REMOTE,
+        homeDir,
       });
       expect(signal.detail).toContain('update available:');
+      expect(signal.host_install).toMatchObject({ running: '0.30.0', installed_versions: ['0.30.0'], behind: false });
       expect(fs.existsSync(path.join(campaignDir, 'plugin-update.json'))).toBe(true);
       expect(buildPluginUpdateSignal('0.30.0', SAMPLE_LS_REMOTE).detail).toBe(signal.detail);
       expect(readPluginUpdateDetail(campaignDir)).toBe(signal.detail);
     } finally {
       fs.rmSync(campaignDir, { recursive: true, force: true });
       fs.rmSync(pluginRoot, { recursive: true, force: true });
+      fs.rmSync(homeDir, { recursive: true, force: true });
     }
   });
 
@@ -103,6 +113,7 @@ describe('plugin release update', () => {
     const bareRepo = createBareRepoWithTags(['v1.7.0', 'v1.8.1']);
     const campaignDir = makeTempDir('plugin-update-nongit-campaign');
     const pluginRoot = makeTempDir('plugin-update-nongit-root');
+    const homeDir = makeTempDir('plugin-update-nongit-home');
     try {
       fs.writeFileSync(path.join(pluginRoot, 'package.json'), JSON.stringify({ version: '1.7.0' }));
 
@@ -110,7 +121,7 @@ describe('plugin release update', () => {
       expect(rawTags).not.toBeNull();
       expect(parseReleaseTagVersionsFromLsRemote(rawTags as string).sort()).toEqual(['1.7.0', '1.8.1']);
 
-      const signal = runPluginUpdateSignal(campaignDir, pluginRoot, { remote: bareRepo });
+      const signal = runPluginUpdateSignal(campaignDir, pluginRoot, { remote: bareRepo, homeDir });
       expect(signal.running).toBe('1.7.0');
       expect(signal.newest).toBe('1.8.1');
       expect(signal.behind).toBe(true);
@@ -119,7 +130,7 @@ describe('plugin release update', () => {
       const cli = spawnSync(
         'bun',
         ['run', path.join(import.meta.dir, 'plugin-update-signal.ts'), '--plugin-root', pluginRoot, '--campaign-dir', campaignDir, '--remote', bareRepo],
-        { encoding: 'utf-8' },
+        { encoding: 'utf-8', env: { ...process.env, HOME: homeDir } },
       );
       expect(cli.status).toBe(0);
       expect(cli.stdout.trim()).toBe(signal.detail);
@@ -127,19 +138,21 @@ describe('plugin release update', () => {
       fs.rmSync(bareRepo, { recursive: true, force: true });
       fs.rmSync(campaignDir, { recursive: true, force: true });
       fs.rmSync(pluginRoot, { recursive: true, force: true });
+      fs.rmSync(homeDir, { recursive: true, force: true });
     }
   });
 
   test('defaultLsRemoteTags fails open against an unreachable remote URL in a non-git directory', () => {
     const campaignDir = makeTempDir('plugin-update-offline-campaign');
     const pluginRoot = makeTempDir('plugin-update-offline-root');
+    const homeDir = makeTempDir('plugin-update-offline-home');
     const unreachableRemote = path.join(pluginRoot, 'does-not-exist.git');
     try {
       fs.writeFileSync(path.join(pluginRoot, 'package.json'), JSON.stringify({ version: '1.7.0' }));
 
       expect(defaultLsRemoteTags(pluginRoot, unreachableRemote)).toBeNull();
 
-      const signal = runPluginUpdateSignal(campaignDir, pluginRoot, { remote: unreachableRemote });
+      const signal = runPluginUpdateSignal(campaignDir, pluginRoot, { remote: unreachableRemote, homeDir });
       expect(signal.running).toBe('1.7.0');
       expect(signal.newest).toBeNull();
       expect(signal.behind).toBe(false);
@@ -148,6 +161,7 @@ describe('plugin release update', () => {
     } finally {
       fs.rmSync(campaignDir, { recursive: true, force: true });
       fs.rmSync(pluginRoot, { recursive: true, force: true });
+      fs.rmSync(homeDir, { recursive: true, force: true });
     }
   });
 
