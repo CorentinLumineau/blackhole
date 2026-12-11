@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { parseFlags } from './lib/argv-flags.ts';
-import { readJsonFile } from './lib/fs.ts';
+import { readJsonFile, writeJsonAtomic } from './lib/fs.ts';
 import {
   evaluatePaceGate,
   readBaseline,
@@ -66,9 +66,7 @@ if (limits?.seven_day && !catchup) {
   const stored = readBaseline(baselinePath);
   const rolled = rollBaseline({ ...limits, seven_day: limits.seven_day }, stored.baseline, now);
   try {
-    fs.mkdirSync(path.dirname(baselinePath), { recursive: true });
-    fs.writeFileSync(`${baselinePath}.tmp`, JSON.stringify(rolled));
-    fs.renameSync(`${baselinePath}.tmp`, baselinePath);
+    writeJsonAtomic(baselinePath, rolled, { indent: 0, trailingNewline: false, ensureDir: true });
     compartments = stored.baseline ? { baseline: rolled, reason: null } : { baseline: null, reason: `${stored.reason}; recorded now` };
   } catch (error) {
     compartments = { baseline: null, reason: `cannot write pace baseline at ${baselinePath}: ${error instanceof Error ? error.message : String(error)}` };

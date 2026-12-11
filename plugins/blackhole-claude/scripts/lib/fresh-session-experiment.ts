@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { isSameRepoKey } from './campaign-status/queue.ts';
 import type { QueueJson } from './campaign-status/types.ts';
-import { readJsonFile } from './fs.ts';
+import { readJsonFile, writeJsonAtomic } from './fs.ts';
 import { WORKER_CONTEXT_FILE, type WorkerContextReport } from './worker-context-report.ts';
 
 /** Persisted under `.blackhole/` while the opt-in experiment is armed. */
@@ -100,10 +100,7 @@ export const loadFreshSessionState = (campaignDir: string): FreshSessionState =>
 };
 
 export const saveFreshSessionState = (campaignDir: string, state: FreshSessionState): void => {
-  const file = statePath(campaignDir);
-  fs.mkdirSync(campaignDir, { recursive: true });
-  fs.writeFileSync(`${file}.tmp`, `${JSON.stringify(state, null, 2)}\n`);
-  fs.renameSync(`${file}.tmp`, file);
+  writeJsonAtomic(statePath(campaignDir), state, { ensureDir: true });
 };
 
 export const countMergedIssues = (queue: QueueJson | null): number =>
