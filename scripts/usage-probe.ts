@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
-import { readJsonFile } from './lib/fs.ts';
+import { readJsonFile, writeJsonAtomic } from './lib/fs.ts';
 import { ccdRowsToWindows } from './lib/usage-normalize.ts';
 import { resolveRateLimitCachePath, type RateLimits } from './lib/rate-limit-cache.ts';
 import { appendUsageReading, usageHistoryPathFor } from './lib/usage-history.ts';
@@ -147,9 +147,11 @@ const oneLine = (error: unknown): string => (error instanceof Error ? error.mess
 // reading's own time so the readers' max-age check measures its age.
 const writeReading = (cachePath: string, historyPath: string, source: string, { limits, observedAt }: Reading): void => {
   try {
-    fs.mkdirSync(path.dirname(cachePath), { recursive: true });
-    fs.writeFileSync(`${cachePath}.tmp`, JSON.stringify({ rate_limits: limits, source, observed_at: observedAt }));
-    fs.renameSync(`${cachePath}.tmp`, cachePath);
+    writeJsonAtomic(
+      cachePath,
+      { rate_limits: limits, source, observed_at: observedAt },
+      { indent: 0, trailingNewline: false, ensureDir: true },
+    );
     fs.utimesSync(cachePath, observedAt, observedAt);
   } catch (error) {
     throw new ProbeWriteError(`cannot write rate-limit cache at ${cachePath}: ${oneLine(error)}`);

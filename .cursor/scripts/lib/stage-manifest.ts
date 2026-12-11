@@ -1,6 +1,5 @@
-import * as fs from 'fs';
-import * as path from 'path';
 import { loadManifest, validateEntries, type Manifest } from './carry-staged-artifacts.ts';
+import { writeJsonAtomic } from './fs.ts';
 
 /**
  * Append one validated entry to `.blackhole/staged/<issue>/manifest.json` via `.tmp` + rename,
@@ -26,16 +25,6 @@ export const appendManifestEntry = (manifestPath: string, issue: number, entry: 
     updated_at: new Date().toISOString(),
     entries: [...(existing?.entries ?? []), valid[0]],
   };
-  const serialized = JSON.stringify(next, null, 2) + '\n';
-
-  const tmpPath = `${manifestPath}.tmp`;
-  fs.mkdirSync(path.dirname(manifestPath), { recursive: true });
-  try {
-    fs.writeFileSync(tmpPath, serialized);
-    fs.renameSync(tmpPath, manifestPath);
-  } catch (error) {
-    fs.rmSync(tmpPath, { force: true });
-    throw error;
-  }
+  writeJsonAtomic(manifestPath, next, { ensureDir: true, cleanupTmpOnError: true });
   return next;
 };

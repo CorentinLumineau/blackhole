@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { readJsonFile } from '../fs.ts';
+import { readJsonFile, writeJsonAtomic } from '../fs.ts';
 
 /** The state files whose change makes the status page out of date. */
 export const STATE_FILES = ['queue.json', 'findings-ledger.json', 'owner-decisions.json'] as const;
@@ -48,8 +48,6 @@ export function checkStale(campaignDir: string): StaleCheck {
 export function recordRefresh(campaignDir: string, file: string): string {
   const refreshedAt = fs.statSync(file).mtime.toISOString();
   const target = path.join(campaignDir, REFRESH_RECORD);
-  fs.mkdirSync(campaignDir, { recursive: true });
-  fs.writeFileSync(`${target}.tmp`, `${JSON.stringify({ refreshed_at: refreshedAt })}\n`);
-  fs.renameSync(`${target}.tmp`, target);
+  writeJsonAtomic(target, { refreshed_at: refreshedAt }, { indent: 0, ensureDir: true });
   return refreshedAt;
 }
