@@ -86,7 +86,7 @@ const ROOT_GENERATED_FILE = 'SKILL.md';
  * a trailing `/` is a directory prefix, anything else an exact file. The claude-native tree is
  * narrowed to `CLAUDE_NATIVE_GENERATED_DIRS`.
  */
-const GENERATED_BUILD_PATHS: readonly string[] = [
+export const GENERATED_BUILD_PATHS: readonly string[] = [
   ...COMMITTED_TARGET_TREES.flatMap((t) =>
     t.id === 'claude-native' ? CLAUDE_NATIVE_GENERATED_DIRS.map((d) => `${d}/`) : t.paths,
   ),
