@@ -9,6 +9,7 @@ import {
   keepAwakeStatus,
   readHold,
   releaseHold,
+  resolveKeepAwakeHost,
   resolvePersistentDisk,
   resolveStateStore,
   SETTLE_MS,
@@ -368,6 +369,16 @@ describe('resolvePersistentDisk (decoupled from state_store: branch)', () => {
       held: false,
       reason: 'ephemeral host: nothing to inhibit',
     });
+  });
+
+  test('falls back to route.state_store when legacy run-context.json omits context.persistent_disk', () => {
+    const dir = campaignDir();
+    fs.writeFileSync(path.join(dir, 'run-context.json'), JSON.stringify({ route: { state_store: 'branch' } }));
+    expect(resolveKeepAwakeHost(dir, {})).toBe('branch');
+    expect(resolvePersistentDisk(dir, {})).toBe(false);
+    fs.writeFileSync(path.join(dir, 'run-context.json'), JSON.stringify({ route: { state_store: 'local' } }));
+    expect(resolveKeepAwakeHost(dir, {})).toBe('local');
+    expect(resolvePersistentDisk(dir, {})).toBe(true);
   });
 });
 

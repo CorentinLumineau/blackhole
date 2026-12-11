@@ -55,22 +55,38 @@ export function inhibitorFor(platform: NodeJS.Platform, onPath: (bin: string) =>
 }
 
 /**
- * Whether this host has a persistent local disk (should inhibit sleep). Reads `context.persistent_disk.value`
- * from `run-context.json` so local linked worktrees using `state_store: branch` still inhibit sleep; falls back
- * to `detectRunContext` on the environment when `run-context.json` is absent or lacks `context.persistent_disk`.
+ * Resolves the keep-awake host decision from `run-context.json` (or the environment when absent/unreadable).
+ * Prefers `context.persistent_disk.value` so local linked worktrees using `state_store: branch` still inhibit
+ * sleep; falls back to `route.state_store` when an older/minimal `run-context.json` omits `context.persistent_disk`,
+ * and otherwise to `detectRunContext` on the environment.
  */
-export function resolvePersistentDisk(campaignDir: string, env: Record<string, string | undefined>): boolean {
+export function resolveKeepAwakeHost(campaignDir: string, env: Record<string, string | undefined>): KeepAwakeHost {
   const file = path.join(campaignDir, 'run-context.json');
   if (fs.existsSync(file)) {
     try {
-      const persistent = (readJsonFile(file, file) as { context?: { persistent_disk?: { value?: unknown } } })
-        .context?.persistent_disk?.value;
+      const parsed = readJsonFile(file, file) as {
+        context?: { persistent_disk?: { value?: unknown } };
+        route?: { state_store?: unknown };
+      };
+      const persistent = parsed.context?.persistent_disk?.value;
       if (typeof persistent === 'boolean') return persistent;
+      const store = parsed.route?.state_store;
+      if (store === 'local' || store === 'branch') return store;
     } catch {
       // An unreadable run context falls through to the environment.
     }
   }
   return detectRunContext(env, { ghAuthenticated: false }, []).persistent_disk.value;
+}
+
+/**
+ * Whether this host has a persistent local disk (should inhibit sleep). Reads `context.persistent_disk.value`
+ * from `run-context.json` so local linked worktrees using `state_store: branch` still inhibit sleep; falls back
+ * to `route.state_store` when `context.persistent_disk` is absent, and otherwise to `detectRunContext` on the
+ * environment.
+ */
+export function resolvePersistentDisk(campaignDir: string, env: Record<string, string | undefined>): boolean {
+  return !isEphemeralHost(resolveKeepAwakeHost(campaignDir, env));
 }
 
 /**
