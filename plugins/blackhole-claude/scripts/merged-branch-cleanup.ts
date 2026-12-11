@@ -16,8 +16,8 @@ import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { claimsOf, peerClaims } from './lib/peer-campaigns.ts';
 import { sweepStaleWorktrees, type PrLists } from './lib/worktree-removal.ts';
-import { detectForCampaign } from './peer-campaigns.ts';
-import { resolveWorktreeRoot } from './worktree-path.ts';
+import { detectForCampaign, realDeps } from './peer-campaigns.ts';
+import { mainWorktreeTop, resolveWorktreeRoot } from './worktree-path.ts';
 
 // Usage: bun run scripts/merged-branch-cleanup.ts [--campaign-dir <dir>] [--repo-root <dir>]
 //        [--lane <name>] [--branch <name>] [--remote <name>] [--dry-run]
@@ -25,7 +25,7 @@ import { resolveWorktreeRoot } from './worktree-path.ts';
 // PR remaining: removes clean non-main/non-cwd worktrees, deletes local branches whose tip equals
 // the merged PR head SHA, and deletes remote branches whose tip equals it unless used as base by an open PR (remote
 // delete failures are reported in `errors`, never fatal). A second, worktree-only pass then removes
-// campaign `wt-*` worktrees on merged or gone branches (never their branches), each through the same
+// campaign `wt-*` worktrees on merged or gone branches, and detached ones reachable from the target (never branches), each through the same
 // removal guard, and reports it as `stale_worktrees`. Exit 0 on completion, 2 on bad usage,
 // 1 on fatal forge/git discovery failure. `--branch` scopes the run to the branch pass only.
 const USAGE =
@@ -103,7 +103,7 @@ export async function runMergedBranchCleanup(
 
   const listing = defaultGit(repoRoot, ['worktree', 'list', '--porcelain']);
   if (!listing.ok) throw new Error(`git worktree list failed: ${listing.stderr.trim()}`);
-  const worktreeRoot = resolveWorktreeRoot(config, campaignDir);
+  const worktreeRoot = resolveWorktreeRoot(config, campaignDir, undefined, mainWorktreeTop(path.dirname(campaignDir), realDeps.git));
   const stale = await sweepStaleWorktrees({
     repoRoot,
     worktrees: parseWorktreeList(listing.stdout),
