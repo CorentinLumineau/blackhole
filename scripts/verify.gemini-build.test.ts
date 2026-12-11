@@ -54,6 +54,19 @@ describe('evaluateDistributionBundle', () => {
       expect(errors.some((e) => e.includes('blackhole-state.md') && (e.includes('24000') || e.includes('24,000')))).toBe(true);
     });
   });
+
+  test('fails when a compiled markdown file cites a bare bundled templates/ path', () => {
+    withTempDir('blackhole-verify-test', (destRoot) => {
+      populateGeminiDistributionTree(destRoot);
+      fs.appendFileSync(
+        path.join(destRoot, 'skills', 'blackhole', 'SKILL.md'),
+        '\nSee `templates/status-dashboard/index.html`.\n',
+        'utf-8',
+      );
+      const errors = evaluateDistributionBundle(destRoot);
+      expect(errors.some((e) => e.includes('cites bare templates/status-dashboard/index.html'))).toBe(true);
+    });
+  });
 });
 
 // Regression for issue #327: checkGeminiBuild/checkCodexAgentFiles previously only tested for a

@@ -4,6 +4,7 @@ import * as path from 'path';
 import { walkMdFilesAbs } from './lib/check-common.ts';
 import {
   extractMarkdownLinkTargets,
+  findCompiledDeadMarkdownLinks,
   findDeadMarkdownLinks,
   findAdrCrossReferenceErrors,
 } from './checks/links.check.ts';
@@ -199,3 +200,29 @@ describe('findAdrCrossReferenceErrors', () => {
     }
   });
 });
+
+describe('findCompiledDeadMarkdownLinks', () => {
+  test('detects dead links in compiled output trees and passes when all compiled links resolve', () => {
+    const dir = makeTempDir('blackhole-verify-compiled-links');
+    try {
+      fs.mkdirSync(path.join(dir, 'templates', 'companion-files'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'templates', 'companion-files', 'README.md'), '# README\n');
+      fs.mkdirSync(path.join(dir, 'skills', 'blackhole'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'SKILL.md'), 'See [README](../templates/companion-files/README.md).\n');
+      fs.writeFileSync(
+        path.join(dir, 'skills', 'blackhole', 'SKILL.md'),
+        'See [README](../../templates/companion-files/README.md).\n',
+      );
+
+      expect(findCompiledDeadMarkdownLinks(dir)).toEqual([
+        'SKILL.md:1: dead link -> ../templates/companion-files/README.md',
+      ]);
+
+      fs.writeFileSync(path.join(dir, 'SKILL.md'), 'See [README](templates/companion-files/README.md).\n');
+      expect(findCompiledDeadMarkdownLinks(dir)).toEqual([]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+

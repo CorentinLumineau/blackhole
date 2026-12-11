@@ -8,6 +8,7 @@ import {
 } from '../lib/build/paths.ts';
 import { AGENT_MD_FILES, RULES_LIST } from '../lib/build/facts.ts';
 import { ANTIGRAVITY_RULE_MAX_BYTES } from '../lib/build/antigravity-plugin-runtime.ts';
+import { unrewrittenTemplatePathErrors } from '../lib/build/claude-plugin-runtime.ts';
 import { distributionTreeErrors, validatePluginTreeShape } from '../tree-shape.ts';
 import { listFiles, leakedPlatformConditionalMarkers, runFullBuildOnce, walkMdFiles } from '../lib/check-common.ts';
 
@@ -77,6 +78,7 @@ export const evaluateDistributionBundle = (destRoot: string): string[] => {
       }
     }
   }
+  errors.push(...unrewrittenTemplatePathErrors(destRoot, 'Antigravity bundle'));
   return errors;
 };
 

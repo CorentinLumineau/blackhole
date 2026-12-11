@@ -198,11 +198,12 @@ describe('finalized Claude bundle', () => {
     withTempDir('runtime-bundle', (destRoot) => {
       populateClaudeFixtureTree(destRoot);
       fs.rmSync(path.join(destRoot, 'scripts', 'forge-scope.ts'));
-      fs.appendFileSync(path.join(destRoot, 'agents', 'router.md'), '\nsee plugins/blackhole-claude/rules/x.md\n');
+      fs.appendFileSync(path.join(destRoot, 'agents', 'router.md'), '\nsee plugins/blackhole-claude/rules/x.md and `templates/companion-files/README.md`\n');
       fs.writeFileSync(path.join(destRoot, 'hooks', 'hooks.json'), '{"hooks":{}}');
       const errors = claudePluginRuntimeErrors(destRoot);
       expect(errors.some((e) => e.includes('missing runtime script scripts/forge-scope.ts'))).toBe(true);
       expect(errors.some((e) => e.includes('agents/router.md cites repo-relative'))).toBe(true);
+      expect(errors.some((e) => e.includes('cites bare templates/companion-files/README.md'))).toBe(true);
       expect(errors.some((e) => e.includes('SessionStart'))).toBe(true);
     });
   });

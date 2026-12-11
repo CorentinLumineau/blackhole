@@ -5,6 +5,7 @@ import { withTempDir } from '../test-fixtures.ts';
 import {
   ANTIGRAVITY_PLUGIN_ROOT_NOTE,
   ANTIGRAVITY_PLUGIN_ROOT_SHELL_EXPR,
+  ANTIGRAVITY_PLUGIN_ROOT_TOKEN,
   ANTIGRAVITY_RULE_MAX_BYTES,
   buildAntigravityRulesAgentsMd,
   compactAntigravityRuleIfOversized,
@@ -113,6 +114,34 @@ describe('finalizeAntigravityPluginBundle', () => {
 
       expect(fs.readFileSync(path.join(refsDir, 'blackhole-vcodes.md'), 'utf-8')).toBe(oversized);
       expect(fs.readFileSync(path.join(rulesDir, 'opportunistic-fix.md'), 'utf-8')).toBe(small);
+    });
+  });
+
+  test('rewrites bundled templates/ paths to ${BLACKHOLE_PLUGIN_ROOT:-.} without touching templates/hooks/ or double-prefixing', () => {
+    withTempDir('blackhole-agy-bundle-templates', (destRoot) => {
+      const skillDir = path.join(destRoot, 'skills', 'blackhole');
+      fs.mkdirSync(skillDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(skillDir, 'SKILL.md'),
+        [
+          '---',
+          'name: blackhole',
+          '---',
+          '',
+          'Scaffold `templates/companion-files/{name}.template` and `templates/status-dashboard/index.html`.',
+          'Already prefixed: `${BLACKHOLE_PLUGIN_ROOT:-.}/templates/companion-files/README.md`.',
+          'Hooks stay bare: `templates/hooks/README.md`.',
+        ].join('\n'),
+        'utf-8',
+      );
+
+      finalizeAntigravityPluginBundle(destRoot);
+      const skill = fs.readFileSync(path.join(skillDir, 'SKILL.md'), 'utf-8');
+      expect(skill).toContain(`\`${ANTIGRAVITY_PLUGIN_ROOT_TOKEN}/templates/companion-files/{name}.template\``);
+      expect(skill).toContain(`\`${ANTIGRAVITY_PLUGIN_ROOT_TOKEN}/templates/status-dashboard/index.html\``);
+      expect(skill).toContain(`\`${ANTIGRAVITY_PLUGIN_ROOT_TOKEN}/templates/companion-files/README.md\``);
+      expect(skill).not.toContain(`${ANTIGRAVITY_PLUGIN_ROOT_TOKEN}/${ANTIGRAVITY_PLUGIN_ROOT_TOKEN}`);
+      expect(skill).toContain('`templates/hooks/README.md`');
     });
   });
 });

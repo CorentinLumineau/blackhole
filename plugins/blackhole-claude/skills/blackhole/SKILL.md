@@ -73,7 +73,7 @@ Direct `/blackhole run` or `/goal` in a single session: act as orchestrator (leg
    § `docs_governance` resolution — no scaffold). For
    `ARCHITECTURE.md`/`AGENTS.md`/`documentation/reference/product-principles.md`
    (the owner-rulings ledger — `V-RULE-01`), create the file from
-   `templates/companion-files/{name}.template` **only if it does not already exist**,
+   `${CLAUDE_PLUGIN_ROOT}/templates/companion-files/{name}.template` **only if it does not already exist**,
    substituting `{project-name}` from `.blackhole/config.json`'s `repo` field
    (`owner/repo-name` → `repo-name`) or `basename "$(pwd)"` when `repo` is absent or has no
    `/`. Additionally create `DESIGN.md` under the same skip-if-exists rule **only when**
@@ -84,7 +84,7 @@ Direct `/blackhole run` or `/goal` in a single session: act as orchestrator (leg
    `bun run --cwd <path> "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/lib/companion-file-sync.ts --repo-root <path> --backfill-journeys-summary` to
    upsert its `documentation/INDEX.md` row (idempotent; no-op when `documentation/INDEX.md`
    does not yet exist in the target repo).
-   Full contract: [templates/companion-files/README.md](../templates/companion-files/README.md).
+   Full contract: [${CLAUDE_PLUGIN_ROOT}/templates/companion-files/README.md](../../templates/companion-files/README.md).
    Initial creation runs here at bootstrap; implement-time repair of absent/broken root
    companions is `implementer.md` § Companion-file Sync (`companion-file-sync.md`) — no
    duplicate scaffold logic in this step.

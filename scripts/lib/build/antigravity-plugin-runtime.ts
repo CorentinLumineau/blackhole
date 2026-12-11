@@ -7,6 +7,7 @@ import {
   INVOCATION_RE,
   SHELL_INVOCATION_RE,
   listRuntimeScriptEntrypoints,
+  rewriteBundledTemplatePaths,
   runtimeScriptClosure,
 } from './claude-plugin-runtime.ts';
 
@@ -21,7 +22,8 @@ import {
 //   3. Emit `rules/AGENTS.md` (no frontmatter, well under Antigravity's 24 KB per-file cap) so
 //      Antigravity auto-loads the plugin's binding rules into `<user_rules>`.
 
-export const ANTIGRAVITY_PLUGIN_ROOT_SHELL_EXPR = '"${BLACKHOLE_PLUGIN_ROOT:-.}"';
+export const ANTIGRAVITY_PLUGIN_ROOT_TOKEN = '${BLACKHOLE_PLUGIN_ROOT:-.}';
+export const ANTIGRAVITY_PLUGIN_ROOT_SHELL_EXPR = `"${ANTIGRAVITY_PLUGIN_ROOT_TOKEN}"`;
 
 /** Antigravity CLI rule loader (`rules.go`) truncates any rule file larger than 24,000 bytes. */
 export const ANTIGRAVITY_RULE_MAX_BYTES = 24_000;
@@ -148,7 +150,10 @@ export const finalizeAntigravityPluginBundle = (destRoot: string, repoRoot: stri
   for (const file of walkFilesAbs(destRoot)) {
     if (!file.endsWith('.md')) continue;
     const before = fs.readFileSync(file, 'utf-8');
-    const after = rewriteAntigravityScriptInvocations(before);
+    const after = rewriteBundledTemplatePaths(
+      rewriteAntigravityScriptInvocations(before),
+      ANTIGRAVITY_PLUGIN_ROOT_TOKEN,
+    );
     if (after !== before) fs.writeFileSync(file, after, 'utf-8');
   }
   const skillPath = path.join(destRoot, 'skills', 'blackhole', 'SKILL.md');

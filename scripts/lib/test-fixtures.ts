@@ -51,7 +51,7 @@ export const populateGeminiDistributionTree = (
     pluginSubdir = 'plugins/blackhole',
     vcodesSubpath = 'plugins/blackhole/rules/blackhole-vcodes.md',
   } = opts;
-  compileGeminiTree(destRoot, pluginSubdir, vcodesSubpath, { includeAgents, target });
+  compileGeminiTree(destRoot, pluginSubdir, vcodesSubpath, { includeAgents, target, isolatedBundle: true });
   if (target === 'gemini') finalizeAntigravityPluginBundle(destRoot);
   writeGeminiManifest(path.join(destRoot, 'plugin.json'), buildGeminiPluginManifest('1.0.0'));
 };
@@ -286,7 +286,7 @@ export const populateClaudeFixtureTree = (destRoot: string): void => {
     destRoot,
     CLAUDE_DISTRIBUTION_CITED_AGENT_DIR,
     CLAUDE_DISTRIBUTION_CITED_VCODES,
-    { includeAgents: true, target: 'claude' },
+    { includeAgents: true, target: 'claude', isolatedBundle: true },
   );
   finalizeClaudePluginBundle(destRoot);
   const pluginDir = path.join(destRoot, '.claude-plugin');

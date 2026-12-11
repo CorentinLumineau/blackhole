@@ -1,7 +1,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { walkFilesAbs } from '../fs.ts';
-import { root, srcDir, CLAUDE_DISTRIBUTION_AGENT_DIR } from './paths.ts';
+import { BUNDLED_TEMPLATE_SUBDIRS } from './links.ts';
+import { root, srcDir, CLAUDE_DISTRIBUTION_AGENT_DIR, CLAUDE_PLUGIN_ROOT_TOKEN } from './paths.ts';
 import { copyWorkflows } from './trees.ts';
 
 // The Claude Code marketplace bundle must work from wherever Claude Code installs it (the
@@ -48,6 +49,12 @@ export const INVOCATION_RE = /\bbun(\s+run(?:\s+--cwd\s+(?:<[^>]*>|`[^`]*`|"[^"]
 // `bash scripts/x.sh`: the shell-script form of the same invocation. Only this exact form counts, so
 // a bare citation of a script and a consumer-owned `./scripts/setup.sh` are never shipped or rewritten.
 export const SHELL_INVOCATION_RE = /\bbash(\s+)scripts\/([\w./-]+\.sh)\b/g;
+// Bare bundled template paths (`templates/companion-files/...` or `templates/status-dashboard/...`)
+// not already preceded by a path/variable prefix (`../`, `${CLAUDE_PLUGIN_ROOT}/`, etc.).
+export const BUNDLED_TEMPLATE_PATH_RE = new RegExp(
+  `(?<![\\w./$-])templates\\/((?:${BUNDLED_TEMPLATE_SUBDIRS.join('|')})\\/[^\\s\`'"()\\[\\]<>]*)`,
+  'g',
+);
 const RELATIVE_IMPORT_RE = /(?:\bfrom|\bimport)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]/g;
 
 /** Repo-relative script paths that compiled prose tells an agent to run with bun or bash. */
@@ -100,6 +107,27 @@ export const rewriteScriptInvocations = (content: string): string =>
       `bun${run ?? ''} ${PLUGIN_ROOT_SHELL_EXPR}/scripts/${rel}`)
     .replace(SHELL_INVOCATION_RE, (_m, _ws: string, rel: string) => `bash ${PLUGIN_ROOT_SHELL_EXPR}/scripts/${rel}`);
 
+/** Rewrites bare bundled `templates/{companion-files,status-dashboard}/…` paths to `pluginRootPrefix`. */
+export const rewriteBundledTemplatePaths = (content: string, pluginRootPrefix: string): string =>
+  content.replace(BUNDLED_TEMPLATE_PATH_RE, (_m, rel: string) => `${pluginRootPrefix}/templates/${rel}`);
+
+/** Compiled markdown lines that still cite a bare bundled `templates/…` path after the rewrite. */
+export const unrewrittenTemplatePathErrors = (
+  destRoot: string,
+  bundleLabel = 'Claude bundle',
+): string[] => {
+  const errors: string[] = [];
+  for (const file of walkFilesAbs(destRoot)) {
+    if (!file.endsWith('.md')) continue;
+    fs.readFileSync(file, 'utf-8').split('\n').forEach((line, i) => {
+      for (const match of line.matchAll(BUNDLED_TEMPLATE_PATH_RE)) {
+        errors.push(`${bundleLabel}: ${path.relative(destRoot, file)}:${i + 1} cites bare templates/${match[1]}`);
+      }
+    });
+  }
+  return errors;
+};
+
 /** Compiled markdown lines that still run a repo-relative `scripts/…` path after the rewrite,
  * which a plugin-only install cannot resolve. */
 export const unrewrittenInvocationErrors = (destRoot: string): string[] => {
@@ -137,7 +165,7 @@ export const finalizeClaudePluginBundle = (destRoot: string, repoRoot: string = 
   for (const file of walkFilesAbs(destRoot)) {
     if (!file.endsWith('.md')) continue;
     const before = fs.readFileSync(file, 'utf-8');
-    const after = rewriteScriptInvocations(before);
+    const after = rewriteBundledTemplatePaths(rewriteScriptInvocations(before), CLAUDE_PLUGIN_ROOT_TOKEN);
     if (after !== before) fs.writeFileSync(file, after, 'utf-8');
   }
   const skillPath = path.join(destRoot, 'skills', 'blackhole', 'SKILL.md');
@@ -174,6 +202,7 @@ export const claudePluginRuntimeErrors = (destRoot: string, repoRoot: string = r
     }
   }
   errors.push(...unrewrittenInvocationErrors(destRoot));
+  errors.push(...unrewrittenTemplatePathErrors(destRoot, 'Claude bundle'));
   const hooksPath = path.join(destRoot, 'hooks', 'hooks.json');
   if (!fs.existsSync(hooksPath) || !fs.readFileSync(hooksPath, 'utf-8').includes('BLACKHOLE_PLUGIN_ROOT')) {
     errors.push('Claude bundle: hooks/hooks.json has no SessionStart BLACKHOLE_PLUGIN_ROOT export');
