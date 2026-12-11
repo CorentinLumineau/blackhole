@@ -165,12 +165,13 @@ sees at a glance where the run stands and what to do:
    that fails the decision-record contract is counted, never drawn, and noted as `N records
    skipped`. The page carries the newest 200 non-route and 100 route rows, text and reason cut
    at 300 characters; rotated decision-log archives are never loaded by the page, only on demand
-   through `scripts/decision-journal.ts --include-archives`. The page never passes
-   `--include-security-text`, so three kinds of text stay off it: a ledger finding whose `vcode`
-   starts `V-SEC-` (its summary and reason), the Pareto rationale of a queue issue whose
-   title or labels contain a `V-SEC-<n>` code (the title stays, being the public issue title),
-   and the `reason` of a route record whose route has `security_review_required: true` (its
-   flag-name text stays). The roadmap `Why` cell likewise omits the rationale of a `V-SEC`-named issue.
+   through `scripts/decision-journal.ts --include-archives`. The Decisions panel never passes
+   `--include-security-text`, so `V-SEC-*` finding summaries/reasons and any text tied to a
+   security-sensitive issue (`isSecuritySensitive(issue, route?)`: `V-SEC-<n>` in title or
+   labels, or `security_review_required: true`) stay off it — route rationale (flag-name text
+   stays), queue Pareto rationale (the public title stays), and parked-decision question and
+   evidence. The roadmap likewise withholds a security-sensitive issue's `Why` rationale and
+   owner-table `Waiting for` cell unless `--include-security-text` is passed.
    Who can open the published page is the publishing platform's access control, not a repo control.
 4. **Workstreams** — done / in review / left / next per stream. On the Data dashboard a stream
    button above the board, or a row, shows only that stream (no buttons when there is one
@@ -220,7 +221,7 @@ or Remote session the history only grows if the orchestrator probes at every tur
 
 `--html` keeps its detail sections after these: in progress, waiting on you, waiting on
 something else by reason class (`elseClasses()`), up next, recently done, and a closed native
-`<details>` with host, checkpoint notes, and open findings. The text dashboard (`dashboard.ts`)
+`<details>` with host, checkpoint notes, and open findings. Owner items are re-read against the forge reads of the same run before rendering: an item whose PR merged, whose issue closed, or that no longer carries `needs-owner` is dropped, and a read that failed drops nothing (`dropStaleOwnerItems()`). The text dashboard (`dashboard.ts`)
 is shorter: it prints the headline, the board counts, your move, the scope, the newest
 decisions and a **Usage budget** section (the same rows) above its queue sections, with no card list and no workstreams.
 Among its queue sections, **Merge next** numbers every open PR in the order to merge it

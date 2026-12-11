@@ -5,6 +5,7 @@ import * as os from 'os';
 import * as path from 'path';
 
 import { BUNDLED_DOC_CONTRACT } from './lib/doc-contract.ts';
+import { IS_WINDOWS } from './lib/test-fixtures.ts';
 
 const SCRIPT_PATH = path.join(import.meta.dir, 'detect-doc-schema.sh');
 
@@ -19,7 +20,8 @@ const writeFixture = (fixtureDir: string, name: string, content: string): string
 const run = (mode: 'index' | 'frontmatter', filePath: string) =>
   spawnSync('bash', [SCRIPT_PATH, mode, filePath], { encoding: 'utf-8' });
 
-describe('detect-doc-schema.sh — index mode', () => {
+// POSIX-only: spawns bash to execute scripts/detect-doc-schema.sh.
+describe.skipIf(IS_WINDOWS)('detect-doc-schema.sh — index mode', () => {
   test('mercure header (ADR | Title | Status | Date) -> schema=mercure', () => {
     const fixtureDir = makeFixtureDir();
     try {
@@ -128,7 +130,8 @@ describe('detect-doc-schema.sh — index mode', () => {
   });
 });
 
-describe('detect-doc-schema.sh — frontmatter mode', () => {
+// POSIX-only: spawns bash to execute scripts/detect-doc-schema.sh.
+describe.skipIf(IS_WINDOWS)('detect-doc-schema.sh — frontmatter mode', () => {
   test('mercure-shaped frontmatter (number, source, scope, ...) -> schema=mercure', () => {
     const fixtureDir = makeFixtureDir();
     try {
@@ -254,7 +257,8 @@ describe('detect-doc-schema.sh — frontmatter mode', () => {
   });
 });
 
-describe('detect-doc-schema.sh — stdout contract', () => {
+// POSIX-only: spawns bash to execute scripts/detect-doc-schema.sh.
+describe.skipIf(IS_WINDOWS)('detect-doc-schema.sh — stdout contract', () => {
   test('stdout is exactly one line matching schema=(mercure|blackhole|foreign|ambiguous) in every case', () => {
     const fixtureDir = makeFixtureDir();
     try {
@@ -294,7 +298,8 @@ describe('detect-doc-schema.sh — stdout contract', () => {
   });
 });
 
-describe('detect-doc-schema.sh — kebab-case header folding', () => {
+// POSIX-only: spawns bash to execute scripts/detect-doc-schema.sh.
+describe.skipIf(IS_WINDOWS)('detect-doc-schema.sh — kebab-case header folding', () => {
   test('kebab Review-Trigger header folds to review_trigger -> schema=blackhole', () => {
     const fixtureDir = makeFixtureDir();
     try {
@@ -312,7 +317,8 @@ describe('detect-doc-schema.sh — kebab-case header folding', () => {
   });
 });
 
-describe('detect-doc-schema.sh — bundled doc contract index columns', () => {
+// POSIX-only: spawns bash to execute scripts/detect-doc-schema.sh.
+describe.skipIf(IS_WINDOWS)('detect-doc-schema.sh — bundled doc contract index columns', () => {
   const headerOf = (cells: string[]): string => `| ${cells.join(' | ')} |\n|${cells.map(() => '---').join('|')}|\n`;
   const detect = (columns: string[]): string => {
     const dir = makeFixtureDir();

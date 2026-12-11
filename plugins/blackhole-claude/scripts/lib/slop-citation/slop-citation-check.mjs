@@ -1,4 +1,4 @@
-// vendored from mercure@a2355894 mercure-plugin/scripts/slop-citation-check.mjs body-sha256=e30829b2920701765f521a738ac618fdfab4ec326ab4338a46c7e4152b1ff845; re-vendor, never hand-edit
+// vendored from mercure@6b540f0d mercure-plugin/scripts/slop-citation-check.mjs body-sha256=e30829b2920701765f521a738ac618fdfab4ec326ab4338a46c7e4152b1ff845; re-vendor, never hand-edit
 // Re-checks a V-UX-09 / V-UX-10 citation so a slop finding can block (ADR-134). Read-only.
 // Exit 0 only from the single VERIFIED path; every other outcome, including a crash, exits 1.
 // `decide()` is pure over an `io` adapter so blackhole can vendor this file unchanged.

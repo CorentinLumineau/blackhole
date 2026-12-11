@@ -1,0 +1,15 @@
+{
+  "repo": "acme/widgets",
+  "target_branch": "main",
+  "forge": "github",
+  "parallel_max": 2,
+  "default_touch_paths": [
+    "src/sync/**"
+  ],
+  "wave_scheduling": {
+    "pr_sizing": {
+      "consumer_gate_ready": true,
+      "ac_tag_pattern": "\\[US-[A-Z]+-\\d+#\\d+\\]"
+    }
+  }
+}

@@ -2,7 +2,7 @@ import { spawnSync } from 'child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ForgeAdapter, ForgePr, ForgeStack } from './forge-adapter/types.ts';
-import { readJsonFile } from './fs.ts';
+import { readJsonFile, writeJsonAtomic } from './fs.ts';
 import type { NativeStackRef, StackApiStatus } from './native-stack.ts';
 
 // One bounded read of every open PR in the target repo, shared by all campaign PRs in a turn
@@ -206,10 +206,7 @@ export const fsPrFilesCacheIo = (file: string): Pick<SnapshotIo, 'readCache' | '
     }
   },
   writeCache: (cache) => {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    const tmp = `${file}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(cache));
-    fs.renameSync(tmp, file);
+    writeJsonAtomic(file, cache, { indent: 0, trailingNewline: false, ensureDir: true });
   },
 });
 

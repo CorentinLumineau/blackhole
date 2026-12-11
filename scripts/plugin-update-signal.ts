@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { parseFlags } from './lib/argv-flags.ts';
+import { writeJsonAtomic } from './lib/fs.ts';
 import { readPluginVersion } from './lib/plugin-drift.ts';
 import { checkPluginReleaseUpdate, pluginUpdateWarning } from './lib/plugin-update.ts';
 import { root } from './checks/check-utils.ts';
@@ -47,11 +48,7 @@ export const buildPluginUpdateSignal = (
 };
 
 export const writePluginUpdateSignalAtomic = (campaignDir: string, signal: PluginUpdateSignal): void => {
-  fs.mkdirSync(campaignDir, { recursive: true });
-  const target = path.join(campaignDir, 'plugin-update.json');
-  const tmp = `${target}.tmp`;
-  fs.writeFileSync(tmp, `${JSON.stringify(signal, null, 2)}\n`);
-  fs.renameSync(tmp, target);
+  writeJsonAtomic(path.join(campaignDir, 'plugin-update.json'), signal, { ensureDir: true });
 };
 
 export const resolvePluginRepoRoot = (argv: string[], ownRoot: string): string => {

@@ -11,7 +11,7 @@ when the diff trigger predicates in `companion-file-sync.md` are true.
     first `git add` — collect the list of paths about to be staged.
 *   **Run**:
     ```bash
-    bun run --cwd <worktree-abs> scripts/lib/companion-file-sync.ts --repo-root <worktree-abs> --diff-file <paths.txt>
+    bun run --cwd <worktree-abs> "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/lib/companion-file-sync.ts --repo-root <worktree-abs> --diff-file <paths.txt>
     ```
     `--cwd` MUST equal `--repo-root` (issue #798 — pins module resolution to the worktree).
     Templates are read from `templates/companion-files/` per `companion-file-sync.md` — never

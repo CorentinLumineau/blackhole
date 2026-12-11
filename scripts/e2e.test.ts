@@ -55,7 +55,7 @@ describe('bun run e2e', () => {
     const { code, lines } = await captureLog(() => runCli([]));
     expect(code).toBe(0);
     expect(lines).toEqual(listScenarios().map((id) => `ok ${id}`));
-  });
+  }, 30_000);
 
   test('a changed golden value fails the matching scenario with a diff naming the field', async () => {
     await withScenariosCopy(async (root) => {
@@ -110,11 +110,65 @@ describe('grouped-dispatch pins milestone-mode behaviour', () => {
   });
 });
 
-describe('placeholders for grouped dispatch', () => {
+describe('grouped dispatch and stacking lifecycle scenarios', () => {
+  test('group-demotion-after-plan-rescore demotes over-budget group to singleton PRs', async () => {
+    const out = await runScenario(path.join(SCENARIOS_DIR, 'group-demotion-after-plan-rescore'));
+    const trace = out['trace.json'] as Array<{ name: string; exit: number; stdout: string }>;
+    const check = trace.find((t) => t.name === 'group-check');
+    expect(check?.exit).toBe(1);
+    expect(check?.stdout).toContain('"code": "over-budget"');
+    const created = (out['forge-writes.jsonl'] as Array<{ op: string; body: string }>).filter((w) => w.op === 'pr-create');
+    expect(created.map((p) => p.body)).toEqual(['Closes #11', 'Closes #12']);
+    const issues = (out['queue.json'] as { issues: Record<string, { pr: number | null }> }).issues;
+    expect(issues['11'].pr).not.toBe(issues['12'].pr);
+  });
 
-  test.todo('group-demotion-after-plan-rescore');
-  test.todo('epic-to-stacked-milestone-prs');
-  test.todo('review-missing-criterion-detaches-member');
-  test.todo('mixed-concern-refusal');
-  test.todo('stacked-child-replay-after-parent-merges');
+  test('epic-to-stacked-milestone-prs stacks milestone 2 PR on milestone 1 branch', async () => {
+    const out = await runScenario(path.join(SCENARIOS_DIR, 'epic-to-stacked-milestone-prs'));
+    const trace = out['trace.json'] as Array<{ name: string; stdout: string }>;
+    const milestones = trace.find((t) => t.name === 'epic-milestones');
+    expect(milestones?.stdout).toContain('"milestone_plan_id": "10-m1"');
+    expect(milestones?.stdout).toContain('"stack_on": "10-m1"');
+    const created = (out['forge-writes.jsonl'] as Array<{ op: string; head: string; base: string; body: string }>).filter((w) => w.op === 'pr-create');
+    expect(created).toHaveLength(2);
+    expect(created[0]).toMatchObject({ base: 'main', head: 'blackhole/issue-11' });
+    expect(created[1]).toMatchObject({ base: 'blackhole/issue-11', head: 'blackhole/issue-13' });
+  });
+
+  test('review-missing-criterion-detaches-member flags criteria_gaps and edits PR body', async () => {
+    const out = await runScenario(path.join(SCENARIOS_DIR, 'review-missing-criterion-detaches-member'));
+    const trace = out['trace.json'] as Array<{ name: string; stdout: string }>;
+    const agg = trace.find((t) => t.name === 'review-aggregate');
+    expect(agg?.stdout).toContain('"lgtm": false');
+    expect(agg?.stdout).toContain('"criteria_gaps"');
+    const writes = out['forge-writes.jsonl'] as Array<{ op: string; state?: string; fields?: string[] }>;
+    expect(writes.map((w) => w.op)).toEqual(['pr-create', 'pr-review', 'pr-edit']);
+    expect(writes[1].state).toBe('CHANGES_REQUESTED');
+    expect(writes[2].fields).toEqual(['body']);
+  });
+
+  test('mixed-concern-refusal refuses grouping across unrelated concerns and domains', async () => {
+    const out = await runScenario(path.join(SCENARIOS_DIR, 'mixed-concern-refusal'));
+    const trace = out['trace.json'] as Array<{ name: string; exit: number; stdout: string }>;
+    const plan = trace.find((t) => t.name === 'wave-plan');
+    const wave = JSON.parse(plan!.stdout) as { units: Array<{ issue: number; members?: number[] }> };
+    expect(wave.units.map((u) => u.issue)).toEqual([11, 12]);
+    expect(wave.units.every((u) => u.members === undefined)).toBe(true);
+    const check = trace.find((t) => t.name === 'group-check');
+    expect(check?.exit).toBe(1);
+    const verdict = JSON.parse(check!.stdout) as { ok: boolean; findings: Array<{ code: string; message: string }> };
+    expect(verdict.ok).toBe(false);
+    expect(verdict.findings).toEqual([{ code: 'over-budget', message: 'domains 4 exceeds 3 (max_domains)' }]);
+    const created = (out['forge-writes.jsonl'] as Array<{ op: string; body: string }>).filter((w) => w.op === 'pr-create');
+    expect(created.map((p) => p.body)).toEqual(['Closes #11', 'Closes #12']);
+  });
+
+  test('stacked-child-replay-after-parent-merges merges parent and rebases child onto main', async () => {
+    const out = await runScenario(path.join(SCENARIOS_DIR, 'stacked-child-replay-after-parent-merges'));
+    const writes = out['forge-writes.jsonl'] as Array<{ op: string; number?: number }>;
+    expect(writes.map((w) => w.op)).toEqual(['pr-create', 'pr-create', 'check-run', 'pr-review', 'pr-merge', 'pr-edit', 'pr-update-branch']);
+    const issues = (out['queue.json'] as { issues: Record<string, { status: string; pr: number | null }> }).issues;
+    expect(issues['11']).toMatchObject({ status: 'merged', pr: 13 });
+    expect(issues['12']).toMatchObject({ status: 'ready', pr: 14 });
+  });
 });

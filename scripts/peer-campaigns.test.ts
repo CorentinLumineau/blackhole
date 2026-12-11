@@ -39,7 +39,7 @@ const PID_ENV = 'CLAUDE_PID';
 const savedHostSession = process.env[HOST_ENV];
 const savedPid = process.env[PID_ENV];
 /** A pid whose process has exited. */
-const deadPid = () => spawnSync('true').pid;
+const deadPid = () => spawnSync(process.execPath, ['-e', '']).pid;
 
 const cli = (args: string[], hostSession?: string, hostPid?: number) => {
   const env: Record<string, string | undefined> = { ...process.env };
@@ -341,6 +341,7 @@ describe('peer-campaigns fails closed on unreadable registry content', () => {
     }
   });
 
+  // POSIX-only: chmod 0o000 does not revoke read permissions on Windows.
   test.skipIf(IS_WINDOWS || process.getuid?.() === 0)('an unreadable registry dir reads as unknown', () => {
     fs.mkdirSync(registry, { recursive: true });
     fs.chmodSync(registry, 0o000);
@@ -426,6 +427,7 @@ describe('peer-campaigns: worktree paths', () => {
 describe('peer-campaigns heartbeat write failure', () => {
   const asRoot = process.getuid?.() === 0;
 
+  // POSIX-only: chmod 0o555 does not enforce read-only directory permissions on Windows.
   test.skipIf(IS_WINDOWS || asRoot)('an unwritable registry exits 1 with one line and no stack trace', () => {
     fs.mkdirSync(registry, { recursive: true });
     fs.chmodSync(registry, 0o555);
@@ -485,6 +487,7 @@ describe('peer-campaigns in process: refusal and lstat', () => {
     }
   });
 
+  // POSIX-only: chmod 0o444 does not block directory traversal (EACCES on lstat) on Windows.
   test.skipIf(IS_WINDOWS || process.getuid?.() === 0)('an entry that lists but cannot be lstat-ed (EACCES) is unreadable and fresh, never skipped', () => {
     const reg = makeTempDir('peer-registry-noexec');
     fs.writeFileSync(path.join(reg, 'locked.json'), '{}');
@@ -502,6 +505,7 @@ describe('peer-campaigns in process: refusal and lstat', () => {
     expect(recordedWorktree('/repo/odd\\name', '/')).toBe('/repo/odd\\name');
   });
 
+  // POSIX-only: chmod 0o000 does not block directory listing on Windows.
   test.skipIf(IS_WINDOWS || process.getuid?.() === 0)('readRegistry reports an unlistable dir and an absent one apart', () => {
     expect(readRegistry(path.join(root, 'no-such-registry'))).toEqual({ entries: [], dirError: false });
     const reg = makeTempDir('peer-registry-locked');

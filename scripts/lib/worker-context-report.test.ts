@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
-import { makeTempDir } from './fs.ts';
+import { withTempDir } from './test-fixtures.ts';
 import { buildWorkerContextReport, collectWorkerRows, parseWorkerRow, type WorkerMeta, readWorkerContext, roleAndIssue, WORKER_CONTEXT_FILE, WARM_TTL_MS, type WorkerRow } from './worker-context-report.ts';
 
 const line = (o: Record<string, unknown>) => JSON.stringify(o);
@@ -122,34 +122,36 @@ describe('buildWorkerContextReport', () => {
 });
 
 describe('readWorkerContext', () => {
-  const dir = makeTempDir('wcr-read');
   test('is null when the file is absent, unreadable or not a report, and the record when it is one', () => {
-    expect(readWorkerContext(dir)).toBeNull();
-    fs.writeFileSync(path.join(dir, WORKER_CONTEXT_FILE), '{not json');
-    expect(readWorkerContext(dir)).toBeNull();
-    fs.writeFileSync(path.join(dir, WORKER_CONTEXT_FILE), JSON.stringify({ workers: 'many' }));
-    expect(readWorkerContext(dir)).toBeNull();
-    const rec = { recorded_at: '2026-11-25T10:00:00.000Z', ...buildWorkerContextReport([], []) };
-    fs.writeFileSync(path.join(dir, WORKER_CONTEXT_FILE), JSON.stringify(rec));
-    expect(readWorkerContext(dir)).toEqual(rec);
+    withTempDir('wcr-read', (dir) => {
+      expect(readWorkerContext(dir)).toBeNull();
+      fs.writeFileSync(path.join(dir, WORKER_CONTEXT_FILE), '{not json');
+      expect(readWorkerContext(dir)).toBeNull();
+      fs.writeFileSync(path.join(dir, WORKER_CONTEXT_FILE), JSON.stringify({ workers: 'many' }));
+      expect(readWorkerContext(dir)).toBeNull();
+      const rec = { recorded_at: '2026-11-25T10:00:00.000Z', ...buildWorkerContextReport([], []) };
+      fs.writeFileSync(path.join(dir, WORKER_CONTEXT_FILE), JSON.stringify(rec));
+      expect(readWorkerContext(dir)).toEqual(rec);
+    });
   });
 });
 
 describe('collectWorkerRows', () => {
   test('attributes hash-named transcripts through their .meta.json so spawns_per_merged_pr counts them', () => {
-    const dir = makeTempDir('wcr-collect');
-    const sub = path.join(dir, 'proj', 'session', 'subagents');
-    fs.mkdirSync(sub, { recursive: true });
-    const spawn = (id: string, meta: Record<string, unknown>, from: string, to: string) => {
-      fs.writeFileSync(path.join(sub, `agent-a${id}.jsonl`), transcript(100_000, from, to));
-      fs.writeFileSync(path.join(sub, `agent-a${id}.meta.json`), JSON.stringify(meta));
-    };
-    spawn('4a097790b966c4c8', { agentType: 'blackhole:implementer', name: 'implementer-77-t1' }, '2026-11-25T10:00:00.000Z', '2026-11-25T10:10:00.000Z');
-    spawn('60118fb92e290573', { agentType: 'blackhole:reviewer', description: 'Review issue 77' }, '2026-11-25T10:11:00.000Z', '2026-11-25T10:20:00.000Z');
-    spawn('9f3cd4c6dfadd9fb', { agentType: 'blackhole:hunter', description: 'Bug hunt' }, '2026-11-25T10:00:00.000Z', '2026-11-25T10:01:00.000Z');
-    const report = buildWorkerContextReport(collectWorkerRows(dir), [77]);
-    expect(report.workers).toBe(3);
-    expect(report.unattributed).toBe(1);
-    expect(report.spawns_per_merged_pr).toBe(2);
+    withTempDir('wcr-collect', (dir) => {
+      const sub = path.join(dir, 'proj', 'session', 'subagents');
+      fs.mkdirSync(sub, { recursive: true });
+      const spawn = (id: string, meta: Record<string, unknown>, from: string, to: string) => {
+        fs.writeFileSync(path.join(sub, `agent-a${id}.jsonl`), transcript(100_000, from, to));
+        fs.writeFileSync(path.join(sub, `agent-a${id}.meta.json`), JSON.stringify(meta));
+      };
+      spawn('4a097790b966c4c8', { agentType: 'blackhole:implementer', name: 'implementer-77-t1' }, '2026-11-25T10:00:00.000Z', '2026-11-25T10:10:00.000Z');
+      spawn('60118fb92e290573', { agentType: 'blackhole:reviewer', description: 'Review issue 77' }, '2026-11-25T10:11:00.000Z', '2026-11-25T10:20:00.000Z');
+      spawn('9f3cd4c6dfadd9fb', { agentType: 'blackhole:hunter', description: 'Bug hunt' }, '2026-11-25T10:00:00.000Z', '2026-11-25T10:01:00.000Z');
+      const report = buildWorkerContextReport(collectWorkerRows(dir), [77]);
+      expect(report.workers).toBe(3);
+      expect(report.unattributed).toBe(1);
+      expect(report.spawns_per_merged_pr).toBe(2);
+    });
   });
 });

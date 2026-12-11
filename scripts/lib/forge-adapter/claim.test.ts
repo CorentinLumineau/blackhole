@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { claimIssue, latestClosingPrActivity, releaseIssue, type ClaimOps, type ClaimSnapshot } from './claim.ts';
+import { claimIssue, latestClosingPrActivity, recentIssueBranch, releaseIssue, type ClaimOps, type ClaimSnapshot } from './claim.ts';
 
 const NOW = Date.parse('2026-11-17T12:00:00Z');
 const ago = (h: number): string => new Date(NOW - h * 3_600_000).toISOString();
@@ -66,9 +66,14 @@ describe('claimIssue', () => {
     expect(await claimIssue(f.ops, 1, 'acct-a', 'me', lease)).toEqual({ verdict: 'HELD', held_by: 'open-pr' });
     expect(f.calls).toEqual([]);
   });
-  test('an already-owned claim with an open PR stays ALREADY-OWN', async () => {
+  test('an already-owned claim with an open PR that is not the entry\'s own is HELD', async () => {
     const f = fake([snap(['in-progress:acct-a'], { assignees: ['me'] })], ago(1));
-    expect(await claimIssue(f.ops, 1, 'acct-a', 'me', lease)).toEqual({ verdict: 'ALREADY-OWN' });
+    expect(await claimIssue(f.ops, 1, 'acct-a', 'me', lease)).toEqual({ verdict: 'HELD', held_by: 'open-pr' });
+    expect(f.calls).toEqual([]);
+  });
+  test('an already-owned claim with an open PR stays ALREADY-OWN when the entry owns that PR', async () => {
+    const f = fake([snap(['in-progress:acct-a'], { assignees: ['me'] })], ago(1));
+    expect(await claimIssue(f.ops, 1, 'acct-a', 'me', { ...lease, guard: { hasOwnPr: true } })).toEqual({ verdict: 'ALREADY-OWN' });
     expect(f.calls).toEqual([]);
   });
   test('an absent updatedAt on a foreign claim reads as live', async () => {
@@ -110,5 +115,67 @@ describe('latestClosingPrActivity', () => {
   test('takes the latest open closing PR', () => {
     expect(latestClosingPrActivity([pr(1, 'Closes #5', ago(5)), pr(2, 'Fixes #5', ago(2)), pr(3, 'Closes #6', ago(1)), pr(4, 'Closes #5', ago(0), 'MERGED')], 5)).toBe(ago(2));
     expect(latestClosingPrActivity([], 5)).toBeNull();
+  });
+});
+
+describe('claimIssue guard', () => {
+  const probe = { ...lease, guard: { probeOnly: true } };
+  test('probe only: a clear snapshot answers CLEAR and writes nothing, with the lane never read', async () => {
+    const f = fake([snap([])]);
+    expect(await claimIssue(f.ops, 1, '', '', probe)).toEqual({ verdict: 'CLEAR' });
+    expect(f.calls).toEqual([]);
+    expect(f.reads()).toBe(1);
+  });
+  test('probe only: another lane\'s live claim, the legacy pair excepted, is HELD', async () => {
+    expect(await claimIssue(fake([snap(['in-progress:acct-b'])]).ops, 1, '', '', probe)).toEqual({ verdict: 'HELD', held_by: 'acct-b' });
+    expect(await claimIssue(fake([snap(['in-progress:claude'])]).ops, 1, '', '', probe)).toEqual({ verdict: 'CLEAR' });
+  });
+  test('probe only: an open linked PR is HELD', async () => {
+    const f = fake([snap([])], ago(1));
+    expect(await claimIssue(f.ops, 1, '', '', probe)).toEqual({ verdict: 'HELD', held_by: 'open-pr' });
+    expect(f.calls).toEqual([]);
+  });
+  test('a recent issue branch is HELD, with and without a lane, and writes nothing', async () => {
+    const guard = { branches: [{ ref: 'origin/cursor/issue-1-x', committedAt: ago(2) }] };
+    const f = fake([snap([])]);
+    expect(await claimIssue(f.ops, 1, 'acct-a', 'me', { ...lease, guard })).toEqual({ verdict: 'HELD', held_by: 'branch:cursor/issue-1-x' });
+    expect(await claimIssue(fake([snap([])]).ops, 1, '', '', { ...lease, guard: { ...guard, probeOnly: true } })).toEqual({ verdict: 'HELD', held_by: 'branch:cursor/issue-1-x' });
+    expect(f.calls).toEqual([]);
+  });
+});
+
+describe('claimIssue: the entry owns the PR', () => {
+  const branches = [{ ref: 'origin/acct-a/issue-1', committedAt: ago(1) }, { ref: 'origin/cursor/issue-1', committedAt: ago(1) }];
+  test('an own PR with a released worktree is not held on its own branch', async () => {
+    const f = fake([snap(['in-progress:acct-a'], { assignees: ['me'] })]);
+    expect(await claimIssue(f.ops, 1, 'acct-a', 'me', { ...lease, guard: { hasOwnPr: true, branches, ownBranch: null } })).toEqual({ verdict: 'ALREADY-OWN' });
+  });
+  test('an adopted entry skips the label and branch legs, with and without a lane', async () => {
+    const guard = { hasOwnPr: true, adopted: true, branches };
+    const lane = fake([snap(['agent:cursor', 'in-progress:cursor'])]);
+    expect(await claimIssue(lane.ops, 1, 'acct-a', 'me', { ...lease, guard })).toEqual({ verdict: 'CLAIMED' });
+    expect(await claimIssue(fake([snap(['agent:cursor'])]).ops, 1, '', '', { ...lease, guard: { ...guard, probeOnly: true } })).toEqual({ verdict: 'CLEAR' });
+  });
+  test('an adopted entry on a closed issue is still CLOSED', async () => {
+    expect(await claimIssue(fake([snap([], { state: 'CLOSED' })]).ops, 1, '', '', { ...lease, guard: { adopted: true, probeOnly: true } })).toEqual({ verdict: 'CLOSED' });
+  });
+});
+
+describe('recentIssueBranch', () => {
+  const o = { now: NOW, leaseHours: 24, ownBranch: null };
+  const b = (ref: string, committedAt: string) => ({ ref, committedAt });
+  test('holds an issue branch inside the lease, slug or not', () => {
+    expect(recentIssueBranch([b('origin/blackhole/issue-12-foo', ago(1))], 12, o)).toBe('blackhole/issue-12-foo');
+    expect(recentIssueBranch([b('origin/cursor/issue-12', ago(1))], 12, o)).toBe('cursor/issue-12');
+  });
+  test('issue-123 is not issue 12; non-issue refs, other issues and outside-lease refs are ignored', () => {
+    expect(recentIssueBranch([b('origin/blackhole/issue-123', ago(1)), b('origin/main', ago(1)), b('origin/HEAD', ago(1)), b('origin/x/issue-12', ago(30))], 12, o)).toBeNull();
+  });
+  test('the own branch is ignored', () => {
+    expect(recentIssueBranch([b('origin/blackhole/issue-12', ago(1))], 12, { ...o, ownBranch: 'blackhole/issue-12' })).toBeNull();
+  });
+  test('an unparseable or future committer date reads as recent', () => {
+    expect(recentIssueBranch([b('origin/a/issue-12', 'garbage')], 12, o)).toBe('a/issue-12');
+    expect(recentIssueBranch([b('origin/a/issue-12', new Date(NOW + 3_600_000).toISOString())], 12, o)).toBe('a/issue-12');
   });
 });

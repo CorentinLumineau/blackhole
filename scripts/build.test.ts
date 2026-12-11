@@ -13,6 +13,7 @@ import {
   compileFolder,
   processFile,
 } from './lib/build/content.ts';
+import { rewriteRelativeMarkdownLinks } from './lib/build/links.ts';
 import {
   buildGeminiPluginManifest,
   buildCodexPluginManifest,
@@ -40,7 +41,7 @@ import {
   AGENT_PLUGINS_DISTRIBUTION_AGENT_DIR,
   AGENT_PLUGINS_DISTRIBUTION_VCODES,
 } from './lib/build/paths.ts';
-import { AGENT_NAMES, PLATFORM_TARGETS, BUILD_INPUT_ONLY_DIRS, INCLUDE_MARKER_SITES, RULES_LIST } from './lib/build/facts.ts';
+import { AGENT_NAMES, PLATFORM_TARGETS, BUILD_INPUT_ONLY_DIRS, INCLUDE_MARKER_SITES, RULES_LIST, CLAUDE_RULES_LIST } from './lib/build/facts.ts';
 import { projectIdentity } from './project-identity.ts';
 import { makeTempDir as sharedMakeTempDir } from './lib/fs.ts';
 import { read } from './checks/check-utils.ts';
@@ -479,6 +480,11 @@ describe('compileGeminiTree', () => {
       expect(protocol).toContain('**Use `/goal`**');
       expect(protocol).not.toContain('**No `/goal`**');
 
+      expect(fs.readdirSync(path.join(destRoot, 'rules')).sort()).toEqual([...CLAUDE_RULES_LIST].sort());
+      for (const ref of RULES_LIST) {
+        expect(fs.existsSync(path.join(destRoot, 'skills', 'blackhole', 'references', ref))).toBe(true);
+      }
+
       expect(fs.existsSync(path.join(destRoot, 'agents'))).toBe(true);
       expect(fs.readdirSync(path.join(destRoot, 'agents')).length).toBe(AGENT_NAMES.length);
     } finally {
@@ -503,7 +509,7 @@ describe('CLAUDE_DISTRIBUTION_ROOT', () => {
   test('is plugins/blackhole-claude, distinct from the Gemini DISTRIBUTION_ROOT (ADR-009)', () => {
     expect(CLAUDE_DISTRIBUTION_ROOT).toBe(path.join('plugins', 'blackhole-claude'));
     expect(CLAUDE_DISTRIBUTION_AGENT_DIR).toBe('plugins/blackhole-claude');
-    expect(CLAUDE_DISTRIBUTION_VCODES).toBe('plugins/blackhole-claude/rules/blackhole-vcodes.md');
+    expect(CLAUDE_DISTRIBUTION_VCODES).toBe('plugins/blackhole-claude/skills/blackhole/references/blackhole-vcodes.md');
   });
 });
 
@@ -1397,3 +1403,55 @@ describe('opportunistic-fix always-on rule', () => {
     }
   });
 });
+
+describe('rewriteRelativeMarkdownLinks', () => {
+  test('rewrites escaping relative links per output depth, preserves #fragment and trailing /, and skips fenced/external/anchor links', () => {
+    const srcSkill = path.join(root, 'src', 'SKILL.md');
+    const content = [
+      'Companion: [README](../templates/companion-files/README.md#skip-if-exists)',
+      'Sibling: [run-context](references/run-context.md)',
+      'External: [docs](https://example.com) [mail](mailto:a@b.com) [jump](#top)',
+      '```md',
+      '[fenced](../templates/companion-files/README.md)',
+      '```',
+    ].join('\n');
+
+    const rootOut = rewriteRelativeMarkdownLinks(content, srcSkill, path.join(root, 'SKILL.md'));
+    expect(rootOut).toContain('[README](templates/companion-files/README.md#skip-if-exists)');
+    expect(rootOut).toContain('[run-context](references/run-context.md)');
+    expect(rootOut).toContain('[docs](https://example.com)');
+    expect(rootOut).toContain('[fenced](../templates/companion-files/README.md)');
+
+    const cursorOut = rewriteRelativeMarkdownLinks(content, srcSkill, path.join(root, '.cursor', 'skills', 'blackhole', 'SKILL.md'));
+    expect(cursorOut).toContain('[README](../../../templates/companion-files/README.md#skip-if-exists)');
+
+    const srcRef = path.join(root, 'src', 'references', 'hook-schemas.md');
+    const dirLink = rewriteRelativeMarkdownLinks(
+      'Fixtures: [`fixtures/worker-json/`](../../fixtures/worker-json/).',
+      srcRef,
+      path.join(root, '.agents', 'build', 'skills', 'blackhole', 'references', 'hook-schemas.md'),
+    );
+    expect(dirLink).toBe('Fixtures: [`fixtures/worker-json/`](../../../../../fixtures/worker-json/).');
+  });
+
+  test('in isolated bundles, points bundled templates to bundle root and renders repo-only links as inline code', () => {
+    const srcSkill = path.join(root, 'src', 'SKILL.md');
+    const claudeSkillDest = path.join(root, 'plugins', 'blackhole-claude', 'skills', 'blackhole', 'SKILL.md');
+    const skillOut = rewriteRelativeMarkdownLinks(
+      'Full contract: [templates/companion-files/README.md](../templates/companion-files/README.md).',
+      srcSkill,
+      claudeSkillDest,
+    );
+    expect(skillOut).toBe('Full contract: [templates/companion-files/README.md](../../templates/companion-files/README.md).');
+
+    const srcRef = path.join(root, 'src', 'references', 'hook-schemas.md');
+    const agyRefDest = path.join(root, 'plugins', 'blackhole', 'skills', 'blackhole', 'references', 'hook-schemas.md');
+    const refOut = rewriteRelativeMarkdownLinks(
+      'Hook: [`templates/hooks/README.md`](../../templates/hooks/README.md) and [ADR-065](../../documentation/decisions/ADR-065-no-blocking-pretooluse-guards.md).',
+      srcRef,
+      agyRefDest,
+    );
+    expect(refOut).toBe('Hook: `templates/hooks/README.md` and `ADR-065`.');
+  });
+});
+

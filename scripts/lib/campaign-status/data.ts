@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { readJsonFile } from '../fs.ts';
+import { readJsonFile, writeJsonAtomic } from '../fs.ts';
 import { budgetRows } from './budget.ts';
 import { runRows } from './run-state.ts';
 import { SCOPE_LABELS } from './record.ts';
@@ -109,8 +109,7 @@ export function writeStatusData(dir: string, report: StatusReport): string[] {
   fs.mkdirSync(dir, { recursive: true });
   return STATUS_DATASET_IDS.map((id) => {
     const target = path.join(dir, `${id}.json`);
-    fs.writeFileSync(`${target}.tmp`, `${JSON.stringify(data[id], null, 2)}\n`);
-    fs.renameSync(`${target}.tmp`, target);
+    writeJsonAtomic(target, data[id]);
     return target;
   });
 }
@@ -198,8 +197,7 @@ export function buildDbBatch(dir: string, report: StatusReport, versions: DbVers
     if (bytes > DB_DOC_MAX_BYTES) throw new Error(`${key} is ${bytes} bytes, over the 240 KB document limit; rows are never truncated`);
     totalBytes += bytes;
     const file = path.join(docsDir, `${collection.replaceAll('/', '-')}-${id}.json`);
-    fs.writeFileSync(`${file}.tmp`, text);
-    fs.renameSync(`${file}.tmp`, file);
+    writeJsonAtomic(file, data, { indent: 0 });
     const existing = versions.docs[key];
     writes.push({ op: 'set', collection, doc_id: id, file_path: file, ...(existing ? { if_version: existing.version } : {}) });
   };
@@ -222,7 +220,6 @@ export function buildDbBatch(dir: string, report: StatusReport, versions: DbVers
 export function writeDbBatch(dir: string, report: StatusReport, versions: DbVersions): string {
   const { writes } = buildDbBatch(dir, report, versions);
   const target = path.join(dir, 'writes.json');
-  fs.writeFileSync(`${target}.tmp`, `${JSON.stringify(writes, null, 2)}\n`);
-  fs.renameSync(`${target}.tmp`, target);
+  writeJsonAtomic(target, writes);
   return target;
 }

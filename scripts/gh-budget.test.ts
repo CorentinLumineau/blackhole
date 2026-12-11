@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
-import { withTempDir } from './lib/test-fixtures.ts';
+import { IS_WINDOWS, withTempDir } from './lib/test-fixtures.ts';
 import { DEFAULT_GH_BUDGET, GH_BUDGET_CONSUMER_TIMEOUT_ENV, GH_BUDGET_CONSUMER_TIMEOUT_MS, evaluateGhBudget, parseRateLimit } from './lib/gh-budget.ts';
 
 const script = path.resolve(import.meta.dir, 'gh-budget.ts');
@@ -36,7 +36,8 @@ const verdictFor = (remaining: number, config?: object) => {
   return out!;
 };
 
-describe('evaluateGhBudget boundaries', () => {
+// POSIX-only: uses a #!/bin/sh gh stub on PATH (Windows runners resolve real gh.exe instead of .cmd shims).
+describe.skipIf(IS_WINDOWS)('evaluateGhBudget boundaries', () => {
   test('ok at 100% and exactly 30%', () => {
     expect(verdictFor(5000).verdict).toBe('ok');
     expect(verdictFor(1500).verdict).toBe('ok');
@@ -61,7 +62,8 @@ describe('evaluateGhBudget boundaries', () => {
   });
 });
 
-describe('unavailable is never ok', () => {
+// POSIX-only: uses a #!/bin/sh gh stub on PATH.
+describe.skipIf(IS_WINDOWS)('unavailable is never ok', () => {
   const unavailable = (stdout: string, code: number) => {
     let r!: ReturnType<typeof run>;
     withTempDir('gh-budget', (dir) => {
@@ -81,7 +83,8 @@ describe('unavailable is never ok', () => {
   });
 });
 
-describe('consumer scripts/gh-budget.sh', () => {
+// POSIX-only: spawns sh to test scripts/gh-budget.sh with a #!/bin/sh gh stub.
+describe.skipIf(IS_WINDOWS)('consumer scripts/gh-budget.sh', () => {
   const withConsumer = (body: string, extraEnv: Record<string, string> = {}) => {
     let result!: { r: ReturnType<typeof run>; ghCalled: boolean; calls: string[] };
     withTempDir('gh-budget', (dir) => {

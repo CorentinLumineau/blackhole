@@ -22,7 +22,13 @@ export const MANDATORY_READS = [
 ];
 
 type Size = { bytes: number; tokens: number };
-export type SizeReport = { estimate: 'bytes/4'; agents: Record<string, Size>; reads: Record<string, Size> };
+export type ClaudeRulesReport = { files: Record<string, Size>; total: Size };
+export type SizeReport = {
+  estimate: 'bytes/4';
+  agents: Record<string, Size>;
+  reads: Record<string, Size>;
+  claudeRules: ClaudeRulesReport;
+};
 
 export const estimateTokens = (bytes: number): number => Math.floor(bytes / 4);
 
@@ -33,12 +39,27 @@ const sizeOf = (rel: string, rootDir: string): Size => {
   return { bytes, tokens: estimateTokens(bytes) };
 };
 
+export const measureClaudeRules = (rootDir: string = root): ClaudeRulesReport => {
+  const rulesDir = path.join(rootDir, '.claude', 'rules');
+  if (!fs.existsSync(rulesDir)) return { files: {}, total: { bytes: 0, tokens: 0 } };
+  const mdFiles = fs.readdirSync(rulesDir).filter((f) => f.endsWith('.md')).sort();
+  const files: Record<string, Size> = {};
+  let totalBytes = 0;
+  for (const file of mdFiles) {
+    const size = sizeOf(path.join('.claude', 'rules', file), rootDir);
+    files[`.claude/rules/${file}`] = size;
+    totalBytes += size.bytes;
+  }
+  return { files, total: { bytes: totalBytes, tokens: estimateTokens(totalBytes) } };
+};
+
 export const computeAgentTokens = (rel: string, rootDir: string = root): number => sizeOf(rel, rootDir).tokens;
 
 export const sizeReport = (rootDir: string = root): SizeReport => ({
   estimate: 'bytes/4',
   agents: Object.fromEntries(AGENT_NAMES.map((n) => [n, sizeOf(`agents/${n}.md`, rootDir)])),
   reads: Object.fromEntries(MANDATORY_READS.map((f) => [f, sizeOf(f, rootDir)])),
+  claudeRules: measureClaudeRules(rootDir),
 });
 
 const USAGE = 'usage: worker-context-size.ts [--json]';
@@ -53,10 +74,16 @@ const main = (): void => {
   const report = sizeReport();
   if (flags.json) return console.log(JSON.stringify(report, null, 2));
   console.log('Worker context size (estimate: bytes / 4, not tokenizer output)');
-  for (const [group, rows] of [['agents/', report.agents], ['mandatory reads', report.reads]] as const) {
+  for (const [group, rows] of [
+    ['agents/', report.agents],
+    ['mandatory reads', report.reads],
+    ['.claude/rules/', report.claudeRules.files],
+  ] as const) {
     console.log(`\n${group}`);
     for (const [name, s] of Object.entries(rows)) console.log(`  ${name.padEnd(42)} ${String(s.bytes).padStart(7)} B  ${String(s.tokens).padStart(6)} tokens`);
   }
+  const t = report.claudeRules.total;
+  console.log(`  ${'total (.claude/rules/)'.padEnd(42)} ${String(t.bytes).padStart(7)} B  ${String(t.tokens).padStart(6)} tokens`);
 };
 
 if (import.meta.main) main();
