@@ -243,6 +243,7 @@
 | plans/plan-fix-agy-usage-ignore-inherited-ssh-vars-when-desktop-keyring-session-is-active.md | Plan for issue 1797: drop inherited SSH_* vars from the agy /usage child env when a desktop keyring session is active, keep them for headless SSH | plan | archived | on issue-close #1797 |
 | plans/plan-fix-campaign-chains-decide-returns-the-bare-route-but-record-route-needs-the-ful.md | Plan: campaign-chains decide returns the full router return so record-route accepts it unchanged | plan | archived | on issue-close #2026 |
 | plans/plan-fix-campaign-chains-dispatch-drops-the-reviewer-s-status-and-loaded-modules-so-r.md | Make campaign-chains dispatch return the reviewer's and implementer's whole returns so review-aggregate accepts the review | plan | archived | on issue-close #2029 |
+| plans/plan-fix-campaign-status-redact-security-sensitive-deferred-discoveries-in-the-text-d.md | Redact security-sensitive deferred discoveries in the text dashboard filed section via redactFindingSummary | plan | archived | on issue-close #2274 |
 | plans/plan-fix-carry-carry-step-rewrites-already-committed-plan-investigate-docs-at-promote.md | Plan for issue 1831: the carry step keeps and reports docs a PR already added or changed, still updates docs inherited from the base, and always re-renders the review artifact | plan | archived | on issue-close #1831 |
 | plans/plan-fix-catchup-a-run-declares-itself-drained-without-re-checking-blocked-queue-entr.md | Plan to recheck blocked queue entries against the forge (owner-decision comments, landed blockers) so a catchup run does not declare itself drained | plan | archived | on issue-close #2113 |
 | plans/plan-fix-catchup-mark-an-owner-pinned-floor-explicitly-not-by-0-05-pt-tolerance-2004.md | Mark an owner-pinned catchup floor with an explicit --pinned-floor flag instead of 0.05-pt tolerance | plan | archived | on issue-close #2011 |
@@ -562,6 +563,7 @@
 | reviews/review-fix-campaign-chains-plan-an-implement-route-issue-in-decide-mode.md | Review artifact for issue #2005 (LGTM) | review | current | on file change |
 | reviews/review-fix-campaign-chains-skip-the-dispatch-check-in-the-decide-planner-prompt.md | Review artifact for issue #2016 (LGTM) | review | current | on file change |
 | reviews/review-fix-campaign-record-preserve-unknown-row-fields-in-decision-writers-1747.md | Review artifact for issue #1747 (LGTM) | review | current | on file change |
+| reviews/review-fix-campaign-status-redact-security-sensitive-deferred-discoveries-in-the-text-d.md | Review artifact for issue #2274 (LGTM) | review | current | on file change |
 | reviews/review-fix-carry-carry-step-rewrites-already-committed-plan-investigate-docs-at-promote.md | Review artifact for issue #1831 (LGTM) | review | current | on file change |
 | reviews/review-fix-carry-preserve-docs-this-pr-added-or-changed-update-inherited-docs-re-render.md | Review artifact for issue #1831 (LGTM) | review | current | on file change |
 | reviews/review-fix-catchup-a-run-declares-itself-drained-without-re-checking-blocked-queue-entr.md | Review artifact for issue #2113 (LGTM) | review | current | on file change |

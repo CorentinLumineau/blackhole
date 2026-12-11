@@ -362,6 +362,42 @@ describe('formatDashboard — security-sensitive notes and finding summaries', (
     for (const secret of ['SECRET-IN-FLIGHT', 'SECRET-BLOCKED', 'SECRET-SUMMARY']) expect(out).toContain(secret);
   });
 
+  describe('deferred discoveries in the Issues filed section', () => {
+    const filedOpts = {
+      ...opts,
+      ledger: {
+        findings: [
+          { id: 'F-3', vcode: 'V-SEC-03', status: 'deferred', deferred_to_issue: 55, summary: 'SECRET-DEFERRED' },
+          { id: 'F-4', vcode: 'V-DRY-02', status: 'deferred', deferred_to_issue: 56, summary: 'CLEAN-DEFERRED' },
+        ] as LedgerFinding[],
+      },
+    };
+
+    test('withholds a security-sensitive deferred summary by default and keeps a clean one', () => {
+      const out = formatDashboard(filedOpts as never);
+      expect(out).not.toContain('SECRET-DEFERRED');
+      expect(out).toContain('- **#55** — details withheld (security-sensitive) (`V-SEC-03`)');
+      expect(out).toContain('CLEAN-DEFERRED');
+    });
+
+    test('withholds a non-security-vcode deferred summary filed against a security-sensitive issue', () => {
+      const out = formatDashboard({
+        ...opts,
+        ledger: {
+          findings: [
+            { id: 'F-5', vcode: 'V-DRY-02', status: 'deferred', deferred_to_issue: 1, summary: 'SECRET-VIA-ISSUE' },
+          ] as LedgerFinding[],
+        },
+      } as never);
+      expect(out).not.toContain('SECRET-VIA-ISSUE');
+      expect(out).toContain('- **#1** — details withheld (security-sensitive) (`V-DRY-02`)');
+    });
+
+    test('includeSecurityText keeps the deferred summary', () => {
+      expect(formatDashboard({ ...filedOpts, includeSecurityText: true } as never)).toContain('SECRET-DEFERRED');
+    });
+  });
+
   test('renderLedgerOpenSection with no lookup prints the summary', () => {
     expect(renderLedgerOpenSection(opts.ledger.findings).join('\n')).toContain('SECRET-SUMMARY');
   });
