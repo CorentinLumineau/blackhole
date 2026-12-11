@@ -2,7 +2,8 @@ import type { WorkerContextRecord } from '../worker-context-report.ts';
 import { readScope } from '../../forge-scope.ts';
 import { issueWebUrl, prWebUrl, repoWebUrl } from '../forge-detection.ts';
 import { readLaneConfig } from '../lane.ts';
-import { classifyBlocked, CLASS_PREVIEW, groupBlockedRows, ownerGateLabelOf, waitReason, type WaitReason } from './blocked-classes.ts';
+import { escapeRegExp } from '../check-common.ts';
+import { classifyBlocked, CLASS_PREVIEW, DEFAULT_OWNER_GATE_LABEL, groupBlockedRows, ownerGateLabelOf, waitReason, type WaitReason } from './blocked-classes.ts';
 import type { DecisionJournal } from '../decision-journal.ts';
 import { capDecisionRows, decisionCountsByIssue, toDecisionRows } from './decision-rows.ts';
 import { buildBoard, buildMoves, buildStreams, stageCounts } from './board.ts';
@@ -14,7 +15,7 @@ import { conceptApprovalRows } from './concept-rows.ts';
 import { buildRunPanel, pendingRows, type DocCarryRead, type DocLifecycleRead, type PendingRead } from './run-state.ts';
 import { buildSecurityLookup, redactFindingSummary, redactItemNotes, type SecurityLookup } from './security-text.ts';
 import { reconcileMerged } from './merged.ts';
-import type { OpenIssueRead } from './forge.ts';
+import { COUNT_LIMIT, type OpenIssueRead } from './forge.ts';
 import { computePrSizingEscapeRate } from './pr-sizing-escape.ts';
 import { readScopeEntries } from './record.ts';
 import { computeStatusAlerts, isStateStale, newestStateWrite, stateAgeHours, statusPageEnabled, type CorruptStateFile } from './staleness.ts';
@@ -93,30 +94,32 @@ const OWNER_GATE_STEPS: Record<string, string> = {
 };
 export const ADDRESSES_OWNER = /^\s*owner:|needs-owner/i;
 
-const NEEDS_OWNER = /needs-owner/i;
-
-// Mirrors `COUNT_LIMIT` in forge.ts (`readOpenIssues`): a read that returned this many issues may be truncated.
-const OPEN_ISSUE_READ_LIMIT = 1000;
-
 /**
  * Drops owner items the forge already resolved: their PR merged, their issue closed, or the
- * `needs-owner` label they wait on is gone. Each rule applies only when its forge read succeeded,
- * so a failed or skipped read keeps the item ("not read" is never "gone"). A read that filled the
- * forge's page limit may be truncated, so "absent from the open list" is not evidence of closure then.
+ * owner-gate label they wait on (`ownerGateLabel`, default `needs-owner`) is gone. Each rule
+ * applies only when its forge read succeeded, so a failed or skipped read keeps the item ("not
+ * read" is never "gone"). A read that filled the forge's page limit may be truncated, so "absent
+ * from the open list" is not evidence of closure then.
  */
-export function dropStaleOwnerItems<T extends { issue: number; pr: number | null; notes: string | null }>(
+export function dropStaleOwnerItems<T extends { issue: number; pr: number | null; notes: string | null; waits_on?: string }>(
   items: T[],
   forge: { mergedPrs?: MergedPr[] | null; openIssues?: OpenIssueRead | null },
+  ownerGateLabel: string | null = DEFAULT_OWNER_GATE_LABEL,
 ): T[] {
   const merged = forge.mergedPrs ? new Set(forge.mergedPrs.map((p) => p.number)) : null;
-  const complete = forge.openIssues?.ok && forge.openIssues.issues.length < OPEN_ISSUE_READ_LIMIT;
+  const complete = forge.openIssues?.ok && forge.openIssues.issues.length < COUNT_LIMIT;
   const open = forge.openIssues?.ok ? new Map(forge.openIssues.issues.map((i) => [i.number, i])) : null;
+  const label = ownerGateLabel?.trim() || null;
+  const labelLower = label?.toLowerCase() ?? null;
+  const labelInNotes = label ? new RegExp(`(?<![A-Za-z0-9_/-])${escapeRegExp(label)}(?![A-Za-z0-9_/-])`, 'i') : null;
   return items.filter((item) => {
     if (merged && item.pr != null && merged.has(item.pr)) return false;
     if (!open) return true;
     const live = open.get(item.issue);
     if (!live) return !complete;
-    return !(NEEDS_OWNER.test(item.notes ?? '') && !live.labels.some((l) => NEEDS_OWNER.test(l.name)));
+    if (!labelLower) return true;
+    const waitsOnLabel = item.waits_on?.toLowerCase() === labelLower || (labelInNotes?.test(item.notes ?? '') ?? false);
+    return !(waitsOnLabel && !live.labels.some((l) => l.name.toLowerCase() === labelLower));
   });
 }
 
@@ -381,14 +384,17 @@ export function buildStatusReport(input: StatusReportInput): StatusReport {
   const readyItems = readyToMerge(issues, config.repo, forgeKind, forgeHost);
   const deliveredIssues = new Set(readyItems.map((r) => r.issue));
   const working = hide(inFlight.filter((r) => !deliveredIssues.has(r.num)).map((r) => toItem(r)));
-  // Stale-drop reads the raw notes (`needs-owner`); the notes are withheld afterwards.
-  const waitingOnOwner = hide(dropStaleOwnerItems(
-    blockedGroups.filter((g) => g.owner).flatMap((g) => g.issues),
-    { mergedPrs: input.mergedPrs, openIssues: input.openIssues },
-  )).map((item) => ({
-      ...item,
-      pr_url: item.pr != null ? prWebUrl(forgeKind, forgeHost, config.repo ?? '', item.pr) || null : null,
-    }));
+  // Stale-drop reads the raw notes (`needs-owner` / custom label); the notes are withheld afterwards.
+  const waitingOnOwner = hide(
+    dropStaleOwnerItems(
+      blockedGroups.filter((g) => g.owner).flatMap((g) => g.issues.map((item) => ({ ...item, waits_on: g.waits_on }))),
+      { mergedPrs: input.mergedPrs, openIssues: input.openIssues },
+      ownerGateLabel,
+    ).map(({ waits_on: _, ...item }) => item),
+  ).map((item) => ({
+    ...item,
+    pr_url: item.pr != null ? prWebUrl(forgeKind, forgeHost, config.repo ?? '', item.pr) || null : null,
+  }));
 
   const blockedClasses = classifyBlockedRows(blocked, issues, readLaneConfig(config).lane, ownerGateLabel, withhold);
   const unclassifiedItems = hide(unclassified.map((r) => ({ ...toItem(r), next_step: unclassifiedStep(r.issue) })));

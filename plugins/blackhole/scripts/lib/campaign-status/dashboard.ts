@@ -52,20 +52,27 @@ function renderInFlightSection(inFlight: IssueRow[], withhold: SecurityLookup | 
 }
 
 // One line per owner gate (the owner can act on each), then one line per reason class.
-function renderBlockedSection(blocked: IssueRow[], issues: Record<string, QueueIssue>, lane?: string | null, ownerGateLabel?: string | null, withhold: SecurityLookup | null = null): string[] {
-  if (blocked.length === 0) return [];
-  const lines: string[] = ['### Blocked'];
-  for (const { num, issue } of blocked) {
-    if (!waitReason(issue, issues, ownerGateLabel).owner) continue;
-    lines.push(`- **#${num}** ${issue.title ?? ''} — ${redactItemNotes({ issue: num, notes: issue.notes ?? null }, withhold).notes ?? 'blocked'}`);
-  }
-  for (const { label, rows } of groupBlockedRows(blocked, issues, lane, ownerGateLabel)) {
+function renderBlockedSection(
+  blocked: IssueRow[],
+  issues: Record<string, QueueIssue>,
+  lane?: string | null,
+  ownerGateLabel?: string | null,
+  withhold: SecurityLookup | null = null,
+  waitingOnOwner?: StatusReport['waiting_on_owner'],
+): string[] {
+  const ownerLines =
+    waitingOnOwner !== undefined
+      ? waitingOnOwner.map((item) => `- **#${item.issue}** ${item.title} — ${redactItemNotes({ issue: item.issue, notes: item.notes ?? null }, withhold).notes ?? 'blocked'}`)
+      : blocked
+          .filter(({ issue }) => waitReason(issue, issues, ownerGateLabel).owner)
+          .map(({ num, issue }) => `- **#${num}** ${issue.title ?? ''} — ${redactItemNotes({ issue: num, notes: issue.notes ?? null }, withhold).notes ?? 'blocked'}`);
+  const classLines = groupBlockedRows(blocked, issues, lane, ownerGateLabel).map(({ label, rows }) => {
     const { first, more } = classPreview(rows, rows.length);
     const refs = first.map((r) => `#${r.num}`).join(', ');
-    lines.push(`- **${label}** (${rows.length}): ${refs}${more > 0 ? ` and ${more} more` : ''}`);
-  }
-  lines.push('');
-  return lines;
+    return `- **${label}** (${rows.length}): ${refs}${more > 0 ? ` and ${more} more` : ''}`;
+  });
+  if (ownerLines.length === 0 && classLines.length === 0) return [];
+  return ['### Blocked', ...ownerLines, ...classLines, ''];
 }
 
 // Active entries `groupIssuesByPhase` could not place: listed so a bad `status` never hides an issue.
@@ -325,7 +332,7 @@ export function renderStackMergeOrderSection(issues: Record<string, QueueIssue>)
 
 /** The campaign facts the page leads with, from the same report as `--json`: what the text dashboard repeats. */
 export type DashboardView = Pick<StatusReport, 'headline' | 'stage_counts' | 'moves' | 'scope_record' | 'decisions' | 'forge_checked'> &
-  Partial<Pick<StatusReport, 'budget' | 'run' | 'pending_decisions' | 'concept_approvals'>>;
+  Partial<Pick<StatusReport, 'budget' | 'run' | 'pending_decisions' | 'concept_approvals' | 'waiting_on_owner'>>;
 
 const DECISIONS_SHOWN = 3;
 
@@ -439,7 +446,7 @@ export function formatDashboard(opts: {
   if (view?.run && view.pending_decisions) lines.push(...renderRunSection({ run: view.run, pending_decisions: view.pending_decisions }));
 
   lines.push(...renderInFlightSection(inFlight, withhold));
-  lines.push(...renderBlockedSection(blocked, issues, lane, ownerGateLabel, withhold));
+  lines.push(...renderBlockedSection(blocked, issues, lane, ownerGateLabel, withhold, view?.waiting_on_owner));
   lines.push(...renderUnclassifiedSection(unclassified));
   lines.push(...renderReadySection(ready));
   lines.push(...renderRoutingSection(active));
