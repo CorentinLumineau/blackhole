@@ -1,0 +1,52 @@
+{
+  "id": "stacked-child-replay-after-parent-merges",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [
+    {
+      "run": "forge-sync"
+    },
+    {
+      "forge_event": "open-pr",
+      "issue": 11,
+      "branch": "blackhole/issue-11",
+      "base": "main",
+      "body": "Closes #11"
+    },
+    {
+      "forge_event": "open-pr",
+      "issue": 12,
+      "branch": "blackhole/issue-12",
+      "base": "blackhole/issue-11",
+      "body": "Closes #12"
+    },
+    {
+      "run": "forge-sync"
+    },
+    {
+      "forge_event": "check-run",
+      "pr": 13,
+      "name": "ci",
+      "conclusion": "success"
+    },
+    {
+      "forge_event": "review",
+      "pr": 13,
+      "event": "APPROVE",
+      "body": "LGTM"
+    },
+    {
+      "forge_event": "merge-pr",
+      "pr": 13,
+      "merge_method": "squash"
+    },
+    {
+      "forge_event": "rebase",
+      "pr": 14,
+      "base": "main"
+    },
+    {
+      "run": "forge-sync"
+    }
+  ]
+}

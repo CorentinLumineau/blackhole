@@ -72,10 +72,25 @@ describe('the real GitHubForgeAdapter through the gh shim', () => {
     });
   });
 
+  test('prChecks reads seeded check runs and statuses through the shim', async () => {
+    const pr = prRow({ number: 9, title: 'PR' }, 'acme/widgets');
+    await withShim(
+      {
+        ...seeded(1),
+        prs: [pr],
+        checkRuns: { [pr.head.sha]: [{ id: 1, name: 'ci', status: 'completed', conclusion: 'success' }] },
+      },
+      async () => {
+        const checks = await new GitHubForgeAdapter('acme/widgets').prChecks(9);
+        expect(checks).toEqual([{ name: 'ci', status: 'COMPLETED', conclusion: 'SUCCESS', runId: 1 }]);
+      },
+    );
+  });
+
   test('an unsupported call exits 97, is logged, and surfaces as an adapter error', async () => {
     await withShim({ ...seeded(1), prs: [{ number: 9, title: 'PR' }] }, async ({ logPath }) => {
       const adapter = new GitHubForgeAdapter('acme/widgets');
-      await expect(adapter.prChecks(9)).rejects.toThrow(/unscripted argv: api -X GET repos\/acme\/widgets\/commits/);
+      await expect(adapter.issueCreate({ title: 'New', body: '' })).rejects.toThrow(/unscripted argv: api -X POST repos\/acme\/widgets\/issues/);
       expect(logLines(logPath)[0]).toMatchObject({ op: 'unscripted' });
     });
   });
@@ -100,6 +115,85 @@ describe('handle', () => {
     const result = handle(seeded(1), ['api', '-X', 'GET', 'repos/acme/widgets/issues/99']);
     expect(result).toMatchObject({ status: 1 });
     expect(result.stderr).toMatch(/HTTP 404/);
+  });
+
+  test('PR reviews are created and listed', () => {
+    const base = { ...seeded(1), prs: [{ number: 9, title: 'PR 9' }] };
+    const created = handle(
+      base,
+      ['api', '-X', 'POST', 'repos/acme/widgets/pulls/9/reviews', '--input', '-'],
+      JSON.stringify({ event: 'REQUEST_CHANGES', body: 'Missing criterion #12.1' }),
+    );
+    expect(created.status).toBe(0);
+    expect(created.write).toEqual({ op: 'pr-review', number: 9, state: 'CHANGES_REQUESTED', body: 'Missing criterion #12.1' });
+    const listed = handle(created.state, ['api', '-X', 'GET', 'repos/acme/widgets/pulls/9/reviews']);
+    expect(JSON.parse(listed.stdout)).toMatchObject([{ id: 1, state: 'CHANGES_REQUESTED', body: 'Missing criterion #12.1' }]);
+  });
+
+  test('check runs, commit statuses, and workflow runs by head_sha are served', () => {
+    const pr = prRow({ number: 9, title: 'PR 9' }, 'acme/widgets');
+    const base = { ...seeded(1), prs: [pr], statuses: { [pr.head.sha]: [{ context: 'lint', state: 'success' }] } };
+    const posted = handle(
+      base,
+      ['api', '-X', 'POST', 'repos/acme/widgets/check-runs', '--input', '-'],
+      JSON.stringify({ head_sha: pr.head.sha, name: 'test', status: 'completed', conclusion: 'success' }),
+    );
+    expect(posted.status).toBe(0);
+    expect(posted.write).toMatchObject({ op: 'check-run', sha: pr.head.sha, name: 'test', conclusion: 'success' });
+    const runs = JSON.parse(handle(posted.state, ['api', '-X', 'GET', `repos/acme/widgets/commits/${pr.head.sha}/check-runs?per_page=100&page=1`]).stdout);
+    expect(runs).toMatchObject({ total_count: 1, check_runs: [{ name: 'test', status: 'completed', conclusion: 'success' }] });
+    const status = JSON.parse(handle(posted.state, ['api', '-X', 'GET', `repos/acme/widgets/commits/${pr.head.sha}/status?per_page=100&page=1`]).stdout);
+    expect(status).toEqual({ state: 'success', statuses: [{ context: 'lint', state: 'success' }] });
+    const wf = JSON.parse(handle(posted.state, ['api', '-X', 'GET', `repos/acme/widgets/actions/runs?head_sha=${pr.head.sha}&per_page=100`]).stdout);
+    expect(wf).toEqual({ workflow_runs: [] });
+  });
+
+  test('PR merge marks PR merged and rejects stale sha with HTTP 409', () => {
+    const pr = prRow({ number: 9, title: 'PR 9' }, 'acme/widgets');
+    const base = { ...seeded(1), prs: [pr] };
+    const conflict = handle(base, ['api', '-X', 'PUT', 'repos/acme/widgets/pulls/9/merge', '--input', '-'], JSON.stringify({ sha: '0'.repeat(40) }));
+    expect(conflict.status).toBe(1);
+    expect(conflict.stderr).toContain('HTTP 409');
+    const merged = handle(base, ['api', '-X', 'PUT', 'repos/acme/widgets/pulls/9/merge', '--input', '-'], JSON.stringify({ sha: pr.head.sha, merge_method: 'squash' }));
+    expect(merged.status).toBe(0);
+    expect(merged.write).toEqual({ op: 'pr-merge', number: 9, merge_method: 'squash' });
+    expect(JSON.parse(handle(merged.state, ['api', '-X', 'GET', 'repos/acme/widgets/pulls/9']).stdout).merged_at).toBeTruthy();
+  });
+
+  test('PR edit, update-branch, and files routes update state and reject stale expected_head_sha', () => {
+    const pr = prRow({ number: 9, title: 'PR 9', base: { ref: 'parent', repo: { full_name: 'acme/widgets' } } }, 'acme/widgets');
+    const base = { ...seeded(1), prs: [pr], prFiles: { '9': ['src/a.ts'] } };
+    const files = JSON.parse(handle(base, ['api', '-X', 'GET', 'repos/acme/widgets/pulls/9/files?per_page=100&page=1']).stdout);
+    expect(files).toEqual([{ filename: 'src/a.ts' }]);
+    const edited = handle(base, ['api', '-X', 'PATCH', 'repos/acme/widgets/pulls/9', '--input', '-'], JSON.stringify({ base: 'main' }));
+    expect(edited.status).toBe(0);
+    expect(JSON.parse(edited.stdout).base.ref).toBe('main');
+    const stale = handle(edited.state, ['api', '-X', 'PUT', 'repos/acme/widgets/pulls/9/update-branch', '--input', '-'], JSON.stringify({ expected_head_sha: '0'.repeat(40) }));
+    expect(stale.status).toBe(1);
+    expect(stale.stderr).toContain('HTTP 422');
+    const updated = handle(edited.state, ['api', '-X', 'PUT', 'repos/acme/widgets/pulls/9/update-branch', '--input', '-'], JSON.stringify({ expected_head_sha: pr.head.sha }));
+    expect(updated.status).toBe(0);
+    expect(updated.write).toMatchObject({ op: 'pr-update-branch', number: 9 });
+    expect(JSON.parse(handle(updated.state, ['api', '-X', 'GET', 'repos/acme/widgets/pulls/9']).stdout).head.sha).not.toBe(pr.head.sha);
+  });
+
+  test('native stacks listing and merge-async polling transition from enqueued to merged', () => {
+    const pr = prRow({ number: 9, title: 'PR 9' }, 'acme/widgets');
+    const base: ForgeState = {
+      ...seeded(1),
+      prs: [pr],
+      stacks: [{ number: 1, open: true, base: { ref: 'main' }, pull_requests: [{ number: 9, state: 'open', head: { ref: pr.head.ref, sha: pr.head.sha } }] }],
+      mergeAsync: { '9': { uuid: 'u-9', pollsUntilMerged: 2 } },
+    };
+    const stacks = JSON.parse(handle(base, ['api', '-X', 'GET', 'repos/acme/widgets/stacks?per_page=100&page=1']).stdout);
+    expect(stacks).toHaveLength(1);
+    const enq = handle(base, ['api', '-X', 'PUT', 'repos/acme/widgets/pulls/9/merge-async', '--input', '-'], JSON.stringify({ sha: pr.head.sha, merge_method: 'squash' }));
+    expect(JSON.parse(enq.stdout)).toMatchObject({ status: 'enqueued', details: { uuid: 'u-9' } });
+    const poll1 = handle(enq.state, ['api', '-X', 'GET', 'repos/acme/widgets/pulls/9/merge-async/u-9']);
+    expect(JSON.parse(poll1.stdout)).toMatchObject({ status: 'pending' });
+    const poll2 = handle(poll1.state, ['api', '-X', 'GET', 'repos/acme/widgets/pulls/9/merge-async/u-9']);
+    expect(JSON.parse(poll2.stdout)).toMatchObject({ status: 'merged' });
+    expect(JSON.parse(handle(poll2.state, ['api', '-X', 'GET', 'repos/acme/widgets/pulls/9']).stdout).merged_at).toBeTruthy();
   });
 });
 
