@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { ForgeIssue, ForgePr } from './forge-adapter/types.ts';
 import { drainStep, planWave } from './pareto-order.ts';
-import { BLOCKED_RECHECK_COMMENT_CAP, blockedEntriesToRead, parseAcCount, prsOutsideWindow, syncQueue } from './forge-sync.ts';
+import { BLOCKED_RECHECK_COMMENT_CAP, blockedEntriesToRead, extractRepoTouchPaths, parseAcCount, prsOutsideWindow, syncQueue } from './forge-sync.ts';
 import type { QueueJson } from './campaign-status/types.ts';
 import { claimsOf, peerClaims } from './peer-campaigns.ts';
 import { readScope } from '../forge-scope.ts';
@@ -50,6 +50,7 @@ describe('syncQueue — ingest', () => {
       pr: null,
       migration_slot: false,
       touch_paths: ['src/**'],
+      touch_paths_stamp: ['src/**'],
       size: 's',
       labels: ['size:s', 'bug'],
       milestone: 'v1',
@@ -875,6 +876,60 @@ describe('syncQueue — touch_paths_by_label', () => {
       issues: [issue(1, { title: 'Fix drift in ci/repo-vars.yaml', body: '', labels: [{ name: 'app:invest' }] })],
     });
     expect(pathsOf(afterReconcile, 1)).toEqual(['ci/repo-vars.yaml', 'scripts/check-vars.ts']);
+  });
+});
+
+describe('extractRepoTouchPaths — hardening', () => {
+  test('prose pairs and version/host-like tokens yield nothing', () => {
+    expect(extractRepoTouchPaths('ci/cd')).toEqual([]);
+    expect(extractRepoTouchPaths('org/repo.git')).toEqual([]);
+    expect(extractRepoTouchPaths('node/v1.2')).toEqual([]);
+  });
+
+  test('an extension longer than 8 characters is not a file', () => {
+    expect(extractRepoTouchPaths('see client/server.configuration')).toEqual([]);
+    expect(extractRepoTouchPaths('see scripts/lib/foo.ts')).toEqual(['scripts/lib/foo.ts']);
+  });
+
+  test('a trailing line or column suffix is stripped from a file token', () => {
+    expect(extractRepoTouchPaths('see scripts/lib/foo.ts:42 and src/a.ts')).toEqual(['scripts/lib/foo.ts', 'src/a.ts']);
+    expect(extractRepoTouchPaths('at scripts/lib/foo.ts:42:7')).toEqual(['scripts/lib/foo.ts']);
+    expect(extractRepoTouchPaths('at scripts/lib/foo.ts:42-50')).toEqual(['scripts/lib/foo.ts']);
+  });
+
+  test('real workspace dirs, files and globs still extract', () => {
+    expect(extractRepoTouchPaths('apps/voyage')).toEqual(['apps/voyage/**']);
+    expect(extractRepoTouchPaths('apps/voyage/')).toEqual(['apps/voyage/**']);
+    expect(extractRepoTouchPaths('src/a.ts')).toEqual(['src/a.ts']);
+    expect(extractRepoTouchPaths('packages/shared/**')).toEqual(['packages/shared/**']);
+    expect(extractRepoTouchPaths('ci/repo-vars.yaml')).toEqual(['ci/repo-vars.yaml']);
+  });
+});
+
+describe('syncQueue — text stamp follows body edits', () => {
+  const config = { default_touch_paths: ['src/**'] };
+  const withBody = (body: string, labels: { name: string }[] = []) => issue(1, { title: 'plain title', body, labels });
+  const pathsOf = (r: { queue: { issues?: Record<string, { touch_paths?: unknown }> } }) => r.queue.issues?.['1']?.touch_paths;
+
+  test('an unchanged ingest stamp is re-stamped when the forge body is edited', () => {
+    const queue = sync({ config, issues: [withBody('fix scripts/a.ts')] }).queue;
+    const r = sync({ config, queue, issues: [withBody('fix scripts/b.ts')] });
+    expect(pathsOf(r)).toEqual(['scripts/b.ts']);
+  });
+
+  test('a planner-rewritten stamp survives a body edit', () => {
+    const queue = sync({ config, issues: [withBody('fix scripts/a.ts')] }).queue;
+    queue.issues!['1'] = { ...queue.issues!['1'], touch_paths: ['scripts/a.ts', 'scripts/c.ts'] };
+    const r = sync({ config, queue, issues: [withBody('fix scripts/b.ts')] });
+    expect(pathsOf(r)).toEqual(['scripts/a.ts', 'scripts/c.ts']);
+  });
+
+  test('a label-mapped stamp is unaffected by a body edit', () => {
+    const mapped = { ...config, touch_paths_by_label: { 'app:web': ['apps/web/**'] } };
+    const labels = [{ name: 'app:web' }];
+    const queue = sync({ config: mapped, issues: [withBody('fix scripts/a.ts', labels)] }).queue;
+    const r = sync({ config: mapped, queue, issues: [withBody('fix scripts/b.ts', labels)] });
+    expect(pathsOf(r)).toEqual(['apps/web/**']);
   });
 });
 

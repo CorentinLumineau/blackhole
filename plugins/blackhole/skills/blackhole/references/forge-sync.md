@@ -146,8 +146,10 @@ Track `new_issue_numbers[]` for the sync summary line.
 else, when no label maps to a path, the repo path tokens (files, `dir/**` globs, or a known
 workspace root) found in the issue title and body; else `default_touch_paths` (a label mapped to
 `[]` adds nothing, so all-`[]` also falls back). Step 5 re-stamps it from the current labels and
-text only when the stored value equals `default_touch_paths` or the stamp the entry's previous
-labels, with or without the text, produced; any other value (a planner's paths) is kept.
+text only when the stored value equals `default_touch_paths`, the `touch_paths_stamp` ingest
+recorded (so a body edit is followed) or the stamp its previous labels produced; any other value
+(a planner's paths) is kept. Tokens drop a trailing `:<line>[:<col>|-<line>]`; `ci/cd`,
+`node/v1.2` and `org/repo.git` are not paths.
 
 **Reconcile (step 5):** continue updating existing queue entries even if they later fall
 out of scope (preserve in-flight work; do not delete queue rows). Do not ingest new

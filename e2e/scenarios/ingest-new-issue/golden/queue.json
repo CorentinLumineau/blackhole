@@ -13,6 +13,7 @@
       "pr": null,
       "migration_slot": false,
       "touch_paths": [],
+      "touch_paths_stamp": [],
       "size": null,
       "labels": [
         "enhancement"
