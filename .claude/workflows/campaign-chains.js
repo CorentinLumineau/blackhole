@@ -59,6 +59,12 @@ const VERDICT_SCHEMA = {
 }
 // The gate result is a bare integer; a missing or non-integer value is a refusal (see passesGate).
 const GATE_SCHEMA = { type: 'object', properties: { exit: { type: 'integer' } }, required: ['exit'] }
+// The audit-context.ts --required-modules return: on-demand reviewer audit modules whose trigger holds for the PR diff.
+const AUDIT_MODULES_SCHEMA = {
+  type: 'object',
+  properties: { required_modules: { type: 'array', items: { type: 'string' } } },
+  required: ['required_modules'],
+}
 // The schemas are the structured-output contracts the harness enforces: a field they leave out is dropped
 // from the agent return. Both carry the role's whole return (implementer-schemas.md, reviewer-schemas.md),
 // loosely typed, so the outcome hands the orchestrator the same object a direct spawn would return.
@@ -136,6 +142,16 @@ const classify = (route) => {
 // any other integer is a refusal.
 const passesGate = (gate) =>
   gate !== null && typeof gate === 'object' && Number.isInteger(gate.exit) && gate.exit === 0
+
+const MODULE_FILE_RE = /^[a-z0-9][a-z0-9._-]*\.md$/i
+
+// Validates `required_modules` from the audit-modules helper. Returns the list when every entry is a
+// plain `.md` module filename, or null when missing/malformed so arbitrary text never enters the reviewer prompt.
+const parseRequiredModules = (audit) => {
+  if (!audit || !Array.isArray(audit.required_modules)) return null
+  if (!audit.required_modules.every((m) => typeof m === 'string' && MODULE_FILE_RE.test(m))) return null
+  return audit.required_modules
+}
 
 const invalid = (reason) => ({ error: reason })
 
@@ -299,6 +315,54 @@ const gateIssue = (it) =>
     { agentType: 'general-purpose', model: 'haiku', label: `gate #${it.issue}`, phase: 'Dispatch', schema: GATE_SCHEMA },
   )
 
+const bugfixRequirement = (it, route) =>
+  route && route.task_type === 'bugfix'
+    ? ' This route has `task_type: bugfix`: include a non-empty `## Root-Cause Decision Record` section in the PR body ' +
+      '(Root cause identified / Alternatives considered / Why this fix), check it with ' +
+      `\`${bun('check-pr-body.ts')} --body-file <pr-body-file> --plan ${stateDir}/plans/issue-${it.issue}.md\`, ` +
+      'and return a matching `decision_records[]` row with `kind: "root-cause"`.'
+    : ''
+
+const implementPrompt = (it, route) =>
+  `Implement ${context(it)} in its own worktree and open the pull request. ${implementPaths(it)} ` +
+  'Keep the worktree on its named branch (never leave it on a detached HEAD; push with explicit refspec `git -C <worktree> push origin <branch>:<branch>` and report `branch`).' +
+  `${bugfixRequirement(it, route)} Follow the implementer role contract.`
+
+const auditModulesFor = (it, prNumber) =>
+  agent(
+    `Compute the required on-demand audit modules for pull request #${prNumber} (${context(it)}). ` +
+      `In ${repoRoot}, resolve the PR's base branch and head commit with \`gh pr view ${prNumber} --json baseRefName,headRefName,headRefOid\` (fetch them into ${repoRoot} if missing), ` +
+      `then run \`${bun('audit-context.ts')} --repo-dir ${repoRoot} --base-ref origin/<baseRefName> --head <headRefOid> --issue-ref ${it.issue} --dispatch full ` +
+      `--plan-file ${stateDir}/plans/issue-${it.issue}.md --config-file ${stateDir}/config.json --queue-file ${stateDir}/queue.json --required-modules\` ` +
+      `(if \`issue-${it.issue}.md\` does not exist, pass \`issue-${it.issue}-design.md\`, or \`--no-plan-reason\` only if neither plan exists). ` +
+      'Return the script\'s JSON (`required_modules`) exactly as printed.',
+    { agentType: 'general-purpose', model: 'haiku', label: `audit modules #${it.issue}`, phase: 'Dispatch', schema: AUDIT_MODULES_SCHEMA },
+  )
+
+const auditModuleDirective = (requiredModules) => {
+  if (requiredModules === null) {
+    return (
+      'Read every on-demand audit module from reviewer.md § On-demand audit modules whose `Load when` holds for the diff, ' +
+      'and list each one\'s file name in `loaded_modules`.'
+    )
+  }
+  if (requiredModules.length === 0) {
+    return (
+      'Required on-demand audit modules for this diff (computed by `requiredAuditModules`): none. ' +
+      'Return `loaded_modules: []`.'
+    )
+  }
+  return (
+    `Required on-demand audit modules for this diff (computed by \`requiredAuditModules\`): ${requiredModules.join(', ')}. ` +
+    'Read every listed module before returning and list every listed file name in `loaded_modules`.'
+  )
+}
+
+const reviewPrompt = (it, prNumber, requiredModules) =>
+  `Review pull request #${prNumber} for ${context(it)}. ` +
+  'Follow the reviewer role contract and return the shape in reviewer-schemas.md § Reviewer (`status`, `findings`, never `verdict`). ' +
+  auditModuleDirective(requiredModules)
+
 const dispatchOne = async (it) => {
   const route = it.route
   const branch = classify(route)
@@ -316,14 +380,18 @@ const dispatchOne = async (it) => {
     { agentType: 'general-purpose', model: 'haiku', label: `claim #${it.issue}`, phase: 'Dispatch', schema: DONE_SCHEMA },
   )
   const done = unwrapStatus(await agent(
-    `Implement ${context(it)} in its own worktree and open the pull request. ${implementPaths(it)} Follow the implementer role contract.`,
+    implementPrompt(it, route),
     { agentType: role('implementer'), model: 'sonnet', label: `implement #${it.issue}`, phase: 'Dispatch', schema: IMPL_SCHEMA },
   ))
   if (!done || done.status !== 'complete' || !Number.isInteger(done.pr_number)) {
     return { issue: it.issue, outcome: 'park', route, gate_exit: 0 }
   }
+  const requiredModules = parseRequiredModules(await auditModulesFor(it, done.pr_number))
+  if (requiredModules === null) {
+    log(`audit modules #${it.issue}: helper returned no valid module list; falling back to reviewer self-selection`)
+  }
   const review = await agent(
-    `Review pull request #${done.pr_number} for ${context(it)}. Follow the reviewer role contract and return the shape in reviewer-schemas.md § Reviewer (\`status\`, \`findings\`, never \`verdict\`). Read every on-demand audit module from reviewer.md § On-demand audit modules whose \`Load when\` holds for the diff, and list each one's file name in \`loaded_modules\`.`,
+    reviewPrompt(it, done.pr_number, requiredModules),
     { agentType: role('reviewer'), model: 'sonnet', label: `review #${it.issue}`, phase: 'Dispatch', schema: REVIEW_SCHEMA },
   )
   return { issue: it.issue, outcome: 'implement', route, gate_exit: 0, pr_number: done.pr_number, review, implementer: done }
