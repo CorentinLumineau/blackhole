@@ -51,8 +51,25 @@ const byRole = (calls: Call[], role: string) => calls.filter((c) => roleOf(c) ==
 const GO = { verdict: 'go', reasons: [] };
 
 // Agent stub: dispatches on the call's label prefix.
+const CRITIC = {
+  per_option_scores: { A: { fit: 4 }, B: { fit: 2 } },
+  findings: [],
+};
+const READY = { status: 'ready', winner: 'A', reasons: [], scorer_results: [{ scorer: 'primary', winner: 'A', margin: 2 }] };
+const BLOCKED = { status: 'blocked', winner: null, reasons: ['disagreement'], scorer_results: [] };
+
+// Wraps a stub so the design critics and the aggregate step answer with a ready verdict, and every other call goes to `base`.
+const designAware = (base: (p: string, o: Record<string, any>) => unknown, verdict: unknown = READY) => (p: string, o: Record<string, any>) => {
+  const label = String(o.label);
+  if (label.startsWith('design critic')) return CRITIC;
+  if (label.startsWith('design aggregate')) return verdict;
+  return base(p, o);
+};
+
 const answer = (gate: unknown, host: unknown = GO) => (_p: string, opts: Record<string, any>) => {
   const label = String(opts.label);
+  if (label.startsWith('design critic')) return CRITIC;
+  if (label.startsWith('design aggregate')) return READY;
   if (label.startsWith('gate')) return gate;
   if (label === 'resource gate') return host;
   if (label.startsWith('implement')) return { status: 'complete', pr_number: 7 };
@@ -91,7 +108,7 @@ describe('argument contract', () => {
 
 describe('decide mode', () => {
   test.each(FIXTURES)('%s yields the listed outcome', async (_name, route, outcome) => {
-    const stub = (_p: string, opts: Record<string, any>) => (String(opts.label).startsWith('route') ? { route } : { status: 'complete' });
+    const stub = designAware((_p, opts) => (String(opts.label).startsWith('route') ? { route } : { status: 'complete' }));
     const { result } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route }] }, { agent: stub });
     expect(result.outcomes).toHaveLength(1);
     expect(result.outcomes[0].outcome).toBe(outcome);
@@ -99,7 +116,7 @@ describe('decide mode', () => {
 
   test('an unrouted issue is routed by the router agent and the route is returned for recording', async () => {
     const route = { needs_design: true };
-    const stub = (_p: string, opts: Record<string, any>) => (String(opts.label).startsWith('route') ? { route } : { status: 'complete' });
+    const stub = designAware((_p, opts) => (String(opts.label).startsWith('route') ? { route } : { status: 'complete' }));
     const { result, calls } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: null }] }, { agent: stub });
     expect(byRole(calls, 'router')).toHaveLength(1);
     expect(result.outcomes[0].route).toEqual(route);
@@ -161,7 +178,7 @@ describe('decide mode', () => {
     });
 
     test('a stringified status from the design planner is read as complete', async () => {
-      const stub = () => ({ status: NOTE });
+      const stub = designAware(() => ({ status: NOTE }));
       const { result } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: { needs_design: true } }] }, { agent: stub });
       expect(result.outcomes[0].outcome).toBe('design-concept');
     });
@@ -175,7 +192,7 @@ describe('decide mode', () => {
     test('a route wrapped in the whole router return is unwrapped before classify', async () => {
       const inner = { needs_design: true };
       const wrapper = { status: 'routed', route: inner, trigger: 'initial', local_analyze: null };
-      const stub = (_p: string, opts: Record<string, any>) => (String(opts.label).startsWith('route') ? { route: wrapper } : { status: 'complete' });
+      const stub = designAware((_p, opts) => (String(opts.label).startsWith('route') ? { route: wrapper } : { status: 'complete' }));
       const { result } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: null }] }, { agent: stub });
       expect(result.outcomes[0].outcome).toBe('design-concept');
       expect(result.outcomes[0].route).toEqual(inner);
@@ -192,8 +209,8 @@ describe('decide mode', () => {
 
   describe('the full router return', () => {
     const routerReturn = (route: Record<string, unknown>) => ({ status: 'routed', route, trigger: 'initial', local_analyze: null });
-    const routing = (route: Record<string, unknown>) => (_p: string, opts: Record<string, any>) =>
-      String(opts.label).startsWith('route') ? routerReturn(route) : { status: 'complete' };
+    const routing = (route: Record<string, unknown>) =>
+      designAware((_p, opts) => (String(opts.label).startsWith('route') ? routerReturn(route) : { status: 'complete' }));
 
     test.each([
       ['park', { needs_clarification: true }],
@@ -220,7 +237,7 @@ describe('decide mode', () => {
 
     test('a router that wrapped its return inside route yields that inner whole return', async () => {
       const inner = routerReturn({ needs_design: true });
-      const stub = (_p: string, opts: Record<string, any>) => (String(opts.label).startsWith('route') ? { route: inner } : { status: 'complete' });
+      const stub = designAware((_p, opts) => (String(opts.label).startsWith('route') ? { route: inner } : { status: 'complete' }));
       const { result } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: null }] }, { agent: stub });
       expect(result.outcomes[0].router).toEqual(inner);
       expect(result.outcomes[0].route).toEqual({ needs_design: true });
@@ -571,11 +588,148 @@ describe('failed chains surface as error outcomes', () => {
   });
 });
 
-describe('design planner failure', () => {
-  test('a blocked design planner is an error, not a design-concept outcome', async () => {
-    const stub = (p: string, o: Record<string, any>) => (String(o.label).startsWith('design') ? { status: 'blocked' } : answer(null)(p, o));
-    const { result } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 6, route: { needs_design: true } }] }, { agent: stub });
-    expect(result.outcomes[0]).toEqual({ issue: 6, outcome: 'error', reason: 'planner (design) returned blocked' });
+describe('design-track fan-out', () => {
+  const route = { needs_design: true };
+  const decide = (agent: (p: string, o: Record<string, any>) => unknown) =>
+    run({ mode: 'decide', ...BASE, issues: [{ issue: 6, route }] }, { agent });
+  const labels = (calls: Call[]) => calls.map((c) => String(c.opts.label));
+  const complete = (verdict: unknown = READY) => designAware(() => ({ status: 'complete' }), verdict);
+
+  test('a blocked verdict runs draft, both critics and the aggregate, then stops', async () => {
+    const { calls, result } = await decide(complete(BLOCKED));
+    expect(labels(calls)).toEqual(['design draft #6', 'design critic a #6', 'design critic b #6', 'design aggregate #6']);
+    expect(result.outcomes[0].outcome).toBe('design-concept');
+    expect(result.outcomes[0].design_verdict.status).toBe('blocked');
+  });
+
+  test('the two critics are in flight together', async () => {
+    let inFlight = 0;
+    let peak = 0;
+    const stub = designAware(() => ({ status: 'complete' }));
+    const agent = async (p: string, o: Record<string, any>) => {
+      if (!String(o.label).startsWith('design critic')) return stub(p, o);
+      inFlight += 1;
+      peak = Math.max(peak, inFlight);
+      await new Promise((r) => setTimeout(r, 5));
+      inFlight -= 1;
+      return CRITIC;
+    };
+    await decide(agent);
+    expect(peak).toBe(2);
+  });
+
+  test('a ready verdict adds one promote planner after the aggregate', async () => {
+    const { calls, result } = await decide(complete());
+    expect(labels(calls).slice(-2)).toEqual(['design aggregate #6', 'design promote #6']);
+    expect(calls).toHaveLength(5);
+    expect(calls[4].prompt).toContain('design_stage: promote');
+    expect(calls[4].prompt).toContain('/r/.blackhole/plans/issue-6-design-verdict.json');
+    expect(calls[4].prompt).toContain('do not re-run design-aggregate.ts');
+    expect(result.outcomes[0]).toMatchObject({ issue: 6, outcome: 'design-concept', route });
+    expect(result.outcomes[0].design_verdict).toEqual({
+      status: 'ready', winner: 'A', reasons: [], scorer_results: READY.scorer_results,
+    });
+    expect('router' in result.outcomes[0]).toBe(false);
+  });
+
+  test('the aggregate is a haiku general-purpose step with a schema, the exact command and quarantined critic output', async () => {
+    const { calls } = await decide(complete());
+    const agg = calls[3];
+    expect(agg.opts.agentType).toBe('general-purpose');
+    expect(agg.opts.model).toBe('haiku');
+    expect(agg.opts.schema).toBeDefined();
+    expect(agg.prompt).toContain('bun run --cwd /p scripts/design-aggregate.ts --input-file /r/.blackhole/plans/issue-6-design-input.json --repo-root /r');
+    const block = /<UNTRUSTED-CRITIC-OUTPUT>([\s\S]*)<\/UNTRUSTED-CRITIC-OUTPUT>/.exec(agg.prompt);
+    expect(block).not.toBeNull();
+    expect(block![1]).toContain(JSON.stringify(CRITIC));
+    const command = /`(bun run [^`]*design-aggregate\.ts[^`]*)`/.exec(agg.prompt)![1];
+    expect(command).not.toContain('per_option_scores');
+  });
+
+  test('the draft carries design_stage draft, the two output paths and the no-spawn rule', async () => {
+    const { calls } = await decide(complete());
+    const draft = calls[0];
+    expect(roleOf(draft)).toBe('planner');
+    expect(draft.opts.model).toBe('opus');
+    expect(draft.prompt).toContain('design_stage: draft');
+    expect(draft.prompt).toContain('/r/.blackhole/.tmp/design-6-options.md');
+    expect(draft.prompt).toContain('/r/.blackhole/.tmp/design-6-primary.json');
+    expect(draft.prompt).toContain('spawn nothing');
+    expect(draft.prompt).toContain('do not run design-aggregate.ts');
+  });
+
+  test('critics are opus planners that see the options brief, never the primary or the provisional choice', async () => {
+    const { calls } = await decide(complete());
+    for (const critic of calls.slice(1, 3)) {
+      expect(roleOf(critic)).toBe('planner');
+      expect(critic.opts.model).toBe('opus');
+      expect(critic.prompt).toContain('/r/.blackhole/.tmp/design-6-options.md');
+      expect(critic.prompt).not.toContain('primary');
+      expect(critic.prompt).not.toContain('Chosen');
+      expect(critic.prompt).toContain('write nothing');
+      expect(critic.prompt).toContain('spawn nothing');
+    }
+  });
+
+  test('the stubbed critics satisfy the real aggregate contract, an empty list does not', async () => {
+    const { aggregateDesign } = await import('../scripts/design-aggregate.ts');
+    const primary = { per_option_scores: CRITIC.per_option_scores, refactoring_impact: [] };
+    const weights = { fit: 100 };
+    const good = aggregateDesign({ weights, primary, critics: [CRITIC, CRITIC] } as any);
+    expect(good.reasons).not.toContain('malformed-input');
+    const empty = aggregateDesign({ weights, primary, critics: [] } as any);
+    expect(empty.reasons).toContain('malformed-input');
+  });
+
+  test.each([['nothing', null], ['no scores', { findings: [] }], ['no findings', { per_option_scores: {} }]])(
+    'a critic returning %s is an error and the aggregate never runs',
+    async (_n, bad) => {
+      const stub = (p: string, o: Record<string, any>) => (String(o.label) === 'design critic b #6' ? bad : complete()(p, o));
+      const { calls, result } = await decide(stub);
+      expect(result.outcomes[0]).toMatchObject({ issue: 6, outcome: 'error' });
+      expect(String(result.outcomes[0].reason)).toContain('critic');
+      expect(labels(calls).some((l) => l.startsWith('design aggregate'))).toBe(false);
+    },
+  );
+
+  test('a malformed-input verdict is an error carrying its detail', async () => {
+    const { result } = await decide(complete({ status: 'blocked', winner: null, reasons: ['malformed-input'], scorer_results: [], detail: 'expected exactly 2 critic scores, got 0' }));
+    expect(result.outcomes[0]).toMatchObject({ outcome: 'error' });
+    expect(String(result.outcomes[0].reason)).toContain('expected exactly 2 critic scores, got 0');
+  });
+
+  test('an aggregate returning nothing is an error', async () => {
+    const stub = (p: string, o: Record<string, any>) => (String(o.label).startsWith('design aggregate') ? null : complete()(p, o));
+    const { result } = await decide(stub);
+    expect(result.outcomes[0]).toMatchObject({ issue: 6, outcome: 'error' });
+  });
+
+  test('a blocked draft still reaches the critics', async () => {
+    const stub = (p: string, o: Record<string, any>) => (String(o.label).startsWith('design draft') ? { status: 'blocked' } : complete(BLOCKED)(p, o));
+    const { calls, result } = await decide(stub);
+    expect(labels(calls)).toContain('design critic a #6');
+    expect(result.outcomes[0].outcome).toBe('design-concept');
+  });
+
+  test.each([['partial', { status: 'partial' }], ['nothing', null]])('a draft returning %s is an error with no critic spawned', async (_n, ret) => {
+    const stub = (p: string, o: Record<string, any>) => (String(o.label).startsWith('design draft') ? ret : complete()(p, o));
+    const { calls, result } = await decide(stub);
+    expect(result.outcomes[0]).toEqual({ issue: 6, outcome: 'error', reason: `planner (design) returned ${ret ? ret.status : 'nothing'}` });
+    expect(calls).toHaveLength(1);
+  });
+
+  test('a promote returning blocked keeps design-concept with the ready verdict', async () => {
+    const stub = (p: string, o: Record<string, any>) => (String(o.label).startsWith('design promote') ? { status: 'blocked' } : complete()(p, o));
+    const { result } = await decide(stub);
+    expect(result.outcomes[0].outcome).toBe('design-concept');
+    expect(result.outcomes[0].design_verdict.status).toBe('ready');
+  });
+
+  test.each([['partial', { status: 'partial' }], ['nothing', null]])('a promote returning %s is an error', async (_n, ret) => {
+    const stub = (p: string, o: Record<string, any>) => (String(o.label).startsWith('design promote') ? ret : complete()(p, o));
+    const { result } = await decide(stub);
+    expect(result.outcomes[0]).toMatchObject({ issue: 6, outcome: 'error' });
+    expect(String(result.outcomes[0].reason)).toContain('promote');
   });
 });
 

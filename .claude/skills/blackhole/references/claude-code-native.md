@@ -116,7 +116,10 @@ is the fan-out for a wave. The orchestrator hands it one wave as `computeWaves` 
 re-sorting and no slicing, in two modes:
 
 1. `decide` routes each issue, investigates it when the route asks, and plans every issue that is not parked
-   or a design concept (design stages its own artifact), so an `implement` outcome carries a staged plan.
+   or a design concept, so an `implement` outcome carries a staged plan. A design issue runs a draft
+   planner, two blind critics in parallel, a haiku `design-aggregate.ts` step and a promote planner only
+   on a `ready` verdict; its `design-concept` outcome carries `design_verdict`. A `blocked` verdict is
+   parked by the orchestrator, a `ready` one follows `orchestrator-dispatch.md` § Design Autonomy Dispatch.
    It returns each issue's route flags as `outcomes[].route` and, beside it, `outcomes[].router`: the
    complete router return (`status`, `route`, `trigger`, `local_analyze`), present when the router ran.
 2. The orchestrator itself records those routes, serially, one issue at a time, with
