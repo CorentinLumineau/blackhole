@@ -21,8 +21,8 @@ import {
   AGENTS_BUILD_AGENT_DIR,
   AGENTS_BUILD_VCODES,
   DISTRIBUTION_ROOT,
-  DISTRIBUTION_AGENT_DIR,
-  DISTRIBUTION_VCODES,
+  DISTRIBUTION_CITED_AGENT_DIR,
+  DISTRIBUTION_CITED_VCODES,
   CLAUDE_DISTRIBUTION_ROOT,
   CLAUDE_DISTRIBUTION_CITED_AGENT_DIR,
   CLAUDE_DISTRIBUTION_CITED_VCODES,
@@ -187,7 +187,7 @@ export const compileGeminiTargets = (buildGemini: boolean) => {
   // without breaking the other (see Grounding in .blackhole/plans/issue-27.md).
   console.log('Compiling Target D2 (Gemini/Antigravity distribution bundle — plugins/blackhole/)...');
   const distributionRoot = path.join(root, DISTRIBUTION_ROOT);
-  compileGeminiTree(distributionRoot, DISTRIBUTION_AGENT_DIR, DISTRIBUTION_VCODES, { includeAgents: false });
+  compileGeminiTree(distributionRoot, DISTRIBUTION_CITED_AGENT_DIR, DISTRIBUTION_CITED_VCODES, { includeAgents: false });
   finalizeAntigravityPluginBundle(distributionRoot);
   writeGeminiManifest(path.join(distributionRoot, 'plugin.json'), geminiPluginMeta);
   const distributionErrors = distributionTreeErrors(

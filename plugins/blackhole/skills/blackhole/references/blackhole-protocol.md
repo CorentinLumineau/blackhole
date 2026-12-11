@@ -7,8 +7,8 @@ finish/run the backlog campaign, follow this protocol.
 
 - **No `/goal`** — use Multitask Mode: `coordinator` → spawns
   `orchestrator` in background
-- Skill: `plugins/blackhole/skills/blackhole/SKILL.md`
-- Flow: `plugins/blackhole/skills/blackhole/references/multitask-mode.md`
+- Skill: `${BLACKHOLE_PLUGIN_ROOT}/skills/blackhole/SKILL.md`
+- Flow: `${BLACKHOLE_PLUGIN_ROOT}/skills/blackhole/references/multitask-mode.md`
 
 Coordinator routes only; orchestrator runs five phases; workers implement.
 
@@ -16,7 +16,7 @@ Coordinator routes only; orchestrator runs five phases; workers implement.
 
 Handle → Plan → Implement → Review → Loop.
 
-Playbooks: `plugins/blackhole/skills/blackhole/references/phase-*.md`
+Playbooks: `${BLACKHOLE_PLUGIN_ROOT}/skills/blackhole/references/phase-*.md`
 
 ## Clarify — all issue sizes
 

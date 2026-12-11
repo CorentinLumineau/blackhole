@@ -102,13 +102,13 @@ export const rewriteScriptInvocations = (content: string): string =>
 
 /** Compiled markdown lines that still run a repo-relative `scripts/…` path after the rewrite,
  * which a plugin-only install cannot resolve. */
-export const unrewrittenInvocationErrors = (destRoot: string): string[] => {
+export const unrewrittenInvocationErrors = (destRoot: string, bundleLabel = 'Claude bundle'): string[] => {
   const errors: string[] = [];
   for (const file of walkFilesAbs(destRoot)) {
     if (!file.endsWith('.md')) continue;
     fs.readFileSync(file, 'utf-8').split('\n').forEach((line, i) => {
       for (const match of [...line.matchAll(INVOCATION_RE), ...line.matchAll(SHELL_INVOCATION_RE)]) {
-        errors.push(`Claude bundle: ${path.relative(destRoot, file)}:${i + 1} runs repo-relative scripts/${match[2]}`);
+        errors.push(`${bundleLabel}: ${path.relative(destRoot, file)}:${i + 1} runs repo-relative scripts/${match[2]}`);
       }
     });
   }

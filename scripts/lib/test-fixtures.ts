@@ -15,6 +15,8 @@ import {
   AGENT_PLUGINS_DISTRIBUTION_VCODES,
   CLAUDE_DISTRIBUTION_CITED_AGENT_DIR,
   CLAUDE_DISTRIBUTION_CITED_VCODES,
+  DISTRIBUTION_CITED_AGENT_DIR,
+  DISTRIBUTION_CITED_VCODES,
   root,
 } from './build/paths.ts';
 import { finalizeAntigravityPluginBundle } from './build/antigravity-plugin-runtime.ts';
@@ -48,8 +50,8 @@ export const populateGeminiDistributionTree = (
   const {
     includeAgents = false,
     target = 'gemini',
-    pluginSubdir = 'plugins/blackhole',
-    vcodesSubpath = 'plugins/blackhole/rules/blackhole-vcodes.md',
+    pluginSubdir = DISTRIBUTION_CITED_AGENT_DIR,
+    vcodesSubpath = DISTRIBUTION_CITED_VCODES,
   } = opts;
   compileGeminiTree(destRoot, pluginSubdir, vcodesSubpath, { includeAgents, target });
   if (target === 'gemini') finalizeAntigravityPluginBundle(destRoot);
