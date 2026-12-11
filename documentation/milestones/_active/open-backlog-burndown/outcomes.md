@@ -64,3 +64,10 @@ last_updated: 2026-12-11
 - Diverged from plan: the phase-handle.md, epic-orchestration.md and clarify-gates.md edits were cut (9 mirror copies each, over the 12-file cap); #2173 stays Part of and M10 closes it; follow-up #2197 holds the doc edits.
 - Constraint hit: 12-file cap, because each src/references edit regenerates 9 committed mirror copies.
 - Dropped issues: []
+
+## M10: Just-in-time claim, re-clustering, plan reuse
+
+- Shipped: `scripts/initiative-claim.ts` re-checks each milestone issue (open, no foreign lane label, no open PR, no remote branch) at plan start, labels survivors `in-progress:initiative`, logs drops and lists existing plans and staged artifacts for reuse; `initiative-design.ts` takes `--initiative` so a re-run keeps started milestones; ADR-085 gains Claim timing (part of #2173). PR: https://github.com/CorentinLumineau/blackhole/pull/2199
+- Diverged from plan: the commit also carries the phase-plan.md and orchestrator-dispatch.md edits that the plan had cut, so no separate follow-up issue was filed for them; the PR stays Part of #2173.
+- Constraint hit: 12-file cap, because each src/references edit regenerates 9 committed mirror copies.
+- Dropped issues: []
