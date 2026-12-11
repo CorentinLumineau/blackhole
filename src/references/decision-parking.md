@@ -148,7 +148,10 @@ Schema and fixture: `pending-decisions.ts`, `fixtures/decision-parking/pending-d
    `owner-decisions.json` and `pending-decisions.json` only, pushed fast-forward to the target
    branch. `refused` (HEAD is another branch, or origin has newer `.blackhole/` commits: run
    `git pull --rebase`) and `failed` (git error) never undo the decision, which stays written
-   locally; nothing is printed for a local-state repo.
+   locally; after a rejected push the local commit stays on the target branch: run
+   `git pull --rebase`, then push it. A decision file a gitignore rule covers is left out, and
+   nothing is printed when neither file is publishable or the repo keeps local state. A protected
+   target branch rejects the direct push every time: use `state_store: branch` there.
 
 The dashboard's and the status page's "Decisions waiting for you" panels, the Run panel's
 Decisions row and the launch summary's Decisions row all say `run /blackhole decide` while a

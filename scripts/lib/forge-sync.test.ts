@@ -642,8 +642,17 @@ describe('syncQueue — last_review', () => {
     const r = sync({ queue: queue(), issues: [issue(42)], prs: [own({ headRefOid: 'bbb' })] });
     expect('last_review' in r.queue.issues['42']).toBe(false);
   });
-  test('an approved verdict survives a moved head', () => {
-    const r = sync({ queue: queue({ last_review: lr('approved') }), issues: [issue(42)], prs: [own({ headRefOid: 'bbb' })] });
+  test('an approved verdict is cleared when the head moved, so a ci-fix push is reviewed again', () => {
+    const r = sync({ queue: queue({ last_review: lr('approved'), phase: 'implement', notes: 'ci-red' }), issues: [issue(42)], prs: [own({ headRefOid: 'bbb' })] });
+    expect('last_review' in r.queue.issues['42']).toBe(false);
+  });
+  test('an approved verdict survives a moved head while the entry awaits the artifact promotion', () => {
+    const r = sync({ queue: queue({ last_review: lr('approved'), notes: 'artifact-unpromoted' }), issues: [issue(42)], prs: [own({ headRefOid: 'bbb' })] });
+    expect(r.queue.issues['42'].last_review).toEqual(lr('approved'));
+  });
+  test('an approved verdict survives a moved head on an adopted entry at the carry stage', () => {
+    const adopted = { pr: 5825, head_ref: 'blackhole/issue-42', at: '2026-11-17T11:00:00Z', stage: 'carry' };
+    const r = sync({ queue: queue({ last_review: lr('approved'), adopted }), issues: [issue(42)], prs: [own({ headRefOid: 'bbb' })] });
     expect(r.queue.issues['42'].last_review).toEqual(lr('approved'));
   });
 });

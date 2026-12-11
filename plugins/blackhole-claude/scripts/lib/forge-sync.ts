@@ -335,10 +335,11 @@ export function syncQueue(input: SyncInput): SyncResult {
     if (state === 'OPEN') {
       const { pr_facts: _stale, ...bare } = next;
       next = typeof next.pr === 'number' ? { ...bare, pr_facts: prFactsOf(next.pr, prRows, input.landings, input.now) } : bare;
-      // An approved verdict survives the docs commit `promote-artifact` pushes; any other one is stale once the head moved.
+      // A verdict is stale once the head moved; only an approved one waiting on `promote-artifact` keeps it, since that push carries docs, not code.
       const reviewed = next.last_review?.head_sha;
       const head = typeof next.pr === 'number' ? prRows.get(next.pr)?.headRefOid : undefined;
-      if (next.last_review && next.last_review.status !== 'approved' && reviewed && head && reviewed !== head) {
+      const promoting = /\bartifact-unpromoted\b/.test(next.notes ?? '') || (next.adopted?.pr === next.pr && next.adopted?.stage === 'carry');
+      if (next.last_review && !(next.last_review.status === 'approved' && promoting) && reviewed && head && reviewed !== head) {
         const { last_review: _moved, ...fresh } = next;
         next = fresh;
       }

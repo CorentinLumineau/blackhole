@@ -20,7 +20,7 @@ const MACHINE_FILES = new Set(['run-context.json', 'doc-health.json', 'pace-log.
 const isExcludedFile = (rel: string, name: string): boolean =>
   name.endsWith('.tmp') || (rel === STATE_DIR && MACHINE_FILES.has(name));
 
-const git = (cwd: string, args: string[], env?: NodeJS.ProcessEnv, input?: string): string => {
+export const git = (cwd: string, args: string[], env?: NodeJS.ProcessEnv, input?: string): string => {
   const result = spawnSync('git', args, { cwd, encoding: 'utf-8', env: env ? { ...process.env, ...env } : process.env, input, maxBuffer: FORGE_CLI_MAX_BUFFER });
   if (result.error) throw new Error(`git ${args.join(' ')}: ${result.error.message}`);
   if (result.status !== 0) throw new Error(`git ${args.join(' ')}: ${result.stderr.trim()}`);

@@ -1,8 +1,7 @@
-import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { checkStateWrite, type StateKind } from '../repo-state-kind.ts';
-import { pushState, type PushResult } from '../state-branch.ts';
+import { git, pushState, type PushResult } from '../state-branch.ts';
 import { formatMergeNextItem, mergeNextOrder, trunkFixIssues } from '../merge-next.ts';
 import { when } from './budget.ts';
 import { DECISIONS_FILE } from './record.ts';
@@ -168,21 +167,14 @@ export type PublishDeps = {
   commitAndPush: (repoRoot: string, branch: string, files: string[], message: string) => 'pushed' | 'unchanged';
 };
 
-const gitIn = (cwd: string, args: string[]): string => {
-  const r = spawnSync('git', args, { cwd, encoding: 'utf-8' });
-  if (r.error) throw new Error(`git ${args[0]}: ${r.error.message}`);
-  if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr.trim() || `exit ${r.status}`}`);
-  return r.stdout.trim();
-};
-
 /** The real git calls; tests pass a fake or run these against a temp repository with a bare origin. */
 export const systemPublishDeps: PublishDeps = {
   pushStateBranch: (repoRoot, message) => pushState(repoRoot, message),
   commitAndPush: (repoRoot, branch, files, message) => {
-    if (gitIn(repoRoot, ['status', '--porcelain', '--', ...files]) === '') return 'unchanged';
-    gitIn(repoRoot, ['add', '--', ...files]);
-    gitIn(repoRoot, ['commit', '--only', '-m', message, '--', ...files]);
-    gitIn(repoRoot, ['push', 'origin', `HEAD:${branch}`]);
+    if (git(repoRoot, ['status', '--porcelain', '--', ...files]) === '') return 'unchanged';
+    git(repoRoot, ['add', '--', ...files]);
+    git(repoRoot, ['commit', '--only', '-m', message, '--', ...files]);
+    git(repoRoot, ['push', 'origin', `HEAD:${branch}`]);
     return 'pushed';
   },
 };
@@ -208,16 +200,27 @@ export function publishDecideState(input: PublishInput, deps: PublishDeps = syst
   if (input.kind !== 'tracked') return { status: 'none', target: null };
   const target = 'target-branch' as const;
   try {
-    const head = gitIn(repoRoot, ['rev-parse', '--abbrev-ref', 'HEAD']);
+    const files = [DECISIONS_FILE, PENDING_DECISIONS_FILE].map((f) => `.blackhole/${f}`).filter((f) => existsInRepo(repoRoot, f) && !isIgnored(repoRoot, f));
+    if (files.length === 0) return { status: 'none', target: null };
+    const head = git(repoRoot, ['rev-parse', '--abbrev-ref', 'HEAD']);
     if (head !== input.targetBranch) return { status: 'refused', target, reason: `HEAD is ${head}, not the target branch ${input.targetBranch}` };
     const check = checkStateWrite({ repo: repoRoot, path: repoRoot, targetBranch: input.targetBranch, kind: 'tracked' });
     if (!check.ok) return { status: 'refused', target, reason: check.message };
-    const files = [DECISIONS_FILE, PENDING_DECISIONS_FILE].map((f) => `.blackhole/${f}`);
-    return { status: deps.commitAndPush(repoRoot, input.targetBranch, files.filter((f) => existsInRepo(repoRoot, f)), input.message), target };
+    return { status: deps.commitAndPush(repoRoot, input.targetBranch, files, input.message), target };
   } catch (error) {
     return { status: 'failed', target, reason: error instanceof Error ? error.message : String(error) };
   }
 }
+
+/** True for an untracked file a gitignore rule covers: `git add` refuses it, and it is no state git carries. */
+const isIgnored = (repoRoot: string, rel: string): boolean => {
+  try {
+    git(repoRoot, ['check-ignore', '-q', '--', rel]);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 const existsInRepo = (repoRoot: string, rel: string): boolean => fs.existsSync(path.join(repoRoot, rel));
 

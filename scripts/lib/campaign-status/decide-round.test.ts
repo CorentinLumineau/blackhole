@@ -451,6 +451,51 @@ describe('publishDecideState', () => {
     expect(fs.readFileSync(path.join(campaign, 'owner-decisions.json'), 'utf-8')).toContain('Denied');
   });
 
+  test('a state-branch push that throws is failed, never an exception', () => {
+    const result = publishDecideState(
+      { campaignDir: '/r/.blackhole', store: 'branch', kind: 'local', targetBranch: 'main', message: 'm' },
+      { ...unreachable, pushStateBranch: () => { throw new Error('remote hung up'); } },
+    );
+    expect(result).toEqual({ status: 'failed', target: 'state-branch', reason: 'remote hung up' });
+  });
+
+  test('a --json-in park keeps stdout parseable and writes the State line to stderr', () => {
+    const { campaign } = trackedRepo();
+    const input = path.join(campaign, 'in.json');
+    fs.writeFileSync(input, JSON.stringify({ question: 'Split #30?', options: [{ label: 'Yes' }, { label: 'No' }], recommended: 'No' }));
+    const written: string[] = [];
+    const original = process.stderr.write;
+    process.stderr.write = ((chunk: string | Uint8Array) => (written.push(String(chunk)), true)) as typeof process.stderr.write;
+    let out: string;
+    try {
+      out = runRecord(['park', '--json-in', input, '--campaign-dir', campaign], NOW);
+    } finally {
+      process.stderr.write = original;
+    }
+    expect(JSON.parse(out)).toMatchObject({ id: 'PD-1' });
+    expect(written.join('')).toContain('State: pushed target-branch');
+  });
+
+  test('decision files a gitignore rule covers are never fetched, checked or added', () => {
+    const { repo, campaign } = trackedRepo();
+    fs.writeFileSync(path.join(campaign, '.gitignore'), 'owner-decisions.json\npending-decisions.json\n');
+    git(repo, 'rm', '--cached', '-q', '.blackhole/owner-decisions.json');
+    git(repo, 'commit', '-am', 'ignore decisions');
+    git(repo, 'checkout', '-b', 'feature');
+    expect(runRecord(['decision', '--text', 'Quiet', '--campaign-dir', campaign], NOW)).not.toContain('State:');
+    expect(park(campaign)).not.toContain('State:');
+  });
+
+  test('a mixed layout publishes the tracked decision file and skips the ignored one', () => {
+    const { campaign, origin } = trackedRepo();
+    fs.writeFileSync(path.join(campaign, '.gitignore'), 'pending-decisions.json\n');
+    git(path.dirname(campaign), 'commit', '-am', 'ignore pending');
+    git(path.dirname(campaign), 'push', 'origin', 'main');
+    expect(park(campaign)).not.toContain('State: failed');
+    expect(runRecord(['decision', '--text', 'Mixed', '--campaign-dir', campaign], NOW)).toContain('State: pushed target-branch');
+    expect(originFile(origin, '.blackhole/owner-decisions.json')).toContain('Mixed');
+  });
+
   test('a local state kind, or a directory that is no git work tree, prints nothing extra', () => {
     const plain = campaign({});
     expect(runRecord(['decision', '--text', 'Plain', '--campaign-dir', plain], NOW)).toBe('Decision 2026-11-17: Plain (1 recorded)');
