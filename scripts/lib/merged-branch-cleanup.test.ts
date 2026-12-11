@@ -601,4 +601,35 @@ describe('sweepMergedBranches against real throwaway git repos', () => {
     expect(hasRef(origin, 'refs/heads/antigravity/issue-10')).toBe(false);
     expect(hasRef(repo, 'refs/heads/main')).toBe(true);
   });
+
+  test('a worktree behind the merged PR head is removed while its branch is kept', async () => {
+    const { root, repo } = setup();
+    git(repo, 'checkout', '-b', 'antigravity/issue-11');
+    writeFileSync(path.join(repo, 'one.txt'), '1');
+    git(repo, 'add', 'one.txt');
+    git(repo, 'commit', '-m', 'one');
+    const behind = git(repo, 'rev-parse', 'HEAD');
+    writeFileSync(path.join(repo, 'two.txt'), '2');
+    git(repo, 'add', 'two.txt');
+    git(repo, 'commit', '-m', 'two');
+    const prHead = git(repo, 'rev-parse', 'HEAD');
+    git(repo, 'reset', '--hard', behind);
+    git(repo, 'checkout', 'main');
+    const wt = path.join(root, 'wt-11');
+    git(repo, 'worktree', 'add', wt, 'antigravity/issue-11');
+
+    const report = await sweepMergedBranches({
+      repoRoot: repo,
+      callerCwd: repo,
+      lane: 'antigravity',
+      adapter: makeAdapter([], [makePr({ headRefName: 'antigravity/issue-11', headRefOid: prHead })]),
+      git: defaultGit,
+    });
+
+    const entry = report.results.find((r) => r.branch === 'antigravity/issue-11');
+    expect(entry?.worktree).toMatchObject({ outcome: 'removed' });
+    expect(entry?.local).toMatchObject({ outcome: 'refused', reason: 'local-tip-mismatch' });
+    expect(existsSync(wt)).toBe(false);
+    expect(git(repo, 'rev-parse', 'refs/heads/antigravity/issue-11')).toBe(behind);
+  });
 });
