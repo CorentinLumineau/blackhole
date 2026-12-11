@@ -1,5 +1,6 @@
 import { DONE_STATUSES } from './queue.ts';
 import { laneOfLabel, ownLanes } from '../lane.ts';
+import { ownerGateBlock } from './owner-gate-block.ts';
 import { isPeerHold } from '../peer-campaigns.ts';
 import type { BlockedClassKind, IssueRow, QueueIssue } from './types.ts';
 
@@ -14,9 +15,20 @@ export const DEFAULT_OWNER_GATE_LABEL = 'needs-owner';
 
 /** Resolves `decisions.owner_gate.pending_label` from campaign config, falling back to `needs-owner`. */
 export function ownerGateLabelOf(config: unknown): string {
-  const block = ((config as { decisions?: unknown } | null)?.decisions as { owner_gate?: unknown } | null | undefined)?.owner_gate;
+  const block = ownerGateBlock(config);
   const label = block && typeof block === 'object' ? (block as { pending_label?: unknown }).pending_label : undefined;
   return typeof label === 'string' && label.trim() !== '' ? label.trim() : DEFAULT_OWNER_GATE_LABEL;
+}
+
+/**
+ * The label that holds a `ready` entry as owner-gated: only a `decisions.owner_gate.pending_label`
+ * the consumer configured. The default `needs-owner` is also the campaign park label, which the
+ * campaign never removes, so an unblocked entry still carrying it must not stay held.
+ */
+export function ownerGateHoldLabelOf(config: unknown): string | null {
+  const block = ownerGateBlock(config);
+  const label = block && typeof block === 'object' ? (block as { pending_label?: unknown }).pending_label : undefined;
+  return typeof label === 'string' && label.trim() !== '' ? label.trim() : null;
 }
 
 export type WaitReason = { waitsOn: string; owner: boolean };

@@ -26,6 +26,9 @@ export type ScoreBasis = { deps: Record<string, string>; pr: number | null };
 
 // Narrow view of `queue.json`'s per-issue entry — field names and semantics are frozen in
 // `queue-dag.md` § Field rules; this type reads a subset and never renames or redefines one.
+/** The campaign's own review verdict for the PR, written at review triage (`phase-review.md`); `pr_facts.verdict` stays the `ai-review:*` label only. */
+export type LastReview = { status: 'approved' | 'changes_requested' | 'rethink'; head_sha?: string | null; at: string };
+
 export type QueueIssue = {
   title?: string;
   phase?: string;
@@ -33,6 +36,8 @@ export type QueueIssue = {
   pr?: number | null;
   /** The linked PR as the last forge sync read it; absent while `pr` is null. */
   pr_facts?: PrFacts;
+  /** The campaign's own review verdict, the fallback when the PR carries no `ai-review:*` label; the forge sync preserves it (`queue-dag.md` § Per-issue fields). */
+  last_review?: LastReview | null;
   /** Live worker stamp, written through the state guard at spawn and cleared at triage; a stamped entry is held `running`. */
   dispatch?: { receipt_id: string; role: string; step: string; at: string };
   /** Checkbox lines in the issue body (acceptance criteria), refreshed by the forge sync. */
@@ -266,6 +271,7 @@ export type CatchupArgs = {
   noSpawnAt: number | null;
   stopWorkersAt: number | null;
   lane: string | null;
+  parallelMax: number | null;
 };
 
 /** Queue and ledger counts — the single computation both the text dashboard and the report read. */

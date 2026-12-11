@@ -1,5 +1,5 @@
 import { drainStep, heldOf, orderReady } from '../pareto-order.ts';
-import { ownerGateLabelOf } from './blocked-classes.ts';
+import { ownerGateHoldLabelOf } from './blocked-classes.ts';
 import type { LaunchRow, QueueJson } from './types.ts';
 
 /** `config.json` keys the Roadmap row's doc prefix reads (`roadmap.enabled`, `roadmap.path`). */
@@ -50,7 +50,7 @@ function entryLabel(n: number, issues: NonNullable<QueueJson['issues']>): string
 
 export function roadmapRow(queue: QueueJson | undefined, config?: RoadmapRowConfig): LaunchRow {
   const issues = queue?.issues ?? {};
-  const ownerGateLabel = ownerGateLabelOf(config);
+  const ownerGateLabel = ownerGateHoldLabelOf(config);
   const ready = orderReady(issues, queue?.user_queue_order ?? [], ownerGateLabel);
   const top = ready.slice(0, ROADMAP_TOP).map((n) => entryLabel(n, issues));
   const held = heldOf(issues, ownerGateLabel);

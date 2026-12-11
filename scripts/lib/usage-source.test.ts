@@ -271,6 +271,39 @@ describe('usageSourceFor provider chain', () => {
     });
   });
 
+  test.each([
+    ['observed_at', { windows: fileWindows, observed_at: NOW - 900 }],
+    ['read_at', { windows: fileWindows, read_at: NOW - 900 }],
+    ['matching read_at and observed_at', { windows: fileWindows, read_at: NOW - 900, observed_at: NOW - 900 }],
+  ])('a freshly written file (mtime === now) with stale %s fails closed', (_label, payload) => {
+    withTempDir('usage-source', (dir) => {
+      const usageFile = writeUsageFile(dir, payload, NOW);
+      const source = usageSourceFor('claude', cfg(writeCache(dir, weeklyOnly)), { usageFile, historyPath: null });
+      const report = source.report(NOW);
+      expect(report).toMatchObject({ source: 'none', provider: 'none', plan: 'unknown', windows: [], extra_usage: null, read_at: null });
+      expect(report.reason).toBe('usage file stale (900s > 600s)');
+      const reading = source.read(NOW);
+      expect(reading).toMatchObject({ limits: null, windows: [] });
+      expect(reading.reason).toBe('usage file stale (900s > 600s)');
+    });
+  });
+
+  test('a freshly written file with fresh observed_at reports that timestamp as read_at', () => {
+    withTempDir('usage-source', (dir) => {
+      const usageFile = writeUsageFile(dir, { windows: fileWindows, observed_at: NOW - 120 }, NOW);
+      const report = usageSourceFor('claude', cfg(path.join(dir, 'missing.json')), { usageFile, historyPath: null }).report(NOW);
+      expect(report).toMatchObject({ source: 'usage-file', provider: 'usage-file', read_at: NOW - 120, reason: null });
+    });
+  });
+
+  test('a file with conflicting read_at and observed_at throws UsageFileError naming the path', () => {
+    withTempDir('usage-source', (dir) => {
+      const usageFile = writeUsageFile(dir, { windows: fileWindows, read_at: NOW - 10, observed_at: NOW - 120 }, NOW);
+      expect(() => usageSourceFor('claude', cfg('/none.json'), { usageFile, historyPath: null }).report(NOW)).toThrow(UsageFileError);
+      expect(() => usageSourceFor('claude', cfg('/none.json'), { usageFile, historyPath: null }).report(NOW)).toThrow(usageFile);
+    });
+  });
+
   test('a file whose windows are all past their reset fails the provider, the chain moves on', () => {
     withTempDir('usage-source', (dir) => {
       const usageFile = writeUsageFile(dir, { windows: [{ name: 'seven_day', used_pct: 5, resets_at: NOW - 1 }] });
@@ -487,3 +520,63 @@ describe('usageSourceFor antigravity host', () => {
     });
   });
 });
+
+describe('fileProvider usage-history.jsonl recording', () => {
+  test('appends current seven_day reading when historyPath is non-null and deduplicates by observed_at', () => {
+    withTempDir('usage-source-hist', (dir) => {
+      const historyPath = path.join(dir, 'usage-history.jsonl');
+      const usageFile = writeUsageFile(dir, { windows: fileWindows, read_at: NOW - 15 });
+      const first = usageSourceFor('claude', cfg('/none.json'), { usageFile, historyPath }).read(NOW);
+      expect(first.source).toBe('usage-file');
+      // Reading again with the same observed_at replaces instead of duplicating.
+      usageSourceFor('claude', cfg('/none.json'), { usageFile, historyPath }).read(NOW + 5);
+      const lines = fs.readFileSync(historyPath, 'utf-8').trim().split('\n').map((l) => JSON.parse(l));
+      expect(lines).toEqual([{ observed_at: NOW - 15, used_percentage: 30, resets_at: NOW + 90 * HOUR }]);
+    });
+  });
+
+  test('does not write history when historyPath is null, file is stale, or no current seven_day exists', () => {
+    withTempDir('usage-source-hist', (dir) => {
+      const historyPath = path.join(dir, 'usage-history.jsonl');
+      // Stale file fails closed and writes nothing.
+      const stale = writeUsageFile(dir, { windows: fileWindows }, NOW - 700);
+      const staleRead = usageSourceFor('claude', cfg(writeCache(dir, both)), { usageFile: stale, historyPath }).read(NOW);
+      expect(staleRead.limits).toBeNull();
+      expect(staleRead.reason).toMatch(/^usage file stale /);
+      expect(fs.existsSync(historyPath)).toBe(false);
+
+      // No seven_day window writes nothing.
+      const fiveOnly = writeUsageFile(dir, { windows: [{ name: 'five_hour', used_pct: 40, resets_at: NOW + 2 * HOUR }] });
+      expect(usageSourceFor('claude', cfg('/none.json'), { usageFile: fiveOnly, historyPath }).read(NOW).windows).toEqual(['five_hour']);
+      expect(fs.existsSync(historyPath)).toBe(false);
+
+      // historyPath: null writes nothing.
+      const fresh = writeUsageFile(dir, { windows: fileWindows });
+      expect(usageSourceFor('claude', cfg('/none.json'), { usageFile: fresh, historyPath: null }).read(NOW).source).toBe('usage-file');
+      expect(fs.existsSync(historyPath)).toBe(false);
+    });
+  });
+
+  test('fails soft with a warning when the history target path cannot be written', () => {
+    withTempDir('usage-source-unwritable', (dir) => {
+      // A regular file where the parent directory would be makes mkdirSync/writeFileSync fail
+      // deterministically on Linux, macOS, Windows, and under root (unlike chmod 0o555 on NTFS).
+      const blocker = path.join(dir, 'not-a-dir');
+      fs.writeFileSync(blocker, 'x');
+      const historyPath = path.join(blocker, 'usage-history.jsonl');
+      const usageFile = writeUsageFile(dir, { windows: fileWindows });
+      const origErr = console.error;
+      const errs: string[] = [];
+      console.error = (...a: unknown[]) => errs.push(a.join(' '));
+      try {
+        const reading = usageSourceFor('claude', cfg('/none.json'), { usageFile, historyPath }).read(NOW);
+        expect(reading.source).toBe('usage-file');
+        expect(reading.limits?.seven_day?.used_percentage).toBe(30);
+        expect(errs.some((e) => e.includes('usage-source: cannot append usage history'))).toBe(true);
+      } finally {
+        console.error = origErr;
+      }
+    });
+  });
+});
+

@@ -17,6 +17,7 @@ const STATE: Record<string, string | Buffer> = {
 };
 const MACHINE_ONLY: Record<string, string> = {
   '.blackhole/run-context.json': '{}',
+  '.blackhole/plugin-update.json': '{}',
   '.blackhole/pace-log.jsonl': '{}',
   '.blackhole/usage-history.jsonl': '{}',
   '.blackhole/worker-context.json': '{}',

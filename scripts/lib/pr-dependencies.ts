@@ -88,6 +88,15 @@ export function planPrDependencies(input: PlanInput): PrDepsPlan[] {
   const { repo, forge, issues } = input;
   const sharedNumbers = forge !== 'gitlab';
   const byPr = new Map(Object.entries(issues).filter(([, v]) => v.pr != null).map(([k, v]) => [v.pr as number, Number(k)]));
+  const nonForkPrByNumber = new Map<number, OpenPrHead>();
+  const nonForkPrsByHead = new Map<string, OpenPrHead[]>();
+  for (const p of input.openPrs) {
+    if (p.headRepoIsFork) continue;
+    if (!nonForkPrByNumber.has(p.number)) nonForkPrByNumber.set(p.number, p);
+    const list = nonForkPrsByHead.get(p.headRefName);
+    if (list) list.push(p);
+    else nonForkPrsByHead.set(p.headRefName, [p]);
+  }
   const satisfied = (n: number) => SATISFIED.has(issues[String(n)]?.status ?? '');
 
   /**
@@ -175,7 +184,7 @@ export function planPrDependencies(input: PlanInput): PrDepsPlan[] {
         else if (dep !== n && !satisfied(dep)) forgeSame.add(issueKey(dep));
       }
     }
-    const basePr = input.openPrs.find((p) => p.headRefName === read.baseRefName && p.number !== me.pr && !p.headRepoIsFork);
+    const basePr = read.baseRefName !== undefined ? nonForkPrsByHead.get(read.baseRefName)?.find((p) => p.number !== me.pr) : undefined;
     const baseIssue = basePr ? (byPr.get(basePr.number) ?? null) : null;
     const stackedOn = baseIssue != null && baseIssue !== n ? baseIssue : null;
     if (stackedOn != null) forgeSame.add(issueKey(stackedOn));
@@ -194,7 +203,8 @@ export function planPrDependencies(input: PlanInput): PrDepsPlan[] {
     const viaStack = stackedOn != null && merged.includes(stackedOn) ? stackedOn : null;
     if (viaStack == null && openDeps.length === 1) {
       const parent = openDeps[0]!;
-      const head = input.openPrs.find((p) => p.number === issues[String(parent)]!.pr && !p.headRepoIsFork);
+      const parentPr = issues[String(parent)]!.pr;
+      const head = parentPr != null ? nonForkPrByNumber.get(parentPr) : undefined;
       if (head) restack = { parent, parentPr: head.number, parentBranch: head.headRefName };
     }
     const same = merged.filter((d) => d !== viaStack).map(toRef);
@@ -307,15 +317,18 @@ export async function syncPrDependencies(
   const now = opts.now ?? new Date().toISOString();
   const errors: string[] = [];
   const skipped: SkippedRow[] = [];
-  const openPrs = await adapter.prList({ state: 'open', limit: FORGE_LIMIT });
-  const openIssues = await adapter.issueList({ state: 'open', limit: FORGE_LIMIT });
+  const [openPrs, openIssues] = await Promise.all([
+    adapter.prList({ state: 'open', limit: FORGE_LIMIT }),
+    adapter.issueList({ state: 'open', limit: FORGE_LIMIT }),
+  ]);
+  const openPrByNumber = new Map(openPrs.map((p) => [p.number, p]));
   const crossRepoBody: Record<string, CrossRepoDep[]> = {};
   for (const i of openIssues) if (issues[String(i.number)]) crossRepoBody[String(i.number)] = parseCrossRepoDepsFromBody(i.body);
 
   const reads: Record<string, PrForgeRead> = {};
   const native: Record<string, boolean> = {};
   for (const [key, issue] of Object.entries(issues)) {
-    const pr = openPrs.find((p) => p.number === issue.pr);
+    const pr = issue.pr != null ? openPrByNumber.get(issue.pr) : undefined;
     if (!isOpenPr(issue) || !pr) continue;
     try {
       const deps = await adapter.getDependencies({ issue: Number(key), pr: pr.number });

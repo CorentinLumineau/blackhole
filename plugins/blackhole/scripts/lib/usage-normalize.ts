@@ -101,5 +101,9 @@ export const normalizeUsagePayload = (payload: unknown): NormalizedUsage => {
   const plan = mapPlan(ccd ? ccd.plan : payload.plan);
   if (!windows.length && plan !== 'none') throw new UsageFileError('usage payload carries no window and its plan is not none');
   const readAt = payload.read_at === undefined ? null : epochSeconds(payload.read_at, 'read_at');
-  return { plan, windows, extra_usage: extraUsage(ccd ? ccd.extraUsage : payload.extra_usage), read_at: readAt };
+  const observedAt = payload.observed_at === undefined ? null : epochSeconds(payload.observed_at, 'observed_at');
+  if (readAt !== null && observedAt !== null && readAt !== observedAt) {
+    throw new UsageFileError(`usage payload read_at (${readAt}) and observed_at (${observedAt}) differ`);
+  }
+  return { plan, windows, extra_usage: extraUsage(ccd ? ccd.extraUsage : payload.extra_usage), read_at: readAt ?? observedAt };
 };

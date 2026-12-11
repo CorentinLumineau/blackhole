@@ -69,4 +69,19 @@ describe('evaluateAgentPluginsBundle', () => {
       expect(errors.some((e) => e.includes('mcp.json'))).toBe(true);
     });
   });
+
+  test('fails when file-patterns.json is missing, a script call is unrewritten, or a repo-relative path is cited', () => {
+    withTempDir('blackhole-verify-test', (destRoot) => {
+      populateAgentPluginsTree(destRoot);
+      fs.rmSync(path.join(destRoot, 'hooks', 'patterns', 'file-patterns.json'));
+      fs.appendFileSync(
+        path.join(destRoot, 'skills', 'blackhole', 'SKILL.md'),
+        '\nbun run scripts/usage.ts\nsee plugins/blackhole-agent-plugins/skills/blackhole/SKILL.md\n',
+      );
+      const errors = evaluateAgentPluginsBundle(destRoot);
+      expect(errors.some((e) => e.includes('missing hooks/patterns/file-patterns.json'))).toBe(true);
+      expect(errors.some((e) => e.includes('runs repo-relative scripts/usage.ts'))).toBe(true);
+      expect(errors.some((e) => e.includes('cites repo-relative plugins/blackhole-agent-plugins/'))).toBe(true);
+    });
+  });
 });

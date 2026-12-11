@@ -4,7 +4,7 @@ import { defaultCampaignDir } from './lib/campaign-status/cli.ts';
 import { isSameRepoKey } from './lib/campaign-status/queue.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
-import { readJsonFile } from './lib/fs.ts';
+import { readJsonFile, writeJsonAtomic } from './lib/fs.ts';
 import { buildWorkerContextReport, collectWorkerRows, WORKER_CONTEXT_FILE, type WorkerContextReport } from './lib/worker-context-report.ts';
 
 // Usage: bun run scripts/worker-context-report.ts --transcripts <dir> [--campaign-dir <dir>] [--since <ISO>] [--record] [--json]
@@ -32,8 +32,7 @@ export const runWorkerContextReport = (opts: ReportOptions): WorkerContextReport
   const report = buildWorkerContextReport(collectWorkerRows(opts.transcripts, sinceMs), merged);
   if (opts.record) {
     const target = path.join(opts.campaignDir, WORKER_CONTEXT_FILE);
-    fs.writeFileSync(`${target}.tmp`, `${JSON.stringify({ recorded_at: new Date().toISOString(), ...report }, null, 2)}\n`);
-    fs.renameSync(`${target}.tmp`, target);
+    writeJsonAtomic(target, { recorded_at: new Date().toISOString(), ...report });
   }
   return report;
 };

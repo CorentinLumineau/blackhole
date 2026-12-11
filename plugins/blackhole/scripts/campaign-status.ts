@@ -39,6 +39,7 @@ import { loadVersions, writeDbBatch, writeStatusData } from './lib/campaign-stat
 import { fetchPrSignals } from './lib/campaign-status/pr-signals.ts';
 import { renderStatusHtml } from './lib/campaign-status/html.ts';
 import { readPublishState, readStatusAlerts, statusPageEnabled } from './lib/campaign-status/staleness.ts';
+import { releaseContractLine } from './lib/campaign-status/launch-config-rows.ts';
 import { buildLaunchSummary, gateCards, renderLaunchSummary, usageCapsPatch, type CatchupInput } from './lib/campaign-status/launch-summary.ts';
 import { resolveLaunchTarget, statedTargetMatches, targetCard, targetLine, type LaunchTarget } from './lib/campaign-status/launch-target.ts';
 import type { DetectResult } from './lib/peer-campaigns.ts';
@@ -425,17 +426,26 @@ function readCatchup(config: Record<string, unknown>, host: ReturnType<typeof re
   }
   try {
     preset = applyOverrides(preset, { floor_pct: flags.floorPct ?? undefined, weekly_target_pct: flags.weeklyTarget ?? undefined, five_hour_target_pct: flags.fiveHourTarget ?? undefined, no_spawn_at: flags.noSpawnAt ?? undefined, stop_workers_at: flags.stopWorkersAt ?? undefined, lane: flags.lane ?? undefined });
-    const source = usageSourceFor(host, config, { usageFile: flags.usageFile ?? undefined, historyPath });
+    const source = usageSourceFor(host, config, { usageFile: flags.usageFile ?? undefined, historyPath, recordHistory: false });
     const reading = source.read(nowS);
     const pacing = readPacing(source.report(nowS), preset, nowS);
     const floorPct = flags.floorPct ?? pacing.floor_pct;
     const settings = resolveBudgetSettings(config);
     const budget = floorBudget(settings.invalid === null ? settings.budget : DEFAULT_USAGE_BUDGET, preset, floorPct ?? 100);
-    const panel = buildBudgetPanel({ limits: reading.limits, reason: reading.reason, ageSeconds: 0, now: nowS, config, source: reading.source, budget });
-    const overridden = (['floorPct', 'weeklyTarget', 'fiveHourTarget', 'noSpawnAt', 'stopWorkersAt', 'lane'] as const)
+    const panel = buildBudgetPanel({
+      limits: reading.limits,
+      reason: reading.reason,
+      ageSeconds: 0,
+      now: nowS,
+      config,
+      source: reading.source,
+      budget,
+      catchup: { floor: floorPct ?? 100, preset, parallelMax: flags.parallelMax },
+    });
+    const overridden = (['floorPct', 'weeklyTarget', 'fiveHourTarget', 'noSpawnAt', 'stopWorkersAt', 'lane', 'parallelMax'] as const)
       .filter((k) => flags[k] !== null)
-      .map((k) => ({ floorPct: '--floor', weeklyTarget: '--weekly-target', fiveHourTarget: '--five-hour-target', noSpawnAt: '--no-spawn-at', stopWorkersAt: '--stop-workers-at', lane: '--lane' })[k]);
-    return { input: { preset, floorPct, pacing, budget, overridden } as CatchupInput, budget: panel, pacing: adjustPacing(pacing, floorPct), preset };
+      .map((k) => ({ floorPct: '--floor', weeklyTarget: '--weekly-target', fiveHourTarget: '--five-hour-target', noSpawnAt: '--no-spawn-at', stopWorkersAt: '--stop-workers-at', lane: '--lane', parallelMax: '--parallel-max' })[k]);
+    return { input: { preset, floorPct, pacing, budget, overridden, parallelMax: flags.parallelMax } as CatchupInput, budget: panel, pacing: adjustPacing(pacing, floorPct), preset };
   } catch (error) {
     console.error(`status --summary: ${error instanceof Error ? error.message : String(error)}`);
     return process.exit(2);
@@ -504,7 +514,9 @@ async function printLaunchSummary(
     readPluginVersionCheck({ running: readPluginVersion(PLUGIN_ROOT), homeDir: os.homedir(), pluginName: projectIdentity.name }),
   );
   const pluginUpdateWarningLine = readPluginUpdateDetail(campaignDir);
-  const warnings = [versionWarning, pluginUpdateWarningLine].filter((w): w is string => Boolean(w));
+  const repoRoot = path.dirname(path.resolve(campaignDir));
+  const releaseLine = releaseContractLine(config, (rel) => fs.existsSync(path.join(repoRoot, rel)));
+  const warnings = [versionWarning, pluginUpdateWarningLine, releaseLine].filter((w): w is string => Boolean(w));
   const target = readLaunchTarget(campaignDir, collected.state.config.repo);
   const printOnlyState = readPrintOnly(campaignDir, unattended);
   if (printOnlyState.warning) warnings.push(printOnlyState.warning);

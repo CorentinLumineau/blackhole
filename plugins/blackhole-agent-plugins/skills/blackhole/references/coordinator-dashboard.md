@@ -7,8 +7,8 @@ orchestrator turn logs.
 ## Command
 
 ```bash
-bun run scripts/campaign-status.ts
-# or: bun run scripts/campaign-status.ts --campaign-dir .blackhole
+bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts
+# or: bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts --campaign-dir .blackhole
 ```
 
 Reads `.blackhole/config.json`, `queue.json`, `findings-ledger.json`,
@@ -18,7 +18,7 @@ counts plus the review label, CI and mergeability of the open PRs the board show
 Sibling subcommand — config summary only, no forge call, no queue/ledger render:
 
 ```bash
-bun run scripts/campaign-status.ts config-summary
+bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts config-summary
 ```
 
 Used by the routine resume confirmation gate (`coordinator.md` § Bootstrap preflight). It is not
@@ -28,13 +28,13 @@ launch confirmation only.
 Launch summary — the launch gate's executive-summary table (`launch-gate.md` § The summary):
 
 ```bash
-bun run scripts/campaign-status.ts --summary [--mode run|catchup] [--usage <json>] [--now <epoch s>] [--json] [--campaign-dir <dir>] [--no-gh]
+bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts --summary [--mode run|catchup] [--usage <json>] [--now <epoch s>] [--json] [--campaign-dir <dir>] [--no-gh]
 ```
 
 Target check (`launch-gate.md` § Target check), the first step of a `run` or `catchup` start, ahead of the run context:
 
 ```bash
-bun run scripts/campaign-status.ts target [--stated <repo>] [--json] [--campaign-dir <dir>]
+bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts target [--stated <repo>] [--json] [--campaign-dir <dir>]
 ```
 
 It prints `Target: <owner/repo> · <campaign dir>` and needs no campaign yet (the origin remote
@@ -73,21 +73,21 @@ The Roadmap row lists up to 5 entries in
 - `--now <epoch s>` pins the clock (whole seconds).
 - `--json` prints `{target, rows, cards, warnings}` (`target` is `{repo, campaign_dir, source}`): the rows, the question cards `gateCards` builds (none
   in print-only mode) and the warnings. A warning (the running plugin is older than an installed
-  version) prints as a `> ` line under the heading in text mode.
+  version, an available plugin update, the `Release contract:` line) is an advisory, not a fault, and prints as a `> ` line under the heading in text mode.
 - With no `.blackhole` it prints the not-found message and exits `0`.
 
 ## Status page
 
 Two report modes read the same state and the same count helpers as the dashboard, so their
-numbers never diverge from `bun run scripts/campaign-status.ts`:
+numbers never diverge from `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts`:
 
 ```bash
-bun run scripts/campaign-status.ts --json                    # StatusReport JSON on stdout
-bun run scripts/campaign-status.ts --html [--out <path>]     # self-contained page, default .blackhole/.tmp/status.html
-bun run scripts/campaign-status.ts --data <dir>              # row files <dir>/<id>.json (also the row source of --db-batch)
-bun run scripts/campaign-status.ts --db-batch <dir> [--versions <dir>]  # <dir>/writes.json: the one ArtifactData batch of the Claude Data dashboard
-bun run scripts/campaign-status.ts --stale-check             # exit 1 + the refresh command when state is newer than the last recorded refresh
-bun run scripts/campaign-status.ts --record-refresh <file>   # records <file>'s mtime as the last refresh, after a successful refresh
+bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts --json                    # StatusReport JSON on stdout
+bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts --html [--out <path>]     # self-contained page, default .blackhole/.tmp/status.html
+bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts --data <dir>              # row files <dir>/<id>.json (also the row source of --db-batch)
+bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts --db-batch <dir> [--versions <dir>]  # <dir>/writes.json: the one ArtifactData batch of the Claude Data dashboard
+bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts --stale-check             # exit 1 + the refresh command when state is newer than the last recorded refresh
+bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts --record-refresh <file>   # records <file>'s mtime as the last refresh, after a successful refresh
 ```
 
 All accept `--campaign-dir` and `--no-gh`. `--json`, `--html`, `--data`, `--db-batch`, `--stale-check` and `--record-refresh` are mutually exclusive,
@@ -126,9 +126,9 @@ definition of the shape; bump `schema_version` on a breaking change):
 | `counts` | `queue` (`active`, `done`, `in_flight`, `blocked`, `ready`, `unclassified`, `by_status`) and `ledger` (`open`, `block`, `warn`, `note`, `deferred`) — the dashboard's **Queue** and **Ledger** lines |
 | `queue_health` | `healthy` \| `stalled` \| `degraded` |
 | `ready_to_merge` | Open PRs that wait on the owner to merge, each a status item plus `pr_url`: delivered at LGTM, or held by the low-risk merge gate (`notes` start with `needs-chef`, `merge-risk.md`; the item then carries `held_for`, the categories the note names). Additive; `schema_version` stays `1`. A delivered item is ready when its queue entry is `in-flight`, has a `pr`, and its `notes` start with `delivered-at-LGTM` — the `leave-open` marker `phase-loop.md` § Merge protocol writes only after LGTM, no conflict and CI green. Read offline from `queue.json`, no forge call. `pr_url` is `https://github.com/<repo>/pull/<n>` (GitHub) or `https://<host>/<repo>/pulls/<n>` (Gitea, host from the origin remote); an item whose URL cannot be built (GitLab, unknown Gitea host, non-`owner/name` repo) is left out |
-| `waiting_on_owner` | Blocked items only the owner can clear (`awaiting-*`, `blocked-escalated:`); an item with a PR also carries `pr_url` |
+| `waiting_on_owner` | Blocked items only the owner can clear (`awaiting-*`, `blocked-escalated:`, or the owner-gate pending label); an item with a PR also carries `pr_url` |
 | `in_flight`, `in_review` | In-flight items split by `phase: review`, each `{issue, title, phase, status, pr, notes, next_step}` |
-| `blocked` | Groups `{waits_on, owner, count, issues}`; `waits_on` is the `awaiting-*` token, `blocked-escalated`, `dependency`, `overlap`, `merge-conflict` or `other` |
+| `blocked` | Groups `{waits_on, owner, count, issues}`; `waits_on` is the `awaiting-*` token, the owner-gate pending label, `blocked-escalated`, `dependency`, `overlap`, `merge-conflict` or `other` |
 | `ready` | The ready set |
 | `blocked_classes` | The non-owner part of `blocked` regrouped by reason class (`class`, `label`, `count`, `issues`), in display order: `tracking_issue`, `dependency`, `merge_conflict`, `overlap`, `sequenced_phase`, `other`, `another_lane`; each class also carries `attention` (true when a non-lane item's note starts `owner:` or says `needs-owner`; the page renders that class open). Every non-owner blocked issue is in exactly one class. Classified once by `classifyBlocked()` in `blocked-classes.ts` (re-exported by `report.ts`), first match wins: a foreign-lane label (`in-progress:*` / `agent:*` whose lane is not `claude` or `blackhole`, the lanes the contributor contract gives the campaign; no config key declares them), then a note saying `tracking issue`, then `in sequence`, then a merge-conflict or overlap wait, then a dependency (unmet `depends_on`, or a note starting `dependency`/`upstream` or saying `depends on`), else `other`. Additive; `blocked` is unchanged |
 | `unclassified` | Active items whose `status` is missing or not a documented value, so no other list holds them; `next_step` names the valid values. Additive; counted in `counts.queue.unclassified` and shown on the dashboard's **Queue** line when non-zero |
@@ -168,9 +168,9 @@ moves and board cards, and the `Open PR` / `Files changed` anchors of **Waiting 
 
 | Event | Who | Action |
 |-------|-----|--------|
-| Campaign start (before spawning orchestrator) | `coordinator` | Run `bun run scripts/campaign-status.ts` → print **full** output to user |
-| Orchestrator background turn completes (idle notification) | `coordinator` | Run `bun run scripts/campaign-status.ts` → print **full** output, then resume orchestrator if work remains — fires only when orchestrator has cleared its in-flight worker barrier and ended its turn |
-| User asks `status` / `@blackhole status` | Coordinator or orchestrator | Run `bun run scripts/campaign-status.ts` → print full output; do not spawn workers |
+| Campaign start (before spawning orchestrator) | `coordinator` | Run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts` → print **full** output to user |
+| Orchestrator background turn completes (idle notification) | `coordinator` | Run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts` → print **full** output, then resume orchestrator if work remains — fires only when orchestrator has cleared its in-flight worker barrier and ended its turn |
+| User asks `status` / `@blackhole status` | Coordinator or orchestrator | Run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts` → print full output; do not spawn workers |
 | Intake files a GitHub issue | `coordinator` | Print one line: `📋 Filed #N — <title> (milestone <M>)` then re-run status if campaign is active |
 | Orchestrator ends turn | `orchestrator` | Ensure checkpoint written; coordinator prints dashboard on notification |
 
@@ -181,8 +181,8 @@ Skipped entirely when `status_page.enabled` is `false`. Procedure and per-harnes
 
 | Event | Who | Action |
 |-------|-----|--------|
-| Campaign start | `coordinator` or main-chat orchestrator | Claude Code: `bun run scripts/campaign-status.ts --db-batch` → create the Data dashboard once (saves `.blackhole/status-artifact.json`); elsewhere `bun run scripts/campaign-status.ts --html` → publish |
-| Every checkpoint write | `orchestrator` | Claude Code: `bun run scripts/campaign-status.ts --db-batch` → one `ArtifactData` batch updates the row documents of the same dashboard; else `bun run scripts/campaign-status.ts --html` → refresh the `Blackhole status` canvas / rewrite the local file (`checkpoint-protocol.md` § Write order, step 5) |
+| Campaign start | `coordinator` or main-chat orchestrator | Claude Code: `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts --db-batch` → create the Data dashboard once (saves `.blackhole/status-artifact.json`); elsewhere `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts --html` → publish |
+| Every checkpoint write | `orchestrator` | Claude Code: `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts --db-batch` → one `ArtifactData` batch updates the row documents of the same dashboard; else `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts --html` → refresh the `Blackhole status` canvas / rewrite the local file (`checkpoint-protocol.md` § Write order, step 5) |
 | Main chat hands the turn back with workers in flight (Pattern C) | main-chat orchestrator | Same refresh as a checkpoint write |
 | User asks `status` | Coordinator or orchestrator | Print the dashboard as above, then refresh the page |
 
@@ -205,7 +205,7 @@ The status script emits markdown with:
    deliberately narrow: it says nothing about doc-tree health, which is a
    separate signal read elsewhere.
 3. **In-flight** — table: issue, phase, PR, notes
-4. **Blocked** — one line per owner gate (`awaiting-*`, `blocked-escalated:`) with its note, then one line per reason class: label, count, first 3 issue numbers and "and N more". The same `classifyBlocked()` as `blocked_classes` (`scripts/lib/campaign-status/blocked-classes.ts`), so counts match `--json`
+4. **Blocked** — one line per owner gate (`awaiting-*`, `blocked-escalated:`, the owner-gate pending label) with its note, then one line per reason class: label, count, first 3 issue numbers and "and N more". The same `classifyBlocked()` as `blocked_classes` (`scripts/lib/campaign-status/blocked-classes.ts`), so counts match `--json`
 5. **Ready** — Pareto-ready issue numbers
 6. **Routing** — per active issue carrying a `route{}`: the **planned** conditional chain
    `Handle → [research?] → [investigate?] → [design-gate?] → Plan(tier) → Implement → Review([security?])`
@@ -230,7 +230,7 @@ The status script emits markdown with:
 ```
 Orchestrator turn completes (notification)
   ↓
-Coordinator: bun run scripts/campaign-status.ts → print full dashboard to user
+Coordinator: bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts → print full dashboard to user
   ↓
 If queue work remains and not blocked on user: resume orchestrator
   ↓

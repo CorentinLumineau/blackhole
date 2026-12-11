@@ -88,3 +88,61 @@ export const writeJsonlCapped = (filePath: string, records: unknown[], maxLines:
   fs.writeFileSync(`${filePath}.tmp`, kept.map((r) => JSON.stringify(r)).join('\n') + '\n');
   fs.renameSync(`${filePath}.tmp`, filePath);
 };
+
+export type WriteJsonAtomicOptions = {
+  /** JSON.stringify indentation spaces (default: 2; pass 0 for compact single-line JSON). */
+  indent?: number;
+  /** Append a trailing `\n` after serialized JSON (default: true). */
+  trailingNewline?: boolean;
+  /** Recursively create the parent directory before writing (default: false). */
+  ensureDir?: boolean;
+  /** Use `<filePath>.<pid>.tmp` instead of `<filePath>.tmp` (default: false). */
+  pidScopedTmp?: boolean;
+  /** Read and parse the temp file back via `readJsonFile` before renaming (default: false). */
+  verifyReadBack?: boolean;
+  /** Remove the temp file on write/verify/rename error before rethrowing (default: false). */
+  cleanupTmpOnError?: boolean;
+};
+
+// Atomic single-document JSON write: serializes `value` to a sibling temp file with explicit
+// utf-8 encoding and renames it over `filePath`. The one shared helper for this concern
+// (V-INT-02) so formatting, temp naming, verification, and cleanup stay centralized.
+export const writeJsonAtomic = (
+  filePath: string,
+  value: unknown,
+  options: WriteJsonAtomicOptions = {},
+): void => {
+  const {
+    indent = 2,
+    trailingNewline = true,
+    ensureDir = false,
+    pidScopedTmp = false,
+    verifyReadBack = false,
+    cleanupTmpOnError = false,
+  } = options;
+
+  const serialized = JSON.stringify(value, null, indent > 0 ? indent : undefined);
+  const text = trailingNewline ? `${serialized}\n` : serialized;
+  const tmpPath = pidScopedTmp ? `${filePath}.${process.pid}.tmp` : `${filePath}.tmp`;
+
+  if (ensureDir) fs.mkdirSync(path.dirname(filePath), { recursive: true });
+
+  const writeAndRename = (): void => {
+    fs.writeFileSync(tmpPath, text, 'utf-8');
+    if (verifyReadBack) readJsonFile(tmpPath, tmpPath);
+    fs.renameSync(tmpPath, filePath);
+  };
+
+  if (!cleanupTmpOnError) {
+    writeAndRename();
+    return;
+  }
+
+  try {
+    writeAndRename();
+  } catch (error) {
+    fs.rmSync(tmpPath, { force: true });
+    throw error;
+  }
+};
+

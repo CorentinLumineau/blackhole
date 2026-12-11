@@ -1,0 +1,99 @@
+[
+  {
+    "step": 1,
+    "kind": "run",
+    "name": "forge-sync",
+    "args": [],
+    "exit": 0,
+    "stdout": "Forge sync: 2 in queue, +2 new (#11, #12), 0 closed, 0 PR linked, 0 landed, 0 released\n"
+  },
+  {
+    "step": 2,
+    "kind": "run",
+    "name": "wave-plan",
+    "args": [
+      "plan",
+      "--pace",
+      ".blackhole/e2e-pace.json",
+      "--usage",
+      ".blackhole/e2e-usage.json",
+      "--resource",
+      ".blackhole/e2e-resource.json"
+    ],
+    "exit": 0,
+    "stdout": "{\"actions\":[],\"units\":[{\"id\":\"acme/widgets#11\",\"repo\":\"acme/widgets\",\"issue\":11,\"kind\":\"new\",\"step\":\"plan\",\"weight\":\"light\",\"chain\":[\"plan\",\"implement\",\"review\"],\"members\":[11,12]}],\"held\":[{\"id\":\"acme/widgets#12\",\"issue\":12,\"reason\":\"grouped\",\"detail\":[\"acme/widgets#11\"]}],\"deferred\":[],\"slots\":2,\"testSlots\":2,\"lightOnly\":false,\"noNewStarts\":false,\"pause\":false,\"idle\":false,\"missingGates\":[]}\n"
+  },
+  {
+    "step": 3,
+    "kind": "forge_event",
+    "name": "open-pr",
+    "args": [
+      11,
+      "blackhole/issue-11-12"
+    ],
+    "exit": 0,
+    "stdout": ""
+  },
+  {
+    "step": 4,
+    "kind": "run",
+    "name": "forge-sync",
+    "args": [],
+    "exit": 0,
+    "stdout": "Forge sync: 2 in queue, +0 new, 0 closed, 2 PR linked (#11, #12), 0 landed, 0 released\n"
+  },
+  {
+    "step": 5,
+    "kind": "forge_event",
+    "name": "review",
+    "args": [
+      13,
+      "REQUEST_CHANGES"
+    ],
+    "exit": 0,
+    "stdout": ""
+  },
+  {
+    "step": 6,
+    "kind": "run",
+    "name": "review-aggregate",
+    "args": [
+      "--reviewer-file",
+      ".blackhole/reviewer-output.json",
+      "--issue-ref",
+      "11",
+      "--pr-ref",
+      "13",
+      "--reviewer-agent",
+      "reviewer",
+      "--audit-context-file",
+      ".blackhole/audit-context.json",
+      "--plan-file",
+      ".blackhole/group-plan.md",
+      "--pr-body-file",
+      ".blackhole/pr-body.md",
+      "--group-members",
+      "11,12"
+    ],
+    "exit": 0,
+    "stdout": "{\n  \"status\": \"changes_requested\",\n  \"findings\": [],\n  \"blockers_count\": 0,\n  \"lgtm\": false,\n  \"pareto_candidates\": [],\n  \"unresolved_recheck\": [],\n  \"criteria_gaps\": [\n    {\n      \"issue\": 11,\n      \"reason\": \"missing-criterion\",\n      \"criterion\": \"AC1\"\n    },\n    {\n      \"issue\": 12,\n      \"reason\": \"no-verdicts\"\n    }\n  ],\n  \"reviewer_agent\": \"reviewer\"\n}\n"
+  },
+  {
+    "step": 7,
+    "kind": "forge_event",
+    "name": "edit-pr",
+    "args": [
+      13
+    ],
+    "exit": 0,
+    "stdout": ""
+  },
+  {
+    "step": 8,
+    "kind": "run",
+    "name": "forge-sync",
+    "args": [],
+    "exit": 0,
+    "stdout": "Forge sync: 2 in queue, +0 new, 0 closed, 0 PR linked, 0 landed, 0 released\n"
+  }
+]

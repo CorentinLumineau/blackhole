@@ -1,4 +1,3 @@
-import { extractPathTokens } from './backlog-hygiene.ts';
 import { CAMPAIGN_BRANCH_TAIL } from './campaign-branch.ts';
 import { parseDependsFromBody, parseEpicParentFromBody } from '../forge-deps.ts';
 import { auditKey, isAuditIssue, issueMatchesScope, openAuditIssue, type CampaignScope } from '../forge-scope.ts';
@@ -10,6 +9,7 @@ import { closedIssues } from './campaign-status/merged.ts';
 import { latestClosingPrActivity } from './forge-adapter/claim.ts';
 import { DEFAULT_CLAIM_LEASE_HOURS, isClaimStale, LANE_LABEL_PREFIX, laneOfLabel } from './lane.ts';
 import { parseParetoLine } from './pareto.ts';
+import { liveMarker } from './record-adoption.ts';
 import { DONE_STATUSES } from './campaign-status/queue.ts';
 import { ANOTHER_SESSION, isPeerHold } from './peer-campaigns.ts';
 import type { PrFacts, QueueIssue, QueueJson } from './campaign-status/types.ts';
@@ -153,72 +153,15 @@ export function readTouchPathsByLabel(config: SyncInput['config']): Record<strin
   return map;
 }
 
-const WORKSPACE_ROOT_SEGMENTS = new Set([
-  'apps',
-  'services',
-  'tools',
-  'packages',
-  'scripts',
-  'lib',
-  'src',
-  'components',
-  'docs',
-  'documentation',
-  '.github',
-  'ci',
-  'secrets',
-  'e2e',
-  'tests',
-]);
-
-const CLEAN_REPO_PATH_RE = /^(?:\.[A-Za-z0-9_-]+|[A-Za-z0-9_-]+)(?:\/[A-Za-z0-9._-]+)+(?:\/\*\*)?$/;
-const FILE_EXT_RE = /\.[A-Za-z0-9]{1,8}$/;
-
-/**
- * Deterministic repo-relative touch paths extracted from issue title/body tokens via `extractPathTokens`.
- * Ignores URLs, absolute/parent paths, label/branch tokens, and prose; normalizes directory-only
- * workspace paths (e.g. `apps/voyage` or `apps/voyage/`) to `apps/voyage/**`.
- */
-export function extractRepoTouchPaths(text: string): string[] {
-  const out: string[] = [];
-  const seen = new Set<string>();
-  for (const raw of extractPathTokens(text)) {
-    if (!raw || raw.includes('://') || raw.startsWith('/') || raw.startsWith('./') || raw.startsWith('../') || raw.startsWith('~') || raw.startsWith('#') || raw.startsWith('@')) {
-      continue;
-    }
-    const hadTrailingSlash = raw.endsWith('/');
-    const trimmed = hadTrailingSlash ? raw.replace(/\/+$/, '') : raw;
-    if (!trimmed.includes('/')) continue;
-    const firstSegment = trimmed.split('/')[0] ?? '';
-    if (!CLEAN_REPO_PATH_RE.test(trimmed)) continue;
-    const isFile = !hadTrailingSlash && FILE_EXT_RE.test(trimmed);
-    const isGlob = trimmed.endsWith('/**');
-    const isWorkspacePath = WORKSPACE_ROOT_SEGMENTS.has(firstSegment);
-    if (!isFile && !isGlob && !isWorkspacePath) continue;
-    const normalized = isFile || isGlob ? trimmed : `${trimmed}/**`;
-    if (!seen.has(normalized)) {
-      seen.add(normalized);
-      out.push(normalized);
-    }
-  }
-  return out;
-}
-
-/** The ingest stamp for a label set: the union of the paths its labels map to, else extracted path tokens, else `default_touch_paths`. */
-function stampTouchPaths(labels: string[], config: SyncInput['config'], byLabel: Record<string, string[]>, text?: string): string[] {
+/** The ingest stamp for a label set: the union of the paths its labels map to, else `default_touch_paths`. */
+function stampTouchPaths(labels: string[], config: SyncInput['config'], byLabel: Record<string, string[]>): string[] {
   const mapped = [...new Set(labels.flatMap((l) => (Object.hasOwn(byLabel, l) ? byLabel[l] : [])))];
-  if (mapped.length > 0) return mapped;
-  if (text) {
-    const extracted = extractRepoTouchPaths(text);
-    if (extracted.length > 0) return extracted;
-  }
-  return [...(config.default_touch_paths ?? [])];
+  return mapped.length > 0 ? mapped : [...(config.default_touch_paths ?? [])];
 }
 
 function ingest(i: ForgeIssue, input: SyncInput, sizePrefix: string, byLabel: Record<string, string[]>): SyncedEntry {
   const f = forgeFields(i, sizePrefix);
   const pareto = parseParetoLine(i.body ?? '');
-  const text = `${i.title}\n${i.body ?? ''}`;
   return {
     title: f.title,
     phase: 'handle',
@@ -228,7 +171,7 @@ function ingest(i: ForgeIssue, input: SyncInput, sizePrefix: string, byLabel: Re
     worktree: null,
     pr: null,
     migration_slot: false,
-    touch_paths: stampTouchPaths(f.labels, input.config, byLabel, text),
+    touch_paths: stampTouchPaths(f.labels, input.config, byLabel),
     size: f.size,
     labels: f.labels,
     milestone: f.milestone,
@@ -242,15 +185,10 @@ function ingest(i: ForgeIssue, input: SyncInput, sizePrefix: string, byLabel: Re
 
 function reconcile(entry: SyncedEntry, i: ForgeIssue, sizePrefix: string, scope: CampaignScope, config: SyncInput['config'], byLabel: Record<string, string[]>): SyncedEntry {
   const f = forgeFields(i, sizePrefix);
-  const text = `${i.title}\n${i.body ?? ''}`;
-  // Re-stamp only an entry holding the stamp its previous labels/text produced or `default_touch_paths` (a legacy ingest); any other value is a planner's and is kept.
+  // Re-stamp only an entry holding the stamp its previous labels produced or `default_touch_paths` (a legacy ingest); any other value is a planner's and is kept.
   const held = JSON.stringify(entry.touch_paths);
-  const stamped =
-    Array.isArray(entry.touch_paths) &&
-    (held === JSON.stringify(stampTouchPaths(entry.labels ?? [], config, byLabel, text)) ||
-      held === JSON.stringify(stampTouchPaths(entry.labels ?? [], config, byLabel)) ||
-      held === JSON.stringify(config.default_touch_paths ?? []));
-  const touchPaths = stamped ? { touch_paths: stampTouchPaths(f.labels, config, byLabel, text) } : {};
+  const stamped = Array.isArray(entry.touch_paths) && (held === JSON.stringify(stampTouchPaths(entry.labels ?? [], config, byLabel)) || held === JSON.stringify(config.default_touch_paths ?? []));
+  const touchPaths = stamped ? { touch_paths: stampTouchPaths(f.labels, config, byLabel) } : {};
   const deps = [...new Set([...(entry.depends_on ?? []), ...parseDependsFromBody(i.body ?? '')])];
   const { pareto: stored, kind: _kind, ...rest } = entry;
   const parsed = parseParetoLine(i.body ?? '');
@@ -374,28 +312,40 @@ export function syncQueue(input: SyncInput): SyncResult {
         continue;
       }
       if (facts.state === 'closed-unmerged') {
-        const { pr_facts: _dropped, ...rest } = entry;
+        const { pr_facts: _dropped, last_review: _review, ...rest } = entry;
         current = { ...rest, pr: null, status: 'ready', phase: 'handle', notes: `${PR_CLOSED_UNMERGED} ${tag}` };
         released.push({ issue: n, pr: entry.pr });
       }
     }
     const isStale = stale.has(key);
-    const label = state ? foreignLaneLabel(liveLabels(key), lane) : null;
-    const prHold = isStale ? null : (open.foreign.get(n) ?? null);
+    // An adopted foreign PR is the campaign's to carry: its lane label and foreign PR are no hold, and its PR link stays as recorded. Every stage counts, `done` included, so `drainStep` never strands a finished adoption on the foreign hold.
+    const adopting = liveMarker(current) !== null;
+    const label = state && !adopting ? foreignLaneLabel(liveLabels(key), lane) : null;
+    const prHold = isStale || adopting ? null : (open.foreign.get(n) ?? null);
     const peer = input.peerClaims?.[key];
     const keptPeerHold = isPeerHold(entry.notes) && (input.peersUnreadable || yieldsToPeer(entry.notes, input)) ? entry.notes : null;
     const peerHold = peer ? `${ANOTHER_SESSION} ${peer}` : keptPeerHold;
     let next = state ? applyLane(current, label ? `${ANOTHER_LANE} ${label}` : (peerHold ?? prHold)) : entry;
-    const ownPr = open.own.get(n);
+    const ownPr = adopting ? undefined : open.own.get(n);
     // A peer's PR is never adopted as this session's own, whatever the entry's status or note.
     if (ownPr && !isLaneNote(next.notes) && !peer) {
       const phase = advancesToReview(next, ownPr.number) ? 'review' : next.phase;
       if (next.pr !== ownPr.number) linked.push(n);
-      next = { ...next, pr: ownPr.number, phase };
+      // A verdict belongs to the PR it was given for.
+      const { last_review: _other, ...kept } = next;
+      next = { ...(typeof next.pr === 'number' && next.pr !== ownPr.number ? kept : next), pr: ownPr.number, phase };
     }
     if (state === 'OPEN') {
       const { pr_facts: _stale, ...bare } = next;
       next = typeof next.pr === 'number' ? { ...bare, pr_facts: prFactsOf(next.pr, prRows, input.landings, input.now) } : bare;
+      // A verdict is stale once the head moved; only an approved one waiting on `promote-artifact` keeps it, since that push carries docs, not code.
+      const reviewed = next.last_review?.head_sha;
+      const head = typeof next.pr === 'number' ? prRows.get(next.pr)?.headRefOid : undefined;
+      const promoting = /\bartifact-unpromoted\b/.test(next.notes ?? '') || (next.adopted?.pr === next.pr && next.adopted?.stage === 'carry');
+      if (next.last_review && !(next.last_review.status === 'approved' && promoting) && reviewed && head && reviewed !== head) {
+        const { last_review: _moved, ...fresh } = next;
+        next = fresh;
+      }
     }
     issues[key] = next;
   }
