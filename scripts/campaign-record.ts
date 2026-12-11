@@ -36,7 +36,7 @@ import {
   planWakeUps,
   type DecideBaseline,
 } from './lib/campaign-status/decide-round.ts';
-import { reconcileHold, resolveStateStore, systemHoldDeps, type HoldDeps } from './lib/campaign-status/keep-awake.ts';
+import { reconcileHold, resolvePersistentDisk, systemHoldDeps, type HoldDeps } from './lib/campaign-status/keep-awake.ts';
 import {
   blockedReturnDecisions,
   ownerGateConfig,
@@ -303,8 +303,8 @@ export function runRecord(
   if (sub === 'keep-awake') {
     const workers = Number(flags.workers);
     if (flags.workers === undefined || !/^\d+$/.test(flags.workers)) throw new Error(`keep-awake needs --workers <n>, the workers in flight. ${USAGE}`);
-    const stateStore = resolveStateStore(flags.campaignDir, process.env);
-    return reconcileHold(flags.campaignDir, stateStore, hold, now.toISOString(), { workers, wakeArmed: flags.wakeArmed });
+    const persistentDisk = resolvePersistentDisk(flags.campaignDir, process.env);
+    return reconcileHold(flags.campaignDir, persistentDisk, hold, now.toISOString(), { workers, wakeArmed: flags.wakeArmed });
   }
 
   if (sub === 'decide') {

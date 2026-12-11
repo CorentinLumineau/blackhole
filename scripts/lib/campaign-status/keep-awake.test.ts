@@ -9,6 +9,7 @@ import {
   keepAwakeStatus,
   readHold,
   releaseHold,
+  resolvePersistentDisk,
   resolveStateStore,
   SETTLE_MS,
   HOLD_FILE,
@@ -329,6 +330,44 @@ describe('resolveStateStore', () => {
     expect(resolveStateStore(dir, {})).toBe('branch');
     fs.writeFileSync(path.join(dir, 'run-context.json'), '{not json');
     expect(resolveStateStore(dir, { CLAUDE_CODE_REMOTE: 'true' })).toBe('branch');
+  });
+});
+
+describe('resolvePersistentDisk (decoupled from state_store: branch)', () => {
+  test('returns true on a local linked worktree even when route.state_store is branch', () => {
+    const dir = campaignDir();
+    fs.writeFileSync(
+      path.join(dir, 'run-context.json'),
+      JSON.stringify({
+        context: { persistent_disk: { value: true, source: 'derived' } },
+        route: { state_store: 'branch' },
+      }),
+    );
+    expect(resolvePersistentDisk(dir, {})).toBe(true);
+    const host = fakeHost('darwin', ['caffeinate']);
+    expect(takeHold(dir, resolvePersistentDisk(dir, {}), host.deps, NOW_ISO)).toBe(
+      'Keep-awake: held by caffeinate (pid 500) until the campaign drains or stops.',
+    );
+  });
+
+  test('returns false on ephemeral hosts (CI or cloud) and skips sleep inhibition', () => {
+    const dir = campaignDir();
+    expect(resolvePersistentDisk(dir, { CLAUDE_CODE_REMOTE: 'true' })).toBe(false);
+    expect(resolvePersistentDisk(dir, { CLAUDECODE: '1', CLAUDE_CODE_ENTRYPOINT: 'sdk-cli', CI: 'true' })).toBe(false);
+    fs.writeFileSync(
+      path.join(dir, 'run-context.json'),
+      JSON.stringify({
+        context: { persistent_disk: { value: false, source: 'derived' } },
+        route: { state_store: 'branch' },
+      }),
+    );
+    expect(resolvePersistentDisk(dir, {})).toBe(false);
+    const host = fakeHost('linux', ['systemd-inhibit']);
+    expect(takeHold(dir, false, host.deps, NOW_ISO)).toBe('Keep-awake: not held — ephemeral host, nothing to inhibit.');
+    expect(keepAwakeStatus(dir, false, host.deps.identify)).toEqual({
+      held: false,
+      reason: 'ephemeral host: nothing to inhibit',
+    });
   });
 });
 

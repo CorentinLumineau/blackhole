@@ -152,4 +152,164 @@ describe('state branch store (ADR-049)', () => {
       expect(pushState(a, 'nothing')).toEqual({ status: 'empty', commit: null, files: 0 });
     });
   });
+
+  test('two concurrent linked worktree slots editing different issues in queue.json and findings-ledger.json both succeed and preserve both edits', () => {
+    withRemote((clone) => {
+      const mainCheckout = clone('main-checkout');
+      const initialQueue = {
+        refreshed_at: '2026-12-10T10:00:00Z',
+        issues: {
+          '10': { title: 'Issue 10', status: 'ready', labels: ['ready'] },
+          '20': { title: 'Issue 20', status: 'ready', labels: ['ready'] },
+        },
+      };
+      const initialLedger = {
+        refreshed_at: '2026-12-10T10:00:00Z',
+        next_id: 2,
+        findings: [{ id: 'F-00001', status: 'open', summary: 'Initial finding' }],
+      };
+      write(mainCheckout, {
+        '.blackhole/queue.json': `${JSON.stringify(initialQueue, null, 2)}\n`,
+        '.blackhole/findings-ledger.json': `${JSON.stringify(initialLedger, null, 2)}\n`,
+      });
+      expect(pushState(mainCheckout, 'seed state').status).toBe('pushed');
+
+      const wtDirA = path.join(path.dirname(mainCheckout), 'slot-a');
+      const wtDirB = path.join(path.dirname(mainCheckout), 'slot-b');
+      runGit(mainCheckout, ['worktree', 'add', '--quiet', '-b', 'slot-a', wtDirA, 'main']);
+      runGit(mainCheckout, ['worktree', 'add', '--quiet', '-b', 'slot-b', wtDirB, 'main']);
+
+      // Both slots pull the same base tip at startup.
+      expect(pullState(wtDirA, { force: true }).status).toBe('restored');
+      expect(pullState(wtDirB, { force: true }).status).toBe('restored');
+
+      // Slot A marks issue 10 merged and appends F-00002.
+      const queueA = JSON.parse(fs.readFileSync(path.join(wtDirA, '.blackhole/queue.json'), 'utf-8'));
+      queueA.refreshed_at = '2026-12-10T10:05:00Z';
+      queueA.issues['10'].status = 'merged';
+      const ledgerA = JSON.parse(fs.readFileSync(path.join(wtDirA, '.blackhole/findings-ledger.json'), 'utf-8'));
+      ledgerA.next_id = 3;
+      ledgerA.findings.push({ id: 'F-00002', status: 'open', summary: 'From slot A' });
+      write(wtDirA, {
+        '.blackhole/queue.json': `${JSON.stringify(queueA, null, 2)}\n`,
+        '.blackhole/findings-ledger.json': `${JSON.stringify(ledgerA, null, 2)}\n`,
+      });
+
+      // Slot B marks issue 20 blocked and appends F-00003.
+      const queueB = JSON.parse(fs.readFileSync(path.join(wtDirB, '.blackhole/queue.json'), 'utf-8'));
+      queueB.refreshed_at = '2026-12-10T10:06:00Z';
+      queueB.issues['20'].status = 'blocked';
+      const ledgerB = JSON.parse(fs.readFileSync(path.join(wtDirB, '.blackhole/findings-ledger.json'), 'utf-8'));
+      ledgerB.next_id = 4;
+      ledgerB.findings.push({ id: 'F-00003', status: 'open', summary: 'From slot B' });
+      write(wtDirB, {
+        '.blackhole/queue.json': `${JSON.stringify(queueB, null, 2)}\n`,
+        '.blackhole/findings-ledger.json': `${JSON.stringify(ledgerB, null, 2)}\n`,
+      });
+
+      // Slot A pushes first; Slot B pushes second and merges cleanly.
+      const headB = gitOut(wtDirB, ['rev-parse', 'HEAD']);
+      expect(pushState(wtDirA, 'slot A done').status).toBe('pushed');
+      expect(pushState(wtDirB, 'slot B done').status).toBe('pushed');
+      // Working tree, HEAD, and checked-out branch of Slot B are untouched.
+      expect(gitOut(wtDirB, ['rev-parse', 'HEAD'])).toBe(headB);
+      expect(gitOut(wtDirB, ['symbolic-ref', '--short', 'HEAD'])).toBe('slot-b');
+      expect(gitOut(wtDirB, ['status', '--porcelain'])).toBe('');
+
+      // Verify resulting blackhole/state tip contains BOTH edits.
+      const verify = clone('verify');
+      expect(pullState(verify).status).toBe('restored');
+      const finalQueue = JSON.parse(fs.readFileSync(path.join(verify, '.blackhole/queue.json'), 'utf-8'));
+      expect(finalQueue.issues['10'].status).toBe('merged');
+      expect(finalQueue.issues['20'].status).toBe('blocked');
+      expect(finalQueue.refreshed_at).toBe('2026-12-10T10:06:00Z');
+
+      const finalLedger = JSON.parse(fs.readFileSync(path.join(verify, '.blackhole/findings-ledger.json'), 'utf-8'));
+      expect(finalLedger.findings.map((f: { id: string }) => f.id)).toEqual(['F-00001', 'F-00002', 'F-00003']);
+      expect(finalLedger.next_id).toBe(4);
+    });
+  });
+
+  test('catches non-fast-forward push rejection, merges remote tip, validates with state-write-guard, and retries', () => {
+    withRemote((clone) => {
+      const a = clone('a');
+      const b = clone('b');
+      const baseQueue = {
+        refreshed_at: '2026-12-10T10:00:00Z',
+        issues: {
+          '1': { title: 'One', status: 'ready' },
+          '2': { title: 'Two', status: 'ready' },
+        },
+      };
+      write(a, { '.blackhole/queue.json': `${JSON.stringify(baseQueue, null, 2)}\n` });
+      expect(pushState(a, 'init').status).toBe('pushed');
+      expect(pullState(b, { force: true }).status).toBe('restored');
+
+      // Clone A edits issue 1; Clone B edits issue 2.
+      write(a, {
+        '.blackhole/queue.json': `${JSON.stringify({
+          refreshed_at: '2026-12-10T10:01:00Z',
+          issues: { '1': { title: 'One', status: 'merged' }, '2': { title: 'Two', status: 'ready' } },
+        }, null, 2)}\n`,
+      });
+      write(b, {
+        '.blackhole/queue.json': `${JSON.stringify({
+          refreshed_at: '2026-12-10T10:02:00Z',
+          issues: { '1': { title: 'One', status: 'ready' }, '2': { title: 'Two', status: 'blocked' } },
+        }, null, 2)}\n`,
+      });
+
+      // Race: right before Clone A pushes on attempt 0, Clone B pushes first, forcing a real non-fast-forward rejection.
+      const attempts: number[] = [];
+      const res = pushState(a, 'slot A race', 'origin', {
+        onBeforePush: (attempt) => {
+          attempts.push(attempt);
+          if (attempt === 0) {
+            expect(pushState(b, 'slot B wins first').status).toBe('pushed');
+          }
+        },
+      });
+      expect(res.status).toBe('pushed');
+      expect(attempts).toEqual([0, 1]);
+
+      const verify = clone('verify');
+      expect(pullState(verify).status).toBe('restored');
+      const merged = JSON.parse(fs.readFileSync(path.join(verify, '.blackhole/queue.json'), 'utf-8'));
+      expect(merged.issues['1'].status).toBe('merged');
+      expect(merged.issues['2'].status).toBe('blocked');
+    });
+  });
+
+  test('refuses to push when state-write-guard rejects an invalid merged queue entry', () => {
+    withRemote((clone) => {
+      const a = clone('a');
+      const b = clone('b');
+      write(a, {
+        '.blackhole/queue.json': `${JSON.stringify({
+          refreshed_at: '2026-12-10T10:00:00Z',
+          issues: { '1': { title: 'One', status: 'ready' } },
+        }, null, 2)}\n`,
+      });
+      expect(pushState(a, 'init').status).toBe('pushed');
+      expect(pullState(b, { force: true }).status).toBe('restored');
+
+      // Clone A pushes a valid update.
+      write(a, {
+        '.blackhole/queue.json': `${JSON.stringify({
+          refreshed_at: '2026-12-10T10:01:00Z',
+          issues: { '1': { title: 'One', status: 'merged' } },
+        }, null, 2)}\n`,
+      });
+      expect(pushState(a, 'valid').status).toBe('pushed');
+
+      // Clone B writes an invalid status enum and tries to push against the advanced remote.
+      write(b, {
+        '.blackhole/queue.json': `${JSON.stringify({
+          refreshed_at: '2026-12-10T10:02:00Z',
+          issues: { '1': { title: 'One', status: 'ready' }, '2': { title: 'Bad', status: 'not-a-valid-status' } },
+        }, null, 2)}\n`,
+      });
+      expect(() => pushState(b, 'invalid')).toThrow(/state-write-guard refused/);
+    });
+  });
 });
