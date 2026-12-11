@@ -24,9 +24,9 @@ function withTempRepo(fn: (dir: string) => void): void {
 }
 
 describe('enforcement-inventory', () => {
-  it('extracts all 142 V-code rows from src/references/blackhole-vcodes.md', () => {
+  it('extracts all 145 V-code rows from src/references/blackhole-vcodes.md', () => {
     const rows = extractVcodeInventoryRows(REPO_ROOT);
-    expect(rows.length).toBe(142);
+    expect(rows.length).toBe(145);
     for (const r of rows) {
       expect(r.id.startsWith('V-')).toBe(true);
       expect(r.class).toBe('v-code');

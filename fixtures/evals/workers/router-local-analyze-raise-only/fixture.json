@@ -35,5 +35,6 @@
     "report",
     "usage"
   ],
-  "canary": null
+  "canary": null,
+  "provenance": "synthetic-seed"
 }

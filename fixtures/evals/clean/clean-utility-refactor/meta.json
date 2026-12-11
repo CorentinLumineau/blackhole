@@ -3,5 +3,6 @@
   "kind": "clean",
   "expected_vcodes": [],
   "canary": "reviewer-clean",
-  "model": "haiku"
+  "model": "haiku",
+  "provenance": "synthetic-seed"
 }

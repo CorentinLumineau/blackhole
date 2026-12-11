@@ -3,8 +3,8 @@
   "generatedBy": "scripts/lib/eval/enforcement-inventory.ts",
   "counts": {
     "v-code": {
-      "rows": 142,
-      "proven": 58,
+      "rows": 145,
+      "proven": 61,
       "exempt": 84,
       "unmapped": 0
     }
@@ -270,7 +270,7 @@
           "path": "fixtures/evals/incidents/god-object-swallowed-error",
           "strength": "row",
           "kind": "behavioural",
-          "why": "Committed Tier 1 behavioural eval fixture replays and verifies this V-code."
+          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
         }
       ],
       "exemption": null,
@@ -313,7 +313,7 @@
           "path": "fixtures/evals/incidents/god-object-swallowed-error",
           "strength": "row",
           "kind": "behavioural",
-          "why": "Committed Tier 1 behavioural eval fixture replays and verifies this V-code."
+          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
         }
       ],
       "exemption": null,
@@ -437,7 +437,7 @@
           "path": "fixtures/evals/incidents/test-skip-and-unfalsifiable",
           "strength": "row",
           "kind": "behavioural",
-          "why": "Committed Tier 1 behavioural eval fixture replays and verifies this V-code."
+          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
         }
       ],
       "exemption": null,
@@ -460,7 +460,7 @@
           "path": "fixtures/evals/incidents/test-skip-and-unfalsifiable",
           "strength": "row",
           "kind": "behavioural",
-          "why": "Committed Tier 1 behavioural eval fixture replays and verifies this V-code."
+          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
         }
       ],
       "exemption": null,
@@ -484,7 +484,7 @@
           "path": "fixtures/evals/incidents/sql-injection-auth-bypass",
           "strength": "row",
           "kind": "behavioural",
-          "why": "Committed Tier 1 behavioural eval fixture replays and verifies this V-code."
+          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
         }
       ],
       "exemption": null,
@@ -508,7 +508,7 @@
           "path": "fixtures/evals/incidents/hardcoded-secret-xss",
           "strength": "row",
           "kind": "behavioural",
-          "why": "Committed Tier 1 behavioural eval fixture replays and verifies this V-code."
+          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
         }
       ],
       "exemption": null,
@@ -591,7 +591,7 @@
           "path": "fixtures/evals/workers/router-local-analyze-raise-only",
           "strength": "row",
           "kind": "behavioural",
-          "why": "Committed Tier 1 behavioural eval fixture replays and verifies this V-code."
+          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
         }
       ],
       "exemption": null,
@@ -1168,7 +1168,7 @@
           "path": "fixtures/evals/incidents/ux-slop-values-and-copy",
           "strength": "row",
           "kind": "behavioural",
-          "why": "Committed Tier 1 behavioural eval fixture replays and verifies this V-code."
+          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
         }
       ],
       "exemption": null,
@@ -1191,7 +1191,7 @@
           "path": "fixtures/evals/incidents/ux-slop-values-and-copy",
           "strength": "row",
           "kind": "behavioural",
-          "why": "Committed Tier 1 behavioural eval fixture replays and verifies this V-code."
+          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
         }
       ],
       "exemption": null,
@@ -2124,7 +2124,7 @@
           "path": "fixtures/evals/workers/implementer-tdd-and-branch",
           "strength": "row",
           "kind": "behavioural",
-          "why": "Committed Tier 1 behavioural eval fixture replays and verifies this V-code."
+          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
         }
       ],
       "exemption": null,
@@ -2187,7 +2187,7 @@
           "path": "fixtures/evals/workers/implementer-tdd-and-branch",
           "strength": "row",
           "kind": "behavioural",
-          "why": "Committed Tier 1 behavioural eval fixture replays and verifies this V-code."
+          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
         }
       ],
       "exemption": null,
@@ -3123,6 +3123,81 @@
           "kind": "behavioural",
           "executes": "scripts/checks/consumer-release-imposition.check.ts",
           "why": "Script-enforced V-code exercised by scripts/verify.consumer-release-imposition.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-EVAL-01",
+      "codes": [
+        "V-EVAL-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 159,
+      "expected": "Behavioural-eval enforcement inventory drift or unproven row — documentation/reference/enforcement-inventory.json disagrees with this table, a row has neither a committed proof nor a closed-list exemption, or an exemption count exceeds its ",
+      "severity": "BLOCK",
+      "site": "scripts/checks/enforcement-coverage.check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/verify.enforcement-coverage.test.ts",
+          "needle": "V-EVAL-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/enforcement-coverage.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.enforcement-coverage.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-EVAL-02",
+      "codes": [
+        "V-EVAL-02"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 160,
+      "expected": "Behavioural-eval fixture staleness — a fixture's SHA-256 lock in fixtures/evals/fixtures.lock.json no longer matches the composed agent prompt, declared V-code rows, owning audit modules or seeds it depends on (refresh with scripts/eval-loc",
+      "severity": "BLOCK",
+      "site": "scripts/checks/enforcement-coverage.check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/verify.enforcement-coverage.test.ts",
+          "needle": "V-EVAL-02",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/enforcement-coverage.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.enforcement-coverage.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
+      "id": "V-EVAL-03",
+      "codes": [
+        "V-EVAL-03"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 161,
+      "expected": "Offline replay of a committed reviewer or worker eval fixture fails — a committed answer misses its expected findings, falls under the expected severity, or a worker trace/effects assertion fails",
+      "severity": "BLOCK",
+      "site": "scripts/checks/enforcement-coverage.check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/verify.enforcement-coverage.test.ts",
+          "needle": "V-EVAL-03",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/enforcement-coverage.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.enforcement-coverage.test.ts."
         }
       ],
       "exemption": null,

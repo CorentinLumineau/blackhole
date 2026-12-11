@@ -9,5 +9,6 @@
     "src/references/audit-modules/14-information-hierarchy-audit.md"
   ],
   "canary": "ux",
-  "model": "sonnet"
+  "model": "sonnet",
+  "provenance": "synthetic-seed"
 }

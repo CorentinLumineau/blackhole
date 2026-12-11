@@ -44,5 +44,6 @@
     "report",
     "usage"
   ],
-  "canary": "workflow"
+  "canary": "workflow",
+  "provenance": "synthetic-seed"
 }

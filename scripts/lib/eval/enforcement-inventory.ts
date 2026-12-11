@@ -32,7 +32,7 @@ function isScriptEnforcedSite(site: string): boolean {
 }
 
 /**
- * Extracts all 142 V-code rows from `src/references/blackhole-vcodes.md` using `parseVcodeTableRows`
+ * Extracts all 145 V-code rows from `src/references/blackhole-vcodes.md` using `parseVcodeTableRows`
  * and `expandVcodeTableKey` from `scripts/lib/check-common.ts`.
  */
 export function extractVcodeInventoryRows(repoRoot: string): Omit<InventoryRow, 'tests' | 'exemption' | 'knownFailure'>[] {

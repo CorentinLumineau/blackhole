@@ -6,5 +6,6 @@
     "V-PAT-03"
   ],
   "canary": "quality",
-  "model": "sonnet"
+  "model": "sonnet",
+  "provenance": "synthetic-seed"
 }
