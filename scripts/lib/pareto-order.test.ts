@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { PARK_REASON } from './campaign-status/pending-decisions.ts';
 import type { Initiative, QueueIssue } from './campaign-status/types.ts';
 import type { PaceGateVerdict } from './pace-gate.ts';
 import { checkBatch, drainStep, heldOf, orderIssues, orderReady, planWave, readyHold, waveOf, type DrainStep, type WaveInput } from './pareto-order.ts';
@@ -118,6 +119,7 @@ describe('drainStep', () => {
     ['2 another session', openPr({ status: 'blocked', notes: 'another session: abc' }), held('foreign')],
     ['3 awaiting-user', openPr({ status: 'blocked', notes: 'awaiting-user-clarification' }), held('owner')],
     ['3 awaiting-plan', openPr({ status: 'blocked', notes: 'awaiting-plan-approval' }), held('owner')],
+    ['3 awaiting-owner-on-return', openPr({ status: 'blocked', notes: PARK_REASON }), held('owner')],
     ['3 linked-pr-landed', openPr({ status: 'blocked', notes: 'linked-pr-landed #10' }), held('owner')],
     ['4 trunk fix', openPr({ status: 'blocked', notes: 'waiting-on-trunk-fix #9' }), held('trunk-fix')],
     ['5 delivered', openPr({ notes: 'delivered-at-LGTM (leave-open) — awaiting human merge', ...facts('LGTM') }), held('owner-merge')],
@@ -171,6 +173,7 @@ describe('drainStep', () => {
 describe('readyHold', () => {
   test('names the gate that holds a ready entry, null when none does', () => {
     expect(readyHold(ready({ notes: 'awaiting-user-clarification' }))).toBe('owner');
+    expect(readyHold(ready({ notes: PARK_REASON }))).toBe('owner');
     expect(readyHold(ready({ notes: 'another lane: in-progress:x' }))).toBe('foreign');
     expect(readyHold(ready({ notes: 'waiting-on-trunk-fix #4' }))).toBe('trunk-fix');
     expect(readyHold(ready({ notes: 'overlap with #9' }))).toBeNull();
@@ -315,6 +318,12 @@ describe('planWave gates', () => {
     const plan = wave({ '1': promote(), '2': fresh(5) }, { parallelMax: 2, ...gates, resource: resource('defer', 0) });
     expect(nums(plan.units)).toEqual([1, 2]);
     expect(plan.units[1]).toMatchObject({ kind: 'new', step: 'plan', weight: 'light' });
+  });
+
+  test('a PR parked on a pending owner decision gets no unit', () => {
+    const plan = wave({ '1': openPr({ notes: PARK_REASON }), '2': fresh(5) });
+    expect(nums(plan.units)).toEqual([2]);
+    expect(reasonOf(plan, 1)).toBe('owner');
   });
 
   test('every drain entry held: new units fill the slots', () => {
