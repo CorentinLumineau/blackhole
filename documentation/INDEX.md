@@ -580,6 +580,7 @@
 | reviews/review-fix-forge-adapter-pass-allow-escape-sequences-for-gh-api-job-log-reads.md | Review artifact for issue #1823 (LGTM) | review | current | on file change |
 | reviews/review-fix-forge-sync-close-live-entries-missing-from-a-whole-open-list.md | Review artifact for issue #1821 (LGTM) | review | current | on file change |
 | reviews/review-fix-forge-sync-do-not-link-a-same-lane-peer-s-same-prefix-pr-as-this-campaign-s.md | Review artifact for issue #2177 (LGTM) | review | current | on file change |
+| reviews/review-fix-forge-sync-harden-path-token-touch-paths-extraction-against-prose-pairs-line.md | Review artifact for issue #2267 (LGTM) | review | current | on file change |
 | reviews/review-fix-forge-sync-reconcile-linked-prs-and-record-pr-facts.md | Review artifact for issue #1786 (LGTM) | review | current | on file change |
 | reviews/review-fix-forge-sync-stamp-touch-paths-from-repo-path-tokens-in-the-issue-title-and-bo.md | Review artifact for issue #2225 (LGTM) | review | current | on file change |
 | reviews/review-fix-hooks-admit-cwd-s-own-worktree-and-opt-in-scratchpad-dir-in-outside-worktree.md | Review artifact for issue #729 (LGTM) | review | current | on file change |
