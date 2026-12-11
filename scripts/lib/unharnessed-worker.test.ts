@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { AGENT_NAMES } from './build/facts.ts';
-import { withTempDir } from './test-fixtures.ts';
+import { IS_WINDOWS, withTempDir } from './test-fixtures.ts';
 import {
   buildWorkerCommand,
   isAgentRole,
@@ -79,7 +79,8 @@ describe('unharnessed worker command', () => {
     });
   });
 
-  test('the CLI runs the child with the plugin root exported and writes its output to --out', () => {
+  // POSIX-only: spawns a #!/bin/sh executable stub created with chmod 0o755 as UNHARNESSED_BIN.
+  test.skipIf(IS_WINDOWS)('the CLI runs the child with the plugin root exported and writes its output to --out', () => {
     withTempDir('uh-cli', (dir) => {
       // A stand-in binary that echoes what the real one would receive.
       const fake = path.join(dir, 'fake-unharnessed');

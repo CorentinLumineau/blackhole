@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
-import { makeTempDir } from './fs.ts';
+import { withTempDir } from './test-fixtures.ts';
 import { parseParetoLine } from './pareto.ts';
 import {
   computeDedupKey,
@@ -38,17 +38,19 @@ describe('loadContract', () => {
   });
 
   it('throws on a 2.0.0 fixture', () => {
-    const dir = makeTempDir('audit-contract');
-    const p = path.join(dir, 'c.json');
-    fs.writeFileSync(p, JSON.stringify({ ...contract, contract_version: '2.0.0' }));
-    expect(() => loadContract(p)).toThrow(/contract_version/);
+    withTempDir('audit-contract', (dir) => {
+      const p = path.join(dir, 'c.json');
+      fs.writeFileSync(p, JSON.stringify({ ...contract, contract_version: '2.0.0' }));
+      expect(() => loadContract(p)).toThrow(/contract_version/);
+    });
   });
 
   it('throws on malformed JSON', () => {
-    const dir = makeTempDir('audit-contract');
-    const p = path.join(dir, 'c.json');
-    fs.writeFileSync(p, '{nope');
-    expect(() => loadContract(p)).toThrow();
+    withTempDir('audit-contract', (dir) => {
+      const p = path.join(dir, 'c.json');
+      fs.writeFileSync(p, '{nope');
+      expect(() => loadContract(p)).toThrow();
+    });
   });
 });
 

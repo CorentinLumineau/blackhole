@@ -4,9 +4,9 @@ Cursor SubagentStop hook install/behavior specs and the PreToolUse hook-events s
 
 ## SubagentStop hook (Cursor)
 
-**Install:** Merge the `hooks` block from [`templates/hooks/subagent-stop-validate.json`](../../templates/hooks/subagent-stop-validate.json) into your project's `.cursor/hooks.json`. Requires `bun` on `PATH`; hook `command` paths are relative to the repo root.
+**Install:** Merge the `hooks` block from [`templates/hooks/subagent-stop-validate.json`](../../../../../templates/hooks/subagent-stop-validate.json) into your project's `.cursor/hooks.json`. Requires `bun` on `PATH`; hook `command` paths are relative to the repo root.
 
-**Behavior:** On `subagentStop`, when the hook `matcher` hits `planner`, `implementer`, `reviewer`, `router`, `investigator`, or `hunter`, Cursor runs `bun run scripts/validate-worker-json.ts --hook` with the stop payload on **stdin**. Non-zero exit blocks handoff (`failClosed: true`). Subagent stops with `status` `error` or `aborted`, or non-campaign subagents, pass through (exit `0`).
+**Behavior:** On `subagentStop`, when the hook `matcher` hits `planner`, `implementer`, `reviewer`, `router`, `investigator`, or `hunter`, Cursor runs `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/validate-worker-json.ts --hook` with the stop payload on **stdin**. Non-zero exit blocks handoff (`failClosed: true`). Subagent stops with `status` `error` or `aborted`, or non-campaign subagents, pass through (exit `0`).
 
 **Extraction order:** Worker JSON is parsed from (1) a fenced ` ```json ` block in `summary`, (2) the latest-ending brace-balanced `{...}` object in `summary` that is not empty — a trailing `{}` in prose is skipped, while a non-empty trailing object wins even without `status` and then fails validation, or (3) the last 200 KB of `agent_transcript_path` when readable, read as JSONL: the last assistant turn's `SubagentHandback` input, then that turn's text, then an earlier turn's `SubagentHandback` input. The raw tail is scanned as plain text only when it holds no assistant envelope; otherwise, when none of those carries JSON, the hook fails rather than returning a transcript envelope. Tier 3 is best-effort only: an unverified Cursor community bug report records `agent_transcript_path` arriving null for background subagents, so this tier can silently yield nothing even when correctly named and read.
 
@@ -18,20 +18,20 @@ Harnesses without Cursor hooks can validate worker output before mutating `queue
 
 ```bash
 # Full structural validation (preferred)
-bun run scripts/validate-worker-json.ts --role planner --file handoff.json
-bun run scripts/validate-worker-json.ts --role implementer --json '{"status":"complete",...}'
+bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/validate-worker-json.ts --role planner --file handoff.json
+bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/validate-worker-json.ts --role implementer --json '{"status":"complete",...}'
 
 # Quick spot-check only (not a substitute for full validation)
 jq -e '.status and .plan_path' handoff.json
 ```
 
-Fixture pairs for each role live under [`fixtures/worker-json/`](../../fixtures/worker-json/). Validator implementation: [`scripts/validate-worker-json.ts`](../../scripts/validate-worker-json.ts).
+Fixture pairs for each role live under [`fixtures/worker-json/`](../../../../../fixtures/worker-json/). Validator implementation: [`scripts/validate-worker-json.ts`](../../../../../scripts/validate-worker-json.ts).
 
 ## SubagentStop resume hook (Cursor, #154)
 
-**Install:** Merge the `hooks` block from [`templates/hooks/subagent-stop-resume.json`](../../templates/hooks/subagent-stop-resume.json) **after** the validate hook entry in `.cursor/hooks.json`. Install guide: [`templates/hooks/README.md`](../../templates/hooks/README.md).
+**Install:** Merge the `hooks` block from [`templates/hooks/subagent-stop-resume.json`](../../../../../templates/hooks/subagent-stop-resume.json) **after** the validate hook entry in `.cursor/hooks.json`. Install guide: [`templates/hooks/README.md`](../../../../../templates/hooks/README.md).
 
-**Behavior (Option C — hybrid):** On `subagentStop`, when the hook `matcher` hits `orchestrator`, `router`, `planner`, `implementer`, `reviewer`, or `investigator`, Cursor runs `bun run scripts/campaign-resume-signal.ts --hook` with the stop payload on **stdin**. The hook always evaluates resume gates first, then atomically upserts `.blackhole/resume-request.json`. Exit is always `0` (`failClosed: false`).
+**Behavior (Option C — hybrid):** On `subagentStop`, when the hook `matcher` hits `orchestrator`, `router`, `planner`, `implementer`, `reviewer`, or `investigator`, Cursor runs `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-resume-signal.ts --hook` with the stop payload on **stdin**. The hook always evaluates resume gates first, then atomically upserts `.blackhole/resume-request.json`. Exit is always `0` (`failClosed: false`).
 
 | Stopping agent | `followup_message` | File write |
 |----------------|-------------------|------------|
@@ -99,7 +99,7 @@ Hook **must not** mutate `queue.json`, `findings-ledger.json`, or plan files.
 | 3 | orchestrator | WAVE 0: spawn 2–4 `router` workers, barrier-wait, triage, turn-end | checkpoint workers empty |
 | 4 | orchestrator | END TURN with ready work remaining | `subagentStop` fires |
 | 5 | resume hook | writes `resume-request.json`, emits coordinator `followup_message` | file present; coordinator wakes |
-| 6 | coordinator | `bun run scripts/campaign-status.ts` → full dashboard → resume orchestrator | next turn without user chat |
+| 6 | coordinator | `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts` → full dashboard → resume orchestrator | next turn without user chat |
 | 7 | coordinator | delete/ack `resume-request.json` | file absent |
 | 8 | negative | set `notes: awaiting-plan-approval` on in-flight issue, repeat step 4 | hook exits 0, **no** file, **no** followup |
 
@@ -109,11 +109,11 @@ bun test scripts/campaign-resume-signal.test.ts
 test -f .blackhole/resume-request.json && jq -e '.target == "coordinator"' .blackhole/resume-request.json
 ```
 
-Fixtures: [`fixtures/resume-signal/`](../../fixtures/resume-signal/). Implementation: [`scripts/campaign-resume-signal.ts`](../../scripts/campaign-resume-signal.ts).
+Fixtures: [`fixtures/resume-signal/`](../../../../../fixtures/resume-signal/). Implementation: [`scripts/campaign-resume-signal.ts`](../../../../../scripts/campaign-resume-signal.ts).
 
 ## PreToolUse hook events (removed, ADR-065)
 
-No hook that can deny a tool call ships in any harness build ([ADR-065](../../documentation/decisions/ADR-065-no-blocking-pretooluse-guards.md), which supersedes ADR-061 and ADR-064). Claude Code auto mode is the gate; the risks the guards covered map to non-hook gates listed in that ADR (`scripts/lib/state-write-guard.ts` validation with the archive snapshot, worktree-per-worker, the reviewer's `V-SCOPE-02`/`V-SEC-03`/`V-SEC-11`/`V-SEC-14` audits, CI `verify`).
+No hook that can deny a tool call ships in any harness build ([ADR-065](../../../../../documentation/decisions/ADR-065-no-blocking-pretooluse-guards.md), which supersedes ADR-061 and ADR-064). Claude Code auto mode is the gate; the risks the guards covered map to non-hook gates listed in that ADR (`scripts/lib/state-write-guard.ts` validation with the archive snapshot, worktree-per-worker, the reviewer's `V-SCOPE-02`/`V-SEC-03`/`V-SEC-11`/`V-SEC-14` audits, CI `verify`).
 
 **What ships:** the Claude marketplace bundle's `hooks/hooks.json` registers one hook, the `SessionStart` export of `BLACKHOLE_PLUGIN_ROOT` (`scripts/lib/build/claude-plugin-runtime.ts`). The plugin bundles' `hooks/patterns/file-patterns.json` is data for the pre-`git add` staging gate (`V-SEC-11`), not a hook: nothing registers or runs it. Policy helpers under `templates/hooks/pretooluse/utils/` (`campaign-scope.js` → `isOrchestratorCaller`, `orchestrator-linked-worktree-grants.js` → orchestrator-only `config.json` write and `.blackhole/` `git restore` carve-outs, issue #1640) ship as source for a future guard only; they are not wired to a denying hook while ADR-065 holds. The retired `utils/shell-invocation-scan.js` scanner (including `findRemovalInvocations`' `git worktree remove` and recursive `rm` shapes, ADR-061 follow-up B / issue #1507) does not ship; neither do `git-main-clone-guard.js`, `bash-patterns.json`, or the other ADR-065 validators. `scripts/checks/hooks.check.ts` fails the build if any built `hooks.json` registers a `PreToolUse` event or any built tree ships one of the retired guard module basenames (`V-NOGUARD-01`), and validates the pattern data (`V-HOOKPAT-01`). `bun run build` also removes the guard entries earlier builds merged into this repo's `.claude/settings.json`, leaving every other key untouched.
 

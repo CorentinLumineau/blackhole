@@ -53,7 +53,7 @@
 ### Route-Promised Artifact Audit (`V-AUTO-03`)
 *   **Enforcement site**: `V-AUTO-03` is `BLOCK` (`blackhole-vcodes.md`), restated here because a
     severity must be stated at its enforcement site. Same config gate as `V-AUTO-02` above.
-*   **Check**: run `bun run scripts/route-artifacts.ts --issue <N> --campaign-dir <abs .blackhole>
+*   **Check**: run `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/route-artifacts.ts --issue <N> --campaign-dir <abs .blackhole>
     --phase pr --diff-file <changed files>` (consumer repos pin Bun's `--cwd` to the plugin root).
     The route comes from the ledger's latest `routing_decisions` row, else the queue entry; `plan`
     is always promised, plus `design`/`analyze`/`investigate`/`research` per the `needs_*` flags.

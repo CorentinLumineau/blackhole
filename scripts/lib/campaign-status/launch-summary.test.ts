@@ -402,18 +402,19 @@ describe('the catchup launch summary', () => {
     const raw = JSON.parse(fs.readFileSync(path.join(FIXTURES, 'full/usage.catchup.json'), 'utf-8')) as { plan: UsageReport['plan']; windows: UsageReport['windows'] };
     return { plan: raw.plan, windows: raw.windows, extra_usage: null, source: 'usage-file', provider: 'usage-file', read_at: NOW, reason: null };
   };
-  const input = (over: { report?: UsageReport; overrides?: Parameters<typeof applyOverrides>[1] } = {}): Extract<CatchupInput, { preset: unknown }> => {
+  const input = (over: { report?: UsageReport; overrides?: Parameters<typeof applyOverrides>[1]; parallelMax?: number | null } = {}): Extract<CatchupInput, { preset: unknown }> => {
     const preset = applyOverrides(DEFAULT_CATCHUP, over.overrides ?? {});
     const pacing = readPacing(over.report ?? fileReport(), preset, NOW);
     const floorPct = over.overrides?.floor_pct ?? pacing.floor_pct;
-    return { preset, floorPct, pacing, budget: floorBudget(DEFAULT_USAGE_BUDGET, preset, floorPct ?? 100) };
+    return { preset, floorPct, pacing, budget: floorBudget(DEFAULT_USAGE_BUDGET, preset, floorPct ?? 100), parallelMax: over.parallelMax ?? null };
   };
   // The same reading as `usage.catchup.json`, so the Budget row agrees with the Pacing row.
   const CATCHUP_LIMITS: RateLimits = { five_hour: USAGE.five_hour, seven_day: { used_percentage: 30, resets_at: NOW + 72 * HOUR } };
-  const rowsFor = (catchup: CatchupInput, limits: RateLimits | null = CATCHUP_LIMITS): LaunchRow[] => {
+  const rowsFor = (catchup: CatchupInput, limits: RateLimits | null = CATCHUP_LIMITS, config: Record<string, unknown> = SAMPLE_CONFIG): LaunchRow[] => {
     const budget = 'budget' in catchup ? catchup.budget : undefined;
-    const b = limits ? buildBudgetPanel({ limits, reason: null, ageSeconds: 0, now: NOW, config: SAMPLE_CONFIG, budget }) : { ...NOT_PROBED, reason: 'no usage' };
-    return buildLaunchSummary({ report, config: SAMPLE_CONFIG, budget: b, statusPage: PAGE, catchup, queue: state.queue });
+    const catchupCtx = 'preset' in catchup ? { floor: catchup.floorPct ?? 100, preset: catchup.preset, parallelMax: catchup.parallelMax ?? null } : undefined;
+    const b = limits ? buildBudgetPanel({ limits, reason: null, ageSeconds: 0, now: NOW, config, budget, catchup: catchupCtx }) : { ...NOT_PROBED, reason: 'no usage' };
+    return buildLaunchSummary({ report, config, budget: b, statusPage: PAGE, catchup, queue: state.queue });
   };
   const rows = rowsFor(input());
   const pacingOf = (r: LaunchRow[]) => r.find((x) => x.key === 'pacing') as LaunchRow;
@@ -506,7 +507,39 @@ describe('the catchup launch summary', () => {
     const none: UsageReport = { ...fileReport(), source: 'none', windows: [], reason: 'cache missing' };
     const r = rowsFor(input({ report: none }), null);
     expect(pacingOf(r).consequence).toContain('fail-closed');
-    expect(r.find((x) => x.key === 'budget')?.consequence).toContain('the catchup skips');
+    expect(r.find((x) => x.key === 'budget')?.value).toContain('autoscaled: 0 workers (fail-closed)');
+    expect(r.find((x) => x.key === 'budget')?.consequence).toBe('Usage unreadable: the catchup skips and spawns nothing (fail-closed).');
+  });
+
+  test('catchup Budget autoscales past config.parallel_max, honours --parallel-max cap, and describes PACE-WAIT/SKIP', () => {
+    // 1 h left on 5h (line 64%), used 10% -> 7 workers; weekly 30% vs 51.43% -> 142 workers -> autoscaled 7 > parallel_max 2
+    const goLimits: RateLimits = { five_hour: { used_percentage: 10, resets_at: NOW + HOUR }, seven_day: { used_percentage: 30, resets_at: NOW + 72 * HOUR } };
+    const goReport: UsageReport = { ...fileReport(), windows: [{ name: 'five_hour', used_pct: 10, resets_at: NOW + HOUR }, { name: 'seven_day', used_pct: 30, resets_at: NOW + 72 * HOUR }] };
+    const lowCapConfig = { ...SAMPLE_CONFIG, parallel_max: 2 };
+    const goRows = rowsFor(input({ report: goReport }), goLimits, lowCapConfig);
+    const goBudget = goRows.find((x) => x.key === 'budget')!;
+    expect(goBudget.value).toContain('autoscaled: 7 workers now (smaller gap under lines; resource & gh gates cap)');
+    expect(goBudget.value).not.toContain('(parallel_max)');
+    expect(goBudget.consequence).toBe('7 workers start now (autoscaled from pace lines; stops 5h 75%, weekly 51.43%).');
+    expect(goBudget.consequence.length).toBeLessThanOrEqual(MAX_CONSEQUENCE_CHARS);
+    const budgetQuestion = gateCards(goRows, { printOnly: false }).flatMap((c) => c.questions).find((q) => q.row === 'budget');
+    expect(budgetQuestion?.options[1].description).toBe('Set a per-invocation --parallel-max cap, or adjust the 5h caps and pace targets.');
+
+    const cappedRows = rowsFor(input({ report: goReport, parallelMax: 3 }), goLimits, lowCapConfig);
+    const cappedBudget = cappedRows.find((x) => x.key === 'budget')!;
+    expect(cappedBudget.value).toContain('autoscaled: 3 workers now (capped at 3 by --parallel-max)');
+    expect(cappedBudget.consequence).toBe('3 workers start now (autoscaled, capped at 3; stops 5h 75%, weekly 51.43%).');
+
+    // PACE-WAIT (CATCHUP_LIMITS has 5h 40% >= line 16%)
+    const waitBudget = rows.find((x) => x.key === 'budget')!;
+    expect(waitBudget.value).toContain('autoscaled: 0 workers now');
+    expect(waitBudget.consequence).toBe('Autoscaled to 0 now: waits until a worker fits both pace lines, then scales to the smaller gap.');
+
+    // SKIP (five-hour-only)
+    const fiveOnly: UsageReport = { ...fileReport(), windows: [{ name: 'five_hour', used_pct: 10, resets_at: NOW + HOUR }] };
+    const skipBudget = rowsFor(input({ report: fiveOnly }), { five_hour: { used_percentage: 10, resets_at: NOW + HOUR } }, lowCapConfig).find((x) => x.key === 'budget')!;
+    expect(skipBudget.value).toContain('autoscaled: 0 workers (fail-closed)');
+    expect(skipBudget.consequence).toBe('Usage unreadable: the catchup skips and spawns nothing (fail-closed).');
   });
 });
 

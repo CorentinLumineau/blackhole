@@ -198,7 +198,7 @@ all-clear that authorizes the orchestrator to stamp `queue.json`'s `rulings_chec
 
 ## Design Track Critic (blind sub-invocation)
 
-Returned by the Design Track's two critique-only sub-invocations described in `planner-tracks/04-design-track.md` §4.3
+Spawned by the caller (the `campaign-chains` workflow or the orchestrator) when the planner cannot spawn them, otherwise by the planner. Returned by the Design Track's two critique-only sub-invocations described in `planner-tracks/04-design-track.md` §4.3
 (Adversarial Evaluation) — **not** a new agent identity: still `subagent_type: planner`, no
 `disallowedTools`/matcher change to the SubagentStop hook. Extracted from the sub-invocation's
 final plain-text response using the same fenced-block-first / brace-balanced-fallback order

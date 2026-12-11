@@ -1,0 +1,492 @@
+import { spawnSync } from 'child_process';
+import * as fs from 'fs';
+import * as path from 'path';
+import { isDeepStrictEqual } from 'util';
+import { readJsonFile } from './fs.ts';
+import { parseFlags } from './argv-flags.ts';
+import { GIT_REPO_ENV_VARS } from './git-env-guard.ts';
+import { QUEUE_PHASES, QUEUE_STATUSES } from './campaign-status/queue.ts';
+import { isOutcomeReasonMissing, LEDGER_STATUSES } from './worker-json/constants.ts';
+import { RECEIPT_FILE, readReceiptFile, receiptHolds, unitKeys } from './wave-receipt.ts';
+import type { Receipt } from './wave-plan.ts';
+
+// Issue #489 — the write-protocol guard `blackhole-state.md` § Write protocol prescribes before
+// every atomic install of a `.tmp` file over `queue.json`/`findings-ledger.json`. Replaces the
+// bare `jq empty <file>` guard, which exits 0 on a zero-byte file: it detects malformed JSON,
+// not *absent* JSON. A heredoc-authored `jq` program that failed to compile left a 0-byte `.tmp`
+// file (shell redirects truncate before the command runs); `jq empty` passed it, and the
+// campaign's entire `queue.json` (98 issue entries) was silently overwritten. This is the SSOT
+// both the protocol doc and any script call site reference (V-INT-02, one definition).
+
+export type StateWriteGuardResult = { ok: true } | { ok: false; reason: string };
+
+export type StateWriteGuardParams = {
+  /** The `.tmp` file about to be installed over `livePath`. */
+  tmpPath: string;
+  /** The live file `tmpPath` would replace, or `null`/a non-existent path for a first write. */
+  livePath: string | null;
+  /** Top-level key whose entries are counted — `issues` for queue.json, `findings` for the ledger. */
+  entityKey: string;
+  /** Explicit escape hatch for a legitimate shrink (an issue removed, a ledger rotated to
+   *  archive/). Widens the non-regression check to allow a smaller-but-non-zero count; it never
+   *  waives the zero-entity refusal below — a declared shrink is not a declared wipe. */
+  allowShrink?: boolean;
+};
+
+type ContainerKind = 'array' | 'object';
+
+const containerKind = (parsed: unknown, entityKey: string): ContainerKind | null => {
+  if (typeof parsed !== 'object' || parsed === null || !(entityKey in parsed)) return null;
+  const value = (parsed as Record<string, unknown>)[entityKey];
+  if (Array.isArray(value)) return 'array';
+  return typeof value === 'object' && value !== null ? 'object' : null;
+};
+
+const countEntities = (parsed: unknown, entityKey: string): number | null => {
+  const kind = containerKind(parsed, entityKey);
+  if (kind === null) return null;
+  const value = (parsed as Record<string, unknown>)[entityKey] as object;
+  return kind === 'array' ? (value as unknown[]).length : Object.keys(value).length;
+};
+
+// queue.json's entity key. Its entries carry the `status`/`phase` enums of `QUEUE_STATUSES` /
+// `QUEUE_PHASES`; the ledger's `findings` carry the `LEDGER_STATUSES` status enum, checked by
+// `ledgerEnumError`.
+const QUEUE_ENTITY_KEY = 'issues';
+const LEDGER_ENTITY_KEY = 'findings';
+
+const LEDGER_MIGRATE_REMEDY =
+  'Legacy values are rewritten by scripts/migrate-ledger-schema.ts in the blackhole plugin (pass --ledger <abs path> for consumer ledgers)';
+
+// The remedy for a queue written before the enums were enforced: legacy values (`done`,
+// `in-review`, `excluded`, phase `loop`) have a documented mapping in `scripts/queue-migrate.ts`.
+const QUEUE_MIGRATE_REMEDY =
+  'Legacy values are migrated by scripts/queue-migrate.ts in the blackhole plugin (dry run by default, --apply to write; queue-dag.md § Legacy values)';
+
+/** The first `issues` object key that is not a positive issue number, as a refusal reason. */
+const queueKeyError = (entries: unknown): string | null => {
+  if (typeof entries !== 'object' || entries === null || Array.isArray(entries)) return null;
+  const bad = Object.keys(entries).find((key) => !/^[1-9]\d*$/.test(key));
+  return bad === undefined ? null : `queue key ${JSON.stringify(bad)} is not an issue number (positive integer)`;
+};
+
+/** The first queue entry whose `status` or `phase` is present but undocumented, as a refusal reason. */
+const queueEnumError = (entries: unknown): string | null => {
+  if (typeof entries !== 'object' || entries === null) return null;
+  const fields: Array<[string, readonly string[]]> = [
+    ['status', QUEUE_STATUSES],
+    ['phase', QUEUE_PHASES],
+  ];
+  for (const [num, entry] of Object.entries(entries)) {
+    if (typeof entry !== 'object' || entry === null) continue;
+    for (const [field, allowed] of fields) {
+      const value = (entry as Record<string, unknown>)[field];
+      if (value === undefined || (typeof value === 'string' && allowed.includes(value))) continue;
+      return `queue entry #${num} has ${field} ${JSON.stringify(value)} — valid values: ${allowed.join(', ')}. ${QUEUE_MIGRATE_REMEDY}`;
+    }
+  }
+  return null;
+};
+
+const GROUP_FIELDS = ['group_id', 'group_lead', 'group_members'] as const;
+
+/**
+ * The first queue entry whose grouping fields are incoherent, as a refusal reason. Judged on the written
+ * queue, never on what changed: an entry that carries any group field, changed or not, and every member it
+ * names must agree. Coherent: all three fields or none; a string `group_id`; two or more unique
+ * positive-integer members, the lead among them; every member present with the same `group_id`,
+ * `group_lead` and `group_members`. An entry with no group fields is judged only through the members that
+ * name it, so a member that lost its fields, or a group dissolved on one side, is refused.
+ */
+const groupError = (entries: unknown): string | null => {
+  const queue = asRecord(entries);
+  if (!queue) return null;
+  for (const [num, raw] of Object.entries(queue)) {
+    const entry = asRecord(raw);
+    if (!entry || GROUP_FIELDS.every((f) => entry[f] === undefined)) continue;
+    const fail = (why: string) => `queue entry #${num} has an incoherent group: ${why}`;
+    const missing = GROUP_FIELDS.filter((f) => entry[f] === undefined);
+    if (missing.length) return fail(`${missing.join(', ')} absent while the other group fields are set`);
+    const { group_id: id, group_lead: lead, group_members: members } = entry;
+    if (typeof id !== 'string' || id === '') return fail('group_id is not a non-empty string');
+    if (!Array.isArray(members) || !members.every((m) => Number.isInteger(m) && (m as number) > 0)) return fail('group_members is not an array of positive issue numbers');
+    if (new Set(members).size !== members.length) return fail('group_members has a duplicate');
+    if (members.length < 2) return fail('a group has 2 or more members; a singleton carries no group fields');
+    if (!members.includes(lead)) return fail(`group_lead ${JSON.stringify(lead)} is not in group_members`);
+    for (const m of members as number[]) {
+      const other = asRecord(queue[String(m)]);
+      if (!other) return fail(`member #${m} is not in the queue`);
+      if (other.group_id !== id) return fail(`member #${m} carries group_id ${JSON.stringify(other.group_id)}, not ${JSON.stringify(id)}`);
+      if (!isDeepStrictEqual(other.group_lead, lead) || !isDeepStrictEqual(other.group_members, members)) {
+        return fail(`member #${m} carries group_lead ${JSON.stringify(other.group_lead)} / group_members ${JSON.stringify(other.group_members)} that differ from #${num}'s`);
+      }
+    }
+  }
+  return null;
+};
+
+/** The live ledger rows keyed by `id`; empty when `live` is not an array. */
+const liveRowsById = (live: unknown): Map<unknown, Record<string, unknown>> => {
+  const rows = new Map<unknown, Record<string, unknown>>();
+  if (Array.isArray(live)) {
+    for (const row of live) {
+      if (typeof row === 'object' && row !== null) rows.set((row as Record<string, unknown>).id, row as Record<string, unknown>);
+    }
+  }
+  return rows;
+};
+
+/** The first ledger row whose `status` is out of enum and new or changed against the live row
+ *  with the same `id`, as a refusal reason. An unchanged out-of-enum row passes, so a ledger
+ *  holding legacy values stays writable and migratable. */
+const ledgerEnumError = (candidate: unknown, live: unknown): string | null => {
+  if (!Array.isArray(candidate)) return null;
+  const liveRows = liveRowsById(live);
+  for (const row of candidate) {
+    if (typeof row !== 'object' || row === null) continue;
+    const { id, status } = row as Record<string, unknown>;
+    if (status === undefined || (typeof status === 'string' && (LEDGER_STATUSES as readonly string[]).includes(status))) continue;
+    const prev = liveRows.get(id);
+    if (prev && Object.is(prev.status, status)) continue;
+    return `ledger entry ${String(id)} has status ${JSON.stringify(status)} — valid values: ${LEDGER_STATUSES.join(', ')}. ${LEDGER_MIGRATE_REMEDY}`;
+  }
+  return null;
+};
+
+/** The first ledger row with an outcome status and no valid one-line `reason` that is new or changed
+ *  (status or reason) against the live row with the same `id`, as a refusal reason. An unchanged
+ *  legacy reasonless row passes, so the ledger stays writable. */
+const ledgerReasonError = (candidate: unknown, live: unknown): string | null => {
+  if (!Array.isArray(candidate)) return null;
+  const liveRows = liveRowsById(live);
+  for (const row of candidate) {
+    if (typeof row !== 'object' || row === null) continue;
+    const { id, status, reason } = row as Record<string, unknown>;
+    if (!isOutcomeReasonMissing(row)) continue;
+    const prev = liveRows.get(id);
+    if (prev && Object.is(prev.status, status) && Object.is(prev.reason, reason)) continue;
+    return `ledger entry ${String(id)} has status ${JSON.stringify(status)} which requires a non-empty single-line reason; add a one-line "reason" to the row.`;
+  }
+  return null;
+};
+
+const asRecord = (value: unknown): Record<string, unknown> | undefined =>
+  typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
+
+// The fields a forge-sync link of an entry's own PR writes: the PR number, the phase, and `pr_facts` (the facts forge-sync derives from that PR).
+const ADVANCE_KEYS = ['pr', 'phase', 'pr_facts'];
+// Fields `reconcile` in scripts/lib/forge-sync.ts rewrites on every sync pass.
+const RECONCILE_KEYS = ['title', 'labels', 'milestone', 'size', 'ac_count', 'depends_on'];
+const FORGE_SYNC_EXEMPT_KEYS = [...ADVANCE_KEYS, ...RECONCILE_KEYS];
+
+/** A pure forge-sync advance: an in-flight entry moving implement to review with its own `pr` (and the `pr_facts` derived from it) while reconcile may refresh forge metadata. Any other changed field makes it a bound transition. */
+const isForgeSyncAdvance = (cur: Record<string, unknown>, prev: Record<string, unknown>): boolean => {
+  const gainsPr = (prev.pr === undefined || prev.pr === null) && typeof cur.pr === 'number';
+  if (!gainsPr || prev.phase !== 'implement' || cur.phase !== 'review') return false;
+  const rest = (e: Record<string, unknown>) =>
+    Object.fromEntries(Object.entries(e).filter(([k]) => !FORGE_SYNC_EXEMPT_KEYS.includes(k)));
+  return isDeepStrictEqual(rest(cur), rest(prev));
+};
+
+/** True when a non-lead group member rides its lead's receipt unit: `group_lead` names an entry whose unit lists
+ *  this issue in `members`, and the entry's own `group_members` equals that list in sorted order (the writer in
+ *  scripts/lib/record-group.ts sorts and dedups, the receipt keeps planner order). A member the unit omits holds nothing. */
+const holdsAsGroupMember = (receipt: Receipt, receiptDir: string, num: string, entry: Record<string, unknown>): boolean => {
+  const lead = entry.group_lead;
+  if (typeof lead !== 'number' || String(lead) === num) return false;
+  const leadKeys = unitKeys(receiptDir, lead, receipt);
+  const members = receipt.units.find((u) => leadKeys.includes(u.id))?.members;
+  if (!Array.isArray(members) || !members.includes(Number(num))) return false;
+  return isDeepStrictEqual(entry.group_members, [...members].sort((a, b) => a - b));
+};
+
+/** The first queue entry whose candidate transition needs the wave receipt and is not authorized by it, as a refusal reason.
+ *  Bound: a `dispatch` stamp gained or changed, an entry turning `in-flight`, a phase change while in-flight. Never bound: a
+ *  stamp cleared, an entry leaving in-flight, an unchanged entry, a live value outside the enums (legacy), and a pure
+ *  forge-sync advance (`isForgeSyncAdvance`). The caller skips the whole check on a first write (no live file). The receipt is
+ *  `wave-receipt.json` in `receiptDir`; it is judged for integrity and membership, never freshness (`wave-plan.ts check` owns that). */
+const receiptBindingError = (candidate: unknown, live: unknown, receiptDir: string): string | null => {
+  const entries = asRecord(candidate);
+  if (!entries) return null;
+  const liveEntries = asRecord(live) ?? {};
+  const receiptPath = path.join(receiptDir, RECEIPT_FILE);
+  const remedy = `run scripts/wave-plan.ts check --proposal for it (receipt ${receiptPath})`;
+  let loaded: ReturnType<typeof readReceiptFile> | undefined;
+  const load = () => (loaded ??= readReceiptFile(receiptPath));
+  const states = (QUEUE_STATUSES as readonly string[]);
+  const phases = (QUEUE_PHASES as readonly string[]);
+
+  for (const [num, raw] of Object.entries(entries)) {
+    const cur = asRecord(raw);
+    if (!cur) continue;
+    const prev = asRecord(liveEntries[num]);
+    const refuse = (transition: string, why: string) => `queue entry #${num} ${transition} without the wave receipt: ${why}; ${remedy}`;
+    const holds = (role?: string, step?: string): string | null => {
+      const r = load();
+      if (!r.ok) return r.reason;
+      const keys = unitKeys(receiptDir, num, r.receipt);
+      if (receiptHolds(r.receipt, keys, role, step)) return null;
+      if (role === undefined && holdsAsGroupMember(r.receipt, receiptDir, num, cur)) return null;
+      return `the receipt holds no unit ${keys[0]}${role ? ` for role ${role} step ${step}` : ''}`;
+    };
+
+    const stamp = asRecord(cur.dispatch);
+    if (stamp && !isDeepStrictEqual(cur.dispatch, prev?.dispatch)) {
+      const r = load();
+      const why = !r.ok
+        ? r.reason
+        : stamp.receipt_id !== r.receipt.receipt_id
+          ? `dispatch stamp receipt_id ${JSON.stringify(stamp.receipt_id)} is not the receipt's ${r.receipt.receipt_id}`
+          : holds(String(stamp.role), String(stamp.step));
+      if (why) return refuse('gains a dispatch stamp', why);
+    }
+
+    if (cur.status !== 'in-flight') continue;
+    const prevStatus = prev?.status;
+    if (prev === undefined || (typeof prevStatus === 'string' && states.includes(prevStatus) && prevStatus !== 'in-flight')) {
+      const why = holds();
+      if (why) return refuse('turns in-flight', why);
+    } else if (prevStatus === 'in-flight' && typeof prev?.phase === 'string' && phases.includes(prev.phase) && cur.phase !== prev.phase && !asRecord(prev.dispatch) && !isForgeSyncAdvance(cur, prev)) {
+      const why = holds();
+      if (why) return refuse(`changes phase ${prev.phase} to ${String(cur.phase)} while in-flight`, why);
+    }
+  }
+  return null;
+};
+
+export type InstallStateFileParams = {
+  livePath: string;
+  archiveDir: string;
+  /** Serialized candidate content, written verbatim to `<livePath>.tmp`. */
+  content: string;
+  entityKey: string;
+  allowShrink?: boolean;
+  /** Clock used for snapshot timestamps; defaults to `() => new Date()`. */
+  now?: () => Date;
+};
+
+const DEFAULT_ARCHIVE_RETENTION = 2;
+
+/** Snapshots kept per state file: `BLACKHOLE_ARCHIVE_SNAPSHOT_RETENTION` when a positive integer,
+ *  else the default. Never below 1, so the pre-mutation snapshot always survives. */
+export const resolveArchiveRetention = (env: NodeJS.ProcessEnv = process.env): number => {
+  const raw = env.BLACKHOLE_ARCHIVE_SNAPSHOT_RETENTION;
+  return raw !== undefined && /^[1-9]\d*$/.test(raw) ? Number(raw) : DEFAULT_ARCHIVE_RETENTION;
+};
+
+const gitIn = (cwd: string, args: string[]) => {
+  const env = { ...process.env };
+  for (const name of GIT_REPO_ENV_VARS) delete env[name];
+  return spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf-8', env });
+};
+
+/** Delete all but the newest `keep` `<base>-<ISO timestamp>.json` snapshots; ISO names sort by age.
+ *  Tracked snapshots are removed with `git rm` (and the replacement snapshot staged) so tracked
+ *  consumer checkouts are never left with unstaged deletions. Other archive content never matches. */
+const pruneArchiveSnapshots = (archiveDir: string, base: string, keep: number, newestName?: string): void => {
+  const pattern = new RegExp(`^${base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-\\d{4}-\\d{2}-\\d{2}T[\\d-]+Z\\.json$`);
+  const snaps = fs.readdirSync(archiveDir).filter((name) => pattern.test(name)).sort();
+  const toRemove = snaps.slice(0, Math.max(0, snaps.length - keep));
+  if (toRemove.length === 0) return;
+
+  const absDir = path.resolve(archiveDir);
+  const listed = gitIn(absDir, ['ls-files', '-z', '--', ...toRemove]);
+  const trackedSet =
+    !listed.error && listed.status === 0
+      ? new Set(listed.stdout.split('\0').filter(Boolean))
+      : new Set<string>();
+  const tracked = toRemove.filter((name) => trackedSet.has(name));
+  let trackedRemoved = false;
+  if (tracked.length > 0) {
+    const removed = gitIn(absDir, ['rm', '-f', '-q', '--', ...tracked]);
+    if (removed.error || removed.status !== 0) {
+      for (const name of tracked) {
+        const full = path.join(absDir, name);
+        if (fs.existsSync(full)) fs.rmSync(full);
+      }
+    } else {
+      trackedRemoved = true;
+    }
+  }
+  for (const name of toRemove) {
+    if (trackedSet.has(name)) continue;
+    const full = path.join(absDir, name);
+    if (fs.existsSync(full)) fs.rmSync(full);
+  }
+  if (trackedRemoved && newestName && !toRemove.includes(newestName) && fs.existsSync(path.join(absDir, newestName))) {
+    gitIn(absDir, ['add', '--', newestName]);
+  }
+};
+
+/** Write protocol steps 1-4: snapshot the live file (when one exists) into `archiveDir`, write the candidate to
+ *  `<livePath>.tmp`, validate it, then atomically install it. A refused candidate leaves the live
+ *  file untouched and the `.tmp` removed. */
+export const installStateFile = ({
+  livePath,
+  archiveDir,
+  content,
+  entityKey,
+  allowShrink,
+  now = () => new Date(),
+}: InstallStateFileParams): StateWriteGuardResult => {
+  fs.mkdirSync(archiveDir, { recursive: true });
+  const timestamp = now().toISOString().replace(/[:.]/g, '-');
+  const base = path.basename(livePath, path.extname(livePath));
+  // A first write has nothing to snapshot yet.
+  if (fs.existsSync(livePath)) {
+    const newestName = `${base}-${timestamp}.json`;
+    fs.copyFileSync(livePath, path.join(archiveDir, newestName));
+    // Prune right after the copy, before validation, so a refused write keeps its snapshot.
+    pruneArchiveSnapshots(archiveDir, base, resolveArchiveRetention(), newestName);
+  }
+
+  const tmpPath = `${livePath}.tmp`;
+  fs.writeFileSync(tmpPath, content, 'utf-8');
+
+  const validation = validateStateWrite({ tmpPath, livePath, entityKey, allowShrink });
+  if (!validation.ok) {
+    fs.rmSync(tmpPath);
+    return validation;
+  }
+
+  fs.renameSync(tmpPath, livePath);
+  return { ok: true };
+};
+
+export const validateStateWrite = ({
+  tmpPath,
+  livePath,
+  entityKey,
+  allowShrink = false,
+}: StateWriteGuardParams): StateWriteGuardResult => {
+  // Non-trivial size — the guard `jq empty` cannot express. A 0-byte file is refused outright,
+  // before it is even handed to a JSON parser.
+  if (fs.statSync(tmpPath).size === 0) {
+    return { ok: false, reason: `${tmpPath} is empty (0 bytes) — refusing to install over live state` };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = readJsonFile(tmpPath, tmpPath);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return { ok: false, reason: `malformed JSON: ${message}` };
+  }
+
+  const tmpCount = countEntities(parsed, entityKey);
+  if (tmpCount === null) {
+    return { ok: false, reason: `${tmpPath} is missing the required "${entityKey}" key or it is not an object/array` };
+  }
+
+  if (entityKey === QUEUE_ENTITY_KEY) {
+    const entries = (parsed as Record<string, unknown>)[entityKey];
+    const structureError = queueKeyError(entries) ?? queueEnumError(entries);
+    if (structureError) return { ok: false, reason: structureError };
+  }
+
+  const liveExists = livePath !== null && fs.existsSync(livePath);
+  const liveParsed = liveExists ? readJsonFile(livePath as string, livePath as string) : null;
+
+  if (entityKey === LEDGER_ENTITY_KEY) {
+    const liveRows = (liveParsed as Record<string, unknown> | null)?.[entityKey];
+    const statusError = ledgerEnumError((parsed as Record<string, unknown>)[entityKey], liveRows);
+    if (statusError) return { ok: false, reason: statusError };
+    const reasonError = ledgerReasonError((parsed as Record<string, unknown>)[entityKey], liveRows);
+    if (reasonError) return { ok: false, reason: reasonError };
+  }
+
+  if (entityKey === QUEUE_ENTITY_KEY) {
+    const groupProblem = groupError((parsed as Record<string, unknown>)[entityKey]);
+    if (groupProblem) return { ok: false, reason: groupProblem };
+  }
+
+  // A first write has no live state to advance and no live file whose directory holds a receipt.
+  if (entityKey === QUEUE_ENTITY_KEY && liveExists) {
+    const bindingError = receiptBindingError(
+      (parsed as Record<string, unknown>)[entityKey],
+      (liveParsed as Record<string, unknown> | null)?.[entityKey],
+      path.dirname(livePath as string),
+    );
+    if (bindingError) return { ok: false, reason: bindingError };
+  }
+
+  if (!liveExists) return { ok: true };
+
+  const liveCount = countEntities(liveParsed, entityKey);
+  if (liveCount === null) return { ok: true }; // live file itself is structurally degenerate — nothing to regress against
+
+  // Counts alone cannot see an object rewritten into a same-size array (or the reverse), which
+  // readers keyed on the live shape would then misread: the shape must not change.
+  const liveKind = containerKind(liveParsed, entityKey);
+  const tmpKind = containerKind(parsed, entityKey);
+  if (liveKind !== tmpKind) {
+    return {
+      ok: false,
+      reason: `${entityKey} container type would change from ${liveKind} to ${tmpKind} — a rewrite must keep the live file's shape`,
+    };
+  }
+
+  // A full collapse to zero is refused even when the caller declared a shrink: the escape hatch
+  // covers "one fewer issue", not "every issue gone at once" — the exact incident shape.
+  if (tmpCount === 0 && liveCount > 0) {
+    return { ok: false, reason: `${entityKey} count would collapse to zero (was ${liveCount}) — refusing even with allowShrink` };
+  }
+
+  if (tmpCount < liveCount && !allowShrink) {
+    return {
+      ok: false,
+      reason: `${entityKey} count would regress from ${liveCount} to ${tmpCount} — pass allowShrink to confirm a deliberate removal`,
+    };
+  }
+
+  return { ok: true };
+};
+
+// Issue #543 — CLI entrypoint so `blackhole-state.md` § Write protocol can cite a runnable
+// command instead of a bare function name. Exit codes let a caller branch on the outcome:
+//   0 — validation passed, safe to install the .tmp file over live state
+//   1 — validation refused; the reason is printed to stderr
+//   2 — malformed CLI usage (missing required flags)
+function parseCliArgs(argv: string[]): {
+  tmp?: string;
+  live?: string;
+  entityKey?: string;
+  allowShrink: boolean;
+} {
+  const flags = parseFlags(argv);
+  return {
+    tmp: typeof flags.tmp === 'string' ? flags.tmp : undefined,
+    live: typeof flags.live === 'string' ? flags.live : undefined,
+    entityKey: typeof flags['entity-key'] === 'string' ? flags['entity-key'] : undefined,
+    allowShrink: flags['allow-shrink'] === true,
+  };
+}
+
+function main(): number {
+  const { tmp, live, entityKey, allowShrink } = parseCliArgs(process.argv.slice(2));
+
+  if (!tmp || !entityKey) {
+    console.error(
+      'Usage: bun run scripts/lib/state-write-guard.ts --tmp <path> --entity-key <key> [--live <path>] [--allow-shrink]',
+    );
+    return 2;
+  }
+
+  const result = validateStateWrite({
+    tmpPath: tmp,
+    livePath: live ?? null,
+    entityKey,
+    allowShrink,
+  });
+
+  if (!result.ok) {
+    console.error(result.reason);
+    return 1;
+  }
+
+  return 0;
+}
+
+if (import.meta.main) {
+  process.exit(main());
+}

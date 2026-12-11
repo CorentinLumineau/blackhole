@@ -2,9 +2,10 @@ import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { PLUGIN_ROOT_SHELL_EXPR, PLUGIN_ROOT_UNSET_MESSAGE, rewriteScriptInvocations } from './claude-plugin-runtime.ts';
-import { withTempDir } from '../test-fixtures.ts';
+import { IS_WINDOWS, withTempDir } from '../test-fixtures.ts';
 
-describe('plugin root resolve chain (#1328)', () => {
+// POSIX-only: spawns sh, dash, and bash to test POSIX shell parameter expansion in plugin root resolution.
+describe.skipIf(IS_WINDOWS)('plugin root resolve chain (#1328)', () => {
   // Each resolve tier, run for real under every shell Claude Code may use. The working directory
   // holds a decoy scripts/here.sh: the retired `.` fallback ran it, so it must never run now.
   const runTier = (shell: string, cwd: string, vars: Record<string, string>) => {
