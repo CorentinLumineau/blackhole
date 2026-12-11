@@ -6,9 +6,9 @@ import { createForgeAdapter } from './lib/forge-adapter/index.ts';
 import type { ForgeType } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { readRecordedStackApi } from './lib/native-stack.ts';
-import { adapterSnapshotIo, buildOpenPrSnapshot, PR_REF_PREFIX, type OpenPrSnapshot } from './lib/open-pr-snapshot.ts';
+import { adapterSnapshotIo, buildOpenPrSnapshot, PR_REF_PREFIX, type GitResult, type OpenPrSnapshot } from './lib/open-pr-snapshot.ts';
 import { olderOnly } from './lib/stack-lifecycle.ts';
-import { mergeTreeVerdict, pickParent, type ConflictVerdict } from './lib/stack-overlap.ts';
+import { mergeTreeVerdict, pickParent, sharedFiles, type ConflictVerdict } from './lib/stack-overlap.ts';
 
 // V-STACK-02 gate: a PR that would conflict with another open PR must be stacked on it. Exit codes
 // follow merge-base-guard.ts: 0 proceed, 1 overlapping and not stacked, 2 usage, 3 could not check
@@ -16,7 +16,16 @@ import { mergeTreeVerdict, pickParent, type ConflictVerdict } from './lib/stack-
 
 export type GateResult = { exit: 0 | 1 | 3; message: string; parentBranch?: string };
 
-type Conflicts = (me: { number: number; headSha: string }, other: { number: number; headSha: string }) => ConflictVerdict;
+type Conflicts = (
+  me: { number: number; headSha: string; files?: readonly string[] | null },
+  other: { number: number; headSha: string; files?: readonly string[] | null },
+) => ConflictVerdict;
+
+/** The `conflicts` callback over the PR refs: the merge-tree verdict narrowed to the files both PRs changed. */
+export const gitConflicts =
+  (git: (args: string[]) => GitResult, buildOutput: boolean): Conflicts =>
+  (me, other) =>
+    mergeTreeVerdict(git, `${PR_REF_PREFIX}${me.number}`, `${PR_REF_PREFIX}${other.number}`, undefined, undefined, buildOutput, sharedFiles(me, other));
 
 /** Only older open PRs count: a younger overlapping PR is the one that must stack on this one. */
 export const evaluateStackGate = (pr: number, snapshot: OpenPrSnapshot, conflicts: Conflicts, buildOutput = false): GateResult => {
@@ -97,18 +106,10 @@ const main = async (): Promise<number> => {
     snapshot = await buildOpenPrSnapshot(
       adapterSnapshotIo(adapter, repoRoot, path.join(repoRoot, '.blackhole', 'pr-files-cache.json'), readRecordedStackApi(path.join(repoRoot, '.blackhole'))),
     );
-    conflicts = (me, other) =>
-      mergeTreeVerdict(
-        (args) => {
-          const r = Bun.spawnSync(['git', ...args], { cwd: repoRoot });
-          return { code: r.exitCode ?? 1, stdout: r.stdout.toString(), stderr: r.stderr.toString() };
-        },
-        `${PR_REF_PREFIX}${me.number}`,
-        `${PR_REF_PREFIX}${other.number}`,
-        undefined,
-        undefined,
-        buildOutput,
-      );
+    conflicts = gitConflicts((args) => {
+      const r = Bun.spawnSync(['git', ...args], { cwd: repoRoot });
+      return { code: r.exitCode ?? 1, stdout: r.stdout.toString(), stderr: r.stderr.toString() };
+    }, buildOutput);
   }
 
   const result = snapshot

@@ -114,6 +114,8 @@ export const chainTip = (
  * A conflict is clean only when its conflicted-path list (the lines after the tree id, up to the
  * first blank line) is non-empty and every path is in `regenerated`, or in `appendOnly` with both
  * sides only adding lines to it; an empty list stays a conflict. `buildOutput` as in `withoutRegenerated`.
+ * `touched` (the files both PRs changed) drops conflicts on any other path: those come from a stale
+ * base, not from the pair. Omitted, every conflicted path counts.
  */
 export const mergeTreeVerdict = (
   git: (args: string[]) => GitResult,
@@ -122,6 +124,7 @@ export const mergeTreeVerdict = (
   regenerated: ReadonlySet<string> = REGENERATED_PATHS,
   appendOnly: ReadonlySet<string> = APPEND_ONLY_PATHS,
   buildOutput = false,
+  touched?: ReadonlySet<string>,
 ): ConflictVerdict => {
   const r = git(['merge-tree', '--write-tree', '--no-messages', '--name-only', a, b]);
   if (r.code === 0) return 'clean';
@@ -130,7 +133,8 @@ export const mergeTreeVerdict = (
   const blank = lines.indexOf('', 1);
   const conflicted = lines.slice(1, blank === -1 ? lines.length : blank);
   if (conflicted.length === 0) return 'conflict';
-  const rest = withoutRegenerated(conflicted, regenerated, buildOutput);
+  const relevant = touched ? conflicted.filter((f) => touched.has(f)) : conflicted;
+  const rest = withoutRegenerated(relevant, regenerated, buildOutput);
   return rest.every((f) => appendOnly.has(f) && onlyAddsLines(git, a, b, f)) ? 'clean' : 'conflict';
 };
 
@@ -173,19 +177,26 @@ export const pureAdditionFiles = (
   return candidates.filter((f) => addsLinesSince(git, base, rev, f));
 };
 
+/** The files both PRs changed, for `mergeTreeVerdict`'s `touched`; undefined (no narrowing) when either list is unreadable. */
+export const sharedFiles = (a: { files?: readonly string[] | null }, b: { files?: readonly string[] | null }): ReadonlySet<string> | undefined => {
+  if (!a.files || !b.files) return undefined;
+  const other = new Set(b.files);
+  return new Set(a.files.filter((f) => other.has(f)));
+};
+
 /** `git rev-parse` of both PR refs must equal the snapshot heads, else the verdict would read a stale fetch. */
 export const verifiedPrMergeTree = (
   git: (args: string[]) => GitResult,
   refPrefix: string,
-  me: { number: number; headSha: string },
-  other: { number: number; headSha: string },
+  me: { number: number; headSha: string; files?: readonly string[] | null },
+  other: { number: number; headSha: string; files?: readonly string[] | null },
   buildOutput = false,
 ): ConflictVerdict => {
   for (const pr of [me, other]) {
     const r = git(['rev-parse', '--verify', '--quiet', `${refPrefix}${pr.number}^{commit}`]);
     if (r.code !== 0 || r.stdout.trim() !== pr.headSha) return 'unknown';
   }
-  return mergeTreeVerdict(git, `${refPrefix}${me.number}`, `${refPrefix}${other.number}`, REGENERATED_PATHS, APPEND_ONLY_PATHS, buildOutput);
+  return mergeTreeVerdict(git, `${refPrefix}${me.number}`, `${refPrefix}${other.number}`, REGENERATED_PATHS, APPEND_ONLY_PATHS, buildOutput, sharedFiles(me, other));
 };
 
 export type StackEdgeFields = { pr?: number | null; stacked_on?: number | null; stacked_on_pr?: number | null };
@@ -218,10 +229,7 @@ export type PickParentResult =
   | { kind: 'unstackable'; reason: 'fork'; parent: number }
   | { kind: 'unknown'; reason: string };
 
-const shares = (a: string[], b: string[]): boolean => {
-  const set = new Set(a);
-  return b.some((f) => set.has(f));
-};
+const shares = (a: string[], b: string[]): boolean => (sharedFiles({ files: a }, { files: b })?.size ?? 0) > 0;
 
 /**
  * The parent PR `meNumber` must be stacked on, or why none is chosen. Edges come from each PR's
