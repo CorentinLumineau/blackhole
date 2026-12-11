@@ -5,7 +5,7 @@ import { MAX_LINES } from './pace-log.ts';
 // Usage-file staleness abort ledger (.blackhole/usage-stale-aborts.jsonl):
 // Alongside pace-log.jsonl and usage-history.jsonl, usage-source.ts appends one sanitized JSON
 // line whenever an explicit usage file fails closed as stale (`usage file stale`). Retains only
-// records within a rolling 30-day window, capped at MAX_LINES, so the committed ledger stays
+// records within a rolling 30-day window, capped at MAX_LINES, so the local-only ledger stays
 // bounded in size and readable inside offline sandboxes.
 
 export const USAGE_STALE_LOG_FILE = 'usage-stale-aborts.jsonl';

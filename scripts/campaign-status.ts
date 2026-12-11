@@ -426,7 +426,7 @@ async function printLaunchSummary(
     readPluginVersionCheck({ running: readPluginVersion(PLUGIN_ROOT), homeDir: os.homedir(), pluginName: projectIdentity.name }),
   );
   const pluginUpdateWarningLine = readPluginUpdateDetail(campaignDir);
-  const warnings = [...new Set([versionWarning, pluginUpdateWarningLine].filter((w): w is string => Boolean(w)))];
+  const warnings = [versionWarning, pluginUpdateWarningLine].filter((w): w is string => Boolean(w));
   const target = readLaunchTarget(campaignDir, collected.state.config.repo);
   if (asJson) {
     const pacing = catchup?.pacing ? { pacing: { ...catchup.pacing, preset: catchup.preset } } : {};

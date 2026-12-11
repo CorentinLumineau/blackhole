@@ -3,7 +3,6 @@ import * as fs from 'fs';
 import * as path from 'path';
 import {
   PLUGIN_MARKETPLACE,
-  PLUGIN_UPDATE_FILE,
   buildHostPluginState,
   checkPluginVersion,
   compareVersions,
@@ -12,9 +11,7 @@ import {
   pluginVersionWarning,
   readHostPluginState,
   readInstalledPluginRows,
-  readPluginUpdateSnapshot,
   readPluginVersionCheck,
-  refreshHostPluginSnapshot,
 } from './lib/plugin-drift.ts';
 import { makeTempDir } from './lib/fs.ts';
 
@@ -92,9 +89,8 @@ describe('plugin version check', () => {
     }
   });
 
-  test('refreshHostPluginSnapshot writes canonical sanitized plugin-update.json and preserves release fields', () => {
+  test('refreshHostPluginSnapshot derives sanitized host install state', () => {
     const home = makeTempDir('plugin-snapshot-home');
-    const campaignDir = makeTempDir('plugin-snapshot-campaign');
     try {
       const pluginsDir = path.join(home, '.claude', 'plugins');
       fs.mkdirSync(path.join(pluginsDir, 'cache', PLUGIN_MARKETPLACE, 'blackhole', '1.8.1'), { recursive: true });
@@ -113,23 +109,8 @@ describe('plugin version check', () => {
       });
       expect(buildHostPluginState('1.7.0', [{ version: '1.8.1', source: 'installed_plugins.json' }]).behind).toBe(true);
 
-      const now = new Date('2026-12-11T09:00:00.000Z');
-      const written = refreshHostPluginSnapshot(
-        campaignDir,
-        { running: '1.7.0', homeDir: home, pluginName: 'blackhole' },
-        now,
-      );
-      expect(fs.existsSync(path.join(campaignDir, PLUGIN_UPDATE_FILE))).toBe(true);
-      expect(written.refreshed_at).toBe('2026-12-11T09:00:00.000Z');
-      expect(written.behind).toBe(true);
-      expect(written.host_install?.installed_versions).toEqual(['1.7.0', '1.8.1']);
-      expect(JSON.stringify(written)).not.toContain(home);
-
-      const reread = readPluginUpdateSnapshot(campaignDir);
-      expect(reread).toEqual(written);
     } finally {
       fs.rmSync(home, { recursive: true, force: true });
-      fs.rmSync(campaignDir, { recursive: true, force: true });
     }
   });
 });

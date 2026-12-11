@@ -32,8 +32,9 @@ Mutations to `.blackhole/queue.json` and
 | `staged/<issue>/manifest.json` | Durable artifact staging manifest (gitignored, see § Staging (ADR-021 D1)) |
 | `archive/` | Rotated ledger snapshots and pre-mutation `queue.json` snapshots (gitignored) |
 | `doc-health.json` | Doc-tree health signal, own tree or a consumer `--repo-root`, including the advisory `lifecycle_debt` count and the resolved doc contract (`doc_contract`, `doc_contract_hash`) (gitignored, see § Doc-Health Signal) |
-| `plugin-update.json` | Advisory release-tag signal comparing the running plugin with the newest `v*` tag from `git ls-remote --tags` (remote resolution in § Plugin-Update Signal; gitignored, see § Plugin-Update Signal) |
+| `plugin-update.json` | Advisory release-tag signal comparing the running plugin with the newest `v*` tag from `git ls-remote --tags` (remote resolution in § Plugin-Update Signal), plus an informational `host_install` block (gitignored, see § Plugin-Update Signal) |
 | `pace-log.jsonl` | Per-spawn-round pace/resource/gh-budget verdicts, planned batch and effective concurrency, newest 200 lines (gitignored, written by `scripts/pace-log.ts`, diagnostic only) |
+| `usage-stale-aborts.jsonl` | One sanitized row (`at`, `age_seconds`, `max_age_seconds`, `reason`, `host`) per explicit usage file that failed closed as stale; rolling 30 days, newest 200 lines (gitignored, local only, appended by `scripts/lib/usage-source.ts`) |
 | `usage-history.jsonl` | Weekly usage readings (`observed_at`, `used_percentage`, `resets_at`), one per `observed_at`, newest 200 lines (gitignored, appended by `scripts/usage-probe.ts`, read by the status page's Pace row) |
 | `wave-receipt.json` | The approved set of the last `scripts/wave-plan.ts check --proposal` that exited 0 (`receipt_id`, `inputs_digest`, `units`, `actions`, `held`, `slots`, `at`), written into every covered campaign dir; per machine, the spawn gate's receipt (V-WAVE-01) |
 | `wave-plan.json` | The last wave `scripts/wave-plan.ts plan --write` printed (`planWave`), per machine, diagnostic scratch beside `pace-log.jsonl`; never queue state (gitignored, stays local) |
@@ -57,7 +58,7 @@ host-scoped session records itself in `.tmp/campaign-last-session.json` (see `mu
 On a machine whose disk does not outlive the session (`state_store: branch`), these files are
 also kept on the `blackhole/state` branch: pushed at every turn end and restored on resume
 (`state-branch.md`). `archive/`, `hook-events/`, `.tmp/`, `*.tmp` and the per-machine signals
-(`run-context.json`, `doc-health.json`, `plugin-update.json`, `pace-log.jsonl`, `usage-history.jsonl`, `worker-context.json`, `wave-plan.json`, `wave-receipt.json`) stay local.
+(`run-context.json`, `doc-health.json`, `plugin-update.json`, `pace-log.jsonl`, `usage-history.jsonl`, `usage-stale-aborts.jsonl`, `worker-context.json`, `wave-plan.json`, `wave-receipt.json`) stay local.
 
 ### Durable vs scratch
 
@@ -419,7 +420,7 @@ instead of `plugin_update=current`. `bootstrap` also refreshes the file when
 `run-context.ts` writes `run-context.json` (not with `--no-write`).
 
 The advisory line is one sentence: `update available: X -> Y; run /plugin update, then
-/reload-plugins at the next wave boundary`. Never applied mid-wave. Visibility only: no ledger
+/reload-plugins at the next wave boundary`. Never applied mid-wave. The file also carries `host_install` (`running`, `newest`, `newest_source`, `behind`, `installed_versions`, `cached_versions`, `warning`): sanitized `~/.claude/plugins` install drift, readable inside a sandbox that cannot see the home directory and holding no host paths. It is informational only; the top-level `behind` and `detail` stay release-tag only. Visibility only: no ledger
 append, no phase gate. `campaign-status.ts` surfaces `detail` on the launch summary (`warnings`
 and `--json`) and on the status page Plugin row when the file is present.
 

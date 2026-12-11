@@ -199,4 +199,12 @@ describe('plugin release update', () => {
     const unavailable = buildPluginUpdateSignal('1.8.1', null);
     expect(formatPluginUpdateCliOutput(unavailable)).toBe('plugin_update=unavailable running=1.8.1 newest=unknown');
   });
+
+  test('host-only drift stays informational: behind and detail follow the release tag only', () => {
+    const host = { running: '0.30.0', newest: '0.31.0', newest_source: 'plugin cache', behind: true, installed_versions: ['0.31.0'], cached_versions: [], warning: 'host drift warning' };
+    const signal = buildPluginUpdateSignal('0.30.0', null, new Date('2026-12-11T09:00:00.000Z'), host);
+    expect(signal.behind).toBe(false);
+    expect(signal.detail).toBeNull();
+    expect(signal.host_install).toEqual(host);
+  });
 });
