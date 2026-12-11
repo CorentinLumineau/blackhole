@@ -199,33 +199,6 @@ export const readPluginUpdateSnapshot = (campaignDir: string): PluginUpdateSnaps
   }
 };
 
-/**
- * Refreshes `.blackhole/plugin-update.json` during host runs with sanitized `~/.claude` install
- * state while preserving any existing release-tag fields (`newest`, `detail`).
- */
-export const refreshHostPluginSnapshot = (
-  campaignDir: string,
-  sources: { running: string | null } & PluginVersionSources,
-  now: Date = new Date(),
-): PluginUpdateSnapshot => {
-  const existing = readPluginUpdateSnapshot(campaignDir);
-  const hostInstall = readHostPluginState(sources);
-  const hasReleaseWarning = Boolean(existing?.detail?.startsWith('update available:'));
-  const releaseDetail = hasReleaseWarning ? (existing?.detail ?? null) : null;
-  const releaseNewest = hasReleaseWarning ? (existing?.newest ?? null) : null;
-  const snapshot: PluginUpdateSnapshot = {
-    version: 1,
-    refreshed_at: now.toISOString(),
-    running: hostInstall.running ?? existing?.running ?? null,
-    newest: releaseNewest ?? hostInstall.newest,
-    behind: hasReleaseWarning || hostInstall.behind,
-    detail: releaseDetail ?? hostInstall.warning,
-    host_install: hostInstall,
-  };
-  writePluginUpdateSnapshot(campaignDir, snapshot);
-  return snapshot;
-};
-
 /** The plugin's own version: its `.claude-plugin/plugin.json`, else its `package.json`; null when neither reads. */
 export const readPluginVersion = (pluginRoot: string): string | null => {
   for (const file of [path.join(pluginRoot, '.claude-plugin', 'plugin.json'), path.join(pluginRoot, 'package.json')]) {

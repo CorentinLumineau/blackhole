@@ -39,14 +39,13 @@ export const buildPluginUpdateSignal = (
   hostInstall?: HostPluginState,
 ): PluginUpdateSignal => {
   const check = checkPluginReleaseUpdate(running, lsRemoteOutput);
-  const releaseDetail = pluginUpdateWarning(check);
   return {
     version: 1,
     refreshed_at: now.toISOString(),
     running: check.running,
     newest: check.newest,
-    behind: check.behind || Boolean(hostInstall?.behind),
-    detail: releaseDetail ?? hostInstall?.warning ?? null,
+    behind: check.behind,
+    detail: pluginUpdateWarning(check),
     ...(hostInstall ? { host_install: hostInstall } : {}),
   };
 };
