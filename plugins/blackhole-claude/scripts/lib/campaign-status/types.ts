@@ -92,6 +92,8 @@ export type InitiativeMilestone = {
   depends_on?: string[];
   pr?: number | null;
   status: string;
+  /** Listed issues that left the milestone (closed, claimed elsewhere, moved); `issues` is never edited. */
+  dropped?: Array<{ issue: number; reason: string; at: string }>;
 };
 
 export type Initiative = {
@@ -377,6 +379,24 @@ export type StatusState = {
   next_action: string;
 };
 
+/** One milestone of an initiative as `--json` reports it; counts come from the queue entries, never the forge. */
+export type InitiativeMilestoneReport = {
+  id: string;
+  status: string;
+  pr: number | null;
+  /** Issues the milestone lists. */
+  issues: number;
+  /** Listed issues whose queue entry is merged or closed. */
+  merged: number;
+  /** Listed issues neither done nor dropped; one absent from the queue counts as open. */
+  open: number;
+  dropped: Array<{ issue: number; reason: string; at: string }>;
+  /** `depends_on` milestone ids that are not merged. */
+  blocked_by: string[];
+};
+
+export type InitiativeReport = { id: string; topic: string; status: string; milestones: InitiativeMilestoneReport[] };
+
 export type StatusReport = {
   schema_version: 1;
   generated_at: string;
@@ -386,6 +406,8 @@ export type StatusReport = {
     started_at: string | null;
     queue_refreshed_at: string | null;
   };
+  /** The queue's `initiatives` with per-milestone state; `[]` when the queue has none. Additive. */
+  initiatives: InitiativeReport[];
   /** The banner: running / waiting on you / idle / done, or stale when the state is old. Additive. */
   state: StatusState;
   /** Stale-state and never-published lines, empty when all is well. Additive. */

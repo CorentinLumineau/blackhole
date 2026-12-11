@@ -41,9 +41,23 @@ None names an initiative above the per-issue route.
    frozen here.
 6. The orchestrator stays the sole writer of `queue.json`; initiative bookkeeping stays out of PR
    branches.
+7. Wave planning (`planWave`, `scripts/lib/wave-group.ts` `milestoneUnits`): a milestone is eligible when
+   its initiative is `active`, its status is `pending` or `in-flight` and every `depends_on` milestone is
+   `merged`. Its runnable issues of one route chain and step are one unit keyed by the lowest member, in
+   one slot, whatever `pr_sizing.mode` is; a member with another chain or step is held
+   `milestone-mismatch`. R5 and R6 judge the milestone, never each issue, and a milestone is never
+   re-split to fit a budget.
+8. A listed issue leaves its milestone for the wave without failing the initiative: a done entry is
+   `closed`, an entry held by another lane, open PR or session is `claimed-elsewhere`, an entry naming
+   another initiative or milestone is `moved`. An issue absent from the queue is not a drop.
+   `wave-plan.ts plan --record-milestones` appends `{issue, reason, at}` to the milestone's optional
+   `dropped` array through the write guard, never edits `issues`, repeats nothing, and sets the milestone
+   `closed` when every listed issue has left.
+9. `campaign-status.ts --json` carries `initiatives`: per initiative `id`, `topic`, `status` and
+   `milestones[]`, each with `id`, `status`, `pr`, `issues`, `merged`, `open`, `dropped` and `blocked_by`
+   (unmerged `depends_on` ids), counted from the queue entries; `[]` when the queue has no section.
 
-This slice is the data model only. Wave planning, status output, topic clustering and claim timing
-consume it in later slices.
+Topic clustering and claim timing consume this in later slices.
 
 ## Alternatives Considered
 

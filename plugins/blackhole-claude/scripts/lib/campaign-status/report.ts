@@ -12,6 +12,7 @@ import { NOT_PROBED } from './budget.ts';
 import { formatScopeLabel } from './scope-label.ts';
 import { conceptApprovalRows } from './concept-rows.ts';
 import { buildRunPanel, pendingRows, type DocCarryRead, type DocLifecycleRead, type PendingRead } from './run-state.ts';
+import { buildInitiativeReport } from './initiatives.ts';
 import { reconcileMerged } from './merged.ts';
 import { computePrSizingEscapeRate } from './pr-sizing-escape.ts';
 import { readScopeEntries } from './record.ts';
@@ -463,6 +464,7 @@ export function buildStatusReport(input: StatusReportInput): StatusReport {
     }),
     pending_decisions: pendingRows(input.pending ?? []),
     worker_context: input.workerContext ?? null,
+    initiatives: buildInitiativeReport(queue),
     pr_sizing_escape: computePrSizingEscapeRate(queue, ledger, input.mergedPrs ?? null, queue.campaign_started_at ?? null),
   };
 }

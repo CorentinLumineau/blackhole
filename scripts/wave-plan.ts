@@ -4,6 +4,8 @@ import { flagValues, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
 import { writeJsonAtomic } from './lib/campaign-status/record.ts';
 import { readJsonFile } from './lib/fs.ts';
+import { installStateFile } from './lib/state-write-guard.ts';
+import { applyMilestoneDrops } from './lib/wave-group.ts';
 import { checkBatch, planWave, type WaveInput } from './lib/pareto-order.ts';
 import { readPrSizing, type PrSizing } from './lib/pr-sizing.ts';
 import { evaluateCampaignDispatch } from './lib/route-artifacts.ts';
@@ -14,6 +16,8 @@ import { buildReceipt, checkProposal, type Proposal, type SizeContext } from './
 // Prints the next wave as JSON: merge actions, then drain, continuing and new units in Pareto order
 // (`planWave`, `queue-dag.md` § Scheduling algorithm). Read-only on queue state; `--write` also saves
 // the plan to `wave-plan.json` beside the first campaign's queue, a per-machine scratch signal.
+// `--record-milestones` appends the plan's initiative-milestone drops to each queue's `initiatives` through the
+// state write guard; exit 1 when the guard refuses and the queue stays as it was.
 // `check-batch` is the drain-first gate for a fan-out built any other way: exit 1 when the batch holds
 // new issues while a spawnable drain item (own open PR that needs a worker) is left out (`checkBatch`).
 // `check --proposal` is the spawn gate (V-WAVE-01, `checkProposal` R1-R6): exit 0 writes the receipt
@@ -21,7 +25,7 @@ import { buildReceipt, checkProposal, type Proposal, type SizeContext } from './
 // the queue or a gate verdict could not be read (never read as clear), exit 2 is a usage error.
 
 const USAGE =
-  'Usage: bun run scripts/wave-plan.ts plan [--write] [--campaign-dir <dir>]... [--pace <json|file>] [--usage <json|file>] [--resource <json|file>] [--parallel-max <n>]\n       bun run scripts/wave-plan.ts check-batch <n,n,...> [--light-only] [--campaign-dir <dir>]\n       bun run scripts/wave-plan.ts check --proposal <json|file> [--campaign-dir <dir>]... --pace <json|file> --usage <json|file> [--resource <json|file>] [--parallel-max <n>]';
+  'Usage: bun run scripts/wave-plan.ts plan [--write] [--campaign-dir <dir>]... [--pace <json|file>] [--usage <json|file>] [--resource <json|file>] [--parallel-max <n>] [--record-milestones]\n       bun run scripts/wave-plan.ts check-batch <n,n,...> [--light-only] [--campaign-dir <dir>]\n       bun run scripts/wave-plan.ts check --proposal <json|file> [--campaign-dir <dir>]... --pace <json|file> --usage <json|file> [--resource <json|file>] [--parallel-max <n>]';
 const DEFAULT_PARALLEL_MAX = 4;
 
 const fail = (code: number, message: string): never => {
@@ -63,7 +67,7 @@ function checkBatchMain(argv: string[]): void {
   console.log(JSON.stringify(proposed));
 }
 
-const PLAN_FLAGS = ['campaign-dir', 'write', 'pace', 'usage', 'resource', 'parallel-max'];
+const PLAN_FLAGS = ['campaign-dir', 'write', 'pace', 'usage', 'resource', 'parallel-max', 'record-milestones'];
 
 /** The `pr_sizing` block of the first campaign's config; a malformed block is a usage error. */
 function sizingOf(config: Config): PrSizing {
@@ -101,7 +105,7 @@ function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, noQueue
     const repo = (baseCount.get(base) ?? 0) > 1 ? `${base}@${dir}` : base;
     dirOf.set(repo, dir);
     configs.push(config);
-    return { repo, issues: queue.issues ?? {}, userQueueOrder: queue.user_queue_order ?? [], hotFiles: config.wave_scheduling?.hot_files_max_one_per_wave ?? [] };
+    return { repo, issues: queue.issues ?? {}, ...(queue.initiatives ? { initiatives: queue.initiatives } : {}), userQueueOrder: queue.user_queue_order ?? [], hotFiles: config.wave_scheduling?.hot_files_max_one_per_wave ?? [] };
   });
   const input: WaveInput = {
     campaigns,
@@ -154,6 +158,20 @@ function checkMain(argv: string[]): void {
   console.log(JSON.stringify(receipt));
 }
 
+/** Appends the drops to the `initiatives` of each campaign's queue through the write protocol; a refusal exits 1 with the queue untouched. */
+function recordMilestones(drops: NonNullable<ReturnType<typeof planWave>['milestoneDrops']>, dirOf: Map<string, string>): void {
+  const at = new Date().toISOString();
+  for (const [repo, dir] of dirOf) {
+    const mine = drops.filter((d) => d.repo === repo);
+    if (!mine.length) continue;
+    const livePath = path.join(dir, 'queue.json');
+    const queue = readJsonFile(livePath, livePath) as QueueJson;
+    const next = { ...queue, refreshed_at: at, initiatives: applyMilestoneDrops(queue.initiatives ?? {}, mine, at) };
+    const result = installStateFile({ livePath, archiveDir: path.join(dir, 'archive'), content: `${JSON.stringify(next, null, 2)}\n`, entityKey: 'issues' });
+    if (!result.ok) fail(1, `wave-plan: queue write refused: ${result.reason}`);
+  }
+}
+
 function main(): void {
   const argv = process.argv.slice(2);
   if (argv[0] === 'check-batch') return checkBatchMain(argv);
@@ -161,12 +179,13 @@ function main(): void {
   const flags = parseFlags(argv);
   const unknown = unknownFlagKeys(flags, PLAN_FLAGS);
   if (argv[0] !== 'plan' || unknown.length) fail(2, `${unknown.length ? `Unknown flag(s): ${unknown.join(', ')}\n` : ''}${USAGE}`);
-  const { input, dirs } = loadInput(argv, flags, 1);
+  const { input, dirs, dirOf } = loadInput(argv, flags, 1);
   const plan = planWave(input);
   if (plan.missingGates.length) {
     fail(2, `wave-plan: a heavy step is a candidate, so the gate verdicts are required; missing ${plan.missingGates.map((g) => `--${g}`).join(', ')}\n${USAGE}`);
   }
   for (const h of plan.held) console.error(`held ${h.id}: ${h.reason}${h.detail ? ` (${h.detail.join('; ')})` : ''}`);
+  if (flags['record-milestones']) recordMilestones(plan.milestoneDrops ?? [], dirOf);
   if (flags.write) writeJsonAtomic(path.join(dirs[0], 'wave-plan.json'), plan);
   console.log(JSON.stringify(plan));
 }

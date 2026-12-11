@@ -1,12 +1,12 @@
 import { DONE_STATUSES } from './campaign-status/queue.ts';
-import type { QueueIssue } from './campaign-status/types.ts';
+import type { Initiative, QueueIssue } from './campaign-status/types.ts';
 import { mergeNextOrder, trunkFixIssues } from './merge-next.ts';
 import type { PaceGateVerdict } from './pace-gate.ts';
 import { resolveEffectiveMode, type PrSizing } from './pr-sizing.ts';
 import type { ResourceGateVerdict } from './resource-gate.ts';
 import { globsMatchFiles, touchPathsOverlap } from './stack-parent.ts';
 import type { UsageVerdict, UsageVerdictName } from './usage-budget.ts';
-import { proposeGroups } from './wave-group.ts';
+import { milestoneUnits, proposeGroups, type MilestoneDrop } from './wave-group.ts';
 import { chainFor, STEP_WEIGHT, stepAfterPhase, type ChainStep, type DrainAction, type DrainWorkerStep } from './wave-shape.ts';
 
 export type { DrainAction, DrainWorkerStep } from './wave-shape.ts';
@@ -170,7 +170,7 @@ export const orderReady = (issues: Issues, userQueueOrder: number[] = []): numbe
 
 export type WaveInput = {
   /** One entry per campaign dir, in flag order; `repo` names its units (`repo#issue`). */
-  campaigns: Array<{ repo: string; issues: Issues; userQueueOrder?: number[]; hotFiles?: string[] }>;
+  campaigns: Array<{ repo: string; issues: Issues; userQueueOrder?: number[]; hotFiles?: string[]; initiatives?: Record<string, Initiative> }>;
   parallelMax: number;
   pace?: PaceGateVerdict | null;
   usage?: UsageVerdict | null;
@@ -199,6 +199,8 @@ export type WavePlan = {
   noNewStarts: boolean;
   pause: boolean;
   idle: boolean;
+  /** Listed issues that left an initiative milestone this wave; absent when none did (`wave-group.ts` `milestoneUnits`). */
+  milestoneDrops?: Array<MilestoneDrop & { repo: string }>;
   missingGates: Array<'pace' | 'usage' | 'resource'>;
 };
 
@@ -250,22 +252,47 @@ export function planWave(input: WaveInput): WavePlan {
       }
     }
   }
+  type Cand = (typeof cands)[number];
+  // Folds `rest` into `lead`'s unit: the unit lists every member, claims their union of paths and holds the rest `grouped`.
+  const absorb = (c: WaveInput['campaigns'][number], lead: Cand, members: number[]) => {
+    const rest = members.map((m) => c.issues[String(m)]);
+    lead.unit.members = members;
+    lead.issue = { ...lead.issue, touch_paths: rest.flatMap((i) => i.touch_paths ?? []), migration_slot: rest.some((i) => i.migration_slot) };
+    for (const m of members.slice(1)) {
+      cands.splice(cands.findIndex((x) => x.unit.repo === c.repo && x.unit.issue === m), 1);
+      held.push({ id: `${c.repo}#${m}`, issue: m, reason: 'grouped', detail: [lead.unit.id] });
+    }
+  };
+  const milestoneDrops: NonNullable<WavePlan['milestoneDrops']> = [];
+  for (const c of campaigns) {
+    if (!c.initiatives) continue;
+    const probe = {
+      done: isDone,
+      foreign: (i: QueueIssue) => { const s = drainStep(i); return s ? s.kind === 'held' && s.reason === 'foreign' : i.status === 'ready' && readyHold(i) === 'foreign'; },
+      candidate: isCandidate,
+    };
+    for (const m of milestoneUnits(c.issues, c.initiatives, probe)) {
+      for (const d of m.drops) milestoneDrops.push({ repo: c.repo, initiative: m.initiative, milestone: m.milestone, ...d });
+      const mine = m.candidates.map((n) => cands.find((x) => x.unit.repo === c.repo && x.unit.issue === n && x.unit.kind !== 'drain')).filter((x): x is Cand => x !== undefined);
+      if (mine.length < 2) continue;
+      const lead = mine[0];
+      const same = (x: Cand) => x.unit.kind === lead.unit.kind && x.unit.step === lead.unit.step && x.unit.chain.join() === lead.unit.chain.join();
+      const members = mine.filter(same);
+      if (members.length >= 2) absorb(c, lead, members.map((x) => x.unit.issue));
+      for (const x of mine.filter((y) => !same(y))) {
+        cands.splice(cands.indexOf(x), 1);
+        held.push({ id: x.unit.id, issue: x.unit.issue, reason: 'milestone-mismatch', detail: [lead.unit.id] });
+      }
+    }
+  }
   if (input.sizing && resolveEffectiveMode(input.sizing).effective === 'milestone') {
     for (const c of campaigns) {
-      const mine = cands.filter((x) => x.unit.repo === c.repo && x.unit.kind !== 'drain');
+      const mine = cands.filter((x) => x.unit.repo === c.repo && x.unit.kind !== 'drain' && !x.unit.members);
       const keys = new Set(mine.map((x) => `${x.unit.kind}:${x.unit.step}`));
       for (const key of keys) {
         const same = mine.filter((x) => `${x.unit.kind}:${x.unit.step}` === key);
         for (const g of proposeGroups(c.issues, input.sizing, same.map((x) => x.unit.issue))) {
-          if (g.members.length < 2) continue;
-          const lead = same.find((x) => x.unit.issue === g.lead)!;
-          const rest = g.members.map((m) => c.issues[String(m)]);
-          lead.unit.members = g.members;
-          lead.issue = { ...lead.issue, touch_paths: rest.flatMap((i) => i.touch_paths ?? []), migration_slot: rest.some((i) => i.migration_slot) };
-          for (const m of g.members.slice(1)) {
-            cands.splice(cands.findIndex((x) => x.unit.repo === c.repo && x.unit.issue === m), 1);
-            held.push({ id: `${c.repo}#${m}`, issue: m, reason: 'grouped', detail: [lead.unit.id] });
-          }
+          if (g.members.length >= 2) absorb(c, same.find((x) => x.unit.issue === g.lead)!, g.members);
         }
       }
     }
@@ -306,7 +333,7 @@ export function planWave(input: WaveInput): WavePlan {
       }
     }
   }
-  return { actions, units, held, deferred, slots, testSlots, lightOnly, noNewStarts, pause, idle: !pause && slots > 0 && units.length === 0, missingGates };
+  return { actions, units, held, deferred, slots, testSlots, lightOnly, noNewStarts, pause, idle: !pause && slots > 0 && units.length === 0, ...(milestoneDrops.length ? { milestoneDrops } : {}), missingGates };
 }
 
 /**
