@@ -43,3 +43,10 @@ last_updated: 2026-12-11
 - Diverged from plan: none; no scope cut, 12-file budget respected.
 - Constraint hit: 12-file budget; phase-loop.md edit and orchestrator.md/blackhole-state.md left untouched as planned.
 - Dropped issues: []
+
+## M7: initiatives in queue.json: schema, write guard, ADR-004 amendment
+
+- Shipped: queue.json accepts an optional initiatives section plus per-entry initiative and milestone_id; state-write-guard refuses an incoherent initiative; ADR-085 added, ADR-004 amended, parity rows PM-109 and PM-110 updated (part of #2172). PR: https://github.com/CorentinLumineau/blackhole/pull/2192
+- Diverged from plan: the planned scope cut did not hold; the queue-dag.md rows and the blackhole-state.md Write protocol bullet shipped (4 authored lines, 29 mirror files), so the raw diff is 39 files and 606 lines and the size cap was overridden; only the queue-dag.md sample schema block is not updated.
+- Constraint hit: step-5 size cap, because each src/references edit regenerates about 14 committed build mirrors.
+- Dropped issues: []
