@@ -54,6 +54,9 @@ The artifact consolidates 8 ordered subsections:
       amendment or drop the citation. Each critic returns `adr_citations[]` alongside
       `per_option_scores`/`findings`, same `{adr, option, amendment_acknowledged}` shape as the
       primary's (`worker-schemas.md` § Design Track Critic).
+    When the host withholds the `Agent` tool (workers cannot nest spawns, `claude-code-native.md`),
+    the caller spawns the two critics and the planner skips this spawn (§ 4.8 Caller-orchestrated
+    critics).
     Both invocations run in **critique-only mode**, verbatim as before: they MUST NOT write any
     file (no `plans/issue-N-design*.md` of their own) and MUST NOT spawn further `planner`
     invocations (recursion guard — multiplicity is capped at 2, not open-ended). They return
@@ -83,6 +86,21 @@ The artifact consolidates 8 ordered subsections:
 7.  **Assumption Audit**: Key assumptions underpinning the Chosen option, each marked `✓`
     Validated / `~` Contestable / `◐` Blind spot / `✗` Incorrect, with a one-line note per
     assumption.
+
+**Caller-orchestrated critics (spawn directive `design_stage`)**: the `campaign-chains`
+workflow (and any caller that spawns the critics itself) sets one of two directives at spawn
+time. They are never inferred from the note's content, and `design_stage: promote` is not
+the human-approval resume directive (below).
+- `design_stage: draft` → run subsections 1, 2 and 4 to 7, write the options brief (decision
+  type, rubric columns and weights, the options with the provisional Chosen stripped) and the
+  primary scoring JSON (`{weights, primary: {per_option_scores, refactoring_impact,
+  adr_citations}}`) at the paths in the directive, write the design note with its § 8 owner executive summary (the owner reads it when the verdict is `blocked`), and return without a Gate verdict. Spawn
+  nothing and do not run `design-aggregate.ts`.
+- `design_stage: promote` → read the verdict file named in the directive. A `ready` verdict
+  with `autonomy.design_autonomy` not `false` runs the `ready` branch below; anything else
+  returns `status: "blocked"` and stages nothing. The planner still never substitutes its own
+  judgment for the script's verdict.
+
 8.  **Gate (ADR-010 D4 — config-gated, otherwise unchanged)**: Staged ADR bodies must follow
     `src/references/adr-template.md`'s `designTrack` shape (`ADR_SHAPES` in `facts.ts`; `##` missing = blocked). The design note MUST include a
     `### What the owner needs to decide (R-003 executive summary)` block satisfying

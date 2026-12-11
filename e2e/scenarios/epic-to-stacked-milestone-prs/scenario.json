@@ -1,0 +1,36 @@
+{
+  "id": "epic-to-stacked-milestone-prs",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [
+    {
+      "run": "forge-sync"
+    },
+    {
+      "run": "epic-milestones",
+      "args": [
+        "--input",
+        ".blackhole/epic.json",
+        "--config",
+        ".blackhole/config.json"
+      ]
+    },
+    {
+      "forge_event": "open-pr",
+      "issue": 11,
+      "branch": "blackhole/issue-11",
+      "base": "main",
+      "body": "Closes #11\n\nCloses #12"
+    },
+    {
+      "forge_event": "open-pr",
+      "issue": 13,
+      "branch": "blackhole/issue-13",
+      "base": "blackhole/issue-11",
+      "body": "Closes #13\n\nCloses #14"
+    },
+    {
+      "run": "forge-sync"
+    }
+  ]
+}

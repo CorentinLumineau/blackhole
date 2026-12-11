@@ -7,7 +7,7 @@ import { RATE_WINDOW_NAMES, readRateLimits, resolveRateLimitCachePath, type Rate
 import { detectHost, type Host } from './run-context.ts';
 import { UsageFileError, normalizeUsagePayload, type ExtraUsage, type PlanName, type ReportWindow } from './usage-normalize.ts';
 import { resolveUsageWindows, USAGE_WINDOWS, type UsageWindow } from './usage-budget.ts';
-import { readUsageHistory } from './usage-history.ts';
+import { appendUsageReading, readUsageHistory } from './usage-history.ts';
 import { defaultAgyUsageRunner, parseAgyUsage, type AgyUsageRunner } from './agy-usage.ts';
 
 // The usage source for a host, routed through HostAdapter (`scripts/lib/host-adapter.ts`):
@@ -86,7 +86,7 @@ const emptyReport = (reason: string): UsageReport => ({
   reason,
 });
 
-const fileProvider = (usageFile: string, maxAgeSeconds: number): Provider => ({
+const fileProvider = (usageFile: string, maxAgeSeconds: number, historyPath: string | null): Provider => ({
   source: 'usage-file',
   run: (now) => {
     let raw: string;
@@ -111,6 +111,14 @@ const fileProvider = (usageFile: string, maxAgeSeconds: number): Provider => ({
     // A window past its reset no longer applies, as in the cache reader.
     const windows = usage.windows.filter((w) => w.resets_at > now);
     if (!windows.length && usage.plan !== 'none') return fail('usage file carries no current window');
+    const weekly = windows.find((w) => w.name === 'seven_day');
+    if (historyPath && weekly) {
+      try {
+        appendUsageReading(historyPath, { observed_at: readAt, used_percentage: weekly.used_pct, resets_at: weekly.resets_at });
+      } catch (error) {
+        console.error(`usage-source: cannot append usage history at ${historyPath}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
     return { ok: true, report: { plan: usage.plan, windows, extra_usage: usage.extra_usage, source: 'usage-file', provider: 'usage-file', read_at: readAt, reason: null } };
   },
 });
@@ -197,13 +205,13 @@ const antigravityProvider = (runner: AgyUsageRunner): Provider => ({
  * anchors the Claude cache to this campaign's account; it is required, so turning the check off is a
  * deliberate `null`. Throws on an invalid `usage_budget.windows`,
  * and a missing or malformed `usageFile` throws UsageFileError when read. */
-export const usageSourceFor = (host: Host, config: Record<string, unknown>, options: { historyPath: string | null; cachePath?: string; usageFile?: string; agyRunner?: AgyUsageRunner }): UsageSource => {
+export const usageSourceFor = (host: Host, config: Record<string, unknown>, options: { historyPath: string | null; cachePath?: string; usageFile?: string; agyRunner?: AgyUsageRunner; recordHistory?: boolean }): UsageSource => {
   const maxAge = DEFAULT_PACE_GATE.maxAgeSeconds;
   const only = resolveUsageWindows(config);
   const cachePath = options.cachePath || resolveRateLimitCachePath(config);
   const usageSpec = getHostAdapter(host)?.usage ?? UNKNOWN_HOST_USAGE;
   const chain: Provider[] = [];
-  if (options.usageFile) chain.push(fileProvider(options.usageFile, maxAge));
+  if (options.usageFile) chain.push(fileProvider(options.usageFile, maxAge, options.recordHistory === false ? null : options.historyPath));
   if (usageSpec.kind === 'rate-limit-cache') chain.push(cacheProvider(cachePath, maxAge, options.historyPath));
   else if (usageSpec.kind === 'antigravity-cli') chain.push(antigravityProvider(options.agyRunner ?? defaultAgyUsageRunner));
   else chain.push(unavailableProvider(usageSpec.unavailableReason ?? `${host}: no readable usage source, usage-aware pacing not applied`));
@@ -248,11 +256,14 @@ export const usageSourceFor = (host: Host, config: Record<string, unknown>, opti
 
 /** The host `run-context.json` in `campaignDir` records, or null when absent or unreadable. */
 export const readRecordedHost = (campaignDir: string): Host | null => {
+  const file = path.join(campaignDir, 'run-context.json');
+  if (!fs.existsSync(file)) return null;
   try {
-    const file = path.join(campaignDir, 'run-context.json');
-    const value = (readJsonFile(file, file) as { context?: { host?: { value?: unknown } } })?.context?.host?.value;
+    const value = (readJsonFile(file, file) as { context?: { host?: { value?: unknown } } } | null)?.context?.host?.value;
     return isHost(value) ? value : null;
-  } catch {
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`warning: unreadable run-context.json (${message.includes(file) ? message : `${file}: ${message}`})`);
     return null;
   }
 };

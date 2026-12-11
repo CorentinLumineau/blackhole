@@ -1,0 +1,620 @@
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { spawnSync } from 'child_process';
+import { checkForgeAuthSync } from './lib/forge-doctor.ts';
+import { resolveForgeForRepo } from './lib/forge-detection.ts';
+import type { ForgeType } from './lib/forge-adapter/types.ts';
+import { FORGE_AUTO_SYNC } from './lib/config-defaults.ts';
+import { readJsonFile } from './lib/fs.ts';
+import { flattenConfigKeys } from './checks/config-registration.check.ts';
+import { AGENT_NAMES } from './lib/build/facts.ts';
+import { readPrSizing, resolveEffectiveMode } from './lib/pr-sizing.ts';
+import { readReleaseHoldPaths, readVersionBump } from './lib/version-bump-model.ts';
+import { checkStateWrite } from './lib/repo-state-kind.ts';
+import { lintWaiverText, waiverLintTargets } from './lib/dispatch-waiver-lint.ts';
+import { inheritedGitEnvConflict, type GitLocation } from './lib/git-env-guard.ts';
+import {
+  collectCampaignDirs,
+  evaluateStateProtection,
+  readSandboxSettings,
+  resolveProtectedStatePaths,
+} from './lib/state-protection.ts';
+import { detectForCampaign } from './peer-campaigns.ts';
+import { detectMultiHarnessDrift, type HarnessName } from './lib/plugin-drift.ts';
+
+const DEFAULT_CONFIG_PATH = '.blackhole/config.json';
+
+export type CheckSeverity = 'BLOCK' | 'WARN';
+export type CheckStatus = 'pass' | 'fail' | 'skip';
+export type DoctorCheck = {
+  id: string;
+  severity: CheckSeverity;
+  ok: boolean;
+  status?: CheckStatus;
+  detail?: string;
+};
+
+export function resolveCheckStatus(check: DoctorCheck): CheckStatus {
+  return check.status ?? (check.ok ? 'pass' : 'fail');
+}
+
+export const EXPECTED_BC_AGENTS = AGENT_NAMES.map((name) => `${name}.md`);
+
+/** Stale skill directory names one and two generations back (DR-2, #64). */
+const LEGACY_SKILL_NAMES = ['bc-campaign', 'backlog-campaign'] as const;
+
+const REQUIRED_CONFIG_KEYS = ['repo', 'target_branch', 'forge'] as const;
+
+export function validateConfigJson(content: string): { ok: boolean; detail?: string } {
+  let config: Record<string, unknown>;
+  try {
+    config = JSON.parse(content) as Record<string, unknown>;
+  } catch {
+    return { ok: false, detail: 'invalid JSON' };
+  }
+
+  for (const key of REQUIRED_CONFIG_KEYS) {
+    if (!config[key] || typeof config[key] !== 'string') {
+      return { ok: false, detail: `missing or invalid ${key}` };
+    }
+  }
+
+  return { ok: true };
+}
+
+export function checkCursorAgents(repoRoot: string): DoctorCheck {
+  const agentsDir = path.join(repoRoot, '.cursor', 'agents');
+  if (!fs.existsSync(agentsDir)) {
+    return {
+      id: 'D-AGENTS-01',
+      severity: 'BLOCK',
+      ok: false,
+      detail: '.cursor/agents/ missing — run `bun run build`',
+    };
+  }
+
+  const bcAgents = fs
+    .readdirSync(agentsDir)
+    .filter((f) => (EXPECTED_BC_AGENTS as readonly string[]).includes(f));
+
+  const missing = EXPECTED_BC_AGENTS.filter((name) => !bcAgents.includes(name));
+  if (missing.length > 0) {
+    return {
+      id: 'D-AGENTS-01',
+      severity: 'BLOCK',
+      ok: false,
+      detail: `expected ${EXPECTED_BC_AGENTS.length} agent .md files, found ${bcAgents.length} — run \`bun run build\` (missing: ${missing.join(', ')})`,
+    };
+  }
+
+  return { id: 'D-AGENTS-01', severity: 'BLOCK', ok: true };
+}
+
+export function checkStaleGlobalSkill(homeDir: string): DoctorCheck {
+  for (const name of LEGACY_SKILL_NAMES) {
+    const stalePath = path.join(homeDir, '.agents', 'skills', name);
+    if (fs.existsSync(stalePath)) {
+      return {
+        id: 'D-SKILL-01',
+        severity: 'WARN',
+        ok: false,
+        detail: `stale skill at ${stalePath} — remove or migrate to blackhole`,
+      };
+    }
+  }
+  return { id: 'D-SKILL-01', severity: 'WARN', ok: true };
+}
+
+export function resolveSymlinkTarget(linkPath: string): string {
+  const target = fs.readlinkSync(linkPath);
+  return path.isAbsolute(target) ? target : path.resolve(path.dirname(linkPath), target);
+}
+
+/** One id per legacy Gemini plugin path (DR-2, #64) — zipped by index, not derived from a ternary. */
+const GEMINI_CHECK_IDS = ['D-GEMINI-01', 'D-GEMINI-02', 'D-GEMINI-03', 'D-GEMINI-04'] as const;
+
+export function checkGeminiSymlinks(paths: string[]): DoctorCheck[] {
+  return paths.map((linkPath, index) => {
+    const id = GEMINI_CHECK_IDS[index];
+
+    let stat: fs.Stats;
+    try {
+      stat = fs.lstatSync(linkPath);
+    } catch {
+      return { id, severity: 'WARN', ok: true };
+    }
+
+    if (!stat.isSymbolicLink()) {
+      return { id, severity: 'WARN', ok: true };
+    }
+
+    const resolved = resolveSymlinkTarget(linkPath);
+    if (fs.existsSync(resolved)) {
+      return { id, severity: 'WARN', ok: true };
+    }
+
+    return {
+      id,
+      severity: 'WARN',
+      ok: false,
+      detail: `broken symlink ${linkPath} → ${resolved}`,
+    };
+  });
+}
+
+const DRIFT_CHECK_IDS: Record<HarnessName, string> = {
+  claude: 'D-DRIFT-CLAUDE',
+  gemini: 'D-DRIFT-GEMINI',
+  cursor: 'D-DRIFT-CURSOR',
+  codex: 'D-DRIFT-CODEX',
+};
+
+/**
+ * WARN when a project vendors blackhole (vendor/blackhole) at a different version from installed
+ * Claude, Gemini, Cursor, or Codex plugins, or when `.gitmodules` declares `vendor/blackhole` as
+ * an uninitialized submodule. Marks non-vendored repos and absent harnesses as `skip`.
+ */
+export function checkPluginVersionDriftChecks(repoRoot: string, homeDir: string): DoctorCheck[] {
+  const report = detectMultiHarnessDrift({ repoRoot, homeDir });
+
+  if (report.status === 'not-vendored') {
+    return [
+      {
+        id: 'D-DRIFT-01',
+        severity: 'WARN',
+        ok: true,
+        status: 'skip',
+        detail: `skipped (${report.detail})`,
+      },
+    ];
+  }
+
+  if (report.status === 'uninitialized-submodule' || report.status === 'error') {
+    return [
+      {
+        id: 'D-DRIFT-01',
+        severity: 'WARN',
+        ok: false,
+        status: 'fail',
+        detail: report.detail,
+      },
+    ];
+  }
+
+  return report.harnesses.map((entry) => {
+    const id = DRIFT_CHECK_IDS[entry.harness];
+    if (entry.status === 'skip') {
+      return { id, severity: 'WARN', ok: true, status: 'skip', detail: entry.detail };
+    }
+    if (entry.status === 'match') {
+      return { id, severity: 'WARN', ok: true, status: 'pass', detail: entry.detail };
+    }
+    return { id, severity: 'WARN', ok: false, status: 'fail', detail: entry.detail };
+  });
+}
+
+/** True when `repoRoot` is a blackhole source checkout, the one tree where `bun run verify` exists. */
+export function isBlackholeCheckout(repoRoot: string): boolean {
+  const pkgPath = path.join(repoRoot, 'package.json');
+  if (!fs.existsSync(pkgPath) || !fs.existsSync(path.join(repoRoot, 'scripts', 'verify.ts'))) return false;
+  try {
+    return (readJsonFile(pkgPath, pkgPath) as { name?: unknown }).name === 'blackhole';
+  } catch {
+    return false;
+  }
+}
+
+/** Reports the declared and the effective PR sizing mode, and warns when they diverge or the block is malformed. */
+export function checkPrSizing(config: Record<string, unknown>): DoctorCheck {
+  const id = 'D-PRSIZING-01';
+  try {
+    const { declared, effective, reasons } = resolveEffectiveMode(readPrSizing(config));
+    const why = reasons.length ? ` (${reasons.join('; ')})` : '';
+    return {
+      id,
+      severity: 'WARN',
+      ok: declared === effective,
+      detail: `pr_sizing declared=${declared} effective=${effective}${why}`,
+    };
+  } catch (error) {
+    return { id, severity: 'WARN', ok: false, detail: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/** Reports the repo's release config (`release.version_bump` and `release.hold_paths`); an invalid `release` key is the failure. */
+export function checkVersionBump(config: Record<string, unknown>): DoctorCheck {
+  const id = 'D-RELEASE-01';
+  try {
+    const { model, declared } = readVersionBump(config);
+    const holdPaths = readReleaseHoldPaths(config);
+    const holdSummary = holdPaths.length ? `; release.hold_paths ${holdPaths.length} pattern(s)` : '';
+    return { id, severity: 'WARN', ok: true, detail: `release.version_bump ${model} (${declared ? 'declared' : 'default, undeclared'})${holdSummary}` };
+  } catch (error) {
+    return { id, severity: 'WARN', ok: false, detail: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/** Flags text a worker reads that tells it to continue past, ignore or treat as fine a dispatch-gate refusal. Advisory: the gate itself refuses. */
+export function checkDispatchWaiver(repoRoot: string): DoctorCheck {
+  const id = 'D-DISPATCH-01';
+  const hits = waiverLintTargets(repoRoot).flatMap((file) =>
+    lintWaiverText(fs.readFileSync(file, 'utf8')).map((f) => `${path.relative(repoRoot, file)}:${f.line}`),
+  );
+  if (hits.length === 0) return { id, severity: 'WARN', ok: true };
+  const shown = hits.slice(0, 5).join(', ');
+  const more = hits.length > 5 ? `, +${hits.length - 5} more` : '';
+  return { id, severity: 'WARN', ok: false, detail: `text waives a dispatch refusal: ${shown}${more}` };
+}
+
+/** Reports kernel sandbox state-protection posture (`kernel-protected`, `detect-only`, or `unavailable`, ADR-081). Advisory `WARN` only. */
+export function checkStateProtection(
+  repoRoot: string,
+  opts: {
+    homeDir?: string;
+    env?: NodeJS.ProcessEnv;
+    platform?: NodeJS.Platform;
+    peerWorktrees?: readonly string[];
+  } = {},
+): DoctorCheck {
+  const id = 'D-SANDBOX-01';
+  const homeDir = opts.homeDir ?? os.homedir();
+  const env = opts.env ?? process.env;
+  const platform = opts.platform ?? process.platform;
+  const campaignDir = path.join(repoRoot, '.blackhole');
+
+  let peerWorktrees = opts.peerWorktrees;
+  if (peerWorktrees === undefined) {
+    try {
+      const detected = fs.existsSync(campaignDir) ? detectForCampaign(campaignDir) : null;
+      peerWorktrees = detected ? detected.peers.map((p) => p.worktree) : [];
+    } catch {
+      peerWorktrees = [];
+    }
+  }
+
+  const dirs = collectCampaignDirs(repoRoot, { peerWorktrees });
+  const protectedPaths = resolveProtectedStatePaths(dirs);
+  if (protectedPaths.length === 0) {
+    return { id, severity: 'WARN', ok: true, detail: 'no .blackhole state files present' };
+  }
+
+  const settingsPath = path.join(homeDir, '.claude', 'settings.json');
+  const { settings, error } = readSandboxSettings(settingsPath);
+  const evaluation = evaluateStateProtection({
+    protectedPaths,
+    settings,
+    settingsError: error,
+    env,
+    platform,
+  });
+
+  return {
+    id,
+    severity: 'WARN',
+    ok: evaluation.posture === 'kernel-protected',
+    detail: `${evaluation.posture} (${evaluation.protectedPaths.length} state path(s); ${evaluation.reason})`,
+  };
+}
+
+export function exitCodeFromChecks(checks: DoctorCheck[]): number {
+  const blockFailed = checks.some((c) => c.severity === 'BLOCK' && resolveCheckStatus(c) === 'fail');
+  return blockFailed ? 1 : 0;
+}
+
+function resolveConfigPath(repoRoot: string): string {
+  if (process.env.CAMPAIGN_CONFIG) {
+    return process.env.CAMPAIGN_CONFIG;
+  }
+  return path.join(repoRoot, DEFAULT_CONFIG_PATH);
+}
+
+function runVerify(repoRoot: string): DoctorCheck {
+  if (process.env.DOCTOR_SKIP_VERIFY === '1') {
+    return { id: 'D-VERIFY-01', severity: 'BLOCK', ok: true };
+  }
+
+  const result = spawnSync('bun', ['run', 'verify'], {
+    cwd: repoRoot,
+    stdio: 'pipe',
+    encoding: 'utf-8',
+  });
+
+  if (result.status !== 0) {
+    const detail =
+      result.stderr?.trim() || result.stdout?.trim() || `verify exited with code ${result.status}`;
+    return { id: 'D-VERIFY-01', severity: 'BLOCK', ok: false, detail };
+  }
+
+  return { id: 'D-VERIFY-01', severity: 'BLOCK', ok: true };
+}
+
+function checkConfigExists(configPath: string): DoctorCheck {
+  if (!fs.existsSync(configPath)) {
+    return {
+      id: 'D-CONFIG-01',
+      severity: 'BLOCK',
+      ok: false,
+      detail: `${configPath} not found`,
+    };
+  }
+  return { id: 'D-CONFIG-01', severity: 'BLOCK', ok: true };
+}
+
+function checkConfigValid(configPath: string): DoctorCheck {
+  const content = fs.readFileSync(configPath, 'utf-8');
+  const result = validateConfigJson(content);
+  if (!result.ok) {
+    return {
+      id: 'D-CONFIG-02',
+      severity: 'BLOCK',
+      ok: false,
+      detail: result.detail,
+    };
+  }
+  return { id: 'D-CONFIG-02', severity: 'BLOCK', ok: true };
+}
+
+function loadRetiredConfigKeys(): string[] {
+  const pluginRoot = path.resolve(import.meta.dirname, '..');
+  const candidates = [
+    path.join(pluginRoot, 'src', 'references', 'retired-config-keys.json'),
+    path.join(pluginRoot, 'skills', 'blackhole', 'references', 'retired-config-keys.json'),
+    path.join(pluginRoot, 'references', 'retired-config-keys.json'),
+  ];
+  for (const filePath of candidates) {
+    if (!fs.existsSync(filePath)) continue;
+    const raw = fs.readFileSync(filePath, 'utf-8').replace(/\s*<!--\s*GENERATED[\s\S]*?-->\s*$/u, '');
+    const parsed = JSON.parse(raw) as { keys?: unknown };
+    if (Array.isArray(parsed.keys)) {
+      return parsed.keys.filter((k): k is string => typeof k === 'string');
+    }
+  }
+  return [];
+}
+
+function collectEmptyObjectKeys(obj: Record<string, unknown>, prefix = ''): string[] {
+  const keys: string[] = [];
+  for (const [k, v] of Object.entries(obj)) {
+    const dotted = prefix ? `${prefix}.${k}` : k;
+    if (v !== null && typeof v === 'object' && !Array.isArray(v)) {
+      const entries = Object.entries(v as Record<string, unknown>);
+      if (entries.length === 0) {
+        keys.push(dotted);
+      } else {
+        keys.push(...collectEmptyObjectKeys(v as Record<string, unknown>, dotted));
+      }
+    }
+  }
+  return keys;
+}
+
+/** Warns when `.blackhole/config.json` still carries keys listed in `retired-config-keys.json` (advisory `WARN`, never blocks legacy repos). */
+export function checkRetiredConfigKeys(
+  config: Record<string, unknown>,
+  retiredKeys: readonly string[] = loadRetiredConfigKeys(),
+): DoctorCheck {
+  const id = 'D-CONFIG-03';
+  const allKeys = [...flattenConfigKeys(config), ...collectEmptyObjectKeys(config)];
+  const matched = [...new Set(allKeys.filter((k) => retiredKeys.some((r) => k === r || k.startsWith(`${r}.`))))];
+  if (matched.length === 0) {
+    return { id, severity: 'WARN', ok: true };
+  }
+  return {
+    id,
+    severity: 'WARN',
+    ok: false,
+    detail: `retired config key(s) present: ${matched.join(', ')} — remove them (ignored at runtime)`,
+  };
+}
+
+/** WARN row for the state kind of the campaign repo (blackhole-state.md § State kind per repo):
+ * `tracked` or `local`, or the refusal `checkStateWrite` would give. Null outside a git work tree. */
+export function checkStateKind(repoRoot: string, config: Record<string, unknown>): DoctorCheck | null {
+  const inside = spawnSync('git', ['rev-parse', '--is-inside-work-tree'], { cwd: repoRoot, encoding: 'utf-8' });
+  if (inside.status !== 0) return null;
+  const result = checkStateWrite({
+    repo: config.repo as string,
+    path: repoRoot,
+    targetBranch: config.target_branch as string,
+  });
+  if (result.ok) return { id: 'state-kind', severity: 'WARN', ok: true, detail: result.kind };
+  return { id: 'state-kind', severity: 'WARN', ok: false, detail: result.message };
+}
+
+function checkForgeResolution(
+  repoRoot: string,
+  config: Record<string, unknown>,
+): DoctorCheck {
+  const forgeField = typeof config.forge === 'string' ? config.forge : undefined;
+  const resolved = resolveForgeForRepo(repoRoot, forgeField);
+  if (!resolved.ok) {
+    return { id: 'D-FORGE-01', severity: 'BLOCK', ok: false, detail: resolved.detail };
+  }
+  return {
+    id: 'D-FORGE-01',
+    severity: 'BLOCK',
+    ok: true,
+    detail: `forge=${resolved.forge} (${resolved.source})`,
+  };
+}
+
+function runForgeAuthCheck(forge: ForgeType): DoctorCheck {
+  const status = checkForgeAuthSync(forge);
+  if (!status.ok) {
+    return { id: 'D-GH-01', severity: 'BLOCK', ok: false, detail: status.detail };
+  }
+  return { id: 'D-GH-01', severity: 'BLOCK', ok: true, detail: status.host ?? undefined };
+}
+
+function runGhAuth(repoRoot: string, config: Record<string, unknown>): DoctorCheck {
+  const resolved = resolveForgeForRepo(
+    repoRoot,
+    typeof config.forge === 'string' ? config.forge : undefined,
+  );
+  if (!resolved.ok) {
+    return { id: 'D-GH-01', severity: 'BLOCK', ok: false, detail: resolved.detail };
+  }
+  return runForgeAuthCheck(resolved.forge);
+}
+
+export function formatCheckLine(check: DoctorCheck): string {
+  const status = resolveCheckStatus(check);
+  const displayIcon =
+    status === 'skip'
+      ? '-'
+      : status === 'pass'
+        ? '✓'
+        : check.severity === 'WARN'
+          ? '⚠'
+          : '✗';
+  return `  ${displayIcon} ${check.id}${check.detail ? ` — ${check.detail}` : ''}`;
+}
+
+export function formatDoctorSummary(checks: DoctorCheck[]): string {
+  let blockPassed = 0;
+  let blockFailed = 0;
+  let warnCount = 0;
+  let skippedCount = 0;
+
+  for (const check of checks) {
+    const status = resolveCheckStatus(check);
+    if (status === 'skip') {
+      skippedCount++;
+    } else if (check.severity === 'BLOCK') {
+      if (status === 'pass') blockPassed++;
+      else blockFailed++;
+    } else if (status === 'fail') {
+      warnCount++;
+    }
+  }
+
+  return `${blockPassed} BLOCK passed, ${blockFailed} BLOCK failed, ${warnCount} WARN, ${skippedCount} skipped`;
+}
+
+function printCheck(check: DoctorCheck): void {
+  console.log(formatCheckLine(check));
+}
+
+const CHECKOUT_ONLY_CHECK_IDS = ['D-VERIFY-01', 'D-AGENTS-01'] as const;
+
+/**
+ * `D-GITENV-01`: an inherited `GIT_DIR`, `GIT_WORK_TREE` or `GIT_INDEX_FILE` overrides `cwd` for
+ * every bare `git` call, so each git-backed check below would silently inspect another repo.
+ * `null` when none is set (or `repoRoot` is not a git repo); `ok: true` when set but in agreement.
+ */
+export function checkGitEnv(repoRoot: string, env: NodeJS.ProcessEnv = process.env): DoctorCheck | null {
+  const set = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE'].filter((name) => (env[name] ?? '') !== '');
+  if (set.length === 0) return null;
+  const conflict = inheritedGitEnvConflict(repoRoot, env);
+  if (!conflict) return { id: 'D-GITENV-01', severity: 'BLOCK', ok: true, detail: `${set.join(', ')} set, agrees with ${repoRoot}` };
+  const where = (loc: GitLocation | null): string => (loc ? `${loc.toplevel} (git dir ${loc.gitDir}, index ${loc.index})` : 'an unresolvable location');
+  return {
+    id: 'D-GITENV-01',
+    severity: 'BLOCK',
+    ok: false,
+    detail:
+      `${conflict.vars.join(', ')} set: git resolves to ${where(conflict.inherited)}, not ${where(conflict.expected)}. ` +
+      'Run `unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE`, or launch with `env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE`.',
+  };
+}
+
+/** One printed line naming the checkout-only checks `runDoctorChecks` skipped, or null when none were. */
+export function checkoutSkipNote(inCheckout: boolean): string | null {
+  return inCheckout ? null : `  - ${CHECKOUT_ONLY_CHECK_IDS.join(', ')} — skipped (not a blackhole checkout)`;
+}
+
+/**
+ * Runs the doctor against the campaign in `repoRoot`, the working directory by default: an
+ * installed plugin is invoked from the consumer repo, so the plugin's own directory is never the
+ * campaign. `D-VERIFY-01` and `D-AGENTS-01` only run in a blackhole checkout: they check the
+ * checkout's own build (`bun run verify`, `bun run build` output), which a consumer repo has not got.
+ */
+export function runDoctorChecks(
+  repoRoot: string = process.cwd(),
+  opts: { homeDir?: string } = {},
+): DoctorCheck[] {
+  const checks: DoctorCheck[] = [];
+
+  // First, so every git-backed check after it is already known to be tainted.
+  const gitEnv = checkGitEnv(repoRoot);
+  if (gitEnv) checks.push(gitEnv);
+
+  const inCheckout = isBlackholeCheckout(repoRoot);
+  if (inCheckout) checks.push(runVerify(repoRoot));
+
+  const configPath = resolveConfigPath(repoRoot);
+  const hasExplicitConfig = Boolean(process.env.CAMPAIGN_CONFIG);
+  const skipCampaignConfig = inCheckout && !hasExplicitConfig && !fs.existsSync(configPath);
+
+  if (skipCampaignConfig) {
+    checks.push({
+      id: 'D-CONFIG-01',
+      severity: 'BLOCK',
+      ok: true,
+      status: 'skip',
+      detail: 'skipped (blackhole checkout without .blackhole/config.json)',
+    });
+  } else {
+    checks.push(checkConfigExists(configPath));
+
+    if (resolveCheckStatus(checks[checks.length - 1]) === 'pass') {
+      checks.push(checkConfigValid(configPath));
+
+      if (resolveCheckStatus(checks[checks.length - 1]) === 'pass') {
+        const config = readJsonFile(configPath, configPath) as Record<string, unknown>;
+        checks.push(checkRetiredConfigKeys(config));
+        checks.push(checkPrSizing(config));
+        checks.push(checkVersionBump(config));
+        checks.push(
+          checkForgeResolution(repoRoot, config),
+        );
+        // Forge CLI auth is checked whenever sync runs, which is always (`FORGE_AUTO_SYNC`); a legacy offline-sync key changes nothing.
+        if (FORGE_AUTO_SYNC && resolveCheckStatus(checks[checks.length - 1]) === 'pass') {
+          checks.push(runGhAuth(repoRoot, config));
+        }
+        const stateKind = checkStateKind(repoRoot, config);
+        if (stateKind) checks.push(stateKind);
+      }
+    }
+  }
+
+  const homeDir = opts.homeDir ?? os.homedir();
+  checks.push(checkDispatchWaiver(repoRoot));
+  checks.push(checkStateProtection(repoRoot, { homeDir }));
+
+  if (inCheckout) checks.push(checkCursorAgents(repoRoot));
+
+  checks.push(checkStaleGlobalSkill(homeDir));
+  checks.push(...checkPluginVersionDriftChecks(repoRoot, homeDir));
+
+  const geminiPaths = [
+    path.join(homeDir, '.gemini', 'config', 'plugins', 'backlog-campaign'),
+    path.join(repoRoot, '.agents', 'plugins', 'backlog-campaign'),
+    path.join(homeDir, '.gemini', 'config', 'plugins', 'bc-campaign'),
+    path.join(repoRoot, '.agents', 'plugins', 'bc-campaign'),
+  ];
+  checks.push(...checkGeminiSymlinks(geminiPaths));
+
+  return checks;
+}
+
+function main(): void {
+  console.log('blackhole doctor\n');
+
+  const checks = runDoctorChecks();
+  const skipNote = checkoutSkipNote(isBlackholeCheckout(process.cwd()));
+  if (skipNote) console.log(skipNote);
+
+  for (const check of checks) {
+    printCheck(check);
+  }
+
+  console.log(`\n${formatDoctorSummary(checks)}`);
+
+  process.exit(exitCodeFromChecks(checks));
+}
+
+if (import.meta.main) {
+  main();
+}

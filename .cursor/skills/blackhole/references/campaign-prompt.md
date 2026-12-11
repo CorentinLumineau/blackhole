@@ -28,7 +28,7 @@ Clarify and split (ALL issue sizes):
 - Get user sign-off on plan before implement workers when scope was unclear
 
 Docs governance spawn contract (binding when `docs_governance.enabled` resolves true):
-- Run `bun run scripts/campaign-status.ts config-summary` and copy every `Docs governance*` line from that output
+- Run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/campaign-status.ts config-summary` and copy every `Docs governance*` line from that output
   verbatim into SESSION_HANDOFF / orchestrator spawn text — never paraphrase on/off.
 - Never restate the docs-governance on/off state from memory or coordinator prose.
 

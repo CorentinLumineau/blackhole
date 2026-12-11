@@ -174,6 +174,9 @@ describe('readyHold', () => {
   test('names the gate that holds a ready entry, null when none does', () => {
     expect(readyHold(ready({ notes: 'awaiting-user-clarification' }))).toBe('owner');
     expect(readyHold(ready({ notes: PARK_REASON }))).toBe('owner');
+    expect(readyHold(ready({ labels: ['needs-owner'] }))).toBe('owner');
+    expect(readyHold(ready({ labels: ['gate:pending'] }), 'gate:pending')).toBe('owner');
+    expect(readyHold(ready({ labels: ['needs-owner'] }), 'gate:pending')).toBeNull();
     expect(readyHold(ready({ notes: 'another lane: in-progress:x' }))).toBe('foreign');
     expect(readyHold(ready({ notes: 'waiting-on-trunk-fix #4' }))).toBe('trunk-fix');
     expect(readyHold(ready({ notes: 'overlap with #9' }))).toBeNull();
@@ -185,6 +188,7 @@ describe('heldOf', () => {
   test('lists held drain entries and held ready entries by issue number with their reason', () => {
     const issues = {
       '3': ready({ notes: 'awaiting-user-clarification' }),
+      '4': ready({ labels: ['needs-owner'] }),
       '7': openPr({ dispatch: { receipt_id: 'r', role: 'implementer', step: 'review', at: 't' } }),
       '5': openPr({ notes: 'delivered-at-LGTM (leave-open)', ...facts('LGTM') }),
       '6': openPr(facts('LGTM')),
@@ -192,6 +196,7 @@ describe('heldOf', () => {
     } as Record<string, QueueIssue>;
     expect(heldOf(issues)).toEqual([
       { issue: 3, reason: 'owner' },
+      { issue: 4, reason: 'owner' },
       { issue: 5, reason: 'owner-merge' },
       { issue: 7, reason: 'running' },
     ]);
@@ -204,6 +209,25 @@ describe('ready entries behind a gate', () => {
     expect(orderReady(issues)).toEqual([2]);
     expect(spawn(issues, 4)).toEqual([2]);
     expect(heldOf(issues)).toEqual([{ issue: 1, reason: 'owner' }]);
+  });
+
+  test('a ready entry carrying needs-owner (or custom ownerGateLabel) is held as owner and never scheduled', () => {
+    const issues = {
+      '1': ready({ labels: ['blackhole/backlog', 'needs-owner'], pareto: p(10, 1) }),
+      '2': ready({ labels: ['blackhole/backlog'], pareto: p(5, 5) }),
+    } as Record<string, QueueIssue>;
+    expect(orderReady(issues)).toEqual([2]);
+    const plan = planWave({ campaigns: [{ repo: 'r', issues }], parallelMax: 4 });
+    expect(plan.units.map((u) => u.issue)).toEqual([2]);
+    expect(plan.held).toEqual([{ id: 'r#1', issue: 1, reason: 'owner' }]);
+
+    const customIssues = {
+      '1': ready({ labels: ['gate:pending'], pareto: p(10, 1) }),
+      '2': ready({ labels: ['needs-owner'], pareto: p(5, 5) }),
+    } as Record<string, QueueIssue>;
+    const customPlan = planWave({ campaigns: [{ repo: 'r', issues: customIssues, ownerGateLabel: 'gate:pending' }], parallelMax: 4 });
+    expect(customPlan.units.map((u) => u.issue)).toEqual([2]);
+    expect(customPlan.held).toEqual([{ id: 'r#1', issue: 1, reason: 'owner' }]);
   });
 });
 
@@ -478,6 +502,32 @@ describe('planWave fill order and holds', () => {
     const plan = wave({ '1': ready() });
     expect(plan).toMatchObject({ idle: true, units: [], slots: 4 });
     expect(reasonOf(plan, 1)).toBe('unscored');
+  });
+});
+
+describe('drainStep last_review fallback', () => {
+  const review = (status: 'approved' | 'changes_requested' | 'rethink') => ({ last_review: { status, head_sha: 'abc', at: '2026-12-11T00:00:00.000Z' } }) as QueueIssue;
+
+  test('changes_requested with no label verdict plans a fix-round', () => {
+    expect(drainStep(openPr({ ...review('changes_requested'), ...facts(null) }))).toEqual(worker('fix-round', 'heavy'));
+    expect(drainStep(openPr(review('changes_requested')))).toEqual(worker('fix-round', 'heavy'));
+  });
+  test('an ai-review label verdict wins over last_review', () => {
+    expect(drainStep(openPr({ ...review('changes_requested'), ...facts('LGTM') }))).toEqual(action('merge-gate'));
+    expect(drainStep(openPr({ ...review('rethink'), ...facts('LGTM') }))).toEqual(action('merge-gate'));
+  });
+  test('approved reads as LGTM, rethink is held for the owner, absent last_review still reviews', () => {
+    expect(drainStep(openPr({ ...review('approved'), ...facts(null) }))).toEqual(action('merge-gate'));
+    expect(drainStep(openPr({ ...review('approved'), notes: 'ci-red' }))).toEqual(worker('ci-fix', 'heavy'));
+    expect(drainStep(openPr({ ...review('rethink'), ...facts(null) }))).toEqual(held('owner'));
+    expect(drainStep(openPr(facts(null)))).toEqual(worker('review', 'light'));
+  });
+  test('planWave plans the fix-round and checkBatch accepts it', () => {
+    const issues = { '5': openPr({ ...review('changes_requested'), ...facts(null) }), '1': { status: 'ready' } } as never;
+    const plan = planWave({ campaigns: [{ repo: 'r', issues }], parallelMax: 4 });
+    expect(plan.units.find((u) => u.issue === 5)?.step).toBe('fix-round');
+    expect(checkBatch(issues, [5]).ok).toBe(true);
+    expect(checkBatch(issues, [1]).ok).toBe(false);
   });
 });
 

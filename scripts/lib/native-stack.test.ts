@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import { withTempDir } from './test-fixtures.ts';
 import {
   applyNativeStack,
   classifyStackApiResponse,
@@ -296,22 +296,22 @@ describe('guardNativeMember', () => {
 });
 
 describe('readRecordedStackApi', () => {
-  const dirWith = (content: string | null): string => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'native-stack-'));
-    if (content !== null) fs.writeFileSync(path.join(dir, 'run-context.json'), content);
-    return dir;
-  };
+  const readWith = (content: string | null) =>
+    withTempDir('native-stack-', (dir) => {
+      if (content !== null) fs.writeFileSync(path.join(dir, 'run-context.json'), content);
+      return readRecordedStackApi(dir);
+    });
 
   test('reads the recorded status', () => {
-    expect(readRecordedStackApi(dirWith(JSON.stringify({ stack_api: { status: 'available', reason: null } })))).toBe('available');
-    expect(readRecordedStackApi(dirWith(JSON.stringify({ stack_api: { status: 'unavailable', reason: 'x' } })))).toBe('unavailable');
+    expect(readWith(JSON.stringify({ stack_api: { status: 'available', reason: null } }))).toBe('available');
+    expect(readWith(JSON.stringify({ stack_api: { status: 'unavailable', reason: 'x' } }))).toBe('unavailable');
   });
 
   test('absent file, malformed JSON, missing or unknown value all read as unknown', () => {
-    expect(readRecordedStackApi(dirWith(null))).toBe('unknown');
-    expect(readRecordedStackApi(dirWith('{not json'))).toBe('unknown');
-    expect(readRecordedStackApi(dirWith('{}'))).toBe('unknown');
-    expect(readRecordedStackApi(dirWith(JSON.stringify({ stack_api: { status: 'bogus' } })))).toBe('unknown');
+    expect(readWith(null)).toBe('unknown');
+    expect(readWith('{not json')).toBe('unknown');
+    expect(readWith('{}')).toBe('unknown');
+    expect(readWith(JSON.stringify({ stack_api: { status: 'bogus' } }))).toBe('unknown');
   });
 });
 

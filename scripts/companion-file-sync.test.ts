@@ -16,6 +16,7 @@ import {
   resolveProjectName,
   ROOT_COMPANION_MD_FILES,
   runCompanionFileSync,
+  templatePath,
 } from './lib/companion-file-sync.ts';
 
 const root = path.resolve(import.meta.dir, '..');
@@ -329,3 +330,69 @@ describe('fixtures/companion-file-sync', () => {
     );
   });
 });
+
+describe('companion template plugin-root resolution', () => {
+  test('resolves from BLACKHOLE_PLUGIN_ROOT, then CLAUDE_PLUGIN_ROOT, then installRoot, then repoRoot fallback', () => {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-template-res-'));
+    try {
+      const makeRoot = (name: string, withTemplate: boolean): string => {
+        const dir = path.join(base, name);
+        fs.mkdirSync(dir, { recursive: true });
+        if (withTemplate) {
+          fs.mkdirSync(path.join(dir, 'templates', 'companion-files'), { recursive: true });
+          fs.writeFileSync(path.join(dir, 'templates', 'companion-files', 'ARCHITECTURE.md.template'), `# ${name}\n`);
+        }
+        return dir;
+      };
+
+      const bhRoot = makeRoot('bh-plugin', true);
+      const claudeRoot = makeRoot('claude-plugin', true);
+      const installRoot = makeRoot('install-root', true);
+      const emptyInstall = makeRoot('empty-install', false);
+      const consumerRepo = makeRoot('consumer-repo', false);
+      const repoWithTemplates = makeRoot('repo-with-templates', true);
+
+      expect(
+        templatePath(consumerRepo, 'ARCHITECTURE.md', {
+          env: { BLACKHOLE_PLUGIN_ROOT: bhRoot, CLAUDE_PLUGIN_ROOT: claudeRoot },
+          installRoot,
+        }),
+      ).toBe(path.join(bhRoot, 'templates', 'companion-files', 'ARCHITECTURE.md.template'));
+
+      expect(
+        templatePath(consumerRepo, 'ARCHITECTURE.md', {
+          env: { CLAUDE_PLUGIN_ROOT: claudeRoot },
+          installRoot,
+        }),
+      ).toBe(path.join(claudeRoot, 'templates', 'companion-files', 'ARCHITECTURE.md.template'));
+
+      expect(
+        templatePath(consumerRepo, 'ARCHITECTURE.md', {
+          env: {},
+          installRoot,
+        }),
+      ).toBe(path.join(installRoot, 'templates', 'companion-files', 'ARCHITECTURE.md.template'));
+
+      expect(
+        templatePath(repoWithTemplates, 'ARCHITECTURE.md', {
+          env: {},
+          installRoot: emptyInstall,
+        }),
+      ).toBe(path.join(repoWithTemplates, 'templates', 'companion-files', 'ARCHITECTURE.md.template'));
+    } finally {
+      fs.rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  test('createArchitectureFromTemplate succeeds in a consumer repo that has no local templates/ directory', () => {
+    const consumer = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-consumer-'));
+    try {
+      const repair = createArchitectureFromTemplate(consumer, 'consumer-app');
+      expect(repair?.vcode).toBe('V-ADA-01');
+      expect(fs.readFileSync(path.join(consumer, 'ARCHITECTURE.md'), 'utf-8')).toContain('# Architecture: consumer-app');
+    } finally {
+      fs.rmSync(consumer, { recursive: true, force: true });
+    }
+  });
+});
+
