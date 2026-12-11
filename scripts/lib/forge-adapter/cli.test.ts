@@ -7,15 +7,13 @@ import {
   runGh,
   runGhApi,
   runGhApiAsync,
-  runGhApiJson,
   runGhApiJsonAsync,
   runGhApiRestJson,
   runGhApiRestJsonAsync,
-  runGhApiText,
   runGhApiTextAsync,
   runGhAsync,
-  runGhJson,
-  runGhText,
+  runGhJsonAsync,
+  runGhTextAsync,
   setGhConcurrencyLimit,
 } from './cli.ts';
 import { FORGE_CLI_MAX_BUFFER } from './spawn.ts';
@@ -101,40 +99,6 @@ describe('cli (gh)', () => {
     expect(args.some((a) => a.includes('fake-owner-token'))).toBe(false);
   });
 
-  test('runGhJson parses stdout JSON and returns it', () => {
-    spawnSyncSpy = spyOn(childProcess, 'spawnSync').mockReturnValue(mockSpawnResult('{"number":5,"title":"pr"}', 0));
-
-    const row = runGhJson<{ number: number; title: string }>(['pr', 'view', '5'], {
-      repo: 'owner/repo',
-    });
-
-    expect(row).toEqual({ number: 5, title: 'pr' });
-  });
-
-  test('runGhJson throws with stderr on a non-zero exit', () => {
-    spawnSyncSpy = spyOn(childProcess, 'spawnSync').mockReturnValue(mockSpawnResult('', 1, 'connection refused'));
-
-    expect(() => runGhJson(['pr', 'view', '5'])).toThrow('connection refused');
-  });
-
-  test('runGhJson falls back to stdout, then a generic message, when stderr is empty', () => {
-    spawnSyncSpy = spyOn(childProcess, 'spawnSync').mockReturnValue(mockSpawnResult('partial output', 1));
-
-    expect(() => runGhJson(['pr', 'view', '5'])).toThrow('partial output');
-
-    spawnSyncSpy.mockReturnValue(mockSpawnResult('', 1));
-
-    expect(() => runGhJson(['pr', 'view', '5'])).toThrow('gh pr view 5 failed');
-  });
-
-  test('runGhText returns raw stdout on success and throws the same way on failure', () => {
-    spawnSyncSpy = spyOn(childProcess, 'spawnSync').mockReturnValue(mockSpawnResult('comment posted', 0));
-    expect(runGhText(['pr', 'comment', '5'])).toBe('comment posted');
-
-    spawnSyncSpy.mockReturnValue(mockSpawnResult('', 1, 'not found'));
-    expect(() => runGhText(['pr', 'comment', '5'])).toThrow('not found');
-  });
-
   test('runGh surfaces an ENOENT error untouched on the raw result', () => {
     const enoent = Object.assign(new Error('spawnSync gh ENOENT'), { code: 'ENOENT' });
     spawnSyncSpy = spyOn(childProcess, 'spawnSync').mockReturnValue({
@@ -156,52 +120,6 @@ describe('cli (gh)', () => {
     expect(result.stderr).toBe('');
   });
 
-  test('runGhApiJson wraps the endpoint in a gh api call and pins repo passthrough', () => {
-    spawnSyncSpy = spyOn(childProcess, 'spawnSync').mockReturnValue(mockSpawnResult('{"workflow_runs":[]}', 0));
-
-    const data = runGhApiJson<{ workflow_runs: unknown[] }>(
-      'repos/owner/repo/actions/runs?head_sha=abc',
-      { repo: 'owner/repo' },
-    );
-
-    expect(spawnSyncSpy).toHaveBeenCalledWith(
-      'gh',
-      ['api', 'repos/owner/repo/actions/runs?head_sha=abc', '--repo', 'owner/repo'],
-      { encoding: 'utf-8', maxBuffer: FORGE_CLI_MAX_BUFFER },
-    );
-    expect(data).toEqual({ workflow_runs: [] });
-  });
-
-  test('runGhApiText wraps the endpoint in a gh api call and returns raw text', () => {
-    spawnSyncSpy = spyOn(childProcess, 'spawnSync').mockReturnValue(mockSpawnResult('raw log output', 0));
-
-    const log = runGhApiText('repos/owner/repo/actions/jobs/9/logs', { repo: 'owner/repo' });
-
-    expect(spawnSyncSpy).toHaveBeenCalledWith(
-      'gh',
-      ['api', '--allow-escape-sequences', 'repos/owner/repo/actions/jobs/9/logs', '--repo', 'owner/repo'],
-      { encoding: 'utf-8', maxBuffer: FORGE_CLI_MAX_BUFFER },
-    );
-    expect(log).toBe('raw log output');
-  });
-
-  test('runGhApiText retries without the flag when an older gh rejects it as unknown', () => {
-    spawnSyncSpy = spyOn(childProcess, 'spawnSync')
-      .mockReturnValueOnce({ ...mockSpawnResult('', 1), stderr: 'unknown flag: --allow-escape-sequences' } as unknown as ReturnType<typeof childProcess.spawnSync>)
-      .mockReturnValueOnce(mockSpawnResult('old gh log', 0));
-
-    const log = runGhApiText('repos/owner/repo/actions/jobs/9/logs');
-
-    expect(spawnSyncSpy.mock.calls[1]?.[1]).toEqual(['api', 'repos/owner/repo/actions/jobs/9/logs']);
-    expect(log).toBe('old gh log');
-  });
-
-  test('runGhApiText throws on any other failure without retrying', () => {
-    spawnSyncSpy = spyOn(childProcess, 'spawnSync').mockReturnValue({ ...mockSpawnResult('', 1), stderr: 'HTTP 403' } as unknown as ReturnType<typeof childProcess.spawnSync>);
-
-    expect(() => runGhApiText('repos/owner/repo/actions/jobs/9/logs')).toThrow('HTTP 403');
-    expect(spawnSyncSpy).toHaveBeenCalledTimes(1);
-  });
   test('runGh raises the spawn buffer far above the 1 MiB default', () => {
     spawnSyncSpy = spyOn(childProcess, 'spawnSync').mockReturnValue(mockSpawnResult('ok', 0));
 
@@ -212,46 +130,7 @@ describe('cli (gh)', () => {
     expect(FORGE_CLI_MAX_BUFFER).toBeGreaterThanOrEqual(256 * 1024 * 1024);
   });
 
-  test('runGhJson reports ENOBUFS as a buffer overflow, not a JSON parse error over the cut output', () => {
-    const truncated = '[{"url":"https://example.test/1","body":"cut mid-str';
-    spawnSyncSpy = spyOn(childProcess, 'spawnSync').mockReturnValue({
-      ...mockSpawnResult(truncated, 0),
-      status: null,
-      signal: 'SIGTERM',
-      error: Object.assign(new Error('spawnSync gh ENOBUFS'), { code: 'ENOBUFS' }),
-    } as unknown as ReturnType<typeof childProcess.spawnSync>);
 
-    let message = '';
-    try {
-      runGhJson(['api', 'repos/o/r/pulls?per_page=100']);
-    } catch (err) {
-      message = (err as Error).message;
-    }
-
-    expect(message).toContain('ENOBUFS');
-    expect(message).toContain('gh api');
-    expect(message).toContain(String(FORGE_CLI_MAX_BUFFER));
-    expect(message).not.toContain('cut mid-str');
-    expect(message).not.toMatch(/JSON/);
-  });
-  test('runGhApiRestJson sends a JSON body on stdin with the raised buffer and parses the reply', () => {
-    spawnSyncSpy = spyOn(childProcess, 'spawnSync').mockReturnValue(mockSpawnResult('{"number":7}', 0));
-
-    const data = runGhApiRestJson<{ number: number }>('PATCH', 'repos/o/r/pulls/7', { title: 't' });
-
-    expect(spawnSyncSpy).toHaveBeenCalledWith(
-      'gh',
-      ['api', '-X', 'PATCH', 'repos/o/r/pulls/7', '--input', '-'],
-      { encoding: 'utf-8', maxBuffer: FORGE_CLI_MAX_BUFFER, input: '{"title":"t"}' },
-    );
-    expect(data).toEqual({ number: 7 });
-  });
-
-  test('runGhApiRestJson throws the stderr text on a non-zero exit', () => {
-    spawnSyncSpy = spyOn(childProcess, 'spawnSync').mockReturnValue(mockSpawnResult('', 1, 'HTTP 422: Validation Failed'));
-
-    expect(() => runGhApiRestJson('GET', 'repos/o/r/pulls')).toThrow('HTTP 422: Validation Failed');
-  });
 });
 
 function mockAsyncChild(reply: {
@@ -437,6 +316,31 @@ describe('cli async (gh)', () => {
     expect(spawnSpy.mock.calls[2]?.[1]).toEqual(['api', 'repos/o/r/actions/jobs/9/logs']);
 
     await expect(runGhApiTextAsync('repos/o/r/actions/jobs/9/logs')).rejects.toThrow('HTTP 403');
+  });
+
+  test('runGhJsonAsync and runGhTextAsync return the parsed or raw stdout and fall back from stderr to stdout to a generic message', async () => {
+    spawnSpy = spyOn(childProcess, 'spawn')
+      .mockImplementationOnce(() => mockAsyncChild({ stdout: '{"number":5}', status: 0 }))
+      .mockImplementationOnce(() => mockAsyncChild({ stdout: 'comment posted', status: 0 }))
+      .mockImplementationOnce(() => mockAsyncChild({ stderr: 'connection refused', status: 1 }))
+      .mockImplementationOnce(() => mockAsyncChild({ stdout: 'partial output', status: 1 }))
+      .mockImplementationOnce(() => mockAsyncChild({ status: 1 }));
+
+    expect(await runGhJsonAsync<{ number: number }>(['pr', 'view', '5'], { repo: 'o/r' })).toEqual({ number: 5 });
+    expect(spawnSpy.mock.calls[0]?.[1]).toEqual(['pr', 'view', '5', '--repo', 'o/r']);
+    expect(await runGhTextAsync(['pr', 'comment', '5'])).toBe('comment posted');
+    await expect(runGhJsonAsync(['pr', 'view', '5'])).rejects.toThrow('connection refused');
+    await expect(runGhTextAsync(['pr', 'view', '5'])).rejects.toThrow('partial output');
+    await expect(runGhJsonAsync(['pr', 'view', '5'])).rejects.toThrow('gh pr view 5 failed');
+  });
+
+  test('runGhApiRestJsonAsync names a timeout and reports a non-zero exit like the blocking twin', async () => {
+    spawnSpy = spyOn(childProcess, 'spawn')
+      .mockImplementationOnce(() => mockAsyncChild({ neverClose: true }))
+      .mockImplementationOnce(() => mockAsyncChild({ stderr: 'HTTP 500', status: 1 }));
+
+    await expect(runGhApiRestJsonAsync('GET', 'repos/o/r', undefined, { timeoutMs: 5 })).rejects.toThrow('timed out after 5ms');
+    await expect(runGhApiRestJsonAsync('GET', 'repos/o/r')).rejects.toThrow('HTTP 500');
   });
 
   test('concurrency benchmark: 6 parallel 100ms runGhAsync calls complete in < 250ms (overlapping on the event loop)', async () => {

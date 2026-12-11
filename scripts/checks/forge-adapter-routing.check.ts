@@ -2,7 +2,9 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { root, type CheckResult } from './check-utils.ts';
 
-// Issue #679/#680/#681: forge CLI spawns only in forge-adapter/*-cli.ts.
+// Issue #679/#680/#681: forge CLI spawns only in forge-adapter/*-cli.ts. A forge CLI file may hold
+// both a blocking `spawnSync` and a non-blocking `spawn` site (`gh`: `runGh`, `runGhAsync`); the
+// pattern below flags either form outside the allowlisted file.
 
 const SCRIPTS_DIR = path.join(root, 'scripts');
 

@@ -75,54 +75,51 @@ type RestStackRow = {
   pull_requests?: { number: number; state: string; head?: { ref?: string; sha?: string } }[];
 };
 
+/** Open stacks of one page of rows, each with its open members. */
+const openStacksOf = (rows: RestStackRow[]): ForgeStack[] =>
+  rows
+    .filter((row) => row.open === true)
+    .map((row) => ({
+      number: row.number,
+      open: true,
+      base: row.base?.ref ?? '',
+      members: (row.pull_requests ?? [])
+        .filter((pr) => pr.state === 'open')
+        .map((pr) => ({ number: pr.number, state: pr.state, headRef: pr.head?.ref ?? '', headSha: pr.head?.sha ?? '' })),
+    }));
+
+const stacksEndpoint = (repo: string, page: number): string => `repos/${repo}/stacks?per_page=${BLOCKER_PAGE}&page=${page}`;
+const stacksReadError = (stderr: string): Error => new Error(stderr.trim() || 'reading the native stacks failed');
+const stacksOverrun = (repo: string): Error => new Error(`${repo} lists more than ${BLOCKER_PAGE * BLOCKER_MAX_PAGES} native stacks`);
+
 /**
  * Every open native stack of `repo`, with its open members. Pages of 100, at most
  * `BLOCKER_MAX_PAGES`; an overrun or any non-zero status throws, because an unread stack list must
- * never look like "no stacks".
+ * never look like "no stacks". Blocking: `scripts/stack-repair.ts` is a synchronous call chain.
  */
 export function listNativeStacks(repo: string): ForgeStack[] {
   const stacks: ForgeStack[] = [];
   for (let page = 1; page <= BLOCKER_MAX_PAGES; page++) {
-    const result = runGhApi('GET', `repos/${repo}/stacks?per_page=${BLOCKER_PAGE}&page=${page}`);
-    if (result.status !== 0) throw new Error(result.stderr.trim() || 'reading the native stacks failed');
+    const result = runGhApi('GET', stacksEndpoint(repo, page));
+    if (result.status !== 0) throw stacksReadError(result.stderr);
     const rows = JSON.parse(result.stdout || '[]') as RestStackRow[];
-    for (const row of rows) {
-      if (row.open !== true) continue;
-      stacks.push({
-        number: row.number,
-        open: true,
-        base: row.base?.ref ?? '',
-        members: (row.pull_requests ?? [])
-          .filter((pr) => pr.state === 'open')
-          .map((pr) => ({ number: pr.number, state: pr.state, headRef: pr.head?.ref ?? '', headSha: pr.head?.sha ?? '' })),
-      });
-    }
+    stacks.push(...openStacksOf(rows));
     if (rows.length < BLOCKER_PAGE) return stacks;
   }
-  throw new Error(`${repo} lists more than ${BLOCKER_PAGE * BLOCKER_MAX_PAGES} native stacks`);
+  throw stacksOverrun(repo);
 }
 
 /** Async counterpart to `listNativeStacks`. */
 export async function listNativeStacksAsync(repo: string): Promise<ForgeStack[]> {
   const stacks: ForgeStack[] = [];
   for (let page = 1; page <= BLOCKER_MAX_PAGES; page++) {
-    const result = await runGhApiAsync('GET', `repos/${repo}/stacks?per_page=${BLOCKER_PAGE}&page=${page}`);
-    if (result.status !== 0) throw new Error(result.stderr.trim() || 'reading the native stacks failed');
+    const result = await runGhApiAsync('GET', stacksEndpoint(repo, page));
+    if (result.status !== 0) throw stacksReadError(result.stderr);
     const rows = JSON.parse(result.stdout || '[]') as RestStackRow[];
-    for (const row of rows) {
-      if (row.open !== true) continue;
-      stacks.push({
-        number: row.number,
-        open: true,
-        base: row.base?.ref ?? '',
-        members: (row.pull_requests ?? [])
-          .filter((pr) => pr.state === 'open')
-          .map((pr) => ({ number: pr.number, state: pr.state, headRef: pr.head?.ref ?? '', headSha: pr.head?.sha ?? '' })),
-      });
-    }
+    stacks.push(...openStacksOf(rows));
     if (rows.length < BLOCKER_PAGE) return stacks;
   }
-  throw new Error(`${repo} lists more than ${BLOCKER_PAGE * BLOCKER_MAX_PAGES} native stacks`);
+  throw stacksOverrun(repo);
 }
 
 // Every call is a REST call through `gh api` (ADR-048). The porcelain commands (`gh issue list`,
