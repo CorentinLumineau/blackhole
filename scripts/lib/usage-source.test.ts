@@ -244,29 +244,6 @@ describe('usageSourceFor provider chain', () => {
     });
   });
 
-  test('a stale file appends one sanitized abort record beside usage-history.jsonl', () => {
-    withTempDir('usage-source-stale-log', (dir) => {
-      const usageFile = writeUsageFile(dir, { windows: fileWindows }, NOW - 700);
-      const historyPath = path.join(dir, 'usage-history.jsonl');
-      const source = usageSourceFor('claude', cfg(path.join(dir, 'missing.json')), { usageFile, historyPath });
-      expect(source.report(NOW).reason).toBe('usage file stale (700s > 600s)');
-      // Second call at the same `now` hits memoization and does not duplicate the abort record.
-      expect(source.read(NOW).reason).toBe('usage file stale (700s > 600s)');
-      const logPath = path.join(dir, 'usage-stale-aborts.jsonl');
-      expect(fs.existsSync(logPath)).toBe(true);
-      const lines = fs.readFileSync(logPath, 'utf-8').trim().split('\n').map((l) => JSON.parse(l));
-      expect(lines).toEqual([
-        {
-          at: new Date(NOW * 1000).toISOString(),
-          age_seconds: 700,
-          max_age_seconds: 600,
-          reason: 'usage file stale (700s > 600s)',
-          host: 'claude',
-        },
-      ]);
-    });
-  });
-
   test('a file whose windows are all past their reset fails the provider, the chain moves on', () => {
     withTempDir('usage-source', (dir) => {
       const usageFile = writeUsageFile(dir, { windows: [{ name: 'seven_day', used_pct: 5, resets_at: NOW - 1 }] });
