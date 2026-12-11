@@ -856,3 +856,184 @@ describe('syncQueue — keeps an adopted entry adopted', () => {
     expect(r.queue.issues['5']).toMatchObject({ status: 'blocked', notes: 'another lane: agent:cursor' });
   });
 });
+
+describe('syncQueue — same-lane peer PR guard', () => {
+  const nowMs = Date.parse(NOW);
+  const ago = (h: number): string => new Date(nowMs - h * 3_600_000).toISOString();
+  const PEER = 'a1b2c3d4-0000-4000-8000-000000000001';
+  const MAIN_ONLY = new Set(['main']);
+
+  test('(a) cross-clone same-prefix open PR (Closes #N and branch-only Part of #N) is held, not linked, and does not advance phase', () => {
+    const closingPr = pr(101, { headRefName: 'blackhole/issue-1', body: 'Closes #1' });
+    const branchOnlyPr = pr(102, { headRefName: 'blackhole/issue-2-peer', body: 'Part of #2' });
+    const readyQueue = {
+      issues: {
+        '1': { title: 'Issue 1', phase: 'plan', status: 'ready', pr: null, notes: null },
+      },
+    };
+    const r = sync({
+      queue: readyQueue,
+      issues: [issue(1), issue(2)],
+      prs: [closingPr, branchOnlyPr],
+      localBranches: MAIN_ONLY,
+    });
+    expect(r.linked).toEqual([]);
+    expect(r.queue.issues['1']).toMatchObject({ status: 'blocked', phase: 'plan', pr: null, notes: 'open PR: blackhole/issue-1' });
+    expect(r.queue.issues['2']).toMatchObject({ status: 'blocked', phase: 'handle', pr: null, notes: 'open PR: blackhole/issue-2-peer' });
+  });
+
+  test('(b) configured-lane same-lane peer PR absent from localBranches is held and not linked (including empty headRefName fallback)', () => {
+    const peerPr = pr(201, { headRefName: 'acct-a/issue-10', body: 'Closes #10' });
+    const emptyBranchPr = pr(202, { headRefName: '', body: 'Closes #11' });
+    const r = sync({
+      lane: 'acct-a',
+      issues: [
+        issue(10, { labels: [{ name: 'in-progress:acct-a' }], updatedAt: ago(1) }),
+        issue(11, { labels: [{ name: 'in-progress:acct-a' }], updatedAt: ago(1) }),
+      ],
+      prs: [peerPr, emptyBranchPr],
+      localBranches: MAIN_ONLY,
+    });
+    expect(r.linked).toEqual([]);
+    expect(r.queue.issues['10']).toMatchObject({ status: 'blocked', phase: 'handle', pr: null, notes: 'open PR: acct-a/issue-10' });
+    expect(r.queue.issues['11']).toMatchObject({ status: 'blocked', phase: 'handle', pr: null, notes: 'open PR: #202' });
+  });
+
+  test('(c) own local branch present in localBranches links the PR and advances to review', () => {
+    const ownPr = pr(301, { headRefName: 'blackhole/issue-3', body: 'Closes #3' });
+    const r = sync({
+      queue: { issues: { '3': { title: 'Issue 3', phase: 'implement', status: 'ready', pr: null, notes: null } } },
+      issues: [issue(3)],
+      prs: [ownPr],
+      localBranches: new Set(['main', 'blackhole/issue-3']),
+    });
+    expect(r.linked).toEqual([3]);
+    expect(r.queue.issues['3']).toMatchObject({ status: 'ready', phase: 'review', pr: 301, notes: null });
+  });
+
+  test('(d) already-linked PR stays linked even when localBranches is empty', () => {
+    const ownPr = pr(401, { headRefName: 'blackhole/issue-4', body: 'Closes #4' });
+    const r = sync({
+      queue: { issues: { '4': { title: 'Issue 4', phase: 'review', status: 'ready', pr: 401, notes: null } } },
+      issues: [issue(4)],
+      prs: [ownPr],
+      localBranches: new Set(),
+    });
+    expect(r.linked).toEqual([]);
+    expect(r.queue.issues['4']).toMatchObject({ status: 'ready', phase: 'review', pr: 401, notes: null });
+  });
+
+  test('(e) higher-numbered own PR (in localBranches or already linked) beats a lower-numbered unowned peer PR without a hold', () => {
+    const peerPr1 = pr(500, { headRefName: 'blackhole/issue-5-peer', body: 'Closes #5' });
+    const ownLocalPr = pr(501, { headRefName: 'blackhole/issue-5-mine', body: 'Closes #5' });
+    const peerPr2 = pr(510, { headRefName: 'blackhole/issue-6-peer', body: 'Closes #6' });
+    const ownLinkedPr = pr(511, { headRefName: 'blackhole/issue-6-mine', body: 'Closes #6' });
+    const r = sync({
+      queue: {
+        issues: {
+          '5': { title: 'Issue 5', phase: 'implement', status: 'ready', pr: null, notes: null },
+          '6': { title: 'Issue 6', phase: 'review', status: 'ready', pr: 511, notes: null },
+        },
+      },
+      issues: [issue(5), issue(6)],
+      prs: [peerPr1, ownLocalPr, peerPr2, ownLinkedPr],
+      localBranches: new Set(['main', 'blackhole/issue-5-mine']),
+    });
+    expect(r.linked).toEqual([5]);
+    expect(r.queue.issues['5']).toMatchObject({ status: 'ready', phase: 'review', pr: 501, notes: null });
+    expect(r.queue.issues['6']).toMatchObject({ status: 'ready', phase: 'review', pr: 511, notes: null });
+  });
+
+  test('(f) in-flight and owner-gated entries keep their status and notes and do not link the peer PR', () => {
+    const peerPr7 = pr(601, { headRefName: 'blackhole/issue-7', body: 'Closes #7' });
+    const peerPr8 = pr(602, { headRefName: 'blackhole/issue-8', body: 'Closes #8' });
+    const r = sync({
+      queue: {
+        issues: {
+          '7': { title: 'Issue 7', phase: 'implement', status: 'in-flight', pr: null, notes: 'worker active' },
+          '8': { title: 'Issue 8', phase: 'plan', status: 'blocked', pr: null, notes: 'awaiting-owner: clarify scope' },
+        },
+      },
+      issues: [issue(7), issue(8)],
+      prs: [peerPr7, peerPr8],
+      localBranches: MAIN_ONLY,
+    });
+    expect(r.linked).toEqual([]);
+    expect(r.queue.issues['7']).toMatchObject({ status: 'in-flight', phase: 'implement', pr: null, notes: 'worker active' });
+    expect(r.queue.issues['8']).toMatchObject({ status: 'blocked', phase: 'plan', pr: null, notes: 'awaiting-owner: clarify scope' });
+  });
+
+  test('(g) closing the peer PR releases the open PR hold back to ready with notes: null', () => {
+    const peerPr = pr(701, { headRefName: 'blackhole/issue-9', body: 'Closes #9' });
+    const held = sync({
+      issues: [issue(9)],
+      prs: [peerPr],
+      localBranches: MAIN_ONLY,
+    });
+    expect(held.queue.issues['9']).toMatchObject({ status: 'blocked', pr: null, notes: 'open PR: blackhole/issue-9' });
+
+    const released = sync({
+      queue: held.queue,
+      issues: [issue(9)],
+      prs: [pr(701, { headRefName: 'blackhole/issue-9', body: 'Closes #9', state: 'CLOSED' })],
+      localBranches: MAIN_ONLY,
+    });
+    expect(released.queue.issues['9']).toMatchObject({ status: 'ready', pr: null, notes: null });
+  });
+
+  test('(h) a live adopted marker stays adopted even when its branch is absent from localBranches', () => {
+    const adoptedPr = pr(801, { headRefName: 'blackhole/issue-12', body: 'Closes #12' });
+    const r = sync({
+      queue: {
+        issues: {
+          '12': {
+            title: 'Issue 12',
+            phase: 'plan',
+            status: 'ready',
+            pr: 801,
+            notes: null,
+            adopted: { pr: 801, head_ref: 'blackhole/issue-12', at: NOW, stage: 'plan' },
+          },
+        },
+      },
+      issues: [issue(12)],
+      prs: [adoptedPr],
+      localBranches: MAIN_ONLY,
+    });
+    expect(r.queue.issues['12']).toMatchObject({ status: 'ready', phase: 'plan', pr: 801, adopted: { pr: 801, stage: 'plan' } });
+    expect(r.queue.issues['12'].notes ?? null).toBeNull();
+  });
+
+  test('(i) under a configured lane, a stale abandoned peer PR frees the entry to ready without linking', () => {
+    const stalePeerPr = pr(901, { headRefName: 'acct-a/issue-13', body: 'Closes #13', updatedAt: ago(48) });
+    const r = sync({
+      lane: 'acct-a',
+      claimLeaseHours: 24,
+      queue: {
+        issues: {
+          '13': { title: 'Issue 13', phase: 'handle', status: 'blocked', pr: null, notes: 'open PR: acct-a/issue-13' },
+        },
+      },
+      issues: [issue(13, { labels: [{ name: 'in-progress:acct-a' }], updatedAt: ago(48) })],
+      prs: [stalePeerPr],
+      localBranches: MAIN_ONLY,
+    });
+    expect(r.linked).toEqual([]);
+    expect(r.queue.issues['13']).toMatchObject({ status: 'ready', phase: 'handle', pr: null, notes: null });
+  });
+
+  test('(j) foreign-lane PR and same-clone peerClaims retain higher precedence than unowned same-lane PR hold', () => {
+    const peerSameLane14 = pr(1000, { headRefName: 'blackhole/issue-14', body: 'Closes #14' });
+    const foreignLane14 = pr(1005, { headRefName: 'cursor/issue-14', body: 'Closes #14' });
+    const peerSameLane15 = pr(1001, { headRefName: 'blackhole/issue-15', body: 'Closes #15' });
+    const r = sync({
+      issues: [issue(14), issue(15)],
+      prs: [peerSameLane14, foreignLane14, peerSameLane15],
+      peerClaims: { '15': PEER },
+      localBranches: MAIN_ONLY,
+    });
+    expect(r.linked).toEqual([]);
+    expect(r.queue.issues['14']).toMatchObject({ status: 'blocked', pr: null, notes: 'another lane: cursor/issue-14' });
+    expect(r.queue.issues['15']).toMatchObject({ status: 'blocked', pr: null, notes: `another session: ${PEER}` });
+  });
+});
