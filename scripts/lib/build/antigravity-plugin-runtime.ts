@@ -20,6 +20,7 @@ import {
 //   3. Emit `rules/AGENTS.md` (no frontmatter, well under Antigravity's 24 KB per-file cap) so
 //      Antigravity auto-loads the plugin's binding rules into `<user_rules>`.
 
+export const ANTIGRAVITY_PLUGIN_ROOT_TOKEN = '${BLACKHOLE_PLUGIN_ROOT:-.}';
 export const ANTIGRAVITY_PLUGIN_ROOT_SHELL_EXPR = DEFAULT_PLUGIN_ROOT_SHELL_EXPR;
 
 /** Antigravity CLI rule loader (`rules.go`) truncates any rule file larger than 24,000 bytes. */
@@ -161,6 +162,7 @@ export const finalizeAntigravityPluginBundle = (destRoot: string, repoRoot: stri
     destRoot,
     shellExpr: ANTIGRAVITY_PLUGIN_ROOT_SHELL_EXPR,
     repoRoot,
+    templateRootPrefix: ANTIGRAVITY_PLUGIN_ROOT_TOKEN,
     skillPath,
     skillNote: ANTIGRAVITY_PLUGIN_ROOT_NOTE,
   });
@@ -174,5 +176,6 @@ export const antigravityPluginRuntimeErrors = (destRoot: string, repoRoot: strin
     label: 'Antigravity bundle',
     destRoot,
     repoRoot,
+    checkBundledTemplates: true,
     forbiddenCitationPrefix: `${DISTRIBUTION_AGENT_DIR}/`,
   });

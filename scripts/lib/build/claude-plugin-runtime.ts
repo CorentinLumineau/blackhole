@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { walkFilesAbs } from '../fs.ts';
-import { root, srcDir, CLAUDE_DISTRIBUTION_AGENT_DIR } from './paths.ts';
+import { root, srcDir, CLAUDE_DISTRIBUTION_AGENT_DIR, CLAUDE_PLUGIN_ROOT_TOKEN } from './paths.ts';
 import { copyWorkflows } from './trees.ts';
 import {
   INVOCATION_RE,
@@ -13,8 +13,16 @@ import {
   runtimeScriptClosure,
   unrewrittenInvocationErrorsForDir,
 } from './plugin-runtime.ts';
+import { rewriteBundledTemplatePaths, unrewrittenTemplatePathErrors } from './bundled-templates.ts';
 
-export { INVOCATION_RE, SHELL_INVOCATION_RE, listRuntimeScriptEntrypoints, runtimeScriptClosure };
+export {
+  INVOCATION_RE,
+  SHELL_INVOCATION_RE,
+  listRuntimeScriptEntrypoints,
+  rewriteBundledTemplatePaths,
+  runtimeScriptClosure,
+  unrewrittenTemplatePathErrors,
+};
 
 // The Claude Code marketplace bundle must work from wherever Claude Code installs it (the
 // version-keyed plugin cache), not only from a blackhole checkout. Three things make that true:
@@ -98,6 +106,7 @@ export const finalizeClaudePluginBundle = (destRoot: string, repoRoot: string = 
     destRoot,
     shellExpr: PLUGIN_ROOT_SHELL_EXPR,
     repoRoot,
+    templateRootPrefix: CLAUDE_PLUGIN_ROOT_TOKEN,
     skillPath: path.join(destRoot, 'skills', 'blackhole', 'SKILL.md'),
     skillNote: PLUGIN_ROOT_NOTE,
   });
@@ -117,6 +126,7 @@ export const claudePluginRuntimeErrors = (destRoot: string, repoRoot: string = r
       label: 'Claude bundle',
       destRoot,
       repoRoot,
+      checkBundledTemplates: true,
       forbiddenCitationPrefix: `${CLAUDE_DISTRIBUTION_AGENT_DIR}/`,
     }),
   ];

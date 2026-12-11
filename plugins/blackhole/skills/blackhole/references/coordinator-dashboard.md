@@ -108,7 +108,7 @@ All accept `--campaign-dir` and `--no-gh`. `--json`, `--html`, `--data`, `--db-b
 | `decisions` | The decision journal (`decision-journal.ts`), newest first, capped (`decision-rows.ts`): `id`, `kind`, `at`, `actor`, `issues`, `prs` (comma-joined), `text`, `reason`, `outcome`; security findings and store locators never appear |
 | `links` | `label`, `url` |
 
-The page (`templates/status-dashboard/index.html`) reads these and nothing else; a contract test
+The page (`${BLACKHOLE_PLUGIN_ROOT:-.}/templates/status-dashboard/index.html`) reads these and nothing else; a contract test
 (`dashboard-template.test.ts`) fails when it names a dataset or field the generator does not
 write. Publishing it is `status-page.md`'s job.
 

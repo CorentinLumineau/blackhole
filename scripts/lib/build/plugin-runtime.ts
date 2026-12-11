@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { walkFilesAbs } from '../fs.ts';
+import { rewriteBundledTemplatePaths, unrewrittenTemplatePathErrors } from './bundled-templates.ts';
 import { root, srcDir } from './paths.ts';
 import { copySensitiveFilePatterns } from './trees.ts';
 
@@ -116,12 +117,13 @@ export const copyRuntimeScripts = (
 };
 
 /** Rewrites script invocations in every `.md`, `.mdc`, and `.yaml` file under `dir`. */
-export const rewriteDirScriptInvocations = (dir: string, shellExpr: string): void => {
+export const rewriteDirScriptInvocations = (dir: string, shellExpr: string, templateRootPrefix?: string): void => {
   if (!fs.existsSync(dir)) return;
   for (const file of walkFilesAbs(dir)) {
     if (!isRewritableFile(file)) continue;
     const before = fs.readFileSync(file, 'utf-8');
-    const after = rewriteScriptInvocationsWithExpr(before, shellExpr);
+    const rewritten = rewriteScriptInvocationsWithExpr(before, shellExpr);
+    const after = templateRootPrefix && file.endsWith('.md') ? rewriteBundledTemplatePaths(rewritten, templateRootPrefix) : rewritten;
     if (after !== before) fs.writeFileSync(file, after, 'utf-8');
   }
 };
@@ -146,6 +148,8 @@ export interface FinalizePluginRuntimeOptions {
   repoRoot?: string;
   /** Additional repo-relative script entrypoints to include in the closure. */
   extraEntrypoints?: readonly string[];
+  /** When set, bare bundled `templates/…` paths in `.md` files are rewritten to this root prefix (e.g. `${CLAUDE_PLUGIN_ROOT}`). */
+  templateRootPrefix?: string;
   /** When true, copies `hooks/patterns/file-patterns.json` into `destRoot`. */
   copyPatterns?: boolean;
   /** Optional `SKILL.md` path and note to inject after the opening runbook line. */
@@ -160,7 +164,7 @@ export const finalizePluginRuntimeBundle = (opts: FinalizePluginRuntimeOptions):
   copyRuntimeScripts(opts.destRoot, repoRoot, opts.extraEntrypoints);
   if (opts.copyPatterns) copySensitiveFilePatterns(opts.destRoot);
   for (const dir of opts.rewriteDirs ?? [opts.destRoot]) {
-    rewriteDirScriptInvocations(dir, opts.shellExpr);
+    rewriteDirScriptInvocations(dir, opts.shellExpr, opts.templateRootPrefix);
   }
   if (opts.skillPath && opts.skillNote) {
     injectSkillRootNote(opts.skillPath, opts.skillNote);
@@ -199,6 +203,8 @@ export interface PluginRuntimeCheckOptions {
   repoRoot?: string;
   /** Additional script entrypoints required in `destRoot/scripts/`. */
   extraEntrypoints?: readonly string[];
+  /** When true, a compiled `.md` file under `destRoot` that cites a bare bundled `templates/…` path is an error. */
+  checkBundledTemplates?: boolean;
   /** Optional repo-relative prefix that must not be cited in compiled files. */
   forbiddenCitationPrefix?: string;
 }
@@ -235,6 +241,7 @@ export const pluginRuntimeErrors = (opts: PluginRuntimeCheckOptions): string[] =
       }
     }
   }
+  if (opts.checkBundledTemplates) errors.push(...unrewrittenTemplatePathErrors(opts.destRoot, opts.label));
   return errors;
 };
 

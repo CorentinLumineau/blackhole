@@ -107,7 +107,7 @@ plugin version, and the Roadmap row — the same top ranks and held lines as the
 
 ### Claude Code (Artifact tool present)
 
-One Data dashboard per campaign, laid out by `templates/status-dashboard/index.html` (resolve it
+One Data dashboard per campaign, laid out by `${CLAUDE_PLUGIN_ROOT}/templates/status-dashboard/index.html` (resolve it
 from the plugin root (`$BLACKHOLE_PLUGIN_ROOT`; the repo root when self-hosting)). Its datasets are `overview`, `moves`, `blockers`, `board`,
 `streams`, `scope`, `config`, `decisions`, `links`, `budget` (the usage-budget rows, `budgetRows()`), `run` (`runRows()`: run route, decisions mode with its waiting count, coordination role) and `pending` (the parked owner decisions; `STATUS_DATASET_IDS`; the ids and fields:
 `scripts/lib/campaign-status/data.ts`). The page works STALE out in the reader's browser from
@@ -184,7 +184,7 @@ Later refreshes rewrite the same file silently.
 
 ## Page layout
 
-Top to bottom, the sections of the Data dashboard (`templates/status-dashboard/index.html`) and
+Top to bottom, the sections of the Data dashboard (`${CLAUDE_PLUGIN_ROOT}/templates/status-dashboard/index.html`) and
 of `--html` (`scripts/lib/campaign-status/html.ts`), both from one `StatusReport`, so the owner
 sees at a glance where the run stands and what to do:
 
