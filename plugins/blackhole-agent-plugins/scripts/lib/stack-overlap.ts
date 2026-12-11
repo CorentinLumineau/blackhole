@@ -115,7 +115,10 @@ export const chainTip = (
  * first blank line) is non-empty and every path is in `regenerated`, or in `appendOnly` with both
  * sides only adding lines to it; an empty list stays a conflict. `buildOutput` as in `withoutRegenerated`.
  * `touched` (the files both PRs changed) drops conflicts on any other path: those come from a stale
- * base, not from the pair. Omitted, every conflicted path counts.
+ * base, not from the pair. It is widened with the rename sources and targets of both sides, since a
+ * rename-vs-edit or rename-vs-rename conflict is reported under the source path, which a new-names
+ * file list never carries; when that rename probe fails nothing is dropped. Omitted, every
+ * conflicted path counts.
  */
 export const mergeTreeVerdict = (
   git: (args: string[]) => GitResult,
@@ -133,9 +136,29 @@ export const mergeTreeVerdict = (
   const blank = lines.indexOf('', 1);
   const conflicted = lines.slice(1, blank === -1 ? lines.length : blank);
   if (conflicted.length === 0) return 'conflict';
-  const relevant = touched ? conflicted.filter((f) => touched.has(f)) : conflicted;
+  const scope = touched && withRenames(git, a, b, touched);
+  const relevant = scope ? conflicted.filter((f) => scope.has(f)) : conflicted;
   const rest = withoutRegenerated(relevant, regenerated, buildOutput);
   return rest.every((f) => appendOnly.has(f) && onlyAddsLines(git, a, b, f)) ? 'clean' : 'conflict';
+};
+
+/** `touched` plus both columns of every rename `a` and `b` make since their merge base; undefined when the probe fails. */
+const withRenames = (git: (args: string[]) => GitResult, a: string, b: string, touched: ReadonlySet<string>): ReadonlySet<string> | undefined => {
+  const mb = git(['merge-base', a, b]);
+  const base = mb.stdout.trim();
+  if (mb.code !== 0 || !base) return undefined;
+  const widened = new Set(touched);
+  for (const rev of [a, b]) {
+    const r = git(['diff', '--name-status', '-M', '--diff-filter=R', '-z', base, rev]);
+    if (r.code !== 0) return undefined;
+    // -z layout: `R<score>\0<source>\0<target>\0` per rename.
+    const parts = r.stdout.split('\0');
+    for (let i = 0; i + 2 < parts.length; i += 3) {
+      widened.add(parts[i + 1]);
+      widened.add(parts[i + 2]);
+    }
+  }
+  return widened;
 };
 
 /** True when, against their merge base, both `a` and `b` add lines to `file` and delete none. Any doubt is false. */
