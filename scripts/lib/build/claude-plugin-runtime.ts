@@ -48,6 +48,7 @@ export const INVOCATION_RE = /\bbun(\s+run(?:\s+--cwd\s+(?:<[^>]*>|`[^`]*`|"[^"]
 // `bash scripts/x.sh`: the shell-script form of the same invocation. Only this exact form counts, so
 // a bare citation of a script and a consumer-owned `./scripts/setup.sh` are never shipped or rewritten.
 export const SHELL_INVOCATION_RE = /\bbash(\s+)scripts\/([\w./-]+\.sh)\b/g;
+const HARDCODED_CLAUDE_ROOT_RE = /\$\{CLAUDE_PLUGIN_ROOT\b/;
 const RELATIVE_IMPORT_RE = /(?:\bfrom|\bimport)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]/g;
 
 /** Repo-relative script paths that compiled prose tells an agent to run with bun or bash. */
@@ -115,6 +116,24 @@ export const unrewrittenInvocationErrors = (destRoot: string): string[] => {
   return errors;
 };
 
+/** Source markdown lines that hardcode a `${CLAUDE_PLUGIN_ROOT` shell expansion instead of a
+ * bare `scripts/...` invocation; hardcoded expansions bypass `INVOCATION_RE` bundling and leak
+ * Claude-specific syntax into non-Claude targets. */
+export const hardcodedClaudeRootErrors = (sourceRoot: string = srcDir): string[] => {
+  if (!fs.existsSync(sourceRoot)) return [];
+  const errors: string[] = [];
+  for (const file of walkFilesAbs(sourceRoot)) {
+    if (!file.endsWith('.md')) continue;
+    fs.readFileSync(file, 'utf-8').split('\n').forEach((line, i) => {
+      if (HARDCODED_CLAUDE_ROOT_RE.test(line)) {
+        const rel = path.relative(sourceRoot, file).split(path.sep).join('/');
+        errors.push(`Claude bundle: src/${rel}:${i + 1} hardcodes \${CLAUDE_PLUGIN_ROOT}; use a bare scripts/... invocation`);
+      }
+    });
+  }
+  return errors;
+};
+
 /** Adds the SessionStart export hook to a parsed hooks.json, once. */
 export const withSessionStartExport = (hooksJson: { hooks?: Record<string, unknown[]> }) => {
   const hooks = { ...(hooksJson.hooks ?? {}) };
@@ -156,7 +175,9 @@ export const finalizeClaudePluginBundle = (destRoot: string, repoRoot: string = 
  * export. */
 export const claudePluginRuntimeErrors = (destRoot: string, repoRoot: string = root): string[] => {
   const errors: string[] = [];
-  for (const rel of listRuntimeScriptEntrypoints(path.join(repoRoot, 'src'))) {
+  const sourceRoot = path.join(repoRoot, 'src');
+  errors.push(...hardcodedClaudeRootErrors(sourceRoot));
+  for (const rel of listRuntimeScriptEntrypoints(sourceRoot)) {
     if (!fs.existsSync(path.join(destRoot, rel))) errors.push(`Claude bundle: missing runtime script ${rel}`);
   }
   const workflowsDir = path.join(repoRoot, 'workflows');
