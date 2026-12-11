@@ -3,14 +3,15 @@
   "name": "open-backlog-burndown",
   "status": "in_progress",
   "currentMilestone": "M7",
-  "currentPhase": "plan",
-  "lastUpdated": "2026-12-11T08:58:32Z",
+  "currentPhase": "implement",
+  "lastUpdated": "2026-12-11T09:04:37Z",
   "progress": {
     "M1": "completed",
     "M2": "completed",
     "M3": "completed",
     "M5": "completed",
-    "M6": "completed"
+    "M6": "completed",
+    "M7": "failed"
   },
   "milestones": {
     "M1": {
@@ -42,6 +43,9 @@
       "prUrl": "https://github.com/CorentinLumineau/blackhole/pull/2187",
       "headSha": "efc945131f45b3dddbcaebfdf39ad93659f8dcb7",
       "completedAt": "2026-12-11T08:58:32Z"
+    },
+    "M7": {
+      "headSha": "75a19a13de00fcb536bdd7fcd1368023e3053211"
     }
   },
   "execConfig": {
@@ -346,5 +350,5 @@
       "note": "M6 PR opened"
     }
   ],
-  "nextAction": "Plan milestone M7"
+  "nextAction": "Resume M7 at implement: Returned \"failed\" only because the step-5 size cap was exceeded on the raw diff (39 files/724 lines, of which 29 files are mechanical bun run build copies; authored diff is 10 files/350 lines, inside the 12-file/600-line budgets). Work is done and verified (state-write-guard tests 155/155, bun run verify 117/117, one commit 'feat(queue): accept an initiatives section in queue.json and guard it', Part of #2172). Caller can override the cap and push branch from worktree /Users/morphism/Documents/git/worktrees/blackhole/open-backlog-burndown-m7. Not done: no typecheck script exists; plan AC-1..AC-11 not reconciled against #2172 body; nothing pushed."
 }
