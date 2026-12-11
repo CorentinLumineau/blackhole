@@ -75,15 +75,30 @@ describe('evaluatePaceGate', () => {
   });
 
   test('THROTTLE: a hot five-hour window cuts to one even when weekly is fine', () => {
-    expect(evaluatePaceGate(limits([20, 3.5 * DAY], [85, 2 * HOUR]), 4, 6, NOW, DEFAULT_PACE_GATE).verdict).toBe('THROTTLE');
+    expect(evaluatePaceGate(limits([20, 3.5 * DAY], [82, 2 * HOUR]), 4, 6, NOW, DEFAULT_PACE_GATE).verdict).toBe('THROTTLE');
   });
 
-  test('STOP-NEW: either window at the stop threshold spawns nothing', () => {
-    expect(evaluatePaceGate(limits([96, 6 * DAY], [10, 2 * HOUR]), 4, 6, NOW, DEFAULT_PACE_GATE)).toMatchObject({
+  test('STOP-NEW: either window at the aligned stop threshold (92% weekly, 85% five-hour) spawns nothing', () => {
+    expect(evaluatePaceGate(limits([92, 6 * DAY], [10, 2 * HOUR]), 4, 6, NOW, DEFAULT_PACE_GATE)).toMatchObject({
       verdict: 'STOP-NEW',
       concurrency: 0,
     });
-    expect(evaluatePaceGate(limits([20, 3.5 * DAY], [95, 4 * HOUR]), 4, 6, NOW, DEFAULT_PACE_GATE).verdict).toBe('STOP-NEW');
+    expect(evaluatePaceGate(limits([20, 3.5 * DAY], [85, 4 * HOUR]), 4, 6, NOW, DEFAULT_PACE_GATE)).toMatchObject({
+      verdict: 'STOP-NEW',
+      concurrency: 0,
+    });
+    expect(evaluatePaceGate(limits([91, 6 * DAY], [10, 2 * HOUR]), 4, 6, NOW, DEFAULT_PACE_GATE).verdict).not.toBe('STOP-NEW');
+    expect(evaluatePaceGate(limits([20, 3.5 * DAY], [84, 4 * HOUR]), 4, 6, NOW, DEFAULT_PACE_GATE).verdict).toBe('THROTTLE');
+  });
+
+  test('STOP-NEW: explicit stop_pct override applies to both windows', () => {
+    const raised = resolvePaceGateThresholds({ resource_policy: { pace: { stop_pct: 100 } } });
+    expect(evaluatePaceGate(limits([95, 6 * DAY], [90, 4 * HOUR]), 4, 6, NOW, raised).verdict).not.toBe('STOP-NEW');
+  });
+
+  test('STOP-NEW: an explicit stop_pct equal to the weekly default still applies to five_hour', () => {
+    const explicit = resolvePaceGateThresholds({ resource_policy: { pace: { stop_pct: 92 } } });
+    expect(evaluatePaceGate(limits([20, 3.5 * DAY], [90, 4 * HOUR]), 4, 6, NOW, explicit).verdict).not.toBe('STOP-NEW');
   });
 
   test('weekly-first: a weekly STOP-NEW is not softened by a cool five-hour window', () => {
@@ -131,6 +146,15 @@ describe('pace-gate CLI', () => {
     const r = run(['--host', 'claude', '--current', '2', '--max', '6', '--cache', '/nonexistent/x.json', '--now', String(NOW)]);
     expect(JSON.parse(r.out)).toMatchObject({ verdict: 'unavailable', concurrency: 2 });
     expect(r.err).toContain('unavailable');
+  });
+
+  test('a stale Claude cache caps concurrency to 1 (THROTTLE) instead of failing open', () => {
+    const file = cacheFile({ rate_limits: limits([20, 3.5 * DAY], [10, HOUR]), source: 'statusline', observed_at: NOW - 601 }, 601);
+    const r = run(['--host', 'claude', '--current', '4', '--max', '6', '--cache', file, '--now', String(NOW)]);
+    expect(r.code).toBe(0);
+    const out = JSON.parse(r.out);
+    expect(out).toMatchObject({ verdict: 'THROTTLE', concurrency: 1, wake_at: null });
+    expect(out.reasons[0]).toContain('stale');
   });
 
   test('records a baseline on the first run, then stops once a compartment is spent', () => {
@@ -425,3 +449,65 @@ describe('pace-gate CLI --catchup and wake_at', () => {
     expect(out).toMatchObject({ verdict: 'STOP-NEW', wake_at: NOW + DAY });
   });
 });
+
+describe('pace-gate CLI --usage-file', () => {
+  const run = (args: string[]) => {
+    const r = Bun.spawnSync(['bun', 'run', SCRIPT_PATH, ...args], { stdout: 'pipe', stderr: 'pipe', env: { PATH: process.env.PATH ?? '' } });
+    return { code: r.exitCode, out: r.stdout.toString(), err: r.stderr.toString() };
+  };
+
+  test('evaluates a fresh --usage-file snapshot, outputs a valid verdict, and appends to usage-history.jsonl', () => {
+    const dir = makeTempDir('pace-gate-ufile');
+    tempDirs.push(dir);
+    const configFile = path.join(dir, 'config.json');
+    fs.writeFileSync(configFile, JSON.stringify({}));
+    const ufile = path.join(dir, 'pacer-usage.json');
+    fs.writeFileSync(
+      ufile,
+      JSON.stringify({
+        read_at: NOW - 20,
+        windows: [
+          { name: 'five_hour', used_pct: 30, resets_at: NOW + 3 * HOUR },
+          { name: 'seven_day', used_pct: 40, resets_at: NOW + 4 * DAY },
+        ],
+      }),
+    );
+    const r = run(['--host', 'claude', '--current', '0', '--max', '4', '--catchup', '--usage-file', ufile, '--config', configFile, '--now', String(NOW)]);
+    expect(r.code).toBe(0);
+    const verdict = JSON.parse(r.out);
+    expect(['HOLD', 'SCALE-UP', 'THROTTLE', 'STOP-NEW']).toContain(verdict.verdict);
+    const historyFile = path.join(dir, 'usage-history.jsonl');
+    expect(fs.existsSync(historyFile)).toBe(true);
+    const rows = fs.readFileSync(historyFile, 'utf-8').trim().split('\n').map((l) => JSON.parse(l));
+    expect(rows).toEqual([{ observed_at: NOW - 20, used_percentage: 40, resets_at: NOW + 4 * DAY }]);
+  });
+
+  test('a stale --usage-file returns unavailable without falling back to the cache or writing usage-history.jsonl', () => {
+    const cache = cacheFile({ rate_limits: limits([20, 3 * DAY], [10, HOUR]) });
+    const dir = path.dirname(cache);
+    const configFile = path.join(dir, 'config.json');
+    fs.writeFileSync(configFile, JSON.stringify({}));
+    const ufile = path.join(dir, 'stale-usage.json');
+    fs.writeFileSync(
+      ufile,
+      JSON.stringify({
+        read_at: NOW - 900,
+        windows: [{ name: 'seven_day', used_pct: 40, resets_at: NOW + 4 * DAY }],
+      }),
+    );
+    const r = run(['--host', 'claude', '--current', '1', '--max', '4', '--catchup', '--usage-file', ufile, '--cache', cache, '--config', configFile, '--now', String(NOW)]);
+    expect(r.code).toBe(0);
+    const verdict = JSON.parse(r.out);
+    expect(verdict.verdict).toBe('unavailable');
+    expect(verdict.reasons[0]).toContain('usage file stale');
+    expect(fs.existsSync(path.join(dir, 'usage-history.jsonl'))).toBe(false);
+  });
+
+  test('a missing --usage-file or valueless --usage-file exits 2', () => {
+    const dir = makeTempDir('pace-gate-ufile-bad');
+    tempDirs.push(dir);
+    expect(run(['--host', 'claude', '--current', '0', '--max', '4', '--usage-file', path.join(dir, 'missing.json'), '--now', String(NOW)]).code).toBe(2);
+    expect(run(['--host', 'claude', '--current', '0', '--max', '4', '--usage-file']).code).toBe(2);
+  });
+});
+

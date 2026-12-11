@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import * as childProcess from 'child_process';
+import * as fs from 'fs';
+import * as path from 'path';
+import { makeTempDir } from '../fs.ts';
+import { IS_WINDOWS, writeBunCliStub } from '../test-fixtures.ts';
 import { runGlab, runGlabJson, runGlabText } from './glab-cli.ts';
 import { FORGE_CLI_MAX_BUFFER } from './spawn.ts';
 
@@ -35,7 +39,7 @@ describe('glab-cli', () => {
 
     const result = runGlab(['auth', 'status']);
 
-    expect(spawnSyncSpy).toHaveBeenCalledWith('glab', ['auth', 'status'], { encoding: 'utf-8', maxBuffer: FORGE_CLI_MAX_BUFFER });
+    expect(spawnSyncSpy).toHaveBeenCalledWith('glab', ['auth', 'status'], { encoding: 'utf-8', maxBuffer: FORGE_CLI_MAX_BUFFER, env: process.env });
     expect(result).toEqual({ status: 0, stdout: 'GitLab: gitlab.com\n', stderr: '', error: null });
   });
 
@@ -47,6 +51,7 @@ describe('glab-cli', () => {
     expect(spawnSyncSpy).toHaveBeenCalledWith('glab', ['mr', 'list', '--output', 'json'], {
       encoding: 'utf-8',
       maxBuffer: FORGE_CLI_MAX_BUFFER,
+      env: process.env,
     });
   });
 
@@ -58,6 +63,7 @@ describe('glab-cli', () => {
     expect(spawnSyncSpy).toHaveBeenCalledWith('glab', ['mr', 'list', '--output', 'json'], {
       encoding: 'utf-8',
       maxBuffer: FORGE_CLI_MAX_BUFFER,
+      env: process.env,
     });
   });
 
@@ -144,5 +150,21 @@ describe('glab-cli', () => {
     expect(message).toContain(String(FORGE_CLI_MAX_BUFFER));
     expect(message).not.toContain('cut mid-str');
     expect(message).not.toMatch(/JSON/);
+  });
+
+  test('runGlab honors a runtime process.env.PATH stub', () => {
+    const dir = makeTempDir('blackhole-glab-stub');
+    const originalPath = process.env.PATH;
+    writeBunCliStub(dir, 'glab', 'console.log(JSON.stringify(process.argv.slice(2)));');
+    process.env.PATH = IS_WINDOWS ? [dir, path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32')].join(path.delimiter) : dir;
+    try {
+      const result = runGlab(['auth', 'status']);
+      expect(result.status).toBe(0);
+      expect(JSON.parse(result.stdout)).toEqual(['auth', 'status']);
+    } finally {
+      if (originalPath === undefined) delete process.env.PATH;
+      else process.env.PATH = originalPath;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

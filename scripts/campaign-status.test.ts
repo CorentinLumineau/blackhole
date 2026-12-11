@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import * as childProcess from 'child_process';
+import { EventEmitter } from 'events';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -628,28 +629,47 @@ describe('renderConfigSummary', () => {
 
 describe('fetchForgeCounts', () => {
   const github = createGitHubAdapter('owner/repo');
-  let spawnSyncSpy: ReturnType<typeof spyOn<typeof childProcess, 'spawnSync'>>;
+  let spawnSpy: ReturnType<typeof spyOn<typeof childProcess, 'spawn'>>;
 
   afterEach(() => {
-    spawnSyncSpy?.mockRestore();
+    spawnSpy?.mockRestore();
   });
+
+  function fakeChild(result: { status?: number | null; stdout?: string; stderr?: string }): childProcess.ChildProcess {
+    const child = new EventEmitter() as childProcess.ChildProcess & {
+      stdout: EventEmitter;
+      stderr: EventEmitter;
+      stdin: EventEmitter & { write: () => boolean; end: () => void };
+      kill: () => boolean;
+    };
+    child.stdout = new EventEmitter() as never;
+    child.stderr = new EventEmitter() as never;
+    child.stdin = Object.assign(new EventEmitter(), { write: () => true, end: () => {} }) as never;
+    child.kill = () => true;
+    queueMicrotask(() => {
+      if (result.stdout) child.stdout.emit('data', Buffer.from(result.stdout, 'utf-8'));
+      if (result.stderr) child.stderr.emit('data', Buffer.from(result.stderr, 'utf-8'));
+      child.emit('close', result.status ?? 0, null);
+    });
+    return child;
+  }
 
   // Every forge read is `gh api -X GET <endpoint>` (ADR-048); route the mock by endpoint.
   function mockGhCalls(
     handlers: {
-      issue?: () => childProcess.SpawnSyncReturns<string>;
-      pr?: () => childProcess.SpawnSyncReturns<string>;
+      issue?: () => Partial<childProcess.SpawnSyncReturns<string>>;
+      pr?: () => Partial<childProcess.SpawnSyncReturns<string>>;
     },
   ): void {
-    spawnSyncSpy = spyOn(childProcess, 'spawnSync').mockImplementation((_cmd, args) => {
+    spawnSpy = spyOn(childProcess, 'spawn').mockImplementation((_cmd, args) => {
       const endpoint = String(args?.[3] ?? '');
-      if (endpoint.includes('/issues')) return handlers.issue?.() ?? { status: 0, stdout: '[]', stderr: '' };
-      if (endpoint.includes('/pulls')) return handlers.pr?.() ?? { status: 0, stdout: '[]', stderr: '' };
-      return { status: 1, stdout: '', stderr: 'unexpected gh api endpoint' };
+      if (endpoint.includes('/issues')) return fakeChild(handlers.issue?.() ?? { status: 0, stdout: '[]', stderr: '' });
+      if (endpoint.includes('/pulls')) return fakeChild(handlers.pr?.() ?? { status: 0, stdout: '[]', stderr: '' });
+      return fakeChild({ status: 1, stdout: '', stderr: 'unexpected gh api endpoint' });
     });
   }
   const endpointFor = (kind: string): string =>
-    String(spawnSyncSpy.mock.calls.find((call) => String(call[1]?.[3]).includes(kind))?.[1]?.[3]);
+    String(spawnSpy.mock.calls.find((call) => String(call[1]?.[3]).includes(kind))?.[1]?.[3]);
   const issueRow = (number: number, extra: Record<string, unknown> = {}) => ({
     number,
     title: `t${number}`,
@@ -681,7 +701,7 @@ describe('fetchForgeCounts', () => {
       ok: true,
     });
 
-    expect(spawnSyncSpy).toHaveBeenCalledTimes(2);
+    expect(spawnSpy).toHaveBeenCalledTimes(2);
     expect(endpointFor('/issues')).toStartWith('repos/owner/repo/issues?state=open');
     expect(endpointFor('/pulls')).toStartWith('repos/owner/repo/pulls?state=open');
   });
@@ -856,6 +876,8 @@ describe('main() CLI entrypoint — no campaign directory', () => {
 });
 
 const FULL = path.join(root, 'fixtures/campaign-status/full');
+const RELEASE_LINE = 'Release contract:';
+const RELEASE_LINE_QUOTED = `> ${RELEASE_LINE}`;
 const status = (...args: string[]) =>
   Bun.spawnSync({ cmd: ['bun', 'run', 'scripts/campaign-status.ts', ...args], cwd: root, env: hermeticEnv(), stdout: 'pipe', stderr: 'pipe' });
 
@@ -993,27 +1015,37 @@ describe('status --summary (the launch summary)', () => {
   test('a newer installed plugin version adds exactly one warning line, in text and in --json', () => {
     const env = homeWithRow('999.0.0');
     const text = summaryWithEnv(env, '--campaign-dir', FULL, '--now', '1763026200').stdout.toString();
-    const quoted = text.split('\n').filter((l) => l.startsWith('> '));
+    const quoted = text.split('\n').filter((l) => l.startsWith('> ') && !l.startsWith(RELEASE_LINE_QUOTED));
     expect(quoted).toHaveLength(1);
     expect(quoted[0]).toContain('999.0.0');
     const json = JSON.parse(summaryWithEnv(env, '--campaign-dir', FULL, '--json').stdout.toString());
-    expect(json.warnings).toHaveLength(1);
+    expect(json.warnings.filter((w: string) => !w.startsWith(RELEASE_LINE))).toHaveLength(1);
   });
 
   test('no newer installed version: warnings is empty and no blockquote line prints', () => {
     const env = homeWithRow('0.0.1');
-    expect(summaryWithEnv(env, '--campaign-dir', FULL, '--now', '1763026200').stdout.toString().split('\n').some((l) => l.startsWith('> '))).toBe(false);
-    expect(JSON.parse(summaryWithEnv(env, '--campaign-dir', FULL, '--json').stdout.toString()).warnings).toEqual([]);
+    expect(summaryWithEnv(env, '--campaign-dir', FULL, '--now', '1763026200').stdout.toString().split('\n').some((l) => l.startsWith('> ') && !l.startsWith(RELEASE_LINE_QUOTED))).toBe(false);
+    expect(JSON.parse(summaryWithEnv(env, '--campaign-dir', FULL, '--json').stdout.toString()).warnings.filter((w: string) => !w.startsWith(RELEASE_LINE))).toEqual([]);
+  });
+
+  test('the launch summary carries one Release contract line, in text and in --json', () => {
+    const env = homeWithRow('0.0.1');
+    const json = JSON.parse(summaryWithEnv(env, '--campaign-dir', FULL, '--json').stdout.toString());
+    expect(json.warnings.filter((w: string) => w.startsWith('Release contract: undeclared'))).toHaveLength(1);
+    const text = summaryWithEnv(env, '--campaign-dir', FULL, '--now', '1763026200').stdout.toString();
+    expect(text.split('\n').filter((l) => l.startsWith(`${RELEASE_LINE_QUOTED} undeclared`))).toHaveLength(1);
   });
 
   test('--mode catchup parses the catchup flags; inline --usage and stray catchup flags are rejected', () => {
-    const parsed = parseStatusArgs(['--summary', '--mode', 'catchup', '--floor', '80', '--lane', 'b', '--no-spawn-at', '70']);
-    expect(parsed.catchup).toMatchObject({ floorPct: 80, lane: 'b', noSpawnAt: 70, stopWorkersAt: null, usageFile: null });
-    expect(parseStatusArgs(['--summary', '--mode', 'catchup', '--weekly-target', '100', '--five-hour-target', '95']).catchup).toMatchObject({ weeklyTarget: 100, fiveHourTarget: 95, floorPct: null });
-    expect(parseStatusArgs(['--summary', '--mode', 'catchup']).catchup).toMatchObject({ weeklyTarget: null, fiveHourTarget: null });
+    const parsed = parseStatusArgs(['--summary', '--mode', 'catchup', '--floor', '80', '--lane', 'b', '--no-spawn-at', '70', '--parallel-max', '3']);
+    expect(parsed.catchup).toMatchObject({ floorPct: 80, lane: 'b', noSpawnAt: 70, stopWorkersAt: null, usageFile: null, parallelMax: 3 });
+    expect(parseStatusArgs(['--summary', '--mode', 'catchup', '--weekly-target', '100', '--five-hour-target', '95']).catchup).toMatchObject({ weeklyTarget: 100, fiveHourTarget: 95, floorPct: null, parallelMax: null });
+    expect(parseStatusArgs(['--summary', '--mode', 'catchup']).catchup).toMatchObject({ weeklyTarget: null, fiveHourTarget: null, parallelMax: null });
     expect(parseStatusArgs(['--summary']).catchup).toBeNull();
     expect(() => parseStatusArgs(['--summary', '--mode', 'catchup', '--usage', '{}'])).toThrow(/--usage-file/);
     expect(() => parseStatusArgs(['--summary', '--floor', '80'])).toThrow(/--mode catchup/);
+    expect(() => parseStatusArgs(['--summary', '--parallel-max', '3'])).toThrow(/--mode catchup/);
+    expect(() => parseStatusArgs(['--summary', '--mode', 'catchup', '--parallel-max', '0'])).toThrow(/--parallel-max/);
     expect(() => parseStatusArgs(['--summary', '--mode', 'catchup', '--floor', '101'])).toThrow(/--floor/);
     expect(() => parseStatusArgs(['--summary', '--mode', 'other'])).toThrow(/--mode/);
   });
@@ -1073,6 +1105,30 @@ describe('status --summary (the launch summary)', () => {
     return JSON.parse(proc.stdout.toString()) as { rows: Array<{ key: string; value: string; consequence: string }>; cards: unknown[] };
   };
   const row = (out: ReturnType<typeof summaryJson>, key: string) => out.rows.find((r) => r.key === key) as { value: string; consequence: string };
+
+  test('--mode catchup autoscales Budget past config.parallel_max and supports per-invocation --parallel-max cap without touching config.json', () => {
+    const dir = tempCampaign({ parallel_max: 2 });
+    const nowS = 1794562200; // Fri 13 Nov 2026 09:30 UTC (96h elapsed of 168h -> weekly line 51.43%)
+    const usageFile = path.join(dir, 'usage-autoscale.json');
+    fs.writeFileSync(usageFile, JSON.stringify({
+      plan: 'max',
+      windows: [
+        { name: 'five_hour', used_pct: 10, resets_at: nowS + 3600 }, // 240/300 min -> line 64%, gap 54 -> 7 workers
+        { name: 'seven_day', used_pct: 30, resets_at: nowS + 72 * 3600 }, // gap 21.43 -> 142 workers
+      ],
+    }));
+    const configBefore = fs.readFileSync(path.join(dir, 'config.json'));
+    const auto = summaryJson(dir, '--mode', 'catchup', '--usage-file', usageFile, '--now', String(nowS));
+    expect(row(auto, 'budget').value).toContain('autoscaled: 7 workers now (smaller gap under lines; resource & gh gates cap)');
+    expect(row(auto, 'budget').consequence).toContain('7 workers start now (autoscaled from pace lines');
+    expect(row(auto, 'pacing').value).toContain('override: none');
+
+    const capped = summaryJson(dir, '--mode', 'catchup', '--usage-file', usageFile, '--now', String(nowS), '--parallel-max', '3');
+    expect(row(capped, 'budget').value).toContain('autoscaled: 3 workers now (capped at 3 by --parallel-max)');
+    expect(row(capped, 'budget').consequence).toContain('3 workers start now (autoscaled, capped at 3');
+    expect(row(capped, 'pacing').value).toContain('override: --parallel-max');
+    expect(fs.readFileSync(path.join(dir, 'config.json')).equals(configBefore)).toBe(true);
+  });
   const NOW_S = '1763026200';
   const runContext = (host: string, questions: string) => ({ context: { host: { value: host } }, route: { question_channel: questions } });
 
@@ -1176,6 +1232,50 @@ describe('status --summary (the launch summary)', () => {
       'status-artifact.json': { url: 'https://claude.ai/code/artifact/abc', kind: 'data', template_version: 1 },
     });
     expect(row(summaryJson(dir), 'status_page').value).toContain('refresh template to v');
+  });
+
+  test('corrupt run-context.json keeps --summary --json valid JSON and surfaces a warning', () => {
+    const dir = tempCampaign({});
+    fs.writeFileSync(path.join(dir, 'run-context.json'), '{not valid json');
+    const proc = summary('--campaign-dir', dir, '--json');
+    expect(proc.exitCode).toBe(0);
+    const parsed = JSON.parse(proc.stdout.toString()) as { rows: Array<{ key: string; value: string }>; warnings: string[]; cards: unknown[] };
+    expect(parsed.warnings.some((w) => w.includes('run-context.json'))).toBe(true);
+    expect(proc.stderr.toString()).toContain('run-context.json');
+  });
+
+  test('corrupt status-artifact.json renders unreadable in --summary --json instead of never published', () => {
+    const dir = tempCampaign({}, { 'run-context.json': runContext('claude', 'ask-user-question') });
+    fs.writeFileSync(path.join(dir, 'status-artifact.json'), '{not valid json');
+    const out = summaryJson(dir);
+    const statusPage = row(out, 'status_page');
+    expect(statusPage.value).toContain('unreadable');
+    expect(statusPage.value).not.toBe('never published');
+  });
+
+  test('valid JSON status-artifact.json without a string url renders never published in --summary --json', () => {
+    const dir = tempCampaign({}, {
+      'run-context.json': runContext('claude', 'ask-user-question'),
+      'status-artifact.json': { url: 123 },
+    });
+    expect(row(summaryJson(dir), 'status_page').value).toBe('never published');
+  });
+
+  test('collectStatusReport surfaces corrupt_state alerts for corrupt run-context.json and status-artifact.json', async () => {
+    const dir = tempCampaign({});
+    fs.writeFileSync(path.join(dir, 'run-context.json'), '{bad');
+    fs.writeFileSync(path.join(dir, 'status-artifact.json'), '{bad');
+    const errSpy = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { report } = await collectStatusReport(dir, true, '2026-11-12T12:00:00.000Z');
+      const corruptAlerts = report.alerts.filter((a) => a.kind === 'corrupt_state');
+      expect(corruptAlerts.length).toBe(2);
+      expect(corruptAlerts.some((a) => a.message.includes('run-context.json'))).toBe(true);
+      expect(corruptAlerts.some((a) => a.message.includes('status-artifact.json'))).toBe(true);
+      expect(errSpy).toHaveBeenCalled();
+    } finally {
+      errSpy.mockRestore();
+    }
   });
 
   test('no .blackhole prints the not-found message and exits 0', () => {

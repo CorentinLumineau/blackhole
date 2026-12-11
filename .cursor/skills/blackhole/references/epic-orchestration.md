@@ -24,7 +24,7 @@ an epic: a single concern ships as one PR whatever its size.
 Use `issue-splitting.md` split triggers to decompose the epic into child issues.
 
 ```
-scope_args=$(bun scripts/forge-scope.ts create-args) || exit 1
+scope_args=$(bun "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/forge-scope.ts create-args) || exit 1
 gh issue create --title "Child: <concern>" \
   --body "Part of #<parent>
 ## Acceptance criteria
@@ -124,7 +124,7 @@ Mirrors Mercure `x-initiative`: a milestone is one goal, one plan and one PR.
   per child. Each child carries a one-line `goal` from its `Part of` / scope line; children that
   share a goal form one milestone. Two milestones never come from one revert unit
   (`issue-splitting.md` § Revert-unit rule).
-- **Grouping**: `bun run scripts/epic-milestones.ts --input <epic.json> --config <config.json>`
+- **Grouping**: `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/epic-milestones.ts --input <epic.json> --config <config.json>`
   (pure function of JSON, `scripts/lib/epic-milestones.ts`) prints each milestone's
   `milestone_plan_id` (`<epic>-m<k>`), `lead` (first child in topological order), `children` and
   `stack_on`. A cycle between milestones exits 1 naming the ids.

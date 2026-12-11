@@ -505,6 +505,32 @@ describe('planWave fill order and holds', () => {
   });
 });
 
+describe('drainStep last_review fallback', () => {
+  const review = (status: 'approved' | 'changes_requested' | 'rethink') => ({ last_review: { status, head_sha: 'abc', at: '2026-12-11T00:00:00.000Z' } }) as QueueIssue;
+
+  test('changes_requested with no label verdict plans a fix-round', () => {
+    expect(drainStep(openPr({ ...review('changes_requested'), ...facts(null) }))).toEqual(worker('fix-round', 'heavy'));
+    expect(drainStep(openPr(review('changes_requested')))).toEqual(worker('fix-round', 'heavy'));
+  });
+  test('an ai-review label verdict wins over last_review', () => {
+    expect(drainStep(openPr({ ...review('changes_requested'), ...facts('LGTM') }))).toEqual(action('merge-gate'));
+    expect(drainStep(openPr({ ...review('rethink'), ...facts('LGTM') }))).toEqual(action('merge-gate'));
+  });
+  test('approved reads as LGTM, rethink is held for the owner, absent last_review still reviews', () => {
+    expect(drainStep(openPr({ ...review('approved'), ...facts(null) }))).toEqual(action('merge-gate'));
+    expect(drainStep(openPr({ ...review('approved'), notes: 'ci-red' }))).toEqual(worker('ci-fix', 'heavy'));
+    expect(drainStep(openPr({ ...review('rethink'), ...facts(null) }))).toEqual(held('owner'));
+    expect(drainStep(openPr(facts(null)))).toEqual(worker('review', 'light'));
+  });
+  test('planWave plans the fix-round and checkBatch accepts it', () => {
+    const issues = { '5': openPr({ ...review('changes_requested'), ...facts(null) }), '1': { status: 'ready' } } as never;
+    const plan = planWave({ campaigns: [{ repo: 'r', issues }], parallelMax: 4 });
+    expect(plan.units.find((u) => u.issue === 5)?.step).toBe('fix-round');
+    expect(checkBatch(issues, [5]).ok).toBe(true);
+    expect(checkBatch(issues, [1]).ok).toBe(false);
+  });
+});
+
 describe('checkBatch', () => {
   const open = (verdict: string, extra: object = {}) => ({ status: 'in-flight', pr: 9, pr_facts: { state: 'open', verdict, mergeable: true }, ...extra });
   const issues = (drain: object) => ({ '1': { status: 'ready' }, '2': { status: 'ready' }, '5': drain }) as never;

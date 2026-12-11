@@ -107,7 +107,7 @@ plugin version, and the Roadmap row — the same top ranks and held lines as the
 
 ### Claude Code (Artifact tool present)
 
-One Data dashboard per campaign, laid out by `templates/status-dashboard/index.html` (resolve it
+One Data dashboard per campaign, laid out by `${CLAUDE_PLUGIN_ROOT}/templates/status-dashboard/index.html` (resolve it
 from the plugin root (`$BLACKHOLE_PLUGIN_ROOT`; the repo root when self-hosting)). Its datasets are `overview`, `moves`, `blockers`, `board`,
 `streams`, `scope`, `config`, `decisions`, `links`, `budget` (the usage-budget rows, `budgetRows()`), `run` (`runRows()`: run route, decisions mode with its waiting count, coordination role) and `pending` (the parked owner decisions; `STATUS_DATASET_IDS`; the ids and fields:
 `scripts/lib/campaign-status/data.ts`). The page works STALE out in the reader's browser from
@@ -184,7 +184,7 @@ Later refreshes rewrite the same file silently.
 
 ## Page layout
 
-Top to bottom, the sections of the Data dashboard (`templates/status-dashboard/index.html`) and
+Top to bottom, the sections of the Data dashboard (`${CLAUDE_PLUGIN_ROOT}/templates/status-dashboard/index.html`) and
 of `--html` (`scripts/lib/campaign-status/html.ts`), both from one `StatusReport`, so the owner
 sees at a glance where the run stands and what to do:
 
@@ -221,12 +221,13 @@ sees at a glance where the run stands and what to do:
    that fails the decision-record contract is counted, never drawn, and noted as `N records
    skipped`. The page carries the newest 200 non-route and 100 route rows, text and reason cut
    at 300 characters; rotated decision-log archives are never loaded by the page, only on demand
-   through `scripts/decision-journal.ts --include-archives`. The page never passes
-   `--include-security-text`, so three kinds of text stay off it: a ledger finding whose `vcode`
-   starts `V-SEC-` (its summary and reason), the Pareto rationale of a queue issue whose
-   title or labels contain a `V-SEC-<n>` code (the title stays, being the public issue title),
-   and the `reason` of a route record whose route has `security_review_required: true` (its
-   flag-name text stays). The roadmap `Why` cell likewise omits the rationale of a `V-SEC`-named issue.
+   through `scripts/decision-journal.ts --include-archives`. The Decisions panel never passes
+   `--include-security-text`, so `V-SEC-*` finding summaries/reasons and any text tied to a
+   security-sensitive issue (`isSecuritySensitive(issue, route?)`: `V-SEC-<n>` in title or
+   labels, or `security_review_required: true`) stay off it — route rationale (flag-name text
+   stays), queue Pareto rationale (the public title stays), and parked-decision question and
+   evidence. The roadmap likewise withholds a security-sensitive issue's `Why` rationale and
+   owner-table `Waiting for` cell unless `--include-security-text` is passed.
    Who can open the published page is the publishing platform's access control, not a repo control.
 4. **Workstreams** — done / in review / left / next per stream. On the Data dashboard a stream
    button above the board, or a row, shows only that stream (no buttons when there is one

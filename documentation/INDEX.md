@@ -38,6 +38,7 @@
 | audits/mercure-parity-matrix.md | Mechanism-by-mechanism parity matrix between mercure and blackhole | reference | current | on release |
 | audits/mercure-parity-surface.md | Survey of the mercure surface blackhole parity work targets | research | current | on ADR acceptance |
 | audits/mercure-sync.md | Mercure sync audit tracking upstream skill/agent drift | analysis | current | on mercure release |
+| audits/mercure-vcode-parity.md | Bidirectional V-code parity triage for Mercure-only rules and shared-ID divergences | reference | current | on release |
 | audits/platform-build-verification.md | Platform build verification audit for generated distribution targets | audit | current | on release |
 | audits/work-environment-audit.md | Seven-day Claude token concentration on the campaign host — orchestrator long sessions dominate cache-read volume; fresh-context A/B signal insufficient | audit | current | on file change |
 | brainstorms/decision-journal.md | Problem statement, three storage options and open owner questions for a searchable decision journal shared by mercure and blackhole; the decision is in ADR-083 | brainstorm | current | on ADR acceptance |
@@ -191,6 +192,7 @@
 | plans/plan-feat-campaign-clean-up-worktree-and-local-remote-branch-after-a-campaign-pr-merg.md | Sweep that removes a merged campaign PR's worktree, local branch and remote branch, wired into phase-loop and turn-start hygiene | plan | archived | on issue-close #1769 |
 | plans/plan-feat-campaign-record-json-input-for-park-and-resolve-schema-validated.md | Plan: JSON input (--json-in) for campaign-record park and resolve, schema-validated before any write | plan | archived | on issue-close #1761 |
 | plans/plan-feat-campaign-record-routes-before-dispatch-claim-at-dispatch-with-campaign-labe.md | Plan for S3 of #1688: record the workflow-returned route before dispatch through a new record-route script, claim at dispatch with the campaign label as fallback, and document the record, gate, claim, spawn sequence | plan | archived | on issue-close #1706 |
+| plans/plan-feat-catchup-autoscale-workers-from-the-pace-lines-by-default.md | Autoscale catchup workers from the weekly and 5-hour pace lines by default without clamping to parallel_max | plan | current | on issue-close #2122 |
 | plans/plan-feat-checks-declare-adr-shapes-classic-5-design-track-8-and-check-adr-headings-a.md | Declares ADR_SHAPES (classic-5 / design-track-8) and checks tracked ADR headings against either | plan | archived | on ADR acceptance |
 | plans/plan-feat-checks-enforce-the-shape-exhaustive-markers-v-shape-01-declares-but-does-no.md | Plan for issue #762 — enforce the `<!-- shape: exhaustive -->` V-SHAPE-01 marker leg in route-shape.check.ts | plan | archived | on file change |
 | plans/plan-feat-checks-v-shape-01-route-field-set-parity-router-validator-status-type-schem.md | V-SHAPE-01 route field-set parity check across router validator, status type, schema example, queue-dag | plan | current | on ADR acceptance |

@@ -9,11 +9,11 @@ import { resolveRoadmapTarget, syncRoadmap, type RoadmapConfig } from './lib/roa
 // work). Run it before the checkpoint commit so a changed ranking rides the checkpoint PR. Reads the
 // queue and config, writes only the configured file, and prints one JSON line with what it did.
 
-const USAGE = 'Usage: bun run scripts/roadmap.ts [--campaign-dir <dir>] [--repo-root <dir>] [--date <YYYY-MM-DD>]';
+const USAGE = 'Usage: bun run scripts/roadmap.ts [--campaign-dir <dir>] [--repo-root <dir>] [--date <YYYY-MM-DD>] [--include-security-text]';
 
 function main(): void {
   const flags = parseFlags(process.argv.slice(2));
-  const unknown = unknownFlagKeys(flags, ['campaign-dir', 'repo-root', 'date']);
+  const unknown = unknownFlagKeys(flags, ['campaign-dir', 'repo-root', 'date', 'include-security-text']);
   const date = typeof flags.date === 'string' ? flags.date : new Date().toISOString().slice(0, 10);
   if (unknown.length || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
     console.error(`${unknown.length ? `Unknown flag(s): ${unknown.join(', ')}` : `Invalid --date: ${date}`}\n${USAGE}`);
@@ -29,7 +29,7 @@ function main(): void {
     const idle = 'skip' in resolveRoadmapTarget(config, repoRoot);
     if (!idle && !fs.existsSync(queuePath)) throw new Error(`no queue at ${queuePath}`);
     const queue = idle ? undefined : (readJsonFile(queuePath, queuePath) as QueueJson);
-    console.log(JSON.stringify(syncRoadmap({ queue, config, repoRoot, date })));
+    console.log(JSON.stringify(syncRoadmap({ queue, config, repoRoot, date, includeSecurityText: flags['include-security-text'] !== undefined })));
   } catch (error) {
     console.error(`roadmap: ${error instanceof Error ? error.message : String(error)}`);
     process.exit(1);

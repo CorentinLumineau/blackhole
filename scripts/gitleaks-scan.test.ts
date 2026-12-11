@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
-import { withTempDir } from './lib/test-fixtures.ts';
+import { IS_WINDOWS, withTempDir } from './lib/test-fixtures.ts';
 
 // Only the offline branches are exercised: each case exits before the script downloads gitleaks.
 const SCRIPT_PATH = path.join(import.meta.dir, 'gitleaks-scan.sh');
@@ -41,7 +41,8 @@ const initRepo = (dir: string): string => {
 const scan = (dir: string, ...args: string[]) =>
   spawnSync('sh', [SCRIPT_PATH, ...args], { cwd: dir, encoding: 'utf-8', env: GIT_ENV });
 
-describe('gitleaks-scan.sh offline guards', () => {
+// POSIX-only: spawns sh and /bin/sh with #!/bin/sh stubs to exercise scripts/gitleaks-scan.sh.
+describe.skipIf(IS_WINDOWS)('gitleaks-scan.sh offline guards', () => {
   test('wrong argument count exits 2 with usage', () => {
     withTempDir('gitleaks-usage', (dir) => {
       const base = initRepo(dir);

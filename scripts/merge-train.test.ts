@@ -9,6 +9,7 @@ import type { CiVerdict } from './lib/merge-gate/ci-verdict.ts';
 import type { PrReadiness } from './lib/merge-gate/pr-readiness.ts';
 import type { PrLanding } from './lib/forge-adapter/pr-landing.ts';
 import { main, makeDeps, runStep, spawnMerge, type MainIo, type StepDeps, type StepRun } from './merge-train.ts';
+import { realDeps as peerRealDeps, run as runPeerCampaigns } from './peer-campaigns.ts';
 
 const T0 = new Date('2026-12-03T12:00:00.000Z');
 const sha = (pr: number): string => String(pr % 10).repeat(40);
@@ -33,12 +34,14 @@ type Harness = {
   mergeArgv: string[][];
   rebased: { pr: number; head: string }[];
   targetReads: string[];
+  heartbeats: number;
+  events: string[];
   state: { target: CiVerdict | Error; now: Date; readiness: Record<number, PrReadiness>; landing: Record<number, PrLanding | null>; exit: number; throwOnMerge: boolean; alive: boolean };
 };
 
 const harness = (): Harness => {
   const state: Harness['state'] = { target: GREEN, now: T0, readiness: {}, landing: {}, exit: 0, throwOnMerge: false, alive: true };
-  const h: Harness = { targetReads: [], merged: [], mergeArgv: [], rebased: [], state, deps: undefined as unknown as StepDeps };
+  const h: Harness = { targetReads: [], merged: [], mergeArgv: [], rebased: [], heartbeats: 0, events: [], state, deps: undefined as unknown as StepDeps };
   h.deps = {
     now: () => state.now,
     targetHealth: (repo, branch) => {
@@ -46,9 +49,16 @@ const harness = (): Harness => {
       if (state.target instanceof Error) throw state.target;
       return state.target;
     },
-    readiness: (_repo, pr) => state.readiness[pr] ?? readiness(pr),
-    landing: (_repo, pr) => (pr in state.landing ? state.landing[pr] : OPEN),
+    readiness: (_repo, pr) => {
+      h.events.push(`readiness:${pr}`);
+      return state.readiness[pr] ?? readiness(pr);
+    },
+    landing: (_repo, pr) => {
+      h.events.push(`landing:${pr}`);
+      return pr in state.landing ? state.landing[pr] : OPEN;
+    },
     runMerge: (argv) => {
+      h.events.push('merge');
       if (state.throwOnMerge) throw new Error('spawn failed');
       h.mergeArgv.push(argv);
       const pr = Number(argv[2]);
@@ -62,6 +72,10 @@ const harness = (): Harness => {
     },
     pendingLabel: 'owner-gate',
     pidAlive: () => state.alive,
+    refreshHeartbeat: () => {
+      h.heartbeats += 1;
+      h.events.push('heartbeat');
+    },
   };
   return h;
 };
@@ -347,6 +361,28 @@ describe('merge-train step', () => {
       expect(fs.readdirSync(dir).filter((n) => n.endsWith('.tmp'))).toEqual([]);
     });
   });
+
+  describe('peer heartbeat refresh', () => {
+    test('refreshes the peer heartbeat once per step before forge reads or merge, including waiting and locked steps', () => {
+      writeQueue([{ pr: 1 }]);
+      const merged = harness();
+      runStep(queuePath, merged.deps);
+      expect(merged.heartbeats).toBe(1);
+      expect(merged.events[0]).toBe('heartbeat');
+
+      writeQueue([{ pr: 2 }]);
+      const waiting = harness();
+      waiting.state.readiness[2] = readiness(2, { gate_run: 'absent' });
+      runStep(queuePath, waiting.deps);
+      expect(waiting.heartbeats).toBe(1);
+      expect(waiting.events[0]).toBe('heartbeat');
+
+      fs.writeFileSync(`${queuePath}.lock`, JSON.stringify({ pid: 424242, acquired_at: T0.getTime() }));
+      const locked = harness();
+      expect((runStep(queuePath, locked.deps) as Extract<StepRun, { exitCode: 0 }>).result.action).toBe('locked');
+      expect(locked.heartbeats).toBe(1);
+    });
+  });
 });
 
 describe('main', () => {
@@ -514,6 +550,57 @@ describe('makeDeps targetHealth', () => {
       expect(makeDeps(config()).targetHealth('o/n', 'main').verdict).toBe('green');
     } finally {
       spy.mockRestore();
+    }
+  });
+});
+
+describe('makeDeps refreshHeartbeat', () => {
+  test('wires refreshHeartbeat to refresh the campaign session in process without changing its turn', () => {
+    const repo = makeTempDir('merge-train-heartbeat');
+    const savedSession = process.env.CLAUDE_CODE_SESSION_ID;
+    const savedPid = process.env.CLAUDE_PID;
+    delete process.env.CLAUDE_CODE_SESSION_ID;
+    delete process.env.CLAUDE_PID;
+    try {
+      const runGit = (args: string[]) => {
+        const r = childProcess.spawnSync('git', ['-C', repo, ...args], { encoding: 'utf-8' });
+        if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+      };
+      runGit(['init', '-q', '-b', 'main']);
+      runGit(['-c', 'user.email=t@example.com', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'init']);
+      const campaignDir = path.join(repo, '.blackhole');
+      fs.mkdirSync(campaignDir, { recursive: true });
+      const cfgPath = path.join(campaignDir, 'config.json');
+      fs.writeFileSync(cfgPath, JSON.stringify({ decisions: { owner_gate: { pending_label: 'p', approved_label: 'a', gate_workflow: 'gate' } } }));
+
+      const oldTime = Date.now() - 30 * 60_000;
+      const oldIso = new Date(oldTime).toISOString();
+      expect(
+        runPeerCampaigns(['heartbeat', '--campaign-dir', campaignDir, '--turn', '9'], {
+          ...peerRealDeps,
+          hostSessionId: () => null,
+          hostPid: () => null,
+          nowMs: () => oldTime,
+        }).code,
+      ).toBe(0);
+
+      const token = JSON.parse(fs.readFileSync(path.join(campaignDir, '.tmp', 'campaign-session.json'), 'utf-8')).session as string;
+      const recordPath = path.join(repo, '.git', 'blackhole', 'campaigns', `${token}.json`);
+      const before = JSON.parse(fs.readFileSync(recordPath, 'utf-8')) as { heartbeat_at: string; started_at: string; turn: number };
+      expect(before.heartbeat_at).toBe(oldIso);
+
+      const deps = makeDeps(cfgPath);
+      expect(deps.refreshHeartbeat).toBeFunction();
+      deps.refreshHeartbeat?.();
+
+      const after = JSON.parse(fs.readFileSync(recordPath, 'utf-8')) as { heartbeat_at: string; started_at: string; turn: number };
+      expect(after.turn).toBe(9);
+      expect(after.started_at).toBe(before.started_at);
+      expect(Date.parse(after.heartbeat_at)).toBeGreaterThan(oldTime);
+    } finally {
+      if (savedSession !== undefined) process.env.CLAUDE_CODE_SESSION_ID = savedSession;
+      if (savedPid !== undefined) process.env.CLAUDE_PID = savedPid;
+      fs.rmSync(repo, { recursive: true, force: true });
     }
   });
 });
