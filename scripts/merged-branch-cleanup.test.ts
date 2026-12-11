@@ -136,6 +136,30 @@ describe('merged-branch-cleanup CLI', () => {
     }
   });
 
+  test('sweeps a detached wt-* reachable from the target; --dry-run leaves it on disk', async () => {
+    const f = makeFixture();
+    try {
+      const scratch = path.join(f.tmp, 'scratch');
+      fs.writeFileSync(path.join(f.campaignDir, 'config.json'), JSON.stringify({ repo: 'owner/repo', forge: 'github', scratchpad_dir: scratch }));
+      const detached = path.join(scratch, 'wt-9');
+      f.git(f.repo, ['worktree', 'add', '--detach', detached, 'main']);
+      const gitDir = f.git(detached, ['rev-parse', '--absolute-git-dir']);
+      const old = new Date(Date.now() - 3 * 3_600_000);
+      for (const file of ['HEAD', 'index', 'logs/HEAD']) fs.utimesSync(path.join(gitDir, file), old, old);
+      const argv = ['--campaign-dir', f.campaignDir, '--repo-root', f.repo, '--lane', 'other'];
+
+      const planned = await runMergedBranchCleanup([...argv, '--dry-run'], { adapter: stubAdapter([], []) });
+      expect(planned.stale_worktrees?.results.find((r) => r.path === detached)).toEqual({ path: detached, branch: null, signal: 'detached', outcome: 'would-remove' });
+      expect(fs.existsSync(detached)).toBe(true);
+
+      const live = await runMergedBranchCleanup(argv, { adapter: stubAdapter([], []) });
+      expect(live.stale_worktrees?.results.find((r) => r.path === detached)).toMatchObject({ signal: 'detached', outcome: 'removed' });
+      expect(fs.existsSync(detached)).toBe(false);
+    } finally {
+      fs.rmSync(f.tmp, { recursive: true, force: true });
+    }
+  });
+
   test('a throwing forge adapter is a fatal error: exit code 1, not usage code 2', async () => {
     const f = makeFixture();
     const throwingAdapter = {
