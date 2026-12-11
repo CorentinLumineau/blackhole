@@ -134,12 +134,12 @@ function renderCompletedSection(done: IssueRow[]): string[] {
   ];
 }
 
-function renderFiledSection(filed: ReturnType<typeof discoveryFilings>): string[] {
+function renderFiledSection(filed: ReturnType<typeof discoveryFilings>, withhold: SecurityLookup | null = null): string[] {
   if (filed.length === 0) return [];
   const shown = [...filed].sort((a, b) => b.issue - a.issue).slice(0, SECTION_CAP);
   const lines: string[] = ['### Issues filed (deferred discoveries)'];
   for (const f of shown) {
-    lines.push(`- **#${f.issue}** — ${f.summary} (\`${f.vcode}\`)`);
+    lines.push(`- **#${f.issue}** — ${redactFindingSummary({ vcode: f.vcode, issue_ref: f.issue, summary: f.summary }, withhold)} (\`${f.vcode}\`)`);
   }
   lines.push(...capOverflowLine(filed.length, shown.length));
   lines.push('');
@@ -447,7 +447,7 @@ export function formatDashboard(opts: {
   lines.push(...renderMergeNextSection(issues, trunkFixIssues(issues), crossRepoBlockers));
   lines.push(...renderStackMergeOrderSection(issues));
   lines.push(...renderCompletedSection(done));
-  lines.push(...renderFiledSection(filed));
+  lines.push(...renderFiledSection(filed, withhold));
   lines.push(...renderLedgerOpenSection(findings, withhold));
   lines.push(...renderActiveWorkersSection(checkpointBody));
 
