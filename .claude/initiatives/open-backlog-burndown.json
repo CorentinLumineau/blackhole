@@ -1,0 +1,117 @@
+{
+  "version": "2.0",
+  "name": "open-backlog-burndown",
+  "status": "in_progress",
+  "currentMilestone": "M1",
+  "currentPhase": "plan",
+  "lastUpdated": "2026-12-11T08:15:00Z",
+  "progress": {},
+  "milestones": {},
+  "execConfig": {
+    "branchModel": "pr-per-milestone",
+    "sharedBranch": "initiative/open-backlog-burndown",
+    "pinnedAt": "2026-12-11T08:15:00Z",
+    "bookkeeping": "tracking-branch",
+    "trackingWorktree": "/Users/morphism/Documents/git/worktrees/blackhole/open-backlog-burndown",
+    "worktreeRoot": "/Users/morphism/Documents/git/worktrees/blackhole",
+    "mergeOrder": ["M1", "M2", "M3", "M4", "M5", "M6", "M7", "M8", "M9", "M10", "M11", "M12", "M13"]
+  },
+  "claimLabel": "in-progress:initiative",
+  "milestoneDefs": [
+    {
+      "id": "M1", "n": 1, "base": "main", "dependencies": [],
+      "title": "Peer-safe claims and stable adopted entries",
+      "issues": [2112, 2142], "closes": [2112, 2142], "partOf": [2137],
+      "objective": "Peer detect also checks the forge before a unit is dispatched (an open PR linking the issue, another lane's in-progress label, a recently pushed remote branch) and the heartbeat is written on a timer, so a clean result never says solo while another lane works. forge-sync keeps an owner-adopted entry adopted across passes, including a stale in-progress:claude from an earlier session.",
+      "scope": "scripts/lib/peer-campaigns.ts and its test, scripts/peer-campaigns.ts and its test, scripts/forge-sync.ts, scripts/lib/forge-sync.ts, src/references/forge-sync.md, the ADR-057 line of ARCHITECTURE.md Active Constraints. Owner decision B (check peers in the claim step); design note /Users/morphism/Documents/git/blackhole/.blackhole/plans/issue-2112-design.md."
+    },
+    {
+      "id": "M2", "n": 2, "base": "main", "dependencies": [],
+      "title": "Design-track critics run in decide",
+      "issues": [2138], "closes": [2138], "partOf": [],
+      "objective": "A campaign-chains decide run for a needs_design issue spawns the draft planner, two blind critics in parallel, then design-aggregate.ts through a haiku step, and promotes through a planner only when ready, so design-aggregate never sees an empty critic list.",
+      "scope": "the campaign-chains workflow source (find it with grep, edit the source, never a build-output tree), scripts/design-aggregate.ts tests if needed, planner prose only where the contract changes. Owner decision B; design note /Users/morphism/Documents/git/blackhole/.blackhole/plans/issue-2138-design.md."
+    },
+    {
+      "id": "M3", "n": 3, "base": "main", "dependencies": [],
+      "title": "Consumer release contract (ADR-063 slice 6)",
+      "issues": [2024, 1535], "closes": [2024, 1535], "partOf": [],
+      "objective": "A repo declares its release convention in an optional release block (pr_trailers and doc keys) built on release.version_bump; the launch gate shows it or shows the repo as undeclared; the merge-risk release-tag hold and the PR body read the contract instead of hard-coded paths. This is the last open slice of #1535, so the PR also closes it.",
+      "scope": "src/references/config-template.md, src/references/launch-gate.md, scripts/lib/merge-gate/merge-risk.ts and test, scripts/merge-risk.ts, scripts/lib/campaign-status/launch-config-rows.ts and test, scripts/doctor.ts, two fixture repos. Owner decision A; design note /Users/morphism/Documents/git/blackhole/.blackhole/plans/issue-2024-design.md. V-CONFIG-02 and V-CONFIG-03 apply."
+    },
+    {
+      "id": "M4", "n": 4, "base": "main", "dependencies": [],
+      "title": "Adoption protocol prose",
+      "issues": [2157], "closes": [2157], "partOf": [2137],
+      "objective": "The router has an adoption re-route checkpoint, the planner has an adoption spawn directive, gate module 11 carries a staged plan onto the adopted branch with a re-checked head and a fast-forward-only push, phase-catchup documents the stage loop and phase-implement accepts adopted.head_ref. Prose only; the code shipped in #2141.",
+      "scope": "src/agents/router.md, src/agents/planner.md, src/references/plan-template.md, src/references/gate-modules/11-promote-review-artifact.md, src/references/phase-catchup.md, src/references/phase-implement.md. Never edit generated trees by hand."
+    },
+    {
+      "id": "M5", "n": 5, "base": "main", "dependencies": [],
+      "title": "Worktree hygiene",
+      "issues": [2109], "closes": [2109], "partOf": [],
+      "objective": "The stale-worktree sweep treats a branch whose PR is merged on the forge as merged, includes detached-HEAD worktrees reachable from origin/main, runs at session start as well as turn end, and resolves the .tmp root outside any run worktree so contains-worktree never blocks a parent. Every existing guard stays.",
+      "scope": "scripts/lib/worktree-removal.ts and test, scripts/lib/merged-branch-cleanup.ts and test, scripts/merged-branch-cleanup.ts, scripts/worktree-path.ts and test, src/references/recovery-protocol.md. Concept approved as proposed in the issue body."
+    },
+    {
+      "id": "M6", "n": 6, "base": "main", "dependencies": [],
+      "title": "Campaign state flow: decide to origin, fix-round from own review",
+      "issues": [2165, 2117, 2090], "closes": [2165, 2117, 2090], "partOf": [],
+      "objective": "Decide-round writes reach origin promptly so a fresh worktree sees every new decision; after a changes_requested aggregate on a repo with no ai-review labels, wave-plan plans a fix-round (Option A: a last_review queue field with a drainStep fallback, a forge sync never resets it). The sibling #2164 is already closed, so this PR also closes the umbrella #2117.",
+      "scope": "scripts/campaign-record.ts, scripts/lib/campaign-status/decide-round.ts, scripts/lib/forge-sync.ts, scripts/lib/pareto-order.ts, scripts/lib/state-write-guard.ts, scripts/lib/wave-receipt.ts if needed, src/references/decision-parking.md, blackhole-state.md, queue-dag.md, phase-review.md, src/agents/orchestrator.md. Design note /Users/morphism/Documents/git/blackhole/.blackhole/plans/issue-2090-design.md. Overlaps M1 on scripts/lib/forge-sync.ts: cut from main after M1 merged, or rebase."
+    },
+    {
+      "id": "M7", "n": 7, "base": "main", "dependencies": [],
+      "title": "initiatives in queue.json: schema, write guard, ADR-004 amendment",
+      "issues": [2172], "closes": [], "partOf": [2172],
+      "objective": "queue.json accepts an optional initiatives section (id, topic, status, milestones with issues, touch_paths, depends_on, pr, status) and queue entries accept initiative and milestone_id; the write guard validates and refuses an incoherent initiative; a queue without it behaves exactly as today. A new ADR records the decision; ADR-004 gets a Post-acceptance amendments entry and the parity rows PM-109 and PM-110 are updated, so the reversal is disclosed (V-ADR-06). Do not reuse the forge milestone field name.",
+      "scope": "scripts/lib/state-write-guard.ts and test, scripts/lib/campaign-status/queue.ts and types, src/references/queue-dag.md, blackhole-state.md, a new ADR under documentation/decisions with its INDEX row, ADR-004 amendment, documentation/audits/mercure-parity-matrix.md. Data model only."
+    },
+    {
+      "id": "M8", "n": 8, "base": "M7", "dependencies": ["M7"],
+      "title": "wave-plan plans a milestone as one unit; status reports it",
+      "issues": [2172], "closes": [2172], "partOf": [],
+      "objective": "wave-plan.ts plans an initiative milestone as one unit with the R5 and R6 budgets evaluated on the milestone; an issue claimed elsewhere, closed or moved leaves its milestone without failing the initiative and the change is recorded on the milestone; campaign-status.ts --json reports initiatives and per-milestone state.",
+      "scope": "scripts/wave-plan.ts, scripts/lib/pareto-order.ts, scripts/lib/wave-group.ts, scripts/lib/unit-size.ts, scripts/lib/campaign-status/ (json output), tests, src/references/queue-dag.md."
+    },
+    {
+      "id": "M9", "n": 9, "base": "M8", "dependencies": ["M8"],
+      "title": "Initiative design step: topic clustering",
+      "issues": [2173], "closes": [], "partOf": [2173],
+      "objective": "A pure function clusters the ready issues that carry no initiative into topic milestones (topic first, then the existing affinity weights of pr-sizing.ts; labels app:* and kind/*, touch_paths, shared epic, shared root cause), orders them by Pareto value over effort with dependencies first, and each milestone passes group-check.ts. A script prints the proposal; phase-handle documents the step and the one owner sign-off gate per initiative.",
+      "scope": "scripts/lib/initiative-design.ts and test, scripts/initiative-design.ts and test, src/references/phase-handle.md, epic-orchestration.md cross-reference, clarify-gates.md gate content."
+    },
+    {
+      "id": "M10", "n": 10, "base": "M9", "dependencies": ["M9"],
+      "title": "Just-in-time claim, re-clustering, plan reuse",
+      "issues": [2173], "closes": [2173], "partOf": [],
+      "objective": "A milestone's issues are re-checked (open, no in-progress label, no open PR, no remote branch) and labelled when its plan starts, never at design time, and a claimed issue is dropped from its milestone with the drop logged; re-running the design step never changes a started milestone; the milestone plan consumes existing plans and staged artifacts.",
+      "scope": "scripts/lib/initiative-design.ts, the claim step in scripts/claim.ts and its lib, src/references/phase-plan.md, orchestrator-dispatch.md, tests."
+    },
+    {
+      "id": "M11", "n": 11, "base": "M8", "dependencies": ["M8"],
+      "title": "Pilot comparison reader and runbook",
+      "issues": [2174], "closes": [], "partOf": [2174],
+      "objective": "A reader script emits the comparison table of initiative milestone PRs against singleton PRs from forge data and queue.json (lines, files, issues, review rounds, CI reds, post-merge BLOCK findings, pr_sizing_escape), with no new state; the consumer-gate runbook states the contract for initiative milestones. Do not add per-initiative budget keys, do not change pr_sizing.mode and do not record the owner decision: they wait for the pilot evidence, so #2174 stays open.",
+      "scope": "a new reader script and test under scripts/, documentation/runbooks/pr-sizing-consumer-gate.md."
+    },
+    {
+      "id": "M12", "n": 12, "base": "main", "dependencies": [],
+      "title": "Gitea and GitLab issueComments",
+      "issues": [2124], "closes": [2124], "partOf": [],
+      "preconditionPrs": [2111],
+      "objective": "The optional ForgeAdapter.issueComments is implemented for Gitea and GitLab, reusing the list call each upsertStateComment already makes, so a blocked owner-gated entry with an owner-decision comment becomes ready on the next forge-sync; a failed comment read throws and leaves the entry blocked.",
+      "scope": "the Gitea and GitLab adapters under scripts/lib/forge-adapter/ and their tests. Requires PR 2111 (it carries the #2113 change) merged into main."
+    },
+    {
+      "id": "M13", "n": 13, "base": "main", "dependencies": [],
+      "title": "Status page owner items and security redaction; close #2137",
+      "issues": [2139, 2132], "closes": [2139, 2132], "partOf": [],
+      "preconditionPrs": [2110, 2128, 2131, 2163],
+      "objective": "The text dashboard omits an owner item the forge reports closed or merged, dropStaleOwnerItems honours a custom pending label, one exported read limit replaces the mirrored constant, and the remaining status-page panels (pending decisions, owner notes, open ledger findings) go through isSecuritySensitive and --include-security-text. When the children #2141, #2142, #2143, #2157 and #2158 are all closed at plan time, the PR body also carries Closes #2137.",
+      "scope": "scripts/lib/campaign-status/ (dashboard.ts, report.ts, html.ts, board.ts, data.ts, run-state.ts), scripts/lib/forge.ts, tests. Requires PRs 2110, 2128, 2131 and 2163 merged into main."
+    }
+  ],
+  "checkpoints": [],
+  "nextAction": "Run M1: plan, implement, review, checkpoint"
+}
