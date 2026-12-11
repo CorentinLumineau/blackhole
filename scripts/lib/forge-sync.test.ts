@@ -886,6 +886,11 @@ describe('extractRepoTouchPaths — hardening', () => {
     expect(extractRepoTouchPaths('node/v1.2')).toEqual([]);
   });
 
+  test('an extension longer than 8 characters is not a file', () => {
+    expect(extractRepoTouchPaths('see client/server.configuration')).toEqual([]);
+    expect(extractRepoTouchPaths('see scripts/lib/foo.ts')).toEqual(['scripts/lib/foo.ts']);
+  });
+
   test('a trailing line or column suffix is stripped from a file token', () => {
     expect(extractRepoTouchPaths('see scripts/lib/foo.ts:42 and src/a.ts')).toEqual(['scripts/lib/foo.ts', 'src/a.ts']);
     expect(extractRepoTouchPaths('at scripts/lib/foo.ts:42:7')).toEqual(['scripts/lib/foo.ts']);

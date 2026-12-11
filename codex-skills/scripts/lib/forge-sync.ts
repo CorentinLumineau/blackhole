@@ -206,8 +206,8 @@ const WORKSPACE_ROOT_SEGMENTS = new Set([
 ]);
 
 const CLEAN_REPO_PATH_RE = /^(?:\.[A-Za-z0-9_-]+|[A-Za-z0-9_-]+)(?:\/[A-Za-z0-9._-]+)+(?:\/\*\*)?$/;
-// An extension needs a letter (not a `v1.2` version) and is not `.git` (an `org/repo.git` remote).
-const FILE_EXT_RE = /\.(?!git$)[A-Za-z0-9]*[A-Za-z][A-Za-z0-9]{0,7}$/;
+// An extension is 1-8 chars, needs a letter (not a `v1.2` version) and is not `.git` (an `org/repo.git` remote).
+const FILE_EXT_RE = /\.(?!git$)(?=[A-Za-z0-9]{1,8}$)[A-Za-z0-9]*[A-Za-z][A-Za-z0-9]*$/;
 const LINE_SUFFIX_RE = /:\d+(?:[:-]\d+)?$/;
 
 /**
