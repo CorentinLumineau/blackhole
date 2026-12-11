@@ -100,11 +100,11 @@ gate adds two steps of its own:
 `/blackhole catchup` (`phase-catchup.md`) runs this gate with the full config, and the pacing preset
 (`catchup` block, `config-template.md`) pre-fills what the run gate leaves to `usage_budget`:
 
-- Run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts --summary --mode catchup [--usage-file <path>] --json` instead of the plain
-  summary. The rows are the run's 14, with the run's Pacing row swapped for the catchup's **Pacing**: the usage reading against the weekly line (`line 57.32% (107 h / 168 h × 90%) · gap 10.32 pts`: hours elapsed of the week times the weekly target) and, when the reading has a five_hour window, the 5-hour line (`5h 30% · line 40% (150 / 300 min × 80%) · gap 10 pts`, else `5h: none on this plan`), the reserve, the 5h caps, the lane and `override: none` or the flags in force. The Budget row judges by the floor budget.
+- Run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts --summary --mode catchup [--usage-file <path>] [--parallel-max <n>] --json` instead of the plain
+  summary. The rows are the run's 14, with the run's Pacing row swapped for the catchup's **Pacing**: the usage reading against the weekly line (`line 57.32% (107 h / 168 h × 90%) · gap 10.32 pts`: hours elapsed of the week times the weekly target) and, when the reading has a five_hour window, the 5-hour line (`5h 30% · line 40% (150 / 300 min × 80%) · gap 10 pts`, else `5h: none on this plan`), the reserve, the 5h caps, the lane and `override: none` or the flags in force. The Budget row judges by `workersAtFloor` (autoscaled from the smaller gap under the pace lines by default, with resource and gh-budget gates remaining the cuts; or capped by `--parallel-max`), failing closed to `0 workers (fail-closed)` when usage is unreadable.
 - Every value stays adjustable for this invocation only, as in a run: re-print the summary with
-  `--weekly-target <pct>`, `--five-hour-target <pct>`, `--floor <pct>`, `--no-spawn-at <pct>`, `--stop-workers-at <pct>` or `--lane <name>`. Nothing
-  writes `config.json`; the flags are pinned in the spawn text of this invocation and its wakes only, and the next invocation starts from the defaults again.
+  `--weekly-target <pct>`, `--five-hour-target <pct>`, `--floor <pct>`, `--no-spawn-at <pct>`, `--stop-workers-at <pct>`, `--lane <name>` or `--parallel-max <n>`. Nothing
+  writes `config.json`; the flags are pinned in the spawn text of this invocation and its wakes only, and the next invocation starts from the defaults again. (`run` mode is unchanged.)
 - Unreadable usage, or a reading with no weekly window, reads as fail-closed on the Pacing row: the
   catchup skips rather than spends.
 - A catchup is single-account until lane claims land: `lane unset` is shown, not enforced.
@@ -153,7 +153,7 @@ row as shown. Adjust opens only that row's form steps, never the whole form:
 | Merge | Step 2, then step 3 when the answer is gated batch |
 | Pacing (catchup) | The weekly or 5-hour target, the floor, the 5h caps or the lane, for this invocation only; `config.json` is untouched |
 | Pacing (run) | Display only: `usage_budget` absent, disabled or on, its thresholds, the pace gate's max age and where the reading came from |
-| Budget | Step 4 (`parallel_max`, then the usage caps: `enabled`, the 5-hour stop line, the weekly target); a stale or missing reading is refreshed with `usage-probe.ts`, then the summary re-runs |
+| Budget | Step 4 (`parallel_max`, then the usage caps: `enabled`, the 5-hour stop line, the weekly target; in `catchup` mode, set a per-invocation `--parallel-max <n>` cap or adjust 5h caps and pace targets); a stale or missing reading is refreshed with `usage-probe.ts`, then the summary re-runs |
 | Status page | Reuse the stored page, reuse another, publish new, or refresh template |
 | Kaizen and staging | Step 5 |
 | Autonomy, Resource policy, Wave scheduling | Display only: edit the block in `config.json` to change it |

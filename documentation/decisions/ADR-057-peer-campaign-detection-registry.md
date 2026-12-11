@@ -4,7 +4,7 @@ summary: "A live peer campaign on the same clone is detected at bootstrap throug
 status: accepted
 review_trigger: "on a change to bootstrap peer detection, the campaign registry format, or the ready-set hold notes"
 created: 2026-11-18
-last_updated: 2026-11-23
+last_updated: 2026-12-11
 related:
   - documentation/decisions/ADR-054-catchup-mode-quota-pacing.md
   - documentation/reference/product-principles.md
@@ -230,3 +230,10 @@ Disclosures:
     - Liveness is `kill(pid, 0)` only: a reused pid reads a gone predecessor as alive, so it
       shows as a peer until its 40-minute lease ends. Comparing the process start time would
       harden this; it is a known limit, not implemented.
+
+- **Forge leg at the claim step (#2112).** `detect` keeps `reach: clone` and reads no forge. The
+  cross-clone and cross-lane check sits in `scripts/claim.ts --claim`, which now runs with or without
+  a lane and answers `HELD` for an open PR linking the issue, another lane's live `in-progress:*`
+  claim, or a remote issue branch with a commit inside the lease that is not the entry's own. With no
+  lane it writes nothing. The heartbeat is refreshed after each claim by an event, not a timer; a
+  refresh inside the merge train's steps is a follow-up.

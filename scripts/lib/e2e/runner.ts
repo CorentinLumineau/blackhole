@@ -11,9 +11,17 @@ import { normalize } from './normalize.ts';
 // config and fake forge are copied in, the steps run in order with the `gh` shim first on PATH, and
 // the resulting queue, forge writes and trace come back normalised and ready to compare to a golden.
 
+export type ForgeEventStep =
+  | { forge_event: 'open-pr'; issue: number; branch: string; body: string; base?: string; title?: string }
+  | { forge_event: 'review'; pr: number; event: 'APPROVE' | 'REQUEST_CHANGES' | 'COMMENT'; body?: string }
+  | { forge_event: 'check-run'; pr: number; name: string; status?: string; conclusion?: string | null }
+  | { forge_event: 'merge-pr'; pr: number; merge_method?: 'merge' | 'squash' | 'rebase' }
+  | { forge_event: 'rebase'; pr: number; base: string }
+  | { forge_event: 'edit-pr'; pr: number; body?: string; title?: string; base?: string };
+
 export type Step =
-  | { run: string; args?: string[] }
-  | { forge_event: 'open-pr'; issue: number; branch: string; body: string };
+  | { run: string; args?: string[]; expect_exit?: number }
+  | ForgeEventStep;
 
 export type Scenario = { id: string; forge: 'github'; repo: string; steps: Step[] };
 
@@ -38,10 +46,77 @@ type TraceEntry = { step: number; kind: 'run' | 'forge_event'; name: string; arg
 const readLog = (logPath: string): Array<Record<string, unknown>> =>
   fs.existsSync(logPath) ? fs.readFileSync(logPath, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>) : [];
 
-const forgeCallFor = (scenario: Scenario, step: Extract<Step, { forge_event: string }>) => ({
-  argv: ['api', '-X', 'POST', `repos/${scenario.repo}/pulls`, '--input', '-'],
-  stdin: JSON.stringify({ title: `Resolve #${step.issue}`, head: step.branch, base: 'main', body: step.body }),
-});
+const prHeadSha = (statePath: string, logPath: string, repo: string, pr: number): { sha: string } | { status: number; stderr: string } => {
+  const viewed = runForgeCall({ statePath, logPath, argv: ['api', '-X', 'GET', `repos/${repo}/pulls/${pr}`] });
+  if (viewed.status !== 0) return { status: viewed.status, stderr: viewed.stderr };
+  const parsed = JSON.parse(viewed.stdout) as { head?: { sha?: string } };
+  return { sha: parsed.head?.sha ?? '' };
+};
+
+const runForgeEvent = (
+  scenario: Scenario,
+  step: ForgeEventStep,
+  paths: { statePath: string; logPath: string },
+): { status: number; stderr: string; args: unknown[] } => {
+  const call = (argv: string[], body?: unknown) =>
+    runForgeCall({ ...paths, via: 'event', argv, ...(body === undefined ? {} : { stdin: JSON.stringify(body) }) });
+
+  switch (step.forge_event) {
+    case 'open-pr': {
+      const res = call(['api', '-X', 'POST', `repos/${scenario.repo}/pulls`, '--input', '-'], {
+        title: step.title ?? `Resolve #${step.issue}`,
+        head: step.branch,
+        base: step.base ?? 'main',
+        body: step.body,
+      });
+      return { status: res.status, stderr: res.stderr, args: [step.issue, step.branch] };
+    }
+    case 'review': {
+      const res = call(['api', '-X', 'POST', `repos/${scenario.repo}/pulls/${step.pr}/reviews`, '--input', '-'], {
+        event: step.event,
+        body: step.body ?? '',
+      });
+      return { status: res.status, stderr: res.stderr, args: [step.pr, step.event] };
+    }
+    case 'check-run': {
+      const head = prHeadSha(paths.statePath, paths.logPath, scenario.repo, step.pr);
+      if ('status' in head) return { status: head.status, stderr: head.stderr, args: [step.pr, step.name] };
+      const conclusion = step.conclusion === undefined ? 'success' : step.conclusion;
+      const res = call(['api', '-X', 'POST', `repos/${scenario.repo}/check-runs`, '--input', '-'], {
+        head_sha: head.sha,
+        name: step.name,
+        status: step.status ?? 'completed',
+        conclusion,
+      });
+      return { status: res.status, stderr: res.stderr, args: [step.pr, step.name, conclusion] };
+    }
+    case 'merge-pr': {
+      const mergeMethod = step.merge_method ?? 'squash';
+      const res = call(['api', '-X', 'PUT', `repos/${scenario.repo}/pulls/${step.pr}/merge`, '--input', '-'], {
+        merge_method: mergeMethod,
+      });
+      return { status: res.status, stderr: res.stderr, args: [step.pr, mergeMethod] };
+    }
+    case 'rebase': {
+      const head = prHeadSha(paths.statePath, paths.logPath, scenario.repo, step.pr);
+      if ('status' in head) return { status: head.status, stderr: head.stderr, args: [step.pr, step.base] };
+      const retarget = call(['api', '-X', 'PATCH', `repos/${scenario.repo}/pulls/${step.pr}`, '--input', '-'], { base: step.base });
+      if (retarget.status !== 0) return { status: retarget.status, stderr: retarget.stderr, args: [step.pr, step.base] };
+      const updated = call(['api', '-X', 'PUT', `repos/${scenario.repo}/pulls/${step.pr}/update-branch`, '--input', '-'], {
+        expected_head_sha: head.sha,
+      });
+      return { status: updated.status, stderr: updated.stderr, args: [step.pr, step.base] };
+    }
+    case 'edit-pr': {
+      const patch: Record<string, string> = {};
+      if (step.title !== undefined) patch.title = step.title;
+      if (step.body !== undefined) patch.body = step.body;
+      if (step.base !== undefined) patch.base = step.base;
+      const res = call(['api', '-X', 'PATCH', `repos/${scenario.repo}/pulls/${step.pr}`, '--input', '-'], patch);
+      return { status: res.status, stderr: res.stderr, args: [step.pr] };
+    }
+  }
+};
 
 /** A step that leaves nothing but a non-zero exit is reported with the argv the fake forge refused, when it refused one. */
 const failure = (scenario: Scenario, index: number, exit: number, stderr: string, logPath: string): Error => {
@@ -73,15 +148,16 @@ export async function runScenario(scenarioDir: string, options: { shimDir?: stri
       for (const [i, step] of scenario.steps.entries()) {
         const index = i + 1;
         if ('forge_event' in step) {
-          const result = runForgeCall({ statePath, logPath, via: 'event', ...forgeCallFor(scenario, step) });
+          const result = runForgeEvent(scenario, step, { statePath, logPath });
           if (result.status !== 0) throw failure(scenario, index, result.status, result.stderr, logPath);
-          trace.push({ step: index, kind: 'forge_event', name: step.forge_event, args: [step.issue, step.branch], exit: 0, stdout: '' });
+          trace.push({ step: index, kind: 'forge_event', name: step.forge_event, args: result.args, exit: 0, stdout: '' });
           continue;
         }
         const args = step.args ?? [];
         const ran = spawnSync('bun', ['run', path.join(CHECKOUT_ROOT, 'scripts', `${step.run}.ts`), ...args], { cwd: repoPath, env, encoding: 'utf8' });
         const exit = ran.status ?? 1;
-        if (exit !== 0) throw failure(scenario, index, exit, ran.stderr, logPath);
+        const expectedExit = step.expect_exit ?? 0;
+        if (exit !== expectedExit) throw failure(scenario, index, exit, ran.stderr, logPath);
         trace.push({ step: index, kind: 'run', name: step.run, args, exit, stdout: ran.stdout });
       }
 

@@ -11,7 +11,7 @@
 - [ ] forge-sync.md protocol
 - [ ] Compute ready set (queue-dag.md)
 - [ ] Persist queue.json → findings-ledger.json → campaign-checkpoint.md when in-flight work exists (checkpoint-protocol.md)
-- [ ] `bun run scripts/roadmap.ts` before the checkpoint commit: rewrites the consumer roadmap (`roadmap.path`) only when the ranking changed, so it rides the checkpoint PR; no `roadmap.path` = no-op, no extra PR (`config-template.md`)
+- [ ] `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/roadmap.ts` before the checkpoint commit: rewrites the consumer roadmap (`roadmap.path`) only when the ranking changed, so it rides the checkpoint PR; no `roadmap.path` = no-op, no extra PR (`config-template.md`)
 - [ ] Spawn parallel batch (up to parallel_max) — one turn, end turn (capped to `incident_mode.parallel_max_override` — default 1 — incident-issue-only, when incident mode is active; see `orchestrator-runtime.md` § Incident Mode)
 - [ ] Ready set empty, nothing in flight, only items parked on owner decisions left? → end the turn on `N decisions waiting — run /blackhole decide` (`decision-parking.md` § The choke point): not complete, no wake-up armed for it, and keep-awake released (`campaign-record.ts keep-awake --workers 0`, `keep-awake.md`)
 - [ ] Open issues + open PRs both zero? → campaign complete
@@ -32,7 +32,7 @@
   topological `merge_after` order, persisting `queue.json` after each. Do not
   duplicate § 4's ordering/persistence logic here; this section owns only the
   per-PR merge mechanics § 4 calls into. That loop can run as
-  `bun run scripts/merge-train.ts step --queue .blackhole/merge-train.json` (`merge-gate.md` § 4,
+  `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/merge-train.ts step --queue .blackhole/merge-train.json` (`merge-gate.md` § 4,
   "File-backed merge train").
 - `"leave-open"` (ADR-006, narrowed by ADR-026 D5): do **not** call
   `mergeEligible(issue)` and never call `gh pr merge` for these issues (see
@@ -67,7 +67,7 @@
 the dispatch decision. It runs at four points: (i) right after the implementer opens the PR, (ii)
 after every fix-round push and before review is requested, (iii) at every turn start for every open
 campaign PR, against that turn's single open-PR snapshot, and (iv) here, after step 0 and before
-step 0.5. Each point runs `bun run scripts/stack-parent.ts --queue <abs queue.json> --pr <P>
+step 0.5. Each point runs `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/stack-parent.ts --queue <abs queue.json> --pr <P>
 --repo-slug <owner/repo> --repo-root <abs> --forge <config.forge>`, which prints one decision as JSON. Whether a
 parent has landed is never read from git ancestry: `stack-repair.ts parent-landed` (`merge-gate.md` § 7) answers it from the forge's merged state.
 
@@ -80,7 +80,7 @@ parent has landed is never read from git ancestry: `stack-repair.ts parent-lande
 | `hold` | A fork parent (`unstackable-parent:fork:#<N>`): hold this PR's merge until #<N> merges or closes |
 | `unknown` (exit 3) | The snapshot or a merge-tree check could not run. STOP this issue's merge for the turn and retry next turn; unknown never certifies "no overlap" |
 
-Gate (V-STACK-02): once the decision above is applied, run `bun run scripts/stack-check.ts --pr <P>
+Gate (V-STACK-02): once the decision above is applied, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/stack-check.ts --pr <P>
 --repo-slug <owner/repo> --repo-root <abs>` at the same four points. Exit 1 means the PR still
 overlaps an open PR it is not stacked on: do not request review and STOP this issue's merge for the
 turn. Exit 3 means the check could not run, which is never read as clear. Over the `mcp` channel
@@ -130,12 +130,12 @@ never merges into a branch it cannot name. A stacked merge is opted into by pass
 deliberately has no `queue.json`/`config.json` home, so it cannot be set once and forgotten.
 **Runs for `merge_mode: leave-open` too**, as part of that mode's merge-readiness dry run (same
 D5 narrowing as Step 0.5 above).
-Then run `bun run scripts/native-stack.ts guard --action merge --pr <n> --repo-slug <owner/repo> --repo-root <abs>`: on exit `1` (a member that is not the bottom of its native stack) **STOP** this issue's merge for the turn and report the reason verbatim; exit `3` is a could-not-decide STOP, never a pass. A native member is merged only as the bottom and never retargeted.
+Then run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/native-stack.ts guard --action merge --pr <n> --repo-slug <owner/repo> --repo-root <abs>`: on exit `1` (a member that is not the bottom of its native stack) **STOP** this issue's merge for the turn and report the reason verbatim; exit `3` is a could-not-decide STOP, never a pass. A native member is merged only as the bottom and never retargeted.
 
 1. `gh pr view <n> --json headRefOid` equals local HEAD (opt-in `wave_scheduling.pr_sizing.batch_verify` with `batch_gate_allows`: `merge-gate.md` § 9 may settle steps 1-2 once for a merge batch, merged with `--match-head-commit <verified sha>`; otherwise per PR as below)
 2. CI-wait (on `ci_wait: pr-events`, wait for the PR's CI event instead, per
    `project-thread-mode.md` § CI wait): a detached background poll, never a foreground agent sleep. With
-   `decisions.owner_gate.gate_workflow` set, `bun run scripts/pr-readiness.ts --json <n>` must reach an empty
+   `decisions.owner_gate.gate_workflow` set, `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/pr-readiness.ts --json <n>` must reach an empty
    `blocking_reasons` (a Vercel preview failure never gates); without it, `gh pr checks <n>` must reach green
    (except checks matching `merge_ready.ignored_checks`, none by default), but
    the orchestrator does not block the turn on it synchronously
@@ -149,12 +149,12 @@ Then run `bun run scripts/native-stack.ts guard --action merge --pr <n> --repo-s
    instead of ending the turn and chat-polling. Poll interval/cap are
    specified in `merge-gate.md` § 0, including the watch-command floor and bulk-scan rule in `merge-gate.md` § CI-wait poller contract (this section owns only the mechanics
    below, not the contract numbers).
-   1. **`cancelled` conclusion with no real error**: if `bun run scripts/pr-readiness.ts --json <n>`
+   1. **`cancelled` conclusion with no real error**: if `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/pr-readiness.ts --json <n>`
       (only when `decisions.owner_gate.gate_workflow` is set, else `gh pr checks <n>`; or `get_failing_step_logs`/`gh run view --log-failed`) shows a run
       concluding `cancelled` with no corresponding failing-step error, run
       `gh run rerun <run-id>` once (`&&`-chained per this file's existing gh
       convention) and resume the poll.
-   2. **"Base branch was modified"**: if `bun run scripts/pr-readiness.ts --json <n>` (same `gate_workflow` condition) /
+   2. **"Base branch was modified"**: if `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/pr-readiness.ts --json <n>` (same `gate_workflow` condition) /
       `mergeStateStatus` reports the PR's base was modified mid-watch,
       re-fetch `target_branch` and retry the check once.
    3. **2-retry cap**: if either rule's single retry does not resolve to a
@@ -172,7 +172,7 @@ Then run `bun run scripts/native-stack.ts guard --action merge --pr <n> --repo-s
    `documentation/reviews/` + `documentation/INDEX.md`, commit and push on the PR branch. If
    promotion fails to land `documentation/reviews/review-{slug}.md` in the PR, **STOP** — do not
    call `gh pr merge`. Before merge (including consumer `merge-pr.sh` / Pattern B paths), run
-   `bun run --cwd <abs repo-root> scripts/check-review-artifact.ts --config <abs> --issue <N>
+   `bun run --cwd <abs repo-root> "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/check-review-artifact.ts --config <abs> --issue <N>
    --title <title> --ledger <abs findings-ledger.json> --pr <P> --branch <branch> --head <sha>
    --repo-root <abs repo-root> --diff-file <abs paths.txt>` — `--head` is the reviewed head
    passed to promotion, not the post-promotion head (`implementer.md` § Promote Review Artifact);
@@ -185,23 +185,22 @@ Then run `bun run scripts/native-stack.ts guard --action merge --pr <n> --repo-s
    (`merge-gate.md` §5) — exit non-zero blocks merge the same way. Inert when either governance
    flag is `false`. Bypassed under `merge_mode: leave-open`.
    **Review independence** — unconditional, not gated by `docs_governance` — also run, in the same
-   places (consumer `merge-pr.sh` / Pattern B included), `bun run --cwd <abs repo-root>
-   scripts/check-review-independence.ts --ledger <abs findings-ledger.json> --pr <P> --head <sha>`
+   places (consumer `merge-pr.sh` / Pattern B included), `bun run --cwd <abs repo-root> "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/check-review-independence.ts --ledger <abs findings-ledger.json> --pr <P> --head <sha>`
    with `--cwd` equal to the repo root and `--head` the PR's current head; exit non-zero blocks
    merge (`merge-gate.md` § Review independence).
 3. Run the project's build command in main clone (if applicable)
 4. **Low-risk automerge gate** (`merge-risk.md`), then merge. Snapshot the PR's
    files (`gh pr diff <n> --name-status`) and run
-   `bun run scripts/merge-risk.ts --name-status <abs> [--patches <abs>] --head-ref <branch> --config <abs .blackhole/config.json>`
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/merge-risk.ts --name-status <abs> [--patches <abs>] --head-ref <branch> --config <abs .blackhole/config.json>`
    (pass `--patches` from `gh pr diff <n>` so `deletes-data` sees SQL, not only deleted paths; `--config` lets
    `release.version_bump` decide whether a version change is held, and without it every repo is read as `at-cut`).
    Exit 0 (`automerge: true`): CI is already green from step 1, the PR is blackhole's own
    (`blackhole/issue-N[-slug]`), and the diff touches none of the high-risk categories — run
-   `bun run scripts/merge-stacks.ts merge --repo-slug <owner/repo> --pr <N> --sha <head sha from step 0.8>
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/merge-stacks.ts merge --repo-slug <owner/repo> --pr <N> --sha <head sha from step 0.8>
    --merge-method squash|merge|rebase --repo-root <abs>` first: exit `1` refuses mid-stack; exit `3`
    leaves the PR unmerged for a pending async job; exit `0` with `"transport":"async"` and `"status":"merged"`
    means merge-async succeeded; exit `0` with `"transport":"sync"` means use `gh pr merge <flag>` where
-   `<flag>` comes from `bun run scripts/stack-repair.ts merge-method --queue <abs queue.json> --repo-slug
+   `<flag>` comes from `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/stack-repair.ts merge-method --queue <abs queue.json> --repo-slug
    <owner/repo> --forge <config.forge> --issue <N>`: `--merge` when the PR has open stacked children and
    the repo allows merge commits, `--squash` otherwise; exit 3 (`hold: true`) when the repo's merge
    settings are unreadable and the PR has open stacked children: do not merge this turn (`merge-risk.md`;
@@ -261,7 +260,7 @@ Then run `bun run scripts/native-stack.ts guard --action merge --pr <n> --repo-s
    transport failure rather than the branch. Bypassed under `merge_mode: leave-open`, which never
    calls `gh pr merge` at all.
 4.8. **Merged branch & worktree cleanup**: after landing verification, run
-   `bun run scripts/merged-branch-cleanup.ts --campaign-dir <abs .blackhole> --repo-root <abs repo-root> [--lane <lane>]`
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/merged-branch-cleanup.ts --campaign-dir <abs .blackhole> --repo-root <abs repo-root> [--lane <lane>]`
    to remove the merged branch's clean worktree (never main or caller cwd), delete its local branch
    only when its tip equals the merged PR head, and delete the remote branch unless an open
    stacked child uses it as base (a refused remote delete is reported, never fatal). A failure to
@@ -277,13 +276,13 @@ Then run `bun run scripts/native-stack.ts guard --action merge --pr <n> --repo-s
 
 For issue N, PR P:
 
-- Before resetting, record the final `review_iteration` as `rounds_to_lgtm` and the reviewed head SHAs as `reviewed_head_shas` on the `queue.json` entry, and copy `rounds_to_lgtm` onto each ledger row for the issue (`bun run scripts/review-noise-report.ts` reads it)
+- Before resetting, record the final `review_iteration` as `rounds_to_lgtm` and the reviewed head SHAs as `reviewed_head_shas` on the `queue.json` entry, and copy `rounds_to_lgtm` onto each ledger row for the issue (`bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/review-noise-report.ts` reads it)
 - Reset `review_iteration` to 0 on merge
 - `fixed-in-pr` → `resolved`, `resolved_at` set
 - `open` BLOCK on merged files → file new issue or `resolved` if obsolete
 - `deferred` → keep until deferred issue merges
-- Run `bun run --cwd <abs repo-root> scripts/staged-promotion-sweep.ts --campaign-dir <abs .blackhole> --repo-root <abs repo-root> --issue N [--package-root <issue N's plan package_root>]` (read-only; `--issue` scopes the sweep to the merged issue so its own package root applies). Each `unpromoted_merged` or `target_outside_allowlist` row is a `V-AUTO-02` ledger row, deferred to a forge issue per never-drop; `legacy_manifest_shape` and `manifest_unreadable` rows are reported, not repaired
-- **Lifecycle-debt step** (gated on `docs_governance.enabled` resolving `true`): for each `campaign.repos[]` root (the single repo when there is no `repos[]`), read that root's `.blackhole/doc-health.json` `lifecycle_debt` (refreshed per `blackhole-state.md` § Doc-Health Signal). When `lifecycle_debt > 0`, write one findings-ledger row (`V-DOCHEALTH-03`) for that root and defer it to a forge issue per never-drop, titled `docs-lifecycle: lifecycle debt`, through the filing commands of the Docs-lifecycle archival sweep bullet below using `pareto_line=$(bun scripts/pareto-file.ts line --gain 4 --effort 2) || exit 1` and `pareto_label=$(bun scripts/pareto-file.ts label --gain 4 --effort 2) || exit 1` (Priority 36). The issue body asks the implementer for one docs PR split by folder band, not one PR per doc. If an open issue with that title already exists for the root, update its body instead of opening a second. Runs once per root per campaign: skip a root that already holds a ledger row for this step with `deferred_to_issue` set or its issue open
+- Run `bun run --cwd <abs repo-root> "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/staged-promotion-sweep.ts --campaign-dir <abs .blackhole> --repo-root <abs repo-root> --issue N [--package-root <issue N's plan package_root>]` (read-only; `--issue` scopes the sweep to the merged issue so its own package root applies). Each `unpromoted_merged` or `target_outside_allowlist` row is a `V-AUTO-02` ledger row, deferred to a forge issue per never-drop; `legacy_manifest_shape` and `manifest_unreadable` rows are reported, not repaired
+- **Lifecycle-debt step** (gated on `docs_governance.enabled` resolving `true`): for each `campaign.repos[]` root (the single repo when there is no `repos[]`), read that root's `.blackhole/doc-health.json` `lifecycle_debt` (refreshed per `blackhole-state.md` § Doc-Health Signal). When `lifecycle_debt > 0`, write one findings-ledger row (`V-DOCHEALTH-03`) for that root and defer it to a forge issue per never-drop, titled `docs-lifecycle: lifecycle debt`, through the filing commands of the Docs-lifecycle archival sweep bullet below using `pareto_line=$(bun "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/pareto-file.ts line --gain 4 --effort 2) || exit 1` and `pareto_label=$(bun "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/pareto-file.ts label --gain 4 --effort 2) || exit 1` (Priority 36). The issue body asks the implementer for one docs PR split by folder band, not one PR per doc. If an open issue with that title already exists for the root, update its body instead of opening a second. Runs once per root per campaign: skip a root that already holds a ledger row for this step with `deferred_to_issue` set or its issue open
 - Under `merge_mode: leave-open`, `fixed-in-pr` rows stay `fixed-in-pr` (not
   `resolved`) until the later forge-sync observes the real external merge —
   do not resolve them prematurely at LGTM time.
@@ -302,8 +301,8 @@ For issue N, PR P:
    building the ready set in step 2. Hunted issues never displace human-authored ones beyond
    their own computed Priority rank in step 2's descending sort — this step only decides
    *whether a wave fires this turn*, not queue ordering.
-1. Run forge sync, then score what it ingested unscored or changed: `bun run scripts/pareto-score.ts detect`; when it lists issues, score them and run `apply` per `forge-sync.md` § Score on ingest and re-score, so the batch below ranks them by their own current priority
-2. Build ready set per `queue-dag.md` and take the next wave from `bun run scripts/wave-plan.ts plan` (`planWave`: merge actions, then drain, continuing and new units in Pareto order, with the gate verdicts of `orchestrator-runtime.md` § Spawn steps as `--pace`, `--usage` and `--resource`). An issue it holds `unscored` is never spawned: run `detect` and `apply` for it per `forge-sync.md` § Score on ingest and re-score, then plan again. A batch built any other way (a main-chat fan-out) must pass `bun run scripts/wave-plan.ts check-batch <issue,...>` before the spawn (`orchestrator-runtime.md` § Spawn).
+1. Run forge sync, then score what it ingested unscored or changed: `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/pareto-score.ts detect`; when it lists issues, score them and run `apply` per `forge-sync.md` § Score on ingest and re-score, so the batch below ranks them by their own current priority
+2. Build ready set per `queue-dag.md` and take the next wave from `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/wave-plan.ts plan` (`planWave`: merge actions, then drain, continuing and new units in Pareto order, with the gate verdicts of `orchestrator-runtime.md` § Spawn steps as `--pace`, `--usage` and `--resource`). An issue it holds `unscored` is never spawned: run `detect` and `apply` for it per `forge-sync.md` § Score on ingest and re-score, then plan again. A batch built any other way (a main-chat fan-out) must pass `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/wave-plan.ts check-batch <issue,...>` before the spawn (`orchestrator-runtime.md` § Spawn).
 3. For each selected issue, set `in-flight`, spawn worker at correct phase:
    - New issues start at **handle** or **plan** if handle complete
    - Returned-from-review start at **implement**
@@ -317,25 +316,25 @@ file or schedule discoveries until incident mode exits.
 - For every codebase improvement suggestion:
   1. Calculate the Priority score: $\text{Priority} = \text{Gain} \times (11 - \text{Effort})$.
   2. If $\text{Priority} \ge 30$:
-     - If not yet filed, execute `scope_args=$(bun scripts/forge-scope.ts create-args) || exit 1; gh issue create --title "[Discovery] <Name>" --body "..." $scope_args` (explain context, gain, effort, and priority score). Add the `Pareto:` line and `pareto:P*` label per `forge-sync.md` § Pareto line and label: `pareto_line=$(bun scripts/pareto-file.ts line --gain G --effort E) || exit 1` and `pareto_label=$(bun scripts/pareto-file.ts label --gain G --effort E) || exit 1`, the body ends with `$pareto_line`, and `--label "$pareto_label"` joins the flags.
+     - If not yet filed, execute `scope_args=$(bun "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/forge-scope.ts create-args) || exit 1; gh issue create --title "[Discovery] <Name>" --body "..." $scope_args` (explain context, gain, effort, and priority score). Add the `Pareto:` line and `pareto:P*` label per `forge-sync.md` § Pareto line and label: `pareto_line=$(bun "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/pareto-file.ts line --gain G --effort E) || exit 1` and `pareto_label=$(bun "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/pareto-file.ts label --gain G --effort E) || exit 1`, the body ends with `$pareto_line`, and `--label "$pareto_label"` joins the flags.
      - Map the ledger's `deferred_to_issue` field to the new issue ID.
      - The next auto-sync step reconciles the new issue into `queue.json` as a new campaign backlog item.
   3. If $\text{Priority} < 30$:
      - Set status in findings ledger to `archived` (marked as low-value). Do not file a GitHub issue to keep the backlog clean and noise-free.
-- **Docs-lifecycle archival sweep** (gated only on `docs_governance.enabled` resolving `true` and an existing `documentation/` directory — kaizen plays no part): run `bun run scripts/doc-curate.ts --repo-root <abs repo root> --check`. When it exits 1 (`N = archivable.length`):
+- **Docs-lifecycle archival sweep** (gated only on `docs_governance.enabled` resolving `true` and an existing `documentation/` directory — kaizen plays no part): run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/doc-curate.ts --repo-root <abs repo root> --check`. When it exits 1 (`N = archivable.length`):
   - If an open issue's title starts with `docs-lifecycle: archive`, update its body in place with the current `archivable` paths instead of opening a second issue.
-  - Otherwise, write one findings-ledger row and file one batched issue titled `docs-lifecycle: archive N deprecated docs past the deprecation window` through the filing commands above using `pareto_line=$(bun scripts/pareto-file.ts line --gain 5 --effort 4) || exit 1` and `pareto_label=$(bun scripts/pareto-file.ts label --gain 5 --effort 4) || exit 1` (Priority 35).
+  - Otherwise, write one findings-ledger row and file one batched issue titled `docs-lifecycle: archive N deprecated docs past the deprecation window` through the filing commands above using `pareto_line=$(bun "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/pareto-file.ts line --gain 5 --effort 4) || exit 1` and `pareto_label=$(bun "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/pareto-file.ts label --gain 5 --effort 4) || exit 1` (Priority 35).
  
 ## Campaign complete
  
 ```
-scope_args=$(bun scripts/forge-scope.ts list-args) || exit 1
+scope_args=$(bun "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/forge-scope.ts list-args) || exit 1
 gh issue list --state open $scope_args → []
 gh pr list --state open → [] (excluding LGTM'd `leave-open` PRs, which count as delivered)
 queue.json: no in-flight entries
 ```
 
-When `docs_governance.enabled` resolves `true` and `documentation/` exists, also check `bun run scripts/doc-curate.ts --repo-root <abs repo root> --check`: do not report campaign complete while `doc-curate.ts --check` exits 1 and no open `docs-lifecycle: archive` issue exists (file it via Continuous Discovery above and continue the loop).
+When `docs_governance.enabled` resolves `true` and `documentation/` exists, also check `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/doc-curate.ts --repo-root <abs repo root> --check`: do not report campaign complete while `doc-curate.ts --check` exits 1 and no open `docs-lifecycle: archive` issue exists (file it via Continuous Discovery above and continue the loop).
 
 When the block above is all-empty (the pre-existing `leave-open`-aware check, unchanged and
 extended, not replaced), do **not** immediately declare campaign complete — first evaluate the
@@ -352,9 +351,9 @@ else:
     campaign complete — proceed below
 ```
 
-On campaign complete, release the keep-awake hold: `bun scripts/campaign-record.ts keep-awake
+On campaign complete, release the keep-awake hold: `bun "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/campaign-record.ts keep-awake
 --workers 0` (`keep-awake.md`), and release the contract claim labels with
-`bun run scripts/release-claims.ts --campaign-dir .blackhole` (`orchestrator-dispatch.md` § Contract
+`bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/release-claims.ts --campaign-dir .blackhole` (`orchestrator-dispatch.md` § Contract
 claim labels), so the finished campaign leaves no `claim_labels` entry on an issue it is not working.
 
 `kaizen.trigger` gates whether this on-empty check ever fires at all: it only applies when
@@ -412,7 +411,7 @@ increment, do not mark a dry wave, do not touch `hunt_state` at all. Re-evaluate
    files regardless of computed Priority (severity-term reconciliation — the hunter's shipped
    `worker-schemas.md` contract has no `CRITICAL` tier; `severity: BLOCK` stands in for the
    ADR's "CRITICAL", per the plan's Codebase Conventions "Severity-term reconciliation"
-   note). Findings that clear the gate are filed via the **existing** `scope_args=$(bun scripts/forge-scope.ts create-args) || exit 1; gh issue create
+   note). Findings that clear the gate are filed via the **existing** `scope_args=$(bun "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/forge-scope.ts create-args) || exit 1; gh issue create
    --title "..." --body "..." $scope_args` path (the same
    mechanism § Continuous Discovery of Improvements already uses — never a second filing code
    path, `V-INT-02`) with:
@@ -474,5 +473,5 @@ increment, do not mark a dry wave, do not touch `hunt_state` at all. Re-evaluate
 
 ## Phase label
 
-On entering merge/fix triage, run `bun run scripts/phase-label.ts --set loop --issue <N> [--pr <P>] [--wave <W> --run-id <id> --lane <lane>]` (`forge-sync.md` § Phase labels); run `--clear` when merged, closed, or released.
+On entering merge/fix triage, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/phase-label.ts --set loop --issue <N> [--pr <P>] [--wave <W> --run-id <id> --lane <lane>]` (`forge-sync.md` § Phase labels); run `--clear` when merged, closed, or released.
 <!-- GENERATED by scripts/build.ts from src/references/phase-loop.md — do not hand-edit -->

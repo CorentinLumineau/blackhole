@@ -4,7 +4,7 @@ summary: "Forge adapter interface and config schema v2 (github, gitea, gitlab) �
 status: accepted
 review_trigger: "on forge adapter implementation (#679+)"
 created: 2026-08-29
-last_updated: 2026-11-30
+last_updated: 2026-12-11
 related:
   - documentation/decisions/ADR-005-pr-merge-gate-dependency-ordering.md
   - src/references/forge-sync.md
@@ -253,3 +253,17 @@ build output may retain `gh` in prose examples until a follow-up docs pass — r
   above show the amended cells. A per-process identity gate refuses Graphite's unrelated `gt`.
   The adapter contract in this ADR is unchanged. See ADR-066 for the decision and its rejected
   alternatives.
+- **2026-12-11 — The `gh` spawn site gains a non-blocking twin with a 6-slot semaphore (#2233).**
+  `scripts/lib/forge-adapter/cli.ts` stays the only file that spawns `gh`, but it now holds two
+  spawn paths: `runGh` (`spawnSync`, for synchronous call chains) and `runGhAsync`
+  (`child_process.spawn`, awaited). Async calls queue behind an in-process FIFO semaphore capped at
+  `DEFAULT_GH_CONCURRENCY` (6, `setGhConcurrencyLimit` for tests), released on close, spawn error,
+  timeout and buffer overflow, so a `Promise.all` fan-out overlaps on the event loop without an
+  unbounded process burst. Every `GitHubForgeAdapter` method that returns a `Promise` goes through
+  the async path; the `ForgeAdapter` contract is unchanged. Still blocking by decision: the
+  `NativeDependencyChannel` and `BodyChannel` contracts (`dependencies.ts`, shared with the Gitea
+  and GitLab adapters and synchronous by signature), `listNativeStacks`, `changePrBase`,
+  `updatePrBranch` and `listPrs` (called from the synchronous `stack-repair.ts`, `merge-train.ts`
+  and `owner-gate.ts` chains). V-FORGE-01 (`scripts/checks/forge-adapter-routing.check.ts`) now
+  matches `spawn(` as well as `spawnSync(` of a forge CLI, so the single-spawn-site rule covers
+  both paths.

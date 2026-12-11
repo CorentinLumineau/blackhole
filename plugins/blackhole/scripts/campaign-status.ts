@@ -5,6 +5,7 @@ import { readScope } from './forge-scope.ts';
 import { defaultCampaignDir, parseStatusArgs } from './lib/campaign-status/cli.ts';
 import { checkStale, recordRefresh, REFRESH_COMMAND } from './lib/campaign-status/stale-check.ts';
 import { readLaneConfig } from './lib/lane.ts';
+import { ownerGateLabelOf } from './lib/campaign-status/blocked-classes.ts';
 import { formatDashboard, renderConfigSummary } from './lib/campaign-status/dashboard.ts';
 import { buildBudgetPanel, givenBudgetPanel, readBudgetPanel, resolveBudgetSettings } from './lib/campaign-status/budget.ts';
 import { adjustPacing, applyOverrides, floorBudget, readPacing, resolveCatchup } from './lib/catchup.ts';
@@ -152,6 +153,10 @@ export async function collectStatusReport(
     ? crossRepoBlockersOf(openIssues, openQueueIssues(queue), (repo, n) => readPrLanding(forgeType, repo, n), forgeDeclaredCrossRepo(queue.issues ?? {}))
     : undefined;
   const host = readHostLines(campaignDir);
+  const runContextRead = readOptionalJson(path.join(campaignDir, 'run-context.json'));
+  if (runContextRead.status === 'error') {
+    console.error(`status: unreadable run-context.json: ${runContextRead.error}`);
+  }
   const report = buildStatusReport({
     config,
     forgeWeb: resolved.ok ? { forge: resolved.forge, host: resolved.host } : undefined,
@@ -167,10 +172,11 @@ export async function collectStatusReport(
     decisionJournal: buildDecisionJournal(campaignDir),
     prSignals,
     mergedPrs,
+    openIssues,
     pluginVersion: readPluginVersion(PLUGIN_ROOT),
     pluginUpdateDetail: readPluginUpdateDetail(campaignDir),
     budget: summaryOnly ? undefined : readBudgetPanel(config as Record<string, unknown>, resolveHost(campaignDir, process.env), undefined, path.join(campaignDir, USAGE_HISTORY_FILE)),
-    runContext: readJsonOrNull(path.join(campaignDir, 'run-context.json')),
+    runContext: runContextRead.status === 'ok' ? runContextRead.value : null,
     pending: readPending(campaignDir),
     docCarry: readDocCarry(campaignDir, config as Record<string, any>, queue, ledger),
     docLifecycle: readDocLifecycle(campaignDir, config as Record<string, any>, queue, ledger, openIssues),
@@ -190,11 +196,17 @@ export function readTemplateVersion(pluginRoot: string = path.join(import.meta.d
   }
 }
 
-const readJsonOrNull = (file: string): unknown => {
+type JsonReadResult =
+  | { status: 'ok'; value: unknown }
+  | { status: 'missing' }
+  | { status: 'error'; error: string };
+
+const readOptionalJson = (file: string): JsonReadResult => {
+  if (!fs.existsSync(file)) return { status: 'missing' };
   try {
-    return fs.existsSync(file) ? readJsonFile(file, file) : null;
-  } catch {
-    return null;
+    return { status: 'ok', value: readJsonFile(file, file) };
+  } catch (error) {
+    return { status: 'error', error: error instanceof Error ? error.message : String(error) };
   }
 };
 
@@ -309,11 +321,16 @@ function readPending(campaignDir: string): PendingRead {
 
 /** The Status page row's inputs: config, host, `status-artifact.json` and the shipped template version. */
 function readStatusPageInput(campaignDir: string, config: Parameters<typeof statusPageEnabled>[0], nowIso: string): StatusPageInput {
-  const artifact = readJsonOrNull(path.join(campaignDir, 'status-artifact.json'));
+  const artifactRead = readOptionalJson(path.join(campaignDir, 'status-artifact.json'));
+  const artifact =
+    artifactRead.status === 'ok' && artifactRead.value && typeof artifactRead.value === 'object' && !Array.isArray(artifactRead.value)
+      ? (artifactRead.value as StatusArtifact)
+      : null;
   return {
     enabled: statusPageEnabled(config),
     publishExpected: readPublishState(campaignDir).publishExpected,
-    artifact: artifact && typeof artifact === 'object' && !Array.isArray(artifact) ? (artifact as StatusArtifact) : null,
+    artifact,
+    artifactError: artifactRead.status === 'error' ? artifactRead.error : null,
     templateVersion: readTemplateVersion(),
     nowIso,
   };
@@ -324,9 +341,19 @@ function readStatusPageInput(campaignDir: string, config: Parameters<typeof stat
  * the run context reports no question channel. Never config: not `decisions.mode` (ADR-059 D5), and
  * not a retired `sleep_mode` block, so a forgotten flag can never silently skip an interactive gate.
  */
-function readPrintOnly(campaignDir: string, unattended: boolean): boolean {
-  const route = (readJsonOrNull(path.join(campaignDir, 'run-context.json')) ?? {}) as { route?: { question_channel?: unknown } };
-  return unattended || route.route?.question_channel === 'none';
+function readPrintOnly(campaignDir: string, unattended: boolean): { printOnly: boolean; warning: string | null } {
+  const runContextRead = readOptionalJson(path.join(campaignDir, 'run-context.json'));
+  if (runContextRead.status === 'error') {
+    return {
+      printOnly: unattended,
+      warning: `Corrupt run-context.json (${runContextRead.error}); could not read question channel.`,
+    };
+  }
+  const route = (runContextRead.status === 'ok' && runContextRead.value ? runContextRead.value : {}) as { route?: { question_channel?: unknown } };
+  return {
+    printOnly: unattended || route.route?.question_channel === 'none',
+    warning: null,
+  };
 }
 
 /**
@@ -348,17 +375,26 @@ function readCatchup(config: Record<string, unknown>, host: ReturnType<typeof re
   }
   try {
     preset = applyOverrides(preset, { floor_pct: flags.floorPct ?? undefined, weekly_target_pct: flags.weeklyTarget ?? undefined, five_hour_target_pct: flags.fiveHourTarget ?? undefined, no_spawn_at: flags.noSpawnAt ?? undefined, stop_workers_at: flags.stopWorkersAt ?? undefined, lane: flags.lane ?? undefined });
-    const source = usageSourceFor(host, config, { usageFile: flags.usageFile ?? undefined, historyPath });
+    const source = usageSourceFor(host, config, { usageFile: flags.usageFile ?? undefined, historyPath, recordHistory: false });
     const reading = source.read(nowS);
     const pacing = readPacing(source.report(nowS), preset, nowS);
     const floorPct = flags.floorPct ?? pacing.floor_pct;
     const settings = resolveBudgetSettings(config);
     const budget = floorBudget(settings.invalid === null ? settings.budget : DEFAULT_USAGE_BUDGET, preset, floorPct ?? 100);
-    const panel = buildBudgetPanel({ limits: reading.limits, reason: reading.reason, ageSeconds: 0, now: nowS, config, source: reading.source, budget });
-    const overridden = (['floorPct', 'weeklyTarget', 'fiveHourTarget', 'noSpawnAt', 'stopWorkersAt', 'lane'] as const)
+    const panel = buildBudgetPanel({
+      limits: reading.limits,
+      reason: reading.reason,
+      ageSeconds: 0,
+      now: nowS,
+      config,
+      source: reading.source,
+      budget,
+      catchup: { floor: floorPct ?? 100, preset, parallelMax: flags.parallelMax },
+    });
+    const overridden = (['floorPct', 'weeklyTarget', 'fiveHourTarget', 'noSpawnAt', 'stopWorkersAt', 'lane', 'parallelMax'] as const)
       .filter((k) => flags[k] !== null)
-      .map((k) => ({ floorPct: '--floor', weeklyTarget: '--weekly-target', fiveHourTarget: '--five-hour-target', noSpawnAt: '--no-spawn-at', stopWorkersAt: '--stop-workers-at', lane: '--lane' })[k]);
-    return { input: { preset, floorPct, pacing, budget, overridden } as CatchupInput, budget: panel, pacing: adjustPacing(pacing, floorPct), preset };
+      .map((k) => ({ floorPct: '--floor', weeklyTarget: '--weekly-target', fiveHourTarget: '--five-hour-target', noSpawnAt: '--no-spawn-at', stopWorkersAt: '--stop-workers-at', lane: '--lane', parallelMax: '--parallel-max' })[k]);
+    return { input: { preset, floorPct, pacing, budget, overridden, parallelMax: flags.parallelMax } as CatchupInput, budget: panel, pacing: adjustPacing(pacing, floorPct), preset };
   } catch (error) {
     console.error(`status --summary: ${error instanceof Error ? error.message : String(error)}`);
     return process.exit(2);
@@ -429,12 +465,13 @@ async function printLaunchSummary(
   const pluginUpdateWarningLine = readPluginUpdateDetail(campaignDir);
   const repoRoot = path.dirname(path.resolve(campaignDir));
   const releaseLine = releaseContractLine(config, (rel) => fs.existsSync(path.join(repoRoot, rel)));
-  const warnings = [versionWarning, pluginUpdateWarningLine, releaseLine].filter((w): w is string => Boolean(w));
+  const printOnlyState = readPrintOnly(campaignDir, unattended);
+  const warnings = [versionWarning, pluginUpdateWarningLine, releaseLine, printOnlyState.warning].filter((w): w is string => Boolean(w));
   const target = readLaunchTarget(campaignDir, collected.state.config.repo);
   if (asJson) {
     const pacing = catchup?.pacing ? { pacing: { ...catchup.pacing, preset: catchup.preset } } : {};
     const targetJson = { repo: target.repo, campaign_dir: target.campaignDir, source: target.source };
-    console.log(JSON.stringify({ target: targetJson, rows, cards: gateCards(rows, { printOnly: readPrintOnly(campaignDir, unattended) }), warnings, ...pacing }, null, 2));
+    console.log(JSON.stringify({ target: targetJson, rows, cards: gateCards(rows, { printOnly: printOnlyState.printOnly }), warnings, ...pacing }, null, 2));
     return;
   }
   console.log(renderLaunchSummary(rows, warnings, target));
@@ -615,6 +652,7 @@ async function main() {
     view: report,
     crossRepoBlockers,
     lane: readLaneConfig(state.config as { catchup?: unknown }).lane,
+    ownerGateLabel: ownerGateLabelOf(state.config),
   });
 
   for (const alert of readStatusAlerts(campaignDir, state, report.generated_at)) console.log(alert.message);

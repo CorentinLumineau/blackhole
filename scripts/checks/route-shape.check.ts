@@ -13,7 +13,7 @@ import { findFencedJsonBlocks } from './inline-schema-drift.check.ts';
 // (router.ts) but absent from `Route`, with no matching `// omits:` allowlist entry on `Route`'s
 // header comment, is undeclared drift — so is a `Route` leaf key router.ts never requires.
 //
-// Leg 2 (V-SHAPE-01): every `<!-- shape: exhaustive -->`-marked fenced `route` JSON example under
+// Leg 2 (V-SHAPE-01-EXHAUSTIVE): every `<!-- shape: exhaustive -->`-marked fenced `route` JSON example under
 // `src/references/*.md` must match router.ts's required keys exactly — no `omits:` allowlist
 // applies here, since "exhaustive" means full parity, not a declared narrowing.
 
@@ -185,8 +185,8 @@ const checkExhaustiveMarkerParity = (): CheckResult => {
     }
   }
 
-  if (drift.length) return { id: 'V-SHAPE-01', ok: false, detail: drift.join('; ') };
-  return { id: 'V-SHAPE-01', ok: true };
+  if (drift.length) return { id: 'V-SHAPE-01-EXHAUSTIVE', ok: false, detail: drift.join('; ') };
+  return { id: 'V-SHAPE-01-EXHAUSTIVE', ok: true };
 };
 
 const checkRouteShape = (): CheckResult => {

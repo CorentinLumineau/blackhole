@@ -101,8 +101,34 @@ export const resolveProjectName = (repoRoot: string): string => {
 const substituteProjectName = (content: string, projectName: string): string =>
   content.replaceAll('{project-name}', projectName);
 
-const templatePath = (repoRoot: string, name: string): string =>
-  path.join(repoRoot, 'templates', 'companion-files', `${name}.template`);
+const SCRIPT_INSTALL_ROOT = path.resolve(import.meta.dirname, '../..');
+
+export type TemplateLookupOptions = {
+  env?: Record<string, string | undefined>;
+  installRoot?: string;
+};
+
+export const templatePath = (
+  repoRoot: string,
+  name: string,
+  options: TemplateLookupOptions = {},
+): string => {
+  const env = options.env ?? process.env;
+  const installRoot = options.installRoot ?? SCRIPT_INSTALL_ROOT;
+  const rel = path.join('templates', 'companion-files', `${name}.template`);
+  const roots = [
+    env.BLACKHOLE_PLUGIN_ROOT?.trim(),
+    env.CLAUDE_PLUGIN_ROOT?.trim(),
+    installRoot,
+    repoRoot,
+  ].filter((r): r is string => Boolean(r));
+
+  for (const base of roots) {
+    const candidate = path.join(base, rel);
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return path.join(repoRoot, rel);
+};
 
 const readTemplate = (repoRoot: string, name: string): string => {
   const file = templatePath(repoRoot, name);

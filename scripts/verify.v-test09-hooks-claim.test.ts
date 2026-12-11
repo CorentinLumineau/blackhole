@@ -113,16 +113,16 @@ describe('REVIEWER_HOOKS_CLAIM_AUDIT_REQUIRED_MARKERS', () => {
 describe('checkReviewerHooksClaimAuditGrounding — against the real source tree', () => {
   test('passes once reviewer.md § 30 carries the judgment audit', () => {
     const result = checkReviewerHooksClaimAuditGrounding();
-    expect(result.id).toBe('V-TEST-09');
+    expect(result.id).toBe('V-TEST-09-HOOKS');
     expect(result.ok).toBe(true);
   });
 });
 
 describe('runChecks — glob-discovery contract', () => {
-  test('returns at least one V-TEST-09 CheckResult (the grounding check)', () => {
+  test('returns the V-TEST-09-HOOKS grounding CheckResult', () => {
     const results = runChecks();
     expect(results.length).toBeGreaterThan(0);
-    expect(results.every((r) => r.id === 'V-TEST-09')).toBe(true);
+    expect(results.every((r) => r.id === 'V-TEST-09-HOOKS')).toBe(true);
     expect(results.every((r) => r.ok === true)).toBe(true);
   });
 });

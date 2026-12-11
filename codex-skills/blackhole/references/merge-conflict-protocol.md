@@ -26,7 +26,7 @@ step 1 unchanged, zero extra cost. `mergeable == "CONFLICTING"` → run the prot
 
 **Behind but clean.** `mergeStateStatus == "BEHIND"` with `mergeable == "MERGEABLE"` means the PR has
 no conflict and only lags its base. Refresh it on the forge, with no worktree, local merge or
-rebase: `bun run --cwd <abs repo-root> scripts/pr-update-branch.ts --repo-slug <owner/repo>
+rebase: `bun run --cwd <abs repo-root> "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/pr-update-branch.ts --repo-slug <owner/repo>
 --forge <forge> --pr <n> --expected-head-sha <headRefOid>`, passing the `headRefOid` just read.
 It makes one server-side merge of the base into the head, guarded by that sha. Never force-push.
 Exit `0` (`UPDATED`): the head changed and CI reruns, so STOP this issue's merge for the turn, as
@@ -46,8 +46,8 @@ A conflict hunk is **mechanical** iff it matches one of:
    file — never trust the path alone.
    The regenerated root index `documentation/INDEX.md` (a `REGENERATED_PATHS` member, ADR-055)
    belongs here too, but only in blackhole's own repo (Scope-1): discard both sides, run
-   `bun run scripts/generate-doc-index.ts --write`, then require
-   `bun run scripts/generate-doc-index.ts --check` to exit `0`. The script resolves the plugin
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/generate-doc-index.ts --write`, then require
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/generate-doc-index.ts --check` to exit `0`. The script resolves the plugin
    checkout root and takes no `--repo-root`, so in a consumer repo a conflicted root index is
    class 3 (pure two-sided insertion), per ADR-055 A4.
 2. **Recognized lockfile** (`bun.lockb`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, or

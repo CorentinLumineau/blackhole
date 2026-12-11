@@ -1,5 +1,11 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import { checkStateWrite, type StateKind } from '../repo-state-kind.ts';
+import { git, pushState, type PushResult } from '../state-branch.ts';
 import { formatMergeNextItem, mergeNextOrder, trunkFixIssues } from '../merge-next.ts';
 import { when } from './budget.ts';
+import { DECISIONS_FILE } from './record.ts';
+import { PENDING_DECISIONS_FILE } from './pending-decisions.ts';
 import { DONE_STATUSES, isSameRepoKey } from './queue.ts';
 import { OWNER_GATE_UNCHECKED } from './owner-gate.ts';
 import type { BudgetPanel, QueueIssue } from './types.ts';
@@ -145,3 +151,79 @@ export function buildDecideReport(input: {
     '',
   ].join('\n');
 }
+
+export type PublishStatus = 'pushed' | 'unchanged' | 'none' | 'refused' | 'failed';
+export type PublishResult = { status: PublishStatus; target: 'state-branch' | 'target-branch' | null; reason?: string };
+export type PublishInput = {
+  campaignDir: string;
+  store: 'local' | 'branch';
+  kind: StateKind;
+  targetBranch: string;
+  message: string;
+};
+export type PublishDeps = {
+  pushStateBranch: (repoRoot: string, message: string) => PushResult;
+  /** Commits only `files` on the checked-out branch and pushes it to `origin/<branch>` fast-forward only. */
+  commitAndPush: (repoRoot: string, branch: string, files: string[], message: string) => 'pushed' | 'unchanged';
+};
+
+/** The real git calls; tests pass a fake or run these against a temp repository with a bare origin. */
+export const systemPublishDeps: PublishDeps = {
+  pushStateBranch: (repoRoot, message) => pushState(repoRoot, message),
+  commitAndPush: (repoRoot, branch, files, message) => {
+    if (git(repoRoot, ['status', '--porcelain', '--', ...files]) === '') return 'unchanged';
+    git(repoRoot, ['add', '--', ...files]);
+    git(repoRoot, ['commit', '--only', '-m', message, '--', ...files]);
+    git(repoRoot, ['push', 'origin', `HEAD:${branch}`]);
+    return 'pushed';
+  },
+};
+
+/**
+ * Makes a decide-round write visible to the next fresh worktree: on `state_store: branch` it pushes
+ * `blackhole/state` (`pushState`); on a tracked-state repo it commits only the two decision files to
+ * the target branch, refusing when HEAD is another branch or origin has newer state. A local-state
+ * repo has no remote copy and returns `none`. Never throws: the decision is already written, so a
+ * refusal or a git failure is reported and nothing is rolled back.
+ */
+export function publishDecideState(input: PublishInput, deps: PublishDeps = systemPublishDeps): PublishResult {
+  const repoRoot = path.dirname(input.campaignDir);
+  if (path.basename(input.campaignDir) !== '.blackhole') return { status: 'none', target: null };
+  if (input.store === 'branch') {
+    try {
+      const pushed = deps.pushStateBranch(repoRoot, input.message);
+      return { status: pushed.status === 'pushed' ? 'pushed' : 'unchanged', target: 'state-branch' };
+    } catch (error) {
+      return { status: 'failed', target: 'state-branch', reason: error instanceof Error ? error.message : String(error) };
+    }
+  }
+  if (input.kind !== 'tracked') return { status: 'none', target: null };
+  const target = 'target-branch' as const;
+  try {
+    const files = [DECISIONS_FILE, PENDING_DECISIONS_FILE].map((f) => `.blackhole/${f}`).filter((f) => existsInRepo(repoRoot, f) && !isIgnored(repoRoot, f));
+    if (files.length === 0) return { status: 'none', target: null };
+    const head = git(repoRoot, ['rev-parse', '--abbrev-ref', 'HEAD']);
+    if (head !== input.targetBranch) return { status: 'refused', target, reason: `HEAD is ${head}, not the target branch ${input.targetBranch}` };
+    const check = checkStateWrite({ repo: repoRoot, path: repoRoot, targetBranch: input.targetBranch, kind: 'tracked' });
+    if (!check.ok) return { status: 'refused', target, reason: check.message };
+    return { status: deps.commitAndPush(repoRoot, input.targetBranch, files, input.message), target };
+  } catch (error) {
+    return { status: 'failed', target, reason: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/** True for an untracked file a gitignore rule covers: `git add` refuses it, and it is no state git carries. */
+const isIgnored = (repoRoot: string, rel: string): boolean => {
+  try {
+    git(repoRoot, ['check-ignore', '-q', '--', rel]);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const existsInRepo = (repoRoot: string, rel: string): boolean => fs.existsSync(path.join(repoRoot, rel));
+
+/** The line `campaign-record.ts` appends after a decide-round write; empty for `none` and `unchanged`. */
+export const publishLine = (r: PublishResult): string =>
+  r.status === 'none' || r.status === 'unchanged' ? '' : `State: ${r.status} ${r.target}${r.reason ? `: ${r.reason}` : ''}`;

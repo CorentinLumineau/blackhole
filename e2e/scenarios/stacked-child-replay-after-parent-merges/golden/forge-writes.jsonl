@@ -1,0 +1,7 @@
+{"op":"pr-create","number":13,"title":"Resolve #11","head":"blackhole/issue-11","base":"main","body":"Closes #11","via":"event"}
+{"op":"pr-create","number":14,"title":"Resolve #12","head":"blackhole/issue-12","base":"blackhole/issue-11","body":"Closes #12","via":"event"}
+{"op":"check-run","sha":"<sha:1>","name":"ci","status":"completed","conclusion":"success","via":"event"}
+{"op":"pr-review","number":13,"state":"APPROVED","body":"LGTM","via":"event"}
+{"op":"pr-merge","number":13,"merge_method":"squash","via":"event"}
+{"op":"pr-edit","number":14,"fields":["base"],"via":"event"}
+{"op":"pr-update-branch","number":14,"expected_head_sha":"<sha:2>","head_sha":"<sha:3>","via":"event"}

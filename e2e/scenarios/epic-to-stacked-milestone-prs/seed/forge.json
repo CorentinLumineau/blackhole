@@ -1,0 +1,38 @@
+{
+  "repo": "acme/widgets",
+  "issues": [
+    {
+      "number": 11,
+      "title": "Parse retry header",
+      "body": "Part of #10\n\n- [ ] Parse header\n\nPareto: gain=8 effort=2 priority=72",
+      "labels": [
+        "enhancement"
+      ]
+    },
+    {
+      "number": 12,
+      "title": "Compute backoff delay",
+      "body": "Part of #10\n\n- [ ] Compute delay\n\nPareto: gain=7 effort=2 priority=63",
+      "labels": [
+        "enhancement"
+      ]
+    },
+    {
+      "number": 13,
+      "title": "Expose retry CLI flag",
+      "body": "Part of #10\n\n- [ ] Expose flag\n\nPareto: gain=6 effort=2 priority=54",
+      "labels": [
+        "enhancement"
+      ]
+    },
+    {
+      "number": 14,
+      "title": "Print retry telemetry",
+      "body": "Part of #10\n\n- [ ] Print telemetry\n\nPareto: gain=5 effort=2 priority=45",
+      "labels": [
+        "enhancement"
+      ]
+    }
+  ],
+  "prs": []
+}
