@@ -20,6 +20,7 @@
     "claim": "bun run scripts/claim.ts",
     "pace-floor": "bun run scripts/pace-floor.ts",
     "sync:shadcn": "bun run scripts/sync-shadcn-skill.ts",
+    "self-improve": "bun run scripts/self-improve-loop.ts",
     "test": "bun test --timeout 60000"
   },
   "dependencies": {},
