@@ -22,7 +22,8 @@
     "sync:shadcn": "bun run scripts/sync-shadcn-skill.ts",
     "metrics:silent-catch": "bun run scripts/metrics/silent-catch.ts",
     "metrics:all": "bun run scripts/metrics/all.ts",
-    "test": "bun test --timeout 60000"
+    "test": "bun test --timeout 60000",
+    "test:workflows": "bun test --timeout 60000 workflows/"
   },
   "dependencies": {},
   "devDependencies": {
