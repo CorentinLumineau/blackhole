@@ -3,13 +3,13 @@ import * as os from 'os';
 import * as path from 'path';
 import { parseFlags } from './lib/argv-flags.ts';
 import { readJsonFile } from './lib/fs.ts';
-import { gitCommonDir, realDeps } from './peer-campaigns.ts';
+import { gitCommonDir, realDeps, type RegistryDeps } from './peer-campaigns.ts';
 
 // Resolves an issue's worktree path, `<root>/wt-<issue>`, and refuses one another clone owns.
 //
 //   bun run scripts/worktree-path.ts --issue <n> [--campaign-dir <abs repo-root>/.blackhole]
 //
-// `<root>` is `config.json` → `scratchpad_dir` when set, else `defaultWorktreeRoot`. The worktree
+// `<root>` is `config.json` → `scratchpad_dir` when set (a relative value anchors on the main worktree), else `defaultWorktreeRoot`. The worktree
 // name carries only the issue number, so two repos sharing one root would both claim `wt-12`; the
 // ownership check (git common dir equality) is what keeps a campaign from stashing, resetting or
 // removing another project's worktree. Prints the absolute path on stdout.
@@ -25,15 +25,31 @@ export function defaultWorktreeRoot(repo: string | undefined, cloneTop: string, 
   return path.join(tmp, 'blackhole', slug);
 }
 
-/** The worktree root for a campaign: `scratchpad_dir` resolved against the clone top, else the per-repo default. */
+/**
+ * The main worktree's top when `base` is a linked worktree of a standard `.git` clone, else null. A
+ * relative `scratchpad_dir` anchored here keeps `wt-<n>` out of a run worktree, which would otherwise
+ * hold it nested and be refused as `contains-worktree`.
+ */
+export function mainWorktreeTop(base: string, git: RegistryDeps['git']): string | null {
+  const common = gitCommonDir(base, git);
+  if (common === null || path.basename(common) !== '.git') return null;
+  const top = path.dirname(common);
+  return top === base ? null : top;
+}
+
+/**
+ * The worktree root for a campaign: `scratchpad_dir` resolved against `mainTop` when given, else the
+ * clone top, else the per-repo default.
+ */
 export function resolveWorktreeRoot(
   config: { repo?: unknown; scratchpad_dir?: unknown },
   campaignDir: string,
   tmp: string = os.tmpdir(),
+  mainTop: string | null = null,
 ): string {
   const base = path.dirname(campaignDir);
   const explicit = typeof config.scratchpad_dir === 'string' && config.scratchpad_dir.trim() ? config.scratchpad_dir : null;
-  return explicit ? path.resolve(base, explicit) : defaultWorktreeRoot(typeof config.repo === 'string' ? config.repo : undefined, base, tmp);
+  return explicit ? path.resolve(mainTop ?? base, explicit) : defaultWorktreeRoot(typeof config.repo === 'string' ? config.repo : undefined, base, tmp);
 }
 
 type Result = { code: number; out?: string; err?: string };
@@ -51,7 +67,7 @@ export function run(argv: string[], tmp: string = os.tmpdir()): Result {
 
   const configFile = path.join(campaignDir, 'config.json');
   const config = (fs.existsSync(configFile) ? readJsonFile(configFile, configFile) : {}) as { repo?: unknown; scratchpad_dir?: unknown };
-  const root = resolveWorktreeRoot(config, campaignDir, tmp);
+  const root = resolveWorktreeRoot(config, campaignDir, tmp, mainWorktreeTop(base, realDeps.git));
   const wt = path.join(root, `wt-${issue}`);
 
   if (fs.existsSync(wt) && fs.readdirSync(wt).length > 0) {
