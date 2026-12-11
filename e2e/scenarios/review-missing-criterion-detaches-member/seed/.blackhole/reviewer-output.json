@@ -1,0 +1,13 @@
+{
+  "status": "complete",
+  "findings": [],
+  "loaded_modules": [],
+  "criteria": [
+    {
+      "criterion": "#11.1",
+      "issue": 11,
+      "verdict": "pass",
+      "evidence": "src/sync/retry.test.ts passes"
+    }
+  ]
+}

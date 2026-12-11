@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { makeTempDir } from './fs.ts';
-import { RATE_WINDOW_NAMES, readRateLimits, resolveRateLimitCachePath } from './rate-limit-cache.ts';
+import { PROBE_SOURCES, RATE_WINDOW_NAMES, readRateLimits, resolveRateLimitCachePath } from './rate-limit-cache.ts';
 
 const NOW = 1_800_000_000;
 const HOUR = 3600;
@@ -61,6 +61,14 @@ describe('readRateLimits', () => {
   test('an oauth_usage payload reports origin probe', () => {
     const file = cacheFile({ rate_limits: limits([50, DAY], [10, HOUR]), source: 'oauth_usage' }, 30);
     expect(readRateLimits(file, NOW, 600)).toMatchObject({ origin: 'probe', observedAt: NOW - 30 });
+  });
+
+  test('ccd_get_usage and claude_cli_usage payloads report origin probe', () => {
+    for (const source of ['ccd_get_usage', 'claude_cli_usage']) {
+      const file = cacheFile({ rate_limits: limits([50, DAY], [10, HOUR]), source }, 30);
+      expect(readRateLimits(file, NOW, 600)).toMatchObject({ origin: 'probe', observedAt: NOW - 30 });
+    }
+    expect([...PROBE_SOURCES].sort()).toEqual(['ccd_get_usage', 'claude_cli_usage', 'oauth_usage', 'rate_limit_event']);
   });
 
   test('a statusline payload reports origin statusline', () => {

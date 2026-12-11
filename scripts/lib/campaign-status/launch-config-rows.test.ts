@@ -12,6 +12,7 @@ import {
   LAUNCH_ROW_CLAIMS,
   LAUNCH_ROW_LABELS,
   otherConfigRow,
+  releaseContractLine,
   resourcePolicyRow,
   runPacingRow,
   unclaimedKeys,
@@ -305,5 +306,48 @@ describe('a legacy config that still carries a dropped optional key', () => {
     for (const k of ['catchup', 'ci_capacity', 'resource_policy']) expect(list).toContain(k);
     expect(rowsOf(LEGACY).map((r) => r.key)).not.toContain('ci_capacity' as LaunchRowKey);
     expect(Object.keys(LAUNCH_ROW_CLAIMS)).not.toContain('ci_capacity');
+  });
+});
+
+describe('releaseContractLine', () => {
+  const REPOS = JSON.parse(fs.readFileSync(path.resolve(import.meta.dir, '../../../fixtures/release-contract/repos.json'), 'utf8'));
+  const lineFor = (repo: { config: unknown; exists: string[] }, exists?: string[]) => releaseContractLine(repo.config as Record<string, unknown>, (p) => (exists ?? repo.exists).includes(p));
+
+  test('a declared contract shows the four values', () => {
+    const line = lineFor(REPOS.declared);
+    expect(line.startsWith('Release contract: declared')).toBe(true);
+    for (const part of ['version_bump per-pr', '2 PR trailers (Changelog, Story)', '2 hold paths', 'doc AGENTS.md']) expect(line).toContain(part);
+  });
+
+  test('no contract and no evidence names the defaults', () => {
+    const line = lineFor(REPOS.none);
+    expect(line.startsWith('Release contract: undeclared')).toBe(true);
+    expect(line).toContain('no release tooling found');
+    for (const part of ['no PR trailer', 'no version bump', 'no changelog edit']) expect(line).toContain(part);
+  });
+
+  test('no contract with evidence names the paths found, never assumes them', () => {
+    const line = lineFor(REPOS.none, ['.changeset', 'CHANGELOG.md']);
+    expect(line).toContain('undeclared · found .changeset, CHANGELOG.md');
+    expect(line).toContain('no PR trailer');
+  });
+
+  test('an invalid key shows its error and the defaults without throwing', () => {
+    const line = releaseContractLine({ release: { pr_trailers: ['bad name'] } }, () => false);
+    expect(line.startsWith('Release contract: invalid · release.pr_trailers:')).toBe(true);
+    expect(line).toContain('no PR trailer');
+  });
+
+  test('the line shows counts, never a hold path, and caps printed trailer names', () => {
+    expect(lineFor(REPOS.declared)).not.toContain('ops/');
+    const many = Array.from({ length: 8 }, (_, i) => `T${i}`);
+    const line = releaseContractLine({ release: { pr_trailers: many } }, () => false);
+    expect(line).toContain('8 PR trailers (T0, T1, T2, T3, T4, +3 more)');
+    expect(releaseContractLine({ release: { pr_trailers: ['Story'] } }, () => false)).toContain('1 PR trailer (Story)');
+  });
+
+  test('release stays on the Other config row', () => {
+    expect(unclaimedKeys({ release: {} })).toContain('release');
+    expect(JSON.stringify(LAUNCH_ROW_CLAIMS)).not.toContain('"release"');
   });
 });

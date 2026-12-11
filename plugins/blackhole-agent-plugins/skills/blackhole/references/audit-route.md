@@ -5,7 +5,7 @@ A claimed audit issue (ingested under `audit_scope_labels`, default `audit`; tit
 tests it with the deterministic predicate before the Plan phase, never by judgment:
 
 ```bash
-bun run scripts/audit-route.ts route --issue-file <issue.json> --config-file <abs .blackhole/config.json>
+bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/audit-route.ts route --issue-file <issue.json> --config-file <abs .blackhole/config.json>
 ```
 
 `{"route":"audit"}` sends the issue here; `feature` leaves the normal pipeline untouched. No field
@@ -25,7 +25,7 @@ is added to `route{}`: the predicate reads the audit label the ingest already ke
 
 ## Steps
 
-1. **Resolve the target**: `bun run scripts/audit-route.ts target --issue-file <issue.json> --config-file <config.json>`
+1. **Resolve the target**: `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/audit-route.ts target --issue-file <issue.json> --config-file <config.json>`
    prints skill, mode, dimension and the audited repo. The repo is the issue's own `repo:` body
    line or title, never `config.json` `repo`, so one campaign can audit several repositories. The
    dimension comes from the body's `dimension:` line and must be in the contract.
@@ -47,7 +47,7 @@ is added to `route{}`: the predicate reads the audit label the ingest already ke
    under the `V-PARETO-03` filing floor (30) files no issue: it stays in `findings.json` and
    returns `below-threshold`.
 5. **Stop**: the orchestrator ingests the auditor return (`validate-worker-json.ts`, role
-   `auditor`), runs `bun run scripts/audit-route.ts ledger --issue-file <issue.json> --config-file <config.json> --return-file <return.json> --findings-file <findings.json>`
+   `auditor`), runs `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/audit-route.ts ledger --issue-file <issue.json> --config-file <config.json> --return-file <return.json> --findings-file <findings.json>`
    and appends the ledger rows it prints (one per finding filed as a new issue or returned `below-threshold`). The route never merges the draft PR
    and never marks it ready: the runner has no merge call site and the validator rejects
    `pr.draft: false`.

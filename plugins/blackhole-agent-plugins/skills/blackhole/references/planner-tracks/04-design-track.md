@@ -50,6 +50,9 @@ The artifact consolidates 8 ordered subsections:
       amendment or drop the citation. Each critic returns `adr_citations[]` alongside
       `per_option_scores`/`findings`, same `{adr, option, amendment_acknowledged}` shape as the
       primary's (`worker-schemas.md` § Design Track Critic).
+    When the host withholds the `Agent` tool (workers cannot nest spawns, `claude-code-native.md`),
+    the caller spawns the two critics and the planner skips this spawn (§ 4.8 Caller-orchestrated
+    critics).
     Both invocations run in **critique-only mode**, verbatim as before: they MUST NOT write any
     file (no `plans/issue-N-design*.md` of their own) and MUST NOT spawn further `planner`
     invocations (recursion guard — multiplicity is capped at 2, not open-ended). They return
@@ -79,6 +82,21 @@ The artifact consolidates 8 ordered subsections:
 7.  **Assumption Audit**: Key assumptions underpinning the Chosen option, each marked `✓`
     Validated / `~` Contestable / `◐` Blind spot / `✗` Incorrect, with a one-line note per
     assumption.
+
+**Caller-orchestrated critics (spawn directive `design_stage`)**: the `campaign-chains`
+workflow (and any caller that spawns the critics itself) sets one of two directives at spawn
+time. They are never inferred from the note's content, and `design_stage: promote` is not
+the human-approval resume directive (below).
+- `design_stage: draft` → run subsections 1, 2 and 4 to 7, write the options brief (decision
+  type, rubric columns and weights, the options with the provisional Chosen stripped) and the
+  primary scoring JSON (`{weights, primary: {per_option_scores, refactoring_impact,
+  adr_citations}}`) at the paths in the directive, write the design note with its § 8 owner executive summary (the owner reads it when the verdict is `blocked`), and return without a Gate verdict. Spawn
+  nothing and do not run `design-aggregate.ts`.
+- `design_stage: promote` → read the verdict file named in the directive. A `ready` verdict
+  with `autonomy.design_autonomy` not `false` runs the `ready` branch below; anything else
+  returns `status: "blocked"` and stages nothing. The planner still never substitutes its own
+  judgment for the script's verdict.
+
 8.  **Gate (ADR-010 D4 — config-gated, otherwise unchanged)**: Staged ADR bodies must follow
     `src/references/adr-template.md`'s `designTrack` shape (`ADR_SHAPES` in `facts.ts`; `##` missing = blocked). The design note MUST include a
     `### What the owner needs to decide (R-003 executive summary)` block satisfying
@@ -92,7 +110,7 @@ The artifact consolidates 8 ordered subsections:
     **The planner MUST NOT substitute its own judgment** for it — the script is the sole source
     of the verdict, never the planner's own read of the artifact's substance — skipping the invocation is a `V-AUTO-01` BLOCK finding:
     - `status: "ready"` (from `design-aggregate.ts`) → before writing, run
-      `bash scripts/detect-doc-schema.sh` (repo-convention-precedence detection, ADR-012 E1) against
+      `bash "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/detect-doc-schema.sh` (repo-convention-precedence detection, ADR-012 E1) against
       both target artifacts: `index` mode on `documentation/decisions/INDEX.md`, `frontmatter`
       mode on an existing sibling ADR file if one exists. Render the new ADR's frontmatter and its
       `documentation/decisions/INDEX.md` row in the detected schema per
@@ -107,7 +125,7 @@ The artifact consolidates 8 ordered subsections:
       `.blackhole/staged/<issue>/decisions-index-row.md`, via Bash heredoc + atomic `mv` (full-destination-path `.tmp` naming — `blackhole-state.md` § Staging, issue #911), at the
       absolute repo-root staging directory the orchestrator passes at spawn time
       (`blackhole-state.md` § Staging (ADR-021 D1)). Append both entries (one call each) via
-      `bun run --cwd <abs repo-root> scripts/stage-manifest.ts append --manifest <abs repo-root>/.blackhole/staged/<issue>/manifest.json --issue <N> --entry-json '<entry json>'` (atomic `.tmp` + rename, never a shell redirect; exit 1 means refused, fix and re-run; an entry containing an apostrophe goes in a file in the worktree passed as `--entry-file <path>` instead of `--entry-json`). **Manifest write is
+      `bun run --cwd <abs repo-root> "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/stage-manifest.ts append --manifest <abs repo-root>/.blackhole/staged/<issue>/manifest.json --issue <N> --entry-json '<entry json>'` (atomic `.tmp` + rename, never a shell redirect; exit 1 means refused, fix and re-run; an entry containing an apostrophe goes in a file in the worktree passed as `--entry-file <path>` instead of `--entry-json`). **Manifest write is
       mandatory, not narration** (issue #782): rendering the artifacts without this append — or
       narrating the staging without executing it — does not satisfy ADR-021 D3 and leaves
       `V-AUTO-02` unable to detect the gap; confirm both entries exist on disk before returning
@@ -152,7 +170,7 @@ The artifact consolidates 8 ordered subsections:
       glob. A drifted ADR appends a `V-ADR-07` WARN finding to `findings[]` naming it and
       recommending re-validation — **advisory only**: it never blocks promotion and never
       re-invokes `design-aggregate.ts` or a blind-critic re-spawn. Then run
-      `bash scripts/detect-doc-schema.sh` exactly as the `ready` branch above (same
+      `bash "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/detect-doc-schema.sh` exactly as the `ready` branch above (same
       repo-convention-precedence detection, ADR-012 E1) and render
       `documentation/decisions/ADR-{NNN}-{slug}.md` plus the matching
       `documentation/decisions/INDEX.md` row in the detected schema. When `docs_governance.enabled`

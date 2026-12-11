@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { RestIssueRow, RestPrRow } from '../forge-adapter/github-rest.ts';
+import type { RestCheckRun, RestIssueRow, RestPrRow, RestStatus } from '../forge-adapter/github-rest.ts';
 
 // A stateful fake of the GitHub REST surface the adapter calls through `gh api` (ADR-053 D1). It is
 // the in-process sibling of `campaign-status/forge-fake.ts`: that one scripts reads for the status
@@ -11,11 +11,41 @@ export const ISSUE_ROW_KEYS = ['number', 'title', 'body', 'labels', 'milestone',
 /** Keys `mapRestPr` reads. */
 export const PR_ROW_KEYS = ['number', 'title', 'body', 'head', 'base', 'draft', 'created_at', 'updated_at', 'state', 'merged_at', 'labels', 'mergeable'] as const;
 
+export type FakeReview = {
+  id: number;
+  state: string;
+  body: string;
+  user: { login: string };
+  submitted_at: string;
+};
+
+export type FakeStackRow = {
+  number: number;
+  open: boolean;
+  base?: { ref?: string };
+  pull_requests?: Array<{ number: number; state: string; head?: { ref?: string; sha?: string } }>;
+};
+
+export type FakeMergeAsyncEntry = {
+  uuid?: string;
+  pollsUntilMerged?: number;
+  pollCount?: number;
+  status?: 'enqueued' | 'pending' | 'merged' | 'failed';
+  message?: string;
+};
+
 export type ForgeState = {
   repo: string;
   user?: { login: string };
   issues: Array<Partial<RestIssueRow> & { number: number; title: string }>;
   prs: Array<Partial<RestPrRow> & { number: number; title: string }>;
+  reviews?: Record<string, FakeReview[]>;
+  checkRuns?: Record<string, RestCheckRun[]>;
+  statuses?: Record<string, RestStatus[]>;
+  workflowRuns?: Record<string, Array<Record<string, unknown>>>;
+  prFiles?: Record<string, string[]>;
+  stacks?: FakeStackRow[];
+  mergeAsync?: Record<string, FakeMergeAsyncEntry>;
 };
 
 export type ForgeWrite = { op: string; [detail: string]: unknown };
@@ -102,6 +132,27 @@ const nextNumber = (state: ForgeState): number => Math.max(0, ...state.issues.ma
 
 const labelNames = (row: { labels?: Array<{ name: string } | string> }): string[] => (row.labels ?? []).map((l) => (typeof l === 'string' ? l : l.name));
 
+const REVIEW_STATE_BY_EVENT: Record<string, string> = {
+  APPROVE: 'APPROVED',
+  REQUEST_CHANGES: 'CHANGES_REQUESTED',
+  COMMENT: 'COMMENTED',
+};
+
+const CLOSED_REF = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)\b/gi;
+
+const markPrMerged = (state: ForgeState, prIndex: number): ForgeState => {
+  const target = prRow(state.prs[prIndex], state.repo);
+  const closedNumbers = new Set<number>();
+  if ((target.base?.ref ?? 'main') === 'main') {
+    for (const m of (target.body ?? '').matchAll(CLOSED_REF)) closedNumbers.add(Number(m[1]));
+  }
+  return {
+    ...state,
+    issues: state.issues.map((i) => (closedNumbers.has(i.number) ? { ...i, state: 'closed' } : i)),
+    prs: state.prs.map((p, n) => (n === prIndex ? { ...p, state: 'closed', merged_at: FIXED_TIME } : p)),
+  };
+};
+
 /** Answers one `gh` argv against `state`; a mutating call returns the new state and a `write` for the log. */
 export function handle(state: ForgeState, argv: string[], stdin = ''): HandleResult {
   const req = parseArgv(argv);
@@ -116,6 +167,7 @@ export function handle(state: ForgeState, argv: string[], stdin = ''): HandleRes
   if (method === 'GET' && path.length === 3) return ok(state, { full_name: state.repo, default_branch: 'main' });
 
   const issueIndex = kind === 'issues' && id ? state.issues.findIndex((i) => i.number === Number(id)) : -1;
+  const prIndex = kind === 'pulls' && id ? state.prs.findIndex((p) => p.number === Number(id)) : -1;
 
   if (method === 'GET' && kind === 'issues' && path.length === 4) {
     const wantLabels = (params.get('labels') ?? '').split(',').filter(Boolean);
@@ -133,8 +185,144 @@ export function handle(state: ForgeState, argv: string[], stdin = ''): HandleRes
     return ok(state, page(rows, params));
   }
   if (method === 'GET' && kind === 'pulls' && path.length === 5) {
-    const found = state.prs.find((p) => p.number === Number(id));
-    return found ? ok(state, prRow(found, state.repo)) : notFound(state);
+    return prIndex < 0 ? notFound(state) : ok(state, prRow(state.prs[prIndex], state.repo));
+  }
+  if (method === 'GET' && kind === 'pulls' && path.length === 6 && sub === 'files') {
+    if (prIndex < 0) return notFound(state);
+    const files = (state.prFiles?.[id] ?? []).map((filename) => ({ filename }));
+    return ok(state, page(files, params));
+  }
+  if (method === 'GET' && kind === 'pulls' && path.length === 6 && sub === 'reviews') {
+    if (prIndex < 0) return notFound(state);
+    return ok(state, page(state.reviews?.[id] ?? [], params));
+  }
+  if (method === 'POST' && kind === 'pulls' && path.length === 6 && sub === 'reviews') {
+    if (prIndex < 0) return notFound(state);
+    const body = input();
+    const existing = state.reviews?.[id] ?? [];
+    const reviewState = REVIEW_STATE_BY_EVENT[String(body.event ?? 'COMMENT').toUpperCase()] ?? 'COMMENTED';
+    const review: FakeReview = {
+      id: existing.length + 1,
+      state: reviewState,
+      body: String(body.body ?? ''),
+      user: { login: state.user?.login ?? 'e2e' },
+      submitted_at: FIXED_TIME,
+    };
+    const next = { ...state, reviews: { ...state.reviews, [id]: [...existing, review] } };
+    return ok(next, review, { op: 'pr-review', number: Number(id), state: reviewState, body: review.body });
+  }
+  if (method === 'PUT' && kind === 'pulls' && path.length === 6 && sub === 'merge') {
+    if (prIndex < 0) return notFound(state);
+    const body = input();
+    const current = prRow(state.prs[prIndex], state.repo);
+    if (typeof body.sha === 'string' && body.sha !== current.head.sha) {
+      return { state, status: 1, stdout: '', stderr: 'gh: Head branch was modified (HTTP 409)\n' };
+    }
+    const mergeMethod = String(body.merge_method ?? 'merge');
+    const mergeSha = shaOf(`merge-${id}-${current.head.sha}`);
+    const next = markPrMerged(state, prIndex);
+    return ok(next, { sha: mergeSha, merged: true, message: 'Pull Request successfully merged' }, { op: 'pr-merge', number: Number(id), merge_method: mergeMethod });
+  }
+  if (method === 'PUT' && kind === 'pulls' && path.length === 6 && sub === 'update-branch') {
+    if (prIndex < 0) return notFound(state);
+    const body = input();
+    const current = prRow(state.prs[prIndex], state.repo);
+    if (typeof body.expected_head_sha === 'string' && body.expected_head_sha !== current.head.sha) {
+      return { state, status: 1, stdout: '', stderr: 'gh: expected head sha does not match (HTTP 422)\n' };
+    }
+    const nextSha = shaOf(`${current.head.ref}:${current.head.sha}:updated`);
+    const prs = state.prs.map((p, n) =>
+      n === prIndex ? { ...p, head: { ...current.head, sha: nextSha }, updated_at: FIXED_TIME } : p,
+    );
+    const next = { ...state, prs };
+    return ok(
+      next,
+      { message: 'Updating pull request branch.', url: `https://api.github.com/repos/${state.repo}/pulls/${id}` },
+      { op: 'pr-update-branch', number: Number(id), expected_head_sha: body.expected_head_sha ?? null, head_sha: nextSha },
+    );
+  }
+  if (method === 'PATCH' && kind === 'pulls' && path.length === 5) {
+    if (prIndex < 0) return notFound(state);
+    const patch = input();
+    const current = prRow(state.prs[prIndex], state.repo);
+    const updated: Partial<RestPrRow> & { number: number; title: string } = {
+      ...state.prs[prIndex],
+      ...(typeof patch.title === 'string' ? { title: patch.title } : {}),
+      ...(typeof patch.body === 'string' ? { body: patch.body } : {}),
+      ...(typeof patch.state === 'string' ? { state: patch.state } : {}),
+      ...(typeof patch.base === 'string' ? { base: { ref: patch.base, repo: current.base?.repo ?? { full_name: state.repo } } } : {}),
+    };
+    const prs = state.prs.map((p, n) => (n === prIndex ? updated : p));
+    return ok({ ...state, prs }, prRow(updated, state.repo), { op: 'pr-edit', number: Number(id), fields: Object.keys(patch) });
+  }
+  if (method === 'PUT' && kind === 'pulls' && path.length === 6 && sub === 'merge-async') {
+    if (prIndex < 0) return notFound(state);
+    const body = input();
+    const mergeMethod = String(body.merge_method ?? 'squash');
+    const configured = state.mergeAsync?.[id];
+    const uuid = configured?.uuid ?? `merge-async-${id}`;
+    if (configured?.status === 'failed') {
+      const message = configured.message ?? 'merge-async failed';
+      return ok(state, { status: 'failed', details: { uuid, message } }, { op: 'pr-merge-async', number: Number(id), merge_method: mergeMethod, uuid });
+    }
+    if (!configured || configured.status === 'merged' || configured.pollsUntilMerged === 0) {
+      const message = configured?.message ?? 'Pull request was merged.';
+      const next = markPrMerged(state, prIndex);
+      return ok(next, { status: 'merged', details: { uuid, message } }, { op: 'pr-merge-async', number: Number(id), merge_method: mergeMethod, uuid });
+    }
+    const entry: FakeMergeAsyncEntry = { ...configured, uuid, pollCount: 0, status: 'enqueued' };
+    const next = { ...state, mergeAsync: { ...state.mergeAsync, [id]: entry } };
+    return ok(next, { status: 'enqueued', details: { uuid, message: configured.message ?? 'Merge enqueued.' } }, { op: 'pr-merge-async', number: Number(id), merge_method: mergeMethod, uuid });
+  }
+  if (method === 'GET' && kind === 'pulls' && path.length === 7 && sub === 'merge-async') {
+    if (prIndex < 0) return notFound(state);
+    const entry = state.mergeAsync?.[id];
+    if (!entry || entry.uuid !== name) return notFound(state);
+    const pollCount = (entry.pollCount ?? 0) + 1;
+    if (entry.status === 'failed') {
+      const next = { ...state, mergeAsync: { ...state.mergeAsync, [id]: { ...entry, pollCount } } };
+      return ok(next, { status: 'failed', details: { uuid: name, message: entry.message ?? 'merge-async failed' } });
+    }
+    if (entry.status === 'merged' || (entry.pollsUntilMerged !== undefined && pollCount >= entry.pollsUntilMerged)) {
+      const next = markPrMerged({ ...state, mergeAsync: { ...state.mergeAsync, [id]: { ...entry, pollCount, status: 'merged' } } }, prIndex);
+      return ok(next, { status: 'merged', details: { uuid: name, message: entry.message ?? 'Pull request was merged.' } });
+    }
+    const next = { ...state, mergeAsync: { ...state.mergeAsync, [id]: { ...entry, pollCount, status: 'pending' } } };
+    return ok(next, { status: 'pending', details: { uuid: name, message: entry.message ?? 'Merge in progress.' } });
+  }
+  if (method === 'GET' && kind === 'commits' && path.length === 6 && sub === 'check-runs') {
+    const runs = state.checkRuns?.[id] ?? [];
+    return ok(state, { total_count: runs.length, check_runs: page(runs, params) });
+  }
+  if (method === 'POST' && kind === 'check-runs' && path.length === 4) {
+    const body = input();
+    const sha = String(body.head_sha ?? '');
+    const existing = state.checkRuns?.[sha] ?? [];
+    const run: RestCheckRun = {
+      id: existing.length + 1,
+      name: String(body.name ?? 'ci'),
+      status: String(body.status ?? 'completed'),
+      conclusion: body.conclusion === undefined ? null : (body.conclusion as string | null),
+      started_at: FIXED_TIME,
+    };
+    const next = { ...state, checkRuns: { ...state.checkRuns, [sha]: [...existing, run] } };
+    return ok(next, run, { op: 'check-run', sha, name: run.name, status: run.status, conclusion: run.conclusion });
+  }
+  if (method === 'GET' && kind === 'commits' && path.length === 6 && sub === 'status') {
+    const statuses = state.statuses?.[id] ?? [];
+    const aggregate = statuses.some((s) => s.state === 'failure' || s.state === 'error')
+      ? 'failure'
+      : statuses.some((s) => s.state === 'pending')
+        ? 'pending'
+        : 'success';
+    return ok(state, { state: aggregate, statuses: page(statuses, params) });
+  }
+  if (method === 'GET' && kind === 'actions' && path.length === 5 && id === 'runs' && params.has('head_sha')) {
+    const sha = params.get('head_sha') ?? '';
+    return ok(state, { workflow_runs: state.workflowRuns?.[sha] ?? [] });
+  }
+  if (method === 'GET' && kind === 'stacks' && path.length === 4) {
+    return ok(state, page(state.stacks ?? [], params));
   }
 
   if (method === 'POST' && kind === 'pulls' && path.length === 4) {

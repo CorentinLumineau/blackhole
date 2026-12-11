@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import * as childProcess from 'child_process';
+import { EventEmitter } from 'events';
 import * as fs from 'fs';
 import * as path from 'path';
 import {
@@ -184,30 +185,47 @@ describe('diagnoseCi with fixture gh runner', () => {
 });
 
 describe('createGhRunner', () => {
-  let spawnSyncSpy: ReturnType<typeof spyOn<typeof childProcess, 'spawnSync'>>;
+  let spawnSpy: ReturnType<typeof spyOn<typeof childProcess, 'spawn'>>;
 
   afterEach(() => {
-    spawnSyncSpy?.mockRestore();
+    spawnSpy?.mockRestore();
   });
 
   test('getFailedRunLog joins the REST logs of the failed jobs only', async () => {
-    spawnSyncSpy = spyOn(childProcess, 'spawnSync').mockImplementation((_cmd, args) => {
+    spawnSpy = spyOn(childProcess, 'spawn').mockImplementation((_cmd, args) => {
       const endpoint = String((args as string[]).find((a) => a.startsWith('repos/')));
+      let stdout: string;
       if (endpoint.endsWith('/jobs?per_page=100')) {
         const jobs = [
           { id: 1, name: 'lint', conclusion: 'success', run_id: 9001 },
           { id: 2, name: 'test', conclusion: 'failure', run_id: 9001 },
         ];
-        return { status: 0, stdout: JSON.stringify({ jobs }), stderr: '' } as never;
+        stdout = JSON.stringify({ jobs });
+      } else {
+        stdout = `log of ${endpoint}`;
       }
-      return { status: 0, stdout: `log of ${endpoint}`, stderr: '' } as never;
+      const child = new EventEmitter() as childProcess.ChildProcess & {
+        stdout: EventEmitter;
+        stderr: EventEmitter;
+        stdin: EventEmitter & { write: () => boolean; end: () => void };
+        kill: () => boolean;
+      };
+      child.stdout = new EventEmitter() as never;
+      child.stderr = new EventEmitter() as never;
+      child.stdin = Object.assign(new EventEmitter(), { write: () => true, end: () => {} }) as never;
+      child.kill = () => true;
+      queueMicrotask(() => {
+        child.stdout.emit('data', Buffer.from(stdout, 'utf-8'));
+        child.emit('close', 0, null);
+      });
+      return child;
     });
 
     const runner = createGhRunner();
     const log = await runner.getFailedRunLog(9001, 'owner/repo');
 
     expect(log).toBe('=== test ===\nlog of repos/owner/repo/actions/jobs/2/logs');
-    const endpoints = spawnSyncSpy.mock.calls.map((call) => (call[1] as string[]).find((a) => a.startsWith('repos/')));
+    const endpoints = spawnSpy.mock.calls.map((call) => (call[1] as string[]).find((a) => a.startsWith('repos/')));
     expect(endpoints).toEqual(['repos/owner/repo/actions/runs/9001/jobs?per_page=100', 'repos/owner/repo/actions/jobs/2/logs']);
   });
 });

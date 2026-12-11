@@ -1,0 +1,17 @@
+{
+  "declared": {
+    "config": {
+      "release": {
+        "version_bump": "per-pr",
+        "hold_paths": ["ops/*.sh", ".github/releases/"],
+        "pr_trailers": ["Changelog", "Story"],
+        "doc": "AGENTS.md"
+      }
+    },
+    "exists": ["CHANGELOG.md", ".changeset"]
+  },
+  "none": {
+    "config": {},
+    "exists": []
+  }
+}

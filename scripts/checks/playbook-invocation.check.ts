@@ -18,6 +18,7 @@ const MAINTAINER_ALIASES = new Set([
   'install:verify',
   'sync:shadcn',
   'test',
+  'test:workflows',
 ]);
 
 export const flaggedAliases = (scripts: Record<string, string>): string[] =>

@@ -3,7 +3,7 @@ import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { BUNDLED_DOC_CONTRACT } from './doc-contract.ts';
-import { buildDecisionJournal, checkRecord, filterRecords, type DecisionRecord } from './decision-journal.ts';
+import { buildDecisionJournal, checkRecord, filterRecords, isSecuritySensitive, type DecisionRecord } from './decision-journal.ts';
 import { withTempDir } from './test-fixtures.ts';
 
 const SECTION = BUNDLED_DOC_CONTRACT.decision_record;
@@ -232,6 +232,143 @@ describe('security findings', () => {
       expect(byId['route:R-00001']).toMatchObject({ reason: 'small change' });
       const shown = buildDecisionJournal(dir, { includeSecurityText: true }).records.find((r) => r.id === 'route:R-00002');
       expect(shown?.reason).toBe(ROUTE_SEC_RATIONALE);
+    });
+  });
+
+  test('isSecuritySensitive matches V-SEC in title/labels or security_review_required on issue.route or route', () => {
+    expect(isSecuritySensitive({ title: 'Fix X (V-SEC-03)' })).toBe(true);
+    expect(isSecuritySensitive({ title: 'Tighten writer', labels: ['V-SEC-04'] })).toBe(true);
+    expect(isSecuritySensitive({ title: 'Harden staging writer', route: { security_review_required: true } })).toBe(true);
+    expect(isSecuritySensitive({ title: 'Plain' }, { security_review_required: true })).toBe(true);
+    expect(isSecuritySensitive(null, { security_review_required: true })).toBe(true);
+    expect(isSecuritySensitive({ title: 'Plain', labels: ['bug'], route: { security_review_required: false } }, { security_review_required: false })).toBe(false);
+    expect(isSecuritySensitive(null, null)).toBe(false);
+    expect(isSecuritySensitive(undefined, undefined)).toBe(false);
+  });
+
+  test('a route record for a V-SEC issue with security_review_required false still withholds its rationale unless includeSecurityText', () => {
+    withTempDir('journal', (root) => {
+      const dir = buildFixture(root);
+      const file = path.join(dir, 'findings-ledger.json');
+      const ledger = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const rationale = 'token check can be bypassed in header parser';
+      ledger.routing_decisions.push({ id: 'R-00003', issue_ref: 8, route: { security_review_required: false, plan_mode: 'quick' }, rationale, created_at: '2026-11-28T09:30:00Z' });
+      fs.writeFileSync(file, JSON.stringify(ledger));
+      const hidden = buildDecisionJournal(dir);
+      expect(JSON.stringify(hidden)).not.toContain(rationale);
+      const rec = hidden.records.find((r) => r.id === 'route:R-00003');
+      expect(rec).toMatchObject({ reason: null, text: expect.stringContaining('Route quick:') });
+      const shown = buildDecisionJournal(dir, { includeSecurityText: true }).records.find((r) => r.id === 'route:R-00003');
+      expect(shown?.reason).toBe(rationale);
+    });
+  });
+
+  test('a queue issue without V-SEC routed security_review_required (on issue.route or ledger) withholds Pareto rationale unless includeSecurityText', () => {
+    withTempDir('journal', (root) => {
+      const dir = buildFixture(root);
+      const queuePath = path.join(dir, 'queue.json');
+      const queue = JSON.parse(fs.readFileSync(queuePath, 'utf8'));
+      const rationaleIssueRoute = 'auth header forged via X-Forwarded-User';
+      const rationaleLedgerRoute = 'session cookie missing HttpOnly flag';
+      queue.issues['20'] = { title: 'Harden staging writer', route: { security_review_required: true }, pareto: { gain: 7, effort: 4, priority: 49, scored_at: '2026-11-29T00:00:00Z', rationale: rationaleIssueRoute } };
+      queue.issues['21'] = { title: 'Tighten cookie parser', pareto: { gain: 7, effort: 4, priority: 49, scored_at: '2026-11-29T00:00:00Z', rationale: rationaleLedgerRoute } };
+      fs.writeFileSync(queuePath, JSON.stringify(queue));
+
+      const ledgerPath = path.join(dir, 'findings-ledger.json');
+      const ledger = JSON.parse(fs.readFileSync(ledgerPath, 'utf8'));
+      ledger.routing_decisions.push({ id: 'R-00021', issue_ref: 21, route: { security_review_required: true, plan_mode: 'full' }, rationale: 'needs audit', created_at: '2026-11-28T10:00:00Z' });
+      fs.writeFileSync(ledgerPath, JSON.stringify(ledger));
+
+      const hidden = buildDecisionJournal(dir);
+      const text = JSON.stringify(hidden);
+      expect(text).not.toContain(rationaleIssueRoute);
+      expect(text).not.toContain(rationaleLedgerRoute);
+      expect(hidden.records.find((r) => r.id === 'pareto:20')).toMatchObject({ reason: null });
+      expect(hidden.records.find((r) => r.id === 'pareto:21')).toMatchObject({ reason: null });
+
+      const shown = buildDecisionJournal(dir, { includeSecurityText: true });
+      expect(shown.records.find((r) => r.id === 'pareto:20')?.reason).toBe(rationaleIssueRoute);
+      expect(shown.records.find((r) => r.id === 'pareto:21')?.reason).toBe(rationaleLedgerRoute);
+    });
+  });
+
+  test('parked decisions blocking a security-sensitive issue withhold question and evidence without skipping unless includeSecurityText', () => {
+    withTempDir('journal', (root) => {
+      const dir = buildFixture(root);
+      const queuePath = path.join(dir, 'queue.json');
+      const queue = JSON.parse(fs.readFileSync(queuePath, 'utf8'));
+      queue.issues['30'] = { title: 'Harden auth middleware', route: { security_review_required: true } };
+      fs.writeFileSync(queuePath, JSON.stringify(queue));
+
+      const qVsec = 'Should we disable fallback JWT algo?';
+      const eVsec = 'HS256 key confusion allows token forgery';
+      const qRoute = 'Rotate signing secret immediately?';
+      const eRoute = 'compromised staging key found in logs';
+      const pendingPath = path.join(dir, 'pending-decisions.json');
+      const pending = JSON.parse(fs.readFileSync(pendingPath, 'utf8'));
+      pending.next_id = 5;
+      pending.decisions.push(
+        { id: 'PD-3', question: qVsec, options: [{ label: 'yes' }, { label: 'no' }], recommended: 0, evidence: eVsec, blocks: [8], created_at: '2026-11-23T11:00:00Z' },
+        { id: 'PD-4', question: qRoute, options: [{ label: 'yes' }, { label: 'no' }], recommended: 0, evidence: eRoute, blocks: [30], created_at: '2026-11-23T12:00:00Z' },
+      );
+      fs.writeFileSync(pendingPath, JSON.stringify(pending));
+
+      const hidden = buildDecisionJournal(dir);
+      expect(hidden.skipped).toBe(0);
+      const json = JSON.stringify(hidden);
+      expect(json).not.toContain(qVsec);
+      expect(json).not.toContain(eVsec);
+      expect(json).not.toContain(qRoute);
+      expect(json).not.toContain(eRoute);
+      const byId = Object.fromEntries(hidden.records.map((r) => [r.id, r]));
+      expect(byId['parked:PD-3']).toMatchObject({ text: 'Security-sensitive decision (details withheld)', reason: null });
+      expect(byId['parked:PD-4']).toMatchObject({ text: 'Security-sensitive decision (details withheld)', reason: null });
+      expect(byId['parked:PD-2']).toMatchObject({ text: 'Which storage?', reason: 'cost differs' });
+
+      const shown = Object.fromEntries(buildDecisionJournal(dir, { includeSecurityText: true }).records.map((r) => [r.id, r]));
+      expect(shown['parked:PD-3']).toMatchObject({ text: qVsec, reason: eVsec });
+      expect(shown['parked:PD-4']).toMatchObject({ text: qRoute, reason: eRoute });
+    });
+  });
+
+  test('out-of-order and malformed routing_decisions rows still keep the highest-id route for security redaction', () => {
+    withTempDir('journal', (root) => {
+      const dir = buildFixture(root);
+      const queuePath = path.join(dir, 'queue.json');
+      const queue = JSON.parse(fs.readFileSync(queuePath, 'utf8'));
+      const secretPareto = 'SSRF vector in webhook fetcher';
+      queue.issues['22'] = { title: 'Harden webhook fetcher', pareto: { gain: 7, effort: 4, priority: 49, scored_at: '2026-11-29T00:00:00Z', rationale: secretPareto } };
+      fs.writeFileSync(queuePath, JSON.stringify(queue));
+
+      const ledgerPath = path.join(dir, 'findings-ledger.json');
+      const ledger = JSON.parse(fs.readFileSync(ledgerPath, 'utf8'));
+      ledger.routing_decisions.push(
+        { id: 'R-00022', issue_ref: 22, route: { security_review_required: true, plan_mode: 'full' }, rationale: 'needs security audit', created_at: '2026-11-28T10:00:00Z' },
+        { id: 'R-00021', issue_ref: 22, route: { security_review_required: false, plan_mode: 'quick' }, rationale: 'initial pass', created_at: '2026-11-28T09:00:00Z' },
+        { id: 'R-00023', issue_ref: 22, route: null, rationale: 'malformed row', created_at: '2026-11-28T11:00:00Z' },
+      );
+      fs.writeFileSync(ledgerPath, JSON.stringify(ledger));
+
+      const qSecret = 'Allow private IP webhook targets?';
+      const eSecret = 'metadata endpoint reachable via redirect';
+      const pendingPath = path.join(dir, 'pending-decisions.json');
+      const pending = JSON.parse(fs.readFileSync(pendingPath, 'utf8'));
+      pending.next_id = 6;
+      pending.decisions.push({ id: 'PD-5', question: qSecret, options: [{ label: 'no' }, { label: 'yes' }], recommended: 0, evidence: eSecret, blocks: [22], created_at: '2026-11-29T01:00:00Z' });
+      fs.writeFileSync(pendingPath, JSON.stringify(pending));
+
+      const hidden = buildDecisionJournal(dir);
+      expect(hidden.skipped).toBe(0);
+      const json = JSON.stringify(hidden);
+      expect(json).not.toContain(secretPareto);
+      expect(json).not.toContain(qSecret);
+      expect(json).not.toContain(eSecret);
+      expect(hidden.records.find((r) => r.id === 'pareto:22')).toMatchObject({ reason: null });
+      expect(hidden.records.find((r) => r.id === 'parked:PD-5')).toMatchObject({ text: 'Security-sensitive decision (details withheld)', reason: null });
+
+      const shown = buildDecisionJournal(dir, { includeSecurityText: true });
+      expect(shown.records.find((r) => r.id === 'pareto:22')?.reason).toBe(secretPareto);
+      expect(shown.records.find((r) => r.id === 'parked:PD-5')).toMatchObject({ text: qSecret, reason: eSecret });
     });
   });
 });
