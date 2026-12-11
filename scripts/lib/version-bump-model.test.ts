@@ -100,7 +100,7 @@ describe('readReleaseContract', () => {
   });
 
   test('doc is refused with its key path for every bad shape and normalized like hold_paths', () => {
-    for (const bad of [1, '', '/etc/passwd', '../x', 'a/../b', 'a\0b', 'my file.md']) {
+    for (const bad of [1, '', '/etc/passwd', '../x', 'a/../b', 'a\0b', 'my file.md', './', '.', 'docs/', 'a//']) {
       expect(docError(bad)).toThrow(/^release\.doc:/);
     }
     expect(readReleaseContract({ release: { doc: './AGENTS.md' } }).doc).toBe('AGENTS.md');

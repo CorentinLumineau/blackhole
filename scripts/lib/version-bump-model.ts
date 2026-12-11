@@ -135,8 +135,8 @@ const readReleaseDoc = (release: Record<string, unknown> | null): string | null 
   if (value === undefined) return null;
   if (typeof value !== 'string' || value.trim() === '') throw new Error(`${DOC_KEY}: expected a non-empty path, got ${describe(value)}`);
   const normalized = normalizeHoldPath(value);
-  if (/[\0\s]/.test(normalized) || normalized.startsWith('/') || /^[A-Za-z]:/.test(normalized) || normalized.split('/').includes('..')) {
-    throw new Error(`${DOC_KEY}: expected a repo-relative path without spaces or "..", got ${describe(value)}`);
+  if (normalized === '' || normalized === '.' || normalized.endsWith('/') || /[\0\s]/.test(normalized) || normalized.startsWith('/') || /^[A-Za-z]:/.test(normalized) || normalized.split('/').includes('..')) {
+    throw new Error(`${DOC_KEY}: expected a repo-relative file path without spaces, "..", or a trailing "/", got ${describe(value)}`);
   }
   return normalized;
 };
