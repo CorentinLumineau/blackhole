@@ -14,6 +14,12 @@ export const AGENTS_BUILD_VCODES = '.agents/build/rules/blackhole-vcodes.md';
 export const DISTRIBUTION_ROOT = path.join('plugins', 'blackhole');
 export const DISTRIBUTION_AGENT_DIR = 'plugins/blackhole';
 export const DISTRIBUTION_VCODES = 'plugins/blackhole/rules/blackhole-vcodes.md';
+/** Placeholder consumers and Antigravity agents resolve to the plugin's install directory.
+ * Compiled bundle content cites paths under it, because the repo-relative paths above only
+ * exist inside a blackhole checkout, never in a consumer install. */
+export const ANTIGRAVITY_PLUGIN_ROOT_TOKEN = '${BLACKHOLE_PLUGIN_ROOT}';
+export const DISTRIBUTION_CITED_AGENT_DIR = ANTIGRAVITY_PLUGIN_ROOT_TOKEN;
+export const DISTRIBUTION_CITED_VCODES = `${ANTIGRAVITY_PLUGIN_ROOT_TOKEN}/rules/blackhole-vcodes.md`;
 
 /** Redistributable Claude Code marketplace bundle (ADR-009) — co-located
  * .claude-plugin/plugin.json + agents/ + skills/ + rules/ + templates/. Unlike the Gemini

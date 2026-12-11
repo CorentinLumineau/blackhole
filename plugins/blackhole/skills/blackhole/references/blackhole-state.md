@@ -67,7 +67,7 @@ also kept on the `blackhole/state` branch: pushed at every turn end and restored
   signals listed above. A consumer that commits `.blackhole/` adds `.blackhole/archive/` to its
   `.gitignore`: snapshots copy issue titles verbatim and can be tens of thousands of lines each.
 
-Full schemas: `plugins/blackhole/skills/blackhole/references/findings-ledger.md`,
+Full schemas: `${BLACKHOLE_PLUGIN_ROOT}/skills/blackhole/references/findings-ledger.md`,
 `queue-dag.md`.
 
 ## Write protocol

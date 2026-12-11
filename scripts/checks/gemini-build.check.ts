@@ -5,14 +5,40 @@ import {
   AGENTS_BUILD_ROOT,
   AGENTS_BUILD_AGENT_DIR,
   DISTRIBUTION_ROOT,
+  DISTRIBUTION_AGENT_DIR,
 } from '../lib/build/paths.ts';
 import { AGENT_MD_FILES, RULES_LIST } from '../lib/build/facts.ts';
-import { ANTIGRAVITY_RULE_MAX_BYTES } from '../lib/build/antigravity-plugin-runtime.ts';
+import {
+  ANTIGRAVITY_RULE_MAX_BYTES,
+  antigravityPluginRuntimeErrors,
+} from '../lib/build/antigravity-plugin-runtime.ts';
 import { distributionTreeErrors, validatePluginTreeShape } from '../tree-shape.ts';
 import { listFiles, leakedPlatformConditionalMarkers, runFullBuildOnce, walkMdFiles } from '../lib/check-common.ts';
 
 // ADR-007 T5/R2' — gemini-build.check.ts: Gemini/Antigravity workspace compile outputs and
 // distribution bundle shape — matches verify.gemini-build.test.ts.
+
+/** Checks Antigravity rule invariants for a compiled tree: `rules/AGENTS.md` exists and every `rules/*.md` file stays at or below `ANTIGRAVITY_RULE_MAX_BYTES`. */
+export const evaluateAntigravityRules = (destRoot: string, treePrefix: string): string[] => {
+  const errors: string[] = [];
+  const rulesDir = path.join(destRoot, 'rules');
+  if (!fs.existsSync(path.join(rulesDir, 'AGENTS.md'))) {
+    errors.push(`missing ${treePrefix}rules/AGENTS.md`);
+  }
+  if (fs.existsSync(rulesDir)) {
+    for (const entry of fs.readdirSync(rulesDir).sort()) {
+      if (!entry.endsWith('.md')) continue;
+      const rulePath = path.join(rulesDir, entry);
+      const stat = fs.statSync(rulePath);
+      if (stat.isFile() && stat.size > ANTIGRAVITY_RULE_MAX_BYTES) {
+        errors.push(
+          `${treePrefix}rules/${entry} is ${stat.size} bytes (exceeds Antigravity ${ANTIGRAVITY_RULE_MAX_BYTES}-byte per-rule limit)`,
+        );
+      }
+    }
+  }
+  return errors;
+};
 
 // V-GEMINI-01: Gemini/Antigravity compile outputs are complete and platform-clean
 const checkGeminiBuild = (): CheckResult => {
@@ -39,6 +65,7 @@ const checkGeminiBuild = (): CheckResult => {
       { treePrefix: `${AGENTS_BUILD_AGENT_DIR}/`, manifest: '.gemini-plugin/plugin.json' },
       RULES_LIST,
     ),
+    ...evaluateAntigravityRules(path.join(root, AGENTS_BUILD_ROOT), `${AGENTS_BUILD_AGENT_DIR}/`),
   );
 
   for (const rel of walkMdFiles(AGENTS_BUILD_ROOT)) {
@@ -62,23 +89,11 @@ const checkGeminiBuild = (): CheckResult => {
 // V-GEMINI-02: Gemini/Antigravity distribution bundle (plugins/blackhole/) shape check —
 // independent from V-GEMINI-01's workspace-tree assertions (see tree-shape.ts's
 // geminiWorkspaceTreeErrors, which build.ts uses at build time for the opposite invariant).
-export const evaluateDistributionBundle = (destRoot: string): string[] => {
-  const errors = distributionTreeErrors(destRoot, path.join(destRoot, 'plugin.json'), RULES_LIST);
-  const rulesDir = path.join(destRoot, 'rules');
-  if (fs.existsSync(rulesDir)) {
-    for (const entry of fs.readdirSync(rulesDir).sort()) {
-      if (!entry.endsWith('.md')) continue;
-      const rulePath = path.join(rulesDir, entry);
-      const stat = fs.statSync(rulePath);
-      if (stat.isFile() && stat.size > ANTIGRAVITY_RULE_MAX_BYTES) {
-        errors.push(
-          `plugins/blackhole/rules/${entry} is ${stat.size} bytes (exceeds Antigravity ${ANTIGRAVITY_RULE_MAX_BYTES}-byte per-rule limit)`,
-        );
-      }
-    }
-  }
-  return errors;
-};
+export const evaluateDistributionBundle = (destRoot: string): string[] => [
+  ...distributionTreeErrors(destRoot, path.join(destRoot, 'plugin.json'), RULES_LIST),
+  ...evaluateAntigravityRules(destRoot, `${DISTRIBUTION_AGENT_DIR}/`),
+  ...antigravityPluginRuntimeErrors(destRoot),
+];
 
 const checkGeminiDistributionBundle = (): CheckResult => {
   if (process.env.VERIFY_SKIP_BUILD !== '1') {

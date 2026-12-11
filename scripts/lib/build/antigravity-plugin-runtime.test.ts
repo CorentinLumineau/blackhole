@@ -6,9 +6,12 @@ import {
   ANTIGRAVITY_PLUGIN_ROOT_NOTE,
   ANTIGRAVITY_PLUGIN_ROOT_SHELL_EXPR,
   ANTIGRAVITY_RULE_MAX_BYTES,
+  antigravityPluginRuntimeErrors,
   buildAntigravityRulesAgentsMd,
   compactAntigravityRuleIfOversized,
   finalizeAntigravityPluginBundle,
+  finalizeAntigravityRules,
+  finalizeAntigravityWorkspaceSkill,
   rewriteAntigravityScriptInvocations,
   stripDisableModelInvocation,
 } from './antigravity-plugin-runtime.ts';
@@ -113,6 +116,100 @@ describe('finalizeAntigravityPluginBundle', () => {
 
       expect(fs.readFileSync(path.join(refsDir, 'blackhole-vcodes.md'), 'utf-8')).toBe(oversized);
       expect(fs.readFileSync(path.join(rulesDir, 'opportunistic-fix.md'), 'utf-8')).toBe(small);
+    });
+  });
+
+  test('ANTIGRAVITY_PLUGIN_ROOT_NOTE documents ${BLACKHOLE_PLUGIN_ROOT} for both Markdown paths and shell commands', () => {
+    expect(ANTIGRAVITY_PLUGIN_ROOT_NOTE).toContain('${BLACKHOLE_PLUGIN_ROOT}');
+    expect(ANTIGRAVITY_PLUGIN_ROOT_NOTE).toContain('${BLACKHOLE_PLUGIN_ROOT:-.}');
+    expect(ANTIGRAVITY_PLUGIN_ROOT_NOTE).toContain('SKILL.md');
+  });
+});
+
+describe('finalizeAntigravityWorkspaceSkill', () => {
+  test('strips disable-model-invocation, compacts oversized rules, emits rules/AGENTS.md, and does not copy scripts/', () => {
+    withTempDir('blackhole-agy-workspace', (destRoot) => {
+      const skillDir = path.join(destRoot, 'skills', 'blackhole');
+      const rulesDir = path.join(destRoot, 'rules');
+      fs.mkdirSync(skillDir, { recursive: true });
+      fs.mkdirSync(rulesDir, { recursive: true });
+
+      fs.writeFileSync(
+        path.join(skillDir, 'SKILL.md'),
+        '---\nname: blackhole\ndisable-model-invocation: true\n---\n\nRun `bun run scripts/usage.ts`.\n',
+        'utf-8',
+      );
+      const oversized = '# Blackhole State\n\n## Write protocol\n\n' + 'x'.repeat(25_000);
+      const small = '# Opportunistic Fix\n\nKeep small rules intact.\n';
+      fs.writeFileSync(path.join(rulesDir, 'blackhole-state.md'), oversized, 'utf-8');
+      fs.writeFileSync(path.join(rulesDir, 'opportunistic-fix.md'), small, 'utf-8');
+
+      finalizeAntigravityWorkspaceSkill(destRoot);
+
+      const skill = fs.readFileSync(path.join(skillDir, 'SKILL.md'), 'utf-8');
+      expect(skill).not.toContain('disable-model-invocation');
+      expect(skill).toContain('bun run scripts/usage.ts');
+      expect(fs.existsSync(path.join(destRoot, 'scripts'))).toBe(false);
+
+      const compacted = fs.readFileSync(path.join(rulesDir, 'blackhole-state.md'), 'utf-8');
+      expect(Buffer.byteLength(compacted, 'utf-8')).toBeLessThanOrEqual(ANTIGRAVITY_RULE_MAX_BYTES);
+      expect(compacted).toContain('../skills/blackhole/references/blackhole-state.md');
+      expect(fs.readFileSync(path.join(rulesDir, 'opportunistic-fix.md'), 'utf-8')).toBe(small);
+
+      const agentsMd = fs.readFileSync(path.join(rulesDir, 'AGENTS.md'), 'utf-8');
+      expect(agentsMd).toContain('blackhole-state.md');
+      expect(agentsMd).toContain('blackhole-vcodes.md');
+      expect(agentsMd).toContain('doc-governance.md');
+    });
+  });
+});
+
+describe('finalizeAntigravityRules', () => {
+  test('compacts oversized rules and writes rules/AGENTS.md', () => {
+    withTempDir('blackhole-agy-rules', (destRoot) => {
+      const rulesDir = path.join(destRoot, 'rules');
+      fs.mkdirSync(rulesDir, { recursive: true });
+      fs.writeFileSync(path.join(rulesDir, 'doc-governance.md'), '# Doc Governance\n\n' + 'y'.repeat(25_000), 'utf-8');
+
+      finalizeAntigravityRules(destRoot);
+
+      const compacted = fs.readFileSync(path.join(rulesDir, 'doc-governance.md'), 'utf-8');
+      expect(Buffer.byteLength(compacted, 'utf-8')).toBeLessThanOrEqual(ANTIGRAVITY_RULE_MAX_BYTES);
+      expect(fs.existsSync(path.join(rulesDir, 'AGENTS.md'))).toBe(true);
+    });
+  });
+});
+
+describe('antigravityPluginRuntimeErrors', () => {
+  test('returns empty list for a clean finalized bundle', () => {
+    withTempDir('blackhole-agy-runtime-ok', (destRoot) => {
+      const skillDir = path.join(destRoot, 'skills', 'blackhole');
+      fs.mkdirSync(skillDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(skillDir, 'SKILL.md'),
+        '---\nname: blackhole\n---\n\nRunbook: `${BLACKHOLE_PLUGIN_ROOT}/skills/blackhole/references/blackhole-protocol.md`.\n\nRun `bun run scripts/usage.ts`.\n',
+        'utf-8',
+      );
+      finalizeAntigravityPluginBundle(destRoot);
+
+      expect(antigravityPluginRuntimeErrors(destRoot)).toEqual([]);
+    });
+  });
+
+  test('detects repo-relative plugins/blackhole/ citations, unrewritten script calls, and missing runtime scripts', () => {
+    withTempDir('blackhole-agy-runtime-bad', (destRoot) => {
+      const skillDir = path.join(destRoot, 'skills', 'blackhole');
+      fs.mkdirSync(skillDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(skillDir, 'SKILL.md'),
+        '---\nname: blackhole\n---\n\nRunbook: `plugins/blackhole/skills/blackhole/references/blackhole-protocol.md`.\n\nRun `bun run scripts/usage.ts`.\n',
+        'utf-8',
+      );
+
+      const errors = antigravityPluginRuntimeErrors(destRoot);
+      expect(errors.some((e) => e.includes('missing runtime script scripts/usage.ts'))).toBe(true);
+      expect(errors.some((e) => e.includes('cites repo-relative plugins/blackhole/'))).toBe(true);
+      expect(errors.some((e) => e.includes('runs repo-relative scripts/usage.ts'))).toBe(true);
     });
   });
 });

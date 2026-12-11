@@ -7,9 +7,9 @@ argument-hint: "[run | catchup [--unattended] | status | decide | stop [--abando
 # Blackhole
 
 Orchestrates issue implementation until the forge backlog is empty. Binding
-runbook: `plugins/blackhole/skills/blackhole/references/blackhole-protocol.md`.
+runbook: `${BLACKHOLE_PLUGIN_ROOT}/skills/blackhole/references/blackhole-protocol.md`.
 
-In consumer repos, set `BLACKHOLE_PLUGIN_ROOT` to this plugin's install directory (the directory three levels above this `SKILL.md`, i.e. `dirname "$(dirname "$(dirname <path-to-SKILL.md>)")"`). Every `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/...` command resolves to the bundled scripts there (or `./scripts/...` when running inside the blackhole repo itself).
+Paths that start with `${BLACKHOLE_PLUGIN_ROOT}` mean this plugin's install directory (the directory three levels above this `SKILL.md`, i.e. `dirname "$(dirname "$(dirname <path-to-SKILL.md>)")"`). In consumer repos, set `BLACKHOLE_PLUGIN_ROOT` to that directory so every `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/...` command resolves to the bundled scripts there (or `./scripts/...` when running inside the blackhole repo itself).
 
 ## Entry (Multitask Mode)
 

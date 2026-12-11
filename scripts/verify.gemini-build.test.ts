@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import {
+  evaluateAntigravityRules,
   evaluateDistributionBundle,
 } from './checks/gemini-build.check.ts';
 import { leakedPlatformConditionalMarkers } from './lib/check-common.ts';
@@ -52,6 +53,77 @@ describe('evaluateDistributionBundle', () => {
       );
       const errors = evaluateDistributionBundle(destRoot);
       expect(errors.some((e) => e.includes('blackhole-state.md') && (e.includes('24000') || e.includes('24,000')))).toBe(true);
+    });
+  });
+
+  test('fails when rules/AGENTS.md is missing', () => {
+    withTempDir('blackhole-verify-test', (destRoot) => {
+      populateGeminiDistributionTree(destRoot);
+      fs.unlinkSync(path.join(destRoot, 'rules', 'AGENTS.md'));
+      const errors = evaluateDistributionBundle(destRoot);
+      expect(errors.some((e) => e.includes('rules/AGENTS.md'))).toBe(true);
+    });
+  });
+
+  test('fails when a Markdown file cites repo-relative plugins/blackhole/', () => {
+    withTempDir('blackhole-verify-test', (destRoot) => {
+      populateGeminiDistributionTree(destRoot);
+      const refPath = path.join(destRoot, 'skills', 'blackhole', 'references', 'blackhole-protocol.md');
+      fs.appendFileSync(refPath, '\nSee `plugins/blackhole/rules/blackhole-vcodes.md`.\n', 'utf-8');
+      const errors = evaluateDistributionBundle(destRoot);
+      expect(errors.some((e) => e.includes('cites repo-relative plugins/blackhole/'))).toBe(true);
+    });
+  });
+
+  test('fails when a Markdown file runs an unrewritten scripts/ command', () => {
+    withTempDir('blackhole-verify-test', (destRoot) => {
+      populateGeminiDistributionTree(destRoot);
+      const skillPath = path.join(destRoot, 'skills', 'blackhole', 'SKILL.md');
+      fs.appendFileSync(skillPath, '\nRun `bun run scripts/usage.ts`.\n', 'utf-8');
+      const errors = evaluateDistributionBundle(destRoot);
+      expect(errors.some((e) => e.includes('runs repo-relative scripts/usage.ts'))).toBe(true);
+    });
+  });
+
+  test('fails when a bundled runtime script is missing', () => {
+    withTempDir('blackhole-verify-test', (destRoot) => {
+      populateGeminiDistributionTree(destRoot);
+      fs.unlinkSync(path.join(destRoot, 'scripts', 'usage.ts'));
+      const errors = evaluateDistributionBundle(destRoot);
+      expect(errors.some((e) => e.includes('missing runtime script scripts/usage.ts'))).toBe(true);
+    });
+  });
+});
+
+describe('evaluateAntigravityRules (V-GEMINI-01 workspace rules guard)', () => {
+  test('passes when rules/AGENTS.md exists and all rules are at or below 24,000 bytes', () => {
+    withTempDir('blackhole-verify-ws-rules', (destRoot) => {
+      const rulesDir = path.join(destRoot, 'rules');
+      fs.mkdirSync(rulesDir, { recursive: true });
+      fs.writeFileSync(path.join(rulesDir, 'AGENTS.md'), '# Index\n', 'utf-8');
+      fs.writeFileSync(path.join(rulesDir, 'blackhole-state.md'), '# State\n', 'utf-8');
+      expect(evaluateAntigravityRules(destRoot, '.agents/build/')).toEqual([]);
+    });
+  });
+
+  test('fails when .agents/build/rules/AGENTS.md is missing', () => {
+    withTempDir('blackhole-verify-ws-rules', (destRoot) => {
+      const rulesDir = path.join(destRoot, 'rules');
+      fs.mkdirSync(rulesDir, { recursive: true });
+      fs.writeFileSync(path.join(rulesDir, 'blackhole-state.md'), '# State\n', 'utf-8');
+      const errors = evaluateAntigravityRules(destRoot, '.agents/build/');
+      expect(errors.some((e) => e.includes('.agents/build/rules/AGENTS.md'))).toBe(true);
+    });
+  });
+
+  test('fails when any .agents/build/rules/*.md file exceeds 24,000 bytes', () => {
+    withTempDir('blackhole-verify-ws-rules', (destRoot) => {
+      const rulesDir = path.join(destRoot, 'rules');
+      fs.mkdirSync(rulesDir, { recursive: true });
+      fs.writeFileSync(path.join(rulesDir, 'AGENTS.md'), '# Index\n', 'utf-8');
+      fs.writeFileSync(path.join(rulesDir, 'blackhole-vcodes.md'), '# Vcodes\n' + 'x'.repeat(24_500), 'utf-8');
+      const errors = evaluateAntigravityRules(destRoot, '.agents/build/');
+      expect(errors.some((e) => e.includes('.agents/build/rules/blackhole-vcodes.md') && e.includes('24000'))).toBe(true);
     });
   });
 });
