@@ -1,7 +1,8 @@
 ---
 type: plan
 summary: "Round-10 plan for issue #1246: replace the GIT_TRACE* trace scan with a three-tier block/warn/residual contract and delete the env -S splitter, ALLEXPORT_RE and decodeQuotedWord"
-status: current
+status: archived
+outcome: implemented
 review_trigger: "on file change"
 created: 2026-11-18
 last_updated: 2026-11-18

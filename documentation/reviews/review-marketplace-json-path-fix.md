@@ -2,7 +2,8 @@
 type: review
 summary: "Review of the marketplace.json path fix"
 skill: x-review
-status: final
+status: current
+outcome: final
 created: 2026-07-06
 last_updated: 2026-07-06
 review_trigger: "on release"

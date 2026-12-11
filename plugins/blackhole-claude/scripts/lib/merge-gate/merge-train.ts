@@ -1,3 +1,4 @@
+import type { CiVerdict } from './ci-verdict.ts';
 import type { PrReadiness } from './pr-readiness.ts';
 
 // The pure half of the file-backed merge train (`scripts/merge-train.ts` wires it): the queue-file
@@ -27,12 +28,15 @@ export type TrainQueue = {
   merge_command: string[];
   stuck_after_minutes: number;
   drift_exit_code: number;
+  /** The branch whose check health gates every merge. */
+  target_branch: string;
   prs: TrainPr[];
   refreshed_at: string;
 };
 
 export const DEFAULT_STUCK_AFTER_MINUTES = 20;
 export const DEFAULT_DRIFT_EXIT_CODE = 3;
+export const DEFAULT_TARGET_BRANCH = 'main';
 /** Exit code a merge command returns when its gate wait timed out (`timeout(1)` convention). */
 export const GATE_TIMEOUT_EXIT_CODE = 124;
 /** A merge command may be re-run once after a gate timeout, and a branch rebased once after drift. */
@@ -85,6 +89,8 @@ export const parseQueue = (raw: unknown, nowIso: string): TrainQueue => {
   if (typeof stuck !== 'number' || !(stuck > 0)) throw new Error('queue file stuck_after_minutes must be a positive number');
   const drift = q.drift_exit_code ?? DEFAULT_DRIFT_EXIT_CODE;
   if (typeof drift !== 'number' || !Number.isInteger(drift) || drift <= 0 || drift > 255) throw new Error('queue file drift_exit_code must be an integer in 1..255');
+  const target = q.target_branch ?? DEFAULT_TARGET_BRANCH;
+  if (typeof target !== 'string' || target === '') throw new Error('queue file target_branch must be a non-empty string');
   if (!Array.isArray(q.prs)) throw new Error('queue file prs must be an array');
   const prs = q.prs.map((p, i) => parsePr(p, i, nowIso));
   if (new Set(prs.map((p) => p.pr)).size !== prs.length) throw new Error('queue file prs must not repeat a PR number');
@@ -94,9 +100,24 @@ export const parseQueue = (raw: unknown, nowIso: string): TrainQueue => {
     merge_command: cmd as string[],
     stuck_after_minutes: stuck,
     drift_exit_code: drift,
+    target_branch: target,
     prs,
     refreshed_at: isIso(q.refreshed_at) ? q.refreshed_at : nowIso,
   };
+};
+
+export type TargetBlock = { state: 'red' | 'pending' | 'unreadable'; reason: string };
+
+/**
+ * Why no PR may merge into `branch` right now, or null. Only a green tip passes: red, pending and a
+ * failed read (an Error) all block, so an unreadable target never reads as healthy.
+ */
+export const targetHealthBlock = (branch: string, health: CiVerdict | Error): TargetBlock | null => {
+  if (health instanceof Error) return { state: 'unreadable', reason: `${branch} checks unreadable: ${health.message}` };
+  if (health.verdict === 'green') return null;
+  const names = health.verdict === 'red' ? health.failing : health.pending;
+  const config = health.missing_config ? ` (missing_config ${health.missing_config}: no required check ran on the tip)` : '';
+  return { state: health.verdict, reason: `${branch} checks ${health.verdict}${names.length ? `: ${names.join(', ')}` : ''}${config}` };
 };
 
 export type Classification = { class: TrainClass; reason: string; gate_absent_since: string | null };
