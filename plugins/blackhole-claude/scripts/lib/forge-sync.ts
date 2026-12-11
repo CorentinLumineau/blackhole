@@ -55,7 +55,7 @@ export type SyncInput = {
    * `Owner decision PD-NN` comment per queue key from a trusted author only, the ids still open in
    * `pending-decisions.json`, the queue keys those decisions block, when it was read, and the keys whose
    * comments were read at all. Fail closed: an unread entry, an entry a pending decision blocks, or an
-   * absent `blockedRecheck` leaves the entry as it is; the blocker-landed recheck needs no read and always runs.
+   * absent `blockedRecheck` leaves the entry as it is; on an entry with `recheck_at` a comment not strictly newer than it (or with a null or unparseable `at`) is stale and releases nothing; the blocker-landed recheck needs no read and always runs.
    */
   blockedRecheck?: { ownerDecisions: Record<string, { id: string; at: string | null }>; pendingIds: ReadonlySet<string>; pendingBlocks: ReadonlySet<string>; readAt: string; read?: ReadonlySet<string> };
 };
@@ -500,10 +500,12 @@ export function syncQueue(input: SyncInput): SyncResult {
     if (rc?.pendingBlocks.has(key)) continue;
     if (waitReason(entry, issues).owner) {
       const decision = rc?.ownerDecisions[key];
-      if (decision && !rc.pendingIds.has(decision.id) && decision.id !== entry.recheck_decision) {
+      // Freshness rule: `SyncInput.blockedRecheck`.
+      const fresh = !!decision && (!entry.recheck_at || (decision.at !== null && Date.parse(decision.at) > Date.parse(String(entry.recheck_at))));
+      if (decision && fresh && !rc.pendingIds.has(decision.id) && decision.id !== entry.recheck_decision) {
         issues[key] = { ...entry, status: 'ready', notes: `${RECHECK_RELEASED} owner-decision ${decision.id}`, recheck_decision: decision.id, recheck_at: rc.readAt };
         rechecked.push({ issue: n, reason: 'owner-decision', ref: decision.id });
-      } else if (rc?.read?.has(key) && (!decision || decision.id === entry.recheck_decision)) {
+      } else if (rc?.read?.has(key) && (!decision || !fresh || decision.id === entry.recheck_decision)) {
         issues[key] = { ...entry, recheck_at: rc.readAt };
       }
       continue;
