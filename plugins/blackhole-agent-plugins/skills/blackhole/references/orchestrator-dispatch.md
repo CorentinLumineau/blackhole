@@ -277,7 +277,7 @@ Resume-after-human-approval dispatch (`resume_context: design_approved`) is a di
 contract — see § Design-Approval Resume Dispatch below.
 
 In a `campaign-chains` run the verdict arrives as `outcomes[].design_verdict` (`status`, `winner`,
-`reasons`, `scorer_results`); the orchestrator applies its `status` only and never re-reads the note's substance.
+`reasons`, `scorer_results`, plus the raw `aggregate_status`); the orchestrator applies its `status` only and never re-reads the note's substance.
 
 
 ## Design-Approval Resume Dispatch (ADR-012 E2.3)
