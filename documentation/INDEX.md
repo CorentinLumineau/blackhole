@@ -414,6 +414,7 @@
 | reviews/review-atomic-push-and-resume-for-untagged-cadence-releases.md | Review artifact for issue #1826 (CHANGES REQUESTED) | review | current | on file change |
 | reviews/review-campaign-chains-dispatch-implementer-never-carries-staged-plan-prompt-omits-repo.md | Review artifact for issue #2015 (LGTM) | review | current | on file change |
 | reviews/review-campaign-config-confirmation-gate.md | Review of the campaign config confirmation gate implementation | review | current | on ADR-015 change |
+| reviews/review-campaign-record-resolve-strips-id-answer-from-earlier-owner-decisions-json-recor.md | Review artifact for issue #2224 (LGTM) | review | current | on file change |
 | reviews/review-catchup-mode-m1-plugin-version-warning.md | Readiness review of catchup-mode M1 (plugin-version warning, launch-gate Sleep row): LGTM with two LOW notes | review | current | on file change |
 | reviews/review-catchup-mode-m2-usage-reading.md | Readiness review of catchup-mode M2 (usage provider chain, bun run usage, pace-floor, #1272 cache-reader extraction): LGTM with three LOW notes | review | current | on file change |
 | reviews/review-catchup-mode-m3-catchup-mode-launch-gate.md | Readiness review of catchup-mode M3 (usage-budget --floor, catchup config block, catchup mode and playbook, full-config launch gate with Pacing row): no CRITICAL or HIGH, two MEDIUM and three LOW notes | review | current | on file change |
