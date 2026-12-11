@@ -2,7 +2,7 @@ import { spawn, spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { readJsonFile } from '../fs.ts';
-import { detectRunContext } from '../run-context.ts';
+import { detectRunContext, type StateStore } from '../run-context.ts';
 import { writeJsonAtomic } from './record.ts';
 
 // The keep-awake hold a running campaign takes on a local host (`keep-awake.md`, ADR-059
@@ -75,6 +75,23 @@ export function resolvePersistentDisk(campaignDir: string, env: Record<string, s
     }
   }
   return detectRunContext(env, { ghAuthenticated: false }, []).persistent_disk.value;
+}
+
+/**
+ * `route.state_store` from `run-context.json`; with no readable run context, the disk-persistence
+ * rule `detectRunContext` applies to the environment (a cloud, Project or CI container is reclaimed).
+ */
+export function resolveStateStore(campaignDir: string, env: Record<string, string | undefined>): StateStore {
+  const file = path.join(campaignDir, 'run-context.json');
+  if (fs.existsSync(file)) {
+    try {
+      const store = (readJsonFile(file, file) as { route?: { state_store?: unknown } }).route?.state_store;
+      if (store === 'local' || store === 'branch') return store;
+    } catch {
+      // An unreadable run context falls through to the environment.
+    }
+  }
+  return detectRunContext(env, { ghAuthenticated: false }, []).persistent_disk.value ? 'local' : 'branch';
 }
 
 const isTool = (v: unknown): v is InhibitorTool => v === 'caffeinate' || v === 'systemd-inhibit';

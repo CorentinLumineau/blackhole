@@ -73,4 +73,25 @@ describe('roadmap.ts', () => {
   test('an unknown flag exits 2', () => {
     expect(run(repo(null), '--nope').exitCode).toBe(2);
   });
+
+  test('omits security Why and Waiting for by default and includes them with --include-security-text', () => {
+    const root = repo({ roadmap: { enabled: true, path: 'documentation/plans/roadmap.md' } });
+    fs.writeFileSync(path.join(root, '.blackhole/queue.json'), JSON.stringify({
+      issues: {
+        '1': { title: 'Harden auth', status: 'ready', route: { security_review_required: true }, pareto: { gain: 8, effort: 3, priority: 64, rationale: 'secret-why-text' } },
+        '2': { title: 'Fix X (V-SEC-05)', status: 'blocked', notes: 'owner: secret-wait-text', pareto: { gain: 7, effort: 3, priority: 56 } },
+      },
+    }));
+    const outPath = path.join(root, 'documentation/plans/roadmap.md');
+
+    expect(run(root).exitCode).toBe(0);
+    const hidden = fs.readFileSync(outPath, 'utf-8');
+    expect(hidden).not.toContain('secret-why-text');
+    expect(hidden).not.toContain('secret-wait-text');
+
+    expect(run(root, '--include-security-text').exitCode).toBe(0);
+    const shown = fs.readFileSync(outPath, 'utf-8');
+    expect(shown).toContain('secret-why-text');
+    expect(shown).toContain('secret-wait-text');
+  });
 });

@@ -16,12 +16,22 @@ export function discoverCheckModules(checksDir: string): string[] {
 export async function runVerifyChecks(options?: { checksDir?: string }): Promise<CheckResult[]> {
   const dir = options?.checksDir ?? defaultChecksDir;
   const results: CheckResult[] = [];
+  const seen = new Map<string, string>();
   for (const file of discoverCheckModules(dir)) {
     const mod = await import(path.join(dir, file));
     if (typeof mod.runChecks !== 'function') {
       throw new Error(`scripts/checks/${file}: missing runChecks() export`);
     }
-    results.push(...(mod.runChecks() as CheckResult[]));
+    for (const result of mod.runChecks() as CheckResult[]) {
+      const firstFile = seen.get(result.id);
+      if (firstFile !== undefined) {
+        throw new Error(
+          `duplicate check id ${result.id} (first seen in ${firstFile}, repeated in ${file})`,
+        );
+      }
+      seen.set(result.id, file);
+      results.push(result);
+    }
   }
   return results;
 }
@@ -30,14 +40,18 @@ export function exitCodeFromVerifyResults(results: CheckResult[]): number {
   return results.some((r) => !r.ok) ? 1 : 0;
 }
 
+const isAdvisoryWarning = (r: CheckResult): boolean => r.ok && Boolean(r.detail?.trim());
+
 export function formatVerifyResultLine(r: CheckResult): string {
-  const icon = r.ok ? '✓' : '✗';
+  const icon = !r.ok ? '✗' : isAdvisoryWarning(r) ? '⚠' : '✓';
   return `  ${icon} ${r.id}${r.detail ? ` — ${r.detail}` : ''}`;
 }
 
 export function formatVerifySummary(results: CheckResult[]): string {
   const failed = results.filter((r) => !r.ok).length;
-  return `\n${results.length - failed}/${results.length} checks passed`;
+  const warnings = results.filter(isAdvisoryWarning).length;
+  const warnSuffix = warnings > 0 ? ` (${warnings} ${warnings === 1 ? 'warning' : 'warnings'})` : '';
+  return `\n${results.length - failed}/${results.length} checks passed${warnSuffix}`;
 }
 
 export async function runVerifyMain(options?: { checksDir?: string }): Promise<number> {

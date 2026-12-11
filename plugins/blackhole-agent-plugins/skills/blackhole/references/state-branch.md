@@ -15,7 +15,7 @@ After the checkpoint write order (`checkpoint-protocol.md` § Write order, step 
 clone:
 
 ```bash
-bun run scripts/state-branch.ts push --message "chore(state): turn <orchestrator_turn_id>"
+bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/state-branch.ts push --message "chore(state): turn <orchestrator_turn_id>"
 ```
 
 It commits the state files to the `blackhole/state` branch on `origin`, on top of the branch's
@@ -43,7 +43,7 @@ On bootstrap (right after run-context resolution) and on every resume, before re
 `.blackhole/`:
 
 ```bash
-bun run scripts/state-branch.ts pull
+bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/state-branch.ts pull
 ```
 
 | Exit | Meaning |
@@ -55,7 +55,8 @@ bun run scripts/state-branch.ts pull
 ## What travels
 
 Everything under `.blackhole/` except `archive/`, `hook-events/`, `.tmp/`, `*.tmp` files and the
-signals that describe one machine (`run-context.json`, `doc-health.json`, `plugin-update.json`, `worker-context.json`),
+signals and logs that describe one machine (`run-context.json`, `doc-health.json`, `plugin-update.json`,
+`worker-context.json`, `pace-log.jsonl`, `usage-history.jsonl`, `wave-plan.json`, `wave-receipt.json`),
 which the next machine derives again. Restores are byte-for-byte.
 
 ## Local-only steps

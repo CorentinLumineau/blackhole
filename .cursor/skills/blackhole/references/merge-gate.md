@@ -12,8 +12,8 @@ Consumes `queue.json`'s `merge_hold` / `merge_after` fields (see `queue-dag.md` 
 
 Specification only — poll/retry/rerun mechanics stay in `phase-loop.md` § Merge protocol step 2, unchanged.
 
-- **Applies to `ci_wait: poll` only.** With `ci_wait: pr-events` (run context) the wait is event-driven (`project-thread-mode.md` § CI wait). Either way the verdict comes from `bun run scripts/ci-verdict.ts --checks <file> --runs <runs file>` (the head's `actions/runs`; a newer same-workflow run replaces an older failing or cancelled one), reading `merge_ready.required_checks` (`--required <name>` overrides). Nothing executed, or a required check missing/skipped, is `pending`; with no list any skipped gating check is `pending`, naming `merge_ready.required_checks`.
-- **Interval**: poll `bun run scripts/pr-readiness.ts --json <n>` (only with `decisions.owner_gate.gate_workflow` set, else `gh pr checks <n>`; see `phase-loop.md` step 2) every 120s while the background CI-wait is outstanding (cadence floor: **Cadence** below); a `gate_run` of `"absent"` (the `gate-absent` reason) is not pending: the gate workflow never ran on that head.
+- **Applies to `ci_wait: poll` only.** With `ci_wait: pr-events` (run context) the wait is event-driven (`project-thread-mode.md` § CI wait). Either way the verdict comes from `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/ci-verdict.ts --checks <file> --runs <runs file>` (the head's `actions/runs`; a newer same-workflow run replaces an older failing or cancelled one), reading `merge_ready.required_checks` (`--required <name>` overrides). Nothing executed, or a required check missing/skipped, is `pending`; with no list any skipped gating check is `pending`, naming `merge_ready.required_checks`.
+- **Interval**: poll `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/pr-readiness.ts --json <n>` (only with `decisions.owner_gate.gate_workflow` set, else `gh pr checks <n>`; see `phase-loop.md` step 2) every 120s while the background CI-wait is outstanding (cadence floor: **Cadence** below); a `gate_run` of `"absent"` (the `gate-absent` reason) is not pending: the gate workflow never ran on that head.
 - **Cadence (canonical)**: Never run `gh run watch` without `--interval >= 120`; prefer one status read per turn or a background poll of at least 120 s; analyses over many runs or jobs go through a workflow or a cached export, never N REST calls.
 - **Cap**: 20 minutes total CI-wait per PR before `phase-loop.md` step 2's 2-retry/reclassify path takes over: above the `V-PARETO-01` foreground 10 min threshold (background wait), well under the 40-45 min waits flagged as excessive.
 - **Reclassification**: governed by `phase-loop.md` step 2 (`cancelled` → rerun once; "Base branch was modified" → re-fetch + retry once; 2-retry cap → `orchestrator-runtime.md` § Error Classification) — not restated here. Past the 2-retry cap, still-red Permanent CI is diagnosed per `ci-diagnosis.md` (failing-step logs, environment/genuine classification, implementer fix-loop routing via `V-CI-01`).
@@ -214,7 +214,7 @@ Persisting after each merge — rather than issuing every `gh pr merge` as one b
 
 ### File-backed merge train
 
-`bun run scripts/merge-train.ts step --queue <file> [--json] [--config <path>]` runs the per-PR
+`bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/merge-train.ts step --queue <file> [--json] [--config <path>]` runs the per-PR
 loop above as one idempotent step per call, so a restart resumes from the queue file instead of
 from memory. `scripts/merge-train.ts` and `scripts/lib/merge-gate/merge-train.ts` are the SSOT
 for the lock, the classification (ready, waiting, stuck, blocked) and the state transitions.
@@ -259,7 +259,7 @@ frontmatter date is extracted and passed back in as the re-render's `today` over
 cross-midnight gap between promotion and verification never causes a spurious mismatch — the only
 two things that can differ are actual content.
 
-Mechanical check: `bun run --cwd <abs repo-root> scripts/check-review-artifact.ts --config <abs>
+Mechanical check: `bun run --cwd <abs repo-root> "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/check-review-artifact.ts --config <abs>
 --issue <N> --title <title> --ledger <abs findings-ledger.json> --pr <P> --branch <branch> --head
 <sha> --repo-root <abs repo-root> --diff-file <abs paths.txt>` — `--head` is the reviewed head
 passed to promotion, not the post-promotion head (`implementer.md` § Promote Review Artifact);
@@ -276,7 +276,7 @@ Artifacts). Inert when either governance flag is `false`.
 
 Not gated by `docs_governance`. `review-aggregate.ts --reviewer-agent <type>` refuses a type outside
 `GIT_CAPABLE_REVIEWER_AGENTS` (`scripts/lib/merge-gate/review-independence.ts`). At merge step 2.5,
-`bun run --cwd <abs repo-root> scripts/check-review-independence.ts --ledger <abs
+`bun run --cwd <abs repo-root> "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/check-review-independence.ts --ledger <abs
 findings-ledger.json> --pr <P> --head <sha>` exits `1` for each `BLOCK`/`WARN` row of the PR with
 status `wrong`, `intentional` or `not-worth` whose latest `recheck[]` entry is not from a git-capable
 `reviewer_agent` at the current `head` (verdict not `not_fixed`); exit `2` is usage or an unreadable
@@ -359,7 +359,7 @@ of `config.target_branch` — record `stacked_on` + `parent_tip_sha` on the chil
 entry (`queue-dag.md` Field rules) and surface the squash-merge warning:
 
 ```
-bun run --cwd <abs repo-root> scripts/stack-repair.ts capture --queue <abs queue.json> \
+bun run --cwd <abs repo-root> "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/stack-repair.ts capture --queue <abs queue.json> \
   --repo-root <abs repo-root> --child-issue <N> --parent-issue <M> --repo-slug <owner/repo> --forge <config.forge> --apply
 ```
 
@@ -372,14 +372,14 @@ commits has an escape hatch for this stack, a squash-only repo does not.
 recorded *before* step 4 merges, and its step 4.6 runs the repair per child afterwards:
 
 ```
-bun run --cwd <abs child worktree> scripts/stack-repair.ts repair --queue <abs queue.json> \
+bun run --cwd <abs child worktree> "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/stack-repair.ts repair --queue <abs queue.json> \
   --repo-root <abs child worktree> --repo-slug <owner/repo> --base <target branch> \
   --parent-issue <M> [--child-issue <N> --apply] [--forge <config.forge>]
 ```
 On Gitea each recovery prints a `ci-retrigger:` line (push-only; `forge-channels.md` § Operation table).
 
 **Recovery route per merge mode and landing.** The command is the same for each child
-(`bun run --cwd <abs child worktree> scripts/stack-repair.ts <command> ...` with the flags above);
+(`bun run --cwd <abs child worktree> "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/stack-repair.ts <command> ...` with the flags above);
 the landing (merge commit, squash, rebase or closed unmerged) is classified by the script from git
 ancestry and the forge state, so the orchestrator never guesses it. The mode decides the trigger
 and what the child waits for. Every cell names a command and its HITL route (an `AskQuestion`
@@ -427,7 +427,7 @@ replay must equal the count from the recorded parent tip to the child head measu
 the same number the PR showed while its base was still the parent branch.
 
 **Has the parent landed?** Ask the forge, never git history: a squash or rebase landing is not an ancestor of the base, so waiting on ancestry never ends.
-Never run `git merge-base --is-ancestor <parent head> origin/<base>` to decide landing. Run `bun run --cwd <abs repo-root> scripts/stack-repair.ts parent-landed --repo-slug <owner/repo> --forge <config.forge> (--parent-pr <P> | --queue <abs queue.json> --child-issue <N>)`;
+Never run `git merge-base --is-ancestor <parent head> origin/<base>` to decide landing. Run `bun run --cwd <abs repo-root> "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/stack-repair.ts parent-landed --repo-slug <owner/repo> --forge <config.forge> (--parent-pr <P> | --queue <abs queue.json> --child-issue <N>)`;
 it prints `{"parentPr","state","landed","mergedAt","mergeCommitSha"}` and exits `0` merged, `1` open, `4` closed unmerged (the abandoned column above), `3` unreadable
 (a waiter retries next turn, never reads `3` as open or landed). `repair` reads the same state.
 
@@ -443,7 +443,7 @@ from a merge onto the campaign base, and `queue.json` then recorded a landing th
 `target_branch`. Stacking stays legitimate; the silence around it does not. § 7 owns the stacked
 *children* of a merging parent; this section owns the base the merging PR itself lands on.
 
-**Native stack guard**: a PR that is a member of an open GitHub native stack merges only as the bottom of its stack and is never retargeted (`bun run scripts/native-stack.ts guard --action merge`, ADR-078; ADR-051 D4 is unchanged for Blackhole's own actions). The bottom uses `bun run scripts/merge-stacks.ts merge` (`merge-async` polled to `merged` or `pending`, never marking `pending` as merged). A native member is not repaired by replay: after the bottom merges GitHub retargets and rebases the next member itself (ADR-078 D5), so § 7's replay is skipped for children that remained in the same native stack (`nativeChildSkipsManualRepair`, `scripts/lib/native-stack.ts`).
+**Native stack guard**: a PR that is a member of an open GitHub native stack merges only as the bottom of its stack and is never retargeted (`bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/native-stack.ts guard --action merge`, ADR-078; ADR-051 D4 is unchanged for Blackhole's own actions). The bottom uses `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/merge-stacks.ts merge` (`merge-async` polled to `merged` or `pending`, never marking `pending` as merged). A native member is not repaired by replay: after the bottom merges GitHub retargets and rebases the next member itself (ADR-078 D5), so § 7's replay is skipped for children that remained in the same native stack (`nativeChildSkipsManualRepair`, `scripts/lib/native-stack.ts`).
 
 **Pre-merge assertion** (`phase-loop.md` § Merge protocol **Step 0.8**). Read the PR's `baseRefName`
 and require it to equal `config.json`'s `target_branch`. A different base proceeds only when
@@ -461,8 +461,8 @@ and its exhaustion is terminal: the orchestrator is left no verdict meaning "tol
 Mechanical check for both halves (ADR-003 — the judgment is above, the arithmetic is not here):
 
 ```
-bun run --cwd <abs repo-root> scripts/merge-base-guard.ts --mode pre-merge --base-ref <baseRefName> --target-branch <target_branch> [--stacked-into <branch>]
-bun run --cwd <abs repo-root> scripts/merge-base-guard.ts --mode post-merge --pr <N> --target-branch <target_branch> --repo-root <abs repo-root> [--attempts <N>] [--interval-ms <N>]
+bun run --cwd <abs repo-root> "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/merge-base-guard.ts --mode pre-merge --base-ref <baseRefName> --target-branch <target_branch> [--stacked-into <branch>]
+bun run --cwd <abs repo-root> "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/merge-base-guard.ts --mode post-merge --pr <N> --target-branch <target_branch> --repo-root <abs repo-root> [--attempts <N>] [--interval-ms <N>]
 ```
 
 Exit `0` proceed, `1` refuse (reason on stderr), `2` malformed usage — the same exit-code
@@ -494,7 +494,7 @@ run) must be `true`; either absent or `false` leaves `phase-loop.md` steps 1-2 p
 Independent of `pr_sizing.mode`. `scripts/lib/merge-gate/batch-verify.ts` is the SSOT for who may
 batch and what a verdict entitles; the orchestrator does the git and CI work and passes verdicts in.
 
-1. **Plan.** `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" scripts/merge-batch.ts plan --config <abs consumer repo>/.blackhole/config.json --target-branch <b> --candidates <json>`
+1. **Plan.** `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/merge-batch.ts plan --config <abs consumer repo>/.blackhole/config.json --target-branch <b> --candidates <json>`
    (`--cwd` moves to the plugin root, so the consumer config path is absolute; one
    `{pr, issue, head_sha, base, stacked_on, eligible}` per merge-ready PR). Exit 1 (refused config) or 2
    (usage, a `head_sha` that is not 40-hex) means the per-PR path. `mode: "batch"` needs two or more members

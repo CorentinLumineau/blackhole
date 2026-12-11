@@ -8,7 +8,11 @@ const GITEA_CLI_ID = 'gitea.com/gitea/cli';
 
 /** Sole `gt` spawn site for the Gitea forge backend (ADR-027, ADR-066). */
 function spawnGt(args: string[], input?: string): GtSpawnResult {
-  const options: { encoding: 'utf-8'; maxBuffer: number; input?: string } = { encoding: 'utf-8', maxBuffer: FORGE_CLI_MAX_BUFFER };
+  const options: { encoding: 'utf-8'; maxBuffer: number; env: NodeJS.ProcessEnv; input?: string } = {
+    encoding: 'utf-8',
+    maxBuffer: FORGE_CLI_MAX_BUFFER,
+    env: process.env,
+  };
   if (input !== undefined) options.input = input;
   return toForgeSpawnResult('gt', args, spawnSync('gt', args, options));
 }

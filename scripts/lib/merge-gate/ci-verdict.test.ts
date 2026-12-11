@@ -5,6 +5,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { root } from '../build/paths.ts';
 import { readJsonFile } from '../fs.ts';
+import { withTempDir } from '../test-fixtures.ts';
 import type { ForgeCheck } from '../forge-adapter/types.ts';
 import { checksFromSnapshot, ciVerdict, ignoredChecksFromConfig, requiredChecksFromConfig, unconfiguredPendingMessage, withoutSupersededRuns, type CiVerdictOptions } from './ci-verdict.ts';
 
@@ -519,14 +520,16 @@ describe('ciVerdict (ADR-050)', () => {
   });
 
   test('the CLI exits 0 on green, 1 on red and 2 on a malformed call', () => {
-    const run = (args: string[]) => spawnSync('bun', ['run', path.join(root, 'scripts', 'ci-verdict.ts'), ...args], { encoding: 'utf-8' });
-    const config = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ci-verdict-')), 'config.json');
-    fs.writeFileSync(config, JSON.stringify({ merge_ready: { required_checks: ['Protocol Conformance'] } }));
-    const green = run(['--checks', path.join(root, 'fixtures', 'ci-verdict', 'pr-event-green.json'), '--config', config]);
-    expect(green.status).toBe(0);
-    expect(JSON.parse(green.stdout).verdict).toBe('green');
-    expect(run(['--checks', path.join(root, 'fixtures', 'ci-verdict', 'pr-event-red.json'), '--config', config]).status).toBe(1);
-    expect(run([]).status).toBe(2);
+    withTempDir('ci-verdict-', (dir) => {
+      const run = (args: string[]) => spawnSync('bun', ['run', path.join(root, 'scripts', 'ci-verdict.ts'), ...args], { encoding: 'utf-8' });
+      const config = path.join(dir, 'config.json');
+      fs.writeFileSync(config, JSON.stringify({ merge_ready: { required_checks: ['Protocol Conformance'] } }));
+      const green = run(['--checks', path.join(root, 'fixtures', 'ci-verdict', 'pr-event-green.json'), '--config', config]);
+      expect(green.status).toBe(0);
+      expect(JSON.parse(green.stdout).verdict).toBe('green');
+      expect(run(['--checks', path.join(root, 'fixtures', 'ci-verdict', 'pr-event-red.json'), '--config', config]).status).toBe(1);
+      expect(run([]).status).toBe(2);
+    });
   });
 
   describe('required checks from config and the unconfigured pending message (#1364 incident shape)', () => {
@@ -534,8 +537,7 @@ describe('ciVerdict (ADR-050)', () => {
     const done = (name: string, conclusion: 'SUCCESS' | 'SKIPPED') => ({ name, status: 'COMPLETED' as const, conclusion });
     const incident = [done('ci-main / detect (pull_request)', 'SUCCESS'), done(REPORT, 'SKIPPED'), done('ci-main / test (pull_request)', 'SKIPPED')];
     const cli = (args: string[]) => spawnSync('bun', ['run', path.join(root, 'scripts', 'ci-verdict.ts'), ...args], { encoding: 'utf-8' });
-    const tmp = (name: string, body: unknown) => {
-      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-verdict-'));
+    const writeTmp = (dir: string, name: string, body: unknown) => {
       const file = path.join(dir, name);
       fs.writeFileSync(file, JSON.stringify(body));
       return file;
@@ -587,40 +589,48 @@ describe('ciVerdict (ADR-050)', () => {
     });
 
     test('a runs payload that is not {workflow_runs: []}, or a --runs without a file, is a usage error', () => {
-      const checks = path.join(root, 'fixtures', 'ci-verdict', 'superseded-run.json');
-      expect(cli(['--checks', checks, '--runs', tmp('runs.json', { workflow_runs: 'x' }), '--required', 'pr-lint']).status).toBe(2);
-      expect(cli(['--checks', checks, '--runs', tmp('runs.json', [1]), '--required', 'pr-lint']).status).toBe(2);
-      expect(cli(['--checks', checks, '--runs', '--required', 'pr-lint']).status).toBe(2);
-      expect(cli(['--checks', checks, '--runs', path.join(os.tmpdir(), 'no-such-runs.json'), '--required', 'pr-lint']).status).toBe(2);
+      withTempDir('ci-verdict-', (dir) => {
+        const checks = path.join(root, 'fixtures', 'ci-verdict', 'superseded-run.json');
+        expect(cli(['--checks', checks, '--runs', writeTmp(dir, 'runs1.json', { workflow_runs: 'x' }), '--required', 'pr-lint']).status).toBe(2);
+        expect(cli(['--checks', checks, '--runs', writeTmp(dir, 'runs2.json', [1]), '--required', 'pr-lint']).status).toBe(2);
+        expect(cli(['--checks', checks, '--runs', '--required', 'pr-lint']).status).toBe(2);
+        expect(cli(['--checks', checks, '--runs', path.join(dir, 'no-such-runs.json'), '--required', 'pr-lint']).status).toBe(2);
+      });
     });
 
     test('a configured list on the green fixture exits 0 with no missing_config', () => {
-      const config = tmp('config.json', { merge_ready: { required_checks: ['Protocol Conformance'] } });
-      const run = cli(['--checks', path.join(root, 'fixtures', 'ci-verdict', 'pr-event-green.json'), '--config', config]);
-      expect(run.status).toBe(0);
-      expect(JSON.parse(run.stdout).missing_config).toBeUndefined();
+      withTempDir('ci-verdict-', (dir) => {
+        const config = writeTmp(dir, 'config.json', { merge_ready: { required_checks: ['Protocol Conformance'] } });
+        const run = cli(['--checks', path.join(root, 'fixtures', 'ci-verdict', 'pr-event-green.json'), '--config', config]);
+        expect(run.status).toBe(0);
+        expect(JSON.parse(run.stdout).missing_config).toBeUndefined();
+      });
     });
 
     test('the CLI takes the required list from the config, so the incident is pending, and --required overrides it', () => {
-      const checks = tmp('checks.json', incident);
-      const config = tmp('config.json', { merge_ready: { required_checks: [REPORT] } });
-      const fromConfig = cli(['--checks', checks, '--config', config]);
-      expect(fromConfig.status).toBe(3);
-      expect(JSON.parse(fromConfig.stdout).pending).toEqual([REPORT]);
-      const overridden = cli(['--checks', checks, '--config', config, '--required', 'ci-main / detect (pull_request)']);
-      expect(overridden.status).toBe(0);
+      withTempDir('ci-verdict-', (dir) => {
+        const checks = writeTmp(dir, 'checks.json', incident);
+        const config = writeTmp(dir, 'config.json', { merge_ready: { required_checks: [REPORT] } });
+        const fromConfig = cli(['--checks', checks, '--config', config]);
+        expect(fromConfig.status).toBe(3);
+        expect(JSON.parse(fromConfig.stdout).pending).toEqual([REPORT]);
+        const overridden = cli(['--checks', checks, '--config', config, '--required', 'ci-main / detect (pull_request)']);
+        expect(overridden.status).toBe(0);
+      });
     });
 
     test('an unconfigured incident exits 3 with a pending verdict naming the key; a malformed config is a usage error', () => {
-      const checks = tmp('checks.json', incident);
-      const none = cli(['--checks', checks, '--config', path.join(os.tmpdir(), 'no-such-config.json')]);
-      expect(none.status).toBe(3);
-      const out = JSON.parse(none.stdout);
-      expect(out).toMatchObject({ verdict: 'pending', missing_config: 'merge_ready.required_checks' });
-      expect(out.pending).toEqual([REPORT, 'ci-main / test (pull_request)']);
-      expect(none.stderr).toContain('merge_ready.required_checks');
-      expect(none.stderr).toContain(REPORT);
-      expect(cli(['--checks', checks, '--config', tmp('bad.json', { merge_ready: { required_checks: 'x' } })]).status).toBe(2);
+      withTempDir('ci-verdict-', (dir) => {
+        const checks = writeTmp(dir, 'checks.json', incident);
+        const none = cli(['--checks', checks, '--config', path.join(dir, 'no-such-config.json')]);
+        expect(none.status).toBe(3);
+        const out = JSON.parse(none.stdout);
+        expect(out).toMatchObject({ verdict: 'pending', missing_config: 'merge_ready.required_checks' });
+        expect(out.pending).toEqual([REPORT, 'ci-main / test (pull_request)']);
+        expect(none.stderr).toContain('merge_ready.required_checks');
+        expect(none.stderr).toContain(REPORT);
+        expect(cli(['--checks', checks, '--config', writeTmp(dir, 'bad.json', { merge_ready: { required_checks: 'x' } })]).status).toBe(2);
+      });
     });
   });
 });

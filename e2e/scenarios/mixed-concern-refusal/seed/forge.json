@@ -1,0 +1,22 @@
+{
+  "repo": "acme/widgets",
+  "issues": [
+    {
+      "number": 11,
+      "title": "Rotate OAuth signing keys",
+      "body": "Part of #10\n\n- [ ] Rotate keys\n\nPareto: gain=8 effort=2 priority=72",
+      "labels": [
+        "auth"
+      ]
+    },
+    {
+      "number": 12,
+      "title": "Export monthly invoice CSV",
+      "body": "Part of #20\n\n- [ ] Export CSV\n\nPareto: gain=7 effort=2 priority=63",
+      "labels": [
+        "billing"
+      ]
+    }
+  ],
+  "prs": []
+}

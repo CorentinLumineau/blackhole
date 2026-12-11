@@ -24,7 +24,7 @@ unshipped in substance even though this file ships to every consumer repo (`src/
 every distributable tree; `documentation/` never does — `ARCHITECTURE.md`'s Active
 Constraints already guarantee this separation structurally, no new mechanism needed). Where
 no live matrix row exists for a category, the heuristic cites
-[mercure-parity-surface.md](../../../documentation/audits/mercure-parity-surface.md) directly
+[mercure-parity-surface.md](../../../../documentation/audits/mercure-parity-surface.md) directly
 instead of fabricating an id — never invent a `PM-NNN`.
 
 ## Territory bands

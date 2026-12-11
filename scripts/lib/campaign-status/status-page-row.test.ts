@@ -41,6 +41,24 @@ describe('the Status page row', () => {
     expect(row.probe_needed).toBeUndefined();
   });
 
+  test('valid JSON artifact with missing, empty, or non-string url is treated as never published', () => {
+    for (const artifact of [{}, { url: '' }, { url: '   ' }, { url: 42 as unknown as string }]) {
+      const row = statusPageRow(page({ artifact }));
+      expect(row.value).toBe('never published');
+      expect(row.probe_needed).toBeUndefined();
+    }
+  });
+
+  test('corrupt status-artifact.json renders an unreadable state instead of never published', () => {
+    const row = statusPageRow(page({ artifact: null, artifactError: 'status-artifact.json: JSON Parse error' }));
+    expect(row.value).toContain('unreadable');
+    expect(row.value).toContain('status-artifact.json');
+    expect(row.value).not.toBe('never published');
+    expect(row.consequence).toContain('corrupt');
+    expect(row.options?.map((o) => o.label)).toEqual(['Reuse another', 'Publish new']);
+    expect(row.probe_needed).toBeUndefined();
+  });
+
   test('probe ok and fresh (under 10 min)', () => {
     const row = statusPageRow(page({ artifact: { url: URL, template_version: 4, last_probe: { at: at(9), ok: true, url: URL } } }));
     expect(row.value).toBe(`${URL} · reachable (probed 9 min ago) · template v4`);
