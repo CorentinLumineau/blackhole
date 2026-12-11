@@ -61,7 +61,7 @@ export async function claimIssue(ops: ClaimOps, issue: number, lane: string, use
   const own = laneLabel(lane);
   const hasOwn = !probeOnly && snap.labels.includes(own);
   const assigned = snap.assignees.includes(user);
-  const foreign = foreignLabels(snap.labels, probeOnly ? null : lane);
+  const foreign = guard?.adopted === true ? [] : foreignLabels(snap.labels, probeOnly ? null : lane);
   const now = lease?.now ?? Date.now();
   const leaseHours = lease?.leaseHours ?? DEFAULT_CLAIM_LEASE_HOURS;
 
@@ -78,7 +78,8 @@ export async function claimIssue(ops: ClaimOps, issue: number, lane: string, use
     const activityAt = await ops.prActivity(issue);
     if (activityAt !== null) return { verdict: 'HELD', held_by: 'open-pr' };
   }
-  const branch = recentIssueBranch(guard?.branches ?? [], issue, { now, leaseHours, ownBranch: guard?.ownBranch });
+  // An entry that links its own PR (or adopted one) works that PR's branch, whatever the local worktree shows.
+  const branch = guard?.hasOwnPr === true || guard?.adopted === true ? null : recentIssueBranch(guard?.branches ?? [], issue, { now, leaseHours, ownBranch: guard?.ownBranch });
   if (branch !== null) return { verdict: 'HELD', held_by: `branch:${branch}` };
   if (probeOnly) return { verdict: 'CLEAR' };
   if (hasOwn && assigned && stale.length === 0) return { verdict: 'ALREADY-OWN' };

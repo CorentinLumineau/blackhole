@@ -54,7 +54,7 @@ writes `queue.json` through the state write guard (`blackhole-state.md` § Write
   lane the legacy `claude` and `blackhole` lanes are the own ones. An `in-progress:*` claim of
   another lane whose issue and open closing PR show no activity for the fixed 24-hour lease
   (`DEFAULT_CLAIM_LEASE_HOURS`) is stale: the entry stays `ready` and the next claim takes it over (`agent:*` never leases);
-- keeps an entry whose adoption marker is live (`adopted.pr` equals its `pr`, stage not `done`)
+- keeps an entry whose adoption marker is live (`adopted.pr` equals its `pr`, any stage)
   adopted: its `pr`, phase and notes stay as recorded whatever lane label (a stale
   `in-progress:claude` included) or foreign PR the forge shows. A live `another session:` hold still
   applies;

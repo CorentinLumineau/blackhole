@@ -792,11 +792,12 @@ describe('syncQueue — keeps an adopted entry adopted', () => {
     kept(twice({ ...over, queue: adoptedEntry() }));
   });
 
-  test('stage done is exempt: the foreign PR hold applies again', () => {
+  test.each([['carry'], ['done']])('stage %s stays adopted across two passes', (stage) => {
     const queue = adoptedEntry();
-    queue.issues['5'].adopted.stage = 'done';
-    const r = sync({ queue, issues: [issue(5)], prs: [foreignPr] });
-    expect(r.queue.issues['5']).toMatchObject({ status: 'blocked', notes: 'another lane: cursor/issue-5' });
+    queue.issues['5'].adopted.stage = stage;
+    const r = twice({ lane: 'claude', issues: [labelled('agent:cursor')], queue });
+    expect(r.queue.issues['5']).toMatchObject({ status: 'ready', phase: 'plan', pr: 50, adopted: { pr: 50, stage } });
+    expect(r.queue.issues['5'].notes ?? null).toBeNull();
   });
 
   test('a live another-session hold still applies', () => {

@@ -6,6 +6,7 @@ import { adapterForCampaign } from './lib/forge-adapter/for-campaign.ts';
 import type { ClaimGuard, ForgeAdapter } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { LANE_NAME, readLaneConfig } from './lib/lane.ts';
+import { liveMarker } from './lib/record-adoption.ts';
 
 // Usage: bun run scripts/claim.ts (--claim <N> | --release <N>) [--campaign-dir <dir>] [--lane <name>]
 //        [--user <login>] [--lease-hours <h>] [--now <epoch ms>]
@@ -41,13 +42,14 @@ const runGit: GitRunner = (cwd, args) => {
 /** The queue entry's own view of the issue and the remote refs, for the claim guard. */
 const guardFor = (campaignDir: string, issue: number, git: GitRunner): Omit<ClaimGuard, 'probeOnly'> => {
   const queuePath = path.join(campaignDir, 'queue.json');
-  const queue = fs.existsSync(queuePath) ? (readJsonFile(queuePath, queuePath) as { issues?: Record<string, { pr?: unknown; worktree?: unknown }> }) : {};
+  const queue = fs.existsSync(queuePath) ? (readJsonFile(queuePath, queuePath) as { issues?: Record<string, { pr?: unknown; worktree?: unknown; adopted?: unknown }> }) : {};
   const entry = queue.issues?.[String(issue)];
   const worktree = typeof entry?.worktree === 'string' && fs.existsSync(entry.worktree) ? entry.worktree : null;
   const ownBranch = worktree ? (git(worktree, ['rev-parse', '--abbrev-ref', 'HEAD'])?.trim() || null) : null;
-  const refs = git(process.cwd(), ['for-each-ref', '--format=%(refname:short)%09%(committerdate:iso-strict)', 'refs/remotes/origin']) ?? '';
+  const refs = git(path.dirname(path.resolve(campaignDir)), ['for-each-ref', '--format=%(refname:short)%09%(committerdate:iso-strict)', 'refs/remotes/origin']) ?? '';
   const branches = refs.split(/\r?\n/).map((line) => line.split('\t')).filter((cols) => cols.length === 2 && cols[0] !== '').map(([ref, committedAt]) => ({ ref, committedAt }));
-  return { hasOwnPr: typeof entry?.pr === 'number', branches, ownBranch };
+  const adopted = entry ? liveMarker(entry as Parameters<typeof liveMarker>[0]) !== null : false;
+  return { hasOwnPr: typeof entry?.pr === 'number', ...(adopted ? { adopted } : {}), branches, ownBranch };
 };
 
 /** Runs one claim or release and returns the line to print. `adapter` and `git` replace the configured forge and the git calls, for a test. */

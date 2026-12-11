@@ -144,6 +144,23 @@ describe('claimIssue guard', () => {
   });
 });
 
+describe('claimIssue: the entry owns the PR', () => {
+  const branches = [{ ref: 'origin/acct-a/issue-1', committedAt: ago(1) }, { ref: 'origin/cursor/issue-1', committedAt: ago(1) }];
+  test('an own PR with a released worktree is not held on its own branch', async () => {
+    const f = fake([snap(['in-progress:acct-a'], { assignees: ['me'] })]);
+    expect(await claimIssue(f.ops, 1, 'acct-a', 'me', { ...lease, guard: { hasOwnPr: true, branches, ownBranch: null } })).toEqual({ verdict: 'ALREADY-OWN' });
+  });
+  test('an adopted entry skips the label and branch legs, with and without a lane', async () => {
+    const guard = { hasOwnPr: true, adopted: true, branches };
+    const lane = fake([snap(['agent:cursor', 'in-progress:cursor'])]);
+    expect(await claimIssue(lane.ops, 1, 'acct-a', 'me', { ...lease, guard })).toEqual({ verdict: 'CLAIMED' });
+    expect(await claimIssue(fake([snap(['agent:cursor'])]).ops, 1, '', '', { ...lease, guard: { ...guard, probeOnly: true } })).toEqual({ verdict: 'CLEAR' });
+  });
+  test('an adopted entry on a closed issue is still CLOSED', async () => {
+    expect(await claimIssue(fake([snap([], { state: 'CLOSED' })]).ops, 1, '', '', { ...lease, guard: { adopted: true, probeOnly: true } })).toEqual({ verdict: 'CLOSED' });
+  });
+});
+
 describe('recentIssueBranch', () => {
   const o = { now: NOW, leaseHours: 24, ownBranch: null };
   const b = (ref: string, committedAt: string) => ({ ref, committedAt });

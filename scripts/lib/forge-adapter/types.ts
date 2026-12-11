@@ -189,6 +189,8 @@ export interface ClaimGuard {
   hasOwnPr?: boolean;
   /** Remote branches with their committer dates; a recent non-own issue branch holds the issue. */
   branches?: Array<{ ref: string; committedAt: string }>;
+  /** The entry carries a live adoption marker: its PR, lane label and head branch are the campaign's to carry, so only a closed issue holds it. */
+  adopted?: boolean;
   /** The branch this campaign works the issue on, never a peer's. */
   ownBranch?: string | null;
 }

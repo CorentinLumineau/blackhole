@@ -66,6 +66,24 @@ describe('runClaim', () => {
     expect((f.calls[0][4] as { guard: { ownBranch: string } }).guard.ownBranch).toBe('acct-a/issue-12');
   });
 
+  test('a live adoption marker sets guard.adopted; an inert one does not', async () => {
+    writeConfig({ catchup: { lane: 'acct-a' } });
+    writeQueue({ '12': { pr: 40, adopted: { pr: 40, head_ref: 'cursor/issue-12', at: 'x', stage: 'plan' } }, '13': { pr: 41, adopted: { pr: 40, head_ref: 'c/issue-13', at: 'x', stage: 'plan' } } });
+    const f = fakeAdapter();
+    await runClaim(args('--claim', '12'), { adapter: f.adapter, git: noGit });
+    await runClaim(args('--claim', '13'), { adapter: f.adapter, git: noGit });
+    expect((f.calls[0][4] as { guard: { adopted?: boolean } }).guard.adopted).toBe(true);
+    expect((f.calls[1][4] as { guard: { adopted?: boolean } }).guard.adopted).toBeUndefined();
+  });
+
+  test('the remote refs are read in the repo that owns the campaign dir', async () => {
+    writeConfig({ catchup: { lane: 'acct-a' } });
+    const f = fakeAdapter();
+    const cwds: string[] = [];
+    await runClaim(args('--claim', '12'), { adapter: f.adapter, git: (cwd, a) => (a[0] === 'for-each-ref' ? (cwds.push(cwd), '') : null) });
+    expect(cwds).toEqual([path.dirname(dir)]);
+  });
+
   test('claim with the configured lane calls claim and prints the verdict', async () => {
     writeConfig({ catchup: { lane: 'acct-a', claim_lease_hours: 6 } });
     const f = fakeAdapter();
