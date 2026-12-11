@@ -2,13 +2,20 @@
   "version": "2.0",
   "name": "open-backlog-burndown",
   "status": "in_progress",
-  "currentMilestone": "M1",
-  "currentPhase": "implement",
-  "lastUpdated": "2026-12-11T08:18:49Z",
+  "currentMilestone": "M2",
+  "currentPhase": "plan",
+  "lastUpdated": "2026-12-11T08:23:36Z",
   "progress": {
-    "M1": "failed"
+    "M1": "completed"
   },
-  "milestones": {},
+  "milestones": {
+    "M1": {
+      "branch": "initiative/open-backlog-burndown-m1",
+      "prUrl": "https://github.com/CorentinLumineau/blackhole/pull/2175",
+      "headSha": "349ecd7871f8d7716263c4a050b69bd7944502cb",
+      "completedAt": "2026-12-11T08:23:36Z"
+    }
+  },
   "execConfig": {
     "branchModel": "pr-per-milestone",
     "sharedBranch": "initiative/open-backlog-burndown",
@@ -274,6 +281,14 @@
       "scope": "scripts/lib/campaign-status/ (dashboard.ts, report.ts, html.ts, board.ts, data.ts, run-state.ts), scripts/lib/forge.ts, tests. Requires PRs 2110, 2128, 2131 and 2163 merged into main."
     }
   ],
-  "checkpoints": [],
-  "nextAction": "Resume M1 at implement: resource gate unavailable"
+  "checkpoints": [
+    {
+      "milestone": "M1",
+      "at": "2026-12-11T08:23:36Z",
+      "prUrl": "https://github.com/CorentinLumineau/blackhole/pull/2175",
+      "headSha": "349ecd7871f8d7716263c4a050b69bd7944502cb",
+      "note": "M1 PR opened; follow-ups #2176 #2177"
+    }
+  ],
+  "nextAction": "Plan M2 (Design-track critics run in decide)"
 }
