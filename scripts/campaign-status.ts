@@ -37,6 +37,7 @@ import { loadVersions, writeDbBatch, writeStatusData } from './lib/campaign-stat
 import { fetchPrSignals } from './lib/campaign-status/pr-signals.ts';
 import { renderStatusHtml } from './lib/campaign-status/html.ts';
 import { readPublishState, readStatusAlerts, statusPageEnabled } from './lib/campaign-status/staleness.ts';
+import { releaseContractLine } from './lib/campaign-status/launch-config-rows.ts';
 import { buildLaunchSummary, gateCards, renderLaunchSummary, usageCapsPatch, type CatchupInput } from './lib/campaign-status/launch-summary.ts';
 import { resolveLaunchTarget, statedTargetMatches, targetCard, targetLine, type LaunchTarget } from './lib/campaign-status/launch-target.ts';
 import type { DetectResult } from './lib/peer-campaigns.ts';
@@ -426,7 +427,9 @@ async function printLaunchSummary(
     readPluginVersionCheck({ running: readPluginVersion(PLUGIN_ROOT), homeDir: os.homedir(), pluginName: projectIdentity.name }),
   );
   const pluginUpdateWarningLine = readPluginUpdateDetail(campaignDir);
-  const warnings = [versionWarning, pluginUpdateWarningLine].filter((w): w is string => Boolean(w));
+  const repoRoot = path.dirname(path.resolve(campaignDir));
+  const releaseLine = releaseContractLine(config, (rel) => fs.existsSync(path.join(repoRoot, rel)));
+  const warnings = [versionWarning, pluginUpdateWarningLine, releaseLine].filter((w): w is string => Boolean(w));
   const target = readLaunchTarget(campaignDir, collected.state.config.repo);
   if (asJson) {
     const pacing = catchup?.pacing ? { pacing: { ...catchup.pacing, preset: catchup.preset } } : {};

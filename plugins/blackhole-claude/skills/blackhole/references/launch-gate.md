@@ -90,6 +90,7 @@ gate adds two steps of its own:
   sync's `refreshed_at`). It is display-only: no question, and an unscored issue reads `unscored`.
 - The summary carries the same plugin-version warning as a `> ` line under its heading, in every
   mode including print-only; it never becomes a question.
+- The summary also carries one `Release contract:` `> ` line (`releaseContractLine`): `declared` with the version-bump model, PR trailer names, hold-path count and release doc, `undeclared` with the release evidence found in the repo (path names only, never assumed), or `invalid` with the `release.*` key-path error. It states the defaults that apply when nothing is declared (no PR trailer, no version bump by the plugin, no changelog edit). Display-only, never a question; to change the contract, edit `release` in `config.json`.
 - Restate the bootstrap backlog-hygiene report line (`Backlog hygiene: released N, closed N, relabelled N, …`, `forge-sync.md` § Backlog hygiene) under the summary, like the plugin-version `> ` line (display-only, no question).
 - Also run `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/campaign-status.ts config-summary` once: the coordinator's docs-governance drift guard
   copies its `Docs governance` lines verbatim into the spawn text.
