@@ -271,6 +271,7 @@
 | plans/plan-fix-router-router-md-states-no-cap-on-rationale-but-record-route-refuses-one-ove.md | Single-source the router rationale 500-char cap: constant, router.md citation, campaign-chains ROUTE_SCHEMA maxLength (issue #2078) | plan | archived | on issue-close #2078 |
 | plans/plan-fix-scaffold-phase-0-journeys-md-companion-scaffold-creates-an-unindexed-doc-v-d.md | Implementation plan for closing the Phase-0 journeys.md companion-scaffold INDEX gap and correcting its documented target path (issue #728) | plan | archived | on file change |
 | plans/plan-fix-stack-overlap-ignore-merge-tree-conflicts-on-files-untouched-by-the-candidat.md | Narrow mergeTreeVerdict conflicts to files both PRs touched so a stale-base older PR cannot force a false V-STACK-02 | plan | archived | on issue-close #2270 |
+| plans/plan-fix-stack-overlap-rename-conflicts-escape-the-touched-file-narrowing-in-mergetre.md | Make mergeTreeVerdict's touched-file narrowing rename-aware so rename conflicts stay conflicts | plan | archived | on issue-close #2281 |
 | plans/plan-fix-state-stage-tracked-archive-deletions-with-git-rm-during-snapshot-rotation.md | Stage git-tracked archive snapshot deletions with git rm and stage the replacement snapshot during rotation in state-write-guard.ts | plan | archived | on issue-close #2164 |
 | plans/plan-fix-status-page-apply-issecuritysensitive-to-pending-decisions-board-owner-notes.md | Plan to withhold security-sensitive text on the status page's pending-decisions, owner/blocked-note and open-findings panels | plan | archived | on issue-close #2132 |
 | plans/plan-fix-summaryonly-merged-pr-reconciliation-test.md | Plan for issue 1811: correct the stale summaryOnly merged-PR reconciliation test after the forge sync took over queue reconciliation (trunk-red base fix) | plan | archived | on issue-close #1811 |
@@ -609,6 +610,7 @@
 | reviews/review-fix-router-router-md-states-no-cap-on-rationale-but-record-route-refuses-one-ove.md | Review artifact for issue #2078 (LGTM) | review | current | on file change |
 | reviews/review-fix-scaffold-phase-0-journeys-md-companion-scaffold-creates-an-unindexed-doc-v-d.md | Review artifact for issue #728 (LGTM, 2 deferred WARN) | review | current | on file change |
 | reviews/review-fix-stack-overlap-ignore-merge-tree-conflicts-on-files-untouched-by-the-candidat.md | Review artifact for issue #2270 (LGTM) | review | current | on file change |
+| reviews/review-fix-stack-overlap-rename-conflicts-escape-the-touched-file-narrowing-in-mergetre.md | Review artifact for issue #2281 (LGTM) | review | current | on file change |
 | reviews/review-fix-staging-pin-stage-manifest-ts-as-sole-manifest-writer-v-stage-04.md | Review artifact for issue #2035 (LGTM) | review | current | on file change |
 | reviews/review-fix-status-dashboard-pending-count-draws-an-explicit-zero-state-1680.md | Review artifact for issue #1680 (LGTM) | review | current | on file change |
 | reviews/review-fix-status-page-apply-issecuritysensitive-to-pending-decisions-board-owner-notes.md | Review artifact for issue #2132 (LGTM) | review | current | on file change |

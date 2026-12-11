@@ -364,6 +364,49 @@ describe('mergeTreeVerdict (real git)', () => {
     expect(viaGit).toEqual({ kind: 'none' });
   });
 
+  // Base holds x.txt; side `a` renames it to y.txt, side `b` renames it to z.txt or deletes it (git merges a rename against a plain edit cleanly, so a
+  // delete is the other rename conflict that hides under the old name).
+  // Each branch's plain --name-only list carries new names only, so the two lists share no file.
+  const renameFixture = (bRenames: boolean): { run: ReturnType<typeof runner>; touched: ReadonlySet<string> } => {
+    const repo = makeTempDir('merge-tree-rename');
+    dirs.push(repo);
+    git(repo, 'init', '-q', '-b', 'main');
+    fs.writeFileSync(path.join(repo, 'x.txt'), '1\n2\n3\n4\n5\n6\n7\n8\n');
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-q', '-m', 'base');
+    git(repo, 'checkout', '-q', '-b', 'a', 'main');
+    git(repo, 'mv', 'x.txt', 'y.txt');
+    git(repo, 'commit', '-q', '-m', 'a renames');
+    git(repo, 'checkout', '-q', '-b', 'b', 'main');
+    if (bRenames) git(repo, 'mv', 'x.txt', 'z.txt');
+    else git(repo, 'rm', '-q', 'x.txt');
+    git(repo, 'add', '-A');
+    git(repo, 'commit', '-q', '-m', 'b');
+    const names = (rev: string) => git(repo, 'diff', '--name-only', `main...${rev}`).split('\n');
+    const touched = sharedFiles({ files: names('a') }, { files: names('b') })!;
+    return { run: runner(repo), touched };
+  };
+
+  test('rename-vs-rename of one source stays a conflict under the touched set', () => {
+    const { run, touched } = renameFixture(true);
+    expect([...touched]).toEqual([]);
+    expect(mergeTreeVerdict(run, 'a', 'b')).toBe('conflict');
+    expect(mergeTreeVerdict(run, 'a', 'b', undefined, undefined, false, touched)).toBe('conflict');
+  });
+
+  test('rename-vs-delete of one source stays a conflict under the touched set', () => {
+    const { run, touched } = renameFixture(false);
+    expect([...touched]).toEqual([]);
+    expect(mergeTreeVerdict(run, 'a', 'b')).toBe('conflict');
+    expect(mergeTreeVerdict(run, 'a', 'b', undefined, undefined, false, touched)).toBe('conflict');
+  });
+
+  test('a failed rename probe disables narrowing instead of trusting the touched set', () => {
+    const { run, touched } = renameFixture(true);
+    const failing = (args: string[]) => (args[0] === 'diff' ? { code: 128, stdout: '', stderr: 'boom' } : run(args));
+    expect(mergeTreeVerdict(failing, 'a', 'b', undefined, undefined, false, touched)).toBe('conflict');
+  });
+
   // Pins ref `refs/blackhole/pr/<n>` to each branch so verifiedPrMergeTree reads the real-git verdict.
   const prRefs = (repo: string) => {
     const old = git(repo, 'rev-parse', 'old');
