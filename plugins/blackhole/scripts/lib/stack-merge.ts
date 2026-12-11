@@ -1,5 +1,7 @@
 import { spawnSync } from 'child_process';
 import { CAMPAIGN_BRANCH_TAIL, parseCampaignWorkerBranch, workerBranchFor } from './campaign-branch.ts';
+import type { QueueIssue } from './campaign-status/types.ts';
+import { liveMarker } from './record-adoption.ts';
 
 // Merge-only stacked-PR recovery. Every operation here produces a NEW commit on top of the
 // child's remote head and publishes it as a fast-forward push, so history is only ever appended.
@@ -129,16 +131,24 @@ const mergeTree = (repoRoot: string, git: GitRunner, sides: [string, string], me
 
 export type QueueLike = { issues?: Record<string, unknown> };
 
+/** True when a queue entry carries a live adoption marker (`liveMarker`) whose head is `branch`. */
+const isAdoptedHead = (branch: string, queue: QueueLike): boolean =>
+  Object.values(queue.issues ?? {}).some(
+    (entry) => typeof entry === 'object' && entry !== null && liveMarker(entry as QueueIssue)?.head_ref === branch,
+  );
+
 /**
  * Refuses any push target that is not a bare `<lane>/issue-N[-slug]` branch of an issue in the
- * queue. `parseCampaignWorkerBranch` also accepts `refs/heads/` and `origin/` forms; a push target
+ * queue, or the head branch of a PR the queue records as adopted (`QueueIssue.adopted`).
+ * `parseCampaignWorkerBranch` also accepts `refs/heads/` and `origin/` forms; a push target
  * must be the bare branch name, and the `startsWith` test on the raw input is what refuses them.
  */
 export const assertOwnedBranch = (branch: string, queue: QueueLike): void => {
+  if (isAdoptedHead(branch, queue)) return;
   const parsed = parseCampaignWorkerBranch(branch);
   const ids = new Set(Object.keys(queue.issues ?? {}).map(Number));
   if (!parsed || !ids.has(parsed.issue) || !branch.startsWith(`${parsed.lane}/issue-${parsed.issue}`)) {
-    throw new Error(`refusing to push "${branch}": not a queue-owned campaign issue-N branch`);
+    throw new Error(`refusing to push "${branch}": not a queue-owned campaign issue-N branch or adopted PR head`);
   }
 };
 
