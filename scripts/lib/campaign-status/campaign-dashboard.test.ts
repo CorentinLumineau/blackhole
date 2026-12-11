@@ -9,6 +9,7 @@ import { formatDashboard } from './dashboard.ts';
 import { formatScopeLabel } from './scope-label.ts';
 import { buildStatusData } from './data.ts';
 import { fakeForge, prRow } from './forge-fake.ts';
+import { hermeticEnv, restoreHostEnv, type SavedHostEnv, stripHostEnv } from './test-host-env.ts';
 import { renderStatusHtml } from './html.ts';
 import { roadmapRow } from './roadmap-row.ts';
 import { buildStatusReport } from './report.ts';
@@ -18,7 +19,6 @@ import type { ForgeCounts, PrSignal, StatusReport } from './types.ts';
 // The two shipped fixture campaigns: one with every record written (scope, decisions, headline,
 // blockers, streams, links), one with none of them, so every fallback shows.
 const FIXTURES = path.resolve(import.meta.dir, '../../../fixtures/campaign-status');
-const HOST_ENV_PATTERN = /^(?:ANTIGRAVITY|AGY|CLAUDECODE|CLAUDE|CURSOR|GROKBOT|UNHARNESSED)(?:_|$)/;
 const GENERATED_AT = '2026-11-13T09:30:00.000Z';
 const OFFLINE: ForgeCounts = { openIssues: 0, openPrs: 0, ok: false, error: 'skipped' };
 const online = JSON.parse(fs.readFileSync(path.join(FIXTURES, 'full/forge.online.json'), 'utf-8')) as {
@@ -191,28 +191,16 @@ describe('--json, --html and the text dashboard show the same facts', () => {
 
 describe('collectStatusReport — the forge path', () => {
   let spy: ReturnType<typeof spyOn<typeof childProcess, 'spawnSync'>> | undefined;
-  let savedHostEnv: Map<string, string | undefined> | undefined;
+  let savedHostEnv: SavedHostEnv | undefined;
   const tmp: string[] = [];
   beforeEach(() => {
-    savedHostEnv = new Map();
-    for (const key of Object.keys(process.env)) {
-      if (HOST_ENV_PATTERN.test(key)) {
-        savedHostEnv.set(key, process.env[key]);
-        delete process.env[key];
-      }
-    }
+    savedHostEnv = stripHostEnv(process.env);
   });
   afterEach(() => {
     spy?.mockRestore();
     spy = undefined;
-    for (const key of Object.keys(process.env)) {
-      if (HOST_ENV_PATTERN.test(key)) delete process.env[key];
-    }
     if (savedHostEnv) {
-      for (const [key, value] of savedHostEnv) {
-        if (value === undefined) delete process.env[key];
-        else process.env[key] = value;
-      }
+      restoreHostEnv(process.env, savedHostEnv);
       savedHostEnv = undefined;
     }
   });
@@ -336,11 +324,6 @@ describe('collectStatusReport — the forge path', () => {
 
 test('collectStatusReport ignores ambient host and usage-probe env vars', () => {
   const repoRoot = path.resolve(import.meta.dir, '../../..');
-  const cleanEnv = Object.fromEntries(
-    Object.entries(process.env).filter(
-      (entry): entry is [string, string] => entry[1] !== undefined && !HOST_ENV_PATTERN.test(entry[0]),
-    ),
-  );
   const simulatedHosts: Array<Record<string, string>> = [
     { ANTIGRAVITY: '1', ANTIGRAVITY_AGENT: '1', AGY_BIN: '/nonexistent/agy' },
     {
@@ -356,7 +339,7 @@ test('collectStatusReport ignores ambient host and usage-probe env vars', () => 
       [process.execPath, 'test', import.meta.path, '-t', '--no-gh makes no forge call at all'],
       {
         cwd: repoRoot,
-        env: { ...cleanEnv, ...injected },
+        env: hermeticEnv({ overrides: injected }),
         stdout: 'pipe',
         stderr: 'pipe',
       },

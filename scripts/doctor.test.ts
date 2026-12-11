@@ -329,14 +329,15 @@ describe('checkPrSizing (D-PRSIZING-01)', () => {
     expect(check.detail).toContain('effective=issue');
   });
 
-  test('an empty block declares milestone and says why it is not effective', () => {
+  test('an empty block declares milestone, warns on degradation to issue, and never blocks', () => {
     const check = checkPrSizing({ wave_scheduling: { pr_sizing: {} } });
-    expect(check.ok).toBe(true);
+    expect(check).toMatchObject({ id: 'D-PRSIZING-01', severity: 'WARN', ok: false });
     expect(check.detail).toContain('declared=milestone');
     expect(check.detail).toContain('effective=issue');
     expect(check.detail).toContain('consumer_gate_ready is not true');
     expect(check.detail).toContain('ac_tag_pattern is not set');
     expect(check.detail).not.toContain('grouping engine not active');
+    expect(exitCodeFromChecks([check])).toBe(0);
   });
 
   test('an invalid block fails with the key path and never blocks', () => {
@@ -346,10 +347,11 @@ describe('checkPrSizing (D-PRSIZING-01)', () => {
     expect(exitCodeFromChecks([check])).toBe(0);
   });
 
-  test('readiness met declares and resolves to milestone', () => {
+  test('readiness met declares and resolves to milestone with ok: true', () => {
     const check = checkPrSizing({
       wave_scheduling: { pr_sizing: { consumer_gate_ready: true, ac_tag_pattern: 'x' } },
     });
+    expect(check).toMatchObject({ id: 'D-PRSIZING-01', severity: 'WARN', ok: true });
     expect(check.detail).toContain('declared=milestone');
     expect(check.detail).toContain('effective=milestone');
   });

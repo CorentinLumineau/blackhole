@@ -419,6 +419,72 @@ describe('usage-budget CLI --floor (catchup gate)', () => {
       expect(run(dir, ['--floor', '80', '--usage', week(10)], { catchup: { lane: 'Bad Lane' } }).code).toBe(2);
     });
   });
+
+  test('--no-spawn-at above the preset returns GO where the preset returns PACE-WAIT or STOP-WORKERS, without touching config.json', () => {
+    withTempDir('usage-budget-floor', (dir) => {
+      const configPath = path.join(dir, 'config.json');
+      const nearEnd = (five: number) =>
+        JSON.stringify({
+          five_hour: { used_percentage: five, resets_at: NOW + 5 * 60 },
+          seven_day: { used_percentage: 40, resets_at: NOW + 3 * 24 * HOUR },
+        });
+      // Default preset (no_spawn_at: 75, stop_workers_at: 80): 76% waits for 5h reset; --no-spawn-at 78 is GO.
+      expect(run(dir, ['--floor', '51.43', '--usage', nearEnd(76)]).out).toMatchObject({ verdict: 'PACE-WAIT', wake_at: NOW + 5 * 60 });
+      const before = fs.readFileSync(configPath);
+      const raised = run(dir, ['--floor', '51.43', '--no-spawn-at', '78', '--usage', nearEnd(76)]);
+      expect(raised.code).toBe(0);
+      expect(raised.out.verdict).toBe('GO');
+      // With --five-hour-target 90, default caps stop at 80%; raising both caps to 90/95 returns GO at 82%.
+      expect(run(dir, ['--floor', '51.43', '--five-hour-target', '90', '--usage', nearEnd(82)]).out.verdict).toBe('STOP-WORKERS');
+      const overridden = run(dir, ['--floor', '51.43', '--five-hour-target', '90', '--no-spawn-at', '90', '--stop-workers-at', '95', '--usage', nearEnd(82)]);
+      expect(overridden.code).toBe(0);
+      expect(overridden.out.verdict).toBe('GO');
+      expect(fs.readFileSync(configPath).equals(before)).toBe(true);
+    });
+  });
+
+  test('--stop-workers-at overrides the stop cap for one invocation only', () => {
+    withTempDir('usage-budget-floor', (dir) => {
+      const nearEnd = (five: number) =>
+        JSON.stringify({
+          five_hour: { used_percentage: five, resets_at: NOW + 5 * 60 },
+          seven_day: { used_percentage: 40, resets_at: NOW + 3 * 24 * HOUR },
+        });
+      // At 72% with default 75/80, verdict is GO; lowering --no-spawn-at/--stop-workers-at to 60/70 triggers STOP-WORKERS for this call only.
+      expect(run(dir, ['--floor', '51.43', '--usage', nearEnd(72)]).out.verdict).toBe('GO');
+      const lowered = run(dir, ['--floor', '51.43', '--no-spawn-at', '60', '--stop-workers-at', '70', '--usage', nearEnd(72)]);
+      expect(lowered.code).toBe(0);
+      expect(lowered.out.verdict).toBe('STOP-WORKERS');
+      expect(run(dir, ['--floor', '51.43', '--usage', nearEnd(72)]).out.verdict).toBe('GO');
+      // At 82% with --five-hour-target 90, raising --stop-workers-at 90 (with --no-spawn-at 80) shifts STOP-WORKERS to PACE-WAIT.
+      const raised = run(dir, ['--floor', '51.43', '--five-hour-target', '90', '--no-spawn-at', '80', '--stop-workers-at', '90', '--usage', nearEnd(82)]);
+      expect(raised.code).toBe(0);
+      expect(raised.out).toMatchObject({ verdict: 'PACE-WAIT', wake_at: NOW + 5 * 60 });
+    });
+  });
+
+  test('--no-spawn-at and --stop-workers-at validation errors exit 2', () => {
+    withTempDir('usage-budget-floor', (dir) => {
+      for (const flag of ['--no-spawn-at', '--stop-workers-at']) {
+        const noFloor = run(dir, [flag, '85', '--usage', week(10)]);
+        expect(noFloor.code).toBe(2);
+        expect(noFloor.err).toContain('need --floor');
+
+        const bare = run(dir, ['--floor', '51.43', '--usage', week(10), flag]);
+        expect(bare.code).toBe(2);
+
+        for (const badVal of ['0', '101', 'abc']) {
+          expect(run(dir, ['--floor', '51.43', flag, badVal, '--usage', week(10)]).code).toBe(2);
+        }
+      }
+      expect(run(dir, ['--floor', '51.43', '--no-spawn-at', '85', '--stop-workers-at', '85', '--usage', week(10)]).code).toBe(2);
+      expect(run(dir, ['--floor', '51.43', '--no-spawn-at', '90', '--stop-workers-at', '85', '--usage', week(10)]).code).toBe(2);
+      // Against default stop_workers_at: 80
+      expect(run(dir, ['--floor', '51.43', '--no-spawn-at', '80', '--usage', week(10)]).code).toBe(2);
+      // Against default no_spawn_at: 75
+      expect(run(dir, ['--floor', '51.43', '--stop-workers-at', '75', '--usage', week(10)]).code).toBe(2);
+    });
+  });
 });
 
 describe('usage-budget CLI, desktop get_usage payload', () => {
