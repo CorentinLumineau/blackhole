@@ -45,7 +45,9 @@ export type LaunchSummaryInput = {
 /** The catchup launch inputs (ADR-054 C2): the effective preset after the invocation's overrides, the
  * effective floor (null when usage is unreadable), the pace reading and the floor budget the Budget
  * row judges by; or the invalid-block message, shown on the Pacing row instead of a throw. */
-export type CatchupInput = { invalid: string } | { preset: CatchupConfig; floorPct: number | null; pacing: Pacing; budget: UsageBudgetConfig; overridden?: string[] };
+export type CatchupInput =
+  | { invalid: string }
+  | { preset: CatchupConfig; floorPct: number | null; pacing: Pacing; budget: UsageBudgetConfig; overridden?: string[]; parallelMax?: number | null };
 
 const ACCEPT: GateOption = { label: 'Accept', description: 'Keep this section as shown.' };
 
@@ -121,10 +123,12 @@ const NO_LIMIT_OPTIONS: GateOption[] = [
   { label: 'Run with no limit', description: 'Leave usage_budget as it is: workers run up to parallel_max whatever the usage; recorded as your decision.' },
 ];
 
-type BudgetState = { b: BudgetPanel; settings: UsageBudgetConfig; invalid: string | null; workers: number; parallelMax: number; catchup: boolean };
+type BudgetState = { b: BudgetPanel; settings: UsageBudgetConfig; invalid: string | null; workers: number; parallelMax: number; catchup: boolean; catchupCap: number | null };
 
-function budgetConsequence({ b, settings, invalid, workers, parallelMax, catchup }: BudgetState): string {
-  if (catchup && (!b.probed || b.verdict === 'unavailable' || b.verdict === null || b.weekly_pct === null)) return 'Usage unreadable: the catchup skips and spawns nothing (fail-closed).';
+function budgetConsequence({ b, settings, invalid, workers, parallelMax, catchup, catchupCap }: BudgetState): string {
+  if (catchup && (!b.probed || b.verdict === 'unavailable' || b.verdict === null || b.verdict === 'SKIP' || b.weekly_pct === null)) {
+    return 'Usage unreadable: the catchup skips and spawns nothing (fail-closed).';
+  }
   const unlimited = (why: string) => `${NO_LIMIT} ${why}, so up to ${plural(parallelMax, 'worker')} (parallel_max) run whatever the usage.`;
   if (invalid) return unlimited('usage_budget is invalid');
   if (!settings.enabled) return unlimited('pacing is off');
@@ -134,6 +138,9 @@ function budgetConsequence({ b, settings, invalid, workers, parallelMax, catchup
   switch (b.verdict) {
     case 'GO': {
       const starts = `${plural(workers, 'worker')} ${workers === 1 ? 'starts' : 'start'} now`;
+      if (catchup) {
+        return `${starts} (autoscaled${catchupCap !== null ? `, capped at ${catchupCap}` : ' from pace lines'}; stops 5h ${t.no_spawn_at}%, weekly ${t.stop_campaign_at}%).`;
+      }
       return weeklyOnly(b, settings)
         ? `${starts}; the campaign stops at weekly ${t.stop_campaign_at}%.`
         : `${starts}; spawning stops at 5h ${t.no_spawn_at}%, the campaign at weekly ${t.stop_campaign_at}%.`;
@@ -147,7 +154,9 @@ function budgetConsequence({ b, settings, invalid, workers, parallelMax, catchup
     case 'STOP-CAMPAIGN':
       return `The campaign drains and stops: weekly usage is at or past ${t.stop_campaign_at}%.`;
     case 'PACE-WAIT':
-      return 'The campaign waits until a worker fits the pace that lands on the weekly target at the reset.';
+      return catchup
+        ? 'Autoscaled to 0 now: waits until a worker fits both pace lines, then scales to the smaller gap.'
+        : 'The campaign waits until a worker fits the pace that lands on the weekly target at the reset.';
     default:
       return `Usage could not be read: workers are sized from parallel_max (${parallelMax}).`;
   }
@@ -167,13 +176,14 @@ function forecastText(b: BudgetPanel, stopAt: number): string {
 }
 
 /** The Budget row, from the status page's panel plus the thresholds `config.json` sets. */
-export function budgetRow(b: BudgetPanel, config: Record<string, unknown>, floorBudget?: UsageBudgetConfig): LaunchRow {
+export function budgetRow(b: BudgetPanel, config: Record<string, unknown>, floorBudget?: UsageBudgetConfig, catchupCap: number | null = null): LaunchRow {
   const catchup = floorBudget !== undefined;
   const { settings, invalid } = floorBudget ? { settings: floorBudget, invalid: null } : rowSettings(config);
   const parallelMax = parallelMaxOf(config);
   const weekly = weeklyOnly(b, settings);
   const sized = invalid !== null || !settings.enabled || !b.probed || b.verdict === 'unavailable' || b.workers_allowed === null;
-  const workers = sized ? parallelMax : (b.workers_allowed as number);
+  const failClosed = catchup && (sized || b.verdict === 'SKIP');
+  const workers = catchup ? (failClosed ? 0 : (b.workers_allowed as number)) : (sized ? parallelMax : (b.workers_allowed as number));
   const head = invalid ? 'usage_budget invalid, unavailable' : !settings.enabled ? 'pacing off' : b.probed ? (b.verdict ?? 'unavailable') : '';
   const usage = b.probed
     ? [
@@ -185,15 +195,22 @@ export function budgetRow(b: BudgetPanel, config: Record<string, unknown>, floor
   const { no_new_starts_at, stop_campaign_at, target_at_reset } = settings.weekly;
   // A catchup's two weekly lines are the one floor.
   const weeklyLines = catchup ? `${stop_campaign_at}%` : `${no_new_starts_at}/${stop_campaign_at}%`;
+  const workerPart = catchup
+    ? failClosed
+      ? 'autoscaled: 0 workers (fail-closed)'
+      : `autoscaled: ${plural(workers, 'worker')} now (${catchupCap !== null ? `capped at ${catchupCap} by --parallel-max` : 'smaller gap under lines; resource & gh gates cap'})`
+    : sized
+      ? `${plural(workers, 'worker')} (parallel_max)`
+      : `${plural(workers, 'worker')} allowed`;
   const parts = [
     head,
     ...usage,
-    sized ? `${plural(workers, 'worker')} (parallel_max)` : `${plural(workers, 'worker')} allowed`,
+    workerPart,
     weekly ? `stops weekly ${weeklyLines}` : `stops 5h ${no_spawn_at}/${stop_workers_at}%, weekly ${weeklyLines}`,
     ...(target_at_reset === null ? [] : [`target ${target_at_reset}% at weekly reset`]),
     ...(b.probed ? [forecastText(b, stop_campaign_at)] : []),
   ].filter(Boolean);
-  const consequence = budgetConsequence({ b, settings, invalid, workers, parallelMax, catchup });
+  const consequence = budgetConsequence({ b, settings, invalid, workers, parallelMax, catchup, catchupCap });
   const options = noLimit(b, invalid, settings, catchup) ? { options: NO_LIMIT_OPTIONS } : {};
   return { key: 'budget', label: 'Budget', header: 'Budget', value: parts.join(' · '), consequence, adjustable: true, ...options };
 }
@@ -348,10 +365,11 @@ export function decisionsRow(config: Record<string, unknown>, waiting: number | 
 /** The 14 rows in `LAUNCH_ROW_KEYS` order, for a run and for a catchup; a catchup swaps in its own Pacing row. */
 export function buildLaunchSummary({ report, config, budget, statusPage, catchup, peers, queue }: LaunchSummaryInput): LaunchRow[] {
   const floorBudget = catchup && !('invalid' in catchup) ? catchup.budget : undefined;
+  const catchupCap = catchup && !('invalid' in catchup) ? (catchup.parallelMax ?? null) : null;
   return [
     scopeRow(report, config), orderRow(), roadmapRow(queue, config), mergeRow(config.merge_mode),
     catchup ? pacingRow(catchup) : runPacingRow(config, budget),
-    budgetRow(budget, config, floorBudget), statusPageRow(statusPage), kaizenRow(config),
+    budgetRow(budget, config, floorBudget, catchupCap), statusPageRow(statusPage), kaizenRow(config),
     autonomyRow(config), resourcePolicyRow(), waveSchedulingRow(config),
     peersRow(config, peers), decisionsRow(config, report.run ? report.run.parked : 0), otherConfigRow(config),
   ];
@@ -389,13 +407,19 @@ export function gateCards(rows: LaunchRow[], { printOnly }: { printOnly: boolean
   if (printOnly) return [];
   const questions: GateQuestion[] = rows
     .filter((r) => r.adjustable)
-    .map((r) => ({
-      row: r.key,
-      header: r.header,
-      question: `${r.label}: ${r.consequence}`,
-      multiSelect: false,
-      options: (r.options ?? [ACCEPT, { label: 'Adjust', description: ADJUST[r.key] ?? 'Change this section.' }]).map((o, i) => (i === 0 ? { ...o, preview: rowPreview(r) } : o)),
-    }));
+    .map((r) => {
+      const adjustDesc =
+        r.key === 'budget' && r.value.includes('autoscaled:')
+          ? 'Set a per-invocation --parallel-max cap, or adjust the 5h caps and pace targets.'
+          : (ADJUST[r.key] ?? 'Change this section.');
+      return {
+        row: r.key,
+        header: r.header,
+        question: `${r.label}: ${r.consequence}`,
+        multiSelect: false,
+        options: (r.options ?? [ACCEPT, { label: 'Adjust', description: adjustDesc }]).map((o, i) => (i === 0 ? { ...o, preview: rowPreview(r) } : o)),
+      };
+    });
   const cards: GateCard[] = [];
   for (let i = 0; i < questions.length; i += QUESTIONS_PER_CARD) cards.push({ questions: questions.slice(i, i + QUESTIONS_PER_CARD) });
   return cards;

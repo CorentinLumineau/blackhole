@@ -332,6 +332,7 @@ describe('resolveStateStore', () => {
   });
 });
 
+// POSIX-only: spawns POSIX `sleep` and inspects child processes with `pgrep` and `ps`.
 describe.skipIf(IS_WINDOWS)('systemHoldDeps on real processes', () => {
   const stderrFile = () => path.join(campaignDir(), 'stderr');
   const childrenOf = (pid: number): number[] =>

@@ -4,6 +4,7 @@ import { INSTRUCTIONS_MARKER } from '../../tree-shape.ts';
 import { walkFilesAbs } from '../fs.ts';
 import { stripClaudeOnlyAgentFrontmatter } from './agent-frontmatter.ts';
 import { BUILD_INPUT_ONLY_DIRS, INCLUDE_MARKER_SITES, PLATFORM_TARGETS, type Target } from './facts.ts';
+import { rewriteRelativeMarkdownLinks } from './links.ts';
 import { root, srcDir } from './paths.ts';
 
 // ADR-034: {{INCLUDE:<dir>/*}} build-time include marker. `<dir>` is resolved relative to
@@ -211,7 +212,8 @@ export const processFile = (
   target: Target,
   isVcodesMdc = false,
   isAgent = false,
-  isSkill = false
+  isSkill = false,
+  isolatedBundleRoot?: string
 ) => {
   const extraSources: string[] = [];
   const originalContent = expandIncludes(fs.readFileSync(srcPath, 'utf-8'), srcPath, extraSources);
@@ -248,10 +250,14 @@ export const processFile = (
   }
 
   content = applyPlatformConditionals(content, target);
-  const compiled = compileContent(content, agentDir, rulesPath, target, isAgent);
+  const compiled = rewriteRelativeMarkdownLinks(
+    compileContent(content, agentDir, rulesPath, target, isAgent),
+    srcPath,
+    destPath,
+    isolatedBundleRoot ? { isolatedBundleRoot } : undefined
+  );
   const separator = compiled.endsWith('\n') ? '' : '\n';
   const marked = `${compiled}${separator}${generatedMarkerLine(relSrcPath, 'html', extraSources)}\n`;
-
   fs.writeFileSync(destPath, marked, 'utf-8');
 };
 
@@ -268,20 +274,14 @@ const isBuildInputOnlyPath = (srcPath: string): boolean => {
 // ADR-007 R6: recurses via the one shared tree-walker (scripts/lib/fs.ts) instead of a local
 // readdirSync/stat recursion — after this migration, zero recursive directory walkers remain
 // outside scripts/lib/fs.ts (V-INT-02).
-export const compileFolder = (srcSub: string, destParent: string, agentDir: string, rulesPath: string, target: Target, isAgent = false) => {
+export const compileFolder = (srcSub: string, destParent: string, agentDir: string, rulesPath: string, target: Target, isAgent = false, isolatedBundleRoot?: string) => {
   const fullSrc = path.join(srcDir, srcSub);
   if (!fs.existsSync(fullSrc)) return;
-
   for (const srcPath of walkFilesAbs(fullSrc)) {
-    // ADR-034: a declared build-input-only directory is a build input consumed only via
-    // {{INCLUDE:<dir>/*}} — it must never also be mirrored into a compiled output tree.
+    // ADR-034: build-input-only dirs are consumed only via {{INCLUDE:<dir>/*}}, never mirrored.
     if (isBuildInputOnlyPath(srcPath)) continue;
     const relFile = path.relative(fullSrc, srcPath);
-    // Codex agents are output as .yaml instead of .md
-    const destFile = (isAgent && target === 'codex' && relFile.endsWith('.md'))
-      ? relFile.replace(/\.md$/, '.yaml')
-      : relFile;
-    const destPath = path.join(destParent, destFile);
-    processFile(srcPath, destPath, agentDir, rulesPath, target, false, isAgent);
+    const destFile = (isAgent && target === 'codex' && relFile.endsWith('.md')) ? relFile.replace(/\.md$/, '.yaml') : relFile;
+    processFile(srcPath, path.join(destParent, destFile), agentDir, rulesPath, target, false, isAgent, false, isolatedBundleRoot);
   }
 };

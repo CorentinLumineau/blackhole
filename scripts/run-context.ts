@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
-import { readJsonFile } from './lib/fs.ts';
+import { readJsonFile, writeJsonAtomic } from './lib/fs.ts';
 import { resolveUsageBudget } from './lib/usage-budget.ts';
 import { usageSourceFor, type UsageReading } from './lib/usage-source.ts';
 import { checkForgeAuthSync } from './lib/forge-doctor.ts';
@@ -137,9 +137,6 @@ const main = () => {
   const retiredSleepMode = retiredSleepModeWarning(config.config);
 
   if (flags['no-write'] !== true) {
-    fs.mkdirSync(campaignDir, { recursive: true });
-    const target = path.join(campaignDir, 'run-context.json');
-    const tmp = `${target}.tmp`;
     const record = {
       refreshed_at: new Date().toISOString(),
       context,
@@ -151,8 +148,7 @@ const main = () => {
       plugin_release: { running: releaseUpdateCheck.running, newest: releaseUpdateCheck.newest, behind: releaseUpdateCheck.behind },
       companions: { mercure },
     };
-    fs.writeFileSync(tmp, `${JSON.stringify(record, null, 2)}\n`);
-    fs.renameSync(tmp, target);
+    writeJsonAtomic(path.join(campaignDir, 'run-context.json'), record, { ensureDir: true });
     writePluginUpdateSignalAtomic(campaignDir, buildPluginUpdateSignal(releaseUpdateCheck.running, lsRemoteTagsOutput));
   }
 

@@ -86,10 +86,30 @@ describe('findBareForgeCliSpawns', () => {
     }
   });
 
-  test('(f) the real allowlisted scripts/lib/forge-adapter/cli.ts is not flagged despite containing a literal spawnSync("gh", ...) call', () => {
+  test('(f) the real allowlisted scripts/lib/forge-adapter/cli.ts is not flagged despite containing literal spawnSync("gh", ...) and spawn("gh", ...) calls', () => {
     const allowlisted = path.join(root, 'scripts/lib/forge-adapter/cli.ts');
-    expect(fs.readFileSync(allowlisted, 'utf-8')).toContain(`spawnSync('gh'`);
+    const content = fs.readFileSync(allowlisted, 'utf-8');
+    expect(content).toContain(`spawnSync('gh'`);
+    expect(content).toContain(`spawn('gh'`);
     expect(findBareForgeCliSpawns([allowlisted])).toEqual([]);
+  });
+
+  test('(f2) bare async spawn("gh" | "gt" | "glab" | "tea", ...) calls outside allowlisted files are flagged', () => {
+    const dir = makeTempDir('blackhole-forge-async');
+    try {
+      for (const cli of ['gh', 'gt', 'glab', 'tea']) {
+        const file = path.join(dir, `bare-async-${cli}.ts`);
+        fs.writeFileSync(file, `spawn('${cli}', ['api', 'user']);`);
+        const violations = findBareForgeCliSpawns([file]);
+        expect(violations.length).toBe(1);
+        expect(violations[0]).toContain(`(${cli})`);
+      }
+      const gitFile = path.join(dir, 'async-git.ts');
+      fs.writeFileSync(gitFile, `spawn('git', ['status']);`);
+      expect(findBareForgeCliSpawns([gitFile])).toEqual([]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

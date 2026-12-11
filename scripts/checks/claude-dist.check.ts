@@ -27,9 +27,6 @@ export const evaluateClaudeDistributionBundle = (destRoot: string): string[] => 
   ];
 };
 
-export const evaluateClaudeRootManifests = (rootDir: string): string[] =>
-  claudeRootManifestErrors(rootDir, `./${CLAUDE_DISTRIBUTION_ROOT.split(path.sep).join('/')}`);
-
 // V-CLAUDE-RULES-01: always-on Claude rules (`.claude/rules/*.md` and `plugins/blackhole-claude/rules/*.md`)
 // must contain only `CLAUDE_RULES_LIST` and stay at or below `CLAUDE_RULES_BYTE_CEILING`.
 export const evaluateClaudeRulesBudget = (
@@ -56,6 +53,9 @@ export const evaluateClaudeRulesBudget = (
   return errors;
 };
 
+export const evaluateClaudeRootManifests = (rootDir: string): string[] =>
+  claudeRootManifestErrors(rootDir, `./${CLAUDE_DISTRIBUTION_ROOT.split(path.sep).join('/')}`);
+
 const checkClaudeDistributionBundle = (): CheckResult => {
   if (process.env.VERIFY_SKIP_BUILD !== '1') {
     const build = runFullBuildOnce();
@@ -67,6 +67,15 @@ const checkClaudeDistributionBundle = (): CheckResult => {
   const errors = evaluateClaudeDistributionBundle(path.join(root, CLAUDE_DISTRIBUTION_ROOT));
   if (errors.length) return { id: 'V-CLAUDE-DIST-01', ok: false, detail: errors.join('; ') };
   return { id: 'V-CLAUDE-DIST-01', ok: true };
+};
+
+const checkClaudeRulesBudget = (): CheckResult => {
+  const errors = [
+    ...evaluateClaudeRulesBudget(path.join(root, CLAUDE_NATIVE_ROOT, 'rules'), '.claude/rules/'),
+    ...evaluateClaudeRulesBudget(path.join(root, CLAUDE_DISTRIBUTION_ROOT, 'rules'), `${CLAUDE_DISTRIBUTION_ROOT}/rules/`),
+  ];
+  if (errors.length) return { id: 'V-CLAUDE-RULES-01', ok: false, detail: errors.join('; ') };
+  return { id: 'V-CLAUDE-RULES-01', ok: true };
 };
 
 // V-CLAUDE-DIST-02: repo-root .claude-plugin/{plugin,marketplace}.json required fields, source,
@@ -84,19 +93,10 @@ const checkClaudeRootManifests = (): CheckResult => {
   return { id: 'V-CLAUDE-DIST-02', ok: true };
 };
 
-const checkClaudeRulesBudget = (): CheckResult => {
-  const errors = [
-    ...evaluateClaudeRulesBudget(path.join(root, CLAUDE_NATIVE_ROOT, 'rules'), '.claude/rules/'),
-    ...evaluateClaudeRulesBudget(path.join(root, CLAUDE_DISTRIBUTION_ROOT, 'rules'), `${CLAUDE_DISTRIBUTION_ROOT}/rules/`),
-  ];
-  if (errors.length) return { id: 'V-CLAUDE-RULES-01', ok: false, detail: errors.join('; ') };
-  return { id: 'V-CLAUDE-RULES-01', ok: true };
-};
-
 // ADR-007 T5/R2': domain entrypoint — see agents.check.ts's runChecks doc comment for the shared
 // contract (pure, no side effects, glob-discovered by scripts/verify.ts).
 export const runChecks = (): CheckResult[] => [
   checkClaudeDistributionBundle(),
-  checkClaudeRootManifests(),
   checkClaudeRulesBudget(),
+  checkClaudeRootManifests(),
 ];

@@ -40,6 +40,28 @@ describe('evaluateClaudeDistributionBundle', () => {
   });
 });
 
+describe('evaluateClaudeRulesBudget', () => {
+  test('passes on a Claude bundle rules/ directory under the byte ceiling', () => {
+    withTempDir('blackhole-rules-budget', (destRoot) => {
+      populateClaudeFixtureTree(destRoot);
+      expect(evaluateClaudeRulesBudget(path.join(destRoot, 'rules'), 'rules/', CLAUDE_RULES_BYTE_CEILING)).toEqual([]);
+    });
+  });
+
+  test('fails when an unscoped rule pushes rules/ over the byte ceiling', () => {
+    withTempDir('blackhole-rules-budget', (destRoot) => {
+      const rulesDir = path.join(destRoot, 'rules');
+      fs.mkdirSync(rulesDir, { recursive: true });
+      fs.writeFileSync(path.join(rulesDir, 'blackhole-protocol.md'), 'a'.repeat(500), 'utf-8');
+      fs.writeFileSync(path.join(rulesDir, 'opportunistic-fix.md'), 'b'.repeat(500), 'utf-8');
+      fs.writeFileSync(path.join(rulesDir, 'blackhole-vcodes.md'), 'c'.repeat(500), 'utf-8');
+      const errors = evaluateClaudeRulesBudget(rulesDir, '.claude/rules/', 1_200);
+      expect(errors.some((e) => e.includes('unexpected always-on rule blackhole-vcodes.md'))).toBe(true);
+      expect(errors.some((e) => e.includes('1500 bytes exceeds ceiling 1200 bytes'))).toBe(true);
+    });
+  });
+});
+
 describe('evaluateClaudeRootManifests (V-CLAUDE-DIST-02)', () => {
   test('passes when root .claude-plugin/{plugin,marketplace}.json are valid and aligned', () => {
     withTempDir('blackhole-claude-root-test', (rootDir) => {
@@ -79,38 +101,16 @@ describe('evaluateClaudeRootManifests (V-CLAUDE-DIST-02)', () => {
     });
   });
 
-  test('runChecks emits V-CLAUDE-DIST-01, V-CLAUDE-DIST-02, and V-CLAUDE-RULES-01 on the live repo', () => {
+  test('runChecks emits V-CLAUDE-DIST-01, V-CLAUDE-RULES-01 and V-CLAUDE-DIST-02 on the live repo', () => {
     const prev = process.env.VERIFY_SKIP_BUILD;
     process.env.VERIFY_SKIP_BUILD = '1';
     try {
       const results = runChecks();
-      expect(results.map((r) => r.id)).toEqual(['V-CLAUDE-DIST-01', 'V-CLAUDE-DIST-02', 'V-CLAUDE-RULES-01']);
+      expect(results.map((r) => r.id)).toEqual(['V-CLAUDE-DIST-01', 'V-CLAUDE-RULES-01', 'V-CLAUDE-DIST-02']);
       expect(results.every((r) => r.ok)).toBe(true);
     } finally {
       if (prev === undefined) delete process.env.VERIFY_SKIP_BUILD;
       else process.env.VERIFY_SKIP_BUILD = prev;
     }
-  });
-});
-
-describe('evaluateClaudeRulesBudget', () => {
-  test('passes on a Claude bundle rules/ directory under the byte ceiling', () => {
-    withTempDir('blackhole-rules-budget', (destRoot) => {
-      populateClaudeFixtureTree(destRoot);
-      expect(evaluateClaudeRulesBudget(path.join(destRoot, 'rules'), 'rules/', CLAUDE_RULES_BYTE_CEILING)).toEqual([]);
-    });
-  });
-
-  test('fails when an unscoped rule pushes rules/ over the byte ceiling', () => {
-    withTempDir('blackhole-rules-budget', (destRoot) => {
-      const rulesDir = path.join(destRoot, 'rules');
-      fs.mkdirSync(rulesDir, { recursive: true });
-      fs.writeFileSync(path.join(rulesDir, 'blackhole-protocol.md'), 'a'.repeat(500), 'utf-8');
-      fs.writeFileSync(path.join(rulesDir, 'opportunistic-fix.md'), 'b'.repeat(500), 'utf-8');
-      fs.writeFileSync(path.join(rulesDir, 'blackhole-vcodes.md'), 'c'.repeat(500), 'utf-8');
-      const errors = evaluateClaudeRulesBudget(rulesDir, '.claude/rules/', 1_200);
-      expect(errors.some((e) => e.includes('unexpected always-on rule blackhole-vcodes.md'))).toBe(true);
-      expect(errors.some((e) => e.includes('1500 bytes exceeds ceiling 1200 bytes'))).toBe(true);
-    });
   });
 });

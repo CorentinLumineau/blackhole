@@ -15,10 +15,13 @@ import {
   AGENT_PLUGINS_DISTRIBUTION_VCODES,
   CLAUDE_DISTRIBUTION_CITED_AGENT_DIR,
   CLAUDE_DISTRIBUTION_CITED_VCODES,
+  DISTRIBUTION_CITED_AGENT_DIR,
+  DISTRIBUTION_CITED_VCODES,
   root,
 } from './build/paths.ts';
 import { finalizeAntigravityPluginBundle } from './build/antigravity-plugin-runtime.ts';
 import { finalizeClaudePluginBundle } from './build/claude-plugin-runtime.ts';
+import { finalizeAgentPluginsBundle, finalizeCodexBundle } from './build/plugin-runtime.ts';
 import { makeTempDir } from './fs.ts';
 
 // ADR-007 R6 — shared bun:test fixture kit: distribution-tree population, temp-dir lifecycle, and
@@ -29,6 +32,15 @@ export const withTempDir = <T>(prefix: string, fn: (dir: string) => T): T => {
   const dir = makeTempDir(prefix);
   try {
     return fn(dir);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+export const withTempDirAsync = async <T>(prefix: string, fn: (dir: string) => Promise<T>): Promise<T> => {
+  const dir = makeTempDir(prefix);
+  try {
+    return await fn(dir);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -48,10 +60,10 @@ export const populateGeminiDistributionTree = (
   const {
     includeAgents = false,
     target = 'gemini',
-    pluginSubdir = 'plugins/blackhole',
-    vcodesSubpath = 'plugins/blackhole/rules/blackhole-vcodes.md',
+    pluginSubdir = DISTRIBUTION_CITED_AGENT_DIR,
+    vcodesSubpath = DISTRIBUTION_CITED_VCODES,
   } = opts;
-  compileGeminiTree(destRoot, pluginSubdir, vcodesSubpath, { includeAgents, target });
+  compileGeminiTree(destRoot, pluginSubdir, vcodesSubpath, { includeAgents, target, isolatedBundle: true });
   if (target === 'gemini') finalizeAntigravityPluginBundle(destRoot);
   writeGeminiManifest(path.join(destRoot, 'plugin.json'), buildGeminiPluginManifest('1.0.0'));
 };
@@ -63,6 +75,7 @@ export const populateAgentPluginsTree = (destRoot: string): void => {
     AGENT_PLUGINS_DISTRIBUTION_AGENT_DIR,
     AGENT_PLUGINS_DISTRIBUTION_VCODES,
   );
+  finalizeAgentPluginsBundle(destRoot);
   writeGeminiManifest(
     path.join(destRoot, 'plugin.json'),
     buildAgentPluginsManifest('1.0.0'),
@@ -75,6 +88,7 @@ export const populateCodexFixtureTree = (destRoot: string): void => {
     'codex-skills',
     'codex-skills/blackhole/references/blackhole-vcodes.md',
   );
+  finalizeCodexBundle(destRoot);
   const pluginDir = path.join(destRoot, '.codex-plugin');
   fs.mkdirSync(pluginDir, { recursive: true });
   fs.writeFileSync(
@@ -286,7 +300,7 @@ export const populateClaudeFixtureTree = (destRoot: string): void => {
     destRoot,
     CLAUDE_DISTRIBUTION_CITED_AGENT_DIR,
     CLAUDE_DISTRIBUTION_CITED_VCODES,
-    { includeAgents: true, target: 'claude' },
+    { includeAgents: true, target: 'claude', isolatedBundle: true },
   );
   finalizeClaudePluginBundle(destRoot);
   const pluginDir = path.join(destRoot, '.claude-plugin');

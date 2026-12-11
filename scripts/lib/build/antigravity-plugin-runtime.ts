@@ -1,17 +1,16 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { walkFilesAbs } from '../fs.ts';
 import { RULES_LIST } from './facts.ts';
-import { root } from './paths.ts';
+import { DISTRIBUTION_AGENT_DIR, root } from './paths.ts';
 import {
-  INVOCATION_RE,
-  SHELL_INVOCATION_RE,
-  listRuntimeScriptEntrypoints,
-  runtimeScriptClosure,
-} from './claude-plugin-runtime.ts';
+  DEFAULT_PLUGIN_ROOT_SHELL_EXPR,
+  finalizePluginRuntimeBundle,
+  pluginRuntimeErrors,
+  rewriteScriptInvocationsWithExpr,
+} from './plugin-runtime.ts';
 
 // Antigravity native plugin bundle (`plugins/blackhole/`) finalizer (issue #1713).
-// Reuses `claude-plugin-runtime.ts`'s script-closure scanner and invocation regexes (V-DRY-01),
+// Reuses `plugin-runtime.ts`'s shared script-closure and rewrite helpers (V-DRY-01),
 // while applying the three Antigravity-specific adjustments:
 //   1. Strip `disable-model-invocation: true` from `skills/blackhole/SKILL.md` so Antigravity
 //      discovers `blackhole` in `<skills>`.
@@ -21,15 +20,17 @@ import {
 //   3. Emit `rules/AGENTS.md` (no frontmatter, well under Antigravity's 24 KB per-file cap) so
 //      Antigravity auto-loads the plugin's binding rules into `<user_rules>`.
 
-export const ANTIGRAVITY_PLUGIN_ROOT_SHELL_EXPR = '"${BLACKHOLE_PLUGIN_ROOT:-.}"';
+export const ANTIGRAVITY_PLUGIN_ROOT_TOKEN = '${BLACKHOLE_PLUGIN_ROOT:-.}';
+export const ANTIGRAVITY_PLUGIN_ROOT_SHELL_EXPR = DEFAULT_PLUGIN_ROOT_SHELL_EXPR;
 
 /** Antigravity CLI rule loader (`rules.go`) truncates any rule file larger than 24,000 bytes. */
 export const ANTIGRAVITY_RULE_MAX_BYTES = 24_000;
 
 export const ANTIGRAVITY_PLUGIN_ROOT_NOTE =
-  '\nIn consumer repos, set `BLACKHOLE_PLUGIN_ROOT` to this plugin\'s install directory ' +
+  '\nPaths that start with `${BLACKHOLE_PLUGIN_ROOT}` mean this plugin\'s install directory ' +
   '(the directory three levels above this `SKILL.md`, i.e. `dirname "$(dirname "$(dirname <path-to-SKILL.md>)")"`). ' +
-  'Every `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/...` command resolves to the bundled scripts there ' +
+  'In consumer repos, set `BLACKHOLE_PLUGIN_ROOT` to that directory so every ' +
+  '`bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/...` command resolves to the bundled scripts there ' +
   '(or `./scripts/...` when running inside the blackhole repo itself).\n';
 
 const DISABLE_MODEL_INVOCATION_LINE_RE = /^disable-model-invocation:\s*true\s*$/;
@@ -46,11 +47,7 @@ export const stripDisableModelInvocation = (content: string): string => {
 
 /** Rewrites repo-relative `bun [run [--cwd <dir>]] scripts/…` and `bash scripts/….sh` to use `BLACKHOLE_PLUGIN_ROOT`. */
 export const rewriteAntigravityScriptInvocations = (content: string): string =>
-  content
-    .replace(INVOCATION_RE, (_m, run: string | undefined, rel: string) =>
-      `bun${run ?? ''} ${ANTIGRAVITY_PLUGIN_ROOT_SHELL_EXPR}/scripts/${rel}`)
-    .replace(SHELL_INVOCATION_RE, (_m, _ws: string, rel: string) =>
-      `bash ${ANTIGRAVITY_PLUGIN_ROOT_SHELL_EXPR}/scripts/${rel}`);
+  rewriteScriptInvocationsWithExpr(content, ANTIGRAVITY_PLUGIN_ROOT_SHELL_EXPR);
 
 const RULE_DESCRIPTIONS: Record<string, string> = {
   'blackhole-protocol.md': 'Five-phase backlog campaign lifecycle (Handle, Plan, Implement, Review, Loop) and entry modes.',
@@ -131,34 +128,8 @@ export const compactAntigravityRuleIfOversized = (
   return `${headerLines.join('\n')}${footerLines.join('\n')}`.slice(0, maxBytes);
 };
 
-/** Strips `disable-model-invocation: true` in-place from `<destRoot>/skills/blackhole/SKILL.md`. */
-export const finalizeAntigravityWorkspaceSkill = (destRoot: string): void => {
-  const skillPath = path.join(destRoot, 'skills', 'blackhole', 'SKILL.md');
-  if (!fs.existsSync(skillPath)) return;
-  fs.writeFileSync(skillPath, stripDisableModelInvocation(fs.readFileSync(skillPath, 'utf-8')), 'utf-8');
-};
-
-/** Finalizes `plugins/blackhole/` for Antigravity: skill discovery, bundled runtime scripts + rewritten invocations, bounded rules, and `rules/AGENTS.md`. */
-export const finalizeAntigravityPluginBundle = (destRoot: string, repoRoot: string = root): void => {
-  for (const rel of runtimeScriptClosure(listRuntimeScriptEntrypoints(path.join(repoRoot, 'src')), repoRoot)) {
-    const dest = path.join(destRoot, rel);
-    fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.copyFileSync(path.join(repoRoot, rel), dest);
-  }
-  for (const file of walkFilesAbs(destRoot)) {
-    if (!file.endsWith('.md')) continue;
-    const before = fs.readFileSync(file, 'utf-8');
-    const after = rewriteAntigravityScriptInvocations(before);
-    if (after !== before) fs.writeFileSync(file, after, 'utf-8');
-  }
-  const skillPath = path.join(destRoot, 'skills', 'blackhole', 'SKILL.md');
-  if (fs.existsSync(skillPath)) {
-    let skill = stripDisableModelInvocation(fs.readFileSync(skillPath, 'utf-8'));
-    if (!skill.includes(ANTIGRAVITY_PLUGIN_ROOT_NOTE)) {
-      skill = skill.replace(/(runbook: `[^`]+`\.\n)/, `$1${ANTIGRAVITY_PLUGIN_ROOT_NOTE}`);
-    }
-    fs.writeFileSync(skillPath, skill, 'utf-8');
-  }
+/** Compacts rules exceeding `ANTIGRAVITY_RULE_MAX_BYTES` under `<destRoot>/rules/` and writes `rules/AGENTS.md`. */
+export const finalizeAntigravityRules = (destRoot: string): void => {
   const rulesDir = path.join(destRoot, 'rules');
   if (fs.existsSync(rulesDir)) {
     for (const entry of fs.readdirSync(rulesDir)) {
@@ -173,3 +144,38 @@ export const finalizeAntigravityPluginBundle = (destRoot: string, repoRoot: stri
   fs.mkdirSync(rulesDir, { recursive: true });
   fs.writeFileSync(path.join(rulesDir, 'AGENTS.md'), buildAntigravityRulesAgentsMd(), 'utf-8');
 };
+
+/** Finalizes `.agents/build/` for Antigravity workspace use: strips `disable-model-invocation: true`,
+ * compacts oversized rules, and writes `rules/AGENTS.md` without copying `scripts/`. */
+export const finalizeAntigravityWorkspaceSkill = (destRoot: string): void => {
+  const skillPath = path.join(destRoot, 'skills', 'blackhole', 'SKILL.md');
+  if (fs.existsSync(skillPath)) {
+    fs.writeFileSync(skillPath, stripDisableModelInvocation(fs.readFileSync(skillPath, 'utf-8')), 'utf-8');
+  }
+  finalizeAntigravityRules(destRoot);
+};
+
+/** Finalizes `plugins/blackhole/` for Antigravity: skill discovery, bundled runtime scripts + rewritten invocations, bounded rules, and `rules/AGENTS.md`. */
+export const finalizeAntigravityPluginBundle = (destRoot: string, repoRoot: string = root): void => {
+  const skillPath = path.join(destRoot, 'skills', 'blackhole', 'SKILL.md');
+  finalizePluginRuntimeBundle({
+    destRoot,
+    shellExpr: ANTIGRAVITY_PLUGIN_ROOT_SHELL_EXPR,
+    repoRoot,
+    templateRootPrefix: ANTIGRAVITY_PLUGIN_ROOT_TOKEN,
+    skillPath,
+    skillNote: ANTIGRAVITY_PLUGIN_ROOT_NOTE,
+  });
+  finalizeAntigravityWorkspaceSkill(destRoot);
+};
+
+/** Shape errors for a finalized Antigravity bundle: missing runtime scripts, compiled files that
+ * still cite the repo-relative bundle path, or unrewritten repo-relative script calls. */
+export const antigravityPluginRuntimeErrors = (destRoot: string, repoRoot: string = root): string[] =>
+  pluginRuntimeErrors({
+    label: 'Antigravity bundle',
+    destRoot,
+    repoRoot,
+    checkBundledTemplates: true,
+    forbiddenCitationPrefix: `${DISTRIBUTION_AGENT_DIR}/`,
+  });

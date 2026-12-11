@@ -4,12 +4,12 @@
   "hooks": {
     "subagentStop": [
       {
-        "command": "bun run scripts/campaign-resume-signal.ts --hook",
+        "command": "bun run \"${BLACKHOLE_PLUGIN_ROOT:-.cursor}\"/scripts/campaign-resume-signal.ts --hook",
         "matcher": "orchestrator|router|planner|implementer|reviewer|investigator",
         "failClosed": false,
         "loop_limit": 4
       }
     ]
   },
-  "_note": "Merge AFTER the validate hook entry in your project's .cursor/hooks.json (fragment, not a full hooks file). Validate must run first so worker JSON is checked before resume file is written. Requires bun on PATH; paths are relative to the repo root."
+  "_note": "Merge AFTER the validate hook entry in your project's .cursor/hooks.json (fragment, not a full hooks file). Validate must run first so worker JSON is checked before resume file is written. Requires bun on PATH; defaults to .cursor/scripts/ (override with BLACKHOLE_PLUGIN_ROOT)."
 }

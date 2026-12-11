@@ -15,7 +15,7 @@ import {
 } from './validate-worker-json';
 import { checkpointSection } from './lib/campaign-status/dashboard.ts';
 import { STATUS_COMMAND } from './lib/campaign-status/cli.ts';
-import { readJsonFile } from './lib/fs.ts';
+import { readJsonFile, writeJsonAtomic } from './lib/fs.ts';
 import { parseFlags } from './lib/argv-flags.ts';
 
 export type CampaignAgent =
@@ -233,10 +233,7 @@ export function mergeResumeRequest(
 }
 
 export function writeResumeRequestAtomic(campaignDir: string, record: ResumeRequest): void {
-  const target = path.join(campaignDir, 'resume-request.json');
-  const tmp = `${target}.tmp`;
-  fs.writeFileSync(tmp, `${JSON.stringify(record, null, 2)}\n`);
-  fs.renameSync(tmp, target);
+  writeJsonAtomic(path.join(campaignDir, 'resume-request.json'), record);
 }
 
 export function buildResumeRequest(opts: {
