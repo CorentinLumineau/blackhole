@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import {
@@ -7,8 +8,42 @@ import {
   parseReleaseTagVersionsFromLsRemote,
   pluginUpdateWarning,
 } from './lib/plugin-update.ts';
-import { buildPluginUpdateSignal, readPluginUpdateDetail, runPluginUpdateSignal } from './plugin-update-signal.ts';
+import {
+  buildPluginUpdateSignal,
+  defaultLsRemoteTags,
+  formatPluginUpdateCliOutput,
+  readPluginUpdateDetail,
+  resolveRemoteOverride,
+  runPluginUpdateSignal,
+} from './plugin-update-signal.ts';
 import { makeTempDir } from './lib/fs.ts';
+
+const runGit = (cwd: string, args: string[]): void => {
+  const res = spawnSync('git', args, { cwd, encoding: 'utf-8' });
+  if (res.error || res.status !== 0) {
+    throw new Error(`git ${args.join(' ')} failed: ${res.stderr || res.error?.message}`);
+  }
+};
+
+const createBareRepoWithTags = (tags: string[]): string => {
+  const bareDir = makeTempDir('plugin-update-bare');
+  const workDir = makeTempDir('plugin-update-work');
+  try {
+    runGit(bareDir, ['init', '--bare']);
+    runGit(workDir, ['init']);
+    fs.writeFileSync(path.join(workDir, 'README.md'), 'test\n');
+    runGit(workDir, ['add', 'README.md']);
+    runGit(workDir, ['-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-m', 'init']);
+    for (const tag of tags) {
+      runGit(workDir, ['-c', 'user.name=test', '-c', 'user.email=test@example.com', 'tag', '-a', tag, '-m', tag]);
+    }
+    runGit(workDir, ['remote', 'add', 'origin', bareDir]);
+    runGit(workDir, ['push', 'origin', '--tags']);
+    return bareDir;
+  } finally {
+    fs.rmSync(workDir, { recursive: true, force: true });
+  }
+};
 
 const SAMPLE_LS_REMOTE = [
   'abc111\trefs/tags/v0.29.0',
@@ -62,5 +97,92 @@ describe('plugin release update', () => {
       fs.rmSync(campaignDir, { recursive: true, force: true });
       fs.rmSync(pluginRoot, { recursive: true, force: true });
     }
+  });
+
+  test('defaultLsRemoteTags queries a local bare repo from a non-git plugin directory', () => {
+    const bareRepo = createBareRepoWithTags(['v1.7.0', 'v1.8.1']);
+    const campaignDir = makeTempDir('plugin-update-nongit-campaign');
+    const pluginRoot = makeTempDir('plugin-update-nongit-root');
+    try {
+      fs.writeFileSync(path.join(pluginRoot, 'package.json'), JSON.stringify({ version: '1.7.0' }));
+
+      const rawTags = defaultLsRemoteTags(pluginRoot, bareRepo);
+      expect(rawTags).not.toBeNull();
+      expect(parseReleaseTagVersionsFromLsRemote(rawTags as string).sort()).toEqual(['1.7.0', '1.8.1']);
+
+      const signal = runPluginUpdateSignal(campaignDir, pluginRoot, { remote: bareRepo });
+      expect(signal.running).toBe('1.7.0');
+      expect(signal.newest).toBe('1.8.1');
+      expect(signal.behind).toBe(true);
+      expect(signal.detail).toContain('update available: 1.7.0 -> 1.8.1');
+
+      const cli = spawnSync(
+        'bun',
+        ['run', path.join(import.meta.dir, 'plugin-update-signal.ts'), '--plugin-root', pluginRoot, '--campaign-dir', campaignDir, '--remote', bareRepo],
+        { encoding: 'utf-8' },
+      );
+      expect(cli.status).toBe(0);
+      expect(cli.stdout.trim()).toBe(signal.detail);
+    } finally {
+      fs.rmSync(bareRepo, { recursive: true, force: true });
+      fs.rmSync(campaignDir, { recursive: true, force: true });
+      fs.rmSync(pluginRoot, { recursive: true, force: true });
+    }
+  });
+
+  test('defaultLsRemoteTags fails open against an unreachable remote URL in a non-git directory', () => {
+    const campaignDir = makeTempDir('plugin-update-offline-campaign');
+    const pluginRoot = makeTempDir('plugin-update-offline-root');
+    const unreachableRemote = path.join(pluginRoot, 'does-not-exist.git');
+    try {
+      fs.writeFileSync(path.join(pluginRoot, 'package.json'), JSON.stringify({ version: '1.7.0' }));
+
+      expect(defaultLsRemoteTags(pluginRoot, unreachableRemote)).toBeNull();
+
+      const signal = runPluginUpdateSignal(campaignDir, pluginRoot, { remote: unreachableRemote });
+      expect(signal.running).toBe('1.7.0');
+      expect(signal.newest).toBeNull();
+      expect(signal.behind).toBe(false);
+      expect(signal.detail).toBeNull();
+      expect(formatPluginUpdateCliOutput(signal)).toBe('plugin_update=unavailable running=1.7.0 newest=unknown');
+    } finally {
+      fs.rmSync(campaignDir, { recursive: true, force: true });
+      fs.rmSync(pluginRoot, { recursive: true, force: true });
+    }
+  });
+
+  test('defaultLsRemoteTags uses origin when pluginRepoRoot is a git repository with origin', () => {
+    const bareRepo = createBareRepoWithTags(['v1.8.1']);
+    const pluginRepo = makeTempDir('plugin-update-git-root');
+    const prevEnv = process.env.BLACKHOLE_PLUGIN_REPO_URL;
+    delete process.env.BLACKHOLE_PLUGIN_REPO_URL;
+    try {
+      runGit(pluginRepo, ['init']);
+      runGit(pluginRepo, ['remote', 'add', 'origin', bareRepo]);
+
+      const rawTags = defaultLsRemoteTags(pluginRepo);
+      expect(rawTags).not.toBeNull();
+      expect(parseReleaseTagVersionsFromLsRemote(rawTags as string)).toEqual(['1.8.1']);
+    } finally {
+      if (prevEnv === undefined) delete process.env.BLACKHOLE_PLUGIN_REPO_URL;
+      else process.env.BLACKHOLE_PLUGIN_REPO_URL = prevEnv;
+      fs.rmSync(bareRepo, { recursive: true, force: true });
+      fs.rmSync(pluginRepo, { recursive: true, force: true });
+    }
+  });
+
+  test('resolveRemoteOverride prefers --remote over BLACKHOLE_PLUGIN_REPO_URL and formatPluginUpdateCliOutput distinguishes current vs unavailable', () => {
+    expect(resolveRemoteOverride(['--remote', 'https://example.com/fork.git'], { BLACKHOLE_PLUGIN_REPO_URL: 'https://example.com/env.git' })).toBe(
+      'https://example.com/fork.git',
+    );
+    expect(resolveRemoteOverride([], { BLACKHOLE_PLUGIN_REPO_URL: '  https://example.com/env.git  ' })).toBe('https://example.com/env.git');
+    expect(resolveRemoteOverride([], {})).toBeUndefined();
+    expect(() => resolveRemoteOverride(['--remote'], {})).toThrow('--remote requires a git remote URL or path');
+
+    const current = buildPluginUpdateSignal('1.8.1', 'abc111\trefs/tags/v1.8.1\n');
+    expect(formatPluginUpdateCliOutput(current)).toBe('plugin_update=current running=1.8.1 newest=1.8.1');
+
+    const unavailable = buildPluginUpdateSignal('1.8.1', null);
+    expect(formatPluginUpdateCliOutput(unavailable)).toBe('plugin_update=unavailable running=1.8.1 newest=unknown');
   });
 });
