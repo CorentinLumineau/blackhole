@@ -31,7 +31,7 @@ Plus all generated dist trees per `scripts/lib/build/targets.ts`. The same rebui
 1. `backlog-hygiene.ts`: export `extractPathTokens` (was module-private).
 2. `forge-sync.ts`: add `extractRepoTouchPaths(text)`. It filters `extractPathTokens` output (no URLs, absolute, parent or `~` paths, labels or prose). It keeps files, `dir/**` globs and known workspace roots, normalizing a bare workspace dir to `dir/**`.
 3. `forge-sync.ts`: `stampTouchPaths(labels, config, byLabel, text?)` tries mapped labels, then extracted tokens, then `default_touch_paths`. `ingest` and `reconcile` pass `title + body`. `reconcile` re-stamps only when the stored value equals the text-aware stamp, the labels-only stamp, or `default_touch_paths`. Anything else is a planner's and is kept.
-4. Update the three reference docs to describe the three-tier order.
+4. Update the two reference docs (`config-template.md`, `forge-sync.md`) to describe the three-tier order.
 5. Tests in `forge-sync.test.ts` (below), written red-first.
 
 ## Acceptance Criteria (each mapped to a test in the PR)
@@ -46,7 +46,7 @@ Plus all generated dist trees per `scripts/lib/build/targets.ts`. The same rebui
 - [x] **TDD Baseline Verification**: run the suite before changes. — **AC**: baseline pass counts quoted in the completion evidence.
 - [x] **Write Failing Tests**: the four new tests in `forge-sync.test.ts` (AC1-AC5). — **AC**: tests fail before the `forge-sync.ts` change and pass after.
 - [x] **Implement Minimal Logic**: `extractPathTokens` export, `extractRepoTouchPaths`, the three-tier `stampTouchPaths`, and the reconcile guard. — **AC**: AC1-AC5 tests pass; only Touch-Paths files modified.
-- [x] **Docs and build**: update the three `src/references/*.md` files and run `bun run build`. — **AC**: generated mirrors match `scripts/lib/build/targets.ts`; the `--check` verify step is clean.
+- [x] **Docs and build**: update the two `src/references/*.md` files (`config-template.md`, `forge-sync.md`) and run `bun run build`. — **AC**: generated mirrors match `scripts/lib/build/targets.ts`; the `--check` verify step is clean.
 - [ ] **Verify Integrity**: `bun test scripts/lib/forge-sync.test.ts` plus `bun run verify`. — **AC**: green output quoted in the completion evidence (CI per the repo's delegation policy).
 
 ## Sprint Contract
