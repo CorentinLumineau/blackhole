@@ -29,3 +29,10 @@ last_updated: 2026-12-11
 - Diverged from plan: cut the launch confirm card, commit trailer discovery, D-RELEASE-01 in doctor.ts and the merge-risk.ts reader (12-file and 3-domain budget); follow-up #2183.
 - Constraint hit: 12-file budget; the design's dedicated release launch row would touch about 14 files.
 - Dropped issues: []
+
+## M5: Worktree hygiene
+
+- Shipped: the stale-worktree sweep proves a worktree removable when HEAD is an ancestor of a merged PR head, removes detached wt-* worktrees reachable from origin/<target>, runs at session start, and anchors a relative scratchpad_dir on the main worktree (closes #2109). PR: https://github.com/CorentinLumineau/blackhole/pull/2186
+- Diverged from plan: none.
+- Constraint hit: none; every existing removal guard unchanged, no scope cut.
+- Dropped issues: []
