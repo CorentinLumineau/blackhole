@@ -767,6 +767,11 @@ describe('syncQueue — touch_paths_by_label', () => {
     expect(pathsOf(r, 1)).toEqual(['src/**']);
   });
 
+  test('the label map beats path tokens in the title or body on ingest', () => {
+    const r = sync({ config, issues: [issue(1, { title: 'fix apps/web/src/page.tsx', body: 'also `packages/shared/index.ts`.\nPareto: gain=8 effort=5 priority=48', labels: [{ name: 'app:invest' }] })] });
+    expect(pathsOf(r, 1)).toEqual(['apps/invest/**']);
+  });
+
   describe('re-sync', () => {
     const first = () => sync({ config, issues: [labelled(1, 'app:invest')] }).queue;
 
@@ -779,6 +784,14 @@ describe('syncQueue — touch_paths_by_label', () => {
       const legacy = sync({ config: { default_touch_paths: ['src/**'] }, issues: [labelled(1, 'app:invest')] }).queue;
       expect(pathsOf({ queue: legacy } as never, 1)).toEqual(['src/**']);
       const r = sync({ config, queue: legacy, issues: [labelled(1, 'app:invest')] });
+      expect(pathsOf(r, 1)).toEqual(['apps/invest/**']);
+    });
+
+    test('on reconcile the label map still beats path tokens: a text-stamped entry is re-stamped to the mapped paths', () => {
+      const withText = (...names: string[]) => issue(1, { title: 'fix apps/web/src/page.tsx', body: 'Pareto: gain=8 effort=5 priority=48', labels: names.map((name) => ({ name })) });
+      const queue = sync({ config, issues: [withText('bug')] }).queue;
+      expect(pathsOf({ queue } as never, 1)).toEqual(['apps/web/src/page.tsx']);
+      const r = sync({ config, queue, issues: [withText('app:invest')] });
       expect(pathsOf(r, 1)).toEqual(['apps/invest/**']);
     });
 
