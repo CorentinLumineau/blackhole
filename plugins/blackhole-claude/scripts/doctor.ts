@@ -256,9 +256,8 @@ function readWorkflowNames(repoRoot: string): string[] | null {
 
 /**
  * `D-MERGEGATE-01`: validates `decisions.owner_gate`, `merge_ready.required_checks`, and
- * `merge_ready.ignored_checks`, and checks that `gate_workflow` is set and matches a workflow
- * `name:` under `.github/workflows/` whenever `decisions.owner_gate` is configured or `merge_mode`
- * is not `leave-open`. Advisory `WARN` only so `leave-open` and non-GitHub repos stay unblocked.
+ * `merge_ready.ignored_checks`, and, when `decisions.owner_gate.gate_workflow` is set (it is
+ * optional), checks that it matches a workflow `name:` under `.github/workflows/`. Advisory `WARN` only so `leave-open` and non-GitHub repos stay unblocked.
  */
 export function checkMergeGate(repoRoot: string, config: Record<string, unknown>): DoctorCheck {
   const id = 'D-MERGEGATE-01';
@@ -285,24 +284,18 @@ export function checkMergeGate(repoRoot: string, config: Record<string, unknown>
   }
 
   const owner = ownerGateConfig(config);
-  const mergeMode = typeof config.merge_mode === 'string' ? config.merge_mode : undefined;
-  const requiresGateWorkflow = owner !== null || (mergeMode !== undefined && mergeMode !== 'leave-open');
   let gateWorkflow: string | undefined;
 
   if (owner !== null && 'invalid' in owner) {
     issues.push(owner.invalid);
   } else {
     gateWorkflow = owner?.gate_workflow;
-    if (requiresGateWorkflow && !gateWorkflow) {
-      issues.push(
-        'decisions.owner_gate.gate_workflow is missing (required by scripts/pr-readiness.ts and scripts/merge-train.ts)',
-      );
-    } else if (gateWorkflow) {
+    if (gateWorkflow) {
       const workflowNames = readWorkflowNames(repoRoot);
       if (workflowNames === null) {
         issues.push(`gate_workflow=${gateWorkflow} cannot be verified: .github/workflows/ not found`);
       } else if (!workflowNames.includes(gateWorkflow)) {
-        issues.push(`gate_workflow=${gateWorkflow} does not match any workflow name: in .github/workflows/`);
+        issues.push(`gate_workflow=${gateWorkflow} does not match any workflow name: in .github/workflows/ (only top-level plain or quoted name: lines are read; escapes and multi-line scalars are not)`);
       }
     }
   }
@@ -313,7 +306,7 @@ export function checkMergeGate(repoRoot: string, config: Record<string, unknown>
 
   const detail = gateWorkflow
     ? `gate_workflow=${gateWorkflow}; required_checks=${requiredChecks.length}; ignored_checks=${ignoredChecks.length}`
-    : `merge_gate not required (merge_mode=${mergeMode ?? 'unset'})`;
+    : 'gate_workflow not set (optional: merge gate uses gh pr checks)';
   return { id, severity: 'WARN', ok: true, detail };
 }
 

@@ -661,7 +661,7 @@ describe('checkMergeGate (D-MERGEGATE-01)', () => {
     }
   });
 
-  test('warns without blocking when decisions.owner_gate omits gate_workflow', () => {
+  test('passes when decisions.owner_gate omits the optional gate_workflow', () => {
     const repo = makeRepo({ 'pr-fast-gate.yml': 'name: pr-fast-gate\n' });
     try {
       const check = checkMergeGate(repo, {
@@ -672,20 +672,19 @@ describe('checkMergeGate (D-MERGEGATE-01)', () => {
           },
         },
       });
-      expect(check).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: false });
-      expect(check.detail).toContain('gate_workflow');
+      expect(check).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: true });
+      expect(check.detail).toContain('gate_workflow not set');
       expect(exitCodeFromChecks([check])).toBe(0);
     } finally {
       fs.rmSync(repo, { recursive: true, force: true });
     }
   });
 
-  test('warns when merge_mode is not leave-open and gate_workflow is absent, but passes for leave-open', () => {
+  test('passes for any merge_mode without gate_workflow (gh pr checks is the documented fallback)', () => {
     const repo = makeRepo({ 'ci.yml': 'name: ci\n' });
     try {
       const immediate = checkMergeGate(repo, { merge_mode: 'immediate' });
-      expect(immediate).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: false });
-      expect(immediate.detail).toContain('gate_workflow');
+      expect(immediate).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: true });
 
       const leaveOpen = checkMergeGate(repo, { merge_mode: 'leave-open' });
       expect(leaveOpen).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: true });
