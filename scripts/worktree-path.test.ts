@@ -3,7 +3,8 @@ import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { defaultWorktreeRoot, resolveWorktreeRoot, run } from './worktree-path.ts';
+import { realDeps } from './peer-campaigns.ts';
+import { defaultWorktreeRoot, mainWorktreeTop, resolveWorktreeRoot, run } from './worktree-path.ts';
 
 const git = (cwd: string, ...args: string[]) => {
   const r = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf-8' });
@@ -80,6 +81,27 @@ describe('worktree-path run', () => {
   test('resolveWorktreeRoot falls back to the per-repo default', () => {
     expect(resolveWorktreeRoot({ repo: 'o/n' }, '/r/clone/.blackhole', '/t')).toBe(path.join('/t', 'blackhole', 'o-n'));
     expect(resolveWorktreeRoot({ scratchpad_dir: '  ' }, '/r/clone/.blackhole', '/t')).toBe(path.join('/t', 'blackhole', 'clone'));
+  });
+
+  test('resolveWorktreeRoot anchors a relative scratchpad_dir on the main worktree when given one', () => {
+    expect(resolveWorktreeRoot({ scratchpad_dir: 'scratch' }, '/r/main/s1/.blackhole', '/t', '/r/main')).toBe(path.resolve('/r/main', 'scratch'));
+    expect(resolveWorktreeRoot({ scratchpad_dir: '/abs/scratch' }, '/r/main/s1/.blackhole', '/t', '/r/main')).toBe('/abs/scratch');
+    expect(resolveWorktreeRoot({ repo: 'o/n' }, '/r/main/s1/.blackhole', '/t', '/r/main')).toBe(path.join('/t', 'blackhole', 'o-n'));
+    expect(resolveWorktreeRoot({ scratchpad_dir: 'scratch' }, '/r/clone/.blackhole', '/t', null)).toBe(path.resolve('/r/clone', 'scratch'));
+  });
+
+  test('a campaign run from a linked worktree gets a wt path outside it; the main clone is unchanged', () => {
+    const main = path.join(tmp, 'main');
+    const mainCampaign = makeClone(main, { scratchpad_dir: '.blackhole/.tmp' });
+    const linked = path.join(tmp, 'main-s1');
+    git(main, 'worktree', 'add', '-q', linked, '-b', 'session-1');
+    fs.mkdirSync(path.join(linked, '.blackhole'), { recursive: true });
+    fs.copyFileSync(path.join(mainCampaign, 'config.json'), path.join(linked, '.blackhole', 'config.json'));
+
+    const fromLinked = run(['--issue', '12', '--campaign-dir', path.join(linked, '.blackhole')], tmp);
+    expect(fromLinked).toEqual({ code: 0, out: path.join(main, '.blackhole', '.tmp', 'wt-12') });
+    expect(run(['--issue', '12', '--campaign-dir', mainCampaign], tmp).out).toBe(path.join(main, '.blackhole', '.tmp', 'wt-12'));
+    expect(mainWorktreeTop(main, realDeps.git)).toBeNull();
   });
 
   test('usage errors exit 2', () => {
