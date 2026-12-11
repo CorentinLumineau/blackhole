@@ -136,4 +136,10 @@ describe('staged-promotion-sweep CLI', () => {
     stage(2, { issue: 2, entries: [entry('documentation/absent.md', '.blackhole/staged/2/leftover.md')] });
     expect(sweep('--issue', '2', '--check').code).toBe(0);
   });
+
+  test('--check without --issue is a usage error (exit 2) so one issue cannot block every merge', () => {
+    const r = sweep('--check');
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('--check requires --issue');
+  });
 });

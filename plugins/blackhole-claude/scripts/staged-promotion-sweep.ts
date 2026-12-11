@@ -24,6 +24,10 @@ function main(): void {
   if (unknownFlagKeys(flags, KNOWN_KEYS).length > 0) usage();
   if (typeof flags['campaign-dir'] !== 'string' || typeof flags['repo-root'] !== 'string') usage();
   if ('check' in flags && flags.check !== true) usage();
+  if (flags.check === true && typeof flags.issue !== 'string') {
+    console.error('staged-promotion-sweep: --check requires --issue <N> (an unscoped gate would let one issue block every merge)');
+    usage();
+  }
   if ('config' in flags && typeof flags.config !== 'string') usage();
   const campaignDir = flags['campaign-dir'] as string;
   const repoRoot = flags['repo-root'] as string;
