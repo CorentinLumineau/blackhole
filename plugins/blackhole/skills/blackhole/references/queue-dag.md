@@ -383,7 +383,7 @@ with any declared `merge_after`/`depends_on`; `depends_on` keeps gating readines
 
 **Which paths count.** The parent PR's actual changed files (`--parent-files`) are compared with
 the child's `touch_paths` when readable, else declared globs are compared. A `touch_paths` entry equal
-to a config `default_touch_paths` member (the last-resort stamp, after `touch_paths_by_label` and repo path tokens from the title/body) is always unknown, as is a glob with no literal prefix (`**`,
+to a config `default_touch_paths` member is always unknown, as is a glob with no literal prefix (`**`,
 `*.md`). A broad glob with a prefix (`src/**`) counts only against the parent's actual files, never
 against declared globs. Each is dropped individually from a mixed list. A failed read or an empty
 `--parent-files` list is unknown, not "no overlap", and falls back to the parent's narrowed
