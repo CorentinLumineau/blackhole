@@ -22,9 +22,6 @@ export const SETTLE_MS = 300;
 export type InhibitorTool = 'caffeinate' | 'systemd-inhibit';
 /** `identity` is the process start time (UTC, C locale) and command line, as `ps -o lstart=,args=` printed them. */
 export type HoldRecord = { pid: number; tool: InhibitorTool; started_at: string; identity: string };
-export type StateStore = 'local' | 'branch';
-/** Whether the host can/should inhibit sleep: boolean `persistent_disk`, or legacy `StateStore` (`'local'` = true, `'branch'` = false). */
-export type KeepAwakeHost = boolean | StateStore;
 /** `unknown`: the process table could not be read, so neither "held" nor "gone" may be assumed. */
 export type ProcState = { state: 'running'; identity: string } | { state: 'gone' } | { state: 'unknown'; reason: string };
 
@@ -55,12 +52,13 @@ export function inhibitorFor(platform: NodeJS.Platform, onPath: (bin: string) =>
 }
 
 /**
- * Resolves the keep-awake host decision from `run-context.json` (or the environment when absent/unreadable).
- * Prefers `context.persistent_disk.value` so local linked worktrees using `state_store: branch` still inhibit
- * sleep; falls back to `route.state_store` when an older/minimal `run-context.json` omits `context.persistent_disk`,
- * and otherwise to `detectRunContext` on the environment.
+ * Whether this host has a persistent local disk, so sleep should be inhibited. Reads
+ * `context.persistent_disk.value` from `run-context.json`, so a local linked worktree that routes to
+ * `state_store: branch` still inhibits sleep; an older run context without it falls back to
+ * `route.state_store` (`local` = persistent), and no readable run context to `detectRunContext`
+ * on the environment (a cloud, Project or CI container is reclaimed).
  */
-export function resolveKeepAwakeHost(campaignDir: string, env: Record<string, string | undefined>): KeepAwakeHost {
+export function resolvePersistentDisk(campaignDir: string, env: Record<string, string | undefined>): boolean {
   const file = path.join(campaignDir, 'run-context.json');
   if (fs.existsSync(file)) {
     try {
@@ -71,42 +69,13 @@ export function resolveKeepAwakeHost(campaignDir: string, env: Record<string, st
       const persistent = parsed.context?.persistent_disk?.value;
       if (typeof persistent === 'boolean') return persistent;
       const store = parsed.route?.state_store;
-      if (store === 'local' || store === 'branch') return store;
+      if (store === 'local' || store === 'branch') return store === 'local';
     } catch {
       // An unreadable run context falls through to the environment.
     }
   }
   return detectRunContext(env, { ghAuthenticated: false }, []).persistent_disk.value;
 }
-
-/**
- * Whether this host has a persistent local disk (should inhibit sleep). Reads `context.persistent_disk.value`
- * from `run-context.json` so local linked worktrees using `state_store: branch` still inhibit sleep; falls back
- * to `route.state_store` when `context.persistent_disk` is absent, and otherwise to `detectRunContext` on the
- * environment.
- */
-export function resolvePersistentDisk(campaignDir: string, env: Record<string, string | undefined>): boolean {
-  return !isEphemeralHost(resolveKeepAwakeHost(campaignDir, env));
-}
-
-/**
- * `route.state_store` from `run-context.json`; with no readable run context, the disk-persistence
- * rule `detectRunContext` applies to the environment (a cloud, Project or CI container is reclaimed).
- */
-export function resolveStateStore(campaignDir: string, env: Record<string, string | undefined>): StateStore {
-  const file = path.join(campaignDir, 'run-context.json');
-  if (fs.existsSync(file)) {
-    try {
-      const store = (readJsonFile(file, file) as { route?: { state_store?: unknown } }).route?.state_store;
-      if (store === 'local' || store === 'branch') return store;
-    } catch {
-      // An unreadable run context falls through to the environment.
-    }
-  }
-  return detectRunContext(env, { ghAuthenticated: false }, []).persistent_disk.value ? 'local' : 'branch';
-}
-
-const isEphemeralHost = (host: KeepAwakeHost): boolean => host === false || host === 'branch';
 
 const isTool = (v: unknown): v is InhibitorTool => v === 'caffeinate' || v === 'systemd-inhibit';
 
@@ -189,12 +158,8 @@ export function startInhibitor(
  * or reused) is cleared and replaced; one whose state cannot be read is kept and nothing new starts.
  * Never throws on an inhibitor problem: the campaign runs on and the line says why.
  */
-export function takeHold(campaignDir: string, host: KeepAwakeHost, deps: HoldDeps, nowIso: string): string {
-  if (isEphemeralHost(host)) {
-    return host === 'branch'
-      ? 'Keep-awake: not held — ephemeral host (state_store: branch), nothing to inhibit.'
-      : 'Keep-awake: not held — ephemeral host, nothing to inhibit.';
-  }
+export function takeHold(campaignDir: string, persistentDisk: boolean, deps: HoldDeps, nowIso: string): string {
+  if (!persistentDisk) return 'Keep-awake: not held — ephemeral host (state_store: branch), nothing to inhibit.';
   const current = readHold(campaignDir);
   let stale = '';
   if (current) {
@@ -250,23 +215,19 @@ export const keepAwakeWanted = (state: { workers: number; wakeArmed: boolean }):
 /** Takes or releases the hold so it matches `keepAwakeWanted`. Idempotent; called at spawn, turn end, drain and stop. */
 export function reconcileHold(
   campaignDir: string,
-  host: KeepAwakeHost,
+  persistentDisk: boolean,
   deps: HoldDeps,
   nowIso: string,
   state: { workers: number; wakeArmed: boolean },
 ): string {
-  return keepAwakeWanted(state) ? takeHold(campaignDir, host, deps, nowIso) : releaseHold(campaignDir, deps);
+  return keepAwakeWanted(state) ? takeHold(campaignDir, persistentDisk, deps, nowIso) : releaseHold(campaignDir, deps);
 }
 
 export type KeepAwake = { held: true; tool: InhibitorTool; pid: number; since: string } | { held: false; reason: string };
 
 /** What `run-context.json` records about the hold: held, or why not. Reads only; never starts or stops one. */
-export function keepAwakeStatus(campaignDir: string, host: KeepAwakeHost, identify: HoldDeps['identify']): KeepAwake {
-  if (isEphemeralHost(host)) {
-    return host === 'branch'
-      ? { held: false, reason: 'ephemeral host (state_store: branch): nothing to inhibit' }
-      : { held: false, reason: 'ephemeral host: nothing to inhibit' };
-  }
+export function keepAwakeStatus(campaignDir: string, persistentDisk: boolean, identify: HoldDeps['identify']): KeepAwake {
+  if (!persistentDisk) return { held: false, reason: 'ephemeral host (state_store: branch): nothing to inhibit' };
   const current = readHold(campaignDir);
   if (!current) return { held: false, reason: 'no hold recorded' };
   const check = checkHold(current, identify);

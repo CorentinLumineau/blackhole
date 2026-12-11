@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
-import { listStateFiles, pullState, pushState, STATE_BRANCH } from './state-branch.ts';
+import { listStateFiles, mergeFindingsLedgerJson, mergeQueueJson, pullState, pushState, STATE_BRANCH } from './state-branch.ts';
 import { runGit, withTempDir } from './test-fixtures.ts';
 
 const STATE: Record<string, string | Buffer> = {
@@ -310,6 +310,86 @@ describe('state branch store (ADR-049)', () => {
         }, null, 2)}\n`,
       });
       expect(() => pushState(b, 'invalid')).toThrow(/state-write-guard refused/);
+    });
+  });
+
+  test('queue merge honours a deletion on only one side and keeps an edit made against a deletion', () => {
+    const base = { issues: { '1': { status: 'ready' }, '2': { status: 'ready' }, '3': { status: 'ready' } } };
+    const localDeleted = { issues: { '2': { status: 'ready' }, '3': { status: 'ready' } } };
+    const remoteEdited3 = { issues: { '1': { status: 'ready' }, '2': { status: 'ready' }, '3': { status: 'merged' } } };
+    expect(Object.keys((mergeQueueJson(base, localDeleted, remoteEdited3).issues as object))).toEqual(['2', '3']);
+
+    const remoteDeleted = { issues: { '2': { status: 'ready' }, '3': { status: 'ready' } } };
+    const localEdited3 = { issues: { '1': { status: 'ready' }, '2': { status: 'ready' }, '3': { status: 'merged' } } };
+    expect(Object.keys((mergeQueueJson(base, localEdited3, remoteDeleted).issues as object))).toEqual(['2', '3']);
+
+    const remoteEdited1 = { issues: { '1': { status: 'merged' }, '2': { status: 'ready' }, '3': { status: 'ready' } } };
+    expect(mergeQueueJson(base, localDeleted, remoteEdited1).issues).toHaveProperty('1');
+    const localEdited1 = remoteEdited1;
+    expect(mergeQueueJson(base, localEdited1, { issues: { '2': { status: 'ready' }, '3': { status: 'ready' } } }).issues).toHaveProperty('1');
+
+    const added = { issues: { ...base.issues, '4': { status: 'ready' } } };
+    expect(Object.keys(mergeQueueJson(base, added, base).issues as object)).toEqual(['1', '2', '3', '4']);
+    expect(Object.keys(mergeQueueJson(base, base, added).issues as object)).toEqual(['1', '2', '3', '4']);
+  });
+
+  test('ledger merge honours a deletion on only one side and keeps an edit made against a deletion', () => {
+    const row = (id: string, status = 'open') => ({ id, status });
+    const base = { next_id: 4, findings: [row('F-00001'), row('F-00002'), row('F-00003')] };
+    const ids = (m: Record<string, unknown>) => (m.findings as Array<{ id: string }>).map((f) => f.id);
+
+    const localRotated = { next_id: 4, findings: [row('F-00002'), row('F-00003')] };
+    const remoteSame = { next_id: 4, findings: [row('F-00001'), row('F-00002'), row('F-00003', 'fixed')] };
+    expect(ids(mergeFindingsLedgerJson(base, localRotated, remoteSame))).toEqual(['F-00002', 'F-00003']);
+
+    const remoteRotated = localRotated;
+    const localEdited = { next_id: 4, findings: [row('F-00001'), row('F-00002'), row('F-00003', 'fixed')] };
+    expect(ids(mergeFindingsLedgerJson(base, localEdited, remoteRotated))).toEqual(['F-00002', 'F-00003']);
+
+    const remoteEdited1 = { next_id: 4, findings: [row('F-00001', 'fixed'), row('F-00002'), row('F-00003')] };
+    expect(ids(mergeFindingsLedgerJson(base, localRotated, remoteEdited1))).toContain('F-00001');
+    expect(ids(mergeFindingsLedgerJson(base, remoteEdited1, localRotated))).toContain('F-00001');
+  });
+
+  test('a deliberate local removal survives a push against an advanced remote', () => {
+    withRemote((clone) => {
+      const a = clone('a');
+      const b = clone('b');
+      const queue = (issues: Record<string, unknown>, at: string) => `${JSON.stringify({ refreshed_at: at, issues }, null, 2)}\n`;
+      write(a, { '.blackhole/queue.json': queue({ '1': { status: 'ready' }, '2': { status: 'ready' }, '3': { status: 'ready' } }, '2026-12-10T10:00:00Z') });
+      expect(pushState(a, 'init').status).toBe('pushed');
+      expect(pullState(b, { force: true }).status).toBe('restored');
+
+      write(a, { '.blackhole/queue.json': queue({ '1': { status: 'ready' }, '2': { status: 'ready' }, '3': { status: 'merged' } }, '2026-12-10T10:01:00Z') });
+      expect(pushState(a, 'a edits 3').status).toBe('pushed');
+
+      write(b, { '.blackhole/queue.json': queue({ '2': { status: 'ready' }, '3': { status: 'ready' } }, '2026-12-10T10:02:00Z') });
+      expect(pushState(b, 'b removes 1').status).toBe('pushed');
+
+      const verify = clone('verify');
+      expect(pullState(verify).status).toBe('restored');
+      const final = JSON.parse(fs.readFileSync(path.join(verify, '.blackhole/queue.json'), 'utf-8'));
+      expect(Object.keys(final.issues)).toEqual(['2', '3']);
+      expect(final.issues['3'].status).toBe('merged');
+    });
+  });
+
+  test('a first push with no recorded base merges instead of overwriting the remote', () => {
+    withRemote((clone) => {
+      const a = clone('a');
+      const fresh = clone('fresh');
+      const queue = (issues: Record<string, unknown>) => `${JSON.stringify({ refreshed_at: '2026-12-10T10:00:00Z', issues }, null, 2)}\n`;
+      write(a, { '.blackhole/queue.json': queue({ '1': { status: 'ready' } }) });
+      expect(pushState(a, 'slot a').status).toBe('pushed');
+
+      expect(fs.existsSync(path.join(fresh, '.blackhole/.tmp/state-branch-base'))).toBe(false);
+      write(fresh, { '.blackhole/queue.json': queue({ '2': { status: 'ready' } }) });
+      expect(pushState(fresh, 'fresh slot').status).toBe('pushed');
+
+      const verify = clone('verify');
+      expect(pullState(verify).status).toBe('restored');
+      const final = JSON.parse(fs.readFileSync(path.join(verify, '.blackhole/queue.json'), 'utf-8'));
+      expect(Object.keys(final.issues)).toEqual(['1', '2']);
     });
   });
 });

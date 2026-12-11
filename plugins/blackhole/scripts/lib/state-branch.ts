@@ -114,14 +114,15 @@ export const mergeQueueJson = (
   for (const key of allKeys) {
     const l = localIssues[key];
     const r = remoteIssues[key];
+    const b = baseIssues?.[key];
     if (l === undefined) {
-      mergedIssues[key] = r;
+      // Absent locally and unchanged remotely since base: a local deletion. A remote edit wins over it.
+      if (!(baseIssues && key in baseIssues && isDeepStrictEqual(r, b))) mergedIssues[key] = r;
     } else if (r === undefined) {
-      mergedIssues[key] = l;
+      if (!(baseIssues && key in baseIssues && isDeepStrictEqual(l, b))) mergedIssues[key] = l;
     } else if (isDeepStrictEqual(l, r)) {
       mergedIssues[key] = l;
     } else if (baseIssues && key in baseIssues) {
-      const b = baseIssues[key];
       if (isDeepStrictEqual(l, b)) {
         mergedIssues[key] = r;
       } else if (isDeepStrictEqual(r, b)) {
@@ -187,7 +188,9 @@ export const mergeFindingsLedgerJson = (
     seenIds.add(r.id);
     const l = localById.get(r.id);
     if (!l) {
-      mergedFindings.push(r);
+      // Absent locally and unchanged remotely since base: a local deletion (rotation to archive/).
+      const b = baseRows.get(r.id);
+      if (!(b && isDeepStrictEqual(r, b))) mergedFindings.push(r);
     } else if (isDeepStrictEqual(l, r)) {
       mergedFindings.push(l);
     } else {
@@ -203,7 +206,12 @@ export const mergeFindingsLedgerJson = (
   }
 
   for (const l of local.findings) {
-    if (isPlainObject(l) && l.id !== undefined && seenIds.has(l.id)) continue;
+    if (isPlainObject(l) && l.id !== undefined) {
+      if (seenIds.has(l.id)) continue;
+      // Absent remotely and unchanged locally since base: a remote deletion.
+      const b = baseRows.get(l.id);
+      if (b && isDeepStrictEqual(l, b)) continue;
+    }
     mergedFindings.push(l);
   }
 
@@ -249,14 +257,19 @@ const tryBlobJson = (repoRoot: string, commit: string, rel: string): unknown | u
   return JSON.parse(result.stdout);
 };
 
+const countObjEntities = (obj: unknown, entityKey: 'issues' | 'findings'): number => {
+  if (!isPlainObject(obj)) return 0;
+  const val = obj[entityKey];
+  if (Array.isArray(val)) return val.length;
+  return isPlainObject(val) ? Object.keys(val).length : 0;
+};
+
 const validateMergedJson = (
   repoRoot: string,
   rel: string,
   entityKey: 'issues' | 'findings',
   mergedObj: Record<string, unknown>,
   remoteObj: unknown,
-  localCount: number,
-  remoteCount: number,
 ): string => {
   const serialized = `${JSON.stringify(mergedObj, null, 2)}\n`;
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'blackhole-merge-guard-'));
@@ -274,33 +287,17 @@ const validateMergedJson = (
         fs.copyFileSync(receiptSrc, path.join(tmpDir, 'wave-receipt.json'));
       }
     }
-    const guard = validateStateWrite({ tmpPath, livePath, entityKey });
+    // The merge removes an entity only for a deletion it detected against the base, so a shrink below
+    // the remote is deliberate; a collapse to zero stays refused by the guard.
+    const allowShrink = countObjEntities(mergedObj, entityKey) < countObjEntities(remoteObj, entityKey);
+    const guard = validateStateWrite({ tmpPath, livePath, entityKey, allowShrink });
     if (!guard.ok) {
       throw new Error(`state-write-guard refused merged ${rel}: ${guard.reason}`);
-    }
-    const mergedEntities = mergedObj[entityKey];
-    const mergedCount = Array.isArray(mergedEntities)
-      ? mergedEntities.length
-      : isPlainObject(mergedEntities)
-        ? Object.keys(mergedEntities).length
-        : 0;
-    const minRequired = Math.max(localCount, remoteCount);
-    if (mergedCount < minRequired) {
-      throw new Error(
-        `state-write-guard refused merged ${rel}: ${entityKey} count ${mergedCount} regressed below ${minRequired}`,
-      );
     }
     return serialized;
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
-};
-
-const countObjEntities = (obj: unknown, entityKey: 'issues' | 'findings'): number => {
-  if (!isPlainObject(obj)) return 0;
-  const val = obj[entityKey];
-  if (Array.isArray(val)) return val.length;
-  return isPlainObject(val) ? Object.keys(val).length : 0;
 };
 
 const writeAtomic = (absPath: string, content: string): void => {
@@ -343,8 +340,6 @@ const mergeLocalWithRemote = (
       entityKey,
       merged,
       remoteObj,
-      countObjEntities(localObj, entityKey),
-      countObjEntities(remoteObj, entityKey),
     );
     writeAtomic(abs, validated);
   }
@@ -451,14 +446,17 @@ export const pushState = (
   if (initialFiles.length === 0) return { status: 'empty', commit: null, files: 0 };
 
   const maxRetries = options.maxRetries ?? DEFAULT_MAX_PUSH_RETRIES;
-  const baseTip = readBaseTip(repoRoot);
+  let baseTip = readBaseTip(repoRoot);
   let lastError: Error | null = null;
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     const parent = fetchStateTip(repoRoot, remote);
-    const diverged = parent !== null && (attempt > 0 || (baseTip !== null && parent !== baseTip));
+    // With no recorded base (a worktree that never ran pullState) the remote is assumed to hold
+    // state this one has not seen, so merge rather than overwrite it.
+    const diverged = parent !== null && (attempt > 0 || baseTip === null || parent !== baseTip);
     if (diverged && parent) {
       mergeLocalWithRemote(repoRoot, baseTip, parent);
+      baseTip = parent;
     }
 
     const files = listStateFiles(repoRoot);

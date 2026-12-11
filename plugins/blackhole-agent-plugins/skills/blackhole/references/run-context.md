@@ -44,6 +44,12 @@ run) and from `gh auth status`. Pass `--host`, `--surface` or `--persistent-disk
 when detection is wrong or impossible (Cursor Cloud, for example, exposes no reliable marker).
 Each field in the written record carries its source: `env`, `probe`, `agent` or `derived`.
 
+`linked_worktree` (source `probe`): true when the current directory is a linked git worktree
+(`git rev-parse --git-dir` differs from `--git-common-dir`). The route sends a linked worktree to
+`state_store: branch` even when the disk persists, so concurrent slots share state through
+`blackhole/state` (`state-branch.md` § Merge and retry). `--state-store local|branch` overrides
+that routing; the resolved store and its reason are in the route's warnings.
+
 `stack_api` (`available`, `unavailable` or `unknown`, source `probe`): whether GitHub's REST stacked-PR API
 answers on this repo, from one read-only `GET repos/{repo}/stacks?per_page=1` (ADR-078). Only 200 is
 `available`; 404 and 410 are `unavailable`; 403, 422, 5xx and a network failure are `unknown` after two
@@ -66,6 +72,8 @@ in the launch summary.
 | Same, Cursor | C-lite (`multitask-mode.md` § Cursor Pattern C-lite) | First of AskQuestion, chat | As above | As above |
 | Unharnessed (fan-out and completion events built in) | C (`claude-code-native.md` § Unharnessed) | Chat; `none` when headless | Poll | As above |
 | Anything less | B (`multitask-mode.md`) | As above; `none` when headless | As above | As above |
+
+State column: `local` needs a persistent disk and a main clone; a linked git worktree always gets `branch` unless `--state-store local` says otherwise.
 
 Usage probe: when `usage_budget.enabled` is `true` in `.blackhole/config.json` and `usage-probe` is not reported, the route carries one warning (usage-aware pacing falls back to `parallel_max`); it is never a `missing` entry and never blocks a start.
 
