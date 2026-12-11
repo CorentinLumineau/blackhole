@@ -50,3 +50,10 @@ last_updated: 2026-12-11
 - Diverged from plan: the planned scope cut did not hold; the queue-dag.md rows and the blackhole-state.md Write protocol bullet shipped (4 authored lines, 29 mirror files), so the raw diff is 39 files and 606 lines and the size cap was overridden; only the queue-dag.md sample schema block is not updated.
 - Constraint hit: step-5 size cap, because each src/references edit regenerates about 14 committed build mirrors.
 - Dropped issues: []
+
+## M8: wave-plan plans a milestone as one unit; status reports it
+
+- Shipped: planWave forms one unit per eligible initiative milestone so R5 and R6 judge the milestone; a closed, claimed-elsewhere or moved issue leaves its milestone without failing the initiative and `plan --record-milestones` records it in `dropped`; campaign-status --json reports initiatives with per-milestone state (part of #2172). PR: https://github.com/CorentinLumineau/blackhole/pull/2195
+- Diverged from plan: Closes #2172 became Part of #2172; the planned queue-dag.md and blackhole-state.md doc rows were cut to follow-up #2194, which closes #2172 (M7 had already shipped most of those rows).
+- Constraint hit: raw diff size, each src/references edit regenerates about 9 committed mirror copies.
+- Dropped issues: []
