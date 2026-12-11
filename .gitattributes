@@ -7,30 +7,3 @@
 # Shell and Python scripts stay LF across Windows checkouts.
 *.sh text eol=lf
 *.py text eol=lf
-
-# Generated build mirrors (SSOT: GENERATED_BUILD_PATHS in scripts/lib/build/paths.ts).
-# Stay tracked so every harness installs directly from git; linguist-generated=true
-# collapses them in PR diffs without -diff so reviewers can still expand on demand.
-# Regenerate with `bun run build`, never by hand.
-skills/** linguist-generated=true
-agents/** linguist-generated=true
-references/** linguist-generated=true
-rules/** linguist-generated=true
-.cursor/** linguist-generated=true
-.claude/agents/** linguist-generated=true
-.claude/rules/** linguist-generated=true
-.claude/skills/blackhole/** linguist-generated=true
-.claude/skills/shadcn/** linguist-generated=true
-.claude/hooks/** linguist-generated=true
-.claude/workflows/** linguist-generated=true
-.claude-plugin/** linguist-generated=true
-plugins/blackhole-claude/** linguist-generated=true
-codex-agents/** linguist-generated=true
-codex-skills/** linguist-generated=true
-.codex-plugin/** linguist-generated=true
-/codex-marketplace.json linguist-generated=true
-.agents/build/** linguist-generated=true
-.gemini-plugin/** linguist-generated=true
-plugins/blackhole-agent-plugins/** linguist-generated=true
-plugins/blackhole/** linguist-generated=true
-/SKILL.md linguist-generated=true
