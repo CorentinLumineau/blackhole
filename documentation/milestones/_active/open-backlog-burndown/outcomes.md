@@ -22,3 +22,10 @@ last_updated: 2026-12-11
 - Diverged from plan: Pattern B and the unharnessed workers are cut; follow-up #2179. Promote uses a new design_stage: promote directive instead of resume_context: design_approved.
 - Constraint hit: none beyond the milestone scope (campaign-chains workflow only).
 - Dropped issues: []
+
+## M3: Consumer release contract (ADR-063 slice 6)
+
+- Shipped: optional release.pr_trailers and release.doc beside release.version_bump, resolved by readReleaseContract; launch summary shows a "Release contract:" line; implementer PR body follows release.pr_trailers (closes #2024 and #1535). PR: https://github.com/CorentinLumineau/blackhole/pull/2182
+- Diverged from plan: cut the launch confirm card, commit trailer discovery, D-RELEASE-01 in doctor.ts and the merge-risk.ts reader (12-file and 3-domain budget); follow-up #2183.
+- Constraint hit: 12-file budget; the design's dedicated release launch row would touch about 14 files.
+- Dropped issues: []
