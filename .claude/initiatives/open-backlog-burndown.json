@@ -2,11 +2,12 @@
   "version": "2.0",
   "name": "open-backlog-burndown",
   "status": "in_progress",
-  "currentMilestone": "M2",
+  "currentMilestone": "M3",
   "currentPhase": "plan",
-  "lastUpdated": "2026-12-11T08:23:36Z",
+  "lastUpdated": "2026-12-11T08:32:43Z",
   "progress": {
-    "M1": "completed"
+    "M1": "completed",
+    "M2": "completed"
   },
   "milestones": {
     "M1": {
@@ -14,6 +15,12 @@
       "prUrl": "https://github.com/CorentinLumineau/blackhole/pull/2175",
       "headSha": "349ecd7871f8d7716263c4a050b69bd7944502cb",
       "completedAt": "2026-12-11T08:23:36Z"
+    },
+    "M2": {
+      "branch": "initiative/open-backlog-burndown-m2",
+      "prUrl": "https://github.com/CorentinLumineau/blackhole/pull/2178",
+      "headSha": "c81776336e2d97e58527f071923842535d6b725e",
+      "completedAt": "2026-12-11T08:32:43Z"
     }
   },
   "execConfig": {
@@ -288,7 +295,14 @@
       "prUrl": "https://github.com/CorentinLumineau/blackhole/pull/2175",
       "headSha": "349ecd7871f8d7716263c4a050b69bd7944502cb",
       "note": "M1 PR opened; follow-ups #2176 #2177"
+    },
+    {
+      "milestone": "M2",
+      "at": "2026-12-11T08:32:43Z",
+      "prUrl": "https://github.com/CorentinLumineau/blackhole/pull/2178",
+      "headSha": "c81776336e2d97e58527f071923842535d6b725e",
+      "note": "M2 PR opened; follow-up #2179"
     }
   ],
-  "nextAction": "Plan M2 (Design-track critics run in decide)"
+  "nextAction": "Plan M3 (Consumer release contract (ADR-063 slice 6))"
 }
