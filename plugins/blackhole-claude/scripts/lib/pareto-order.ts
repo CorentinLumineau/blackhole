@@ -31,6 +31,7 @@ const CI_RED = /\bci-red\b/;
 const REBASE = /\brestack\b|merge-conflict-semantic/;
 const ARTIFACT_UNPROMOTED = /\bartifact-unpromoted\b/;
 const LABEL_MISSING = /\blabel-missing\b/;
+const CAMPAIGN_VERDICT = { approved: 'LGTM', changes_requested: 'NEEDS_CHANGES', rethink: null } as const;
 
 export type HeldReason = 'running' | 'owner-merge' | 'owner' | 'trunk-fix' | 'foreign' | 'pr-state-unknown';
 export type DrainStep =
@@ -65,7 +66,10 @@ export function drainStep(issue: QueueIssue): DrainStep | null {
   if (TRUNK_GATE.test(notes)) return held('trunk-fix');
   if (DELIVERED.test(notes)) return held('owner-merge');
   if (issue.pr_facts && issue.pr_facts.state !== 'open') return held('pr-state-unknown');
-  const verdict = issue.pr_facts?.verdict ?? null;
+  // An `ai-review:*` label verdict wins (ADR-026); the campaign's own `last_review` is the fallback for a repo with no such labels.
+  const labelVerdict = issue.pr_facts?.verdict ?? null;
+  if (labelVerdict === null && issue.last_review?.status === 'rethink') return held('owner');
+  const verdict = labelVerdict ?? (issue.last_review ? CAMPAIGN_VERDICT[issue.last_review.status] : null);
   if (verdict !== 'LGTM' && verdict !== 'NEEDS_CHANGES' && verdict !== 'CRITICAL_ISSUES') return worker('review', 'light');
   if (verdict !== 'LGTM') return worker('fix-round', 'heavy');
   if (CI_RED.test(notes)) return worker('ci-fix', 'heavy');

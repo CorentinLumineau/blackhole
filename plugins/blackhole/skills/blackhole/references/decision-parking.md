@@ -142,6 +142,13 @@ Schema and fixture: `pending-decisions.ts`, `fixtures/decision-parking/pending-d
      and promotes it `blocked → ready`. **Hold**: it stays blocked.
    Record each PR or BR answer with `campaign-record.ts decision --text "<question> → <answer>"
    --refs <blocks>`; `resolve` takes only `PD-` ids.
+   `resolve`, `decision` and `park` then publish the write so a fresh worktree sees it, and print
+   one `State: <status> <target>` line (a `--json-in` run prints it to stderr): `pushed` to
+   `blackhole/state` on `state_store: branch`, or, on a tracked-state repo, a commit of
+   `owner-decisions.json` and `pending-decisions.json` only, pushed fast-forward to the target
+   branch. `refused` (HEAD is another branch, or origin has newer `.blackhole/` commits: run
+   `git pull --rebase`) and `failed` (git error) never undo the decision, which stays written
+   locally; nothing is printed for a local-state repo.
 
 The dashboard's and the status page's "Decisions waiting for you" panels, the Run panel's
 Decisions row and the launch summary's Decisions row all say `run /blackhole decide` while a
