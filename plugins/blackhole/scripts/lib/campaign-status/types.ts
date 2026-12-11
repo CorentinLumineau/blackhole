@@ -266,6 +266,7 @@ export type CatchupArgs = {
   noSpawnAt: number | null;
   stopWorkersAt: number | null;
   lane: string | null;
+  parallelMax: number | null;
 };
 
 /** Queue and ledger counts — the single computation both the text dashboard and the report read. */

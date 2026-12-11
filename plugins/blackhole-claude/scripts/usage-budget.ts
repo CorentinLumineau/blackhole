@@ -12,7 +12,7 @@ import { resolveHost, restrictWindows, usageSourceFor, type UsageSource } from '
 import { usageHistoryPathFor } from './lib/usage-history.ts';
 import { capWorkersBySlots, readSlotPressure } from './lib/worker-slots.ts';
 
-// Usage: bun run scripts/usage-budget.ts --parallel-max <n> [--usage '<json>' | --cache <path>]
+// Usage: bun run scripts/usage-budget.ts [--parallel-max <n>] [--usage '<json>' | --cache <path>]
 //        [--host claude|cursor|antigravity|grokbot|unharnessed|generic] [--config <path>] [--now <epoch s>]
 // `--usage` is the normalized RateLimits JSON the agent builds from its harness usage call:
 //   {"five_hour":{"used_percentage":0-100,"resets_at":<epoch s>},"seven_day":{...}}  (either window optional)
@@ -43,7 +43,7 @@ import { capWorkersBySlots, readSlotPressure } from './lib/worker-slots.ts';
 // `--slot-cap <n>` [`--slots-dir <path>`] is the cross-session worker-slot pool (worker-slots.ts): it lowers `workers` to the slots
 // still free under the cap across every session on this account and host, to zero when all are held; it fails open like `--ci-capacity`.
 const USAGE =
-  `usage: usage-budget.ts --parallel-max <n> [--usage '<json>' | --usage-file <path> | --cache <path>] [--host ${HOST_CHOICES_PIPE}] [--config <path>] [--now <epoch s>] [--floor <pct> [--pinned-floor]] [--weekly-target <pct>] [--five-hour-target <pct>] [--no-spawn-at <pct>] [--stop-workers-at <pct>] [--ci-capacity '<json>' | --ci-capacity-file <path>] [--slot-cap <n>] [--slots-dir <path>]`;
+  `usage: usage-budget.ts [--parallel-max <n>] [--usage '<json>' | --usage-file <path> | --cache <path>] [--host ${HOST_CHOICES_PIPE}] [--config <path>] [--now <epoch s>] [--floor <pct> [--pinned-floor]] [--weekly-target <pct>] [--five-hour-target <pct>] [--no-spawn-at <pct>] [--stop-workers-at <pct>] [--ci-capacity '<json>' | --ci-capacity-file <path>] [--slot-cap <n>] [--slots-dir <path>]`;
 const fail = (message: string): never => {
   console.error(`usage-budget: ${message}\n${USAGE}`);
   process.exit(2);
@@ -85,16 +85,17 @@ const main = (): void => {
     const value = Number(flags[name]);
     return typeof flags[name] === 'string' && Number.isInteger(value) && value >= 0 ? value : null;
   };
-  const parallelMax = intFlag('parallel-max');
-  const now = flags.now === undefined ? Math.floor(Date.now() / 1000) : intFlag('now');
-  if (parallelMax === null || now === null) fail('--parallel-max and --now must be non-negative integers');
-
   let floor: number | null = null;
   if (flags.floor !== undefined) {
     const value = Number(flags.floor);
     if (typeof flags.floor !== 'string' || !Number.isFinite(value) || value < 0 || value > 100) fail('--floor must be a number in [0, 100]');
     floor = value;
   }
+  const parallelMax = flags['parallel-max'] === undefined ? null : intFlag('parallel-max');
+  const now = flags.now === undefined ? Math.floor(Date.now() / 1000) : intFlag('now');
+  if (now === null) fail('--parallel-max and --now must be non-negative integers');
+  if (flags['parallel-max'] !== undefined && parallelMax === null) fail('--parallel-max and --now must be non-negative integers');
+  if (floor === null && parallelMax === null) fail('--parallel-max and --now must be non-negative integers');
 
   if (floor === null && flags['pinned-floor'] !== undefined) fail('--pinned-floor needs --floor');
   if (floor === null && (flags['weekly-target'] !== undefined || flags['five-hour-target'] !== undefined || flags['no-spawn-at'] !== undefined || flags['stop-workers-at'] !== undefined)) fail('--weekly-target, --five-hour-target, --no-spawn-at and --stop-workers-at need --floor');
@@ -164,7 +165,7 @@ const main = (): void => {
       }
     }
     judged = limits;
-    verdict = workersAtFloor(limits, now as number, budget, parallelMax as number, floor, preset, {}, reason, flags['pinned-floor'] === true);
+    verdict = workersAtFloor(limits, now as number, budget, parallelMax, floor, preset, {}, reason, flags['pinned-floor'] === true);
     if (verdict.verdict === 'SKIP') console.error(`usage-budget: SKIP: ${verdict.reasons[0]}`);
   } else if (!budget.enabled) {
     verdict = { verdict: 'unavailable', workers: parallelMax as number, reasons: ['usage_budget disabled'], wake_at: null, hours_to_reset: null, weekly_fit: null };

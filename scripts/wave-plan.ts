@@ -22,7 +22,7 @@ import { buildReceipt, checkProposal, type Proposal, type SizeContext } from './
 // the queue or a gate verdict could not be read (never read as clear), exit 2 is a usage error.
 
 const USAGE =
-  'Usage: bun run scripts/wave-plan.ts plan [--write] [--campaign-dir <dir>]... [--pace <json|file>] [--usage <json|file>] [--resource <json|file>] [--parallel-max <n>]\n       bun run scripts/wave-plan.ts check-batch <n,n,...> [--light-only] [--campaign-dir <dir>]\n       bun run scripts/wave-plan.ts check --proposal <json|file> [--campaign-dir <dir>]... --pace <json|file> --usage <json|file> [--resource <json|file>] [--parallel-max <n>]';
+  'Usage: bun run scripts/wave-plan.ts plan [--write] [--catchup] [--campaign-dir <dir>]... [--pace <json|file>] [--usage <json|file>] [--resource <json|file>] [--parallel-max <n>]\n       bun run scripts/wave-plan.ts check-batch <n,n,...> [--light-only] [--campaign-dir <dir>]\n       bun run scripts/wave-plan.ts check --proposal <json|file> [--catchup] [--campaign-dir <dir>]... --pace <json|file> --usage <json|file> [--resource <json|file>] [--parallel-max <n>]';
 const DEFAULT_PARALLEL_MAX = 4;
 
 const fail = (code: number, message: string): never => {
@@ -64,7 +64,7 @@ function checkBatchMain(argv: string[]): void {
   console.log(JSON.stringify(proposed));
 }
 
-const PLAN_FLAGS = ['campaign-dir', 'write', 'pace', 'usage', 'resource', 'parallel-max'];
+const PLAN_FLAGS = ['campaign-dir', 'write', 'pace', 'usage', 'resource', 'parallel-max', 'catchup'];
 
 /** The `pr_sizing` block of the first campaign's config; a malformed block is a usage error. */
 function sizingOf(config: Config): PrSizing {
@@ -77,6 +77,7 @@ function sizingOf(config: Config): PrSizing {
 
 /** The `planWave` input from the campaign dirs and gate flags; a missing queue exits `noQueueCode`. */
 function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, noQueueCode: number) {
+  if (flags.catchup !== undefined && flags.catchup !== true) fail(2, `--catchup takes no value\n${USAGE}`);
   const parallelFlag = flags['parallel-max'] === undefined ? null : Number(flags['parallel-max']);
   if (parallelFlag !== null && (!Number.isInteger(parallelFlag) || parallelFlag < 1)) fail(2, `--parallel-max must be a positive integer\n${USAGE}`);
   const dirs = flagValues(argv, 'campaign-dir').map((d) => path.resolve(process.cwd(), d));
@@ -110,11 +111,19 @@ function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, noQueue
       ownerGateLabel: ownerGateLabelOf(config),
     };
   });
+  const usage = gateFlag(flags.usage, 'usage') as WaveInput['usage'];
+  const isCatchup = flags.catchup === true || (usage !== null && typeof (usage as { floor_pct?: unknown }).floor_pct === 'number');
+  const parallelMax =
+    parallelFlag !== null
+      ? parallelFlag
+      : isCatchup && usage && typeof usage.workers === 'number'
+        ? usage.workers
+        : (configs[0].parallel_max ?? DEFAULT_PARALLEL_MAX);
   const input: WaveInput = {
     campaigns,
-    parallelMax: parallelFlag ?? configs[0].parallel_max ?? DEFAULT_PARALLEL_MAX,
+    parallelMax,
     pace: gateFlag(flags.pace, 'pace') as WaveInput['pace'],
-    usage: gateFlag(flags.usage, 'usage') as WaveInput['usage'],
+    usage,
     resource: gateFlag(flags.resource, 'resource') as WaveInput['resource'],
     sizing: sizingOf(configs[0]),
     verdictFor: (repo, issue) => evaluateCampaignDispatch(dirOf.get(repo)!, issue),
