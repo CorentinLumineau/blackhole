@@ -77,7 +77,7 @@ After crash or compaction recovery, **complete this checklist** before spawning 
     worker state before any worker spawn (router, planner, implementer, reviewer). Use
     `scripts/recovery-drift.ts` helpers (`detectArtifactDrift`).
 2. Run `git worktree prune` + `git fetch --prune` (`V-WORKTREE-01`).
-2a. At session start and resume, after the fetch so `origin/<target>` is current, run `bun run scripts/merged-branch-cleanup.ts --campaign-dir <abs .blackhole> --repo-root <abs repo-root> [--lane <lane>]` (§6(c)); copy any `failed` entry into `notes`.
+2a. At session start and resume, after the fetch so `origin/<target>` is current, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/merged-branch-cleanup.ts --campaign-dir <abs .blackhole> --repo-root <abs repo-root> [--lane <lane>]` (§6(c)); copy any `failed` entry into `notes`.
 2b. For every in-flight issue with a `route` object present in `queue.json`, run §8
     Route staleness check before any dispatch decision (planner, investigator, or
     implementer) for that issue. Skip when `route` is absent.
@@ -122,7 +122,7 @@ Pop stash in the correct `wt-<issue>`; spawn implementers one wave at a time, re
 
 `gh pr view` shows PR for `blackhole/issue-11` merged; `wt-11` still exists.
 
-The session-start and turn-end sweep `bun run scripts/merged-branch-cleanup.ts --campaign-dir <abs .blackhole> --repo-root <abs repo-root>` applies these refusals itself through `assessWorktreeRemoval` (dirty tree, unpushed commits, lock, active claim, ignored campaign state, main and caller cwd), and also removes stale `wt-*` worktrees without deleting any branch: on a merged or gone branch (a worktree whose HEAD is an ancestor of the merged PR head counts), and detached ones whose HEAD is reachable from `origin/<target>`. It runs only while a campaign runs: on a machine with no campaign, run it with `--dry-run`, read the JSON, then run it live. Run it with `--dry-run` first whenever unsure.
+The session-start and turn-end sweep `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/merged-branch-cleanup.ts --campaign-dir <abs .blackhole> --repo-root <abs repo-root>` applies these refusals itself through `assessWorktreeRemoval` (dirty tree, unpushed commits, lock, active claim, ignored campaign state, main and caller cwd), and also removes stale `wt-*` worktrees without deleting any branch: on a merged or gone branch (a worktree whose HEAD is an ancestor of the merged PR head counts), and detached ones whose HEAD is reachable from `origin/<target>`. It runs only while a campaign runs: on a machine with no campaign, run it with `--dry-run`, read the JSON, then run it live. Run it with `--dry-run` first whenever unsure.
 
 **Action — check before removing, then Abort/cleanup:**
 

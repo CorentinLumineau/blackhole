@@ -16,7 +16,7 @@ whether or not this gate is active.
 *   **PR-body exit check (`V-FIX-01`, BLOCK at the reviewer)**: the record's three lines (Root
     cause identified / Alternatives considered / Why this fix) go under a
     `## Root-Cause Decision Record` heading in the PR body when the PR is opened. Before reporting,
-    write the final body to a file and run `bun run scripts/check-pr-body.ts --body-file <body file> --plan {repo_root}/.blackhole/plans/issue-<N>.md`.
+    write the final body to a file and run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/check-pr-body.ts --body-file <body file> --plan {repo_root}/.blackhole/plans/issue-<N>.md`.
     Exit 1 means the heading is missing or empty: add the record to the PR body (REST body PATCH, see
     step 6) and re-run. Never return `status: complete` while it exits non-zero. The reviewer's
     `V-FIX-01` stays BLOCK regardless of this check.

@@ -285,6 +285,35 @@ describe('evaluateCodexAgentFiles', () => {
       fs.rmSync(destRoot, { recursive: true, force: true });
     }
   });
+
+  test('fails when codex-agents YAML contains an unrewritten script invocation', () => {
+    const destRoot = makeTempDir();
+    try {
+      populateCodexFixtureTree(destRoot);
+      const agentFiles = codexAgentFiles(destRoot);
+      const target = path.join(destRoot, 'codex-agents', agentFiles[0]);
+      fs.appendFileSync(target, '\n  bun run scripts/usage.ts\n', 'utf-8');
+      const errors = evaluateCodexAgentFiles(destRoot, agentFiles, AGENT_YAML_FILES.size);
+      expect(errors.some((e) => e.includes('runs repo-relative scripts/usage.ts'))).toBe(true);
+    } finally {
+      fs.rmSync(destRoot, { recursive: true, force: true });
+    }
+  });
+
+  test('fails when codex-skills is missing file-patterns.json or a bundled script', () => {
+    const destRoot = makeTempDir();
+    try {
+      populateCodexFixtureTree(destRoot);
+      const agentFiles = codexAgentFiles(destRoot);
+      fs.rmSync(path.join(destRoot, 'codex-skills', 'hooks', 'patterns', 'file-patterns.json'));
+      fs.rmSync(path.join(destRoot, 'codex-skills', 'scripts', 'usage.ts'));
+      const errors = evaluateCodexSkillFile(destRoot, agentFiles, AGENT_YAML_FILES.size);
+      expect(errors.some((e) => e.includes('missing hooks/patterns/file-patterns.json'))).toBe(true);
+      expect(errors.some((e) => e.includes('missing runtime script scripts/usage.ts'))).toBe(true);
+    } finally {
+      fs.rmSync(destRoot, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('codexBuildResultsAfterExec', () => {

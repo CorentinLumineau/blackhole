@@ -51,9 +51,10 @@ export const CLAUDE_NATIVE_VCODES = '.claude/skills/blackhole/references/blackho
  * conformant shell: root `plugin.json` + `skills/blackhole/{SKILL.md,references/}` + bundled
  * `skills/shadcn/`; no agents/, rules/, or mcp.json. */
 export const AGENT_PLUGINS_DISTRIBUTION_ROOT = path.join('plugins', 'blackhole-agent-plugins');
-export const AGENT_PLUGINS_DISTRIBUTION_AGENT_DIR = 'plugins/blackhole-agent-plugins';
+export const AGENT_PLUGINS_ROOT_TOKEN = '${BLACKHOLE_PLUGIN_ROOT}';
+export const AGENT_PLUGINS_DISTRIBUTION_AGENT_DIR = AGENT_PLUGINS_ROOT_TOKEN;
 export const AGENT_PLUGINS_DISTRIBUTION_VCODES =
-  'plugins/blackhole-agent-plugins/skills/blackhole/references/blackhole-vcodes.md';
+  `${AGENT_PLUGINS_ROOT_TOKEN}/skills/blackhole/references/blackhole-vcodes.md`;
 
 export const GEMINI_TARGET_DIRS = [AGENTS_BUILD_ROOT, '.gemini-plugin', DISTRIBUTION_ROOT];
 export const CODEX_TARGET_DIRS = ['codex-agents', 'codex-skills', '.codex-plugin'];

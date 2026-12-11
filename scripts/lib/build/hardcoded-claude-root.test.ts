@@ -57,6 +57,8 @@ describe('hardcodedClaudeRootErrors', () => {
       );
       fs.mkdirSync(path.join(destRoot, 'hooks'), { recursive: true });
       fs.writeFileSync(path.join(destRoot, 'hooks', 'hooks.json'), '{"BLACKHOLE_PLUGIN_ROOT":1}');
+      fs.mkdirSync(path.join(destRoot, 'hooks', 'patterns'), { recursive: true });
+      fs.writeFileSync(path.join(destRoot, 'hooks', 'patterns', 'file-patterns.json'), '{}');
       expect(claudePluginRuntimeErrors(destRoot, tmpRepo)).toEqual([
         'Claude bundle: src/references/bad.md:1 hardcodes ${CLAUDE_PLUGIN_ROOT}; use a bare scripts/... invocation',
       ]);

@@ -4,15 +4,15 @@ Before spawning an implementer for issue N, run these four steps in order (from 
 `--cwd <plugin root>` on each script):
 
 1. **Record** the route a router workflow returned:
-   `bun run scripts/record-route.ts --campaign-dir <abs repo-root>/.blackhole --issue <N> --route-file <path>`.
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/record-route.ts --campaign-dir <abs repo-root>/.blackhole --issue <N> --route-file <path>`.
    It validates the return with the router schema and writes the `routing_decisions` row and the queue
    `route` together; the same route again writes nothing. Exit 1 means the return was refused and both
    files are untouched: do not continue.
    Record runs only when a router worker returned a route this turn: a fix-round respawn
    (`review_iteration >= 1`) has no new router return, so skip step 1 (steps 2-4 unchanged).
 2. **Gate**:
-   `bun run scripts/route-artifacts.ts --issue <N> --campaign-dir <abs repo-root>/.blackhole --phase dispatch`.
-3. **Claim**: `bun run scripts/claim-labels.ts --issue <N> --campaign-dir .blackhole` (§ Contract claim
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/route-artifacts.ts --issue <N> --campaign-dir <abs repo-root>/.blackhole --phase dispatch`.
+3. **Claim**: `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/claim-labels.ts --issue <N> --campaign-dir .blackhole` (§ Contract claim
    labels), only after step 2 exits 0.
 4. **Spawn** the implementer.
 
@@ -244,12 +244,12 @@ after the transient 2-retry cap (`merge-gate.md` § CI-wait poller Reclassificat
 Permanent).
 
 **Dispatch**: orchestrator-inline, **not** a worker spawn — run
-`bun run scripts/ci-diagnosis.ts --pr <n>` foreground, then apply `ci-diagnosis.md` § Fix-loop
+`bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/ci-diagnosis.ts --pr <n>` foreground, then apply `ci-diagnosis.md` § Fix-loop
 routing (ledger `V-CI-01` append, `queue.json` → `phase: implement`, `review_iteration += 1`,
 STOP merge steps 3–5). Full classification taxonomy, environment repair rerun, and implementer
 spawn framing: `ci-diagnosis.md`.
 
-On this loop-back, beside the `phase: implement` write, run `bun run scripts/phase-label.ts --set implement --issue <N> --pr <P>` (`forge-sync.md` § Phase labels).
+On this loop-back, beside the `phase: implement` write, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/phase-label.ts --set implement --issue <N> --pr <P>` (`forge-sync.md` § Phase labels).
 
 
 ## Design Autonomy Dispatch (ADR-010 D4)
@@ -367,14 +367,14 @@ Applies on every dispatch. With a lane set (`catchup.lane` in `config.json`, or 
 invocation) the claim writes the account's statement on the forge; with no lane it only probes the forge
 and writes nothing. The claim is the account's statement on the
 forge: the label `in-progress:<lane>` plus the assignee, under the fixed 24-hour lease (`DEFAULT_CLAIM_LEASE_HOURS`).
-`bun run scripts/claim.ts` is the one command; it prints one JSON line `{verdict, issue,
+`bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/claim.ts` is the one command; it prints one JSON line `{verdict, issue,
 lane, user, held_by}`. Besides another lane's live claim, `HELD` answers for an open PR linking the issue
 that the queue entry does not own (`open-pr`) and for a remote issue branch with a commit inside the
 lease that is not the entry's own (`branch:<ref>`); the branch leg reads the refs the turn-start
 `git fetch --prune` brought in, so run it after that fetch. `held_by` is one token.
 
 **Claim before dispatch.** Before the status moves to `in-flight`, run
-`bun run scripts/claim.ts --claim <N> --campaign-dir .blackhole [--lane <pinned>]`:
+`bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/claim.ts --claim <N> --campaign-dir .blackhole [--lane <pinned>]`:
 
 | Verdict | Action |
 |---------|--------|
@@ -383,14 +383,14 @@ lease that is not the entry's own (`branch:<ref>`); the branch leg reads the ref
 | `HELD` with `held_by` `open-pr` or `branch:<ref>` | do not dispatch: `status: blocked`, `notes: open PR: <held_by>` |
 | exit 1 (forge failure) | do not dispatch this turn; retry next turn |
 
-**Release.** Run `bun run scripts/claim.ts --release <N> --campaign-dir .blackhole` on merge (after
+**Release.** Run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/claim.ts --release <N> --campaign-dir .blackhole` on merge (after
 `phase-loop.md` § Merge protocol step 5), when a worker returns failed, on `stop --abandon` and on a
 `stop --now` worker that falls back to abandon, and on a stop for a claim with no open own PR. A claim
 with an open PR stays until merge: the lease covers an abandoned one. `NOT-HELD` touches nothing.
 
-After each claim run `bun run scripts/peer-campaigns.ts heartbeat --turn <n>` so a long dispatch round keeps the registry lease fresh; the heartbeat is written by events, never by a timer.
+After each claim run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/peer-campaigns.ts heartbeat --turn <n>` so a long dispatch round keeps the registry lease fresh; the heartbeat is written by events, never by a timer.
 
-On release, park (`blocked-*`) and campaign end, also run `bun run scripts/phase-label.ts --clear --issue <N> [--pr <P>]` so no stale `phase:*` label outlives the claim (`forge-sync.md` § Phase labels).
+On release, park (`blocked-*`) and campaign end, also run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/phase-label.ts --clear --issue <N> [--pr <P>]` so no stale `phase:*` label outlives the claim (`forge-sync.md` § Phase labels).
 
 ## Contract claim labels
 
@@ -402,14 +402,14 @@ or releases these.
 
 **Claim at dispatch.** Before spawning an implementer for issue N (a fix-round respawn included;
 `labelAdd` is idempotent), after the lane claim step and independent of it (a lane `SKIP` still gets
-the contract labels), run `bun run scripts/claim-labels.ts --issue <N> --campaign-dir .blackhole`. It adds
+the contract labels), run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/claim-labels.ts --issue <N> --campaign-dir .blackhole`. It adds
 every `claim_labels` entry (else the `issue_labels.campaign` label) to the issue through the forge adapter and
 prints one JSON line `{claimed, failed}`; with neither set it writes nothing and prints one stderr line
 `claim-labels: no claim_labels and no issue_labels.campaign configured: #N not claimed`. It fails open: exit 1 or a non-empty `failed`
 is logged as a warning in the turn notes and never blocks dispatch (a consumer's own label rule may then need the label by
 hand; this repo's `pr-lint` accepts the claim label as equivalent to `ready` through `READY_CLAIM_PREFIX`, so a claimed issue needs no hand-added `ready`). The campaign never pre-creates a label by hand: the GitHub and GitLab adapters add the label through the forge API, which creates a missing one with a default colour, and the Gitea adapter creates it first. Spell `claim_labels` exactly as the consumer's existing label so its colour and description are kept.
 
-`bun run scripts/release-claims.ts --campaign-dir .blackhole` reads the forge: for every `queue.json`
+`bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/release-claims.ts --campaign-dir .blackhole` reads the forge: for every `queue.json`
 issue the campaign dispatched (status `in-flight`, `merged` or `closed`, never `ready` or `blocked`,
 which another owner may hold) that still carries a `claim_labels` entry it removes the label and posts one comment ("released
 by blackhole stop: no work in flight; claim again to continue"), unless an open PR links the issue

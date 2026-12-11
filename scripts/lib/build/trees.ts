@@ -161,5 +161,6 @@ export const compileCodexTree = (rootDir: string, agentDir: string, rulesPath: s
     rulesPath,
     'codex'
   );
+  copySensitiveFilePatterns(path.join(rootDir, 'codex-skills'));
   copyShadcnSkill(rootDir, 'codex-skills');
 };

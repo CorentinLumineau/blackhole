@@ -3,6 +3,18 @@ import * as path from 'path';
 import { walkFilesAbs } from '../fs.ts';
 import { root, srcDir, CLAUDE_DISTRIBUTION_AGENT_DIR } from './paths.ts';
 import { copyWorkflows } from './trees.ts';
+import {
+  INVOCATION_RE,
+  SHELL_INVOCATION_RE,
+  finalizePluginRuntimeBundle,
+  listRuntimeScriptEntrypoints,
+  pluginRuntimeErrors,
+  rewriteScriptInvocationsWithExpr,
+  runtimeScriptClosure,
+  unrewrittenInvocationErrorsForDir,
+} from './plugin-runtime.ts';
+
+export { INVOCATION_RE, SHELL_INVOCATION_RE, listRuntimeScriptEntrypoints, runtimeScriptClosure };
 
 // The Claude Code marketplace bundle must work from wherever Claude Code installs it (the
 // version-keyed plugin cache), not only from a blackhole checkout. Three things make that true:
@@ -40,81 +52,16 @@ export const PLUGIN_ROOT_NOTE =
   'the runbook path above resolves to. Shell commands reach it as `$BLACKHOLE_PLUGIN_ROOT`, which ' +
   'the plugin\'s SessionStart hook exports.\n';
 
-// `bun scripts/x.ts`, `bun run scripts/x.ts`, or `bun run --cwd <dir> scripts/x.ts`. The `--cwd`
-// pin names the tree the script operates on (cwd-pin-guard.check.ts) and is kept as written; only
-// the script path moves to the plugin root, which never falls back to the pinned tree. `<dir>`
-// takes the same shapes cwd-pin-guard.check.ts accepts.
-export const INVOCATION_RE = /\bbun(\s+run(?:\s+--cwd\s+(?:<[^>]*>|`[^`]*`|"[^"]*"|\S+))?)?\s+scripts\/([\w./-]+\.ts)/g;
-// `bash scripts/x.sh`: the shell-script form of the same invocation. Only this exact form counts, so
-// a bare citation of a script and a consumer-owned `./scripts/setup.sh` are never shipped or rewritten.
-export const SHELL_INVOCATION_RE = /\bbash(\s+)scripts\/([\w./-]+\.sh)\b/g;
-const HARDCODED_CLAUDE_ROOT_RE = /\$\{CLAUDE_PLUGIN_ROOT\b/;
-const RELATIVE_IMPORT_RE = /(?:\bfrom|\bimport)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]/g;
-
-/** Repo-relative script paths that compiled prose tells an agent to run with bun or bash. */
-export const listRuntimeScriptEntrypoints = (sourceRoot: string = srcDir): string[] => {
-  const found = new Set<string>();
-  for (const file of walkFilesAbs(sourceRoot)) {
-    if (!file.endsWith('.md')) continue;
-    const text = fs.readFileSync(file, 'utf-8');
-    for (const match of [...text.matchAll(INVOCATION_RE), ...text.matchAll(SHELL_INVOCATION_RE)]) {
-      found.add(`scripts/${match[2]}`);
-    }
-  }
-  return [...found].sort();
-};
-
-const resolveImport = (fromFile: string, spec: string): string | null => {
-  const base = path.join(path.dirname(fromFile), spec);
-  for (const candidate of [base, `${base}.ts`, path.join(base, 'index.ts')]) {
-    if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) return candidate;
-  }
-  return null;
-};
-
-/** Entry points plus every file they reach through relative imports, repo-relative and sorted.
- * Throws on an entry point that does not exist, so a typo'd invocation fails the build. */
-export const runtimeScriptClosure = (entrypoints: string[], repoRoot: string = root): string[] => {
-  const seen = new Set<string>();
-  const queue = entrypoints.map((rel) => {
-    const abs = path.join(repoRoot, rel);
-    if (!fs.existsSync(abs)) throw new Error(`runtime script ${rel} is invoked in src/ but does not exist`);
-    return abs;
-  });
-  while (queue.length) {
-    const file = queue.pop() as string;
-    if (seen.has(file)) continue;
-    seen.add(file);
-    if (!file.endsWith('.ts')) continue;
-    for (const match of fs.readFileSync(file, 'utf-8').matchAll(RELATIVE_IMPORT_RE)) {
-      const target = resolveImport(file, match[1]);
-      if (target) queue.push(target);
-    }
-  }
-  return [...seen].map((abs) => path.relative(repoRoot, abs).split(path.sep).join('/')).sort();
-};
-
 /** Points every `bun [run [--cwd <dir>]] scripts/…` and `bash scripts/….sh` invocation at the plugin root. */
 export const rewriteScriptInvocations = (content: string): string =>
-  content
-    .replace(INVOCATION_RE, (_m, run: string | undefined, rel: string) =>
-      `bun${run ?? ''} ${PLUGIN_ROOT_SHELL_EXPR}/scripts/${rel}`)
-    .replace(SHELL_INVOCATION_RE, (_m, _ws: string, rel: string) => `bash ${PLUGIN_ROOT_SHELL_EXPR}/scripts/${rel}`);
+  rewriteScriptInvocationsWithExpr(content, PLUGIN_ROOT_SHELL_EXPR);
 
 /** Compiled markdown lines that still run a repo-relative `scripts/…` path after the rewrite,
  * which a plugin-only install cannot resolve. */
-export const unrewrittenInvocationErrors = (destRoot: string, bundleLabel = 'Claude bundle'): string[] => {
-  const errors: string[] = [];
-  for (const file of walkFilesAbs(destRoot)) {
-    if (!file.endsWith('.md')) continue;
-    fs.readFileSync(file, 'utf-8').split('\n').forEach((line, i) => {
-      for (const match of [...line.matchAll(INVOCATION_RE), ...line.matchAll(SHELL_INVOCATION_RE)]) {
-        errors.push(`${bundleLabel}: ${path.relative(destRoot, file)}:${i + 1} runs repo-relative scripts/${match[2]}`);
-      }
-    });
-  }
-  return errors;
-};
+export const unrewrittenInvocationErrors = (destRoot: string): string[] =>
+  unrewrittenInvocationErrorsForDir(destRoot, 'Claude bundle');
+
+const HARDCODED_CLAUDE_ROOT_RE = /\$\{CLAUDE_PLUGIN_ROOT\b/;
 
 /** Source markdown lines that hardcode a `${CLAUDE_PLUGIN_ROOT` shell expansion instead of a
  * bare `scripts/...` invocation; hardcoded expansions bypass `INVOCATION_RE` bundling and leak
@@ -147,24 +94,14 @@ export const withSessionStartExport = (hooksJson: { hooks?: Record<string, unkno
 /** Ships the runtime scripts, rewrites invocations in every compiled markdown file, and wires
  * the SessionStart export into the bundle's hooks.json — the only hook the bundle registers (ADR-065). */
 export const finalizeClaudePluginBundle = (destRoot: string, repoRoot: string = root): void => {
-  for (const rel of runtimeScriptClosure(listRuntimeScriptEntrypoints(path.join(repoRoot, 'src')), repoRoot)) {
-    const dest = path.join(destRoot, rel);
-    fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.copyFileSync(path.join(repoRoot, rel), dest);
-  }
+  finalizePluginRuntimeBundle({
+    destRoot,
+    shellExpr: PLUGIN_ROOT_SHELL_EXPR,
+    repoRoot,
+    skillPath: path.join(destRoot, 'skills', 'blackhole', 'SKILL.md'),
+    skillNote: PLUGIN_ROOT_NOTE,
+  });
   copyWorkflows(destRoot, repoRoot);
-  for (const file of walkFilesAbs(destRoot)) {
-    if (!file.endsWith('.md')) continue;
-    const before = fs.readFileSync(file, 'utf-8');
-    const after = rewriteScriptInvocations(before);
-    if (after !== before) fs.writeFileSync(file, after, 'utf-8');
-  }
-  const skillPath = path.join(destRoot, 'skills', 'blackhole', 'SKILL.md');
-  const skill = fs.readFileSync(skillPath, 'utf-8');
-  if (!skill.includes(PLUGIN_ROOT_NOTE)) {
-    // Right after the opening paragraph, which names the runbook path the note refers to.
-    fs.writeFileSync(skillPath, skill.replace(/(runbook: `[^`]+`\.\n)/, `$1${PLUGIN_ROOT_NOTE}`), 'utf-8');
-  }
   const hooksPath = path.join(destRoot, 'hooks', 'hooks.json');
   fs.mkdirSync(path.dirname(hooksPath), { recursive: true });
   fs.writeFileSync(hooksPath, `${JSON.stringify(withSessionStartExport({}), null, 2)}\n`, 'utf-8');
@@ -174,27 +111,19 @@ export const finalizeClaudePluginBundle = (destRoot: string, repoRoot: string = 
  * still cites the repo-relative bundle path or runs a repo-relative script, or no SessionStart
  * export. */
 export const claudePluginRuntimeErrors = (destRoot: string, repoRoot: string = root): string[] => {
-  const errors: string[] = [];
-  const sourceRoot = path.join(repoRoot, 'src');
-  errors.push(...hardcodedClaudeRootErrors(sourceRoot));
-  for (const rel of listRuntimeScriptEntrypoints(sourceRoot)) {
-    if (!fs.existsSync(path.join(destRoot, rel))) errors.push(`Claude bundle: missing runtime script ${rel}`);
-  }
+  const errors = [
+    ...hardcodedClaudeRootErrors(path.join(repoRoot, 'src')),
+    ...pluginRuntimeErrors({
+      label: 'Claude bundle',
+      destRoot,
+      repoRoot,
+      forbiddenCitationPrefix: `${CLAUDE_DISTRIBUTION_AGENT_DIR}/`,
+    }),
+  ];
   const workflowsDir = path.join(repoRoot, 'workflows');
   for (const name of fs.existsSync(workflowsDir) ? fs.readdirSync(workflowsDir).filter((n) => n.endsWith('.js')).sort() : []) {
     if (!fs.existsSync(path.join(destRoot, 'workflows', name))) errors.push(`Claude bundle: missing workflow workflows/${name}`);
   }
-  // A citation into the bundle's own content tree; prose that merely names the build output
-  // directory (hook-schemas.md's install notes) is fine.
-  const repoRelative = `${CLAUDE_DISTRIBUTION_AGENT_DIR}/`;
-  const citation = new RegExp(`${repoRelative.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:agents|rules|skills)/`);
-  for (const file of walkFilesAbs(destRoot)) {
-    if (!file.endsWith('.md')) continue;
-    if (citation.test(fs.readFileSync(file, 'utf-8'))) {
-      errors.push(`Claude bundle: ${path.relative(destRoot, file)} cites repo-relative ${repoRelative}`);
-    }
-  }
-  errors.push(...unrewrittenInvocationErrors(destRoot));
   const hooksPath = path.join(destRoot, 'hooks', 'hooks.json');
   if (!fs.existsSync(hooksPath) || !fs.readFileSync(hooksPath, 'utf-8').includes('BLACKHOLE_PLUGIN_ROOT')) {
     errors.push('Claude bundle: hooks/hooks.json has no SessionStart BLACKHOLE_PLUGIN_ROOT export');

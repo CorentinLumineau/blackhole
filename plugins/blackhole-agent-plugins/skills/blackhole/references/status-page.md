@@ -1,7 +1,7 @@
 # Status Page — One Live View of the Campaign
 
 The owner checks campaign state on one page instead of asking the agent. The page is fed by
-`bun run scripts/campaign-status.ts --json` (the same counts as the text dashboard, `coordinator-dashboard.md`
+`bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts --json` (the same counts as the text dashboard, `coordinator-dashboard.md`
 § Status page) and published to **one** place per harness. It never gets a second link. Claude
 Code shows a live Data dashboard fed by one `ArtifactData` batch (`--db-batch`); `--html` is the Cursor and local-file view.
 
@@ -15,7 +15,7 @@ everything below; the text dashboard is unaffected.
 | Campaign start, after bootstrap and before the first spawn | `coordinator` (Pattern B) or the main-chat orchestrator (Pattern C) |
 | Every checkpoint write — `checkpoint-protocol.md` § Write order, step 5 | `orchestrator` |
 | The main chat hands the turn back while workers are still in flight (Pattern C) | main-chat orchestrator |
-| `status` mode / the owner asks for status | whoever runs `bun run scripts/campaign-status.ts` |
+| `status` mode / the owner asks for status | whoever runs `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts` |
 
 A refresh is cheap and idempotent: regenerate, then update the existing view. Online it reads the
 forge counts, then two adapter reads per open PR the board shows (`prView` for the review label and
@@ -61,8 +61,8 @@ facts come from the owner or the orchestrator; each has one home (ADR-052):
 |------|------|-----------|------|
 | Headline (one sentence) | checkpoint `## Headline` | orchestrator | every checkpoint write |
 | Blocking the run (one line each) | checkpoint `## Blocking the run` (`none` when nothing blocks) | orchestrator | every checkpoint write |
-| Scope (in, parked, deferred, blocked upstream, out; date and optional reason) | `config.json` → `campaign_scope.entries` | the coordinator (Pattern B) or the main-chat orchestrator (Pattern C), with `bun scripts/campaign-record.ts scope` | the launch configuration gate, and every owner scope change |
-| Owner decisions (journal source; the Decisions panel reads the journal, not this file directly) | `owner-decisions.json` | the coordinator (Pattern B) or the main-chat orchestrator (Pattern C), with `bun scripts/campaign-record.ts decision` | every owner answer to a gate, and every scope or priority instruction |
+| Scope (in, parked, deferred, blocked upstream, out; date and optional reason) | `config.json` → `campaign_scope.entries` | the coordinator (Pattern B) or the main-chat orchestrator (Pattern C), with `bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-record.ts scope` | the launch configuration gate, and every owner scope change |
+| Owner decisions (journal source; the Decisions panel reads the journal, not this file directly) | `owner-decisions.json` | the coordinator (Pattern B) or the main-chat orchestrator (Pattern C), with `bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-record.ts decision` | every owner answer to a gate, and every scope or priority instruction |
 
 In Pattern B the orchestrator records only an answer given to it directly, never one the
 coordinator relayed, so each answer is written once (`clarify-gates.md` § Chat feedback intake,
@@ -70,9 +70,9 @@ item 6). Only the record script writes these two files (atomic, checked, a repea
 nothing, and re-recording an entry keeps its place and date):
 
 ```bash
-bun scripts/campaign-record.ts scope --kind in --text "Open issues in milestone v2.0" --filter
-bun scripts/campaign-record.ts scope --kind parked --text "Theme editor" --refs 111 --reason "another team owns it"
-bun scripts/campaign-record.ts decision --text "Park the theme editor: another team owns it" --refs 111
+bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-record.ts scope --kind in --text "Open issues in milestone v2.0" --filter
+bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-record.ts scope --kind parked --text "Theme editor" --refs 111 --reason "another team owns it"
+bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-record.ts decision --text "Park the theme editor: another team owns it" --refs 111
 ```
 
 `--filter` marks the line the launch gate writes for the issue filter, and replaces the previous
@@ -90,30 +90,30 @@ plugin version, and the Roadmap row — the same top ranks and held lines as the
 ## Refresh procedure
 
 0. Where Claude Code subagent transcripts are on disk, record the runtime worker cost first:
-   `bun run scripts/worker-context-report.ts --transcripts <the project's ~/.claude/projects directory> --record`
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/worker-context-report.ts --transcripts <the project's ~/.claude/projects directory> --record`
    (median first-turn context, spawns per merged PR, fix-round respawns; the report writes
    `worker-context.json`, which the status view reads). Skip it when no transcript directory is known: the view then shows no worker figures.
 1. Render the view for this harness. Claude Code publishes a live **Data dashboard** fed by
-   `bun run scripts/campaign-status.ts --db-batch .blackhole/.tmp/status-batch [--versions <list out_dir>]` (a `writes.json` of at most 50 store-document writes
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts --db-batch .blackhole/.tmp/status-batch [--versions <list out_dir>]` (a `writes.json` of at most 50 store-document writes
    plus the per-doc files it points at, derived from the same `StatusReport` as `--json`, so the counts never diverge;
    it reuses `--data`'s row writer, so the row files are also in `status-batch/rows/`); every other
-   harness renders `bun run scripts/campaign-status.ts --html`, which writes `.blackhole/.tmp/status.html` (override
+   harness renders `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts --html`, which writes `.blackhole/.tmp/status.html` (override
    with `--out <path>`) and prints the path. `--html` escapes every value and loads nothing from
    the network. With no `queue.json` yet (a fresh checkout holding only
-   `config.json`), run `bun run scripts/forge-sync.ts` first: it builds the queue and an empty ledger from
+   `config.json`), run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/forge-sync.ts` first: it builds the queue and an empty ledger from
    the forge (`forge-sync.md` § Queue builder script).
 2. Update the single view for this harness — the first matching row wins:
 
 
 ### Any other harness, or no artifact/canvas tool
 
-Run `bun run scripts/campaign-status.ts --html`, then print the path once per session (`📄 Status page: .blackhole/.tmp/status.html`).
+Run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts --html`, then print the path once per session (`📄 Status page: .blackhole/.tmp/status.html`).
 Later refreshes rewrite the same file silently.
 
 3. After the view is updated, record the refresh:
-   `bun run scripts/campaign-status.ts --record-refresh <the file step 1 wrote: status-batch/writes.json, or status.html>`.
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts --record-refresh <the file step 1 wrote: status-batch/writes.json, or status.html>`.
    It stores that file's mtime in `.blackhole/status-refresh.json` (per machine, never committed), and
-   `bun run scripts/campaign-status.ts --stale-check` exits 1 with the refresh command while
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts --stale-check` exits 1 with the refresh command while
    `queue.json`, `findings-ledger.json` or `owner-decisions.json` is newer than it. A failed refresh is never recorded.
 
 ## Page layout

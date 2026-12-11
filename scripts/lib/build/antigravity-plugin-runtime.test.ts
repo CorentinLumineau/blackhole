@@ -191,6 +191,8 @@ describe('antigravityPluginRuntimeErrors', () => {
         'utf-8',
       );
       finalizeAntigravityPluginBundle(destRoot);
+      fs.mkdirSync(path.join(destRoot, 'hooks', 'patterns'), { recursive: true });
+      fs.writeFileSync(path.join(destRoot, 'hooks', 'patterns', 'file-patterns.json'), '{}');
 
       expect(antigravityPluginRuntimeErrors(destRoot)).toEqual([]);
     });

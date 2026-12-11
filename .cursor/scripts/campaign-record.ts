@@ -1,0 +1,421 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import { readJsonFile } from './lib/fs.ts';
+import {
+  addDecision,
+  addScopeEntry,
+  isConceptRejection,
+  isIsoDate,
+  readDecisions,
+  readScopeEntries,
+  writeDecisionsFile,
+  writeJsonAtomic,
+} from './lib/campaign-status/record.ts';
+import { parseParkJson, parseResolveJson, readJsonIn, readSource } from './lib/campaign-status/record-json.ts';
+import { latestRoute } from './lib/route-artifacts.ts';
+import {
+  addPendingDecision,
+  askOrPark,
+  readPendingDecisions,
+  resolvePendingDecision,
+  retiredSleepModeWarning,
+  wakeBatch,
+  writePendingDecisions,
+  type PendingDecision,
+  type PendingOption,
+} from './lib/campaign-status/pending-decisions.ts';
+import { SCOPE_KINDS, type OwnerDecision, type QueueIssue, type ScopeEntry, type ScopeKind } from './lib/campaign-status/types.ts';
+import { readBudgetPanel } from './lib/campaign-status/budget.ts';
+import { USAGE_HISTORY_FILE } from './lib/usage-history.ts';
+import {
+  buildDecideReport,
+  DECIDE_BASELINE_FILE,
+  doneIssues,
+  legacySleepBaseline,
+  parseDecideBaseline,
+  planWakeUps,
+  publishDecideState,
+  publishLine,
+  type DecideBaseline,
+  type PublishResult,
+} from './lib/campaign-status/decide-round.ts';
+import { detectStateKind } from './lib/repo-state-kind.ts';
+import { reconcileHold, resolveStateStore, systemHoldDeps, type HoldDeps } from './lib/campaign-status/keep-awake.ts';
+import {
+  blockedReturnDecisions,
+  ownerGateConfig,
+  ownerGateDecisions,
+  systemOwnerGateReader,
+  type OwnerGateRead,
+  type OwnerGateReader,
+} from './lib/campaign-status/owner-gate.ts';
+import { resolveHost } from './lib/usage-source.ts';
+import { resolveUsageBudget } from './lib/usage-budget.ts';
+
+// Records what the owner said so the status page shows it without a hand-kept file
+// (`status-page.md` § What the orchestrator records), the owner questions parked for the decision
+// round (`decision-parking.md`), and the run's keep-awake hold (`keep-awake.md`):
+//
+//   scope    --kind <in|parked|deferred|blocked-upstream|out> --text "<what>" [--reason "<why>"]
+//            [--refs 12,14] [--filter] [--date YYYY-MM-DD]       → config.json campaign_scope.entries
+//   decision --text "<one line>" [--refs 12] [--date YYYY-MM-DD] → owner-decisions.json
+//   park     --question "<q>" --options "A: why|B|C" --recommended A [--evidence "<text>"]
+//            [--refs 12,14] [--gate <name>]                      → pending-decisions.json
+//   park     --json-in <file|->                                  → the same, from a JSON object; prints the parked row as JSON (decision-parking.md)
+//   ask [--owner-gated]                                          → prints `ask`, `park` or `recommended` (askOrPark)
+//   decide                                                       → prints the report since the last round and the batched round as JSON
+//                                                                  (parked decisions, owner-gated PRs, blocked owner questions);
+//                                                                  records this round's baseline in decide-baseline.json
+//   keep-awake --workers <n> [--wake-armed]                      → takes the local hold while n > 0 or a wake is armed, releases it otherwise
+//                                                                  (.tmp/keep-awake-hold.json)
+//   rearm                                                        → prints the wake-ups to keep armed as JSON (keep-awake.md § Wake-ups)
+//   resolve  --id PD-1 --answer "<text>" [--date YYYY-MM-DD]     → pending-decisions.json + owner-decisions.json
+//   resolve  --json-in <file|->                                  → the same, from a JSON object; prints the recorded decision as JSON
+//
+// All take --campaign-dir (default ./.blackhole). Re-running scope, decision or park changes nothing.
+
+const USAGE =
+  'Usage: bun scripts/campaign-record.ts scope --kind <in|parked|deferred|blocked-upstream|out> --text <text> ' +
+  '[--reason <text>] [--refs 1,2] [--filter] [--date YYYY-MM-DD] | decision --text <text> [--refs 1,2] [--date YYYY-MM-DD] ' +
+  '| park --question <text> --options "A: consequence|B" --recommended <label> [--evidence <text>] [--refs 1,2] [--gate <name>] | park --json-in <file|-> ' +
+  '| ask [--owner-gated] | decide | keep-awake --workers <n> [--wake-armed] | rearm | resolve --id PD-<n> --answer <text> [--date YYYY-MM-DD] | resolve --json-in <file|-> [--campaign-dir <dir>]';
+
+type Flags = {
+  kind?: string; text?: string; reason?: string; refs?: string; date?: string; filter: boolean; wakeArmed: boolean; ownerGated: boolean; campaignDir: string; workers?: string;
+  question?: string; options?: string; recommended?: string; evidence?: string; gate?: string; id?: string; answer?: string; jsonIn?: string;
+};
+
+function parseFlags(argv: string[]): Flags {
+  const flags: Flags = { filter: false, wakeArmed: false, ownerGated: false, campaignDir: path.join(process.cwd(), '.blackhole') };
+  const valued: Record<string, keyof Flags> = {
+    '--kind': 'kind', '--text': 'text', '--reason': 'reason', '--refs': 'refs', '--date': 'date', '--campaign-dir': 'campaignDir',
+    '--question': 'question', '--options': 'options', '--recommended': 'recommended', '--evidence': 'evidence',
+    '--gate': 'gate', '--id': 'id', '--answer': 'answer', '--workers': 'workers', '--json-in': 'jsonIn',
+  };
+  for (let i = 0; i < argv.length; i++) {
+    const key = valued[argv[i]];
+    if (key) {
+      const value = argv[i + 1];
+      if (value === undefined || value.startsWith('--')) throw new Error(`${argv[i]} needs a value. ${USAGE}`);
+      (flags as Record<string, unknown>)[key] = key === 'campaignDir' ? path.resolve(value) : value;
+      i++;
+    } else if (argv[i] === '--filter') {
+      flags.filter = true;
+    } else if (argv[i] === '--owner-gated') {
+      flags.ownerGated = true;
+    } else if (argv[i] === '--wake-armed') {
+      flags.wakeArmed = true;
+    } else {
+      throw new Error(`Unknown argument "${argv[i]}". ${USAGE}`);
+    }
+  }
+  return flags;
+}
+
+function parseRefs(refs: string | undefined): number[] | undefined {
+  if (refs === undefined) return undefined;
+  const out = refs.split(',').map((r) => r.trim().replace(/^#/, ''));
+  if (out.some((r) => !/^\d+$/.test(r) || Number(r) <= 0)) throw new Error(`--refs takes issue or PR numbers, e.g. 12,14. ${USAGE}`);
+  return [...new Set(out.map(Number))];
+}
+
+function requireText(text: string | undefined, flag = '--text'): string {
+  const t = (text ?? '').trim();
+  if (!t) throw new Error(`${flag} is required. ${USAGE}`);
+  if (t.includes('\n')) throw new Error(`${flag} is one line.`);
+  return t;
+}
+
+/** `"A: consequence|B"` → options; the label is the text before the first ": ". */
+function parseOptions(raw: string | undefined): PendingOption[] {
+  return requireText(raw, '--options').split('|').map((o) => {
+    const at = o.indexOf(': ');
+    const label = (at < 0 ? o : o.slice(0, at)).trim();
+    const consequence = at < 0 ? '' : o.slice(at + 2).trim();
+    return consequence ? { label, consequence } : { label };
+  });
+}
+
+/** Field flags a `--json-in` object replaces; mixing them is refused before any state is read. */
+const JSON_IN_FIELD_FLAGS: Record<string, keyof Flags> = {
+  '--question': 'question', '--options': 'options', '--recommended': 'recommended', '--evidence': 'evidence',
+  '--refs': 'refs', '--gate': 'gate', '--id': 'id', '--answer': 'answer', '--date': 'date',
+};
+
+function jsonInObject(flags: Flags, readInput: (src: string) => string): Record<string, unknown> | undefined {
+  if (flags.jsonIn === undefined) return undefined;
+  const mixed = Object.keys(JSON_IN_FIELD_FLAGS).filter((flag) => flags[JSON_IN_FIELD_FLAGS[flag]] !== undefined);
+  if (mixed.length) throw new Error(`--json-in replaces the field flags; remove ${mixed.join(', ')}.`);
+  return readJsonIn(flags.jsonIn, readInput);
+}
+
+const today = (now: Date): string => now.toISOString().slice(0, 10);
+
+function dateOf(flags: Flags, now: Date): string {
+  const d = flags.date ?? today(now);
+  if (!isIsoDate(d)) throw new Error(`--date must be YYYY-MM-DD, got "${d}".`);
+  return d;
+}
+
+function readConfig(campaignDir: string): Record<string, unknown> {
+  const configPath = path.join(campaignDir, 'config.json');
+  if (!fs.existsSync(configPath)) throw new Error(`${configPath} is absent: the launch configuration gate writes it first.`);
+  return readJsonFile(configPath, configPath) as Record<string, unknown>;
+}
+
+/** The last round's baseline; a missing or malformed file falls back once to a retired sleep baseline, else null. */
+function readDecideBaseline(campaignDir: string, config: Record<string, unknown>): DecideBaseline | null {
+  const file = path.join(campaignDir, DECIDE_BASELINE_FILE);
+  if (!fs.existsSync(file)) return legacySleepBaseline(config);
+  try {
+    return parseDecideBaseline(readJsonFile(file, file));
+  } catch {
+    return null;
+  }
+}
+
+/** What replaces each retired sleep-mode subcommand (ADR-059 amendment). */
+const RETIRED: Record<string, string> = {
+  sleep:
+    '`sleep` was retired (ADR-059 amendment): parking is the default, `run` and `catchup` hold keep-awake while work is in flight ' +
+    '(`keep-awake --workers <n>`), and an unattended start passes `--unattended`.',
+  wake: '`wake` was retired (ADR-059 amendment): run `/blackhole decide` (`campaign-record.ts decide`) for the report and the round.',
+};
+
+function readOptionalJson(file: string): unknown {
+  return fs.existsSync(file) ? readJsonFile(file, file) : null;
+}
+
+/** `queue.json`'s issues, or null when there is no queue yet. */
+function readQueueIssues(campaignDir: string): Record<string, QueueIssue> | null {
+  const queue = readOptionalJson(path.join(campaignDir, 'queue.json')) as { issues?: Record<string, QueueIssue> } | null;
+  return queue?.issues ?? null;
+}
+
+/**
+ * Derives `{ issue, body_hash }` when resolving a parked `concept-approval` decision so
+ * `route-artifacts.ts` can verify the approval against the issue's current `route.body_hash`.
+ */
+function conceptApprovalForResolve(
+  campaignDir: string,
+  decision: PendingDecision,
+  answer: string,
+): { issue: number; body_hash: string } | undefined {
+  if (decision.gate !== 'concept-approval' || isConceptRejection(answer)) return undefined;
+  if (decision.blocks.length === 0) {
+    throw new Error(`Cannot resolve concept-approval ${decision.id}: no blocked issue in blocks.`);
+  }
+  const ledger = readOptionalJson(path.join(campaignDir, 'findings-ledger.json')) as Parameters<typeof latestRoute>[0];
+  const queue = readOptionalJson(path.join(campaignDir, 'queue.json')) as Parameters<typeof latestRoute>[1];
+  const issue =
+    decision.blocks.find((b) => {
+      const r = latestRoute(ledger, queue, b);
+      return r?.needs_design === true || r?.needs_brainstorm === true;
+    }) ?? decision.blocks[0];
+  const route = latestRoute(ledger, queue, issue);
+  const bodyHash = typeof route?.body_hash === 'string' ? route.body_hash.trim() : '';
+  if (!bodyHash) {
+    throw new Error(`Cannot resolve concept-approval ${decision.id}: issue #${issue} has no route.body_hash.`);
+  }
+  return { issue, body_hash: bodyHash };
+}
+/** The status page's budget panel for this host, now. */
+const readBudget = (campaignDir: string, config: Record<string, unknown>, now: Date) =>
+  readBudgetPanel(config, resolveHost(campaignDir, process.env), Math.floor(now.getTime() / 1000), path.join(campaignDir, USAGE_HISTORY_FILE));
+
+/** `usage_budget.coordination.role`; an invalid block counts as solo, so no peer is woken on a guess. */
+function coordinationRole(config: Record<string, unknown>): string {
+  try {
+    return resolveUsageBudget(config).coordination.role;
+  } catch {
+    return 'solo';
+  }
+}
+
+/** Publishes the decide-round state files after a write (`decision-parking.md` § Decide round); tests pass a fake. */
+export type Publisher = (campaignDir: string, message: string) => PublishResult;
+
+export const systemPublisher: Publisher = (campaignDir, message) => {
+  const repoRoot = path.dirname(campaignDir);
+  const configured = (readOptionalJson(path.join(campaignDir, 'config.json')) as { target_branch?: unknown } | null)?.target_branch;
+  return publishDecideState({
+    campaignDir,
+    store: resolveStateStore(campaignDir, process.env),
+    kind: detectStateKind(repoRoot),
+    targetBranch: typeof configured === 'string' && configured ? configured : 'main',
+    message,
+  });
+};
+
+/** `output` plus the publish line; a JSON output stays parseable, so its line goes to stderr. */
+function published(output: string, json: boolean, result: PublishResult): string {
+  const line = publishLine(result);
+  if (!line) return output;
+  if (json) {
+    process.stderr.write(`${line}\n`);
+    return output;
+  }
+  return `${output}\n${line}`;
+}
+
+/**
+ * Runs one record command and returns the line to print. Throws on bad input; writes nothing then.
+ * `hold` makes the keep-awake inhibitor's process calls (`keep-awake.ts`); tests pass a fake.
+ */
+export function runRecord(
+  argv: string[],
+  now: Date = new Date(),
+  hold: HoldDeps = systemHoldDeps,
+  ownerGate: OwnerGateReader = systemOwnerGateReader,
+  readInput: (src: string) => string = readSource,
+  publish: Publisher = systemPublisher,
+): string {
+  const [sub, ...rest] = argv;
+  if (sub !== undefined && Object.hasOwn(RETIRED, sub)) throw new Error(RETIRED[sub]);
+  const flags = parseFlags(rest);
+  if (!fs.existsSync(flags.campaignDir)) throw new Error(`No campaign found at ${flags.campaignDir}.`);
+
+  if (sub === 'scope') {
+    const kind = (flags.kind ?? '').replace(/-/g, '_');
+    if (!(SCOPE_KINDS as readonly string[]).includes(kind)) throw new Error(`--kind must be one of ${SCOPE_KINDS.join(', ').replace(/_/g, '-')}. ${USAGE}`);
+    const entry: ScopeEntry = { kind: kind as ScopeKind, text: requireText(flags.text), set_at: dateOf(flags, now) };
+    if (flags.reason?.trim()) entry.reason = flags.reason.trim();
+    const refs = parseRefs(flags.refs);
+    if (refs) entry.refs = refs;
+    if (flags.filter) {
+      if (entry.kind !== 'in') throw new Error('--filter describes the issue filter, so it goes with --kind in.');
+      entry.filter = true;
+    }
+    const configPath = path.join(flags.campaignDir, 'config.json');
+    if (!fs.existsSync(configPath)) throw new Error(`${configPath} is absent: the launch configuration gate writes it first.`);
+    const config = readJsonFile(configPath, configPath) as Record<string, unknown> & { campaign_scope?: { entries?: unknown } };
+    const entries = addScopeEntry(readScopeEntries(config), entry);
+    writeJsonAtomic(configPath, { ...config, campaign_scope: { ...(config.campaign_scope ?? {}), entries } });
+    return `Scope: ${entry.kind.replace(/_/g, ' ')} — ${entry.text} (${entries.length} entries)`;
+  }
+
+  if (sub === 'decision') {
+    if (flags.kind || flags.reason || flags.filter) throw new Error(`decision takes --text, --refs and --date only. ${USAGE}`);
+    const refs = parseRefs(flags.refs);
+    const decision = { date: dateOf(flags, now), text: requireText(flags.text), ...(refs ? { refs } : {}) };
+    const decisions = addDecision(readDecisions(flags.campaignDir, true), decision);
+    writeDecisionsFile(flags.campaignDir, decisions);
+    const line = `Decision ${decision.date}: ${decision.text} (${decisions.length} recorded)`;
+    return published(line, false, publish(flags.campaignDir, `chore(state): decision ${decision.date}`));
+  }
+
+  if (sub === 'park') {
+    const json = jsonInObject(flags, readInput);
+    let fields: Omit<PendingDecision, 'id' | 'created_at'>;
+    if (json) {
+      fields = parseParkJson(json);
+    } else {
+      const options = parseOptions(flags.options);
+      const recommended = options.findIndex((o) => o.label === flags.recommended?.trim());
+      if (recommended < 0) throw new Error(`--recommended must name one of the options (${options.map((o) => o.label).join(', ')}).`);
+      fields = {
+        question: requireText(flags.question, '--question'),
+        options,
+        recommended,
+        ...(flags.evidence?.trim() ? { evidence: flags.evidence.trim() } : {}),
+        blocks: parseRefs(flags.refs) ?? [],
+        ...(flags.gate?.trim() ? { gate: flags.gate.trim() } : {}),
+      };
+    }
+    const before = readPendingDecisions(flags.campaignDir);
+    const { file, decision } = addPendingDecision(before, { ...fields, created_at: now.toISOString() });
+    writePendingDecisions(flags.campaignDir, file);
+    const sent = publish(flags.campaignDir, `chore(state): park ${decision.id}`);
+    if (json) return published(JSON.stringify(decision, null, 2), true, sent);
+    const blocks = decision.blocks.length ? `blocks ${decision.blocks.map((b) => `#${b}`).join(', ')}` : 'blocks nothing';
+    return published(`Parked ${decision.id}: ${decision.question} (${blocks}; ${file.decisions.length} waiting)`, false, sent);
+  }
+
+  if (sub === 'ask') return askOrPark(readConfig(flags.campaignDir), { ownerGated: flags.ownerGated });
+
+  if (sub === 'keep-awake') {
+    const workers = Number(flags.workers);
+    if (flags.workers === undefined || !/^\d+$/.test(flags.workers)) throw new Error(`keep-awake needs --workers <n>, the workers in flight. ${USAGE}`);
+    const stateStore = resolveStateStore(flags.campaignDir, process.env);
+    return reconcileHold(flags.campaignDir, stateStore, hold, now.toISOString(), { workers, wakeArmed: flags.wakeArmed });
+  }
+
+  if (sub === 'decide') {
+    // The round is the answer channel, not a gate: its cards ask directly, so parking is left as it
+    // was. It records its own baseline so the next round reports what ran since this one.
+    // Owner-gated PRs and blocked owner questions join the parked ones in the same sort; they are
+    // never parked, so their answers go to the orchestrator, not to `resolve`.
+    const config = readConfig(flags.campaignDir);
+    const parked = readPendingDecisions(flags.campaignDir).decisions;
+    const issues = readQueueIssues(flags.campaignDir);
+    // An absent `decisions.owner_gate` block is inert: no forge read, and nothing said about it.
+    const gateConfig = ownerGateConfig(config);
+    const usableGate = gateConfig && !('invalid' in gateConfig) ? gateConfig : null;
+    const gate: OwnerGateRead | null = usableGate
+      ? ownerGate(config, usableGate)
+      : gateConfig
+        ? { status: 'unavailable', reason: (gateConfig as { invalid: string }).invalid }
+        : null;
+    const gated = usableGate && gate?.status === 'ok' ? ownerGateDecisions(gate.prs, usableGate, issues, now.toISOString()) : [];
+    const asked = [...parked, ...gated];
+    const batch = wakeBatch([...asked, ...blockedReturnDecisions(issues, asked, now.toISOString())], issues);
+    const budget = readBudget(flags.campaignDir, config, now);
+    const report = buildDecideReport({
+      baseline: readDecideBaseline(flags.campaignDir, config),
+      issues,
+      budget,
+      pending: batch.total,
+      ...(gate?.status === 'unavailable' ? { ownerGateUnchecked: gate.reason } : {}),
+    });
+    const next: DecideBaseline = { at: now.toISOString(), done: issues ? doneIssues(issues) : null, weekly_pct: budget.weekly_pct };
+    writeJsonAtomic(path.join(flags.campaignDir, DECIDE_BASELINE_FILE), next);
+    const warning = retiredSleepModeWarning(config);
+    return JSON.stringify({ report, ...(warning ? { warning } : {}), ...batch }, null, 2);
+  }
+
+  if (sub === 'rearm') {
+    const config = readConfig(flags.campaignDir);
+    const runContext = readOptionalJson(path.join(flags.campaignDir, 'run-context.json')) as { route?: { schedule?: unknown } } | null;
+    const wake_ups = planWakeUps({
+      budget: readBudget(flags.campaignDir, config, now),
+      issues: readQueueIssues(flags.campaignDir) ?? {},
+      role: coordinationRole(config),
+      nowIso: now.toISOString(),
+    });
+    return JSON.stringify({ schedule: runContext?.route?.schedule === 'routine' ? 'routine' : 'turn', wake_ups }, null, 2);
+  }
+
+  if (sub === 'resolve') {
+    const json = jsonInObject(flags, readInput);
+    const input = json ? parseResolveJson(json) : undefined;
+    const answer = input ? input.answer : requireText(flags.answer, '--answer');
+    const { file, decision } = resolvePendingDecision(readPendingDecisions(flags.campaignDir), input ? input.id : requireText(flags.id, '--id'));
+    const conceptApproval = conceptApprovalForResolve(flags.campaignDir, decision, answer);
+    const record: OwnerDecision = {
+      date: dateOf(input ? { ...flags, date: input.date } : flags, now),
+      text: `${decision.question} → ${answer}`,
+      ...(decision.blocks.length ? { refs: decision.blocks } : {}),
+      ...(conceptApproval ? { concept_approval: conceptApproval } : {}),
+      id: decision.id,
+      answer,
+    };
+    const decisions = addDecision(readDecisions(flags.campaignDir, true), record);
+    writeDecisionsFile(flags.campaignDir, decisions);
+    writePendingDecisions(flags.campaignDir, file, true);
+    const sent = publish(flags.campaignDir, `chore(state): resolve ${decision.id}`);
+    if (json) return published(JSON.stringify(record, null, 2), true, sent);
+    const unblock = decision.blocks.length ? `Unblock ${decision.blocks.map((b) => `#${b}`).join(', ')}` : 'Nothing to unblock';
+    return published(`Resolved ${decision.id} → ${answer}. ${unblock} (${file.decisions.length} still pending)`, false, sent);
+  }
+
+  throw new Error(`Unknown subcommand "${sub ?? ''}". ${USAGE}`);
+}
+
+if (import.meta.main) {
+  try {
+    console.log(runRecord(process.argv.slice(2)));
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exit(1);
+  }
+}

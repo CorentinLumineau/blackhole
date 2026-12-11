@@ -8,7 +8,9 @@ disable-model-invocation: true
 # Blackhole
 
 Orchestrates issue implementation until the forge backlog is empty. Binding
-runbook: `plugins/blackhole-agent-plugins/skills/blackhole/references/blackhole-protocol.md`.
+runbook: `${BLACKHOLE_PLUGIN_ROOT}/skills/blackhole/references/blackhole-protocol.md`.
+
+Paths that start with `${BLACKHOLE_PLUGIN_ROOT}` mean this plugin's install directory (the directory three levels above this `SKILL.md`, i.e. `dirname "$(dirname "$(dirname <path-to-SKILL.md>)")"`). In consumer repos, set `BLACKHOLE_PLUGIN_ROOT` to that directory so every `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/...` command resolves to the bundled scripts there.
 
 ## Entry (Multitask Mode)
 
@@ -33,7 +35,7 @@ clarify in the foreground. Full flow: [claude-code-native.md](references/claude-
 
 On **Unharnessed** (one Python REPL tool, no subagent tool) the owner starts this skill with
 `/skill:blackhole <mode>`; Pattern C runs with headless child sessions as workers, each started
-from `bash()` with `bun run scripts/unharnessed-worker.ts` ([claude-code-native.md](references/claude-code-native.md) § Unharnessed).
+from `bash()` with `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/unharnessed-worker.ts` ([claude-code-native.md](references/claude-code-native.md) § Unharnessed).
 
 Direct `/blackhole run` or `/goal` in a single session: act as orchestrator (legacy Pattern A) — still follow all phases below.
 
@@ -51,12 +53,12 @@ Direct `/blackhole run` or `/goal` in a single session: act as orchestrator (leg
 | `hunt [kind]` | `hunt`, `hunt <kind>` | Orchestrator — manual kaizen wave (`kaizen.trigger: manual`, or any time regardless of trigger) |
 | `stop` (drain, default) | `stop`, `pause`, `drain the campaign` (drains a `catchup` like a `run`) | Orchestrator (foreground, Pattern C/A) or Coordinator relay → orchestrator (Pattern B) — see `phase-stop.md` |
 | `stop --abandon` | `stop --abandon`, `abandon`, `kill`, `abort`, `force stop` | Orchestrator/Coordinator, explicit opt-in only — see `phase-stop.md` |
-| `decide` | `decide`, "process the decisions", "answer the decisions" | Coordinator or main-chat orchestrator — show what ran since the last round, ask every parked owner decision, PR held by the configured owner gate (`decisions.owner_gate`) and blocked owner question in cards of at most four, most-blocking first, resolve each answer and promote what it unblocks; a forge it cannot read is named unchecked, never none; parking stays on (`bun scripts/campaign-record.ts decide`, [decision-parking.md](references/decision-parking.md)) |
+| `decide` | `decide`, "process the decisions", "answer the decisions" | Coordinator or main-chat orchestrator — show what ran since the last round, ask every parked owner decision, PR held by the configured owner gate (`decisions.owner_gate`) and blocked owner question in cards of at most four, most-blocking first, resolve each answer and promote what it unblocks; a forge it cannot read is named unchecked, never none; parking stays on (`bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-record.ts decide`, [decision-parking.md](references/decision-parking.md)) |
 | `campaign-audit` | `audit`, `campaign audit` | Read-only protocol conformance check |
 
 ## Phase 0: Bootstrap (ALL modes)
 
-**Native forge sync** — automatic, never AskQuestion to confirm. In `run` and `catchup` modes the sync is followed by the re-score (`bun run scripts/pareto-score.ts detect`, then `apply`: `forge-sync.md` § Score on ingest and re-score) before the launch summary, so the run starts from a current order.
+**Native forge sync** — automatic, never AskQuestion to confirm. In `run` and `catchup` modes the sync is followed by the re-score (`bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/pareto-score.ts detect`, then `apply`: `forge-sync.md` § Score on ingest and re-score) before the launch summary, so the run starts from a current order.
 
 1. **Config** — `.blackhole/config.json` (from `config-template.md` in this repo). In `run` and `catchup` modes
    this step also runs the **Campaign launch configuration gate** (`coordinator.md` § Bootstrap
@@ -75,11 +77,11 @@ Direct `/blackhole run` or `/goal` in a single session: act as orchestrator (leg
    substituting `{project-name}` from `.blackhole/config.json`'s `repo` field
    (`owner/repo-name` → `repo-name`) or `basename "$(pwd)"` when `repo` is absent or has no
    `/`. Additionally create `DESIGN.md` under the same skip-if-exists rule **only when**
-   `bash scripts/detect-frontend.sh` emits `frontend=yes`. Additionally create
+   `bash "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/detect-frontend.sh` emits `frontend=yes`. Additionally create
    `documentation/reference/journeys.md` under the same skip-if-exists rule **only when** the
    companion-file scaffold above is not skipped **and** `kaizen.enabled` is `true` **and**
    `kaizen.kinds` contains `ux-coherence`. When created (not skipped), run
-   `bun run --cwd <path> scripts/lib/companion-file-sync.ts --repo-root <path> --backfill-journeys-summary` to
+   `bun run --cwd <path> "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/lib/companion-file-sync.ts --repo-root <path> --backfill-journeys-summary` to
    upsert its `documentation/INDEX.md` row (idempotent; no-op when `documentation/INDEX.md`
    does not yet exist in the target repo).
    Full contract: [templates/companion-files/README.md](../templates/companion-files/README.md).
@@ -87,9 +89,9 @@ Direct `/blackhole run` or `/goal` in a single session: act as orchestrator (leg
    companions is `implementer.md` § Companion-file Sync (`companion-file-sync.md`) — no
    duplicate scaffold logic in this step.
 3. **State init** — `queue.json`, `findings-ledger.json`, `plans/`
-4. **Validate** — `bun run scripts/lib/state-write-guard.ts` on both JSON files (never `jq empty`
+4. **Validate** — `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/lib/state-write-guard.ts` on both JSON files (never `jq empty`
    alone — `blackhole-state.md` § Write protocol)
-5. **Forge sync** — `gh auth status` then [forge-sync.md](references/forge-sync.md). Sandbox: `full_network`. In `run` and `catchup` modes, run backlog hygiene (`bun run scripts/backlog-hygiene.ts`, `forge-sync.md` § Backlog hygiene) after the sync and before the Pareto re-score.
+5. **Forge sync** — `gh auth status` then [forge-sync.md](references/forge-sync.md). Sandbox: `full_network`. In `run` and `catchup` modes, run backlog hygiene (`bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/backlog-hygiene.ts`, `forge-sync.md` § Backlog hygiene) after the sync and before the Pareto re-score.
 6. **Dashboard** — print the text dashboard: open issues/PRs, new since sync, in-flight, LEDGER
    OPEN, ready set
 7. **Status page** — in `run` and `catchup` modes, publish or refresh the campaign's status page before the
@@ -168,7 +170,7 @@ Read-only conformance check (`campaign-audit`):
 | F-DRIFT-01 | declaration vs independent-scan conformance — see `build.ts` § facts |
 | F-DOCS-01 | Companion files present (`ARCHITECTURE.md`, `AGENTS.md`) / `documentation/decisions/INDEX.md` current on consumer repo — a row in either schema `scripts/detect-doc-schema.sh` detects (mercure, blackhole or foreign: a header carrying every column of one known schema) counts as current (read-only, report only) |
 | F-HUNT-01 | Kaizen hunt conformance (read-only, report only): (a) `hunt_state` watermark internally consistent — each kind key exists in `kaizen.kinds`, `waves <= kaizen.max_waves`, `exhausted` forced `true` once `waves` or `dry_waves` hits its stop threshold; (b) sample hunt-origin filed issues (ledger `phase: hunt` rows with `deferred_to_issue` set) — re-read the cited `file:line` against the issue's Verbatim-code excerpt, flag drift as STALE-since-filing (does not roll back); (c) cumulative filed-issue count per kind does not exceed `waves(kind) * 10` (the fixed per-wave cap) (upper-bound cap sanity check) |
-| F-PARITY-01 | Forge/queue parity (read-only, report only; descoped from #570 because `bun run verify` is offline-only): fetch open, campaign-scoped forge issues via the same `bun scripts/forge-scope.ts list-args`-scoped `gh issue list --state open --json number,labels --limit 200` call `forge-sync.md` §2/§4/§9 already use (`V-INT-02` — no second scope-filter implementation), then diff both directions against `queue.json`: (a) an in-scope open forge issue with no matching `queue.json` entry is a finding; (b) a `queue.json` entry whose `status` is not `merged`/`closed` (the terminal set `queue-dag.md` already defines) and whose forge issue is closed or absent from the fetch is a finding. On `gh auth status` failure or a failed list call, report "parity unchecked — forge unavailable" — never a silent clean pass. |
+| F-PARITY-01 | Forge/queue parity (read-only, report only; descoped from #570 because `bun run verify` is offline-only): fetch open, campaign-scoped forge issues via the same `bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/forge-scope.ts list-args`-scoped `gh issue list --state open --json number,labels --limit 200` call `forge-sync.md` §2/§4/§9 already use (`V-INT-02` — no second scope-filter implementation), then diff both directions against `queue.json`: (a) an in-scope open forge issue with no matching `queue.json` entry is a finding; (b) a `queue.json` entry whose `status` is not `merged`/`closed` (the terminal set `queue-dag.md` already defines) and whose forge issue is closed or absent from the fetch is a finding. On `gh auth status` failure or a failed list call, report "parity unchecked — forge unavailable" — never a silent clean pass. |
 | F-STALECITE-01 | Stale-issue-citation scan (read-only, report only, advisory): grep `src/**/*.md` for lines carrying both an `#NNN` reference and an open-framing marker on the same line — `future`, `not implemented`, `tracked issue`, `residual gap`, `deferred to` (case-insensitive) — then resolve each candidate `#NNN`'s forge state (`gh issue view N --json state`; reuse `F-PARITY-01`'s fetch when both codes run in the same audit pass rather than a second `gh` call) and report every candidate whose issue is CLOSED. A bare `#NNN` with no marker on the same line never fires — e.g. a `(ADR-NNN, #NNN)`-style attribution, or `doc-governance.md`'s own still-open `#464` citation ("tracked separately (issue #464)" — contains the `tracked` marker but #464 is open, so it correctly does not fire). Worked positive fixtures (pre-#583-fix text, `git show a90ac60^`): `blackhole-state.md`'s "not implemented by this section... (D4, tracked issue #468)" and "issue #474 follow-up" residual-gap bullet, and `implementer.md`'s "a future reviewer audit (#468)" — all three closed by #468/#557 and correctly fire against the pre-fix text. On `gh auth status` failure or a failed `gh issue view` call for any candidate, report "stale-citation scan unchecked — forge unavailable" — never a silent clean pass. |
 | F-STOP-01 | `queue.json` contains no `in-flight` entry naming a worker outside the currently-running set (`scripts/checks/stop-mode.check.ts`'s `assertNoOrphanedInFlight` — a pure invariant unit-tested in `scripts/verify.stop-mode.test.ts`; the guarantee is satisfied by construction via the drain/abandon procedures in `phase-stop.md`, not scanned by `bun run verify`) |
 | F-STAGE-01 | ADR-021 D1 staging contract self-consistency and producer conformance — `.blackhole/staged/<issue>/manifest.json`'s field names and enum values never silently drift between `blackhole-state.md` § Staging's own JSON example/field table and the `planner`/`investigator` producer prompts (`scripts/checks/staging-schema.check.ts`, `V-STAGE-01`/`V-STAGE-02`, scanned by `bun run verify`) |

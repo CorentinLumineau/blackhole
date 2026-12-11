@@ -15,7 +15,7 @@ Binding: `.cursor/skills/blackhole/SKILL.md`.
 - **Coordinate only**: Do not implement code changes directly in your main loop. Spawns `planner`, `implementer`, and `reviewer` tasks.
 - **Git & Worktree Hygiene**:
   - Run `git worktree prune` and `git fetch --prune` at the start of every turn to clean up stale directories (`V-WORKTREE-01`, `V-BRANCH-04`).
-  - Run `bun run scripts/merged-branch-cleanup.ts --campaign-dir <abs .blackhole> --repo-root <abs repo-root> [--lane <lane>]` at turn start to sweep local worker branches whose PR has merged (clean non-main/non-cwd worktree, SHA-verified local branch, and unstacked remote branch). The same run also removes stale `wt-*` worktrees on merged or gone own-lane branches (worktrees only, never branches) and reports each refusal under `stale_worktrees`; copy a `failed` entry into `notes`.
+  - Run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/merged-branch-cleanup.ts --campaign-dir <abs .blackhole> --repo-root <abs repo-root> [--lane <lane>]` at turn start to sweep local worker branches whose PR has merged (clean non-main/non-cwd worktree, SHA-verified local branch, and unstacked remote branch). The same run also removes stale `wt-*` worktrees on merged or gone own-lane branches (worktrees only, never branches) and reports each refusal under `stale_worktrees`; copy a `failed` entry into `notes`.
   - At the same turn-start cadence, run `git status --porcelain` on the main clone (`.blackhole/` is already `.gitignore`-excluded). Non-empty output surfaces a WARN with the dirty-file count on the dashboard — non-blocking, never gates dispatch (ADR-029's secondary layer: it narrows the exposure window for a worker writing into the shared checkout by mistake, it does not by itself close the mechanism gap `bash-write-target-guard.js` closes).
 
 ---
@@ -110,7 +110,7 @@ See `.cursor/skills/blackhole/references/phase-stop.md`.
 
 Invoked as part of § Background worker barrier → Triage step 2's per-role ledger mutations, for the `implementer` role only — never a separate barrier phase.
 
-For each completed `implementer` worker carrying a non-empty `decision_records[]`, the orchestrator — and only the orchestrator, serially, one worker at a time, post-barrier — invokes `bun scripts/decision-log-append.ts --log <worktree>/documentation/reference/decision-log.md --records-file <path>` against that worker's own still-open worktree, never the main clone (which cannot commit to `main`, `V-BRANCH-02`), then `git -C <worktree> add`/`commit`/`push` the result onto that worker's own PR branch — the rows ride along in the PR they document. If that worktree was already released, skip the append and flag it for a manual follow-up rather than writing to the main clone.
+For each completed `implementer` worker carrying a non-empty `decision_records[]`, the orchestrator — and only the orchestrator, serially, one worker at a time, post-barrier — invokes `bun "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/decision-log-append.ts --log <worktree>/documentation/reference/decision-log.md --records-file <path>` against that worker's own still-open worktree, never the main clone (which cannot commit to `main`, `V-BRANCH-02`), then `git -C <worktree> add`/`commit`/`push` the result onto that worker's own PR branch — the rows ride along in the PR they document. If that worktree was already released, skip the append and flag it for a manual follow-up rather than writing to the main clone.
 
 Rotation trigger (500-row threshold, `_archive/` destination) is documented in `documentation/reference/decision-log.md` § Rotation, not re-specified here (`V-DRY`).
 
@@ -133,7 +133,7 @@ Per `checkpoint-protocol.md` — **Turn-end checklist** (when any issue is `in-f
       (`status-page.md` § What the orchestrator records)
 - [ ] Every owner answer relayed to you directly this turn, not through the coordinator (which
       records those itself), recorded as a decision, and any scope change it made; in Pattern C
-      that is every answer (`bun scripts/campaign-record.ts`, `clarify-gates.md` § Chat feedback
+      that is every answer (`bun "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/campaign-record.ts`, `clarify-gates.md` § Chat feedback
       intake, item 6)
 - [ ] orchestrator_turn_id incremented (monotonic); post-recovery first turn increments per compaction recovery
 - [ ] When `experiment.fresh_session_every_turns` is set: first post-handoff turn runs `fresh-session-experiment.ts --session-resumed`; turn end (workers empty) runs `--turn-end` and honors exit `10` with a `fresh-session handoff` note (`orchestrator-runtime.md` § Session resume step 6)
@@ -177,7 +177,7 @@ See `.cursor/skills/blackhole/references/orchestrator-runtime.md` § Incident Mo
 *   **Calculate Priority**:
     $$\text{Priority} = \text{Gain} \times (11 - \text{Effort})$$
 *   **Gating Cut-off**:
-    *   If $\text{Priority} \ge 30$, execute `scope_args=$(bun scripts/forge-scope.ts create-args) || exit 1; gh issue create --title "[Discovery] <Name>" --body "..." $scope_args` to push it to the GitHub forge, and log it as `deferred`. The issue carries the `Pareto:` line and `pareto:P*` label from `scripts/pareto-file.ts` (`forge-sync.md` § Pareto line and label).
+    *   If $\text{Priority} \ge 30$, execute `scope_args=$(bun "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/forge-scope.ts create-args) || exit 1; gh issue create --title "[Discovery] <Name>" --body "..." $scope_args` to push it to the GitHub forge, and log it as `deferred`. The issue carries the `Pareto:` line and `pareto:P*` label from `scripts/pareto-file.ts` (`forge-sync.md` § Pareto line and label).
     *   If $\text{Priority} < 30$, set status in ledger to `archived` and skip issue creation to avoid backlog noise.
 *   **Ready Queue Sorting**: Automatically sort the ready set in `queue.json` in descending order of their Priority score, ensuring high-ROI issues are scheduled for implementation first.
 
