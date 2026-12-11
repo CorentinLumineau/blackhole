@@ -103,23 +103,43 @@ export const writeDependencies = (
   blockedBy: DependencyRef[],
   native: NativeDependencyChannel,
   bodies: BodyChannel,
+  initial?: { edges: NativeEdge[] | null; body?: string },
 ): ForgeDependencies => {
   const want = dedupeRefs(blockedBy, forge);
-  const edges = native.list(target);
+  const edges = initial !== undefined ? initial.edges : native.list(target);
   const wantNative = edges ? want.filter((ref) => ref.via === 'native' || (ref.via !== 'body' && native.holds(ref, target))) : [];
   const nativeKeys = new Set(wantNative.map((r) => refKey(r, forge)));
   const wantBody = want.filter((ref) => !nativeKeys.has(refKey(ref, forge)));
+  let nextNative: DependencyRef[] = [];
   if (edges) {
     const have = new Set(edges.map((e) => refKey(e.ref, forge)));
-    for (const edge of edges) if (!nativeKeys.has(refKey(edge.ref, forge))) native.remove(target, edge);
-    for (const ref of wantNative) if (!have.has(refKey(ref, forge))) native.add(target, ref);
+    const kept: DependencyRef[] = [];
+    for (const edge of edges) {
+      if (!nativeKeys.has(refKey(edge.ref, forge))) native.remove(target, edge);
+      else kept.push(edge.ref);
+    }
+    const added: DependencyRef[] = [];
+    for (const ref of wantNative) {
+      if (!have.has(refKey(ref, forge))) {
+        native.add(target, ref);
+        added.push(ref);
+      }
+    }
+    nextNative = [...kept, ...added].map((r): DependencyRef => ({ ...r, via: 'native' }));
   }
   // No PR yet: there is no body to hold a line, so only the native channel is written.
+  let finalBody = '';
   if (target.pr != null) {
-    const body = bodies.read(target.pr);
-    if (!sameKeys(parseBodyRefs(body, repo, forge), wantBody, forge)) bodies.write(target.pr, writeBodyRefs(body, wantBody, repo, forge));
+    const body = initial?.body !== undefined ? initial.body : bodies.read(target.pr);
+    if (!sameKeys(parseBodyRefs(body, repo, forge), wantBody, forge)) {
+      finalBody = writeBodyRefs(body, wantBody, repo, forge);
+      bodies.write(target.pr, finalBody);
+    } else {
+      finalBody = body;
+    }
   }
-  return readDependencies(forge, repo, target, native, bodies);
+  const fromBody = parseBodyRefs(finalBody, repo, forge).map((r): DependencyRef => ({ ...r, via: 'body' }));
+  return { native: edges !== null, blockedBy: dedupeRefs([...nextNative, ...fromBody], forge) };
 };
 
 /**
