@@ -303,11 +303,10 @@ describe('checkExhaustiveMarkerParity (V-SHAPE-01, second leg)', () => {
 });
 
 describe('runChecks live tree', () => {
-  test('V-SHAPE-01 passes against the live router.ts / types.ts pair, both legs', () => {
+  test('V-SHAPE-01 and V-SHAPE-01-EXHAUSTIVE pass against the live router.ts / types.ts pair and exhaustive docs', () => {
     const results = runChecks();
-    const rows = results.filter((r) => r.id === 'V-SHAPE-01');
-    expect(rows.length).toBe(2);
-    expect(rows.every((r) => r.ok === true)).toBe(true);
+    expect(results.map((r) => r.id)).toEqual(['V-SHAPE-01', 'V-SHAPE-01-EXHAUSTIVE']);
+    expect(results.every((r) => r.ok === true)).toBe(true);
   });
 
   test('live router.ts parses to a non-empty required-key set', () => {

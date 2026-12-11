@@ -1,18 +1,26 @@
 import { readOriginUrl } from '../forge-detection.ts';
-import { runGhApi, runGhApiJson, runGhApiRestJson, runGhApiText } from './cli.ts';
 import {
-  changePrBase,
-  updatePrBranch,
-  listChecks,
-  listPrFiles,
-  listIssues,
-  listPrs,
+  runGhApi,
+  runGhApiAsync,
+  runGhApiJsonAsync,
+  runGhApiRestJson,
+  runGhApiRestJsonAsync,
+  runGhApiTextAsync,
+} from './cli.ts';
+import {
+  changePrBaseAsync,
+  updatePrBranchAsync,
+  listChecksAsync,
+  listPrFilesAsync,
+  listIssuesAsync,
+  listPrsAsync,
   mapRestIssue,
   mapRestPr,
-  removeLabel,
+  removeLabelAsync,
   repoSlugFromOrigin,
-  viewIssue,
+  viewIssueAsync,
   viewPr,
+  viewPrAsync,
   type RestIssueRow,
   type RestPrRow,
 } from './github-rest.ts';
@@ -67,31 +75,51 @@ type RestStackRow = {
   pull_requests?: { number: number; state: string; head?: { ref?: string; sha?: string } }[];
 };
 
+/** Open stacks of one page of rows, each with its open members. */
+const openStacksOf = (rows: RestStackRow[]): ForgeStack[] =>
+  rows
+    .filter((row) => row.open === true)
+    .map((row) => ({
+      number: row.number,
+      open: true,
+      base: row.base?.ref ?? '',
+      members: (row.pull_requests ?? [])
+        .filter((pr) => pr.state === 'open')
+        .map((pr) => ({ number: pr.number, state: pr.state, headRef: pr.head?.ref ?? '', headSha: pr.head?.sha ?? '' })),
+    }));
+
+const stacksEndpoint = (repo: string, page: number): string => `repos/${repo}/stacks?per_page=${BLOCKER_PAGE}&page=${page}`;
+const stacksReadError = (stderr: string): Error => new Error(stderr.trim() || 'reading the native stacks failed');
+const stacksOverrun = (repo: string): Error => new Error(`${repo} lists more than ${BLOCKER_PAGE * BLOCKER_MAX_PAGES} native stacks`);
+
 /**
  * Every open native stack of `repo`, with its open members. Pages of 100, at most
  * `BLOCKER_MAX_PAGES`; an overrun or any non-zero status throws, because an unread stack list must
- * never look like "no stacks".
+ * never look like "no stacks". Blocking: `scripts/stack-repair.ts` is a synchronous call chain.
  */
 export function listNativeStacks(repo: string): ForgeStack[] {
   const stacks: ForgeStack[] = [];
   for (let page = 1; page <= BLOCKER_MAX_PAGES; page++) {
-    const result = runGhApi('GET', `repos/${repo}/stacks?per_page=${BLOCKER_PAGE}&page=${page}`);
-    if (result.status !== 0) throw new Error(result.stderr.trim() || 'reading the native stacks failed');
+    const result = runGhApi('GET', stacksEndpoint(repo, page));
+    if (result.status !== 0) throw stacksReadError(result.stderr);
     const rows = JSON.parse(result.stdout || '[]') as RestStackRow[];
-    for (const row of rows) {
-      if (row.open !== true) continue;
-      stacks.push({
-        number: row.number,
-        open: true,
-        base: row.base?.ref ?? '',
-        members: (row.pull_requests ?? [])
-          .filter((pr) => pr.state === 'open')
-          .map((pr) => ({ number: pr.number, state: pr.state, headRef: pr.head?.ref ?? '', headSha: pr.head?.sha ?? '' })),
-      });
-    }
+    stacks.push(...openStacksOf(rows));
     if (rows.length < BLOCKER_PAGE) return stacks;
   }
-  throw new Error(`${repo} lists more than ${BLOCKER_PAGE * BLOCKER_MAX_PAGES} native stacks`);
+  throw stacksOverrun(repo);
+}
+
+/** Async counterpart to `listNativeStacks`. */
+export async function listNativeStacksAsync(repo: string): Promise<ForgeStack[]> {
+  const stacks: ForgeStack[] = [];
+  for (let page = 1; page <= BLOCKER_MAX_PAGES; page++) {
+    const result = await runGhApiAsync('GET', stacksEndpoint(repo, page));
+    if (result.status !== 0) throw stacksReadError(result.stderr);
+    const rows = JSON.parse(result.stdout || '[]') as RestStackRow[];
+    stacks.push(...openStacksOf(rows));
+    if (rows.length < BLOCKER_PAGE) return stacks;
+  }
+  throw stacksOverrun(repo);
 }
 
 // Every call is a REST call through `gh api` (ADR-048). The porcelain commands (`gh issue list`,
@@ -100,11 +128,14 @@ export function listNativeStacks(repo: string): ForgeStack[] {
 
 export class GitHubForgeAdapter implements ForgeAdapter {
   readonly forge = 'github' as const;
+  private readonly prBodyCache = new Map<number, string>();
+  private readonly nativeEdgesCache = new Map<number, NativeEdge[] | null>();
+  private readonly issueIdCache = new Map<string, { id: number; isPr: boolean }>();
 
   constructor(readonly repo: string) {}
 
   async authStatus(): Promise<ForgeAuthStatus> {
-    const result = runGhApi('GET', this.repo ? `repos/${this.repo}` : 'rate_limit');
+    const result = await runGhApiAsync('GET', this.repo ? `repos/${this.repo}` : 'rate_limit');
     if (result.error?.code === 'ENOENT') {
       return {
         ok: false,
@@ -125,40 +156,44 @@ export class GitHubForgeAdapter implements ForgeAdapter {
   }
 
   async issueList(filter: IssueListFilter = {}): Promise<ForgeIssue[]> {
-    return listIssues(this.repo, filter);
+    return listIssuesAsync(this.repo, filter);
   }
 
   async issueCreate(params: IssueCreateParams): Promise<ForgeIssue> {
     const body = { title: params.title, body: params.body, labels: params.labels ?? [] };
-    return mapRestIssue(runGhApiRestJson<RestIssueRow>('POST', `repos/${this.repo}/issues`, body));
+    return mapRestIssue(await runGhApiRestJsonAsync<RestIssueRow>('POST', `repos/${this.repo}/issues`, body));
   }
 
   async issueEdit(number: number, params: IssueEditParams): Promise<void> {
     const body: IssueEditParams = {};
     if (params.title) body.title = params.title;
     if (params.body) body.body = params.body;
-    runGhApiRestJson('PATCH', `repos/${this.repo}/issues/${number}`, body);
+    await runGhApiRestJsonAsync('PATCH', `repos/${this.repo}/issues/${number}`, body);
   }
 
   async issueClose(number: number, reason: 'completed' | 'not_planned' | 'duplicate'): Promise<void> {
     const state_reason = reason === 'duplicate' ? 'not_planned' : reason;
-    runGhApiRestJson('PATCH', `repos/${this.repo}/issues/${number}`, { state: 'closed', state_reason });
+    await runGhApiRestJsonAsync('PATCH', `repos/${this.repo}/issues/${number}`, { state: 'closed', state_reason });
   }
 
   async issueComment(number: number, body: string): Promise<void> {
-    runGhApiRestJson('POST', `repos/${this.repo}/issues/${number}/comments`, { body });
+    await runGhApiRestJsonAsync('POST', `repos/${this.repo}/issues/${number}/comments`, { body });
   }
 
   async prList(filter: { state?: 'open' | 'closed' | 'all'; limit?: number } = {}): Promise<ForgePr[]> {
-    return listPrs(this.repo, filter.state ?? 'open', filter.limit ?? 100);
+    const prs = await listPrsAsync(this.repo, filter.state ?? 'open', filter.limit ?? 100);
+    for (const pr of prs) this.prBodyCache.set(pr.number, pr.body);
+    return prs;
   }
 
   async prView(number: number): Promise<ForgePr> {
-    return viewPr(this.repo, number);
+    const pr = await viewPrAsync(this.repo, number);
+    this.prBodyCache.set(pr.number, pr.body);
+    return pr;
   }
 
   async prCreate(params: PrCreateParams): Promise<ForgePr> {
-    return mapRestPr(runGhApiRestJson<RestPrRow>('POST', `repos/${this.repo}/pulls`, params));
+    return mapRestPr(await runGhApiRestJsonAsync<RestPrRow>('POST', `repos/${this.repo}/pulls`, params));
   }
 
   /** A pull request's conversation is an issue thread, so this is the issue comment endpoint. */
@@ -168,11 +203,11 @@ export class GitHubForgeAdapter implements ForgeAdapter {
 
   async labelAdd(entity: { type: 'issue' | 'pr'; number: number }, labels: string[]): Promise<void> {
     if (labels.length === 0) return;
-    runGhApiRestJson('POST', `repos/${this.repo}/issues/${entity.number}/labels`, { labels });
+    await runGhApiRestJsonAsync('POST', `repos/${this.repo}/issues/${entity.number}/labels`, { labels });
   }
 
   async labelRemove(entity: { type: 'issue' | 'pr'; number: number }, labels: string[]): Promise<void> {
-    for (const label of labels) removeLabel(this.repo, entity.number, label);
+    for (const label of labels) await removeLabelAsync(this.repo, entity.number, label);
   }
 
   async claim(issue: number, lane: string, user: string, lease?: ClaimLease): Promise<ClaimResult> {
@@ -209,15 +244,17 @@ export class GitHubForgeAdapter implements ForgeAdapter {
     return upsertStateCommentWithOps(
       {
         listComments: async () =>
-          runGhApiRestJson<Array<{ id: number; body?: string }>>(
-            'GET',
-            `repos/${this.repo}/issues/${issue}/comments?per_page=100`,
+          (
+            await runGhApiRestJsonAsync<Array<{ id: number; body?: string }>>(
+              'GET',
+              `repos/${this.repo}/issues/${issue}/comments?per_page=100`,
+            )
           ).map((c) => ({ id: c.id, body: c.body ?? '' })),
         createComment: async (text) => {
-          runGhApiRestJson('POST', `repos/${this.repo}/issues/${issue}/comments`, { body: text });
+          await runGhApiRestJsonAsync('POST', `repos/${this.repo}/issues/${issue}/comments`, { body: text });
         },
         updateComment: async (id, text) => {
-          runGhApiRestJson('PATCH', `repos/${this.repo}/issues/comments/${id}`, { body: text });
+          await runGhApiRestJsonAsync('PATCH', `repos/${this.repo}/issues/comments/${id}`, { body: text });
         },
       },
       markerPrefix,
@@ -225,8 +262,8 @@ export class GitHubForgeAdapter implements ForgeAdapter {
     );
   }
 
-  private ensurePhaseLabel(label: string, spec: PhaseLabelSpec): void {
-    const res = runGhApi('POST', `repos/${this.repo}/labels`, {
+  private async ensurePhaseLabel(label: string, spec: PhaseLabelSpec): Promise<void> {
+    const res = await runGhApiAsync('POST', `repos/${this.repo}/labels`, {
       name: label,
       color: spec.color,
       description: spec.description,
@@ -240,8 +277,8 @@ export class GitHubForgeAdapter implements ForgeAdapter {
     return {
       readLabels: async (target) =>
         target.type === 'issue'
-          ? mapRestIssue(viewIssue(this.repo, target.number)).labels.map((l) => l.name)
-          : requireLabels(viewPr(this.repo, target.number).labels, target),
+          ? mapRestIssue(await viewIssueAsync(this.repo, target.number)).labels.map((l) => l.name)
+          : requireLabels((await viewPrAsync(this.repo, target.number)).labels, target),
       ensureLabel: async (label, spec) => this.ensurePhaseLabel(label, spec),
       labelAdd: (target, label) => this.labelAdd(target, [label]),
       labelRemove: (target, label) => this.labelRemove(target, [label]),
@@ -249,7 +286,7 @@ export class GitHubForgeAdapter implements ForgeAdapter {
   }
 
   async viewerLogin(): Promise<string> {
-    return runGhApiRestJson<{ login: string }>('GET', 'user').login;
+    return (await runGhApiRestJsonAsync<{ login: string }>('GET', 'user')).login;
   }
 
   /** GitHub creates a label on first use, so `ensureLabel` is a no-op. */
@@ -257,41 +294,41 @@ export class GitHubForgeAdapter implements ForgeAdapter {
     const assignees = (issue: number) => `repos/${this.repo}/issues/${issue}/assignees`;
     return {
       read: async (issue) => {
-        const row = mapRestIssue(viewIssue(this.repo, issue));
+        const row = mapRestIssue(await viewIssueAsync(this.repo, issue));
         return { state: row.state, labels: row.labels.map((l) => l.name), assignees: row.assignees ?? [], updatedAt: row.updatedAt };
       },
-      prActivity: async (issue) => latestClosingPrActivity(listPrs(this.repo, 'open', 100), issue),
+      prActivity: async (issue) => latestClosingPrActivity(await listPrsAsync(this.repo, 'open', 100), issue),
       ensureLabel: async () => {},
       labelAdd: (issue, label) => this.labelAdd({ type: 'issue', number: issue }, [label]),
       labelRemove: (issue, label) => this.labelRemove({ type: 'issue', number: issue }, [label]),
       assign: async (issue, user) => {
-        runGhApiRestJson('POST', assignees(issue), { assignees: [user] });
+        await runGhApiRestJsonAsync('POST', assignees(issue), { assignees: [user] });
       },
       unassign: async (issue, user) => {
-        runGhApiRestJson('DELETE', assignees(issue), { assignees: [user] });
+        await runGhApiRestJsonAsync('DELETE', assignees(issue), { assignees: [user] });
       },
     };
   }
 
   async prChecks(number: number): Promise<ForgeCheck[]> {
-    const pr = viewPr(this.repo, number);
-    return listChecks(this.repo, pr.headRefOid ?? '');
+    const pr = await viewPrAsync(this.repo, number);
+    return listChecksAsync(this.repo, pr.headRefOid ?? '');
   }
 
   async prFiles(number: number): Promise<string[]> {
-    return listPrFiles(this.repo, number);
+    return listPrFilesAsync(this.repo, number);
   }
 
   async prChangeBase(number: number, base: string): Promise<PrChangeBaseResult> {
-    return changePrBase(this.repo, number, base);
+    return changePrBaseAsync(this.repo, number, base);
   }
 
   async prUpdateBranch(number: number, expectedHeadSha: string): Promise<PrUpdateBranchResult> {
-    return updatePrBranch(this.repo, number, expectedHeadSha);
+    return updatePrBranchAsync(this.repo, number, expectedHeadSha);
   }
 
   async stacks(): Promise<ForgeStack[]> {
-    return listNativeStacks(this.repo);
+    return listNativeStacksAsync(this.repo);
   }
 
   async getDependencies(target: DependencyTarget): Promise<ForgeDependencies> {
@@ -299,7 +336,19 @@ export class GitHubForgeAdapter implements ForgeAdapter {
   }
 
   async setDependencies(target: DependencyTarget, blockedBy: DependencyRef[]): Promise<ForgeDependencies> {
-    return writeDependencies('github', this.repo, target, blockedBy, this.nativeDependencies(), this.prBodies());
+    const hasCachedEdges = target.issue == null || this.nativeEdgesCache.has(target.issue);
+    const cachedBody = target.pr != null ? this.prBodyCache.get(target.pr) : undefined;
+    const initial = hasCachedEdges
+      ? {
+          edges: target.issue == null ? [] : this.nativeEdgesCache.get(target.issue)!,
+          ...(cachedBody !== undefined ? { body: cachedBody } : {}),
+        }
+      : undefined;
+    try {
+      return writeDependencies('github', this.repo, target, blockedBy, this.nativeDependencies(), this.prBodies(), initial);
+    } finally {
+      if (target.issue != null) this.nativeEdgesCache.delete(target.issue);
+    }
   }
 
   /**
@@ -312,7 +361,7 @@ export class GitHubForgeAdapter implements ForgeAdapter {
   async getSubIssues(parent: number): Promise<SubIssueList> {
     const children: number[] = [];
     for (let page = 1; page <= BLOCKER_MAX_PAGES; page++) {
-      const result = runGhApi('GET', `repos/${this.repo}/issues/${parent}/sub_issues?per_page=${BLOCKER_PAGE}&page=${page}`);
+      const result = await runGhApiAsync('GET', `repos/${this.repo}/issues/${parent}/sub_issues?per_page=${BLOCKER_PAGE}&page=${page}`);
       if (result.status !== 0) {
         if (page === 1 && isUnavailable(result.stderr)) return { supported: false, children: [] };
         throw new Error(result.stderr.trim() || `reading the sub-issues of issue #${parent} failed`);
@@ -324,18 +373,18 @@ export class GitHubForgeAdapter implements ForgeAdapter {
     throw new Error(`issue #${parent} lists more than ${BLOCKER_PAGE * BLOCKER_MAX_PAGES} sub-issues`);
   }
 
-  private subIssueId(child: number): number {
-    const row = runGhApiRestJson<{ id: number; pull_request?: unknown }>('GET', `repos/${this.repo}/issues/${child}`);
+  private async subIssueId(child: number): Promise<number> {
+    const row = await runGhApiRestJsonAsync<{ id: number; pull_request?: unknown }>('GET', `repos/${this.repo}/issues/${child}`);
     if (row.pull_request) throw new Error(`#${child} is a pull request; GitHub sub-issues join issues only`);
     return row.id;
   }
 
   async addSubIssue(parent: number, child: number): Promise<void> {
-    runGhApiRestJson('POST', `repos/${this.repo}/issues/${parent}/sub_issues`, { sub_issue_id: this.subIssueId(child) });
+    await runGhApiRestJsonAsync('POST', `repos/${this.repo}/issues/${parent}/sub_issues`, { sub_issue_id: await this.subIssueId(child) });
   }
 
   async removeSubIssue(parent: number, child: number): Promise<void> {
-    runGhApiRestJson('DELETE', `repos/${this.repo}/issues/${parent}/sub_issue`, { sub_issue_id: this.subIssueId(child) });
+    await runGhApiRestJsonAsync('DELETE', `repos/${this.repo}/issues/${parent}/sub_issue`, { sub_issue_id: await this.subIssueId(child) });
   }
 
   /**
@@ -355,23 +404,36 @@ export class GitHubForgeAdapter implements ForgeAdapter {
         for (let page = 1; page <= BLOCKER_MAX_PAGES; page++) {
           const result = runGhApi('GET', `${endpoint(issue)}?per_page=${BLOCKER_PAGE}&page=${page}`);
           if (result.status !== 0) {
-            if (page === 1 && isUnavailable(result.stderr)) return null;
+            if (page === 1 && isUnavailable(result.stderr)) {
+              this.nativeEdgesCache.set(issue, null);
+              return null;
+            }
             throw new Error(result.stderr.trim() || `reading the blockers of issue #${issue} failed`);
           }
           const rows = JSON.parse(result.stdout || '[]') as RestBlockerRow[];
           for (const row of rows) {
             const repo = row.repository_url?.split('/repos/')[1] ?? this.repo;
+            this.issueIdCache.set(`${repo}#${row.number}`, { id: row.id, isPr: Boolean(row.pull_request) });
             edges.push({ ref: { repo, number: row.number, kind: row.pull_request ? 'pr' : 'issue' }, handle: row.id });
           }
-          if (rows.length < BLOCKER_PAGE) return edges;
+          if (rows.length < BLOCKER_PAGE) {
+            this.nativeEdgesCache.set(issue, edges);
+            return edges;
+          }
         }
         throw new Error(`issue #${issue} lists more than ${BLOCKER_PAGE * BLOCKER_MAX_PAGES} blockers`);
       },
       holds: (ref, target) => target.issue != null && ref.repo === this.repo && ref.kind === 'issue',
       add: ({ issue }, ref) => {
-        const row = runGhApiRestJson<{ id: number; pull_request?: unknown }>('GET', `repos/${ref.repo}/issues/${ref.number}`);
-        if (row.pull_request) throw new Error(`#${ref.number} is a pull request; GitHub blocked_by joins issues only`);
-        runGhApiRestJson('POST', endpoint(issue as number), { issue_id: row.id });
+        const key = `${ref.repo}#${ref.number}`;
+        let info = this.issueIdCache.get(key);
+        if (!info) {
+          const row = runGhApiRestJson<{ id: number; pull_request?: unknown }>('GET', `repos/${ref.repo}/issues/${ref.number}`);
+          info = { id: row.id, isPr: Boolean(row.pull_request) };
+          this.issueIdCache.set(key, info);
+        }
+        if (info.isPr) throw new Error(`#${ref.number} is a pull request; GitHub blocked_by joins issues only`);
+        runGhApiRestJson('POST', endpoint(issue as number), { issue_id: info.id });
       },
       remove: ({ issue }, edge) => {
         runGhApiRestJson('DELETE', `${endpoint(issue as number)}/${edge.handle}`);
@@ -381,9 +443,16 @@ export class GitHubForgeAdapter implements ForgeAdapter {
 
   private prBodies(): BodyChannel {
     return {
-      read: (pr) => viewPr(this.repo, pr).body,
+      read: (pr) => {
+        const cached = this.prBodyCache.get(pr);
+        if (cached !== undefined) return cached;
+        const body = viewPr(this.repo, pr).body;
+        this.prBodyCache.set(pr, body);
+        return body;
+      },
       write: (pr, body) => {
         runGhApiRestJson('PATCH', `repos/${this.repo}/pulls/${pr}`, { body });
+        this.prBodyCache.set(pr, body);
       },
     };
   }
@@ -397,17 +466,17 @@ export class GitHubForgeAdapter implements ForgeAdapter {
     });
   }
 
-  listWorkflowRuns(sha: string): Promise<
+  async listWorkflowRuns(sha: string): Promise<
     { id: number; name: string; head_sha: string; conclusion: string | null }[]
   > {
-    return Promise.resolve(
-      runGhApiJson<{
+    return (
+      await runGhApiJsonAsync<{
         workflow_runs: { id: number; name: string; head_sha: string; conclusion: string | null }[];
-      }>(`repos/${this.repo}/actions/runs?head_sha=${sha}&per_page=20`).workflow_runs,
-    );
+      }>(`repos/${this.repo}/actions/runs?head_sha=${sha}&per_page=20`)
+    ).workflow_runs;
   }
 
-  listWorkflowJobs(runId: number): Promise<
+  async listWorkflowJobs(runId: number): Promise<
     {
       id: number;
       name: string;
@@ -416,8 +485,8 @@ export class GitHubForgeAdapter implements ForgeAdapter {
       steps?: { name: string; conclusion: string | null; number: number }[];
     }[]
   > {
-    return Promise.resolve(
-      runGhApiJson<{
+    return (
+      await runGhApiJsonAsync<{
         jobs: {
           id: number;
           name: string;
@@ -425,12 +494,12 @@ export class GitHubForgeAdapter implements ForgeAdapter {
           run_id: number;
           steps?: { name: string; conclusion: string | null; number: number }[];
         }[];
-      }>(`repos/${this.repo}/actions/runs/${runId}/jobs?per_page=100`).jobs,
-    );
+      }>(`repos/${this.repo}/actions/runs/${runId}/jobs?per_page=100`)
+    ).jobs;
   }
 
   getJobLog(jobId: number): Promise<string> {
-    return Promise.resolve(runGhApiText(`repos/${this.repo}/actions/jobs/${jobId}/logs`));
+    return runGhApiTextAsync(`repos/${this.repo}/actions/jobs/${jobId}/logs`);
   }
 
   /** The logs of every failed job in the run, joined (REST equivalent of `gh run view --log-failed`). */

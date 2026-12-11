@@ -7,7 +7,7 @@ Antigravity has no `/goal` command — this prompt replaces it when the coordina
 
 ```
 Implement ALL open issues on the forge until zero open issues and zero open
-PRs remain, following plugins/blackhole/skills/blackhole/SKILL.md (binding).
+PRs remain, following ${BLACKHOLE_PLUGIN_ROOT}/skills/blackhole/SKILL.md (binding).
 
 Act as ORCHESTRATOR only:
 - Spawn planner, implementer, and reviewer subagents for worker tasks

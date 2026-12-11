@@ -14,6 +14,7 @@ import type { Host } from './run-context.ts';
 export type PaceGateThresholds = {
   maxAgeSeconds: number;
   stopPct: number;
+  fiveHourStopPct: number;
   throttlePct: number;
   throttleRatio: number;
   scaleUpRatio: number;
@@ -27,9 +28,12 @@ export type PaceGateVerdict = {
   wake_at: number | null;
 };
 
+export const DEFAULT_FIVE_HOUR_STOP_PCT = 85;
+
 export const DEFAULT_PACE_GATE: PaceGateThresholds = {
   maxAgeSeconds: 600,
-  stopPct: 95,
+  stopPct: 92,
+  fiveHourStopPct: DEFAULT_FIVE_HOUR_STOP_PCT,
   throttlePct: 80,
   throttleRatio: 1.2,
   scaleUpRatio: 0.7,
@@ -153,8 +157,10 @@ export const resolvePaceGateThresholds = (config: Record<string, unknown>): Pace
   const pace = (((config.resource_policy ?? {}) as Record<string, unknown>).pace ?? {}) as Record<string, unknown>;
   if (pace.stop_pct === undefined) return { ...DEFAULT_PACE_GATE };
   if (typeof pace.stop_pct !== 'number') throw new Error('resource_policy.pace.stop_pct must be a number');
-  return { ...DEFAULT_PACE_GATE, stopPct: pace.stop_pct };
+  return { ...DEFAULT_PACE_GATE, stopPct: pace.stop_pct, fiveHourStopPct: pace.stop_pct };
 };
+
+const stopThresholdFor = (name: WindowName, t: PaceGateThresholds): number => (name === 'five_hour' ? t.fiveHourStopPct : t.stopPct);
 
 export const evaluatePaceGate = (
   limits: RateLimits | null,
@@ -164,8 +170,14 @@ export const evaluatePaceGate = (
   t: PaceGateThresholds,
   unavailableReason = 'rate limits unavailable — pace gate not applied',
   compartments?: BaselineInput,
+  options?: { staleCache?: boolean },
 ): PaceGateVerdict => {
-  if (limits === null) return { verdict: 'unavailable', concurrency: current, reasons: [unavailableReason], wake_at: null };
+  if (limits === null) {
+    if (options?.staleCache) {
+      return { verdict: 'THROTTLE', concurrency: Math.min(1, current), reasons: [unavailableReason], wake_at: null };
+    }
+    return { verdict: 'unavailable', concurrency: current, reasons: [unavailableReason], wake_at: null };
+  }
   const notes: string[] = [];
   const stop: CompartmentBreach[] = [];
   const throttle: string[] = [];
@@ -175,7 +187,8 @@ export const evaluatePaceGate = (
       notes.push(`${name} absent`);
       continue;
     }
-    if (w.used_percentage >= t.stopPct) stop.push({ reason: `${name} ${w.used_percentage}% >= ${t.stopPct}%`, wakeAt: w.resets_at });
+    const stopPct = stopThresholdFor(name, t);
+    if (w.used_percentage >= stopPct) stop.push({ reason: `${name} ${w.used_percentage}% >= ${stopPct}%`, wakeAt: w.resets_at });
   }
   const weekly = limits.seven_day ? windowPace(limits.seven_day, WINDOW_SECONDS.seven_day, now) : null;
   if (weekly !== null && weekly > t.throttleRatio) throttle.push(`seven_day pace ${weekly.toFixed(2)} > ${t.throttleRatio}`);

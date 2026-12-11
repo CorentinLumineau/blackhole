@@ -14,12 +14,19 @@ const resolveFromRoot = (p: string): string => (path.isAbsolute(p) ? p : path.jo
 export const STATUS_COMMAND = `bun run "${path.resolve(import.meta.dir, '..', '..', 'campaign-status.ts')}"`;
 
 const USAGE =
-  `Usage: ${STATUS_COMMAND} [config-summary | target [--stated <repo>] [--json] | usage-caps --enabled <true|false> [--stop-workers-at <6-100>] [--target-at-reset <1-100|none>]] [--json | --html [--out <path>] | --data <dir> | --db-batch <dir> [--versions <dir>] | --stale-check | --record-refresh <file> | --summary [--mode run|catchup] [--usage <json>] [--now <epoch s>] [--json] [--unattended] [catchup only: --usage-file <path> --floor <pct> --no-spawn-at <pct> --stop-workers-at <pct> --lane <name>]] [--campaign-dir <dir>] [--no-gh]`;
+  `Usage: ${STATUS_COMMAND} [config-summary | target [--stated <repo>] [--json] | usage-caps --enabled <true|false> [--stop-workers-at <6-100>] [--target-at-reset <1-100|none>]] [--json | --html [--out <path>] | --data <dir> | --db-batch <dir> [--versions <dir>] | --stale-check | --record-refresh <file> | --summary [--mode run|catchup] [--usage <json>] [--now <epoch s>] [--json] [--unattended] [catchup only: --usage-file <path> --floor <pct> --no-spawn-at <pct> --stop-workers-at <pct> --lane <name> --parallel-max <n>]] [--campaign-dir <dir>] [--no-gh]`;
 
 const pctFlag = (flags: Record<string, string>, name: string): number | null => {
   if (flags[name] === undefined) return null;
   const value = Number(flags[name]);
   if (!Number.isFinite(value) || value <= 0 || value > 100) throw new Error(`${name} must be a number in (0, 100]. ${USAGE}`);
+  return value;
+};
+
+const capFlag = (flags: Record<string, string>, name: string): number | null => {
+  if (flags[name] === undefined) return null;
+  const value = Number(flags[name]);
+  if (!Number.isInteger(value) || value < 1) throw new Error(`${name} must be a positive integer. ${USAGE}`);
   return value;
 };
 
@@ -31,6 +38,7 @@ const catchupArgs = (flags: Record<string, string>): CatchupArgs => ({
   noSpawnAt: pctFlag(flags, '--no-spawn-at'),
   stopWorkersAt: pctFlag(flags, '--stop-workers-at'),
   lane: flags['--lane'] ?? null,
+  parallelMax: capFlag(flags, '--parallel-max'),
 });
 
 /**
@@ -59,7 +67,7 @@ export function parseStatusArgs(argv: string[]): StatusArgs {
   let now: number | null = null;
   let summaryMode = 'run';
   const catchupFlags: Record<string, string> = {};
-  const CATCHUP_FLAGS = ['--usage-file', '--floor', '--weekly-target', '--five-hour-target', '--no-spawn-at', '--stop-workers-at', '--lane'];
+  const CATCHUP_FLAGS = ['--usage-file', '--floor', '--weekly-target', '--five-hour-target', '--no-spawn-at', '--stop-workers-at', '--lane', '--parallel-max'];
 
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--campaign-dir' && argv[i + 1]) {

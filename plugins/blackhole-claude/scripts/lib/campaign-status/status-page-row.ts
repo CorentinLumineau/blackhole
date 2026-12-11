@@ -16,8 +16,10 @@ export type StatusPageInput = {
   enabled: boolean;
   /** Whether this host publishes the page as an artifact. */
   publishExpected: boolean;
-  /** `status-artifact.json`, or null when absent. */
+  /** `status-artifact.json`, or null when absent or unreadable. */
   artifact: StatusArtifact | null;
+  /** Parse error when `status-artifact.json` exists but cannot be parsed as JSON. */
+  artifactError?: string | null;
   /** The shipped template's `bh-template-version`, or null when unreadable. */
   templateVersion: number | null;
   nowIso: string;
@@ -28,7 +30,7 @@ const PUBLISH: GateOption = { label: 'Publish new', description: 'Publish a new 
 const REFRESH: GateOption = { label: 'Refresh template', description: 'Rewrite the page with the current template, keeping hand edits.' };
 const accept = (description: string): GateOption => ({ label: 'Accept', description });
 
-/** The Status page row for the stored page's state (seven states: off, no host page, never published, reachable, unreachable, not probed, stale template). */
+/** The Status page row for the stored page's state (eight states: off, no host page, unreadable, never published, reachable, unreachable, not probed, stale template). */
 export function statusPageRow(p: StatusPageInput): LaunchRow {
   const base = { key: 'status_page' as const, label: 'Status page', header: 'Status page', adjustable: true };
   if (!p.enabled) {
@@ -37,7 +39,15 @@ export function statusPageRow(p: StatusPageInput): LaunchRow {
   if (!p.publishExpected) {
     return { ...base, adjustable: false, value: 'none on this host', consequence: `This host has no artifact tool; follow the run with ${STATUS_COMMAND}.` };
   }
-  if (!p.artifact?.url) {
+  if (p.artifactError) {
+    return {
+      ...base,
+      value: `unreadable (status-artifact.json: ${p.artifactError})`,
+      consequence: 'status-artifact.json is corrupt: reuse another artifact or publish a new one.',
+      options: [REUSE, PUBLISH],
+    };
+  }
+  if (typeof p.artifact?.url !== 'string' || !p.artifact.url.trim()) {
     return { ...base, value: 'never published', consequence: 'A new page is published before the first spawn.', options: [accept('Publish a new page before the first spawn.'), REUSE] };
   }
   const { url, template_version: stored, last_probe: probe } = p.artifact;

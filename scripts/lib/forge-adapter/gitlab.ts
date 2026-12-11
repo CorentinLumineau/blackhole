@@ -336,7 +336,7 @@ export class GitLabForgeAdapter implements ForgeAdapter {
   // array — so synthesizing checks from it can only ever produce one `{ name: 'pipeline' }` row
   // regardless of how many jobs actually ran, violating the `ForgeAdapter` contract's per-check
   // shape that `gitea.ts`/`github.ts` both honor (V-SOLID-03). Reading GitLab's public REST API
-  // directly via `glab api` (parallel to `runGhApiJson` in cli.ts) gives one row per real
+  // directly via `glab api` (parallel to `runGhApiJsonAsync` in cli.ts) gives one row per real
   // pipeline job instead.
   async claim(issue: number, lane: string, user: string, lease?: ClaimLease): Promise<ClaimResult> {
     return claimIssue(this.claimOps(), issue, lane, user, lease);
