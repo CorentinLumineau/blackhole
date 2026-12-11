@@ -135,6 +135,15 @@ describe('wave-plan plan', () => {
     expect(r.err).toContain('held o/a#1: owner');
   });
 
+  test('a ready issue still carrying the park label needs-owner is scheduled when no owner_gate block is configured', () => {
+    const queue = { issues: { '1': { status: 'ready', pareto: p(10, 1), labels: ['needs-owner'] } } };
+    const r = run('plan', '--campaign-dir', campaign(queue, { repo: 'o/a', parallel_max: 4 }));
+    expect(r.code).toBe(0);
+    const plan = JSON.parse(r.out);
+    expect(plan.units.map((u: { issue: number }) => u.issue)).toEqual([1]);
+    expect(plan.held).toEqual([]);
+  });
+
   test('plan is read-only on queue.json', () => {
     const dir = campaign(light);
     const before = fs.readFileSync(path.join(dir, 'queue.json'));

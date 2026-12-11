@@ -1,4 +1,3 @@
-import { extractPathTokens } from './backlog-hygiene.ts';
 import { CAMPAIGN_BRANCH_TAIL } from './campaign-branch.ts';
 import { parseDependsFromBody, parseEpicParentFromBody } from '../forge-deps.ts';
 import { auditKey, isAuditIssue, issueMatchesScope, openAuditIssue, type CampaignScope } from '../forge-scope.ts';
@@ -154,72 +153,15 @@ export function readTouchPathsByLabel(config: SyncInput['config']): Record<strin
   return map;
 }
 
-const WORKSPACE_ROOT_SEGMENTS = new Set([
-  'apps',
-  'services',
-  'tools',
-  'packages',
-  'scripts',
-  'lib',
-  'src',
-  'components',
-  'docs',
-  'documentation',
-  '.github',
-  'ci',
-  'secrets',
-  'e2e',
-  'tests',
-]);
-
-const CLEAN_REPO_PATH_RE = /^(?:\.[A-Za-z0-9_-]+|[A-Za-z0-9_-]+)(?:\/[A-Za-z0-9._-]+)+(?:\/\*\*)?$/;
-const FILE_EXT_RE = /\.[A-Za-z0-9]{1,8}$/;
-
-/**
- * Deterministic repo-relative touch paths extracted from issue title/body tokens via `extractPathTokens`.
- * Ignores URLs, absolute/parent paths, label/branch tokens, and prose; normalizes directory-only
- * workspace paths (e.g. `apps/voyage` or `apps/voyage/`) to `apps/voyage/**`.
- */
-export function extractRepoTouchPaths(text: string): string[] {
-  const out: string[] = [];
-  const seen = new Set<string>();
-  for (const raw of extractPathTokens(text)) {
-    if (!raw || raw.includes('://') || raw.startsWith('/') || raw.startsWith('./') || raw.startsWith('../') || raw.startsWith('~') || raw.startsWith('#') || raw.startsWith('@')) {
-      continue;
-    }
-    const hadTrailingSlash = raw.endsWith('/');
-    const trimmed = hadTrailingSlash ? raw.replace(/\/+$/, '') : raw;
-    if (!trimmed.includes('/')) continue;
-    const firstSegment = trimmed.split('/')[0] ?? '';
-    if (!CLEAN_REPO_PATH_RE.test(trimmed)) continue;
-    const isFile = !hadTrailingSlash && FILE_EXT_RE.test(trimmed);
-    const isGlob = trimmed.endsWith('/**');
-    const isWorkspacePath = WORKSPACE_ROOT_SEGMENTS.has(firstSegment);
-    if (!isFile && !isGlob && !isWorkspacePath) continue;
-    const normalized = isFile || isGlob ? trimmed : `${trimmed}/**`;
-    if (!seen.has(normalized)) {
-      seen.add(normalized);
-      out.push(normalized);
-    }
-  }
-  return out;
-}
-
-/** The ingest stamp for a label set: the union of the paths its labels map to, else extracted path tokens, else `default_touch_paths`. */
-function stampTouchPaths(labels: string[], config: SyncInput['config'], byLabel: Record<string, string[]>, text?: string): string[] {
+/** The ingest stamp for a label set: the union of the paths its labels map to, else `default_touch_paths`. */
+function stampTouchPaths(labels: string[], config: SyncInput['config'], byLabel: Record<string, string[]>): string[] {
   const mapped = [...new Set(labels.flatMap((l) => (Object.hasOwn(byLabel, l) ? byLabel[l] : [])))];
-  if (mapped.length > 0) return mapped;
-  if (text) {
-    const extracted = extractRepoTouchPaths(text);
-    if (extracted.length > 0) return extracted;
-  }
-  return [...(config.default_touch_paths ?? [])];
+  return mapped.length > 0 ? mapped : [...(config.default_touch_paths ?? [])];
 }
 
 function ingest(i: ForgeIssue, input: SyncInput, sizePrefix: string, byLabel: Record<string, string[]>): SyncedEntry {
   const f = forgeFields(i, sizePrefix);
   const pareto = parseParetoLine(i.body ?? '');
-  const text = `${i.title}\n${i.body ?? ''}`;
   return {
     title: f.title,
     phase: 'handle',
@@ -229,7 +171,7 @@ function ingest(i: ForgeIssue, input: SyncInput, sizePrefix: string, byLabel: Re
     worktree: null,
     pr: null,
     migration_slot: false,
-    touch_paths: stampTouchPaths(f.labels, input.config, byLabel, text),
+    touch_paths: stampTouchPaths(f.labels, input.config, byLabel),
     size: f.size,
     labels: f.labels,
     milestone: f.milestone,
@@ -243,15 +185,10 @@ function ingest(i: ForgeIssue, input: SyncInput, sizePrefix: string, byLabel: Re
 
 function reconcile(entry: SyncedEntry, i: ForgeIssue, sizePrefix: string, scope: CampaignScope, config: SyncInput['config'], byLabel: Record<string, string[]>): SyncedEntry {
   const f = forgeFields(i, sizePrefix);
-  const text = `${i.title}\n${i.body ?? ''}`;
-  // Re-stamp only an entry holding the stamp its previous labels/text produced or `default_touch_paths` (a legacy ingest); any other value is a planner's and is kept.
+  // Re-stamp only an entry holding the stamp its previous labels produced or `default_touch_paths` (a legacy ingest); any other value is a planner's and is kept.
   const held = JSON.stringify(entry.touch_paths);
-  const stamped =
-    Array.isArray(entry.touch_paths) &&
-    (held === JSON.stringify(stampTouchPaths(entry.labels ?? [], config, byLabel, text)) ||
-      held === JSON.stringify(stampTouchPaths(entry.labels ?? [], config, byLabel)) ||
-      held === JSON.stringify(config.default_touch_paths ?? []));
-  const touchPaths = stamped ? { touch_paths: stampTouchPaths(f.labels, config, byLabel, text) } : {};
+  const stamped = Array.isArray(entry.touch_paths) && (held === JSON.stringify(stampTouchPaths(entry.labels ?? [], config, byLabel)) || held === JSON.stringify(config.default_touch_paths ?? []));
+  const touchPaths = stamped ? { touch_paths: stampTouchPaths(f.labels, config, byLabel) } : {};
   const deps = [...new Set([...(entry.depends_on ?? []), ...parseDependsFromBody(i.body ?? '')])];
   const { pareto: stored, kind: _kind, ...rest } = entry;
   const parsed = parseParetoLine(i.body ?? '');
