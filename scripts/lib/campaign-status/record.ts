@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { readJsonFile } from '../fs.ts';
+import { readJsonFile, writeJsonAtomic as writeJsonAtomicFile } from '../fs.ts';
 import { parseConceptApproval } from '../concept-approval.ts';
 import { installStateFile } from '../state-write-guard.ts';
 import { SCOPE_KINDS, type OwnerDecision, type ScopeEntry, type ScopeKind } from './types.ts';
@@ -149,10 +149,7 @@ export function writeDecisionsFile(campaignDir: string, decisions: OwnerDecision
 
 /** Writes `<file>.tmp`, parses it back, then renames it over `file`. */
 export function writeJsonAtomic(file: string, value: unknown): void {
-  const text = `${JSON.stringify(value, null, 2)}\n`;
-  fs.writeFileSync(`${file}.tmp`, text);
-  readJsonFile(`${file}.tmp`, `${file}.tmp`);
-  fs.renameSync(`${file}.tmp`, file);
+  writeJsonAtomicFile(file, value, { verifyReadBack: true });
 }
 
 export const isIsoDate = (v: string): boolean => DATE.test(v) && !Number.isNaN(Date.parse(v));

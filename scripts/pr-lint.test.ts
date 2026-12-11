@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { IS_WINDOWS } from './lib/test-fixtures.ts';
 
 const SCRIPT = path.resolve(import.meta.dir, 'pr-lint.sh');
 let dir: string;
@@ -55,7 +56,8 @@ const lint = (labels: string[], env: Record<string, string> = {}) => {
   return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString() };
 };
 
-describe('pr-lint ready label (V-GIT-01)', () => {
+// POSIX-only: spawns bash with #!/usr/bin/env bash stubs to execute scripts/pr-lint.sh.
+describe.skipIf(IS_WINDOWS)('pr-lint ready label (V-GIT-01)', () => {
   test('the ready label passes', () => {
     expect(lint(['ready']).code).toBe(0);
   });
@@ -85,7 +87,8 @@ describe('pr-lint ready label (V-GIT-01)', () => {
   });
 });
 
-describe('pr-lint exact Closes set (V-GIT-01)', () => {
+// POSIX-only: spawns bash with #!/usr/bin/env bash stubs to execute scripts/pr-lint.sh.
+describe.skipIf(IS_WINDOWS)('pr-lint exact Closes set (V-GIT-01)', () => {
   const group = (body: string, commits: string[]) =>
     lint(['ready'], { FAKE_BODY: body, FAKE_COMMITS: commits.join('\n') });
 

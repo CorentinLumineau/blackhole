@@ -6,7 +6,8 @@ import { runRecord } from '../../campaign-record.ts';
 import { NOT_PROBED } from './budget.ts';
 import { decisionsRow } from './launch-summary.ts';
 import { HOLD_FILE, LEGACY_SLEEP_HOLD_FILE, type HoldDeps } from './keep-awake.ts';
-import { buildDecideReport, CI_CHECK_IN_MINUTES, DECIDE_BASELINE_FILE, legacySleepBaseline, parseDecideBaseline, planWakeUps } from './decide-round.ts';
+import { buildDecideReport, CI_CHECK_IN_MINUTES, DECIDE_BASELINE_FILE, legacySleepBaseline, parseDecideBaseline, planWakeUps, publishDecideState, systemPublishDeps, type PublishDeps } from './decide-round.ts';
+import type { PushResult } from '../state-branch.ts';
 import type { BudgetPanel, QueueIssue } from './types.ts';
 
 // The decide round's report against the last-decide baseline, the keep-awake reconcile, re-armed
@@ -355,5 +356,150 @@ describe('a retired sleep_mode block outside campaign-record', () => {
     const record = JSON.parse(fs.readFileSync(path.join(dir, 'run-context.json'), 'utf-8'));
     expect(record.sleep_mode).toBeUndefined();
     expect(record.keep_awake).toEqual({ held: false, reason: 'no hold recorded' });
+  });
+});
+
+// A decide-round write reaches origin without a hand commit (`decision-parking.md` § Decide round).
+describe('publishDecideState', () => {
+  const git = (cwd: string, ...args: string[]): string => {
+    const r = Bun.spawnSync(['git', ...args], { cwd, env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
+    if (r.exitCode !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr.toString()}`);
+    return r.stdout.toString().trim();
+  };
+  /** A clone of a bare origin whose `main` tracks `.blackhole/` (config, run-context, one decision file). */
+  function trackedRepo(): { repo: string; origin: string; campaign: string } {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bh-publish-'));
+    dirs.push(root);
+    const origin = path.join(root, 'origin.git');
+    const repo = path.join(root, 'repo');
+    fs.mkdirSync(repo);
+    git(root, 'init', '--bare', '-b', 'main', origin);
+    git(repo, 'init', '-b', 'main');
+    git(repo, 'remote', 'add', 'origin', origin);
+    const campaign = path.join(repo, '.blackhole');
+    fs.mkdirSync(campaign);
+    fs.writeFileSync(path.join(campaign, 'config.json'), JSON.stringify({ target_branch: 'main' }));
+    fs.writeFileSync(path.join(campaign, 'run-context.json'), JSON.stringify({ route: { state_store: 'local' } }));
+    fs.writeFileSync(path.join(campaign, 'owner-decisions.json'), JSON.stringify({ decisions: [] }));
+    fs.writeFileSync(path.join(campaign, '.gitignore'), 'archive/\n');
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-m', 'init');
+    git(repo, 'push', 'origin', 'main');
+    return { repo, origin, campaign };
+  }
+  const originFile = (origin: string, rel: string): string => git(origin, 'show', `main:${rel}`);
+  const park = (campaign: string, extra: string[] = []) =>
+    runRecord(['park', '--question', 'Split #30?', '--options', 'Yes|No', '--recommended', 'No', '--campaign-dir', campaign, ...extra], NOW);
+  const unreachable: PublishDeps = { pushStateBranch: () => { throw new Error('state branch must not be pushed'); }, commitAndPush: () => { throw new Error('target branch must not be pushed'); } };
+
+  test('decision, park and resolve each reach origin/main and leave the tracked state clean', () => {
+    const { repo, origin, campaign } = trackedRepo();
+    expect(runRecord(['decision', '--text', 'Ship it', '--campaign-dir', campaign], NOW)).toContain('State: pushed target-branch');
+    expect(originFile(origin, '.blackhole/owner-decisions.json')).toContain('Ship it');
+    expect(park(campaign)).toContain('State: pushed target-branch');
+    expect(originFile(origin, '.blackhole/pending-decisions.json')).toContain('Split #30?');
+    expect(runRecord(['resolve', '--id', 'PD-1', '--answer', 'No', '--campaign-dir', campaign], NOW)).toContain('State: pushed target-branch');
+    expect(originFile(origin, '.blackhole/owner-decisions.json')).toContain('Split #30? → No');
+    expect(git(repo, 'status', '--porcelain', '--', '.blackhole')).toBe('');
+    expect(git(repo, 'rev-parse', 'HEAD')).toBe(git(origin, 'rev-parse', 'main'));
+  });
+
+  test('a branch-store run pushes blackhole/state once and never the target branch', () => {
+    const calls: Array<[string, string]> = [];
+    const result = publishDecideState(
+      { campaignDir: '/r/.blackhole', store: 'branch', kind: 'tracked', targetBranch: 'main', message: 'decide: park PD-1' },
+      { ...unreachable, pushStateBranch: (root, message): PushResult => (calls.push([root, message]), { status: 'pushed', commit: 'abc', files: 2 }) },
+    );
+    expect(result).toEqual({ status: 'pushed', target: 'state-branch' });
+    expect(calls).toEqual([['/r', 'decide: park PD-1']]);
+  });
+
+  test('an unchanged state branch is reported unchanged', () => {
+    const result = publishDecideState(
+      { campaignDir: '/r/.blackhole', store: 'branch', kind: 'local', targetBranch: 'main', message: 'm' },
+      { ...unreachable, pushStateBranch: () => ({ status: 'unchanged', commit: 'abc', files: 2 }) },
+    );
+    expect(result).toEqual({ status: 'unchanged', target: 'state-branch' });
+  });
+
+  test('a refusal keeps the decision written and names the reason: behind origin, off the target branch', () => {
+    const behind = trackedRepo();
+    const other = path.join(path.dirname(behind.repo), 'other');
+    git(path.dirname(behind.repo), 'clone', behind.origin, other);
+    fs.writeFileSync(path.join(other, '.blackhole', 'config.json'), JSON.stringify({ target_branch: 'main', moved: true }));
+    git(other, 'commit', '-am', 'state moved');
+    git(other, 'push', 'origin', 'main');
+    const line = runRecord(['decision', '--text', 'Late', '--campaign-dir', behind.campaign], NOW);
+    expect(line).toContain('State: refused target-branch');
+    expect(line).toContain('git pull --rebase');
+    expect(fs.readFileSync(path.join(behind.campaign, 'owner-decisions.json'), 'utf-8')).toContain('Late');
+
+    const off = trackedRepo();
+    git(off.repo, 'checkout', '-b', 'feature');
+    const offLine = runRecord(['decision', '--text', 'Off', '--campaign-dir', off.campaign], NOW);
+    expect(offLine).toContain('State: refused target-branch');
+    expect(offLine).toContain('feature');
+    expect(originFile(off.origin, '.blackhole/owner-decisions.json')).not.toContain('Off');
+    expect(fs.readFileSync(path.join(off.campaign, 'owner-decisions.json'), 'utf-8')).toContain('Off');
+  });
+
+  test('a rejected push is failed, never an exception, and the decision stands', () => {
+    const { campaign, origin } = trackedRepo();
+    fs.writeFileSync(path.join(origin, 'hooks', 'pre-receive'), '#!/bin/sh\necho nope >&2\nexit 1\n', { mode: 0o755 });
+    const line = runRecord(['decision', '--text', 'Denied', '--campaign-dir', campaign], NOW);
+    expect(line).toContain('State: failed target-branch');
+    expect(fs.readFileSync(path.join(campaign, 'owner-decisions.json'), 'utf-8')).toContain('Denied');
+  });
+
+  test('a state-branch push that throws is failed, never an exception', () => {
+    const result = publishDecideState(
+      { campaignDir: '/r/.blackhole', store: 'branch', kind: 'local', targetBranch: 'main', message: 'm' },
+      { ...unreachable, pushStateBranch: () => { throw new Error('remote hung up'); } },
+    );
+    expect(result).toEqual({ status: 'failed', target: 'state-branch', reason: 'remote hung up' });
+  });
+
+  test('a --json-in park keeps stdout parseable and writes the State line to stderr', () => {
+    const { campaign } = trackedRepo();
+    const input = path.join(campaign, 'in.json');
+    fs.writeFileSync(input, JSON.stringify({ question: 'Split #30?', options: [{ label: 'Yes' }, { label: 'No' }], recommended: 'No' }));
+    const written: string[] = [];
+    const original = process.stderr.write;
+    process.stderr.write = ((chunk: string | Uint8Array) => (written.push(String(chunk)), true)) as typeof process.stderr.write;
+    let out: string;
+    try {
+      out = runRecord(['park', '--json-in', input, '--campaign-dir', campaign], NOW);
+    } finally {
+      process.stderr.write = original;
+    }
+    expect(JSON.parse(out)).toMatchObject({ id: 'PD-1' });
+    expect(written.join('')).toContain('State: pushed target-branch');
+  });
+
+  test('decision files a gitignore rule covers are never fetched, checked or added', () => {
+    const { repo, campaign } = trackedRepo();
+    fs.writeFileSync(path.join(campaign, '.gitignore'), 'owner-decisions.json\npending-decisions.json\n');
+    git(repo, 'rm', '--cached', '-q', '.blackhole/owner-decisions.json');
+    git(repo, 'commit', '-am', 'ignore decisions');
+    git(repo, 'checkout', '-b', 'feature');
+    expect(runRecord(['decision', '--text', 'Quiet', '--campaign-dir', campaign], NOW)).not.toContain('State:');
+    expect(park(campaign)).not.toContain('State:');
+  });
+
+  test('a mixed layout publishes the tracked decision file and skips the ignored one', () => {
+    const { campaign, origin } = trackedRepo();
+    fs.writeFileSync(path.join(campaign, '.gitignore'), 'pending-decisions.json\n');
+    git(path.dirname(campaign), 'commit', '-am', 'ignore pending');
+    git(path.dirname(campaign), 'push', 'origin', 'main');
+    expect(park(campaign)).not.toContain('State: failed');
+    expect(runRecord(['decision', '--text', 'Mixed', '--campaign-dir', campaign], NOW)).toContain('State: pushed target-branch');
+    expect(originFile(origin, '.blackhole/owner-decisions.json')).toContain('Mixed');
+  });
+
+  test('a local state kind, or a directory that is no git work tree, prints nothing extra', () => {
+    const plain = campaign({});
+    expect(runRecord(['decision', '--text', 'Plain', '--campaign-dir', plain], NOW)).toBe('Decision 2026-11-17: Plain (1 recorded)');
+    expect(publishDecideState({ campaignDir: '/r/.blackhole', store: 'local', kind: 'local', targetBranch: 'main', message: 'm' }, unreachable)).toEqual({ status: 'none', target: null });
+    expect(systemPublishDeps.commitAndPush).toBeFunction();
   });
 });

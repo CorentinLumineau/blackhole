@@ -466,6 +466,12 @@ Questions that concern only the monorepo are in its adoption record (A and B the
 
 ## Post-acceptance amendments
 
+- **2026-12-11, owner decision A on #2024.** Open question 13 (consumer contract) is answered: the
+  optional `release` block in `.blackhole/config.json` gains `pr_trailers` and `doc` beside
+  `version_bump` and `hold_paths`, resolved by `readReleaseContract` and displayed at launch as a
+  `Release contract:` line (declared, undeclared with the release evidence found, or invalid). The
+  launch confirmation card and trailer discovery from commit history are deferred to a follow-up.
+
 - **2026-11-29, owner request on #1678 (release notes people can read).** M6 ("Deterministic
   only") is reversed for the notes content, and open question 9 is answered for notes: one
   Sonnet run per release may draft the notes from the merged PRs that are user-facing, grouped by

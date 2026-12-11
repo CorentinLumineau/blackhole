@@ -1,17 +1,23 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { spawnSync } from 'child_process';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { adapterForCampaign } from './lib/forge-adapter/for-campaign.ts';
-import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
+import type { ClaimGuard, ForgeAdapter } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { LANE_NAME, readLaneConfig } from './lib/lane.ts';
+import { liveMarker } from './lib/record-adoption.ts';
 
 // Usage: bun run scripts/claim.ts (--claim <N> | --release <N>) [--campaign-dir <dir>] [--lane <name>]
 //        [--user <login>] [--lease-hours <h>] [--now <epoch ms>]
 // Claims or releases one issue for the account's lane (ADR-054 C4) and prints one JSON line
-// `{verdict, issue, lane, user?, held_by?}`. No lane (flag, then `catchup.lane`) prints `SKIP` and
-// touches no forge: claims are off. Exit 0 on every verdict, 2 on bad usage, 1 on a forge failure
-// (message on stderr): the orchestrator never dispatches an issue it could not claim.
+// `{verdict, issue, lane, user?, held_by?}`. `HELD` also answers for an open PR linking the issue
+// (`open-pr`) and a recently pushed issue branch that is not this campaign's own (`branch:<ref>`);
+// the branch leg reads the remote refs fetched at turn start. No lane (flag, then `catchup.lane`)
+// writes nothing: it probes the forge for those peers and prints `SKIP` with `probed: true` when
+// none holds the issue, or `probed: false` when the config has no `repo` to read. Exit 0 on every
+// verdict, 2 on bad usage, 1 on a forge failure (message on stderr): the orchestrator never
+// dispatches an issue it could not claim.
 const USAGE = 'usage: claim.ts (--claim <N> | --release <N>) [--campaign-dir <dir>] [--lane <name>] [--user <login>] [--lease-hours <h>] [--now <epoch ms>]';
 
 export class UsageError extends Error {}
@@ -25,8 +31,29 @@ const issueNumber = (value: string | true | undefined, flag: string): number | n
 
 type Config = { repo?: string; forge?: string; catchup?: unknown };
 
-/** Runs one claim or release and returns the line to print. `adapter` replaces the configured forge's, for a test. */
-export async function runClaim(argv: string[], opts: { adapter?: ForgeAdapter } = {}): Promise<Record<string, unknown>> {
+/** Runs `git <args>` in `cwd`; stdout, or null when git fails or is absent. */
+export type GitRunner = (cwd: string, args: string[]) => string | null;
+
+const runGit: GitRunner = (cwd, args) => {
+  const r = spawnSync('git', args, { cwd, encoding: 'utf8' });
+  return r.status === 0 ? r.stdout : null;
+};
+
+/** The queue entry's own view of the issue and the remote refs, for the claim guard. */
+const guardFor = (campaignDir: string, issue: number, git: GitRunner): Omit<ClaimGuard, 'probeOnly'> => {
+  const queuePath = path.join(campaignDir, 'queue.json');
+  const queue = fs.existsSync(queuePath) ? (readJsonFile(queuePath, queuePath) as { issues?: Record<string, { pr?: unknown; worktree?: unknown; adopted?: unknown }> }) : {};
+  const entry = queue.issues?.[String(issue)];
+  const worktree = typeof entry?.worktree === 'string' && fs.existsSync(entry.worktree) ? entry.worktree : null;
+  const ownBranch = worktree ? (git(worktree, ['rev-parse', '--abbrev-ref', 'HEAD'])?.trim() || null) : null;
+  const refs = git(path.dirname(path.resolve(campaignDir)), ['for-each-ref', '--format=%(refname:short)%09%(committerdate:iso-strict)', 'refs/remotes/origin']) ?? '';
+  const branches = refs.split(/\r?\n/).map((line) => line.split('\t')).filter((cols) => cols.length === 2 && cols[0] !== '').map(([ref, committedAt]) => ({ ref, committedAt }));
+  const adopted = entry ? liveMarker(entry as Parameters<typeof liveMarker>[0]) !== null : false;
+  return { hasOwnPr: typeof entry?.pr === 'number', ...(adopted ? { adopted } : {}), branches, ownBranch };
+};
+
+/** Runs one claim or release and returns the line to print. `adapter` and `git` replace the configured forge and the git calls, for a test. */
+export async function runClaim(argv: string[], opts: { adapter?: ForgeAdapter; git?: GitRunner } = {}): Promise<Record<string, unknown>> {
   const flags = parseFlags(argv);
   const unknown = unknownFlagKeys(flags, ['claim', 'release', 'campaign-dir', 'lane', 'user', 'lease-hours', 'now']);
   if (unknown.length) throw new UsageError(`unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}`);
@@ -42,18 +69,21 @@ export async function runClaim(argv: string[], opts: { adapter?: ForgeAdapter } 
   const fromConfig = readLaneConfig(config);
   if (typeof flags.lane === 'string' && !LANE_NAME.test(flags.lane)) throw new UsageError('--lane must match [a-z0-9][a-z0-9._-]*');
   const lane = typeof flags.lane === 'string' ? flags.lane : fromConfig.lane;
-  if (lane === null) return { verdict: 'SKIP', reason: 'no lane configured' };
-
   const leaseHours = typeof flags['lease-hours'] === 'string' ? Number(flags['lease-hours']) : fromConfig.leaseHours;
   if (!(leaseHours > 0)) throw new UsageError('--lease-hours must be a number > 0');
   const now = typeof flags.now === 'string' ? Number(flags.now) : undefined;
   if (now !== undefined && !Number.isFinite(now)) throw new UsageError('--now must be epoch milliseconds');
 
+  if (lane === null && (release !== null || !config.repo)) return { verdict: 'SKIP', reason: 'no lane configured', ...(release === null ? { probed: false } : {}) };
   if (!config.repo && !opts.adapter) throw new Error(`${configPath} has no "repo": the forge cannot be read.`);
   const adapter = opts.adapter ?? adapterForCampaign(campaignDir, { repo: config.repo as string, forge: config.forge });
+  if (lane === null) {
+    const probe = await adapter.claim(issue, '', '', { leaseHours, now, guard: { probeOnly: true, ...guardFor(campaignDir, issue, opts.git ?? runGit) } });
+    return probe.verdict === 'HELD' ? { ...probe, issue, lane } : { verdict: 'SKIP', reason: 'no lane configured', probed: true };
+  }
   if (release !== null) return { ...(await adapter.release(issue, lane)), issue, lane };
   const user = typeof flags.user === 'string' ? flags.user : await adapter.viewerLogin();
-  return { ...(await adapter.claim(issue, lane, user, { leaseHours, now })), issue, lane, user };
+  return { ...(await adapter.claim(issue, lane, user, { leaseHours, now, guard: guardFor(campaignDir, issue, opts.git ?? runGit) })), issue, lane, user };
 }
 
 const main = async (): Promise<void> => {

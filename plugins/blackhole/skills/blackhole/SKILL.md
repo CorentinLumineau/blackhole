@@ -7,9 +7,9 @@ argument-hint: "[run | catchup [--unattended] | status | decide | stop [--abando
 # Blackhole
 
 Orchestrates issue implementation until the forge backlog is empty. Binding
-runbook: `plugins/blackhole/skills/blackhole/references/blackhole-protocol.md`.
+runbook: `${BLACKHOLE_PLUGIN_ROOT}/skills/blackhole/references/blackhole-protocol.md`.
 
-In consumer repos, set `BLACKHOLE_PLUGIN_ROOT` to this plugin's install directory (the directory three levels above this `SKILL.md`, i.e. `dirname "$(dirname "$(dirname <path-to-SKILL.md>)")"`). Every `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/...` command resolves to the bundled scripts there (or `./scripts/...` when running inside the blackhole repo itself).
+Paths that start with `${BLACKHOLE_PLUGIN_ROOT}` mean this plugin's install directory (the directory three levels above this `SKILL.md`, i.e. `dirname "$(dirname "$(dirname <path-to-SKILL.md>)")"`). In consumer repos, set `BLACKHOLE_PLUGIN_ROOT` to that directory so every `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/...` command resolves to the bundled scripts there (or `./scripts/...` when running inside the blackhole repo itself).
 
 ## Entry (Multitask Mode)
 
@@ -72,7 +72,7 @@ Direct `/blackhole run` or `/goal` in a single session: act as orchestrator (leg
    § `docs_governance` resolution — no scaffold). For
    `ARCHITECTURE.md`/`AGENTS.md`/`documentation/reference/product-principles.md`
    (the owner-rulings ledger — `V-RULE-01`), create the file from
-   `templates/companion-files/{name}.template` **only if it does not already exist**,
+   `${BLACKHOLE_PLUGIN_ROOT:-.}/templates/companion-files/{name}.template` **only if it does not already exist**,
    substituting `{project-name}` from `.blackhole/config.json`'s `repo` field
    (`owner/repo-name` → `repo-name`) or `basename "$(pwd)"` when `repo` is absent or has no
    `/`. Additionally create `DESIGN.md` under the same skip-if-exists rule **only when**
@@ -83,7 +83,7 @@ Direct `/blackhole run` or `/goal` in a single session: act as orchestrator (leg
    `bun run --cwd <path> "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/lib/companion-file-sync.ts --repo-root <path> --backfill-journeys-summary` to
    upsert its `documentation/INDEX.md` row (idempotent; no-op when `documentation/INDEX.md`
    does not yet exist in the target repo).
-   Full contract: [templates/companion-files/README.md](../templates/companion-files/README.md).
+   Full contract: [${BLACKHOLE_PLUGIN_ROOT:-.}/templates/companion-files/README.md](../../templates/companion-files/README.md).
    Initial creation runs here at bootstrap; implement-time repair of absent/broken root
    companions is `implementer.md` § Companion-file Sync (`companion-file-sync.md`) — no
    duplicate scaffold logic in this step.

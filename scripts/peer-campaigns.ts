@@ -242,6 +242,30 @@ export function detectForCampaign(campaignDir: string, deps: RegistryDeps = real
   return detectIn(campaignDir, clone, deps);
 }
 
+/**
+ * Refreshes this session's existing peer heartbeat in process without changing its turn number.
+ * Returns false (and writes nothing) outside a git repo, when no session is registered, when the
+ * session has no active record, or when the heartbeat cannot be written (refused or errno).
+ */
+export function refreshHeartbeatForCampaign(campaignDir: string, deps: RegistryDeps = realDeps): boolean {
+  try {
+    const clone = resolveClone(campaignDir, deps);
+    if (!clone) return false;
+    const { session } = sessionIdentity(campaignDir, deps);
+    if (!session) return false;
+    const records = recordsOf(readRegistry(clone.registry, deps.nowMs()).entries);
+    const own = records.find((r) => r.session === session);
+    if (!own) return false;
+    heartbeat(campaignDir, clone, own.turn, null, deps);
+    return true;
+  } catch (error) {
+    if (error instanceof HeartbeatRefused) return false;
+    const { code } = error as NodeJS.ErrnoException;
+    if (typeof code === 'string' && /^E[A-Z0-9]+$/.test(code)) return false;
+    throw error;
+  }
+}
+
 function detectIn(campaignDir: string, clone: Clone, deps: RegistryDeps): DetectResult {
   const { entries, dirError } = readRegistry(clone.registry, deps.nowMs());
   return detectPeers(entries, selfIdentity(campaignDir, clone, entries, deps), deps.nowMs(), { dirError });

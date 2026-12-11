@@ -1,0 +1,71 @@
+{
+  "refreshed_at": "<ts>",
+  "campaign_started_at": "<ts>",
+  "user_queue_order": [],
+  "issues": {
+    "11": {
+      "title": "Parse the retry header",
+      "phase": "review",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": 13,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/sync/**"
+      ],
+      "size": null,
+      "labels": [
+        "enhancement"
+      ],
+      "milestone": null,
+      "epic_parent": 10,
+      "ac_count": 1,
+      "notes": "auto-sync ingest",
+      "pareto": {
+        "gain": 8,
+        "effort": 2,
+        "priority": 72
+      },
+      "pr_facts": {
+        "state": "open",
+        "verdict": null,
+        "mergeable": null,
+        "read_at": "<ts>"
+      }
+    },
+    "12": {
+      "title": "Back off on retry",
+      "phase": "review",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": 14,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/sync/**"
+      ],
+      "size": null,
+      "labels": [
+        "enhancement"
+      ],
+      "milestone": null,
+      "epic_parent": 10,
+      "ac_count": 1,
+      "notes": "auto-sync ingest",
+      "pareto": {
+        "gain": 7,
+        "effort": 2,
+        "priority": 63
+      },
+      "pr_facts": {
+        "state": "open",
+        "verdict": null,
+        "mergeable": null,
+        "read_at": "<ts>"
+      }
+    }
+  }
+}
