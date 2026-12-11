@@ -820,3 +820,51 @@ describe('syncQueue — touch_paths_by_label', () => {
     expect(pathsOf(afterReconcile, 1)).toEqual(['ci/repo-vars.yaml', 'scripts/check-vars.ts']);
   });
 });
+
+describe('syncQueue — keeps an adopted entry adopted', () => {
+  const nowMs = Date.parse(NOW);
+  const ago = (h: number): string => new Date(nowMs - h * 3_600_000).toISOString();
+  const PEER = 'a1b2c3d4-0000-4000-8000-000000000001';
+  const foreignPr = pr(50, { headRefName: 'cursor/issue-5', body: 'Closes #5' });
+  const adoptedEntry = (extra: Record<string, unknown> = {}) => ({
+    issues: { '5': { title: 'five', phase: 'plan', status: 'ready', pr: 50, adopted: { pr: 50, head_ref: 'cursor/issue-5', at: NOW, stage: 'plan' }, ...extra } },
+  });
+  const labelled = (name: string, extra: Partial<ForgeIssue> = {}) => issue(5, { labels: [{ name }], ...extra });
+  const twice = (over: Partial<Parameters<typeof syncQueue>[0]>) => {
+    const first = sync({ prs: [foreignPr], ...over });
+    return sync({ ...over, prs: [foreignPr], queue: first.queue });
+  };
+  const kept = (r: ReturnType<typeof sync>) => {
+    expect(r.queue.issues['5']).toMatchObject({ status: 'ready', phase: 'plan', pr: 50, adopted: { pr: 50, stage: 'plan' } });
+    expect(r.queue.issues['5'].notes ?? null).toBeNull();
+  };
+
+  test.each([
+    ['a live agent label under a lane', { lane: 'claude', issues: [labelled('agent:cursor')] }],
+    ['a stale in-progress:claude label', { lane: 'claude', claimLeaseHours: 24, issues: [labelled('in-progress:claude', { updatedAt: ago(48) })] }],
+    ['a fresh in-progress:claude label', { lane: 'claude', issues: [labelled('in-progress:claude', { updatedAt: ago(1) })] }],
+    ['a foreign-prefix PR and no lane', { issues: [issue(5)] }],
+  ] as Array<[string, Partial<Parameters<typeof syncQueue>[0]>]>)('%s', (_name, over) => {
+    kept(twice({ ...over, queue: adoptedEntry() }));
+  });
+
+  test.each([['carry'], ['done']])('stage %s stays adopted across two passes', (stage) => {
+    const queue = adoptedEntry();
+    queue.issues['5'].adopted.stage = stage;
+    const r = twice({ lane: 'claude', issues: [labelled('agent:cursor')], queue });
+    expect(r.queue.issues['5']).toMatchObject({ status: 'ready', phase: 'plan', pr: 50, adopted: { pr: 50, stage } });
+    expect(r.queue.issues['5'].notes ?? null).toBeNull();
+  });
+
+  test('a live another-session hold still applies', () => {
+    const r = sync({ queue: adoptedEntry(), issues: [issue(5)], prs: [foreignPr], peerClaims: { '5': PEER } });
+    expect(r.queue.issues['5']).toMatchObject({ status: 'blocked', notes: `another session: ${PEER}` });
+  });
+
+  test('control: an inert marker (adopted.pr differs from pr) keeps the foreign hold', () => {
+    const queue = adoptedEntry();
+    queue.issues['5'].adopted.pr = 49;
+    const r = sync({ queue, issues: [labelled('agent:cursor')], prs: [foreignPr] });
+    expect(r.queue.issues['5']).toMatchObject({ status: 'blocked', notes: 'another lane: agent:cursor' });
+  });
+});
