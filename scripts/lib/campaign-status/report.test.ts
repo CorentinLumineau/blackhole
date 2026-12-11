@@ -8,6 +8,9 @@ import { buildStatusData } from './data.ts';
 import { renderStatusHtml } from './html.ts';
 import { buildStatusReport, classifyBlocked, dropStaleOwnerItems, inProgressItems, READY_TO_MERGE_DETAIL, readyToMergeDetail } from './report.ts';
 import { loadCampaignState } from './state.ts';
+import { SECURITY_LEDGER, SECURITY_PENDING, SECURITY_QUEUE, securityFixtureReport } from './data-fixture.ts';
+import { SECURITY_WITHHELD } from './security-text.ts';
+import { hermeticEnv } from './test-host-env.ts';
 import type { ForgeCounts, QueueJson } from './types.ts';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..');
@@ -808,5 +811,109 @@ describe('buildStatusReport — owner items re-read against the forge', () => {
     const full = Array.from({ length: 1000 }, (_, n) => issueRow(100 + n, ['needs-owner']));
     expect(dropStaleOwnerItems([item], { openIssues: { ok: true, issues: full } })).toEqual([item]);
     expect(dropStaleOwnerItems([item], { openIssues: { ok: true, issues: full.slice(1) } })).toEqual([]);
+  });
+});
+
+const SECRETS = ['SECRET-NOTE-201', 'SECRET-NOTE-203', 'SECRET-NOTE-205', 'SECRET-SUMMARY-1', 'SECRET-SUMMARY-3', 'SECRET-QUESTION-1'];
+const CLEAN = ['CLEAN-NOTE-202', 'CLEAN-NOTE-204', 'CLEAN-NOTE-206', 'CLEAN-SUMMARY-2', 'CLEAN-QUESTION-2'];
+
+describe('buildStatusReport — security-sensitive text is withheld', () => {
+  const report = securityFixtureReport();
+  const json = JSON.stringify(report);
+
+  test('no secret string reaches the report, the page, any dataset or the text dashboard; every clean string does', () => {
+    const surfaces = {
+      json,
+      html: renderStatusHtml(report),
+      data: JSON.stringify(buildStatusData(report)),
+      text: formatDashboard({ checkpoint: {}, queue: SECURITY_QUEUE, ledger: SECURITY_LEDGER, forge: report.forge, view: report }),
+    };
+    for (const [name, out] of Object.entries(surfaces)) {
+      for (const secret of SECRETS) expect(`${name}:${out.includes(secret)}`).toBe(`${name}:false`);
+    }
+    for (const clean of CLEAN.filter((c) => !c.includes('SUMMARY'))) expect(json).toContain(clean);
+    expect(json).toContain('CLEAN-SUMMARY-2');
+  });
+
+  test('an owner note keeps its gate token and shows the placeholder', () => {
+    expect(report.waiting_on_owner.find((i) => i.issue === 201)?.notes).toBe(`awaiting-plan-approval: ${SECURITY_WITHHELD}`);
+    expect(report.waiting_on_owner.find((i) => i.issue === 202)?.notes).toBe('awaiting-plan-approval: CLEAN-NOTE-202 approve scope');
+  });
+
+  test('a blocked note is withheld through a ledger route as well as through a V-SEC code', () => {
+    const items = report.blocked_classes.flatMap((c) => c.issues);
+    expect(items.find((i) => i.issue === 203)?.notes).toBe(SECURITY_WITHHELD);
+    expect(items.find((i) => i.issue === 204)?.notes).toBe('waiting on CLEAN-NOTE-204 upstream fix');
+    expect(report.in_flight.find((i) => i.issue === 205)?.notes).toBe(SECURITY_WITHHELD);
+    expect(report.in_flight.find((i) => i.issue === 206)?.notes).toBe('CLEAN-NOTE-206 working');
+  });
+
+  test('an open finding keeps its id, vcode, severity and issue, and loses its summary when V-SEC or on a sensitive issue', () => {
+    expect(report.ledger_open.map((f) => [f.id, f.vcode, f.severity, f.issue_ref, f.summary])).toEqual([
+      ['F-1', 'V-SEC-03', 'BLOCK', 206, SECURITY_WITHHELD],
+      ['F-2', 'V-DRY-02', 'WARN', 204, 'CLEAN-SUMMARY-2 duplicated split'],
+      ['F-3', 'V-DRY-03', 'WARN', 203, SECURITY_WITHHELD],
+    ]);
+  });
+
+  test('a parked question is withheld; its recommendation, waiting items and gate are unchanged', () => {
+    const [sensitive, clean] = report.pending_decisions;
+    expect(sensitive).toMatchObject({ id: 'PD-1', question: SECURITY_WITHHELD, recommended: 'Yes', gate: 'plan-approval' });
+    expect(clean.question).toBe('CLEAN-QUESTION-2 rename it?');
+  });
+
+  test('classification does not change: owner items, blocked classes and board stages equal the unredacted run', () => {
+    const open = securityFixtureReport(true);
+    expect(report.waiting_on_owner.map((i) => i.issue)).toEqual(open.waiting_on_owner.map((i) => i.issue));
+    expect(report.blocked_classes.map((c) => [c.class, c.attention, c.count])).toEqual(open.blocked_classes.map((c) => [c.class, c.attention, c.count]));
+    expect(report.board.map((c) => [c.issue, c.stage, c.tone])).toEqual(open.board.map((c) => [c.issue, c.stage, c.tone]));
+    expect(report.state.kind).toBe(open.state.kind);
+  });
+
+  test('includeSecurityText keeps every string', () => {
+    const open = JSON.stringify(securityFixtureReport(true));
+    for (const secret of SECRETS) expect(open).toContain(secret);
+  });
+});
+
+describe('campaign-status CLI --include-security-text', () => {
+  const run = (...args: string[]) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bh-sec-'));
+    tmpDirs.push(dir);
+    fs.copyFileSync(path.join(REPO_ROOT, 'fixtures/config.example.json'), path.join(dir, 'config.json'));
+    fs.writeFileSync(path.join(dir, 'queue.json'), JSON.stringify(SECURITY_QUEUE));
+    fs.writeFileSync(path.join(dir, 'findings-ledger.json'), JSON.stringify(SECURITY_LEDGER));
+    fs.writeFileSync(path.join(dir, 'pending-decisions.json'), JSON.stringify({ next_id: 3, decisions: SECURITY_PENDING }));
+    fs.writeFileSync(path.join(dir, 'campaign-checkpoint.md'), CHECKPOINT);
+    const outFile = path.join(dir, 'page.html');
+    const withOut = args.includes('--html') ? ['--out', outFile] : [];
+    const proc = Bun.spawnSync({
+      cmd: ['bun', 'run', path.join(REPO_ROOT, 'scripts/campaign-status.ts'), ...args, ...withOut, '--campaign-dir', dir, '--no-gh'],
+      cwd: REPO_ROOT,
+      env: hermeticEnv({ ceilingDir: REPO_ROOT }),
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
+    return args.includes('--html') ? fs.readFileSync(outFile, 'utf-8') : proc.stdout.toString();
+  };
+
+  test('--json and the text dashboard withhold by default and keep the text with the flag', () => {
+    for (const mode of [['--json'], []]) {
+      const withheld = run(...mode);
+      expect(withheld).not.toContain('SECRET-NOTE-201');
+      expect(withheld).not.toContain('SECRET-SUMMARY-1');
+      expect(withheld).toContain('CLEAN-NOTE-206');
+      const kept = run(...mode, '--include-security-text');
+      expect(kept).toContain('SECRET-NOTE-201');
+      expect(kept).toContain('SECRET-SUMMARY-1');
+    }
+  });
+
+  test('--html ignores the flag: the published page still withholds', () => {
+    const page = run('--html', '--include-security-text');
+    expect(page).not.toContain('SECRET-NOTE-201');
+    expect(page).not.toContain('SECRET-SUMMARY-1');
+    expect(page).not.toContain('SECRET-QUESTION-1');
+    expect(page).toContain('CLEAN-NOTE-204');
   });
 });

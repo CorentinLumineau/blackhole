@@ -127,7 +127,7 @@ export async function collectStatusReport(
   skipGh: boolean,
   generatedAt: string = new Date().toISOString(),
   adapter?: ForgeAdapter,
-  opts?: { summaryOnly?: boolean },
+  opts?: { summaryOnly?: boolean; includeSecurityText?: boolean },
 ): Promise<{
   report: StatusReport;
   state: ReturnType<typeof loadCampaignState>;
@@ -181,6 +181,7 @@ export async function collectStatusReport(
     docCarry: readDocCarry(campaignDir, config as Record<string, any>, queue, ledger),
     docLifecycle: readDocLifecycle(campaignDir, config as Record<string, any>, queue, ledger, openIssues),
     workerContext: readWorkerContext(campaignDir),
+    includeSecurityText: opts?.includeSecurityText === true,
   });
   return { report, state, host, crossRepoBlockers };
 }
@@ -564,6 +565,8 @@ async function main() {
     process.exit(2);
   }
   const { mode, campaignDir, skipGh, outPath, dataDir, dbBatchDir, versionsDir, usage, now, summaryJson, catchup, unattended } = args;
+  // The flag unlocks the local outputs only; the page, `--data` and `--db-batch` are published surfaces and always withhold.
+  const includeSecurityText = parseFlags(process.argv.slice(2))['include-security-text'] === true && (mode === 'json' || mode === 'dashboard');
 
   // Both modes answer from the filesystem alone: no forge call, no report build.
   if (mode === 'stale-check') {
@@ -600,7 +603,7 @@ async function main() {
 
   let collected: Awaited<ReturnType<typeof collectStatusReport>>;
   try {
-    collected = await collectStatusReport(campaignDir, skipGh);
+    collected = await collectStatusReport(campaignDir, skipGh, undefined, undefined, { includeSecurityText });
   } catch (error) {
     // "No campaign here" is a normal, expected state (fresh checkout, wrong --campaign-dir) —
     // print the message and exit 0 (falling off main() already does; no process.exit needed).
@@ -653,6 +656,7 @@ async function main() {
     crossRepoBlockers,
     lane: readLaneConfig(state.config as { catchup?: unknown }).lane,
     ownerGateLabel: ownerGateLabelOf(state.config),
+    includeSecurityText,
   });
 
   for (const alert of readStatusAlerts(campaignDir, state, report.generated_at)) console.log(alert.message);

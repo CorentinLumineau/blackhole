@@ -240,6 +240,16 @@ sees at a glance where the run stands and what to do:
    stays), queue Pareto rationale (the public title stays), and parked-decision question and
    evidence. The roadmap likewise withholds a security-sensitive issue's `Why` rationale and
    owner-table `Waiting for` cell unless `--include-security-text` is passed.
+   The same predicate withholds free text on three more panels, each replaced by `details withheld
+   (security-sensitive)`: the parked question under "Decisions waiting for you" (and the
+   `pending` dataset), the owner and blocked `notes` (Waiting on you, the board card, the
+   Waiting-on-something-else list; an `awaiting-*` or `blocked-escalated` gate token stays so the
+   owner still sees the gate), and the `summary` of an open finding under "Open findings" (a
+   `V-SEC-*` code, or a finding on a security-sensitive issue; its id, code, severity and issue
+   stay). Classification reads the raw queue notes, so a gate never changes class because its
+   text is withheld. `bun run scripts/campaign-status.ts --include-security-text` keeps that text in `--json` and the
+   text dashboard only; `--html`, `--data` and `--db-batch` are published surfaces and always
+   withhold, with or without the flag.
    Who can open the published page is the publishing platform's access control, not a repo control.
 4. **Workstreams** — done / in review / left / next per stream. On the Data dashboard a stream
    button above the board, or a row, shows only that stream (no buttons when there is one
