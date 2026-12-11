@@ -342,8 +342,8 @@ export type BlockedClass = {
  */
 export type ReadyToMergeItem = StatusItem & { pr_url: string; held_for?: string };
 
-/** A loud line `bun run status` prints when the campaign's state stopped moving or its page was never published. */
-export type StatusAlert = { kind: 'stale_state' | 'page_never_published'; message: string };
+/** A loud line `bun run status` prints when the campaign's state stopped moving, its page was never published, or a state file is corrupt. */
+export type StatusAlert = { kind: 'stale_state' | 'page_never_published' | 'corrupt_state'; message: string };
 
 /** What the campaign is doing right now. `stale` replaces any other kind when the state is old. */
 export type StatusStateKind = 'running' | 'waiting_on_you' | 'idle' | 'done' | 'stale';

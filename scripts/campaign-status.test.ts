@@ -1234,6 +1234,50 @@ describe('status --summary (the launch summary)', () => {
     expect(row(summaryJson(dir), 'status_page').value).toContain('refresh template to v');
   });
 
+  test('corrupt run-context.json keeps --summary --json valid JSON and surfaces a warning', () => {
+    const dir = tempCampaign({});
+    fs.writeFileSync(path.join(dir, 'run-context.json'), '{not valid json');
+    const proc = summary('--campaign-dir', dir, '--json');
+    expect(proc.exitCode).toBe(0);
+    const parsed = JSON.parse(proc.stdout.toString()) as { rows: Array<{ key: string; value: string }>; warnings: string[]; cards: unknown[] };
+    expect(parsed.warnings.some((w) => w.includes('run-context.json'))).toBe(true);
+    expect(proc.stderr.toString()).toContain('run-context.json');
+  });
+
+  test('corrupt status-artifact.json renders unreadable in --summary --json instead of never published', () => {
+    const dir = tempCampaign({}, { 'run-context.json': runContext('claude', 'ask-user-question') });
+    fs.writeFileSync(path.join(dir, 'status-artifact.json'), '{not valid json');
+    const out = summaryJson(dir);
+    const statusPage = row(out, 'status_page');
+    expect(statusPage.value).toContain('unreadable');
+    expect(statusPage.value).not.toBe('never published');
+  });
+
+  test('valid JSON status-artifact.json without a string url renders never published in --summary --json', () => {
+    const dir = tempCampaign({}, {
+      'run-context.json': runContext('claude', 'ask-user-question'),
+      'status-artifact.json': { url: 123 },
+    });
+    expect(row(summaryJson(dir), 'status_page').value).toBe('never published');
+  });
+
+  test('collectStatusReport surfaces corrupt_state alerts for corrupt run-context.json and status-artifact.json', async () => {
+    const dir = tempCampaign({});
+    fs.writeFileSync(path.join(dir, 'run-context.json'), '{bad');
+    fs.writeFileSync(path.join(dir, 'status-artifact.json'), '{bad');
+    const errSpy = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { report } = await collectStatusReport(dir, true, '2026-11-12T12:00:00.000Z');
+      const corruptAlerts = report.alerts.filter((a) => a.kind === 'corrupt_state');
+      expect(corruptAlerts.length).toBe(2);
+      expect(corruptAlerts.some((a) => a.message.includes('run-context.json'))).toBe(true);
+      expect(corruptAlerts.some((a) => a.message.includes('status-artifact.json'))).toBe(true);
+      expect(errSpy).toHaveBeenCalled();
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
   test('no .blackhole prints the not-found message and exits 0', () => {
     const missing = path.join(os.tmpdir(), `blackhole-summary-missing-${Date.now()}`);
     const proc = summary('--campaign-dir', missing);

@@ -256,11 +256,14 @@ export const usageSourceFor = (host: Host, config: Record<string, unknown>, opti
 
 /** The host `run-context.json` in `campaignDir` records, or null when absent or unreadable. */
 export const readRecordedHost = (campaignDir: string): Host | null => {
+  const file = path.join(campaignDir, 'run-context.json');
+  if (!fs.existsSync(file)) return null;
   try {
-    const file = path.join(campaignDir, 'run-context.json');
-    const value = (readJsonFile(file, file) as { context?: { host?: { value?: unknown } } })?.context?.host?.value;
+    const value = (readJsonFile(file, file) as { context?: { host?: { value?: unknown } } } | null)?.context?.host?.value;
     return isHost(value) ? value : null;
-  } catch {
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`warning: unreadable run-context.json (${message.includes(file) ? message : `${file}: ${message}`})`);
     return null;
   }
 };
