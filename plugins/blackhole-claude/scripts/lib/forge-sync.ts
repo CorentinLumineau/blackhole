@@ -200,14 +200,15 @@ const WORKSPACE_ROOT_SEGMENTS = new Set([
   'docs',
   'documentation',
   '.github',
-  'ci',
   'secrets',
   'e2e',
   'tests',
 ]);
 
 const CLEAN_REPO_PATH_RE = /^(?:\.[A-Za-z0-9_-]+|[A-Za-z0-9_-]+)(?:\/[A-Za-z0-9._-]+)+(?:\/\*\*)?$/;
-const FILE_EXT_RE = /\.[A-Za-z0-9]{1,8}$/;
+// An extension needs a letter (not a `v1.2` version) and is not `.git` (an `org/repo.git` remote).
+const FILE_EXT_RE = /\.(?!git$)[A-Za-z0-9]*[A-Za-z][A-Za-z0-9]{0,7}$/;
+const LINE_SUFFIX_RE = /:\d+(?:[:-]\d+)?$/;
 
 /**
  * Deterministic repo-relative touch paths extracted from issue title/body tokens via `extractPathTokens`.
@@ -221,8 +222,9 @@ export function extractRepoTouchPaths(text: string): string[] {
     if (!raw || raw.includes('://') || raw.startsWith('/') || raw.startsWith('./') || raw.startsWith('../') || raw.startsWith('~') || raw.startsWith('#') || raw.startsWith('@')) {
       continue;
     }
-    const hadTrailingSlash = raw.endsWith('/');
-    const trimmed = hadTrailingSlash ? raw.replace(/\/+$/, '') : raw;
+    const token = raw.replace(LINE_SUFFIX_RE, '');
+    const hadTrailingSlash = token.endsWith('/');
+    const trimmed = hadTrailingSlash ? token.replace(/\/+$/, '') : token;
     if (!trimmed.includes('/')) continue;
     const firstSegment = trimmed.split('/')[0] ?? '';
     if (!CLEAN_REPO_PATH_RE.test(trimmed)) continue;
@@ -254,6 +256,7 @@ function ingest(i: ForgeIssue, input: SyncInput, sizePrefix: string, byLabel: Re
   const f = forgeFields(i, sizePrefix);
   const pareto = parseParetoLine(i.body ?? '');
   const text = `${i.title}\n${i.body ?? ''}`;
+  const touchPaths = stampTouchPaths(f.labels, input.config, byLabel, text);
   return {
     title: f.title,
     phase: 'handle',
@@ -263,7 +266,8 @@ function ingest(i: ForgeIssue, input: SyncInput, sizePrefix: string, byLabel: Re
     worktree: null,
     pr: null,
     migration_slot: false,
-    touch_paths: stampTouchPaths(f.labels, input.config, byLabel, text),
+    touch_paths: touchPaths,
+    touch_paths_stamp: touchPaths,
     size: f.size,
     labels: f.labels,
     milestone: f.milestone,
@@ -278,14 +282,16 @@ function ingest(i: ForgeIssue, input: SyncInput, sizePrefix: string, byLabel: Re
 function reconcile(entry: SyncedEntry, i: ForgeIssue, sizePrefix: string, scope: CampaignScope, config: SyncInput['config'], byLabel: Record<string, string[]>): SyncedEntry {
   const f = forgeFields(i, sizePrefix);
   const text = `${i.title}\n${i.body ?? ''}`;
-  // Re-stamp only an entry holding the stamp its previous labels/text produced or `default_touch_paths` (a legacy ingest); any other value is a planner's and is kept.
+  // Re-stamp only an entry holding the stamp this sync last wrote (`touch_paths_stamp`, so a body edit is followed), the stamp its previous labels/text produced, or `default_touch_paths` (a legacy ingest); any other value is a planner's and is kept.
   const held = JSON.stringify(entry.touch_paths);
   const stamped =
     Array.isArray(entry.touch_paths) &&
-    (held === JSON.stringify(stampTouchPaths(entry.labels ?? [], config, byLabel, text)) ||
+    (held === JSON.stringify(entry.touch_paths_stamp) ||
+      held === JSON.stringify(stampTouchPaths(entry.labels ?? [], config, byLabel, text)) ||
       held === JSON.stringify(stampTouchPaths(entry.labels ?? [], config, byLabel)) ||
       held === JSON.stringify(config.default_touch_paths ?? []));
-  const touchPaths = stamped ? { touch_paths: stampTouchPaths(f.labels, config, byLabel, text) } : {};
+  const restamp = stamped ? stampTouchPaths(f.labels, config, byLabel, text) : null;
+  const touchPaths = restamp ? { touch_paths: restamp, touch_paths_stamp: restamp } : {};
   const deps = [...new Set([...(entry.depends_on ?? []), ...parseDependsFromBody(i.body ?? '')])];
   const { pareto: stored, kind: _kind, ...rest } = entry;
   const parsed = parseParetoLine(i.body ?? '');
