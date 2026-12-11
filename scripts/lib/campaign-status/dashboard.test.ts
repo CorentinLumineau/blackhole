@@ -330,6 +330,43 @@ describe('formatDashboard — configured lane', () => {
   });
 });
 
+describe('formatDashboard — security-sensitive notes and finding summaries', () => {
+  const opts = {
+    checkpoint: { orchestrator_turn_id: 1 },
+    queue: {
+      issues: {
+        '1': { title: 'Harden V-SEC-09', status: 'in-flight', phase: 'implement', notes: 'SECRET-IN-FLIGHT' },
+        '2': { title: 'Clean', status: 'in-flight', phase: 'implement', notes: 'CLEAN-IN-FLIGHT' },
+        '3': { title: 'Gate V-SEC-10', status: 'blocked', phase: 'plan', notes: 'awaiting-plan-approval: SECRET-BLOCKED' },
+      } as Record<string, QueueIssue>,
+    },
+    ledger: {
+      findings: [
+        { id: 'F-1', vcode: 'V-SEC-03', severity: 'BLOCK', status: 'open', summary: 'SECRET-SUMMARY', issue_ref: 2 },
+        { id: 'F-2', vcode: 'V-DRY-02', severity: 'WARN', status: 'open', summary: 'CLEAN-SUMMARY', issue_ref: 2 },
+      ] as LedgerFinding[],
+    },
+    forge: { openIssues: 0, openPrs: 0, ok: true },
+  };
+
+  test('withholds by default and keeps the id, vcode, severity and issue of a finding', () => {
+    const out = formatDashboard(opts as never);
+    for (const secret of ['SECRET-IN-FLIGHT', 'SECRET-BLOCKED', 'SECRET-SUMMARY']) expect(out).not.toContain(secret);
+    for (const clean of ['CLEAN-IN-FLIGHT', 'CLEAN-SUMMARY']) expect(out).toContain(clean);
+    expect(out).toContain('- **F-1** `V-SEC-03` BLOCK — details withheld (security-sensitive) (#2)');
+    expect(out).toContain('awaiting-plan-approval: details withheld (security-sensitive)');
+  });
+
+  test('includeSecurityText keeps the text', () => {
+    const out = formatDashboard({ ...opts, includeSecurityText: true } as never);
+    for (const secret of ['SECRET-IN-FLIGHT', 'SECRET-BLOCKED', 'SECRET-SUMMARY']) expect(out).toContain(secret);
+  });
+
+  test('renderLedgerOpenSection with no lookup prints the summary', () => {
+    expect(renderLedgerOpenSection(opts.ledger.findings).join('\n')).toContain('SECRET-SUMMARY');
+  });
+});
+
 describe('formatDashboard — Completed, Issues filed and Scope are bounded and recent-first', () => {
   const baseOpts = {
     checkpoint: { orchestrator_turn_id: 1 },

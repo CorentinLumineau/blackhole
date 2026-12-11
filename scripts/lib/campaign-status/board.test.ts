@@ -84,6 +84,24 @@ function input(over: Partial<BoardInput> = {}): BoardInput {
   };
 }
 
+describe('buildBoard — a blocked card withholds the note of a sensitive issue', () => {
+  const issues = {
+    '1': { title: 'a', status: 'blocked', phase: 'handle', notes: 'SECRET exploit path; more' },
+    '2': { title: 'b', status: 'blocked', phase: 'handle', notes: 'CLEAN reason; more' },
+  } as Record<string, QueueIssue>;
+  const cards = (withhold: BoardInput['withhold']) => buildBoard(input({ issues, readyToMerge: [], ownerItems: [], mergeConflicts: new Set(), untrackedPrs: null, scope: [], withhold }));
+
+  test('the sensitive card shows the placeholder, keeps its stage, and the clean card keeps its note', () => {
+    const board = cards((n) => n === 1);
+    expect(board.find((c) => c.ref === 1)).toMatchObject({ stage: 'blocked', status: 'details withheld (security-sensitive)' });
+    expect(board.find((c) => c.ref === 2)).toMatchObject({ stage: 'blocked', status: 'CLEAN reason' });
+  });
+
+  test('without a lookup every note is shown', () => {
+    expect(cards(null).find((c) => c.ref === 1)?.status).toBe('SECRET exploit path');
+  });
+});
+
 describe('buildBoard — one card per queue entry and untracked PR', () => {
   const board = buildBoard(input());
   const card = (ref: number) => board.find((c) => c.ref === ref)!;
