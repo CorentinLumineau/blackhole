@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from './fs.ts';
+import { usageSourceFor } from './usage-source.ts';
 import {
   USAGE_STALE_LOG_FILE,
   USAGE_STALE_MAX_LINES,
@@ -108,6 +109,40 @@ describe('usage-stale-aborts.jsonl', () => {
       const records = readUsageStaleLog(file);
       expect(records).toHaveLength(USAGE_STALE_MAX_LINES);
       expect(records[records.length - 1].age_seconds).toBe(999);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('usageSourceFor appends one sanitized abort record beside usage-history.jsonl on stale usage file', () => {
+    const dir = makeTempDir('usage-source-stale-log');
+    try {
+      const now = 1_760_000_000;
+      const usageFile = path.join(dir, 'usage.json');
+      fs.writeFileSync(
+        usageFile,
+        JSON.stringify({
+          windows: [{ name: 'seven_day', used_pct: 40, resets_at: now + 3600 }],
+        }),
+      );
+      fs.utimesSync(usageFile, now - 700, now - 700);
+      const historyPath = path.join(dir, 'usage-history.jsonl');
+      const source = usageSourceFor('claude', { usage_budget: { rate_limit_cache: path.join(dir, 'missing.json') } }, { usageFile, historyPath });
+      expect(source.report(now).reason).toBe('usage file stale (700s > 600s)');
+      // Second call at the same `now` hits memoization and does not duplicate the abort record.
+      expect(source.read(now).reason).toBe('usage file stale (700s > 600s)');
+      const logPath = path.join(dir, USAGE_STALE_LOG_FILE);
+      expect(fs.existsSync(logPath)).toBe(true);
+      const lines = fs.readFileSync(logPath, 'utf-8').trim().split('\n').map((l) => JSON.parse(l));
+      expect(lines).toEqual([
+        {
+          at: new Date(now * 1000).toISOString(),
+          age_seconds: 700,
+          max_age_seconds: 600,
+          reason: 'usage file stale (700s > 600s)',
+          host: 'claude',
+        },
+      ]);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { appendUsageStaleAbort, usageStaleLogPathFor } from './usage-stale-log.ts';
 import { readJsonFile } from './fs.ts';
 import { DEFAULT_PACE_GATE } from './pace-gate.ts';
 import { getHostAdapter, isHost, UNKNOWN_HOST_USAGE } from './host-adapter.ts';
@@ -8,7 +9,6 @@ import { detectHost, type Host } from './run-context.ts';
 import { UsageFileError, normalizeUsagePayload, type ExtraUsage, type PlanName, type ReportWindow } from './usage-normalize.ts';
 import { resolveUsageWindows, USAGE_WINDOWS, type UsageWindow } from './usage-budget.ts';
 import { readUsageHistory } from './usage-history.ts';
-import { appendUsageStaleAbort, usageStaleLogPathFor } from './usage-stale-log.ts';
 import { defaultAgyUsageRunner, parseAgyUsage, type AgyUsageRunner } from './agy-usage.ts';
 
 // The usage source for a host, routed through HostAdapter (`scripts/lib/host-adapter.ts`):
@@ -87,7 +87,7 @@ const emptyReport = (reason: string): UsageReport => ({
   reason,
 });
 
-const fileProvider = (usageFile: string, maxAgeSeconds: number, host: Host, staleLogPath: string | null): Provider => ({
+const fileProvider = (usageFile: string, maxAgeSeconds: number): Provider => ({
   source: 'usage-file',
   run: (now) => {
     let raw: string;
@@ -108,28 +108,7 @@ const fileProvider = (usageFile: string, maxAgeSeconds: number, host: Host, stal
     const readAt = Math.min(usage.read_at ?? mtime, now);
     // A stale file the caller named fails closed: falling through would hand back a reading from a
     // source the caller did not choose (the cache may hold another account's usage).
-    if (now - readAt > maxAgeSeconds) {
-      const ageSeconds = now - readAt;
-      const reason = `usage file stale (${ageSeconds}s > ${maxAgeSeconds}s)`;
-      if (staleLogPath) {
-        try {
-          appendUsageStaleAbort(
-            staleLogPath,
-            {
-              at: new Date(now * 1000).toISOString(),
-              age_seconds: ageSeconds,
-              max_age_seconds: maxAgeSeconds,
-              reason,
-              host,
-            },
-            now * 1000,
-          );
-        } catch {
-          // Diagnostic ledger write must never mask the fail-closed stale-file verdict.
-        }
-      }
-      return { ok: false, reason, final: true };
-    }
+    if (now - readAt > maxAgeSeconds) return { ok: false, reason: `usage file stale (${now - readAt}s > ${maxAgeSeconds}s)`, final: true };
     // A window past its reset no longer applies, as in the cache reader.
     const windows = usage.windows.filter((w) => w.resets_at > now);
     if (!windows.length && usage.plan !== 'none') return fail('usage file carries no current window');
@@ -219,19 +198,13 @@ const antigravityProvider = (runner: AgyUsageRunner): Provider => ({
  * anchors the Claude cache to this campaign's account; it is required, so turning the check off is a
  * deliberate `null`. Throws on an invalid `usage_budget.windows`,
  * and a missing or malformed `usageFile` throws UsageFileError when read. */
-export const usageSourceFor = (host: Host, config: Record<string, unknown>, options: { historyPath: string | null; staleLogPath?: string | null; cachePath?: string; usageFile?: string; agyRunner?: AgyUsageRunner }): UsageSource => {
+export const usageSourceFor = (host: Host, config: Record<string, unknown>, options: { historyPath: string | null; cachePath?: string; usageFile?: string; agyRunner?: AgyUsageRunner }): UsageSource => {
   const maxAge = DEFAULT_PACE_GATE.maxAgeSeconds;
   const only = resolveUsageWindows(config);
   const cachePath = options.cachePath || resolveRateLimitCachePath(config);
-  const resolvedStaleLogPath =
-    options.staleLogPath !== undefined
-      ? options.staleLogPath
-      : options.historyPath && fs.existsSync(path.dirname(options.historyPath))
-        ? usageStaleLogPathFor(options.historyPath)
-        : null;
   const usageSpec = getHostAdapter(host)?.usage ?? UNKNOWN_HOST_USAGE;
   const chain: Provider[] = [];
-  if (options.usageFile) chain.push(fileProvider(options.usageFile, maxAge, host, resolvedStaleLogPath));
+  if (options.usageFile) chain.push(fileProvider(options.usageFile, maxAge));
   if (usageSpec.kind === 'rate-limit-cache') chain.push(cacheProvider(cachePath, maxAge, options.historyPath));
   else if (usageSpec.kind === 'antigravity-cli') chain.push(antigravityProvider(options.agyRunner ?? defaultAgyUsageRunner));
   else chain.push(unavailableProvider(usageSpec.unavailableReason ?? `${host}: no readable usage source, usage-aware pacing not applied`));
@@ -246,6 +219,26 @@ export const usageSourceFor = (host: Host, config: Record<string, unknown>, opti
       const result = provider.run(now);
       if (result.ok) return result.report;
       reasons.push(result.reason);
+      if (provider.source === 'usage-file' && result.final && options.historyPath && fs.existsSync(path.dirname(options.historyPath))) {
+        const staleMatch = /^usage file stale \((\d+)s > (\d+)s\)$/.exec(result.reason);
+        if (staleMatch) {
+          try {
+            appendUsageStaleAbort(
+              usageStaleLogPathFor(options.historyPath),
+              {
+                at: new Date(now * 1000).toISOString(),
+                age_seconds: Number(staleMatch[1]),
+                max_age_seconds: Number(staleMatch[2]),
+                reason: result.reason,
+                host,
+              },
+              now * 1000,
+            );
+          } catch {
+            // Diagnostic ledger write must never mask the fail-closed stale-file verdict.
+          }
+        }
+      }
       if (result.final) break;
     }
     return emptyReport(reasons.join('; '));
