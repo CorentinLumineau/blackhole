@@ -39,7 +39,8 @@ bun run scripts/state-branch.ts pull
 ## What travels
 
 Everything under `.blackhole/` except `archive/`, `hook-events/`, `.tmp/`, `*.tmp` files and the
-signals that describe one machine (`run-context.json`, `doc-health.json`, `plugin-update.json`, `worker-context.json`),
+signals and logs that describe one machine (`run-context.json`, `doc-health.json`, `plugin-update.json`,
+`worker-context.json`, `pace-log.jsonl`, `usage-history.jsonl`, `wave-plan.json`, `wave-receipt.json`),
 which the next machine derives again. Restores are byte-for-byte.
 
 ## Local-only steps
