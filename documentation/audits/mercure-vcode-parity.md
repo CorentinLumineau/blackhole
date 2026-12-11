@@ -19,6 +19,10 @@ Companion triage ledger to `documentation/audits/mercure-vcode-snapshot.json` an
 advisory staleness). Tracks all 13 documented shared-ID divergences and explicit triage
 dispositions (`adopt`, `adapt`, `equivalent-alias`, or `N/A`) for Mercure-only V-codes.
 
+The snapshot is regenerated from a Mercure clone checked out at a fetched `v*` release tag that is an
+ancestor of `origin/main`; any other git checkout is refused, and a non-git root records
+`mercure_commit: null`.
+
 ## Shared-ID Divergences (13)
 
 Entrenched IDs are documented rather than renumbered per ADR-021 D5 / ADR-024 D4.

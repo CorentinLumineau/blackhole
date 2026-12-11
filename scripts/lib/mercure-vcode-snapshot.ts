@@ -95,7 +95,10 @@ export const resolveVerifiedMercureCommit = (mercureRoot: string): string | null
   const ancestryRes = spawnSync('git', ['-C', mercureRoot, 'merge-base', '--is-ancestor', 'HEAD', 'refs/remotes/origin/main'], {
     encoding: 'utf-8',
   });
-  if (ancestryRes.status !== 0) {
+  if (ancestryRes.status !== 0 && ancestryRes.status !== 1) {
+    throw new Error(`git merge-base --is-ancestor failed in ${mercureRoot}: ${(ancestryRes.stderr ?? '').trim()}`);
+  }
+  if (ancestryRes.status === 1) {
     throw new Error(
       `mercure root HEAD (${mercureCommit.slice(0, 8)}, tag ${releaseTags[0]}) is not an ancestor of origin/main`,
     );

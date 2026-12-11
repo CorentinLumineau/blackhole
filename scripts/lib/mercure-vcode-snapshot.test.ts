@@ -211,6 +211,13 @@ describe('buildMercureVcodeSnapshot', () => {
     expect(() => buildMercureVcodeSnapshot(tmp)).toThrow(/not an ancestor of origin\/main/);
   });
 
+  test('rejects a git mercure root with no origin/main ref', () => {
+    const tmp = tempDir();
+    writeFixtureRoot(tmp, { withGit: true, tag: 'v9.99.0', onOriginMain: true });
+    execSync('git update-ref -d refs/remotes/origin/main', { cwd: tmp });
+    expect(() => buildMercureVcodeSnapshot(tmp)).toThrow(/no refs\/remotes\/origin\/main ref/);
+  });
+
   test('findUpstreamingCandidates excludes shared codes, alias targets, and internal plumbing prefixes', () => {
     const mercureCodes = { 'V-DRY-01': {}, 'V-SEC-08': {} };
     const blackholeCodes = ['V-DRY-01', 'V-SEC-14', 'V-WAVE-01', 'V-TEST-10', 'V-UNFALSIFIABLE-01', 'V-CTRLCHAR-01'];

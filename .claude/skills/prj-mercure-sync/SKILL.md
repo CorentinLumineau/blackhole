@@ -138,7 +138,8 @@ Trigger: a new mercure release lands above the watermark.
     `bun run scripts/lib/mercure-vcode-snapshot.ts --mercure-root <local mercure clone path>` to
     regenerate `documentation/audits/mercure-vcode-snapshot.json` (with normalized summaries,
     deterministic semantic hashes, and cross-repo alias links) and inspect the emitted list of
-    Blackhole-only rules eligible for upstreaming. Then run `bun run verify`: `V-MPARITY-01`
+    Blackhole-only rules eligible for upstreaming. The clone must be checked out at a fetched `v*` release tag that is an ancestor of
+    `origin/main`, otherwise the command refuses; a non-git root records `mercure_commit: null`. Then run `bun run verify`: `V-MPARITY-01`
     (blocking) fails on any undocumented severity mismatch, semantic drift, or ID collision, while
     `V-MPARITY-02` (advisory) reports snapshot age beyond 90 days. Apply the Adoption Lens v2
     disposition to any newly added Mercure-only codes in `documentation/audits/mercure-vcode-parity.md`
