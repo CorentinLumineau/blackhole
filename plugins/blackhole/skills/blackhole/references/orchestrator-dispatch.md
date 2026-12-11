@@ -360,25 +360,32 @@ above is what closes the gap, not a reason to treat the spawn prompt as self-aut
 
 ## Lane claim and release (ADR-054 C4)
 
-Applies when a lane is set (`catchup.lane` in `config.json`, or `--lane` for one invocation); with no
-lane every claim answers `SKIP` and dispatch is unchanged. The claim is the account's statement on the
+Applies on every dispatch. With a lane set (`catchup.lane` in `config.json`, or `--lane` for one
+invocation) the claim writes the account's statement on the forge; with no lane it only probes the forge
+and writes nothing. The claim is the account's statement on the
 forge: the label `in-progress:<lane>` plus the assignee, under the fixed 24-hour lease (`DEFAULT_CLAIM_LEASE_HOURS`).
 `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/claim.ts` is the one command; it prints one JSON line `{verdict, issue,
-lane, user, held_by}`.
+lane, user, held_by}`. Besides another lane's live claim, `HELD` answers for an open PR linking the issue
+that the queue entry does not own (`open-pr`) and for a remote issue branch with a commit inside the
+lease that is not the entry's own (`branch:<ref>`); the branch leg reads the refs the turn-start
+`git fetch --prune` brought in, so run it after that fetch. `held_by` is one token.
 
 **Claim before dispatch.** Before the status moves to `in-flight`, run
 `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/claim.ts --claim <N> --campaign-dir .blackhole [--lane <pinned>]`:
 
 | Verdict | Action |
 |---------|--------|
-| `CLAIMED`, `ALREADY-OWN`, `RECLAIMED` (a stale claim taken over), `SKIP` | dispatch |
+| `CLAIMED`, `ALREADY-OWN`, `RECLAIMED` (a stale claim taken over), `SKIP` (no lane, `probed: true` and the probe clear, or `probed: false` with no `repo` to read) | dispatch |
 | `HELD` (a live claim of another lane), `CLOSED` | do not dispatch: `status: blocked`, `notes: another lane: in-progress:<held_by>` (the form `forge-sync` writes) |
+| `HELD` with `held_by` `open-pr` or `branch:<ref>` | do not dispatch: `status: blocked`, `notes: open PR: <held_by>` |
 | exit 1 (forge failure) | do not dispatch this turn; retry next turn |
 
 **Release.** Run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/claim.ts --release <N> --campaign-dir .blackhole` on merge (after
 `phase-loop.md` § Merge protocol step 5), when a worker returns failed, on `stop --abandon` and on a
 `stop --now` worker that falls back to abandon, and on a stop for a claim with no open own PR. A claim
 with an open PR stays until merge: the lease covers an abandoned one. `NOT-HELD` touches nothing.
+
+After each claim run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/peer-campaigns.ts heartbeat --turn <n>` so a long dispatch round keeps the registry lease fresh; the heartbeat is written by events, never by a timer.
 
 On release, park (`blocked-*`) and campaign end, also run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/phase-label.ts --clear --issue <N> [--pr <P>]` so no stale `phase:*` label outlives the claim (`forge-sync.md` § Phase labels).
 
@@ -387,7 +394,7 @@ On release, park (`blocked-*`) and campaign end, also run `bun run "${BLACKHOLE_
 Applies when `claim_labels` is set in `config.json` (for example `["in-progress:claude"]`), or, when it
 is not, `issue_labels.campaign` is: a consumer contract labels the issues the campaign works, and the
 campaign adds the label at dispatch (lane or no lane), the campaign label being the fallback claim.
-Release removes `claim_labels` entries only, so the campaign label is never stripped on stop. The lane claim above answers `SKIP` with no lane, so it never claims
+Release removes `claim_labels` entries only, so the campaign label is never stripped on stop. The lane claim above only probes with no lane, so it never claims
 or releases these.
 
 **Claim at dispatch.** Before spawning an implementer for issue N (a fix-round respawn included;

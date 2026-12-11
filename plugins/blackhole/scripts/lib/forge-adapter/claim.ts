@@ -1,6 +1,7 @@
-import { isClaimStale, laneLabel, laneOfLabel, LANE_LABEL_PREFIX, DEFAULT_CLAIM_LEASE_HOURS } from '../lane.ts';
+import { isClaimStale, laneLabel, laneOfLabel, ownLanes, LANE_LABEL_PREFIX, DEFAULT_CLAIM_LEASE_HOURS } from '../lane.ts';
+import { parseCampaignWorkerBranch } from '../campaign-branch.ts';
 import { closedIssues } from '../campaign-status/merged.ts';
-import type { ClaimLease, ClaimResult, ForgePr, ReleaseResult } from './types.ts';
+import type { ClaimGuard, ClaimLease, ClaimResult, ForgePr, ReleaseResult } from './types.ts';
 
 // The one claim and release flow behind every backend's `claim`/`release` (ADR-054 C4), the way
 // `dependencies.ts` holds the dependency flow: a backend supplies its channel, this module decides.
@@ -28,34 +29,58 @@ export const latestClosingPrActivity = (prs: ForgePr[], issue: number): string |
   return times.length ? times.reduce((a, b) => (Date.parse(a) >= Date.parse(b) ? a : b)) : null;
 };
 
-const foreignLabels = (labels: string[], lane: string): string[] => labels.filter((l) => {
+const foreignLabels = (labels: string[], lane: string | null): string[] => labels.filter((l) => {
   const named = laneOfLabel(l);
-  return named !== null && named !== lane;
+  return named !== null && !ownLanes(lane).has(named);
 });
+
+/**
+ * The remote `<lane>/issue-<N>[-slug]` branch of `issue` with a commit inside the lease, other than
+ * `ownBranch`: someone is working it. An unreadable date reads as recent, like an untimed claim.
+ */
+export const recentIssueBranch = (
+  branches: NonNullable<ClaimGuard['branches']>,
+  issue: number,
+  a: { now: number; leaseHours: number; ownBranch?: string | null },
+): string | null => {
+  for (const { ref, committedAt } of branches) {
+    const parsed = parseCampaignWorkerBranch(ref);
+    if (parsed?.issue !== issue) continue;
+    const name = ref.replace(/^refs\/heads\//, '').replace(/^origin\//, '');
+    if (name === a.ownBranch) continue;
+    if (!isClaimStale({ updatedAt: committedAt, now: a.now, leaseHours: a.leaseHours })) return name;
+  }
+  return null;
+};
 
 export async function claimIssue(ops: ClaimOps, issue: number, lane: string, user: string, lease?: ClaimLease): Promise<ClaimResult> {
   const snap = await ops.read(issue);
   if (snap.state === 'CLOSED') return { verdict: 'CLOSED' };
+  const guard = lease?.guard;
+  const probeOnly = guard?.probeOnly === true;
   const own = laneLabel(lane);
-  const hasOwn = snap.labels.includes(own);
+  const hasOwn = !probeOnly && snap.labels.includes(own);
   const assigned = snap.assignees.includes(user);
-  const foreign = foreignLabels(snap.labels, lane);
+  const foreign = foreignLabels(snap.labels, probeOnly ? null : lane);
+  const now = lease?.now ?? Date.now();
+  const leaseHours = lease?.leaseHours ?? DEFAULT_CLAIM_LEASE_HOURS;
 
   // Only `in-progress:*` leases; `agent:*` is another tool's statement and always holds.
   let stale: string[] = [];
   if (foreign.length > 0) {
     const activityAt = foreign.some((l) => l.startsWith(LANE_LABEL_PREFIX)) ? await ops.prActivity(issue) : null;
-    const now = lease?.now ?? Date.now();
-    const leaseHours = lease?.leaseHours ?? DEFAULT_CLAIM_LEASE_HOURS;
     stale = foreign.filter((l) => l.startsWith(LANE_LABEL_PREFIX) && isClaimStale({ updatedAt: snap.updatedAt, activityAt, now, leaseHours }));
     const live = foreign.filter((l) => !stale.includes(l));
     if (live.length > 0) return { verdict: 'HELD', held_by: laneOfLabel(live[0]) as string };
   }
-  // An open linked PR means the issue is already taken, even with no claim label.
-  if (!hasOwn) {
+  // An open linked PR means the issue is already taken, even with no claim label, unless it is the entry's own.
+  if (guard?.hasOwnPr !== true) {
     const activityAt = await ops.prActivity(issue);
     if (activityAt !== null) return { verdict: 'HELD', held_by: 'open-pr' };
   }
+  const branch = recentIssueBranch(guard?.branches ?? [], issue, { now, leaseHours, ownBranch: guard?.ownBranch });
+  if (branch !== null) return { verdict: 'HELD', held_by: `branch:${branch}` };
+  if (probeOnly) return { verdict: 'CLEAR' };
   if (hasOwn && assigned && stale.length === 0) return { verdict: 'ALREADY-OWN' };
 
   if (!hasOwn) await ops.ensureLabel(own);

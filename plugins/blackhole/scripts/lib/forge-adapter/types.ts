@@ -162,9 +162,11 @@ export interface ForgeDependencies {
 /**
  * One claim of an issue for a lane (ADR-054 C4). `HELD`: another lane holds a live claim (`held_by`).
  * `RECLAIMED`: a stale claim was taken over. `CLOSED`: the issue is closed, nothing was written.
+ * `CLEAR`: a probe-only call found nothing holding the issue and wrote nothing.
+ * `held_by` is one token: a lane, `open-pr`, or `branch:<ref>`.
  */
 export interface ClaimResult {
-  verdict: 'CLAIMED' | 'ALREADY-OWN' | 'RECLAIMED' | 'HELD' | 'CLOSED';
+  verdict: 'CLAIMED' | 'ALREADY-OWN' | 'RECLAIMED' | 'HELD' | 'CLOSED' | 'CLEAR';
   held_by?: string;
 }
 
@@ -176,6 +178,19 @@ export interface ClaimLease {
   leaseHours: number;
   /** Epoch ms; defaults to the clock. */
   now?: number;
+  /** What the caller knows beyond the forge snapshot; absent means a plain lane claim. */
+  guard?: ClaimGuard;
+}
+
+export interface ClaimGuard {
+  /** Look for a peer only: no label or assignee write, and `lane` and `user` are never read (pass ''). The legacy claude/blackhole lanes count as own. */
+  probeOnly?: boolean;
+  /** The queue entry already links its own PR, so an open PR is not a peer's. */
+  hasOwnPr?: boolean;
+  /** Remote branches with their committer dates; a recent non-own issue branch holds the issue. */
+  branches?: Array<{ ref: string; committedAt: string }>;
+  /** The branch this campaign works the issue on, never a peer's. */
+  ownBranch?: string | null;
 }
 
 export interface ForgeAdapterConfig {
