@@ -39,3 +39,19 @@ Delete]` — ADR-021 A2).
     markdown from the live findings ledger (`renderReviewMarkdown`) and diffs it against the
     committed file (`merge-gate.md` §5), not merely checking the file exists.
 *   **PR-body record**: `Promoted Review Artifact: <target_path> (from ledger issue #N)`.
+
+### Adopted-entry carry (`adopted.stage: carry`, ADR-084)
+
+When invoked by the `promote-artifact` drain step for an adopted entry at `adopted.stage: carry`,
+carry the staged retroactive plan onto the adopted PR branch (review-artifact promotion above is
+unchanged and does not run here; same `docs_governance.enabled` kill switch applies):
+
+1.  Check out the remote branch tip in a detached worktree:
+    `git worktree add --detach <scratch>/wt-<N> origin/<head_ref>`.
+2.  Re-read `gh pr view <P> --json state,headRefName,headRefOid`, and abort unless `state` is
+    `OPEN`, `headRefName` equals `adopted.head_ref`, and `headRefOid` equals the checked-out
+    `HEAD` SHA.
+3.  Run `scripts/carry-staged-artifacts.ts` against `<scratch>/wt-<N>`, then commit the carried
+    artifact(s) and regenerated `documentation/INDEX.md`.
+4.  Push with `git push origin HEAD:refs/heads/<head_ref>` only — never pass a force flag; a
+    non-fast-forward rejection aborts.
