@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
-import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import type { ForgeState } from './lib/e2e/fake-forge.ts';
 import { merge_stacks, type MergeAsyncCall } from './lib/native-stack.ts';
+import { withTempDir } from './lib/test-fixtures.ts';
 
 const script = path.join(import.meta.dir, 'merge-stacks.ts');
 const shimDir = path.resolve(import.meta.dir, '..', 'e2e', 'bin');
@@ -59,8 +59,7 @@ describe('merge-stacks CLI', () => {
     stackApi: string | null,
     opts: { pr?: number; sha?: string; forge?: ForgeState; extra?: string[] } = {},
   ) => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'merge-stacks-'));
-    try {
+    return withTempDir('merge-stacks-', (dir) => {
       const root = path.join(dir, 'repo');
       fs.mkdirSync(path.join(root, '.blackhole'), { recursive: true });
       if (stackApi !== null) {
@@ -90,9 +89,7 @@ describe('merge-stacks CLI', () => {
         ...(opts.extra ?? []),
       ];
       return spawnSync('bun', ['run', script, ...args], { encoding: 'utf-8', env });
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
+    });
   };
 
   test('unknown stack API advises sync without forge I/O', () => {

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'bun:test';
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import { liveOps, numberOfUrl, requireGithubForge, type Sh } from './audit-route.ts';
+import { withTempDir } from './lib/test-fixtures.ts';
 
 const recorder = (url: string): { sh: Sh; calls: { cmd: string[]; cwd?: string }[] } => {
   const calls: { cmd: string[]; cwd?: string }[] = [];
@@ -38,15 +38,15 @@ describe('liveOps', () => {
   });
 
   it('excludes the current run directory from the prior-run corpus', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-'));
-    for (const n of [1, 2]) {
-      const d = path.join(dir, 'documentation', 'audits', 'security', `run-${n}`);
-      fs.mkdirSync(d, { recursive: true });
-      fs.writeFileSync(path.join(d, 'findings.json'), JSON.stringify({ findings: [{ id: `F-${n}` }] }));
-    }
-    const prior = liveOps(dir, undefined, recorder('').sh).priorFindings('acme/other', 'security', 2);
-    expect(prior).toEqual([[{ id: 'F-1' }]]);
-    fs.rmSync(dir, { recursive: true, force: true });
+    withTempDir('audit-', (dir) => {
+      for (const n of [1, 2]) {
+        const d = path.join(dir, 'documentation', 'audits', 'security', `run-${n}`);
+        fs.mkdirSync(d, { recursive: true });
+        fs.writeFileSync(path.join(d, 'findings.json'), JSON.stringify({ findings: [{ id: `F-${n}` }] }));
+      }
+      const prior = liveOps(dir, undefined, recorder('').sh).priorFindings('acme/other', 'security', 2);
+      expect(prior).toEqual([[{ id: 'F-1' }]]);
+    });
   });
 });
 
