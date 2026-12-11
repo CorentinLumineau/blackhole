@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { flagValues, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { ownerGateLabelOf } from './lib/campaign-status/blocked-classes.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
 import { writeJsonAtomic } from './lib/campaign-status/record.ts';
 import { readJsonFile } from './lib/fs.ts';
@@ -40,7 +41,7 @@ const gateFlag = (value: string | true | undefined, name: string): unknown => {
   }
 };
 
-type Config = { repo?: string; parallel_max?: number; wave_scheduling?: { hot_files_max_one_per_wave?: string[] } };
+type Config = { repo?: string; parallel_max?: number; wave_scheduling?: { hot_files_max_one_per_wave?: string[] }; decisions?: unknown };
 
 function checkBatchMain(argv: string[]): void {
   const lightOnly = argv.includes('--light-only');
@@ -101,7 +102,13 @@ function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, noQueue
     const repo = (baseCount.get(base) ?? 0) > 1 ? `${base}@${dir}` : base;
     dirOf.set(repo, dir);
     configs.push(config);
-    return { repo, issues: queue.issues ?? {}, userQueueOrder: queue.user_queue_order ?? [], hotFiles: config.wave_scheduling?.hot_files_max_one_per_wave ?? [] };
+    return {
+      repo,
+      issues: queue.issues ?? {},
+      userQueueOrder: queue.user_queue_order ?? [],
+      hotFiles: config.wave_scheduling?.hot_files_max_one_per_wave ?? [],
+      ownerGateLabel: ownerGateLabelOf(config),
+    };
   });
   const input: WaveInput = {
     campaigns,

@@ -504,7 +504,7 @@ const escapeRegex = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$
 const PATH_PATTERN_RE = /[/*?{}\[\]]/;
 const CONVENTIONAL_PREFIX_RE = /^(feat|fix|docs|refactor|perf|test|ci|build|chore)(?:\([^)]*\))?!?:\s/i;
 
-function extractPathTokens(text: string): string[] {
+export function extractPathTokens(text: string): string[] {
   const tokens = new Set<string>();
   const add = (tok: string): void => {
     if (!tok.includes('/')) return;
