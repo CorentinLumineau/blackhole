@@ -613,6 +613,50 @@ describe('syncQueue — linked PR reconcile', () => {
   });
 });
 
+describe('syncQueue — last_review', () => {
+  const lr = (status: 'approved' | 'changes_requested' | 'rethink', head_sha: string | null = 'aaa') => ({ status, head_sha, at: '2026-11-17T11:00:00Z' });
+  const queue = (entry: Record<string, unknown> = {}): QueueJson =>
+    ({ issues: { '42': { title: 't', status: 'in-flight', phase: 'review', pr: 5825, notes: null, last_review: lr('changes_requested'), ...entry } } }) as QueueJson;
+  const own = (extra: Partial<ForgePr> = {}) => pr(5825, { body: 'Closes #42', headRefName: 'blackhole/issue-42', headRefOid: 'aaa', ...extra });
+
+  test('kept on an open PR with an unchanged head', () => {
+    const r = sync({ queue: queue(), issues: [issue(42)], prs: [own()] });
+    expect(r.queue.issues['42'].last_review).toEqual(lr('changes_requested'));
+  });
+  test('kept when the PR row carries no head sha', () => {
+    const { headRefOid: _omit, ...bare } = own();
+    const r = sync({ queue: queue(), issues: [issue(42)], prs: [bare] });
+    expect(r.queue.issues['42'].last_review).toEqual(lr('changes_requested'));
+  });
+  test('cleared when the PR closed unmerged', () => {
+    const r = sync({ queue: queue(), issues: [issue(42)], prs: [pr(5825, { state: 'CLOSED', body: 'Part of #42' })] });
+    expect(r.queue.issues['42']).toMatchObject({ pr: null, status: 'ready' });
+    expect('last_review' in r.queue.issues['42']).toBe(false);
+  });
+  test('cleared when the entry switches to another own PR', () => {
+    const r = sync({ queue: queue({ pr: 5700 }), issues: [issue(42)], prs: [own()] });
+    expect(r.queue.issues['42'].pr).toBe(5825);
+    expect('last_review' in r.queue.issues['42']).toBe(false);
+  });
+  test('a changes_requested verdict is cleared when the head moved', () => {
+    const r = sync({ queue: queue(), issues: [issue(42)], prs: [own({ headRefOid: 'bbb' })] });
+    expect('last_review' in r.queue.issues['42']).toBe(false);
+  });
+  test('an approved verdict is cleared when the head moved, so a ci-fix push is reviewed again', () => {
+    const r = sync({ queue: queue({ last_review: lr('approved'), phase: 'implement', notes: 'ci-red' }), issues: [issue(42)], prs: [own({ headRefOid: 'bbb' })] });
+    expect('last_review' in r.queue.issues['42']).toBe(false);
+  });
+  test('an approved verdict survives a moved head while the entry awaits the artifact promotion', () => {
+    const r = sync({ queue: queue({ last_review: lr('approved'), notes: 'artifact-unpromoted' }), issues: [issue(42)], prs: [own({ headRefOid: 'bbb' })] });
+    expect(r.queue.issues['42'].last_review).toEqual(lr('approved'));
+  });
+  test('an approved verdict survives a moved head on an adopted entry at the carry stage', () => {
+    const adopted = { pr: 5825, head_ref: 'blackhole/issue-42', at: '2026-11-17T11:00:00Z', stage: 'carry' };
+    const r = sync({ queue: queue({ last_review: lr('approved'), adopted }), issues: [issue(42)], prs: [own({ headRefOid: 'bbb' })] });
+    expect(r.queue.issues['42'].last_review).toEqual(lr('approved'));
+  });
+});
+
 describe('syncQueue — ac_count', () => {
   test('counts every checkbox line of the body, 0 when none, and refreshes on reconcile', () => {
     expect(parseAcCount('- [ ] a\n- [x] b\n* [ ] c\n  - [X] d\nplain [ ] text')).toBe(4);

@@ -375,7 +375,7 @@ export function syncQueue(input: SyncInput): SyncResult {
         continue;
       }
       if (facts.state === 'closed-unmerged') {
-        const { pr_facts: _dropped, ...rest } = entry;
+        const { pr_facts: _dropped, last_review: _review, ...rest } = entry;
         current = { ...rest, pr: null, status: 'ready', phase: 'handle', notes: `${PR_CLOSED_UNMERGED} ${tag}` };
         released.push({ issue: n, pr: entry.pr });
       }
@@ -394,11 +394,21 @@ export function syncQueue(input: SyncInput): SyncResult {
     if (ownPr && !isLaneNote(next.notes) && !peer) {
       const phase = advancesToReview(next, ownPr.number) ? 'review' : next.phase;
       if (next.pr !== ownPr.number) linked.push(n);
-      next = { ...next, pr: ownPr.number, phase };
+      // A verdict belongs to the PR it was given for.
+      const { last_review: _other, ...kept } = next;
+      next = { ...(typeof next.pr === 'number' && next.pr !== ownPr.number ? kept : next), pr: ownPr.number, phase };
     }
     if (state === 'OPEN') {
       const { pr_facts: _stale, ...bare } = next;
       next = typeof next.pr === 'number' ? { ...bare, pr_facts: prFactsOf(next.pr, prRows, input.landings, input.now) } : bare;
+      // A verdict is stale once the head moved; only an approved one waiting on `promote-artifact` keeps it, since that push carries docs, not code.
+      const reviewed = next.last_review?.head_sha;
+      const head = typeof next.pr === 'number' ? prRows.get(next.pr)?.headRefOid : undefined;
+      const promoting = /\bartifact-unpromoted\b/.test(next.notes ?? '') || (next.adopted?.pr === next.pr && next.adopted?.stage === 'carry');
+      if (next.last_review && !(next.last_review.status === 'approved' && promoting) && reviewed && head && reviewed !== head) {
+        const { last_review: _moved, ...fresh } = next;
+        next = fresh;
+      }
     }
     issues[key] = next;
   }
