@@ -15,7 +15,7 @@ export const RATE_WINDOW_NAMES = ['five_hour', 'seven_day'] as const;
 export type RateLimitCacheReading = {
   limits: RateLimits | null;
   reason: string | null;
-  /** Payload `observed_at` when present, else file mtime in epoch seconds; null on any failure. */
+  /** File mtime in epoch seconds (the probe sets it to the event time); null on any failure. */
   observedAt: number | null;
   /** `probe` when the payload's `source` is `rate_limit_event` or `oauth_usage`, else `statusline`; null on any failure. */
   origin: 'statusline' | 'probe' | null;
@@ -59,14 +59,13 @@ export const readRateLimits = (cachePath: string, now: number, maxAgeSeconds: nu
   } catch {
     return failed(`rate-limit cache at ${cachePath} is not valid JSON`);
   }
-  let observedSeconds = mtimeSeconds;
   if (payload.observed_at !== undefined) {
     if (typeof payload.observed_at !== 'number' || !Number.isFinite(payload.observed_at) || payload.observed_at <= 0) {
       return failed(`rate-limit cache at ${cachePath} has invalid observed_at`);
     }
-    observedSeconds = payload.observed_at;
+    mtimeSeconds = payload.observed_at;
   }
-  const ageSeconds = Math.round(now - observedSeconds);
+  const ageSeconds = Math.round(now - mtimeSeconds);
   if (ageSeconds > maxAgeSeconds) {
     return failed(`rate-limit cache stale (${ageSeconds}s > ${maxAgeSeconds}s)`);
   }
@@ -79,5 +78,5 @@ export const readRateLimits = (cachePath: string, now: number, maxAgeSeconds: nu
   if (!limits.five_hour && !limits.seven_day) {
     return failed('rate-limit cache carries no current five_hour or seven_day window');
   }
-  return { limits, reason: null, observedAt: Math.round(observedSeconds), origin: payload.source === 'rate_limit_event' || payload.source === 'oauth_usage' ? 'probe' : 'statusline' };
+  return { limits, reason: null, observedAt: Math.round(mtimeSeconds), origin: payload.source === 'rate_limit_event' || payload.source === 'oauth_usage' ? 'probe' : 'statusline' };
 };
