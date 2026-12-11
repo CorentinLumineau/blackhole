@@ -1,6 +1,23 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import * as childProcess from 'child_process';
-import { runGh, runGhApi, runGhApiJson, runGhApiRestJson, runGhApiText, runGhJson, runGhText } from './cli.ts';
+import { EventEmitter } from 'events';
+import {
+  DEFAULT_GH_CONCURRENCY,
+  getGhConcurrencyLimit,
+  runGh,
+  runGhApi,
+  runGhApiAsync,
+  runGhApiJson,
+  runGhApiJsonAsync,
+  runGhApiRestJson,
+  runGhApiRestJsonAsync,
+  runGhApiText,
+  runGhApiTextAsync,
+  runGhAsync,
+  runGhJson,
+  runGhText,
+  setGhConcurrencyLimit,
+} from './cli.ts';
 import { FORGE_CLI_MAX_BUFFER } from './spawn.ts';
 
 /**
@@ -234,5 +251,268 @@ describe('cli (gh)', () => {
     spawnSyncSpy = spyOn(childProcess, 'spawnSync').mockReturnValue(mockSpawnResult('', 1, 'HTTP 422: Validation Failed'));
 
     expect(() => runGhApiRestJson('GET', 'repos/o/r/pulls')).toThrow('HTTP 422: Validation Failed');
+  });
+});
+
+function mockAsyncChild(reply: {
+  status?: number | null;
+  stdout?: string;
+  stderr?: string;
+  error?: NodeJS.ErrnoException;
+  delayMs?: number;
+  neverClose?: boolean;
+  onStdin?: (data: string) => void;
+  onKill?: () => void;
+}): childProcess.ChildProcess {
+  const child = new EventEmitter() as childProcess.ChildProcess & {
+    stdout: EventEmitter;
+    stderr: EventEmitter;
+    stdin: EventEmitter & { write: (chunk: string | Buffer) => boolean; end: (chunk?: string | Buffer) => void };
+    killed: boolean;
+    kill: () => boolean;
+  };
+  child.stdout = new EventEmitter() as never;
+  child.stderr = new EventEmitter() as never;
+  let stdinBuf = '';
+  child.stdin = Object.assign(new EventEmitter(), {
+    write: (chunk: string | Buffer) => {
+      stdinBuf += String(chunk);
+      return true;
+    },
+    end: (chunk?: string | Buffer) => {
+      if (chunk !== undefined) stdinBuf += String(chunk);
+      reply.onStdin?.(stdinBuf);
+    },
+  }) as never;
+  child.killed = false;
+  child.kill = () => {
+    child.killed = true;
+    reply.onKill?.();
+    return true;
+  };
+  if (!reply.neverClose) {
+    const emitResult = () => {
+      if (child.killed) return;
+      if (reply.error) {
+        child.emit('error', reply.error);
+        return;
+      }
+      if (reply.stdout) child.stdout.emit('data', Buffer.from(reply.stdout, 'utf-8'));
+      if (reply.stderr) child.stderr.emit('data', Buffer.from(reply.stderr, 'utf-8'));
+      child.emit('close', reply.status ?? 0, null);
+    };
+    if (reply.delayMs !== undefined && reply.delayMs > 0) {
+      setTimeout(emitResult, reply.delayMs);
+    } else {
+      queueMicrotask(emitResult);
+    }
+  }
+  return child;
+}
+
+describe('cli async (gh)', () => {
+  let spawnSpy: ReturnType<typeof spyOn<typeof childProcess, 'spawn'>>;
+
+  afterEach(() => {
+    spawnSpy?.mockRestore();
+    setGhConcurrencyLimit(DEFAULT_GH_CONCURRENCY);
+  });
+
+  test('runGhAsync appends --repo when absent and does not duplicate when already present', async () => {
+    spawnSpy = spyOn(childProcess, 'spawn').mockImplementation(() => mockAsyncChild({ stdout: 'ok', status: 0 }));
+
+    await runGhAsync(['pr', 'view', '5'], { repo: 'owner/repo' });
+    await runGhAsync(['pr', 'view', '5', '--repo', 'other/repo'], { repo: 'owner/repo' });
+
+    expect(spawnSpy.mock.calls[0]?.[0]).toBe('gh');
+    expect(spawnSpy.mock.calls[0]?.[1]).toEqual(['pr', 'view', '5', '--repo', 'owner/repo']);
+    expect(spawnSpy.mock.calls[1]?.[1]).toEqual(['pr', 'view', '5', '--repo', 'other/repo']);
+  });
+
+  test('runGhAsync merges options.env over process.env without leaking into argv, and pipes options.input to stdin', async () => {
+    let receivedStdin = '';
+    spawnSpy = spyOn(childProcess, 'spawn').mockImplementation(() =>
+      mockAsyncChild({
+        stdout: '{"ok":true}',
+        status: 0,
+        onStdin: (data) => {
+          receivedStdin = data;
+        },
+      }),
+    );
+
+    const res = await runGhApiAsync(
+      'POST',
+      'repos/o/r/issues/1/labels',
+      { labels: ['x'] },
+      { env: { GH_TOKEN: 'secret-token' } },
+    );
+
+    expect(res.status).toBe(0);
+    const [, args, opts] = spawnSpy.mock.calls[0] as unknown as [string, string[], { env: Record<string, string> }];
+    expect(opts.env.GH_TOKEN).toBe('secret-token');
+    expect(opts.env.PATH).toBe(process.env.PATH);
+    expect(args.some((a) => a.includes('secret-token'))).toBe(false);
+    expect(receivedStdin).toBe('{"labels":["x"]}');
+  });
+
+  test('runGhAsync surfaces ENOENT untouched on the result', async () => {
+    const enoent = Object.assign(new Error('spawn gh ENOENT'), { code: 'ENOENT' });
+    spawnSpy = spyOn(childProcess, 'spawn').mockImplementation(() => mockAsyncChild({ error: enoent }));
+
+    const result = await runGhAsync(['auth', 'status']);
+
+    expect(result.status).toBeNull();
+    expect(result.error).toBe(enoent);
+    expect(result.error?.code).toBe('ENOENT');
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toBe('');
+  });
+
+  test('runGhAsync enforces options.timeoutMs by killing the child and returning ETIMEDOUT', async () => {
+    let killed = false;
+    spawnSpy = spyOn(childProcess, 'spawn').mockImplementation(() =>
+      mockAsyncChild({
+        neverClose: true,
+        onKill: () => {
+          killed = true;
+        },
+      }),
+    );
+
+    const result = await runGhAsync(['api', 'repos/o/r/pulls'], { timeoutMs: 25 });
+
+    expect(killed).toBe(true);
+    expect(result.status).toBeNull();
+    expect(result.error?.code).toBe('ETIMEDOUT');
+
+    await expect(runGhApiRestJsonAsync('GET', 'repos/o/r/pulls', undefined, { timeoutMs: 25 })).rejects.toThrow(
+      'gh api GET repos/o/r/pulls timed out after 25ms',
+    );
+  });
+
+  test('runGhAsync enforces maxBuffer (FORGE_CLI_MAX_BUFFER ceiling) with ENOBUFS before returning partial output', async () => {
+    let killed = false;
+    spawnSpy = spyOn(childProcess, 'spawn').mockImplementation(() =>
+      mockAsyncChild({
+        stdout: '[{"body":"' + 'x'.repeat(256) + '"}]',
+        status: 0,
+        onKill: () => {
+          killed = true;
+        },
+      }),
+    );
+
+    let message = '';
+    try {
+      await runGhAsync(['api', 'repos/o/r/pulls?per_page=100'], { maxBuffer: 64 });
+    } catch (err) {
+      message = (err as Error).message;
+    }
+
+    expect(killed).toBe(true);
+    expect(message).toContain('ENOBUFS');
+    expect(message).toContain('gh api repos/o/r/pulls?per_page=100');
+    expect(message).toContain('64');
+    expect(message).not.toMatch(/JSON/);
+  });
+
+  test('runGhApiJsonAsync parses JSON and runGhApiTextAsync preserves --allow-escape-sequences retry fallback', async () => {
+    spawnSpy = spyOn(childProcess, 'spawn')
+      .mockImplementationOnce(() => mockAsyncChild({ stdout: '{"workflow_runs":[]}', status: 0 }))
+      .mockImplementationOnce(() =>
+        mockAsyncChild({ stdout: '', stderr: 'unknown flag: --allow-escape-sequences', status: 1 }),
+      )
+      .mockImplementationOnce(() => mockAsyncChild({ stdout: 'old gh log', status: 0 }))
+      .mockImplementationOnce(() => mockAsyncChild({ stdout: '', stderr: 'HTTP 403', status: 1 }));
+
+    const data = await runGhApiJsonAsync<{ workflow_runs: unknown[] }>('repos/o/r/actions/runs?head_sha=abc', {
+      repo: 'o/r',
+    });
+    expect(data).toEqual({ workflow_runs: [] });
+
+    const log = await runGhApiTextAsync('repos/o/r/actions/jobs/9/logs');
+    expect(log).toBe('old gh log');
+    expect(spawnSpy.mock.calls[1]?.[1]).toEqual(['api', '--allow-escape-sequences', 'repos/o/r/actions/jobs/9/logs']);
+    expect(spawnSpy.mock.calls[2]?.[1]).toEqual(['api', 'repos/o/r/actions/jobs/9/logs']);
+
+    await expect(runGhApiTextAsync('repos/o/r/actions/jobs/9/logs')).rejects.toThrow('HTTP 403');
+  });
+
+  test('concurrency benchmark: 6 parallel 100ms runGhAsync calls complete in < 250ms (overlapping on the event loop)', async () => {
+    spawnSpy = spyOn(childProcess, 'spawn').mockImplementation((_cmd, args) =>
+      mockAsyncChild({ stdout: JSON.stringify({ arg: (args as string[])[1] }), status: 0, delayMs: 100 }),
+    );
+
+    const start = performance.now();
+    const results = await Promise.all(
+      Array.from({ length: 6 }, (_, i) => runGhAsync(['api', `repos/o/r/item/${i}`])),
+    );
+    const elapsed = performance.now() - start;
+
+    expect(results.map((r) => JSON.parse(r.stdout).arg)).toEqual([
+      'repos/o/r/item/0',
+      'repos/o/r/item/1',
+      'repos/o/r/item/2',
+      'repos/o/r/item/3',
+      'repos/o/r/item/4',
+      'repos/o/r/item/5',
+    ]);
+    expect(elapsed).toBeLessThan(250);
+  });
+
+  test('concurrency limiter caps active child processes at the configured limit (default 6) across a 12-query burst', async () => {
+    expect(getGhConcurrencyLimit()).toBe(6);
+    let active = 0;
+    let peak = 0;
+
+    spawnSpy = spyOn(childProcess, 'spawn').mockImplementation((_cmd, args) => {
+      active++;
+      peak = Math.max(peak, active);
+      const child = mockAsyncChild({ stdout: (args as string[])[1], status: 0, delayMs: 40 });
+      child.on('close', () => {
+        active--;
+      });
+      return child;
+    });
+
+    const results = await Promise.all(
+      Array.from({ length: 12 }, (_, i) => runGhAsync(['api', `ep-${i}`])),
+    );
+
+    expect(peak).toBe(6);
+    expect(active).toBe(0);
+    expect(results.map((r) => r.stdout)).toEqual(Array.from({ length: 12 }, (_, i) => `ep-${i}`));
+  });
+
+  test('concurrency limiter releases slots on errors and supports custom limits', async () => {
+    setGhConcurrencyLimit(2);
+    let active = 0;
+    let peak = 0;
+
+    spawnSpy = spyOn(childProcess, 'spawn').mockImplementation((_cmd, args) => {
+      active++;
+      peak = Math.max(peak, active);
+      const idx = Number((args as string[])[1]);
+      const child = mockAsyncChild(
+        idx % 2 === 0
+          ? { error: Object.assign(new Error('ENOENT'), { code: 'ENOENT' }), delayMs: 20 }
+          : { stdout: `ok-${idx}`, status: 0, delayMs: 20 },
+      );
+      child.on('close', () => {
+        active--;
+      });
+      child.on('error', () => {
+        active--;
+      });
+      return child;
+    });
+
+    const results = await Promise.all(Array.from({ length: 6 }, (_, i) => runGhAsync(['api', String(i)])));
+
+    expect(peak).toBe(2);
+    expect(active).toBe(0);
+    expect(results.filter((r) => r.error?.code === 'ENOENT')).toHaveLength(3);
+    expect(results.filter((r) => r.status === 0)).toHaveLength(3);
   });
 });

@@ -1,4 +1,4 @@
-import { isNotFound, runGhApi, runGhApiRestJson } from './cli.ts';
+import { isNotFound, runGhApi, runGhApiAsync, runGhApiRestJson, runGhApiRestJsonAsync } from './cli.ts';
 import { repoPathFromOrigin } from '../forge-detection.ts';
 import type { ForgeCheck, ForgeIssue, ForgePr, IssueListFilter, PrChangeBaseResult, PrUpdateBranchResult } from './types.ts';
 
@@ -334,6 +334,142 @@ export const viewBranchHeadSha = (repo: string, branch: string): string => {
 /** Removing a label the issue does not carry is not an error, matching `gh issue edit`. */
 export const removeLabel = (repo: string, number: number, label: string): void => {
   const result = runGhApi('DELETE', `repos/${repo}/issues/${number}/labels/${encodeURIComponent(label)}`);
+  if (result.status !== 0 && !isNotFound(result)) {
+    throw new Error(result.stderr.trim() || `removing label ${label} from #${number} failed`);
+  }
+};
+
+/** Async counterpart to `listPaged`: reads pages until `limit` rows are kept or a short page ends the list. */
+export const listPagedAsync = async <Row, Out>(
+  endpoint: string,
+  params: Record<string, string | number | undefined>,
+  limit: number,
+  keep: (row: Row) => Out | null,
+): Promise<Out[]> => {
+  const out: Out[] = [];
+  for (let page = 1; out.length < limit; page++) {
+    const rows = await runGhApiRestJsonAsync<Row[]>('GET', `${endpoint}?${query({ ...params, per_page: PAGE_SIZE, page })}`);
+    for (const row of rows) {
+      const kept = keep(row);
+      if (kept !== null && out.length < limit) out.push(kept);
+    }
+    if (rows.length < PAGE_SIZE) break;
+  }
+  return out;
+};
+
+/** Async counterpart to `listIssues`. */
+export const listIssuesAsync = (repo: string, filter: IssueListFilter = {}): Promise<ForgeIssue[]> =>
+  listPagedAsync<RestIssueRow, ForgeIssue>(
+    `repos/${repo}/issues`,
+    { state: filter.state ?? 'open', labels: filter.labels?.join(',') },
+    filter.limit ?? 200,
+    (row) => {
+      if (row.pull_request) return null;
+      if (filter.milestone && row.milestone?.title !== filter.milestone) return null;
+      return mapRestIssue(row);
+    },
+  );
+
+export const viewIssueAsync = (repo: string, number: number): Promise<RestIssueRow> =>
+  runGhApiRestJsonAsync<RestIssueRow>('GET', `repos/${repo}/issues/${number}`);
+
+export const listPrsAsync = (repo: string, state: 'open' | 'closed' | 'all' = 'open', limit = 100): Promise<ForgePr[]> =>
+  listPagedAsync<RestPrRow, ForgePr>(`repos/${repo}/pulls`, { state }, limit, mapRestPr);
+
+export const viewPrAsync = async (repo: string, number: number): Promise<ForgePr> =>
+  mapRestPr(await runGhApiRestJsonAsync<RestPrRow>('GET', `repos/${repo}/pulls/${number}`));
+
+export const listPrFilesAsync = async (repo: string, number: number): Promise<string[]> => {
+  const files: string[] = [];
+  for (let page = 1; page <= PR_FILES_MAX_PAGES; page++) {
+    const rows = await runGhApiRestJsonAsync<RestPrFile[]>(
+      'GET',
+      `repos/${repo}/pulls/${number}/files?${query({ per_page: PAGE_SIZE, page })}`,
+    );
+    for (const row of rows) {
+      files.push(row.filename);
+      if (row.previous_filename) files.push(row.previous_filename);
+    }
+    if (rows.length < PAGE_SIZE) return files;
+  }
+  throw new Error(`PR #${number} lists ${PR_FILES_MAX_PAGES * PAGE_SIZE} files, the REST cap; its file list may be truncated`);
+};
+
+export const changePrBaseAsync = async (repo: string, number: number, base: string): Promise<PrChangeBaseResult> => {
+  await runGhApiRestJsonAsync('PATCH', `repos/${repo}/pulls/${number}`, { base });
+  const actual = (await viewPrAsync(repo, number)).baseRefName ?? null;
+  return actual === base
+    ? { ok: true, base: actual }
+    : { ok: false, base: actual, detail: `base is ${actual ?? 'unreadable'} after the change, expected ${base}` };
+};
+
+export const updatePrBranchAsync = async (
+  repo: string,
+  number: number,
+  expectedHeadSha: string,
+): Promise<PrUpdateBranchResult> => {
+  const result = await runGhApiAsync('PUT', `repos/${repo}/pulls/${number}/update-branch`, {
+    expected_head_sha: expectedHeadSha,
+  });
+  if (result.status === 0) return { verdict: 'UPDATED' };
+  const detail = result.stderr.trim() || result.stdout.trim() || result.error?.message || 'update-branch failed';
+  return { verdict: classifyUpdateBranchFailure(result.stderr), detail };
+};
+
+const listCommitPagesAsync = async <Row>(
+  label: string,
+  endpoint: string,
+  key: 'check_runs' | 'statuses',
+  total?: (body: Record<string, unknown>) => number | null,
+): Promise<Row[]> => {
+  const out: Row[] = [];
+  let expected: number | null = null;
+  for (let page = 1; page <= CHECK_PAGES_MAX; page++) {
+    const body = await runGhApiRestJsonAsync<Record<string, unknown> | null>(
+      'GET',
+      `${endpoint}?${query({ per_page: PAGE_SIZE, page })}`,
+    );
+    const rows = body?.[key];
+    const count = total && body ? total(body) : null;
+    if (!Array.isArray(rows) || (total && count === null)) {
+      throw new Error(`${label}: page ${page} is not a { ${total ? `total_count, ${key}` : key} } body`);
+    }
+    out.push(...(rows as Row[]));
+    expected = count;
+    const done = rows.length < PAGE_SIZE || (expected !== null && out.length >= expected);
+    if (done) {
+      if (expected !== null && out.length < expected) throw new Error(`${label}: read ${out.length} of total_count ${expected}`);
+      return out;
+    }
+  }
+  throw new Error(`${label}: still ${out.length}${expected === null ? '' : ` of total_count ${expected}`} after ${CHECK_PAGES_MAX} pages`);
+};
+
+export const listChecksAsync = async (repo: string, sha: string): Promise<ForgeCheck[]> => {
+  const runs = await listCommitPagesAsync<RestCheckRun>(
+    `check runs of ${sha}`,
+    `repos/${repo}/commits/${sha}/check-runs`,
+    'check_runs',
+    integerTotal,
+  );
+  const statuses = await listCommitPagesAsync<RestStatus>(
+    `statuses of ${sha}`,
+    `repos/${repo}/commits/${sha}/status`,
+    'statuses',
+  );
+  let suites = new Map<number, string>();
+  try {
+    suites = suiteProducers(await runGhApiRestJsonAsync('GET', `repos/${repo}/actions/runs?head_sha=${sha}&per_page=${PAGE_SIZE}`));
+  } catch (error) {
+    console.error(`listChecks: workflow-runs join failed (${error instanceof Error ? error.message : String(error)}); every check run is judged on its own`);
+  }
+  return [...runs.map((row) => mapRestCheckRun(row, suites)), ...statuses.map(mapRestStatus)];
+};
+
+/** Async counterpart to `removeLabel`. */
+export const removeLabelAsync = async (repo: string, number: number, label: string): Promise<void> => {
+  const result = await runGhApiAsync('DELETE', `repos/${repo}/issues/${number}/labels/${encodeURIComponent(label)}`);
   if (result.status !== 0 && !isNotFound(result)) {
     throw new Error(result.stderr.trim() || `removing label ${label} from #${number} failed`);
   }

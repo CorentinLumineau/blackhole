@@ -31,7 +31,7 @@ const CLI_ALLOWLIST: Record<CliName, string> = {
 /** `tea` is retired (ADR-066): no file may spawn it, the former wrapper's name included. */
 const BANNED_CLIS = ['tea'] as const;
 
-const spawnPattern = (cli: string): RegExp => new RegExp(`spawnSync\\(\\s*['"]${cli}['"]`);
+const spawnPattern = (cli: string): RegExp => new RegExp(`\\bspawn(?:Sync)?\\(\\s*['"]${cli}['"]`);
 
 export const findBareForgeCliSpawns = (files: string[]): string[] => {
   const violations: string[] = [];
