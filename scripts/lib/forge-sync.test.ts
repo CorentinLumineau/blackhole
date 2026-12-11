@@ -1216,6 +1216,43 @@ describe('syncQueue — blocked-entry recheck', () => {
     expect(r.queue.issues['78']).toMatchObject({ status: 'blocked', recheck_at: NOW });
   });
 
+  describe('a decision older than the entry recheck_at is stale', () => {
+    const reparked = (at: string | null) => {
+      const q = queueOf({ '78': { notes: 'awaiting-owner-on-return', recheck_at: '2026-11-20T00:00:00Z' } });
+      return sync({ queue: q, issues: [issue(78)], blockedRecheck: recheck({ ownerDecisions: { '78': { id: 'PD-5', at } } }) });
+    };
+
+    test('a comment older than recheck_at does not release and recheck_at advances', () => {
+      const r = reparked('2026-11-17T11:00:00Z');
+      expect(r.queue.issues['78']).toMatchObject({ status: 'blocked', notes: 'awaiting-owner-on-return', recheck_at: NOW });
+      expect(r.rechecked).toEqual([]);
+    });
+
+    test('a comment newer than recheck_at releases', () => {
+      const r = reparked('2026-11-21T11:00:00Z');
+      expect(r.queue.issues['78']).toMatchObject({ status: 'ready', recheck_decision: 'PD-5', recheck_at: NOW });
+      expect(r.rechecked).toEqual([{ issue: 78, reason: 'owner-decision', ref: 'PD-5' }]);
+    });
+
+    test('a comment with no timestamp does not release', () => {
+      const r = reparked(null);
+      expect(r.queue.issues['78']).toMatchObject({ status: 'blocked', recheck_at: NOW });
+      expect(r.rechecked).toEqual([]);
+    });
+
+    test('an unparseable timestamp does not release', () => {
+      const r = reparked('not-a-date');
+      expect(r.queue.issues['78']).toMatchObject({ status: 'blocked', recheck_at: NOW });
+      expect(r.rechecked).toEqual([]);
+    });
+
+    test('an entry with no recheck_at still releases on any answered decision', () => {
+      expect(sync({ queue: parked(), issues: [issue(78)], blockedRecheck: recheck({ ownerDecisions: { '78': { id: 'PD-5', at: null } } }) }).rechecked).toEqual([
+        { issue: 78, reason: 'owner-decision', ref: 'PD-5' },
+      ]);
+    });
+  });
+
   test('an entry that was not read keeps its recheck_at and stays blocked', () => {
     const q = queueOf({ '78': { notes: 'awaiting-owner-on-return', recheck_at: 'old' } });
     const r = sync({ queue: q, issues: [issue(78)], blockedRecheck: recheck({ ownerDecisions: {}, read: new Set() }) });
