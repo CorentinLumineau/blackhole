@@ -13,6 +13,7 @@ ui_gate: pending | approved | null
 supersedes_adr: [ADR-NNN, ...] | null  # set when this plan knowingly reverses an accepted ADR decision — triggers V-ADR-06 leg 1
 package_root: <repo-relative dir> | null  # monorepo sub-package the Touch-Paths below are relative to (e.g. apps/web); null when they are repo-relative
 related: [<documentation path>, ...]  # optional — docs opened via the planner's advisory related-documentation lookup
+adopted_pr: <P> | null  # optional — set under an `adoption: {pr, head_ref}` spawn directive (ADR-084)
 ---
 
 # Plan - Issue #<Number>

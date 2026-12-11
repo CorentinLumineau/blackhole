@@ -218,6 +218,17 @@ track's whole section; every `§ <Track>` citation resolves to the stub heading 
     exemption to this gate; every other size, or an unset/null size, is gated (cautious default).
     When no `route` object exists, or `route.ui` resolved `false`, this bullet is inert — same
     fallback as the Threat escalation check bullet above.
+*   **Adopted PR directive (`adoption: {pr, head_ref}`, ADR-084)**: Applies to Quick and Standard
+    tracks alike — it is a spawn directive, **not** a new track under § Accretion Guard (ADR-004;
+    no new `planner-tracks/` module, no `V-AUDIT-02` drift). When the spawn prompt carries
+    `adoption: {pr, head_ref}`, author a retroactive plan against the already-open PR:
+    - the plan describes the existing diff;
+    - `## Touch-Paths` lists the PR's source files plus the generated-trees phrase above;
+    - `plan_base_commit` is `git merge-base origin/<head_ref> origin/<target_branch>`;
+    - YAML frontmatter carries `adopted_pr: <P>` (`plan-template.md`);
+    - each issue acceptance criterion maps to a test in the PR, or becomes a task when the PR has
+      none;
+    - staging goes through normal Step 7 durable plan staging.
 
 ### 2. Standard Track
 *   **Load when**: Step 2 assessed Standard (multi-file change, database/API schema modification or logic addition), or the spawn prompt carries `track: standard`.
