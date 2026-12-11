@@ -13,7 +13,7 @@ import {
   runtimeScriptClosure,
   withSessionStartExport,
 } from './claude-plugin-runtime.ts';
-import { populateClaudeFixtureTree, withTempDir } from '../test-fixtures.ts';
+import { IS_WINDOWS, populateClaudeFixtureTree, withTempDir } from '../test-fixtures.ts';
 
 describe('listRuntimeScriptEntrypoints', () => {
   test('finds plain and --cwd-pinned bun invocations', () => {
@@ -208,11 +208,10 @@ describe('finalized Claude bundle', () => {
   });
 });
 
-const hasDash = spawnSync('dash', ['-c', ':']).status === 0;
-const SENTINEL = '/tmp/blackhole-hook-sentinel-never-created';
+const hasDash = !IS_WINDOWS && spawnSync('dash', ['-c', ':']).status === 0;
 const HOOK_PATHS = [
   '/plain/path', '/with space/p', "/it's/p", '/d$ollar/p', '/back`tick`/p',
-  '/new\nline/p', "/q'\\''q/p", `/cmd$(touch ${SENTINEL})/p`, '/fmt%s%n%d/p',
+  '/new\nline/p', "/q'\\''q/p", '/cmd$(touch __SENTINEL__)/p', '/fmt%s%n%d/p',
 ];
 
 const runHook = (shell: string, dir: string, env: Record<string, string>, seed?: string) => {
@@ -229,26 +228,29 @@ const runHook = (shell: string, dir: string, env: Record<string, string>, seed?:
 const sourced = (file: string): string =>
   spawnSync('bash', ['-c', 'set -e; . "$1"; printf %s "$BLACKHOLE_PLUGIN_ROOT"', 'x', file], { encoding: 'utf-8' }).stdout;
 
-describe.each([['sh', process.platform !== 'win32'], ['dash', hasDash]] as const)('SESSION_START_EXPORT_COMMAND under %s', (shell, available) => {
-  const t = available ? test : test.skip;
-  for (const p of HOOK_PATHS) {
-    t(`round-trips ${JSON.stringify(p)} byte-exactly`, () => {
+// POSIX-only: spawns sh/dash/bash to exercise POSIX shell quoting in SESSION_START_EXPORT_COMMAND.
+for (const [shell, available] of [['sh', true], ['dash', hasDash]] as const) {
+  describe.skipIf(IS_WINDOWS || !available)(`SESSION_START_EXPORT_COMMAND under ${shell}`, () => {
+  for (const rawPath of HOOK_PATHS) {
+    test(`round-trips ${JSON.stringify(rawPath)} byte-exactly`, () => {
       withTempDir('hook-rt', (dir) => {
+        const sentinel = path.join(dir, 'hook-sentinel-never-created');
+        const p = rawPath.replace('__SENTINEL__', sentinel);
         const r = runHook(shell, dir, { CLAUDE_PLUGIN_ROOT: p });
         expect(r.status).toBe(0);
         expect(r.stderr).toBe('');
         expect(sourced(r.file)).toBe(p);
-        expect(fs.existsSync(SENTINEL)).toBe(false);
+        expect(fs.existsSync(sentinel)).toBe(false);
       });
     });
   }
-  t('recovers from a poisoned newline-less prefix left by an older version', () => {
+  test('recovers from a poisoned newline-less prefix left by an older version', () => {
     withTempDir('hook-poison', (dir) => {
       const r = runHook(shell, dir, { CLAUDE_PLUGIN_ROOT: '/real/path' }, '# stale note');
       expect(sourced(r.file)).toBe('/real/path');
     });
   });
-  t('a double run leaves two valid export lines', () => {
+  test('a double run leaves two valid export lines', () => {
     withTempDir('hook-twice', (dir) => {
       runHook(shell, dir, { CLAUDE_PLUGIN_ROOT: '/real/path' });
       const r = runHook(shell, dir, { CLAUDE_PLUGIN_ROOT: '/real/path' });
@@ -256,7 +258,7 @@ describe.each([['sh', process.platform !== 'win32'], ['dash', hasDash]] as const
       expect((r.envFile ?? '').split('\n').filter((l) => l.startsWith('export BLACKHOLE_PLUGIN_ROOT=')).length).toBe(2);
     });
   });
-  t('warns and writes nothing when CLAUDE_ENV_FILE is unset', () => {
+  test('warns and writes nothing when CLAUDE_ENV_FILE is unset', () => {
     withTempDir('hook-noenv', (dir) => {
       const r = runHook(shell, dir, { CLAUDE_ENV_FILE: '', CLAUDE_PLUGIN_ROOT: '/real/path' });
       expect(r.status).toBe(0);
@@ -264,7 +266,7 @@ describe.each([['sh', process.platform !== 'win32'], ['dash', hasDash]] as const
       expect(r.envFile).toBeNull();
     });
   });
-  t('warns and writes nothing when CLAUDE_PLUGIN_ROOT is unset', () => {
+  test('warns and writes nothing when CLAUDE_PLUGIN_ROOT is unset', () => {
     withTempDir('hook-noroot', (dir) => {
       const r = runHook(shell, dir, {});
       expect(r.status).toBe(0);
@@ -272,7 +274,7 @@ describe.each([['sh', process.platform !== 'win32'], ['dash', hasDash]] as const
       expect(r.envFile).toBeNull();
     });
   });
-  t('is silent and writes nothing when the variable is already pinned', () => {
+  test('is silent and writes nothing when the variable is already pinned', () => {
     withTempDir('hook-pinned', (dir) => {
       const r = runHook(shell, dir, { CLAUDE_PLUGIN_ROOT: '/real/path', BLACKHOLE_PLUGIN_ROOT: '/pinned' });
       expect(r.status).toBe(0);
@@ -280,4 +282,5 @@ describe.each([['sh', process.platform !== 'win32'], ['dash', hasDash]] as const
       expect(r.envFile).toBeNull();
     });
   });
-});
+  });
+}

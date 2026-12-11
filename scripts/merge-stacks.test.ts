@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
-import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { merge_stacks, type MergeAsyncCall } from './lib/native-stack.ts';
+import { withTempDir } from './lib/test-fixtures.ts';
 
 const script = path.join(import.meta.dir, 'merge-stacks.ts');
 
@@ -18,14 +18,14 @@ describe('merge_stacks module', () => {
 });
 
 describe('merge-stacks CLI', () => {
-  const run = (stackApi: string | null, extra: string[] = []) => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'merge-stacks-'));
-    const root = path.join(dir, 'repo');
-    fs.mkdirSync(path.join(root, '.blackhole'), { recursive: true });
-    if (stackApi !== null) fs.writeFileSync(path.join(root, '.blackhole', 'run-context.json'), JSON.stringify({ stack_api: { status: stackApi } }));
-    const args = ['merge', '--repo-slug', 'owner/repo', '--pr', '9', '--sha', 'a'.repeat(40), '--merge-method', 'squash', '--repo-root', root, ...extra];
-    return spawnSync('bun', ['run', script, ...args], { encoding: 'utf-8', env: { ...process.env, PATH: process.env.PATH } });
-  };
+  const run = (stackApi: string | null, extra: string[] = []) =>
+    withTempDir('merge-stacks-', (dir) => {
+      const root = path.join(dir, 'repo');
+      fs.mkdirSync(path.join(root, '.blackhole'), { recursive: true });
+      if (stackApi !== null) fs.writeFileSync(path.join(root, '.blackhole', 'run-context.json'), JSON.stringify({ stack_api: { status: stackApi } }));
+      const args = ['merge', '--repo-slug', 'owner/repo', '--pr', '9', '--sha', 'a'.repeat(40), '--merge-method', 'squash', '--repo-root', root, ...extra];
+      return spawnSync('bun', ['run', script, ...args], { encoding: 'utf-8', env: { ...process.env, PATH: process.env.PATH } });
+    });
 
   test('unknown stack API advises sync without forge I/O', () => {
     const r = run('unknown');

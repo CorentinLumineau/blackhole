@@ -34,6 +34,15 @@ export const withTempDir = <T>(prefix: string, fn: (dir: string) => T): T => {
   }
 };
 
+export const withTempDirAsync = async <T>(prefix: string, fn: (dir: string) => Promise<T>): Promise<T> => {
+  const dir = makeTempDir(prefix);
+  try {
+    return await fn(dir);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+};
+
 export type GeminiDistributionTreeOptions = {
   includeAgents?: boolean;
   target?: 'gemini' | 'claude';

@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import { AGENT_NAMES } from './lib/build/facts.ts';
+import { withTempDir } from './lib/test-fixtures.ts';
 import { computeAgentTokens, estimateTokens, MANDATORY_READS, sizeReport } from './worker-context-size.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -23,14 +23,14 @@ const REVIEWER_TOKEN_CEILING = 14_000;
 // modules. The pre-split compiled definition was 53,338 bytes (13,334 estimated tokens).
 const IMPLEMENTER_TOKEN_CEILING = 11_300;
 
-const tmpRoot = (files: Record<string, string>): string => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wcs-'));
-  for (const [rel, content] of Object.entries(files)) {
-    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
-    fs.writeFileSync(path.join(dir, rel), content);
-  }
-  return dir;
-};
+const withTmpRoot = <T>(files: Record<string, string>, fn: (dir: string) => T): T =>
+  withTempDir('wcs-', (dir) => {
+    for (const [rel, content] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+      fs.writeFileSync(path.join(dir, rel), content);
+    }
+    return fn(dir);
+  });
 
 describe('estimateTokens', () => {
   test('floors bytes / 4 so the plan baseline of 88,990 bytes reads 22,247', () => {
@@ -42,33 +42,41 @@ describe('estimateTokens', () => {
 
 describe('computeAgentTokens', () => {
   test('measures the byte length of the named file under the given root', () => {
-    const dir = tmpRoot({ 'agents/reviewer.md': 'x'.repeat(400) });
-    expect(computeAgentTokens('agents/reviewer.md', dir)).toBe(100);
+    withTmpRoot({ 'agents/reviewer.md': 'x'.repeat(400) }, (dir) => {
+      expect(computeAgentTokens('agents/reviewer.md', dir)).toBe(100);
+    });
   });
 
   test('counts multi-byte characters by bytes, not by code points', () => {
-    const dir = tmpRoot({ 'agents/a.md': '§'.repeat(40) });
-    expect(computeAgentTokens('agents/a.md', dir)).toBe(20);
+    withTmpRoot({ 'agents/a.md': '§'.repeat(40) }, (dir) => {
+      expect(computeAgentTokens('agents/a.md', dir)).toBe(20);
+    });
   });
 
   test('a missing file is an error, never a silent zero', () => {
-    expect(() => computeAgentTokens('agents/none.md', tmpRoot({}))).toThrow(/none\.md/);
+    withTmpRoot({}, (dir) => {
+      expect(() => computeAgentTokens('agents/none.md', dir)).toThrow(/none\.md/);
+    });
   });
 });
 
 describe('sizeReport', () => {
   test('lists every agent definition and every mandatory-read file with tokens and bytes', () => {
-    const dir = tmpRoot({
-      ...Object.fromEntries(AGENT_NAMES.map((n) => [`agents/${n}.md`, 'a'.repeat(4)])),
-      'agents/reviewer.md': 'r'.repeat(80),
-      'agents/implementer.md': 'i'.repeat(40),
-      ...Object.fromEntries(MANDATORY_READS.map((f) => [f, 'm'.repeat(8)])),
-    });
-    const report = sizeReport(dir);
-    expect(report.estimate).toBe('bytes/4');
-    expect(report.agents.reviewer).toEqual({ bytes: 80, tokens: 20 });
-    expect(report.agents.implementer).toEqual({ bytes: 40, tokens: 10 });
-    for (const f of MANDATORY_READS) expect(report.reads[f]).toEqual({ bytes: 8, tokens: 2 });
+    withTmpRoot(
+      {
+        ...Object.fromEntries(AGENT_NAMES.map((n) => [`agents/${n}.md`, 'a'.repeat(4)])),
+        'agents/reviewer.md': 'r'.repeat(80),
+        'agents/implementer.md': 'i'.repeat(40),
+        ...Object.fromEntries(MANDATORY_READS.map((f) => [f, 'm'.repeat(8)])),
+      },
+      (dir) => {
+        const report = sizeReport(dir);
+        expect(report.estimate).toBe('bytes/4');
+        expect(report.agents.reviewer).toEqual({ bytes: 80, tokens: 20 });
+        expect(report.agents.implementer).toEqual({ bytes: 40, tokens: 10 });
+        for (const f of MANDATORY_READS) expect(report.reads[f]).toEqual({ bytes: 8, tokens: 2 });
+      },
+    );
   });
 
   test('live tree: all nine agents and the five mandatory reads are measured', () => {

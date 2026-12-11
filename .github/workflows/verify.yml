@@ -71,13 +71,7 @@ jobs:
       # bunfig.toml's [test] timeout key is NOT a substitute — bun 1.4.2 parses it without error
       # and ignores it, so the CLI flag is the only lever that actually takes effect.
       - name: Run test suite
-        if: runner.os != 'Windows'
         run: bun run test
-
-      # Windows runs a portable subset: the specs PlatformAdapter (#1755) made OS-independent. Widen it as more specs are ported.
-      - name: Run test suite (Windows portable subset)
-        if: runner.os == 'Windows'
-        run: bun test --timeout 60000 scripts/lib/resource-gate.test.ts scripts/lib/run-context.test.ts scripts/lib/usage-source.test.ts scripts/lib/usage-budget.test.ts scripts/lib/catchup.test.ts scripts/lib/argv-flags.test.ts scripts/lib/queue-dag.test.ts scripts/lib/platform-adapter.test.ts scripts/lib/fs.test.ts scripts/lib/frontend-paths.test.ts scripts/lib/campaign-status/keep-awake.test.ts scripts/lib/forge-adapter/gt-stub-path.test.ts
 
       # Build once here; verify below skips its internal build (VERIFY_SKIP_BUILD) so the
       # build runs exactly once, and the sync-check still diffs a fresh build.

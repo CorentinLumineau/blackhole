@@ -35,7 +35,12 @@ describe('walkMdFilesAbs', () => {
   });
 
   test('returns [] for a directory that does not exist', () => {
-    expect(walkMdFilesAbs(path.join(makeTempDir('blackhole-verify-vcode-test'), 'does-not-exist'))).toEqual([]);
+    const dir = makeTempDir('blackhole-verify-vcode-test');
+    try {
+      expect(walkMdFilesAbs(path.join(dir, 'does-not-exist'))).toEqual([]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

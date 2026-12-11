@@ -155,10 +155,12 @@ describe('computeDocHealthSignal', () => {
   });
 
   test('a docs directory that does not exist yields doc_debt: no without throwing', () => {
-    const missingDir = path.join(makeTempDir('doc-health-signal-missing'), 'documentation');
-    expect(fs.existsSync(missingDir)).toBe(false);
-    expect(() => computeDocHealthSignal(missingDir)).not.toThrow();
-    expect(computeDocHealthSignal(missingDir).doc_debt).toBe('no');
+    withFixtureDir((dir) => {
+      const missingDir = path.join(dir, 'documentation');
+      expect(fs.existsSync(missingDir)).toBe(false);
+      expect(() => computeDocHealthSignal(missingDir)).not.toThrow();
+      expect(computeDocHealthSignal(missingDir).doc_debt).toBe('no');
+    });
   });
 });
 
