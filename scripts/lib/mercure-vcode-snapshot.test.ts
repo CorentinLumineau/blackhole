@@ -54,7 +54,10 @@ describe('parseMercureVcodeTable', () => {
 });
 
 describe('buildMercureVcodeSnapshot', () => {
-  const writeFixtureRoot = (tmp: string, opts: { fileNames?: string[]; withGit?: boolean } = {}): void => {
+  const writeFixtureRoot = (
+    tmp: string,
+    opts: { fileNames?: string[]; withGit?: boolean; tag?: string | null; onOriginMain?: boolean } = {},
+  ): void => {
     const refsDir = path.join(tmp, 'mercure-plugin', 'rules', 'references');
     fs.mkdirSync(refsDir, { recursive: true });
     const fileNames = opts.fileNames ?? [
@@ -78,11 +81,24 @@ describe('buildMercureVcodeSnapshot', () => {
     fs.writeFileSync(path.join(pluginDir, 'plugin.json'), JSON.stringify({ version: '9.99.0' }));
 
     if (opts.withGit) {
-      execSync('git init -q', { cwd: tmp });
+      execSync('git init -q -b main', { cwd: tmp });
       execSync('git config user.email test@example.com', { cwd: tmp });
       execSync('git config user.name test', { cwd: tmp });
       execSync('git add -A', { cwd: tmp });
       execSync('git commit -q -m fixture', { cwd: tmp });
+      if (opts.onOriginMain !== false) {
+        execSync('git update-ref refs/remotes/origin/main HEAD', { cwd: tmp });
+      } else {
+        execSync('git update-ref refs/remotes/origin/main HEAD', { cwd: tmp });
+        execSync('git checkout -q -b side-branch', { cwd: tmp });
+        fs.writeFileSync(path.join(tmp, 'unmerged.txt'), 'unmerged\n');
+        execSync('git add unmerged.txt', { cwd: tmp });
+        execSync('git commit -q -m unmerged', { cwd: tmp });
+      }
+      const tag = opts.tag === undefined ? 'v9.99.0' : opts.tag;
+      if (tag) {
+        execSync(`git tag -a ${tag} -m ${tag}`, { cwd: tmp });
+      }
     }
   };
 
@@ -147,5 +163,17 @@ describe('buildMercureVcodeSnapshot', () => {
       ['| Severity | ID | Description |', '|----------|----|-------------|', '| MEDIUM | V-FIXTURE-BAD | Reordered columns |'].join('\n'),
     );
     expect(() => buildMercureVcodeSnapshot(tmp)).toThrow(/no \| ID \| Severity \| Description \| rows found/);
+  });
+
+  test('rejects a git mercure root whose HEAD is not on a v* release tag', () => {
+    const tmp = tempDir();
+    writeFixtureRoot(tmp, { withGit: true, tag: null, onOriginMain: true });
+    expect(() => buildMercureVcodeSnapshot(tmp)).toThrow(/not on a v\* release tag/);
+  });
+
+  test('rejects a git mercure root whose HEAD is not an ancestor of origin/main', () => {
+    const tmp = tempDir();
+    writeFixtureRoot(tmp, { withGit: true, tag: 'v9.99.0', onOriginMain: false });
+    expect(() => buildMercureVcodeSnapshot(tmp)).toThrow(/not an ancestor of origin\/main/);
   });
 });

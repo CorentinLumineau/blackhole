@@ -52,10 +52,54 @@ const MERCURE_VCODE_FILE_PATTERN = /^v-codes-.*\.md$/;
 const EXPECTED_MERCURE_VCODE_FILE_COUNT = 8;
 
 /**
+ * Verifies that a git-backed mercure checkout sits on a `v*` release tag reachable from
+ * `origin/main`, returning the 40-hex commit SHA. Returns `null` when `mercureRoot` is not a git
+ * work tree (non-git install).
+ */
+export const resolveVerifiedMercureCommit = (mercureRoot: string): string | null => {
+  const probe = spawnSync('git', ['-C', mercureRoot, 'rev-parse', '--is-inside-work-tree'], { encoding: 'utf-8' });
+  if (probe.status !== 0 || probe.stdout.trim() !== 'true') {
+    return null;
+  }
+
+  const headRes = spawnSync('git', ['-C', mercureRoot, 'rev-parse', 'HEAD'], { encoding: 'utf-8' });
+  if (headRes.status !== 0) {
+    throw new Error(`cannot resolve git HEAD in ${mercureRoot}: ${headRes.stderr.trim()}`);
+  }
+  const mercureCommit = headRes.stdout.trim();
+
+  const tagsRes = spawnSync('git', ['-C', mercureRoot, 'tag', '--points-at', 'HEAD', 'v[0-9]*'], { encoding: 'utf-8' });
+  const releaseTags = tagsRes.status === 0 ? tagsRes.stdout.split('\n').map((t) => t.trim()).filter(Boolean) : [];
+  if (releaseTags.length === 0) {
+    throw new Error(
+      `mercure root HEAD (${mercureCommit.slice(0, 8)}) is not on a v* release tag; check out a tagged release on origin/main`,
+    );
+  }
+
+  const originMainRes = spawnSync('git', ['-C', mercureRoot, 'rev-parse', '--verify', 'refs/remotes/origin/main'], { encoding: 'utf-8' });
+  if (originMainRes.status !== 0) {
+    throw new Error(
+      `mercure root has no refs/remotes/origin/main ref to verify release ancestry for ${releaseTags[0]}; fetch origin/main first`,
+    );
+  }
+
+  const ancestryRes = spawnSync('git', ['-C', mercureRoot, 'merge-base', '--is-ancestor', 'HEAD', 'refs/remotes/origin/main'], {
+    encoding: 'utf-8',
+  });
+  if (ancestryRes.status !== 0) {
+    throw new Error(
+      `mercure root HEAD (${mercureCommit.slice(0, 8)}, tag ${releaseTags[0]}) is not an ancestor of origin/main`,
+    );
+  }
+
+  return mercureCommit;
+};
+
+/**
  * Reads mercure's 8 `v-codes-*.md` files from `<mercureRoot>/mercure-plugin/rules/references/`,
  * merges their rows into one `codes` map, and reads `mercureRoot`'s plugin version and (when
- * present) its git HEAD commit. Pure with respect to `mercureRoot` (never mutates it, never
- * writes anywhere) — the impure write step lives only in `main()` below.
+ * present) its verified git HEAD commit. Pure with respect to `mercureRoot` (never mutates it,
+ * never writes anywhere) — the impure write step lives only in `main()` below.
  */
 export const buildMercureVcodeSnapshot = (mercureRoot: string, now: Date = new Date()): MercureVcodeSnapshot => {
   const referencesDir = path.join(mercureRoot, 'mercure-plugin', 'rules', 'references');
@@ -87,14 +131,7 @@ export const buildMercureVcodeSnapshot = (mercureRoot: string, now: Date = new D
   const pluginJson = readJsonFile(pluginJsonPath, `${mercureRoot} plugin.json`) as { version?: unknown };
   const mercureVersion = typeof pluginJson.version === 'string' ? pluginJson.version : '';
 
-  // A non-git install must not crash the sync (plan Task 4) — catches and nulls on failure.
-  let mercureCommit: string | null = null;
-  try {
-    const result = spawnSync('git', ['-C', mercureRoot, 'rev-parse', 'HEAD'], { encoding: 'utf-8' });
-    if (result.status === 0) mercureCommit = result.stdout.trim();
-  } catch {
-    mercureCommit = null;
-  }
+  const mercureCommit = resolveVerifiedMercureCommit(mercureRoot);
 
   return {
     synced_at: now.toISOString(),

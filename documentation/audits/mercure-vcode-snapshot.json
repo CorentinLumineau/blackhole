@@ -1,7 +1,7 @@
 {
-  "synced_at": "2026-12-01T12:45:27.114Z",
-  "mercure_version": "9.18.0",
-  "mercure_commit": "a0c9a2fc4048b281b12537e7c38cde40b5f3b2dc",
+  "synced_at": "2026-12-11T10:04:25.391Z",
+  "mercure_version": "9.20.0",
+  "mercure_commit": "6b540f0d9a506a4bfabd0f9fc110dda1f2c8bf67",
   "source_files": [
     "mercure-plugin/rules/references/v-codes-ada.md",
     "mercure-plugin/rules/references/v-codes-architecture.md",
