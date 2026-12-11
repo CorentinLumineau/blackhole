@@ -57,3 +57,10 @@ last_updated: 2026-12-11
 - Diverged from plan: Closes #2172 became Part of #2172; the planned queue-dag.md and blackhole-state.md doc rows were cut to follow-up #2194, which closes #2172 (M7 had already shipped most of those rows).
 - Constraint hit: raw diff size, each src/references edit regenerates about 9 committed mirror copies.
 - Dropped issues: []
+
+## M9: Initiative design step: topic clustering
+
+- Shipped: a pure clustering function groups ready issues that carry no initiative into topic milestones (topic first, then the pr-sizing affinity weights), orders them by Pareto value over effort with dependencies first and checks each against group-check; `scripts/initiative-design.ts` prints the proposal and ADR-085 gains a Design step subsection (part of #2173). PR: https://github.com/CorentinLumineau/blackhole/pull/2198
+- Diverged from plan: the phase-handle.md, epic-orchestration.md and clarify-gates.md edits were cut (9 mirror copies each, over the 12-file cap); #2173 stays Part of and M10 closes it; follow-up #2197 holds the doc edits.
+- Constraint hit: 12-file cap, because each src/references edit regenerates 9 committed mirror copies.
+- Dropped issues: []
