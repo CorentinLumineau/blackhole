@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { GitHubForgeAdapter } from '../forge-adapter/github.ts';
@@ -21,16 +22,22 @@ const seeded = (issueCount: number): ForgeState => ({
 const withShim = async (state: ForgeState, fn: (paths: { statePath: string; logPath: string }) => Promise<void>) => {
   const saved = { ...process.env };
   const dir = makeTempDir('fake-forge');
+  const shimDir = path.join(root, 'e2e', 'bin');
   const statePath = path.join(dir, 'forge.json');
   const logPath = path.join(dir, 'log.jsonl');
   fs.writeFileSync(statePath, JSON.stringify(state));
-  process.env.PATH = `${path.join(root, 'e2e', 'bin')}:${saved.PATH}`;
+  process.env.PATH = saved.PATH === undefined ? shimDir : `${shimDir}${path.delimiter}${saved.PATH}`;
   process.env.E2E_FORGE_STATE = statePath;
   process.env.E2E_FORGE_LOG = logPath;
   try {
+    const resolved = (spawnSync('sh', ['-c', 'command -v gh'], { env: process.env, encoding: 'utf8' }).stdout ?? '').trim();
+    if (resolved !== path.join(shimDir, 'gh')) {
+      throw new Error(`e2e: gh resolves to "${resolved || 'nothing'}", not ${path.join(shimDir, 'gh')}; refusing to run against a real forge`);
+    }
     await fn({ statePath, logPath });
   } finally {
-    process.env.PATH = saved.PATH;
+    if (saved.PATH === undefined) delete process.env.PATH;
+    else process.env.PATH = saved.PATH;
     delete process.env.E2E_FORGE_STATE;
     delete process.env.E2E_FORGE_LOG;
     fs.rmSync(dir, { recursive: true, force: true });
