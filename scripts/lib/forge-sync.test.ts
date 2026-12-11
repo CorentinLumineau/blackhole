@@ -767,6 +767,11 @@ describe('syncQueue — touch_paths_by_label', () => {
     expect(pathsOf(r, 1)).toEqual(['src/**']);
   });
 
+  test('the label map beats path tokens in the title or body on ingest', () => {
+    const r = sync({ config, issues: [issue(1, { title: 'fix apps/web/src/page.tsx', body: 'also `packages/shared/index.ts`.\nPareto: gain=8 effort=5 priority=48', labels: [{ name: 'app:invest' }] })] });
+    expect(pathsOf(r, 1)).toEqual(['apps/invest/**']);
+  });
+
   describe('re-sync', () => {
     const first = () => sync({ config, issues: [labelled(1, 'app:invest')] }).queue;
 
@@ -779,6 +784,14 @@ describe('syncQueue — touch_paths_by_label', () => {
       const legacy = sync({ config: { default_touch_paths: ['src/**'] }, issues: [labelled(1, 'app:invest')] }).queue;
       expect(pathsOf({ queue: legacy } as never, 1)).toEqual(['src/**']);
       const r = sync({ config, queue: legacy, issues: [labelled(1, 'app:invest')] });
+      expect(pathsOf(r, 1)).toEqual(['apps/invest/**']);
+    });
+
+    test('on reconcile the label map still beats path tokens: a text-stamped entry is re-stamped to the mapped paths', () => {
+      const withText = (...names: string[]) => issue(1, { title: 'fix apps/web/src/page.tsx', body: 'Pareto: gain=8 effort=5 priority=48', labels: names.map((name) => ({ name })) });
+      const queue = sync({ config, issues: [withText('bug')] }).queue;
+      expect(pathsOf({ queue } as never, 1)).toEqual(['apps/web/src/page.tsx']);
+      const r = sync({ config, queue, issues: [withText('app:invest')] });
       expect(pathsOf(r, 1)).toEqual(['apps/invest/**']);
     });
 
@@ -806,6 +819,62 @@ describe('syncQueue — touch_paths_by_label', () => {
     const queue = sync({ config, issues: [labelled(1), labelled(2)] }).queue;
     const plan = planWave({ campaigns: [{ repo: 'r', issues: queue.issues }], parallelMax: 4 });
     expect(plan.units).toHaveLength(1);
+  });
+
+  test('path-token fallback extracts repo paths from title/body before falling back to default_touch_paths', () => {
+    const r = sync({
+      config,
+      issues: [
+        issue(1, {
+          title: 'repo variables drift: GitHub vs ci/repo-vars.yaml',
+          body: 'See https://github.com/org/repo/issues/1 and `apps/voyage/src/page.tsx`.\nPareto: gain=8 effort=5 priority=48',
+          labels: [{ name: 'blackhole/backlog' }],
+        }),
+        issue(2, {
+          title: 'chore(croissant): update apps/croissant/ config',
+          body: 'Unit/integration/e2e check for `packages/shared`.\nPareto: gain=7 effort=4 priority=49',
+          labels: [{ name: 'blackhole/backlog' }],
+        }),
+        issue(3, {
+          title: 'General note with no paths',
+          body: 'See https://example.com/a/b and /api/health and blackhole/backlog.\nPareto: gain=6 effort=4 priority=42',
+          labels: [{ name: 'blackhole/backlog' }],
+        }),
+      ],
+    });
+    expect(pathsOf(r, 1)).toEqual(['apps/voyage/src/page.tsx', 'ci/repo-vars.yaml']);
+    expect(pathsOf(r, 2)).toEqual(['packages/shared/**', 'apps/croissant/**']);
+    expect(pathsOf(r, 3)).toEqual(['src/**']);
+
+    // Disjoint extracted paths schedule in parallel instead of colliding on default_touch_paths
+    const plan = planWave({ campaigns: [{ repo: 'r', issues: r.queue.issues }], parallelMax: 4 });
+    expect(plan.units.map((u) => u.issue)).toEqual([2, 1, 3]);
+  });
+
+  test('reconcile upgrades legacy default_touch_paths via path-token fallback while preserving planner-authored touch_paths', () => {
+    const legacy = sync({
+      config: { default_touch_paths: ['src/**'] },
+      issues: [issue(1, { title: 'plain title', body: '' })],
+    }).queue;
+    expect(pathsOf({ queue: legacy } as never, 1)).toEqual(['src/**']);
+
+    // Legacy entry with default_touch_paths gets upgraded when issue mentions a repo path
+    const upgraded = sync({
+      config,
+      queue: legacy,
+      issues: [issue(1, { title: 'Fix drift in ci/repo-vars.yaml', body: '' })],
+    });
+    expect(pathsOf(upgraded, 1)).toEqual(['ci/repo-vars.yaml']);
+
+    // Planner-authored touch_paths are preserved on reconcile even when labels or body change
+    const plannedQueue = upgraded.queue;
+    plannedQueue.issues['1'] = { ...plannedQueue.issues['1'], touch_paths: ['ci/repo-vars.yaml', 'scripts/check-vars.ts'] };
+    const afterReconcile = sync({
+      config,
+      queue: plannedQueue,
+      issues: [issue(1, { title: 'Fix drift in ci/repo-vars.yaml', body: '', labels: [{ name: 'app:invest' }] })],
+    });
+    expect(pathsOf(afterReconcile, 1)).toEqual(['ci/repo-vars.yaml', 'scripts/check-vars.ts']);
   });
 });
 
