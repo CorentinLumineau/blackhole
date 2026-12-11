@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
-import { evaluateClaudeDistributionBundle } from './checks/claude-dist.check.ts';
+import { evaluateClaudeDistributionBundle, evaluateClaudeRulesBudget } from './checks/claude-dist.check.ts';
+import { CLAUDE_RULES_BYTE_CEILING } from './lib/build/facts.ts';
 import { populateClaudeFixtureTree, withTempDir } from './lib/test-fixtures.ts';
 
 // ADR-009 (issue #262): Claude Code marketplace distribution bundle — the inverse invariant of
@@ -30,6 +31,28 @@ describe('evaluateClaudeDistributionBundle', () => {
       fs.unlinkSync(path.join(destRoot, '.claude-plugin', 'plugin.json'));
       const errors = evaluateClaudeDistributionBundle(destRoot);
       expect(errors.some((e) => e.includes('plugin.json'))).toBe(true);
+    });
+  });
+});
+
+describe('evaluateClaudeRulesBudget', () => {
+  test('passes on a Claude bundle rules/ directory under the byte ceiling', () => {
+    withTempDir('blackhole-rules-budget', (destRoot) => {
+      populateClaudeFixtureTree(destRoot);
+      expect(evaluateClaudeRulesBudget(path.join(destRoot, 'rules'), 'rules/', CLAUDE_RULES_BYTE_CEILING)).toEqual([]);
+    });
+  });
+
+  test('fails when an unscoped rule pushes rules/ over the byte ceiling', () => {
+    withTempDir('blackhole-rules-budget', (destRoot) => {
+      const rulesDir = path.join(destRoot, 'rules');
+      fs.mkdirSync(rulesDir, { recursive: true });
+      fs.writeFileSync(path.join(rulesDir, 'blackhole-protocol.md'), 'a'.repeat(500), 'utf-8');
+      fs.writeFileSync(path.join(rulesDir, 'opportunistic-fix.md'), 'b'.repeat(500), 'utf-8');
+      fs.writeFileSync(path.join(rulesDir, 'blackhole-vcodes.md'), 'c'.repeat(500), 'utf-8');
+      const errors = evaluateClaudeRulesBudget(rulesDir, '.claude/rules/', 1_200);
+      expect(errors.some((e) => e.includes('unexpected always-on rule blackhole-vcodes.md'))).toBe(true);
+      expect(errors.some((e) => e.includes('1500 bytes exceeds ceiling 1200 bytes'))).toBe(true);
     });
   });
 });
