@@ -610,6 +610,7 @@
 | reviews/review-fix-router-router-md-states-no-cap-on-rationale-but-record-route-refuses-one-ove.md | Review artifact for issue #2078 (LGTM) | review | current | on file change |
 | reviews/review-fix-scaffold-phase-0-journeys-md-companion-scaffold-creates-an-unindexed-doc-v-d.md | Review artifact for issue #728 (LGTM, 2 deferred WARN) | review | current | on file change |
 | reviews/review-fix-stack-overlap-ignore-merge-tree-conflicts-on-files-untouched-by-the-candidat.md | Review artifact for issue #2270 (LGTM) | review | current | on file change |
+| reviews/review-fix-stack-overlap-rename-conflicts-escape-the-touched-file-narrowing-in-mergetre.md | Review artifact for issue #2281 (LGTM) | review | current | on file change |
 | reviews/review-fix-staging-pin-stage-manifest-ts-as-sole-manifest-writer-v-stage-04.md | Review artifact for issue #2035 (LGTM) | review | current | on file change |
 | reviews/review-fix-status-dashboard-pending-count-draws-an-explicit-zero-state-1680.md | Review artifact for issue #1680 (LGTM) | review | current | on file change |
 | reviews/review-fix-status-page-apply-issecuritysensitive-to-pending-decisions-board-owner-notes.md | Review artifact for issue #2132 (LGTM) | review | current | on file change |
