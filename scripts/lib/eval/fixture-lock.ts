@@ -1,6 +1,5 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { root as checkUtilsRoot } from '../../checks/check-utils.ts';
 import { expandIncludes, parseFrontmatterFields, parseMdFrontmatter } from '../build/content.ts';
 import { expandVcodeTableKey, readComposedAgentDoc } from '../check-common.ts';
 import { readJsonFile } from '../fs.ts';
@@ -79,8 +78,10 @@ export function discoverFixtures(evalsRoot: string): DiscoveredFixture[] {
   return found;
 }
 
+const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..');
+
 function composeAgentDoc(repoRoot: string, rel: string): string {
-  if (path.resolve(repoRoot) === path.resolve(checkUtilsRoot)) {
+  if (path.resolve(repoRoot) === REPO_ROOT) {
     return readComposedAgentDoc(rel);
   }
   const abs = path.join(repoRoot, rel);

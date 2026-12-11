@@ -1,11 +1,13 @@
 import * as path from 'path';
-import { root, type CheckResult } from './check-utils.ts';
 import {
   checkEnforcementCoverage,
   checkEvalFixtureLocks,
 } from '../lib/eval/enforcement-coverage.ts';
 import { DEFAULT_EVALS_REL } from '../lib/eval/fixture-lock.ts';
 import { replayAll } from '../lib/eval/replay.ts';
+
+type CheckResult = { id: string; ok: boolean; detail?: string };
+const root = path.resolve(import.meta.dirname, '..', '..');
 
 // Blocking behavioural eval gate (mirrors Mercure ADR-135 / Check 51):
 //   V-EVAL-01: inventory freshness, row-level proof, and ratcheted exemption budgets
