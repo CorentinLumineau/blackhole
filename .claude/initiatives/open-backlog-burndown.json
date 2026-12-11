@@ -4,7 +4,7 @@
   "status": "in_progress",
   "currentMilestone": "M12",
   "currentPhase": "plan",
-  "lastUpdated": "2026-12-11T09:42:38Z",
+  "lastUpdated": "2026-12-11T09:45:11Z",
   "progress": {
     "M1": "completed",
     "M2": "completed",
@@ -15,7 +15,8 @@
     "M8": "completed",
     "M9": "completed",
     "M10": "completed",
-    "M11": "completed"
+    "M11": "completed",
+    "M12": "failed"
   },
   "milestones": {
     "M1": {
@@ -416,5 +417,5 @@
       "note": "M11 PR opened"
     }
   ],
-  "nextAction": "Plan M12"
+  "nextAction": "Resume M12 at plan: Precondition PR 2111 is not merged. It is OPEN (base main, mergedAt null, no merge commit). M12 depends on it because it carries the #2113 change. No labels were added; issue 2124 is unclaimed."
 }
