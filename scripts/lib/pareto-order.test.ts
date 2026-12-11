@@ -321,6 +321,7 @@ describe('drain-first', () => {
 const pace = (verdict: PaceGateVerdict['verdict']): PaceGateVerdict => ({ verdict, concurrency: 4, reasons: [], wake_at: null });
 const usage = (verdict: UsageVerdictName, workers = 4): UsageVerdict => ({ verdict, workers, reasons: [], wake_at: null, hours_to_reset: null, weekly_fit: null });
 const resource = (verdict: ResourceGateVerdict['verdict'], batch_size = 4): ResourceGateVerdict => ({ verdict, batch_size, reasons: [] });
+const ghBudget = (verdict: string) => ({ verdict, reset: null }) as unknown as NonNullable<WaveInput['ghBudget']>;
 const gates = { pace: pace('HOLD'), usage: usage('GO'), resource: resource('go') };
 const wave = (issues: Record<string, QueueIssue>, over: Partial<WaveInput> = {}) =>
   planWave({ campaigns: [{ repo: 'r', issues }], parallelMax: 4, ...over });
@@ -329,6 +330,34 @@ const reasonOf = (plan: ReturnType<typeof wave>, issue: number) => plan.held.fin
 const detailOf = (plan: ReturnType<typeof wave>, issue: number) => plan.held.find((h) => h.issue === issue)?.detail;
 const promote = () => openPr({ notes: 'artifact-unpromoted', ...facts('LGTM') });
 const fresh = (n: number, extra: QueueIssue = {}) => ready({ pareto: p(n, 1), ...extra });
+
+describe('planWave gh-budget verdict', () => {
+  const queue = () => ({ '1': openPr(facts('LGTM')), '2': fresh(5), '3': fresh(6) });
+  const baseline = () => wave(queue(), gates);
+
+  test('back-off caps slots to one while parallelMax is four', () => {
+    const plan = wave(queue(), { ...gates, ghBudget: ghBudget('back-off') });
+    expect(plan.slots).toBe(1);
+    expect(plan.pause).toBe(false);
+    expect(plan.units).toHaveLength(1);
+  });
+
+  test('stop pauses with zero slots and keeps the merge actions', () => {
+    const plan = wave(queue(), { ...gates, ghBudget: ghBudget('stop') });
+    expect(plan).toMatchObject({ slots: 0, pause: true, idle: false, units: [] });
+    expect(nums(plan.actions)).toEqual([1]);
+  });
+
+  test.each(['ok', 'unavailable'])('%s leaves the plan equal to the no-flag plan', (verdict) => {
+    expect(wave(queue(), { ...gates, ghBudget: ghBudget(verdict) })).toEqual(baseline());
+  });
+
+  test('no ghBudget never lists gh-budget as a missing gate', () => {
+    const heavy = { '1': fresh(9, { phase: 'implement' }) };
+    expect(wave(heavy).missingGates).toEqual(['pace', 'usage', 'resource']);
+    expect(wave(heavy, { ghBudget: ghBudget('ok') }).missingGates).toEqual(['pace', 'usage', 'resource']);
+  });
+});
 
 describe('planWave gates', () => {
   test('defer with one slot: the light drain takes it and the new unit waits', () => {

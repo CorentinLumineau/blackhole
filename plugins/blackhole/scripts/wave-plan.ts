@@ -5,7 +5,7 @@ import { ownerGateHoldLabelOf } from './lib/campaign-status/blocked-classes.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
 import { writeJsonAtomic } from './lib/campaign-status/record.ts';
 import { readJsonFile } from './lib/fs.ts';
-import { appendPaceLog, buildPaceRecord, isPaceVerdict, isResourceVerdict, isUsageRecordVerdict } from './lib/pace-log.ts';
+import { appendPaceLog, buildPaceRecord, isGhBudgetVerdict, isPaceVerdict, isResourceVerdict, isUsageRecordVerdict } from './lib/pace-log.ts';
 import { checkBatch, planWave, type WaveInput } from './lib/pareto-order.ts';
 import { readPrSizing, type PrSizing } from './lib/pr-sizing.ts';
 import { evaluateCampaignDispatch } from './lib/route-artifacts.ts';
@@ -23,7 +23,7 @@ import { buildReceipt, checkProposal, type Proposal, type SizeContext } from './
 // the queue or a gate verdict could not be read (never read as clear), exit 2 is a usage error.
 
 const USAGE =
-  'Usage: bun run scripts/wave-plan.ts plan [--write] [--catchup] [--campaign-dir <dir>]... [--pace <json|file>] [--usage <json|file>] [--resource <json|file>] [--parallel-max <n>]\n       bun run scripts/wave-plan.ts check-batch <n,n,...> [--light-only] [--campaign-dir <dir>]\n       bun run scripts/wave-plan.ts check --proposal <json|file> [--catchup] [--campaign-dir <dir>]... --pace <json|file> --usage <json|file> [--resource <json|file>] [--parallel-max <n>] [--no-pace-log]';
+  'Usage: bun run scripts/wave-plan.ts plan [--write] [--catchup] [--campaign-dir <dir>]... [--pace <json|file>] [--usage <json|file>] [--resource <json|file>] [--gh-budget <json|file>] [--parallel-max <n>]\n       bun run scripts/wave-plan.ts check-batch <n,n,...> [--light-only] [--campaign-dir <dir>]\n       bun run scripts/wave-plan.ts check --proposal <json|file> [--catchup] [--campaign-dir <dir>]... --pace <json|file> --usage <json|file> [--resource <json|file>] [--gh-budget <json|file>] [--parallel-max <n>] [--no-pace-log]';
 const DEFAULT_PARALLEL_MAX = 4;
 
 const fail = (code: number, message: string): never => {
@@ -65,7 +65,7 @@ function checkBatchMain(argv: string[]): void {
   console.log(JSON.stringify(proposed));
 }
 
-const PLAN_FLAGS = ['campaign-dir', 'write', 'pace', 'usage', 'resource', 'parallel-max', 'catchup'];
+const PLAN_FLAGS = ['campaign-dir', 'write', 'pace', 'usage', 'resource', 'gh-budget', 'parallel-max', 'catchup'];
 
 /** The `pr_sizing` block of the first campaign's config; a malformed block is a usage error. */
 function sizingOf(config: Config): PrSizing {
@@ -120,12 +120,15 @@ function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, noQueue
       : isCatchup && usage && typeof usage.workers === 'number'
         ? usage.workers
         : (configs[0].parallel_max ?? DEFAULT_PARALLEL_MAX);
+  const ghBudget = gateFlag(flags['gh-budget'], 'gh-budget');
+  if (ghBudget !== null && !isGhBudgetVerdict(ghBudget)) fail(2, `--gh-budget needs the gh-budget verdict JSON\n${USAGE}`);
   const input: WaveInput = {
     campaigns,
     parallelMax,
     pace: gateFlag(flags.pace, 'pace') as WaveInput['pace'],
     usage,
     resource: gateFlag(flags.resource, 'resource') as WaveInput['resource'],
+    ghBudget: ghBudget as WaveInput['ghBudget'],
     sizing: sizingOf(configs[0]),
     verdictFor: (repo, issue) => evaluateCampaignDispatch(dirOf.get(repo)!, issue),
   };
@@ -180,7 +183,7 @@ function checkMain(argv: string[]): void {
       isResourceVerdict(input.resource) ? input.resource : null,
       isUsageRecordVerdict(input.usage) ? input.usage : null,
       receipt,
-      null,
+      input.ghBudget ?? null,
     );
     for (const dir of dirs) appendPaceLog(path.join(dir, 'pace-log.jsonl'), record);
   }

@@ -3,6 +3,7 @@ import { DONE_STATUSES } from './campaign-status/queue.ts';
 import type { QueueIssue } from './campaign-status/types.ts';
 import { mergeNextOrder, trunkFixIssues } from './merge-next.ts';
 import type { PaceGateVerdict } from './pace-gate.ts';
+import type { GhBudgetInput } from './pace-log.ts';
 import { resolveEffectiveMode, type PrSizing } from './pr-sizing.ts';
 import type { ResourceGateVerdict } from './resource-gate.ts';
 import { globsMatchFiles, touchPathsOverlap } from './stack-parent.ts';
@@ -196,6 +197,8 @@ export type WaveInput = {
   verdictFor?: (repo: string, issue: number) => { ok: boolean; reasons: string[] };
   /** Unit ids (`repo#issue`) the orchestrator declares skipped (`checkProposal` R3); they take no part in the fill. */
   skip?: string[];
+  /** The gh-budget verdict: `back-off` caps the wave to one slot, `stop` pauses it; absent or `ok`/`unavailable` changes nothing. */
+  ghBudget?: GhBudgetInput | null;
   /** The `pr_sizing` budgets; in effective `milestone` mode related candidates form one unit (`proposeGroups`). */
   sizing?: PrSizing;
 };
@@ -223,20 +226,21 @@ const USAGE_PAUSE: UsageVerdictName[] = ['NO-SPAWN', 'STOP-WORKERS', 'PACE-WAIT'
 
 /**
  * One wave: the gates, then the fill. `slots` is the least of the pace verdict, the usage workers and
- * `parallelMax` less the live dispatch stamps of every campaign; a pause verdict gives 0 and keeps the
+ * the gh-budget cap (`back-off` is 1) and `parallelMax` less the live dispatch stamps of every campaign; a pause verdict (`stop` included) gives 0 and keeps the
  * merge actions. Fill order: actions (no slot), drain units, continuing units, new units, each in
  * `orderReady` order. A heavy step needs a test slot and is deferred while the resource gate defers.
  * Overlap, migration and hot-file holds compare only units of the same repo and name the blocking
  * peer (`repo#N`) in the hold's `detail`.
  */
 export function planWave(input: WaveInput): WavePlan {
-  const { campaigns, parallelMax, pace, usage, resource, verdictFor } = input;
+  const { campaigns, parallelMax, pace, usage, resource, ghBudget, verdictFor } = input;
   const skipped = new Set(input.skip ?? []);
   const holdsStamp = (i: QueueIssue): boolean => Boolean(i.dispatch) && !isDone(i);
   const live = campaigns.reduce((n, c) => n + Object.values(c.issues).filter(holdsStamp).length, 0);
-  const pause = pace?.verdict === 'STOP-NEW' || (usage !== null && usage !== undefined && USAGE_PAUSE.includes(usage.verdict));
+  const pause = pace?.verdict === 'STOP-NEW' || (usage !== null && usage !== undefined && USAGE_PAUSE.includes(usage.verdict)) || ghBudget?.verdict === 'stop';
   const paceSlots = pace?.verdict === 'THROTTLE' ? 1 : parallelMax;
-  const slots = pause ? 0 : Math.max(0, Math.min(paceSlots, usage?.workers ?? parallelMax, parallelMax - live));
+  const budgetSlots = ghBudget?.verdict === 'back-off' ? 1 : parallelMax;
+  const slots = pause ? 0 : Math.max(0, Math.min(paceSlots, budgetSlots, usage?.workers ?? parallelMax, parallelMax - live));
   const testSlots = resource ? Math.min(slots, resource.batch_size) : slots;
   const lightOnly = resource?.verdict === 'defer';
   const noNewStarts = usage?.verdict === 'NO-NEW-STARTS';
