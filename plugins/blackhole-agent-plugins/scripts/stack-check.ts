@@ -8,7 +8,7 @@ import { readJsonFile } from './lib/fs.ts';
 import { readRecordedStackApi } from './lib/native-stack.ts';
 import { adapterSnapshotIo, buildOpenPrSnapshot, PR_REF_PREFIX, type OpenPrSnapshot } from './lib/open-pr-snapshot.ts';
 import { olderOnly } from './lib/stack-lifecycle.ts';
-import { mergeTreeVerdict, pickParent, type ConflictVerdict } from './lib/stack-overlap.ts';
+import { mergeTreeVerdict, pickParent, sharedFiles, type ConflictVerdict } from './lib/stack-overlap.ts';
 
 // V-STACK-02 gate: a PR that would conflict with another open PR must be stacked on it. Exit codes
 // follow merge-base-guard.ts: 0 proceed, 1 overlapping and not stacked, 2 usage, 3 could not check
@@ -16,7 +16,10 @@ import { mergeTreeVerdict, pickParent, type ConflictVerdict } from './lib/stack-
 
 export type GateResult = { exit: 0 | 1 | 3; message: string; parentBranch?: string };
 
-type Conflicts = (me: { number: number; headSha: string }, other: { number: number; headSha: string }) => ConflictVerdict;
+type Conflicts = (
+  me: { number: number; headSha: string; files?: readonly string[] | null },
+  other: { number: number; headSha: string; files?: readonly string[] | null },
+) => ConflictVerdict;
 
 /** Only older open PRs count: a younger overlapping PR is the one that must stack on this one. */
 export const evaluateStackGate = (pr: number, snapshot: OpenPrSnapshot, conflicts: Conflicts, buildOutput = false): GateResult => {
@@ -108,6 +111,7 @@ const main = async (): Promise<number> => {
         undefined,
         undefined,
         buildOutput,
+        sharedFiles(me, other),
       );
   }
 
