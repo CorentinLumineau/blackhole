@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import {
   PLUGIN_MARKETPLACE,
+  buildHostPluginState,
   checkPluginVersion,
   compareVersions,
   declaresBlackholeSubmodule,
@@ -10,6 +11,7 @@ import {
   listCachedVersions,
   parseVersion,
   pluginVersionWarning,
+  readHostPluginState,
   readInstalledPluginRows,
   readPluginVersionCheck,
 } from './lib/plugin-drift.ts';
@@ -84,6 +86,31 @@ describe('plugin version check', () => {
       expect(check).toMatchObject({ behind: true, newest: '0.31.0' });
       expect(check.newest_source).toContain('plugin cache');
       expect(readPluginVersionCheck({ running: '0.31.0', homeDir: home, pluginName: 'blackhole' }).behind).toBe(false);
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test('refreshHostPluginSnapshot derives sanitized host install state', () => {
+    const home = makeTempDir('plugin-snapshot-home');
+    try {
+      const pluginsDir = path.join(home, '.claude', 'plugins');
+      fs.mkdirSync(path.join(pluginsDir, 'cache', PLUGIN_MARKETPLACE, 'blackhole', '1.8.1'), { recursive: true });
+      fs.writeFileSync(
+        path.join(pluginsDir, 'installed_plugins.json'),
+        rowsFile([{ scope: 'user', version: '1.7.0' }, { scope: 'project', version: '1.8.1' }]),
+      );
+
+      const state = readHostPluginState({ running: '1.7.0', homeDir: home, pluginName: 'blackhole' });
+      expect(state).toMatchObject({
+        running: '1.7.0',
+        newest: '1.8.1',
+        behind: true,
+        installed_versions: ['1.7.0', '1.8.1'],
+        cached_versions: ['1.8.1'],
+      });
+      expect(buildHostPluginState('1.7.0', [{ version: '1.8.1', source: 'installed_plugins.json' }]).behind).toBe(true);
+
     } finally {
       fs.rmSync(home, { recursive: true, force: true });
     }
