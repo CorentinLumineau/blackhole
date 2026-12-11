@@ -24,7 +24,8 @@ const isDone = (i: QueueIssue | undefined): boolean => DONE_STATUSES.includes(i?
 // Notes that decide who may act on an open PR (`queue-dag.md` § notes, the closed token list).
 const FOREIGN_HOLD = /^(?:another lane|open PR|another session):/;
 const DELIVERED = /^(?:delivered-at-LGTM|needs-chef)/;
-const OWNER_GATE = /awaiting-user|awaiting-plan|linked-pr-landed/;
+// `awaiting-owner-on-return` repeats `PARK_REASON` (campaign-status/pending-decisions.ts), which cannot be imported here: it closes a load cycle through state-write-guard -> wave-receipt -> wave-plan; pareto-order.test.ts pins the two equal.
+const OWNER_GATE = /awaiting-user|awaiting-plan|linked-pr-landed|awaiting-owner-on-return/;
 const TRUNK_GATE = /waiting-on-trunk-fix/;
 const ADOPTION_OWNER_GATE = /awaiting-owner-on-return/;
 const SESSION_HOLD = /^another session:/;
