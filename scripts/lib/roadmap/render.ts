@@ -3,7 +3,7 @@ import { waitReason } from '../campaign-status/blocked-classes.ts';
 import { DONE_STATUSES, isSameRepoKey } from '../campaign-status/queue.ts';
 import { ADDRESSES_OWNER } from '../campaign-status/report.ts';
 import type { QueueIssue, QueueJson } from '../campaign-status/types.ts';
-import { namesSecurityCode } from '../decision-journal.ts';
+import { isSecuritySensitive } from '../decision-journal.ts';
 import { drainStep, orderIssues, waveOf } from '../pareto-order.ts';
 
 // The consumer roadmap: every open issue of `queue.json` in the order the run takes them, as a
@@ -53,13 +53,15 @@ function drainPrefix(issue: QueueIssue): string {
   return step.kind === 'worker' ? `drain: ${step.step}` : step.kind === 'action' ? `action: ${step.action}` : `held: ${step.reason}`;
 }
 
-const whyOf = (issue: QueueIssue): string => {
+export type BuildRoadmapOptions = { includeSecurityText?: boolean };
+
+const whyOf = (issue: QueueIssue, includeSecurityText = false): string => {
   const prefix = drainPrefix(issue);
-  const rationale = namesSecurityCode(issue as unknown as Record<string, unknown>) ? '' : issue.pareto?.rationale ?? '';
+  const rationale = !includeSecurityText && isSecuritySensitive(issue as unknown as Record<string, unknown>) ? '' : issue.pareto?.rationale ?? '';
   return oneLine(prefix && rationale ? `${prefix} - ${rationale}` : prefix || rationale);
 };
 
-const rowOf = (n: number, issue: QueueIssue): RoadmapRow => ({
+const rowOf = (n: number, issue: QueueIssue, includeSecurityText = false): RoadmapRow => ({
   issue: n,
   title: oneLine(issue.title ?? ''),
   app: labelWithPrefix(issue.labels, 'app:') ?? NONE,
@@ -68,33 +70,36 @@ const rowOf = (n: number, issue: QueueIssue): RoadmapRow => ({
   effort: issue.pareto?.effort ?? null,
   priority: issue.pareto?.priority ?? null,
   dependsOn: [...(issue.depends_on ?? [])].sort((a, b) => a - b),
-  why: whyOf(issue),
+  why: whyOf(issue, includeSecurityText),
   waitingFor: '',
 });
 
 /** What an owner-only issue waits for, or null when the owner is not the one it waits on. */
-function ownerWait(issue: QueueIssue, issues: Record<string, QueueIssue>): string | null {
+function ownerWait(issue: QueueIssue, issues: Record<string, QueueIssue>, includeSecurityText = false): string | null {
   if (issue.status !== 'blocked') return null;
   const reason = waitReason(issue, issues);
-  if (reason.owner) return reason.waitsOn;
   const notes = (issue.notes ?? '').trim();
-  return ADDRESSES_OWNER.test(notes) ? oneLine(notes) : null;
+  const isOwner = reason.owner || ADDRESSES_OWNER.test(notes);
+  if (!isOwner) return null;
+  if (!includeSecurityText && isSecuritySensitive(issue as unknown as Record<string, unknown>)) return '';
+  return reason.owner ? reason.waitsOn : oneLine(notes);
 }
 
-export function buildRoadmap(queue: QueueJson | undefined): RoadmapModel {
+export function buildRoadmap(queue: QueueJson | undefined, opts: BuildRoadmapOptions = {}): RoadmapModel {
+  const includeSecurityText = opts.includeSecurityText === true;
   const issues = Object.fromEntries(Object.entries(queue?.issues ?? {}).filter(([key]) => isSameRepoKey(key)));
   const isOpen = (i: QueueIssue) => !DONE_STATUSES.includes(i.status ?? '');
   const open = orderIssues(issues, isOpen, queue?.user_queue_order);
-  const waits = new Map(open.map((n) => [n, ownerWait(issues[String(n)], issues)]));
+  const waits = new Map(open.map((n) => [n, ownerWait(issues[String(n)], issues, includeSecurityText)]));
 
   const owner: RoadmapRow[] = open
     .filter((n) => waits.get(n) !== null)
-    .map((n) => ({ ...rowOf(n, issues[String(n)]), waitingFor: waits.get(n) ?? '' }));
+    .map((n) => ({ ...rowOf(n, issues[String(n)], includeSecurityText), waitingFor: waits.get(n) ?? '' }));
 
   const { waves } = waveOf(issues);
   const ranked = open.filter((n) => waits.get(n) === null);
 
-  const rows: RoadmapRanked[] = ranked.map((n, at) => ({ ...rowOf(n, issues[String(n)]), rank: at + 1 }));
+  const rows: RoadmapRanked[] = ranked.map((n, at) => ({ ...rowOf(n, issues[String(n)], includeSecurityText), rank: at + 1 }));
   // Drain work sorts ahead of every wave, so it shows under Now whatever wave its dependencies imply.
   const waveKey = (n: number): number => (drainStep(issues[String(n)]) ? 0 : waves[n]);
   const distinctWaves = [...new Set(ranked.map(waveKey))];
