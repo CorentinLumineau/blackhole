@@ -6,6 +6,7 @@ import { readScope } from './forge-scope.ts';
 import { adapterForCampaign } from './lib/forge-adapter/for-campaign.ts';
 import type { ForgeAdapter, ForgeIssue } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
+import { GIT_REPO_ENV_VARS } from './lib/git-env-guard.ts';
 import { MERGED_PR_LIMIT } from './lib/campaign-status/forge.ts';
 import { DONE_STATUSES } from './lib/campaign-status/queue.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
@@ -101,7 +102,9 @@ function parkLanded(campaignDir: string, result: SyncResult, now: string): void 
 /** Local branch names (`refs/heads/*`, short form) of the clone `campaignDir` sits in; undefined outside a git repo. */
 function readLocalBranches(campaignDir: string): ReadonlySet<string> | undefined {
   const repoRoot = path.dirname(path.resolve(campaignDir));
-  const res = spawnSync('git', ['-C', repoRoot, 'for-each-ref', '--format=%(refname:short)', 'refs/heads'], { encoding: 'utf8' });
+  const env = { ...process.env };
+  for (const name of GIT_REPO_ENV_VARS) delete env[name];
+  const res = spawnSync('git', ['-C', repoRoot, 'for-each-ref', '--format=%(refname:short)', 'refs/heads'], { encoding: 'utf8', env });
   if (res.status !== 0) return undefined;
   return new Set((res.stdout ?? '').split(/\r?\n/).map((line) => line.trim()).filter((line) => line.length > 0));
 }

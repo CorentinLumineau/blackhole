@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { runForgeCall } from '../../e2e-forge.ts';
 import { readJsonFile } from '../fs.ts';
+import { GIT_REPO_ENV_VARS } from '../git-env-guard.ts';
 import { withTempGitRepo } from '../test-fixtures.ts';
 import type { ScenarioOutput } from './golden.ts';
 import { normalize } from './normalize.ts';
@@ -53,13 +54,19 @@ const prHeadSha = (statePath: string, logPath: string, repo: string, pr: number)
   return { sha: parsed.head?.sha ?? '' };
 };
 
+const cleanGitEnv = (): NodeJS.ProcessEnv => {
+  const env = { ...process.env };
+  for (const name of GIT_REPO_ENV_VARS) delete env[name];
+  return env;
+};
+
 const runForgeEvent = (
   scenario: Scenario,
   step: ForgeEventStep,
-  paths: { statePath: string; logPath: string },
+  paths: { statePath: string; logPath: string; repoPath: string },
 ): { status: number; stderr: string; args: unknown[] } => {
   const call = (argv: string[], body?: unknown) =>
-    runForgeCall({ ...paths, via: 'event', argv, ...(body === undefined ? {} : { stdin: JSON.stringify(body) }) });
+    runForgeCall({ statePath: paths.statePath, logPath: paths.logPath, via: 'event', argv, ...(body === undefined ? {} : { stdin: JSON.stringify(body) }) });
 
   switch (step.forge_event) {
     case 'open-pr': {
@@ -69,7 +76,16 @@ const runForgeEvent = (
         base: step.base ?? 'main',
         body: step.body,
       });
-      return { status: res.status, stderr: res.stderr, args: [step.issue, step.branch] };
+      if (res.status !== 0) return { status: res.status, stderr: res.stderr, args: [step.issue, step.branch] };
+      const br = spawnSync('git', ['-C', paths.repoPath, 'branch', '-f', step.branch, 'HEAD'], { encoding: 'utf8', env: cleanGitEnv() });
+      if (br.status !== 0) {
+        return {
+          status: br.status ?? 1,
+          stderr: br.stderr || `git branch -f ${step.branch} HEAD failed`,
+          args: [step.issue, step.branch],
+        };
+      }
+      return { status: 0, stderr: res.stderr, args: [step.issue, step.branch] };
     }
     case 'review': {
       const res = call(['api', '-X', 'POST', `repos/${scenario.repo}/pulls/${step.pr}/reviews`, '--input', '-'], {
@@ -137,6 +153,8 @@ export async function runScenario(scenarioDir: string, options: { shimDir?: stri
       const logPath = path.join(stateDir, 'forge-writes.jsonl');
       fs.copyFileSync(path.join(scenarioDir, 'seed', 'forge.json'), statePath);
       fs.cpSync(path.join(scenarioDir, 'seed', '.blackhole'), path.join(repoPath, '.blackhole'), { recursive: true });
+      const seed = spawnSync('git', ['-C', repoPath, 'commit', '--quiet', '--allow-empty', '-m', 'seed'], { encoding: 'utf8', env: cleanGitEnv() });
+      if (seed.status !== 0) throw new Error(`e2e: git seed commit failed: ${(seed.stderr ?? '').trim()}`);
 
       const env = { ...process.env, PATH: `${shimDir}${path.delimiter}${process.env.PATH ?? ''}`, E2E_FORGE_STATE: statePath, E2E_FORGE_LOG: logPath };
       const resolved = spawnSync('sh', ['-c', 'command -v gh'], { env, encoding: 'utf8' }).stdout.trim();
@@ -148,7 +166,7 @@ export async function runScenario(scenarioDir: string, options: { shimDir?: stri
       for (const [i, step] of scenario.steps.entries()) {
         const index = i + 1;
         if ('forge_event' in step) {
-          const result = runForgeEvent(scenario, step, { statePath, logPath });
+          const result = runForgeEvent(scenario, step, { statePath, logPath, repoPath });
           if (result.status !== 0) throw failure(scenario, index, result.status, result.stderr, logPath);
           trace.push({ step: index, kind: 'forge_event', name: step.forge_event, args: result.args, exit: 0, stdout: '' });
           continue;

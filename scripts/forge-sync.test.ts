@@ -422,4 +422,32 @@ describe('forge-sync same-lane peer PR guard (local branches)', () => {
     expect(disabled.linked).toEqual([1]);
     expect(disabled.queue.issues['1']).toMatchObject({ status: 'ready', phase: 'review', pr: 77 });
   });
+
+  test('(d) ignores inherited GIT_DIR / GIT_WORK_TREE / GIT_INDEX_FILE pointing at another repo', async () => {
+    const { camp } = initRepo();
+    const other = path.join(dir, 'other-repo');
+    fs.mkdirSync(other);
+    git(other, ['init', '-q', '-b', 'main']);
+    git(other, ['-c', 'user.email=t@example.com', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'init']);
+    git(other, ['branch', 'blackhole/issue-1-peer']);
+
+    const saved = {
+      GIT_DIR: process.env.GIT_DIR,
+      GIT_WORK_TREE: process.env.GIT_WORK_TREE,
+      GIT_INDEX_FILE: process.env.GIT_INDEX_FILE,
+    };
+    process.env.GIT_DIR = path.join(other, '.git');
+    process.env.GIT_WORK_TREE = other;
+    process.env.GIT_INDEX_FILE = path.join(other, '.git', 'index');
+    try {
+      const r = await runForgeSync(camp, { adapter: forge(), now: NOW, dryRun: true });
+      expect(r.linked).toEqual([]);
+      expect(r.queue.issues['1']).toMatchObject({ status: 'blocked', pr: null, notes: 'open PR: blackhole/issue-1-peer' });
+    } finally {
+      for (const [k, v] of Object.entries(saved)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  });
 });
