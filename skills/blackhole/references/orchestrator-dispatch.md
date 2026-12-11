@@ -382,6 +382,15 @@ with an open PR stays until merge: the lease covers an abandoned one. `NOT-HELD`
 
 On release, park (`blocked-*`) and campaign end, also run `bun run scripts/phase-label.ts --clear --issue <N> [--pr <P>]` so no stale `phase:*` label outlives the claim (`forge-sync.md` § Phase labels).
 
+## Initiative milestone claim and release (ADR-085)
+
+An initiative milestone is claimed once, at its plan start (`phase-plan.md` § Initiative milestone claim), through
+`bun run scripts/initiative-claim.ts --initiative <id> --milestone <M> --campaign-dir .blackhole`, which labels the
+survivors `in-progress:initiative`; it replaces the per-issue claim of § Lane claim and release for those issues.
+Dispatch the plan, implement and review steps only for issues the output lists as `claimed`. Release with
+`bun run scripts/initiative-claim.ts --initiative <id> --milestone <M> --release --campaign-dir .blackhole` when the
+milestone's PR merges or the milestone is abandoned.
+
 ## Contract claim labels
 
 Applies when `claim_labels` is set in `config.json` (for example `["in-progress:claude"]`), or, when it

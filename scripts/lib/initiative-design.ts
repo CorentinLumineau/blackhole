@@ -12,7 +12,7 @@ import { proposeGroups } from './wave-group.ts';
 
 type Issues = Record<string, QueueIssue>;
 
-export type ExcludeReason = 'has-initiative' | 'has-pr' | 'claimed' | 'held' | 'unmet-dependency';
+export type ExcludeReason = 'started-milestone' | 'has-initiative' | 'has-pr' | 'claimed' | 'held' | 'unmet-dependency';
 export type Exclusion = { issue: number; reason: ExcludeReason };
 export type MilestoneBudget = { ok: boolean; findings: string[] };
 export type DesignedMilestone = InitiativeMilestone & {
@@ -28,6 +28,10 @@ const LANE_LABEL = /^(?:in-progress:|agent:)/;
 const isDone = (i: QueueIssue | undefined): boolean => DONE_STATUSES.includes(i?.status ?? '');
 const byNumber = (a: number, b: number): number => a - b;
 
+/** A milestone that left `pending`, or one a queue entry already points at: a re-run never changes it. */
+export const isStarted = (m: InitiativeMilestone, issues: Issues): boolean =>
+  m.status !== 'pending' || m.issues.some((n) => issues[String(n)]?.milestone_id === m.id);
+
 function exclusionOf(issue: QueueIssue): ExcludeReason | null {
   if (issue.initiative !== undefined || issue.milestone_id !== undefined) return 'has-initiative';
   if (typeof issue.pr === 'number') return 'has-pr';
@@ -37,12 +41,12 @@ function exclusionOf(issue: QueueIssue): ExcludeReason | null {
 }
 
 /** The `ready` entries free to cluster, and each other `ready` entry with its reason; an unmet dependency repeats until stable. */
-export function candidatesOf(issues: Issues): { candidates: number[]; excluded: Exclusion[] } {
+export function candidatesOf(issues: Issues, kept: ReadonlySet<number> = new Set()): { candidates: number[]; excluded: Exclusion[] } {
   const excluded: Exclusion[] = [];
   const open = new Set<number>();
   for (const [key, issue] of Object.entries(issues)) {
     if (issue.status !== 'ready') continue;
-    const reason = exclusionOf(issue);
+    const reason = kept.has(Number(key)) && issue.initiative === undefined ? 'started-milestone' : exclusionOf(issue);
     if (reason) excluded.push({ issue: Number(key), reason });
     else open.add(Number(key));
   }
@@ -108,9 +112,11 @@ function cluster(issues: Issues, candidates: number[], sizing: PrSizing): Array<
   return out;
 }
 
-/** Cluster, check and order the initiative-less `ready` issues; see ADR-085 § Design step for the rules. */
-export function designInitiative(issues: Issues, sizing: PrSizing): InitiativeProposal {
-  const { candidates, excluded } = candidatesOf(issues);
+/** Cluster, check and order the initiative-less `ready` issues; see ADR-085 § Design step for the rules. `existing` is the target initiative's milestones: a started one keeps its issues and its id, new ids continue after the highest. */
+export function designInitiative(issues: Issues, sizing: PrSizing, existing: InitiativeMilestone[] = []): InitiativeProposal {
+  const started = existing.filter((m) => isStarted(m, issues));
+  const kept = new Set(started.flatMap((m) => m.issues.filter((n) => !(m.dropped ?? []).some((d) => d.issue === n))));
+  const { candidates, excluded } = candidatesOf(issues, kept);
   const groups = cluster(issues, candidates, sizing).map((g) => ({ ...g, members: [...g.members].sort(byNumber) }));
   const scored = groups.map((g) => {
     const stored = g.members.map((n) => issues[String(n)].pareto);
@@ -135,7 +141,8 @@ export function designInitiative(issues: Issues, sizing: PrSizing): InitiativePr
     order.push(next);
     rest = rest.filter((i) => i !== next);
   }
-  const id = (i: number): string => `M${order.indexOf(i) + 1}`;
+  const first = Math.max(0, ...existing.map((m) => Number(/^M(\d+)$/.exec(m.id)?.[1] ?? 0)));
+  const id = (i: number): string => `M${first + order.indexOf(i) + 1}`;
   const milestones = order.map((i): DesignedMilestone => {
     const g = scored[i];
     return {

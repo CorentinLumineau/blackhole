@@ -1,0 +1,167 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import type { Initiative, QueueIssue } from './campaign-status/types.ts';
+import { claimIssue, type ClaimOps, type ClaimSnapshot } from './forge-adapter/claim.ts';
+import { applyClaim, claimMilestone, reusableArtifacts, type ClaimDeps } from './initiative-claim.ts';
+import { validateStateWrite } from './state-write-guard.ts';
+
+const entry = (over: Record<string, unknown> = {}): QueueIssue => ({ status: 'ready', ...over }) as QueueIssue;
+const ini = (over: Record<string, unknown> = {}, milestone: Record<string, unknown> = {}): Record<string, Initiative> => ({
+  x: { topic: 't', status: 'active', milestones: [{ id: 'M1', issues: [1, 2, 3], status: 'pending', ...milestone }], ...over } as Initiative,
+});
+const base = (issues: Record<string, QueueIssue> = { 1: entry(), 2: entry(), 3: entry() }, initiatives = ini()) => ({ issues, initiatives, initiative: 'x', milestone: 'M1', user: 'me' });
+
+// In-memory forge behind the real `claimIssue`, so the label and open-PR rules run.
+const memoryClaim = (snaps: Record<number, Partial<ClaimSnapshot> & { pr?: string | null }>): ClaimDeps['claim'] => (issue, lane, user) => {
+  const s = { state: 'OPEN' as const, labels: [] as string[], assignees: [] as string[], pr: null, ...snaps[issue] };
+  const ops: ClaimOps = {
+    read: async () => ({ state: s.state, labels: [...s.labels], assignees: [...s.assignees] }),
+    prActivity: async () => s.pr,
+    ensureLabel: async () => {},
+    labelAdd: async (_i, l) => void s.labels.push(l),
+    labelRemove: async () => {},
+    assign: async (_i, u) => void s.assignees.push(u),
+    unassign: async () => {},
+  };
+  return claimIssue(ops, issue, lane, user);
+};
+const fake = (verdict: Record<number, string> = {}, heads: string[] = []) => {
+  const calls: Array<[number, string, string]> = [];
+  let probes = 0;
+  const deps: ClaimDeps = {
+    claim: async (i, l, u) => (calls.push([i, l, u]), { verdict: (verdict[i] ?? 'CLAIMED') as 'CLAIMED' }),
+    remoteBranches: async () => (probes++, heads),
+  };
+  return { deps, calls, probes: () => probes };
+};
+
+describe('re-check', () => {
+  test('a CLOSED verdict is dropped closed and never claimed', async () => {
+    const f = fake({ 2: 'CLOSED' });
+    expect(await claimMilestone(f.deps, base())).toEqual({ claimed: [1, 3], dropped: [{ issue: 2, reason: 'closed' }], unsynced: [] });
+  });
+  test('a done queue entry is dropped closed without a forge call', async () => {
+    const f = fake();
+    const out = await claimMilestone(f.deps, base({ 1: entry({ status: 'merged' }), 2: entry(), 3: entry() }));
+    expect(out.dropped).toEqual([{ issue: 1, reason: 'closed' }]);
+    expect(f.calls.map((c) => c[0])).toEqual([2, 3]);
+  });
+  test('a foreign lane label and an open PR come back HELD from claimIssue and are dropped', async () => {
+    const claim = memoryClaim({ 1: { labels: ['in-progress:other'] }, 2: { pr: '2026-01-01T00:00:00Z' } });
+    const out = await claimMilestone({ claim, remoteBranches: async () => [] }, base());
+    expect(out).toEqual({ claimed: [3], dropped: [{ issue: 1, reason: 'claimed-elsewhere' }, { issue: 2, reason: 'claimed-elsewhere' }], unsynced: [] });
+  });
+  test('an entry naming another initiative or milestone is dropped moved', async () => {
+    const f = fake();
+    const out = await claimMilestone(f.deps, base({ 1: entry({ initiative: 'y', milestone_id: 'M1' }), 2: entry({ initiative: 'x', milestone_id: 'M9' }), 3: entry({ initiative: 'x', milestone_id: 'M1' }) }));
+    expect(out).toEqual({ claimed: [3], dropped: [{ issue: 1, reason: 'moved' }, { issue: 2, reason: 'moved' }], unsynced: [] });
+  });
+});
+
+describe('remote branch probe', () => {
+  test('a head naming the issue drops it before any forge call', async () => {
+    const f = fake({}, ['blackhole/issue-2']);
+    const out = await claimMilestone(f.deps, base());
+    expect(out.dropped).toEqual([{ issue: 2, reason: 'claimed-elsewhere' }]);
+    expect(f.calls.map((c) => c[0])).toEqual([1, 3]);
+  });
+  test('issue-123 does not match #12', async () => {
+    const f = fake({}, ['blackhole/issue-123']);
+    const out = await claimMilestone(f.deps, base({ 12: entry() }, ini({}, { issues: [12] })));
+    expect(out.claimed).toEqual([12]);
+  });
+  test("the initiative's own branches are ignored", async () => {
+    const f = fake({}, ['initiative/x-m1']);
+    expect((await claimMilestone(f.deps, base())).claimed).toEqual([1, 2, 3]);
+  });
+  test('a throwing probe propagates and labels nothing', async () => {
+    const f = fake();
+    f.deps.remoteBranches = async () => {
+      throw new Error('ls-remote failed');
+    };
+    await expect(claimMilestone(f.deps, base())).rejects.toThrow('ls-remote failed');
+    expect(f.calls).toEqual([]);
+  });
+});
+
+describe('claim', () => {
+  test('free issues are claimed in the initiative lane, in listed order, one at a time', async () => {
+    const f = fake();
+    const out = await claimMilestone(f.deps, base());
+    expect(out.claimed).toEqual([1, 2, 3]);
+    expect(f.calls).toEqual([[1, 'initiative', 'me'], [2, 'initiative', 'me'], [3, 'initiative', 'me']]);
+  });
+  test('the real flow writes label in-progress:initiative', async () => {
+    const labels: string[] = [];
+    const ops: ClaimOps = { read: async () => ({ state: 'OPEN', labels, assignees: ['me'] }), prActivity: async () => null, ensureLabel: async () => {}, labelAdd: async (_i, l) => void labels.push(l), labelRemove: async () => {}, assign: async () => {}, unassign: async () => {} };
+    await claimIssue(ops, 1, 'initiative', 'me');
+    expect(labels).toEqual(['in-progress:initiative']);
+  });
+});
+
+describe('queue result', () => {
+  const args = base();
+  const outcome = { claimed: [1], dropped: [{ issue: 2, reason: 'closed' as const }], unsynced: [3] };
+  test('tags claimed entries, sets in-flight, logs drops, leaves issues unedited and mutates nothing', () => {
+    const before = structuredClone(args);
+    const r = applyClaim(args, outcome, 'T');
+    expect(r.issues['1']).toMatchObject({ initiative: 'x', milestone_id: 'M1' });
+    expect(r.issues['2'].initiative).toBeUndefined();
+    expect(r.initiatives.x.milestones[0]).toMatchObject({ status: 'in-flight', issues: [1, 2, 3], dropped: [{ issue: 2, reason: 'closed', at: 'T' }] });
+    expect(args).toEqual(before);
+  });
+  test('the result passes the write guard', () => {
+    const r = applyClaim(args, outcome, 'T');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ic-'));
+    fs.writeFileSync(path.join(dir, 'q.json'), JSON.stringify({ issues: args.issues }));
+    fs.writeFileSync(path.join(dir, 'q.json.tmp'), JSON.stringify({ issues: r.issues, initiatives: r.initiatives }));
+    expect(validateStateWrite({ tmpPath: path.join(dir, 'q.json.tmp'), livePath: path.join(dir, 'q.json'), entityKey: 'issues' }).ok).toBe(true);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  test('every listed issue dropped closes the milestone and claims nothing', async () => {
+    const f = fake({ 1: 'CLOSED', 2: 'CLOSED', 3: 'CLOSED' });
+    const out = await claimMilestone(f.deps, base());
+    expect(out.claimed).toEqual([]);
+    expect(applyClaim(args, out, 'T').initiatives.x.milestones[0].status).toBe('closed');
+  });
+  test('a re-run skips a recorded drop with no forge call and repeats no drop', async () => {
+    const f = fake();
+    const recorded = ini({}, { status: 'in-flight', dropped: [{ issue: 2, reason: 'closed', at: 'T' }] });
+    const out = await claimMilestone(f.deps, base(undefined, recorded));
+    expect(f.calls.map((c) => c[0])).toEqual([1, 3]);
+    expect(applyClaim(base(undefined, recorded), out, 'U').initiatives.x.milestones[0].dropped).toHaveLength(1);
+  });
+  test('an issue absent from the queue is unsynced, neither claimed nor dropped', async () => {
+    const f = fake();
+    const out = await claimMilestone(f.deps, base({ 1: entry(), 2: entry() }));
+    expect(out).toMatchObject({ claimed: [1, 2], dropped: [], unsynced: [3] });
+  });
+});
+
+describe('eligibility', () => {
+  const refuse = async (a: ReturnType<typeof base>, match: string) => {
+    const f = fake();
+    await expect(claimMilestone(f.deps, a)).rejects.toThrow(match);
+    expect(f.calls).toEqual([]);
+    expect(f.probes()).toBe(0);
+  };
+  test('initiative not active', () => refuse(base(undefined, ini({ status: 'proposed' })), 'not active'));
+  test.each(['merged', 'closed'])('milestone %s', (status) => refuse(base(undefined, ini({}, { status })), status));
+  test('an unmerged dependency', () => refuse(base(undefined, ini({}, { depends_on: ['M0'] })), 'waits on M0'));
+  test('an unknown milestone', () => refuse({ ...base(), milestone: 'M7' }, 'unknown'));
+});
+
+describe('reusableArtifacts', () => {
+  let dir: string;
+  beforeEach(() => void (dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ra-'))));
+  afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+  test('lists the plan, design note and staged manifest that exist, in order', () => {
+    fs.mkdirSync(path.join(dir, 'plans'));
+    fs.mkdirSync(path.join(dir, 'staged/5'), { recursive: true });
+    for (const f of ['staged/5/manifest.json', 'plans/issue-5-design.md', 'plans/issue-5.md']) fs.writeFileSync(path.join(dir, f), '');
+    expect(reusableArtifacts(dir, 5)).toEqual(['plans/issue-5.md', 'plans/issue-5-design.md', 'staged/5/manifest.json'].map((p) => path.join(dir, p)));
+  });
+  test('omits absent files', () => expect(reusableArtifacts(dir, 6)).toEqual([]));
+});
