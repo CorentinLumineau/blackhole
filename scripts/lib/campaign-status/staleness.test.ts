@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { buildStatusReport } from './report.ts';
-import { computeStatusAlerts, newestStateWrite, readStatusAlerts, STALE_AFTER_HOURS, stateAgeHours } from './staleness.ts';
+import { computeStatusAlerts, newestStateWrite, readPublishState, readStatusAlerts, STALE_AFTER_HOURS, stateAgeHours } from './staleness.ts';
 import { loadCampaignState } from './state.ts';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..');
@@ -68,6 +68,25 @@ describe('computeStatusAlerts', () => {
     expect(alerts[0].kind).toBe('stale_state');
     expect(alerts[0].message).toContain('no write time');
   });
+
+  test('corrupt state files emit corrupt_state alerts, and corrupt status-artifact.json suppresses page_never_published', () => {
+    const fresh = { ...base, checkpointRefreshedAt: '2026-11-12T11:59:00.000Z', artifactPublished: false };
+    const artifactAlerts = computeStatusAlerts({
+      ...fresh,
+      corruptFiles: [{ file: 'status-artifact.json', error: 'Unexpected token' }],
+    });
+    expect(artifactAlerts.map((a) => a.kind)).toEqual(['corrupt_state']);
+    expect(artifactAlerts[0].message).toContain('status-artifact.json');
+    expect(artifactAlerts[0].message).toContain('Unexpected token');
+
+    const runCtxAlerts = computeStatusAlerts({
+      ...fresh,
+      publishExpected: false,
+      corruptFiles: [{ file: 'run-context.json', error: 'Unexpected end of JSON' }],
+    });
+    expect(runCtxAlerts.map((a) => a.kind)).toEqual(['corrupt_state']);
+    expect(runCtxAlerts[0].message).toContain('run-context.json');
+  });
 });
 
 describe('readStatusAlerts and the report against a campaign directory', () => {
@@ -126,6 +145,46 @@ describe('readStatusAlerts and the report against a campaign directory', () => {
   test('page disabled in config: nothing, even without the artifact file', () => {
     const dir = campaign({ checkpointAt: '2026-11-12T11:59:00.000Z', artifact: false, statusPage: false, host: 'claude' });
     expect(readStatusAlerts(dir, loadCampaignState(dir), NOW)).toEqual([]);
+  });
+
+  test('missing run-context.json and status-artifact.json produce no corrupt_state alerts', () => {
+    const dir = campaign({ checkpointAt: '2026-11-12T11:59:00.000Z', artifact: false });
+    expect(readPublishState(dir)).toEqual({ artifactPublished: false, publishExpected: false, corruptFiles: [] });
+    expect(readStatusAlerts(dir, loadCampaignState(dir), NOW)).toEqual([]);
+  });
+
+  test('valid JSON status-artifact.json without a non-empty string url is treated as unpublished', () => {
+    for (const payload of ['{}', '{"url":123}', '{"url":""}', 'null', '[]']) {
+      const dir = campaign({ checkpointAt: '2026-11-12T11:59:00.000Z', artifact: false, host: 'claude' });
+      fs.writeFileSync(path.join(dir, 'status-artifact.json'), payload);
+      const publish = readPublishState(dir);
+      expect(publish).toEqual({ artifactPublished: false, publishExpected: true, corruptFiles: [] });
+      expect(readStatusAlerts(dir, loadCampaignState(dir), NOW).map((a) => a.kind)).toEqual(['page_never_published']);
+    }
+  });
+
+  test('corrupt run-context.json surfaces a corrupt_state alert', () => {
+    const dir = campaign({ checkpointAt: '2026-11-12T11:59:00.000Z', artifact: true, host: 'claude' });
+    fs.writeFileSync(path.join(dir, 'run-context.json'), '{not valid json');
+    const publish = readPublishState(dir);
+    expect(publish.publishExpected).toBe(false);
+    expect(publish.artifactPublished).toBe(true);
+    expect(publish.corruptFiles.map((c) => c.file)).toEqual(['run-context.json']);
+    const alerts = readStatusAlerts(dir, loadCampaignState(dir), NOW);
+    expect(alerts.map((a) => a.kind)).toEqual(['corrupt_state']);
+    expect(alerts[0].message).toContain('run-context.json');
+  });
+
+  test('corrupt status-artifact.json surfaces a corrupt_state alert instead of page_never_published', () => {
+    const dir = campaign({ checkpointAt: '2026-11-12T11:59:00.000Z', artifact: false, host: 'claude' });
+    fs.writeFileSync(path.join(dir, 'status-artifact.json'), '{corrupt');
+    const publish = readPublishState(dir);
+    expect(publish.artifactPublished).toBe(false);
+    expect(publish.publishExpected).toBe(true);
+    expect(publish.corruptFiles.map((c) => c.file)).toEqual(['status-artifact.json']);
+    const alerts = readStatusAlerts(dir, loadCampaignState(dir), NOW);
+    expect(alerts.map((a) => a.kind)).toEqual(['corrupt_state']);
+    expect(alerts[0].message).toContain('status-artifact.json');
   });
 
   describe('the CLI output contract', () => {

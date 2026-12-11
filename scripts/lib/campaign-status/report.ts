@@ -15,7 +15,7 @@ import { buildRunPanel, pendingRows, type DocCarryRead, type DocLifecycleRead, t
 import { reconcileMerged } from './merged.ts';
 import { computePrSizingEscapeRate } from './pr-sizing-escape.ts';
 import { readScopeEntries } from './record.ts';
-import { computeStatusAlerts, isStateStale, newestStateWrite, stateAgeHours, statusPageEnabled } from './staleness.ts';
+import { computeStatusAlerts, isStateStale, newestStateWrite, stateAgeHours, statusPageEnabled, type CorruptStateFile } from './staleness.ts';
 import { computeStatusCounts, groupIssuesByPhase, isSameRepoKey, QUEUE_STATUSES } from './queue.ts';
 import type {
   BlockedClass,
@@ -51,8 +51,8 @@ export type StatusReportInput = {
   generatedAt: string;
   /** Forge host from the origin remote; only Gitea needs it. Absent ⇒ GitHub links. */
   forgeWeb?: { forge: string; host: string | null };
-  /** Whether `.blackhole/status-artifact.json` exists, and whether this host publishes one. Absent ⇒ no never-published alert. */
-  publish?: { artifactPublished: boolean; publishExpected: boolean };
+  /** Whether `.blackhole/status-artifact.json` exists with a valid url, whether this host publishes one, and any corrupt state files. Absent ⇒ no never-published alert. */
+  publish?: { artifactPublished: boolean; publishExpected: boolean; corruptFiles?: CorruptStateFile[] };
   /** The read-time decision journal (`buildDecisionJournal`); absent ⇒ none recorded. */
   decisionJournal?: DecisionJournal;
   /** Per-PR forge signals; absent or null ⇒ the forge was not read (`--no-gh`), and the page says "not checked". */
@@ -404,6 +404,7 @@ export function buildStatusReport(input: StatusReportInput): StatusReport {
       statusPageEnabled: statusPageEnabled(config),
       artifactPublished: input.publish?.artifactPublished ?? false,
       publishExpected: input.publish?.publishExpected ?? false,
+      corruptFiles: input.publish?.corruptFiles,
     }),
     checkpoint: {
       turn: checkpoint.orchestrator_turn_id ?? null,

@@ -151,6 +151,10 @@ export async function collectStatusReport(
     ? crossRepoBlockersOf(openIssues, openQueueIssues(queue), (repo, n) => readPrLanding(forgeType, repo, n), forgeDeclaredCrossRepo(queue.issues ?? {}))
     : undefined;
   const host = readHostLines(campaignDir);
+  const runContextRead = readOptionalJson(path.join(campaignDir, 'run-context.json'));
+  if (runContextRead.status === 'error') {
+    console.error(`status: unreadable run-context.json: ${runContextRead.error}`);
+  }
   const report = buildStatusReport({
     config,
     forgeWeb: resolved.ok ? { forge: resolved.forge, host: resolved.host } : undefined,
@@ -169,7 +173,7 @@ export async function collectStatusReport(
     pluginVersion: readPluginVersion(PLUGIN_ROOT),
     pluginUpdateDetail: readPluginUpdateDetail(campaignDir),
     budget: summaryOnly ? undefined : readBudgetPanel(config as Record<string, unknown>, resolveHost(campaignDir, process.env), undefined, path.join(campaignDir, USAGE_HISTORY_FILE)),
-    runContext: readJsonOrNull(path.join(campaignDir, 'run-context.json')),
+    runContext: runContextRead.status === 'ok' ? runContextRead.value : null,
     pending: readPending(campaignDir),
     docCarry: readDocCarry(campaignDir, config as Record<string, any>, queue, ledger),
     docLifecycle: readDocLifecycle(campaignDir, config as Record<string, any>, queue, ledger, openIssues),
@@ -189,11 +193,17 @@ export function readTemplateVersion(pluginRoot: string = path.join(import.meta.d
   }
 }
 
-const readJsonOrNull = (file: string): unknown => {
+type JsonReadResult =
+  | { status: 'ok'; value: unknown }
+  | { status: 'missing' }
+  | { status: 'error'; error: string };
+
+const readOptionalJson = (file: string): JsonReadResult => {
+  if (!fs.existsSync(file)) return { status: 'missing' };
   try {
-    return fs.existsSync(file) ? readJsonFile(file, file) : null;
-  } catch {
-    return null;
+    return { status: 'ok', value: readJsonFile(file, file) };
+  } catch (error) {
+    return { status: 'error', error: error instanceof Error ? error.message : String(error) };
   }
 };
 
@@ -308,11 +318,16 @@ function readPending(campaignDir: string): PendingRead {
 
 /** The Status page row's inputs: config, host, `status-artifact.json` and the shipped template version. */
 function readStatusPageInput(campaignDir: string, config: Parameters<typeof statusPageEnabled>[0], nowIso: string): StatusPageInput {
-  const artifact = readJsonOrNull(path.join(campaignDir, 'status-artifact.json'));
+  const artifactRead = readOptionalJson(path.join(campaignDir, 'status-artifact.json'));
+  const artifact =
+    artifactRead.status === 'ok' && artifactRead.value && typeof artifactRead.value === 'object' && !Array.isArray(artifactRead.value)
+      ? (artifactRead.value as StatusArtifact)
+      : null;
   return {
     enabled: statusPageEnabled(config),
     publishExpected: readPublishState(campaignDir).publishExpected,
-    artifact: artifact && typeof artifact === 'object' && !Array.isArray(artifact) ? (artifact as StatusArtifact) : null,
+    artifact,
+    artifactError: artifactRead.status === 'error' ? artifactRead.error : null,
     templateVersion: readTemplateVersion(),
     nowIso,
   };
@@ -323,9 +338,19 @@ function readStatusPageInput(campaignDir: string, config: Parameters<typeof stat
  * the run context reports no question channel. Never config: not `decisions.mode` (ADR-059 D5), and
  * not a retired `sleep_mode` block, so a forgotten flag can never silently skip an interactive gate.
  */
-function readPrintOnly(campaignDir: string, unattended: boolean): boolean {
-  const route = (readJsonOrNull(path.join(campaignDir, 'run-context.json')) ?? {}) as { route?: { question_channel?: unknown } };
-  return unattended || route.route?.question_channel === 'none';
+function readPrintOnly(campaignDir: string, unattended: boolean): { printOnly: boolean; warning: string | null } {
+  const runContextRead = readOptionalJson(path.join(campaignDir, 'run-context.json'));
+  if (runContextRead.status === 'error') {
+    return {
+      printOnly: unattended,
+      warning: `Corrupt run-context.json (${runContextRead.error}); could not read question channel.`,
+    };
+  }
+  const route = (runContextRead.status === 'ok' && runContextRead.value ? runContextRead.value : {}) as { route?: { question_channel?: unknown } };
+  return {
+    printOnly: unattended || route.route?.question_channel === 'none',
+    warning: null,
+  };
 }
 
 /**
@@ -426,12 +451,13 @@ async function printLaunchSummary(
     readPluginVersionCheck({ running: readPluginVersion(PLUGIN_ROOT), homeDir: os.homedir(), pluginName: projectIdentity.name }),
   );
   const pluginUpdateWarningLine = readPluginUpdateDetail(campaignDir);
-  const warnings = [versionWarning, pluginUpdateWarningLine].filter((w): w is string => Boolean(w));
+  const printOnlyState = readPrintOnly(campaignDir, unattended);
+  const warnings = [versionWarning, pluginUpdateWarningLine, printOnlyState.warning].filter((w): w is string => Boolean(w));
   const target = readLaunchTarget(campaignDir, collected.state.config.repo);
   if (asJson) {
     const pacing = catchup?.pacing ? { pacing: { ...catchup.pacing, preset: catchup.preset } } : {};
     const targetJson = { repo: target.repo, campaign_dir: target.campaignDir, source: target.source };
-    console.log(JSON.stringify({ target: targetJson, rows, cards: gateCards(rows, { printOnly: readPrintOnly(campaignDir, unattended) }), warnings, ...pacing }, null, 2));
+    console.log(JSON.stringify({ target: targetJson, rows, cards: gateCards(rows, { printOnly: printOnlyState.printOnly }), warnings, ...pacing }, null, 2));
     return;
   }
   console.log(renderLaunchSummary(rows, warnings, target));

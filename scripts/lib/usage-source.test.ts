@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { withTempDir } from './test-fixtures.ts';
@@ -164,11 +164,38 @@ describe('host resolution', () => {
       }
     });
   });
-  test('no run-context.json falls back to the environment', () => {
+  test('no run-context.json falls back to the environment quietly', () => {
     withTempDir('usage-source', (dir) => {
-      expect(readRecordedHost(dir)).toBeNull();
-      expect(resolveHost(dir, { CLAUDECODE: '1' })).toBe('claude');
-      expect(resolveHost(dir, {})).toBe('unknown');
+      const errSpy = spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        expect(readRecordedHost(dir)).toBeNull();
+        expect(resolveHost(dir, { CLAUDECODE: '1' })).toBe('claude');
+        expect(resolveHost(dir, {})).toBe('unknown');
+        expect(errSpy).not.toHaveBeenCalled();
+      } finally {
+        errSpy.mockRestore();
+      }
+    });
+  });
+
+  test('corrupt run-context.json logs a stderr warning with path and error before falling back', () => {
+    withTempDir('usage-source', (dir) => {
+      const file = path.join(dir, 'run-context.json');
+      fs.writeFileSync(file, '{not valid json');
+      const errSpy = spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        expect(readRecordedHost(dir)).toBeNull();
+        expect(errSpy).toHaveBeenCalledTimes(1);
+        const warning = String(errSpy.mock.calls[0][0]);
+        expect(warning).toContain(file);
+        expect(warning.toLowerCase()).toMatch(/json|parse|unexpected/);
+
+        errSpy.mockClear();
+        expect(resolveHost(dir, { CLAUDECODE: '1' })).toBe('claude');
+        expect(errSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        errSpy.mockRestore();
+      }
     });
   });
 });
