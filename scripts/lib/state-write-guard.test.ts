@@ -5,6 +5,7 @@ import * as path from 'path';
 import { makeTempDir } from './fs.ts';
 import { GIT_REPO_ENV_VARS } from './git-env-guard.ts';
 import { installStateFile, resolveArchiveRetention, validateStateWrite } from './state-write-guard.ts';
+import { INITIATIVE_STATUSES, MILESTONE_STATUSES } from './campaign-status/queue.ts';
 import { receiptId } from './wave-plan.ts';
 
 const root = path.resolve(import.meta.dirname, '..', '..');
@@ -1348,5 +1349,135 @@ describe('validateStateWrite — wave receipt binding (V-WAVE-02)', () => {
 
   test('a write with no bound transition needs no receipt', () => {
     expect(verdict({ live: ready, candidate: { '42': { ...ready['42'], notes: 'edited' }, '43': { status: 'ready', phase: 'handle' } } })).toEqual({ ok: true });
+  });
+});
+
+describe('validateStateWrite — initiatives', () => {
+  const ms = (over: Record<string, unknown> = {}) => ({ id: 'M1', issues: [11], status: 'pending', ...over });
+  const ini = (over: Record<string, unknown> = {}, milestones: unknown = [ms()]) => ({
+    topic: 'backlog',
+    status: 'active',
+    milestones,
+    ...over,
+  });
+  const claimed = { status: 'ready', milestone: 'v1', initiative: 'burn', milestone_id: 'M1' };
+  const valid = () => ({ issues: { '11': { ...claimed } }, initiatives: { burn: ini() } });
+
+  const check = (doc: Record<string, unknown>, live: Record<string, unknown> | null = null) => {
+    const dir = makeTempDir('state-guard-initiatives-');
+    try {
+      const tmpPath = path.join(dir, 'queue.json.tmp');
+      fs.writeFileSync(tmpPath, JSON.stringify(doc));
+      let livePath: string | null = null;
+      if (live) {
+        livePath = path.join(dir, 'queue.json');
+        fs.writeFileSync(livePath, JSON.stringify(live));
+      }
+      return validateStateWrite({ tmpPath, livePath, entityKey: 'issues' });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const refusal = (doc: Record<string, unknown>, live: Record<string, unknown> | null = null): string => {
+    const r = check(doc, live);
+    return r.ok ? '' : r.reason;
+  };
+  const withInitiatives = (initiatives: unknown, issues: Record<string, unknown> = { '11': { status: 'ready' } }) => ({ issues, initiatives });
+
+  test('exports the status enums', () => {
+    expect(INITIATIVE_STATUSES).toEqual(['proposed', 'active', 'done']);
+    expect(MILESTONE_STATUSES).toEqual(['pending', 'in-flight', 'merged', 'closed']);
+  });
+
+  test('a legacy queue with forge milestone titles and no initiatives is accepted', () => {
+    expect(check({ issues: { '11': { status: 'ready', milestone: 'v1' }, '12': { status: 'ready', milestone: null } } })).toEqual({ ok: true });
+  });
+
+  test('a coherent section with matching entries is accepted on a first write and on a rewrite', () => {
+    expect(check(valid())).toEqual({ ok: true });
+    expect(check(valid(), valid())).toEqual({ ok: true });
+  });
+
+  test.each([
+    ['not an object', withInitiatives([]), 'initiatives is not an object'],
+    ['initiative not an object', withInitiatives({ burn: 'x' }), 'initiative "burn" is not an object'],
+    ['missing topic', withInitiatives({ burn: ini({ topic: '' }) }), 'initiative "burn" topic is not a non-empty string'],
+    ['bad initiative status', withInitiatives({ burn: ini({ status: 'weird' }) }), 'initiative "burn" status "weird"'],
+    ['milestones not an array', withInitiatives({ burn: ini({}, {}) }), 'initiative "burn" milestones is not a non-empty array'],
+    ['milestones empty', withInitiatives({ burn: ini({}, []) }), 'initiative "burn" milestones is not a non-empty array'],
+    ['milestone not an object', withInitiatives({ burn: ini({}, ['x']) }), 'initiative "burn" milestone #1 is not an object'],
+    ['empty milestone id', withInitiatives({ burn: ini({}, [ms({ id: '' })]) }), 'initiative "burn" milestone #1 id is not a non-empty string'],
+    ['duplicate milestone id', withInitiatives({ burn: ini({}, [ms(), ms()]) }), 'initiative "burn" milestone "M1" id is duplicated'],
+    ['bad milestone status', withInitiatives({ burn: ini({}, [ms({ status: 'x' })]) }), 'initiative "burn" milestone "M1" status "x"'],
+    ['issues empty', withInitiatives({ burn: ini({}, [ms({ issues: [] })]) }), 'initiative "burn" milestone "M1" issues is not a non-empty array'],
+    ['issues non-integer', withInitiatives({ burn: ini({}, [ms({ issues: [1.5] })]) }), 'initiative "burn" milestone "M1" issues has a non-positive-integer entry'],
+    ['issues non-positive', withInitiatives({ burn: ini({}, [ms({ issues: [0] })]) }), 'initiative "burn" milestone "M1" issues has a non-positive-integer entry'],
+    ['issues duplicated', withInitiatives({ burn: ini({}, [ms({ issues: [11, 11] })]) }), 'initiative "burn" milestone "M1" issues has a duplicate'],
+    ['touch_paths not strings', withInitiatives({ burn: ini({}, [ms({ touch_paths: [1] })]) }), 'initiative "burn" milestone "M1" touch_paths is not an array of strings'],
+    ['pr not a positive integer', withInitiatives({ burn: ini({}, [ms({ pr: -3 })]) }), 'initiative "burn" milestone "M1" pr is not a positive integer or null'],
+  ])('a malformed section is refused: %s', (_name, doc, reason) => {
+    expect(refusal(doc)).toContain(reason);
+  });
+
+  test('a null pr and a positive pr are accepted', () => {
+    expect(check(withInitiatives({ burn: ini({}, [ms({ pr: null }), ms({ id: 'M2', pr: 7 })]) }))).toEqual({ ok: true });
+  });
+
+  test('depends_on naming a missing milestone, itself, or closing a cycle is refused', () => {
+    const two = (a: unknown, b: unknown) => withInitiatives({ burn: ini({}, [ms({ depends_on: a }), ms({ id: 'M2', depends_on: b })]) });
+    expect(refusal(two(['M9'], []))).toContain('initiative "burn" milestone "M1" depends_on names unknown milestone "M9"');
+    expect(refusal(two(['M1'], []))).toContain('initiative "burn" milestone "M1" depends_on names itself');
+    expect(refusal(two(['M2'], ['M1']))).toContain('initiative "burn" has a depends_on cycle');
+    expect(check(two([], ['M1']))).toEqual({ ok: true });
+  });
+
+  test('an entry with exactly one initiative field is refused', () => {
+    const only = (e: Record<string, unknown>) => ({ issues: { '11': { status: 'ready', ...e } }, initiatives: { burn: ini() } });
+    expect(refusal(only({ initiative: 'burn' }))).toContain('queue entry #11 has initiative without milestone_id');
+    expect(refusal(only({ milestone_id: 'M1' }))).toContain('queue entry #11 has milestone_id without initiative');
+  });
+
+  test('an entry naming a missing initiative, a missing milestone, or a milestone that omits it is refused', () => {
+    const entry = (e: Record<string, unknown>) => ({ issues: { '11': { status: 'ready', ...e } }, initiatives: { burn: ini() } });
+    expect(refusal(entry({ initiative: 'nope', milestone_id: 'M1' }))).toContain('queue entry #11 names unknown initiative "nope"');
+    expect(refusal(entry({ initiative: 'burn', milestone_id: 'M9' }))).toContain('queue entry #11 names unknown milestone "M9" of initiative "burn"');
+    expect(refusal({ issues: { '12': { status: 'ready', initiative: 'burn', milestone_id: 'M1' } }, initiatives: { burn: ini() } })).toContain(
+      'queue entry #12 is not listed by milestone "M1" of initiative "burn"',
+    );
+  });
+
+  test('an initiative field while the queue has no initiatives section is refused', () => {
+    expect(refusal({ issues: { '11': { status: 'ready', initiative: 'burn', milestone_id: 'M1' } } })).toContain('queue entry #11 names initiative "burn" but the queue has no initiatives section');
+  });
+
+  test('a milestone listing an absent or unclaimed issue is accepted', () => {
+    const doc = (issues: Record<string, unknown>) => ({ issues, initiatives: { burn: ini({}, [ms({ issues: [11, 12, 13] })]) } });
+    expect(check(doc({ '11': { status: 'ready' } }))).toEqual({ ok: true });
+    expect(check(doc({}))).toEqual({ ok: true });
+  });
+
+  test('an issue listed by two milestones of one initiative is accepted when the entry names either', () => {
+    const initiatives = { burn: ini({}, [ms(), ms({ id: 'M2' })]) };
+    for (const id of ['M1', 'M2']) {
+      expect(check({ issues: { '11': { status: 'ready', initiative: 'burn', milestone_id: id } }, initiatives })).toEqual({ ok: true });
+    }
+  });
+
+  test('an incoherent initiative identical to live is still refused', () => {
+    const bad = withInitiatives({ burn: ini({ status: 'weird' }) });
+    expect(refusal(bad, bad)).toContain('initiative "burn" status "weird"');
+  });
+
+  test('the CLI exits 1 with the reason on stderr for an incoherent initiative', async () => {
+    const dir = makeTempDir('state-guard-cli-initiative');
+    try {
+      const tmpPath = path.join(dir, 'queue.json.tmp');
+      fs.writeFileSync(tmpPath, JSON.stringify(withInitiatives({ burn: ini({ topic: '' }) })));
+      const result = await runStateWriteGuardCli(['--tmp', tmpPath, '--entity-key', 'issues']);
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toContain('initiative "burn" topic');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

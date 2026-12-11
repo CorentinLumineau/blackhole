@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from 'util';
 import { readJsonFile } from './fs.ts';
 import { parseFlags } from './argv-flags.ts';
 import { GIT_REPO_ENV_VARS } from './git-env-guard.ts';
-import { QUEUE_PHASES, QUEUE_STATUSES } from './campaign-status/queue.ts';
+import { INITIATIVE_STATUSES, MILESTONE_STATUSES, QUEUE_PHASES, QUEUE_STATUSES } from './campaign-status/queue.ts';
 import { isOutcomeReasonMissing, LEDGER_STATUSES } from './worker-json/constants.ts';
 import { RECEIPT_FILE, readReceiptFile, receiptHolds, unitKeys } from './wave-receipt.ts';
 import type { Receipt } from './wave-plan.ts';
@@ -121,6 +121,93 @@ const groupError = (entries: unknown): string | null => {
         return fail(`member #${m} carries group_lead ${JSON.stringify(other.group_lead)} / group_members ${JSON.stringify(other.group_members)} that differ from #${num}'s`);
       }
     }
+  }
+  return null;
+};
+
+const isPositiveInt = (v: unknown): v is number => Number.isInteger(v) && (v as number) > 0;
+const isNonEmptyString = (v: unknown): v is string => typeof v === 'string' && v !== '';
+
+/** The first initiative milestone that is malformed, as a refusal reason. */
+const milestoneShapeError = (name: string, raw: unknown, index: number, seen: Set<string>): string | null => {
+  const m = asRecord(raw);
+  if (!m) return `initiative ${JSON.stringify(name)} milestone #${index + 1} is not an object`;
+  if (!isNonEmptyString(m.id)) return `initiative ${JSON.stringify(name)} milestone #${index + 1} id is not a non-empty string`;
+  const at = `initiative ${JSON.stringify(name)} milestone ${JSON.stringify(m.id)}`;
+  if (seen.has(m.id)) return `${at} id is duplicated`;
+  seen.add(m.id);
+  if (typeof m.status !== 'string' || !MILESTONE_STATUSES.includes(m.status)) return `${at} status ${JSON.stringify(m.status)} — valid values: ${MILESTONE_STATUSES.join(', ')}`;
+  if (!Array.isArray(m.issues) || m.issues.length === 0) return `${at} issues is not a non-empty array`;
+  if (!m.issues.every(isPositiveInt)) return `${at} issues has a non-positive-integer entry`;
+  if (new Set(m.issues).size !== m.issues.length) return `${at} issues has a duplicate`;
+  if (m.touch_paths !== undefined && !(Array.isArray(m.touch_paths) && m.touch_paths.every((p) => typeof p === 'string'))) return `${at} touch_paths is not an array of strings`;
+  if (m.pr !== undefined && m.pr !== null && !isPositiveInt(m.pr)) return `${at} pr is not a positive integer or null`;
+  if (m.depends_on !== undefined && !(Array.isArray(m.depends_on) && m.depends_on.every(isNonEmptyString))) return `${at} depends_on is not an array of milestone ids`;
+  return null;
+};
+
+/** The first `depends_on` edge of one initiative that names an unknown milestone or itself, or a cycle, as a refusal reason. */
+const milestoneGraphError = (name: string, milestones: Array<Record<string, unknown>>): string | null => {
+  const edges = new Map<string, string[]>(milestones.map((m) => [m.id as string, (m.depends_on as string[] | undefined) ?? []]));
+  for (const [id, deps] of edges) {
+    for (const dep of deps) {
+      if (dep === id) return `initiative ${JSON.stringify(name)} milestone ${JSON.stringify(id)} depends_on names itself`;
+      if (!edges.has(dep)) return `initiative ${JSON.stringify(name)} milestone ${JSON.stringify(id)} depends_on names unknown milestone ${JSON.stringify(dep)}`;
+    }
+  }
+  const state = new Map<string, 'open' | 'done'>();
+  const cyclic = (id: string): boolean => {
+    if (state.get(id) === 'done') return false;
+    if (state.get(id) === 'open') return true;
+    state.set(id, 'open');
+    const found = (edges.get(id) ?? []).some(cyclic);
+    state.set(id, 'done');
+    return found;
+  };
+  return [...edges.keys()].some(cyclic) ? `initiative ${JSON.stringify(name)} has a depends_on cycle` : null;
+};
+
+/**
+ * The first incoherence of the optional root-level `initiatives` section and of the entries' `initiative` /
+ * `milestone_id` fields, as a refusal reason. Judged on the written queue, never on what changed, like `groupError`.
+ * A queue with neither the section nor the fields is untouched. An entry carries both fields or neither, and both must
+ * resolve to a milestone that lists the issue. The reverse is not judged: a milestone may list an issue that is absent
+ * from the queue or not yet claimed, and an issue may be listed by several milestones of one initiative.
+ */
+const initiativeError = (queueRoot: Record<string, unknown>): string | null => {
+  const section = queueRoot.initiatives;
+  const initiatives = new Map<string, Array<Record<string, unknown>>>();
+  if (section !== undefined) {
+    const all = asRecord(section);
+    if (!all) return 'initiatives is not an object';
+    for (const [name, raw] of Object.entries(all)) {
+      const ini = asRecord(raw);
+      if (!ini) return `initiative ${JSON.stringify(name)} is not an object`;
+      if (!isNonEmptyString(ini.topic)) return `initiative ${JSON.stringify(name)} topic is not a non-empty string`;
+      if (typeof ini.status !== 'string' || !INITIATIVE_STATUSES.includes(ini.status)) return `initiative ${JSON.stringify(name)} status ${JSON.stringify(ini.status)} — valid values: ${INITIATIVE_STATUSES.join(', ')}`;
+      if (!Array.isArray(ini.milestones) || ini.milestones.length === 0) return `initiative ${JSON.stringify(name)} milestones is not a non-empty array`;
+      const seen = new Set<string>();
+      for (const [i, m] of ini.milestones.entries()) {
+        const bad = milestoneShapeError(name, m, i, seen);
+        if (bad) return bad;
+      }
+      const graph = milestoneGraphError(name, ini.milestones as Array<Record<string, unknown>>);
+      if (graph) return graph;
+      initiatives.set(name, ini.milestones as Array<Record<string, unknown>>);
+    }
+  }
+  for (const [num, raw] of Object.entries(asRecord(queueRoot.issues) ?? {})) {
+    const entry = asRecord(raw);
+    if (!entry || (entry.initiative === undefined && entry.milestone_id === undefined)) continue;
+    const fail = (why: string) => `queue entry #${num} ${why}`;
+    if (entry.milestone_id === undefined) return fail('has initiative without milestone_id');
+    if (entry.initiative === undefined) return fail('has milestone_id without initiative');
+    if (section === undefined) return fail(`names initiative ${JSON.stringify(entry.initiative)} but the queue has no initiatives section`);
+    const milestones = typeof entry.initiative === 'string' ? initiatives.get(entry.initiative) : undefined;
+    if (!milestones) return fail(`names unknown initiative ${JSON.stringify(entry.initiative)}`);
+    const milestone = milestones.find((m) => m.id === entry.milestone_id);
+    if (!milestone) return fail(`names unknown milestone ${JSON.stringify(entry.milestone_id)} of initiative ${JSON.stringify(entry.initiative)}`);
+    if (!(milestone.issues as number[]).includes(Number(num))) return fail(`is not listed by milestone ${JSON.stringify(entry.milestone_id)} of initiative ${JSON.stringify(entry.initiative)}`);
   }
   return null;
 };
@@ -395,6 +482,8 @@ export const validateStateWrite = ({
   if (entityKey === QUEUE_ENTITY_KEY) {
     const groupProblem = groupError((parsed as Record<string, unknown>)[entityKey]);
     if (groupProblem) return { ok: false, reason: groupProblem };
+    const initiativeProblem = initiativeError(parsed as Record<string, unknown>);
+    if (initiativeProblem) return { ok: false, reason: initiativeProblem };
   }
 
   // A first write has no live state to advance and no live file whose directory holds a receipt.

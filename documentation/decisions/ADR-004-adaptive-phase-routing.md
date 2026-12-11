@@ -5,7 +5,7 @@ tracking_initiative: blackhole-adaptive-routing
 status: accepted
 review_trigger: "on protocol change"
 created: 2026-07-08
-last_updated: 2026-08-07
+last_updated: 2026-12-11
 scope: orchestration
 supersedes: partial (amends ADR-001, does not replace it)
 ---
@@ -261,11 +261,11 @@ build targets; `src/` is the sole edit surface.
 | x-rearchitect | campaign-level | Whole-system health retrospective above per-issue scope |
 | x-setup | campaign-level | One-time project bootstrap, pre-campaign |
 | x-auto | — | The router agent **is** blackhole's adapted x-auto (flags instead of skill entry points) |
-| x-archive | not-applicable | Multi-session initiative closure — no per-issue analog |
+| x-archive | not-applicable | Multi-session initiative closure — no per-issue analog; see Post-acceptance amendments (2026-12-11) |
 | x-ask | not-applicable | Interactive human Q&A |
 | x-create | not-applicable | Plugin/ecosystem component CRUD |
 | x-help | not-applicable | Human CLI navigation |
-| x-initiative | not-applicable | Multi-session tracking above campaign scope |
+| x-initiative | not-applicable | Multi-session tracking above campaign scope; reversed for the construct, see Post-acceptance amendments (2026-12-11) |
 | x-prompt | not-applicable | Prompt-engineering utility, orthogonal layer |
 
 ## Amendment: Skill-Portage Fidelity Audit (2026-07-08)
@@ -406,3 +406,11 @@ Replaces "reviewer runs in security mode (OWASP/V-SEC focus)":
 - **Merge-gate validator**: a findings-artifact must pass a structural validator before the PR
   can merge, mirroring the existing `V-GIT-01` (mandatory issue linkage) treatment elsewhere in
   this protocol — a named, checkable gate, not an implicit expectation.
+
+## Post-acceptance amendments
+
+- **2026-12-11 — `x-initiative` "not-applicable" reversed for the construct (#2172, ADR-085).** An
+  initiative construct now exists above the per-issue route, as queue data (`initiatives` in
+  `queue.json` with `initiative` and `milestone_id` on entries, guarded by `state-write-guard.ts`)
+  and as a later design step. The mercure `Workflow` loop stays rejected (parity row PM-110).
+  Parity row PM-109 is updated to match. The rest of ADR-004 is unchanged.
