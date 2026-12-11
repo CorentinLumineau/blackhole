@@ -606,16 +606,22 @@ export type DocCarry = {
   unreadable: number;
   gaps: Array<{ issue: number; staged: number; promised: number }>;
   history: { promised: number; staged: number } | null;
+  /** Unpromoted staged artifacts across completed (`merged`/`closed`) issues; omitted when not swept. */
+  unpromoted_merged?: number;
 };
 
 /**
- * The Run panel's Docs lifecycle counts from `planArchive` (`scripts/lib/doc-curate.ts`) and the
- * open `docs-lifecycle: archive` issue number when one is filed, null otherwise.
+ * The Run panel's Docs lifecycle counts from `planArchive` (`scripts/lib/doc-curate.ts`), the
+ * open `docs-lifecycle: archive` issue number when one is filed, and synced `.blackhole/doc-health.json`
+ * metrics when present.
  */
 export type DocLifecycle = {
   archivable: number;
   skipped: number;
   task: number | null;
+  doc_debt?: 'yes' | 'no';
+  lifecycle_debt?: number;
+  decision_log_silent_prs?: number;
 };
 
 /** One parked owner decision as the "Decisions waiting for you" panel lists it, most-blocking first. */

@@ -5,6 +5,7 @@ import { readScope } from './forge-scope.ts';
 import { defaultCampaignDir, parseStatusArgs } from './lib/campaign-status/cli.ts';
 import { checkStale, recordRefresh, REFRESH_COMMAND } from './lib/campaign-status/stale-check.ts';
 import { readLaneConfig } from './lib/lane.ts';
+import { ownerGateLabelOf } from './lib/campaign-status/blocked-classes.ts';
 import { formatDashboard, renderConfigSummary } from './lib/campaign-status/dashboard.ts';
 import { buildBudgetPanel, givenBudgetPanel, readBudgetPanel, resolveBudgetSettings } from './lib/campaign-status/budget.ts';
 import { adjustPacing, applyOverrides, floorBudget, readPacing, resolveCatchup } from './lib/catchup.ts';
@@ -21,6 +22,7 @@ import {
 } from './lib/campaign-status/run-state.ts';
 import { planArchive } from './lib/doc-curate.ts';
 import { loadManifest, type Manifest } from './lib/carry-staged-artifacts.ts';
+import { sweepStaged } from './lib/staged-promotion-sweep.ts';
 import { writeGovernanceActive } from './lib/merge-gate/review-artifact.ts';
 import { latestRoute, promisedRoutes } from './lib/route-artifacts.ts';
 import { resolveHost, usageSourceFor } from './lib/usage-source.ts';
@@ -170,6 +172,7 @@ export async function collectStatusReport(
     decisionJournal: buildDecisionJournal(campaignDir),
     prSignals,
     mergedPrs,
+    openIssues,
     pluginVersion: readPluginVersion(PLUGIN_ROOT),
     pluginUpdateDetail: readPluginUpdateDetail(campaignDir),
     budget: summaryOnly ? undefined : readBudgetPanel(config as Record<string, unknown>, resolveHost(campaignDir, process.env), undefined, path.join(campaignDir, USAGE_HISTORY_FILE)),
@@ -214,6 +217,7 @@ export function readDocCarry(campaignDir: string, config: Record<string, any>, q
   try {
     const repoRoot = path.dirname(campaignDir);
     const issues: DocCarryIssue[] = [];
+    const doneManifests: Array<{ issue: number; manifest: unknown }> = [];
     for (const [key, q] of Object.entries(queue.issues ?? {})) {
       if (!isSameRepoKey(key)) continue;
       const n = Number(key);
@@ -227,13 +231,38 @@ export function readDocCarry(campaignDir: string, config: Record<string, any>, q
         if (!done) issues.push({ ...base, manifest: null, unreadable: true });
         continue;
       }
+      if (done && manifest) doneManifests.push({ issue: n, manifest });
       if (route === null && !manifest) {
         if (!done) issues.push({ ...base, manifest: null, unrouted: true });
         continue;
       }
       issues.push({ ...base, manifest });
     }
-    return buildDocCarry({ enabled: true, issues, isCarried: (t) => fs.existsSync(path.join(repoRoot, t)) });
+    const readFileOrNull = (rel: string): string | null => {
+      try {
+        return fs.readFileSync(path.resolve(repoRoot, rel), 'utf-8');
+      } catch {
+        return null;
+      }
+    };
+    const sweepRows = doneManifests.length
+      ? sweepStaged({
+          manifests: doneManifests,
+          queue: queue.issues ?? {},
+          targetExists: (t) => fs.existsSync(path.join(repoRoot, t)),
+          stagedPathExists: (s) => fs.existsSync(path.resolve(repoRoot, s)),
+          readTarget: readFileOrNull,
+          readStaged: readFileOrNull,
+          repoRoot,
+        })
+      : [];
+    const unpromotedMerged = sweepRows.filter((r) => r.state === 'unpromoted_merged').length;
+    return buildDocCarry({
+      enabled: true,
+      issues,
+      isCarried: (t) => fs.existsSync(path.join(repoRoot, t)),
+      unpromotedMerged,
+    });
   } catch (error) {
     return { error: error instanceof Error ? error.message : String(error) };
   }
@@ -278,9 +307,26 @@ function findOpenDocLifecycleTask(
   return ledgerMatches[0] ?? null;
 }
 
+function readDocHealthSummary(campaignDir: string): {
+  doc_debt: 'yes' | 'no';
+  lifecycle_debt: number;
+  decision_log_silent_prs: number;
+} | null {
+  const raw = readJsonOrNull(path.join(campaignDir, 'doc-health.json'));
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const rec = raw as Record<string, unknown>;
+  if ((rec.doc_debt !== 'yes' && rec.doc_debt !== 'no') || typeof rec.lifecycle_debt !== 'number') return null;
+  return {
+    doc_debt: rec.doc_debt,
+    lifecycle_debt: rec.lifecycle_debt,
+    decision_log_silent_prs: typeof rec.decision_log_silent_prs === 'number' ? rec.decision_log_silent_prs : 0,
+  };
+}
+
 /**
- * Archivable deprecated-doc counts (`planArchive`) and open `docs-lifecycle: archive` task; null
- * when `docs_governance.enabled` is not `true` or `documentation/` is absent.
+ * Archivable deprecated-doc counts (`planArchive`), open `docs-lifecycle: archive` task, and synced
+ * `.blackhole/doc-health.json` metrics; null when `docs_governance.enabled` is not `true` or
+ * `documentation/` is absent.
  */
 export function readDocLifecycle(
   campaignDir: string,
@@ -301,6 +347,7 @@ export function readDocLifecycle(
       archivable: plan.archivable.length,
       skipped: plan.skipped.length,
       task: findOpenDocLifecycleTask(queue, ledger, openIssues),
+      docHealth: readDocHealthSummary(campaignDir),
     });
   } catch (error) {
     return { error: error instanceof Error ? error.message : String(error) };
@@ -638,6 +685,7 @@ async function main() {
     view: report,
     crossRepoBlockers,
     lane: readLaneConfig(state.config as { catchup?: unknown }).lane,
+    ownerGateLabel: ownerGateLabelOf(state.config),
   });
 
   for (const alert of readStatusAlerts(campaignDir, state, report.generated_at)) console.log(alert.message);

@@ -10,6 +10,7 @@ const STATE: Record<string, string | Buffer> = {
   '.blackhole/queue.json': JSON.stringify({ refreshed_at: 't', issues: { '1': { status: 'ready' } } }, null, 2),
   '.blackhole/findings-ledger.json': '{"next_id":2,"findings":[{"id":"F-00001"}]}',
   '.blackhole/campaign-checkpoint.md': '---\norchestrator_turn_id: 7\n---\n\n# Campaign Checkpoint\n',
+  '.blackhole/doc-health.json': '{"version":1,"doc_debt":"no","lifecycle_debt":0,"decision_log_silent_prs":0}\n',
   '.blackhole/plans/issue-1.md': '# Plan\r\nwith CRLF and trailing spaces   \n',
   '.blackhole/staged/1/manifest.json': '{"issue":1,"entries":[]}',
   '.blackhole/staged/1/blob.bin': Buffer.from([0, 255, 10, 13, 128]),

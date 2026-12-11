@@ -1,3 +1,4 @@
+import * as fs from 'fs';
 import * as path from 'path';
 import { planPackageRoot } from './stack-parent.ts';
 
@@ -16,13 +17,16 @@ import { planPackageRoot } from './stack-parent.ts';
  */
 export const CARRY_TARGET_ALLOWLIST = ['documentation/**', 'ARCHITECTURE.md'] as const;
 
+/** Known monorepo workspace parent directories whose immediate subdirectories may host package docs. */
+const WORKSPACE_PARENTS = new Set(['apps', 'services', 'packages']);
+
 /**
  * A caller-supplied package root as a safe repo-relative directory, or '' when it is absent or
  * unsafe. Reuses the plan `package_root` sanitizer (`planPackageRoot`, V-INT-02) and additionally
  * refuses a newline (it would forge a second frontmatter key) and the `.git` / `.github` trees,
  * whose writes the campaign or CI executes.
  */
-const safePackageRoot = (value: string | undefined): string => {
+export const safePackageRoot = (value: string | undefined): string => {
   if (!value || /[\r\n\\]/.test(value)) return '';
   // `planPackageRoot` rejects a leading `/` before it strips `./`, so `.//.git` survives as
   // `/.git`; the structural checks below run on the stripped result and refuse every such form.
@@ -34,11 +38,41 @@ const safePackageRoot = (value: string | undefined): string => {
 };
 
 /**
- * `packageRoot` (a monorepo plan's `package_root`) additionally admits that package's own
- * `documentation/**` and `ARCHITECTURE.md`; without a safe one the set is exactly the two
- * root families above.
+ * Infers a safe per-entry package root for a normalized target path when no global `--package-root`
+ * was provided. Only admits a verified `<parent>/<pkg>` directory on disk under a known monorepo
+ * workspace parent (`apps`, `services`, `packages`) whose realpath stays inside `repoRoot` and
+ * passes `safePackageRoot`.
  */
-export function isCarryTargetAllowed(targetPath: string, packageRoot?: string): boolean {
+export const inferWorkspacePackageRoot = (normalizedTargetPath: string, repoRoot: string | undefined): string => {
+  if (!repoRoot) return '';
+  const segments = normalizedTargetPath.split('/');
+  if (segments.length < 3) return '';
+  const [parent, pkg] = segments;
+  if (!WORKSPACE_PARENTS.has(parent) || !pkg) return '';
+  const candidate = safePackageRoot(`${parent}/${pkg}`);
+  if (!candidate) return '';
+  if (normalizedTargetPath !== `${candidate}/ARCHITECTURE.md` && !normalizedTargetPath.startsWith(`${candidate}/documentation/`)) {
+    return '';
+  }
+  try {
+    const absRepo = fs.realpathSync(repoRoot);
+    const absPkg = path.resolve(absRepo, candidate);
+    if (!fs.existsSync(absPkg) || !fs.statSync(absPkg).isDirectory()) return '';
+    const realPkg = fs.realpathSync(absPkg);
+    if (realPkg !== absRepo && !realPkg.startsWith(`${absRepo}${path.sep}`)) return '';
+    return candidate;
+  } catch {
+    return '';
+  }
+};
+
+/**
+ * `packageRoot` (a monorepo plan's `package_root`) additionally admits that package's own
+ * `documentation/**` and `ARCHITECTURE.md`; without an explicit `packageRoot`, passing `repoRoot`
+ * infers a verified workspace package root on disk (`apps/<pkg>`, `services/<pkg>`, `packages/<pkg>`).
+ * Without either, the set is exactly the two root families above.
+ */
+export function isCarryTargetAllowed(targetPath: string, packageRoot?: string, repoRoot?: string): boolean {
   // Traversal bypass: a target_path like `documentation/../package.json` starts with the literal
   // prefix `documentation/`, so a raw-string prefix test admits it, then resolves to
   // `<repoRoot>/package.json` — genuinely inside repoRoot, so isWithinRoot's resolved-path
@@ -48,6 +82,6 @@ export function isCarryTargetAllowed(targetPath: string, packageRoot?: string): 
   // `documentation/a/../b.md` must still resolve to an allowed target).
   const normalized = path.posix.normalize(targetPath.replace(/\\/g, '/'));
   if (normalized === 'ARCHITECTURE.md' || normalized.startsWith('documentation/')) return true;
-  const root = safePackageRoot(packageRoot);
+  const root = packageRoot !== undefined && packageRoot !== '' ? safePackageRoot(packageRoot) : inferWorkspacePackageRoot(normalized, repoRoot);
   return root !== '' && (normalized === `${root}/ARCHITECTURE.md` || normalized.startsWith(`${root}/documentation/`));
 }
