@@ -43,6 +43,24 @@ describe('initiative-design CLI', () => {
     });
   });
 
+  test('--initiative applies the started-milestone rule and continues ids; without it every initiative counts', () => {
+    withTempDir('initiative-design-cli-', (dir) => {
+      const issues = { '1': ready({ milestone_id: 'M1', initiative: 'a' }), '2': ready(), '3': ready({ epic_parent: 9 }) };
+      const initiatives = { a: { milestones: [{ id: 'M1', issues: [1, 2], status: 'in-flight', depends_on: [], touch_paths: [], pr: null }] } };
+      fs.writeFileSync(path.join(dir, 'queue.json'), JSON.stringify({ issues, initiatives }));
+      for (const args of [['--initiative', 'a'], []]) {
+        const r = run(['--campaign-dir', dir, ...args]);
+        const out = JSON.parse(r.out);
+        expect(out.excluded).toContainEqual({ issue: 2, reason: 'started-milestone' });
+        expect(out.milestones.map((m: { id: string }) => m.id)).toEqual(['M2']);
+      }
+    });
+  });
+
+  test('an unknown --initiative exits 2', () => {
+    withQueue({ '1': ready() }, (dir) => expect(run(['--campaign-dir', dir, '--initiative', 'nope']).code).toBe(2));
+  });
+
   test('an unknown flag and a missing queue exit 2', () => {
     expect(run(['--bogus']).code).toBe(2);
     withTempDir('initiative-design-cli-', (dir) => expect(run(['--campaign-dir', dir]).code).toBe(2));
