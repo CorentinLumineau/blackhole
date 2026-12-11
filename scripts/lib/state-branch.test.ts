@@ -96,6 +96,23 @@ describe('state branch store (ADR-049)', () => {
     });
   });
 
+  test('many state files, including names with spaces, restore byte-for-byte', () => {
+    withRemote((clone) => {
+      const a = clone('a');
+      const files: Record<string, string> = {
+        '.blackhole/plans/issue 12 - draft.md': '# Plan with a spaced name\n',
+        '.blackhole/reviews/ leading space.md': 'leading space\n',
+      };
+      for (let i = 0; i < 150; i++) files[`.blackhole/plans/issue-${i}.md`] = `# Plan ${i}\n`;
+      write(a, files);
+      expect(pushState(a, 'many')).toMatchObject({ status: 'pushed', files: Object.keys(files).length });
+
+      const b = clone('b');
+      expect(pullState(b).status).toBe('restored');
+      for (const [rel, content] of Object.entries(files)) expect(fs.readFileSync(path.join(b, rel), 'utf-8')).toBe(content);
+    });
+  });
+
   test('pushing unchanged state adds no commit; a change commits on top of the previous tip', () => {
     withRemote((clone) => {
       const a = clone('a');

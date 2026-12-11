@@ -3,6 +3,7 @@ import type { QueueIssue } from './campaign-status/types.ts';
 import { planWave, type WaveInput, type WavePlan } from './pareto-order.ts';
 import { PR_SIZING_DEFAULTS } from './pr-sizing.ts';
 import { buildReceipt, checkProposal, type Proposal } from './wave-plan.ts';
+import { receiptHolds, unitKeys } from './wave-receipt.ts';
 
 const p = (gain: number, effort: number) => ({ gain, effort, priority: gain * (11 - effort) });
 const ready = (extra: QueueIssue = {}): QueueIssue => ({ status: 'ready', ...extra });
@@ -200,5 +201,27 @@ describe('checkProposal R6 oversized unit', () => {
 
   test('without a size context R6 does not run', () => {
     expect(rules(checkProposal(input(sized), { units: [unit(1, 'implement')] }))).not.toContain('R6');
+  });
+});
+
+describe('adopted PR drain unit (#2141)', () => {
+  const adoptedNeedsChanges = (): Record<string, QueueIssue> => ({
+    '9': openPr(9, 'NEEDS_CHANGES', { status: 'blocked', adopted: { pr: 109, head_ref: 'stitch/x', at: '2026-12-10T00:00:00.000Z', stage: 'plan' } }),
+  });
+
+  test('plans a planner step instead of an unsatisfiable fix-round', () => {
+    const plan = planWave(input(adoptedNeedsChanges()));
+    expect(plan.units.map((u) => ({ id: u.id, step: u.step }))).toEqual([{ id: 'r#9', step: 'plan' }]);
+  });
+
+  test('the plan unit passes checkProposal and its receipt binds the planner, not the implementer', () => {
+    const wave = input(adoptedNeedsChanges());
+    const plan = planWave(wave);
+    const proposal = { units: plan.units, actions: plan.actions };
+    expect(checkProposal(wave, proposal)).toMatchObject({ ok: true, violations: [] });
+    const receipt = buildReceipt(wave, proposal, plan, '2026-12-10T00:00:00.000Z');
+    const keys = unitKeys('/x/r/.blackhole', 9, receipt);
+    expect(receiptHolds(receipt, keys, 'planner', 'plan')).toBe(true);
+    expect(receiptHolds(receipt, keys, 'implementer', 'plan')).toBe(false);
   });
 });

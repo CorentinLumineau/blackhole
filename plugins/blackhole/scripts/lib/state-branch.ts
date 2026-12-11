@@ -72,9 +72,10 @@ export const pushState = (repoRoot: string, message: string, remote = 'origin'):
   const indexFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'blackhole-state-')), 'index');
   try {
     const env = { GIT_INDEX_FILE: indexFile };
-    const cacheinfo = files
-      .map((rel) => `100644 ${git(repoRoot, ['hash-object', '-w', '--', rel])}\t${rel}`)
-      .join('\n');
+    // One git process for every file: a spawn per file costs ~3 ms, paid at every turn end.
+    const hashes = git(repoRoot, ['hash-object', '-w', '--stdin-paths'], undefined, `${files.join('\n')}\n`).split('\n');
+    if (hashes.length !== files.length) throw new Error(`git hash-object returned ${hashes.length} hashes for ${files.length} state files`);
+    const cacheinfo = files.map((rel, i) => `100644 ${hashes[i]}\t${rel}`).join('\n');
     git(repoRoot, ['update-index', '--add', '--index-info'], env, `${cacheinfo}\n`);
     const tree = git(repoRoot, ['write-tree'], env);
 
