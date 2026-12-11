@@ -193,36 +193,6 @@ export function checkPluginVersionDriftChecks(repoRoot: string, homeDir: string)
   });
 }
 
-/**
- * Aggregate single-check wrapper around `detectMultiHarnessDrift` for callers expecting one
- * `DoctorCheck` row.
- */
-export function checkPluginVersionDrift(repoRoot: string, homeDir: string): DoctorCheck {
-  const id = 'Vendored blackhole matches installed plugins';
-  const report = detectMultiHarnessDrift({ repoRoot, homeDir });
-  if (report.status === 'not-vendored') {
-    return { id, severity: 'WARN', ok: true, status: 'skip', detail: `skipped (${report.detail})` };
-  }
-  if (report.status === 'uninitialized-submodule' || report.status === 'error') {
-    return { id, severity: 'WARN', ok: false, status: 'fail', detail: report.detail };
-  }
-  const failing = report.harnesses.filter((h) => h.status === 'drift' || h.status === 'error');
-  if (failing.length > 0) {
-    return {
-      id,
-      severity: 'WARN',
-      ok: false,
-      status: 'fail',
-      detail: failing.map((h) => h.detail).filter(Boolean).join('; '),
-    };
-  }
-  const matched = report.harnesses.filter((h) => h.status === 'match');
-  if (matched.length === 0) {
-    return { id, severity: 'WARN', ok: true, status: 'skip', detail: 'no harness plugins installed' };
-  }
-  return { id, severity: 'WARN', ok: true, status: 'pass', detail: report.vendoredVersion ?? undefined };
-}
-
 /** True when `repoRoot` is a blackhole source checkout, the one tree where `bun run verify` exists. */
 export function isBlackholeCheckout(repoRoot: string): boolean {
   const pkgPath = path.join(repoRoot, 'package.json');

@@ -219,15 +219,12 @@ const readClaudeInstalledVersions = (
   const installedPath = path.join(homeDir, '.claude', 'plugins', 'installed_plugins.json');
   const raw = readFile(installedPath);
   if (raw === null) return { kind: 'absent' };
-  let parsed: { plugins?: Record<string, unknown> } | null;
   try {
-    parsed = JSON.parse(raw) as { plugins?: Record<string, unknown> } | null;
+    JSON.parse(raw);
   } catch {
     return { kind: 'error', detail: `could not parse installed Claude plugin manifest (${installedPath})` };
   }
-  const rows = parsed?.plugins?.[`${pluginName}@${marketplace}`];
-  if (!Array.isArray(rows)) return { kind: 'absent' };
-  const matching = (rows as InstalledPluginRow[]).filter(
+  const matching = readInstalledPluginRows(readFile, installedPath, `${pluginName}@${marketplace}`).filter(
     (row) => row && (row.scope === 'user' || (row.scope === 'project' && row.projectPath === repoRoot)),
   );
   if (matching.length === 0) return { kind: 'absent' };
@@ -240,36 +237,68 @@ const readClaudeInstalledVersions = (
   return { kind: 'ok', versions };
 };
 
+/**
+ * Versions across candidate manifest paths: the first non-absent group wins (direct installs
+ * before cache copies); a malformed manifest anywhere in a group is an error.
+ */
+const readFirstPresentManifestGroup = (
+  readFile: (p: string) => string | null,
+  label: string,
+  groups: string[][],
+): ManifestReadResult => {
+  for (const group of groups) {
+    const versions: string[] = [];
+    for (const manifestPath of group) {
+      const result = readSingleManifestVersion(readFile, manifestPath, label);
+      if (result.kind === 'error') return result;
+      if (result.kind === 'ok') versions.push(...result.versions);
+    }
+    if (versions.length > 0) return { kind: 'ok', versions: Array.from(new Set(versions)) };
+  }
+  return { kind: 'absent' };
+};
+
+/**
+ * Cursor layout observed on a real install: the marketplace cache keeps one directory per
+ * commit under `~/.cursor/plugins/cache/<marketplace>/<plugin>/<sha>/` whose manifest is
+ * `.claude-plugin/plugin.json` (or `.cursor-plugin/plugin.json`); a hand-linked copy lives
+ * under `~/.cursor/plugins/local/<plugin>/`.
+ */
+const readCursorInstalledVersions = (
+  readFile: (p: string) => string | null,
+  listDir: (p: string) => string[],
+  homeDir: string,
+  pluginName: string,
+  marketplace: string,
+): ManifestReadResult => {
+  const manifestDirs = ['.cursor-plugin', '.claude-plugin'];
+  const localRoot = path.join(homeDir, '.cursor', 'plugins', 'local', pluginName);
+  const cacheRoot = path.join(homeDir, '.cursor', 'plugins', 'cache', marketplace, pluginName);
+  return readFirstPresentManifestGroup(readFile, 'Cursor', [
+    manifestDirs.map((d) => path.join(localRoot, d, 'plugin.json')),
+    listDir(cacheRoot).flatMap((entry) => manifestDirs.map((d) => path.join(cacheRoot, entry, d, 'plugin.json'))),
+  ]);
+};
+
+/**
+ * Codex layout is not observable on a machine without Codex, so these candidates are
+ * assumptions: a miss reports `skip` (not installed), never a false drift.
+ */
 const readCodexInstalledVersions = (
   readFile: (p: string) => string | null,
   listDir: (p: string) => string[],
   homeDir: string,
   pluginName: string,
 ): ManifestReadResult => {
-  const directCandidates = [
-    path.join(homeDir, '.codex', 'plugins', pluginName, '.codex-plugin', 'plugin.json'),
-    path.join(homeDir, '.codex', 'plugins', 'local', pluginName, '.codex-plugin', 'plugin.json'),
-    path.join(homeDir, '.codex', 'plugins', CODEX_MARKETPLACE, pluginName, '.codex-plugin', 'plugin.json'),
-  ];
   const cacheRoot = path.join(homeDir, '.codex', 'plugins', 'cache', CODEX_MARKETPLACE, pluginName);
-  const cacheCandidates = listDir(cacheRoot).map((entry) =>
-    path.join(cacheRoot, entry, '.codex-plugin', 'plugin.json'),
-  );
-
-  const readCandidates = (paths: string[]): ManifestReadResult => {
-    const versions: string[] = [];
-    for (const manifestPath of paths) {
-      const result = readSingleManifestVersion(readFile, manifestPath, 'Codex');
-      if (result.kind === 'error') return result;
-      if (result.kind === 'ok') versions.push(...result.versions);
-    }
-    if (versions.length === 0) return { kind: 'absent' };
-    return { kind: 'ok', versions: Array.from(new Set(versions)) };
-  };
-
-  const direct = readCandidates(directCandidates);
-  if (direct.kind !== 'absent') return direct;
-  return readCandidates(cacheCandidates);
+  return readFirstPresentManifestGroup(readFile, 'Codex', [
+    [
+      path.join(homeDir, '.codex', 'plugins', pluginName, '.codex-plugin', 'plugin.json'),
+      path.join(homeDir, '.codex', 'plugins', 'local', pluginName, '.codex-plugin', 'plugin.json'),
+      path.join(homeDir, '.codex', 'plugins', CODEX_MARKETPLACE, pluginName, '.codex-plugin', 'plugin.json'),
+    ],
+    listDir(cacheRoot).map((entry) => path.join(cacheRoot, entry, '.codex-plugin', 'plugin.json')),
+  ]);
 };
 
 const evaluateHarness = (
@@ -386,11 +415,7 @@ export const detectMultiHarnessDrift = ({
   const cursor = evaluateHarness(
     'cursor',
     vendoredVersion,
-    readSingleManifestVersion(
-      readFile,
-      path.join(homeDir, '.cursor', 'plugins', 'local', pluginName, '.cursor-plugin', 'plugin.json'),
-      'Cursor',
-    ),
+    readCursorInstalledVersions(readFile, listDir, homeDir, pluginName, marketplace),
   );
   const codex = evaluateHarness(
     'codex',

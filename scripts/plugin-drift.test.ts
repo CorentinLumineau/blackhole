@@ -234,6 +234,20 @@ describe('detectMultiHarnessDrift', () => {
     expect(codex?.detail).toContain('1.3.0');
   });
 
+  test('reads the Cursor marketplace cache layout (<sha>/.claude-plugin/plugin.json) and reports drift', () => {
+    const cursorCacheRoot = path.join(homeDir, '.cursor', 'plugins', 'cache', PLUGIN_MARKETPLACE, 'blackhole');
+    const cachedManifest = path.join(cursorCacheRoot, '016dc5198ed0', '.claude-plugin', 'plugin.json');
+    const report = run(
+      {
+        [vendoredPkg]: JSON.stringify({ version: '1.8.1' }),
+        [cachedManifest]: JSON.stringify({ version: '0.22.0' }),
+      },
+      { [cursorCacheRoot]: ['016dc5198ed0'] },
+    );
+    const cursor = report.harnesses.find((h) => h.harness === 'cursor');
+    expect(cursor).toMatchObject({ status: 'drift', mismatchedVersions: ['0.22.0'] });
+  });
+
   test('reports error when an installed harness manifest is malformed JSON', () => {
     const report = run({
       [vendoredPkg]: JSON.stringify({ version: '1.8.1' }),
