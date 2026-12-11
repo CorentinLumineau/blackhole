@@ -1252,6 +1252,18 @@
         }
       ]
     },
+    "V-TESTHYG-01": {
+      "tests": [
+        {
+          "path": "scripts/verify.test-hygiene.test.ts",
+          "needle": "V-TESTHYG-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/test-hygiene.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.test-hygiene.test.ts."
+        }
+      ]
+    },
     "V-RELEASE-01": {
       "tests": [
         {

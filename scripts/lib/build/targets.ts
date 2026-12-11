@@ -2,33 +2,15 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { projectIdentity } from '../../project-identity.ts';
 import {
-  geminiWorkspaceTreeErrors,
-  distributionTreeErrors,
-  claudeDistributionTreeErrors,
-  codexTreeErrors,
-  agentPluginsTreeErrors,
+  geminiWorkspaceTreeErrors, distributionTreeErrors, claudeDistributionTreeErrors,
+  codexTreeErrors, agentPluginsTreeErrors,
 } from '../../tree-shape.ts';
+import { AGENT_NAMES, AGENT_MD_FILES, AGENT_YAML_FILES, CLAUDE_RULES_LIST, RULES_LIST } from './facts.ts';
 import {
-  AGENT_NAMES,
-  AGENT_MD_FILES,
-  AGENT_YAML_FILES,
-  RULES_LIST,
-} from './facts.ts';
-import {
-  root,
-  srcDir,
-  AGENTS_BUILD_ROOT,
-  AGENTS_BUILD_AGENT_DIR,
-  AGENTS_BUILD_VCODES,
-  DISTRIBUTION_ROOT,
-  DISTRIBUTION_AGENT_DIR,
-  DISTRIBUTION_VCODES,
-  CLAUDE_DISTRIBUTION_ROOT,
-  CLAUDE_DISTRIBUTION_CITED_AGENT_DIR,
-  CLAUDE_DISTRIBUTION_CITED_VCODES,
-  CLAUDE_NATIVE_ROOT,
-  AGENT_PLUGINS_DISTRIBUTION_ROOT,
-  AGENT_PLUGINS_DISTRIBUTION_AGENT_DIR,
+  root, srcDir, AGENTS_BUILD_ROOT, AGENTS_BUILD_AGENT_DIR, AGENTS_BUILD_VCODES,
+  DISTRIBUTION_ROOT, DISTRIBUTION_CITED_AGENT_DIR, DISTRIBUTION_CITED_VCODES,
+  CLAUDE_DISTRIBUTION_ROOT, CLAUDE_DISTRIBUTION_CITED_AGENT_DIR, CLAUDE_DISTRIBUTION_CITED_VCODES,
+  CLAUDE_NATIVE_ROOT, CLAUDE_NATIVE_VCODES, AGENT_PLUGINS_DISTRIBUTION_ROOT, AGENT_PLUGINS_DISTRIBUTION_AGENT_DIR,
   AGENT_PLUGINS_DISTRIBUTION_VCODES,
 } from './paths.ts';
 import { processFile, compileFolder } from './content.ts';
@@ -45,6 +27,7 @@ import { compileGeminiTree, compileCodexTree, copySensitiveFilePatterns, copyCur
 import { stripBlackholeGuardHooks } from './claude-native-settings.ts';
 import { finalizeClaudePluginBundle } from './claude-plugin-runtime.ts';
 import { finalizeAntigravityPluginBundle, finalizeAntigravityWorkspaceSkill } from './antigravity-plugin-runtime.ts';
+import { finalizeAgentPluginsBundle, finalizeCodexBundle, finalizeCursorBundle } from './plugin-runtime.ts';
 
 const version = projectIdentity.version;
 
@@ -108,6 +91,7 @@ export const compileCursorTarget = () => {
   processFile(path.join(srcDir, 'SKILL.md'), path.join(root, '.cursor', 'skills', 'blackhole', 'SKILL.md'), cursorAgentDir, cursorVcodesPath, 'cursor');
   compileFolder('references', path.join(root, 'skills', 'blackhole', 'references'), cursorAgentDir, cursorVcodesPath, 'cursor');
   compileFolder('references', path.join(root, '.cursor', 'skills', 'blackhole', 'references'), cursorAgentDir, cursorVcodesPath, 'cursor');
+  finalizeCursorBundle(path.join(root, '.cursor'));
 };
 
 // 4. Compile Target C: Claude Project-Level Native (.claude/)
@@ -117,16 +101,16 @@ export const compileClaudeNativeTarget = () => {
     'agents',
     path.join(root, '.claude', 'agents'),
     '.claude',
-    '.claude/rules/blackhole-vcodes.md',
+    CLAUDE_NATIVE_VCODES,
     'claude',
     true
   );
-  for (const rule of RULES_LIST) {
+  for (const rule of CLAUDE_RULES_LIST) {
     processFile(
       path.join(srcDir, 'references', rule),
       path.join(root, '.claude', 'rules', rule),
       '.claude',
-      '.claude/rules/blackhole-vcodes.md',
+      CLAUDE_NATIVE_VCODES,
       'claude'
     );
   }
@@ -134,14 +118,14 @@ export const compileClaudeNativeTarget = () => {
     path.join(srcDir, 'SKILL.md'),
     path.join(root, '.claude', 'skills', 'blackhole', 'SKILL.md'),
     '.claude',
-    '.claude/rules/blackhole-vcodes.md',
+    CLAUDE_NATIVE_VCODES,
     'claude'
   );
   compileFolder(
     'references',
     path.join(root, '.claude', 'skills', 'blackhole', 'references'),
     '.claude',
-    '.claude/rules/blackhole-vcodes.md',
+    CLAUDE_NATIVE_VCODES,
     'claude'
   );
   // ADR-065: no guard hooks ship, only the staging gate's pattern data; drop the registrations
@@ -187,7 +171,7 @@ export const compileGeminiTargets = (buildGemini: boolean) => {
   // without breaking the other (see Grounding in .blackhole/plans/issue-27.md).
   console.log('Compiling Target D2 (Gemini/Antigravity distribution bundle — plugins/blackhole/)...');
   const distributionRoot = path.join(root, DISTRIBUTION_ROOT);
-  compileGeminiTree(distributionRoot, DISTRIBUTION_AGENT_DIR, DISTRIBUTION_VCODES, { includeAgents: false });
+  compileGeminiTree(distributionRoot, DISTRIBUTION_CITED_AGENT_DIR, DISTRIBUTION_CITED_VCODES, { includeAgents: false });
   finalizeAntigravityPluginBundle(distributionRoot);
   writeGeminiManifest(path.join(distributionRoot, 'plugin.json'), geminiPluginMeta);
   const distributionErrors = distributionTreeErrors(
@@ -219,7 +203,7 @@ export const generateClaudePluginManifests = (claudeDistRoot: string) => {
   const claudeBundleAgentFiles = fs.existsSync(claudeBundleAgentsDir)
     ? fs.readdirSync(claudeBundleAgentsDir).filter((f) => AGENT_MD_FILES.has(f))
     : [];
-  const claudeDistErrors = claudeDistributionTreeErrors(claudeDistRoot, claudeBundleAgentFiles, AGENT_NAMES.length, RULES_LIST);
+  const claudeDistErrors = claudeDistributionTreeErrors(claudeDistRoot, claudeBundleAgentFiles, AGENT_NAMES.length, CLAUDE_RULES_LIST);
   if (claudeDistErrors.length) throw new Error(claudeDistErrors.join('; '));
 
   const marketplaceJson = buildClaudeMarketplace(pluginMeta);
@@ -233,6 +217,7 @@ export const compileCodexTarget = (buildCodex: boolean) => {
   const codexAgentDir = 'codex-skills';
   const codexVcodesPath = 'codex-skills/blackhole/references/blackhole-vcodes.md';
   compileCodexTree(root, codexAgentDir, codexVcodesPath);
+  finalizeCodexBundle(root);
   const codexAgentsDir = path.join(root, 'codex-agents');
   const codexAgentFiles = fs.existsSync(codexAgentsDir)
     ? fs.readdirSync(codexAgentsDir).filter((f) => AGENT_YAML_FILES.has(f))
@@ -279,6 +264,7 @@ export const compileAgentPluginsTarget = (buildAgentPlugins: boolean) => {
   console.log('Compiling Target F (agent-plugins.org distribution bundle — plugins/blackhole-agent-plugins/)...');
   const destRoot = path.join(root, AGENT_PLUGINS_DISTRIBUTION_ROOT);
   compileAgentPluginsSkillTree(destRoot, AGENT_PLUGINS_DISTRIBUTION_AGENT_DIR, AGENT_PLUGINS_DISTRIBUTION_VCODES);
+  finalizeAgentPluginsBundle(destRoot);
   const manifest = buildAgentPluginsManifest(version);
   writeGeminiManifest(path.join(destRoot, 'plugin.json'), manifest);
   const errors = agentPluginsTreeErrors(destRoot, path.join(destRoot, 'plugin.json'));

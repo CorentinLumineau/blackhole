@@ -4,11 +4,11 @@
   "hooks": {
     "subagentStop": [
       {
-        "command": "bun run scripts/validate-worker-json.ts --hook",
+        "command": "bun run \"${BLACKHOLE_PLUGIN_ROOT:-.cursor}\"/scripts/validate-worker-json.ts --hook",
         "matcher": "planner|implementer|reviewer|router|investigator|hunter",
         "failClosed": true
       }
     ]
   },
-  "_note": "Merge the hooks block into your project's .cursor/hooks.json (fragment, not a full hooks file). Requires bun on PATH; paths are relative to the repo root."
+  "_note": "Merge the hooks block into your project's .cursor/hooks.json (fragment, not a full hooks file). Requires bun on PATH; defaults to .cursor/scripts/ (override with BLACKHOLE_PLUGIN_ROOT)."
 }

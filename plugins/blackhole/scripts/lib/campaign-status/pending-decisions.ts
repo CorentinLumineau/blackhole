@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { readJsonFile } from '../fs.ts';
+import { readJsonFile, writeJsonAtomic } from '../fs.ts';
 import { installStateFile } from '../state-write-guard.ts';
 import { DONE_STATUSES } from './queue.ts';
 import type { QueueIssue } from './types.ts';
@@ -218,8 +218,7 @@ export function writePendingDecisions(campaignDir: string, file: PendingFile, al
       const stamp = new Date().toISOString().replace(/[:.]/g, '-');
       fs.copyFileSync(livePath, path.join(archiveDir, `pending-decisions-${stamp}.json`));
     }
-    fs.writeFileSync(`${livePath}.tmp`, content);
-    fs.renameSync(`${livePath}.tmp`, livePath);
+    writeJsonAtomic(livePath, file);
     return;
   }
   const result = installStateFile({ livePath, archiveDir, content, entityKey: PENDING_ENTITY_KEY, allowShrink });

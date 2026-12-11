@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
+import { IS_WINDOWS } from './lib/test-fixtures.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const WORKER_SHELLS = ['implementer', 'hunter', 'investigator', 'planner', 'reviewer', 'router'];
@@ -44,7 +45,8 @@ describe('worker V-code lookup', () => {
     expect(head).toContain('grep');
   });
 
-  test('the lookup returns the table row, severity included, for grouped codes', () => {
+  // POSIX-only: spawns bash -c to execute the POSIX grep command embedded in worker shells.
+  test.skipIf(IS_WINDOWS)('the lookup returns the table row, severity included, for grouped codes', () => {
     const line = shellLine('implementer');
     // Grouped rows: V-SOLID-01/03, V-DRY-02/03, "V-KISS-01 / V-YAGNI-01".
     for (const family of ['SOLID', 'DRY', 'YAGNI', 'SCOPE']) {

@@ -1,0 +1,71 @@
+{
+  "refreshed_at": "<ts>",
+  "campaign_started_at": "<ts>",
+  "user_queue_order": [],
+  "issues": {
+    "11": {
+      "title": "Add base retry client",
+      "phase": "done",
+      "status": "merged",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": 13,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/sync/**"
+      ],
+      "size": null,
+      "labels": [
+        "enhancement"
+      ],
+      "milestone": null,
+      "epic_parent": 10,
+      "ac_count": 1,
+      "notes": "auto-sync ingest",
+      "pr_facts": {
+        "state": "open",
+        "verdict": null,
+        "mergeable": null,
+        "read_at": "<ts>"
+      },
+      "pareto": {
+        "gain": 8,
+        "effort": 2,
+        "priority": 72
+      }
+    },
+    "12": {
+      "title": "Add jitter on top of retry client",
+      "phase": "review",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": 14,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/sync/**"
+      ],
+      "size": null,
+      "labels": [
+        "enhancement"
+      ],
+      "milestone": null,
+      "epic_parent": 10,
+      "ac_count": 1,
+      "notes": "auto-sync ingest",
+      "pareto": {
+        "gain": 7,
+        "effort": 2,
+        "priority": 63
+      },
+      "pr_facts": {
+        "state": "open",
+        "verdict": null,
+        "mergeable": null,
+        "read_at": "<ts>"
+      }
+    }
+  }
+}

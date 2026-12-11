@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import { lintWaiverText, waiverLintTargets } from './dispatch-waiver-lint.ts';
+import { withTempDir } from './test-fixtures.ts';
 
 const REPO_ROOT = path.resolve(import.meta.dir, '..', '..');
 
@@ -61,19 +61,21 @@ describe('lintWaiverText', () => {
 
 describe('waiverLintTargets', () => {
   test('returns workflows and brief files, excludes plans', () => {
-    const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'waiver-lint-'));
-    fs.mkdirSync(path.join(repo, 'workflows'));
-    fs.writeFileSync(path.join(repo, 'workflows', 'x.js'), '');
-    fs.mkdirSync(path.join(repo, '.blackhole', 'plans'), { recursive: true });
-    fs.writeFileSync(path.join(repo, '.blackhole', 'spawn-brief.md'), '');
-    fs.writeFileSync(path.join(repo, '.blackhole', 'plans', 'issue-1.md'), '');
-    fs.writeFileSync(path.join(repo, '.blackhole', 'config.json'), '{}');
-    const targets = waiverLintTargets(repo).map((f) => path.relative(repo, f)).sort();
-    expect(targets).toEqual([path.join('.blackhole', 'spawn-brief.md'), path.join('workflows', 'x.js')]);
+    withTempDir('waiver-lint-', (repo) => {
+      fs.mkdirSync(path.join(repo, 'workflows'));
+      fs.writeFileSync(path.join(repo, 'workflows', 'x.js'), '');
+      fs.mkdirSync(path.join(repo, '.blackhole', 'plans'), { recursive: true });
+      fs.writeFileSync(path.join(repo, '.blackhole', 'spawn-brief.md'), '');
+      fs.writeFileSync(path.join(repo, '.blackhole', 'plans', 'issue-1.md'), '');
+      fs.writeFileSync(path.join(repo, '.blackhole', 'config.json'), '{}');
+      const targets = waiverLintTargets(repo).map((f) => path.relative(repo, f)).sort();
+      expect(targets).toEqual([path.join('.blackhole', 'spawn-brief.md'), path.join('workflows', 'x.js')]);
+    });
   });
 
   test('returns nothing when neither directory exists', () => {
-    const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'waiver-lint-empty-'));
-    expect(waiverLintTargets(repo)).toEqual([]);
+    withTempDir('waiver-lint-empty-', (repo) => {
+      expect(waiverLintTargets(repo)).toEqual([]);
+    });
   });
 });

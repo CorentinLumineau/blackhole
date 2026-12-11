@@ -3,8 +3,8 @@
   "generatedBy": "scripts/lib/eval/enforcement-inventory.ts",
   "counts": {
     "v-code": {
-      "rows": 145,
-      "proven": 61,
+      "rows": 146,
+      "proven": 62,
       "exempt": 84,
       "unmapped": 0
     }
@@ -120,7 +120,7 @@
       "class": "v-code",
       "source": "src/references/blackhole-vcodes.md",
       "line": 22,
-      "expected": "3–10-line duplication; repeated magic values",
+      "expected": "3–10-line duplication; repeated magic values. V-DRY-03 only: mercure's V-DRY-03 is a distinct emphasis (copy-paste with only names changed, MEDIUM) — documented not renumbered per ADR-021 D5 / ADR-024 D4 (KNOWN_VCODE_PARITY_DIVERGENCES)",
       "severity": "WARN",
       "site": "reviewer.md § Code Quality & Conventions (V-DRY-02, V-DRY-03 — SOLID & DRY Compliance)",
       "tier": 1,
@@ -161,7 +161,7 @@
       "class": "v-code",
       "source": "src/references/blackhole-vcodes.md",
       "line": 24,
-      "expected": "Deep nesting (>4 levels) in changed functions",
+      "expected": "Deep nesting (>4 levels) in changed functions. mercure's V-KISS-02 is a distinct meaning (over-engineered abstraction for simple problem, MEDIUM) — a cross-plugin ID collision, documented not renumbered per ADR-021 D5 / ADR-024 D4 (KNOWN_VC",
       "severity": "WARN",
       "site": "reviewer.md § Code Quality & Conventions (Anti-Slop Audit)",
       "tier": 1,
@@ -201,7 +201,7 @@
       "class": "v-code",
       "source": "src/references/blackhole-vcodes.md",
       "line": 26,
-      "expected": "Premature optimization without measured hot-path evidence",
+      "expected": "Premature optimization without measured hot-path evidence. mercure's V-YAGNI-02 is a distinct meaning (premature abstraction without 3+ consumers, MEDIUM) — a cross-plugin ID collision, documented not renumbered per ADR-021 D5 / ADR-024 D4 ",
       "severity": "WARN",
       "site": "reviewer.md § Code Quality & Conventions (Anti-Slop Audit)",
       "tier": 1,
@@ -388,7 +388,7 @@
       "class": "v-code",
       "source": "src/references/blackhole-vcodes.md",
       "line": 35,
-      "expected": "Meaningful assertions (not existence checks)",
+      "expected": "Meaningful assertions (not existence checks). mercure's V-TEST-05 is a distinct meaning (missing edge case tests for boundary conditions, MEDIUM; mercure carries weak assertions as V-TEST-06) — a cross-plugin ID collision, documented not re",
       "severity": "WARN",
       "site": "reviewer.md § TDD & Testing Baselines",
       "tier": 1,
@@ -727,7 +727,7 @@
       "class": "v-code",
       "source": "src/references/blackhole-vcodes.md",
       "line": 51,
-      "expected": "Follow conventions at touchpoints; no third variant of a solved concern",
+      "expected": "Follow conventions at touchpoints; no third variant of a solved concern. V-INT-04 only: mercure's V-INT-04 is a distinct meaning (pattern absent from Codebase Conventions catalog, MEDIUM) — documented not renumbered per ADR-021 D5 / ADR-024",
       "severity": "WARN",
       "site": "reviewer.md § Integration Coherence",
       "tier": 1,
@@ -827,7 +827,7 @@
       "class": "v-code",
       "source": "src/references/blackhole-vcodes.md",
       "line": 56,
-      "expected": "Pareto filing gate: Priority = Gain * (11 - Effort) must be >= 30 to file an issue; ready issues are sorted by Priority descending",
+      "expected": "Pareto filing gate: Priority = Gain * (11 - Effort) must be >= 30 to file an issue; ready issues are sorted by Priority descending. mercure's V-PARETO-03 is a distinct meaning (scope creep beyond stated requirements, HIGH) — a cross-plugin ",
       "severity": "BLOCK",
       "site": "scripts/checks/pareto-filing-gate.check.ts",
       "tier": 0,
@@ -2986,8 +2986,8 @@
       "class": "v-code",
       "source": "src/references/blackhole-vcodes.md",
       "line": 153,
-      "expected": "V-code severity parity against mercure — a shared, non-allowlisted ID's mercure severity (tier-mapped CRITICAL/HIGH -> BLOCK, MEDIUM/LOW -> WARN) disagrees with blackhole's own severity in documentation/audits/mercure-vcode-snapshot.json vs",
-      "severity": "WARN",
+      "expected": "V-code severity, semantic, and collision parity against mercure — a shared ID not covered by KNOWN_VCODE_PARITY_DIVERGENCES disagrees on tier-mapped severity (CRITICAL/HIGH -> BLOCK, MEDIUM/LOW -> WARN), drifted in local semantic hash, or i",
+      "severity": "BLOCK",
       "site": "scripts/checks/vcode-parity.check.ts",
       "tier": 0,
       "tests": [
@@ -3104,13 +3104,38 @@
       "knownFailure": null
     },
     {
+      "id": "V-TESTHYG-01",
+      "codes": [
+        "V-TESTHYG-01"
+      ],
+      "class": "v-code",
+      "source": "src/references/blackhole-vcodes.md",
+      "line": 158,
+      "expected": "Test-suite hygiene — a *.test.ts file calls Bun.sleep/Bun.sleepSync, hardcodes a /tmp/ path literal, or creates a temp directory (mkdtempSync/makeTempDir) with no guaranteed cleanup (afterEach/afterAll/finally removal, or withTempDir/withTe",
+      "severity": "BLOCK",
+      "site": "scripts/checks/test-hygiene.check.ts",
+      "tier": 0,
+      "tests": [
+        {
+          "path": "scripts/verify.test-hygiene.test.ts",
+          "needle": "V-TESTHYG-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/test-hygiene.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.test-hygiene.test.ts."
+        }
+      ],
+      "exemption": null,
+      "knownFailure": null
+    },
+    {
       "id": "V-RELEASE-01",
       "codes": [
         "V-RELEASE-01"
       ],
       "class": "v-code",
       "source": "src/references/blackhole-vcodes.md",
-      "line": 158,
+      "line": 159,
       "expected": "Consumer-facing prompt/reference prose (src/agents/, src/references/) embeds Blackhole-only release tooling, skill names, artifact directories, or release script paths (ADR-063 Slice 5)",
       "severity": "BLOCK",
       "site": "scripts/checks/consumer-release-imposition.check.ts",
@@ -3135,7 +3160,7 @@
       ],
       "class": "v-code",
       "source": "src/references/blackhole-vcodes.md",
-      "line": 159,
+      "line": 160,
       "expected": "Behavioural-eval enforcement inventory drift or unproven row — documentation/reference/enforcement-inventory.json disagrees with this table, a row has neither a committed proof nor a closed-list exemption, or an exemption count exceeds its ",
       "severity": "BLOCK",
       "site": "scripts/checks/enforcement-coverage.check.ts",
@@ -3160,7 +3185,7 @@
       ],
       "class": "v-code",
       "source": "src/references/blackhole-vcodes.md",
-      "line": 160,
+      "line": 161,
       "expected": "Behavioural-eval fixture staleness — a fixture's SHA-256 lock in fixtures/evals/fixtures.lock.json no longer matches the composed agent prompt, declared V-code rows, owning audit modules or seeds it depends on (refresh with scripts/eval-loc",
       "severity": "BLOCK",
       "site": "scripts/checks/enforcement-coverage.check.ts",
@@ -3185,7 +3210,7 @@
       ],
       "class": "v-code",
       "source": "src/references/blackhole-vcodes.md",
-      "line": 161,
+      "line": 162,
       "expected": "Offline replay of a committed reviewer or worker eval fixture fails — a committed answer misses its expected findings, falls under the expected severity, or a worker trace/effects assertion fails",
       "severity": "BLOCK",
       "site": "scripts/checks/enforcement-coverage.check.ts",

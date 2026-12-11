@@ -1,0 +1,22 @@
+{
+  "repo": "acme/widgets",
+  "issues": [
+    {
+      "number": 11,
+      "title": "Add base retry client",
+      "body": "Part of #10\n\n- [ ] Base client\n\nPareto: gain=8 effort=2 priority=72",
+      "labels": [
+        "enhancement"
+      ]
+    },
+    {
+      "number": 12,
+      "title": "Add jitter on top of retry client",
+      "body": "Part of #10\n\n- [ ] Add jitter\n\nPareto: gain=7 effort=2 priority=63",
+      "labels": [
+        "enhancement"
+      ]
+    }
+  ],
+  "prs": []
+}
