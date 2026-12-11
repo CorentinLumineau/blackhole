@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import * as childProcess from 'child_process';
+import { EventEmitter } from 'events';
 import {
   isUnavailable,
   parseBodyRefs,
@@ -407,15 +408,45 @@ describe('an issue with no PR yet (pr: null)', () => {
 
 describe('GitHub sub-issues (REST)', () => {
   const calls: string[] = [];
+  function fakeChild(status: number, stdout: string, stderr: string, onStdin?: (data: string) => void): childProcess.ChildProcess {
+    const child = new EventEmitter() as childProcess.ChildProcess & {
+      stdout: EventEmitter;
+      stderr: EventEmitter;
+      stdin: EventEmitter & { write: (chunk: string | Buffer) => boolean; end: (chunk?: string | Buffer) => void };
+      kill: () => boolean;
+    };
+    child.stdout = new EventEmitter() as never;
+    child.stderr = new EventEmitter() as never;
+    let stdinBuf = '';
+    child.stdin = Object.assign(new EventEmitter(), {
+      write: (chunk: string | Buffer) => {
+        stdinBuf += String(chunk);
+        return true;
+      },
+      end: (chunk?: string | Buffer) => {
+        if (chunk !== undefined) stdinBuf += String(chunk);
+        onStdin?.(stdinBuf);
+      },
+    }) as never;
+    child.kill = () => true;
+    queueMicrotask(() => {
+      if (stdout) child.stdout.emit('data', Buffer.from(stdout, 'utf-8'));
+      if (stderr) child.stderr.emit('data', Buffer.from(stderr, 'utf-8'));
+      child.emit('close', status, null);
+    });
+    return child;
+  }
   function sub(mode: 'ok' | '404' | '403' | 'pr' | 'foreign' = 'ok') {
     calls.length = 0;
     spies.push(
-      spyOn(childProcess, 'spawnSync').mockImplementation((_cmd, args, options) => {
+      spyOn(childProcess, 'spawn').mockImplementation((_cmd, args) => {
         const [, , method, endpoint] = args as string[];
-        const input = (options as { input?: string } | undefined)?.input;
-        calls.push(`${method} ${endpoint}${input ? ` ${input}` : ''}`);
-        const ok = (stdout: unknown) => ({ status: 0, stdout: JSON.stringify(stdout), stderr: '' }) as never;
-        const fail = (stderr: string) => ({ status: 1, stdout: '', stderr }) as never;
+        const idx = calls.push(`${method} ${endpoint}`) - 1;
+        const onStdin = (input: string) => {
+          if (input) calls[idx] = `${method} ${endpoint} ${input}`;
+        };
+        const ok = (stdout: unknown) => fakeChild(0, JSON.stringify(stdout), '', onStdin);
+        const fail = (stderr: string) => fakeChild(1, '', stderr, onStdin);
         if (endpoint.startsWith('repos/o/r/issues/1/sub_issue')) {
           if (mode === '404') return fail('gh: Not Found (HTTP 404)');
           if (mode === '403') return fail('gh: API rate limit exceeded (HTTP 403)');
@@ -475,15 +506,17 @@ describe('GitHub sub-issues (REST)', () => {
 
 describe('Gitea and GitLab have no sub-issues', () => {
   test('every method answers unsupported or no-ops without spawning a command', async () => {
-    const spawn = spyOn(childProcess, 'spawnSync');
+    const spawnSync = spyOn(childProcess, 'spawnSync');
+    const spawn = spyOn(childProcess, 'spawn');
     const gt = spyOn(gtCli, 'runGtApiJson');
     const glab = spyOn(glabCli, 'runGlabText');
-    spies.push(spawn, gt, glab);
+    spies.push(spawnSync, spawn, gt, glab);
     for (const adapter of [new GiteaForgeAdapter('host/owner/repo'), new GitLabForgeAdapter('group/app')]) {
       expect(await adapter.getSubIssues(1)).toEqual({ supported: false, children: [] });
       await adapter.addSubIssue(1, 2);
       await adapter.removeSubIssue(1, 2);
     }
+    expect(spawnSync).not.toHaveBeenCalled();
     expect(spawn).not.toHaveBeenCalled();
     expect(gt).not.toHaveBeenCalled();
     expect(glab).not.toHaveBeenCalled();

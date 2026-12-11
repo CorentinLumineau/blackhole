@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import * as childProcess from 'child_process';
+import { EventEmitter } from 'events';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -628,28 +629,47 @@ describe('renderConfigSummary', () => {
 
 describe('fetchForgeCounts', () => {
   const github = createGitHubAdapter('owner/repo');
-  let spawnSyncSpy: ReturnType<typeof spyOn<typeof childProcess, 'spawnSync'>>;
+  let spawnSpy: ReturnType<typeof spyOn<typeof childProcess, 'spawn'>>;
 
   afterEach(() => {
-    spawnSyncSpy?.mockRestore();
+    spawnSpy?.mockRestore();
   });
+
+  function fakeChild(result: { status?: number | null; stdout?: string; stderr?: string }): childProcess.ChildProcess {
+    const child = new EventEmitter() as childProcess.ChildProcess & {
+      stdout: EventEmitter;
+      stderr: EventEmitter;
+      stdin: EventEmitter & { write: () => boolean; end: () => void };
+      kill: () => boolean;
+    };
+    child.stdout = new EventEmitter() as never;
+    child.stderr = new EventEmitter() as never;
+    child.stdin = Object.assign(new EventEmitter(), { write: () => true, end: () => {} }) as never;
+    child.kill = () => true;
+    queueMicrotask(() => {
+      if (result.stdout) child.stdout.emit('data', Buffer.from(result.stdout, 'utf-8'));
+      if (result.stderr) child.stderr.emit('data', Buffer.from(result.stderr, 'utf-8'));
+      child.emit('close', result.status ?? 0, null);
+    });
+    return child;
+  }
 
   // Every forge read is `gh api -X GET <endpoint>` (ADR-048); route the mock by endpoint.
   function mockGhCalls(
     handlers: {
-      issue?: () => childProcess.SpawnSyncReturns<string>;
-      pr?: () => childProcess.SpawnSyncReturns<string>;
+      issue?: () => Partial<childProcess.SpawnSyncReturns<string>>;
+      pr?: () => Partial<childProcess.SpawnSyncReturns<string>>;
     },
   ): void {
-    spawnSyncSpy = spyOn(childProcess, 'spawnSync').mockImplementation((_cmd, args) => {
+    spawnSpy = spyOn(childProcess, 'spawn').mockImplementation((_cmd, args) => {
       const endpoint = String(args?.[3] ?? '');
-      if (endpoint.includes('/issues')) return handlers.issue?.() ?? { status: 0, stdout: '[]', stderr: '' };
-      if (endpoint.includes('/pulls')) return handlers.pr?.() ?? { status: 0, stdout: '[]', stderr: '' };
-      return { status: 1, stdout: '', stderr: 'unexpected gh api endpoint' };
+      if (endpoint.includes('/issues')) return fakeChild(handlers.issue?.() ?? { status: 0, stdout: '[]', stderr: '' });
+      if (endpoint.includes('/pulls')) return fakeChild(handlers.pr?.() ?? { status: 0, stdout: '[]', stderr: '' });
+      return fakeChild({ status: 1, stdout: '', stderr: 'unexpected gh api endpoint' });
     });
   }
   const endpointFor = (kind: string): string =>
-    String(spawnSyncSpy.mock.calls.find((call) => String(call[1]?.[3]).includes(kind))?.[1]?.[3]);
+    String(spawnSpy.mock.calls.find((call) => String(call[1]?.[3]).includes(kind))?.[1]?.[3]);
   const issueRow = (number: number, extra: Record<string, unknown> = {}) => ({
     number,
     title: `t${number}`,
@@ -681,7 +701,7 @@ describe('fetchForgeCounts', () => {
       ok: true,
     });
 
-    expect(spawnSyncSpy).toHaveBeenCalledTimes(2);
+    expect(spawnSpy).toHaveBeenCalledTimes(2);
     expect(endpointFor('/issues')).toStartWith('repos/owner/repo/issues?state=open');
     expect(endpointFor('/pulls')).toStartWith('repos/owner/repo/pulls?state=open');
   });
