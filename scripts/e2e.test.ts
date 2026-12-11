@@ -151,10 +151,14 @@ describe('grouped dispatch and stacking lifecycle scenarios', () => {
     const out = await runScenario(path.join(SCENARIOS_DIR, 'mixed-concern-refusal'));
     const trace = out['trace.json'] as Array<{ name: string; exit: number; stdout: string }>;
     const plan = trace.find((t) => t.name === 'wave-plan');
-    expect(plan?.stdout).not.toContain('"members":[11,12]');
+    const wave = JSON.parse(plan!.stdout) as { units: Array<{ issue: number; members?: number[] }> };
+    expect(wave.units.map((u) => u.issue)).toEqual([11, 12]);
+    expect(wave.units.every((u) => u.members === undefined)).toBe(true);
     const check = trace.find((t) => t.name === 'group-check');
     expect(check?.exit).toBe(1);
-    expect(check?.stdout).toContain('"code": "over-budget"');
+    const verdict = JSON.parse(check!.stdout) as { ok: boolean; findings: Array<{ code: string; message: string }> };
+    expect(verdict.ok).toBe(false);
+    expect(verdict.findings).toEqual([{ code: 'over-budget', message: 'domains 4 exceeds 3 (max_domains)' }]);
     const created = (out['forge-writes.jsonl'] as Array<{ op: string; body: string }>).filter((w) => w.op === 'pr-create');
     expect(created.map((p) => p.body)).toEqual(['Closes #11', 'Closes #12']);
   });
