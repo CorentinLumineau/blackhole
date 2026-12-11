@@ -47,6 +47,8 @@ export type SyncInput = {
   landings?: Record<number, PrLanding | null>;
   /** Queue keys the forge read covered with a whole open list (shorter than its limit): such an entry on neither list is closed, not unread. An entry written after the read is never in it. */
   closeIfUnlisted?: ReadonlySet<string>;
+  /** Local branch names (`refs/heads/*`, short form) present in this clone; when set, a same-lane open PR is own only if already linked or matching a local branch. */
+  localBranches?: ReadonlySet<string>;
 };
 
 export type SyncResult = {
@@ -94,13 +96,21 @@ type LaneLabels = (issue: number) => readonly string[];
 /**
  * Open PRs per issue. With a lane, the issue's lane label decides: the own lane label makes the PR
  * the campaign's own, another lane's label makes it foreign, and only an issue with no lane label
- * falls back to the branch prefix (ADR-054 C4). Without a lane the prefix always decides. Own PRs:
- * closing keyword first, then an `…/issue-N` branch, then lowest number. A foreign PR holds the
- * issue elsewhere, with the note to write.
+ * falls back to the branch prefix (ADR-054 C4). Without a lane the prefix always decides. When
+ * `isOwnedPr` is provided, a same-lane PR that fails the ownership predicate is held as a peer
+ * `open PR:` unless an owned PR or a higher-precedence foreign hold already exists for that issue.
+ * Own PRs: closing keyword first, then an `…/issue-N` branch, then lowest number. A foreign PR
+ * holds the issue elsewhere, with the note to write.
  */
-function openPrIndex(prs: ForgePr[], lane: string | null, labelsOf: LaneLabels): { own: Map<number, ForgePr>; foreign: Map<number, string> } {
+function openPrIndex(
+  prs: ForgePr[],
+  lane: string | null,
+  labelsOf: LaneLabels,
+  isOwnedPr?: (issue: number, pr: ForgePr) => boolean,
+): { own: Map<number, ForgePr>; foreign: Map<number, string> } {
   const own = new Map<number, ForgePr>();
   const foreign = new Map<number, string>();
+  const peerPr = new Map<number, string>();
   const open = prs.filter((p) => p.state === 'OPEN').sort((a, b) => a.number - b.number);
   const isOwn = (n: number, branch: string): boolean => {
     if (lane === null) return isOwnLaneBranch(branch);
@@ -116,10 +126,13 @@ function openPrIndex(prs: ForgePr[], lane: string | null, labelsOf: LaneLabels):
       for (const n of targets) {
         if (!isOwn(n, branch)) {
           if (!foreign.has(n)) foreign.set(n, `${BOT_BRANCH.test(branch) ? OPEN_PR : ANOTHER_LANE} ${branch}`);
+        } else if (isOwnedPr && !isOwnedPr(n, p)) {
+          if (!peerPr.has(n)) peerPr.set(n, `${OPEN_PR} ${branch || `#${p.number}`}`);
         } else if (!own.has(n)) own.set(n, p);
       }
     }
   }
+  for (const [n, note] of peerPr) if (!own.has(n) && !foreign.has(n)) foreign.set(n, note);
   return { own, foreign };
 }
 
@@ -286,7 +299,11 @@ export function syncQueue(input: SyncInput): SyncResult {
     return stale.has(key) ? labels.filter((l) => !l.startsWith(LANE_LABEL_PREFIX)) : labels;
   };
   const prRows = new Map(input.prs.map((p) => [p.number, p] as const));
-  const open = openPrIndex(input.prs, lane, (n) => liveLabels(String(n)));
+  const localBranches = input.localBranches;
+  const isOwnedPr = localBranches
+    ? (n: number, p: ForgePr): boolean => issues[String(n)]?.pr === p.number || (Boolean(p.headRefName) && localBranches.has(p.headRefName))
+    : undefined;
+  const open = openPrIndex(input.prs, lane, (n) => liveLabels(String(n)), isOwnedPr);
   for (const [key, entry] of Object.entries(issues)) {
     if (DONE_STATUSES.includes(entry.status ?? '')) continue;
     const n = Number(key);
