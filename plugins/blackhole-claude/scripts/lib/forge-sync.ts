@@ -500,7 +500,7 @@ export function syncQueue(input: SyncInput): SyncResult {
     if (rc?.pendingBlocks.has(key)) continue;
     if (waitReason(entry, issues).owner) {
       const decision = rc?.ownerDecisions[key];
-      // A re-parked entry carries the `recheck_at` of its earlier reads: a comment not strictly newer (or with no parseable time) is the earlier block's answer.
+      // Freshness rule: `SyncInput.blockedRecheck`.
       const fresh = !!decision && (!entry.recheck_at || (decision.at !== null && Date.parse(decision.at) > Date.parse(String(entry.recheck_at))));
       if (decision && fresh && !rc.pendingIds.has(decision.id) && decision.id !== entry.recheck_decision) {
         issues[key] = { ...entry, status: 'ready', notes: `${RECHECK_RELEASED} owner-decision ${decision.id}`, recheck_decision: decision.id, recheck_at: rc.readAt };
