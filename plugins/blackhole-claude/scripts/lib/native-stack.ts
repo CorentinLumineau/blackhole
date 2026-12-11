@@ -113,7 +113,7 @@ export const useNativeStack = (stackApi: StackApiProbeResult | null | undefined)
 /** `position` 1 is the bottom of the stack, `size` the top; derived from the base/head chain, never from API order. */
 export type NativeStackRef = { number: number; position: number; size: number; bottom?: number; unsupported?: boolean };
 
-export type NativeAction = 'retarget' | 'merge' | 'parent';
+export type NativeAction = 'retarget' | 'merge' | 'parent' | 'fold';
 
 export type GuardVerdict = { allowed: boolean; reason?: string };
 
@@ -122,7 +122,7 @@ export type GuardVerdict = { allowed: boolean; reason?: string };
  * (`nativeStack` null or absent) is always allowed: that is the behaviour before native stacks.
  * `retarget` is refused for every member (the stack owns its bases, whatever the position, so the
  * position is not read); `merge` only at the bottom; `parent` (another PR stacking on this one)
- * only at the top.
+ * only at the top; `fold` (dissolving native stack membership for fold delivery) only at the top.
  */
 export const guardNativeMember = (action: NativeAction, pr: { number: number; nativeStack?: NativeStackRef | null }): GuardVerdict => {
   const stack = pr.nativeStack;
@@ -139,6 +139,10 @@ export const guardNativeMember = (action: NativeAction, pr: { number: number; na
       return stack.position === stack.size
         ? { allowed: true }
         : { allowed: false, reason: `PR #${pr.number} is position ${stack.position} of ${stack.size} in native stack #${stack.number}; only the top PR can be a stack parent` };
+    case 'fold':
+      return stack.position === stack.size
+        ? { allowed: true }
+        : { allowed: false, reason: `PR #${pr.number} is position ${stack.position} of ${stack.size} in native stack #${stack.number}; only the top PR can fold the stack` };
   }
 };
 
@@ -258,6 +262,49 @@ export function applyNativeStack(decision: NativeStackDecision, opts: ApplyNativ
   return { action: 'manual', reason: `native stack call failed after ${attempts} attempt(s): ${detail}`, attempts };
 }
 
+export type DissolveStackCall = (
+  method: 'DELETE',
+  endpoint: string,
+) => Pick<GhSpawnResult, 'status' | 'stdout' | 'stderr' | 'error'>;
+
+export type DissolveNativeStackOptions = {
+  repo: string;
+  stack: number;
+  topPr: number;
+  call?: DissolveStackCall;
+};
+
+export type DissolveResult = {
+  dissolved: boolean;
+  reason: string;
+  attempts: number;
+};
+
+/**
+ * Dissolves an open native stack before fold-delivery retargeting of `topPr` to the target branch.
+ * Treats HTTP 404/410 as already dissolved; fails closed on every other non-zero exit.
+ */
+export function dissolveNativeStack(opts: DissolveNativeStackOptions): DissolveResult {
+  if (!isValidRepoSlug(opts.repo)) return { dissolved: false, reason: 'invalid repository slug', attempts: 0 };
+  const call: DissolveStackCall =
+    opts.call ?? ((method, endpoint) => runGhApi(method, endpoint, undefined, { timeoutMs: DEFAULT_PROBE_TIMEOUT_MS }));
+  const endpoint = `repos/${opts.repo}/stacks/${opts.stack}`;
+  const { result, attempts } = retryCall(() => call('DELETE', endpoint), isStackRetryable);
+  if (result.status === 0 || isUnavailable(result.stderr ?? '')) {
+    return {
+      dissolved: true,
+      reason: `dissolved native stack #${opts.stack} for fold delivery of PR #${opts.topPr}`,
+      attempts,
+    };
+  }
+  const detail = (result.stderr.trim() || 'native stack dissolve failed').split('\n')[0];
+  return {
+    dissolved: false,
+    reason: `could not dissolve native stack #${opts.stack} after ${attempts} attempt(s): ${detail}`,
+    attempts,
+  };
+}
+
 // ---- Bottom-only merge-async for native stack members (ADR-078 slice 4, issue #1773) ----
 
 export type MergeStackMethod = 'squash' | 'merge' | 'rebase';
@@ -270,10 +317,20 @@ export type MergeStacksVerdict =
 /**
  * Whether the merge gate should use the sync `PUT /pulls/N/merge` transport or `merge-async`.
  * A PR outside any native stack keeps today's sync path; a mid-stack member is refused outright.
+ * Under an explicit fold transition (`opts.fold === true`), only the top PR is allowed and routes
+ * through sync merge transport once native stack membership is dissolved.
  */
-export const decideMergeStacksTransport = (pr: { number: number; nativeStack?: NativeStackRef | null }): MergeStacksVerdict => {
+export const decideMergeStacksTransport = (
+  pr: { number: number; nativeStack?: NativeStackRef | null },
+  opts?: { fold?: boolean },
+): MergeStacksVerdict => {
   const stack = pr.nativeStack;
   if (!stack) return { transport: 'sync', reason: `PR #${pr.number} is not in an open native stack` };
+  if (opts?.fold) {
+    const verdict = guardNativeMember('fold', pr);
+    if (!verdict.allowed) return { transport: 'refused', reason: verdict.reason ?? `fold transition of PR #${pr.number} refused` };
+    return { transport: 'sync', reason: `PR #${pr.number} is the top of native stack #${stack.number} transitioning via fold delivery` };
+  }
   const verdict = guardNativeMember('merge', pr);
   if (!verdict.allowed) return { transport: 'refused', reason: verdict.reason ?? `merge of PR #${pr.number} refused` };
   return { transport: 'async', reason: `PR #${pr.number} is the bottom of native stack #${stack.number}` };
@@ -308,6 +365,8 @@ export type MergeStacksOptions = {
   sha: string;
   mergeMethod: MergeStackMethod;
   nativeStack?: NativeStackRef | null;
+  fold?: boolean;
+  dissolveCall?: DissolveStackCall;
   call?: MergeAsyncCall;
   pollAttempts?: number;
   pollIntervalMs?: number;
@@ -317,12 +376,26 @@ export type MergeStacksOptions = {
 /**
  * Chooses merge transport and, for a native-stack bottom PR, enqueues `merge-async` and polls to a
  * terminal or budget-exhausted verdict. `pending` is never `merged` — the orchestrator re-polls next turn.
+ * Under an explicit fold transition (`opts.fold === true`), dissolves the native stack for the top PR
+ * and returns `sync`/`advised` so the caller can retarget to `target_branch` and merge via sync transport.
  * A non-member returns `sync`/`advised` so the caller keeps `PUT /pulls/N/merge` or `gh pr merge`.
  */
 export function merge_stacks(opts: MergeStacksOptions): MergeStacksResult {
-  const route = decideMergeStacksTransport({ number: opts.pr, nativeStack: opts.nativeStack });
-  if (route.transport === 'sync') return { transport: 'sync', status: 'advised', reason: route.reason, attempts: 0 };
+  const route = decideMergeStacksTransport({ number: opts.pr, nativeStack: opts.nativeStack }, { fold: opts.fold });
   if (route.transport === 'refused') return { transport: 'refused', status: 'refused', reason: route.reason, attempts: 0 };
+  if (opts.fold && opts.nativeStack) {
+    const dissolved = dissolveNativeStack({
+      repo: opts.repo,
+      stack: opts.nativeStack.number,
+      topPr: opts.pr,
+      call: opts.dissolveCall,
+    });
+    if (!dissolved.dissolved) {
+      return { transport: 'refused', status: 'refused', reason: dissolved.reason, attempts: 0 };
+    }
+    return { transport: 'sync', status: 'advised', reason: `${route.reason}; ${dissolved.reason}`, attempts: 0 };
+  }
+  if (route.transport === 'sync') return { transport: 'sync', status: 'advised', reason: route.reason, attempts: 0 };
   if (!isValidRepoSlug(opts.repo)) return { transport: 'refused', status: 'refused', reason: 'invalid repository slug', attempts: 0 };
 
   const call: MergeAsyncCall =
@@ -386,25 +459,50 @@ export type StackMergeAfterRow = {
   issue: number;
   stacked_on?: number | null;
   merge_after?: number[];
+  /** Intermediate issue numbers folded into this top PR/issue; treated as satisfying `merge_after`. */
+  folded_issues?: number[];
+};
+
+export type MapStackMergeAfterOptions = {
+  foldedIssues?: Iterable<number>;
+  topPr?: number | null;
+  issues?: Record<string, { folded_into?: number | null }>;
 };
 
 /**
  * `queue-dag.md` Step 3b: union declared `merge_after` with `stacked_on`. Native create/extend and
  * manual base-branch stacking share the same merge-time edge; a `manual` native verdict only means
  * transport and GitHub topology stay on the base-branch stack.
+ * Intermediate issues marked `folded_into` this top PR/issue (or listed in `folded_issues`) satisfy
+ * `merge_after` for the top PR and are removed from its blocking list.
  */
-export const mapStackMergeAfter = (row: StackMergeAfterRow): number[] => {
+export const mapStackMergeAfter = (row: StackMergeAfterRow, opts?: MapStackMergeAfterOptions): number[] => {
+  const satisfied = new Set<number>(row.folded_issues ?? []);
+  if (opts?.foldedIssues) {
+    for (const id of opts.foldedIssues) satisfied.add(id);
+  }
+  if (opts?.issues) {
+    for (const [idStr, entry] of Object.entries(opts.issues)) {
+      const target = entry?.folded_into;
+      if (target == null) continue;
+      if (target === row.issue || (opts.topPr != null && target === opts.topPr)) {
+        const id = Number(idStr);
+        if (Number.isInteger(id)) satisfied.add(id);
+      }
+    }
+  }
   const out = [...(row.merge_after ?? [])];
   const parent = row.stacked_on;
   if (parent != null && parent !== row.issue && !out.includes(parent)) out.push(parent);
-  return out.sort((a, b) => a - b);
+  return out.filter((id) => !satisfied.has(id)).sort((a, b) => a - b);
 };
 
 export const mergeAfterFromStackNative = (
   row: StackMergeAfterRow,
   nativeResult: 'created' | 'extended' | 'manual',
+  opts?: MapStackMergeAfterOptions,
 ): { merge_after: number[]; native_applied: boolean } => ({
-  merge_after: mapStackMergeAfter(row),
+  merge_after: mapStackMergeAfter(row, opts),
   native_applied: nativeResult !== 'manual',
 });
 

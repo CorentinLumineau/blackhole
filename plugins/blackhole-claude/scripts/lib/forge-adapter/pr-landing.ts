@@ -2,22 +2,40 @@ import { runGhApiRestJson } from './cli.ts';
 import { runGtApiJson } from './gt-cli.ts';
 import type { ForgeType } from './types.ts';
 
-export type PrLandingState = 'open' | 'merged' | 'closed-unmerged';
+export type PrLandingState = 'open' | 'merged' | 'closed-unmerged' | 'folded-into';
 
-export type PrLanding = { state: PrLandingState; mergedAt: string | null; mergeCommitSha: string | null };
+export type PrLanding = {
+  state: PrLandingState;
+  mergedAt: string | null;
+  mergeCommitSha: string | null;
+  foldedIntoPr?: number | null;
+};
 
 type PrRow = {
   state?: string;
   merged?: boolean;
   merged_at?: string | null;
   merge_commit_sha?: string | null;
+  body?: string | null;
   head?: { sha?: string | null; ref?: string | null } | null;
+};
+
+const FOLD_MARKER_RE = /(?:folded[- ]into\s*:?\s*|(?:\bdelivered|\blivrée?s?)\s+via\s+(?:PR\s+)?)#(\d+)\b/i;
+
+/** Extracts the top PR number from a closed intermediate PR's fold marker, or null when absent. */
+export const parseFoldMarker = (text: string | null | undefined): number | null => {
+  if (typeof text !== 'string' || text === '') return null;
+  const match = text.match(FOLD_MARKER_RE);
+  if (!match) return null;
+  const pr = Number(match[1]);
+  return Number.isInteger(pr) && pr > 0 ? pr : null;
 };
 
 /**
  * Landing of a PR from its REST row. The forge's merged flag (GitHub `merged`, Gitea `merged_at`)
  * is the only evidence: a squash or rebase landing is never an ancestor of the base, so history
- * cannot answer this. A row with no `state` is unreadable (null), never "open".
+ * cannot answer this. A closed unmerged PR carrying a fold marker pointing to its top PR is
+ * classified as `folded-into`. A row with no `state` is unreadable (null), never "open".
  */
 export const prLandingFromRow = (row: PrRow | null | undefined): PrLanding | null => {
   if (row === null || row === undefined || typeof row.state !== 'string') return null;
@@ -26,6 +44,8 @@ export const prLandingFromRow = (row: PrRow | null | undefined): PrLanding | nul
   if (row.merged === true || mergedAt !== null) return { state: 'merged', mergedAt, mergeCommitSha };
   if (row.state === 'open') return { state: 'open', mergedAt: null, mergeCommitSha: null };
   if (row.state !== 'closed') return null;
+  const foldedIntoPr = parseFoldMarker(row.body);
+  if (foldedIntoPr !== null) return { state: 'folded-into', mergedAt: null, mergeCommitSha: null, foldedIntoPr };
   return { state: 'closed-unmerged', mergedAt: null, mergeCommitSha: null };
 };
 

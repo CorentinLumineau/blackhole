@@ -7,6 +7,7 @@ import {
   classifyStackApiResponse,
   decideMergeStacksTransport,
   decideNativeStack,
+  dissolveNativeStack,
   guardNativeMember,
   mapStackMergeAfter,
   merge_stacks,
@@ -17,6 +18,7 @@ import {
   readRecordedStackApi,
   probeStackApi,
   useNativeStack,
+  type DissolveStackCall,
   type MergeAsyncCall,
   type NativeStackParent,
   type StackApiProbeFn,
@@ -634,6 +636,102 @@ describe('mapStackMergeAfter', () => {
     const row = { issue: 11, stacked_on: 10, merge_after: [9] };
     expect(mergeAfterFromStackNative(row, 'manual')).toEqual({ merge_after: [9, 10], native_applied: false });
     expect(mergeAfterFromStackNative(row, 'created')).toEqual({ merge_after: [9, 10], native_applied: true });
+  });
+
+  test('treats intermediate issues folded into the top PR as satisfying merge_after', () => {
+    expect(mapStackMergeAfter({ issue: 12, stacked_on: 11, merge_after: [10, 99], folded_issues: [10, 11] })).toEqual([99]);
+    expect(
+      mapStackMergeAfter(
+        { issue: 12, stacked_on: 11, merge_after: [10, 99] },
+        {
+          topPr: 120,
+          issues: {
+            '10': { folded_into: 120 },
+            '11': { folded_into: 120 },
+            '99': { folded_into: null },
+          },
+        },
+      ),
+    ).toEqual([99]);
+  });
+});
+
+describe('fold transition on native stacks', () => {
+  const bottom = { number: 9, nativeStack: { number: 5, position: 1, size: 3, bottom: 9 } };
+  const middle = { number: 10, nativeStack: { number: 5, position: 2, size: 3, bottom: 9 } };
+  const top = { number: 11, nativeStack: { number: 5, position: 3, size: 3, bottom: 9 } };
+  const unsupported = { number: 12, nativeStack: { number: 6, position: 2, size: 2, unsupported: true } };
+
+  test('guardNativeMember allows fold only on the top PR (or non-members)', () => {
+    expect(guardNativeMember('fold', top)).toEqual({ allowed: true });
+    expect(guardNativeMember('fold', { number: 50, nativeStack: null })).toEqual({ allowed: true });
+    expect(guardNativeMember('fold', bottom).allowed).toBe(false);
+    expect(guardNativeMember('fold', middle).allowed).toBe(false);
+    expect(guardNativeMember('fold', unsupported).allowed).toBe(false);
+  });
+
+  test('decideMergeStacksTransport routes top PR to sync under fold and refuses non-top', () => {
+    expect(decideMergeStacksTransport(top, { fold: true }).transport).toBe('sync');
+    expect(decideMergeStacksTransport(bottom, { fold: true }).transport).toBe('refused');
+    expect(decideMergeStacksTransport(middle, { fold: true }).transport).toBe('refused');
+    // Default (no fold) still refuses top and routes bottom to async.
+    expect(decideMergeStacksTransport(top).transport).toBe('refused');
+    expect(decideMergeStacksTransport(bottom).transport).toBe('async');
+  });
+
+  test('dissolveNativeStack sends DELETE and treats 404/410 as dissolved, failing closed on 403', () => {
+    const calls: Array<{ method: string; endpoint: string }> = [];
+    const okCall: DissolveStackCall = (method, endpoint) => {
+      calls.push({ method, endpoint });
+      return { status: 0, stdout: '', stderr: '' };
+    };
+    expect(dissolveNativeStack({ repo: 'o/r', stack: 5, topPr: 11, call: okCall })).toMatchObject({ dissolved: true, attempts: 1 });
+    expect(calls).toEqual([{ method: 'DELETE', endpoint: 'repos/o/r/stacks/5' }]);
+
+    const gone = dissolveNativeStack({
+      repo: 'o/r',
+      stack: 5,
+      topPr: 11,
+      call: () => ({ status: 1, stdout: '', stderr: 'gh: Not Found (HTTP 404)' }),
+    });
+    expect(gone.dissolved).toBe(true);
+
+    const forbidden = dissolveNativeStack({
+      repo: 'o/r',
+      stack: 5,
+      topPr: 11,
+      call: () => ({ status: 1, stdout: '', stderr: 'gh: Forbidden (HTTP 403)' }),
+    });
+    expect(forbidden.dissolved).toBe(false);
+  });
+
+  test('merge_stacks with fold: true dissolves native stack for top PR and advises sync transport', () => {
+    const dissolved: string[] = [];
+    const res = merge_stacks({
+      repo: 'o/r',
+      pr: top.number,
+      sha: 'f'.repeat(40),
+      mergeMethod: 'squash',
+      nativeStack: top.nativeStack,
+      fold: true,
+      dissolveCall: (_method, endpoint) => {
+        dissolved.push(endpoint);
+        return { status: 0, stdout: '', stderr: '' };
+      },
+    });
+    expect(res).toMatchObject({ transport: 'sync', status: 'advised', attempts: 0 });
+    expect(dissolved).toEqual(['repos/o/r/stacks/5']);
+
+    const failDissolve = merge_stacks({
+      repo: 'o/r',
+      pr: top.number,
+      sha: 'f'.repeat(40),
+      mergeMethod: 'squash',
+      nativeStack: top.nativeStack,
+      fold: true,
+      dissolveCall: () => ({ status: 1, stdout: '', stderr: 'gh: Forbidden (HTTP 403)' }),
+    });
+    expect(failDissolve).toMatchObject({ transport: 'refused', status: 'refused' });
   });
 });
 

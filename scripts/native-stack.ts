@@ -11,7 +11,7 @@ import { adapterSnapshotIo, buildOpenPrSnapshot, type OpenPrSnapshot } from './l
 
 export type GuardResult = { exit: 0 | 1 | 3; message: string };
 
-const ACTIONS: NativeAction[] = ['merge', 'retarget', 'parent'];
+const ACTIONS: NativeAction[] = ['merge', 'retarget', 'parent', 'fold'];
 const KNOWN_KEYS = ['action', 'pr', 'repo-slug', 'repo-root'];
 
 /** Decide a guard `action` for PR `pr` from the open-PR `snapshot`: exit 3 when it cannot decide (unreadable snapshot or PR absent), 1 when a native-stack rule refuses, else 0. */
@@ -27,7 +27,7 @@ export const evaluateGuard = (action: NativeAction, pr: number, snapshot: OpenPr
 
 const usage = (): never => {
   console.error(
-    'Usage: bun run scripts/native-stack.ts guard --action merge|retarget|parent --pr <N> --repo-slug <owner/repo> --repo-root <abs>\n' +
+    'Usage: bun run scripts/native-stack.ts guard --action merge|retarget|parent|fold --pr <N> --repo-slug <owner/repo> --repo-root <abs>\n' +
       'Exit: 0 allowed, 1 refused, 2 usage, 3 could not decide.',
   );
   return process.exit(2);

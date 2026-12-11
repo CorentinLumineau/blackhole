@@ -20,4 +20,24 @@ describe('stack-merge-after CLI', () => {
     expect(r.status).toBe(0);
     expect(JSON.parse(r.stdout)).toEqual({ issue: 11, merge_after: [9, 10], native_applied: false });
   });
+
+  test('drops intermediate issues marked folded_into this top PR from merge_after', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stack-merge-after-fold-'));
+    const queuePath = path.join(dir, 'queue.json');
+    fs.writeFileSync(
+      queuePath,
+      JSON.stringify({
+        issues: {
+          '10': { status: 'in-flight', pr: 110, folded_into: 112 },
+          '11': { status: 'in-flight', pr: 111, stacked_on: 10, folded_into: 112 },
+          '12': { status: 'in-flight', pr: 112, stacked_on: 11, merge_after: [9, 10, 11] },
+        },
+      }),
+    );
+    const r = spawnSync('bun', ['run', script, '--queue', queuePath, '--child-issue', '12'], {
+      encoding: 'utf-8',
+    });
+    expect(r.status).toBe(0);
+    expect(JSON.parse(r.stdout)).toEqual({ issue: 12, merge_after: [9], native_applied: null });
+  });
 });

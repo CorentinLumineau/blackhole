@@ -23,7 +23,7 @@ Committed template: `.blackhole/config.json`
   "wave_scheduling": {
     "pr_sizing": {
       "mode": "milestone", "consumer_gate_ready": false, "batch_verify": false, "batch_gate_allows": false,
-      "ac_tag_pattern": null, "gate_tiers": null
+      "fold_delivery": false, "ac_tag_pattern": null, "gate_tiers": null
     }
   }
 }
@@ -81,6 +81,7 @@ Committed template: `.blackhole/config.json`
 | `wave_scheduling.pr_sizing.consumer_gate_ready` | no | The consumer attests its CI runs an affected-test lane for a multi-issue PR (default `false`); a plugin cannot inspect the consumer's CI, so this is declared, not detected. Full contract: `documentation/runbooks/pr-sizing-consumer-gate.md` (monorepo [CorentinLumineau/monorepo#6110](https://github.com/CorentinLumineau/monorepo/issues/6110)) |
 | `wave_scheduling.pr_sizing.batch_verify` | no | Owner opt-in to batched verification at the merge gate (default `false`): with `batch_gate_allows` also `true` and two or more PRs merge-ready together, the consumer verification runs once on a throwaway integration of the batch (`merge-gate.md` § 9). Independent of `mode` |
 | `wave_scheduling.pr_sizing.batch_gate_allows` | no | The consumer attests its gate tolerates a combined run of several PRs (default `false`); declared, not detected, like `consumer_gate_ready`. Batching needs both keys `true`; either absent or `false` leaves per-PR verification unchanged |
+| `wave_scheduling.pr_sizing.fold_delivery` | no | Opt-in fold-delivery mode for completed initiative chains (default `false`, preserving bottom-up merging). When `true`, Blackhole folds intermediate PRs onto the top PR (aggregating `Closes #N`, `Story:`, and `Changelog:` trailers), closes intermediate PRs with a `Folded-Into: #<topPr>` marker, dissolves any native membership before retargeting the top PR to `target_branch`, and marks all folded issues `done` only after `merge-base-guard.ts` confirms the top PR landed on `target_branch` (`merge-gate.md` § 7–§ 8, `queue-dag.md` Step 3b) |
 | `wave_scheduling.pr_sizing.ac_tag_pattern` | no | The consumer's acceptance-criterion test tag convention as a `RegExp` source string, or `null` (default). It must compile; unset keeps the effective mode at `issue` |
 | `wave_scheduling.pr_sizing.gate_tiers` | no | Array of test-tier names the consumer's gate runs for a grouped PR, or `null` (default) |
 | `resource_policy` | no | Nested object holding the pace gate's cache and baseline paths and `stop_pct` (`pace`). **Resolution**: absent block ⇒ default paths and threshold |

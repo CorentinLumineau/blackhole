@@ -52,7 +52,7 @@ export const parentMergeMethod = (input: { hasOpenChildren: boolean; settings: R
 export const MERGE_MODES = ['immediate', 'gated-batch', 'leave-open'] as const;
 export type StackMergeMode = (typeof MERGE_MODES)[number];
 
-export const LANDINGS = ['merge', 'squash', 'rebase', 'closed-unmerged'] as const;
+export const LANDINGS = ['merge', 'squash', 'rebase', 'closed-unmerged', 'folded-into'] as const;
 export type Landing = (typeof LANDINGS)[number];
 
 export type RecoveryRoute = {
@@ -103,6 +103,11 @@ const COMMANDS: Record<Landing, { command: string; outcome: string; hitl: string
     command: 'repair --apply --child-issue <N> --parent-state closed-unmerged',
     outcome: "replay against the parent's own base, removing the parent's lines",
     hitl: 'a conflict, noted stack-parent-abandoned:#<P>: AskQuestion, keep the parent work, unstack or close the child',
+  },
+  'folded-into': {
+    command: 'repair --apply --child-issue <N> --parent-state folded-into',
+    outcome: 'skip replay — parent commits are carried by the top folded PR; no commit, no push',
+    hitl: 'none needed unless the top folded PR is closed or missing: AskQuestion, verify fold target or hold',
   },
 };
 
@@ -182,10 +187,17 @@ export const snapshotParentFiles = (
 // ---- Has the parent landed? (merge-gate.md § 7) ----
 
 /** The forge's landing in the vocabulary `classifyParentLanding` already reads; never a second one. */
-export const forgeParentState = (landing: PrLanding): ForgeParentState => ({
-  state: landing.state === 'open' ? 'open' : 'closed',
-  merged: landing.state === 'merged',
-});
+export const forgeParentState = (landing: PrLanding): ForgeParentState => {
+  if (landing.state === 'folded-into') {
+    return landing.foldedIntoPr != null
+      ? { state: 'closed', merged: false, folded: true, foldedInto: landing.foldedIntoPr }
+      : { state: 'closed', merged: false, folded: true };
+  }
+  return {
+    state: landing.state === 'open' ? 'open' : 'closed',
+    merged: landing.state === 'merged',
+  };
+};
 
 export type ParentLandedReport = {
   parentPr: number;
@@ -193,14 +205,20 @@ export type ParentLandedReport = {
   landed: boolean;
   mergedAt: string | null;
   mergeCommitSha: string | null;
+  foldedIntoPr?: number | null;
 };
 
-/** Exit codes: 0 merged, 1 open, 4 closed unmerged, 3 unreadable (never read as open). */
+/** Exit codes: 0 merged, 1 open, 4 closed unmerged, 5 folded into top PR (not yet landed), 3 unreadable (never read as open). */
 export const parentLandedReport = (parentPr: number, landing: PrLanding | null): { report: ParentLandedReport | null; exit: number } => {
   if (landing === null) return { report: null, exit: 3 };
-  const exit = landing.state === 'merged' ? 0 : landing.state === 'open' ? 1 : 4;
-  return {
-    report: { parentPr, state: landing.state, landed: landing.state === 'merged', mergedAt: landing.mergedAt, mergeCommitSha: landing.mergeCommitSha },
-    exit,
+  const exit = landing.state === 'merged' ? 0 : landing.state === 'open' ? 1 : landing.state === 'folded-into' ? 5 : 4;
+  const report: ParentLandedReport = {
+    parentPr,
+    state: landing.state,
+    landed: landing.state === 'merged',
+    mergedAt: landing.mergedAt,
+    mergeCommitSha: landing.mergeCommitSha,
+    ...(landing.state === 'folded-into' && landing.foldedIntoPr != null ? { foldedIntoPr: landing.foldedIntoPr } : {}),
   };
+  return { report, exit };
 };

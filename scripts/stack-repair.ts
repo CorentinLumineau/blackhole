@@ -51,6 +51,7 @@ export type StackedIssue = {
   stacked_on_pr?: number | null;
   parent_branch?: string | null;
   parent_tip_sha?: string | null;
+  folded_into?: number | null;
   [key: string]: unknown;
 };
 
@@ -384,13 +385,14 @@ const FORCED_LANDING: Record<string, PrLanding> = {
   open: { state: 'open', mergedAt: null, mergeCommitSha: null },
   merged: { state: 'merged', mergedAt: null, mergeCommitSha: null },
   'closed-unmerged': { state: 'closed-unmerged', mergedAt: null, mergeCommitSha: null },
+  'folded-into': { state: 'folded-into', mergedAt: null, mergeCommitSha: null },
 };
 
 const readLanding = (flags: Flags, repoSlug: string, parentPr: number | null, fetchRow?: PrRowFetcher): PrLanding | null => {
   const forced = flags['parent-state'];
   if (forced !== undefined) {
     if (typeof forced !== 'string' || !Object.hasOwn(FORCED_LANDING, forced)) {
-      throw new Error(`invalid --parent-state: expected open|merged|closed-unmerged`);
+      throw new Error(`invalid --parent-state: expected open|merged|closed-unmerged|folded-into`);
     }
     return FORCED_LANDING[forced];
   }
@@ -492,6 +494,16 @@ const applyOneRepair = (
   const { git } = ctx;
   const { base, repoSlug, repoRoot, queue } = ctx;
   const target = `origin/${base}`;
+
+  if (ctx.parentState.state === 'closed' && !ctx.parentState.merged && (ctx.parentState.folded === true || ctx.parentState.foldedInto != null)) {
+    const kind: ParentLanding = classifyParentLanding({ repoRoot, parentTip: '', target, forge: ctx.parentState, git });
+    const action = landingAction(kind);
+    console.log(`#${child.issue}: parent landing is "${kind}" — action ${action}`);
+    console.log(
+      `#${child.issue}: parent was folded into ${ctx.parentState.foldedInto != null ? `#${ctx.parentState.foldedInto}` : 'top PR'} — skipping replay (no commit, no push)`,
+    );
+    return true;
+  }
 
   if (!gitFetch(repoRoot, base, git)) {
     console.error(`#${child.issue}: git fetch origin ${base} failed`);
@@ -617,10 +629,20 @@ const repair = (flags: Flags, fetchRow?: PrRowFetcher, git: GitRunner = realGit)
     return 1;
   }
 
-  const parentPr = queue.issues?.[String(parentIssue)]?.pr ?? parentPrOf(queue.issues ?? {}, plans[0].child.issue, parentIssue);
-  const parentState = readParentState(flags, repoSlug, parentPr, fetchRow);
+  const parentEntry = queue.issues?.[String(parentIssue)];
+  const parentPr = parentEntry?.pr ?? parentPrOf(queue.issues ?? {}, plans[0].child.issue, parentIssue);
+  let parentState = readParentState(flags, repoSlug, parentPr, fetchRow);
+  if (
+    parentState !== null &&
+    parentState.state === 'closed' &&
+    !parentState.merged &&
+    parentState.folded !== true &&
+    typeof parentEntry?.folded_into === 'number'
+  ) {
+    parentState = { ...parentState, folded: true, foldedInto: parentEntry.folded_into };
+  }
   if (parentState === null) {
-    console.error(`cannot tell how parent #${parentIssue} landed — pass --parent-state merged|closed-unmerged`);
+    console.error(`cannot tell how parent #${parentIssue} landed — pass --parent-state merged|closed-unmerged|folded-into`);
     return 1;
   }
   if (parentState.state === 'open') {
@@ -802,11 +824,11 @@ const USAGE = `Usage:
       --child-issue <N> --parent-issue <M> [--parent-branch <b>] [--repo-slug <owner/repo>] [--forge <github|gitea>] [--apply]
   bun run scripts/stack-repair.ts repair  --queue <path> --repo-root <abs> \\
       --repo-slug <owner/repo> --base <branch> --parent-issue <M> \\
-      [--child-issue <N> --apply] [--parent-state merged|closed-unmerged] [--forge <github|gitea>] [--accept-patch-id-change]
+      [--child-issue <N> --apply] [--parent-state merged|closed-unmerged|folded-into] [--forge <github|gitea>] [--accept-patch-id-change]
   bun run scripts/stack-repair.ts restack --queue <path> --repo-root <abs> \\
       --repo-slug <owner/repo> --child-issue <N> (--parent-issue <M> | --parent-branch <b> | --parent-pr <P>) [--child-branch <b>] [--parent-pr <P>] [--forge <github|gitea>] [--apply]
-  bun run scripts/stack-repair.ts parent-landed --repo-slug <owner/repo> [--forge <github|gitea>] (--parent-pr <P> | --queue <path> --child-issue <N>) [--parent-state open|merged|closed-unmerged]
-      (exit 0 merged, 1 open, 4 closed unmerged, 3 unreadable)
+  bun run scripts/stack-repair.ts parent-landed --repo-slug <owner/repo> [--forge <github|gitea>] (--parent-pr <P> | --queue <path> --child-issue <N>) [--parent-state open|merged|closed-unmerged|folded-into]
+      (exit 0 merged, 1 open, 4 closed unmerged, 5 folded into top PR, 3 unreadable)
   bun run scripts/stack-repair.ts merge-method --queue <path> --repo-slug <owner/repo> [--forge <github|gitea>] --issue <N>   (exit 3: hold)`;
 
 export const main = (argv: string[], fetchRow?: PrRowFetcher, git: GitRunner = realGit): number => {
