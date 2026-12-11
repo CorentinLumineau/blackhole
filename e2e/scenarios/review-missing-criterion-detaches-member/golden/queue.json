@@ -15,6 +15,9 @@
       "touch_paths": [
         "src/sync/**"
       ],
+      "touch_paths_stamp": [
+        "src/sync/**"
+      ],
       "size": null,
       "labels": [
         "enhancement"
@@ -45,6 +48,9 @@
       "pr": 13,
       "migration_slot": false,
       "touch_paths": [
+        "src/sync/**"
+      ],
+      "touch_paths_stamp": [
         "src/sync/**"
       ],
       "size": null,
