@@ -380,6 +380,19 @@ describe('formatDashboard — security-sensitive notes and finding summaries', (
       expect(out).toContain('CLEAN-DEFERRED');
     });
 
+    test('withholds a non-security-vcode deferred summary filed against a security-sensitive issue', () => {
+      const out = formatDashboard({
+        ...opts,
+        ledger: {
+          findings: [
+            { id: 'F-5', vcode: 'V-DRY-02', status: 'deferred', deferred_to_issue: 1, summary: 'SECRET-VIA-ISSUE' },
+          ] as LedgerFinding[],
+        },
+      } as never);
+      expect(out).not.toContain('SECRET-VIA-ISSUE');
+      expect(out).toContain('- **#1** — details withheld (security-sensitive) (`V-DRY-02`)');
+    });
+
     test('includeSecurityText keeps the deferred summary', () => {
       expect(formatDashboard({ ...filedOpts, includeSecurityText: true } as never)).toContain('SECRET-DEFERRED');
     });
