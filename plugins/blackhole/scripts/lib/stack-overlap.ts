@@ -229,10 +229,7 @@ export type PickParentResult =
   | { kind: 'unstackable'; reason: 'fork'; parent: number }
   | { kind: 'unknown'; reason: string };
 
-const shares = (a: string[], b: string[]): boolean => {
-  const set = new Set(a);
-  return b.some((f) => set.has(f));
-};
+const shares = (a: string[], b: string[]): boolean => (sharedFiles({ files: a }, { files: b })?.size ?? 0) > 0;
 
 /**
  * The parent PR `meNumber` must be stacked on, or why none is chosen. Edges come from each PR's

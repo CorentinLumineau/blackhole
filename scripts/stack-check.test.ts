@@ -2,8 +2,8 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { makeTempDir } from './lib/fs.ts';
-import type { OpenPrSnapshot, SnapshotPr } from './lib/open-pr-snapshot.ts';
-import { evaluateStackGate } from './stack-check.ts';
+import { PR_REF_PREFIX, type OpenPrSnapshot, SnapshotPr } from './lib/open-pr-snapshot.ts';
+import { evaluateStackGate, gitConflicts } from './stack-check.ts';
 
 // V-STACK-02: a PR that would conflict with another open PR must be stacked on it. Exit codes
 // follow merge-base-guard.ts: 0 proceed, 1 refuse, 2 usage, 3 could not check.
@@ -143,5 +143,59 @@ describe('stack-check CLI', () => {
 
   test('an unknown --forge value is exit 2', () => {
     expect(cli('--pr', '9', '--repo-slug', 'o/r', '--forge', 'bogus').code).toBe(2);
+  });
+});
+
+describe('gitConflicts (real git)', () => {
+  const dirs: string[] = [];
+  afterEach(() => {
+    for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
+  });
+  const git = (cwd: string, ...args: string[]): string => {
+    const r = Bun.spawnSync(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd, stdout: 'pipe', stderr: 'pipe' });
+    return r.stdout.toString().trim();
+  };
+  const runner = (cwd: string) => (args: string[]) => {
+    const r = Bun.spawnSync(['git', ...args], { cwd, stdout: 'pipe', stderr: 'pipe' });
+    return { code: r.exitCode ?? 1, stdout: r.stdout.toString(), stderr: r.stderr.toString() };
+  };
+  // PR 7 branched from a stale base and edits trunk.txt (which main later changed) plus shared.txt line 1;
+  // PR 9 branched from the advanced main and edits shared.txt on `freshLine`.
+  const fixture = (freshLine: number): string => {
+    const repo = makeTempDir('git-conflicts');
+    dirs.push(repo);
+    git(repo, 'init', '-q', '-b', 'main');
+    fs.writeFileSync(path.join(repo, 'trunk.txt'), 'trunk\n');
+    fs.writeFileSync(path.join(repo, 'shared.txt'), '1\n2\n3\n4\n5\n6\n7\n8\n');
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-q', '-m', 'base');
+    const editShared = (line: number, text: string) => {
+      const lines = fs.readFileSync(path.join(repo, 'shared.txt'), 'utf-8').split('\n');
+      lines[line - 1] = text;
+      fs.writeFileSync(path.join(repo, 'shared.txt'), lines.join('\n'));
+    };
+    git(repo, 'checkout', '-q', '-b', 'old', 'main');
+    fs.writeFileSync(path.join(repo, 'trunk.txt'), 'old-trunk\n');
+    editShared(1, 'old-edit');
+    git(repo, 'commit', '-q', '-am', 'old');
+    git(repo, 'checkout', '-q', 'main');
+    fs.writeFileSync(path.join(repo, 'trunk.txt'), 'main-trunk\n');
+    git(repo, 'commit', '-q', '-am', 'main advances');
+    git(repo, 'checkout', '-q', '-b', 'fresh', 'main');
+    editShared(freshLine, 'fresh-edit');
+    git(repo, 'commit', '-q', '-am', 'fresh');
+    git(repo, 'update-ref', `${PR_REF_PREFIX}7`, git(repo, 'rev-parse', 'old'));
+    git(repo, 'update-ref', `${PR_REF_PREFIX}9`, git(repo, 'rev-parse', 'fresh'));
+    return repo;
+  };
+  const me = { number: 9, headSha: 's9', files: ['shared.txt'] };
+  const other = { number: 7, headSha: 's7', files: ['shared.txt', 'trunk.txt'] };
+
+  test('forwards the shared files: a conflict only on an unrelated file is clean', () => {
+    expect(gitConflicts(runner(fixture(8)), false)(me, other)).toBe('clean');
+  });
+
+  test('a conflict on a file both PRs changed stays a conflict', () => {
+    expect(gitConflicts(runner(fixture(1)), false)(me, other)).toBe('conflict');
   });
 });

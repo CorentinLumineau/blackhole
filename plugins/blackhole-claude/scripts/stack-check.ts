@@ -6,7 +6,7 @@ import { createForgeAdapter } from './lib/forge-adapter/index.ts';
 import type { ForgeType } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { readRecordedStackApi } from './lib/native-stack.ts';
-import { adapterSnapshotIo, buildOpenPrSnapshot, PR_REF_PREFIX, type OpenPrSnapshot } from './lib/open-pr-snapshot.ts';
+import { adapterSnapshotIo, buildOpenPrSnapshot, PR_REF_PREFIX, type GitResult, type OpenPrSnapshot } from './lib/open-pr-snapshot.ts';
 import { olderOnly } from './lib/stack-lifecycle.ts';
 import { mergeTreeVerdict, pickParent, sharedFiles, type ConflictVerdict } from './lib/stack-overlap.ts';
 
@@ -20,6 +20,12 @@ type Conflicts = (
   me: { number: number; headSha: string; files?: readonly string[] | null },
   other: { number: number; headSha: string; files?: readonly string[] | null },
 ) => ConflictVerdict;
+
+/** The `conflicts` callback over the PR refs: the merge-tree verdict narrowed to the files both PRs changed. */
+export const gitConflicts =
+  (git: (args: string[]) => GitResult, buildOutput: boolean): Conflicts =>
+  (me, other) =>
+    mergeTreeVerdict(git, `${PR_REF_PREFIX}${me.number}`, `${PR_REF_PREFIX}${other.number}`, undefined, undefined, buildOutput, sharedFiles(me, other));
 
 /** Only older open PRs count: a younger overlapping PR is the one that must stack on this one. */
 export const evaluateStackGate = (pr: number, snapshot: OpenPrSnapshot, conflicts: Conflicts, buildOutput = false): GateResult => {
@@ -100,19 +106,10 @@ const main = async (): Promise<number> => {
     snapshot = await buildOpenPrSnapshot(
       adapterSnapshotIo(adapter, repoRoot, path.join(repoRoot, '.blackhole', 'pr-files-cache.json'), readRecordedStackApi(path.join(repoRoot, '.blackhole'))),
     );
-    conflicts = (me, other) =>
-      mergeTreeVerdict(
-        (args) => {
-          const r = Bun.spawnSync(['git', ...args], { cwd: repoRoot });
-          return { code: r.exitCode ?? 1, stdout: r.stdout.toString(), stderr: r.stderr.toString() };
-        },
-        `${PR_REF_PREFIX}${me.number}`,
-        `${PR_REF_PREFIX}${other.number}`,
-        undefined,
-        undefined,
-        buildOutput,
-        sharedFiles(me, other),
-      );
+    conflicts = gitConflicts((args) => {
+      const r = Bun.spawnSync(['git', ...args], { cwd: repoRoot });
+      return { code: r.exitCode ?? 1, stdout: r.stdout.toString(), stderr: r.stderr.toString() };
+    }, buildOutput);
   }
 
   const result = snapshot

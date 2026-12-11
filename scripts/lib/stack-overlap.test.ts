@@ -364,6 +364,29 @@ describe('mergeTreeVerdict (real git)', () => {
     expect(viaGit).toEqual({ kind: 'none' });
   });
 
+  // Pins ref `refs/blackhole/pr/<n>` to each branch so verifiedPrMergeTree reads the real-git verdict.
+  const prRefs = (repo: string) => {
+    const old = git(repo, 'rev-parse', 'old');
+    const fresh = git(repo, 'rev-parse', 'fresh');
+    git(repo, 'update-ref', 'refs/blackhole/pr/7', old);
+    git(repo, 'update-ref', 'refs/blackhole/pr/9', fresh);
+    return { me: { number: 9, headSha: fresh, files: ['shared.txt'] }, other: { number: 7, headSha: old, files: ['shared.txt', 'trunk.txt'] } };
+  };
+
+  test('verifiedPrMergeTree forwards the shared files: an unrelated stale-base conflict is clean', () => {
+    const repo = staleBaseFixture(false);
+    const { me, other } = prRefs(repo);
+    const run = runner(repo);
+    expect(verifiedPrMergeTree(run, 'refs/blackhole/pr/', me, other)).toBe('clean');
+    expect(verifiedPrMergeTree(run, 'refs/blackhole/pr/', { ...me, files: null }, other)).toBe('conflict');
+  });
+
+  test('verifiedPrMergeTree still reports a conflict on a file both PRs changed', () => {
+    const repo = staleBaseFixture(true);
+    const { me, other } = prRefs(repo);
+    expect(verifiedPrMergeTree(runner(repo), 'refs/blackhole/pr/', me, other)).toBe('conflict');
+  });
+
   test('a conflict on a mutually touched file stays a conflict under the touched set', () => {
     const run = runner(staleBaseFixture(true));
     const touched = new Set(['shared.txt']);
