@@ -134,13 +134,15 @@ Trigger: a new mercure release lands above the watermark.
 10. **Bump the watermark** to the latest version covered by this run (`REVIEWED_MERCURE` in
     `scripts/lib/mercure-compat.ts`: both `version` and `reviewed_at`), and **append a run-log
     entry** to `documentation/audits/mercure-sync.md`.
-11. **Refresh the vendored V-code parity snapshot** (issue #869) on the same cadence as this
-    sweep: run `bun run scripts/lib/mercure-vcode-snapshot.ts --mercure-root <local mercure
-    clone path>` to regenerate `documentation/audits/mercure-vcode-snapshot.json`, then review
-    `scripts/checks/vcode-parity.check.ts`'s `V-MPARITY-01` output (`bun run verify`) for any new,
-    non-allowlisted severity disagreement — apply the Adoption Lens v2 disposition (document via
-    `KNOWN_VCODE_PARITY_DIVERGENCES`, or file an issue) to whatever it finds, exactly like any
-    other Lens v2 verdict from this sweep.
+11. **Refresh the vendored V-code parity snapshot** on the same cadence as this sweep: run
+    `bun run scripts/lib/mercure-vcode-snapshot.ts --mercure-root <local mercure clone path>` to
+    regenerate `documentation/audits/mercure-vcode-snapshot.json` (with normalized summaries,
+    deterministic semantic hashes, and cross-repo alias links) and inspect the emitted list of
+    Blackhole-only rules eligible for upstreaming. Then run `bun run verify`: `V-MPARITY-01`
+    (blocking) fails on any undocumented severity mismatch, semantic drift, or ID collision, while
+    `V-MPARITY-02` (advisory) reports snapshot age beyond 90 days. Apply the Adoption Lens v2
+    disposition to any newly added Mercure-only codes in `documentation/audits/mercure-vcode-parity.md`
+    and record any deliberate divergence in `KNOWN_VCODE_PARITY_DIVERGENCES` (`scripts/lib/vcode-parity.ts`).
 
 ### Backlog mode
 

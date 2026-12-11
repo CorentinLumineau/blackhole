@@ -1,5 +1,9 @@
 {
-  "synced_at": "2026-12-11T10:04:25.391Z",
+  "schema_version": 2,
+  "source_repo": "mercure",
+  "synced_at": "2026-12-11T13:01:40.430Z",
+  "source_version": "9.20.0",
+  "source_commit": "6b540f0d9a506a4bfabd0f9fc110dda1f2c8bf67",
   "mercure_version": "9.20.0",
   "mercure_commit": "6b540f0d9a506a4bfabd0f9fc110dda1f2c8bf67",
   "source_files": [
@@ -14,468 +18,901 @@
   ],
   "codes": {
     "V-ADA-01": {
+      "id": "V-ADA-01",
       "severity": "HIGH",
-      "description": "`ARCHITECTURE.md` absent (root or current package) — plan cannot reason about approach without it"
+      "description": "`ARCHITECTURE.md` absent (root or current package) — plan cannot reason about approach without it",
+      "summary": "ARCHITECTURE.md absent (root or current package) - plan cannot reason about approach without it",
+      "semantic_hash": "21b75d8021ae10cb",
+      "local_semantic_hash": "b3a84b4dd189c0a0"
     },
     "V-ADA-02": {
+      "id": "V-ADA-02",
       "severity": "MEDIUM",
-      "description": "`documentation/decisions/INDEX.md` stale — ≥1 Accepted ADR not recorded in decisions/INDEX.md"
+      "description": "`documentation/decisions/INDEX.md` stale — ≥1 Accepted ADR not recorded in decisions/INDEX.md",
+      "summary": "documentation/decisions/INDEX.md stale - ≥1 Accepted ADR not recorded in decisions/INDEX.md",
+      "semantic_hash": "7297d4c365547cce",
+      "local_semantic_hash": "8adeab37725fbec3"
     },
     "V-ADA-03": {
+      "id": "V-ADA-03",
       "severity": "MEDIUM",
-      "description": "`DESIGN.md` absent in project with UI design scope"
+      "description": "`DESIGN.md` absent in project with UI design scope",
+      "summary": "DESIGN.md absent in project with UI design scope",
+      "semantic_hash": "546ddee89ef6d2d4",
+      "local_semantic_hash": "2885e9a4f1fd756b"
     },
     "V-ADA-04": {
+      "id": "V-ADA-04",
       "severity": "MEDIUM",
-      "description": "`DESIGN.md` tokens out of sync with recent design decisions involving UI/visual changes"
+      "description": "`DESIGN.md` tokens out of sync with recent design decisions involving UI/visual changes",
+      "summary": "DESIGN.md tokens out of sync with recent design decisions involving UI/visual changes",
+      "semantic_hash": "e3819790a3b331e1",
+      "local_semantic_hash": "93e40576ed2a78df"
     },
     "V-ADA-05": {
+      "id": "V-ADA-05",
       "severity": "HIGH",
-      "description": "Root `AGENTS.md→CLAUDE.md` symlink broken or absent"
+      "description": "Root `AGENTS.md→CLAUDE.md` symlink broken or absent",
+      "summary": "Root AGENTS.md->CLAUDE.md symlink broken or absent",
+      "semantic_hash": "045dfe38f69a33ae",
+      "local_semantic_hash": "9742aaeb36387a7b"
     },
     "V-ADA-06": {
+      "id": "V-ADA-06",
       "severity": "MEDIUM",
-      "description": "Monorepo package directory missing `AGENTS.md` — package invisible to agent graph"
+      "description": "Monorepo package directory missing `AGENTS.md` — package invisible to agent graph",
+      "summary": "Monorepo package directory missing AGENTS.md - package invisible to agent graph",
+      "semantic_hash": "b56af454cba0745d",
+      "local_semantic_hash": "9742aaeb36387a7b"
     },
     "V-ADA-07": {
+      "id": "V-ADA-07",
       "severity": "MEDIUM",
-      "description": "Sub-package `AGENTS.md` exists but not indexed in root \"Package Agents\" section"
+      "description": "Sub-package `AGENTS.md` exists but not indexed in root \"Package Agents\" section",
+      "summary": "Sub-package AGENTS.md exists but not indexed in root \"Package Agents\" section",
+      "semantic_hash": "bdc66ef48c72352e",
+      "local_semantic_hash": "9742aaeb36387a7b"
     },
     "V-ADA-08": {
+      "id": "V-ADA-08",
       "severity": "MEDIUM",
-      "description": "ARCHIVE lifecycle gap — superseded ADR row in `documentation/decisions/INDEX.md` not updated to \"Superseded\" status, OR deprecated `DESIGN.md` token categories silently deleted instead of moved to a `## Deprecated Tokens` section (destroys traceability)"
+      "description": "ARCHIVE lifecycle gap — superseded ADR row in `documentation/decisions/INDEX.md` not updated to \"Superseded\" status, OR deprecated `DESIGN.md` token categories silently deleted instead of moved to a `## Deprecated Tokens` section (destroys traceability)",
+      "summary": "ARCHIVE lifecycle gap - superseded ADR row in documentation/decisions/INDEX.md not updated to \"Superseded\" status, OR deprecated DESIGN.md token categories silently deleted instead of moved to a ## Deprecated Tokens section (destroys traceability)",
+      "semantic_hash": "392c18a61d0366a9",
+      "local_semantic_hash": "ebc3006b8903234c"
     },
     "V-ADA-09": {
+      "id": "V-ADA-09",
       "severity": "HIGH",
-      "description": "Owner ruling absent or violated — compound trigger: (a) `documentation/reference/product-principles.md` absent when UI/frontend signals are present, mirroring the V-ADA-03/DESIGN.md existence check exactly and reusing the same V-ADA-04 Frontend Detection Keywords SSOT below (no new keyword list) — OR (b) diff violates an *active* recorded owner ruling in `product-principles.md`. Detection is hybrid: structured surface/keyword metadata captured at ruling-append time narrows which diffs are even considered, but the violation call itself is reviewer judgment, not a mechanical/regex match. x-review quotes the violated ruling verbatim in the finding and cites `R-NNN` when the ruling has an Id"
-    },
-    "V-INT-01": {
-      "severity": "MEDIUM",
-      "description": "Integration pattern divergence — new code uses different convention than established pattern at same touchpoint (validation library, error class, response helper, auth middleware)"
-    },
-    "V-INT-02": {
-      "severity": "HIGH",
-      "description": "Parallel implementation — code reimplements something that already exists as a codebase utility; creates two ways to do the same thing"
-    },
-    "V-INT-03": {
-      "severity": "MEDIUM",
-      "description": "Convention drift — new code establishes a new pattern variant that will require future migration"
-    },
-    "V-INT-04": {
-      "severity": "MEDIUM",
-      "description": "Pattern absent — new code at an integration touchpoint is missing a required convention from the Codebase Conventions catalog"
-    },
-    "V-INT-05": {
-      "severity": "HIGH",
-      "description": "Blast radius unproven — plan or review names impact outside the diff (callers, consumers, config, data, CI) without the unique safety fact proven by executing code; or the Blast Radius section is missing"
+      "description": "Owner ruling absent or violated — compound trigger: (a) `documentation/reference/product-principles.md` absent when UI/frontend signals are present, mirroring the V-ADA-03/DESIGN.md existence check exactly and reusing the same V-ADA-04 Frontend Detection Keywords SSOT below (no new keyword list) — OR (b) diff violates an *active* recorded owner ruling in `product-principles.md`. Detection is hybrid: structured surface/keyword metadata captured at ruling-append time narrows which diffs are even considered, but the violation call itself is reviewer judgment, not a mechanical/regex match. x-review quotes the violated ruling verbatim in the finding and cites `R-NNN` when the ruling has an Id",
+      "summary": "Owner ruling absent or violated - compound trigger: (a) documentation/reference/product-principles.md absent when UI/frontend signals are present, mirroring the V-ADA-03/DESIGN.md existence check exactly and reusing the same V-ADA-04 Frontend Detection Keywords SSOT below (no new keyword list) - OR (b) diff violates an active recorded owner ruling in product-principles.md. Detection is hybrid: structured surface/keyword metadata captured at ruling-append time narrows which diffs are even considered, but the violation call itself is reviewer judgment, not a mechanical/regex match. x-review quotes the violated ruling verbatim in the finding and cites R-NNN when the ruling has an Id",
+      "semantic_hash": "c490bbb01e6865b7",
+      "alias_id": "V-RULE-01"
     },
     "V-API-01": {
+      "id": "V-API-01",
       "severity": "HIGH",
-      "description": "API contract drift — diff diverges from plan's `## API Contract` specification"
+      "description": "API contract drift — diff diverges from plan's `## API Contract` specification",
+      "summary": "API contract drift - diff diverges from plan's ## API Contract specification",
+      "semantic_hash": "c8c5c46406dddc03",
+      "local_semantic_hash": "82a833da92b02038"
     },
     "V-API-02": {
+      "id": "V-API-02",
       "severity": "HIGH",
-      "description": "Undocumented breaking change — breaking API change not flagged as Breaking in plan"
+      "description": "Undocumented breaking change — breaking API change not flagged as Breaking in plan",
+      "summary": "Undocumented breaking change - breaking API change not flagged as Breaking in plan",
+      "semantic_hash": "b3eeb8774ed98101"
     },
     "V-ARCH-01": {
+      "id": "V-ARCH-01",
       "severity": "HIGH",
-      "description": "Approach violation — diff uses patterns from an approach explicitly rejected in the referenced ADR"
+      "description": "Approach violation — diff uses patterns from an approach explicitly rejected in the referenced ADR",
+      "summary": "Approach violation - diff uses patterns from an approach explicitly rejected in the referenced ADR",
+      "semantic_hash": "6389f77f9de70e42"
     },
     "V-ARCH-02": {
+      "id": "V-ARCH-02",
       "severity": "MEDIUM",
-      "description": "Rejected pattern detected — diff contains an isolated element from a rejected ADR approach"
-    },
-    "V-PERF-01": {
-      "severity": "HIGH",
-      "description": "Performance anti-pattern detected — diff introduces N+1 query, unindexed sort, sync I/O in hot path, full-table scan, or unbounded pagination for a component listed in the plan's `## Performance Budget` section"
-    },
-    "V-PERF-02": {
-      "severity": "MEDIUM",
-      "description": "Performance regression risk — diff touches a component listed in the plan's `## Performance Budget` section without addressing the documented threshold"
-    },
-    "V-CONFIG-01": {
-      "severity": "MEDIUM",
-      "description": "Config key convention drift — new config key or env var does not follow the naming convention documented in the plan's Codebase Conventions section"
-    },
-    "V-CONFIG-02": {
-      "severity": "MEDIUM",
-      "description": "Config convention absent — new config key or env var introduced without being registered in the project's config convention entry in the Codebase Conventions section"
+      "description": "Rejected pattern detected — diff contains an isolated element from a rejected ADR approach",
+      "summary": "Rejected pattern detected - diff contains an isolated element from a rejected ADR approach",
+      "semantic_hash": "302ee30ff027d11d"
     },
     "V-ASSET-01": {
+      "id": "V-ASSET-01",
       "severity": "HIGH",
-      "description": "Agent-asset drift — `.claude/rules/*.md`, `.claude/skills/**/*.md`, `.claude/agents/**/*.md`, `AGENTS.md`, or `CLAUDE.md` contains a file path or symbol name that does not resolve on disk"
+      "description": "Agent-asset drift — `.claude/rules/*.md`, `.claude/skills/**/*.md`, `.claude/agents/**/*.md`, `AGENTS.md`, or `CLAUDE.md` contains a file path or symbol name that does not resolve on disk",
+      "summary": "Agent-asset drift - .claude/rules/.md, .claude/skills//.md, .claude/agents//*.md, AGENTS.md, or CLAUDE.md contains a file path or symbol name that does not resolve on disk",
+      "semantic_hash": "501665fc4574ebaa"
     },
     "V-ASSET-02": {
+      "id": "V-ASSET-02",
       "severity": "MEDIUM",
-      "description": "Accepted ADR references a file path that does not exist on disk"
+      "description": "Accepted ADR references a file path that does not exist on disk",
+      "summary": "Accepted ADR references a file path that does not exist on disk",
+      "semantic_hash": "8df271de2dde05c8"
     },
     "V-ASSET-03": {
+      "id": "V-ASSET-03",
       "severity": "MEDIUM",
-      "description": "Plan touches public concepts (classes, modules, CLI verbs, config keys, external services) without `## Agent-Asset Ripple` section identifying affected agent-asset files"
+      "description": "Plan touches public concepts (classes, modules, CLI verbs, config keys, external services) without `## Agent-Asset Ripple` section identifying affected agent-asset files",
+      "summary": "Plan touches public concepts (classes, modules, CLI verbs, config keys, external services) without ## Agent-Asset Ripple section identifying affected agent-asset files",
+      "semantic_hash": "0de93c4429c44439"
     },
     "V-BRANCH-01": {
+      "id": "V-BRANCH-01",
       "severity": "CRITICAL",
-      "description": "Force-push to protected branch (main, master, develop, release/*)"
+      "description": "Force-push to protected branch (main, master, develop, release/*)",
+      "summary": "Force-push to protected branch (main, master, develop, release/*)",
+      "semantic_hash": "7802587212cb15ae",
+      "local_semantic_hash": "c7652f902ba18c8d"
     },
     "V-BRANCH-02": {
+      "id": "V-BRANCH-02",
       "severity": "HIGH",
-      "description": "Commit directly to main/master without explicit approval"
+      "description": "Commit directly to main/master without explicit approval",
+      "summary": "Commit directly to main/master without explicit approval",
+      "semantic_hash": "bb0d1419d92e0f56",
+      "local_semantic_hash": "5898822d92da0e71"
     },
     "V-BRANCH-03": {
+      "id": "V-BRANCH-03",
       "severity": "MEDIUM",
-      "description": "Branch name does not match `feature-branch.N` convention"
+      "description": "Branch name does not match `feature-branch.N` convention",
+      "summary": "Branch name does not match feature-branch.N convention",
+      "semantic_hash": "1401912bccf5aac3",
+      "local_semantic_hash": "103489c9a18d4f7f"
     },
     "V-BRANCH-04": {
+      "id": "V-BRANCH-04",
       "severity": "LOW",
-      "description": "Stale local branch — merged or upstream gone"
-    },
-    "V-WORKTREE-01": {
-      "severity": "HIGH",
-      "description": "Worktree leak — stale worktree not cleaned after batch operation"
-    },
-    "V-WORKTREE-02": {
-      "severity": "MEDIUM",
-      "description": "Missing worktree-state.json persistence during worktree session"
-    },
-    "V-WORKTREE-03": {
-      "severity": "MEDIUM",
-      "description": "Worktree retains branch checkout lock after its PR reached mergeable state (CI green + `ai-review:LGTM` + no conflict) — see `worktree-release.md`"
-    },
-    "V-GIT-01": {
-      "severity": "HIGH",
-      "description": "PR created without `Closes #N` issue linkage"
-    },
-    "V-GIT-02": {
-      "severity": "MEDIUM",
-      "description": "Failed to return to base branch after merge"
-    },
-    "V-STACK-01": {
-      "severity": "HIGH",
-      "description": "Merge onto a consumed stack base: a PR merged into a base branch that was already merged or deleted, so the change never reaches the default branch"
-    },
-    "V-FIX-01": {
-      "severity": "HIGH",
-      "description": "Fix applied without documented root cause analysis"
-    },
-    "V-CHOICE-01": {
-      "severity": "MEDIUM",
-      "description": "Non-trivial change without documented alternative consideration"
-    },
-    "V-SCOPE-01": {
-      "severity": "MEDIUM",
-      "description": "Improvement applied outside diff boundary"
-    },
-    "V-SCOPE-02": {
-      "severity": "MEDIUM",
-      "description": "Plan-task mismatch — implementation focus diverges from the plan's current active task"
-    },
-    "V-SCOPE-03": {
-      "severity": "MEDIUM",
-      "description": "Missing blast-radius — plan with 3+ affected consumers has no Dependency Blast-Radius section"
-    },
-    "V-EXT-01": {
-      "severity": "MEDIUM",
-      "description": "File-level extension event without declaration — PR modifies existing SKILL.md with a new `##` section, `argument-hint:` value, V-code reference, or `allowed-tools:` entry, but PR description lacks `## Extension Tax Declaration`"
-    },
-    "V-EXT-02": {
-      "severity": "MEDIUM",
-      "description": "Step-level accretion — a numbered step in SKILL.md exceeds 80 LOC, grows >50% in a single PR, or contains 4+ distinct conceptual gate patterns"
+      "description": "Stale local branch — merged or upstream gone",
+      "summary": "Stale local branch - merged or upstream gone",
+      "semantic_hash": "a6d42d1de56c7772"
     },
     "V-CHAIN-01": {
+      "id": "V-CHAIN-01",
       "severity": "MEDIUM",
-      "description": "User-invocable workflow skill missing `## After Completion` section — every skill with `user-invocable: true` and `model:` frontmatter must end with an `## After Completion` section containing `AskUserQuestion` routing options. Exemptions: x-help (informational), 11 redirect stubs (no model: field), user-invocable: false skills"
+      "description": "User-invocable workflow skill missing `## After Completion` section — every skill with `user-invocable: true` and `model:` frontmatter must end with an `## After Completion` section containing `AskUserQuestion` routing options. Exemptions: x-help (informational), 11 redirect stubs (no model: field), user-invocable: false skills",
+      "summary": "User-invocable workflow skill missing ## After Completion section - every skill with user-invocable: true and model: frontmatter must end with an ## After Completion section containing AskUserQuestion routing options. Exemptions: x-help (informational), 11 redirect stubs (no model: field), user-invocable: false skills",
+      "semantic_hash": "113c48b37196d8ae"
     },
-    "V-DOC-01": {
+    "V-CHOICE-01": {
+      "id": "V-CHOICE-01",
       "severity": "MEDIUM",
-      "description": "Missing JSDoc/docstring on public API"
+      "description": "Non-trivial change without documented alternative consideration",
+      "summary": "Non-trivial change without documented alternative consideration",
+      "semantic_hash": "5be553099d62500b"
     },
-    "V-DOC-02": {
-      "severity": "HIGH",
-      "description": "API docs don't match code signatures"
-    },
-    "V-DOC-03": {
+    "V-CONFIG-01": {
+      "id": "V-CONFIG-01",
       "severity": "MEDIUM",
-      "description": "Broken internal documentation links"
+      "description": "Config key convention drift — new config key or env var does not follow the naming convention documented in the plan's Codebase Conventions section",
+      "summary": "Config key convention drift - new config key or env var does not follow the naming convention documented in the plan's Codebase Conventions section",
+      "semantic_hash": "80ed8773cd491db9",
+      "local_semantic_hash": "2e7628443b0dedca"
     },
-    "V-DOC-04": {
-      "severity": "HIGH",
-      "description": "Stale documentation — content contradicts current code, **or** a doc under `documentation/` no longer describes the structure it indexes (superseded chain unresolved, INDEX row pointing at a moved/split file, folder reorganized without its index following)"
-    },
-    "V-DOC-05": {
+    "V-CONFIG-02": {
+      "id": "V-CONFIG-02",
       "severity": "MEDIUM",
-      "description": "Rationale duplicated across sites — same explanation restated at >1 location instead of one canonical site plus references"
-    },
-    "V-DOC-06": {
-      "severity": "MEDIUM",
-      "description": "Incident archaeology in code comment — issue/PR number, \"previously X\", or change narration embedded in source"
-    },
-    "V-DOC-07": {
-      "severity": "LOW",
-      "description": "Comment lines exceed 40% of added lines in the diff (advisory — never blocks)"
+      "description": "Config convention absent — new config key or env var introduced without being registered in the project's config convention entry in the Codebase Conventions section",
+      "summary": "Config convention absent - new config key or env var introduced without being registered in the project's config convention entry in the Codebase Conventions section",
+      "semantic_hash": "7990f783096e4f09",
+      "local_semantic_hash": "9212a5d43ab68b47"
     },
     "V-DELEG-01": {
+      "id": "V-DELEG-01",
       "severity": "MEDIUM",
-      "description": "Delegation contract incomplete — `subagent_type` call missing ≥1 of: output format, scope boundary, stop condition"
+      "description": "Delegation contract incomplete — `subagent_type` call missing ≥1 of: output format, scope boundary, stop condition",
+      "summary": "Delegation contract incomplete - subagent_type call missing ≥1 of: output format, scope boundary, stop condition",
+      "semantic_hash": "ea0fa758eb0d07b5"
     },
     "V-DELEG-02": {
+      "id": "V-DELEG-02",
       "severity": "MEDIUM",
-      "description": "Agent()/Workflow agent() call omits explicit model: — silently inherits session model instead of the declared cheapest-capable tier"
+      "description": "Agent()/Workflow agent() call omits explicit model: — silently inherits session model instead of the declared cheapest-capable tier",
+      "summary": "Agent()/Workflow agent() call omits explicit model: - silently inherits session model instead of the declared cheapest-capable tier",
+      "semantic_hash": "fd773a10cabbc3f9"
     },
     "V-DELEG-03": {
+      "id": "V-DELEG-03",
       "severity": "MEDIUM",
-      "description": "Workflow call site without a declared Agent fallback — skill owns a Workflow script or trigger callout but no `> **Agent fallback:**` callout naming the Agent path (ADR-113)"
+      "description": "Workflow call site without a declared Agent fallback — skill owns a Workflow script or trigger callout but no `> **Agent fallback:**` callout naming the Agent path (ADR-113)",
+      "summary": "Workflow call site without a declared Agent fallback - skill owns a Workflow script or trigger callout but no > Agent fallback: callout naming the Agent path (ADR-113)",
+      "semantic_hash": "24d7368a7ade1038"
+    },
+    "V-DOC-01": {
+      "id": "V-DOC-01",
+      "severity": "MEDIUM",
+      "description": "Missing JSDoc/docstring on public API",
+      "summary": "Missing JSDoc/docstring on public API",
+      "semantic_hash": "a866a0d82278cb51",
+      "local_semantic_hash": "32ebb3e7dd7dcbcb"
+    },
+    "V-DOC-02": {
+      "id": "V-DOC-02",
+      "severity": "HIGH",
+      "description": "API docs don't match code signatures",
+      "summary": "API docs don't match code signatures",
+      "semantic_hash": "d51e1b17144ff576",
+      "alias_id": "V-DOCSYNC-01"
+    },
+    "V-DOC-03": {
+      "id": "V-DOC-03",
+      "severity": "MEDIUM",
+      "description": "Broken internal documentation links",
+      "summary": "Broken internal documentation links",
+      "semantic_hash": "20e026eb59b72e94",
+      "local_semantic_hash": "d7676b8beb0e339b"
+    },
+    "V-DOC-04": {
+      "id": "V-DOC-04",
+      "severity": "HIGH",
+      "description": "Stale documentation — content contradicts current code, **or** a doc under `documentation/` no longer describes the structure it indexes (superseded chain unresolved, INDEX row pointing at a moved/split file, folder reorganized without its index following)",
+      "summary": "Stale documentation - content contradicts current code, or a doc under documentation/ no longer describes the structure it indexes (superseded chain unresolved, INDEX row pointing at a moved/split file, folder reorganized without its index following)",
+      "semantic_hash": "1477044b2acba1df",
+      "local_semantic_hash": "1b8f62e1824f226f"
+    },
+    "V-DOC-05": {
+      "id": "V-DOC-05",
+      "severity": "MEDIUM",
+      "description": "Rationale duplicated across sites — same explanation restated at >1 location instead of one canonical site plus references",
+      "summary": "Rationale duplicated across sites - same explanation restated at >1 location instead of one canonical site plus references",
+      "semantic_hash": "277ba7fb6721cf9c",
+      "local_semantic_hash": "817979bf85451722"
+    },
+    "V-DOC-06": {
+      "id": "V-DOC-06",
+      "severity": "MEDIUM",
+      "description": "Incident archaeology in code comment — issue/PR number, \"previously X\", or change narration embedded in source",
+      "summary": "Incident archaeology in code comment - issue/PR number, \"previously X\", or change narration embedded in source",
+      "semantic_hash": "6212bae8b70be64c",
+      "local_semantic_hash": "d30ec9b170c4b8aa"
+    },
+    "V-DOC-07": {
+      "id": "V-DOC-07",
+      "severity": "LOW",
+      "description": "Comment lines exceed 40% of added lines in the diff (advisory — never blocks)",
+      "summary": "Comment lines exceed 40% of added lines in the diff (advisory - never blocks)",
+      "semantic_hash": "c1967c8b4cdb69b5",
+      "local_semantic_hash": "0db147019626b3f0"
     },
     "V-DOC-GOV-01": {
+      "id": "V-DOC-GOV-01",
       "severity": "HIGH",
-      "description": "New doc created under `documentation/` without search-before-write check — duplicates an existing concern's canonical doc"
+      "description": "New doc created under `documentation/` without search-before-write check — duplicates an existing concern's canonical doc",
+      "summary": "New doc created under documentation/ without search-before-write check - duplicates an existing concern's canonical doc",
+      "semantic_hash": "ec8c76c3af760a6a",
+      "local_semantic_hash": "c17054a46eba85a9"
     },
     "V-DOC-GOV-02": {
+      "id": "V-DOC-GOV-02",
       "severity": "MEDIUM",
-      "description": "Doc under `documentation/` missing lifecycle frontmatter (no `type:` or `status:` field)"
+      "description": "Doc under `documentation/` missing lifecycle frontmatter (no `type:` or `status:` field)",
+      "summary": "Doc under documentation/ missing lifecycle frontmatter (no type: or status: field)",
+      "semantic_hash": "8f45fcfae2f2a869",
+      "local_semantic_hash": "c8c40c1b5984b741"
     },
     "V-DOC-GOV-03": {
+      "id": "V-DOC-GOV-03",
       "severity": "MEDIUM",
-      "description": "Doc filename includes a date stamp (e.g. `-2026-05-11.md`), violating canonical-path convention (date belongs in frontmatter)"
+      "description": "Doc filename includes a date stamp (e.g. `-2026-05-11.md`), violating canonical-path convention (date belongs in frontmatter)",
+      "summary": "Doc filename includes a date stamp (e.g. -2026-05-11.md), violating canonical-path convention (date belongs in frontmatter)",
+      "semantic_hash": "210f7bce91898fa1",
+      "local_semantic_hash": "58ab6e59cd840f94"
     },
     "V-DOC-GOV-04": {
+      "id": "V-DOC-GOV-04",
       "severity": "MEDIUM",
-      "description": "Doc replaced with substantially different content but old version lacks `status: deprecated` OR new version lacks `supersedes:` link"
-    },
-    "V-SOLID-01": {
-      "severity": "CRITICAL",
-      "description": "SRP violation — class/module with multiple reasons to change"
-    },
-    "V-SOLID-02": {
-      "severity": "HIGH",
-      "description": "OCP violation — modification instead of extension"
-    },
-    "V-SOLID-03": {
-      "severity": "CRITICAL",
-      "description": "LSP violation — subtype breaks parent contract"
-    },
-    "V-SOLID-04": {
-      "severity": "MEDIUM",
-      "description": "ISP violation — fat interface forcing unnecessary implementations"
-    },
-    "V-SOLID-05": {
-      "severity": "HIGH",
-      "description": "DIP violation — high-level module depends on low-level details"
+      "description": "Doc replaced with substantially different content but old version lacks `status: deprecated` OR new version lacks `supersedes:` link",
+      "summary": "Doc replaced with substantially different content but old version lacks status: deprecated OR new version lacks supersedes: link",
+      "semantic_hash": "cad2b313c7dd1652",
+      "local_semantic_hash": "0e377270520c4539"
     },
     "V-DRY-01": {
+      "id": "V-DRY-01",
       "severity": "HIGH",
-      "description": "Significant code duplication (>10 lines identical)"
+      "description": "Significant code duplication (>10 lines identical)",
+      "summary": "Significant code duplication (>10 lines identical)",
+      "semantic_hash": "2eaec8450f3f1ede",
+      "local_semantic_hash": "6805282a3ee6f269"
     },
     "V-DRY-02": {
+      "id": "V-DRY-02",
       "severity": "MEDIUM",
-      "description": "Duplicated logic with trivial variations"
+      "description": "Duplicated logic with trivial variations",
+      "summary": "Duplicated logic with trivial variations",
+      "semantic_hash": "d9165d49f5217562",
+      "local_semantic_hash": "37549b5b0dfae365"
     },
     "V-DRY-03": {
+      "id": "V-DRY-03",
       "severity": "MEDIUM",
-      "description": "Copy-paste with only names changed"
+      "description": "Copy-paste with only names changed",
+      "summary": "Copy-paste with only names changed",
+      "semantic_hash": "aba2b18190b51379",
+      "local_semantic_hash": "37549b5b0dfae365"
     },
     "V-DRY-04": {
+      "id": "V-DRY-04",
       "severity": "MEDIUM",
-      "description": "Template code with trivial variations (anti-slop)"
+      "description": "Template code with trivial variations (anti-slop)",
+      "summary": "Template code with trivial variations (anti-slop)",
+      "semantic_hash": "08069c03db7f99bd",
+      "local_semantic_hash": "e96dfde9e4afc4f6"
+    },
+    "V-EXT-01": {
+      "id": "V-EXT-01",
+      "severity": "MEDIUM",
+      "description": "File-level extension event without declaration — PR modifies existing SKILL.md with a new `##` section, `argument-hint:` value, V-code reference, or `allowed-tools:` entry, but PR description lacks `## Extension Tax Declaration`",
+      "summary": "File-level extension event without declaration - PR modifies existing SKILL.md with a new ## section, argument-hint: value, V-code reference, or allowed-tools: entry, but PR description lacks ## Extension Tax Declaration",
+      "semantic_hash": "e99414d9e68283ee"
+    },
+    "V-EXT-02": {
+      "id": "V-EXT-02",
+      "severity": "MEDIUM",
+      "description": "Step-level accretion — a numbered step in SKILL.md exceeds 80 LOC, grows >50% in a single PR, or contains 4+ distinct conceptual gate patterns",
+      "summary": "Step-level accretion - a numbered step in SKILL.md exceeds 80 LOC, grows >50% in a single PR, or contains 4+ distinct conceptual gate patterns",
+      "semantic_hash": "d8dd6cc77deba40d"
+    },
+    "V-FIX-01": {
+      "id": "V-FIX-01",
+      "severity": "HIGH",
+      "description": "Fix applied without documented root cause analysis",
+      "summary": "Fix applied without documented root cause analysis",
+      "semantic_hash": "c63462d52b44b75d",
+      "local_semantic_hash": "0886d8ef666eabbe"
+    },
+    "V-GIT-01": {
+      "id": "V-GIT-01",
+      "severity": "HIGH",
+      "description": "PR created without `Closes #N` issue linkage",
+      "summary": "PR created without Closes #N issue linkage",
+      "semantic_hash": "29c7297302f703eb",
+      "local_semantic_hash": "e0c62e4c90e13e5a"
+    },
+    "V-GIT-02": {
+      "id": "V-GIT-02",
+      "severity": "MEDIUM",
+      "description": "Failed to return to base branch after merge",
+      "summary": "Failed to return to base branch after merge",
+      "semantic_hash": "12eafbf5cbf76ed1"
+    },
+    "V-INT-01": {
+      "id": "V-INT-01",
+      "severity": "MEDIUM",
+      "description": "Integration pattern divergence — new code uses different convention than established pattern at same touchpoint (validation library, error class, response helper, auth middleware)",
+      "summary": "Integration pattern divergence - new code uses different convention than established pattern at same touchpoint (validation library, error class, response helper, auth middleware)",
+      "semantic_hash": "dd2f638e465527ae",
+      "local_semantic_hash": "cd1fc5e6970d23a4"
+    },
+    "V-INT-02": {
+      "id": "V-INT-02",
+      "severity": "HIGH",
+      "description": "Parallel implementation — code reimplements something that already exists as a codebase utility; creates two ways to do the same thing",
+      "summary": "Parallel implementation - code reimplements something that already exists as a codebase utility; creates two ways to do the same thing",
+      "semantic_hash": "b4c1e79f0c958436",
+      "local_semantic_hash": "d935781e236fc1e9"
+    },
+    "V-INT-03": {
+      "id": "V-INT-03",
+      "severity": "MEDIUM",
+      "description": "Convention drift — new code establishes a new pattern variant that will require future migration",
+      "summary": "Convention drift - new code establishes a new pattern variant that will require future migration",
+      "semantic_hash": "076279d5e053b308",
+      "local_semantic_hash": "cd1fc5e6970d23a4"
+    },
+    "V-INT-04": {
+      "id": "V-INT-04",
+      "severity": "MEDIUM",
+      "description": "Pattern absent — new code at an integration touchpoint is missing a required convention from the Codebase Conventions catalog",
+      "summary": "Pattern absent - new code at an integration touchpoint is missing a required convention from the Codebase Conventions catalog",
+      "semantic_hash": "dcc64879b6935d2f",
+      "local_semantic_hash": "cd1fc5e6970d23a4"
+    },
+    "V-INT-05": {
+      "id": "V-INT-05",
+      "severity": "HIGH",
+      "description": "Blast radius unproven — plan or review names impact outside the diff (callers, consumers, config, data, CI) without the unique safety fact proven by executing code; or the Blast Radius section is missing",
+      "summary": "Blast radius unproven - plan or review names impact outside the diff (callers, consumers, config, data, CI) without the unique safety fact proven by executing code; or the Blast Radius section is missing",
+      "semantic_hash": "112706e64b5b69c7",
+      "local_semantic_hash": "9b19fff0e226a98b"
     },
     "V-KISS-01": {
+      "id": "V-KISS-01",
       "severity": "HIGH",
-      "description": "Unnecessary complexity where simpler solution exists"
+      "description": "Unnecessary complexity where simpler solution exists",
+      "summary": "Unnecessary complexity where simpler solution exists",
+      "semantic_hash": "9bf3db24f8252c79",
+      "local_semantic_hash": "a8cb09b15d51bcce"
     },
     "V-KISS-02": {
+      "id": "V-KISS-02",
       "severity": "MEDIUM",
-      "description": "Over-engineered abstraction for simple problem"
+      "description": "Over-engineered abstraction for simple problem",
+      "summary": "Over-engineered abstraction for simple problem",
+      "semantic_hash": "92649f75e65753c5",
+      "local_semantic_hash": "caff65e1b85f560f"
     },
     "V-KISS-03": {
+      "id": "V-KISS-03",
       "severity": "MEDIUM",
-      "description": "Boilerplate scaffolding with no business logic (anti-slop)"
-    },
-    "V-YAGNI-01": {
-      "severity": "HIGH",
-      "description": "Feature built for hypothetical future need"
-    },
-    "V-YAGNI-02": {
-      "severity": "MEDIUM",
-      "description": "Premature abstraction without 3+ consumers"
-    },
-    "V-YAGNI-03": {
-      "severity": "MEDIUM",
-      "description": "Premature abstraction with single consumer (anti-slop)"
-    },
-    "V-PAT-01": {
-      "severity": "CRITICAL",
-      "description": "God Object — class with 7+ responsibilities"
-    },
-    "V-PAT-02": {
-      "severity": "HIGH",
-      "description": "Circular dependency between modules"
-    },
-    "V-PAT-03": {
-      "severity": "HIGH",
-      "description": "Missing error handling pattern (bare catch, swallowed errors)"
-    },
-    "V-PAT-04": {
-      "severity": "MEDIUM",
-      "description": "Anti-pattern usage (singleton abuse, service locator)"
-    },
-    "V-PAT-05": {
-      "severity": "HIGH",
-      "description": "Subtract-before-add skipped — this diff adds an abstraction (helper, wrapper, layer) without a second call site, or adds a new path without first removing the old one (exempt: extraction that removes duplication or nesting in the same diff, or splits an over-responsible unit)"
+      "description": "Boilerplate scaffolding with no business logic (anti-slop)",
+      "summary": "Boilerplate scaffolding with no business logic (anti-slop)",
+      "semantic_hash": "d11f86d10c2c912a",
+      "local_semantic_hash": "5f3b5d83b58acabc"
     },
     "V-PARETO-01": {
+      "id": "V-PARETO-01",
       "severity": "MEDIUM",
-      "description": "Over-engineering beyond 80/20 scope"
+      "description": "Over-engineering beyond 80/20 scope",
+      "summary": "Over-engineering beyond 80/20 scope",
+      "semantic_hash": "889c24a0dd3a06e1",
+      "local_semantic_hash": "3214fce8fff23ee2"
     },
     "V-PARETO-02": {
+      "id": "V-PARETO-02",
       "severity": "MEDIUM",
-      "description": "Gold-plating — polish without user value"
+      "description": "Gold-plating — polish without user value",
+      "summary": "Gold-plating - polish without user value",
+      "semantic_hash": "297a2d922d7efaab",
+      "local_semantic_hash": "06ad7dea4e2d4865"
     },
     "V-PARETO-03": {
+      "id": "V-PARETO-03",
       "severity": "HIGH",
-      "description": "Scope creep — implementing beyond stated requirements"
+      "description": "Scope creep — implementing beyond stated requirements",
+      "summary": "Scope creep - implementing beyond stated requirements",
+      "semantic_hash": "f89d5287e631f6ae",
+      "local_semantic_hash": "f5d1cd7564f7edf7"
+    },
+    "V-PAT-01": {
+      "id": "V-PAT-01",
+      "severity": "CRITICAL",
+      "description": "God Object — class with 7+ responsibilities",
+      "summary": "God Object - class with 7+ responsibilities",
+      "semantic_hash": "6ca4a8fcbc0bc9f8",
+      "local_semantic_hash": "2a61663df2676f85"
+    },
+    "V-PAT-02": {
+      "id": "V-PAT-02",
+      "severity": "HIGH",
+      "description": "Circular dependency between modules",
+      "summary": "Circular dependency between modules",
+      "semantic_hash": "c529e71f6657658e",
+      "local_semantic_hash": "c529e71f6657658e"
+    },
+    "V-PAT-03": {
+      "id": "V-PAT-03",
+      "severity": "HIGH",
+      "description": "Missing error handling pattern (bare catch, swallowed errors)",
+      "summary": "Missing error handling pattern (bare catch, swallowed errors)",
+      "semantic_hash": "64a5109e39081782",
+      "local_semantic_hash": "784673daaaaf9ef8"
+    },
+    "V-PAT-04": {
+      "id": "V-PAT-04",
+      "severity": "MEDIUM",
+      "description": "Anti-pattern usage (singleton abuse, service locator)",
+      "summary": "Anti-pattern usage (singleton abuse, service locator)",
+      "semantic_hash": "82a059bb308a67be",
+      "local_semantic_hash": "82a059bb308a67be"
+    },
+    "V-PAT-05": {
+      "id": "V-PAT-05",
+      "severity": "HIGH",
+      "description": "Subtract-before-add skipped — this diff adds an abstraction (helper, wrapper, layer) without a second call site, or adds a new path without first removing the old one (exempt: extraction that removes duplication or nesting in the same diff, or splits an over-responsible unit)",
+      "summary": "Subtract-before-add skipped - this diff adds an abstraction (helper, wrapper, layer) without a second call site, or adds a new path without first removing the old one (exempt: extraction that removes duplication or nesting in the same diff, or splits an over-responsible unit)",
+      "semantic_hash": "d4b5b8ce1464a7db",
+      "local_semantic_hash": "11fea658a61e7e44"
+    },
+    "V-PERF-01": {
+      "id": "V-PERF-01",
+      "severity": "HIGH",
+      "description": "Performance anti-pattern detected — diff introduces N+1 query, unindexed sort, sync I/O in hot path, full-table scan, or unbounded pagination for a component listed in the plan's `## Performance Budget` section",
+      "summary": "Performance anti-pattern detected - diff introduces N+1 query, unindexed sort, sync I/O in hot path, full-table scan, or unbounded pagination for a component listed in the plan's ## Performance Budget section",
+      "semantic_hash": "14fd4d27d7f1c7cd",
+      "local_semantic_hash": "caa7263c7d9d0b43"
+    },
+    "V-PERF-02": {
+      "id": "V-PERF-02",
+      "severity": "MEDIUM",
+      "description": "Performance regression risk — diff touches a component listed in the plan's `## Performance Budget` section without addressing the documented threshold",
+      "summary": "Performance regression risk - diff touches a component listed in the plan's ## Performance Budget section without addressing the documented threshold",
+      "semantic_hash": "42462224b01dc8df",
+      "local_semantic_hash": "514af0ba8f336a8e"
+    },
+    "V-SCOPE-01": {
+      "id": "V-SCOPE-01",
+      "severity": "MEDIUM",
+      "description": "Improvement applied outside diff boundary",
+      "summary": "Improvement applied outside diff boundary",
+      "semantic_hash": "f93629886cee3847",
+      "local_semantic_hash": "e315383c253d289e"
+    },
+    "V-SCOPE-02": {
+      "id": "V-SCOPE-02",
+      "severity": "MEDIUM",
+      "description": "Plan-task mismatch — implementation focus diverges from the plan's current active task",
+      "summary": "Plan-task mismatch - implementation focus diverges from the plan's current active task",
+      "semantic_hash": "f0dd64381eb5110e",
+      "local_semantic_hash": "646d3d74f41acb90"
+    },
+    "V-SCOPE-03": {
+      "id": "V-SCOPE-03",
+      "severity": "MEDIUM",
+      "description": "Missing blast-radius — plan with 3+ affected consumers has no Dependency Blast-Radius section",
+      "summary": "Missing blast-radius - plan with 3+ affected consumers has no Dependency Blast-Radius section",
+      "semantic_hash": "d5a0e785542b6e7b",
+      "local_semantic_hash": "2ca4bc4e948b2af6"
     },
     "V-SEC-01": {
+      "id": "V-SEC-01",
       "severity": "CRITICAL",
-      "description": "Injection — unsanitized input in SQL/NoSQL/OS commands"
+      "description": "Injection — unsanitized input in SQL/NoSQL/OS commands",
+      "summary": "Injection - unsanitized input in SQL/NoSQL/OS commands",
+      "semantic_hash": "c0d7a71953789e9a",
+      "local_semantic_hash": "1ca0bd9068480a4b"
     },
     "V-SEC-02": {
+      "id": "V-SEC-02",
       "severity": "CRITICAL",
-      "description": "Auth/authz bypass — missing or broken access control"
+      "description": "Auth/authz bypass — missing or broken access control",
+      "summary": "Auth/authz bypass - missing or broken access control",
+      "semantic_hash": "30d3acebe35ac8b2",
+      "local_semantic_hash": "1ca0bd9068480a4b"
     },
     "V-SEC-03": {
+      "id": "V-SEC-03",
       "severity": "HIGH",
-      "description": "Hardcoded secrets — API keys, passwords, tokens in source"
+      "description": "Hardcoded secrets — API keys, passwords, tokens in source",
+      "summary": "Hardcoded secrets - API keys, passwords, tokens in source",
+      "semantic_hash": "644e533de6c82beb",
+      "local_semantic_hash": "6307068b7f46d424"
     },
     "V-SEC-04": {
+      "id": "V-SEC-04",
       "severity": "HIGH",
-      "description": "Cross-site scripting — unsanitized output in HTML context"
+      "description": "Cross-site scripting — unsanitized output in HTML context",
+      "summary": "Cross-site scripting - unsanitized output in HTML context",
+      "semantic_hash": "14dce960f47a67f4",
+      "local_semantic_hash": "6307068b7f46d424"
     },
     "V-SEC-05": {
+      "id": "V-SEC-05",
       "severity": "MEDIUM",
-      "description": "Security misconfiguration — missing headers, unsafe eval, insecure defaults"
+      "description": "Security misconfiguration — missing headers, unsafe eval, insecure defaults",
+      "summary": "Security misconfiguration - missing headers, unsafe eval, insecure defaults",
+      "semantic_hash": "89be00aa54f5d940"
     },
     "V-SEC-06": {
+      "id": "V-SEC-06",
       "severity": "HIGH",
-      "description": "Exploitability gate — security finding reported without a concrete, demonstrated attack scenario (who/what/result); theoretical or defense-in-depth-only items"
+      "description": "Exploitability gate — security finding reported without a concrete, demonstrated attack scenario (who/what/result); theoretical or defense-in-depth-only items",
+      "summary": "Exploitability gate - security finding reported without a concrete, demonstrated attack scenario (who/what/result); theoretical or defense-in-depth-only items",
+      "semantic_hash": "9ad0751035332f4d",
+      "local_semantic_hash": "ad1552e62221d235"
     },
     "V-SEC-07": {
+      "id": "V-SEC-07",
       "severity": "MEDIUM",
-      "description": "Adversarial validation gap — security finding reported as confirmed without an independent pass that tried to disprove it"
+      "description": "Adversarial validation gap — security finding reported as confirmed without an independent pass that tried to disprove it",
+      "summary": "Adversarial validation gap - security finding reported as confirmed without an independent pass that tried to disprove it",
+      "semantic_hash": "35248d2a56b0e6af",
+      "local_semantic_hash": "0754d2b3047e9b28"
     },
     "V-SEC-08": {
+      "id": "V-SEC-08",
       "severity": "HIGH",
-      "description": "Destructive non-idempotent operation — workflow/script deletes tags, data, or prod resources before create, or a retry would not converge to the same state, or destruction runs without dry-run and backup"
+      "description": "Destructive non-idempotent operation — workflow/script deletes tags, data, or prod resources before create, or a retry would not converge to the same state, or destruction runs without dry-run and backup",
+      "summary": "Destructive non-idempotent operation - workflow/script deletes tags, data, or prod resources before create, or a retry would not converge to the same state, or destruction runs without dry-run and backup",
+      "semantic_hash": "2fff242a366d9225",
+      "alias_id": "V-SEC-14",
+      "local_semantic_hash": "15f442efdda34696"
     },
     "V-SEC-13": {
+      "id": "V-SEC-13",
       "severity": "HIGH",
-      "description": "Authz test missing — new or changed endpoint without 401, cross-account 403/404 (forged ids) and scope 403 tests, or a security opt-out not logged in the PR body. Surfaces, cases, trivial exemption: `security-sensitive-surfaces.md`"
+      "description": "Authz test missing — new or changed endpoint without 401, cross-account 403/404 (forged ids) and scope 403 tests, or a security opt-out not logged in the PR body. Surfaces, cases, trivial exemption: `security-sensitive-surfaces.md`",
+      "summary": "Authz test missing - new or changed endpoint without 401, cross-account 403/404 (forged ids) and scope 403 tests, or a security opt-out not logged in the PR body. Surfaces, cases, trivial exemption: security-sensitive-surfaces.md",
+      "semantic_hash": "b0b1a326a8a2a9b8",
+      "local_semantic_hash": "2ec3348b30eddc10"
     },
-    "V-THREAT-01": {
+    "V-SOLID-01": {
+      "id": "V-SOLID-01",
+      "severity": "CRITICAL",
+      "description": "SRP violation — class/module with multiple reasons to change",
+      "summary": "SRP violation - class/module with multiple reasons to change",
+      "semantic_hash": "85761450a76662de",
+      "local_semantic_hash": "96b16613cd9de7a5"
+    },
+    "V-SOLID-02": {
+      "id": "V-SOLID-02",
       "severity": "HIGH",
-      "description": "Missing threat model — plan for security-sensitive feature has no STRIDE analysis"
+      "description": "OCP violation — modification instead of extension",
+      "summary": "OCP violation - modification instead of extension",
+      "semantic_hash": "85048342f7d8fe48",
+      "local_semantic_hash": "975b08d8f869649b"
     },
-    "V-THREAT-02": {
-      "severity": "HIGH",
-      "description": "Unmitigated threat — STRIDE analysis identified a threat with no documented mitigation"
+    "V-SOLID-03": {
+      "id": "V-SOLID-03",
+      "severity": "CRITICAL",
+      "description": "LSP violation — subtype breaks parent contract",
+      "summary": "LSP violation - subtype breaks parent contract",
+      "semantic_hash": "6c9e369f40256d21",
+      "local_semantic_hash": "96b16613cd9de7a5"
     },
-    "V-THREAT-03": {
+    "V-SOLID-04": {
+      "id": "V-SOLID-04",
       "severity": "MEDIUM",
-      "description": "Threat model incomplete — not all six STRIDE categories analyzed"
+      "description": "ISP violation — fat interface forcing unnecessary implementations",
+      "summary": "ISP violation - fat interface forcing unnecessary implementations",
+      "semantic_hash": "e877db103ca877aa",
+      "local_semantic_hash": "4025412f31470da0"
+    },
+    "V-SOLID-05": {
+      "id": "V-SOLID-05",
+      "severity": "HIGH",
+      "description": "DIP violation — high-level module depends on low-level details",
+      "summary": "DIP violation - high-level module depends on low-level details",
+      "semantic_hash": "81569c2a8e578cc1",
+      "local_semantic_hash": "3941ac298212bbbf"
+    },
+    "V-STACK-01": {
+      "id": "V-STACK-01",
+      "severity": "HIGH",
+      "description": "Merge onto a consumed stack base: a PR merged into a base branch that was already merged or deleted, so the change never reaches the default branch",
+      "summary": "Merge onto a consumed stack base: a PR merged into a base branch that was already merged or deleted, so the change never reaches the default branch",
+      "semantic_hash": "bfd2dbea359e12ca"
     },
     "V-TEST-01": {
+      "id": "V-TEST-01",
       "severity": "CRITICAL",
-      "description": "No tests for changed code"
+      "description": "No tests for changed code",
+      "summary": "No tests for changed code",
+      "semantic_hash": "6b2b2ae782cbb192",
+      "local_semantic_hash": "4a3e797a9f75f281"
     },
     "V-TEST-02": {
+      "id": "V-TEST-02",
       "severity": "CRITICAL",
-      "description": "Production code written before failing test (TDD violation)"
+      "description": "Production code written before failing test (TDD violation)",
+      "summary": "Production code written before failing test (TDD violation)",
+      "semantic_hash": "5c68092687a84320",
+      "local_semantic_hash": "4a3e797a9f75f281"
     },
     "V-TEST-03": {
+      "id": "V-TEST-03",
       "severity": "HIGH",
-      "description": "Test coverage below project threshold on changed files"
+      "description": "Test coverage below project threshold on changed files",
+      "summary": "Test coverage below project threshold on changed files",
+      "semantic_hash": "ca872557bdf45786"
     },
     "V-TEST-04": {
+      "id": "V-TEST-04",
       "severity": "HIGH",
-      "description": "Disabled or skipped tests without documented justification"
+      "description": "Disabled or skipped tests without documented justification",
+      "summary": "Disabled or skipped tests without documented justification",
+      "semantic_hash": "0beeb5dd354846ab"
     },
     "V-TEST-05": {
+      "id": "V-TEST-05",
       "severity": "MEDIUM",
-      "description": "Missing edge case tests for boundary conditions"
+      "description": "Missing edge case tests for boundary conditions",
+      "summary": "Missing edge case tests for boundary conditions",
+      "semantic_hash": "31049fa6d9b42e9b",
+      "local_semantic_hash": "76fdbda3d97add6f"
     },
     "V-TEST-06": {
+      "id": "V-TEST-06",
       "severity": "MEDIUM",
-      "description": "Test assertions too weak (truthy checks instead of specific)"
+      "description": "Test assertions too weak (truthy checks instead of specific)",
+      "summary": "Test assertions too weak (truthy checks instead of specific)",
+      "semantic_hash": "044c39e804c55c02",
+      "alias_id": "V-TEST-05"
     },
     "V-TEST-07": {
+      "id": "V-TEST-07",
       "severity": "HIGH",
-      "description": "Completion claimed without running tests (evidence violation)"
+      "description": "Completion claimed without running tests (evidence violation)",
+      "summary": "Completion claimed without running tests (evidence violation)",
+      "semantic_hash": "c6643d95bd9a031f"
     },
     "V-TEST-08": {
+      "id": "V-TEST-08",
       "severity": "MEDIUM",
-      "description": "E2E-dominated suite (more than 50% of new tests are E2E, meaning they drive a browser, the full running system or an LLM eval run)"
+      "description": "E2E-dominated suite (more than 50% of new tests are E2E, meaning they drive a browser, the full running system or an LLM eval run)",
+      "summary": "E2E-dominated suite (more than 50% of new tests are E2E, meaning they drive a browser, the full running system or an LLM eval run)",
+      "semantic_hash": "e2c92f125f578fae"
     },
     "V-TEST-09": {
+      "id": "V-TEST-09",
       "severity": "HIGH",
-      "description": "Coverage regression on changed files — line/function coverage dropped vs. pre-change baseline"
+      "description": "Coverage regression on changed files — line/function coverage dropped vs. pre-change baseline",
+      "summary": "Coverage regression on changed files - line/function coverage dropped vs. pre-change baseline",
+      "semantic_hash": "331ffe19eceefc3b",
+      "local_semantic_hash": "02d60d5d712c487e"
     },
     "V-TEST-12": {
+      "id": "V-TEST-12",
       "severity": "HIGH",
-      "description": "Observed-artifact proof missing (PROOF) — completion claimed from suite-green without quoting the executed deliverable (command output, page, read-back value, or re-read diff)"
+      "description": "Observed-artifact proof missing (PROOF) — completion claimed from suite-green without quoting the executed deliverable (command output, page, read-back value, or re-read diff)",
+      "summary": "Observed-artifact proof missing (PROOF) - completion claimed from suite-green without quoting the executed deliverable (command output, page, read-back value, or re-read diff)",
+      "semantic_hash": "c6592b3a181eb74b",
+      "alias_id": "V-PROOF-01"
+    },
+    "V-THREAT-01": {
+      "id": "V-THREAT-01",
+      "severity": "HIGH",
+      "description": "Missing threat model — plan for security-sensitive feature has no STRIDE analysis",
+      "summary": "Missing threat model - plan for security-sensitive feature has no STRIDE analysis",
+      "semantic_hash": "268f71e56edb4bb0",
+      "local_semantic_hash": "29754af5c7a0a792"
+    },
+    "V-THREAT-02": {
+      "id": "V-THREAT-02",
+      "severity": "HIGH",
+      "description": "Unmitigated threat — STRIDE analysis identified a threat with no documented mitigation",
+      "summary": "Unmitigated threat - STRIDE analysis identified a threat with no documented mitigation",
+      "semantic_hash": "defa39c6e7d8fd3e",
+      "local_semantic_hash": "d1ff8eacc77bccfb"
+    },
+    "V-THREAT-03": {
+      "id": "V-THREAT-03",
+      "severity": "MEDIUM",
+      "description": "Threat model incomplete — not all six STRIDE categories analyzed",
+      "summary": "Threat model incomplete - not all six STRIDE categories analyzed",
+      "semantic_hash": "786d631b528fb829",
+      "local_semantic_hash": "00abb3434fb7f8c7"
     },
     "V-UX-01": {
+      "id": "V-UX-01",
       "severity": "MEDIUM",
-      "description": "Information overload / no progressive disclosure — UI surfaces flat field dumps or fully-expanded views instead of tiered at-a-glance/summary/detail/raw disclosure"
+      "description": "Information overload / no progressive disclosure — UI surfaces flat field dumps or fully-expanded views instead of tiered at-a-glance/summary/detail/raw disclosure",
+      "summary": "Information overload / no progressive disclosure - UI surfaces flat field dumps or fully-expanded views instead of tiered at-a-glance/summary/detail/raw disclosure",
+      "semantic_hash": "ba44db7ef2d104a2",
+      "local_semantic_hash": "63821fd8d69b6221"
     },
     "V-UX-01a": {
+      "id": "V-UX-01a",
       "severity": "MEDIUM",
-      "description": "Flat field dump — all fields rendered with equal visual weight, no primary metric (sub-classification of V-UX-01)"
+      "description": "Flat field dump — all fields rendered with equal visual weight, no primary metric (sub-classification of V-UX-01)",
+      "summary": "Flat field dump - all fields rendered with equal visual weight, no primary metric (sub-classification of V-UX-01)",
+      "semantic_hash": "a027ff27f6f7efe8"
     },
     "V-UX-01b": {
+      "id": "V-UX-01b",
       "severity": "MEDIUM",
-      "description": "No summarization above ~7 facts/columns — list/table exceeds ~7 visible fields without grouping or drill-down (sub-classification of V-UX-01)"
+      "description": "No summarization above ~7 facts/columns — list/table exceeds ~7 visible fields without grouping or drill-down (sub-classification of V-UX-01)",
+      "summary": "No summarization above ~7 facts/columns - list/table exceeds ~7 visible fields without grouping or drill-down (sub-classification of V-UX-01)",
+      "semantic_hash": "263aecf309d06bdc"
     },
     "V-UX-01c": {
+      "id": "V-UX-01c",
       "severity": "MEDIUM",
-      "description": "Everything expanded by default — accordions/sections/trees fully open on load (sub-classification of V-UX-01)"
+      "description": "Everything expanded by default — accordions/sections/trees fully open on load (sub-classification of V-UX-01)",
+      "summary": "Everything expanded by default - accordions/sections/trees fully open on load (sub-classification of V-UX-01)",
+      "semantic_hash": "7d62ab4d7b1165c5"
     },
     "V-UX-01d": {
+      "id": "V-UX-01d",
       "severity": "MEDIUM",
-      "description": "Buried primary info — headline fact not the most visually prominent element (sub-classification of V-UX-01)"
+      "description": "Buried primary info — headline fact not the most visually prominent element (sub-classification of V-UX-01)",
+      "summary": "Buried primary info - headline fact not the most visually prominent element (sub-classification of V-UX-01)",
+      "semantic_hash": "b28c9d86e4df7c85"
     },
     "V-UX-01e": {
+      "id": "V-UX-01e",
       "severity": "MEDIUM",
-      "description": "Deprecated data at equal prominence — stale/historical data same visual weight as current (sub-classification of V-UX-01)"
+      "description": "Deprecated data at equal prominence — stale/historical data same visual weight as current (sub-classification of V-UX-01)",
+      "summary": "Deprecated data at equal prominence - stale/historical data same visual weight as current (sub-classification of V-UX-01)",
+      "semantic_hash": "7e13f9d4952acba7"
     },
     "V-UX-02": {
+      "id": "V-UX-02",
       "severity": "HIGH",
-      "description": "Horizontal-scrollbar overflow at a declared display target — `document.documentElement.scrollWidth > document.documentElement.clientWidth` measured live at a `DESIGN.md` `display_targets` viewport during `/x-review`'s Visual Evidence gate"
+      "description": "Horizontal-scrollbar overflow at a declared display target — `document.documentElement.scrollWidth > document.documentElement.clientWidth` measured live at a `DESIGN.md` `display_targets` viewport during `/x-review`'s Visual Evidence gate",
+      "summary": "Horizontal-scrollbar overflow at a declared display target - document.documentElement.scrollWidth > document.documentElement.clientWidth measured live at a DESIGN.md display_targets viewport during /x-review's Visual Evidence gate",
+      "semantic_hash": "8853adb1e9692bb1"
     },
     "V-UX-03": {
+      "id": "V-UX-03",
       "severity": "MEDIUM",
-      "description": "Visual Evidence section missing from the review report, or present without its required unavailability statement when no runnable stack exists — the \"never silently skip\" reporting requirement"
+      "description": "Visual Evidence section missing from the review report, or present without its required unavailability statement when no runnable stack exists — the \"never silently skip\" reporting requirement",
+      "summary": "Visual Evidence section missing from the review report, or present without its required unavailability statement when no runnable stack exists - the \"never silently skip\" reporting requirement",
+      "semantic_hash": "dd6ffe21c4b625d9"
     },
     "V-UX-04": {
+      "id": "V-UX-04",
       "severity": "HIGH",
-      "description": "Accessibility baseline violation — mechanical accessibility-tree read at captured routes: landmarks, heading outline, accessible name, keyboard-focusable controls (WCAG AA contrast reported unavailable — no native measurement); static hunt/analyze path (Grep+Read, no browser) covers the same landmark/heading/name subset on page-level documents"
+      "description": "Accessibility baseline violation — mechanical accessibility-tree read at captured routes: landmarks, heading outline, accessible name, keyboard-focusable controls (WCAG AA contrast reported unavailable — no native measurement); static hunt/analyze path (Grep+Read, no browser) covers the same landmark/heading/name subset on page-level documents",
+      "summary": "Accessibility baseline violation - mechanical accessibility-tree read at captured routes: landmarks, heading outline, accessible name, keyboard-focusable controls (WCAG AA contrast reported unavailable - no native measurement); static hunt/analyze path (Grep+Read, no browser) covers the same landmark/heading/name subset on page-level documents",
+      "semantic_hash": "50d23dfd85be18ec",
+      "local_semantic_hash": "246f249d68a49259"
     },
     "V-UX-04a": {
+      "id": "V-UX-04a",
       "severity": "MEDIUM",
-      "description": "Colour-only meaning — state, status, or category conveyed by colour alone; screenshot judgment (sub-classification of V-UX-04)"
+      "description": "Colour-only meaning — state, status, or category conveyed by colour alone; screenshot judgment (sub-classification of V-UX-04)",
+      "summary": "Colour-only meaning - state, status, or category conveyed by colour alone; screenshot judgment (sub-classification of V-UX-04)",
+      "semantic_hash": "ab7529aff2e1c18b"
     },
     "V-UX-05": {
+      "id": "V-UX-05",
       "severity": "HIGH",
-      "description": "Misleading data encoding — length-based bar/area without a zero baseline; magnitude shown without unit, period, or population; inconsistent precision within a column — reviewer judgment"
+      "description": "Misleading data encoding — length-based bar/area without a zero baseline; magnitude shown without unit, period, or population; inconsistent precision within a column — reviewer judgment",
+      "summary": "Misleading data encoding - length-based bar/area without a zero baseline; magnitude shown without unit, period, or population; inconsistent precision within a column - reviewer judgment",
+      "semantic_hash": "9b0fdf41fd849c20",
+      "local_semantic_hash": "05045ee783812b73"
     },
     "V-UX-06": {
+      "id": "V-UX-06",
       "severity": "MEDIUM",
-      "description": "Theme parity failure — content illegible, invisible or contrast-failing at the non-default colour scheme (fires only when DESIGN.md themes lists both light and dark)"
+      "description": "Theme parity failure — content illegible, invisible or contrast-failing at the non-default colour scheme (fires only when DESIGN.md themes lists both light and dark)",
+      "summary": "Theme parity failure - content illegible, invisible or contrast-failing at the non-default colour scheme (fires only when DESIGN.md themes lists both light and dark)",
+      "semantic_hash": "8cd88e7d520c427c"
     },
     "V-UX-07": {
+      "id": "V-UX-07",
       "severity": "MEDIUM",
-      "description": "Motion discipline — animation gates reading, or non-trivial motion lacks prefers-reduced-motion accommodation"
+      "description": "Motion discipline — animation gates reading, or non-trivial motion lacks prefers-reduced-motion accommodation",
+      "summary": "Motion discipline - animation gates reading, or non-trivial motion lacks prefers-reduced-motion accommodation",
+      "semantic_hash": "b9f7533a9dc6f9b7",
+      "local_semantic_hash": "d8570254f6338099"
     },
     "V-UX-08": {
+      "id": "V-UX-08",
       "severity": "MEDIUM",
-      "description": "Visual anti-slop — chrome added without meaning: nested cards, borders repairing hierarchy that spacing should carry, decorative gradients or glass, metric-box grid substituted for a composed relationship"
+      "description": "Visual anti-slop — chrome added without meaning: nested cards, borders repairing hierarchy that spacing should carry, decorative gradients or glass, metric-box grid substituted for a composed relationship",
+      "summary": "Visual anti-slop - chrome added without meaning: nested cards, borders repairing hierarchy that spacing should carry, decorative gradients or glass, metric-box grid substituted for a composed relationship",
+      "semantic_hash": "3a72d510ab1786d5",
+      "local_semantic_hash": "7865498166854e6d"
+    },
+    "V-WORKTREE-01": {
+      "id": "V-WORKTREE-01",
+      "severity": "HIGH",
+      "description": "Worktree leak — stale worktree not cleaned after batch operation",
+      "summary": "Worktree leak - stale worktree not cleaned after batch operation",
+      "semantic_hash": "e699254c3e6c7987",
+      "local_semantic_hash": "604b0d206adfe3ec"
+    },
+    "V-WORKTREE-02": {
+      "id": "V-WORKTREE-02",
+      "severity": "MEDIUM",
+      "description": "Missing worktree-state.json persistence during worktree session",
+      "summary": "Missing worktree-state.json persistence during worktree session",
+      "semantic_hash": "c7d71dc3fa9b439d"
+    },
+    "V-WORKTREE-03": {
+      "id": "V-WORKTREE-03",
+      "severity": "MEDIUM",
+      "description": "Worktree retains branch checkout lock after its PR reached mergeable state (CI green + `ai-review:LGTM` + no conflict) — see `worktree-release.md`",
+      "summary": "Worktree retains branch checkout lock after its PR reached mergeable state (CI green + ai-review:LGTM + no conflict) - see worktree-release.md",
+      "semantic_hash": "7369d8a86765b89e"
+    },
+    "V-YAGNI-01": {
+      "id": "V-YAGNI-01",
+      "severity": "HIGH",
+      "description": "Feature built for hypothetical future need",
+      "summary": "Feature built for hypothetical future need",
+      "semantic_hash": "594d63773d3d6c91",
+      "local_semantic_hash": "a8cb09b15d51bcce"
+    },
+    "V-YAGNI-02": {
+      "id": "V-YAGNI-02",
+      "severity": "MEDIUM",
+      "description": "Premature abstraction without 3+ consumers",
+      "summary": "Premature abstraction without 3+ consumers",
+      "semantic_hash": "5048e925ebaafcce",
+      "local_semantic_hash": "22e602d3b66fffe0"
+    },
+    "V-YAGNI-03": {
+      "id": "V-YAGNI-03",
+      "severity": "MEDIUM",
+      "description": "Premature abstraction with single consumer (anti-slop)",
+      "summary": "Premature abstraction with single consumer (anti-slop)",
+      "semantic_hash": "cd222e257220a12a",
+      "local_semantic_hash": "1178a3a2ceb4d551"
     }
   }
 }
