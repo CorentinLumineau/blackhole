@@ -94,7 +94,7 @@ jobs:
           bun -e "const s = Bun.spawnSync(['git', 'status', '--porcelain'], { stdout: 'pipe' }).stdout.toString().trim(); if (s) { console.error('Error: Uncommitted changes after build. Run bun run build locally.\n' + s); Bun.spawnSync(['git', 'diff'], { stdio: ['inherit', 'inherit', 'inherit'] }); process.exit(1); }"
 
       - name: Run install:verify
-        run: bun run install:verify
+        run: bun run install:verify --allow-uninstalled
 
   # Non-blocking for branch protection: protocol-conformance does not `needs` this job, so the
   # required aggregate still reports when the Mac mini pool is offline (#1976).
@@ -141,7 +141,7 @@ jobs:
           bun -e "const s = Bun.spawnSync(['git', 'status', '--porcelain'], { stdout: 'pipe' }).stdout.toString().trim(); if (s) { console.error('Error: Uncommitted changes after build. Run bun run build locally.\n' + s); Bun.spawnSync(['git', 'diff'], { stdio: ['inherit', 'inherit', 'inherit'] }); process.exit(1); }"
 
       - name: Run install:verify
-        run: bun run install:verify
+        run: bun run install:verify --allow-uninstalled
 
   claude-plugin-validate:
     name: Claude Plugin Validate (ubuntu-latest)

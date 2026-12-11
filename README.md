@@ -248,7 +248,7 @@ bun run build            # regenerates every git-tracked target: Cursor, Claude,
 bun test
 bun run verify           # structural + V-code checks across all built targets
 bun run doctor            # campaign bootstrap preflight
-bun run install:verify   # read-only workstation install audit (Cursor/Claude/Gemini/Codex/skills.sh/Unharnessed)
+bun run install:verify   # read-only workstation install audit (exits 1 on FAIL/PARTIAL/0 installed; flags: --require <platform>, --allow-partial, --allow-uninstalled, --workspace <dir>)
 ```
 
 | Layer | Path(s) | Role |

@@ -13,88 +13,180 @@ import {
   checkGeminiRow,
   checkSkillsShGlobalRow,
   checkUnharnessedRow,
+  CLAUDE_PLUGIN_KEY,
   exitCodeFromInstallChecks,
+  parseInstallVerifyArgs,
+  runInstallChecks,
   type InstallCheck,
 } from './install-verify';
 
-const CODEX_ARTIFACTS = ['.codex-plugin', 'codex-skills', 'codex-agents', 'codex-marketplace.json'];
+const REPO_ROOT = path.resolve(import.meta.dir, '..');
+const INSTALL_VERIFY_SCRIPT = path.join(REPO_ROOT, 'scripts', 'install-verify.ts');
 
-function writeCodexArtifact(repoRoot: string, name: string): void {
-  const target = path.join(repoRoot, name);
-  if (name.endsWith('.json')) {
-    fs.writeFileSync(target, '{}');
-  } else {
-    fs.mkdirSync(target, { recursive: true });
-  }
+function runCli(args: string[], homeDir: string) {
+  return Bun.spawnSync(['bun', 'run', INSTALL_VERIFY_SCRIPT, ...args], {
+    cwd: REPO_ROOT,
+    env: { ...process.env, HOME: homeDir, USERPROFILE: homeDir },
+    stdout: 'pipe',
+    stderr: 'pipe',
+  });
+}
+
+function writeClaudeRegistry(homeDir: string, payload: unknown): void {
+  const pluginsDir = path.join(homeDir, '.claude', 'plugins');
+  fs.mkdirSync(pluginsDir, { recursive: true });
+  fs.writeFileSync(path.join(pluginsDir, 'installed_plugins.json'), JSON.stringify(payload));
 }
 
 describe('checkCursorRow', () => {
-  test('PASS when all expected bc agents present', () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-cursor-'));
-    const agentsDir = path.join(root, '.cursor', 'agents');
+  test('NOT_INSTALLED when no local plugin or workspace install exists', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-cursor-'));
+    const check = checkCursorRow(home);
+    expect(check.status).toBe('NOT_INSTALLED');
+    expect(check.platform).toBe('Cursor');
+  });
+
+  test('PASS when ~/.cursor/plugins/local/blackhole has all expected agents', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-cursor-'));
+    const agentsDir = path.join(home, '.cursor', 'plugins', 'local', 'blackhole', 'agents');
     fs.mkdirSync(agentsDir, { recursive: true });
     for (const name of EXPECTED_BC_AGENTS) {
       fs.writeFileSync(path.join(agentsDir, name), '# agent\n');
     }
 
-    const check = checkCursorRow(root);
+    const check = checkCursorRow(home);
     expect(check.status).toBe('PASS');
     expect(check.platform).toBe('Cursor');
   });
 
-  test(`PARTIAL when 1-${EXPECTED_BC_AGENTS.length - 1} of ${EXPECTED_BC_AGENTS.length} agents present`, () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-cursor-'));
-    const agentsDir = path.join(root, '.cursor', 'agents');
+  test(`PARTIAL when ~/.cursor/plugins/local/blackhole has 1-${EXPECTED_BC_AGENTS.length - 1} of ${EXPECTED_BC_AGENTS.length} agents`, () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-cursor-'));
+    const agentsDir = path.join(home, '.cursor', 'plugins', 'local', 'blackhole', 'agents');
     fs.mkdirSync(agentsDir, { recursive: true });
     for (const name of EXPECTED_BC_AGENTS.slice(0, 3)) {
       fs.writeFileSync(path.join(agentsDir, name), '# agent\n');
     }
 
-    const check = checkCursorRow(root);
+    const check = checkCursorRow(home);
     expect(check.status).toBe('PARTIAL');
   });
 
-  test(`FAIL when agents directory missing (0/${EXPECTED_BC_AGENTS.length})`, () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-cursor-'));
-    const check = checkCursorRow(root);
+  test('PARTIAL when ~/.cursor/plugins/local/blackhole exists without agents/', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-cursor-'));
+    fs.mkdirSync(path.join(home, '.cursor', 'plugins', 'local', 'blackhole'), { recursive: true });
+
+    const check = checkCursorRow(home);
+    expect(check.status).toBe('PARTIAL');
+  });
+
+  test.skipIf(!supportsSymlinks())('FAIL when ~/.cursor/plugins/local/blackhole is a broken symlink', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-cursor-'));
+    const localDir = path.join(home, '.cursor', 'plugins', 'local');
+    fs.mkdirSync(localDir, { recursive: true });
+    fs.symlinkSync(path.join(home, 'missing-target'), path.join(localDir, 'blackhole'));
+
+    const check = checkCursorRow(home);
     expect(check.status).toBe('FAIL');
+  });
+
+  test('PASS when explicit workspace has all expected .cursor/agents files', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-cursor-home-'));
+    const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-cursor-ws-'));
+    const agentsDir = path.join(workspace, '.cursor', 'agents');
+    fs.mkdirSync(agentsDir, { recursive: true });
+    for (const name of EXPECTED_BC_AGENTS) {
+      fs.writeFileSync(path.join(agentsDir, name), '# agent\n');
+    }
+
+    const check = checkCursorRow(home, workspace);
+    expect(check.status).toBe('PASS');
+  });
+
+  test('PARTIAL when explicit workspace .cursor/agents has incomplete agents', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-cursor-home-'));
+    const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-cursor-ws-'));
+    const agentsDir = path.join(workspace, '.cursor', 'agents');
+    fs.mkdirSync(agentsDir, { recursive: true });
+    fs.writeFileSync(path.join(agentsDir, EXPECTED_BC_AGENTS[0]), '# agent\n');
+
+    const check = checkCursorRow(home, workspace);
+    expect(check.status).toBe('PARTIAL');
   });
 });
 
 describe('checkClaudeRow', () => {
-  test('PASS when both marketplace.json and an agent .md file present', () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-claude-'));
-    fs.mkdirSync(path.join(root, '.claude-plugin'), { recursive: true });
-    fs.writeFileSync(path.join(root, '.claude-plugin', 'marketplace.json'), '{}');
-    fs.mkdirSync(path.join(root, '.claude', 'agents'), { recursive: true });
-    fs.writeFileSync(path.join(root, '.claude', 'agents', 'coordinator.md'), '# agent\n');
+  test('NOT_INSTALLED when installed_plugins.json does not exist', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-claude-'));
+    const check = checkClaudeRow(home);
+    expect(check.status).toBe('NOT_INSTALLED');
+  });
 
-    const check = checkClaudeRow(root);
+  test('NOT_INSTALLED when blackhole@blackhole-marketplace is absent from installed_plugins.json', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-claude-'));
+    writeClaudeRegistry(home, { plugins: { 'other@marketplace': [{ scope: 'user', installPath: home }] } });
+
+    const check = checkClaudeRow(home);
+    expect(check.status).toBe('NOT_INSTALLED');
+  });
+
+  test('PASS when blackhole@blackhole-marketplace entry points to an existing install directory', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-claude-'));
+    const installDir = path.join(home, '.claude', 'plugins', 'cache', 'blackhole-marketplace', 'blackhole', '1.0.0');
+    fs.mkdirSync(installDir, { recursive: true });
+    writeClaudeRegistry(home, {
+      plugins: { [CLAUDE_PLUGIN_KEY]: [{ scope: 'user', version: '1.0.0', installPath: installDir }] },
+    });
+
+    const check = checkClaudeRow(home);
     expect(check.status).toBe('PASS');
-    expect(check.detail).toMatch(/repo-local/);
   });
 
-  test('PARTIAL when only marketplace.json present', () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-claude-'));
-    fs.mkdirSync(path.join(root, '.claude-plugin'), { recursive: true });
-    fs.writeFileSync(path.join(root, '.claude-plugin', 'marketplace.json'), '{}');
+  test('FAIL when registered installPath does not exist on disk', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-claude-'));
+    const missingDir = path.join(home, '.claude', 'plugins', 'cache', 'blackhole-marketplace', 'blackhole', '1.0.0');
+    writeClaudeRegistry(home, {
+      plugins: { [CLAUDE_PLUGIN_KEY]: [{ scope: 'user', version: '1.0.0', installPath: missingDir }] },
+    });
 
-    const check = checkClaudeRow(root);
+    const check = checkClaudeRow(home);
+    expect(check.status).toBe('FAIL');
+    expect(check.detail).toContain('missing');
+  });
+
+  test('PARTIAL when registered entry lacks installPath', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-claude-'));
+    writeClaudeRegistry(home, {
+      plugins: { [CLAUDE_PLUGIN_KEY]: [{ scope: 'user', version: '1.0.0' }] },
+    });
+
+    const check = checkClaudeRow(home);
     expect(check.status).toBe('PARTIAL');
   });
 
-  test('PARTIAL when only an agent .md file present', () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-claude-'));
-    fs.mkdirSync(path.join(root, '.claude', 'agents'), { recursive: true });
-    fs.writeFileSync(path.join(root, '.claude', 'agents', 'reviewer.md'), '# agent\n');
+  test('PARTIAL when one installPath exists and another is missing', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-claude-'));
+    const existingDir = path.join(home, 'valid-install');
+    fs.mkdirSync(existingDir, { recursive: true });
+    writeClaudeRegistry(home, {
+      plugins: {
+        [CLAUDE_PLUGIN_KEY]: [
+          { scope: 'user', installPath: existingDir },
+          { scope: 'project', installPath: path.join(home, 'missing-install') },
+        ],
+      },
+    });
 
-    const check = checkClaudeRow(root);
+    const check = checkClaudeRow(home);
     expect(check.status).toBe('PARTIAL');
   });
 
-  test('FAIL when neither artifact present', () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-claude-'));
-    const check = checkClaudeRow(root);
+  test('FAIL when installed_plugins.json is malformed JSON', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-claude-'));
+    const pluginsDir = path.join(home, '.claude', 'plugins');
+    fs.mkdirSync(pluginsDir, { recursive: true });
+    fs.writeFileSync(path.join(pluginsDir, 'installed_plugins.json'), '{not json');
+
+    const check = checkClaudeRow(home);
     expect(check.status).toBe('FAIL');
   });
 });
@@ -146,34 +238,71 @@ describe('checkGeminiRow', () => {
     expect(check.status).toBe('FAIL');
   });
 
-  test('PASS (not installed) when neither present', () => {
+  test('NOT_INSTALLED when neither present', () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-gemini-'));
     const check = checkGeminiRow(home);
-    expect(check.status).toBe('PASS');
+    expect(check.status).toBe('NOT_INSTALLED');
   });
 });
 
 describe('checkCodexRow', () => {
-  test('PASS when all 4 committed artifacts present', () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-codex-'));
-    for (const name of CODEX_ARTIFACTS) writeCodexArtifact(root, name);
+  test('NOT_INSTALLED when no ~/.codex blackhole plugin or skill exists', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-codex-'));
+    const check = checkCodexRow(home);
+    expect(check.status).toBe('NOT_INSTALLED');
+  });
 
-    const check = checkCodexRow(root);
+  test('PASS when ~/.codex/plugins/blackhole has manifest and skill', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-codex-'));
+    const pluginDir = path.join(home, '.codex', 'plugins', 'blackhole');
+    fs.mkdirSync(path.join(pluginDir, '.codex-plugin'), { recursive: true });
+    fs.writeFileSync(path.join(pluginDir, '.codex-plugin', 'plugin.json'), '{}');
+    fs.mkdirSync(path.join(pluginDir, 'codex-skills', 'blackhole'), { recursive: true });
+    fs.writeFileSync(path.join(pluginDir, 'codex-skills', 'blackhole', 'SKILL.md'), '# skill\n');
+
+    const check = checkCodexRow(home);
     expect(check.status).toBe('PASS');
   });
 
-  test('PARTIAL when some artifacts present', () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-codex-'));
-    writeCodexArtifact(root, '.codex-plugin');
-    writeCodexArtifact(root, 'codex-marketplace.json');
+  test('PASS when ~/.codex/plugins/cache/blackhole-codex/blackhole has manifest and skill', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-codex-'));
+    const cacheDir = path.join(home, '.codex', 'plugins', 'cache', 'blackhole-codex', 'blackhole');
+    fs.mkdirSync(path.join(cacheDir, '.codex-plugin'), { recursive: true });
+    fs.writeFileSync(path.join(cacheDir, '.codex-plugin', 'plugin.json'), '{}');
+    fs.mkdirSync(path.join(cacheDir, 'codex-skills', 'blackhole'), { recursive: true });
+    fs.writeFileSync(path.join(cacheDir, 'codex-skills', 'blackhole', 'SKILL.md'), '# skill\n');
 
-    const check = checkCodexRow(root);
+    const check = checkCodexRow(home);
+    expect(check.status).toBe('PASS');
+  });
+
+  test('PASS when ~/.codex/skills/blackhole/SKILL.md exists', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-codex-'));
+    const skillDir = path.join(home, '.codex', 'skills', 'blackhole');
+    fs.mkdirSync(skillDir, { recursive: true });
+    fs.writeFileSync(path.join(skillDir, 'SKILL.md'), '# skill\n');
+
+    const check = checkCodexRow(home);
+    expect(check.status).toBe('PASS');
+  });
+
+  test('PARTIAL when ~/.codex/plugins/blackhole is missing skill file', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-codex-'));
+    const pluginDir = path.join(home, '.codex', 'plugins', 'blackhole');
+    fs.mkdirSync(path.join(pluginDir, '.codex-plugin'), { recursive: true });
+    fs.writeFileSync(path.join(pluginDir, '.codex-plugin', 'plugin.json'), '{}');
+
+    const check = checkCodexRow(home);
     expect(check.status).toBe('PARTIAL');
   });
 
-  test('FAIL when no artifacts present', () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-codex-'));
-    const check = checkCodexRow(root);
+  test.skipIf(!supportsSymlinks())('FAIL when ~/.codex/plugins/blackhole is a broken symlink', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-codex-'));
+    const pluginsDir = path.join(home, '.codex', 'plugins');
+    fs.mkdirSync(pluginsDir, { recursive: true });
+    fs.symlinkSync(path.join(home, 'missing-target'), path.join(pluginsDir, 'blackhole'));
+
+    const check = checkCodexRow(home);
     expect(check.status).toBe('FAIL');
   });
 });
@@ -203,18 +332,18 @@ describe('checkSkillsShGlobalRow', () => {
     expect(check.status).toBe('PARTIAL');
   });
 
-  test('PASS when neither present', () => {
+  test('NOT_INSTALLED when neither present', () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-skillssh-'));
     const check = checkSkillsShGlobalRow(home);
-    expect(check.status).toBe('PASS');
+    expect(check.status).toBe('NOT_INSTALLED');
   });
 });
 
 describe('checkAgentsSkillsDirRow', () => {
-  test('PASS when dir does not exist', () => {
+  test('NOT_INSTALLED when dir does not exist', () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-dir-'));
     const check = checkAgentsSkillsDirRow(home);
-    expect(check.status).toBe('PASS');
+    expect(check.status).toBe('NOT_INSTALLED');
   });
 
   test('PASS when dir exists and is empty', () => {
@@ -254,17 +383,16 @@ describe('checkAgentsSkillsDirRow', () => {
 });
 
 describe('checkUnharnessedRow', () => {
-  const repoRoot = path.resolve(import.meta.dir, '..');
   const mkHome = () => fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-uh-'));
 
-  test('PASS (not installed) when no skill folder holds blackhole', () => {
-    expect(checkUnharnessedRow(mkHome())).toEqual({ platform: 'Unharnessed', status: 'PASS', detail: 'not installed' });
+  test('NOT_INSTALLED when no skill folder holds blackhole', () => {
+    expect(checkUnharnessedRow(mkHome())).toEqual({ platform: 'Unharnessed', status: 'NOT_INSTALLED', detail: 'not installed' });
   });
 
   test.skipIf(!supportsSymlinks())('PASS when ~/.agents/skills/blackhole links a full plugin root', () => {
     const home = mkHome();
     fs.mkdirSync(path.join(home, '.agents', 'skills'), { recursive: true });
-    fs.symlinkSync(repoRoot, path.join(home, '.agents', 'skills', 'blackhole'));
+    fs.symlinkSync(REPO_ROOT, path.join(home, '.agents', 'skills', 'blackhole'));
     expect(checkUnharnessedRow(home).status).toBe('PASS');
   });
 
@@ -313,9 +441,41 @@ describe('checkBrokenSymlinksRow', () => {
     expect(check.status).toBe('FAIL');
   });
 
-  test('PASS when scan directories do not exist', () => {
+  test('NOT_INSTALLED when scan directories do not exist', () => {
     const check = checkBrokenSymlinksRow(['/nonexistent/plugins', '/nonexistent/skills']);
-    expect(check.status).toBe('PASS');
+    expect(check.status).toBe('NOT_INSTALLED');
+  });
+});
+
+describe('parseInstallVerifyArgs', () => {
+  test('parses repeatable --require, --allow-partial, and --allow-uninstalled', () => {
+    const parsed = parseInstallVerifyArgs([
+      '--require',
+      'claude',
+      '--require',
+      'unharnessed',
+      '--allow-partial',
+      '--allow-uninstalled',
+    ]);
+    expect(parsed.error).toBeUndefined();
+    expect(parsed.options).toEqual({
+      require: ['claude', 'unharnessed'],
+      allowPartial: true,
+      allowUninstalled: true,
+      workspaceDir: undefined,
+    });
+  });
+
+  test('treats --ci as alias for --allow-uninstalled', () => {
+    const parsed = parseInstallVerifyArgs(['--ci']);
+    expect(parsed.error).toBeUndefined();
+    expect(parsed.options.allowUninstalled).toBe(true);
+  });
+
+  test('rejects unknown flags and unknown --require platforms', () => {
+    expect(parseInstallVerifyArgs(['--bogus']).error).toContain('--bogus');
+    expect(parseInstallVerifyArgs(['--require', 'unknown-harness']).error).toContain('unknown-harness');
+    expect(parseInstallVerifyArgs(['--require']).error).toContain('--require');
   });
 });
 
@@ -326,13 +486,91 @@ describe('exitCodeFromInstallChecks', () => {
       { platform: 'Gemini', status: 'FAIL' },
     ];
     expect(exitCodeFromInstallChecks(checks)).toBe(1);
+    expect(exitCodeFromInstallChecks(checks, { allowUninstalled: true, allowPartial: true })).toBe(1);
   });
 
-  test('exit 0 when all rows are PASS or PARTIAL', () => {
+  test('exit 1 when any row is PARTIAL by default, 0 when --allow-partial is set', () => {
     const checks: InstallCheck[] = [
       { platform: 'Cursor', status: 'PASS' },
       { platform: 'Gemini', status: 'PARTIAL' },
     ];
-    expect(exitCodeFromInstallChecks(checks)).toBe(0);
+    expect(exitCodeFromInstallChecks(checks)).toBe(1);
+    expect(exitCodeFromInstallChecks(checks, { allowPartial: true })).toBe(0);
+  });
+
+  test('exit 1 when zero harnesses are installed, 0 when --allow-uninstalled is set', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-empty-'));
+    const checks = runInstallChecks(home);
+    expect(checks.every((c) => c.status === 'NOT_INSTALLED')).toBe(true);
+    expect(exitCodeFromInstallChecks(checks)).toBe(1);
+    expect(exitCodeFromInstallChecks(checks, { allowUninstalled: true })).toBe(0);
+  });
+
+  test('exit 1 when only non-harness health rows PASS and zero harnesses are installed', () => {
+    const checks: InstallCheck[] = [
+      { platform: 'Cursor', status: 'NOT_INSTALLED' },
+      { platform: 'Claude', status: 'NOT_INSTALLED' },
+      { platform: '~/.agents/skills/', status: 'PASS' },
+      { platform: 'Broken symlinks', status: 'PASS' },
+    ];
+    expect(exitCodeFromInstallChecks(checks)).toBe(1);
+    expect(exitCodeFromInstallChecks(checks, { allowUninstalled: true })).toBe(0);
+  });
+
+  test('enforces --require <platform> strictly', () => {
+    const checks: InstallCheck[] = [
+      { platform: 'Claude', status: 'PASS' },
+      { platform: 'Unharnessed', status: 'NOT_INSTALLED' },
+      { platform: 'Gemini', status: 'PARTIAL' },
+    ];
+    expect(exitCodeFromInstallChecks(checks, { require: ['claude'], allowPartial: true })).toBe(0);
+    expect(exitCodeFromInstallChecks(checks, { require: ['claude', 'unharnessed'], allowPartial: true })).toBe(1);
+    expect(exitCodeFromInstallChecks(checks, { require: ['gemini'], allowPartial: true })).toBe(1);
+  });
+});
+
+describe('install:verify CLI', () => {
+  test('clean host prints 0 PASS, NOT_INSTALLED rows, and exits 1', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-cli-clean-'));
+    const res = runCli([], home);
+    const stdout = res.stdout.toString();
+    expect(res.exitCode).toBe(1);
+    expect(stdout).toContain('0 PASS');
+    expect(stdout).toContain('NOT_INSTALLED');
+  });
+
+  test('clean host with --allow-uninstalled exits 0', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-cli-ci-'));
+    const res = runCli(['--allow-uninstalled'], home);
+    expect(res.exitCode).toBe(0);
+    expect(res.stdout.toString()).toContain('0 PASS');
+  });
+
+  test('skill-only Unharnessed copy prints PARTIAL and exits 1', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-cli-uh-'));
+    const dir = path.join(home, '.unharnessed', 'skills', 'blackhole');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'SKILL.md'), '---\nname: blackhole\n---\n');
+
+    const res = runCli([], home);
+    expect(res.exitCode).toBe(1);
+    expect(res.stdout.toString()).toContain('PARTIAL');
+  });
+
+  test('--require claude exits 0 only when installed_plugins.json has a valid entry whose directory exists', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'install-verify-cli-claude-'));
+    expect(runCli(['--require', 'claude'], home).exitCode).toBe(1);
+
+    const missingInstallDir = path.join(home, 'missing-plugin-dir');
+    writeClaudeRegistry(home, {
+      plugins: { [CLAUDE_PLUGIN_KEY]: [{ scope: 'user', version: '1.8.1', installPath: missingInstallDir }] },
+    });
+    expect(runCli(['--require', 'claude'], home).exitCode).toBe(1);
+
+    fs.mkdirSync(missingInstallDir, { recursive: true });
+    const res = runCli(['--require', 'claude'], home);
+    expect(res.exitCode).toBe(0);
+    expect(res.stdout.toString()).toContain('Claude');
+    expect(res.stdout.toString()).toContain('PASS');
   });
 });
