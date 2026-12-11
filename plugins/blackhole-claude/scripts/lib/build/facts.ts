@@ -9,6 +9,14 @@
 
 export const RULES_LIST = ['blackhole-protocol.md', 'blackhole-state.md', 'blackhole-vcodes.md', 'doc-governance.md', 'opportunistic-fix.md'];
 
+/** Always-on rules emitted into `.claude/rules/` and `plugins/blackhole-claude/rules/`. The three
+ *  large references (`blackhole-vcodes.md`, `blackhole-state.md`, `doc-governance.md`) stay in
+ *  `skills/blackhole/references/` and are loaded on demand via pointers in `blackhole-protocol.md`. */
+export const CLAUDE_RULES_LIST = ['blackhole-protocol.md', 'opportunistic-fix.md'];
+
+/** Hard byte ceiling for always-on Claude rules (`.claude/rules/*.md` and `plugins/blackhole-claude/rules/*.md`, ~3,500 tokens). */
+export const CLAUDE_RULES_BYTE_CEILING = 14_000;
+
 /** The 8 agent files — bare names (no prefix) since the Blackhole rename (#64). */
 export const AGENT_NAMES = ['coordinator', 'orchestrator', 'planner', 'implementer', 'reviewer', 'router', 'investigator', 'hunter', 'auditor'] as const;
 export const AGENT_MD_FILES = new Set(AGENT_NAMES.map((n) => `${n}.md`));

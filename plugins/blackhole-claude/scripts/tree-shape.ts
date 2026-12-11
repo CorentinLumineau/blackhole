@@ -201,6 +201,15 @@ export const claudeDistributionTreeErrors = (
   errors.push(
     ...validatePluginTreeShape(destRoot, null, { treePrefix: '', manifest: '' }, rulesList)
   );
+  const rulesDir = path.join(destRoot, 'rules');
+  if (fs.existsSync(rulesDir)) {
+    const allowed = new Set(rulesList);
+    for (const file of fs.readdirSync(rulesDir).sort()) {
+      if (file.endsWith('.md') && !allowed.has(file)) {
+        errors.push(`Claude bundle: unexpected rule rules/${file}`);
+      }
+    }
+  }
 
   const manifestPath = path.join(destRoot, '.claude-plugin', 'plugin.json');
   if (!fs.existsSync(manifestPath)) {

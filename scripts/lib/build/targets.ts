@@ -12,7 +12,7 @@ import {
   AGENT_NAMES,
   AGENT_MD_FILES,
   AGENT_YAML_FILES,
-  RULES_LIST,
+  CLAUDE_RULES_LIST, RULES_LIST,
 } from './facts.ts';
 import {
   root,
@@ -26,7 +26,7 @@ import {
   CLAUDE_DISTRIBUTION_ROOT,
   CLAUDE_DISTRIBUTION_CITED_AGENT_DIR,
   CLAUDE_DISTRIBUTION_CITED_VCODES,
-  CLAUDE_NATIVE_ROOT,
+  CLAUDE_NATIVE_ROOT, CLAUDE_NATIVE_VCODES,
   AGENT_PLUGINS_DISTRIBUTION_ROOT,
   AGENT_PLUGINS_DISTRIBUTION_AGENT_DIR,
   AGENT_PLUGINS_DISTRIBUTION_VCODES,
@@ -117,16 +117,16 @@ export const compileClaudeNativeTarget = () => {
     'agents',
     path.join(root, '.claude', 'agents'),
     '.claude',
-    '.claude/rules/blackhole-vcodes.md',
+    CLAUDE_NATIVE_VCODES,
     'claude',
     true
   );
-  for (const rule of RULES_LIST) {
+  for (const rule of CLAUDE_RULES_LIST) {
     processFile(
       path.join(srcDir, 'references', rule),
       path.join(root, '.claude', 'rules', rule),
       '.claude',
-      '.claude/rules/blackhole-vcodes.md',
+      CLAUDE_NATIVE_VCODES,
       'claude'
     );
   }
@@ -134,14 +134,14 @@ export const compileClaudeNativeTarget = () => {
     path.join(srcDir, 'SKILL.md'),
     path.join(root, '.claude', 'skills', 'blackhole', 'SKILL.md'),
     '.claude',
-    '.claude/rules/blackhole-vcodes.md',
+    CLAUDE_NATIVE_VCODES,
     'claude'
   );
   compileFolder(
     'references',
     path.join(root, '.claude', 'skills', 'blackhole', 'references'),
     '.claude',
-    '.claude/rules/blackhole-vcodes.md',
+    CLAUDE_NATIVE_VCODES,
     'claude'
   );
   // ADR-065: no guard hooks ship, only the staging gate's pattern data; drop the registrations
@@ -219,7 +219,7 @@ export const generateClaudePluginManifests = (claudeDistRoot: string) => {
   const claudeBundleAgentFiles = fs.existsSync(claudeBundleAgentsDir)
     ? fs.readdirSync(claudeBundleAgentsDir).filter((f) => AGENT_MD_FILES.has(f))
     : [];
-  const claudeDistErrors = claudeDistributionTreeErrors(claudeDistRoot, claudeBundleAgentFiles, AGENT_NAMES.length, RULES_LIST);
+  const claudeDistErrors = claudeDistributionTreeErrors(claudeDistRoot, claudeBundleAgentFiles, AGENT_NAMES.length, CLAUDE_RULES_LIST);
   if (claudeDistErrors.length) throw new Error(claudeDistErrors.join('; '));
 
   const marketplaceJson = buildClaudeMarketplace(pluginMeta);
