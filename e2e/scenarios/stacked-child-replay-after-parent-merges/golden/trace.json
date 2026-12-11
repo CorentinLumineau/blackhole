@@ -1,0 +1,93 @@
+[
+  {
+    "step": 1,
+    "kind": "run",
+    "name": "forge-sync",
+    "args": [],
+    "exit": 0,
+    "stdout": "Forge sync: 2 in queue, +2 new (#11, #12), 0 closed, 0 PR linked, 0 landed, 0 released, 0 rechecked\n"
+  },
+  {
+    "step": 2,
+    "kind": "forge_event",
+    "name": "open-pr",
+    "args": [
+      11,
+      "blackhole/issue-11"
+    ],
+    "exit": 0,
+    "stdout": ""
+  },
+  {
+    "step": 3,
+    "kind": "forge_event",
+    "name": "open-pr",
+    "args": [
+      12,
+      "blackhole/issue-12"
+    ],
+    "exit": 0,
+    "stdout": ""
+  },
+  {
+    "step": 4,
+    "kind": "run",
+    "name": "forge-sync",
+    "args": [],
+    "exit": 0,
+    "stdout": "Forge sync: 2 in queue, +0 new, 0 closed, 2 PR linked (#11, #12), 0 landed, 0 released, 0 rechecked\n"
+  },
+  {
+    "step": 5,
+    "kind": "forge_event",
+    "name": "check-run",
+    "args": [
+      13,
+      "ci",
+      "success"
+    ],
+    "exit": 0,
+    "stdout": ""
+  },
+  {
+    "step": 6,
+    "kind": "forge_event",
+    "name": "review",
+    "args": [
+      13,
+      "APPROVE"
+    ],
+    "exit": 0,
+    "stdout": ""
+  },
+  {
+    "step": 7,
+    "kind": "forge_event",
+    "name": "merge-pr",
+    "args": [
+      13,
+      "squash"
+    ],
+    "exit": 0,
+    "stdout": ""
+  },
+  {
+    "step": 8,
+    "kind": "forge_event",
+    "name": "rebase",
+    "args": [
+      14,
+      "main"
+    ],
+    "exit": 0,
+    "stdout": ""
+  },
+  {
+    "step": 9,
+    "kind": "run",
+    "name": "forge-sync",
+    "args": [],
+    "exit": 0,
+    "stdout": "Forge sync: 2 in queue, +0 new, 1 closed (#11), 0 PR linked, 0 landed, 0 released, 0 rechecked\n"
+  }
+]

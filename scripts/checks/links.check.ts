@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { parseMdFrontmatter } from '../lib/build/content.ts';
+import { CLAUDE_NATIVE_GENERATED_DIRS, COMMITTED_TARGET_TREES } from '../lib/build/paths.ts';
 import { root, read, type CheckResult } from './check-utils.ts';
 import { walkMdFilesAbs } from '../lib/check-common.ts';
 import { fencedLineMask } from '../lib/markdown-headings.ts';
@@ -133,8 +134,28 @@ export const findAdrCrossReferenceErrors = (
   return errors;
 };
 
-// V-LINK-01: src/**/*.md cross-references resolve on disk; documentation/decisions/*.md ADR
-// cross-references (related: frontmatter + inline ADR-NNN mentions) resolve locally.
+// Scans every compiled markdown output tree (derived from COMMITTED_TARGET_TREES + root SKILL.md)
+// so V-LINK-01 catches dead depth-shifted or unbundled links in built artifacts, not only in src/.
+export const findCompiledDeadMarkdownLinks = (repoRoot: string = root): string[] => {
+  const dirs = COMMITTED_TARGET_TREES.flatMap((t) =>
+    t.id === 'claude-native' ? CLAUDE_NATIVE_GENERATED_DIRS : t.paths.filter((p) => p.endsWith('/')),
+  );
+  const files = new Set<string>();
+  const rootSkill = path.join(repoRoot, 'SKILL.md');
+  if (fs.existsSync(rootSkill)) files.add(rootSkill);
+  for (const dir of dirs) {
+    for (const abs of walkMdFilesAbs(path.join(repoRoot, dir))) files.add(abs);
+  }
+  const errors: string[] = [];
+  for (const abs of files) {
+    const rel = path.relative(repoRoot, abs).split(path.sep).join('/');
+    errors.push(...findDeadMarkdownLinks(abs, fs.readFileSync(abs, 'utf-8'), rel));
+  }
+  return errors;
+};
+
+// V-LINK-01: src/**/*.md and compiled output cross-references resolve on disk;
+// documentation/decisions/*.md ADR cross-references (related: frontmatter + inline ADR-NNN mentions) resolve locally.
 const checkLinkIntegrity = (): CheckResult => {
   const errors: string[] = [];
 
@@ -144,6 +165,7 @@ const checkLinkIntegrity = (): CheckResult => {
     errors.push(...findDeadMarkdownLinks(abs, content, rel));
   }
 
+  errors.push(...findCompiledDeadMarkdownLinks(root));
   errors.push(...findAdrCrossReferenceErrors(root));
 
   if (errors.length) return { id: 'V-LINK-01', ok: false, detail: errors.join('; ') };

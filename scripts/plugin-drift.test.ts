@@ -3,11 +3,15 @@ import * as fs from 'fs';
 import * as path from 'path';
 import {
   PLUGIN_MARKETPLACE,
+  buildHostPluginState,
   checkPluginVersion,
   compareVersions,
+  declaresBlackholeSubmodule,
+  detectMultiHarnessDrift,
   listCachedVersions,
   parseVersion,
   pluginVersionWarning,
+  readHostPluginState,
   readInstalledPluginRows,
   readPluginVersionCheck,
 } from './lib/plugin-drift.ts';
@@ -85,5 +89,199 @@ describe('plugin version check', () => {
     } finally {
       fs.rmSync(home, { recursive: true, force: true });
     }
+  });
+
+  test('refreshHostPluginSnapshot derives sanitized host install state', () => {
+    const home = makeTempDir('plugin-snapshot-home');
+    try {
+      const pluginsDir = path.join(home, '.claude', 'plugins');
+      fs.mkdirSync(path.join(pluginsDir, 'cache', PLUGIN_MARKETPLACE, 'blackhole', '1.8.1'), { recursive: true });
+      fs.writeFileSync(
+        path.join(pluginsDir, 'installed_plugins.json'),
+        rowsFile([{ scope: 'user', version: '1.7.0' }, { scope: 'project', version: '1.8.1' }]),
+      );
+
+      const state = readHostPluginState({ running: '1.7.0', homeDir: home, pluginName: 'blackhole' });
+      expect(state).toMatchObject({
+        running: '1.7.0',
+        newest: '1.8.1',
+        behind: true,
+        installed_versions: ['1.7.0', '1.8.1'],
+        cached_versions: ['1.8.1'],
+      });
+      expect(buildHostPluginState('1.7.0', [{ version: '1.8.1', source: 'installed_plugins.json' }]).behind).toBe(true);
+
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('declaresBlackholeSubmodule', () => {
+  test('matches standard, quoted, and trailing-slash vendor/blackhole entries', () => {
+    expect(
+      declaresBlackholeSubmodule('[submodule "vendor/blackhole"]\n\tpath = vendor/blackhole\n\turl = https://example.com/blackhole.git\n'),
+    ).toBe(true);
+    expect(declaresBlackholeSubmodule('[submodule "bh"]\r\n  path = "vendor/blackhole/"\r\n')).toBe(true);
+  });
+
+  test('ignores comments and unrelated submodules', () => {
+    expect(declaresBlackholeSubmodule('# path = vendor/blackhole\n; path = vendor/blackhole\n')).toBe(false);
+    expect(declaresBlackholeSubmodule('[submodule "other"]\n\tpath = vendor/blackhole-docs\n')).toBe(false);
+    expect(declaresBlackholeSubmodule('')).toBe(false);
+  });
+});
+
+describe('detectMultiHarnessDrift', () => {
+  const repoRoot = '/virtual/repo';
+  const homeDir = '/virtual/home';
+  const vendoredPkg = path.join(repoRoot, 'vendor', 'blackhole', 'package.json');
+  const gitmodulesPath = path.join(repoRoot, '.gitmodules');
+  const claudeManifest = path.join(homeDir, '.claude', 'plugins', 'installed_plugins.json');
+  const geminiManifest = path.join(homeDir, '.gemini', 'config', 'plugins', 'blackhole', 'plugin.json');
+  const cursorManifest = path.join(homeDir, '.cursor', 'plugins', 'local', 'blackhole', '.cursor-plugin', 'plugin.json');
+  const codexDirectManifest = path.join(homeDir, '.codex', 'plugins', 'blackhole', '.codex-plugin', 'plugin.json');
+  const codexCacheRoot = path.join(homeDir, '.codex', 'plugins', 'cache', 'blackhole-codex', 'blackhole');
+
+  const run = (files: Record<string, string>, dirs: Record<string, string[]> = {}) =>
+    detectMultiHarnessDrift({
+      repoRoot,
+      homeDir,
+      readFile: (p) => files[p] ?? null,
+      listDir: (p) => dirs[p] ?? [],
+    });
+
+  const claudeFile = (rows: unknown[]) =>
+    JSON.stringify({ plugins: { [`blackhole@${PLUGIN_MARKETPLACE}`]: rows } });
+
+  test('returns not-vendored when vendor/blackhole and .gitmodules are absent', () => {
+    const report = run({});
+    expect(report.status).toBe('not-vendored');
+    expect(report.vendoredVersion).toBeNull();
+    expect(report.harnesses).toEqual([]);
+  });
+
+  test('returns not-vendored when .gitmodules declares only unrelated submodules', () => {
+    const report = run({
+      [gitmodulesPath]: '[submodule "vendor/other"]\n\tpath = vendor/other\n',
+    });
+    expect(report.status).toBe('not-vendored');
+  });
+
+  test('returns uninitialized-submodule when .gitmodules declares vendor/blackhole but package.json is missing', () => {
+    const report = run({
+      [gitmodulesPath]: '[submodule "vendor/blackhole"]\n\tpath = vendor/blackhole\n',
+    });
+    expect(report.status).toBe('uninitialized-submodule');
+    expect(report.detail).toContain('vendor/blackhole');
+    expect(report.detail).toContain('.gitmodules');
+  });
+
+  test('returns error when vendor/blackhole/package.json is malformed or missing version', () => {
+    expect(run({ [vendoredPkg]: '{bad json' }).status).toBe('error');
+    expect(run({ [vendoredPkg]: JSON.stringify({ name: 'blackhole' }) }).status).toBe('error');
+  });
+
+  test('matches all four harnesses when versions align', () => {
+    const report = run({
+      [vendoredPkg]: JSON.stringify({ version: '1.8.1' }),
+      [claudeManifest]: claudeFile([{ scope: 'user', version: '1.8.1' }]),
+      [geminiManifest]: JSON.stringify({ version: '1.8.1' }),
+      [cursorManifest]: JSON.stringify({ version: '1.8.1' }),
+      [codexDirectManifest]: JSON.stringify({ version: '1.8.1' }),
+    });
+    expect(report.status).toBe('ok');
+    expect(report.vendoredVersion).toBe('1.8.1');
+    expect(report.harnesses.map((h) => [h.harness, h.status])).toEqual([
+      ['claude', 'match'],
+      ['gemini', 'match'],
+      ['cursor', 'match'],
+      ['codex', 'match'],
+    ]);
+  });
+
+  test('marks absent harnesses as skip when only one harness is installed', () => {
+    const report = run({
+      [vendoredPkg]: JSON.stringify({ version: '1.8.1' }),
+      [geminiManifest]: JSON.stringify({ version: '1.8.1' }),
+    });
+    expect(report.status).toBe('ok');
+    expect(report.harnesses.map((h) => [h.harness, h.status])).toEqual([
+      ['claude', 'skip'],
+      ['gemini', 'match'],
+      ['cursor', 'skip'],
+      ['codex', 'skip'],
+    ]);
+  });
+
+  test('detects drift across Claude, Gemini, Cursor, and Codex naming both versions', () => {
+    const report = run({
+      [vendoredPkg]: JSON.stringify({ version: '1.8.1' }),
+      [claudeManifest]: claudeFile([
+        { scope: 'project', projectPath: repoRoot, version: '1.7.0' },
+        { scope: 'project', projectPath: '/other/repo', version: '0.1.0' },
+      ]),
+      [geminiManifest]: JSON.stringify({ version: '1.6.0' }),
+      [cursorManifest]: JSON.stringify({ version: '1.5.0' }),
+      [codexDirectManifest]: JSON.stringify({ version: '1.4.0' }),
+    });
+    expect(report.status).toBe('drift');
+    const byHarness = Object.fromEntries(report.harnesses.map((h) => [h.harness, h]));
+    expect(byHarness.claude).toMatchObject({ status: 'drift', mismatchedVersions: ['1.7.0'] });
+    expect(byHarness.claude.detail).toContain('1.8.1');
+    expect(byHarness.claude.detail).toContain('1.7.0');
+    expect(byHarness.claude.detail).not.toContain('0.1.0');
+
+    expect(byHarness.gemini).toMatchObject({ status: 'drift', mismatchedVersions: ['1.6.0'] });
+    expect(byHarness.gemini.detail).toContain('1.8.1');
+    expect(byHarness.gemini.detail).toContain('1.6.0');
+
+    expect(byHarness.cursor).toMatchObject({ status: 'drift', mismatchedVersions: ['1.5.0'] });
+    expect(byHarness.cursor.detail).toContain('1.8.1');
+    expect(byHarness.cursor.detail).toContain('1.5.0');
+
+    expect(byHarness.codex).toMatchObject({ status: 'drift', mismatchedVersions: ['1.4.0'] });
+    expect(byHarness.codex.detail).toContain('1.8.1');
+    expect(byHarness.codex.detail).toContain('1.4.0');
+  });
+
+  test('reads Codex plugin version from cached marketplace directory when direct install is absent', () => {
+    const cachedManifest = path.join(codexCacheRoot, '1.3.0', '.codex-plugin', 'plugin.json');
+    const report = run(
+      {
+        [vendoredPkg]: JSON.stringify({ version: '1.8.1' }),
+        [cachedManifest]: JSON.stringify({ version: '1.3.0' }),
+      },
+      { [codexCacheRoot]: ['1.3.0'] },
+    );
+    const codex = report.harnesses.find((h) => h.harness === 'codex');
+    expect(report.status).toBe('drift');
+    expect(codex).toMatchObject({ status: 'drift', mismatchedVersions: ['1.3.0'] });
+    expect(codex?.detail).toContain('1.8.1');
+    expect(codex?.detail).toContain('1.3.0');
+  });
+
+  test('reads the Cursor marketplace cache layout (<sha>/.claude-plugin/plugin.json) and reports drift', () => {
+    const cursorCacheRoot = path.join(homeDir, '.cursor', 'plugins', 'cache', PLUGIN_MARKETPLACE, 'blackhole');
+    const cachedManifest = path.join(cursorCacheRoot, '016dc5198ed0', '.claude-plugin', 'plugin.json');
+    const report = run(
+      {
+        [vendoredPkg]: JSON.stringify({ version: '1.8.1' }),
+        [cachedManifest]: JSON.stringify({ version: '0.22.0' }),
+      },
+      { [cursorCacheRoot]: ['016dc5198ed0'] },
+    );
+    const cursor = report.harnesses.find((h) => h.harness === 'cursor');
+    expect(cursor).toMatchObject({ status: 'drift', mismatchedVersions: ['0.22.0'] });
+  });
+
+  test('reports error when an installed harness manifest is malformed JSON', () => {
+    const report = run({
+      [vendoredPkg]: JSON.stringify({ version: '1.8.1' }),
+      [cursorManifest]: '{not valid json',
+    });
+    const cursor = report.harnesses.find((h) => h.harness === 'cursor');
+    expect(report.status).toBe('error');
+    expect(cursor?.status).toBe('error');
   });
 });

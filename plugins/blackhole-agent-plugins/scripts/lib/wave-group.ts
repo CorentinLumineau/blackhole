@@ -1,0 +1,121 @@
+import type { Initiative, QueueIssue } from './campaign-status/types.ts';
+import { affinityScore, type PrSizing } from './pr-sizing.ts';
+import { domainsOf, unitLoc } from './unit-size.ts';
+
+// Pure grouping of related issues into one LLM-sized unit (`wave_scheduling.pr_sizing`). Candidates are
+// taken in ascending issue order and joined greedily (single link): a candidate joins the group it is
+// most related to when that pair reaches `join_threshold`, the would-be group's mean pairwise score
+// reaches `mean_threshold`, and the group stays inside `max_issues`, `max_criteria`, `max_loc` and
+// `max_domains`. An issue with no parsed acceptance criteria is never grouped.
+
+export type ProposedGroup = { lead: number; members: number[]; score: number };
+
+type Issues = Record<string, QueueIssue>;
+
+const domains = (issues: Issues, members: number[]): number =>
+  domainsOf(members.flatMap((n) => issues[String(n)]?.touch_paths ?? [])).size;
+
+const criteria = (issues: Issues, members: number[]): number => members.reduce((n, m) => n + (issues[String(m)]?.ac_count ?? 0), 0);
+
+const pair = (issues: Issues, a: number, b: number, sizing: PrSizing): number => affinityScore(issues[String(a)], issues[String(b)], sizing.weights, [a, b]);
+
+const meanPairwise = (issues: Issues, members: number[], sizing: PrSizing): number => {
+  let sum = 0;
+  let count = 0;
+  for (let i = 0; i < members.length; i++) {
+    for (let j = i + 1; j < members.length; j++) {
+      sum += pair(issues, members[i], members[j], sizing);
+      count++;
+    }
+  }
+  return count === 0 ? 0 : sum / count;
+};
+
+const fits = (issues: Issues, members: number[], sizing: PrSizing): boolean =>
+  members.length <= sizing.max_issues &&
+  criteria(issues, members) <= sizing.max_criteria &&
+  unitLoc(members.map((issue) => ({ issue, size: issues[String(issue)]?.size })), sizing).loc <= sizing.max_loc &&
+  domains(issues, members) <= sizing.max_domains;
+
+/** Every candidate lands in exactly one group, lead = lowest member; a lone issue is a group of one with score 0. Groups come back ordered by lead. */
+export function proposeGroups(issues: Issues, sizing: PrSizing, candidates: number[]): ProposedGroup[] {
+  const groups: Array<{ members: number[]; score: number }> = [];
+  for (const n of [...candidates].sort((a, b) => a - b)) {
+    let best: { group: (typeof groups)[number]; link: number } | null = null;
+    if ((issues[String(n)]?.ac_count ?? 0) > 0) {
+      for (const group of groups) {
+        if (group.members.some((m) => (issues[String(m)]?.ac_count ?? 0) === 0)) continue;
+        const link = Math.max(...group.members.map((m) => pair(issues, m, n, sizing)));
+        const members = [...group.members, n];
+        if (link < sizing.join_threshold || meanPairwise(issues, members, sizing) < sizing.mean_threshold || !fits(issues, members, sizing)) continue;
+        if (!best || link > best.link) best = { group, link };
+      }
+    }
+    if (best) {
+      best.group.members.push(n);
+      best.group.score = Math.max(best.group.score, best.link);
+    } else {
+      groups.push({ members: [n], score: 0 });
+    }
+  }
+  return groups.map((g) => ({ lead: g.members[0], members: g.members, score: g.score }));
+}
+
+export type MilestoneDropReason = 'closed' | 'claimed-elsewhere' | 'moved';
+export type MilestoneDrop = { initiative: string; milestone: string; issue: number; reason: MilestoneDropReason };
+/** What `milestoneUnits` asks the caller about an entry, so this module needs nothing from the scheduler. */
+export type MilestoneProbe = {
+  done: (issue: QueueIssue) => boolean;
+  /** Held by another lane, open PR or session. */
+  foreign: (issue: QueueIssue) => boolean;
+  /** Runnable now. */
+  candidate: (issue: QueueIssue) => boolean;
+};
+export type MilestoneUnit = { initiative: string; milestone: string; candidates: number[]; drops: Array<Pick<MilestoneDrop, 'issue' | 'reason'>> };
+
+/**
+ * The initiative milestones that can plan now: the initiative is `active`, the milestone `pending` or
+ * `in-flight`, every `depends_on` milestone `merged`. Per listed issue, in listed order: a done entry leaves as
+ * `closed`, one naming another initiative or milestone as `moved`, one held by another lane as
+ * `claimed-elsewhere`; a runnable one is a candidate. An issue absent from the queue (not yet synced) and one
+ * already recorded in `dropped` are neither. A milestone with neither candidate nor new drop is omitted.
+ */
+export function milestoneUnits(issues: Issues, initiatives: Record<string, Initiative>, probe: MilestoneProbe): MilestoneUnit[] {
+  const out: MilestoneUnit[] = [];
+  for (const [id, ini] of Object.entries(initiatives)) {
+    if (ini.status !== 'active') continue;
+    for (const m of ini.milestones) {
+      if (m.status !== 'pending' && m.status !== 'in-flight') continue;
+      if (!(m.depends_on ?? []).every((d) => ini.milestones.find((x) => x.id === d)?.status === 'merged')) continue;
+      const recorded = new Set((m.dropped ?? []).map((d) => d.issue));
+      const unit: MilestoneUnit = { initiative: id, milestone: m.id, candidates: [], drops: [] };
+      for (const n of m.issues) {
+        const entry = issues[String(n)];
+        if (!entry || recorded.has(n)) continue;
+        if (probe.done(entry)) unit.drops.push({ issue: n, reason: 'closed' });
+        else if (entry.initiative !== undefined && (entry.initiative !== id || entry.milestone_id !== m.id)) unit.drops.push({ issue: n, reason: 'moved' });
+        else if (probe.foreign(entry)) unit.drops.push({ issue: n, reason: 'claimed-elsewhere' });
+        else if (probe.candidate(entry)) unit.candidates.push(n);
+      }
+      if (unit.candidates.length || unit.drops.length) out.push(unit);
+    }
+  }
+  return out;
+}
+
+/**
+ * The `initiatives` section with each drop appended to its milestone's `dropped` as `{issue, reason, at}`.
+ * `issues` is never edited, so every entry's `milestone_id` still resolves to a milestone that lists it. A
+ * repeated `(issue, reason)` is skipped; a milestone whose listed issues have all left becomes `closed`. Pure.
+ */
+export function applyMilestoneDrops(initiatives: Record<string, Initiative>, drops: MilestoneDrop[], at: string): Record<string, Initiative> {
+  const next = structuredClone(initiatives);
+  for (const d of drops) {
+    const m = next[d.initiative]?.milestones.find((x) => x.id === d.milestone);
+    if (!m) continue;
+    const dropped = (m.dropped ??= []);
+    if (!dropped.some((x) => x.issue === d.issue && x.reason === d.reason)) dropped.push({ issue: d.issue, reason: d.reason, at });
+    if (m.status !== 'merged' && m.issues.every((n) => dropped.some((x) => x.issue === n))) m.status = 'closed';
+  }
+  return next;
+}

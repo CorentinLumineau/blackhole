@@ -5,7 +5,7 @@ import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { root } from './lib/build/paths.ts';
 import { parseTools } from './run-context.ts';
-import { prependPath, withTempDir, writeBunCliStub } from './lib/test-fixtures.ts';
+import { GH_CMD_STUB_UNRESOLVED, prependPath, runGit, withTempDir, writeBunCliStub } from './lib/test-fixtures.ts';
 import { REVIEWED_MERCURE } from './lib/mercure-compat.ts';
 
 const cli = path.join(root, 'scripts', 'run-context.ts');
@@ -40,7 +40,8 @@ describe('parseTools', () => {
   });
 });
 
-describe('run-context CLI', () => {
+// POSIX-only: relies on a gh CLI stub ahead of PATH; Windows runners resolve real gh.exe over .cmd shims.
+describe.skipIf(GH_CMD_STUB_UNRESOLVED)('run-context CLI', () => {
   test('writes .blackhole/run-context.json in the working directory and exits 0 when nothing is missing', () => {
     withTempDir('run-context-cli', (dir) => {
       const res = run(['--tools', 'agent,background-agents,ask-decision,github-mcp'], dir, {
@@ -74,7 +75,8 @@ describe('run-context CLI', () => {
   });
 });
 
-describe('run-context CLI usage_budget wiring', () => {
+// POSIX-only: relies on a gh CLI stub ahead of PATH; Windows runners resolve real gh.exe over .cmd shims.
+describe.skipIf(GH_CMD_STUB_UNRESOLVED)('run-context CLI usage_budget wiring', () => {
   const TOOLS = 'agent,background-agents,ask-decision,github-mcp';
   const ENV = { CLAUDECODE: '1', CLAUDE_CODE_PROJECTS_SESSION: '1' };
   const WARN = 'warn: usage:';
@@ -168,7 +170,8 @@ describe('run-context CLI usage_budget wiring', () => {
   });
 });
 
-describe('run-context CLI plugin version warning', () => {
+// POSIX-only: relies on a gh CLI stub ahead of PATH; Windows runners resolve real gh.exe over .cmd shims.
+describe.skipIf(GH_CMD_STUB_UNRESOLVED)('run-context CLI plugin version warning', () => {
   const TOOLS = 'agent,background-agents,ask-decision,github-mcp';
   const ENV = { CLAUDECODE: '1', CLAUDE_CODE_PROJECTS_SESSION: '1' };
   const WARN = /warn: blackhole \S+ is running but \S+ is installed/;
@@ -212,7 +215,8 @@ describe('run-context CLI plugin version warning', () => {
   });
 });
 
-describe('run-context CLI mercure drift warning', () => {
+// POSIX-only: relies on a gh CLI stub ahead of PATH; Windows runners resolve real gh.exe over .cmd shims.
+describe.skipIf(GH_CMD_STUB_UNRESOLVED)('run-context CLI mercure drift warning', () => {
   const TOOLS = 'agent,background-agents,ask-decision,github-mcp';
   const ENV = { CLAUDECODE: '1', CLAUDE_CODE_PROJECTS_SESSION: '1' };
   const WARN = /warn: mercure \S+ is installed but blackhole was reviewed against \S+/;
@@ -285,7 +289,8 @@ describe('run-context CLI mercure drift warning', () => {
   });
 });
 
-describe('run-context CLI stack_api probe', () => {
+// POSIX-only: relies on a gh CLI stub ahead of PATH; Windows runners resolve real gh.exe over .cmd shims.
+describe.skipIf(GH_CMD_STUB_UNRESOLVED)('run-context CLI stack_api probe', () => {
   const TOOLS = 'agent,background-agents,ask-decision,github-mcp';
   const ENV = { CLAUDECODE: '1', CLAUDE_CODE_PROJECTS_SESSION: '1' };
 
@@ -328,6 +333,44 @@ describe('run-context CLI stack_api probe', () => {
         status: 'unavailable',
         reason: 'native stack API is GitHub-only (forge=gitlab)',
       });
+    });
+  });
+
+  test('routes a linked git worktree on a local host to state_store: branch while keeping keep-awake enabled', () => {
+    withTempDir('run-context-wt-cli-', (dir) => {
+      const repo = path.join(dir, 'main-repo');
+      const wt = path.join(dir, 'linked-wt');
+      fs.mkdirSync(repo, { recursive: true });
+      runGit(repo, ['init', '--quiet', '-b', 'main']);
+      runGit(repo, ['config', 'user.email', 't@example.com']);
+      runGit(repo, ['config', 'user.name', 'T']);
+      fs.writeFileSync(path.join(repo, 'README.md'), 'hi\n');
+      runGit(repo, ['add', '.']);
+      runGit(repo, ['commit', '--quiet', '-m', 'init']);
+      runGit(repo, ['worktree', 'add', '--quiet', '-b', 'slot-1', wt, 'main']);
+
+      const res = run(['--tools', 'agent,background-agents,ask-user-question'], wt, { CLAUDECODE: '1' });
+      expect(res.status).toBe(0);
+      expect(res.stdout).toContain('state branch');
+      const record = JSON.parse(fs.readFileSync(path.join(wt, '.blackhole', 'run-context.json'), 'utf-8'));
+      expect(record.context.persistent_disk.value).toBe(true);
+      expect(record.context.linked_worktree).toEqual({ value: true, source: 'probe' });
+      expect(record.route.state_store).toBe('branch');
+      // Keep-awake is NOT suppressed as ephemeral on a local linked worktree.
+      expect(record.keep_awake).toEqual({ held: false, reason: 'no hold recorded' });
+    });
+  });
+
+  test('accepts --state-store branch flag on a local checkout and rejects invalid values', () => {
+    withTempDir('run-context-flag-', (dir) => {
+      const res = run(['--tools', 'agent', '--state-store', 'branch'], dir, { CLAUDECODE: '1' });
+      expect(res.status).toBe(0);
+      expect(res.stdout).toContain('state branch');
+      const record = JSON.parse(fs.readFileSync(path.join(dir, '.blackhole', 'run-context.json'), 'utf-8'));
+      expect(record.route.state_store).toBe('branch');
+      expect(record.context.persistent_disk.value).toBe(true);
+      expect(record.keep_awake).toEqual({ held: false, reason: 'no hold recorded' });
+      expect(run(['--tools', 'agent', '--state-store', 'cloud', '--no-write'], dir, { CLAUDECODE: '1' }).status).toBe(2);
     });
   });
 });

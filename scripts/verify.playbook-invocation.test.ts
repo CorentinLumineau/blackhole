@@ -12,6 +12,7 @@ const PACKAGE_SCRIPTS = {
   verify: 'bun run scripts/verify.ts',
   'verify:codex': 'bun run scripts/verify.ts',
   test: 'bun test',
+  'test:workflows': 'bun test --timeout 60000 workflows/',
   status: 'bun run scripts/campaign-status.ts',
   doctor: 'bun run scripts/doctor.ts',
 };

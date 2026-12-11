@@ -51,6 +51,94 @@ describe('runScenario', () => {
       },
     );
   });
+
+  test('executes review, check-run, merge-pr, rebase, and edit-pr lifecycle events', async () => {
+    await withScenarioCopy(
+      'singleton-dispatch',
+      (dir) => {
+        fs.writeFileSync(
+          path.join(dir, 'scenario.json'),
+          JSON.stringify({
+            id: 'lifecycle-smoke',
+            forge: 'github',
+            repo: 'acme/widgets',
+            steps: [
+              { run: 'forge-sync' },
+              { forge_event: 'open-pr', issue: 11, branch: 'blackhole/issue-11', body: 'Closes #11' },
+              { forge_event: 'open-pr', issue: 12, branch: 'blackhole/issue-12', base: 'blackhole/issue-11', body: 'Closes #12' },
+              { forge_event: 'check-run', pr: 14, name: 'ci', conclusion: 'success' },
+              { forge_event: 'review', pr: 14, event: 'APPROVE', body: 'LGTM' },
+              { forge_event: 'merge-pr', pr: 14, merge_method: 'squash' },
+              { forge_event: 'rebase', pr: 15, base: 'main' },
+              { forge_event: 'edit-pr', pr: 15, body: 'Closes #12\n\nRebased' },
+              { run: 'forge-sync' },
+            ],
+          }),
+        );
+      },
+      async (dir) => {
+        const out = await runScenario(dir);
+        const writes = out['forge-writes.jsonl'] as Array<{ op: string }>;
+        expect(writes.map((w) => w.op)).toEqual([
+          'pr-create',
+          'pr-create',
+          'check-run',
+          'pr-review',
+          'pr-merge',
+          'pr-edit',
+          'pr-update-branch',
+          'pr-edit',
+        ]);
+        const issues = (out['queue.json'] as { issues: Record<string, { status: string; pr: number | null }> }).issues;
+        expect(issues['11'].status).toBe('merged');
+        expect(issues['12'].pr).toBe(15);
+      },
+    );
+  });
+
+  test('supports expect_exit on run steps', async () => {
+    await withScenarioCopy(
+      'ingest-new-issue',
+      (dir) => {
+        fs.writeFileSync(
+          path.join(dir, 'scenario.json'),
+          JSON.stringify({
+            id: 'expect-exit-smoke',
+            forge: 'github',
+            repo: 'acme/widgets',
+            steps: [{ run: 'group-check', args: [], expect_exit: 2 }],
+          }),
+        );
+      },
+      async (dir) => {
+        const out = await runScenario(dir);
+        expect(out['trace.json']).toMatchObject([{ step: 1, name: 'group-check', exit: 2 }]);
+      },
+    );
+  });
+
+  test('open-pr creates the local branch in the throwaway repo and fails on an invalid ref name', async () => {
+    await withScenarioCopy(
+      'singleton-dispatch',
+      (dir) => {
+        fs.writeFileSync(
+          path.join(dir, 'scenario.json'),
+          JSON.stringify({
+            id: 'open-pr-invalid-branch',
+            forge: 'github',
+            repo: 'acme/widgets',
+            steps: [
+              { run: 'forge-sync' },
+              { forge_event: 'open-pr', issue: 11, branch: 'bad..branch', body: 'Closes #11' },
+            ],
+          }),
+        );
+      },
+      async (dir) => {
+        await expect(runScenario(dir)).rejects.toThrow(/step 2 exited .*not a valid branch name/);
+      },
+    );
+  });
 });
 
 describe('loadScenario', () => {

@@ -1,0 +1,86 @@
+import { extractSection } from './member-criteria.ts';
+import { extractBacktickPaths } from './plan-touch-path-ssot-pairs.ts';
+import type { PrSizing } from './pr-sizing.ts';
+
+// R6 of the spawn gate: an oversized unit is refused at the implement step and allowed at router or plan.
+// Before a plan exists a unit is judged on proxies (size-label LOC, stored `ac_count`), but only when it has
+// two or more members: labels are an estimate, so a lone issue is never refused on them. Once a plan exists
+// every unit, a singleton included, is judged on the measured plan figures (files, domains, tasks).
+// Unknown inputs never refuse: an unlabelled member adds 0 LOC and is named in the refusal detail.
+
+export type SizedMember = { issue: number; size?: string | null; ac_count?: number };
+export type PlanMeasure = { files: number; domains: number; tasks: number };
+export type SizedUnit = { key: string; step: string; members: SizedMember[]; plan?: PlanMeasure };
+export type SizeBudget = 'max_loc' | 'max_issues' | 'max_criteria' | 'max_domains' | 'max_files';
+export type OversizeRefusal = { unit: string; budget: SizeBudget; actual: number; limit: number; detail: string };
+
+/** The bare size label: queue.json stores `xs`, a size label carries `size:xs`. */
+export const bareSize = (size: string | null | undefined): string => (size ?? '').replace(/^size:/, '');
+
+const label = (size: string | null | undefined, sizing: PrSizing): keyof PrSizing['size_loc'] | null => {
+  const bare = bareSize(size);
+  return Object.hasOwn(sizing.size_loc, bare) ? (bare as keyof PrSizing['size_loc']) : null;
+};
+
+/** Sum of `size_loc[label]` over the members; `unsized` lists members whose label is absent or unknown. */
+export function unitLoc(members: SizedMember[], sizing: PrSizing): { loc: number; unsized: number[] } {
+  let loc = 0;
+  const unsized: number[] = [];
+  for (const m of members) {
+    const l = label(m.size, sizing);
+    if (l === null) unsized.push(m.issue);
+    else loc += sizing.size_loc[l];
+  }
+  return { loc, unsized };
+}
+
+/** Distinct top-level directories of `paths` (a leading `/` ignored). Docs ride with the code, so `documentation/` is no domain. */
+export const domainsOf = (paths: string[]): Set<string> =>
+  new Set(paths.map((p) => p.replace(/^\//, '').split('/')[0]).filter((d) => d !== 'documentation'));
+
+/** Measures from the plan's `## Touch-Paths` section text and its task count. */
+export function measurePlan(touchPathsSection: string, taskCount: number): PlanMeasure {
+  const paths = extractBacktickPaths(touchPathsSection).map((p) => p.replace(/^\//, ''));
+  return { files: paths.length, domains: domainsOf(paths).size, tasks: taskCount };
+}
+
+/** Checkbox or numbered items of the plan's `## Task Breakdown`, or of `## Task Steps` (Quick Track) when that section is absent; each carries at least one acceptance criterion. */
+export const countTasks = (planText: string): number => {
+  const items = (section: string): number => (extractSection(planText, section).match(/^(?:- \[[ xX]\]|\d+\.)\s/gm) ?? []).length;
+  return extractSection(planText, 'Task Breakdown') ? items('Task Breakdown') : items('Task Steps');
+};
+
+/** [] unless `unit.step === 'implement'`. */
+export function checkUnitSize(unit: SizedUnit, sizing: PrSizing): OversizeRefusal[] {
+  if (unit.step !== 'implement') return [];
+  const out: OversizeRefusal[] = [];
+  const { loc, unsized } = unitLoc(unit.members, sizing);
+  const gap = unsized.length ? ` (unsized: ${unsized.map((n) => `#${n}`).join(', ')})` : '';
+  const over = (budget: SizeBudget, actual: number, what: string) => {
+    const limit = sizing[budget];
+    if (actual > limit) {
+      out.push({
+        unit: unit.key,
+        budget,
+        actual,
+        limit,
+        detail: `${unit.key}: ${what} ${actual} exceeds ${budget} ${limit}${gap}; split the unit or re-size the labels`,
+      });
+    }
+  };
+  over('max_issues', unit.members.length, 'members');
+  if (unit.members.length >= 2) {
+    over('max_loc', loc, 'summed size-label LOC');
+    over('max_criteria', unit.members.reduce((n, m) => n + (m.ac_count ?? 0), 0), 'summed acceptance criteria');
+  }
+  if (unit.plan) {
+    over('max_files', unit.plan.files, 'plan files');
+    over('max_domains', unit.plan.domains, 'plan domains');
+    over('max_criteria', unit.plan.tasks, 'plan tasks');
+  }
+  return out;
+}
+
+export function checkUnitsSize(units: SizedUnit[], sizing: PrSizing): OversizeRefusal[] {
+  return units.flatMap((u) => checkUnitSize(u, sizing));
+}

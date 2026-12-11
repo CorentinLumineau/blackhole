@@ -1,6 +1,7 @@
 import type { Manifest } from '../carry-staged-artifacts.ts';
 import { collectDocCarry, dispatchGaps } from '../route-artifacts.ts';
 import { resolveBudgetSettings } from './budget.ts';
+import { SECURITY_WITHHELD, type SecurityLookup } from './security-text.ts';
 import { decisionsMode, retiredSleepModeWarning, wakeBatch, type PendingDecision } from './pending-decisions.ts';
 import type { DocCarry, DocLifecycle, PendingRow, RunPanel } from './types.ts';
 
@@ -202,11 +203,11 @@ export function runRows(p: RunPanel): Array<{ key: string; value: string }> {
 }
 
 /** The parked decisions in the decide round's order (`wakeBatch`); none when the file is unreadable. */
-export function pendingRows(pending: PendingRead): PendingRow[] {
+export function pendingRows(pending: PendingRead, withhold: SecurityLookup | null = null): PendingRow[] {
   if (!Array.isArray(pending)) return [];
   return wakeBatch(pending).cards.flat().map((d) => ({
     id: d.id,
-    question: d.question,
+    question: withhold && d.blocks.some((n) => withhold(n)) ? SECURITY_WITHHELD : d.question,
     recommended: d.options[d.recommended]?.label ?? '',
     waiting_items: d.waiting_items,
     gate: d.gate ?? null,

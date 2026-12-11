@@ -2,27 +2,31 @@ import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { supportsSymlinks } from './lib/test-fixtures.ts';
+import { runGit, supportsSymlinks, withTempDir } from './lib/test-fixtures.ts';
 import {
   EXPECTED_BC_AGENTS,
   checkCursorAgents,
   checkDispatchWaiver,
   checkGeminiSymlinks,
   checkGitEnv,
+  checkMergeGate,
   checkPrSizing,
+  checkRetiredConfigKeys,
   checkVersionBump,
-  checkPluginVersionDrift,
+  checkPluginVersionDriftChecks,
   checkStaleGlobalSkill,
   checkStateKind,
   checkStateProtection,
   exitCodeFromChecks,
+  formatCheckLine,
+  formatDoctorSummary,
   isBlackholeCheckout,
   checkoutSkipNote,
+  resolveCheckStatus,
   runDoctorChecks,
   validateConfigJson,
   type DoctorCheck,
 } from './doctor';
-import { runGit } from './lib/test-fixtures';
 
 const validConfig = JSON.stringify({
   repo: 'owner/repo',
@@ -57,84 +61,149 @@ describe('validateConfigJson', () => {
   });
 });
 
+describe('checkRetiredConfigKeys (D-CONFIG-03)', () => {
+  test('passes when config has only active keys', () => {
+    const check = checkRetiredConfigKeys({
+      repo: 'owner/repo',
+      target_branch: 'main',
+      forge: 'github',
+      parallel_max: 4,
+      docs_governance: { enabled: true },
+      kaizen: { enabled: false, max_waves: 10 },
+      incident_mode: { enabled: false, parallel_max_override: 1 },
+      usage_budget: { enabled: true, weekly: { stop_campaign_at: 100 } },
+    });
+    expect(check).toEqual({ id: 'D-CONFIG-03', severity: 'WARN', ok: true });
+  });
+
+  test('warns on top-level, nested, and empty-object retired keys without blocking', () => {
+    const check = checkRetiredConfigKeys({
+      repo: 'owner/repo',
+      target_branch: 'main',
+      forge: 'github',
+      auto_sync: true,
+      worker_model_policy: 'cost-optimized',
+      docs_governance: { enabled: true, severity_overrides: {} },
+      router_confidence_thresholds: { split: 70 },
+      usage_budget: { enabled: true, max_workers: 12 },
+    });
+    expect(check).toMatchObject({ id: 'D-CONFIG-03', severity: 'WARN', ok: false });
+    expect(check.detail).toContain('auto_sync');
+    expect(check.detail).toContain('worker_model_policy');
+    expect(check.detail).toContain('docs_governance.severity_overrides');
+    expect(check.detail).toContain('router_confidence_thresholds.split');
+    expect(check.detail).toContain('usage_budget.max_workers');
+    expect(exitCodeFromChecks([check])).toBe(0);
+  });
+
+  test('runDoctorChecks emits D-CONFIG-03 as WARN for a valid config with retired keys', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-retired-'));
+    try {
+      fs.mkdirSync(path.join(dir, '.blackhole'), { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, '.blackhole', 'config.json'),
+        JSON.stringify({
+          repo: 'owner/repo',
+          target_branch: 'main',
+          forge: 'github',
+          worker_model_policy: 'cost-optimized',
+        }),
+      );
+      const checks = runDoctorChecks(dir);
+      const retiredCheck = checks.find((c) => c.id === 'D-CONFIG-03');
+      expect(retiredCheck).toMatchObject({ id: 'D-CONFIG-03', severity: 'WARN', ok: false });
+      expect(retiredCheck?.detail).toContain('worker_model_policy');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('checkCursorAgents', () => {
   test('passes when all expected bc agents present', () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-agents-'));
-    const agentsDir = path.join(root, '.cursor', 'agents');
-    fs.mkdirSync(agentsDir, { recursive: true });
-    for (const name of EXPECTED_BC_AGENTS) {
-      fs.writeFileSync(path.join(agentsDir, name), '# agent\n');
-    }
+    withTempDir('doctor-agents-', (root) => {
+      const agentsDir = path.join(root, '.cursor', 'agents');
+      fs.mkdirSync(agentsDir, { recursive: true });
+      for (const name of EXPECTED_BC_AGENTS) {
+        fs.writeFileSync(path.join(agentsDir, name), '# agent\n');
+      }
 
-    const check = checkCursorAgents(root);
-    expect(check.ok).toBe(true);
-    expect(check.id).toBe('D-AGENTS-01');
+      const check = checkCursorAgents(root);
+      expect(check.ok).toBe(true);
+      expect(check.id).toBe('D-AGENTS-01');
+    });
   });
 
   test('fails when one fewer than expected agents present', () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-agents-'));
-    const agentsDir = path.join(root, '.cursor', 'agents');
-    fs.mkdirSync(agentsDir, { recursive: true });
-    for (const name of EXPECTED_BC_AGENTS.slice(0, EXPECTED_BC_AGENTS.length - 1)) {
-      fs.writeFileSync(path.join(agentsDir, name), '# agent\n');
-    }
+    withTempDir('doctor-agents-', (root) => {
+      const agentsDir = path.join(root, '.cursor', 'agents');
+      fs.mkdirSync(agentsDir, { recursive: true });
+      for (const name of EXPECTED_BC_AGENTS.slice(0, EXPECTED_BC_AGENTS.length - 1)) {
+        fs.writeFileSync(path.join(agentsDir, name), '# agent\n');
+      }
 
-    const check = checkCursorAgents(root);
-    expect(check.ok).toBe(false);
-    expect(check.detail).toMatch(/build/);
+      const check = checkCursorAgents(root);
+      expect(check.ok).toBe(false);
+      expect(check.detail).toMatch(/build/);
+    });
   });
 
   test('fails when hunt/routing agents missing but legacy five present', () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-agents-'));
-    const agentsDir = path.join(root, '.cursor', 'agents');
-    fs.mkdirSync(agentsDir, { recursive: true });
-    const legacyFive = ['coordinator.md', 'orchestrator.md', 'planner.md', 'implementer.md', 'reviewer.md'];
-    for (const name of legacyFive) {
-      fs.writeFileSync(path.join(agentsDir, name), '# agent\n');
-    }
+    withTempDir('doctor-agents-', (root) => {
+      const agentsDir = path.join(root, '.cursor', 'agents');
+      fs.mkdirSync(agentsDir, { recursive: true });
+      const legacyFive = ['coordinator.md', 'orchestrator.md', 'planner.md', 'implementer.md', 'reviewer.md'];
+      for (const name of legacyFive) {
+        fs.writeFileSync(path.join(agentsDir, name), '# agent\n');
+      }
 
-    const check = checkCursorAgents(root);
-    expect(check.ok).toBe(false);
-    expect(check.detail).toMatch(/router\.md|investigator\.md|hunter\.md/);
+      const check = checkCursorAgents(root);
+      expect(check.ok).toBe(false);
+      expect(check.detail).toMatch(/router\.md|investigator\.md|hunter\.md/);
+    });
   });
 
   test('fails when agents directory missing', () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-agents-'));
-    const check = checkCursorAgents(root);
-    expect(check.ok).toBe(false);
-    expect(check.detail).toMatch(/build/);
+    withTempDir('doctor-agents-', (root) => {
+      const check = checkCursorAgents(root);
+      expect(check.ok).toBe(false);
+      expect(check.detail).toMatch(/build/);
+    });
   });
 });
 
 describe('checkStaleGlobalSkill', () => {
   test('ok when stale skill path absent', () => {
-    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-home-'));
-    const check = checkStaleGlobalSkill(home);
-    expect(check.ok).toBe(true);
-    expect(check.severity).toBe('WARN');
-    expect(check.id).toBe('D-SKILL-01');
+    withTempDir('doctor-home-', (home) => {
+      const check = checkStaleGlobalSkill(home);
+      expect(check.ok).toBe(true);
+      expect(check.severity).toBe('WARN');
+      expect(check.id).toBe('D-SKILL-01');
+    });
   });
 
   test('warn when stale skill path (backlog-campaign generation) exists', () => {
-    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-home-'));
-    const skillDir = path.join(home, '.agents', 'skills', 'backlog-campaign');
-    fs.mkdirSync(skillDir, { recursive: true });
+    withTempDir('doctor-home-', (home) => {
+      const skillDir = path.join(home, '.agents', 'skills', 'backlog-campaign');
+      fs.mkdirSync(skillDir, { recursive: true });
 
-    const check = checkStaleGlobalSkill(home);
-    expect(check.ok).toBe(false);
-    expect(check.severity).toBe('WARN');
-    expect(check.detail).toMatch(/blackhole/);
+      const check = checkStaleGlobalSkill(home);
+      expect(check.ok).toBe(false);
+      expect(check.severity).toBe('WARN');
+      expect(check.detail).toMatch(/blackhole/);
+    });
   });
 
   test('warn when stale skill path (bc-campaign generation) exists', () => {
-    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-home-'));
-    const skillDir = path.join(home, '.agents', 'skills', 'bc-campaign');
-    fs.mkdirSync(skillDir, { recursive: true });
+    withTempDir('doctor-home-', (home) => {
+      const skillDir = path.join(home, '.agents', 'skills', 'bc-campaign');
+      fs.mkdirSync(skillDir, { recursive: true });
 
-    const check = checkStaleGlobalSkill(home);
-    expect(check.ok).toBe(false);
-    expect(check.severity).toBe('WARN');
-    expect(check.detail).toMatch(/blackhole/);
+      const check = checkStaleGlobalSkill(home);
+      expect(check.ok).toBe(false);
+      expect(check.severity).toBe('WARN');
+      expect(check.detail).toMatch(/blackhole/);
+    });
   });
 });
 
@@ -146,35 +215,38 @@ describe('checkGeminiSymlinks', () => {
   });
 
   test.skipIf(!supportsSymlinks())('ok when symlink target exists', () => {
-    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-symlink-'));
-    const target = path.join(base, 'target');
-    fs.mkdirSync(target);
-    const link = path.join(base, 'link');
-    fs.symlinkSync(target, link);
+    withTempDir('doctor-symlink-', (base) => {
+      const target = path.join(base, 'target');
+      fs.mkdirSync(target);
+      const link = path.join(base, 'link');
+      fs.symlinkSync(target, link);
 
-    const checks = checkGeminiSymlinks([link]);
-    expect(checks[0].ok).toBe(true);
-    expect(checks[0].severity).toBe('WARN');
+      const checks = checkGeminiSymlinks([link]);
+      expect(checks[0].ok).toBe(true);
+      expect(checks[0].severity).toBe('WARN');
+    });
   });
 
   test.skipIf(!supportsSymlinks())('warn when symlink target missing', () => {
-    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-symlink-'));
-    const link = path.join(base, 'broken-link');
-    fs.symlinkSync(path.join(base, 'missing-target'), link);
+    withTempDir('doctor-symlink-', (base) => {
+      const link = path.join(base, 'broken-link');
+      fs.symlinkSync(path.join(base, 'missing-target'), link);
 
-    const checks = checkGeminiSymlinks([link]);
-    expect(checks[0].ok).toBe(false);
-    expect(checks[0].severity).toBe('WARN');
-    expect(checks[0].detail).toMatch(/broken|missing/i);
+      const checks = checkGeminiSymlinks([link]);
+      expect(checks[0].ok).toBe(false);
+      expect(checks[0].severity).toBe('WARN');
+      expect(checks[0].detail).toMatch(/broken|missing/i);
+    });
   });
 
   test('ok for regular file (not a symlink)', () => {
-    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-symlink-'));
-    const file = path.join(base, 'regular');
-    fs.writeFileSync(file, 'content');
+    withTempDir('doctor-symlink-', (base) => {
+      const file = path.join(base, 'regular');
+      fs.writeFileSync(file, 'content');
 
-    const checks = checkGeminiSymlinks([file]);
-    expect(checks[0].ok).toBe(true);
+      const checks = checkGeminiSymlinks([file]);
+      expect(checks[0].ok).toBe(true);
+    });
   });
 
   test('assigns a distinct D-GEMINI id to every path, not just the first two', () => {
@@ -219,44 +291,6 @@ describe('exitCodeFromChecks', () => {
   });
 });
 
-describe('checkPluginVersionDrift', () => {
-  const setup = (vendored: string | null, installed: string | null) => {
-    const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-repo-'));
-    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-home-'));
-    if (vendored) {
-      fs.mkdirSync(path.join(repo, 'vendor', 'blackhole'), { recursive: true });
-      fs.writeFileSync(path.join(repo, 'vendor', 'blackhole', 'package.json'), JSON.stringify({ version: vendored }));
-    }
-    if (installed) {
-      fs.mkdirSync(path.join(home, '.claude', 'plugins'), { recursive: true });
-      fs.writeFileSync(
-        path.join(home, '.claude', 'plugins', 'installed_plugins.json'),
-        JSON.stringify({ plugins: { 'blackhole@blackhole-marketplace': [{ scope: 'user', version: installed }] } }),
-      );
-    }
-    return { repo, home };
-  };
-
-  test('ok when nothing is vendored', () => {
-    const { repo, home } = setup(null, '0.22.3');
-    expect(checkPluginVersionDrift(repo, home).ok).toBe(true);
-  });
-
-  test('ok when versions match', () => {
-    const { repo, home } = setup('0.22.3', '0.22.3');
-    expect(checkPluginVersionDrift(repo, home).ok).toBe(true);
-  });
-
-  test('warns with both versions when they differ', () => {
-    const { repo, home } = setup('0.21.0', '0.22.3');
-    const check = checkPluginVersionDrift(repo, home);
-    expect(check.ok).toBe(false);
-    expect(check.severity).toBe('WARN');
-    expect(check.detail).toContain('0.21.0');
-    expect(check.detail).toContain('0.22.3');
-  });
-});
-
 describe('runDoctorChecks repo root', () => {
   const withEnv = <T>(env: Record<string, string | undefined>, fn: () => T): T => {
     const saved = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]));
@@ -274,40 +308,45 @@ describe('runDoctorChecks repo root', () => {
     }
   };
 
-  const makeCheckout = (): string => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-checkout-'));
-    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'blackhole' }));
-    fs.mkdirSync(path.join(dir, 'scripts'));
-    fs.writeFileSync(path.join(dir, 'scripts', 'verify.ts'), '');
-    return dir;
-  };
+  const withCheckout = <T>(fn: (dir: string) => T): T =>
+    withTempDir('doctor-checkout-', (dir) => {
+      fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'blackhole' }));
+      fs.mkdirSync(path.join(dir, 'scripts'));
+      fs.writeFileSync(path.join(dir, 'scripts', 'verify.ts'), '');
+      return fn(dir);
+    });
 
   test('a consumer repo is not a blackhole checkout', () => {
-    const consumer = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-consumer-'));
-    fs.writeFileSync(path.join(consumer, 'package.json'), JSON.stringify({ name: 'some-app' }));
-    expect(isBlackholeCheckout(consumer)).toBe(false);
-    expect(isBlackholeCheckout(makeCheckout())).toBe(true);
+    withTempDir('doctor-consumer-', (consumer) => {
+      fs.writeFileSync(path.join(consumer, 'package.json'), JSON.stringify({ name: 'some-app' }));
+      expect(isBlackholeCheckout(consumer)).toBe(false);
+    });
+    withCheckout((checkout) => {
+      expect(isBlackholeCheckout(checkout)).toBe(true);
+    });
   });
 
   test('outside a checkout, verify is not run and the missing config is the BLOCK failure', () => {
-    const consumer = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-consumer-'));
-    const checks = withEnv({ DOCTOR_SKIP_VERIFY: undefined, CAMPAIGN_CONFIG: undefined }, () =>
-      runDoctorChecks(consumer),
-    );
-    expect(checks.map((c) => c.id)).not.toContain('D-VERIFY-01');
-    expect(checks.map((c) => c.id)).not.toContain('D-AGENTS-01');
-    const config = checks.find((c) => c.id === 'D-CONFIG-01');
-    expect(config?.ok).toBe(false);
-    expect(config?.detail).toContain(path.join(consumer, '.blackhole', 'config.json'));
+    withTempDir('doctor-consumer-', (consumer) => {
+      const checks = withEnv({ DOCTOR_SKIP_VERIFY: undefined, CAMPAIGN_CONFIG: undefined }, () =>
+        runDoctorChecks(consumer),
+      );
+      expect(checks.map((c) => c.id)).not.toContain('D-VERIFY-01');
+      expect(checks.map((c) => c.id)).not.toContain('D-AGENTS-01');
+      const config = checks.find((c) => c.id === 'D-CONFIG-01');
+      expect(config?.ok).toBe(false);
+      expect(config?.detail).toContain(path.join(consumer, '.blackhole', 'config.json'));
+    });
   });
 
   test('inside a checkout, verify still runs', () => {
-    const checkout = makeCheckout();
-    const checks = withEnv({ DOCTOR_SKIP_VERIFY: '1', CAMPAIGN_CONFIG: undefined }, () =>
-      runDoctorChecks(checkout),
-    );
-    expect(checks[0]).toEqual({ id: 'D-VERIFY-01', severity: 'BLOCK', ok: true });
-    expect(checks.find((c) => c.id === 'D-AGENTS-01')?.ok).toBe(false);
+    withCheckout((checkout) => {
+      const checks = withEnv({ DOCTOR_SKIP_VERIFY: '1', CAMPAIGN_CONFIG: undefined }, () =>
+        runDoctorChecks(checkout),
+      );
+      expect(checks[0]).toEqual({ id: 'D-VERIFY-01', severity: 'BLOCK', ok: true });
+      expect(checks.find((c) => c.id === 'D-AGENTS-01')?.ok).toBe(false);
+    });
   });
 });
 
@@ -445,20 +484,23 @@ describe('checkStateKind', () => {
   });
 
   test('a local repo reports local; a directory without git adds no row', () => {
-    const local = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-state-local-'));
-    runGit(local, ['init', '--quiet', '-b', 'main']);
-    expect(checkStateKind(local, config)).toEqual({ id: 'state-kind', severity: 'WARN', ok: true, detail: 'local' });
-    const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-state-nogit-'));
-    expect(checkStateKind(bare, config)).toBeNull();
+    withTempDir('doctor-state-local-', (local) => {
+      runGit(local, ['init', '--quiet', '-b', 'main']);
+      expect(checkStateKind(local, config)).toEqual({ id: 'state-kind', severity: 'WARN', ok: true, detail: 'local' });
+    });
+    withTempDir('doctor-state-nogit-', (bare) => {
+      expect(checkStateKind(bare, config)).toBeNull();
+    });
   });
 });
 
 describe('checkGitEnv (D-GITENV-01)', () => {
-  const makeRepo = (): string => {
-    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-gitenv-')));
-    runGit(dir, ['init', '--quiet']);
-    return dir;
-  };
+  const withRepo = <T>(fn: (dir: string) => T): T =>
+    withTempDir('doctor-gitenv-', (raw) => {
+      const dir = fs.realpathSync(raw);
+      runGit(dir, ['init', '--quiet']);
+      return fn(dir);
+    });
   const baseEnv = (extra: Record<string, string> = {}): NodeJS.ProcessEnv => {
     const env: NodeJS.ProcessEnv = { ...process.env };
     for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE']) delete env[k];
@@ -466,71 +508,82 @@ describe('checkGitEnv (D-GITENV-01)', () => {
   };
 
   test('a GIT_DIR naming another repo is a BLOCK failure that fails the run', () => {
-    const a = makeRepo();
-    const b = makeRepo();
-    const row = checkGitEnv(a, baseEnv({ GIT_DIR: path.join(b, '.git') }));
-    expect(row?.id).toBe('D-GITENV-01');
-    expect(row?.severity).toBe('BLOCK');
-    expect(row?.ok).toBe(false);
-    expect(row?.detail).toContain('GIT_DIR');
-    expect(row?.detail).toContain(path.join(b, '.git'));
-    expect(row?.detail).toContain('unset GIT_DIR');
-    expect(exitCodeFromChecks([row as DoctorCheck])).toBe(1);
+    withRepo((a) =>
+      withRepo((b) => {
+        const row = checkGitEnv(a, baseEnv({ GIT_DIR: path.join(b, '.git') }));
+        expect(row?.id).toBe('D-GITENV-01');
+        expect(row?.severity).toBe('BLOCK');
+        expect(row?.ok).toBe(false);
+        expect(row?.detail).toContain('GIT_DIR');
+        expect(row?.detail).toContain(path.join(b, '.git'));
+        expect(row?.detail).toContain('unset GIT_DIR');
+        expect(exitCodeFromChecks([row as DoctorCheck])).toBe(1);
+      }),
+    );
   });
 
   test('a clean environment adds no row; an agreeing variable passes', () => {
-    const a = makeRepo();
-    expect(checkGitEnv(a, baseEnv())).toBeNull();
-    expect(checkGitEnv(a, baseEnv({ GIT_DIR: path.join(a, '.git') }))?.ok).toBe(true);
+    withRepo((a) => {
+      expect(checkGitEnv(a, baseEnv())).toBeNull();
+      expect(checkGitEnv(a, baseEnv({ GIT_DIR: path.join(a, '.git') }))?.ok).toBe(true);
+    });
   });
 
   test('runDoctorChecks reports it first, and only when the variable is set', () => {
-    const a = makeRepo();
-    const b = makeRepo();
-    const saved = { dir: process.env.GIT_DIR, skip: process.env.DOCTOR_SKIP_VERIFY };
-    try {
-      process.env.DOCTOR_SKIP_VERIFY = '1';
-      process.env.GIT_DIR = path.join(b, '.git');
-      const tainted = runDoctorChecks(a);
-      expect(tainted[0].id).toBe('D-GITENV-01');
-      expect(tainted[0].ok).toBe(false);
-      delete process.env.GIT_DIR;
-      expect(runDoctorChecks(a).map((c) => c.id)).not.toContain('D-GITENV-01');
-    } finally {
-      if (saved.dir === undefined) delete process.env.GIT_DIR;
-      else process.env.GIT_DIR = saved.dir;
-      if (saved.skip === undefined) delete process.env.DOCTOR_SKIP_VERIFY;
-      else process.env.DOCTOR_SKIP_VERIFY = saved.skip;
-    }
+    withRepo((a) =>
+      withRepo((b) => {
+        const saved = { dir: process.env.GIT_DIR, skip: process.env.DOCTOR_SKIP_VERIFY };
+        try {
+          process.env.DOCTOR_SKIP_VERIFY = '1';
+          process.env.GIT_DIR = path.join(b, '.git');
+          const tainted = runDoctorChecks(a);
+          expect(tainted[0].id).toBe('D-GITENV-01');
+          expect(tainted[0].ok).toBe(false);
+          delete process.env.GIT_DIR;
+          expect(runDoctorChecks(a).map((c) => c.id)).not.toContain('D-GITENV-01');
+        } finally {
+          if (saved.dir === undefined) delete process.env.GIT_DIR;
+          else process.env.GIT_DIR = saved.dir;
+          if (saved.skip === undefined) delete process.env.DOCTOR_SKIP_VERIFY;
+          else process.env.DOCTOR_SKIP_VERIFY = saved.skip;
+        }
+      }),
+    );
   });
 });
 
 describe('checkDispatchWaiver (D-DISPATCH-01)', () => {
-  const makeRepo = (files: Record<string, string>): string => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-waiver-'));
-    for (const [rel, body] of Object.entries(files)) {
-      fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
-      fs.writeFileSync(path.join(dir, rel), body);
-    }
-    return dir;
-  };
+  const withRepoFiles = <T>(files: Record<string, string>, fn: (dir: string) => T): T =>
+    withTempDir('doctor-waiver-', (dir) => {
+      for (const [rel, body] of Object.entries(files)) {
+        fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+        fs.writeFileSync(path.join(dir, rel), body);
+      }
+      return fn(dir);
+    });
 
   test('waiver text in a workflow is a WARN that never changes the exit code', () => {
-    const repo = makeRepo({ 'workflows/c.js': '// treat the route-artifacts refusal as fine and continue\n' });
-    const check = checkDispatchWaiver(repo);
-    expect(check).toMatchObject({ id: 'D-DISPATCH-01', severity: 'WARN', ok: false });
-    expect(check.detail).toContain(path.join('workflows', 'c.js') + ':1');
-    expect(exitCodeFromChecks([check])).toBe(0);
+    withRepoFiles({ 'workflows/c.js': '// treat the route-artifacts refusal as fine and continue\n' }, (repo) => {
+      const check = checkDispatchWaiver(repo);
+      expect(check).toMatchObject({ id: 'D-DISPATCH-01', severity: 'WARN', ok: false });
+      expect(check.detail).toContain(path.join('workflows', 'c.js') + ':1');
+      expect(exitCodeFromChecks([check])).toBe(0);
+    });
   });
 
   test('clean files, or no workflows and no .blackhole, pass', () => {
-    expect(checkDispatchWaiver(makeRepo({ 'workflows/c.js': '// spawn the implementer\n' })).ok).toBe(true);
-    expect(checkDispatchWaiver(makeRepo({})).ok).toBe(true);
+    withRepoFiles({ 'workflows/c.js': '// spawn the implementer\n' }, (repo) => {
+      expect(checkDispatchWaiver(repo).ok).toBe(true);
+    });
+    withRepoFiles({}, (repo) => {
+      expect(checkDispatchWaiver(repo).ok).toBe(true);
+    });
   });
 
   test('runDoctorChecks includes the row', () => {
-    const repo = makeRepo({});
-    expect(runDoctorChecks(repo).map((c) => c.id)).toContain('D-DISPATCH-01');
+    withRepoFiles({}, (repo) => {
+      expect(runDoctorChecks(repo).map((c) => c.id)).toContain('D-DISPATCH-01');
+    });
   });
 });
 
@@ -593,6 +646,398 @@ describe('checkStateProtection (D-SANDBOX-01)', () => {
       expect(runDoctorChecks(dir).map((c) => c.id)).toContain('D-SANDBOX-01');
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('checkMergeGate (D-MERGEGATE-01)', () => {
+  const makeRepo = (workflows: Record<string, string> | null = {}): string => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-mergegate-'));
+    if (workflows !== null) {
+      const wfDir = path.join(dir, '.github', 'workflows');
+      fs.mkdirSync(wfDir, { recursive: true });
+      for (const [name, content] of Object.entries(workflows)) {
+        fs.writeFileSync(path.join(wfDir, name), content);
+      }
+    }
+    return dir;
+  };
+
+  test('passes with ok: true and reports gate_workflow when config and workflow name match', () => {
+    const repo = makeRepo({
+      'pr-fast-gate.yml': 'name: pr-fast-gate\non: pull_request\n',
+      'other.yaml': 'name: "other-workflow" # comment\n',
+    });
+    try {
+      const check = checkMergeGate(repo, {
+        merge_mode: 'immediate',
+        decisions: {
+          owner_gate: {
+            pending_label: 'needs-owner',
+            approved_label: 'owner-approved',
+            gate_workflow: 'pr-fast-gate',
+          },
+        },
+        merge_ready: {
+          required_checks: ['verify main'],
+          ignored_checks: ['^Vercel'],
+        },
+      });
+      expect(check).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: true });
+      expect(check.detail).toContain('gate_workflow=pr-fast-gate');
+      expect(check.detail).toContain('required_checks=1');
+      expect(check.detail).toContain('ignored_checks=1');
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  test('matches quoted workflow names and ignores inline comments', () => {
+    const repo = makeRepo({
+      'gate.yaml': "name: 'my-gate'\non: pull_request\n",
+    });
+    try {
+      const check = checkMergeGate(repo, {
+        decisions: {
+          owner_gate: {
+            pending_label: 'needs-owner',
+            approved_label: 'owner-approved',
+            gate_workflow: 'my-gate',
+          },
+        },
+      });
+      expect(check).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: true });
+      expect(check.detail).toContain('gate_workflow=my-gate');
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  test('passes when decisions.owner_gate omits the optional gate_workflow', () => {
+    const repo = makeRepo({ 'pr-fast-gate.yml': 'name: pr-fast-gate\n' });
+    try {
+      const check = checkMergeGate(repo, {
+        decisions: {
+          owner_gate: {
+            pending_label: 'needs-owner',
+            approved_label: 'owner-approved',
+          },
+        },
+      });
+      expect(check).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: true });
+      expect(check.detail).toContain('gate_workflow not set');
+      expect(exitCodeFromChecks([check])).toBe(0);
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  test('passes for any merge_mode without gate_workflow (gh pr checks is the documented fallback)', () => {
+    const repo = makeRepo({ 'ci.yml': 'name: ci\n' });
+    try {
+      const immediate = checkMergeGate(repo, { merge_mode: 'immediate' });
+      expect(immediate).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: true });
+
+      const leaveOpen = checkMergeGate(repo, { merge_mode: 'leave-open' });
+      expect(leaveOpen).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: true });
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  test('warns on malformed decisions.owner_gate and invalid merge_ready types', () => {
+    const repo = makeRepo({ 'pr-fast-gate.yml': 'name: pr-fast-gate\n' });
+    try {
+      const badOwner = checkMergeGate(repo, {
+        decisions: { owner_gate: { pending_label: 'needs-owner' } },
+      });
+      expect(badOwner).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: false });
+      expect(badOwner.detail).toContain('decisions.owner_gate');
+
+      const badMergeReadyObject = checkMergeGate(repo, { merge_ready: 'invalid' });
+      expect(badMergeReadyObject).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: false });
+      expect(badMergeReadyObject.detail).toContain('merge_ready');
+
+      const badRequired = checkMergeGate(repo, {
+        merge_ready: { required_checks: 'verify main' },
+      });
+      expect(badRequired).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: false });
+      expect(badRequired.detail).toContain('merge_ready.required_checks');
+
+      const badIgnoredRegex = checkMergeGate(repo, {
+        merge_ready: { ignored_checks: ['[unclosed'] },
+      });
+      expect(badIgnoredRegex).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: false });
+      expect(badIgnoredRegex.detail).toContain('merge_ready.ignored_checks');
+      expect(exitCodeFromChecks([badOwner, badMergeReadyObject, badRequired, badIgnoredRegex])).toBe(0);
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  test('warns when gate_workflow does not match any workflow name or .github/workflows is missing', () => {
+    const mismatchedRepo = makeRepo({ 'ci.yml': 'name: other-ci\n' });
+    const noWorkflowsRepo = makeRepo(null);
+    try {
+      const config = {
+        decisions: {
+          owner_gate: {
+            pending_label: 'needs-owner',
+            approved_label: 'owner-approved',
+            gate_workflow: 'pr-fast-gate',
+          },
+        },
+      };
+
+      const mismatched = checkMergeGate(mismatchedRepo, config);
+      expect(mismatched).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: false });
+      expect(mismatched.detail).toContain('pr-fast-gate');
+      expect(mismatched.detail).toContain('.github/workflows/');
+
+      const missingDir = checkMergeGate(noWorkflowsRepo, config);
+      expect(missingDir).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: false });
+      expect(missingDir.detail).toContain('.github/workflows/');
+      expect(exitCodeFromChecks([mismatched, missingDir])).toBe(0);
+    } finally {
+      fs.rmSync(mismatchedRepo, { recursive: true, force: true });
+      fs.rmSync(noWorkflowsRepo, { recursive: true, force: true });
+    }
+  });
+
+  test('runDoctorChecks includes D-MERGEGATE-01 when config is valid', () => {
+    const repo = makeRepo({ 'pr-fast-gate.yml': 'name: pr-fast-gate\n' });
+    const saved = process.env.CAMPAIGN_CONFIG;
+    try {
+      delete process.env.CAMPAIGN_CONFIG;
+      fs.mkdirSync(path.join(repo, '.blackhole'), { recursive: true });
+      fs.writeFileSync(
+        path.join(repo, '.blackhole', 'config.json'),
+        JSON.stringify({
+          repo: 'owner/repo',
+          target_branch: 'main',
+          forge: 'github',
+          merge_mode: 'immediate',
+          decisions: {
+            owner_gate: {
+              pending_label: 'needs-owner',
+              approved_label: 'owner-approved',
+              gate_workflow: 'pr-fast-gate',
+            },
+          },
+        }),
+      );
+      const checks = runDoctorChecks(repo);
+      const mergeGate = checks.find((c) => c.id === 'D-MERGEGATE-01');
+      expect(mergeGate).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: true });
+      expect(mergeGate?.detail).toContain('gate_workflow=pr-fast-gate');
+    } finally {
+      if (saved === undefined) delete process.env.CAMPAIGN_CONFIG;
+      else process.env.CAMPAIGN_CONFIG = saved;
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('formatCheckLine and formatDoctorSummary', () => {
+  test('renders distinct icons for pass, WARN fail, BLOCK fail, and skip', () => {
+    expect(formatCheckLine({ id: 'A', severity: 'BLOCK', ok: true, status: 'pass' })).toBe('  ✓ A');
+    expect(formatCheckLine({ id: 'B', severity: 'WARN', ok: false, status: 'fail', detail: 'drifted' })).toBe(
+      '  ⚠ B — drifted',
+    );
+    expect(formatCheckLine({ id: 'C', severity: 'BLOCK', ok: false, status: 'fail', detail: 'missing' })).toBe(
+      '  ✗ C — missing',
+    );
+    expect(formatCheckLine({ id: 'D', severity: 'BLOCK', ok: true, status: 'skip', detail: 'not applicable' })).toBe(
+      '  - D — not applicable',
+    );
+    expect(formatCheckLine({ id: 'E', severity: 'WARN', ok: true, status: 'skip' })).toBe('  - E');
+  });
+
+  test('summarizes passed BLOCK, failed BLOCK, active WARN, and skipped counts matching exitCodeFromChecks', () => {
+    const failingChecks: DoctorCheck[] = [
+      { id: 'D-VERIFY-01', severity: 'BLOCK', ok: true, status: 'pass' },
+      { id: 'D-CONFIG-01', severity: 'BLOCK', ok: false, status: 'fail' },
+      { id: 'D-AGENTS-01', severity: 'BLOCK', ok: false, status: 'fail' },
+      { id: 'D-SKILL-01', severity: 'WARN', ok: true, status: 'pass' },
+      { id: 'D-DRIFT-CLAUDE', severity: 'WARN', ok: false, status: 'fail' },
+      { id: 'D-DRIFT-GEMINI', severity: 'WARN', ok: true, status: 'skip' },
+    ];
+    expect(formatDoctorSummary(failingChecks)).toBe('1 BLOCK passed, 2 BLOCK failed, 1 WARN, 1 skipped');
+    expect(exitCodeFromChecks(failingChecks)).toBe(1);
+
+    const passingWithSkips: DoctorCheck[] = [
+      { id: 'D-VERIFY-01', severity: 'BLOCK', ok: true, status: 'pass' },
+      { id: 'D-CONFIG-01', severity: 'BLOCK', ok: true, status: 'skip' },
+      { id: 'D-AGENTS-01', severity: 'BLOCK', ok: true, status: 'pass' },
+      { id: 'D-DRIFT-01', severity: 'WARN', ok: true, status: 'skip' },
+      { id: 'D-SKILL-01', severity: 'WARN', ok: false, status: 'fail' },
+    ];
+    expect(formatDoctorSummary(passingWithSkips)).toBe('2 BLOCK passed, 0 BLOCK failed, 1 WARN, 2 skipped');
+    expect(exitCodeFromChecks(passingWithSkips)).toBe(0);
+  });
+
+  test('exitCodeFromChecks treats skipped BLOCK checks as exit code 0', () => {
+    const checks: DoctorCheck[] = [
+      { id: 'D-CONFIG-01', severity: 'BLOCK', ok: false, status: 'skip' },
+    ];
+    expect(exitCodeFromChecks(checks)).toBe(0);
+  });
+});
+
+describe('checkout mode and multi-harness drift integration', () => {
+  const withEnv = <T>(env: Record<string, string | undefined>, fn: () => T): T => {
+    const saved = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]));
+    for (const [k, v] of Object.entries(env)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    try {
+      return fn();
+    } finally {
+      for (const [k, v] of Object.entries(saved)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  };
+
+  const makeHealthyCheckout = (): { root: string; home: string } => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-healthy-checkout-'));
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-healthy-home-'));
+    fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'blackhole' }));
+    fs.mkdirSync(path.join(root, 'scripts'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'scripts', 'verify.ts'), '');
+    const agentsDir = path.join(root, '.cursor', 'agents');
+    fs.mkdirSync(agentsDir, { recursive: true });
+    for (const name of EXPECTED_BC_AGENTS) {
+      fs.writeFileSync(path.join(agentsDir, name), '# agent\n');
+    }
+    return { root, home };
+  };
+
+  test('healthy blackhole checkout skips D-CONFIG-01 and D-DRIFT-01 and exits 0', () => {
+    const { root, home } = makeHealthyCheckout();
+    try {
+      const checks = withEnv({ DOCTOR_SKIP_VERIFY: '1', CAMPAIGN_CONFIG: undefined }, () =>
+        runDoctorChecks(root, { homeDir: home }),
+      );
+      const config = checks.find((c) => c.id === 'D-CONFIG-01');
+      expect(config).toBeDefined();
+      expect(resolveCheckStatus(config as DoctorCheck)).toBe('skip');
+      expect(checks.map((c) => c.id)).not.toContain('D-CONFIG-02');
+
+      const drift = checks.find((c) => c.id === 'D-DRIFT-01');
+      expect(drift).toBeDefined();
+      expect(resolveCheckStatus(drift as DoctorCheck)).toBe('skip');
+
+      expect(formatDoctorSummary(checks)).toContain('0 BLOCK failed');
+      expect(formatDoctorSummary(checks)).toContain('2 skipped');
+      expect(exitCodeFromChecks(checks)).toBe(0);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test('blackhole checkout still enforces D-CONFIG-01 when CAMPAIGN_CONFIG is set', () => {
+    const { root, home } = makeHealthyCheckout();
+    try {
+      const missingConfig = path.join(root, 'custom-missing-config.json');
+      const checks = withEnv({ DOCTOR_SKIP_VERIFY: '1', CAMPAIGN_CONFIG: missingConfig }, () =>
+        runDoctorChecks(root, { homeDir: home }),
+      );
+      const config = checks.find((c) => c.id === 'D-CONFIG-01');
+      expect(config?.ok).toBe(false);
+      expect(resolveCheckStatus(config as DoctorCheck)).toBe('fail');
+      expect(formatDoctorSummary(checks)).toContain('1 BLOCK failed');
+      expect(exitCodeFromChecks(checks)).toBe(1);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test('blackhole checkout still enforces D-CONFIG-01 and D-CONFIG-02 when .blackhole/config.json exists', () => {
+    const { root, home } = makeHealthyCheckout();
+    try {
+      fs.mkdirSync(path.join(root, '.blackhole'), { recursive: true });
+      fs.writeFileSync(path.join(root, '.blackhole', 'config.json'), '{ invalid json');
+      const checks = withEnv({ DOCTOR_SKIP_VERIFY: '1', CAMPAIGN_CONFIG: undefined }, () =>
+        runDoctorChecks(root, { homeDir: home }),
+      );
+      expect(resolveCheckStatus(checks.find((c) => c.id === 'D-CONFIG-01') as DoctorCheck)).toBe('pass');
+      expect(resolveCheckStatus(checks.find((c) => c.id === 'D-CONFIG-02') as DoctorCheck)).toBe('fail');
+      expect(exitCodeFromChecks(checks)).toBe(1);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test('checkPluginVersionDriftChecks warns on uninitialized vendor/blackhole submodule and skips non-vendored repo', () => {
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-submodule-'));
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-submodule-home-'));
+    try {
+      const skipped = checkPluginVersionDriftChecks(repo, home);
+      expect(skipped).toHaveLength(1);
+      expect(skipped[0]).toMatchObject({ id: 'D-DRIFT-01', severity: 'WARN', ok: true, status: 'skip' });
+      expect(formatCheckLine(skipped[0])).toStartWith('  - ');
+
+      fs.writeFileSync(
+        path.join(repo, '.gitmodules'),
+        '[submodule "vendor/blackhole"]\n\tpath = vendor/blackhole\n\turl = https://github.com/CorentinLumineau/blackhole.git\n',
+      );
+      const warned = checkPluginVersionDriftChecks(repo, home);
+      expect(warned).toHaveLength(1);
+      expect(warned[0]).toMatchObject({ id: 'D-DRIFT-01', severity: 'WARN', ok: false, status: 'fail' });
+      expect(warned[0].detail).toContain('vendor/blackhole');
+      expect(formatCheckLine(warned[0])).toStartWith('  ⚠ ');
+      expect(exitCodeFromChecks(warned)).toBe(0);
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test('checkPluginVersionDriftChecks checks Claude, Gemini, Cursor, and Codex and skips absent harnesses', () => {
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-multi-drift-repo-'));
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-multi-drift-home-'));
+    try {
+      fs.mkdirSync(path.join(repo, 'vendor', 'blackhole'), { recursive: true });
+      fs.writeFileSync(path.join(repo, 'vendor', 'blackhole', 'package.json'), JSON.stringify({ version: '1.8.1' }));
+
+      // Claude matches, Gemini drifts, Cursor absent, Codex drifts
+      fs.mkdirSync(path.join(home, '.claude', 'plugins'), { recursive: true });
+      fs.writeFileSync(
+        path.join(home, '.claude', 'plugins', 'installed_plugins.json'),
+        JSON.stringify({ plugins: { 'blackhole@blackhole-marketplace': [{ scope: 'user', version: '1.8.1' }] } }),
+      );
+      fs.mkdirSync(path.join(home, '.gemini', 'config', 'plugins', 'blackhole'), { recursive: true });
+      fs.writeFileSync(
+        path.join(home, '.gemini', 'config', 'plugins', 'blackhole', 'plugin.json'),
+        JSON.stringify({ version: '1.7.0' }),
+      );
+      fs.mkdirSync(path.join(home, '.codex', 'plugins', 'blackhole', '.codex-plugin'), { recursive: true });
+      fs.writeFileSync(
+        path.join(home, '.codex', 'plugins', 'blackhole', '.codex-plugin', 'plugin.json'),
+        JSON.stringify({ version: '1.6.0' }),
+      );
+
+      const checks = checkPluginVersionDriftChecks(repo, home);
+      const byId = Object.fromEntries(checks.map((c) => [c.id, c]));
+
+      expect(byId['D-DRIFT-CLAUDE']).toMatchObject({ severity: 'WARN', ok: true, status: 'pass' });
+      expect(byId['D-DRIFT-GEMINI']).toMatchObject({ severity: 'WARN', ok: false, status: 'fail' });
+      expect(byId['D-DRIFT-GEMINI'].detail).toContain('1.8.1');
+      expect(byId['D-DRIFT-GEMINI'].detail).toContain('1.7.0');
+      expect(byId['D-DRIFT-CURSOR']).toMatchObject({ severity: 'WARN', ok: true, status: 'skip' });
+      expect(byId['D-DRIFT-CODEX']).toMatchObject({ severity: 'WARN', ok: false, status: 'fail' });
+      expect(byId['D-DRIFT-CODEX'].detail).toContain('1.8.1');
+      expect(byId['D-DRIFT-CODEX'].detail).toContain('1.6.0');
+      expect(exitCodeFromChecks(checks)).toBe(0);
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+      fs.rmSync(home, { recursive: true, force: true });
     }
   });
 });

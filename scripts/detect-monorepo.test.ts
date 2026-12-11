@@ -3,6 +3,7 @@ import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { IS_WINDOWS } from './lib/test-fixtures.ts';
 
 const SCRIPT_PATH = path.join(import.meta.dir, 'detect-monorepo.sh');
 
@@ -11,7 +12,8 @@ const makeFixtureDir = (): string => fs.mkdtempSync(path.join(os.tmpdir(), 'dete
 const run = (fixtureDir: string) =>
   spawnSync('bash', [SCRIPT_PATH], { cwd: fixtureDir, encoding: 'utf-8' });
 
-describe('detect-monorepo.sh', () => {
+// POSIX-only: spawns bash to execute scripts/detect-monorepo.sh.
+describe.skipIf(IS_WINDOWS)('detect-monorepo.sh', () => {
   test('pnpm-workspace.yaml + two packages -> monorepo=yes with packages line', () => {
     const fixtureDir = makeFixtureDir();
     try {

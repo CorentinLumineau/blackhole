@@ -54,6 +54,10 @@ writes `queue.json` through the state write guard (`blackhole-state.md` § Write
   lane the legacy `claude` and `blackhole` lanes are the own ones. An `in-progress:*` claim of
   another lane whose issue and open closing PR show no activity for the fixed 24-hour lease
   (`DEFAULT_CLAIM_LEASE_HOURS`) is stale: the entry stays `ready` and the next claim takes it over (`agent:*` never leases);
+- keeps an entry whose adoption marker is live (`adopted.pr` equals its `pr`, any stage)
+  adopted: its `pr`, phase and notes stay as recorded whatever lane label (a stale
+  `in-progress:claude` included) or foreign PR the forge shows. A live `another session:` hold still
+  applies;
 - holds every issue a live peer campaign in this clone claims (ADR-057: the peer's `in-flight`
   entries and its entries carrying a `pr`, read with `scripts/peer-campaigns.ts detect`,
   coordinated peers included) the same way, with `another session: <session id>`. A lane label
@@ -138,7 +142,7 @@ required labels). Do not create new queue entries for out-of-scope issues.
   "worktree": null,
   "pr": null,
   "migration_slot": false,
-  "touch_paths": ["<from config touch_paths_by_label (union over the issue's labels), else default_touch_paths>"],
+  "touch_paths": ["<from config touch_paths_by_label (union over the issue's labels), else repo path tokens from title/body, else default_touch_paths>"],
   "size": "<size: label or null>",
   "epic_parent": null,
   "notes": "auto-sync ingest"
@@ -151,10 +155,12 @@ stored Pareto priority. Legacy ingest-appended entries are removed by `scripts/q
 
 Track `new_issue_numbers[]` for the sync summary line.
 
-**`touch_paths` stamp:** the union of `config.touch_paths_by_label` paths for the issue's labels,
-else `default_touch_paths` (a label mapped to `[]` adds nothing, so all-`[]` also falls back).
-Step 5 re-stamps it from the current labels only when the stored value equals `default_touch_paths`
-or the stamp the entry's previous labels produced; any other value (a planner's paths) is kept.
+**`touch_paths` stamp:** the union of `config.touch_paths_by_label` paths for the issue's labels;
+else, when no label maps to a path, the repo path tokens (files, `dir/**` globs, or a known
+workspace root) found in the issue title and body; else `default_touch_paths` (a label mapped to
+`[]` adds nothing, so all-`[]` also falls back). Step 5 re-stamps it from the current labels and
+text only when the stored value equals `default_touch_paths` or the stamp the entry's previous
+labels, with or without the text, produced; any other value (a planner's paths) is kept.
 
 **Reconcile (step 5):** continue updating existing queue entries even if they later fall
 out of scope (preserve in-flight work; do not delete queue rows). Do not ingest new
@@ -171,11 +177,15 @@ For each issue in `queue.json`:
 | PR open, linked | Set `pr`, `phase: review` if was `implement` |
 | Entry's own `pr` merged without closing the issue (a `Part of #N` PR), issue still open | `status: blocked`, `notes: linked-pr-landed #P`, `pr` kept; parked once as an owner decision (close the issue, or re-route the remainder) and never re-dispatched |
 | Entry's own `pr` closed unmerged, issue open | `pr: null`, `status: ready`, `phase: handle`, `notes: pr-closed-unmerged #P` |
+| `blocked` entry, issue open, owner-gated (`awaiting-*`, `blocked-escalated:`) with an `Owner decision PD-NN` comment from an OWNER, MEMBER or COLLABORATOR whose id is no longer in `pending-decisions.json`, is not the entry's `recheck_decision` and is not held by a pending decision's `blocks` | `status: ready`, `notes: recheck-released owner-decision PD-NN`, `recheck_decision: PD-NN` (GitHub only until the Gitea and GitLab adapters implement `issueComments`) |
+| `blocked` entry, issue open, not owner-gated, every blocker landed (each `depends_on` number and same-repo `#N` in `notes`, other than the entry's own `pr`: issue closed or done in the queue, or PR merged) and no pending decision blocks it | `status: ready`, `notes: recheck-released blocker-landed #N,#M` |
 | Title / labels changed | Update `title`, `size`, `labels` (label names array) from forge |
 | Milestone changed | Update `milestone` (title, or `null` if unassigned) from forge |
 | Still open, in queue | Refresh `depends_on` from body (step 6) |
 
 **Linked PR facts.** The `pr` rows apply to every non-done open entry, `in-flight` included; keyword-close lag leaves the forge OPEN state winning. Off-window PRs use `readPrLanding`; null → `pr_facts.state: unknown`, never clean. Entries carry `pr_facts` (CI not cached) and `ac_count`; park once on transition.
+
+**Blocked-entry recheck.** Both release rows above touch a `blocked` entry on an open issue only, never `in-flight` or done work, and a blocker the sync did not read is unresolved, never assumed landed. Never released: lane and peer holds, `linked-pr-landed`, `merge-conflict-semantic:*`, `waiting-on-trunk-fix`, the drain tokens (`ci-red`, `restack`, `artifact-unpromoted`, `label-missing`) and `blocked-escalated:Permanent:*`. An owner-gated entry is released by its decision only, never by its dependencies. The `Owner decision PD-NN` comment is a manual convention (`campaign-record.ts resolve` posts none), and the queue records no block time, so a comment older than the block still releases an entry once its id is not pending: post the comment when answering, not before. The script reads comments only for owner-gated entries whose issue changed since `recheck_at`, newest first, at most 25 per run (the rest wait for the next sync); a failed read leaves the entry blocked and the sync still installs the queue.
 
 **`milestone`/`labels` sync** (ADR-005): reconcile refreshes `milestone`/`labels` from the same §4 `gh issue list` fetch — no second API call. They feed `merge-gate.md` § 1 Condition 3; ingest (steps 2–4) still matches live forge via `scripts/forge-scope.ts`. The cache lets `mergeEligible()` scope-match without a mid-loop `gh` call.
 

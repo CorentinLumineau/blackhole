@@ -25,7 +25,7 @@ Set `catchup.lane` per account before a second account runs on the same repo (th
    the run context (`run-context.md`), as for any `run`.
 2. **Read usage.** On a Claude host whose rate-limit cache is missing or stale and that has a credentials file, first run `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/usage-probe.ts --from-oauth` (`run-context.md` § Claude usage sources, item 4; exit `4` means refused, continue with the other sources). `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/usage.ts` prints one normalized reading. On a host with only an app
    usage tool (no statusline cache), write that tool's output to a file as is (the raw desktop `get_usage` payload is accepted) and pass it to `usage` and
-   `pace-floor` as `--usage <file>`, and to the gate as `--usage-file <file>` (the gate's own
+   `pace-floor` as `--usage <file>`, and to the gate as `--usage-file <file>` (`pace-gate.ts` and `usage-budget.ts` each take it; a valid reading is also appended to `usage-history.jsonl`, deduped by `observed_at`, except for read-only callers such as `campaign-status.ts`) (the gate's own
    `--usage` takes inline JSON). On Antigravity, `usage.ts` runs `agy -p /usage --output-format json`
    (`AGY_BIN` overrides the binary path); in ACP / T3 Code sessions where `agy` is absent from `PATH`,
    `agy-usage.ts` fails closed with an explicit not-found reason — supply `--usage <file>` / `--usage-file <file>`
@@ -37,8 +37,8 @@ Set `catchup.lane` per account before a second account runs on the same repo (th
    `minutes since the window start / 300 x catchup.five_hour_target_pct` (default 80); `usage_budget.weekly.target_at_reset`
    plays no part, and nothing from a previous invocation is reused. The flags override a target for this invocation
    only; the line keeps rising with the clock. A `floor_pct` of 0 (the instant the week starts) is valid: the gate waits.
-4. **Gate.** `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/usage-budget.ts --parallel-max <n> --floor <pct> [--pinned-floor] [--weekly-target <pct>] [--five-hour-target <pct>] [--no-spawn-at <pct>] [--stop-workers-at <pct>] [--usage-file <file>]`
-   is the catchup's pace check. `--pinned-floor` marks a `--floor` the owner set (it never rises, so reaching it is
+4. **Gate.** `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/usage-budget.ts --floor <pct> [--parallel-max <n>] [--pinned-floor] [--weekly-target <pct>] [--five-hour-target <pct>] [--no-spawn-at <pct>] [--stop-workers-at <pct>] [--usage-file <file>]`
+   is the catchup's pace check. By default `--parallel-max` is omitted so `usage-budget.ts --floor` autoscales `workers` from the smaller gap under the weekly and 5-hour lines without clamping to `config.json` `parallel_max` (pass `--parallel-max <n>` only as a per-invocation owner cap). `--pinned-floor` marks a `--floor` the owner set (it never rises, so reaching it is
    `STOP-CAMPAIGN`); a computed line is passed without it, so reaching it is `PACE-WAIT`. With no five_hour window in the reading the weekly line alone decides (a plan without a
    5-hour limit needs no flag). The sibling `pace-gate.ts` runs beside it in every spawn round with `--catchup`
    appended: it skips the per-day and per-session compartments, which the lines replace, and the `stop_pct` window stop still applies.
@@ -46,21 +46,21 @@ Set `catchup.lane` per account before a second account runs on the same repo (th
 
    | Verdict | Do |
    |---------|----|
-   | `GO` | Start up to `workers` chains: the number that fit the smaller gap, at most `parallel_max`. Re-read usage and re-run the gate before every spawn round |
+   | `GO` | Start up to `workers` chains: autoscaled from the smaller gap under the lines by default (resource, gh-budget, CI-capacity, and cross-session slot gates remain the cuts; `--parallel-max <n>` caps when explicitly set). Re-read usage and re-run the gate before every spawn round |
    | `PACE-WAIT` | At a line: spawn nothing, let in-flight workers finish, hold keep-awake and arm a wake for `wake_at` (the earliest moment one chain fits every gap again: a line has risen, or the 5-hour window reset; a `NO-SPAWN` 5h cap arrives here with `wake_at` at that reset). On wake re-check and continue (`phase-stop.md` § Usage stop) |
    | `STOP-CAMPAIGN` | The weekly line cannot get ahead of the usage before the weekly reset, or usage reached an owner-pinned `--floor`: log it and exit; no wake |
    | `SKIP` | Usage unreadable, or no weekly window or plan limits (fail-closed): log the reason and exit |
    | `STOP-WORKERS` | The 5h stop cap of the `catchup` block: log the reason; the wake follows the 5-hour window (a `NO-SPAWN` cap never reaches this step: the gate returns it as `PACE-WAIT`) |
 
-   No ready work is its own skip reason: log it and exit. The run ends only on `stop`, the weekly reset or an empty ready set.
+   No ready work is its own skip reason, but only after a fresh look: run `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/forge-sync.ts` and recompute the ready set first (it releases a blocked entry whose owner decision was posted or whose blocker landed, `forge-sync.md` § 5), then log and exit only when the set is still empty. Log what remains blocked with its wait reason (`waitReason`) and the count of pending owner decisions. The run ends only on `stop`, the weekly reset or an empty ready set.
 5. **Launch gate.** Run `launch-gate.md` in its catchup form: the 14 rows with the catchup Pacing row, the
    preset pre-filled, every value adjustable for this invocation through the summary flags. An
    `--unattended` invocation passes `--unattended` to the summary, which makes it print-only.
 6. **Run the normal campaign** with the floor pinned in the orchestrator's spawn text, so every
-   spawn round runs `usage-budget.ts --floor <pct> [--pinned-floor] [--weekly-target <pct>] [--five-hour-target <pct>] [--no-spawn-at <pct>] [--stop-workers-at <pct>] [--usage-file <file>]`
-   in place of the plain call in `orchestrator-runtime.md` § Spawn step 1. Recompute the floor every round
+   spawn round runs `usage-budget.ts --floor <pct> [--parallel-max <n>] [--pinned-floor] [--weekly-target <pct>] [--five-hour-target <pct>] [--no-spawn-at <pct>] [--stop-workers-at <pct>] [--usage-file <file>]`
+   in place of the plain call in `orchestrator-runtime.md` § Spawn step 1, and passes the usage verdict (carrying `floor_pct`) to `wave-plan.ts plan --catchup` / `check --catchup` so wave `slots` and `wave-receipt.json` follow `usage.workers` without a hand-passed `--parallel-max` (`run` mode is unchanged). Recompute the floor every round
    with `pace-floor.ts` (it grows with the clock) and pass it without `--pinned-floor`; add `--pinned-floor`
-   only for a `--floor` the owner set, which stays pinned for this invocation and its wakes, and is gone at the next one. A `SKIP` in a later round is a
+   only for a `--floor` the owner set, which stays pinned for this invocation and its wakes (along with any explicit `--parallel-max`), and is gone at the next one. A `SKIP` in a later round is a
    `STOP-CAMPAIGN`: drain, no wake (`phase-stop.md` § Usage stop).
 
 ## Stop

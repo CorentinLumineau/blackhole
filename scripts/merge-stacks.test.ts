@@ -1,11 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
-import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
+import type { ForgeState } from './lib/e2e/fake-forge.ts';
 import { merge_stacks, type MergeAsyncCall } from './lib/native-stack.ts';
+import { withTempDir } from './lib/test-fixtures.ts';
 
 const script = path.join(import.meta.dir, 'merge-stacks.ts');
+const shimDir = path.resolve(import.meta.dir, '..', 'e2e', 'bin');
 
 describe('merge_stacks module', () => {
   test('sync advice needs no poll calls', () => {
@@ -18,13 +20,76 @@ describe('merge_stacks module', () => {
 });
 
 describe('merge-stacks CLI', () => {
-  const run = (stackApi: string | null, extra: string[] = []) => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'merge-stacks-'));
-    const root = path.join(dir, 'repo');
-    fs.mkdirSync(path.join(root, '.blackhole'), { recursive: true });
-    if (stackApi !== null) fs.writeFileSync(path.join(root, '.blackhole', 'run-context.json'), JSON.stringify({ stack_api: { status: stackApi } }));
-    const args = ['merge', '--repo-slug', 'owner/repo', '--pr', '9', '--sha', 'a'.repeat(40), '--merge-method', 'squash', '--repo-root', root, ...extra];
-    return spawnSync('bun', ['run', script, ...args], { encoding: 'utf-8', env: { ...process.env, PATH: process.env.PATH } });
+  const SHA_BOTTOM = 'a'.repeat(40);
+  const SHA_TOP = 'b'.repeat(40);
+
+  const stackedForge = (overrides: Partial<ForgeState> = {}): ForgeState => ({
+    repo: 'owner/repo',
+    issues: [],
+    prs: [
+      {
+        number: 9,
+        title: 'Bottom PR',
+        head: { ref: 'feat-bottom', sha: SHA_BOTTOM, repo: { full_name: 'owner/repo' } },
+        base: { ref: 'main', repo: { full_name: 'owner/repo' } },
+      },
+      {
+        number: 10,
+        title: 'Top PR',
+        head: { ref: 'feat-top', sha: SHA_TOP, repo: { full_name: 'owner/repo' } },
+        base: { ref: 'feat-bottom', repo: { full_name: 'owner/repo' } },
+      },
+    ],
+    prFiles: { '9': ['src/a.ts'], '10': ['src/b.ts'] },
+    stacks: [
+      {
+        number: 1,
+        open: true,
+        base: { ref: 'main' },
+        pull_requests: [
+          { number: 9, state: 'open', head: { ref: 'feat-bottom', sha: SHA_BOTTOM } },
+          { number: 10, state: 'open', head: { ref: 'feat-top', sha: SHA_TOP } },
+        ],
+      },
+    ],
+    ...overrides,
+  });
+
+  const run = (
+    stackApi: string | null,
+    opts: { pr?: number; sha?: string; forge?: ForgeState; extra?: string[] } = {},
+  ) => {
+    return withTempDir('merge-stacks-', (dir) => {
+      const root = path.join(dir, 'repo');
+      fs.mkdirSync(path.join(root, '.blackhole'), { recursive: true });
+      if (stackApi !== null) {
+        fs.writeFileSync(path.join(root, '.blackhole', 'run-context.json'), JSON.stringify({ stack_api: { status: stackApi } }));
+      }
+      const env: Record<string, string | undefined> = { ...process.env };
+      if (opts.forge) {
+        const statePath = path.join(dir, 'forge.json');
+        const logPath = path.join(dir, 'forge.jsonl');
+        fs.writeFileSync(statePath, JSON.stringify(opts.forge));
+        env.PATH = `${shimDir}${path.delimiter}${process.env.PATH ?? ''}`;
+        env.E2E_FORGE_STATE = statePath;
+        env.E2E_FORGE_LOG = logPath;
+      }
+      const args = [
+        'merge',
+        '--repo-slug',
+        'owner/repo',
+        '--pr',
+        String(opts.pr ?? 9),
+        '--sha',
+        opts.sha ?? SHA_BOTTOM,
+        '--merge-method',
+        'squash',
+        '--repo-root',
+        root,
+        ...(opts.extra ?? []),
+      ];
+      return spawnSync('bun', ['run', script, ...args], { encoding: 'utf-8', env });
+    });
   };
 
   test('unknown stack API advises sync without forge I/O', () => {
@@ -37,5 +102,55 @@ describe('merge-stacks CLI', () => {
     const r = spawnSync('bun', ['run', script, 'merge', '--repo-slug', 'o/r'], { encoding: 'utf-8' });
     expect(r.status).toBe(2);
     expect(r.stderr).toContain('Usage:');
+  });
+
+  test('stackApi available: bottom PR merges via merge-async and exits 0', () => {
+    const r = run('available', {
+      pr: 9,
+      sha: SHA_BOTTOM,
+      forge: stackedForge({ mergeAsync: { '9': { uuid: 'u-bottom', pollsUntilMerged: 1 } } }),
+    });
+    expect(r.status).toBe(0);
+    expect(JSON.parse(r.stdout)).toMatchObject({ transport: 'async', status: 'merged', uuid: 'u-bottom' });
+  });
+
+  test('stackApi available: mid-stack PR is refused and exits 1', () => {
+    const r = run('available', {
+      pr: 10,
+      sha: SHA_TOP,
+      forge: stackedForge(),
+    });
+    expect(r.status).toBe(1);
+    expect(JSON.parse(r.stdout)).toMatchObject({ transport: 'refused', status: 'refused' });
+  });
+
+  test('stackApi available: missing PR in open-PR snapshot exits 3', () => {
+    const r = run('available', {
+      pr: 99,
+      sha: SHA_BOTTOM,
+      forge: stackedForge(),
+    });
+    expect(r.status).toBe(3);
+    expect(r.stderr).toContain('PR #99 is not in the open-PR snapshot');
+  });
+
+  test('stackApi available: unreadable open-PR snapshot exits 3', () => {
+    const r = run('available', {
+      pr: 9,
+      sha: SHA_BOTTOM,
+      forge: stackedForge({ repo: 'other/repo' }),
+    });
+    expect(r.status).toBe(3);
+    expect(r.stderr).toContain('could not read open PRs');
+  });
+
+  test('stackApi available: pending async merge poll exhaustion exits 3', () => {
+    const r = run('available', {
+      pr: 9,
+      sha: SHA_BOTTOM,
+      forge: stackedForge({ mergeAsync: { '9': { uuid: 'u-pending', pollsUntilMerged: 99 } } }),
+    });
+    expect(r.status).toBe(3);
+    expect(JSON.parse(r.stdout)).toMatchObject({ transport: 'async', status: 'pending', uuid: 'u-pending' });
   });
 });

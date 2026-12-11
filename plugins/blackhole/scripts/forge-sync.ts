@@ -1,3 +1,4 @@
+import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
@@ -5,12 +6,13 @@ import { readScope } from './forge-scope.ts';
 import { adapterForCampaign } from './lib/forge-adapter/for-campaign.ts';
 import type { ForgeAdapter, ForgeIssue } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
+import { GIT_REPO_ENV_VARS } from './lib/git-env-guard.ts';
 import { MERGED_PR_LIMIT } from './lib/campaign-status/forge.ts';
 import { DONE_STATUSES } from './lib/campaign-status/queue.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
 import { readLaneConfig } from './lib/lane.ts';
-import { LINKED_PR_LANDED, prsOutsideWindow, syncQueue, type SyncResult } from './lib/forge-sync.ts';
+import { BLOCKED_RECHECK_COMMENT_CAP, blockedEntriesToRead, LINKED_PR_LANDED, OWNER_ASSOCIATIONS, OWNER_DECISION_COMMENT, prsOutsideWindow, syncQueue, type SyncInput, type SyncResult } from './lib/forge-sync.ts';
 import { readPrLanding, type PrLanding } from './lib/forge-adapter/pr-landing.ts';
 import { addPendingDecision, readPendingDecisions, writePendingDecisions } from './lib/campaign-status/pending-decisions.ts';
 import { ISSUE_LIMIT } from './lib/pareto-score.ts';
@@ -47,7 +49,7 @@ export function summaryLine(r: SyncResult, scope: ReturnType<typeof readScope>):
   const where = scope.milestone ? ` (scope: milestone ${scope.milestone})` : scope.labels?.length ? ` (scope: labels ${scope.labels.join(', ')})` : '';
   const total = Object.keys(r.queue.issues).length;
   const refs = (ns: number[]) => (ns.length ? ` (${ns.map((n) => `#${n}`).join(', ')})` : '');
-  return `Forge sync${where}: ${total} in queue, +${r.added.length} new${refs(r.added)}, ${r.closed.length} closed${refs(r.closed)}, ${r.linked.length} PR linked${refs(r.linked)}, ${r.landed.length} landed${refs(r.landed.map((l) => l.issue))}, ${r.released.length} released${refs(r.released.map((l) => l.issue))}`;
+  return `Forge sync${where}: ${total} in queue, +${r.added.length} new${refs(r.added)}, ${r.closed.length} closed${refs(r.closed)}, ${r.linked.length} PR linked${refs(r.linked)}, ${r.landed.length} landed${refs(r.landed.map((l) => l.issue))}, ${r.released.length} released${refs(r.released.map((l) => l.issue))}, ${r.rechecked.length} rechecked${refs(r.rechecked.map((l) => l.issue))}`;
 }
 
 const readQueue = (queuePath: string): { raw: string | null; queue: QueueJson | null } => {
@@ -74,6 +76,44 @@ async function readLandings(prs: number[], read: (pr: number) => PrLanding | nul
 }
 
 /**
+ * The owner-decision recheck's reads: the latest `Owner decision PD-NN` comment of each selected
+ * blocked entry's issue, read serially, from an owner, member or collaborator only (`OWNER_ASSOCIATIONS`;
+ * the repo may be public). Entries a pending decision blocks are not read. Fails closed: a read that throws,
+ * an adapter without `issueComments` (nothing is read, the pending holds still apply) and a malformed
+ * `pending-decisions.json` (an answered id cannot be told from a pending one) leave the entries blocked,
+ * and a failed read is repeated next sync.
+ */
+async function readOwnerDecisions(adapter: ForgeAdapter, campaignDir: string, queue: QueueJson | null, issues: ForgeIssue[], readAt: string): Promise<NonNullable<SyncInput['blockedRecheck']> | undefined> {
+  let pendingIds: Set<string>;
+  let pendingBlocks: Set<string>;
+  try {
+    const pending = readPendingDecisions(campaignDir).decisions;
+    pendingIds = new Set(pending.map((d) => d.id));
+    pendingBlocks = new Set(pending.flatMap((d) => d.blocks.map(String)));
+  } catch (error) {
+    console.error(`forge-sync: owner-decision recheck skipped: ${error instanceof Error ? error.message : String(error)}`);
+    return undefined;
+  }
+  const ownerDecisions: Record<string, { id: string; at: string | null }> = {};
+  const read = new Set<string>();
+  let failures = 0;
+  const readComments = adapter.issueComments?.bind(adapter);
+  const selected = readComments ? blockedEntriesToRead(queue, issues, BLOCKED_RECHECK_COMMENT_CAP, pendingBlocks) : [];
+  for (const n of selected) {
+    try {
+      const comments = await (readComments as NonNullable<typeof readComments>)(n);
+      read.add(String(n));
+      const latest = [...comments].reverse().find((c) => OWNER_DECISION_COMMENT.test(c.body) && OWNER_ASSOCIATIONS.has((c.authorAssociation ?? '').toUpperCase()));
+      if (latest) ownerDecisions[String(n)] = { id: (OWNER_DECISION_COMMENT.exec(latest.body) as RegExpExecArray)[1].toUpperCase(), at: latest.createdAt };
+    } catch {
+      failures += 1;
+    }
+  }
+  if (selected.length > 0 && failures === selected.length) console.error(`forge-sync: owner-decision recheck read no comments (${failures} failed); blocked entries stay blocked`);
+  return { ownerDecisions, pendingIds, pendingBlocks, readAt, read };
+}
+
+/**
  * Parks one owner decision per entry whose linked PR merged while its issue stays open. Written before
  * the queue install: a failed install re-runs the transition, and the same question is never listed twice.
  */
@@ -97,14 +137,34 @@ function parkLanded(campaignDir: string, result: SyncResult, now: string): void 
   writePendingDecisions(campaignDir, file);
 }
 
+/** Local branch names (`refs/heads/*`, short form) of the clone `campaignDir` sits in; undefined outside a git repo. */
+function readLocalBranches(campaignDir: string): ReadonlySet<string> | undefined {
+  const repoRoot = path.dirname(path.resolve(campaignDir));
+  const env = { ...process.env };
+  for (const name of GIT_REPO_ENV_VARS) delete env[name];
+  const res = spawnSync('git', ['-C', repoRoot, 'for-each-ref', '--format=%(refname:short)', 'refs/heads'], { encoding: 'utf8', env });
+  if (res.status !== 0) return undefined;
+  return new Set((res.stdout ?? '').split(/\r?\n/).map((line) => line.trim()).filter((line) => line.length > 0));
+}
+
 /**
  * Reads the forge and writes `queue.json` (and an empty ledger when none exists). `adapter` replaces
  * the configured forge's, `peers` the clone's peer registry read (`peer-campaigns.ts detect`,
- * read-only) and `readLanding` the REST landing read of a PR outside the `prList` window, for a test. Outside a git repo there is no registry, so no peer.
+ * read-only), `localBranches` the clone's `refs/heads/*` branch list (null disables local-branch
+ * ownership gating), and `readLanding` the REST landing read of a PR outside the `prList` window,
+ * for a test. Outside a git repo there is no registry or local branch set.
  */
 export async function runForgeSync(
   campaignDir: string,
-  opts: { adapter?: ForgeAdapter; now?: string; dryRun?: boolean; lane?: string; peers?: DetectResult | null; readLanding?: (pr: number) => PrLanding | null | Promise<PrLanding | null> } = {},
+  opts: {
+    adapter?: ForgeAdapter;
+    now?: string;
+    dryRun?: boolean;
+    lane?: string;
+    peers?: DetectResult | null;
+    localBranches?: ReadonlySet<string> | null;
+    readLanding?: (pr: number) => PrLanding | null | Promise<PrLanding | null>;
+  } = {},
 ): Promise<SyncResult> {
   const configPath = path.join(campaignDir, 'config.json');
   if (!fs.existsSync(configPath)) throw new Error(`No ${configPath}: forge-sync builds the queue of an existing campaign config.`);
@@ -128,7 +188,9 @@ export async function runForgeSync(
   };
   const landings = await readLandings(prsOutsideWindow(first.queue, issues, prs), opts.readLanding ?? ((n) => (config.repo ? readPrLanding(adapter.forge, config.repo, n) : null)));
   const closeIfUnlisted = openListComplete ? new Set(Object.keys(first.queue?.issues ?? {})) : undefined;
-  const sync = (queue: QueueJson | null) => syncQueue({ queue, issues, prs, scope, config, now, lane, claimLeaseHours: laneConfig.leaseHours, landings, closeIfUnlisted, ...peers });
+  const localBranches = opts.localBranches === undefined ? readLocalBranches(campaignDir) : (opts.localBranches ?? undefined);
+  const blockedRecheck = await readOwnerDecisions(adapter, campaignDir, first.queue, issues, now);
+  const sync = (queue: QueueJson | null) => syncQueue({ queue, issues, prs, scope, config, now, lane, claimLeaseHours: laneConfig.leaseHours, landings, closeIfUnlisted, localBranches, blockedRecheck, ...peers });
   if (opts.dryRun) return sync(first.queue);
 
   // Re-read: a write made while the forge was being read is kept, and the sync applies on top of it.

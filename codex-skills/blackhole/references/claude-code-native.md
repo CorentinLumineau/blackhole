@@ -77,7 +77,7 @@ campaign raises goes through `askOrPark()` and is parked until the owner runs `/
    `phase-stop.md` § Usage stop. The one exemption is a wave run by the shipped `campaign-chains`
    workflow (§ Claude Code below): the script slices nothing (the Workflow runtime still queues `agent()` calls) and honours only the `defer` verdict of
    `resource-gate.ts`; the usage stop stays with the orchestrator.
-   Then run `bun run scripts/wave-plan.ts check --proposal '<json|file>'` on the batch itself
+   Then run `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/wave-plan.ts check --proposal '<json|file>'` on the batch itself
    (V-WAVE-01): no fan-out without its receipt, refused on exit 1 per `orchestrator-runtime.md` § Spawn.
 
 ## Per-issue chain granularity
@@ -85,7 +85,7 @@ campaign raises goes through `askOrPark()` and is parked until the owner runs `/
 One orchestration unit is one issue chain — the steps `ROUTE_CHAINS` (`scripts/lib/wave-shape.ts`)
 gives its route, never a fixed handle → plan → implement → review — not one unit per wave; the
 receipt's `chain` for the unit is the chain to run. Between plan and implement, each chain runs
-`bun run scripts/route-artifacts.ts --issue <N> --campaign-dir <abs repo-root>/.blackhole --phase dispatch`
+`bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/route-artifacts.ts --issue <N> --campaign-dir <abs repo-root>/.blackhole --phase dispatch`
 (`V-AUTO-03`, unwaivable — no brief can waive or override it): any non-zero exit means the chain does not spawn the implementer; exit 1 = park or stage the missing artifacts (never continue), exit 2 = fix the invocation. Earliest-finish chains merge and unblock dependents without
 waiting for wave stragglers, which is what per-issue granularity buys over wave-grained
 scheduling.
@@ -104,11 +104,11 @@ delivers a notification when one ends after its cell. It has no subagent, questi
 tool. `run-context.ts` detects the host from `UNHARNESSED_KERNEL_OWNER_PID` /
 `UNHARNESSED_CODING_AGENT_DIR` and supplies C1 and C2 itself (`host-adapter.ts`
 `builtInTools`, recorded with source `derived`), so the bootstrap call is
-`bun run scripts/run-context.ts --tools ''` and the route is Pattern C with questions in chat.
+`bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/run-context.ts --tools ''` and the route is Pattern C with questions in chat.
 
 | Capability | Unharnessed mapping |
 |---|---|
-| C1 | One headless child session per worker: `bun run scripts/unharnessed-worker.ts --role <role> --cwd <worktree> --prompt-file <spawn prompt> --out <result file>`, started with `bash(…, timeout=None)` so it runs in the background. The script runs `unharnessed -p` in the worktree with the role's agent file (`agents/<role>.md`, frontmatter stripped) appended to the child's system prompt, `BLACKHOLE_PLUGIN_ROOT` exported, `--thinking` taken from the agent's `effort` unless `--thinking` is passed, and the child's final message written to `--out` |
+| C1 | One headless child session per worker: `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/unharnessed-worker.ts --role <role> --cwd <worktree> --prompt-file <spawn prompt> --out <result file>`, started with `bash(…, timeout=None)` so it runs in the background. The script runs `unharnessed -p` in the worktree with the role's agent file (`agents/<role>.md`, frontmatter stripped) appended to the child's system prompt, `BLACKHOLE_PLUGIN_ROOT` exported, `--thinking` taken from the agent's `effort` unless `--thinking` is passed, and the child's final message written to `--out` |
 | C2 | The `bash()` completion notification for each worker, plus the native goal loop (the `goal` skill, below) |
 | C3 | Chat: lettered inline options, `status: blocked`, end turn (`clarify-gates.md` § C3 adapter). There is no picker |
 | C4 | Dedicated per-issue git worktrees (`wt-<issue>`), per `blackhole-protocol.md` § Branch & Worktree Hygiene |
@@ -166,9 +166,9 @@ session as `solo` and tells the owner, rather than waiting on messages that can 
 
 The main chat has no coordinator to publish the status page, so it ends **every** turn with the
 same step Pattern B's orchestrator has in `checkpoint-protocol.md` § Write order: forge sync →
-write `queue.json` + `findings-ledger.json` + `campaign-checkpoint.md` → `bun run scripts/campaign-status.ts --db-batch` →
-update the Data dashboard (`bun run scripts/campaign-status.ts --html` on the other harnesses; `status-page.md` § Refresh procedure), unless `status_page.enabled` is
-`false`. A turn that skips it leaves the page stale; `bun run scripts/campaign-status.ts` prints a loud line when the
+write `queue.json` + `findings-ledger.json` + `campaign-checkpoint.md` → `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/campaign-status.ts --db-batch` →
+update the Data dashboard (`bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/campaign-status.ts --html` on the other harnesses; `status-page.md` § Refresh procedure), unless `status_page.enabled` is
+`false`. A turn that skips it leaves the page stale; `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/campaign-status.ts` prints a loud line when the
 state stopped moving for more than `STALE_AFTER_HOURS` or the page was never published.
 
 "Every turn" includes a turn that hands back to the owner with workers still in flight. Pattern C

@@ -1,3 +1,4 @@
+import { DEFAULT_OWNER_GATE_LABEL } from './campaign-status/blocked-classes.ts';
 import { DONE_STATUSES } from './campaign-status/queue.ts';
 import type { Initiative, QueueIssue } from './campaign-status/types.ts';
 import { mergeNextOrder, trunkFixIssues } from './merge-next.ts';
@@ -32,6 +33,7 @@ const CI_RED = /\bci-red\b/;
 const REBASE = /\brestack\b|merge-conflict-semantic/;
 const ARTIFACT_UNPROMOTED = /\bartifact-unpromoted\b/;
 const LABEL_MISSING = /\blabel-missing\b/;
+const CAMPAIGN_VERDICT = { approved: 'LGTM', changes_requested: 'NEEDS_CHANGES', rethink: null } as const;
 
 export type HeldReason = 'running' | 'owner-merge' | 'owner' | 'trunk-fix' | 'foreign' | 'pr-state-unknown';
 export type DrainStep =
@@ -66,7 +68,10 @@ export function drainStep(issue: QueueIssue): DrainStep | null {
   if (TRUNK_GATE.test(notes)) return held('trunk-fix');
   if (DELIVERED.test(notes)) return held('owner-merge');
   if (issue.pr_facts && issue.pr_facts.state !== 'open') return held('pr-state-unknown');
-  const verdict = issue.pr_facts?.verdict ?? null;
+  // An `ai-review:*` label verdict wins (ADR-026); the campaign's own `last_review` is the fallback for a repo with no such labels.
+  const labelVerdict = issue.pr_facts?.verdict ?? null;
+  if (labelVerdict === null && issue.last_review?.status === 'rethink') return held('owner');
+  const verdict = labelVerdict ?? (issue.last_review ? CAMPAIGN_VERDICT[issue.last_review.status] : null);
   if (verdict !== 'LGTM' && verdict !== 'NEEDS_CHANGES' && verdict !== 'CRITICAL_ISSUES') return worker('review', 'light');
   if (verdict !== 'LGTM') return worker('fix-round', 'heavy');
   if (CI_RED.test(notes)) return worker('ci-fix', 'heavy');
@@ -77,29 +82,36 @@ export function drainStep(issue: QueueIssue): DrainStep | null {
 }
 
 /** Why a `ready` entry with no PR is not dispatched; null when it is free to take. */
-export function readyHold(issue: QueueIssue): 'owner' | 'foreign' | 'trunk-fix' | null {
+export function readyHold(
+  issue: QueueIssue,
+  ownerGateLabel: string | null = DEFAULT_OWNER_GATE_LABEL,
+): 'owner' | 'foreign' | 'trunk-fix' | null {
   const notes = issue.notes ?? '';
   if (FOREIGN_HOLD.test(notes)) return 'foreign';
   if (OWNER_GATE.test(notes)) return 'owner';
+  if (ownerGateLabel && (issue.labels ?? []).includes(ownerGateLabel)) return 'owner';
   if (TRUNK_GATE.test(notes)) return 'trunk-fix';
   return null;
 }
 
 /** The entries held back, by issue number, with the reason: a held drain entry, or a held `ready` one. */
-export function heldOf(issues: Issues): Array<{ issue: number; reason: HeldReason }> {
+export function heldOf(
+  issues: Issues,
+  ownerGateLabel: string | null = DEFAULT_OWNER_GATE_LABEL,
+): Array<{ issue: number; reason: HeldReason }> {
   const out: Array<{ issue: number; reason: HeldReason }> = [];
   for (const [key, issue] of Object.entries(issues)) {
     const step = drainStep(issue);
-    const reason = step ? (step.kind === 'held' ? step.reason : null) : issue.status === 'ready' ? readyHold(issue) : null;
+    const reason = step ? (step.kind === 'held' ? step.reason : null) : issue.status === 'ready' ? readyHold(issue, ownerGateLabel) : null;
     if (reason) out.push({ issue: Number(key), reason });
   }
   return out.sort((a, b) => a.issue - b.issue);
 }
 
 /** Spawnable or runnable now: an action, a worker step, or a `ready` entry nothing holds. */
-const isCandidate = (issue: QueueIssue): boolean => {
+const isCandidate = (issue: QueueIssue, ownerGateLabel: string | null = DEFAULT_OWNER_GATE_LABEL): boolean => {
   const step = drainStep(issue);
-  return step ? step.kind !== 'held' : issue.status === 'ready' && readyHold(issue) === null;
+  return step ? step.kind !== 'held' : issue.status === 'ready' && readyHold(issue, ownerGateLabel) === null;
 };
 
 /**
@@ -166,12 +178,16 @@ export function orderIssues(issues: Issues, include: (issue: QueueIssue) => bool
 }
 
 /** Merge actions, own open PRs that need a worker, and `ready` issues nothing holds, in selection order. */
-export const orderReady = (issues: Issues, userQueueOrder: number[] = []): number[] =>
-  orderIssues(issues, isCandidate, userQueueOrder);
+export const orderReady = (
+  issues: Issues,
+  userQueueOrder: number[] = [],
+  ownerGateLabel: string | null = DEFAULT_OWNER_GATE_LABEL,
+): number[] =>
+  orderIssues(issues, (issue) => isCandidate(issue, ownerGateLabel), userQueueOrder);
 
 export type WaveInput = {
   /** One entry per campaign dir, in flag order; `repo` names its units (`repo#issue`). */
-  campaigns: Array<{ repo: string; issues: Issues; userQueueOrder?: number[]; hotFiles?: string[]; initiatives?: Record<string, Initiative> }>;
+  campaigns: Array<{ repo: string; issues: Issues; userQueueOrder?: number[]; hotFiles?: string[]; ownerGateLabel?: string | null; initiatives?: Record<string, Initiative> }>;
   parallelMax: number;
   pace?: PaceGateVerdict | null;
   usage?: UsageVerdict | null;
@@ -233,8 +249,8 @@ export function planWave(input: WaveInput): WavePlan {
   for (const c of campaigns) {
     const ref = (n: number): Ref => ({ id: `${c.repo}#${n}`, repo: c.repo, issue: n });
     const hold = (n: number, reason: string, detail?: string[]) => held.push({ id: ref(n).id, issue: n, reason, ...(detail ? { detail } : {}) });
-    for (const h of heldOf(c.issues)) hold(h.issue, h.reason);
-    for (const n of orderReady(c.issues, c.userQueueOrder)) {
+    for (const h of heldOf(c.issues, c.ownerGateLabel)) hold(h.issue, h.reason);
+    for (const n of orderReady(c.issues, c.userQueueOrder, c.ownerGateLabel)) {
       if (skipped.has(ref(n).id)) continue;
       const issue = c.issues[String(n)];
       const step = drainStep(issue);

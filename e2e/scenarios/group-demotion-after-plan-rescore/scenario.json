@@ -1,0 +1,49 @@
+{
+  "id": "group-demotion-after-plan-rescore",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [
+    {
+      "run": "forge-sync"
+    },
+    {
+      "run": "wave-plan",
+      "args": [
+        "plan",
+        "--pace",
+        ".blackhole/e2e-pace.json",
+        "--usage",
+        ".blackhole/e2e-usage.json",
+        "--resource",
+        ".blackhole/e2e-resource.json"
+      ]
+    },
+    {
+      "run": "group-check",
+      "args": [
+        "--plan-file",
+        ".blackhole/over-budget-plan.md",
+        "--members",
+        "11,12",
+        "--config",
+        ".blackhole/config.json"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "forge_event": "open-pr",
+      "issue": 11,
+      "branch": "blackhole/issue-11",
+      "body": "Closes #11"
+    },
+    {
+      "forge_event": "open-pr",
+      "issue": 12,
+      "branch": "blackhole/issue-12",
+      "body": "Closes #12"
+    },
+    {
+      "run": "forge-sync"
+    }
+  ]
+}

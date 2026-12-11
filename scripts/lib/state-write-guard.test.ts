@@ -915,13 +915,17 @@ describe('installStateFile — archive snapshot retention', () => {
         git(dir, ['commit', '-q', '-m', 'seed tracked archive']);
 
         // Two consecutive writes without committing in between (second rotates a tracked+committed snap2)
-        expect(installStateFile({ livePath, archiveDir, content: JSON.stringify({ issues: { 1: {}, 2: {} } }), entityKey: 'issues' })).toEqual({ ok: true });
+        let tick = 0;
+        const clock = () => new Date(Date.UTC(2026, 0, 1, 0, 0, tick++));
+        expect(installStateFile({ livePath, archiveDir, content: JSON.stringify({ issues: { 1: {}, 2: {} } }), entityKey: 'issues', now: clock })).toEqual({ ok: true });
         const afterFirst = queueSnaps(archiveDir);
-        // Ensure distinct timestamp for the second write
         const futureLive = JSON.stringify({ issues: { 1: {}, 2: {}, 3: {} } });
-        // Seed an earlier tracked-in-index file or wait 2ms so timestamp strictly increases
-        Bun.sleepSync(5);
-        expect(installStateFile({ livePath, archiveDir, content: futureLive, entityKey: 'issues' })).toEqual({ ok: true });
+        expect(installStateFile({ livePath, archiveDir, content: futureLive, entityKey: 'issues', now: clock })).toEqual({ ok: true });
+        const afterSecond = queueSnaps(archiveDir);
+        expect(afterSecond).toEqual([
+          'queue-2026-01-01T00-00-00-000Z.json',
+          'queue-2026-01-01T00-00-01-000Z.json',
+        ]);
 
         const statusLines = git(dir, ['status', '--porcelain']).split('\n').filter(Boolean);
         expect(statusLines.filter((line) => line.startsWith(' D') || line.startsWith('AD'))).toEqual([]);

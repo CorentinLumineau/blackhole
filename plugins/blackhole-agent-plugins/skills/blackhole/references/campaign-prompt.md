@@ -5,7 +5,7 @@ spawns or resumes the `orchestrator` subagent.
 
 ```
 Implement ALL open issues on the forge until zero open issues and zero open
-PRs remain, following plugins/blackhole-agent-plugins/skills/blackhole/SKILL.md (binding).
+PRs remain, following ${BLACKHOLE_PLUGIN_ROOT}/skills/blackhole/SKILL.md (binding).
 
 Act as ORCHESTRATOR only:
 - Spawn planner, implementer, and reviewer subagents for worker tasks
@@ -25,7 +25,7 @@ Clarify and split (ALL issue sizes):
 - Get user sign-off on plan before implement workers when scope was unclear
 
 Docs governance spawn contract (binding when `docs_governance.enabled` resolves true):
-- Run `bun run scripts/campaign-status.ts config-summary` and copy every `Docs governance*` line from that output
+- Run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts config-summary` and copy every `Docs governance*` line from that output
   verbatim into SESSION_HANDOFF / orchestrator spawn text — never paraphrase on/off.
 - Never restate the docs-governance on/off state from memory or coordinator prose.
 
