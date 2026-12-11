@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { PARK_REASON } from './campaign-status/pending-decisions.ts';
 import type { QueueIssue } from './campaign-status/types.ts';
 import type { PaceGateVerdict } from './pace-gate.ts';
 import { checkBatch, drainStep, heldOf, orderIssues, orderReady, planWave, readyHold, waveOf, type DrainStep, type WaveInput } from './pareto-order.ts';
@@ -84,6 +85,32 @@ const worker = (step: string, weight: 'light' | 'heavy'): DrainStep => ({ kind: 
 const action = (name: string): DrainStep => ({ kind: 'action', action: name, weight: 'light' }) as DrainStep;
 const held = (reason: string): DrainStep => ({ kind: 'held', reason, weight: null }) as DrainStep;
 
+const adoptedPr = (stage: 'plan' | 'carry' | 'done', extra: QueueIssue = {}): QueueIssue =>
+  openPr({ status: 'blocked', adopted: { pr: 10, head_ref: 'antigravity/issue-9', at: '2026-12-10T00:00:00.000Z', stage }, ...extra });
+
+describe('drainStep adopted entry (#2141)', () => {
+  test.each([
+    ['plan despite another lane note', adoptedPr('plan', { notes: 'another lane: antigravity' }), worker('plan', 'light')],
+    ['plan with NEEDS_CHANGES is plan, never fix-round', adoptedPr('plan', facts('NEEDS_CHANGES')), worker('plan', 'light')],
+    ['plan with no note and no facts', adoptedPr('plan'), worker('plan', 'light')],
+    ['another session stays foreign', adoptedPr('plan', { notes: 'another session: x' }), held('foreign')],
+    ['awaiting-plan-approval stays owner', adoptedPr('plan', { notes: 'awaiting-plan-approval: adoption plan blocked' }), held('owner')],
+    ['awaiting-owner-on-return is owner', adoptedPr('plan', { notes: 'awaiting-owner-on-return' }), held('owner')],
+    ['an uncleared awaiting-plan (#2141) note holds as owner', adoptedPr('plan', { notes: 'awaiting-plan (#2141): adoption' }), held('owner')],
+    ['trunk fix stays held', adoptedPr('plan', { notes: 'waiting-on-trunk-fix #9' }), held('trunk-fix')],
+    ['delivered-at-LGTM at stage plan is held owner-merge, not planned', adoptedPr('plan', { notes: 'delivered-at-LGTM (leave-open)' }), held('owner-merge')],
+    ['non-open pr_facts at stage plan is held', adoptedPr('plan', facts(null, null, 'merged')), held('pr-state-unknown')],
+    ['carry promotes the artifact', adoptedPr('carry', facts('NEEDS_CHANGES')), worker('promote-artifact', 'light')],
+    ['done with no verdict reviews', adoptedPr('done'), worker('review', 'light')],
+    ['done with LGTM merges', adoptedPr('done', facts('LGTM')), action('merge-gate')],
+    ['done with NEEDS_CHANGES is a fix round', adoptedPr('done', facts('NEEDS_CHANGES')), worker('fix-round', 'heavy')],
+    ['a stale marker (adopted.pr differs) is ignored', openPr({ adopted: { pr: 99, head_ref: 'x', at: 't', stage: 'plan' }, ...facts('NEEDS_CHANGES') }), worker('fix-round', 'heavy')],
+    ['a live dispatch stamp still wins', adoptedPr('plan', { dispatch: { receipt_id: 'r', role: 'planner', step: 'plan', at: 't' } }), held('running')],
+  ] as Array<[string, QueueIssue, DrainStep]>)('%s', (_name, issue, expected) => {
+    expect(drainStep(issue)).toEqual(expected);
+  });
+});
+
 describe('drainStep', () => {
   test.each([
     ['1 stamped', openPr({ dispatch: { receipt_id: 'r', role: 'implementer', step: 'fix-round', at: 't' }, ...facts('LGTM') }), held('running')],
@@ -92,6 +119,7 @@ describe('drainStep', () => {
     ['2 another session', openPr({ status: 'blocked', notes: 'another session: abc' }), held('foreign')],
     ['3 awaiting-user', openPr({ status: 'blocked', notes: 'awaiting-user-clarification' }), held('owner')],
     ['3 awaiting-plan', openPr({ status: 'blocked', notes: 'awaiting-plan-approval' }), held('owner')],
+    ['3 awaiting-owner-on-return', openPr({ status: 'blocked', notes: PARK_REASON }), held('owner')],
     ['3 linked-pr-landed', openPr({ status: 'blocked', notes: 'linked-pr-landed #10' }), held('owner')],
     ['4 trunk fix', openPr({ status: 'blocked', notes: 'waiting-on-trunk-fix #9' }), held('trunk-fix')],
     ['5 delivered', openPr({ notes: 'delivered-at-LGTM (leave-open) — awaiting human merge', ...facts('LGTM') }), held('owner-merge')],
@@ -145,6 +173,7 @@ describe('drainStep', () => {
 describe('readyHold', () => {
   test('names the gate that holds a ready entry, null when none does', () => {
     expect(readyHold(ready({ notes: 'awaiting-user-clarification' }))).toBe('owner');
+    expect(readyHold(ready({ notes: PARK_REASON }))).toBe('owner');
     expect(readyHold(ready({ notes: 'another lane: in-progress:x' }))).toBe('foreign');
     expect(readyHold(ready({ notes: 'waiting-on-trunk-fix #4' }))).toBe('trunk-fix');
     expect(readyHold(ready({ notes: 'overlap with #9' }))).toBeNull();
@@ -289,6 +318,12 @@ describe('planWave gates', () => {
     const plan = wave({ '1': promote(), '2': fresh(5) }, { parallelMax: 2, ...gates, resource: resource('defer', 0) });
     expect(nums(plan.units)).toEqual([1, 2]);
     expect(plan.units[1]).toMatchObject({ kind: 'new', step: 'plan', weight: 'light' });
+  });
+
+  test('a PR parked on a pending owner decision gets no unit', () => {
+    const plan = wave({ '1': openPr({ notes: PARK_REASON }), '2': fresh(5) });
+    expect(nums(plan.units)).toEqual([2]);
+    expect(reasonOf(plan, 1)).toBe('owner');
   });
 
   test('every drain entry held: new units fill the slots', () => {
