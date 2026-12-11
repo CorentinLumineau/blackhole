@@ -3,7 +3,7 @@ import * as path from 'path';
 import { root, type CheckResult } from './check-utils.ts';
 import { CLAUDE_DISTRIBUTION_ROOT, CLAUDE_NATIVE_ROOT } from '../lib/build/paths.ts';
 import { AGENT_MD_FILES, CLAUDE_RULES_BYTE_CEILING, CLAUDE_RULES_LIST } from '../lib/build/facts.ts';
-import { claudeDistributionTreeErrors } from '../tree-shape.ts';
+import { claudeDistributionTreeErrors, claudeRootManifestErrors } from '../tree-shape.ts';
 import { runFullBuildOnce } from '../lib/check-common.ts';
 import { claudePluginRuntimeErrors } from '../lib/build/claude-plugin-runtime.ts';
 
@@ -53,6 +53,9 @@ export const evaluateClaudeRulesBudget = (
   return errors;
 };
 
+export const evaluateClaudeRootManifests = (rootDir: string): string[] =>
+  claudeRootManifestErrors(rootDir, `./${CLAUDE_DISTRIBUTION_ROOT.split(path.sep).join('/')}`);
+
 const checkClaudeDistributionBundle = (): CheckResult => {
   if (process.env.VERIFY_SKIP_BUILD !== '1') {
     const build = runFullBuildOnce();
@@ -75,6 +78,25 @@ const checkClaudeRulesBudget = (): CheckResult => {
   return { id: 'V-CLAUDE-RULES-01', ok: true };
 };
 
+// V-CLAUDE-DIST-02: repo-root .claude-plugin/{plugin,marketplace}.json required fields, source,
+// and version alignment.
+const checkClaudeRootManifests = (): CheckResult => {
+  if (process.env.VERIFY_SKIP_BUILD !== '1') {
+    const build = runFullBuildOnce();
+    if (!build.ok) {
+      return { id: 'V-CLAUDE-DIST-02', ok: false, detail: `build failed: ${build.output}` };
+    }
+  }
+
+  const errors = evaluateClaudeRootManifests(root);
+  if (errors.length) return { id: 'V-CLAUDE-DIST-02', ok: false, detail: errors.join('; ') };
+  return { id: 'V-CLAUDE-DIST-02', ok: true };
+};
+
 // ADR-007 T5/R2': domain entrypoint — see agents.check.ts's runChecks doc comment for the shared
 // contract (pure, no side effects, glob-discovered by scripts/verify.ts).
-export const runChecks = (): CheckResult[] => [checkClaudeDistributionBundle(), checkClaudeRulesBudget()];
+export const runChecks = (): CheckResult[] => [
+  checkClaudeDistributionBundle(),
+  checkClaudeRulesBudget(),
+  checkClaudeRootManifests(),
+];

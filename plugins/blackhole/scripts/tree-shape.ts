@@ -265,3 +265,115 @@ export const codexTreeErrors = (rootDir: string, agentFiles: string[], expectedA
   }
   return errors;
 };
+
+/** Cursor target tree — .cursor/agents/, .cursor/rules/*.mdc, rules/*.mdc, both SKILL.md trees
+ * (root skills/ and .cursor/skills/), plus .cursor/environment.json and .cursor/settings.json. */
+export const cursorTreeErrors = (
+  rootDir: string,
+  agentFiles: string[],
+  expectedAgentCount: number,
+  rulesList: string[]
+): string[] => {
+  const errors: string[] = [];
+  if (agentFiles.length !== expectedAgentCount) {
+    errors.push(`Cursor: expected ${expectedAgentCount} agents in .cursor/agents/, got ${agentFiles.length}`);
+  }
+
+  for (const rule of rulesList) {
+    const mdcName = rule.replace(/\.md$/, '.mdc');
+    for (const relDir of ['.cursor/rules', 'rules']) {
+      if (!fs.existsSync(path.join(rootDir, relDir, mdcName))) {
+        errors.push(`Cursor: missing ${relDir}/${mdcName}`);
+      }
+    }
+  }
+
+  for (const prefix of ['', '.cursor']) {
+    const label = prefix ? `${prefix}/` : '';
+    const base = prefix ? path.join(rootDir, prefix) : rootDir;
+    if (!fs.existsSync(path.join(base, 'skills', 'blackhole', 'SKILL.md'))) {
+      errors.push(`Cursor: missing ${label}skills/blackhole/SKILL.md`);
+    }
+    if (!fs.existsSync(path.join(base, 'skills', 'shadcn', 'SKILL.md'))) {
+      errors.push(`Cursor: missing ${label}skills/shadcn/SKILL.md`);
+    }
+    const refsDir = path.join(base, 'skills', 'blackhole', 'references');
+    if (!fs.existsSync(refsDir) || fs.readdirSync(refsDir).length === 0) {
+      errors.push(`Cursor: missing or empty ${label}skills/blackhole/references/`);
+    }
+  }
+
+  for (const configFile of ['environment.json', 'settings.json']) {
+    const configPath = path.join(rootDir, '.cursor', configFile);
+    if (!fs.existsSync(configPath)) {
+      errors.push(`Cursor: missing .cursor/${configFile}`);
+    } else {
+      try {
+        const parsed = readJsonFile(configPath, configPath);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          errors.push(`Cursor: .cursor/${configFile} must be a JSON object`);
+        }
+      } catch {
+        errors.push(`Cursor: .cursor/${configFile} invalid JSON`);
+      }
+    }
+  }
+
+  return errors;
+};
+
+/** Repo-root Claude plugin manifests — validates required fields in .claude-plugin/plugin.json
+ * and plugin source and version alignment in .claude-plugin/marketplace.json. */
+export const claudeRootManifestErrors = (rootDir: string, expectedSource: string): string[] => {
+  const errors: string[] = [];
+  const pluginPath = path.join(rootDir, '.claude-plugin', 'plugin.json');
+  let pluginVersion: string | undefined;
+
+  if (!fs.existsSync(pluginPath)) {
+    errors.push('missing .claude-plugin/plugin.json');
+  } else {
+    try {
+      const manifest = readJsonFile(pluginPath, pluginPath) as Record<string, unknown>;
+      for (const key of ['name', 'version', 'description']) {
+        if (!manifest[key] || typeof manifest[key] !== 'string') {
+          errors.push(`.claude-plugin/plugin.json missing ${key}`);
+        }
+      }
+      if (typeof manifest.version === 'string' && manifest.version) {
+        pluginVersion = manifest.version;
+      }
+    } catch {
+      errors.push('.claude-plugin/plugin.json invalid JSON');
+    }
+  }
+
+  const marketplacePath = path.join(rootDir, '.claude-plugin', 'marketplace.json');
+  if (!fs.existsSync(marketplacePath)) {
+    errors.push('missing .claude-plugin/marketplace.json');
+  } else {
+    try {
+      const marketplace = readJsonFile(marketplacePath, marketplacePath) as {
+        plugins?: Array<Record<string, unknown>>;
+      };
+      const entry = Array.isArray(marketplace.plugins) ? marketplace.plugins[0] : undefined;
+      if (!entry || typeof entry !== 'object') {
+        errors.push('.claude-plugin/marketplace.json missing plugins[0] entry');
+      } else {
+        if (entry.source !== expectedSource) {
+          errors.push(
+            `.claude-plugin/marketplace.json plugins[0].source must be "${expectedSource}", got "${String(entry.source ?? '')}"`
+          );
+        }
+        if (pluginVersion && entry.version !== pluginVersion) {
+          errors.push(
+            `.claude-plugin/marketplace.json plugins[0].version "${String(entry.version ?? '')}" does not match plugin.json version "${pluginVersion}"`
+          );
+        }
+      }
+    } catch {
+      errors.push('.claude-plugin/marketplace.json invalid JSON');
+    }
+  }
+
+  return errors;
+};

@@ -1,7 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
-import { evaluateClaudeDistributionBundle, evaluateClaudeRulesBudget } from './checks/claude-dist.check.ts';
+import {
+  evaluateClaudeDistributionBundle,
+  evaluateClaudeRootManifests,
+  evaluateClaudeRulesBudget,
+  runChecks,
+} from './checks/claude-dist.check.ts';
 import { CLAUDE_RULES_BYTE_CEILING } from './lib/build/facts.ts';
 import { populateClaudeFixtureTree, withTempDir } from './lib/test-fixtures.ts';
 
@@ -54,5 +59,58 @@ describe('evaluateClaudeRulesBudget', () => {
       expect(errors.some((e) => e.includes('unexpected always-on rule blackhole-vcodes.md'))).toBe(true);
       expect(errors.some((e) => e.includes('1500 bytes exceeds ceiling 1200 bytes'))).toBe(true);
     });
+  });
+});
+
+describe('evaluateClaudeRootManifests (V-CLAUDE-DIST-02)', () => {
+  test('passes when root .claude-plugin/{plugin,marketplace}.json are valid and aligned', () => {
+    withTempDir('blackhole-claude-root-test', (rootDir) => {
+      const dir = path.join(rootDir, '.claude-plugin');
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, 'plugin.json'),
+        JSON.stringify({ name: 'blackhole', version: '1.0.0', description: 'desc' }),
+        'utf-8',
+      );
+      fs.writeFileSync(
+        path.join(dir, 'marketplace.json'),
+        JSON.stringify({ plugins: [{ name: 'blackhole', version: '1.0.0', source: './plugins/blackhole-claude' }] }),
+        'utf-8',
+      );
+      expect(evaluateClaudeRootManifests(rootDir)).toEqual([]);
+    });
+  });
+
+  test('fails when marketplace.json is missing or misaligned with plugin.json', () => {
+    withTempDir('blackhole-claude-root-test', (rootDir) => {
+      const dir = path.join(rootDir, '.claude-plugin');
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, 'plugin.json'),
+        JSON.stringify({ name: 'blackhole', version: '1.0.0', description: 'desc' }),
+        'utf-8',
+      );
+      fs.writeFileSync(
+        path.join(dir, 'marketplace.json'),
+        JSON.stringify({ plugins: [{ name: 'blackhole', version: '2.0.0', source: './other' }] }),
+        'utf-8',
+      );
+      const errors = evaluateClaudeRootManifests(rootDir);
+      expect(errors.some((e) => e.includes('source'))).toBe(true);
+      expect(errors.some((e) => e.includes('version'))).toBe(true);
+    });
+  });
+
+  test('runChecks emits V-CLAUDE-DIST-01, V-CLAUDE-RULES-01 and V-CLAUDE-DIST-02 on the live repo', () => {
+    const prev = process.env.VERIFY_SKIP_BUILD;
+    process.env.VERIFY_SKIP_BUILD = '1';
+    try {
+      const results = runChecks();
+      expect(results.map((r) => r.id)).toEqual(['V-CLAUDE-DIST-01', 'V-CLAUDE-RULES-01', 'V-CLAUDE-DIST-02']);
+      expect(results.every((r) => r.ok)).toBe(true);
+    } finally {
+      if (prev === undefined) delete process.env.VERIFY_SKIP_BUILD;
+      else process.env.VERIFY_SKIP_BUILD = prev;
+    }
   });
 });
