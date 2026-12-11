@@ -49,18 +49,28 @@ describe('plugin release update', () => {
   test('runPluginUpdateSignal writes plugin-update.json and readPluginUpdateDetail returns the line', () => {
     const campaignDir = makeTempDir('plugin-update-signal');
     const pluginRoot = makeTempDir('plugin-root');
+    const homeDir = makeTempDir('plugin-home');
     try {
       fs.writeFileSync(path.join(pluginRoot, 'package.json'), JSON.stringify({ version: '0.30.0' }));
+      const pluginsDir = path.join(homeDir, '.claude', 'plugins');
+      fs.mkdirSync(pluginsDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(pluginsDir, 'installed_plugins.json'),
+        JSON.stringify({ plugins: { 'blackhole@blackhole-marketplace': [{ scope: 'user', version: '0.30.0' }] } }),
+      );
       const signal = runPluginUpdateSignal(campaignDir, pluginRoot, {
         lsRemoteTags: () => SAMPLE_LS_REMOTE,
+        homeDir,
       });
       expect(signal.detail).toContain('update available:');
+      expect(signal.host_install).toMatchObject({ running: '0.30.0', installed_versions: ['0.30.0'], behind: false });
       expect(fs.existsSync(path.join(campaignDir, 'plugin-update.json'))).toBe(true);
       expect(buildPluginUpdateSignal('0.30.0', SAMPLE_LS_REMOTE).detail).toBe(signal.detail);
       expect(readPluginUpdateDetail(campaignDir)).toBe(signal.detail);
     } finally {
       fs.rmSync(campaignDir, { recursive: true, force: true });
       fs.rmSync(pluginRoot, { recursive: true, force: true });
+      fs.rmSync(homeDir, { recursive: true, force: true });
     }
   });
 });
