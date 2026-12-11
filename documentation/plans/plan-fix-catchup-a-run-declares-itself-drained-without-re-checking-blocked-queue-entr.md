@@ -113,3 +113,13 @@ Per-task ACs above are the contract. Done means (GitHub forge for the owner-deci
 | `touch_paths_ssot_gap` | PASS |
 | `plan_over_budget` | PASS (10 files after moving the Gitea and GitLab adapters to the follow-up) |
 | `ac_facts_literal_bump` | PASS |
+
+## Scope Amendments
+- 2026-12-11 — widen — `e2e/scenarios/epic-to-stacked-milestone-prs/golden/trace.json` — the sync summary line gained a rechecked count that this golden pins
+- 2026-12-11 — widen — `e2e/scenarios/group-demotion-after-plan-rescore/golden/trace.json` — the sync summary line gained a rechecked count that this golden pins
+- 2026-12-11 — widen — `e2e/scenarios/mixed-concern-refusal/golden/trace.json` — the sync summary line gained a rechecked count that this golden pins
+- 2026-12-11 — widen — `e2e/scenarios/review-missing-criterion-detaches-member/golden/trace.json` — the sync summary line gained a rechecked count that this golden pins
+- 2026-12-11 — widen — `e2e/scenarios/stacked-child-replay-after-parent-merges/golden/trace.json` — the sync summary line gained a rechecked count that this golden pins
+
+## Dependency Blast-Radius
+`summaryLine` (`scripts/forge-sync.ts`) gained a `, N rechecked` suffix. Its pinned consumers: the eight e2e golden traces under `e2e/scenarios/*/golden/trace.json` (grouped-dispatch, ingest-new-issue, singleton-dispatch, epic-to-stacked-milestone-prs, group-demotion-after-plan-rescore, mixed-concern-refusal, review-missing-criterion-detaches-member, stacked-child-replay-after-parent-merges), `scripts/forge-sync.test.ts` (asserts the summary line), and the e2e normalize/replay test `scripts/e2e.test.ts`. Mitigation: the goldens were regenerated and `bun test` (full) plus `bun run verify` run green.
