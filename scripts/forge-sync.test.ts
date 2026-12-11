@@ -121,7 +121,7 @@ describe('forge-sync from a fresh checkout (only config.json)', () => {
 
   test('the summary line names the scope and the changes', async () => {
     const r = await runForgeSync(campaign(), { adapter: forge(), now: NOW, dryRun: true });
-    expect(summaryLine(r, { milestone: 'v1' })).toBe('Forge sync (scope: milestone v1): 2 in queue, +2 new (#1, #2), 0 closed, 1 PR linked (#1), 0 landed, 0 released');
+    expect(summaryLine(r, { milestone: 'v1' })).toBe('Forge sync (scope: milestone v1): 2 in queue, +2 new (#1, #2), 0 closed, 1 PR linked (#1), 0 landed, 0 released, 0 rechecked');
   });
 
   test('writes go through the state write guard: the live queue is snapshotted into archive/', async () => {
@@ -303,7 +303,7 @@ describe('forge-sync peer holds (ADR-057)', () => {
   test("a host-scoped session never holds against its own prior session's record", async () => {
     const { campaignA } = twoWorktrees();
     const prior = 'eeeeeeee-0000-4000-8000-00000000000e';
-    const dead = spawnSync('true').pid;
+    const dead = spawnSync(process.execPath, ['-e', '']).pid;
     await asHost(prior, dead, () => expect(peerCampaigns(['heartbeat', '--turn', '1', '--campaign-dir', campaignA]).code).toBe(0));
     const r = await asHost('ffffffff-0000-4000-8000-00000000000f', process.pid, () =>
       runForgeSync(campaignA, { adapter: adapter(), now: new Date().toISOString(), dryRun: true }),
@@ -370,5 +370,160 @@ describe('forge-sync of a linked PR that landed outside the prList window', () =
     expect(r.landed).toEqual([{ issue: 42, pr: 5825 }]);
     expect(fs.existsSync(path.join(campaign(), 'pending-decisions.json'))).toBe(false);
     expect(entry()).toMatchObject({ status: 'ready' });
+  });
+});
+
+describe('forge-sync same-lane peer PR guard (local branches)', () => {
+  const git = (cwd: string, args: string[]) => {
+    const out = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8' });
+    if (out.status !== 0) throw new Error(`git ${args.join(' ')}: ${out.stderr}`);
+  };
+  const initRepo = () => {
+    const repo = path.join(dir, 'repo');
+    fs.mkdirSync(repo);
+    git(repo, ['init', '-q', '-b', 'main']);
+    git(repo, ['-c', 'user.email=t@example.com', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'init']);
+    const camp = path.join(repo, '.blackhole');
+    fs.mkdirSync(camp);
+    fs.copyFileSync(path.join(campaign(), 'config.json'), path.join(camp, 'config.json'));
+    return { repo, camp };
+  };
+  const peerPr = prRow(77, { headRefName: 'blackhole/issue-1-peer', body: 'Closes #1' });
+  const forge = () => fakeForge({ issues: [issue(1)], prs: { all: [peerPr], open: [peerPr] }, views: { 77: peerPr }, checks: { 77: [] } });
+
+  test('(a) holds a same-prefix open PR whose branch does not exist in refs/heads with pr: null', async () => {
+    const { camp } = initRepo();
+    const r = await runForgeSync(camp, { adapter: forge(), now: NOW });
+    expect(r.linked).toEqual([]);
+    expect(r.queue.issues['1']).toMatchObject({ status: 'blocked', phase: 'handle', pr: null, notes: 'open PR: blackhole/issue-1-peer' });
+  });
+
+  test('(b) links the PR once that local branch exists in the git repo', async () => {
+    const { repo, camp } = initRepo();
+    await runForgeSync(camp, { adapter: forge(), now: NOW });
+    git(repo, ['branch', 'blackhole/issue-1-peer']);
+    const r = await runForgeSync(camp, { adapter: forge(), now: NOW });
+    expect(r.linked).toEqual([1]);
+    expect(r.queue.issues['1']).toMatchObject({ status: 'ready', phase: 'review', pr: 77, notes: null });
+  });
+
+  test('(c) opts.localBranches overrides git discovery cleanly (Set and null)', async () => {
+    const { repo, camp } = initRepo();
+    const forcedOwn = await runForgeSync(camp, { adapter: forge(), now: NOW, dryRun: true, localBranches: new Set(['blackhole/issue-1-peer']) });
+    expect(forcedOwn.linked).toEqual([1]);
+    expect(forcedOwn.queue.issues['1']).toMatchObject({ status: 'ready', phase: 'review', pr: 77 });
+
+    git(repo, ['branch', 'blackhole/issue-1-peer']);
+    const forcedPeer = await runForgeSync(camp, { adapter: forge(), now: NOW, dryRun: true, localBranches: new Set(['main']) });
+    expect(forcedPeer.linked).toEqual([]);
+    expect(forcedPeer.queue.issues['1']).toMatchObject({ status: 'blocked', pr: null, notes: 'open PR: blackhole/issue-1-peer' });
+
+    const disabled = await runForgeSync(camp, { adapter: forge(), now: NOW, dryRun: true, localBranches: null });
+    expect(disabled.linked).toEqual([1]);
+    expect(disabled.queue.issues['1']).toMatchObject({ status: 'ready', phase: 'review', pr: 77 });
+  });
+
+  test('(d) ignores inherited GIT_DIR / GIT_WORK_TREE / GIT_INDEX_FILE pointing at another repo', async () => {
+    const { camp } = initRepo();
+    const other = path.join(dir, 'other-repo');
+    fs.mkdirSync(other);
+    git(other, ['init', '-q', '-b', 'main']);
+    git(other, ['-c', 'user.email=t@example.com', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'init']);
+    git(other, ['branch', 'blackhole/issue-1-peer']);
+
+    const saved = {
+      GIT_DIR: process.env.GIT_DIR,
+      GIT_WORK_TREE: process.env.GIT_WORK_TREE,
+      GIT_INDEX_FILE: process.env.GIT_INDEX_FILE,
+    };
+    process.env.GIT_DIR = path.join(other, '.git');
+    process.env.GIT_WORK_TREE = other;
+    process.env.GIT_INDEX_FILE = path.join(other, '.git', 'index');
+    try {
+      const r = await runForgeSync(camp, { adapter: forge(), now: NOW, dryRun: true });
+      expect(r.linked).toEqual([]);
+      expect(r.queue.issues['1']).toMatchObject({ status: 'blocked', pr: null, notes: 'open PR: blackhole/issue-1-peer' });
+    } finally {
+      for (const [k, v] of Object.entries(saved)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  });
+});
+
+describe('forge-sync recheck of blocked entries', () => {
+  const seed = (issues: Record<string, Record<string, unknown>>) =>
+    fs.writeFileSync(path.join(campaign(), 'queue.json'), JSON.stringify({ issues: Object.fromEntries(Object.entries(issues).map(([n, e]) => [n, { title: `Issue ${n}`, status: 'blocked', phase: 'plan', pr: null, ...e }])) }));
+  const entry = (n: number) => (read('queue.json').issues as Record<string, Record<string, unknown>>)[String(n)]!;
+  const comment = (id: number, body: string, authorAssociation: string | null = 'OWNER') => ({ id, body, createdAt: NOW, authorAssociation });
+
+  test('an owner decision posted on the issue releases the parked entry', async () => {
+    seed({ '78': { notes: 'awaiting-owner-on-return' } });
+    const forge = fakeForge({ issues: [issue(78, { updatedAt: NOW })], prs: { all: [] }, comments: { 78: [comment(1, 'thanks'), comment(2, 'Owner decision PD-78: go with option A')] } });
+    const r = await runForgeSync(campaign(), { adapter: forge, now: NOW });
+    expect(r.rechecked).toEqual([{ issue: 78, reason: 'owner-decision', ref: 'PD-78' }]);
+    expect(entry(78)).toMatchObject({ status: 'ready', notes: 'recheck-released owner-decision PD-78', recheck_decision: 'PD-78' });
+    expect(summaryLine(r, {})).toContain('1 rechecked (#78)');
+  });
+
+  test('an Owner decision comment from an account without write access does not release the entry', async () => {
+    seed({ '78': { notes: 'awaiting-owner-on-return' } });
+    const forge = fakeForge({ issues: [issue(78, { updatedAt: NOW })], prs: { all: [] }, comments: { 78: [comment(2, 'Owner decision PD-9999', 'NONE'), comment(3, 'Owner decision PD-9998', null), comment(4, 'Owner decision PD-9997', 'CONTRIBUTOR')] } });
+    const r = await runForgeSync(campaign(), { adapter: forge, now: NOW });
+    expect(r.rechecked).toEqual([]);
+    expect(entry(78)).toMatchObject({ status: 'blocked', notes: 'awaiting-owner-on-return' });
+  });
+
+  test('an old answered decision does not release an entry a newer pending decision blocks', async () => {
+    seed({ '78': { notes: 'awaiting-owner-on-return' } });
+    fs.writeFileSync(
+      path.join(campaign(), 'pending-decisions.json'),
+      JSON.stringify({ next_id: 91, decisions: [{ id: 'PD-90', question: 'q', options: [{ label: 'a' }, { label: 'b' }], recommended: 0, blocks: [78], created_at: NOW }] }),
+    );
+    const forge = fakeForge({ issues: [issue(78, { updatedAt: NOW })], prs: { all: [] }, comments: { 78: [comment(2, 'Owner decision PD-3: earlier answer')] } });
+    const r = await runForgeSync(campaign(), { adapter: forge, now: NOW });
+    expect(r.rechecked).toEqual([]);
+    expect(entry(78)).toMatchObject({ status: 'blocked' });
+  });
+
+  test('a decision still listed in pending-decisions.json keeps the entry blocked', async () => {
+    seed({ '78': { notes: 'awaiting-owner-on-return' } });
+    fs.writeFileSync(
+      path.join(campaign(), 'pending-decisions.json'),
+      JSON.stringify({ next_id: 79, decisions: [{ id: 'PD-78', question: 'q', options: [{ label: 'a' }, { label: 'b' }], recommended: 0, blocks: [78], created_at: NOW }] }),
+    );
+    const forge = fakeForge({ issues: [issue(78, { updatedAt: NOW })], prs: { all: [] }, comments: { 78: [comment(2, 'Owner decision PD-78 drafted')] } });
+    const r = await runForgeSync(campaign(), { adapter: forge, now: NOW });
+    expect(r.rechecked).toEqual([]);
+    expect(entry(78)).toMatchObject({ status: 'blocked' });
+  });
+
+  test('a comment read that fails leaves the entry blocked and the sync still installs the queue', async () => {
+    seed({ '78': { notes: 'awaiting-owner-on-return' }, '8': { depends_on: [7], notes: 'blocked' }, '7': { status: 'ready' } });
+    const forge = fakeForge({ issues: [issue(78, { updatedAt: NOW }), issue(8), issue(7, { state: 'CLOSED' })], prs: { all: [] }, comments: {} });
+    const r = await runForgeSync(campaign(), { adapter: forge, now: NOW });
+    expect(entry(78)).toMatchObject({ status: 'blocked' });
+    expect('recheck_at' in entry(78)).toBe(false);
+    expect(r.rechecked).toEqual([{ issue: 8, reason: 'blocker-landed', ref: '#7' }]);
+  });
+
+  test('a blocking PR that merged releases the entry blocked on it', async () => {
+    seed({ '8': { notes: 'blocked on #9' } });
+    const merged = prRow(9, { state: 'MERGED', mergedAt: NOW });
+    const forge = fakeForge({ issues: [issue(8)], prs: { all: [merged] } });
+    const r = await runForgeSync(campaign(), { adapter: forge, now: NOW });
+    expect(r.rechecked).toEqual([{ issue: 8, reason: 'blocker-landed', ref: '#9' }]);
+    expect(entry(8)).toMatchObject({ status: 'ready', notes: 'recheck-released blocker-landed #9' });
+    expect(summaryLine(r, {})).toContain('1 rechecked (#8)');
+  });
+
+  test('--dry-run reports the release and writes nothing', async () => {
+    seed({ '8': { notes: 'blocked on #9' } });
+    const before = fs.readFileSync(path.join(campaign(), 'queue.json'), 'utf8');
+    const forge = fakeForge({ issues: [issue(8)], prs: { all: [prRow(9, { state: 'MERGED', mergedAt: NOW })] } });
+    const r = await runForgeSync(campaign(), { adapter: forge, now: NOW, dryRun: true });
+    expect(r.rechecked).toHaveLength(1);
+    expect(fs.readFileSync(path.join(campaign(), 'queue.json'), 'utf8')).toBe(before);
   });
 });

@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
-import { cleanupDirEntries, makeTempDir } from './lib/fs.ts';
+import { makeTempDir } from './lib/fs.ts';
 import { formatWorkerContextReport, runWorkerContextReport } from './worker-context-report.ts';
 
 const dirs: string[] = [];
 afterEach(() => {
-  for (const d of dirs.splice(0)) cleanupDirEntries(d);
+  for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
 });
 
 const write = (file: string, content: string): void => {

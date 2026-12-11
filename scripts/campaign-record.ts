@@ -11,6 +11,7 @@ import {
   writeDecisionsFile,
   writeJsonAtomic,
 } from './lib/campaign-status/record.ts';
+import { ownerGateLabelOf } from './lib/campaign-status/blocked-classes.ts';
 import { parseParkJson, parseResolveJson, readJsonIn, readSource } from './lib/campaign-status/record-json.ts';
 import { latestRoute } from './lib/route-artifacts.ts';
 import {
@@ -34,9 +35,13 @@ import {
   legacySleepBaseline,
   parseDecideBaseline,
   planWakeUps,
+  publishDecideState,
+  publishLine,
   type DecideBaseline,
+  type PublishResult,
 } from './lib/campaign-status/decide-round.ts';
-import { reconcileHold, resolveStateStore, systemHoldDeps, type HoldDeps } from './lib/campaign-status/keep-awake.ts';
+import { detectStateKind } from './lib/repo-state-kind.ts';
+import { reconcileHold, resolvePersistentDisk, resolveStateStore, systemHoldDeps, type HoldDeps } from './lib/campaign-status/keep-awake.ts';
 import {
   blockedReturnDecisions,
   ownerGateConfig,
@@ -228,6 +233,32 @@ function coordinationRole(config: Record<string, unknown>): string {
   }
 }
 
+/** Publishes the decide-round state files after a write (`decision-parking.md` § Decide round); tests pass a fake. */
+export type Publisher = (campaignDir: string, message: string) => PublishResult;
+
+export const systemPublisher: Publisher = (campaignDir, message) => {
+  const repoRoot = path.dirname(campaignDir);
+  const configured = (readOptionalJson(path.join(campaignDir, 'config.json')) as { target_branch?: unknown } | null)?.target_branch;
+  return publishDecideState({
+    campaignDir,
+    store: resolveStateStore(campaignDir, process.env),
+    kind: detectStateKind(repoRoot),
+    targetBranch: typeof configured === 'string' && configured ? configured : 'main',
+    message,
+  });
+};
+
+/** `output` plus the publish line; a JSON output stays parseable, so its line goes to stderr. */
+function published(output: string, json: boolean, result: PublishResult): string {
+  const line = publishLine(result);
+  if (!line) return output;
+  if (json) {
+    process.stderr.write(`${line}\n`);
+    return output;
+  }
+  return `${output}\n${line}`;
+}
+
 /**
  * Runs one record command and returns the line to print. Throws on bad input; writes nothing then.
  * `hold` makes the keep-awake inhibitor's process calls (`keep-awake.ts`); tests pass a fake.
@@ -238,6 +269,7 @@ export function runRecord(
   hold: HoldDeps = systemHoldDeps,
   ownerGate: OwnerGateReader = systemOwnerGateReader,
   readInput: (src: string) => string = readSource,
+  publish: Publisher = systemPublisher,
 ): string {
   const [sub, ...rest] = argv;
   if (sub !== undefined && Object.hasOwn(RETIRED, sub)) throw new Error(RETIRED[sub]);
@@ -269,7 +301,8 @@ export function runRecord(
     const decision = { date: dateOf(flags, now), text: requireText(flags.text), ...(refs ? { refs } : {}) };
     const decisions = addDecision(readDecisions(flags.campaignDir, true), decision);
     writeDecisionsFile(flags.campaignDir, decisions);
-    return `Decision ${decision.date}: ${decision.text} (${decisions.length} recorded)`;
+    const line = `Decision ${decision.date}: ${decision.text} (${decisions.length} recorded)`;
+    return published(line, false, publish(flags.campaignDir, `chore(state): decision ${decision.date}`));
   }
 
   if (sub === 'park') {
@@ -293,9 +326,10 @@ export function runRecord(
     const before = readPendingDecisions(flags.campaignDir);
     const { file, decision } = addPendingDecision(before, { ...fields, created_at: now.toISOString() });
     writePendingDecisions(flags.campaignDir, file);
-    if (json) return JSON.stringify(decision, null, 2);
+    const sent = publish(flags.campaignDir, `chore(state): park ${decision.id}`);
+    if (json) return published(JSON.stringify(decision, null, 2), true, sent);
     const blocks = decision.blocks.length ? `blocks ${decision.blocks.map((b) => `#${b}`).join(', ')}` : 'blocks nothing';
-    return `Parked ${decision.id}: ${decision.question} (${blocks}; ${file.decisions.length} waiting)`;
+    return published(`Parked ${decision.id}: ${decision.question} (${blocks}; ${file.decisions.length} waiting)`, false, sent);
   }
 
   if (sub === 'ask') return askOrPark(readConfig(flags.campaignDir), { ownerGated: flags.ownerGated });
@@ -303,8 +337,8 @@ export function runRecord(
   if (sub === 'keep-awake') {
     const workers = Number(flags.workers);
     if (flags.workers === undefined || !/^\d+$/.test(flags.workers)) throw new Error(`keep-awake needs --workers <n>, the workers in flight. ${USAGE}`);
-    const stateStore = resolveStateStore(flags.campaignDir, process.env);
-    return reconcileHold(flags.campaignDir, stateStore, hold, now.toISOString(), { workers, wakeArmed: flags.wakeArmed });
+    const persistentDisk = resolvePersistentDisk(flags.campaignDir, process.env);
+    return reconcileHold(flags.campaignDir, persistentDisk, hold, now.toISOString(), { workers, wakeArmed: flags.wakeArmed });
   }
 
   if (sub === 'decide') {
@@ -325,7 +359,7 @@ export function runRecord(
         : null;
     const gated = usableGate && gate?.status === 'ok' ? ownerGateDecisions(gate.prs, usableGate, issues, now.toISOString()) : [];
     const asked = [...parked, ...gated];
-    const batch = wakeBatch([...asked, ...blockedReturnDecisions(issues, asked, now.toISOString())], issues);
+    const batch = wakeBatch([...asked, ...blockedReturnDecisions(issues, asked, now.toISOString(), ownerGateLabelOf(config))], issues);
     const budget = readBudget(flags.campaignDir, config, now);
     const report = buildDecideReport({
       baseline: readDecideBaseline(flags.campaignDir, config),
@@ -369,9 +403,10 @@ export function runRecord(
     const decisions = addDecision(readDecisions(flags.campaignDir, true), record);
     writeDecisionsFile(flags.campaignDir, decisions);
     writePendingDecisions(flags.campaignDir, file, true);
-    if (json) return JSON.stringify(record, null, 2);
+    const sent = publish(flags.campaignDir, `chore(state): resolve ${decision.id}`);
+    if (json) return published(JSON.stringify(record, null, 2), true, sent);
     const unblock = decision.blocks.length ? `Unblock ${decision.blocks.map((b) => `#${b}`).join(', ')}` : 'Nothing to unblock';
-    return `Resolved ${decision.id} → ${answer}. ${unblock} (${file.decisions.length} still pending)`;
+    return published(`Resolved ${decision.id} → ${answer}. ${unblock} (${file.decisions.length} still pending)`, false, sent);
   }
 
   throw new Error(`Unknown subcommand "${sub ?? ''}". ${USAGE}`);

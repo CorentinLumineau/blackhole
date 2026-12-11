@@ -1,0 +1,2 @@
+{"op":"pr-create","number":15,"title":"Resolve #11","head":"blackhole/issue-11","base":"main","body":"Closes #11\n\nCloses #12","via":"event"}
+{"op":"pr-create","number":16,"title":"Resolve #13","head":"blackhole/issue-13","base":"blackhole/issue-11","body":"Closes #13\n\nCloses #14","via":"event"}

@@ -5,7 +5,7 @@
 `reviewer.md` § Companion-File Audit) **and** the worktree has a
 `components.json`. Neither signal — skip this subsection.
 
-**Load**: read `plugins/blackhole-agent-plugins/skills/blackhole/references/shadcn-skill.md`, then
+**Load**: read `${BLACKHOLE_PLUGIN_ROOT}/skills/blackhole/references/shadcn-skill.md`, then
 the bundled skill it names. Follow that wrapper: `DESIGN.md` and
 `design-rubric.md` stay authoritative; never run `shadcn apply` or
 `init --preset`, and never change a theme or preset, without the owner's

@@ -43,7 +43,8 @@ held); put it in the turn report. An inhibitor problem never stops the campaign.
 |------|-----------|
 | macOS with `caffeinate` | `caffeinate -i` |
 | Linux with `systemd-inhibit` | `systemd-inhibit --what=idle:sleep --mode=block sleep infinity` |
-| `route.state_store: branch` (cloud, Project thread, CI) | none: a no-op, and the output says `not held — ephemeral host` |
+| A host without a persistent disk (`context.persistent_disk` false: cloud, Project thread, CI) | none: a no-op, and the output says `not held — ephemeral host` |
+| A linked worktree on a persistent-disk host (`state_store: branch`) | held as on any local host: the hold follows `persistent_disk`, not `state_store` |
 | Any other host | none, and the output says so; the campaign runs on |
 
 The inhibitor runs detached in its own process group. Taking the hold gives it a moment to fail

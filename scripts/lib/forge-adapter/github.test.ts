@@ -1,8 +1,60 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import * as childProcess from 'child_process';
+import { EventEmitter } from 'events';
 import { readFileSync } from 'node:fs';
 import { GitHubForgeAdapter } from './github.ts';
 import { classifyUpdateBranchFailure, mapRestCheckRun, mapRestStatus, repoSlugFromOrigin, suiteProducers } from './github-rest.ts';
+
+function fakeSpawnChild(reply: {
+  status?: number | null;
+  stdout?: string;
+  stderr?: string;
+  error?: NodeJS.ErrnoException;
+  delayMs?: number;
+  onStdin?: (data: string) => void;
+}): childProcess.ChildProcess {
+  const child = new EventEmitter() as childProcess.ChildProcess & {
+    stdout: EventEmitter;
+    stderr: EventEmitter;
+    stdin: EventEmitter & { write: (chunk: string | Buffer) => boolean; end: (chunk?: string | Buffer) => void };
+    killed: boolean;
+    kill: () => boolean;
+  };
+  child.stdout = new EventEmitter() as never;
+  child.stderr = new EventEmitter() as never;
+  let stdinBuf = '';
+  child.stdin = Object.assign(new EventEmitter(), {
+    write: (chunk: string | Buffer) => {
+      stdinBuf += String(chunk);
+      return true;
+    },
+    end: (chunk?: string | Buffer) => {
+      if (chunk !== undefined) stdinBuf += String(chunk);
+      reply.onStdin?.(stdinBuf);
+    },
+  }) as never;
+  child.killed = false;
+  child.kill = () => {
+    child.killed = true;
+    return true;
+  };
+  const emitResult = () => {
+    if (child.killed) return;
+    if (reply.error) {
+      child.emit('error', reply.error);
+      return;
+    }
+    if (reply.stdout) child.stdout.emit('data', Buffer.from(reply.stdout, 'utf-8'));
+    if (reply.stderr) child.stderr.emit('data', Buffer.from(reply.stderr, 'utf-8'));
+    child.emit('close', reply.status ?? 0, null);
+  };
+  if (reply.delayMs !== undefined && reply.delayMs > 0) {
+    setTimeout(emitResult, reply.delayMs);
+  } else {
+    queueMicrotask(emitResult);
+  }
+  return child;
+}
 
 // Every adapter call is `gh api -X <method> <endpoint> [--input -]` (ADR-048). The mock answers by
 // method + endpoint and records each call, so a test asserts both the REST request and the mapping.
@@ -31,24 +83,32 @@ const prRow = (number: number, extra: Record<string, unknown> = {}) => ({
 });
 
 describe('GitHubForgeAdapter (REST)', () => {
-  let spawnSyncSpy: ReturnType<typeof spyOn<typeof childProcess, 'spawnSync'>>;
+  let spawnSpy: ReturnType<typeof spyOn<typeof childProcess, 'spawn'>>;
   let calls: Call[] = [];
 
   afterEach(() => {
-    spawnSyncSpy?.mockRestore();
+    spawnSpy?.mockRestore();
     calls = [];
   });
 
   function mockApi(reply: (method: string, endpoint: string) => Reply): void {
-    spawnSyncSpy = spyOn(childProcess, 'spawnSync').mockImplementation((_cmd, args, options) => {
+    spawnSpy?.mockRestore();
+    spawnSpy = spyOn(childProcess, 'spawn').mockImplementation((_cmd, args) => {
       const argv = args as string[];
       const method = argv[2];
       const endpoint = argv[3];
-      const input = (options as { input?: string } | undefined)?.input;
-      calls.push({ method, endpoint, body: input === undefined ? undefined : JSON.parse(input) });
+      const call: Call = { method, endpoint, body: undefined };
+      calls.push(call);
       const r = reply(method, endpoint);
       const stdout = typeof r.stdout === 'string' ? r.stdout : JSON.stringify(r.stdout ?? {});
-      return { status: r.status ?? 0, stdout, stderr: r.stderr ?? '' } as never;
+      return fakeSpawnChild({
+        status: r.status ?? 0,
+        stdout,
+        stderr: r.stderr ?? '',
+        onStdin: (data) => {
+          if (data) call.body = JSON.parse(data);
+        },
+      });
     });
   }
 
@@ -220,6 +280,31 @@ describe('GitHubForgeAdapter (REST)', () => {
     }
   });
 
+  describe('issue comments', () => {
+    const comment = (id: number, body: string | null, extra: Record<string, unknown> = {}) => ({ id, body, created_at: `2026-11-1${id}T00:00:00Z`, author_association: id === 2 ? 'OWNER' : 'NONE', ...extra });
+
+    test('issueComments lists the comments of one issue, oldest first, with their ids, bodies and times', async () => {
+      mockApi(() => ({ stdout: [comment(1, 'first'), comment(2, 'Owner decision PD-5: go'), comment(3, null)] }));
+      expect(await adapter.issueComments(78)).toEqual([
+        { id: 1, body: 'first', createdAt: '2026-11-11T00:00:00Z', authorAssociation: 'NONE' },
+        { id: 2, body: 'Owner decision PD-5: go', createdAt: '2026-11-12T00:00:00Z', authorAssociation: 'OWNER' },
+        { id: 3, body: '', createdAt: '2026-11-13T00:00:00Z', authorAssociation: 'NONE' },
+      ]);
+      expect(calls).toEqual([{ method: 'GET', endpoint: 'repos/owner/repo/issues/78/comments?per_page=100', body: undefined }]);
+    });
+
+    test('a failed read throws instead of answering an empty list', async () => {
+      mockApi(() => ({ status: 1, stderr: 'HTTP 404: Not Found' }));
+      await expect(adapter.issueComments(78)).rejects.toThrow('HTTP 404');
+    });
+
+    test('upsertStateComment still finds its marker comment through the shared list call', async () => {
+      mockApi((method) => (method === 'GET' ? { stdout: [comment(7, 'blackhole:state wave=1 old')] } : { stdout: {} }));
+      expect(await adapter.upsertStateComment(78, 'blackhole:state', 'blackhole:state wave=2 new')).toBe('updated');
+      expect(calls.map((c) => `${c.method} ${c.endpoint}`)).toEqual(['GET repos/owner/repo/issues/78/comments?per_page=100', 'PATCH repos/owner/repo/issues/comments/7']);
+    });
+  });
+
   test('issueCreate posts title, body and labels as JSON on stdin', async () => {
     mockApi(() => ({ stdout: issueRow(9, { labels: ['bug'] }) }));
     const issue = await adapter.issueCreate({ title: 't9', body: 'b', labels: ['bug'] });
@@ -308,7 +393,7 @@ describe('GitHubForgeAdapter (REST)', () => {
     };
     mockApi(() => ({ stdout: prRow(1, same) }));
     expect((await adapter.prView(1)).headRepoIsFork).toBe(false);
-    spawnSyncSpy.mockRestore();
+    spawnSpy.mockRestore();
     mockApi(() => ({ stdout: prRow(2, { ...same, head: { ref: 'feat', sha: 'a', repo: null } }) }));
     expect((await adapter.prView(2)).headRepoIsFork).toBe(true);
   });
@@ -401,12 +486,11 @@ describe('GitHubForgeAdapter (REST)', () => {
   });
 
   test('prUpdateBranch reports FAILED when the gh binary cannot run', async () => {
-    spawnSyncSpy = spyOn(childProcess, 'spawnSync').mockReturnValue({
-      status: null,
-      stdout: '',
-      stderr: '',
-      error: Object.assign(new Error('ENOENT'), { code: 'ENOENT' }),
-    } as never);
+    spawnSpy = spyOn(childProcess, 'spawn').mockImplementation(() =>
+      fakeSpawnChild({
+        error: Object.assign(new Error('ENOENT'), { code: 'ENOENT' }),
+      }),
+    );
     expect(await adapter.prUpdateBranch(4, 'abc123')).toMatchObject({ verdict: 'FAILED' });
   });
 
@@ -417,14 +501,13 @@ describe('GitHubForgeAdapter (REST)', () => {
   });
 
   test('authStatus reports a missing gh binary and a failed REST read', async () => {
-    spawnSyncSpy = spyOn(childProcess, 'spawnSync').mockReturnValue({
-      status: null,
-      stdout: '',
-      stderr: '',
-      error: Object.assign(new Error('ENOENT'), { code: 'ENOENT' }),
-    } as never);
+    spawnSpy = spyOn(childProcess, 'spawn').mockImplementation(() =>
+      fakeSpawnChild({
+        error: Object.assign(new Error('ENOENT'), { code: 'ENOENT' }),
+      }),
+    );
     expect((await adapter.authStatus()).detail).toContain('not found');
-    spawnSyncSpy.mockRestore();
+    spawnSpy.mockRestore();
 
     mockApi(() => ({ status: 1, stdout: '', stderr: 'gh: Bad credentials (HTTP 401)' }));
     expect(await adapter.authStatus()).toMatchObject({ ok: false, detail: 'gh: Bad credentials (HTTP 401)' });
@@ -646,7 +729,7 @@ describe('classifyUpdateBranchFailure', () => {
 });
 
 describe('GitHubForgeAdapter.stacks (REST /stacks)', () => {
-  let spy: ReturnType<typeof spyOn<typeof childProcess, 'spawnSync'>>;
+  let spy: ReturnType<typeof spyOn<typeof childProcess, 'spawn'>>;
   const endpoints: string[] = [];
   const adapter = new GitHubForgeAdapter('owner/repo');
   // The fixture is the verbatim live response and holds only a closed stack; the open cases below
@@ -654,11 +737,12 @@ describe('GitHubForgeAdapter.stacks (REST /stacks)', () => {
   const liveRows = JSON.parse(readFileSync(new URL('./fixtures/stacks-response.json', import.meta.url), 'utf8')) as Record<string, unknown>[];
 
   const reply = (answer: (endpoint: string) => { status?: number; stdout?: unknown; stderr?: string }): void => {
-    spy = spyOn(childProcess, 'spawnSync').mockImplementation((_cmd, args) => {
+    spy?.mockRestore();
+    spy = spyOn(childProcess, 'spawn').mockImplementation((_cmd, args) => {
       const endpoint = (args as string[])[3];
       endpoints.push(endpoint);
       const r = answer(endpoint);
-      return { status: r.status ?? 0, stdout: JSON.stringify(r.stdout ?? []), stderr: r.stderr ?? '' } as never;
+      return fakeSpawnChild({ status: r.status ?? 0, stdout: JSON.stringify(r.stdout ?? []), stderr: r.stderr ?? '' });
     });
   };
 
@@ -705,5 +789,93 @@ describe('GitHubForgeAdapter.stacks (REST /stacks)', () => {
   test('a non-zero status throws and never reads as no stacks', async () => {
     reply(() => ({ status: 1, stderr: 'HTTP 403' }));
     await expect(adapter.stacks!()).rejects.toThrow('HTTP 403');
+  });
+});
+
+describe('GitHubForgeAdapter concurrency', () => {
+  let spawnSpy: ReturnType<typeof spyOn<typeof childProcess, 'spawn'>>;
+  const adapter = new GitHubForgeAdapter('owner/repo');
+
+  afterEach(() => {
+    spawnSpy?.mockRestore();
+  });
+
+  test('getFailedRunLog fetches failed job logs concurrently and joins them in deterministic job order', async () => {
+    let activeLogs = 0;
+    let peakLogs = 0;
+
+    spawnSpy = spyOn(childProcess, 'spawn').mockImplementation((_cmd, args) => {
+      const endpoint = (args as string[]).find((a) => a.startsWith('repos/')) ?? '';
+      if (endpoint.endsWith('/jobs?per_page=100')) {
+        const jobs = [
+          { id: 101, name: 'job-first', conclusion: 'failure', run_id: 77 },
+          { id: 102, name: 'job-ok', conclusion: 'success', run_id: 77 },
+          { id: 103, name: 'job-second', conclusion: 'failure', run_id: 77 },
+          { id: 104, name: 'job-third', conclusion: 'failure', run_id: 77 },
+        ];
+        return fakeSpawnChild({ stdout: JSON.stringify({ jobs }), status: 0 });
+      }
+      activeLogs++;
+      peakLogs = Math.max(peakLogs, activeLogs);
+      // Reverse delays so job-third finishes first and job-first finishes last; output must still preserve job order.
+      const delayMs = endpoint.includes('/101/') ? 90 : endpoint.includes('/103/') ? 60 : 30;
+      const child = fakeSpawnChild({ stdout: `log for ${endpoint}`, status: 0, delayMs });
+      child.on('close', () => {
+        activeLogs--;
+      });
+      return child;
+    });
+
+    const start = performance.now();
+    const combined = await adapter.getFailedRunLog(77);
+    const elapsed = performance.now() - start;
+
+    expect(peakLogs).toBe(3);
+    expect(elapsed).toBeLessThan(170);
+    expect(combined).toBe(
+      [
+        '=== job-first ===\nlog for repos/owner/repo/actions/jobs/101/logs',
+        '=== job-second ===\nlog for repos/owner/repo/actions/jobs/103/logs',
+        '=== job-third ===\nlog for repos/owner/repo/actions/jobs/104/logs',
+      ].join('\n'),
+    );
+  });
+
+  test('issueList and prList overlap concurrently under Promise.all and preserve deterministic ordering', async () => {
+    let active = 0;
+    let peak = 0;
+
+    spawnSpy = spyOn(childProcess, 'spawn').mockImplementation((_cmd, args) => {
+      const endpoint = (args as string[])[3] ?? '';
+      active++;
+      peak = Math.max(peak, active);
+      const isIssues = endpoint.includes('/issues?');
+      const isClosedPrs = endpoint.includes('state=closed');
+      const delayMs = isIssues ? 80 : isClosedPrs ? 40 : 60;
+      const stdout = isIssues
+        ? JSON.stringify([issueRow(1)])
+        : isClosedPrs
+          ? JSON.stringify([prRow(20, { state: 'closed' })])
+          : JSON.stringify([prRow(10)]);
+      const child = fakeSpawnChild({ stdout, status: 0, delayMs });
+      child.on('close', () => {
+        active--;
+      });
+      return child;
+    });
+
+    const start = performance.now();
+    const [issues, openPrs, closedPrs] = await Promise.all([
+      adapter.issueList({ state: 'open' }),
+      adapter.prList({ state: 'open' }),
+      adapter.prList({ state: 'closed' }),
+    ]);
+    const elapsed = performance.now() - start;
+
+    expect(peak).toBe(3);
+    expect(elapsed).toBeLessThan(160);
+    expect(issues.map((i) => i.number)).toEqual([1]);
+    expect(openPrs.map((p) => p.number)).toEqual([10]);
+    expect(closedPrs.map((p) => p.number)).toEqual([20]);
   });
 });

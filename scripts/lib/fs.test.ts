@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
-import { walkFilesAbs, makeTempDir, cleanupDirEntries, readJsonFile } from './fs.ts';
+import { walkFilesAbs, makeTempDir, cleanupDirEntries, readJsonFile, writeJsonAtomic } from './fs.ts';
 import { supportsSymlinks } from './test-fixtures.ts';
 
 // #216 regression: a subdirectory entry must never reach fs.readFileSync()/be misread as a
@@ -212,6 +212,102 @@ describe('readJsonFile', () => {
     try {
       const filePath = path.join(dir, 'does-not-exist.json');
       expect(() => readJsonFile(filePath, 'missing file')).toThrow(/^missing file: /);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('writeJsonAtomic', () => {
+  test('writes pretty-printed JSON with a trailing newline by default and leaves no .tmp behind', () => {
+    const dir = makeTempDir('fs-writejson-default');
+    try {
+      const filePath = path.join(dir, 'state.json');
+      writeJsonAtomic(filePath, { a: 1, nested: { ok: true } });
+      expect(fs.readFileSync(filePath, 'utf-8')).toBe('{\n  "a": 1,\n  "nested": {\n    "ok": true\n  }\n}\n');
+      expect(fs.existsSync(`${filePath}.tmp`)).toBe(false);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('supports compact formatting (indent: 0) with or without a trailing newline', () => {
+    const dir = makeTempDir('fs-writejson-compact');
+    try {
+      const withNl = path.join(dir, 'with-nl.json');
+      const noNl = path.join(dir, 'no-nl.json');
+      writeJsonAtomic(withNl, { a: 1, b: [2, 3] }, { indent: 0 });
+      writeJsonAtomic(noNl, { a: 1, b: [2, 3] }, { indent: 0, trailingNewline: false });
+      expect(fs.readFileSync(withNl, 'utf-8')).toBe('{"a":1,"b":[2,3]}\n');
+      expect(fs.readFileSync(noNl, 'utf-8')).toBe('{"a":1,"b":[2,3]}');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('supports trailingNewline: false with default indentation', () => {
+    const dir = makeTempDir('fs-writejson-nonl');
+    try {
+      const filePath = path.join(dir, 'slots.json');
+      writeJsonAtomic(filePath, { version: 1, slots: [] }, { trailingNewline: false });
+      expect(fs.readFileSync(filePath, 'utf-8')).toBe('{\n  "version": 1,\n  "slots": []\n}');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('creates missing parent directories only when ensureDir is true', () => {
+    const dir = makeTempDir('fs-writejson-dir');
+    try {
+      const missingTarget = path.join(dir, 'absent', 'file.json');
+      expect(() => writeJsonAtomic(missingTarget, { a: 1 })).toThrow();
+      expect(fs.existsSync(missingTarget)).toBe(false);
+
+      const nestedTarget = path.join(dir, 'nested', 'deep', 'file.json');
+      writeJsonAtomic(nestedTarget, { a: 1 }, { ensureDir: true });
+      expect(readJsonFile(nestedTarget, nestedTarget)).toEqual({ a: 1 });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('supports PID-scoped temp files and leaves no PID temp file behind', () => {
+    const dir = makeTempDir('fs-writejson-pid');
+    try {
+      const filePath = path.join(dir, 'slots.json');
+      writeJsonAtomic(filePath, { ok: true }, { pidScopedTmp: true, trailingNewline: false });
+      expect(fs.readFileSync(filePath, 'utf-8')).toBe('{\n  "ok": true\n}');
+      expect(fs.existsSync(`${filePath}.${process.pid}.tmp`)).toBe(false);
+      expect(fs.existsSync(`${filePath}.tmp`)).toBe(false);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('supports read-back parse verification before renaming', () => {
+    const dir = makeTempDir('fs-writejson-verify');
+    try {
+      const filePath = path.join(dir, 'verified.json');
+      writeJsonAtomic(filePath, { verified: true }, { verifyReadBack: true });
+      expect(readJsonFile(filePath, filePath)).toEqual({ verified: true });
+      expect(fs.existsSync(`${filePath}.tmp`)).toBe(false);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('removes orphaned temp file on failure when cleanupTmpOnError is true and preserves existing target', () => {
+    const dir = makeTempDir('fs-writejson-cleanup');
+    try {
+      // Point target at an existing directory so renameSync fails after writeFileSync succeeds.
+      const targetDir = path.join(dir, 'live-dir');
+      fs.mkdirSync(targetDir);
+      const sentinel = path.join(targetDir, 'keep.txt');
+      fs.writeFileSync(sentinel, 'untouched');
+
+      expect(() => writeJsonAtomic(targetDir, { a: 1 }, { cleanupTmpOnError: true })).toThrow();
+      expect(fs.existsSync(`${targetDir}.tmp`)).toBe(false);
+      expect(fs.readFileSync(sentinel, 'utf-8')).toBe('untouched');
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

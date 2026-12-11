@@ -1,0 +1,53 @@
+[
+  {
+    "step": 1,
+    "kind": "run",
+    "name": "forge-sync",
+    "args": [],
+    "exit": 0,
+    "stdout": "Forge sync: 4 in queue, +4 new (#11, #12, #13, #14), 0 closed, 0 PR linked, 0 landed, 0 released, 0 rechecked\n"
+  },
+  {
+    "step": 2,
+    "kind": "run",
+    "name": "epic-milestones",
+    "args": [
+      "--input",
+      ".blackhole/epic.json",
+      "--config",
+      ".blackhole/config.json"
+    ],
+    "exit": 0,
+    "stdout": "{\n  \"mode\": \"milestone\",\n  \"plans\": [\n    {\n      \"milestone_plan_id\": \"10-m1\",\n      \"lead\": 11,\n      \"children\": [\n        11,\n        12\n      ],\n      \"stack_on\": null,\n      \"depends_on\": []\n    },\n    {\n      \"milestone_plan_id\": \"10-m2\",\n      \"lead\": 13,\n      \"children\": [\n        13,\n        14\n      ],\n      \"stack_on\": \"10-m1\",\n      \"depends_on\": [\n        \"10-m1\"\n      ]\n    }\n  ]\n}\n"
+  },
+  {
+    "step": 3,
+    "kind": "forge_event",
+    "name": "open-pr",
+    "args": [
+      11,
+      "blackhole/issue-11"
+    ],
+    "exit": 0,
+    "stdout": ""
+  },
+  {
+    "step": 4,
+    "kind": "forge_event",
+    "name": "open-pr",
+    "args": [
+      13,
+      "blackhole/issue-13"
+    ],
+    "exit": 0,
+    "stdout": ""
+  },
+  {
+    "step": 5,
+    "kind": "run",
+    "name": "forge-sync",
+    "args": [],
+    "exit": 0,
+    "stdout": "Forge sync: 4 in queue, +0 new, 0 closed, 4 PR linked (#11, #12, #13, #14), 0 landed, 0 released, 0 rechecked\n"
+  }
+]

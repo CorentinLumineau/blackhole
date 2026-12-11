@@ -33,7 +33,7 @@ Mutations to `.blackhole/queue.json` and
 | `archive/` | Rotated ledger snapshots and pre-mutation `queue.json` snapshots (gitignored) |
 | `doc-health.json` | Doc-tree health signal, own tree or a consumer `--repo-root`, including the advisory `lifecycle_debt` count and the resolved doc contract (`doc_contract`, `doc_contract_hash`) (gitignored, see § Doc-Health Signal) |
 | `plugin-update.json` | Advisory release-tag signal comparing the running plugin with the newest `v*` tag from `git ls-remote --tags` (gitignored, see § Plugin-Update Signal) |
-| `pace-log.jsonl` | Per-spawn-round pace/resource/gh-budget verdicts, planned batch and effective concurrency, newest 200 lines (gitignored, written by `scripts/pace-log.ts`, diagnostic only) |
+| `pace-log.jsonl` | Per-spawn-round pace/resource/gh-budget verdicts, planned batch and effective concurrency, newest 200 lines (gitignored, written by `scripts/pace-log.ts` and, on every `scripts/wave-plan.ts check`, automatically (`--no-pace-log` opts out), diagnostic only) |
 | `usage-history.jsonl` | Weekly usage readings (`observed_at`, `used_percentage`, `resets_at`), one per `observed_at`, newest 200 lines (gitignored, appended by `scripts/usage-probe.ts`, read by the status page's Pace row) |
 | `wave-receipt.json` | The approved set of the last `scripts/wave-plan.ts check --proposal` that exited 0 (`receipt_id`, `inputs_digest`, `units`, `actions`, `held`, `slots`, `at`), written into every covered campaign dir; per machine, the spawn gate's receipt (V-WAVE-01) |
 | `wave-plan.json` | The last wave `scripts/wave-plan.ts plan --write` printed (`planWave`), per machine, diagnostic scratch beside `pace-log.jsonl`; never queue state (gitignored, stays local) |
@@ -67,7 +67,7 @@ also kept on the `blackhole/state` branch: pushed at every turn end and restored
   signals listed above. A consumer that commits `.blackhole/` adds `.blackhole/archive/` to its
   `.gitignore`: snapshots copy issue titles verbatim and can be tens of thousands of lines each.
 
-Full schemas: `plugins/blackhole/skills/blackhole/references/findings-ledger.md`,
+Full schemas: `${BLACKHOLE_PLUGIN_ROOT}/skills/blackhole/references/findings-ledger.md`,
 `queue-dag.md`.
 
 ## Write protocol

@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { readJsonFile } from './fs.ts';
+import { readJsonFile, writeJsonAtomic } from './fs.ts';
 
 export const PLUGIN_MARKETPLACE = 'blackhole-marketplace';
 
@@ -121,6 +121,80 @@ export const pluginVersionCandidates = ({
 export const readPluginVersionCheck = ({ running, ...sources }: { running: string | null } & PluginVersionSources): PluginVersionCheck =>
   checkPluginVersion(running, pluginVersionCandidates(sources));
 
+export const PLUGIN_UPDATE_FILE = 'plugin-update.json';
+
+/** Sanitized host plugin install state derived from `~/.claude/plugins/installed_plugins.json` and cache dirs. */
+export type HostPluginState = {
+  running: string | null;
+  newest: string | null;
+  newest_source: string | null;
+  behind: boolean;
+  installed_versions: string[];
+  cached_versions: string[];
+  warning: string | null;
+};
+
+/**
+ * Canonical sandbox-readable `.blackhole/plugin-update.json` schema.
+ * Keeps all v1 release-tag fields (`version`, `refreshed_at`, `running`, `newest`, `behind`, `detail`)
+ * and adds optional `host_install` populated during host runs from `pluginVersionCandidates`.
+ */
+export type PluginUpdateSnapshot = {
+  version: 1;
+  refreshed_at: string;
+  running: string | null;
+  newest: string | null;
+  behind: boolean;
+  detail: string | null;
+  host_install?: HostPluginState;
+};
+
+const uniqueSortedVersions = (versions: string[]): string[] =>
+  [...new Set(versions.filter((v) => parseVersion(v) !== null))].sort(compareVersions);
+
+/** Pure: builds sanitized `HostPluginState` from `running` and candidate rows/cache versions. */
+export const buildHostPluginState = (running: string | null, candidates: VersionCandidate[]): HostPluginState => {
+  const check = checkPluginVersion(running, candidates);
+  const installed_versions = uniqueSortedVersions(
+    candidates.filter((c) => c.source === 'installed_plugins.json').map((c) => c.version),
+  );
+  const cached_versions = uniqueSortedVersions(
+    candidates.filter((c) => c.source === 'plugin cache').map((c) => c.version),
+  );
+  return {
+    running: check.running,
+    newest: check.newest,
+    newest_source: check.newest_source,
+    behind: check.behind,
+    installed_versions,
+    cached_versions,
+    warning: pluginVersionWarning(check),
+  };
+};
+
+/** Real-fs shell: reads `~/.claude/plugins` candidates and builds sanitized `HostPluginState`. */
+export const readHostPluginState = ({ running, ...sources }: { running: string | null } & PluginVersionSources): HostPluginState =>
+  buildHostPluginState(running, pluginVersionCandidates(sources));
+
+/** Atomically writes `.blackhole/plugin-update.json` in `campaignDir`. */
+export const writePluginUpdateSnapshot = (campaignDir: string, snapshot: PluginUpdateSnapshot): void => {
+  writeJsonAtomic(path.join(campaignDir, PLUGIN_UPDATE_FILE), snapshot, { ensureDir: true });
+};
+
+/** Reads `.blackhole/plugin-update.json` from `campaignDir`, or `null` when absent or malformed. */
+export const readPluginUpdateSnapshot = (campaignDir: string): PluginUpdateSnapshot | null => {
+  const file = path.join(campaignDir, PLUGIN_UPDATE_FILE);
+  const raw = readFileOrNull(file);
+  if (raw === null) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<PluginUpdateSnapshot>;
+    if (parsed.version !== 1 || typeof parsed.refreshed_at !== 'string' || typeof parsed.behind !== 'boolean') return null;
+    return parsed as PluginUpdateSnapshot;
+  } catch {
+    return null;
+  }
+};
+
 /** The plugin's own version: its `.claude-plugin/plugin.json`, else its `package.json`; null when neither reads. */
 export const readPluginVersion = (pluginRoot: string): string | null => {
   for (const file of [path.join(pluginRoot, '.claude-plugin', 'plugin.json'), path.join(pluginRoot, 'package.json')]) {
@@ -132,4 +206,303 @@ export const readPluginVersion = (pluginRoot: string): string | null => {
     }
   }
   return null;
+};
+
+export type HarnessName = 'claude' | 'gemini' | 'cursor' | 'codex';
+
+export type HarnessDriftStatus = 'match' | 'drift' | 'skip' | 'error';
+
+export type HarnessDriftResult = {
+  harness: HarnessName;
+  status: HarnessDriftStatus;
+  installedVersions: string[];
+  mismatchedVersions: string[];
+  detail?: string;
+};
+
+export type MultiHarnessDriftStatus = 'ok' | 'drift' | 'uninitialized-submodule' | 'not-vendored' | 'error';
+
+export type MultiHarnessDriftReport = {
+  status: MultiHarnessDriftStatus;
+  vendoredVersion: string | null;
+  harnesses: HarnessDriftResult[];
+  detail?: string;
+};
+
+export type MultiHarnessDriftSources = {
+  repoRoot: string;
+  homeDir: string;
+  pluginName?: string;
+  marketplace?: string;
+  readFile?: (p: string) => string | null;
+  listDir?: (p: string) => string[];
+};
+
+const HARNESS_LABELS: Record<HarnessName, string> = {
+  claude: 'Claude',
+  gemini: 'Gemini',
+  cursor: 'Cursor',
+  codex: 'Codex',
+};
+
+const CODEX_MARKETPLACE = 'blackhole-codex';
+
+/** True when `.gitmodules` declares a submodule at `vendor/blackhole`. */
+export const declaresBlackholeSubmodule = (gitmodulesContent: string): boolean => {
+  for (const line of gitmodulesContent.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith(';')) continue;
+    const match = /^path\s*=\s*(.+)$/.exec(trimmed);
+    if (!match) continue;
+    const value = match[1].trim().replace(/^["']|["']$/g, '').replace(/\/+$/, '');
+    if (value === 'vendor/blackhole') return true;
+  }
+  return false;
+};
+
+type ManifestReadResult =
+  | { kind: 'absent' }
+  | { kind: 'ok'; versions: string[] }
+  | { kind: 'error'; detail: string };
+
+const readSingleManifestVersion = (
+  readFile: (p: string) => string | null,
+  manifestPath: string,
+  label: string,
+): ManifestReadResult => {
+  const raw = readFile(manifestPath);
+  if (raw === null) return { kind: 'absent' };
+  try {
+    const parsed = JSON.parse(raw) as { version?: unknown } | null;
+    if (typeof parsed?.version === 'string' && parsed.version.length > 0) {
+      return { kind: 'ok', versions: [parsed.version] };
+    }
+    return { kind: 'error', detail: `missing version in installed ${label} plugin manifest (${manifestPath})` };
+  } catch {
+    return { kind: 'error', detail: `could not parse installed ${label} plugin manifest (${manifestPath})` };
+  }
+};
+
+const readClaudeInstalledVersions = (
+  readFile: (p: string) => string | null,
+  homeDir: string,
+  repoRoot: string,
+  pluginName: string,
+  marketplace: string,
+): ManifestReadResult => {
+  const installedPath = path.join(homeDir, '.claude', 'plugins', 'installed_plugins.json');
+  const raw = readFile(installedPath);
+  if (raw === null) return { kind: 'absent' };
+  try {
+    JSON.parse(raw);
+  } catch {
+    return { kind: 'error', detail: `could not parse installed Claude plugin manifest (${installedPath})` };
+  }
+  const matching = readInstalledPluginRows(readFile, installedPath, `${pluginName}@${marketplace}`).filter(
+    (row) => row && (row.scope === 'user' || (row.scope === 'project' && row.projectPath === repoRoot)),
+  );
+  if (matching.length === 0) return { kind: 'absent' };
+  const versions = Array.from(
+    new Set(matching.map((row) => row.version).filter((v): v is string => typeof v === 'string' && v.length > 0)),
+  );
+  if (versions.length === 0) {
+    return { kind: 'error', detail: `missing version in installed Claude plugin manifest (${installedPath})` };
+  }
+  return { kind: 'ok', versions };
+};
+
+/**
+ * Versions across candidate manifest paths: the first non-absent group wins (direct installs
+ * before cache copies); a malformed manifest anywhere in a group is an error.
+ */
+const readFirstPresentManifestGroup = (
+  readFile: (p: string) => string | null,
+  label: string,
+  groups: string[][],
+): ManifestReadResult => {
+  for (const group of groups) {
+    const versions: string[] = [];
+    for (const manifestPath of group) {
+      const result = readSingleManifestVersion(readFile, manifestPath, label);
+      if (result.kind === 'error') return result;
+      if (result.kind === 'ok') versions.push(...result.versions);
+    }
+    if (versions.length > 0) return { kind: 'ok', versions: Array.from(new Set(versions)) };
+  }
+  return { kind: 'absent' };
+};
+
+/**
+ * Cursor layout observed on a real install: the marketplace cache keeps one directory per
+ * commit under `~/.cursor/plugins/cache/<marketplace>/<plugin>/<sha>/` whose manifest is
+ * `.claude-plugin/plugin.json` (or `.cursor-plugin/plugin.json`); a hand-linked copy lives
+ * under `~/.cursor/plugins/local/<plugin>/`.
+ */
+const readCursorInstalledVersions = (
+  readFile: (p: string) => string | null,
+  listDir: (p: string) => string[],
+  homeDir: string,
+  pluginName: string,
+  marketplace: string,
+): ManifestReadResult => {
+  const manifestDirs = ['.cursor-plugin', '.claude-plugin'];
+  const localRoot = path.join(homeDir, '.cursor', 'plugins', 'local', pluginName);
+  const cacheRoot = path.join(homeDir, '.cursor', 'plugins', 'cache', marketplace, pluginName);
+  return readFirstPresentManifestGroup(readFile, 'Cursor', [
+    manifestDirs.map((d) => path.join(localRoot, d, 'plugin.json')),
+    listDir(cacheRoot).flatMap((entry) => manifestDirs.map((d) => path.join(cacheRoot, entry, d, 'plugin.json'))),
+  ]);
+};
+
+/**
+ * Codex layout is not observable on a machine without Codex, so these candidates are
+ * assumptions: a miss reports `skip` (not installed), never a false drift.
+ */
+const readCodexInstalledVersions = (
+  readFile: (p: string) => string | null,
+  listDir: (p: string) => string[],
+  homeDir: string,
+  pluginName: string,
+): ManifestReadResult => {
+  const cacheRoot = path.join(homeDir, '.codex', 'plugins', 'cache', CODEX_MARKETPLACE, pluginName);
+  return readFirstPresentManifestGroup(readFile, 'Codex', [
+    [
+      path.join(homeDir, '.codex', 'plugins', pluginName, '.codex-plugin', 'plugin.json'),
+      path.join(homeDir, '.codex', 'plugins', 'local', pluginName, '.codex-plugin', 'plugin.json'),
+      path.join(homeDir, '.codex', 'plugins', CODEX_MARKETPLACE, pluginName, '.codex-plugin', 'plugin.json'),
+    ],
+    listDir(cacheRoot).map((entry) => path.join(cacheRoot, entry, '.codex-plugin', 'plugin.json')),
+  ]);
+};
+
+const evaluateHarness = (
+  harness: HarnessName,
+  vendoredVersion: string,
+  manifest: ManifestReadResult,
+): HarnessDriftResult => {
+  const label = HARNESS_LABELS[harness];
+  if (manifest.kind === 'absent') {
+    return {
+      harness,
+      status: 'skip',
+      installedVersions: [],
+      mismatchedVersions: [],
+      detail: `${label} plugin not installed`,
+    };
+  }
+  if (manifest.kind === 'error') {
+    return {
+      harness,
+      status: 'error',
+      installedVersions: [],
+      mismatchedVersions: [],
+      detail: manifest.detail,
+    };
+  }
+  const mismatchedVersions = manifest.versions.filter((v) => v !== vendoredVersion);
+  if (mismatchedVersions.length > 0) {
+    return {
+      harness,
+      status: 'drift',
+      installedVersions: manifest.versions,
+      mismatchedVersions,
+      detail: `vendor/blackhole is ${vendoredVersion}, installed ${label} plugin is ${mismatchedVersions.join(', ')}; update one so both match`,
+    };
+  }
+  return {
+    harness,
+    status: 'match',
+    installedVersions: manifest.versions,
+    mismatchedVersions: [],
+    detail: vendoredVersion,
+  };
+};
+
+/**
+ * Pure multi-harness plugin drift detector comparing `vendor/blackhole/package.json` against
+ * installed Claude, Gemini, Cursor, and Codex plugin manifests.
+ */
+export const detectMultiHarnessDrift = ({
+  repoRoot,
+  homeDir,
+  pluginName = 'blackhole',
+  marketplace = PLUGIN_MARKETPLACE,
+  readFile = readFileOrNull,
+  listDir = listDirOrEmpty,
+}: MultiHarnessDriftSources): MultiHarnessDriftReport => {
+  const vendoredPkgPath = path.join(repoRoot, 'vendor', 'blackhole', 'package.json');
+  const rawVendored = readFile(vendoredPkgPath);
+  if (rawVendored === null) {
+    const gitmodules = readFile(path.join(repoRoot, '.gitmodules'));
+    if (gitmodules !== null && declaresBlackholeSubmodule(gitmodules)) {
+      return {
+        status: 'uninitialized-submodule',
+        vendoredVersion: null,
+        harnesses: [],
+        detail:
+          'vendor/blackhole is declared in .gitmodules but vendor/blackhole/package.json is missing — run `git submodule update --init vendor/blackhole`',
+      };
+    }
+    return {
+      status: 'not-vendored',
+      vendoredVersion: null,
+      harnesses: [],
+      detail: 'repository does not vendor blackhole',
+    };
+  }
+
+  let vendoredVersion: string;
+  try {
+    const parsed = JSON.parse(rawVendored) as { version?: unknown } | null;
+    if (typeof parsed?.version !== 'string' || parsed.version.length === 0) {
+      return {
+        status: 'error',
+        vendoredVersion: null,
+        harnesses: [],
+        detail: 'missing version in vendor/blackhole/package.json',
+      };
+    }
+    vendoredVersion = parsed.version;
+  } catch {
+    return {
+      status: 'error',
+      vendoredVersion: null,
+      harnesses: [],
+      detail: 'could not parse vendor/blackhole/package.json',
+    };
+  }
+
+  const claude = evaluateHarness(
+    'claude',
+    vendoredVersion,
+    readClaudeInstalledVersions(readFile, homeDir, repoRoot, pluginName, marketplace),
+  );
+  const gemini = evaluateHarness(
+    'gemini',
+    vendoredVersion,
+    readSingleManifestVersion(
+      readFile,
+      path.join(homeDir, '.gemini', 'config', 'plugins', pluginName, 'plugin.json'),
+      'Gemini',
+    ),
+  );
+  const cursor = evaluateHarness(
+    'cursor',
+    vendoredVersion,
+    readCursorInstalledVersions(readFile, listDir, homeDir, pluginName, marketplace),
+  );
+  const codex = evaluateHarness(
+    'codex',
+    vendoredVersion,
+    readCodexInstalledVersions(readFile, listDir, homeDir, pluginName),
+  );
+
+  const harnesses = [claude, gemini, cursor, codex];
+  const status: MultiHarnessDriftStatus = harnesses.some((h) => h.status === 'drift')
+    ? 'drift'
+    : harnesses.some((h) => h.status === 'error')
+      ? 'error'
+      : 'ok';
+
+  return { status, vendoredVersion, harnesses };
 };

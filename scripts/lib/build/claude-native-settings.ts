@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { writeJsonAtomic } from '../fs.ts';
 
 /**
  * .claude/settings.json cleanup (ADR-065). Earlier builds merged blackhole's PreToolUse guard entries
@@ -71,7 +72,5 @@ export const stripBlackholeGuardHooks = (claudeRoot: string): void => {
     );
   }
   const next = stripBlackholeGuardHooksFrom(JSON.parse(raw));
-  const tmp = `${target}.tmp`;
-  fs.writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`, 'utf-8');
-  fs.renameSync(tmp, target);
+  writeJsonAtomic(target, next);
 };

@@ -3,7 +3,7 @@ import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { root } from '../build/paths.ts';
-import { makeTempDir, cleanupDirEntries } from '../fs.ts';
+import { makeTempDir } from '../fs.ts';
 import {
   classifyMergeRisk,
   filesFromNameStatus,
@@ -435,5 +435,5 @@ describe('merge-risk CLI', () => {
     expect(run(['--files', bad]).status).toBe(2);
   });
 
-  afterAll(() => cleanupDirEntries(tmp));
+  afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
 });

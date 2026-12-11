@@ -1,0 +1,524 @@
+import { extractPathTokens } from './backlog-hygiene.ts';
+import { CAMPAIGN_BRANCH_TAIL } from './campaign-branch.ts';
+import { parseDependsFromBody, parseEpicParentFromBody } from '../forge-deps.ts';
+import { auditKey, isAuditIssue, issueMatchesScope, openAuditIssue, type CampaignScope } from '../forge-scope.ts';
+import type { ForgeIssue, ForgePr } from './forge-adapter/types.ts';
+import type { PrLanding } from './forge-adapter/pr-landing.ts';
+import { reviewOf } from './campaign-status/pr-signals.ts';
+import { foreignLaneLabel, isOwnLaneBranch, waitReason } from './campaign-status/blocked-classes.ts';
+import { closedIssues } from './campaign-status/merged.ts';
+import { latestClosingPrActivity } from './forge-adapter/claim.ts';
+import { DEFAULT_CLAIM_LEASE_HOURS, isClaimStale, LANE_LABEL_PREFIX, laneOfLabel } from './lane.ts';
+import { parseParetoLine } from './pareto.ts';
+import { liveMarker } from './record-adoption.ts';
+import { DONE_STATUSES } from './campaign-status/queue.ts';
+import { ANOTHER_SESSION, isPeerHold } from './peer-campaigns.ts';
+import type { PrFacts, QueueIssue, QueueJson } from './campaign-status/types.ts';
+
+// `forge-sync.md` § Sync protocol steps 4, 5, 6 and 7 as one pure function: the queue as the forge
+// has it. `scripts/forge-sync.ts` reads the forge and writes the result through the state write
+// guard. Entries are never removed; an entry the forge did not list is kept unchanged.
+
+/** A queue entry as the sync writes it: the fields `QueueIssue` reads plus the ingest-only ones. */
+export type SyncedEntry = QueueIssue & Record<string, unknown>;
+
+export type SyncInput = {
+  /** The current `queue.json`; null on a fresh checkout. Not mutated. */
+  queue: (QueueJson & { user_queue_order?: number[] }) | null;
+  /** Open and closed issues; `state` tells them apart. */
+  issues: ForgeIssue[];
+  /** Open and merged PRs. */
+  prs: ForgePr[];
+  scope: CampaignScope;
+  config: { default_touch_paths?: string[]; touch_paths_by_label?: Record<string, string[]>; size_label_prefix?: string };
+  now: string;
+  /** The account's lane (ADR-054 C4). Absent or null: the legacy `claude`/`blackhole` ownership. */
+  lane?: string | null;
+  /** Hours without issue or PR activity before another lane's `in-progress:*` claim is stale; used with a lane. */
+  claimLeaseHours?: number;
+  /** Issue number (queue key) → the live peer session claiming it (ADR-057, `peerClaims`). Absent: no peer. */
+  peerClaims?: Record<string, string>;
+  /** Peer records exist that could not be read: an `another session:` hold is kept, since its peer may be one of them. */
+  peersUnreadable?: boolean;
+  /** This session's id; with `livePeerSessions` it breaks a mutual hold (the higher id yields while the peer is live). */
+  selfSession?: string;
+  /** Sessions of the live peers, claiming or not. */
+  livePeerSessions?: string[];
+  /** PR number → its landing read for a PR outside the `prs` window (`readPrLanding`); null is an unreadable PR, absent a PR not read. */
+  landings?: Record<number, PrLanding | null>;
+  /** Queue keys the forge read covered with a whole open list (shorter than its limit): such an entry on neither list is closed, not unread. An entry written after the read is never in it. */
+  closeIfUnlisted?: ReadonlySet<string>;
+  /** Local branch names (`refs/heads/*`, short form) present in this clone; when set, a same-lane open PR is own only if already linked or matching a local branch. */
+  localBranches?: ReadonlySet<string>;
+  /**
+   * What the owner-decision recheck read (`readOwnerDecisions`, `scripts/forge-sync.ts`): the latest
+   * `Owner decision PD-NN` comment per queue key from a trusted author only, the ids still open in
+   * `pending-decisions.json`, the queue keys those decisions block, when it was read, and the keys whose
+   * comments were read at all. Fail closed: an unread entry, an entry a pending decision blocks, or an
+   * absent `blockedRecheck` leaves the entry as it is; the blocker-landed recheck needs no read and always runs.
+   */
+  blockedRecheck?: { ownerDecisions: Record<string, { id: string; at: string | null }>; pendingIds: ReadonlySet<string>; pendingBlocks: ReadonlySet<string>; readAt: string; read?: ReadonlySet<string> };
+};
+
+export type SyncResult = {
+  queue: QueueJson & { issues: Record<string, SyncedEntry>; user_queue_order: number[] };
+  added: number[];
+  closed: number[];
+  linked: number[];
+  /** Entries whose linked PR merged while the issue stays open, newly parked this turn (`linked-pr-landed`). */
+  landed: Array<{ issue: number; pr: number }>;
+  /** Entries whose linked PR was closed unmerged, released back to `ready`. */
+  released: Array<{ issue: number; pr: number }>;
+  /** Blocked entries released to `ready` because their owner decision was answered or their blockers landed. */
+  rechecked: Array<{ issue: number; reason: 'owner-decision' | 'blocker-landed'; ref: string }>;
+};
+
+/** The notes this sync writes on a ready entry held elsewhere (with `ANOTHER_SESSION` for a peer campaign); only these exact notes are cleared again. */
+export const ANOTHER_LANE = 'another lane:';
+export const OPEN_PR = 'open PR:';
+const LANE_NOTE = /^(?:another lane|open PR|another session): \S+$/;
+/** A campaign branch names its issue: `<lane>/issue-N…` (claude, blackhole, antigravity, or any catchup lane). */
+const BRANCH_ISSUE_RE = new RegExp(String.raw`^[a-z0-9][a-z0-9._-]*\/${CAMPAIGN_BRANCH_TAIL}$`);
+/** Dependency bots: their PR is an open PR, not another agent lane. */
+const BOT_BRANCH = /^(?:renovate|dependabot)\//;
+
+/** An entry with an own open PR is reviewed, not planned or implemented again; an in-flight worker still holds its phase at handle/plan, and an implement entry already linked to the PR was sent back to implement on purpose. */
+const advancesToReview = (entry: { phase?: string | null; status?: string | null; pr?: number | null }, ownPr: number): boolean =>
+  (entry.phase === 'implement' && entry.pr !== ownPr) || ((entry.phase === 'handle' || entry.phase === 'plan') && entry.status !== 'in-flight');
+
+/** The notes the PR reconcile writes: `linked-pr-landed #P` parks the entry for the owner, `pr-closed-unmerged #P` is informational. */
+export const LINKED_PR_LANDED = 'linked-pr-landed';
+export const PR_CLOSED_UNMERGED = 'pr-closed-unmerged';
+
+/** The note the recheck writes on a released entry, followed by its reason. */
+export const RECHECK_RELEASED = 'recheck-released';
+/** Issues whose comments one sync reads for the owner-decision recheck; the rest wait for the next sync. */
+export const BLOCKED_RECHECK_COMMENT_CAP = 25;
+/** The comment that answers a pending decision on its issue: a manual convention, not written by `campaign-record.ts resolve`. A comment older than the block still counts (the entry records no block time), so only an id that is no longer pending releases an entry. */
+export const OWNER_DECISION_COMMENT = /\bOwner decision (PD-\d+)\b/i;
+/** Author associations whose `Owner decision PD-NN` comment counts: the repo's owner and its members and collaborators (a role may be read-only), never an outside account on a public repo. */
+export const OWNER_ASSOCIATIONS: ReadonlySet<string> = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
+/** Notes the recheck never releases: each one carries its own decision (a close-or-reroute, a conflict, a trunk fix, a drain refusal, a permanent escalation) or cites an issue as context rather than as a blocker (a tracker, a sequence, a duplicate). */
+const NEVER_RELEASE = /^linked-pr-landed\b|merge-conflict-semantic|waiting-on-trunk-fix|\bci-red\b|\brestack\b|\bartifact-unpromoted\b|\blabel-missing\b|^blocked-escalated:Permanent|\btracking issue\b|\bin sequence\b|\bduplicate of\b/i;
+
+const isLaneNote = (notes: string | null | undefined): boolean => LANE_NOTE.test(notes ?? '');
+
+/** Checkbox lines (`- [ ]`, `- [x]`, `* [ ]`) of an issue body: the acceptance-criteria count. */
+export const parseAcCount = (body: string): number => (body.match(/^[ \t]*[-*][ \t]+\[[ xX]\]/gm) ?? []).length;
+
+function forgeFields(i: ForgeIssue, sizePrefix: string) {
+  const labels = i.labels.map((l) => l.name);
+  const size = labels.find((l) => l.startsWith(sizePrefix))?.slice(sizePrefix.length) ?? null;
+  return { title: i.title, labels, milestone: i.milestone?.title ?? null, size, epic_parent: parseEpicParentFromBody(i.body ?? '') };
+}
+
+/** How an issue's labels settle who owns a PR closing it; only consulted when a lane is configured. */
+type LaneLabels = (issue: number) => readonly string[];
+
+/**
+ * Open PRs per issue. With a lane, the issue's lane label decides: the own lane label makes the PR
+ * the campaign's own, another lane's label makes it foreign, and only an issue with no lane label
+ * falls back to the branch prefix (ADR-054 C4). Without a lane the prefix always decides. When
+ * `isOwnedPr` is provided, a same-lane PR that fails the ownership predicate is held as a peer
+ * `open PR:` unless an owned PR or a higher-precedence foreign hold already exists for that issue.
+ * Own PRs: closing keyword first, then an `…/issue-N` branch, then lowest number. A foreign PR
+ * holds the issue elsewhere, with the note to write.
+ */
+function openPrIndex(
+  prs: ForgePr[],
+  lane: string | null,
+  labelsOf: LaneLabels,
+  isOwnedPr?: (issue: number, pr: ForgePr) => boolean,
+): { own: Map<number, ForgePr>; foreign: Map<number, string> } {
+  const own = new Map<number, ForgePr>();
+  const foreign = new Map<number, string>();
+  const peerPr = new Map<number, string>();
+  const open = prs.filter((p) => p.state === 'OPEN').sort((a, b) => a.number - b.number);
+  const isOwn = (n: number, branch: string): boolean => {
+    if (lane === null) return isOwnLaneBranch(branch);
+    const lanes = labelsOf(n).map(laneOfLabel).filter((l): l is string => l !== null);
+    if (lanes.length === 0) return isOwnLaneBranch(branch, lane) || isOwnLaneBranch(branch);
+    return lanes.includes(lane);
+  };
+  for (const byKeyword of [true, false]) {
+    for (const p of open) {
+      const branch = p.headRefName ?? '';
+      const named = BRANCH_ISSUE_RE.exec(branch);
+      const targets = byKeyword ? closedIssues(p.body ?? '') : named ? [Number(named[1])] : [];
+      for (const n of targets) {
+        if (!isOwn(n, branch)) {
+          if (!foreign.has(n)) foreign.set(n, `${BOT_BRANCH.test(branch) ? OPEN_PR : ANOTHER_LANE} ${branch}`);
+        } else if (isOwnedPr && !isOwnedPr(n, p)) {
+          if (!peerPr.has(n)) peerPr.set(n, `${OPEN_PR} ${branch || `#${p.number}`}`);
+        } else if (!own.has(n)) own.set(n, p);
+      }
+    }
+  }
+  for (const [n, note] of peerPr) if (!own.has(n) && !foreign.has(n)) foreign.set(n, note);
+  return { own, foreign };
+}
+
+/** Merged PRs per issue, by closing keyword only: a `Part of #N` or branch match never closes an issue. */
+function mergedPrIndex(prs: ForgePr[]): Map<number, ForgePr> {
+  const merged = new Map<number, ForgePr>();
+  for (const p of prs.filter((x) => x.state === 'MERGED').sort((a, b) => a.number - b.number)) {
+    for (const n of closedIssues(p.body ?? '')) if (!merged.has(n)) merged.set(n, p);
+  }
+  return merged;
+}
+
+/**
+ * A hold for a peer that no longer claims the entry. Two sessions holding one issue for each other
+ * both stop claiming it, so both would release it in the same turn and hold it again the next: the
+ * higher session id keeps the hold while the peer is live, so the lower id reclaims it alone.
+ */
+function yieldsToPeer(notes: string | null | undefined, input: SyncInput): boolean {
+  const peer = (notes ?? '').slice(ANOTHER_SESSION.length).trim();
+  return input.selfSession !== undefined && input.selfSession > peer && (input.livePeerSessions ?? []).includes(peer);
+}
+
+/** `touch_paths_by_label`, validated: a label name to the globs its issues touch. Absent is an empty map. */
+export function readTouchPathsByLabel(config: SyncInput['config']): Record<string, string[]> {
+  const map = config.touch_paths_by_label;
+  if (map === undefined) return {};
+  if (map === null || typeof map !== 'object' || Array.isArray(map)) throw new Error('touch_paths_by_label must be an object');
+  for (const [label, paths] of Object.entries(map)) {
+    if (!Array.isArray(paths) || paths.some((p) => typeof p !== 'string')) throw new Error(`touch_paths_by_label.${label} must be a string array`);
+  }
+  return map;
+}
+
+const WORKSPACE_ROOT_SEGMENTS = new Set([
+  'apps',
+  'services',
+  'tools',
+  'packages',
+  'scripts',
+  'lib',
+  'src',
+  'components',
+  'docs',
+  'documentation',
+  '.github',
+  'ci',
+  'secrets',
+  'e2e',
+  'tests',
+]);
+
+const CLEAN_REPO_PATH_RE = /^(?:\.[A-Za-z0-9_-]+|[A-Za-z0-9_-]+)(?:\/[A-Za-z0-9._-]+)+(?:\/\*\*)?$/;
+const FILE_EXT_RE = /\.[A-Za-z0-9]{1,8}$/;
+
+/**
+ * Deterministic repo-relative touch paths extracted from issue title/body tokens via `extractPathTokens`.
+ * Ignores URLs, absolute/parent paths, label/branch tokens, and prose; normalizes directory-only
+ * workspace paths (e.g. `apps/voyage` or `apps/voyage/`) to `apps/voyage/**`.
+ */
+export function extractRepoTouchPaths(text: string): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of extractPathTokens(text)) {
+    if (!raw || raw.includes('://') || raw.startsWith('/') || raw.startsWith('./') || raw.startsWith('../') || raw.startsWith('~') || raw.startsWith('#') || raw.startsWith('@')) {
+      continue;
+    }
+    const hadTrailingSlash = raw.endsWith('/');
+    const trimmed = hadTrailingSlash ? raw.replace(/\/+$/, '') : raw;
+    if (!trimmed.includes('/')) continue;
+    const firstSegment = trimmed.split('/')[0] ?? '';
+    if (!CLEAN_REPO_PATH_RE.test(trimmed)) continue;
+    const isFile = !hadTrailingSlash && FILE_EXT_RE.test(trimmed);
+    const isGlob = trimmed.endsWith('/**');
+    const isWorkspacePath = WORKSPACE_ROOT_SEGMENTS.has(firstSegment);
+    if (!isFile && !isGlob && !isWorkspacePath) continue;
+    const normalized = isFile || isGlob ? trimmed : `${trimmed}/**`;
+    if (!seen.has(normalized)) {
+      seen.add(normalized);
+      out.push(normalized);
+    }
+  }
+  return out;
+}
+
+/** The ingest stamp for a label set: the union of the paths its labels map to, else extracted path tokens, else `default_touch_paths`. */
+function stampTouchPaths(labels: string[], config: SyncInput['config'], byLabel: Record<string, string[]>, text?: string): string[] {
+  const mapped = [...new Set(labels.flatMap((l) => (Object.hasOwn(byLabel, l) ? byLabel[l] : [])))];
+  if (mapped.length > 0) return mapped;
+  if (text) {
+    const extracted = extractRepoTouchPaths(text);
+    if (extracted.length > 0) return extracted;
+  }
+  return [...(config.default_touch_paths ?? [])];
+}
+
+function ingest(i: ForgeIssue, input: SyncInput, sizePrefix: string, byLabel: Record<string, string[]>): SyncedEntry {
+  const f = forgeFields(i, sizePrefix);
+  const pareto = parseParetoLine(i.body ?? '');
+  const text = `${i.title}\n${i.body ?? ''}`;
+  return {
+    title: f.title,
+    phase: 'handle',
+    status: 'ready',
+    depends_on: parseDependsFromBody(i.body ?? ''),
+    blocks: [],
+    worktree: null,
+    pr: null,
+    migration_slot: false,
+    touch_paths: stampTouchPaths(f.labels, input.config, byLabel, text),
+    size: f.size,
+    labels: f.labels,
+    milestone: f.milestone,
+    epic_parent: f.epic_parent,
+    ...(pareto ? { pareto } : {}),
+    ...(isAuditIssue(i, input.scope) ? { kind: 'audit' as const } : {}),
+    ac_count: parseAcCount(i.body ?? ''),
+    notes: 'auto-sync ingest',
+  };
+}
+
+function reconcile(entry: SyncedEntry, i: ForgeIssue, sizePrefix: string, scope: CampaignScope, config: SyncInput['config'], byLabel: Record<string, string[]>): SyncedEntry {
+  const f = forgeFields(i, sizePrefix);
+  const text = `${i.title}\n${i.body ?? ''}`;
+  // Re-stamp only an entry holding the stamp its previous labels/text produced or `default_touch_paths` (a legacy ingest); any other value is a planner's and is kept.
+  const held = JSON.stringify(entry.touch_paths);
+  const stamped =
+    Array.isArray(entry.touch_paths) &&
+    (held === JSON.stringify(stampTouchPaths(entry.labels ?? [], config, byLabel, text)) ||
+      held === JSON.stringify(stampTouchPaths(entry.labels ?? [], config, byLabel)) ||
+      held === JSON.stringify(config.default_touch_paths ?? []));
+  const touchPaths = stamped ? { touch_paths: stampTouchPaths(f.labels, config, byLabel, text) } : {};
+  const deps = [...new Set([...(entry.depends_on ?? []), ...parseDependsFromBody(i.body ?? '')])];
+  const { pareto: stored, kind: _kind, ...rest } = entry;
+  const parsed = parseParetoLine(i.body ?? '');
+  // scored_at/rationale describe one score: keep them only while the forge line still says the same.
+  const pareto = parsed && stored && stored.priority === parsed.priority && stored.gain === parsed.gain && stored.effort === parsed.effort ? { ...stored, ...parsed } : parsed;
+  return { ...rest, ...touchPaths, ...(pareto ? { pareto } : {}), ...(isAuditIssue(i, scope) ? { kind: 'audit' as const } : {}), title: f.title, labels: f.labels, milestone: f.milestone, size: f.size ?? entry.size ?? null, ac_count: parseAcCount(i.body ?? ''), depends_on: deps, ...(f.epic_parent !== null ? { epic_parent: f.epic_parent } : {}) };
+}
+
+/**
+ * Held elsewhere: a `ready` entry turns blocked with the lane note; a note this sync wrote follows
+ * the lane, and goes back to ready once it is gone. Any other note (an owner gate, a trunk fix, an
+ * overlap) is never touched, and in-flight work is never taken over.
+ */
+function applyLane(entry: SyncedEntry, note: string | null): SyncedEntry {
+  const ours = entry.status === 'blocked' && isLaneNote(entry.notes);
+  if (note) return entry.status === 'ready' || ours ? { ...entry, status: 'blocked', notes: note } : entry;
+  return ours ? { ...entry, status: 'ready', notes: null } : entry;
+}
+
+const landingState = (p: ForgePr): PrFacts['state'] => (p.state === 'MERGED' ? 'merged' : p.state === 'CLOSED' ? 'closed-unmerged' : 'open');
+
+/** What the sync read of PR `n`: its window row, else its landing read, else `unknown` (never read as clean). */
+function prFactsOf(n: number, rows: Map<number, ForgePr>, landings: SyncInput['landings'], now: string): PrFacts {
+  const row = rows.get(n);
+  if (row) {
+    const state = landingState(row);
+    return { state, verdict: reviewOf(row.labels), mergeable: state === 'open' ? (row.mergeable ?? null) : null, read_at: now };
+  }
+  const landing = landings?.[n];
+  return { state: landing?.state ?? 'unknown', verdict: null, mergeable: null, read_at: now };
+}
+
+/** The PR numbers of live entries on an open issue that the `prs` window has no row for: the ones to read through `readPrLanding`. */
+export function prsOutsideWindow(queue: SyncInput['queue'], issues: ForgeIssue[], prs: ForgePr[]): number[] {
+  const open = new Set(issues.filter((i) => i.state === 'OPEN').map((i) => String(i.number)));
+  const inWindow = new Set(prs.map((p) => p.number));
+  const out = new Set<number>();
+  for (const [key, e] of Object.entries(queue?.issues ?? {})) {
+    if (!open.has(key) || DONE_STATUSES.includes(e.status ?? '')) continue;
+    if (typeof e.pr === 'number' && !inWindow.has(e.pr)) out.add(e.pr);
+  }
+  return [...out].sort((a, b) => a - b);
+}
+
+/** A `blocked` entry the recheck may look at: no lane or peer hold and none of the notes that carry their own decision. */
+const rechecks = (e: SyncedEntry): boolean => e.status === 'blocked' && !isLaneNote(e.notes) && !isPeerHold(e.notes) && !NEVER_RELEASE.test((e.notes ?? '').trim());
+
+/** Blocked entries waiting on an owner answer, whose comments the sync reads (`BLOCKED_RECHECK_COMMENT_CAP`). */
+const ownerGated = (e: SyncedEntry, queue: Record<string, SyncedEntry>): boolean => rechecks(e) && waitReason(e, queue).owner;
+
+/**
+ * The queue keys whose issue comments to read for the owner-decision recheck: owner-gated blocked entries
+ * on an open issue updated since the entry last read it (`recheck_at`), newest update first, at most `cap`;
+ * `skip` holds the keys a pending decision blocks, which the sync will not release however they read.
+ */
+export function blockedEntriesToRead(queue: SyncInput['queue'], issues: ForgeIssue[], cap: number, skip: ReadonlySet<string> = new Set()): number[] {
+  const all = (queue?.issues ?? {}) as Record<string, SyncedEntry>;
+  const open = new Map(issues.filter((i) => i.state === 'OPEN').map((i) => [String(i.number), i.updatedAt ?? null] as const));
+  return Object.entries(all)
+    .filter(([key, e]) => {
+      if (!open.has(key) || skip.has(key) || !ownerGated(e, all)) return false;
+      const updated = open.get(key);
+      const read = typeof e.recheck_at === 'string' ? Date.parse(e.recheck_at) : Number.NaN;
+      return Number.isNaN(read) || updated === null || Date.parse(updated) > read;
+    })
+    .sort(([a], [b]) => Date.parse(open.get(b) ?? '') - Date.parse(open.get(a) ?? '') || Number(b) - Number(a))
+    .slice(0, cap)
+    .map(([key]) => Number(key));
+}
+
+/** The same-repo issue and PR numbers an entry waits on: its `depends_on` plus every `#N` in its notes, other than itself and its own PR. */
+function blockersOf(key: string, e: SyncedEntry): number[] {
+  const own = new Set([Number(key), typeof e.pr === 'number' ? e.pr : -1]);
+  const named = [...(e.notes ?? '').matchAll(/(?<![\w/.-])#(\d+)\b/g)].map((m) => Number(m[1]));
+  return [...new Set([...(e.depends_on ?? []), ...named])].filter((n) => !own.has(n)).sort((a, b) => a - b);
+}
+
+export function syncQueue(input: SyncInput): SyncResult {
+  const sizePrefix = input.config.size_label_prefix ?? 'size:';
+  const byLabel = readTouchPathsByLabel(input.config);
+  const issues: Record<string, SyncedEntry> = {};
+  for (const [n, e] of Object.entries(input.queue?.issues ?? {})) issues[n] = { ...(e as SyncedEntry) };
+  const added: number[] = [];
+  const closed: number[] = [];
+  const linked: number[] = [];
+  const landed: Array<{ issue: number; pr: number }> = [];
+  const released: Array<{ issue: number; pr: number }> = [];
+  const rechecked: SyncResult['rechecked'] = [];
+  const forgeState = new Map<string, ForgeIssue['state']>();
+  for (const i of input.issues) forgeState.set(String(i.number), i.state);
+
+  // An audit x repo pair is one queue entry: the lowest-numbered open issue holding its key, whether
+  // queued (live and not closed on the forge) or listed this pass, wins; a later duplicate is not ingested.
+  const auditHolders = (): { number: number; title: string; state: string }[] => [
+    ...Object.entries(issues)
+      .filter(([n, e]) => e.kind === 'audit' && !DONE_STATUSES.includes(e.status ?? '') && forgeState.get(n) !== 'CLOSED')
+      .map(([n, e]) => ({ number: Number(n), title: e.title ?? '', state: 'OPEN' })),
+    ...input.issues.filter((i) => i.state === 'OPEN' && isAuditIssue(i, input.scope)),
+  ];
+  const isDuplicateAudit = (i: ForgeIssue): boolean => {
+    const key = isAuditIssue(i, input.scope) ? auditKey(i.title) : null;
+    return key !== null && openAuditIssue(key, auditHolders()) !== i.number;
+  };
+
+  for (const i of [...input.issues].sort((a, b) => a.number - b.number)) {
+    const key = String(i.number);
+    if (issues[key]) issues[key] = reconcile(issues[key], i, sizePrefix, input.scope, input.config, byLabel);
+    else if (i.state === 'OPEN' && issueMatchesScope(i, input.scope) && !isDuplicateAudit(i)) {
+      issues[key] = ingest(i, input, sizePrefix, byLabel);
+      added.push(i.number);
+    }
+  }
+
+  const merged = mergedPrIndex(input.prs);
+  const lane = input.lane ?? null;
+  const updatedAt = new Map(input.issues.map((i) => [String(i.number), i.updatedAt] as const));
+  const nowMs = Date.parse(input.now);
+  // Lease staleness is decided once, before the PR index, so an expired claim stops deciding
+  // ownership there too: its PRs are inactive by definition (their activity feeds the lease).
+  const stale = new Set<string>();
+  if (lane !== null) {
+    for (const key of Object.keys(issues)) {
+      if (isClaimStale({ updatedAt: updatedAt.get(key), activityAt: latestClosingPrActivity(input.prs, Number(key)), now: nowMs, leaseHours: input.claimLeaseHours ?? DEFAULT_CLAIM_LEASE_HOURS })) stale.add(key);
+    }
+  }
+  // A stale lease frees the issue from `in-progress:*` claims only; `agent:*` never leases.
+  const liveLabels = (key: string): string[] => {
+    const labels = issues[key]?.labels ?? [];
+    return stale.has(key) ? labels.filter((l) => !l.startsWith(LANE_LABEL_PREFIX)) : labels;
+  };
+  const prRows = new Map(input.prs.map((p) => [p.number, p] as const));
+  const localBranches = input.localBranches;
+  const isOwnedPr = localBranches
+    ? (n: number, p: ForgePr): boolean => issues[String(n)]?.pr === p.number || (Boolean(p.headRefName) && localBranches.has(p.headRefName))
+    : undefined;
+  const open = openPrIndex(input.prs, lane, (n) => liveLabels(String(n)), isOwnedPr);
+  for (const [key, entry] of Object.entries(issues)) {
+    if (DONE_STATUSES.includes(entry.status ?? '')) continue;
+    const n = Number(key);
+    const state = forgeState.get(key);
+    const mergedPr = state === 'OPEN' ? undefined : merged.get(n);
+    const unlisted = state === undefined && input.closeIfUnlisted?.has(key) === true;
+    if (mergedPr || state === 'CLOSED' || unlisted) {
+      const { dispatch: _stamp, ...rest } = entry;
+      issues[key] = { ...rest, status: mergedPr ? 'merged' : 'closed', phase: 'done', pr: mergedPr?.number ?? entry.pr ?? null };
+      closed.push(n);
+      continue;
+    }
+    let current = entry;
+    if (state === 'OPEN' && typeof entry.pr === 'number') {
+      const facts = prFactsOf(entry.pr, prRows, input.landings, input.now);
+      const tag = `#${entry.pr}`;
+      // A merged PR that closes this issue by keyword is the forge's own close lagging: the forge OPEN state wins and the entry stays as it is.
+      const closesIt = closedIssues(prRows.get(entry.pr)?.body ?? '').includes(n);
+      if (facts.state === 'merged' && !closesIt) {
+        const note = `${LINKED_PR_LANDED} ${tag}`;
+        if (entry.notes !== note) landed.push({ issue: n, pr: entry.pr });
+        issues[key] = { ...entry, status: 'blocked', notes: note, pr_facts: facts };
+        continue;
+      }
+      if (facts.state === 'closed-unmerged') {
+        const { pr_facts: _dropped, last_review: _review, ...rest } = entry;
+        current = { ...rest, pr: null, status: 'ready', phase: 'handle', notes: `${PR_CLOSED_UNMERGED} ${tag}` };
+        released.push({ issue: n, pr: entry.pr });
+      }
+    }
+    const isStale = stale.has(key);
+    // An adopted foreign PR is the campaign's to carry: its lane label and foreign PR are no hold, and its PR link stays as recorded. Every stage counts, `done` included, so `drainStep` never strands a finished adoption on the foreign hold.
+    const adopting = liveMarker(current) !== null;
+    const label = state && !adopting ? foreignLaneLabel(liveLabels(key), lane) : null;
+    const prHold = isStale || adopting ? null : (open.foreign.get(n) ?? null);
+    const peer = input.peerClaims?.[key];
+    const keptPeerHold = isPeerHold(entry.notes) && (input.peersUnreadable || yieldsToPeer(entry.notes, input)) ? entry.notes : null;
+    const peerHold = peer ? `${ANOTHER_SESSION} ${peer}` : keptPeerHold;
+    let next = state ? applyLane(current, label ? `${ANOTHER_LANE} ${label}` : (peerHold ?? prHold)) : entry;
+    const ownPr = adopting ? undefined : open.own.get(n);
+    // A peer's PR is never adopted as this session's own, whatever the entry's status or note.
+    if (ownPr && !isLaneNote(next.notes) && !peer) {
+      const phase = advancesToReview(next, ownPr.number) ? 'review' : next.phase;
+      if (next.pr !== ownPr.number) linked.push(n);
+      // A verdict belongs to the PR it was given for.
+      const { last_review: _other, ...kept } = next;
+      next = { ...(typeof next.pr === 'number' && next.pr !== ownPr.number ? kept : next), pr: ownPr.number, phase };
+    }
+    if (state === 'OPEN') {
+      const { pr_facts: _stale, ...bare } = next;
+      next = typeof next.pr === 'number' ? { ...bare, pr_facts: prFactsOf(next.pr, prRows, input.landings, input.now) } : bare;
+      // A verdict is stale once the head moved; only an approved one waiting on `promote-artifact` keeps it, since that push carries docs, not code.
+      const reviewed = next.last_review?.head_sha;
+      const head = typeof next.pr === 'number' ? prRows.get(next.pr)?.headRefOid : undefined;
+      const promoting = /\bartifact-unpromoted\b/.test(next.notes ?? '') || (next.adopted?.pr === next.pr && next.adopted?.stage === 'carry');
+      if (next.last_review && !(next.last_review.status === 'approved' && promoting) && reviewed && head && reviewed !== head) {
+        const { last_review: _moved, ...fresh } = next;
+        next = fresh;
+      }
+    }
+    issues[key] = next;
+  }
+
+  // A blocked entry whose wait is over goes back to `ready`; the fail-closed rules are on `SyncInput.blockedRecheck`.
+  const rc = input.blockedRecheck;
+  const landedOnForge = (n: number): boolean => DONE_STATUSES.includes(issues[String(n)]?.status ?? '') || forgeState.get(String(n)) === 'CLOSED' || prRows.get(n)?.state === 'MERGED' || input.landings?.[n]?.state === 'merged';
+  for (const [key, entry] of Object.entries(issues)) {
+    if (forgeState.get(key) !== 'OPEN' || !rechecks(entry)) continue;
+    const n = Number(key);
+    if (rc?.pendingBlocks.has(key)) continue;
+    if (waitReason(entry, issues).owner) {
+      const decision = rc?.ownerDecisions[key];
+      if (decision && !rc.pendingIds.has(decision.id) && decision.id !== entry.recheck_decision) {
+        issues[key] = { ...entry, status: 'ready', notes: `${RECHECK_RELEASED} owner-decision ${decision.id}`, recheck_decision: decision.id, recheck_at: rc.readAt };
+        rechecked.push({ issue: n, reason: 'owner-decision', ref: decision.id });
+      } else if (rc?.read?.has(key) && (!decision || decision.id === entry.recheck_decision)) {
+        issues[key] = { ...entry, recheck_at: rc.readAt };
+      }
+      continue;
+    }
+    const blockers = blockersOf(key, entry);
+    if (blockers.length > 0 && blockers.every(landedOnForge)) {
+      const ref = blockers.map((b) => `#${b}`).join(',');
+      issues[key] = { ...entry, status: 'ready', notes: `${RECHECK_RELEASED} blocker-landed ${ref}` };
+      rechecked.push({ issue: n, reason: 'blocker-landed', ref });
+    }
+  }
+
+  // Owner pins only: ingest never writes `user_queue_order` (`queue-dag.md` § Per-issue fields).
+  const order = [...(input.queue?.user_queue_order ?? [])];
+  return {
+    queue: { ...(input.queue ?? {}), refreshed_at: input.now, campaign_started_at: input.queue?.campaign_started_at ?? input.now, user_queue_order: order, issues },
+    added,
+    closed: closed.sort((a, b) => a - b),
+    linked: linked.sort((a, b) => a - b),
+    landed,
+    released,
+    rechecked,
+  };
+}

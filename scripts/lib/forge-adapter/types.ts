@@ -16,6 +16,15 @@ export interface ForgeIssue {
   updatedAt?: string | null;
 }
 
+/** One comment of an issue as `issueComments` reads it. */
+export interface IssueComment {
+  id: number;
+  body: string;
+  createdAt: string | null;
+  /** The forge's author-association word (GitHub: OWNER, MEMBER, COLLABORATOR, CONTRIBUTOR, NONE, ...); null when the forge did not say. */
+  authorAssociation: string | null;
+}
+
 export interface ForgePr {
   number: number;
   title: string;
@@ -162,9 +171,11 @@ export interface ForgeDependencies {
 /**
  * One claim of an issue for a lane (ADR-054 C4). `HELD`: another lane holds a live claim (`held_by`).
  * `RECLAIMED`: a stale claim was taken over. `CLOSED`: the issue is closed, nothing was written.
+ * `CLEAR`: a probe-only call found nothing holding the issue and wrote nothing.
+ * `held_by` is one token: a lane, `open-pr`, or `branch:<ref>`.
  */
 export interface ClaimResult {
-  verdict: 'CLAIMED' | 'ALREADY-OWN' | 'RECLAIMED' | 'HELD' | 'CLOSED';
+  verdict: 'CLAIMED' | 'ALREADY-OWN' | 'RECLAIMED' | 'HELD' | 'CLOSED' | 'CLEAR';
   held_by?: string;
 }
 
@@ -176,6 +187,21 @@ export interface ClaimLease {
   leaseHours: number;
   /** Epoch ms; defaults to the clock. */
   now?: number;
+  /** What the caller knows beyond the forge snapshot; absent means a plain lane claim. */
+  guard?: ClaimGuard;
+}
+
+export interface ClaimGuard {
+  /** Look for a peer only: no label or assignee write, and `lane` and `user` are never read (pass ''). The legacy claude/blackhole lanes count as own. */
+  probeOnly?: boolean;
+  /** The queue entry already links its own PR, so an open PR is not a peer's. */
+  hasOwnPr?: boolean;
+  /** Remote branches with their committer dates; a recent non-own issue branch holds the issue. */
+  branches?: Array<{ ref: string; committedAt: string }>;
+  /** The entry carries a live adoption marker: its PR, lane label and head branch are the campaign's to carry, so only a closed issue holds it. */
+  adopted?: boolean;
+  /** The branch this campaign works the issue on, never a peer's. */
+  ownBranch?: string | null;
 }
 
 export interface ForgeAdapterConfig {
@@ -250,6 +276,8 @@ export interface ForgeAdapter {
   clearPhase(target: PhaseTarget): Promise<ClearPhaseResult>;
   /** Edits an existing issue comment containing `markerPrefix` in place, or creates one if absent. */
   upsertStateComment(issue: number, markerPrefix: string, body: string): Promise<'created' | 'updated'>;
+  /** The comments of an issue, oldest first, one page of up to 100. A failed read throws, never `[]`. Optional; see `readOwnerDecisions` for an adapter without it. */
+  issueComments?(issue: number): Promise<IssueComment[]>;
   /** The login the forge CLI is authenticated as. */
   viewerLogin(): Promise<string>;
 }

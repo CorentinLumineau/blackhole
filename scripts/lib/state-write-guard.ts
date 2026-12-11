@@ -348,6 +348,8 @@ export type InstallStateFileParams = {
   content: string;
   entityKey: string;
   allowShrink?: boolean;
+  /** Clock used for snapshot timestamps; defaults to `() => new Date()`. */
+  now?: () => Date;
 };
 
 const DEFAULT_ARCHIVE_RETENTION = 2;
@@ -412,9 +414,10 @@ export const installStateFile = ({
   content,
   entityKey,
   allowShrink,
+  now = () => new Date(),
 }: InstallStateFileParams): StateWriteGuardResult => {
   fs.mkdirSync(archiveDir, { recursive: true });
-  const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const timestamp = now().toISOString().replace(/[:.]/g, '-');
   const base = path.basename(livePath, path.extname(livePath));
   // A first write has nothing to snapshot yet.
   if (fs.existsSync(livePath)) {

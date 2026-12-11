@@ -4,7 +4,9 @@ Campaign state (`queue.json`, `findings-ledger.json`, the checkpoint, plans, sta
 `.blackhole/` on the main clone's disk. Claude Code cloud sessions, Project threads, Cursor Cloud
 agents and CI runners reclaim that disk when the session ends, so a campaign there would restart
 from nothing. Run context routes those runs to `state_store: branch`
-(`run-context.md`); this file says what that means. Decision:
+(`run-context.md`); it does the same for a linked git worktree on a host whose disk persists,
+where several slots share one repository and need one shared copy of state. This file says what
+that means. Decision:
 `documentation/decisions/ADR-049-branch-state-store.md`.
 
 ## Push at every turn end
@@ -13,13 +15,27 @@ After the checkpoint write order (`checkpoint-protocol.md` § Write order, step 
 clone:
 
 ```bash
-bun run scripts/state-branch.ts push --message "chore(state): turn <orchestrator_turn_id>"
+bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/state-branch.ts push --message "chore(state): turn <orchestrator_turn_id>"
 ```
 
 It commits the state files to the `blackhole/state` branch on `origin`, on top of the branch's
 current tip, and pushes it. It never touches the working tree, the index or the checked-out
-branch, and it adds no commit when nothing changed. A rejected push means another writer moved
-the branch: stop and report it, since a campaign has exactly one orchestrator.
+branch, and it adds no commit when nothing changed.
+
+### Merge and retry
+
+Each worktree records the `blackhole/state` tip it last pulled or pushed in
+`.blackhole/.tmp/state-branch-base` (local only, never pushed). When the remote tip differs from
+that base, when no base is recorded (a worktree that never ran `pull`), or when the push is
+rejected as non-fast-forward, the push fetches the latest tip and merges `queue.json` (by issue
+key) and `findings-ledger.json` (by finding `id`) entity by entity against the recorded base
+before committing, then retries, at most 3 times. Entities that only the remote holds are kept,
+a field changed on one side wins, and an entity deleted on one side (an issue removed with
+`--allow-shrink`, findings rotated to `archive/`) stays deleted unless the other side edited it.
+With no base, the merge is two-way and cannot see deletions, so remote-only entities are kept.
+Files other than those two are taken from the local copy, and remote-only files are preserved.
+The merged result must pass `state-write-guard.ts`; a refusal stops the push with its reason.
+Stop and report it after the retries are spent.
 
 ## Pull before reading state
 
@@ -27,7 +43,7 @@ On bootstrap (right after run-context resolution) and on every resume, before re
 `.blackhole/`:
 
 ```bash
-bun run scripts/state-branch.ts pull
+bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/state-branch.ts pull
 ```
 
 | Exit | Meaning |
@@ -39,7 +55,8 @@ bun run scripts/state-branch.ts pull
 ## What travels
 
 Everything under `.blackhole/` except `archive/`, `hook-events/`, `.tmp/`, `*.tmp` files and the
-signals that describe one machine (`run-context.json`, `doc-health.json`, `plugin-update.json`, `worker-context.json`),
+signals and logs that describe one machine (`run-context.json`, `doc-health.json`, `plugin-update.json`,
+`worker-context.json`, `pace-log.jsonl`, `usage-history.jsonl`, `wave-plan.json`, `wave-receipt.json`),
 which the next machine derives again. Restores are byte-for-byte.
 
 ## Local-only steps

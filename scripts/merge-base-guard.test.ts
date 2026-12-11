@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { spawnSync } from 'child_process';
 import * as path from 'path';
-import { makeTempDir } from './lib/fs.ts';
+import { withTempDir } from './lib/test-fixtures.ts';
 
 const root = path.resolve(import.meta.dirname);
 const scriptPath = path.join(root, 'merge-base-guard.ts');
@@ -26,23 +26,26 @@ const git = (repo: string, args: string[]) =>
 // A repo whose `git fetch origin <branch>` genuinely succeeds: without a reachable origin every
 // post-merge run would take the transport-failure path and no test could exercise the landing
 // verdicts at all.
-function originBackedRepo(): { repo: string; origin: string } {
-  const origin = makeTempDir('merge-base-guard-origin');
-  spawnSync('git', ['init', '--bare', '--initial-branch', 'main', origin]);
-  const repo = makeTempDir('merge-base-guard-repo');
-  git(repo, ['init', '--initial-branch', 'main']);
-  git(repo, ['remote', 'add', 'origin', origin]);
-  git(repo, ['commit', '--allow-empty', '-m', 'chore: root commit']);
-  git(repo, ['push', 'origin', 'main']);
-  return { repo, origin };
+function withOriginBackedRepo<T>(fn: (ctx: { repo: string; origin: string }) => T): T {
+  return withTempDir('merge-base-guard-origin', (origin) =>
+    withTempDir('merge-base-guard-repo', (repo) => {
+      spawnSync('git', ['init', '--bare', '--initial-branch', 'main', origin]);
+      git(repo, ['init', '--initial-branch', 'main']);
+      git(repo, ['remote', 'add', 'origin', origin]);
+      git(repo, ['commit', '--allow-empty', '-m', 'chore: root commit']);
+      git(repo, ['push', 'origin', 'main']);
+      return fn({ repo, origin });
+    }),
+  );
 }
 
 // A repo with a commit on `main` and no remote at all — every git fetch here exits non-zero.
-function remotelessRepo(): string {
-  const repo = makeTempDir('merge-base-guard-remoteless');
-  git(repo, ['init', '--initial-branch', 'main']);
-  git(repo, ['commit', '--allow-empty', '-m', 'feat(merge): land the thing (#4242)']);
-  return repo;
+function withRemotelessRepo<T>(fn: (repo: string) => T): T {
+  return withTempDir('merge-base-guard-remoteless', (repo) => {
+    git(repo, ['init', '--initial-branch', 'main']);
+    git(repo, ['commit', '--allow-empty', '-m', 'feat(merge): land the thing (#4242)']);
+    return fn(repo);
+  });
 }
 
 const postMerge = (extra: string[]) => runGuard(['--mode', 'post-merge', ...extra]);
@@ -130,152 +133,162 @@ describe('merge-base-guard CLI — pre-merge mode', () => {
 
 describe('merge-base-guard CLI — post-merge landing verdicts', () => {
   test('exits 0 only because the fetch pulled a commit the local repo had never seen', () => {
-    const { repo, origin } = originBackedRepo();
-    const publisher = makeTempDir('merge-base-guard-publisher');
-    spawnSync('git', ['clone', origin, publisher], { encoding: 'utf-8' });
-    git(publisher, ['commit', '--allow-empty', '-m', 'feat(merge): squashed (#5150)']);
-    git(publisher, ['push', 'origin', 'main']);
+    withOriginBackedRepo(({ repo, origin }) => {
+      withTempDir('merge-base-guard-publisher', (publisher) => {
+        spawnSync('git', ['clone', origin, publisher], { encoding: 'utf-8' });
+        git(publisher, ['commit', '--allow-empty', '-m', 'feat(merge): squashed (#5150)']);
+        git(publisher, ['push', 'origin', 'main']);
 
-    // The landing is invisible to `repo` until the guard's own fetch runs — so a pass here is
-    // evidence the fetch happened, not that a stale local ref happened to contain the subject.
-    expect(git(repo, ['log', 'origin/main', '--format=%s']).stdout).not.toContain('#5150');
+        // The landing is invisible to `repo` until the guard's own fetch runs — so a pass here is
+        // evidence the fetch happened, not that a stale local ref happened to contain the subject.
+        expect(git(repo, ['log', 'origin/main', '--format=%s']).stdout).not.toContain('#5150');
 
-    const result = postMerge([
-      '--pr',
-      '5150',
-      '--target-branch',
-      'main',
-      '--repo-root',
-      repo,
-      '--attempts',
-      '1',
-      '--interval-ms',
-      '1',
-    ]);
-    expect(result.status).toBe(0);
-    expect(result.stdout).toContain('#5150');
+        const result = postMerge([
+          '--pr',
+          '5150',
+          '--target-branch',
+          'main',
+          '--repo-root',
+          repo,
+          '--attempts',
+          '1',
+          '--interval-ms',
+          '1',
+        ]);
+        expect(result.status).toBe(0);
+        expect(result.stdout).toContain('#5150');
+      });
+    });
   });
 
   test('exits 2 for a dash-leading --target-branch without fetching it', () => {
-    const { repo } = originBackedRepo();
-    const result = postMerge(['--pr', '1234', '--target-branch', '-q', '--repo-root', repo, '--attempts', '1', '--interval-ms', '1']);
-    expect(result.status).toBe(2);
-    expect(result.stderr).toContain("refusing branch starting with '-': -q");
-    expect(git(repo, ['rev-parse', '--verify', '--quiet', 'FETCH_HEAD']).status).not.toBe(0);
+    withOriginBackedRepo(({ repo }) => {
+      const result = postMerge(['--pr', '1234', '--target-branch', '-q', '--repo-root', repo, '--attempts', '1', '--interval-ms', '1']);
+      expect(result.status).toBe(2);
+      expect(result.stderr).toContain("refusing branch starting with '-': -q");
+      expect(git(repo, ['rev-parse', '--verify', '--quiet', 'FETCH_HEAD']).status).not.toBe(0);
+    });
   });
 
   test('exits 1 for a commit that exists on a sibling branch but not on --target-branch', () => {
-    const { repo } = originBackedRepo();
-    git(repo, ['checkout', '-b', 'blackhole/issue-1234']);
-    git(repo, ['commit', '--allow-empty', '-m', 'feat(merge): sibling-only work (#1234)']);
-    git(repo, ['push', 'origin', 'blackhole/issue-1234']);
-    git(repo, ['checkout', 'main']);
+    withOriginBackedRepo(({ repo }) => {
+      git(repo, ['checkout', '-b', 'blackhole/issue-1234']);
+      git(repo, ['commit', '--allow-empty', '-m', 'feat(merge): sibling-only work (#1234)']);
+      git(repo, ['push', 'origin', 'blackhole/issue-1234']);
+      git(repo, ['checkout', 'main']);
 
-    const miss = postMerge([
-      '--pr',
-      '1234',
-      '--target-branch',
-      'main',
-      '--repo-root',
-      repo,
-      '--attempts',
-      '1',
-      '--interval-ms',
-      '1',
-    ]);
-    expect(miss.status).toBe(1);
-    expect(miss.stderr).toContain('did not land');
+      const miss = postMerge([
+        '--pr',
+        '1234',
+        '--target-branch',
+        'main',
+        '--repo-root',
+        repo,
+        '--attempts',
+        '1',
+        '--interval-ms',
+        '1',
+      ]);
+      expect(miss.status).toBe(1);
+      expect(miss.stderr).toContain('did not land');
 
-    // Same repo, same PR, same moment — only --target-branch differs. A guard that ignored the
-    // flag for the log read would have to give both runs the same verdict.
-    const hit = postMerge([
-      '--pr',
-      '1234',
-      '--target-branch',
-      'blackhole/issue-1234',
-      '--repo-root',
-      repo,
-      '--attempts',
-      '1',
-      '--interval-ms',
-      '1',
-    ]);
-    expect(hit.status).toBe(0);
+      // Same repo, same PR, same moment — only --target-branch differs. A guard that ignored the
+      // flag for the log read would have to give both runs the same verdict.
+      const hit = postMerge([
+        '--pr',
+        '1234',
+        '--target-branch',
+        'blackhole/issue-1234',
+        '--repo-root',
+        repo,
+        '--attempts',
+        '1',
+        '--interval-ms',
+        '1',
+      ]);
+      expect(hit.status).toBe(0);
+    });
   });
 
   test('spends the whole retry budget before calling a miss terminal', () => {
-    const { repo } = originBackedRepo();
-    const result = postMerge([
-      '--pr',
-      '9999',
-      '--target-branch',
-      'main',
-      '--repo-root',
-      repo,
-      '--attempts',
-      '2',
-      '--interval-ms',
-      '1',
-    ]);
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain('after 2 attempt(s)');
+    withOriginBackedRepo(({ repo }) => {
+      const result = postMerge([
+        '--pr',
+        '9999',
+        '--target-branch',
+        'main',
+        '--repo-root',
+        repo,
+        '--attempts',
+        '2',
+        '--interval-ms',
+        '1',
+      ]);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('after 2 attempt(s)');
+    });
   });
 });
 
 describe('merge-base-guard CLI — verification that could not run', () => {
   test('exits 3 rather than reporting a landing when the fetch fails', () => {
-    const result = postMerge([
-      '--pr',
-      '4242',
-      '--target-branch',
-      'main',
-      '--repo-root',
-      remotelessRepo(),
-      '--attempts',
-      '1',
-      '--interval-ms',
-      '1',
-    ]);
-    expect(result.status).toBe(3);
-    expect(result.stderr).toContain('verification could not run');
-    expect(result.stderr).toContain('fetch');
-    expect(result.stdout).not.toContain('ok');
+    withRemotelessRepo((repo) => {
+      const result = postMerge([
+        '--pr',
+        '4242',
+        '--target-branch',
+        'main',
+        '--repo-root',
+        repo,
+        '--attempts',
+        '1',
+        '--interval-ms',
+        '1',
+      ]);
+      expect(result.status).toBe(3);
+      expect(result.stderr).toContain('verification could not run');
+      expect(result.stderr).toContain('fetch');
+      expect(result.stdout).not.toContain('ok');
+    });
   });
 
   test('exits 3 rather than reporting a miss when the fetch fails', () => {
-    const result = postMerge([
-      '--pr',
-      '9999',
-      '--target-branch',
-      'main',
-      '--repo-root',
-      remotelessRepo(),
-      '--attempts',
-      '2',
-      '--interval-ms',
-      '1',
-    ]);
-    expect(result.status).toBe(3);
-    expect(result.stderr).toContain('verification could not run');
-    expect(result.stderr).not.toContain('did not land');
+    withRemotelessRepo((repo) => {
+      const result = postMerge([
+        '--pr',
+        '9999',
+        '--target-branch',
+        'main',
+        '--repo-root',
+        repo,
+        '--attempts',
+        '2',
+        '--interval-ms',
+        '1',
+      ]);
+      expect(result.status).toBe(3);
+      expect(result.stderr).toContain('verification could not run');
+      expect(result.stderr).not.toContain('did not land');
+    });
   });
 
   test('exits 3 when the target branch does not resolve at all', () => {
-    const { repo } = originBackedRepo();
-    const result = postMerge([
-      '--pr',
-      '4242',
-      '--target-branch',
-      'no-such-branch',
-      '--repo-root',
-      repo,
-      '--attempts',
-      '1',
-      '--interval-ms',
-      '1',
-    ]);
-    expect(result.status).toBe(3);
-    expect(result.stderr).toContain('verification could not run');
-    expect(result.stderr).toContain('no-such-branch');
+    withOriginBackedRepo(({ repo }) => {
+      const result = postMerge([
+        '--pr',
+        '4242',
+        '--target-branch',
+        'no-such-branch',
+        '--repo-root',
+        repo,
+        '--attempts',
+        '1',
+        '--interval-ms',
+        '1',
+      ]);
+      expect(result.status).toBe(3);
+      expect(result.stderr).toContain('verification could not run');
+      expect(result.stderr).toContain('no-such-branch');
+    });
   });
 });
