@@ -6,7 +6,9 @@ import {
   geminiWorkspaceTreeErrors,
   distributionTreeErrors,
   claudeDistributionTreeErrors,
+  claudeRootManifestErrors,
   codexTreeErrors,
+  cursorTreeErrors,
   INSTRUCTIONS_MARKER,
   hasInstructionsBlock,
 } from './tree-shape.ts';
@@ -497,6 +499,147 @@ describe('codexTreeErrors message contract (verify.ts substring partition)', () 
       fs.writeFileSync(path.join(rootDir, 'codex-skills', 'blackhole', 'SKILL.md'), '# SKILL\n', 'utf-8');
       const errors = codexTreeErrors(rootDir, [], AGENT_NAMES.length);
       expect(errors.some((e) => e.includes('references'))).toBe(true);
+    } finally {
+      fs.rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('cursorTreeErrors', () => {
+  const populateCursorTree = (rootDir: string) => {
+    fs.mkdirSync(path.join(rootDir, '.cursor', 'agents'), { recursive: true });
+    for (const name of AGENT_NAMES) {
+      fs.writeFileSync(path.join(rootDir, '.cursor', 'agents', `${name}.md`), `# ${name}\n`, 'utf-8');
+    }
+    for (const dir of ['.cursor/rules', 'rules']) {
+      fs.mkdirSync(path.join(rootDir, dir), { recursive: true });
+      for (const rule of RULES_LIST) {
+        fs.writeFileSync(path.join(rootDir, dir, rule.replace(/\.md$/, '.mdc')), `# ${rule}\n`, 'utf-8');
+      }
+    }
+    for (const prefix of ['', '.cursor']) {
+      const base = prefix ? path.join(rootDir, prefix) : rootDir;
+      fs.mkdirSync(path.join(base, 'skills', 'blackhole', 'references'), { recursive: true });
+      fs.writeFileSync(path.join(base, 'skills', 'blackhole', 'SKILL.md'), '# SKILL\n', 'utf-8');
+      fs.writeFileSync(path.join(base, 'skills', 'blackhole', 'references', 'x.md'), '# ref\n', 'utf-8');
+      fs.mkdirSync(path.join(base, 'skills', 'shadcn'), { recursive: true });
+      fs.writeFileSync(path.join(base, 'skills', 'shadcn', 'SKILL.md'), '# shadcn\n', 'utf-8');
+    }
+    fs.writeFileSync(path.join(rootDir, '.cursor', 'environment.json'), JSON.stringify({ name: 'Blackhole' }), 'utf-8');
+    fs.writeFileSync(path.join(rootDir, '.cursor', 'settings.json'), JSON.stringify({ plugins: {} }), 'utf-8');
+  };
+
+  test('returns [] on a fully-populated cursor tree', () => {
+    const rootDir = makeTempDir('tree-shape-cursor-');
+    try {
+      populateCursorTree(rootDir);
+      const agentFiles = fs.readdirSync(path.join(rootDir, '.cursor', 'agents'));
+      expect(cursorTreeErrors(rootDir, agentFiles, AGENT_NAMES.length, RULES_LIST)).toEqual([]);
+    } finally {
+      fs.rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
+
+  test('reports missing .cursor/rules/*.mdc, root rules/*.mdc, and SKILL.md trees', () => {
+    const rootDir = makeTempDir('tree-shape-cursor-');
+    try {
+      populateCursorTree(rootDir);
+      fs.unlinkSync(path.join(rootDir, '.cursor', 'rules', 'blackhole-state.mdc'));
+      fs.unlinkSync(path.join(rootDir, 'rules', 'blackhole-protocol.mdc'));
+      fs.unlinkSync(path.join(rootDir, '.cursor', 'skills', 'blackhole', 'SKILL.md'));
+      fs.unlinkSync(path.join(rootDir, 'skills', 'blackhole', 'references', 'x.md'));
+      const agentFiles = fs.readdirSync(path.join(rootDir, '.cursor', 'agents')).slice(0, 2);
+      const errors = cursorTreeErrors(rootDir, agentFiles, AGENT_NAMES.length, RULES_LIST);
+      expect(errors.some((e) => e.includes(`expected ${AGENT_NAMES.length} agents`))).toBe(true);
+      expect(errors.some((e) => e.includes('.cursor/rules/blackhole-state.mdc'))).toBe(true);
+      expect(errors.some((e) => e.includes('rules/blackhole-protocol.mdc'))).toBe(true);
+      expect(errors.some((e) => e.includes('.cursor/skills/blackhole/SKILL.md'))).toBe(true);
+      expect(errors.some((e) => e.includes('skills/blackhole/references/'))).toBe(true);
+    } finally {
+      fs.rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
+
+  test('reports missing or invalid .cursor/environment.json and .cursor/settings.json', () => {
+    const rootDir = makeTempDir('tree-shape-cursor-');
+    try {
+      populateCursorTree(rootDir);
+      fs.unlinkSync(path.join(rootDir, '.cursor', 'environment.json'));
+      fs.writeFileSync(path.join(rootDir, '.cursor', 'settings.json'), '{not-json', 'utf-8');
+      const agentFiles = fs.readdirSync(path.join(rootDir, '.cursor', 'agents'));
+      const errors = cursorTreeErrors(rootDir, agentFiles, AGENT_NAMES.length, RULES_LIST);
+      expect(errors.some((e) => e.includes('missing .cursor/environment.json'))).toBe(true);
+      expect(errors.some((e) => e.includes('.cursor/settings.json invalid JSON'))).toBe(true);
+    } finally {
+      fs.rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('claudeRootManifestErrors', () => {
+  const EXPECTED_SOURCE = './plugins/blackhole-claude';
+
+  const populateClaudeRootManifests = (rootDir: string) => {
+    const dir = path.join(rootDir, '.claude-plugin');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, 'plugin.json'),
+      JSON.stringify({ name: 'blackhole', version: '1.2.3', description: 'desc' }),
+      'utf-8',
+    );
+    fs.writeFileSync(
+      path.join(dir, 'marketplace.json'),
+      JSON.stringify({ plugins: [{ name: 'blackhole', version: '1.2.3', source: EXPECTED_SOURCE }] }),
+      'utf-8',
+    );
+  };
+
+  test('returns [] when plugin.json and marketplace.json are valid and aligned', () => {
+    const rootDir = makeTempDir('tree-shape-claude-root-');
+    try {
+      populateClaudeRootManifests(rootDir);
+      expect(claudeRootManifestErrors(rootDir, EXPECTED_SOURCE)).toEqual([]);
+    } finally {
+      fs.rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
+
+  test('reports missing required fields in plugin.json', () => {
+    const rootDir = makeTempDir('tree-shape-claude-root-');
+    try {
+      populateClaudeRootManifests(rootDir);
+      fs.writeFileSync(path.join(rootDir, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'blackhole' }), 'utf-8');
+      const errors = claudeRootManifestErrors(rootDir, EXPECTED_SOURCE);
+      expect(errors.some((e) => e.includes('missing version'))).toBe(true);
+      expect(errors.some((e) => e.includes('missing description'))).toBe(true);
+    } finally {
+      fs.rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
+
+  test('reports source and version drift in marketplace.json', () => {
+    const rootDir = makeTempDir('tree-shape-claude-root-');
+    try {
+      populateClaudeRootManifests(rootDir);
+      fs.writeFileSync(
+        path.join(rootDir, '.claude-plugin', 'marketplace.json'),
+        JSON.stringify({ plugins: [{ name: 'blackhole', version: '9.9.9', source: './wrong' }] }),
+        'utf-8',
+      );
+      const errors = claudeRootManifestErrors(rootDir, EXPECTED_SOURCE);
+      expect(errors.some((e) => e.includes('plugins[0].source'))).toBe(true);
+      expect(errors.some((e) => e.includes('plugins[0].version'))).toBe(true);
+    } finally {
+      fs.rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
+
+  test('reports missing manifests', () => {
+    const rootDir = makeTempDir('tree-shape-claude-root-');
+    try {
+      const errors = claudeRootManifestErrors(rootDir, EXPECTED_SOURCE);
+      expect(errors.some((e) => e.includes('missing .claude-plugin/plugin.json'))).toBe(true);
+      expect(errors.some((e) => e.includes('missing .claude-plugin/marketplace.json'))).toBe(true);
     } finally {
       fs.rmSync(rootDir, { recursive: true, force: true });
     }
