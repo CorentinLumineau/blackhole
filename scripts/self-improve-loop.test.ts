@@ -2,12 +2,16 @@ import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
-import type { ForgeIssue } from './lib/forge-adapter/types.ts';
+import type { ForgeIssue, ForgePr } from './lib/forge-adapter/types.ts';
 import { parseParetoLine } from './lib/pareto.ts';
 import {
+  collectTestCoverageAudit,
+  computeHealthVerdict,
   DEFAULT_BACKLOG_LABEL,
+  DEFAULT_READY_LABEL,
   evaluateAuditSnapshot,
   extractHighPressureContentGateEntries,
+  findExistingOpenPr,
   formatKaizenIssueBody,
   formatManagedKeyMarker,
   formatMarkdownSummary,
@@ -20,6 +24,7 @@ import {
   type AuditCollectors,
   type BuildAuditResult,
   type SelfImproveFinding,
+  type TestCoverageAuditResult,
 } from './self-improve-loop.ts';
 import type { DocHealthSignal } from './doc-health-signal.ts';
 
@@ -38,6 +43,23 @@ const cleanDocHealth = (): DocHealthSignal => ({
 });
 
 const cleanBuild = (): BuildAuditResult => ({ ok: true, output: '', dirtyFiles: [] });
+
+const cleanTestCoverage = (): TestCoverageAuditResult => ({
+  scriptsTotal: 100,
+  scriptsPaired: 90,
+  pairingPct: 90,
+  unpairedScripts: [],
+  skippedTestsCount: 0,
+  skippedTestEntries: [],
+});
+
+const makePr = (overrides: Partial<ForgePr> & { number: number; title: string }): ForgePr => ({
+  body: '',
+  headRefName: `fix/pr-${overrides.number}`,
+  state: 'OPEN',
+  mergedAt: null,
+  ...overrides,
+});
 
 const makeIssue = (overrides: Partial<ForgeIssue> & { number: number; title: string }): ForgeIssue => ({
   body: '',
@@ -184,6 +206,42 @@ describe('evaluateAuditSnapshot', () => {
     expect(findings[0].key).toBe('self-improve:build-failure');
     expect(findings[0].title.startsWith('[Kaizen] ')).toBe(true);
   });
+
+  test('detects skipped tests and test-pairing coverage below floor', () => {
+    const { signals, findings } = evaluateAuditSnapshot({
+      build: cleanBuild(),
+      verify: [],
+      doctor: [],
+      installVerify: [],
+      docHealth: cleanDocHealth(),
+      testCoverage: {
+        scriptsTotal: 20,
+        scriptsPaired: 14,
+        pairingPct: 70,
+        unpairedScripts: ['scripts/a.ts', 'scripts/b.ts'],
+        skippedTestsCount: 2,
+        skippedTestEntries: ['scripts/foo.test.ts:10: test.skip("flaky", () => {})'],
+      },
+      hasCampaignConfig: false,
+      now: FIXED_NOW,
+    });
+
+    expect(findings.map((f) => f.key)).toEqual([
+      'self-improve:reliability-skipped-tests',
+      'self-improve:coverage-test-pairing',
+    ]);
+    expect(signals.test_pairing_pct).toBe(70);
+    expect(signals.skipped_tests_count).toBe(2);
+    expect(computeHealthVerdict(signals)).toBe('DEGRADED');
+  });
+
+  test('collectTestCoverageAudit inspects live scripts/ directory cleanly', () => {
+    const live = collectTestCoverageAudit(REPO_ROOT);
+    expect(live.scriptsTotal).toBeGreaterThan(50);
+    expect(live.scriptsPaired).toBeGreaterThan(0);
+    expect(live.pairingPct).toBeGreaterThanOrEqual(80);
+    expect(live.skippedTestsCount).toBe(0);
+  });
 });
 
 describe('issue body and status comment formatting', () => {
@@ -298,7 +356,7 @@ describe('reconcileFindings', () => {
         key: 'self-improve:new-high',
         title: '[Kaizen] New high priority',
         priority: 81,
-        labels: ['blackhole/backlog', 'pareto:P1'],
+        labels: [DEFAULT_BACKLOG_LABEL, DEFAULT_READY_LABEL, 'pareto:P1'],
         number: 200,
       },
       { action: 'update', key: 'self-improve:existing-marker', title: '[Kaizen] Existing by marker', priority: 56, number: 101 },
@@ -309,11 +367,43 @@ describe('reconcileFindings', () => {
     ]);
 
     expect(calls).toEqual([
-      'create:[Kaizen] New high priority:blackhole/backlog,pareto:P1',
+      'create:[Kaizen] New high priority:blackhole/backlog,ready,pareto:P1',
       `upsert:101:${STATUS_COMMENT_MARKER}`,
       `upsert:102:${STATUS_COMMENT_MARKER}`,
       'comment:103',
       'close:103:completed',
+    ]);
+  });
+
+  test('deduplicates against open PRs by marker, title, or check ID and supports readyLabel: null', async () => {
+    const openPrs: ForgePr[] = [
+      makePr({ number: 301, title: 'fix: resolve V-CODEX-02 manifest drift' }),
+      makePr({ number: 302, title: 'chore: sync build', body: formatManagedKeyMarker('self-improve:build-drift') }),
+    ];
+
+    const fByCheckId = makeFinding({ key: 'self-improve:verify-fail:V-CODEX-02' });
+    const fByMarker = makeFinding({ key: 'self-improve:build-drift', title: '[Kaizen] Build drift' });
+    const fNew = makeFinding({ key: 'self-improve:fresh', title: '[Kaizen] Fresh finding', gain: 7, effort: 3 });
+
+    expect(findExistingOpenPr(openPrs, fByCheckId)?.number).toBe(301);
+    expect(findExistingOpenPr(openPrs, fByMarker)?.number).toBe(302);
+    expect(findExistingOpenPr(openPrs, fNew)).toBeUndefined();
+
+    const actions = await reconcileFindings({
+      findings: [fByCheckId, fByMarker, fNew],
+      signals: baseSignals,
+      openIssues: [],
+      openPrs,
+      dryRun: true,
+      maxIssues: 5,
+      readyLabel: null,
+      runUrl: null,
+    });
+
+    expect(actions).toEqual([
+      { action: 'skip-open-pr', key: 'self-improve:verify-fail:V-CODEX-02', title: fByCheckId.title, priority: 64, prNumber: 301 },
+      { action: 'skip-open-pr', key: 'self-improve:build-drift', title: fByMarker.title, priority: 64, prNumber: 302 },
+      { action: 'create', key: 'self-improve:fresh', title: fNew.title, priority: 56, labels: [DEFAULT_BACKLOG_LABEL, 'pareto:P2'] },
     ]);
   });
 
@@ -359,6 +449,7 @@ describe('runSelfImproveLoop and markdown summary', () => {
       runDoctor: () => [{ id: 'D-AGENTS-01', severity: 'BLOCK', ok: true }],
       runInstallVerify: () => [{ platform: 'Cursor', status: 'PASS' }],
       runDocHealth: () => cleanDocHealth(),
+      runTestCoverage: () => cleanTestCoverage(),
     };
 
     const report = await runSelfImproveLoop({
@@ -375,7 +466,9 @@ describe('runSelfImproveLoop and markdown summary', () => {
     expect(report.actions).toEqual([]);
     const md = formatMarkdownSummary(report);
     expect(md).toContain('(Dry Run)');
+    expect(md).toContain('**Verdict**: `HEALTHY`');
     expect(md).toContain('No actionable gaps or drift detected');
+    expect(md).toContain('### Reflection & Next Priorities');
   });
 
   test('CLI rejects unknown flags and invalid --max-issues with exit code 2', () => {
@@ -411,12 +504,26 @@ describe('.github/workflows/self-improve.yml contract', () => {
     expect(yaml).toContain('permissions: {}');
     expect(yaml).toContain('contents: read');
     expect(yaml).toContain('issues: write');
+    expect(yaml).toContain('pull-requests: read');
     expect(yaml).not.toContain('contents: write');
+    expect(yaml).not.toContain('pull-requests: write');
     expect(yaml).toContain('actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1');
     expect(yaml).toContain('persist-credentials: false');
     expect(yaml).toContain('SELF_IMPROVE_ENABLED');
     expect(yaml).toContain('group: self-improve');
     expect(yaml).toContain('cancel-in-progress: false');
     expect(yaml).toContain('timeout-minutes:');
+  });
+
+  test('is 100% self-contained with zero dependency on monorepo or any consumer repo', () => {
+    const files = [
+      path.join(REPO_ROOT, 'scripts', 'self-improve-loop.ts'),
+      path.join(REPO_ROOT, '.github', 'workflows', 'self-improve.yml'),
+      path.join(REPO_ROOT, 'documentation', 'runbooks', 'self-improvement-loop.md'),
+    ];
+    for (const file of files) {
+      const content = fs.readFileSync(file, 'utf-8').toLowerCase();
+      expect(content).not.toContain('monorepo');
+    }
   });
 });

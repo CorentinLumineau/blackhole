@@ -49,6 +49,7 @@ jobs:
     permissions:
       contents: read
       issues: write
+      pull-requests: read
     env:
       GIT_AUTHOR_NAME: blackhole-ci
       GIT_AUTHOR_EMAIL: ci@blackhole.local

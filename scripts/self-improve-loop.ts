@@ -2,15 +2,16 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
-import { createForgeAdapter, type ForgeAdapter, type ForgeIssue } from './lib/forge-adapter/index.ts';
+import { createForgeAdapter, type ForgeAdapter, type ForgeIssue, type ForgePr } from './lib/forge-adapter/index.ts';
 import { formatParetoLine, PARETO_FILING_FLOOR, paretoLabel, paretoPriority } from './lib/pareto.ts';
 import { detectBuildOutputDrift } from './checks/build.check.ts';
-import type { CheckResult } from './checks/check-utils.ts';
 import { computeDocHealthSignal, type DocHealthSignal } from './doc-health-signal.ts';
 import { runDoctorChecks, type DoctorCheck } from './doctor.ts';
 import { checkClaudeRow, checkCodexRow, checkCursorRow, type InstallCheck } from './install-verify.ts';
 import { projectIdentity } from './project-identity.ts';
 import { runVerifyChecks } from './verify.ts';
+
+export type VerifyCheckResult = Awaited<ReturnType<typeof runVerifyChecks>>[number];
 
 // Autonomous self-improvement loop (scheduled + workflow_dispatch):
 // Runs blackhole's unattended self-audit checks (build sync, verify, doctor, install:verify,
@@ -19,16 +20,20 @@ import { runVerifyChecks } from './verify.ts';
 
 const USAGE = [
   'Usage: bun run scripts/self-improve-loop.ts [--repo <owner/name>] [--repo-root <dir>]',
-  '       [--dry-run] [--offline] [--max-issues <n>] [--json] [--summary-file <path>]',
+  '       [--dry-run] [--offline] [--max-issues <n>] [--ready-label <name> | --no-ready-label]',
+  '       [--json] [--summary-file <path>]',
 ].join('\n');
 
 export const MANAGED_KEY_PREFIX = '<!-- blackhole-self-improve:key=';
 export const MANAGED_KEY_SUFFIX = ' -->';
 export const STATUS_COMMENT_MARKER = '<!-- blackhole-self-improve:status -->';
 export const DEFAULT_BACKLOG_LABEL = 'blackhole/backlog';
+export const DEFAULT_READY_LABEL = 'ready';
 export const DEFAULT_MAX_ISSUES = 5;
 export const CONTENT_GATE_HOTSPOT_THRESHOLD_PCT = 98;
+export const TEST_PAIRING_FLOOR_PCT = 80;
 const ISSUE_LIST_LIMIT = 500;
+const PR_LIST_LIMIT = 200;
 const MAX_EVIDENCE_LINES = 8;
 
 export type SelfImproveCategory =
@@ -36,6 +41,8 @@ export type SelfImproveCategory =
   | 'verify'
   | 'doctor'
   | 'install-verify'
+  | 'test-coverage'
+  | 'reliability'
   | 'kaizen';
 
 export type SelfImproveFinding = {
@@ -58,6 +65,15 @@ export type BuildAuditResult = {
   dirtyFiles: string[];
 };
 
+export type TestCoverageAuditResult = {
+  scriptsTotal: number;
+  scriptsPaired: number;
+  pairingPct: number;
+  unpairedScripts: string[];
+  skippedTestsCount: number;
+  skippedTestEntries: string[];
+};
+
 export type HealthSignals = {
   collected_at: string;
   build_ok: boolean;
@@ -75,12 +91,19 @@ export type HealthSignals = {
   install_verify_fail: number;
   doc_debt: 'yes' | 'no';
   doc_lifecycle_debt: number;
+  test_scripts_total: number;
+  test_scripts_paired: number;
+  test_pairing_pct: number;
+  skipped_tests_count: number;
+  open_issues_checked: number;
+  open_prs_checked: number;
   actionable_findings: number;
 };
 
 export type ReconcileAction =
   | { action: 'create'; key: string; title: string; priority: number; labels: string[]; number?: number }
   | { action: 'update'; key: string; title: string; priority: number; number: number }
+  | { action: 'skip-open-pr'; key: string; title: string; priority: number; prNumber: number }
   | { action: 'close'; key: string; title: string; number: number }
   | { action: 'capped'; key: string; title: string; priority: number }
   | { action: 'skipped-below-floor'; key: string; title: string; priority: number };
@@ -97,10 +120,11 @@ export type SelfImproveReport = {
 
 export type AuditCollectors = {
   runBuild: (repoRoot: string) => BuildAuditResult;
-  runVerify: () => Promise<CheckResult[]>;
+  runVerify: () => Promise<VerifyCheckResult[]>;
   runDoctor: (repoRoot: string) => DoctorCheck[];
   runInstallVerify: (repoRoot: string) => InstallCheck[];
   runDocHealth: (repoRoot: string, now: Date) => DocHealthSignal;
+  runTestCoverage: (repoRoot: string) => TestCoverageAuditResult;
 };
 
 /** Extracts `owner/name` from a GitHub repository URL or returns an existing slug unchanged. */
@@ -144,13 +168,78 @@ export const extractHighPressureContentGateEntries = (
   return matches;
 };
 
+/** Walks `dir` recursively and returns relative POSIX paths of files matching `predicate`. */
+const walkFiles = (rootDir: string, predicate: (relPosix: string) => boolean, relPrefix = ''): string[] => {
+  if (!fs.existsSync(rootDir)) return [];
+  const results: string[] = [];
+  for (const entry of fs.readdirSync(rootDir, { withFileTypes: true })) {
+    const rel = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
+    const abs = path.join(rootDir, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...walkFiles(abs, predicate, rel));
+    } else if (entry.isFile() && predicate(rel)) {
+      results.push(rel);
+    }
+  }
+  return results;
+};
+
+const SKIPPED_TEST_RE = /^\s*(?:test|it|describe)\.skip\s*\(/;
+
+/** Audits top-level `scripts/*.ts` test-pairing coverage and disabled `.skip(` tests across `scripts/`. */
+export function collectTestCoverageAudit(repoRoot: string): TestCoverageAuditResult {
+  const scriptsDir = path.join(repoRoot, 'scripts');
+  if (!fs.existsSync(scriptsDir)) {
+    return {
+      scriptsTotal: 0,
+      scriptsPaired: 0,
+      pairingPct: 100,
+      unpairedScripts: [],
+      skippedTestsCount: 0,
+      skippedTestEntries: [],
+    };
+  }
+
+  const topEntries = fs.readdirSync(scriptsDir, { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name);
+  const topTests = new Set(topEntries.filter((f) => f.endsWith('.test.ts')));
+  const topSources = topEntries.filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts') && !f.endsWith('.d.ts')).sort();
+  const unpairedScripts = topSources
+    .filter((f) => !topTests.has(f.replace(/\.ts$/, '.test.ts')))
+    .map((f) => `scripts/${f}`);
+  const scriptsTotal = topSources.length;
+  const scriptsPaired = scriptsTotal - unpairedScripts.length;
+  const pairingPct = scriptsTotal === 0 ? 100 : Math.round((scriptsPaired / scriptsTotal) * 100);
+
+  const testFiles = walkFiles(scriptsDir, (rel) => rel.endsWith('.test.ts')).sort();
+  const skippedTestEntries: string[] = [];
+  for (const rel of testFiles) {
+    const abs = path.join(scriptsDir, rel);
+    const lines = fs.readFileSync(abs, 'utf-8').split('\n');
+    lines.forEach((line, idx) => {
+      if (SKIPPED_TEST_RE.test(line)) {
+        skippedTestEntries.push(`scripts/${rel}:${idx + 1}: ${line.trim()}`);
+      }
+    });
+  }
+
+  return {
+    scriptsTotal,
+    scriptsPaired,
+    pairingPct,
+    unpairedScripts,
+    skippedTestsCount: skippedTestEntries.length,
+    skippedTestEntries,
+  };
+}
+
 /** Evaluates raw audit outputs into measurable health signals and actionable Kaizen findings. */
 export function evaluateAuditSnapshot(input: {
   build: BuildAuditResult;
-  verify: CheckResult[];
+  verify: VerifyCheckResult[];
   doctor: DoctorCheck[];
   installVerify: InstallCheck[];
   docHealth: DocHealthSignal;
+  testCoverage?: TestCoverageAuditResult;
   hasCampaignConfig: boolean;
   now?: Date;
 }): { signals: HealthSignals; findings: SelfImproveFinding[] } {
@@ -320,6 +409,51 @@ export function evaluateAuditSnapshot(input: {
     }
   }
 
+  // 5. Test-coverage & reliability self-audit
+  const testCoverage: TestCoverageAuditResult = input.testCoverage ?? {
+    scriptsTotal: 0,
+    scriptsPaired: 0,
+    pairingPct: 100,
+    unpairedScripts: [],
+    skippedTestsCount: 0,
+    skippedTestEntries: [],
+  };
+
+  if (testCoverage.skippedTestsCount > 0) {
+    findings.push({
+      key: 'self-improve:reliability-skipped-tests',
+      category: 'reliability',
+      title: `[Kaizen] ${testCoverage.skippedTestsCount} skipped test(s) detected in scripts/`,
+      summary: `Found ${testCoverage.skippedTestsCount} disabled \`.skip(\` test declaration(s) across \`scripts/**/*.test.ts\`.`,
+      affectedFiles: testCoverage.skippedTestEntries
+        .map((e) => e.split(':')[0])
+        .filter((v, i, arr) => arr.indexOf(v) === i)
+        .slice(0, 10),
+      evidence: clipEvidence(testCoverage.skippedTestEntries),
+      rationale: 'Skipped tests silently mask regressions and violate test-integrity guarantees (V-TEST-10).',
+      failureScenario: 'Broken behavior ships to main unnoticed because its regression test is skipped.',
+      fixDirection: 'Re-enable the skipped test(s) and fix the underlying flakiness or bug, or remove obsolete dead tests.',
+      gain: 6,
+      effort: 3,
+    });
+  }
+
+  if (testCoverage.scriptsTotal > 0 && testCoverage.pairingPct < TEST_PAIRING_FLOOR_PCT) {
+    findings.push({
+      key: 'self-improve:coverage-test-pairing',
+      category: 'test-coverage',
+      title: `[Kaizen] Script test-pairing coverage dropped to ${testCoverage.pairingPct}% (<${TEST_PAIRING_FLOOR_PCT}% floor)`,
+      summary: `${testCoverage.scriptsPaired}/${testCoverage.scriptsTotal} top-level \`scripts/*.ts\` files have paired \`*.test.ts\` suites (${testCoverage.unpairedScripts.length} unpaired).`,
+      affectedFiles: testCoverage.unpairedScripts.slice(0, 10),
+      evidence: clipEvidence(testCoverage.unpairedScripts.map((f) => `unpaired: ${f}`)),
+      rationale: 'Paired unit tests keep blackhole CLI helpers and protocol scripts regression-tested across platforms.',
+      failureScenario: 'Unpaired scripts accumulate silent behavioral drift and fail only when invoked in live campaigns.',
+      fixDirection: 'Add focused unit tests (`<name>.test.ts`) for the highest-risk unpaired scripts listed above.',
+      gain: 6,
+      effort: 4,
+    });
+  }
+
   const signals: HealthSignals = {
     collected_at: now.toISOString(),
     build_ok: input.build.ok,
@@ -337,6 +471,12 @@ export function evaluateAuditSnapshot(input: {
     install_verify_fail: installFail,
     doc_debt: input.docHealth.doc_debt,
     doc_lifecycle_debt: input.docHealth.lifecycle_debt,
+    test_scripts_total: testCoverage.scriptsTotal,
+    test_scripts_paired: testCoverage.scriptsPaired,
+    test_pairing_pct: testCoverage.pairingPct,
+    skipped_tests_count: testCoverage.skippedTestsCount,
+    open_issues_checked: 0,
+    open_prs_checked: 0,
     actionable_findings: findings.length,
   };
 
@@ -357,6 +497,7 @@ export function formatKaizenIssueBody(
     `- Build sync: \`${signals.build_ok ? 'ok' : 'failed'}\` (\`${signals.dirty_build_files}\` dirty build files)`,
     `- Install parity: \`${signals.install_verify_pass}\` PASS, \`${signals.install_verify_partial}\` PARTIAL, \`${signals.install_verify_fail}\` FAIL`,
     `- Doc health: \`doc_debt=${signals.doc_debt}\`, \`lifecycle_debt=${signals.doc_lifecycle_debt}\``,
+    `- Test coverage & reliability: \`${signals.test_scripts_paired}/${signals.test_scripts_total}\` paired (\`${signals.test_pairing_pct}%\`), \`${signals.skipped_tests_count}\` skipped tests`,
   ];
   if (runUrl) signalLines.push(`- Audit run: ${runUrl}`);
 
@@ -419,18 +560,42 @@ const findExistingOpenIssue = (openIssues: ForgeIssue[], finding: SelfImproveFin
   return openIssues.find((issue) => issue.title.trim().toLowerCase() === normalizedTitle);
 };
 
-/** Reconciles findings against open forge issues with deduplication, Pareto floor, cap, and auto-close. */
+const CHECK_ID_RE = /\b(?:V|D)-[A-Z0-9]+-\d+\b/i;
+
+/** Finds an open PR that already addresses `finding` by managed marker, title, or explicit check ID. */
+export const findExistingOpenPr = (openPrs: ForgePr[], finding: SelfImproveFinding): ForgePr | undefined => {
+  const byMarker = openPrs.find((pr) => parseManagedKey(pr.body ?? '') === finding.key);
+  if (byMarker) return byMarker;
+
+  const normalizedTitle = finding.title.trim().toLowerCase();
+  const byTitle = openPrs.find((pr) => pr.title.trim().toLowerCase() === normalizedTitle);
+  if (byTitle) return byTitle;
+
+  const checkIdMatch = finding.key.match(CHECK_ID_RE) ?? finding.title.match(CHECK_ID_RE);
+  if (checkIdMatch) {
+    const escaped = checkIdMatch[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const idRe = new RegExp(`\\b${escaped}\\b`, 'i');
+    return openPrs.find((pr) => idRe.test(pr.title) || idRe.test(pr.body ?? ''));
+  }
+  return undefined;
+};
+
+/** Reconciles findings against open forge issues & PRs with deduplication, Pareto floor, cap, and auto-close. */
 export async function reconcileFindings(input: {
   findings: SelfImproveFinding[];
   signals: HealthSignals;
   openIssues: ForgeIssue[];
+  openPrs?: ForgePr[];
   adapter?: Pick<ForgeAdapter, 'issueCreate' | 'issueClose' | 'issueComment' | 'upsertStateComment'>;
   dryRun: boolean;
   maxIssues: number;
+  readyLabel?: string | null;
   runUrl: string | null;
 }): Promise<ReconcileAction[]> {
   const actions: ReconcileAction[] = [];
   const activeKeys = new Set<string>();
+  const openPrs = input.openPrs ?? [];
+  const readyLabel = input.readyLabel === undefined ? DEFAULT_READY_LABEL : input.readyLabel;
   let createdCount = 0;
 
   // Sort highest Pareto priority first so --max-issues always files the highest-value findings.
@@ -457,12 +622,26 @@ export async function reconcileFindings(input: {
       continue;
     }
 
+    const existingPr = findExistingOpenPr(openPrs, finding);
+    if (existingPr) {
+      actions.push({
+        action: 'skip-open-pr',
+        key: finding.key,
+        title: finding.title,
+        priority,
+        prNumber: existingPr.number,
+      });
+      continue;
+    }
+
     if (createdCount >= input.maxIssues) {
       actions.push({ action: 'capped', key: finding.key, title: finding.title, priority });
       continue;
     }
 
-    const labels = [DEFAULT_BACKLOG_LABEL, paretoLabel(priority)];
+    const labels = Array.from(
+      new Set([DEFAULT_BACKLOG_LABEL, ...(readyLabel ? [readyLabel] : []), paretoLabel(priority)]),
+    );
     createdCount++;
     if (!input.dryRun && input.adapter) {
       const body = formatKaizenIssueBody(finding, input.signals, input.runUrl);
@@ -494,13 +673,36 @@ export async function reconcileFindings(input: {
   return actions;
 }
 
-/** Renders a concise Markdown report suitable for `$GITHUB_STEP_SUMMARY` or terminal output. */
+const paretoBand = (priority: number): string => {
+  if (priority >= 80) return 'top priority';
+  if (priority >= 60) return 'strong candidate';
+  if (priority >= 40) return 'moderate';
+  if (priority >= PARETO_FILING_FLOOR) return 'borderline';
+  return 'below floor';
+};
+
+export const computeHealthVerdict = (signals: HealthSignals): 'HEALTHY' | 'DEGRADED' | 'FAILING' => {
+  if (
+    !signals.build_ok ||
+    signals.dirty_build_files > 0 ||
+    signals.verify_failed > 0 ||
+    signals.doctor_block_failed > 0 ||
+    signals.install_verify_fail > 0
+  ) {
+    return 'FAILING';
+  }
+  return signals.actionable_findings > 0 ? 'DEGRADED' : 'HEALTHY';
+};
+
+/** Renders a concise Markdown report + reflection suitable for `$GITHUB_STEP_SUMMARY` or terminal output. */
 export function formatMarkdownSummary(report: SelfImproveReport): string {
   const s = report.signals;
+  const verdict = computeHealthVerdict(s);
   const lines = [
     `## Blackhole Autonomous Self-Improvement Audit${report.dry_run ? ' (Dry Run)' : ''}`,
     '',
     `- **Repository**: \`${report.repo}\``,
+    `- **Verdict**: \`${verdict}\``,
     `- **Collected at**: \`${s.collected_at}\``,
     `- **Mode**: \`${report.dry_run ? 'dry-run' : 'live'}\`${report.offline ? ' (offline)' : ''}`,
     '',
@@ -513,6 +715,8 @@ export function formatMarkdownSummary(report: SelfImproveReport): string {
     `| Doctor checks | ${s.doctor_block_passed} BLOCK passed, ${s.doctor_block_failed} BLOCK failed, ${s.doctor_warn_failed} WARN failed |`,
     `| Install parity | ${s.install_verify_pass} PASS, ${s.install_verify_partial} PARTIAL, ${s.install_verify_fail} FAIL |`,
     `| Doc health | doc_debt=${s.doc_debt}, lifecycle_debt=${s.doc_lifecycle_debt} |`,
+    `| Test pairing & reliability | ${s.test_scripts_paired}/${s.test_scripts_total} paired (${s.test_pairing_pct}%), ${s.skipped_tests_count} skipped tests |`,
+    `| Deduplication scope | ${s.open_issues_checked} open issues, ${s.open_prs_checked} open PRs |`,
     `| Actionable findings | ${s.actionable_findings} |`,
     '',
     '### Issue Reconciliation Actions',
@@ -528,6 +732,8 @@ export function formatMarkdownSummary(report: SelfImproveReport): string {
         lines.push(`- **CREATE**${ref}: ${a.title} (\`${a.key}\`, priority=${a.priority}, labels=${a.labels.join(', ')})`);
       } else if (a.action === 'update') {
         lines.push(`- **UPDATE** (#${a.number}): ${a.title} (\`${a.key}\`, priority=${a.priority})`);
+      } else if (a.action === 'skip-open-pr') {
+        lines.push(`- **SKIP-OPEN-PR** (PR #${a.prNumber}): ${a.title} (\`${a.key}\`, priority=${a.priority})`);
       } else if (a.action === 'close') {
         lines.push(`- **CLOSE** (#${a.number}): ${a.title} (\`${a.key}\`)`);
       } else if (a.action === 'capped') {
@@ -536,6 +742,34 @@ export function formatMarkdownSummary(report: SelfImproveReport): string {
         lines.push(`- **SKIPPED (<${PARETO_FILING_FLOOR})**: ${a.title} (\`${a.key}\`, priority=${a.priority})`);
       }
     }
+  }
+
+  const counts = {
+    create: report.actions.filter((a) => a.action === 'create').length,
+    update: report.actions.filter((a) => a.action === 'update').length,
+    skipOpenPr: report.actions.filter((a) => a.action === 'skip-open-pr').length,
+    capped: report.actions.filter((a) => a.action === 'capped').length,
+    belowFloor: report.actions.filter((a) => a.action === 'skipped-below-floor').length,
+    close: report.actions.filter((a) => a.action === 'close').length,
+  };
+
+  lines.push('', '### Reflection & Next Priorities', '');
+  lines.push(
+    `- **Action summary**: ${counts.create} created, ${counts.update} updated, ${counts.skipOpenPr} deduped by open PR, ${counts.capped} capped, ${counts.belowFloor} below floor, ${counts.close} auto-closed.`,
+  );
+
+  if (report.findings.length === 0) {
+    lines.push('- **Next focus**: All self-audit checks are green. Maintain harness parity and test-pairing coverage on upcoming PRs.');
+  } else {
+    const topFindings = [...report.findings]
+      .sort((a, b) => paretoPriority(b.gain, b.effort) - paretoPriority(a.gain, a.effort))
+      .slice(0, 3);
+    lines.push('- **Top ranked priorities**:');
+    for (const f of topFindings) {
+      const p = paretoPriority(f.gain, f.effort);
+      lines.push(`  1. \`${f.category}\` — ${f.title} (Priority \`${p}\`, ${paretoBand(p)})`);
+    }
+    lines.push(`- **Next focus**: Prioritize \`${topFindings[0].category}\` (\`${topFindings[0].key}\`) first — ${topFindings[0].fixDirection}`);
   }
 
   return `${lines.join('\n')}\n`;
@@ -550,7 +784,7 @@ export const defaultCollectors = (): AuditCollectors => ({
     const dirtyFiles = detectBuildOutputDrift(status.stdout ?? '');
     return { ok: true, output, dirtyFiles };
   },
-  runVerify: async (): Promise<CheckResult[]> => {
+  runVerify: async (): Promise<VerifyCheckResult[]> => {
     const prev = process.env.VERIFY_SKIP_BUILD;
     process.env.VERIFY_SKIP_BUILD = '1';
     try {
@@ -577,6 +811,7 @@ export const defaultCollectors = (): AuditCollectors => ({
   ],
   runDocHealth: (repoRoot: string, now: Date): DocHealthSignal =>
     computeDocHealthSignal(path.join(repoRoot, 'documentation'), now),
+  runTestCoverage: (repoRoot: string): TestCoverageAuditResult => collectTestCoverageAudit(repoRoot),
 });
 
 export type RunSelfImproveOptions = {
@@ -585,10 +820,12 @@ export type RunSelfImproveOptions = {
   dryRun: boolean;
   offline: boolean;
   maxIssues: number;
+  readyLabel?: string | null;
   runUrl?: string | null;
   now?: Date;
   collectors?: AuditCollectors;
-  adapter?: Pick<ForgeAdapter, 'issueList' | 'issueCreate' | 'issueClose' | 'issueComment' | 'upsertStateComment'>;
+  adapter?: Pick<ForgeAdapter, 'issueList' | 'issueCreate' | 'issueClose' | 'issueComment' | 'upsertStateComment'> &
+    Partial<Pick<ForgeAdapter, 'prList'>>;
 };
 
 /** Executes the full self-improvement audit and reconciles issues against the forge. */
@@ -600,6 +837,7 @@ export async function runSelfImproveLoop(opts: RunSelfImproveOptions): Promise<S
   const doctor = collectors.runDoctor(opts.repoRoot);
   const installVerify = collectors.runInstallVerify(opts.repoRoot);
   const docHealth = collectors.runDocHealth(opts.repoRoot, now);
+  const testCoverage = collectors.runTestCoverage(opts.repoRoot);
   const hasCampaignConfig = fs.existsSync(path.join(opts.repoRoot, '.blackhole', 'config.json'));
 
   const { signals, findings } = evaluateAuditSnapshot({
@@ -608,6 +846,7 @@ export async function runSelfImproveLoop(opts: RunSelfImproveOptions): Promise<S
     doctor,
     installVerify,
     docHealth,
+    testCoverage,
     hasCampaignConfig,
     now,
   });
@@ -618,15 +857,23 @@ export async function runSelfImproveLoop(opts: RunSelfImproveOptions): Promise<S
   const openIssues = adapter
     ? await adapter.issueList({ state: 'open', limit: ISSUE_LIST_LIMIT })
     : [];
+  const openPrs = adapter?.prList
+    ? await adapter.prList({ state: 'open', limit: PR_LIST_LIMIT })
+    : [];
+
+  signals.open_issues_checked = openIssues.length;
+  signals.open_prs_checked = openPrs.length;
 
   const runUrl = opts.runUrl ?? null;
   const actions = await reconcileFindings({
     findings,
     signals,
     openIssues,
+    openPrs,
     adapter,
     dryRun: opts.dryRun,
     maxIssues: opts.maxIssues,
+    readyLabel: opts.readyLabel,
     runUrl,
   });
 
@@ -654,6 +901,8 @@ async function main(): Promise<void> {
     'dry-run',
     'offline',
     'max-issues',
+    'ready-label',
+    'no-ready-label',
     'json',
     'summary-file',
   ]);
@@ -683,6 +932,12 @@ async function main(): Promise<void> {
   );
   const dryRun = flags['dry-run'] === true;
   const offline = flags.offline === true;
+  const readyLabel =
+    flags['no-ready-label'] === true
+      ? null
+      : typeof flags['ready-label'] === 'string'
+        ? flags['ready-label'].trim() || null
+        : DEFAULT_READY_LABEL;
   const jsonOutput = flags.json === true;
   const summaryFile = typeof flags['summary-file'] === 'string' ? flags['summary-file'] : null;
 
@@ -692,6 +947,7 @@ async function main(): Promise<void> {
     dryRun,
     offline,
     maxIssues,
+    readyLabel,
     runUrl: resolveRunUrl(),
   });
 
