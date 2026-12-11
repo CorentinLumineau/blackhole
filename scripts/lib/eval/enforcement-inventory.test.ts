@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { VCODE_TABLE_ROW_COUNT } from '../build/facts.ts';
 import {
   COVERAGE_MAP_PATH,
   INVENTORY_JSON_PATH,
@@ -24,9 +25,9 @@ function withTempRepo(fn: (dir: string) => void): void {
 }
 
 describe('enforcement-inventory', () => {
-  it('extracts all 145 V-code rows from src/references/blackhole-vcodes.md', () => {
+  it('extracts all V-code rows from src/references/blackhole-vcodes.md', () => {
     const rows = extractVcodeInventoryRows(REPO_ROOT);
-    expect(rows.length).toBe(145);
+    expect(rows.length).toBe(VCODE_TABLE_ROW_COUNT);
     for (const r of rows) {
       expect(r.id.startsWith('V-')).toBe(true);
       expect(r.class).toBe('v-code');
