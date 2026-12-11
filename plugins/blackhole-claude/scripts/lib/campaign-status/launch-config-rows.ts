@@ -1,4 +1,5 @@
 import { CONFIDENCE_THRESHOLD, NEVER_BYPASS } from '../config-defaults.ts';
+import { readReleaseContract } from '../version-bump-model.ts';
 import { DEFAULT_PACE_GATE } from '../pace-gate.ts';
 import { DEFAULT_RESOURCE_GATE } from '../resource-gate.ts';
 import { parallelMaxOf, resolveBudgetSettings } from './budget.ts';
@@ -157,4 +158,39 @@ export function otherConfigRow(config: Obj): LaunchRow {
     names.length ? names.join(', ') : 'none',
     names.length ? 'Keys no row above shows, by name only; their values are not printed.' : 'Every config key is shown in a row above.',
   );
+}
+
+/** Repo paths whose presence is reported, by name only, when no release contract is declared. */
+export const RELEASE_EVIDENCE = ['.changeset', 'release-please-config.json', '.releaserc', '.releaserc.json', '.releaserc.js', 'cliff.toml', 'CHANGELOG.md'] as const;
+
+const MAX_PRINTED_TRAILERS = 5;
+const RELEASE_DEFAULTS = 'defaults: no PR trailer, no version bump by the plugin, no changelog edit';
+
+/**
+ * The launch gate's `Release contract:` advisory: declared (the four values), undeclared (release
+ * evidence found in the repo by path name, never assumed) or invalid (the key-path error). Pure:
+ * `exists` is injected; a throwing resolver reads as invalid, never aborts the launch.
+ */
+export function releaseContractLine(config: Obj, exists: (repoPath: string) => boolean): string {
+  let contract;
+  try {
+    contract = readReleaseContract(config);
+  } catch (error) {
+    return `Release contract: invalid · ${error instanceof Error ? error.message : String(error)} · ${RELEASE_DEFAULTS}`;
+  }
+  if (!contract.declared) {
+    const found = RELEASE_EVIDENCE.filter(exists);
+    const evidence = found.length ? `found ${found.join(', ')} (nothing is assumed from them)` : 'no release tooling found';
+    return `Release contract: undeclared · ${evidence} · ${RELEASE_DEFAULTS} · set release in config.json to declare`;
+  }
+  const shown = contract.prTrailers.slice(0, MAX_PRINTED_TRAILERS);
+  const more = contract.prTrailers.length - shown.length;
+  const trailers = `${plural(contract.prTrailers.length, 'PR trailer')} (${[...shown, ...(more > 0 ? [`+${more} more`] : [])].join(', ')})`;
+  return [
+    'Release contract: declared',
+    `version_bump ${contract.versionBump.model}`,
+    trailers,
+    plural(contract.holdPaths.length, 'hold path'),
+    `doc ${contract.doc ?? 'none'}`,
+  ].join(' · ');
 }

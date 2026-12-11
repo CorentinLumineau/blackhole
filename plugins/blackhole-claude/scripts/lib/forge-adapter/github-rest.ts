@@ -1,4 +1,4 @@
-import { isNotFound, runGhApi, runGhApiRestJson } from './cli.ts';
+import { isNotFound, runGhApi, runGhApiAsync, runGhApiRestJson, runGhApiRestJsonAsync, type GhSpawnResult } from './cli.ts';
 import { repoPathFromOrigin } from '../forge-detection.ts';
 import type { ForgeCheck, ForgeIssue, ForgePr, IssueListFilter, PrChangeBaseResult, PrUpdateBranchResult } from './types.ts';
 
@@ -156,6 +156,18 @@ const query = (params: Record<string, string | number | undefined>): string =>
     .map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`)
     .join('&');
 
+/** Keeps the wanted rows of one page into `out` (up to `limit`); true when the page was short, so the list has ended. */
+const takePage = <Row, Out>(rows: Row[], out: Out[], limit: number, keep: (row: Row) => Out | null): boolean => {
+  for (const row of rows) {
+    const kept = keep(row);
+    if (kept !== null && out.length < limit) out.push(kept);
+  }
+  return rows.length < PAGE_SIZE;
+};
+
+const pagedPath = (endpoint: string, params: Record<string, string | number | undefined>, page: number): string =>
+  `${endpoint}?${query({ ...params, per_page: PAGE_SIZE, page })}`;
+
 /** Reads pages until `limit` rows are kept or a short page ends the list. */
 const listPaged = <Row, Out>(
   endpoint: string,
@@ -165,28 +177,10 @@ const listPaged = <Row, Out>(
 ): Out[] => {
   const out: Out[] = [];
   for (let page = 1; out.length < limit; page++) {
-    const rows = runGhApiRestJson<Row[]>('GET', `${endpoint}?${query({ ...params, per_page: PAGE_SIZE, page })}`);
-    for (const row of rows) {
-      const kept = keep(row);
-      if (kept !== null && out.length < limit) out.push(kept);
-    }
-    if (rows.length < PAGE_SIZE) break;
+    if (takePage(runGhApiRestJson<Row[]>('GET', pagedPath(endpoint, params, page)), out, limit, keep)) break;
   }
   return out;
 };
-
-/** The issues endpoint also returns pull requests; they are dropped. Milestone is matched by title. */
-export const listIssues = (repo: string, filter: IssueListFilter = {}): ForgeIssue[] =>
-  listPaged<RestIssueRow, ForgeIssue>(
-    `repos/${repo}/issues`,
-    { state: filter.state ?? 'open', labels: filter.labels?.join(',') },
-    filter.limit ?? 200,
-    (row) => {
-      if (row.pull_request) return null;
-      if (filter.milestone && row.milestone?.title !== filter.milestone) return null;
-      return mapRestIssue(row);
-    },
-  );
 
 export const viewIssue = (repo: string, number: number): RestIssueRow =>
   runGhApiRestJson<RestIssueRow>('GET', `repos/${repo}/issues/${number}`);
@@ -200,28 +194,30 @@ export const viewPr = (repo: string, number: number): ForgePr =>
 /** GitHub lists at most 3000 files of a PR; a list that reaches the cap may be truncated. */
 const PR_FILES_MAX_PAGES = 30;
 
-export const listPrFiles = (repo: string, number: number): string[] => {
-  const files: string[] = [];
-  for (let page = 1; page <= PR_FILES_MAX_PAGES; page++) {
-    const rows = runGhApiRestJson<RestPrFile[]>(
-      'GET',
-      `repos/${repo}/pulls/${number}/files?${query({ per_page: PAGE_SIZE, page })}`,
-    );
-    for (const row of rows) {
-      files.push(row.filename);
-      if (row.previous_filename) files.push(row.previous_filename);
-    }
-    if (rows.length < PAGE_SIZE) return files;
+const prFilesPath = (repo: string, number: number, page: number): string =>
+  `repos/${repo}/pulls/${number}/files?${query({ per_page: PAGE_SIZE, page })}`;
+
+/** Adds the paths of one page of PR files (a rename lists both names); true when the page was short. */
+const takePrFiles = (rows: RestPrFile[], files: string[]): boolean => {
+  for (const row of rows) {
+    files.push(row.filename);
+    if (row.previous_filename) files.push(row.previous_filename);
   }
-  throw new Error(`PR #${number} lists ${PR_FILES_MAX_PAGES * PAGE_SIZE} files, the REST cap; its file list may be truncated`);
+  return rows.length < PAGE_SIZE;
 };
 
-export const changePrBase = (repo: string, number: number, base: string): PrChangeBaseResult => {
-  runGhApiRestJson('PATCH', `repos/${repo}/pulls/${number}`, { base });
-  const actual = viewPr(repo, number).baseRefName ?? null;
-  return actual === base
+const prFilesTruncated = (number: number): Error =>
+  new Error(`PR #${number} lists ${PR_FILES_MAX_PAGES * PAGE_SIZE} files, the REST cap; its file list may be truncated`);
+
+const baseChangeResult = (actual: string | null, base: string): PrChangeBaseResult =>
+  actual === base
     ? { ok: true, base: actual }
     : { ok: false, base: actual, detail: `base is ${actual ?? 'unreadable'} after the change, expected ${base}` };
+
+/** Blocking: `scripts/stack-repair.ts` is a synchronous call chain. */
+export const changePrBase = (repo: string, number: number, base: string): PrChangeBaseResult => {
+  runGhApiRestJson('PATCH', `repos/${repo}/pulls/${number}`, { base });
+  return baseChangeResult(viewPr(repo, number).baseRefName ?? null, base);
 };
 
 /** Reads the HTTP 422 reason of an update-branch refusal; any other status, or an unrecognised reason, is `FAILED`. */
@@ -232,67 +228,98 @@ export const classifyUpdateBranchFailure = (stderr: string): 'CONFLICT' | 'STALE
   return 'FAILED';
 };
 
-/** One `PUT .../update-branch` carrying `expected_head_sha`; HTTP 202 means accepted, the merge itself lands asynchronously. */
-export const updatePrBranch = (repo: string, number: number, expectedHeadSha: string): PrUpdateBranchResult => {
-  const result = runGhApi('PUT', `repos/${repo}/pulls/${number}/update-branch`, { expected_head_sha: expectedHeadSha });
+const updateBranchPath = (repo: string, number: number): string => `repos/${repo}/pulls/${number}/update-branch`;
+
+const updateBranchResult = (result: GhSpawnResult): PrUpdateBranchResult => {
   if (result.status === 0) return { verdict: 'UPDATED' };
   const detail = result.stderr.trim() || result.stdout.trim() || result.error?.message || 'update-branch failed';
   return { verdict: classifyUpdateBranchFailure(result.stderr), detail };
 };
 
+/** One `PUT .../update-branch` carrying `expected_head_sha`; HTTP 202 means accepted, the merge itself lands asynchronously. Blocking: `scripts/merge-train.ts` is a synchronous call chain. */
+export const updatePrBranch = (repo: string, number: number, expectedHeadSha: string): PrUpdateBranchResult =>
+  updateBranchResult(runGhApi('PUT', updateBranchPath(repo, number), { expected_head_sha: expectedHeadSha }));
+
 /** At most 1000 rows (10 pages of 100) are read per list; a read still short of its total at the cap is refused, never returned partial. */
 const CHECK_PAGES_MAX = 10;
 
+type CommitPagesSpec = {
+  label: string;
+  endpoint: string;
+  key: 'check_runs' | 'statuses';
+  total?: (body: Record<string, unknown>) => number | null;
+};
+
+const commitPagePath = (spec: CommitPagesSpec, page: number): string => `${spec.endpoint}?${query({ per_page: PAGE_SIZE, page })}`;
+
 /**
- * Every row of one paged commit list. `total` reads the body's count when the endpoint's count is the
- * whole list (check runs), and ends the read once reached; otherwise only a short page ends it. A body
- * without the list, a read below the count, or a read still going at the cap throws.
+ * Adds one page of a commit list to `out`; true when the read is complete. `spec.total` reads the
+ * body's count when the endpoint's count is the whole list (check runs), and ends the read once
+ * reached; otherwise only a short page ends it. A body without the list, or a read below the count,
+ * throws.
  */
-const listCommitPages = <Row>(
-  label: string,
-  endpoint: string,
-  key: 'check_runs' | 'statuses',
-  total?: (body: Record<string, unknown>) => number | null,
-): Row[] => {
-  const out: Row[] = [];
-  let expected: number | null = null;
-  for (let page = 1; page <= CHECK_PAGES_MAX; page++) {
-    const body = runGhApiRestJson<Record<string, unknown> | null>('GET', `${endpoint}?${query({ per_page: PAGE_SIZE, page })}`);
-    const rows = body?.[key];
-    const count = total && body ? total(body) : null;
-    if (!Array.isArray(rows) || (total && count === null)) {
-      throw new Error(`${label}: page ${page} is not a { ${total ? `total_count, ${key}` : key} } body`);
-    }
-    out.push(...(rows as Row[]));
-    expected = count;
-    const done = rows.length < PAGE_SIZE || (expected !== null && out.length >= expected);
-    if (done) {
-      if (expected !== null && out.length < expected) throw new Error(`${label}: read ${out.length} of total_count ${expected}`);
-      return out;
-    }
+const takeCommitPage = <Row>(spec: CommitPagesSpec, out: Row[], body: Record<string, unknown> | null, page: number): boolean => {
+  const rows = body?.[spec.key];
+  const count = spec.total && body ? spec.total(body) : null;
+  if (!Array.isArray(rows) || (spec.total && count === null)) {
+    throw new Error(`${spec.label}: page ${page} is not a { ${spec.total ? `total_count, ${spec.key}` : spec.key} } body`);
   }
-  throw new Error(`${label}: still ${out.length}${expected === null ? '' : ` of total_count ${expected}`} after ${CHECK_PAGES_MAX} pages`);
+  out.push(...(rows as Row[]));
+  if (rows.length < PAGE_SIZE || (count !== null && out.length >= count)) {
+    if (count !== null && out.length < count) throw new Error(`${spec.label}: read ${out.length} of total_count ${count}`);
+    return true;
+  }
+  return false;
+};
+
+const commitPagesOverrun = (spec: CommitPagesSpec, read: number, body: Record<string, unknown> | null): Error => {
+  const count = spec.total && body ? spec.total(body) : null;
+  return new Error(`${spec.label}: still ${read}${count === null ? '' : ` of total_count ${count}`} after ${CHECK_PAGES_MAX} pages`);
+};
+
+/** Every row of one paged commit list; a read still going at the cap throws. */
+const listCommitPages = <Row>(spec: CommitPagesSpec): Row[] => {
+  const out: Row[] = [];
+  let body: Record<string, unknown> | null = null;
+  for (let page = 1; page <= CHECK_PAGES_MAX; page++) {
+    body = runGhApiRestJson<Record<string, unknown> | null>('GET', commitPagePath(spec, page));
+    if (takeCommitPage(spec, out, body, page)) return out;
+  }
+  throw commitPagesOverrun(spec, out.length, body);
 };
 
 const integerTotal = (body: Record<string, unknown>): number | null =>
   Number.isInteger(body.total_count) && (body.total_count as number) >= 0 ? (body.total_count as number) : null;
 
-export const listChecks = (repo: string, sha: string): ForgeCheck[] => {
-  const runs = listCommitPages<RestCheckRun>(`check runs of ${sha}`, `repos/${repo}/commits/${sha}/check-runs`, 'check_runs', integerTotal);
-  const statuses = listCommitPages<RestStatus>(`statuses of ${sha}`, `repos/${repo}/commits/${sha}/status`, 'statuses');
-  // Producers for `withoutSupersededRuns`; without them every check run is judged on its own.
-  let suites = new Map<number, string>();
-  try {
-    suites = suiteProducers(runGhApiRestJson('GET', `repos/${repo}/actions/runs?head_sha=${sha}&per_page=${PAGE_SIZE}`));
-  } catch (error) {
-    console.error(`listChecks: workflow-runs join failed (${error instanceof Error ? error.message : String(error)}); every check run is judged on its own`);
-  }
-  return [...runs.map((row) => mapRestCheckRun(row, suites)), ...statuses.map(mapRestStatus)];
+const checkRunsSpec = (repo: string, sha: string): CommitPagesSpec => ({
+  label: `check runs of ${sha}`,
+  endpoint: `repos/${repo}/commits/${sha}/check-runs`,
+  key: 'check_runs',
+  total: integerTotal,
+});
+
+const statusesSpec = (repo: string, sha: string): CommitPagesSpec => ({
+  label: `statuses of ${sha}`,
+  endpoint: `repos/${repo}/commits/${sha}/status`,
+  key: 'statuses',
+});
+
+const workflowRunsPath = (repo: string, sha: string): string => `repos/${repo}/actions/runs?head_sha=${sha}&per_page=${PAGE_SIZE}`;
+
+/** The producers a failed workflow-runs join leaves: none, so every check run is judged on its own. */
+const noProducers = (error: unknown): Map<number, string> => {
+  console.error(`listChecks: workflow-runs join failed (${error instanceof Error ? error.message : String(error)}); every check run is judged on its own`);
+  return new Map();
 };
+
+const joinChecks = (runs: RestCheckRun[], statuses: RestStatus[], suites: Map<number, string>): ForgeCheck[] => [
+  ...runs.map((row) => mapRestCheckRun(row, suites)),
+  ...statuses.map(mapRestStatus),
+];
 
 /** Every `check_runs[]` row of a head, with the count they were checked against; a read short of its total throws. */
 export const listCheckRunsSnapshot = (repo: string, sha: string): { check_runs: RestCheckRun[]; check_runs_total_count: number } => {
-  const check_runs = listCommitPages<RestCheckRun>(`check runs of ${sha}`, `repos/${repo}/commits/${sha}/check-runs`, 'check_runs', integerTotal);
+  const check_runs = listCommitPages<RestCheckRun>(checkRunsSpec(repo, sha));
   return { check_runs, check_runs_total_count: check_runs.length };
 };
 
@@ -332,12 +359,91 @@ export const viewBranchHeadSha = (repo: string, branch: string): string => {
 };
 
 /** Removing a label the issue does not carry is not an error, matching `gh issue edit`. */
-export const removeLabel = (repo: string, number: number, label: string): void => {
-  const result = runGhApi('DELETE', `repos/${repo}/issues/${number}/labels/${encodeURIComponent(label)}`);
+const checkLabelRemoval = (result: GhSpawnResult, number: number, label: string): void => {
   if (result.status !== 0 && !isNotFound(result)) {
     throw new Error(result.stderr.trim() || `removing label ${label} from #${number} failed`);
   }
 };
+
+const labelPath = (repo: string, number: number, label: string): string => `repos/${repo}/issues/${number}/labels/${encodeURIComponent(label)}`;
+
+/** Async counterpart to `listPaged`. */
+export const listPagedAsync = async <Row, Out>(
+  endpoint: string,
+  params: Record<string, string | number | undefined>,
+  limit: number,
+  keep: (row: Row) => Out | null,
+): Promise<Out[]> => {
+  const out: Out[] = [];
+  for (let page = 1; out.length < limit; page++) {
+    if (takePage(await runGhApiRestJsonAsync<Row[]>('GET', pagedPath(endpoint, params, page)), out, limit, keep)) break;
+  }
+  return out;
+};
+
+/** The issues endpoint also returns pull requests; they are dropped. Milestone is matched by title. */
+export const listIssuesAsync = (repo: string, filter: IssueListFilter = {}): Promise<ForgeIssue[]> =>
+  listPagedAsync<RestIssueRow, ForgeIssue>(
+    `repos/${repo}/issues`,
+    { state: filter.state ?? 'open', labels: filter.labels?.join(',') },
+    filter.limit ?? 200,
+    (row) => {
+      if (row.pull_request) return null;
+      if (filter.milestone && row.milestone?.title !== filter.milestone) return null;
+      return mapRestIssue(row);
+    },
+  );
+
+export const viewIssueAsync = (repo: string, number: number): Promise<RestIssueRow> =>
+  runGhApiRestJsonAsync<RestIssueRow>('GET', `repos/${repo}/issues/${number}`);
+
+export const listPrsAsync = (repo: string, state: 'open' | 'closed' | 'all' = 'open', limit = 100): Promise<ForgePr[]> =>
+  listPagedAsync<RestPrRow, ForgePr>(`repos/${repo}/pulls`, { state }, limit, mapRestPr);
+
+export const viewPrAsync = async (repo: string, number: number): Promise<ForgePr> =>
+  mapRestPr(await runGhApiRestJsonAsync<RestPrRow>('GET', `repos/${repo}/pulls/${number}`));
+
+export const listPrFilesAsync = async (repo: string, number: number): Promise<string[]> => {
+  const files: string[] = [];
+  for (let page = 1; page <= PR_FILES_MAX_PAGES; page++) {
+    if (takePrFiles(await runGhApiRestJsonAsync<RestPrFile[]>('GET', prFilesPath(repo, number, page)), files)) return files;
+  }
+  throw prFilesTruncated(number);
+};
+
+export const changePrBaseAsync = async (repo: string, number: number, base: string): Promise<PrChangeBaseResult> => {
+  await runGhApiRestJsonAsync('PATCH', `repos/${repo}/pulls/${number}`, { base });
+  return baseChangeResult((await viewPrAsync(repo, number)).baseRefName ?? null, base);
+};
+
+export const updatePrBranchAsync = async (repo: string, number: number, expectedHeadSha: string): Promise<PrUpdateBranchResult> =>
+  updateBranchResult(await runGhApiAsync('PUT', updateBranchPath(repo, number), { expected_head_sha: expectedHeadSha }));
+
+const listCommitPagesAsync = async <Row>(spec: CommitPagesSpec): Promise<Row[]> => {
+  const out: Row[] = [];
+  let body: Record<string, unknown> | null = null;
+  for (let page = 1; page <= CHECK_PAGES_MAX; page++) {
+    body = await runGhApiRestJsonAsync<Record<string, unknown> | null>('GET', commitPagePath(spec, page));
+    if (takeCommitPage(spec, out, body, page)) return out;
+  }
+  throw commitPagesOverrun(spec, out.length, body);
+};
+
+/** Every check run and legacy status of a head, as `ForgeCheck` rows. */
+export const listChecksAsync = async (repo: string, sha: string): Promise<ForgeCheck[]> => {
+  const runs = await listCommitPagesAsync<RestCheckRun>(checkRunsSpec(repo, sha));
+  const statuses = await listCommitPagesAsync<RestStatus>(statusesSpec(repo, sha));
+  let suites: Map<number, string>;
+  try {
+    suites = suiteProducers(await runGhApiRestJsonAsync('GET', workflowRunsPath(repo, sha)));
+  } catch (error) {
+    suites = noProducers(error);
+  }
+  return joinChecks(runs, statuses, suites);
+};
+
+export const removeLabelAsync = async (repo: string, number: number, label: string): Promise<void> =>
+  checkLabelRemoval(await runGhApiAsync('DELETE', labelPath(repo, number, label)), number, label);
 
 /** `owner/name` from a GitHub remote URL (https or ssh), or null: `repoPathFromOrigin` with a GitHub host and exactly two segments. */
 export const repoSlugFromOrigin = (url: string | null): string | null => {

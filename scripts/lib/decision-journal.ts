@@ -37,7 +37,7 @@ export type DecisionJournalOptions = {
   contract?: DecisionRecordSection;
   /** Also project the rotated `documentation/reference/_archive/decision-log-*.md` rows. */
   includeArchives?: boolean;
-  /** Keep the summary and reason of `V-SEC-*` findings and the Pareto rationale of an issue naming a `V-SEC-<n>` code; off by default. */
+  /** Keep security-sensitive text (`V-SEC-*` findings, route/Pareto rationales, and parked-decision questions/evidence); off by default. */
   includeSecurityText?: boolean;
 };
 export type RecordFilters = { kind?: string; issue?: number; pr?: number; actor?: string; since?: string; text?: string };
@@ -56,6 +56,16 @@ const SECURITY_CODE = /\bV-SEC-\d+/i;
 /** A queue issue whose title or labels name a `V-SEC-<n>` code: its Pareto rationale may describe an unfixed vulnerability. */
 export const namesSecurityCode = (issue: Record<string, unknown>): boolean =>
   [issue.title, ...(Array.isArray(issue.labels) ? issue.labels : [])].some((v) => typeof v === 'string' && SECURITY_CODE.test(v));
+/** Shared security-sensitivity predicate across status page and roadmap projections. */
+export const isSecuritySensitive = (
+  issue?: Record<string, unknown> | null,
+  route?: Record<string, unknown> | null,
+): boolean => {
+  if (isRecord(route) && route.security_review_required === true) return true;
+  if (!isRecord(issue)) return false;
+  if (isRecord(issue.route) && issue.route.security_review_required === true) return true;
+  return namesSecurityCode(issue);
+};
 const DATE_LIKE = /^\d{4}-\d{2}-\d{2}(T[\d:.]+(Z|[+-]\d{2}:?\d{2})?)?$/;
 
 const FIELD_CHECKS: Record<string, (v: unknown, section: DecisionRecordSection, rec: Record<string, unknown>) => string | null> = {
@@ -113,6 +123,10 @@ type Sink = {
   section: DecisionRecordSection;
   configValue: Record<string, unknown>;
   opts: DecisionJournalOptions;
+  ledger: Loaded;
+  queue: Loaded;
+  issueFor: (issueNumber: unknown) => Record<string, unknown> | null;
+  routeFor: (issueNumber: unknown) => Record<string, unknown> | null;
   add: (rec: Omit<DecisionRecord, 'repo'>) => void;
   skip: (n?: number) => void;
 };
@@ -141,12 +155,15 @@ function projectOwner(sink: Sink): void {
 
 /** Parked questions: a malformed file makes the reader throw, which counts as one skipped source. */
 function projectParked(sink: Sink): void {
-  const { campaignDir, add } = sink;
+  const { campaignDir, opts, add } = sink;
   try {
     for (const d of readPendingDecisions(campaignDir).decisions) {
+      const refs = posInts(d.blocks);
+      const redacted = !opts.includeSecurityText && refs.some((n) => isSecuritySensitive(sink.issueFor(n), sink.routeFor(n)));
       add({
-        id: `parked:${d.id}`, kind: 'parked', at: d.created_at, actor: 'orchestrator', refs: { issues: posInts(d.blocks), prs: [] },
-        text: d.question, reason: str(d.evidence), outcome: 'open', pareto: null,
+        id: `parked:${d.id}`, kind: 'parked', at: d.created_at, actor: 'orchestrator', refs: { issues: refs, prs: [] },
+        text: redacted ? 'Security-sensitive decision (details withheld)' : d.question,
+        reason: redacted ? null : str(d.evidence), outcome: 'open', pareto: null,
         source: { store: 'pending-decisions.json', locator: d.id },
       });
     }
@@ -173,9 +190,8 @@ function projectScope(sink: Sink): void {
 
 /** Ledger: route records and Pareto arbitrations on findings. */
 function projectLedger(sink: Sink): void {
-  const { campaignDir, opts, add } = sink;
+  const { ledger, opts, add } = sink;
   const ledgerFile = 'findings-ledger.json';
-  const ledger = loadJson(path.join(campaignDir, ledgerFile));
   if (ledger.state === 'bad') sink.skip();
   if (ledger.state === 'ok' && isRecord(ledger.value)) {
     const refreshed = ledger.value.refreshed_at;
@@ -185,10 +201,11 @@ function projectLedger(sink: Sink): void {
       const flags = isRecord(r.route) ? r.route : {};
       const set = Object.keys(flags).filter((k) => flags[k] === true && (k.startsWith('needs_') || k === 'security_review_required' || k === 'docs_impact' || k === 'ui'));
       const shape = [str(flags.plan_mode), str(flags.task_type)].filter(Boolean).join('/');
+      const redacted = isSecuritySensitive(sink.issueFor(r.issue_ref), flags) && !opts.includeSecurityText;
       add({
         id: str(r.id) ? `route:${String(r.id)}` : `${ledgerFile}#${i}`,
         kind: ROUTE_KIND, at: dateOf(r.created_at, refreshed), actor: 'router', refs: { issues: posInts([r.issue_ref]), prs: [] },
-        text: `Route${shape ? ` ${shape}` : ''}: ${set.length ? set.join(', ') : 'no flags set'}`, reason: flags.security_review_required === true && !opts.includeSecurityText ? null : str(r.rationale), outcome: null, pareto: null,
+        text: `Route${shape ? ` ${shape}` : ''}: ${set.length ? set.join(', ') : 'no flags set'}`, reason: redacted ? null : str(r.rationale), outcome: null, pareto: null,
         source: { store: ledgerFile, locator: `routing_decisions[${i}]` },
       });
     });
@@ -215,8 +232,7 @@ function projectLedger(sink: Sink): void {
 
 /** Issues filed at a Pareto priority of 30 or more (the P4 bucket is below the filing gate). */
 function projectQueue(sink: Sink): void {
-  const { campaignDir, opts, add } = sink;
-  const queue = loadJson(path.join(campaignDir, 'queue.json'));
+  const { queue, opts, add } = sink;
   if (queue.state === 'bad') sink.skip();
   if (queue.state === 'ok' && isRecord(queue.value) && isRecord(queue.value.issues)) {
     for (const [key, issue] of Object.entries(queue.value.issues)) {
@@ -227,7 +243,7 @@ function projectQueue(sink: Sink): void {
         continue;
       }
       if (paretoBucket(p.priority) === 'P4') continue;
-      const redacted = namesSecurityCode(issue) && !opts.includeSecurityText;
+      const redacted = isSecuritySensitive(issue, sink.routeFor(Number(key))) && !opts.includeSecurityText;
       add({
         id: `pareto:${key}`, kind: 'pareto', at: dateOf(p.scored_at, queue.value.refreshed_at), actor: 'orchestrator',
         refs: { issues: posInts([Number(key)]), prs: posInts([issue.pr]) },
@@ -295,8 +311,31 @@ export function buildDecisionJournal(campaignDir: string, opts: DecisionJournalO
   const repo = str(configValue.repo) ?? 'unknown';
   if (config.state === 'bad') skipped++;
 
+  const ledger = loadJson(path.join(campaignDir, 'findings-ledger.json'));
+  const queue = loadJson(path.join(campaignDir, 'queue.json'));
+  const queueIssues = queue.state === 'ok' && isRecord(queue.value) && isRecord(queue.value.issues) ? queue.value.issues : null;
+  const routeIdNum = (id: unknown): number => Number(String(id ?? '').replace(/\D/g, '')) || 0;
+  const routesByIssue = new Map<number, { num: number; route: Record<string, unknown> }>();
+  if (ledger.state === 'ok' && isRecord(ledger.value) && Array.isArray(ledger.value.routing_decisions)) {
+    for (const r of ledger.value.routing_decisions) {
+      if (!isRecord(r) || !Number.isInteger(r.issue_ref) || (r.issue_ref as number) <= 0 || !isRecord(r.route)) continue;
+      const num = routeIdNum(r.id);
+      const prev = routesByIssue.get(r.issue_ref as number);
+      if (prev === undefined || num >= prev.num) routesByIssue.set(r.issue_ref as number, { num, route: r.route });
+    }
+  }
+  const issueFor = (issueNumber: unknown): Record<string, unknown> | null => {
+    if (typeof issueNumber !== 'number' || !Number.isInteger(issueNumber) || issueNumber <= 0) return null;
+    const issue = queueIssues?.[String(issueNumber)];
+    return isRecord(issue) ? issue : null;
+  };
+  const routeFor = (issueNumber: unknown): Record<string, unknown> | null =>
+    typeof issueNumber === 'number' && Number.isInteger(issueNumber) && issueNumber > 0
+      ? routesByIssue.get(issueNumber)?.route ?? null
+      : null;
+
   const sink: Sink = {
-    campaignDir, repoRoot, section, configValue, opts,
+    campaignDir, repoRoot, section, configValue, opts, ledger, queue, issueFor, routeFor,
     add: (rec) => {
       const full: DecisionRecord = { ...rec, repo };
       if (checkRecord(full, section).length) skipped++;

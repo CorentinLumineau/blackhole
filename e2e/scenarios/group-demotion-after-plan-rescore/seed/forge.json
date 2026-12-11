@@ -1,0 +1,22 @@
+{
+  "repo": "acme/widgets",
+  "issues": [
+    {
+      "number": 11,
+      "title": "Parse the retry header",
+      "body": "Part of #10\n\n- [ ] Retry header is parsed\n\nPareto: gain=8 effort=2 priority=72",
+      "labels": [
+        "enhancement"
+      ]
+    },
+    {
+      "number": 12,
+      "title": "Back off on retry",
+      "body": "Part of #10\n\n- [ ] Backoff uses the header\n\nPareto: gain=7 effort=2 priority=63",
+      "labels": [
+        "enhancement"
+      ]
+    }
+  ],
+  "prs": []
+}

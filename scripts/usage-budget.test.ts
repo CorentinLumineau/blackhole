@@ -485,6 +485,42 @@ describe('usage-budget CLI --floor (catchup gate)', () => {
       expect(run(dir, ['--floor', '51.43', '--stop-workers-at', '75', '--usage', week(10)]).code).toBe(2);
     });
   });
+
+  test('omitting --parallel-max under --floor autoscales past config.parallel_max, while run mode still exits 2', () => {
+    withTempDir('usage-budget-autoscale', (dir) => {
+      const configPath = path.join(dir, 'config.json');
+      fs.writeFileSync(configPath, JSON.stringify({ parallel_max: 2, usage_budget: { enabled: true } }));
+      const runNoCap = (args: string[]) => {
+        const r = spawnSync('bun', ['run', cli, '--config', configPath, '--now', String(NOW), ...args], {
+          encoding: 'utf-8',
+          env: { PATH: process.env.PATH ?? '', BLACKHOLE_ACCOUNT: ACCOUNT },
+        });
+        return { code: r.status, out: r.stdout.trim() ? JSON.parse(r.stdout) : null, err: r.stderr };
+      };
+      // Run mode without --parallel-max still exits 2
+      expect(runNoCap(['--usage', week(10)]).code).toBe(2);
+
+      // Weekly-only plan with 40% used vs 51.43% floor -> floor(11.43 / 0.15) = 76 > parallel_max 2
+      const weeklyOnly = JSON.stringify({ seven_day: { used_percentage: 40, resets_at: NOW + 3 * 24 * HOUR } });
+      const auto = runNoCap(['--floor', '51.43', '--usage', weeklyOnly]);
+      expect(auto.code).toBe(0);
+      expect(auto.out).toMatchObject({ verdict: 'GO', workers: 76, floor_pct: 51.43 });
+      expect(auto.out.reasons[0]).toContain('; autoscaled)');
+
+      // Explicit --parallel-max caps the autoscaled count
+      const capped = runNoCap(['--floor', '51.43', '--parallel-max', '3', '--usage', weeklyOnly]);
+      expect(capped.code).toBe(0);
+      expect(capped.out).toMatchObject({ verdict: 'GO', workers: 3 });
+
+      // --ci-capacity still cuts the autoscaled count (76 - (3 - 0 - 1) = 74; all busy caps at 1)
+      const ciCut = runNoCap(['--floor', '51.43', '--usage', weeklyOnly, '--ci-capacity', '{"idle_runners":0,"queued_jobs":3}']);
+      expect(ciCut.code).toBe(0);
+      expect(ciCut.out).toMatchObject({ verdict: 'GO', workers: 74 });
+      const ciBusy = runNoCap(['--floor', '51.43', '--usage', weeklyOnly, '--ci-capacity', '{"idle_runners":0,"busy_runners":1,"queued_jobs":3}']);
+      expect(ciBusy.code).toBe(0);
+      expect(ciBusy.out).toMatchObject({ verdict: 'GO', workers: 1 });
+    });
+  });
 });
 
 describe('usage-budget CLI, desktop get_usage payload', () => {

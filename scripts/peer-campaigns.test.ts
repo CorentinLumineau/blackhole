@@ -4,7 +4,16 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from './lib/fs.ts';
 import { IS_WINDOWS, supportsSymlinks } from './lib/test-fixtures.ts';
-import { detectForCampaign, readRegistry, realDeps, recordedWorktree, run, sessionIdentity, type RegistryDeps } from './peer-campaigns.ts';
+import {
+  detectForCampaign,
+  readRegistry,
+  realDeps,
+  recordedWorktree,
+  refreshHeartbeatForCampaign,
+  run,
+  sessionIdentity,
+  type RegistryDeps,
+} from './peer-campaigns.ts';
 
 // Two worktrees of one throwaway clone: the registry must be shared through the git common dir.
 // Every path is absolute and the CLI runs with cwd at the temp root, so nothing reaches this
@@ -30,7 +39,7 @@ const PID_ENV = 'CLAUDE_PID';
 const savedHostSession = process.env[HOST_ENV];
 const savedPid = process.env[PID_ENV];
 /** A pid whose process has exited. */
-const deadPid = () => spawnSync('true').pid;
+const deadPid = () => spawnSync(process.execPath, ['-e', '']).pid;
 
 const cli = (args: string[], hostSession?: string, hostPid?: number) => {
   const env: Record<string, string | undefined> = { ...process.env };
@@ -332,6 +341,7 @@ describe('peer-campaigns fails closed on unreadable registry content', () => {
     }
   });
 
+  // POSIX-only: chmod 0o000 does not revoke read permissions on Windows.
   test.skipIf(IS_WINDOWS || process.getuid?.() === 0)('an unreadable registry dir reads as unknown', () => {
     fs.mkdirSync(registry, { recursive: true });
     fs.chmodSync(registry, 0o000);
@@ -417,6 +427,7 @@ describe('peer-campaigns: worktree paths', () => {
 describe('peer-campaigns heartbeat write failure', () => {
   const asRoot = process.getuid?.() === 0;
 
+  // POSIX-only: chmod 0o555 does not enforce read-only directory permissions on Windows.
   test.skipIf(IS_WINDOWS || asRoot)('an unwritable registry exits 1 with one line and no stack trace', () => {
     fs.mkdirSync(registry, { recursive: true });
     fs.chmodSync(registry, 0o555);
@@ -476,6 +487,7 @@ describe('peer-campaigns in process: refusal and lstat', () => {
     }
   });
 
+  // POSIX-only: chmod 0o444 does not block directory traversal (EACCES on lstat) on Windows.
   test.skipIf(IS_WINDOWS || process.getuid?.() === 0)('an entry that lists but cannot be lstat-ed (EACCES) is unreadable and fresh, never skipped', () => {
     const reg = makeTempDir('peer-registry-noexec');
     fs.writeFileSync(path.join(reg, 'locked.json'), '{}');
@@ -493,6 +505,7 @@ describe('peer-campaigns in process: refusal and lstat', () => {
     expect(recordedWorktree('/repo/odd\\name', '/')).toBe('/repo/odd\\name');
   });
 
+  // POSIX-only: chmod 0o000 does not block directory listing on Windows.
   test.skipIf(IS_WINDOWS || process.getuid?.() === 0)('readRegistry reports an unlistable dir and an absent one apart', () => {
     expect(readRegistry(path.join(root, 'no-such-registry'))).toEqual({ entries: [], dirError: false });
     const reg = makeTempDir('peer-registry-locked');
@@ -502,6 +515,126 @@ describe('peer-campaigns in process: refusal and lstat', () => {
     } finally {
       fs.chmodSync(reg, 0o755);
       fs.rmSync(reg, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('refreshHeartbeatForCampaign', () => {
+  test('refreshes an existing session heartbeat_at while preserving turn, started_at and host_session so the lease stays alive', () => {
+    const t0 = Date.parse('2026-12-03T10:00:00.000Z');
+    const tRefresh = t0 + 30 * 60_000;
+    const tCheck = t0 + 50 * 60_000;
+    const baseDeps: RegistryDeps = { ...realDeps, hostSessionId: () => null, hostPid: () => null };
+    expect(run(['heartbeat', '--campaign-dir', campaign(wt1), '--turn', '12', '--host-session', 'mgr_keep'], { ...baseDeps, nowMs: () => t0 }).code).toBe(0);
+
+    expect(refreshHeartbeatForCampaign(campaign(wt1), { ...baseDeps, nowMs: () => tRefresh })).toBe(true);
+
+    const detected = detectForCampaign(campaign(wt2), { ...baseDeps, nowMs: () => tCheck });
+    const wt1Peer = detected?.peers.find((p) => p.worktree === recordedWorktree(fs.realpathSync(wt1)));
+    expect(wt1Peer).toMatchObject({
+      turn: 12,
+      host_session: 'mgr_keep',
+      heartbeat_at: new Date(tRefresh).toISOString(),
+      claims: [10, 11],
+    });
+    const token = JSON.parse(fs.readFileSync(path.join(campaign(wt1), '.tmp', 'campaign-session.json'), 'utf-8')).session as string;
+    const raw = JSON.parse(fs.readFileSync(path.join(registry, `${token}.json`), 'utf-8')) as { started_at: string; heartbeat_at: string; turn: number };
+    expect(raw.started_at).toBe(new Date(t0).toISOString());
+    expect(raw.heartbeat_at).toBe(new Date(tRefresh).toISOString());
+    expect(raw.turn).toBe(12);
+    expect(run(['release', '--campaign-dir', campaign(wt1)], baseDeps).code).toBe(0);
+  });
+
+  test('refreshes a host-scoped session in place without minting a token file', () => {
+    const t0 = Date.parse('2026-12-03T10:00:00.000Z');
+    const tRefresh = t0 + 25 * 60_000;
+    const hostId = 'cccccccc-3333-4000-8000-000000000003';
+    const tokenPath = path.join(campaign(wt1), '.tmp', 'campaign-session.json');
+    fs.rmSync(tokenPath, { force: true });
+    const hostDeps: RegistryDeps = { ...realDeps, hostSessionId: () => hostId, hostPid: () => process.pid };
+    try {
+      expect(run(['heartbeat', '--campaign-dir', campaign(wt1), '--turn', '7', '--host-session', 'host_keep'], { ...hostDeps, nowMs: () => t0 }).code).toBe(0);
+      expect(refreshHeartbeatForCampaign(campaign(wt1), { ...hostDeps, nowMs: () => tRefresh })).toBe(true);
+      expect(fs.existsSync(tokenPath)).toBe(false);
+      const raw = JSON.parse(fs.readFileSync(path.join(registry, `${hostId}.json`), 'utf-8')) as {
+        turn: number;
+        host_session: string | null;
+        host_pid: number | null;
+        started_at: string;
+        heartbeat_at: string;
+      };
+      expect(raw).toMatchObject({
+        turn: 7,
+        host_session: 'host_keep',
+        host_pid: process.pid,
+        started_at: new Date(t0).toISOString(),
+        heartbeat_at: new Date(tRefresh).toISOString(),
+      });
+    } finally {
+      run(['release', '--campaign-dir', campaign(wt1)], hostDeps);
+    }
+  });
+
+  test('returns false and writes nothing after release, without a session token, or outside a git repo', () => {
+    const baseDeps: RegistryDeps = { ...realDeps, hostSessionId: () => null, hostPid: () => null };
+    expect(run(['heartbeat', '--campaign-dir', campaign(wt1), '--turn', '4'], baseDeps).code).toBe(0);
+    expect(run(['release', '--campaign-dir', campaign(wt1)], baseDeps).code).toBe(0);
+    const before = registryFiles();
+    // Session token still exists on disk, but the registry record was released (`!own` path).
+    expect(refreshHeartbeatForCampaign(campaign(wt1), baseDeps)).toBe(false);
+    expect(registryFiles()).toEqual(before);
+
+    // No session token and no host session (`!session` path): must not mint a token file or registry record.
+    const tokenPath = path.join(campaign(wt1), '.tmp', 'campaign-session.json');
+    fs.rmSync(tokenPath, { force: true });
+    expect(refreshHeartbeatForCampaign(campaign(wt1), baseDeps)).toBe(false);
+    expect(fs.existsSync(tokenPath)).toBe(false);
+    expect(registryFiles()).toEqual(before);
+
+    const outside = makeTempDir('peer-refresh-nogit');
+    try {
+      expect(refreshHeartbeatForCampaign(path.join(outside, '.blackhole'), baseDeps)).toBe(false);
+    } finally {
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  test('returns false without throwing when the heartbeat record is refused', () => {
+    const baseDeps: RegistryDeps = { ...realDeps, hostSessionId: () => null, hostPid: () => null };
+    try {
+      expect(run(['heartbeat', '--campaign-dir', campaign(wt1), '--turn', '5'], baseDeps).code).toBe(0);
+      expect(refreshHeartbeatForCampaign(campaign(wt1), { ...baseDeps, hostname: () => 'bad"host' })).toBe(false);
+    } finally {
+      run(['release', '--campaign-dir', campaign(wt1)], baseDeps);
+    }
+  });
+
+  test.skipIf(IS_WINDOWS || process.getuid?.() === 0)('returns false on an unwritable registry', () => {
+    const baseDeps: RegistryDeps = { ...realDeps, hostSessionId: () => null, hostPid: () => null };
+    expect(run(['heartbeat', '--campaign-dir', campaign(wt1), '--turn', '6'], baseDeps).code).toBe(0);
+    fs.chmodSync(registry, 0o555);
+    try {
+      expect(refreshHeartbeatForCampaign(campaign(wt1), baseDeps)).toBe(false);
+    } finally {
+      fs.chmodSync(registry, 0o755);
+      run(['release', '--campaign-dir', campaign(wt1)], baseDeps);
+    }
+  });
+
+  test('propagates non-filesystem errors from refreshHeartbeatForCampaign', () => {
+    const baseDeps: RegistryDeps = { ...realDeps, hostSessionId: () => null, hostPid: () => null };
+    try {
+      expect(run(['heartbeat', '--campaign-dir', campaign(wt1), '--turn', '6'], baseDeps).code).toBe(0);
+      expect(() =>
+        refreshHeartbeatForCampaign(campaign(wt1), {
+          ...baseDeps,
+          hostname: () => {
+            throw new TypeError('unexpected');
+          },
+        }),
+      ).toThrow('unexpected');
+    } finally {
+      run(['release', '--campaign-dir', campaign(wt1)], baseDeps);
     }
   });
 });

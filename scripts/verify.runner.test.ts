@@ -80,14 +80,45 @@ describe('runVerifyChecks', () => {
       'scripts/checks/broken.check.ts: missing runChecks() export',
     );
   });
+
+  test('throws when the same check id repeats within a module or across modules', async () => {
+    const dir = makeChecksDir();
+    writeStubCheck(
+      dir,
+      'a.check.ts',
+      'export function runChecks() { return [{ id: "DUP", ok: true }]; }',
+    );
+    writeStubCheck(
+      dir,
+      'b.check.ts',
+      'export function runChecks() { return [{ id: "DUP", ok: true }]; }',
+    );
+
+    await expect(runVerifyChecks({ checksDir: dir })).rejects.toThrow(
+      'duplicate check id DUP (first seen in a.check.ts, repeated in b.check.ts)',
+    );
+  });
+
+  test('throws when a single module emits duplicate check ids', async () => {
+    const dir = makeChecksDir();
+    writeStubCheck(
+      dir,
+      'dup.check.ts',
+      'export function runChecks() { return [{ id: "SAME", ok: true }, { id: "SAME", ok: true }]; }',
+    );
+
+    await expect(runVerifyChecks({ checksDir: dir })).rejects.toThrow(
+      'duplicate check id SAME (first seen in dup.check.ts, repeated in dup.check.ts)',
+    );
+  });
 });
 
 describe('exitCodeFromVerifyResults', () => {
-  test('returns 0 when all results are ok', () => {
+  test('returns 0 when all results are ok (including advisory warnings with detail)', () => {
     expect(
       exitCodeFromVerifyResults([
         { id: 'A', ok: true },
-        { id: 'B', ok: true },
+        { id: 'B', ok: true, detail: 'advisory warning' },
       ]),
     ).toBe(0);
   });
@@ -103,8 +134,11 @@ describe('exitCodeFromVerifyResults', () => {
 });
 
 describe('formatVerifyResultLine', () => {
-  test('renders pass and fail icons with optional detail', () => {
+  test('renders pass, warning, and fail icons with optional detail', () => {
     expect(formatVerifyResultLine({ id: 'A', ok: true })).toBe('  ✓ A');
+    expect(formatVerifyResultLine({ id: 'W', ok: true, detail: 'advisory' })).toBe(
+      '  ⚠ W — advisory',
+    );
     expect(formatVerifyResultLine({ id: 'B', ok: false, detail: 'broken' })).toBe(
       '  ✗ B — broken',
     );
@@ -112,13 +146,30 @@ describe('formatVerifyResultLine', () => {
 });
 
 describe('formatVerifySummary', () => {
-  test('counts passed checks and formats summary line', () => {
+  test('counts passed checks and formats summary line without suffix when zero warnings', () => {
     expect(
       formatVerifySummary([
         { id: 'A', ok: true },
         { id: 'B', ok: false },
       ]),
     ).toBe('\n1/2 checks passed');
+  });
+
+  test('appends singular and plural warning counts for advisory warnings', () => {
+    expect(
+      formatVerifySummary([
+        { id: 'A', ok: true },
+        { id: 'W1', ok: true, detail: 'advisory 1' },
+      ]),
+    ).toBe('\n2/2 checks passed (1 warning)');
+
+    expect(
+      formatVerifySummary([
+        { id: 'W1', ok: true, detail: 'advisory 1' },
+        { id: 'W2', ok: true, detail: 'advisory 2' },
+        { id: 'F1', ok: false, detail: 'failed' },
+      ]),
+    ).toBe('\n2/3 checks passed (2 warnings)');
   });
 });
 

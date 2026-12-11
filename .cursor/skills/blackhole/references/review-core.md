@@ -307,13 +307,13 @@ primary full-audit dispatch with that one addition, not a fifth independent mode
 After `reviewer` completes, the orchestrator first builds the audit context, then aggregates:
 
 ```bash
-bun run scripts/audit-context.ts \
+bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/audit-context.ts \
   --repo-dir <PR worktree> --base-ref <PR base branch> --head <PR head ref> \
   --issue-ref <N> --dispatch <full|recheck> \
   (--plan-file <PLAN_ABSOLUTE_PATH> | --no-plan-reason <why>) \
   --config-file <.blackhole/config.json> --queue-file <.blackhole/queue.json> \
   --out <audit-context.json>
-bun run scripts/review-aggregate.ts \
+bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/review-aggregate.ts \
   --reviewer-file <path> \
   --issue-ref <N> \
   [--pr-ref <P>] \

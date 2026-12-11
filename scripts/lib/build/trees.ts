@@ -1,8 +1,9 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { RULES_LIST } from './facts.ts';
+import { CLAUDE_RULES_LIST, RULES_LIST } from './facts.ts';
 import { root, srcDir, templatesDir } from './paths.ts';
 import { compileFolder, processFile } from './content.ts';
+import { BUNDLED_TEMPLATE_SUBDIRS } from './links.ts';
 import type { Target } from './facts.ts';
 
 /** Cloud Agent env + plugin enablement. Not compiled from src/; copied after cleanDir(.cursor). */
@@ -28,7 +29,7 @@ export const copyCursorCloudConfig = (cursorRoot: string) => {
  * mechanisms and already have templates/ at its natural repo-relative path with zero
  * build-pipeline change. */
 export const copyTemplatesDir = (destRoot: string) => {
-  for (const name of ['companion-files', 'status-dashboard']) {
+  for (const name of BUNDLED_TEMPLATE_SUBDIRS) {
     const src = path.join(templatesDir, name);
     if (fs.existsSync(src)) fs.cpSync(src, path.join(destRoot, 'templates', name), { recursive: true });
   }
@@ -99,19 +100,25 @@ export const compileGeminiTree = (
   destRoot: string,
   agentDir: string,
   rulesPath: string,
-  options: { includeAgents?: boolean; target?: Target } = {}
+  options: { includeAgents?: boolean; target?: Target; isolatedBundle?: boolean } = {}
 ) => {
   const target = options.target ?? 'gemini';
+  const isolatedBundleRoot = options.isolatedBundle ? destRoot : undefined;
   if (options.includeAgents !== false) {
-    compileFolder('agents', path.join(destRoot, 'agents'), agentDir, rulesPath, target, true);
+    compileFolder('agents', path.join(destRoot, 'agents'), agentDir, rulesPath, target, true, isolatedBundleRoot);
   }
-  for (const rule of RULES_LIST) {
+  const rulesList = target === 'claude' ? CLAUDE_RULES_LIST : RULES_LIST;
+  for (const rule of rulesList) {
     processFile(
       path.join(srcDir, 'references', rule),
       path.join(destRoot, 'rules', rule),
       agentDir,
       rulesPath,
-      target
+      target,
+      false,
+      false,
+      false,
+      isolatedBundleRoot
     );
   }
   processFile(
@@ -119,14 +126,20 @@ export const compileGeminiTree = (
     path.join(destRoot, 'skills', 'blackhole', 'SKILL.md'),
     agentDir,
     rulesPath,
-    target
+    target,
+    false,
+    false,
+    false,
+    isolatedBundleRoot
   );
   compileFolder(
     'references',
     path.join(destRoot, 'skills', 'blackhole', 'references'),
     agentDir,
     rulesPath,
-    target
+    target,
+    false,
+    isolatedBundleRoot
   );
   copyTemplatesDir(destRoot);
   copySensitiveFilePatterns(destRoot);
@@ -160,5 +173,6 @@ export const compileCodexTree = (rootDir: string, agentDir: string, rulesPath: s
     rulesPath,
     'codex'
   );
+  copySensitiveFilePatterns(path.join(rootDir, 'codex-skills'));
   copyShadcnSkill(rootDir, 'codex-skills');
 };

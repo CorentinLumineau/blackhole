@@ -23,22 +23,22 @@ Set `catchup.lane` per account before a second account runs on the same repo (th
    check), which writes nothing: print the resolved repository and campaign directory, and ask
    Continue here / Stop when the session's stated target names another repository. Then resolve
    the run context (`run-context.md`), as for any `run`.
-2. **Read usage.** On a Claude host whose rate-limit cache is missing or stale and that has a credentials file, first run `bun run scripts/usage-probe.ts --from-oauth` (`run-context.md` § Claude usage sources, item 4; exit `4` means refused, continue with the other sources). `bun run scripts/usage.ts` prints one normalized reading. On a host with only an app
+2. **Read usage.** On a Claude host whose rate-limit cache is missing or stale and that has a credentials file, first run `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/usage-probe.ts --from-oauth` (`run-context.md` § Claude usage sources, item 4; exit `4` means refused, continue with the other sources). `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/usage.ts` prints one normalized reading. On a host with only an app
    usage tool (no statusline cache), write that tool's output to a file as is (the raw desktop `get_usage` payload is accepted) and pass it to `usage` and
-   `pace-floor` as `--usage <file>`, and to the gate as `--usage-file <file>` (the gate's own
+   `pace-floor` as `--usage <file>`, and to the gate as `--usage-file <file>` (`pace-gate.ts` and `usage-budget.ts` each take it; a valid reading is also appended to `usage-history.jsonl`, deduped by `observed_at`, except for read-only callers such as `campaign-status.ts`) (the gate's own
    `--usage` takes inline JSON). On Antigravity, `usage.ts` runs `agy -p /usage --output-format json`
    (`AGY_BIN` overrides the binary path); in ACP / T3 Code sessions where `agy` is absent from `PATH`,
    `agy-usage.ts` fails closed with an explicit not-found reason — supply `--usage <file>` / `--usage-file <file>`
    from an external probe or run from a host where `agy` is installed.
-3. **Compute the lines.** `bun run scripts/pace-floor.ts [--usage <file>] [--weekly-target <pct>] [--five-hour-target <pct>]` prints
+3. **Compute the lines.** `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/pace-floor.ts [--usage <file>] [--weekly-target <pct>] [--five-hour-target <pct>]` prints
    `status`, `floor_pct` (the weekly line now), `elapsed_h`, `target_pct`, `shortfall_pct` and, only when the reading has
    a `five_hour` window, `five_hour_line_pct` and `five_hour_gap_pct`. `unreadable` or `no-weekly` means log the
    reason and exit. The weekly line is `elapsed_h / 168 x catchup.weekly_target_pct` (default 90) and the 5-hour line
    `minutes since the window start / 300 x catchup.five_hour_target_pct` (default 80); `usage_budget.weekly.target_at_reset`
    plays no part, and nothing from a previous invocation is reused. The flags override a target for this invocation
    only; the line keeps rising with the clock. A `floor_pct` of 0 (the instant the week starts) is valid: the gate waits.
-4. **Gate.** `bun run scripts/usage-budget.ts --parallel-max <n> --floor <pct> [--pinned-floor] [--weekly-target <pct>] [--five-hour-target <pct>] [--no-spawn-at <pct>] [--stop-workers-at <pct>] [--usage-file <file>]`
-   is the catchup's pace check. `--pinned-floor` marks a `--floor` the owner set (it never rises, so reaching it is
+4. **Gate.** `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/usage-budget.ts --floor <pct> [--parallel-max <n>] [--pinned-floor] [--weekly-target <pct>] [--five-hour-target <pct>] [--no-spawn-at <pct>] [--stop-workers-at <pct>] [--usage-file <file>]`
+   is the catchup's pace check. By default `--parallel-max` is omitted so `usage-budget.ts --floor` autoscales `workers` from the smaller gap under the weekly and 5-hour lines without clamping to `config.json` `parallel_max` (pass `--parallel-max <n>` only as a per-invocation owner cap). `--pinned-floor` marks a `--floor` the owner set (it never rises, so reaching it is
    `STOP-CAMPAIGN`); a computed line is passed without it, so reaching it is `PACE-WAIT`. With no five_hour window in the reading the weekly line alone decides (a plan without a
    5-hour limit needs no flag). The sibling `pace-gate.ts` runs beside it in every spawn round with `--catchup`
    appended: it skips the per-day and per-session compartments, which the lines replace, and the `stop_pct` window stop still applies.
@@ -46,7 +46,7 @@ Set `catchup.lane` per account before a second account runs on the same repo (th
 
    | Verdict | Do |
    |---------|----|
-   | `GO` | Start up to `workers` chains: the number that fit the smaller gap, at most `parallel_max`. Re-read usage and re-run the gate before every spawn round |
+   | `GO` | Start up to `workers` chains: autoscaled from the smaller gap under the lines by default (resource, gh-budget, CI-capacity, and cross-session slot gates remain the cuts; `--parallel-max <n>` caps when explicitly set). Re-read usage and re-run the gate before every spawn round |
    | `PACE-WAIT` | At a line: spawn nothing, let in-flight workers finish, hold keep-awake and arm a wake for `wake_at` (the earliest moment one chain fits every gap again: a line has risen, or the 5-hour window reset; a `NO-SPAWN` 5h cap arrives here with `wake_at` at that reset). On wake re-check and continue (`phase-stop.md` § Usage stop) |
    | `STOP-CAMPAIGN` | The weekly line cannot get ahead of the usage before the weekly reset, or usage reached an owner-pinned `--floor`: log it and exit; no wake |
    | `SKIP` | Usage unreadable, or no weekly window or plan limits (fail-closed): log the reason and exit |
@@ -57,10 +57,10 @@ Set `catchup.lane` per account before a second account runs on the same repo (th
    preset pre-filled, every value adjustable for this invocation through the summary flags. An
    `--unattended` invocation passes `--unattended` to the summary, which makes it print-only.
 6. **Run the normal campaign** with the floor pinned in the orchestrator's spawn text, so every
-   spawn round runs `usage-budget.ts --floor <pct> [--pinned-floor] [--weekly-target <pct>] [--five-hour-target <pct>] [--no-spawn-at <pct>] [--stop-workers-at <pct>] [--usage-file <file>]`
-   in place of the plain call in `orchestrator-runtime.md` § Spawn step 1. Recompute the floor every round
+   spawn round runs `usage-budget.ts --floor <pct> [--parallel-max <n>] [--pinned-floor] [--weekly-target <pct>] [--five-hour-target <pct>] [--no-spawn-at <pct>] [--stop-workers-at <pct>] [--usage-file <file>]`
+   in place of the plain call in `orchestrator-runtime.md` § Spawn step 1, and passes the usage verdict (carrying `floor_pct`) to `wave-plan.ts plan --catchup` / `check --catchup` so wave `slots` and `wave-receipt.json` follow `usage.workers` without a hand-passed `--parallel-max` (`run` mode is unchanged). Recompute the floor every round
    with `pace-floor.ts` (it grows with the clock) and pass it without `--pinned-floor`; add `--pinned-floor`
-   only for a `--floor` the owner set, which stays pinned for this invocation and its wakes, and is gone at the next one. A `SKIP` in a later round is a
+   only for a `--floor` the owner set, which stays pinned for this invocation and its wakes (along with any explicit `--parallel-max`), and is gone at the next one. A `SKIP` in a later round is a
    `STOP-CAMPAIGN`: drain, no wake (`phase-stop.md` § Usage stop).
 
 ## Stop
@@ -93,16 +93,16 @@ When the owner decides to adopt an open same-repo PR from another lane or bot (A
 1. **Record decision and adoption marker.** Record the owner decision with `campaign-record.ts decision`, then record the structured `adopted` marker (never hand-edit `queue.json`):
    ```bash
    gh pr view <P> --json number,state,headRefName,isCrossRepository > <tmp>
-   bun run scripts/record-adoption.ts adopt --campaign-dir <abs>/.blackhole --issue <N> --pr <P> --head-ref <headRefName> --pr-file <tmp>
+   bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/record-adoption.ts adopt --campaign-dir <abs>/.blackhole --issue <N> --pr <P> --head-ref <headRefName> --pr-file <tmp>
    ```
    `adopt` refuses cross-repo forks, closed/merged PRs, and live `another session:` holds, sets `adopted.stage: "plan"`, and clears lane / `open PR:` / `awaiting-plan` holds.
 2. **Run the adoption stage loop.** Let the wave scheduler (`drainStep`) drive the entry ahead of any verdict step:
    - `drainStep` returns `plan` → spawn `router` at the `adoption` checkpoint (evidence: `gh pr diff <P> --name-only`) → record via `scripts/record-route.ts`.
    - If the route sets any park or thinking flag (`needs_split`, `needs_clarification`, `needs_design`, `needs_brainstorm`, `needs_research`, `needs_investigation`, `needs_analysis`), park through `askOrPark()` (`awaiting-owner-on-return`) and spawn no planner.
-   - Otherwise spawn `planner` with `adoption: {pr, head_ref}` to write and stage the retroactive plan. On a non-ready return (`blocked` or `failed`), run `bun run scripts/record-adoption.ts attempt --campaign-dir <abs>/.blackhole --issue <N> --outcome blocked|failed`.
-   - Advance to carry: `bun run scripts/record-adoption.ts advance --campaign-dir <abs>/.blackhole --issue <N> --to carry --manifest <abs manifest.json>`.
+   - Otherwise spawn `planner` with `adoption: {pr, head_ref}` to write and stage the retroactive plan. On a non-ready return (`blocked` or `failed`), run `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/record-adoption.ts attempt --campaign-dir <abs>/.blackhole --issue <N> --outcome blocked|failed`.
+   - Advance to carry: `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/record-adoption.ts advance --campaign-dir <abs>/.blackhole --issue <N> --to carry --manifest <abs manifest.json>`.
    - `drainStep` returns `promote-artifact` → spawn `implementer` (gate module 11 adopted-entry carry branch) to carry onto `origin/<head_ref>` with a fast-forward-only push.
-   - Advance to done: `bun run scripts/record-adoption.ts advance --campaign-dir <abs>/.blackhole --issue <N> --to done --manifest <abs manifest.json> --diff-file <diff-file>`.
+   - Advance to done: `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/record-adoption.ts advance --campaign-dir <abs>/.blackhole --issue <N> --to done --manifest <abs manifest.json> --diff-file <diff-file>`.
    - `drainStep` falls through to normal review (`route-artifacts.ts --phase pr` passes with `V-AUTO-03` unwaived).
 
 ### Live migration for the four parked PRs (`#2141`)
@@ -118,6 +118,6 @@ Orchestrator-owned, run once after Unit B merges (never by hand-editing `queue.j
 
 ```bash
 gh pr view <P> --json number,state,headRefName,isCrossRepository > <tmp>
-bun run scripts/record-adoption.ts adopt --campaign-dir <abs>/.blackhole --issue <N> --pr <P> --head-ref <headRefName> --pr-file <tmp>
+bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/record-adoption.ts adopt --campaign-dir <abs>/.blackhole --issue <N> --pr <P> --head-ref <headRefName> --pr-file <tmp>
 ```
 <!-- GENERATED by scripts/build.ts from src/references/phase-catchup.md — do not hand-edit -->

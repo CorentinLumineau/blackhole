@@ -10,7 +10,7 @@ the product as its own user. This kind's territory is a campaign's **own live su
 journeys**, judged against `DESIGN.md`, the owner-rulings ledger
 (`documentation/reference/product-principles.md`, #417 — soft dependency, degrades gracefully
 per § Scan heuristics below), and `journeys.md` (the companion file this kind's Phase-0 scaffold
-branch creates — see `templates/companion-files/README.md`). Like `parity`, this kind is a pure
+branch creates — see `${CLAUDE_PLUGIN_ROOT}/templates/companion-files/README.md`). Like `parity`, this kind is a pure
 additive extension: it reuses every existing kaizen mechanism verbatim — the `V-HUNT-01`
 `CONFIRMED` verification gate, `V-PARETO-02` scoring, per-wave caps, ledger idempotency dedup,
 and the `hunt_state` watermark (`bands_scanned`/`bands_done`). It introduces no new scoring
@@ -51,7 +51,7 @@ suspicion is `STALE`/not reported.
    logged as a `V-INT-01` WARN-worthy note, never a hard block on the whole heuristic or kind
    (this kind's soft dependency on #417, per the design note's own resolution).
 2. **Journeys heuristic** (the dedicated `journeys` band only). Read
-   `templates/companion-files/journeys.md.template`'s instantiated target,
+   `${CLAUDE_PLUGIN_ROOT}/templates/companion-files/journeys.md.template`'s instantiated target,
    `journeys.md`, at the repo root. **First check its frontmatter `status` field**: when
    `status: template` (or the literal `<!-- STATUS: unfilled template` sentinel is still
    present), this heuristic is a **logged no-op for the wave** — `journeys.md` has not yet been

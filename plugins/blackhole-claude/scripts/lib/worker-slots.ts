@@ -2,6 +2,7 @@ import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { writeJsonAtomic } from './fs.ts';
 
 // Cross-session worker-slot lock. Two campaign sessions on one account and one workstation share a
 // 5-hour quota and the host's RAM, so their worker caps are one pool. The pool is one JSON file in
@@ -96,9 +97,11 @@ const readSlots = (s: SlotStore): Slot[] => {
 };
 
 const writeSlots = (s: SlotStore, slots: Slot[]): void => {
-  const tmp = `${filePath(s)}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify({ version: 1, slots } satisfies SlotFile, null, 2));
-  fs.renameSync(tmp, filePath(s));
+  writeJsonAtomic(
+    filePath(s),
+    { version: 1, slots } satisfies SlotFile,
+    { trailingNewline: false, pidScopedTmp: true },
+  );
 };
 
 const withMutex = <T>(s: SlotStore, fn: () => T): T => {
