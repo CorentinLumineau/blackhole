@@ -4,11 +4,11 @@ import { readJsonFile } from './lib/fs.ts';
 import { parseFlags } from './lib/argv-flags.ts';
 import { isFrontendPath, loadFrontendPathSet } from './lib/frontend-paths.ts';
 import { latestRoute } from './lib/route-artifacts.ts';
-import type { AuditContext } from './lib/audit-module-triggers.ts';
+import { requiredAuditModules, type AuditContext } from './lib/audit-module-triggers.ts';
 
 // Usage: bun run scripts/audit-context.ts --repo-dir <PR worktree> --base-ref <diff base> --head <PR head>
 //   --issue-ref <N> --dispatch <full|recheck> (--plan-file <PLAN_ABSOLUTE_PATH> | --no-plan-reason <why>)
-//   --config-file <.blackhole/config.json> --queue-file <.blackhole/queue.json> [--ledger-file <findings-ledger.json>] [--out <file>]
+//   --config-file <.blackhole/config.json> --queue-file <.blackhole/queue.json> [--ledger-file <findings-ledger.json>] [--out <file>] [--required-modules]
 // Builds the audit-context JSON `review-aggregate.ts --audit-context-file` consumes (ADR-034
 // amendment, V-AUDIT-01): the facts that decide which on-demand reviewer audit modules a spawn had
 // to load. Every input is required and a missing or unreadable one is a named error, never a
@@ -121,6 +121,7 @@ if (import.meta.main) {
   const planFile = str('plan-file');
   const noPlanReason = str('no-plan-reason');
   const ledgerFile = str('ledger-file');
+  const printRequiredModules = flags['required-modules'] === true;
   const missing = [
     ['--repo-dir', repoDir],
     ['--base-ref', baseRef],
@@ -133,14 +134,15 @@ if (import.meta.main) {
   ].filter(([, v]) => !v).map(([k]) => k);
   if (missing.length > 0 || !repoDir || !baseRef || !head || !dispatch || !issueRef || !configFile || !queueFile) {
     console.error(`audit-context: missing required input(s): ${missing.join(', ')}`);
-    console.error('Usage: bun run scripts/audit-context.ts --repo-dir <PR worktree> --base-ref <diff base> --head <PR head> --issue-ref <N> --dispatch <full|recheck> (--plan-file <path> | --no-plan-reason <why>) --config-file <path> --queue-file <path> [--ledger-file <findings-ledger.json>] [--out <file>]');
+    console.error('Usage: bun run scripts/audit-context.ts --repo-dir <PR worktree> --base-ref <diff base> --head <PR head> --issue-ref <N> --dispatch <full|recheck> (--plan-file <path> | --no-plan-reason <why>) --config-file <path> --queue-file <path> [--ledger-file <findings-ledger.json>] [--out <file>] [--required-modules]');
     process.exit(1);
   }
   try {
     const ctx = buildAuditContext({ repoDir, baseRef, head, dispatch, issueRef, planFile, noPlanReason, ledgerFile, configFile, queueFile });
     const out = str('out');
     if (out) fs.writeFileSync(out, JSON.stringify(ctx));
-    else console.log(JSON.stringify(ctx));
+    if (printRequiredModules) console.log(JSON.stringify({ required_modules: requiredAuditModules(ctx) }));
+    else if (!out) console.log(JSON.stringify(ctx));
   } catch (e) {
     console.error(`audit-context: ${(e as Error).message}`);
     process.exit(1);
