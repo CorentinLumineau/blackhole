@@ -1,6 +1,15 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { isLegacySeverity, isLegacyStatus, isOutcomeReasonMissing, LEDGER_STATUSES, OUTCOME_STATUSES, SEVERITIES, VERIFICATION_MODES } from '../lib/worker-json/constants.ts';
+import {
+  isLegacySeverity,
+  isLegacyStatus,
+  isLegacyVerificationMode,
+  isOutcomeReasonMissing,
+  LEDGER_STATUSES,
+  OUTCOME_STATUSES,
+  SEVERITIES,
+  VERIFICATION_MODES,
+} from '../lib/worker-json/constants.ts';
 import { root, type CheckResult } from './check-utils.ts';
 import { readJsonFile } from '../lib/fs.ts';
 
@@ -59,7 +68,10 @@ export const findLedgerSchemaDrift = (findings: unknown[]): string[] => {
       !(VERIFICATION_MODES as readonly string[]).includes(row.verification_mode as string)
     ) {
       violations.push(
-        `${id}: verification_mode is ${JSON.stringify(row.verification_mode)} (expected "executed"|"reasoned")`,
+        `${id}: verification_mode is ${JSON.stringify(row.verification_mode)} (expected "executed"|"reasoned")` +
+          (isLegacyVerificationMode(row.verification_mode)
+            ? '; run scripts/migrate-ledger-schema.ts to rewrite it'
+            : ''),
       );
     }
     // One optional severity, INFO; legacy NOTE and mercure tiers have a migration, other values none.
