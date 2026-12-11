@@ -21,12 +21,11 @@ Ingest and reconcile in `scripts/lib/forge-sync.ts` stamp `touch_paths` from `to
 - `scripts/lib/backlog-hygiene.ts`
 - `src/references/config-template.md`
 - `src/references/forge-sync.md`
-- `src/references/queue-dag.md`
 
 Plus all generated dist trees per `scripts/lib/build/targets.ts`. The same rebuild also refreshed stale mirrors of `scripts/merge-train.ts`, `scripts/peer-campaigns.ts` and `scripts/lib/build/paths.ts` that already differ from their sources on `main`. That is build output, not a hand edit.
 
 ## Documentation Impact
-`src/references/config-template.md` (`touch_paths_by_label` row), `src/references/forge-sync.md` (ingest template and `touch_paths` stamp paragraph) and `src/references/queue-dag.md` (`default_touch_paths` is the last-resort stamp). All three are updated in the PR, as the documentation-integration-floor ruling requires. No `ARCHITECTURE.md`, `DESIGN.md` or ADR change.
+`src/references/config-template.md` (`touch_paths_by_label` row), `src/references/forge-sync.md` (ingest template and `touch_paths` stamp paragraph). Both are updated in the PR, as the documentation-integration-floor ruling requires. No `ARCHITECTURE.md`, `DESIGN.md` or ADR change.
 
 ## Task Steps
 1. `backlog-hygiene.ts`: export `extractPathTokens` (was module-private).
@@ -41,7 +40,7 @@ Plus all generated dist trees per `scripts/lib/build/targets.ts`. The same rebui
 - AC3: the label map beats path tokens on ingest. Test: `the label map beats path tokens in the title or body on ingest`.
 - AC4: the label map beats path tokens on reconcile (a text-stamped entry is re-stamped to the mapped paths). Test: `on reconcile the label map still beats path tokens: a text-stamped entry is re-stamped to the mapped paths`.
 - AC5: reconcile upgrades a legacy `default_touch_paths` entry via path tokens. A planner-authored `touch_paths` is preserved even when the labels change. Test: `reconcile upgrades legacy default_touch_paths via path-token fallback while preserving planner-authored touch_paths`.
-- AC6: the docs state the three-tier order (`config-template.md`, `forge-sync.md`, `queue-dag.md`). No code test. Verified by `bun run build` mirror parity plus `bun run verify`.
+- AC6: the docs state the three-tier order (`config-template.md`, `forge-sync.md`; `queue-dag.md` keeps main's wording, which stays accurate, to avoid a V-STACK-02 overlap with #2199). No code test. Verified by `bun run build` mirror parity plus `bun run verify`.
 
 ## Task Breakdown
 - [x] **TDD Baseline Verification**: run the suite before changes. — **AC**: baseline pass counts quoted in the completion evidence.
