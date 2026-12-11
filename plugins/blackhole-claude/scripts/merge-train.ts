@@ -27,6 +27,7 @@ import {
 } from './lib/merge-gate/merge-train.ts';
 import { githubReadinessReader, prReadiness, type PrReadiness, type ReadinessGate } from './lib/merge-gate/pr-readiness.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
+import { refreshHeartbeatForCampaign } from './peer-campaigns.ts';
 
 // One merge-train step per call, backed by a queue file. The classification and state transitions
 // are `lib/merge-gate/merge-train.ts`; this file takes the lock, reads the forge, runs the merge
@@ -49,6 +50,8 @@ export type StepDeps = {
   updateBranch: (repo: string, pr: number, expectedHeadSha: string) => PrUpdateBranchResult;
   pendingLabel: string;
   pidAlive: (pid: number) => boolean;
+  /** Optional in-process peer heartbeat refresh; called once at the start of every step so a long turn keeps its lease. */
+  refreshHeartbeat?: () => void;
 };
 
 export type StepResult = {
@@ -172,6 +175,7 @@ const step = (queuePath: string, deps: StepDeps): StepResult => {
 
 /** One locked step. The lock covers load to persist and is released on every path, a throwing merge command included. */
 export const runStep = (queuePath: string, deps: StepDeps): StepRun => {
+  deps.refreshHeartbeat?.();
   const lock = acquireLock(`${queuePath}.lock`, { now: () => deps.now().getTime(), pidAlive: deps.pidAlive, leaseMs: MERGE_TRAIN_LOCK_LEASE_MS });
   if (lock === null) {
     return { exitCode: 0, result: { action: 'locked', pr: null, classes: [], refreshed_at: deps.now().toISOString() } };
@@ -195,6 +199,7 @@ export const makeDeps = (configPath: string): StepDeps => {
   const gate: ReadinessGate = { ...owner, gate_workflow: owner.gate_workflow };
   const required = requiredChecksFromConfig(config);
   const ignored = ignoredChecksFromConfig(config);
+  const campaignDir = path.dirname(path.resolve(configPath));
   return {
     now: () => new Date(),
     targetHealth: (repo, branch) => {
@@ -213,6 +218,9 @@ export const makeDeps = (configPath: string): StepDeps => {
     updateBranch: updatePrBranch,
     pendingLabel: gate.pending_label,
     pidAlive: processAlive,
+    refreshHeartbeat: () => {
+      refreshHeartbeatForCampaign(campaignDir);
+    },
   };
 };
 

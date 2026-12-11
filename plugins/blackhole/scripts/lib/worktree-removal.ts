@@ -117,10 +117,17 @@ const recentActivity = (wt: RemovalTarget, ctx: RemovalContext, graceMs: number)
   return age < graceMs ? refuse('recent-activity') : null;
 };
 
+/** True only when git answers exit 0; "no", an unknown object and any error all read as false. */
+const isAncestor = (git: GitRunner, cwd: string, ancestor: string, descendant: string): boolean =>
+  git(cwd, ['merge-base', '--is-ancestor', ancestor, descendant]).ok;
+
 type Proof = 'proven' | 'unpushed' | 'unproven';
 
 /**
- * "Nothing unpushed" from refs alone, cheapest first. P2: HEAD is a merged PR head. P1: no commit
+ * "Nothing unpushed" from refs alone, cheapest first. P2: HEAD is a merged PR head. P2b: HEAD is an
+ * ancestor of a merged PR head, so every commit it holds was pushed and merged even when the PR head
+ * moved on and the squash no longer merges cleanly. A commit beyond the PR head is not an ancestor and
+ * falls through. P1: no commit
  * reachable from HEAD is missing from the remote's refs. P3: merging HEAD into the remote target
  * changes nothing (squash merges). A proof that errors is `unproven`; all proofs answering "no" is
  * `unpushed`.
@@ -130,6 +137,7 @@ const unpushedProof = (wt: RemovalTarget, ctx: RemovalContext): Proof => {
   if (!headRes.ok) return 'unproven';
   const head = headRes.stdout.trim().toLowerCase();
   if (wt.mergedHeads?.some((h) => h.toLowerCase() === head)) return 'proven';
+  if (wt.mergedHeads?.some((h) => isAncestor(ctx.git, wt.path, 'HEAD', h))) return 'proven';
 
   let errored = false;
   const pushed = ctx.git(wt.path, ['rev-list', '-n1', 'HEAD', '--not', `--remotes=${ctx.remote}`]);
@@ -196,7 +204,7 @@ const PROTECTED_BRANCH = /^(main|master|develop|dev|release\/.+|hotfix\/.+)$/;
 export type StaleWorktreeResult = {
   path: string;
   branch: string | null;
-  signal: 'merged' | 'gone' | null;
+  signal: 'merged' | 'gone' | 'detached' | null;
   outcome: 'removed' | 'would-remove' | 'refused' | 'skipped' | 'failed';
   reason?: StaleReason;
   /** git's stderr for a `failed` removal. */
@@ -239,7 +247,7 @@ type Selection = { entry: WorktreeEntry; branch: string | null; skip?: StaleReas
 const select = (entry: WorktreeEntry, roots: readonly string[], opts: SweepStaleWorktreesOptions): Selection => {
   const branch = entry.branch ?? null;
   if (!isCampaignWorktreePath(opts.realpath(entry.path), roots)) return { entry, branch, skip: 'out-of-scope' };
-  if (!branch) return { entry, branch, skip: 'detached-head' };
+  if (!branch) return { entry, branch };
   if (PROTECTED_BRANCH.test(branch) || branch === opts.targetBranch) return { entry, branch, skip: 'protected-branch' };
   if (!branch.includes('/') || !ownLanes(opts.lane).has(branch.split('/')[0])) return { entry, branch, skip: 'other-lane' };
   return { entry, branch };
@@ -272,7 +280,7 @@ export async function sweepStaleWorktrees(opts: SweepStaleWorktreesOptions): Pro
   let lists: PrLists = { open: [], closed: [], openTruncated: false };
   let upstreamTrack = new Map<string, string>();
   let remoteRefs = new Map<string, string>();
-  if (selected.some((s) => s.skip === undefined)) {
+  if (selected.some((s) => s.skip === undefined && s.branch !== null)) {
     lists = await opts.prLists();
     upstreamTrack = readRefs(git, opts.repoRoot, '%(refname:short)\t%(upstream:track)', 'refs/heads/');
     remoteRefs = readRefs(git, opts.repoRoot, '%(refname)\t', `refs/remotes/${opts.remote}/`);
@@ -302,7 +310,22 @@ export async function sweepStaleWorktrees(opts: SweepStaleWorktreesOptions): Pro
       results.push({ ...base, signal: null, outcome: 'skipped', reason: s.skip });
       continue;
     }
-    const branch = s.branch as string;
+    if (s.branch === null) {
+      if (!isAncestor(git, s.entry.path, 'HEAD', `${opts.remote}/${opts.targetBranch}`)) {
+        results.push({ ...base, signal: null, outcome: 'skipped', reason: 'detached-head' });
+        continue;
+      }
+      const verdict = assessWorktreeRemoval({ path: s.entry.path, branch: null, locked: s.entry.locked }, ctx);
+      if (!verdict.ok) {
+        results.push({ ...base, signal: 'detached', outcome: 'refused', reason: verdict.reason });
+        continue;
+      }
+      const row: StaleWorktreeResult = { ...base, signal: 'detached', outcome: opts.dryRun ? 'would-remove' : 'removed' };
+      results.push(row);
+      if (!opts.dryRun) toRemove.push(row);
+      continue;
+    }
+    const branch = s.branch;
     const merged = lists.closed.filter((p) => p.headRefName === branch && p.state === 'MERGED');
     const hasClosed = lists.closed.some((p) => p.headRefName === branch);
     const gone = upstreamTrack.get(branch) === '[gone]' || (hasClosed && !remoteRefs.has(`refs/remotes/${opts.remote}/${branch}`));

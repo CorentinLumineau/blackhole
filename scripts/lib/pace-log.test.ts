@@ -314,4 +314,16 @@ describe('buildPaceRecord receipt', () => {
     appendPaceLog(file, buildPaceRecord(NOW, 1, pace, null));
     expect(readLatestPaceRecord(file)?.planned).toBe(1);
   });
+
+  test('appendPaceLog deduplicates by receipt_id without affecting non-receipt rows', () => {
+    const file = logPath();
+    appendPaceLog(file, buildPaceRecord(NOW, 1, pace, null));
+    appendPaceLog(file, buildPaceRecord(NOW + 10, 2, pace, null, null, receipt));
+    appendPaceLog(file, buildPaceRecord(NOW + 20, 2, pace, null, null, receipt, ghBudget('ok') as never));
+    const lines = fs.readFileSync(file, 'utf-8').trim().split('\n').map((l) => JSON.parse(l));
+    expect(lines).toHaveLength(2);
+    expect(lines[0].receipt).toBeUndefined();
+    expect(lines[1].receipt?.receipt_id).toBe('abc');
+    expect(lines[1].gh_budget?.verdict).toBe('ok');
+  });
 });

@@ -1,0 +1,246 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { readScope } from './forge-scope.ts';
+import { adapterForCampaign } from './lib/forge-adapter/for-campaign.ts';
+import type { ForgeAdapter, ForgeIssue } from './lib/forge-adapter/types.ts';
+import { readJsonFile } from './lib/fs.ts';
+import { MERGED_PR_LIMIT } from './lib/campaign-status/forge.ts';
+import { DONE_STATUSES } from './lib/campaign-status/queue.ts';
+import type { QueueJson } from './lib/campaign-status/types.ts';
+import { installStateFile } from './lib/state-write-guard.ts';
+import { readLaneConfig } from './lib/lane.ts';
+import { BLOCKED_RECHECK_COMMENT_CAP, blockedEntriesToRead, LINKED_PR_LANDED, OWNER_ASSOCIATIONS, OWNER_DECISION_COMMENT, prsOutsideWindow, syncQueue, type SyncInput, type SyncResult } from './lib/forge-sync.ts';
+import { readPrLanding, type PrLanding } from './lib/forge-adapter/pr-landing.ts';
+import { addPendingDecision, readPendingDecisions, writePendingDecisions } from './lib/campaign-status/pending-decisions.ts';
+import { ISSUE_LIMIT } from './lib/pareto-score.ts';
+import { peerClaims, type DetectResult } from './lib/peer-campaigns.ts';
+import { detectForCampaign, sessionIdentity } from './peer-campaigns.ts';
+import { migrateFindings } from './migrate-ledger-schema.ts';
+import { reconcileLedgerFromQueue, type LedgerFinding, type QueueReconcileSummary } from './triage-deferred-findings.ts';
+
+// Builds or refreshes `.blackhole/queue.json` from the forge (`forge-sync.md` § Queue builder script):
+// open and closed issues plus open and merged PRs, read through the configured forge's adapter.
+// Works from a fresh checkout holding only `config.json`: it also creates an empty findings ledger,
+// so `scripts/campaign-status.ts` can render the page right after. Nothing is written when a forge read fails.
+//
+// Single writer: the orchestrator is the only writer of `queue.json` (`blackhole-state.md`
+// § Single-writer invariant). Run this from the orchestrator's own turn, or when no orchestrator
+// runs (bootstrap, a fresh checkout). To keep the window for a lost concurrent write small, the
+// queue is read again just before the write and the sync is re-applied to that copy.
+
+const USAGE = 'Usage: bun run scripts/forge-sync.ts [--campaign-dir <dir>] [--lane <name>] [--dry-run]';
+
+type Config = { repo?: string; forge?: string; scope_milestone?: string; scope_labels?: string[]; audit_scope_labels?: string[]; default_touch_paths?: string[]; touch_paths_by_label?: Record<string, string[]>; size_label_prefix?: string; catchup?: unknown };
+
+/** Open issues, plus closed ones only when a live queue entry is missing from the open list; `openListComplete` when the open list fit its limit. */
+async function readIssues(adapter: ForgeAdapter, queue: QueueJson | null): Promise<{ issues: ForgeIssue[]; openListComplete: boolean }> {
+  const open = (await adapter.issueList({ state: 'open', limit: ISSUE_LIMIT })).filter((i) => i.state === 'OPEN');
+  const openNums = new Set(open.map((i) => String(i.number)));
+  const live = Object.entries(queue?.issues ?? {}).filter(([n, e]) => !DONE_STATUSES.includes(e.status ?? '') && !openNums.has(n));
+  // glab issue list takes one unpaged call that GitLab clamps to 100 rows, so its length proves nothing about completeness.
+  const openListComplete = adapter.forge !== 'gitlab' && open.length < ISSUE_LIMIT;
+  if (live.length === 0) return { issues: open, openListComplete };
+  const closed = (await adapter.issueList({ state: 'closed', limit: ISSUE_LIMIT })).filter((i) => i.state === 'CLOSED');
+  return { issues: [...open, ...closed], openListComplete };
+}
+
+export type ForgeSyncResult = SyncResult & {
+  ledgerSync?: { migrated: number; reconciled: QueueReconcileSummary; skipped: string[] };
+};
+
+export function summaryLine(r: ForgeSyncResult, scope: ReturnType<typeof readScope>): string {
+  const where = scope.milestone ? ` (scope: milestone ${scope.milestone})` : scope.labels?.length ? ` (scope: labels ${scope.labels.join(', ')})` : '';
+  const total = Object.keys(r.queue.issues).length;
+  const refs = (ns: number[]) => (ns.length ? ` (${ns.map((n) => `#${n}`).join(', ')})` : '');
+  const base = `Forge sync${where}: ${total} in queue, +${r.added.length} new${refs(r.added)}, ${r.closed.length} closed${refs(r.closed)}, ${r.linked.length} PR linked${refs(r.linked)}, ${r.landed.length} landed${refs(r.landed.map((l) => l.issue))}, ${r.released.length} released${refs(r.released.map((l) => l.issue))}, ${r.rechecked.length} rechecked${refs(r.rechecked.map((l) => l.issue))}`;
+  const ledger = r.ledgerSync;
+  if (!ledger || (ledger.migrated === 0 && ledger.reconciled.changed === 0 && ledger.skipped.length === 0)) return base;
+  const { deferredResolved, deferredReopened, openManualTriage } = ledger.reconciled;
+  const parts: string[] = [];
+  if (ledger.migrated > 0) parts.push(`${ledger.migrated} migrated`);
+  if (deferredResolved > 0) parts.push(`${deferredResolved} resolved`);
+  if (deferredReopened > 0) parts.push(`${deferredReopened} reopened`);
+  if (openManualTriage > 0) parts.push(`${openManualTriage} manual-triage`);
+  if (ledger.skipped.length > 0) parts.push(`${ledger.skipped.length} skipped (${ledger.skipped.join('; ')})`);
+  return `${base}, ledger: ${parts.join(', ')}`;
+}
+
+const readQueue = (queuePath: string): { raw: string | null; queue: QueueJson | null } => {
+  if (!fs.existsSync(queuePath)) return { raw: null, queue: null };
+  return { raw: fs.readFileSync(queuePath, 'utf8'), queue: readJsonFile(queuePath, queuePath) as QueueJson };
+};
+
+function install(livePath: string, archiveDir: string, value: unknown, entityKey: string): void {
+  const written = installStateFile({ livePath, archiveDir, content: `${JSON.stringify(value, null, 2)}\n`, entityKey });
+  if (!written.ok) throw new Error(`Refused to write ${livePath}: ${written.reason}`);
+}
+
+/** Serial landing reads of the PRs the `prList` window missed; a read that throws is an unreadable PR (null), recorded `unknown`. */
+async function readLandings(prs: number[], read: (pr: number) => PrLanding | null | Promise<PrLanding | null>): Promise<Record<number, PrLanding | null>> {
+  const out: Record<number, PrLanding | null> = {};
+  for (const n of prs) {
+    try {
+      out[n] = await read(n);
+    } catch {
+      out[n] = null;
+    }
+  }
+  return out;
+}
+
+/**
+ * The owner-decision recheck's reads: the latest `Owner decision PD-NN` comment of each selected
+ * blocked entry's issue, read serially, from an owner, member or collaborator only (`OWNER_ASSOCIATIONS`;
+ * the repo may be public). Entries a pending decision blocks are not read. Fails closed: a read that throws,
+ * an adapter without `issueComments` (nothing is read, the pending holds still apply) and a malformed
+ * `pending-decisions.json` (an answered id cannot be told from a pending one, so `holdAll` releases no entry on either leg) leave the entries blocked,
+ * and a failed read is repeated next sync.
+ */
+async function readOwnerDecisions(adapter: ForgeAdapter, campaignDir: string, queue: QueueJson | null, issues: ForgeIssue[], readAt: string): Promise<NonNullable<SyncInput['blockedRecheck']> | undefined> {
+  let pendingIds: Set<string>;
+  let pendingBlocks: Set<string>;
+  try {
+    const pending = readPendingDecisions(campaignDir).decisions;
+    pendingIds = new Set(pending.map((d) => d.id));
+    pendingBlocks = new Set(pending.flatMap((d) => d.blocks.map(String)));
+  } catch (error) {
+    console.error(`forge-sync: owner-decision recheck skipped: ${error instanceof Error ? error.message : String(error)}; no blocked entry is released`);
+    return { ownerDecisions: {}, pendingIds: new Set(), pendingBlocks: new Set(), readAt, holdAll: true };
+  }
+  const ownerDecisions: Record<string, { id: string; at: string | null }> = {};
+  const read = new Set<string>();
+  let failures = 0;
+  const readComments = adapter.issueComments?.bind(adapter);
+  const selected = readComments ? blockedEntriesToRead(queue, issues, BLOCKED_RECHECK_COMMENT_CAP, pendingBlocks) : [];
+  for (const n of selected) {
+    try {
+      const comments = await (readComments as NonNullable<typeof readComments>)(n);
+      read.add(String(n));
+      const latest = [...comments].reverse().find((c) => OWNER_DECISION_COMMENT.test(c.body) && OWNER_ASSOCIATIONS.has((c.authorAssociation ?? '').toUpperCase()));
+      if (latest) ownerDecisions[String(n)] = { id: (OWNER_DECISION_COMMENT.exec(latest.body) as RegExpExecArray)[1].toUpperCase(), at: latest.createdAt };
+    } catch {
+      failures += 1;
+    }
+  }
+  if (selected.length > 0 && failures === selected.length) console.error(`forge-sync: owner-decision recheck read no comments (${failures} failed); blocked entries stay blocked`);
+  return { ownerDecisions, pendingIds, pendingBlocks, readAt, read };
+}
+
+/**
+ * Parks one owner decision per entry whose linked PR merged while its issue stays open. Written before
+ * the queue install: a failed install re-runs the transition, and the same question is never listed twice.
+ */
+function parkLanded(campaignDir: string, result: SyncResult, now: string): void {
+  if (result.landed.length === 0) return;
+  let file = readPendingDecisions(campaignDir);
+  for (const { issue, pr } of result.landed) {
+    ({ file } = addPendingDecision(file, {
+      question: `PR #${pr} merged but issue #${issue} is still open: close the issue, or re-route the remainder?`,
+      options: [
+        { label: 'Close the issue', consequence: `#${issue} is done with PR #${pr}; the entry closes on the next sync` },
+        { label: 'Re-route the remainder', consequence: `the rest of #${issue} is planned again as a new PR` },
+      ],
+      recommended: 0,
+      evidence: `The queue entry linked PR #${pr}; the forge reports it merged, and the issue has no closing keyword to close it.`,
+      blocks: [issue],
+      gate: LINKED_PR_LANDED,
+      created_at: now,
+    }));
+  }
+  writePendingDecisions(campaignDir, file);
+}
+
+/**
+ * Reads the forge and writes `queue.json` (and an empty ledger when none exists). `adapter` replaces
+ * the configured forge's, `peers` the clone's peer registry read (`peer-campaigns.ts detect`,
+ * read-only) and `readLanding` the REST landing read of a PR outside the `prList` window, for a test. Outside a git repo there is no registry, so no peer.
+ */
+export async function runForgeSync(
+  campaignDir: string,
+  opts: { adapter?: ForgeAdapter; now?: string; dryRun?: boolean; lane?: string; peers?: DetectResult | null; readLanding?: (pr: number) => PrLanding | null | Promise<PrLanding | null> } = {},
+): Promise<ForgeSyncResult> {
+  const configPath = path.join(campaignDir, 'config.json');
+  if (!fs.existsSync(configPath)) throw new Error(`No ${configPath}: forge-sync builds the queue of an existing campaign config.`);
+  const config = readJsonFile(configPath, configPath) as Config;
+  if (!config.repo && !opts.adapter) throw new Error(`${configPath} has no "repo": the forge cannot be read.`);
+  const queuePath = path.join(campaignDir, 'queue.json');
+  const first = readQueue(queuePath);
+  const adapter = opts.adapter ?? adapterForCampaign(campaignDir, { repo: config.repo as string, forge: config.forge });
+  const scope = readScope(config);
+  const { issues, openListComplete } = await readIssues(adapter, first.queue);
+  const prs = await adapter.prList({ state: 'all', limit: MERGED_PR_LIMIT });
+  const now = opts.now ?? new Date().toISOString();
+  const laneConfig = readLaneConfig(config);
+  const lane = opts.lane ?? laneConfig.lane;
+  const detected = opts.peers === undefined ? detectForCampaign(campaignDir) : opts.peers;
+  const peers = {
+    peerClaims: peerClaims(detected?.peers ?? []),
+    peersUnreadable: (detected?.unreadable ?? 0) > 0,
+    selfSession: sessionIdentity(campaignDir).session ?? undefined,
+    livePeerSessions: (detected?.peers ?? []).map((p) => p.session),
+  };
+  const landings = await readLandings(prsOutsideWindow(first.queue, issues, prs), opts.readLanding ?? ((n) => (config.repo ? readPrLanding(adapter.forge, config.repo, n) : null)));
+  const closeIfUnlisted = openListComplete ? new Set(Object.keys(first.queue?.issues ?? {})) : undefined;
+  const blockedRecheck = await readOwnerDecisions(adapter, campaignDir, first.queue, issues, now);
+  const sync = (queue: QueueJson | null) => syncQueue({ queue, issues, prs, scope, config, now, lane, claimLeaseHours: laneConfig.leaseHours, landings, closeIfUnlisted, blockedRecheck, ...peers });
+  if (opts.dryRun) return sync(first.queue);
+
+  // Re-read: a write made while the forge was being read is kept, and the sync applies on top of it.
+  const latest = readQueue(queuePath);
+  const result: ForgeSyncResult = sync(latest.raw === first.raw ? first.queue : latest.queue);
+  const archiveDir = path.join(campaignDir, 'archive');
+  parkLanded(campaignDir, result, now);
+  install(queuePath, archiveDir, result.queue, 'issues');
+  const ledgerPath = path.join(campaignDir, 'findings-ledger.json');
+  if (!fs.existsSync(ledgerPath)) {
+    install(ledgerPath, archiveDir, { refreshed_at: now, next_id: 1, findings: [] }, 'findings');
+  } else {
+    const ledger = readJsonFile(ledgerPath, ledgerPath) as { findings?: unknown[]; [key: string]: unknown };
+    // One un-migratable row (e.g. issue_ref "n/a") is skipped and reported, never fatal to the sync.
+    const skipped: string[] = [];
+    let changed = 0;
+    const migrated = (ledger.findings ?? []).map((row) => {
+      try {
+        const one = migrateFindings([row], { repo: config.repo });
+        changed += one.changed;
+        return one.migrated[0];
+      } catch (error) {
+        skipped.push(error instanceof Error ? error.message : String(error));
+        return row;
+      }
+    });
+    const { findings: reconciledFindings, summary: reconciled } = reconcileLedgerFromQueue(
+      migrated as unknown as LedgerFinding[],
+      result.queue.issues ?? {},
+      now,
+    );
+    result.ledgerSync = { migrated: changed, reconciled, skipped };
+    if (changed > 0 || reconciled.changed > 0) {
+      install(ledgerPath, archiveDir, { ...ledger, refreshed_at: now, findings: reconciledFindings }, 'findings');
+    }
+  }
+  return result;
+}
+
+async function main(): Promise<void> {
+  const flags = parseFlags(process.argv.slice(2));
+  const unknown = unknownFlagKeys(flags, ['campaign-dir', 'dry-run', 'lane']);
+  if (unknown.length) {
+    console.error(`Unknown flag(s): ${unknown.join(', ')}\n${USAGE}`);
+    process.exit(2);
+  }
+  const dir = typeof flags['campaign-dir'] === 'string' ? flags['campaign-dir'] : '.blackhole';
+  const campaignDir = path.resolve(process.cwd(), dir);
+  try {
+    const result = await runForgeSync(campaignDir, { dryRun: flags['dry-run'] === true, lane: typeof flags.lane === 'string' ? flags.lane : undefined });
+    if (flags['dry-run'] === true) console.log(JSON.stringify(result.queue, null, 2));
+    const config = readJsonFile(path.join(campaignDir, 'config.json'), 'config.json') as Config;
+    console.log(summaryLine(result, readScope(config)));
+  } catch (error) {
+    console.error(`forge-sync: ${error instanceof Error ? error.message : String(error)}`);
+    process.exit(1);
+  }
+}
+
+if (import.meta.main) await main();

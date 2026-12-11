@@ -317,7 +317,7 @@ describe('forge-sync peer holds (ADR-057)', () => {
   test("a host-scoped session never holds against its own prior session's record", async () => {
     const { campaignA } = twoWorktrees();
     const prior = 'eeeeeeee-0000-4000-8000-00000000000e';
-    const dead = spawnSync('true').pid;
+    const dead = spawnSync(process.execPath, ['-e', '']).pid;
     await asHost(prior, dead, () => expect(peerCampaigns(['heartbeat', '--turn', '1', '--campaign-dir', campaignA]).code).toBe(0));
     const r = await asHost('ffffffff-0000-4000-8000-00000000000f', process.pid, () =>
       runForgeSync(campaignA, { adapter: adapter(), now: new Date().toISOString(), dryRun: true }),

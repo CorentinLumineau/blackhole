@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { makeTempDir } from './lib/fs.ts';
+import { withTempDir } from './lib/test-fixtures.ts';
 import type { OpenPrSnapshot, SnapshotPr } from './lib/open-pr-snapshot.ts';
 import { evaluateGuard } from './native-stack.ts';
 
@@ -55,21 +55,23 @@ describe('CLI', () => {
   });
 
   test('0: without a recorded available stack API the guard allows and reads nothing', () => {
-    const root = makeTempDir('native-stack-cli-');
-    fs.mkdirSync(path.join(root, '.blackhole'));
-    fs.writeFileSync(path.join(root, '.blackhole', 'run-context.json'), JSON.stringify({ stack_api: { status: 'unavailable', reason: null } }));
-    const r = run(['guard', '--action', 'retarget', '--pr', '5', '--repo-slug', 'o/r', '--repo-root', root]);
-    expect(r.exitCode).toBe(0);
-    expect(r.stdout.toString()).toContain('allowed');
+    withTempDir('native-stack-cli-', (root) => {
+      fs.mkdirSync(path.join(root, '.blackhole'));
+      fs.writeFileSync(path.join(root, '.blackhole', 'run-context.json'), JSON.stringify({ stack_api: { status: 'unavailable', reason: null } }));
+      const r = run(['guard', '--action', 'retarget', '--pr', '5', '--repo-slug', 'o/r', '--repo-root', root]);
+      expect(r.exitCode).toBe(0);
+      expect(r.stdout.toString()).toContain('allowed');
+    });
   });
 
   test('3: a recorded available API whose forge read fails is could-not-decide, never allowed', () => {
-    const root = makeTempDir('native-stack-cli-');
-    fs.mkdirSync(path.join(root, '.blackhole'));
-    fs.writeFileSync(path.join(root, '.blackhole', 'run-context.json'), JSON.stringify({ stack_api: { status: 'available', reason: null } }));
-    const r = Bun.spawnSync([process.execPath, 'run', path.join(import.meta.dir, 'native-stack.ts'), 'guard', '--action', 'merge', '--pr', '1', '--repo-slug', 'o/r', '--repo-root', root], {
-      env: { ...process.env, PATH: '/nonexistent', GH_TOKEN: '', GITHUB_TOKEN: '' },
+    withTempDir('native-stack-cli-', (root) => {
+      fs.mkdirSync(path.join(root, '.blackhole'));
+      fs.writeFileSync(path.join(root, '.blackhole', 'run-context.json'), JSON.stringify({ stack_api: { status: 'available', reason: null } }));
+      const r = Bun.spawnSync([process.execPath, 'run', path.join(import.meta.dir, 'native-stack.ts'), 'guard', '--action', 'merge', '--pr', '1', '--repo-slug', 'o/r', '--repo-root', root], {
+        env: { ...process.env, PATH: '/nonexistent', GH_TOKEN: '', GITHUB_TOKEN: '' },
+      });
+      expect(r.exitCode).toBe(3);
     });
-    expect(r.exitCode).toBe(3);
   });
 });

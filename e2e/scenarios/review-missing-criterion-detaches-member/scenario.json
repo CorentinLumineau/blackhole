@@ -1,0 +1,66 @@
+{
+  "id": "review-missing-criterion-detaches-member",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [
+    {
+      "run": "forge-sync"
+    },
+    {
+      "run": "wave-plan",
+      "args": [
+        "plan",
+        "--pace",
+        ".blackhole/e2e-pace.json",
+        "--usage",
+        ".blackhole/e2e-usage.json",
+        "--resource",
+        ".blackhole/e2e-resource.json"
+      ]
+    },
+    {
+      "forge_event": "open-pr",
+      "issue": 11,
+      "branch": "blackhole/issue-11-12",
+      "body": "Closes #11\n\nCloses #12"
+    },
+    {
+      "run": "forge-sync"
+    },
+    {
+      "forge_event": "review",
+      "pr": 13,
+      "event": "REQUEST_CHANGES",
+      "body": "Criterion #12.1 missing; detach #12"
+    },
+    {
+      "run": "review-aggregate",
+      "args": [
+        "--reviewer-file",
+        ".blackhole/reviewer-output.json",
+        "--issue-ref",
+        "11",
+        "--pr-ref",
+        "13",
+        "--reviewer-agent",
+        "reviewer",
+        "--audit-context-file",
+        ".blackhole/audit-context.json",
+        "--plan-file",
+        ".blackhole/group-plan.md",
+        "--pr-body-file",
+        ".blackhole/pr-body.md",
+        "--group-members",
+        "11,12"
+      ]
+    },
+    {
+      "forge_event": "edit-pr",
+      "pr": 13,
+      "body": "Closes #11"
+    },
+    {
+      "run": "forge-sync"
+    }
+  ]
+}

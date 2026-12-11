@@ -54,9 +54,9 @@ export const REVIEWER_HOOKS_CLAIM_AUDIT_REQUIRED_MARKERS = [
 export const checkReviewerHooksClaimAuditGrounding = (): CheckResult => {
   const missing = findMissingGateMarkers(read('src/references/audit-modules/30-v-test09-hooks-claim-audit.md'), REVIEWER_HOOKS_CLAIM_AUDIT_REQUIRED_MARKERS);
   if (missing.length) {
-    return { id: 'V-TEST-09', ok: false, detail: missing.map((m) => `reviewer.md missing "${m}"`).join('; ') };
+    return { id: 'V-TEST-09-HOOKS', ok: false, detail: missing.map((m) => `reviewer.md missing "${m}"`).join('; ') };
   }
-  return { id: 'V-TEST-09', ok: true };
+  return { id: 'V-TEST-09-HOOKS', ok: true };
 };
 
 // ADR-007 T5/R2': domain entrypoint — see agents.check.ts's runChecks doc comment for the shared

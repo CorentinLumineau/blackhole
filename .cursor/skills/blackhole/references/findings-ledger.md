@@ -47,7 +47,7 @@ Path: `.blackhole/findings-ledger.json` (gitignored at runtime).
 | `occurrences` | number \| absent | ADR-042 (issue #893) — legacy hook-derived rows only (`V-HOOK-01`/`V-HOOK-02`/`V-HOOK-03` from earlier campaigns, still valid; nothing writes them now). Counts how many events collapsed into this class-identity row (`vcode`, `pattern_id`, `worktree`); absent on every non-hook row |
 | `last_seen_at` | ISO timestamp \| absent | ADR-042 (issue #893) — paired with `occurrences`: bumped every time a recurrence of the same class is ingested; absent on every non-hook row |
 
-Legacy statuses `archived`, `retracted`, `wontfix` and `fixed` are not part of the closed set above: the write guard refuses a new or changed row carrying one, `V-LEDGER-01` reports it, and `bun run --cwd "${BLACKHOLE_PLUGIN_ROOT:-vendor/blackhole}" scripts/migrate-ledger-schema.ts --ledger <abs path>` (the `--ledger` flag points it at a consumer ledger) rewrites it to `resolved`, `wrong`, `not-worth` and `fixed-in-pr`.
+Legacy statuses `archived`, `retracted`, `wontfix` and `fixed` are not part of the closed set above: the write guard refuses a new or changed row carrying one, `V-LEDGER-01` reports it, and `bun run --cwd "${BLACKHOLE_PLUGIN_ROOT:-vendor/blackhole}" "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/migrate-ledger-schema.ts --ledger <abs path>` (the `--ledger` flag points it at a consumer ledger) rewrites it to `resolved`, `wrong`, `not-worth` and `fixed-in-pr`.
 
 ### id shape & next-id computation
 
@@ -145,7 +145,7 @@ a new, distinct finding sharing the resolved row's key.
 2. **Validate** before any read-dependent step:
 
 ```bash
-bun run scripts/lib/state-write-guard.ts --tmp .blackhole/findings-ledger.json --entity-key findings
+bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/lib/state-write-guard.ts --tmp .blackhole/findings-ledger.json --entity-key findings
 ```
 
 Never `jq empty` alone — `blackhole-state.md` § Write protocol.
@@ -185,7 +185,7 @@ See `phase-review.md` § Checklist for the orchestrator-side mechanism.
 # Pseudocode: orchestrator builds JSON patch, writes via jq
 jq '.findings += [$new] | .next_id += 1 | .refreshed_at = (now | todate)' \
   .blackhole/findings-ledger.json > .blackhole/findings-ledger.json.tmp \
-  && bun run scripts/lib/state-write-guard.ts --tmp .blackhole/findings-ledger.json.tmp \
+  && bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/lib/state-write-guard.ts --tmp .blackhole/findings-ledger.json.tmp \
        --live .blackhole/findings-ledger.json --entity-key findings \
   && mv .blackhole/findings-ledger.json.tmp .blackhole/findings-ledger.json
 ```
@@ -197,7 +197,7 @@ jq '.findings += [$new] | .next_id += 1 | .refreshed_at = (now | todate)' \
 5. **Deferral** — never set `status: deferred` without filing issue first:
 
 ```bash
-scope_args=$(bun scripts/forge-scope.ts create-args) || exit 1
+scope_args=$(bun "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/forge-scope.ts create-args) || exit 1
 gh issue create --title "..." --body "..." \
   $scope_args
 # then append with deferred_to_issue: <number>

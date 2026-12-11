@@ -16,6 +16,8 @@ const STATE: Record<string, string | Buffer> = {
 };
 const MACHINE_ONLY: Record<string, string> = {
   '.blackhole/run-context.json': '{}',
+  '.blackhole/doc-health.json': '{}',
+  '.blackhole/plugin-update.json': '{}',
   '.blackhole/pace-log.jsonl': '{}',
   '.blackhole/usage-history.jsonl': '{}',
   '.blackhole/worker-context.json': '{}',
@@ -92,6 +94,23 @@ describe('state branch store (ADR-049)', () => {
       }
       for (const rel of Object.keys(MACHINE_ONLY)) expect(fs.existsSync(path.join(b, rel))).toBe(false);
       expect(listStateFiles(b)).toEqual(Object.keys(STATE).sort());
+    });
+  });
+
+  test('many state files, including names with spaces, restore byte-for-byte', () => {
+    withRemote((clone) => {
+      const a = clone('a');
+      const files: Record<string, string> = {
+        '.blackhole/plans/issue 12 - draft.md': '# Plan with a spaced name\n',
+        '.blackhole/reviews/ leading space.md': 'leading space\n',
+      };
+      for (let i = 0; i < 150; i++) files[`.blackhole/plans/issue-${i}.md`] = `# Plan ${i}\n`;
+      write(a, files);
+      expect(pushState(a, 'many')).toMatchObject({ status: 'pushed', files: Object.keys(files).length });
+
+      const b = clone('b');
+      expect(pullState(b).status).toBe('restored');
+      for (const [rel, content] of Object.entries(files)) expect(fs.readFileSync(path.join(b, rel), 'utf-8')).toBe(content);
     });
   });
 

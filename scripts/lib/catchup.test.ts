@@ -243,3 +243,28 @@ describe('readPacing', () => {
     expect(readPacing(r, preset, NOW)).toMatchObject({ floor_pct: 51.43, five_hour_line_pct: 48 });
   });
 });
+
+describe('workersAtFloor autoscaling (parallelMax: null)', () => {
+  test('autoscales past 4 from the smaller 5h/weekly gap when parallelMax is null', () => {
+    // 1 h left on 5h window (240/300 min elapsed -> 64% line); used 10% -> gap 54 -> 7 workers; weekly gap 41.43 -> 276 workers.
+    const reading = { seven_day: { used_percentage: 10, resets_at: RESET }, five_hour: { used_percentage: 10, resets_at: NOW + HOUR } };
+    const auto = workersAtFloor(reading, NOW, budget, null, WEEK_LINE, preset);
+    expect(auto).toMatchObject({ verdict: 'GO', workers: 7 });
+    expect(auto.reasons[0]).toContain('; autoscaled)');
+
+    const capped = workersAtFloor(reading, NOW, budget, 4, WEEK_LINE, preset);
+    expect(capped).toMatchObject({ verdict: 'GO', workers: 4 });
+    expect(capped.reasons[0]).toContain('capped at 4');
+  });
+
+  test('weekly-only plan autoscales from the weekly gap when parallelMax is null', () => {
+    const auto = workersAtFloor(limits(40, null), NOW, budget, null, WEEK_LINE, preset);
+    // weekGap = 11.43; floor(11.43 / 0.15) = 76
+    expect(auto).toMatchObject({ verdict: 'GO', workers: 76 });
+    expect(auto.reasons[0]).toContain('; autoscaled)');
+
+    const capped = workersAtFloor(limits(40, null), NOW, budget, 4, WEEK_LINE, preset);
+    expect(capped).toMatchObject({ verdict: 'GO', workers: 4 });
+    expect(capped.reasons[0]).toContain('capped at 4');
+  });
+});

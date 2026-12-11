@@ -16,11 +16,11 @@ export const STATE_DIR = '.blackhole';
  * inboxes, write intermediates, and signals that describe this machine (each is re-derived on
  * the next one). Everything else under `.blackhole/` is campaign state. */
 const EXCLUDED_DIRS = new Set(['.tmp', 'hook-events', 'archive']);
-const MACHINE_FILES = new Set(['run-context.json', 'doc-health.json', 'pace-log.jsonl', 'usage-history.jsonl', 'worker-context.json', 'wave-plan.json', 'wave-receipt.json']);
+const MACHINE_FILES = new Set(['run-context.json', 'doc-health.json', 'plugin-update.json', 'pace-log.jsonl', 'usage-history.jsonl', 'worker-context.json', 'wave-plan.json', 'wave-receipt.json']);
 const isExcludedFile = (rel: string, name: string): boolean =>
   name.endsWith('.tmp') || (rel === STATE_DIR && MACHINE_FILES.has(name));
 
-const git = (cwd: string, args: string[], env?: NodeJS.ProcessEnv, input?: string): string => {
+export const git = (cwd: string, args: string[], env?: NodeJS.ProcessEnv, input?: string): string => {
   const result = spawnSync('git', args, { cwd, encoding: 'utf-8', env: env ? { ...process.env, ...env } : process.env, input, maxBuffer: FORGE_CLI_MAX_BUFFER });
   if (result.error) throw new Error(`git ${args.join(' ')}: ${result.error.message}`);
   if (result.status !== 0) throw new Error(`git ${args.join(' ')}: ${result.stderr.trim()}`);
@@ -72,9 +72,10 @@ export const pushState = (repoRoot: string, message: string, remote = 'origin'):
   const indexFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'blackhole-state-')), 'index');
   try {
     const env = { GIT_INDEX_FILE: indexFile };
-    const cacheinfo = files
-      .map((rel) => `100644 ${git(repoRoot, ['hash-object', '-w', '--', rel])}\t${rel}`)
-      .join('\n');
+    // One git process for every file: a spawn per file costs ~3 ms, paid at every turn end.
+    const hashes = git(repoRoot, ['hash-object', '-w', '--stdin-paths'], undefined, `${files.join('\n')}\n`).split('\n');
+    if (hashes.length !== files.length) throw new Error(`git hash-object returned ${hashes.length} hashes for ${files.length} state files`);
+    const cacheinfo = files.map((rel, i) => `100644 ${hashes[i]}\t${rel}`).join('\n');
     git(repoRoot, ['update-index', '--add', '--index-info'], env, `${cacheinfo}\n`);
     const tree = git(repoRoot, ['write-tree'], env);
 

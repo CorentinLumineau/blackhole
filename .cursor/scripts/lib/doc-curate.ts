@@ -1,0 +1,311 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import { findStaleDeprecatedDocs } from '../checks/doc-health.check.ts';
+import { parseFrontmatterFields, parseMdFrontmatter } from './build/content.ts';
+import { DOC_HEALTH_THRESHOLDS } from './build/facts.ts';
+import { byPathByteOrder, walkMdFilesAbs } from './check-common.ts';
+import { resolveDocContract, type ArchiveRule } from './doc-contract.ts';
+import {
+  ROOT_DOC_INDEX_PATH,
+  isArchivedDocPath,
+  isRegenerableRootIndex,
+  renderRootIndexFile,
+} from './doc-index-generate.ts';
+
+export type ArchivableDoc = {
+  path: string;
+  from: string;
+  to: string;
+};
+
+export type SkippedDoc = {
+  path: string;
+  reason: string;
+};
+
+export type ArchivePlan = {
+  archivable: ArchivableDoc[];
+  skipped: SkippedDoc[];
+};
+
+export type IndexDelta = {
+  action: 'remove';
+  path: string;
+  from: string;
+  to: string;
+};
+
+export type ArchiveOutcome = ArchivePlan & {
+  moved: string[];
+  index_regenerated: boolean;
+  index_deltas: IndexDelta[];
+};
+
+const MAX_SCAN_FILE_BYTES = 1_048_576;
+const FRONTMATTER_RE = /^(---\r?\n)([\s\S]*?)(\r?\n---)/;
+
+const toPosix = (relPath: string): string => relPath.split(path.sep).join('/');
+
+const isExcludedDocPath = (relPath: string, rule: ArchiveRule): boolean =>
+  path.basename(relPath) === 'INDEX.md' || relPath.startsWith('decisions/') || isArchivedDocPath(relPath, rule);
+
+/**
+ * Bounded walk of `repoRoot` outside `documentation/`, skipping dot-directories, `node_modules`,
+ * files larger than 1 MB, and binary files. Returns the first citing repo-relative path per
+ * candidate needle (`documentation/<relPath>`).
+ */
+const findOutsideCitations = (repoRoot: string, candidates: string[]): Map<string, string> => {
+  const citations = new Map<string, string>();
+  if (candidates.length === 0) return citations;
+
+  const remaining = new Set(candidates);
+  const stack = [repoRoot];
+
+  while (stack.length > 0 && remaining.size > 0) {
+    const dir = stack.pop()!;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    } catch {
+      continue;
+    }
+
+    for (const entry of entries) {
+      if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
+      if (dir === repoRoot && entry.name === 'documentation') continue;
+
+      const abs = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        stack.push(abs);
+        continue;
+      }
+      if (!entry.isFile()) continue;
+
+      let stat: fs.Stats;
+      try {
+        stat = fs.statSync(abs);
+      } catch {
+        continue;
+      }
+      if (stat.size > MAX_SCAN_FILE_BYTES) continue;
+
+      const buf = fs.readFileSync(abs);
+      if (buf.includes(0)) continue;
+      const text = buf.toString('utf-8');
+      const rel = toPosix(path.relative(repoRoot, abs));
+
+      for (const candidate of [...remaining]) {
+        if (text.includes(`documentation/${candidate}`)) {
+          citations.set(candidate, rel);
+          remaining.delete(candidate);
+        }
+      }
+    }
+  }
+
+  return citations;
+};
+
+/**
+ * Plans which deprecated docs past `DOC_HEALTH_THRESHOLDS.deprecationWindowDays` can be moved to
+ * `documentation/_archive/`. Read-only — leaves the filesystem untouched.
+ */
+export const planArchive = (repoRoot: string, now: Date = new Date()): ArchivePlan => {
+  const docsDir = path.join(repoRoot, 'documentation');
+  const rule = resolveDocContract(repoRoot).contract.archive;
+  if (!fs.existsSync(docsDir) || !fs.statSync(docsDir).isDirectory()) {
+    return { archivable: [], skipped: [] };
+  }
+
+  const docs = walkMdFilesAbs(docsDir)
+    .map((abs) => {
+      const relPath = toPosix(path.relative(docsDir, abs));
+      const fm = parseFrontmatterFields(parseMdFrontmatter(fs.readFileSync(abs, 'utf-8')).frontmatter);
+      return { relPath, status: fm.status ?? '', lastUpdated: fm.last_updated ?? '' };
+    })
+    .sort((a, b) => byPathByteOrder({ path: a.relPath }, { path: b.relPath }));
+
+  const stale = findStaleDeprecatedDocs(docs, DOC_HEALTH_THRESHOLDS.deprecationWindowDays, now, rule);
+  const needsCitationScan: string[] = [];
+  const archivable: ArchivableDoc[] = [];
+  const skipped: SkippedDoc[] = [];
+
+  for (const relPath of stale) {
+    const destAbs = path.join(docsDir, rule.segment, relPath);
+    if (fs.existsSync(destAbs)) {
+      skipped.push({ path: relPath, reason: `destination already exists: documentation/${rule.segment}/${relPath}` });
+    } else {
+      needsCitationScan.push(relPath);
+    }
+  }
+
+  const citations = findOutsideCitations(repoRoot, needsCitationScan);
+  for (const relPath of needsCitationScan) {
+    const citingFile = citations.get(relPath);
+    if (citingFile !== undefined) {
+      skipped.push({ path: relPath, reason: `cited outside documentation/ by ${citingFile}` });
+    } else {
+      archivable.push({
+        path: relPath,
+        from: `documentation/${relPath}`,
+        to: `documentation/${rule.segment}/${relPath}`,
+      });
+    }
+  }
+
+  return { archivable, skipped };
+};
+
+const rewriteToken = (raw: string, rewrites: Map<string, string>): string => {
+  const match = raw.match(/^(\s*)(['"]?)(.*?)\2(\s*)$/);
+  if (!match) return raw;
+  const [, lead, quote, inner, trail] = match;
+  const replacement = rewrites.get(inner);
+  return replacement === undefined ? raw : `${lead}${quote}${replacement}${quote}${trail}`;
+};
+
+const rewriteArchivedMetadata = (content: string, today: string): string => {
+  const match = FRONTMATTER_RE.exec(content);
+  if (!match) return content;
+  const eol = match[1].endsWith('\r\n') ? '\r\n' : '\n';
+  let block = match[2].replace(/^status:[ \t]*.*$/m, 'status: archived');
+  if (/^last_updated:/m.test(block)) {
+    block = block.replace(/^last_updated:[ \t]*.*$/m, `last_updated: ${today}`);
+  } else {
+    block = `${block}${eol}last_updated: ${today}`;
+  }
+  return match[1] + block + content.slice(match[0].length - match[3].length);
+};
+
+const rewriteSupersedesAndRelated = (content: string, rewrites: Map<string, string>): string => {
+  if (rewrites.size === 0) return content;
+  const match = FRONTMATTER_RE.exec(content);
+  if (!match) return content;
+  const eol = match[1].endsWith('\r\n') ? '\r\n' : '\n';
+  const lines = match[2].split(/\r?\n/);
+  let inRelatedList = false;
+
+  const updated = lines.map((line) => {
+    const supMatch = line.match(/^(supersedes:[ \t]*)(.+)$/);
+    if (supMatch) {
+      inRelatedList = false;
+      return `${supMatch[1]}${rewriteToken(supMatch[2], rewrites)}`;
+    }
+    const relInline = line.match(/^(related:[ \t]*\[)(.*)(\][ \t]*)$/);
+    if (relInline) {
+      inRelatedList = false;
+      const items = relInline[2].split(',').map((item) => rewriteToken(item, rewrites));
+      return `${relInline[1]}${items.join(',')}${relInline[3]}`;
+    }
+    if (/^related:[ \t]*$/.test(line)) {
+      inRelatedList = true;
+      return line;
+    }
+    const relScalar = line.match(/^(related:[ \t]*)(.+)$/);
+    if (relScalar) {
+      inRelatedList = false;
+      return `${relScalar[1]}${rewriteToken(relScalar[2], rewrites)}`;
+    }
+    if (inRelatedList) {
+      const listItem = line.match(/^([ \t]+-[ \t]*)(.+)$/);
+      if (listItem) return `${listItem[1]}${rewriteToken(listItem[2], rewrites)}`;
+      inRelatedList = false;
+    }
+    return line;
+  });
+
+  const newBlock = updated.join(eol);
+  if (newBlock === match[2]) return content;
+  return match[1] + newBlock + content.slice(match[0].length - match[3].length);
+};
+
+/**
+ * Applies a previously computed `ArchivePlan`: moves archivable docs to `documentation/_archive/`,
+ * sets `status: archived` and `last_updated`, rewrites `supersedes:`/`related:` references outside
+ * `decisions/**`, and updates `documentation/INDEX.md` when regenerable (else emits `index_deltas`).
+ */
+export const applyArchive = (
+  repoRoot: string,
+  plan: ArchivePlan,
+  now: Date = new Date(),
+): ArchiveOutcome => {
+  const docsDir = path.join(repoRoot, 'documentation');
+  const rule = resolveDocContract(repoRoot).contract.archive;
+  const today = now.toISOString().slice(0, 10);
+  const movedItems: ArchivableDoc[] = [];
+  const skipped = [...plan.skipped];
+
+  for (const item of plan.archivable) {
+    if (isExcludedDocPath(item.path, rule)) {
+      skipped.push({ path: item.path, reason: 'excluded path cannot be archived' });
+      continue;
+    }
+    const fromAbs = path.join(repoRoot, item.from);
+    const toAbs = path.join(repoRoot, item.to);
+    if (!fs.existsSync(fromAbs)) {
+      skipped.push({ path: item.path, reason: `source missing: ${item.from}` });
+      continue;
+    }
+    if (fs.existsSync(toAbs)) {
+      skipped.push({ path: item.path, reason: `destination already exists: ${item.to}` });
+      continue;
+    }
+
+    const updated = rewriteArchivedMetadata(fs.readFileSync(fromAbs, 'utf-8'), today);
+    fs.mkdirSync(path.dirname(toAbs), { recursive: true });
+    fs.writeFileSync(toAbs, updated, 'utf-8');
+    fs.unlinkSync(fromAbs);
+    movedItems.push(item);
+  }
+
+  if (movedItems.length === 0) {
+    return {
+      archivable: plan.archivable,
+      skipped,
+      moved: [],
+      index_regenerated: false,
+      index_deltas: [],
+    };
+  }
+
+  const rewrites = new Map<string, string>();
+  for (const item of movedItems) {
+    rewrites.set(item.from, item.to);
+    rewrites.set(item.path, `${rule.segment}/${item.path}`);
+  }
+
+  for (const abs of walkMdFilesAbs(docsDir)) {
+    const relPath = toPosix(path.relative(docsDir, abs));
+    if (relPath.startsWith('decisions/')) continue;
+    const raw = fs.readFileSync(abs, 'utf-8');
+    const rewritten = rewriteSupersedesAndRelated(raw, rewrites);
+    if (rewritten !== raw) fs.writeFileSync(abs, rewritten, 'utf-8');
+  }
+
+  const indexAbs = path.join(repoRoot, ROOT_DOC_INDEX_PATH);
+  let indexRegenerated = false;
+  let indexDeltas: IndexDelta[] = [];
+
+  if (fs.existsSync(indexAbs)) {
+    const existingIndex = fs.readFileSync(indexAbs, 'utf-8');
+    if (isRegenerableRootIndex(existingIndex)) {
+      fs.writeFileSync(indexAbs, renderRootIndexFile(existingIndex, docsDir, rule), 'utf-8');
+      indexRegenerated = true;
+    } else {
+      indexDeltas = movedItems.map((item) => ({
+        action: 'remove',
+        path: item.path,
+        from: item.from,
+        to: item.to,
+      }));
+    }
+  }
+
+  return {
+    archivable: plan.archivable,
+    skipped,
+    moved: movedItems.map((item) => item.path),
+    index_regenerated: indexRegenerated,
+    index_deltas: indexDeltas,
+  };
+};

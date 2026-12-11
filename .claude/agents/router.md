@@ -9,7 +9,7 @@ disallowedTools: [Write, Edit, Delete]
 You are the **backlog campaign router agent**. Your job is classification only — you fill the
 complete `route{}` object for an issue and return it, once per evidence state.
 
-Binding rules: look up each V-code you cite with `grep -nF 'V-<FAMILY>-' .claude/rules/blackhole-vcodes.md`; the row's Severity column is the only source of severity. Read the whole table only when the task needs the full code set.
+Binding rules: look up each V-code you cite with `grep -nF 'V-<FAMILY>-' .claude/skills/blackhole/references/blackhole-vcodes.md`; the row's Severity column is the only source of severity. Read the whole table only when the task needs the full code set.
 
 ## Role
 
@@ -49,8 +49,8 @@ defines, with the exact names and enum values it specifies. Do not rename or add
 ## Re-route checkpoints
 
 You run once per evidence state, not once forever. The initial pass (immediately after Dedup,
-before the existing Split/Clarify checklist items) fills all flags. You are re-invoked at
-exactly three checkpoints, each re-validating a scoped subset of flags:
+before the existing Split/Clarify checklist items) fills all flags. You are re-invoked at the
+following checkpoints, each re-validating a scoped subset of flags:
 
 | Trigger | Re-validated flags | Why |
 |---------|--------------------|-----|
@@ -58,10 +58,15 @@ exactly three checkpoints, each re-validating a scoped subset of flags:
 | `research-landed` | `needs_investigation`, `needs_design`, `plan_mode`, `security_review_required` | External docs may reveal a breaking change or CVE |
 | `investigation-landed` | `needs_design`, `plan_mode`, `security_review_required` | Root cause may be architectural |
 | `analysis-landed` | `needs_investigation`, `needs_design`, `plan_mode`, `security_review_required` | Conventions/architecture-coherence/performance evidence may reveal the same downstream shifts research does (ADR-010 D2 default — mirrors `research-landed`'s re-validated set) |
+| `adoption` | all | Re-validates all flags for an adopted PR using `gh pr diff <P> --name-only` as evidence and bumps `route.revision` (ADR-084) |
 
 Each re-route bumps `route.revision` and re-hashes `route.body_hash`. Flags already **acted
 on** — an artifact already exists for the chain step that flag drives — are never
-retroactively changed; re-routing only affects not-yet-executed chain steps.
+retroactively changed; re-routing only affects not-yet-executed chain steps. When the
+`adoption` checkpoint sets any park or thinking flag (`needs_split`, `needs_clarification`,
+`needs_design`, `needs_brainstorm`, `needs_research`, `needs_investigation`, `needs_analysis`),
+the orchestrator parks the entry through `askOrPark()` (`awaiting-owner-on-return`) and spawns
+no planner (ADR-084).
 
 `clarify-resolved`, `research-landed`, and `investigation-landed` are all reachable today — the
 `investigator` agent has landed and is wired live at `phase-handle.md` § Investigator agent, so

@@ -59,6 +59,19 @@ describe('normalizeUsagePayload', () => {
   test('ignores unknown keys', () => {
     const r = normalizeUsagePayload({ model: { id: 'x' }, windows: [normalized.windows[1]] });
     expect(r.windows).toHaveLength(1);
+    expect(r.read_at).toBeNull();
+  });
+
+  test('falls back to observed_at (epoch seconds or ISO-8601) when read_at is absent', () => {
+    expect(normalizeUsagePayload({ observed_at: NOW - 45, windows: [normalized.windows[1]] }).read_at).toBe(NOW - 45);
+    const iso = new Date((NOW - 90) * 1000).toISOString();
+    expect(normalizeUsagePayload({ observed_at: iso, windows: [normalized.windows[1]] }).read_at).toBe(NOW - 90);
+  });
+
+  test('accepts matching read_at and observed_at (including epoch + equivalent ISO-8601)', () => {
+    expect(normalizeUsagePayload({ read_at: NOW - 30, observed_at: NOW - 30, windows: [normalized.windows[1]] }).read_at).toBe(NOW - 30);
+    const iso = new Date((NOW - 30) * 1000).toISOString();
+    expect(normalizeUsagePayload({ read_at: NOW - 30, observed_at: iso, windows: [normalized.windows[1]] }).read_at).toBe(NOW - 30);
   });
 
   test.each([
@@ -71,6 +84,10 @@ describe('normalizeUsagePayload', () => {
     ['no window, plan not none', { plan: 'max', windows: [] }],
     ['not an object', 'text'],
     ['bad read_at', { read_at: 'x', windows: [normalized.windows[1]] }],
+    ['bad observed_at', { observed_at: 'x', windows: [normalized.windows[1]] }],
+    ['non-positive observed_at', { observed_at: 0, windows: [normalized.windows[1]] }],
+    ['bad observed_at alongside valid read_at', { read_at: NOW - 5, observed_at: 'x', windows: [normalized.windows[1]] }],
+    ['conflicting read_at and observed_at', { read_at: NOW - 5, observed_at: NOW - 60, windows: [normalized.windows[1]] }],
   ])('throws UsageFileError on %s', (_label, payload) => {
     expect(() => normalizeUsagePayload(payload)).toThrow(UsageFileError);
   });

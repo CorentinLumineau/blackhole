@@ -148,6 +148,30 @@ describe('wave-plan plan', () => {
     expect(fs.readdirSync(dir).filter((f) => f.endsWith('.tmp'))).toEqual([]);
   });
 
+  test('ready issues carrying decisions.owner_gate.pending_label (or default needs-owner) are held as owner and never scheduled', () => {
+    const queue = {
+      issues: {
+        '1': { status: 'ready', pareto: p(10, 1), labels: ['needs-owner'] },
+        '2': { status: 'ready', pareto: p(8, 2), labels: ['blackhole/backlog'] },
+      },
+    };
+    const r = run('plan', '--campaign-dir', campaign(queue, { repo: 'o/a', parallel_max: 4, decisions: { owner_gate: { pending_label: 'needs-owner', approved_label: 'owner-approved' } } }));
+    expect(r.code).toBe(0);
+    const plan = JSON.parse(r.out);
+    expect(plan.units.map((u: { issue: number }) => u.issue)).toEqual([2]);
+    expect(plan.held).toEqual([{ id: 'o/a#1', issue: 1, reason: 'owner' }]);
+    expect(r.err).toContain('held o/a#1: owner');
+  });
+
+  test('a ready issue still carrying the park label needs-owner is scheduled when no owner_gate block is configured', () => {
+    const queue = { issues: { '1': { status: 'ready', pareto: p(10, 1), labels: ['needs-owner'] } } };
+    const r = run('plan', '--campaign-dir', campaign(queue, { repo: 'o/a', parallel_max: 4 }));
+    expect(r.code).toBe(0);
+    const plan = JSON.parse(r.out);
+    expect(plan.units.map((u: { issue: number }) => u.issue)).toEqual([1]);
+    expect(plan.held).toEqual([]);
+  });
+
   test('plan is read-only on queue.json', () => {
     const dir = campaign(light);
     const before = fs.readFileSync(path.join(dir, 'queue.json'));
@@ -385,3 +409,121 @@ describe('wave-plan check groups (R6)', () => {
     expect(fs.existsSync(path.join(dir, 'wave-receipt.json'))).toBe(false);
   });
 });
+
+describe('wave-plan catchup autoscaling', () => {
+  const sixReady = {
+    issues: Object.fromEntries(Array.from({ length: 6 }, (_, i) => [String(i + 1), { status: 'ready', pareto: p(9 - i, 1) }])),
+  };
+  const catchupUsage = (workers: number, withFloor = true) =>
+    JSON.stringify({ verdict: 'GO', workers, reasons: [], wake_at: null, hours_to_reset: null, weekly_fit: null, ...(withFloor ? { floor_pct: 51.43 } : {}) });
+
+  test('plan and check size slots from usage.workers when floor_pct is present without --parallel-max, while run mode clamps to config.parallel_max', () => {
+    const dir = campaign(sixReady, { repo: 'o/a', parallel_max: 2 });
+    const pace = ['--pace', JSON.stringify({ verdict: 'HOLD', concurrency: 10, reasons: [], wake_at: null })];
+    const resource = ['--resource', JSON.stringify({ verdict: 'go', batch_size: 10, reasons: [] })];
+
+    // Run mode (no floor_pct, no --catchup): clamped to config.parallel_max (2)
+    const runPlan = JSON.parse(run('plan', '--campaign-dir', dir, ...pace, '--usage', catchupUsage(6, false), ...resource).out);
+    expect(runPlan.slots).toBe(2);
+    expect(runPlan.units).toHaveLength(2);
+
+    // Catchup via floor_pct in usage: slots = 6 without --parallel-max
+    const plan = JSON.parse(run('plan', '--campaign-dir', dir, ...pace, '--usage', catchupUsage(6, true), ...resource).out);
+    expect(plan.slots).toBe(6);
+    expect(plan.units).toHaveLength(6);
+
+    // check agrees with plan and writes matching slots into wave-receipt.json
+    const proposal = plan.units.map((u: { id: string; step: string; chain: string[] }) => ({ id: u.id, step: u.step, chain: u.chain }));
+    const checked = run('check', '--campaign-dir', dir, ...pace, '--usage', catchupUsage(6, true), ...resource, '--proposal', JSON.stringify({ units: proposal }));
+    expect(checked.code).toBe(0);
+    expect(JSON.parse(checked.out).slots.slots).toBe(6);
+
+    // Explicit --parallel-max overrides autoscaled slots as a per-invocation cap
+    const capped = JSON.parse(run('plan', '--campaign-dir', dir, '--parallel-max', '3', ...pace, '--usage', catchupUsage(6, true), ...resource).out);
+    expect(capped.slots).toBe(3);
+    expect(capped.units).toHaveLength(3);
+  });
+
+  test('--catchup flag enables usage.workers sizing even without floor_pct, and resource gate still cuts testSlots', () => {
+    const dir = campaign(sixReady, { repo: 'o/a', parallel_max: 2 });
+    const pace = ['--pace', JSON.stringify({ verdict: 'HOLD', concurrency: 10, reasons: [], wake_at: null })];
+    const resource = ['--resource', JSON.stringify({ verdict: 'go', batch_size: 3, reasons: [] })];
+    const plan = JSON.parse(run('plan', '--catchup', '--campaign-dir', dir, ...pace, '--usage', catchupUsage(6, false), ...resource).out);
+    expect(plan.slots).toBe(6);
+    expect(plan.testSlots).toBe(3);
+
+    const proposal = plan.units.map((u: { id: string; step: string; chain: string[] }) => ({ id: u.id, step: u.step, chain: u.chain }));
+    const checked = run('check', '--catchup', '--campaign-dir', dir, ...pace, '--usage', catchupUsage(6, false), ...resource, '--proposal', JSON.stringify({ units: proposal }));
+    expect(checked.code).toBe(0);
+    expect(JSON.parse(checked.out).slots).toMatchObject({ slots: 6, test_slots: 3 });
+  });
+});
+
+describe('wave-plan check automatic pace-log.jsonl writes', () => {
+  const drain = { issues: {
+    '1': { status: 'in-flight', phase: 'review', pr: 11, pr_facts: { state: 'open', verdict: 'NEEDS_CHANGES', mergeable: true } },
+  } };
+  const fixRound = { id: 'o/a#1', step: 'fix-round', chain: ['fix-round'] };
+
+  test('writes wave-receipt.json and appends matching PaceRecord to pace-log.jsonl in one command', () => {
+    const dir = campaign(drain);
+    const r = run('check', '--campaign-dir', dir, ...GATES, '--proposal', JSON.stringify({ units: [fixRound] }));
+    expect(r.code).toBe(0);
+    const receipt = JSON.parse(fs.readFileSync(path.join(dir, 'wave-receipt.json'), 'utf-8'));
+    const logPath = path.join(dir, 'pace-log.jsonl');
+    expect(fs.existsSync(logPath)).toBe(true);
+    const rows = fs.readFileSync(logPath, 'utf-8').trim().split('\n').map((l) => JSON.parse(l));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      planned: 1,
+      effective: 4,
+      rate_limit_stop: false,
+      pace: { verdict: 'HOLD', concurrency: 4 },
+      usage: { verdict: 'GO', workers: 4 },
+      receipt: { receipt_id: receipt.receipt_id, units: ['o/a#1'] },
+    });
+  });
+
+  test('appends rate_limit_stop record when wave is held on STOP-NEW or usage pause', () => {
+    const dirStop = campaign(drain);
+    const stopPace = JSON.stringify({ verdict: 'STOP-NEW', concurrency: 0, reasons: ['seven_day 96% >= 95%'], wake_at: 1800003600 });
+    const r1 = run('check', '--campaign-dir', dirStop, '--pace', stopPace, '--usage', GATES[3], '--resource', GATES[5], '--gh-budget', GATES[7], '--proposal', JSON.stringify({ units: [] }));
+    expect(r1.code).toBe(0);
+    const stopRows = fs.readFileSync(path.join(dirStop, 'pace-log.jsonl'), 'utf-8').trim().split('\n').map((l) => JSON.parse(l));
+    expect(stopRows).toHaveLength(1);
+    expect(stopRows[0]).toMatchObject({ planned: 0, effective: 0, rate_limit_stop: true, pace: { verdict: 'STOP-NEW' } });
+
+    const dirPause = campaign(drain);
+    const pauseUsage = JSON.stringify({ verdict: 'PACE-WAIT', workers: 0, reasons: ['at weekly line'], wake_at: 1800001800, hours_to_reset: 2, weekly_fit: null });
+    const r2 = run('check', '--campaign-dir', dirPause, '--pace', GATES[1], '--usage', pauseUsage, '--resource', GATES[5], '--gh-budget', GATES[7], '--proposal', JSON.stringify({ units: [] }));
+    expect(r2.code).toBe(0);
+    const pauseRows = fs.readFileSync(path.join(dirPause, 'pace-log.jsonl'), 'utf-8').trim().split('\n').map((l) => JSON.parse(l));
+    expect(pauseRows).toHaveLength(1);
+    expect(pauseRows[0]).toMatchObject({ planned: 0, effective: 0, rate_limit_stop: true, usage: { verdict: 'PACE-WAIT', wake_at: 1800001800 } });
+  });
+
+  test('--no-pace-log skips writing pace-log.jsonl', () => {
+    const dir = campaign(drain);
+    const r = run('check', '--campaign-dir', dir, ...GATES, '--proposal', JSON.stringify({ units: [fixRound] }), '--no-pace-log');
+    expect(r.code).toBe(0);
+    expect(fs.existsSync(path.join(dir, 'wave-receipt.json'))).toBe(true);
+    expect(fs.existsSync(path.join(dir, 'pace-log.jsonl'))).toBe(false);
+  });
+
+  test('calling pace-log.ts --receipt after wave-plan.ts check does not create a duplicate receipt_id row', () => {
+    const dir = campaign(drain);
+    const r = run('check', '--campaign-dir', dir, ...GATES, '--proposal', JSON.stringify({ units: [fixRound] }));
+    expect(r.code).toBe(0);
+    const receiptPath = path.join(dir, 'wave-receipt.json');
+    const logPath = path.join(dir, 'pace-log.jsonl');
+    const legacy = Bun.spawnSync(
+      ['bun', path.join(import.meta.dir, 'pace-log.ts'), '--receipt', receiptPath, '--pace', GATES[1], '--usage', GATES[3], '--gh-budget', GATES[7], '--log', logPath],
+      { stdout: 'pipe', stderr: 'pipe' },
+    );
+    expect(legacy.exitCode).toBe(0);
+    const rows = fs.readFileSync(logPath, 'utf-8').trim().split('\n').map((l) => JSON.parse(l));
+    expect(rows).toHaveLength(1);
+    expect(rows[0].receipt.receipt_id).toBe(JSON.parse(r.out).receipt_id);
+  });
+});
+

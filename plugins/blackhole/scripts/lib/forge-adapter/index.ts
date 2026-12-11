@@ -13,7 +13,7 @@ export type {
   PrUpdateBranchResult,
 } from './types.ts';
 
-export { runGh, runGhJson, runGhText, runGhApiJson, runGhApiText } from './cli.ts';
+export { runGh, runGhJsonAsync, runGhTextAsync, runGhApiJsonAsync, runGhApiTextAsync } from './cli.ts';
 export { GitHubForgeAdapter, createGitHubAdapter } from './github.ts';
 export { GiteaForgeAdapter, createGiteaAdapter } from './gitea.ts';
 export { GitLabForgeAdapter, createGitLabAdapter } from './gitlab.ts';

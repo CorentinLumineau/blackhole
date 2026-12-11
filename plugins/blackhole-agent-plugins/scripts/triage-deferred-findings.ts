@@ -1,0 +1,355 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import { root } from './checks/check-utils.ts';
+import { readJsonFile } from './lib/fs.ts';
+import { installStateFile } from './lib/state-write-guard.ts';
+import { mapRestIssue, repoSlugFromOrigin, viewIssue } from './lib/forge-adapter/github-rest.ts';
+import { readOriginUrl } from './lib/forge-detection.ts';
+import { parseFlags } from './lib/argv-flags.ts';
+
+// Issue #809 — triage of `findings-ledger.json`'s `deferred` backlog: reconciles every
+// `deferred` row whose `deferred_to_issue` target has closed with no `reconciled_at` recorded
+// yet, via the reproducible rule below. Idempotent and safe to re-invoke as new closed-target
+// backlog accumulates — it already skips any row carrying `reconciled_at`. Not a per-turn check
+// (that's `scripts/checks/deferred-reconciliation.check.ts`, V-DEFER-01) — it mutates the live
+// ledger and so is run by the orchestrator alone (single-writer invariant, `blackhole-state.md`
+// § Single-writer invariant), never by an implementer worker.
+
+export type LedgerFinding = {
+  id: string;
+  vcode: string;
+  severity?: string;
+  file?: string;
+  issue_ref?: number | null;
+  status: string;
+  deferred_to_issue: number | null;
+  reconciled_at?: string | null;
+  reconciliation_rule?: string | null;
+  [key: string]: unknown;
+};
+
+export type QueueIssues = Record<string, { status?: string; title?: string }>;
+
+export type FetchedIssue = { state: 'OPEN' | 'CLOSED'; title?: string; body?: string };
+
+export type ClosureInfo =
+  | { kind: 'tracked'; closed: boolean; title?: string }
+  | { kind: 'untracked'; closed: boolean; title?: string; body?: string }
+  | { kind: 'unreachable' };
+
+// `.blackhole/queue.json` is already forge-synced every turn (`forge-sync.md` § Native
+// auto-sync) — resolving closure state from it first, and calling `fetchUntracked` (the sole,
+// scoped `gh issue view` exception, Codebase Conventions row 2) only when the target key is
+// entirely absent from `queueIssues` (e.g. #624 — never ingested into queue.json).
+export const resolveClosureInfo = (
+  target: number,
+  queueIssues: QueueIssues,
+  fetchUntracked: (n: number) => FetchedIssue | null,
+): ClosureInfo => {
+  const entry = queueIssues[String(target)];
+  if (entry !== undefined) {
+    return { kind: 'tracked', closed: entry.status === 'merged' || entry.status === 'closed', title: entry.title };
+  }
+  const fetched = fetchUntracked(target);
+  if (fetched === null) return { kind: 'unreachable' };
+  return { kind: 'untracked', closed: fetched.state === 'CLOSED', title: fetched.title, body: fetched.body };
+};
+
+export type ClassificationOutcome =
+  | { outcome: 'still-open' }
+  | { outcome: 'unreachable' }
+  | { outcome: 'resolved'; rule: 'closed-pr-title-match' | 'closed-pr-body-match' }
+  | { outcome: 'reopen'; rule: 'manual-triage' };
+
+const mentionsFinding = (text: string | undefined, f: LedgerFinding): boolean => {
+  if (!text) return false;
+  const lower = text.toLowerCase();
+  if (f.vcode && lower.includes(f.vcode.toLowerCase())) return true;
+  if (f.file) {
+    const base = f.file.split('/').pop() ?? f.file;
+    if (base && lower.includes(base.toLowerCase())) return true;
+  }
+  return false;
+};
+
+// The reproducible classification rule (AC4): a closed target whose title (or, for an untracked
+// target, body — the only case a body is available at all) explicitly references the finding's
+// `vcode` or `file` basename is classified as the work having shipped (`resolved`). Every other
+// closed target reopens to `open` (dropping the stale `deferred_to_issue` — it no longer covers
+// the finding) flagged `manual-triage` for human confirmation, per this plan's Stop Condition on
+// false-shipped risk: an unmatched title/body is not proof the work didn't ship, only that this
+// heuristic can't confirm it did, so it defers to a human rather than guessing "resolved".
+export const classifyDeferredFinding = (f: LedgerFinding, closure: ClosureInfo): ClassificationOutcome => {
+  if (closure.kind === 'unreachable') return { outcome: 'unreachable' };
+  if (!closure.closed) return { outcome: 'still-open' };
+  if (mentionsFinding(closure.title, f)) return { outcome: 'resolved', rule: 'closed-pr-title-match' };
+  if (closure.kind === 'untracked' && mentionsFinding(closure.body, f)) {
+    return { outcome: 'resolved', rule: 'closed-pr-body-match' };
+  }
+  return { outcome: 'reopen', rule: 'manual-triage' };
+};
+
+export type TriageSummary = {
+  examined: number;
+  resolved: number;
+  reopened: number;
+  untrackedOrUnreachable: number;
+  aborted: boolean;
+  abortedAt?: number;
+};
+
+export type TriageResult = { findings: LedgerFinding[]; summary: TriageSummary };
+
+// Pure orchestration core: no fs/gh access — `fetchUntracked` is injected so this stays
+// in-memory-testable (Codebase Conventions row 4, mirrors `findAdrWatchViolations`'s split).
+// On an unreachable target, the Stop Condition ("never silently treat an unreachable target as
+// open, and never let it produce a false resolved") applies at the run level, not the row level:
+// the whole run aborts immediately, leaving every remaining row — including this one — untouched,
+// rather than risking a wrong classification on an unverifiable target.
+export const triageFindings = (
+  findings: LedgerFinding[],
+  queueIssues: QueueIssues,
+  fetchUntracked: (n: number) => FetchedIssue | null,
+): TriageResult => {
+  const out: LedgerFinding[] = [];
+  const summary: TriageSummary = { examined: 0, resolved: 0, reopened: 0, untrackedOrUnreachable: 0, aborted: false };
+
+  for (let i = 0; i < findings.length; i++) {
+    const f = findings[i];
+    if (f.status !== 'deferred' || f.reconciled_at || f.deferred_to_issue == null) {
+      out.push(f);
+      continue;
+    }
+
+    summary.examined++;
+    const closure = resolveClosureInfo(f.deferred_to_issue, queueIssues, fetchUntracked);
+    const classification = classifyDeferredFinding(f, closure);
+
+    if (classification.outcome === 'unreachable') {
+      summary.aborted = true;
+      summary.abortedAt = f.deferred_to_issue;
+      out.push(f, ...findings.slice(i + 1));
+      return { findings: out, summary };
+    }
+
+    if (classification.outcome === 'still-open') {
+      out.push(f);
+      continue;
+    }
+
+    if (closure.kind === 'untracked') summary.untrackedOrUnreachable++;
+
+    const reconciled_at = new Date().toISOString();
+    if (classification.outcome === 'resolved') {
+      summary.resolved++;
+      out.push({ ...f, status: 'resolved', reconciled_at, reconciliation_rule: classification.rule });
+    } else {
+      summary.reopened++;
+      out.push({ ...f, status: 'open', reconciled_at, reconciliation_rule: classification.rule });
+    }
+  }
+
+  return { findings: out, summary };
+};
+
+export type OpenReconcileSummary = {
+  examined: number;
+  manualTriage: number;
+};
+
+/**
+ * Deterministic reconciliation for stale `open` findings whose `issue_ref` is `merged` or `closed`
+ * in `queue.json` and which have not yet been reconciled (`reconciled_at` absent). An open row's
+ * `issue_ref` is the issue the finding was raised on, not a fix, so a title match is no evidence
+ * of a fix: every such row stays `open` and is stamped with `reconciled_at` +
+ * `reconciliation_rule: "manual-triage"`.
+ */
+export const reconcileOpenFindings = (
+  findings: LedgerFinding[],
+  queueIssues: QueueIssues,
+  now = new Date().toISOString(),
+): { findings: LedgerFinding[]; summary: OpenReconcileSummary } => {
+  const out: LedgerFinding[] = [];
+  const summary: OpenReconcileSummary = { examined: 0, manualTriage: 0 };
+
+  for (const f of findings) {
+    if (f.status !== 'open' || f.reconciled_at || typeof f.issue_ref !== 'number') {
+      out.push(f);
+      continue;
+    }
+
+    const entry = queueIssues[String(f.issue_ref)];
+    if (!entry || (entry.status !== 'merged' && entry.status !== 'closed')) {
+      out.push(f);
+      continue;
+    }
+
+    summary.examined++;
+    summary.manualTriage++;
+    out.push({ ...f, status: 'open', reconciled_at: now, reconciliation_rule: 'manual-triage' });
+  }
+
+  return { findings: out, summary };
+};
+
+export type QueueReconcileSummary = {
+  deferredExamined: number;
+  deferredResolved: number;
+  deferredReopened: number;
+  openExamined: number;
+  openManualTriage: number;
+  changed: number;
+};
+
+/**
+ * Offline, deterministic closure reconciliation using only `queue.json` (no network/gh calls).
+ * Reconciles `deferred` rows whose `deferred_to_issue` is `merged`/`closed` in `queueIssues`
+ * (skipping untracked targets without aborting) and stale `open` rows whose `issue_ref` is
+ * `merged`/`closed` in `queueIssues`.
+ */
+export const reconcileLedgerFromQueue = (
+  findings: LedgerFinding[],
+  queueIssues: QueueIssues,
+  now = new Date().toISOString(),
+): { findings: LedgerFinding[]; summary: QueueReconcileSummary } => {
+  let deferredExamined = 0;
+  let deferredResolved = 0;
+  let deferredReopened = 0;
+
+  const afterDeferred = findings.map((f) => {
+    if (f.status !== 'deferred' || f.reconciled_at || f.deferred_to_issue == null) return f;
+    const entry = queueIssues[String(f.deferred_to_issue)];
+    if (!entry || (entry.status !== 'merged' && entry.status !== 'closed')) return f;
+
+    deferredExamined++;
+    const classification = classifyDeferredFinding(f, { kind: 'tracked', closed: true, title: entry.title });
+    if (classification.outcome === 'resolved') {
+      deferredResolved++;
+      return { ...f, status: 'resolved', reconciled_at: now, reconciliation_rule: classification.rule };
+    }
+    deferredReopened++;
+    return { ...f, status: 'open', reconciled_at: now, reconciliation_rule: 'manual-triage' };
+  });
+
+  const openPass = reconcileOpenFindings(afterDeferred, queueIssues, now);
+  return {
+    findings: openPass.findings,
+    summary: {
+      deferredExamined,
+      deferredResolved,
+      deferredReopened,
+      openExamined: openPass.summary.examined,
+      openManualTriage: openPass.summary.manualTriage,
+      changed: deferredResolved + deferredReopened + openPass.summary.manualTriage,
+    },
+  };
+};
+
+// The one forge read this script makes — only for a target absent from `queueIssues` entirely.
+// A GitHub REST call through the forge adapter (ADR-048, V-FORGE-01). Any failure (auth, rate
+// limit, issue truly gone, no GitHub origin) returns `null`, which `resolveClosureInfo` turns into
+// `{ kind: 'unreachable' }` and `triageFindings` turns into an immediate run abort — see the
+// Stop Condition note above.
+export const fetchUntrackedIssue = (n: number, repo: string | null): FetchedIssue | null => {
+  if (!repo) return null;
+  try {
+    const issue = mapRestIssue(viewIssue(repo, n));
+    return { state: issue.state, title: issue.title, body: issue.body };
+  } catch {
+    return null;
+  }
+};
+
+// Snapshot-before-mutate, per `blackhole-state.md` § Write protocol — every install of a `.tmp`
+// file over `findings-ledger.json` must archive the live content first. Isolated from `main()`
+// so the test suite can exercise the full protocol against a `makeTempDir()` fixture, never live
+// `.blackhole/` state (mirrors `migrate-ledger-schema.ts`'s `runMigration` split).
+export function installTriagedLedger(
+  ledgerPath: string,
+  archiveDir: string,
+  updatedLedger: { findings: LedgerFinding[]; [key: string]: unknown },
+): { ok: true } | { ok: false; reason: string } {
+  return installStateFile({
+    livePath: ledgerPath,
+    archiveDir,
+    content: JSON.stringify(updatedLedger, null, 2),
+    entityKey: 'findings',
+  });
+}
+
+function parseCliArgs(argv: string[]): { dryRun: boolean; offline: boolean; ledgerPath: string; queuePath: string } {
+  const flags = parseFlags(argv);
+  return {
+    dryRun: flags['dry-run'] === true,
+    offline: flags.offline === true,
+    ledgerPath: typeof flags.ledger === 'string' ? flags.ledger : path.join(root, '.blackhole', 'findings-ledger.json'),
+    queuePath: typeof flags.queue === 'string' ? flags.queue : path.join(root, '.blackhole', 'queue.json'),
+  };
+}
+
+function main(): number {
+  const { dryRun, offline, ledgerPath, queuePath } = parseCliArgs(process.argv.slice(2));
+
+  if (!fs.existsSync(ledgerPath)) {
+    console.error(`Ledger file not found: ${ledgerPath}`);
+    return 1;
+  }
+  const ledger: { findings?: LedgerFinding[]; [key: string]: unknown } = readJsonFile(ledgerPath, ledgerPath) as { findings?: LedgerFinding[]; [key: string]: unknown };
+  const queue: { issues?: QueueIssues } = fs.existsSync(queuePath) ? (readJsonFile(queuePath, queuePath) as { issues?: QueueIssues }) : { issues: {} };
+  const now = new Date().toISOString();
+
+  let findings: LedgerFinding[];
+  if (offline) {
+    const res = reconcileLedgerFromQueue(ledger.findings ?? [], queue.issues ?? {}, now);
+    findings = res.findings;
+    console.log(`Examined (deferred): ${res.summary.deferredExamined}`);
+    console.log(`Resolved (deferred): ${res.summary.deferredResolved}`);
+    console.log(`Reopened (flagged manual-triage): ${res.summary.deferredReopened}`);
+    console.log(`Examined (open): ${res.summary.openExamined}`);
+    console.log(`Flagged manual-triage (open): ${res.summary.openManualTriage}`);
+  } else {
+    const repo = repoSlugFromOrigin(readOriginUrl(process.cwd()));
+    const deferredPass = triageFindings(ledger.findings ?? [], queue.issues ?? {}, (n) => fetchUntrackedIssue(n, repo));
+    const { summary } = deferredPass;
+
+    console.log(`Examined: ${summary.examined}`);
+    console.log(`Resolved: ${summary.resolved}`);
+    console.log(`Reopened (flagged manual-triage): ${summary.reopened}`);
+    console.log(`Untracked/unreachable: ${summary.untrackedOrUnreachable}`);
+
+    if (summary.aborted) {
+      console.error(
+        `Aborted: reading issue #${summary.abortedAt} from the forge failed (rate limit, auth failure or no GitHub origin) — stopping run, ` +
+          'reporting the partial result above rather than risking a false classification. No write performed.',
+      );
+      return 1;
+    }
+
+    const openPass = reconcileOpenFindings(deferredPass.findings, queue.issues ?? {}, now);
+    findings = openPass.findings;
+    if (openPass.summary.examined > 0) {
+      console.log(`Examined (open): ${openPass.summary.examined}`);
+      console.log(`Flagged manual-triage (open): ${openPass.summary.manualTriage}`);
+    }
+  }
+
+  if (dryRun) {
+    console.log('Dry run — no write performed.');
+    return 0;
+  }
+
+  const updatedLedger = { ...ledger, findings, refreshed_at: now };
+  const archiveDir = path.join(path.dirname(ledgerPath), 'archive');
+  const result = installTriagedLedger(ledgerPath, archiveDir, updatedLedger);
+  if (!result.ok) {
+    console.error(`state-write-guard refused install: ${result.reason}`);
+    return 1;
+  }
+
+  console.log('Ledger updated.');
+  return 0;
+}
+
+if (import.meta.main) {
+  process.exit(main());
+}

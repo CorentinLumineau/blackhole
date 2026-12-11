@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { main, planIsBugfix, rootCauseRecordErrors } from './check-pr-body.ts';
+import { withTempDir } from './lib/test-fixtures.ts';
 
 const bugfixPlan = '---\nissue: 7\ntask_type: bugfix\n---\n# Plan\n';
 const featurePlan = '---\nissue: 7\ntask_type: feature\n---\n# Plan\n';
@@ -51,21 +51,27 @@ describe('rootCauseRecordErrors (issue #2043)', () => {
 });
 
 describe('main', () => {
-  const dir = mkdtempSync(path.join(tmpdir(), 'check-pr-body-'));
-  const plan = path.join(dir, 'plan.md');
-  const body = path.join(dir, 'body.md');
-  writeFileSync(plan, bugfixPlan);
-
   test('exit 1 without the record, 0 with it, 2 on missing flags', () => {
-    writeFileSync(body, 'Closes #7\n');
-    expect(main(['--body-file', body, '--plan', plan])).toBe(1);
-    writeFileSync(body, goodBody);
-    expect(main(['--body-file', body, '--plan', plan])).toBe(0);
-    expect(main(['--plan', plan])).toBe(2);
+    withTempDir('check-pr-body-', (dir) => {
+      const plan = path.join(dir, 'plan.md');
+      const body = path.join(dir, 'body.md');
+      writeFileSync(plan, bugfixPlan);
+      writeFileSync(body, 'Closes #7\n');
+      expect(main(['--body-file', body, '--plan', plan])).toBe(1);
+      writeFileSync(body, goodBody);
+      expect(main(['--body-file', body, '--plan', plan])).toBe(0);
+      expect(main(['--plan', plan])).toBe(2);
+    });
   });
 
   test('exit 2 with a clear message when an input file is missing', () => {
-    expect(main(['--body-file', path.join(dir, 'absent.md'), '--plan', plan])).toBe(2);
-    expect(main(['--body-file', body, '--plan', path.join(dir, 'absent-plan.md')])).toBe(2);
+    withTempDir('check-pr-body-', (dir) => {
+      const plan = path.join(dir, 'plan.md');
+      const body = path.join(dir, 'body.md');
+      writeFileSync(plan, bugfixPlan);
+      writeFileSync(body, goodBody);
+      expect(main(['--body-file', path.join(dir, 'absent.md'), '--plan', plan])).toBe(2);
+      expect(main(['--body-file', body, '--plan', path.join(dir, 'absent-plan.md')])).toBe(2);
+    });
   });
 });

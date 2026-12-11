@@ -1,8 +1,9 @@
 import * as fs from 'fs';
+import { floorBudget, workersAtFloor, type CatchupConfig } from '../catchup.ts';
 import { readRateLimits, type RateLimits } from '../rate-limit-cache.ts';
 import { DEFAULT_PACE_GATE } from '../pace-gate.ts';
 import type { Host } from '../run-context.ts';
-import { forecastWeekly, resolveUsageBudget, resolveUsageWindows, weeklyPace, workersAllowed, USAGE_WINDOWS, type UsageBudgetConfig, type UsageVerdict, type WeeklyPace, type WeeklyReading } from '../usage-budget.ts';
+import { DEFAULT_USAGE_BUDGET, forecastWeekly, resolveUsageBudget, resolveUsageWindows, weeklyPace, workersAllowed, USAGE_WINDOWS, type UsageBudgetConfig, type UsageVerdict, type WeeklyPace, type WeeklyReading } from '../usage-budget.ts';
 import { readUsageHistory } from '../usage-history.ts';
 import { foreignCacheReason, restrictWindows, usageSourceFor, type UsageSourceName } from '../usage-source.ts';
 import type { BudgetPanel } from './types.ts';
@@ -63,10 +64,29 @@ export const NOT_PROBED: BudgetPanel = {
 
 const targetOf = (config: Record<string, unknown>): number | null => resolveBudgetSettings(config).budget?.weekly.target_at_reset ?? null;
 
+/** Catchup floor, preset overrides, and optional per-invocation worker cap for `verdictFor`. */
+export type CatchupBudgetInput = { floor: number; preset: CatchupConfig; parallelMax: number | null };
+
 /** The verdict the usage-budget CLI returns for this reading: `unavailable` when the budget is off or its config is invalid. */
-function verdictFor(limits: RateLimits, now: number, config: Record<string, unknown>, override?: UsageBudgetConfig): { verdict: UsageVerdict; budget: UsageBudgetConfig | null } {
+function verdictFor(
+  limits: RateLimits,
+  now: number,
+  config: Record<string, unknown>,
+  override?: UsageBudgetConfig,
+  catchup?: CatchupBudgetInput,
+  reason: string | null = null,
+): { verdict: UsageVerdict; budget: UsageBudgetConfig | null } {
+  if (catchup) {
+    const settings = resolveBudgetSettings(config);
+    const base = settings.invalid === null ? settings.budget : DEFAULT_USAGE_BUDGET;
+    const budget = override ?? floorBudget(base, catchup.preset, catchup.floor);
+    return {
+      verdict: workersAtFloor(limits, now, base, catchup.parallelMax, catchup.floor, catchup.preset, {}, reason),
+      budget,
+    };
+  }
   const parallelMax = parallelMaxOf(config);
-  const off = (reason: string): UsageVerdict => ({ verdict: 'unavailable', workers: parallelMax, reasons: [reason], wake_at: null, hours_to_reset: null, weekly_fit: null });
+  const off = (why: string): UsageVerdict => ({ verdict: 'unavailable', workers: parallelMax, reasons: [why], wake_at: null, hours_to_reset: null, weekly_fit: null });
   // A catchup passes its floor budget (catchup.ts floorBudget): already resolved, always enabled.
   const settings = override ? { budget: override, invalid: null } : resolveBudgetSettings(config);
   if (settings.invalid !== null) return { verdict: off(`usage_budget config invalid: ${settings.invalid}`), budget: null };
@@ -105,6 +125,8 @@ export function buildBudgetPanel(input: {
   source?: UsageSourceName;
   /** The resolved budget to judge by instead of `config.usage_budget` (the catchup's floor budget). */
   budget?: UsageBudgetConfig;
+  /** Catchup floor gating context; when present, `verdictFor` evaluates via `workersAtFloor`. */
+  catchup?: CatchupBudgetInput;
   /** The reading of a cache past its max age, kept for display only. */
   stale?: { limits: RateLimits; ageSeconds: number } | null;
   /** Earlier weekly readings (`usage-history.jsonl`), for the pace row. */
@@ -123,7 +145,7 @@ export function buildBudgetPanel(input: {
       pace: paceOf(history, stale?.limits ?? null, stale?.ageSeconds ?? null, now, target),
     };
   }
-  const { verdict, budget } = verdictFor(limits, now, config, input.budget);
+  const { verdict, budget } = verdictFor(limits, now, config, input.budget, input.catchup, input.reason);
   const five = limits.five_hour && limits.five_hour.resets_at > now ? limits.five_hour : undefined;
   const week = limits.seven_day && limits.seven_day.resets_at > now ? limits.seven_day : undefined;
   let forecast: BudgetPanel['forecast'] = null;
