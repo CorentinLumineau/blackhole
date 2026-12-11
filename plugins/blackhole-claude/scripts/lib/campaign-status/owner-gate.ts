@@ -1,7 +1,6 @@
 import { listPrs } from '../forge-adapter/github-rest.ts';
 import type { ForgePr } from '../forge-adapter/types.ts';
 import { waitReason } from './blocked-classes.ts';
-import { ownerGateBlock } from './owner-gate-block.ts';
 import { PARK_REASON, type PendingDecision } from './pending-decisions.ts';
 import { isSameRepoKey } from './queue.ts';
 import type { QueueIssue } from './types.ts';
@@ -24,7 +23,7 @@ export type OwnerGateConfig = { pending_label: string; approved_label: string; g
  * the reason it is unusable when present but malformed.
  */
 export function ownerGateConfig(config: unknown): OwnerGateConfig | null | { invalid: string } {
-  const block = ownerGateBlock(config);
+  const block = ((config as { decisions?: unknown } | null)?.decisions as { owner_gate?: unknown } | null | undefined)?.owner_gate;
   if (block === undefined || block === null) return null;
   const b = block as Record<string, unknown>;
   const ok = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '';
@@ -134,12 +133,12 @@ export function ownerGateDecisions(
  * `awaiting-*` gate or a `blocked-escalated:` note), unless it is already asked: its note is
  * `PARK_REASON`, or a decision in `asked` (parked, or an owner-gated PR) lists it in `blocks`.
  */
-export function blockedReturnDecisions(issues: Record<string, QueueIssue> | null, asked: PendingDecision[], nowIso: string, ownerGateLabel?: string): PendingDecision[] {
+export function blockedReturnDecisions(issues: Record<string, QueueIssue> | null, asked: PendingDecision[], nowIso: string): PendingDecision[] {
   const all = issues ?? {};
   const queue = sameRepo(all);
   const parkedItems = new Set(asked.flatMap((d) => d.blocks));
   return queue
-    .filter(([n, i]) => i.status === 'blocked' && !parkedItems.has(n) && !(i.notes ?? '').trim().startsWith(PARK_REASON) && waitReason(i, all, ownerGateLabel).owner)
+    .filter(([n, i]) => i.status === 'blocked' && !parkedItems.has(n) && !(i.notes ?? '').trim().startsWith(PARK_REASON) && waitReason(i, all).owner)
     .map(([n, i]) => {
       const subject = `#${n}`;
       const title = oneLine(i.title ?? '');

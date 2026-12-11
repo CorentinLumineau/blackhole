@@ -2,7 +2,7 @@ import type { WorkerContextRecord } from '../worker-context-report.ts';
 import { readScope } from '../../forge-scope.ts';
 import { issueWebUrl, prWebUrl, repoWebUrl } from '../forge-detection.ts';
 import { readLaneConfig } from '../lane.ts';
-import { classifyBlocked, CLASS_PREVIEW, groupBlockedRows, ownerGateLabelOf, waitReason, type WaitReason } from './blocked-classes.ts';
+import { classifyBlocked, CLASS_PREVIEW, groupBlockedRows, waitReason, type WaitReason } from './blocked-classes.ts';
 import type { DecisionJournal } from '../decision-journal.ts';
 import { capDecisionRows, decisionCountsByIssue, toDecisionRows } from './decision-rows.ts';
 import { buildBoard, buildMoves, buildStreams, stageCounts } from './board.ts';
@@ -87,9 +87,9 @@ const OWNER_GATE_STEPS: Record<string, string> = {
 };
 export const ADDRESSES_OWNER = /^\s*owner:|needs-owner/i;
 
-function classifyBlockedRows(blocked: IssueRow[], issues: Record<string, QueueIssue>, lane: string | null, ownerGateLabel?: string | null): BlockedClass[] {
-  return groupBlockedRows(blocked, issues, lane, ownerGateLabel).map(({ kind, label, rows }) => {
-    const items = rows.map((row) => toItem(row, waitReason(row.issue, issues, ownerGateLabel)));
+function classifyBlockedRows(blocked: IssueRow[], issues: Record<string, QueueIssue>, lane: string | null): BlockedClass[] {
+  return groupBlockedRows(blocked, issues, lane).map(({ kind, label, rows }) => {
+    const items = rows.map((row) => toItem(row, waitReason(row.issue, issues)));
     const attention = kind !== 'another_lane' && items.some((i) => ADDRESSES_OWNER.test(i.notes ?? ''));
     return { class: kind, label, count: items.length, attention, issues: items };
   });
@@ -135,10 +135,10 @@ function toItem({ num, issue }: IssueRow, reason?: WaitReason): StatusItem {
   };
 }
 
-function groupBlocked(blocked: IssueRow[], issues: Record<string, QueueIssue>, ownerGateLabel?: string | null): BlockedGroup[] {
+function groupBlocked(blocked: IssueRow[], issues: Record<string, QueueIssue>): BlockedGroup[] {
   const groups = new Map<string, BlockedGroup>();
   for (const row of blocked) {
-    const reason = waitReason(row.issue, issues, ownerGateLabel);
+    const reason = waitReason(row.issue, issues);
     const group = groups.get(reason.waitsOn) ?? { waits_on: reason.waitsOn, owner: reason.owner, count: 0, issues: [] };
     group.issues.push(toItem(row, reason));
     group.count += 1;
@@ -338,8 +338,7 @@ export function buildStatusReport(input: StatusReportInput): StatusReport {
   const { inFlight, blocked, ready, done, unclassified } = groupIssuesByPhase(issues);
   const counts = computeStatusCounts(issues, findings);
   const scope = readScope(config);
-  const ownerGateLabel = ownerGateLabelOf(config);
-  const blockedGroups = groupBlocked(blocked, issues, ownerGateLabel);
+  const blockedGroups = groupBlocked(blocked, issues);
   const forgeKind = input.forgeWeb?.forge ?? config.forge ?? 'github';
   const forgeHost = input.forgeWeb?.host ?? null;
   const readyItems = readyToMerge(issues, config.repo, forgeKind, forgeHost);
@@ -353,7 +352,7 @@ export function buildStatusReport(input: StatusReportInput): StatusReport {
       pr_url: item.pr != null ? prWebUrl(forgeKind, forgeHost, config.repo ?? '', item.pr) || null : null,
     }));
 
-  const blockedClasses = classifyBlockedRows(blocked, issues, readLaneConfig(config).lane, ownerGateLabel);
+  const blockedClasses = classifyBlockedRows(blocked, issues, readLaneConfig(config).lane);
   const unclassifiedItems = unclassified.map((r) => ({ ...toItem(r), next_step: unclassifiedStep(r.issue) }));
   const untracked = untrackedPrs(issues, forge);
   const scopeEntries = readScopeEntries(config);

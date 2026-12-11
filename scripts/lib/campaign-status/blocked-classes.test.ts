@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { formatDashboard } from './dashboard.ts';
 import { buildStatusReport } from './report.ts';
-import { classifyBlocked, classPreview, foreignLaneLabel, groupBlockedRows, ownerGateHoldLabelOf } from './blocked-classes.ts';
+import { classifyBlocked, classPreview, foreignLaneLabel, groupBlockedRows } from './blocked-classes.ts';
 import type { QueueIssue, QueueJson } from './types.ts';
 
 const blocked = (title: string, notes: string, extra: Partial<QueueIssue> = {}): QueueIssue => ({
@@ -128,63 +128,5 @@ describe('single-source classifier (V-DRY)', () => {
     expect(foreignLaneLabel(['ready', 'phase:handle', 'phase:implement'], 'antigravity')).toBeNull();
     const row = blocked('wait', 'waiting on upstream', { labels: ['ready', 'phase:plan'] });
     expect(classifyBlocked(row, issues, 'antigravity')).toBe('dependency');
-  });
-
-  test('blocked issues carrying needs-owner or configured decisions.owner_gate.pending_label classify as owner waits, not Other', () => {
-    const gatedQueue: QueueJson = {
-      refreshed_at: '2026-12-08T00:00:00.000Z',
-      issues: {
-        '10': blocked('workflow gate', 'held by workflow rule', { labels: ['needs-owner'] }),
-        '11': blocked('other issue', 'unexplained block', { labels: ['blackhole/backlog'] }),
-      },
-    };
-    const report = buildStatusReport({
-      config: { decisions: { owner_gate: { pending_label: 'needs-owner', approved_label: 'owner-approved' } } } as Record<string, unknown>,
-      queue: gatedQueue,
-      ledger: { findings: [] },
-      checkpoint: { orchestrator_turn_id: 1 },
-      forge: { openIssues: 0, openPrs: 0, ok: true },
-      paceLine: null,
-      hostNotes: [],
-      generatedAt: '2026-12-08T00:00:00.000Z',
-    });
-    expect(report.waiting_on_owner.map((i) => i.issue)).toEqual([10]);
-    const other = report.blocked_classes.find((c) => c.class === 'other');
-    expect(other?.issues.map((i) => i.issue)).toEqual([11]);
-
-    const customReport = buildStatusReport({
-      config: { decisions: { owner_gate: { pending_label: 'gate:pending', approved_label: 'gate:approved' } } } as Record<string, unknown>,
-      queue: {
-        refreshed_at: '2026-12-08T00:00:00.000Z',
-        issues: {
-          '20': blocked('custom gate', 'held', { labels: ['gate:pending'] }),
-          '21': blocked('default label not configured', 'held', { labels: ['needs-owner'] }),
-        },
-      },
-      ledger: { findings: [] },
-      checkpoint: { orchestrator_turn_id: 1 },
-      forge: { openIssues: 0, openPrs: 0, ok: true },
-      paceLine: null,
-      hostNotes: [],
-      generatedAt: '2026-12-08T00:00:00.000Z',
-    });
-    expect(customReport.waiting_on_owner.map((i) => i.issue)).toEqual([20]);
-    expect(customReport.blocked_classes.find((c) => c.class === 'other')?.issues.map((i) => i.issue)).toEqual([21]);
-  });
-});
-
-describe('ownerGateHoldLabelOf', () => {
-  test('holds a ready entry only by a configured pending_label, never by the default park label', () => {
-    expect(ownerGateHoldLabelOf({})).toBeNull();
-    expect(ownerGateHoldLabelOf({ decisions: {} })).toBeNull();
-    expect(ownerGateHoldLabelOf({ decisions: { owner_gate: { pending_label: 'gate:pending', approved_label: 'a' } } })).toBe('gate:pending');
-  });
-
-  test('an owner_gate block without a configured pending_label holds nothing', () => {
-    expect(ownerGateHoldLabelOf({ decisions: { owner_gate: null } })).toBeNull();
-    expect(ownerGateHoldLabelOf({ decisions: { owner_gate: {} } })).toBeNull();
-    expect(ownerGateHoldLabelOf({ decisions: { owner_gate: { approved_label: 'a' } } })).toBeNull();
-    expect(ownerGateHoldLabelOf({ decisions: { owner_gate: { pending_label: '  ' } } })).toBeNull();
-    expect(ownerGateHoldLabelOf({ decisions: { owner_gate: { pending_label: 'x' } } })).toBe('x');
   });
 });

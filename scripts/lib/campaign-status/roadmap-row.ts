@@ -1,12 +1,10 @@
 import { drainStep, heldOf, orderReady } from '../pareto-order.ts';
-import { ownerGateHoldLabelOf } from './blocked-classes.ts';
 import type { LaunchRow, QueueJson } from './types.ts';
 
 /** `config.json` keys the Roadmap row's doc prefix reads (`roadmap.enabled`, `roadmap.path`). */
 export type RoadmapRowConfig = {
   roadmap?: { enabled?: boolean; path?: string };
   docs_governance?: { enabled?: boolean };
-  decisions?: unknown;
 };
 
 /** How the generated markdown doc is configured; empty when `config` is omitted (tests without config). */
@@ -50,10 +48,9 @@ function entryLabel(n: number, issues: NonNullable<QueueJson['issues']>): string
 
 export function roadmapRow(queue: QueueJson | undefined, config?: RoadmapRowConfig): LaunchRow {
   const issues = queue?.issues ?? {};
-  const ownerGateLabel = ownerGateHoldLabelOf(config);
-  const ready = orderReady(issues, queue?.user_queue_order ?? [], ownerGateLabel);
+  const ready = orderReady(issues, queue?.user_queue_order ?? []);
   const top = ready.slice(0, ROADMAP_TOP).map((n) => entryLabel(n, issues));
-  const held = heldOf(issues, ownerGateLabel);
+  const held = heldOf(issues);
   const heldShown = held.slice(0, ROADMAP_TOP).map((h) => `#${h.issue} ${h.reason}`);
   const heldText = held.length ? [`held: ${heldShown.join(', ')}${held.length > heldShown.length ? ` +${held.length - heldShown.length}` : ''}`] : [];
   const rescored = `${rescoredCount(queue)} re-scored this run`;

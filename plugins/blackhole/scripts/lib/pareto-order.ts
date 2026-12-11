@@ -1,4 +1,3 @@
-import { DEFAULT_OWNER_GATE_LABEL } from './campaign-status/blocked-classes.ts';
 import { DONE_STATUSES } from './campaign-status/queue.ts';
 import type { QueueIssue } from './campaign-status/types.ts';
 import { mergeNextOrder, trunkFixIssues } from './merge-next.ts';
@@ -77,36 +76,29 @@ export function drainStep(issue: QueueIssue): DrainStep | null {
 }
 
 /** Why a `ready` entry with no PR is not dispatched; null when it is free to take. */
-export function readyHold(
-  issue: QueueIssue,
-  ownerGateLabel: string | null = DEFAULT_OWNER_GATE_LABEL,
-): 'owner' | 'foreign' | 'trunk-fix' | null {
+export function readyHold(issue: QueueIssue): 'owner' | 'foreign' | 'trunk-fix' | null {
   const notes = issue.notes ?? '';
   if (FOREIGN_HOLD.test(notes)) return 'foreign';
   if (OWNER_GATE.test(notes)) return 'owner';
-  if (ownerGateLabel && (issue.labels ?? []).includes(ownerGateLabel)) return 'owner';
   if (TRUNK_GATE.test(notes)) return 'trunk-fix';
   return null;
 }
 
 /** The entries held back, by issue number, with the reason: a held drain entry, or a held `ready` one. */
-export function heldOf(
-  issues: Issues,
-  ownerGateLabel: string | null = DEFAULT_OWNER_GATE_LABEL,
-): Array<{ issue: number; reason: HeldReason }> {
+export function heldOf(issues: Issues): Array<{ issue: number; reason: HeldReason }> {
   const out: Array<{ issue: number; reason: HeldReason }> = [];
   for (const [key, issue] of Object.entries(issues)) {
     const step = drainStep(issue);
-    const reason = step ? (step.kind === 'held' ? step.reason : null) : issue.status === 'ready' ? readyHold(issue, ownerGateLabel) : null;
+    const reason = step ? (step.kind === 'held' ? step.reason : null) : issue.status === 'ready' ? readyHold(issue) : null;
     if (reason) out.push({ issue: Number(key), reason });
   }
   return out.sort((a, b) => a.issue - b.issue);
 }
 
 /** Spawnable or runnable now: an action, a worker step, or a `ready` entry nothing holds. */
-const isCandidate = (issue: QueueIssue, ownerGateLabel: string | null = DEFAULT_OWNER_GATE_LABEL): boolean => {
+const isCandidate = (issue: QueueIssue): boolean => {
   const step = drainStep(issue);
-  return step ? step.kind !== 'held' : issue.status === 'ready' && readyHold(issue, ownerGateLabel) === null;
+  return step ? step.kind !== 'held' : issue.status === 'ready' && readyHold(issue) === null;
 };
 
 /**
@@ -173,16 +165,12 @@ export function orderIssues(issues: Issues, include: (issue: QueueIssue) => bool
 }
 
 /** Merge actions, own open PRs that need a worker, and `ready` issues nothing holds, in selection order. */
-export const orderReady = (
-  issues: Issues,
-  userQueueOrder: number[] = [],
-  ownerGateLabel: string | null = DEFAULT_OWNER_GATE_LABEL,
-): number[] =>
-  orderIssues(issues, (issue) => isCandidate(issue, ownerGateLabel), userQueueOrder);
+export const orderReady = (issues: Issues, userQueueOrder: number[] = []): number[] =>
+  orderIssues(issues, isCandidate, userQueueOrder);
 
 export type WaveInput = {
   /** One entry per campaign dir, in flag order; `repo` names its units (`repo#issue`). */
-  campaigns: Array<{ repo: string; issues: Issues; userQueueOrder?: number[]; hotFiles?: string[]; ownerGateLabel?: string | null }>;
+  campaigns: Array<{ repo: string; issues: Issues; userQueueOrder?: number[]; hotFiles?: string[] }>;
   parallelMax: number;
   pace?: PaceGateVerdict | null;
   usage?: UsageVerdict | null;
@@ -242,8 +230,8 @@ export function planWave(input: WaveInput): WavePlan {
   for (const c of campaigns) {
     const ref = (n: number): Ref => ({ id: `${c.repo}#${n}`, repo: c.repo, issue: n });
     const hold = (n: number, reason: string, detail?: string[]) => held.push({ id: ref(n).id, issue: n, reason, ...(detail ? { detail } : {}) });
-    for (const h of heldOf(c.issues, c.ownerGateLabel)) hold(h.issue, h.reason);
-    for (const n of orderReady(c.issues, c.userQueueOrder, c.ownerGateLabel)) {
+    for (const h of heldOf(c.issues)) hold(h.issue, h.reason);
+    for (const n of orderReady(c.issues, c.userQueueOrder)) {
       if (skipped.has(ref(n).id)) continue;
       const issue = c.issues[String(n)];
       const step = drainStep(issue);

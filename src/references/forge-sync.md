@@ -138,7 +138,7 @@ required labels). Do not create new queue entries for out-of-scope issues.
   "worktree": null,
   "pr": null,
   "migration_slot": false,
-  "touch_paths": ["<from config touch_paths_by_label (union over the issue's labels), else default_touch_paths>"],
+  "touch_paths": ["<from config touch_paths_by_label (union over the issue's labels), else repo path tokens from title/body, else default_touch_paths>"],
   "size": "<size: label or null>",
   "epic_parent": null,
   "notes": "auto-sync ingest"

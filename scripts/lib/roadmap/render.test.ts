@@ -145,13 +145,6 @@ describe('owner-only detection', () => {
     }
   });
 
-  test('a blocked issue carrying the configured pending label waits on that label', () => {
-    const issue = blocked(undefined, { labels: ['gate:pending'] });
-    const model = buildRoadmap(queue({ '1': issue }), 'gate:pending');
-    expect(model.owner.map((r) => r.waitingFor)).toEqual(['gate:pending']);
-    expect(buildRoadmap(queue({ '1': issue })).owner).toEqual([]);
-  });
-
   test('owner notes on an issue that is not blocked do not move it to the owner table', () => {
     const model = buildRoadmap(queue({ '1': { title: 'T', status: 'ready', notes: 'owner: look at this' } }));
     expect(model.owner).toEqual([]);

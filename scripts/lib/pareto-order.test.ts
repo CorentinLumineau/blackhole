@@ -171,9 +171,6 @@ describe('drainStep', () => {
 describe('readyHold', () => {
   test('names the gate that holds a ready entry, null when none does', () => {
     expect(readyHold(ready({ notes: 'awaiting-user-clarification' }))).toBe('owner');
-    expect(readyHold(ready({ labels: ['needs-owner'] }))).toBe('owner');
-    expect(readyHold(ready({ labels: ['gate:pending'] }), 'gate:pending')).toBe('owner');
-    expect(readyHold(ready({ labels: ['needs-owner'] }), 'gate:pending')).toBeNull();
     expect(readyHold(ready({ notes: 'another lane: in-progress:x' }))).toBe('foreign');
     expect(readyHold(ready({ notes: 'waiting-on-trunk-fix #4' }))).toBe('trunk-fix');
     expect(readyHold(ready({ notes: 'overlap with #9' }))).toBeNull();
@@ -185,7 +182,6 @@ describe('heldOf', () => {
   test('lists held drain entries and held ready entries by issue number with their reason', () => {
     const issues = {
       '3': ready({ notes: 'awaiting-user-clarification' }),
-      '4': ready({ labels: ['needs-owner'] }),
       '7': openPr({ dispatch: { receipt_id: 'r', role: 'implementer', step: 'review', at: 't' } }),
       '5': openPr({ notes: 'delivered-at-LGTM (leave-open)', ...facts('LGTM') }),
       '6': openPr(facts('LGTM')),
@@ -193,7 +189,6 @@ describe('heldOf', () => {
     } as Record<string, QueueIssue>;
     expect(heldOf(issues)).toEqual([
       { issue: 3, reason: 'owner' },
-      { issue: 4, reason: 'owner' },
       { issue: 5, reason: 'owner-merge' },
       { issue: 7, reason: 'running' },
     ]);
@@ -206,25 +201,6 @@ describe('ready entries behind a gate', () => {
     expect(orderReady(issues)).toEqual([2]);
     expect(spawn(issues, 4)).toEqual([2]);
     expect(heldOf(issues)).toEqual([{ issue: 1, reason: 'owner' }]);
-  });
-
-  test('a ready entry carrying needs-owner (or custom ownerGateLabel) is held as owner and never scheduled', () => {
-    const issues = {
-      '1': ready({ labels: ['blackhole/backlog', 'needs-owner'], pareto: p(10, 1) }),
-      '2': ready({ labels: ['blackhole/backlog'], pareto: p(5, 5) }),
-    } as Record<string, QueueIssue>;
-    expect(orderReady(issues)).toEqual([2]);
-    const plan = planWave({ campaigns: [{ repo: 'r', issues }], parallelMax: 4 });
-    expect(plan.units.map((u) => u.issue)).toEqual([2]);
-    expect(plan.held).toEqual([{ id: 'r#1', issue: 1, reason: 'owner' }]);
-
-    const customIssues = {
-      '1': ready({ labels: ['gate:pending'], pareto: p(10, 1) }),
-      '2': ready({ labels: ['needs-owner'], pareto: p(5, 5) }),
-    } as Record<string, QueueIssue>;
-    const customPlan = planWave({ campaigns: [{ repo: 'r', issues: customIssues, ownerGateLabel: 'gate:pending' }], parallelMax: 4 });
-    expect(customPlan.units.map((u) => u.issue)).toEqual([2]);
-    expect(customPlan.held).toEqual([{ id: 'r#1', issue: 1, reason: 'owner' }]);
   });
 });
 

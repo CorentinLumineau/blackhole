@@ -11,7 +11,6 @@ import {
   writeDecisionsFile,
   writeJsonAtomic,
 } from './lib/campaign-status/record.ts';
-import { ownerGateLabelOf } from './lib/campaign-status/blocked-classes.ts';
 import { parseParkJson, parseResolveJson, readJsonIn, readSource } from './lib/campaign-status/record-json.ts';
 import { latestRoute } from './lib/route-artifacts.ts';
 import {
@@ -326,7 +325,7 @@ export function runRecord(
         : null;
     const gated = usableGate && gate?.status === 'ok' ? ownerGateDecisions(gate.prs, usableGate, issues, now.toISOString()) : [];
     const asked = [...parked, ...gated];
-    const batch = wakeBatch([...asked, ...blockedReturnDecisions(issues, asked, now.toISOString(), ownerGateLabelOf(config))], issues);
+    const batch = wakeBatch([...asked, ...blockedReturnDecisions(issues, asked, now.toISOString())], issues);
     const budget = readBudget(flags.campaignDir, config, now);
     const report = buildDecideReport({
       baseline: readDecideBaseline(flags.campaignDir, config),
