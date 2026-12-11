@@ -75,15 +75,30 @@ describe('evaluatePaceGate', () => {
   });
 
   test('THROTTLE: a hot five-hour window cuts to one even when weekly is fine', () => {
-    expect(evaluatePaceGate(limits([20, 3.5 * DAY], [85, 2 * HOUR]), 4, 6, NOW, DEFAULT_PACE_GATE).verdict).toBe('THROTTLE');
+    expect(evaluatePaceGate(limits([20, 3.5 * DAY], [82, 2 * HOUR]), 4, 6, NOW, DEFAULT_PACE_GATE).verdict).toBe('THROTTLE');
   });
 
-  test('STOP-NEW: either window at the stop threshold spawns nothing', () => {
-    expect(evaluatePaceGate(limits([96, 6 * DAY], [10, 2 * HOUR]), 4, 6, NOW, DEFAULT_PACE_GATE)).toMatchObject({
+  test('STOP-NEW: either window at the aligned stop threshold (92% weekly, 85% five-hour) spawns nothing', () => {
+    expect(evaluatePaceGate(limits([92, 6 * DAY], [10, 2 * HOUR]), 4, 6, NOW, DEFAULT_PACE_GATE)).toMatchObject({
       verdict: 'STOP-NEW',
       concurrency: 0,
     });
-    expect(evaluatePaceGate(limits([20, 3.5 * DAY], [95, 4 * HOUR]), 4, 6, NOW, DEFAULT_PACE_GATE).verdict).toBe('STOP-NEW');
+    expect(evaluatePaceGate(limits([20, 3.5 * DAY], [85, 4 * HOUR]), 4, 6, NOW, DEFAULT_PACE_GATE)).toMatchObject({
+      verdict: 'STOP-NEW',
+      concurrency: 0,
+    });
+    expect(evaluatePaceGate(limits([91, 6 * DAY], [10, 2 * HOUR]), 4, 6, NOW, DEFAULT_PACE_GATE).verdict).not.toBe('STOP-NEW');
+    expect(evaluatePaceGate(limits([20, 3.5 * DAY], [84, 4 * HOUR]), 4, 6, NOW, DEFAULT_PACE_GATE).verdict).toBe('THROTTLE');
+  });
+
+  test('STOP-NEW: explicit stop_pct override applies to both windows', () => {
+    const raised = resolvePaceGateThresholds({ resource_policy: { pace: { stop_pct: 100 } } });
+    expect(evaluatePaceGate(limits([95, 6 * DAY], [90, 4 * HOUR]), 4, 6, NOW, raised).verdict).not.toBe('STOP-NEW');
+  });
+
+  test('STOP-NEW: an explicit stop_pct equal to the weekly default still applies to five_hour', () => {
+    const explicit = resolvePaceGateThresholds({ resource_policy: { pace: { stop_pct: 92 } } });
+    expect(evaluatePaceGate(limits([20, 3.5 * DAY], [90, 4 * HOUR]), 4, 6, NOW, explicit).verdict).not.toBe('STOP-NEW');
   });
 
   test('weekly-first: a weekly STOP-NEW is not softened by a cool five-hour window', () => {
@@ -131,6 +146,15 @@ describe('pace-gate CLI', () => {
     const r = run(['--host', 'claude', '--current', '2', '--max', '6', '--cache', '/nonexistent/x.json', '--now', String(NOW)]);
     expect(JSON.parse(r.out)).toMatchObject({ verdict: 'unavailable', concurrency: 2 });
     expect(r.err).toContain('unavailable');
+  });
+
+  test('a stale Claude cache caps concurrency to 1 (THROTTLE) instead of failing open', () => {
+    const file = cacheFile({ rate_limits: limits([20, 3.5 * DAY], [10, HOUR]), source: 'statusline', observed_at: NOW - 601 }, 601);
+    const r = run(['--host', 'claude', '--current', '4', '--max', '6', '--cache', file, '--now', String(NOW)]);
+    expect(r.code).toBe(0);
+    const out = JSON.parse(r.out);
+    expect(out).toMatchObject({ verdict: 'THROTTLE', concurrency: 1, wake_at: null });
+    expect(out.reasons[0]).toContain('stale');
   });
 
   test('records a baseline on the first run, then stops once a compartment is spent', () => {

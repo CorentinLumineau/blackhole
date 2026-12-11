@@ -187,7 +187,7 @@ describe('a legacy config carrying every retired key', () => {
 
   test('resource_policy.pace.stop_pct stays live beside the retired pace keys', () => {
     const t = resolvePaceGateThresholds({ resource_policy: { pace: { stop_pct: 100, max_age_seconds: 30 } } });
-    expect(t).toEqual({ ...DEFAULT_PACE_GATE, stopPct: 100 });
+    expect(t).toEqual({ ...DEFAULT_PACE_GATE, stopPct: 100, fiveHourStopPct: 100 });
   });
 
   test('retired pr_sizing budgets, peer_floor, queue_allowance and claim_lease_hours set to valid non-default values leave the defaults in force', () => {

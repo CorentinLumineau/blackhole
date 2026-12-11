@@ -76,6 +76,31 @@ describe('readRateLimits', () => {
     expect(readRateLimits(file, NOW, 600)).toMatchObject({ origin: 'statusline', observedAt: NOW });
   });
 
+  test('validates observed_at when present and falls back to file mtime when absent', () => {
+    const withObserved = cacheFile(
+      { rate_limits: { ...limits([50, DAY], [10, HOUR]), seven_day_opus: win(12, DAY, 7 * DAY) }, source: 'statusline', observed_at: NOW - 45 },
+      0,
+    );
+    const reading = readRateLimits(withObserved, NOW, 600);
+    expect(reading).toMatchObject({ origin: 'statusline', observedAt: NOW - 45 });
+    expect(reading.limits?.five_hour?.used_percentage).toBe(10);
+    expect(reading.limits?.seven_day?.used_percentage).toBe(50);
+
+    // Stale observed_at is rejected even when file mtime is fresh
+    const staleObserved = cacheFile({ rate_limits: limits([50, DAY], [10, HOUR]), source: 'statusline', observed_at: NOW - 601 }, 0);
+    const staleReading = readRateLimits(staleObserved, NOW, 600);
+    expect(staleReading.limits).toBeNull();
+    expect(staleReading.reason).toContain('stale');
+
+    // Invalid observed_at is rejected
+    for (const bad of ['2026-01-01', null, -5, 0]) {
+      const badFile = cacheFile({ rate_limits: limits([50, DAY], [10, HOUR]), observed_at: bad }, 0);
+      const r = readRateLimits(badFile, NOW, 600);
+      expect(r).toMatchObject({ limits: null, observedAt: null, origin: null });
+      expect(r.reason).toContain('invalid observed_at');
+    }
+  });
+
   test('any failure carries no observedAt and no origin', () => {
     for (const r of [readRateLimits('/nonexistent/x.json', NOW, 600), readRateLimits(cacheFile('{no'), NOW, 600), readRateLimits(cacheFile({ rate_limits: {} }), NOW, 600)]) {
       expect(r).toMatchObject({ limits: null, observedAt: null, origin: null });
