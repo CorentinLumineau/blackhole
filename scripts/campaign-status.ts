@@ -312,7 +312,13 @@ function readDocHealthSummary(campaignDir: string): {
   lifecycle_debt: number;
   decision_log_silent_prs: number;
 } | null {
-  const raw = readJsonOrNull(path.join(campaignDir, 'doc-health.json'));
+  const result = readOptionalJson(path.join(campaignDir, 'doc-health.json'));
+  if (result.status === 'error') {
+    console.error(`status: unreadable doc-health.json: ${result.error}`);
+    return null;
+  }
+  if (result.status !== 'ok') return null;
+  const raw = result.value;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const rec = raw as Record<string, unknown>;
   if ((rec.doc_debt !== 'yes' && rec.doc_debt !== 'no') || typeof rec.lifecycle_debt !== 'number') return null;
