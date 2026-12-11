@@ -73,7 +73,7 @@ The Roadmap row lists up to 5 entries in
 - `--now <epoch s>` pins the clock (whole seconds).
 - `--json` prints `{target, rows, cards, warnings}` (`target` is `{repo, campaign_dir, source}`): the rows, the question cards `gateCards` builds (none
   in print-only mode) and the warnings. A warning (the running plugin is older than an installed
-  version) prints as a `> ` line under the heading in text mode.
+  version, an available plugin update, the `Release contract:` line) is an advisory, not a fault, and prints as a `> ` line under the heading in text mode.
 - With no `.blackhole` it prints the not-found message and exits `0`.
 
 ## Status page

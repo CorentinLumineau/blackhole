@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'bun:test';
-import { DEFAULT_VERSION_BUMP, readReleaseHoldPaths, readVersionBump } from './version-bump-model.ts';
+import * as path from 'path';
+import { classifyMergeRisk } from './merge-gate/merge-risk.ts';
+import { DEFAULT_VERSION_BUMP, readReleaseContract, readReleaseHoldPaths, readVersionBump } from './version-bump-model.ts';
+
+const REPOS = JSON.parse(await Bun.file(path.resolve(import.meta.dir, '../../fixtures/release-contract/repos.json')).text());
 
 describe('readVersionBump', () => {
   test('a config with no release block resolves to the at-cut default, undeclared', () => {
@@ -56,5 +60,64 @@ describe('readReleaseHoldPaths', () => {
     for (const bad of ['ops/*.sh', 42, null, {}, [''], ['   '], ['./'], [123], [null], ['[unclosed'], ['{unclosed'], ['bad}'], ['[]'], ['a]b'], ['{}'], ['foo\0bar']]) {
       expect(() => readReleaseHoldPaths({ release: { hold_paths: bad } })).toThrow(/^release\.hold_paths:/);
     }
+  });
+});
+
+describe('readReleaseContract', () => {
+  const trailerError = (pr_trailers: unknown) => () => readReleaseContract({ release: { pr_trailers } });
+  const docError = (doc: unknown) => () => readReleaseContract({ release: { doc } });
+
+  test('a repo with no release block resolves to the undeclared defaults', () => {
+    expect(readReleaseContract(REPOS.none.config)).toEqual({
+      declared: false,
+      versionBump: { model: 'at-cut', declared: false },
+      holdPaths: [],
+      prTrailers: [],
+      doc: null,
+    });
+  });
+
+  test('a declared block returns the four values', () => {
+    expect(readReleaseContract(REPOS.declared.config)).toEqual({
+      declared: true,
+      versionBump: { model: 'per-pr', declared: true },
+      holdPaths: ['ops/*.sh', '.github/releases/'],
+      prTrailers: ['Changelog', 'Story'],
+      doc: 'AGENTS.md',
+    });
+  });
+
+  test('a block with only doc is declared; an empty block is not', () => {
+    expect(readReleaseContract({ release: { doc: 'RELEASING.md' } }).declared).toBe(true);
+    expect(readReleaseContract({ release: {} }).declared).toBe(false);
+  });
+
+  test('pr_trailers is refused with its key path for every bad shape', () => {
+    for (const bad of ['Changelog', [1], [''], ['Change log'], ['changelog'], ['A'.repeat(41)], ['Story', 'Story'], ['A\nB']]) {
+      expect(trailerError(bad)).toThrow(/^release\.pr_trailers:/);
+    }
+    expect(readReleaseContract({ release: { pr_trailers: ['A'.repeat(40)] } }).prTrailers).toHaveLength(1);
+  });
+
+  test('doc is refused with its key path for every bad shape and normalized like hold_paths', () => {
+    for (const bad of [1, '', '/etc/passwd', '../x', 'a/../b', 'a\0b', 'my file.md']) {
+      expect(docError(bad)).toThrow(/^release\.doc:/);
+    }
+    expect(readReleaseContract({ release: { doc: './AGENTS.md' } }).doc).toBe('AGENTS.md');
+  });
+
+  test('the two existing readers keep their errors', () => {
+    expect(() => readReleaseContract({ release: { version_bump: 'x' } })).toThrow(/^release\.version_bump:/);
+    expect(() => readReleaseContract({ release: { hold_paths: 'x' } })).toThrow(/^release\.hold_paths:/);
+  });
+
+  test('declared hold paths classify through the real merge-risk classifier; none hold nothing', () => {
+    const reasons = (repo: { config: unknown }) => {
+      const c = readReleaseContract(repo.config);
+      return classifyMergeRisk({ files: [{ path: 'ops/tag.sh', status: 'M' }], holdPaths: c.holdPaths, versionBump: c.versionBump.model, headRef: 'blackhole/issue-1' }).reasons;
+    };
+    const held = reasons(REPOS.declared).filter((r: { category: string }) => r.category === 'release-tag');
+    expect(held).toHaveLength(1);
+    expect(reasons(REPOS.none).filter((r: { category: string }) => r.category === 'release-tag')).toHaveLength(0);
   });
 });
