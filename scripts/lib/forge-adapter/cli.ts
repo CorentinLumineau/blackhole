@@ -18,7 +18,7 @@ export function runGh(
     ...(options?.input === undefined ? {} : { input: options.input }),
     ...(options?.timeoutMs === undefined ? {} : { timeout: options.timeoutMs }),
     // A credential for one call goes in the child's environment, never in argv (visible in `ps`).
-    ...(options?.env === undefined ? {} : { env: { ...process.env, ...options.env } }),
+    env: options?.env === undefined ? process.env : { ...process.env, ...options.env },
   };
   const result = spawnSync('gh', fullArgs, spawnOptions);
   return toForgeSpawnResult('gh', fullArgs, result);

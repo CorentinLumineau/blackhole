@@ -38,7 +38,7 @@ describe('cli (gh)', () => {
     expect(spawnSyncSpy).toHaveBeenCalledWith(
       'gh',
       ['pr', 'view', '5', '--repo', 'owner/repo'],
-      { encoding: 'utf-8', maxBuffer: FORGE_CLI_MAX_BUFFER },
+      { encoding: 'utf-8', maxBuffer: FORGE_CLI_MAX_BUFFER, env: process.env },
     );
   });
 
@@ -50,7 +50,7 @@ describe('cli (gh)', () => {
     expect(spawnSyncSpy).toHaveBeenCalledWith(
       'gh',
       ['pr', 'view', '5', '--repo', 'other/repo'],
-      { encoding: 'utf-8', maxBuffer: FORGE_CLI_MAX_BUFFER },
+      { encoding: 'utf-8', maxBuffer: FORGE_CLI_MAX_BUFFER, env: process.env },
     );
   });
 
@@ -59,7 +59,7 @@ describe('cli (gh)', () => {
 
     runGh(['auth', 'status']);
 
-    expect(spawnSyncSpy).toHaveBeenCalledWith('gh', ['auth', 'status'], { encoding: 'utf-8', maxBuffer: FORGE_CLI_MAX_BUFFER });
+    expect(spawnSyncSpy).toHaveBeenCalledWith('gh', ['auth', 'status'], { encoding: 'utf-8', maxBuffer: FORGE_CLI_MAX_BUFFER, env: process.env });
   });
 
   test('runGh passes options.env to the spawn, merged over the process env, never into args', () => {
@@ -150,7 +150,7 @@ describe('cli (gh)', () => {
     expect(spawnSyncSpy).toHaveBeenCalledWith(
       'gh',
       ['api', 'repos/owner/repo/actions/runs?head_sha=abc', '--repo', 'owner/repo'],
-      { encoding: 'utf-8', maxBuffer: FORGE_CLI_MAX_BUFFER },
+      { encoding: 'utf-8', maxBuffer: FORGE_CLI_MAX_BUFFER, env: process.env },
     );
     expect(data).toEqual({ workflow_runs: [] });
   });
@@ -163,7 +163,7 @@ describe('cli (gh)', () => {
     expect(spawnSyncSpy).toHaveBeenCalledWith(
       'gh',
       ['api', '--allow-escape-sequences', 'repos/owner/repo/actions/jobs/9/logs', '--repo', 'owner/repo'],
-      { encoding: 'utf-8', maxBuffer: FORGE_CLI_MAX_BUFFER },
+      { encoding: 'utf-8', maxBuffer: FORGE_CLI_MAX_BUFFER, env: process.env },
     );
     expect(log).toBe('raw log output');
   });
@@ -225,7 +225,7 @@ describe('cli (gh)', () => {
     expect(spawnSyncSpy).toHaveBeenCalledWith(
       'gh',
       ['api', '-X', 'PATCH', 'repos/o/r/pulls/7', '--input', '-'],
-      { encoding: 'utf-8', maxBuffer: FORGE_CLI_MAX_BUFFER, input: '{"title":"t"}' },
+      { encoding: 'utf-8', maxBuffer: FORGE_CLI_MAX_BUFFER, input: '{"title":"t"}', env: process.env },
     );
     expect(data).toEqual({ number: 7 });
   });
