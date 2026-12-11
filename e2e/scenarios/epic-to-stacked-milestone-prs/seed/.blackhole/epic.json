@@ -1,0 +1,30 @@
+{
+  "epic": 10,
+  "children": [
+    {
+      "number": 11,
+      "goal": "retry-core"
+    },
+    {
+      "number": 12,
+      "goal": "retry-core",
+      "depends_on": [
+        11
+      ]
+    },
+    {
+      "number": 13,
+      "goal": "retry-cli",
+      "depends_on": [
+        12
+      ]
+    },
+    {
+      "number": 14,
+      "goal": "retry-cli",
+      "depends_on": [
+        13
+      ]
+    }
+  ]
+}
