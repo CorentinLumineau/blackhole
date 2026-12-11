@@ -5,7 +5,7 @@ import { auditKey, isAuditIssue, issueMatchesScope, openAuditIssue, type Campaig
 import type { ForgeIssue, ForgePr } from './forge-adapter/types.ts';
 import type { PrLanding } from './forge-adapter/pr-landing.ts';
 import { reviewOf } from './campaign-status/pr-signals.ts';
-import { foreignLaneLabel, isOwnLaneBranch } from './campaign-status/blocked-classes.ts';
+import { foreignLaneLabel, isOwnLaneBranch, waitReason } from './campaign-status/blocked-classes.ts';
 import { closedIssues } from './campaign-status/merged.ts';
 import { latestClosingPrActivity } from './forge-adapter/claim.ts';
 import { DEFAULT_CLAIM_LEASE_HOURS, isClaimStale, LANE_LABEL_PREFIX, laneOfLabel } from './lane.ts';
@@ -50,6 +50,14 @@ export type SyncInput = {
   closeIfUnlisted?: ReadonlySet<string>;
   /** Local branch names (`refs/heads/*`, short form) present in this clone; when set, a same-lane open PR is own only if already linked or matching a local branch. */
   localBranches?: ReadonlySet<string>;
+  /**
+   * What the owner-decision recheck read (`readOwnerDecisions`, `scripts/forge-sync.ts`): the latest
+   * `Owner decision PD-NN` comment per queue key from a trusted author only, the ids still open in
+   * `pending-decisions.json`, the queue keys those decisions block, when it was read, and the keys whose
+   * comments were read at all. Fail closed: an unread entry, an entry a pending decision blocks, or an
+   * absent `blockedRecheck` leaves the entry as it is; the blocker-landed recheck needs no read and always runs.
+   */
+  blockedRecheck?: { ownerDecisions: Record<string, { id: string; at: string | null }>; pendingIds: ReadonlySet<string>; pendingBlocks: ReadonlySet<string>; readAt: string; read?: ReadonlySet<string> };
 };
 
 export type SyncResult = {
@@ -61,6 +69,8 @@ export type SyncResult = {
   landed: Array<{ issue: number; pr: number }>;
   /** Entries whose linked PR was closed unmerged, released back to `ready`. */
   released: Array<{ issue: number; pr: number }>;
+  /** Blocked entries released to `ready` because their owner decision was answered or their blockers landed. */
+  rechecked: Array<{ issue: number; reason: 'owner-decision' | 'blocker-landed'; ref: string }>;
 };
 
 /** The notes this sync writes on a ready entry held elsewhere (with `ANOTHER_SESSION` for a peer campaign); only these exact notes are cleared again. */
@@ -79,6 +89,17 @@ const advancesToReview = (entry: { phase?: string | null; status?: string | null
 /** The notes the PR reconcile writes: `linked-pr-landed #P` parks the entry for the owner, `pr-closed-unmerged #P` is informational. */
 export const LINKED_PR_LANDED = 'linked-pr-landed';
 export const PR_CLOSED_UNMERGED = 'pr-closed-unmerged';
+
+/** The note the recheck writes on a released entry, followed by its reason. */
+export const RECHECK_RELEASED = 'recheck-released';
+/** Issues whose comments one sync reads for the owner-decision recheck; the rest wait for the next sync. */
+export const BLOCKED_RECHECK_COMMENT_CAP = 25;
+/** The comment that answers a pending decision on its issue: a manual convention, not written by `campaign-record.ts resolve`. A comment older than the block still counts (the entry records no block time), so only an id that is no longer pending releases an entry. */
+export const OWNER_DECISION_COMMENT = /\bOwner decision (PD-\d+)\b/i;
+/** Author associations whose `Owner decision PD-NN` comment counts: the repo's owner and its members and collaborators (a role may be read-only), never an outside account on a public repo. */
+export const OWNER_ASSOCIATIONS: ReadonlySet<string> = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
+/** Notes the recheck never releases: each one carries its own decision (a close-or-reroute, a conflict, a trunk fix, a drain refusal, a permanent escalation) or cites an issue as context rather than as a blocker (a tracker, a sequence, a duplicate). */
+const NEVER_RELEASE = /^linked-pr-landed\b|merge-conflict-semantic|waiting-on-trunk-fix|\bci-red\b|\brestack\b|\bartifact-unpromoted\b|\blabel-missing\b|^blocked-escalated:Permanent|\btracking issue\b|\bin sequence\b|\bduplicate of\b/i;
 
 const isLaneNote = (notes: string | null | undefined): boolean => LANE_NOTE.test(notes ?? '');
 
@@ -309,6 +330,39 @@ export function prsOutsideWindow(queue: SyncInput['queue'], issues: ForgeIssue[]
   return [...out].sort((a, b) => a - b);
 }
 
+/** A `blocked` entry the recheck may look at: no lane or peer hold and none of the notes that carry their own decision. */
+const rechecks = (e: SyncedEntry): boolean => e.status === 'blocked' && !isLaneNote(e.notes) && !isPeerHold(e.notes) && !NEVER_RELEASE.test((e.notes ?? '').trim());
+
+/** Blocked entries waiting on an owner answer, whose comments the sync reads (`BLOCKED_RECHECK_COMMENT_CAP`). */
+const ownerGated = (e: SyncedEntry, queue: Record<string, SyncedEntry>): boolean => rechecks(e) && waitReason(e, queue).owner;
+
+/**
+ * The queue keys whose issue comments to read for the owner-decision recheck: owner-gated blocked entries
+ * on an open issue updated since the entry last read it (`recheck_at`), newest update first, at most `cap`;
+ * `skip` holds the keys a pending decision blocks, which the sync will not release however they read.
+ */
+export function blockedEntriesToRead(queue: SyncInput['queue'], issues: ForgeIssue[], cap: number, skip: ReadonlySet<string> = new Set()): number[] {
+  const all = (queue?.issues ?? {}) as Record<string, SyncedEntry>;
+  const open = new Map(issues.filter((i) => i.state === 'OPEN').map((i) => [String(i.number), i.updatedAt ?? null] as const));
+  return Object.entries(all)
+    .filter(([key, e]) => {
+      if (!open.has(key) || skip.has(key) || !ownerGated(e, all)) return false;
+      const updated = open.get(key);
+      const read = typeof e.recheck_at === 'string' ? Date.parse(e.recheck_at) : Number.NaN;
+      return Number.isNaN(read) || updated === null || Date.parse(updated) > read;
+    })
+    .sort(([a], [b]) => Date.parse(open.get(b) ?? '') - Date.parse(open.get(a) ?? '') || Number(b) - Number(a))
+    .slice(0, cap)
+    .map(([key]) => Number(key));
+}
+
+/** The same-repo issue and PR numbers an entry waits on: its `depends_on` plus every `#N` in its notes, other than itself and its own PR. */
+function blockersOf(key: string, e: SyncedEntry): number[] {
+  const own = new Set([Number(key), typeof e.pr === 'number' ? e.pr : -1]);
+  const named = [...(e.notes ?? '').matchAll(/(?<![\w/.-])#(\d+)\b/g)].map((m) => Number(m[1]));
+  return [...new Set([...(e.depends_on ?? []), ...named])].filter((n) => !own.has(n)).sort((a, b) => a - b);
+}
+
 export function syncQueue(input: SyncInput): SyncResult {
   const sizePrefix = input.config.size_label_prefix ?? 'size:';
   const byLabel = readTouchPathsByLabel(input.config);
@@ -319,6 +373,7 @@ export function syncQueue(input: SyncInput): SyncResult {
   const linked: number[] = [];
   const landed: Array<{ issue: number; pr: number }> = [];
   const released: Array<{ issue: number; pr: number }> = [];
+  const rechecked: SyncResult['rechecked'] = [];
   const forgeState = new Map<string, ForgeIssue['state']>();
   for (const i of input.issues) forgeState.set(String(i.number), i.state);
 
@@ -430,6 +485,31 @@ export function syncQueue(input: SyncInput): SyncResult {
     issues[key] = next;
   }
 
+  // A blocked entry whose wait is over goes back to `ready`; the fail-closed rules are on `SyncInput.blockedRecheck`.
+  const rc = input.blockedRecheck;
+  const landedOnForge = (n: number): boolean => DONE_STATUSES.includes(issues[String(n)]?.status ?? '') || forgeState.get(String(n)) === 'CLOSED' || prRows.get(n)?.state === 'MERGED' || input.landings?.[n]?.state === 'merged';
+  for (const [key, entry] of Object.entries(issues)) {
+    if (forgeState.get(key) !== 'OPEN' || !rechecks(entry)) continue;
+    const n = Number(key);
+    if (rc?.pendingBlocks.has(key)) continue;
+    if (waitReason(entry, issues).owner) {
+      const decision = rc?.ownerDecisions[key];
+      if (decision && !rc.pendingIds.has(decision.id) && decision.id !== entry.recheck_decision) {
+        issues[key] = { ...entry, status: 'ready', notes: `${RECHECK_RELEASED} owner-decision ${decision.id}`, recheck_decision: decision.id, recheck_at: rc.readAt };
+        rechecked.push({ issue: n, reason: 'owner-decision', ref: decision.id });
+      } else if (rc?.read?.has(key) && (!decision || decision.id === entry.recheck_decision)) {
+        issues[key] = { ...entry, recheck_at: rc.readAt };
+      }
+      continue;
+    }
+    const blockers = blockersOf(key, entry);
+    if (blockers.length > 0 && blockers.every(landedOnForge)) {
+      const ref = blockers.map((b) => `#${b}`).join(',');
+      issues[key] = { ...entry, status: 'ready', notes: `${RECHECK_RELEASED} blocker-landed ${ref}` };
+      rechecked.push({ issue: n, reason: 'blocker-landed', ref });
+    }
+  }
+
   // Owner pins only: ingest never writes `user_queue_order` (`queue-dag.md` § Per-issue fields).
   const order = [...(input.queue?.user_queue_order ?? [])];
   return {
@@ -439,5 +519,6 @@ export function syncQueue(input: SyncInput): SyncResult {
     linked: linked.sort((a, b) => a - b),
     landed,
     released,
+    rechecked,
   };
 }

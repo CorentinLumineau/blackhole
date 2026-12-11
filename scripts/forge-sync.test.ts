@@ -121,7 +121,7 @@ describe('forge-sync from a fresh checkout (only config.json)', () => {
 
   test('the summary line names the scope and the changes', async () => {
     const r = await runForgeSync(campaign(), { adapter: forge(), now: NOW, dryRun: true });
-    expect(summaryLine(r, { milestone: 'v1' })).toBe('Forge sync (scope: milestone v1): 2 in queue, +2 new (#1, #2), 0 closed, 1 PR linked (#1), 0 landed, 0 released');
+    expect(summaryLine(r, { milestone: 'v1' })).toBe('Forge sync (scope: milestone v1): 2 in queue, +2 new (#1, #2), 0 closed, 1 PR linked (#1), 0 landed, 0 released, 0 rechecked');
   });
 
   test('writes go through the state write guard: the live queue is snapshotted into archive/', async () => {
@@ -449,5 +449,81 @@ describe('forge-sync same-lane peer PR guard (local branches)', () => {
         else process.env[k] = v;
       }
     }
+  });
+});
+
+describe('forge-sync recheck of blocked entries', () => {
+  const seed = (issues: Record<string, Record<string, unknown>>) =>
+    fs.writeFileSync(path.join(campaign(), 'queue.json'), JSON.stringify({ issues: Object.fromEntries(Object.entries(issues).map(([n, e]) => [n, { title: `Issue ${n}`, status: 'blocked', phase: 'plan', pr: null, ...e }])) }));
+  const entry = (n: number) => (read('queue.json').issues as Record<string, Record<string, unknown>>)[String(n)]!;
+  const comment = (id: number, body: string, authorAssociation: string | null = 'OWNER') => ({ id, body, createdAt: NOW, authorAssociation });
+
+  test('an owner decision posted on the issue releases the parked entry', async () => {
+    seed({ '78': { notes: 'awaiting-owner-on-return' } });
+    const forge = fakeForge({ issues: [issue(78, { updatedAt: NOW })], prs: { all: [] }, comments: { 78: [comment(1, 'thanks'), comment(2, 'Owner decision PD-78: go with option A')] } });
+    const r = await runForgeSync(campaign(), { adapter: forge, now: NOW });
+    expect(r.rechecked).toEqual([{ issue: 78, reason: 'owner-decision', ref: 'PD-78' }]);
+    expect(entry(78)).toMatchObject({ status: 'ready', notes: 'recheck-released owner-decision PD-78', recheck_decision: 'PD-78' });
+    expect(summaryLine(r, {})).toContain('1 rechecked (#78)');
+  });
+
+  test('an Owner decision comment from an account without write access does not release the entry', async () => {
+    seed({ '78': { notes: 'awaiting-owner-on-return' } });
+    const forge = fakeForge({ issues: [issue(78, { updatedAt: NOW })], prs: { all: [] }, comments: { 78: [comment(2, 'Owner decision PD-9999', 'NONE'), comment(3, 'Owner decision PD-9998', null), comment(4, 'Owner decision PD-9997', 'CONTRIBUTOR')] } });
+    const r = await runForgeSync(campaign(), { adapter: forge, now: NOW });
+    expect(r.rechecked).toEqual([]);
+    expect(entry(78)).toMatchObject({ status: 'blocked', notes: 'awaiting-owner-on-return' });
+  });
+
+  test('an old answered decision does not release an entry a newer pending decision blocks', async () => {
+    seed({ '78': { notes: 'awaiting-owner-on-return' } });
+    fs.writeFileSync(
+      path.join(campaign(), 'pending-decisions.json'),
+      JSON.stringify({ next_id: 91, decisions: [{ id: 'PD-90', question: 'q', options: [{ label: 'a' }, { label: 'b' }], recommended: 0, blocks: [78], created_at: NOW }] }),
+    );
+    const forge = fakeForge({ issues: [issue(78, { updatedAt: NOW })], prs: { all: [] }, comments: { 78: [comment(2, 'Owner decision PD-3: earlier answer')] } });
+    const r = await runForgeSync(campaign(), { adapter: forge, now: NOW });
+    expect(r.rechecked).toEqual([]);
+    expect(entry(78)).toMatchObject({ status: 'blocked' });
+  });
+
+  test('a decision still listed in pending-decisions.json keeps the entry blocked', async () => {
+    seed({ '78': { notes: 'awaiting-owner-on-return' } });
+    fs.writeFileSync(
+      path.join(campaign(), 'pending-decisions.json'),
+      JSON.stringify({ next_id: 79, decisions: [{ id: 'PD-78', question: 'q', options: [{ label: 'a' }, { label: 'b' }], recommended: 0, blocks: [78], created_at: NOW }] }),
+    );
+    const forge = fakeForge({ issues: [issue(78, { updatedAt: NOW })], prs: { all: [] }, comments: { 78: [comment(2, 'Owner decision PD-78 drafted')] } });
+    const r = await runForgeSync(campaign(), { adapter: forge, now: NOW });
+    expect(r.rechecked).toEqual([]);
+    expect(entry(78)).toMatchObject({ status: 'blocked' });
+  });
+
+  test('a comment read that fails leaves the entry blocked and the sync still installs the queue', async () => {
+    seed({ '78': { notes: 'awaiting-owner-on-return' }, '8': { depends_on: [7], notes: 'blocked' }, '7': { status: 'ready' } });
+    const forge = fakeForge({ issues: [issue(78, { updatedAt: NOW }), issue(8), issue(7, { state: 'CLOSED' })], prs: { all: [] }, comments: {} });
+    const r = await runForgeSync(campaign(), { adapter: forge, now: NOW });
+    expect(entry(78)).toMatchObject({ status: 'blocked' });
+    expect('recheck_at' in entry(78)).toBe(false);
+    expect(r.rechecked).toEqual([{ issue: 8, reason: 'blocker-landed', ref: '#7' }]);
+  });
+
+  test('a blocking PR that merged releases the entry blocked on it', async () => {
+    seed({ '8': { notes: 'blocked on #9' } });
+    const merged = prRow(9, { state: 'MERGED', mergedAt: NOW });
+    const forge = fakeForge({ issues: [issue(8)], prs: { all: [merged] } });
+    const r = await runForgeSync(campaign(), { adapter: forge, now: NOW });
+    expect(r.rechecked).toEqual([{ issue: 8, reason: 'blocker-landed', ref: '#9' }]);
+    expect(entry(8)).toMatchObject({ status: 'ready', notes: 'recheck-released blocker-landed #9' });
+    expect(summaryLine(r, {})).toContain('1 rechecked (#8)');
+  });
+
+  test('--dry-run reports the release and writes nothing', async () => {
+    seed({ '8': { notes: 'blocked on #9' } });
+    const before = fs.readFileSync(path.join(campaign(), 'queue.json'), 'utf8');
+    const forge = fakeForge({ issues: [issue(8)], prs: { all: [prRow(9, { state: 'MERGED', mergedAt: NOW })] } });
+    const r = await runForgeSync(campaign(), { adapter: forge, now: NOW, dryRun: true });
+    expect(r.rechecked).toHaveLength(1);
+    expect(fs.readFileSync(path.join(campaign(), 'queue.json'), 'utf8')).toBe(before);
   });
 });
