@@ -15,7 +15,7 @@ Coordinator routes only; orchestrator runs five phases; workers implement.
 
 Handle → Plan → Implement → Review → Loop.
 
-Playbooks: `plugins/blackhole-agent-plugins/skills/blackhole/references/phase-*.md`
+Playbooks: `${BLACKHOLE_PLUGIN_ROOT}/skills/blackhole/references/phase-*.md`
 
 ## Clarify — all issue sizes
 

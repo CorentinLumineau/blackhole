@@ -19,6 +19,7 @@ import {
 } from './build/paths.ts';
 import { finalizeAntigravityPluginBundle } from './build/antigravity-plugin-runtime.ts';
 import { finalizeClaudePluginBundle } from './build/claude-plugin-runtime.ts';
+import { finalizeAgentPluginsBundle, finalizeCodexBundle } from './build/plugin-runtime.ts';
 import { makeTempDir } from './fs.ts';
 
 // ADR-007 R6 — shared bun:test fixture kit: distribution-tree population, temp-dir lifecycle, and
@@ -63,6 +64,7 @@ export const populateAgentPluginsTree = (destRoot: string): void => {
     AGENT_PLUGINS_DISTRIBUTION_AGENT_DIR,
     AGENT_PLUGINS_DISTRIBUTION_VCODES,
   );
+  finalizeAgentPluginsBundle(destRoot);
   writeGeminiManifest(
     path.join(destRoot, 'plugin.json'),
     buildAgentPluginsManifest('1.0.0'),
@@ -75,6 +77,7 @@ export const populateCodexFixtureTree = (destRoot: string): void => {
     'codex-skills',
     'codex-skills/blackhole/references/blackhole-vcodes.md',
   );
+  finalizeCodexBundle(destRoot);
   const pluginDir = path.join(destRoot, '.codex-plugin');
   fs.mkdirSync(pluginDir, { recursive: true });
   fs.writeFileSync(

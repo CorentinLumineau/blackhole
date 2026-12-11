@@ -63,7 +63,7 @@ When `status: blocked`, `failing_checks` lists failed items:
 - `touch_paths_declared` — Touch-Paths section present (`V-SCOPE-02`)
 - `schema_baseline` — API/schema changes specified for standard track (`V-API-01`)
 - `tdd_tasks` — TDD baseline and failing-test tasks present (`V-TEST-01/02`)
-- `ac_mapping` — acceptance criteria mapped to tasks; sibling mechanical checks `critical_files_exist` / `mitigation_concrete` — Critical Files Glob-miss and Execution Strategy vague-mitigation (Standard track only, mercure `x-plan` parity, issue #459); all three computed by `bun run --cwd <repo_root> scripts/plan-quality-gate.ts --plan-file <path> --repo-root <repo_root>` (issue #716; `--repo-root` required as of issue #891), copied verbatim into `failing_checks`
+- `ac_mapping` — acceptance criteria mapped to tasks; sibling mechanical checks `critical_files_exist` / `mitigation_concrete` — Critical Files Glob-miss and Execution Strategy vague-mitigation (Standard track only, mercure `x-plan` parity, issue #459); all three computed by `bun run --cwd <repo_root> "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/plan-quality-gate.ts --plan-file <path> --repo-root <repo_root>` (issue #716; `--repo-root` required as of issue #891), copied verbatim into `failing_checks`
 - `member_ac_mapping` — only on a plan carrying `## Issues` or the older `## Member Criteria` (group plans, `plan-template.md`): at least two members, each with at least one criterion (`#N.k:` or `AC<k>:`); added to the same CLI output. `scripts/group-check.ts` (members, criterion-to-test map, `## Group Size` budgets) is a separate CLI and never a `failing_checks` key
 - `ac_sweep_conflict` / `ac_sweep_scope` / `touch_paths_ssot_gap` — advisory-only plan-time heuristics (sweep/retain overlap, unscoped sweep AC, Touch-Paths SSOT gaps via `findTouchPathSsotGaps`) — `ADVISORY:` rows or Quick Track `## Touch-Paths Completeness Advisory`; never `failing_checks` (#575)
 - `plan_over_budget` — advisory-only: `plan-quality-gate.ts --budget` reports `plan_budget.over`, the fixed `PR_SIZING_BUDGETS` (`max_files`, `max_domains`, `max_criteria` as task count) the plan exceeds; an `ADVISORY:` row, never `failing_checks`
@@ -486,7 +486,7 @@ Each `findings[]` entry additionally carries `issue_ref: number` and `pr_ref: nu
 stamped by the script (issue #754) — never present on the raw `reviewer` input's Finding shape
 (`reviewer-schemas.md` § Finding shape (shared)), only on this aggregator's stamped output.
 
-CLI: `bun run scripts/review-aggregate.ts --reviewer-file <path> --issue-ref <N> [--pr-ref <P>] [--prior-file <ledger-rows.json>] [--verification-file <verification-entries.json>] [--review-iteration <N>] [--base-ref <PR base branch>] [--repo-dir <PR worktree>] [--head <PR head ref>] [--pr-body-file <path>] [--group-members <a,b,...>] [--plan-file <path>] --audit-context-file <audit-context.json> --reviewer-agent <agent type spawned> [--direct-review]`
+CLI: `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/review-aggregate.ts --reviewer-file <path> --issue-ref <N> [--pr-ref <P>] [--prior-file <ledger-rows.json>] [--verification-file <verification-entries.json>] [--review-iteration <N>] [--base-ref <PR base branch>] [--repo-dir <PR worktree>] [--head <PR head ref>] [--pr-body-file <path>] [--group-members <a,b,...>] [--plan-file <path>] --audit-context-file <audit-context.json> --reviewer-agent <agent type spawned> [--direct-review]`
 
 `--audit-context-file` (built by `scripts/audit-context.ts`) is required and the CLI exits non-zero without it (V-AUDIT-01); `--direct-review` (an orchestrator review that spawned no reviewer) is accepted only with that context and only for a docs-only diff on which no other module trigger holds; otherwise the CLI exits non-zero.
 
@@ -532,7 +532,7 @@ tree by the CLI entrypoint's `resolveAdrAmendmentTruth`, never self-reported) is
 `amendment_acknowledged` is `false`. No new V-code — same convention as the four other reasons,
 none of which carry one either.
 
-CLI: `bun run scripts/design-aggregate.ts --input-file <path> [--repo-root <path>]`
+CLI: `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/design-aggregate.ts --input-file <path> [--repo-root <path>]`
 
 ## Auditor (`auditor`)
 

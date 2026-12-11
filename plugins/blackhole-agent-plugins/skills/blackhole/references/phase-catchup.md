@@ -23,21 +23,21 @@ Set `catchup.lane` per account before a second account runs on the same repo (th
    check), which writes nothing: print the resolved repository and campaign directory, and ask
    Continue here / Stop when the session's stated target names another repository. Then resolve
    the run context (`run-context.md`), as for any `run`.
-2. **Read usage.** On a Claude host whose rate-limit cache is missing or stale and that has a credentials file, first run `bun run scripts/usage-probe.ts --from-oauth` (`run-context.md` § Claude usage sources, item 4; exit `4` means refused, continue with the other sources). `bun run scripts/usage.ts` prints one normalized reading. On a host with only an app
+2. **Read usage.** On a Claude host whose rate-limit cache is missing or stale and that has a credentials file, first run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/usage-probe.ts --from-oauth` (`run-context.md` § Claude usage sources, item 4; exit `4` means refused, continue with the other sources). `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/usage.ts` prints one normalized reading. On a host with only an app
    usage tool (no statusline cache), write that tool's output to a file as is (the raw desktop `get_usage` payload is accepted) and pass it to `usage` and
    `pace-floor` as `--usage <file>`, and to the gate as `--usage-file <file>` (the gate's own
    `--usage` takes inline JSON). On Antigravity, `usage.ts` runs `agy -p /usage --output-format json`
    (`AGY_BIN` overrides the binary path); in ACP / T3 Code sessions where `agy` is absent from `PATH`,
    `agy-usage.ts` fails closed with an explicit not-found reason — supply `--usage <file>` / `--usage-file <file>`
    from an external probe or run from a host where `agy` is installed.
-3. **Compute the lines.** `bun run scripts/pace-floor.ts [--usage <file>] [--weekly-target <pct>] [--five-hour-target <pct>]` prints
+3. **Compute the lines.** `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/pace-floor.ts [--usage <file>] [--weekly-target <pct>] [--five-hour-target <pct>]` prints
    `status`, `floor_pct` (the weekly line now), `elapsed_h`, `target_pct`, `shortfall_pct` and, only when the reading has
    a `five_hour` window, `five_hour_line_pct` and `five_hour_gap_pct`. `unreadable` or `no-weekly` means log the
    reason and exit. The weekly line is `elapsed_h / 168 x catchup.weekly_target_pct` (default 90) and the 5-hour line
    `minutes since the window start / 300 x catchup.five_hour_target_pct` (default 80); `usage_budget.weekly.target_at_reset`
    plays no part, and nothing from a previous invocation is reused. The flags override a target for this invocation
    only; the line keeps rising with the clock. A `floor_pct` of 0 (the instant the week starts) is valid: the gate waits.
-4. **Gate.** `bun run scripts/usage-budget.ts --parallel-max <n> --floor <pct> [--pinned-floor] [--weekly-target <pct>] [--five-hour-target <pct>] [--no-spawn-at <pct>] [--stop-workers-at <pct>] [--usage-file <file>]`
+4. **Gate.** `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/usage-budget.ts --parallel-max <n> --floor <pct> [--pinned-floor] [--weekly-target <pct>] [--five-hour-target <pct>] [--no-spawn-at <pct>] [--stop-workers-at <pct>] [--usage-file <file>]`
    is the catchup's pace check. `--pinned-floor` marks a `--floor` the owner set (it never rises, so reaching it is
    `STOP-CAMPAIGN`); a computed line is passed without it, so reaching it is `PACE-WAIT`. With no five_hour window in the reading the weekly line alone decides (a plan without a
    5-hour limit needs no flag). The sibling `pace-gate.ts` runs beside it in every spawn round with `--catchup`

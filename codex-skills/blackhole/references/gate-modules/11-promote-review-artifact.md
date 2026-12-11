@@ -7,17 +7,17 @@ Delete]` — ADR-021 A2).
 *   **Gate**: identical kill switch to § Carry Staged Artifacts — `docs_governance.enabled`
     must resolve `true`; otherwise skip entirely (zero
     `route: review` manifest entries, zero promotion spawn).
-*   **Run** (plugin repo): `bun run scripts/promote-review-artifact.ts --ledger <ledger> --issue <N> --title
+*   **Run** (plugin repo): `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/promote-review-artifact.ts --ledger <ledger> --issue <N> --title
     "<title>" --pr <P> --branch <branch> --head <sha> --out-dir .blackhole/staged/<issue>/` —
     renderer SSOT: `scripts/lib/promote-review-artifact.ts` (ledger rows for `issue_ref`, final
     iteration selection, `recheck[]` resolution per plan).
     **Consumer worktree** (issue #687): the script lives in the vendored plugin — invoke with
-    `bun run --cwd <plugin-root> scripts/promote-review-artifact.ts --ledger
+    `bun run --cwd <plugin-root> "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/promote-review-artifact.ts --ledger
     <consumer>/.blackhole/findings-ledger.json …` or `scripts/consumer-promote-review.sh` from the
     consumer repo (resolves `vendor/blackhole` or `BLACKHOLE_PLUGIN_ROOT`).
 *   **Stage**: write CLI outputs under `.blackhole/staged/<issue>/` and append one manifest entry
     for `review.md` (`route: "review"`, `produced_by: "implementer"`, `sub_mode: null`,
-    `target_kind: "new_file"`) via `bun run --cwd <abs repo-root> scripts/stage-manifest.ts append --manifest <abs repo-root>/.blackhole/staged/<issue>/manifest.json --issue <N> --entry-json '<entry json>'` (atomic `.tmp` + rename, never a shell redirect; exit 1 means refused, fix and re-run; an entry containing an apostrophe goes in a file passed as `--entry-file <path>`). No `documentation/INDEX.md` `append_row` entry — the root index
+    `target_kind: "new_file"`) via `bun run --cwd <abs repo-root> "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/stage-manifest.ts append --manifest <abs repo-root>/.blackhole/staged/<issue>/manifest.json --issue <N> --entry-json '<entry json>'` (atomic `.tmp` + rename, never a shell redirect; exit 1 means refused, fix and re-run; an entry containing an apostrophe goes in a file passed as `--entry-file <path>`). No `documentation/INDEX.md` `append_row` entry — the root index
     is regenerated at carry time (issue #832, ADR-031 Phase 2), so the CLI's `index-row.md` is
     not staged.
 *   **Carry**: run the § Carry Staged Artifacts branches for the new entries; commit and push on the
@@ -25,7 +25,7 @@ Delete]` — ADR-021 A2).
 *   **Verify (issue #806)**: merge-readiness never trusts the staged manifest for this — a
     manifest entry is written by the same party (`implementer`) the check exists to verify, so
     `check-review-artifact.ts` no longer reads it at all (`manifestHasReviewRoute` was removed
-    outright). Before merge, run `bun run --cwd <abs repo-root> scripts/check-review-artifact.ts
+    outright). Before merge, run `bun run --cwd <abs repo-root> "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/check-review-artifact.ts
     --config <abs> --issue <N> --title "<title>" --ledger <abs findings-ledger.json> --pr <P>
     --branch <branch> --head <sha> --repo-root <abs repo-root> --diff-file <abs paths.txt>` —
     `--cwd` MUST equal `--repo-root` (issue #798 — pins module resolution to the same tree the

@@ -6,7 +6,7 @@ Cursor SubagentStop hook install/behavior specs and the PreToolUse hook-events s
 
 **Install:** Merge the `hooks` block from [`templates/hooks/subagent-stop-validate.json`](../../templates/hooks/subagent-stop-validate.json) into your project's `.cursor/hooks.json`. Requires `bun` on `PATH`; hook `command` paths are relative to the repo root.
 
-**Behavior:** On `subagentStop`, when the hook `matcher` hits `planner`, `implementer`, `reviewer`, `router`, `investigator`, or `hunter`, Cursor runs `bun run scripts/validate-worker-json.ts --hook` with the stop payload on **stdin**. Non-zero exit blocks handoff (`failClosed: true`). Subagent stops with `status` `error` or `aborted`, or non-campaign subagents, pass through (exit `0`).
+**Behavior:** On `subagentStop`, when the hook `matcher` hits `planner`, `implementer`, `reviewer`, `router`, `investigator`, or `hunter`, Cursor runs `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/validate-worker-json.ts --hook` with the stop payload on **stdin**. Non-zero exit blocks handoff (`failClosed: true`). Subagent stops with `status` `error` or `aborted`, or non-campaign subagents, pass through (exit `0`).
 
 **Extraction order:** Worker JSON is parsed from (1) a fenced ` ```json ` block in `summary`, (2) the latest-ending brace-balanced `{...}` object in `summary` that is not empty — a trailing `{}` in prose is skipped, while a non-empty trailing object wins even without `status` and then fails validation, or (3) the last 200 KB of `agent_transcript_path` when readable, read as JSONL: the last assistant turn's `SubagentHandback` input, then that turn's text, then an earlier turn's `SubagentHandback` input. The raw tail is scanned as plain text only when it holds no assistant envelope; otherwise, when none of those carries JSON, the hook fails rather than returning a transcript envelope. Tier 3 is best-effort only: an unverified Cursor community bug report records `agent_transcript_path` arriving null for background subagents, so this tier can silently yield nothing even when correctly named and read.
 
@@ -18,8 +18,8 @@ Harnesses without Cursor hooks can validate worker output before mutating `queue
 
 ```bash
 # Full structural validation (preferred)
-bun run scripts/validate-worker-json.ts --role planner --file handoff.json
-bun run scripts/validate-worker-json.ts --role implementer --json '{"status":"complete",...}'
+bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/validate-worker-json.ts --role planner --file handoff.json
+bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/validate-worker-json.ts --role implementer --json '{"status":"complete",...}'
 
 # Quick spot-check only (not a substitute for full validation)
 jq -e '.status and .plan_path' handoff.json
@@ -31,7 +31,7 @@ Fixture pairs for each role live under [`fixtures/worker-json/`](../../fixtures/
 
 **Install:** Merge the `hooks` block from [`templates/hooks/subagent-stop-resume.json`](../../templates/hooks/subagent-stop-resume.json) **after** the validate hook entry in `.cursor/hooks.json`. Install guide: [`templates/hooks/README.md`](../../templates/hooks/README.md).
 
-**Behavior (Option C — hybrid):** On `subagentStop`, when the hook `matcher` hits `orchestrator`, `router`, `planner`, `implementer`, `reviewer`, or `investigator`, Cursor runs `bun run scripts/campaign-resume-signal.ts --hook` with the stop payload on **stdin**. The hook always evaluates resume gates first, then atomically upserts `.blackhole/resume-request.json`. Exit is always `0` (`failClosed: false`).
+**Behavior (Option C — hybrid):** On `subagentStop`, when the hook `matcher` hits `orchestrator`, `router`, `planner`, `implementer`, `reviewer`, or `investigator`, Cursor runs `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-resume-signal.ts --hook` with the stop payload on **stdin**. The hook always evaluates resume gates first, then atomically upserts `.blackhole/resume-request.json`. Exit is always `0` (`failClosed: false`).
 
 | Stopping agent | `followup_message` | File write |
 |----------------|-------------------|------------|
@@ -99,7 +99,7 @@ Hook **must not** mutate `queue.json`, `findings-ledger.json`, or plan files.
 | 3 | orchestrator | WAVE 0: spawn 2–4 `router` workers, barrier-wait, triage, turn-end | checkpoint workers empty |
 | 4 | orchestrator | END TURN with ready work remaining | `subagentStop` fires |
 | 5 | resume hook | writes `resume-request.json`, emits coordinator `followup_message` | file present; coordinator wakes |
-| 6 | coordinator | `bun run scripts/campaign-status.ts` → full dashboard → resume orchestrator | next turn without user chat |
+| 6 | coordinator | `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts` → full dashboard → resume orchestrator | next turn without user chat |
 | 7 | coordinator | delete/ack `resume-request.json` | file absent |
 | 8 | negative | set `notes: awaiting-plan-approval` on in-flight issue, repeat step 4 | hook exits 0, **no** file, **no** followup |
 

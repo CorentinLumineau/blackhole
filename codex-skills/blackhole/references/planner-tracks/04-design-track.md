@@ -92,7 +92,7 @@ The artifact consolidates 8 ordered subsections:
     **The planner MUST NOT substitute its own judgment** for it — the script is the sole source
     of the verdict, never the planner's own read of the artifact's substance — skipping the invocation is a `V-AUTO-01` BLOCK finding:
     - `status: "ready"` (from `design-aggregate.ts`) → before writing, run
-      `bash scripts/detect-doc-schema.sh` (repo-convention-precedence detection, ADR-012 E1) against
+      `bash "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/detect-doc-schema.sh` (repo-convention-precedence detection, ADR-012 E1) against
       both target artifacts: `index` mode on `documentation/decisions/INDEX.md`, `frontmatter`
       mode on an existing sibling ADR file if one exists. Render the new ADR's frontmatter and its
       `documentation/decisions/INDEX.md` row in the detected schema per
@@ -107,7 +107,7 @@ The artifact consolidates 8 ordered subsections:
       `.blackhole/staged/<issue>/decisions-index-row.md`, via Bash heredoc + atomic `mv` (full-destination-path `.tmp` naming — `blackhole-state.md` § Staging, issue #911), at the
       absolute repo-root staging directory the orchestrator passes at spawn time
       (`blackhole-state.md` § Staging (ADR-021 D1)). Append both entries (one call each) via
-      `bun run --cwd <abs repo-root> scripts/stage-manifest.ts append --manifest <abs repo-root>/.blackhole/staged/<issue>/manifest.json --issue <N> --entry-json '<entry json>'` (atomic `.tmp` + rename, never a shell redirect; exit 1 means refused, fix and re-run; an entry containing an apostrophe goes in a file in the worktree passed as `--entry-file <path>` instead of `--entry-json`). **Manifest write is
+      `bun run --cwd <abs repo-root> "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/stage-manifest.ts append --manifest <abs repo-root>/.blackhole/staged/<issue>/manifest.json --issue <N> --entry-json '<entry json>'` (atomic `.tmp` + rename, never a shell redirect; exit 1 means refused, fix and re-run; an entry containing an apostrophe goes in a file in the worktree passed as `--entry-file <path>` instead of `--entry-json`). **Manifest write is
       mandatory, not narration** (issue #782): rendering the artifacts without this append — or
       narrating the staging without executing it — does not satisfy ADR-021 D3 and leaves
       `V-AUTO-02` unable to detect the gap; confirm both entries exist on disk before returning
@@ -152,7 +152,7 @@ The artifact consolidates 8 ordered subsections:
       glob. A drifted ADR appends a `V-ADR-07` WARN finding to `findings[]` naming it and
       recommending re-validation — **advisory only**: it never blocks promotion and never
       re-invokes `design-aggregate.ts` or a blind-critic re-spawn. Then run
-      `bash scripts/detect-doc-schema.sh` exactly as the `ready` branch above (same
+      `bash "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/detect-doc-schema.sh` exactly as the `ready` branch above (same
       repo-convention-precedence detection, ADR-012 E1) and render
       `documentation/decisions/ADR-{NNN}-{slug}.md` plus the matching
       `documentation/decisions/INDEX.md` row in the detected schema. When `docs_governance.enabled`

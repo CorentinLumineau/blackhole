@@ -1,0 +1,329 @@
+import { DONE_STATUSES } from './campaign-status/queue.ts';
+import type { QueueIssue } from './campaign-status/types.ts';
+import { mergeNextOrder, trunkFixIssues } from './merge-next.ts';
+import type { PaceGateVerdict } from './pace-gate.ts';
+import { resolveEffectiveMode, type PrSizing } from './pr-sizing.ts';
+import type { ResourceGateVerdict } from './resource-gate.ts';
+import { globsMatchFiles, touchPathsOverlap } from './stack-parent.ts';
+import type { UsageVerdict, UsageVerdictName } from './usage-budget.ts';
+import { proposeGroups } from './wave-group.ts';
+import { chainFor, STEP_WEIGHT, stepAfterPhase, type ChainStep, type DrainAction, type DrainWorkerStep } from './wave-shape.ts';
+
+export type { DrainAction, DrainWorkerStep } from './wave-shape.ts';
+
+// Batch order of `queue-dag.md` § Scheduling algorithm, as a pure function over the queue's issues:
+// drain -> wave -> pin -> priority -> effort -> number. Drain work (an own open PR that still needs
+// a step) outranks every new issue whatever its wave; merge actions come first, in `mergeNextOrder`
+// order. The priority is the one the forge sync stored, never recomputed here.
+
+type Issues = Record<string, QueueIssue>;
+
+const isDone = (i: QueueIssue | undefined): boolean => DONE_STATUSES.includes(i?.status ?? '');
+
+// Notes that decide who may act on an open PR (`queue-dag.md` § notes, the closed token list).
+const FOREIGN_HOLD = /^(?:another lane|open PR|another session):/;
+const DELIVERED = /^(?:delivered-at-LGTM|needs-chef)/;
+const OWNER_GATE = /awaiting-user|awaiting-plan|linked-pr-landed/;
+const TRUNK_GATE = /waiting-on-trunk-fix/;
+const ADOPTION_OWNER_GATE = /awaiting-owner-on-return/;
+const SESSION_HOLD = /^another session:/;
+const CI_RED = /\bci-red\b/;
+const REBASE = /\brestack\b|merge-conflict-semantic/;
+const ARTIFACT_UNPROMOTED = /\bartifact-unpromoted\b/;
+const LABEL_MISSING = /\blabel-missing\b/;
+
+export type HeldReason = 'running' | 'owner-merge' | 'owner' | 'trunk-fix' | 'foreign' | 'pr-state-unknown';
+export type DrainStep =
+  | { kind: 'worker'; step: DrainWorkerStep; weight: 'light' | 'heavy' }
+  | { kind: 'action'; action: DrainAction; weight: 'light' }
+  | { kind: 'held'; reason: HeldReason; weight: null };
+
+const worker = (step: DrainWorkerStep, weight: 'light' | 'heavy'): DrainStep => ({ kind: 'worker', step, weight });
+const held = (reason: HeldReason): DrainStep => ({ kind: 'held', reason, weight: null });
+
+/**
+ * What an open own PR needs next, from its notes and `pr_facts`; first match wins. Null when the
+ * entry is done or has neither a PR nor a live `dispatch` stamp. An absent `pr_facts` reads as an
+ * open PR with no verdict. `mergeable: null` is never clean: only an explicit false asks for a rebase.
+ */
+export function drainStep(issue: QueueIssue): DrainStep | null {
+  if (isDone(issue) || (typeof issue.pr !== 'number' && !issue.dispatch)) return null;
+  const notes = issue.notes ?? '';
+  if (issue.dispatch) return held('running');
+  // An adopted PR is not foreign work: its lane or bot note must not strand it, so the adoption steps
+  // run ahead of FOREIGN_HOLD. A live session, the owner and a trunk fix still hold it.
+  if (issue.adopted && issue.adopted.pr === issue.pr && issue.adopted.stage !== 'done') {
+    if (SESSION_HOLD.test(notes)) return held('foreign');
+    if (OWNER_GATE.test(notes) || ADOPTION_OWNER_GATE.test(notes)) return held('owner');
+    if (TRUNK_GATE.test(notes)) return held('trunk-fix');
+    if (DELIVERED.test(notes)) return held('owner-merge');
+    if (issue.pr_facts && issue.pr_facts.state !== 'open') return held('pr-state-unknown');
+    return worker(issue.adopted.stage === 'plan' ? 'plan' : 'promote-artifact', 'light');
+  }
+  if (FOREIGN_HOLD.test(notes)) return held('foreign');
+  if (OWNER_GATE.test(notes)) return held('owner');
+  if (TRUNK_GATE.test(notes)) return held('trunk-fix');
+  if (DELIVERED.test(notes)) return held('owner-merge');
+  if (issue.pr_facts && issue.pr_facts.state !== 'open') return held('pr-state-unknown');
+  const verdict = issue.pr_facts?.verdict ?? null;
+  if (verdict !== 'LGTM' && verdict !== 'NEEDS_CHANGES' && verdict !== 'CRITICAL_ISSUES') return worker('review', 'light');
+  if (verdict !== 'LGTM') return worker('fix-round', 'heavy');
+  if (CI_RED.test(notes)) return worker('ci-fix', 'heavy');
+  if (issue.pr_facts?.mergeable === false || REBASE.test(notes)) return worker('rebase', 'heavy');
+  if (ARTIFACT_UNPROMOTED.test(notes)) return worker('promote-artifact', 'light');
+  if (LABEL_MISSING.test(notes)) return { kind: 'action', action: 'fix-metadata', weight: 'light' };
+  return { kind: 'action', action: 'merge-gate', weight: 'light' };
+}
+
+/** Why a `ready` entry with no PR is not dispatched; null when it is free to take. */
+export function readyHold(issue: QueueIssue): 'owner' | 'foreign' | 'trunk-fix' | null {
+  const notes = issue.notes ?? '';
+  if (FOREIGN_HOLD.test(notes)) return 'foreign';
+  if (OWNER_GATE.test(notes)) return 'owner';
+  if (TRUNK_GATE.test(notes)) return 'trunk-fix';
+  return null;
+}
+
+/** The entries held back, by issue number, with the reason: a held drain entry, or a held `ready` one. */
+export function heldOf(issues: Issues): Array<{ issue: number; reason: HeldReason }> {
+  const out: Array<{ issue: number; reason: HeldReason }> = [];
+  for (const [key, issue] of Object.entries(issues)) {
+    const step = drainStep(issue);
+    const reason = step ? (step.kind === 'held' ? step.reason : null) : issue.status === 'ready' ? readyHold(issue) : null;
+    if (reason) out.push({ issue: Number(key), reason });
+  }
+  return out.sort((a, b) => a.issue - b.issue);
+}
+
+/** Spawnable or runnable now: an action, a worker step, or a `ready` entry nothing holds. */
+const isCandidate = (issue: QueueIssue): boolean => {
+  const step = drainStep(issue);
+  return step ? step.kind !== 'held' : issue.status === 'ready' && readyHold(issue) === null;
+};
+
+/**
+ * Wave 0: no unmet dependency. Wave N: 1 + the highest wave of an unmet dependency. A dependency is
+ * met when it is merged or closed; one the queue does not list counts as unmet at wave 0. An issue
+ * on a dependency cycle takes wave 0 for the edge that closes the cycle, and is reported in `cycles`.
+ */
+export function waveOf(issues: Issues): { waves: Record<number, number>; cycles: number[] } {
+  const waves: Record<number, number> = {};
+  const cycles = new Set<number>();
+  const visiting = new Set<number>();
+  const visit = (n: number): number => {
+    if (waves[n] !== undefined) return waves[n];
+    if (visiting.has(n)) {
+      cycles.add(n);
+      return -1;
+    }
+    visiting.add(n);
+    let wave = 0;
+    for (const dep of issues[String(n)]?.depends_on ?? []) {
+      if (isDone(issues[String(dep)])) continue;
+      wave = Math.max(wave, visit(dep) + 1);
+    }
+    visiting.delete(n);
+    waves[n] = wave;
+    return wave;
+  };
+  for (const key of Object.keys(issues).map(Number).sort((a, b) => a - b)) visit(key);
+  return { waves, cycles: [...cycles].sort((a, b) => a - b) };
+}
+
+/**
+ * The issue numbers `include` accepts, in selection order: group (merge actions in `mergeNextOrder`
+ * order, then worker steps, then everything else), wave (drain work is wave 0), owner pin
+ * (`userQueueOrder` position, unpinned last), stored priority desc, effort asc, oldest. A pin moves
+ * an issue to the front of its group in its own wave only; it never lifts an issue over a drain
+ * step or an unmet dependency.
+ */
+export function orderIssues(issues: Issues, include: (issue: QueueIssue) => boolean, userQueueOrder: number[] = []): number[] {
+  const { waves } = waveOf(issues);
+  const merge = mergeNextOrder(issues, trunkFixIssues(issues)).items.map((m) => m.issue);
+  const rank = (n: number) => {
+    const issue = issues[String(n)];
+    const step = drainStep(issue);
+    const pareto = issue.pareto;
+    const pin = userQueueOrder.indexOf(n);
+    const at = merge.indexOf(n);
+    return {
+      group: step?.kind === 'action' ? 0 : step?.kind === 'worker' ? 1 : 2,
+      merge: step?.kind === 'action' && at !== -1 ? at : Number.POSITIVE_INFINITY,
+      wave: step ? 0 : waves[n],
+      pin: pin === -1 ? Number.POSITIVE_INFINITY : pin,
+      priority: pareto?.priority ?? -1,
+      effort: pareto?.effort ?? Number.POSITIVE_INFINITY,
+    };
+  };
+  return Object.entries(issues)
+    .filter(([, i]) => include(i))
+    .map(([n]) => Number(n))
+    .sort((a, b) => {
+      const [x, y] = [rank(a), rank(b)];
+      return x.group - y.group || x.merge - y.merge || x.wave - y.wave || x.pin - y.pin || y.priority - x.priority || x.effort - y.effort || a - b;
+    });
+}
+
+/** Merge actions, own open PRs that need a worker, and `ready` issues nothing holds, in selection order. */
+export const orderReady = (issues: Issues, userQueueOrder: number[] = []): number[] =>
+  orderIssues(issues, isCandidate, userQueueOrder);
+
+export type WaveInput = {
+  /** One entry per campaign dir, in flag order; `repo` names its units (`repo#issue`). */
+  campaigns: Array<{ repo: string; issues: Issues; userQueueOrder?: number[]; hotFiles?: string[] }>;
+  parallelMax: number;
+  pace?: PaceGateVerdict | null;
+  usage?: UsageVerdict | null;
+  resource?: ResourceGateVerdict | null;
+  /** The dispatch verdict (`dispatchVerdict`), asked only for an implement step; the CLI wires the I/O. */
+  verdictFor?: (repo: string, issue: number) => { ok: boolean; reasons: string[] };
+  /** Unit ids (`repo#issue`) the orchestrator declares skipped (`checkProposal` R3); they take no part in the fill. */
+  skip?: string[];
+  /** The `pr_sizing` budgets; in effective `milestone` mode related candidates form one unit (`proposeGroups`). */
+  sizing?: PrSizing;
+};
+type Ref = { id: string; repo: string; issue: number };
+export type WaveUnit = Ref & { kind: 'drain' | 'continue' | 'new'; step: DrainWorkerStep | ChainStep; weight: 'light' | 'heavy'; chain: Array<DrainWorkerStep | ChainStep>;
+  /** A group unit (id = its lead): every member issue number, the lead first. Absent on a one-issue unit. */
+  members?: number[];
+};
+export type WaveHold = Pick<Ref, 'id' | 'issue'> & { reason: string; detail?: string[] };
+export type WavePlan = {
+  actions: Array<Ref & { action: DrainAction }>;
+  units: WaveUnit[];
+  held: WaveHold[];
+  deferred: Array<Pick<Ref, 'id' | 'issue'> & { step: string; reason: 'resource-defer' | 'test-slots' }>;
+  slots: number;
+  testSlots: number;
+  lightOnly: boolean;
+  noNewStarts: boolean;
+  pause: boolean;
+  idle: boolean;
+  missingGates: Array<'pace' | 'usage' | 'resource'>;
+};
+
+const USAGE_PAUSE: UsageVerdictName[] = ['NO-SPAWN', 'STOP-WORKERS', 'PACE-WAIT', 'STOP-CAMPAIGN', 'SKIP'];
+
+/**
+ * One wave: the gates, then the fill. `slots` is the least of the pace verdict, the usage workers and
+ * `parallelMax` less the live dispatch stamps of every campaign; a pause verdict gives 0 and keeps the
+ * merge actions. Fill order: actions (no slot), drain units, continuing units, new units, each in
+ * `orderReady` order. A heavy step needs a test slot and is deferred while the resource gate defers.
+ * Overlap, migration and hot-file holds compare only units of the same repo and name the blocking
+ * peer (`repo#N`) in the hold's `detail`.
+ */
+export function planWave(input: WaveInput): WavePlan {
+  const { campaigns, parallelMax, pace, usage, resource, verdictFor } = input;
+  const skipped = new Set(input.skip ?? []);
+  const holdsStamp = (i: QueueIssue): boolean => Boolean(i.dispatch) && !isDone(i);
+  const live = campaigns.reduce((n, c) => n + Object.values(c.issues).filter(holdsStamp).length, 0);
+  const pause = pace?.verdict === 'STOP-NEW' || (usage !== null && usage !== undefined && USAGE_PAUSE.includes(usage.verdict));
+  const paceSlots = pace?.verdict === 'THROTTLE' ? 1 : parallelMax;
+  const slots = pause ? 0 : Math.max(0, Math.min(paceSlots, usage?.workers ?? parallelMax, parallelMax - live));
+  const testSlots = resource ? Math.min(slots, resource.batch_size) : slots;
+  const lightOnly = resource?.verdict === 'defer';
+  const noNewStarts = usage?.verdict === 'NO-NEW-STARTS';
+
+  const actions: WavePlan['actions'] = [];
+  const held: WaveHold[] = [];
+  const cands: Array<{ unit: WaveUnit; issue: QueueIssue; hot: string[] }> = [];
+  for (const c of campaigns) {
+    const ref = (n: number): Ref => ({ id: `${c.repo}#${n}`, repo: c.repo, issue: n });
+    const hold = (n: number, reason: string, detail?: string[]) => held.push({ id: ref(n).id, issue: n, reason, ...(detail ? { detail } : {}) });
+    for (const h of heldOf(c.issues)) hold(h.issue, h.reason);
+    for (const n of orderReady(c.issues, c.userQueueOrder)) {
+      if (skipped.has(ref(n).id)) continue;
+      const issue = c.issues[String(n)];
+      const step = drainStep(issue);
+      if (step?.kind === 'action') actions.push({ ...ref(n), action: step.action });
+      else if (step?.kind === 'worker') cands.push({ unit: { ...ref(n), kind: 'drain', step: step.step, weight: step.weight, chain: [step.step] }, issue, hot: c.hotFiles ?? [] });
+      else if (!(issue.depends_on ?? []).every((d) => isDone(c.issues[String(d)]))) hold(n, 'unmet-dependency');
+      else {
+        const chain = chainFor(issue.route);
+        const next = stepAfterPhase(chain.steps, issue.phase);
+        const kind = issue.phase === undefined || issue.phase === 'handle' ? 'new' : 'continue';
+        if (chain.park) hold(n, 'park', [chain.park]);
+        else if (!issue.pareto) hold(n, 'unscored');
+        else if (!next) hold(n, 'no-next-step');
+        else if (kind === 'new' && noNewStarts) hold(n, 'no-new-starts');
+        else cands.push({ unit: { ...ref(n), kind, step: next, weight: STEP_WEIGHT[next], chain: chain.steps }, issue, hot: c.hotFiles ?? [] });
+      }
+    }
+  }
+  if (input.sizing && resolveEffectiveMode(input.sizing).effective === 'milestone') {
+    for (const c of campaigns) {
+      const mine = cands.filter((x) => x.unit.repo === c.repo && x.unit.kind !== 'drain');
+      const keys = new Set(mine.map((x) => `${x.unit.kind}:${x.unit.step}`));
+      for (const key of keys) {
+        const same = mine.filter((x) => `${x.unit.kind}:${x.unit.step}` === key);
+        for (const g of proposeGroups(c.issues, input.sizing, same.map((x) => x.unit.issue))) {
+          if (g.members.length < 2) continue;
+          const lead = same.find((x) => x.unit.issue === g.lead)!;
+          const rest = g.members.map((m) => c.issues[String(m)]);
+          lead.unit.members = g.members;
+          lead.issue = { ...lead.issue, touch_paths: rest.flatMap((i) => i.touch_paths ?? []), migration_slot: rest.some((i) => i.migration_slot) };
+          for (const m of g.members.slice(1)) {
+            cands.splice(cands.findIndex((x) => x.unit.repo === c.repo && x.unit.issue === m), 1);
+            held.push({ id: `${c.repo}#${m}`, issue: m, reason: 'grouped', detail: [lead.unit.id] });
+          }
+        }
+      }
+    }
+  }
+  const missingGates = cands.some((x) => x.unit.weight === 'heavy')
+    ? (['pace', 'usage', 'resource'] as const).filter((g) => !input[g])
+    : [];
+
+  const units: WaveUnit[] = [];
+  const deferred: WavePlan['deferred'] = [];
+  const claimed = (repo: string): { id: string; issue: QueueIssue }[] => [
+    ...campaigns.flatMap((c) => (c.repo === repo
+      ? Object.entries(c.issues).filter(([, i]) => holdsStamp(i)).map(([key, issue]) => ({ id: `${c.repo}#${key}`, issue }))
+      : [])),
+    ...units.filter((u) => u.repo === repo).map((u) => ({ id: u.id, issue: cands.find((x) => x.unit === u)!.issue })),
+  ];
+  let heavy = 0;
+  for (const kind of ['drain', 'continue', 'new'] as const) {
+    for (const { unit, issue, hot } of cands.filter((x) => x.unit.kind === kind)) {
+      const hold = (reason: string, detail?: string[]) => held.push({ id: unit.id, issue: unit.issue, reason, ...(detail ? { detail } : {}) });
+      const paths = issue.touch_paths ?? [];
+      const peers = kind === 'drain' ? [] : claimed(unit.repo);
+      const overlap = paths.length ? peers.find((o) => o.issue.touch_paths && touchPathsOverlap(paths, o.issue.touch_paths)) : undefined;
+      const migration = issue.migration_slot ? peers.find((o) => o.issue.migration_slot) : undefined;
+      const hotPeer = paths.length && globsMatchFiles(paths, hot) ? peers.find((o) => o.issue.touch_paths && globsMatchFiles(o.issue.touch_paths, hot)) : undefined;
+      if (units.length >= slots) hold('no-slot');
+      else if (overlap) hold('overlap', [overlap.id]);
+      else if (migration) hold('migration-slot', [migration.id]);
+      else if (hotPeer) hold('hot-file', [hotPeer.id]);
+      else {
+        const verdict = unit.step === 'implement' || unit.step === 'implement-docs' ? verdictFor?.(unit.repo, unit.issue) : undefined;
+        if (verdict && !verdict.ok) hold('dispatch-refused', verdict.reasons);
+        else if (unit.weight === 'heavy' && (lightOnly || heavy >= testSlots)) deferred.push({ id: unit.id, issue: unit.issue, step: unit.step, reason: lightOnly ? 'resource-defer' : 'test-slots' });
+        else {
+          if (unit.weight === 'heavy') heavy++;
+          units.push(unit);
+        }
+      }
+    }
+  }
+  return { actions, units, held, deferred, slots, testSlots, lightOnly, noNewStarts, pause, idle: !pause && slots > 0 && units.length === 0, missingGates };
+}
+
+/**
+ * Drain-first check of a proposed spawn batch: the new issues it holds (`offenders`) while an own
+ * open PR that needs a worker is left out (`skipped`). `lightOnly` is the resource-gate `defer`
+ * case, where only light worker steps count as spawnable. `ok` is false only when both are non-empty.
+ */
+export function checkBatch(
+  issues: Issues,
+  batch: number[],
+  lightOnly = false,
+): { ok: boolean; offenders: number[]; skipped: number[] } {
+  const inBatch = new Set(batch);
+  const offenders = batch.filter((n) => !drainStep(issues[String(n)] ?? {}));
+  const skipped = orderReady(issues).filter((n) => {
+    const step = drainStep(issues[String(n)]);
+    return step?.kind === 'worker' && (!lightOnly || step.weight === 'light') && !inBatch.has(n);
+  });
+  return { ok: !(offenders.length && skipped.length), offenders, skipped };
+}

@@ -31,7 +31,7 @@ question channel is used (`clarify-gates.md` § C3 adapter). `askOrPark(config)`
 - `park` — otherwise: do not call any question tool. Park the question instead:
 
 ```bash
-bun scripts/campaign-record.ts park --question "<the question as it would have been asked>" \
+bun "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/campaign-record.ts park --question "<the question as it would have been asked>" \
   --options "<label>: <consequence>|<label>|…" --recommended "<label>" \
   --refs <blocked issues/PRs> --gate <clarify|plan-approval|design-approval|concept-approval|split-sign-off|mockup|ruling> \
   [--evidence "<one line>"]
@@ -42,7 +42,7 @@ as JSON (`--json-in <file>` reads a file, `-` reads stdin; field flags cannot be
 only `--campaign-dir`):
 
 ```bash
-bun scripts/campaign-record.ts park --json-in - <<'JSON'
+bun "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/campaign-record.ts park --json-in - <<'JSON'
 {"question": "<the question>", "options": [{"label": "<label>", "consequence": "<consequence>"}, {"label": "<label>"}],
  "recommended": "<an option label>", "refs": [12, 14], "gate": "ruling", "evidence": "<one line>"}
 JSON
@@ -55,7 +55,7 @@ Then set each blocked item `status: blocked`, `notes: "awaiting-owner-on-return"
 again with the same options adds its new blocked items to the existing record; it is never listed
 twice. The same question with different options is refused — reword it or reuse the options.
 
-`bun scripts/campaign-record.ts ask` prints which of the two applies, read from `config.json`.
+`bun "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/campaign-record.ts ask` prints which of the two applies, read from `config.json`.
 
 **Owner-initiated rounds ask directly.** Rounds the owner starts are the answer channel itself,
 so `askOrPark()` does not apply to them: the launch configuration gate on an interactive start
@@ -90,7 +90,7 @@ Schema and fixture: `pending-decisions.ts`, `fixtures/decision-parking/pending-d
 
 ## Decide round
 
-1. `bun scripts/campaign-record.ts decide` prints the round as JSON. Parking stays as it was, and
+1. `bun "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/campaign-record.ts decide` prints the round as JSON. Parking stays as it was, and
    the keep-awake hold is untouched (the owner may answer from a phone while the machine runs
    on). The only write is this round's baseline, `.blackhole/decide-baseline.json`
    (`{at, done, weekly_pct}`: when, the issues done then, the weekly usage % then), which the next
@@ -126,7 +126,7 @@ Schema and fixture: `pending-decisions.ts`, `fixtures/decision-parking/pending-d
    PR. The card keeps its own options (picking one supersedes what landed) and adds **Drop** (the
    landed outcome stands), recommended unless what landed contradicts the recommended option.
 4. For each answer, by id:
-   - `PD-<n>`: `bun scripts/campaign-record.ts resolve --id PD-<n> --answer "<label or text>"`.
+   - `PD-<n>`: `bun "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/campaign-record.ts resolve --id PD-<n> --answer "<label or text>"`.
      A **Drop** answer resolves with `--answer "dropped: <each landed #n and its status>"`; the
      blocked items that have not landed are promoted as for any other answer.
      `--json-in <file|->` takes `{"id": "PD-<n>", "answer": "...", "date"?: "YYYY-MM-DD"}` instead and prints the
@@ -150,7 +150,7 @@ decision waits.
 ## Re-applying an owner approval
 
 A merge gate that wants the approval label newer than the PR head needs it re-applied by the owner
-after each new commit. `bun run scripts/apply-owner-approval.ts --pr <n> --expected-head <sha>
+after each new commit. `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/apply-owner-approval.ts --pr <n> --expected-head <sha>
 --decision PD-<n>` removes and re-adds the label as the owner, checks the new `labeled` event is
 newer than the head commit, comments on the PR citing the decision, and prints
 `{pr, head, labeled_at, decision}`.

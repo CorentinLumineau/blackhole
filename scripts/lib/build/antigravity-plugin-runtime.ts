@@ -1,17 +1,15 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { walkFilesAbs } from '../fs.ts';
 import { RULES_LIST } from './facts.ts';
 import { root } from './paths.ts';
 import {
-  INVOCATION_RE,
-  SHELL_INVOCATION_RE,
-  listRuntimeScriptEntrypoints,
-  runtimeScriptClosure,
-} from './claude-plugin-runtime.ts';
+  DEFAULT_PLUGIN_ROOT_SHELL_EXPR,
+  finalizePluginRuntimeBundle,
+  rewriteScriptInvocationsWithExpr,
+} from './plugin-runtime.ts';
 
 // Antigravity native plugin bundle (`plugins/blackhole/`) finalizer (issue #1713).
-// Reuses `claude-plugin-runtime.ts`'s script-closure scanner and invocation regexes (V-DRY-01),
+// Reuses `plugin-runtime.ts`'s shared script-closure and rewrite helpers (V-DRY-01),
 // while applying the three Antigravity-specific adjustments:
 //   1. Strip `disable-model-invocation: true` from `skills/blackhole/SKILL.md` so Antigravity
 //      discovers `blackhole` in `<skills>`.
@@ -21,7 +19,7 @@ import {
 //   3. Emit `rules/AGENTS.md` (no frontmatter, well under Antigravity's 24 KB per-file cap) so
 //      Antigravity auto-loads the plugin's binding rules into `<user_rules>`.
 
-export const ANTIGRAVITY_PLUGIN_ROOT_SHELL_EXPR = '"${BLACKHOLE_PLUGIN_ROOT:-.}"';
+export const ANTIGRAVITY_PLUGIN_ROOT_SHELL_EXPR = DEFAULT_PLUGIN_ROOT_SHELL_EXPR;
 
 /** Antigravity CLI rule loader (`rules.go`) truncates any rule file larger than 24,000 bytes. */
 export const ANTIGRAVITY_RULE_MAX_BYTES = 24_000;
@@ -46,11 +44,7 @@ export const stripDisableModelInvocation = (content: string): string => {
 
 /** Rewrites repo-relative `bun [run [--cwd <dir>]] scripts/…` and `bash scripts/….sh` to use `BLACKHOLE_PLUGIN_ROOT`. */
 export const rewriteAntigravityScriptInvocations = (content: string): string =>
-  content
-    .replace(INVOCATION_RE, (_m, run: string | undefined, rel: string) =>
-      `bun${run ?? ''} ${ANTIGRAVITY_PLUGIN_ROOT_SHELL_EXPR}/scripts/${rel}`)
-    .replace(SHELL_INVOCATION_RE, (_m, _ws: string, rel: string) =>
-      `bash ${ANTIGRAVITY_PLUGIN_ROOT_SHELL_EXPR}/scripts/${rel}`);
+  rewriteScriptInvocationsWithExpr(content, ANTIGRAVITY_PLUGIN_ROOT_SHELL_EXPR);
 
 const RULE_DESCRIPTIONS: Record<string, string> = {
   'blackhole-protocol.md': 'Five-phase backlog campaign lifecycle (Handle, Plan, Implement, Review, Loop) and entry modes.',
@@ -140,25 +134,15 @@ export const finalizeAntigravityWorkspaceSkill = (destRoot: string): void => {
 
 /** Finalizes `plugins/blackhole/` for Antigravity: skill discovery, bundled runtime scripts + rewritten invocations, bounded rules, and `rules/AGENTS.md`. */
 export const finalizeAntigravityPluginBundle = (destRoot: string, repoRoot: string = root): void => {
-  for (const rel of runtimeScriptClosure(listRuntimeScriptEntrypoints(path.join(repoRoot, 'src')), repoRoot)) {
-    const dest = path.join(destRoot, rel);
-    fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.copyFileSync(path.join(repoRoot, rel), dest);
-  }
-  for (const file of walkFilesAbs(destRoot)) {
-    if (!file.endsWith('.md')) continue;
-    const before = fs.readFileSync(file, 'utf-8');
-    const after = rewriteAntigravityScriptInvocations(before);
-    if (after !== before) fs.writeFileSync(file, after, 'utf-8');
-  }
   const skillPath = path.join(destRoot, 'skills', 'blackhole', 'SKILL.md');
-  if (fs.existsSync(skillPath)) {
-    let skill = stripDisableModelInvocation(fs.readFileSync(skillPath, 'utf-8'));
-    if (!skill.includes(ANTIGRAVITY_PLUGIN_ROOT_NOTE)) {
-      skill = skill.replace(/(runbook: `[^`]+`\.\n)/, `$1${ANTIGRAVITY_PLUGIN_ROOT_NOTE}`);
-    }
-    fs.writeFileSync(skillPath, skill, 'utf-8');
-  }
+  finalizePluginRuntimeBundle({
+    destRoot,
+    shellExpr: ANTIGRAVITY_PLUGIN_ROOT_SHELL_EXPR,
+    repoRoot,
+    skillPath,
+    skillNote: ANTIGRAVITY_PLUGIN_ROOT_NOTE,
+  });
+  finalizeAntigravityWorkspaceSkill(destRoot);
   const rulesDir = path.join(destRoot, 'rules');
   if (fs.existsSync(rulesDir)) {
     for (const entry of fs.readdirSync(rulesDir)) {
