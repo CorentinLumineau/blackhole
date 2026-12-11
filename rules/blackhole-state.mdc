@@ -39,7 +39,7 @@ Mutations to `.blackhole/queue.json` and
 | `staged/<issue>/manifest.json` | Durable artifact staging manifest (gitignored, see § Staging (ADR-021 D1)) |
 | `archive/` | Rotated ledger snapshots and pre-mutation `queue.json` snapshots (gitignored) |
 | `doc-health.json` | Doc-tree health signal, own tree or a consumer `--repo-root`, including the advisory `lifecycle_debt` count and the resolved doc contract (`doc_contract`, `doc_contract_hash`) (gitignored, see § Doc-Health Signal) |
-| `plugin-update.json` | Advisory release-tag signal comparing the running plugin with the newest `v*` tag from `git ls-remote --tags` (gitignored, see § Plugin-Update Signal) |
+| `plugin-update.json` | Advisory release-tag signal comparing the running plugin with the newest `v*` tag from `git ls-remote --tags` (remote resolution in § Plugin-Update Signal; gitignored, see § Plugin-Update Signal) |
 | `pace-log.jsonl` | Per-spawn-round pace/resource/gh-budget verdicts, planned batch and effective concurrency, newest 200 lines (gitignored, written by `scripts/pace-log.ts`, diagnostic only) |
 | `usage-history.jsonl` | Weekly usage readings (`observed_at`, `used_percentage`, `resets_at`), one per `observed_at`, newest 200 lines (gitignored, appended by `scripts/usage-probe.ts`, read by the status page's Pace row) |
 | `wave-receipt.json` | The approved set of the last `scripts/wave-plan.ts check --proposal` that exited 0 (`receipt_id`, `inputs_digest`, `units`, `actions`, `held`, `slots`, `at`), written into every covered campaign dir; per machine, the spawn gate's receipt (V-WAVE-01) |
@@ -415,9 +415,14 @@ Same cadence as § Sync above — start of every orchestrator turn (ADR-063 M10)
 
 Refresh `.blackhole/plugin-update.json` via `bun run scripts/plugin-update-signal.ts`
 (`--campaign-dir` defaults to `.blackhole`; `--plugin-root` defaults to the installed plugin
-checkout). The script compares the running plugin version with the newest `v*` tag from
-`git ls-remote --tags origin` (5 s timeout, fail-open: offline or ls-remote failure writes
-`behind: false` and prints no advisory line). `bootstrap` also refreshes the file when
+checkout; `--remote <url>` overrides the tag source). The script compares the running plugin
+version with the newest `v*` tag from `git ls-remote --tags`. The remote is, in order:
+`--remote`, the `BLACKHOLE_PLUGIN_REPO_URL` env var, the plugin root's `origin` when the root
+is a git toplevel with that remote, else the project's own repository URL (a
+marketplace-installed plugin cache has no `origin`). The lookup runs with
+`GIT_TERMINAL_PROMPT=0`, a 5 s timeout and fails open: offline or ls-remote failure writes
+`behind: false`, prints no advisory line, and the CLI prints `plugin_update=unavailable`
+instead of `plugin_update=current`. `bootstrap` also refreshes the file when
 `run-context.ts` writes `run-context.json` (not with `--no-write`).
 
 The advisory line is one sentence: `update available: X -> Y; run /plugin update, then

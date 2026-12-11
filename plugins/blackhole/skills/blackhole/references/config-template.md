@@ -218,11 +218,12 @@ overwrite existing runtime config without user confirmation.
 
 ### Environment Variable Overrides
 
-Every field above is a `.blackhole/config.json` key. The one tunable that deliberately is not:
+Every field above is a `.blackhole/config.json` key. The tunables that deliberately are not:
 
 | Variable | Default | Description |
 |----------|---------|--------------|
 | `BLACKHOLE_ARCHIVE_SNAPSHOT_RETENTION` | `2` | Number of pre-mutation `queue.json` / `findings-ledger.json` snapshots kept per file in `.blackhole/archive/`; older ones are deleted when a new snapshot is taken. Any non-positive-integer value (unset, non-numeric, `0`, negative, fractional) falls back to the default, so at least one snapshot always survives. |
+| `BLACKHOLE_PLUGIN_REPO_URL` | unset | Git remote URL or path `scripts/plugin-update-signal.ts` lists `v*` tags from, for a fork or a test; `--remote <url>` wins over it, and unset falls back to the plugin root's `origin`, then the project's own repository URL. |
 
 ## usage_budget
 
