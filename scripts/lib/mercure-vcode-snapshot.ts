@@ -3,32 +3,37 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { root } from '../checks/check-utils.ts';
+import { expandVcodeTableKey } from './check-common.ts';
 import { readJsonFile } from './fs.ts';
 import { parseFlags } from './argv-flags.ts';
+import {
+  KNOWN_MERCURE_TO_BLACKHOLE_ALIASES,
+  computeSemanticHash,
+  findUpstreamingCandidates,
+  normalizeRuleSummary,
+  parseBlackholeVcodeRecords,
+  type VcodeSnapshotEntry,
+} from './vcode-parity.ts';
 
-// Issue #869 (plan Design Decisions D4, ADR-003) — vendors mercure's V-code severity/description
-// tables into a committed JSON snapshot (documentation/audits/mercure-vcode-snapshot.json),
-// consumed by scripts/checks/vcode-parity.check.ts. A maintainer runs this by hand against a
-// local mercure clone (`.claude/skills/prj-mercure-sync/SKILL.md`'s sweep) — never invoked by
-// `bun run verify` itself, since CorentinLumineau/mercure is a private repo with no cross-repo
-// CI credential (`.blackhole/plans/issue-869-analysis.md` § Decisive finding).
+// Vendors mercure's V-code severity/description tables into a committed JSON snapshot
+// (documentation/audits/mercure-vcode-snapshot.json), consumed by
+// scripts/checks/vcode-parity.check.ts. Run by hand against a local mercure clone — never
+// invoked by `bun run verify`, since mercure is a private repo with no cross-repo CI secret.
 
 export type MercureVcodeRow = { id: string; severity: string; description: string };
 
 export type MercureVcodeSnapshot = {
+  schema_version: 2;
+  source_repo: 'mercure';
   synced_at: string;
+  source_version: string;
+  source_commit: string | null;
   mercure_version: string;
   mercure_commit: string | null;
   source_files: string[];
-  codes: Record<string, { severity: string; description: string }>;
+  codes: Record<string, VcodeSnapshotEntry>;
 };
 
-// mercure's own row shape — same split('|').map(trim) + length-guard *technique* as
-// parseVcodeTableRows (check-common.ts, V-INT-02), applied to mercure's distinct 3-column
-// `| ID | Severity | Description |` shape (blackhole's own table is a 4-column
-// `| Code | Rule | Severity | Site |`, a different column interpretation, not a different
-// technique — see plan Codebase Conventions). Header/separator rows are skipped by the first
-// data cell's `V-` prefix, exactly like parseVcodeTableRows does for blackhole's table.
 export const parseMercureVcodeTable = (content: string): MercureVcodeRow[] => {
   const rows: MercureVcodeRow[] = [];
   for (const line of content.split('\n')) {
@@ -43,21 +48,28 @@ export const parseMercureVcodeTable = (content: string): MercureVcodeRow[] => {
 };
 
 const MERCURE_VCODE_FILE_PATTERN = /^v-codes-.*\.md$/;
-
-// Verified against mercure v9.15.0 (`.blackhole/plans/issue-869-analysis.md`): exactly 8 files,
-// all sharing the identical 3-column header. A 9th file, or a file that parses to zero rows
-// (its header shape changed), means this snapshot's shape assumption is no longer trustworthy —
-// abort rather than silently write a partial or misattributed snapshot (plan Execution Strategy
-// stop conditions).
 const EXPECTED_MERCURE_VCODE_FILE_COUNT = 8;
+
+const loadBlackholeRuleMap = (blackholeVcodesPath?: string): Map<string, string> => {
+  const map = new Map<string, string>();
+  if (!blackholeVcodesPath || !fs.existsSync(blackholeVcodesPath)) return map;
+  const content = fs.readFileSync(blackholeVcodesPath, 'utf-8');
+  for (const [code, rec] of parseBlackholeVcodeRecords(content, expandVcodeTableKey)) {
+    map.set(code, rec.rule);
+  }
+  return map;
+};
 
 /**
  * Reads mercure's 8 `v-codes-*.md` files from `<mercureRoot>/mercure-plugin/rules/references/`,
- * merges their rows into one `codes` map, and reads `mercureRoot`'s plugin version and (when
- * present) its git HEAD commit. Pure with respect to `mercureRoot` (never mutates it, never
- * writes anywhere) — the impure write step lives only in `main()` below.
+ * computes deterministic normalized summaries and semantic hashes, and reads `mercureRoot`'s
+ * plugin version and git HEAD commit. Pure with respect to `mercureRoot`.
  */
-export const buildMercureVcodeSnapshot = (mercureRoot: string, now: Date = new Date()): MercureVcodeSnapshot => {
+export const buildMercureVcodeSnapshot = (
+  mercureRoot: string,
+  now: Date = new Date(),
+  options?: { blackholeVcodesPath?: string },
+): MercureVcodeSnapshot => {
   const referencesDir = path.join(mercureRoot, 'mercure-plugin', 'rules', 'references');
   const fileNames = fs.existsSync(referencesDir)
     ? fs.readdirSync(referencesDir).filter((f) => MERCURE_VCODE_FILE_PATTERN.test(f)).sort()
@@ -69,8 +81,9 @@ export const buildMercureVcodeSnapshot = (mercureRoot: string, now: Date = new D
     );
   }
 
+  const blackholeRules = loadBlackholeRuleMap(options?.blackholeVcodesPath);
   const sourceFiles = fileNames.map((f) => path.posix.join('mercure-plugin', 'rules', 'references', f));
-  const codes: Record<string, { severity: string; description: string }> = {};
+  const unsortedCodes: Record<string, VcodeSnapshotEntry> = {};
 
   for (const fileName of fileNames) {
     const content = fs.readFileSync(path.join(referencesDir, fileName), 'utf-8');
@@ -79,15 +92,34 @@ export const buildMercureVcodeSnapshot = (mercureRoot: string, now: Date = new D
       throw new Error(`${fileName}: no | ID | Severity | Description | rows found — table header shape may have changed`);
     }
     for (const fileRow of fileRows) {
-      codes[fileRow.id] = { severity: fileRow.severity, description: fileRow.description };
+      const summary = normalizeRuleSummary(fileRow.description);
+      const entry: VcodeSnapshotEntry = {
+        id: fileRow.id,
+        severity: fileRow.severity,
+        description: fileRow.description,
+        summary,
+        semantic_hash: computeSemanticHash(summary),
+      };
+      if (Object.hasOwn(KNOWN_MERCURE_TO_BLACKHOLE_ALIASES, fileRow.id)) {
+        entry.alias_id = KNOWN_MERCURE_TO_BLACKHOLE_ALIASES[fileRow.id];
+      }
+      const localRule = blackholeRules.get(fileRow.id);
+      if (localRule !== undefined) {
+        entry.local_semantic_hash = computeSemanticHash(localRule);
+      }
+      unsortedCodes[fileRow.id] = entry;
     }
+  }
+
+  const codes: Record<string, VcodeSnapshotEntry> = {};
+  for (const id of Object.keys(unsortedCodes).sort()) {
+    codes[id] = unsortedCodes[id];
   }
 
   const pluginJsonPath = path.join(mercureRoot, 'mercure-plugin', '.claude-plugin', 'plugin.json');
   const pluginJson = readJsonFile(pluginJsonPath, `${mercureRoot} plugin.json`) as { version?: unknown };
   const mercureVersion = typeof pluginJson.version === 'string' ? pluginJson.version : '';
 
-  // A non-git install must not crash the sync (plan Task 4) — catches and nulls on failure.
   let mercureCommit: string | null = null;
   try {
     const result = spawnSync('git', ['-C', mercureRoot, 'rev-parse', 'HEAD'], { encoding: 'utf-8' });
@@ -97,12 +129,34 @@ export const buildMercureVcodeSnapshot = (mercureRoot: string, now: Date = new D
   }
 
   return {
+    schema_version: 2,
+    source_repo: 'mercure',
     synced_at: now.toISOString(),
+    source_version: mercureVersion,
+    source_commit: mercureCommit,
     mercure_version: mercureVersion,
     mercure_commit: mercureCommit,
     source_files: sourceFiles,
     codes,
   };
+};
+
+/** Preserves existing `synced_at` when all content fields match so unchanged re-runs are diff-free. */
+export const stabilizeSnapshotTimestamp = (
+  next: MercureVcodeSnapshot,
+  existingPath: string,
+): MercureVcodeSnapshot => {
+  if (!fs.existsSync(existingPath)) return next;
+  try {
+    const prev = readJsonFile(existingPath, existingPath) as Partial<MercureVcodeSnapshot>;
+    const stripTime = (s: Partial<MercureVcodeSnapshot>) => JSON.stringify({ ...s, synced_at: '' });
+    if (typeof prev.synced_at === 'string' && stripTime(prev) === stripTime(next)) {
+      return { ...next, synced_at: prev.synced_at };
+    }
+  } catch {
+    // Regenerate timestamp cleanly when existing file is unreadable or legacy-shaped.
+  }
+  return next;
 };
 
 function usage(): never {
@@ -114,9 +168,10 @@ function main(): void {
   const flags = parseFlags(process.argv.slice(2));
   if (typeof flags['mercure-root'] !== 'string') usage();
 
+  const blackholeVcodesPath = path.join(root, 'src', 'references', 'blackhole-vcodes.md');
   let snapshot: MercureVcodeSnapshot;
   try {
-    snapshot = buildMercureVcodeSnapshot(flags['mercure-root']);
+    snapshot = buildMercureVcodeSnapshot(flags['mercure-root'], new Date(), { blackholeVcodesPath });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.error(`mercure-vcode-snapshot: ${message}`);
@@ -125,8 +180,13 @@ function main(): void {
   }
 
   const outPath = path.join(root, 'documentation', 'audits', 'mercure-vcode-snapshot.json');
-  fs.writeFileSync(outPath, `${JSON.stringify(snapshot, null, 2)}\n`);
-  console.log(`mercure-vcode-snapshot: wrote ${Object.keys(snapshot.codes).length} codes to ${path.relative(root, outPath)}`);
+  const stable = stabilizeSnapshotTimestamp(snapshot, outPath);
+  fs.writeFileSync(outPath, `${JSON.stringify(stable, null, 2)}\n`);
+
+  const blackholeCodes = [...loadBlackholeRuleMap(blackholeVcodesPath).keys()];
+  const upstreaming = findUpstreamingCandidates(stable.codes, blackholeCodes);
+  console.log(`mercure-vcode-snapshot: wrote ${Object.keys(stable.codes).length} codes to ${path.relative(root, outPath)}`);
+  console.log(`mercure-vcode-snapshot: ${upstreaming.length} blackhole-only rules eligible for upstreaming: ${upstreaming.join(', ')}`);
 }
 
 if (import.meta.main) {
