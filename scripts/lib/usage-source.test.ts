@@ -244,6 +244,39 @@ describe('usageSourceFor provider chain', () => {
     });
   });
 
+  test.each([
+    ['observed_at', { windows: fileWindows, observed_at: NOW - 900 }],
+    ['read_at', { windows: fileWindows, read_at: NOW - 900 }],
+    ['matching read_at and observed_at', { windows: fileWindows, read_at: NOW - 900, observed_at: NOW - 900 }],
+  ])('a freshly written file (mtime === now) with stale %s fails closed', (_label, payload) => {
+    withTempDir('usage-source', (dir) => {
+      const usageFile = writeUsageFile(dir, payload, NOW);
+      const source = usageSourceFor('claude', cfg(writeCache(dir, weeklyOnly)), { usageFile, historyPath: null });
+      const report = source.report(NOW);
+      expect(report).toMatchObject({ source: 'none', provider: 'none', plan: 'unknown', windows: [], extra_usage: null, read_at: null });
+      expect(report.reason).toBe('usage file stale (900s > 600s)');
+      const reading = source.read(NOW);
+      expect(reading).toMatchObject({ limits: null, windows: [] });
+      expect(reading.reason).toBe('usage file stale (900s > 600s)');
+    });
+  });
+
+  test('a freshly written file with fresh observed_at reports that timestamp as read_at', () => {
+    withTempDir('usage-source', (dir) => {
+      const usageFile = writeUsageFile(dir, { windows: fileWindows, observed_at: NOW - 120 }, NOW);
+      const report = usageSourceFor('claude', cfg(path.join(dir, 'missing.json')), { usageFile, historyPath: null }).report(NOW);
+      expect(report).toMatchObject({ source: 'usage-file', provider: 'usage-file', read_at: NOW - 120, reason: null });
+    });
+  });
+
+  test('a file with conflicting read_at and observed_at throws UsageFileError naming the path', () => {
+    withTempDir('usage-source', (dir) => {
+      const usageFile = writeUsageFile(dir, { windows: fileWindows, read_at: NOW - 10, observed_at: NOW - 120 }, NOW);
+      expect(() => usageSourceFor('claude', cfg('/none.json'), { usageFile, historyPath: null }).report(NOW)).toThrow(UsageFileError);
+      expect(() => usageSourceFor('claude', cfg('/none.json'), { usageFile, historyPath: null }).report(NOW)).toThrow(usageFile);
+    });
+  });
+
   test('a file whose windows are all past their reset fails the provider, the chain moves on', () => {
     withTempDir('usage-source', (dir) => {
       const usageFile = writeUsageFile(dir, { windows: [{ name: 'seven_day', used_pct: 5, resets_at: NOW - 1 }] });
