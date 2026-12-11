@@ -11,13 +11,16 @@ import {
   checkGitEnv,
   checkPrSizing,
   checkVersionBump,
-  checkPluginVersionDrift,
+  checkPluginVersionDriftChecks,
   checkStaleGlobalSkill,
   checkStateKind,
   checkStateProtection,
   exitCodeFromChecks,
+  formatCheckLine,
+  formatDoctorSummary,
   isBlackholeCheckout,
   checkoutSkipNote,
+  resolveCheckStatus,
   runDoctorChecks,
   validateConfigJson,
   type DoctorCheck,
@@ -216,44 +219,6 @@ describe('exitCodeFromChecks', () => {
       { id: 'D-SKILL-01', severity: 'WARN', ok: true },
     ];
     expect(exitCodeFromChecks(checks)).toBe(0);
-  });
-});
-
-describe('checkPluginVersionDrift', () => {
-  const setup = (vendored: string | null, installed: string | null) => {
-    const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-repo-'));
-    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-home-'));
-    if (vendored) {
-      fs.mkdirSync(path.join(repo, 'vendor', 'blackhole'), { recursive: true });
-      fs.writeFileSync(path.join(repo, 'vendor', 'blackhole', 'package.json'), JSON.stringify({ version: vendored }));
-    }
-    if (installed) {
-      fs.mkdirSync(path.join(home, '.claude', 'plugins'), { recursive: true });
-      fs.writeFileSync(
-        path.join(home, '.claude', 'plugins', 'installed_plugins.json'),
-        JSON.stringify({ plugins: { 'blackhole@blackhole-marketplace': [{ scope: 'user', version: installed }] } }),
-      );
-    }
-    return { repo, home };
-  };
-
-  test('ok when nothing is vendored', () => {
-    const { repo, home } = setup(null, '0.22.3');
-    expect(checkPluginVersionDrift(repo, home).ok).toBe(true);
-  });
-
-  test('ok when versions match', () => {
-    const { repo, home } = setup('0.22.3', '0.22.3');
-    expect(checkPluginVersionDrift(repo, home).ok).toBe(true);
-  });
-
-  test('warns with both versions when they differ', () => {
-    const { repo, home } = setup('0.21.0', '0.22.3');
-    const check = checkPluginVersionDrift(repo, home);
-    expect(check.ok).toBe(false);
-    expect(check.severity).toBe('WARN');
-    expect(check.detail).toContain('0.21.0');
-    expect(check.detail).toContain('0.22.3');
   });
 });
 
@@ -593,6 +558,210 @@ describe('checkStateProtection (D-SANDBOX-01)', () => {
       expect(runDoctorChecks(dir).map((c) => c.id)).toContain('D-SANDBOX-01');
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('formatCheckLine and formatDoctorSummary', () => {
+  test('renders distinct icons for pass, WARN fail, BLOCK fail, and skip', () => {
+    expect(formatCheckLine({ id: 'A', severity: 'BLOCK', ok: true, status: 'pass' })).toBe('  ✓ A');
+    expect(formatCheckLine({ id: 'B', severity: 'WARN', ok: false, status: 'fail', detail: 'drifted' })).toBe(
+      '  ⚠ B — drifted',
+    );
+    expect(formatCheckLine({ id: 'C', severity: 'BLOCK', ok: false, status: 'fail', detail: 'missing' })).toBe(
+      '  ✗ C — missing',
+    );
+    expect(formatCheckLine({ id: 'D', severity: 'BLOCK', ok: true, status: 'skip', detail: 'not applicable' })).toBe(
+      '  - D — not applicable',
+    );
+    expect(formatCheckLine({ id: 'E', severity: 'WARN', ok: true, status: 'skip' })).toBe('  - E');
+  });
+
+  test('summarizes passed BLOCK, failed BLOCK, active WARN, and skipped counts matching exitCodeFromChecks', () => {
+    const failingChecks: DoctorCheck[] = [
+      { id: 'D-VERIFY-01', severity: 'BLOCK', ok: true, status: 'pass' },
+      { id: 'D-CONFIG-01', severity: 'BLOCK', ok: false, status: 'fail' },
+      { id: 'D-AGENTS-01', severity: 'BLOCK', ok: false, status: 'fail' },
+      { id: 'D-SKILL-01', severity: 'WARN', ok: true, status: 'pass' },
+      { id: 'D-DRIFT-CLAUDE', severity: 'WARN', ok: false, status: 'fail' },
+      { id: 'D-DRIFT-GEMINI', severity: 'WARN', ok: true, status: 'skip' },
+    ];
+    expect(formatDoctorSummary(failingChecks)).toBe('1 BLOCK passed, 2 BLOCK failed, 1 WARN, 1 skipped');
+    expect(exitCodeFromChecks(failingChecks)).toBe(1);
+
+    const passingWithSkips: DoctorCheck[] = [
+      { id: 'D-VERIFY-01', severity: 'BLOCK', ok: true, status: 'pass' },
+      { id: 'D-CONFIG-01', severity: 'BLOCK', ok: true, status: 'skip' },
+      { id: 'D-AGENTS-01', severity: 'BLOCK', ok: true, status: 'pass' },
+      { id: 'D-DRIFT-01', severity: 'WARN', ok: true, status: 'skip' },
+      { id: 'D-SKILL-01', severity: 'WARN', ok: false, status: 'fail' },
+    ];
+    expect(formatDoctorSummary(passingWithSkips)).toBe('2 BLOCK passed, 0 BLOCK failed, 1 WARN, 2 skipped');
+    expect(exitCodeFromChecks(passingWithSkips)).toBe(0);
+  });
+
+  test('exitCodeFromChecks treats skipped BLOCK checks as exit code 0', () => {
+    const checks: DoctorCheck[] = [
+      { id: 'D-CONFIG-01', severity: 'BLOCK', ok: false, status: 'skip' },
+    ];
+    expect(exitCodeFromChecks(checks)).toBe(0);
+  });
+});
+
+describe('checkout mode and multi-harness drift integration', () => {
+  const withEnv = <T>(env: Record<string, string | undefined>, fn: () => T): T => {
+    const saved = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]));
+    for (const [k, v] of Object.entries(env)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    try {
+      return fn();
+    } finally {
+      for (const [k, v] of Object.entries(saved)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  };
+
+  const makeHealthyCheckout = (): { root: string; home: string } => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-healthy-checkout-'));
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-healthy-home-'));
+    fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'blackhole' }));
+    fs.mkdirSync(path.join(root, 'scripts'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'scripts', 'verify.ts'), '');
+    const agentsDir = path.join(root, '.cursor', 'agents');
+    fs.mkdirSync(agentsDir, { recursive: true });
+    for (const name of EXPECTED_BC_AGENTS) {
+      fs.writeFileSync(path.join(agentsDir, name), '# agent\n');
+    }
+    return { root, home };
+  };
+
+  test('healthy blackhole checkout skips D-CONFIG-01 and D-DRIFT-01 and exits 0', () => {
+    const { root, home } = makeHealthyCheckout();
+    try {
+      const checks = withEnv({ DOCTOR_SKIP_VERIFY: '1', CAMPAIGN_CONFIG: undefined }, () =>
+        runDoctorChecks(root, { homeDir: home }),
+      );
+      const config = checks.find((c) => c.id === 'D-CONFIG-01');
+      expect(config).toBeDefined();
+      expect(resolveCheckStatus(config as DoctorCheck)).toBe('skip');
+      expect(checks.map((c) => c.id)).not.toContain('D-CONFIG-02');
+
+      const drift = checks.find((c) => c.id === 'D-DRIFT-01');
+      expect(drift).toBeDefined();
+      expect(resolveCheckStatus(drift as DoctorCheck)).toBe('skip');
+
+      expect(formatDoctorSummary(checks)).toContain('0 BLOCK failed');
+      expect(formatDoctorSummary(checks)).toContain('2 skipped');
+      expect(exitCodeFromChecks(checks)).toBe(0);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test('blackhole checkout still enforces D-CONFIG-01 when CAMPAIGN_CONFIG is set', () => {
+    const { root, home } = makeHealthyCheckout();
+    try {
+      const missingConfig = path.join(root, 'custom-missing-config.json');
+      const checks = withEnv({ DOCTOR_SKIP_VERIFY: '1', CAMPAIGN_CONFIG: missingConfig }, () =>
+        runDoctorChecks(root, { homeDir: home }),
+      );
+      const config = checks.find((c) => c.id === 'D-CONFIG-01');
+      expect(config?.ok).toBe(false);
+      expect(resolveCheckStatus(config as DoctorCheck)).toBe('fail');
+      expect(formatDoctorSummary(checks)).toContain('1 BLOCK failed');
+      expect(exitCodeFromChecks(checks)).toBe(1);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test('blackhole checkout still enforces D-CONFIG-01 and D-CONFIG-02 when .blackhole/config.json exists', () => {
+    const { root, home } = makeHealthyCheckout();
+    try {
+      fs.mkdirSync(path.join(root, '.blackhole'), { recursive: true });
+      fs.writeFileSync(path.join(root, '.blackhole', 'config.json'), '{ invalid json');
+      const checks = withEnv({ DOCTOR_SKIP_VERIFY: '1', CAMPAIGN_CONFIG: undefined }, () =>
+        runDoctorChecks(root, { homeDir: home }),
+      );
+      expect(resolveCheckStatus(checks.find((c) => c.id === 'D-CONFIG-01') as DoctorCheck)).toBe('pass');
+      expect(resolveCheckStatus(checks.find((c) => c.id === 'D-CONFIG-02') as DoctorCheck)).toBe('fail');
+      expect(exitCodeFromChecks(checks)).toBe(1);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test('checkPluginVersionDriftChecks warns on uninitialized vendor/blackhole submodule and skips non-vendored repo', () => {
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-submodule-'));
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-submodule-home-'));
+    try {
+      const skipped = checkPluginVersionDriftChecks(repo, home);
+      expect(skipped).toHaveLength(1);
+      expect(skipped[0]).toMatchObject({ id: 'D-DRIFT-01', severity: 'WARN', ok: true, status: 'skip' });
+      expect(formatCheckLine(skipped[0])).toStartWith('  - ');
+
+      fs.writeFileSync(
+        path.join(repo, '.gitmodules'),
+        '[submodule "vendor/blackhole"]\n\tpath = vendor/blackhole\n\turl = https://github.com/CorentinLumineau/blackhole.git\n',
+      );
+      const warned = checkPluginVersionDriftChecks(repo, home);
+      expect(warned).toHaveLength(1);
+      expect(warned[0]).toMatchObject({ id: 'D-DRIFT-01', severity: 'WARN', ok: false, status: 'fail' });
+      expect(warned[0].detail).toContain('vendor/blackhole');
+      expect(formatCheckLine(warned[0])).toStartWith('  ⚠ ');
+      expect(exitCodeFromChecks(warned)).toBe(0);
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test('checkPluginVersionDriftChecks checks Claude, Gemini, Cursor, and Codex and skips absent harnesses', () => {
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-multi-drift-repo-'));
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-multi-drift-home-'));
+    try {
+      fs.mkdirSync(path.join(repo, 'vendor', 'blackhole'), { recursive: true });
+      fs.writeFileSync(path.join(repo, 'vendor', 'blackhole', 'package.json'), JSON.stringify({ version: '1.8.1' }));
+
+      // Claude matches, Gemini drifts, Cursor absent, Codex drifts
+      fs.mkdirSync(path.join(home, '.claude', 'plugins'), { recursive: true });
+      fs.writeFileSync(
+        path.join(home, '.claude', 'plugins', 'installed_plugins.json'),
+        JSON.stringify({ plugins: { 'blackhole@blackhole-marketplace': [{ scope: 'user', version: '1.8.1' }] } }),
+      );
+      fs.mkdirSync(path.join(home, '.gemini', 'config', 'plugins', 'blackhole'), { recursive: true });
+      fs.writeFileSync(
+        path.join(home, '.gemini', 'config', 'plugins', 'blackhole', 'plugin.json'),
+        JSON.stringify({ version: '1.7.0' }),
+      );
+      fs.mkdirSync(path.join(home, '.codex', 'plugins', 'blackhole', '.codex-plugin'), { recursive: true });
+      fs.writeFileSync(
+        path.join(home, '.codex', 'plugins', 'blackhole', '.codex-plugin', 'plugin.json'),
+        JSON.stringify({ version: '1.6.0' }),
+      );
+
+      const checks = checkPluginVersionDriftChecks(repo, home);
+      const byId = Object.fromEntries(checks.map((c) => [c.id, c]));
+
+      expect(byId['D-DRIFT-CLAUDE']).toMatchObject({ severity: 'WARN', ok: true, status: 'pass' });
+      expect(byId['D-DRIFT-GEMINI']).toMatchObject({ severity: 'WARN', ok: false, status: 'fail' });
+      expect(byId['D-DRIFT-GEMINI'].detail).toContain('1.8.1');
+      expect(byId['D-DRIFT-GEMINI'].detail).toContain('1.7.0');
+      expect(byId['D-DRIFT-CURSOR']).toMatchObject({ severity: 'WARN', ok: true, status: 'skip' });
+      expect(byId['D-DRIFT-CODEX']).toMatchObject({ severity: 'WARN', ok: false, status: 'fail' });
+      expect(byId['D-DRIFT-CODEX'].detail).toContain('1.8.1');
+      expect(byId['D-DRIFT-CODEX'].detail).toContain('1.6.0');
+      expect(exitCodeFromChecks(checks)).toBe(0);
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+      fs.rmSync(home, { recursive: true, force: true });
     }
   });
 });
