@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { makeTempDir } from './lib/fs.ts';
-import { PR_REF_PREFIX, type OpenPrSnapshot, SnapshotPr } from './lib/open-pr-snapshot.ts';
+import { PR_REF_PREFIX, type OpenPrSnapshot, type SnapshotPr } from './lib/open-pr-snapshot.ts';
 import { evaluateStackGate, gitConflicts } from './stack-check.ts';
 
 // V-STACK-02: a PR that would conflict with another open PR must be stacked on it. Exit codes
