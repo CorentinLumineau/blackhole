@@ -58,7 +58,10 @@ try {
   process.exit(2);
 }
 
-const { limits, reason } = source.read(now);
+const reading = source.read(now);
+const { limits, reason } = reading;
+const staleCache =
+  reading.source === 'rate-limit-cache' && limits === null && typeof reason === 'string' && reason.includes('rate-limit cache stale');
 // The run that records a day's or session's baseline has nothing to compare against yet; a missing
 // or corrupt baseline file is replaced and that run reports the compartments unavailable with why.
 let compartments: BaselineInput | undefined;
@@ -76,7 +79,16 @@ if (limits?.seven_day && !catchup) {
 } else if (limits && !catchup) {
   compartments = { baseline: null, reason: 'no seven_day window in the cache' };
 }
-const verdict = evaluatePaceGate(limits, current, max, now, thresholds, reason ? `unavailable: ${reason}` : undefined, compartments);
+const verdict = evaluatePaceGate(
+  limits,
+  current,
+  max,
+  now,
+  thresholds,
+  staleCache ? reason : reason ? `unavailable: ${reason}` : undefined,
+  compartments,
+  { staleCache },
+);
 if (catchup && limits) verdict.reasons.push('compartments skipped: catchup paces to its lines');
 if (verdict.verdict === 'unavailable') console.error(`pace-gate: ${verdict.reasons[0]}`);
 console.log(JSON.stringify(verdict));
