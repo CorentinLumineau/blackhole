@@ -120,6 +120,21 @@ describe('wave-plan plan', () => {
     expect(fs.readdirSync(dir).filter((f) => f.endsWith('.tmp'))).toEqual([]);
   });
 
+  test('ready issues carrying decisions.owner_gate.pending_label (or default needs-owner) are held as owner and never scheduled', () => {
+    const queue = {
+      issues: {
+        '1': { status: 'ready', pareto: p(10, 1), labels: ['needs-owner'] },
+        '2': { status: 'ready', pareto: p(8, 2), labels: ['blackhole/backlog'] },
+      },
+    };
+    const r = run('plan', '--campaign-dir', campaign(queue, { repo: 'o/a', parallel_max: 4, decisions: { owner_gate: { pending_label: 'needs-owner', approved_label: 'owner-approved' } } }));
+    expect(r.code).toBe(0);
+    const plan = JSON.parse(r.out);
+    expect(plan.units.map((u: { issue: number }) => u.issue)).toEqual([2]);
+    expect(plan.held).toEqual([{ id: 'o/a#1', issue: 1, reason: 'owner' }]);
+    expect(r.err).toContain('held o/a#1: owner');
+  });
+
   test('plan is read-only on queue.json', () => {
     const dir = campaign(light);
     const before = fs.readFileSync(path.join(dir, 'queue.json'));

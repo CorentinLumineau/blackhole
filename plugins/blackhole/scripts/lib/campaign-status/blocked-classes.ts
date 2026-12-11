@@ -9,13 +9,30 @@ import type { BlockedClassKind, IssueRow, QueueIssue } from './types.ts';
 /** Blocked-Iteration escalation note (checkpoint-protocol.md § Blocked-Iteration Counter). */
 const ESCALATED_PREFIX = 'blocked-escalated:';
 
+/** Default label name for owner-gated issues when `decisions.owner_gate.pending_label` is unset. */
+export const DEFAULT_OWNER_GATE_LABEL = 'needs-owner';
+
+/** Resolves `decisions.owner_gate.pending_label` from campaign config, falling back to `needs-owner`. */
+export function ownerGateLabelOf(config: unknown): string {
+  const block = ((config as { decisions?: unknown } | null)?.decisions as { owner_gate?: unknown } | null | undefined)?.owner_gate;
+  const label = block && typeof block === 'object' ? (block as { pending_label?: unknown }).pending_label : undefined;
+  return typeof label === 'string' && label.trim() !== '' ? label.trim() : DEFAULT_OWNER_GATE_LABEL;
+}
+
 export type WaitReason = { waitsOn: string; owner: boolean };
 
-export function waitReason(issue: QueueIssue, issues: Record<string, QueueIssue>): WaitReason {
+export function waitReason(
+  issue: QueueIssue,
+  issues: Record<string, QueueIssue>,
+  ownerGateLabel: string | null = DEFAULT_OWNER_GATE_LABEL,
+): WaitReason {
   const notes = (issue.notes ?? '').trim();
   const token = (notes.split(/\s/)[0] ?? '').replace(/:$/, '');
   if (token.startsWith('awaiting-')) return { waitsOn: token, owner: true };
   if (notes.startsWith(ESCALATED_PREFIX)) return { waitsOn: 'blocked-escalated', owner: true };
+  if (ownerGateLabel && (issue.labels ?? []).includes(ownerGateLabel)) {
+    return { waitsOn: ownerGateLabel, owner: true };
+  }
   if (notes.startsWith('merge-conflict-semantic')) return { waitsOn: 'merge-conflict', owner: false };
   if (/overlap with #\d+/.test(notes)) return { waitsOn: 'overlap', owner: false };
   const unmet = (issue.depends_on ?? []).some((d) => {
@@ -58,12 +75,17 @@ export const BLOCKED_CLASS_LABELS: [BlockedClassKind, string][] = [
 ];
 
 /** The one classifier for a blocked non-owner issue. First match wins: lane or peer session, tracking, sequence, dependency. */
-export function classifyBlocked(issue: QueueIssue, issues: Record<string, QueueIssue>, lane?: string | null): BlockedClassKind {
+export function classifyBlocked(
+  issue: QueueIssue,
+  issues: Record<string, QueueIssue>,
+  lane?: string | null,
+  ownerGateLabel: string | null = DEFAULT_OWNER_GATE_LABEL,
+): BlockedClassKind {
   if (inForeignLane(issue, lane) || isPeerHold(issue.notes)) return 'another_lane';
   const notes = issue.notes ?? '';
   if (/\btracking issue\b/i.test(notes)) return 'tracking_issue';
   if (/\bin sequence\b/i.test(notes)) return 'sequenced_phase';
-  const waits = waitReason(issue, issues).waitsOn;
+  const waits = waitReason(issue, issues, ownerGateLabel).waitsOn;
   if (waits === 'merge-conflict') return 'merge_conflict';
   if (waits === 'overlap') return 'overlap';
   if (waits === 'dependency' || /^(?:dependency|upstream)\b|\bupstream\b|\bdepends on\b/i.test(notes.trim())) {
@@ -75,11 +97,16 @@ export function classifyBlocked(issue: QueueIssue, issues: Record<string, QueueI
 export type BlockedRowGroup = { kind: BlockedClassKind; label: string; rows: IssueRow[] };
 
 /** Non-owner blocked rows grouped by reason class, in display order; empty classes are left out. */
-export function groupBlockedRows(blocked: IssueRow[], issues: Record<string, QueueIssue>, lane?: string | null): BlockedRowGroup[] {
+export function groupBlockedRows(
+  blocked: IssueRow[],
+  issues: Record<string, QueueIssue>,
+  lane?: string | null,
+  ownerGateLabel: string | null = DEFAULT_OWNER_GATE_LABEL,
+): BlockedRowGroup[] {
   const byKind = new Map<BlockedClassKind, IssueRow[]>();
   for (const row of blocked) {
-    if (waitReason(row.issue, issues).owner) continue;
-    const kind = classifyBlocked(row.issue, issues, lane);
+    if (waitReason(row.issue, issues, ownerGateLabel).owner) continue;
+    const kind = classifyBlocked(row.issue, issues, lane, ownerGateLabel);
     byKind.set(kind, [...(byKind.get(kind) ?? []), row]);
   }
   return BLOCKED_CLASS_LABELS.filter(([kind]) => byKind.has(kind)).map(([kind, label]) => ({
