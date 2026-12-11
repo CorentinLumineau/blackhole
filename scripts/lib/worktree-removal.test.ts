@@ -228,6 +228,25 @@ describe('assessWorktreeRemoval proof that nothing is unpushed', () => {
     expect(verdictOf(unpushedRefs, {}, { ...target, mergedHeads: [OTHER] }).verdict).toEqual({ ok: false, reason: 'unpushed-commits' });
   });
 
+  test('P2b: HEAD an ancestor of a merged PR head proves it without asking the remote refs', () => {
+    const answer: Answer = (args) => {
+      if (subcommand(args) === 'merge-base') return ok('');
+      return unpushedRefs(args);
+    };
+    const { verdict, calls } = verdictOf(answer, {}, { ...target, mergedHeads: [OTHER] });
+    expect(verdict).toEqual({ ok: true });
+    expect(calls.find((a) => subcommand(a) === 'merge-base')).toEqual(['merge-base', '--is-ancestor', 'HEAD', OTHER]);
+    expect(calls.some((a) => subcommand(a) === 'rev-list')).toBe(false);
+  });
+
+  test('P2b: an ancestor check answering no or erroring proves nothing', () => {
+    for (const res of [fail('', 1), fail('bad object', 128)]) {
+      const answer: Answer = (args) => (subcommand(args) === 'merge-base' ? res : unpushedRefs(args));
+      const { verdict } = verdictOf(answer, {}, { ...target, mergedHeads: [OTHER] });
+      expect(verdict).toEqual({ ok: false, reason: 'unpushed-commits' });
+    }
+  });
+
   test('P3: a merge into the target that yields the target tree proves a squash merge', () => {
     const answer: Answer = (args) => {
       if (subcommand(args) === 'rev-list') return ok(`${HEAD}\n`);
@@ -245,11 +264,12 @@ describe('assessWorktreeRemoval proof that nothing is unpushed', () => {
       if (args.includes('origin/main^{tree}')) return ok(`${TREE}\n`);
       return undefined;
     };
-    const { verdict, calls } = verdictOf(answer, { graceMs: 1000, nowMs: NOW, mtimeMs: () => NOW - 10_000_000 });
+    const withBase: Answer = (args) => (subcommand(args) === 'merge-base' ? fail('', 1) : answer(args));
+    const { verdict, calls } = verdictOf(withBase, { graceMs: 1000, nowMs: NOW, mtimeMs: () => NOW - 10_000_000 }, { ...target, mergedHeads: [OTHER] });
     expect(verdict).toEqual({ ok: true });
     const used = new Set(calls.map(subcommand));
-    for (const sub of ['status', 'rev-parse', 'rev-list', 'merge-tree']) expect(used.has(sub)).toBe(true);
-    const readOnly = new Set(['status', 'rev-list', 'rev-parse', 'merge-tree', 'for-each-ref']);
+    for (const sub of ['status', 'rev-parse', 'rev-list', 'merge-tree', 'merge-base']) expect(used.has(sub)).toBe(true);
+    const readOnly = new Set(['status', 'rev-list', 'rev-parse', 'merge-tree', 'merge-base', 'for-each-ref']);
     expect([...used].filter((s) => !readOnly.has(s))).toEqual([]);
     expect(calls.filter((a) => subcommand(a) === 'status').every((a) => a.includes('--no-optional-locks'))).toBe(true);
   });
@@ -354,10 +374,29 @@ describe('sweepStaleWorktrees selection (fake git)', () => {
     expect(report.results.find((r) => r.path.endsWith('/s1'))).toMatchObject({ reason: 'out-of-scope' });
   });
 
-  test('detached-head: reported, never removed', async () => {
-    const { git } = fakeGit(refAnswers({}));
-    const report = await sweepStaleWorktrees(staleOpts({ git, worktrees: rows({ path: '/scratch/wt-9' }) }));
-    expect(report.results[0]).toMatchObject({ path: '/scratch/wt-9', branch: null, outcome: 'skipped', reason: 'detached-head' });
+  const ancestorOfTarget = (code: number): Answer => (args) => {
+    if (subcommand(args) !== 'merge-base') return undefined;
+    return code === 0 ? ok('') : fail('', code);
+  };
+
+  test('detached: HEAD reachable from the target is removable, with no PR lists loaded', async () => {
+    let loads = 0;
+    const { git, calls } = fakeGit(withWorktreeCommands(ancestorOfTarget(0)));
+    const report = await sweepStaleWorktrees(
+      staleOpts({ git, dryRun: true, worktrees: rows({ path: '/scratch/wt-9' }), prLists: async () => (loads++, lists()) }),
+    );
+    expect(report.results[0]).toMatchObject({ path: '/scratch/wt-9', branch: null, signal: 'detached', outcome: 'would-remove' });
+    expect(calls).toContainEqual(['merge-base', '--is-ancestor', 'HEAD', 'origin/main']);
+    expect(loads).toBe(0);
+  });
+
+  test('detached-head: HEAD not reachable from the target, or an unreadable check, is skipped', async () => {
+    for (const code of [1, 128]) {
+      const { git } = fakeGit(refAnswers({}), );
+      const guarded: GitRunner = (cwd, args) => (subcommand(args) === 'merge-base' ? ancestorOfTarget(code)(args)! : git(cwd, args));
+      const report = await sweepStaleWorktrees(staleOpts({ git: guarded, worktrees: rows({ path: '/scratch/wt-9' }) }));
+      expect(report.results[0]).toMatchObject({ branch: null, signal: null, outcome: 'skipped', reason: 'detached-head' });
+    }
   });
 
   test('protected-branch: main, release/* and hotfix/* are skipped', async () => {
@@ -675,13 +714,76 @@ describe('sweepStaleWorktrees against real throwaway git repos', () => {
     expect(existsSync(session)).toBe(true);
   });
 
-  test('detached-head: a detached wt-* is reported and left on disk', async () => {
-    const fx = setup();
-    const wt = path.join(fx.scratch, 'wt-9');
+  const addDetached = (fx: Fx, n: number): string => {
+    const wt = path.join(fx.scratch, `wt-${n}`);
     git(fx.repo, 'worktree', 'add', '--detach', '--quiet', wt, 'main');
+    return wt;
+  };
+
+  test('detached: a detached wt-* at the pushed target commit is removed', async () => {
+    const fx = setup();
+    const wt = addDetached(fx, 9);
+    const report = await sweep(fx, lists());
+    expect(report.results[0]).toMatchObject({ outcome: 'removed', signal: 'detached', branch: null });
+    expect(existsSync(wt)).toBe(false);
+  });
+
+  test('detached-head: a detached wt-* holding an unpushed commit survives', async () => {
+    const fx = setup();
+    const wt = addDetached(fx, 9);
+    const tip = commitIn(wt, 'work.txt', 'unpushed');
     const report = await sweep(fx, lists());
     expect(report.results[0]).toMatchObject({ outcome: 'skipped', reason: 'detached-head' });
-    expect(existsSync(wt)).toBe(true);
+    expect(head(wt)).toBe(tip);
+  });
+
+  test('detached: every removal guard still applies to a detached wt-*', async () => {
+    const fx = setup();
+    const dirty = addDetached(fx, 9);
+    writeFileSync(path.join(dirty, 'notes.txt'), 'unsaved');
+    const claimed = addDetached(fx, 12);
+    const outside = path.join(fx.tmp, 'wt-14');
+    git(fx.repo, 'worktree', 'add', '--detach', '--quiet', outside, 'main');
+
+    const report = await sweep(fx, lists(), { peerClaims: { '12': 'peer-session' } });
+
+    const by = (p: string) => report.results.find((r) => r.path === p);
+    expect(by(dirty)).toMatchObject({ outcome: 'refused', reason: 'dirty-worktree' });
+    expect(by(claimed)).toMatchObject({ outcome: 'refused', reason: 'active-claim' });
+    expect(by(outside)).toMatchObject({ outcome: 'skipped', reason: 'out-of-scope' });
+    for (const p of [dirty, claimed, outside]) expect(existsSync(p)).toBe(true);
+  });
+
+  /** A worktree branch with commits c1 and c2 on no remote, reset back to c1, while main holds a conflicting b.txt. */
+  const makeBehindMergedHead = (fx: Fx, n: number): { wt: string; behind: string; prHead: string } => {
+    const wt = addWorktree(path.join(fx.scratch, `wt-${n}`), fx.repo, `blackhole/issue-${n}`);
+    const behind = commitIn(wt, 'b.txt', 'one');
+    const prHead = commitIn(wt, 'c.txt', 'two');
+    git(wt, 'reset', '--hard', behind);
+    writeFileSync(path.join(fx.repo, 'b.txt'), 'squashed differently');
+    git(fx.repo, 'add', 'b.txt');
+    git(fx.repo, 'commit', '--quiet', '-m', 'squash then later edit');
+    git(fx.repo, 'push', '--quiet', 'origin', 'main');
+    return { wt, behind, prHead };
+  };
+
+  test('forge-merged: HEAD behind the merged PR head, remote branch deleted, main edited after the squash, is removed and the branch kept', async () => {
+    const fx = setup();
+    const { wt, prHead } = makeBehindMergedHead(fx, 21);
+    const report = await sweep(fx, lists([makePr({ headRefName: 'blackhole/issue-21', headRefOid: prHead })]));
+    expect(report.results[0]).toMatchObject({ outcome: 'removed', signal: 'merged' });
+    expect(existsSync(wt)).toBe(false);
+    expect(hasBranch(fx.repo, 'blackhole/issue-21')).toBe(true);
+  });
+
+  test('forge-merged: one commit beyond the merged PR head is still refused as unpushed-commits', async () => {
+    const fx = setup();
+    const { wt, prHead } = makeBehindMergedHead(fx, 22);
+    git(wt, 'reset', '--hard', prHead);
+    const tip = commitIn(wt, 'post.txt', 'after the push');
+    const report = await sweep(fx, lists([makePr({ headRefName: 'blackhole/issue-22', headRefOid: prHead })]));
+    expect(report.results[0]).toMatchObject({ outcome: 'refused', reason: 'unpushed-commits' });
+    expect(head(wt)).toBe(tip);
   });
 
   test('ignored-campaign-state: gitignored queue state is never deleted by a removal', async () => {
