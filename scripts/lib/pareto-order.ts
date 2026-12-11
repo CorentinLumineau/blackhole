@@ -26,6 +26,8 @@ const DELIVERED = /^(?:delivered-at-LGTM|needs-chef)/;
 // `awaiting-owner-on-return` repeats `PARK_REASON` (campaign-status/pending-decisions.ts), which cannot be imported here: it closes a load cycle through state-write-guard -> wave-receipt -> wave-plan; pareto-order.test.ts pins the two equal.
 const OWNER_GATE = /awaiting-user|awaiting-plan|linked-pr-landed|awaiting-owner-on-return/;
 const TRUNK_GATE = /waiting-on-trunk-fix/;
+const ADOPTION_OWNER_GATE = /awaiting-owner-on-return/;
+const SESSION_HOLD = /^another session:/;
 const CI_RED = /\bci-red\b/;
 const REBASE = /\brestack\b|merge-conflict-semantic/;
 const ARTIFACT_UNPROMOTED = /\bartifact-unpromoted\b/;
@@ -49,6 +51,16 @@ export function drainStep(issue: QueueIssue): DrainStep | null {
   if (isDone(issue) || (typeof issue.pr !== 'number' && !issue.dispatch)) return null;
   const notes = issue.notes ?? '';
   if (issue.dispatch) return held('running');
+  // An adopted PR is not foreign work: its lane or bot note must not strand it, so the adoption steps
+  // run ahead of FOREIGN_HOLD. A live session, the owner and a trunk fix still hold it.
+  if (issue.adopted && issue.adopted.pr === issue.pr && issue.adopted.stage !== 'done') {
+    if (SESSION_HOLD.test(notes)) return held('foreign');
+    if (OWNER_GATE.test(notes) || ADOPTION_OWNER_GATE.test(notes)) return held('owner');
+    if (TRUNK_GATE.test(notes)) return held('trunk-fix');
+    if (DELIVERED.test(notes)) return held('owner-merge');
+    if (issue.pr_facts && issue.pr_facts.state !== 'open') return held('pr-state-unknown');
+    return worker(issue.adopted.stage === 'plan' ? 'plan' : 'promote-artifact', 'light');
+  }
   if (FOREIGN_HOLD.test(notes)) return held('foreign');
   if (OWNER_GATE.test(notes)) return held('owner');
   if (TRUNK_GATE.test(notes)) return held('trunk-fix');

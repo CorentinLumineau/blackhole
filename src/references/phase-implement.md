@@ -11,7 +11,7 @@
 - [ ] git worktree prune (V-WORKTREE-01)
 - [ ] bun run scripts/stack-parent.ts --queue .blackhole/queue.json --issue <issue> --repo-slug <owner/repo> --repo-root <abs> --forge <config.forge> (queue-dag.md Step 3b; `scripts/stack-check.ts --pr <P>` gates the opened PR, `phase-loop.md` Step 0.4); a named parent replaces `origin/main` below with `origin/<parentBranch>` and the PR uses `--base <parentBranch>` (`parentBranch` from the JSON output)
 - [ ] Resolve the worktree path, refusing another clone's: `wt=$(bun run scripts/worktree-path.ts --issue <issue> --campaign-dir <abs repo-root>/.blackhole) || exit 1` (a consumer repo pins `--cwd <plugin root>`); `<scratchpad>/wt-<issue>` below means `$wt`. Exit 1 = the path belongs to another repo or is a stray directory: never stash, reset or remove it, report it to the owner
-- [ ] git worktree add --no-track <scratchpad>/wt-<issue> -b ${lane}/issue-<issue> origin/main (V-BRANCH-03, issue #516; `blackhole/issue-<issue>` when no catchup lane is set)
+- [ ] git worktree add --no-track <scratchpad>/wt-<issue> -b ${lane}/issue-<issue> origin/main (V-BRANCH-03, issue #516; `blackhole/issue-<issue>` when no catchup lane is set; an adopted entry at `adopted.stage: carry` accepts `adopted.head_ref` via gate module 11, ADR-084)
 - [ ] git -C <scratchpad>/wt-<issue> config extensions.worktreeConfig true (one-time per repo, idempotent; issue #516 — required before `--worktree`-scoped config below can confine anything)
 - [ ] git -C <scratchpad>/wt-<issue> config --worktree push.default nothing (issue #516 — scoped to this worktree only; no bare `git push` can silently succeed here)
 - [ ] Contract claim labels: `bun run scripts/claim-labels.ts --issue <issue> --campaign-dir .blackhole` before spawning the implementer; exit 1 = warn in the turn notes, never block → orchestrator-dispatch.md § Contract claim labels
@@ -207,13 +207,18 @@ before verify. Commit source and regenerated mirrors in one commit, then verify.
 ```bash
 gh issue view <N> --repo <owner/name> --json state,labels
 gh pr list --repo <owner/name> --state open --search "#<N>"
+gh pr list --repo <owner/name> --state merged --search "#<N> merged:>=<YYYY-MM-DD>"   # last 7 days
 gh pr list --repo <owner/name> --state open --search "<keyword>"   # primary touched file or config key
+gh pr list --repo <owner/name> --state merged --search "<keyword> merged:>=<YYYY-MM-DD>"   # last 7 days
 ```
 
-Abort without opening a PR and release the claim when `<N>` is closed, lost the `ready` label
-after a split, carries another lane's `in-progress:*` label, or an open or just-merged PR
-already fixes `<N>` or makes the same change to the target files or symbols (the keyword search
-catches non-linked `chore/*` and `kaizen/*` PRs). Distinct, non-duplicate PRs that only overlap
+Abort without opening a PR and release the claim when `<N>` is closed, is a split parent
+(queue.json holds entries whose `epic_parent` is `<N>`, or a comment on `<N>` lists child issues:
+`gh issue view <N> --json comments`), carries another lane's `in-progress:*` label, or an open or
+just-merged PR already fixes `<N>` or makes the same change to the target files or symbols (the
+keyword search catches non-linked `chore/*` and `kaizen/*` PRs). A claimed issue (own lane's
+`in-progress:*` label, `orchestrator-dispatch.md` claim labels) legitimately lacks `ready` and
+never aborts on that alone. Distinct, non-duplicate PRs that only overlap
 on files still stack (R-005). Evidence, 2026-W50 closed-unmerged PRs: #1985/#1984, #1961/#1959,
 #1954/#1953, #1950/#1948, #1885/#1840, #1901/#1884.
 
