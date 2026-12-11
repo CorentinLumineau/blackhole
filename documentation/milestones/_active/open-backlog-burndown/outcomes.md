@@ -71,3 +71,10 @@ last_updated: 2026-12-11
 - Diverged from plan: the commit also carries the phase-plan.md and orchestrator-dispatch.md edits that the plan had cut, so no separate follow-up issue was filed for them; the PR stays Part of #2173.
 - Constraint hit: 12-file cap, because each src/references edit regenerates 9 committed mirror copies.
 - Dropped issues: []
+
+## M11: Pilot comparison reader and runbook
+
+- Shipped: `scripts/pilot-comparison.ts` (over `scripts/lib/pilot-comparison.ts`) prints initiative-milestone PRs against singleton PRs from a `gh pr list` file and queue.json, reusing `computePrSizingEscapeRate`; the consumer-gate runbook gains an Initiative milestones section (part of #2174). PR: https://github.com/CorentinLumineau/blackhole/pull/2200
+- Diverged from plan: none; #2174 stays open (Part of) pending pilot evidence. The PR is stacked on M8 (#2195).
+- Constraint hit: none.
+- Dropped issues: []

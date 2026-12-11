@@ -2,9 +2,9 @@
   "version": "2.0",
   "name": "open-backlog-burndown",
   "status": "in_progress",
-  "currentMilestone": "M11",
+  "currentMilestone": "M12",
   "currentPhase": "plan",
-  "lastUpdated": "2026-12-11T09:38:11Z",
+  "lastUpdated": "2026-12-11T09:42:38Z",
   "progress": {
     "M1": "completed",
     "M2": "completed",
@@ -14,7 +14,8 @@
     "M7": "completed",
     "M8": "completed",
     "M9": "completed",
-    "M10": "completed"
+    "M10": "completed",
+    "M11": "completed"
   },
   "milestones": {
     "M1": {
@@ -70,6 +71,12 @@
       "prUrl": "https://github.com/CorentinLumineau/blackhole/pull/2199",
       "headSha": "70413b9abce9ae05699312704d5539cff1874a95",
       "completedAt": "2026-12-11T09:38:11Z"
+    },
+    "M11": {
+      "branch": "initiative/open-backlog-burndown-m11",
+      "prUrl": "https://github.com/CorentinLumineau/blackhole/pull/2200",
+      "headSha": "ce9a2c1af29cb5f143391126a5fd90c814e236a6",
+      "completedAt": "2026-12-11T09:42:38Z"
     }
   },
   "execConfig": {
@@ -400,7 +407,14 @@
       "prUrl": "https://github.com/CorentinLumineau/blackhole/pull/2199",
       "headSha": "70413b9abce9ae05699312704d5539cff1874a95",
       "note": "M10 PR opened"
+    },
+    {
+      "milestone": "M11",
+      "at": "2026-12-11T09:42:38Z",
+      "prUrl": "https://github.com/CorentinLumineau/blackhole/pull/2200",
+      "headSha": "ce9a2c1af29cb5f143391126a5fd90c814e236a6",
+      "note": "M11 PR opened"
     }
   ],
-  "nextAction": "Plan M11 (see milestoneDefs); M10 PR #2199 is stacked on M9 PR #2198."
+  "nextAction": "Plan M12"
 }
