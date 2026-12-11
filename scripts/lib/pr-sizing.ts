@@ -25,7 +25,6 @@ export type PrSizing = {
   consumer_gate_ready: boolean;
   batch_verify: boolean;
   batch_gate_allows: boolean;
-  fold_delivery: boolean;
   max_loc: number;
   max_files: number;
   max_issues: number;
@@ -58,7 +57,6 @@ export const PR_SIZING_CONFIG_DEFAULTS = {
   consumer_gate_ready: false,
   batch_verify: false,
   batch_gate_allows: false,
-  fold_delivery: false,
   ac_tag_pattern: null,
   gate_tiers: null,
 } as const satisfies Omit<PrSizing, keyof typeof PR_SIZING_BUDGETS>;
@@ -80,7 +78,7 @@ const rejectUnknown = (path: string, block: Record<string, unknown>, known: stri
   if (extra !== undefined) throw new Error(`${path}.${extra}: unknown key`);
 };
 
-const BOOLEANS = ['consumer_gate_ready', 'batch_verify', 'batch_gate_allows', 'fold_delivery'] as const;
+const BOOLEANS = ['consumer_gate_ready', 'batch_verify', 'batch_gate_allows'] as const;
 
 /**
  * The block under `wave_scheduling.pr_sizing`, with defaults filled in. An absent block declares
@@ -125,9 +123,6 @@ export function readPrSizing(config: Record<string, unknown>): PrSizing {
 }
 
 export type EffectiveMode = { declared: PrSizingMode; effective: PrSizingMode; reasons: string[] };
-
-/** True when the repository opts into fold delivery (`wave_scheduling.pr_sizing.fold_delivery: true`); false (bottom-up default) otherwise. */
-export const isFoldDelivery = (config: Record<string, unknown>): boolean => readPrSizing(config).fold_delivery === true;
 
 /** `milestone` only when the declared mode is `milestone` and the engine, the consumer gate and the tag convention are all in place; `reasons` names each unmet condition. */
 export function resolveEffectiveMode(sizing: PrSizing): EffectiveMode {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { prLandingFromRow, readPrHeadRef, readPrHeadSha, readPrLanding } from './pr-landing.ts';
+import { parseFoldMarker, prLandingFromRow, readPrHeadRef, readPrHeadSha, readPrLanding } from './pr-landing.ts';
 
 describe('readPrHeadSha', () => {
   const SHA = 'c'.repeat(40);
@@ -114,5 +114,64 @@ describe('readPrHeadRef', () => {
       }),
     ).toBeNull();
     expect(readPrHeadRef('gitlab' as never, 'o/r', 7, () => ({ head: { ref: 'antigravity/issue-7' } }))).toBeNull();
+  });
+});
+
+describe('parseFoldMarker', () => {
+  test('accepts only the Folded-Into trailer on its own line', () => {
+    expect(parseFoldMarker('Folded-Into: #99')).toBe(99);
+    expect(parseFoldMarker('Summary\n\nFolded-Into: #99\n')).toBe(99);
+    expect(parseFoldMarker('Summary\r\nFolded-Into:#7\r\nmore')).toBe(7);
+  });
+
+  test('prose mentions, French variants, quoted lines and malformed numbers are not markers', () => {
+    expect(parseFoldMarker('This was folded into #99 by hand')).toBeNull();
+    expect(parseFoldMarker('Delivered via PR #88')).toBeNull();
+    expect(parseFoldMarker('livrée via #104')).toBeNull();
+    expect(parseFoldMarker('see Folded-Into: #99 for details')).toBeNull();
+    expect(parseFoldMarker('> Folded-Into: #99')).toBeNull();
+    expect(parseFoldMarker('Folded-Into: #0')).toBeNull();
+    expect(parseFoldMarker('Folded-Into: #12abc')).toBeNull();
+    expect(parseFoldMarker(null)).toBeNull();
+    expect(parseFoldMarker('')).toBeNull();
+  });
+});
+
+describe('prLandingFromRow fold classification', () => {
+  const closed = { state: 'closed', merged: false, body: 'Summary\n\nFolded-Into: #99' };
+  const FOLDED = { state: 'folded-into', mergedAt: null, mergeCommitSha: null, foldedIntoPr: 99 };
+  const CLOSED = { state: 'closed-unmerged', mergedAt: null, mergeCommitSha: null };
+
+  test('folded-into needs a resolvable top PR that is open or merged', () => {
+    expect(prLandingFromRow(closed, () => ({ state: 'open' }))).toEqual(FOLDED);
+    expect(prLandingFromRow(closed, () => ({ state: 'closed', merged: true }))).toEqual(FOLDED);
+  });
+
+  test('a closed-unmerged, unreadable or absent top PR keeps the parent closed-unmerged', () => {
+    expect(prLandingFromRow(closed, () => ({ state: 'closed', merged: false }))).toEqual(CLOSED);
+    expect(prLandingFromRow(closed, () => null)).toEqual(CLOSED);
+    expect(prLandingFromRow(closed, () => ({}))).toEqual(CLOSED);
+    expect(prLandingFromRow(closed)).toEqual(CLOSED);
+  });
+
+  test('a prose mention in an abandoned PR is closed-unmerged and never asks for the top PR', () => {
+    let asked = false;
+    const prose = { state: 'closed', merged: false, body: 'Abandoned; folded into #99 and delivered via #99' };
+    expect(
+      prLandingFromRow(prose, () => {
+        asked = true;
+        return { state: 'open' };
+      }),
+    ).toEqual(CLOSED);
+    expect(asked).toBe(false);
+  });
+
+  test('readPrLanding resolves the top PR through the same fetcher and rejects a self-reference', () => {
+    const fetch = (_f: unknown, _r: string, pr: number) => (pr === 5 ? { state: 'closed', merged: false, body: 'Folded-Into: #99' } : pr === 99 ? { state: 'open' } : null);
+    expect(readPrLanding('github', 'o/r', 5, fetch as never)).toEqual(FOLDED);
+    const selfRef = () => ({ state: 'closed', merged: false, body: 'Folded-Into: #5' });
+    expect(readPrLanding('github', 'o/r', 5, selfRef as never)).toEqual(CLOSED);
+    const topGone = (_f: unknown, _r: string, pr: number) => (pr === 5 ? { state: 'closed', merged: false, body: 'Folded-Into: #99' } : null);
+    expect(readPrLanding('github', 'o/r', 5, topGone as never)).toEqual(CLOSED);
   });
 });

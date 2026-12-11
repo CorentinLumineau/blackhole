@@ -1470,7 +1470,7 @@ describe('folded-into parent skips destructive replay', () => {
     };
     const fetchFolded = (_f: unknown, _r: string, pr: number) =>
       pr === 110
-        ? { state: 'closed', merged: false, body: 'Closed — Folded-Into: #111' }
+        ? { state: 'closed', merged: false, body: 'Closed as delivered.\n\nFolded-Into: #111' }
         : { state: 'open', head: { ref: 'blackhole/issue-11', sha: 'b'.repeat(40) } };
     const capture = <T,>(fn: () => T) => {
       const logs: string[] = [];
@@ -1521,6 +1521,62 @@ describe('folded-into parent skips destructive replay', () => {
       expect(JSON.parse(landed.logs[0])).toMatchObject({ parentPr: 110, state: 'folded-into', landed: false, foldedIntoPr: 111 });
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  const setup = (body: string | null) => {
+    const dir = makeTempDir('stack-repair-fold-neg');
+    const queuePath = `${dir}/queue.json`;
+    fs.writeFileSync(
+      queuePath,
+      JSON.stringify({
+        issues: {
+          '10': { status: 'closed', pr: 110, folded_into: 111 },
+          '11': { status: 'in-flight', pr: 111, stacked_on: 10, parent_tip_sha: 'a'.repeat(40) },
+        },
+      }),
+    );
+    const fetchRow = (_f: unknown, _r: string, pr: number) =>
+      pr === 110 ? { state: 'closed', merged: false, body } : { state: 'open', head: { ref: 'blackhole/issue-11', sha: 'b'.repeat(40) } };
+    const gitCalls: string[][] = [];
+    const git: GitRunner = (_root, args) => {
+      gitCalls.push(args);
+      return { ok: false, code: 1, stdout: '', stderr: 'stub' };
+    };
+    const argv = ['repair', '--queue', queuePath, '--repo-root', dir, '--repo-slug', 'o/r', '--base', 'main', '--parent-issue', '10', '--child-issue', '11', '--apply'];
+    return { dir, argv, fetchRow, git, gitCalls };
+  };
+
+  test('a prose mention or a queue folded_into alone never skips replay (fail closed)', () => {
+    for (const body of ['Abandoned; folded into #111', null]) {
+      const t = setup(body);
+      const origErr = console.error;
+      const origLog = console.log;
+      console.error = () => {};
+      console.log = () => {};
+      try {
+        expect(main(t.argv, t.fetchRow as never, t.git)).toBe(1);
+        expect(t.gitCalls.length).toBeGreaterThan(0);
+      } finally {
+        console.error = origErr;
+        console.log = origLog;
+        fs.rmSync(t.dir, { recursive: true, force: true });
+      }
+    }
+  });
+
+  test('--parent-state folded-into is no longer accepted', () => {
+    const t = setup('Folded-Into: #111');
+    try {
+      const origErr = console.error;
+      console.error = () => {};
+      try {
+        expect(main([...t.argv, '--parent-state', 'folded-into'], t.fetchRow as never, t.git)).toBe(2);
+      } finally {
+        console.error = origErr;
+      }
+    } finally {
+      fs.rmSync(t.dir, { recursive: true, force: true });
     }
   });
 });

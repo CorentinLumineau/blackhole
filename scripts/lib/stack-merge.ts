@@ -326,7 +326,7 @@ export const restackOnto = (options: RestackOptions): RestackResult => {
   return { status: 'merged', sha, pushed: true };
 };
 
-export type ForgeParentState = { state: 'open' | 'closed'; merged: boolean; folded?: boolean; foldedInto?: number | null };
+export type ForgeParentState = { state: 'open' | 'closed'; merged: boolean; foldedInto?: number | null };
 
 /**
  * - `merge-commit`: the parent landed with its tip in the target's history; the child needs a
@@ -363,7 +363,7 @@ export type ClassifyOptions = {
 export const classifyParentLanding = (options: ClassifyOptions): ParentLanding => {
   const { forge } = options;
   if (forge.state === 'closed' && !forge.merged) {
-    return forge.folded === true || forge.foldedInto != null ? 'folded-into' : 'abandoned';
+    return forge.foldedInto != null ? 'folded-into' : 'abandoned';
   }
   const reachable = isAncestor(options.repoRoot, options.parentTip, options.target, options.git ?? realGit);
   if (forge.state === 'open') return reachable ? 'advanced' : 'force-pushed';

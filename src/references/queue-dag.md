@@ -337,13 +337,13 @@ overlapping paths, in any `merge_mode`; a member of an open native stack is offe
    ${lane}/issue-<N> origin/<parentBranch>`) and open the PR with `--base <parentBranch>`.
 2. Write `stacked_on: <parent>` and `merge_after: [<parent>]` in the same atomic write that sets
    `in-flight`, then run `scripts/stack-repair.ts capture --apply` for the tip (`merge-gate.md` § 7).
-   When `wave_scheduling.pr_sizing.fold_delivery` is `true` and the stack is ready to fold onto the
-   top PR, aggregate `Closes #N`, `Story:`, and `Changelog:` trailers onto the top PR, close each
-   intermediate PR with a `Folded-Into: #<topPr>` marker, record `folded_into: <topPr>` on each
-   intermediate issue in `queue.json`, dissolve any native stack membership (`merge-stacks.ts merge --fold`),
-   and retarget the top PR to `config.target_branch`. Intermediate issues marked `folded_into` the top
-   PR satisfy `merge_after` for that top PR (`mapStackMergeAfter`), and are marked `done` only after
-   `merge-base-guard.ts --mode post-merge` confirms the top PR landed on `config.target_branch`.
+   A closed intermediate PR whose body carries a `Folded-Into: #<topPr>` trailer on its own line,
+   with the top PR open or merged, reads as `folded-into`: `stack-repair.ts repair` skips replay for
+   its children (no commit, no push) and `parent-landed` exits 5. A prose mention is not a marker.
+   Aggregating `Closes`/`Story:`/`Changelog:` trailers, closing the intermediate PRs and writing
+   `folded_into: <topPr>` (a PR number) in `queue.json` are orchestrator steps no script automates;
+   `stack-merge-after.ts` treats an issue whose `folded_into` equals the top PR's number as satisfying
+   that PR's `merge_after`.
 3. Link the PR body with `Part of #<N>`, never `Closes #<N>`: `pr-lint.sh` rejects a closing keyword
    on a non-default base. The post-merge retarget to `config.target_branch` switches it to
    `Closes #<N>`.

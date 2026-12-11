@@ -105,7 +105,7 @@ const COMMANDS: Record<Landing, { command: string; outcome: string; hitl: string
     hitl: 'a conflict, noted stack-parent-abandoned:#<P>: AskQuestion, keep the parent work, unstack or close the child',
   },
   'folded-into': {
-    command: 'repair --apply --child-issue <N> --parent-state folded-into',
+    command: 'repair --apply --child-issue <N>',
     outcome: 'skip replay — parent commits are carried by the top folded PR; no commit, no push',
     hitl: 'none needed unless the top folded PR is closed or missing: AskQuestion, verify fold target or hold',
   },
@@ -189,9 +189,7 @@ export const snapshotParentFiles = (
 /** The forge's landing in the vocabulary `classifyParentLanding` already reads; never a second one. */
 export const forgeParentState = (landing: PrLanding): ForgeParentState => {
   if (landing.state === 'folded-into') {
-    return landing.foldedIntoPr != null
-      ? { state: 'closed', merged: false, folded: true, foldedInto: landing.foldedIntoPr }
-      : { state: 'closed', merged: false, folded: true };
+    return { state: 'closed', merged: false, foldedInto: landing.foldedIntoPr ?? null };
   }
   return {
     state: landing.state === 'open' ? 'open' : 'closed',

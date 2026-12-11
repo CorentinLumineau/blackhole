@@ -2,6 +2,7 @@ import path from 'node:path';
 import { readJsonFile } from './fs.ts';
 import { runGhApi, type GhSpawnResult } from './forge-adapter/cli.ts';
 import { isUnavailable } from './forge-adapter/dependencies.ts';
+import { listNativeStacks } from './forge-adapter/github.ts';
 import type { OpenPrSnapshot } from './open-pr-snapshot.ts';
 
 // Single seam for GitHub native stacked PRs (ADR-078, issue #1626).
@@ -272,6 +273,8 @@ export type DissolveNativeStackOptions = {
   stack: number;
   topPr: number;
   call?: DissolveStackCall;
+  /** Re-reads native stack membership of `topPr`; defaults to the forge's open stack list. A throw is read as still a member. */
+  stillMember?: () => boolean;
 };
 
 export type DissolveResult = {
@@ -280,29 +283,38 @@ export type DissolveResult = {
   attempts: number;
 };
 
+const defaultStillMember = (repo: string, pr: number): boolean =>
+  listNativeStacks(repo).some((s) => s.members.some((m) => m.number === pr));
+
 /**
  * Dissolves an open native stack before fold-delivery retargeting of `topPr` to the target branch.
- * Treats HTTP 404/410 as already dissolved; fails closed on every other non-zero exit.
+ * `DELETE repos/<repo>/stacks/<n>` has no observed contract (ADR-078 amendment, 2026-12-11), so
+ * the DELETE's own answer is never trusted: `dissolved` is reported only when a membership
+ * re-probe shows `topPr` left every open stack. A 404/410 on an absent endpoint, any other
+ * failure, or an unreadable re-probe is `dissolved: false`.
  */
 export function dissolveNativeStack(opts: DissolveNativeStackOptions): DissolveResult {
   if (!isValidRepoSlug(opts.repo)) return { dissolved: false, reason: 'invalid repository slug', attempts: 0 };
   const call: DissolveStackCall =
     opts.call ?? ((method, endpoint) => runGhApi(method, endpoint, undefined, { timeoutMs: DEFAULT_PROBE_TIMEOUT_MS }));
+  const stillMember = opts.stillMember ?? (() => defaultStillMember(opts.repo, opts.topPr));
   const endpoint = `repos/${opts.repo}/stacks/${opts.stack}`;
   const { result, attempts } = retryCall(() => call('DELETE', endpoint), isStackRetryable);
-  if (result.status === 0 || isUnavailable(result.stderr ?? '')) {
-    return {
-      dissolved: true,
-      reason: `dissolved native stack #${opts.stack} for fold delivery of PR #${opts.topPr}`,
-      attempts,
-    };
+  const answered = result.status === 0 || isUnavailable(result.stderr ?? '');
+  if (!answered) {
+    const detail = (result.stderr.trim() || 'native stack dissolve failed').split('\n')[0];
+    return { dissolved: false, reason: `could not dissolve native stack #${opts.stack} after ${attempts} attempt(s): ${detail}`, attempts };
   }
-  const detail = (result.stderr.trim() || 'native stack dissolve failed').split('\n')[0];
-  return {
-    dissolved: false,
-    reason: `could not dissolve native stack #${opts.stack} after ${attempts} attempt(s): ${detail}`,
-    attempts,
-  };
+  let member: boolean;
+  try {
+    member = stillMember();
+  } catch {
+    return { dissolved: false, reason: `native stack #${opts.stack}: membership of PR #${opts.topPr} could not be re-read after the DELETE`, attempts };
+  }
+  if (member) {
+    return { dissolved: false, reason: `PR #${opts.topPr} is still a member of native stack #${opts.stack} after the DELETE`, attempts };
+  }
+  return { dissolved: true, reason: `dissolved native stack #${opts.stack} for fold delivery of PR #${opts.topPr}`, attempts };
 }
 
 // ---- Bottom-only merge-async for native stack members (ADR-078 slice 4, issue #1773) ----
@@ -367,6 +379,7 @@ export type MergeStacksOptions = {
   nativeStack?: NativeStackRef | null;
   fold?: boolean;
   dissolveCall?: DissolveStackCall;
+  stillMember?: () => boolean;
   call?: MergeAsyncCall;
   pollAttempts?: number;
   pollIntervalMs?: number;
@@ -389,6 +402,7 @@ export function merge_stacks(opts: MergeStacksOptions): MergeStacksResult {
       stack: opts.nativeStack.number,
       topPr: opts.pr,
       call: opts.dissolveCall,
+      stillMember: opts.stillMember,
     });
     if (!dissolved.dissolved) {
       return { transport: 'refused', status: 'refused', reason: dissolved.reason, attempts: 0 };
@@ -473,7 +487,7 @@ export type MapStackMergeAfterOptions = {
  * `queue-dag.md` Step 3b: union declared `merge_after` with `stacked_on`. Native create/extend and
  * manual base-branch stacking share the same merge-time edge; a `manual` native verdict only means
  * transport and GitHub topology stay on the base-branch stack.
- * Intermediate issues marked `folded_into` this top PR/issue (or listed in `folded_issues`) satisfy
+ * Intermediate issues whose queue `folded_into` (a PR number) equals the top PR's number (or listed in `folded_issues`) satisfy
  * `merge_after` for the top PR and are removed from its blocking list.
  */
 export const mapStackMergeAfter = (row: StackMergeAfterRow, opts?: MapStackMergeAfterOptions): number[] => {
@@ -485,7 +499,7 @@ export const mapStackMergeAfter = (row: StackMergeAfterRow, opts?: MapStackMerge
     for (const [idStr, entry] of Object.entries(opts.issues)) {
       const target = entry?.folded_into;
       if (target == null) continue;
-      if (target === row.issue || (opts.topPr != null && target === opts.topPr)) {
+      if (opts.topPr != null && target === opts.topPr) {
         const id = Number(idStr);
         if (Number.isInteger(id)) satisfied.add(id);
       }

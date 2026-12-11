@@ -216,13 +216,11 @@ describe('parentLandedReport', () => {
 describe('folded-into classification from PR row', () => {
   test('classifies closed PRs with fold markers as folded-into instead of closed-unmerged', () => {
     expect(parseFoldMarker('Folded-Into: #99')).toBe(99);
-    expect(parseFoldMarker('Fermée — livrée via #104')).toBe(104);
-    expect(parseFoldMarker('Delivered via PR #88')).toBe(88);
     expect(parseFoldMarker('Abandoned without merge')).toBeNull();
 
-    const row = prLandingFromRow({ state: 'closed', merged: false, body: 'Summary\n\nFolded-Into: #99' });
+    const row = prLandingFromRow({ state: 'closed', merged: false, body: 'Summary\n\nFolded-Into: #99' }, () => ({ state: 'open' }));
     expect(row).toEqual({ state: 'folded-into', mergedAt: null, mergeCommitSha: null, foldedIntoPr: 99 });
-    expect(forgeParentState(row!)).toEqual({ state: 'closed', merged: false, folded: true, foldedInto: 99 });
+    expect(forgeParentState(row!)).toEqual({ state: 'closed', merged: false, foldedInto: 99 });
 
     const abandoned = prLandingFromRow({ state: 'closed', merged: false, body: 'Superseded manually' });
     expect(abandoned).toEqual({ state: 'closed-unmerged', mergedAt: null, mergeCommitSha: null });

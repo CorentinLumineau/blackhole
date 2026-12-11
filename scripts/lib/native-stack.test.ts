@@ -654,6 +654,13 @@ describe('mapStackMergeAfter', () => {
       ),
     ).toEqual([99]);
   });
+
+  test('folded_into is a PR number: a value equal to the row issue number satisfies nothing', () => {
+    const issues = { '10': { folded_into: 12 } };
+    expect(mapStackMergeAfter({ issue: 12, merge_after: [10] }, { topPr: 120, issues })).toEqual([10]);
+    expect(mapStackMergeAfter({ issue: 12, merge_after: [10] }, { topPr: null, issues })).toEqual([10]);
+    expect(mapStackMergeAfter({ issue: 12, merge_after: [10] }, { topPr: 12, issues })).toEqual([]);
+  });
 });
 
 describe('fold transition on native stacks', () => {
@@ -679,28 +686,41 @@ describe('fold transition on native stacks', () => {
     expect(decideMergeStacksTransport(bottom).transport).toBe('async');
   });
 
-  test('dissolveNativeStack sends DELETE and treats 404/410 as dissolved, failing closed on 403', () => {
+  test('dissolveNativeStack reports dissolved only when a membership re-probe shows the PR left the stack', () => {
     const calls: Array<{ method: string; endpoint: string }> = [];
     const okCall: DissolveStackCall = (method, endpoint) => {
       calls.push({ method, endpoint });
       return { status: 0, stdout: '', stderr: '' };
     };
-    expect(dissolveNativeStack({ repo: 'o/r', stack: 5, topPr: 11, call: okCall })).toMatchObject({ dissolved: true, attempts: 1 });
+    expect(dissolveNativeStack({ repo: 'o/r', stack: 5, topPr: 11, call: okCall, stillMember: () => false })).toMatchObject({
+      dissolved: true,
+      attempts: 1,
+    });
     expect(calls).toEqual([{ method: 'DELETE', endpoint: 'repos/o/r/stacks/5' }]);
 
-    const gone = dissolveNativeStack({
-      repo: 'o/r',
-      stack: 5,
-      topPr: 11,
-      call: () => ({ status: 1, stdout: '', stderr: 'gh: Not Found (HTTP 404)' }),
-    });
-    expect(gone.dissolved).toBe(true);
+    const notFound: DissolveStackCall = () => ({ status: 1, stdout: '', stderr: 'gh: Not Found (HTTP 404)' });
+    expect(dissolveNativeStack({ repo: 'o/r', stack: 5, topPr: 11, call: notFound, stillMember: () => false }).dissolved).toBe(true);
+    // a 404 from a nonexistent endpoint while the stack is intact is never "dissolved"
+    expect(dissolveNativeStack({ repo: 'o/r', stack: 5, topPr: 11, call: notFound, stillMember: () => true }).dissolved).toBe(false);
+    expect(dissolveNativeStack({ repo: 'o/r', stack: 5, topPr: 11, call: okCall, stillMember: () => true }).dissolved).toBe(false);
+    expect(
+      dissolveNativeStack({
+        repo: 'o/r',
+        stack: 5,
+        topPr: 11,
+        call: notFound,
+        stillMember: () => {
+          throw new Error('stacks unreadable');
+        },
+      }).dissolved,
+    ).toBe(false);
 
     const forbidden = dissolveNativeStack({
       repo: 'o/r',
       stack: 5,
       topPr: 11,
       call: () => ({ status: 1, stdout: '', stderr: 'gh: Forbidden (HTTP 403)' }),
+      stillMember: () => false,
     });
     expect(forbidden.dissolved).toBe(false);
   });
@@ -718,6 +738,7 @@ describe('fold transition on native stacks', () => {
         dissolved.push(endpoint);
         return { status: 0, stdout: '', stderr: '' };
       },
+      stillMember: () => false,
     });
     expect(res).toMatchObject({ transport: 'sync', status: 'advised', attempts: 0 });
     expect(dissolved).toEqual(['repos/o/r/stacks/5']);
@@ -730,6 +751,7 @@ describe('fold transition on native stacks', () => {
       nativeStack: top.nativeStack,
       fold: true,
       dissolveCall: () => ({ status: 1, stdout: '', stderr: 'gh: Forbidden (HTTP 403)' }),
+      stillMember: () => false,
     });
     expect(failDissolve).toMatchObject({ transport: 'refused', status: 'refused' });
   });

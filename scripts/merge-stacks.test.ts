@@ -17,6 +17,23 @@ describe('merge_stacks module', () => {
   });
 });
 
+describe('merge_stacks fold', () => {
+  test('refuses to fold from a non-top native stack member and never calls the forge', () => {
+    let calls = 0;
+    const r = merge_stacks({
+      repo: 'o/r',
+      pr: 9,
+      sha: 'f'.repeat(40),
+      mergeMethod: 'squash',
+      nativeStack: { number: 5, position: 1, size: 3, bottom: 9 },
+      fold: true,
+      dissolveCall: () => (calls++, { status: 0, stdout: '', stderr: '' }),
+    });
+    expect(r).toMatchObject({ transport: 'refused', status: 'refused' });
+    expect(calls).toBe(0);
+  });
+});
+
 describe('merge-stacks CLI', () => {
   const run = (stackApi: string | null, extra: string[] = []) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'merge-stacks-'));
@@ -31,6 +48,17 @@ describe('merge-stacks CLI', () => {
     const r = run('unknown');
     expect(r.status).toBe(0);
     expect(JSON.parse(r.stdout).transport).toBe('sync');
+  });
+
+  test('--fold is accepted and, outside a native stack, still advises sync', () => {
+    const r = run('unknown', ['--fold']);
+    expect(r.status).toBe(0);
+    expect(JSON.parse(r.stdout)).toMatchObject({ transport: 'sync', status: 'advised' });
+  });
+
+  test('an unknown flag still exits 2', () => {
+    const r = run('unknown', ['--folds']);
+    expect(r.status).toBe(2);
   });
 
   test('missing flag exits 2', () => {

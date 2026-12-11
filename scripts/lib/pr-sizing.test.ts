@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { affinityScore, isFoldDelivery, PR_SIZING_BUDGETS, PR_SIZING_DEFAULTS, PR_SIZING_ENGINE_ACTIVE, readPrSizing, resolveEffectiveMode } from './pr-sizing.ts';
+import { affinityScore, PR_SIZING_BUDGETS, PR_SIZING_DEFAULTS, PR_SIZING_ENGINE_ACTIVE, readPrSizing, resolveEffectiveMode } from './pr-sizing.ts';
 
 const withBlock = (block: unknown) => ({ wave_scheduling: { pr_sizing: block } });
 const TAG = '\\[US-[A-Z]+-\\d+#\\d+\\]';
@@ -62,14 +62,6 @@ describe('readPrSizing + resolveEffectiveMode', () => {
     expect(readPrSizing(withBlock({ gate_tiers: null, ac_tag_pattern: null })).gate_tiers).toBeNull();
     expect(readPrSizing(withBlock({ gate_tiers: ['unit', 'e2e'] })).gate_tiers).toEqual(['unit', 'e2e']);
   });
-
-  test('fold_delivery defaults to false (bottom-up) and reads back true when enabled', () => {
-    expect(readPrSizing({}).fold_delivery).toBe(false);
-    expect(readPrSizing(withBlock({})).fold_delivery).toBe(false);
-    expect(isFoldDelivery({})).toBe(false);
-    expect(readPrSizing(withBlock({ mode: 'issue', fold_delivery: true })).fold_delivery).toBe(true);
-    expect(isFoldDelivery(withBlock({ mode: 'issue', fold_delivery: true }))).toBe(true);
-  });
 });
 
 describe('readPrSizing rejects a bad block with the full key path', () => {
@@ -80,7 +72,6 @@ describe('readPrSizing rejects a bad block with the full key path', () => {
     ['a non-boolean gate flag', { consumer_gate_ready: 'yes' }, 'wave_scheduling.pr_sizing.consumer_gate_ready: expected a boolean, got "yes"'],
     ['a non-boolean batch_verify', { batch_verify: 'yes' }, 'wave_scheduling.pr_sizing.batch_verify: expected a boolean, got "yes"'],
     ['a non-boolean batch_gate_allows', { batch_gate_allows: 1 }, 'wave_scheduling.pr_sizing.batch_gate_allows: expected a boolean, got 1'],
-    ['a non-boolean fold_delivery', { fold_delivery: 'yes' }, 'wave_scheduling.pr_sizing.fold_delivery: expected a boolean, got "yes"'],
     ['a non-object block', 'milestone', 'wave_scheduling.pr_sizing: expected an object, got "milestone"'],
   ];
   for (const [name, block, message] of cases) {
