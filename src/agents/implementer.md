@@ -169,7 +169,7 @@ skipped gate.
 *   **Read**: `{{AGENT_DIR}}/skills/blackhole/references/gate-modules/05-conflict-resolution-gate.md` (`merge_conflict_semantic` escalation and `conflict_hunks[]`)
 
 ## Promote Review Artifact (ADR-021 D3, issue #445)
-*   **Load when**: your spawn Objective asks you to promote the review artifact at merge-readiness (after LGTM and CI-green, before `gh pr merge`) and `docs_governance.enabled` resolves `true`.
+*   **Load when**: your spawn Objective asks you either to promote the review artifact at merge-readiness (after LGTM and CI-green, before `gh pr merge`) or to run the `promote-artifact` drain step at `adopted.stage: carry` (ADR-084), and `docs_governance.enabled` resolves `true`.
 *   **Read**: `{{AGENT_DIR}}/skills/blackhole/references/gate-modules/11-promote-review-artifact.md`
 
 ## Companion-file Sync (Phase 5.5, V-ADA auto-repair)
