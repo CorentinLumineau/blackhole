@@ -74,4 +74,23 @@ describe('unrewrittenTemplatePathErrors', () => {
       ]);
     });
   });
+
+  test('returns errors in deterministic lexicographical path order across filesystems', () => {
+    withTempDir('bundled-template-order', (dir) => {
+      for (const name of ['z.yaml', 'a.mdc', 'm.md', 'b.yaml', 'c.mdc']) {
+        fs.writeFileSync(
+          path.join(dir, name),
+          'Read `templates/status-dashboard/index.html`.\n',
+          'utf-8',
+        );
+      }
+      expect(unrewrittenTemplatePathErrors(dir, 'Test bundle')).toEqual([
+        'Test bundle: a.mdc:1 cites bare templates/status-dashboard/index.html',
+        'Test bundle: b.yaml:1 cites bare templates/status-dashboard/index.html',
+        'Test bundle: c.mdc:1 cites bare templates/status-dashboard/index.html',
+        'Test bundle: m.md:1 cites bare templates/status-dashboard/index.html',
+        'Test bundle: z.yaml:1 cites bare templates/status-dashboard/index.html',
+      ]);
+    });
+  });
 });

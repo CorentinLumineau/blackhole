@@ -20,6 +20,8 @@ export const BUNDLED_TEMPLATE_PATH_RE = new RegExp(
 export const rewriteBundledTemplatePaths = (content: string, pluginRootPrefix: string): string =>
   content.replace(BUNDLED_TEMPLATE_PATH_RE, (_m, rel: string) => `${pluginRootPrefix}/templates/${rel}`);
 
+const compareStrings = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
 /** Reports any file under `repoRoot/templates/{companion-files,status-dashboard}/` missing from `destRoot`. */
 export const missingBundledTemplateErrors = (
   destRoot: string,
@@ -30,8 +32,10 @@ export const missingBundledTemplateErrors = (
   for (const sub of BUNDLED_TEMPLATE_SUBDIRS) {
     const srcSub = path.join(repoRoot, 'templates', sub);
     if (!fs.existsSync(srcSub)) continue;
-    for (const srcFile of walkFilesAbs(srcSub)) {
-      const rel = path.relative(repoRoot, srcFile).split(path.sep).join('/');
+    const relFiles = walkFilesAbs(srcSub)
+      .map((srcFile) => path.relative(repoRoot, srcFile).split(path.sep).join('/'))
+      .sort(compareStrings);
+    for (const rel of relFiles) {
       if (!fs.existsSync(path.join(destRoot, rel))) {
         errors.push(`${bundleLabel}: missing bundled template ${rel}`);
       }
@@ -48,11 +52,13 @@ export const unrewrittenTemplatePathErrors = (
 ): string[] => {
   if (!fs.existsSync(dir)) return [];
   const errors: string[] = [];
-  for (const file of walkFilesAbs(dir)) {
-    if (!isRewritableFile(file)) continue;
+  const entries = walkFilesAbs(dir)
+    .filter(isRewritableFile)
+    .map((file) => ({ file, rel: path.relative(relBase, file).split(path.sep).join('/') }))
+    .sort((a, b) => compareStrings(a.rel, b.rel));
+  for (const { file, rel } of entries) {
     fs.readFileSync(file, 'utf-8').split('\n').forEach((line, i) => {
       for (const match of line.matchAll(BUNDLED_TEMPLATE_PATH_RE)) {
-        const rel = path.relative(relBase, file).split(path.sep).join('/');
         errors.push(`${bundleLabel}: ${rel}:${i + 1} cites bare templates/${match[1]}`);
       }
     });
