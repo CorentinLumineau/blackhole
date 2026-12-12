@@ -4,13 +4,19 @@ import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
 import type { LedgerFinding } from './lib/promote-review-artifact.ts';
-import { normalizeSeverity, normalizeStatus, OUTCOME_STATUSES } from './lib/worker-json/constants.ts';
+import {
+  isOutcomeReasonMissing,
+  normalizeSeverity,
+  normalizeStatus,
+  normalizeVerificationMode,
+} from './lib/worker-json/constants.ts';
 
 // One-shot normalization of the live findings-ledger.json's `issue_ref`/`pr_ref` schema drift,
-// across its three documented shapes: string issue_ref, legacy `pr` key, string pr_ref — plus
-// the legacy optional severity spelling NOTE, rewritten to INFO, and mercure-style severities
-// (CRITICAL/HIGH -> BLOCK, MEDIUM/LOW -> WARN; `LEGACY_SEVERITY_ALIASES`), and the legacy
-// statuses of `LEGACY_STATUS_ALIASES` (outcome targets gain a `reason` when theirs is blank).
+// across its documented shapes: string/hash-prefixed issue_ref, dash placeholder, cross-repo ref,
+// legacy `pr` key, string pr_ref — plus legacy severities (`LEGACY_SEVERITY_ALIASES`), legacy
+// verification modes (`LEGACY_VERIFICATION_MODE_ALIASES`), legacy statuses
+// (`LEGACY_STATUS_ALIASES`, ensuring outcome targets carry a single-line `reason`), and
+// same-repo `deferred_to_issue` issue URLs.
 // Idempotent: re-running against an already-clean ledger reports `changed: 0`. Not wired into
 // `bun run verify` — see `ledger-schema.check.ts` for the recurring regression gate this
 // migration is not.
@@ -24,26 +30,63 @@ import { normalizeSeverity, normalizeStatus, OUTCOME_STATUSES } from './lib/work
 
 type RawFinding = Record<string, unknown>;
 
-const NUMERIC_STRING = /^\d+$/;
+const NUMERIC_STRING = /^#?(\d+)$/;
+const DASH_PLACEHOLDER = /^-+$/;
+const CROSS_REPO_REF = /^(?:[a-zA-Z0-9][a-zA-Z0-9._-]*\/)?[a-zA-Z0-9][a-zA-Z0-9._-]*#\d+$/;
 
 /**
- * Coerces one `issue_ref`/`pr_ref` value per the plan's three-way rule: a numeric string
- * coerces to a number; an already-correct `number | null` passes through unchanged; anything
- * else (non-numeric string, boolean, object) throws, naming the row and the offending value —
- * fail loud rather than silently dropping or guessing. `undefined` (key absent) also passes
- * through unchanged, per the module header's out-of-scope note.
+ * Coerces one `issue_ref`/`pr_ref` value: a numeric (or `#`-prefixed numeric) string coerces to a
+ * number; a `-` placeholder coerces to `null`; a cross-repo ref (`repo#N` or `owner/repo#N`)
+ * coerces to `null` while preserving the trimmed original in `externalRef`; an already-correct
+ * `number | null` passes through unchanged; anything else (unrecognized string, boolean, object)
+ * throws, naming the row and the offending value — fail loud rather than silently dropping or
+ * guessing. `undefined` (key absent) also passes through unchanged, per the module header's
+ * out-of-scope note.
  */
-function coerceRefValue(id: unknown, field: string, value: unknown): number | null | undefined {
+export function coerceRefValue(
+  id: unknown,
+  field: string,
+  value: unknown,
+): { coerced: number | null | undefined; externalRef?: string } {
   if (value === undefined || value === null || typeof value === 'number') {
-    return value as number | null | undefined;
+    return { coerced: value as number | null | undefined };
   }
-  if (typeof value === 'string' && NUMERIC_STRING.test(value)) {
-    return Number(value);
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    const numeric = NUMERIC_STRING.exec(trimmed);
+    if (numeric) return { coerced: Number(numeric[1]) };
+    if (DASH_PLACEHOLDER.test(trimmed)) return { coerced: null };
+    if (CROSS_REPO_REF.test(trimmed)) return { coerced: null, externalRef: trimmed };
   }
   throw new Error(`row ${String(id)}: ${field} has an unrecognized value ${JSON.stringify(value)}`);
 }
 
-export function migrateFindings(findings: unknown[]): { migrated: LedgerFinding[]; changed: number } {
+function coerceSameRepoDeferredIssue(value: unknown, repo?: string): unknown {
+  if (typeof value !== 'string') return value;
+  const trimmed = value.trim();
+  const numeric = NUMERIC_STRING.exec(trimmed);
+  if (numeric) return Number(numeric[1]);
+  if (repo) {
+    const escaped = repo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const urlMatch = new RegExp(`^https?://github\\.com/${escaped}/issues/(\\d+)/?$`, 'i').exec(trimmed);
+    if (urlMatch) return Number(urlMatch[1]);
+  }
+  return value;
+}
+
+function firstSingleLine(...candidates: unknown[]): string | null {
+  for (const c of candidates) {
+    if (typeof c !== 'string') continue;
+    const single = c.replace(/[\r\n]+/g, ' ').trim();
+    if (single !== '') return single;
+  }
+  return null;
+}
+
+export function migrateFindings(
+  findings: unknown[],
+  opts: { repo?: string } = {},
+): { migrated: LedgerFinding[]; changed: number } {
   let changed = 0;
 
   const migrated = findings.map((raw) => {
@@ -61,23 +104,41 @@ export function migrateFindings(findings: unknown[]): { migrated: LedgerFinding[
       mutated = true;
     }
 
-    const issueRefCoerced = coerceRefValue(row.id, 'issue_ref', row.issue_ref);
+    const { coerced: issueRefCoerced, externalRef: externalIssueRef } = coerceRefValue(
+      row.id,
+      'issue_ref',
+      row.issue_ref,
+    );
     if (issueRefCoerced !== row.issue_ref) mutated = true;
 
-    const prRefCoerced = coerceRefValue(row.id, 'pr_ref', prRefSource);
+    const { coerced: prRefCoerced, externalRef: externalPrRef } = coerceRefValue(row.id, 'pr_ref', prRefSource);
     if (prRefCoerced !== row.pr_ref) mutated = true;
+
+    const deferredToIssue =
+      'deferred_to_issue' in row ? coerceSameRepoDeferredIssue(row.deferred_to_issue, opts.repo) : undefined;
+    if ('deferred_to_issue' in row && deferredToIssue !== row.deferred_to_issue) mutated = true;
 
     const severity = typeof row.severity === 'string' ? normalizeSeverity(row.severity) : row.severity;
     if (severity !== row.severity) mutated = true;
+
+    const verificationMode =
+      typeof row.verification_mode === 'string'
+        ? normalizeVerificationMode(row.verification_mode)
+        : row.verification_mode;
+    if (verificationMode !== row.verification_mode) mutated = true;
 
     const status = typeof row.status === 'string' ? normalizeStatus(row.status) : row.status;
     let reason = row.reason;
     if (status !== row.status) {
       mutated = true;
-      const blank = typeof reason !== 'string' || reason.trim() === '';
-      if ((OUTCOME_STATUSES as readonly unknown[]).includes(status) && blank) {
-        reason = `migrated from legacy status "${String(row.status)}"`;
-      }
+    }
+    if (isOutcomeReasonMissing({ status, reason })) {
+      mutated = true;
+      reason =
+        firstSingleLine(row.reason, row.accepted_reason, row.notes, row.resolution) ??
+        (status !== row.status
+          ? `migrated from legacy status "${String(row.status)}"`
+          : `migrated: missing outcome reason for "${String(status)}"`);
     }
 
     if (mutated) changed++;
@@ -89,8 +150,12 @@ export function migrateFindings(findings: unknown[]): { migrated: LedgerFinding[
     const { pr: _legacyPr, ...rest } = row;
     const out: RawFinding = { ...rest };
     if (issueRefCoerced !== undefined) out.issue_ref = issueRefCoerced;
+    if (externalIssueRef !== undefined) out.external_issue_ref = externalIssueRef;
     if (prRefCoerced !== undefined) out.pr_ref = prRefCoerced;
+    if (externalPrRef !== undefined) out.external_pr_ref = externalPrRef;
+    if ('deferred_to_issue' in row) out.deferred_to_issue = deferredToIssue;
     if (severity !== undefined) out.severity = severity;
+    if (verificationMode !== undefined) out.verification_mode = verificationMode;
     if (status !== undefined) out.status = status;
     if (reason !== undefined) out.reason = reason;
     return out as LedgerFinding;
@@ -99,14 +164,27 @@ export function migrateFindings(findings: unknown[]): { migrated: LedgerFinding[
   return { migrated, changed };
 }
 
+function readCampaignRepo(ledgerPath: string): string | undefined {
+  const configPath = path.join(path.dirname(ledgerPath), 'config.json');
+  if (!fs.existsSync(configPath)) return undefined;
+  try {
+    const config = readJsonFile(configPath, configPath) as { repo?: unknown };
+    const repo = typeof config.repo === 'string' ? config.repo.trim() : '';
+    return repo !== '' ? repo : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 // Isolated from main() so the test suite can exercise the full archive-snapshot + .tmp +
 // validateStateWrite + atomic-mv protocol (`blackhole-state.md` § Write protocol) against a
 // temp-dir fixture, never the live `.blackhole/findings-ledger.json`.
 export function runMigration(livePath: string, archiveDir: string): { before: number; changed: number } {
   const live = readJsonFile(livePath, livePath) as { findings: unknown[]; [key: string]: unknown };
   const before = live.findings.length;
+  const repo = readCampaignRepo(livePath);
 
-  const { migrated, changed } = migrateFindings(live.findings);
+  const { migrated, changed } = migrateFindings(live.findings, { repo });
 
   if (migrated.length !== before) {
     throw new Error(

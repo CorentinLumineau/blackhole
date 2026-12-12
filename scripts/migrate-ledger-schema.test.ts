@@ -2,7 +2,8 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from './lib/fs.ts';
-import { migrateFindings, runMigration } from './migrate-ledger-schema.ts';
+import { findLedgerSchemaDrift } from './checks/ledger-schema.check.ts';
+import { coerceRefValue, migrateFindings, runMigration } from './migrate-ledger-schema.ts';
 
 // Fixture-driven coverage for migrateFindings' three-way coercion rule and runMigration's file
 // protocol, isolated from the live .blackhole/findings-ledger.json via makeTempDir (never
@@ -95,6 +96,158 @@ describe('migrateFindings', () => {
     const { migrated } = migrateFindings(input);
     expect(migrated).toHaveLength(input.length);
   });
+
+  test('normalizes #N refs, dash placeholders, cross-repo refs, legacy verification_mode, legacy statuses, and same-repo deferred URLs', () => {
+    const { migrated, changed } = migrateFindings(
+      [
+        { id: 'F-12', issue_ref: '#5142', pr_ref: '#5247', verification_mode: 'static' },
+        { id: 'F-13', issue_ref: '-', pr_ref: '--', verification_mode: 'read' },
+        { id: 'F-14', issue_ref: 'blackhole#1169', pr_ref: 'blackhole#1172', status: 'superseded' },
+        { id: 'F-15', issue_ref: 'CorentinLumineau/blackhole#88', pr: 'blackhole#99', status: 'accepted', notes: 'accepted by orchestrator' },
+        { id: 'F-16', issue_ref: 100, pr_ref: null, status: 'noted' },
+        { id: 'F-17', issue_ref: 100, pr_ref: null, status: 'intentional', accepted_reason: 'expected carry' },
+        { id: 'F-18', issue_ref: 100, pr_ref: null, status: 'accepted', reason: 'line one\nline two' },
+        {
+          id: 'F-19',
+          issue_ref: 100,
+          pr_ref: null,
+          status: 'deferred',
+          deferred_to_issue: 'https://github.com/CorentinLumineau/monorepo/issues/5512',
+        },
+        {
+          id: 'F-20',
+          issue_ref: 100,
+          pr_ref: null,
+          status: 'deferred',
+          deferred_to_issue: 'https://github.com/corentinlumineau/Monorepo/issues/5513/',
+        },
+        {
+          id: 'F-21',
+          issue_ref: 100,
+          pr_ref: null,
+          status: 'deferred',
+          deferred_to_issue: '#5514',
+        },
+      ],
+      { repo: 'CorentinLumineau/monorepo' },
+    );
+    expect(changed).toBe(10);
+    const byId = Object.fromEntries(migrated.map((f) => [f.id, f as Record<string, unknown>]));
+    expect(byId['F-12']).toMatchObject({ issue_ref: 5142, pr_ref: 5247, verification_mode: 'reasoned' });
+    expect(byId['F-13']).toMatchObject({ issue_ref: null, pr_ref: null, verification_mode: 'reasoned' });
+    expect(byId['F-14']).toMatchObject({
+      issue_ref: null,
+      external_issue_ref: 'blackhole#1169',
+      pr_ref: null,
+      external_pr_ref: 'blackhole#1172',
+      status: 'resolved',
+    });
+    expect('reason' in byId['F-14']).toBe(false);
+    expect(byId['F-15']).toMatchObject({
+      issue_ref: null,
+      external_issue_ref: 'CorentinLumineau/blackhole#88',
+      pr_ref: null,
+      external_pr_ref: 'blackhole#99',
+      status: 'intentional',
+      reason: 'accepted by orchestrator',
+    });
+    expect('pr' in byId['F-15']).toBe(false);
+    expect(byId['F-16']).toMatchObject({ status: 'not-worth', reason: 'migrated from legacy status "noted"' });
+    expect(byId['F-17']).toMatchObject({ status: 'intentional', reason: 'expected carry' });
+    expect(byId['F-18']).toMatchObject({ status: 'intentional', reason: 'line one line two' });
+    expect(byId['F-19']).toMatchObject({ deferred_to_issue: 5512 });
+    expect(byId['F-20']).toMatchObject({ deferred_to_issue: 5513 });
+    expect(byId['F-21']).toMatchObject({ deferred_to_issue: 5514 });
+
+    // Migrated output is clean under V-LEDGER-01 and idempotent on re-run.
+    expect(findLedgerSchemaDrift(migrated)).toEqual([]);
+    const second = migrateFindings(migrated, { repo: 'CorentinLumineau/monorepo' });
+    expect(second.changed).toBe(0);
+    expect(second.migrated).toEqual(migrated);
+  });
+
+  test('leaves other-repo deferred_to_issue URLs, PR URLs, and URLs without repo option untouched', () => {
+    const input = [
+      {
+        id: 'F-other',
+        issue_ref: 100,
+        pr_ref: null,
+        status: 'deferred',
+        deferred_to_issue: 'https://github.com/CorentinLumineau/other-repo/issues/99',
+      },
+      {
+        id: 'F-pr-url',
+        issue_ref: 100,
+        pr_ref: null,
+        status: 'deferred',
+        deferred_to_issue: 'https://github.com/CorentinLumineau/monorepo/pull/99',
+      },
+    ];
+    const withRepo = migrateFindings(input, { repo: 'CorentinLumineau/monorepo' });
+    expect(withRepo.changed).toBe(0);
+    expect(withRepo.migrated[0].deferred_to_issue).toBe('https://github.com/CorentinLumineau/other-repo/issues/99');
+    expect(withRepo.migrated[1].deferred_to_issue).toBe('https://github.com/CorentinLumineau/monorepo/pull/99');
+
+    const withoutRepo = migrateFindings([
+      {
+        id: 'F-norepo',
+        issue_ref: 100,
+        pr_ref: null,
+        status: 'deferred',
+        deferred_to_issue: 'https://github.com/CorentinLumineau/monorepo/issues/5512',
+      },
+    ]);
+    expect(withoutRepo.changed).toBe(0);
+    expect(withoutRepo.migrated[0].deferred_to_issue).toBe('https://github.com/CorentinLumineau/monorepo/issues/5512');
+  });
+
+  test('canonical verification_mode values and absent verification_mode are untouched', () => {
+    const { migrated, changed } = migrateFindings([
+      { id: 'F-v1', issue_ref: 1, pr_ref: null, verification_mode: 'executed' },
+      { id: 'F-v2', issue_ref: 1, pr_ref: null, verification_mode: 'reasoned' },
+      { id: 'F-v3', issue_ref: 1, pr_ref: null },
+    ]);
+    expect(changed).toBe(0);
+    expect('verification_mode' in migrated[2]).toBe(false);
+  });
+
+  test('fills fallback reason on an outcome status missing reason without alternate notes', () => {
+    const { migrated, changed } = migrateFindings([
+      { id: 'F-o1', issue_ref: 1, pr_ref: null, status: 'wrong' },
+      { id: 'F-o2', issue_ref: 1, pr_ref: null, status: 'not-worth', resolution: 'out of scope' },
+    ]);
+    expect(changed).toBe(2);
+    expect((migrated[0] as Record<string, unknown>).reason).toBe('migrated: missing outcome reason for "wrong"');
+    expect((migrated[1] as Record<string, unknown>).reason).toBe('out of scope');
+  });
+});
+
+describe('coerceRefValue', () => {
+  test('normalizes numeric strings, #N, dash placeholders, cross-repo refs, and pass-through values', () => {
+    expect(coerceRefValue('F-1', 'issue_ref', undefined)).toEqual({ coerced: undefined });
+    expect(coerceRefValue('F-1', 'issue_ref', null)).toEqual({ coerced: null });
+    expect(coerceRefValue('F-1', 'issue_ref', 42)).toEqual({ coerced: 42 });
+    expect(coerceRefValue('F-1', 'issue_ref', '42')).toEqual({ coerced: 42 });
+    expect(coerceRefValue('F-1', 'issue_ref', '#5142')).toEqual({ coerced: 5142 });
+    expect(coerceRefValue('F-1', 'pr_ref', ' #5247 ')).toEqual({ coerced: 5247 });
+    expect(coerceRefValue('F-1', 'issue_ref', '-')).toEqual({ coerced: null });
+    expect(coerceRefValue('F-1', 'pr_ref', ' - ')).toEqual({ coerced: null });
+    expect(coerceRefValue('F-1', 'issue_ref', 'blackhole#1169')).toEqual({
+      coerced: null,
+      externalRef: 'blackhole#1169',
+    });
+    expect(coerceRefValue('F-1', 'pr_ref', 'CorentinLumineau/blackhole#1172')).toEqual({
+      coerced: null,
+      externalRef: 'CorentinLumineau/blackhole#1172',
+    });
+  });
+
+  test.each(['not-a-number', '#abc', '-123', '-#123', 'repo#', '', '   ', 'a/b/c#1', true, {}])(
+    'rejects unrecognized value %j',
+    (bad) => {
+      expect(() => coerceRefValue('F-bad', 'issue_ref', bad)).toThrow(/F-bad.*issue_ref/);
+    },
+  );
 });
 
 describe('runMigration (file protocol, temp-dir isolated)', () => {
@@ -153,6 +306,54 @@ describe('runMigration (file protocol, temp-dir isolated)', () => {
     const second = runMigration(livePath, archiveDir);
     expect(second.changed).toBe(0);
     expect(second.before).toBe(1);
+  });
+
+  test('reads sibling config.json repo to normalize same-repo deferred_to_issue URLs end-to-end', () => {
+    const dir = makeTempDir('migrate-ledger-config-');
+    tempDirs.push(dir);
+    const livePath = path.join(dir, 'findings-ledger.json');
+    const archiveDir = path.join(dir, 'archive');
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ repo: 'CorentinLumineau/monorepo' }));
+    fs.writeFileSync(
+      livePath,
+      JSON.stringify({
+        findings: [
+          {
+            id: 'F-1',
+            issue_ref: '#10',
+            pr_ref: '-',
+            status: 'deferred',
+            verification_mode: 'read',
+            deferred_to_issue: 'https://github.com/CorentinLumineau/monorepo/issues/5512',
+          },
+          {
+            id: 'F-2',
+            issue_ref: 'blackhole#77',
+            pr_ref: null,
+            status: 'superseded',
+          },
+        ],
+      }),
+    );
+
+    const first = runMigration(livePath, archiveDir);
+    expect(first).toEqual({ before: 2, changed: 2 });
+
+    const written = JSON.parse(fs.readFileSync(livePath, 'utf-8'));
+    expect(written.findings[0]).toMatchObject({
+      issue_ref: 10,
+      pr_ref: null,
+      verification_mode: 'reasoned',
+      deferred_to_issue: 5512,
+    });
+    expect(written.findings[1]).toMatchObject({
+      issue_ref: null,
+      external_issue_ref: 'blackhole#77',
+      status: 'resolved',
+    });
+    expect(findLedgerSchemaDrift(written.findings)).toEqual([]);
+
+    expect(runMigration(livePath, archiveDir).changed).toBe(0);
   });
 });
 
