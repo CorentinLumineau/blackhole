@@ -153,4 +153,40 @@ describe('buildAuditContext', () => {
       fs.rmSync(rdir, { recursive: true, force: true });
     }
   });
+
+  test('CLI --required-modules prints requiredAuditModules(ctx) and keeps --out writing full context', () => {
+    const outFile = path.join(dir, '.blackhole/audit-ctx-out.json');
+    const cli = path.join(import.meta.dirname, 'audit-context.ts');
+    const baseArgs = [
+      'bun', 'run', cli,
+      '--repo-dir', input.repoDir,
+      '--base-ref', input.baseRef,
+      '--head', input.head,
+      '--issue-ref', input.issueRef,
+      '--dispatch', input.dispatch,
+      '--plan-file', input.planFile,
+      '--config-file', input.configFile,
+      '--queue-file', input.queueFile,
+    ];
+    const req = Bun.spawnSync({ cmd: [...baseArgs, '--required-modules'], stdout: 'pipe', stderr: 'pipe' });
+    expect(req.exitCode).toBe(0);
+    const parsed = JSON.parse(req.stdout.toString());
+    const expected = requiredAuditModules(buildAuditContext(input));
+    expect(parsed).toEqual({ required_modules: expected });
+    expect(parsed.required_modules).toContain('19-owner-ruling-violation-audit.md');
+
+    const withOut = Bun.spawnSync({ cmd: [...baseArgs, '--required-modules', '--out', outFile], stdout: 'pipe', stderr: 'pipe' });
+    expect(withOut.exitCode).toBe(0);
+    expect(JSON.parse(withOut.stdout.toString())).toEqual({ required_modules: expected });
+    const written = JSON.parse(fs.readFileSync(outFile, 'utf-8'));
+    expect(written.productPrinciplesExists).toBe(true);
+    expect(written.changedFiles).toContain('templates/hooks/a.ts');
+    fs.rmSync(outFile, { force: true });
+
+    const plain = Bun.spawnSync({ cmd: baseArgs, stdout: 'pipe', stderr: 'pipe' });
+    expect(plain.exitCode).toBe(0);
+    const plainParsed = JSON.parse(plain.stdout.toString());
+    expect(plainParsed.changedFiles).toContain('templates/hooks/a.ts');
+    expect('required_modules' in plainParsed).toBe(false);
+  });
 });
