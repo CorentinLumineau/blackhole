@@ -11,6 +11,7 @@ import {
   renderStackMergeOrderSection,
   renderWavesSection,
 } from './dashboard.ts';
+import { buildStatusReport } from './report.ts';
 import type { IssueRow, LedgerFinding, QueueIssue } from './types.ts';
 
 // ADR-042 — Task 2(d)/(e): renderLedgerOpenSection gains occurrences/last_seen_at
@@ -362,6 +363,42 @@ describe('formatDashboard — security-sensitive notes and finding summaries', (
     for (const secret of ['SECRET-IN-FLIGHT', 'SECRET-BLOCKED', 'SECRET-SUMMARY']) expect(out).toContain(secret);
   });
 
+  describe('deferred discoveries in the Issues filed section', () => {
+    const filedOpts = {
+      ...opts,
+      ledger: {
+        findings: [
+          { id: 'F-3', vcode: 'V-SEC-03', status: 'deferred', deferred_to_issue: 55, summary: 'SECRET-DEFERRED' },
+          { id: 'F-4', vcode: 'V-DRY-02', status: 'deferred', deferred_to_issue: 56, summary: 'CLEAN-DEFERRED' },
+        ] as LedgerFinding[],
+      },
+    };
+
+    test('withholds a security-sensitive deferred summary by default and keeps a clean one', () => {
+      const out = formatDashboard(filedOpts as never);
+      expect(out).not.toContain('SECRET-DEFERRED');
+      expect(out).toContain('- **#55** — details withheld (security-sensitive) (`V-SEC-03`)');
+      expect(out).toContain('CLEAN-DEFERRED');
+    });
+
+    test('withholds a non-security-vcode deferred summary filed against a security-sensitive issue', () => {
+      const out = formatDashboard({
+        ...opts,
+        ledger: {
+          findings: [
+            { id: 'F-5', vcode: 'V-DRY-02', status: 'deferred', deferred_to_issue: 1, summary: 'SECRET-VIA-ISSUE' },
+          ] as LedgerFinding[],
+        },
+      } as never);
+      expect(out).not.toContain('SECRET-VIA-ISSUE');
+      expect(out).toContain('- **#1** — details withheld (security-sensitive) (`V-DRY-02`)');
+    });
+
+    test('includeSecurityText keeps the deferred summary', () => {
+      expect(formatDashboard({ ...filedOpts, includeSecurityText: true } as never)).toContain('SECRET-DEFERRED');
+    });
+  });
+
   test('renderLedgerOpenSection with no lookup prints the summary', () => {
     expect(renderLedgerOpenSection(opts.ledger.findings).join('\n')).toContain('SECRET-SUMMARY');
   });
@@ -486,5 +523,67 @@ describe('renderViewSection — concept approvals', () => {
     const none = renderViewSection({ ...base, concept_approvals: [] } as never, 'all open issues');
     expect(none.join('\n')).not.toContain('concept approval');
     expect(renderViewSection(base as never, 'all open issues')).toEqual(none);
+  });
+});
+
+describe('formatDashboard — Blocked section omits forge-resolved owner items (#2139)', () => {
+  const forge = { openIssues: 2, openPrs: 1, ok: true };
+  const checkpoint = { orchestrator_turn_id: 3, refreshed_at: '2026-11-12T11:56:00.000Z' };
+  const issueRow = (number: number, labels: string[]) => ({
+    number,
+    title: 't',
+    body: '',
+    labels: labels.map((name) => ({ name })),
+    milestone: null,
+    state: 'OPEN' as const,
+  });
+  const render = (
+    issues: Record<string, QueueIssue>,
+    over: Partial<Parameters<typeof buildStatusReport>[0]>,
+  ) => {
+    const queue = { refreshed_at: '2026-11-12T11:50:00.000Z', issues };
+    const view = buildStatusReport({
+      config: { repo: 'acme/widgets' },
+      queue,
+      ledger: {},
+      checkpoint,
+      forge,
+      paceLine: null,
+      hostNotes: [],
+      generatedAt: '2026-11-12T12:00:00.000Z',
+      ...over,
+    });
+    return formatDashboard({ checkpoint, queue, ledger: {}, forge, view });
+  };
+
+  test('omits an owner-gated blocked issue whose PR merged, and omits ### Blocked when no other blocked rows remain', () => {
+    const out = render(
+      { '7': { title: 'Owner gate', status: 'blocked', phase: 'review', pr: 70, notes: 'awaiting-owner-review: needs-owner approve' } },
+      { mergedPrs: [{ number: 70, title: 'x', mergedAt: '2026-11-12T11:00:00.000Z' }] },
+    );
+    expect(out).not.toContain('### Blocked');
+    expect(out).not.toContain('- **#7**');
+  });
+
+  test('omits a closed owner-gated issue from ### Blocked while keeping still-blocked non-owner reason classes', () => {
+    const out = render(
+      {
+        '7': { title: 'Closed owner gate', status: 'blocked', phase: 'plan', notes: 'awaiting-plan-approval' },
+        '8': { title: 'Dep blocked', status: 'blocked', phase: 'plan', notes: 'depends on upstream' },
+      },
+      { openIssues: { ok: true, issues: [issueRow(8, [])] } },
+    );
+    expect(out).toContain('### Blocked');
+    expect(out).not.toContain('- **#7**');
+    expect(out).toContain('- **Dependency / upstream** (1): #8');
+  });
+
+  test('keeps the owner item in ### Blocked when view is built offline (openIssues: null, mergedPrs: null)', () => {
+    const out = render(
+      { '7': { title: 'Owner gate', status: 'blocked', phase: 'review', pr: 70, notes: 'awaiting-owner-review: needs-owner approve' } },
+      { openIssues: null, mergedPrs: null },
+    );
+    expect(out).toContain('### Blocked');
+    expect(out).toContain('- **#7** Owner gate — awaiting-owner-review: needs-owner approve');
   });
 });

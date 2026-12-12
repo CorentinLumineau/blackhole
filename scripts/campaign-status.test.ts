@@ -1012,6 +1012,38 @@ describe('status --summary (the launch summary)', () => {
     expect(Array.isArray(parsed.cards)).toBe(true);
   });
 
+  // `hermeticEnv` sets the git ceiling at the repo root, so the fixture campaign (inside it) has no readable git
+  // history: the Release contract row is omitted and the summary still prints. A campaign inside its own git
+  // repo gets the row.
+  test('--json omits the Release contract row when git cannot be read, and the summary still succeeds', () => {
+    const proc = summary('--campaign-dir', FULL, '--json');
+    expect(proc.exitCode).toBe(0);
+    const parsed = JSON.parse(proc.stdout.toString());
+    expect(parsed.rows.some((r: { key: string }) => r.key === 'release_contract')).toBe(false);
+    expect(parsed.cards.flatMap((c: { questions: { row: string }[] }) => c.questions.map((q) => q.row))).not.toContain('release_contract');
+  });
+
+  test('--json carries the Release contract row, and its question, for an undeclared contract in a git repo', () => {
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'blackhole-summary-git-'));
+    tempDirs.push(repo);
+    const dir = path.join(repo, '.blackhole');
+    fs.cpSync(FULL, dir, { recursive: true });
+    for (const args of [['init', '-q'], ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '--allow-empty', '-q', '-m', 'feat: a\n\nRelease: immediate']]) {
+      expect(Bun.spawnSync({ cmd: ['git', ...args], cwd: repo }).exitCode).toBe(0);
+    }
+    const proc = summary('--campaign-dir', dir, '--json');
+    expect(proc.exitCode).toBe(0);
+    const parsed = JSON.parse(proc.stdout.toString());
+    expect(parsed.rows.map((r: { key: string }) => r.key)).toEqual([
+      'scope', 'order', 'roadmap', 'merge', 'pacing', 'budget', 'status_page', 'kaizen_staging', 'release_contract',
+      'autonomy', 'resource_policy', 'wave_scheduling', 'peers', 'decisions', 'other_config',
+    ]);
+    const release = parsed.rows.find((r: { key: string }) => r.key === 'release_contract');
+    expect(release.value).toContain('undeclared');
+    expect(release.value).toContain('Release');
+    expect(parsed.cards.flatMap((c: { questions: { row: string }[] }) => c.questions.map((q) => q.row))).toContain('release_contract');
+  });
+
   test('a newer installed plugin version adds exactly one warning line, in text and in --json', () => {
     const env = homeWithRow('999.0.0');
     const text = summaryWithEnv(env, '--campaign-dir', FULL, '--now', '1763026200').stdout.toString();
@@ -1664,6 +1696,135 @@ describe('doc_lifecycle in campaign-status', () => {
     } finally {
       spy.mockRestore();
       fs.rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
+
+  test('offline status displays doc-health.json metrics and completed-issue unpromoted_merged counts in Run panel', async () => {
+    const { rootDir, campaignDir } = makeLifecycleRepo({
+      config: { docs_governance: { enabled: true } },
+      withDocs: true,
+      withStaleDoc: true,
+      issues: { '50': { status: 'merged', phase: 'done', title: 'Merged issue with unpromoted plan' } },
+    });
+    try {
+      fs.writeFileSync(
+        path.join(campaignDir, 'doc-health.json'),
+        JSON.stringify({ version: 1, doc_debt: 'yes', lifecycle_debt: 12, decision_log_silent_prs: 44 }),
+      );
+      const stagedDir = path.join(campaignDir, 'staged', '50');
+      fs.mkdirSync(stagedDir, { recursive: true });
+      fs.writeFileSync(path.join(stagedDir, 'plan.md'), '# Plan\n');
+      fs.writeFileSync(
+        path.join(stagedDir, 'manifest.json'),
+        JSON.stringify({
+          issue: 50,
+          updated_at: '2026-11-17T00:00:00.000Z',
+          entries: [
+            {
+              route: 'plan',
+              sub_mode: null,
+              produced_by: 'planner',
+              declared_at: '2026-11-17T00:00:00.000Z',
+              staged_path: '.blackhole/staged/50/plan.md',
+              target_path: 'documentation/plans/unpromoted-50.md',
+              target_kind: 'new_file',
+            },
+          ],
+        }),
+      );
+      const { report, state } = await collectStatusReport(campaignDir, true, '2026-11-17T12:00:00.000Z');
+      expect(report.run.doc_lifecycle).toEqual({
+        archivable: 1,
+        skipped: 0,
+        task: null,
+        doc_debt: 'yes',
+        lifecycle_debt: 12,
+        decision_log_silent_prs: 44,
+      });
+      expect(report.run.doc_carry?.unpromoted_merged).toBe(1);
+      const dashboard = formatDashboard({
+        checkpoint: state.checkpoint,
+        queue: state.queue,
+        ledger: state.ledger,
+        forge: report.forge,
+        view: report,
+      });
+      expect(dashboard).toContain('unpromoted_merged 1');
+      expect(dashboard).toContain('doc_debt yes · lifecycle_debt 12 · decision_log_silent_prs 44');
+    } finally {
+      fs.rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('release-contract subcommand', () => {
+  const run = (campaign: string, ...flags: string[]) =>
+    Bun.spawnSync({ cmd: ['bun', 'run', 'scripts/campaign-status.ts', 'release-contract', '--campaign-dir', campaign, ...flags], cwd: root, env: hermeticEnv(), stdout: 'pipe', stderr: 'pipe' });
+  const campaignWith = (config: object): string => {
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'blackhole-release-contract-'));
+    const dir = path.join(repo, '.blackhole');
+    fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(config));
+    return dir;
+  };
+  const read = (dir: string) => JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf-8'));
+  const cleanup = (dir: string) => fs.rmSync(path.dirname(dir), { recursive: true, force: true });
+
+  test('--answer edit writes the owner block and keeps every other key', () => {
+    const dir = campaignWith({ parallel_max: 3, repo: 'a/b' });
+    try {
+      const proc = run(dir, '--answer', 'edit', '--release-json', '{"version_bump":"per-pr","pr_trailers":["Release"]}');
+      expect(proc.exitCode).toBe(0);
+      expect(read(dir)).toEqual({ parallel_max: 3, repo: 'a/b', release: { version_bump: 'per-pr', pr_trailers: ['Release'] } });
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  test('--answer confirm writes the proposed block from the repo history and keeps every other key', () => {
+    const dir = campaignWith({ parallel_max: 3 });
+    try {
+      const repo = path.dirname(dir);
+      for (const args of [['init', '-q'], ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '--allow-empty', '-q', '-m', 'feat: a\n\nRelease: immediate']]) {
+        expect(Bun.spawnSync({ cmd: ['git', ...args], cwd: repo }).exitCode).toBe(0);
+      }
+      const proc = run(dir, '--answer', 'confirm');
+      expect(proc.exitCode).toBe(0);
+      expect(read(dir)).toEqual({ parallel_max: 3, release: { version_bump: 'at-cut', pr_trailers: ['Release'] } });
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  test('--answer keep leaves config.json byte-identical', () => {
+    const dir = campaignWith({ parallel_max: 3 });
+    try {
+      const before = fs.readFileSync(path.join(dir, 'config.json'), 'utf-8');
+      expect(run(dir, '--answer', 'keep').exitCode).toBe(0);
+      expect(fs.readFileSync(path.join(dir, 'config.json'), 'utf-8')).toBe(before);
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  test('exits 2 with the key path on an invalid block, a missing answer or an already declared contract, writing nothing', () => {
+    const dir = campaignWith({ parallel_max: 3 });
+    const declared = campaignWith({ release: { version_bump: 'per-pr' } });
+    try {
+      const before = fs.readFileSync(path.join(dir, 'config.json'), 'utf-8');
+      const bad = run(dir, '--answer', 'edit', '--release-json', '{"pr_trailers":["bad name"]}');
+      expect(bad.exitCode).toBe(2);
+      expect(bad.stderr.toString()).toContain('release.pr_trailers');
+      expect(run(dir, '--answer', 'edit').exitCode).toBe(2);
+      expect(run(dir).exitCode).toBe(2);
+      const again = run(declared, '--answer', 'edit', '--release-json', '{"version_bump":"at-cut"}');
+      expect(again.exitCode).toBe(2);
+      expect(again.stderr.toString()).toContain('already declared');
+      expect(fs.readFileSync(path.join(dir, 'config.json'), 'utf-8')).toBe(before);
+      expect(read(declared)).toEqual({ release: { version_bump: 'per-pr' } });
+    } finally {
+      cleanup(dir);
+      cleanup(declared);
     }
   });
 });

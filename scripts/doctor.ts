@@ -10,7 +10,7 @@ import { readJsonFile } from './lib/fs.ts';
 import { flattenConfigKeys } from './checks/config-registration.check.ts';
 import { AGENT_NAMES } from './lib/build/facts.ts';
 import { readPrSizing, resolveEffectiveMode } from './lib/pr-sizing.ts';
-import { readReleaseHoldPaths, readVersionBump } from './lib/version-bump-model.ts';
+import { readReleaseContract } from './lib/version-bump-model.ts';
 import { ownerGateConfig } from './lib/campaign-status/owner-gate.ts';
 import { ignoredChecksFromConfig, requiredChecksFromConfig } from './lib/merge-gate/ci-verdict.ts';
 import { checkStateWrite } from './lib/repo-state-kind.ts';
@@ -224,14 +224,18 @@ export function checkPrSizing(config: Record<string, unknown>): DoctorCheck {
   }
 }
 
-/** Reports the repo's release config (`release.version_bump` and `release.hold_paths`); an invalid `release` key is the failure. */
-export function checkVersionBump(config: Record<string, unknown>): DoctorCheck {
+/** Reports the repo's release contract (`version_bump`, `hold_paths`, `pr_trailers`, `doc`); an invalid key or a `doc` that is not a file under `repoRoot` is the failure. */
+export function checkVersionBump(config: Record<string, unknown>, repoRoot: string): DoctorCheck {
   const id = 'D-RELEASE-01';
   try {
-    const { model, declared } = readVersionBump(config);
-    const holdPaths = readReleaseHoldPaths(config);
+    const { versionBump: { model, declared }, holdPaths, prTrailers, doc } = readReleaseContract(config);
+    if (doc !== null && !fs.statSync(path.join(repoRoot, doc), { throwIfNoEntry: false })?.isFile()) {
+      return { id, severity: 'WARN', ok: false, detail: `release.doc: ${doc} does not exist` };
+    }
     const holdSummary = holdPaths.length ? `; release.hold_paths ${holdPaths.length} pattern(s)` : '';
-    return { id, severity: 'WARN', ok: true, detail: `release.version_bump ${model} (${declared ? 'declared' : 'default, undeclared'})${holdSummary}` };
+    const trailerSummary = prTrailers.length ? `; release.pr_trailers ${prTrailers.length} name(s)` : '';
+    const docSummary = doc !== null ? `; release.doc ${doc}` : '';
+    return { id, severity: 'WARN', ok: true, detail: `release.version_bump ${model} (${declared ? 'declared' : 'default, undeclared'})${holdSummary}${trailerSummary}${docSummary}` };
   } catch (error) {
     return { id, severity: 'WARN', ok: false, detail: error instanceof Error ? error.message : String(error) };
   }
@@ -669,7 +673,7 @@ export function runDoctorChecks(
         const config = readJsonFile(configPath, configPath) as Record<string, unknown>;
         checks.push(checkRetiredConfigKeys(config));
         checks.push(checkPrSizing(config));
-        checks.push(checkVersionBump(config));
+        checks.push(checkVersionBump(config, repoRoot));
         checks.push(checkMergeGate(repoRoot, config));
         checks.push(
           checkForgeResolution(repoRoot, config),

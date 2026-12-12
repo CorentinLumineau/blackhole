@@ -398,14 +398,14 @@ describe('checkPrSizing (D-PRSIZING-01)', () => {
 
 describe('checkVersionBump (D-RELEASE-01)', () => {
   test('an absent block is ok and reports the at-cut default as undeclared', () => {
-    const check = checkVersionBump({});
+    const check = checkVersionBump({}, os.tmpdir());
     expect(check).toMatchObject({ id: 'D-RELEASE-01', severity: 'WARN', ok: true });
     expect(check.detail).toContain('at-cut');
     expect(check.detail).toContain('default');
   });
 
   test('a declared model is reported as declared', () => {
-    const check = checkVersionBump({ release: { version_bump: 'per-pr' } });
+    const check = checkVersionBump({ release: { version_bump: 'per-pr' } }, os.tmpdir());
     expect(check.ok).toBe(true);
     expect(check.detail).toContain('per-pr');
     expect(check.detail).toContain('declared');
@@ -413,24 +413,65 @@ describe('checkVersionBump (D-RELEASE-01)', () => {
   });
 
   test('an invalid value fails with the key path and never blocks', () => {
-    const check = checkVersionBump({ release: { version_bump: 'weekly' } });
+    const check = checkVersionBump({ release: { version_bump: 'weekly' } }, os.tmpdir());
     expect(check.ok).toBe(false);
     expect(check.detail).toContain('release.version_bump');
     expect(exitCodeFromChecks([check])).toBe(0);
   });
 
   test('valid release.hold_paths passes and malformed release.hold_paths warns with key path', () => {
-    const valid = checkVersionBump({ release: { version_bump: 'per-pr', hold_paths: ['ops/*.sh', '.github/releases/'] } });
+    const valid = checkVersionBump({ release: { version_bump: 'per-pr', hold_paths: ['ops/*.sh', '.github/releases/'] } }, os.tmpdir());
     expect(valid).toMatchObject({ id: 'D-RELEASE-01', severity: 'WARN', ok: true });
     expect(valid.detail).toContain('release.hold_paths');
     expect(valid.detail).toContain('2 pattern(s)');
 
     for (const bad of ['ops/*.sh', [''], ['[unclosed']]) {
-      const invalid = checkVersionBump({ release: { hold_paths: bad } });
+      const invalid = checkVersionBump({ release: { hold_paths: bad } }, os.tmpdir());
       expect(invalid).toMatchObject({ id: 'D-RELEASE-01', severity: 'WARN', ok: false });
       expect(invalid.detail).toContain('release.hold_paths:');
       expect(exitCodeFromChecks([invalid])).toBe(0);
     }
+  });
+
+  const withRepo = (fn: (repo: string) => void) => {
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-release-'));
+    try {
+      fs.mkdirSync(path.join(repo, 'docs'));
+      fs.writeFileSync(path.join(repo, 'docs', 'RELEASING.md'), '# releasing\n');
+      fn(repo);
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  };
+
+  test('valid pr_trailers and an existing doc pass and the detail names both', () => {
+    withRepo((repo) => {
+      const check = checkVersionBump({ release: { pr_trailers: ['Release-Note'], doc: 'docs/RELEASING.md' } }, repo);
+      expect(check).toMatchObject({ id: 'D-RELEASE-01', severity: 'WARN', ok: true });
+      expect(check.detail).toContain('release.pr_trailers 1 name(s)');
+      expect(check.detail).toContain('release.doc docs/RELEASING.md');
+    });
+  });
+
+  test('malformed release.pr_trailers warns with the key path and never blocks', () => {
+    withRepo((repo) => {
+      for (const bad of ['Release-Note', '', [''], [42]]) {
+        const invalid = checkVersionBump({ release: { pr_trailers: bad } }, repo);
+        expect(invalid).toMatchObject({ id: 'D-RELEASE-01', severity: 'WARN', ok: false });
+        expect(invalid.detail).toContain('release.pr_trailers');
+        expect(exitCodeFromChecks([invalid])).toBe(0);
+      }
+    });
+  });
+
+  test('a release.doc naming a missing file or a directory warns with the key path', () => {
+    withRepo((repo) => {
+      const missing = checkVersionBump({ release: { doc: 'docs/MISSING.md' } }, repo);
+      expect(missing).toMatchObject({ id: 'D-RELEASE-01', severity: 'WARN', ok: false });
+      expect(missing.detail).toBe('release.doc: docs/MISSING.md does not exist');
+      expect(checkVersionBump({ release: { doc: 'docs' } }, repo).ok).toBe(false);
+      expect(exitCodeFromChecks([missing])).toBe(0);
+    });
   });
 });
 

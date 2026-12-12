@@ -5,6 +5,7 @@ import * as path from 'path';
 import { parseStatusArgs } from './cli.ts';
 import { formatDashboard } from './dashboard.ts';
 import { buildStatusData } from './data.ts';
+import { COUNT_LIMIT } from './forge.ts';
 import { renderStatusHtml } from './html.ts';
 import { buildStatusReport, classifyBlocked, dropStaleOwnerItems, inProgressItems, READY_TO_MERGE_DETAIL, readyToMergeDetail } from './report.ts';
 import { loadCampaignState } from './state.ts';
@@ -808,9 +809,56 @@ describe('buildStatusReport — owner items re-read against the forge', () => {
 
   test('a read that filled the forge page limit never drops an item as closed', () => {
     const item = { issue: 7, pr: null, notes: 'needs-owner' };
-    const full = Array.from({ length: 1000 }, (_, n) => issueRow(100 + n, ['needs-owner']));
+    const full = Array.from({ length: COUNT_LIMIT }, (_, n) => issueRow(100 + n, ['needs-owner']));
     expect(dropStaleOwnerItems([item], { openIssues: { ok: true, issues: full } })).toEqual([item]);
     expect(dropStaleOwnerItems([item], { openIssues: { ok: true, issues: full.slice(1) } })).toEqual([]);
+  });
+
+  test('dropStaleOwnerItems and buildStatusReport honour a custom decisions.owner_gate.pending_label', () => {
+    const customConfig = { repo: 'acme/widgets', decisions: { owner_gate: { pending_label: 'gate:pending' } } };
+    const customQueue: QueueJson = {
+      refreshed_at: '2026-11-12T11:50:00.000Z',
+      issues: {
+        '11': { title: 'label-only', status: 'blocked', phase: 'plan', notes: 'held', labels: ['gate:pending'] },
+        '12': { title: 'note-ref', status: 'blocked', phase: 'review', notes: 'awaiting-owner-review: gate:pending approve' },
+      },
+    };
+    const withLabels = build({
+      config: customConfig,
+      queue: customQueue,
+      openIssues: { ok: true, issues: [issueRow(11, ['gate:pending']), issueRow(12, ['GATE:PENDING'])] },
+    });
+    expect(withLabels.waiting_on_owner.map((i) => i.issue)).toEqual([12, 11]);
+    for (const item of withLabels.waiting_on_owner) expect('waits_on' in item).toBe(false);
+
+    const cleared = build({
+      config: customConfig,
+      queue: customQueue,
+      openIssues: { ok: true, issues: [issueRow(11, ['other']), issueRow(12, ['needs-owner'])] },
+    });
+    expect(cleared.waiting_on_owner).toEqual([]);
+
+    // Regex metacharacters in custom label are matched literally, not as regex operators.
+    const metaItem = { issue: 13, pr: null, notes: 'waiting on owner/gate+1 review' };
+    expect(dropStaleOwnerItems([metaItem], { openIssues: { ok: true, issues: [issueRow(13, ['owner/gate+1'])] } }, 'owner/gate+1')).toEqual([metaItem]);
+    expect(dropStaleOwnerItems([metaItem], { openIssues: { ok: true, issues: [issueRow(13, ['owner/gate1'])] } }, 'owner/gate+1')).toEqual([]);
+
+    // Null ownerGateLabel disables label-clearance filtering while keeping open items.
+    expect(dropStaleOwnerItems([metaItem], { openIssues: { ok: true, issues: [issueRow(13, [])] } }, null)).toEqual([metaItem]);
+  });
+
+  test('short custom pending_label does not false-match substrings in notes or live labels', () => {
+    const planItem = { issue: 21, pr: null, notes: 'awaiting-plan-approval', waits_on: 'awaiting-plan-approval' };
+    const gatedItem = { issue: 22, pr: null, notes: 'held', waits_on: 'p' };
+    expect(
+      dropStaleOwnerItems([planItem], { openIssues: { ok: true, issues: [issueRow(21, [])] } }, 'p'),
+    ).toEqual([planItem]);
+    expect(
+      dropStaleOwnerItems([gatedItem], { openIssues: { ok: true, issues: [issueRow(22, ['owner-approved'])] } }, 'p'),
+    ).toEqual([]);
+    expect(
+      dropStaleOwnerItems([gatedItem], { openIssues: { ok: true, issues: [issueRow(22, ['p'])] } }, 'p'),
+    ).toEqual([gatedItem]);
   });
 });
 

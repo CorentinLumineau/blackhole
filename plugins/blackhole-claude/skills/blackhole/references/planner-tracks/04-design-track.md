@@ -84,7 +84,7 @@ The artifact consolidates 8 ordered subsections:
     assumption.
 
 **Caller-orchestrated critics (spawn directive `design_stage`)**: the `campaign-chains`
-workflow (and any caller that spawns the critics itself) sets one of two directives at spawn
+workflow, the Pattern B orchestrator and the unharnessed orchestrator (`orchestrator-dispatch.md` § Caller-side Design Fan-out), and any caller that spawns the critics itself, set one of two directives at spawn
 time. They are never inferred from the note's content, and `design_stage: promote` is not
 the human-approval resume directive (below).
 - `design_stage: draft` → run subsections 1, 2 and 4 to 7, write the options brief (decision

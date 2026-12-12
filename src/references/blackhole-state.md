@@ -28,6 +28,8 @@ Full harness-wide rule: `blackhole-protocol.md` § Campaign state vs. agent hand
 Mutations to `.blackhole/queue.json` and
 `findings-ledger.json` MUST follow these rules.
 
+Every queue `status` and `phase`, its transition owner and its forge claim label: `work-state-machine.md`.
+
 ## Paths
 
 | File | Purpose |
@@ -38,7 +40,7 @@ Mutations to `.blackhole/queue.json` and
 | `plans/<issue>.md` | Plan artifacts (gitignored) |
 | `staged/<issue>/manifest.json` | Durable artifact staging manifest (gitignored, see § Staging (ADR-021 D1)) |
 | `archive/` | Rotated ledger snapshots and pre-mutation `queue.json` snapshots (gitignored) |
-| `doc-health.json` | Doc-tree health signal, own tree or a consumer `--repo-root`, including the advisory `lifecycle_debt` count and the resolved doc contract (`doc_contract`, `doc_contract_hash`) (gitignored, see § Doc-Health Signal) |
+| `doc-health.json` | Doc-tree health signal, own tree or a consumer `--repo-root`, including the advisory `lifecycle_debt` count and the resolved doc contract (`doc_contract`, `doc_contract_hash`) (travels on the state branch, see § Doc-Health Signal) |
 | `plugin-update.json` | Advisory release-tag signal comparing the running plugin with the newest `v*` tag from `git ls-remote --tags` (gitignored, see § Plugin-Update Signal) |
 | `pace-log.jsonl` | Per-spawn-round pace/resource/gh-budget verdicts, planned batch and effective concurrency, newest 200 lines (gitignored, written by `scripts/pace-log.ts` and, on every `scripts/wave-plan.ts check`, automatically (`--no-pace-log` opts out), diagnostic only) |
 | `usage-history.jsonl` | Weekly usage readings (`observed_at`, `used_percentage`, `resets_at`), one per `observed_at`, newest 200 lines (gitignored, appended by `scripts/usage-probe.ts`, read by the status page's Pace row) |
@@ -52,6 +54,7 @@ Mutations to `.blackhole/queue.json` and
 | `decide-baseline.json` | `{at, done, weekly_pct}` — when the last `/blackhole decide` round ran, the issues done then and the weekly usage % then; the next round's report measures against it. Written only by `scripts/campaign-record.ts decide` (gitignored; travels on the state branch; see `decision-parking.md` § Decide round) |
 | `.tmp/keep-awake-hold.json` | `{pid, tool, started_at, identity}` of the keep-awake inhibitor a running campaign holds on a local host, written and removed by `scripts/campaign-record.ts keep-awake` (a record at the retired `.tmp/sleep-hold.json` is moved here on first read; gitignored, local only; see `keep-awake.md`) |
 | `.tmp/status.html` | Latest rendered status page, rewritten by `bun run scripts/campaign-status.ts --html` (gitignored, local only) |
+| `usage-stale-aborts.jsonl` | One sanitized row (`at`, `age_seconds`, `max_age_seconds`, `reason`, `host`) per explicit usage file that failed closed as stale; rolling 30 days, newest 200 lines (gitignored, local only — never pushed to `blackhole/state`, appended by `scripts/lib/usage-source.ts`) |
 
 Outside `.blackhole/`, the peer campaign registry (ADR-057) lives in the clone's git common dir,
 `<git common dir>/blackhole/campaigns/<session>.json`: one heartbeat record per live campaign
@@ -64,7 +67,7 @@ host-scoped session records itself in `.tmp/campaign-last-session.json` (see `mu
 On a machine whose disk does not outlive the session (`state_store: branch`), these files are
 also kept on the `blackhole/state` branch: pushed at every turn end and restored on resume
 (`state-branch.md`). `archive/`, `hook-events/`, `.tmp/`, `*.tmp` and the per-machine signals
-(`run-context.json`, `doc-health.json`, `plugin-update.json`, `pace-log.jsonl`, `usage-history.jsonl`, `worker-context.json`, `wave-plan.json`, `wave-receipt.json`) stay local.
+(`run-context.json`, `plugin-update.json`, `pace-log.jsonl`, `usage-history.jsonl`, `worker-context.json`, `wave-plan.json`, `wave-receipt.json`) stay local.
 
 ### Durable vs scratch
 
@@ -416,13 +419,18 @@ Same cadence as § Sync above — start of every orchestrator turn (ADR-063 M10)
 
 Refresh `.blackhole/plugin-update.json` via `bun run scripts/plugin-update-signal.ts`
 (`--campaign-dir` defaults to `.blackhole`; `--plugin-root` defaults to the installed plugin
-checkout). The script compares the running plugin version with the newest `v*` tag from
-`git ls-remote --tags origin` (5 s timeout, fail-open: offline or ls-remote failure writes
-`behind: false` and prints no advisory line). `bootstrap` also refreshes the file when
+checkout; `--remote <url>` overrides the tag source). The script compares the running plugin
+version with the newest `v*` tag from `git ls-remote --tags`. The remote is, in order:
+`--remote`, the `BLACKHOLE_PLUGIN_REPO_URL` env var, the plugin root's `origin` when the root
+is a git toplevel with that remote, else the project's own repository URL (a
+marketplace-installed plugin cache has no `origin`). The lookup runs with
+`GIT_TERMINAL_PROMPT=0`, a 5 s timeout and fails open: offline or ls-remote failure writes
+`behind: false`, prints no advisory line, and the CLI prints `plugin_update=unavailable`
+instead of `plugin_update=current`. `bootstrap` also refreshes the file when
 `run-context.ts` writes `run-context.json` (not with `--no-write`).
 
 The advisory line is one sentence: `update available: X -> Y; run /plugin update, then
-/reload-plugins at the next wave boundary`. Never applied mid-wave. Visibility only: no ledger
+/reload-plugins at the next wave boundary`. Never applied mid-wave. The file also carries `host_install` (`running`, `newest`, `newest_source`, `behind`, `installed_versions`, `cached_versions`, `warning`): sanitized `~/.claude/plugins` install drift, readable inside a sandbox that cannot see the home directory and holding no host paths. It is informational only; the top-level `behind` and `detail` stay release-tag only. Visibility only: no ledger
 append, no phase gate. `campaign-status.ts` surfaces `detail` on the launch summary (`warnings`
 and `--json`) and on the status page Plugin row when the file is present.
 

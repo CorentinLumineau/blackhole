@@ -8,7 +8,7 @@ import {
   parseMergeRiskSnapshot,
   patchesFromUnifiedDiff,
 } from './lib/merge-gate/merge-risk.ts';
-import { readReleaseHoldPaths, readVersionBump } from './lib/version-bump-model.ts';
+import { readReleaseContract } from './lib/version-bump-model.ts';
 
 // Merge-gate low-risk classifier (merge-risk.md). Exit 0 automerge, 1 needs-chef hold, 2 usage.
 
@@ -38,8 +38,9 @@ const main = (): number => {
   try {
     if (typeof flags.config === 'string') {
       const config = readJsonFile(flags.config, flags.config);
-      versionBump = readVersionBump(config).model;
-      holdPaths = readReleaseHoldPaths(config);
+      const contract = readReleaseContract(config);
+      versionBump = contract.versionBump.model;
+      holdPaths = contract.holdPaths;
     }
     if (typeof flags.files === 'string') {
       if (flags['name-status'] || flags.patches) {

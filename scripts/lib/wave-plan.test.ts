@@ -169,6 +169,17 @@ describe('buildReceipt', () => {
     expect(rb.receipt_id).toBe(ra.receipt_id);
   });
 
+  test('a gh-budget verdict joins the digest only when given, so a run without it keeps its id', () => {
+    const proposal: Proposal = { units: [unit(1, 'fix-round', ['fix-round'])] };
+    const without = buildReceipt(input(wave3()), proposal, plan(), at);
+    const withNull = buildReceipt({ ...input(wave3()), ghBudget: null }, proposal, plan(), at);
+    const withBudget = buildReceipt({ ...input(wave3()), ghBudget: { verdict: 'stop', reset: null } }, proposal, plan(), at);
+    expect(withNull.inputs_digest).toBe(without.inputs_digest);
+    expect(withNull.receipt_id).toBe(without.receipt_id);
+    expect(withBudget.inputs_digest).not.toBe(without.inputs_digest);
+    expect(withBudget.receipt_id).not.toBe(without.receipt_id);
+  });
+
   test('the id changes with the approved set and with the inputs, not with the time', () => {
     const a = buildReceipt(input(wave3()), { units: [unit(1, 'fix-round', ['fix-round'])] }, plan(), at);
     const b = buildReceipt(input(wave3()), { units: [unit(1, 'fix-round', ['fix-round']), unit(2, 'fix-round', ['fix-round'])] }, plan(), at);

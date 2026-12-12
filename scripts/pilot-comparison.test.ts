@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { computePrSizingEscapeRate } from './lib/campaign-status/pr-sizing-escape.ts';
 import { buildComparison, renderComparison, type PilotPrFact } from './lib/pilot-comparison.ts';
+import { withTempDir } from './lib/test-fixtures.ts';
 
 const root = join(import.meta.dir, '..');
 const pr = (over: Partial<PilotPrFact> & { number: number }): PilotPrFact => ({
@@ -77,18 +77,19 @@ describe('CLI', () => {
     Bun.spawnSync(['bun', join(root, 'scripts/pilot-comparison.ts'), ...args], { cwd: root });
 
   test('leaves inputs untouched', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'pilot-'));
-    const files = { prs: join(dir, 'prs.json'), queue: join(dir, 'queue.json'), ledger: join(dir, 'ledger.json') };
-    writeFileSync(files.prs, JSON.stringify(prs));
-    writeFileSync(files.queue, JSON.stringify(queue));
-    writeFileSync(files.ledger, JSON.stringify(ledger));
-    const before = readdirSync(dir).sort().map((f) => readFileSync(join(dir, f), 'utf8'));
-    const res = run(['--prs', files.prs, '--queue', files.queue, '--ledger', files.ledger]);
-    expect(res.exitCode).toBe(0);
-    expect(res.stdout.toString()).toContain('initiative');
-    expect(readdirSync(dir).sort().map((f) => readFileSync(join(dir, f), 'utf8'))).toEqual(before);
-    const json = run(['--prs', files.prs, '--queue', files.queue, '--ledger', files.ledger, '--json']);
-    expect(JSON.parse(json.stdout.toString()).initiative.prs).toBe(1);
+    withTempDir('pilot-', (dir) => {
+      const files = { prs: join(dir, 'prs.json'), queue: join(dir, 'queue.json'), ledger: join(dir, 'ledger.json') };
+      writeFileSync(files.prs, JSON.stringify(prs));
+      writeFileSync(files.queue, JSON.stringify(queue));
+      writeFileSync(files.ledger, JSON.stringify(ledger));
+      const before = readdirSync(dir).sort().map((f) => readFileSync(join(dir, f), 'utf8'));
+      const res = run(['--prs', files.prs, '--queue', files.queue, '--ledger', files.ledger]);
+      expect(res.exitCode).toBe(0);
+      expect(res.stdout.toString()).toContain('initiative');
+      expect(readdirSync(dir).sort().map((f) => readFileSync(join(dir, f), 'utf8'))).toEqual(before);
+      const json = run(['--prs', files.prs, '--queue', files.queue, '--ledger', files.ledger, '--json']);
+      expect(JSON.parse(json.stdout.toString()).initiative.prs).toBe(1);
+    });
   });
 
   test('exit codes', () => {

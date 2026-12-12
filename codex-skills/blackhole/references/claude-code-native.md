@@ -115,6 +115,8 @@ tool. `run-context.ts` detects the host from `UNHARNESSED_KERNEL_OWNER_PID` /
 
 Rules that differ from the other harnesses:
 
+- **Design-track critics.** A worker cannot spawn subagents, so the orchestrator runs the two blind critics as
+  separate `unharnessed-worker.ts` children (`orchestrator-dispatch.md` § Caller-side Design Fan-out).
 - **Entry.** The skill ships `disable-model-invocation: true`, so Unharnessed keeps it out of the
   model's skill list; the owner starts it with `/skill:blackhole run` (any mode works the same
   way, e.g. `/skill:blackhole status`). Before the first script call, set

@@ -13,6 +13,7 @@
       "pr": 13,
       "migration_slot": false,
       "touch_paths": [],
+      "touch_paths_stamp": [],
       "size": null,
       "labels": [
         "auth"
@@ -43,6 +44,7 @@
       "pr": 14,
       "migration_slot": false,
       "touch_paths": [],
+      "touch_paths_stamp": [],
       "size": null,
       "labels": [
         "billing"

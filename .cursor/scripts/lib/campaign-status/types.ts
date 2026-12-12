@@ -585,7 +585,7 @@ export type IssueRow = { num: number; issue: QueueIssue };
 /** The launch summary's rows, in display order, for a run and for a catchup alike (`launch-summary.ts`). */
 export const LAUNCH_ROW_KEYS = [
   'scope', 'order', 'roadmap', 'merge', 'pacing', 'budget', 'status_page', 'kaizen_staging',
-  'autonomy', 'resource_policy', 'wave_scheduling', 'peers', 'decisions', 'other_config',
+  'release_contract', 'autonomy', 'resource_policy', 'wave_scheduling', 'peers', 'decisions', 'other_config',
 ] as const;
 export type LaunchRowKey = (typeof LAUNCH_ROW_KEYS)[number];
 
@@ -655,16 +655,22 @@ export type DocCarry = {
   unreadable: number;
   gaps: Array<{ issue: number; staged: number; promised: number }>;
   history: { promised: number; staged: number } | null;
+  /** Unpromoted staged artifacts across completed (`merged`/`closed`) issues; omitted when not swept. */
+  unpromoted_merged?: number;
 };
 
 /**
- * The Run panel's Docs lifecycle counts from `planArchive` (`scripts/lib/doc-curate.ts`) and the
- * open `docs-lifecycle: archive` issue number when one is filed, null otherwise.
+ * The Run panel's Docs lifecycle counts from `planArchive` (`scripts/lib/doc-curate.ts`), the
+ * open `docs-lifecycle: archive` issue number when one is filed, and synced `.blackhole/doc-health.json`
+ * metrics when present.
  */
 export type DocLifecycle = {
   archivable: number;
   skipped: number;
   task: number | null;
+  doc_debt?: 'yes' | 'no';
+  lifecycle_debt?: number;
+  decision_log_silent_prs?: number;
 };
 
 /** One parked owner decision as the "Decisions waiting for you" panel lists it, most-blocking first. */

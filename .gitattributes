@@ -21,6 +21,7 @@ rules/** linguist-generated=true
 .claude/rules/** linguist-generated=true
 .claude/skills/blackhole/** linguist-generated=true
 .claude/skills/shadcn/** linguist-generated=true
+.claude/skills/pareto/** linguist-generated=true
 .claude/hooks/** linguist-generated=true
 .claude/workflows/** linguist-generated=true
 .claude-plugin/** linguist-generated=true
