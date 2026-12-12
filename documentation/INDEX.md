@@ -428,6 +428,7 @@
 | reviews/review-adr-082-state-label-repair.md | Readiness report for ADR-082 PR A (planStateLabels planner, capped executor, run wiring): approved after two fix rounds; first pass found 3 HIGH and 12 MEDIUM | review | current | on file change |
 | reviews/review-agent-claim-apply-claim-labels-job-fails-with-http-403-on-campaign-prs.md | Review artifact for issue #1728 (LGTM) | review | current | on file change |
 | reviews/review-atomic-push-and-resume-for-untagged-cadence-releases.md | Review artifact for issue #1826 (CHANGES REQUESTED) | review | current | on file change |
+| reviews/review-build-ship-additional-standalone-skills-from-src-skills-name-into-every-target.md | Review artifact for issue #2301 (LGTM) | review | current | on file change |
 | reviews/review-campaign-chains-dispatch-implementer-never-carries-staged-plan-prompt-omits-repo.md | Review artifact for issue #2015 (LGTM) | review | current | on file change |
 | reviews/review-campaign-config-confirmation-gate.md | Review of the campaign config confirmation gate implementation | review | current | on ADR-015 change |
 | reviews/review-campaign-record-resolve-strips-id-answer-from-earlier-owner-decisions-json-recor.md | Review artifact for issue #2224 (LGTM) | review | current | on file change |
