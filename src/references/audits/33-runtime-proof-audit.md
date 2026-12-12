@@ -1,6 +1,6 @@
 ---
 section: Runtime Proof Audit
-vcodes: [V-PROOF-01]
+vcodes: [V-PROOF-01, V-QA-LIVE-01]
 ---
 ### Runtime Proof Audit (`V-PROOF-01`)
 *   **Entry condition**: the PR diff is a user-visible change per
@@ -12,3 +12,6 @@ vcodes: [V-PROOF-01]
     `unavailable`, empty) is the same finding.
 *   **Concrete reason**: an `unavailable:` reason that names a checkable cause satisfies the check
     but is quoted in the review output — never silently passed.
+*   **Live QA (`V-QA-LIVE-01`, `WARN`)**: when the issue's acceptance criteria name a deployed or
+    running surface, the `## Proof` section must carry functional QA evidence from that surface or a
+    reason none was possible. Neither — emit the finding.
