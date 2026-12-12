@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import type { QueueIssue } from './campaign-status/types.ts';
+import type { Initiative, QueueIssue } from './campaign-status/types.ts';
 import { planWave, type WaveInput, type WavePlan } from './pareto-order.ts';
 import { PR_SIZING_DEFAULTS } from './pr-sizing.ts';
 import { buildReceipt, checkProposal, type Proposal } from './wave-plan.ts';
@@ -223,5 +223,46 @@ describe('adopted PR drain unit (#2141)', () => {
     const keys = unitKeys('/x/r/.blackhole', 9, receipt);
     expect(receiptHolds(receipt, keys, 'planner', 'plan')).toBe(true);
     expect(receiptHolds(receipt, keys, 'implementer', 'plan')).toBe(false);
+  });
+});
+
+describe('checkProposal on a milestone unit', () => {
+  const item = (): QueueIssue => ready({ pareto: p(8, 5), ac_count: 2, size: 'size:s' });
+  const section = (n: number): Record<string, Initiative> => ({
+    a: { topic: 't', status: 'active', milestones: [{ id: 'M1', issues: Array.from({ length: n }, (_, i) => i + 1), status: 'pending' }] },
+  });
+  const milestoneInput = (n: number): WaveInput => ({
+    ...input(Object.fromEntries(Array.from({ length: n }, (_, i) => [String(i + 1), item()]))),
+    campaigns: [{ repo: 'r', issues: Object.fromEntries(Array.from({ length: n }, (_, i) => [String(i + 1), item()])), initiatives: section(n) }],
+  });
+  const ctx = { sizing: PR_SIZING_DEFAULTS };
+  const at = '2026-12-03T12:00:00.000Z';
+
+  test('a six-issue milestone is refused at implement on max_issues, allowed at plan', () => {
+    const wide = milestoneInput(6);
+    expect(rules(checkProposal(wide, { units: [unit(1, 'plan')] }, ctx))).not.toContain('R6');
+    const staged = { ...wide, campaigns: [{ ...wide.campaigns[0], issues: Object.fromEntries(Object.entries(wide.campaigns[0].issues).map(([k, v]) => [k, { ...v, phase: 'plan' }])) }] };
+    const refused = checkProposal(staged, { units: [unit(1, 'implement')] }, ctx);
+    expect(refused.violations.filter((v) => v.rule === 'R6').map((v) => v.message).join('\n')).toContain('max_issues');
+  });
+
+  test('a three-issue milestone within budget passes R6', () => {
+    expect(rules(checkProposal(milestoneInput(3), { units: [unit(1, 'plan')] }, ctx))).not.toContain('R6');
+  });
+
+  test('a proposal listing a held member beside its lead is refused as one unit', () => {
+    const r = checkProposal(milestoneInput(3), { units: [unit(1, 'plan'), unit(2, 'plan')] }, ctx);
+    expect(r.violations.filter((v) => v.rule === 'R6').map((v) => v.message).join('\n')).toContain('should be one unit');
+  });
+
+  test('R5: a chain that differs from the lead route chain is refused', () => {
+    const r = checkProposal(milestoneInput(3), { units: [unit(1, 'plan', ['plan', 'implement'])] }, ctx);
+    expect(named(r, 'R5')).toEqual(['r#1']);
+  });
+
+  test('the receipt carries the milestone members', () => {
+    const wide = milestoneInput(3);
+    const expected = planWave({ ...wide, sizing: PR_SIZING_DEFAULTS });
+    expect(buildReceipt(wide, { units: [unit(1, 'plan')] }, expected, at).units[0].members).toEqual([1, 2, 3]);
   });
 });
