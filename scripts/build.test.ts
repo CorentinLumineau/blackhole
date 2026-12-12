@@ -1625,6 +1625,44 @@ describe('standalone skill input gate', () => {
     });
   });
 
+  test.each([
+    ['block scalar >-', 'allowed-tools: >-\n  Read Bash(*)\n'],
+    ['block scalar |', 'allowed-tools: |\n  Bash(*)\n'],
+    ['multi-line flow sequence', 'allowed-tools: [Read,\n  Bash(*)]\n'],
+    ['list with a comment line between items', 'allowed-tools:\n  - Read\n  # note\n  - Bash(*)\n'],
+    ['list with a blank line between items', 'allowed-tools:\n  - Read\n\n  - Bash(*)\n'],
+    ['unindented list', 'allowed-tools:\n- Read\n- Bash(*)\n'],
+    ['quoted entry containing a hash', 'allowed-tools: Read, "x # y", Bash(*)\n'],
+  ])('copyStandaloneSkills rejects unrestricted Bash hidden in a YAML spelling: %s', (label, extra) => {
+    withSrc((src, tmp) => {
+      writeFixtureSkill(src, 'wild', extra);
+      expect(() => copyStandaloneSkills(tmp, 'skills', src)).toThrow(
+        label.startsWith('block scalar') ? /block scalar|unsupported/ : /unrestricted Bash/,
+      );
+    });
+  });
+
+  test.each([
+    ['unknown anchor form', 'allowed-tools: &a Bash(*)\n'],
+    ['unterminated flow sequence', 'allowed-tools: [Read, Bash(*)\n'],
+    ['unbalanced parenthesis', 'allowed-tools: Read, Bash(*\n'],
+  ])('copyStandaloneSkills fails closed on an allowed-tools value it cannot parse: %s', (_label, extra) => {
+    withSrc((src, tmp) => {
+      writeFixtureSkill(src, 'odd', extra);
+      expect(() => copyStandaloneSkills(tmp, 'skills', src)).toThrow(/allowed-tools/);
+    });
+  });
+
+  test('copyStandaloneSkills accepts narrow multi-line and commented allowed-tools forms', () => {
+    withSrc((src, tmp) => {
+      writeFixtureSkill(src, 'flow', 'allowed-tools: [Read,\n  Bash(git status:*)]\n');
+      writeFixtureSkill(src, 'commented', 'allowed-tools: # tools\n  - Read\n  # note\n\n  - Bash(git status:*)\n');
+      copyStandaloneSkills(tmp, 'skills', src);
+      expect(fs.existsSync(path.join(tmp, 'skills', 'flow', 'SKILL.md'))).toBe(true);
+      expect(fs.existsSync(path.join(tmp, 'skills', 'commented', 'SKILL.md'))).toBe(true);
+    });
+  });
+
   test('copyStandaloneSkills accepts narrow Bash allowed-tools entries', () => {
     withSrc((src, tmp) => {
       writeFixtureSkill(src, 'narrow', 'allowed-tools: Bash(git status:*), Read\n');

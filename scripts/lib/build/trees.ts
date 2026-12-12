@@ -89,18 +89,45 @@ export const copyShadcnSkill = (destRoot: string, skillsDir = 'skills') => {
 const STANDALONE_EXCLUDED = (name: string): boolean =>
   name === 'evals' || /\.test\.[^.]+$/.test(name) || name.startsWith('.env');
 
+/** `line` without a trailing YAML comment (a `#` at line start or after whitespace, outside quotes).
+ * Throws on a quote left open, which would let a comment marker hide later entries. */
+const stripYamlComment = (line: string): string => {
+  let quote = '';
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]!;
+    if (quote) {
+      if (ch === quote) quote = '';
+    } else if (ch === '"' || ch === "'") quote = ch;
+    else if (ch === '#' && (i === 0 || /\s/.test(line[i - 1]!))) return line.slice(0, i);
+  }
+  if (quote) throw new Error('allowed-tools: unterminated quote in frontmatter value');
+  return line;
+};
+
 /** Entries of a SKILL.md frontmatter `allowed-tools`, from the inline form (comma- or
- * space-separated, optionally bracketed) or a YAML list. Separators inside parentheses are kept, so
- * `Bash(git status:*)` stays one entry. */
+ * space-separated, optionally a single- or multi-line flow sequence) or a YAML list, with comment
+ * and blank lines allowed between items. Separators inside parentheses are kept, so
+ * `Bash(git status:*)` stays one entry. Fails closed: every continuation line is collected, and a
+ * form that cannot be fully parsed (block scalars, anchors, tags, unterminated flow or parentheses)
+ * throws rather than yielding fewer entries, so the Bash gate can never be bypassed by spelling. */
 export const allowedToolEntries = (skillMd: string): string[] => {
   const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(skillMd)?.[1] ?? '';
   const lines = fm.split(/\r?\n/);
   const idx = lines.findIndex((l) => /^allowed-tools\s*:/i.test(l));
   if (idx < 0) return [];
-  let text = lines[idx]!.replace(/^allowed-tools\s*:/i, '');
+  const inline = stripYamlComment(lines[idx]!.replace(/^allowed-tools\s*:/i, '')).trim();
+  if (/^[>|&*!{%@`]/.test(inline)) {
+    throw new Error(`allowed-tools: unsupported YAML form "${inline.slice(0, 2)}" (block scalar, anchor, tag or mapping); use an inline value or a list`);
+  }
+  let text = inline;
   for (const l of lines.slice(idx + 1)) {
-    if (!/^\s*-\s|^\s*$/.test(l)) break;
-    text += `\n${l.replace(/^\s*-\s+/, '')}`;
+    const body = stripYamlComment(l);
+    if (/^\S/.test(body) && !/^-(\s|$)/.test(body)) break;
+    if (body.trim() === '') continue;
+    text += `\n${body.replace(/^\s*-(\s+|$)/, '')}`;
+  }
+  if (text.trimStart().startsWith('[') && !text.includes(']')) {
+    throw new Error('allowed-tools: unterminated flow sequence');
   }
   const entries: string[] = [];
   let cur = '';
@@ -113,6 +140,7 @@ export const allowedToolEntries = (skillMd: string): string[] => {
       cur = '';
     } else cur += ch;
   }
+  if (depth !== 0) throw new Error('allowed-tools: unbalanced parentheses');
   if (cur) entries.push(cur);
   return entries.map((e) => e.replace(/^[[\s'"]+|[\]\s'"]+$/g, '')).filter(Boolean);
 };
