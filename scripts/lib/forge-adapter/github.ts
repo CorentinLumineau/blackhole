@@ -3,7 +3,6 @@ import {
   runGhApi,
   runGhApiAsync,
   runGhApiJsonAsync,
-  runGhApiRestJson,
   runGhApiRestJsonAsync,
   runGhApiTextAsync,
 } from './cli.ts';
@@ -19,7 +18,6 @@ import {
   removeLabelAsync,
   repoSlugFromOrigin,
   viewIssueAsync,
-  viewPr,
   viewPrAsync,
   type RestIssueRow,
   type RestPrRow,
@@ -350,7 +348,7 @@ export class GitHubForgeAdapter implements ForgeAdapter {
         }
       : undefined;
     try {
-      return writeDependencies('github', this.repo, target, blockedBy, this.nativeDependencies(), this.prBodies(), initial);
+      return await writeDependencies('github', this.repo, target, blockedBy, this.nativeDependencies(), this.prBodies(), initial);
     } finally {
       if (target.issue != null) this.nativeEdgesCache.delete(target.issue);
     }
@@ -403,11 +401,11 @@ export class GitHubForgeAdapter implements ForgeAdapter {
   private nativeDependencies(): NativeDependencyChannel {
     const endpoint = (issue: number) => `repos/${this.repo}/issues/${issue}/dependencies/blocked_by`;
     return {
-      list: ({ issue }) => {
+      list: async ({ issue }) => {
         if (issue == null) return [];
         const edges: NativeEdge[] = [];
         for (let page = 1; page <= BLOCKER_MAX_PAGES; page++) {
-          const result = runGhApi('GET', `${endpoint(issue)}?per_page=${BLOCKER_PAGE}&page=${page}`);
+          const result = await runGhApiAsync('GET', `${endpoint(issue)}?per_page=${BLOCKER_PAGE}&page=${page}`);
           if (result.status !== 0) {
             if (page === 1 && isUnavailable(result.stderr)) {
               this.nativeEdgesCache.set(issue, null);
@@ -429,34 +427,34 @@ export class GitHubForgeAdapter implements ForgeAdapter {
         throw new Error(`issue #${issue} lists more than ${BLOCKER_PAGE * BLOCKER_MAX_PAGES} blockers`);
       },
       holds: (ref, target) => target.issue != null && ref.repo === this.repo && ref.kind === 'issue',
-      add: ({ issue }, ref) => {
+      add: async ({ issue }, ref) => {
         const key = `${ref.repo}#${ref.number}`;
         let info = this.issueIdCache.get(key);
         if (!info) {
-          const row = runGhApiRestJson<{ id: number; pull_request?: unknown }>('GET', `repos/${ref.repo}/issues/${ref.number}`);
+          const row = await runGhApiRestJsonAsync<{ id: number; pull_request?: unknown }>('GET', `repos/${ref.repo}/issues/${ref.number}`);
           info = { id: row.id, isPr: Boolean(row.pull_request) };
           this.issueIdCache.set(key, info);
         }
         if (info.isPr) throw new Error(`#${ref.number} is a pull request; GitHub blocked_by joins issues only`);
-        runGhApiRestJson('POST', endpoint(issue as number), { issue_id: info.id });
+        await runGhApiRestJsonAsync('POST', endpoint(issue as number), { issue_id: info.id });
       },
-      remove: ({ issue }, edge) => {
-        runGhApiRestJson('DELETE', `${endpoint(issue as number)}/${edge.handle}`);
+      remove: async ({ issue }, edge) => {
+        await runGhApiRestJsonAsync('DELETE', `${endpoint(issue as number)}/${edge.handle}`);
       },
     };
   }
 
   private prBodies(): BodyChannel {
     return {
-      read: (pr) => {
+      read: async (pr) => {
         const cached = this.prBodyCache.get(pr);
         if (cached !== undefined) return cached;
-        const body = viewPr(this.repo, pr).body;
+        const body = (await viewPrAsync(this.repo, pr)).body;
         this.prBodyCache.set(pr, body);
         return body;
       },
-      write: (pr, body) => {
-        runGhApiRestJson('PATCH', `repos/${this.repo}/pulls/${pr}`, { body });
+      write: async (pr, body) => {
+        await runGhApiRestJsonAsync('PATCH', `repos/${this.repo}/pulls/${pr}`, { body });
         this.prBodyCache.set(pr, body);
       },
     };

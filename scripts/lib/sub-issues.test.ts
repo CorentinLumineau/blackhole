@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { DEFAULT_GH_CONCURRENCY } from './forge-adapter/cli.ts';
 import type { ForgeAdapter } from './forge-adapter/types.ts';
 import {
   parentsToRead,
@@ -120,5 +121,71 @@ describe('syncSubIssues', () => {
     expect(r.skipped).toBe('unsupported: gitea has no native sub-issues');
     expect(f.log).toEqual([]);
     expect(next['5']).toEqual(q(1));
+  });
+
+  test('an unsupported forge exits after probing only the first parent', async () => {
+    const readParents: number[] = [];
+    const a = {
+      forge: 'gitea',
+      getSubIssues: async (parent: number) => {
+        readParents.push(parent);
+        return { supported: false, children: [] };
+      },
+      addSubIssue: async () => {},
+      removeSubIssue: async () => {},
+    } as unknown as ForgeAdapter;
+    const issues: Record<string, SubIssueEntry> = {};
+    for (let p = 1; p <= 10; p++) issues[String(100 + p)] = q(p);
+
+    const r = await syncSubIssues(a, issues, null, 't');
+    expect(r.skipped).toBe('unsupported: gitea has no native sub-issues');
+    expect(r.deferredReads).toEqual([]);
+    expect(readParents).toEqual([1]);
+  });
+
+  test('probes the first parent, fans out remaining parents concurrently up to DEFAULT_GH_CONCURRENCY, and aborts on error', async () => {
+    const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+    const issues: Record<string, SubIssueEntry> = {};
+    for (let p = 1; p <= 12; p++) issues[String(100 + p)] = q(p);
+
+    let active = 0;
+    let peak = 0;
+    const order: number[] = [];
+    const a = {
+      forge: 'github',
+      getSubIssues: async (parent: number) => {
+        order.push(parent);
+        active++;
+        peak = Math.max(peak, active);
+        await delay(parent === 1 ? 15 : (13 - parent) * 3);
+        active--;
+        return { supported: true, children: [] };
+      },
+      addSubIssue: async () => {},
+      removeSubIssue: async () => {},
+    } as unknown as ForgeAdapter;
+
+    const r = await syncSubIssues(a, issues, null, 't');
+    expect(order[0]).toBe(1);
+    expect(peak).toBe(DEFAULT_GH_CONCURRENCY);
+    expect(r.rows.map((row) => row.child)).toEqual(Array.from({ length: 12 }, (_, i) => 101 + i));
+
+    // Error during fan-out aborts without dispatching all remaining parents.
+    const failDispatched: number[] = [];
+    const failing = {
+      forge: 'github',
+      getSubIssues: async (parent: number) => {
+        failDispatched.push(parent);
+        await delay(15);
+        if (parent === 3) throw new Error('gh: API rate limit exceeded (HTTP 403)');
+        return { supported: true, children: [] };
+      },
+      addSubIssue: async () => {},
+      removeSubIssue: async () => {},
+    } as unknown as ForgeAdapter;
+    const manyIssues: Record<string, SubIssueEntry> = {};
+    for (let p = 1; p <= 20; p++) manyIssues[String(100 + p)] = q(p);
+    await expect(syncSubIssues(failing, manyIssues, null, 't')).rejects.toThrow('HTTP 403');
+    expect(failDispatched.length).toBeLessThan(20);
   });
 });

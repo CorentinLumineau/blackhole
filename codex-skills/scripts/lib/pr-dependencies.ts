@@ -1,4 +1,6 @@
 import { parseCrossRepoDepsFromBody, type CrossRepoDep } from '../forge-deps.ts';
+import { mapWithConcurrency } from './bounded-concurrency.ts';
+import { DEFAULT_GH_CONCURRENCY, getGhConcurrencyLimit } from './forge-adapter/cli.ts';
 import { dedupeRefs, refKey } from './forge-adapter/dependencies.ts';
 import type { DependencyRef, ForgeAdapter, ForgeType } from './forge-adapter/types.ts';
 import { syncSubIssues, type ForgeParentState, type SubIssueRow } from './sub-issues.ts';
@@ -325,17 +327,30 @@ export async function syncPrDependencies(
   const crossRepoBody: Record<string, CrossRepoDep[]> = {};
   for (const i of openIssues) if (issues[String(i.number)]) crossRepoBody[String(i.number)] = parseCrossRepoDepsFromBody(i.body);
 
+  const readConcurrency = Math.min(DEFAULT_GH_CONCURRENCY, getGhConcurrencyLimit());
+
   const reads: Record<string, PrForgeRead> = {};
   const native: Record<string, boolean> = {};
+  const openPrTargets: Array<{ key: string; issue: number; pr: (typeof openPrs)[number] }> = [];
   for (const [key, issue] of Object.entries(issues)) {
     const pr = issue.pr != null ? openPrByNumber.get(issue.pr) : undefined;
     if (!isOpenPr(issue) || !pr) continue;
+    openPrTargets.push({ key, issue: Number(key), pr });
+  }
+  const openPrResults = await mapWithConcurrency(openPrTargets, readConcurrency, async ({ key, issue, pr }) => {
     try {
-      const deps = await adapter.getDependencies({ issue: Number(key), pr: pr.number });
-      reads[key] = { blockedBy: deps.blockedBy, baseRefName: pr.baseRefName };
-      native[key] = deps.native;
+      const deps = await adapter.getDependencies({ issue, pr: pr.number });
+      return { ok: true as const, key, deps, baseRefName: pr.baseRefName };
     } catch (error) {
-      errors.push(`#${key} (PR #${pr.number}): reading dependencies failed: ${message(error)}`);
+      return { ok: false as const, error: `#${key} (PR #${pr.number}): reading dependencies failed: ${message(error)}` };
+    }
+  });
+  for (const outcome of openPrResults) {
+    if (outcome.ok) {
+      reads[outcome.key] = { blockedBy: outcome.deps.blockedBy, baseRefName: outcome.baseRefName };
+      native[outcome.key] = outcome.deps.native;
+    } else {
+      errors.push(outcome.error);
     }
   }
 
@@ -349,19 +364,26 @@ export async function syncPrDependencies(
       skipped.push({ kind: 'pre-pr-dependency', issue: n, reason: 'unsupported: gitlab has no pre-PR native edge' });
     }
   } else {
-    for (const n of candidates.slice(0, PRE_PR_READ_BUDGET)) {
+    const prePrResults = await mapWithConcurrency(candidates.slice(0, PRE_PR_READ_BUDGET), readConcurrency, async (n) => {
       try {
         const deps = await adapter.getDependencies({ issue: n, pr: null });
-        if (deps.native) {
-          reads[String(n)] = { blockedBy: deps.blockedBy };
-          native[String(n)] = true;
-        } else {
-          rows.push({ issue: n, pr: null, depends_on: issues[String(n)]!.depends_on ?? [], blocked_by: [], write: false, applied: false, native: false, restack: null, unresolved: [] });
-        }
-        prePrRead.push(n);
+        return { ok: true as const, n, deps };
       } catch (error) {
         if (isForbidden(error)) throw error;
-        errors.push(`${targetLabel(n, null)}: reading dependencies failed: ${message(error)}`);
+        return { ok: false as const, error: `${targetLabel(n, null)}: reading dependencies failed: ${message(error)}` };
+      }
+    });
+    for (const outcome of prePrResults) {
+      if (outcome.ok) {
+        if (outcome.deps.native) {
+          reads[String(outcome.n)] = { blockedBy: outcome.deps.blockedBy };
+          native[String(outcome.n)] = true;
+        } else {
+          rows.push({ issue: outcome.n, pr: null, depends_on: issues[String(outcome.n)]!.depends_on ?? [], blocked_by: [], write: false, applied: false, native: false, restack: null, unresolved: [] });
+        }
+        prePrRead.push(outcome.n);
+      } else {
+        errors.push(outcome.error);
       }
     }
   }
