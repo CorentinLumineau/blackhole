@@ -58,7 +58,7 @@ Slice of #2118 (tracked by #2300), issue #2306. Each row maps one scheduled loop
 
 ### Pareto knee mismatch
 
-The loops tool's `loops.json` sets its filing knee at priority >= 50 (`gain * (11 - effort)`), while the plugin's `V-PARETO-03` files at priority >= 30. The same finding can therefore clear the plugin and be dropped by a loop. Owner decision: align the loops to 30, or document 50 as a stricter loop-only knee.
+The loops tool's `loops.json` sets its filing knee at priority >= 50 (`gain * (11 - effort)`), while the plugin's `V-PARETO-03` files at priority >= 30. The same finding can therefore clear the plugin and be dropped by a loop. Owner decision: align the loops to 30, or document 50 as a stricter loop-only knee. `src/skills/pareto/SKILL.md` documents both knees, as a per-runner config value.
 
 ## Review and fix gap fold (#2304)
 
