@@ -1,7 +1,11 @@
 import { describe, expect, test } from 'bun:test';
-import type { QueueIssue } from './campaign-status/types.ts';
+import { validateStateWrite } from './state-write-guard.ts';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import type { Initiative, QueueIssue } from './campaign-status/types.ts';
 import { PR_SIZING_DEFAULTS, type PrSizing } from './pr-sizing.ts';
-import { proposeGroups } from './wave-group.ts';
+import { applyMilestoneDrops, milestoneUnits, proposeGroups } from './wave-group.ts';
 
 const sizing = (over: Partial<PrSizing> = {}): PrSizing => ({ ...PR_SIZING_DEFAULTS, ...over });
 const issue = (extra: QueueIssue = {}): QueueIssue => ({ status: 'ready', ac_count: 2, size: 'size:s', epic_parent: 10, touch_paths: ['scripts/lib/**'], ...extra });
@@ -48,5 +52,75 @@ describe('proposeGroups', () => {
   test('a pair below join_threshold does not join', () => {
     const issues = { '1': issue({ touch_paths: undefined, epic_parent: undefined, milestone: 'M' }), '2': issue({ touch_paths: undefined, epic_parent: undefined, milestone: 'M' }) };
     expect(proposeGroups(issues, sizing(), [1, 2]).map((g) => g.members)).toEqual([[1], [2]]);
+  });
+});
+
+describe('milestoneUnits', () => {
+  const probe = {
+    done: (i: QueueIssue) => i.status === 'merged' || i.status === 'closed',
+    foreign: (i: QueueIssue) => (i.notes ?? '').startsWith('another lane:'),
+    candidate: (i: QueueIssue) => i.status === 'ready',
+  };
+  const ini = (over: Partial<Initiative> = {}, deps?: string[]): Record<string, Initiative> => ({
+    a: { topic: 't', status: 'active', milestones: [{ id: 'M1', issues: [3, 4], status: 'pending', ...(deps ? { depends_on: deps } : {}) }, { id: 'M0', issues: [], status: 'merged' }, { id: 'M2', issues: [], status: 'in-flight' }], ...over },
+  });
+  const issues = { '3': issue(), '4': issue() };
+
+  test('an eligible milestone yields its candidates; M0 and a merged dependency do not block', () => {
+    expect(milestoneUnits(issues, ini({}, ['M0']), probe)).toEqual([{ initiative: 'a', milestone: 'M1', candidates: [3, 4], drops: [] }]);
+  });
+
+  test.each([
+    ['an initiative that is not active', ini({ status: 'proposed' })],
+    ['a dependency that is not merged', ini({}, ['M2'])],
+    ['a milestone that is merged', ini({ milestones: [{ id: 'M1', issues: [3, 4], status: 'merged' }] })],
+    ['a milestone that is closed', ini({ milestones: [{ id: 'M1', issues: [3, 4], status: 'closed' }] })],
+  ])('%s yields nothing', (_, section) => {
+    expect(milestoneUnits(issues, section, probe)).toEqual([]);
+  });
+
+  test('closed, foreign and moved issues are drops; an absent issue and a recorded drop are not', () => {
+    const q = {
+      '3': { status: 'merged' },
+      '4': issue({ notes: 'another lane: x' }),
+      '5': issue({ initiative: 'b', milestone_id: 'Z' }),
+      '6': issue({ initiative: 'a', milestone_id: 'M1' }),
+      '8': { status: 'merged' },
+    } as Record<string, QueueIssue>;
+    const section = ini({ milestones: [{ id: 'M1', issues: [3, 4, 5, 6, 7, 8], status: 'in-flight', dropped: [{ issue: 8, reason: 'closed', at: 't' }] }] });
+    expect(milestoneUnits(q, section, probe)).toEqual([
+      { initiative: 'a', milestone: 'M1', candidates: [6], drops: [{ issue: 3, reason: 'closed' }, { issue: 4, reason: 'claimed-elsewhere' }, { issue: 5, reason: 'moved' }] },
+    ]);
+  });
+});
+
+describe('applyMilestoneDrops', () => {
+  const section = (): Record<string, Initiative> => ({ a: { topic: 't', status: 'active', milestones: [{ id: 'M1', issues: [3, 4], status: 'pending' }] } });
+  const drop = (n: number) => ({ initiative: 'a', milestone: 'M1', issue: n, reason: 'closed' as const });
+
+  test('appends {issue, reason, at}, never edits issues, and is idempotent', () => {
+    const once = applyMilestoneDrops(section(), [drop(3)], 'T1');
+    expect(once.a.milestones[0]).toEqual({ id: 'M1', issues: [3, 4], status: 'pending', dropped: [{ issue: 3, reason: 'closed', at: 'T1' }] });
+    expect(applyMilestoneDrops(once, [drop(3)], 'T2')).toEqual(once);
+  });
+
+  test('closes a milestone when no listed issue is left, and leaves the input untouched', () => {
+    const input = section();
+    const out = applyMilestoneDrops(input, [drop(3), drop(4)], 'T1');
+    expect(out.a.milestones[0].status).toBe('closed');
+    expect(out.a.status).toBe('active');
+    expect(input.a.milestones[0].dropped).toBeUndefined();
+  });
+
+  test('the written queue passes the state write guard', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wave-group-'));
+    try {
+      const tmp = path.join(dir, 'queue.json.tmp');
+      const queue = { issues: { '3': { status: 'merged', initiative: 'a', milestone_id: 'M1' }, '4': { status: 'ready' } }, initiatives: applyMilestoneDrops(section(), [drop(3)], 'T1') };
+      fs.writeFileSync(tmp, JSON.stringify(queue));
+      expect(validateStateWrite({ tmpPath: tmp, livePath: null, entityKey: 'issues' })).toEqual({ ok: true });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
