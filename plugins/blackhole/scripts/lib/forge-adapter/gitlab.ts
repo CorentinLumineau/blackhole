@@ -67,9 +67,10 @@ type GlabMrRow = {
   has_conflicts?: boolean;
 };
 
-/** One row of `GET merge_requests/:iid/blocks`: a merge request that blocks this one. */
+/** One row of a merge-request or issue notes listing. */
 type GlabNote = { id: number; body?: string | null; created_at?: string | null; system?: boolean; author?: { id?: number; username?: string } | null };
 
+/** One row of `GET merge_requests/:iid/blocks`: a merge request that blocks this one. */
 type GlabBlockRow = { id: number; blocking_merge_request: { iid: number; references?: { full?: string } } };
 
 const glabApiJson = <T>(endpoint: string, method = 'GET'): T => {
@@ -379,7 +380,7 @@ export class GitLabForgeAdapter implements ForgeAdapter {
       try {
         level = glabApiJson<{ access_level?: number }>(`projects/${encodeURIComponent(this.repo)}/members/all/${authorId}`)?.access_level ?? 0;
       } catch (error) {
-        if (!/404/.test(String(error))) throw error;
+        if (!isUnavailable(String(error))) throw error;
       }
       const association = level >= 50 ? 'OWNER' : level >= 30 ? 'COLLABORATOR' : 'NONE';
       associations.set(authorId, association);

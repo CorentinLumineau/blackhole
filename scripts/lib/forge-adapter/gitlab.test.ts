@@ -556,7 +556,7 @@ describe('GitLabForgeAdapter claim and release', () => {
 
     test('a 404 member lookup reads as NONE', async () => {
       apiSpy = spyOn(glabCli, 'runGlabText').mockImplementation(((args: string[]) => {
-        if (args[1].includes('/members/all/')) throw new Error('glab: 404 Not Found');
+        if (args[1].includes('/members/all/')) throw new Error('glab: HTTP 404: 404 Not Found');
         return JSON.stringify([note(1, 9)]);
       }) as never);
       expect((await adapter.issueComments(7)).map((c) => c.authorAssociation)).toEqual(['NONE']);
@@ -568,6 +568,14 @@ describe('GitLabForgeAdapter claim and release', () => {
         return JSON.stringify([note(1, 9)]);
       }) as never);
       await expect(adapter.issueComments(7)).rejects.toThrow('500');
+    });
+
+    test('a failure that merely contains 404 (a project path) is not a 404 and throws', async () => {
+      apiSpy = spyOn(glabCli, 'runGlabText').mockImplementation(((args: string[]) => {
+        if (args[1].includes('/members/all/')) throw new Error('glab: HTTP 500: group/app-404 Internal Server Error');
+        return JSON.stringify([note(1, 9)]);
+      }) as never);
+      await expect(adapter.issueComments(7)).rejects.toThrow('app-404');
     });
 
     test('a failed read throws instead of answering an empty list', async () => {

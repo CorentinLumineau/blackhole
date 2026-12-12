@@ -422,7 +422,7 @@ export class GiteaForgeAdapter implements ForgeAdapter {
       try {
         permission = runGtApiJson<{ permission?: string }>('GET', `repos/${this.apiSlug()}/collaborators/${encodeURIComponent(login)}/permission`).data?.permission ?? 'none';
       } catch (error) {
-        if (!/HTTP 404/.test(String(error))) throw error;
+        if (!isUnavailable(String(error))) throw error;
       }
       const association = GITEA_PERMISSION_ASSOCIATION[permission] ?? 'NONE';
       associations.set(login, association);
