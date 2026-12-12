@@ -30,4 +30,25 @@ describe('merge-risk CLI', () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+  test('reads the release block through the shared contract reader', () => {
+    const dir = makeTempDir('merge-risk-cli-config');
+    try {
+      const files = path.join(dir, 'files.json');
+      fs.writeFileSync(files, JSON.stringify({ files: [{ path: 'docs/x.md', status: 'M' }] }));
+      const held = path.join(dir, 'held.json');
+      fs.writeFileSync(held, JSON.stringify({ release: { version_bump: 'per-pr', hold_paths: ['docs/**'] } }));
+      const r1 = spawnSync('bun', ['run', script, '--files', files, '--config', held], { encoding: 'utf-8' });
+      expect(r1.status).toBe(1);
+      expect(JSON.parse(r1.stdout).automerge).toBe(false);
+      expect(spawnSync('bun', ['run', script, '--files', files], { encoding: 'utf-8' }).status).toBe(0);
+
+      const malformed = path.join(dir, 'malformed.json');
+      fs.writeFileSync(malformed, JSON.stringify({ release: { pr_trailers: 'x' } }));
+      const r2 = spawnSync('bun', ['run', script, '--files', files, '--config', malformed], { encoding: 'utf-8' });
+      expect(r2.status).toBe(2);
+      expect(r2.stderr).toContain('release.pr_trailers');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
