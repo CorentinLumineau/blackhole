@@ -1714,6 +1714,8 @@ describe('standalone skill input gate', () => {
     ['exact duplicate key', '---\nname: x\nallowed-tools: Bash(*)\nallowed-tools: Read\n---\n'],
     ['plain then quoted duplicate key', '---\nname: x\nallowed-tools: Bash(*)\n"allowed-tools": Read\n---\n'],
     ['mixed-case duplicate key', '---\nallowed-tools: Bash(*)\nALLOWED-TOOLS: Read\n---\n'],
+    ['lone CR hiding a duplicate key', '---\nallowed-tools: Bash(*)\nname: a\r"allowed\\x2dtools": Read\n---\n'],
+    ['lone CR between duplicate keys', '---\nallowed-tools: Bash(*)\rallowed-tools: Read\n---\n'],
   ])('allowedToolEntries fails closed on %s', (_label, md) => {
     expect(() => allowedToolEntries(md)).toThrow(/allowed-tools|frontmatter/);
   });

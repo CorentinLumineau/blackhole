@@ -25,6 +25,8 @@ const PLAIN_KEY = /^([A-Za-z0-9_][\w.-]*)[ \t]*:(?:[ \t]|$)/;
 /** The YAML between a SKILL.md's frontmatter fences (trailing whitespace tolerated, as readers do), or
  * `undefined` when the first non-blank line lacks `---`; a malformed opener or no closing fence throws. */
 const frontmatterBlock = (skillMd: string): string | undefined => {
+  // Bun.YAML.parse breaks lines on a lone CR too; the line-based guards below would not see past it.
+  if (/\r(?!\n)/.test(skillMd)) throw new Error('allowed-tools: SKILL.md contains a lone carriage return');
   const lines = skillMd.replace(/^﻿/, '').split(/\r?\n/);
   const start = lines.findIndex((l) => l.trim() !== '');
   if (start < 0 || !lines[start]!.startsWith('---')) return undefined;
