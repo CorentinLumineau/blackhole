@@ -153,3 +153,37 @@ describe('purity and shape', () => {
     }
   });
 });
+
+describe('started milestones', () => {
+  const pending = (issues: number[], extra: Record<string, unknown> = {}) => ({ id: 'M1', issues, status: 'pending', ...extra });
+  const q = () => queue({ 1: topic(), 2: topic(), 3: topic({ labels: ['app:api'] }) });
+
+  test('an in-flight milestone keeps its issues out of the proposal as started-milestone', () => {
+    const p = designInitiative(q(), sizing, [pending([1, 2], { status: 'in-flight' })]);
+    expect(p.excluded.filter((e) => e.reason === 'started-milestone').map((e) => e.issue)).toEqual([1, 2]);
+    expect(ids(p)).toEqual([[3]]);
+  });
+  test('a pending milestone with a tagged member entry is started too', () => {
+    const issues = { ...q(), 1: entry({ ...topic(), initiative: 'x', milestone_id: 'M1' }) };
+    const p = designInitiative(issues, sizing, [pending([1, 2])]);
+    expect(p.excluded.find((e) => e.issue === 2)?.reason).toBe('started-milestone');
+  });
+  test('new ids continue after the highest existing id and the input is untouched', () => {
+    const existing = [pending([1], { status: 'merged' }), { id: 'M4', issues: [9], status: 'in-flight' }];
+    const before = structuredClone(existing);
+    const p = designInitiative(q(), sizing, existing);
+    expect(p.milestones.every((m) => /^M([5-9])$/.test(m.id))).toBe(true);
+    expect(p.milestones[0].id).toBe('M5');
+    expect(existing).toEqual(before);
+  });
+  test('without existing the output equals the plain design, and a pending untouched milestone changes nothing', () => {
+    expect(designInitiative(q(), sizing, [])).toEqual(designInitiative(q(), sizing));
+    expect(ids(designInitiative(q(), sizing, [pending([1, 2])]))).toEqual(ids(designInitiative(q(), sizing)));
+  });
+  test('the design modules import no claim or forge module', () => {
+    for (const f of ['lib/initiative-design.ts', 'initiative-design.ts']) {
+      const imports = fs.readFileSync(path.join(import.meta.dir, '..', f), 'utf8').split('\n').filter((l) => /^import /.test(l));
+      expect(imports.filter((l) => /claim|forge-adapter/.test(l))).toEqual([]);
+    }
+  });
+});
