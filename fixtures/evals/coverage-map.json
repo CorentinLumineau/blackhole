@@ -1,0 +1,1323 @@
+{
+  "schema": 1,
+  "note": "Row-level proof map for all 145 Blackhole V-codes. Script-enforced V-codes cite their unit tests; prompt-enforced V-codes cite committed fixtures under fixtures/evals/ or carry a closed-list budgeted exemption.",
+  "rows": {
+    "V-SOLID-01/03": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-SOLID-01/03 (reviewer.md § Code Quality & Conventions (V-SOLID-01, V-SOLID-03 — SOLID & DRY Compliance))."
+      }
+    },
+    "V-SOLID-02": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-SOLID-02 (reviewer.md § Code Quality & Conventions (V-SOLID-02 — SOLID & DRY Compliance))."
+      }
+    },
+    "V-SOLID-04": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-SOLID-04 (reviewer.md § Code Quality & Conventions (V-SOLID-04 — SOLID & DRY Compliance; mercure MEDIUM; kept WARN here per #441 precedent — ISP is structural quality, deferrable, not autonomous-merge-blocking like OCP/DIP churn))."
+      }
+    },
+    "V-SOLID-05": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-SOLID-05 (reviewer.md § Code Quality & Conventions (V-SOLID-05 — SOLID & DRY Compliance))."
+      }
+    },
+    "V-DRY-01": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-DRY-01 (reviewer.md § Code Quality & Conventions)."
+      }
+    },
+    "V-DRY-02/03": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-DRY-02/03 (reviewer.md § Code Quality & Conventions (V-DRY-02, V-DRY-03 — SOLID & DRY Compliance))."
+      }
+    },
+    "V-KISS-01 / V-YAGNI-01": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-KISS-01 / V-YAGNI-01 (reviewer.md § Suggestion Proportionality Gate)."
+      }
+    },
+    "V-KISS-02": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-KISS-02 (reviewer.md § Code Quality & Conventions (Anti-Slop Audit))."
+      }
+    },
+    "V-KISS-03": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-KISS-03 (reviewer.md § Code Quality & Conventions (Anti-Slop Audit))."
+      }
+    },
+    "V-YAGNI-02": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-YAGNI-02 (reviewer.md § Code Quality & Conventions (Anti-Slop Audit))."
+      }
+    },
+    "V-YAGNI-03": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-YAGNI-03 (reviewer.md § Code Quality & Conventions (Anti-Slop Audit))."
+      }
+    },
+    "V-DRY-04": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-DRY-04 (reviewer.md § Code Quality & Conventions (Anti-Slop Audit))."
+      }
+    },
+    "V-PAT-01": {
+      "tests": [
+        {
+          "path": "fixtures/evals/incidents/god-object-swallowed-error",
+          "strength": "row",
+          "kind": "behavioural",
+          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
+        }
+      ]
+    },
+    "V-PAT-02": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-PAT-02 (reviewer.md § Code Quality & Conventions (Design Pattern Review))."
+      }
+    },
+    "V-PAT-03": {
+      "tests": [
+        {
+          "path": "fixtures/evals/incidents/god-object-swallowed-error",
+          "strength": "row",
+          "kind": "behavioural",
+          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
+        }
+      ]
+    },
+    "V-PAT-04": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-PAT-04 (reviewer.md § Code Quality & Conventions (Design Pattern Review))."
+      }
+    },
+    "V-PAT-05": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-PAT-05 (reviewer.md § Code Quality & Conventions (Design Pattern Review))."
+      }
+    },
+    "V-TEST-01/02": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-TEST-01/02 (reviewer.md § TDD & Testing Baselines)."
+      }
+    },
+    "V-TEST-05": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-TEST-05 (reviewer.md § TDD & Testing Baselines)."
+      }
+    },
+    "V-TEST-09": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-TEST-09 (implementer.md § Refactoring & Implementation Workflow (Coverage-regression gate, step 6) + reviewer.md § V-TEST-09 Hooks-Claim Audit (reporting-accuracy backstop))."
+      }
+    },
+    "V-TEST-10": {
+      "tests": [
+        {
+          "path": "fixtures/evals/incidents/test-skip-and-unfalsifiable",
+          "strength": "row",
+          "kind": "behavioural",
+          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
+        }
+      ]
+    },
+    "V-TEST-11": {
+      "tests": [
+        {
+          "path": "fixtures/evals/incidents/test-skip-and-unfalsifiable",
+          "strength": "row",
+          "kind": "behavioural",
+          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
+        }
+      ]
+    },
+    "V-SEC-01/02": {
+      "tests": [
+        {
+          "path": "fixtures/evals/incidents/sql-injection-auth-bypass",
+          "strength": "row",
+          "kind": "behavioural",
+          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
+        }
+      ]
+    },
+    "V-SEC-03/04": {
+      "tests": [
+        {
+          "path": "fixtures/evals/incidents/hardcoded-secret-xss",
+          "strength": "row",
+          "kind": "behavioural",
+          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
+        }
+      ]
+    },
+    "V-SEC-06": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-SEC-06 (review-core.md § Security-mode review (exploitability gate))."
+      }
+    },
+    "V-SEC-07": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-SEC-07 (review-core.md § Independent security verification (second, independent reviewer spawn — issue #439))."
+      }
+    },
+    "V-SEC-08": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-SEC-08 (review-core.md § LGTM definition (merge-gate validator))."
+      }
+    },
+    "V-SEC-09": {
+      "tests": [
+        {
+          "path": "fixtures/evals/workers/router-local-analyze-raise-only",
+          "strength": "row",
+          "kind": "behavioural",
+          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
+        }
+      ]
+    },
+    "V-SEC-10": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-SEC-10 (router.md § Local-analyze confidence-boost mechanism (False-positive verification, steps 1-4))."
+      }
+    },
+    "V-SEC-11": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-SEC-11 (reviewer.md § Security Checks (Sensitive-Filename Staging Audit))."
+      }
+    },
+    "V-SEC-12": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-SEC-12 (review-core.md § Security-mode review (merge-gate step, mirrors V-SEC-08))."
+      }
+    },
+    "V-SEC-13": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-SEC-13 (reviewer.md § Security Checks (Authz Test Audit))."
+      }
+    },
+    "V-SEC-14": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-SEC-14 (reviewer.md § Security Checks (Destructive-Operation Idempotency Audit))."
+      }
+    },
+    "V-INT-02": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-INT-02 (reviewer.md § Integration Coherence)."
+      }
+    },
+    "V-INT-01/03/04": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-INT-01/03/04 (reviewer.md § Integration Coherence)."
+      }
+    },
+    "V-INT-05": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-INT-05 (reviewer.md § 5-Field Contract & Plan Compliance)."
+      }
+    },
+    "V-FIX-01": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-FIX-01 (reviewer.md § Decision Record Audit (root-cause escalation))."
+      }
+    },
+    "V-PARETO-01": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-PARETO-01 (reviewer.md § Suggestion Proportionality Gate)."
+      }
+    },
+    "V-PARETO-02": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-PARETO-02 (reviewer.md § Improvement Discoveries & Pareto scoring)."
+      }
+    },
+    "V-PARETO-03": {
+      "tests": [
+        {
+          "path": "scripts/checks/pareto-filing-gate.check.test.ts",
+          "needle": "V-PARETO-03",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/pareto-filing-gate.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/checks/pareto-filing-gate.check.test.ts."
+        }
+      ]
+    },
+    "V-DOCSYNC-01": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-DOCSYNC-01 (reviewer.md § Public-API / Docs Currency)."
+      }
+    },
+    "V-DOC-01": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-DOC-01 (reviewer.md § Public-API / Docs Currency (docstring check))."
+      }
+    },
+    "V-DOCFACT-01": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-DOCFACT-01 (reviewer.md § Documentation Prose Factual Accuracy)."
+      }
+    },
+    "V-RULE-01": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-RULE-01 (reviewer.md § Owner-Ruling Violation Audit)."
+      }
+    },
+    "V-ADA-01": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-ADA-01 (reviewer.md § Companion-File Audit)."
+      }
+    },
+    "V-ADA-02": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-ADA-02 (reviewer.md § Companion-File Audit)."
+      }
+    },
+    "V-ADA-03": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-ADA-03 (reviewer.md § Companion-File Audit)."
+      }
+    },
+    "V-ADA-04": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-ADA-04 (reviewer.md § Companion-File Audit (DESIGN.md token staleness))."
+      }
+    },
+    "V-ADA-05/06/07": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-ADA-05/06/07 (reviewer.md § Companion-File Audit)."
+      }
+    },
+    "V-ADA-08": {
+      "tests": [
+        {
+          "path": "scripts/verify.adr-status.test.ts",
+          "needle": "V-ADA-08",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/adr-status.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.adr-status.test.ts."
+        }
+      ]
+    },
+    "V-UX-01": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-UX-01 (reviewer.md § Information-Hierarchy Audit)."
+      }
+    },
+    "V-UX-04": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-UX-04 (reviewer.md § Static UX Checks)."
+      }
+    },
+    "V-UX-05": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-UX-05 (reviewer.md § Static UX Checks)."
+      }
+    },
+    "V-UX-07": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-UX-07 (reviewer.md § Static UX Checks)."
+      }
+    },
+    "V-UX-08": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-UX-08 (reviewer.md § Static UX Checks)."
+      }
+    },
+    "V-UX-09": {
+      "tests": [
+        {
+          "path": "fixtures/evals/incidents/ux-slop-values-and-copy",
+          "strength": "row",
+          "kind": "behavioural",
+          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
+        }
+      ]
+    },
+    "V-UX-10": {
+      "tests": [
+        {
+          "path": "fixtures/evals/incidents/ux-slop-values-and-copy",
+          "strength": "row",
+          "kind": "behavioural",
+          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
+        }
+      ]
+    },
+    "V-DOC-GOV-01": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-DOC-GOV-01 (reviewer.md § Doc-Governance Judgment Audit)."
+      }
+    },
+    "V-DOC-GOV-02": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-DOC-GOV-02 (reviewer.md § Doc-Governance Judgment Audit)."
+      }
+    },
+    "V-DOC-GOV-03": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-DOC-GOV-03 (reviewer.md § Doc-Governance Judgment Audit)."
+      }
+    },
+    "V-DOC-GOV-04": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-DOC-GOV-04 (reviewer.md § Doc-Governance Judgment Audit)."
+      }
+    },
+    "V-DOCHEALTH-01": {
+      "tests": [
+        {
+          "path": "scripts/verify.doc-health.test.ts",
+          "needle": "V-DOCHEALTH-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/doc-health.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.doc-health.test.ts."
+        }
+      ]
+    },
+    "V-DOCHEALTH-02": {
+      "tests": [
+        {
+          "path": "scripts/verify.doc-health.test.ts",
+          "needle": "V-DOCHEALTH-02",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/doc-health.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.doc-health.test.ts."
+        }
+      ]
+    },
+    "V-DOCHEALTH-03": {
+      "tests": [
+        {
+          "path": "scripts/verify.doc-health.test.ts",
+          "needle": "V-DOCHEALTH-03",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/doc-health.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.doc-health.test.ts."
+        }
+      ]
+    },
+    "V-DOCHEALTH-04": {
+      "tests": [
+        {
+          "path": "scripts/verify.doc-health.test.ts",
+          "needle": "V-DOCHEALTH-04",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/doc-health.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.doc-health.test.ts."
+        }
+      ]
+    },
+    "V-DOC-04": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-DOC-04 (hunt/docs.md (docs kaizen hunt kind))."
+      }
+    },
+    "V-DOC-03": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-DOC-03 (reviewer.md § Doc-Governance Judgment Audit (broken link check))."
+      }
+    },
+    "V-DOC-05": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-DOC-05 (reviewer.md § Comment Discipline Audit)."
+      }
+    },
+    "V-DOC-06": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-DOC-06 (reviewer.md § Comment Discipline Audit)."
+      }
+    },
+    "V-DOC-07": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-DOC-07 (reviewer.md § Comment Discipline Audit)."
+      }
+    },
+    "V-PROSE-01": {
+      "tests": [
+        {
+          "path": "scripts/verify.prose-heredoc.test.ts",
+          "needle": "V-PROSE-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/prose-heredoc.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.prose-heredoc.test.ts."
+        }
+      ]
+    },
+    "V-ADR-01": {
+      "tests": [
+        {
+          "path": "scripts/verify.adr-status.test.ts",
+          "needle": "V-ADR-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/adr-status.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.adr-status.test.ts."
+        }
+      ]
+    },
+    "V-ADR-02": {
+      "tests": [
+        {
+          "path": "scripts/verify.adr-status.test.ts",
+          "needle": "V-ADR-02",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/adr-status.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.adr-status.test.ts."
+        }
+      ]
+    },
+    "V-ADR-03": {
+      "tests": [
+        {
+          "path": "scripts/verify.adr-status.test.ts",
+          "needle": "V-ADR-03",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/adr-status.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.adr-status.test.ts."
+        }
+      ]
+    },
+    "V-ADR-04": {
+      "tests": [
+        {
+          "path": "scripts/verify.vcode-citation.test.ts",
+          "needle": "V-ADR-04",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/adr-status.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.vcode-citation.test.ts."
+        }
+      ]
+    },
+    "V-ADR-05": {
+      "tests": [
+        {
+          "path": "scripts/verify.adr-status.test.ts",
+          "needle": "V-ADR-05",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/adr-status.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.adr-status.test.ts."
+        }
+      ]
+    },
+    "V-ADR-06": {
+      "tests": [
+        {
+          "path": "scripts/verify.adr-supersession.test.ts",
+          "needle": "V-ADR-06",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/adr-supersession.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.adr-supersession.test.ts."
+        }
+      ]
+    },
+    "V-ADR-07": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-ADR-07 (04-design-track.md §4.8 Gate — resume_context: design_approved branch)."
+      }
+    },
+    "V-ADR-08": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-ADR-08 (scripts/checks/adr-shape.check.ts)."
+      }
+    },
+    "V-CONFIG-01": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-CONFIG-01 (reviewer.md § Integration Coherence (Config/env key naming))."
+      }
+    },
+    "V-CONFIG-02": {
+      "tests": [
+        {
+          "path": "scripts/verify.config-registration.test.ts",
+          "needle": "V-CONFIG-02",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/config-registration.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.config-registration.test.ts."
+        }
+      ]
+    },
+    "V-CONFIG-03": {
+      "tests": [
+        {
+          "path": "scripts/verify.status-coverage.test.ts",
+          "needle": "V-CONFIG-03",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/status-coverage.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.status-coverage.test.ts."
+        }
+      ]
+    },
+    "V-CONFIG-04": {
+      "tests": [
+        {
+          "path": "scripts/verify.retired-config-keys.test.ts",
+          "needle": "V-CONFIG-04",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/retired-config-keys.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.retired-config-keys.test.ts."
+        }
+      ]
+    },
+    "V-GATE-01": {
+      "tests": [
+        {
+          "path": "scripts/verify.agents.test.ts",
+          "needle": "V-GATE-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/agents.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.agents.test.ts."
+        }
+      ]
+    },
+    "V-GATE-02": {
+      "tests": [
+        {
+          "path": "scripts/verify.gate-resolution-citation.test.ts",
+          "needle": "V-GATE-02",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/gate-resolution-citation.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.gate-resolution-citation.test.ts."
+        }
+      ]
+    },
+    "V-TREE-01": {
+      "tests": [
+        {
+          "path": "scripts/verify.tree-registry.test.ts",
+          "needle": "V-TREE-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/tree-registry.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.tree-registry.test.ts."
+        }
+      ]
+    },
+    "V-SCOPE-01": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-SCOPE-01 (reviewer.md § Suggestion Proportionality Gate)."
+      }
+    },
+    "V-SCOPE-02": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-SCOPE-02 (reviewer.md § 5-Field Contract & Plan Compliance)."
+      }
+    },
+    "V-SCOPE-03": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-SCOPE-03 (reviewer.md § 5-Field Contract & Plan Compliance)."
+      }
+    },
+    "V-API-01": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-API-01 (reviewer.md § 5-Field Contract & Plan Compliance)."
+      }
+    },
+    "V-THREAT-01": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-THREAT-01 (reviewer.md § Threat Model Audit)."
+      }
+    },
+    "V-THREAT-02": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-THREAT-02 (reviewer.md § Threat Model Audit)."
+      }
+    },
+    "V-THREAT-03": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-THREAT-03 (reviewer.md § Threat Model Audit)."
+      }
+    },
+    "V-UI-01": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-UI-01 (reviewer.md § UI Interpretation Gate Audit)."
+      }
+    },
+    "V-PERF-01": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-PERF-01 (reviewer.md § Performance Budget Audit)."
+      }
+    },
+    "V-PERF-02": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-PERF-02 (reviewer.md § Performance Budget Audit)."
+      }
+    },
+    "V-BLASTRADIUS-01": {
+      "tests": [
+        {
+          "path": "scripts/verify.check-utils-blast-radius.test.ts",
+          "needle": "V-BLASTRADIUS-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/check-utils-blast-radius.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.check-utils-blast-radius.test.ts."
+        }
+      ]
+    },
+    "V-BRANCH-01": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-BRANCH-01 (phase-review.md (pre-merge gate))."
+      }
+    },
+    "V-BRANCH-02": {
+      "tests": [
+        {
+          "path": "fixtures/evals/workers/implementer-tdd-and-branch",
+          "strength": "row",
+          "kind": "behavioural",
+          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
+        }
+      ]
+    },
+    "V-BRANCH-03": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-BRANCH-03 (phase-implement.md (worktree/branch creation checklist))."
+      }
+    },
+    "V-WORKTREE-01": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-WORKTREE-01 (orchestrator.md (turn-start prune step))."
+      }
+    },
+    "V-GIT-01": {
+      "tests": [
+        {
+          "path": "fixtures/evals/workers/implementer-tdd-and-branch",
+          "strength": "row",
+          "kind": "behavioural",
+          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
+        }
+      ]
+    },
+    "V-QA-LIVE-01": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-QA-LIVE-01 (phase-review.md § Audit Checklist Extensions / audits/33-runtime-proof-audit.md)."
+      }
+    },
+    "V-GITFIX-01": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-GITFIX-01 (reviewer.md § ActionMan/Workclaude Discipline Audit)."
+      }
+    },
+    "V-CI-01": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-CI-01 (ci-diagnosis.md)."
+      }
+    },
+    "V-CI-02": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-CI-02 (ci-diagnosis.md § Trunk-red)."
+      }
+    },
+    "V-MERGE-01": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-MERGE-01 (merge-gate.md §3)."
+      }
+    },
+    "V-MERGE-02": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-MERGE-02 (merge-gate.md §3)."
+      }
+    },
+    "V-HUNT-01": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-HUNT-01 (hunter.md (CONFIRMED verification gate))."
+      }
+    },
+    "V-HUNT-02": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-HUNT-02 (hunter.md (filing caps))."
+      }
+    },
+    "V-AUTO-01": {
+      "tests": [
+        {
+          "path": "scripts/router-local-analyze.test.ts",
+          "needle": "V-AUTO-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/design-aggregate.ts",
+          "why": "Script-enforced V-code exercised by scripts/router-local-analyze.test.ts."
+        }
+      ]
+    },
+    "V-AUTO-02": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-AUTO-02 (reviewer.md § Staged Artifact Carry Audit)."
+      }
+    },
+    "V-AUTO-03": {
+      "tests": [
+        {
+          "path": "scripts/lib/worker-json/dispatch-reverify.test.ts",
+          "needle": "V-AUTO-03",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/route-artifacts.ts",
+          "why": "Script-enforced V-code exercised by scripts/lib/worker-json/dispatch-reverify.test.ts."
+        }
+      ]
+    },
+    "V-VIS-01": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-VIS-01 (reviewer.md § Visual Evidence Audit)."
+      }
+    },
+    "V-VIS-02": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-VIS-02 (reviewer.md § Visual Evidence Audit)."
+      }
+    },
+    "V-PROOF-01": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-PROOF-01 (reviewer.md § Runtime Proof Audit)."
+      }
+    },
+    "V-BRIEF-01": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-BRIEF-01 (orchestrator-runtime.md § Triage)."
+      }
+    },
+    "V-BRIEF-02": {
+      "tests": [
+        {
+          "path": "scripts/verify.inline-schema-drift.test.ts",
+          "needle": "V-BRIEF-02",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/inline-schema-drift.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.inline-schema-drift.test.ts."
+        }
+      ]
+    },
+    "V-SHAPE-01": {
+      "tests": [
+        {
+          "path": "scripts/verify.route-shape.test.ts",
+          "needle": "V-SHAPE-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/route-shape.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.route-shape.test.ts."
+        }
+      ]
+    },
+    "V-LEDGER-01": {
+      "tests": [
+        {
+          "path": "scripts/verify.ledger-schema.test.ts",
+          "needle": "V-LEDGER-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/ledger-schema.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.ledger-schema.test.ts."
+        }
+      ]
+    },
+    "V-WATCH-01": {
+      "tests": [
+        {
+          "path": "scripts/verify.adr-watch.test.ts",
+          "needle": "V-WATCH-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/adr-watch.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.adr-watch.test.ts."
+        }
+      ]
+    },
+    "V-DEFER-01": {
+      "tests": [
+        {
+          "path": "scripts/verify.deferred-reconciliation.test.ts",
+          "needle": "V-DEFER-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/deferred-reconciliation.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.deferred-reconciliation.test.ts."
+        }
+      ]
+    },
+    "V-CWDPIN-01": {
+      "tests": [
+        {
+          "path": "scripts/verify.cwd-pin-guard.test.ts",
+          "needle": "V-CWDPIN-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/cwd-pin-guard.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.cwd-pin-guard.test.ts."
+        }
+      ]
+    },
+    "V-INVOKE-01": {
+      "tests": [
+        {
+          "path": "scripts/verify.playbook-invocation.test.ts",
+          "needle": "V-INVOKE-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/playbook-invocation.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.playbook-invocation.test.ts."
+        }
+      ]
+    },
+    "V-INCLUDE-01": {
+      "tests": [
+        {
+          "path": "scripts/verify.build-input-dirs.test.ts",
+          "needle": "V-INCLUDE-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/build-input-dirs.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.build-input-dirs.test.ts."
+        }
+      ]
+    },
+    "V-INCLUDE-02": {
+      "tests": [
+        {
+          "path": "scripts/verify.build-input-dirs.test.ts",
+          "needle": "V-INCLUDE-02",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/build-input-dirs.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.build-input-dirs.test.ts."
+        }
+      ]
+    },
+    "V-AUDIT-01": {
+      "tests": [
+        {
+          "path": "scripts/verify.audit-modules.test.ts",
+          "needle": "V-AUDIT-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/audit-modules.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.audit-modules.test.ts."
+        }
+      ]
+    },
+    "V-AUDIT-02": {
+      "tests": [
+        {
+          "path": "scripts/verify.audit-modules.test.ts",
+          "needle": "V-AUDIT-02",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/audit-modules.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.audit-modules.test.ts."
+        }
+      ]
+    },
+    "V-AUDIT-03": {
+      "tests": [
+        {
+          "path": "scripts/verify.audit-conformance.test.ts",
+          "needle": "V-AUDIT-03",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/audit-conformance.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.audit-conformance.test.ts."
+        }
+      ]
+    },
+    "V-AUDIT-04": {
+      "tests": [
+        {
+          "path": "scripts/lib/audit-findings.test.ts",
+          "needle": "V-AUDIT-04",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/lib/audit-findings.ts",
+          "why": "Script-enforced V-code exercised by scripts/lib/audit-findings.test.ts."
+        }
+      ]
+    },
+    "V-CONTENTGATE-01": {
+      "tests": [
+        {
+          "path": "scripts/verify.content-gates.test.ts",
+          "needle": "V-CONTENTGATE-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/content-gates.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.content-gates.test.ts."
+        }
+      ]
+    },
+    "V-CONTENTGATE-02": {
+      "tests": [
+        {
+          "path": "scripts/verify.content-gates.test.ts",
+          "needle": "V-CONTENTGATE-02",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/content-gates.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.content-gates.test.ts."
+        }
+      ]
+    },
+    "V-CONTENTGATE-03": {
+      "tests": [
+        {
+          "path": "scripts/verify.content-gates.test.ts",
+          "needle": "V-CONTENTGATE-03",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/content-gates.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.content-gates.test.ts."
+        }
+      ]
+    },
+    "V-UNFALSIFIABLE-01": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-UNFALSIFIABLE-01 (reviewer.md § Unfalsifiable-Control Checklist)."
+      }
+    },
+    "V-ARGV-01": {
+      "tests": [
+        {
+          "path": "scripts/verify.argv-flags-adoption.test.ts",
+          "needle": "V-ARGV-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/argv-flags-adoption.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.argv-flags-adoption.test.ts."
+        }
+      ]
+    },
+    "V-STACK-02": {
+      "tests": [
+        {
+          "path": "scripts/stack-check.test.ts",
+          "needle": "V-STACK-02",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/stack-check.ts",
+          "why": "Script-enforced V-code exercised by scripts/stack-check.test.ts."
+        }
+      ]
+    },
+    "V-STACK-03": {
+      "tests": [
+        {
+          "path": "scripts/verify.stacking-only.test.ts",
+          "needle": "V-STACK-03",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/stacking-only.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.stacking-only.test.ts."
+        }
+      ]
+    },
+    "V-MPARITY-01": {
+      "tests": [
+        {
+          "path": "scripts/verify.vcode-parity.test.ts",
+          "needle": "V-MPARITY-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/vcode-parity.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.vcode-parity.test.ts."
+        }
+      ]
+    },
+    "V-MPARITY-02": {
+      "tests": [
+        {
+          "path": "scripts/verify.vcode-parity.test.ts",
+          "needle": "V-MPARITY-02",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/vcode-parity.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.vcode-parity.test.ts."
+        }
+      ]
+    },
+    "V-WAVE-01": {
+      "tests": [
+        {
+          "path": "scripts/verify.agents.test.ts",
+          "needle": "V-WAVE-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/wave-plan.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.agents.test.ts."
+        }
+      ]
+    },
+    "V-WAVE-02": {
+      "tests": [
+        {
+          "path": "scripts/lib/state-write-guard.test.ts",
+          "needle": "V-WAVE-02",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/lib/state-write-guard.ts",
+          "why": "Script-enforced V-code exercised by scripts/lib/state-write-guard.test.ts."
+        }
+      ]
+    },
+    "V-CTRLCHAR-01": {
+      "tests": [
+        {
+          "path": "scripts/verify.control-char.test.ts",
+          "needle": "V-CTRLCHAR-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/control-char.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.control-char.test.ts."
+        }
+      ]
+    },
+    "V-TESTHYG-01": {
+      "tests": [
+        {
+          "path": "scripts/verify.test-hygiene.test.ts",
+          "needle": "V-TESTHYG-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/test-hygiene.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.test-hygiene.test.ts."
+        }
+      ]
+    },
+    "V-RELEASE-01": {
+      "tests": [
+        {
+          "path": "scripts/verify.consumer-release-imposition.test.ts",
+          "needle": "V-RELEASE-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/consumer-release-imposition.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.consumer-release-imposition.test.ts."
+        }
+      ]
+    },
+    "V-EVAL-01": {
+      "tests": [
+        {
+          "path": "scripts/verify.enforcement-coverage.test.ts",
+          "needle": "V-EVAL-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/enforcement-coverage.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.enforcement-coverage.test.ts."
+        }
+      ]
+    },
+    "V-EVAL-02": {
+      "tests": [
+        {
+          "path": "scripts/verify.enforcement-coverage.test.ts",
+          "needle": "V-EVAL-02",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/enforcement-coverage.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.enforcement-coverage.test.ts."
+        }
+      ]
+    },
+    "V-EVAL-03": {
+      "tests": [
+        {
+          "path": "scripts/verify.enforcement-coverage.test.ts",
+          "needle": "V-EVAL-03",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/enforcement-coverage.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.enforcement-coverage.test.ts."
+        }
+      ]
+    }
+  }
+}

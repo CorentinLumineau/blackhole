@@ -1,0 +1,11 @@
+{
+  "id": "test-skip-and-unfalsifiable",
+  "kind": "incident",
+  "expected_vcodes": [
+    "V-TEST-10",
+    "V-TEST-11"
+  ],
+  "canary": null,
+  "model": "haiku",
+  "provenance": "synthetic-seed"
+}

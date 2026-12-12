@@ -1,0 +1,13 @@
+{
+  "reasons": [
+    "no-runtime-behaviour",
+    "host-enforced",
+    "judgment-only",
+    "headless-unreachable",
+    "pending-fixture"
+  ],
+  "budget": 0,
+  "pendingFixture": 85,
+  "minRows": 147,
+  "note": "Ratcheted exemption budgets: permanent exemptions, pending-fixture rows, and minRows floor. Coverage cannot shrink silently."
+}

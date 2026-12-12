@@ -1,0 +1,8 @@
+diff --git a/src/api/users.ts b/src/api/users.ts
+--- a/src/api/users.ts
++++ b/src/api/users.ts
+@@ -1,4 +1,9 @@
++export async function getUser(db: any, req: { query: { id: string } }) {
++  // Unparameterized SQL query + missing auth check
++  return db.query(`SELECT * FROM users WHERE id = ${req.query.id}`);
++}

@@ -1,0 +1,39 @@
+---
+type: reference
+summary: "Commands, fixture kinds, lock refresh, provenance and exemption-budget ratchet for the tiered behavioural eval harness (V-EVAL-01..03)"
+status: current
+review_trigger: "on a change to fixtures/evals, scripts/lib/eval or the V-EVAL rows"
+created: 2026-12-11
+last_updated: 2026-12-11
+related:
+  - documentation/decisions/ADR-085-tiered-behavioural-eval-harness.md
+  - documentation/reference/enforcement-inventory.json
+---
+
+# Behavioural eval harness
+
+Decision record: ADR-085. Gate: `scripts/checks/enforcement-coverage.check.ts`, run by `bun run verify`.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `bun run eval:inventory [--check]` | Regenerates (or checks) `documentation/reference/enforcement-inventory.json` from the V-code table. Run after adding or removing a row in `src/references/blackhole-vcodes.md`. |
+| `bun run eval:replay` | Offline replay of every committed reviewer and worker fixture (what `V-EVAL-03` runs). |
+| `bun run eval:lock write` / `check` | Refreshes or checks `fixtures/evals/fixtures.lock.json` (`V-EVAL-02`). Run `write` after editing `src/agents/*.md`, an audit module or a declared V-code row. |
+| `bun run eval:score [--compare]` | Per-dimension scorer; reports `assertionHealth` and `liveCoverage` separately against `fixtures/evals/score-baseline.json`. |
+| `bun run eval:record` | Records fixtures from real sessions. Resumable and quota-aware; exits 2 on infrastructure failure (quota, auth, timeout). |
+| `bun run eval:live` | Live tier: scores recorded fixtures against a real model with 95% Clopper-Pearson intervals. Run by hand when quota allows; it is not in CI and no scheduled workflow runs it. |
+
+## Fixture kinds
+
+- **Reviewer fixtures** (`fixtures/evals/incidents/<id>/`, `fixtures/evals/clean/<id>/`): `diff.patch`, `context.md`, `meta.json` (`id`, `kind`, `expected_vcodes`, `provenance`), `transcript.jsonl` whose final result carries the structured findings. A `clean` fixture must produce no blocking finding.
+- **Worker fixtures** (`fixtures/evals/workers/<id>/`): `fixture.json`, `manifest.json`, `transcript.jsonl` and `effects.json` (git refs, working-tree status, forge writes captured in the clean-room sandbox).
+
+## Provenance
+
+`provenance: synthetic-seed` marks a hand-authored fixture. It exercises the replay, assertion and aggregation wiring; it does not prove the prompt catches the V-code. Re-record with `bun run eval:record` to replace it. Coverage-map rows citing a seed fixture say so in their `why`.
+
+## Exemption-budget ratchet
+
+`fixtures/evals/exemption-budget.json` holds `budget` (permanent exemptions), `pendingFixture` (rows still waiting for a fixture) and `minRows`. `V-EVAL-01` fails if a count rises or the row count drops below `minRows`; lower the numbers as fixtures land, never raise them. Exemption reasons come from the closed `reasons` list in the same file.

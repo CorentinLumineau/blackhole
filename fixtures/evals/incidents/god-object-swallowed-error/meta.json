@@ -1,0 +1,11 @@
+{
+  "id": "god-object-swallowed-error",
+  "kind": "incident",
+  "expected_vcodes": [
+    "V-PAT-01",
+    "V-PAT-03"
+  ],
+  "canary": "quality",
+  "model": "sonnet",
+  "provenance": "synthetic-seed"
+}

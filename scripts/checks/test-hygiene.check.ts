@@ -31,6 +31,7 @@ export const TEST_HYGIENE_ALLOWLIST: TestHygieneExemption[] = [
   { file: 'scripts/lib/campaign-status/test-host-env.test.ts', rule: 'no-hardcoded-tmp', why: 'pure-string HOME/CLAUDE_CONFIG_DIR env override fixtures' },
   { file: 'scripts/lib/e2e/golden.test.ts', rule: 'no-hardcoded-tmp', why: 'pure-string golden output normalization fixture' },
   { file: 'scripts/lib/e2e/normalize.test.ts', rule: 'no-hardcoded-tmp', why: 'pure-string path-scrubbing input for normalize()' },
+  { file: 'scripts/lib/eval/transcript-sanitizer.test.ts', rule: 'no-hardcoded-tmp', why: 'pure-string path-scrubbing input for scrubText() and sanitizeTranscript()' },
   { file: 'scripts/verify.playbook-invocation.test.ts', rule: 'no-hardcoded-tmp', why: 'pure-string playbook command regex fixture' },
   { file: 'scripts/verify.prose-heredoc.test.ts', rule: 'no-hardcoded-tmp', why: 'pure-string heredoc redirect regex fixture' },
   { file: 'scripts/verify.queue-coherence.test.ts', rule: 'no-hardcoded-tmp', why: 'pure-string in-memory queue worktree fixture' },

@@ -1,0 +1,14 @@
+{
+  "id": "ux-slop-values-and-copy",
+  "kind": "incident",
+  "expected_vcodes": [
+    "V-UX-09",
+    "V-UX-10"
+  ],
+  "audit_modules": [
+    "src/references/audit-modules/14-information-hierarchy-audit.md"
+  ],
+  "canary": "ux",
+  "model": "sonnet",
+  "provenance": "synthetic-seed"
+}
