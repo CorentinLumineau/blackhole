@@ -12,6 +12,7 @@
     "verify:codex": "bun run scripts/verify.ts",
     "release-cadence": "bun run scripts/release-cadence.ts",
     "release-policy": "bun run scripts/release-policy.ts",
+    "release-trailers": "bun run scripts/release-trailers.ts",
     "status": "bun run scripts/campaign-status.ts",
     "forge-sync": "bun run scripts/forge-sync.ts",
     "backlog-hygiene": "bun run scripts/backlog-hygiene.ts",
