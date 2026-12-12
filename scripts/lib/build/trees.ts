@@ -4,6 +4,7 @@ import { CLAUDE_RULES_LIST, RULES_LIST } from './facts.ts';
 import { root, srcDir, templatesDir, STANDALONE_SKILLS_DIR, listStandaloneSkillNames } from './paths.ts';
 import { compileFolder, processFile } from './content.ts';
 import { BUNDLED_TEMPLATE_SUBDIRS } from './links.ts';
+import { allowedToolEntries, isUnrestrictedBash } from './allowed-tools.ts';
 import type { Target } from './facts.ts';
 
 /** Cloud Agent env + plugin enablement. Not compiled from src/; copied after cleanDir(.cursor). */
@@ -88,76 +89,6 @@ export const copyShadcnSkill = (destRoot: string, skillsDir = 'skills') => {
 
 const STANDALONE_EXCLUDED = (name: string): boolean =>
   name === 'evals' || /\.test\.[^.]+$/.test(name) || name.startsWith('.env');
-
-/** Splits an inline `allowed-tools` string into entries on commas/whitespace outside parentheses,
- * so `Bash(git status:*)` stays one entry. Throws on unbalanced parentheses. */
-const splitToolEntries = (text: string): string[] => {
-  const entries: string[] = [];
-  let cur = '';
-  let depth = 0;
-  for (const ch of text) {
-    if (ch === '(') depth++;
-    if (ch === ')') depth = Math.max(0, depth - 1);
-    if (depth === 0 && (ch === ',' || /\s/.test(ch))) {
-      if (cur) entries.push(cur);
-      cur = '';
-    } else cur += ch;
-  }
-  if (depth !== 0) throw new Error('allowed-tools: unbalanced parentheses');
-  if (cur) entries.push(cur);
-  return entries.map((e) => e.replace(/^[[\s'"]+|[\]\s'"]+$/g, '')).filter(Boolean);
-};
-
-const FENCE = /^---[ \t]*$/;
-const ALLOWED_TOOLS_KEY_LINE = /^[ \t]*(?:\?[ \t]*)?(["']?)allowed-tools\1[ \t]*(?::|$)/gim;
-/** The YAML between a SKILL.md's frontmatter fences (trailing whitespace tolerated, as readers do), or
- * `undefined` when the first non-blank line lacks `---`; a malformed opener or no closing fence throws. */
-const frontmatterBlock = (skillMd: string): string | undefined => {
-  const lines = skillMd.replace(/^﻿/, '').split(/\r?\n/);
-  const start = lines.findIndex((l) => l.trim() !== '');
-  if (start < 0 || !lines[start]!.startsWith('---')) return undefined;
-  if (!FENCE.test(lines[start]!)) throw new Error('allowed-tools: frontmatter opening fence is malformed');
-  const end = lines.findIndex((l, i) => i > start && FENCE.test(l));
-  if (end < 0) throw new Error('allowed-tools: frontmatter has no closing fence');
-  return lines.slice(start + 1, end).join('\n');
-};
-
-/** Entries of a SKILL.md frontmatter `allowed-tools`, read from the frontmatter as decoded by
- * `Bun.YAML.parse` (the decoder consumers use), so quoting, escapes, aliases, casing and
- * indentation cannot hide an entry. Fails closed: invalid YAML, a non-mapping frontmatter, a
- * repeated key (raw key lines are counted too: `Bun.YAML.parse` silently keeps the last duplicate)
- * or a value that is neither a string nor a list of strings throws. */
-export const allowedToolEntries = (skillMd: string): string[] => {
-  const fm = frontmatterBlock(skillMd);
-  if (fm === undefined) return [];
-  if ((fm.match(ALLOWED_TOOLS_KEY_LINE) ?? []).length > 1) throw new Error('allowed-tools: key appears more than once in frontmatter');
-  let doc: unknown;
-  try {
-    doc = Bun.YAML.parse(fm);
-  } catch (e) {
-    throw new Error(`allowed-tools: frontmatter is not valid YAML (${(e as Error).message})`);
-  }
-  if (doc === null) return [];
-  if (typeof doc !== 'object' || Array.isArray(doc)) {
-    throw new Error('allowed-tools: frontmatter must be a YAML mapping');
-  }
-  const keys = Object.keys(doc).filter((k) => k.trim().toLowerCase() === 'allowed-tools');
-  if (keys.length === 0) return [];
-  if (keys.length > 1) throw new Error('allowed-tools: key appears more than once in frontmatter');
-  const value = (doc as Record<string, unknown>)[keys[0]!];
-  if (typeof value === 'string') return splitToolEntries(value);
-  if (Array.isArray(value) && value.every((v) => typeof v === 'string')) {
-    return (value as string[]).flatMap(splitToolEntries);
-  }
-  throw new Error('allowed-tools: value must be a string or a list of strings');
-};
-
-/** True for a bare `Bash` or a `Bash(...)` whose argument is only wildcards/colons (or empty), any case. */
-export const isUnrestrictedBash = (entry: string): boolean => {
-  const m = /^bash(?:\(([\s\S]*)\))?$/i.exec(entry.trim());
-  if (!m) return false;
-  return m[1] === undefined || /^[\s*:]*$/.test(m[1]);
-};
 
 /** Raw copy of every `src/skills/<name>/` into `destRoot/<skillsDir>/<name>/`, like
  * `copyShadcnSkill` (no markdown pass). Names are validated by `listStandaloneSkillNames` before

@@ -26,12 +26,11 @@ import {
   copyTemplatesDir,
   copyShadcnSkill,
   copyStandaloneSkills,
-  allowedToolEntries,
-  isUnrestrictedBash,
   copyBundledSkills,
   writeGeminiManifest,
   compileCodexTree,
 } from './lib/build/trees.ts';
+import { allowedToolEntries, isUnrestrictedBash } from './lib/build/allowed-tools.ts';
 import { compileAgentPluginsSkillTree } from './lib/build/targets.ts';
 import { cleanDir, isTargetTracked, determineBuildTargets } from './lib/build/clean.ts';
 import {
@@ -1667,9 +1666,6 @@ describe('standalone skill input gate', () => {
   });
 
   test.each([
-    ['double-quoted key', '"allowed-tools": Bash(*)\n'],
-    ['single-quoted key', "'allowed-tools': Bash(*)\n"],
-    ['explicit key', '? allowed-tools\n: Bash(*)\n'],
     ['mixed-case key', 'Allowed-Tools: Bash(*)\n'],
     ['double-quote hex escape', 'allowed-tools: "B\\x61sh(*)"\n'],
     ['double-quote hex escape in a list item', 'allowed-tools:\n  - "B\\x61sh(*)"\n'],
@@ -1707,6 +1703,7 @@ describe('standalone skill input gate', () => {
     ['closing fence with trailing spaces', '---\nname: x\nallowed-tools: Bash(*)\n---  \n'],
     ['CRLF fences', '---\r\nname: x\r\nallowed-tools: Bash(*)\r\n---\r\n'],
     ['leading blank line and BOM', '﻿\n---\nname: x\nallowed-tools: Bash(*)\n---\n'],
+    ['BOM directly before the fence', '﻿---\nname: x\nallowed-tools: Bash(*)\n---\n'],
   ])('allowedToolEntries reads a whitespace-tolerant fence: %s', (_label, md) => {
     expect(allowedToolEntries(md).some(isUnrestrictedBash)).toBe(true);
   });
@@ -1716,8 +1713,25 @@ describe('standalone skill input gate', () => {
     ['unterminated frontmatter', '---\nname: x\nallowed-tools: Bash(*)\n'],
     ['exact duplicate key', '---\nname: x\nallowed-tools: Bash(*)\nallowed-tools: Read\n---\n'],
     ['plain then quoted duplicate key', '---\nname: x\nallowed-tools: Bash(*)\n"allowed-tools": Read\n---\n'],
+    ['mixed-case duplicate key', '---\nallowed-tools: Bash(*)\nALLOWED-TOOLS: Read\n---\n'],
   ])('allowedToolEntries fails closed on %s', (_label, md) => {
     expect(() => allowedToolEntries(md)).toThrow(/allowed-tools|frontmatter/);
+  });
+
+  test.each([
+    ['double-quoted key', '"allowed-tools": Bash(*)\n'],
+    ['single-quoted key', "'allowed-tools': Bash(*)\n"],
+    ['explicit key', '? allowed-tools\n: Bash(*)\n'],
+    ['hex-escaped duplicate key', 'allowed-tools: Bash(*)\n"allowed\\x2dtools": Read\n'],
+    ['unicode-escaped duplicate key', 'allowed-tools: Bash(*)\n"\\u0061llowed-tools": Read\n'],
+    ['anchored duplicate key', 'allowed-tools: Bash(*)\n&a allowed-tools: Read\n'],
+    ['tagged duplicate key', 'allowed-tools: Bash(*)\n!!str allowed-tools: Read\n'],
+    ['explicit escaped duplicate key', 'allowed-tools: Bash(*)\n? "allowed\\x2dtools"\n: Read\n'],
+    ['merge key', 'm: &m {allowed-tools: Read}\n<<: *m\n'],
+    ['flow-mapping duplicate', '{"allowed-tools": "Bash(*)", "allowed-tools": "Read"}\n'],
+    ['indented duplicate behind an escape', '  allowed-tools: Bash(*)\n  "allowed\\x2dtools": Read\n'],
+  ])('allowedToolEntries fails closed on a non-plain top-level key: %s', (_label, body) => {
+    expect(() => allowedToolEntries(`---\n${body}---\n`)).toThrow(/not a plain top-level key/);
   });
 
   test.each([
