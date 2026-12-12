@@ -1005,7 +1005,7 @@ describe('status --summary (the launch summary)', () => {
     const proc = summary('--campaign-dir', FULL, '--json');
     expect(proc.exitCode).toBe(0);
     const parsed = JSON.parse(proc.stdout.toString());
-    expect(parsed.rows.map((r: { key: string }) => r.key)).toEqual([
+    expect(parsed.rows.map((r: { key: string }) => r.key).filter((k: string) => k !== 'release_contract')).toEqual([
       'scope', 'order', 'roadmap', 'merge', 'pacing', 'budget', 'status_page', 'kaizen_staging',
       'autonomy', 'resource_policy', 'wave_scheduling', 'peers', 'decisions', 'other_config',
     ]);
@@ -1061,7 +1061,7 @@ describe('status --summary (the launch summary)', () => {
       'autonomy', 'resource_policy', 'wave_scheduling', 'peers', 'decisions', 'other_config',
     ]);
     expect(parsed.pacing).toMatchObject({ status: 'ok', floor_pct: 51.43, elapsed_h: 96, target_pct: 90, shortfall_pct: 21.43 });
-    expect(JSON.parse(summary('--campaign-dir', FULL, '--now', NOW_FRI, '--json').stdout.toString()).rows).toHaveLength(14);
+    expect(JSON.parse(summary('--campaign-dir', FULL, '--now', NOW_FRI, '--json').stdout.toString()).rows.filter((r: { key: string }) => r.key !== 'release_contract')).toHaveLength(14);
     const adjusted = JSON.parse(summary('--campaign-dir', FULL, '--mode', 'catchup', '--usage-file', file, '--floor', '80', '--now', NOW_FRI, '--json').stdout.toString());
     expect(adjusted.pacing).toMatchObject({ floor_pct: 80, shortfall_pct: 50 });
     const target = JSON.parse(summary('--campaign-dir', FULL, '--mode', 'catchup', '--usage-file', file, '--weekly-target', '100', '--now', NOW_FRI, '--json').stdout.toString());
@@ -1664,6 +1664,78 @@ describe('doc_lifecycle in campaign-status', () => {
     } finally {
       spy.mockRestore();
       fs.rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('release-contract subcommand', () => {
+  const run = (campaign: string, ...flags: string[]) =>
+    Bun.spawnSync({ cmd: ['bun', 'run', 'scripts/campaign-status.ts', 'release-contract', '--campaign-dir', campaign, ...flags], cwd: root, env: hermeticEnv(), stdout: 'pipe', stderr: 'pipe' });
+  const campaignWith = (config: object): string => {
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'blackhole-release-contract-'));
+    const dir = path.join(repo, '.blackhole');
+    fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(config));
+    return dir;
+  };
+  const read = (dir: string) => JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf-8'));
+  const cleanup = (dir: string) => fs.rmSync(path.dirname(dir), { recursive: true, force: true });
+
+  test('--answer edit writes the owner block and keeps every other key', () => {
+    const dir = campaignWith({ parallel_max: 3, repo: 'a/b' });
+    try {
+      const proc = run(dir, '--answer', 'edit', '--release-json', '{"version_bump":"per-pr","pr_trailers":["Release"]}');
+      expect(proc.exitCode).toBe(0);
+      expect(read(dir)).toEqual({ parallel_max: 3, repo: 'a/b', release: { version_bump: 'per-pr', pr_trailers: ['Release'] } });
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  test('--answer confirm writes the proposed block from the repo history and keeps every other key', () => {
+    const dir = campaignWith({ parallel_max: 3 });
+    try {
+      const repo = path.dirname(dir);
+      for (const args of [['init', '-q'], ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '--allow-empty', '-q', '-m', 'feat: a\n\nRelease: immediate']]) {
+        expect(Bun.spawnSync({ cmd: ['git', ...args], cwd: repo }).exitCode).toBe(0);
+      }
+      const proc = run(dir, '--answer', 'confirm');
+      expect(proc.exitCode).toBe(0);
+      expect(read(dir)).toEqual({ parallel_max: 3, release: { version_bump: 'at-cut', pr_trailers: ['Release'] } });
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  test('--answer keep leaves config.json byte-identical', () => {
+    const dir = campaignWith({ parallel_max: 3 });
+    try {
+      const before = fs.readFileSync(path.join(dir, 'config.json'), 'utf-8');
+      expect(run(dir, '--answer', 'keep').exitCode).toBe(0);
+      expect(fs.readFileSync(path.join(dir, 'config.json'), 'utf-8')).toBe(before);
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  test('exits 2 with the key path on an invalid block, a missing answer or an already declared contract, writing nothing', () => {
+    const dir = campaignWith({ parallel_max: 3 });
+    const declared = campaignWith({ release: { version_bump: 'per-pr' } });
+    try {
+      const before = fs.readFileSync(path.join(dir, 'config.json'), 'utf-8');
+      const bad = run(dir, '--answer', 'edit', '--release-json', '{"pr_trailers":["bad name"]}');
+      expect(bad.exitCode).toBe(2);
+      expect(bad.stderr.toString()).toContain('release.pr_trailers');
+      expect(run(dir, '--answer', 'edit').exitCode).toBe(2);
+      expect(run(dir).exitCode).toBe(2);
+      const again = run(declared, '--answer', 'edit', '--release-json', '{"version_bump":"at-cut"}');
+      expect(again.exitCode).toBe(2);
+      expect(again.stderr.toString()).toContain('already declared');
+      expect(fs.readFileSync(path.join(dir, 'config.json'), 'utf-8')).toBe(before);
+      expect(read(declared)).toEqual({ release: { version_bump: 'per-pr' } });
+    } finally {
+      cleanup(dir);
+      cleanup(declared);
     }
   });
 });

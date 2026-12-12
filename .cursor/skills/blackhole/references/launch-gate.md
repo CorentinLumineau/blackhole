@@ -90,7 +90,7 @@ gate adds two steps of its own:
   sync's `refreshed_at`). It is display-only: no question, and an unscored issue reads `unscored`.
 - The summary carries the same plugin-version warning as a `> ` line under its heading, in every
   mode including print-only; it never becomes a question.
-- The summary also carries one `Release contract:` `> ` line (`releaseContractLine`): `declared` with the version-bump model, PR trailer names, hold-path count and release doc, `undeclared` with the release evidence found in the repo (path names only, never assumed), or `invalid` with the `release.*` key-path error. It states the defaults that apply when nothing is declared (no PR trailer, no version bump by the plugin, no changelog edit). Display-only, never a question; to change the contract, edit `release` in `config.json`.
+- The summary also carries one `Release contract:` `> ` line (`releaseContractLine`): `declared` with the version-bump model, PR trailer names, hold-path count and release doc, `undeclared` with the release evidence found in the repo (path names only, never assumed), or `invalid` with the `release.*` key-path error. It states the defaults that apply when nothing is declared (no PR trailer, no version bump by the plugin, no changelog edit). Display-only; to change a declared or invalid contract, edit `release` in `config.json`. While `release` is undeclared and the recent history was readable, the `Release contract` row below follows as a question.
 - Restate the bootstrap backlog-hygiene report line (`Backlog hygiene: released N, closed N, relabelled N, …`, `forge-sync.md` § Backlog hygiene) under the summary, like the plugin-version `> ` line (display-only, no question).
 - Also run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/campaign-status.ts config-summary` once: the coordinator's docs-governance drift guard
   copies its `Docs governance` lines verbatim into the spawn text.
@@ -139,7 +139,7 @@ also offers "Refresh template". Never delete the stored page to reset it (`statu
 
 One Accept / Adjust question per adjustable row (Budget with no usage limit asks Set usage caps / Run with no limit instead), at most 4 per card. Scope, Merge, Budget and
 Kaizen and staging (and Pacing in a catchup) are always adjustable, and so is Status page unless the host publishes no
-page: a full gate is 2 cards, or 1 card when the Status page row reads `none on this host`.
+page: a full gate is 2 cards, or 1 card when the Status page row reads `none on this host`. A fifth question, `Release contract`, joins them while `release` is undeclared.
 Print the summary (the CLI output, unedited) as chat text in the body of the answer immediately before the cards, then
 send the cards the `--json` output returns; every option carries its own description. Each question stands alone (it names
 the row and its consequence), and each question's first option carries the compact `preview` the CLI returns (that row's
@@ -156,6 +156,7 @@ row as shown. Adjust opens only that row's form steps, never the whole form:
 | Budget | Step 4 (`parallel_max`, then the usage caps: `enabled`, the 5-hour stop line, the weekly target; in `catchup` mode, set a per-invocation `--parallel-max <n>` cap or adjust 5h caps and pace targets); a stale or missing reading is refreshed with `usage-probe.ts`, then the summary re-runs |
 | Status page | Reuse the stored page, reuse another, publish new, or refresh template |
 | Kaizen and staging | Step 5 |
+| Release contract | Asked only while `release` is undeclared: Confirm writes the proposed block (current `version_bump`, the PR trailers found in the last 50 first-parent commits), Edit opens a form for the block and writes it, Keep undeclared writes nothing and asks again next launch. Both writes go through `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/campaign-status.ts release-contract --answer <confirm\|edit\|keep> [--release-json <json>]`, which validates the block and keeps every other key |
 | Autonomy, Resource policy, Wave scheduling | Display only: edit the block in `config.json` to change it |
 | Other config | Display only: the key names no row shows; never a value |
 | Peers | Display only (the configured role, or `solo (no live peer in this clone)`), unless a live peer is not yet coordinated with this session, or `unknown (N unreadable: <files>)`: then the peer question below |
