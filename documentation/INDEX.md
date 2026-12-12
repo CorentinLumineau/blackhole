@@ -539,6 +539,7 @@
 | reviews/review-feat-platform-add-platformadapter-for-linux-macos-windows-and-wsl-1755.md | Review artifact for issue #1755 (LGTM) | review | current | on file change |
 | reviews/review-feat-plugin-set-and-swap-phase-labels-on-issue-and-pr-at-every-phase-transition.md | Review artifact for issue #1778 (LGTM) | review | current | on file change |
 | reviews/review-feat-release-declare-the-version-bump-model-per-repo-with-release-version-bump-a.md | Review artifact for issue #1628 (CHANGES REQUESTED) | review | current | on file change |
+| reviews/review-feat-release-discover-pr-trailers-from-first-parent-history-and-propose-a-versio.md | Review artifact for issue #2289 (LGTM) | review | current | on file change |
 | reviews/review-feat-release-retire-v-plugin-01-the-immediate-cut-class-replaces-the-per-pr-hook.md | Review artifact for issue #1628 (LGTM) | review | current | on file change |
 | reviews/review-feat-reviewer-plugin-cache-version-bump-gate-drift-signal.md | Review artifact for issue #800 (LGTM) | review | current | on file change |
 | reviews/review-feat-reviewer-v-test-11-unfalsifiable-test-check-adr-032.md | Review artifact for issue #795 (LGTM) | review | current | on file change |
