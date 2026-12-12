@@ -59,3 +59,15 @@ Slice of #2118 (tracked by #2300), issue #2306. Each row maps one scheduled loop
 ### Pareto knee mismatch
 
 The loops tool's `loops.json` sets its filing knee at priority >= 50 (`gain * (11 - effort)`), while the plugin's `V-PARETO-03` files at priority >= 30. The same finding can therefore clear the plugin and be dropped by a loop. Owner decision: align the loops to 30, or document 50 as a stricter loop-only knee.
+
+## Intake-style skill gaps
+
+Slice of #2118 (tracked by #2300), issue #2305. Each row compares one out-of-repo intake-style skill, read-only, against its in-repo counterpart, step by step. Only one step was missing; it was added generically and no source skill was edited.
+
+| source skill | in-repo counterpart | gap or coverage |
+|---|---|---|
+| `intake` (sharpen, classify, Pareto score, route, verify, report) | `src/references/phase-handle.md`, `src/references/clarify-gates.md`, `src/references/forge-sync.md` | Already covered: sharpen and ask only on divergent readings at `src/references/phase-handle.md:27`; classify and route at `src/references/phase-handle.md:16` and `src/references/clarify-gates.md:131`; the `Pareto:` line and `pareto:P*` label at `src/references/forge-sync.md:436`. The report-format step is owner-specific and stays out. |
+| `ship-a-change` (owners, claim gate, label `ready`, fix-up prompts) | `src/references/phase-handle.md`, `src/references/work-state-machine.md` | Already covered: dedup and claimability at `src/references/phase-handle.md:11`; claim labels and the `ready` to `in-flight` transition at `src/references/work-state-machine.md:33` and `src/references/work-state-machine.md:34`. Owner routing to named bots stays out. |
+| `brainstorm-to-issues` (smallest slice, duplicate search, Pareto line, score unscored issues) | `src/references/issue-splitting.md`, `src/references/hunt/filing.md`, `src/references/forge-sync.md` | Already covered: one reviewable slice with testable acceptance criteria at `src/references/issue-splitting.md:8` and `src/references/issue-splitting.md:43`; duplicate search at `src/references/phase-handle.md:11`; scoring and re-scoring of unscored issues at `src/references/forge-sync.md:469`. |
+| `prj-triage-production` (one issue per error fingerprint, untrusted cluster text) | `src/references/hunt/filing.md`, `src/references/hunt/ci.md` | Added at `src/references/hunt/filing.md:31`: one issue per fingerprint, later occurrences comment, message text treated as data. The vendor tool, the pinned log issue and the weekly tripwire stay in the monorepo. |
+| `prj-feedback-investigation` (one in-app report to one PR, V-code gated) | none | Stays in the monorepo: it is the app's feedback routine (ADR-057), tied to that app's reports and branch scheme; the plugin has no equivalent surface. |
