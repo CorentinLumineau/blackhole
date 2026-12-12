@@ -483,6 +483,7 @@
 | reviews/review-docs-architecture-fix-stale-committed-trees-table-and-five-agents-in-the-archite.md | Review artifact for issue #706 (LGTM) | review | current | on file change |
 | reviews/review-docs-contract-root-index-generator-carry-step-and-roadmap-sync-should-use-the-re.md | Review artifact for issue #1803 (LGTM) | review | current | on file change |
 | reviews/review-docs-decision-log-record-steady-state-baseline-for-decision-log-silent-prs.md | Review artifact for issue #767 (LGTM) | review | current | on file change |
+| reviews/review-docs-dev-process-skill-inventory-and-old-new-mapping-table.md | Review artifact for issue #2300 (LGTM) | review | current | on file change |
 | reviews/review-docs-dispatch-name-record-route-in-phase-implement-checklist-skip-on-fix-round.md | Review artifact for issue #1900 (LGTM) | review | current | on file change |
 | reviews/review-docs-findings-ledger-id-shape-entity-key-asymmetry-consumer-path-resolution.md | Review artifact for issue #796 (LGTM, 1 deferred WARN) | review | current | on file change |
 | reviews/review-docs-implement-make-the-pre-pr-duplicate-guard-detect-merged-duplicates-and-spli.md | Review artifact for issue #2151 (LGTM) | review | current | on file change |
