@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, mock, test } from 'bun:test';
+import { readFileSync } from 'fs';
 import * as path from 'path';
 import {
   DESIGN_TRACK_REQUIRED_HEADINGS,
@@ -224,4 +225,39 @@ describe('runChecks verdicts (V-DESIGN-01 / V-DESIGN-02)', () => {
     );
     expect(verdict('V-DESIGN-02')?.ok).toBe(false);
   });
+});
+
+describe('Caller-side Design Fan-out section (Pattern B and unharnessed)', () => {
+  const HEADING = '## Caller-side Design Fan-out (Pattern B and unharnessed)';
+  const src = (rel: string) => readFileSync(path.join(root, rel), 'utf8');
+  const dispatch = src(ORCHESTRATOR_DISPATCH);
+  const section = dispatch.slice(dispatch.indexOf(HEADING)).split(/\n## (?!Caller-side)/)[0];
+
+  test('orchestrator-dispatch.md carries the section exactly once', () => {
+    expect(dispatch.split(HEADING).length - 1).toBe(1);
+  });
+
+  test('the section names both stages, the aggregate script and both callers', () => {
+    for (const marker of ['design_stage: draft', 'design_stage: promote', 'design-aggregate.ts', 'Pattern B', 'unharnessed']) {
+      expect(section).toContain(marker);
+    }
+  });
+
+  test('the aggregate invocation is defined once in orchestrator-dispatch.md', () => {
+    expect(dispatch.split('design-aggregate.ts --input-file').length - 1).toBe(1);
+  });
+
+  test.each(['src/references/phase-plan.md', 'src/references/claude-code-native.md'])(
+    '%s points to the section',
+    (rel) => {
+      expect(src(rel)).toContain('Caller-side Design Fan-out');
+    },
+  );
+
+  test.each(['src/references/worker-schemas.md', 'src/references/planner-tracks/04-design-track.md'])(
+    '%s names Pattern B as a caller',
+    (rel) => {
+      expect(src(rel)).toContain('Pattern B');
+    },
+  );
 });
