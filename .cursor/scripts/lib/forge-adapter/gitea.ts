@@ -26,12 +26,18 @@ import type {
   ForgeIssue,
   ForgePr,
   IssueCreateParams,
+  IssueComment,
   IssueEditParams,
   IssueListFilter,
   PrChangeBaseResult,
   PrUpdateBranchResult,
   PrCreateParams,
 } from './types.ts';
+
+type GiteaApiComment = { id: number; body?: string | null; created_at?: string | null; user?: { login?: string } | null };
+
+/** Collaborator permission to the association word `forge-sync` gates owner decisions on; an unknown permission maps to `NONE`. */
+const GITEA_PERMISSION_ASSOCIATION: Record<string, string> = { owner: 'OWNER', admin: 'OWNER', write: 'COLLABORATOR' };
 
 /** Gitea REST issue row, as `gt api` prints it. */
 type GiteaApiIssueRow = {
@@ -398,14 +404,42 @@ export class GiteaForgeAdapter implements ForgeAdapter {
     return clearTargetPhase(this.phaseOps(), target);
   }
 
+  private listCommentsRaw(issue: number): GiteaApiComment[] {
+    return runGtApiJson<GiteaApiComment[]>('GET', `repos/${this.apiSlug()}/issues/${issue}/comments?limit=100`).data;
+  }
+
+  /**
+   * Gitea comments carry no author-association field, so it comes from the author's permission on
+   * this repo (one lookup per distinct author). A 404 means "not a collaborator" (`NONE`); any other
+   * failure throws, so the caller never treats an unread permission as an owner's.
+   */
+  async issueComments(issue: number): Promise<IssueComment[]> {
+    const associations = new Map<string, string>();
+    const associationOf = (login: string): string => {
+      const known = associations.get(login);
+      if (known) return known;
+      let permission = 'none';
+      try {
+        permission = runGtApiJson<{ permission?: string }>('GET', `repos/${this.apiSlug()}/collaborators/${encodeURIComponent(login)}/permission`).data?.permission ?? 'none';
+      } catch (error) {
+        if (!isUnavailable(String(error))) throw error;
+      }
+      const association = GITEA_PERMISSION_ASSOCIATION[permission] ?? 'NONE';
+      associations.set(login, association);
+      return association;
+    };
+    return this.listCommentsRaw(issue).map((c) => ({
+      id: c.id,
+      body: c.body ?? '',
+      createdAt: c.created_at ?? null,
+      authorAssociation: c.user?.login ? associationOf(c.user.login) : null,
+    }));
+  }
+
   async upsertStateComment(issue: number, markerPrefix: string, body: string): Promise<'created' | 'updated'> {
     return upsertStateCommentWithOps(
       {
-        listComments: async () =>
-          runGtApiJson<Array<{ id: number; body?: string | null }>>(
-            'GET',
-            `repos/${this.apiSlug()}/issues/${issue}/comments?limit=100`,
-          ).data.map((c) => ({ id: c.id, body: c.body ?? '' })),
+        listComments: async () => this.listCommentsRaw(issue).map((c) => ({ id: c.id, body: c.body ?? '' })),
         createComment: async (text) => {
           await this.issueComment(issue, text);
         },

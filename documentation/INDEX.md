@@ -291,6 +291,7 @@
 | plans/plan-fix-workflows-campaign-chains-reads-a-stringified-structuredoutput-status-as-a-f.md | Make campaign-chains tolerate a stringified StructuredOutput status and a wrapped router route (issue #2003): status enum plus unwrapStatus/unwrapRoute helpers, failing-first tests | plan | archived | on issue-close #2003 |
 | plans/plan-flaky-on-macos-withlinkedworktree-worktree-add-failure-test-receives-fn-should-n.md | Make the withLinkedWorktree worktree-add failure test deterministic by replacing .git with a dangling gitfile (#1812) | plan | archived | on issue-close #1812 |
 | plans/plan-follow-ups-deferred-review-warns-from-prs-1783-1781-1784.md | Fix the verified subset of deferred review WARNs from PRs 1783, 1781 and 1784: docstrings, baseline_path doc, pr-readiness conditional, owner-approval PR binding | plan | archived | on issue-close #1804 |
+| plans/plan-forge-sync-implement-issuecomments-for-the-gitea-and-gitlab-adapters-blocked-ent.md | Implement issueComments for the Gitea and GitLab adapters so the blocked-entry owner-decision recheck works off GitHub | plan | archived | on issue-close #2124 |
 | plans/plan-forge-sync-stale-owner-decision.md | Bind owner-decision release of a re-parked blocked entry to a comment newer than its recheck_at | plan | archived | on issue-close #2275 |
 | plans/plan-forge-sync-touch-paths-hardening.md | Harden extractRepoTouchPaths and reconcile against prose pairs, line suffixes and stale text stamps | plan | archived | on issue-close #2267 |
 | plans/plan-gh-pr-edit-fails-on-this-repo-projects-classic-graphql-deprecation-every-pr-body.md | Documents the `gh pr edit` classic-Projects GraphQL failure and the `gh api -X PATCH` REST workaround at `implementer.md`'s PR-open/edit step (issue #813) | plan | current | on file change |
@@ -630,6 +631,7 @@
 | reviews/review-fix-workers-name-repo-on-every-pr-issue-forge-call-1795.md | Review artifact for issue #1795 (LGTM) | review | current | on file change |
 | reviews/review-fix-workflows-campaign-chains-decide-does-not-pass-security-ui-route-flags-to-th.md | Review artifact for issue #2283 (LGTM) | review | current | on file change |
 | reviews/review-fix-workflows-campaign-chains-reads-a-stringified-structuredoutput-status-as-a-f.md | Review artifact for issue #2003 (LGTM) | review | current | on file change |
+| reviews/review-forge-sync-implement-issuecomments-for-the-gitea-and-gitlab-adapters-blocked-ent.md | Review artifact for issue #2124 (LGTM) | review | current | on file change |
 | reviews/review-journal-de-d-cisions-consultable.md | Review artifact for issue #2046 (LGTM) | review | current | on file change |
 | reviews/review-marketplace-json-path-fix.md | Review of the marketplace.json path fix | review | current | on release |
 | reviews/review-merge-gate-civerdict-reads-a-superseded-cancelled-run-as-failing-although-a-late.md | Review artifact for issue #1381 (LGTM) | review | current | on file change |
