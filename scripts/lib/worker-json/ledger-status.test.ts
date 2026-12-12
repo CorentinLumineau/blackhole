@@ -1,10 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 import {
   isLegacyStatus,
+  isLegacyVerificationMode,
   LEDGER_STATUSES,
   LEGACY_STATUS_ALIASES,
+  LEGACY_VERIFICATION_MODE_ALIASES,
   normalizeStatus,
+  normalizeVerificationMode,
   OUTCOME_STATUSES,
+  VERIFICATION_MODES,
 } from './constants.ts';
 
 describe('ledger status SSOT', () => {
@@ -16,8 +20,33 @@ describe('ledger status SSOT', () => {
 
   test('normalizeStatus rewrites legacy values only', () => {
     expect(normalizeStatus('archived')).toBe('resolved');
+    expect(normalizeStatus('superseded')).toBe('resolved');
+    expect(normalizeStatus('accepted')).toBe('intentional');
+    expect(normalizeStatus('noted')).toBe('not-worth');
     expect(normalizeStatus('open')).toBe('open');
     expect(isLegacyStatus('toString')).toBe(false);
     expect(isLegacyStatus('fixed')).toBe(true);
+    expect(isLegacyStatus('superseded')).toBe(true);
+    expect(isLegacyStatus('accepted')).toBe(true);
+    expect(isLegacyStatus('noted')).toBe(true);
+  });
+});
+
+describe('verification_mode legacy aliases', () => {
+  test('alias targets are members of VERIFICATION_MODES', () => {
+    expect(Object.values(LEGACY_VERIFICATION_MODE_ALIASES).every((v) => VERIFICATION_MODES.includes(v))).toBe(true);
+  });
+
+  test('normalizeVerificationMode rewrites read/static to reasoned and leaves others untouched', () => {
+    expect(normalizeVerificationMode('read')).toBe('reasoned');
+    expect(normalizeVerificationMode('static')).toBe('reasoned');
+    expect(normalizeVerificationMode('executed')).toBe('executed');
+    expect(normalizeVerificationMode('reasoned')).toBe('reasoned');
+    expect(normalizeVerificationMode('guessed')).toBe('guessed');
+    expect(isLegacyVerificationMode('read')).toBe(true);
+    expect(isLegacyVerificationMode('static')).toBe(true);
+    expect(isLegacyVerificationMode('reasoned')).toBe(false);
+    expect(isLegacyVerificationMode('toString')).toBe(false);
+    expect(isLegacyVerificationMode(null)).toBe(false);
   });
 });
