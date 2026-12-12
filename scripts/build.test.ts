@@ -1701,6 +1701,33 @@ describe('standalone skill input gate', () => {
     expect(allowedToolEntries('---\nname: x\n---\n')).toEqual([]);
   });
 
+  test.each([
+    ['opening fence with a trailing space', '--- \nname: x\nallowed-tools: Bash(*)\n---\n'],
+    ['opening fence with a trailing tab', '---\t\nname: x\nallowed-tools: Bash(*)\n---\n'],
+    ['closing fence with trailing spaces', '---\nname: x\nallowed-tools: Bash(*)\n---  \n'],
+    ['CRLF fences', '---\r\nname: x\r\nallowed-tools: Bash(*)\r\n---\r\n'],
+    ['leading blank line and BOM', '﻿\n---\nname: x\nallowed-tools: Bash(*)\n---\n'],
+  ])('allowedToolEntries reads a whitespace-tolerant fence: %s', (_label, md) => {
+    expect(allowedToolEntries(md).some(isUnrestrictedBash)).toBe(true);
+  });
+
+  test.each([
+    ['opening line that is not an exact fence', '---x\nname: x\nallowed-tools: Bash(*)\n---\n'],
+    ['unterminated frontmatter', '---\nname: x\nallowed-tools: Bash(*)\n'],
+    ['exact duplicate key', '---\nname: x\nallowed-tools: Bash(*)\nallowed-tools: Read\n---\n'],
+    ['plain then quoted duplicate key', '---\nname: x\nallowed-tools: Bash(*)\n"allowed-tools": Read\n---\n'],
+  ])('allowedToolEntries fails closed on %s', (_label, md) => {
+    expect(() => allowedToolEntries(md)).toThrow(/allowed-tools|frontmatter/);
+  });
+
+  test.each([
+    ['double-quoted newline', 'Bash(\n*)'],
+    ['newline after the wildcard', 'Bash(*\n)'],
+    ['line separator', 'Bash( *)'],
+  ])('isUnrestrictedBash treats a line break inside the argument as whitespace: %s', (_label, entry) => {
+    expect(isUnrestrictedBash(entry)).toBe(true);
+  });
+
   test('allowedToolEntries throws when the frontmatter is not a mapping', () => {
     expect(() => allowedToolEntries('---\n- a\n- b\n---\n')).toThrow(/frontmatter/);
   });

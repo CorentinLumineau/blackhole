@@ -108,13 +108,29 @@ const splitToolEntries = (text: string): string[] => {
   return entries.map((e) => e.replace(/^[[\s'"]+|[\]\s'"]+$/g, '')).filter(Boolean);
 };
 
+const FENCE = /^---[ \t]*$/;
+const ALLOWED_TOOLS_KEY_LINE = /^[ \t]*(?:\?[ \t]*)?(["']?)allowed-tools\1[ \t]*(?::|$)/gim;
+/** The YAML between a SKILL.md's frontmatter fences (trailing whitespace tolerated, as readers do), or
+ * `undefined` when the first non-blank line lacks `---`; a malformed opener or no closing fence throws. */
+const frontmatterBlock = (skillMd: string): string | undefined => {
+  const lines = skillMd.replace(/^﻿/, '').split(/\r?\n/);
+  const start = lines.findIndex((l) => l.trim() !== '');
+  if (start < 0 || !lines[start]!.startsWith('---')) return undefined;
+  if (!FENCE.test(lines[start]!)) throw new Error('allowed-tools: frontmatter opening fence is malformed');
+  const end = lines.findIndex((l, i) => i > start && FENCE.test(l));
+  if (end < 0) throw new Error('allowed-tools: frontmatter has no closing fence');
+  return lines.slice(start + 1, end).join('\n');
+};
+
 /** Entries of a SKILL.md frontmatter `allowed-tools`, read from the frontmatter as decoded by
  * `Bun.YAML.parse` (the decoder consumers use), so quoting, escapes, aliases, casing and
  * indentation cannot hide an entry. Fails closed: invalid YAML, a non-mapping frontmatter, a
- * repeated key or a value that is neither a string nor a list of strings throws. */
+ * repeated key (raw key lines are counted too: `Bun.YAML.parse` silently keeps the last duplicate)
+ * or a value that is neither a string nor a list of strings throws. */
 export const allowedToolEntries = (skillMd: string): string[] => {
-  const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(skillMd)?.[1];
+  const fm = frontmatterBlock(skillMd);
   if (fm === undefined) return [];
+  if ((fm.match(ALLOWED_TOOLS_KEY_LINE) ?? []).length > 1) throw new Error('allowed-tools: key appears more than once in frontmatter');
   let doc: unknown;
   try {
     doc = Bun.YAML.parse(fm);
@@ -138,7 +154,7 @@ export const allowedToolEntries = (skillMd: string): string[] => {
 
 /** True for a bare `Bash` or a `Bash(...)` whose argument is only wildcards/colons (or empty), any case. */
 export const isUnrestrictedBash = (entry: string): boolean => {
-  const m = /^bash(?:\((.*)\))?$/i.exec(entry.trim());
+  const m = /^bash(?:\(([\s\S]*)\))?$/i.exec(entry.trim());
   if (!m) return false;
   return m[1] === undefined || /^[\s*:]*$/.test(m[1]);
 };
