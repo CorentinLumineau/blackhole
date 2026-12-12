@@ -2,6 +2,9 @@
 // `release.hold_paths` (extra repo-relative paths/globs held as `release-tag` in merge-risk),
 // `release.pr_trailers` (trailer names every PR body carries) and `release.doc` (the repo's own
 // release document). `readReleaseContract` is the one resolver for every surface that reads them.
+// `discoverTrailers` and `proposeVersionBump` are the pure read side over commit messages.
+
+import { classifyBatch, type MergedPr } from './release-cadence.ts';
 
 export type VersionBumpModel = 'per-pr' | 'at-cut';
 
@@ -154,4 +157,54 @@ export function readReleaseContract(config: unknown): ReleaseContract {
   const doc = readReleaseDoc(release);
   const declared = release !== null && ['version_bump', 'hold_paths', 'pr_trailers', 'doc'].some((k) => release[k] !== undefined);
   return { declared, versionBump, holdPaths, prTrailers, doc };
+}
+
+const TRAILER_LINE = /^([^\s:][^:]*):\s+\S/;
+
+/** Splits a commit message into its subject (first line) and body (the rest, trimmed). */
+const splitMessage = (message: string): { subject: string; body: string } => {
+  const newline = message.indexOf('\n');
+  if (newline === -1) return { subject: message.trim(), body: '' };
+  return { subject: message.slice(0, newline).trim(), body: message.slice(newline + 1).trim() };
+};
+
+const trailerKeys = (message: string): Set<string> => {
+  const paragraphs = message.trim().split(/\n\s*\n/);
+  const keys = new Set<string>();
+  if (paragraphs.length < 2) return keys;
+  for (const line of paragraphs[paragraphs.length - 1].split('\n')) {
+    const key = TRAILER_LINE.exec(line)?.[1];
+    if (key !== undefined && TRAILER_NAME.test(key)) keys.add(key);
+  }
+  return keys;
+};
+
+/**
+ * Trailers found in commit messages: a `Key: value` line of a message's final paragraph (the
+ * subject paragraph never counts) whose key matches `TRAILER_NAME`. A key counts once per message;
+ * the result is sorted by count descending, then key ascending.
+ */
+export function discoverTrailers(messages: string[]): { key: string; count: number }[] {
+  const counts = new Map<string, number>();
+  for (const message of messages) {
+    for (const key of trailerKeys(message)) counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return [...counts].map(([key, count]) => ({ key, count })).sort((a, b) => b.count - a.count || a.key.localeCompare(b.key));
+}
+
+/** The version bump `proposeVersionBump` recommends, with a one-line reason. */
+export type VersionBumpProposal = { bump: 'major' | 'minor' | 'patch' | 'none'; reason: string };
+
+/**
+ * Proposes the version bump the given commit messages call for. `at-cut` repos bump at the cut,
+ * not per PR, so they and an empty list propose `none`; otherwise the batch classification of
+ * `classifyBatch` applies (a breaking marker is `major`, `feat` is `minor`, anything else `patch`).
+ */
+export function proposeVersionBump(input: { messages: string[]; model: VersionBumpModel }): VersionBumpProposal {
+  if (input.model === 'at-cut') return { bump: 'none', reason: 'release.version_bump is at-cut: the cut bumps, not PRs' };
+  if (input.messages.length === 0) return { bump: 'none', reason: 'no commits to classify' };
+  const prs: MergedPr[] = input.messages.map((message, index) => ({ number: index, mergedAt: '', title: splitMessage(message).subject, body: splitMessage(message).body }));
+  const { bump } = classifyBatch(prs, '0.0.0');
+  const trigger = prs.find((pr) => classifyBatch([pr], '0.0.0').bump === bump);
+  return { bump, reason: trigger && bump !== 'patch' ? `${bump} from: ${trigger.title}` : `patch: no feat or breaking commit in ${prs.length} messages` };
 }

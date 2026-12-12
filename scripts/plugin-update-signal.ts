@@ -1,22 +1,23 @@
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { parseFlags } from './lib/argv-flags.ts';
-import { writeJsonAtomic } from './lib/fs.ts';
-import { readPluginVersion } from './lib/plugin-drift.ts';
+import {
+  readHostPluginState,
+  readPluginUpdateSnapshot,
+  readPluginVersion,
+  writePluginUpdateSnapshot,
+  type HostPluginState,
+  type PluginUpdateSnapshot,
+} from './lib/plugin-drift.ts';
 import { checkPluginReleaseUpdate, pluginUpdateWarning } from './lib/plugin-update.ts';
 import { root } from './checks/check-utils.ts';
 
-// ADR-063 M10 — advisory release-tag signal beside local install drift; refreshed each orchestrator turn.
+// ADR-063 M10 — canonical `.blackhole/plugin-update.json` signal: release-tag check plus
+// sanitized host install drift (`host_install`), refreshed each orchestrator turn.
 
-export type PluginUpdateSignal = {
-  version: 1;
-  refreshed_at: string;
-  running: string | null;
-  newest: string | null;
-  behind: boolean;
-  detail: string | null;
-};
+export type PluginUpdateSignal = PluginUpdateSnapshot;
 
 export type LsRemoteTags = (pluginRepoRoot: string) => string | null;
 
@@ -35,6 +36,7 @@ export const buildPluginUpdateSignal = (
   running: string | null,
   lsRemoteOutput: string | null,
   now: Date = new Date(),
+  hostInstall?: HostPluginState,
 ): PluginUpdateSignal => {
   const check = checkPluginReleaseUpdate(running, lsRemoteOutput);
   return {
@@ -44,11 +46,12 @@ export const buildPluginUpdateSignal = (
     newest: check.newest,
     behind: check.behind,
     detail: pluginUpdateWarning(check),
+    ...(hostInstall ? { host_install: hostInstall } : {}),
   };
 };
 
 export const writePluginUpdateSignalAtomic = (campaignDir: string, signal: PluginUpdateSignal): void => {
-  writeJsonAtomic(path.join(campaignDir, 'plugin-update.json'), signal, { ensureDir: true });
+  writePluginUpdateSnapshot(campaignDir, signal);
 };
 
 export const resolvePluginRepoRoot = (argv: string[], ownRoot: string): string => {
@@ -65,25 +68,23 @@ export const resolvePluginRepoRoot = (argv: string[], ownRoot: string): string =
 export const runPluginUpdateSignal = (
   campaignDir: string,
   pluginRepoRoot: string,
-  deps: { lsRemoteTags: LsRemoteTags } = { lsRemoteTags: defaultLsRemoteTags },
+  deps: { lsRemoteTags: LsRemoteTags; homeDir?: string; pluginName?: string } = { lsRemoteTags: defaultLsRemoteTags },
 ): PluginUpdateSignal => {
   const running = readPluginVersion(pluginRepoRoot);
-  const signal = buildPluginUpdateSignal(running, deps.lsRemoteTags(pluginRepoRoot));
+  const hostInstall = readHostPluginState({
+    running,
+    homeDir: deps.homeDir ?? os.homedir(),
+    pluginName: deps.pluginName ?? 'blackhole',
+  });
+  const signal = buildPluginUpdateSignal(running, deps.lsRemoteTags(pluginRepoRoot), new Date(), hostInstall);
   writePluginUpdateSignalAtomic(campaignDir, signal);
   return signal;
 };
 
 /** The advisory line from `.blackhole/plugin-update.json`, or null when absent, unreadable, or up to date. */
 export const readPluginUpdateDetail = (campaignDir: string): string | null => {
-  const file = path.join(campaignDir, 'plugin-update.json');
-  try {
-    if (!fs.existsSync(file)) return null;
-    const raw = fs.readFileSync(file, 'utf-8');
-    const parsed = JSON.parse(raw) as { detail?: unknown };
-    return typeof parsed.detail === 'string' && parsed.detail ? parsed.detail : null;
-  } catch {
-    return null;
-  }
+  const parsed = readPluginUpdateSnapshot(campaignDir);
+  return typeof parsed?.detail === 'string' && parsed.detail ? parsed.detail : null;
 };
 
 function main(): void {

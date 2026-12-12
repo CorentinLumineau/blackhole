@@ -8,6 +8,7 @@ import {
   chainDepth,
   chainTip,
   mergeTreeVerdict,
+  sharedFiles,
   withoutRegenerated,
   onlyAddsLines,
   pureAdditionFiles,
@@ -235,6 +236,14 @@ describe('pickParent', () => {
   });
 });
 
+describe('sharedFiles', () => {
+  test('is the intersection of both lists, and undefined when either is unreadable', () => {
+    expect([...(sharedFiles({ files: ['a', 'b'] }, { files: ['b', 'c'] }) ?? [])]).toEqual(['b']);
+    expect(sharedFiles({ files: null }, { files: ['b'] })).toBeUndefined();
+    expect(sharedFiles({ files: ['a'] }, {})).toBeUndefined();
+  });
+});
+
 describe('graph helpers', () => {
   const parents: Record<number, number | null> = { 1: null, 2: 1, 3: 2, 4: 1 };
   const graph = { nodes: () => [1, 2, 3, 4], has: (n: number) => n in parents, parentOf: (n: number) => parents[n] ?? null };
@@ -308,6 +317,131 @@ describe('mergeTreeVerdict (real git)', () => {
     expect(mergeTreeVerdict(run, 'a', 'b')).toBe('conflict');
     expect(mergeTreeVerdict(run, 'a', 'c')).toBe('clean');
     expect(mergeTreeVerdict(run, 'a', 'no-such-rev')).toBe('unknown');
+  });
+
+  // `fresh` branches from an advanced main (trunk.txt already edited there); `old` branched from the
+  // stale base and edits trunk.txt differently, so merge-tree conflicts on trunk.txt. The two PRs
+  // overlap only on shared.txt, where the edits sit 7 lines apart or on the same line.
+  const staleBaseFixture = (sharedConflict: boolean): string => {
+    const repo = makeTempDir('merge-tree-stale-base');
+    dirs.push(repo);
+    git(repo, 'init', '-q', '-b', 'main');
+    fs.writeFileSync(path.join(repo, 'trunk.txt'), 'trunk\n');
+    fs.writeFileSync(path.join(repo, 'shared.txt'), '1\n2\n3\n4\n5\n6\n7\n8\n');
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-q', '-m', 'base');
+    const edit = (file: string, line: number, text: string) => {
+      const lines = fs.readFileSync(path.join(repo, file), 'utf-8').split('\n');
+      lines[line - 1] = text;
+      fs.writeFileSync(path.join(repo, file), lines.join('\n'));
+    };
+    git(repo, 'checkout', '-q', '-b', 'old', 'main');
+    fs.writeFileSync(path.join(repo, 'trunk.txt'), 'old-trunk\n');
+    edit('shared.txt', 1, 'old-edit');
+    git(repo, 'commit', '-q', '-am', 'old');
+    git(repo, 'checkout', '-q', 'main');
+    fs.writeFileSync(path.join(repo, 'trunk.txt'), 'main-trunk\n');
+    git(repo, 'commit', '-q', '-am', 'main advances');
+    git(repo, 'checkout', '-q', '-b', 'fresh', 'main');
+    edit('shared.txt', sharedConflict ? 1 : 8, 'fresh-edit');
+    git(repo, 'commit', '-q', '-am', 'fresh');
+    return repo;
+  };
+
+  test('a conflict only on a file outside the touched set is clean, and pickParent gives none', () => {
+    const run = runner(staleBaseFixture(false));
+    const touched = new Set(['shared.txt']);
+    expect(run(['merge-tree', '--write-tree', '--no-messages', 'fresh', 'old']).code).toBe(1);
+    expect(mergeTreeVerdict(run, 'fresh', 'old')).toBe('conflict');
+    expect(mergeTreeVerdict(run, 'fresh', 'old', undefined, undefined, false, touched)).toBe('clean');
+    const snap = snapshot(
+      spr(7, ['shared.txt', 'trunk.txt'], { headRefName: 'old' }),
+      spr(9, ['shared.txt'], { headRefName: 'fresh' }),
+    );
+    const viaGit = pickParent(9, snap, {
+      conflicts: (me, other) => mergeTreeVerdict(run, me.headRefName, other.headRefName, undefined, undefined, false, touched),
+    });
+    expect(viaGit).toEqual({ kind: 'none' });
+  });
+
+  // Base holds x.txt; side `a` renames it to y.txt, side `b` renames it to z.txt or deletes it (git merges a rename against a plain edit cleanly, so a
+  // delete is the other rename conflict that hides under the old name).
+  // Each branch's plain --name-only list carries new names only, so the two lists share no file.
+  const renameFixture = (bRenames: boolean): { run: ReturnType<typeof runner>; touched: ReadonlySet<string> } => {
+    const repo = makeTempDir('merge-tree-rename');
+    dirs.push(repo);
+    git(repo, 'init', '-q', '-b', 'main');
+    fs.writeFileSync(path.join(repo, 'x.txt'), '1\n2\n3\n4\n5\n6\n7\n8\n');
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-q', '-m', 'base');
+    git(repo, 'checkout', '-q', '-b', 'a', 'main');
+    git(repo, 'mv', 'x.txt', 'y.txt');
+    git(repo, 'commit', '-q', '-m', 'a renames');
+    git(repo, 'checkout', '-q', '-b', 'b', 'main');
+    if (bRenames) git(repo, 'mv', 'x.txt', 'z.txt');
+    else git(repo, 'rm', '-q', 'x.txt');
+    git(repo, 'add', '-A');
+    git(repo, 'commit', '-q', '-m', 'b');
+    const names = (rev: string) => git(repo, 'diff', '--name-only', `main...${rev}`).split('\n');
+    const touched = sharedFiles({ files: names('a') }, { files: names('b') })!;
+    return { run: runner(repo), touched };
+  };
+
+  test('rename-vs-rename of one source stays a conflict under the touched set', () => {
+    const { run, touched } = renameFixture(true);
+    expect([...touched]).toEqual([]);
+    expect(mergeTreeVerdict(run, 'a', 'b')).toBe('conflict');
+    expect(mergeTreeVerdict(run, 'a', 'b', undefined, undefined, false, touched)).toBe('conflict');
+  });
+
+  test('rename-vs-delete of one source stays a conflict under the touched set', () => {
+    const { run, touched } = renameFixture(false);
+    expect([...touched]).toEqual([]);
+    expect(mergeTreeVerdict(run, 'a', 'b')).toBe('conflict');
+    expect(mergeTreeVerdict(run, 'a', 'b', undefined, undefined, false, touched)).toBe('conflict');
+  });
+
+  test('a failed rename probe disables narrowing instead of trusting the touched set', () => {
+    const { run, touched } = renameFixture(true);
+    const failing = (args: string[]) => (args[0] === 'diff' ? { code: 128, stdout: '', stderr: 'boom' } : run(args));
+    expect(mergeTreeVerdict(failing, 'a', 'b', undefined, undefined, false, touched)).toBe('conflict');
+  });
+
+  // Pins ref `refs/blackhole/pr/<n>` to each branch so verifiedPrMergeTree reads the real-git verdict.
+  const prRefs = (repo: string) => {
+    const old = git(repo, 'rev-parse', 'old');
+    const fresh = git(repo, 'rev-parse', 'fresh');
+    git(repo, 'update-ref', 'refs/blackhole/pr/7', old);
+    git(repo, 'update-ref', 'refs/blackhole/pr/9', fresh);
+    return { me: { number: 9, headSha: fresh, files: ['shared.txt'] }, other: { number: 7, headSha: old, files: ['shared.txt', 'trunk.txt'] } };
+  };
+
+  test('verifiedPrMergeTree forwards the shared files: an unrelated stale-base conflict is clean', () => {
+    const repo = staleBaseFixture(false);
+    const { me, other } = prRefs(repo);
+    const run = runner(repo);
+    expect(verifiedPrMergeTree(run, 'refs/blackhole/pr/', me, other)).toBe('clean');
+    expect(verifiedPrMergeTree(run, 'refs/blackhole/pr/', { ...me, files: null }, other)).toBe('conflict');
+  });
+
+  test('verifiedPrMergeTree still reports a conflict on a file both PRs changed', () => {
+    const repo = staleBaseFixture(true);
+    const { me, other } = prRefs(repo);
+    expect(verifiedPrMergeTree(runner(repo), 'refs/blackhole/pr/', me, other)).toBe('conflict');
+  });
+
+  test('a conflict on a mutually touched file stays a conflict under the touched set', () => {
+    const run = runner(staleBaseFixture(true));
+    const touched = new Set(['shared.txt']);
+    expect(mergeTreeVerdict(run, 'fresh', 'old', undefined, undefined, false, touched)).toBe('conflict');
+    const snap = snapshot(
+      spr(7, ['shared.txt', 'trunk.txt'], { headRefName: 'old' }),
+      spr(9, ['shared.txt'], { headRefName: 'fresh' }),
+    );
+    const viaGit = pickParent(9, snap, {
+      conflicts: (me, other) => mergeTreeVerdict(run, me.headRefName, other.headRefName, undefined, undefined, false, touched),
+    });
+    expect(viaGit).toMatchObject({ kind: 'stack', parent: 7 });
   });
 
   // p1 and p2 each insert their own row right after the same INDEX row, a genuine merge-tree

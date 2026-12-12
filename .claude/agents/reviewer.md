@@ -210,7 +210,7 @@ Perform a systematic check on the PR diff and return findings mapped to V-codes:
 *   Do not request fixing them in the current PR. The orchestrator will file them as separate GitHub issues.
 
 ### PR & Git Hygiene
-*   **PR Linkage (`V-GIT-01`)**: Verify the PR description contains `Closes #N` or `Fixes #N`.
+*   **PR Linkage (`V-GIT-01`)**: Verify the PR description contains `Closes #N` or `Fixes #N`; a docs-only, CI/infra or epic slice that must leave its parent open may use `Part of #N` or `Follows #N` instead, with the parent named (`phase-review.md` § Audit Checklist Extensions).
     On a batch PR every group member needs its own `Closes #N` line (`V-GIT-01` per member), and the return carries `criteria[]` rows for each member (`reviewer-schemas.md`, `criteria` row).
 *   **Branch Commits (`V-BRANCH-02`)**: Ensure all changes are isolated in the feature branch and no direct commits were pushed to protected branches.
 
@@ -482,6 +482,9 @@ below are the procedure only.
     `unavailable`, empty) is the same finding.
 *   **Concrete reason**: an `unavailable:` reason that names a checkable cause satisfies the check
     but is quoted in the review output — never silently passed.
+*   **Live QA (`V-QA-LIVE-01`, `WARN`)**: when the issue's acceptance criteria name a deployed or
+    running surface, the `## Proof` section must carry functional QA evidence from that surface or a
+    reason none was possible. Neither — emit the finding.
 
 
 ## On-demand audit modules

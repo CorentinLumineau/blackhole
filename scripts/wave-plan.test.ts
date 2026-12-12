@@ -478,3 +478,49 @@ describe('wave-plan check automatic pace-log.jsonl writes', () => {
   });
 });
 
+describe('wave-plan --gh-budget', () => {
+  const budget = (verdict: string) => JSON.stringify({ verdict, reset: null, reason: 'test' });
+
+  test('plan with a stop verdict prints pause true and no slots', () => {
+    const r = run('plan', '--campaign-dir', campaign(light), '--gh-budget', budget('stop'));
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.out)).toMatchObject({ pause: true, slots: 0 });
+  });
+
+  test('plan with a back-off verdict caps slots to one', () => {
+    const r = run('plan', '--campaign-dir', campaign(light), '--gh-budget', budget('back-off'));
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.out).slots).toBe(1);
+  });
+
+  test('plan without the flag exits 0 and never names gh-budget as missing', () => {
+    const r = run('plan', '--campaign-dir', campaign(heavy), '--pace', GATES[1], '--usage', GATES[3]);
+    expect(r.code).toBe(2);
+    const line = r.err.split('\n').find((l) => l.startsWith('wave-plan:')) ?? '';
+    expect(line).toContain('missing --resource');
+    expect(line).not.toContain('--gh-budget');
+    expect(run('plan', '--campaign-dir', campaign(light)).code).toBe(0);
+  });
+
+  test('a malformed --gh-budget exits 2', () => {
+    expect(run('plan', '--campaign-dir', campaign(light), '--gh-budget', '{"verdict":"GO"}').code).toBe(2);
+    expect(run('plan', '--campaign-dir', campaign(light), '--gh-budget', '{nope').code).toBe(2);
+  });
+
+  const drain = { issues: { '1': { status: 'in-flight', phase: 'review', pr: 11, pr_facts: { state: 'open', verdict: 'NEEDS_CHANGES', mergeable: true } } } };
+  const proposal = JSON.stringify({ units: [{ id: 'o/a#1', step: 'fix-round', chain: ['fix-round'] }] });
+  const rowsOf = (dir: string) => fs.readFileSync(path.join(dir, 'pace-log.jsonl'), 'utf-8').trim().split('\n').map((l) => JSON.parse(l));
+
+  test('check --gh-budget back-off writes gh_budget into pace-log.jsonl', () => {
+    const dir = campaign(drain);
+    const r = run('check', '--campaign-dir', dir, ...GATES, '--gh-budget', budget('back-off'), '--proposal', proposal);
+    expect(r.code).toBe(0);
+    expect(rowsOf(dir)[0]).toMatchObject({ gh_budget: { verdict: 'back-off', reset: null } });
+  });
+
+  test('check without --gh-budget still writes gh_budget null', () => {
+    const dir = campaign(drain);
+    expect(run('check', '--campaign-dir', dir, ...GATES, '--proposal', proposal).code).toBe(0);
+    expect(rowsOf(dir)[0].gh_budget).toBeNull();
+  });
+});

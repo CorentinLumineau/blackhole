@@ -1,11 +1,11 @@
 {
   "dimensions": {
     "quality": {
-      "rows": 41,
+      "rows": 46,
       "proof": {
-        "behavioural": 5,
+        "behavioural": 9,
         "registration": 0,
-        "none": 36
+        "none": 37
       },
       "assertionHealth": {
         "healthy": 4,
@@ -18,7 +18,7 @@
         "known": 0,
         "failing": 0,
         "staleLock": 0,
-        "none": 37
+        "none": 42
       }
     },
     "security": {

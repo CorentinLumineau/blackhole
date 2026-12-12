@@ -187,11 +187,20 @@ const routeIssue = async (it) => {
   return { route: unwrapRoute(got.route), router: wrapped ? got.route : got }
 }
 
+// The route's gating flags tell the planner which threat-screen and UI-gate paths apply on the first pass.
+const ROUTE_FLAG_KEYS = ['security_review_required', 'ui', 'docs_impact', 'task_type']
+const routeFlags = (route) => {
+  const set = ROUTE_FLAG_KEYS.filter((key) => route[key] !== undefined).map((key) => `${key}=${route[key]}`)
+  return set.length === 0
+    ? ''
+    : ` Route flags: ${set.join(', ')}. Apply the threat-screen and UI-gate paths these flags call for.`
+}
+
 // Returns a failed outcome, or null once the planner has staged the plan.
 const planOne = async (it, route, source) => {
   const mode = route.plan_mode ? ` Plan mode: ${route.plan_mode}.` : ''
   const plan = unwrapStatus(await agent(
-    `Write the plan for ${context(it)}${source}.${mode} Follow the planner role contract. The route is not recorded yet (the orchestrator runs record-route after you return), so skip the route-artifacts.ts --phase dispatch check; the orchestrator runs it once the route is recorded.`,
+    `Write the plan for ${context(it)}${source}.${mode}${routeFlags(route)} Follow the planner role contract. The route is not recorded yet (the orchestrator runs record-route after you return), so skip the route-artifacts.ts --phase dispatch check; the orchestrator runs it once the route is recorded.`,
     { agentType: role('planner'), model: 'sonnet', label: `plan #${it.issue}`, phase: 'Decide', schema: DONE_SCHEMA },
   ))
   return plan && plan.status === 'complete' ? null : failed(it, `planner returned ${plan ? plan.status : 'nothing'}`)

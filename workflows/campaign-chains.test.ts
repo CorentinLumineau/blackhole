@@ -147,6 +147,28 @@ describe('decide mode', () => {
     expect(prompt).toContain('record-route');
   });
 
+  test('the plan prompt carries the route gating flags the route defines', async () => {
+    const route = { plan_mode: 'quick', security_review_required: true, ui: false };
+    const { calls } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route }] }, { agent: answer(null) });
+    const prompt = String(calls[0].prompt);
+    expect(prompt).toContain('security_review_required=true');
+    expect(prompt).toContain('ui=false');
+  });
+
+  test('the plan prompt does not name a flag the route leaves undefined', async () => {
+    const route = { plan_mode: 'quick', security_review_required: true };
+    const { calls } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route }] }, { agent: answer(null) });
+    const prompt = String(calls[0].prompt);
+    expect(prompt).not.toContain('docs_impact');
+    expect(prompt).not.toContain('task_type');
+  });
+
+  test('the investigate-route planner prompt carries the route flags too', async () => {
+    const route = { needs_research: true, docs_impact: 'minor' };
+    const { calls } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route }] }, { agent: answer(null) });
+    expect(String(byRole(calls, 'planner')[0].prompt)).toContain('docs_impact=minor');
+  });
+
   test('the investigate-route plan prompt skips the dispatch check too', async () => {
     const { calls } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: { needs_research: true } }] }, { agent: answer(null) });
     const prompt = String(byRole(calls, 'planner')[0].prompt);

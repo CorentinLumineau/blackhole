@@ -7,7 +7,7 @@
     "pending-fixture"
   ],
   "budget": 0,
-  "pendingFixture": 84,
-  "minRows": 146,
+  "pendingFixture": 85,
+  "minRows": 147,
   "note": "Ratcheted exemption budgets: permanent exemptions, pending-fixture rows, and minRows floor. Coverage cannot shrink silently."
 }

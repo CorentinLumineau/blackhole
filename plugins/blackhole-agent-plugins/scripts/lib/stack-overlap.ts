@@ -114,6 +114,11 @@ export const chainTip = (
  * A conflict is clean only when its conflicted-path list (the lines after the tree id, up to the
  * first blank line) is non-empty and every path is in `regenerated`, or in `appendOnly` with both
  * sides only adding lines to it; an empty list stays a conflict. `buildOutput` as in `withoutRegenerated`.
+ * `touched` (the files both PRs changed) drops conflicts on any other path: those come from a stale
+ * base, not from the pair. It is widened with the rename sources and targets of both sides, since a
+ * rename-vs-edit or rename-vs-rename conflict is reported under the source path, which a new-names
+ * file list never carries; when that rename probe fails nothing is dropped. Omitted, every
+ * conflicted path counts.
  */
 export const mergeTreeVerdict = (
   git: (args: string[]) => GitResult,
@@ -122,6 +127,7 @@ export const mergeTreeVerdict = (
   regenerated: ReadonlySet<string> = REGENERATED_PATHS,
   appendOnly: ReadonlySet<string> = APPEND_ONLY_PATHS,
   buildOutput = false,
+  touched?: ReadonlySet<string>,
 ): ConflictVerdict => {
   const r = git(['merge-tree', '--write-tree', '--no-messages', '--name-only', a, b]);
   if (r.code === 0) return 'clean';
@@ -130,8 +136,29 @@ export const mergeTreeVerdict = (
   const blank = lines.indexOf('', 1);
   const conflicted = lines.slice(1, blank === -1 ? lines.length : blank);
   if (conflicted.length === 0) return 'conflict';
-  const rest = withoutRegenerated(conflicted, regenerated, buildOutput);
+  const scope = touched && withRenames(git, a, b, touched);
+  const relevant = scope ? conflicted.filter((f) => scope.has(f)) : conflicted;
+  const rest = withoutRegenerated(relevant, regenerated, buildOutput);
   return rest.every((f) => appendOnly.has(f) && onlyAddsLines(git, a, b, f)) ? 'clean' : 'conflict';
+};
+
+/** `touched` plus both columns of every rename `a` and `b` make since their merge base; undefined when the probe fails. */
+const withRenames = (git: (args: string[]) => GitResult, a: string, b: string, touched: ReadonlySet<string>): ReadonlySet<string> | undefined => {
+  const mb = git(['merge-base', a, b]);
+  const base = mb.stdout.trim();
+  if (mb.code !== 0 || !base) return undefined;
+  const widened = new Set(touched);
+  for (const rev of [a, b]) {
+    const r = git(['diff', '--name-status', '-M', '--diff-filter=R', '-z', base, rev]);
+    if (r.code !== 0) return undefined;
+    // -z layout: `R<score>\0<source>\0<target>\0` per rename.
+    const parts = r.stdout.split('\0');
+    for (let i = 0; i + 2 < parts.length; i += 3) {
+      widened.add(parts[i + 1]);
+      widened.add(parts[i + 2]);
+    }
+  }
+  return widened;
 };
 
 /** True when, against their merge base, both `a` and `b` add lines to `file` and delete none. Any doubt is false. */
@@ -173,19 +200,26 @@ export const pureAdditionFiles = (
   return candidates.filter((f) => addsLinesSince(git, base, rev, f));
 };
 
+/** The files both PRs changed, for `mergeTreeVerdict`'s `touched`; undefined (no narrowing) when either list is unreadable. */
+export const sharedFiles = (a: { files?: readonly string[] | null }, b: { files?: readonly string[] | null }): ReadonlySet<string> | undefined => {
+  if (!a.files || !b.files) return undefined;
+  const other = new Set(b.files);
+  return new Set(a.files.filter((f) => other.has(f)));
+};
+
 /** `git rev-parse` of both PR refs must equal the snapshot heads, else the verdict would read a stale fetch. */
 export const verifiedPrMergeTree = (
   git: (args: string[]) => GitResult,
   refPrefix: string,
-  me: { number: number; headSha: string },
-  other: { number: number; headSha: string },
+  me: { number: number; headSha: string; files?: readonly string[] | null },
+  other: { number: number; headSha: string; files?: readonly string[] | null },
   buildOutput = false,
 ): ConflictVerdict => {
   for (const pr of [me, other]) {
     const r = git(['rev-parse', '--verify', '--quiet', `${refPrefix}${pr.number}^{commit}`]);
     if (r.code !== 0 || r.stdout.trim() !== pr.headSha) return 'unknown';
   }
-  return mergeTreeVerdict(git, `${refPrefix}${me.number}`, `${refPrefix}${other.number}`, REGENERATED_PATHS, APPEND_ONLY_PATHS, buildOutput);
+  return mergeTreeVerdict(git, `${refPrefix}${me.number}`, `${refPrefix}${other.number}`, REGENERATED_PATHS, APPEND_ONLY_PATHS, buildOutput, sharedFiles(me, other));
 };
 
 export type StackEdgeFields = { pr?: number | null; stacked_on?: number | null; stacked_on_pr?: number | null };
@@ -218,10 +252,7 @@ export type PickParentResult =
   | { kind: 'unstackable'; reason: 'fork'; parent: number }
   | { kind: 'unknown'; reason: string };
 
-const shares = (a: string[], b: string[]): boolean => {
-  const set = new Set(a);
-  return b.some((f) => set.has(f));
-};
+const shares = (a: string[], b: string[]): boolean => (sharedFiles({ files: a }, { files: b })?.size ?? 0) > 0;
 
 /**
  * The parent PR `meNumber` must be stacked on, or why none is chosen. Edges come from each PR's

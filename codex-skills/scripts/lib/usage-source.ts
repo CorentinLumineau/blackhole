@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { appendUsageStaleAbort, usageStaleLogPathFor } from './usage-stale-log.ts';
 import { readJsonFile } from './fs.ts';
 import { DEFAULT_PACE_GATE } from './pace-gate.ts';
 import { getHostAdapter, isHost, UNKNOWN_HOST_USAGE } from './host-adapter.ts';
@@ -226,6 +227,26 @@ export const usageSourceFor = (host: Host, config: Record<string, unknown>, opti
       const result = provider.run(now);
       if (result.ok) return result.report;
       reasons.push(result.reason);
+      if (provider.source === 'usage-file' && result.final && options.historyPath && fs.existsSync(path.dirname(options.historyPath))) {
+        const staleMatch = /^usage file stale \((\d+)s > (\d+)s\)$/.exec(result.reason);
+        if (staleMatch) {
+          try {
+            appendUsageStaleAbort(
+              usageStaleLogPathFor(options.historyPath),
+              {
+                at: new Date(now * 1000).toISOString(),
+                age_seconds: Number(staleMatch[1]),
+                max_age_seconds: Number(staleMatch[2]),
+                reason: result.reason,
+                host,
+              },
+              now * 1000,
+            );
+          } catch {
+            // Diagnostic ledger write must never mask the fail-closed stale-file verdict.
+          }
+        }
+      }
       if (result.final) break;
     }
     return emptyReport(reasons.join('; '));

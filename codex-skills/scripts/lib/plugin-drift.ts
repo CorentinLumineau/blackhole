@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { readJsonFile } from './fs.ts';
+import { readJsonFile, writeJsonAtomic } from './fs.ts';
 
 export const PLUGIN_MARKETPLACE = 'blackhole-marketplace';
 
@@ -120,6 +120,80 @@ export const pluginVersionCandidates = ({
 /** The real-fs shell: every `~/.claude` installed row and cached version directory feeds `checkPluginVersion`. */
 export const readPluginVersionCheck = ({ running, ...sources }: { running: string | null } & PluginVersionSources): PluginVersionCheck =>
   checkPluginVersion(running, pluginVersionCandidates(sources));
+
+export const PLUGIN_UPDATE_FILE = 'plugin-update.json';
+
+/** Sanitized host plugin install state derived from `~/.claude/plugins/installed_plugins.json` and cache dirs. */
+export type HostPluginState = {
+  running: string | null;
+  newest: string | null;
+  newest_source: string | null;
+  behind: boolean;
+  installed_versions: string[];
+  cached_versions: string[];
+  warning: string | null;
+};
+
+/**
+ * Canonical sandbox-readable `.blackhole/plugin-update.json` schema.
+ * Keeps all v1 release-tag fields (`version`, `refreshed_at`, `running`, `newest`, `behind`, `detail`)
+ * and adds optional `host_install` populated during host runs from `pluginVersionCandidates`.
+ */
+export type PluginUpdateSnapshot = {
+  version: 1;
+  refreshed_at: string;
+  running: string | null;
+  newest: string | null;
+  behind: boolean;
+  detail: string | null;
+  host_install?: HostPluginState;
+};
+
+const uniqueSortedVersions = (versions: string[]): string[] =>
+  [...new Set(versions.filter((v) => parseVersion(v) !== null))].sort(compareVersions);
+
+/** Pure: builds sanitized `HostPluginState` from `running` and candidate rows/cache versions. */
+export const buildHostPluginState = (running: string | null, candidates: VersionCandidate[]): HostPluginState => {
+  const check = checkPluginVersion(running, candidates);
+  const installed_versions = uniqueSortedVersions(
+    candidates.filter((c) => c.source === 'installed_plugins.json').map((c) => c.version),
+  );
+  const cached_versions = uniqueSortedVersions(
+    candidates.filter((c) => c.source === 'plugin cache').map((c) => c.version),
+  );
+  return {
+    running: check.running,
+    newest: check.newest,
+    newest_source: check.newest_source,
+    behind: check.behind,
+    installed_versions,
+    cached_versions,
+    warning: pluginVersionWarning(check),
+  };
+};
+
+/** Real-fs shell: reads `~/.claude/plugins` candidates and builds sanitized `HostPluginState`. */
+export const readHostPluginState = ({ running, ...sources }: { running: string | null } & PluginVersionSources): HostPluginState =>
+  buildHostPluginState(running, pluginVersionCandidates(sources));
+
+/** Atomically writes `.blackhole/plugin-update.json` in `campaignDir`. */
+export const writePluginUpdateSnapshot = (campaignDir: string, snapshot: PluginUpdateSnapshot): void => {
+  writeJsonAtomic(path.join(campaignDir, PLUGIN_UPDATE_FILE), snapshot, { ensureDir: true });
+};
+
+/** Reads `.blackhole/plugin-update.json` from `campaignDir`, or `null` when absent or malformed. */
+export const readPluginUpdateSnapshot = (campaignDir: string): PluginUpdateSnapshot | null => {
+  const file = path.join(campaignDir, PLUGIN_UPDATE_FILE);
+  const raw = readFileOrNull(file);
+  if (raw === null) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<PluginUpdateSnapshot>;
+    if (parsed.version !== 1 || typeof parsed.refreshed_at !== 'string' || typeof parsed.behind !== 'boolean') return null;
+    return parsed as PluginUpdateSnapshot;
+  } catch {
+    return null;
+  }
+};
 
 /** The plugin's own version: its `.claude-plugin/plugin.json`, else its `package.json`; null when neither reads. */
 export const readPluginVersion = (pluginRoot: string): string | null => {

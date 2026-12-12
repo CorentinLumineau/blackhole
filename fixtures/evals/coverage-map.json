@@ -849,6 +849,13 @@
         }
       ]
     },
+    "V-QA-LIVE-01": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-QA-LIVE-01 (phase-review.md § Audit Checklist Extensions / audits/33-runtime-proof-audit.md)."
+      }
+    },
     "V-GITFIX-01": {
       "exemption": {
         "reason": "pending-fixture",

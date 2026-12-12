@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { ForgeIssue, ForgePr } from './forge-adapter/types.ts';
 import { drainStep, planWave } from './pareto-order.ts';
-import { parseAcCount, prsOutsideWindow, syncQueue } from './forge-sync.ts';
+import { BLOCKED_RECHECK_COMMENT_CAP, blockedEntriesToRead, extractRepoTouchPaths, parseAcCount, prsOutsideWindow, syncQueue } from './forge-sync.ts';
 import type { QueueJson } from './campaign-status/types.ts';
 import { claimsOf, peerClaims } from './peer-campaigns.ts';
 import { readScope } from '../forge-scope.ts';
@@ -50,6 +50,7 @@ describe('syncQueue — ingest', () => {
       pr: null,
       migration_slot: false,
       touch_paths: ['src/**'],
+      touch_paths_stamp: ['src/**'],
       size: 's',
       labels: ['size:s', 'bug'],
       milestone: 'v1',
@@ -767,6 +768,11 @@ describe('syncQueue — touch_paths_by_label', () => {
     expect(pathsOf(r, 1)).toEqual(['src/**']);
   });
 
+  test('the label map beats path tokens in the title or body on ingest', () => {
+    const r = sync({ config, issues: [issue(1, { title: 'fix apps/web/src/page.tsx', body: 'also `packages/shared/index.ts`.\nPareto: gain=8 effort=5 priority=48', labels: [{ name: 'app:invest' }] })] });
+    expect(pathsOf(r, 1)).toEqual(['apps/invest/**']);
+  });
+
   describe('re-sync', () => {
     const first = () => sync({ config, issues: [labelled(1, 'app:invest')] }).queue;
 
@@ -779,6 +785,14 @@ describe('syncQueue — touch_paths_by_label', () => {
       const legacy = sync({ config: { default_touch_paths: ['src/**'] }, issues: [labelled(1, 'app:invest')] }).queue;
       expect(pathsOf({ queue: legacy } as never, 1)).toEqual(['src/**']);
       const r = sync({ config, queue: legacy, issues: [labelled(1, 'app:invest')] });
+      expect(pathsOf(r, 1)).toEqual(['apps/invest/**']);
+    });
+
+    test('on reconcile the label map still beats path tokens: a text-stamped entry is re-stamped to the mapped paths', () => {
+      const withText = (...names: string[]) => issue(1, { title: 'fix apps/web/src/page.tsx', body: 'Pareto: gain=8 effort=5 priority=48', labels: names.map((name) => ({ name })) });
+      const queue = sync({ config, issues: [withText('bug')] }).queue;
+      expect(pathsOf({ queue } as never, 1)).toEqual(['apps/web/src/page.tsx']);
+      const r = sync({ config, queue, issues: [withText('app:invest')] });
       expect(pathsOf(r, 1)).toEqual(['apps/invest/**']);
     });
 
@@ -806,6 +820,116 @@ describe('syncQueue — touch_paths_by_label', () => {
     const queue = sync({ config, issues: [labelled(1), labelled(2)] }).queue;
     const plan = planWave({ campaigns: [{ repo: 'r', issues: queue.issues }], parallelMax: 4 });
     expect(plan.units).toHaveLength(1);
+  });
+
+  test('path-token fallback extracts repo paths from title/body before falling back to default_touch_paths', () => {
+    const r = sync({
+      config,
+      issues: [
+        issue(1, {
+          title: 'repo variables drift: GitHub vs ci/repo-vars.yaml',
+          body: 'See https://github.com/org/repo/issues/1 and `apps/voyage/src/page.tsx`.\nPareto: gain=8 effort=5 priority=48',
+          labels: [{ name: 'blackhole/backlog' }],
+        }),
+        issue(2, {
+          title: 'chore(croissant): update apps/croissant/ config',
+          body: 'Unit/integration/e2e check for `packages/shared`.\nPareto: gain=7 effort=4 priority=49',
+          labels: [{ name: 'blackhole/backlog' }],
+        }),
+        issue(3, {
+          title: 'General note with no paths',
+          body: 'See https://example.com/a/b and /api/health and blackhole/backlog.\nPareto: gain=6 effort=4 priority=42',
+          labels: [{ name: 'blackhole/backlog' }],
+        }),
+      ],
+    });
+    expect(pathsOf(r, 1)).toEqual(['apps/voyage/src/page.tsx', 'ci/repo-vars.yaml']);
+    expect(pathsOf(r, 2)).toEqual(['packages/shared/**', 'apps/croissant/**']);
+    expect(pathsOf(r, 3)).toEqual(['src/**']);
+
+    // Disjoint extracted paths schedule in parallel instead of colliding on default_touch_paths
+    const plan = planWave({ campaigns: [{ repo: 'r', issues: r.queue.issues }], parallelMax: 4 });
+    expect(plan.units.map((u) => u.issue)).toEqual([2, 1, 3]);
+  });
+
+  test('reconcile upgrades legacy default_touch_paths via path-token fallback while preserving planner-authored touch_paths', () => {
+    const legacy = sync({
+      config: { default_touch_paths: ['src/**'] },
+      issues: [issue(1, { title: 'plain title', body: '' })],
+    }).queue;
+    expect(pathsOf({ queue: legacy } as never, 1)).toEqual(['src/**']);
+
+    // Legacy entry with default_touch_paths gets upgraded when issue mentions a repo path
+    const upgraded = sync({
+      config,
+      queue: legacy,
+      issues: [issue(1, { title: 'Fix drift in ci/repo-vars.yaml', body: '' })],
+    });
+    expect(pathsOf(upgraded, 1)).toEqual(['ci/repo-vars.yaml']);
+
+    // Planner-authored touch_paths are preserved on reconcile even when labels or body change
+    const plannedQueue = upgraded.queue;
+    plannedQueue.issues['1'] = { ...plannedQueue.issues['1'], touch_paths: ['ci/repo-vars.yaml', 'scripts/check-vars.ts'] };
+    const afterReconcile = sync({
+      config,
+      queue: plannedQueue,
+      issues: [issue(1, { title: 'Fix drift in ci/repo-vars.yaml', body: '', labels: [{ name: 'app:invest' }] })],
+    });
+    expect(pathsOf(afterReconcile, 1)).toEqual(['ci/repo-vars.yaml', 'scripts/check-vars.ts']);
+  });
+});
+
+describe('extractRepoTouchPaths — hardening', () => {
+  test('prose pairs and version/host-like tokens yield nothing', () => {
+    expect(extractRepoTouchPaths('ci/cd')).toEqual([]);
+    expect(extractRepoTouchPaths('org/repo.git')).toEqual([]);
+    expect(extractRepoTouchPaths('node/v1.2')).toEqual([]);
+  });
+
+  test('an extension longer than 8 characters is not a file', () => {
+    expect(extractRepoTouchPaths('see client/server.configuration')).toEqual([]);
+    expect(extractRepoTouchPaths('see scripts/lib/foo.ts')).toEqual(['scripts/lib/foo.ts']);
+  });
+
+  test('a trailing line or column suffix is stripped from a file token', () => {
+    expect(extractRepoTouchPaths('see scripts/lib/foo.ts:42 and src/a.ts')).toEqual(['scripts/lib/foo.ts', 'src/a.ts']);
+    expect(extractRepoTouchPaths('at scripts/lib/foo.ts:42:7')).toEqual(['scripts/lib/foo.ts']);
+    expect(extractRepoTouchPaths('at scripts/lib/foo.ts:42-50')).toEqual(['scripts/lib/foo.ts']);
+  });
+
+  test('real workspace dirs, files and globs still extract', () => {
+    expect(extractRepoTouchPaths('apps/voyage')).toEqual(['apps/voyage/**']);
+    expect(extractRepoTouchPaths('apps/voyage/')).toEqual(['apps/voyage/**']);
+    expect(extractRepoTouchPaths('src/a.ts')).toEqual(['src/a.ts']);
+    expect(extractRepoTouchPaths('packages/shared/**')).toEqual(['packages/shared/**']);
+    expect(extractRepoTouchPaths('ci/repo-vars.yaml')).toEqual(['ci/repo-vars.yaml']);
+  });
+});
+
+describe('syncQueue — text stamp follows body edits', () => {
+  const config = { default_touch_paths: ['src/**'] };
+  const withBody = (body: string, labels: { name: string }[] = []) => issue(1, { title: 'plain title', body, labels });
+  const pathsOf = (r: { queue: { issues?: Record<string, { touch_paths?: unknown }> } }) => r.queue.issues?.['1']?.touch_paths;
+
+  test('an unchanged ingest stamp is re-stamped when the forge body is edited', () => {
+    const queue = sync({ config, issues: [withBody('fix scripts/a.ts')] }).queue;
+    const r = sync({ config, queue, issues: [withBody('fix scripts/b.ts')] });
+    expect(pathsOf(r)).toEqual(['scripts/b.ts']);
+  });
+
+  test('a planner-rewritten stamp survives a body edit', () => {
+    const queue = sync({ config, issues: [withBody('fix scripts/a.ts')] }).queue;
+    queue.issues!['1'] = { ...queue.issues!['1'], touch_paths: ['scripts/a.ts', 'scripts/c.ts'] };
+    const r = sync({ config, queue, issues: [withBody('fix scripts/b.ts')] });
+    expect(pathsOf(r)).toEqual(['scripts/a.ts', 'scripts/c.ts']);
+  });
+
+  test('a label-mapped stamp is unaffected by a body edit', () => {
+    const mapped = { ...config, touch_paths_by_label: { 'app:web': ['apps/web/**'] } };
+    const labels = [{ name: 'app:web' }];
+    const queue = sync({ config: mapped, issues: [withBody('fix scripts/a.ts', labels)] }).queue;
+    const r = sync({ config: mapped, queue, issues: [withBody('fix scripts/b.ts', labels)] });
+    expect(pathsOf(r)).toEqual(['apps/web/**']);
   });
 });
 
@@ -854,5 +978,412 @@ describe('syncQueue — keeps an adopted entry adopted', () => {
     queue.issues['5'].adopted.pr = 49;
     const r = sync({ queue, issues: [labelled('agent:cursor')], prs: [foreignPr] });
     expect(r.queue.issues['5']).toMatchObject({ status: 'blocked', notes: 'another lane: agent:cursor' });
+  });
+});
+
+describe('syncQueue — same-lane peer PR guard', () => {
+  const nowMs = Date.parse(NOW);
+  const ago = (h: number): string => new Date(nowMs - h * 3_600_000).toISOString();
+  const PEER = 'a1b2c3d4-0000-4000-8000-000000000001';
+  const MAIN_ONLY = new Set(['main']);
+
+  test('(a) cross-clone same-prefix open PR (Closes #N and branch-only Part of #N) is held, not linked, and does not advance phase', () => {
+    const closingPr = pr(101, { headRefName: 'blackhole/issue-1', body: 'Closes #1' });
+    const branchOnlyPr = pr(102, { headRefName: 'blackhole/issue-2-peer', body: 'Part of #2' });
+    const readyQueue = {
+      issues: {
+        '1': { title: 'Issue 1', phase: 'plan', status: 'ready', pr: null, notes: null },
+      },
+    };
+    const r = sync({
+      queue: readyQueue,
+      issues: [issue(1), issue(2)],
+      prs: [closingPr, branchOnlyPr],
+      localBranches: MAIN_ONLY,
+    });
+    expect(r.linked).toEqual([]);
+    expect(r.queue.issues['1']).toMatchObject({ status: 'blocked', phase: 'plan', pr: null, notes: 'open PR: blackhole/issue-1' });
+    expect(r.queue.issues['2']).toMatchObject({ status: 'blocked', phase: 'handle', pr: null, notes: 'open PR: blackhole/issue-2-peer' });
+  });
+
+  test('(b) configured-lane same-lane peer PR absent from localBranches is held and not linked (including empty headRefName fallback)', () => {
+    const peerPr = pr(201, { headRefName: 'acct-a/issue-10', body: 'Closes #10' });
+    const emptyBranchPr = pr(202, { headRefName: '', body: 'Closes #11' });
+    const r = sync({
+      lane: 'acct-a',
+      issues: [
+        issue(10, { labels: [{ name: 'in-progress:acct-a' }], updatedAt: ago(1) }),
+        issue(11, { labels: [{ name: 'in-progress:acct-a' }], updatedAt: ago(1) }),
+      ],
+      prs: [peerPr, emptyBranchPr],
+      localBranches: MAIN_ONLY,
+    });
+    expect(r.linked).toEqual([]);
+    expect(r.queue.issues['10']).toMatchObject({ status: 'blocked', phase: 'handle', pr: null, notes: 'open PR: acct-a/issue-10' });
+    expect(r.queue.issues['11']).toMatchObject({ status: 'blocked', phase: 'handle', pr: null, notes: 'open PR: #202' });
+  });
+
+  test('(c) own local branch present in localBranches links the PR and advances to review', () => {
+    const ownPr = pr(301, { headRefName: 'blackhole/issue-3', body: 'Closes #3' });
+    const r = sync({
+      queue: { issues: { '3': { title: 'Issue 3', phase: 'implement', status: 'ready', pr: null, notes: null } } },
+      issues: [issue(3)],
+      prs: [ownPr],
+      localBranches: new Set(['main', 'blackhole/issue-3']),
+    });
+    expect(r.linked).toEqual([3]);
+    expect(r.queue.issues['3']).toMatchObject({ status: 'ready', phase: 'review', pr: 301, notes: null });
+  });
+
+  test('(d) already-linked PR stays linked even when localBranches is empty', () => {
+    const ownPr = pr(401, { headRefName: 'blackhole/issue-4', body: 'Closes #4' });
+    const r = sync({
+      queue: { issues: { '4': { title: 'Issue 4', phase: 'review', status: 'ready', pr: 401, notes: null } } },
+      issues: [issue(4)],
+      prs: [ownPr],
+      localBranches: new Set(),
+    });
+    expect(r.linked).toEqual([]);
+    expect(r.queue.issues['4']).toMatchObject({ status: 'ready', phase: 'review', pr: 401, notes: null });
+  });
+
+  test('(e) higher-numbered own PR (in localBranches or already linked) beats a lower-numbered unowned peer PR without a hold', () => {
+    const peerPr1 = pr(500, { headRefName: 'blackhole/issue-5-peer', body: 'Closes #5' });
+    const ownLocalPr = pr(501, { headRefName: 'blackhole/issue-5-mine', body: 'Closes #5' });
+    const peerPr2 = pr(510, { headRefName: 'blackhole/issue-6-peer', body: 'Closes #6' });
+    const ownLinkedPr = pr(511, { headRefName: 'blackhole/issue-6-mine', body: 'Closes #6' });
+    const r = sync({
+      queue: {
+        issues: {
+          '5': { title: 'Issue 5', phase: 'implement', status: 'ready', pr: null, notes: null },
+          '6': { title: 'Issue 6', phase: 'review', status: 'ready', pr: 511, notes: null },
+        },
+      },
+      issues: [issue(5), issue(6)],
+      prs: [peerPr1, ownLocalPr, peerPr2, ownLinkedPr],
+      localBranches: new Set(['main', 'blackhole/issue-5-mine']),
+    });
+    expect(r.linked).toEqual([5]);
+    expect(r.queue.issues['5']).toMatchObject({ status: 'ready', phase: 'review', pr: 501, notes: null });
+    expect(r.queue.issues['6']).toMatchObject({ status: 'ready', phase: 'review', pr: 511, notes: null });
+  });
+
+  test('(f) in-flight and owner-gated entries keep their status and notes and do not link the peer PR', () => {
+    const peerPr7 = pr(601, { headRefName: 'blackhole/issue-7', body: 'Closes #7' });
+    const peerPr8 = pr(602, { headRefName: 'blackhole/issue-8', body: 'Closes #8' });
+    const r = sync({
+      queue: {
+        issues: {
+          '7': { title: 'Issue 7', phase: 'implement', status: 'in-flight', pr: null, notes: 'worker active' },
+          '8': { title: 'Issue 8', phase: 'plan', status: 'blocked', pr: null, notes: 'awaiting-owner: clarify scope' },
+        },
+      },
+      issues: [issue(7), issue(8)],
+      prs: [peerPr7, peerPr8],
+      localBranches: MAIN_ONLY,
+    });
+    expect(r.linked).toEqual([]);
+    expect(r.queue.issues['7']).toMatchObject({ status: 'in-flight', phase: 'implement', pr: null, notes: 'worker active' });
+    expect(r.queue.issues['8']).toMatchObject({ status: 'blocked', phase: 'plan', pr: null, notes: 'awaiting-owner: clarify scope' });
+  });
+
+  test('(g) closing the peer PR releases the open PR hold back to ready with notes: null', () => {
+    const peerPr = pr(701, { headRefName: 'blackhole/issue-9', body: 'Closes #9' });
+    const held = sync({
+      issues: [issue(9)],
+      prs: [peerPr],
+      localBranches: MAIN_ONLY,
+    });
+    expect(held.queue.issues['9']).toMatchObject({ status: 'blocked', pr: null, notes: 'open PR: blackhole/issue-9' });
+
+    const released = sync({
+      queue: held.queue,
+      issues: [issue(9)],
+      prs: [pr(701, { headRefName: 'blackhole/issue-9', body: 'Closes #9', state: 'CLOSED' })],
+      localBranches: MAIN_ONLY,
+    });
+    expect(released.queue.issues['9']).toMatchObject({ status: 'ready', pr: null, notes: null });
+  });
+
+  test('(h) a live adopted marker stays adopted even when its branch is absent from localBranches', () => {
+    const adoptedPr = pr(801, { headRefName: 'blackhole/issue-12', body: 'Closes #12' });
+    const r = sync({
+      queue: {
+        issues: {
+          '12': {
+            title: 'Issue 12',
+            phase: 'plan',
+            status: 'ready',
+            pr: 801,
+            notes: null,
+            adopted: { pr: 801, head_ref: 'blackhole/issue-12', at: NOW, stage: 'plan' },
+          },
+        },
+      },
+      issues: [issue(12)],
+      prs: [adoptedPr],
+      localBranches: MAIN_ONLY,
+    });
+    expect(r.queue.issues['12']).toMatchObject({ status: 'ready', phase: 'plan', pr: 801, adopted: { pr: 801, stage: 'plan' } });
+    expect(r.queue.issues['12'].notes ?? null).toBeNull();
+  });
+
+  test('(i) under a configured lane, a stale abandoned peer PR frees the entry to ready without linking', () => {
+    const stalePeerPr = pr(901, { headRefName: 'acct-a/issue-13', body: 'Closes #13', updatedAt: ago(48) });
+    const r = sync({
+      lane: 'acct-a',
+      claimLeaseHours: 24,
+      queue: {
+        issues: {
+          '13': { title: 'Issue 13', phase: 'handle', status: 'blocked', pr: null, notes: 'open PR: acct-a/issue-13' },
+        },
+      },
+      issues: [issue(13, { labels: [{ name: 'in-progress:acct-a' }], updatedAt: ago(48) })],
+      prs: [stalePeerPr],
+      localBranches: MAIN_ONLY,
+    });
+    expect(r.linked).toEqual([]);
+    expect(r.queue.issues['13']).toMatchObject({ status: 'ready', phase: 'handle', pr: null, notes: null });
+  });
+
+  test('(j) foreign-lane PR and same-clone peerClaims retain higher precedence than unowned same-lane PR hold', () => {
+    const peerSameLane14 = pr(1000, { headRefName: 'blackhole/issue-14', body: 'Closes #14' });
+    const foreignLane14 = pr(1005, { headRefName: 'cursor/issue-14', body: 'Closes #14' });
+    const peerSameLane15 = pr(1001, { headRefName: 'blackhole/issue-15', body: 'Closes #15' });
+    const r = sync({
+      issues: [issue(14), issue(15)],
+      prs: [peerSameLane14, foreignLane14, peerSameLane15],
+      peerClaims: { '15': PEER },
+      localBranches: MAIN_ONLY,
+    });
+    expect(r.linked).toEqual([]);
+    expect(r.queue.issues['14']).toMatchObject({ status: 'blocked', pr: null, notes: 'another lane: cursor/issue-14' });
+    expect(r.queue.issues['15']).toMatchObject({ status: 'blocked', pr: null, notes: `another session: ${PEER}` });
+  });
+});
+
+describe('syncQueue — blocked-entry recheck', () => {
+  const queueOf = (entries: Record<string, Record<string, unknown>>): QueueJson =>
+    ({ issues: Object.fromEntries(Object.entries(entries).map(([n, e]) => [n, { title: `Issue ${n}`, status: 'blocked', phase: 'plan', pr: null, depends_on: [], ...e }])) }) as QueueJson;
+  const recheck = (over: Partial<NonNullable<Parameters<typeof syncQueue>[0]['blockedRecheck']>> = {}) => ({
+    ownerDecisions: { '78': { id: 'PD-5', at: '2026-11-17T11:00:00Z' } },
+    pendingIds: new Set<string>(),
+    pendingBlocks: new Set<string>(),
+    readAt: NOW,
+    read: new Set(['78']),
+    ...over,
+  });
+  const parked = () => queueOf({ '78': { notes: 'awaiting-owner-on-return' } });
+
+  test('an owner-gated entry whose Owner decision comment is no longer pending becomes ready', () => {
+    const r = sync({ queue: parked(), issues: [issue(78)], blockedRecheck: recheck() });
+    expect(r.queue.issues['78']).toMatchObject({ status: 'ready', notes: 'recheck-released owner-decision PD-5', recheck_decision: 'PD-5' });
+    expect(r.rechecked).toEqual([{ issue: 78, reason: 'owner-decision', ref: 'PD-5' }]);
+  });
+
+  test('a decision still pending keeps the entry blocked', () => {
+    const r = sync({ queue: parked(), issues: [issue(78)], blockedRecheck: recheck({ pendingIds: new Set(['PD-5']) }) });
+    expect(r.queue.issues['78']).toMatchObject({ status: 'blocked', notes: 'awaiting-owner-on-return' });
+    expect(r.rechecked).toEqual([]);
+  });
+
+  test('a decision already used to release the entry does not release it again', () => {
+    const q = queueOf({ '78': { notes: 'awaiting-owner-on-return', recheck_decision: 'PD-5' } });
+    expect(sync({ queue: q, issues: [issue(78)], blockedRecheck: recheck() }).rechecked).toEqual([]);
+  });
+
+  test('an entry a pending decision blocks stays blocked next to an answered older decision', () => {
+    const r = sync({ queue: parked(), issues: [issue(78)], blockedRecheck: recheck({ pendingIds: new Set(['PD-90']), pendingBlocks: new Set(['78']) }) });
+    expect(r.queue.issues['78']).toMatchObject({ status: 'blocked', notes: 'awaiting-owner-on-return' });
+    expect(r.rechecked).toEqual([]);
+  });
+
+  test('a read entry whose decision already released it records recheck_at so it is not read again', () => {
+    const q = queueOf({ '78': { notes: 'awaiting-owner-on-return', recheck_decision: 'PD-5' } });
+    const r = sync({ queue: q, issues: [issue(78)], blockedRecheck: recheck() });
+    expect(r.queue.issues['78']).toMatchObject({ status: 'blocked', recheck_at: NOW });
+  });
+
+  test('notes that cite an issue as context (tracker, sequence, duplicate) never release on its closure', () => {
+    for (const notes of ['tracking issue for #40', 'phase 2 in sequence after #40', 'duplicate of #40']) {
+      const r = sync({ queue: queueOf({ '8': { notes } }), issues: [issue(8), issue(40, { state: 'CLOSED' })] });
+      expect(r.queue.issues['8']).toMatchObject({ status: 'blocked', notes });
+    }
+  });
+
+  test('a split parent worded as a tracking issue stays blocked once a child #N in its notes landed', () => {
+    const notes = 'tracking issue: in-repo children #7-#9';
+    const q = queueOf({ '8': { notes } });
+    const r = sync({ queue: q, issues: [issue(8), issue(7, { state: 'CLOSED' })], prs: [pr(7, { state: 'MERGED', mergedAt: NOW })] });
+    expect(r.queue.issues['8']).toMatchObject({ status: 'blocked', notes });
+    expect(r.rechecked).toEqual([]);
+  });
+
+  test('a read entry with no decision comment records recheck_at and stays blocked', () => {
+    const r = sync({ queue: parked(), issues: [issue(78)], blockedRecheck: recheck({ ownerDecisions: {} }) });
+    expect(r.queue.issues['78']).toMatchObject({ status: 'blocked', recheck_at: NOW });
+  });
+
+  describe('a decision older than the entry recheck_at is stale', () => {
+    const reparked = (at: string | null) => {
+      const q = queueOf({ '78': { notes: 'awaiting-owner-on-return', recheck_at: '2026-11-20T00:00:00Z' } });
+      return sync({ queue: q, issues: [issue(78)], blockedRecheck: recheck({ ownerDecisions: { '78': { id: 'PD-5', at } } }) });
+    };
+
+    test('a comment older than recheck_at does not release and recheck_at advances', () => {
+      const r = reparked('2026-11-17T11:00:00Z');
+      expect(r.queue.issues['78']).toMatchObject({ status: 'blocked', notes: 'awaiting-owner-on-return', recheck_at: NOW });
+      expect(r.rechecked).toEqual([]);
+    });
+
+    test('a comment newer than recheck_at releases', () => {
+      const r = reparked('2026-11-21T11:00:00Z');
+      expect(r.queue.issues['78']).toMatchObject({ status: 'ready', recheck_decision: 'PD-5', recheck_at: NOW });
+      expect(r.rechecked).toEqual([{ issue: 78, reason: 'owner-decision', ref: 'PD-5' }]);
+    });
+
+    test('a comment with no timestamp does not release', () => {
+      const r = reparked(null);
+      expect(r.queue.issues['78']).toMatchObject({ status: 'blocked', recheck_at: NOW });
+      expect(r.rechecked).toEqual([]);
+    });
+
+    test('an unparseable timestamp does not release', () => {
+      const r = reparked('not-a-date');
+      expect(r.queue.issues['78']).toMatchObject({ status: 'blocked', recheck_at: NOW });
+      expect(r.rechecked).toEqual([]);
+    });
+
+    test('an entry with no recheck_at still releases on any answered decision', () => {
+      expect(sync({ queue: parked(), issues: [issue(78)], blockedRecheck: recheck({ ownerDecisions: { '78': { id: 'PD-5', at: null } } }) }).rechecked).toEqual([
+        { issue: 78, reason: 'owner-decision', ref: 'PD-5' },
+      ]);
+    });
+  });
+
+  test('an entry that was not read keeps its recheck_at and stays blocked', () => {
+    const q = queueOf({ '78': { notes: 'awaiting-owner-on-return', recheck_at: 'old' } });
+    const r = sync({ queue: q, issues: [issue(78)], blockedRecheck: recheck({ ownerDecisions: {}, read: new Set() }) });
+    expect(r.queue.issues['78']).toMatchObject({ status: 'blocked', recheck_at: 'old' });
+  });
+
+  test('a blocked entry whose depends_on blocker closed becomes ready; an open blocker keeps it blocked', () => {
+    const q = queueOf({ '8': { depends_on: [7], notes: 'blocked' } });
+    const done = sync({ queue: q, issues: [issue(8), issue(7, { state: 'CLOSED' })] });
+    expect(done.queue.issues['8']).toMatchObject({ status: 'ready', notes: 'recheck-released blocker-landed #7' });
+    expect(done.rechecked).toEqual([{ issue: 8, reason: 'blocker-landed', ref: '#7' }]);
+    const open = sync({ queue: q, issues: [issue(8), issue(7)] });
+    expect(open.queue.issues['8']).toMatchObject({ status: 'blocked', notes: 'blocked' });
+  });
+
+  test('a blocker named in notes releases once its PR merged, and every blocker must have landed', () => {
+    const q = queueOf({ '8': { notes: 'blocked on #9 and #10' } });
+    const merged = pr(9, { state: 'MERGED', mergedAt: '2026-11-17T10:00:00Z' });
+    expect(sync({ queue: q, issues: [issue(8)], prs: [merged] }).queue.issues['8']).toMatchObject({ status: 'blocked' });
+    const both = sync({ queue: q, issues: [issue(8), issue(10, { state: 'CLOSED' })], prs: [merged] });
+    expect(both.queue.issues['8']).toMatchObject({ status: 'ready', notes: 'recheck-released blocker-landed #9,#10' });
+  });
+
+  test('a blocker already done in the queue and closed on the forge releases without a closed-list read', () => {
+    const q = queueOf({ '8': { depends_on: [7], notes: 'blocked' }, '7': { status: 'merged' } });
+    const r = sync({ queue: q, issues: [issue(8)] });
+    expect(r.queue.issues['8']).toMatchObject({ status: 'ready', notes: 'recheck-released blocker-landed #7' });
+  });
+
+  test('a pending decision that blocks a non-owner-gated entry keeps it blocked despite a landed blocker', () => {
+    const q = queueOf({ '8': { depends_on: [7], notes: 'blocked' } });
+    const r = sync({ queue: q, issues: [issue(8), issue(7, { state: 'CLOSED' })], blockedRecheck: recheck({ ownerDecisions: {}, pendingBlocks: new Set(['8']), read: new Set() }) });
+    expect(r.queue.issues['8']).toMatchObject({ status: 'blocked', notes: 'blocked' });
+    expect(r.rechecked).toEqual([]);
+  });
+
+  test('a PR outside the window counts only through its landing read', () => {
+    const q = queueOf({ '8': { notes: 'blocked on #9' } });
+    const landing = { state: 'merged' as const, mergedAt: '2026-11-17T10:00:00Z', mergeCommitSha: null };
+    expect(sync({ queue: q, issues: [issue(8)], landings: { 9: landing } }).queue.issues['8'].status).toBe('ready');
+    expect(sync({ queue: q, issues: [issue(8)], landings: { 9: null } }).queue.issues['8'].status).toBe('blocked');
+  });
+
+  test('an unreadable blocker stays blocked', () => {
+    const q = queueOf({ '8': { depends_on: [7] } });
+    expect(sync({ queue: q, issues: [issue(8)] }).queue.issues['8'].status).toBe('blocked');
+  });
+
+  test('a blocker closed unmerged on the forge as a PR is not a landing', () => {
+    const q = queueOf({ '8': { notes: 'blocked on #9' } });
+    expect(sync({ queue: q, issues: [issue(8)], prs: [pr(9, { state: 'CLOSED' })] }).queue.issues['8'].status).toBe('blocked');
+  });
+
+  test.each([
+    ['linked-pr-landed #7', { pr: 7 }],
+    ['merge-conflict-semantic:a.ts,b.ts after #7', {}],
+    ['waiting-on-trunk-fix #7', {}],
+    ['ci-red #7', {}],
+    ['restack #7', {}],
+    ['blocked-escalated:Permanent:2 on #7', {}],
+  ])('never releases the note %p', (notes, extra) => {
+    const q = queueOf({ '8': { depends_on: [7], notes, ...extra } });
+    const r = sync({ queue: q, issues: [issue(8), issue(7, { state: 'CLOSED' })], prs: [pr(7, { state: 'MERGED', mergedAt: NOW })] });
+    expect(r.queue.issues['8']).toMatchObject({ status: 'blocked', notes });
+    expect(r.rechecked).toEqual([]);
+  });
+
+  test('a lane hold and a peer hold are never released by a landed blocker', () => {
+    const q = queueOf({ '8': { depends_on: [7], notes: 'another lane: in-progress:codex' }, '9': { depends_on: [7], notes: 'another session: s-1' } });
+    const r = sync({
+      queue: q,
+      issues: [issue(8, { labels: [{ name: 'in-progress:codex' }] }), issue(9), issue(7, { state: 'CLOSED' })],
+      peerClaims: { '9': 's-1' },
+    });
+    expect(r.queue.issues['8']).toMatchObject({ status: 'blocked', notes: 'another lane: in-progress:codex' });
+    expect(r.queue.issues['9']).toMatchObject({ status: 'blocked', notes: 'another session: s-1' });
+    expect(r.rechecked).toEqual([]);
+  });
+
+  test('an in-flight entry is never touched', () => {
+    const q = queueOf({ '8': { status: 'in-flight', depends_on: [7], notes: 'blocked' } });
+    const r = sync({ queue: q, issues: [issue(8), issue(7, { state: 'CLOSED' })] });
+    expect(r.queue.issues['8']).toMatchObject({ status: 'in-flight', notes: 'blocked' });
+    expect(r.rechecked).toEqual([]);
+  });
+
+  test('an owner-gated entry is released by a decision only, never by its dependencies', () => {
+    const q = queueOf({ '8': { depends_on: [7], notes: 'awaiting-plan-approval' } });
+    expect(sync({ queue: q, issues: [issue(8), issue(7, { state: 'CLOSED' })] }).queue.issues['8'].status).toBe('blocked');
+  });
+
+  test('applying the sync again to the released result changes nothing', () => {
+    const first = sync({ queue: queueOf({ '8': { depends_on: [7] } }), issues: [issue(8), issue(7, { state: 'CLOSED' })] });
+    const again = sync({ queue: first.queue, issues: [issue(8), issue(7, { state: 'CLOSED' })] });
+    expect(again.rechecked).toEqual([]);
+    expect(again.queue.issues['8']).toEqual(first.queue.issues['8']);
+  });
+});
+
+describe('blockedEntriesToRead', () => {
+  const entry = (extra: Record<string, unknown> = {}) => ({ title: 't', status: 'blocked', phase: 'plan', notes: 'awaiting-owner-on-return', ...extra });
+  const q = (entries: Record<string, Record<string, unknown>>) => ({ issues: entries }) as QueueJson;
+
+  test('picks owner-gated blocked entries on open issues, newest update first, capped', () => {
+    const queue = q({ '1': entry(), '2': entry(), '3': entry(), '4': entry({ notes: 'blocked on #1' }), '5': entry({ status: 'ready' }), '6': entry({ notes: 'blocked-escalated:Permanent:3' }) });
+    const issues = [1, 2, 3, 4, 5, 6].map((n) => issue(n, { updatedAt: `2026-11-1${n}T00:00:00Z` }));
+    expect(blockedEntriesToRead(queue, issues, 2)).toEqual([3, 2]);
+    expect(blockedEntriesToRead(queue, issues, BLOCKED_RECHECK_COMMENT_CAP)).toEqual([3, 2, 1]);
+  });
+
+  test('skips an issue not updated since the entry last read it, and one that is not open', () => {
+    const queue = q({ '1': entry({ recheck_at: '2026-11-15T00:00:00Z' }), '2': entry({ recheck_at: '2026-11-10T00:00:00Z' }), '3': entry() });
+    const issues = [issue(1, { updatedAt: '2026-11-14T00:00:00Z' }), issue(2, { updatedAt: '2026-11-14T00:00:00Z' }), issue(3, { state: 'CLOSED' })];
+    expect(blockedEntriesToRead(queue, issues, 25)).toEqual([2]);
+  });
+
+  test('skips the keys a pending decision blocks', () => {
+    const queue = q({ '1': entry(), '2': entry() });
+    const issues = [issue(1, { updatedAt: '2026-11-11T00:00:00Z' }), issue(2, { updatedAt: '2026-11-12T00:00:00Z' })];
+    expect(blockedEntriesToRead(queue, issues, 25, new Set(['2']))).toEqual([1]);
+  });
+
+  test('a null queue reads nothing', () => {
+    expect(blockedEntriesToRead(null, [], 25)).toEqual([]);
   });
 });

@@ -135,8 +135,9 @@ export function buildReceipt(input: WaveInput, proposal: Proposal, expected: Wav
   });
   const actions = (proposal.actions ?? []).map(({ id, action }) => ({ id, action }));
   const held = (proposal.skips ?? []).map(({ id, reason }) => ({ id, reason }));
-  const { campaigns, parallelMax, pace, usage, resource } = input;
-  const inputs_digest = sha256(JSON.stringify(canonical({ campaigns, parallelMax, pace, usage, resource })));
+  const { campaigns, parallelMax, pace, usage, resource, ghBudget } = input;
+  // Added only when given, so a receipt id for a run without the flag is unchanged.
+  const inputs_digest = sha256(JSON.stringify(canonical({ campaigns, parallelMax, pace, usage, resource, ...(ghBudget ? { ghBudget } : {}) })));
   const slots = { slots: expected.slots, test_slots: expected.testSlots, light_only: expected.lightOnly };
   return { receipt_id: receiptId({ inputs_digest, units, actions, held }), inputs_digest, units, actions, held, slots, at };
 }

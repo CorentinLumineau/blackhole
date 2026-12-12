@@ -6,7 +6,8 @@ import { FIVE_HOUR_MINUTES, WEEK_HOURS } from '../pace-floor.ts';
 import { DEFAULT_USAGE_BUDGET, type UsageBudgetConfig } from '../usage-budget.ts';
 import { parallelMaxOf, resolveBudgetSettings, when } from './budget.ts';
 import { formatScopeLabel } from './dashboard.ts';
-import { autonomyRow, otherConfigRow, plural, resourcePolicyRow, runPacingRow, waveSchedulingRow } from './launch-config-rows.ts';
+import type { ReleaseDiscovery } from '../release-discovery.ts';
+import { autonomyRow, otherConfigRow, plural, releaseContractRow, resourcePolicyRow, runPacingRow, waveSchedulingRow } from './launch-config-rows.ts';
 import { decisionsMode, QUESTIONS_PER_CARD, rawDecisionsMode, retiredSleepModeWarning } from './pending-decisions.ts';
 import { writeGovernanceActive } from '../merge-gate/review-artifact.ts';
 import { roadmapRow } from './roadmap-row.ts';
@@ -40,6 +41,8 @@ export type LaunchSummaryInput = {
   peers?: DetectResult;
   /** `queue.json`, read after the bootstrap re-score: the Roadmap row ranks its ready issues. Absent: the row shows none. */
   queue?: QueueJson;
+  /** `readReleaseDiscovery`; absent when the git log could not be read: no Release contract row. */
+  release?: ReleaseDiscovery;
 };
 
 /** The catchup launch inputs (ADR-054 C2): the effective preset after the invocation's overrides, the
@@ -362,14 +365,15 @@ export function decisionsRow(config: Record<string, unknown>, waiting: number | 
   return { ...base, value: parts.join(' · '), consequence };
 }
 
-/** The 14 rows in `LAUNCH_ROW_KEYS` order, for a run and for a catchup; a catchup swaps in its own Pacing row. */
-export function buildLaunchSummary({ report, config, budget, statusPage, catchup, peers, queue }: LaunchSummaryInput): LaunchRow[] {
+/** The 14 rows in `LAUNCH_ROW_KEYS` order (15 with the Release contract row, shown only while `release` is undeclared); a catchup swaps in its own Pacing row. */
+export function buildLaunchSummary({ report, config, budget, statusPage, catchup, peers, queue, release }: LaunchSummaryInput): LaunchRow[] {
   const floorBudget = catchup && !('invalid' in catchup) ? catchup.budget : undefined;
   const catchupCap = catchup && !('invalid' in catchup) ? (catchup.parallelMax ?? null) : null;
   return [
     scopeRow(report, config), orderRow(), roadmapRow(queue, config), mergeRow(config.merge_mode),
     catchup ? pacingRow(catchup) : runPacingRow(config, budget),
     budgetRow(budget, config, floorBudget, catchupCap), statusPageRow(statusPage), kaizenRow(config),
+    ...[releaseContractRow(config, release ?? null)].filter((r): r is LaunchRow => r !== null),
     autonomyRow(config), resourcePolicyRow(), waveSchedulingRow(config),
     peersRow(config, peers), decisionsRow(config, report.run ? report.run.parked : 0), otherConfigRow(config),
   ];

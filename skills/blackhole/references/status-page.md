@@ -172,6 +172,16 @@ sees at a glance where the run stands and what to do:
    stays), queue Pareto rationale (the public title stays), and parked-decision question and
    evidence. The roadmap likewise withholds a security-sensitive issue's `Why` rationale and
    owner-table `Waiting for` cell unless `--include-security-text` is passed.
+   The same predicate withholds free text on three more panels, each replaced by `details withheld
+   (security-sensitive)`: the parked question under "Decisions waiting for you" (and the
+   `pending` dataset), the owner and blocked `notes` (Waiting on you, the board card, the
+   Waiting-on-something-else list; an `awaiting-*` or `blocked-escalated` gate token stays so the
+   owner still sees the gate), and the `summary` of an open finding under "Open findings" (a
+   `V-SEC-*` code, or a finding on a security-sensitive issue; its id, code, severity and issue
+   stay). Classification reads the raw queue notes, so a gate never changes class because its
+   text is withheld. `bun run scripts/campaign-status.ts --include-security-text` keeps that text in `--json` and the
+   text dashboard only; `--html`, `--data` and `--db-batch` are published surfaces and always
+   withhold, with or without the flag.
    Who can open the published page is the publishing platform's access control, not a repo control.
 4. **Workstreams** — done / in review / left / next per stream. On the Data dashboard a stream
    button above the board, or a row, shows only that stream (no buttons when there is one
@@ -221,9 +231,9 @@ or Remote session the history only grows if the orchestrator probes at every tur
 
 `--html` keeps its detail sections after these: in progress, waiting on you, waiting on
 something else by reason class (`elseClasses()`), up next, recently done, and a closed native
-`<details>` with host, checkpoint notes, and open findings. Owner items are re-read against the forge reads of the same run before rendering: an item whose PR merged, whose issue closed, or that no longer carries `needs-owner` is dropped, and a read that failed drops nothing (`dropStaleOwnerItems()`). The text dashboard (`dashboard.ts`)
+`<details>` with host, checkpoint notes, and open findings. Owner items are re-read against the forge reads of the same run before rendering: an item whose PR merged, whose issue closed, or that no longer carries the configured owner-gate label (`decisions.owner_gate.pending_label`, default `needs-owner`) is dropped, and a read that failed drops nothing (`dropStaleOwnerItems()`). The text dashboard (`dashboard.ts`)
 is shorter: it prints the headline, the board counts, your move, the scope, the newest
-decisions and a **Usage budget** section (the same rows) above its queue sections, with no card list and no workstreams.
+decisions and a **Usage budget** section (the same rows) above its queue sections, with no card list and no workstreams, and reads the same filtered `waiting_on_owner` list under `### Blocked`.
 Among its queue sections, **Merge next** numbers every open PR in the order to merge it
 (`mergeNextOrder`, `scripts/lib/merge-next.ts`): CI-fix PRs first, then parents, then children,
 ordered over stack edges (`effectiveParent`), `depends_on` and trunk-red parking. A forge-declared dependency (a "blocked by" edge or a stacked base set on the forge) is a `depends_on` edge after the sync (`forge-sync.md` § 6.8), so it shows exactly like a campaign-declared one. The CI-fix tier is

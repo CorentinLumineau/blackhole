@@ -40,6 +40,9 @@ import { renderStatusHtml } from './lib/campaign-status/html.ts';
 import { readPublishState, readStatusAlerts, statusPageEnabled } from './lib/campaign-status/staleness.ts';
 import { releaseContractLine } from './lib/campaign-status/launch-config-rows.ts';
 import { buildLaunchSummary, gateCards, renderLaunchSummary, usageCapsPatch, type CatchupInput } from './lib/campaign-status/launch-summary.ts';
+import { proposedReleaseBlock, releaseContractPatch, type ReleaseContractAnswer } from './lib/campaign-status/launch-config-rows.ts';
+import { readReleaseDiscovery, type ReleaseDiscovery } from './lib/release-discovery.ts';
+import { readReleaseContract } from './lib/version-bump-model.ts';
 import { resolveLaunchTarget, statedTargetMatches, targetCard, targetLine, type LaunchTarget } from './lib/campaign-status/launch-target.ts';
 import type { DetectResult } from './lib/peer-campaigns.ts';
 import { detectForCampaign } from './peer-campaigns.ts';
@@ -48,7 +51,7 @@ import type { RateLimits } from './lib/rate-limit-cache.ts';
 import { parseUsage } from './usage-budget.ts';
 import { buildStatusReport } from './lib/campaign-status/report.ts';
 import { CampaignNotFoundError, loadCampaignState } from './lib/campaign-status/state.ts';
-import { readJsonFile } from './lib/fs.ts';
+import { readJsonFile, writeJsonAtomic } from './lib/fs.ts';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { createForgeAdapter } from './lib/forge-adapter/index.ts';
 import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
@@ -127,7 +130,7 @@ export async function collectStatusReport(
   skipGh: boolean,
   generatedAt: string = new Date().toISOString(),
   adapter?: ForgeAdapter,
-  opts?: { summaryOnly?: boolean },
+  opts?: { summaryOnly?: boolean; includeSecurityText?: boolean },
 ): Promise<{
   report: StatusReport;
   state: ReturnType<typeof loadCampaignState>;
@@ -181,6 +184,7 @@ export async function collectStatusReport(
     docCarry: readDocCarry(campaignDir, config as Record<string, any>, queue, ledger),
     docLifecycle: readDocLifecycle(campaignDir, config as Record<string, any>, queue, ledger, openIssues),
     workerContext: readWorkerContext(campaignDir),
+    includeSecurityText: opts?.includeSecurityText === true,
   });
   return { report, state, host, crossRepoBlockers };
 }
@@ -356,6 +360,15 @@ function readPrintOnly(campaignDir: string, unattended: boolean): { printOnly: b
   };
 }
 
+/** The recent PR trailers and proposed bump for the Release contract row; undefined when git cannot be read, never aborts the launch. */
+function readDiscoveryOrUndefined(repoRoot: string, config: Record<string, unknown>): ReleaseDiscovery | undefined {
+  try {
+    return readReleaseDiscovery(repoRoot, readReleaseContract(config).versionBump.model);
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * `--summary`: the launch gate's 14 rows and question cards. The Budget row reads the same
  * `BudgetPanel` the status page shows: built from `--usage` (restricted to `usage_budget.windows`)
@@ -458,6 +471,7 @@ async function printLaunchSummary(
     catchup: catchup?.input,
     peers: readPeers(campaignDir),
     queue: collected.state.queue,
+    release: readDiscoveryOrUndefined(path.dirname(path.resolve(campaignDir)), config),
   });
   const versionWarning = pluginVersionWarning(
     readPluginVersionCheck({ running: readPluginVersion(PLUGIN_ROOT), homeDir: os.homedir(), pluginName: projectIdentity.name }),
@@ -553,7 +567,44 @@ function printUsageCaps(argv: string[]): void {
   }
 }
 
+const RELEASE_CONTRACT_USAGE = 'Usage: campaign-status.ts release-contract --answer <confirm|edit|keep> [--release-json <json object, edit only>] [--campaign-dir <dir>]';
+
+/**
+ * `release-contract`: write the owner's answer to the Release contract question into `config.json`
+ * (confirm: the proposed block, edit: `--release-json`, keep: nothing). Every other key is kept.
+ * Exits 2 on a bad answer, an invalid block or an already declared contract.
+ */
+function writeReleaseContract(argv: string[]): void {
+  try {
+    const flags = parseFlags(argv);
+    const unknown = unknownFlagKeys(flags, ['answer', 'release-json', 'campaign-dir']);
+    if (unknown.length > 0) throw new Error(`unknown flag ${unknown.map((k) => `--${k}`).join(', ')}. ${RELEASE_CONTRACT_USAGE}`);
+    if (flags.answer !== 'confirm' && flags.answer !== 'edit' && flags.answer !== 'keep') throw new Error(`--answer requires confirm, edit or keep. ${RELEASE_CONTRACT_USAGE}`);
+    if (flags.answer === 'keep') return;
+    const campaignDir = typeof flags['campaign-dir'] === 'string' ? path.resolve(flags['campaign-dir']) : path.join(process.cwd(), '.blackhole');
+    const configPath = path.join(campaignDir, 'config.json');
+    const config = readJsonFile(configPath, configPath) as Record<string, unknown>;
+    const contract = readReleaseContract(config);
+    if (contract.declared) throw new Error('release is already declared: edit config.json directly');
+    let answer: ReleaseContractAnswer;
+    if (flags.answer === 'edit') {
+      if (typeof flags['release-json'] !== 'string') throw new Error(`--answer edit requires --release-json. ${RELEASE_CONTRACT_USAGE}`);
+      answer = { kind: 'edit', release: JSON.parse(flags['release-json']) as Record<string, unknown> };
+    } else {
+      answer = { kind: 'confirm' };
+    }
+    const model = contract.versionBump.model;
+    const proposal = answer.kind === 'confirm' ? proposedReleaseBlock(model, readReleaseDiscovery(path.dirname(campaignDir), model)) : {};
+    const release = releaseContractPatch(answer, proposal);
+    if (release !== null) writeJsonAtomic(configPath, { ...config, release });
+  } catch (error) {
+    console.error(`status release-contract: ${error instanceof Error ? error.message : String(error)}`);
+    process.exit(2);
+  }
+}
+
 async function main() {
+  if (process.argv[2] === 'release-contract') return writeReleaseContract(process.argv.slice(3));
   if (process.argv[2] === 'usage-caps') return printUsageCaps(process.argv.slice(3));
   if (process.argv[2] === 'target') return printTarget(process.argv.slice(3));
   let args: ReturnType<typeof parseStatusArgs>;
@@ -564,6 +615,8 @@ async function main() {
     process.exit(2);
   }
   const { mode, campaignDir, skipGh, outPath, dataDir, dbBatchDir, versionsDir, usage, now, summaryJson, catchup, unattended } = args;
+  // The flag unlocks the local outputs only; the page, `--data` and `--db-batch` are published surfaces and always withhold.
+  const includeSecurityText = parseFlags(process.argv.slice(2))['include-security-text'] === true && (mode === 'json' || mode === 'dashboard');
 
   // Both modes answer from the filesystem alone: no forge call, no report build.
   if (mode === 'stale-check') {
@@ -600,7 +653,7 @@ async function main() {
 
   let collected: Awaited<ReturnType<typeof collectStatusReport>>;
   try {
-    collected = await collectStatusReport(campaignDir, skipGh);
+    collected = await collectStatusReport(campaignDir, skipGh, undefined, undefined, { includeSecurityText });
   } catch (error) {
     // "No campaign here" is a normal, expected state (fresh checkout, wrong --campaign-dir) —
     // print the message and exit 0 (falling off main() already does; no process.exit needed).
@@ -653,6 +706,7 @@ async function main() {
     crossRepoBlockers,
     lane: readLaneConfig(state.config as { catchup?: unknown }).lane,
     ownerGateLabel: ownerGateLabelOf(state.config),
+    includeSecurityText,
   });
 
   for (const alert of readStatusAlerts(campaignDir, state, report.generated_at)) console.log(alert.message);

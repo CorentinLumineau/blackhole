@@ -2,7 +2,8 @@ import type { WorkerContextRecord } from '../worker-context-report.ts';
 import { readScope } from '../../forge-scope.ts';
 import { issueWebUrl, prWebUrl, repoWebUrl } from '../forge-detection.ts';
 import { readLaneConfig } from '../lane.ts';
-import { classifyBlocked, CLASS_PREVIEW, groupBlockedRows, ownerGateLabelOf, waitReason, type WaitReason } from './blocked-classes.ts';
+import { escapeRegExp } from '../check-common.ts';
+import { classifyBlocked, CLASS_PREVIEW, DEFAULT_OWNER_GATE_LABEL, groupBlockedRows, ownerGateLabelOf, waitReason, type WaitReason } from './blocked-classes.ts';
 import type { DecisionJournal } from '../decision-journal.ts';
 import { capDecisionRows, decisionCountsByIssue, toDecisionRows } from './decision-rows.ts';
 import { buildBoard, buildMoves, buildStreams, stageCounts } from './board.ts';
@@ -12,8 +13,9 @@ import { NOT_PROBED } from './budget.ts';
 import { formatScopeLabel } from './scope-label.ts';
 import { conceptApprovalRows } from './concept-rows.ts';
 import { buildRunPanel, pendingRows, type DocCarryRead, type DocLifecycleRead, type PendingRead } from './run-state.ts';
+import { buildSecurityLookup, redactFindingSummary, redactItemNotes, type SecurityLookup } from './security-text.ts';
 import { reconcileMerged } from './merged.ts';
-import type { OpenIssueRead } from './forge.ts';
+import { COUNT_LIMIT, type OpenIssueRead } from './forge.ts';
 import { computePrSizingEscapeRate } from './pr-sizing-escape.ts';
 import { readScopeEntries } from './record.ts';
 import { computeStatusAlerts, isStateStale, newestStateWrite, stateAgeHours, statusPageEnabled, type CorruptStateFile } from './staleness.ts';
@@ -56,6 +58,8 @@ export type StatusReportInput = {
   publish?: { artifactPublished: boolean; publishExpected: boolean; corruptFiles?: CorruptStateFile[] };
   /** The read-time decision journal (`buildDecisionJournal`); absent ⇒ none recorded. */
   decisionJournal?: DecisionJournal;
+  /** Keep security-sensitive free text (pending questions, owner and blocked notes, finding summaries); off by default. */
+  includeSecurityText?: boolean;
   /** Per-PR forge signals; absent or null ⇒ the forge was not read (`--no-gh`), and the page says "not checked". */
   prSignals?: Record<number, PrSignal> | null;
   /** The forge's merged PRs; absent or null ⇒ not read, and no PR is counted as merged on the forge's word. */
@@ -90,38 +94,41 @@ const OWNER_GATE_STEPS: Record<string, string> = {
 };
 export const ADDRESSES_OWNER = /^\s*owner:|needs-owner/i;
 
-const NEEDS_OWNER = /needs-owner/i;
-
-// Mirrors `COUNT_LIMIT` in forge.ts (`readOpenIssues`): a read that returned this many issues may be truncated.
-const OPEN_ISSUE_READ_LIMIT = 1000;
-
 /**
  * Drops owner items the forge already resolved: their PR merged, their issue closed, or the
- * `needs-owner` label they wait on is gone. Each rule applies only when its forge read succeeded,
- * so a failed or skipped read keeps the item ("not read" is never "gone"). A read that filled the
- * forge's page limit may be truncated, so "absent from the open list" is not evidence of closure then.
+ * owner-gate label they wait on (`ownerGateLabel`, default `needs-owner`) is gone. Each rule
+ * applies only when its forge read succeeded, so a failed or skipped read keeps the item ("not
+ * read" is never "gone"). A read that filled the forge's page limit may be truncated, so "absent
+ * from the open list" is not evidence of closure then.
  */
-export function dropStaleOwnerItems<T extends { issue: number; pr: number | null; notes: string | null }>(
+export function dropStaleOwnerItems<T extends { issue: number; pr: number | null; notes: string | null; waits_on?: string }>(
   items: T[],
   forge: { mergedPrs?: MergedPr[] | null; openIssues?: OpenIssueRead | null },
+  ownerGateLabel: string | null = DEFAULT_OWNER_GATE_LABEL,
 ): T[] {
   const merged = forge.mergedPrs ? new Set(forge.mergedPrs.map((p) => p.number)) : null;
-  const complete = forge.openIssues?.ok && forge.openIssues.issues.length < OPEN_ISSUE_READ_LIMIT;
+  const complete = forge.openIssues?.ok && forge.openIssues.issues.length < COUNT_LIMIT;
   const open = forge.openIssues?.ok ? new Map(forge.openIssues.issues.map((i) => [i.number, i])) : null;
+  const label = ownerGateLabel?.trim() || null;
+  const labelLower = label?.toLowerCase() ?? null;
+  const labelInNotes = label ? new RegExp(`(?<![A-Za-z0-9_/-])${escapeRegExp(label)}(?![A-Za-z0-9_/-])`, 'i') : null;
   return items.filter((item) => {
     if (merged && item.pr != null && merged.has(item.pr)) return false;
     if (!open) return true;
     const live = open.get(item.issue);
     if (!live) return !complete;
-    return !(NEEDS_OWNER.test(item.notes ?? '') && !live.labels.some((l) => NEEDS_OWNER.test(l.name)));
+    if (!labelLower) return true;
+    const waitsOnLabel = item.waits_on?.toLowerCase() === labelLower || (labelInNotes?.test(item.notes ?? '') ?? false);
+    return !(waitsOnLabel && !live.labels.some((l) => l.name.toLowerCase() === labelLower));
   });
 }
 
-function classifyBlockedRows(blocked: IssueRow[], issues: Record<string, QueueIssue>, lane: string | null, ownerGateLabel?: string | null): BlockedClass[] {
+function classifyBlockedRows(blocked: IssueRow[], issues: Record<string, QueueIssue>, lane: string | null, ownerGateLabel: string | null | undefined, withhold: SecurityLookup | null): BlockedClass[] {
   return groupBlockedRows(blocked, issues, lane, ownerGateLabel).map(({ kind, label, rows }) => {
     const items = rows.map((row) => toItem(row, waitReason(row.issue, issues, ownerGateLabel)));
+    // Attention reads the raw notes; only the emitted text is withheld.
     const attention = kind !== 'another_lane' && items.some((i) => ADDRESSES_OWNER.test(i.notes ?? ''));
-    return { class: kind, label, count: items.length, attention, issues: items };
+    return { class: kind, label, count: items.length, attention, issues: items.map((i) => redactItemNotes(i, withhold)) };
   });
 }
 
@@ -369,22 +376,28 @@ export function buildStatusReport(input: StatusReportInput): StatusReport {
   const counts = computeStatusCounts(issues, findings);
   const scope = readScope(config);
   const ownerGateLabel = ownerGateLabelOf(config);
+  const withhold = input.includeSecurityText ? null : buildSecurityLookup(queue, ledger);
+  const hide = <T extends { issue: number; notes: string | null }>(items: T[]): T[] => items.map((i) => redactItemNotes(i, withhold));
   const blockedGroups = groupBlocked(blocked, issues, ownerGateLabel);
   const forgeKind = input.forgeWeb?.forge ?? config.forge ?? 'github';
   const forgeHost = input.forgeWeb?.host ?? null;
   const readyItems = readyToMerge(issues, config.repo, forgeKind, forgeHost);
   const deliveredIssues = new Set(readyItems.map((r) => r.issue));
-  const working = inFlight.filter((r) => !deliveredIssues.has(r.num)).map((r) => toItem(r));
-  const waitingOnOwner = dropStaleOwnerItems(
-    blockedGroups.filter((g) => g.owner).flatMap((g) => g.issues),
-    { mergedPrs: input.mergedPrs, openIssues: input.openIssues },
+  const working = hide(inFlight.filter((r) => !deliveredIssues.has(r.num)).map((r) => toItem(r)));
+  // Stale-drop reads the raw notes (`needs-owner` / custom label); the notes are withheld afterwards.
+  const waitingOnOwner = hide(
+    dropStaleOwnerItems(
+      blockedGroups.filter((g) => g.owner).flatMap((g) => g.issues.map((item) => ({ ...item, waits_on: g.waits_on }))),
+      { mergedPrs: input.mergedPrs, openIssues: input.openIssues },
+      ownerGateLabel,
+    ).map(({ waits_on: _, ...item }) => item),
   ).map((item) => ({
-      ...item,
-      pr_url: item.pr != null ? prWebUrl(forgeKind, forgeHost, config.repo ?? '', item.pr) || null : null,
-    }));
+    ...item,
+    pr_url: item.pr != null ? prWebUrl(forgeKind, forgeHost, config.repo ?? '', item.pr) || null : null,
+  }));
 
-  const blockedClasses = classifyBlockedRows(blocked, issues, readLaneConfig(config).lane, ownerGateLabel);
-  const unclassifiedItems = unclassified.map((r) => ({ ...toItem(r), next_step: unclassifiedStep(r.issue) }));
+  const blockedClasses = classifyBlockedRows(blocked, issues, readLaneConfig(config).lane, ownerGateLabel, withhold);
+  const unclassifiedItems = hide(unclassified.map((r) => ({ ...toItem(r), next_step: unclassifiedStep(r.issue) })));
   const untracked = untrackedPrs(issues, forge);
   const scopeEntries = readScopeEntries(config);
   const forgeChecked = forge.ok && input.prSignals != null;
@@ -402,6 +415,7 @@ export function buildStatusReport(input: StatusReportInput): StatusReport {
     prUrl: (n) => prWebUrl(forgeKind, forgeHost, config.repo ?? '', n),
     issueUrl: (n) => issueWebUrl(forgeKind, forgeHost, config.repo ?? '', n),
     decisionCounts: decisionCountsByIssue(decisionRows),
+    withhold,
   });
   const moves = buildMoves(board, new Set(readyItems.map((i) => i.issue)));
   const boardCounts = stageCounts(board, moves.length);
@@ -451,21 +465,21 @@ export function buildStatusReport(input: StatusReportInput): StatusReport {
       blockedCount: counts.queue.blocked,
       inFlightCount: counts.queue.in_flight,
     }),
-    ready_to_merge: readyItems,
+    ready_to_merge: hide(readyItems),
     waiting_on_owner: waitingOnOwner,
-    in_flight: inFlight.filter((r) => r.issue.phase !== 'review').map((r) => toItem(r)),
-    in_review: inFlight.filter((r) => r.issue.phase === 'review').map((r) => toItem(r)),
-    blocked: blockedGroups,
+    in_flight: hide(inFlight.filter((r) => r.issue.phase !== 'review').map((r) => toItem(r))),
+    in_review: hide(inFlight.filter((r) => r.issue.phase === 'review').map((r) => toItem(r))),
+    blocked: blockedGroups.map((g) => ({ ...g, issues: hide(g.issues) })),
     blocked_classes: blockedClasses,
-    ready: ready.map((r) => toItem(r)),
+    ready: hide(ready.map((r) => toItem(r))),
     unclassified: unclassifiedItems,
     untracked_prs: untracked,
-    recently_done: recentlyDone(done),
+    recently_done: hide(recentlyDone(done)),
     ledger_open: sortOpenFindings(findings).map((f) => ({
       id: f.id ?? null,
       vcode: f.vcode ?? null,
       severity: f.severity ?? null,
-      summary: f.summary ?? '',
+      summary: redactFindingSummary(f, withhold),
       issue_ref: f.issue_ref ?? null,
     })),
     host: { pace: input.paceLine, notes: input.hostNotes },
@@ -493,7 +507,7 @@ export function buildStatusReport(input: StatusReportInput): StatusReport {
       titleOf: (n) => issues[String(n)]?.title ?? '',
       issueUrl: (n) => issueWebUrl(forgeKind, forgeHost, config.repo ?? '', n),
     }),
-    pending_decisions: pendingRows(input.pending ?? []),
+    pending_decisions: pendingRows(input.pending ?? [], withhold),
     worker_context: input.workerContext ?? null,
     pr_sizing_escape: computePrSizingEscapeRate(queue, ledger, input.mergedPrs ?? null, queue.campaign_started_at ?? null),
   };
