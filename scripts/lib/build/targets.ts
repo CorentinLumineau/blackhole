@@ -23,7 +23,7 @@ import {
   buildClaudeMarketplace,
   buildAgentPluginsManifest,
 } from './manifests.ts';
-import { compileGeminiTree, compileCodexTree, copySensitiveFilePatterns, copyCursorCloudConfig, writeGeminiManifest, copyShadcnSkill, copyWorkflows } from './trees.ts';
+import { compileGeminiTree, compileCodexTree, copySensitiveFilePatterns, copyCursorCloudConfig, writeGeminiManifest, copyBundledSkills, copyWorkflows } from './trees.ts';
 import { stripBlackholeGuardHooks } from './claude-native-settings.ts';
 import { finalizeClaudePluginBundle } from './claude-plugin-runtime.ts';
 import { finalizeAntigravityPluginBundle, finalizeAntigravityWorkspaceSkill } from './antigravity-plugin-runtime.ts';
@@ -239,7 +239,8 @@ export const compileCodexTarget = (buildCodex: boolean) => {
 export const compileAgentPluginsSkillTree = (
   destRoot: string,
   agentDir: string,
-  rulesPath: string
+  rulesPath: string,
+  skillsSrc?: string
 ) => {
   processFile(
     path.join(srcDir, 'SKILL.md'),
@@ -255,7 +256,7 @@ export const compileAgentPluginsSkillTree = (
     rulesPath,
     'skills'
   );
-  copyShadcnSkill(destRoot);
+  copyBundledSkills(destRoot, 'skills', skillsSrc);
 };
 
 // 10. Compile Target F: agent-plugins.org distribution bundle (issue #484) — opt-in via git tracking

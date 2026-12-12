@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { CLAUDE_RULES_LIST, RULES_LIST } from './facts.ts';
-import { root, srcDir, templatesDir } from './paths.ts';
+import { root, srcDir, templatesDir, STANDALONE_SKILLS_DIR, listStandaloneSkillNames } from './paths.ts';
 import { compileFolder, processFile } from './content.ts';
 import { BUNDLED_TEMPLATE_SUBDIRS } from './links.ts';
 import type { Target } from './facts.ts';
@@ -86,6 +86,45 @@ export const copyShadcnSkill = (destRoot: string, skillsDir = 'skills') => {
   fs.writeFileSync(skillPath, narrowed);
 };
 
+const STANDALONE_EXCLUDED = (name: string): boolean =>
+  name === 'evals' || /\.test\.[^.]+$/.test(name) || name.startsWith('.env');
+
+/** Raw copy of every `src/skills/<name>/` into `destRoot/<skillsDir>/<name>/`, like
+ * `copyShadcnSkill` (no markdown pass). Names are validated by `listStandaloneSkillNames` before
+ * any filesystem use; symlinks abort the build, authoring leftovers (`evals/`, `*.test.*`,
+ * `.env*`) are not shipped, and a `Bash(*)` `allowed-tools` entry is refused. */
+export const copyStandaloneSkills = (
+  destRoot: string,
+  skillsDir = 'skills',
+  skillsSrc: string = STANDALONE_SKILLS_DIR,
+): void => {
+  for (const name of listStandaloneSkillNames(skillsSrc)) {
+    const src = path.join(skillsSrc, name);
+    const skillMd = fs.readFileSync(path.join(src, 'SKILL.md'), 'utf-8');
+    const tools = /^allowed-tools:(.*)$/m.exec(skillMd)?.[1] ?? '';
+    if (tools.split(',').some((t) => t.trim() === 'Bash(*)')) {
+      throw new Error(`standalone skill "${name}": allowed-tools must not pre-approve Bash(*)`);
+    }
+    fs.cpSync(src, path.join(destRoot, skillsDir, name), {
+      recursive: true,
+      filter: (from) => {
+        if (fs.lstatSync(from).isSymbolicLink()) throw new Error(`standalone skill "${name}": symlink refused at ${from}`);
+        return from === src || !STANDALONE_EXCLUDED(path.basename(from));
+      },
+    });
+  }
+};
+
+/** The single seam every tree carrying `skills/shadcn/` uses: shadcn first, then standalone skills. */
+export const copyBundledSkills = (
+  destRoot: string,
+  skillsDir = 'skills',
+  skillsSrc: string = STANDALONE_SKILLS_DIR,
+): void => {
+  copyShadcnSkill(destRoot, skillsDir);
+  copyStandaloneSkills(destRoot, skillsDir, skillsSrc);
+};
+
 /**
  * Compiles a full plugin tree — agents? + rules + SKILL.md + references + templates — for a
  * given platform `target` (default 'gemini', preserving every existing call site's behavior
@@ -100,7 +139,7 @@ export const compileGeminiTree = (
   destRoot: string,
   agentDir: string,
   rulesPath: string,
-  options: { includeAgents?: boolean; target?: Target; isolatedBundle?: boolean } = {}
+  options: { includeAgents?: boolean; target?: Target; isolatedBundle?: boolean; skillsSrc?: string } = {}
 ) => {
   const target = options.target ?? 'gemini';
   const isolatedBundleRoot = options.isolatedBundle ? destRoot : undefined;
@@ -143,7 +182,7 @@ export const compileGeminiTree = (
   );
   copyTemplatesDir(destRoot);
   copySensitiveFilePatterns(destRoot);
-  copyShadcnSkill(destRoot);
+  copyBundledSkills(destRoot, 'skills', options.skillsSrc);
 };
 
 export const writeGeminiManifest = (destPath: string, manifest: Record<string, unknown>) => {
@@ -154,7 +193,7 @@ export const writeGeminiManifest = (destPath: string, manifest: Record<string, u
   fs.writeFileSync(destPath, JSON.stringify(manifest, null, 2), 'utf-8');
 };
 
-export const compileCodexTree = (rootDir: string, agentDir: string, rulesPath: string) => {
+export const compileCodexTree = (rootDir: string, agentDir: string, rulesPath: string, skillsSrc?: string) => {
   compileFolder('agents', path.join(rootDir, 'codex-agents'), agentDir, rulesPath, 'codex', true);
   processFile(
     path.join(srcDir, 'SKILL.md'),
@@ -174,5 +213,5 @@ export const compileCodexTree = (rootDir: string, agentDir: string, rulesPath: s
     'codex'
   );
   copySensitiveFilePatterns(path.join(rootDir, 'codex-skills'));
-  copyShadcnSkill(rootDir, 'codex-skills');
+  copyBundledSkills(rootDir, 'codex-skills', skillsSrc);
 };

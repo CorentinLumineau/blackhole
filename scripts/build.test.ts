@@ -25,6 +25,8 @@ import {
   compileGeminiTree,
   copyTemplatesDir,
   copyShadcnSkill,
+  copyStandaloneSkills,
+  copyBundledSkills,
   writeGeminiManifest,
   compileCodexTree,
 } from './lib/build/trees.ts';
@@ -40,6 +42,7 @@ import {
   CLAUDE_DISTRIBUTION_VCODES,
   AGENT_PLUGINS_DISTRIBUTION_AGENT_DIR,
   AGENT_PLUGINS_DISTRIBUTION_VCODES,
+  listStandaloneSkillNames,
 } from './lib/build/paths.ts';
 import { AGENT_NAMES, PLATFORM_TARGETS, BUILD_INPUT_ONLY_DIRS, INCLUDE_MARKER_SITES, RULES_LIST, CLAUDE_RULES_LIST } from './lib/build/facts.ts';
 import { projectIdentity } from './project-identity.ts';
@@ -573,6 +576,18 @@ describe('bundled shadcn skill wiring', () => {
   test('planner and DESIGN.md-authority audit cite the wrapper', () => {
     expect(read('src/agents/planner.md')).toContain('shadcn-skill.md');
     expect(read('src/references/audit-modules/10-companion-file-audit.md')).toContain('shadcn apply');
+  });
+});
+
+describe('shipped standalone skills', () => {
+  const trees = ['skills', 'codex-skills', 'plugins/blackhole-claude/skills', 'plugins/blackhole/skills', 'plugins/blackhole-agent-plugins/skills', '.claude/skills', '.cursor/skills', '.agents/build/skills'];
+  test('every standalone skill name ships in each built tree that carries shadcn', () => {
+    for (const name of listStandaloneSkillNames()) {
+      for (const d of trees) {
+        if (!fs.existsSync(path.join(root, d, 'shadcn', 'SKILL.md'))) continue;
+        expect(fs.existsSync(path.join(root, d, name, 'SKILL.md'))).toBe(true);
+      }
+    }
   });
 });
 
@@ -1455,3 +1470,149 @@ describe('rewriteRelativeMarkdownLinks', () => {
   });
 });
 
+
+const writeFixtureSkill = (skillsSrc: string, name: string, extra = '') => {
+  const dir = path.join(skillsSrc, name);
+  fs.mkdirSync(path.join(dir, 'references'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'SKILL.md'), `---\nname: ${name}\ndescription: fixture\n${extra}---\n\nBody\n`);
+  fs.writeFileSync(path.join(dir, 'references', 'a.md'), '# a\n');
+  return dir;
+};
+
+describe('standalone skills', () => {
+  const withFixture = (fn: (skillsSrc: string, tmp: string) => void) => {
+    const skillsSrc = makeTempDir();
+    const tmp = makeTempDir();
+    try {
+      writeFixtureSkill(skillsSrc, 'fixture-skill');
+      fn(skillsSrc, tmp);
+    } finally {
+      fs.rmSync(skillsSrc, { recursive: true, force: true });
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  };
+  const shipped = (base: string, skillsDir = 'skills') => {
+    expect(fs.existsSync(path.join(base, skillsDir, 'fixture-skill', 'SKILL.md'))).toBe(true);
+    expect(fs.readFileSync(path.join(base, skillsDir, 'fixture-skill', 'references', 'a.md'), 'utf-8')).toBe('# a\n');
+  };
+
+  test('copyBundledSkills ships shadcn plus the fixture into root, .cursor and .claude layouts', () => {
+    withFixture((skillsSrc, tmp) => {
+      for (const sub of ['', '.cursor', '.claude']) {
+        const dest = path.join(tmp, sub);
+        copyBundledSkills(dest, 'skills', skillsSrc);
+        shipped(dest);
+        expect(fs.existsSync(path.join(dest, 'skills', 'shadcn', 'SKILL.md'))).toBe(true);
+      }
+    });
+  });
+
+  test('compileGeminiTree ships the fixture for the claude target and the default target', () => {
+    withFixture((skillsSrc, tmp) => {
+      const claude = path.join(tmp, 'claude');
+      const gemini = path.join(tmp, 'gemini');
+      compileGeminiTree(claude, 'x', 'y', { target: 'claude', skillsSrc });
+      compileGeminiTree(gemini, '.agents/build', '.agents/build/rules/blackhole-vcodes.md', { skillsSrc });
+      shipped(claude);
+      shipped(gemini);
+    });
+  });
+
+  test('compileCodexTree ships the fixture under codex-skills', () => {
+    withFixture((skillsSrc, tmp) => {
+      compileCodexTree(tmp, 'codex-skills', 'codex-skills/blackhole/references/blackhole-vcodes.md', skillsSrc);
+      shipped(tmp, 'codex-skills');
+      expect(fs.existsSync(path.join(tmp, 'skills', 'fixture-skill'))).toBe(false);
+    });
+  });
+
+  test('compileAgentPluginsSkillTree ships the fixture', () => {
+    withFixture((skillsSrc, tmp) => {
+      compileAgentPluginsSkillTree(tmp, 'x', 'y', skillsSrc);
+      shipped(tmp);
+    });
+  });
+
+  test('absent src/skills ships nothing extra and does not throw', () => {
+    const tmp = makeTempDir();
+    try {
+      copyBundledSkills(tmp, 'skills', path.join(tmp, 'no-such-dir'));
+      expect(fs.readdirSync(path.join(tmp, 'skills'))).toEqual(['shadcn']);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('standalone skill input gate', () => {
+  const withSrc = (fn: (skillsSrc: string, tmp: string) => void) => {
+    const skillsSrc = makeTempDir();
+    const tmp = makeTempDir();
+    try {
+      fn(skillsSrc, tmp);
+    } finally {
+      fs.rmSync(skillsSrc, { recursive: true, force: true });
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  };
+
+  test('lists sorted valid names, [] when the directory is absent', () => {
+    withSrc((src) => {
+      writeFixtureSkill(src, 'zeta');
+      writeFixtureSkill(src, 'alpha');
+      expect(listStandaloneSkillNames(src)).toEqual(['alpha', 'zeta']);
+      expect(listStandaloneSkillNames(path.join(src, 'missing'))).toEqual([]);
+    });
+  });
+
+  test.each(['Bad_Name', '.hidden', 'shadcn', 'blackhole'])('rejects directory name %s', (bad) => {
+    withSrc((src) => {
+      fs.mkdirSync(path.join(src, bad));
+      fs.writeFileSync(path.join(src, bad, 'SKILL.md'), `---\nname: ${bad}\n---\n`);
+      expect(() => listStandaloneSkillNames(src)).toThrow(bad);
+    });
+  });
+
+  test('rejects a dir without SKILL.md and a name mismatch', () => {
+    withSrc((src) => {
+      fs.mkdirSync(path.join(src, 'empty-skill'));
+      expect(() => listStandaloneSkillNames(src)).toThrow(/SKILL\.md/);
+    });
+    withSrc((src) => {
+      writeFixtureSkill(src, 'one');
+      fs.writeFileSync(path.join(src, 'one', 'SKILL.md'), '---\nname: other\n---\n');
+      expect(() => listStandaloneSkillNames(src)).toThrow(/name/);
+    });
+  });
+
+  test('copyStandaloneSkills throws on a symlink inside a skill dir', () => {
+    withSrc((src, tmp) => {
+      const dir = writeFixtureSkill(src, 'linky');
+      fs.symlinkSync('/etc/hosts', path.join(dir, 'references', 'link.md'));
+      expect(() => copyStandaloneSkills(tmp, 'skills', src)).toThrow(/symlink/);
+    });
+  });
+
+  test('copyStandaloneSkills omits evals/, *.test.* and .env* files', () => {
+    withSrc((src, tmp) => {
+      const dir = writeFixtureSkill(src, 'clean-skill');
+      fs.mkdirSync(path.join(dir, 'evals'));
+      fs.writeFileSync(path.join(dir, 'evals', 'e.json'), '{}');
+      fs.writeFileSync(path.join(dir, 'helper.test.ts'), '');
+      fs.writeFileSync(path.join(dir, '.env.local'), 'SECRET=1');
+      copyStandaloneSkills(tmp, 'skills', src);
+      const out = path.join(tmp, 'skills', 'clean-skill');
+      expect(fs.existsSync(path.join(out, 'SKILL.md'))).toBe(true);
+      expect(fs.existsSync(path.join(out, 'evals'))).toBe(false);
+      expect(fs.existsSync(path.join(out, 'helper.test.ts'))).toBe(false);
+      expect(fs.existsSync(path.join(out, '.env.local'))).toBe(false);
+    });
+  });
+
+  test('copyStandaloneSkills rejects a wildcard-only Bash allowed-tools', () => {
+    withSrc((src, tmp) => {
+      writeFixtureSkill(src, 'wild', 'allowed-tools: Bash(*)\n');
+      expect(() => copyStandaloneSkills(tmp, 'skills', src)).toThrow(/allowed-tools/);
+    });
+  });
+});

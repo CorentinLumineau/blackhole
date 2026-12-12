@@ -11,6 +11,7 @@ import {
   cursorTreeErrors,
   INSTRUCTIONS_MARKER,
   hasInstructionsBlock,
+  standaloneSkillErrors,
 } from './tree-shape.ts';
 import { compileGeminiTree } from './lib/build/trees.ts';
 import { CLAUDE_RULES_LIST, RULES_LIST, AGENT_NAMES } from './lib/build/facts.ts';
@@ -655,6 +656,32 @@ describe('claudeRootManifestErrors', () => {
       expect(errors.some((e) => e.includes('missing .claude-plugin/marketplace.json'))).toBe(true);
     } finally {
       fs.rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('standaloneSkillErrors', () => {
+  test('reports a missing standalone skill and passes when present', () => {
+    const tmp = makeTempDir('tree-shape-standalone');
+    try {
+      expect(standaloneSkillErrors(tmp, ['fixture-skill'], 'x/')).toEqual(['missing x/skills/fixture-skill/SKILL.md']);
+      fs.mkdirSync(path.join(tmp, 'skills', 'fixture-skill'), { recursive: true });
+      fs.writeFileSync(path.join(tmp, 'skills', 'fixture-skill', 'SKILL.md'), 'x');
+      expect(standaloneSkillErrors(tmp, ['fixture-skill'], 'x/')).toEqual([]);
+      expect(standaloneSkillErrors(tmp, [], 'x/')).toEqual([]);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test('a skillsDir argument selects the Codex codex-skills layout', () => {
+    const tmp = makeTempDir('tree-shape-standalone');
+    try {
+      expect(standaloneSkillErrors(tmp, ['fixture-skill'], '', 'codex-skills')).toEqual([
+        'missing codex-skills/fixture-skill/SKILL.md',
+      ]);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
 });

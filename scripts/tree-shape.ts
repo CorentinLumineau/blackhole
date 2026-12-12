@@ -2,6 +2,19 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { readJsonFile } from './lib/fs.ts';
 import { AGENT_PLUGINS_SCHEMA } from './lib/build/manifests.ts';
+import { listStandaloneSkillNames } from './lib/build/paths.ts';
+
+/** Errors for each standalone skill (`src/skills/<name>/`) missing from a shipped tree. `label` is the
+ * message prefix, `skillsDir` the tree's skills directory (`codex-skills` for Codex). */
+export const standaloneSkillErrors = (
+  skillsRoot: string,
+  names: string[],
+  label: string,
+  skillsDir = 'skills',
+): string[] =>
+  names
+    .filter((n) => !fs.existsSync(path.join(skillsRoot, skillsDir, n, 'SKILL.md')))
+    .map((n) => `missing ${label}${skillsDir}/${n}/SKILL.md`);
 
 /** agent-plugins.org `name` field pattern (plugin.schema.json v1.0.0). */
 export const AGENT_PLUGINS_NAME_PATTERN =
@@ -52,6 +65,7 @@ export const validatePluginTreeShape = (
   if (!fs.existsSync(shadcnPath)) {
     errors.push(`missing ${labels.treePrefix}skills/shadcn/SKILL.md`);
   }
+  errors.push(...standaloneSkillErrors(treeRoot, listStandaloneSkillNames(), labels.treePrefix));
 
   const refsDir = path.join(treeRoot, 'skills', 'blackhole', 'references');
   if (!fs.existsSync(refsDir) || fs.readdirSync(refsDir).length === 0) {
@@ -141,6 +155,7 @@ export const agentPluginsTreeErrors = (destRoot: string, manifestPath: string): 
   if (!fs.existsSync(path.join(destRoot, 'skills', 'shadcn', 'SKILL.md'))) {
     errors.push('missing skills/shadcn/SKILL.md');
   }
+  errors.push(...standaloneSkillErrors(destRoot, listStandaloneSkillNames(), ''));
 
   const refsDir = path.join(destRoot, 'skills', 'blackhole', 'references');
   if (!fs.existsSync(refsDir) || fs.readdirSync(refsDir).length === 0) {
@@ -259,6 +274,7 @@ export const codexTreeErrors = (rootDir: string, agentFiles: string[], expectedA
   if (!fs.existsSync(path.join(rootDir, 'codex-skills', 'shadcn', 'SKILL.md'))) {
     errors.push('Codex: missing codex-skills/shadcn/SKILL.md');
   }
+  errors.push(...standaloneSkillErrors(rootDir, listStandaloneSkillNames(), '', 'codex-skills').map((e) => `Codex: ${e}`));
   const refsDir = path.join(rootDir, 'codex-skills', 'blackhole', 'references');
   if (!fs.existsSync(refsDir) || fs.readdirSync(refsDir).length === 0) {
     errors.push('Codex: missing or empty codex-skills/blackhole/references/');
@@ -297,6 +313,7 @@ export const cursorTreeErrors = (
     if (!fs.existsSync(path.join(base, 'skills', 'shadcn', 'SKILL.md'))) {
       errors.push(`Cursor: missing ${label}skills/shadcn/SKILL.md`);
     }
+    errors.push(...standaloneSkillErrors(base, listStandaloneSkillNames(), label).map((e) => `Cursor: ${e}`));
     const refsDir = path.join(base, 'skills', 'blackhole', 'references');
     if (!fs.existsSync(refsDir) || fs.readdirSync(refsDir).length === 0) {
       errors.push(`Cursor: missing or empty ${label}skills/blackhole/references/`);
