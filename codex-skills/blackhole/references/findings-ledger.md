@@ -38,6 +38,8 @@ Path: `.blackhole/findings-ledger.json` (gitignored at runtime).
 | `phase` | `handle` \| `plan` \| `implement` \| `review` \| `hunt` | When discovered |
 | `issue_ref` | number | Parent campaign issue |
 | `pr_ref` | number \| null | Set when PR exists |
+| `external_issue_ref` | string \| absent | Preserves the original cross-repo ref (`repo#N` or `owner/repo#N`) when `scripts/migrate-ledger-schema.ts` coerces a cross-repo `issue_ref` to `null`; absent otherwise |
+| `external_pr_ref` | string \| absent | Preserves the original cross-repo ref (`repo#N` or `owner/repo#N`) when `scripts/migrate-ledger-schema.ts` coerces a cross-repo `pr_ref` to `null`; absent otherwise |
 | `rounds_to_lgtm` | number | Optional; copied from the issue's queue entry at merge; input to `scripts/review-noise-report.ts` |
 | `status` | `open` \| `fixed-in-pr` \| `deferred` \| `resolved` \| `wrong` \| `intentional` \| `not-worth` | See state machine |
 | `reason` | string \| absent | **Required, non-empty, one line** when `status` is `wrong`, `intentional` or `not-worth`; absent otherwise. Enforced by `V-LEDGER-01` |
@@ -47,7 +49,7 @@ Path: `.blackhole/findings-ledger.json` (gitignored at runtime).
 | `occurrences` | number \| absent | ADR-042 (issue #893) — legacy hook-derived rows only (`V-HOOK-01`/`V-HOOK-02`/`V-HOOK-03` from earlier campaigns, still valid; nothing writes them now). Counts how many events collapsed into this class-identity row (`vcode`, `pattern_id`, `worktree`); absent on every non-hook row |
 | `last_seen_at` | ISO timestamp \| absent | ADR-042 (issue #893) — paired with `occurrences`: bumped every time a recurrence of the same class is ingested; absent on every non-hook row |
 
-Legacy statuses `archived`, `retracted`, `wontfix`, `fixed`, `superseded`, `accepted` and `noted` are not part of the closed set above (and legacy `verification_mode` values `read` and `static` are not in `executed` \| `reasoned`): the write guard refuses a new or changed row carrying a legacy status, `V-LEDGER-01` reports legacy statuses and modes, and `bun run --cwd "${BLACKHOLE_PLUGIN_ROOT:-vendor/blackhole}" "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/migrate-ledger-schema.ts --ledger <abs path>` (the `--ledger` flag points it at a consumer ledger) rewrites legacy statuses (`resolved`, `wrong`, `not-worth`, `fixed-in-pr`, `resolved`, `intentional`, `not-worth`), legacy verification modes (`reasoned`), `#N`/`-`/cross-repo `repo#N` refs (preserving cross-repo originals in `external_issue_ref`/`external_pr_ref`), and same-repo `deferred_to_issue` issue URLs.
+Legacy statuses (`archived`→`resolved`, `retracted`→`wrong`, `wontfix`→`not-worth`, `fixed`→`fixed-in-pr`, `superseded`→`resolved`, `accepted`→`intentional`, `noted`→`not-worth`) are not part of the closed set above (and legacy `verification_mode` values `read`→`reasoned`, `static`→`reasoned` are not in `executed` \| `reasoned`): the write guard refuses a new or changed row carrying a legacy status, `V-LEDGER-01` reports legacy statuses and modes, and `bun run --cwd "${BLACKHOLE_PLUGIN_ROOT:-vendor/blackhole}" "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/migrate-ledger-schema.ts --ledger <abs path>` (the `--ledger` flag points it at a consumer ledger) rewrites those legacy statuses and verification modes, `#N`/`-`/cross-repo `repo#N` refs (preserving cross-repo originals in `external_issue_ref`/`external_pr_ref`), and same-repo `deferred_to_issue` issue URLs.
 
 ### id shape & next-id computation
 
