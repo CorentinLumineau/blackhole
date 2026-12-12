@@ -340,6 +340,13 @@ overlapping paths, in any `merge_mode`; a member of an open native stack is offe
    ${lane}/issue-<N> origin/<parentBranch>`) and open the PR with `--base <parentBranch>`.
 2. Write `stacked_on: <parent>` and `merge_after: [<parent>]` in the same atomic write that sets
    `in-flight`, then run `scripts/stack-repair.ts capture --apply` for the tip (`merge-gate.md` § 7).
+   A closed intermediate PR whose body carries a `Folded-Into: #<topPr>` trailer on its own line,
+   with the top PR open or merged, reads as `folded-into`: `stack-repair.ts repair` skips replay for
+   its children (no commit, no push) and `parent-landed` exits 5. A prose mention is not a marker.
+   Aggregating `Closes`/`Story:`/`Changelog:` trailers, closing the intermediate PRs and writing
+   `folded_into: <topPr>` (a PR number) in `queue.json` are orchestrator steps no script automates;
+   `stack-merge-after.ts` treats an issue whose `folded_into` equals the top PR's number as satisfying
+   that PR's `merge_after`.
 3. Link the PR body with `Part of #<N>`, never `Closes #<N>`: `pr-lint.sh` rejects a closing keyword
    on a non-default base. The post-merge retarget to `config.target_branch` switches it to
    `Closes #<N>`.

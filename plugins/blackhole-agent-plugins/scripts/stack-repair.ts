@@ -493,6 +493,16 @@ const applyOneRepair = (
   const { base, repoSlug, repoRoot, queue } = ctx;
   const target = `origin/${base}`;
 
+  if (ctx.parentState.state === 'closed' && !ctx.parentState.merged && ctx.parentState.foldedInto != null) {
+    const kind: ParentLanding = classifyParentLanding({ repoRoot, parentTip: '', target, forge: ctx.parentState, git });
+    const action = landingAction(kind);
+    console.log(`#${child.issue}: parent landing is "${kind}" — action ${action}`);
+    console.log(
+      `#${child.issue}: parent was folded into #${ctx.parentState.foldedInto} — skipping replay (no commit, no push)`,
+    );
+    return true;
+  }
+
   if (!gitFetch(repoRoot, base, git)) {
     console.error(`#${child.issue}: git fetch origin ${base} failed`);
     return false;
@@ -806,7 +816,7 @@ const USAGE = `Usage:
   bun run scripts/stack-repair.ts restack --queue <path> --repo-root <abs> \\
       --repo-slug <owner/repo> --child-issue <N> (--parent-issue <M> | --parent-branch <b> | --parent-pr <P>) [--child-branch <b>] [--parent-pr <P>] [--forge <github|gitea>] [--apply]
   bun run scripts/stack-repair.ts parent-landed --repo-slug <owner/repo> [--forge <github|gitea>] (--parent-pr <P> | --queue <path> --child-issue <N>) [--parent-state open|merged|closed-unmerged]
-      (exit 0 merged, 1 open, 4 closed unmerged, 3 unreadable)
+      (exit 0 merged, 1 open, 4 closed unmerged, 5 folded into top PR, 3 unreadable)
   bun run scripts/stack-repair.ts merge-method --queue <path> --repo-slug <owner/repo> [--forge <github|gitea>] --issue <N>   (exit 3: hold)`;
 
 export const main = (argv: string[], fetchRow?: PrRowFetcher, git: GitRunner = realGit): number => {

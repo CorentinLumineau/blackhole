@@ -9,11 +9,11 @@ import { adapterSnapshotIo, buildOpenPrSnapshot } from './lib/open-pr-snapshot.t
 // Exit 0 merged or sync advised (caller uses gh pr merge / PUT .../merge); 1 refused; 2 usage; 3 pending.
 
 const METHODS = new Set<MergeStackMethod>(['squash', 'merge', 'rebase']);
-const KNOWN_KEYS = ['repo-slug', 'pr', 'sha', 'merge-method', 'repo-root'];
+const KNOWN_KEYS = ['repo-slug', 'pr', 'sha', 'merge-method', 'repo-root', 'fold'];
 
 const usage = (): never => {
   console.error(
-    'Usage: bun run scripts/merge-stacks.ts merge --repo-slug <owner/repo> --pr <N> --sha <40-hex> --merge-method squash|merge|rebase [--repo-root <abs>]\n' +
+    'Usage: bun run scripts/merge-stacks.ts merge --repo-slug <owner/repo> --pr <N> --sha <40-hex> --merge-method squash|merge|rebase [--repo-root <abs>] [--fold]\n' +
       'Prints merge_stacks result as JSON. Exit 0 merged or sync advised, 1 refused, 2 usage, 3 pending (never mark merged).',
   );
   return process.exit(2);
@@ -67,7 +67,7 @@ const main = async (argv: string[]): Promise<number> => {
     nativeStack = member.nativeStack ?? null;
   }
 
-  const result = merge_stacks({ repo, pr, sha, mergeMethod, nativeStack });
+  const result = merge_stacks({ repo, pr, sha, mergeMethod, nativeStack, fold: flags.fold === true });
   console.log(JSON.stringify(result));
   return exitFor(result.status);
 };

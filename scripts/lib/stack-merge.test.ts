@@ -227,6 +227,33 @@ describe('parent closed unmerged', () => {
   });
 });
 
+describe('parent folded into the top PR', () => {
+  const git = () => {
+    throw new Error('a folded parent never reads history');
+  };
+  test('classifies as folded-into only with a verified top PR, and skips replay', () => {
+    const base = { repoRoot: '/nowhere', parentTip: 'a'.repeat(40), target: 'main', git: git as never };
+    const kind = classifyParentLanding({ ...base, forge: { state: 'closed', merged: false, foldedInto: 99 } });
+    expect(kind).toBe('folded-into');
+    expect(landingAction(kind)).toBe('skip-folded');
+  });
+
+  test('closed without a top PR stays abandoned and replays', () => {
+    const f = fixture();
+    for (const forge of [{ state: 'closed', merged: false }, { state: 'closed', merged: false, foldedInto: null }] as const) {
+      const kind = classifyParentLanding({ repoRoot: f.work, parentTip: f.parentTip, target: 'main', forge });
+      expect(kind).toBe('abandoned');
+      expect(landingAction(kind)).toBe('replay');
+    }
+  });
+
+  test('a merged parent is never folded-into, whatever foldedInto says', () => {
+    const f = fixture();
+    const kind = classifyParentLanding({ repoRoot: f.work, parentTip: f.parentTip, target: 'main', forge: { state: 'closed', merged: true, foldedInto: 99 } });
+    expect(kind).not.toBe('folded-into');
+  });
+});
+
 describe('external parent force-pushed', () => {
   test('replays with the old tip as base onto the new head', () => {
     const f = fixture();
