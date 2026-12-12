@@ -49,7 +49,8 @@ Binding: [review-core.md](review-core.md), [reviewer-schemas.md](reviewer-schema
 
 ## Audit Checklist Extensions
 
-- **PR Linkage (`V-GIT-01`)**: Reviewer/Orchestrator must confirm the PR description contains `Closes #N` or `Fixes #N`.
+- **PR Linkage (`V-GIT-01`)**: Reviewer/Orchestrator must confirm the PR description contains `Closes #N` or `Fixes #N`; a PR delivering a docs-only, CI/infra or epic slice that must leave its parent open may use `Part of #N` or `Follows #N` instead, with the parent named.
+- **Live QA (`V-QA-LIVE-01`)**: when the issue's acceptance criteria name a deployed or running surface, the reviewer records functional QA evidence from that surface, or states why none was possible.
 - **Plan Compliance (`V-SCOPE-02`, `V-API-01`)**: Audit for Touch-Paths and API/Schema contract drift against the Plan.
 - **Anti-Slop Audit**: Explicitly check for AI-generated code slop:
   - `V-KISS-03` (Empty scaffolding/no-op functions)
