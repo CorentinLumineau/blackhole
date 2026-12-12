@@ -26,7 +26,7 @@ const NON_FAST_FORWARD_RE = /non-fast-forward|fetch first|\[rejected\]/i;
  * inboxes, write intermediates, and signals that describe this machine (each is re-derived on
  * the next one). Everything else under `.blackhole/` is campaign state. */
 const EXCLUDED_DIRS = new Set(['.tmp', 'hook-events', 'archive']);
-const MACHINE_FILES = new Set(['run-context.json', 'doc-health.json', 'plugin-update.json', 'pace-log.jsonl', 'usage-history.jsonl', 'worker-context.json', 'wave-plan.json', 'wave-receipt.json']);
+const MACHINE_FILES = new Set(['run-context.json', 'plugin-update.json', 'pace-log.jsonl', 'usage-history.jsonl', 'worker-context.json', 'wave-plan.json', 'wave-receipt.json']);
 const isExcludedFile = (rel: string, name: string): boolean =>
   name.endsWith('.tmp') || (rel === STATE_DIR && MACHINE_FILES.has(name));
 

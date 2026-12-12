@@ -1004,6 +1004,35 @@ describe('isCarryTargetAllowed — package-scoped targets (monorepo sibling of #
     expect(isCarryTargetAllowed(targetPath, packageRoot)).toBe(expected);
   });
 
+  test('infers verified workspace package roots from repoRoot when packageRoot is omitted', () => {
+    withTempDir('allowlist-ws-', (dir) => {
+      withTempDir('allowlist-outside-', (outside) => {
+        fs.mkdirSync(path.join(dir, 'apps/voyage'), { recursive: true });
+        fs.mkdirSync(path.join(dir, 'services/clauderr'), { recursive: true });
+        fs.mkdirSync(path.join(dir, 'packages/core'), { recursive: true });
+        fs.mkdirSync(path.join(dir, 'scripts/sub'), { recursive: true });
+        fs.symlinkSync(outside, path.join(dir, 'apps/escape'));
+
+        expect(isCarryTargetAllowed('apps/voyage/documentation/decisions/ADR-005.md', undefined, dir)).toBe(true);
+        expect(isCarryTargetAllowed('apps/voyage/ARCHITECTURE.md', undefined, dir)).toBe(true);
+        expect(isCarryTargetAllowed('services/clauderr/documentation/plans/p.md', '', dir)).toBe(true);
+        expect(isCarryTargetAllowed('packages/core/documentation/guide.md', undefined, dir)).toBe(true);
+
+        // Unverified, non-workspace, traversal, non-doc, and symlink-escape targets remain blocked.
+        expect(isCarryTargetAllowed('apps/missing/documentation/p.md', undefined, dir)).toBe(false);
+        expect(isCarryTargetAllowed('scripts/sub/documentation/p.md', undefined, dir)).toBe(false);
+        expect(isCarryTargetAllowed('apps/voyage/package.json', undefined, dir)).toBe(false);
+        expect(isCarryTargetAllowed('apps/voyage/documentation/../../../package.json', undefined, dir)).toBe(false);
+        expect(isCarryTargetAllowed('.github/workflows/ci.yml', undefined, dir)).toBe(false);
+        expect(isCarryTargetAllowed('.git/hooks/pre-commit', undefined, dir)).toBe(false);
+        expect(isCarryTargetAllowed('apps/escape/documentation/p.md', undefined, dir)).toBe(false);
+
+        // Explicit packageRoot does not fall back to inferring another workspace package.
+        expect(isCarryTargetAllowed('apps/voyage/documentation/p.md', 'services/clauderr', dir)).toBe(false);
+      });
+    });
+  });
+
   test('carryManifest carries a package-tree target only with the package root', () => {
     withTempDir('carry-pkg', (dir) => {
       const staged = path.join(dir, '.blackhole/staged/5');

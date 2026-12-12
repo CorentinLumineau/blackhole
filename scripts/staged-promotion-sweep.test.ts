@@ -96,4 +96,50 @@ describe('staged-promotion-sweep CLI', () => {
     git('commit', '-q', '-m', 'index with row');
     expect(sweep('--issue', '1').rows[0].state).toBe('carried');
   });
+
+  test('infers verified workspace package roots on disk when --package-root is omitted', () => {
+    fs.mkdirSync(path.join(repo, 'apps/voyage'), { recursive: true });
+    fs.mkdirSync(path.join(repo, 'services/clauderr'), { recursive: true });
+    write('apps/voyage/documentation/decisions/ADR-005.md', '# ADR 005\n');
+    git('add', 'apps/voyage/documentation');
+    git('commit', '-q', '-m', 'voyage adr');
+    write('.blackhole/queue.json', JSON.stringify({ issues: { '1': { status: 'merged' }, '2': { status: 'blocked' } } }));
+    stage(1, { issue: 1, entries: [entry('apps/voyage/documentation/decisions/ADR-005.md', '.blackhole/staged/1/adr.md')] });
+    stage(2, { issue: 2, entries: [entry('services/clauderr/documentation/plans/p.md', '.blackhole/staged/2/leftover.md')] });
+    const { code, rows } = sweep();
+    expect(code).toBe(0);
+    expect(rows.find((r: { issue: number }) => r.issue === 1)?.state).toBe('carried');
+    expect(rows.find((r: { issue: number }) => r.issue === 2)?.state).toBe('pending_open_issue');
+  });
+
+  test('--check blocks merge/closure on uncarried entries with remediation message naming target_path, passes on carried or waived, and skips when docs_governance is off', () => {
+    write('.blackhole/config.json', JSON.stringify({ docs_governance: { enabled: true } }));
+    stage(2, { issue: 2, entries: [entry('documentation/absent.md', '.blackhole/staged/2/leftover.md')] });
+    const blocked = sweep('--issue', '2', '--check');
+    expect(blocked.code).toBe(1);
+    expect(blocked.stderr).toContain('documentation/absent.md');
+    expect(blocked.stderr).toContain('waiver_reason');
+
+    stage(2, {
+      issue: 2,
+      entries: [{ ...entry('documentation/absent.md', '.blackhole/staged/2/leftover.md'), waiver_reason: 'superseded by #99' }],
+    });
+    const waived = sweep('--issue', '2', '--check');
+    expect(waived.code).toBe(0);
+    expect(waived.rows[0].state).toBe('waived');
+
+    stage(1, { issue: 1, entries: [entry('documentation/carried.md', '.blackhole/staged/1/a.md')] });
+    expect(sweep('--issue', '1', '--check').code).toBe(0);
+
+    // docs_governance.enabled: false skips the gate cleanly even for uncarried entries.
+    write('.blackhole/config.json', JSON.stringify({ docs_governance: { enabled: false } }));
+    stage(2, { issue: 2, entries: [entry('documentation/absent.md', '.blackhole/staged/2/leftover.md')] });
+    expect(sweep('--issue', '2', '--check').code).toBe(0);
+  });
+
+  test('--check without --issue is a usage error (exit 2) so one issue cannot block every merge', () => {
+    const r = sweep('--check');
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('--check requires --issue');
+  });
 });

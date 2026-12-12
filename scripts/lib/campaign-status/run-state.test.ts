@@ -239,6 +239,35 @@ describe('buildDocLifecycle: archivable deprecated docs and archive task', () =>
   test('renders unreadable error cleanly when planArchive fails', () => {
     expect(lifecycleRowOf({ error: 'permission denied' })).toBe('unreadable (permission denied)');
   });
+
+  test('renders synced doc-health.json metrics alongside archivable counts when present', () => {
+    const dl = buildDocLifecycle({
+      enabled: true,
+      archivable: 5,
+      skipped: 0,
+      task: null,
+      docHealth: { doc_debt: 'yes', lifecycle_debt: 169, decision_log_silent_prs: 681 },
+    });
+    expect(dl).toEqual({
+      archivable: 5,
+      skipped: 0,
+      task: null,
+      doc_debt: 'yes',
+      lifecycle_debt: 169,
+      decision_log_silent_prs: 681,
+    });
+    expect(lifecycleRowOf(dl)).toBe('5 archivable (not filed) · doc_debt yes · lifecycle_debt 169 · decision_log_silent_prs 681');
+  });
+
+  test('renders unpromoted_merged count on Doc carry row when non-zero and omits it when zero', () => {
+    const dc = buildDocCarry({ enabled: true, issues: [], isCarried: () => false, unpromotedMerged: 60 })!;
+    expect(dc.unpromoted_merged).toBe(60);
+    expect(rowOf(dc)).toBe('routes promised 0 · staged 0 · docs carried 0 · unpromoted_merged 60');
+
+    const clean = buildDocCarry({ enabled: true, issues: [], isCarried: () => false, unpromotedMerged: 0 })!;
+    expect(clean.unpromoted_merged).toBe(0);
+    expect(rowOf(clean)).toBe('routes promised 0 · staged 0 · docs carried 0');
+  });
 });
 
 describe('run panel: mercure drift', () => {

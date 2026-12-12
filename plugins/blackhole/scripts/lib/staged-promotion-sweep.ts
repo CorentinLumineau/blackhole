@@ -10,6 +10,7 @@ import { ROOT_DOC_INDEX_PATH } from './doc-index-generate.ts';
  */
 export type SweepState =
   | 'carried'
+  | 'waived'
   | 'pending_open_issue'
   | 'unpromoted_merged'
   | 'target_outside_allowlist'
@@ -24,6 +25,7 @@ export type SweepRow = {
   entry_index: number;
   target_path: string | null;
   state: SweepState;
+  waiver_reason?: string;
 };
 
 /** Inputs injected into `sweepStaged` so it stays pure. */
@@ -42,7 +44,46 @@ export type SweepInput = {
   /** Content of the staged fragment, or null when it cannot be read. */
   readStaged?: (stagedPath: string) => string | null;
   packageRoot?: string;
+  /** Repository root on disk used to infer safe per-entry workspace package roots when `packageRoot` is omitted. */
+  repoRoot?: string;
 };
+
+const waiverReasonOf = (raw: unknown): string | undefined =>
+  typeof raw === 'string' && raw.trim() !== '' ? raw.trim() : undefined;
+
+const BLOCKING_GATE_STATES: ReadonlySet<SweepState> = new Set([
+  'unpromoted_merged',
+  'pending_open_issue',
+  'target_outside_allowlist',
+  'staged_path_missing',
+  'manifest_unreadable',
+]);
+
+export type PreMergeStagedGateResult = {
+  ok: boolean;
+  blocking: SweepRow[];
+  messages: string[];
+};
+
+/**
+ * Evaluates sweep rows for the pre-merge / pre-closure staged-promotion gate.
+ * `carried` and `waived` entries pass; any uncarried, missing, unreadable, or outside-allowlist
+ * entry blocks completion with a remediation message naming the missing target path.
+ */
+export function evaluatePreMergeStagedGate(rows: SweepRow[]): PreMergeStagedGateResult {
+  const blocking = rows.filter((r) => BLOCKING_GATE_STATES.has(r.state));
+  const messages = blocking.map((r) => {
+    const target = r.target_path ?? '(manifest unreadable)';
+    if (r.state === 'target_outside_allowlist') {
+      return `issue #${r.issue} entry[${r.entry_index}]: target "${target}" is outside the carry allowlist — move target under documentation/** or ARCHITECTURE.md (or pass a verified workspace --package-root)`;
+    }
+    if (r.state === 'manifest_unreadable') {
+      return `issue #${r.issue} entry[${r.entry_index}]: .blackhole/staged/${r.issue}/manifest.json is unreadable — repair the manifest before merge/closure`;
+    }
+    return `issue #${r.issue} entry[${r.entry_index}]: uncarried staged artifact "${target}" (${r.state}) — carry it via scripts/carry-staged-artifacts.ts or record a non-empty waiver_reason in .blackhole/staged/${r.issue}/manifest.json`;
+  });
+  return { ok: blocking.length === 0, blocking, messages };
+}
 
 /**
  * Whether the staged `append_row` fragment is already in the target, judged by the carry step's
@@ -71,12 +112,13 @@ export function sweepStaged(input: SweepInput): SweepRow[] {
   const rows: SweepRow[] = [];
   for (const { issue, manifest } of input.manifests) {
     const status = input.queue[String(issue)]?.status ?? null;
-    const row = (entry_index: number, target_path: string | null, state: SweepState): SweepRow => ({
+    const row = (entry_index: number, target_path: string | null, state: SweepState, waiver_reason?: string): SweepRow => ({
       issue,
       issue_status: status,
       entry_index,
       target_path,
       state,
+      ...(waiver_reason !== undefined ? { waiver_reason } : {}),
     });
     if (Array.isArray(manifest)) {
       rows.push(row(-1, null, 'legacy_manifest_shape'));
@@ -88,10 +130,11 @@ export function sweepStaged(input: SweepInput): SweepRow[] {
       continue;
     }
     entries.forEach((raw, index) => {
-      const e = (raw ?? {}) as { target_path?: unknown; staged_path?: unknown; target_kind?: unknown };
+      const e = (raw ?? {}) as { target_path?: unknown; staged_path?: unknown; target_kind?: unknown; waiver_reason?: unknown };
+      const waiver = waiverReasonOf(e.waiver_reason);
       if (typeof e.target_path !== 'string' || typeof e.staged_path !== 'string') {
         rows.push(row(index, null, 'manifest_unreadable'));
-      } else if (!isCarryTargetAllowed(e.target_path, input.packageRoot)) {
+      } else if (!isCarryTargetAllowed(e.target_path, input.packageRoot, input.repoRoot)) {
         rows.push(row(index, e.target_path, 'target_outside_allowlist'));
       } else if (input.targetExists(e.target_path)) {
         const verify =
@@ -103,12 +146,16 @@ export function sweepStaged(input: SweepInput): SweepRow[] {
         const fragment = input.readStaged!(e.staged_path)?.trim();
         const target = input.readTarget!(e.target_path);
         if (fragment === undefined || target === null) {
-          rows.push(row(index, e.target_path, 'staged_path_missing'));
+          rows.push(row(index, e.target_path, waiver ? 'waived' : 'staged_path_missing', waiver));
         } else if (rowIsCarried(e.target_path, target, fragment)) {
           rows.push(row(index, e.target_path, 'carried'));
+        } else if (waiver) {
+          rows.push(row(index, e.target_path, 'waived', waiver));
         } else {
           rows.push(row(index, e.target_path, isMerged(status) ? 'unpromoted_merged' : 'pending_open_issue'));
         }
+      } else if (waiver) {
+        rows.push(row(index, e.target_path, 'waived', waiver));
       } else if (!input.stagedPathExists(e.staged_path)) {
         rows.push(row(index, e.target_path, 'staged_path_missing'));
       } else {
