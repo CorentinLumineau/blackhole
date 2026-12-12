@@ -39,6 +39,27 @@ Every sweep item that is not a row above, with its reason.
 | Grok Bot skills | Outside this repository; owner task under #2118, not inspected. |
 | Plugin release | Out of scope for #2300; handled after the full inventory lands. |
 
+## T3 loop prompt mapping
+
+Slice of #2118 (tracked by #2300), issue #2306. Each row maps one scheduled loop prompt, read from the loops tool's `prompts/<id>.md` (with its `PROTOCOL.md` and `loops.json`, read-only), to what the plugin already covers. Coverage was confirmed against the sources named in the middle column, not assumed from names. Hunt kinds live in `src/references/hunt/`.
+
+| loop prompt | plugin coverage (hunt kind / phase / script, or "no equivalent") | gap or owner decision |
+|---|---|---|
+| `red-ci` | Partial. Red PRs on a campaign branch: `src/references/ci-diagnosis.md` (`V-CI-01` fix rounds) and `scripts/ci-verdict.ts`. The `ci` hunt kind (`src/references/hunt/ci.md`) does not cover it: it reads workflow YAML only and leaves broken CI to the `bug` kind. | No equivalent for red scheduled workflows on `main` (no scheduled-run scan, no per-cause issue filing). Owner decision: add a scheduled-workflow health check to the `ci` kind or `phase-catchup.md`, or keep the loop outside the plugin. |
+| `ci-speed` | Partial. `src/references/hunt/ci.md` finds speed and cost gaps in workflow YAML (missing cache, missing `concurrency`). `scripts/ci-capacity-read.ts` reads runner capacity and queue depth to lower the worker count. | No equivalent for week-over-week median gate time, per-step regression diffs or queue-wait measurement. Owner decision: add a run-history mode to the `ci` kind, or keep the loop outside the plugin. |
+| `doc-drift` | Covered. `src/references/hunt/docs.md` (dangling INDEX rows, doc-tree staleness) and `scripts/doc-health-signal.ts` (`V-DOC-04`). | Gap: the loop counts dead path references inside agent-facing docs (`AGENTS.md`, `CLAUDE.md`, skills, runbooks). Owner decision: extend the `docs` kind with a dead-path-reference heuristic, or keep that metric in the loop. |
+| `agent-lessons` | Partial. `src/references/hunt/retrospective.md` mines the findings ledger, merged-PR history and review-iteration outliers for recurring causes. | No equivalent for closed-unmerged PRs, reverts, regression fixes or the Stitch refusal-cause rollup. Owner decision: extend `retrospective` to read closed-unmerged and reverted PRs, or keep the loop outside the plugin. |
+| `stuck-prs` | Partial. `src/references/merge-conflict-protocol.md` and `scripts/pr-update-branch.ts` resolve conflicted campaign PRs; `scripts/merge-risk.ts` and `scripts/pr-readiness.ts` hold gated paths for the owner. | No equivalent for the periodic cross-repo scan, the green-but-unreviewed age check, the single owner digest or queue-flood reporting (`scripts/cancel-stale-queued-runs.ts` only cancels stale runs). Owner decision: add a stuck-PR sweep to `phase-catchup.md`, or keep the loop outside the plugin. |
+| `latency` | Partial. `src/references/hunt/perf.md` finds structural performance defects in code. | No equivalent for deployed-URL measurement (Lighthouse LCP, TTFB). Owner decision: add a deployed-URL perf hunt kind, or keep the loop outside the plugin. |
+| `security` | Partial. `src/references/hunt/deps.md` reports advisories at moderate or higher severity from the package manager audit. | No equivalent for secret alerts, response-header checks, unguarded routes or insecure config; `src/references/hunt/ci.md` also excludes workflow security footguns. Owner decision: add a `security` hunt kind (gated findings stay owner-only), or keep the loop outside the plugin. |
+| `accessibility` | No equivalent. `src/references/hunt/ux-coherence.md` audits product structure against the design doc, not rendered accessibility. | Owner decision: add a deployed-URL Lighthouse accessibility hunt kind, or keep the loop outside the plugin. |
+| `release-prod` | No equivalent. `scripts/release-cadence.ts` governs this repository's own release cuts, not a consumer's production deploy workflow. | Owner decision: add a deploy-workflow health check for consumer repos, or keep the loop outside the plugin. |
+| `workstation` | No equivalent. `scripts/plugin-update-signal.ts` only reports plugin version drift; disk, LaunchAgents, pacer lanes and scheduled-task health are host operations. | Owner decision: keep the loop outside the plugin (the plugin is repository-scoped and has no host-ops surface), or define a host-health hunt kind. |
+
+### Pareto knee mismatch
+
+The loops tool's `loops.json` sets its filing knee at priority >= 50 (`gain * (11 - effort)`), while the plugin's `V-PARETO-03` files at priority >= 30. The same finding can therefore clear the plugin and be dropped by a loop. Owner decision: align the loops to 30, or document 50 as a stricter loop-only knee.
+
 ## Review and fix gap fold (#2304)
 
 One row per source skill, each gap recorded as added by this change or already covered. Source skill names appear only in this document, never in `src/`.

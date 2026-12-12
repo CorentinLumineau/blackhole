@@ -28,6 +28,8 @@ Full harness-wide rule: `blackhole-protocol.md` § Campaign state vs. agent hand
 Mutations to `.blackhole/queue.json` and
 `findings-ledger.json` MUST follow these rules.
 
+Every queue `status` and `phase`, its transition owner and its forge claim label: `work-state-machine.md`.
+
 ## Paths
 
 | File | Purpose |
