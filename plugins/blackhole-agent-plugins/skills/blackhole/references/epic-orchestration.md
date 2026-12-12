@@ -137,6 +137,12 @@ Mirrors Mercure `x-initiative`: a milestone is one goal, one plan and one PR.
   sets `milestone_plan_id` on each child (`queue-dag.md` § Per-issue fields).
 - **`pr_sizing.mode: issue`**, and any effective mode that is still `issue` (`consumer_gate_ready` or
   `ac_tag_pattern` unmet), keeps one plan and one PR per child, unchanged.
+- **Cross-issue initiatives (ADR-085)**: `§ 7` groups children of a single epic under `milestone_plan_id`.
+  To cluster initiative-less `ready` issues across the backlog into long-lived topic milestones
+  (`initiatives` / `milestone_id` in `queue.json`), run the design step in
+  `phase-handle.md` § Initiative design step (`bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/initiative-design.ts [--initiative <id>]`),
+  obtain the one owner sign-off gate per initiative (`clarify-gates.md` § Initiative sign-off gate), and
+  claim each milestone just in time at plan start (`phase-plan.md` § Initiative milestone claim).
 
 ---
 

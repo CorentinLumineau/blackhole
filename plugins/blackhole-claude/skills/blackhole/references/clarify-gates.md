@@ -70,17 +70,30 @@ must disclose in its Why element that the composite score fell below
 the fixed confidence threshold (`80`, `confidence-gates.md`) — a **threshold rule**, not a considered judgment that the
 cautious default is correct. The owner is overriding a heuristic, not a conclusion.
 
-Binds all seven gate classes, each detailed in its owning file:
+Binds all eight gate classes, each detailed in its owning file:
 
 | Gate class | Owning file |
 |------------|-------------|
 | clarify | `clarify-gates.md` (this file) |
 | split sign-off | `issue-splitting.md`, `epic-orchestration.md` |
+| initiative sign-off | `phase-handle.md`, `clarify-gates.md` (§ Initiative sign-off gate) |
 | plan approval | `phase-plan.md` |
 | design approval | `phase-plan.md` |
 | UI interpretation | `planner.md` |
 | merge escalation | `merge-gate.md` |
 | review-iteration escalation | `phase-review.md` |
+
+### Initiative sign-off gate (ADR-085)
+
+One owner sign-off gate runs per initiative proposal from `phase-handle.md` § Initiative design step (`bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/initiative-design.ts [--initiative <id>]`), routed through `askOrPark()` (§ C3 adapter):
+
+- **What**: approve, revise, or decline the proposed initiative (`id`, `topic`) and its ordered milestone list (issues, `depends_on`, and `touch_paths` per milestone) before persisting it as `active` in `queue.json`.
+- **Why**: `scripts/initiative-design.ts` grouped initiative-less `ready` issues into topic milestones requiring owner sign-off before execution — explicitly call out any `cycles` or `budget.findings` when the script exited `1`.
+- **Evidence**: the `scripts/initiative-design.ts` output summary — candidate count, proposed milestones (`id`, `topic`, `issues`, `priority`, `unscored`, `depends_on`, `budget`), `excluded` breakdown by reason, and any `cycles` (capped at 5 items + `+N more` per the efficient-output subset below).
+- **Options**:
+  - **Approve and activate** — persists `initiatives.<id>` (`status: active`, milestones `pending`) through `state-write-guard.ts`; issues stay unclaimed until each milestone starts planning (`scripts/initiative-claim.ts`).
+  - **Adjust milestones** — holds the proposal uncommitted until regrouped or re-scoped (strongest case when a milestone mixes concerns or reports an `over-budget` / cycle finding).
+  - **Keep issue mode** — declines the initiative; issues stay in standard per-issue wave scheduling with no `initiatives` entry written.
 
 The Executive Summary is layered on top of — never a replacement for — the existing payload
 mechanics: every `AskQuestion` payload must still include all three wire elements:
