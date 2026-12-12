@@ -139,7 +139,7 @@ also offers "Refresh template". Never delete the stored page to reset it (`statu
 
 One Accept / Adjust question per adjustable row (Budget with no usage limit asks Set usage caps / Run with no limit instead), at most 4 per card. Scope, Merge, Budget and
 Kaizen and staging (and Pacing in a catchup) are always adjustable, and so is Status page unless the host publishes no
-page: a full gate is 2 cards, or 1 card when the Status page row reads `none on this host`. A fifth question, `Release contract`, joins them while `release` is undeclared.
+page: with the contract declared a full gate is 2 cards, or 1 card when the Status page row reads `none on this host`. The `Release contract` question is added only while `release` is undeclared and the recent git history was readable, which makes 5 questions (2 cards) with no status page and 6 (2 cards) with one. Rows: 14, or 15 with the Release contract row after Kaizen and staging.
 Print the summary (the CLI output, unedited) as chat text in the body of the answer immediately before the cards, then
 send the cards the `--json` output returns; every option carries its own description. Each question stands alone (it names
 the row and its consequence), and each question's first option carries the compact `preview` the CLI returns (that row's

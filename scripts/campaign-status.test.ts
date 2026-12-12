@@ -1005,11 +1005,43 @@ describe('status --summary (the launch summary)', () => {
     const proc = summary('--campaign-dir', FULL, '--json');
     expect(proc.exitCode).toBe(0);
     const parsed = JSON.parse(proc.stdout.toString());
-    expect(parsed.rows.map((r: { key: string }) => r.key).filter((k: string) => k !== 'release_contract')).toEqual([
+    expect(parsed.rows.map((r: { key: string }) => r.key)).toEqual([
       'scope', 'order', 'roadmap', 'merge', 'pacing', 'budget', 'status_page', 'kaizen_staging',
       'autonomy', 'resource_policy', 'wave_scheduling', 'peers', 'decisions', 'other_config',
     ]);
     expect(Array.isArray(parsed.cards)).toBe(true);
+  });
+
+  // `hermeticEnv` sets the git ceiling at the repo root, so the fixture campaign (inside it) has no readable git
+  // history: the Release contract row is omitted and the summary still prints. A campaign inside its own git
+  // repo gets the row.
+  test('--json omits the Release contract row when git cannot be read, and the summary still succeeds', () => {
+    const proc = summary('--campaign-dir', FULL, '--json');
+    expect(proc.exitCode).toBe(0);
+    const parsed = JSON.parse(proc.stdout.toString());
+    expect(parsed.rows.some((r: { key: string }) => r.key === 'release_contract')).toBe(false);
+    expect(parsed.cards.flatMap((c: { questions: { row: string }[] }) => c.questions.map((q) => q.row))).not.toContain('release_contract');
+  });
+
+  test('--json carries the Release contract row, and its question, for an undeclared contract in a git repo', () => {
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'blackhole-summary-git-'));
+    tempDirs.push(repo);
+    const dir = path.join(repo, '.blackhole');
+    fs.cpSync(FULL, dir, { recursive: true });
+    for (const args of [['init', '-q'], ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '--allow-empty', '-q', '-m', 'feat: a\n\nRelease: immediate']]) {
+      expect(Bun.spawnSync({ cmd: ['git', ...args], cwd: repo }).exitCode).toBe(0);
+    }
+    const proc = summary('--campaign-dir', dir, '--json');
+    expect(proc.exitCode).toBe(0);
+    const parsed = JSON.parse(proc.stdout.toString());
+    expect(parsed.rows.map((r: { key: string }) => r.key)).toEqual([
+      'scope', 'order', 'roadmap', 'merge', 'pacing', 'budget', 'status_page', 'kaizen_staging', 'release_contract',
+      'autonomy', 'resource_policy', 'wave_scheduling', 'peers', 'decisions', 'other_config',
+    ]);
+    const release = parsed.rows.find((r: { key: string }) => r.key === 'release_contract');
+    expect(release.value).toContain('undeclared');
+    expect(release.value).toContain('Release');
+    expect(parsed.cards.flatMap((c: { questions: { row: string }[] }) => c.questions.map((q) => q.row))).toContain('release_contract');
   });
 
   test('a newer installed plugin version adds exactly one warning line, in text and in --json', () => {
@@ -1061,7 +1093,7 @@ describe('status --summary (the launch summary)', () => {
       'autonomy', 'resource_policy', 'wave_scheduling', 'peers', 'decisions', 'other_config',
     ]);
     expect(parsed.pacing).toMatchObject({ status: 'ok', floor_pct: 51.43, elapsed_h: 96, target_pct: 90, shortfall_pct: 21.43 });
-    expect(JSON.parse(summary('--campaign-dir', FULL, '--now', NOW_FRI, '--json').stdout.toString()).rows.filter((r: { key: string }) => r.key !== 'release_contract')).toHaveLength(14);
+    expect(JSON.parse(summary('--campaign-dir', FULL, '--now', NOW_FRI, '--json').stdout.toString()).rows).toHaveLength(14);
     const adjusted = JSON.parse(summary('--campaign-dir', FULL, '--mode', 'catchup', '--usage-file', file, '--floor', '80', '--now', NOW_FRI, '--json').stdout.toString());
     expect(adjusted.pacing).toMatchObject({ floor_pct: 80, shortfall_pct: 50 });
     const target = JSON.parse(summary('--campaign-dir', FULL, '--mode', 'catchup', '--usage-file', file, '--weekly-target', '100', '--now', NOW_FRI, '--json').stdout.toString());
