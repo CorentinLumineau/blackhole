@@ -1438,8 +1438,8 @@ describe('rewriteRelativeMarkdownLinks', () => {
     expect(rootOut).toContain('[docs](https://example.com)');
     expect(rootOut).toContain('[fenced](../templates/companion-files/README.md)');
 
-    const cursorOut = rewriteRelativeMarkdownLinks(content, srcSkill, path.join(root, '.cursor', 'skills', 'blackhole', 'SKILL.md'));
-    expect(cursorOut).toContain('[README](../../../templates/companion-files/README.md#skip-if-exists)');
+    const claudeNativeOut = rewriteRelativeMarkdownLinks(content, srcSkill, path.join(root, '.claude', 'skills', 'blackhole', 'SKILL.md'));
+    expect(claudeNativeOut).toContain('[README](../../../templates/companion-files/README.md#skip-if-exists)');
 
     const srcRef = path.join(root, 'src', 'references', 'hook-schemas.md');
     const dirLink = rewriteRelativeMarkdownLinks(
@@ -1459,6 +1459,27 @@ describe('rewriteRelativeMarkdownLinks', () => {
       claudeSkillDest,
     );
     expect(skillOut).toBe('Full contract: [templates/companion-files/README.md](../../templates/companion-files/README.md).');
+
+    const cursorSkillOut = rewriteRelativeMarkdownLinks(
+      'Full contract: [templates/companion-files/README.md](../templates/companion-files/README.md#skip-if-exists).',
+      srcSkill,
+      path.join(root, '.cursor', 'skills', 'blackhole', 'SKILL.md'),
+    );
+    expect(cursorSkillOut).toBe('Full contract: [templates/companion-files/README.md](../../templates/companion-files/README.md#skip-if-exists).');
+
+    const codexSkillOut = rewriteRelativeMarkdownLinks(
+      'Full contract: [templates/companion-files/README.md](../templates/companion-files/README.md).',
+      srcSkill,
+      path.join(root, 'codex-skills', 'blackhole', 'SKILL.md'),
+    );
+    expect(codexSkillOut).toBe('Full contract: [templates/companion-files/README.md](../templates/companion-files/README.md).');
+
+    const agentPluginsSkillOut = rewriteRelativeMarkdownLinks(
+      'Full contract: [templates/companion-files/README.md](../templates/companion-files/README.md).',
+      srcSkill,
+      path.join(root, 'plugins', 'blackhole-agent-plugins', 'skills', 'blackhole', 'SKILL.md'),
+    );
+    expect(agentPluginsSkillOut).toBe('Full contract: [templates/companion-files/README.md](../../templates/companion-files/README.md).');
 
     const srcRef = path.join(root, 'src', 'references', 'hook-schemas.md');
     const agyRefDest = path.join(root, 'plugins', 'blackhole', 'skills', 'blackhole', 'references', 'hook-schemas.md');

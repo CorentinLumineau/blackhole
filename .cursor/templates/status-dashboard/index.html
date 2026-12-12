@@ -1,0 +1,581 @@
+<meta name="dash-one-writer">
+<meta name="bh-template-version" content="15">
+<style>
+  /* Colours: the artifact page's own tokens, with a fallback for a page that defines none. --cd-info,
+     the warm "your move" panel and the done column have no page token, so they are set here. */
+  .cd { --cd-fg: var(--color-fg, #1c1917); --cd-muted: var(--color-fg-muted, #57534e); --cd-bg: var(--color-bg, #ffffff);
+        --cd-panel: var(--color-panel, #f5f5f4); --cd-line: var(--color-border-line, #d6d3d1);
+        --cd-ok: var(--color-ok, #15803d); --cd-warn: var(--color-warn, #c2410c); --cd-bad: var(--color-bad, #b91c1c);
+        --cd-info: #1d4ed8; --cd-move-bg: #fff7ed; --cd-move-fg: #9a3412; --cd-done-bg: #f0fdf4; --cd-card: #ffffff;
+        display: flex; flex-direction: column; gap: 13px; font-family: var(--font-anthropic-sans, Inter, system-ui, sans-serif); color: var(--cd-fg); font-size: 13px; line-height: 1.4; min-width: 0; }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .cd { --cd-fg: var(--color-fg, #f5f5f4); --cd-muted: var(--color-fg-muted, #a8a29e); --cd-bg: var(--color-bg, #1c1917);
+        --cd-panel: var(--color-panel, #292524); --cd-line: var(--color-border-line, #57534e);
+        --cd-ok: var(--color-ok, #4ade80); --cd-warn: var(--color-warn, #fb923c); --cd-bad: var(--color-bad, #f87171);
+        --cd-info: #93c5fd; --cd-move-bg: #3b1d0b; --cd-move-fg: #fdba74; --cd-done-bg: #0f2a1a; --cd-card: rgba(255,255,255,.04); }
+  }
+  :root[data-theme="dark"] .cd { --cd-fg: var(--color-fg, #f5f5f4); --cd-muted: var(--color-fg-muted, #a8a29e); --cd-bg: var(--color-bg, #1c1917);
+        --cd-panel: var(--color-panel, #292524); --cd-line: var(--color-border-line, #57534e);
+        --cd-ok: var(--color-ok, #4ade80); --cd-warn: var(--color-warn, #fb923c); --cd-bad: var(--color-bad, #f87171);
+        --cd-info: #93c5fd; --cd-move-bg: #3b1d0b; --cd-move-fg: #fdba74; --cd-done-bg: #0f2a1a; --cd-card: rgba(255,255,255,.04); }
+  .cd * { min-width: 0; box-sizing: border-box; }
+  .cd a { color: inherit; text-decoration: underline; text-decoration-color: var(--cd-line); text-underline-offset: 3px; }
+  .cd a:hover { text-decoration-color: currentColor; }
+  .cd :focus-visible { outline: 2px solid var(--cd-info); outline-offset: 2px; border-radius: 2px; }
+  .cd-muted { color: var(--cd-muted); }
+  .cd-meta { margin: 0; font-size: 12px; color: var(--cd-muted); }
+  .cd-head { display: flex; flex-direction: column; gap: 8px; }
+  .cd-h1 { margin: 0; font-size: 23px; font-weight: 700; line-height: 1.2; text-wrap: balance; }
+  .cd-h2 { margin: 0; font-size: 14px; font-weight: 700; }
+  .cd-bar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--cd-line); }
+  .cd-bar > span { display: block; height: 100%; }
+  .cd-counts { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 12px; margin: 0; }
+  .cd-counts b { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .t-ok { color: var(--cd-ok); } .t-info { color: var(--cd-info); } .t-warn { color: var(--cd-warn); } .t-bad { color: var(--cd-bad); }
+  .bg-ok { background: var(--cd-ok); } .bg-info { background: var(--cd-info); } .bg-grey { background: var(--cd-muted); }
+  .cd-links { display: flex; flex-wrap: wrap; gap: 4px 13px; font-size: 12px; margin: 0; padding: 0; list-style: none; }
+  .cd-two { display: flex; flex-wrap: wrap; gap: 13px; }
+  .cd-panel { background: var(--cd-panel); border-radius: 8px; padding: 13px 16px; display: flex; flex-direction: column; gap: 6px; }
+  .cd-two > .cd-panel { flex: 1 1 380px; }
+  .cd-move { background: var(--cd-move-bg); } .cd-move .cd-h2 { color: var(--cd-move-fg); }
+  .cd-big { margin: 0; padding-left: 26px; display: flex; flex-direction: column; gap: 5px; font-size: 14px; }
+  .cd ol.cd-big { list-style: decimal outside; } .cd ul.cd-big, .cd ul.cd-list { list-style: disc outside; }
+  .cd-big > li, .cd-list > li { display: list-item; }
+  .cd-big > li.cd-concept-head, .cd-big > li.cd-concept { list-style: none; }
+  .cd-big > li.cd-concept { margin-left: 18px; }
+  .cd-strong { font-weight: 600; }
+  .cd-filter { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 12px; }
+  .cd button { font: inherit; color: inherit; background: none; border: 1px solid var(--cd-line); border-radius: 6px; padding: 3px 6px; cursor: pointer; min-height: 26px; }
+  .cd button[aria-pressed="true"] { background: var(--cd-fg); color: var(--cd-bg); border-color: var(--cd-fg); }
+  .cd-board-wrap { overflow-x: auto; }
+  .cd-board { display: grid; grid-template-columns: repeat(5, minmax(196px, 1fr)); gap: 8px; min-width: 1040px; }
+  .cd-col { background: var(--cd-panel); border-radius: 8px; padding: 9px; display: flex; flex-direction: column; gap: 5px; align-content: start; }
+  .cd-col.is-done { background: var(--cd-done-bg); }
+  .cd-col h3 { margin: 0 0 1px; font-size: 12px; font-weight: 600; }
+  .cd-col h3 b { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .cd-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+  .cd-card { background: var(--cd-card); border: 1px solid var(--cd-line); border-radius: 6px; padding: 6px; font-size: 12px; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 1px; }
+  .cd-card a, .cd-card .cd-card-title { font-weight: 600; text-decoration: none; display: block; }
+  .cd-card a:hover { text-decoration: underline; }
+  .cd-more > summary { cursor: pointer; font-size: 12px; color: var(--cd-muted); padding: 3px 0; }
+  .cd-more[open] > summary { margin-bottom: 8px; }
+  .cd-scroll { overflow-x: auto; }
+  .cd-table { width: 100%; border-collapse: collapse; font-size: 12px; min-width: 620px; }
+  .cd-table th { text-align: left; font-size: 12px; font-weight: 500; color: var(--cd-muted); padding: 4px 8px 4px 0; }
+  .cd-table td { padding: 5px 8px 5px 0; border-top: 1px solid var(--cd-line); }
+  .cd-table .n { text-align: right; font-variant-numeric: tabular-nums; }
+  .cd-table .cd-next { padding-left: 24px; }
+  .cd-table tr.is-row { cursor: pointer; } .cd-table tr.is-row:hover td { background: var(--cd-card); }
+  .cd-table td button { border-color: transparent; padding: 1px 4px; margin-left: -6px; text-align: left; font-weight: 600; }
+  .cd-kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 9px; margin: 0; }
+  .cd-kv dt { color: var(--cd-muted); } .cd-kv dt.t-ok { color: var(--cd-ok); font-weight: 600; } .cd-kv dd { margin: 0; }
+  .cd-list { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 3px; }
+  .cd ul.cd-dec { list-style: none; padding-left: 0; gap: 0; font-size: 12px; }
+  .cd-dec > li { border-top: 1px solid var(--cd-line); padding: 4px 0; overflow-wrap: anywhere; }
+  .cd-filter input { font: inherit; color: inherit; background: none; border: 1px solid var(--cd-line); border-radius: 6px; padding: 3px 6px; min-height: 26px; width: 7ch; }
+  .cd-three { display: flex; flex-wrap: wrap; gap: 13px; }
+  .cd-three > .cd-panel { flex: 1 1 260px; } .cd-three > .cd-panel.is-wide { flex: 2 1 420px; }
+  .cd-stale { margin: 0; color: var(--cd-bad); font-size: 12px; }
+  .cd-empty { margin: 0; color: var(--cd-muted); }
+  .cd-note { margin: 0; font-size: 12px; color: var(--cd-muted); }
+  [data-dash-source-state=refreshing] { opacity: .5; }
+</style>
+
+<div class="cd">
+  <header class="cd-head" id="state">
+    <p class="cd-meta"><span data-draw="ov" data-source="overview" data-field="title" data-row="0">—</span> · <span data-draw="state" data-source="overview" data-field="state_kind" data-row="0">—</span> · state changed <span data-draw="activity" data-source="overview" data-field="last_activity_at" data-row="0">—</span> · page refreshed <span data-draw="refreshed" data-source="overview" data-field="generated_at" data-row="0">—</span><span data-draw="forge" data-source="overview" data-field="forge_checked" data-row="0"></span></p>
+    <p class="cd-stale" hidden>No campaign state was written for longer than its threshold, so what follows may be out of date.</p>
+    <h1 class="cd-h1" data-draw="ov" data-source="overview" data-field="headline" data-row="0">—</h1>
+    <div class="cd-bar" role="img" aria-label="Campaign progress" data-draw="bar" data-source="overview"></div>
+    <p class="cd-counts" data-draw="counts" data-source="overview"></p>
+    <ul class="cd-links" data-draw="links" data-source="links" aria-label="Quick links"></ul>
+    <p class="cd-note" data-empty="links" hidden>No quick links: the forge page of this repository could not be built.</p>
+  </header>
+
+  <div class="cd-two">
+    <section class="cd-panel cd-move" id="your-move" aria-labelledby="cd-move-h">
+      <h2 class="cd-h2" id="cd-move-h">Your move</h2>
+      <ol class="cd-big" data-draw="moves" data-source="moves"></ol>
+      <p class="cd-empty" data-empty="moves" hidden>Nothing is waiting on you.</p>
+    </section>
+    <section class="cd-panel" id="blocking" aria-labelledby="cd-block-h">
+      <h2 class="cd-h2" id="cd-block-h">Blocking the run</h2>
+      <ul class="cd-big" data-draw="blockers" data-source="blockers"></ul>
+      <p class="cd-empty" data-empty="blockers" hidden>Nothing blocks the run.</p>
+    </section>
+    <section class="cd-panel" id="pending" aria-labelledby="cd-pending-h">
+      <h2 class="cd-h2" id="cd-pending-h">Decisions waiting for you <b class="t-warn" data-draw="pending_count" data-source="pending">0 decisions waiting</b></h2>
+      <ol class="cd-list" data-draw="pending" data-source="pending"></ol>
+      <p class="cd-empty" data-empty="pending" hidden>No decision is waiting for you.</p>
+      <p class="cd-note" data-filled="pending" hidden>Answer them all with <code>/blackhole decide</code>.</p>
+    </section>
+  </div>
+
+  <div class="cd-filter" data-draw="filter" data-source="streams" role="group" aria-label="Show one workstream on the board"></div>
+
+  <section id="board" aria-label="Stage board">
+    <div class="cd-board-wrap">
+      <div class="cd-board" data-draw="board" data-source="board"></div>
+    </div>
+  </section>
+
+  <section class="cd-panel" id="decisions" aria-labelledby="cd-dec-h">
+    <h2 class="cd-h2" id="cd-dec-h">Decisions <b class="cd-muted" data-draw="decisions_count" data-source="decisions">0</b></h2>
+    <div class="cd-filter" data-draw="decisions_kinds" data-source="decisions" role="group" aria-label="Show one kind of decision"></div>
+    <div class="cd-filter" data-draw="decisions_issue" data-source="decisions" role="group" aria-label="Show the decisions of one issue"></div>
+    <ul class="cd-list cd-dec" data-draw="decisions" data-source="decisions"></ul>
+    <p class="cd-empty" data-empty="decisions" hidden>No decision recorded yet.</p>
+    <div class="cd-filter" data-draw="decisions_more" data-source="decisions"></div>
+    <p class="cd-note" data-draw="decisions_skipped" data-source="overview" hidden></p>
+  </section>
+
+  <section class="cd-panel" id="streams" aria-labelledby="cd-streams-h">
+    <h2 class="cd-h2" id="cd-streams-h">Workstreams</h2>
+    <div class="cd-scroll">
+      <table class="cd-table">
+        <thead><tr><th scope="col">Stream</th><th scope="col" class="n">Done</th><th scope="col" class="n">In review</th><th scope="col" class="n">Left</th><th scope="col" class="cd-next">Next</th></tr></thead>
+        <tbody data-draw="streams" data-source="streams"></tbody>
+      </table>
+    </div>
+    <p class="cd-empty" data-empty="streams" hidden>No workstream yet: the queue is empty.</p>
+    <p class="cd-note">Select a stream to show only its cards on the board.</p>
+  </section>
+
+  <div class="cd-three">
+    <section class="cd-panel is-wide" id="scope" aria-labelledby="cd-scope-h">
+      <h2 class="cd-h2" id="cd-scope-h">Scope</h2>
+      <dl class="cd-kv" data-draw="scope" data-source="scope"></dl>
+      <p class="cd-empty" data-empty="scope" hidden>Scope not recorded.</p>
+    </section>
+    <section class="cd-panel" id="config" aria-labelledby="cd-config-h">
+      <h2 class="cd-h2" id="cd-config-h">Config</h2>
+      <dl class="cd-kv" data-draw="config" data-source="config"></dl>
+      <p class="cd-empty" data-empty="config" hidden>No config recorded.</p>
+    </section>
+    <section class="cd-panel" id="budget" aria-labelledby="cd-budget-h">
+      <h2 class="cd-h2" id="cd-budget-h">Usage budget</h2>
+      <dl class="cd-kv" data-draw="budget" data-source="budget"></dl>
+      <p class="cd-empty" data-empty="budget" hidden>usage not probed</p>
+    </section>
+    <section class="cd-panel" id="run" aria-labelledby="cd-run-h">
+      <h2 class="cd-h2" id="cd-run-h">Run</h2>
+      <dl class="cd-kv" data-draw="run" data-source="run"></dl>
+      <p class="cd-empty" data-empty="run" hidden>Run state not recorded.</p>
+    </section>
+  </div>
+</div>
+
+<script>
+  /* bh-loaders:start */
+  // A store source on one document answers [{id, rows, n, at}]; rows is JSON array text. A missing document or malformed rows throws, so the dataset reads as failed, never as a true zero.
+  const parseRows = ({ answer }) => {
+    const d = Array.isArray(answer) ? answer[0] : answer;
+    if (!d || typeof d.rows !== 'string') throw new Error('status rows document missing');
+    return JSON.parse(d.rows);
+  };
+  dash.loader('overview', { description: 'Campaign state, headline and stage counts', fn: parseRows });
+  dash.loader('moves', { description: 'What needs the owner next', fn: parseRows });
+  dash.loader('blockers', { description: 'What is stopping work', fn: parseRows });
+  dash.loader('board', { description: 'Every issue as a card, by stage', fn: parseRows });
+  dash.loader('streams', { description: 'Parallel work streams', fn: parseRows });
+  dash.loader('scope', { description: 'The recorded scope of the campaign', fn: parseRows });
+  dash.loader('config', { description: 'Campaign configuration rows', fn: parseRows });
+  dash.loader('decisions', { description: 'Decision journal: owner, parked, Pareto, route and implementation records', fn: parseRows });
+  dash.loader('links', { description: 'Links to the campaign artifacts', fn: parseRows });
+  dash.loader('budget', { description: 'Usage budget rows', fn: parseRows });
+  dash.loader('run', { description: 'Run route, decisions mode and coordination role', fn: parseRows });
+  dash.loader('pending', { description: 'Owner decisions parked for the next decide round', fn: parseRows });
+  /* bh-loaders:end */
+
+  /* bh-stale:start */
+  function bhState(overview, nowMs) {
+    const last = overview ? Date.parse(overview.last_activity_at) : NaN;
+    const hours = overview ? Number(overview.stale_after_hours) : NaN;
+    const ageMs = Number.isNaN(last) ? null : Math.max(0, nowMs - last);
+    const stale = ageMs === null || Number.isNaN(hours) || ageMs > hours * 3600000;
+    return { kind: stale ? 'stale' : String(overview && overview.state_kind), stale: stale, ageMs: ageMs };
+  }
+  function bhAgo(ageMs) {
+    const min = Math.max(0, Math.round(ageMs / 60000));
+    if (min < 60) return min + ' min ago';
+    if (min < 48 * 60) return Math.round(min / 60) + ' h ago';
+    return Math.round(min / 1440) + ' d ago';
+  }
+  function bhFreshness(overview, nowMs) {
+    const s = bhState(overview, nowMs);
+    const made = overview ? Date.parse(overview.generated_at) : NaN;
+    return {
+      changed: s.ageMs === null ? '—' : bhAgo(s.ageMs),
+      refreshed: Number.isNaN(made) ? '—' : bhAgo(Math.max(0, nowMs - made)),
+    };
+  }
+  /* bh-stale:end */
+
+  /* bh-decisions:start */
+  var BH_DEC_KINDS = ['all', 'owner', 'parked', 'pareto', 'route', 'impl'];
+  var BH_DEC_FIRST = 10;
+  var BH_DEC_STEP = 20;
+  // The issue numbers a decisions row names; the dataset joins them with commas.
+  function bhIssuesOf(row) {
+    return String(row.issues || '').split(',').filter(Boolean).map(Number);
+  }
+  // The rows one view shows: every kind but route for "all", route rows only for "route", then the issue filter.
+  // Each hit keeps its dataset index. A kind outside the closed list reads as "all", an issue that is not a positive integer as none.
+  function bhDecisionView(rows, opts) {
+    var kind = BH_DEC_KINDS.indexOf(opts.kind) < 0 ? 'all' : opts.kind;
+    var issue = Number.isInteger(opts.issue) && opts.issue > 0 ? opts.issue : null;
+    var limit = Number.isInteger(opts.limit) && opts.limit >= 0 ? opts.limit : BH_DEC_FIRST;
+    var hits = [];
+    rows.forEach(function (r, i) {
+      if (kind === 'all' ? r.kind === 'route' : r.kind !== kind) return;
+      if (issue !== null && bhIssuesOf(r).indexOf(issue) < 0) return;
+      hits.push({ r: r, i: i });
+    });
+    return { items: hits.slice(0, limit), total: hits.length, kind: kind, issue: issue };
+  }
+  // "#decisions?kind=route&issue=12" as a view; anything else is no view (null).
+  function bhDecisionHash(hash) {
+    var m = /^#decisions\?(.*)$/.exec(String(hash || ''));
+    if (!m) return null;
+    var q = new URLSearchParams(m[1]);
+    var issue = /^[1-9][0-9]*$/.test(q.get('issue') || '') ? Number(q.get('issue')) : null;
+    return { kind: BH_DEC_KINDS.indexOf(q.get('kind')) < 0 ? 'all' : q.get('kind'), issue: issue };
+  }
+  function bhDecisionHref(kind, issue) {
+    var parts = [];
+    if (kind !== 'all') parts.push('kind=' + kind);
+    if (issue !== null) parts.push('issue=' + issue);
+    return '#decisions' + (parts.length ? '?' + parts.join('&') : '');
+  }
+  /* bh-decisions:end */
+
+  const CARDS_SHOWN = 4;
+  const STATES = { running: 'running', waiting_on_you: 'waiting on you', idle: 'idle', done: 'done', stale: 'stale' };
+  const COLUMNS = [
+    { key: 'review', label: 'in review', tone: 't-info', stages: ['ready', 'review', 'active'] },
+    { key: 'blocked', label: 'blocked', tone: '', stages: ['blocked'] },
+    { key: 'todo', label: 'not started', tone: '', stages: ['you', 'todo'] },
+    { key: 'parked', label: 'parked', tone: '', stages: ['parked'] },
+    { key: 'done', label: 'done', tone: 't-ok', stages: ['done'] },
+  ];
+  const SEGMENTS = [
+    { field: 'done', label: 'done', bg: 'bg-ok', tone: 't-ok' },
+    { field: 'in_review', label: 'in review', bg: 'bg-info', tone: 't-info' },
+    { field: 'blocked', label: 'blocked', bg: 'bg-grey', tone: '' },
+    { field: 'parked', label: 'parked', bg: 'bg-grey', tone: '' },
+    { field: 'not_started', label: 'not started', bg: '', tone: '' },
+  ];
+  const TONES = { ok: 't-ok', bad: 't-bad', warn: 't-warn', info: 't-info' };
+  let streamFilter = '';
+  const openMore = new Set();
+
+  const rowsOf = (id) => { const d = dash.data(id); return d.status === 'ok' && Array.isArray(d.data) ? d.data : []; };
+  const firstOf = (id) => rowsOf(id)[0] || null;
+  const safeUrl = (u) => /^https?:\/\//i.test(String(u || ''));
+  function mk(tag, cls, text, mark) {
+    const el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (text != null) el.textContent = text;
+    if (mark) { el.dataset.source = mark.source; el.dataset.field = mark.field; el.dataset.row = String(mark.row); }
+    return el;
+  }
+  function link(url, text, mark) {
+    if (!safeUrl(url)) return mk('span', '', text, mark);
+    const a = mk('a', '', text, mark);
+    a.href = url; a.target = '_blank'; a.rel = 'noopener';
+    return a;
+  }
+  // Fills a list, or shows its empty line (data-empty="<draw name>") when the dataset has no row
+  // and its filled line (data-filled="<draw name>") when it has some.
+  function fill(el, source, build) {
+    const st = dash.data(source).status;
+    el.classList.toggle('dash-skeleton', st === 'loading');
+    const items = st === 'ok' ? build() : [];
+    el.replaceChildren(...items);
+    const empty = document.querySelector('[data-empty="' + el.dataset.draw + '"]');
+    if (empty) empty.hidden = !(st === 'ok' && items.length === 0);
+    const filled = document.querySelector('[data-filled="' + el.dataset.draw + '"]');
+    if (filled) filled.hidden = !(st === 'ok' && items.length > 0);
+  }
+
+  function card(r, i) {
+    const li = mk('li', 'cd-card', '');
+    const head = (r.ref != null ? '#' + r.ref + ' ' : '') + String(r.title || '');
+    const title = link(r.url, head, { source: 'board', field: 'title', row: i });
+    if (!safeUrl(r.url)) title.className = 'cd-card-title';
+    li.append(title);
+    if (r.status) li.append(mk('span', TONES[r.tone] || 'cd-muted', String(r.status), { source: 'board', field: 'status', row: i }));
+    const n = Number(r.decisions) || 0;
+    if (n > 0 && r.issue != null) {
+      const a = mk('a', 'cd-muted', n + (n === 1 ? ' decision' : ' decisions'), { source: 'board', field: 'decisions', row: i });
+      a.href = bhDecisionHref('all', Number(r.issue));
+      a.addEventListener('click', (e) => { e.preventDefault(); setDecisionView('all', Number(r.issue), true); const panel = document.getElementById('decisions'); if (panel && panel.scrollIntoView) panel.scrollIntoView(); });
+      li.append(a);
+    }
+    return li;
+  }
+
+  /* bh-filter:start */
+  // A selected stream that a refresh removed would leave every column empty, with no "All streams"
+  // button to clear it once one stream or none is left, so it is dropped.
+  function bhFilter(current, names) { return current && names.indexOf(current) < 0 ? '' : current; }
+  /* bh-filter:end */
+  function streamNames() { return rowsOf('streams').map((r) => String(r.stream || '')); }
+  // The filter, board and streams drawings call this first, so the three agree on the current list.
+  function syncFilter() { streamFilter = bhFilter(streamFilter, streamNames()); }
+
+  // Selecting the shown stream again, or "All streams", clears the filter.
+  function setFilter(name) {
+    streamFilter = streamFilter === name ? '' : name;
+    dash.draw('filter'); dash.draw('board'); dash.draw('streams');
+  }
+  function filterButton(label, name) {
+    const b = mk('button', '', label);
+    b.type = 'button';
+    b.setAttribute('aria-pressed', String(streamFilter === name));
+    b.addEventListener('click', () => setFilter(name));
+    return b;
+  }
+  dash.draw('ov', (el) => {
+    const o = firstOf('overview');
+    el.textContent = o && o[el.dataset.field] != null ? String(o[el.dataset.field]) : '—';
+  });
+  dash.draw('forge', (el) => {
+    const o = firstOf('overview');
+    el.textContent = o && o.forge_checked === false ? ' · forge not checked' : '';
+  });
+  // The state word and the age re-draw every minute, so a page left open turns stale by itself.
+  const tick = { mount: () => setInterval(() => { dash.draw('state'); dash.draw('activity'); dash.draw('refreshed'); }, 60000), unmount: (el, t) => clearInterval(t) };
+  dash.draw('state', Object.assign({}, tick, { update: (el) => {
+    const o = firstOf('overview');
+    const note = document.querySelector('.cd-stale');
+    if (!o) { el.textContent = '—'; if (note) note.hidden = true; return; }
+    const s = bhState(o, Date.now());
+    el.textContent = STATES[s.kind] || s.kind;
+    el.className = 'cd-strong ' + (s.kind === 'stale' ? 't-bad' : s.kind === 'waiting_on_you' ? 't-warn' : 't-info');
+    if (note) note.hidden = !s.stale;
+  } }));
+  dash.draw('activity', Object.assign({}, tick, { update: (el) => {
+    el.textContent = bhFreshness(firstOf('overview'), Date.now()).changed;
+  } }));
+  dash.draw('refreshed', Object.assign({}, tick, { update: (el) => {
+    el.textContent = bhFreshness(firstOf('overview'), Date.now()).refreshed;
+  } }));
+
+  dash.draw('bar', (el) => {
+    const o = firstOf('overview');
+    if (!o) { el.replaceChildren(); return; }
+    el.replaceChildren(...SEGMENTS.filter((s) => s.bg && Number(o[s.field]) > 0).map((s) => {
+      const seg = mk('span', s.bg, '');
+      seg.style.flex = String(Number(o[s.field]));
+      if (s.field === 'parked') seg.style.opacity = '.55';
+      return seg;
+    }), (() => { const rest = mk('span', '', ''); rest.style.flex = String(Number(o.not_started) || 0); return rest; })());
+    el.setAttribute('aria-label', 'Campaign progress: ' + SEGMENTS.map((s) => o[s.field] + ' ' + s.label).join(', '));
+  });
+  dash.draw('counts', (el) => {
+    const o = firstOf('overview');
+    if (!o) { el.textContent = '—'; return; }
+    const parts = SEGMENTS.map((s) => {
+      const w = mk('span', '', '');
+      w.append(mk('b', s.tone, String(o[s.field]), { source: 'overview', field: s.field, row: 0 }), document.createTextNode(' ' + s.label));
+      return w;
+    });
+    const you = mk('span', '', '');
+    you.append(mk('b', 't-warn', String(o.on_you), { source: 'overview', field: 'on_you', row: 0 }), document.createTextNode(' on you'));
+    parts.splice(2, 0, you);
+    el.replaceChildren(...parts);
+  });
+
+  dash.draw('links', (ul) => fill(ul, 'links', () => rowsOf('links').map((r, i) => {
+    const li = document.createElement('li');
+    li.append(link(r.url, String(r.label || '') + ' ↗', { source: 'links', field: 'label', row: i }));
+    return li;
+  })));
+
+  dash.draw('moves', (ol) => fill(ol, 'moves', () => rowsOf('moves').map((r, i) => {
+    const li = document.createElement('li');
+    if (r.kind === 'concept_head') {
+      li.className = 'cd-concept-head';
+      li.append(mk('span', '', String(r.text || ''), { source: 'moves', field: 'text', row: i }));
+      return li;
+    }
+    if (r.kind === 'concept') li.className = 'cd-concept';
+    li.append(link(r.url, String(r.text || ''), { source: 'moves', field: 'text', row: i }));
+    return li;
+  })));
+  dash.draw('blockers', (ul) => fill(ul, 'blockers', () => rowsOf('blockers').map((r, i) => {
+    const li = document.createElement('li');
+    li.append(mk('span', TONES[r.tone] ? TONES[r.tone] + ' cd-strong' : '', String(r.text || ''), { source: 'blockers', field: 'text', row: i }));
+    return li;
+  })));
+
+
+  dash.draw('filter', (el) => {
+    syncFilter();
+    const names = streamNames();
+    el.replaceChildren(...(names.length > 1 ? [filterButton('All streams', ''), ...names.map((n) => filterButton(n, n))] : []));
+  });
+
+  dash.draw('board', (el) => {
+    syncFilter();
+    const st = dash.data('board').status;
+    el.classList.toggle('dash-skeleton', st === 'loading');
+    if (st !== 'ok') { el.replaceChildren(); return; }
+    const all = rowsOf('board').map((r, i) => ({ r: r, i: i })).filter((x) => !streamFilter || x.r.stream === streamFilter);
+    el.replaceChildren(...COLUMNS.map((col) => {
+      const items = all.filter((x) => col.stages.includes(x.r.stage));
+      const box = mk('section', 'cd-col' + (col.key === 'done' ? ' is-done' : ''), '');
+      box.setAttribute('aria-label', items.length + ' ' + col.label);
+      const h = document.createElement('h3');
+      h.append(mk('b', col.tone, String(items.length)), document.createTextNode(' ' + col.label));
+      box.append(h);
+      const first = mk('ul', 'cd-cards', '');
+      items.slice(0, CARDS_SHOWN).forEach((x) => first.append(card(x.r, x.i)));
+      box.append(first);
+      if (items.length > CARDS_SHOWN) {
+        const d = mk('details', 'cd-more', '');
+        d.open = openMore.has(col.key);
+        d.addEventListener('toggle', () => { if (d.open) openMore.add(col.key); else openMore.delete(col.key); });
+        d.append(mk('summary', '', (items.length - CARDS_SHOWN) + ' more'));
+        const rest = mk('ul', 'cd-cards', '');
+        items.slice(CARDS_SHOWN).forEach((x) => rest.append(card(x.r, x.i)));
+        d.append(rest);
+        box.append(d);
+      }
+      if (items.length === 0) box.append(mk('p', 'cd-muted', 'Nothing here.'));
+      return box;
+    }));
+  });
+
+  // A row selects its stream with the mouse; the button in its first cell does it from the keyboard.
+  dash.draw('streams', (tb) => { syncFilter(); fill(tb, 'streams', () => rowsOf('streams').map((r, i) => {
+    const tr = mk('tr', 'is-row', '');
+    const name = document.createElement('td');
+    const b = mk('button', '', String(r.stream || ''), { source: 'streams', field: 'stream', row: i });
+    b.type = 'button';
+    b.setAttribute('aria-pressed', String(streamFilter === r.stream));
+    b.addEventListener('click', (e) => { e.stopPropagation(); setFilter(r.stream); });
+    name.append(b);
+    const cell = (f, tone) => mk('td', 'n' + (tone ? ' ' + tone + ' cd-strong' : ''), String(r[f] ?? '—'), { source: 'streams', field: f, row: i });
+    tr.append(name, cell('done', 't-ok'), cell('in_review', 't-info'), cell('left', ''), mk('td', 'cd-next', String(r.next || ''), { source: 'streams', field: 'next', row: i }));
+    tr.addEventListener('click', () => setFilter(r.stream));
+    return tr;
+  })); });
+
+  dash.draw('scope', (dl) => fill(dl, 'scope', () => {
+    const out = [];
+    let last = null;
+    rowsOf('scope').forEach((r, i) => {
+      out.push(mk('dt', r.kind === 'In' ? 't-ok' : '', r.kind === last ? '' : String(r.kind || '')));
+      last = r.kind;
+      const dd = mk('dd', '', '');
+      dd.append(mk('span', '', String(r.text || ''), { source: 'scope', field: 'text', row: i }));
+      if (r.reason) dd.append(document.createTextNode(' — '), mk('span', '', String(r.reason), { source: 'scope', field: 'reason', row: i }));
+      if (r.date) dd.append(mk('span', 'cd-muted', ' · since ' + String(r.date)));
+      out.push(dd);
+    });
+    return out;
+  }));
+  dash.draw('config', (dl) => fill(dl, 'config', () => rowsOf('config').flatMap((r, i) => [
+    mk('dt', '', String(r.key || '')),
+    mk('dd', '', String(r.value || ''), { source: 'config', field: 'value', row: i }),
+  ])));
+  dash.draw('budget', (dl) => fill(dl, 'budget', () => rowsOf('budget').flatMap((r, i) => [
+    mk('dt', '', String(r.key || '')),
+    mk('dd', '', String(r.value || ''), { source: 'budget', field: 'value', row: i }),
+  ])));
+  dash.draw('run', (dl) => fill(dl, 'run', () => rowsOf('run').flatMap((r, i) => [
+    mk('dt', '', String(r.key || '')),
+    mk('dd', '', String(r.value || ''), { source: 'run', field: 'value', row: i }),
+  ])));
+  dash.draw('pending_count', (el) => {
+    const st = dash.data('pending').status;
+    const n = rowsOf('pending').length;
+    el.textContent = st === 'ok' ? n + (n === 1 ? ' decision waiting' : ' decisions waiting') : '—';
+  });
+  dash.draw('pending', (ol) => fill(ol, 'pending', () => rowsOf('pending').map((r, i) => {
+    const li = document.createElement('li');
+    const waits = Number(r.waiting_items) || 0;
+    li.append(mk('span', 'cd-strong', String(r.question || ''), { source: 'pending', field: 'question', row: i }),
+      mk('span', 'cd-muted', ' recommended: ' + String(r.recommended || '—') + ' \u00b7 holds ' + waits + (waits === 1 ? ' item' : ' items')));
+    return li;
+  })));
+  // The Decisions panel: one view state, redrawn by every control. The hash only mirrors it.
+  let decView = { kind: 'all', issue: null, limit: BH_DEC_FIRST };
+  const DEC_DRAWS = ['decisions_count', 'decisions_kinds', 'decisions_issue', 'decisions', 'decisions_more'];
+  const OUTCOME_TONES = { open: 't-warn', filed: 't-ok', answered: 't-ok' };
+  function setDecisionView(kind, issue, mirror) {
+    decView = { kind: kind, issue: issue, limit: BH_DEC_FIRST };
+    DEC_DRAWS.forEach((n) => dash.draw(n));
+    if (mirror) { try { history.replaceState(null, '', bhDecisionHref(kind, issue)); } catch (e) { /* a sandboxed frame may refuse; the view is already drawn */ } }
+  }
+  function decisionLink(label, kind, issue) {
+    const a = mk('a', '', label);
+    a.href = bhDecisionHref(kind, issue);
+    a.addEventListener('click', (e) => { e.preventDefault(); setDecisionView(kind, issue, true); });
+    return a;
+  }
+  window.addEventListener('hashchange', () => {
+    const v = bhDecisionHash(window.location.hash);
+    if (v) setDecisionView(v.kind, v.issue, false);
+  });
+  const decisionView = () => bhDecisionView(rowsOf('decisions'), decView);
+
+  dash.draw('decisions_count', (el) => {
+    el.textContent = dash.data('decisions').status === 'ok' ? String(decisionView().total) : '—';
+  });
+  dash.draw('decisions_kinds', (el) => {
+    const view = decisionView();
+    el.replaceChildren(...BH_DEC_KINDS.map((k) => {
+      if (k === view.kind) { const s = mk('span', 'cd-strong', k); s.setAttribute('aria-current', 'true'); return s; }
+      return decisionLink(k, k, view.issue);
+    }));
+  });
+  dash.draw('decisions_issue', (el) => {
+    const view = decisionView();
+    const input = mk('input', '', '');
+    input.type = 'number'; input.min = '1'; input.step = '1';
+    input.setAttribute('aria-label', 'Issue number');
+    if (view.issue !== null) input.value = String(view.issue);
+    const apply = () => { const n = Number(input.value); setDecisionView(view.kind, Number.isInteger(n) && n > 0 ? n : null, true); };
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') apply(); });
+    const b = mk('button', '', 'Apply');
+    b.type = 'button';
+    b.addEventListener('click', apply);
+    el.replaceChildren(mk('span', 'cd-muted', 'Issue'), input, b, ...(view.issue !== null ? [decisionLink('clear', view.kind, null)] : []));
+  });
+  dash.draw('decisions', (ul) => fill(ul, 'decisions', () => {
+    const rows = rowsOf('decisions');
+    if (rows.length === 0) return [];
+    const view = bhDecisionView(rows, decView);
+    if (view.total === 0) return [mk('li', 'cd-muted', 'No decision matches this filter.')];
+    return view.items.map((x) => {
+      const r = x.r;
+      const li = document.createElement('li');
+      const refs = bhIssuesOf(r).map((n) => '#' + n).join(' ');
+      li.append(mk('span', 'cd-muted', String(r.at || '').slice(0, 10) + ' ' + String(r.kind || '') + ' ' + String(r.actor || '') + ' '),
+        document.createTextNode(refs ? refs + ' ' : ''),
+        mk('span', '', String(r.text || ''), { source: 'decisions', field: 'text', row: x.i }));
+      if (r.reason) li.append(document.createTextNode(' \u2014 '), mk('span', 'cd-muted', String(r.reason), { source: 'decisions', field: 'reason', row: x.i }));
+      if (r.outcome) li.append(document.createTextNode(' '), mk('span', OUTCOME_TONES[r.outcome] || 'cd-muted', String(r.outcome), { source: 'decisions', field: 'outcome', row: x.i }));
+      return li;
+    });
+  }));
+  dash.draw('decisions_more', (el) => {
+    const view = decisionView();
+    const shown = view.items.length;
+    if (dash.data('decisions').status !== 'ok' || shown >= view.total) { el.replaceChildren(); return; }
+    const b = mk('button', '', 'Show more (' + (view.total - shown) + ' left)');
+    b.type = 'button';
+    b.addEventListener('click', () => { decView = { kind: decView.kind, issue: decView.issue, limit: decView.limit + BH_DEC_STEP }; DEC_DRAWS.forEach((n) => dash.draw(n)); });
+    el.replaceChildren(b);
+  });
+  dash.draw('decisions_skipped', (el) => {
+    const o = firstOf('overview');
+    const n = o ? Number(o.decisions_skipped) || 0 : 0;
+    el.hidden = n === 0;
+    el.textContent = n === 0 ? '' : n + (n === 1 ? ' record' : ' records') + ' skipped: they failed the decision record contract.';
+  });
+  { const first = bhDecisionHash(window.location.hash); if (first) decView = { kind: first.kind, issue: first.issue, limit: BH_DEC_FIRST }; }
+</script>

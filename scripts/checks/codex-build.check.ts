@@ -6,6 +6,7 @@ import { AGENT_YAML_FILES } from '../lib/build/facts.ts';
 import { codexTreeErrors, hasInstructionsBlock } from '../tree-shape.ts';
 import { leakedPlatformConditionalMarkers, runFullBuildOnce, walkMdFilesAbs } from '../lib/check-common.ts';
 import { pluginRuntimeErrors, unrewrittenInvocationErrorsForDir } from '../lib/build/plugin-runtime.ts';
+import { unrewrittenTemplatePathErrors } from '../lib/build/bundled-templates.ts';
 
 // ADR-007 T5/R2' — codex-build.check.ts: Codex CLI compile outputs — verify.codex-build.test.ts.
 
@@ -79,7 +80,11 @@ export const evaluateCodexSkillFile = (
       errors.push('SKILL.md missing disable-model-invocation: true');
     }
   }
-  errors.push(...pluginRuntimeErrors({ label: 'Codex bundle', destRoot: path.join(rootDir, 'codex-skills') }));
+  errors.push(...pluginRuntimeErrors({
+    label: 'Codex bundle',
+    destRoot: path.join(rootDir, 'codex-skills'),
+    checkBundledTemplates: true,
+  }));
   return errors;
 };
 
@@ -136,6 +141,7 @@ export const evaluateCodexAgentFiles = (
     }
   }
   agentErrors.push(...unrewrittenInvocationErrorsForDir(agentsDir, 'Codex bundle', rootDir));
+  agentErrors.push(...unrewrittenTemplatePathErrors(agentsDir, 'Codex bundle', rootDir));
   return agentErrors;
 };
 

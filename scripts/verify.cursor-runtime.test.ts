@@ -46,16 +46,22 @@ describe('evaluateCursorRuntime', () => {
     });
   });
 
-  test('reports missing hook script, missing file-patterns.json, and unrewritten .mdc call', () => {
+  test('reports missing hook script, missing file-patterns.json, missing templates, and unrewritten .mdc calls', () => {
     withTempDir('cursor-runtime-bad', (dir) => {
       const cursorRoot = path.join(dir, '.cursor');
       fs.mkdirSync(path.join(cursorRoot, 'rules'), { recursive: true });
-      fs.writeFileSync(path.join(cursorRoot, 'rules', 'bad.mdc'), 'Run `bun run scripts/usage.ts`.\n');
+      fs.writeFileSync(
+        path.join(cursorRoot, 'rules', 'bad.mdc'),
+        'Run `bun run scripts/usage.ts` and read `templates/companion-files/journeys.md.template`.\n',
+      );
       const errors = evaluateCursorRuntime(cursorRoot, root);
       expect(errors.some((e) => e.includes('missing runtime script scripts/validate-worker-json.ts'))).toBe(true);
       expect(errors.some((e) => e.includes('missing runtime script scripts/campaign-resume-signal.ts'))).toBe(true);
       expect(errors.some((e) => e.includes('missing hooks/patterns/file-patterns.json'))).toBe(true);
+      expect(errors.some((e) => e.includes('missing bundled template templates/companion-files/README.md'))).toBe(true);
+      expect(errors.some((e) => e.includes('missing bundled template templates/status-dashboard/index.html'))).toBe(true);
       expect(errors.some((e) => e.includes('rules/bad.mdc:1 runs repo-relative scripts/usage.ts'))).toBe(true);
+      expect(errors.some((e) => e.includes('rules/bad.mdc:1 cites bare templates/companion-files/journeys.md.template'))).toBe(true);
     });
   });
 
