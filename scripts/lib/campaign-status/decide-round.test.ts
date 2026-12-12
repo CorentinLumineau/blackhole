@@ -362,7 +362,18 @@ describe('a retired sleep_mode block outside campaign-record', () => {
 // A decide-round write reaches origin without a hand commit (`decision-parking.md` § Decide round).
 describe('publishDecideState', () => {
   const git = (cwd: string, ...args: string[]): string => {
-    const r = Bun.spawnSync(['git', ...args], { cwd, env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
+    const r = Bun.spawnSync(['git', ...args], {
+      cwd,
+      env: {
+        ...process.env,
+        GIT_CONFIG_GLOBAL: os.devNull,
+        GIT_CONFIG_NOSYSTEM: '1',
+        GIT_AUTHOR_NAME: 't',
+        GIT_AUTHOR_EMAIL: 't@t',
+        GIT_COMMITTER_NAME: 't',
+        GIT_COMMITTER_EMAIL: 't@t',
+      },
+    });
     if (r.exitCode !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr.toString()}`);
     return r.stdout.toString().trim();
   };
@@ -374,7 +385,12 @@ describe('publishDecideState', () => {
     const repo = path.join(root, 'repo');
     fs.mkdirSync(repo);
     git(root, 'init', '--bare', '-b', 'main', origin);
+    git(origin, 'config', 'core.hooksPath', path.join(origin, 'hooks'));
     git(repo, 'init', '-b', 'main');
+    git(repo, 'config', 'user.name', 't');
+    git(repo, 'config', 'user.email', 't@t');
+    git(repo, 'config', 'commit.gpgsign', 'false');
+    git(repo, 'config', 'core.hooksPath', path.join(repo, '.git', 'hooks'));
     git(repo, 'remote', 'add', 'origin', origin);
     const campaign = path.join(repo, '.blackhole');
     fs.mkdirSync(campaign);
