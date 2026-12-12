@@ -1609,10 +1609,29 @@ describe('standalone skill input gate', () => {
     });
   });
 
-  test('copyStandaloneSkills rejects a wildcard-only Bash allowed-tools', () => {
+  test.each([
+    ['Bash(*)', 'allowed-tools: Bash(*)\n'],
+    ['lowercase bash(*)', 'allowed-tools: bash(*)\n'],
+    ['Bash(*) in a space-separated list', 'allowed-tools: Bash(*) Read\n'],
+    ['Bash(*) in a comma-separated list', 'allowed-tools: Read, Bash(*)\n'],
+    ['bare Bash', 'allowed-tools: Bash, Read\n'],
+    ['YAML list item', 'allowed-tools:\n  - Read\n  - "Bash(*)"\n'],
+    ['extra whitespace', 'allowed-tools:   Read ,   Bash( * )   \n'],
+    ['wildcard-only with colon', 'allowed-tools: Bash(:*)\n'],
+  ])('copyStandaloneSkills rejects unrestricted Bash allowed-tools: %s', (_label, extra) => {
     withSrc((src, tmp) => {
-      writeFixtureSkill(src, 'wild', 'allowed-tools: Bash(*)\n');
+      writeFixtureSkill(src, 'wild', extra);
       expect(() => copyStandaloneSkills(tmp, 'skills', src)).toThrow(/allowed-tools/);
+    });
+  });
+
+  test('copyStandaloneSkills accepts narrow Bash allowed-tools entries', () => {
+    withSrc((src, tmp) => {
+      writeFixtureSkill(src, 'narrow', 'allowed-tools: Bash(git status:*), Read\n');
+      writeFixtureSkill(src, 'narrow-list', 'allowed-tools:\n  - Bash(git status:*)\n  - Read\n');
+      copyStandaloneSkills(tmp, 'skills', src);
+      expect(fs.existsSync(path.join(tmp, 'skills', 'narrow', 'SKILL.md'))).toBe(true);
+      expect(fs.existsSync(path.join(tmp, 'skills', 'narrow-list', 'SKILL.md'))).toBe(true);
     });
   });
 });

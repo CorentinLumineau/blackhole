@@ -89,10 +89,45 @@ export const copyShadcnSkill = (destRoot: string, skillsDir = 'skills') => {
 const STANDALONE_EXCLUDED = (name: string): boolean =>
   name === 'evals' || /\.test\.[^.]+$/.test(name) || name.startsWith('.env');
 
+/** Entries of a SKILL.md frontmatter `allowed-tools`, from the inline form (comma- or
+ * space-separated, optionally bracketed) or a YAML list. Separators inside parentheses are kept, so
+ * `Bash(git status:*)` stays one entry. */
+export const allowedToolEntries = (skillMd: string): string[] => {
+  const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(skillMd)?.[1] ?? '';
+  const lines = fm.split(/\r?\n/);
+  const idx = lines.findIndex((l) => /^allowed-tools\s*:/i.test(l));
+  if (idx < 0) return [];
+  let text = lines[idx]!.replace(/^allowed-tools\s*:/i, '');
+  for (const l of lines.slice(idx + 1)) {
+    if (!/^\s*-\s|^\s*$/.test(l)) break;
+    text += `\n${l.replace(/^\s*-\s+/, '')}`;
+  }
+  const entries: string[] = [];
+  let cur = '';
+  let depth = 0;
+  for (const ch of text) {
+    if (ch === '(') depth++;
+    if (ch === ')') depth = Math.max(0, depth - 1);
+    if (depth === 0 && (ch === ',' || /\s/.test(ch))) {
+      if (cur) entries.push(cur);
+      cur = '';
+    } else cur += ch;
+  }
+  if (cur) entries.push(cur);
+  return entries.map((e) => e.replace(/^[[\s'"]+|[\]\s'"]+$/g, '')).filter(Boolean);
+};
+
+/** True for a bare `Bash` or a `Bash(...)` whose argument is only wildcards/colons (or empty), any case. */
+export const isUnrestrictedBash = (entry: string): boolean => {
+  const m = /^bash(?:\((.*)\))?$/i.exec(entry.trim());
+  if (!m) return false;
+  return m[1] === undefined || /^[\s*:]*$/.test(m[1]);
+};
+
 /** Raw copy of every `src/skills/<name>/` into `destRoot/<skillsDir>/<name>/`, like
  * `copyShadcnSkill` (no markdown pass). Names are validated by `listStandaloneSkillNames` before
  * any filesystem use; symlinks abort the build, authoring leftovers (`evals/`, `*.test.*`,
- * `.env*`) are not shipped, and a `Bash(*)` `allowed-tools` entry is refused. */
+ * `.env*`) are not shipped, and an unrestricted `Bash` `allowed-tools` entry is refused. */
 export const copyStandaloneSkills = (
   destRoot: string,
   skillsDir = 'skills',
@@ -101,9 +136,9 @@ export const copyStandaloneSkills = (
   for (const name of listStandaloneSkillNames(skillsSrc)) {
     const src = path.join(skillsSrc, name);
     const skillMd = fs.readFileSync(path.join(src, 'SKILL.md'), 'utf-8');
-    const tools = /^allowed-tools:(.*)$/m.exec(skillMd)?.[1] ?? '';
-    if (tools.split(',').some((t) => t.trim() === 'Bash(*)')) {
-      throw new Error(`standalone skill "${name}": allowed-tools must not pre-approve Bash(*)`);
+    const unrestricted = allowedToolEntries(skillMd).find(isUnrestrictedBash);
+    if (unrestricted !== undefined) {
+      throw new Error(`standalone skill "${name}": allowed-tools must not pre-approve unrestricted Bash (${unrestricted})`);
     }
     fs.cpSync(src, path.join(destRoot, skillsDir, name), {
       recursive: true,

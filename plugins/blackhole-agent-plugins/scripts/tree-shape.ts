@@ -46,7 +46,8 @@ export const validatePluginTreeShape = (
   treeRoot: string,
   manifestPath: string | null,
   labels: { treePrefix: string; manifest: string },
-  rulesList: string[]
+  rulesList: string[],
+  names: string[] = listStandaloneSkillNames(),
 ): string[] => {
   const errors: string[] = [];
 
@@ -65,7 +66,7 @@ export const validatePluginTreeShape = (
   if (!fs.existsSync(shadcnPath)) {
     errors.push(`missing ${labels.treePrefix}skills/shadcn/SKILL.md`);
   }
-  errors.push(...standaloneSkillErrors(treeRoot, listStandaloneSkillNames(), labels.treePrefix));
+  errors.push(...standaloneSkillErrors(treeRoot, names, labels.treePrefix));
 
   const refsDir = path.join(treeRoot, 'skills', 'blackhole', 'references');
   if (!fs.existsSync(refsDir) || fs.readdirSync(refsDir).length === 0) {
@@ -144,7 +145,11 @@ export const agentPluginsManifestErrors = (manifestPath: string): string[] => {
   return errors;
 };
 
-export const agentPluginsTreeErrors = (destRoot: string, manifestPath: string): string[] => {
+export const agentPluginsTreeErrors = (
+  destRoot: string,
+  manifestPath: string,
+  names: string[] = listStandaloneSkillNames(),
+): string[] => {
   const errors: string[] = [...agentPluginsManifestErrors(manifestPath)];
 
   const skillPath = path.join(destRoot, 'skills', 'blackhole', 'SKILL.md');
@@ -155,7 +160,7 @@ export const agentPluginsTreeErrors = (destRoot: string, manifestPath: string): 
   if (!fs.existsSync(path.join(destRoot, 'skills', 'shadcn', 'SKILL.md'))) {
     errors.push('missing skills/shadcn/SKILL.md');
   }
-  errors.push(...standaloneSkillErrors(destRoot, listStandaloneSkillNames(), ''));
+  errors.push(...standaloneSkillErrors(destRoot, names, ''));
 
   const refsDir = path.join(destRoot, 'skills', 'blackhole', 'references');
   if (!fs.existsSync(refsDir) || fs.readdirSync(refsDir).length === 0) {
@@ -256,7 +261,12 @@ export const hasInstructionsBlock = (content: string): boolean => content.includ
  * sides in sync. `expectedAgentCount` is caller-supplied (never hardcoded here), pass
  * `AGENT_NAMES.length` (or an equivalent already-derived constant) from the call site so the
  * next agent addition doesn't re-trip this check (issue #199). */
-export const codexTreeErrors = (rootDir: string, agentFiles: string[], expectedAgentCount: number): string[] => {
+export const codexTreeErrors = (
+  rootDir: string,
+  agentFiles: string[],
+  expectedAgentCount: number,
+  names: string[] = listStandaloneSkillNames(),
+): string[] => {
   const errors: string[] = [];
   if (agentFiles.length !== expectedAgentCount) {
     errors.push(`Codex: expected ${expectedAgentCount} agent YAML files, got ${agentFiles.length}`);
@@ -274,7 +284,7 @@ export const codexTreeErrors = (rootDir: string, agentFiles: string[], expectedA
   if (!fs.existsSync(path.join(rootDir, 'codex-skills', 'shadcn', 'SKILL.md'))) {
     errors.push('Codex: missing codex-skills/shadcn/SKILL.md');
   }
-  errors.push(...standaloneSkillErrors(rootDir, listStandaloneSkillNames(), '', 'codex-skills').map((e) => `Codex: ${e}`));
+  errors.push(...standaloneSkillErrors(rootDir, names, '', 'codex-skills').map((e) => `Codex: ${e}`));
   const refsDir = path.join(rootDir, 'codex-skills', 'blackhole', 'references');
   if (!fs.existsSync(refsDir) || fs.readdirSync(refsDir).length === 0) {
     errors.push('Codex: missing or empty codex-skills/blackhole/references/');
@@ -288,7 +298,8 @@ export const cursorTreeErrors = (
   rootDir: string,
   agentFiles: string[],
   expectedAgentCount: number,
-  rulesList: string[]
+  rulesList: string[],
+  names: string[] = listStandaloneSkillNames(),
 ): string[] => {
   const errors: string[] = [];
   if (agentFiles.length !== expectedAgentCount) {
@@ -313,7 +324,7 @@ export const cursorTreeErrors = (
     if (!fs.existsSync(path.join(base, 'skills', 'shadcn', 'SKILL.md'))) {
       errors.push(`Cursor: missing ${label}skills/shadcn/SKILL.md`);
     }
-    errors.push(...standaloneSkillErrors(base, listStandaloneSkillNames(), label).map((e) => `Cursor: ${e}`));
+    errors.push(...standaloneSkillErrors(base, names, label).map((e) => `Cursor: ${e}`));
     const refsDir = path.join(base, 'skills', 'blackhole', 'references');
     if (!fs.existsSync(refsDir) || fs.readdirSync(refsDir).length === 0) {
       errors.push(`Cursor: missing or empty ${label}skills/blackhole/references/`);
