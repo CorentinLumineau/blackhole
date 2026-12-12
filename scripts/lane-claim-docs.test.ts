@@ -3,13 +3,7 @@ import { readFileSync } from 'node:fs';
 import { DISPATCHED_STATUSES } from './lib/claim-release.ts';
 import { QUEUE_PHASES, QUEUE_STATUSES } from './lib/campaign-status/queue.ts';
 
-const ref = (name: string): string => {
-  try {
-    return readFileSync(new URL(`../src/references/${name}`, import.meta.url), 'utf8');
-  } catch {
-    return '';
-  }
-};
+const ref = (name: string): string => readFileSync(new URL(`../src/references/${name}`, import.meta.url), 'utf8');
 
 describe('lane claim wiring in src/references', () => {
   test('the dispatch section names the CLI, both flags and every verdict', () => {
