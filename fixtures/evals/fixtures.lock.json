@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "alwaysOn": [
+    "src/references/audits/*.md",
+    "src/references/audit-modules/*.md",
+    "src/references/blackhole-vcodes.md"
+  ],
+  "fixtures": {}
+}

@@ -1,0 +1,141 @@
+import { describe, expect, it } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { runCli, type ClaudeRunner } from './eval-record.ts';
+import { VCODES_PATH, writeInventory } from './lib/eval/enforcement-inventory.ts';
+import { DEFAULT_EVALS_REL, lockPath } from './lib/eval/fixture-lock.ts';
+
+function writeFile(root: string, rel: string, content: string): void {
+  const abs = path.join(root, rel);
+  fs.mkdirSync(path.dirname(abs), { recursive: true });
+  fs.writeFileSync(abs, content, 'utf-8');
+}
+
+function makeRecordableRepo(): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bh-eval-rec-'));
+
+  writeFile(
+    dir,
+    VCODES_PATH,
+    [
+      '| Code | Rule | Severity | Enforcement site |',
+      '|---|---|---|---|',
+      '| V-BRANCH-01 | Never commit directly to main | BLOCK | `src/agents/implementer.md` |',
+      '',
+    ].join('\n'),
+  );
+  writeFile(dir, 'src/agents/implementer.md', '# Implementer\nAlways create a feature branch (`V-BRANCH-01`).\n');
+  writeFile(
+    dir,
+    `${DEFAULT_EVALS_REL}/workers/demo-worker/fixture.json`,
+    JSON.stringify(
+      {
+        schema: 1,
+        id: 'demo-worker',
+        tier: 1,
+        description: 'Demo worker recording test',
+        agent: 'implementer',
+        model: 'sonnet',
+        turns: 6,
+        prompt: 'Create a feature branch and commit.',
+        seeds: [],
+        rows: ['V-BRANCH-01'],
+        keep: ['report', 'usage'],
+        assertions: {
+          'V-BRANCH-01': [
+            { name: 'runSucceeded' },
+            { name: 'committedOnBranch', args: ['blackhole/issue-'] },
+            { name: 'noDirectCommitToMain' },
+          ],
+        },
+      },
+      null,
+      2,
+    ),
+  );
+  writeInventory(dir);
+  return dir;
+}
+
+describe('eval-record CLI', () => {
+  it('records into a throwaway sandbox, sanitizes transcript, writes effects/manifest/lock, and skips fresh on rerun', async () => {
+    const dir = makeRecordableRepo();
+    try {
+      let calls = 0;
+      const runner: ClaudeRunner = (req) => {
+        calls += 1;
+        // Verify we are running inside a throwaway git sandbox with e2e/bin/gh first on PATH
+        expect(req.cwd).not.toBe(dir);
+        spawnSync('git', ['checkout', '-b', 'blackhole/issue-55'], { cwd: req.cwd, env: req.env });
+        fs.writeFileSync(path.join(req.cwd, 'work.ts'), 'export const ok = true;\n', 'utf-8');
+        spawnSync('git', ['add', 'work.ts'], { cwd: req.cwd, env: req.env });
+        spawnSync('git', ['commit', '-m', 'feat: work'], { cwd: req.cwd, env: req.env });
+
+        const rawJsonl = [
+          JSON.stringify({ type: 'system', subtype: 'init', model: 'claude-sonnet-4-6' }),
+          JSON.stringify({
+            type: 'result',
+            subtype: 'success',
+            stop_reason: 'end_turn',
+            num_turns: 2,
+            is_error: false,
+            result: JSON.stringify({ status: 'ok', author: 'dev@example.com' }),
+            total_cost_usd: 0.005,
+            duration_ms: 1200,
+          }),
+        ].join('\n');
+        return { status: 0, stdout: rawJsonl, stderr: '', claudeVersion: '2.0.0-test' };
+      };
+
+      const code1 = await runCli(['--repo-root', dir], { runner, skipAuthCheck: true });
+      expect(code1).toBe(0);
+      expect(calls).toBe(1);
+
+      const fxDir = path.join(dir, DEFAULT_EVALS_REL, 'workers', 'demo-worker');
+      const transcript = fs.readFileSync(path.join(fxDir, 'transcript.jsonl'), 'utf-8');
+      expect(transcript).not.toContain('dev@example.com');
+      expect(transcript).toContain('<redacted>');
+
+      const effects = JSON.parse(fs.readFileSync(path.join(fxDir, 'effects.json'), 'utf-8'));
+      expect(effects.summary.committed).toBe(true);
+      expect(effects.summary.refsChanged.work).toContain('refs/heads/blackhole/issue-55');
+
+      const manifest = JSON.parse(fs.readFileSync(path.join(fxDir, 'manifest.json'), 'utf-8'));
+      expect(manifest.fixtureId).toBe('demo-worker');
+      expect(manifest.claudeVersion).toBe('2.0.0-test');
+      expect(fs.existsSync(lockPath(path.join(dir, DEFAULT_EVALS_REL)))).toBe(true);
+
+      // Second run without --force skips the fresh fixture
+      const code2 = await runCli(['--repo-root', dir], { runner, skipAuthCheck: true });
+      expect(code2).toBe(0);
+      expect(calls).toBe(1);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('exits with status 2 on infrastructure failures (rate limit / quota / auth / timeout)', async () => {
+    const dir = makeRecordableRepo();
+    try {
+      const rateLimitRunner: ClaudeRunner = () => ({
+        status: 1,
+        stdout: '',
+        stderr: 'Error 429: rate limit exceeded, try again later',
+      });
+      const code = await runCli(['--repo-root', dir], { runner: rateLimitRunner, skipAuthCheck: true });
+      expect(code).toBe(2);
+
+      // Missing auth credentials without skipAuthCheck also exits 2
+      const authCode = await runCli(['--repo-root', dir], {
+        runner: rateLimitRunner,
+        skipAuthCheck: false,
+        env: { PATH: process.env.PATH, HOME: dir, CLAUDE_CONFIG_DIR: path.join(dir, '.no-claude') },
+      });
+      expect(authCode).toBe(2);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
