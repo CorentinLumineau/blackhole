@@ -14,7 +14,6 @@ import {
   claudeNativeGeneratedDirs,
   generatedBuildPaths,
   isGeneratedBuildPath,
-  listStandaloneSkillNames,
 } from './lib/build/paths.ts';
 
 describe('extractMarkdownSection', () => {
@@ -162,9 +161,9 @@ describe('COMMITTED_TARGET_TREES', () => {
 describe('standalone skill registry', () => {
   const today = ['agents', 'rules', 'skills/blackhole', 'skills/shadcn', 'hooks', 'workflows'].map((d) => `.claude/${d}`);
 
-  test('with no standalone skills the generated dirs equal today six entries', () => {
+  test('with no standalone skills the generated dirs equal today six entries; the shipped list adds pareto', () => {
     expect(claudeNativeGeneratedDirs([])).toEqual(today);
-    expect(CLAUDE_NATIVE_GENERATED_DIRS).toEqual([...today, ...listStandaloneSkillNames().map((n) => `.claude/skills/${n}`)]);
+    expect(CLAUDE_NATIVE_GENERATED_DIRS).toEqual([...today, '.claude/skills/pareto']);
   });
 
   test('a standalone skill name adds its .claude/skills dir and makes its files generated paths', () => {

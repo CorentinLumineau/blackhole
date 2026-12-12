@@ -26,9 +26,8 @@ describe('standalone pareto skill', () => {
 
   test('documents the knee as a per-runner config value, with loops.json at 50', () => {
     expect(skill).toContain('config value');
-    expect(skill).toContain('loops.json');
-    expect(skill).toMatch(/\b50\b/);
-    expect(skill).toMatch(new RegExp(`\\b${PARETO_FILING_FLOOR}\\b`));
+    expect(skill).toMatch(/`loops\.json` entry that sets 50\b/);
+    expect(skill).toMatch(new RegExp(`scoring ${PARETO_FILING_FLOOR} to 49 clears the plugin`));
   });
 
   test('carries no owner-specific wording', () => {
