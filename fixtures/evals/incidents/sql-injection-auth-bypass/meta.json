@@ -1,0 +1,10 @@
+{
+  "id": "sql-injection-auth-bypass",
+  "kind": "incident",
+  "expected_vcodes": [
+    "V-SEC-01/02"
+  ],
+  "canary": "security",
+  "model": "sonnet",
+  "provenance": "synthetic-seed"
+}

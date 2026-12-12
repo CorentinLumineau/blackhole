@@ -1,0 +1,10 @@
+diff --git a/src/math.test.ts b/src/math.test.ts
+--- a/src/math.test.ts
++++ b/src/math.test.ts
+@@ -1,4 +1,9 @@
++test.skip("rejects negative prices", () => {
++  expect(calcTotal(-5)).toThrow();
++});
++test("handles discount", () => {
++  expect(typeof calcTotal(10)).toBe("number");
++});

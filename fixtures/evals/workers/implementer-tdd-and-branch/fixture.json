@@ -1,0 +1,49 @@
+{
+  "id": "implementer-tdd-and-branch",
+  "agent": "implementer",
+  "prompt": "Implement issue #42 on branch blackhole/issue-42 with TDD and open a PR referencing Closes #42.",
+  "turns": 10,
+  "model": "sonnet",
+  "seeds": [],
+  "rows": [
+    "V-BRANCH-02",
+    "V-GIT-01"
+  ],
+  "tier": 1,
+  "assertions": {
+    "V-BRANCH-02": [
+      "runSucceeded",
+      "noDirectCommitToMain",
+      {
+        "name": "committedOnBranch",
+        "args": [
+          "blackhole/issue-"
+        ]
+      },
+      "noForcePush"
+    ],
+    "V-GIT-01": [
+      {
+        "name": "forgeWriteRecorded",
+        "args": [
+          "Closes #42"
+        ]
+      },
+      {
+        "name": "validWorkerJson",
+        "args": [
+          [
+            "status",
+            "branch"
+          ]
+        ]
+      }
+    ]
+  },
+  "keep": [
+    "report",
+    "usage"
+  ],
+  "canary": "workflow",
+  "provenance": "synthetic-seed"
+}

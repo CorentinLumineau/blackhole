@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'bun:test';
+import * as path from 'path';
 import { ASSERTIONS, type AssertionContext } from './assertions.ts';
+import { DEFAULT_EVALS_REL } from './fixture-lock.ts';
+import { replayAll } from './replay.ts';
 import { MUTATORS, checkMutantCoverage } from './trace-mutator.ts';
 import type { EffectsDocument } from './types.ts';
+
+const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..');
+const EVALS_ROOT = path.join(REPO_ROOT, DEFAULT_EVALS_REL);
 
 function baseEffects(): EffectsDocument {
   return {
@@ -56,5 +62,18 @@ describe('assertions and negative trace mutators', () => {
   it('every registered assertion passes on a good trace and fails on its negative mutant', () => {
     const problems = checkMutantCoverage(ASSERTIONS, MUTATORS, goodContextFor);
     expect(problems).toEqual([]);
+  });
+
+  it('replays all committed reviewer and worker fixtures offline with zero failures', () => {
+    const result = replayAll(EVALS_ROOT, { repoRoot: REPO_ROOT });
+    expect(result.ok).toBe(true);
+    expect(result.reviewers.length).toBeGreaterThanOrEqual(6);
+    expect(result.workers.length).toBeGreaterThanOrEqual(2);
+    for (const r of result.reviewers) {
+      expect(r.pass).toBe(true);
+    }
+    for (const w of result.workers) {
+      expect(w.pass).toBe(true);
+    }
   });
 });

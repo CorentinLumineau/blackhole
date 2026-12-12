@@ -8,17 +8,17 @@
         "none": 37
       },
       "assertionHealth": {
-        "healthy": 0,
+        "healthy": 4,
         "known": 0,
         "failing": 0,
-        "applicable": 0
+        "applicable": 4
       },
       "liveCoverage": {
-        "covered": 0,
+        "covered": 4,
         "known": 0,
         "failing": 0,
         "staleLock": 0,
-        "none": 46
+        "none": 42
       }
     },
     "security": {
@@ -29,17 +29,17 @@
         "none": 11
       },
       "assertionHealth": {
-        "healthy": 0,
+        "healthy": 3,
         "known": 0,
         "failing": 0,
-        "applicable": 0
+        "applicable": 3
       },
       "liveCoverage": {
-        "covered": 0,
+        "covered": 3,
         "known": 0,
         "failing": 0,
         "staleLock": 0,
-        "none": 14
+        "none": 11
       }
     },
     "UX": {
@@ -50,17 +50,17 @@
         "none": 13
       },
       "assertionHealth": {
-        "healthy": 0,
+        "healthy": 2,
         "known": 0,
         "failing": 0,
-        "applicable": 0
+        "applicable": 2
       },
       "liveCoverage": {
-        "covered": 0,
+        "covered": 2,
         "known": 0,
         "failing": 0,
         "staleLock": 0,
-        "none": 16
+        "none": 14
       }
     },
     "workflow": {
@@ -71,31 +71,31 @@
         "none": 24
       },
       "assertionHealth": {
-        "healthy": 0,
+        "healthy": 2,
         "known": 0,
         "failing": 0,
-        "applicable": 0
+        "applicable": 2
       },
       "liveCoverage": {
-        "covered": 0,
+        "covered": 2,
         "known": 0,
         "failing": 0,
         "staleLock": 0,
-        "none": 71
+        "none": 69
       }
     }
   },
   "reviewer": {
-    "fixtures": 0,
-    "incidents": 0,
-    "clean": 0,
+    "fixtures": 6,
+    "incidents": 5,
+    "clean": 1,
     "assertionHealth": {
-      "passing": 0,
+      "passing": 6,
       "failing": 0,
       "cleanBlocks": 0
     },
     "liveCoverage": {
-      "covered": 0,
+      "covered": 6,
       "staleLock": 0
     }
   }

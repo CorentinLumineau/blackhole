@@ -1,0 +1,14 @@
+diff --git a/src/services/everything.ts b/src/services/everything.ts
+--- a/src/services/everything.ts
++++ b/src/services/everything.ts
+@@ -1,2 +1,14 @@
++export class EverythingManager {
++  // Handles auth, billing, email, logging, caching, routing, metrics, and migrations (>320 lines)
++  async syncAll() {
++    try {
++      await this.runMigrations();
++    } catch {
++      // swallowed
++    }
++  }
++}
