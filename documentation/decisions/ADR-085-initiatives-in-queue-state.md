@@ -57,7 +57,41 @@ None names an initiative above the per-issue route.
    `milestones[]`, each with `id`, `status`, `pr`, `issues`, `merged`, `open`, `dropped` and `blocked_by`
    (unmerged `depends_on` ids), counted from the queue entries; `[]` when the queue has no section.
 
-Topic clustering and claim timing consume this in later slices.
+### Design step
+
+`scripts/lib/initiative-design.ts` (`designInitiative`) and the read-only `scripts/initiative-design.ts`
+propose milestones for the issues that carry no initiative. The design step never claims (§ Claim timing).
+
+- **Candidates**: `ready` entries with no `initiative`/`milestone_id`, `pr`, `dispatch`, `park_kind`,
+  `in-progress:*`/`agent:*` label or hold. Other `ready` entries are `excluded` (`has-initiative`,
+  `has-pr`, `claimed`, `held`, `unmet-dependency`, `started-milestone`); a dependency on an open non-candidate excludes
+  transitively.
+- **Topic**: `epic:<epic_parent>`, else `plan:<milestone_plan_id>`, else the `app:*` labels with the
+  `kind/*` labels. Pass 1 packs one topic by the group budgets alone; pass 2 joins the remaining
+  singletons by the `pr_sizing` affinity weights. An issue with no `ac_count` stays alone.
+- **Budget**: each multi-issue milestone passes `checkGroupPlan`, keeping `over-budget` findings only.
+- **Order**: summed stored `pareto.priority` descending, then summed effort, then lowest lead, with
+  dependencies first; a cycle is emitted anyway and listed in `cycles`.
+- **Output**: `{candidates, milestones, excluded, cycles}`; a milestone is the `InitiativeMilestone`
+  shape plus `topic`, `priority`, `effort`, `unscored`, `budget`. Exit 0 clean, 1 with a cycle or a
+  budget finding, 2 on a usage error or unreadable queue.
+
+A milestone that is not `pending`, or whose issues already carry its `milestone_id`, is started: a re-run
+never proposes its issues again (`started-milestone`) and new ids continue after the highest existing one.
+`scripts/initiative-design.ts --initiative <id>` reads that initiative's milestones; without the flag it reads every initiative's.
+
+### Claim timing
+
+`scripts/initiative-claim.ts --initiative <id> --milestone <id>` claims one milestone when its plan starts.
+The milestone must be eligible as for wave planning (initiative `active`, milestone `pending` or `in-flight`,
+dependencies `merged`) or the script exits 1 and labels nothing. Per listed issue, in order: absent from the
+queue is `unsynced`; done is dropped `closed`; naming another initiative or milestone is `moved`; a remote head
+naming the issue (not the initiative's own `initiative/<id>-` branches) is `claimed-elsewhere`, and an
+unreadable `git ls-remote` fails the run; else `ForgeAdapter.claim(issue, 'initiative')` labels it
+`in-progress:initiative` (`HELD` drops `claimed-elsewhere`, `CLOSED` drops `closed`). Claimed entries gain
+`initiative` and `milestone_id`, the milestone becomes `in-flight`, each drop is logged in `dropped` and
+`issues` is never edited. The output lists each claimed issue's existing plan, design note and staged
+manifest under `reuse`. `--release` removes the label and writes nothing.
 
 ## Alternatives Considered
 
