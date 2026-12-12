@@ -657,6 +657,7 @@
 | reviews/review-fix-worker-json-prefix-validatefinding-required-field-errors-with-findings-i-pat.md | Review artifact for issue #1848 (LGTM) | review | current | on file change |
 | reviews/review-fix-workers-name-repo-on-every-pr-issue-forge-call-1795.md | Review artifact for issue #1795 (LGTM) | review | current | on file change |
 | reviews/review-fix-workflows-campaign-chains-decide-does-not-pass-security-ui-route-flags-to-th.md | Review artifact for issue #2283 (LGTM) | review | current | on file change |
+| reviews/review-fix-workflows-campaign-chains-dispatch-prompts-omit-the-root-cause-decision-reco.md | Review artifact for issue #2277 (LGTM) | review | current | on file change |
 | reviews/review-fix-workflows-campaign-chains-reads-a-stringified-structuredoutput-status-as-a-f.md | Review artifact for issue #2003 (LGTM) | review | current | on file change |
 | reviews/review-forge-sync-implement-issuecomments-for-the-gitea-and-gitlab-adapters-blocked-ent.md | Review artifact for issue #2124 (LGTM) | review | current | on file change |
 | reviews/review-journal-de-d-cisions-consultable.md | Review artifact for issue #2046 (LGTM) | review | current | on file change |
