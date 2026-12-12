@@ -8,7 +8,13 @@ import {
   firstColumnCells,
   runChecks,
 } from './checks/tree-registry.check.ts';
-import { COMMITTED_TARGET_TREES } from './lib/build/paths.ts';
+import {
+  COMMITTED_TARGET_TREES,
+  CLAUDE_NATIVE_GENERATED_DIRS,
+  claudeNativeGeneratedDirs,
+  generatedBuildPaths,
+  isGeneratedBuildPath,
+} from './lib/build/paths.ts';
 
 describe('extractMarkdownSection', () => {
   test('returns only the lines between the matching ## heading and the next ## heading', () => {
@@ -149,5 +155,21 @@ describe('runChecks', () => {
 describe('COMMITTED_TARGET_TREES', () => {
   test('has exactly 8 entries', () => {
     expect(COMMITTED_TARGET_TREES.length).toBe(8);
+  });
+});
+
+describe('standalone skill registry', () => {
+  const today = ['agents', 'rules', 'skills/blackhole', 'skills/shadcn', 'hooks', 'workflows'].map((d) => `.claude/${d}`);
+
+  test('with no standalone skills the generated dirs equal today six entries', () => {
+    expect(claudeNativeGeneratedDirs([])).toEqual(today);
+    expect(CLAUDE_NATIVE_GENERATED_DIRS).toEqual(today);
+  });
+
+  test('a standalone skill name adds its .claude/skills dir and makes its files generated paths', () => {
+    expect(claudeNativeGeneratedDirs(['fixture-skill'])).toEqual([...today, '.claude/skills/fixture-skill']);
+    const paths = generatedBuildPaths(['fixture-skill']);
+    expect(isGeneratedBuildPath('.claude/skills/fixture-skill/SKILL.md', paths)).toBe(true);
+    expect(isGeneratedBuildPath('.claude/skills/fixture-skill/SKILL.md')).toBe(false);
   });
 });
