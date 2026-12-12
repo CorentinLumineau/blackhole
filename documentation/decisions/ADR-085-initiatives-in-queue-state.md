@@ -57,7 +57,24 @@ None names an initiative above the per-issue route.
    `milestones[]`, each with `id`, `status`, `pr`, `issues`, `merged`, `open`, `dropped` and `blocked_by`
    (unmerged `depends_on` ids), counted from the queue entries; `[]` when the queue has no section.
 
-Topic clustering and claim timing consume this in later slices.
+### Design step
+
+`scripts/lib/initiative-design.ts` (`designInitiative`) and the read-only `scripts/initiative-design.ts`
+propose milestones for the issues that carry no initiative; claim timing is a later slice.
+
+- **Candidates**: `ready` entries with no `initiative`/`milestone_id`, `pr`, `dispatch`, `park_kind`,
+  `in-progress:*`/`agent:*` label or hold. Other `ready` entries are `excluded` (`has-initiative`,
+  `has-pr`, `claimed`, `held`, `unmet-dependency`); a dependency on an open non-candidate excludes
+  transitively.
+- **Topic**: `epic:<epic_parent>`, else `plan:<milestone_plan_id>`, else the `app:*` labels with the
+  `kind/*` labels. Pass 1 packs one topic by the group budgets alone; pass 2 joins the remaining
+  singletons by the `pr_sizing` affinity weights. An issue with no `ac_count` stays alone.
+- **Budget**: each multi-issue milestone passes `checkGroupPlan`, keeping `over-budget` findings only.
+- **Order**: summed stored `pareto.priority` descending, then summed effort, then lowest lead, with
+  dependencies first; a cycle is emitted anyway and listed in `cycles`.
+- **Output**: `{candidates, milestones, excluded, cycles}`; a milestone is the `InitiativeMilestone`
+  shape plus `topic`, `priority`, `effort`, `unscored`, `budget`. Exit 0 clean, 1 with a cycle or a
+  budget finding, 2 on a usage error or unreadable queue.
 
 ## Alternatives Considered
 
