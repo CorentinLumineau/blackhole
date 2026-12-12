@@ -1,9 +1,10 @@
 import { CONFIDENCE_THRESHOLD, NEVER_BYPASS } from '../config-defaults.ts';
-import { readReleaseContract } from '../version-bump-model.ts';
+import type { ReleaseDiscovery } from '../release-discovery.ts';
+import { readReleaseContract, type VersionBumpModel } from '../version-bump-model.ts';
 import { DEFAULT_PACE_GATE } from '../pace-gate.ts';
 import { DEFAULT_RESOURCE_GATE } from '../resource-gate.ts';
 import { parallelMaxOf, resolveBudgetSettings } from './budget.ts';
-import type { BudgetPanel, LaunchRow, LaunchRowKey } from './types.ts';
+import type { BudgetPanel, GateOption, LaunchRow, LaunchRowKey } from './types.ts';
 
 // The launch summary's config rows: Pacing (run form), Autonomy, Resource policy, Wave scheduling and
 // the Other config catch-all. Pure: each builder takes the config and the budget panel already read.
@@ -29,6 +30,7 @@ export const LAUNCH_ROW_CLAIMS: Record<LaunchRowKey, readonly RowClaim[]> = {
     { block: 'kaizen', keys: ['enabled', 'trigger'] },
     { block: 'docs_governance', keys: ['enabled'] },
   ],
+  release_contract: ['release'],
   autonomy: [{ block: 'autonomy', keys: ['mode', 'design_autonomy'] }],
   resource_policy: [],
   wave_scheduling: [{ block: 'wave_scheduling', keys: ['hot_files_max_one_per_wave'] }],
@@ -47,6 +49,7 @@ export const LAUNCH_ROW_LABELS: Record<LaunchRowKey, string> = {
   budget: 'Budget',
   status_page: 'Status page',
   kaizen_staging: 'Kaizen and staging',
+  release_contract: 'Release contract',
   autonomy: 'Autonomy',
   resource_policy: 'Resource policy',
   wave_scheduling: 'Wave scheduling',
@@ -193,4 +196,55 @@ export function releaseContractLine(config: Obj, exists: (repoPath: string) => b
     plural(contract.holdPaths.length, 'hold path'),
     `doc ${contract.doc ?? 'none'}`,
   ].join(' · ');
+}
+
+const CONFIRM: GateOption = { label: 'Confirm', description: 'Write the proposed release block to config.json.' };
+const KEEP: GateOption = { label: 'Keep undeclared', description: 'Write nothing: the release contract stays undeclared and this card returns next launch.' };
+
+/** The `release` block the Confirm answer writes: the current model and the trailers discovered in the recent history. */
+export function proposedReleaseBlock(model: VersionBumpModel, discovery: ReleaseDiscovery): Obj {
+  return { version_bump: model, pr_trailers: discovery.trailers.map((t) => t.key) };
+}
+
+/**
+ * The Release contract question: only when `release` is undeclared and valid and a discovery was read.
+ * Declared and invalid states stay with `releaseContractLine`. Pure: `discovery` is injected.
+ */
+export function releaseContractRow(config: Obj, discovery: ReleaseDiscovery | null): LaunchRow | null {
+  if (discovery === null) return null;
+  let contract;
+  try {
+    contract = readReleaseContract(config);
+  } catch {
+    return null;
+  }
+  if (contract.declared) return null;
+  const names = discovery.trailers.map((t) => t.key);
+  const shown = names.slice(0, MAX_PRINTED_TRAILERS);
+  const more = names.length - shown.length;
+  const trailers = names.length ? `${plural(names.length, 'PR trailer')} found (${[...shown, ...(more > 0 ? [`+${more} more`] : [])].join(', ')})` : 'no PR trailer found';
+  return {
+    ...row(
+      'release_contract',
+      'Release',
+      ['undeclared', trailers, `proposed bump ${discovery.proposal.bump}`, `version_bump ${contract.versionBump.model}`].join(' · '),
+      'Confirm writes the proposed release block, Edit writes yours, Keep undeclared writes nothing.',
+    ),
+    adjustable: true,
+    options: [CONFIRM, { label: 'Edit', description: 'Open the release block form and write the block you give.' }, KEEP],
+  };
+}
+
+export type ReleaseContractAnswer = { kind: 'confirm' } | { kind: 'edit'; release: Obj } | { kind: 'keep' };
+
+/**
+ * The `release` block after the owner's answer, or null for Keep undeclared (nothing to write).
+ * Throws with the resolver's `release.` key-path message when the block is not a valid, declared contract.
+ */
+export function releaseContractPatch(answer: ReleaseContractAnswer, proposal: Obj): Obj | null {
+  if (answer.kind === 'keep') return null;
+  const block = answer.kind === 'confirm' ? proposal : answer.release;
+  if (!isObj(block)) throw new Error('release: expected an object');
+  if (!readReleaseContract({ release: block }).declared) throw new Error('release: declare at least one of version_bump, hold_paths, pr_trailers, doc');
+  return block;
 }
