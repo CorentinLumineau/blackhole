@@ -33,8 +33,10 @@ an oversight: a reviewer comparing this file against the ADR should read "Ration
 A finding that carries a recurrence fingerprint (an error cluster, a repeated log line, a
 production error group) files as one issue per fingerprint, never one per occurrence. The
 fingerprint is the normalized source (file, route or job) plus the normalized message, with
-volatile tokens (ids, timestamps, counts, hashes) removed. Before `gh issue create`, list the
-open and recently closed issues for the same fingerprint (paginated list, never free-text search).
+volatile tokens (ids, timestamps, counts, hashes) removed. The filed issue carries it on a
+`Fingerprint: <value>` body line, as it carries the `Pareto:` line. Before `gh issue create`, list
+the open and recently closed issues (paginated list, never free-text search) and match that line
+exactly.
 On a match, comment the new occurrence (first and last seen, count) on that issue instead of
 filing a second one; reopen a closed match only when the occurrence is newer than its close. This
 extends, and does not replace, the ledger's `(vcode, file, line, issue_ref)` dedup
