@@ -192,6 +192,7 @@ export function discoverTrailers(messages: string[]): { key: string; count: numb
   return [...counts].map(([key, count]) => ({ key, count })).sort((a, b) => b.count - a.count || a.key.localeCompare(b.key));
 }
 
+/** The version bump `proposeVersionBump` recommends, with a one-line reason. */
 export type VersionBumpProposal = { bump: 'major' | 'minor' | 'patch' | 'none'; reason: string };
 
 /**
