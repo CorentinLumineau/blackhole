@@ -59,3 +59,15 @@ Slice of #2118 (tracked by #2300), issue #2306. Each row maps one scheduled loop
 ### Pareto knee mismatch
 
 The loops tool's `loops.json` sets its filing knee at priority >= 50 (`gain * (11 - effort)`), while the plugin's `V-PARETO-03` files at priority >= 30. The same finding can therefore clear the plugin and be dropped by a loop. Owner decision: align the loops to 30, or document 50 as a stricter loop-only knee.
+
+## Review and fix gap fold (#2304)
+
+One row per source skill, each gap recorded as added by this change or already covered. Source skill names appear only in this document, never in `src/`.
+
+| source skill | gap | result |
+|---|---|---|
+| `architecture-decision` | adversarial design review before implementation | already covered at `src/references/planner-tracks/04-design-track.md:36` |
+| `code-review-gate`, `chef-review` | PR issue-link check | already covered at `src/references/phase-review.md:52`; epic-slice allowance (`Part of #N`, `Follows #N`) added at `src/references/phase-review.md:52` |
+| `code-review-gate`, `chef-review` | live QA on the deployed surface | added at `src/references/blackhole-vcodes.md:119` (`V-QA-LIVE-01`, WARN) and `src/references/phase-review.md:53` |
+| `root-cause-fix` | refuse a symptom-only fix | already covered at `src/references/blackhole-vcodes.md:53` (`V-FIX-01`); refusal wording added at `src/references/gate-modules/04-bugfix-gate.md:18` |
+| `chef-fix` | minimal-scope fix, size gate | already covered at `src/references/gate-modules/04-bugfix-gate.md:31` (`touch_paths_overrun` blocks a fix that outgrows its Touch-Paths) |
