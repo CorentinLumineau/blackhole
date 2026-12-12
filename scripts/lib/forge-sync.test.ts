@@ -1211,6 +1211,14 @@ describe('syncQueue — blocked-entry recheck', () => {
     }
   });
 
+  test('a split parent worded as a tracking issue stays blocked once a child #N in its notes landed', () => {
+    const notes = 'tracking issue: in-repo children #7-#9';
+    const q = queueOf({ '8': { notes } });
+    const r = sync({ queue: q, issues: [issue(8), issue(7, { state: 'CLOSED' })], prs: [pr(7, { state: 'MERGED', mergedAt: NOW })] });
+    expect(r.queue.issues['8']).toMatchObject({ status: 'blocked', notes });
+    expect(r.rechecked).toEqual([]);
+  });
+
   test('a read entry with no decision comment records recheck_at and stays blocked', () => {
     const r = sync({ queue: parked(), issues: [issue(78)], blockedRecheck: recheck({ ownerDecisions: {} }) });
     expect(r.queue.issues['78']).toMatchObject({ status: 'blocked', recheck_at: NOW });
