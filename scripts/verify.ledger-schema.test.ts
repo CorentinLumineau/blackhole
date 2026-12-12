@@ -81,12 +81,23 @@ describe('findLedgerSchemaDrift', () => {
   });
 
   // ADR-036 (issue #815) — verification_mode enum check on ledgered rows.
-  test('a verification_mode outside the enum is reported as drift', () => {
+  test('a verification_mode outside the enum is reported as drift, with a migrate hint only for legacy modes', () => {
     const findings = [{ id: 'F-6', issue_ref: 100, verification_mode: 'guessed' }];
     const drift = findLedgerSchemaDrift(findings);
     expect(drift).toHaveLength(1);
     expect(drift[0]).toContain('F-6');
     expect(drift[0]).toContain('verification_mode');
+    expect(drift[0]).not.toContain('migrate-ledger-schema');
+
+    for (const mode of ['read', 'static']) {
+      const legacyDrift = findLedgerSchemaDrift([{ id: 'F-legacy', issue_ref: 100, verification_mode: mode }]);
+      expect(legacyDrift).toHaveLength(1);
+      expect(legacyDrift[0]).toContain('migrate-ledger-schema');
+    }
+
+    const protoDrift = findLedgerSchemaDrift([{ id: 'F-proto', issue_ref: 100, verification_mode: 'toString' }]);
+    expect(protoDrift).toHaveLength(1);
+    expect(protoDrift[0]).not.toContain('migrate-ledger-schema');
   });
 
   test('a verification_mode of "executed" or "reasoned" is not drift', () => {
@@ -185,9 +196,11 @@ describe('findLedgerSchemaDrift status enum (issue 1734)', () => {
     expect(drift.some((d) => d.includes('F-1') && d.includes('"fixed"'))).toBe(true);
   });
 
-  test('flags legacy archived with a migrate hint', () => {
-    const drift = findLedgerSchemaDrift([{ id: 'F-2', issue_ref: 1, pr_ref: null, status: 'archived' }]);
-    expect(drift.some((d) => d.includes('"archived"') && d.includes('migrate-ledger-schema.ts'))).toBe(true);
+  test('flags legacy statuses with a migrate hint', () => {
+    for (const status of ['archived', 'superseded', 'accepted', 'noted']) {
+      const drift = findLedgerSchemaDrift([{ id: 'F-2', issue_ref: 1, pr_ref: null, status }]);
+      expect(drift.some((d) => d.includes(`"${status}"`) && d.includes('migrate-ledger-schema.ts'))).toBe(true);
+    }
   });
 
   test('flags a non-string status and accepts every documented one', () => {

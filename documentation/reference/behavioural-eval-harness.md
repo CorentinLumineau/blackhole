@@ -6,13 +6,13 @@ review_trigger: "on a change to fixtures/evals, scripts/lib/eval or the V-EVAL r
 created: 2026-12-11
 last_updated: 2026-12-11
 related:
-  - documentation/decisions/ADR-085-tiered-behavioural-eval-harness.md
+  - documentation/decisions/ADR-086-tiered-behavioural-eval-harness.md
   - documentation/reference/enforcement-inventory.json
 ---
 
 # Behavioural eval harness
 
-Decision record: ADR-085. Gate: `scripts/checks/enforcement-coverage.check.ts`, run by `bun run verify`.
+Decision record: ADR-086. Gate: `scripts/checks/enforcement-coverage.check.ts`, run by `bun run verify`.
 
 ## Commands
 

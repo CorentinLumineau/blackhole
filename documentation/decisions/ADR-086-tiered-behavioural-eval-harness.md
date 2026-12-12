@@ -10,7 +10,7 @@ related:
   - documentation/decisions/ADR-007-drift-proof-toolchain-reseating.md
 ---
 
-# ADR-085: Tiered behavioural eval harness
+# ADR-086: Tiered behavioural eval harness
 
 ## Status
 
