@@ -4,6 +4,7 @@ import * as path from 'path';
 import { evaluateCursorBuild, runChecks } from './checks/cursor-build.check.ts';
 import { AGENT_NAMES, RULES_LIST } from './lib/build/facts.ts';
 import { withTempDir } from './lib/test-fixtures.ts';
+import { listStandaloneSkillNames } from './lib/build/paths.ts';
 
 const populateCursorFixtureTree = (rootDir: string): void => {
   fs.mkdirSync(path.join(rootDir, '.cursor', 'agents'), { recursive: true });
@@ -25,6 +26,10 @@ const populateCursorFixtureTree = (rootDir: string): void => {
     fs.writeFileSync(path.join(base, 'skills', 'blackhole', 'references', 'ref.md'), '# ref\n', 'utf-8');
     fs.mkdirSync(path.join(base, 'skills', 'shadcn'), { recursive: true });
     fs.writeFileSync(path.join(base, 'skills', 'shadcn', 'SKILL.md'), '# shadcn\n', 'utf-8');
+    for (const name of listStandaloneSkillNames()) {
+      fs.mkdirSync(path.join(base, 'skills', name), { recursive: true });
+      fs.writeFileSync(path.join(base, 'skills', name, 'SKILL.md'), `# ${name}\n`, 'utf-8');
+    }
   }
 
   fs.writeFileSync(path.join(rootDir, '.cursor', 'environment.json'), JSON.stringify({ name: 'Blackhole' }), 'utf-8');
