@@ -361,6 +361,48 @@ describe('wave-plan check groups (R6)', () => {
   });
 });
 
+describe('wave-plan plan --record-milestones', () => {
+  const ini = (extra: object = {}) => ({ a: { topic: 't', status: 'active', milestones: [{ id: 'M1', issues: [1, 2, 3], status: 'pending', ...extra }] } });
+  const queue = () => ({
+    issues: {
+      '1': { status: 'ready', pareto: p(8, 5) },
+      '2': { status: 'ready', pareto: p(8, 5) },
+      '3': { status: 'merged', initiative: 'a', milestone_id: 'M1' },
+    },
+    initiatives: ini(),
+  });
+  const PLAN = ['plan', '--pace', GATES[1], '--usage', GATES[3], '--resource', GATES[5]];
+  const queueOf = (dir: string) => fs.readFileSync(path.join(dir, 'queue.json'), 'utf-8');
+
+  test('without the flag the queue is untouched, with it the drop is recorded through the guard', () => {
+    const dir = campaign(queue());
+    const before = queueOf(dir);
+    const read = run(...PLAN, '--campaign-dir', dir);
+    expect(read.code).toBe(0);
+    expect(JSON.parse(read.out).units[0]).toMatchObject({ id: 'o/a#1', members: [1, 2] });
+    expect(JSON.parse(read.out).milestoneDrops).toHaveLength(1);
+    expect(queueOf(dir)).toBe(before);
+
+    const written = run(...PLAN, '--record-milestones', '--campaign-dir', dir);
+    expect(written.code).toBe(0);
+    const after = JSON.parse(queueOf(dir));
+    expect(after.initiatives.a.milestones[0].issues).toEqual([1, 2, 3]);
+    expect(after.initiatives.a.milestones[0].dropped).toEqual([{ issue: 3, reason: 'closed', at: expect.any(String) }]);
+    expect(run(...PLAN, '--record-milestones', '--campaign-dir', dir).code).toBe(0);
+    expect(JSON.parse(queueOf(dir)).initiatives.a.milestones[0].dropped).toHaveLength(1);
+  });
+
+  test('a result the guard refuses exits 1 and leaves the queue untouched', () => {
+    const bad = queue();
+    (bad.issues as Record<string, object>)['2'] = { status: 'ready', pareto: p(8, 5), initiative: 'a', milestone_id: 'Nope' };
+    const dir = campaign(bad);
+    const before = queueOf(dir);
+    const r = run(...PLAN, '--record-milestones', '--campaign-dir', dir);
+    expect(r.code).toBe(1);
+    expect(queueOf(dir)).toBe(before);
+  });
+});
+
 describe('wave-plan catchup autoscaling', () => {
   const sixReady = {
     issues: Object.fromEntries(Array.from({ length: 6 }, (_, i) => [String(i + 1), { status: 'ready', pareto: p(9 - i, 1) }])),
