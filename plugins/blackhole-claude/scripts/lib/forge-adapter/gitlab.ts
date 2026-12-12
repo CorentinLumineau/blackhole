@@ -27,6 +27,7 @@ import type {
   ForgeIssue,
   ForgePr,
   IssueCreateParams,
+  IssueComment,
   IssueEditParams,
   IssueListFilter,
   PrChangeBaseResult,
@@ -67,6 +68,8 @@ type GlabMrRow = {
 };
 
 /** One row of `GET merge_requests/:iid/blocks`: a merge request that blocks this one. */
+type GlabNote = { id: number; body?: string | null; created_at?: string | null; system?: boolean; author?: { id?: number; username?: string } | null };
+
 type GlabBlockRow = { id: number; blocking_merge_request: { iid: number; references?: { full?: string } } };
 
 const glabApiJson = <T>(endpoint: string, method = 'GET'): T => {
@@ -354,15 +357,47 @@ export class GitLabForgeAdapter implements ForgeAdapter {
     return clearTargetPhase(this.phaseOps(), target);
   }
 
+  private listNotesRaw(issue: number): GlabNote[] {
+    return glabApiJson<GlabNote[]>(`${this.notesEndpoint(issue)}?per_page=100&sort=asc&order_by=created_at`) ?? [];
+  }
+
+  private notesEndpoint(issue: number): string {
+    return `projects/${encodeURIComponent(this.repo)}/issues/${issue}/notes`;
+  }
+
+  /**
+   * GitLab notes carry no author-association field, so it comes from the author's project access
+   * level (one lookup per distinct author). A system note or an author-less note answers `null`; a
+   * 404 means "not a member" (`NONE`); any other failure throws, so an unread level is never an owner's.
+   */
+  async issueComments(issue: number): Promise<IssueComment[]> {
+    const associations = new Map<number, string>();
+    const associationOf = (authorId: number): string => {
+      const known = associations.get(authorId);
+      if (known) return known;
+      let level = 0;
+      try {
+        level = glabApiJson<{ access_level?: number }>(`projects/${encodeURIComponent(this.repo)}/members/all/${authorId}`)?.access_level ?? 0;
+      } catch (error) {
+        if (!/404/.test(String(error))) throw error;
+      }
+      const association = level >= 50 ? 'OWNER' : level >= 30 ? 'COLLABORATOR' : 'NONE';
+      associations.set(authorId, association);
+      return association;
+    };
+    return this.listNotesRaw(issue).map((n) => ({
+      id: n.id,
+      body: n.body ?? '',
+      createdAt: n.created_at ?? null,
+      authorAssociation: n.system || n.author?.id == null ? null : associationOf(n.author.id),
+    }));
+  }
+
   async upsertStateComment(issue: number, markerPrefix: string, body: string): Promise<'created' | 'updated'> {
-    const base = `projects/${encodeURIComponent(this.repo)}/issues/${issue}/notes`;
+    const base = this.notesEndpoint(issue);
     return upsertStateCommentWithOps(
       {
-        listComments: async () =>
-          (glabApiJson<Array<{ id: number; body?: string }>>(`${base}?per_page=100`) ?? []).map((n) => ({
-            id: n.id,
-            body: n.body ?? '',
-          })),
+        listComments: async () => this.listNotesRaw(issue).map((n) => ({ id: n.id, body: n.body ?? '' })),
         createComment: async (text) => {
           await this.issueComment(issue, text);
         },

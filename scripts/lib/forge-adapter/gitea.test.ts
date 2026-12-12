@@ -657,6 +657,68 @@ describe('GiteaForgeAdapter claim and release', () => {
     expect(await adapter.upsertStateComment(7, '<!-- blackhole:state ', 'next\n<!-- blackhole:state wave=2 -->')).toBe('updated');
     expect(sent('PATCH', 'repos/owner/repo/issues/comments/88')).toBeDefined();
   });
+
+  describe('issue comments', () => {
+    const comment = (id: number, login: string | null, body: string | null = 'text') => ({ id, body, created_at: `2026-11-1${id}T00:00:00Z`, user: login ? { login } : null });
+    const permissions: Record<string, string> = { boss: 'admin', dev: 'write', guest: 'read', ghost: 'none' };
+    const comments = [comment(1, 'guest', 'Owner decision PD-5: go'), comment(2, 'boss', 'Owner decision PD-5: go'), comment(3, 'dev', null), comment(4, 'boss')];
+    const permissionCalls = () => apiCalls.filter((c) => c.endpoint.includes('/collaborators/'));
+    const serve = (method: string, endpoint: string) => {
+      const who = /collaborators\/([^/]+)\/permission/.exec(endpoint)?.[1];
+      return who ? { permission: permissions[who] } : comments;
+    };
+
+    test('lists oldest first with id, body and createdAt, mapping each author permission to an association', async () => {
+      mock$(serve);
+      expect(await adapter.issueComments(78)).toEqual([
+        { id: 1, body: 'Owner decision PD-5: go', createdAt: '2026-11-11T00:00:00Z', authorAssociation: 'NONE' },
+        { id: 2, body: 'Owner decision PD-5: go', createdAt: '2026-11-12T00:00:00Z', authorAssociation: 'OWNER' },
+        { id: 3, body: '', createdAt: '2026-11-13T00:00:00Z', authorAssociation: 'COLLABORATOR' },
+        { id: 4, body: 'text', createdAt: '2026-11-14T00:00:00Z', authorAssociation: 'OWNER' },
+      ]);
+      expect(apiCalls[0]).toEqual({ method: 'GET', endpoint: 'repos/owner/repo/issues/78/comments?limit=100', body: undefined });
+    });
+
+    test('asks once per distinct author, however many comments they wrote', async () => {
+      mock$(serve);
+      await adapter.issueComments(78);
+      expect(permissionCalls().map((c) => c.endpoint).sort()).toEqual(['guest', 'boss', 'dev'].sort().map((l) => `repos/owner/repo/collaborators/${l}/permission`));
+    });
+
+    test('a read-only author never reads as an owner while an admin does (the owner-decision gate)', async () => {
+      mock$(serve);
+      const owners = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
+      const decided = (await adapter.issueComments(78)).filter((c) => /Owner decision PD-5/.test(c.body) && owners.has(c.authorAssociation ?? ''));
+      expect(decided.map((c) => c.id)).toEqual([2]);
+    });
+
+    test('an unknown permission word and a missing author never widen to an owner', async () => {
+      mock$((m, e) => (e.includes('/collaborators/') ? { permission: 'superuser' } : [comment(1, 'x'), comment(2, null)]));
+      expect((await adapter.issueComments(78)).map((c) => c.authorAssociation)).toEqual(['NONE', null]);
+    });
+
+    test('a 404 permission lookup reads as NONE', async () => {
+      mock$(serve, (m, e) => (e.includes('/collaborators/boss/') ? 'gt api: HTTP 404: Not Found' : null));
+      const found = await adapter.issueComments(78);
+      expect(found.find((c) => c.id === 2)?.authorAssociation).toBe('NONE');
+    });
+
+    test('a failed list throws instead of answering an empty list', async () => {
+      mock$(serve, () => 'gt api: HTTP 500');
+      await expect(adapter.issueComments(78)).rejects.toThrow('HTTP 500');
+    });
+
+    test('a non-404 permission failure throws, so the entry stays blocked', async () => {
+      mock$(serve, (m, e) => (e.includes('/collaborators/') ? 'gt api: HTTP 500: boom' : null));
+      await expect(adapter.issueComments(78)).rejects.toThrow('HTTP 500');
+    });
+
+    test('upsertStateComment lists through the raw call and makes no permission lookup', async () => {
+      mock$((m, e) => (m === 'GET' ? [comment(7, 'boss', '<!-- blackhole:state wave=1 -->')] : {}));
+      expect(await adapter.upsertStateComment(7, '<!-- blackhole:state ', 'x\n<!-- blackhole:state wave=2 -->')).toBe('updated');
+      expect(permissionCalls()).toEqual([]);
+    });
+  });
 });
 
 describe('createForgeAdapter gitea', () => {
