@@ -657,6 +657,7 @@
 | reviews/review-refactor-hooks-validate-bash-command-js-repeats-the-same-tier-dispatch-block-fou.md | Review artifact for issue #980 (LGTM) | review | current | on file change |
 | reviews/review-refactor-merge-risk-read-the-release-contract-through-readreleasecontract.md | Review artifact for issue #2291 (LGTM) | review | current | on file change |
 | reviews/review-refactor-validate-worker-json-dedupe-the-dispatch-reverify-guard.md | Review artifact for issue #1849 (LGTM) | review | current | on file change |
+| reviews/review-refs-fold-review-and-fix-gaps-code-review-gate-chef-review-root-cause-fix-archit.md | Review artifact for issue #2304 (LGTM) | review | current | on file change |
 | reviews/review-release-cadence-cut-is-failing-on-main.md | Review artifact for issue #2102 (LGTM) | review | current | on file change |
 | reviews/review-review-aggregate-passes-a-finding-with-no-vcode-into-its-output.md | Review artifact for issue #1800 (LGTM) | review | current | on file change |
 | reviews/review-review-pr-pr-2097-green-and-waiting-for-review-docs-lifecycle-clear-documentatio.md | Review artifact for issue #2119 (LGTM) | review | current | on file change |
