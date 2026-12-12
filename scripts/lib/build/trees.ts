@@ -89,46 +89,9 @@ export const copyShadcnSkill = (destRoot: string, skillsDir = 'skills') => {
 const STANDALONE_EXCLUDED = (name: string): boolean =>
   name === 'evals' || /\.test\.[^.]+$/.test(name) || name.startsWith('.env');
 
-/** `line` without a trailing YAML comment (a `#` at line start or after whitespace, outside quotes).
- * Throws on a quote left open, which would let a comment marker hide later entries. */
-const stripYamlComment = (line: string): string => {
-  let quote = '';
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i]!;
-    if (quote) {
-      if (ch === quote) quote = '';
-    } else if (ch === '"' || ch === "'") quote = ch;
-    else if (ch === '#' && (i === 0 || /\s/.test(line[i - 1]!))) return line.slice(0, i);
-  }
-  if (quote) throw new Error('allowed-tools: unterminated quote in frontmatter value');
-  return line;
-};
-
-/** Entries of a SKILL.md frontmatter `allowed-tools`, from the inline form (comma- or
- * space-separated, optionally a single- or multi-line flow sequence) or a YAML list, with comment
- * and blank lines allowed between items. Separators inside parentheses are kept, so
- * `Bash(git status:*)` stays one entry. Fails closed: every continuation line is collected, and a
- * form that cannot be fully parsed (block scalars, anchors, tags, unterminated flow or parentheses)
- * throws rather than yielding fewer entries, so the Bash gate can never be bypassed by spelling. */
-export const allowedToolEntries = (skillMd: string): string[] => {
-  const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(skillMd)?.[1] ?? '';
-  const lines = fm.split(/\r?\n/);
-  const idx = lines.findIndex((l) => /^allowed-tools\s*:/i.test(l));
-  if (idx < 0) return [];
-  const inline = stripYamlComment(lines[idx]!.replace(/^allowed-tools\s*:/i, '')).trim();
-  if (/^[>|&*!{%@`]/.test(inline)) {
-    throw new Error(`allowed-tools: unsupported YAML form "${inline.slice(0, 2)}" (block scalar, anchor, tag or mapping); use an inline value or a list`);
-  }
-  let text = inline;
-  for (const l of lines.slice(idx + 1)) {
-    const body = stripYamlComment(l);
-    if (/^\S/.test(body) && !/^-(\s|$)/.test(body)) break;
-    if (body.trim() === '') continue;
-    text += `\n${body.replace(/^\s*-(\s+|$)/, '')}`;
-  }
-  if (text.trimStart().startsWith('[') && !text.includes(']')) {
-    throw new Error('allowed-tools: unterminated flow sequence');
-  }
+/** Splits an inline `allowed-tools` string into entries on commas/whitespace outside parentheses,
+ * so `Bash(git status:*)` stays one entry. Throws on unbalanced parentheses. */
+const splitToolEntries = (text: string): string[] => {
   const entries: string[] = [];
   let cur = '';
   let depth = 0;
@@ -143,6 +106,34 @@ export const allowedToolEntries = (skillMd: string): string[] => {
   if (depth !== 0) throw new Error('allowed-tools: unbalanced parentheses');
   if (cur) entries.push(cur);
   return entries.map((e) => e.replace(/^[[\s'"]+|[\]\s'"]+$/g, '')).filter(Boolean);
+};
+
+/** Entries of a SKILL.md frontmatter `allowed-tools`, read from the frontmatter as decoded by
+ * `Bun.YAML.parse` (the decoder consumers use), so quoting, escapes, aliases, casing and
+ * indentation cannot hide an entry. Fails closed: invalid YAML, a non-mapping frontmatter, a
+ * repeated key or a value that is neither a string nor a list of strings throws. */
+export const allowedToolEntries = (skillMd: string): string[] => {
+  const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(skillMd)?.[1];
+  if (fm === undefined) return [];
+  let doc: unknown;
+  try {
+    doc = Bun.YAML.parse(fm);
+  } catch (e) {
+    throw new Error(`allowed-tools: frontmatter is not valid YAML (${(e as Error).message})`);
+  }
+  if (doc === null) return [];
+  if (typeof doc !== 'object' || Array.isArray(doc)) {
+    throw new Error('allowed-tools: frontmatter must be a YAML mapping');
+  }
+  const keys = Object.keys(doc).filter((k) => k.trim().toLowerCase() === 'allowed-tools');
+  if (keys.length === 0) return [];
+  if (keys.length > 1) throw new Error('allowed-tools: key appears more than once in frontmatter');
+  const value = (doc as Record<string, unknown>)[keys[0]!];
+  if (typeof value === 'string') return splitToolEntries(value);
+  if (Array.isArray(value) && value.every((v) => typeof v === 'string')) {
+    return (value as string[]).flatMap(splitToolEntries);
+  }
+  throw new Error('allowed-tools: value must be a string or a list of strings');
 };
 
 /** True for a bare `Bash` or a `Bash(...)` whose argument is only wildcards/colons (or empty), any case. */

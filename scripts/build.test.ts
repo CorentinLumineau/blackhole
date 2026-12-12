@@ -26,6 +26,8 @@ import {
   copyTemplatesDir,
   copyShadcnSkill,
   copyStandaloneSkills,
+  allowedToolEntries,
+  isUnrestrictedBash,
   copyBundledSkills,
   writeGeminiManifest,
   compileCodexTree,
@@ -1632,14 +1634,15 @@ describe('standalone skill input gate', () => {
     ['list with a comment line between items', 'allowed-tools:\n  - Read\n  # note\n  - Bash(*)\n'],
     ['list with a blank line between items', 'allowed-tools:\n  - Read\n\n  - Bash(*)\n'],
     ['unindented list', 'allowed-tools:\n- Read\n- Bash(*)\n'],
-    ['quoted entry containing a hash', 'allowed-tools: Read, "x # y", Bash(*)\n'],
-  ])('copyStandaloneSkills rejects unrestricted Bash hidden in a YAML spelling: %s', (label, extra) => {
+  ])('copyStandaloneSkills rejects unrestricted Bash hidden in a YAML spelling: %s', (_label, extra) => {
     withSrc((src, tmp) => {
       writeFixtureSkill(src, 'wild', extra);
-      expect(() => copyStandaloneSkills(tmp, 'skills', src)).toThrow(
-        label.startsWith('block scalar') ? /block scalar|unsupported/ : /unrestricted Bash/,
-      );
+      expect(() => copyStandaloneSkills(tmp, 'skills', src)).toThrow(/unrestricted Bash/);
     });
+  });
+
+  test('allowedToolEntries reads a hash after whitespace as a YAML comment, as consumers do', () => {
+    expect(allowedToolEntries('---\nallowed-tools: Read, "x # y", Bash(*)\n---\n')).toEqual(['Read', 'x']);
   });
 
   test.each([
@@ -1661,6 +1664,45 @@ describe('standalone skill input gate', () => {
       expect(fs.existsSync(path.join(tmp, 'skills', 'flow', 'SKILL.md'))).toBe(true);
       expect(fs.existsSync(path.join(tmp, 'skills', 'commented', 'SKILL.md'))).toBe(true);
     });
+  });
+
+  test.each([
+    ['double-quoted key', '"allowed-tools": Bash(*)\n'],
+    ['single-quoted key', "'allowed-tools': Bash(*)\n"],
+    ['explicit key', '? allowed-tools\n: Bash(*)\n'],
+    ['mixed-case key', 'Allowed-Tools: Bash(*)\n'],
+    ['double-quote hex escape', 'allowed-tools: "B\\x61sh(*)"\n'],
+    ['double-quote hex escape in a list item', 'allowed-tools:\n  - "B\\x61sh(*)"\n'],
+    ['alias in a flow sequence', 't: &a Bash(*)\nallowed-tools: [*a]\n'],
+    ['alias as a list item', 't: &a Bash(*)\nallowed-tools:\n  - *a\n'],
+    ['alias as the whole value', 't: &a Bash(*)\nallowed-tools: *a\n'],
+  ])('allowedToolEntries decodes YAML so Bash(*) cannot hide behind: %s', (_label, body) => {
+    const entries = allowedToolEntries(`---\nname: x\ndescription: d\n${body}---\n\nBody\n`);
+    expect(entries.some(isUnrestrictedBash)).toBe(true);
+  });
+
+  test('allowedToolEntries decodes a fully indented frontmatter mapping', () => {
+    const entries = allowedToolEntries('---\n  name: x\n  allowed-tools: Read, Bash(*)\n---\n\nBody\n');
+    expect(entries).toEqual(['Read', 'Bash(*)']);
+  });
+
+  test.each([
+    ['YAML syntax error', 'allowed-tools: [Read, {\n'],
+    ['duplicate key differing in case', 'allowed-tools: Read\n"Allowed-Tools": Bash(*)\n'],
+    ['non-string list item', 'allowed-tools:\n  - Read\n  - 5\n'],
+    ['mapping value', 'allowed-tools:\n  a: Bash(*)\n'],
+    ['number value', 'allowed-tools: 5\n'],
+  ])('allowedToolEntries throws on %s', (_label, body) => {
+    expect(() => allowedToolEntries(`---\nname: x\n${body}---\n\nBody\n`)).toThrow(/allowed-tools|frontmatter/);
+  });
+
+  test('allowedToolEntries returns [] without frontmatter or without the key', () => {
+    expect(allowedToolEntries('# no frontmatter\n')).toEqual([]);
+    expect(allowedToolEntries('---\nname: x\n---\n')).toEqual([]);
+  });
+
+  test('allowedToolEntries throws when the frontmatter is not a mapping', () => {
+    expect(() => allowedToolEntries('---\n- a\n- b\n---\n')).toThrow(/frontmatter/);
   });
 
   test('copyStandaloneSkills accepts narrow Bash allowed-tools entries', () => {
