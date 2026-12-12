@@ -4,7 +4,7 @@ summary: "Consumer CI contract for grouped PRs under wave_scheduling.pr_sizing m
 status: current
 review_trigger: "on change to wave_scheduling.pr_sizing or merge-gate consumer verification"
 created: 2026-12-04
-last_updated: 2026-12-04
+last_updated: 2026-12-11
 ---
 
 # PR sizing — consumer CI contract
@@ -53,3 +53,24 @@ Rollback: set `mode: issue` — dispatch returns to one issue per PR regardless 
 `bun run scripts/campaign-status.ts --json` includes `pr_sizing_escape`: post-merge BLOCK findings
 on merged grouped PRs vs singletons since `campaign_started_at`. Use it to compare whether bigger
 PRs regress more often once grouping is enabled; it is advisory and never blocks a merge.
+## Initiative milestones
+
+An initiative milestone PR (branch `initiative/<id>-m<n>`, queue entries carrying `initiative` and
+`milestone_id`) is graded by the same per-PR contract as a grouped PR above: the affected-test lane,
+`consumer_gate_ready` and `ac_tag_pattern` attestations are unchanged and nothing here relaxes them.
+
+To compare milestone PRs against singleton PRs, export the merged PR facts and run the reader:
+
+```bash
+gh pr list --state merged --limit 200 --json number,title,headRefName,additions,deletions,changedFiles,mergedAt,body,statusCheckRollup > prs.json
+bun run scripts/pilot-comparison.ts --prs prs.json
+```
+
+The table reports lines, files, issues, review rounds (`rounds_to_lgtm`, else `review_iteration`),
+CI reds (final-state `FAILURE` checks on the PR head, not retries) and post-merge BLOCK findings per
+group, then the `pr_sizing_escape` rates. A fact the inputs do not carry renders `n/a`, never `0`.
+The reader writes nothing and has no state of its own.
+
+The table is evidence only. It does not change `wave_scheduling.pr_sizing.mode`, adds no
+per-initiative budget key and records no owner decision; the owner reads it before deciding whether
+to leave `mode: issue`.
