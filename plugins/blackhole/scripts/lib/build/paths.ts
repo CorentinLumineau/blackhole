@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import * as path from 'path';
 
 export const root = path.resolve(import.meta.dirname, '../../..');
@@ -78,13 +78,60 @@ export const COMMITTED_TARGET_TREES: CommittedTargetTree[] = [
   { id: 'gemini-distribution', paths: [`${DISTRIBUTION_ROOT}/`] },
 ];
 
+/** Hand-authored standalone skills: each `src/skills/<name>/` ships verbatim as `skills/<name>/`
+ * in every tree that carries `skills/shadcn/`. */
+export const STANDALONE_SKILLS_DIR = path.join(srcDir, 'skills');
+
+/** Names a standalone skill may never take: they would shadow a bundled skill. */
+export const RESERVED_SKILL_NAMES = ['blackhole', 'shadcn'] as const;
+
+const SKILL_NAME_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
+
+/**
+ * Sorted standalone skill directory names under `skillsSrc` (`[]` when absent). Every name is
+ * validated before any caller uses it in a filesystem path, so a name can never carry `..`, a
+ * separator or a leading dot into `cpSync` or `cleanDir`.
+ */
+export const listStandaloneSkillNames = (skillsSrc: string = STANDALONE_SKILLS_DIR): string[] => {
+  if (!existsSync(skillsSrc)) return [];
+  const names: string[] = [];
+  for (const entry of readdirSync(skillsSrc, { withFileTypes: true })) {
+    if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
+    const name = entry.name;
+    if (!SKILL_NAME_PATTERN.test(name)) {
+      throw new Error(`standalone skill "${name}": directory name must match ${SKILL_NAME_PATTERN}`);
+    }
+    if ((RESERVED_SKILL_NAMES as readonly string[]).includes(name)) {
+      throw new Error(`standalone skill "${name}": name is reserved for a bundled skill`);
+    }
+    if (entry.isSymbolicLink()) throw new Error(`standalone skill "${name}": a symlinked skill directory is refused`);
+    const skillMd = path.join(skillsSrc, name, 'SKILL.md');
+    if (!existsSync(skillMd)) throw new Error(`standalone skill "${name}": missing ${skillMd}`);
+    const declared = /^name:\s*(\S+)\s*$/m.exec(readFileSync(skillMd, 'utf-8').split(/^---\s*$/m)[1] ?? '')?.[1];
+    if (declared !== name) {
+      throw new Error(`standalone skill "${name}": SKILL.md frontmatter name "${declared ?? ''}" must equal the directory name`);
+    }
+    names.push(name);
+  }
+  return names.sort();
+};
+
 /**
  * The `.claude/` subdirs the build rewrites. The rest of `.claude/` (settings.json, progress.md,
  * initiatives/, maintainer-only skills) is hand-maintained state the build never cleans.
  */
-export const CLAUDE_NATIVE_GENERATED_DIRS = ['agents', 'rules', 'skills/blackhole', 'skills/shadcn', 'hooks', 'workflows'].map(
-  (d) => `${CLAUDE_NATIVE_ROOT}/${d}`,
-);
+export const claudeNativeGeneratedDirs = (standaloneNames: readonly string[]): string[] =>
+  [
+    'agents',
+    'rules',
+    'skills/blackhole',
+    'skills/shadcn',
+    'hooks',
+    'workflows',
+    ...standaloneNames.map((n) => `skills/${n}`),
+  ].map((d) => `${CLAUDE_NATIVE_ROOT}/${d}`);
+
+export const CLAUDE_NATIVE_GENERATED_DIRS = claudeNativeGeneratedDirs(listStandaloneSkillNames());
 
 /** Root file the build writes and removes outside any tree directory. */
 const ROOT_GENERATED_FILE = 'SKILL.md';
@@ -94,16 +141,18 @@ const ROOT_GENERATED_FILE = 'SKILL.md';
  * a trailing `/` is a directory prefix, anything else an exact file. The claude-native tree is
  * narrowed to `CLAUDE_NATIVE_GENERATED_DIRS`.
  */
-export const GENERATED_BUILD_PATHS: readonly string[] = [
+export const generatedBuildPaths = (standaloneNames: readonly string[]): readonly string[] => [
   ...COMMITTED_TARGET_TREES.flatMap((t) =>
-    t.id === 'claude-native' ? CLAUDE_NATIVE_GENERATED_DIRS.map((d) => `${d}/`) : t.paths,
+    t.id === 'claude-native' ? claudeNativeGeneratedDirs(standaloneNames).map((d) => `${d}/`) : t.paths,
   ),
   ROOT_GENERATED_FILE,
 ];
 
+export const GENERATED_BUILD_PATHS: readonly string[] = generatedBuildPaths(listStandaloneSkillNames());
+
 /** True when `file` lies in a tree `bun run build` regenerates from `src/` and `templates/`. */
-export const isGeneratedBuildPath = (file: string): boolean =>
-  GENERATED_BUILD_PATHS.some((g) => (g.endsWith('/') ? file.startsWith(g) : file === g));
+export const isGeneratedBuildPath = (file: string, generated: readonly string[] = GENERATED_BUILD_PATHS): boolean =>
+  generated.some((g) => (g.endsWith('/') ? file.startsWith(g) : file === g));
 
 /**
  * True when `repoRoot` is a checkout whose own build produces the trees `isGeneratedBuildPath`

@@ -15,7 +15,9 @@ whether or not this gate is active.
     the PR description. No code path skips this when `task_type: bugfix` is present — same
     "no bypass" shape as `planner.md`'s Design Track `needs_design` gate. Also append this
     Decision Record as a `decision_records[]` row with `kind: "root-cause"` in the return JSON —
-    see `implementer-schemas.md` § `decision_records[]` for the row shape.
+    see `implementer-schemas.md` § `decision_records[]` for the row shape. A fix that only
+    suppresses the symptom (guard, retry, swallow, special-case) is refused (`V-FIX-01`): the
+    Decision Record must name the root cause, otherwise return `status: blocked`.
 *   **PR-body exit check (`V-FIX-01`, BLOCK at the reviewer)**: the record's three lines (Root
     cause identified / Alternatives considered / Why this fix) go under a
     `## Root-Cause Decision Record` heading in the PR body when the PR is opened. Before reporting,
