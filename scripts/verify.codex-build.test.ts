@@ -348,6 +348,32 @@ describe('evaluateCodexAgentFiles', () => {
       fs.rmSync(destRoot, { recursive: true, force: true });
     }
   });
+
+  test('fails when codex-skills is missing a bundled template or cites a bare template path in skills or agents', () => {
+    const destRoot = makeTempDir();
+    try {
+      populateCodexFixtureTree(destRoot);
+      const agentFiles = codexAgentFiles(destRoot);
+      fs.rmSync(path.join(destRoot, 'codex-skills', 'templates', 'status-dashboard', 'index.html'));
+      fs.appendFileSync(
+        path.join(destRoot, 'codex-skills', 'blackhole', 'SKILL.md'),
+        '\nRead `templates/companion-files/README.md`.\n',
+        'utf-8',
+      );
+      fs.appendFileSync(
+        path.join(destRoot, 'codex-agents', agentFiles[0]),
+        '\n  Read `templates/status-dashboard/index.html`.\n',
+        'utf-8',
+      );
+      const skillErrors = evaluateCodexSkillFile(destRoot, agentFiles, AGENT_YAML_FILES.size);
+      expect(skillErrors.some((e) => e.includes('missing bundled template templates/status-dashboard/index.html'))).toBe(true);
+      expect(skillErrors.some((e) => e.includes('cites bare templates/companion-files/README.md'))).toBe(true);
+      const agentErrors = evaluateCodexAgentFiles(destRoot, agentFiles, AGENT_YAML_FILES.size);
+      expect(agentErrors.some((e) => e.includes('cites bare templates/status-dashboard/index.html'))).toBe(true);
+    } finally {
+      fs.rmSync(destRoot, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('codexBuildResultsAfterExec', () => {

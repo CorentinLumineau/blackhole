@@ -23,7 +23,7 @@ import {
   buildClaudeMarketplace,
   buildAgentPluginsManifest,
 } from './manifests.ts';
-import { compileGeminiTree, compileCodexTree, copySensitiveFilePatterns, copyCursorCloudConfig, writeGeminiManifest, copyBundledSkills, copyWorkflows } from './trees.ts';
+import { compileGeminiTree, compileCodexTree, copySensitiveFilePatterns, copyTemplatesDir, copyCursorCloudConfig, writeGeminiManifest, copyBundledSkills, copyWorkflows } from './trees.ts';
 import { stripBlackholeGuardHooks } from './claude-native-settings.ts';
 import { finalizeClaudePluginBundle } from './claude-plugin-runtime.ts';
 import { finalizeAntigravityPluginBundle, finalizeAntigravityWorkspaceSkill } from './antigravity-plugin-runtime.ts';
@@ -91,6 +91,7 @@ export const compileCursorTarget = () => {
   processFile(path.join(srcDir, 'SKILL.md'), path.join(root, '.cursor', 'skills', 'blackhole', 'SKILL.md'), cursorAgentDir, cursorVcodesPath, 'cursor');
   compileFolder('references', path.join(root, 'skills', 'blackhole', 'references'), cursorAgentDir, cursorVcodesPath, 'cursor');
   compileFolder('references', path.join(root, '.cursor', 'skills', 'blackhole', 'references'), cursorAgentDir, cursorVcodesPath, 'cursor');
+  copyTemplatesDir(path.join(root, '.cursor'));
   finalizeCursorBundle(path.join(root, '.cursor'));
 };
 
@@ -235,7 +236,7 @@ export const compileCodexTarget = (buildCodex: boolean) => {
   fs.writeFileSync(path.join(root, 'codex-marketplace.json'), JSON.stringify(codexMarketplaceJson, null, 2), 'utf-8');
 };
 
-/** Skill + references only for agent-plugins.org — no rules/, templates/, agents/, or hooks/. */
+/** Skill + references + bundled templates for agent-plugins.org — no rules/, agents/, or mcp.json. */
 export const compileAgentPluginsSkillTree = (
   destRoot: string,
   agentDir: string,
@@ -247,15 +248,22 @@ export const compileAgentPluginsSkillTree = (
     path.join(destRoot, 'skills', 'blackhole', 'SKILL.md'),
     agentDir,
     rulesPath,
-    'skills'
+    'skills',
+    false,
+    false,
+    false,
+    destRoot
   );
   compileFolder(
     'references',
     path.join(destRoot, 'skills', 'blackhole', 'references'),
     agentDir,
     rulesPath,
-    'skills'
+    'skills',
+    false,
+    destRoot
   );
+  copyTemplatesDir(destRoot);
   copyBundledSkills(destRoot, 'skills', skillsSrc);
 };
 

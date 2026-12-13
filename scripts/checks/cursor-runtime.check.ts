@@ -46,6 +46,7 @@ export const evaluateCursorRuntime = (cursorRoot: string, repoRoot: string = roo
     destRoot: cursorRoot,
     repoRoot,
     extraEntrypoints: CURSOR_HOOK_SCRIPT_ENTRYPOINTS,
+    checkBundledTemplates: true,
   }),
   ...evaluateCursorHookTemplates(repoRoot),
 ];

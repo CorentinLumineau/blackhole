@@ -1,9 +1,11 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { walkFilesAbs } from '../fs.ts';
-import { rewriteBundledTemplatePaths, unrewrittenTemplatePathErrors } from './bundled-templates.ts';
+import { REWRITABLE_EXTENSIONS, isRewritableFile, missingBundledTemplateErrors, rewriteBundledTemplatePaths, unrewrittenTemplatePathErrors } from './bundled-templates.ts';
 import { root, srcDir } from './paths.ts';
-import { copySensitiveFilePatterns } from './trees.ts';
+import { copySensitiveFilePatterns, copyTemplatesDir } from './trees.ts';
+
+export { REWRITABLE_EXTENSIONS, isRewritableFile };
 
 // Shared runtime script-closure, invocation-rewriting, and parity-check helpers used by all
 // harness plugin targets (Claude, Antigravity, Cursor, Codex, and agent-plugins).
@@ -32,12 +34,6 @@ export const AGENT_PLUGINS_ROOT_NOTE =
   '(the directory three levels above this `SKILL.md`, i.e. `dirname "$(dirname "$(dirname <path-to-SKILL.md>)")"`). ' +
   'In consumer repos, set `BLACKHOLE_PLUGIN_ROOT` to that directory so every `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/...` ' +
   'command resolves to the bundled scripts there.\n';
-
-/** File extensions rewritten and scanned for repo-relative script invocations. */
-export const REWRITABLE_EXTENSIONS = ['.md', '.mdc', '.yaml'] as const;
-
-export const isRewritableFile = (filePath: string): boolean =>
-  REWRITABLE_EXTENSIONS.some((ext) => filePath.endsWith(ext));
 
 // `bun scripts/x.ts`, `bun run scripts/x.ts`, or `bun run --cwd <dir> scripts/x.ts`. The `--cwd`
 // pin names the tree the script operates on (cwd-pin-guard.check.ts) and is kept as written; only
@@ -116,14 +112,14 @@ export const copyRuntimeScripts = (
   }
 };
 
-/** Rewrites script invocations in every `.md`, `.mdc`, and `.yaml` file under `dir`. */
+/** Rewrites script invocations (and bundled template paths when `templateRootPrefix` is set) in every `.md`, `.mdc`, and `.yaml` file under `dir`. */
 export const rewriteDirScriptInvocations = (dir: string, shellExpr: string, templateRootPrefix?: string): void => {
   if (!fs.existsSync(dir)) return;
   for (const file of walkFilesAbs(dir)) {
     if (!isRewritableFile(file)) continue;
     const before = fs.readFileSync(file, 'utf-8');
     const rewritten = rewriteScriptInvocationsWithExpr(before, shellExpr);
-    const after = templateRootPrefix && file.endsWith('.md') ? rewriteBundledTemplatePaths(rewritten, templateRootPrefix) : rewritten;
+    const after = templateRootPrefix ? rewriteBundledTemplatePaths(rewritten, templateRootPrefix) : rewritten;
     if (after !== before) fs.writeFileSync(file, after, 'utf-8');
   }
 };
@@ -163,6 +159,7 @@ export const finalizePluginRuntimeBundle = (opts: FinalizePluginRuntimeOptions):
   const repoRoot = opts.repoRoot ?? root;
   copyRuntimeScripts(opts.destRoot, repoRoot, opts.extraEntrypoints);
   if (opts.copyPatterns) copySensitiveFilePatterns(opts.destRoot);
+  if (opts.templateRootPrefix) copyTemplatesDir(opts.destRoot, repoRoot);
   for (const dir of opts.rewriteDirs ?? [opts.destRoot]) {
     rewriteDirScriptInvocations(dir, opts.shellExpr, opts.templateRootPrefix);
   }
@@ -241,23 +238,27 @@ export const pluginRuntimeErrors = (opts: PluginRuntimeCheckOptions): string[] =
       }
     }
   }
-  if (opts.checkBundledTemplates) errors.push(...unrewrittenTemplatePathErrors(opts.destRoot, opts.label));
+  if (opts.checkBundledTemplates) {
+    errors.push(...missingBundledTemplateErrors(opts.destRoot, opts.label, repoRoot));
+    for (const dir of scanDirs) errors.push(...unrewrittenTemplatePathErrors(dir, opts.label, relBase));
+  }
   return errors;
 };
 
-/** Finalizes `.cursor/`: bundles runtime scripts + Cursor hook scripts, copies file-patterns.json, rewrites `.md`/`.mdc`, and adds SKILL.md note. */
+/** Finalizes `.cursor/`: bundles runtime scripts + Cursor hook scripts, copies file-patterns.json and templates, rewrites `.md`/`.mdc`, and adds SKILL.md note. */
 export const finalizeCursorBundle = (cursorRoot: string, repoRoot: string = root): void =>
   finalizePluginRuntimeBundle({
     destRoot: cursorRoot,
     shellExpr: CURSOR_PLUGIN_ROOT_SHELL_EXPR,
     repoRoot,
     extraEntrypoints: CURSOR_HOOK_SCRIPT_ENTRYPOINTS,
+    templateRootPrefix: '${BLACKHOLE_PLUGIN_ROOT:-.cursor}',
     copyPatterns: true,
     skillPath: path.join(cursorRoot, 'skills', 'blackhole', 'SKILL.md'),
     skillNote: CURSOR_PLUGIN_ROOT_NOTE,
   });
 
-/** Finalizes Codex (`codex-skills/` + `codex-agents/`): bundles scripts in `codex-skills/`, rewrites `.md`/`.yaml`, and adds SKILL.md note. */
+/** Finalizes Codex (`codex-skills/` + `codex-agents/`): bundles scripts and templates in `codex-skills/`, rewrites `.md`/`.yaml`, and adds SKILL.md note. */
 export const finalizeCodexBundle = (rootDir: string, repoRoot: string = root): void => {
   const codexSkillsRoot = path.join(rootDir, 'codex-skills');
   finalizePluginRuntimeBundle({
@@ -265,17 +266,19 @@ export const finalizeCodexBundle = (rootDir: string, repoRoot: string = root): v
     rewriteDirs: [codexSkillsRoot, path.join(rootDir, 'codex-agents')],
     shellExpr: CODEX_PLUGIN_ROOT_SHELL_EXPR,
     repoRoot,
+    templateRootPrefix: '${BLACKHOLE_PLUGIN_ROOT:-codex-skills}',
     skillPath: path.join(codexSkillsRoot, 'blackhole', 'SKILL.md'),
     skillNote: CODEX_PLUGIN_ROOT_NOTE,
   });
 };
 
-/** Finalizes `plugins/blackhole-agent-plugins/`: bundles scripts, copies file-patterns.json, rewrites `.md`, and adds SKILL.md note. */
+/** Finalizes `plugins/blackhole-agent-plugins/`: bundles scripts and templates, copies file-patterns.json, rewrites `.md`, and adds SKILL.md note. */
 export const finalizeAgentPluginsBundle = (destRoot: string, repoRoot: string = root): void =>
   finalizePluginRuntimeBundle({
     destRoot,
     shellExpr: DEFAULT_PLUGIN_ROOT_SHELL_EXPR,
     repoRoot,
+    templateRootPrefix: '${BLACKHOLE_PLUGIN_ROOT:-.}',
     copyPatterns: true,
     skillPath: path.join(destRoot, 'skills', 'blackhole', 'SKILL.md'),
     skillNote: AGENT_PLUGINS_ROOT_NOTE,

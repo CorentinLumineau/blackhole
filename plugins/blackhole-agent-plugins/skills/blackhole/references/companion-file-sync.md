@@ -4,8 +4,8 @@ Mercure-parity reference for the implementer's **Companion-file Sync** gate (`im
 § Companion-file Sync). Repairs root companion files that the read-only reviewer flags as
 `V-ADA-01` / root `V-ADA-05` — in the **same PR** that triggers them, not as a follow-up.
 
-Templates are read from `templates/companion-files/{name}.template` (never inlined in agent
-prompts). Substitution rules match `templates/companion-files/README.md` and `src/SKILL.md`
+Templates are read from `${BLACKHOLE_PLUGIN_ROOT:-.}/templates/companion-files/{name}.template` (never inlined in agent
+prompts). Substitution rules match `${BLACKHOLE_PLUGIN_ROOT:-.}/templates/companion-files/README.md` and `src/SKILL.md`
 Phase 0 step 2: `{project-name}` from `.blackhole/config.json` `repo` (`owner/repo-name` →
 `repo-name`), or `basename(repoRoot)` when `repo` is absent or has no `/`.
 
@@ -49,7 +49,7 @@ false (no drive-by repairs).
 Helper: `needsArchitectureRepair(repoRoot, diffPaths)` in `scripts/lib/companion-file-sync.ts`.
 
 **Repair**: `createArchitectureFromTemplate` — copy
-`templates/companion-files/ARCHITECTURE.md.template` → `ARCHITECTURE.md` with
+`${BLACKHOLE_PLUGIN_ROOT:-.}/templates/companion-files/ARCHITECTURE.md.template` → `ARCHITECTURE.md` with
 `{project-name}` substitution. **Never overwrite** an existing file.
 
 ### Root `V-ADA-05` — `AGENTS.md` absent or a symlink not pointing at `CLAUDE.md`
@@ -70,7 +70,7 @@ combined in `runCompanionFileSync`.
 
 **Repair**: `repairAgentsSymlink` — a distinct regular (non-symlink) `AGENTS.md` is left
 untouched (returns `[]`, no writes). Otherwise, ensure `CLAUDE.md` exists (from
-`templates/companion-files/AGENTS.md.template` if absent, skip-if-exists), then replace
+`${BLACKHOLE_PLUGIN_ROOT:-.}/templates/companion-files/AGENTS.md.template` if absent, skip-if-exists), then replace
 `AGENTS.md` with symlink `AGENTS.md` → `CLAUDE.md` (remove a broken symlink first). Symlink
 only — no copy fallback.
 
