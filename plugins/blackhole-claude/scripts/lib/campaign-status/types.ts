@@ -82,8 +82,29 @@ export type QueueIssue = {
    */
   adopted?: { pr: number; head_ref: string; at: string; stage: 'plan' | 'carry' | 'done'; plan_attempts?: number };
   milestone_plan_id?: string;
+  /** The initiative and the one of its milestones that has claimed this issue (`queue.initiatives`); both or neither. Distinct from the forge `milestone` title and from `milestone_plan_id`. */
+  initiative?: string;
+  milestone_id?: string;
   /** Parsed from the forge body's `Pareto:` line by the forge sync (`scripts/lib/pareto.ts`); absent when unscored. `scored_at`/`rationale`/`basis` are written by `scripts/pareto-score.ts apply` and kept by the sync while the forge line is unchanged. */
   pareto?: { gain: number; effort: number; priority: number; scored_at?: string; rationale?: string; basis?: ScoreBasis };
+};
+
+export type InitiativeMilestone = {
+  id: string;
+  issues: number[];
+  touch_paths?: string[];
+  /** Ids of milestones of the same initiative; acyclic. */
+  depends_on?: string[];
+  pr?: number | null;
+  status: string;
+  /** Listed issues that left the milestone (closed, claimed elsewhere, moved); `issues` is never edited. */
+  dropped?: Array<{ issue: number; reason: string; at: string }>;
+};
+
+export type Initiative = {
+  topic: string;
+  status: string;
+  milestones: InitiativeMilestone[];
 };
 
 export type QueueJson = {
@@ -92,6 +113,8 @@ export type QueueJson = {
   /** Owner pins: the run takes these first (`planWave`). */
   user_queue_order?: number[];
   issues?: Record<string, QueueIssue>;
+  /** Optional: milestone-sized bundles of issues, keyed by initiative id (`queue-dag.md` § Root-level fields). */
+  initiatives?: Record<string, Initiative>;
 };
 
 export type LedgerFinding = {
@@ -362,6 +385,24 @@ export type StatusState = {
   next_action: string;
 };
 
+/** One milestone of an initiative as `--json` reports it; counts come from the queue entries, never the forge. */
+export type InitiativeMilestoneReport = {
+  id: string;
+  status: string;
+  pr: number | null;
+  /** Issues the milestone lists. */
+  issues: number;
+  /** Listed issues whose queue entry is merged or closed. */
+  merged: number;
+  /** Listed issues neither done nor dropped; one absent from the queue counts as open. */
+  open: number;
+  dropped: Array<{ issue: number; reason: string; at: string }>;
+  /** `depends_on` milestone ids that are not merged. */
+  blocked_by: string[];
+};
+
+export type InitiativeReport = { id: string; topic: string; status: string; milestones: InitiativeMilestoneReport[] };
+
 export type StatusReport = {
   schema_version: 1;
   generated_at: string;
@@ -371,6 +412,8 @@ export type StatusReport = {
     started_at: string | null;
     queue_refreshed_at: string | null;
   };
+  /** The queue's `initiatives` with per-milestone state; `[]` when the queue has none. Additive. */
+  initiatives: InitiativeReport[];
   /** The banner: running / waiting on you / idle / done, or stale when the state is old. Additive. */
   state: StatusState;
   /** Stale-state and never-published lines, empty when all is well. Additive. */

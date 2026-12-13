@@ -100,7 +100,7 @@ deferred → open        (deferred_to_issue closed WITHOUT the work shipping —
 **Reconciliation (issue #809)**: nothing previously reconciled a `deferred` finding once its
 `deferred_to_issue` target closed — the ledger's never-drop invariant was enforced at filing time
 (§ Write protocol step 5) but not at closure time. `scripts/checks/deferred-reconciliation.check.ts`
-(`V-DEFER-01`, advisory — see `blackhole-vcodes.md`) surfaces every `deferred` row whose target has
+(`V-DEFER-01` — see `blackhole-vcodes.md`: `BLOCK` when an unreconciled `BLOCK` deferral targets a closed issue in `queue.json`, advisory for non-`BLOCK` and untracked deferrals) surfaces every `deferred` row whose target has
 closed (`queue.json` status `merged`/`closed`, or the target is absent from `queue.json` entirely —
 an "untracked" category) with no `reconciled_at` set, at the same per-turn cadence as forge sync
 (`forge-sync.md` § Native auto-sync). `scripts/triage-deferred-findings.ts` is the one-time
