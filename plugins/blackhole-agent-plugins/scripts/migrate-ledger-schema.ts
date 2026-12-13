@@ -164,25 +164,41 @@ export function migrateFindings(
   return { migrated, changed };
 }
 
-function readCampaignRepo(ledgerPath: string): string | undefined {
+function readCampaignRepo(ledgerPath: string): { repo?: string; note?: string } {
   const configPath = path.join(path.dirname(ledgerPath), 'config.json');
-  if (!fs.existsSync(configPath)) return undefined;
+  if (!fs.existsSync(configPath)) {
+    return {
+      note: `migrate-ledger-schema: note: sibling config.json not found (${configPath}); same-repo deferred_to_issue URLs will not be coerced to issue numbers`,
+    };
+  }
   try {
-    const config = readJsonFile(configPath, configPath) as { repo?: unknown };
-    const repo = typeof config.repo === 'string' ? config.repo.trim() : '';
-    return repo !== '' ? repo : undefined;
+    const config = readJsonFile(configPath, configPath);
+    const rawRepo =
+      config !== null && typeof config === 'object' ? (config as { repo?: unknown }).repo : undefined;
+    const repo = typeof rawRepo === 'string' ? rawRepo.trim() : '';
+    if (repo !== '') return { repo };
+    return {
+      note: `migrate-ledger-schema: note: sibling config.json lacks a non-empty "repo" (${configPath}); same-repo deferred_to_issue URLs will not be coerced to issue numbers`,
+    };
   } catch {
-    return undefined;
+    return {
+      note: `migrate-ledger-schema: note: sibling config.json could not be read (${configPath}); same-repo deferred_to_issue URLs will not be coerced to issue numbers`,
+    };
   }
 }
 
 // Isolated from main() so the test suite can exercise the full archive-snapshot + .tmp +
 // validateStateWrite + atomic-mv protocol (`blackhole-state.md` § Write protocol) against a
 // temp-dir fixture, never the live `.blackhole/findings-ledger.json`.
-export function runMigration(livePath: string, archiveDir: string): { before: number; changed: number } {
+export function runMigration(
+  livePath: string,
+  archiveDir: string,
+  opts: { onNote?: (note: string) => void } = {},
+): { before: number; changed: number } {
   const live = readJsonFile(livePath, livePath) as { findings: unknown[]; [key: string]: unknown };
   const before = live.findings.length;
-  const repo = readCampaignRepo(livePath);
+  const { repo, note } = readCampaignRepo(livePath);
+  if (note) opts.onNote?.(note);
 
   const { migrated, changed } = migrateFindings(live.findings, { repo });
 
@@ -251,7 +267,9 @@ export function resolveLedgerPaths(argv: string[]): { livePath: string; archiveD
 if (import.meta.main) {
   try {
     const { livePath, archiveDir } = resolveLedgerPaths(process.argv.slice(2));
-    const { before, changed } = runMigration(livePath, archiveDir);
+    const { before, changed } = runMigration(livePath, archiveDir, {
+      onNote: (note) => console.error(note),
+    });
     console.log(`migrate-ledger-schema: ${changed}/${before} rows changed`);
   } catch (error) {
     const message = (error instanceof Error ? error.message : String(error)).split('\n')[0];

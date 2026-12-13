@@ -14,6 +14,11 @@ export function countLedgerByStatus(findings: LedgerFinding[]) {
 export const QUEUE_STATUSES: readonly string[] = ['blocked', 'ready', 'in-flight', 'merged', 'closed'];
 export const QUEUE_PHASES: readonly string[] = ['handle', 'plan', 'implement', 'review', 'done'];
 
+// The documented `status` values of an `initiatives` entry and of one of its milestones (`queue-dag.md` § Root-level fields).
+// `state-write-guard.ts` refuses any other value.
+export const INITIATIVE_STATUSES: readonly string[] = ['proposed', 'active', 'done'];
+export const MILESTONE_STATUSES: readonly string[] = ['pending', 'in-flight', 'merged', 'closed'];
+
 // Terminal queue statuses — single source shared by every "is this issue active?" check
 // (groupIssuesByPhase, computeWaves). Adding a new terminal status here keeps the dashboard
 // sections and the wave computation in agreement (prevents a silent active/done split).
