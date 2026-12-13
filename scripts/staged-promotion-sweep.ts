@@ -4,16 +4,17 @@ import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { readJsonFile } from './lib/fs.ts';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
-import { sweepStaged } from './lib/staged-promotion-sweep.ts';
+import { resolveDocsGovernanceActive } from './lib/carry-staged-artifacts.ts';
+import { evaluatePreMergeStagedGate, sweepStaged } from './lib/staged-promotion-sweep.ts';
 
-// Read-only, advisory post-merge sweep of `.blackhole/staged/*` (V-AUTO-02, post-merge leg). It
+// Read-only, advisory post-merge sweep and pre-merge gate of `.blackhole/staged/*` (V-AUTO-02). It
 // never writes queue.json or the ledger (single-writer invariant); the orchestrator applies rows.
 // Invoke with Bun's own `--cwd <abs repo-root>`, which pins module resolution to the worktree.
-const KNOWN_KEYS = ['campaign-dir', 'repo-root', 'ref', 'package-root', 'issue'];
+const KNOWN_KEYS = ['campaign-dir', 'repo-root', 'ref', 'package-root', 'issue', 'check', 'config'];
 
 function usage(): never {
   console.error(
-    'Usage: bun run --cwd <abs repo-root> scripts/staged-promotion-sweep.ts --campaign-dir <abs .blackhole> --repo-root <abs> [--ref origin/main] [--package-root <dir>] [--issue <N>]',
+    'Usage: bun run --cwd <abs repo-root> scripts/staged-promotion-sweep.ts --campaign-dir <abs .blackhole> --repo-root <abs> [--ref origin/main] [--package-root <dir>] [--issue <N>] [--check] [--config <abs config.json>]',
   );
   process.exit(2);
 }
@@ -22,10 +23,34 @@ function main(): void {
   const flags = parseFlags(process.argv.slice(2));
   if (unknownFlagKeys(flags, KNOWN_KEYS).length > 0) usage();
   if (typeof flags['campaign-dir'] !== 'string' || typeof flags['repo-root'] !== 'string') usage();
+  if ('check' in flags && flags.check !== true) usage();
+  if (flags.check === true && typeof flags.issue !== 'string') {
+    console.error('staged-promotion-sweep: --check requires --issue <N> (an unscoped gate would let one issue block every merge)');
+    usage();
+  }
+  if ('config' in flags && typeof flags.config !== 'string') usage();
   const campaignDir = flags['campaign-dir'] as string;
   const repoRoot = flags['repo-root'] as string;
   const ref = typeof flags.ref === 'string' ? flags.ref : 'origin/main';
   const packageRoot = typeof flags['package-root'] === 'string' ? flags['package-root'] : undefined;
+  const checkMode = flags.check === true;
+
+  if (checkMode) {
+    const configPath = typeof flags.config === 'string' ? flags.config : path.join(campaignDir, 'config.json');
+    if (fs.existsSync(configPath)) {
+      let active: boolean;
+      try {
+        active = resolveDocsGovernanceActive(configPath);
+      } catch (error) {
+        console.error(`staged-promotion-sweep: cannot read ${configPath}: ${error instanceof Error ? error.message : String(error)}`);
+        process.exit(1);
+      }
+      if (!active) {
+        process.stdout.write('[]\n');
+        return;
+      }
+    }
+  }
 
   const issueFilter = typeof flags.issue === 'string' ? flags.issue : undefined;
   const stagedRoot = path.join(campaignDir, 'staged');
@@ -68,8 +93,17 @@ function main(): void {
     }
   };
 
-  const rows = sweepStaged({ manifests, queue, targetExists, stagedPathExists, readTarget, readStaged, packageRoot });
+  const rows = sweepStaged({ manifests, queue, targetExists, stagedPathExists, readTarget, readStaged, packageRoot, repoRoot });
   process.stdout.write(`${JSON.stringify(rows)}\n`);
+  if (checkMode) {
+    const gate = evaluatePreMergeStagedGate(rows);
+    if (!gate.ok) {
+      for (const message of gate.messages) {
+        console.error(`staged-promotion-sweep: ${message}`);
+      }
+      process.exit(1);
+    }
+  }
 }
 
 if (import.meta.main) {
