@@ -3,10 +3,16 @@ import * as path from 'path';
 import { root, type CheckResult } from './check-utils.ts';
 import {
   AGENTS_BUILD_AGENT_DIR,
+  AGENTS_BUILD_ROOT,
+  AGENT_PLUGINS_DISTRIBUTION_ROOT,
   CLAUDE_DISTRIBUTION_AGENT_DIR,
   CLAUDE_DISTRIBUTION_CITED_AGENT_DIR,
+  CLAUDE_DISTRIBUTION_ROOT,
+  CLAUDE_NATIVE_ROOT,
+  DISTRIBUTION_ROOT,
 } from '../lib/build/paths.ts';
 import { AGENT_MD_FILES } from '../lib/build/facts.ts';
+import { scanCompiledReferenceTree } from '../lib/check-common.ts';
 
 // V-AGENTDIR-01: compiled agent markdown must cite skills/blackhole/ paths that resolve under
 // each platform target's agent-dir prefix. Codex YAML agents are out of scope — citations use a
@@ -42,6 +48,18 @@ export const AGENT_DIR_CITATION_TARGETS = [
     // Cited under the install-path placeholder; on disk the bundle lives at its repo path.
     diskPrefix: { cited: CLAUDE_DISTRIBUTION_CITED_AGENT_DIR, disk: CLAUDE_DISTRIBUTION_AGENT_DIR },
   },
+] as const;
+
+/** Compiled reference trees checked under V-AGENTDIR-01 (Codex is checked under V-CODEX-04). */
+export const COMPILED_REFERENCE_SCAN_TARGETS = [
+  { label: 'skills (flat root)', refsDir: 'references', allowCursorAgentPaths: false },
+  { label: 'cursor (skills)', refsDir: 'skills/blackhole/references', allowCursorAgentPaths: true },
+  { label: 'cursor (mirror)', refsDir: '.cursor/skills/blackhole/references', allowCursorAgentPaths: true },
+  { label: 'claude (native)', refsDir: path.join(CLAUDE_NATIVE_ROOT, 'skills', 'blackhole', 'references'), allowCursorAgentPaths: false },
+  { label: 'claude distribution', refsDir: path.join(CLAUDE_DISTRIBUTION_ROOT, 'skills', 'blackhole', 'references'), allowCursorAgentPaths: false },
+  { label: 'gemini workspace', refsDir: path.join(AGENTS_BUILD_ROOT, 'skills', 'blackhole', 'references'), allowCursorAgentPaths: false },
+  { label: 'gemini distribution', refsDir: path.join(DISTRIBUTION_ROOT, 'skills', 'blackhole', 'references'), allowCursorAgentPaths: false },
+  { label: 'agent-plugins', refsDir: path.join(AGENT_PLUGINS_DISTRIBUTION_ROOT, 'skills', 'blackhole', 'references'), allowCursorAgentPaths: false },
 ] as const;
 
 const CITATION_PATH_RE = /(?:\$\{CLAUDE_PLUGIN_ROOT\})?[\w./-]*skills\/blackhole\/[\w./-]+/g;
@@ -126,6 +144,19 @@ const checkAgentDirCitations = (): CheckResult => {
       )) {
         errors.push(`${target.label} ${v.file}: ${v.citation} — ${v.reason}`);
       }
+    }
+  }
+
+  for (const refTarget of COMPILED_REFERENCE_SCAN_TARGETS) {
+    const refsPath = path.join(root, refTarget.refsDir);
+    if (!fs.existsSync(refsPath)) {
+      errors.push(`${refTarget.label}: missing ${refTarget.refsDir}/`);
+      continue;
+    }
+    for (const violation of scanCompiledReferenceTree(refsPath, root, {
+      allowCursorAgentPaths: refTarget.allowCursorAgentPaths,
+    })) {
+      errors.push(`${refTarget.label} ${violation}`);
     }
   }
 
