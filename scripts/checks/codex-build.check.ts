@@ -146,9 +146,7 @@ export const evaluateCodexAgentFiles = (
     }
   }
   const codexRefsDir = path.join(rootDir, 'codex-skills', 'blackhole', 'references');
-  if (fs.existsSync(codexRefsDir)) {
-    agentErrors.push(...scanCompiledReferenceTree(codexRefsDir, rootDir));
-  }
+  if (fs.existsSync(codexRefsDir)) agentErrors.push(...scanCompiledReferenceTree(codexRefsDir, rootDir));
   agentErrors.push(...unrewrittenInvocationErrorsForDir(agentsDir, 'Codex bundle', rootDir));
   agentErrors.push(...unrewrittenTemplatePathErrors(agentsDir, 'Codex bundle', rootDir));
   return agentErrors;
@@ -194,27 +192,17 @@ const checkCodexBuildExec = (): CheckResult => {
 
 const checkCodexManifest = (): CheckResult => toCheckResult('V-CODEX-02', evaluateCodexManifest(root));
 
-const checkCodexSkillFile = (): CheckResult => {
-  const agentFiles = codexAgentFileList();
-  return toCheckResult(
-    'V-CODEX-03',
-    evaluateCodexSkillFile(root, agentFiles, AGENT_YAML_FILES.size),
-  );
-};
+const checkCodexSkillFile = (): CheckResult =>
+  toCheckResult('V-CODEX-03', evaluateCodexSkillFile(root, codexAgentFileList(), AGENT_YAML_FILES.size));
 
 const checkCodexAgentFiles = (): CheckResult =>
-  toCheckResult(
-    'V-CODEX-04',
-    evaluateCodexAgentFiles(root, codexAgentFileList(), AGENT_YAML_FILES.size),
-  );
+  toCheckResult('V-CODEX-04', evaluateCodexAgentFiles(root, codexAgentFileList(), AGENT_YAML_FILES.size));
 
-const checkCodexBuild = (): CheckResult[] => {
-  const execResult = checkCodexBuildExec();
-  return codexBuildResultsAfterExec(execResult, [
+const checkCodexBuild = (): CheckResult[] =>
+  codexBuildResultsAfterExec(checkCodexBuildExec(), [
     checkCodexManifest(),
     checkCodexSkillFile(),
     checkCodexAgentFiles(),
   ]);
-};
 
 export const runChecks = (): CheckResult[] => [...checkCodexBuild()];
