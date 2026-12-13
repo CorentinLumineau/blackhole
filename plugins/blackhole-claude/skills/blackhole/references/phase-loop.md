@@ -188,6 +188,16 @@ Then run `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plug
    places (consumer `merge-pr.sh` / Pattern B included), `bun run --cwd <abs repo-root> "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/check-review-independence.ts --ledger <abs findings-ledger.json> --pr <P> --head <sha>`
    with `--cwd` equal to the repo root and `--head` the PR's current head; exit non-zero blocks
    merge (`merge-gate.md` § Review independence).
+2.6. **Staged artifact promotion gate (pre-merge & pre-closure, mandatory when `docs_governance.enabled` resolves `true`)**:
+   before merging the PR (step 4) or closing the issue without a PR, run the read-only gate
+   `bun run --cwd <abs repo-root> "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/staged-promotion-sweep.ts --campaign-dir <abs .blackhole> --repo-root <abs repo-root> --ref <PR head SHA or target branch> --issue N --check [--package-root <issue N's plan package_root>]`.
+   Exit `0` means every entry in `.blackhole/staged/N/manifest.json` is carried on `--ref` (or
+   carries an explicit non-empty `waiver_reason`), or no manifest exists, or `docs_governance.enabled`
+   is not `true`. Exit `1` **blocks merge and issue closure**: do not call `gh pr merge` or close
+   the issue; route back to the worker to carry each missing `target_path` named in stderr via
+   `scripts/carry-staged-artifacts.ts` (or record an explicit `waiver_reason` on the manifest
+   entry). When `--package-root` is omitted, verified monorepo workspace package roots (`apps/*`,
+   `services/*`, `packages/*`) are inferred per entry.
 3. Run the project's build command in main clone (if applicable)
 4. **Low-risk automerge gate** (`merge-risk.md`), then merge. Snapshot the PR's
    files (`gh pr diff <n> --name-status`) and run
@@ -281,7 +291,7 @@ For issue N, PR P:
 - `fixed-in-pr` → `resolved`, `resolved_at` set
 - `open` BLOCK on merged files → file new issue or `resolved` if obsolete
 - `deferred` → keep until deferred issue merges
-- Run `bun run --cwd <abs repo-root> "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/staged-promotion-sweep.ts --campaign-dir <abs .blackhole> --repo-root <abs repo-root> --issue N [--package-root <issue N's plan package_root>]` (read-only; `--issue` scopes the sweep to the merged issue so its own package root applies). Each `unpromoted_merged` or `target_outside_allowlist` row is a `V-AUTO-02` ledger row, deferred to a forge issue per never-drop; `legacy_manifest_shape` and `manifest_unreadable` rows are reported, not repaired
+- Run `bun run --cwd <abs repo-root> "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/staged-promotion-sweep.ts --campaign-dir <abs .blackhole> --repo-root <abs repo-root> --issue N [--package-root <issue N's plan package_root>]` (read-only; `--issue` scopes the sweep to the merged issue, and when `--package-root` is omitted, verified monorepo workspace package roots under `apps/*`, `services/*`, `packages/*` are inferred per entry). Each remaining `unpromoted_merged` or `target_outside_allowlist` row is recorded as a `V-AUTO-02` finding in `.blackhole/findings-ledger.json`, deferred to a forge issue per never-drop; `legacy_manifest_shape` and `manifest_unreadable` rows are reported, not repaired
 - **Lifecycle-debt step** (gated on `docs_governance.enabled` resolving `true`): for each `campaign.repos[]` root (the single repo when there is no `repos[]`), read that root's `.blackhole/doc-health.json` `lifecycle_debt` (refreshed per `blackhole-state.md` § Doc-Health Signal). When `lifecycle_debt > 0`, write one findings-ledger row (`V-DOCHEALTH-03`) for that root and defer it to a forge issue per never-drop, titled `docs-lifecycle: lifecycle debt`, through the filing commands of the Docs-lifecycle archival sweep bullet below using `pareto_line=$(bun "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/pareto-file.ts line --gain 4 --effort 2) || exit 1` and `pareto_label=$(bun "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/pareto-file.ts label --gain 4 --effort 2) || exit 1` (Priority 36). The issue body asks the implementer for one docs PR split by folder band, not one PR per doc. If an open issue with that title already exists for the root, update its body instead of opening a second. Runs once per root per campaign: skip a root that already holds a ledger row for this step with `deferred_to_issue` set or its issue open
 - Under `merge_mode: leave-open`, `fixed-in-pr` rows stay `fixed-in-pr` (not
   `resolved`) until the later forge-sync observes the real external merge —

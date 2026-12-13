@@ -477,4 +477,82 @@ describe('migrate-ledger-schema CLI (--ledger flag)', () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  test('prints a one-line stderr note when sibling config.json is missing, lacks repo, or is unreadable; silent when repo is set', () => {
+    const url = 'https://github.com/CorentinLumineau/monorepo/issues/5512';
+    const makeLedger = (dir: string) => {
+      const target = path.join(dir, 'findings-ledger.json');
+      fs.writeFileSync(
+        target,
+        JSON.stringify({
+          findings: [
+            { id: 'F-1', issue_ref: 100, pr_ref: null, status: 'deferred', deferred_to_issue: url },
+          ],
+        }),
+      );
+      return target;
+    };
+
+    const dirMissing = makeTempDir('migrate-ledger-noconfig-');
+    const dirNoRepo = makeTempDir('migrate-ledger-norepo-');
+    const dirBlankRepo = makeTempDir('migrate-ledger-blankrepo-');
+    const dirBadJson = makeTempDir('migrate-ledger-badconfig-');
+    const dirWithRepo = makeTempDir('migrate-ledger-withrepo-');
+    try {
+      // Missing config.json
+      const targetMissing = makeLedger(dirMissing);
+      const rMissing = runCli(['--ledger', targetMissing]);
+      expect(rMissing.exitCode).toBe(0);
+      const missingLines = rMissing.stderr.toString().trim().split('\n');
+      expect(missingLines).toHaveLength(1);
+      expect(missingLines[0]).toContain('config.json');
+      expect(missingLines[0]).toContain('deferred_to_issue');
+      expect(JSON.parse(fs.readFileSync(targetMissing, 'utf-8')).findings[0].deferred_to_issue).toBe(url);
+
+      // config.json missing repo key
+      fs.writeFileSync(path.join(dirNoRepo, 'config.json'), JSON.stringify({}));
+      const targetNoRepo = makeLedger(dirNoRepo);
+      const rNoRepo = runCli(['--ledger', targetNoRepo]);
+      expect(rNoRepo.exitCode).toBe(0);
+      const noRepoLines = rNoRepo.stderr.toString().trim().split('\n');
+      expect(noRepoLines).toHaveLength(1);
+      expect(noRepoLines[0]).toContain('config.json');
+      expect(noRepoLines[0]).toContain('repo');
+      expect(noRepoLines[0]).toContain('deferred_to_issue');
+      expect(JSON.parse(fs.readFileSync(targetNoRepo, 'utf-8')).findings[0].deferred_to_issue).toBe(url);
+
+      // config.json with whitespace-only repo
+      fs.writeFileSync(path.join(dirBlankRepo, 'config.json'), JSON.stringify({ repo: '   ' }));
+      const targetBlankRepo = makeLedger(dirBlankRepo);
+      const rBlankRepo = runCli(['--ledger', targetBlankRepo]);
+      expect(rBlankRepo.exitCode).toBe(0);
+      const blankRepoLines = rBlankRepo.stderr.toString().trim().split('\n');
+      expect(blankRepoLines).toHaveLength(1);
+      expect(blankRepoLines[0]).toContain('repo');
+      expect(blankRepoLines[0]).toContain('deferred_to_issue');
+
+      // Malformed config.json
+      fs.writeFileSync(path.join(dirBadJson, 'config.json'), '{not-json');
+      const targetBadJson = makeLedger(dirBadJson);
+      const rBadJson = runCli(['--ledger', targetBadJson]);
+      expect(rBadJson.exitCode).toBe(0);
+      const badJsonLines = rBadJson.stderr.toString().trim().split('\n');
+      expect(badJsonLines).toHaveLength(1);
+      expect(badJsonLines[0]).toContain('config.json');
+      expect(badJsonLines[0]).toContain('deferred_to_issue');
+
+      // config.json with valid repo -> no stderr note, URL coerced to number
+      fs.writeFileSync(path.join(dirWithRepo, 'config.json'), JSON.stringify({ repo: 'CorentinLumineau/monorepo' }));
+      const targetWithRepo = makeLedger(dirWithRepo);
+      const rWithRepo = runCli(['--ledger', targetWithRepo]);
+      expect(rWithRepo.exitCode).toBe(0);
+      expect(rWithRepo.stderr.toString().trim()).toBe('');
+      expect(rWithRepo.stdout.toString()).toContain('1/1 rows changed');
+      expect(JSON.parse(fs.readFileSync(targetWithRepo, 'utf-8')).findings[0].deferred_to_issue).toBe(5512);
+    } finally {
+      for (const dir of [dirMissing, dirNoRepo, dirBlankRepo, dirBadJson, dirWithRepo]) {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  });
 });

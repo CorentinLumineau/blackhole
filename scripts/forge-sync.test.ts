@@ -4,6 +4,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { collectStatusReport } from './campaign-status.ts';
+import { findLedgerSchemaDrift } from './checks/ledger-schema.check.ts';
 import { runForgeSync, summaryLine } from './forge-sync.ts';
 import { ISSUE_LIMIT } from './lib/pareto-score.ts';
 import { fakeForge, prRow } from './lib/campaign-status/forge-fake.ts';
@@ -525,5 +526,129 @@ describe('forge-sync recheck of blocked entries', () => {
     const r = await runForgeSync(campaign(), { adapter: forge, now: NOW, dryRun: true });
     expect(r.rechecked).toHaveLength(1);
     expect(fs.readFileSync(path.join(campaign(), 'queue.json'), 'utf8')).toBe(before);
+  });
+});
+
+describe('forge-sync ledger reconciliation', () => {
+  const ledgerPath = () => path.join(campaign(), 'findings-ledger.json');
+  const ledgerArchives = () => {
+    const archiveDir = path.join(campaign(), 'archive');
+    if (!fs.existsSync(archiveDir)) return [];
+    return fs.readdirSync(archiveDir).filter((f) => f.startsWith('findings-ledger-'));
+  };
+
+  test('reconciles matched, unmatched and BLOCK rows through installStateFile with a pre-mutation snapshot', async () => {
+    fs.writeFileSync(
+      path.join(campaign(), 'queue.json'),
+      JSON.stringify({
+        issues: {
+          '1': { title: 'Fix V-DRY-01 duplication', status: 'ready', phase: 'review', pr: 10 },
+          '2': { title: 'Unrelated docs cleanup', status: 'ready', phase: 'handle', pr: null },
+          '3': { title: 'Still active feature', status: 'ready', phase: 'implement', pr: null },
+        },
+      }),
+    );
+    const originalLedger = {
+      refreshed_at: '2026-11-01T00:00:00.000Z',
+      next_id: 6,
+      findings: [
+        { id: 'F-00001', vcode: 'V-DRY-01', severity: 'WARN', file: 'lib/a.ts', issue_ref: 1, pr_ref: 10, status: 'open', deferred_to_issue: null },
+        { id: 'F-00002', vcode: 'V-KISS-01', severity: 'WARN', file: 'lib/b.ts', issue_ref: 2, pr_ref: null, status: 'open', deferred_to_issue: null },
+        { id: 'F-00003', vcode: 'V-SEC-01', severity: 'BLOCK', file: 'lib/auth.ts', issue_ref: 2, pr_ref: null, status: 'open', deferred_to_issue: null },
+        { id: 'F-00004', vcode: 'V-DRY-01', severity: 'WARN', file: 'lib/c.ts', issue_ref: 3, pr_ref: null, status: 'deferred', deferred_to_issue: 1 },
+        { id: 'F-00005', vcode: 'V-DOC-01', severity: 'INFO', file: 'README.md', issue_ref: 3, pr_ref: null, status: 'open', deferred_to_issue: null },
+      ],
+    };
+    fs.writeFileSync(ledgerPath(), JSON.stringify(originalLedger, null, 2));
+
+    const forge = fakeForge({
+      issues: [
+        issue(1, { title: 'Fix V-DRY-01 duplication', state: 'CLOSED' }),
+        issue(2, { title: 'Unrelated docs cleanup', state: 'CLOSED' }),
+        issue(3, { title: 'Still active feature', state: 'OPEN' }),
+      ],
+      prs: { all: [prRow(10, { state: 'MERGED', mergedAt: NOW, body: 'Closes #1' })] },
+    });
+
+    const r = await runForgeSync(campaign(), { adapter: forge, now: NOW });
+    expect(r.ledgerReconciled).toEqual({
+      deferredExamined: 1,
+      deferredResolved: 1,
+      deferredReopened: 0,
+      deferredUntracked: 0,
+      openExamined: 3,
+      openResolved: 1,
+      openManualTriage: 2,
+      changed: 4,
+    });
+    expect(summaryLine(r, {})).toContain('ledger: 2 resolved, 2 manual-triage');
+
+    // Pre-mutation snapshot archived through installStateFile, no stray .tmp
+    const snapshots = ledgerArchives();
+    expect(snapshots).toHaveLength(1);
+    expect(JSON.parse(fs.readFileSync(path.join(campaign(), 'archive', snapshots[0]!), 'utf8'))).toEqual(originalLedger);
+    expect(fs.readdirSync(campaign()).filter((f) => f.endsWith('.tmp'))).toEqual([]);
+
+    const updated = read('findings-ledger.json') as { refreshed_at: string; findings: Array<Record<string, unknown>> };
+    expect(updated.refreshed_at).toBe(NOW);
+    expect(findLedgerSchemaDrift(updated.findings)).toEqual([]);
+
+    const byId = Object.fromEntries(updated.findings.map((f) => [String(f.id), f]));
+    expect(byId['F-00001']).toMatchObject({ status: 'resolved', reconciled_at: NOW, reconciliation_rule: 'closed-pr-title-match' });
+    expect(byId['F-00002']).toMatchObject({ status: 'open', reconciled_at: NOW, reconciliation_rule: 'manual-triage' });
+    expect(byId['F-00003']).toMatchObject({ status: 'open', severity: 'BLOCK', reconciled_at: NOW, reconciliation_rule: 'manual-triage' });
+    expect(byId['F-00004']).toMatchObject({ status: 'resolved', reconciled_at: NOW, reconciliation_rule: 'closed-pr-title-match' });
+    expect(byId['F-00005']).toMatchObject({ status: 'open' });
+    expect(byId['F-00005'].reconciled_at).toBeUndefined();
+  });
+
+  test('a no-change sync leaves the ledger untouched (content, mtime and archive)', async () => {
+    fs.writeFileSync(
+      path.join(campaign(), 'queue.json'),
+      JSON.stringify({ issues: { '3': { title: 'Still active feature', status: 'ready', phase: 'implement', pr: null } } }),
+    );
+    const raw = JSON.stringify({
+      refreshed_at: '2026-11-01T00:00:00.000Z',
+      next_id: 2,
+      findings: [
+        { id: 'F-00001', vcode: 'V-DOC-01', severity: 'INFO', file: 'README.md', issue_ref: 3, pr_ref: null, status: 'open', deferred_to_issue: null },
+      ],
+    });
+    fs.writeFileSync(ledgerPath(), raw);
+    const past = new Date('2026-01-01T00:00:00.000Z');
+    fs.utimesSync(ledgerPath(), past, past);
+    const mtimeBefore = fs.statSync(ledgerPath()).mtimeMs;
+
+    const forge = fakeForge({ issues: [issue(3, { title: 'Still active feature', state: 'OPEN' })], prs: { all: [] } });
+    const r = await runForgeSync(campaign(), { adapter: forge, now: NOW });
+
+    expect(r.ledgerReconciled?.changed).toBe(0);
+    expect(summaryLine(r, {})).not.toContain('ledger:');
+    expect(fs.readFileSync(ledgerPath(), 'utf8')).toBe(raw);
+    expect(fs.statSync(ledgerPath()).mtimeMs).toBe(mtimeBefore);
+    expect(ledgerArchives()).toEqual([]);
+  });
+
+  test('--dry-run reports reconciliation counts without modifying the ledger or archive', async () => {
+    fs.writeFileSync(
+      path.join(campaign(), 'queue.json'),
+      JSON.stringify({ issues: { '1': { title: 'Fix V-DRY-01 duplication', status: 'ready', phase: 'handle', pr: null } } }),
+    );
+    const raw = JSON.stringify({
+      refreshed_at: '2026-11-01T00:00:00.000Z',
+      next_id: 2,
+      findings: [
+        { id: 'F-00001', vcode: 'V-DRY-01', severity: 'WARN', file: 'lib/a.ts', issue_ref: 1, pr_ref: null, status: 'open', deferred_to_issue: null },
+      ],
+    });
+    fs.writeFileSync(ledgerPath(), raw);
+
+    const forge = fakeForge({ issues: [issue(1, { title: 'Fix V-DRY-01 duplication', state: 'CLOSED' })], prs: { all: [] } });
+    const r = await runForgeSync(campaign(), { adapter: forge, now: NOW, dryRun: true });
+
+    expect(r.ledgerReconciled?.openResolved).toBe(1);
+    expect(r.ledgerReconciled?.changed).toBe(1);
+    expect(fs.readFileSync(ledgerPath(), 'utf8')).toBe(raw);
+    expect(ledgerArchives()).toEqual([]);
   });
 });
