@@ -286,6 +286,40 @@ describe('evaluateCodexAgentFiles', () => {
     }
   });
 
+  test('fails when codex-skills reference leaks .cursor/agents/, retired bc-<role>, or empty ## section', () => {
+    const destRoot = makeTempDir();
+    try {
+      populateCodexFixtureTree(destRoot);
+      const agentFiles = codexAgentFiles(destRoot);
+      const badRef = path.join(destRoot, 'codex-skills', 'blackhole', 'references', 'bad-ref.md');
+      fs.writeFileSync(
+        badRef,
+        '# Bad\n\n## Coordinator usage\n\n## Spawn\n\nAttach `.cursor/agents/bc-<role>.md`.\n',
+        'utf-8',
+      );
+      const errors = evaluateCodexAgentFiles(destRoot, agentFiles, AGENT_YAML_FILES.size);
+      expect(errors.some((e) => e.includes('bad-ref.md') && e.includes('.cursor/agents/'))).toBe(true);
+      expect(errors.some((e) => e.includes('bad-ref.md') && e.includes('bc-<role>'))).toBe(true);
+      expect(errors.some((e) => e.includes('bad-ref.md') && e.includes('empty section "## Coordinator usage"'))).toBe(true);
+    } finally {
+      fs.rmSync(destRoot, { recursive: true, force: true });
+    }
+  });
+
+  test('exempts companion-file-sync.md from .cursor/agents/ leak check in codex-skills references', () => {
+    const destRoot = makeTempDir();
+    try {
+      populateCodexFixtureTree(destRoot);
+      const agentFiles = codexAgentFiles(destRoot);
+      const exemptRef = path.join(destRoot, 'codex-skills', 'blackhole', 'references', 'companion-file-sync.md');
+      fs.writeFileSync(exemptRef, '# Companion-file Sync\n\n## Triggers\n\n- `.cursor/agents/`\n', 'utf-8');
+      const errors = evaluateCodexAgentFiles(destRoot, agentFiles, AGENT_YAML_FILES.size);
+      expect(errors.some((e) => e.includes('companion-file-sync.md'))).toBe(false);
+    } finally {
+      fs.rmSync(destRoot, { recursive: true, force: true });
+    }
+  });
+
   test('fails when codex-agents YAML contains an unrewritten script invocation', () => {
     const destRoot = makeTempDir();
     try {

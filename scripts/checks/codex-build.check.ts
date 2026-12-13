@@ -4,7 +4,12 @@ import { root, type CheckResult } from './check-utils.ts';
 import { readJsonFile } from '../lib/fs.ts';
 import { AGENT_YAML_FILES } from '../lib/build/facts.ts';
 import { codexTreeErrors, hasInstructionsBlock } from '../tree-shape.ts';
-import { leakedPlatformConditionalMarkers, runFullBuildOnce, walkMdFilesAbs } from '../lib/check-common.ts';
+import {
+  leakedPlatformConditionalMarkers,
+  runFullBuildOnce,
+  scanCompiledReferenceTree,
+  walkMdFilesAbs,
+} from '../lib/check-common.ts';
 import { pluginRuntimeErrors, unrewrittenInvocationErrorsForDir } from '../lib/build/plugin-runtime.ts';
 import { unrewrittenTemplatePathErrors } from '../lib/build/bundled-templates.ts';
 
@@ -139,6 +144,10 @@ export const evaluateCodexAgentFiles = (
         agentErrors.push(`${rel}: contains raw platform conditional (${leaked.join(', ')})`);
       }
     }
+  }
+  const codexRefsDir = path.join(rootDir, 'codex-skills', 'blackhole', 'references');
+  if (fs.existsSync(codexRefsDir)) {
+    agentErrors.push(...scanCompiledReferenceTree(codexRefsDir, rootDir));
   }
   agentErrors.push(...unrewrittenInvocationErrorsForDir(agentsDir, 'Codex bundle', rootDir));
   agentErrors.push(...unrewrittenTemplatePathErrors(agentsDir, 'Codex bundle', rootDir));

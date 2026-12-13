@@ -48,7 +48,6 @@ const AGENT_SURFACE_PREFIXES = [
   '.cursor/rules/',
   '.claude/agents/',
   'codex-agents/',
-  'codex-skills/blackhole/agents/',
 ] as const;
 
 const AGENT_SURFACE_ROOT_FILES = new Set(['AGENTS.md', 'CLAUDE.md']);
