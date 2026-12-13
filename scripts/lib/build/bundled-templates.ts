@@ -3,6 +3,12 @@ import * as path from 'path';
 import { walkFilesAbs } from '../fs.ts';
 import { BUNDLED_TEMPLATE_SUBDIRS } from './links.ts';
 
+/** File extensions rewritten and scanned for repo-relative script invocations and bare template paths. */
+export const REWRITABLE_EXTENSIONS = ['.md', '.mdc', '.yaml'] as const;
+
+export const isRewritableFile = (filePath: string): boolean =>
+  REWRITABLE_EXTENSIONS.some((ext) => filePath.endsWith(ext));
+
 // Bare bundled template paths (`templates/companion-files/...` or `templates/status-dashboard/...`)
 // not already preceded by a path/variable prefix (`../`, `${CLAUDE_PLUGIN_ROOT}/`, etc.).
 export const BUNDLED_TEMPLATE_PATH_RE = new RegExp(
@@ -14,14 +20,46 @@ export const BUNDLED_TEMPLATE_PATH_RE = new RegExp(
 export const rewriteBundledTemplatePaths = (content: string, pluginRootPrefix: string): string =>
   content.replace(BUNDLED_TEMPLATE_PATH_RE, (_m, rel: string) => `${pluginRootPrefix}/templates/${rel}`);
 
-/** Compiled markdown lines under `destRoot` that still cite a bare bundled `templates/…` path after the rewrite. */
-export const unrewrittenTemplatePathErrors = (destRoot: string, bundleLabel = 'Claude bundle'): string[] => {
+const compareStrings = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/** Reports any file under `repoRoot/templates/{companion-files,status-dashboard}/` missing from `destRoot`. */
+export const missingBundledTemplateErrors = (
+  destRoot: string,
+  bundleLabel: string,
+  repoRoot: string,
+): string[] => {
   const errors: string[] = [];
-  for (const file of walkFilesAbs(destRoot)) {
-    if (!file.endsWith('.md')) continue;
+  for (const sub of BUNDLED_TEMPLATE_SUBDIRS) {
+    const srcSub = path.join(repoRoot, 'templates', sub);
+    if (!fs.existsSync(srcSub)) continue;
+    const relFiles = walkFilesAbs(srcSub)
+      .map((srcFile) => path.relative(repoRoot, srcFile).split(path.sep).join('/'))
+      .sort(compareStrings);
+    for (const rel of relFiles) {
+      if (!fs.existsSync(path.join(destRoot, rel))) {
+        errors.push(`${bundleLabel}: missing bundled template ${rel}`);
+      }
+    }
+  }
+  return errors;
+};
+
+/** Compiled `.md`/`.mdc`/`.yaml` lines under `dir` that still cite a bare bundled `templates/…` path after the rewrite. */
+export const unrewrittenTemplatePathErrors = (
+  dir: string,
+  bundleLabel = 'Claude bundle',
+  relBase: string = dir,
+): string[] => {
+  if (!fs.existsSync(dir)) return [];
+  const errors: string[] = [];
+  const entries = walkFilesAbs(dir)
+    .filter(isRewritableFile)
+    .map((file) => ({ file, rel: path.relative(relBase, file).split(path.sep).join('/') }))
+    .sort((a, b) => compareStrings(a.rel, b.rel));
+  for (const { file, rel } of entries) {
     fs.readFileSync(file, 'utf-8').split('\n').forEach((line, i) => {
       for (const match of line.matchAll(BUNDLED_TEMPLATE_PATH_RE)) {
-        errors.push(`${bundleLabel}: ${path.relative(destRoot, file)}:${i + 1} cites bare templates/${match[1]}`);
+        errors.push(`${bundleLabel}: ${rel}:${i + 1} cites bare templates/${match[1]}`);
       }
     });
   }

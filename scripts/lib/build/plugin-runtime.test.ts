@@ -69,6 +69,26 @@ describe('rewriteDirScriptInvocations & unrewrittenInvocationErrorsForDir', () =
       );
     });
   });
+
+  test('rewrites bare bundled template paths across .md, .mdc, and .yaml files when templateRootPrefix is set', () => {
+    withTempDir('plugin-runtime-tpl-exts', (dir) => {
+      fs.writeFileSync(path.join(dir, 'doc.md'), 'See `templates/companion-files/README.md`.\n');
+      fs.writeFileSync(path.join(dir, 'doc-governance.mdc'), 'See `templates/companion-files/journeys.md.template`.\n');
+      fs.writeFileSync(path.join(dir, 'coordinator.yaml'), 'instructions: |\n  Open `templates/status-dashboard/index.html`.\n');
+
+      rewriteDirScriptInvocations(dir, CURSOR_PLUGIN_ROOT_SHELL_EXPR, '${BLACKHOLE_PLUGIN_ROOT:-.cursor}');
+
+      expect(fs.readFileSync(path.join(dir, 'doc.md'), 'utf-8')).toContain(
+        '${BLACKHOLE_PLUGIN_ROOT:-.cursor}/templates/companion-files/README.md',
+      );
+      expect(fs.readFileSync(path.join(dir, 'doc-governance.mdc'), 'utf-8')).toContain(
+        '${BLACKHOLE_PLUGIN_ROOT:-.cursor}/templates/companion-files/journeys.md.template',
+      );
+      expect(fs.readFileSync(path.join(dir, 'coordinator.yaml'), 'utf-8')).toContain(
+        '${BLACKHOLE_PLUGIN_ROOT:-.cursor}/templates/status-dashboard/index.html',
+      );
+    });
+  });
 });
 
 describe('finalizePluginRuntimeBundle & pluginRuntimeErrors', () => {

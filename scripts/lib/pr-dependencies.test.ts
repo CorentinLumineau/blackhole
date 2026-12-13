@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { DEFAULT_GH_CONCURRENCY, getGhConcurrencyLimit } from './forge-adapter/cli.ts';
 import type { DependencyRef } from './forge-adapter/types.ts';
 import { PRE_PR_READ_BUDGET, planPrDependencies, syncPrDependencies, type PlanInput, type PrDepsIssue } from './pr-dependencies.ts';
 
@@ -385,5 +386,115 @@ describe('syncPrDependencies mirrors epic_parent as sub-issues', () => {
     expect(r.skipped).toEqual([{ kind: 'sub-issues', reason: 'unsupported: gitea has no native sub-issues' }]);
     expect(r.queue!.issues!['11']).toMatchObject({ epic_parent: 10 });
     expect(r.queue!.issues!['11']!.forge_parent).toBeUndefined();
+  });
+});
+
+describe('syncPrDependencies bounded concurrency and fail-fast', () => {
+  const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+  test('open PR reads overlap up to DEFAULT_GH_CONCURRENCY and preserve deterministic rows and errors order', async () => {
+    const count = 12;
+    const issues: Record<string, PrDepsIssue> = {};
+    const openPrs = [];
+    for (let i = 1; i <= count; i++) {
+      issues[String(i)] = open(100 + i);
+      openPrs.push({ number: 100 + i, headRefName: `blackhole/issue-${i}`, baseRefName: 'main', state: 'OPEN' });
+    }
+    let active = 0;
+    let peak = 0;
+    const adapter = {
+      forge: 'github',
+      repo: REPO,
+      prList: async () => openPrs,
+      issueList: async () => [],
+      getDependencies: async (target: { issue: number; pr: number | null }) => {
+        active++;
+        peak = Math.max(peak, active);
+        // Reverse latency so higher issue numbers finish before lower ones.
+        await delay((count + 1 - target.issue) * 4);
+        active--;
+        if (target.issue === 3 || target.issue === 9) throw new Error(`read-fail-${target.issue}`);
+        return { native: true, blockedBy: [] };
+      },
+      setDependencies: async (_t: unknown, refs: DependencyRef[]) => ({ native: true, blockedBy: refs }),
+      getSubIssues: async () => ({ supported: true, children: [] }),
+    } as never;
+
+    const r = await syncPrDependencies(adapter, { issues }, { apply: false, repo: REPO, queuePath: 'q.json' });
+    expect(peak).toBeGreaterThan(1);
+    expect(peak).toBeLessThanOrEqual(Math.min(DEFAULT_GH_CONCURRENCY, getGhConcurrencyLimit()));
+    expect(r.rows.map((row) => row.issue)).toEqual([1, 2, 4, 5, 6, 7, 8, 10, 11, 12]);
+    expect(r.errors).toEqual([
+      '#3 (PR #103): reading dependencies failed: read-fail-3',
+      '#9 (PR #109): reading dependencies failed: read-fail-9',
+    ]);
+  });
+
+  test('a 403 error during pre-PR reads aborts without dispatching remaining queued items', async () => {
+    const issues: Record<string, PrDepsIssue> = { '1': { status: 'ready' } };
+    for (let n = 2; n <= 41; n++) issues[String(n)] = { status: 'ready', depends_on: [1] };
+    const dispatched: number[] = [];
+    const adapter = {
+      forge: 'github',
+      repo: REPO,
+      prList: async () => [],
+      issueList: async () => [],
+      getDependencies: async (target: { issue: number; pr: number | null }) => {
+        dispatched.push(target.issue);
+        await delay(15);
+        if (target.issue === 3) throw new Error('gh: API rate limit exceeded (HTTP 403)');
+        return { native: true, blockedBy: [] };
+      },
+      setDependencies: async (_t: unknown, refs: DependencyRef[]) => ({ native: true, blockedBy: refs }),
+      getSubIssues: async () => ({ supported: true, children: [] }),
+    } as never;
+
+    const q = { issues };
+    const before = JSON.stringify(q);
+    await expect(syncPrDependencies(adapter, q, { apply: true, repo: REPO, queuePath: 'q.json', now: 't' })).rejects.toThrow('HTTP 403');
+    expect(JSON.stringify(q)).toBe(before);
+    expect(dispatched.length).toBeLessThan(PRE_PR_READ_BUDGET);
+    expect(dispatched.length).toBeLessThanOrEqual(DEFAULT_GH_CONCURRENCY * 2);
+  });
+
+  test('benchmark: 12 simulated 100ms getDependencies and 12 simulated 100ms getSubIssues complete in < 600ms', async () => {
+    const issues: Record<string, PrDepsIssue> = {};
+    const openPrs = [];
+    for (let i = 1; i <= 12; i++) {
+      issues[String(i)] = open(100 + i, { epic_parent: 200 + i });
+      openPrs.push({ number: 100 + i, headRefName: `blackhole/issue-${i}`, baseRefName: 'main', state: 'OPEN' });
+    }
+    let active = 0;
+    let peak = 0;
+    const adapter = {
+      forge: 'github',
+      repo: REPO,
+      prList: async () => openPrs,
+      issueList: async () => [],
+      getDependencies: async () => {
+        active++;
+        peak = Math.max(peak, active);
+        await delay(100);
+        active--;
+        return { native: true, blockedBy: [] };
+      },
+      setDependencies: async (_t: unknown, refs: DependencyRef[]) => ({ native: true, blockedBy: refs }),
+      getSubIssues: async () => {
+        active++;
+        peak = Math.max(peak, active);
+        await delay(100);
+        active--;
+        return { supported: true, children: [] };
+      },
+    } as never;
+
+    const start = performance.now();
+    const r = await syncPrDependencies(adapter, { issues }, { apply: false, repo: REPO, queuePath: 'q.json' });
+    const elapsed = performance.now() - start;
+
+    expect(r.rows).toHaveLength(12);
+    expect(r.sub_issue_rows).toHaveLength(12);
+    expect(peak).toBe(DEFAULT_GH_CONCURRENCY);
+    expect(elapsed).toBeLessThan(600);
   });
 });

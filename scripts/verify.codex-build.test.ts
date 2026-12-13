@@ -286,6 +286,40 @@ describe('evaluateCodexAgentFiles', () => {
     }
   });
 
+  test('fails when codex-skills reference leaks .cursor/agents/, retired bc-<role>, or empty ## section', () => {
+    const destRoot = makeTempDir();
+    try {
+      populateCodexFixtureTree(destRoot);
+      const agentFiles = codexAgentFiles(destRoot);
+      const badRef = path.join(destRoot, 'codex-skills', 'blackhole', 'references', 'bad-ref.md');
+      fs.writeFileSync(
+        badRef,
+        '# Bad\n\n## Coordinator usage\n\n## Spawn\n\nAttach `.cursor/agents/bc-<role>.md`.\n',
+        'utf-8',
+      );
+      const errors = evaluateCodexAgentFiles(destRoot, agentFiles, AGENT_YAML_FILES.size);
+      expect(errors.some((e) => e.includes('bad-ref.md') && e.includes('.cursor/agents/'))).toBe(true);
+      expect(errors.some((e) => e.includes('bad-ref.md') && e.includes('bc-<role>'))).toBe(true);
+      expect(errors.some((e) => e.includes('bad-ref.md') && e.includes('empty section "## Coordinator usage"'))).toBe(true);
+    } finally {
+      fs.rmSync(destRoot, { recursive: true, force: true });
+    }
+  });
+
+  test('exempts companion-file-sync.md from .cursor/agents/ leak check in codex-skills references', () => {
+    const destRoot = makeTempDir();
+    try {
+      populateCodexFixtureTree(destRoot);
+      const agentFiles = codexAgentFiles(destRoot);
+      const exemptRef = path.join(destRoot, 'codex-skills', 'blackhole', 'references', 'companion-file-sync.md');
+      fs.writeFileSync(exemptRef, '# Companion-file Sync\n\n## Triggers\n\n- `.cursor/agents/`\n', 'utf-8');
+      const errors = evaluateCodexAgentFiles(destRoot, agentFiles, AGENT_YAML_FILES.size);
+      expect(errors.some((e) => e.includes('companion-file-sync.md'))).toBe(false);
+    } finally {
+      fs.rmSync(destRoot, { recursive: true, force: true });
+    }
+  });
+
   test('fails when codex-agents YAML contains an unrewritten script invocation', () => {
     const destRoot = makeTempDir();
     try {
@@ -310,6 +344,32 @@ describe('evaluateCodexAgentFiles', () => {
       const errors = evaluateCodexSkillFile(destRoot, agentFiles, AGENT_YAML_FILES.size);
       expect(errors.some((e) => e.includes('missing hooks/patterns/file-patterns.json'))).toBe(true);
       expect(errors.some((e) => e.includes('missing runtime script scripts/usage.ts'))).toBe(true);
+    } finally {
+      fs.rmSync(destRoot, { recursive: true, force: true });
+    }
+  });
+
+  test('fails when codex-skills is missing a bundled template or cites a bare template path in skills or agents', () => {
+    const destRoot = makeTempDir();
+    try {
+      populateCodexFixtureTree(destRoot);
+      const agentFiles = codexAgentFiles(destRoot);
+      fs.rmSync(path.join(destRoot, 'codex-skills', 'templates', 'status-dashboard', 'index.html'));
+      fs.appendFileSync(
+        path.join(destRoot, 'codex-skills', 'blackhole', 'SKILL.md'),
+        '\nRead `templates/companion-files/README.md`.\n',
+        'utf-8',
+      );
+      fs.appendFileSync(
+        path.join(destRoot, 'codex-agents', agentFiles[0]),
+        '\n  Read `templates/status-dashboard/index.html`.\n',
+        'utf-8',
+      );
+      const skillErrors = evaluateCodexSkillFile(destRoot, agentFiles, AGENT_YAML_FILES.size);
+      expect(skillErrors.some((e) => e.includes('missing bundled template templates/status-dashboard/index.html'))).toBe(true);
+      expect(skillErrors.some((e) => e.includes('cites bare templates/companion-files/README.md'))).toBe(true);
+      const agentErrors = evaluateCodexAgentFiles(destRoot, agentFiles, AGENT_YAML_FILES.size);
+      expect(agentErrors.some((e) => e.includes('cites bare templates/status-dashboard/index.html'))).toBe(true);
     } finally {
       fs.rmSync(destRoot, { recursive: true, force: true });
     }
