@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import * as childProcess from 'child_process';
 import { EventEmitter } from 'events';
+import { DEFAULT_GH_CONCURRENCY, getGhConcurrencyLimit, setGhConcurrencyLimit } from './cli.ts';
 import {
   isUnavailable,
   parseBodyRefs,
@@ -98,52 +99,73 @@ function fakeForge(opts: { native: boolean; holds?: (ref: DependencyRef) => bool
 }
 
 describe('readDependencies / writeDependencies', () => {
-  test('the read is native edges plus body lines, each once, each tagged with its channel', () => {
+  test('the read is native edges plus body lines, each once, each tagged with its channel', async () => {
     const f = fakeForge({ native: true, edges: [issue(12)], body: 'Blocked by #12\nBlocked by #13' });
-    expect(readDependencies('github', REPO, T, f.channel, f.bodies)).toEqual({ native: true, blockedBy: [native(issue(12)), body(issue(13))] });
+    expect(await readDependencies('github', REPO, T, f.channel, f.bodies)).toEqual({ native: true, blockedBy: [native(issue(12)), body(issue(13))] });
   });
 
-  test('native edges are added and removed to match the set, and stray body lines are cleared', () => {
+  test('native edges are added and removed to match the set, and stray body lines are cleared', async () => {
     const f = fakeForge({ native: true, edges: [issue(12)], body: 'Closes #9\nBlocked by #13' });
-    const after = writeDependencies('github', REPO, T, [issue(14)], f.channel, f.bodies);
+    const after = await writeDependencies('github', REPO, T, [issue(14)], f.channel, f.bodies);
     expect(f.log).toEqual(['remove acme/app#12', 'add acme/app#14', 'write body']);
     expect(after).toEqual({ native: true, blockedBy: [native(issue(14))] });
     expect(f.body()).toBe('Closes #9');
   });
 
-  test('a second write of the same set writes nothing', () => {
+  test('a second write of the same set writes nothing', async () => {
     const f = fakeForge({ native: true, edges: [issue(14)] });
-    writeDependencies('github', REPO, T, [issue(14), issue(14)], f.channel, f.bodies);
+    await writeDependencies('github', REPO, T, [issue(14), issue(14)], f.channel, f.bodies);
     expect(f.log).toEqual([]);
   });
 
-  test('without a native feature every edge is a body line', () => {
+  test('without a native feature every edge is a body line', async () => {
     const f = fakeForge({ native: false });
-    const after = writeDependencies('github', REPO, T, [issue(12)], f.channel, f.bodies);
+    const after = await writeDependencies('github', REPO, T, [issue(12)], f.channel, f.bodies);
     expect(f.body()).toBe('Closes #9\n\n## Dependencies\nBlocked by #12');
     expect(after).toEqual({ native: false, blockedBy: [body(issue(12))] });
   });
 
-  test('a same-repo body line passed back without its channel tag is promoted to a native edge', () => {
+  test('a same-repo body line passed back without its channel tag is promoted to a native edge', async () => {
     const f = fakeForge({ native: true, body: 'Closes #9\nBlocked by #3' });
-    writeDependencies('github', REPO, T, [issue(3)], f.channel, f.bodies);
+    await writeDependencies('github', REPO, T, [issue(3)], f.channel, f.bodies);
     expect(f.log).toEqual(['add acme/app#3', 'write body']);
     expect(f.body()).toBe('Closes #9');
   });
 
-  test('an edge the native channel cannot hold goes to the body; an edge read from a channel stays in it', () => {
+  test('an edge the native channel cannot hold goes to the body; an edge read from a channel stays in it', async () => {
     const f = fakeForge({ native: true, holds: (r) => r.kind === 'issue', edges: [issue(4, 'other/lib')] });
-    writeDependencies('github', REPO, T, [issue(3), pr(8), native(issue(4, 'other/lib'))], f.channel, f.bodies);
+    await writeDependencies('github', REPO, T, [issue(3), pr(8), native(issue(4, 'other/lib'))], f.channel, f.bodies);
     expect(f.log).toEqual(['add acme/app#3', 'write body']);
     expect(f.body()).toBe('Closes #9\n\n## Dependencies\nBlocked by #8');
   });
 
-  test('writeDependencies with initial state performs zero extra reads and returns identical ForgeDependencies', () => {
+  test('supports async NativeDependencyChannel and BodyChannel implementations', async () => {
+    const f = fakeForge({ native: true, edges: [issue(12)], body: 'Closes #9\nBlocked by #13' });
+    const asyncNative: NativeDependencyChannel = {
+      list: async (t) => Promise.resolve(f.channel.list(t)),
+      holds: f.channel.holds,
+      add: async (t, r) => Promise.resolve(f.channel.add(t, r)),
+      remove: async (t, e) => Promise.resolve(f.channel.remove(t, e)),
+    };
+    const asyncBodies: BodyChannel = {
+      read: async (p) => Promise.resolve(f.bodies.read(p)),
+      write: async (p, text) => Promise.resolve(f.bodies.write(p, text)),
+    };
+    expect(await readDependencies('github', REPO, T, asyncNative, asyncBodies)).toEqual({
+      native: true,
+      blockedBy: [native(issue(12)), body(issue(13))],
+    });
+    const after = await writeDependencies('github', REPO, T, [issue(14)], asyncNative, asyncBodies);
+    expect(f.log).toEqual(['remove acme/app#12', 'add acme/app#14', 'write body']);
+    expect(after).toEqual({ native: true, blockedBy: [native(issue(14))] });
+  });
+
+  test('writeDependencies with initial state performs zero extra reads and returns identical ForgeDependencies', async () => {
     const f = fakeForge({ native: true, holds: (r) => r.repo === REPO && r.kind === 'issue', edges: [issue(12)], body: 'Closes #9\nBlocked by #13' });
     let listCalls = 0;
     let bodyReadCalls = 0;
-    const initialEdges = f.channel.list(T);
-    const initialBody = f.bodies.read(T.pr);
+    const initialEdges = await f.channel.list(T);
+    const initialBody = await f.bodies.read(T.pr);
     const countingNative: NativeDependencyChannel = {
       ...f.channel,
       list: (t) => (listCalls++, f.channel.list(t)),
@@ -152,7 +174,7 @@ describe('readDependencies / writeDependencies', () => {
       ...f.bodies,
       read: (p) => (bodyReadCalls++, f.bodies.read(p)),
     };
-    const after = writeDependencies(
+    const after = await writeDependencies(
       'github',
       REPO,
       T,
@@ -163,14 +185,14 @@ describe('readDependencies / writeDependencies', () => {
     );
     expect(listCalls).toBe(0);
     expect(bodyReadCalls).toBe(0);
-    expect(after).toEqual(readDependencies('github', REPO, T, f.channel, f.bodies));
+    expect(after).toEqual(await readDependencies('github', REPO, T, f.channel, f.bodies));
     expect(after).toEqual({ native: true, blockedBy: [native(issue(14)), body(issue(20, 'other/lib'))] });
 
     // Unavailable native feature (edges: null) with initial body performs zero extra reads.
     const fNoNative = fakeForge({ native: false, body: 'Closes #9' });
     let noNativeLists = 0;
     let noNativeReads = 0;
-    const afterNoNative = writeDependencies(
+    const afterNoNative = await writeDependencies(
       'github',
       REPO,
       T,
@@ -187,7 +209,7 @@ describe('readDependencies / writeDependencies', () => {
     const fPrePr = fakeForge({ native: true });
     let prePrLists = 0;
     let prePrReads = 0;
-    const afterPrePr = writeDependencies(
+    const afterPrePr = await writeDependencies(
       'github',
       REPO,
       { issue: 9, pr: null },
@@ -221,23 +243,47 @@ describe('isUnavailable', () => {
 const spies: Array<{ mockRestore(): void }> = [];
 afterEach(() => {
   while (spies.length) spies.pop()!.mockRestore();
+  setGhConcurrencyLimit(DEFAULT_GH_CONCURRENCY);
 });
 
-/** Routes the adapter's async `gh` spawns (list/view reads) through the same canned handler its sync REST writes use. */
-function bridgeAsyncSpawn(syncSpy: { getMockImplementation(): unknown }): ReturnType<typeof spyOn> {
-  const sync = syncSpy.getMockImplementation() as (cmd: string, args: string[], options: object) => { status: number; stdout: string; stderr: string };
+/** Creates a fake async child process that captures stdin before resolving via `handler`. */
+function mockAsyncSpawn(
+  handler: (cmd: string, args: string[], input?: string) => { status: number; stdout: string; stderr: string; delayMs?: number },
+): ReturnType<typeof spyOn> {
   return spyOn(childProcess, 'spawn').mockImplementation(((cmd: string, args: string[]) => {
-    const res = sync(cmd, args, {});
-    const child = new EventEmitter() as childProcess.ChildProcess & { stdout: EventEmitter; stderr: EventEmitter };
+    const child = new EventEmitter() as childProcess.ChildProcess & {
+      stdout: EventEmitter;
+      stderr: EventEmitter;
+      stdin: EventEmitter & { write: (chunk: string | Buffer) => boolean; end: (chunk?: string | Buffer) => void };
+      kill: () => boolean;
+    };
     child.stdout = new EventEmitter() as never;
     child.stderr = new EventEmitter() as never;
-    (child as unknown as { stdin: unknown }).stdin = Object.assign(new EventEmitter(), { write: () => true, end: () => {} });
-    (child as unknown as { kill: () => boolean }).kill = () => true;
-    queueMicrotask(() => {
-      if (res.stdout) child.stdout.emit('data', Buffer.from(res.stdout, 'utf-8'));
-      if (res.stderr) child.stderr.emit('data', Buffer.from(res.stderr, 'utf-8'));
-      child.emit('close', res.status, null);
-    });
+    let stdinBuf = '';
+    let dispatched = false;
+    const finish = () => {
+      if (dispatched) return;
+      dispatched = true;
+      const res = handler(cmd, args, stdinBuf || undefined);
+      const emit = () => {
+        if (res.stdout) child.stdout.emit('data', Buffer.from(res.stdout, 'utf-8'));
+        if (res.stderr) child.stderr.emit('data', Buffer.from(res.stderr, 'utf-8'));
+        child.emit('close', res.status, null);
+      };
+      if (res.delayMs && res.delayMs > 0) setTimeout(emit, res.delayMs);
+      else queueMicrotask(emit);
+    };
+    child.stdin = Object.assign(new EventEmitter(), {
+      write: (chunk: string | Buffer) => {
+        stdinBuf += String(chunk);
+        return true;
+      },
+      end: (chunk?: string | Buffer) => {
+        if (chunk !== undefined) stdinBuf += String(chunk);
+        finish();
+      },
+    }) as never;
+    child.kill = () => true;
     return child;
   }) as never);
 }
@@ -254,13 +300,16 @@ describe('GitHub getDependencies / setDependencies (REST)', () => {
     const byId = (id: number) => Number(Object.entries(ISSUES).find(([, v]) => v.id === id)![0]);
     let blockers: number[] = [12];
     let text = 'Closes #9';
+    const syncSpy = spyOn(childProcess, 'spawnSync').mockImplementation(() => {
+      throw new Error('unexpected synchronous spawnSync call');
+    });
     spies.push(
-      spyOn(childProcess, 'spawnSync').mockImplementation((_cmd, args, options) => {
-        const [, , method, endpoint] = args as string[];
-        const input = (options as { input?: string } | undefined)?.input;
+      syncSpy,
+      mockAsyncSpawn((_cmd, args, input) => {
+        const [, , method, endpoint] = args;
         calls.push(`${method} ${endpoint}${input ? ` ${input}` : ''}`);
-        const ok = (stdout: unknown) => ({ status: 0, stdout: JSON.stringify(stdout), stderr: '' }) as never;
-        const fail = (stderr: string) => ({ status: 1, stdout: '', stderr }) as never;
+        const ok = (stdout: unknown) => ({ status: 0, stdout: JSON.stringify(stdout), stderr: '' });
+        const fail = (stderr: string) => ({ status: 1, stdout: '', stderr });
         const dep = endpoint.match(/^repos\/o\/r\/issues\/(\d+)\/dependencies\/blocked_by/);
         if (dep) {
           if (mode === '404') return fail('gh: Not Found (HTTP 404)');
@@ -284,7 +333,7 @@ describe('GitHub getDependencies / setDependencies (REST)', () => {
         throw new Error(`unexpected gh api ${method} ${endpoint}`);
       }),
     );
-    return { calls, body: () => text };
+    return { calls, body: () => text, syncSpy };
   }
   const gh = () => new GitHubForgeAdapter('o/r');
 
@@ -292,6 +341,7 @@ describe('GitHub getDependencies / setDependencies (REST)', () => {
     const f = github();
     expect(await gh().getDependencies({ issue: 9, pr: 5 })).toEqual({ native: true, blockedBy: [native(issue(12, 'o/r'))] });
     expect(f.calls[0]).toBe('GET repos/o/r/issues/9/dependencies/blocked_by?per_page=100&page=1');
+    expect(f.syncSpy).not.toHaveBeenCalled();
   });
 
   test('the fixture refuses a PR-sourced edge with 422, as GitHub does', async () => {
@@ -306,6 +356,7 @@ describe('GitHub getDependencies / setDependencies (REST)', () => {
     expect(f.calls).toContain('POST repos/o/r/issues/9/dependencies/blocked_by {"issue_id":913}');
     expect(f.calls.some((c) => c.includes('issues/5/dependencies'))).toBe(false);
     expect(after).toEqual({ native: true, blockedBy: [native(issue(13, 'o/r'))] });
+    expect(f.syncSpy).not.toHaveBeenCalled();
   });
 
   test('a PR blocker, a cross-repo blocker and a PR with no queue issue are PR-body lines', async () => {
@@ -329,14 +380,14 @@ describe('GitHub getDependencies / setDependencies (REST)', () => {
   test('a 403 on issue #404 fails loudly too: the number in the path is not a status', async () => {
     const calls: string[] = [];
     spies.push(
-      spyOn(childProcess, 'spawnSync').mockImplementation((_cmd, args) => {
-        const [, , method, endpoint] = args as string[];
+      mockAsyncSpawn((_cmd, args) => {
+        const [, , method, endpoint] = args;
         calls.push(`${method} ${endpoint}`);
         if (endpoint.includes('/dependencies/')) {
-          return { status: 1, stdout: '', stderr: 'gh: Resource not accessible for repos/o/r/issues/404/dependencies/blocked_by (HTTP 403)' } as never;
+          return { status: 1, stdout: '', stderr: 'gh: Resource not accessible for repos/o/r/issues/404/dependencies/blocked_by (HTTP 403)' };
         }
         const pr = { number: 5, title: 'p', body: 'Closes #404', head: { ref: 'f', sha: 's' }, state: 'open', merged_at: null };
-        return { status: 0, stdout: JSON.stringify(pr), stderr: '' } as never;
+        return { status: 0, stdout: JSON.stringify(pr), stderr: '' };
       }),
     );
     await expect(gh().setDependencies({ issue: 404, pr: 5 }, [issue(12, 'o/r')])).rejects.toThrow('HTTP 403');
@@ -375,11 +426,11 @@ describe('GitHub getDependencies / setDependencies (REST)', () => {
     const blockersByIssue = new Map<number, number[]>();
     const syncSpy = spyOn(childProcess, 'spawnSync');
     spies.push(
-      syncSpy.mockImplementation((_cmd, args, options) => {
-        const [, , method, endpoint] = args as string[];
-        const input = (options as { input?: string } | undefined)?.input;
+      syncSpy,
+      mockAsyncSpawn((_cmd, args, input) => {
+        const [, , method, endpoint] = args;
         calls.push(`${method} ${endpoint}${input ? ` ${input}` : ''}`);
-        const ok = (stdout: unknown) => ({ status: 0, stdout: JSON.stringify(stdout), stderr: '' }) as never;
+        const ok = (stdout: unknown) => ({ status: 0, stdout: JSON.stringify(stdout), stderr: '' });
         if (method === 'GET' && endpoint.startsWith('repos/o/r/pulls?')) return ok(prs);
         if (method === 'GET' && endpoint.startsWith('repos/o/r/issues?')) return ok(issues);
         const dep = endpoint.match(/^repos\/o\/r\/issues\/(\d+)\/dependencies\/blocked_by/);
@@ -398,7 +449,6 @@ describe('GitHub getDependencies / setDependencies (REST)', () => {
         throw new Error(`unexpected gh api ${method} ${endpoint}`);
       }),
     );
-    spies.push(bridgeAsyncSpawn(syncSpy as never));
 
     const adapter = gh();
     await Promise.all([adapter.prList({ state: 'open' }), adapter.issueList({ state: 'open' })]);
@@ -417,6 +467,7 @@ describe('GitHub getDependencies / setDependencies (REST)', () => {
     expect(calls.filter((c) => /^GET repos\/o\/r\/pulls\/\d+/.test(c))).toEqual([]);
     expect(calls.filter((c) => c === 'GET repos/o/r/issues/99').length).toBe(1);
     expect(calls.filter((c) => c.startsWith('POST ')).length).toBe(5);
+    expect(syncSpy).not.toHaveBeenCalled();
   });
 
   test('partial write failure evicts nativeEdgesCache and does not update prBodyCache', async () => {
@@ -425,14 +476,12 @@ describe('GitHub getDependencies / setDependencies (REST)', () => {
     let failPatch = true;
     let blockers: number[] = [];
     let text = 'Closes #9';
-    const syncSpy = spyOn(childProcess, 'spawnSync');
     spies.push(
-      syncSpy.mockImplementation((_cmd, args, options) => {
-        const [, , method, endpoint] = args as string[];
-        const input = (options as { input?: string } | undefined)?.input;
+      mockAsyncSpawn((_cmd, args, input) => {
+        const [, , method, endpoint] = args;
         calls.push(`${method} ${endpoint}`);
-        const ok = (stdout: unknown) => ({ status: 0, stdout: JSON.stringify(stdout), stderr: '' }) as never;
-        const fail = (stderr: string) => ({ status: 1, stdout: '', stderr }) as never;
+        const ok = (stdout: unknown) => ({ status: 0, stdout: JSON.stringify(stdout), stderr: '' });
+        const fail = (stderr: string) => ({ status: 1, stdout: '', stderr });
         if (method === 'GET' && endpoint.startsWith('repos/o/r/pulls?')) {
           return ok([{ number: 5, title: 'p', body: text, head: { ref: 'f', sha: 's' }, state: 'open', merged_at: null }]);
         }
@@ -453,7 +502,6 @@ describe('GitHub getDependencies / setDependencies (REST)', () => {
         throw new Error(`unexpected gh api ${method} ${endpoint}`);
       }),
     );
-    spies.push(bridgeAsyncSpawn(syncSpy as never));
 
     const adapter = gh();
     await adapter.prList({ state: 'open' });
@@ -486,6 +534,49 @@ describe('GitHub getDependencies / setDependencies (REST)', () => {
     );
     expect(f.calls.filter((c) => c === 'GET repos/o/r/issues/20').length).toBe(1);
     expect(f.calls.some((c) => c.startsWith('POST '))).toBe(false);
+  });
+
+  test('12 concurrent getDependencies calls overlap on the event loop without exceeding getGhConcurrencyLimit()', async () => {
+    let active = 0;
+    let peak = 0;
+    const syncSpy = spyOn(childProcess, 'spawnSync');
+    spies.push(
+      syncSpy,
+      spyOn(childProcess, 'spawn').mockImplementation(((_cmd: string, args: string[]) => {
+        active++;
+        peak = Math.max(peak, active);
+        const [, , , endpoint] = args;
+        const child = new EventEmitter() as childProcess.ChildProcess & { stdout: EventEmitter; stderr: EventEmitter };
+        child.stdout = new EventEmitter() as never;
+        child.stderr = new EventEmitter() as never;
+        (child as unknown as { stdin: unknown }).stdin = Object.assign(new EventEmitter(), { write: () => true, end: () => {} });
+        (child as unknown as { kill: () => boolean }).kill = () => true;
+        setTimeout(() => {
+          active--;
+          const body = endpoint.includes('/dependencies/blocked_by')
+            ? JSON.stringify([])
+            : JSON.stringify({ number: 1, title: 'p', body: '', head: { ref: 'f', sha: 's' }, state: 'open', merged_at: null });
+          child.stdout.emit('data', Buffer.from(body, 'utf-8'));
+          child.emit('close', 0, null);
+        }, 40);
+        return child;
+      }) as never),
+    );
+
+    const adapter = gh();
+    const start = performance.now();
+    const results = await Promise.all(
+      Array.from({ length: 12 }, (_, idx) => adapter.getDependencies({ issue: idx + 1, pr: null })),
+    );
+    const elapsed = performance.now() - start;
+
+    expect(results).toHaveLength(12);
+    expect(results.every((r) => r.native)).toBe(true);
+    expect(peak).toBeGreaterThan(1);
+    expect(peak).toBeLessThanOrEqual(getGhConcurrencyLimit());
+    // 12 x 40ms sequentially = 480ms; at concurrency 6 it finishes in ~80ms.
+    expect(elapsed).toBeLessThan(300);
+    expect(syncSpy).not.toHaveBeenCalled();
   });
 });
 
@@ -608,19 +699,19 @@ describe('an issue with no PR yet (pr: null)', () => {
     return { calls, bodies };
   }
 
-  test('native available: the edge is written and read back, the body channel is never touched', () => {
+  test('native available: the edge is written and read back, the body channel is never touched', async () => {
     const f = fakeForge({ native: true });
     const s = spyBodies(f);
-    const after = writeDependencies('github', REPO, NO_PR, [issue(12)], f.channel, s.bodies);
+    const after = await writeDependencies('github', REPO, NO_PR, [issue(12)], f.channel, s.bodies);
     expect(f.log).toEqual(['add acme/app#12']);
     expect(after).toEqual({ native: true, blockedBy: [native(issue(12))] });
     expect(s.calls).toEqual([]);
   });
 
-  test('native unavailable (404): nothing is written and the read says native: false', () => {
+  test('native unavailable (404): nothing is written and the read says native: false', async () => {
     const f = fakeForge({ native: false });
     const s = spyBodies(f);
-    const after = writeDependencies('github', REPO, NO_PR, [issue(12)], f.channel, s.bodies);
+    const after = await writeDependencies('github', REPO, NO_PR, [issue(12)], f.channel, s.bodies);
     expect(f.log).toEqual([]);
     expect(after).toEqual({ native: false, blockedBy: [] });
     expect(s.calls).toEqual([]);
