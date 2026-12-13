@@ -2611,8 +2611,8 @@
       "class": "v-code",
       "source": "src/references/blackhole-vcodes.md",
       "line": 138,
-      "expected": "A deferred finding's deferred_to_issue target has closed (queue.json status merged/closed, or the target is absent from queue.json entirely — \"untracked\") with no reconciled_at recorded yet; advisory, never blocks",
-      "severity": "WARN",
+      "expected": "A deferred finding's deferred_to_issue target has closed (queue.json status merged/closed, or the target is absent from queue.json entirely — \"untracked\") with no reconciled_at recorded yet; fails (ok: false) when a BLOCK-severity finding t",
+      "severity": "BLOCK",
       "site": "scripts/checks/deferred-reconciliation.check.ts",
       "tier": 0,
       "tests": [
