@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
+import { parseFoldMarker, prLandingFromRow } from './forge-adapter/pr-landing.ts';
 import type { OpenPrSnapshot, SnapshotPr } from './open-pr-snapshot.ts';
 import {
   LANDINGS,
@@ -198,6 +199,30 @@ describe('parentLandedReport', () => {
     const closed = parentLandedReport(12, { state: 'closed-unmerged', mergedAt: null, mergeCommitSha: null });
     expect(closed.exit).toBe(4);
     expect(closed.report?.landed).toBe(false);
+    const folded = parentLandedReport(12, { state: 'folded-into', mergedAt: null, mergeCommitSha: null, foldedIntoPr: 99 });
+    expect(folded.exit).toBe(5);
+    expect(folded.report).toEqual({
+      parentPr: 12,
+      state: 'folded-into',
+      landed: false,
+      mergedAt: null,
+      mergeCommitSha: null,
+      foldedIntoPr: 99,
+    });
     expect(parentLandedReport(12, null)).toEqual({ report: null, exit: 3 });
+  });
+});
+
+describe('folded-into classification from PR row', () => {
+  test('classifies closed PRs with fold markers as folded-into instead of closed-unmerged', () => {
+    expect(parseFoldMarker('Folded-Into: #99')).toBe(99);
+    expect(parseFoldMarker('Abandoned without merge')).toBeNull();
+
+    const row = prLandingFromRow({ state: 'closed', merged: false, body: 'Summary\n\nFolded-Into: #99' }, () => ({ state: 'open' }));
+    expect(row).toEqual({ state: 'folded-into', mergedAt: null, mergeCommitSha: null, foldedIntoPr: 99 });
+    expect(forgeParentState(row!)).toEqual({ state: 'closed', merged: false, foldedInto: 99 });
+
+    const abandoned = prLandingFromRow({ state: 'closed', merged: false, body: 'Superseded manually' });
+    expect(abandoned).toEqual({ state: 'closed-unmerged', mergedAt: null, mergeCommitSha: null });
   });
 });

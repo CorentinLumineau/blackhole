@@ -326,22 +326,29 @@ export const restackOnto = (options: RestackOptions): RestackResult => {
   return { status: 'merged', sha, pushed: true };
 };
 
-export type ForgeParentState = { state: 'open' | 'closed'; merged: boolean };
+export type ForgeParentState = { state: 'open' | 'closed'; merged: boolean; foldedInto?: number | null };
 
 /**
  * - `merge-commit`: the parent landed with its tip in the target's history; the child needs a
  *   retarget only, no commit and no push.
  * - `rewrite`: the parent landed as new commits (squash, or commits replayed one by one); replay with the recorded tip.
  * - `abandoned`: closed without merging; replay against the parent's own base removes its lines.
+ * - `folded-into`: closed as delivered via the top PR in fold delivery; skip replay so parent commits are preserved.
  * - `force-pushed`: still open, its head no longer descends from the recorded tip; replay too.
  * - `advanced`: still open, head descends from the recorded tip; an ordinary restack applies.
  */
-export type ParentLanding = 'merge-commit' | 'rewrite' | 'abandoned' | 'force-pushed' | 'advanced';
+export type ParentLanding = 'merge-commit' | 'rewrite' | 'abandoned' | 'folded-into' | 'force-pushed' | 'advanced';
 
-export type LandingAction = 'retarget-only' | 'replay' | 'restack';
+export type LandingAction = 'retarget-only' | 'replay' | 'restack' | 'skip-folded';
 
 export const landingAction = (kind: ParentLanding): LandingAction =>
-  kind === 'merge-commit' ? 'retarget-only' : kind === 'advanced' ? 'restack' : 'replay';
+  kind === 'merge-commit'
+    ? 'retarget-only'
+    : kind === 'advanced'
+      ? 'restack'
+      : kind === 'folded-into'
+        ? 'skip-folded'
+        : 'replay';
 
 export type ClassifyOptions = {
   repoRoot: string;
@@ -355,7 +362,9 @@ export type ClassifyOptions = {
 
 export const classifyParentLanding = (options: ClassifyOptions): ParentLanding => {
   const { forge } = options;
-  if (forge.state === 'closed' && !forge.merged) return 'abandoned';
+  if (forge.state === 'closed' && !forge.merged) {
+    return forge.foldedInto != null ? 'folded-into' : 'abandoned';
+  }
   const reachable = isAncestor(options.repoRoot, options.parentTip, options.target, options.git ?? realGit);
   if (forge.state === 'open') return reachable ? 'advanced' : 'force-pushed';
   return reachable ? 'merge-commit' : 'rewrite';
