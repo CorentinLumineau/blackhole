@@ -11,7 +11,7 @@ when the diff trigger predicates in `companion-file-sync.md` are true.
     bun run --cwd <worktree-abs> "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/lib/companion-file-sync.ts --repo-root <worktree-abs> --diff-file <paths.txt>
     ```
     `--cwd` MUST equal `--repo-root` (issue #798 — pins module resolution to the worktree).
-    Templates are read from `templates/companion-files/` per `companion-file-sync.md` — never
+    Templates are read from `${BLACKHOLE_PLUGIN_ROOT:-.}/templates/companion-files/` per `companion-file-sync.md` — never
     inlined in the agent prompt.
 *   **Apply** only repairs the CLI reports as needed; stage repair files in the **same PR** as the
     triggering change. Never create `ARCHITECTURE.md` or repair `AGENTS.md` when triggers are false

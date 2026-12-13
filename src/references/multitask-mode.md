@@ -27,7 +27,16 @@ User: "finish the backlog" / attaches blackhole skill / /blackhole run
   ↓
 Coordinator: Phase 0 bootstrap (auto-sync) — run `bun run scripts/campaign-status.ts` → print **full** dashboard (`coordinator-dashboard.md`)
   ↓
-Coordinator: Task — attach `.cursor/agents/orchestrator.md` (not subagent_type enum), prompt: campaign-prompt.md, run_in_background: true
+{{#cursor}}Coordinator: Task — attach `.cursor/agents/orchestrator.md` (not subagent_type enum), prompt: campaign-prompt.md, run_in_background: true
+{{/cursor}}
+{{#claude}}Coordinator: spawn `orchestrator` agent in background, prompt: campaign-prompt.md
+{{/claude}}
+{{#gemini}}Coordinator: spawn `orchestrator` agent in background, prompt: campaign-prompt.md
+{{/gemini}}
+{{#codex}}Coordinator: spawn `orchestrator` agent in background, prompt: campaign-prompt.md
+{{/codex}}
+{{#skills}}Coordinator: spawn `orchestrator` agent in background, prompt: campaign-prompt.md
+{{/skills}}
   ↓
 Coordinator: END TURN (do not busy-wait)
   ↓
@@ -36,14 +45,15 @@ Orchestrator: five-phase loop, spawns workers, ends turns
 User message → Coordinator resumes orchestrator (interrupt: false) with user text
 ```
 
+{{#cursor}}
 ## Cursor Task spawn pattern
 
-When spawning bc-* agents in Cursor, **attach** the plugin agent definition file —
+When spawning blackhole agents in Cursor, **attach** the plugin agent definition file —
 do not use built-in `subagent_type` enums as a stand-in.
 
 | DO | DON'T |
 |----|-------|
-| `Task` + attach `.cursor/agents/bc-<agent>.md` + `run_in_background: true` + role-appropriate prompt + per-task `model` from the cost-optimized tier matrix + tier-folded effort | `subagent_type: generalPurpose` (or any built-in enum) instead of a bc-* agent file |
+| `Task` + attach `.cursor/agents/<agent>.md` + `run_in_background: true` + role-appropriate prompt + per-task `model` from the cost-optimized tier matrix + tier-folded effort | `subagent_type: generalPurpose` (or any built-in enum) instead of an attached agent file (`coordinator`, `orchestrator`, `planner`, `implementer`, `reviewer`, `router`, `investigator`, `hunter`, `auditor`) |
 
 | Role | Agent file |
 |------|------------|
@@ -51,6 +61,7 @@ do not use built-in `subagent_type` enums as a stand-in.
 | Orchestrator (background) | `.cursor/agents/orchestrator.md` |
 | Workers | `.cursor/agents/planner.md`, `.cursor/agents/implementer.md`, `.cursor/agents/reviewer.md` |
 
+{{/cursor}}
 Every worker the orchestrator spawns comes from a `bun run scripts/wave-plan.ts check --proposal` receipt (`orchestrator-runtime.md` § Spawn, V-WAVE-01).
 Spawn prompt text, model/effort policy, and mis-spawn hazard detail: `campaign-prompt.md` § Coordinator usage; `model-routing.md`.
 

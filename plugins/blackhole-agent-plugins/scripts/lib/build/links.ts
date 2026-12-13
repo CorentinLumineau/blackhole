@@ -1,6 +1,12 @@
 import * as path from 'path';
 import { fencedLineMask } from '../markdown-headings.ts';
-import { CLAUDE_DISTRIBUTION_ROOT, DISTRIBUTION_ROOT, root, srcDir } from './paths.ts';
+import {
+  AGENT_PLUGINS_DISTRIBUTION_ROOT,
+  CLAUDE_DISTRIBUTION_ROOT,
+  DISTRIBUTION_ROOT,
+  root,
+  srcDir,
+} from './paths.ts';
 
 /** Template subdirs copied into isolated plugin bundles by `copyTemplatesDir` (V-DRY-01). */
 export const BUNDLED_TEMPLATE_SUBDIRS = ['companion-files', 'status-dashboard'] as const;
@@ -13,13 +19,21 @@ export type RewriteRelativeLinksOptions = {
 
 const MARKDOWN_LINK_RE = /\[([^\]]*)\]\(([^)]+)\)/g;
 
+const ISOLATED_BUNDLE_ROOTS = [
+  CLAUDE_DISTRIBUTION_ROOT,
+  DISTRIBUTION_ROOT,
+  '.cursor',
+  'codex-skills',
+  AGENT_PLUGINS_DISTRIBUTION_ROOT,
+] as const;
+
 const isInsideDir = (dirAbs: string, targetAbs: string): boolean => {
   const rel = path.relative(dirAbs, targetAbs);
   return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
 };
 
 const detectIsolatedBundleRoot = (destPath: string, repoRoot: string): string | undefined => {
-  for (const relBundle of [CLAUDE_DISTRIBUTION_ROOT, DISTRIBUTION_ROOT]) {
+  for (const relBundle of ISOLATED_BUNDLE_ROOTS) {
     const bundleAbs = path.join(repoRoot, relBundle);
     if (isInsideDir(bundleAbs, destPath)) return bundleAbs;
   }

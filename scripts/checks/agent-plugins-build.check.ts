@@ -13,6 +13,7 @@ export const evaluateAgentPluginsBundle = (destRoot: string): string[] => [
   ...pluginRuntimeErrors({
     label: 'agent-plugins bundle',
     destRoot,
+    checkBundledTemplates: true,
     forbiddenCitationPrefix: 'plugins/blackhole-agent-plugins/',
   }),
 ];

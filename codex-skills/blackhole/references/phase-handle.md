@@ -122,6 +122,19 @@ For the `analyze` and `investigate` sub-mode cases, the orchestrator also passes
 `.blackhole/staged/<issue>/` as an absolute repo-root path per `blackhole-state.md` § Staging
 (ADR-021 D1) — not restated here.
 
+## Initiative design step (ADR-085 § Design step)
+
+Before scheduling cross-issue work as a long-lived initiative (`initiatives` in `queue.json`), run the read-only design script:
+
+```bash
+bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/initiative-design.ts [--initiative <id>] [--campaign-dir <dir>]
+```
+
+- **Read-only proposal**: clusters initiative-less `ready` issues (excluding entries with an existing initiative, PR, active claim/dispatch, hold, or unmet dependency) into topic milestones — topic first (`epic:<epic_parent>`, `plan:<milestone_plan_id>`, or `app:*` + `kind/*`), then `pr_sizing` affinity weights for remaining singletons; issues with no `ac_count` stay singletons. Orders milestones by summed stored `pareto.priority` descending with dependencies first, checks multi-issue milestones against group budgets, and prints `{candidates, milestones, excluded, cycles}` without mutating state (exit `0` clean, `1` on a cycle or over-budget milestone, `2` on usage error or unreadable queue).
+- **Idempotent re-runs**: pass `--initiative <id>` when extending an existing initiative so started milestones (non-`pending`, or already referenced by `milestone_id`) keep their issues and ids and new ids continue after the highest existing `M<k>`.
+- **No upfront claims**: the design step never claims issues. Claims happen just in time when each milestone enters planning (`phase-plan.md` § Initiative milestone claim, `scripts/initiative-claim.ts`).
+- **One owner sign-off gate per initiative**: surface the proposal through `askOrPark()` (`clarify-gates.md` § C3 adapter) using the payload contract in `clarify-gates.md` § Initiative sign-off gate (`clarify-gates.md` § Gate Content Contract (R-003)) before activating the initiative. Only after owner approval does the orchestrator record the decision (`campaign-record.ts decision`) and persist the `initiatives.<id>` entry (`status: active`, milestones `pending`) through `state-write-guard.ts`. Do not claim or plan any proposed milestone while sign-off is pending.
+
 ## Phase label
 
 On intake, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/phase-label.ts --set handle --issue <N> [--wave <W> --run-id <id> --lane <lane>]` (`forge-sync.md` § Phase labels); run `--clear` if blocked or parked.

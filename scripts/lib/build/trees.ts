@@ -23,15 +23,12 @@ export const copyCursorCloudConfig = (cursorRoot: string) => {
 };
 
 /** Copies templates/companion-files/ and templates/status-dashboard/ (repo root, not src/) into
- * destRoot's own templates/ subtree; the Claude status flow reads the dashboard page from there. Isolated distribution bundles need their own copy since
- * they don't ship at the repo root: the Gemini/Antigravity bundle (plugins/blackhole/) and, since
- * ADR-009 (issue #262), the Claude Code marketplace bundle (plugins/blackhole-claude/) — both
- * call this via compileGeminiTree. Cursor and Codex still install via full-repo-source/committed
- * mechanisms and already have templates/ at its natural repo-relative path with zero
- * build-pipeline change. */
-export const copyTemplatesDir = (destRoot: string) => {
+ * destRoot's own templates/ subtree so all isolated plugin bundles (Antigravity, Claude, Cursor,
+ * Codex, and agent-plugins) resolve bundled templates without a full Blackhole checkout. */
+export const copyTemplatesDir = (destRoot: string, repoRoot: string = root) => {
+  const sourceTemplatesDir = repoRoot === root ? templatesDir : path.join(repoRoot, 'templates');
   for (const name of BUNDLED_TEMPLATE_SUBDIRS) {
-    const src = path.join(templatesDir, name);
+    const src = path.join(sourceTemplatesDir, name);
     if (fs.existsSync(src)) fs.cpSync(src, path.join(destRoot, 'templates', name), { recursive: true });
   }
 };
@@ -195,24 +192,29 @@ export const writeGeminiManifest = (destPath: string, manifest: Record<string, u
 };
 
 export const compileCodexTree = (rootDir: string, agentDir: string, rulesPath: string, skillsSrc?: string) => {
+  const codexSkillsRoot = path.join(rootDir, 'codex-skills');
   compileFolder('agents', path.join(rootDir, 'codex-agents'), agentDir, rulesPath, 'codex', true);
   processFile(
     path.join(srcDir, 'SKILL.md'),
-    path.join(rootDir, 'codex-skills', 'blackhole', 'SKILL.md'),
+    path.join(codexSkillsRoot, 'blackhole', 'SKILL.md'),
     agentDir,
     rulesPath,
     'codex',
     false,
     false,
-    true
+    true,
+    codexSkillsRoot
   );
   compileFolder(
     'references',
-    path.join(rootDir, 'codex-skills', 'blackhole', 'references'),
+    path.join(codexSkillsRoot, 'blackhole', 'references'),
     agentDir,
     rulesPath,
-    'codex'
+    'codex',
+    false,
+    codexSkillsRoot
   );
-  copySensitiveFilePatterns(path.join(rootDir, 'codex-skills'));
+  copyTemplatesDir(codexSkillsRoot);
+  copySensitiveFilePatterns(codexSkillsRoot);
   copyBundledSkills(rootDir, 'codex-skills', skillsSrc);
 };

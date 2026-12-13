@@ -92,7 +92,7 @@ outside `Touch-Paths`; reviewers audit against them (`V-SCOPE-02`).
 
 **Worker spawns (orchestrator → planner / implementer / reviewer):**
 
-Same rule: attach the matching `.cursor/agents/bc-<role>.md` file
+Same rule: attach the matching `.cursor/agents/<role>.md` file
 (`.cursor/agents/planner.md`, `.cursor/agents/implementer.md`,
 `.cursor/agents/reviewer.md`). Do not substitute built-in `subagent_type`
 enums or free-text role names without the agent file. Apply the model and
@@ -153,3 +153,10 @@ owns the in-turn barrier for its background worker batches.
 
 **Resume (orchestrator completed/failed):** spawn a fresh orchestrator with campaign-prompt + filled SESSION_HANDOFF block.
 {{/gemini}}
+{{#codex}}
+**First spawn:** invoke the `orchestrator` agent (`codex-agents/orchestrator.yaml`) in background with the campaign prompt above (or use `/goal run blackhole until empty` directly).
+
+**Resume (user feedback):** resume the orchestrator session with the user's message — do not re-paste the full campaign prompt.
+
+**Resume (orchestrator completed/failed):** spawn a fresh `orchestrator` with campaign-prompt + filled SESSION_HANDOFF block.
+{{/codex}}
