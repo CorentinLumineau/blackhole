@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import * as path from 'path';
 import { classifyMergeRisk } from './merge-gate/merge-risk.ts';
-import { DEFAULT_VERSION_BUMP, readReleaseContract, readReleaseHoldPaths, readVersionBump } from './version-bump-model.ts';
+import { DEFAULT_VERSION_BUMP, discoverTrailers, proposeVersionBump, readReleaseContract, readReleaseHoldPaths, readVersionBump } from './version-bump-model.ts';
 
 const REPOS = JSON.parse(await Bun.file(path.resolve(import.meta.dir, '../../fixtures/release-contract/repos.json')).text());
 
@@ -119,5 +119,64 @@ describe('readReleaseContract', () => {
     const held = reasons(REPOS.declared).filter((r: { category: string }) => r.category === 'release-tag');
     expect(held).toHaveLength(1);
     expect(reasons(REPOS.none).filter((r: { category: string }) => r.category === 'release-tag')).toHaveLength(0);
+  });
+});
+
+describe('discoverTrailers', () => {
+  test('no messages and subject-only messages find no trailers', () => {
+    expect(discoverTrailers([])).toEqual([]);
+    expect(discoverTrailers(['feat: add x', 'fix: Closes: #1'])).toEqual([]);
+  });
+
+  test('counts each key once per message, sorted by count then key', () => {
+    const messages = [
+      'feat: a\n\nbody\n\nRelease: immediate\nCloses: #1',
+      'fix: b\n\nRelease: immediate\nRelease: immediate',
+      'chore: c\n\nStory: S-1',
+    ];
+    expect(discoverTrailers(messages)).toEqual([
+      { key: 'Release', count: 2 },
+      { key: 'Closes', count: 1 },
+      { key: 'Story', count: 1 },
+    ]);
+  });
+
+  test('ignores malformed keys and trailer-looking lines outside the final paragraph', () => {
+    const messages = [
+      'feat: a\n\nlowercase: x\nBad Key: x\nGood-Key: y',
+      'feat: b\n\nChangelog: mid paragraph\n\nplain closing prose',
+    ];
+    expect(discoverTrailers(messages)).toEqual([{ key: 'Good-Key', count: 1 }]);
+  });
+});
+
+describe('proposeVersionBump', () => {
+  const per = (messages: string[]) => proposeVersionBump({ messages, model: 'per-pr' });
+
+  test('at-cut proposes none whatever the messages', () => {
+    const result = proposeVersionBump({ messages: ['feat!: x'], model: 'at-cut' });
+    expect(result.bump).toBe('none');
+    expect(result.reason).toContain('at-cut');
+  });
+
+  test('an empty list proposes none', () => {
+    expect(per([]).bump).toBe('none');
+  });
+
+  test('a fix subject proposes patch', () => {
+    expect(per(['fix: a bug']).bump).toBe('patch');
+  });
+
+  test('a feat subject proposes minor and names it', () => {
+    expect(per(['fix: a', 'feat(x): add y'])).toEqual({ bump: 'minor', reason: 'minor from: feat(x): add y' });
+  });
+
+  test('a BREAKING-CHANGE trailer proposes major', () => {
+    const result = per(['feat: a', 'fix: b\n\nBREAKING-CHANGE: drops the flag']);
+    expect(result).toEqual({ bump: 'major', reason: 'major from: fix: b' });
+  });
+
+  test('a bang subject proposes major', () => {
+    expect(per(['feat!: remove x']).bump).toBe('major');
   });
 });

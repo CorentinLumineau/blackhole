@@ -18,6 +18,7 @@ import { USAGE_HISTORY_FILE } from './lib/usage-history.ts';
 import { probeStackApi } from './lib/native-stack.ts';
 import {
   AGENT_TOOLS,
+  detectLinkedWorktree,
   detectRunContext,
   routeRunContext,
   type AgentTool,
@@ -25,6 +26,7 @@ import {
   HOST_CHOICES_PIPE,
   type ConfiguredHost,
   type Host,
+  type StateStore,
   type Surface,
 } from './lib/run-context.ts';
 
@@ -34,7 +36,7 @@ import {
 
 const USAGE =
   `Usage: bun run scripts/run-context.ts --tools <comma list> [--host ${HOST_CHOICES_PIPE}] ` +
-  '[--surface local|cloud|project-thread|headless] [--persistent-disk yes|no] [--campaign-dir <dir>] [--no-write]\n' +
+  '[--surface local|cloud|project-thread|headless] [--persistent-disk yes|no] [--state-store local|branch] [--campaign-dir <dir>] [--no-write]\n' +
   `  tools: ${AGENT_TOOLS.join(', ')}`;
 const HOSTS = Object.keys(CONFIGURED_HOSTS) as ConfiguredHost[];
 const SURFACES: Surface[] = ['local', 'cloud', 'project-thread', 'headless'];
@@ -84,7 +86,7 @@ const detectUsage = (host: Parameters<typeof usageSourceFor>[0], config: Record<
 
 const main = () => {
   const flags = parseFlags(process.argv.slice(2));
-  const unknown = unknownFlagKeys(flags, ['tools', 'host', 'surface', 'persistent-disk', 'campaign-dir', 'no-write']);
+  const unknown = unknownFlagKeys(flags, ['tools', 'host', 'surface', 'persistent-disk', 'state-store', 'campaign-dir', 'no-write']);
   if (unknown.length) fail(`unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}`);
   if (typeof flags.tools !== 'string') fail('missing --tools');
   let tools: AgentTool[] = [];
@@ -99,6 +101,11 @@ const main = () => {
   if (surface !== undefined && !SURFACES.includes(surface)) fail(`invalid --surface ${String(surface)}`);
   const disk = flags['persistent-disk'];
   if (disk !== undefined && disk !== 'yes' && disk !== 'no') fail('invalid --persistent-disk (yes|no)');
+  const stateStoreFlag = flags['state-store'];
+  if (stateStoreFlag !== undefined && stateStoreFlag !== 'local' && stateStoreFlag !== 'branch') {
+    fail('invalid --state-store (local|branch)');
+  }
+  const stateStore = stateStoreFlag as StateStore | undefined;
 
   const ghAuthenticated = checkForgeAuthSync('github').channel === 'gh';
   // Campaign state belongs to the project the command runs in (working directory).
@@ -113,13 +120,14 @@ const main = () => {
     forge: resolvedForge.ok ? resolvedForge.forge : null,
     forgeChannel: ghAuthenticated ? 'gh' : process.env.GH_TOKEN || process.env.GITHUB_TOKEN ? 'rest' : null,
   });
-  const context = detectRunContext(process.env, { ghAuthenticated, stackApi: stackApi.status }, tools, {
+  const linkedWorktree = detectLinkedWorktree(process.cwd());
+  const context = detectRunContext(process.env, { ghAuthenticated, stackApi: stackApi.status, linkedWorktree }, tools, {
     host,
     surface,
     persistentDisk: disk === undefined ? undefined : disk === 'yes',
   });
   const budget = usageBudgetEnabled(config);
-  const route = routeRunContext(context, { usageBudgetEnabled: budget.enabled });
+  const route = routeRunContext(context, { usageBudgetEnabled: budget.enabled, stateStore });
   const usage = detectUsage(context.host.value, config.config, path.join(campaignDir, USAGE_HISTORY_FILE));
   const pluginCheck = readPluginVersionCheck({
     running: readPluginVersion(path.join(import.meta.dir, '..')),
@@ -133,7 +141,7 @@ const main = () => {
   const releaseUpdateWarning = pluginUpdateWarning(releaseUpdateCheck);
   const mercure = mercureCompanion(readInstalledMercure({ homeDir: os.homedir() }));
   const mercureWarning = mercureDriftWarning(mercure);
-  const keepAwake = keepAwakeStatus(campaignDir, route.state_store, systemHoldDeps.identify);
+  const keepAwake = keepAwakeStatus(campaignDir, context.persistent_disk.value, systemHoldDeps.identify);
   const retiredSleepMode = retiredSleepModeWarning(config.config);
 
   if (flags['no-write'] !== true) {

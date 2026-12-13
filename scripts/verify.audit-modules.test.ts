@@ -223,6 +223,7 @@ const PRE_SPLIT_CLAIMED_VCODES = [
   'V-PERF-01',
   'V-PERF-02',
   'V-PROOF-01',
+  'V-QA-LIVE-01',
   'V-RULE-01',
   'V-SCOPE-01',
   'V-SCOPE-02',

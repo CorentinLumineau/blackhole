@@ -12,7 +12,7 @@ import {
   compileCodexTarget,
   compileAgentPluginsTarget,
 } from './lib/build/targets.ts';
-import { copyShadcnSkill } from './lib/build/trees.ts';
+import { copyBundledSkills } from './lib/build/trees.ts';
 import { root } from './lib/build/paths.ts';
 
 const main = () => {
@@ -20,10 +20,10 @@ const main = () => {
   cleanBuildDirectories(targets);
   compileSkillsTarget();
   compileCursorTarget();
-  copyShadcnSkill(root);
-  copyShadcnSkill(path.join(root, '.cursor'));
+  copyBundledSkills(root);
+  copyBundledSkills(path.join(root, '.cursor'));
   compileClaudeNativeTarget();
-  copyShadcnSkill(path.join(root, '.claude'));
+  copyBundledSkills(path.join(root, '.claude'));
   const claudeDistRoot = compileClaudeMarketplaceTarget();
   compileGeminiTargets(targets.gemini);
   generateClaudePluginManifests(claudeDistRoot);

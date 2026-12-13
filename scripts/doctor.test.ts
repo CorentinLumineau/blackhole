@@ -9,6 +9,7 @@ import {
   checkDispatchWaiver,
   checkGeminiSymlinks,
   checkGitEnv,
+  checkMergeGate,
   checkPrSizing,
   checkRetiredConfigKeys,
   checkVersionBump,
@@ -397,14 +398,14 @@ describe('checkPrSizing (D-PRSIZING-01)', () => {
 
 describe('checkVersionBump (D-RELEASE-01)', () => {
   test('an absent block is ok and reports the at-cut default as undeclared', () => {
-    const check = checkVersionBump({});
+    const check = checkVersionBump({}, os.tmpdir());
     expect(check).toMatchObject({ id: 'D-RELEASE-01', severity: 'WARN', ok: true });
     expect(check.detail).toContain('at-cut');
     expect(check.detail).toContain('default');
   });
 
   test('a declared model is reported as declared', () => {
-    const check = checkVersionBump({ release: { version_bump: 'per-pr' } });
+    const check = checkVersionBump({ release: { version_bump: 'per-pr' } }, os.tmpdir());
     expect(check.ok).toBe(true);
     expect(check.detail).toContain('per-pr');
     expect(check.detail).toContain('declared');
@@ -412,24 +413,65 @@ describe('checkVersionBump (D-RELEASE-01)', () => {
   });
 
   test('an invalid value fails with the key path and never blocks', () => {
-    const check = checkVersionBump({ release: { version_bump: 'weekly' } });
+    const check = checkVersionBump({ release: { version_bump: 'weekly' } }, os.tmpdir());
     expect(check.ok).toBe(false);
     expect(check.detail).toContain('release.version_bump');
     expect(exitCodeFromChecks([check])).toBe(0);
   });
 
   test('valid release.hold_paths passes and malformed release.hold_paths warns with key path', () => {
-    const valid = checkVersionBump({ release: { version_bump: 'per-pr', hold_paths: ['ops/*.sh', '.github/releases/'] } });
+    const valid = checkVersionBump({ release: { version_bump: 'per-pr', hold_paths: ['ops/*.sh', '.github/releases/'] } }, os.tmpdir());
     expect(valid).toMatchObject({ id: 'D-RELEASE-01', severity: 'WARN', ok: true });
     expect(valid.detail).toContain('release.hold_paths');
     expect(valid.detail).toContain('2 pattern(s)');
 
     for (const bad of ['ops/*.sh', [''], ['[unclosed']]) {
-      const invalid = checkVersionBump({ release: { hold_paths: bad } });
+      const invalid = checkVersionBump({ release: { hold_paths: bad } }, os.tmpdir());
       expect(invalid).toMatchObject({ id: 'D-RELEASE-01', severity: 'WARN', ok: false });
       expect(invalid.detail).toContain('release.hold_paths:');
       expect(exitCodeFromChecks([invalid])).toBe(0);
     }
+  });
+
+  const withRepo = (fn: (repo: string) => void) => {
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-release-'));
+    try {
+      fs.mkdirSync(path.join(repo, 'docs'));
+      fs.writeFileSync(path.join(repo, 'docs', 'RELEASING.md'), '# releasing\n');
+      fn(repo);
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  };
+
+  test('valid pr_trailers and an existing doc pass and the detail names both', () => {
+    withRepo((repo) => {
+      const check = checkVersionBump({ release: { pr_trailers: ['Release-Note'], doc: 'docs/RELEASING.md' } }, repo);
+      expect(check).toMatchObject({ id: 'D-RELEASE-01', severity: 'WARN', ok: true });
+      expect(check.detail).toContain('release.pr_trailers 1 name(s)');
+      expect(check.detail).toContain('release.doc docs/RELEASING.md');
+    });
+  });
+
+  test('malformed release.pr_trailers warns with the key path and never blocks', () => {
+    withRepo((repo) => {
+      for (const bad of ['Release-Note', '', [''], [42]]) {
+        const invalid = checkVersionBump({ release: { pr_trailers: bad } }, repo);
+        expect(invalid).toMatchObject({ id: 'D-RELEASE-01', severity: 'WARN', ok: false });
+        expect(invalid.detail).toContain('release.pr_trailers');
+        expect(exitCodeFromChecks([invalid])).toBe(0);
+      }
+    });
+  });
+
+  test('a release.doc naming a missing file or a directory warns with the key path', () => {
+    withRepo((repo) => {
+      const missing = checkVersionBump({ release: { doc: 'docs/MISSING.md' } }, repo);
+      expect(missing).toMatchObject({ id: 'D-RELEASE-01', severity: 'WARN', ok: false });
+      expect(missing.detail).toBe('release.doc: docs/MISSING.md does not exist');
+      expect(checkVersionBump({ release: { doc: 'docs' } }, repo).ok).toBe(false);
+      expect(exitCodeFromChecks([missing])).toBe(0);
+    });
   });
 });
 
@@ -645,6 +687,194 @@ describe('checkStateProtection (D-SANDBOX-01)', () => {
       expect(runDoctorChecks(dir).map((c) => c.id)).toContain('D-SANDBOX-01');
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('checkMergeGate (D-MERGEGATE-01)', () => {
+  const makeRepo = (workflows: Record<string, string> | null = {}): string => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-mergegate-'));
+    if (workflows !== null) {
+      const wfDir = path.join(dir, '.github', 'workflows');
+      fs.mkdirSync(wfDir, { recursive: true });
+      for (const [name, content] of Object.entries(workflows)) {
+        fs.writeFileSync(path.join(wfDir, name), content);
+      }
+    }
+    return dir;
+  };
+
+  test('passes with ok: true and reports gate_workflow when config and workflow name match', () => {
+    const repo = makeRepo({
+      'pr-fast-gate.yml': 'name: pr-fast-gate\non: pull_request\n',
+      'other.yaml': 'name: "other-workflow" # comment\n',
+    });
+    try {
+      const check = checkMergeGate(repo, {
+        merge_mode: 'immediate',
+        decisions: {
+          owner_gate: {
+            pending_label: 'needs-owner',
+            approved_label: 'owner-approved',
+            gate_workflow: 'pr-fast-gate',
+          },
+        },
+        merge_ready: {
+          required_checks: ['verify main'],
+          ignored_checks: ['^Vercel'],
+        },
+      });
+      expect(check).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: true });
+      expect(check.detail).toContain('gate_workflow=pr-fast-gate');
+      expect(check.detail).toContain('required_checks=1');
+      expect(check.detail).toContain('ignored_checks=1');
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  test('matches quoted workflow names and ignores inline comments', () => {
+    const repo = makeRepo({
+      'gate.yaml': "name: 'my-gate'\non: pull_request\n",
+    });
+    try {
+      const check = checkMergeGate(repo, {
+        decisions: {
+          owner_gate: {
+            pending_label: 'needs-owner',
+            approved_label: 'owner-approved',
+            gate_workflow: 'my-gate',
+          },
+        },
+      });
+      expect(check).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: true });
+      expect(check.detail).toContain('gate_workflow=my-gate');
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  test('passes when decisions.owner_gate omits the optional gate_workflow', () => {
+    const repo = makeRepo({ 'pr-fast-gate.yml': 'name: pr-fast-gate\n' });
+    try {
+      const check = checkMergeGate(repo, {
+        decisions: {
+          owner_gate: {
+            pending_label: 'needs-owner',
+            approved_label: 'owner-approved',
+          },
+        },
+      });
+      expect(check).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: true });
+      expect(check.detail).toContain('gate_workflow not set');
+      expect(exitCodeFromChecks([check])).toBe(0);
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  test('passes for any merge_mode without gate_workflow (gh pr checks is the documented fallback)', () => {
+    const repo = makeRepo({ 'ci.yml': 'name: ci\n' });
+    try {
+      const immediate = checkMergeGate(repo, { merge_mode: 'immediate' });
+      expect(immediate).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: true });
+
+      const leaveOpen = checkMergeGate(repo, { merge_mode: 'leave-open' });
+      expect(leaveOpen).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: true });
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  test('warns on malformed decisions.owner_gate and invalid merge_ready types', () => {
+    const repo = makeRepo({ 'pr-fast-gate.yml': 'name: pr-fast-gate\n' });
+    try {
+      const badOwner = checkMergeGate(repo, {
+        decisions: { owner_gate: { pending_label: 'needs-owner' } },
+      });
+      expect(badOwner).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: false });
+      expect(badOwner.detail).toContain('decisions.owner_gate');
+
+      const badMergeReadyObject = checkMergeGate(repo, { merge_ready: 'invalid' });
+      expect(badMergeReadyObject).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: false });
+      expect(badMergeReadyObject.detail).toContain('merge_ready');
+
+      const badRequired = checkMergeGate(repo, {
+        merge_ready: { required_checks: 'verify main' },
+      });
+      expect(badRequired).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: false });
+      expect(badRequired.detail).toContain('merge_ready.required_checks');
+
+      const badIgnoredRegex = checkMergeGate(repo, {
+        merge_ready: { ignored_checks: ['[unclosed'] },
+      });
+      expect(badIgnoredRegex).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: false });
+      expect(badIgnoredRegex.detail).toContain('merge_ready.ignored_checks');
+      expect(exitCodeFromChecks([badOwner, badMergeReadyObject, badRequired, badIgnoredRegex])).toBe(0);
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  test('warns when gate_workflow does not match any workflow name or .github/workflows is missing', () => {
+    const mismatchedRepo = makeRepo({ 'ci.yml': 'name: other-ci\n' });
+    const noWorkflowsRepo = makeRepo(null);
+    try {
+      const config = {
+        decisions: {
+          owner_gate: {
+            pending_label: 'needs-owner',
+            approved_label: 'owner-approved',
+            gate_workflow: 'pr-fast-gate',
+          },
+        },
+      };
+
+      const mismatched = checkMergeGate(mismatchedRepo, config);
+      expect(mismatched).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: false });
+      expect(mismatched.detail).toContain('pr-fast-gate');
+      expect(mismatched.detail).toContain('.github/workflows/');
+
+      const missingDir = checkMergeGate(noWorkflowsRepo, config);
+      expect(missingDir).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: false });
+      expect(missingDir.detail).toContain('.github/workflows/');
+      expect(exitCodeFromChecks([mismatched, missingDir])).toBe(0);
+    } finally {
+      fs.rmSync(mismatchedRepo, { recursive: true, force: true });
+      fs.rmSync(noWorkflowsRepo, { recursive: true, force: true });
+    }
+  });
+
+  test('runDoctorChecks includes D-MERGEGATE-01 when config is valid', () => {
+    const repo = makeRepo({ 'pr-fast-gate.yml': 'name: pr-fast-gate\n' });
+    const saved = process.env.CAMPAIGN_CONFIG;
+    try {
+      delete process.env.CAMPAIGN_CONFIG;
+      fs.mkdirSync(path.join(repo, '.blackhole'), { recursive: true });
+      fs.writeFileSync(
+        path.join(repo, '.blackhole', 'config.json'),
+        JSON.stringify({
+          repo: 'owner/repo',
+          target_branch: 'main',
+          forge: 'github',
+          merge_mode: 'immediate',
+          decisions: {
+            owner_gate: {
+              pending_label: 'needs-owner',
+              approved_label: 'owner-approved',
+              gate_workflow: 'pr-fast-gate',
+            },
+          },
+        }),
+      );
+      const checks = runDoctorChecks(repo);
+      const mergeGate = checks.find((c) => c.id === 'D-MERGEGATE-01');
+      expect(mergeGate).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: true });
+      expect(mergeGate?.detail).toContain('gate_workflow=pr-fast-gate');
+    } finally {
+      if (saved === undefined) delete process.env.CAMPAIGN_CONFIG;
+      else process.env.CAMPAIGN_CONFIG = saved;
+      fs.rmSync(repo, { recursive: true, force: true });
     }
   });
 });

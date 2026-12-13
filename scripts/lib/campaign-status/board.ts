@@ -1,3 +1,4 @@
+import { redactNote, type SecurityLookup } from './security-text.ts';
 import { QUEUE_STATUSES } from './queue.ts';
 import { scopeEntryFor } from './record.ts';
 import type {
@@ -43,6 +44,8 @@ export type BoardInput = {
   issueUrl: (issue: number) => string | null;
   /** Non-route decision records per issue number (`decisionCountsByIssue`); absent ⇒ none. */
   decisionCounts?: Record<number, number>;
+  /** Issues whose notes are withheld from a card; absent or null ⇒ every note is shown. */
+  withhold?: SecurityLookup | null;
 };
 
 export const clip = (text: string, max: number): string => (text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`);
@@ -139,7 +142,7 @@ function issuePlacement(num: number, issue: QueueIssue, input: BoardInput, ready
     });
   }
   if (issue.status === 'blocked') {
-    const why = issue.notes?.trim() ? firstClause(issue.notes) : issue.depends_on?.length ? `waits for #${issue.depends_on.join(', #')}` : 'blocked';
+    const why = issue.notes?.trim() ? firstClause(input.withhold?.(num) ? (redactNote(issue.notes) ?? '') : issue.notes) : issue.depends_on?.length ? `waits for #${issue.depends_on.join(', #')}` : 'blocked';
     return { stage: 'blocked', status: why, tone: input.mergeConflicts.has(num) ? 'bad' : '' };
   }
   return { stage: 'todo', status: '', tone: '' };

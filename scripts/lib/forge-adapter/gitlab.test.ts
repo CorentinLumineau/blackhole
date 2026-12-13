@@ -518,4 +518,77 @@ describe('GitLabForgeAdapter claim and release', () => {
     expect(await adapter.upsertStateComment(7, '<!-- blackhole:state ', 'updated\n<!-- blackhole:state wave=2 -->')).toBe('updated');
     expect(apiWrites()).toContain(`${issueEndpoint}/notes/77?body=${encodeURIComponent('updated\n<!-- blackhole:state wave=2 -->')}`);
   });
+  describe('issue comments', () => {
+    const note = (id: number, authorId: number | null, body: string | null = 'text', extra: Record<string, unknown> = {}) => ({ id, body, created_at: `2026-11-1${id}T00:00:00Z`, system: false, author: authorId == null ? null : { id: authorId, username: `u${authorId}` }, ...extra });
+    const levels: Record<string, number> = { '1': 50, '2': 30, '3': 20 };
+    const notes = [note(1, 3, 'Owner decision PD-5: go'), note(2, 1, 'Owner decision PD-5: go'), note(3, 2, null), note(4, 1), note(5, 1, 'joined', { system: true }), note(6, null)];
+    const memberCalls = () => textCalls.filter((a) => a[1].includes('/members/all/')).map((a) => a[1]);
+    const serve = (endpoint: string) => {
+      const who = /members\/all\/(\d+)/.exec(endpoint)?.[1];
+      return who ? { access_level: levels[who] } : notes;
+    };
+
+    test('lists oldest first with id, body and createdAt, mapping each access level to an association', async () => {
+      mockGlab(serve);
+      expect(await adapter.issueComments(7)).toEqual([
+        { id: 1, body: 'Owner decision PD-5: go', createdAt: '2026-11-11T00:00:00Z', authorAssociation: 'NONE' },
+        { id: 2, body: 'Owner decision PD-5: go', createdAt: '2026-11-12T00:00:00Z', authorAssociation: 'OWNER' },
+        { id: 3, body: '', createdAt: '2026-11-13T00:00:00Z', authorAssociation: 'COLLABORATOR' },
+        { id: 4, body: 'text', createdAt: '2026-11-14T00:00:00Z', authorAssociation: 'OWNER' },
+        { id: 5, body: 'joined', createdAt: '2026-11-15T00:00:00Z', authorAssociation: null },
+        { id: 6, body: 'text', createdAt: '2026-11-16T00:00:00Z', authorAssociation: null },
+      ]);
+      expect(textCalls[0][1]).toBe(`${issueEndpoint}/notes?per_page=100&sort=asc&order_by=created_at`);
+    });
+
+    test('asks once per distinct author and never for a system or author-less note', async () => {
+      mockGlab(serve);
+      await adapter.issueComments(7);
+      expect(memberCalls().sort()).toEqual(['projects/group%2Fproject/members/all/1', 'projects/group%2Fproject/members/all/2', 'projects/group%2Fproject/members/all/3']);
+    });
+
+    test('a below-developer author never reads as an owner while a maintainer does (the owner-decision gate)', async () => {
+      mockGlab(serve);
+      const owners = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
+      const decided = (await adapter.issueComments(7)).filter((c) => /Owner decision PD-5/.test(c.body) && owners.has(c.authorAssociation ?? ''));
+      expect(decided.map((c) => c.id)).toEqual([2]);
+    });
+
+    test('a 404 member lookup reads as NONE', async () => {
+      apiSpy = spyOn(glabCli, 'runGlabText').mockImplementation(((args: string[]) => {
+        if (args[1].includes('/members/all/')) throw new Error('glab: HTTP 404: 404 Not Found');
+        return JSON.stringify([note(1, 9)]);
+      }) as never);
+      expect((await adapter.issueComments(7)).map((c) => c.authorAssociation)).toEqual(['NONE']);
+    });
+
+    test('a non-404 member failure throws, so the entry stays blocked', async () => {
+      apiSpy = spyOn(glabCli, 'runGlabText').mockImplementation(((args: string[]) => {
+        if (args[1].includes('/members/all/')) throw new Error('glab: 500 Internal Server Error');
+        return JSON.stringify([note(1, 9)]);
+      }) as never);
+      await expect(adapter.issueComments(7)).rejects.toThrow('500');
+    });
+
+    test('a failure that merely contains 404 (a project path) is not a 404 and throws', async () => {
+      apiSpy = spyOn(glabCli, 'runGlabText').mockImplementation(((args: string[]) => {
+        if (args[1].includes('/members/all/')) throw new Error('glab: HTTP 500: group/app-404 Internal Server Error');
+        return JSON.stringify([note(1, 9)]);
+      }) as never);
+      await expect(adapter.issueComments(7)).rejects.toThrow('app-404');
+    });
+
+    test('a failed read throws instead of answering an empty list', async () => {
+      apiSpy = spyOn(glabCli, 'runGlabText').mockImplementation((() => {
+        throw new Error('glab: 500 Internal Server Error');
+      }) as never);
+      await expect(adapter.issueComments(7)).rejects.toThrow('500');
+    });
+
+    test('upsertStateComment lists through the raw call and makes no member lookup', async () => {
+      mockGlab((e) => (e.includes('/notes?') ? [note(7, 1, '<!-- blackhole:state wave=1 -->')] : {}));
+      expect(await adapter.upsertStateComment(7, '<!-- blackhole:state ', 'x\n<!-- blackhole:state wave=2 -->')).toBe('updated');
+      expect(memberCalls()).toEqual([]);
+    });
+  });
 });

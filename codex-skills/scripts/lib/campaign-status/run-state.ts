@@ -1,6 +1,7 @@
 import type { Manifest } from '../carry-staged-artifacts.ts';
 import { collectDocCarry, dispatchGaps } from '../route-artifacts.ts';
 import { resolveBudgetSettings } from './budget.ts';
+import { SECURITY_WITHHELD, type SecurityLookup } from './security-text.ts';
 import { decisionsMode, retiredSleepModeWarning, wakeBatch, type PendingDecision } from './pending-decisions.ts';
 import type { DocCarry, DocLifecycle, PendingRow, RunPanel } from './types.ts';
 
@@ -30,9 +31,23 @@ const GAP_PHASE_RANK: Record<string, number> = { plan: 1, implement: 2, review: 
  * apart; null when docs governance is off. Only live issues past `handle` count: a handle-phase
  * issue has staged nothing yet, so counting its promised routes would read as missing work.
  */
-export function buildDocCarry(input: { enabled: boolean; issues: DocCarryIssue[]; isCarried: (targetPath: string) => boolean }): DocCarry | null {
+export function buildDocCarry(input: {
+  enabled: boolean;
+  issues: DocCarryIssue[];
+  isCarried: (targetPath: string) => boolean;
+  unpromotedMerged?: number;
+}): DocCarry | null {
   if (!input.enabled) return null;
-  const out: DocCarry = { promised: 0, staged: 0, carried: 0, unrouted: [], unreadable: 0, gaps: [], history: null };
+  const out: DocCarry = {
+    promised: 0,
+    staged: 0,
+    carried: 0,
+    unrouted: [],
+    unreadable: 0,
+    gaps: [],
+    history: null,
+    ...(input.unpromotedMerged !== undefined ? { unpromoted_merged: input.unpromotedMerged } : {}),
+  };
   for (const i of input.issues) {
     if (i.done) {
       if (!i.manifest) continue;
@@ -73,12 +88,24 @@ export function buildDocLifecycle(input: {
   archivable: number;
   skipped: number;
   task: number | null;
+  docHealth?: {
+    doc_debt: 'yes' | 'no';
+    lifecycle_debt: number;
+    decision_log_silent_prs: number;
+  } | null;
 }): DocLifecycle | null {
   if (!input.enabled) return null;
   return {
     archivable: input.archivable,
     skipped: input.skipped,
     task: input.task,
+    ...(input.docHealth
+      ? {
+          doc_debt: input.docHealth.doc_debt,
+          lifecycle_debt: input.docHealth.lifecycle_debt,
+          decision_log_silent_prs: input.docHealth.decision_log_silent_prs,
+        }
+      : {}),
   };
 }
 
@@ -177,6 +204,7 @@ function docCarryValue(p: RunPanel): string {
     parts.push(`gaps: ${namedShown(d.gaps.map((g) => `#${g.issue} ${g.staged}/${g.promised}`))}`);
   }
   if (d.history) parts.push(`history: ${d.history.staged}/${d.history.promised} routes staged`);
+  if (d.unpromoted_merged) parts.push(`unpromoted_merged ${d.unpromoted_merged}`);
   return parts.join(' · ');
 }
 
@@ -184,7 +212,11 @@ function docLifecycleValue(p: RunPanel): string {
   if (p.doc_lifecycle_error) return `unreadable (${p.doc_lifecycle_error})`;
   const d = p.doc_lifecycle;
   if (!d) return 'off (docs governance off / no documentation/)';
-  return `${d.archivable} archivable (${d.task !== null ? `task #${d.task}` : 'not filed'})`;
+  const parts = [`${d.archivable} archivable (${d.task !== null ? `task #${d.task}` : 'not filed'})`];
+  if (d.doc_debt !== undefined) parts.push(`doc_debt ${d.doc_debt}`);
+  if (d.lifecycle_debt !== undefined) parts.push(`lifecycle_debt ${d.lifecycle_debt}`);
+  if (d.decision_log_silent_prs !== undefined) parts.push(`decision_log_silent_prs ${d.decision_log_silent_prs}`);
+  return parts.join(' · ');
 }
 
 /** The panel as key/value rows: the text dashboard, `--html` and the `run` dataset all print these. */
@@ -202,11 +234,11 @@ export function runRows(p: RunPanel): Array<{ key: string; value: string }> {
 }
 
 /** The parked decisions in the decide round's order (`wakeBatch`); none when the file is unreadable. */
-export function pendingRows(pending: PendingRead): PendingRow[] {
+export function pendingRows(pending: PendingRead, withhold: SecurityLookup | null = null): PendingRow[] {
   if (!Array.isArray(pending)) return [];
   return wakeBatch(pending).cards.flat().map((d) => ({
     id: d.id,
-    question: d.question,
+    question: withhold && d.blocks.some((n) => withhold(n)) ? SECURITY_WITHHELD : d.question,
     recommended: d.options[d.recommended]?.label ?? '',
     waiting_items: d.waiting_items,
     gate: d.gate ?? null,

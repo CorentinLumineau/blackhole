@@ -59,7 +59,8 @@ planner self-assesses Quick/Standard unchanged.
 
 For the `track: design` and `resume_context: design_approved` spawn cases, the orchestrator
 passes `.blackhole/staged/<issue>/` as an absolute repo-root path per `blackhole-state.md` §
-Staging (ADR-021 D1) — not restated here.
+Staging (ADR-021 D1) — not restated here. Whenever the orchestrator, not the planner, owns spawning (Pattern B and
+unharnessed always), it spawns the design track through `orchestrator-dispatch.md` § Caller-side Design Fan-out.
 
 Campaign-chains decide mode checks the finished plan's `ui_gate` and `threat_screen_passed` with
 `bun run --cwd <plugin root> "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/plan-gate.ts --issue <N> --campaign-dir <abs .blackhole> --ui <true|false> --security-review-required <true|false>` and parks the issue instead of returning `implement` when either is missing.
@@ -102,6 +103,16 @@ Set `notes: awaiting-plan-approval` until user confirms.
  
  If plan exceeds one reviewable PR → stop, split per `issue-splitting.md`,
  AskQuestion (through `askOrPark()`, `clarify-gates.md` § C3 adapter), do not spawn implement.
+
+## Initiative milestone claim (ADR-085 § Claim timing)
+
+When the issue's queue entry carries `initiative` and `milestone_id`, the first issue of its milestone to
+enter this phase runs `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/initiative-claim.ts --initiative <id> --milestone <M> --campaign-dir .blackhole`
+before the planner spawns. Exit 1 (milestone not eligible, forge or `ls-remote` failure) parks nothing: retry next turn.
+An issue the output lists under `dropped` leaves the milestone; plan the `claimed` ones. Hand the planner each
+claimed issue's `reuse` entry (existing plan, design note, staged manifest) and have it extend those instead of
+starting over. Design proposals come from `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/initiative-design.ts [--initiative <id>]`; pass
+`--initiative` on a re-run so a started milestone keeps its issues and ids.
 
 ## Phase label
 

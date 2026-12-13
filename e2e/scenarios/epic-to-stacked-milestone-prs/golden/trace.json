@@ -5,7 +5,7 @@
     "name": "forge-sync",
     "args": [],
     "exit": 0,
-    "stdout": "Forge sync: 4 in queue, +4 new (#11, #12, #13, #14), 0 closed, 0 PR linked, 0 landed, 0 released\n"
+    "stdout": "Forge sync: 4 in queue, +4 new (#11, #12, #13, #14), 0 closed, 0 PR linked, 0 landed, 0 released, 0 rechecked\n"
   },
   {
     "step": 2,
@@ -48,6 +48,6 @@
     "name": "forge-sync",
     "args": [],
     "exit": 0,
-    "stdout": "Forge sync: 4 in queue, +0 new, 0 closed, 4 PR linked (#11, #12, #13, #14), 0 landed, 0 released\n"
+    "stdout": "Forge sync: 4 in queue, +0 new, 0 closed, 4 PR linked (#11, #12, #13, #14), 0 landed, 0 released, 0 rechecked\n"
   }
 ]

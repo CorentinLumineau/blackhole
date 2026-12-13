@@ -97,7 +97,28 @@ describe('the launch summary of the full fixture', () => {
       'scope', 'order', 'roadmap', 'merge', 'pacing', 'budget', 'status_page', 'kaizen_staging',
       'autonomy', 'resource_policy', 'wave_scheduling', 'peers', 'decisions', 'other_config',
     ]);
-    expect([...LAUNCH_ROW_KEYS]).toEqual(rows.map((r) => r.key));
+    expect([...LAUNCH_ROW_KEYS].filter((k) => k !== 'release_contract')).toEqual(rows.map((r) => r.key));
+  });
+
+  describe('Release contract row', () => {
+    const discovery = { commits: 1, trailers: [{ key: 'Release', count: 1 }], proposal: { bump: 'none' as const, reason: 'at-cut' } };
+    const withRelease = (config: Record<string, unknown>) =>
+      buildLaunchSummary({ report, config: { ...SAMPLE_CONFIG, ...config }, budget: panel(SAMPLE_CONFIG, USAGE), statusPage: PAGE, release: discovery });
+
+    test('an undeclared release adds one question after Kaizen, with Confirm / Edit / Keep undeclared', () => {
+      const built = withRelease({});
+      expect(built.map((r) => r.key).slice(7, 10)).toEqual(['kaizen_staging', 'release_contract', 'autonomy']);
+      const question = gateCards(built, { printOnly: false }).flatMap((c) => c.questions).find((q) => q.row === 'release_contract');
+      expect(question?.options.map((o) => o.label)).toEqual(['Confirm', 'Edit', 'Keep undeclared']);
+      expect(question?.options[0].preview).toContain('row: Release contract');
+    });
+
+    test('a declared or invalid release yields no such question', () => {
+      for (const release of [{ version_bump: 'per-pr' }, { pr_trailers: ['bad name'] }]) {
+        const questions = gateCards(withRelease({ release }), { printOnly: false }).flatMap((c) => c.questions);
+        expect(questions.some((q) => q.row === 'release_contract')).toBe(false);
+      }
+    });
   });
 
   test('every consequence is non-empty and at most 140 chars', () => {
@@ -423,8 +444,8 @@ describe('the catchup launch summary', () => {
     expect(renderLaunchSummary(fullRows())).toBe(fs.readFileSync(EXPECTED, 'utf-8'));
   });
 
-  test('14 rows in LAUNCH_ROW_KEYS order, the same keys as a run', () => {
-    expect(rows.map((r) => r.key)).toEqual([...LAUNCH_ROW_KEYS]);
+  test('14 rows in LAUNCH_ROW_KEYS order (no Release contract row without a discovery), the same keys as a run', () => {
+    expect(rows.map((r) => r.key)).toEqual([...LAUNCH_ROW_KEYS].filter((k) => k !== 'release_contract'));
     expect(rows.map((r) => r.key)).toEqual(fullRows().map((r) => r.key));
   });
 

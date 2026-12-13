@@ -129,6 +129,25 @@ describe('campaign-record CLI', () => {
     expect(rows.find((d) => d.text === 'Old question → yes')).toEqual({ date: '2026-11-01', text: 'Old question → yes' });
   });
 
+  test('resolve keeps id and answer on earlier rows', () => {
+    const dir = campaign();
+    const earlier = [
+      { date: '2026-11-01', text: 'First → Approve', id: 'PD-1', answer: 'Approve' },
+      { date: '2026-11-02', text: 'Second → Hold', refs: [3], id: 'PD-2', answer: 'Hold' },
+      { date: '2026-11-03', text: 'Third → yes', id: 'PD-3', answer: 'yes', note: 'kept verbatim' },
+    ];
+    const file = path.join(dir, 'owner-decisions.json');
+    fs.writeFileSync(file, JSON.stringify({ decisions: earlier }));
+    runRecord(['park', '--question', 'Ship PR 9?', '--options', 'Approve|Hold', '--recommended', 'Approve', '--refs', '9', '--campaign-dir', dir], NOW);
+    const parked = JSON.parse(fs.readFileSync(path.join(dir, 'pending-decisions.json'), 'utf-8'));
+    const newId = (Array.isArray(parked) ? parked : parked.decisions ?? parked.pending)[0].id as string;
+    runRecord(['resolve', '--id', newId, '--answer', 'Approve', '--campaign-dir', dir], NOW);
+    expect(readDecisions(dir).slice(0, 3)).toEqual(earlier);
+    const raw = JSON.parse(fs.readFileSync(file, 'utf-8')).decisions;
+    expect(raw.slice(0, 3)).toEqual(earlier);
+    expect(raw[3]).toMatchObject({ id: newId, answer: 'Approve' });
+  });
+
   test('answer matchers: rejection and approval are disjoint', () => {
     expect(isConceptRejection('Hold for now')).toBe(true);
     expect(isAffirmativeAnswer('Approve')).toBe(true);

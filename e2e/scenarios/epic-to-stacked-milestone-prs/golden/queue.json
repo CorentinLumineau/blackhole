@@ -15,6 +15,9 @@
       "touch_paths": [
         "src/sync/**"
       ],
+      "touch_paths_stamp": [
+        "src/sync/**"
+      ],
       "size": null,
       "labels": [
         "enhancement"
@@ -45,6 +48,9 @@
       "pr": 15,
       "migration_slot": false,
       "touch_paths": [
+        "src/sync/**"
+      ],
+      "touch_paths_stamp": [
         "src/sync/**"
       ],
       "size": null,
@@ -79,6 +85,9 @@
       "touch_paths": [
         "src/sync/**"
       ],
+      "touch_paths_stamp": [
+        "src/sync/**"
+      ],
       "size": null,
       "labels": [
         "enhancement"
@@ -109,6 +118,9 @@
       "pr": 16,
       "migration_slot": false,
       "touch_paths": [
+        "src/sync/**"
+      ],
+      "touch_paths_stamp": [
         "src/sync/**"
       ],
       "size": null,

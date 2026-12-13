@@ -52,8 +52,8 @@ Set `catchup.lane` per account before a second account runs on the same repo (th
    | `SKIP` | Usage unreadable, or no weekly window or plan limits (fail-closed): log the reason and exit |
    | `STOP-WORKERS` | The 5h stop cap of the `catchup` block: log the reason; the wake follows the 5-hour window (a `NO-SPAWN` cap never reaches this step: the gate returns it as `PACE-WAIT`) |
 
-   No ready work is its own skip reason: log it and exit. The run ends only on `stop`, the weekly reset or an empty ready set.
-5. **Launch gate.** Run `launch-gate.md` in its catchup form: the 14 rows with the catchup Pacing row, the
+   No ready work is its own skip reason, but only after a fresh look: run `bun run scripts/forge-sync.ts` and recompute the ready set first (it releases a blocked entry whose owner decision was posted or whose blocker landed, `forge-sync.md` § 5), then log and exit only when the set is still empty. Log what remains blocked with its wait reason (`waitReason`) and the count of pending owner decisions. The run ends only on `stop`, the weekly reset or an empty ready set.
+5. **Launch gate.** Run `launch-gate.md` in its catchup form: the rows (`launch-gate.md` § Questions counts them) with the catchup Pacing row, the
    preset pre-filled, every value adjustable for this invocation through the summary flags. An
    `--unattended` invocation passes `--unattended` to the summary, which makes it print-only.
 6. **Run the normal campaign** with the floor pinned in the orchestrator's spawn text, so every

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { PendingDecision } from './pending-decisions.ts';
+import { SECURITY_WITHHELD, type SecurityLookup } from './security-text.ts';
 import { buildDocCarry, buildDocLifecycle, buildRunPanel, pendingRows, RUN_ROW_KEYS, runRows, type DocCarryIssue } from './run-state.ts';
 
 const decision = (id: string, blocks: number[], created_at = '2026-11-16T10:00:00.000Z'): PendingDecision => ({
@@ -88,6 +89,14 @@ describe('pending decisions rows', () => {
     ]);
     expect(rows.map((r) => r.id)).toEqual(['PD-2', 'PD-3', 'PD-1']);
     expect(rows[0]).toEqual({ id: 'PD-2', question: 'Question PD-2?', recommended: 'No', waiting_items: 2, gate: 'clarify', created_at: '2026-11-16T11:00:00.000Z' });
+  });
+
+  test('a question blocking a sensitive issue is withheld; the rest of its row and clean questions are unchanged', () => {
+    const sensitive: SecurityLookup = (n) => n === 4;
+    const rows = pendingRows([decision('PD-1', [3]), decision('PD-2', [4, 5])], sensitive);
+    expect(rows.find((r) => r.id === 'PD-2')).toEqual({ id: 'PD-2', question: SECURITY_WITHHELD, recommended: 'No', waiting_items: 2, gate: 'clarify', created_at: '2026-11-16T10:00:00.000Z' });
+    expect(rows.find((r) => r.id === 'PD-1')?.question).toBe('Question PD-1?');
+    expect(JSON.stringify(pendingRows([decision('PD-2', [4])], sensitive))).not.toContain('Question PD-2');
   });
 
   test('none parked, or an unreadable file, gives no rows', () => {
@@ -229,6 +238,35 @@ describe('buildDocLifecycle: archivable deprecated docs and archive task', () =>
 
   test('renders unreadable error cleanly when planArchive fails', () => {
     expect(lifecycleRowOf({ error: 'permission denied' })).toBe('unreadable (permission denied)');
+  });
+
+  test('renders synced doc-health.json metrics alongside archivable counts when present', () => {
+    const dl = buildDocLifecycle({
+      enabled: true,
+      archivable: 5,
+      skipped: 0,
+      task: null,
+      docHealth: { doc_debt: 'yes', lifecycle_debt: 169, decision_log_silent_prs: 681 },
+    });
+    expect(dl).toEqual({
+      archivable: 5,
+      skipped: 0,
+      task: null,
+      doc_debt: 'yes',
+      lifecycle_debt: 169,
+      decision_log_silent_prs: 681,
+    });
+    expect(lifecycleRowOf(dl)).toBe('5 archivable (not filed) · doc_debt yes · lifecycle_debt 169 · decision_log_silent_prs 681');
+  });
+
+  test('renders unpromoted_merged count on Doc carry row when non-zero and omits it when zero', () => {
+    const dc = buildDocCarry({ enabled: true, issues: [], isCarried: () => false, unpromotedMerged: 60 })!;
+    expect(dc.unpromoted_merged).toBe(60);
+    expect(rowOf(dc)).toBe('routes promised 0 · staged 0 · docs carried 0 · unpromoted_merged 60');
+
+    const clean = buildDocCarry({ enabled: true, issues: [], isCarried: () => false, unpromotedMerged: 0 })!;
+    expect(clean.unpromoted_merged).toBe(0);
+    expect(rowOf(clean)).toBe('routes promised 0 · staged 0 · docs carried 0');
   });
 });
 

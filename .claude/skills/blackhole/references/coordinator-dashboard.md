@@ -43,14 +43,15 @@ stands in for `config.json`'s `repo`). Exit `3` when `--stated` names another re
 prints `{repo, campaign_dir, source, stated, mismatch}` plus, on a mismatch, the Continue here /
 Stop `card`. The summary heading names the same target.
 
-Catchup form (`--mode catchup`, `launch-gate.md` § Catchup form): the same 14 rows, with the
+Catchup form (`--mode catchup`, `launch-gate.md` § Catchup form): the same rows (`launch-gate.md` § Questions counts them), with the
 catchup's own **Pacing** row (the floor reading) in the run's Pacing slot. It adds `--usage-file <path>` (the usage reading as a file, the same
 hand-off `usage.ts --usage` and `pace-floor.ts --usage` take as a path), and the invocation-only
 overrides `--floor <pct>`, `--no-spawn-at <pct>`, `--stop-workers-at <pct>` and `--lane <name>`;
 inline `--usage` is refused with it (exit `2`), and the catchup flags are refused without it.
 `--json` adds a `pacing` object (the reading, the effective floor and the effective preset).
 
-Run form: 14 rows in fixed order (Scope, Order, Roadmap, Merge, Pacing, Budget, Status page, Kaizen and staging,
+Run form: 14 rows in fixed order, plus the Release contract row after Kaizen and staging while it applies
+(`launch-gate.md` § Questions) (Scope, Order, Roadmap, Merge, Pacing, Budget, Status page, Kaizen and staging,
 Autonomy, Resource policy, Wave scheduling, Peers, Decisions, Other config),
 each with a one-line consequence. The status page reads the same builder, so the two never
 disagree. The Peers row reads `scripts/peer-campaigns.ts detect` (ADR-057) and states its reach:

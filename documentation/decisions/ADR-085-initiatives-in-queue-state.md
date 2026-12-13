@@ -1,0 +1,116 @@
+---
+type: adr
+decision_kind: architecture
+summary: "queue.json gains an optional root-level initiatives section (topic, status, milestones with issues, touch_paths, depends_on, pr, status) and entries gain initiative and milestone_id; state-write-guard refuses an incoherent initiative; a queue without them is unchanged; this reverses ADR-004's 'x-initiative not applicable' row for the construct, not for the Workflow loop"
+status: accepted
+review_trigger: "on a change to the initiatives schema or its guard rule, on a second state file for initiatives being proposed, or on the pilot comparison of issue-unit and milestone-unit waves"
+created: 2026-12-11
+last_updated: 2026-12-11
+related:
+  - documentation/decisions/ADR-004-adaptive-phase-routing.md
+---
+
+# ADR-085: Initiatives live in queue.json state
+
+## Status
+
+accepted — 2026-12-11, owner direction recorded for issue #2172.
+
+## Context
+
+ADR-004's Appendix maps mercure's `x-initiative` and `x-archive` to "not-applicable": multi-session
+tracking above campaign scope. The campaign now plans a milestone, a bundle of issues delivered as
+one reviewable unit, as one wave unit, and needs a durable record of which issues belong to which
+milestone, which milestones depend on which, and which PR delivers each. Today the only
+groupings are `group_*` (issues sharing one PR, written from a wave receipt), the forge
+`milestone` title (a label synced every turn) and `milestone_plan_id` (an epic milestone plan).
+None names an initiative above the per-issue route.
+
+## Decision
+
+1. `queue.json` accepts an optional root-level `initiatives` object keyed by initiative id:
+   `{topic, status: proposed | active | done, milestones[]}`. A milestone is
+   `{id, issues, touch_paths?, depends_on?, pr?, status: pending | in-flight | merged | closed}`.
+2. A queue entry accepts `initiative` and `milestone_id`, both or neither.
+3. `state-write-guard.ts` validates the section and the entry fields on every `issues` write and
+   refuses an incoherent initiative, judged on the written queue whether or not it changed. The
+   rule is the same shape as the `group_*` rule.
+4. A queue with neither the section nor the fields behaves exactly as before.
+5. The name `milestone` is not reused: `milestone` stays the forge title, `milestone_plan_id` stays
+   the epic milestone plan, and `milestone_id` is the initiative milestone. These field names are
+   frozen here.
+6. The orchestrator stays the sole writer of `queue.json`; initiative bookkeeping stays out of PR
+   branches.
+7. Wave planning (`planWave`, `scripts/lib/wave-group.ts` `milestoneUnits`): a milestone is eligible when
+   its initiative is `active`, its status is `pending` or `in-flight` and every `depends_on` milestone is
+   `merged`. Its runnable issues of one route chain and step are one unit keyed by the lowest member, in
+   one slot, whatever `pr_sizing.mode` is; a member with another chain or step is held
+   `milestone-mismatch`. R5 and R6 judge the milestone, never each issue, and a milestone is never
+   re-split to fit a budget.
+8. A listed issue leaves its milestone for the wave without failing the initiative: a done entry is
+   `closed`, an entry held by another lane, open PR or session is `claimed-elsewhere`, an entry naming
+   another initiative or milestone is `moved`. An issue absent from the queue is not a drop.
+   `wave-plan.ts plan --record-milestones` appends `{issue, reason, at}` to the milestone's optional
+   `dropped` array through the write guard, never edits `issues`, repeats nothing, and sets the milestone
+   `closed` when every listed issue has left.
+9. `campaign-status.ts --json` carries `initiatives`: per initiative `id`, `topic`, `status` and
+   `milestones[]`, each with `id`, `status`, `pr`, `issues`, `merged`, `open`, `dropped` and `blocked_by`
+   (unmerged `depends_on` ids), counted from the queue entries; `[]` when the queue has no section.
+
+### Design step
+
+`scripts/lib/initiative-design.ts` (`designInitiative`) and the read-only `scripts/initiative-design.ts`
+propose milestones for the issues that carry no initiative. The design step never claims (§ Claim timing).
+
+- **Candidates**: `ready` entries with no `initiative`/`milestone_id`, `pr`, `dispatch`, `park_kind`,
+  `in-progress:*`/`agent:*` label or hold. Other `ready` entries are `excluded` (`has-initiative`,
+  `has-pr`, `claimed`, `held`, `unmet-dependency`, `started-milestone`); a dependency on an open non-candidate excludes
+  transitively.
+- **Topic**: `epic:<epic_parent>`, else `plan:<milestone_plan_id>`, else the `app:*` labels with the
+  `kind/*` labels. Pass 1 packs one topic by the group budgets alone; pass 2 joins the remaining
+  singletons by the `pr_sizing` affinity weights. An issue with no `ac_count` stays alone.
+- **Budget**: each multi-issue milestone passes `checkGroupPlan`, keeping `over-budget` findings only.
+- **Order**: summed stored `pareto.priority` descending, then summed effort, then lowest lead, with
+  dependencies first; a cycle is emitted anyway and listed in `cycles`.
+- **Output**: `{candidates, milestones, excluded, cycles}`; a milestone is the `InitiativeMilestone`
+  shape plus `topic`, `priority`, `effort`, `unscored`, `budget`. Exit 0 clean, 1 with a cycle or a
+  budget finding, 2 on a usage error or unreadable queue.
+
+A milestone that is not `pending`, or whose issues already carry its `milestone_id`, is started: a re-run
+never proposes its issues again (`started-milestone`) and new ids continue after the highest existing one.
+`scripts/initiative-design.ts --initiative <id>` reads that initiative's milestones; without the flag it reads every initiative's.
+
+### Claim timing
+
+`scripts/initiative-claim.ts --initiative <id> --milestone <id>` claims one milestone when its plan starts.
+The milestone must be eligible as for wave planning (initiative `active`, milestone `pending` or `in-flight`,
+dependencies `merged`) or the script exits 1 and labels nothing. Per listed issue, in order: absent from the
+queue is `unsynced`; done is dropped `closed`; naming another initiative or milestone is `moved`; a remote head
+naming the issue (not the initiative's own `initiative/<id>-` branches) is `claimed-elsewhere`, and an
+unreadable `git ls-remote` fails the run; else `ForgeAdapter.claim(issue, 'initiative')` labels it
+`in-progress:initiative` (`HELD` drops `claimed-elsewhere`, `CLOSED` drops `closed`). Claimed entries gain
+`initiative` and `milestone_id`, the milestone becomes `in-flight`, each drop is logged in `dropped` and
+`issues` is never edited. The output lists each claimed issue's existing plan, design note and staged
+manifest under `reuse`. `--release` removes the label and writes nothing.
+
+## Alternatives Considered
+
+- **Reuse `group_*`.** Rejected: a group is issues sharing one PR, written from a receipt, and
+  requires two or more members present in the queue. A milestone may list issues not yet in the
+  queue and carries dependencies and a PR of its own.
+- **Reuse the forge `milestone` field.** Rejected: it is a title the forge sync rewrites every
+  turn, so a campaign-owned value would be overwritten.
+- **A separate `initiatives.json`.** Rejected: a second state file needs its own write-guard entity
+  key and archive retention, and the cross-reference to `issues` can be judged atomically only
+  when both live in one file.
+- **The mercure `Workflow` loop for initiatives.** Stays rejected (PM-110): it depends on a
+  Claude-Code-only surface.
+
+## Consequences
+
+- Later milestones read the model; renaming a field after merge costs a rebase of every stacked
+  branch.
+- Every queue writer already spreads the parsed root, so a section survives a rewrite; the guard
+  now runs one more pure check on every `issues` write, a no-op without the section.
+- ADR-004's Appendix row for `x-initiative` and `x-archive` is amended for the construct (see its
+  Post-acceptance amendments); the parity rows PM-109 and PM-110 follow.

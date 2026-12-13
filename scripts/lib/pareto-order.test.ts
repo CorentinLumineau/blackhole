@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { PARK_REASON } from './campaign-status/pending-decisions.ts';
-import type { QueueIssue } from './campaign-status/types.ts';
+import type { Initiative, QueueIssue } from './campaign-status/types.ts';
 import type { PaceGateVerdict } from './pace-gate.ts';
 import { checkBatch, drainStep, heldOf, orderIssues, orderReady, planWave, readyHold, waveOf, type DrainStep, type WaveInput } from './pareto-order.ts';
 import { PR_SIZING_DEFAULTS, type PrSizing } from './pr-sizing.ts';
@@ -321,6 +321,7 @@ describe('drain-first', () => {
 const pace = (verdict: PaceGateVerdict['verdict']): PaceGateVerdict => ({ verdict, concurrency: 4, reasons: [], wake_at: null });
 const usage = (verdict: UsageVerdictName, workers = 4): UsageVerdict => ({ verdict, workers, reasons: [], wake_at: null, hours_to_reset: null, weekly_fit: null });
 const resource = (verdict: ResourceGateVerdict['verdict'], batch_size = 4): ResourceGateVerdict => ({ verdict, batch_size, reasons: [] });
+const ghBudget = (verdict: string) => ({ verdict, reset: null }) as unknown as NonNullable<WaveInput['ghBudget']>;
 const gates = { pace: pace('HOLD'), usage: usage('GO'), resource: resource('go') };
 const wave = (issues: Record<string, QueueIssue>, over: Partial<WaveInput> = {}) =>
   planWave({ campaigns: [{ repo: 'r', issues }], parallelMax: 4, ...over });
@@ -329,6 +330,34 @@ const reasonOf = (plan: ReturnType<typeof wave>, issue: number) => plan.held.fin
 const detailOf = (plan: ReturnType<typeof wave>, issue: number) => plan.held.find((h) => h.issue === issue)?.detail;
 const promote = () => openPr({ notes: 'artifact-unpromoted', ...facts('LGTM') });
 const fresh = (n: number, extra: QueueIssue = {}) => ready({ pareto: p(n, 1), ...extra });
+
+describe('planWave gh-budget verdict', () => {
+  const queue = () => ({ '1': openPr(facts('LGTM')), '2': fresh(5), '3': fresh(6) });
+  const baseline = () => wave(queue(), gates);
+
+  test('back-off caps slots to one while parallelMax is four', () => {
+    const plan = wave(queue(), { ...gates, ghBudget: ghBudget('back-off') });
+    expect(plan.slots).toBe(1);
+    expect(plan.pause).toBe(false);
+    expect(plan.units).toHaveLength(1);
+  });
+
+  test('stop pauses with zero slots and keeps the merge actions', () => {
+    const plan = wave(queue(), { ...gates, ghBudget: ghBudget('stop') });
+    expect(plan).toMatchObject({ slots: 0, pause: true, idle: false, units: [] });
+    expect(nums(plan.actions)).toEqual([1]);
+  });
+
+  test.each(['ok', 'unavailable'])('%s leaves the plan equal to the no-flag plan', (verdict) => {
+    expect(wave(queue(), { ...gates, ghBudget: ghBudget(verdict) })).toEqual(baseline());
+  });
+
+  test('no ghBudget never lists gh-budget as a missing gate', () => {
+    const heavy = { '1': fresh(9, { phase: 'implement' }) };
+    expect(wave(heavy).missingGates).toEqual(['pace', 'usage', 'resource']);
+    expect(wave(heavy, { ghBudget: ghBudget('ok') }).missingGates).toEqual(['pace', 'usage', 'resource']);
+  });
+});
 
 describe('planWave gates', () => {
   test('defer with one slot: the light drain takes it and the new unit waits', () => {
@@ -583,5 +612,100 @@ describe('planWave grouping', () => {
 
   test('without sizing nothing is grouped', () => {
     expect(planWave({ campaigns: [{ repo: 'r', issues: issues() }], parallelMax: 4 }).units.every((u) => u.members === undefined)).toBe(true);
+  });
+});
+
+describe('milestone units', () => {
+  const milestoneMode: PrSizing = { ...PR_SIZING_DEFAULTS, mode: 'milestone', consumer_gate_ready: true, ac_tag_pattern: 'x' };
+  const item = (extra: QueueIssue = {}): QueueIssue => ready({ pareto: p(8, 5), ac_count: 2, size: 'size:s', ...extra });
+  const initiatives = (over: Partial<Initiative> = {}, issues = [3, 4, 5], deps?: string[]): Record<string, Initiative> => ({
+    ini: { topic: 't', status: 'active', milestones: [{ id: 'M1', issues, status: 'pending', ...(deps ? { depends_on: deps } : {}) }, { id: 'M0', issues: [], status: 'merged' }], ...over },
+  });
+  const plan = (issues: Record<string, QueueIssue>, ini: Record<string, Initiative> | undefined, sizing?: PrSizing, slots = 4) =>
+    planWave({ campaigns: [{ repo: 'r', issues, ...(ini ? { initiatives: ini } : {}) }], parallelMax: slots, sizing });
+  const three = (): Record<string, QueueIssue> => ({ '3': item(), '4': item(), '5': item() });
+
+  test('a queue without initiatives plans as before and reports no milestone drops', () => {
+    const legacy = plan(three(), undefined);
+    expect(legacy.milestoneDrops).toBeUndefined();
+    expect(legacy.units.map((u) => u.id)).toEqual(['r#3', 'r#4', 'r#5']);
+    expect(legacy.units.every((u) => u.members === undefined)).toBe(true);
+  });
+
+  test('an eligible milestone is one unit keyed by its lowest member, in one slot', () => {
+    const out = plan(three(), initiatives(), undefined, 1);
+    expect(out.units.map((u) => [u.id, u.members])).toEqual([['r#3', [3, 4, 5]]]);
+    expect(out.held).toEqual([
+      { id: 'r#4', issue: 4, reason: 'grouped', detail: ['r#3'] },
+      { id: 'r#5', issue: 5, reason: 'grouped', detail: ['r#3'] },
+    ]);
+    expect(out.held.some((h) => h.reason === 'no-slot')).toBe(false);
+  });
+
+  test('the unit forms in issue mode and in milestone mode, which pulls no outside issue into it', () => {
+    const issues = { ...three(), '9': item({ epic_parent: 1, touch_paths: ['x/**'] }), '8': item({ epic_parent: 1, touch_paths: ['x/**'] }) };
+    for (const sizing of [PR_SIZING_DEFAULTS, milestoneMode]) {
+      const out = plan(issues, initiatives(), sizing);
+      expect(out.units.find((u) => u.id === 'r#3')?.members).toEqual([3, 4, 5]);
+      expect(out.units.filter((u) => u.members?.some((m) => [8, 9].includes(m) && m !== u.issue)).length).toBeLessThanOrEqual(1);
+      expect(out.units.find((u) => u.id === 'r#3')?.members).not.toContain(8);
+      expect(out.units.find((u) => u.id === 'r#3')?.members).not.toContain(9);
+    }
+  });
+
+  test('the unit merges its members touch paths and migration slot into the lead', () => {
+    const issues = { '3': item({ touch_paths: ['a/**'] }), '4': item({ touch_paths: ['b/**'], migration_slot: true }), '6': item({ touch_paths: ['b/y'], pareto: p(1, 9) }) };
+    const out = plan(issues, initiatives({}, [3, 4]));
+    expect(out.units.map((u) => u.id)).toEqual(['r#3']);
+    expect(out.held.find((h) => h.id === 'r#6')?.reason).toBe('overlap');
+  });
+
+  test.each([
+    ['initiative not active', initiatives({ status: 'proposed' })],
+    ['milestone merged', { ini: { topic: 't', status: 'active', milestones: [{ id: 'M1', issues: [3, 4, 5], status: 'merged' }] } }],
+    ['dependency not merged', { ini: { topic: 't', status: 'active', milestones: [{ id: 'M1', issues: [3, 4, 5], status: 'pending', depends_on: ['M2'] }, { id: 'M2', issues: [], status: 'in-flight' }] } }],
+  ] as Array<[string, Record<string, Initiative>]>)('%s: no milestone unit forms', (_, ini) => {
+    expect(plan(three(), ini).units.every((u) => u.members === undefined)).toBe(true);
+  });
+
+  test('a closed issue, a foreign-held issue and a moved issue each leave the milestone with their reason; the rest still plan as one unit', () => {
+    const issues = {
+      '3': item(),
+      '4': item(),
+      '5': { status: 'merged' },
+      '6': item({ notes: 'another lane: codex' }),
+      '7': item({ initiative: 'other', milestone_id: 'X1' }),
+    } as Record<string, QueueIssue>;
+    const out = plan(issues, initiatives({}, [3, 4, 5, 6, 7]));
+    expect(out.units.find((u) => u.id === 'r#3')?.members).toEqual([3, 4]);
+    expect(out.milestoneDrops).toEqual([
+      { repo: 'r', initiative: 'ini', milestone: 'M1', issue: 5, reason: 'closed' },
+      { repo: 'r', initiative: 'ini', milestone: 'M1', issue: 6, reason: 'claimed-elsewhere' },
+      { repo: 'r', initiative: 'ini', milestone: 'M1', issue: 7, reason: 'moved' },
+    ]);
+  });
+
+  test('an issue claimed by this milestone is not moved; a listed issue absent from the queue is neither member nor drop', () => {
+    const issues = { '3': item({ initiative: 'ini', milestone_id: 'M1' }), '4': item() } as Record<string, QueueIssue>;
+    const out = plan(issues, initiatives({}, [3, 4, 99]));
+    expect(out.units.find((u) => u.id === 'r#3')?.members).toEqual([3, 4]);
+    expect(out.milestoneDrops).toBeUndefined();
+  });
+
+  test('a member with another route chain is held milestone-mismatch and is not a drop', () => {
+    const issues = { '3': item(), '4': item({ route: { needs_design: true } }), '5': item() };
+    const out = plan(issues, initiatives());
+    expect(out.units.find((u) => u.id === 'r#3')?.members).toEqual([3, 5]);
+    expect(out.held.find((h) => h.id === 'r#4')).toEqual({ id: 'r#4', issue: 4, reason: 'milestone-mismatch', detail: ['r#3'] });
+    expect(out.milestoneDrops).toBeUndefined();
+  });
+
+  test('recorded drops are not reported again, and a milestone with every issue gone takes no slot', () => {
+    const ini = initiatives();
+    ini.ini.milestones[0].dropped = [3, 4, 5].map((issue) => ({ issue, reason: 'closed', at: 't' }));
+    const issues = { '3': { status: 'merged' }, '4': { status: 'closed' }, '5': { status: 'merged' } } as Record<string, QueueIssue>;
+    const out = plan(issues, ini);
+    expect(out.milestoneDrops).toBeUndefined();
+    expect(out.units).toEqual([]);
   });
 });

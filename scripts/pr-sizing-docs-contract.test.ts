@@ -176,3 +176,16 @@ describe('splitting follows the revert unit, not size', () => {
     expect(handle).not.toMatch(/`size:l` \/ `size:xl` \/ epic-shaped/);
   });
 });
+
+describe('queue-dag documents milestone planning', () => {
+  const queueDag = ref('queue-dag.md');
+
+  test('the initiatives row names the dropped field', () => {
+    const row = queueDag.split('\n').find((line) => line.startsWith('| `initiatives` |'));
+    expect(row).toContain('dropped');
+  });
+
+  test.each(['milestone-mismatch', '--record-milestones', 'as one unit'])('the wave section names %s', (term) => {
+    expect(queueDag).toContain(term);
+  });
+});

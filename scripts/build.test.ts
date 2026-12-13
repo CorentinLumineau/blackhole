@@ -25,9 +25,12 @@ import {
   compileGeminiTree,
   copyTemplatesDir,
   copyShadcnSkill,
+  copyStandaloneSkills,
+  copyBundledSkills,
   writeGeminiManifest,
   compileCodexTree,
 } from './lib/build/trees.ts';
+import { allowedToolEntries, isUnrestrictedBash } from './lib/build/allowed-tools.ts';
 import { compileAgentPluginsSkillTree } from './lib/build/targets.ts';
 import { cleanDir, isTargetTracked, determineBuildTargets } from './lib/build/clean.ts';
 import {
@@ -40,6 +43,7 @@ import {
   CLAUDE_DISTRIBUTION_VCODES,
   AGENT_PLUGINS_DISTRIBUTION_AGENT_DIR,
   AGENT_PLUGINS_DISTRIBUTION_VCODES,
+  listStandaloneSkillNames,
 } from './lib/build/paths.ts';
 import { AGENT_NAMES, PLATFORM_TARGETS, BUILD_INPUT_ONLY_DIRS, INCLUDE_MARKER_SITES, RULES_LIST, CLAUDE_RULES_LIST } from './lib/build/facts.ts';
 import { projectIdentity } from './project-identity.ts';
@@ -573,6 +577,18 @@ describe('bundled shadcn skill wiring', () => {
   test('planner and DESIGN.md-authority audit cite the wrapper', () => {
     expect(read('src/agents/planner.md')).toContain('shadcn-skill.md');
     expect(read('src/references/audit-modules/10-companion-file-audit.md')).toContain('shadcn apply');
+  });
+});
+
+describe('shipped standalone skills', () => {
+  const trees = ['skills', 'codex-skills', 'plugins/blackhole-claude/skills', 'plugins/blackhole/skills', 'plugins/blackhole-agent-plugins/skills', '.claude/skills', '.cursor/skills', '.agents/build/skills'];
+  test('every standalone skill name ships in each built tree that carries shadcn', () => {
+    for (const name of listStandaloneSkillNames()) {
+      for (const d of trees) {
+        if (!fs.existsSync(path.join(root, d, 'shadcn', 'SKILL.md'))) continue;
+        expect(fs.existsSync(path.join(root, d, name, 'SKILL.md'))).toBe(true);
+      }
+    }
   });
 });
 
@@ -1455,3 +1471,290 @@ describe('rewriteRelativeMarkdownLinks', () => {
   });
 });
 
+
+const writeFixtureSkill = (skillsSrc: string, name: string, extra = '') => {
+  const dir = path.join(skillsSrc, name);
+  fs.mkdirSync(path.join(dir, 'references'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'SKILL.md'), `---\nname: ${name}\ndescription: fixture\n${extra}---\n\nBody\n`);
+  fs.writeFileSync(path.join(dir, 'references', 'a.md'), '# a\n');
+  return dir;
+};
+
+describe('standalone skills', () => {
+  const withFixture = (fn: (skillsSrc: string, tmp: string) => void) => {
+    const skillsSrc = makeTempDir();
+    const tmp = makeTempDir();
+    try {
+      writeFixtureSkill(skillsSrc, 'fixture-skill');
+      fn(skillsSrc, tmp);
+    } finally {
+      fs.rmSync(skillsSrc, { recursive: true, force: true });
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  };
+  const shipped = (base: string, skillsDir = 'skills') => {
+    expect(fs.existsSync(path.join(base, skillsDir, 'fixture-skill', 'SKILL.md'))).toBe(true);
+    expect(fs.readFileSync(path.join(base, skillsDir, 'fixture-skill', 'references', 'a.md'), 'utf-8')).toBe('# a\n');
+  };
+
+  test('copyBundledSkills ships shadcn plus the fixture into root, .cursor and .claude layouts', () => {
+    withFixture((skillsSrc, tmp) => {
+      for (const sub of ['', '.cursor', '.claude']) {
+        const dest = path.join(tmp, sub);
+        copyBundledSkills(dest, 'skills', skillsSrc);
+        shipped(dest);
+        expect(fs.existsSync(path.join(dest, 'skills', 'shadcn', 'SKILL.md'))).toBe(true);
+      }
+    });
+  });
+
+  test('compileGeminiTree ships the fixture for the claude target and the default target', () => {
+    withFixture((skillsSrc, tmp) => {
+      const claude = path.join(tmp, 'claude');
+      const gemini = path.join(tmp, 'gemini');
+      compileGeminiTree(claude, 'x', 'y', { target: 'claude', skillsSrc });
+      compileGeminiTree(gemini, '.agents/build', '.agents/build/rules/blackhole-vcodes.md', { skillsSrc });
+      shipped(claude);
+      shipped(gemini);
+    });
+  });
+
+  test('compileCodexTree ships the fixture under codex-skills', () => {
+    withFixture((skillsSrc, tmp) => {
+      compileCodexTree(tmp, 'codex-skills', 'codex-skills/blackhole/references/blackhole-vcodes.md', skillsSrc);
+      shipped(tmp, 'codex-skills');
+      expect(fs.existsSync(path.join(tmp, 'skills', 'fixture-skill'))).toBe(false);
+    });
+  });
+
+  test('compileAgentPluginsSkillTree ships the fixture', () => {
+    withFixture((skillsSrc, tmp) => {
+      compileAgentPluginsSkillTree(tmp, 'x', 'y', skillsSrc);
+      shipped(tmp);
+    });
+  });
+
+  test('absent src/skills ships nothing extra and does not throw', () => {
+    const tmp = makeTempDir();
+    try {
+      copyBundledSkills(tmp, 'skills', path.join(tmp, 'no-such-dir'));
+      expect(fs.readdirSync(path.join(tmp, 'skills'))).toEqual(['shadcn']);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('standalone skill input gate', () => {
+  const withSrc = (fn: (skillsSrc: string, tmp: string) => void) => {
+    const skillsSrc = makeTempDir();
+    const tmp = makeTempDir();
+    try {
+      fn(skillsSrc, tmp);
+    } finally {
+      fs.rmSync(skillsSrc, { recursive: true, force: true });
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  };
+
+  test('lists sorted valid names, [] when the directory is absent', () => {
+    withSrc((src) => {
+      writeFixtureSkill(src, 'zeta');
+      writeFixtureSkill(src, 'alpha');
+      expect(listStandaloneSkillNames(src)).toEqual(['alpha', 'zeta']);
+      expect(listStandaloneSkillNames(path.join(src, 'missing'))).toEqual([]);
+    });
+  });
+
+  test.each(['Bad_Name', '.hidden', 'shadcn', 'blackhole'])('rejects directory name %s', (bad) => {
+    withSrc((src) => {
+      fs.mkdirSync(path.join(src, bad));
+      fs.writeFileSync(path.join(src, bad, 'SKILL.md'), `---\nname: ${bad}\n---\n`);
+      expect(() => listStandaloneSkillNames(src)).toThrow(bad);
+    });
+  });
+
+  test('rejects a dir without SKILL.md and a name mismatch', () => {
+    withSrc((src) => {
+      fs.mkdirSync(path.join(src, 'empty-skill'));
+      expect(() => listStandaloneSkillNames(src)).toThrow(/SKILL\.md/);
+    });
+    withSrc((src) => {
+      writeFixtureSkill(src, 'one');
+      fs.writeFileSync(path.join(src, 'one', 'SKILL.md'), '---\nname: other\n---\n');
+      expect(() => listStandaloneSkillNames(src)).toThrow(/name/);
+    });
+  });
+
+  test('copyStandaloneSkills throws on a symlink inside a skill dir', () => {
+    withSrc((src, tmp) => {
+      const dir = writeFixtureSkill(src, 'linky');
+      fs.symlinkSync('/etc/hosts', path.join(dir, 'references', 'link.md'));
+      expect(() => copyStandaloneSkills(tmp, 'skills', src)).toThrow(/symlink/);
+    });
+  });
+
+  test('copyStandaloneSkills omits evals/, *.test.* and .env* files', () => {
+    withSrc((src, tmp) => {
+      const dir = writeFixtureSkill(src, 'clean-skill');
+      fs.mkdirSync(path.join(dir, 'evals'));
+      fs.writeFileSync(path.join(dir, 'evals', 'e.json'), '{}');
+      fs.writeFileSync(path.join(dir, 'helper.test.ts'), '');
+      fs.writeFileSync(path.join(dir, '.env.local'), 'SECRET=1');
+      copyStandaloneSkills(tmp, 'skills', src);
+      const out = path.join(tmp, 'skills', 'clean-skill');
+      expect(fs.existsSync(path.join(out, 'SKILL.md'))).toBe(true);
+      expect(fs.existsSync(path.join(out, 'evals'))).toBe(false);
+      expect(fs.existsSync(path.join(out, 'helper.test.ts'))).toBe(false);
+      expect(fs.existsSync(path.join(out, '.env.local'))).toBe(false);
+    });
+  });
+
+  test.each([
+    ['Bash(*)', 'allowed-tools: Bash(*)\n'],
+    ['lowercase bash(*)', 'allowed-tools: bash(*)\n'],
+    ['Bash(*) in a space-separated list', 'allowed-tools: Bash(*) Read\n'],
+    ['Bash(*) in a comma-separated list', 'allowed-tools: Read, Bash(*)\n'],
+    ['bare Bash', 'allowed-tools: Bash, Read\n'],
+    ['YAML list item', 'allowed-tools:\n  - Read\n  - "Bash(*)"\n'],
+    ['extra whitespace', 'allowed-tools:   Read ,   Bash( * )   \n'],
+    ['wildcard-only with colon', 'allowed-tools: Bash(:*)\n'],
+  ])('copyStandaloneSkills rejects unrestricted Bash allowed-tools: %s', (_label, extra) => {
+    withSrc((src, tmp) => {
+      writeFixtureSkill(src, 'wild', extra);
+      expect(() => copyStandaloneSkills(tmp, 'skills', src)).toThrow(/allowed-tools/);
+    });
+  });
+
+  test.each([
+    ['block scalar >-', 'allowed-tools: >-\n  Read Bash(*)\n'],
+    ['block scalar |', 'allowed-tools: |\n  Bash(*)\n'],
+    ['multi-line flow sequence', 'allowed-tools: [Read,\n  Bash(*)]\n'],
+    ['list with a comment line between items', 'allowed-tools:\n  - Read\n  # note\n  - Bash(*)\n'],
+    ['list with a blank line between items', 'allowed-tools:\n  - Read\n\n  - Bash(*)\n'],
+    ['unindented list', 'allowed-tools:\n- Read\n- Bash(*)\n'],
+  ])('copyStandaloneSkills rejects unrestricted Bash hidden in a YAML spelling: %s', (_label, extra) => {
+    withSrc((src, tmp) => {
+      writeFixtureSkill(src, 'wild', extra);
+      expect(() => copyStandaloneSkills(tmp, 'skills', src)).toThrow(/unrestricted Bash/);
+    });
+  });
+
+  test('allowedToolEntries reads a hash after whitespace as a YAML comment, as consumers do', () => {
+    expect(allowedToolEntries('---\nallowed-tools: Read, "x # y", Bash(*)\n---\n')).toEqual(['Read', 'x']);
+  });
+
+  test.each([
+    ['unknown anchor form', 'allowed-tools: &a Bash(*)\n'],
+    ['unterminated flow sequence', 'allowed-tools: [Read, Bash(*)\n'],
+    ['unbalanced parenthesis', 'allowed-tools: Read, Bash(*\n'],
+  ])('copyStandaloneSkills fails closed on an allowed-tools value it cannot parse: %s', (_label, extra) => {
+    withSrc((src, tmp) => {
+      writeFixtureSkill(src, 'odd', extra);
+      expect(() => copyStandaloneSkills(tmp, 'skills', src)).toThrow(/allowed-tools/);
+    });
+  });
+
+  test('copyStandaloneSkills accepts narrow multi-line and commented allowed-tools forms', () => {
+    withSrc((src, tmp) => {
+      writeFixtureSkill(src, 'flow', 'allowed-tools: [Read,\n  Bash(git status:*)]\n');
+      writeFixtureSkill(src, 'commented', 'allowed-tools: # tools\n  - Read\n  # note\n\n  - Bash(git status:*)\n');
+      copyStandaloneSkills(tmp, 'skills', src);
+      expect(fs.existsSync(path.join(tmp, 'skills', 'flow', 'SKILL.md'))).toBe(true);
+      expect(fs.existsSync(path.join(tmp, 'skills', 'commented', 'SKILL.md'))).toBe(true);
+    });
+  });
+
+  test.each([
+    ['mixed-case key', 'Allowed-Tools: Bash(*)\n'],
+    ['double-quote hex escape', 'allowed-tools: "B\\x61sh(*)"\n'],
+    ['double-quote hex escape in a list item', 'allowed-tools:\n  - "B\\x61sh(*)"\n'],
+    ['alias in a flow sequence', 't: &a Bash(*)\nallowed-tools: [*a]\n'],
+    ['alias as a list item', 't: &a Bash(*)\nallowed-tools:\n  - *a\n'],
+    ['alias as the whole value', 't: &a Bash(*)\nallowed-tools: *a\n'],
+  ])('allowedToolEntries decodes YAML so Bash(*) cannot hide behind: %s', (_label, body) => {
+    const entries = allowedToolEntries(`---\nname: x\ndescription: d\n${body}---\n\nBody\n`);
+    expect(entries.some(isUnrestrictedBash)).toBe(true);
+  });
+
+  test('allowedToolEntries decodes a fully indented frontmatter mapping', () => {
+    const entries = allowedToolEntries('---\n  name: x\n  allowed-tools: Read, Bash(*)\n---\n\nBody\n');
+    expect(entries).toEqual(['Read', 'Bash(*)']);
+  });
+
+  test.each([
+    ['YAML syntax error', 'allowed-tools: [Read, {\n'],
+    ['duplicate key differing in case', 'allowed-tools: Read\n"Allowed-Tools": Bash(*)\n'],
+    ['non-string list item', 'allowed-tools:\n  - Read\n  - 5\n'],
+    ['mapping value', 'allowed-tools:\n  a: Bash(*)\n'],
+    ['number value', 'allowed-tools: 5\n'],
+  ])('allowedToolEntries throws on %s', (_label, body) => {
+    expect(() => allowedToolEntries(`---\nname: x\n${body}---\n\nBody\n`)).toThrow(/allowed-tools|frontmatter/);
+  });
+
+  test('allowedToolEntries returns [] without frontmatter or without the key', () => {
+    expect(allowedToolEntries('# no frontmatter\n')).toEqual([]);
+    expect(allowedToolEntries('---\nname: x\n---\n')).toEqual([]);
+  });
+
+  test.each([
+    ['opening fence with a trailing space', '--- \nname: x\nallowed-tools: Bash(*)\n---\n'],
+    ['opening fence with a trailing tab', '---\t\nname: x\nallowed-tools: Bash(*)\n---\n'],
+    ['closing fence with trailing spaces', '---\nname: x\nallowed-tools: Bash(*)\n---  \n'],
+    ['CRLF fences', '---\r\nname: x\r\nallowed-tools: Bash(*)\r\n---\r\n'],
+    ['leading blank line and BOM', '﻿\n---\nname: x\nallowed-tools: Bash(*)\n---\n'],
+    ['BOM directly before the fence', '﻿---\nname: x\nallowed-tools: Bash(*)\n---\n'],
+  ])('allowedToolEntries reads a whitespace-tolerant fence: %s', (_label, md) => {
+    expect(allowedToolEntries(md).some(isUnrestrictedBash)).toBe(true);
+  });
+
+  test.each([
+    ['opening line that is not an exact fence', '---x\nname: x\nallowed-tools: Bash(*)\n---\n'],
+    ['unterminated frontmatter', '---\nname: x\nallowed-tools: Bash(*)\n'],
+    ['exact duplicate key', '---\nname: x\nallowed-tools: Bash(*)\nallowed-tools: Read\n---\n'],
+    ['plain then quoted duplicate key', '---\nname: x\nallowed-tools: Bash(*)\n"allowed-tools": Read\n---\n'],
+    ['mixed-case duplicate key', '---\nallowed-tools: Bash(*)\nALLOWED-TOOLS: Read\n---\n'],
+    ['lone CR hiding a duplicate key', '---\nallowed-tools: Bash(*)\nname: a\r"allowed\\x2dtools": Read\n---\n'],
+    ['lone CR between duplicate keys', '---\nallowed-tools: Bash(*)\rallowed-tools: Read\n---\n'],
+  ])('allowedToolEntries fails closed on %s', (_label, md) => {
+    expect(() => allowedToolEntries(md)).toThrow(/allowed-tools|frontmatter/);
+  });
+
+  test.each([
+    ['double-quoted key', '"allowed-tools": Bash(*)\n'],
+    ['single-quoted key', "'allowed-tools': Bash(*)\n"],
+    ['explicit key', '? allowed-tools\n: Bash(*)\n'],
+    ['hex-escaped duplicate key', 'allowed-tools: Bash(*)\n"allowed\\x2dtools": Read\n'],
+    ['unicode-escaped duplicate key', 'allowed-tools: Bash(*)\n"\\u0061llowed-tools": Read\n'],
+    ['anchored duplicate key', 'allowed-tools: Bash(*)\n&a allowed-tools: Read\n'],
+    ['tagged duplicate key', 'allowed-tools: Bash(*)\n!!str allowed-tools: Read\n'],
+    ['explicit escaped duplicate key', 'allowed-tools: Bash(*)\n? "allowed\\x2dtools"\n: Read\n'],
+    ['merge key', 'm: &m {allowed-tools: Read}\n<<: *m\n'],
+    ['flow-mapping duplicate', '{"allowed-tools": "Bash(*)", "allowed-tools": "Read"}\n'],
+    ['indented duplicate behind an escape', '  allowed-tools: Bash(*)\n  "allowed\\x2dtools": Read\n'],
+  ])('allowedToolEntries fails closed on a non-plain top-level key: %s', (_label, body) => {
+    expect(() => allowedToolEntries(`---\n${body}---\n`)).toThrow(/not a plain top-level key/);
+  });
+
+  test.each([
+    ['double-quoted newline', 'Bash(\n*)'],
+    ['newline after the wildcard', 'Bash(*\n)'],
+    ['line separator', 'Bash( *)'],
+  ])('isUnrestrictedBash treats a line break inside the argument as whitespace: %s', (_label, entry) => {
+    expect(isUnrestrictedBash(entry)).toBe(true);
+  });
+
+  test('allowedToolEntries throws when the frontmatter is not a mapping', () => {
+    expect(() => allowedToolEntries('---\n- a\n- b\n---\n')).toThrow(/frontmatter/);
+  });
+
+  test('copyStandaloneSkills accepts narrow Bash allowed-tools entries', () => {
+    withSrc((src, tmp) => {
+      writeFixtureSkill(src, 'narrow', 'allowed-tools: Bash(git status:*), Read\n');
+      writeFixtureSkill(src, 'narrow-list', 'allowed-tools:\n  - Bash(git status:*)\n  - Read\n');
+      copyStandaloneSkills(tmp, 'skills', src);
+      expect(fs.existsSync(path.join(tmp, 'skills', 'narrow', 'SKILL.md'))).toBe(true);
+      expect(fs.existsSync(path.join(tmp, 'skills', 'narrow-list', 'SKILL.md'))).toBe(true);
+    });
+  });
+});

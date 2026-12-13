@@ -361,6 +361,48 @@ describe('wave-plan check groups (R6)', () => {
   });
 });
 
+describe('wave-plan plan --record-milestones', () => {
+  const ini = (extra: object = {}) => ({ a: { topic: 't', status: 'active', milestones: [{ id: 'M1', issues: [1, 2, 3], status: 'pending', ...extra }] } });
+  const queue = () => ({
+    issues: {
+      '1': { status: 'ready', pareto: p(8, 5) },
+      '2': { status: 'ready', pareto: p(8, 5) },
+      '3': { status: 'merged', initiative: 'a', milestone_id: 'M1' },
+    },
+    initiatives: ini(),
+  });
+  const PLAN = ['plan', '--pace', GATES[1], '--usage', GATES[3], '--resource', GATES[5]];
+  const queueOf = (dir: string) => fs.readFileSync(path.join(dir, 'queue.json'), 'utf-8');
+
+  test('without the flag the queue is untouched, with it the drop is recorded through the guard', () => {
+    const dir = campaign(queue());
+    const before = queueOf(dir);
+    const read = run(...PLAN, '--campaign-dir', dir);
+    expect(read.code).toBe(0);
+    expect(JSON.parse(read.out).units[0]).toMatchObject({ id: 'o/a#1', members: [1, 2] });
+    expect(JSON.parse(read.out).milestoneDrops).toHaveLength(1);
+    expect(queueOf(dir)).toBe(before);
+
+    const written = run(...PLAN, '--record-milestones', '--campaign-dir', dir);
+    expect(written.code).toBe(0);
+    const after = JSON.parse(queueOf(dir));
+    expect(after.initiatives.a.milestones[0].issues).toEqual([1, 2, 3]);
+    expect(after.initiatives.a.milestones[0].dropped).toEqual([{ issue: 3, reason: 'closed', at: expect.any(String) }]);
+    expect(run(...PLAN, '--record-milestones', '--campaign-dir', dir).code).toBe(0);
+    expect(JSON.parse(queueOf(dir)).initiatives.a.milestones[0].dropped).toHaveLength(1);
+  });
+
+  test('a result the guard refuses exits 1 and leaves the queue untouched', () => {
+    const bad = queue();
+    (bad.issues as Record<string, object>)['2'] = { status: 'ready', pareto: p(8, 5), initiative: 'a', milestone_id: 'Nope' };
+    const dir = campaign(bad);
+    const before = queueOf(dir);
+    const r = run(...PLAN, '--record-milestones', '--campaign-dir', dir);
+    expect(r.code).toBe(1);
+    expect(queueOf(dir)).toBe(before);
+  });
+});
+
 describe('wave-plan catchup autoscaling', () => {
   const sixReady = {
     issues: Object.fromEntries(Array.from({ length: 6 }, (_, i) => [String(i + 1), { status: 'ready', pareto: p(9 - i, 1) }])),
@@ -478,3 +520,49 @@ describe('wave-plan check automatic pace-log.jsonl writes', () => {
   });
 });
 
+describe('wave-plan --gh-budget', () => {
+  const budget = (verdict: string) => JSON.stringify({ verdict, reset: null, reason: 'test' });
+
+  test('plan with a stop verdict prints pause true and no slots', () => {
+    const r = run('plan', '--campaign-dir', campaign(light), '--gh-budget', budget('stop'));
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.out)).toMatchObject({ pause: true, slots: 0 });
+  });
+
+  test('plan with a back-off verdict caps slots to one', () => {
+    const r = run('plan', '--campaign-dir', campaign(light), '--gh-budget', budget('back-off'));
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.out).slots).toBe(1);
+  });
+
+  test('plan without the flag exits 0 and never names gh-budget as missing', () => {
+    const r = run('plan', '--campaign-dir', campaign(heavy), '--pace', GATES[1], '--usage', GATES[3]);
+    expect(r.code).toBe(2);
+    const line = r.err.split('\n').find((l) => l.startsWith('wave-plan:')) ?? '';
+    expect(line).toContain('missing --resource');
+    expect(line).not.toContain('--gh-budget');
+    expect(run('plan', '--campaign-dir', campaign(light)).code).toBe(0);
+  });
+
+  test('a malformed --gh-budget exits 2', () => {
+    expect(run('plan', '--campaign-dir', campaign(light), '--gh-budget', '{"verdict":"GO"}').code).toBe(2);
+    expect(run('plan', '--campaign-dir', campaign(light), '--gh-budget', '{nope').code).toBe(2);
+  });
+
+  const drain = { issues: { '1': { status: 'in-flight', phase: 'review', pr: 11, pr_facts: { state: 'open', verdict: 'NEEDS_CHANGES', mergeable: true } } } };
+  const proposal = JSON.stringify({ units: [{ id: 'o/a#1', step: 'fix-round', chain: ['fix-round'] }] });
+  const rowsOf = (dir: string) => fs.readFileSync(path.join(dir, 'pace-log.jsonl'), 'utf-8').trim().split('\n').map((l) => JSON.parse(l));
+
+  test('check --gh-budget back-off writes gh_budget into pace-log.jsonl', () => {
+    const dir = campaign(drain);
+    const r = run('check', '--campaign-dir', dir, ...GATES, '--gh-budget', budget('back-off'), '--proposal', proposal);
+    expect(r.code).toBe(0);
+    expect(rowsOf(dir)[0]).toMatchObject({ gh_budget: { verdict: 'back-off', reset: null } });
+  });
+
+  test('check without --gh-budget still writes gh_budget null', () => {
+    const dir = campaign(drain);
+    expect(run('check', '--campaign-dir', dir, ...GATES, '--proposal', proposal).code).toBe(0);
+    expect(rowsOf(dir)[0].gh_budget).toBeNull();
+  });
+});

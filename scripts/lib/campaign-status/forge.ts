@@ -7,7 +7,8 @@ import type { ForgeCounts, MergedPr } from './types.ts';
 // Open-issue and open-PR counts, and the merged PRs, read through the forge adapter of the
 // configured forge (GitHub, Gitea or GitLab). Scope (milestone, labels) is applied to the fetched
 // rows with the same matcher the sync uses, so both read one definition.
-const COUNT_LIMIT = 1000;
+/** Maximum open issues or open PRs read per status run; a read that fills this limit may be truncated. */
+export const COUNT_LIMIT = 1000;
 
 /** The newest PRs of any state read to find the merged ones: a few pages, not the whole history. */
 export const MERGED_PR_LIMIT = 300;

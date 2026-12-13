@@ -1,4 +1,5 @@
 import { ROUTE_KIND } from '../decision-journal.ts';
+import { buildSecurityLookup, redactFindingSummary, redactItemNotes, type SecurityLookup } from './security-text.ts';
 import type { CrossRepoBlocker } from '../../forge-deps.ts';
 import { readScope, type CampaignScope } from '../../forge-scope.ts';
 import { classPreview, groupBlockedRows, waitReason } from './blocked-classes.ts';
@@ -34,7 +35,7 @@ import type {
 // the section's lines (including its trailing blank-line separator) or [] when the
 // section has nothing to show. Keeps formatDashboard a thin composer (issue #281).
 
-function renderInFlightSection(inFlight: IssueRow[]): string[] {
+function renderInFlightSection(inFlight: IssueRow[], withhold: SecurityLookup | null = null): string[] {
   if (inFlight.length === 0) return [];
   const lines: string[] = [
     '### In-flight',
@@ -43,7 +44,7 @@ function renderInFlightSection(inFlight: IssueRow[]): string[] {
   ];
   for (const { num, issue } of inFlight) {
     const pr = issue.pr != null ? `#${issue.pr}` : '—';
-    const notes = issue.notes ? issue.notes.replace(/\|/g, '\\|') : '—';
+    const notes = issue.notes ? (redactItemNotes({ issue: num, notes: issue.notes }, withhold).notes ?? '').replace(/\|/g, '\\|') : '—';
     lines.push(`| #${num} ${issue.title ?? ''} | ${issue.phase ?? '—'} | ${pr} | ${notes} |`);
   }
   lines.push('');
@@ -51,20 +52,27 @@ function renderInFlightSection(inFlight: IssueRow[]): string[] {
 }
 
 // One line per owner gate (the owner can act on each), then one line per reason class.
-function renderBlockedSection(blocked: IssueRow[], issues: Record<string, QueueIssue>, lane?: string | null, ownerGateLabel?: string | null): string[] {
-  if (blocked.length === 0) return [];
-  const lines: string[] = ['### Blocked'];
-  for (const { num, issue } of blocked) {
-    if (!waitReason(issue, issues, ownerGateLabel).owner) continue;
-    lines.push(`- **#${num}** ${issue.title ?? ''} — ${issue.notes ?? 'blocked'}`);
-  }
-  for (const { label, rows } of groupBlockedRows(blocked, issues, lane, ownerGateLabel)) {
+function renderBlockedSection(
+  blocked: IssueRow[],
+  issues: Record<string, QueueIssue>,
+  lane?: string | null,
+  ownerGateLabel?: string | null,
+  withhold: SecurityLookup | null = null,
+  waitingOnOwner?: StatusReport['waiting_on_owner'],
+): string[] {
+  const ownerLines =
+    waitingOnOwner !== undefined
+      ? waitingOnOwner.map((item) => `- **#${item.issue}** ${item.title} — ${redactItemNotes({ issue: item.issue, notes: item.notes ?? null }, withhold).notes ?? 'blocked'}`)
+      : blocked
+          .filter(({ issue }) => waitReason(issue, issues, ownerGateLabel).owner)
+          .map(({ num, issue }) => `- **#${num}** ${issue.title ?? ''} — ${redactItemNotes({ issue: num, notes: issue.notes ?? null }, withhold).notes ?? 'blocked'}`);
+  const classLines = groupBlockedRows(blocked, issues, lane, ownerGateLabel).map(({ label, rows }) => {
     const { first, more } = classPreview(rows, rows.length);
     const refs = first.map((r) => `#${r.num}`).join(', ');
-    lines.push(`- **${label}** (${rows.length}): ${refs}${more > 0 ? ` and ${more} more` : ''}`);
-  }
-  lines.push('');
-  return lines;
+    return `- **${label}** (${rows.length}): ${refs}${more > 0 ? ` and ${more} more` : ''}`;
+  });
+  if (ownerLines.length === 0 && classLines.length === 0) return [];
+  return ['### Blocked', ...ownerLines, ...classLines, ''];
 }
 
 // Active entries `groupIssuesByPhase` could not place: listed so a bad `status` never hides an issue.
@@ -133,12 +141,12 @@ function renderCompletedSection(done: IssueRow[]): string[] {
   ];
 }
 
-function renderFiledSection(filed: ReturnType<typeof discoveryFilings>): string[] {
+function renderFiledSection(filed: ReturnType<typeof discoveryFilings>, withhold: SecurityLookup | null = null): string[] {
   if (filed.length === 0) return [];
   const shown = [...filed].sort((a, b) => b.issue - a.issue).slice(0, SECTION_CAP);
   const lines: string[] = ['### Issues filed (deferred discoveries)'];
   for (const f of shown) {
-    lines.push(`- **#${f.issue}** — ${f.summary} (\`${f.vcode}\`)`);
+    lines.push(`- **#${f.issue}** — ${redactFindingSummary({ vcode: f.vcode, issue_ref: f.issue, summary: f.summary }, withhold)} (\`${f.vcode}\`)`);
   }
   lines.push(...capOverflowLine(filed.length, shown.length));
   lines.push('');
@@ -177,7 +185,7 @@ export function sortOpenFindings(findings: LedgerFinding[]): LedgerFinding[] {
 }
 
 // Exported: ADR-042 Task 2(d)/(e) unit-test this directly, not only through formatDashboard.
-export function renderLedgerOpenSection(findings: LedgerFinding[]): string[] {
+export function renderLedgerOpenSection(findings: LedgerFinding[], withhold: SecurityLookup | null = null): string[] {
   const openFindings = sortOpenFindings(findings);
   if (openFindings.length === 0) return [];
   const shown = openFindings.slice(0, SECTION_CAP);
@@ -187,7 +195,7 @@ export function renderLedgerOpenSection(findings: LedgerFinding[]): string[] {
     const issueSuffix = f.issue_ref != null ? ` (#${f.issue_ref})` : '';
     const seenSuffix = f.last_seen_at ? ` (last seen ${f.last_seen_at})` : '';
     lines.push(
-      `- **${f.id ?? '?'}** \`${f.vcode}\` ${f.severity} — ${f.summary ?? ''}${occSuffix}${issueSuffix}${seenSuffix}`,
+      `- **${f.id ?? '?'}** \`${f.vcode}\` ${f.severity} — ${redactFindingSummary(f, withhold)}${occSuffix}${issueSuffix}${seenSuffix}`,
     );
   }
   lines.push(...capOverflowLine(openFindings.length, shown.length));
@@ -324,7 +332,7 @@ export function renderStackMergeOrderSection(issues: Record<string, QueueIssue>)
 
 /** The campaign facts the page leads with, from the same report as `--json`: what the text dashboard repeats. */
 export type DashboardView = Pick<StatusReport, 'headline' | 'stage_counts' | 'moves' | 'scope_record' | 'decisions' | 'forge_checked'> &
-  Partial<Pick<StatusReport, 'budget' | 'run' | 'pending_decisions' | 'concept_approvals'>>;
+  Partial<Pick<StatusReport, 'budget' | 'run' | 'pending_decisions' | 'concept_approvals' | 'waiting_on_owner'>>;
 
 const DECISIONS_SHOWN = 3;
 
@@ -388,8 +396,11 @@ export function formatDashboard(opts: {
   lane?: string | null;
   /** Label marking owner-gated issues (`decisions.owner_gate.pending_label`). Absent ⇒ `needs-owner`. */
   ownerGateLabel?: string | null;
+  /** Keep security-sensitive notes and finding summaries; off by default. */
+  includeSecurityText?: boolean;
 }): string {
   const { scope, checkpoint, queue, ledger, forge, checkpointBody, view, crossRepoBlockers, lane, ownerGateLabel } = opts;
+  const withhold = opts.includeSecurityText ? null : buildSecurityLookup(queue, ledger);
   const issues = queue.issues ?? {};
   const findings = ledger.findings ?? [];
   const { active, done, inFlight, blocked, ready, unclassified, crossRepo } = groupIssuesByPhase(issues);
@@ -434,8 +445,8 @@ export function formatDashboard(opts: {
   if (view?.budget) lines.push(...renderBudgetSection(view.budget));
   if (view?.run && view.pending_decisions) lines.push(...renderRunSection({ run: view.run, pending_decisions: view.pending_decisions }));
 
-  lines.push(...renderInFlightSection(inFlight));
-  lines.push(...renderBlockedSection(blocked, issues, lane, ownerGateLabel));
+  lines.push(...renderInFlightSection(inFlight, withhold));
+  lines.push(...renderBlockedSection(blocked, issues, lane, ownerGateLabel, withhold, view?.waiting_on_owner));
   lines.push(...renderUnclassifiedSection(unclassified));
   lines.push(...renderReadySection(ready));
   lines.push(...renderRoutingSection(active));
@@ -443,8 +454,8 @@ export function formatDashboard(opts: {
   lines.push(...renderMergeNextSection(issues, trunkFixIssues(issues), crossRepoBlockers));
   lines.push(...renderStackMergeOrderSection(issues));
   lines.push(...renderCompletedSection(done));
-  lines.push(...renderFiledSection(filed));
-  lines.push(...renderLedgerOpenSection(findings));
+  lines.push(...renderFiledSection(filed, withhold));
+  lines.push(...renderLedgerOpenSection(findings, withhold));
   lines.push(...renderActiveWorkersSection(checkpointBody));
 
   return lines.join('\n').trimEnd();

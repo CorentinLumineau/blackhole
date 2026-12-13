@@ -11,8 +11,11 @@ import {
   cursorTreeErrors,
   INSTRUCTIONS_MARKER,
   hasInstructionsBlock,
+  standaloneSkillErrors,
+  agentPluginsTreeErrors,
 } from './tree-shape.ts';
 import { compileGeminiTree } from './lib/build/trees.ts';
+import { listStandaloneSkillNames } from './lib/build/paths.ts';
 import { CLAUDE_RULES_LIST, RULES_LIST, AGENT_NAMES } from './lib/build/facts.ts';
 import { makeTempDir, cleanupDirEntries } from './lib/fs.ts';
 import { populateClaudeFixtureTree, populateGeminiDistributionTree } from './lib/test-fixtures.ts';
@@ -387,6 +390,10 @@ describe('codexTreeErrors', () => {
     fs.writeFileSync(path.join(rootDir, 'codex-skills', 'blackhole', 'SKILL.md'), '# SKILL\n', 'utf-8');
     fs.mkdirSync(path.join(rootDir, 'codex-skills', 'shadcn'), { recursive: true });
     fs.writeFileSync(path.join(rootDir, 'codex-skills', 'shadcn', 'SKILL.md'), '# shadcn\n', 'utf-8');
+    for (const skill of listStandaloneSkillNames()) {
+      fs.mkdirSync(path.join(rootDir, 'codex-skills', skill), { recursive: true });
+      fs.writeFileSync(path.join(rootDir, 'codex-skills', skill, 'SKILL.md'), `# ${skill}\n`, 'utf-8');
+    }
     fs.writeFileSync(
       path.join(rootDir, 'codex-skills', 'blackhole', 'references', 'x.md'),
       '# ref\n',
@@ -537,6 +544,10 @@ describe('cursorTreeErrors', () => {
       fs.writeFileSync(path.join(base, 'skills', 'blackhole', 'references', 'x.md'), '# ref\n', 'utf-8');
       fs.mkdirSync(path.join(base, 'skills', 'shadcn'), { recursive: true });
       fs.writeFileSync(path.join(base, 'skills', 'shadcn', 'SKILL.md'), '# shadcn\n', 'utf-8');
+      for (const skill of listStandaloneSkillNames()) {
+        fs.mkdirSync(path.join(base, 'skills', skill), { recursive: true });
+        fs.writeFileSync(path.join(base, 'skills', skill, 'SKILL.md'), `# ${skill}\n`, 'utf-8');
+      }
     }
     fs.writeFileSync(path.join(rootDir, '.cursor', 'environment.json'), JSON.stringify({ name: 'Blackhole' }), 'utf-8');
     fs.writeFileSync(path.join(rootDir, '.cursor', 'settings.json'), JSON.stringify({ plugins: {} }), 'utf-8');
@@ -656,5 +667,71 @@ describe('claudeRootManifestErrors', () => {
     } finally {
       fs.rmSync(rootDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('standaloneSkillErrors', () => {
+  test('reports a missing standalone skill and passes when present', () => {
+    const tmp = makeTempDir('tree-shape-standalone');
+    try {
+      expect(standaloneSkillErrors(tmp, ['fixture-skill'], 'x/')).toEqual(['missing x/skills/fixture-skill/SKILL.md']);
+      fs.mkdirSync(path.join(tmp, 'skills', 'fixture-skill'), { recursive: true });
+      fs.writeFileSync(path.join(tmp, 'skills', 'fixture-skill', 'SKILL.md'), 'x');
+      expect(standaloneSkillErrors(tmp, ['fixture-skill'], 'x/')).toEqual([]);
+      expect(standaloneSkillErrors(tmp, [], 'x/')).toEqual([]);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test('a skillsDir argument selects the Codex codex-skills layout', () => {
+    const tmp = makeTempDir('tree-shape-standalone');
+    try {
+      expect(standaloneSkillErrors(tmp, ['fixture-skill'], '', 'codex-skills')).toEqual([
+        'missing codex-skills/fixture-skill/SKILL.md',
+      ]);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('standalone skill call sites report an injected skill missing from the tree', () => {
+  const withEmptyTree = (fn: (dir: string) => void) => {
+    const dir = makeTempDir('tree-shape-callsite');
+    try {
+      fn(dir);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  test('validatePluginTreeShape', () => {
+    withEmptyTree((dir) => {
+      const errors = validatePluginTreeShape(dir, null, { treePrefix: 'p/', manifest: '' }, [], ['fixture-skill']);
+      expect(errors).toContain('missing p/skills/fixture-skill/SKILL.md');
+    });
+  });
+
+  test('agentPluginsTreeErrors', () => {
+    withEmptyTree((dir) => {
+      const errors = agentPluginsTreeErrors(dir, path.join(dir, 'plugin.json'), ['fixture-skill']);
+      expect(errors).toContain('missing skills/fixture-skill/SKILL.md');
+    });
+  });
+
+  test('codexTreeErrors', () => {
+    withEmptyTree((dir) => {
+      const errors = codexTreeErrors(dir, [], 0, ['fixture-skill']);
+      expect(errors).toContain('Codex: missing codex-skills/fixture-skill/SKILL.md');
+    });
+  });
+
+  test('cursorTreeErrors', () => {
+    withEmptyTree((dir) => {
+      const errors = cursorTreeErrors(dir, [], 0, [], ['fixture-skill']);
+      expect(errors).toContain('Cursor: missing skills/fixture-skill/SKILL.md');
+      expect(errors).toContain('Cursor: missing .cursor/skills/fixture-skill/SKILL.md');
+    });
   });
 });

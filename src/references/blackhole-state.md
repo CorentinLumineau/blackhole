@@ -28,6 +28,8 @@ Full harness-wide rule: `blackhole-protocol.md` § Campaign state vs. agent hand
 Mutations to `.blackhole/queue.json` and
 `findings-ledger.json` MUST follow these rules.
 
+Every queue `status` and `phase`, its transition owner and its forge claim label: `work-state-machine.md`.
+
 ## Paths
 
 | File | Purpose |
@@ -38,7 +40,7 @@ Mutations to `.blackhole/queue.json` and
 | `plans/<issue>.md` | Plan artifacts (gitignored) |
 | `staged/<issue>/manifest.json` | Durable artifact staging manifest (gitignored, see § Staging (ADR-021 D1)) |
 | `archive/` | Rotated ledger snapshots and pre-mutation `queue.json` snapshots (gitignored) |
-| `doc-health.json` | Doc-tree health signal, own tree or a consumer `--repo-root`, including the advisory `lifecycle_debt` count and the resolved doc contract (`doc_contract`, `doc_contract_hash`) (gitignored, see § Doc-Health Signal) |
+| `doc-health.json` | Doc-tree health signal, own tree or a consumer `--repo-root`, including the advisory `lifecycle_debt` count and the resolved doc contract (`doc_contract`, `doc_contract_hash`) (travels on the state branch, see § Doc-Health Signal) |
 | `plugin-update.json` | Advisory release-tag signal comparing the running plugin with the newest `v*` tag from `git ls-remote --tags` (gitignored, see § Plugin-Update Signal) |
 | `pace-log.jsonl` | Per-spawn-round pace/resource/gh-budget verdicts, planned batch and effective concurrency, newest 200 lines (gitignored, written by `scripts/pace-log.ts` and, on every `scripts/wave-plan.ts check`, automatically (`--no-pace-log` opts out), diagnostic only) |
 | `usage-history.jsonl` | Weekly usage readings (`observed_at`, `used_percentage`, `resets_at`), one per `observed_at`, newest 200 lines (gitignored, appended by `scripts/usage-probe.ts`, read by the status page's Pace row) |
@@ -52,6 +54,7 @@ Mutations to `.blackhole/queue.json` and
 | `decide-baseline.json` | `{at, done, weekly_pct}` — when the last `/blackhole decide` round ran, the issues done then and the weekly usage % then; the next round's report measures against it. Written only by `scripts/campaign-record.ts decide` (gitignored; travels on the state branch; see `decision-parking.md` § Decide round) |
 | `.tmp/keep-awake-hold.json` | `{pid, tool, started_at, identity}` of the keep-awake inhibitor a running campaign holds on a local host, written and removed by `scripts/campaign-record.ts keep-awake` (a record at the retired `.tmp/sleep-hold.json` is moved here on first read; gitignored, local only; see `keep-awake.md`) |
 | `.tmp/status.html` | Latest rendered status page, rewritten by `bun run scripts/campaign-status.ts --html` (gitignored, local only) |
+| `usage-stale-aborts.jsonl` | One sanitized row (`at`, `age_seconds`, `max_age_seconds`, `reason`, `host`) per explicit usage file that failed closed as stale; rolling 30 days, newest 200 lines (gitignored, local only — never pushed to `blackhole/state`, appended by `scripts/lib/usage-source.ts`) |
 
 Outside `.blackhole/`, the peer campaign registry (ADR-057) lives in the clone's git common dir,
 `<git common dir>/blackhole/campaigns/<session>.json`: one heartbeat record per live campaign
@@ -64,7 +67,7 @@ host-scoped session records itself in `.tmp/campaign-last-session.json` (see `mu
 On a machine whose disk does not outlive the session (`state_store: branch`), these files are
 also kept on the `blackhole/state` branch: pushed at every turn end and restored on resume
 (`state-branch.md`). `archive/`, `hook-events/`, `.tmp/`, `*.tmp` and the per-machine signals
-(`run-context.json`, `doc-health.json`, `plugin-update.json`, `pace-log.jsonl`, `usage-history.jsonl`, `worker-context.json`, `wave-plan.json`, `wave-receipt.json`) stay local.
+(`run-context.json`, `plugin-update.json`, `pace-log.jsonl`, `usage-history.jsonl`, `worker-context.json`, `wave-plan.json`, `wave-receipt.json`) stay local.
 
 ### Durable vs scratch
 
@@ -138,6 +141,7 @@ mutation happened not to run in the same incident.
      A review in progress is `status: in-flight` with `phase: review`; review is a phase, not a status
    - (`issues` only) a queue entry gains or changes a `dispatch` stamp, turns `in-flight`, or changes `phase` while in-flight, and the `wave-receipt.json` beside the live file (`wave-plan.ts check`, V-WAVE-01) does not authorize it: no readable receipt, a `receipt_id` that does not match the receipt's digest and approved set (an edited receipt), or no unit for that issue (the stamp's role and step too); a non-lead group member rides its lead's unit when that unit lists it in `members` and the member's own `group_members` equals that list, sorted, and only for turning in-flight or a phase change, never for a stamp. Judged for integrity and membership, never freshness. A first write (no live file), a pure forge-sync advance (in-flight implement to review, `pr`, with its `pr_facts`, the only fields gained), a phase change on an entry that already carries a live stamp, a cleared stamp, an entry leaving in-flight, an unchanged entry and a live status or phase outside the enums are never bound; the refusal names the entry, the transition and `wave-plan.ts check` (V-WAVE-02)
    - (`issues` only) a queue group is incoherent: `group_id`, `group_lead` or `group_members` partially present, `group_lead` outside `group_members`, a duplicate or non-positive member, a `group_members` entry absent from the queue (dangling), or a member carrying another `group_id`, `group_lead` or `group_members` than the lead's (divergent). Judged on the written queue whether or not the entry changed (`queue-dag.md` § Per-issue fields, `group_id`)
+   - (`issues` only) the optional root-level `initiatives` section or an entry's `initiative` / `milestone_id` is incoherent: the section is not an object, an initiative lacks a non-empty `topic`, a `status` outside `proposed`, `active`, `done`, or a non-empty `milestones` array; a milestone has a missing or duplicate `id`, a `status` outside `pending`, `in-flight`, `merged`, `closed`, an empty or non-positive-integer or duplicate `issues` list, malformed `touch_paths` or `pr`, or a `depends_on` that names itself, an unknown milestone or forms a cycle; an entry carries only one of `initiative` and `milestone_id`, names an unknown initiative or milestone, or is not listed by that milestone's `issues`. Judged on the written queue whether or not the entry changed; a milestone may list an issue not yet in the queue (`queue-dag.md` § Root-level fields, `initiatives`)
    - (`findings` only) a ledger row carries a `status` outside `LEDGER_STATUSES` (`findings-ledger.md`)
      that is new or changed against the live row with the same `id`; a legacy value left unchanged
      passes, so the ledger stays writable until `scripts/migrate-ledger-schema.ts` rewrites it
@@ -415,13 +419,18 @@ Same cadence as § Sync above — start of every orchestrator turn (ADR-063 M10)
 
 Refresh `.blackhole/plugin-update.json` via `bun run scripts/plugin-update-signal.ts`
 (`--campaign-dir` defaults to `.blackhole`; `--plugin-root` defaults to the installed plugin
-checkout). The script compares the running plugin version with the newest `v*` tag from
-`git ls-remote --tags origin` (5 s timeout, fail-open: offline or ls-remote failure writes
-`behind: false` and prints no advisory line). `bootstrap` also refreshes the file when
+checkout; `--remote <url>` overrides the tag source). The script compares the running plugin
+version with the newest `v*` tag from `git ls-remote --tags`. The remote is, in order:
+`--remote`, the `BLACKHOLE_PLUGIN_REPO_URL` env var, the plugin root's `origin` when the root
+is a git toplevel with that remote, else the project's own repository URL (a
+marketplace-installed plugin cache has no `origin`). The lookup runs with
+`GIT_TERMINAL_PROMPT=0`, a 5 s timeout and fails open: offline or ls-remote failure writes
+`behind: false`, prints no advisory line, and the CLI prints `plugin_update=unavailable`
+instead of `plugin_update=current`. `bootstrap` also refreshes the file when
 `run-context.ts` writes `run-context.json` (not with `--no-write`).
 
 The advisory line is one sentence: `update available: X -> Y; run /plugin update, then
-/reload-plugins at the next wave boundary`. Never applied mid-wave. Visibility only: no ledger
+/reload-plugins at the next wave boundary`. Never applied mid-wave. The file also carries `host_install` (`running`, `newest`, `newest_source`, `behind`, `installed_versions`, `cached_versions`, `warning`): sanitized `~/.claude/plugins` install drift, readable inside a sandbox that cannot see the home directory and holding no host paths. It is informational only; the top-level `behind` and `detail` stay release-tag only. Visibility only: no ledger
 append, no phase gate. `campaign-status.ts` surfaces `detail` on the launch summary (`warnings`
 and `--json`) and on the status page Plugin row when the file is present.
 

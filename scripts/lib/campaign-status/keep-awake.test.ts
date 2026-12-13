@@ -9,7 +9,7 @@ import {
   keepAwakeStatus,
   readHold,
   releaseHold,
-  resolveStateStore,
+  resolvePersistentDisk,
   SETTLE_MS,
   HOLD_FILE,
   keepAwakeWanted,
@@ -143,7 +143,7 @@ describe('takeHold', () => {
   test('a local host starts the inhibitor and records its pid and identity', () => {
     const dir = campaignDir();
     const host = fakeHost('darwin', ['caffeinate']);
-    expect(takeHold(dir, 'local', host.deps, NOW_ISO)).toBe('Keep-awake: held by caffeinate (pid 500) until the campaign drains or stops.');
+    expect(takeHold(dir, true, host.deps, NOW_ISO)).toBe('Keep-awake: held by caffeinate (pid 500) until the campaign drains or stops.');
     expect(host.calls).toEqual(['spawn caffeinate -i']);
     expect(readHold(dir)).toEqual({ pid: 500, tool: 'caffeinate', started_at: NOW_ISO, identity: ID(500) });
   });
@@ -151,8 +151,8 @@ describe('takeHold', () => {
   test('is idempotent: a live recorded hold is kept, no second inhibitor starts', () => {
     const dir = campaignDir();
     const host = fakeHost('darwin', ['caffeinate']);
-    takeHold(dir, 'local', host.deps, NOW_ISO);
-    expect(takeHold(dir, 'local', host.deps, '2026-11-17T05:00:00.000Z')).toBe('Keep-awake: already held by caffeinate (pid 500).');
+    takeHold(dir, true, host.deps, NOW_ISO);
+    expect(takeHold(dir, true, host.deps, '2026-11-17T05:00:00.000Z')).toBe('Keep-awake: already held by caffeinate (pid 500).');
     expect(host.calls).toHaveLength(1);
     expect(readHold(dir)?.started_at).toBe(NOW_ISO);
   });
@@ -162,7 +162,7 @@ describe('takeHold', () => {
       const dir = campaignDir();
       writeHold(dir, record(42));
       const host = fakeHost('darwin', ['caffeinate'], { ...procs });
-      expect(takeHold(dir, 'local', host.deps, NOW_ISO)).toBe(
+      expect(takeHold(dir, true, host.deps, NOW_ISO)).toBe(
         'Keep-awake: held by caffeinate (pid 500) until the campaign drains or stops; stale pid 42 cleared.',
       );
       expect(host.calls).toEqual(['spawn caffeinate -i']);
@@ -174,7 +174,7 @@ describe('takeHold', () => {
     const dir = campaignDir();
     writeHold(dir, record(42));
     const host = fakeHost('darwin', ['caffeinate'], { 42: 'unknown' });
-    expect(takeHold(dir, 'local', host.deps, NOW_ISO)).toBe(
+    expect(takeHold(dir, true, host.deps, NOW_ISO)).toBe(
       'Keep-awake: hold state unknown for pid 42 (ps not found); record kept, no second inhibitor started.',
     );
     expect(host.calls).toEqual([]);
@@ -184,28 +184,28 @@ describe('takeHold', () => {
   test('an ephemeral host (state_store branch) is a no-op and says so', () => {
     const dir = campaignDir();
     const host = fakeHost('linux', ['systemd-inhibit']);
-    expect(takeHold(dir, 'branch', host.deps, NOW_ISO)).toBe('Keep-awake: not held — ephemeral host (state_store: branch), nothing to inhibit.');
+    expect(takeHold(dir, false, host.deps, NOW_ISO)).toBe('Keep-awake: not held — ephemeral host (state_store: branch), nothing to inhibit.');
     expect(host.calls).toEqual([]);
     expect(fs.existsSync(holdPath(dir))).toBe(false);
   });
 
   test('no inhibitor on the host, or one that fails to spawn, records nothing', () => {
     const dir = campaignDir();
-    expect(takeHold(dir, 'local', fakeHost('linux', []).deps, NOW_ISO)).toBe(
+    expect(takeHold(dir, true, fakeHost('linux', []).deps, NOW_ISO)).toBe(
       'Keep-awake: not held — no caffeinate (macOS) or systemd-inhibit (Linux) on this host.',
     );
     const failing = fakeHost('linux', ['systemd-inhibit']);
     failing.deps.spawnDetached = () => {
       throw new Error('EACCES');
     };
-    expect(takeHold(dir, 'local', failing.deps, NOW_ISO)).toBe('Keep-awake: not held — systemd-inhibit did not start: EACCES.');
+    expect(takeHold(dir, true, failing.deps, NOW_ISO)).toBe('Keep-awake: not held — systemd-inhibit did not start: EACCES.');
     expect(readHold(dir)).toBeNull();
   });
 
   test('an inhibitor that exits at once is reported with its stderr, and nothing is recorded', () => {
     const dir = campaignDir();
     const host = fakeHost('linux', ['systemd-inhibit'], {}, { dies: 'Failed to connect to bus: No such file or directory\nmore\n' });
-    expect(takeHold(dir, 'local', host.deps, NOW_ISO)).toBe(
+    expect(takeHold(dir, true, host.deps, NOW_ISO)).toBe(
       'Keep-awake: not held — systemd-inhibit exited: Failed to connect to bus: No such file or directory.',
     );
     expect(readHold(dir)).toBeNull();
@@ -216,7 +216,7 @@ describe('takeHold', () => {
     const dir = campaignDir();
     writeHold(dir, record(42));
     const host = fakeHost('linux', ['systemd-inhibit'], {}, { dies: '' });
-    expect(takeHold(dir, 'local', host.deps, NOW_ISO)).toBe('Keep-awake: not held — systemd-inhibit exited; stale pid 42 cleared.');
+    expect(takeHold(dir, true, host.deps, NOW_ISO)).toBe('Keep-awake: not held — systemd-inhibit exited; stale pid 42 cleared.');
     expect(readHold(dir)).toBeNull();
   });
 
@@ -224,7 +224,7 @@ describe('takeHold', () => {
     const dir = campaignDir();
     fs.mkdirSync(`${holdPath(dir)}.tmp`, { recursive: true }); // a directory where the atomic write's .tmp goes: the write fails
     const host = fakeHost('darwin', ['caffeinate']);
-    expect(takeHold(dir, 'local', host.deps, NOW_ISO)).toStartWith('Keep-awake: not held — could not record pid 500, inhibitor stopped: ');
+    expect(takeHold(dir, true, host.deps, NOW_ISO)).toStartWith('Keep-awake: not held — could not record pid 500, inhibitor stopped: ');
     expect(host.calls).toEqual(['spawn caffeinate -i', 'kill 500']);
   });
 });
@@ -255,7 +255,7 @@ describe('releaseHold', () => {
   test('stops the recorded inhibitor, then drops the record', () => {
     const dir = campaignDir();
     const host = fakeHost('linux', ['systemd-inhibit']);
-    takeHold(dir, 'local', host.deps, NOW_ISO);
+    takeHold(dir, true, host.deps, NOW_ISO);
     expect(releaseHold(dir, host.deps)).toBe('Keep-awake: released systemd-inhibit (pid 500).');
     expect(host.calls.at(-1)).toBe('kill 500');
     expect(fs.existsSync(holdPath(dir))).toBe(false);
@@ -305,30 +305,67 @@ describe('keepAwakeStatus', () => {
   test('held, stale, unknown, absent, and not needed on an ephemeral host', () => {
     const dir = campaignDir();
     const { deps, procs } = fakeHost('darwin', ['caffeinate']);
-    expect(keepAwakeStatus(dir, 'local', deps.identify)).toEqual({ held: false, reason: 'no hold recorded' });
+    expect(keepAwakeStatus(dir, true, deps.identify)).toEqual({ held: false, reason: 'no hold recorded' });
     writeHold(dir, record(500));
     procs[500] = ID(500);
-    expect(keepAwakeStatus(dir, 'local', deps.identify)).toEqual({ held: true, tool: 'caffeinate', pid: 500, since: NOW_ISO });
-    expect(keepAwakeStatus(dir, 'branch', deps.identify)).toEqual({ held: false, reason: 'ephemeral host (state_store: branch): nothing to inhibit' });
+    expect(keepAwakeStatus(dir, true, deps.identify)).toEqual({ held: true, tool: 'caffeinate', pid: 500, since: NOW_ISO });
+    expect(keepAwakeStatus(dir, false, deps.identify)).toEqual({ held: false, reason: 'ephemeral host (state_store: branch): nothing to inhibit' });
     procs[500] = 'unknown';
-    expect(keepAwakeStatus(dir, 'local', deps.identify)).toEqual({ held: false, reason: 'hold state unknown for pid 500 (ps not found)' });
+    expect(keepAwakeStatus(dir, true, deps.identify)).toEqual({ held: false, reason: 'hold state unknown for pid 500 (ps not found)' });
     delete procs[500];
-    expect(keepAwakeStatus(dir, 'local', deps.identify)).toEqual({
+    expect(keepAwakeStatus(dir, true, deps.identify)).toEqual({
       held: false,
       reason: 'stale record: pid 500 is no longer the hold; the next `keep-awake` takes a new hold',
     });
   });
 });
 
-describe('resolveStateStore', () => {
-  test('run-context.json route wins; without one the environment decides', () => {
+describe('resolvePersistentDisk (decoupled from state_store: branch)', () => {
+  test('returns true on a local linked worktree even when route.state_store is branch', () => {
     const dir = campaignDir();
-    expect(resolveStateStore(dir, { CLAUDE_CODE_REMOTE: 'true' })).toBe('branch');
-    expect(resolveStateStore(dir, {})).toBe('local');
+    fs.writeFileSync(
+      path.join(dir, 'run-context.json'),
+      JSON.stringify({
+        context: { persistent_disk: { value: true, source: 'derived' } },
+        route: { state_store: 'branch' },
+      }),
+    );
+    expect(resolvePersistentDisk(dir, {})).toBe(true);
+    const host = fakeHost('darwin', ['caffeinate']);
+    expect(takeHold(dir, resolvePersistentDisk(dir, {}), host.deps, NOW_ISO)).toBe(
+      'Keep-awake: held by caffeinate (pid 500) until the campaign drains or stops.',
+    );
+  });
+
+  test('returns false on ephemeral hosts (CI or cloud) and skips sleep inhibition', () => {
+    const dir = campaignDir();
+    expect(resolvePersistentDisk(dir, { CLAUDE_CODE_REMOTE: 'true' })).toBe(false);
+    expect(resolvePersistentDisk(dir, { CLAUDECODE: '1', CLAUDE_CODE_ENTRYPOINT: 'sdk-cli', CI: 'true' })).toBe(false);
+    fs.writeFileSync(
+      path.join(dir, 'run-context.json'),
+      JSON.stringify({
+        context: { persistent_disk: { value: false, source: 'derived' } },
+        route: { state_store: 'branch' },
+      }),
+    );
+    expect(resolvePersistentDisk(dir, {})).toBe(false);
+    const host = fakeHost('linux', ['systemd-inhibit']);
+    expect(takeHold(dir, false, host.deps, NOW_ISO)).toBe('Keep-awake: not held — ephemeral host (state_store: branch), nothing to inhibit.');
+    expect(keepAwakeStatus(dir, false, host.deps.identify)).toEqual({
+      held: false,
+      reason: 'ephemeral host (state_store: branch): nothing to inhibit',
+    });
+  });
+
+  test('falls back to route.state_store when legacy run-context.json omits context.persistent_disk', () => {
+    const dir = campaignDir();
     fs.writeFileSync(path.join(dir, 'run-context.json'), JSON.stringify({ route: { state_store: 'branch' } }));
-    expect(resolveStateStore(dir, {})).toBe('branch');
+    expect(resolvePersistentDisk(dir, {})).toBe(false);
+    fs.writeFileSync(path.join(dir, 'run-context.json'), JSON.stringify({ route: { state_store: 'local' } }));
+    expect(resolvePersistentDisk(dir, {})).toBe(true);
     fs.writeFileSync(path.join(dir, 'run-context.json'), '{not json');
-    expect(resolveStateStore(dir, { CLAUDE_CODE_REMOTE: 'true' })).toBe('branch');
+    expect(resolvePersistentDisk(dir, { CLAUDE_CODE_REMOTE: 'true' })).toBe(false);
+    expect(resolvePersistentDisk(dir, {})).toBe(true);
   });
 });
 
@@ -430,10 +467,10 @@ describe('reconcileHold', () => {
   test('a spawned worker takes the hold; a PACE-WAIT drain with its wake armed keeps it', () => {
     const dir = campaignDir();
     const host = fakeHost('darwin', ['caffeinate']);
-    expect(reconcileHold(dir, 'local', host.deps, NOW_ISO, { workers: 2, wakeArmed: false })).toBe(
+    expect(reconcileHold(dir, true, host.deps, NOW_ISO, { workers: 2, wakeArmed: false })).toBe(
       'Keep-awake: held by caffeinate (pid 500) until the campaign drains or stops.',
     );
-    expect(reconcileHold(dir, 'local', host.deps, NOW_ISO, { workers: 0, wakeArmed: true })).toBe(
+    expect(reconcileHold(dir, true, host.deps, NOW_ISO, { workers: 0, wakeArmed: true })).toBe(
       'Keep-awake: already held by caffeinate (pid 500).',
     );
     expect(host.calls).toEqual(['spawn caffeinate -i']);
@@ -442,17 +479,17 @@ describe('reconcileHold', () => {
   test('a drain, a stop or a STOP-CAMPAIGN (no worker, no wake) releases it', () => {
     const dir = campaignDir();
     const host = fakeHost('darwin', ['caffeinate']);
-    reconcileHold(dir, 'local', host.deps, NOW_ISO, { workers: 1, wakeArmed: false });
-    expect(reconcileHold(dir, 'local', host.deps, NOW_ISO, { workers: 0, wakeArmed: false })).toBe('Keep-awake: released caffeinate (pid 500).');
+    reconcileHold(dir, true, host.deps, NOW_ISO, { workers: 1, wakeArmed: false });
+    expect(reconcileHold(dir, true, host.deps, NOW_ISO, { workers: 0, wakeArmed: false })).toBe('Keep-awake: released caffeinate (pid 500).');
     expect(host.calls).toEqual(['spawn caffeinate -i', 'kill 500']);
     expect(fs.existsSync(holdPath(dir))).toBe(false);
-    expect(reconcileHold(dir, 'local', host.deps, NOW_ISO, { workers: 0, wakeArmed: false })).toBe('Keep-awake: nothing to release.');
+    expect(reconcileHold(dir, true, host.deps, NOW_ISO, { workers: 0, wakeArmed: false })).toBe('Keep-awake: nothing to release.');
   });
 
   test('an ephemeral host (state_store branch) never starts an inhibitor', () => {
     const dir = campaignDir();
     const host = fakeHost('darwin', ['caffeinate']);
-    expect(reconcileHold(dir, 'branch', host.deps, NOW_ISO, { workers: 3, wakeArmed: true })).toBe(
+    expect(reconcileHold(dir, false, host.deps, NOW_ISO, { workers: 3, wakeArmed: true })).toBe(
       'Keep-awake: not held — ephemeral host (state_store: branch), nothing to inhibit.',
     );
     expect(host.calls).toEqual([]);

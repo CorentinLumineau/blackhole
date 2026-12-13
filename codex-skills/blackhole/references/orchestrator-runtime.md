@@ -31,7 +31,7 @@ step 8), so a long turn keeps its claims live.
 **Wave check (mandatory before every fan-out, V-WAVE-01).** The spawn round is one fixed order: run
 the gates (steps 1-2), `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/wave-plan.ts plan` for the wave, then write the batch as a
 proposal and run `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/wave-plan.ts check --proposal '<json|file>'` with the same gate
-flags (`--pace`, `--usage`, `--resource`, and one `--campaign-dir` per campaign). The plan output
+flags (`--pace`, `--usage`, `--resource`, `--gh-budget` when step 1 computed a verdict, and one `--campaign-dir` per campaign). The plan output
 is verbatim passable as the proposal; a unit carries its `chain` (`ROUTE_CHAINS`,
 `scripts/lib/wave-shape.ts`), and a unit left out of the Pareto order needs a `skips` row with the
 reason `clarify-pending`, `owner-instruction` or `peer-claim`. Exit 0 writes
@@ -64,8 +64,8 @@ call without a receipt, whoever built it. `check-batch` is the drain-first sub-c
    past the free slots. The pool is one lock file outside any repo; a crashed session's slot is reclaimed once its lease (40 minutes) lapses.
    This round's target is the **smallest** of the pace target, the usage `workers`, the gh-budget count and (step 2) the
    resource `batch_size`. `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/wave-plan.ts plan --pace '<pace-gate JSON>' --usage
-   '<usage-budget JSON>' --resource '<resource-gate JSON>'` (`planWave`, `scripts/lib/pareto-order.ts`)
-   applies the three verdicts below and prints the wave to spawn; the prose is its contract, the code is the rule.
+   '<usage-budget JSON>' --resource '<resource-gate JSON>' [--gh-budget '<gh-budget JSON>']` (`planWave`, `scripts/lib/pareto-order.ts`)
+   applies the three verdicts below and the optional gh-budget verdict (`back-off` plans one slot, `stop` pauses the wave, `ok` and `unavailable` change nothing) and prints the wave to spawn; the prose is its contract, the code is the rule.
    Pace gate: `STOP-NEW` spawns nothing (let in-flight workers finish, checkpoint, tell the owner),
    `THROTTLE` targets one, `HOLD` keeps the planned batch, `SCALE-UP` targets one more (only when
    another ready issue exists, never above `parallel_max`), and `unavailable` or a non-zero exit

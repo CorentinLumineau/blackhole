@@ -61,3 +61,50 @@ export function fixtureReport(queue: QueueJson = FIXTURE_QUEUE): StatusReport {
   });
 }
 
+
+/**
+ * Free text that must be withheld for a security-sensitive issue sits beside text that must stay.
+ * 201 names `V-SEC-09` in its title, 203 is sensitive only through a ledger route, 205 only through its own
+ * `route`; 202, 204 and 206 are clean.
+ */
+export const SECURITY_QUEUE: QueueJson = {
+  refreshed_at: '2026-11-11T11:00:00.000Z',
+  issues: {
+    '201': { title: 'Harden token V-SEC-09', status: 'blocked', phase: 'plan', notes: 'awaiting-plan-approval: SECRET-NOTE-201 exploit path' },
+    '202': { title: 'Tidy the docs', status: 'blocked', phase: 'plan', notes: 'awaiting-plan-approval: CLEAN-NOTE-202 approve scope' },
+    '203': { title: 'Harden login', status: 'blocked', phase: 'handle', notes: 'waiting on SECRET-NOTE-203 upstream fix' },
+    '204': { title: 'Harden logout', status: 'blocked', phase: 'handle', notes: 'waiting on CLEAN-NOTE-204 upstream fix' },
+    '205': { title: 'Harden sessions', status: 'in-flight', phase: 'implement', notes: 'SECRET-NOTE-205 working', route: { security_review_required: true } },
+    '206': { title: 'Rename helper', status: 'in-flight', phase: 'implement', notes: 'CLEAN-NOTE-206 working' },
+  },
+};
+
+export const SECURITY_LEDGER = {
+  findings: [
+    { id: 'F-1', vcode: 'V-SEC-03', severity: 'BLOCK', status: 'open', summary: 'SECRET-SUMMARY-1 token leak', issue_ref: 206 },
+    { id: 'F-2', vcode: 'V-DRY-02', severity: 'WARN', status: 'open', summary: 'CLEAN-SUMMARY-2 duplicated split', issue_ref: 204 },
+    { id: 'F-3', vcode: 'V-DRY-03', severity: 'WARN', status: 'open', summary: 'SECRET-SUMMARY-3 on a routed issue', issue_ref: 203 },
+  ],
+  routing_decisions: [{ id: 'R-1', issue_ref: 203, route: { security_review_required: true } }],
+};
+
+export const SECURITY_PENDING = [
+  { id: 'PD-1', question: 'SECRET-QUESTION-1 ship the fix?', options: [{ label: 'Yes' }, { label: 'No' }], recommended: 0, blocks: [201], gate: 'plan-approval', created_at: '2026-11-11T09:00:00.000Z' },
+  { id: 'PD-2', question: 'CLEAN-QUESTION-2 rename it?', options: [{ label: 'Yes' }, { label: 'No' }], recommended: 0, blocks: [202], gate: 'plan-approval', created_at: '2026-11-11T09:01:00.000Z' },
+];
+
+/** The report for `SECURITY_QUEUE`, `SECURITY_LEDGER` and `SECURITY_PENDING`; `includeSecurityText` keeps the text. */
+export function securityFixtureReport(includeSecurityText = false): StatusReport {
+  return buildStatusReport({
+    config: { repo: 'acme/widgets', scope_milestone: 'v1.0', merge_mode: 'leave-open' },
+    queue: SECURITY_QUEUE,
+    ledger: SECURITY_LEDGER,
+    checkpoint: { orchestrator_turn_id: 7, refreshed_at: '2026-11-11T10:00:00.000Z' },
+    forge: { openIssues: 3, openPrs: 0, ok: true },
+    paceLine: null,
+    hostNotes: [],
+    generatedAt: '2026-11-11T12:00:00.000Z',
+    pending: SECURITY_PENDING,
+    includeSecurityText,
+  });
+}

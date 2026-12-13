@@ -2,7 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { root } from './build/paths.ts';
-import { detectHost, detectRunContext, routeRunContext, type AgentTool, type Overrides } from './run-context.ts';
+import { detectHost, detectLinkedWorktree, detectRunContext, routeRunContext, type AgentTool, type Overrides } from './run-context.ts';
+import { runGit, withTempDir } from './test-fixtures.ts';
 
 type Fixture = {
   description: string;
@@ -156,5 +157,47 @@ describe('detectHost', () => {
       expect(routed.pattern).toBe('C');
       expect(routed.missing).toEqual([]);
     }
+  });
+});
+
+describe('linked git worktree detection and state_store routing', () => {
+  test('routes a linked git worktree on a local host to state_store: branch while keeping persistent_disk: true', () => {
+    const ctx = detectRunContext({ CLAUDECODE: '1' }, { ghAuthenticated: true, linkedWorktree: true }, [
+      'agent',
+      'background-agents',
+      'ask-user-question',
+    ]);
+    expect(ctx.persistent_disk).toEqual({ value: true, source: 'derived' });
+    expect(ctx.linked_worktree).toEqual({ value: true, source: 'probe' });
+    const routed = routeRunContext(ctx);
+    expect(routed.state_store).toBe('branch');
+    expect(routed.warnings.some((w) => w.includes('linked git worktree') && w.includes('blackhole/state'))).toBe(true);
+  });
+
+  test('supports explicit stateStore override to branch on a local non-worktree host', () => {
+    const ctx = detectRunContext({ CLAUDECODE: '1' }, { ghAuthenticated: true, linkedWorktree: false }, ['agent']);
+    const routed = routeRunContext(ctx, { stateStore: 'branch' });
+    expect(ctx.persistent_disk.value).toBe(true);
+    expect(routed.state_store).toBe('branch');
+    expect(routed.warnings.some((w) => w.includes('overridden to branch'))).toBe(true);
+  });
+
+  test('detectLinkedWorktree distinguishes a main checkout from a linked git worktree', () => {
+    withTempDir('run-context-wt-', (dir) => {
+      const repo = path.join(dir, 'main-repo');
+      const wt = path.join(dir, 'linked-wt');
+      fs.mkdirSync(repo, { recursive: true });
+      runGit(repo, ['init', '--quiet', '-b', 'main']);
+      runGit(repo, ['config', 'user.email', 't@example.com']);
+      runGit(repo, ['config', 'user.name', 'T']);
+      fs.writeFileSync(path.join(repo, 'README.md'), 'hi\n');
+      runGit(repo, ['add', '.']);
+      runGit(repo, ['commit', '--quiet', '-m', 'init']);
+      runGit(repo, ['worktree', 'add', '--quiet', '-b', 'slot-1', wt, 'main']);
+
+      expect(detectLinkedWorktree(repo)).toBe(false);
+      expect(detectLinkedWorktree(wt)).toBe(true);
+      expect(detectLinkedWorktree(dir)).toBe(false);
+    });
   });
 });

@@ -116,6 +116,29 @@ describe('runScenario', () => {
       },
     );
   });
+
+  test('open-pr creates the local branch in the throwaway repo and fails on an invalid ref name', async () => {
+    await withScenarioCopy(
+      'singleton-dispatch',
+      (dir) => {
+        fs.writeFileSync(
+          path.join(dir, 'scenario.json'),
+          JSON.stringify({
+            id: 'open-pr-invalid-branch',
+            forge: 'github',
+            repo: 'acme/widgets',
+            steps: [
+              { run: 'forge-sync' },
+              { forge_event: 'open-pr', issue: 11, branch: 'bad..branch', body: 'Closes #11' },
+            ],
+          }),
+        );
+      },
+      async (dir) => {
+        await expect(runScenario(dir)).rejects.toThrow(/step 2 exited .*not a valid branch name/);
+      },
+    );
+  });
 });
 
 describe('loadScenario', () => {

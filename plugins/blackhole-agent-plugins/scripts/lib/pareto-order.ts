@@ -1,13 +1,14 @@
 import { DEFAULT_OWNER_GATE_LABEL } from './campaign-status/blocked-classes.ts';
 import { DONE_STATUSES } from './campaign-status/queue.ts';
-import type { QueueIssue } from './campaign-status/types.ts';
+import type { Initiative, QueueIssue } from './campaign-status/types.ts';
 import { mergeNextOrder, trunkFixIssues } from './merge-next.ts';
 import type { PaceGateVerdict } from './pace-gate.ts';
+import type { GhBudgetInput } from './pace-log.ts';
 import { resolveEffectiveMode, type PrSizing } from './pr-sizing.ts';
 import type { ResourceGateVerdict } from './resource-gate.ts';
 import { globsMatchFiles, touchPathsOverlap } from './stack-parent.ts';
 import type { UsageVerdict, UsageVerdictName } from './usage-budget.ts';
-import { proposeGroups } from './wave-group.ts';
+import { milestoneUnits, proposeGroups, type MilestoneDrop } from './wave-group.ts';
 import { chainFor, STEP_WEIGHT, stepAfterPhase, type ChainStep, type DrainAction, type DrainWorkerStep } from './wave-shape.ts';
 
 export type { DrainAction, DrainWorkerStep } from './wave-shape.ts';
@@ -187,7 +188,7 @@ export const orderReady = (
 
 export type WaveInput = {
   /** One entry per campaign dir, in flag order; `repo` names its units (`repo#issue`). */
-  campaigns: Array<{ repo: string; issues: Issues; userQueueOrder?: number[]; hotFiles?: string[]; ownerGateLabel?: string | null }>;
+  campaigns: Array<{ repo: string; issues: Issues; userQueueOrder?: number[]; hotFiles?: string[]; ownerGateLabel?: string | null; initiatives?: Record<string, Initiative> }>;
   parallelMax: number;
   pace?: PaceGateVerdict | null;
   usage?: UsageVerdict | null;
@@ -196,6 +197,8 @@ export type WaveInput = {
   verdictFor?: (repo: string, issue: number) => { ok: boolean; reasons: string[] };
   /** Unit ids (`repo#issue`) the orchestrator declares skipped (`checkProposal` R3); they take no part in the fill. */
   skip?: string[];
+  /** The gh-budget verdict: `back-off` caps the wave to one slot, `stop` pauses it; absent or `ok`/`unavailable` changes nothing. */
+  ghBudget?: GhBudgetInput | null;
   /** The `pr_sizing` budgets; in effective `milestone` mode related candidates form one unit (`proposeGroups`). */
   sizing?: PrSizing;
 };
@@ -216,6 +219,8 @@ export type WavePlan = {
   noNewStarts: boolean;
   pause: boolean;
   idle: boolean;
+  /** Listed issues that left an initiative milestone this wave; absent when none did (`wave-group.ts` `milestoneUnits`). */
+  milestoneDrops?: Array<MilestoneDrop & { repo: string }>;
   missingGates: Array<'pace' | 'usage' | 'resource'>;
 };
 
@@ -223,20 +228,21 @@ const USAGE_PAUSE: UsageVerdictName[] = ['NO-SPAWN', 'STOP-WORKERS', 'PACE-WAIT'
 
 /**
  * One wave: the gates, then the fill. `slots` is the least of the pace verdict, the usage workers and
- * `parallelMax` less the live dispatch stamps of every campaign; a pause verdict gives 0 and keeps the
+ * the gh-budget cap (`back-off` is 1) and `parallelMax` less the live dispatch stamps of every campaign; a pause verdict (`stop` included) gives 0 and keeps the
  * merge actions. Fill order: actions (no slot), drain units, continuing units, new units, each in
  * `orderReady` order. A heavy step needs a test slot and is deferred while the resource gate defers.
  * Overlap, migration and hot-file holds compare only units of the same repo and name the blocking
  * peer (`repo#N`) in the hold's `detail`.
  */
 export function planWave(input: WaveInput): WavePlan {
-  const { campaigns, parallelMax, pace, usage, resource, verdictFor } = input;
+  const { campaigns, parallelMax, pace, usage, resource, ghBudget, verdictFor } = input;
   const skipped = new Set(input.skip ?? []);
   const holdsStamp = (i: QueueIssue): boolean => Boolean(i.dispatch) && !isDone(i);
   const live = campaigns.reduce((n, c) => n + Object.values(c.issues).filter(holdsStamp).length, 0);
-  const pause = pace?.verdict === 'STOP-NEW' || (usage !== null && usage !== undefined && USAGE_PAUSE.includes(usage.verdict));
+  const pause = pace?.verdict === 'STOP-NEW' || (usage !== null && usage !== undefined && USAGE_PAUSE.includes(usage.verdict)) || ghBudget?.verdict === 'stop';
   const paceSlots = pace?.verdict === 'THROTTLE' ? 1 : parallelMax;
-  const slots = pause ? 0 : Math.max(0, Math.min(paceSlots, usage?.workers ?? parallelMax, parallelMax - live));
+  const budgetSlots = ghBudget?.verdict === 'back-off' ? 1 : parallelMax;
+  const slots = pause ? 0 : Math.max(0, Math.min(paceSlots, budgetSlots, usage?.workers ?? parallelMax, parallelMax - live));
   const testSlots = resource ? Math.min(slots, resource.batch_size) : slots;
   const lightOnly = resource?.verdict === 'defer';
   const noNewStarts = usage?.verdict === 'NO-NEW-STARTS';
@@ -267,22 +273,47 @@ export function planWave(input: WaveInput): WavePlan {
       }
     }
   }
+  type Cand = (typeof cands)[number];
+  // Folds `rest` into `lead`'s unit: the unit lists every member, claims their union of paths and holds the rest `grouped`.
+  const absorb = (c: WaveInput['campaigns'][number], lead: Cand, members: number[]) => {
+    const rest = members.map((m) => c.issues[String(m)]);
+    lead.unit.members = members;
+    lead.issue = { ...lead.issue, touch_paths: rest.flatMap((i) => i.touch_paths ?? []), migration_slot: rest.some((i) => i.migration_slot) };
+    for (const m of members.slice(1)) {
+      cands.splice(cands.findIndex((x) => x.unit.repo === c.repo && x.unit.issue === m), 1);
+      held.push({ id: `${c.repo}#${m}`, issue: m, reason: 'grouped', detail: [lead.unit.id] });
+    }
+  };
+  const milestoneDrops: NonNullable<WavePlan['milestoneDrops']> = [];
+  for (const c of campaigns) {
+    if (!c.initiatives) continue;
+    const probe = {
+      done: isDone,
+      foreign: (i: QueueIssue) => { const s = drainStep(i); return s ? s.kind === 'held' && s.reason === 'foreign' : i.status === 'ready' && readyHold(i) === 'foreign'; },
+      candidate: isCandidate,
+    };
+    for (const m of milestoneUnits(c.issues, c.initiatives, probe)) {
+      for (const d of m.drops) milestoneDrops.push({ repo: c.repo, initiative: m.initiative, milestone: m.milestone, ...d });
+      const mine = m.candidates.map((n) => cands.find((x) => x.unit.repo === c.repo && x.unit.issue === n && x.unit.kind !== 'drain')).filter((x): x is Cand => x !== undefined);
+      if (mine.length < 2) continue;
+      const lead = mine[0];
+      const same = (x: Cand) => x.unit.kind === lead.unit.kind && x.unit.step === lead.unit.step && x.unit.chain.join() === lead.unit.chain.join();
+      const members = mine.filter(same);
+      if (members.length >= 2) absorb(c, lead, members.map((x) => x.unit.issue));
+      for (const x of mine.filter((y) => !same(y))) {
+        cands.splice(cands.indexOf(x), 1);
+        held.push({ id: x.unit.id, issue: x.unit.issue, reason: 'milestone-mismatch', detail: [lead.unit.id] });
+      }
+    }
+  }
   if (input.sizing && resolveEffectiveMode(input.sizing).effective === 'milestone') {
     for (const c of campaigns) {
-      const mine = cands.filter((x) => x.unit.repo === c.repo && x.unit.kind !== 'drain');
+      const mine = cands.filter((x) => x.unit.repo === c.repo && x.unit.kind !== 'drain' && !x.unit.members);
       const keys = new Set(mine.map((x) => `${x.unit.kind}:${x.unit.step}`));
       for (const key of keys) {
         const same = mine.filter((x) => `${x.unit.kind}:${x.unit.step}` === key);
         for (const g of proposeGroups(c.issues, input.sizing, same.map((x) => x.unit.issue))) {
-          if (g.members.length < 2) continue;
-          const lead = same.find((x) => x.unit.issue === g.lead)!;
-          const rest = g.members.map((m) => c.issues[String(m)]);
-          lead.unit.members = g.members;
-          lead.issue = { ...lead.issue, touch_paths: rest.flatMap((i) => i.touch_paths ?? []), migration_slot: rest.some((i) => i.migration_slot) };
-          for (const m of g.members.slice(1)) {
-            cands.splice(cands.findIndex((x) => x.unit.repo === c.repo && x.unit.issue === m), 1);
-            held.push({ id: `${c.repo}#${m}`, issue: m, reason: 'grouped', detail: [lead.unit.id] });
-          }
+          if (g.members.length >= 2) absorb(c, same.find((x) => x.unit.issue === g.lead)!, g.members);
         }
       }
     }
@@ -323,7 +354,7 @@ export function planWave(input: WaveInput): WavePlan {
       }
     }
   }
-  return { actions, units, held, deferred, slots, testSlots, lightOnly, noNewStarts, pause, idle: !pause && slots > 0 && units.length === 0, missingGates };
+  return { actions, units, held, deferred, slots, testSlots, lightOnly, noNewStarts, pause, idle: !pause && slots > 0 && units.length === 0, ...(milestoneDrops.length ? { milestoneDrops } : {}), missingGates };
 }
 
 /**

@@ -5,14 +5,18 @@ import { resolveCiCapacityConfig } from '../ci-capacity-reader.ts';
 import { readLaneConfig } from '../lane.ts';
 import { resolveCatchup } from '../catchup.ts';
 import { readClaimLabels } from '../claim-release.ts';
-import { readVersionBump } from '../version-bump-model.ts';
+import type { ReleaseDiscovery } from '../release-discovery.ts';
+import { readReleaseContract, readVersionBump } from '../version-bump-model.ts';
 import { NOT_PROBED } from './budget.ts';
 import {
   autonomyRow,
   LAUNCH_ROW_CLAIMS,
   LAUNCH_ROW_LABELS,
   otherConfigRow,
+  proposedReleaseBlock,
   releaseContractLine,
+  releaseContractPatch,
+  releaseContractRow,
   resourcePolicyRow,
   runPacingRow,
   unclaimedKeys,
@@ -67,18 +71,22 @@ const LIVE: Record<string, unknown> = {
   catchup: { weekly_target_pct: 80 },
   decisions: { mode: 'ask' },
   roadmap: { enabled: true, path: 'documentation/plans/roadmap.md' },
+  release: { version_bump: 'per-pr' },
 };
 
 const probed = (over: Partial<BudgetPanel> = {}): BudgetPanel => ({ ...NOT_PROBED, probed: true, reason: null, source: 'rate-limit-cache', age_seconds: 120, ...over });
 
 const online = JSON.parse(fs.readFileSync(path.join(FIXTURES, 'full/forge.online.json'), 'utf-8')) as { forge: ForgeCounts; pr_signals: Record<string, PrSignal> };
 const state = loadCampaignState(path.join(FIXTURES, 'full'));
+// The Release contract row exists only while `release` is undeclared: LIVE declares it, so removing it is what shows the row.
+const DISCOVERY: ReleaseDiscovery = { commits: 1, trailers: [{ key: 'Release', count: 1 }], proposal: { bump: 'none', reason: 'at-cut' } };
 const rowsOf = (config: Record<string, unknown>) =>
   buildLaunchSummary({
     report: buildStatusReport({ ...state, config, forge: online.forge, prSignals: online.pr_signals, paceLine: null, hostNotes: [], generatedAt: NOW_ISO, pluginVersion: '9.9.9' }),
     config,
     budget: probed(),
     statusPage: { enabled: true, publishExpected: true, artifact: { url: URL, kind: 'data', template_version: 4, last_probe: { at: NOW_ISO, ok: true, url: URL } }, templateVersion: 4, nowIso: NOW_ISO },
+    release: DISCOVERY,
   });
 const shown = (rows: ReturnType<typeof rowsOf>, key: LaunchRowKey): string => {
   const r = rows.find((x) => x.key === key);
@@ -346,8 +354,53 @@ describe('releaseContractLine', () => {
     expect(releaseContractLine({ release: { pr_trailers: ['Story'] } }, () => false)).toContain('1 PR trailer (Story)');
   });
 
-  test('release stays on the Other config row', () => {
-    expect(unclaimedKeys({ release: {} })).toContain('release');
-    expect(JSON.stringify(LAUNCH_ROW_CLAIMS)).not.toContain('"release"');
+  test('release is claimed by the Release contract row, not the Other config row', () => {
+    expect(unclaimedKeys({ release: {} })).not.toContain('release');
+    expect(LAUNCH_ROW_CLAIMS.release_contract).toEqual(['release']);
+  });
+});
+
+describe('release contract row and patch', () => {
+  const discovery: ReleaseDiscovery = {
+    commits: 3,
+    trailers: [{ key: 'Release', count: 2 }, { key: 'Closes', count: 1 }],
+    proposal: { bump: 'none', reason: 'release.version_bump is at-cut: the cut bumps, not PRs' },
+  };
+  const proposal = proposedReleaseBlock('at-cut', discovery);
+
+  test('the proposal carries the model and the discovered trailer names', () => {
+    expect(proposal).toEqual({ version_bump: 'at-cut', pr_trailers: ['Release', 'Closes'] });
+  });
+
+  test('an undeclared config with a discovery is an adjustable row with the three options', () => {
+    const row = releaseContractRow({}, discovery);
+    expect(row?.key).toBe('release_contract');
+    expect(row?.adjustable).toBe(true);
+    expect(row?.options?.map((o) => o.label)).toEqual(['Confirm', 'Edit', 'Keep undeclared']);
+    expect(row?.value).toContain('2 PR trailers found (Release, Closes)');
+    expect(row?.value).toContain('proposed bump none');
+    expect(row!.consequence.length).toBeLessThanOrEqual(MAX_CONSEQUENCE_CHARS);
+  });
+
+  test('no row without a discovery, for a declared contract, or for an invalid one', () => {
+    expect(releaseContractRow({}, null)).toBeNull();
+    expect(releaseContractRow({ release: { version_bump: 'per-pr' } }, discovery)).toBeNull();
+    expect(releaseContractRow({ release: { pr_trailers: ['bad name'] } }, discovery)).toBeNull();
+  });
+
+  test('confirm and edit results are declared contracts; keep returns null', () => {
+    const confirmed = releaseContractPatch({ kind: 'confirm' }, proposal);
+    expect(readReleaseContract({ release: confirmed }).declared).toBe(true);
+    expect(confirmed).toEqual(proposal);
+    const edited = releaseContractPatch({ kind: 'edit', release: { version_bump: 'per-pr', pr_trailers: ['Release'], doc: 'CHANGELOG.md' } }, proposal);
+    expect(readReleaseContract({ release: edited })).toMatchObject({ declared: true, prTrailers: ['Release'], doc: 'CHANGELOG.md' });
+    expect(releaseContractPatch({ kind: 'keep' }, proposal)).toBeNull();
+  });
+
+  test('an invalid edit throws with the release. key path', () => {
+    expect(() => releaseContractPatch({ kind: 'edit', release: { pr_trailers: ['bad name'] } }, proposal)).toThrow(/^release\.pr_trailers:/);
+    expect(() => releaseContractPatch({ kind: 'edit', release: { pr_trailers: ['Release', 'Release'] } }, proposal)).toThrow(/^release\.pr_trailers: duplicate/);
+    expect(() => releaseContractPatch({ kind: 'edit', release: { version_bump: 'weekly' } }, proposal)).toThrow(/^release\.version_bump:/);
+    expect(() => releaseContractPatch({ kind: 'edit', release: {} }, proposal)).toThrow(/^release:/);
   });
 });

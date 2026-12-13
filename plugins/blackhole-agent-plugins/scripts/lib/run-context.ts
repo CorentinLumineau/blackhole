@@ -1,3 +1,5 @@
+import { spawnSync } from 'child_process';
+import * as path from 'path';
 import {
   CONFIGURED_HOSTS,
   HOST_ADAPTERS,
@@ -65,15 +67,18 @@ export type RunContext = {
   usage_probe: Fact<boolean>;
   /** Whether GitHub's REST stacked-PR API answers on this repo (ADR-078); `unknown` when no probe ran. */
   stack_api: Fact<StackApiStatus>;
+  /** Whether the current checkout is a linked git worktree (`git worktree add`). */
+  linked_worktree?: Fact<boolean>;
 };
 
+export type StateStore = 'local' | 'branch';
 export type Pattern = 'B' | 'C' | 'C-lite' | 'P';
 export type RunRoute = {
   pattern: Pattern;
   forge_channel: ForgeChannel | null;
   question_channel: QuestionChannel;
   ci_wait: 'pr-events' | 'poll';
-  state_store: 'local' | 'branch';
+  state_store: StateStore;
   /** Where recurring work (kaizen waves, CI re-checks) is scheduled: a host routine, or the next turn. */
   schedule: 'routine' | 'turn';
   /** Capabilities the campaign cannot start without; bootstrap refuses while non-empty. */
@@ -82,8 +87,20 @@ export type RunRoute = {
   warnings: string[];
 };
 
-export type Probes = { ghAuthenticated: boolean; stackApi?: StackApiStatus };
+export type Probes = { ghAuthenticated: boolean; stackApi?: StackApiStatus; linkedWorktree?: boolean };
 export type Overrides = Partial<{ host: Host; surface: Surface; persistentDisk: boolean }>;
+
+/** True when `cwd` is inside a linked git worktree (its git-dir differs from git-common-dir). */
+export const detectLinkedWorktree = (cwd: string): boolean => {
+  const result = spawnSync('git', ['rev-parse', '--git-dir', '--git-common-dir'], {
+    cwd,
+    encoding: 'utf-8',
+  });
+  if (result.error || result.status !== 0) return false;
+  const lines = result.stdout.trim().split('\n').map((l) => l.trim()).filter(Boolean);
+  if (lines.length < 2) return false;
+  return path.resolve(cwd, lines[0]) !== path.resolve(cwd, lines[1]);
+};
 
 const fact = <T>(value: T, source: Source): Fact<T> => ({ value, source });
 
@@ -139,6 +156,7 @@ export const detectRunContext = (
     scheduler: fact(toolSet.has('routines') ? 'routines' : 'none', 'agent'),
     usage_probe: fact(toolSet.has('usage-probe'), 'agent'),
     stack_api: fact(probes.stackApi ?? 'unknown', 'probe'),
+    linked_worktree: fact(probes.linkedWorktree ?? false, 'probe'),
   };
 };
 
@@ -149,7 +167,10 @@ export const detectRunContext = (
  * question channel (C1-C3 in claude-code-native.md); Cursor's version of that is C-lite;
  * anything less is Pattern B.
  */
-export const routeRunContext = (ctx: RunContext, options: { usageBudgetEnabled?: boolean } = {}): RunRoute => {
+export const routeRunContext = (
+  ctx: RunContext,
+  options: { usageBudgetEnabled?: boolean; stateStore?: StateStore } = {},
+): RunRoute => {
   const missing: string[] = [];
   const warnings: string[] = [];
   if (ctx.host.value === 'unknown') missing.push(`host: pass --host ${HOST_CHOICES_PIPE}`);
@@ -175,9 +196,16 @@ export const routeRunContext = (ctx: RunContext, options: { usageBudgetEnabled?:
   if (options.usageBudgetEnabled && !ctx.usage_probe.value) {
     warnings.push('usage: no usage-probe tool; usage-aware pacing falls back to parallel_max');
   }
-  const stateStore = ctx.persistent_disk.value ? 'local' : 'branch';
+  const linkedWorktree = ctx.linked_worktree?.value === true;
+  const stateStore: StateStore = options.stateStore ?? (ctx.persistent_disk.value && !linkedWorktree ? 'local' : 'branch');
   if (stateStore === 'branch') {
-    warnings.push('state: the disk does not persist; campaign state travels on the blackhole/state branch (state-branch.md)');
+    if (!ctx.persistent_disk.value) {
+      warnings.push('state: the disk does not persist; campaign state travels on the blackhole/state branch (state-branch.md)');
+    } else if (linkedWorktree) {
+      warnings.push('state: linked git worktree; campaign state travels on the blackhole/state branch (state-branch.md)');
+    } else {
+      warnings.push('state: state_store overridden to branch; campaign state travels on the blackhole/state branch (state-branch.md)');
+    }
   }
   return {
     pattern,
