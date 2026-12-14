@@ -679,6 +679,34 @@ describe('peer-campaigns detect --issue (forge leg)', () => {
     expect((f.calls[0][3] as { guard: { probeOnly: boolean } }).guard.probeOnly).toBe(true);
   });
 
+  describe('with catchup.lane set, the own lane is never a peer', () => {
+    const ownDir = () => {
+      const d = path.join(repo, 'lane-cfg');
+      fs.mkdirSync(d, { recursive: true });
+      fs.writeFileSync(path.join(d, 'config.json'), JSON.stringify({ repo: 'o/r', forge: 'github', catchup: { lane: 'pacer-a' } }));
+      return d;
+    };
+    // Mirrors the real claim guard: own labels (ownLanes) and own-lane branches are not foreign.
+    const { claimIssue } = require('./lib/forge-adapter/claim.ts') as typeof import('./lib/forge-adapter/claim.ts');
+    const adapterWith = (labels: string[]) =>
+      ({
+        claim: (issue: number, lane: string, user: string, lease: never) =>
+          claimIssue({ read: async () => ({ labels, assignees: [], state: 'OPEN', updatedAt: '2026-12-14T00:00:00Z' }), prActivity: async () => null } as never, issue, lane, user, lease),
+      }) as unknown as ForgeAdapter;
+    const refs = (...lines: string[]) => (_cwd: string, a: string[]) => (a[0] === 'for-each-ref' ? lines.join('\n') : null);
+    const fresh = new Date().toISOString();
+    const run7 = (labels: string[], git: ReturnType<typeof refs> | typeof noRefs) =>
+      runAsync(['detect', '--campaign-dir', ownDir(), '--issue', '7'], deps, { adapter: adapterWith(labels), git }).then((r) => JSON.parse(r.out as string));
+
+    test('own label is solo', async () => expect((await run7(['in-progress:pacer-a'], noRefs)).verdict).toBe('solo'));
+    test('own pushed branch is solo', async () => expect((await run7([], refs(`origin/pacer-a/issue-7\t${fresh}`))).verdict).toBe('solo'));
+    test('a foreign lane label is still peers', async () => {
+      const r = await run7(['in-progress:pacer-b'], noRefs);
+      expect(r).toMatchObject({ verdict: 'peers', forge_peers: [{ issue: 7, held_by: 'pacer-b' }] });
+    });
+    test('a foreign lane branch is still peers', async () => expect((await run7([], refs(`origin/pacer-b/issue-7\t${fresh}`))).verdict).toBe('peers'));
+  });
+
   test('no forge hold stays solo with reach clone+forge', async () => {
     const r = await detect(['--issue', '7'], adapterReturning({ verdict: 'CLEAR' }));
     expect(JSON.parse(r.out as string)).toEqual({ verdict: 'solo', reach: 'clone+forge', unreadable: 0, unreadable_files: [], peers: [], forge_peers: [] });

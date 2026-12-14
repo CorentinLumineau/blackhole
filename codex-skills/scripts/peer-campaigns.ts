@@ -10,7 +10,8 @@ import { guardFor, probeIssue, runGit, type GitRunner } from './claim.ts';
 import { adapterForCampaign } from './lib/forge-adapter/for-campaign.ts';
 import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
-import { readLaneConfig } from './lib/lane.ts';
+import { isCampaignWorkerBranch } from './lib/campaign-branch.ts';
+import { ownLanes, readLaneConfig } from './lib/lane.ts';
 import {
   claimsOf,
   detectPeers,
@@ -405,8 +406,11 @@ export async function runAsync(
     const config = (fs.existsSync(configPath) ? readJsonFile(configPath, configPath) : {}) as { repo?: string; forge?: string; catchup?: unknown };
     if (!config.repo && !opts.adapter) throw new Error(`${configPath} has no "repo": the forge cannot be read.`);
     const adapter = opts.adapter ?? adapterForCampaign(campaignDir, { repo: config.repo as string, forge: config.forge as never });
+    const { lane, leaseHours } = readLaneConfig(config);
     const { guard } = guardFor(campaignDir, issue, opts.git ?? runGit);
-    const probe = await probeIssue(adapter, issue, guard, { leaseHours: readLaneConfig(config).leaseHours });
+    // This campaign's own lane is never a peer: its label (ownLanes) and its `<lane>/issue-N` branches (filtered here, since the claim guard only knows one ownBranch).
+    const own = { ...guard, ownLanes: [...ownLanes(lane)], branches: (guard.branches ?? []).filter((b) => !isCampaignWorkerBranch(b.ref, lane)) };
+    const probe = await probeIssue(adapter, issue, own, { leaseHours });
     forge = probe.verdict === 'HELD' ? [{ issue, held_by: String((probe as { held_by?: unknown }).held_by ?? 'unknown') }] : [];
   } catch (error) {
     forge = 'failed';
