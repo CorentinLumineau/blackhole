@@ -347,7 +347,7 @@ at escalation — never overlapping for one issue), so there is no lost-update r
 
 - Append before orchestrator ends turn
 - `deferred` without `deferred_to_issue` is invalid
-- Increment `next_id` when adding `F-NNNNN` ids
+- Increment `next_id` when adding `F-NNNNN` ids (`state-write-guard.ts --live` refuses a reused id or a new id not below `next_id`)
 
 ## Queue obligations
 

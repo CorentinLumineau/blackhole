@@ -9,6 +9,7 @@ import { INITIATIVE_STATUSES, MILESTONE_STATUSES, QUEUE_PHASES, QUEUE_STATUSES }
 import { isOutcomeReasonMissing, LEDGER_STATUSES } from './worker-json/constants.ts';
 import { RECEIPT_FILE, readReceiptFile, receiptHolds, unitKeys } from './wave-receipt.ts';
 import type { Receipt } from './wave-plan.ts';
+import { ledgerIdKey, ledgerIdNum } from './ledger-id.ts';
 
 // Issue #489 — the write-protocol guard `blackhole-state.md` § Write protocol prescribes before
 // every atomic install of a `.tmp` file over `queue.json`/`findings-ledger.json`. Replaces the
@@ -257,6 +258,41 @@ const ledgerReasonError = (candidate: unknown, live: unknown): string | null => 
   return null;
 };
 
+/** Ledger ids a write adds or reuses, as a refusal reason: an id held by more rows than in the live
+ *  ledger, or a row the live ledger lacks whose `F-NNNNN` number is not below `next_id`. Rows already
+ *  live are never judged, so a legacy ledger with duplicate ids or a lagging `next_id` stays writable. */
+const ledgerIdError = (candidate: unknown, live: unknown): string | null => {
+  const rows = (container: unknown): unknown[] => {
+    const findings = asRecord(container)?.findings;
+    return Array.isArray(findings) ? findings : [];
+  };
+  const keyOf = (row: unknown): string | undefined => ledgerIdKey(asRecord(row)?.id);
+  const counts = (list: unknown[]): Map<string, number> => {
+    const m = new Map<string, number>();
+    for (const row of list) {
+      const key = keyOf(row);
+      if (key !== undefined) m.set(key, (m.get(key) ?? 0) + 1);
+    }
+    return m;
+  };
+  const tmpRows = rows(candidate);
+  const liveCounts = counts(rows(live));
+  const maxNum = Math.max(0, ...tmpRows.map((r) => ledgerIdNum(asRecord(r)?.id) ?? 0));
+  const remedy = `number new rows from next_id and set next_id to the highest id + 1 (${maxNum + 1})`;
+  for (const [key, n] of counts(tmpRows)) {
+    if (n > (liveCounts.get(key) ?? 0) && n > 1) return `ledger id ${key} is held by ${n} rows — ${remedy}.`;
+  }
+  const nextId = asRecord(candidate)?.next_id;
+  if (typeof nextId !== 'number') return null;
+  for (const row of tmpRows) {
+    const key = keyOf(row);
+    const num = ledgerIdNum(asRecord(row)?.id);
+    if (key === undefined || num === null || liveCounts.has(key) || num < nextId) continue;
+    return `new ledger row ${String(asRecord(row)?.id)} is not below next_id ${nextId} — ${remedy}.`;
+  }
+  return null;
+};
+
 const asRecord = (value: unknown): Record<string, unknown> | undefined =>
   typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 
@@ -480,6 +516,8 @@ export const validateStateWrite = ({
     if (statusError) return { ok: false, reason: statusError };
     const reasonError = ledgerReasonError((parsed as Record<string, unknown>)[entityKey], liveRows);
     if (reasonError) return { ok: false, reason: reasonError };
+    const idError = liveExists ? ledgerIdError(parsed, liveParsed) : null;
+    if (idError) return { ok: false, reason: idError };
   }
 
   if (entityKey === QUEUE_ENTITY_KEY) {

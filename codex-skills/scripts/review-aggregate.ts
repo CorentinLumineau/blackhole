@@ -5,6 +5,7 @@ import { decide, gitIo } from './lib/slop-citation/slop-citation-check.mjs';
 import { severityRank } from './lib/worker-json/constants.ts';
 import { isNonEmptyString } from './lib/worker-json/predicates.ts';
 import { closedIssues } from './lib/campaign-status/merged.ts';
+import { ledgerIdKey } from './lib/ledger-id.ts';
 import { auditMemberCriteria, parseMemberCriteria, type CriteriaGap, type CriterionRow } from './lib/member-criteria.ts';
 import { GIT_CAPABLE_REVIEWER_AGENTS, isGitCapableReviewer } from './lib/merge-gate/review-independence.ts';
 import { directReviewBlockers, findUnloadedAuditModules, type AuditContext } from './lib/audit-module-triggers.ts';
@@ -217,17 +218,7 @@ function resolveRecheckExclusions(
   return { resolvedPrior, unresolved };
 }
 
-/**
- * A ledger row's `id` is stored as a number (`1206`) or as `F-NNNNN`, and a reviewer names it
- * either way; both reduce to the bare unpadded digits so they compare equal. A non-numeric id
- * keeps its own text.
- */
-export function ledgerIdKey(id: unknown): string | undefined {
-  if (id === undefined || id === null || id === '') return undefined;
-  const text = String(id).trim();
-  const digits = /^(?:F-)?0*(\d+)$/i.exec(text);
-  return digits ? digits[1] : text;
-}
+export { ledgerIdKey };
 
 /**
  * Downgrades a primary finding when the independent verification spawn (V-SEC-07,

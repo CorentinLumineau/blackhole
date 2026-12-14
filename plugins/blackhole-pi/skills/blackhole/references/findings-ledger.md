@@ -32,7 +32,7 @@ Path: `.blackhole/findings-ledger.json` (gitignored at runtime).
 
 | Field | Values | Notes |
 |-------|--------|-------|
-| `id` | `F-NNNNN` | Zero-padded from `next_id`; increment after append |
+| `id` | `F-NNNNN` | Zero-padded from `next_id`; increment after append. The write guard (`--live`) refuses a reused id or a new id not below `next_id` |
 | `vcode` | `V-*` | Required on every row |
 | `severity` | `BLOCK` \| `WARN` \| `INFO` | Matches vcodes rule and the reviewer return (`SEVERITIES`). A legacy `NOTE` row reads as `INFO`, and a mercure-style `CRITICAL`/`HIGH` as `BLOCK`, `MEDIUM`/`LOW` as `WARN`; `scripts/migrate-ledger-schema.ts` rewrites them and `V-LEDGER-01` reports them |
 | `phase` | `handle` \| `plan` \| `implement` \| `review` \| `hunt` | When discovered |
