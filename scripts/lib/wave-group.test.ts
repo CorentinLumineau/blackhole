@@ -92,6 +92,13 @@ describe('milestoneUnits', () => {
       { initiative: 'a', milestone: 'M1', candidates: [6], drops: [{ issue: 3, reason: 'closed' }, { issue: 4, reason: 'claimed-elsewhere' }, { issue: 5, reason: 'moved' }] },
     ]);
   });
+
+  test('a prior claimed-elsewhere issue is re-evaluated when freed or done, without re-emitting while still foreign', () => {
+    const section = ini({ milestones: [{ id: 'M1', issues: [3], status: 'pending', dropped: [{ issue: 3, reason: 'claimed-elsewhere', at: 'T1' }] }] });
+    expect(milestoneUnits({ '3': issue({ notes: 'another lane: x' }) }, section, probe)).toEqual([]);
+    expect(milestoneUnits({ '3': issue() }, section, probe)).toEqual([{ initiative: 'a', milestone: 'M1', candidates: [3], drops: [] }]);
+    expect(milestoneUnits({ '3': { status: 'merged' } as QueueIssue }, section, probe)).toEqual([{ initiative: 'a', milestone: 'M1', candidates: [], drops: [{ issue: 3, reason: 'closed' }] }]);
+  });
 });
 
 describe('applyMilestoneDrops', () => {
@@ -121,7 +128,12 @@ describe('applyMilestoneDrops', () => {
     expect(mixed.a.milestones[0].status).toBe('pending');
 
     const laterClosed = applyMilestoneDrops(mixed, [drop(4)], 'T2');
-    expect(laterClosed.a.milestones[0].status).toBe('closed');
+    expect(laterClosed.a.milestones[0]).toEqual({
+      id: 'M1',
+      issues: [3, 4],
+      status: 'closed',
+      dropped: [{ issue: 3, reason: 'closed', at: 'T1' }, { issue: 4, reason: 'closed', at: 'T2' }],
+    });
   });
 
   test('closes a milestone when issues are dropped permanently via closed and moved', () => {

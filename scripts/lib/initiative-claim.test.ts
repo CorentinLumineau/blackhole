@@ -136,14 +136,39 @@ describe('queue result', () => {
     expect(out.claimed).toEqual([]);
     expect(applyClaim(args, out, 'T').initiatives.x.milestones[0].status).toBe('closed');
   });
-  test('a one-issue milestone dropped for claimed-elsewhere stays pending and is not closed', async () => {
+  test('a one-issue milestone dropped for claimed-elsewhere stays pending and can be retried, claimed, or closed later', async () => {
     const one = base({ 1: entry() }, ini({}, { issues: [1] }));
     const f = fake({ 1: 'HELD' });
     const out = await claimMilestone(f.deps, one);
     expect(out).toEqual({ claimed: [], dropped: [{ issue: 1, reason: 'claimed-elsewhere' }], unsynced: [] });
-    const next = applyClaim(one, out, 'T');
-    expect(next.initiatives.x.milestones[0]).toMatchObject({ status: 'pending', dropped: [{ issue: 1, reason: 'claimed-elsewhere', at: 'T' }] });
-    await expect(claimMilestone(fake().deps, { ...one, initiatives: next.initiatives })).resolves.toEqual({ claimed: [], dropped: [], unsynced: [] });
+    const held = applyClaim(one, out, 'T1');
+    expect(held.initiatives.x.milestones[0]).toEqual({ id: 'M1', issues: [1], status: 'pending', dropped: [{ issue: 1, reason: 'claimed-elsewhere', at: 'T1' }] });
+
+    // Retry while still held: no duplicate claimed-elsewhere drop, milestone stays pending.
+    const stillHeld = await claimMilestone(fake({ 1: 'HELD' }).deps, { ...one, initiatives: held.initiatives });
+    expect(stillHeld).toEqual({ claimed: [], dropped: [], unsynced: [] });
+    expect(applyClaim({ ...one, initiatives: held.initiatives }, stillHeld, 'T2').initiatives.x.milestones[0]).toEqual(held.initiatives.x.milestones[0]);
+
+    // Retry once the rival releases: claims the issue, clears the stale claimed-elsewhere entry, and flips to in-flight.
+    const freed = await claimMilestone(fake().deps, { ...one, initiatives: held.initiatives });
+    expect(freed).toEqual({ claimed: [1], dropped: [], unsynced: [] });
+    const claimed = applyClaim({ ...one, initiatives: held.initiatives }, freed, 'T3');
+    expect(claimed.issues['1']).toMatchObject({ initiative: 'x', milestone_id: 'M1' });
+    expect(claimed.initiatives.x.milestones[0]).toEqual({ id: 'M1', issues: [1], status: 'in-flight' });
+
+    // Retry if the issue closed instead: replaces claimed-elsewhere with closed and closes the milestone.
+    const closedOut = await claimMilestone(fake({ 1: 'CLOSED' }).deps, { ...one, initiatives: held.initiatives });
+    expect(closedOut).toEqual({ claimed: [], dropped: [{ issue: 1, reason: 'closed' }], unsynced: [] });
+    const closed = applyClaim({ ...one, initiatives: held.initiatives }, closedOut, 'T4');
+    expect(closed.initiatives.x.milestones[0]).toEqual({ id: 'M1', issues: [1], status: 'closed', dropped: [{ issue: 1, reason: 'closed', at: 'T4' }] });
+  });
+  test('claiming a previously claimed-elsewhere issue keeps other permanent drops in m.dropped', async () => {
+    const prior = ini({}, { issues: [1, 2], status: 'pending', dropped: [{ issue: 1, reason: 'claimed-elsewhere', at: 'T1' }, { issue: 2, reason: 'closed', at: 'T1' }] });
+    const args2 = base({ 1: entry(), 2: entry({ status: 'merged' }) }, prior);
+    const out = await claimMilestone(fake().deps, args2);
+    expect(out).toEqual({ claimed: [1], dropped: [], unsynced: [] });
+    const next = applyClaim(args2, out, 'T2');
+    expect(next.initiatives.x.milestones[0]).toEqual({ id: 'M1', issues: [1, 2], status: 'in-flight', dropped: [{ issue: 2, reason: 'closed', at: 'T1' }] });
   });
   test('a re-run skips a recorded drop with no forge call and repeats no drop', async () => {
     const f = fake();

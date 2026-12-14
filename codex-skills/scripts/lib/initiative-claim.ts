@@ -32,25 +32,28 @@ export async function claimMilestone(deps: ClaimDeps, args: ClaimArgs): Promise<
   const unmerged = (m.depends_on ?? []).filter((d) => ini.milestones.find((x) => x.id === d)?.status !== 'merged');
   if (unmerged.length) throw new Error(`milestone ${milestone} waits on ${unmerged.join(', ')}`);
 
-  const recorded = new Set((m.dropped ?? []).map((d) => d.issue));
+  const dropped = m.dropped ?? [];
+  const permanent = new Set(dropped.filter((d) => d.reason !== 'claimed-elsewhere').map((d) => d.issue));
+  const held = new Set(dropped.filter((d) => d.reason === 'claimed-elsewhere').map((d) => d.issue));
   const lease: ClaimLease = { leaseHours: DEFAULT_CLAIM_LEASE_HOURS, guard: { ownLanes: [...ownLanes(args.hostLane)] } };
   const out: ClaimOutcome = { claimed: [], dropped: [], unsynced: [] };
   let heads: string[] | undefined;
   for (const n of m.issues) {
     const entry = issues[String(n)];
-    if (recorded.has(n)) continue;
+    if (permanent.has(n)) continue;
     if (!entry) out.unsynced.push(n);
     else if (DONE_STATUSES.includes(entry.status)) out.dropped.push({ issue: n, reason: 'closed' });
     else if (entry.initiative !== undefined && (entry.initiative !== initiative || entry.milestone_id !== milestone)) out.dropped.push({ issue: n, reason: 'moved' });
     else {
       heads ??= (await deps.remoteBranches()).filter((b) => !b.startsWith(`initiative/${initiative}-`));
       if (heads.some((b) => branchNamesIssue(b, n))) {
-        out.dropped.push({ issue: n, reason: 'claimed-elsewhere' });
+        if (!held.has(n)) out.dropped.push({ issue: n, reason: 'claimed-elsewhere' });
         continue;
       }
       const { verdict } = await deps.claim(n, INITIATIVE_LANE, user, lease);
-      if (verdict === 'HELD') out.dropped.push({ issue: n, reason: 'claimed-elsewhere' });
-      else if (verdict === 'CLOSED') out.dropped.push({ issue: n, reason: 'closed' });
+      if (verdict === 'HELD') {
+        if (!held.has(n)) out.dropped.push({ issue: n, reason: 'claimed-elsewhere' });
+      } else if (verdict === 'CLOSED') out.dropped.push({ issue: n, reason: 'closed' });
       else out.claimed.push(n);
     }
   }
@@ -64,7 +67,15 @@ export function applyClaim(args: Pick<ClaimArgs, 'issues' | 'initiatives' | 'ini
   for (const n of outcome.claimed) issues[String(n)] = { ...issues[String(n)], initiative, milestone_id: milestone };
   const flown = structuredClone(args.initiatives);
   const m = flown[initiative].milestones.find((x) => x.id === milestone);
-  if (m && outcome.claimed.length && m.status === 'pending') m.status = 'in-flight';
+  if (m && outcome.claimed.length) {
+    if (m.status === 'pending') m.status = 'in-flight';
+    if (m.dropped?.length) {
+      const claimed = new Set(outcome.claimed);
+      const remaining = m.dropped.filter((d) => !(d.reason === 'claimed-elsewhere' && claimed.has(d.issue)));
+      if (remaining.length) m.dropped = remaining;
+      else delete m.dropped;
+    }
+  }
   const drops = outcome.dropped.map((d) => ({ initiative, milestone, ...d }));
   return { issues, initiatives: applyMilestoneDrops(flown, drops, at) };
 }
