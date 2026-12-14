@@ -31,6 +31,14 @@ describe('merge-batch plan', () => {
     expect(r.out[0]).toMatchObject({ mode: 'batch', members: [1, 2, 3] });
   });
 
+  test('the plan never reads a per-initiative budget: overrides leave it unchanged', () => {
+    const base = { batch_verify: true, batch_gate_allows: true };
+    const plain = call(['plan', '--config', config(base), '--target-branch', 'main', '--candidates', cands]);
+    const tight = call(['plan', '--config', config({ ...base, initiatives: { x: { max_loc: 1, max_files: 1, max_issues: 1 } } }), '--target-branch', 'main', '--candidates', cands]);
+    expect(tight.code).toBe(0);
+    expect(tight.out).toEqual(plain.out);
+  });
+
   test('a missing config file is the per-pr default', () => {
     const r = call(['plan', '--config', join(dir, 'absent.json'), '--target-branch', 'main', '--candidates', cands]);
     expect(r.code).toBe(0);

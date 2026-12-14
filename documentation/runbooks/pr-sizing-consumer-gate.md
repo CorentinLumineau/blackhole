@@ -94,5 +94,9 @@ ceiling: `1200` lines, `24` files, `10` issues (twice the fixed budgets of `600`
 value above its ceiling, a non-integer, or any other key under an initiative is refused, never
 clamped. `bun run doctor` reports the refusal as `D-PRSIZING-01` with the exact key path, for
 example `wave_scheduling.pr_sizing.initiatives.<id>.max_files: exceeds hard ceiling 24, got 30`.
-`mode` and its default are untouched; `sizingForInitiative` in `scripts/lib/pr-sizing.ts` resolves
-an initiative's effective budgets.
+`mode` and its default are untouched. `sizingForIssue` in `scripts/lib/pr-sizing.ts` (over
+`sizingForInitiative`) resolves a unit's effective budgets from its lead queue entry: the override is
+enforced by `wave-plan` R6, `group-check` and `plan-quality-gate --budget` for a lead entry that
+carries `initiative`, and a lead without one keeps the global budget. `merge-batch` reads no budget
+(only `batch_verify` and `batch_gate_allows`), so overrides never change its plan; the generic
+`proposeGroups` pass and `initiative-design` also keep the global budget.

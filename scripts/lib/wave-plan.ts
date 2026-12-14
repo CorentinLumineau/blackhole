@@ -1,7 +1,7 @@
 import { createHash } from 'crypto';
 import { checkBatch, planWave, type WaveInput, type WavePlan } from './pareto-order.ts';
-import type { PrSizing } from './pr-sizing.ts';
-import { checkUnitsSize, type PlanMeasure, type SizedUnit } from './unit-size.ts';
+import { sizingForIssue, type PrSizing } from './pr-sizing.ts';
+import { checkUnitSize, type PlanMeasure, type SizedUnit } from './unit-size.ts';
 
 // The spawn gate (`wave-plan.ts check`, V-WAVE-01): a proposed batch is judged against the wave
 // `planWave` computes from the same inputs, and an accepted one yields the receipt.
@@ -10,7 +10,7 @@ import { checkUnitsSize, type PlanMeasure, type SizedUnit } from './unit-size.ts
 //   R3 the units are a Pareto prefix of the plan, short only for a declared skip with a closed reason
 //   R4 at most `slots` units, and no heavy step the resource gate defers or the test slots lack
 //   R5 each unit's chain is the one `ROUTE_CHAINS` gives its route
-//   R6 an oversized unit is refused at the implement step, allowed at router or plan (`checkUnitSize`), and in effective milestone mode a split of what `proposeGroups` merges is refused; runs only when the caller passes `size`
+//   R6 an oversized unit (judged by its lead issue's initiative budget, else the global one) is refused at the implement step, allowed at router or plan (`checkUnitSize`), and in effective milestone mode a split of what `proposeGroups` merges is refused; runs only when the caller passes `size`
 
 /** The closed set of reasons a unit may be left out of the Pareto order (R3). */
 export const SKIP_REASONS = ['clarify-pending', 'owner-instruction', 'peer-claim'] as const;
@@ -92,15 +92,18 @@ export function checkProposal(input: WaveInput, proposal: Proposal, size?: SizeC
       const lead = leadOf.get(id);
       if (lead && ids.includes(lead)) add('R6', [lead, id], `${lead} and ${id} should be one unit: propose ${lead} with its members`);
     }
-    const units: SizedUnit[] = proposal.units.map((u) => {
+    const sized = proposal.units.map((u) => {
       const sep = u.id.lastIndexOf('#');
       const repo = u.id.slice(0, sep);
       const issues = input.campaigns.find((c) => c.repo === repo)?.issues ?? {};
       const numbers = byId.get(u.id)?.members ?? [Number(u.id.slice(sep + 1))];
       const members = numbers.map((n) => ({ issue: n, size: issues[String(n)]?.size, ac_count: issues[String(n)]?.ac_count }));
-      return { key: u.id, step: u.step ?? byId.get(u.id)?.step ?? '', members, plan: size.plans?.[u.id] };
+      const unit: SizedUnit = { key: u.id, step: u.step ?? byId.get(u.id)?.step ?? '', members, plan: size.plans?.[u.id] };
+      return { unit, sizing: sizingForIssue(size.sizing, issues[String(Number(u.id.slice(sep + 1)))]) };
     });
-    for (const r of checkUnitsSize(units, size.sizing)) add('R6', [r.unit], r.detail);
+    for (const { unit, sizing } of sized) {
+      for (const r of checkUnitSize(unit, sizing)) add('R6', [r.unit], r.detail);
+    }
   }
   return { ok: violations.length === 0, violations, expected };
 }

@@ -290,6 +290,34 @@ describe('plan-quality-gate CLI — --budget (plan_over_budget advisory)', () =>
     expect((await gate(3, ['--budget'], { wave_scheduling: { pr_sizing: { mode: 'both' } } })).code).toBe(2);
   });
 
+  describe('per-initiative override from the lead queue entry', () => {
+    const overrides = (override: Record<string, number>) => ({ wave_scheduling: { pr_sizing: { initiatives: { x: override } } } });
+    const gateFor = async (paths: number, initiative: string | undefined, override: Record<string, number>, planName = 'issue-7.md') => {
+      fs.mkdirSync(path.join(dir, '.blackhole'), { recursive: true });
+      fs.writeFileSync(path.join(dir, '.blackhole', 'config.json'), JSON.stringify(overrides(override)));
+      fs.writeFileSync(path.join(dir, '.blackhole', 'queue.json'), JSON.stringify({ issues: { '7': initiative ? { initiative, milestone_id: 'M1' } : {} } }));
+      const planPath = path.join(dir, planName);
+      fs.writeFileSync(planPath, plan(paths));
+      const proc = run(['--plan-file', planPath, '--repo-root', dir, '--budget']);
+      const [, out] = await Promise.all([proc.exited, new Response(proc.stdout).text()]);
+      return JSON.parse(out).plan_budget.over;
+    };
+
+    test('a looser override clears max_files for a 14-path plan', async () => {
+      expect(await gateFor(14, undefined, { max_files: 16 })).toEqual(['max_files']);
+      expect(await gateFor(14, 'x', { max_files: 16 })).toEqual([]);
+    });
+
+    test('a tighter override flags max_files for an 8-path plan', async () => {
+      expect(await gateFor(8, undefined, { max_files: 6 })).toEqual([]);
+      expect(await gateFor(8, 'x', { max_files: 6 })).toEqual(['max_files']);
+    });
+
+    test('a plan not named issue-<N>.md uses the global budget', async () => {
+      expect(await gateFor(14, 'x', { max_files: 16 }, 'plan.md')).toEqual(['max_files']);
+    });
+  });
+
   test('a retired max_files in config is ignored and the fixed budget still flags 13 files', async () => {
     const { json } = await gate(13, ['--budget'], { wave_scheduling: { pr_sizing: { max_files: 20 } } });
     expect(json.plan_budget.over).toEqual(['max_files']);

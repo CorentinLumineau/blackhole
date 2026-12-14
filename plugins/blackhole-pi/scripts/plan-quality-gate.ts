@@ -9,7 +9,7 @@ import {
 import { parseFlags } from './lib/argv-flags.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { extractSection, parseMemberCriteria } from './lib/member-criteria.ts';
-import { readPrSizing } from './lib/pr-sizing.ts';
+import { readPrSizing, sizingForIssue } from './lib/pr-sizing.ts';
 import { checkUnitSize, countTasks, measurePlan, type PlanMeasure, type SizeBudget } from './lib/unit-size.ts';
 
 // Issue #716 (R-11) — CLI entrypoint wrapping plan-quality-gate.check.ts's exported pure
@@ -35,12 +35,21 @@ export const checkMemberAcMapping = (planText: string): boolean | null => {
   return lists.length >= 2 && lists.every((ids) => ids.length > 0);
 };
 
-/** The plan's measured figures and the budgets it exceeds (`plan_over_budget`, advisory): the same judgment `wave-plan.ts check` applies as R6. */
-export const planBudget = (planText: string, config: Record<string, unknown>): PlanMeasure & { over: SizeBudget[] } => {
+/** The plan's measured figures and the budgets it exceeds (`plan_over_budget`, advisory): the same judgment `wave-plan.ts check` applies as R6, under the initiative budget of the lead `entry` when it carries an `initiative`. */
+export const planBudget = (planText: string, config: Record<string, unknown>, entry?: { initiative?: string }): PlanMeasure & { over: SizeBudget[] } => {
   const plan = measurePlan(extractSection(planText, 'Touch-Paths'), countTasks(planText));
-  const refusals = checkUnitSize({ key: 'plan', step: 'implement', members: [{ issue: 0 }], plan }, readPrSizing(config));
+  const refusals = checkUnitSize({ key: 'plan', step: 'implement', members: [{ issue: 0 }], plan }, sizingForIssue(readPrSizing(config), entry));
   return { ...plan, over: [...new Set(refusals.map((r) => r.budget))] };
 };
+
+// The lead's queue entry for a plan named `issue-<N>.md`; none for any other name or when there is no queue.
+function leadEntry(planFile: string, repoRoot: string): { initiative?: string } | undefined {
+  const n = /^issue-(\d+)\.md$/.exec(path.basename(planFile))?.[1];
+  const queuePath = path.join(repoRoot, '.blackhole', 'queue.json');
+  if (n === undefined || !fs.existsSync(queuePath)) return undefined;
+  const queue = readJsonFile(queuePath, queuePath) as { issues?: Record<string, { initiative?: string }> };
+  return queue.issues?.[n];
+}
 
 function usage(): never {
   console.error(
@@ -83,6 +92,7 @@ if (import.meta.main) {
       out.plan_budget = planBudget(
         content,
         fs.existsSync(configPath) ? (readJsonFile(configPath, configPath) as Record<string, unknown>) : {},
+        leadEntry(planFile, repoRoot),
       );
     } catch (error) {
       console.error(`plan-quality-gate: ${error instanceof Error ? error.message : String(error)}`);
