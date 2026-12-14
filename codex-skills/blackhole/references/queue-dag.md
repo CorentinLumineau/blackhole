@@ -89,7 +89,7 @@ name alone. A first write may use either shape, but a rewrite against a live fil
 when the container type (`array` vs `object`) differs from the live one, and an `issues` key
 must be a positive issue number.
 
-### Field rules
+## Field rules
 
 **Root-level fields** (siblings of `refreshed_at`/`campaign_started_at`, not per-issue):
 
