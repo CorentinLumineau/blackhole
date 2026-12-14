@@ -145,11 +145,11 @@ export const HOST_ADAPTERS: Readonly<Record<ConfiguredHost, HostAdapter>> = {
   },
   pi: {
     id: 'pi',
-    // After Unharnessed (5), Claude and Cursor: Unharnessed wraps a Pi coding agent, so its own
-    // kernel markers must win. The marker names are the Pi agent-dir/agent variables; they are
-    // unconfirmed against Pi's docs, and an explicit `--host pi` always works.
-    detectPriority: 35,
-    detect: (env) => Boolean(env.PI_CODING_AGENT || env.PI_CODING_AGENT_DIR),
+    detectPriority: 45,
+    // Explicit --host pi only. Pi publishes no marker that says "running inside Pi": its
+    // PI_CODING_AGENT_DIR is a user-set agent-directory override, so reading it would mislabel any
+    // shell that exports it. Auto-detection returns once Pi sets such a marker for child processes.
+    detect: () => false,
     usage: {
       kind: 'none',
       usesRateLimitCache: false,

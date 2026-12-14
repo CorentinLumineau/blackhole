@@ -53,18 +53,19 @@ describe('HostAdapter registry and host matrix', () => {
     expect(detectHostAdapter({})).toBeNull();
   });
 
-  test('detects Pi from its agent markers, after Unharnessed, Claude and Cursor', () => {
-    expect(detectHostFromAdapters({ PI_CODING_AGENT: 'true' })).toBe('pi');
-    expect(detectHostFromAdapters({ PI_CODING_AGENT_DIR: '/home/u/.pi/agent' })).toBe('pi');
-    expect(detectHostFromAdapters({ PI_CODING_AGENT: '' })).toBe('unknown');
-    expect(detectHostFromAdapters({ PI_CODING_AGENT: 'true', CLAUDECODE: '1' })).toBe('claude');
-    expect(detectHostFromAdapters({ PI_CODING_AGENT: 'true', UNHARNESSED_KERNEL_OWNER_PID: '4242' })).toBe('unharnessed');
+  test('pi is explicit-only: no env marker selects it, and it ranks after grokbot and before generic', () => {
+    expect(detectHostFromAdapters({ PI_CODING_AGENT: 'true' })).toBe('unknown');
+    expect(detectHostFromAdapters({ PI_CODING_AGENT_DIR: '/home/u/.pi/agent' })).toBe('unknown');
+    const { antigravity, grokbot, pi, generic } = HOST_ADAPTERS;
+    expect(antigravity.detectPriority).toBeLessThan(grokbot.detectPriority);
+    expect(grokbot.detectPriority).toBeLessThan(pi.detectPriority);
+    expect(pi.detectPriority).toBeLessThan(generic.detectPriority);
     expect(getHostAdapter('pi')?.id).toBe('pi');
-    expect(HOST_ADAPTERS.pi.detectSurface).toBeUndefined();
-    expect(HOST_ADAPTERS.pi.usage.kind).toBe('none');
-    expect(HOST_ADAPTERS.pi.usage.usesRateLimitCache).toBe(false);
-    expect(HOST_ADAPTERS.pi.usage.unavailableReason).toContain('--usage-file');
-    expect(HOST_ADAPTERS.pi.spawn).toEqual({ patternWhenNativeFanOut: 'C', supportsProjectThread: false });
+    expect(pi.detectSurface).toBeUndefined();
+    expect(pi.usage.kind).toBe('none');
+    expect(pi.usage.usesRateLimitCache).toBe(false);
+    expect(pi.usage.unavailableReason).toContain('--usage-file');
+    expect(pi.spawn).toEqual({ patternWhenNativeFanOut: 'C', supportsProjectThread: false });
   });
 
   test('unharnessed kernel markers win over host markers leaked from a parent terminal', () => {

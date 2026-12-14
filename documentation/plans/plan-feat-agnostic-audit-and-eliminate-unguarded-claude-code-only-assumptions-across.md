@@ -1,6 +1,6 @@
 ---
 type: plan
-summary: "Audit and remove unguarded Claude-Code-only assumptions from non-claude build outputs, add hookless script fallbacks and a V-HARNESS-01 leak check (issue #2379, part of #2335)"
+summary: "Audit and remove unguarded Claude-Code-only assumptions from non-claude build outputs, add hookless script fallbacks and a V-CLAUDELEAK-01 leak check (issue #2379, part of #2335)"
 status: archived
 outcome: implemented
 review_trigger: "on issue-close #2379"
@@ -80,7 +80,7 @@ list and exemptions local to the new check module so it is not touched.
   only roots that may carry the tokens. Do not hand-enumerate a second copy of the tree list in
   prose (`V-DRY-01`); one exported constant in the check.
 - Check ids need no `blackhole-vcodes.md` row (`V-CURSOR-01` has none), so the hot
-  `blackhole-vcodes.md` file is not touched. Use id `V-HARNESS-01`.
+  `blackhole-vcodes.md` file is not touched. Use id `V-CLAUDELEAK-01`.
 - Generated trees are git-tracked; the PR must include `bun run build` output.
 - Data-structure orientation: any token-to-exemption map in the check is consumed per-file by
   the scan loop (cite its `file:line` when writing the AC test); exemptions are keyed
@@ -88,7 +88,7 @@ list and exemptions local to the new check module so it is not touched.
 
 ## Database/API Schema Changes
 None. No JSON contract, config key, or queue/ledger schema changes (`V-API-01`: no baseline to
-specify). The only new public surface is the check id `V-HARNESS-01` in `CheckResult`.
+specify). The only new public surface is the check id `V-CLAUDELEAK-01` in `CheckResult`.
 
 ## Threat Model
 Build-time static scan plus prose/doc edits; no auth, user-data, or endpoint touched. Screen
@@ -117,15 +117,15 @@ Build-time static scan plus prose/doc edits; no auth, user-data, or endpoint tou
 ## Task Breakdown
 - [ ] **T1 TDD Baseline**: run `VERIFY_SKIP_BUILD=1` scoped `bun test scripts/verify.cursor-build.test.ts` and `bun run verify` baseline subset for checks touching builds, through `with-test-lock`. — **AC**: baseline pass/fail counts quoted in the completion evidence.
 - [ ] **T2 Failing tests first** (`scripts/verify.claude-leak.test.ts`): `evaluateClaudeLeak(fixtureRoot)` returns an error naming file, line and token when a fixture `codex-skills/blackhole/references/x.md` contains `` `~/.claude/cache` ``, `CLAUDE_CONFIG_DIR`, or an unconditioned `AskUserQuestion`; returns `[]` when the same text sits inside a file that a fixture claude root (`.claude/`) holds; `runChecks()` over the real repo returns `ok: true`. — **AC**: the three fixture tests and the real-tree test exist and fail before the check module exists (`bun test scripts/verify.claude-leak.test.ts` red).
-- [ ] **T3 Check module** (`scripts/checks/claude-leak.check.ts`, id `V-HARNESS-01`): export `evaluateClaudeLeak(rootDir)` and `runChecks()`. Scan `.md`/`.mdc` under every non-`claude` compiled root (roots imported from `paths.ts` / `targets.ts` constants, plus the Cursor and skills.sh roots already named in `cursor-build.check.ts`), flag tokens `AskUserQuestion`, `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_SESSION_ID`, `~/.claude`, `.claude/` (regex on word boundary; `.claude-plugin` does not match). Exemption list `{relFile, token, reason}` local to the module, limited to files that are Claude-host documentation by definition (`claude-code-native.md`, the host-capability rows in `run-context.md` if not rewritten). Sweep scope: all non-claude compiled roots; exemptions: only the listed files, no others. — **AC**: the T2 tests pass; the check fails when a fixture leak is injected and passes on the clean real tree; an exemption with no live occurrence fails (`bun test scripts/verify.claude-leak.test.ts`).
-- [ ] **T4 Parameterize leaks in `src/`**: for each flagged site in the `src/references/*.md` files listed in Touch-Paths, either wrap the Claude-specific sentence in `{{#claude}}...{{/claude}}` with a harness-neutral sentence outside it, or reword neutrally ("the host config directory", "the host's question tool listed in `run-context.md`"). `AskUserQuestion` stays only inside capability tables that name each harness's tool, which `clarify-gates.md` already does; neutralize prose that instructs calling it unconditionally. — **AC**: after `bun run build`, `grep -rIl -e AskUserQuestion -e CLAUDE_CONFIG_DIR -e '~/.claude' -e 'CLAUDE_CODE_SESSION_ID' codex-skills .cursor .agents/build plugins/blackhole plugins/blackhole-agent-plugins skills references` (scope: those non-claude trees, `.md`/`.mdc` only; exemptions: the T3 exemption list only) returns only exempt files; `bun run verify` check `V-HARNESS-01` is ok.
+- [ ] **T3 Check module** (`scripts/checks/claude-leak.check.ts`, id `V-CLAUDELEAK-01`): export `evaluateClaudeLeak(rootDir)` and `runChecks()`. Scan `.md`/`.mdc` under every non-`claude` compiled root (roots imported from `paths.ts` / `targets.ts` constants, plus the Cursor and skills.sh roots already named in `cursor-build.check.ts`), flag tokens `AskUserQuestion`, `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_SESSION_ID`, `~/.claude`, `.claude/` (regex on word boundary; `.claude-plugin` does not match). Exemption list `{relFile, token, reason}` local to the module, limited to files that are Claude-host documentation by definition (`claude-code-native.md`, the host-capability rows in `run-context.md` if not rewritten). Sweep scope: all non-claude compiled roots; exemptions: only the listed files, no others. — **AC**: the T2 tests pass; the check fails when a fixture leak is injected and passes on the clean real tree; an exemption with no live occurrence fails (`bun test scripts/verify.claude-leak.test.ts`).
+- [ ] **T4 Parameterize leaks in `src/`**: for each flagged site in the `src/references/*.md` files listed in Touch-Paths, either wrap the Claude-specific sentence in `{{#claude}}...{{/claude}}` with a harness-neutral sentence outside it, or reword neutrally ("the host config directory", "the host's question tool listed in `run-context.md`"). `AskUserQuestion` stays only inside capability tables that name each harness's tool, which `clarify-gates.md` already does; neutralize prose that instructs calling it unconditionally. — **AC**: after `bun run build`, `grep -rIl -e AskUserQuestion -e CLAUDE_CONFIG_DIR -e '~/.claude' -e 'CLAUDE_CODE_SESSION_ID' codex-skills .cursor .agents/build plugins/blackhole plugins/blackhole-agent-plugins skills references` (scope: those non-claude trees, `.md`/`.mdc` only; exemptions: the T3 exemption list only) returns only exempt files; `bun run verify` check `V-CLAUDELEAK-01` is ok.
 - [ ] **T5 Hookless fallback**: in `src/references/hook-schemas.md` add a "Without hooks or subagent events" subsection mapping each shipped hook (`subagent-stop-validate` -> `bun run scripts/validate-worker-json.ts --role <r> --file <f>`; `subagent-stop-resume` -> `bun run scripts/campaign-resume-signal.ts --campaign-dir <dir> --input <stop.json>`) to the plain script call the model/orchestrator runs at the same point; add a one-line pointer in `templates/hooks/README.md`. Add a test asserting every `command` in `templates/hooks/*.json` names a `scripts/*.ts` file that exists and whose usage supports a non-`--hook` invocation (both scripts already accept `--file`/`--input`). — **AC**: `bun test scripts/verify.claude-leak.test.ts` (hook-fallback case) passes; the new subsection cites both scripts verbatim; no hook template references a script absent from `scripts/`.
-- [ ] **T6 Regenerate and verify**: `bun run build`; commit generated trees; run `bun run verify` scoped to `build`, `cursor-build`, `codex-build`, `claude-dist`, `agent-plugins-build`, `links`, `vocabulary`, `ground-truth`, `V-HARNESS-01`. — **AC**: all listed checks ok in quoted output; `git diff --stat` shows no file outside Touch-Paths and the generated trees.
+- [ ] **T6 Regenerate and verify**: `bun run build`; commit generated trees; run `bun run verify` scoped to `build`, `cursor-build`, `codex-build`, `claude-dist`, `agent-plugins-build`, `links`, `vocabulary`, `ground-truth`, `V-CLAUDELEAK-01`. — **AC**: all listed checks ok in quoted output; `git diff --stat` shows no file outside Touch-Paths and the generated trees.
 - [ ] **T7 Verify Integrity**: lint/typecheck clean on changed `.ts` files; CI green on the pushed head (full suite runs in CI only). — **AC**: CI job names and statuses quoted in completion evidence.
 
 ## Sprint Contract
 Per-task ACs above are the contract. Done when: (1) no non-exempt Claude-only token remains in any
-non-`claude` compiled markdown tree; (2) `V-HARNESS-01` exists, is deterministic, and fails on an
+non-`claude` compiled markdown tree; (2) `V-CLAUDELEAK-01` exists, is deterministic, and fails on an
 injected leak; (3) each shipped hook has a documented plain-script fallback verified by a test;
 (4) CI is green on the pushed head.
 

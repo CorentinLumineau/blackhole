@@ -186,7 +186,7 @@ const MINIMAL_FORBIDDEN_ENTRIES = [
 
 const PI_FORBIDDEN_ENTRIES = ['agents', 'rules', '.claude-plugin', 'plugin.json', 'mcp.json'] as const;
 
-/** Pi package tree (#2381): root `package.json` with the `pi-package` keyword and `pi.skills`
+/** Pi package tree: root `package.json` with the `pi-package` keyword and `pi.skills`
  * pointing at `./skills`, `skills/blackhole/{SKILL.md,references/}`, and none of the forbidden
  * entries (`agents/`, `rules/`, `.claude-plugin/`, `plugin.json`, `mcp.json`). */
 export const piTreeErrors = (destRoot: string): string[] => {
@@ -217,7 +217,7 @@ export const piTreeErrors = (destRoot: string): string[] => {
   return errors;
 };
 
-/** Minimal-harness tree (#2380): instructions and scripts only. Requires `SKILL.md`, non-empty
+/** Minimal-harness tree: instructions and scripts only. Requires `SKILL.md`, non-empty
  * `references/` and `agents/`, and `scripts/`; forbids a `hooks/` directory at any depth, every
  * plugin/IDE manifest path, and any top-level entry outside `MINIMAL_ALLOWED_TOP_LEVEL`. */
 export const minimalTreeErrors = (destRoot: string): string[] => {

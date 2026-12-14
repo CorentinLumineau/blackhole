@@ -6,7 +6,9 @@ desktop agent, Cursor Cloud, Google Antigravity (`agy` CLI or ACP / T3 Code), Un
 (a single Python REPL tool) and Pi. The host adapters (`scripts/lib/host-adapter.ts`) are `claude`, `cursor`,
 `antigravity`, `grokbot`, `unharnessed`, `pi` and `generic` (any other harness, e.g. Codex, via `--host generic`); Grokbot, Pi and
 generic have no readable usage source, so they record usage `none` unless `--usage-file <path>` supplies a
-reading. Run-context resolution
+reading. Pi is selected only by `--host pi`: Pi sets no environment marker for its child processes (its
+`PI_CODING_AGENT_DIR` is a user-set directory override, so it is not read as a host signal), and
+`generic` is likewise explicit-only. Run-context resolution
 (`documentation/decisions/ADR-046-run-context-resolution.md`) records what this run can do and
 routes the campaign from that record, once, at bootstrap. No agent prompt should assume a host
 capability; it reads `.blackhole/run-context.json` instead.

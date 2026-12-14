@@ -5,11 +5,29 @@ import { MINIMAL_DISTRIBUTION_ROOT } from '../lib/build/paths.ts';
 import { pluginRuntimeErrors } from '../lib/build/plugin-runtime.ts';
 import { minimalTreeErrors } from '../tree-shape.ts';
 import { runFullBuildOnce } from '../lib/check-common.ts';
+import { walkFilesAbs } from '../lib/fs.ts';
+import { MINIMAL_PATTERNS_CITED, MINIMAL_PATTERNS_REL } from '../lib/build/minimal-runtime.ts';
 
-// V-MINIMAL-01 (#2380): minimal-harness tree shape (no hooks, no manifests) and runtime parity.
+// V-MINIMAL-01: minimal-harness tree shape (no hooks, no manifests), staging-gate pattern data, and runtime parity.
+
+/** The staging gate needs the pattern data; the minimal tree ships it outside hooks/. The file must
+ * exist and no compiled prose may still send the gate to a path this tree does not carry. */
+export const minimalPatternErrors = (destRoot: string): string[] => {
+  const errors: string[] = [];
+  if (!fs.existsSync(path.join(destRoot, MINIMAL_PATTERNS_REL))) errors.push(`missing ${MINIMAL_PATTERNS_REL}`);
+  for (const file of walkFilesAbs(destRoot)) {
+    if (!file.endsWith('.md')) continue;
+    const text = fs.readFileSync(file, 'utf-8');
+    for (const stale of ['`/hooks/patterns/file-patterns.json`', '`templates/hooks/pretooluse/patterns/file-patterns.json`']) {
+      if (text.includes(stale)) errors.push(`${path.relative(destRoot, file).split(path.sep).join('/')} cites ${stale}, not ${MINIMAL_PATTERNS_CITED}`);
+    }
+  }
+  return errors;
+};
 
 export const evaluateMinimalBundle = (destRoot: string): string[] => [
   ...minimalTreeErrors(destRoot),
+  ...minimalPatternErrors(destRoot),
   ...pluginRuntimeErrors({
     label: 'minimal bundle',
     destRoot,

@@ -286,7 +286,7 @@ A planner spawned with `track: design` needs the `Agent` tool to run its two bli
 planner (background `orchestrator` spawning workers) and an unharnessed worker (`scripts/lib/unharnessed-worker.ts`
 tells it "You cannot spawn subagents") do not have it, so `design-aggregate.ts` would see an empty critic list and
 fail safe to `blocked`. The orchestrator therefore owns the fan-out for one `needs_design` issue, the same sequence
-the `campaign-chains` workflow runs (`.claude/workflows/campaign-chains.js` `designOne`). On Pattern B each step is
+the `campaign-chains` workflow runs (`workflows/campaign-chains.js` `designOne`). On Pattern B each step is
 an `Agent`/`Task` spawn; unharnessed, each is one `bun run "$BLACKHOLE_PLUGIN_ROOT"/scripts/unharnessed-worker.ts` child.
 
 1. Spawn `planner` with `track: design`, `design_stage: draft` and the absolute paths for the design note, the options

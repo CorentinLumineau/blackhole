@@ -19,7 +19,7 @@ export const compileMinimalBundleInto = (destRoot: string) => {
   finalizeMinimalBundle(destRoot);
 };
 
-// Target G: minimal-harness distribution (#2380) — unconditional, like the Claude marketplace bundle.
+// Target G: minimal-harness distribution — unconditional, like the Claude marketplace bundle.
 export const compileMinimalTarget = () => {
   console.log('Compiling Target G (minimal harness — plugins/blackhole-minimal/)...');
   const destRoot = path.join(root, MINIMAL_DISTRIBUTION_ROOT);
@@ -36,7 +36,7 @@ export const compilePiBundleInto = (destRoot: string, pkgVersion: string = versi
   writeGeminiManifest(path.join(destRoot, 'package.json'), buildPiManifest(pkgVersion));
 };
 
-// Target H: Pi package (#2381) — unconditional, like the minimal tree.
+// Target H: Pi package — unconditional, like the minimal tree.
 export const compilePiTarget = () => {
   console.log('Compiling Target H (Pi package — plugins/blackhole-pi/)...');
   const destRoot = path.join(root, PI_DISTRIBUTION_ROOT);

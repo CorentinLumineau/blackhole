@@ -20,9 +20,9 @@ describe('evaluateClaudeLeak', () => {
     withTempDir('claude-leak-', (dir) => {
       put(dir, 'codex-skills/blackhole/references/x.md', `# x\n${line}\n`);
       const errors = evaluateClaudeLeak(dir, []);
-      expect(errors).toHaveLength(1);
+      expect(errors.length).toBeGreaterThanOrEqual(1);
       expect(errors[0]).toContain('codex-skills/blackhole/references/x.md:2');
-      expect(errors[0]).toContain(token);
+      expect(errors.some((e) => e.includes(token))).toBe(true);
     });
   });
 

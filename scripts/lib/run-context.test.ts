@@ -148,11 +148,9 @@ describe('detectHost', () => {
     expect(routeRunContext(ctx).missing.some((m) => m.startsWith('fan-out:'))).toBe(true);
   });
 
-  test('detects a Pi session from its agent marker, after Claude, Cursor and Antigravity', () => {
-    expect(detectHost({ PI_CODING_AGENT: 'true' })).toBe('pi');
-    expect(detectHost({ PI_CODING_AGENT_DIR: '/home/u/.pi/agent' })).toBe('pi');
-    expect(detectHost({ CLAUDECODE: '1', PI_CODING_AGENT: 'true' })).toBe('claude');
-    expect(detectRunContext({ PI_CODING_AGENT: 'true' }, { ghAuthenticated: true }, []).host).toEqual({ value: 'pi', source: 'env' });
+  test('never auto-detects Pi from PI_CODING_AGENT_DIR, but accepts --host pi', () => {
+    expect(detectHost({ PI_CODING_AGENT_DIR: '/home/u/.pi/agent' })).toBe('unknown');
+    expect(detectRunContext({}, { ghAuthenticated: true }, [], { host: 'pi' }).host).toEqual({ value: 'pi', source: 'agent' });
   });
 
   test('routes explicit grokbot, pi and generic hosts with native fan-out to pattern C', () => {

@@ -99,9 +99,9 @@ export const cleanBuildDirectories = (targets: { gemini: boolean; codex: boolean
   // above, not gated behind the Gemini/Codex tracked-target opt-in flags: it is the redistributable
   // form of the always-built repo-root .claude/ Target C, not an optional bonus target.
   cleanDir(path.join(root, CLAUDE_DISTRIBUTION_ROOT));
-  // Minimal-harness bundle (#2380): unconditional, a committed target like the Claude bundle.
+  // Minimal-harness bundle: unconditional, a committed target like the Claude bundle.
   cleanDir(path.join(root, MINIMAL_DISTRIBUTION_ROOT));
-  // Pi package tree (#2381): unconditional for the same reason.
+  // Pi package tree: unconditional for the same reason.
   cleanDir(path.join(root, PI_DISTRIBUTION_ROOT));
   if (targets.gemini) {
     cleanDir(path.join(root, AGENTS_BUILD_ROOT));

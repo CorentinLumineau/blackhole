@@ -120,7 +120,7 @@ A harness with no hook or subagent-stop event runs the same scripts by hand; the
 | `subagent-stop-validate` | `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/validate-worker-json.ts --role <role> --file <handoff.json>` | after a worker returns, before mutating `queue.json` |
 | `subagent-stop-resume` | `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/campaign-resume-signal.ts --campaign-dir <dir> --input <stop.json>` | after an orchestrator turn ends with ready work remaining |
 
-Where the Claude marketplace `SessionStart` hook would export `BLACKHOLE_PLUGIN_ROOT`, export it yourself to the directory that holds `scripts/`. `scripts/checks/claude-leak.check.ts` (`V-HARNESS-01`) asserts both scripts above exist and accept a non-`--hook` invocation.
+Where the Claude marketplace `SessionStart` hook would export `BLACKHOLE_PLUGIN_ROOT`, export it yourself to the directory that holds `scripts/`. `scripts/checks/claude-leak.check.ts` (`V-CLAUDELEAK-01`) asserts both scripts above exist and accept a non-`--hook` invocation.
 
 ## PreToolUse hook events (removed, ADR-065)
 

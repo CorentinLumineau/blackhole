@@ -53,3 +53,9 @@ Per CI-first verification, run only the focused specs above locally (single file
 
 ## Threat / UI screens
 `route.security_review_required=false` and `route.ui=false`: threat escalation and UI Interpretation Gate are inert.
+
+## Implementation Deviations
+- **Pi tree builds unconditionally** (plan step 4 asked to gate it on git tracking). The tracked-target gate only builds a tree that is already tracked, so it cannot create the first `plugins/blackhole-pi/` tree; the tree is a committed target in `COMMITTED_TARGET_TREES` and is cleaned and rebuilt on every `bun run build`, like the Claude marketplace bundle and the minimal tree. `compilePiTarget` therefore takes no flag, and `determineBuildTargets` keeps its shape.
+- **Pi is selected only by `--host pi`.** Pi publishes no environment marker for its child processes (`PI_CODING_AGENT_DIR` is a user-set directory override), so env auto-detection was removed; `detectPriority` 45 places it after `grokbot` and before `generic`.
+- **`finalizeAgentPluginsBundle` is reused** instead of a `finalizePiBundle` sibling: the install-root note is identical for the same `skills/blackhole/SKILL.md` depth.
+

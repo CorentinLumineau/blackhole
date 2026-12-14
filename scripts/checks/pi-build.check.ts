@@ -6,7 +6,7 @@ import { pluginRuntimeErrors } from '../lib/build/plugin-runtime.ts';
 import { piTreeErrors } from '../tree-shape.ts';
 import { runFullBuildOnce } from '../lib/check-common.ts';
 
-// V-PI-01 (#2381): Pi package tree shape and runtime parity, modeled on agent-plugins-build.check.ts.
+// V-PI-01: Pi package tree shape and runtime parity, modeled on agent-plugins-build.check.ts.
 
 export const evaluatePiBundle = (destRoot: string): string[] => [
   ...piTreeErrors(destRoot),

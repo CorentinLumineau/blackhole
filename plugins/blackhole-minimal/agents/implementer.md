@@ -276,9 +276,9 @@ only remedy left is key rotation, not a fix commit.
 *   **Pattern source (single canonical location, `V-INT-02`/`V-DRY-01`)**: before the first `git
     add` of the session, locate `file-patterns.json` by trying two candidate paths in order —
     neither is a copy, both resolve to the one canonical file #447 ships:
-    1. `/hooks/patterns/file-patterns.json` (resolves on `.claude`-marketplace and
+    1. `${BLACKHOLE_PLUGIN_ROOT}/templates/patterns/file-patterns.json` (resolves on `.claude`-marketplace and
        Gemini-family installs, which receive the compiled `hooks/` tree).
-    2. `templates/hooks/pretooluse/patterns/file-patterns.json`, repo-root-relative (resolves on
+    2. `${BLACKHOLE_PLUGIN_ROOT}/templates/patterns/file-patterns.json`, repo-root-relative (resolves on
        any install that vendors blackhole's full source tree — including this repo's own
        dogfooding install — since it is the hand-authored SSOT, always present there).
     Read the file's `sensitiveFiles[]` array. Do not restate, paste, or re-derive

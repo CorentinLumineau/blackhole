@@ -1,7 +1,8 @@
 {
-  "description": "Pi coding agent local session: no native fan-out tool, so the campaign routes to pattern B and names the gap; questions go through chat",
-  "env": {
-    "PI_CODING_AGENT": "true"
+  "description": "Pi coding agent local session, host passed explicitly (no env marker): no native fan-out tool, so the campaign routes to pattern B and names the gap; questions go through chat",
+  "env": {},
+  "overrides": {
+    "host": "pi"
   },
   "probes": {
     "ghAuthenticated": true

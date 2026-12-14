@@ -184,7 +184,7 @@ export const compileGeminiTree = (
   copyBundledSkills(destRoot, 'skills', options.skillsSrc);
 };
 
-/** Flat, harness-free tree (#2380): `SKILL.md`, `references/`, `agents/` compiled for the agent-agnostic
+/** Flat, harness-free tree: `SKILL.md`, `references/`, `agents/` compiled for the agent-agnostic
  * `skills` target, then `templates/`. No rules/, hooks, manifests, or bundled standalone skills. Agents
  * cite `skills/blackhole/` in the skills.sh layout; here references sit at the tree root. */
 export const compileMinimalTree = (destRoot: string, rulesPath: string) => {

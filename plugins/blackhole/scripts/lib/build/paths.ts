@@ -56,7 +56,7 @@ export const AGENT_PLUGINS_DISTRIBUTION_AGENT_DIR = AGENT_PLUGINS_ROOT_TOKEN;
 export const AGENT_PLUGINS_DISTRIBUTION_VCODES =
   `${AGENT_PLUGINS_ROOT_TOKEN}/skills/blackhole/references/blackhole-vcodes.md`;
 
-/** Minimal-harness tree (#2380): instructions + scripts only, flat layout, no hooks or manifests. */
+/** Minimal-harness tree: instructions + scripts only, flat layout, no hooks or manifests. */
 export const MINIMAL_DISTRIBUTION_ROOT = path.join('plugins', 'blackhole-minimal');
 export const MINIMAL_ROOT_TOKEN = '${BLACKHOLE_PLUGIN_ROOT}';
 export const MINIMAL_VCODES = 'references/blackhole-vcodes.md';
@@ -64,7 +64,7 @@ export const MINIMAL_TARGET_DIRS = [MINIMAL_DISTRIBUTION_ROOT];
 /** The only entries a minimal tree may carry at its root. */
 export const MINIMAL_ALLOWED_TOP_LEVEL = ['SKILL.md', 'references', 'agents', 'scripts', 'templates'] as const;
 
-/** Pi package tree (#2381): skills-only, same layout as agent-plugins with a Pi `package.json` manifest. */
+/** Pi package tree: skills-only, same layout as agent-plugins with a Pi `package.json` manifest. */
 export const PI_DISTRIBUTION_ROOT = path.join('plugins', 'blackhole-pi');
 export const PI_ROOT_TOKEN = '${BLACKHOLE_PLUGIN_ROOT}';
 export const PI_DISTRIBUTION_AGENT_DIR = PI_ROOT_TOKEN;
