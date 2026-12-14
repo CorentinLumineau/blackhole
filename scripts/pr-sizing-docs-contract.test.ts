@@ -1,8 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { findUnregisteredConfigKeys, flattenConfigKeys, parseConfigTemplateKeys } from './checks/config-registration.check.ts';
 import { PR_SIZING_CONFIG_DEFAULTS } from './lib/pr-sizing.ts';
+import { validateStateWrite } from './lib/state-write-guard.ts';
 
 const root = join(import.meta.dir, '..');
 const read = (relative: string) => readFileSync(join(root, relative), 'utf8');
@@ -187,5 +189,37 @@ describe('queue-dag documents milestone planning', () => {
 
   test.each(['milestone-mismatch', '--record-milestones', 'as one unit'])('the wave section names %s', (term) => {
     expect(queueDag).toContain(term);
+  });
+
+  test('the sample Schema JSON documents initiatives, dropped, initiative/milestone_id and passes validateStateWrite', () => {
+    const schemaSection = section(queueDag, '## Schema');
+    const match = schemaSection.match(/```json\n([\s\S]*?)\n```/);
+    expect(match).not.toBeNull();
+    const raw = match![1];
+    const parsed = JSON.parse(raw) as {
+      initiatives?: Record<string, { milestones?: Array<{ dropped?: unknown[] }> }>;
+      issues?: Record<string, { initiative?: string; milestone_id?: string }>;
+    };
+
+    const initiatives = Object.values(parsed.initiatives ?? {});
+    expect(initiatives.length).toBeGreaterThan(0);
+    const hasDropped = initiatives.some((ini) =>
+      (ini.milestones ?? []).some((m) => Array.isArray(m.dropped) && m.dropped.length > 0),
+    );
+    expect(hasDropped).toBe(true);
+
+    const hasClaimedIssue = Object.values(parsed.issues ?? {}).some(
+      (issue) => typeof issue.initiative === 'string' && typeof issue.milestone_id === 'string',
+    );
+    expect(hasClaimedIssue).toBe(true);
+
+    const dir = mkdtempSync(join(tmpdir(), 'queue-dag-schema-'));
+    try {
+      const tmpPath = join(dir, 'queue.json.tmp');
+      writeFileSync(tmpPath, raw, 'utf8');
+      expect(validateStateWrite({ tmpPath, livePath: null, entityKey: 'issues' })).toEqual({ ok: true });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

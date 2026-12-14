@@ -13,6 +13,32 @@ Path: `.blackhole/queue.json` (gitignored at runtime).
     "checked_at": "2026-07-04T12:00:00.000Z"
   },
   "user_queue_order": [301, 298, 275],
+  "initiatives": {
+    "cashflow-v3": {
+      "topic": "epic:298",
+      "status": "active",
+      "milestones": [
+        {
+          "id": "m1",
+          "issues": [301],
+          "touch_paths": ["lib/cashflow/**"],
+          "pr": 310,
+          "status": "merged"
+        },
+        {
+          "id": "m2",
+          "issues": [302, 303],
+          "touch_paths": ["app/(app)/cashflow/**"],
+          "depends_on": ["m1"],
+          "pr": null,
+          "dropped": [
+            { "issue": 303, "reason": "closed", "at": "2026-07-04T11:30:00.000Z" }
+          ],
+          "status": "in-flight"
+        }
+      ]
+    }
+  },
   "issues": {
     "298": {
       "title": "Cashflow v3 epic",
@@ -28,6 +54,23 @@ Path: `.blackhole/queue.json` (gitignored at runtime).
       "epic_parent": null,
       "review_iteration": 0,
       "notes": "awaiting PO sign-off"
+    },
+    "302": {
+      "title": "Cashflow v3 forecast view",
+      "phase": "implement",
+      "status": "in-flight",
+      "depends_on": [301],
+      "blocks": [],
+      "worktree": ".worktrees/issue-302",
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": ["app/(app)/cashflow/**"],
+      "size": "m",
+      "epic_parent": 298,
+      "initiative": "cashflow-v3",
+      "milestone_id": "m2",
+      "review_iteration": 0,
+      "notes": null
     }
   }
 }
@@ -54,7 +97,7 @@ must be a positive issue number.
 |-------|--------|-------|
 | `pipeline_detection` | `{ actionman_workclaude: boolean, checked_at: ISO8601 }` \| absent | Optional (ADR-026); absent ≡ `{ actionman_workclaude: false, checked_at: null }`. Cached campaign-level detection of an installed ActionMan/workclaude review pipeline on the consumer forge, refreshed once per turn by `forge-sync.md`'s sync sequence — never re-derived per PR. `merge-gate.md` §6 `pipelineVerdict()` reads this cached flag to decide whether its C1 check applies at all |
 | `user_queue_order` | number[] \| absent | Owner pins only: issues the owner ordered ahead of the Pareto order (`clarify-gates.md` queue reorder, launch-gate scope order). Forge sync never writes it, so an ingested issue is ordered by its stored Pareto priority; absent or `[]` means pure Pareto order. Legacy ingest-appended entries are removed by `scripts/queue-migrate.ts` (§ Legacy values) |
-| `initiatives` | `{<initiative id>: {topic, status, milestones[]}}` \| absent | Optional; milestone-sized bundles of issues an initiative runs through the queue. `status` is `proposed` \| `active` \| `done`. Each milestone is `{id, issues: number[], touch_paths?: string[], depends_on?: string[], pr?: number \| null, dropped?: {issue, reason, at}[], status}`: `id` is unique within the initiative, `issues` is a non-empty duplicate-free list of positive issue numbers, `depends_on` names other milestone ids of the same initiative (acyclic, never itself) `dropped` records an issue that left the milestone (`closed`, `claimed-elsewhere` or `moved`) without editing `issues`, and `status` is `pending` \| `in-flight` \| `merged` \| `closed` (`INITIATIVE_STATUSES`, `MILESTONE_STATUSES` in `scripts/lib/campaign-status/queue.ts`). `state-write-guard.ts` refuses a malformed section, judged on the written queue (`blackhole-state.md` § Write protocol). Absent means no initiative runs through this queue |
+| `initiatives` | `{<initiative id>: {topic, status, milestones[]}}` \| absent | Optional; milestone-sized bundles of issues an initiative runs through the queue. `status` is `proposed` \| `active` \| `done`. Each milestone is `{id, issues: number[], touch_paths?: string[], depends_on?: string[], pr?: number \| null, dropped?: {issue, reason, at}[], status}`: `id` is unique within the initiative, `issues` is a non-empty duplicate-free list of positive issue numbers, `depends_on` names other milestone ids of the same initiative (acyclic, never itself); `dropped` records an issue that left the milestone (`closed` or `moved` permanently, `claimed-elsewhere` transiently) without editing `issues`, and `status` is `pending` \| `in-flight` \| `merged` \| `closed` (`INITIATIVE_STATUSES`, `MILESTONE_STATUSES` in `scripts/lib/campaign-status/queue.ts`). `state-write-guard.ts` refuses a malformed section, judged on the written queue (`blackhole-state.md` § Write protocol). Absent means no initiative runs through this queue |
 
 **Per-issue fields** (`issues.<n>.*`):
 
@@ -419,7 +462,7 @@ Each spawnable unit carries the step chain of its route (`ROUTE_CHAINS`, `chainF
 `WAVE <N>: issues [...]` before spawning. This describes `wave_scheduling.pr_sizing.mode: issue`; in
 effective `milestone` mode `planWave` proposes groups (`proposeGroups`, `scripts/lib/wave-group.ts`) and a group takes one slot as one unit
 of the `parallel_max` dispatch, keyed by its lead; its other members are held as `grouped`. An issue with no parsed acceptance criteria stays a singleton.
-An eligible initiative milestone (initiative `active`, milestone `pending` or `in-flight`, every `depends_on` milestone `merged`) is planned as one unit whatever the mode: its runnable issues of one route chain and step take one slot keyed by the lowest member, and a member with another chain or step is held `milestone-mismatch`. `wave-plan.ts plan --record-milestones` appends each issue that left a milestone to its `dropped` array through the write guard (ADR-085).
+An eligible initiative milestone (initiative `active`, milestone `pending` or `in-flight`, every `depends_on` milestone `merged`) is planned as one unit whatever the mode: its runnable issues of one route chain and step take one slot keyed by the lowest member, and a member with another chain or step is held `milestone-mismatch`. `wave-plan.ts plan --record-milestones` appends each issue that left a milestone to its `dropped` array through the write guard without editing `issues`: permanent drops (`closed`, `moved`) close the milestone once every listed issue has left permanently, while `claimed-elsewhere` is transient and keeps the milestone pending (ADR-085).
 `wave-plan.ts check` refuses (R6) a proposal that splits a group. The effective mode is printed by `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/doctor.ts`. Consumer CI prerequisites for effective `milestone` mode: `documentation/runbooks/pr-sizing-consumer-gate.md`. Post-merge escape rates for grouped vs singleton PRs: `pr_sizing_escape` on `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/campaign-status.ts --json`.
 
 ### Step 6 — Persist
