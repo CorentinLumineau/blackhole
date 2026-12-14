@@ -283,6 +283,20 @@ export type StatusArgs = {
   unattended: boolean;
   /** `--summary --mode catchup` only: the catchup flags; null for `--mode run` (the default) and every other mode. */
   catchup: CatchupArgs | null;
+  /** `--summary --unattended` in run mode only: the launch settings this invocation overrides (empty when none); null otherwise. */
+  launchOverrides: LaunchOverrides | null;
+};
+
+/** The run-mode launch flags of `--summary --unattended`; each override is for this invocation only and never written to `config.json`. */
+export type LaunchOverrides = {
+  mergeMode?: string;
+  scopeMilestone?: string;
+  scopeLabels?: string[];
+  parallelMax?: number;
+  stopWorkersAt?: number;
+  usageBudget?: boolean;
+  kaizen?: boolean;
+  staging?: boolean;
 };
 
 /** The catchup flags of `--summary --mode catchup`; each override is for this invocation only. */

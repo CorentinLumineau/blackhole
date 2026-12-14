@@ -60,7 +60,8 @@ import { isForgeType, readOriginUrl, resolveForgeForRepo } from './lib/forge-det
 import { formatPaceLine, readLatestPaceRecord } from './lib/pace-log.ts';
 import { USAGE_HISTORY_FILE } from './lib/usage-history.ts';
 import { forgeDeclaredCrossRepo } from './lib/pr-dependencies.ts';
-import type { CatchupArgs, StatusReport } from './lib/campaign-status/types.ts';
+import type { CatchupArgs, LaunchOverrides, StatusReport } from './lib/campaign-status/types.ts';
+import { applyLaunchOverrides, effectiveConfig, launchRefusal, renderEffectiveConfig, type EffectiveConfig } from './lib/campaign-status/launch-overrides.ts';
 import { pluginVersionWarning, readPluginVersion, readPluginVersionCheck } from './lib/plugin-drift.ts';
 import { readPluginUpdateDetail } from './plugin-update-signal.ts';
 import { readWorkerContext } from './lib/worker-context-report.ts';
@@ -487,6 +488,7 @@ async function printLaunchSummary(
   asJson: boolean,
   catchupFlags: CatchupArgs | null,
   unattended: boolean,
+  launchOverrides: LaunchOverrides | null,
 ) {
   let usage: RateLimits | null = null;
   if (usageJson !== null) {
@@ -506,9 +508,27 @@ async function printLaunchSummary(
     if (error instanceof CampaignNotFoundError) return console.log(error.message);
     throw error;
   }
-  const config = collected.state.config as Record<string, unknown>;
+  let config = collected.state.config as Record<string, unknown>;
+  let effective: EffectiveConfig | null = null;
+  if (launchOverrides) {
+    // Headless run: overrides live in this copy only (config.json is never written), and a missing required setting stops the launch (exit 4).
+    try {
+      const applied = applyLaunchOverrides(config, launchOverrides);
+      config = applied.config;
+      effective = effectiveConfig(config, applied.overridden);
+    } catch (error) {
+      console.error(`status --summary: ${error instanceof Error ? error.message : String(error)}`);
+      process.exit(2);
+    }
+    const refusal = launchRefusal(config);
+    if (refusal) {
+      console.error(refusal);
+      process.exit(4);
+    }
+  }
   const host = resolveHost(campaignDir, process.env);
   const catchup = catchupFlags ? readCatchup(config, host, catchupFlags, nowS, path.join(campaignDir, USAGE_HISTORY_FILE)) : null;
+  const printOnlyState = readPrintOnly(campaignDir, unattended);
   const rows = buildLaunchSummary({
     report: collected.report,
     config,
@@ -518,6 +538,7 @@ async function printLaunchSummary(
     peers: readPeers(campaignDir),
     queue: collected.state.queue,
     release: readDiscoveryOrUndefined(path.dirname(path.resolve(campaignDir)), config),
+    printOnly: printOnlyState.printOnly,
   });
   const versionWarning = pluginVersionWarning(
     readPluginVersionCheck({ running: readPluginVersion(PLUGIN_ROOT), homeDir: os.homedir(), pluginName: projectIdentity.name }),
@@ -525,16 +546,16 @@ async function printLaunchSummary(
   const pluginUpdateWarningLine = readPluginUpdateDetail(campaignDir);
   const repoRoot = path.dirname(path.resolve(campaignDir));
   const releaseLine = releaseContractLine(config, (rel) => fs.existsSync(path.join(repoRoot, rel)));
-  const printOnlyState = readPrintOnly(campaignDir, unattended);
   const warnings = [versionWarning, pluginUpdateWarningLine, releaseLine, printOnlyState.warning].filter((w): w is string => Boolean(w));
   const target = readLaunchTarget(campaignDir, collected.state.config.repo);
   if (asJson) {
     const pacing = catchup?.pacing ? { pacing: { ...catchup.pacing, preset: catchup.preset } } : {};
     const targetJson = { repo: target.repo, campaign_dir: target.campaignDir, source: target.source };
-    console.log(JSON.stringify({ target: targetJson, rows, cards: gateCards(rows, { printOnly: printOnlyState.printOnly }), warnings, ...pacing }, null, 2));
+    const effectiveJson = effective ? { effective_config: effective } : {};
+    console.log(JSON.stringify({ target: targetJson, rows, cards: gateCards(rows, { printOnly: printOnlyState.printOnly }), warnings, ...effectiveJson, ...pacing }, null, 2));
     return;
   }
-  console.log(renderLaunchSummary(rows, warnings, target));
+  console.log(renderLaunchSummary(rows, warnings, target) + (effective ? `\n${renderEffectiveConfig(effective)}` : ''));
 }
 
 /** The resolved launch target: `config.json`'s `repo`, else the campaign's repository origin remote. */
@@ -660,7 +681,7 @@ async function main() {
     console.error(`status: ${error instanceof Error ? error.message : String(error)}`);
     process.exit(2);
   }
-  const { mode, campaignDir, skipGh, outPath, dataDir, dbBatchDir, versionsDir, usage, now, summaryJson, catchup, unattended } = args;
+  const { mode, campaignDir, skipGh, outPath, dataDir, dbBatchDir, versionsDir, usage, now, summaryJson, catchup, unattended, launchOverrides } = args;
   // The flag unlocks the local outputs only; the page, `--data` and `--db-batch` are published surfaces and always withhold.
   const includeSecurityText = parseFlags(process.argv.slice(2))['include-security-text'] === true && (mode === 'json' || mode === 'dashboard');
 
@@ -681,7 +702,7 @@ async function main() {
     return;
   }
 
-  if (mode === 'summary') return printLaunchSummary(campaignDir, skipGh, usage, now, summaryJson, catchup, unattended);
+  if (mode === 'summary') return printLaunchSummary(campaignDir, skipGh, usage, now, summaryJson, catchup, unattended, launchOverrides);
 
   if (mode === 'config-summary') {
     // The routine-resume confirmation gate (coordinator.md § Bootstrap preflight) prints only

@@ -34,7 +34,7 @@ Committed template: `.blackhole/config.json`
 | `repo` | yes | `owner/name` for the configured forge backend |
 | `target_branch` | yes | Merge target (usually `main`) |
 | `forge` | yes | `github` \| `gitea` \| `gitlab` (v2 — see ADR-027). Default `github`. When unset at bootstrap, infer from `git remote get-url origin`; explicit value always wins. Mismatch between configured `forge` and detected origin host **must** fail bootstrap loudly (never silently fall back to `github` on a non-GitHub origin). Backend CLIs: `gh` (GitHub), `gt` (Gitea's CLI, used as a REST transport; ADR-066), `glab` (GitLab). The CLI follows from `forge`: there is no `forge_cli` key, and an unknown key such as `forge_cli` is ignored. Detection/validation implementation: #682 |
-| `parallel_max` | no | The single worker cap (default 4). `run` mode (`usage_budget`) uses this as its ceiling; `catchup` mode autoscales from the pace lines by default (pass `--parallel-max <n>` for a per-invocation cap). While `incident_mode.enabled` is true, `incident_mode.parallel_max_override` (default 1) replaces it. There is no `usage_budget.max_workers`. |
+| `parallel_max` | no | The single worker cap (default 4). `run` mode (`usage_budget`) uses this as its ceiling; `catchup` mode autoscales from the pace lines by default (pass `--parallel-max <n>` for a per-invocation cap); `run --unattended` takes the same flag and every other launch setting as a per-invocation override that never persists (`launch-gate.md` § Headless run). While `incident_mode.enabled` is true, `incident_mode.parallel_max_override` (default 1) replaces it. There is no `usage_budget.max_workers`. |
 | `scratchpad_dir` | no | Parent dir for git worktrees (`<scratchpad_dir>/wt-<issue>`). Default when unset: `<os tmpdir>/blackhole/<owner>-<name>` from `repo`, one root per repository. Give each repo its own value: `scripts/worktree-path.ts` resolves the path and refuses a `wt-<issue>` another clone owns |
 | `size_label_prefix` | no | Label prefix for size tags (default `size:`) |
 | `default_touch_paths` | no | Glob patterns for default scope boundary |
@@ -276,6 +276,16 @@ fixed value for every consumer, defined once in `scripts/lib/config-defaults.ts`
 that still carries one loads and runs: the key is never read and never rejected, whatever its
 value or type, and the launch summary lists it by name under Other config
 (`src/references/retired-config-keys.json`).
+
+A `run` or `catchup` start migrates the file before the launch summary: `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/config-migrate.ts
+--campaign-dir .blackhole` (`launch-gate.md` § Config migration) removes each key below, moves a retired
+owner value to its successor, records any other non-default owner value in its report line, adds registered
+new settings, snapshots the original to `.blackhole/archive/` and is idempotent. `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/doctor.ts`
+`D-CONFIG-03` stays as the backstop. The registry carries three optional maps next to `keys`:
+`successors` (`{ "<retired key>": "<successor key>" }`), `defaults` (`{ "<retired key>": <fixed value> }`, a
+removed value equal to it needs no record) and `added` (`{ "<dotted key>": <default> }`, a setting the
+migration adds when absent). The migration never reads, writes or defaults `merge_mode`, `repo`, `target_branch`
+or `forge`.
 
 | Retired key | Fixed behavior |
 |-------------|----------------|

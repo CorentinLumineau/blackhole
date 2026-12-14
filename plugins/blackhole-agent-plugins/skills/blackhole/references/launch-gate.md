@@ -33,11 +33,41 @@ Bootstrap order, every `run` start:
    before any spawn. Exit 1 is an unresolvable git common dir, a worktree path or host a peer
    could not read, or a record that could not be written (one line naming the errno code and the registry directory); exit 2 is a usage error.
 4. The 6-step form when a `coordinator.md` trigger condition holds.
-5. The summary and the status-page probe (§ Probe procedure).
-6. The questions (§ Questions), unless print-only (§ Print-only mode).
-7. The rest is `coordinator.md`'s, in its order: publish or refresh the status page, then
+5. Migrate the config (§ Config migration), when `.blackhole/config.json` exists.
+6. The summary and the status-page probe (§ Probe procedure). A headless `run --unattended` takes its
+   overrides here and prints the effective config (§ Headless run).
+7. The questions (§ Questions), unless print-only (§ Print-only mode).
+8. The rest is `coordinator.md`'s, in its order: publish or refresh the status page, then
    `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/doctor.ts` before the spawn (a non-zero exit stops it), then spawn or resume the
    orchestrator.
+
+## Config migration
+
+A `run` or `catchup` start whose `.blackhole/config.json` exists runs, after the form (when it runs) and before the summary:
+
+```bash
+bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/config-migrate.ts --campaign-dir .blackhole
+```
+
+The form writes a first bootstrap's `config.json`, so by now it exists. The script reads
+`src/references/retired-config-keys.json` (`config-template.md` § Retired config keys) and:
+
+- removes each retired key, so the config carries nothing the run ignores;
+- moves a retired owner value to its registered successor key (`successors`), never overwriting a value
+  the successor already holds;
+- records any other non-default owner value in its report line (`removed <key> (was <json>)`) before
+  removing it, so an owner choice is never dropped silently; a value equal to the key's fixed default
+  (`defaults`) is removed without one;
+- adds each registered new setting (`added`) that is absent, never overwriting an owner value.
+
+It never reads, writes or defaults `merge_mode`, `repo`, `target_branch` or `forge`: an unset
+`merge_mode` is still the form's question, or the print-only refusal. A migration that changes the
+file first snapshots the original to `.blackhole/archive/config-<UTC yyyymmdd-hhmmss>.json`, then writes
+the result atomically with a read-back check; a second run changes nothing.
+
+Restate every `config migrated: …` line verbatim at the top of the launch summary, one per change; the
+single line `config: up to date` needs no restatement. Exit `1` (unreadable or invalid `config.json`;
+nothing was written): restate its stderr line and stop the bootstrap before any spawn. `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/doctor.ts` `D-CONFIG-03` stays as the backstop for a retired key that is still present.
 
 ## Target check
 
@@ -202,7 +232,8 @@ per invocation and never stored: a forgotten flag cannot silently skip the next 
 and no config makes the gate print-only. Default parking (`decisions.mode`,
 `decision-parking.md`) never does either: on an interactive start the gate is owner-initiated, so
 its questions are asked directly (ADR-059 D5). This is how a scheduled catchup runs:
-`--unattended`, summary printed, every row accepted, then the `--floor` gate decides.
+`--unattended`, summary printed, every row accepted, then the `--floor` gate decides. `run --unattended`
+is the headless form of a `run` (§ Headless run).
 The gate then prints
 the summary, asks nothing and never waits. It does not park its rows either: the
 `coordinator.md` 6-step form does not run, and nothing is parked through `askOrPark()`
@@ -213,7 +244,8 @@ exception, the peer question:
 - the target check exits `3` or `1`: refuse to start, with its two lines, and write nothing; never run a
   campaign on a repository the stated target does not name;
 - `merge_mode` unset: refuse to start, with one line, `merge_mode is unset; print-only mode cannot
-  ask for it (R-002)` — never pick a merge mode for the owner;
+  ask for it (R-002)` — never pick a merge mode for the owner. For `run --unattended` this is coded:
+  `campaign-status.ts` exits `4` with that line on stderr (§ Headless run);
 - a live peer that is not yet coordinated, or unreadable peer records (the Peers row offers a
   question): refuse to start and release this session's record. When the invocation is `--unattended`, first
   park the peer question for the decide round. The question text and the option set are always the same,
@@ -230,4 +262,44 @@ exception, the peer question:
   is enough;
 - a failed probe or an unreachable page: say so in one line and continue without the page; the
   next interactive start offers the reuse / publish choice.
+
+## Headless run
+
+`/blackhole run --unattended` runs a campaign with no owner present: the whole launch configuration is
+given at launch (in `config.json`, plus the flags below), no question is asked, and the run starts
+without waiting. It is the print-only mode above applied to `run`, not a new mode or track. Only the
+`run --unattended` summary takes these flags; a catchup keeps its own (§ Catchup form), and a run flag
+without `--unattended` is a usage error (exit `2`), so an interactive gate never silently takes an override.
+
+```bash
+bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts --summary --unattended [--merge-mode <immediate|gated-batch|leave-open>] \
+  [--scope-milestone <name>] [--scope-labels <a,b>] [--parallel-max <n>] [--stop-workers-at <6-100>] \
+  [--usage-budget <on|off>] [--kaizen <on|off>] [--staging <on|off>] [--json]
+```
+
+| Flag | Overrides |
+|------|-----------|
+| `--merge-mode` | `merge_mode` |
+| `--scope-milestone`, `--scope-labels` | `scope_milestone`, `scope_labels` (default: the whole backlog) |
+| `--parallel-max` | `parallel_max` |
+| `--stop-workers-at` | `usage_budget.five_hour.stop_workers_at` |
+| `--usage-budget` | `usage_budget.enabled` |
+| `--kaizen` | `kaizen.enabled` |
+| `--staging` | `docs_governance.enabled` |
+
+Overrides apply to this invocation's in-memory config only: nothing is written to `config.json`, and
+the next start reads the file again. An invalid value is a usage error (exit `2`).
+
+Required, from `config.json` or a flag: a valid `merge_mode` and a `decisions.mode` other than `ask`
+(owner questions park for `/blackhole decide`). A missing one refuses the start, with exit `4` and one
+stderr line naming the key and nothing on stdout; the run never picks a merge mode for the owner (R-002):
+
+- `merge_mode is unset; print-only mode cannot ask for it (R-002)`;
+- an unknown `merge_mode`: the line names the value and the valid set;
+- `decisions.mode` `ask`: the line names the key.
+
+The refusals above (target mismatch, a live uncoordinated peer, unreadable peer records) still apply.
+On success the output carries the effective config: the `Effective config` block, or `effective_config`
+in `--json` (the nine launch settings after overrides, plus `overridden`, the flags given). Restate it
+verbatim, then continue the bootstrap order.
 <!-- GENERATED by scripts/build.ts from src/references/launch-gate.md — do not hand-edit -->

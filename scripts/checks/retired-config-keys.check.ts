@@ -3,6 +3,7 @@ import * as path from 'path';
 import { read, root, type CheckResult } from './check-utils.ts';
 import { parseConfigTemplateKeys } from './config-registration.check.ts';
 import { readJsonFile } from '../lib/fs.ts';
+import { parseRegistryExtras, type RetiredRegistry } from '../lib/retired-config-registry.ts';
 
 // V-CONFIG-04 — committed retired-config-keys.json (no git): listed keys have no unallowlisted consumers; dotted reads under a registered parent must be in the table or the list.
 
@@ -56,7 +57,7 @@ const parseAllow = (raw: unknown): RetiredAllow[] | { error: string } => {
   return out;
 };
 
-export const parseRetiredKeysFile = (raw: unknown): { keys: string[]; allowlist: RetiredAllow[] } | { error: string } => {
+export const parseRetiredKeysFile = (raw: unknown): ({ allowlist: RetiredAllow[] } & RetiredRegistry) | { error: string } => {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw) || !('keys' in raw) || !Array.isArray((raw as { keys: unknown }).keys)) {
     return { error: `${RETIRED_KEYS_PATH} must be a JSON object with a "keys" array of strings` };
   }
@@ -70,7 +71,8 @@ export const parseRetiredKeysFile = (raw: unknown): { keys: string[]; allowlist:
   }
   const allowlist = parseAllow((raw as { allowlist?: unknown }).allowlist);
   if ('error' in allowlist) return allowlist;
-  return { keys, allowlist };
+  const extras = parseRegistryExtras(raw, RETIRED_KEYS_PATH);
+  return 'error' in extras ? extras : { keys, allowlist, ...extras };
 };
 
 const stripConfigPrefix = (raw: string, stripAccessors: boolean): string | null => {
