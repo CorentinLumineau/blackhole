@@ -510,7 +510,7 @@ describe('state-label repair in run', () => {
       },
     });
     const result = await runHygiene(dir, { adapter: fake.adapter, now: NOW, peers: soloPeers });
-    expect(fake.writes.map((w) => `${w.op}:${w.args[0]}`)).toEqual(['prComment:301', 'prComment:302', 'prClose:302']);
+    expect(fake.writes.map((w) => `${w.op}:${w.args[0]}`)).toEqual(['prComment:301', 'prClose:302', 'prComment:302']);
     expect(result.reportLine).toContain('stale agent PRs warned 1');
     expect(result.reportLine).toContain('stale agent PRs closed 1');
   });

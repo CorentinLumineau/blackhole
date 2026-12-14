@@ -217,6 +217,29 @@ describe('runClaim', () => {
     // Release stays allowed
     expect(await runClaim(args('--release', '10'), { adapter, git: noGit })).toMatchObject({ verdict: 'RELEASED', issue: 10 });
   });
+
+  test('stale closed queue PR and unfiltered issueList without priority:P0 label do not bypass the cap', async () => {
+    writeConfig({ catchup: { lane: 'antigravity' }, wave_scheduling: { max_open_agent_prs: 1 } });
+    // Issue 55 references closed PR #999 (not in openPrs)
+    writeQueue({ '55': { pr: 999 } });
+    const openPrs = [
+      { number: 200, title: 'Other', body: 'Closes #10', headRefName: 'antigravity/issue-10', state: 'OPEN' as const, mergedAt: null },
+    ];
+    const adapter = {
+      prList: async () => openPrs,
+      // Simulate a backend returning unfiltered issues that do NOT carry priority:P0
+      issueList: async () => [{ number: 55, title: 'Not P0', body: '', labels: [{ name: 'priority:P2' }], milestone: null, state: 'OPEN' as const }],
+      claim: async () => ({ verdict: 'CLAIMED' }),
+      viewerLogin: async () => 'me',
+    } as unknown as ForgeAdapter;
+
+    expect(await runClaim(args('--claim', '55'), { adapter, git: noGit })).toMatchObject({
+      verdict: 'CAP-REACHED',
+      issue: 55,
+      open_agent_prs: 1,
+      cap: 1,
+    });
+  });
 });
 
 describe('claim CLI exit codes', () => {

@@ -172,7 +172,8 @@ export class GiteaForgeAdapter implements ForgeAdapter {
   }
 
   async issueList(filter: IssueListFilter = {}): Promise<ForgeIssue[]> {
-    const query = `type=issues&state=${filter.state ?? 'open'}`;
+    const labels = filter.labels?.length ? `&labels=${encodeURIComponent(filter.labels.join(','))}` : '';
+    const query = `type=issues&state=${filter.state ?? 'open'}${labels}`;
     return this.listRest<GiteaApiIssueRow>('issues', query, filter.limit ?? 200, 'issue').map(mapIssue);
   }
 
@@ -355,6 +356,10 @@ export class GiteaForgeAdapter implements ForgeAdapter {
 
   async prComment(number: number, body: string): Promise<void> {
     await this.issueComment(number, body);
+  }
+
+  async prComments(number: number): Promise<IssueComment[]> {
+    return this.issueComments(number);
   }
 
   async prClose(number: number): Promise<void> {

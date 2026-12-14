@@ -361,6 +361,7 @@ export async function runHygiene(campaignDir: string, opts: RunOptions = {}): Pr
   const stalePrReport = await executeStaleAgentPrHygiene(ctx.adapter, prs, {
     now: opts.now ?? Date.now(),
     approvedLabels: readOwnerApprovedLabels(ctx.config),
+    lane: ctx.lane,
     dryRun,
   });
   for (const w of stalePrReport.warned) {

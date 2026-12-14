@@ -200,6 +200,11 @@ export class GitHubForgeAdapter implements ForgeAdapter {
     await this.issueComment(number, body);
   }
 
+  /** A pull request's conversation is an issue thread, so this delegates to `issueComments`. */
+  async prComments(number: number): Promise<IssueComment[]> {
+    return this.issueComments(number);
+  }
+
   /** Closes an open pull request without deleting its head branch. */
   async prClose(number: number): Promise<void> {
     await runGhApiRestJsonAsync('PATCH', `repos/${this.repo}/pulls/${number}`, { state: 'closed' });

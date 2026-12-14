@@ -63,7 +63,7 @@ describe('readOwnerApprovedLabels', () => {
 });
 
 describe('isAgentPr & countOpenAgentPrs', () => {
-  test('recognises agent lane branches and custom worker branches, excludes human and dependency-bot branches', () => {
+  test('recognises known agent prefixes and configured lane, excludes human issue-N branches, forks, and dependency bots', () => {
     expect(isAgentPr({ headRefName: 'antigravity/issue-2339' })).toBe(true);
     expect(isAgentPr({ headRefName: 'claude/issue-12-slug' })).toBe(true);
     expect(isAgentPr({ headRefName: 'blackhole/issue-2251-fixtures' })).toBe(true);
@@ -71,10 +71,16 @@ describe('isAgentPr & countOpenAgentPrs', () => {
     expect(isAgentPr({ headRefName: 'grokbot/issue-9' })).toBe(true);
     expect(isAgentPr({ headRefName: 'stitch/some-branch' })).toBe(true);
     expect(isAgentPr({ headRefName: 'initiative/open-backlog-m7' })).toBe(true);
-    expect(isAgentPr({ headRefName: 'acct-b/issue-42' })).toBe(true);
+    expect(isAgentPr({ headRefName: 'acct-b/issue-42' }, { lane: 'acct-b' })).toBe(true);
 
+    // Human branches (including common <prefix>/issue-N naming) and external forks are excluded
+    expect(isAgentPr({ headRefName: 'acct-b/issue-42' })).toBe(false);
+    expect(isAgentPr({ headRefName: 'feat/issue-42' })).toBe(false);
+    expect(isAgentPr({ headRefName: 'fix/issue-123' })).toBe(false);
+    expect(isAgentPr({ headRefName: 'docs/issue-9' })).toBe(false);
+    expect(isAgentPr({ headRefName: 'alice/issue-7' })).toBe(false);
     expect(isAgentPr({ headRefName: 'feat/human-feature' })).toBe(false);
-    expect(isAgentPr({ headRefName: 'fix/typo' })).toBe(false);
+    expect(isAgentPr({ headRefName: 'antigravity/issue-1', headRepoIsFork: true })).toBe(false);
     expect(isAgentPr({ headRefName: 'dependabot/npm_and_yarn/ts-6' })).toBe(false);
     expect(isAgentPr({ headRefName: 'renovate/bun-1.x' })).toBe(false);
   });
@@ -246,9 +252,52 @@ describe('executeStaleAgentPrHygiene', () => {
     expect(report.failed).toEqual([]);
     expect(report.warned.map((w) => w.pr)).toEqual([10]);
     expect(report.closed.map((c) => c.pr)).toEqual([11]);
-    expect(calls.map((c) => `${c.op}:${c.pr}`)).toEqual(['prComment:10', 'prComment:11', 'prClose:11']);
+    // Closes before commenting so a failed close never resets the stale clock
+    expect(calls.map((c) => `${c.op}:${c.pr}`)).toEqual(['prComment:10', 'prClose:11', 'prComment:11']);
     expect(calls[0].body).toContain(MARKER_STALE_AGENT_PR);
-    expect(calls[1].body).toContain('branch has been kept');
+    expect(calls[2].body).toContain('branch has been kept');
+  });
+
+  test('failed prClose does not post the close comment', async () => {
+    const calls: string[] = [];
+    const adapter = {
+      forge: 'github',
+      prComments: async () => [{ id: 1, body: staleAgentPrWarnBody(), createdAt: daysAgo(3), authorAssociation: 'OWNER' }],
+      prComment: async (pr: number) => void calls.push(`prComment:${pr}`),
+      prClose: async () => {
+        throw new Error('503 service unavailable');
+      },
+    } as unknown as ForgeAdapter;
+
+    const report = await executeStaleAgentPrHygiene(adapter, [makePr(30, { updatedAt: daysAgo(3) })], {
+      now: NOW,
+      approvedLabels: new Set(['owner-approved']),
+    });
+    expect(report.closed).toEqual([]);
+    expect(report.failed).toEqual([{ pr: 30, kind: 'close', error: '503 service unavailable' }]);
+    expect(calls).toEqual([]);
+  });
+
+  test('uses prComments on GitLab instead of issueComments', async () => {
+    const calls: string[] = [];
+    const adapter = {
+      forge: 'gitlab',
+      issueComments: async () => {
+        throw new Error('must not call issueComments for a GitLab MR');
+      },
+      prComments: async (mr: number) => {
+        calls.push(`prComments:${mr}`);
+        return [];
+      },
+      prComment: async (mr: number) => void calls.push(`prComment:${mr}`),
+    } as unknown as ForgeAdapter;
+
+    const report = await executeStaleAgentPrHygiene(adapter, [makePr(40, { updatedAt: daysAgo(8) })], {
+      now: NOW,
+      approvedLabels: new Set(['owner-approved']),
+    });
+    expect(report.warned.map((w) => w.pr)).toEqual([40]);
+    expect(calls).toEqual(['prComments:40', 'prComment:40']);
   });
 
   test('dryRun reports planned actions without writing to the forge', async () => {

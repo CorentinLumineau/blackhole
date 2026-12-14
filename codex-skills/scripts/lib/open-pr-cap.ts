@@ -1,4 +1,4 @@
-import { parseCampaignWorkerBranch } from './campaign-branch.ts';
+import { LANE_NAME } from './lane.ts';
 import type { ForgeAdapter, ForgePr, IssueComment } from './forge-adapter/types.ts';
 
 // Open agent PR cap and stale agent PR hygiene (#2339).
@@ -75,18 +75,28 @@ export function readOwnerApprovedLabels(config: { decisions?: unknown }): Readon
   return labels;
 }
 
-/** True when the PR's head branch belongs to an agent lane (human and dependency-bot PRs return false). */
-export function isAgentPr(pr: Pick<ForgePr, 'headRefName'>): boolean {
+/**
+ * True when the PR's head branch belongs to an agent lane.
+ * External fork PRs (`headRepoIsFork: true`), human branches (including `fix/issue-N` or `feat/issue-N`),
+ * and dependency-bot branches (`renovate/`, `dependabot/`) return false.
+ * Pass `lane` when a custom campaign lane name is configured so `<lane>/...` also counts.
+ */
+export function isAgentPr(
+  pr: Pick<ForgePr, 'headRefName' | 'headRepoIsFork'>,
+  opts: { lane?: string | null } = {},
+): boolean {
+  if (pr.headRepoIsFork === true) return false;
   const ref = (pr.headRefName ?? '').replace(/^refs\/heads\//, '').replace(/^origin\//, '');
   if (!ref) return false;
   if (EXEMPT_BOT_PREFIXES.some((prefix) => ref.startsWith(prefix))) return false;
   if (AGENT_BRANCH_PREFIXES.some((prefix) => ref.startsWith(prefix))) return true;
-  return parseCampaignWorkerBranch(ref) !== null;
+  if (opts.lane && LANE_NAME.test(opts.lane) && ref.startsWith(`${opts.lane}/`)) return true;
+  return false;
 }
 
 /** Counts open agent PRs in a PR list. */
-export function countOpenAgentPrs(prs: readonly ForgePr[]): number {
-  return prs.filter((pr) => pr.state === 'OPEN' && isAgentPr(pr)).length;
+export function countOpenAgentPrs(prs: readonly ForgePr[], opts: { lane?: string | null } = {}): number {
+  return prs.filter((pr) => pr.state === 'OPEN' && isAgentPr(pr, opts)).length;
 }
 
 export type OpenPrCapDecision =
@@ -100,17 +110,30 @@ export function evaluateOpenPrCap(input: {
   cap: number;
   isFixingExistingPr: boolean;
   isPriorityP0: boolean;
+  lane?: string | null;
+  listTruncated?: boolean;
 }): OpenPrCapDecision {
-  const openAgentPrs = countOpenAgentPrs(input.openPrs);
-  if (openAgentPrs < input.cap || input.isFixingExistingPr || input.isPriorityP0) {
+  const openAgentPrs = countOpenAgentPrs(input.openPrs, { lane: input.lane });
+  if (input.isFixingExistingPr || input.isPriorityP0) {
     return { allowed: true, openAgentPrs, cap: input.cap };
   }
-  return {
-    allowed: false,
-    openAgentPrs,
-    cap: input.cap,
-    reason: `open agent PR cap reached (${openAgentPrs}/${input.cap}): finish or close an existing PR before claiming #${input.issue} (fixing existing PRs and ${OPEN_PR_CAP_EXEMPT_LABEL} are exempt)`,
-  };
+  if (openAgentPrs >= input.cap) {
+    return {
+      allowed: false,
+      openAgentPrs,
+      cap: input.cap,
+      reason: `open agent PR cap reached (${openAgentPrs}/${input.cap}): finish or close an existing PR before claiming #${input.issue} (fixing existing PRs and ${OPEN_PR_CAP_EXEMPT_LABEL} are exempt)`,
+    };
+  }
+  if (input.listTruncated) {
+    return {
+      allowed: false,
+      openAgentPrs,
+      cap: input.cap,
+      reason: `open PR list truncated at ${input.openPrs.length}; cannot verify open agent PR cap (${openAgentPrs}/${input.cap}) before claiming #${input.issue} (fixing existing PRs and ${OPEN_PR_CAP_EXEMPT_LABEL} are exempt)`,
+    };
+  }
+  return { allowed: true, openAgentPrs, cap: input.cap };
 }
 
 const parseEpoch = (iso: string | null | undefined): number | null => {
@@ -119,25 +142,37 @@ const parseEpoch = (iso: string | null | undefined): number | null => {
   return Number.isNaN(ms) ? null : ms;
 };
 
-const isExcludedFromStale = (pr: ForgePr, approvedLabels: ReadonlySet<string>): boolean => {
+const isExcludedFromStale = (
+  pr: ForgePr,
+  approvedLabels: ReadonlySet<string>,
+  lane?: string | null,
+): boolean => {
   if (pr.state !== 'OPEN') return true;
-  if (!isAgentPr(pr)) return true;
+  if (!isAgentPr(pr, { lane })) return true;
   if ((pr.labels ?? []).some((label) => approvedLabels.has(label))) return true;
   return false;
 };
 
 /**
  * Cheap pre-filter before fetching comments: returns true only for open, non-owner-approved
- * agent PRs whose last activity is at least `closeDays` (default 3) old.
+ * agent PRs whose last activity is at least `min(warnDays, closeDays)` old.
  */
 export function isStaleAgentPrCandidate(
   pr: ForgePr,
-  opts: { now: number; approvedLabels: ReadonlySet<string>; closeDays?: number },
+  opts: {
+    now: number;
+    approvedLabels: ReadonlySet<string>;
+    lane?: string | null;
+    warnDays?: number;
+    closeDays?: number;
+  },
 ): boolean {
-  if (isExcludedFromStale(pr, opts.approvedLabels)) return false;
+  if (isExcludedFromStale(pr, opts.approvedLabels, opts.lane)) return false;
   const updatedMs = parseEpoch(pr.updatedAt ?? pr.createdAt);
   if (updatedMs === null) return false;
-  const minDays = opts.closeDays ?? STALE_AGENT_PR_CLOSE_DAYS;
+  const warnDays = opts.warnDays ?? STALE_AGENT_PR_WARN_DAYS;
+  const closeDays = opts.closeDays ?? STALE_AGENT_PR_CLOSE_DAYS;
+  const minDays = Math.min(warnDays, closeDays);
   return opts.now - updatedMs >= minDays * DAY_MS;
 }
 
@@ -156,9 +191,15 @@ export type StaleAgentPrAction = {
 export function planStaleAgentPrAction(
   pr: ForgePr,
   comments: readonly IssueComment[],
-  opts: { now: number; approvedLabels: ReadonlySet<string>; warnDays?: number; closeDays?: number },
+  opts: {
+    now: number;
+    approvedLabels: ReadonlySet<string>;
+    lane?: string | null;
+    warnDays?: number;
+    closeDays?: number;
+  },
 ): StaleAgentPrAction | null {
-  if (isExcludedFromStale(pr, opts.approvedLabels)) return null;
+  if (isExcludedFromStale(pr, opts.approvedLabels, opts.lane)) return null;
   const updatedMs = parseEpoch(pr.updatedAt ?? pr.createdAt);
   if (updatedMs === null) return null;
 
@@ -221,6 +262,14 @@ export type StaleAgentPrReport = {
   failed: Array<{ pr: number; kind: 'warn' | 'close' | 'read'; error: string }>;
 };
 
+const readPrComments = (adapter: ForgeAdapter): ((pr: number) => Promise<IssueComment[]>) | null => {
+  if (typeof adapter.prComments === 'function') return (pr) => adapter.prComments!(pr);
+  if (adapter.forge !== 'gitlab' && typeof adapter.issueComments === 'function') {
+    return (pr) => adapter.issueComments!(pr);
+  }
+  return null;
+};
+
 /** Warns or closes stale agent PRs via `adapter`; never deletes branches. */
 export async function executeStaleAgentPrHygiene(
   adapter: ForgeAdapter,
@@ -228,6 +277,7 @@ export async function executeStaleAgentPrHygiene(
   opts: {
     now: number;
     approvedLabels: ReadonlySet<string>;
+    lane?: string | null;
     dryRun?: boolean;
     warnDays?: number;
     closeDays?: number;
@@ -236,17 +286,28 @@ export async function executeStaleAgentPrHygiene(
   const warned: StaleAgentPrAction[] = [];
   const closed: StaleAgentPrAction[] = [];
   const failed: Array<{ pr: number; kind: 'warn' | 'close' | 'read'; error: string }> = [];
-  if (typeof adapter.issueComments !== 'function') return { warned, closed, failed };
+  const fetchComments = readPrComments(adapter);
+  if (!fetchComments) return { warned, closed, failed };
 
   const warnDays = opts.warnDays ?? STALE_AGENT_PR_WARN_DAYS;
   const closeDays = opts.closeDays ?? STALE_AGENT_PR_CLOSE_DAYS;
   const dryRun = opts.dryRun === true;
 
   for (const pr of prs) {
-    if (!isStaleAgentPrCandidate(pr, { now: opts.now, approvedLabels: opts.approvedLabels, closeDays })) continue;
+    if (
+      !isStaleAgentPrCandidate(pr, {
+        now: opts.now,
+        approvedLabels: opts.approvedLabels,
+        lane: opts.lane,
+        warnDays,
+        closeDays,
+      })
+    ) {
+      continue;
+    }
     let comments: IssueComment[];
     try {
-      comments = await adapter.issueComments(pr.number);
+      comments = await fetchComments(pr.number);
     } catch (error) {
       failed.push({ pr: pr.number, kind: 'read', error: error instanceof Error ? error.message : String(error) });
       continue;
@@ -255,6 +316,7 @@ export async function executeStaleAgentPrHygiene(
     const action = planStaleAgentPrAction(pr, comments, {
       now: opts.now,
       approvedLabels: opts.approvedLabels,
+      lane: opts.lane,
       warnDays,
       closeDays,
     });
@@ -283,8 +345,9 @@ export async function executeStaleAgentPrHygiene(
       continue;
     }
     try {
-      await adapter.prComment(action.pr, staleAgentPrCloseBody(closeDays));
+      // Close before commenting so a failed close never posts a comment that resets the stale clock.
       await adapter.prClose(action.pr);
+      await adapter.prComment(action.pr, staleAgentPrCloseBody(closeDays));
       closed.push(action);
     } catch (error) {
       failed.push({ pr: action.pr, kind: 'close', error: error instanceof Error ? error.message : String(error) });
