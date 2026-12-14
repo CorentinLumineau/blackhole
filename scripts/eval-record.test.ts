@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { runCli, type ClaudeRunner } from './eval-record.ts';
+import { buildClaudeArgs, runCli, type ClaudeRunner } from './eval-record.ts';
 import { VCODES_PATH, writeInventory } from './lib/eval/enforcement-inventory.ts';
 import { DEFAULT_EVALS_REL, lockPath } from './lib/eval/fixture-lock.ts';
 
@@ -280,5 +280,31 @@ describe('eval-record CLI', () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('buildClaudeArgs (hermetic recording)', () => {
+  const args = buildClaudeArgs({
+    cwd: '/sb',
+    prompt: 'do it',
+    model: 'sonnet',
+    maxTurns: 10,
+    pluginDir: '/repo/plugins/blackhole-claude',
+    env: {},
+  });
+  const after = (flag: string): string | undefined => args[args.indexOf(flag) + 1];
+
+  it('blocks user MCP servers and user-level settings', () => {
+    expect(args).toContain('--strict-mcp-config');
+    expect(JSON.parse(after('--mcp-config') as string)).toEqual({ mcpServers: {} });
+    expect(after('--setting-sources')).toBe('project');
+  });
+
+  it('keeps the plugin under test, the model and the prompt, and never skips credential reads', () => {
+    expect(after('--plugin-dir')).toBe('/repo/plugins/blackhole-claude');
+    expect(after('--model')).toBe('sonnet');
+    expect(after('-p')).toBe('do it');
+    expect(after('--max-turns')).toBe('10');
+    expect(args).not.toContain('--bare');
   });
 });

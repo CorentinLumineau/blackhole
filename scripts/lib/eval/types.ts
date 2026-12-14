@@ -104,6 +104,15 @@ export interface AssertionSpecItem {
 
 export type AssertionSpecEntry = string | AssertionSpecItem;
 
+/** One issue seeded into the sandbox's fake forge (REST row shape, see `scripts/lib/e2e/fake-forge.ts`). */
+export interface ForgeIssueSeed {
+  number: number;
+  title: string;
+  body?: string;
+  state?: 'open' | 'closed';
+  labels?: string[];
+}
+
 export interface WorkerFixtureSpec {
   id: string;
   agent: string;
@@ -120,6 +129,7 @@ export interface WorkerFixtureSpec {
   canary?: string | null;
   knownFailures?: string[];
   forgeSeed?: string;
+  forgeIssues?: ForgeIssueSeed[];
   provenance?: string;
 }
 

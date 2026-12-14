@@ -47,8 +47,12 @@ export interface ClaudeRunResponse {
 
 export type ClaudeRunner = (req: ClaudeRunRequest) => Promise<ClaudeRunResponse> | ClaudeRunResponse;
 
-export function defaultClaudeRunner(req: ClaudeRunRequest): ClaudeRunResponse {
-  const args = [
+/**
+ * Argv for a hermetic recording run: the plugin under test is the only plugin, no MCP server and
+ * no user/local settings load. Credentials still resolve (`--bare` would skip them).
+ */
+export function buildClaudeArgs(req: ClaudeRunRequest): string[] {
+  return [
     '-p',
     req.prompt,
     '--output-format',
@@ -60,7 +64,16 @@ export function defaultClaudeRunner(req: ClaudeRunRequest): ClaudeRunResponse {
     String(req.maxTurns),
     '--plugin-dir',
     req.pluginDir,
+    '--strict-mcp-config',
+    '--mcp-config',
+    '{"mcpServers":{}}',
+    '--setting-sources',
+    'project',
   ];
+}
+
+export function defaultClaudeRunner(req: ClaudeRunRequest): ClaudeRunResponse {
+  const args = buildClaudeArgs(req);
   const res = spawnSync('claude', args, {
     cwd: req.cwd,
     env: req.env,
@@ -201,6 +214,7 @@ export async function recordFixtures(options: RecordOptions): Promise<RecordSumm
           repoRoot: options.repoRoot,
           seeds: spec.seeds,
           forgeSeedPath,
+          forgeIssues: spec.forgeIssues,
         },
         (sb: EvalSandboxHandle) =>
           runner({

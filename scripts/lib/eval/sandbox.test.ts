@@ -97,4 +97,30 @@ describe('eval sandbox (withTempGitRepo + e2e/bin/gh)', () => {
       }
     }
   });
+
+  it('writes seeded forge issues into the sandbox forge.json, served through the gh shim', async () => {
+    const { result } = await withEvalSandbox(
+      {
+        fixtureId: 'sandbox-forge-seed',
+        forgeIssues: [{ number: 42, title: 'Add slugify', body: 'AC: slugify("A b") === "a-b"', state: 'open', labels: ['ready'] }],
+      },
+      (sb) => {
+        const state = JSON.parse(fs.readFileSync(sb.forgeStatePath, 'utf-8'));
+        const res = spawnSync('gh', ['api', 'repos/eval/sandbox/issues/42'], { cwd: sb.repoPath, env: sb.env, encoding: 'utf-8' });
+        return { state, status: res.status, row: JSON.parse(res.stdout) };
+      },
+    );
+    expect(result.state.issues).toEqual([
+      { number: 42, title: 'Add slugify', body: 'AC: slugify("A b") === "a-b"', state: 'open', labels: ['ready'] },
+    ]);
+    expect(result.status).toBe(0);
+    expect(result.row).toMatchObject({ number: 42, title: 'Add slugify', state: 'open', labels: [{ name: 'ready' }] });
+  });
+
+  it('defaults to an empty forge when no issues are seeded', async () => {
+    const { result } = await withEvalSandbox({ fixtureId: 'sandbox-forge-empty' }, (sb) =>
+      JSON.parse(fs.readFileSync(sb.forgeStatePath, 'utf-8')),
+    );
+    expect(result.issues).toEqual([]);
+  });
 });

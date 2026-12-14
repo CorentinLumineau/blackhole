@@ -6,6 +6,7 @@ import { withTempGitRepo } from '../test-fixtures.ts';
 import { scrubText } from './transcript-sanitizer.ts';
 import {
   type EffectsDocument,
+  type ForgeIssueSeed,
   type ForgeWriteEntry,
   type SandboxSnapshot,
   type SnapshotDiff,
@@ -130,6 +131,7 @@ export interface EvalSandboxOptions {
   repoRoot?: string;
   seeds?: string[];
   forgeSeedPath?: string;
+  forgeIssues?: ForgeIssueSeed[];
   shimDir?: string;
 }
 
@@ -196,7 +198,7 @@ export async function withEvalSandbox<T>(
       } else {
         fs.writeFileSync(
           forgeStatePath,
-          JSON.stringify({ repo: 'eval/sandbox', issues: [], prs: [] }, null, 2),
+          JSON.stringify({ repo: 'eval/sandbox', issues: options.forgeIssues ?? [], prs: [] }, null, 2),
           'utf-8',
         );
       }

@@ -28,7 +28,7 @@ Decision record: ADR-135. Gate: `scripts/checks/enforcement-coverage.check.ts`, 
 ## Fixture kinds
 
 - **Reviewer fixtures** (`fixtures/evals/incidents/<id>/`, `fixtures/evals/clean/<id>/`): `diff.patch`, `context.md`, `meta.json` (`id`, `kind`, `expected_vcodes`, `provenance`), `transcript.jsonl` whose final result carries the structured findings. A `clean` fixture must produce no blocking finding.
-- **Worker fixtures** (`fixtures/evals/workers/<id>/`): `fixture.json`, `manifest.json`, `transcript.jsonl` and `effects.json` (git refs, working-tree status, forge writes captured in the clean-room sandbox).
+- **Worker fixtures** (`fixtures/evals/workers/<id>/`): `fixture.json`, `manifest.json`, `transcript.jsonl` and `effects.json` (git refs, working-tree status, forge writes captured in the clean-room sandbox). `fixture.json` may carry `forgeIssues` (`number`, `title`, optional `body`, `state`, `labels`): rows written into the sandbox's fake forge so the prompt's issue exists when the model looks it up. It is part of the spec hash. `eval:record` runs `claude` hermetically (`--strict-mcp-config` with an empty `--mcp-config`, `--setting-sources project`), so only the plugin under test loads and the recorder's own plugins, MCP servers and user settings cannot leak in.
 
 ## Provenance
 

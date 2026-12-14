@@ -8,6 +8,7 @@ import { lastResult } from './transcript-parser.ts';
 import {
   type AssertionSpecItem,
   type FixtureManifest,
+  type ForgeIssueSeed,
   type InventoryDocument,
   type ReviewerFixtureMeta,
   type WorkerFixtureSpec,
@@ -16,6 +17,26 @@ import {
 
 const VALID_MODELS = ['sonnet', 'haiku', 'opus'] as const;
 const VALID_KEEP = ['prose', 'report', 'usage'] as const;
+
+function validateForgeIssues(issues: unknown, fail: (key: string, msg: string) => never): void {
+  if (!Array.isArray(issues)) return fail('forgeIssues', 'must be an array of issue seeds');
+  const seen = new Set<number>();
+  for (const raw of issues as Partial<ForgeIssueSeed>[]) {
+    const issue = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : null;
+    if (!issue) return fail('forgeIssues', 'entries must be objects');
+    if (!Number.isInteger(issue.number) || (issue.number as number) < 1) return fail('forgeIssues', 'entry number must be a positive integer');
+    if (seen.has(issue.number as number)) return fail('forgeIssues', `duplicates issue #${issue.number}`);
+    seen.add(issue.number as number);
+    if (!isNonEmptyString(issue.title)) return fail('forgeIssues', `#${issue.number} title must be a non-empty string`);
+    if (issue.body !== undefined && typeof issue.body !== 'string') return fail('forgeIssues', `#${issue.number} body must be a string`);
+    if (issue.state !== undefined && issue.state !== 'open' && issue.state !== 'closed') {
+      return fail('forgeIssues', `#${issue.number} state must be "open" or "closed"`);
+    }
+    if (issue.labels !== undefined && (!Array.isArray(issue.labels) || !issue.labels.every(isNonEmptyString))) {
+      return fail('forgeIssues', `#${issue.number} labels must be an array of non-empty strings`);
+    }
+  }
+}
 
 const QUOTA_RE = /rate.?limit|usage limit|limit reached|quota|\b429\b/i;
 const AUTH_RE =
@@ -80,6 +101,7 @@ export function loadWorkerSpec(
   if (!Array.isArray(spec.seeds) || spec.seeds.some((s) => !isSafeRepoPath(s))) {
     fail('seeds', 'must be an array of safe repo-relative paths');
   }
+  if (spec.forgeIssues !== undefined) validateForgeIssues(spec.forgeIssues, fail);
   if (!Array.isArray(spec.rows) || spec.rows.length === 0 || !spec.rows.every(isNonEmptyString)) {
     fail('rows', 'must be a non-empty array of V-code row ids');
   }
@@ -187,6 +209,7 @@ export function workerSpecHash(spec: WorkerFixtureSpec): string {
     canaries: spec.canaries ?? null,
     keep: spec.keep ?? null,
     ...(spec.forgeSeed !== undefined ? { forgeSeed: spec.forgeSeed } : {}),
+    ...(spec.forgeIssues !== undefined ? { forgeIssues: spec.forgeIssues } : {}),
   };
   return sha256Text(JSON.stringify(stableSort(hashed)));
 }
