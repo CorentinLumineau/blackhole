@@ -73,6 +73,13 @@ export type MilestoneProbe = {
 };
 export type MilestoneUnit = { initiative: string; milestone: string; candidates: number[]; drops: Array<Pick<MilestoneDrop, 'issue' | 'reason'>> };
 
+/** Split a milestone's `dropped` log: `permanent` issues left for good, `held` ones are transient `claimed-elsewhere`. */
+export function droppedSets(dropped: ReadonlyArray<{ issue: number; reason: string }> = []): { permanent: Set<number>; held: Set<number> } {
+  const held = new Set(dropped.filter((d) => d.reason === 'claimed-elsewhere').map((d) => d.issue));
+  const permanent = new Set(dropped.filter((d) => d.reason !== 'claimed-elsewhere').map((d) => d.issue));
+  return { permanent, held };
+}
+
 /**
  * The initiative milestones that can plan now: the initiative is `active`, the milestone `pending` or
  * `in-flight`, every `depends_on` milestone `merged`. Per listed issue, in listed order: a done entry leaves as
@@ -87,9 +94,7 @@ export function milestoneUnits(issues: Issues, initiatives: Record<string, Initi
     for (const m of ini.milestones) {
       if (m.status !== 'pending' && m.status !== 'in-flight') continue;
       if (!(m.depends_on ?? []).every((d) => ini.milestones.find((x) => x.id === d)?.status === 'merged')) continue;
-      const dropped = m.dropped ?? [];
-      const permanent = new Set(dropped.filter((d) => d.reason !== 'claimed-elsewhere').map((d) => d.issue));
-      const held = new Set(dropped.filter((d) => d.reason === 'claimed-elsewhere').map((d) => d.issue));
+      const { permanent, held } = droppedSets(m.dropped);
       const unit: MilestoneUnit = { initiative: id, milestone: m.id, candidates: [], drops: [] };
       for (const n of m.issues) {
         const entry = issues[String(n)];

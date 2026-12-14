@@ -5,7 +5,7 @@ import type { Initiative, QueueIssue } from './campaign-status/types.ts';
 import { branchNamesIssue } from './claim-release.ts';
 import type { ClaimLease, ClaimResult } from './forge-adapter/types.ts';
 import { DEFAULT_CLAIM_LEASE_HOURS, ownLanes } from './lane.ts';
-import { applyMilestoneDrops, type MilestoneDropReason } from './wave-group.ts';
+import { applyMilestoneDrops, droppedSets, type MilestoneDropReason } from './wave-group.ts';
 
 // Just-in-time claim of one initiative milestone (ADR-085 § Claim timing): when its plan starts, each listed
 // issue is re-checked and labelled through the lane claim flow; one that left is dropped and the drop logged.
@@ -32,9 +32,7 @@ export async function claimMilestone(deps: ClaimDeps, args: ClaimArgs): Promise<
   const unmerged = (m.depends_on ?? []).filter((d) => ini.milestones.find((x) => x.id === d)?.status !== 'merged');
   if (unmerged.length) throw new Error(`milestone ${milestone} waits on ${unmerged.join(', ')}`);
 
-  const dropped = m.dropped ?? [];
-  const permanent = new Set(dropped.filter((d) => d.reason !== 'claimed-elsewhere').map((d) => d.issue));
-  const held = new Set(dropped.filter((d) => d.reason === 'claimed-elsewhere').map((d) => d.issue));
+  const { permanent, held } = droppedSets(m.dropped);
   const lease: ClaimLease = { leaseHours: DEFAULT_CLAIM_LEASE_HOURS, guard: { ownLanes: [...ownLanes(args.hostLane)] } };
   const out: ClaimOutcome = { claimed: [], dropped: [], unsynced: [] };
   let heads: string[] | undefined;

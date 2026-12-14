@@ -5,7 +5,7 @@ import * as os from 'os';
 import * as path from 'path';
 import type { Initiative, QueueIssue } from './campaign-status/types.ts';
 import { PR_SIZING_DEFAULTS, type PrSizing } from './pr-sizing.ts';
-import { applyMilestoneDrops, milestoneUnits, proposeGroups } from './wave-group.ts';
+import { applyMilestoneDrops, droppedSets, milestoneUnits, proposeGroups } from './wave-group.ts';
 
 const sizing = (over: Partial<PrSizing> = {}): PrSizing => ({ ...PR_SIZING_DEFAULTS, ...over });
 const issue = (extra: QueueIssue = {}): QueueIssue => ({ status: 'ready', ac_count: 2, size: 'size:s', epic_parent: 10, touch_paths: ['scripts/lib/**'], ...extra });
@@ -151,5 +151,17 @@ describe('applyMilestoneDrops', () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('droppedSets', () => {
+  test('separates transient claimed-elsewhere drops from permanent ones', () => {
+    const { permanent, held } = droppedSets([{ issue: 1, reason: 'closed' }, { issue: 2, reason: 'claimed-elsewhere' }, { issue: 3, reason: 'moved' }]);
+    expect([...permanent]).toEqual([1, 3]);
+    expect([...held]).toEqual([2]);
+  });
+  test('an absent log yields empty sets', () => {
+    const { permanent, held } = droppedSets(undefined);
+    expect(permanent.size + held.size).toBe(0);
   });
 });
