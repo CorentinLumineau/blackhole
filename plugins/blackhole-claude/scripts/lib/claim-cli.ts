@@ -10,7 +10,7 @@ import { readJsonFile } from './fs.ts';
 
 export class UsageError extends Error {}
 
-export type ClaimConfig = { repo?: string; forge?: string; claim_labels?: unknown };
+export type ClaimConfig = { repo?: string; forge?: string; claim_labels?: unknown; catchup?: unknown };
 
 /** The `--campaign-dir` flag value (default `.blackhole`) resolved to an absolute path. */
 export const resolveCampaignDir = (flag: string | boolean | undefined): string =>

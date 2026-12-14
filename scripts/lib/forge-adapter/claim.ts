@@ -29,10 +29,13 @@ export const latestClosingPrActivity = (prs: ForgePr[], issue: number): string |
   return times.length ? times.reduce((a, b) => (Date.parse(a) >= Date.parse(b) ? a : b)) : null;
 };
 
-const foreignLabels = (labels: string[], lane: string | null): string[] => labels.filter((l) => {
-  const named = laneOfLabel(l);
-  return named !== null && !ownLanes(lane).has(named);
-});
+const foreignLabels = (labels: string[], lane: string | null, extraOwn?: readonly string[]): string[] => {
+  const own = extraOwn?.length ? new Set([...ownLanes(lane), ...extraOwn]) : ownLanes(lane);
+  return labels.filter((l) => {
+    const named = laneOfLabel(l);
+    return named !== null && !own.has(named);
+  });
+};
 
 /**
  * The remote `<lane>/issue-<N>[-slug]` branch of `issue` with a commit inside the lease, other than
@@ -61,7 +64,7 @@ export async function claimIssue(ops: ClaimOps, issue: number, lane: string, use
   const own = laneLabel(lane);
   const hasOwn = !probeOnly && snap.labels.includes(own);
   const assigned = snap.assignees.includes(user);
-  const foreign = guard?.adopted === true ? [] : foreignLabels(snap.labels, probeOnly ? null : lane);
+  const foreign = guard?.adopted === true ? [] : foreignLabels(snap.labels, probeOnly ? null : lane, guard?.ownLanes);
   const now = lease?.now ?? Date.now();
   const leaseHours = lease?.leaseHours ?? DEFAULT_CLAIM_LEASE_HOURS;
 
@@ -92,7 +95,7 @@ export async function claimIssue(ops: ClaimOps, issue: number, lane: string, use
   // Race: another lane may have labelled the issue meanwhile. Both claimants apply the same rule,
   // so exactly one survives: the lexicographically greater lane rolls back.
   const after = await ops.read(issue);
-  const rival = foreignLabels(after.labels, lane).map((l) => laneOfLabel(l) as string).find((r) => !stale.includes(laneLabel(r)));
+  const rival = foreignLabels(after.labels, lane, guard?.ownLanes).map((l) => laneOfLabel(l) as string).find((r) => !stale.includes(laneLabel(r)));
   if (rival !== undefined && lane > rival) {
     await ops.labelRemove(issue, own);
     if (!assigned) await ops.unassign(issue, user, [...snap.assignees, user]);

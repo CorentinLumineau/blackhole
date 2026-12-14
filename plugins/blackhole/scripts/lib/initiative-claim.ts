@@ -3,7 +3,8 @@ import * as path from 'path';
 import { DONE_STATUSES } from './campaign-status/queue.ts';
 import type { Initiative, QueueIssue } from './campaign-status/types.ts';
 import { branchNamesIssue } from './claim-release.ts';
-import type { ClaimResult } from './forge-adapter/types.ts';
+import type { ClaimLease, ClaimResult } from './forge-adapter/types.ts';
+import { DEFAULT_CLAIM_LEASE_HOURS, ownLanes } from './lane.ts';
 import { applyMilestoneDrops, type MilestoneDropReason } from './wave-group.ts';
 
 // Just-in-time claim of one initiative milestone (ADR-085 § Claim timing): when its plan starts, each listed
@@ -13,12 +14,12 @@ export const INITIATIVE_LANE = 'initiative';
 
 type Issues = Record<string, QueueIssue>;
 export type ClaimDeps = {
-  claim: (issue: number, lane: string, user: string) => Promise<ClaimResult>;
+  claim: (issue: number, lane: string, user: string, lease?: ClaimLease) => Promise<ClaimResult>;
   /** Names of the remote heads; throws when they cannot be read, so an unverifiable check labels nothing. */
   remoteBranches: () => Promise<string[]>;
 };
 export type ClaimOutcome = { claimed: number[]; dropped: Array<{ issue: number; reason: MilestoneDropReason }>; unsynced: number[] };
-export type ClaimArgs = { issues: Issues; initiatives: Record<string, Initiative>; initiative: string; milestone: string; user: string };
+export type ClaimArgs = { issues: Issues; initiatives: Record<string, Initiative>; initiative: string; milestone: string; user: string; hostLane?: string | null };
 
 /** Re-checks and claims the milestone's issues in listed order; throws when the milestone is not eligible to plan now. */
 export async function claimMilestone(deps: ClaimDeps, args: ClaimArgs): Promise<ClaimOutcome> {
@@ -32,6 +33,7 @@ export async function claimMilestone(deps: ClaimDeps, args: ClaimArgs): Promise<
   if (unmerged.length) throw new Error(`milestone ${milestone} waits on ${unmerged.join(', ')}`);
 
   const recorded = new Set((m.dropped ?? []).map((d) => d.issue));
+  const lease: ClaimLease = { leaseHours: DEFAULT_CLAIM_LEASE_HOURS, guard: { ownLanes: [...ownLanes(args.hostLane)] } };
   const out: ClaimOutcome = { claimed: [], dropped: [], unsynced: [] };
   let heads: string[] | undefined;
   for (const n of m.issues) {
@@ -46,7 +48,7 @@ export async function claimMilestone(deps: ClaimDeps, args: ClaimArgs): Promise<
         out.dropped.push({ issue: n, reason: 'claimed-elsewhere' });
         continue;
       }
-      const { verdict } = await deps.claim(n, INITIATIVE_LANE, user);
+      const { verdict } = await deps.claim(n, INITIATIVE_LANE, user, lease);
       if (verdict === 'HELD') out.dropped.push({ issue: n, reason: 'claimed-elsewhere' });
       else if (verdict === 'CLOSED') out.dropped.push({ issue: n, reason: 'closed' });
       else out.claimed.push(n);
