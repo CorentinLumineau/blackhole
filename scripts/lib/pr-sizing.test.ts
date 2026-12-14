@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { affinityScore, PR_SIZING_BUDGETS, PR_SIZING_DEFAULTS, PR_SIZING_ENGINE_ACTIVE, readPrSizing, resolveEffectiveMode } from './pr-sizing.ts';
+import { affinityScore, PR_SIZING_BUDGETS, PR_SIZING_DEFAULTS, PR_SIZING_ENGINE_ACTIVE, PR_SIZING_HARD_CEILINGS, readPrSizing, resolveEffectiveMode, sizingForInitiative } from './pr-sizing.ts';
 
 const withBlock = (block: unknown) => ({ wave_scheduling: { pr_sizing: block } });
 const TAG = '\\[US-[A-Z]+-\\d+#\\d+\\]';
@@ -109,5 +109,43 @@ describe('affinityScore', () => {
     expect(affinityScore({}, { depends_on: [1] }, w, [1, 2])).toBe(w.depends_on);
     expect(affinityScore({ depends_on: [2] }, {}, w)).toBe(0);
     expect(affinityScore({ depends_on: [9] }, {}, w, [1, 2])).toBe(0);
+  });
+});
+
+describe('per-initiative budget overrides', () => {
+  const init = (id: string, entry: unknown) => withBlock({ initiatives: { [id]: entry } });
+  const P = 'wave_scheduling.pr_sizing.initiatives';
+
+  test('valid overrides parse and apply to that initiative only', () => {
+    const sizing = readPrSizing(init('x', { max_files: 20, max_loc: 900 }));
+    expect(sizingForInitiative(sizing, 'x')).toMatchObject({ max_files: 20, max_loc: 900, max_issues: PR_SIZING_BUDGETS.max_issues });
+    expect(sizingForInitiative(sizing, 'other').max_files).toBe(PR_SIZING_BUDGETS.max_files);
+  });
+
+  test('a value equal to its ceiling passes and ceiling+1 throws with the exact key path', () => {
+    const at = readPrSizing(init('x', { max_loc: 1200, max_files: 24, max_issues: 10 }));
+    expect(sizingForInitiative(at, 'x')).toMatchObject(PR_SIZING_HARD_CEILINGS);
+    expect(() => readPrSizing(init('x', { max_files: 25 }))).toThrow(`${P}.x.max_files: exceeds hard ceiling 24, got 25`);
+    expect(() => readPrSizing(init('x', { max_loc: 1201 }))).toThrow(`${P}.x.max_loc: exceeds hard ceiling 1200, got 1201`);
+    expect(() => readPrSizing(init('x', { max_issues: 11 }))).toThrow(`${P}.x.max_issues: exceeds hard ceiling 10, got 11`);
+  });
+
+  test('0, a negative, a fraction and a string throw with the exact key path', () => {
+    for (const bad of [0, -1, 1.5, '9']) {
+      expect(() => readPrSizing(init('x', { max_files: bad }))).toThrow(`${P}.x.max_files: expected a positive integer, got ${JSON.stringify(bad)}`);
+    }
+  });
+
+  test('an unknown sub-key and a non-object entry throw with the full path', () => {
+    expect(() => readPrSizing(init('x', { max_criteria: 3 }))).toThrow(`${P}.x.max_criteria: unknown key`);
+    expect(() => readPrSizing(init('x', 5))).toThrow(`${P}.x: expected an object, got 5`);
+    expect(() => readPrSizing(withBlock({ initiatives: [] }))).toThrow(`${P}: expected an object, got []`);
+  });
+
+  test('an absent block gives {} and the shared defaults are never mutated', () => {
+    expect(readPrSizing(withBlock({})).initiatives).toEqual({});
+    readPrSizing(init('x', { max_files: 20 }));
+    expect(PR_SIZING_DEFAULTS.initiatives).toEqual({});
+    expect(readPrSizing(withBlock({})).initiatives).not.toBe(PR_SIZING_DEFAULTS.initiatives);
   });
 });

@@ -36,7 +36,11 @@ export type PrSizing = {
   size_loc: PrSizingSizeLoc;
   ac_tag_pattern: string | null;
   gate_tiers: string[] | null;
+  initiatives: Record<string, PrSizingBudgetOverride>;
 };
+
+/** Per-initiative override of the three grouping budgets a milestone PR is held to. */
+export type PrSizingBudgetOverride = { max_loc?: number; max_files?: number; max_issues?: number };
 
 /** Grouping budgets and affinity tuning; fixed, never read from config (`config-template.md` § Retired config keys). */
 export const PR_SIZING_BUDGETS = {
@@ -51,6 +55,9 @@ export const PR_SIZING_BUDGETS = {
   size_loc: { xs: 30, s: 80, m: 200, l: 400, xl: 800 },
 } as const satisfies Pick<PrSizing, 'max_loc' | 'max_files' | 'max_issues' | 'max_criteria' | 'max_domains' | 'join_threshold' | 'mean_threshold' | 'weights' | 'size_loc'>;
 
+/** Upper bound of a per-initiative override (2x the fixed budget); a larger value is refused, never clamped. */
+export const PR_SIZING_HARD_CEILINGS = { max_loc: 1200, max_files: 24, max_issues: 10 } as const satisfies Required<PrSizingBudgetOverride>;
+
 /** The keys `readPrSizing` reads from `wave_scheduling.pr_sizing`, with their defaults. */
 export const PR_SIZING_CONFIG_DEFAULTS = {
   mode: 'milestone',
@@ -59,11 +66,12 @@ export const PR_SIZING_CONFIG_DEFAULTS = {
   batch_gate_allows: false,
   ac_tag_pattern: null,
   gate_tiers: null,
+  initiatives: {},
 } as const satisfies Omit<PrSizing, keyof typeof PR_SIZING_BUDGETS>;
 
 export const PR_SIZING_DEFAULTS: PrSizing = { ...PR_SIZING_CONFIG_DEFAULTS, ...PR_SIZING_BUDGETS, weights: { ...PR_SIZING_BUDGETS.weights }, size_loc: { ...PR_SIZING_BUDGETS.size_loc } };
 
-const fresh = (): PrSizing => ({ ...PR_SIZING_DEFAULTS, weights: { ...PR_SIZING_DEFAULTS.weights }, size_loc: { ...PR_SIZING_DEFAULTS.size_loc } });
+const fresh = (): PrSizing => ({ ...PR_SIZING_DEFAULTS, weights: { ...PR_SIZING_DEFAULTS.weights }, size_loc: { ...PR_SIZING_DEFAULTS.size_loc }, initiatives: {} });
 
 /** The grouping engine (`proposeGroups`, `planWave`, R6) is in; the effective mode still waits on `consumer_gate_ready` and `ac_tag_pattern`, so no config changes behaviour by this switch alone. */
 export const PR_SIZING_ENGINE_ACTIVE = true;
@@ -78,12 +86,34 @@ const rejectUnknown = (path: string, block: Record<string, unknown>, known: stri
   if (extra !== undefined) throw new Error(`${path}.${extra}: unknown key`);
 };
 
+const parseInitiatives = (raw: unknown): Record<string, PrSizingBudgetOverride> => {
+  const path = `${ROOT}.initiatives`;
+  if (!isObject(raw)) throw new Error(`${path}: expected an object, got ${describe(raw)}`);
+  const out: Record<string, PrSizingBudgetOverride> = {};
+  for (const [id, entry] of Object.entries(raw)) {
+    const entryPath = `${path}.${id}`;
+    if (!isObject(entry)) throw new Error(`${entryPath}: expected an object, got ${describe(entry)}`);
+    rejectUnknown(entryPath, entry, Object.keys(PR_SIZING_HARD_CEILINGS));
+    const override: PrSizingBudgetOverride = {};
+    for (const key of Object.keys(PR_SIZING_HARD_CEILINGS) as (keyof typeof PR_SIZING_HARD_CEILINGS)[]) {
+      const value = entry[key];
+      if (value === undefined) continue;
+      if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) throw new Error(`${entryPath}.${key}: expected a positive integer, got ${describe(value)}`);
+      if (value > PR_SIZING_HARD_CEILINGS[key]) throw new Error(`${entryPath}.${key}: exceeds hard ceiling ${PR_SIZING_HARD_CEILINGS[key]}, got ${value}`);
+      override[key] = value;
+    }
+    out[id] = override;
+  }
+  return out;
+};
+
 const BOOLEANS = ['consumer_gate_ready', 'batch_verify', 'batch_gate_allows'] as const;
 
 /**
  * The block under `wave_scheduling.pr_sizing`, with defaults filled in. An absent block declares
  * `issue`; a present block that omits `mode` declares `milestone`. A `PR_SIZING_BUDGETS` key is
- * ignored, so a legacy config still loads and the fixed budget wins. A wrong type or any other
+ * ignored, so a legacy config still loads and the fixed budget wins; only `initiatives.<id>` may
+ * override `max_loc`, `max_files` and `max_issues`, up to `PR_SIZING_HARD_CEILINGS`. A wrong type or any other
  * unknown key throws an `Error` that starts with the full key path.
  */
 export function readPrSizing(config: Record<string, unknown>): PrSizing {
@@ -119,7 +149,13 @@ export function readPrSizing(config: Record<string, unknown>): PrSizing {
     }
     sizing.gate_tiers = raw.gate_tiers as string[];
   }
+  if (raw.initiatives !== undefined) sizing.initiatives = parseInitiatives(raw.initiatives);
   return sizing;
+}
+
+/** The sizing a milestone PR of `initiativeId` is held to: its `initiatives` overrides over the fixed budgets; an unlisted id gets `sizing` unchanged. */
+export function sizingForInitiative(sizing: PrSizing, initiativeId: string): PrSizing {
+  return { ...sizing, ...sizing.initiatives[initiativeId] };
 }
 
 export type EffectiveMode = { declared: PrSizingMode; effective: PrSizingMode; reasons: string[] };

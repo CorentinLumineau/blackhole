@@ -2,8 +2,10 @@ import { describe, expect, test } from 'bun:test';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { computePrSizingEscapeRate } from './lib/campaign-status/pr-sizing-escape.ts';
-import { buildComparison, renderComparison, type PilotPrFact } from './lib/pilot-comparison.ts';
-import { withTempDir } from './lib/test-fixtures.ts';
+import type { ForgeAdapter, ForgePr } from './lib/forge-adapter/types.ts';
+import { buildComparison, pilotFactsFromForge, renderComparison, type PilotPrFact } from './lib/pilot-comparison.ts';
+import { withTempDir, withTempDirAsync } from './lib/test-fixtures.ts';
+import { runForgeMode } from './pilot-comparison.ts';
 
 const root = join(import.meta.dir, '..');
 const pr = (over: Partial<PilotPrFact> & { number: number }): PilotPrFact => ({
@@ -93,8 +95,97 @@ describe('CLI', () => {
   });
 
   test('exit codes', () => {
-    expect(run([]).exitCode).toBe(2);
+    expect(run(['--queue']).exitCode).toBe(2);
     expect(run(['--prs', '/nonexistent/prs.json']).exitCode).toBe(1);
+  });
+});
+
+const forgePr = (over: Partial<ForgePr> & { number: number }): ForgePr => ({
+  title: 't',
+  body: 'Closes #1',
+  headRefName: 'blackhole/issue-1',
+  state: 'MERGED',
+  mergedAt: '2026-12-01T00:00:00Z',
+  ...over,
+});
+const stubAdapter = (list: () => Promise<ForgePr[]>): ForgeAdapter => ({ prList: list }) as unknown as ForgeAdapter;
+
+describe('pilotFactsFromForge', () => {
+  test('keeps merged PRs only and maps the adapter fields', async () => {
+    const adapter = stubAdapter(async () => [
+      forgePr({ number: 1, title: 'merged one', body: 'Closes #10', headRefName: 'blackhole/issue-10' }),
+      forgePr({ number: 2, state: 'OPEN', mergedAt: null }),
+      forgePr({ number: 3, state: 'CLOSED', mergedAt: null }),
+    ]);
+    expect(await pilotFactsFromForge(adapter)).toEqual([
+      { number: 1, title: 'merged one', headRefName: 'blackhole/issue-10', mergedAt: '2026-12-01T00:00:00Z', body: 'Closes #10' },
+    ]);
+  });
+
+  test('a rejecting prList propagates instead of yielding an empty table', async () => {
+    await expect(pilotFactsFromForge(stubAdapter(async () => Promise.reject(new Error('forge down'))))).rejects.toThrow('forge down');
+  });
+
+  test('size facts stay unread and render n/a', async () => {
+    const facts = await pilotFactsFromForge(stubAdapter(async () => [forgePr({ number: 200 })]));
+    const table = buildComparison({ prs: facts, queue, ledger });
+    expect(table.singleton).toMatchObject({ lines: null, files: null, ci_reds: null });
+    expect(renderComparison(table)).toContain('n/a');
+  });
+});
+
+describe('forge mode', () => {
+  const seed = (dir: string, config: unknown) => {
+    writeFileSync(join(dir, 'config.json'), JSON.stringify(config));
+    writeFileSync(join(dir, 'queue.json'), JSON.stringify(queue));
+    writeFileSync(join(dir, 'findings-ledger.json'), JSON.stringify(ledger));
+  };
+  const snapshot = (dir: string) => readdirSync(dir).sort().map((f) => [f, readFileSync(join(dir, f), 'utf8')]);
+
+  test('prints the table and the pr_sizing_escape footer and writes nothing', async () => {
+    await withTempDirAsync('pilot-forge-', async (dir) => {
+      seed(dir, { repo: 'o/r' });
+      const before = snapshot(dir);
+      const adapter = stubAdapter(async () => [forgePr({ number: 100, body: 'Closes #10' }), forgePr({ number: 200, body: 'Closes #20' })]);
+      const out = await runForgeMode(dir, { adapter });
+      expect(out).toContain('initiative');
+      expect(out).toContain('pr_sizing_escape:');
+      expect(snapshot(dir)).toEqual(before);
+    });
+  });
+
+  test('--queue and --ledger override the campaign-dir defaults', async () => {
+    await withTempDirAsync('pilot-forge-', async (dir) => {
+      writeFileSync(join(dir, 'config.json'), JSON.stringify({ repo: 'o/r' }));
+      writeFileSync(join(dir, 'q.json'), JSON.stringify(queue));
+      writeFileSync(join(dir, 'l.json'), JSON.stringify(ledger));
+      const out = await runForgeMode(dir, { adapter: stubAdapter(async () => [forgePr({ number: 100 })]), queue: join(dir, 'q.json'), ledger: join(dir, 'l.json') });
+      expect(out).toContain('pr_sizing_escape:');
+    });
+  });
+});
+
+describe('forge mode errors', () => {
+  const run = (args: string[]) => Bun.spawnSync(['bun', join(root, 'scripts/pilot-comparison.ts'), ...args], { cwd: root });
+
+  test('a campaign dir without config.json exits 1 with a pilot-comparison message', () => {
+    withTempDir('pilot-forge-', (dir) => {
+      const res = run(['--campaign-dir', dir]);
+      expect(res.exitCode).toBe(1);
+      expect(res.stderr.toString()).toContain('pilot-comparison:');
+    });
+  });
+
+  test('a config.json without repo exits 1 with a pilot-comparison message', () => {
+    withTempDir('pilot-forge-', (dir) => {
+      writeFileSync(join(dir, 'config.json'), '{}');
+      writeFileSync(join(dir, 'queue.json'), JSON.stringify(queue));
+      writeFileSync(join(dir, 'findings-ledger.json'), JSON.stringify(ledger));
+      const res = run(['--campaign-dir', dir]);
+      expect(res.exitCode).toBe(1);
+      expect(res.stderr.toString()).toContain('pilot-comparison:');
+      expect(res.stderr.toString()).toContain('repo');
+    });
   });
 });
 
@@ -104,6 +195,6 @@ describe('runbook contract', () => {
     const start = doc.indexOf('## Initiative milestones');
     expect(start).toBeGreaterThan(-1);
     const body = doc.slice(start);
-    for (const needle of ['pilot-comparison.ts', 'gh pr list', 'consumer_gate_ready', 'pr_sizing.mode']) expect(body).toContain(needle);
+    for (const needle of ['pilot-comparison.ts', 'gh pr list', 'consumer_gate_ready', 'pr_sizing.mode', 'campaign-dir']) expect(body).toContain(needle);
   });
 });
