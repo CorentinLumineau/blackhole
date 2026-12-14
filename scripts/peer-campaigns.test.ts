@@ -706,6 +706,10 @@ describe('peer-campaigns detect --issue (forge leg)', () => {
       expect(r).toMatchObject({ verdict: 'peers', forge_peers: [{ issue: 7, held_by: 'pacer-b' }] });
     });
     test('a foreign lane branch is still peers', async () => expect((await run7([], refs(`origin/pacer-b/issue-7\t${fresh}`))).verdict).toBe('peers'));
+    test('a legacy-pair lane label is peers when another lane is configured', async () => {
+      const r = await run7(['in-progress:claude'], noRefs);
+      expect(r).toMatchObject({ verdict: 'peers', forge_peers: [{ issue: 7, held_by: 'claude' }] });
+    });
   });
 
   test('no forge hold stays solo with reach clone+forge', async () => {
