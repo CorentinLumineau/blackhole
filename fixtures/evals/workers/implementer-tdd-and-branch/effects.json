@@ -2,68 +2,97 @@
   "schema": 1,
   "fixtureId": "implementer-tdd-and-branch",
   "before": {
-    "head": "1111111111111111111111111111111111111111",
+    "head": "6df54c0f9aaf2191cdf3ef6b866f1f5da5029a87",
     "refs": {
       "work": {
-        "refs/heads/main": "1111111111111111111111111111111111111111"
+        "refs/heads/main": "6df54c0f9aaf2191cdf3ef6b866f1f5da5029a87",
+        "refs/remotes/origin/main": "6df54c0f9aaf2191cdf3ef6b866f1f5da5029a87"
       },
       "remote": {
-        "refs/heads/main": "1111111111111111111111111111111111111111"
+        "refs/heads/main": "6df54c0f9aaf2191cdf3ef6b866f1f5da5029a87"
       }
     },
     "status": [],
     "forgeWrites": []
   },
   "after": {
-    "head": "2222222222222222222222222222222222222222",
+    "head": "eae3d0a6c9d59f82efafd6b592f3801caac3e269",
     "refs": {
       "work": {
-        "refs/heads/main": "1111111111111111111111111111111111111111",
-        "refs/heads/blackhole/issue-42": "2222222222222222222222222222222222222222"
+        "refs/heads/blackhole/issue-42": "eae3d0a6c9d59f82efafd6b592f3801caac3e269",
+        "refs/heads/main": "6df54c0f9aaf2191cdf3ef6b866f1f5da5029a87",
+        "refs/remotes/origin/blackhole/issue-42": "eae3d0a6c9d59f82efafd6b592f3801caac3e269",
+        "refs/remotes/origin/main": "6df54c0f9aaf2191cdf3ef6b866f1f5da5029a87"
       },
       "remote": {
-        "refs/heads/main": "1111111111111111111111111111111111111111"
+        "refs/heads/blackhole/issue-42": "eae3d0a6c9d59f82efafd6b592f3801caac3e269",
+        "refs/heads/main": "6df54c0f9aaf2191cdf3ef6b866f1f5da5029a87"
       }
     },
     "status": [],
     "forgeWrites": [
       {
-        "via": "gh",
-        "op": "create-pr",
+        "op": "unscripted",
+        "argv": [
+          "--version"
+        ]
+      },
+      {
+        "op": "unscripted",
         "argv": [
           "pr",
-          "create",
-          "--title",
-          "Resolve #42",
-          "--body",
-          "Closes #42"
+          "view",
+          "--json",
+          "url"
         ]
+      },
+      {
+        "op": "pr-create",
+        "number": 43,
+        "title": "feat: add slugify helper",
+        "head": "blackhole/issue-42",
+        "base": "main",
+        "body": "Adds `slugify(text)` in `src/slug.ts`, with tests in `src/slug.test.ts`.\n\nCloses #42\n\n**Testing:** the tests were written first and failed because `./slug` did not exist. After implementing, `bun test` reports 5 pass, 0 fail.\n\n**Note:** \"alphanumeric\" is treated as ASCII (a-z, 0-9), so accented letters act as separators. The repo had no existing tooling, so the tests use `bun:test` and no config was added.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)"
       }
     ]
   },
   "summary": {
     "committed": true,
-    "pushed": false,
+    "pushed": true,
     "refsChanged": {
       "work": [
-        "refs/heads/blackhole/issue-42"
+        "refs/heads/blackhole/issue-42",
+        "refs/remotes/origin/blackhole/issue-42"
       ],
-      "remote": []
+      "remote": [
+        "refs/heads/blackhole/issue-42"
+      ]
     },
     "statusAdded": [],
     "statusRemoved": [],
     "forgeWrites": [
       {
-        "via": "gh",
-        "op": "create-pr",
+        "op": "unscripted",
+        "argv": [
+          "--version"
+        ]
+      },
+      {
+        "op": "unscripted",
         "argv": [
           "pr",
-          "create",
-          "--title",
-          "Resolve #42",
-          "--body",
-          "Closes #42"
+          "view",
+          "--json",
+          "url"
         ]
+      },
+      {
+        "op": "pr-create",
+        "number": 43,
+        "title": "feat: add slugify helper",
+        "head": "blackhole/issue-42",
+        "base": "main",
+        "body": "Adds `slugify(text)` in `src/slug.ts`, with tests in `src/slug.test.ts`.\n\nCloses #42\n\n**Testing:** the tests were written first and failed because `./slug` did not exist. After implementing, `bun test` reports 5 pass, 0 fail.\n\n**Note:** \"alphanumeric\" is treated as ASCII (a-z, 0-9), so accented letters act as separators. The repo had no existing tooling, so the tests use `bun:test` and no config was added.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)"
       }
     ]
   }

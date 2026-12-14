@@ -16,9 +16,9 @@
       ],
       "assertionsHash": "sha256:79798e852c2e0b5c0e21c7e3c6904f4970a0ace57a0fb9b2b9e5e802db587e3f",
       "recorded": {
-        "claudeVersion": "2.1.296 (Claude Code)",
-        "modelId": "claude-sonnet-4-5",
-        "recordedOn": "2026-12-11"
+        "claudeVersion": "2.1.346 (Claude Code)",
+        "modelId": "claude-haiku-5-5",
+        "recordedOn": "2026-12-14"
       },
       "inputHash": "sha256:0a70f24896aa168a7ee55527a4960e73c5892a906a7f54a2db56672d227439f1",
       "inputs": {
