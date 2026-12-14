@@ -99,6 +99,7 @@ describe('drainStep adopted entry (#2141)', () => {
     ['an uncleared awaiting-plan (#2141) note holds as owner', adoptedPr('plan', { notes: 'awaiting-plan (#2141): adoption' }), held('owner')],
     ['trunk fix stays held', adoptedPr('plan', { notes: 'waiting-on-trunk-fix #9' }), held('trunk-fix')],
     ['delivered-at-LGTM at stage plan is held owner-merge, not planned', adoptedPr('plan', { notes: 'delivered-at-LGTM (leave-open)' }), held('owner-merge')],
+    ['needs-owner at stage plan is held owner-merge, not planned', adoptedPr('plan', { notes: 'needs-owner: modifies .github/workflows/verify.yml' }), held('owner-merge')],
     ['non-open pr_facts at stage plan is held', adoptedPr('plan', facts(null, null, 'merged')), held('pr-state-unknown')],
     ['carry promotes the artifact', adoptedPr('carry', facts('NEEDS_CHANGES')), worker('promote-artifact', 'light')],
     ['done with no verdict reviews', adoptedPr('done'), worker('review', 'light')],
@@ -124,6 +125,7 @@ describe('drainStep', () => {
     ['4 trunk fix', openPr({ status: 'blocked', notes: 'waiting-on-trunk-fix #9' }), held('trunk-fix')],
     ['5 delivered', openPr({ notes: 'delivered-at-LGTM (leave-open) — awaiting human merge', ...facts('LGTM') }), held('owner-merge')],
     ['5 needs-chef', openPr({ notes: 'needs-chef: workflows' }), held('owner-merge')],
+    ['5 needs-owner', openPr({ status: 'blocked', notes: 'needs-owner: modifies .github/workflows/verify.yml — workflow owner gate' }), held('owner-merge')],
     ['6 merged state', openPr(facts('LGTM', true, 'merged')), held('pr-state-unknown')],
     ['6 unknown state', openPr(facts(null, null, 'unknown')), held('pr-state-unknown')],
     ['7 no verdict', openPr(facts(null)), worker('review', 'light')],
@@ -157,6 +159,7 @@ describe('drainStep', () => {
   test('foreign and delivered notes match only at the start; owner-gate tokens match as a substring', () => {
     expect(drainStep({ status: 'blocked', pr: 24, notes: 'overlap with #9; another lane: later' })).toEqual(worker('review', 'light'));
     expect(drainStep({ status: 'in-flight', pr: 25, notes: 'review then needs-chef' })).toEqual(worker('review', 'light'));
+    expect(drainStep({ status: 'in-flight', pr: 28, notes: 'review then needs-owner' })).toEqual(worker('review', 'light'));
     expect(drainStep({ status: 'blocked', pr: 26, notes: 'open PR without colon' })).toEqual(worker('review', 'light'));
     expect(drainStep({ status: 'blocked', pr: 27, notes: 'blocked; awaiting-plan later' })).toEqual(held('owner'));
   });
@@ -377,6 +380,17 @@ describe('planWave gates', () => {
     const plan = wave({ '1': openPr({ notes: PARK_REASON }), '2': fresh(5) });
     expect(nums(plan.units)).toEqual([2]);
     expect(reasonOf(plan, 1)).toBe('owner');
+  });
+
+  test('a PR held with a needs-owner note gets no unit and does not block checkBatch', () => {
+    const issues = {
+      '1': openPr({ status: 'blocked', notes: 'needs-owner: modifies .github/workflows/verify.yml — workflow owner gate' }),
+      '2': fresh(5),
+    };
+    const plan = wave(issues);
+    expect(nums(plan.units)).toEqual([2]);
+    expect(reasonOf(plan, 1)).toBe('owner-merge');
+    expect(checkBatch(issues, [2])).toEqual({ ok: true, offenders: [2], skipped: [] });
   });
 
   test('every drain entry held: new units fill the slots', () => {
