@@ -13,6 +13,7 @@ import {
   refreshHeartbeatForCampaign,
   run,
   runAsync,
+  MAX_FORGE_ISSUES,
   sessionIdentity,
   type RegistryDeps,
 } from './peer-campaigns.ts';
@@ -709,7 +710,7 @@ describe('peer-campaigns detect --issue (forge leg)', () => {
 
   test('no forge hold stays solo with reach clone+forge', async () => {
     const r = await detect(['--issue', '7'], adapterReturning({ verdict: 'CLEAR' }));
-    expect(JSON.parse(r.out as string)).toEqual({ verdict: 'solo', reach: 'clone+forge', unreadable: 0, unreadable_files: [], peers: [], forge_peers: [] });
+    expect(JSON.parse(r.out as string)).toEqual({ verdict: 'solo', reach: 'clone+forge', unreadable: 0, unreadable_files: [], peers: [], forge_peers: [], forge_checked: [7], forge_failed: [] });
   });
 
   test('without --issue the forge is never read and reach stays clone', async () => {
@@ -722,8 +723,53 @@ describe('peer-campaigns detect --issue (forge leg)', () => {
   test('a forge failure never reports solo: verdict unknown, note on stderr', async () => {
     const r = await detect(['--issue', '7'], adapterReturning(new Error('rate limited')));
     expect(r.code).toBe(0);
-    expect(JSON.parse(r.out as string)).toMatchObject({ verdict: 'unknown', forge_peers: [] });
+    expect(JSON.parse(r.out as string)).toMatchObject({ verdict: 'unknown', forge_peers: [], forge_failed: [7] });
     expect(r.err).toContain('rate limited');
+  });
+
+  describe('--issues (several issues, one call)', () => {
+    // Issue 8 is held by another lane, 9 is clear, 10's forge read fails.
+    const perIssue = () => {
+      const calls: number[] = [];
+      const adapter = {
+        claim: async (issue: number) => {
+          calls.push(issue);
+          if (issue === 8) return { verdict: 'HELD', held_by: 'pacer-b' };
+          if (issue === 10) throw new Error('rate limited');
+          return { verdict: 'CLEAR' };
+        },
+      } as unknown as ForgeAdapter;
+      return { adapter, calls };
+    };
+    const detectMany = (list: string) => {
+      const f = perIssue();
+      return runAsync(['detect', '--campaign-dir', dir, '--issues', list], deps, { adapter: f.adapter, git: noRefs }).then((r) => ({ r, f }));
+    };
+
+    test('one foreign hold among several is peers and names the held issue', async () => {
+      const { r, f } = await detectMany('9,8');
+      expect(f.calls).toEqual([9, 8]);
+      expect(JSON.parse(r.out as string)).toMatchObject({ verdict: 'peers', reach: 'clone+forge', forge_peers: [{ issue: 8, held_by: 'pacer-b' }], forge_checked: [9, 8], forge_failed: [] });
+    });
+
+    test('a forge failure on one issue is unknown, never solo, and the other issues are still probed', async () => {
+      const { r, f } = await detectMany('9,10,11');
+      expect(f.calls).toEqual([9, 10, 11]);
+      expect(JSON.parse(r.out as string)).toMatchObject({ verdict: 'unknown', forge_peers: [], forge_failed: [10] });
+      expect(r.err).toContain('#10');
+    });
+
+    test('a hold outranks a failure on another issue', async () => {
+      expect(JSON.parse(((await detectMany('8,10')).r.out) as string)).toMatchObject({ verdict: 'peers', forge_failed: [10] });
+    });
+
+    test('duplicates are probed once; malformed or more than MAX_FORGE_ISSUES values are a usage error', async () => {
+      expect((await detectMany('9,9')).f.calls).toEqual([9]);
+      expect((await detectMany('9,x')).r.code).toBe(2);
+      expect((await detectMany('')).r.code).toBe(2);
+      const tooMany = Array.from({ length: MAX_FORGE_ISSUES + 1 }, (_, i) => i + 1).join(',');
+      expect((await detectMany(tooMany)).r.code).toBe(2);
+    });
   });
 
   test('--issue needs a positive whole number', async () => {

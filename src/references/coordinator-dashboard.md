@@ -54,7 +54,7 @@ Run form: 14 rows in fixed order, plus the Release contract row after Kaizen and
 (`launch-gate.md` § Questions) (Scope, Order, Roadmap, Merge, Pacing, Budget, Status page, Kaizen and staging,
 Autonomy, Resource policy, Wave scheduling, Peers, Decisions, Other config),
 each with a one-line consequence. The status page reads the same builder, so the two never
-disagree. The Peers row reads `scripts/peer-campaigns.ts detect` (ADR-057) and states its reach:
+disagree. The Peers row reads `scripts/peer-campaigns.ts detect` (ADR-057) and states its reach (the clone, plus the forge for the in-flight and next-ready issues, at most 10, unless `--no-gh`; a hold another lane has on one of them is named, and a forge failure reads `unknown`, never `solo`):
 `solo (no live peer in this clone)` when clean, the configured role alone outside a git clone,
 `manager of N live peers in this clone` for peers naming this session, and
 `N live peers in this clone: <worktree> (turn T, heartbeat Mm ago)` for an uncoordinated peer,

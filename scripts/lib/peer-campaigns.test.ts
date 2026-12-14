@@ -8,7 +8,7 @@ import {
   livePeers,
   parseRecord,
   supersededSessions,
-  withForgePeers,
+  withForgeLeg,
   PEER_LEASE_MINUTES,
   peerClaims,
   type DetectedPeer,
@@ -346,32 +346,34 @@ describe('joinTarget', () => {
   });
 });
 
-describe('withForgePeers', () => {
+describe('withForgeLeg', () => {
   const solo = detectPeers([], self, NOW);
   const hold = [{ issue: 7, held_by: 'open-pr' }];
+  const leg = (o: Partial<{ checked: number[]; peers: typeof hold; failed: number[] }>) => ({ checked: [7], peers: [], failed: [], ...o });
 
   test('a forge hold turns solo into peers and widens reach', () => {
-    const r = withForgePeers(solo, hold);
-    expect(r.verdict).toBe('peers');
-    expect(r.reach).toBe('clone+forge');
-    expect(r.forge_peers).toEqual(hold);
+    const r = withForgeLeg(solo, leg({ peers: hold }));
+    expect(r).toMatchObject({ verdict: 'peers', reach: 'clone+forge', forge_peers: hold, forge_checked: [7], forge_failed: [] });
   });
 
-  test('no forge hold keeps solo, widens reach and reports an empty forge_peers', () => {
-    expect(withForgePeers(solo, [])).toEqual({ ...solo, reach: 'clone+forge', forge_peers: [] });
+  test('no forge hold keeps solo, widens reach and reports what was checked', () => {
+    expect(withForgeLeg(solo, leg({ checked: [7, 8] }))).toEqual({ ...solo, reach: 'clone+forge', forge_peers: [], forge_checked: [7, 8], forge_failed: [] });
   });
 
-  test('a failed forge read never leaves solo: the verdict becomes unknown', () => {
-    const r = withForgePeers(solo, 'failed');
-    expect(r.verdict).toBe('unknown');
-    expect(r.forge_peers).toEqual([]);
+  test('a failed forge read never leaves solo: the verdict becomes unknown and names the issue', () => {
+    const r = withForgeLeg(solo, leg({ checked: [7, 8], failed: [8] }));
+    expect(r).toMatchObject({ verdict: 'unknown', forge_peers: [], forge_failed: [8] });
+  });
+
+  test('a hold on one issue outranks a failure on another', () => {
+    expect(withForgeLeg(solo, leg({ checked: [7, 8], peers: hold, failed: [8] })).verdict).toBe('peers');
   });
 
   test('unknown stays unknown and peers stays peers, with or without a hold', () => {
     const unknown = { ...solo, verdict: 'unknown' as const, unreadable: 1 };
-    expect(withForgePeers(unknown, hold).verdict).toBe('unknown');
+    expect(withForgeLeg(unknown, leg({ peers: hold })).verdict).toBe('unknown');
     const peers = { ...solo, verdict: 'peers' as const };
-    expect(withForgePeers(peers, []).verdict).toBe('peers');
-    expect(withForgePeers(peers, 'failed').verdict).toBe('peers');
+    expect(withForgeLeg(peers, leg({})).verdict).toBe('peers');
+    expect(withForgeLeg(peers, leg({ failed: [7] })).verdict).toBe('peers');
   });
 });

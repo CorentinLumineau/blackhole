@@ -15,7 +15,7 @@ import { ownLanes, readLaneConfig } from './lib/lane.ts';
 import {
   claimsOf,
   detectPeers,
-  withForgePeers,
+  withForgeLeg,
   type ForgePeer,
   isHostSession,
   isPid,
@@ -34,8 +34,9 @@ import {
 // The peer campaign registry (ADR-057, `multitask-mode.md` § Peer campaign registry):
 //
 //   heartbeat --turn <n> [--host-session <id>]   write or refresh this session's record
-//   detect [--issue <N>]                          print {verdict, reach, unreadable, peers[]} as JSON; read-only. --issue adds
-//                                                 the forge leg for that issue (reach "clone+forge", forge_peers[])
+//   detect [--issue <N> | --issues <a,b,c>]       print {verdict, reach, unreadable, peers[]} as JSON; read-only. --issue(s) add
+//                                                 the forge leg for those issues, at most MAX_FORGE_ISSUES (reach "clone+forge",
+//                                                 forge_peers[], forge_checked[], forge_failed[])
 //   release                                       remove this session's record
 //
 // All take --campaign-dir (default ./.blackhole). Records live in
@@ -50,7 +51,7 @@ import {
 // cannot be written (one line with the errno code); 2 on a usage error.
 
 const USAGE =
-  'Usage: bun run scripts/peer-campaigns.ts <heartbeat --turn <n> [--host-session <id>] | detect [--issue <n>] | release> [--campaign-dir <dir>]';
+  'Usage: bun run scripts/peer-campaigns.ts <heartbeat --turn <n> [--host-session <id>] | detect [--issue <n> | --issues <a,b,c>] | release> [--campaign-dir <dir>]';
 /** The registry dir, relative to the git common dir. */
 export const REGISTRY_DIR = path.join('blackhole', 'campaigns');
 /** The env var carrying the host's own session id (Claude Code), used as this session's id when valid. */
@@ -347,7 +348,7 @@ const optional = (flags: Flags, key: string): string | null => (typeof flags[key
 export function run(argv: string[], deps: RegistryDeps = realDeps): { code: number; out?: string; err?: string } {
   const [sub, ...rest] = argv;
   const flags = parseFlags(rest);
-  const known = sub === 'heartbeat' ? ['campaign-dir', 'turn', 'host-session'] : sub === 'detect' ? ['campaign-dir', 'issue'] : ['campaign-dir'];
+  const known = sub === 'heartbeat' ? ['campaign-dir', 'turn', 'host-session'] : sub === 'detect' ? ['campaign-dir', 'issue', 'issues'] : ['campaign-dir'];
   if (!['heartbeat', 'detect', 'release'].includes(sub ?? '') || unknownFlagKeys(flags, known).length) return { code: 2, err: USAGE };
   const turnFlag = optional(flags, 'turn');
   const turn = turnFlag === null || !turnFlag.trim() ? Number.NaN : Number(turnFlag);
@@ -377,48 +378,81 @@ function runIn(sub: string, campaignDir: string, clone: Clone, turn: number, hos
   return { code: 0, out: JSON.stringify(detectIn(campaignDir, clone, deps), null, 2) };
 }
 
-/** The `--issue` value of a `detect` call: null when absent, NaN when it is not a positive whole number. */
-const issueFlag = (flags: Flags): number | null => {
-  if (flags.issue === undefined) return null;
-  return typeof flags.issue === 'string' && /^\d+$/.test(flags.issue) && Number(flags.issue) > 0 ? Number(flags.issue) : Number.NaN;
+/** The most issues one forge leg probes (one forge read each, serial), so a caller's wave stays bounded. */
+export const MAX_FORGE_ISSUES = 10;
+
+/** The `--issue` / `--issues` values of a `detect` call: null when absent, 'invalid' when malformed or beyond `MAX_FORGE_ISSUES`. */
+const issuesFlag = (flags: Flags): number[] | null | 'invalid' => {
+  if (flags.issue === undefined && flags.issues === undefined) return null;
+  const raw = [flags.issue, flags.issues].flatMap((v) => (v === undefined ? [] : typeof v === 'string' ? v.split(',') : [Number.NaN]));
+  const issues = raw.map((v) => (typeof v === 'string' && /^\d+$/.test(v.trim()) && Number(v) > 0 ? Number(v) : Number.NaN));
+  return issues.length && issues.length <= MAX_FORGE_ISSUES && issues.every((n) => !Number.isNaN(n)) ? [...new Set(issues)] : 'invalid';
 };
 
+/** What the forge leg could not read for one issue, as the stderr note. */
+const forgeNote = (issue: number, error: unknown): string =>
+  `peer-campaigns: forge leg for #${issue} failed (${error instanceof Error ? error.message : String(error)}); verdict is never solo`;
+
 /**
- * `run` plus the forge leg of `detect --issue <N>`: the issue is probed with the claim guard (no
- * write), so another lane's open PR, `in-progress:*` label or recent issue branch is a peer. A forge
- * failure never reads as `solo`. Every other call is `run` unchanged.
+ * The forge leg for `issues`: each is probed with the claim guard (no write), so another lane's open
+ * PR, `in-progress:*` label or recent issue branch is a peer. A forge failure on one issue never
+ * reads as `solo`. Returns `result` widened to `clone+forge`, with one note per failed issue.
  */
-export async function runAsync(
-  argv: string[],
-  deps: RegistryDeps = realDeps,
+export async function withForge(
+  result: DetectResult,
+  campaignDir: string,
+  issues: number[],
   opts: { adapter?: ForgeAdapter; git?: GitRunner } = {},
-): Promise<{ code: number; out?: string; err?: string }> {
-  const [sub, ...rest] = argv;
-  const issue = sub === 'detect' ? issueFlag(parseFlags(rest)) : null;
-  if (Number.isNaN(issue)) return { code: 2, err: `--issue must be a positive whole number.\n${USAGE}` };
-  const base = run(argv, deps);
-  if (issue === null || base.code !== 0 || !base.out) return base;
-  const campaignDir = path.resolve(optional(parseFlags(rest), 'campaign-dir') ?? '.blackhole');
-  let forge: ForgePeer[] | 'failed';
-  let note: string | undefined;
+): Promise<{ result: DetectResult; notes: string[] }> {
+  const peers: ForgePeer[] = [];
+  const failed: number[] = [];
+  const notes: string[] = [];
+  let probeFor: (issue: number) => Promise<void>;
   try {
     const configPath = path.join(campaignDir, 'config.json');
     const config = (fs.existsSync(configPath) ? readJsonFile(configPath, configPath) : {}) as { repo?: string; forge?: string; catchup?: unknown };
     if (!config.repo && !opts.adapter) throw new Error(`${configPath} has no "repo": the forge cannot be read.`);
     const adapter = opts.adapter ?? adapterForCampaign(campaignDir, { repo: config.repo as string, forge: config.forge as never });
     const { lane, leaseHours } = readLaneConfig(config);
-    const { guard } = guardFor(campaignDir, issue, opts.git ?? runGit);
-    // This campaign's own lane is never a peer: its label (ownLanes) and its `<lane>/issue-N` branches (filtered here, since the claim guard only knows one ownBranch).
-    const own = { ...guard, ownLanes: [...ownLanes(lane)], branches: (guard.branches ?? []).filter((b) => !isCampaignWorkerBranch(b.ref, lane)) };
-    const probe = await probeIssue(adapter, issue, own, { leaseHours });
-    forge = probe.verdict === 'HELD' ? [{ issue, held_by: String((probe as { held_by?: unknown }).held_by ?? 'unknown') }] : [];
+    probeFor = async (issue) => {
+      const { guard } = guardFor(campaignDir, issue, opts.git ?? runGit);
+      // This campaign's own lane is never a peer: its label (ownLanes) and its `<lane>/issue-N` branches (filtered here, since the claim guard only knows one ownBranch).
+      const own = { ...guard, ownLanes: [...ownLanes(lane)], branches: (guard.branches ?? []).filter((b) => !isCampaignWorkerBranch(b.ref, lane)) };
+      const probe = await probeIssue(adapter, issue, own, { leaseHours });
+      if (probe.verdict === 'HELD') peers.push({ issue, held_by: String((probe as { held_by?: unknown }).held_by ?? 'unknown') });
+    };
   } catch (error) {
-    forge = 'failed';
-    note = `peer-campaigns: forge leg for #${issue} failed (${error instanceof Error ? error.message : String(error)}); verdict is never solo`;
+    probeFor = async () => {
+      throw error;
+    };
   }
-  const out = JSON.stringify(withForgePeers(JSON.parse(base.out) as DetectResult, forge), null, 2);
-  const err = [base.err, note].filter(Boolean).join('\n');
-  return { code: 0, out, ...(err ? { err } : {}) };
+  for (const issue of issues) {
+    try {
+      await probeFor(issue);
+    } catch (error) {
+      failed.push(issue);
+      notes.push(forgeNote(issue, error));
+    }
+  }
+  return { result: withForgeLeg(result, { checked: issues, peers, failed }), notes };
+}
+
+/** `run` plus the forge leg of `detect --issue <N>` / `--issues <a,b,c>`. Every other call is `run` unchanged. */
+export async function runAsync(
+  argv: string[],
+  deps: RegistryDeps = realDeps,
+  opts: { adapter?: ForgeAdapter; git?: GitRunner } = {},
+): Promise<{ code: number; out?: string; err?: string }> {
+  const [sub, ...rest] = argv;
+  const flags = parseFlags(rest);
+  const issues = sub === 'detect' ? issuesFlag(flags) : null;
+  if (issues === 'invalid') return { code: 2, err: `--issue / --issues must be positive whole numbers, at most ${MAX_FORGE_ISSUES}.\n${USAGE}` };
+  const base = run(argv, deps);
+  if (issues === null || base.code !== 0 || !base.out) return base;
+  const campaignDir = path.resolve(optional(flags, 'campaign-dir') ?? '.blackhole');
+  const { result, notes } = await withForge(JSON.parse(base.out) as DetectResult, campaignDir, issues, opts);
+  const err = [base.err, ...notes].filter(Boolean).join('\n');
+  return { code: 0, out: JSON.stringify(result, null, 2), ...(err ? { err } : {}) };
 }
 
 if (import.meta.main) {
