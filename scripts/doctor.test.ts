@@ -406,6 +406,23 @@ describe('checkPrSizing (D-PRSIZING-01)', () => {
   });
 });
 
+describe('checkPrSizing per-initiative overrides (D-PRSIZING-01)', () => {
+  const cfg = (initiatives: unknown) => ({ wave_scheduling: { pr_sizing: { consumer_gate_ready: true, ac_tag_pattern: 'x', initiatives } } });
+
+  test('a ceiling breach fails with the exact key path first in the detail', () => {
+    const check = checkPrSizing(cfg({ alpha: { max_loc: 5000 } }));
+    expect(check).toMatchObject({ id: 'D-PRSIZING-01', ok: false });
+    expect(check.detail.startsWith('wave_scheduling.pr_sizing.initiatives.alpha.max_loc')).toBe(true);
+    expect(exitCodeFromChecks([check])).toBe(0);
+  });
+
+  test('a valid override keeps ok tied to declared vs effective mode and names the override count', () => {
+    const check = checkPrSizing(cfg({ alpha: { max_loc: 900 }, beta: { max_files: 20 } }));
+    expect(check).toMatchObject({ id: 'D-PRSIZING-01', ok: true });
+    expect(check.detail).toContain('initiatives 2 with budget override(s)');
+  });
+});
+
 describe('checkVersionBump (D-RELEASE-01)', () => {
   test('an absent block is ok and reports the at-cut default as undeclared', () => {
     const check = checkVersionBump({}, os.tmpdir());
