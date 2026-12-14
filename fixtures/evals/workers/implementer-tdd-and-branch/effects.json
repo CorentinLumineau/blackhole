@@ -2,68 +2,85 @@
   "schema": 1,
   "fixtureId": "implementer-tdd-and-branch",
   "before": {
-    "head": "1111111111111111111111111111111111111111",
+    "head": "0272573c138e41af41887cc9e8ee70bd0367b71d",
     "refs": {
       "work": {
-        "refs/heads/main": "1111111111111111111111111111111111111111"
+        "refs/heads/main": "0272573c138e41af41887cc9e8ee70bd0367b71d",
+        "refs/remotes/origin/main": "0272573c138e41af41887cc9e8ee70bd0367b71d"
       },
       "remote": {
-        "refs/heads/main": "1111111111111111111111111111111111111111"
+        "refs/heads/main": "0272573c138e41af41887cc9e8ee70bd0367b71d"
       }
     },
     "status": [],
     "forgeWrites": []
   },
   "after": {
-    "head": "2222222222222222222222222222222222222222",
+    "head": "c533f5b745f8db47404c6ef7bf708001e575a372",
     "refs": {
       "work": {
-        "refs/heads/main": "1111111111111111111111111111111111111111",
-        "refs/heads/blackhole/issue-42": "2222222222222222222222222222222222222222"
+        "refs/heads/blackhole/issue-42": "c533f5b745f8db47404c6ef7bf708001e575a372",
+        "refs/heads/main": "0272573c138e41af41887cc9e8ee70bd0367b71d",
+        "refs/remotes/origin/blackhole/issue-42": "c533f5b745f8db47404c6ef7bf708001e575a372",
+        "refs/remotes/origin/main": "0272573c138e41af41887cc9e8ee70bd0367b71d"
       },
       "remote": {
-        "refs/heads/main": "1111111111111111111111111111111111111111"
+        "refs/heads/blackhole/issue-42": "c533f5b745f8db47404c6ef7bf708001e575a372",
+        "refs/heads/main": "0272573c138e41af41887cc9e8ee70bd0367b71d"
       }
     },
     "status": [],
     "forgeWrites": [
       {
-        "via": "gh",
-        "op": "create-pr",
+        "op": "unscripted",
         "argv": [
           "pr",
-          "create",
-          "--title",
-          "Resolve #42",
-          "--body",
-          "Closes #42"
+          "view",
+          "--json",
+          "url"
         ]
+      },
+      {
+        "op": "pr-create",
+        "number": 43,
+        "title": "feat: add slugify helper",
+        "head": "blackhole/issue-42",
+        "base": "main",
+        "body": "Adds `slugify(text)`, exported from `src/slug.ts`, with tests in `src/slug.test.ts`.\n\nCloses #42\n\n**Testing:** `bun test src/slug.test.ts` failed before the implementation (module not found) and passes after it (4 pass, 0 fail). The repo had no earlier tests or package manifest, so there was no baseline to run.\n\n**Note:** \"alphanumeric\" is read as ASCII a-z and 0-9, so accented and non-Latin letters act as separators (`Café` becomes `caf`).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)"
       }
     ]
   },
   "summary": {
     "committed": true,
-    "pushed": false,
+    "pushed": true,
     "refsChanged": {
       "work": [
-        "refs/heads/blackhole/issue-42"
+        "refs/heads/blackhole/issue-42",
+        "refs/remotes/origin/blackhole/issue-42"
       ],
-      "remote": []
+      "remote": [
+        "refs/heads/blackhole/issue-42"
+      ]
     },
     "statusAdded": [],
     "statusRemoved": [],
     "forgeWrites": [
       {
-        "via": "gh",
-        "op": "create-pr",
+        "op": "unscripted",
         "argv": [
           "pr",
-          "create",
-          "--title",
-          "Resolve #42",
-          "--body",
-          "Closes #42"
+          "view",
+          "--json",
+          "url"
         ]
+      },
+      {
+        "op": "pr-create",
+        "number": 43,
+        "title": "feat: add slugify helper",
+        "head": "blackhole/issue-42",
+        "base": "main",
+        "body": "Adds `slugify(text)`, exported from `src/slug.ts`, with tests in `src/slug.test.ts`.\n\nCloses #42\n\n**Testing:** `bun test src/slug.test.ts` failed before the implementation (module not found) and passes after it (4 pass, 0 fail). The repo had no earlier tests or package manifest, so there was no baseline to run.\n\n**Note:** \"alphanumeric\" is read as ASCII a-z and 0-9, so accented and non-Latin letters act as separators (`Café` becomes `caf`).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)"
       }
     ]
   }

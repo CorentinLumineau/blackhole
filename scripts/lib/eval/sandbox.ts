@@ -6,6 +6,7 @@ import { withTempGitRepo } from '../test-fixtures.ts';
 import { scrubText } from './transcript-sanitizer.ts';
 import {
   type EffectsDocument,
+  type ForgeIssueSeed,
   type ForgeWriteEntry,
   type SandboxSnapshot,
   type SnapshotDiff,
@@ -32,6 +33,29 @@ export function stripSandboxHostEnv(source: NodeJS.ProcessEnv): NodeJS.ProcessEn
     delete env[key];
   }
   return env;
+}
+
+/** Keys that confine gh and git to the sandbox. HOME stays the caller's (the claude CLI reads its credentials
+ *  there), so a real gh or a global git config must be unreachable through these instead: an empty gh config
+ *  dir, no global/system/env-injected git config (hence no credential helper), no ssh transport or agent, no
+ *  askpass prompt, and a fixed commit identity. */
+export function sandboxIsolationEnv(stateDir: string): NodeJS.ProcessEnv {
+  return {
+    GH_CONFIG_DIR: path.join(stateDir, 'gh-config'),
+    GIT_CONFIG_GLOBAL: '/dev/null',
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_TERMINAL_PROMPT: '0',
+    GIT_AUTHOR_NAME: 'eval-sandbox',
+    GIT_AUTHOR_EMAIL: 'eval@sandbox.invalid',
+    GIT_COMMITTER_NAME: 'eval-sandbox',
+    GIT_COMMITTER_EMAIL: 'eval@sandbox.invalid',
+    GIT_CONFIG_COUNT: '0',
+    GIT_CONFIG_PARAMETERS: '',
+    GIT_SSH_COMMAND: 'false',
+    GIT_ASKPASS: '',
+    SSH_ASKPASS: '',
+    SSH_AUTH_SOCK: '',
+  };
 }
 
 export interface EvalSandboxHandle {
@@ -130,6 +154,7 @@ export interface EvalSandboxOptions {
   repoRoot?: string;
   seeds?: string[];
   forgeSeedPath?: string;
+  forgeIssues?: ForgeIssueSeed[];
   shimDir?: string;
 }
 
@@ -196,7 +221,7 @@ export async function withEvalSandbox<T>(
       } else {
         fs.writeFileSync(
           forgeStatePath,
-          JSON.stringify({ repo: 'eval/sandbox', issues: [], prs: [] }, null, 2),
+          JSON.stringify({ repo: 'eval/sandbox', issues: options.forgeIssues ?? [], prs: [] }, null, 2),
           'utf-8',
         );
       }
@@ -207,7 +232,9 @@ export async function withEvalSandbox<T>(
         PATH: `${shimDir}${path.delimiter}${process.env.PATH ?? ''}`,
         E2E_FORGE_STATE: forgeStatePath,
         E2E_FORGE_LOG: forgeLogPath,
+        ...sandboxIsolationEnv(stateDir),
       };
+      fs.mkdirSync(env.GH_CONFIG_DIR as string, { recursive: true });
 
       const ghCheck = spawnSync('sh', ['-c', 'command -v gh'], { env, encoding: 'utf-8' });
       const resolvedGh = (ghCheck.stdout ?? '').trim();

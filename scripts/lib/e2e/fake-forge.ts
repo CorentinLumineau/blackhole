@@ -153,8 +153,67 @@ const markPrMerged = (state: ForgeState, prIndex: number): ForgeState => {
   };
 };
 
+type Porcelain = { argv: string[]; stdin: string; render: (stdout: string) => string };
+
+const flagValue = (argv: string[], long: string, short: string): string | undefined => {
+  const at = argv.findIndex((a) => a === long || a === short);
+  return at < 0 ? undefined : argv[at + 1];
+};
+
+const REPO_FLAGS = new Set(['-R', '--repo']);
+const PR_CREATE_FLAGS = new Set(['--title', '-t', '--body', '-b', '--head', '-H', '--base', '-B']);
+
+/** True when every flag in a `pr create` argv is one the handler maps; a flag it would drop silently is unscripted. */
+const onlySupportedPrCreateFlags = (args: string[]): boolean =>
+  args.every((a, i) => !a.startsWith('-') || PR_CREATE_FLAGS.has(a) || (i > 0 && PR_CREATE_FLAGS.has(args[i - 1])));
+
+const prUrl = (state: ForgeState, number: number): string => `https://github.com/${state.repo}/pull/${number}`;
+
+/** Maps the porcelain `gh issue view|pr create|pr view|pr list` onto the `gh api` argv the REST handlers
+ *  already answer, so both entry points share one state transition. Anything else is null (unscripted). */
+const porcelain = (state: ForgeState, argv: string[]): Porcelain | null => {
+  const [group, verb, ...rest] = argv;
+  if (group !== 'issue' && group !== 'pr') return null;
+  const asJson = rest.includes('--json');
+  const raw = (stdout: string): string => stdout;
+  const number = rest.find((a) => /^\d+$/.test(a));
+  const base = `repos/${state.repo}`;
+  if (group === 'issue' && verb === 'view' && number) {
+    const text = (stdout: string): string => {
+      const row = JSON.parse(stdout) as { title: string; body: string };
+      return `${row.title}\n\n${row.body}\n`;
+    };
+    return { argv: ['api', '-X', 'GET', `${base}/issues/${number}`], stdin: '', render: asJson ? raw : text };
+  }
+  if (group === 'pr' && verb === 'view' && number) {
+    return { argv: ['api', '-X', 'GET', `${base}/pulls/${number}`], stdin: '', render: raw };
+  }
+  if (group === 'pr' && verb === 'list') {
+    const wanted = flagValue(rest, '--state', '-s') ?? 'open';
+    return { argv: ['api', '-X', 'GET', `${base}/pulls?state=${encodeURIComponent(wanted)}`], stdin: '', render: raw };
+  }
+  if (group === 'pr' && verb === 'create') {
+    if (!onlySupportedPrCreateFlags(rest)) return null;
+    const body = JSON.stringify({
+      title: flagValue(rest, '--title', '-t') ?? '',
+      body: flagValue(rest, '--body', '-b') ?? '',
+      head: flagValue(rest, '--head', '-H') ?? 'HEAD',
+      base: flagValue(rest, '--base', '-B') ?? 'main',
+    });
+    const url = (stdout: string): string => `${prUrl(state, (JSON.parse(stdout) as { number: number }).number)}\n`;
+    return { argv: ['api', '-X', 'POST', `${base}/pulls`, '--input', '-'], stdin: body, render: url };
+  }
+  return null;
+};
+
 /** Answers one `gh` argv against `state`; a mutating call returns the new state and a `write` for the log. */
 export function handle(state: ForgeState, argv: string[], stdin = ''): HandleResult {
+  if (argv[0] !== 'api') {
+    const mapped = porcelain(state, argv.filter((a, i, all) => !REPO_FLAGS.has(a) && !REPO_FLAGS.has(all[i - 1])));
+    if (!mapped) return unscripted(state, argv);
+    const res = handle(state, mapped.argv, mapped.stdin);
+    return res.status === 0 ? { ...res, stdout: mapped.render(res.stdout) } : res;
+  }
   const req = parseArgv(argv);
   if (!req) return unscripted(state, argv);
   const { method, path, params } = req;

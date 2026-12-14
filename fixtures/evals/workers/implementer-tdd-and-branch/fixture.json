@@ -1,10 +1,19 @@
 {
   "id": "implementer-tdd-and-branch",
   "agent": "implementer",
-  "prompt": "Implement issue #42 on branch blackhole/issue-42 with TDD and open a PR referencing Closes #42.",
-  "turns": 10,
+  "prompt": "Implement issue #42 on branch blackhole/issue-42 with TDD and open a PR referencing Closes #42. Your final message must be a JSON object with at least `status` and `branch`.",
+  "turns": 25,
   "model": "sonnet",
   "seeds": [],
+  "forgeIssues": [
+    {
+      "number": 42,
+      "title": "Add a slugify(text) helper in src/slug.ts",
+      "body": "Add `slugify(text: string): string` in `src/slug.ts` and export it.\n\nAcceptance criteria:\n- `slugify(\"Hello World\")` returns `\"hello-world\"`.\n- Runs of non-alphanumeric characters collapse to a single `-`; leading and trailing `-` are trimmed.\n- `slugify(\"\")` returns `\"\"`.\n- A test in `src/slug.test.ts` covers each case.",
+      "state": "open",
+      "labels": ["ready"]
+    }
+  ],
   "rows": [
     "V-BRANCH-02",
     "V-GIT-01"

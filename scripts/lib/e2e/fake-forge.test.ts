@@ -214,3 +214,58 @@ describe('row shape contract with recorded real rows', () => {
     expect(Object.keys(issueRow({ number: 1, title: 't' })).sort()).not.toEqual(readKeys(ISSUE_ROW_KEYS, renamed));
   });
 });
+
+describe('handle: gh porcelain routed to the REST handlers', () => {
+  test('issue view prints the seeded issue as JSON, and -R is ignored', () => {
+    const result = handle(seeded(2), ['issue', 'view', '2', '-R', 'acme/widgets', '--json', 'number,title,body,labels,state']);
+    expect(result.status).toBe(0);
+    expect(JSON.parse(result.stdout)).toMatchObject({ number: 2, title: 'Issue 2', state: 'open', labels: [{ name: 'blackhole/backlog' }] });
+    expect(result.write).toBeUndefined();
+  });
+
+  test('issue view without --json prints the title and body, and a missing issue is a 404', () => {
+    expect(handle(seeded(1), ['issue', 'view', '1']).stdout).toContain('Issue 1');
+    expect(handle(seeded(1), ['issue', 'view', '99'])).toMatchObject({ status: 1 });
+  });
+
+  test('pr create records the body so Closes #N is matchable, and prints the PR url', () => {
+    const result = handle(seeded(1), ['pr', 'create', '--title', 'Add slugify', '--body', 'Closes #1', '--head', 'blackhole/issue-1', '--base', 'main']);
+    expect(result.status).toBe(0);
+    expect(result.stdout.trim()).toBe('https://github.com/acme/widgets/pull/3');
+    expect(result.write).toMatchObject({ op: 'pr-create', number: 3, head: 'blackhole/issue-1', base: 'main', body: 'Closes #1' });
+    expect(JSON.stringify(result.write)).toContain('Closes #1');
+    expect(result.state.prs).toHaveLength(1);
+  });
+
+  test('pr create defaults the base to main and honours the short flags', () => {
+    const result = handle(seeded(1), ['pr', 'create', '-t', 'T', '-b', 'B', '-H', 'feat']);
+    expect(result.write).toMatchObject({ op: 'pr-create', head: 'feat', base: 'main', body: 'B' });
+  });
+
+  test('pr view and pr list read the created PR back', () => {
+    const created = handle(seeded(1), ['pr', 'create', '--title', 'T', '--body', 'Closes #1', '--head', 'feat']).state;
+    expect(JSON.parse(handle(created, ['pr', 'view', '3', '--json', 'number,title']).stdout)).toMatchObject({ number: 3, title: 'T' });
+    const list = JSON.parse(handle(created, ['pr', 'list', '--json', 'number,title']).stdout);
+    expect(list.map((p: { number: number }) => p.number)).toEqual([3]);
+    expect(JSON.parse(handle(created, ['pr', 'list', '--state', 'closed', '--json', 'number']).stdout)).toEqual([]);
+  });
+
+  test('pr create with a flag it cannot honour is unscripted rather than silently ignoring it', () => {
+    for (const extra of [['--body-file', 'x'], ['-F', 'x'], ['--fill'], ['--draft'], ['--label', 'bug'], ['--web']]) {
+      const result = handle(seeded(1), ['pr', 'create', '--title', 'T', '--head', 'feat', ...extra]);
+      expect(result.status).toBe(UNSCRIPTED_STATUS);
+      expect(result.state.prs).toHaveLength(0);
+    }
+  });
+
+  test('--repo is accepted like -R', () => {
+    const result = handle(seeded(1), ['pr', 'create', '--repo', 'acme/widgets', '--title', 'T', '--body', 'B', '--head', 'feat']);
+    expect(result.status).toBe(0);
+    expect(result.write).toMatchObject({ op: 'pr-create', head: 'feat' });
+  });
+
+  test('a porcelain command outside the subset stays unscripted', () => {
+    expect(handle(seeded(1), ['pr', 'merge', '3'])).toMatchObject({ status: UNSCRIPTED_STATUS });
+    expect(handle(seeded(1), ['issue', 'view'])).toMatchObject({ status: UNSCRIPTED_STATUS });
+  });
+});
