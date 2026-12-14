@@ -421,11 +421,12 @@ On release, park (`blocked-*`) and campaign end, also run `bun run "${BLACKHOLE_
 ## Initiative milestone claim and release (ADR-085)
 
 An initiative milestone is claimed once, at its plan start (`phase-plan.md` § Initiative milestone claim), through
-`bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/initiative-claim.ts --initiative <id> --milestone <M> --campaign-dir .blackhole`, which labels the
-survivors `in-progress:initiative`; it replaces the per-issue claim of § Lane claim and release for those issues.
-Dispatch the plan, implement and review steps only for issues the output lists as `claimed`. Release with
-`bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/initiative-claim.ts --initiative <id> --milestone <M> --release --campaign-dir .blackhole` when the
-milestone's PR merges or the milestone is abandoned.
+`bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/initiative-claim.ts --initiative <id> --milestone <M> --campaign-dir .blackhole [--lane <name>]`, which
+labels the survivors `in-progress:<lane>` under the host lane (`--lane`, `catchup.lane`, or `claude` by default); it
+replaces the per-issue claim of § Lane claim and release for those issues. Dispatch the plan, implement and review steps
+only for issues the output lists as `claimed`. Release with
+`bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/initiative-claim.ts --initiative <id> --milestone <M> --release --campaign-dir .blackhole [--lane <name>]`
+when the milestone's PR merges or the milestone is abandoned.
 
 ## Contract claim labels
 

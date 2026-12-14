@@ -10,7 +10,10 @@ import { applyMilestoneDrops, droppedSets, type MilestoneDropReason } from './wa
 // Just-in-time claim of one initiative milestone (ADR-085 § Claim timing): when its plan starts, each listed
 // issue is re-checked and labelled through the lane claim flow; one that left is dropped and the drop logged.
 
-export const INITIATIVE_LANE = 'initiative';
+export const DEFAULT_INITIATIVE_LANE = 'claude';
+
+/** Claim/release lane for an initiative milestone: explicit/configured host lane, else `claude` (matches `agent_claim.py`'s `blackhole/` mapping). */
+export const resolveInitiativeLane = (hostLane?: string | null): string => hostLane || DEFAULT_INITIATIVE_LANE;
 
 type Issues = Record<string, QueueIssue>;
 export type ClaimDeps = {
@@ -33,6 +36,7 @@ export async function claimMilestone(deps: ClaimDeps, args: ClaimArgs): Promise<
   if (unmerged.length) throw new Error(`milestone ${milestone} waits on ${unmerged.join(', ')}`);
 
   const { permanent, held } = droppedSets(m.dropped);
+  const claimLane = resolveInitiativeLane(args.hostLane);
   const lease: ClaimLease = { leaseHours: DEFAULT_CLAIM_LEASE_HOURS, guard: { ownLanes: [...ownLanes(args.hostLane)] } };
   const out: ClaimOutcome = { claimed: [], dropped: [], unsynced: [] };
   let heads: string[] | undefined;
@@ -48,7 +52,7 @@ export async function claimMilestone(deps: ClaimDeps, args: ClaimArgs): Promise<
         if (!held.has(n)) out.dropped.push({ issue: n, reason: 'claimed-elsewhere' });
         continue;
       }
-      const { verdict } = await deps.claim(n, INITIATIVE_LANE, user, lease);
+      const { verdict } = await deps.claim(n, claimLane, user, lease);
       if (verdict === 'HELD') {
         if (!held.has(n)) out.dropped.push({ issue: n, reason: 'claimed-elsewhere' });
       } else if (verdict === 'CLOSED') out.dropped.push({ issue: n, reason: 'closed' });
