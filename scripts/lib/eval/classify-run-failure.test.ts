@@ -13,6 +13,11 @@ describe('classifyRunFailure', () => {
     expect(classifyRunFailure('', `${allowed}\n${ok}\n`)).toBeNull();
   });
 
+  test('an allowed_warning rate_limit_event (near the limit, still allowed) is not an infra failure', () => {
+    const warning = line({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed_warning' } });
+    expect(classifyRunFailure('', `${warning}\n${ok}\n`)).toBeNull();
+  });
+
   test('a non-allowed rate_limit_event is quota', () => {
     const rejected = line({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected' } });
     expect(classifyRunFailure('', `${rejected}\n${ok}\n`)).toBe('quota');

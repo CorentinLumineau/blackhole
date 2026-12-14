@@ -30,7 +30,7 @@ export function classifyRunFailure(stderr: string, stdout: string): InfraKind | 
     }
     if (obj.type === 'rate_limit_event') {
       const info = obj.rate_limit_info as { status?: unknown } | undefined;
-      if (info && typeof info.status === 'string' && info.status !== 'allowed') structured ??= 'quota';
+      if (info && typeof info.status === 'string' && !info.status.startsWith('allowed')) structured ??= 'quota';
     } else if (obj.type === 'result' && obj.is_error === true) {
       const text = [obj.result, obj.error].filter((v) => typeof v === 'string').join('\n');
       structured ??= classifyInfraFailure(text);
