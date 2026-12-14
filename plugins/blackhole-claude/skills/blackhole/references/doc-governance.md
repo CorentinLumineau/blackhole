@@ -97,7 +97,7 @@ The lifecycle keys, the archive terminus and the index columns are data, not pro
 `scripts/lib/doc-contract.ts` (`resolveDocContract`) resolves one contract per campaign. The
 first valid file wins, in this order: the consumer's own `documentation/schema/doc-contract.json`,
 the installed mercure's `schemas/doc-contract.json` under its plugin root (located through
-`scripts/lib/plugin-drift.ts` and `CLAUDE_CONFIG_DIR`), then the bundled `scripts/lib/doc-contract.default.json`. A file that is not
+`scripts/lib/plugin-drift.ts` and the host config directory), then the bundled `scripts/lib/doc-contract.default.json`. A file that is not
 valid JSON, carries a wrong type, a higher major `schema_version` or an absolute or `..` archive
 prefix is rejected with a reason and the next candidate is tried; it never fails the run. Unknown
 keys are ignored, and a section a file omits takes the bundled value. The optional

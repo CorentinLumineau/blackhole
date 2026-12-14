@@ -53,7 +53,7 @@ Outside `.blackhole/`, the peer campaign registry (ADR-057) lives in the clone's
 `<git common dir>/blackhole/campaigns/<session>.json`: one heartbeat record per live campaign
 session, shared by every worktree of the clone, written only by `scripts/peer-campaigns.ts`. It
 is local and never on the state branch; this session's own id is the host session id
-(`CLAUDE_CODE_SESSION_ID`) where the host sets one, else `.tmp/campaign-session.json`; a
+(the host-provided session id) where the host sets one, else `.tmp/campaign-session.json`; a
 host-scoped session records itself in `.tmp/campaign-last-session.json` (see `multitask-mode.md`
 § Peer campaign registry).
 
@@ -423,7 +423,7 @@ instead of `plugin_update=current`. `bootstrap` also refreshes the file when
 `run-context.ts` writes `run-context.json` (not with `--no-write`).
 
 The advisory line is one sentence: `update available: X -> Y; run /plugin update, then
-/reload-plugins at the next wave boundary`. Never applied mid-wave. The file also carries `host_install` (`running`, `newest`, `newest_source`, `behind`, `installed_versions`, `cached_versions`, `warning`): sanitized `~/.claude/plugins` install drift, readable inside a sandbox that cannot see the home directory and holding no host paths. It is informational only; the top-level `behind` and `detail` stay release-tag only. Visibility only: no ledger
+/reload-plugins at the next wave boundary`. Never applied mid-wave. The file also carries `host_install` (`running`, `newest`, `newest_source`, `behind`, `installed_versions`, `cached_versions`, `warning`): sanitized host plugin-directory install drift, readable inside a sandbox that cannot see the home directory and holding no host paths. It is informational only; the top-level `behind` and `detail` stay release-tag only. Visibility only: no ledger
 append, no phase gate. `campaign-status.ts` surfaces `detail` on the launch summary (`warnings`
 and `--json`) and on the status page Plugin row when the file is present.
 

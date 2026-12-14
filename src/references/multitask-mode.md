@@ -169,7 +169,7 @@ record names the worktree, host, role, `manager_session`, turn and `claims[]`: e
 queue entry that is `in-flight`, or carries a `pr` and is not held for a peer
 (`another session:`, [forge-sync.md](forge-sync.md) § Queue builder script). It stays live for 40 minutes after its last
 heartbeat, the same lease as § Grant lease. This session's own id is the host session id
-(`CLAUDE_CODE_SESSION_ID`) where the host sets one, so two sessions running one campaign directory
+(the host-provided session id) where the host sets one, so two sessions running one campaign directory
 keep two records and each sees the other as a peer. Every record carries the host process id
 (`CLAUDE_PID`) when the host sets one, and a host-scoped session writes its id to `.blackhole/.tmp/campaign-last-session.json`.
 Where the host sets no session id, the id lives in `.blackhole/.tmp/campaign-session.json`, which

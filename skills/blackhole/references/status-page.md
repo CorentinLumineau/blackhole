@@ -90,7 +90,7 @@ plugin version, and the Roadmap row — the same top ranks and held lines as the
 ## Refresh procedure
 
 0. Where Claude Code subagent transcripts are on disk, record the runtime worker cost first:
-   `bun run scripts/worker-context-report.ts --transcripts <the project's ~/.claude/projects directory> --record`
+   `bun run scripts/worker-context-report.ts --transcripts <the project's host transcripts directory> --record`
    (median first-turn context, spawns per merged PR, fix-round respawns; the report writes
    `worker-context.json`, which the status view reads). Skip it when no transcript directory is known: the view then shows no worker figures.
 1. Render the view for this harness. Claude Code publishes a live **Data dashboard** fed by
@@ -202,7 +202,7 @@ appears by name under Other config.
 (`usage-source.ts`; the host `run-context.json` records, else the environment's; Cursor has none, so
 the panel says `usage not probed — <reason>`): on Claude, the rate-limit cache
 `pace-gate.ts` and `usage-budget.ts` read (`resolveRateLimitCachePath`: `resource_policy.pace.cache_path`,
-else `$CLAUDE_CONFIG_DIR/cache/rate-limits.json`, else `~/.claude/cache/rate-limits.json`; stale past the pace gate's fixed `600` s max age) and
+else `cache/rate-limits.json` under the host config directory; stale past the pace gate's fixed `600` s max age) and
 shows: the **5-hour** % and reset, only when the plan has a current five_hour window (a weekly-only
 plan shows no 5-hour row); the **Weekly** % and reset; **Workers allowed** with the
 `workersAllowed()` verdict and its first reason (`unavailable` with `parallel_max` when

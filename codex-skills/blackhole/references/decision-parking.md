@@ -119,7 +119,7 @@ Schema and fixture: `pending-decisions.ts`, `fixtures/decision-parking/pending-d
    `repo`, a forge other than GitHub, or a forge error), the Decisions line says `owner-gated PRs unchecked — forge unavailable (<reason>)`, never a
    bare `none`.
 3. Ask each entry of `cards` (at most four questions, the most-blocking first) as **one**
-   AskUserQuestion call (or one set of decision cards, `project-thread-mode.md`), the recommended
+   question-tool call (or one set of decision cards, `project-thread-mode.md`), the recommended
    option first; more than four decisions means more cards, never a dropped question.
    A card that carries `landed` blocks an issue that merged or closed while the question waited,
    often settled by a parallel session: the question names each landed issue with its status and
