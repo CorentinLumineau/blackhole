@@ -300,6 +300,14 @@ describe('buildClaudeArgs (hermetic recording)', () => {
     expect(after('--setting-sources')).toBe('project');
   });
 
+  it('grants an explicit tool allowlist without bypassing permissions', () => {
+    const allowed = args.slice(args.indexOf('--allowedTools') + 1, args.indexOf('--allowedTools') + 2)[0];
+    expect(allowed.split(',')).toEqual(expect.arrayContaining(['Bash(git *)', 'Bash(gh *)', 'Bash(bun *)', 'Read', 'Edit', 'Write', 'Glob', 'Grep']));
+    expect(after('--permission-mode')).toBe('acceptEdits');
+    expect(args).not.toContain('--dangerously-skip-permissions');
+    expect(args.join(' ')).not.toContain('bypassPermissions');
+  });
+
   it('keeps the plugin under test, the model and the prompt, and never skips credential reads', () => {
     expect(after('--plugin-dir')).toBe('/repo/plugins/blackhole-claude');
     expect(after('--model')).toBe('sonnet');

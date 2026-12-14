@@ -20,11 +20,11 @@
         "modelId": "claude-sonnet-4-5",
         "recordedOn": "2026-12-11"
       },
-      "inputHash": "sha256:4401ef2d582022bdf15dbd6b767567a24fcb1be3c27bcdc9356d17421589a144",
+      "inputHash": "sha256:0a70f24896aa168a7ee55527a4960e73c5892a906a7f54a2db56672d227439f1",
       "inputs": {
         "composed:src/agents/implementer.md": "sha256:cbf21ae9ac28cad3a3242c06f0e84574123067938769da000a4cbafd298a385b",
         "composed:src/agents/reviewer.md": "sha256:6db4776221504b8d419cccc6eb50d823d965ec8aa9c4c2d8b61696b083bdf722",
-        "fixtures/evals/workers/implementer-tdd-and-branch/fixture.json": "sha256:766c7a3c20ac6c7ae8897a26efa3bac80fd253125f0a7997dbf1e6d1f183ce33",
+        "fixtures/evals/workers/implementer-tdd-and-branch/fixture.json": "sha256:413cb5ae216691e3e875483bb942e29e95b67f12850f87176e993840a3103d02",
         "src/references/audit-modules/08-docs-only-execution-mode.md": "sha256:5160d403a1d82880a4b0ca7505b9242ddb43ff8c69cbef214c6d8f244899bd60",
         "src/references/audit-modules/10-companion-file-audit.md": "sha256:705b92a41b17a9b71c3b29b6f47550a60940ce040a6053ab15a918c2df28ca41",
         "src/references/audit-modules/13-recheck-mode-compliance.md": "sha256:f160a39f8bf1facc1cb19d6f5605aebe7d18b25e548a3a07432f516cf646e0e3",

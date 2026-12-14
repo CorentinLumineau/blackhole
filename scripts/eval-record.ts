@@ -47,6 +47,10 @@ export interface ClaudeRunResponse {
 
 export type ClaudeRunner = (req: ClaudeRunRequest) => Promise<ClaudeRunResponse> | ClaudeRunResponse;
 
+/** Tools a recorded worker may use unprompted: `-p` has no one to approve a prompt and user settings
+ *  (the usual allowlist) are not loaded. File edits stay under `acceptEdits`; nothing bypasses permissions. */
+const RECORD_ALLOWED_TOOLS = ['Bash(git *)', 'Bash(gh *)', 'Bash(bun *)', 'Read', 'Edit', 'Write', 'Glob', 'Grep'];
+
 /**
  * Argv for a hermetic recording run: the plugin under test is the only plugin, no MCP server and
  * no user/local settings load. Credentials still resolve (`--bare` would skip them).
@@ -69,6 +73,10 @@ export function buildClaudeArgs(req: ClaudeRunRequest): string[] {
     '{"mcpServers":{}}',
     '--setting-sources',
     'project',
+    '--allowedTools',
+    RECORD_ALLOWED_TOOLS.join(','),
+    '--permission-mode',
+    'acceptEdits',
   ];
 }
 
