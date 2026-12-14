@@ -1,6 +1,6 @@
 import { isNotFound, runGhApi, runGhApiAsync, runGhApiRestJson, runGhApiRestJsonAsync, type GhSpawnResult } from './cli.ts';
 import { repoPathFromOrigin } from '../forge-detection.ts';
-import type { ForgeCheck, ForgeIssue, ForgePr, IssueListFilter, PrChangeBaseResult, PrUpdateBranchResult } from './types.ts';
+import { sizeFacts, type ForgeCheck, type ForgeIssue, type ForgePr, type IssueListFilter, type PrChangeBaseResult, type PrUpdateBranchResult } from './types.ts';
 
 // GitHub REST rows and their mapping to the forge types (ADR-048). Pure mappers are exported so
 // any channel that already holds REST-shaped JSON (an MCP tool result saved to a file, a fixture)
@@ -32,6 +32,9 @@ export type RestPrRow = {
   merged_at: string | null;
   labels?: Array<{ name: string } | string>;
   mergeable?: boolean | null;
+  additions?: number;
+  deletions?: number;
+  changed_files?: number;
 };
 
 export type RestPrFile = { filename: string; previous_filename?: string };
@@ -123,6 +126,7 @@ export const mapRestPr = (row: RestPrRow): ForgePr => ({
   mergedAt: row.merged_at,
   labels: row.labels?.map((l) => (typeof l === 'string' ? l : l.name)),
   mergeable: row.mergeable,
+  ...sizeFacts(row.additions, row.deletions, row.changed_files),
 });
 
 /**

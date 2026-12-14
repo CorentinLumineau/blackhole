@@ -9,7 +9,7 @@ import { buildComparison, pilotFactsFromForge, renderComparison, type PilotInput
 
 // Usage: bun run scripts/pilot-comparison.ts [--prs <file>] [--campaign-dir <dir>] [--queue <path>] [--ledger <path>] [--json]
 // Read-only: prints initiative-milestone PRs against singleton PRs; exit 0, 1 on a missing input or a failed forge read, 2 on bad usage.
-// Without --prs the merged PRs are read through the forge adapter of `<campaign-dir>/config.json`; lines, files and CI reds are then n/a.
+// Without --prs the merged PRs are read through the forge adapter of `<campaign-dir>/config.json`; lines and files come from each PR's view (n/a where the backend reports none) and CI reds from its checks.
 const usage = 'usage: pilot-comparison.ts [--prs <file>] [--campaign-dir <dir>] [--queue <path>] [--ledger <path>] [--json]';
 
 export type ForgeModeOptions = { adapter?: ForgeAdapter; queue?: string; ledger?: string; json?: boolean };
@@ -40,7 +40,10 @@ export async function runForgeMode(campaignDir: string, opts: ForgeModeOptions =
     if (!resolved.ok) throw new Error(resolved.error);
     adapter = createForgeAdapter({ repo: config.repo, forge: resolved.forge });
   }
-  return render({ prs: await pilotFactsFromForge(adapter), ...inputs }, opts.json);
+  const prs = await pilotFactsFromForge(adapter, undefined, (failed, merged) =>
+    process.stderr.write(`pilot-comparison: ${failed}/${merged} merged-PR reads failed; lines, files and CI reds sum only the PRs that were read\n`),
+  );
+  return render({ prs, ...inputs }, opts.json);
 }
 
 async function main(): Promise<void> {
