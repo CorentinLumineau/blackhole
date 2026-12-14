@@ -4,7 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import type { Initiative, QueueIssue } from './campaign-status/types.ts';
 import { claimIssue, type ClaimOps, type ClaimSnapshot } from './forge-adapter/claim.ts';
-import { applyClaim, claimMilestone, reusableArtifacts, type ClaimDeps } from './initiative-claim.ts';
+import { applyClaim, claimMilestone, DEFAULT_INITIATIVE_LANE, resolveInitiativeLane, reusableArtifacts, type ClaimDeps } from './initiative-claim.ts';
 import { validateStateWrite } from './state-write-guard.ts';
 
 const entry = (over: Record<string, unknown> = {}): QueueIssue => ({ status: 'ready', ...over }) as QueueIssue;
@@ -97,17 +97,52 @@ describe('remote branch probe', () => {
 });
 
 describe('claim', () => {
-  test('free issues are claimed in the initiative lane, in listed order, one at a time', async () => {
+  test('resolveInitiativeLane returns the host lane when set and defaults to claude', () => {
+    expect(DEFAULT_INITIATIVE_LANE).toBe('claude');
+    expect(resolveInitiativeLane()).toBe('claude');
+    expect(resolveInitiativeLane(null)).toBe('claude');
+    expect(resolveInitiativeLane('')).toBe('claude');
+    expect(resolveInitiativeLane('claude')).toBe('claude');
+    expect(resolveInitiativeLane('antigravity')).toBe('antigravity');
+    expect(resolveInitiativeLane('cursor')).toBe('cursor');
+  });
+  test('free issues are claimed in the default claude lane when hostLane is unset, in listed order, one at a time', async () => {
     const f = fake();
     const out = await claimMilestone(f.deps, base());
     expect(out.claimed).toEqual([1, 2, 3]);
-    expect(f.calls).toEqual([[1, 'initiative', 'me'], [2, 'initiative', 'me'], [3, 'initiative', 'me']]);
+    expect(f.calls).toEqual([[1, 'claude', 'me'], [2, 'claude', 'me'], [3, 'claude', 'me']]);
   });
-  test('the real flow writes label in-progress:initiative', async () => {
-    const labels: string[] = [];
-    const ops: ClaimOps = { read: async () => ({ state: 'OPEN', labels, assignees: ['me'] }), prActivity: async () => null, ensureLabel: async () => {}, labelAdd: async (_i, l) => void labels.push(l), labelRemove: async () => {}, assign: async () => {}, unassign: async () => {} };
-    await claimIssue(ops, 1, 'initiative', 'me');
-    expect(labels).toEqual(['in-progress:initiative']);
+  test('free issues are claimed in the explicit host lane when hostLane is set', async () => {
+    const f = fake();
+    const out = await claimMilestone(f.deps, { ...base(), hostLane: 'antigravity' });
+    expect(out.claimed).toEqual([1, 2, 3]);
+    expect(f.calls).toEqual([[1, 'antigravity', 'me'], [2, 'antigravity', 'me'], [3, 'antigravity', 'me']]);
+  });
+  test('the real flow writes label in-progress:<hostLane> (default claude, or explicit host lane)', async () => {
+    const recordLabels = (initial: Record<number, string[]> = {}) => {
+      const state: Record<number, string[]> = { 1: [...(initial[1] ?? [])], 2: [...(initial[2] ?? [])], 3: [...(initial[3] ?? [])] };
+      const claim: ClaimDeps['claim'] = (issue, lane, user, lease) => {
+        const ops: ClaimOps = {
+          read: async () => ({ state: 'OPEN', labels: [...state[issue]], assignees: ['me'] }),
+          prActivity: async () => null,
+          ensureLabel: async () => {},
+          labelAdd: async (_i, l) => void state[issue].push(l),
+          labelRemove: async () => {},
+          assign: async () => {},
+          unassign: async () => {},
+        };
+        return claimIssue(ops, issue, lane, user, lease);
+      };
+      return { state, claim };
+    };
+
+    const def = recordLabels();
+    await claimMilestone({ claim: def.claim, remoteBranches: async () => [] }, base());
+    expect(def.state).toEqual({ 1: ['in-progress:claude'], 2: ['in-progress:claude'], 3: ['in-progress:claude'] });
+
+    const ag = recordLabels();
+    await claimMilestone({ claim: ag.claim, remoteBranches: async () => [] }, { ...base(), hostLane: 'antigravity' });
+    expect(ag.state).toEqual({ 1: ['in-progress:antigravity'], 2: ['in-progress:antigravity'], 3: ['in-progress:antigravity'] });
   });
 });
 

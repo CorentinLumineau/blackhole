@@ -88,13 +88,15 @@ The milestone must be eligible as for wave planning (initiative `active`, milest
 dependencies `merged`) or the script exits 1 and labels nothing. Per listed issue, in order: absent from the
 queue is `unsynced`; done is dropped `closed`; naming another initiative or milestone is `moved`; a remote head
 naming the issue (not the initiative's own `initiative/<id>-` branches) is `claimed-elsewhere`, and an
-unreadable `git ls-remote` fails the run; else `ForgeAdapter.claim(issue, 'initiative')` labels it
-`in-progress:initiative` (`HELD` drops `claimed-elsewhere`, `CLOSED` drops `closed`). The host lane's own `agent:*` / `in-progress:*`
-labels (from `catchup.lane`, `--lane <name>`, or the legacy claude/blackhole fallback) are not held: they count
-as own through `ClaimGuard.ownLanes`. Claimed entries gain
+unreadable `git ls-remote` fails the run; else `ForgeAdapter.claim(issue, lane)` labels it
+`in-progress:<lane>` under the host lane (`--lane <name>`, `catchup.lane`, else `claude`, matching
+`agent_claim.py`'s `blackhole/` → `claude` mapping; `HELD` drops `claimed-elsewhere`, `CLOSED` drops `closed`).
+The host lane's own `agent:*` / `in-progress:*` labels (from `catchup.lane`, `--lane <name>`, or the legacy
+claude/blackhole fallback) are not held: they count as own through `ClaimGuard.ownLanes`. Claimed entries gain
 `initiative` and `milestone_id`, the milestone becomes `in-flight`, each drop is logged in `dropped` and
 `issues` is never edited. The output lists each claimed issue's existing plan, design note and staged
-manifest under `reuse`. `--release` removes the label and writes nothing.
+manifest under `reuse`. `--release` removes that host-lane `in-progress:<lane>` label (`--lane`, `catchup.lane`,
+else `claude`) and writes nothing.
 
 ## Alternatives Considered
 
@@ -125,3 +127,11 @@ manifest under `reuse`. `--release` removes the label and writes nothing.
   issue `claimed-elsewhere`. A `claimed-elsewhere` drop is transient: it keeps the milestone pending and the next
   claim run re-evaluates it (re-claimed if freed, replaced by `closed` if closed). Only permanent drops (`closed`,
   `moved`) close a milestone. The claim label stays `in-progress:initiative` (claiming under the host lane is tracked in #2360).
+- 2026-12-14 (#2360): `scripts/initiative-claim.ts` claims and releases milestone issues under the resolved host lane
+  (`--lane <name>`, else `catchup.lane`, else `claude`) instead of the fixed `initiative` lane, replacing
+  `INITIATIVE_LANE` with `DEFAULT_INITIATIVE_LANE = 'claude'` and `resolveInitiativeLane(hostLane)`. Milestone PRs
+  opened on the campaign implementer's branch (`blackhole/issue-N` for the default `claude` lane, or `<lane>/issue-N`
+  for an explicit host lane) now match `agent_claim.py enforce --apply` without manual label edits. The alternative
+  (Option 2: exempting `in-progress:initiative` in `agent_claim.py`) was rejected because it would diverge from
+  `contributor-contract.json`'s canonical lane list and weaken cross-lane mutual exclusion by letting any lane PR
+  override an initiative claim.

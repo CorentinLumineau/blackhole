@@ -5,7 +5,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { runInitiativeClaim } from './initiative-claim.ts';
 import { UsageError } from './lib/claim-cli.ts';
-import { claimIssue, type ClaimOps, type ClaimSnapshot } from './lib/forge-adapter/claim.ts';
+import { claimIssue, releaseIssue, type ClaimOps, type ClaimSnapshot } from './lib/forge-adapter/claim.ts';
 import type { ClaimLease, ForgeAdapter } from './lib/forge-adapter/types.ts';
 
 let dir: string;
@@ -37,38 +37,47 @@ describe('runInitiativeClaim', () => {
     const f = fakeAdapter({ 2: 'CLOSED' });
     const out = await runInitiativeClaim(args(), { adapter: f.adapter, remoteBranches: noHeads });
     expect(out).toEqual({ initiative: 'x', milestone: 'M1', claimed: [1], dropped: [{ issue: 2, reason: 'closed' }], unsynced: [], reuse: { 1: [path.join(dir, 'plans/issue-1.md')] } });
+    expect(f.calls.map((c) => [c[0], c[1], c[2]])).toEqual([['claim', 1, 'claude'], ['claim', 2, 'claude']]);
     const q = JSON.parse(fs.readFileSync(queuePath(), 'utf8'));
     expect(q.issues['1']).toMatchObject({ initiative: 'x', milestone_id: 'M1' });
     expect(q.initiatives.x.milestones[0]).toMatchObject({ status: 'in-flight', dropped: [{ issue: 2, reason: 'closed' }] });
   });
 
-  test('reads catchup.lane from config and treats host agent:<lane> as own, while --lane overrides it', async () => {
-    const adapterWith = (snaps: Record<number, Partial<ClaimSnapshot>>) =>
-      ({
-        claim: async (issue: number, lane: string, user: string, lease?: ClaimLease) => {
-          const s = { state: 'OPEN' as const, labels: [] as string[], assignees: [] as string[], ...snaps[issue] };
-          const ops: ClaimOps = {
-            read: async () => ({ state: s.state, labels: [...s.labels], assignees: [...s.assignees] }),
-            prActivity: async () => null,
-            ensureLabel: async () => {},
-            labelAdd: async (_i, l) => void s.labels.push(l),
-            labelRemove: async () => {},
-            assign: async (_i, u) => void s.assignees.push(u),
-            unassign: async () => {},
-          };
-          return claimIssue(ops, issue, lane, user, lease);
-        },
-        release: async () => ({ verdict: 'NOT-HELD' }),
+  test('reads catchup.lane from config and claims under it (treating host agent:<lane> as own), while --lane overrides it', async () => {
+    const adapterWith = (snaps: Record<number, Partial<ClaimSnapshot>>) => {
+      const store: Record<number, { state: 'OPEN' | 'CLOSED'; labels: string[]; assignees: string[] }> = {};
+      const stateOf = (issue: number) => (store[issue] ??= { state: 'OPEN', labels: [], assignees: [], ...snaps[issue], labels: [...(snaps[issue]?.labels ?? [])], assignees: [...(snaps[issue]?.assignees ?? [])] });
+      const opsFor = (issue: number): ClaimOps => {
+        const s = stateOf(issue);
+        return {
+          read: async () => ({ state: s.state, labels: [...s.labels], assignees: [...s.assignees] }),
+          prActivity: async () => null,
+          ensureLabel: async () => {},
+          labelAdd: async (_i, l) => void (!s.labels.includes(l) && s.labels.push(l)),
+          labelRemove: async (_i, l) => void (s.labels = s.labels.filter((x) => x !== l)),
+          assign: async (_i, u) => void (!s.assignees.includes(u) && s.assignees.push(u)),
+          unassign: async (_i, u) => void (s.assignees = s.assignees.filter((x) => x !== u)),
+        };
+      };
+      const adapter = {
+        claim: async (issue: number, lane: string, user: string, lease?: ClaimLease) => claimIssue(opsFor(issue), issue, lane, user, lease),
+        release: async (issue: number, lane: string) => releaseIssue(opsFor(issue), issue, lane, 'me'),
         viewerLogin: async () => 'me',
-      }) as unknown as ForgeAdapter;
+      } as unknown as ForgeAdapter;
+      return { adapter, labelsOf: (issue: number) => [...stateOf(issue).labels] };
+    };
 
     write({}, {}, { catchup: { lane: 'claude' } });
-    const fromConfig = await runInitiativeClaim(args(), { adapter: adapterWith({ 1: { labels: ['agent:claude'] }, 2: { labels: ['agent:cursor'] } }), remoteBranches: noHeads });
+    const cfgForge = adapterWith({ 1: { labels: ['agent:claude'] }, 2: { labels: ['agent:cursor'] } });
+    const fromConfig = await runInitiativeClaim(args(), { adapter: cfgForge.adapter, remoteBranches: noHeads });
     expect(fromConfig).toMatchObject({ claimed: [1], dropped: [{ issue: 2, reason: 'claimed-elsewhere' }] });
+    expect(cfgForge.labelsOf(1)).toEqual(['agent:claude', 'in-progress:claude']);
 
     write({}, {}, { catchup: { lane: 'claude' } });
-    const fromFlag = await runInitiativeClaim(args('--lane', 'cursor'), { adapter: adapterWith({ 1: { labels: ['agent:claude'] }, 2: { labels: ['agent:cursor'] } }), remoteBranches: noHeads });
+    const flagForge = adapterWith({ 1: { labels: ['agent:claude'] }, 2: { labels: ['agent:cursor'] } });
+    const fromFlag = await runInitiativeClaim(args('--lane', 'cursor'), { adapter: flagForge.adapter, remoteBranches: noHeads });
     expect(fromFlag).toMatchObject({ claimed: [2], dropped: [{ issue: 1, reason: 'claimed-elsewhere' }] });
+    expect(flagForge.labelsOf(2)).toEqual(['agent:cursor', 'in-progress:cursor']);
   });
 
   test('a one-issue milestone whose issue is claimed-elsewhere stays pending in queue.json', async () => {
@@ -80,13 +89,22 @@ describe('runInitiativeClaim', () => {
     expect(q.initiatives.x.milestones[0]).toMatchObject({ status: 'pending', dropped: [{ issue: 1, reason: 'claimed-elsewhere' }] });
   });
 
-  test('--release releases each entry of the milestone and leaves queue.json byte-identical', async () => {
+  test('--release releases each entry of the milestone under the resolved host lane and leaves queue.json byte-identical', async () => {
     write({ issues: { 1: { status: 'in-flight', initiative: 'x', milestone_id: 'M1' }, 2: { status: 'ready' } } });
     const before = fs.readFileSync(queuePath(), 'utf8');
     const f = fakeAdapter();
     expect(await runInitiativeClaim(args('--release'), { adapter: f.adapter })).toEqual({ initiative: 'x', milestone: 'M1', released: [1] });
-    expect(f.calls).toEqual([['release', 1, 'initiative']]);
+    expect(f.calls).toEqual([['release', 1, 'claude']]);
     expect(fs.readFileSync(queuePath(), 'utf8')).toBe(before);
+
+    write({ issues: { 1: { status: 'in-flight', initiative: 'x', milestone_id: 'M1' }, 2: { status: 'ready' } } }, {}, { catchup: { lane: 'antigravity' } });
+    const fCfg = fakeAdapter();
+    expect(await runInitiativeClaim(args('--release'), { adapter: fCfg.adapter })).toEqual({ initiative: 'x', milestone: 'M1', released: [1] });
+    expect(fCfg.calls).toEqual([['release', 1, 'antigravity']]);
+
+    const fFlag = fakeAdapter();
+    expect(await runInitiativeClaim(args('--release', '--lane', 'cursor'), { adapter: fFlag.adapter })).toEqual({ initiative: 'x', milestone: 'M1', released: [1] });
+    expect(fFlag.calls).toEqual([['release', 1, 'cursor']]);
   });
 
   test.each([
@@ -129,5 +147,98 @@ describe('runInitiativeClaim', () => {
     write();
     const r = spawnSync('bun', ['run', path.join(import.meta.dir, 'initiative-claim.ts'), '--campaign-dir', dir], { encoding: 'utf8' });
     expect(r.status).toBe(2);
+  });
+});
+
+describe('agent_claim.py enforce --apply integration', () => {
+  const memoryForge = (initial: Record<number, string[]> = {}) => {
+    const store: Record<number, { state: 'OPEN' | 'CLOSED'; labels: string[]; assignees: string[] }> = {};
+    const stateOf = (issue: number) => (store[issue] ??= { state: 'OPEN', labels: [...(initial[issue] ?? [])], assignees: [] });
+    const opsFor = (issue: number): ClaimOps => {
+      const s = stateOf(issue);
+      return {
+        read: async () => ({ state: s.state, labels: [...s.labels], assignees: [...s.assignees] }),
+        prActivity: async () => null,
+        ensureLabel: async () => {},
+        labelAdd: async (_i, l) => void (!s.labels.includes(l) && s.labels.push(l)),
+        labelRemove: async (_i, l) => void (s.labels = s.labels.filter((x) => x !== l)),
+        assign: async (_i, u) => void (!s.assignees.includes(u) && s.assignees.push(u)),
+        unassign: async (_i, u) => void (s.assignees = s.assignees.filter((x) => x !== u)),
+      };
+    };
+    const adapter = {
+      claim: async (issue: number, lane: string, user: string, lease?: ClaimLease) => claimIssue(opsFor(issue), issue, lane, user, lease),
+      release: async (issue: number, lane: string) => releaseIssue(opsFor(issue), issue, lane, 'me'),
+      viewerLogin: async () => 'me',
+    } as unknown as ForgeAdapter;
+    const labelsSnapshot = () => Object.fromEntries(Object.entries(store).map(([k, v]) => [k, [...v.labels]]));
+    return { adapter, labelsSnapshot };
+  };
+
+  const enforcePr = (issues: Record<string, string[]>, pr: { number: number; ref: string; body: string }) => {
+    const script = `
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import agent_claim as ac
+payload = json.loads(sys.argv[2])
+issues = {int(k): list(v) for k, v in payload["issues"].items()}
+pr = payload["pr"]
+class FakeGh(ac.Gh):
+    def __init__(self):
+        self.added = []
+        super().__init__(lambda a, s=None: (_ for _ in ()).throw(AssertionError(f"unexpected gh {a}")))
+    def labels_of_issue(self, repo, issue): return list(issues.get(issue, []))
+    def label_exists(self, repo, name): return False
+    def add_label(self, repo, number, name):
+        self.added.append([number, name])
+        issues.setdefault(number, []).append(name)
+    def pr(self, repo, number): return {"number": number, "head": {"ref": pr["ref"]}, "body": pr["body"]}
+gh = FakeGh()
+code = ac.main(["enforce", "--repo", "o/r", "--pr", str(pr["number"]), "--apply"], gh=gh)
+print(json.dumps({"code": code, "added": gh.added, "issues": issues}))
+`;
+    const r = spawnSync('python3', ['-B', '-c', script, import.meta.dir, JSON.stringify({ issues, pr })], { encoding: 'utf8' });
+    expect(r.status).toBe(0);
+    const lines = r.stdout.trim().split('\n');
+    const result = JSON.parse(lines[lines.length - 1]) as { code: number; added: [number, string][]; issues: Record<string, string[]> };
+    return { ...result, stderr: r.stderr };
+  };
+
+  test('default claude lane labels pass enforce --apply for a blackhole/ milestone PR and still reject a foreign cursor/ PR', async () => {
+    write();
+    const forge = memoryForge({ 1: ['ready'], 2: ['ready'] });
+    const out = await runInitiativeClaim(args(), { adapter: forge.adapter, remoteBranches: noHeads });
+    expect(out).toMatchObject({ claimed: [1, 2], dropped: [] });
+    expect(forge.labelsSnapshot()).toEqual({ 1: ['ready', 'in-progress:claude'], 2: ['ready', 'in-progress:claude'] });
+
+    const ownPr = enforcePr(forge.labelsSnapshot(), { number: 42, ref: 'blackhole/issue-1', body: 'Closes #1\nCloses #2' });
+    expect(ownPr.code).toBe(0);
+    expect(ownPr.added).toEqual([]);
+
+    const foreignPr = enforcePr(forge.labelsSnapshot(), { number: 43, ref: 'cursor/issue-1', body: 'Closes #1' });
+    expect(foreignPr.code).toBe(1);
+    expect(foreignPr.added).toEqual([]);
+    expect(foreignPr.stderr).toContain('in-progress:claude');
+  });
+
+  test('host lane antigravity labels pass enforce --apply for an antigravity/ milestone PR, reject cursor/, and clear on --release', async () => {
+    write({}, {}, { catchup: { lane: 'antigravity' } });
+    const forge = memoryForge({ 1: ['ready'], 2: ['ready'] });
+    const out = await runInitiativeClaim(args(), { adapter: forge.adapter, remoteBranches: noHeads });
+    expect(out).toMatchObject({ claimed: [1, 2], dropped: [] });
+    expect(forge.labelsSnapshot()).toEqual({ 1: ['ready', 'in-progress:antigravity'], 2: ['ready', 'in-progress:antigravity'] });
+
+    const ownPr = enforcePr(forge.labelsSnapshot(), { number: 52, ref: 'antigravity/issue-1', body: 'Closes #1\nCloses #2' });
+    expect(ownPr.code).toBe(0);
+    expect(ownPr.added).toEqual([]);
+
+    const foreignPr = enforcePr(forge.labelsSnapshot(), { number: 53, ref: 'cursor/issue-1', body: 'Closes #1' });
+    expect(foreignPr.code).toBe(1);
+    expect(foreignPr.added).toEqual([]);
+    expect(foreignPr.stderr).toContain('in-progress:antigravity');
+
+    const released = await runInitiativeClaim(args('--release'), { adapter: forge.adapter });
+    expect(released).toEqual({ initiative: 'x', milestone: 'M1', released: [1, 2] });
+    expect(forge.labelsSnapshot()).toEqual({ 1: ['ready'], 2: ['ready'] });
   });
 });

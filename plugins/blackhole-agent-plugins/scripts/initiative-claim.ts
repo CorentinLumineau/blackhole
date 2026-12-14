@@ -6,15 +6,16 @@ import type { QueueJson } from './lib/campaign-status/types.ts';
 import { claimAdapter, loadClaimConfig, resolveCampaignDir, runClaimCli, UsageError } from './lib/claim-cli.ts';
 import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
-import { applyClaim, claimMilestone, INITIATIVE_LANE, reusableArtifacts } from './lib/initiative-claim.ts';
+import { applyClaim, claimMilestone, resolveInitiativeLane, reusableArtifacts } from './lib/initiative-claim.ts';
 import { LANE_NAME, readLaneConfig } from './lib/lane.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
 
 // Usage: bun run scripts/initiative-claim.ts --initiative <id> --milestone <id> [--campaign-dir <dir>] [--lane <name>] [--user <login>] [--release]
 // Claims one milestone's issues just in time (ADR-085 § Claim timing): re-checks each, labels the survivors
-// `in-progress:initiative` (treating the host lane's own `agent:*`/`in-progress:*` labels as own), logs each
-// drop and prints one JSON line `{initiative, milestone, claimed, dropped, unsynced, reuse}`. `--release`
-// removes the label from the milestone's entries and writes nothing.
+// `in-progress:<lane>` under the host lane (`--lane`, `catchup.lane`, else `claude`, treating the host lane's
+// own `agent:*`/`in-progress:*` labels as own), logs each drop and prints one JSON line
+// `{initiative, milestone, claimed, dropped, unsynced, reuse}`. `--release` removes that `in-progress:<lane>`
+// label from the milestone's entries and writes nothing.
 // Exit 0 on success, 2 on a usage error, 1 on an ineligible milestone, a forge or `ls-remote` failure or a refused write.
 const USAGE = 'usage: initiative-claim.ts --initiative <id> --milestone <id> [--campaign-dir <dir>] [--lane <name>] [--user <login>] [--release]';
 
@@ -45,18 +46,19 @@ export async function runInitiativeClaim(argv: string[], deps: Deps = {}): Promi
 
   const { config, configPath } = loadClaimConfig(campaignDir);
   const adapter = claimAdapter(campaignDir, config, configPath, 'written', deps.adapter);
+  const hostLane = typeof flags.lane === 'string' ? flags.lane : readLaneConfig(config).lane;
+  const claimLane = resolveInitiativeLane(hostLane);
   if (flags.release === true) {
     const released: number[] = [];
     for (const [n, e] of Object.entries(queue.issues ?? {})) {
       if (e.initiative !== initiative || e.milestone_id !== milestone) continue;
-      await adapter.release(Number(n), INITIATIVE_LANE);
+      await adapter.release(Number(n), claimLane);
       released.push(Number(n));
     }
     return { initiative, milestone, released };
   }
 
   const user = typeof flags.user === 'string' ? flags.user : await adapter.viewerLogin();
-  const hostLane = typeof flags.lane === 'string' ? flags.lane : readLaneConfig(config).lane;
   const args = { issues: queue.issues ?? {}, initiatives: queue.initiatives ?? {}, initiative, milestone };
   const outcome = await claimMilestone(
     { claim: (i, l, u, lease) => adapter.claim(i, l, u, lease), remoteBranches: deps.remoteBranches ?? lsRemoteHeads },
