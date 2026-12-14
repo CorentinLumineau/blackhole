@@ -519,6 +519,65 @@ describe('usageSourceFor antigravity host', () => {
       expect(workersAllowed(reading.limits, NOW, resolveUsageBudget(config), 4).verdict).toBe('STOP-WORKERS');
     });
   });
+
+  test('agyGroup scopes two-group agy /usage payload to Gemini Models and fails closed on unknown group', () => {
+    withTempDir('usage-source-agy-group', (dir) => {
+      const config = cfg(path.join(dir, 'missing.json'));
+      const twoGroup = JSON.stringify({
+        status: 'SUCCESS',
+        command: {
+          name: 'usage',
+          data: {
+            groups: [
+              {
+                name: 'Gemini Models',
+                buckets: [
+                  { id: 'gemini-weekly', window: 'weekly', remaining_fraction: 0.926508367061615, reset_time: NOW + 90 * HOUR },
+                  { id: 'gemini-5h', window: '5h', remaining_fraction: 0.957330048084259, reset_time: NOW + 2 * HOUR },
+                ],
+              },
+              {
+                name: 'Claude and GPT models',
+                buckets: [
+                  { id: '3p-weekly', window: 'weekly', remaining_fraction: 0, reset_time: NOW + 90 * HOUR },
+                ],
+              },
+            ],
+          },
+        },
+      });
+      const source = usageSourceFor('antigravity', config, {
+        historyPath: null,
+        agyRunner: runner(twoGroup),
+        agyGroup: 'gemini',
+      });
+      const reading = source.read(NOW);
+      expect(reading.reason).toBeNull();
+      expect(reading.limits).toEqual({
+        five_hour: { used_percentage: 4.27, resets_at: NOW + 2 * HOUR },
+        seven_day: { used_percentage: 7.35, resets_at: NOW + 90 * HOUR },
+      });
+      expect(workersAllowed(reading.limits, NOW, resolveUsageBudget(config), 4).verdict).toBe('GO');
+      const report = source.report(NOW);
+      expect(report.groups).toEqual({
+        'Gemini Models': [
+          { name: 'five_hour', used_pct: 4.27, resets_at: NOW + 2 * HOUR },
+          { name: 'seven_day', used_pct: 7.35, resets_at: NOW + 90 * HOUR },
+        ],
+        'Claude and GPT models': [
+          { name: 'seven_day', used_pct: 100, resets_at: NOW + 90 * HOUR },
+        ],
+      });
+
+      const unknown = usageSourceFor('antigravity', config, {
+        historyPath: null,
+        agyRunner: runner(twoGroup),
+        agyGroup: 'unknown-group',
+      }).read(NOW);
+      expect(unknown.limits).toBeNull();
+      expect(unknown.reason).toContain('unknown-group');
+    });
+  });
 });
 
 describe('fileProvider usage-history.jsonl recording', () => {

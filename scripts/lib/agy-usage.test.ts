@@ -1,5 +1,12 @@
 import { describe, expect, test } from 'bun:test';
-import { formatAgyNotFoundReason, parseAgyUsage, resolveAgyBin, runAgyUsage } from './agy-usage.ts';
+import {
+  formatAgyNotFoundReason,
+  parseAgyUsage,
+  parseAgyUsageGroups,
+  resolveAgyBin,
+  resolveAgyUsageGroup,
+  runAgyUsage,
+} from './agy-usage.ts';
 
 const NOW = 1_800_000_000;
 
@@ -185,6 +192,142 @@ describe('parseAgyUsage', () => {
     const parsed = parseAgyUsage('', '', NOW);
     expect(parsed.windows).toEqual([]);
     expect(parsed.reason).toContain('no five_hour or seven_day');
+  });
+
+  describe('model group scoping (issue #2369)', () => {
+    const now = Math.floor(Date.parse('2026-12-14T10:00:00Z') / 1000);
+    const geminiWeeklyReset = Math.floor(Date.parse('2026-12-21T10:00:00Z') / 1000);
+    const gemini5hReset = Math.floor(Date.parse('2026-12-14T15:00:00Z') / 1000);
+    const thirdPartyWeeklyReset = Math.floor(Date.parse('2026-12-20T18:00:00Z') / 1000);
+    const twoGroupPayload = JSON.stringify({
+      conversation_id: '',
+      status: 'SUCCESS',
+      command: {
+        name: 'usage',
+        data: {
+          groups: [
+            {
+              name: 'Gemini Models',
+              buckets: [
+                {
+                  id: 'gemini-weekly',
+                  name: 'Weekly Limit Remaining',
+                  window: 'weekly',
+                  remaining_fraction: 0.926508367061615,
+                  reset_time: '2026-12-21T10:00:00Z',
+                },
+                {
+                  id: 'gemini-5h',
+                  name: 'Five Hour Limit Remaining',
+                  window: '5h',
+                  remaining_fraction: 0.957330048084259,
+                  reset_time: '2026-12-14T15:00:00Z',
+                },
+              ],
+            },
+            {
+              name: 'Claude and GPT models',
+              buckets: [
+                {
+                  id: '3p-weekly',
+                  name: 'Weekly Limit Remaining',
+                  window: 'weekly',
+                  remaining_fraction: 0,
+                  reset_time: '2026-12-20T18:00:00Z',
+                },
+              ],
+            },
+          ],
+        },
+      },
+    });
+
+    test.each(['Gemini Models', 'gemini models', 'gemini'])('scopes to Gemini Models via group=%s without collapsing 3p 100%', (selector) => {
+      const parsed = parseAgyUsage(twoGroupPayload, '', now, { group: selector });
+      expect(parsed.reason).toBeNull();
+      expect(parsed.windows).toEqual([
+        { name: 'five_hour', used_pct: 4.27, resets_at: gemini5hReset },
+        { name: 'seven_day', used_pct: 7.35, resets_at: geminiWeeklyReset },
+      ]);
+      expect(parsed.groups).toEqual({
+        'Gemini Models': [
+          { name: 'five_hour', used_pct: 4.27, resets_at: gemini5hReset },
+          { name: 'seven_day', used_pct: 7.35, resets_at: geminiWeeklyReset },
+        ],
+        'Claude and GPT models': [
+          { name: 'seven_day', used_pct: 100, resets_at: thirdPartyWeeklyReset },
+        ],
+      });
+    });
+
+    test.each(['Claude and GPT models', '3p', 'claude', 'gpt'])('scopes to Claude and GPT models via group=%s', (selector) => {
+      const parsed = parseAgyUsage(twoGroupPayload, '', now, { group: selector });
+      expect(parsed.reason).toBeNull();
+      expect(parsed.windows).toEqual([
+        { name: 'seven_day', used_pct: 100, resets_at: thirdPartyWeeklyReset },
+      ]);
+    });
+
+    test('resolves group from AGY_USAGE_GROUP, AGY_MODEL, and ANTIGRAVITY_MODEL', () => {
+      expect(resolveAgyUsageGroup({})).toBeNull();
+      expect(resolveAgyUsageGroup({ AGY_USAGE_GROUP: 'Gemini Models' })).toBe('Gemini Models');
+      expect(resolveAgyUsageGroup({ AGY_USAGE_GROUP: 'gemini', AGY_MODEL: 'claude-sonnet-4-6' })).toBe('gemini');
+      expect(resolveAgyUsageGroup({ AGY_MODEL: 'gemini-2.5-pro' })).toBe('gemini');
+      expect(resolveAgyUsageGroup({ ANTIGRAVITY_MODEL: 'claude-opus-4-6' })).toBe('3p');
+      expect(resolveAgyUsageGroup({ ANTIGRAVITY_MODEL: 'gpt-5' })).toBe('3p');
+
+      const fromEnv = parseAgyUsage(twoGroupPayload, '', now, { env: { AGY_USAGE_GROUP: 'gemini' } });
+      expect(fromEnv.reason).toBeNull();
+      expect(fromEnv.windows).toEqual([
+        { name: 'five_hour', used_pct: 4.27, resets_at: gemini5hReset },
+        { name: 'seven_day', used_pct: 7.35, resets_at: geminiWeeklyReset },
+      ]);
+    });
+
+    test('fails closed on an unknown group instead of falling back to another group', () => {
+      const parsed = parseAgyUsage(twoGroupPayload, '', now, { group: 'nonexistent-group' });
+      expect(parsed.windows).toEqual([]);
+      expect(parsed.reason).toContain('nonexistent-group');
+      expect(parsed.reason).toContain('Gemini Models');
+      expect(parsed.reason).toContain('Claude and GPT models');
+    });
+
+    test('scopes flat bucket payloads using bucket id prefixes (gemini- vs 3p-)', () => {
+      const flatPayload = JSON.stringify({
+        buckets: [
+          { id: 'gemini-weekly', window: 'weekly', remaining_fraction: 0.926508367061615, reset_time: '2026-12-21T10:00:00Z' },
+          { id: 'gemini-5h', window: '5h', remaining_fraction: 0.957330048084259, reset_time: '2026-12-14T15:00:00Z' },
+          { id: '3p-weekly', window: 'weekly', remaining_fraction: 0, reset_time: '2026-12-20T18:00:00Z' },
+        ],
+      });
+      const gemini = parseAgyUsage(flatPayload, '', now, { group: 'gemini' });
+      expect(gemini.windows).toEqual([
+        { name: 'five_hour', used_pct: 4.27, resets_at: gemini5hReset },
+        { name: 'seven_day', used_pct: 7.35, resets_at: geminiWeeklyReset },
+      ]);
+      const thirdParty = parseAgyUsage(flatPayload, '', now, { group: 'claude' });
+      expect(thirdParty.windows).toEqual([
+        { name: 'seven_day', used_pct: 100, resets_at: thirdPartyWeeklyReset },
+      ]);
+    });
+
+    test('unscoped parse preserves backward-compatible max aggregation while exposing per-group windows', () => {
+      const parsed = parseAgyUsage(twoGroupPayload, '', now, { env: {} });
+      expect(parsed.reason).toBeNull();
+      expect(parsed.windows).toEqual([
+        { name: 'five_hour', used_pct: 4.27, resets_at: gemini5hReset },
+        { name: 'seven_day', used_pct: 100, resets_at: thirdPartyWeeklyReset },
+      ]);
+      expect(parseAgyUsageGroups(twoGroupPayload, '', now)).toEqual({
+        'Gemini Models': [
+          { name: 'five_hour', used_pct: 4.27, resets_at: gemini5hReset },
+          { name: 'seven_day', used_pct: 7.35, resets_at: geminiWeeklyReset },
+        ],
+        'Claude and GPT models': [
+          { name: 'seven_day', used_pct: 100, resets_at: thirdPartyWeeklyReset },
+        ],
+      });
+    });
   });
 });
 

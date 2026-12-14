@@ -17,7 +17,7 @@ import { usageHistoryPathFor } from './lib/usage-history.ts';
 // The reading comes from the same provider chain as usage.ts (`--usage` is a FILE PATH); the
 // weekly target comes from the `catchup` config block. Exit 0 on every status, 2 on bad usage, a broken
 // `--usage` file or an invalid config.
-const USAGE = `usage: pace-floor.ts [--usage <file>] [--cache <path>] [--host ${HOST_CHOICES_PIPE}] [--config <path>] [--now <epoch s>] [--weekly-target <pct>] [--five-hour-target <pct>]`;
+const USAGE = `usage: pace-floor.ts [--usage <file>] [--cache <path>] [--host ${HOST_CHOICES_PIPE}] [--group <name>] [--config <path>] [--now <epoch s>] [--weekly-target <pct>] [--five-hour-target <pct>]`;
 const fail = (message: string): never => {
   console.error(`pace-floor: ${message}\n${USAGE}`);
   process.exit(2);
@@ -25,12 +25,13 @@ const fail = (message: string): never => {
 
 const main = (): void => {
   const flags = parseFlags(process.argv.slice(2));
-  const unknown = unknownFlagKeys(flags, ['usage', 'cache', 'host', 'config', 'now', 'weekly-target', 'five-hour-target']);
+  const unknown = unknownFlagKeys(flags, ['usage', 'cache', 'host', 'group', 'config', 'now', 'weekly-target', 'five-hour-target']);
   if (unknown.length) fail(`unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}`);
   const now = flags.now === undefined ? Math.floor(Date.now() / 1000) : Number(flags.now);
   if (typeof flags.now === 'boolean' || !Number.isInteger(now) || now < 0) fail('--now must be a non-negative integer');
   if (flags.host !== undefined && !isConfiguredHost(flags.host)) fail(`--host must be ${HOST_CHOICES_LIST}`);
-  for (const key of ['usage', 'cache', 'config', 'weekly-target', 'five-hour-target'] as const) if (flags[key] === true) fail(`--${key} needs a value`);
+  for (const key of ['usage', 'cache', 'group', 'config', 'weekly-target', 'five-hour-target'] as const) if (flags[key] === true) fail(`--${key} needs a value`);
+  if (typeof flags.group === 'string' && !flags.group.trim()) fail('--group needs a value');
 
   const configPath = typeof flags.config === 'string' ? flags.config : '.blackhole/config.json';
   const host: Host = (flags.host as Host | undefined) ?? resolveHost(path.dirname(configPath), process.env);
@@ -43,6 +44,7 @@ const main = (): void => {
     const report = usageSourceFor(host, config, {
       cachePath: typeof flags.cache === 'string' ? flags.cache : undefined,
       usageFile: typeof flags.usage === 'string' ? flags.usage : undefined,
+      agyGroup: typeof flags.group === 'string' ? flags.group : undefined,
       historyPath: usageHistoryPathFor(configPath),
     }).report(now);
     const pacing = readPacing(report, preset, now);

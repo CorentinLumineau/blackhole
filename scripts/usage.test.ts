@@ -13,10 +13,10 @@ const windows = [
   { name: 'seven_day', used_pct: 30, resets_at: NOW + 90 * HOUR },
 ];
 
-const run = (dir: string, args: string[]) => {
+const run = (dir: string, args: string[], extraEnv: Record<string, string> = {}) => {
   const r = spawnSync('bun', ['run', cli, '--config', path.join(dir, 'config.json'), '--now', String(NOW), ...args], {
     encoding: 'utf-8',
-    env: { PATH: process.env.PATH ?? '' },
+    env: { PATH: process.env.PATH ?? '', ...extraEnv },
   });
   return { code: r.status, stdout: r.stdout, out: r.stdout.trim() ? JSON.parse(r.stdout) : null, err: r.stderr };
 };
@@ -69,7 +69,60 @@ describe('usage CLI', () => {
       expect(run(dir, ['--usage', path.join(dir, 'missing.json')]).code).toBe(2);
       expect(run(dir, ['--now', 'abc']).code).toBe(2);
       expect(run(dir, ['--host', 'x']).code).toBe(2);
+      expect(run(dir, ['--group']).code).toBe(2);
       expect(run(dir, ['--bogus', '1']).code).toBe(2);
+    });
+  });
+
+  test('--host antigravity scopes to --group or AGY_USAGE_GROUP and exposes groups', () => {
+    withTempDir('usage-cli-agy-group', (dir) => {
+      const payload = {
+        status: 'SUCCESS',
+        command: {
+          name: 'usage',
+          data: {
+            groups: [
+              {
+                name: 'Gemini Models',
+                buckets: [
+                  { id: 'gemini-weekly', window: 'weekly', remaining_fraction: 0.926508367061615, reset_time: NOW + 90 * HOUR },
+                  { id: 'gemini-5h', window: '5h', remaining_fraction: 0.957330048084259, reset_time: NOW + 2 * HOUR },
+                ],
+              },
+              {
+                name: 'Claude and GPT models',
+                buckets: [
+                  { id: '3p-weekly', window: 'weekly', remaining_fraction: 0, reset_time: NOW + 90 * HOUR },
+                ],
+              },
+            ],
+          },
+        },
+      };
+      const fakeAgy = path.join(dir, 'fake-agy.sh');
+      fs.writeFileSync(fakeAgy, `#!/bin/sh\ncat <<'EOF'\n${JSON.stringify(payload)}\nEOF\n`, { mode: 0o755 });
+
+      const viaFlag = run(dir, ['--host', 'antigravity', '--group', 'gemini'], { AGY_BIN: fakeAgy });
+      expect(viaFlag.code).toBe(0);
+      expect(viaFlag.out.source).toBe('antigravity-cli');
+      expect(viaFlag.out.windows).toEqual([
+        { name: 'five_hour', used_pct: 4.27, resets_at: NOW + 2 * HOUR },
+        { name: 'seven_day', used_pct: 7.35, resets_at: NOW + 90 * HOUR },
+      ]);
+      expect(Object.keys(viaFlag.out.groups)).toEqual(['Gemini Models', 'Claude and GPT models']);
+
+      const viaEnv = run(dir, ['--host', 'antigravity'], { AGY_BIN: fakeAgy, AGY_USAGE_GROUP: 'Gemini Models' });
+      expect(viaEnv.code).toBe(0);
+      expect(viaEnv.out.windows).toEqual([
+        { name: 'five_hour', used_pct: 4.27, resets_at: NOW + 2 * HOUR },
+        { name: 'seven_day', used_pct: 7.35, resets_at: NOW + 90 * HOUR },
+      ]);
+
+      const unknown = run(dir, ['--host', 'antigravity', '--group', 'nonexistent'], { AGY_BIN: fakeAgy });
+      expect(unknown.code).toBe(0);
+      expect(unknown.out.source).toBe('none');
+      expect(unknown.out.windows).toEqual([]);
+      expect(unknown.out.reason).toContain('nonexistent');
     });
   });
 });

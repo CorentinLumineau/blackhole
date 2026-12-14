@@ -10,15 +10,24 @@ import { UsageFileError, normalizeUsagePayload } from './usage-normalize.ts';
 export type AgyUsageRun = { ok: boolean; code: number; stdout: string; stderr: string; errorCode?: string };
 export type AgyUsageRunner = () => AgyUsageRun;
 
+export type ParseAgyUsageOptions = {
+  /** Scope windows to a specific model group (name or alias: 'gemini', '3p', 'claude', 'gpt'). Pass null to disable env lookup. */
+  group?: string | null;
+  /** Environment variables consulted when `group` is undefined (defaults to `process.env`). */
+  env?: Record<string, string | undefined>;
+};
+
 export type ParsedAgyUsage = {
   windows: ReportWindow[];
   reason: string | null;
+  groups: Record<string, ReportWindow[]>;
+  group: string | null;
 };
 
 const RESETS_IN = /Resets in\s+(?:(\d+)d)?\s*(?:(\d+)h)?\s*(?:(\d+)m)?\s*(?:(\d+)s)?/i;
 const EXHAUSTED = /RESOURCE_EXHAUSTED|quota reached|Individual quota reached|rate.?limit|usage limit/i;
 const WEEKLY_HINT = /weekly|seven[_\s-]?day|7\s*day/i;
-const FIVE_HINT = /five[_\s-]?hour|5[_\s-]?hour|\b5h\b/i;
+const FIVE_HINT = /five[_\s-]?hour|5[_\s-]?hour|(?:^|[^a-z0-9])5h(?:$|[^a-z0-9])/i;
 
 const asNum = (value: unknown): number | null => {
   if (typeof value === 'boolean' || value == null) return null;
@@ -77,11 +86,53 @@ const classify = (name: string, path: string): 'five_hour' | 'seven_day' | null 
   return null;
 };
 
-type Found = { name: string; path: string; used_pct: number; raw: Record<string, unknown> };
+type Found = { name: string; path: string; group: string | null; id: string | null; used_pct: number; raw: Record<string, unknown> };
+type WindowMap = Partial<Record<'five_hour' | 'seven_day', ReportWindow>>;
+type GroupFamily = 'gemini' | '3p';
 
-const walk = (value: unknown, acc: Found[], path = ''): void => {
+const normToken = (value: string): string => value.trim().toLowerCase().replace(/\s+/g, ' ');
+
+const groupFamilyFor = (value: string): GroupFamily | null => {
+  const n = normToken(value);
+  if (n === 'gemini' || n === 'gemini models') return 'gemini';
+  if (n === '3p' || n === 'claude' || n === 'gpt' || n === 'claude and gpt models' || n === 'claude/gpt' || n === 'claude-gpt') return '3p';
+  return null;
+};
+
+const bucketMatchesFamily = (id: string | null, family: GroupFamily): boolean => {
+  if (!id) return false;
+  return family === 'gemini' ? /^gemini[-_]/i.test(id) : /^(?:3p|claude|gpt)[-_]/i.test(id);
+};
+
+const matchesGroup = (item: Found, selector: string): boolean => {
+  const wanted = normToken(selector);
+  const wantedFamily = groupFamilyFor(wanted);
+  if (item.group) {
+    if (normToken(item.group) === wanted) return true;
+    if (wantedFamily && groupFamilyFor(item.group) === wantedFamily) return true;
+  }
+  if (wantedFamily && bucketMatchesFamily(item.id, wantedFamily)) return true;
+  if (item.id) {
+    const idNorm = item.id.trim().toLowerCase();
+    if (idNorm.startsWith(`${wanted}-`) || idNorm.startsWith(`${wanted}_`)) return true;
+  }
+  return false;
+};
+
+const groupContainerName = (obj: Record<string, unknown>, path: string): string | null => {
+  const inGroupsArray = /(?:^|\.)groups\[\d+\]$/.test(path);
+  const hasBuckets = Array.isArray(obj.buckets) || (inGroupsArray && (Array.isArray(obj.windows) || Array.isArray(obj.quotas)));
+  if (!inGroupsArray && !hasBuckets) return null;
+  for (const key of ['name', 'label', 'group', 'id'] as const) {
+    const v = obj[key];
+    if (typeof v === 'string' && v.trim().length > 0) return v.trim();
+  }
+  return null;
+};
+
+const walk = (value: unknown, acc: Found[], path = '', group: string | null = null): void => {
   if (Array.isArray(value)) {
-    value.forEach((item, i) => walk(item, acc, path ? `${path}[${i}]` : `[${i}]`));
+    value.forEach((item, i) => walk(item, acc, path ? `${path}[${i}]` : `[${i}]`, group));
     return;
   }
   if (value && typeof value === 'object') {
@@ -89,9 +140,34 @@ const walk = (value: unknown, acc: Found[], path = ''): void => {
     const labels = [obj.name, obj.window, obj.id, obj.label].filter((v): v is string => typeof v === 'string' && v.trim().length > 0);
     const name = labels.length ? labels.join(' ') : path;
     const pct = usedPct(obj);
-    if (pct != null) acc.push({ name, path, used_pct: pct, raw: obj });
-    for (const [k, v] of Object.entries(obj)) walk(v, acc, path ? `${path}.${k}` : k);
+    const nextGroup = pct == null ? (groupContainerName(obj, path) ?? group) : group;
+    if (pct != null) {
+      const itemGroup = group ?? (typeof obj.group === 'string' && obj.group.trim() ? obj.group.trim() : null);
+      const id = typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim() : null;
+      acc.push({ name, path, group: itemGroup, id, used_pct: pct, raw: obj });
+    }
+    for (const [k, v] of Object.entries(obj)) walk(v, acc, path ? `${path}.${k}` : k, nextGroup);
   }
+};
+
+const recordWindow = (target: WindowMap, kind: 'five_hour' | 'seven_day', pct: number, reset: number | null, now: number): void => {
+  const prev = target[kind];
+  if (!prev || pct > prev.used_pct) {
+    target[kind] = { name: kind, used_pct: pct, resets_at: reset ?? prev?.resets_at ?? now + (kind === 'seven_day' ? 7 * 86400 : 5 * 3600) };
+  }
+};
+
+const orderedWindows = (map: WindowMap): ReportWindow[] =>
+  (['five_hour', 'seven_day'] as const).flatMap((name) => (map[name] ? [map[name]] : []));
+
+export const resolveAgyUsageGroup = (env: Record<string, string | undefined> = process.env): string | null => {
+  const explicit = env.AGY_USAGE_GROUP?.trim();
+  if (explicit) return explicit;
+  const model = (env.AGY_MODEL ?? env.ANTIGRAVITY_MODEL)?.trim();
+  if (!model) return null;
+  if (/gemini/i.test(model)) return 'gemini';
+  if (/(?:claude|gpt|3p)/i.test(model)) return '3p';
+  return null;
 };
 
 const unwrapPayload = (raw: string): unknown => {
@@ -120,18 +196,22 @@ const parseResetsIn = (text: string, now: number): { resets_at: number; kind: 'f
   return { resets_at: now + sec, kind };
 };
 
-/** Pure: turn agy stdout/stderr into five_hour / seven_day windows. */
-export const parseAgyUsage = (stdout: string, stderr: string, now: number): ParsedAgyUsage => {
-  const windows: Partial<Record<'five_hour' | 'seven_day', ReportWindow>> = {};
+/** Pure: turn agy stdout/stderr into five_hour / seven_day windows, optionally scoped to a model group. */
+export const parseAgyUsage = (stdout: string, stderr: string, now: number, options?: ParseAgyUsageOptions): ParsedAgyUsage => {
+  const requestedGroup = options?.group !== undefined ? (options.group?.trim() || null) : resolveAgyUsageGroup(options?.env ?? process.env);
+  const windows: WindowMap = {};
+  const byGroup: Record<string, WindowMap> = {};
   const payload = unwrapPayload(stdout);
   if (payload != null) {
-    try {
-      const normalized = normalizeUsagePayload(payload);
-      for (const w of normalized.windows) {
-        if (w.name === 'five_hour' || w.name === 'seven_day') windows[w.name] = w;
+    if (!requestedGroup) {
+      try {
+        const normalized = normalizeUsagePayload(payload);
+        for (const w of normalized.windows) {
+          if (w.name === 'five_hour' || w.name === 'seven_day') windows[w.name] = w;
+        }
+      } catch (error) {
+        if (!(error instanceof UsageFileError)) throw error;
       }
-    } catch (error) {
-      if (!(error instanceof UsageFileError)) throw error;
     }
     const found: Found[] = [];
     walk(payload, found);
@@ -140,29 +220,55 @@ export const parseAgyUsage = (stdout: string, stderr: string, now: number): Pars
       if (!kind) continue;
       const reset = resetsAt(item.raw, now);
       if (reset !== null && reset <= now) continue;
-      const prev = windows[kind];
-      if (!prev || item.used_pct > prev.used_pct) {
-        windows[kind] = { name: kind, used_pct: item.used_pct, resets_at: reset ?? prev?.resets_at ?? now + (kind === 'seven_day' ? 7 * 86400 : 5 * 3600) };
+      if (item.group) {
+        byGroup[item.group] ??= {};
+        recordWindow(byGroup[item.group], kind, item.used_pct, reset, now);
       }
+      if (requestedGroup && !matchesGroup(item, requestedGroup)) continue;
+      recordWindow(windows, kind, item.used_pct, reset, now);
     }
   }
 
-  const combined = `${stderr}\n${stdout}`;
-  const fromErr = parseResetsIn(combined, now);
-  const exhausted = EXHAUSTED.test(combined);
-  if (exhausted && fromErr) {
-    const prev = windows[fromErr.kind];
-    windows[fromErr.kind] = {
-      name: fromErr.kind,
-      used_pct: Math.max(prev?.used_pct ?? 0, 100),
-      resets_at: fromErr.resets_at,
-    };
+  const groups: Record<string, ReportWindow[]> = {};
+  for (const [groupName, map] of Object.entries(byGroup)) {
+    const list = orderedWindows(map);
+    if (list.length) groups[groupName] = list;
   }
 
-  const list = (['five_hour', 'seven_day'] as const).flatMap((name) => (windows[name] ? [windows[name]] : []));
-  if (!list.length) return { windows: [], reason: 'agy /usage carried no five_hour or seven_day window' };
-  return { windows: list, reason: null };
+  if (payload == null || !requestedGroup) {
+    const combined = `${stderr}\n${stdout}`;
+    const fromErr = parseResetsIn(combined, now);
+    const exhausted = EXHAUSTED.test(combined);
+    if (exhausted && fromErr) {
+      const prev = windows[fromErr.kind];
+      windows[fromErr.kind] = {
+        name: fromErr.kind,
+        used_pct: Math.max(prev?.used_pct ?? 0, 100),
+        resets_at: fromErr.resets_at,
+      };
+    }
+  }
+
+  const list = orderedWindows(windows);
+  if (!list.length) {
+    if (requestedGroup) {
+      const available = Object.keys(groups);
+      const suffix = available.length ? ` (available: ${available.join(', ')})` : '';
+      return {
+        windows: [],
+        reason: `agy /usage carried no five_hour or seven_day window for group "${requestedGroup}"${suffix}`,
+        groups,
+        group: requestedGroup,
+      };
+    }
+    return { windows: [], reason: 'agy /usage carried no five_hour or seven_day window', groups, group: null };
+  }
+  return { windows: list, reason: null, groups, group: requestedGroup };
 };
+
+/** Pure: extract per-group five_hour / seven_day windows from agy /usage output. */
+export const parseAgyUsageGroups = (stdout: string, stderr: string, now: number): Record<string, ReportWindow[]> =>
+  parseAgyUsage(stdout, stderr, now, { group: null }).groups;
 
 export const resolveAgyBin = (env: Record<string, string | undefined> = process.env): string =>
   env.AGY_BIN?.trim() || 'agy';
