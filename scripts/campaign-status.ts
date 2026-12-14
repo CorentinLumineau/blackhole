@@ -688,6 +688,10 @@ async function main() {
   // Both modes answer from the filesystem alone: no forge call, no report build.
   if (mode === 'stale-check') {
     const result = checkStale(campaignDir);
+    if (result.disabled) {
+      console.log(result.reason);
+      return;
+    }
     if (!result.stale) return;
     console.log(`${result.reason}\nRefresh: ${REFRESH_COMMAND} (see status-page.md § Refresh procedure)`);
     process.exit(1);

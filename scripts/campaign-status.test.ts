@@ -815,6 +815,60 @@ describe('parseStatusArgs', () => {
     }
   });
 
+  test('--stale-check exits 0 with a disabled line when status_page.enabled is false', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stale-cli-disabled-'));
+    try {
+      for (const name of ['queue.json', 'findings-ledger.json', 'owner-decisions.json']) fs.writeFileSync(path.join(dir, name), '{}');
+      fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ status_page: { enabled: false } }));
+      const run = (...args: string[]) =>
+        childProcess.spawnSync('bun', ['run', path.join(root, 'scripts/campaign-status.ts'), ...args, '--campaign-dir', dir], { encoding: 'utf-8', env: hermeticEnv() });
+
+      // Never refreshed: still exits 0 with a clear disabled message.
+      const never = run('--stale-check');
+      expect(never.status).toBe(0);
+      expect(never.stdout.trim()).toBe('status page disabled (status_page.enabled: false)');
+
+      // Stale refresh record: still exits 0 with the disabled message.
+      const batch = path.join(dir, 'writes.json');
+      fs.writeFileSync(batch, '[]');
+      const past = new Date(Date.now() - 10_000);
+      fs.utimesSync(batch, past, past);
+      expect(run('--record-refresh', batch).status).toBe(0);
+      const stale = run('--stale-check');
+      expect(stale.status).toBe(0);
+      expect(stale.stdout.trim()).toBe('status page disabled (status_page.enabled: false)');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('--stale-check preserves exit 1/0 behavior when status_page.enabled is true or omitted in config.json', () => {
+    for (const config of [{ status_page: { enabled: true } }, {}]) {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stale-cli-enabled-'));
+      try {
+        for (const name of ['queue.json', 'findings-ledger.json', 'owner-decisions.json']) fs.writeFileSync(path.join(dir, name), '{}');
+        fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(config));
+        const run = (...args: string[]) =>
+          childProcess.spawnSync('bun', ['run', path.join(root, 'scripts/campaign-status.ts'), ...args, '--campaign-dir', dir], { encoding: 'utf-8', env: hermeticEnv() });
+
+        const never = run('--stale-check');
+        expect(never.status).toBe(1);
+        expect(never.stdout).toContain('never refreshed');
+
+        const batch = path.join(dir, 'writes.json');
+        fs.writeFileSync(batch, '[]');
+        const later = new Date(Date.now() + 5000);
+        fs.utimesSync(batch, later, later);
+        expect(run('--record-refresh', batch).status).toBe(0);
+        const fresh = run('--stale-check');
+        expect(fresh.status).toBe(0);
+        expect(fresh.stdout).toBe('');
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  });
+
   test('no subcommand defaults to the dashboard, preserving existing invocations', () => {
     expect(parseStatusArgs([]).mode).toBe('dashboard');
     expect(parseStatusArgs(['--no-gh'])).toMatchObject({ mode: 'dashboard', skipGh: true });
