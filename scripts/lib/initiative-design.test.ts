@@ -1,11 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
+import { runGroupCheck } from '../group-check.ts';
 import type { QueueIssue } from './campaign-status/types.ts';
 import { makeTempDir } from './fs.ts';
-import { candidatesOf, designInitiative, milestoneBudget, topicOf } from './initiative-design.ts';
+import { candidatesOf, designInitiative, milestoneBudget, topicOf, type DesignedMilestone } from './initiative-design.ts';
 import { PR_SIZING_DEFAULTS } from './pr-sizing.ts';
 import { validateStateWrite } from './state-write-guard.ts';
+import { domainsOf, unitLoc } from './unit-size.ts';
 
 const sizing = PR_SIZING_DEFAULTS;
 type Issues = Record<string, QueueIssue>;
@@ -82,6 +84,169 @@ describe('topic clustering', () => {
   test('an issue with no acceptance criteria is a one-issue milestone', () => {
     const p = designInitiative(queue({ 1: { epic_parent: 3 }, 2: { epic_parent: 3, ac_count: 0 } }), sizing);
     expect(ids(p)).toEqual([[1], [2]]);
+  });
+  test('distinct explicit topics never merge in pass 2 even with shared forge milestone, overlapping paths, and dependencies', () => {
+    const p = designInitiative(
+      queue({
+        1: { epic_parent: 1, milestone: 'v1', touch_paths: ['shared/a.ts'] },
+        2: { epic_parent: 2, milestone: 'v1', touch_paths: ['shared/a.ts'], depends_on: [1] },
+        3: { labels: ['app:web', 'kind/bug'], milestone: 'v1', touch_paths: ['shared/a.ts'] },
+        4: { labels: ['app:api', 'kind/feature'], milestone: 'v1', touch_paths: ['shared/a.ts'], depends_on: [3] },
+        5: { milestone: 'v1', touch_paths: ['shared/a.ts'] },
+      }),
+      sizing
+    );
+    expect(ids(p)).toEqual([[1], [2], [3], [4], [5]]);
+    expect(p.milestones.map((m) => m.topic)).toEqual(['epic:1', 'epic:2', 'app:web|kind/bug', 'app:api|kind/feature', null]);
+  });
+  test('a high-file-count topic splits inside max_files', () => {
+    const filesFor = (tag: string) => Array.from({ length: 5 }, (_, i) => `scripts/topic/${tag}-${i + 1}.ts`);
+    const p = designInitiative(
+      queue({
+        1: { epic_parent: 8, touch_paths: filesFor('a') },
+        2: { epic_parent: 8, touch_paths: filesFor('b') },
+        3: { epic_parent: 8, touch_paths: filesFor('c') },
+      }),
+      sizing
+    );
+    expect(ids(p)).toEqual([[1, 2], [3]]);
+    for (const m of p.milestones) {
+      expect(m.touch_paths?.length ?? 0).toBeLessThanOrEqual(sizing.max_files);
+      expect(m.budget.ok).toBe(true);
+    }
+  });
+  test('a migration_slot issue stays a one-issue milestone inside its topic', () => {
+    const p = designInitiative(
+      queue({
+        1: { epic_parent: 9, touch_paths: ['db/users.ts'] },
+        2: { epic_parent: 9, touch_paths: ['db/users.ts', 'db/migrations/001.sql'], migration_slot: true },
+        3: { epic_parent: 9, touch_paths: ['db/users.ts'] },
+      }),
+      sizing
+    );
+    expect(ids(p)).toEqual([[1, 3], [2]]);
+    expect(p.milestones.find((m) => m.issues.includes(2))?.topic).toBe('epic:9');
+  });
+});
+
+describe('40-ready-issue AC1 group-check fixture', () => {
+  const filesFor = (dir: string, count: number): string[] => Array.from({ length: count }, (_, i) => `${dir}/f${i + 1}.ts`);
+  const scored = (priority: number, effort: number, extra: Record<string, unknown> = {}) => ({ pareto: { gain: priority, effort, priority }, ...extra });
+
+  const planFor = (m: DesignedMilestone, issues: Issues): string => {
+    const paths = [...new Set(m.issues.flatMap((n) => issues[String(n)].touch_paths ?? []))].sort();
+    const loc = unitLoc(m.issues.map((issue) => ({ issue, size: issues[String(issue)].size })), sizing).loc;
+    const blocks = m.issues.map((n) => {
+      const count = issues[String(n)].ac_count ?? 0;
+      const criteria = Array.from({ length: count }, (_, k) => `- #${n}.${k + 1}: criterion - test: \`design.test.ts\``);
+      return [`### #${n}`, ...criteria].join('\n');
+    });
+    return [
+      '## Touch-Paths',
+      ...paths.map((p) => `- \`${p}\``),
+      '',
+      '## Issues',
+      ...blocks,
+      '',
+      '## Group Size',
+      `- loc: ${loc}`,
+      `- files: ${paths.length}`,
+      `- domains: ${domainsOf(paths).size}`,
+      '',
+    ].join('\n');
+  };
+
+  test('40 ready issues cluster into milestones that each pass group-check with no mixed revert-units', () => {
+    const spec: Record<number, Record<string, unknown>> = {
+      // Epic 100 (7 issues): splits across max_issues
+      1: scored(9, 2, { epic_parent: 100, size: 's', ac_count: 2, touch_paths: ['scripts/e100/a1.ts'] }),
+      2: scored(8, 2, { epic_parent: 100, size: 's', ac_count: 2, touch_paths: ['scripts/e100/a2.ts'] }),
+      3: scored(7, 2, { epic_parent: 100, size: 's', ac_count: 2, touch_paths: ['scripts/e100/a3.ts'] }),
+      4: scored(6, 2, { epic_parent: 100, size: 's', ac_count: 2, touch_paths: ['scripts/e100/a4.ts'] }),
+      5: scored(5, 2, { epic_parent: 100, size: 's', ac_count: 2, touch_paths: ['scripts/e100/a5.ts'] }),
+      6: scored(4, 2, { epic_parent: 100, size: 's', ac_count: 2, touch_paths: ['scripts/e100/a6.ts'] }),
+      7: scored(3, 2, { epic_parent: 100, size: 's', ac_count: 2, touch_paths: ['scripts/e100/a7.ts'], depends_on: [1] }),
+
+      // Epic 200 (5 issues): 5 distinct files each -> splits at max_files (12)
+      8: scored(8, 3, { epic_parent: 200, size: 'xs', ac_count: 2, touch_paths: filesFor('scripts/e200-a', 5) }),
+      9: scored(7, 3, { epic_parent: 200, size: 'xs', ac_count: 2, touch_paths: filesFor('scripts/e200-b', 5) }),
+      10: scored(6, 3, { epic_parent: 200, size: 'xs', ac_count: 2, touch_paths: filesFor('scripts/e200-c', 5) }),
+      11: scored(5, 3, { epic_parent: 200, size: 'xs', ac_count: 2, touch_paths: filesFor('scripts/e200-d', 5) }),
+      12: scored(4, 3, { epic_parent: 200, size: 'xs', ac_count: 2, touch_paths: filesFor('scripts/e200-e', 5), depends_on: [8] }),
+
+      // Epic 300 (5 issues): migration_slot and ac_count 0 stay singletons
+      13: scored(7, 2, { epic_parent: 300, size: 's', ac_count: 2, touch_paths: ['db/users.ts'] }),
+      14: scored(10, 2, { epic_parent: 300, size: 's', ac_count: 2, touch_paths: ['db/migrations/001.sql', 'db/users.ts'], migration_slot: true }),
+      15: scored(6, 2, { epic_parent: 300, size: 's', ac_count: 2, touch_paths: ['db/users.ts'], depends_on: [14] }),
+      16: scored(5, 1, { epic_parent: 300, size: 'xs', ac_count: 0, touch_paths: ['db/users.ts'] }),
+      17: scored(9, 1, { epic_parent: 300, size: 'xs', ac_count: 3, touch_paths: ['db/migrations/002.sql'], migration_slot: true }),
+
+      // app:web|kind/bug (5 issues): includes size:l issues that cannot pair together (> max_loc)
+      18: scored(8, 4, { labels: ['app:web', 'kind/bug'], size: 'l', ac_count: 3, touch_paths: ['web/page.tsx'], milestone: 'v2' }),
+      19: scored(7, 4, { labels: ['app:web', 'kind/bug'], size: 'l', ac_count: 3, touch_paths: ['web/sidebar.tsx'], milestone: 'v2' }),
+      20: scored(6, 3, { labels: ['app:web', 'kind/bug'], size: 'm', ac_count: 2, touch_paths: ['web/nav.tsx'], milestone: 'v2' }),
+      21: scored(5, 2, { labels: ['app:web', 'kind/bug'], size: 's', ac_count: 3, touch_paths: ['web/header.tsx'], milestone: 'v2' }),
+      22: scored(4, 2, { labels: ['app:web', 'kind/bug'], size: 's', ac_count: 3, touch_paths: ['web/footer.tsx'], milestone: 'v2' }),
+
+      // app:api|kind/feature (4 issues): shares forge milestone & touch_paths with app:web to prove topic isolation
+      23: scored(8, 2, { labels: ['app:api', 'kind/feature'], size: 's', ac_count: 2, touch_paths: ['api/routes.ts', 'web/header.tsx'], milestone: 'v2' }),
+      24: scored(7, 2, { labels: ['app:api', 'kind/feature'], size: 's', ac_count: 2, touch_paths: ['api/auth.ts'], depends_on: [14] }),
+      25: scored(6, 1, { labels: ['app:api', 'kind/feature'], size: 'xs', ac_count: 3, touch_paths: ['api/tokens.ts'], depends_on: [24] }),
+      26: scored(5, 1, { labels: ['app:api', 'kind/feature'], size: 'xs', ac_count: 2, touch_paths: ['api/rate-limit.ts'] }),
+
+      // Single-issue distinct explicit topics sharing milestone & path (must never merge)
+      27: scored(5, 1, { epic_parent: 401, milestone: 'v2', touch_paths: ['shared/util.ts'], ac_count: 2, size: 'xs' }),
+      28: scored(5, 1, { epic_parent: 402, milestone: 'v2', touch_paths: ['shared/util.ts'], ac_count: 2, size: 'xs' }),
+      29: scored(5, 1, { milestone_plan_id: 'plan-alpha', milestone: 'v2', touch_paths: ['shared/util.ts'], ac_count: 2, size: 'xs' }),
+      30: scored(5, 1, { labels: ['app:cli', 'kind/chore'], milestone: 'v2', touch_paths: ['shared/util.ts'], ac_count: 2, size: 'xs' }),
+
+      // Topic-less issues (10 issues): overlapping, size:l, migration_slot, multi-domain, disjoint, ac_count 0
+      31: scored(9, 2, { labels: ['kind/bug'], milestone: 'v3', touch_paths: ['core/engine.ts', 'core/loop.ts'], ac_count: 2, size: 's' }),
+      32: scored(8, 2, { labels: ['kind/bug'], milestone: 'v3', touch_paths: ['core/engine.ts', 'core/queue.ts'], ac_count: 2, size: 's' }),
+      33: scored(7, 2, { labels: ['kind/bug'], milestone: 'v3', touch_paths: ['core/engine.ts', 'core/state.ts'], ac_count: 2, size: 's' }),
+      34: scored(6, 4, { milestone: 'v3', touch_paths: ['core/parser.ts'], size: 'l', ac_count: 3 }),
+      35: scored(5, 4, { milestone: 'v3', touch_paths: ['core/parser.ts'], size: 'l', ac_count: 3 }),
+      36: scored(8, 1, { milestone: 'v3', touch_paths: ['core/engine.ts'], ac_count: 2, size: 'xs', migration_slot: true }),
+      37: scored(4, 2, { milestone: 'v3', touch_paths: ['d1/a.ts', 'd2/a.ts'], ac_count: 2, size: 'xs' }),
+      38: scored(3, 2, { milestone: 'v3', touch_paths: ['d3/b.ts', 'd4/b.ts'], ac_count: 2, size: 'xs', depends_on: [37] }),
+      39: { touch_paths: ['ops/deploy.ts'], ac_count: 2, size: 'xs', depends_on: [31] },
+      40: { milestone: 'v3', touch_paths: ['core/engine.ts'], ac_count: 0, size: 'xs' },
+    };
+
+    const fixture = queue(spec);
+    expect(Object.keys(fixture)).toHaveLength(40);
+
+    const p = designInitiative(fixture, sizing);
+
+    // 1. All 40 issues covered with no missing or duplicate entries
+    expect(p.candidates).toHaveLength(40);
+    const covered = p.milestones.flatMap((m) => m.issues);
+    expect(covered).toHaveLength(40);
+    expect([...new Set(covered)].sort((a, b) => a - b)).toEqual(Array.from({ length: 40 }, (_, i) => i + 1));
+
+    // Non-trivial clustering occurred
+    expect(p.milestones.some((m) => m.issues.length >= 2)).toBe(true);
+    expect(p.milestones.length).toBeLessThan(40);
+
+    // 2. No dependency cycles
+    expect(p.cycles).toEqual([]);
+
+    for (const m of p.milestones) {
+      // 3. Every milestone passes milestoneBudget
+      expect(m.budget).toEqual({ ok: true, findings: [] });
+
+      // 4. Every milestone passes runGroupCheck against a full plan (Touch-Paths + Issues + Group Size)
+      const check = runGroupCheck({ planText: planFor(m, fixture), members: m.issues, config: {} });
+      expect(check.ok).toBe(true);
+      expect(check.findings).toEqual([]);
+
+      // 5. No mixed explicit topics and no migration_slot grouped with another issue
+      const memberTopics = new Set(m.issues.map((n) => topicOf(fixture[String(n)])));
+      expect(memberTopics.size).toBe(1);
+      if (m.issues.some((n) => fixture[String(n)].migration_slot === true)) {
+        expect(m.issues).toHaveLength(1);
+      }
+    }
   });
 });
 

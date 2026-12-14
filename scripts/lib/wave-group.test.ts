@@ -49,6 +49,33 @@ describe('proposeGroups', () => {
     expect(proposeGroups(issues, sizing({ max_domains: 3 }), [1, 2]).map((g) => g.members)).toEqual([[1], [2]]);
   });
 
+  test('max_files splits a group once combined distinct touch_paths exceed the cap', () => {
+    const paths = (prefix: string, count: number) => Array.from({ length: count }, (_, i) => `scripts/${prefix}-${i + 1}.ts`);
+    const issues = {
+      '1': issue({ touch_paths: paths('a', 5) }),
+      '2': issue({ touch_paths: paths('b', 5) }),
+      '3': issue({ touch_paths: paths('c', 5) }),
+    };
+    expect(proposeGroups(issues, sizing({ max_files: 12 }), [1, 2, 3]).map((g) => g.members)).toEqual([[1, 2], [3]]);
+
+    const overlapping = {
+      '1': issue({ touch_paths: paths('shared', 6) }),
+      '2': issue({ touch_paths: [...paths('shared', 4), ...paths('b', 3)] }),
+      '3': issue({ touch_paths: [...paths('shared', 4), ...paths('c', 3)] }),
+    };
+    expect(proposeGroups(overlapping, sizing({ max_files: 12 }), [1, 2, 3]).map((g) => g.members)).toEqual([[1, 2, 3]]);
+  });
+
+  test('an issue with migration_slot true stays a singleton regardless of order or score', () => {
+    const issues = {
+      '1': issue({ migration_slot: true }),
+      '2': issue(),
+      '3': issue({ migration_slot: true }),
+      '4': issue(),
+    };
+    expect(proposeGroups(issues, sizing(), [1, 2, 3, 4]).map((g) => g.members)).toEqual([[1], [2, 4], [3]]);
+  });
+
   test('a pair below join_threshold does not join', () => {
     const issues = { '1': issue({ touch_paths: undefined, epic_parent: undefined, milestone: 'M' }), '2': issue({ touch_paths: undefined, epic_parent: undefined, milestone: 'M' }) };
     expect(proposeGroups(issues, sizing(), [1, 2]).map((g) => g.members)).toEqual([[1], [2]]);

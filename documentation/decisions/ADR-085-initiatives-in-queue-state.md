@@ -68,8 +68,9 @@ propose milestones for the issues that carry no initiative. The design step neve
   `has-pr`, `claimed`, `held`, `unmet-dependency`, `started-milestone`); a dependency on an open non-candidate excludes
   transitively.
 - **Topic**: `epic:<epic_parent>`, else `plan:<milestone_plan_id>`, else the `app:*` labels with the
-  `kind/*` labels. Pass 1 packs one topic by the group budgets alone; pass 2 joins the remaining
-  singletons by the `pr_sizing` affinity weights. An issue with no `ac_count` stays alone.
+  `kind/*` labels. Pass 1 packs each topic by the group budgets alone (keeping singletons in their
+  topic so distinct explicit topics never merge); pass 2 joins topic-less issues by the `pr_sizing`
+  affinity weights. An issue with no `ac_count` or with `migration_slot: true` stays alone.
 - **Budget**: each multi-issue milestone passes `checkGroupPlan`, keeping `over-budget` findings only.
 - **Order**: summed stored `pareto.priority` descending, then summed effort, then lowest lead, with
   dependencies first; a cycle is emitted anyway and listed in `cycles`.
