@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import * as fs from 'fs';
 import * as path from 'path';
-import { withEvalSandbox } from './sandbox.ts';
+import { sandboxIsolationEnv, withEvalSandbox } from './sandbox.ts';
 
 describe('eval sandbox (withTempGitRepo + e2e/bin/gh)', () => {
   it('captures git branch commits, working-tree changes, and gh forge writes in effects.json', async () => {
@@ -122,5 +122,29 @@ describe('eval sandbox (withTempGitRepo + e2e/bin/gh)', () => {
       JSON.parse(fs.readFileSync(sb.forgeStatePath, 'utf-8')),
     );
     expect(result.issues).toEqual([]);
+  });
+});
+
+describe('sandboxIsolationEnv', () => {
+  it('points gh at an empty sandbox config dir, drops host git config and fixes the commit identity', () => {
+    expect(sandboxIsolationEnv('/state')).toEqual({
+      GH_CONFIG_DIR: path.join('/state', 'gh-config'),
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_TERMINAL_PROMPT: '0',
+      GIT_AUTHOR_NAME: 'eval-sandbox',
+      GIT_AUTHOR_EMAIL: 'eval@sandbox.invalid',
+      GIT_COMMITTER_NAME: 'eval-sandbox',
+      GIT_COMMITTER_EMAIL: 'eval@sandbox.invalid',
+    });
+  });
+
+  it('is part of the sandbox handle env, with the gh config dir created empty', async () => {
+    await withEvalSandbox({ fixtureId: 'iso' }, async (sb) => {
+      const dir = sb.env.GH_CONFIG_DIR as string;
+      expect(dir.startsWith(sb.stateDir)).toBe(true);
+      expect(fs.readdirSync(dir)).toEqual([]);
+      expect(sb.env.GIT_CONFIG_GLOBAL).toBe('/dev/null');
+    });
   });
 });

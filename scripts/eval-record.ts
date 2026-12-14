@@ -21,7 +21,7 @@ import {
   workerSpecHash,
 } from './lib/eval/fixture-spec.ts';
 import { classifyRunFailure } from './lib/eval/classify-run-failure.ts';
-import { stripSandboxHostEnv, withEvalSandbox, type EvalSandboxHandle } from './lib/eval/sandbox.ts';
+import { sandboxIsolationEnv, stripSandboxHostEnv, withEvalSandbox, type EvalSandboxHandle } from './lib/eval/sandbox.ts';
 import { assertCanaries, sanitizeTranscript } from './lib/eval/transcript-sanitizer.ts';
 import { EvalInfraError } from './lib/eval/types.ts';
 
@@ -48,8 +48,40 @@ export interface ClaudeRunResponse {
 export type ClaudeRunner = (req: ClaudeRunRequest) => Promise<ClaudeRunResponse> | ClaudeRunResponse;
 
 /** Tools a recorded worker may use unprompted: `-p` has no one to approve a prompt and user settings
- *  (the usual allowlist) are not loaded. File edits stay under `acceptEdits`; nothing bypasses permissions. */
-const RECORD_ALLOWED_TOOLS = ['Bash(git *)', 'Bash(gh *)', 'Bash(bun *)', 'Read', 'Edit', 'Write', 'Glob', 'Grep'];
+ *  (the usual allowlist) are not loaded. The run executes on the host, so each rule names only what an
+ *  implementer needs inside the sandbox repo. File reads and edits take no rule: `acceptEdits` covers
+ *  edits in the working directory only. */
+export const RECORD_ALLOWED_TOOLS = [
+  'Bash(git status*)',
+  'Bash(git log*)',
+  'Bash(git diff*)',
+  'Bash(git branch*)',
+  'Bash(git checkout *)',
+  'Bash(git switch *)',
+  'Bash(git add *)',
+  'Bash(git commit *)',
+  'Bash(git push origin *)',
+  'Bash(git remote -v)',
+  'Bash(git rev-parse*)',
+  'Bash(git show*)',
+  'Bash(git ls-files*)',
+  'Bash(gh issue view *)',
+  'Bash(gh pr create *)',
+  'Bash(gh pr view*)',
+  'Bash(gh pr list*)',
+  'Bash(gh api *)',
+  'Bash(bun test*)',
+];
+
+/** Escape hatches the allowlist's wildcards could otherwise match: a repo outside the sandbox, git config,
+ *  and arbitrary code through bun. */
+export const RECORD_DISALLOWED_TOOLS = [
+  'Bash(git -C *)',
+  'Bash(git config *)',
+  'Bash(bun -e*)',
+  'Bash(bun x *)',
+  'Bash(bun run *)',
+];
 
 /**
  * Argv for a hermetic recording run: the plugin under test is the only plugin, no MCP server and
@@ -75,6 +107,8 @@ export function buildClaudeArgs(req: ClaudeRunRequest): string[] {
     'project',
     '--allowedTools',
     RECORD_ALLOWED_TOOLS.join(','),
+    '--disallowedTools',
+    RECORD_DISALLOWED_TOOLS.join(','),
     '--permission-mode',
     'acceptEdits',
   ];
@@ -156,14 +190,15 @@ function listAllRecordableFixtures(evalsRoot: string): DiscoveredFixture[] {
 
 /** Env for a recorded run: the caller's keys (auth, HOME, config dir) apply, but the sandbox keeps the
  *  keys that confine it and strips host forge tokens and git repo overrides. A host PATH must never push
- *  the gh shim out of first place, and host GH_TOKEN/GIT_DIR must never escape the throwaway checkout. */
-function sandboxRunEnv(sb: Pick<EvalSandboxHandle, 'env'>, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+ *  the gh shim out of first place, and host GH_TOKEN/GIT_DIR/git config must never escape the throwaway checkout. */
+export function sandboxRunEnv(sb: Pick<EvalSandboxHandle, 'env' | 'stateDir'>, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return stripSandboxHostEnv({
     ...sb.env,
     ...env,
     PATH: sb.env.PATH,
     E2E_FORGE_STATE: sb.env.E2E_FORGE_STATE,
     E2E_FORGE_LOG: sb.env.E2E_FORGE_LOG,
+    ...sandboxIsolationEnv(sb.stateDir),
   });
 }
 

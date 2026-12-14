@@ -160,6 +160,13 @@ const flagValue = (argv: string[], long: string, short: string): string | undefi
   return at < 0 ? undefined : argv[at + 1];
 };
 
+const REPO_FLAGS = new Set(['-R', '--repo']);
+const PR_CREATE_FLAGS = new Set(['--title', '-t', '--body', '-b', '--head', '-H', '--base', '-B']);
+
+/** True when every flag in a `pr create` argv is one the handler maps; a flag it would drop silently is unscripted. */
+const onlySupportedPrCreateFlags = (args: string[]): boolean =>
+  args.every((a, i) => !a.startsWith('-') || PR_CREATE_FLAGS.has(a) || (i > 0 && PR_CREATE_FLAGS.has(args[i - 1])));
+
 const prUrl = (state: ForgeState, number: number): string => `https://github.com/${state.repo}/pull/${number}`;
 
 /** Maps the porcelain `gh issue view|pr create|pr view|pr list` onto the `gh api` argv the REST handlers
@@ -186,6 +193,7 @@ const porcelain = (state: ForgeState, argv: string[]): Porcelain | null => {
     return { argv: ['api', '-X', 'GET', `${base}/pulls?state=${encodeURIComponent(wanted)}`], stdin: '', render: raw };
   }
   if (group === 'pr' && verb === 'create') {
+    if (!onlySupportedPrCreateFlags(rest)) return null;
     const body = JSON.stringify({
       title: flagValue(rest, '--title', '-t') ?? '',
       body: flagValue(rest, '--body', '-b') ?? '',
@@ -201,7 +209,7 @@ const porcelain = (state: ForgeState, argv: string[]): Porcelain | null => {
 /** Answers one `gh` argv against `state`; a mutating call returns the new state and a `write` for the log. */
 export function handle(state: ForgeState, argv: string[], stdin = ''): HandleResult {
   if (argv[0] !== 'api') {
-    const mapped = porcelain(state, argv.filter((a, i, all) => a !== '-R' && all[i - 1] !== '-R'));
+    const mapped = porcelain(state, argv.filter((a, i, all) => !REPO_FLAGS.has(a) && !REPO_FLAGS.has(all[i - 1])));
     if (!mapped) return unscripted(state, argv);
     const res = handle(state, mapped.argv, mapped.stdin);
     return res.status === 0 ? { ...res, stdout: mapped.render(res.stdout) } : res;

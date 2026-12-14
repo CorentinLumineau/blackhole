@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { buildClaudeArgs, runCli, type ClaudeRunner } from './eval-record.ts';
+import { RECORD_ALLOWED_TOOLS, RECORD_DISALLOWED_TOOLS, buildClaudeArgs, runCli, sandboxRunEnv, type ClaudeRunner } from './eval-record.ts';
 import { VCODES_PATH, writeInventory } from './lib/eval/enforcement-inventory.ts';
 import { DEFAULT_EVALS_REL, lockPath } from './lib/eval/fixture-lock.ts';
 
@@ -300,12 +300,43 @@ describe('buildClaudeArgs (hermetic recording)', () => {
     expect(after('--setting-sources')).toBe('project');
   });
 
-  it('grants an explicit tool allowlist without bypassing permissions', () => {
-    const allowed = args.slice(args.indexOf('--allowedTools') + 1, args.indexOf('--allowedTools') + 2)[0];
-    expect(allowed.split(',')).toEqual(expect.arrayContaining(['Bash(git *)', 'Bash(gh *)', 'Bash(bun *)', 'Read', 'Edit', 'Write', 'Glob', 'Grep']));
+  it('grants a pinned, narrow tool allowlist without bypassing permissions', () => {
+    expect(after('--allowedTools')?.split(',')).toEqual([
+      'Bash(git status*)',
+      'Bash(git log*)',
+      'Bash(git diff*)',
+      'Bash(git branch*)',
+      'Bash(git checkout *)',
+      'Bash(git switch *)',
+      'Bash(git add *)',
+      'Bash(git commit *)',
+      'Bash(git push origin *)',
+      'Bash(git remote -v)',
+      'Bash(git rev-parse*)',
+      'Bash(git show*)',
+      'Bash(git ls-files*)',
+      'Bash(gh issue view *)',
+      'Bash(gh pr create *)',
+      'Bash(gh pr view*)',
+      'Bash(gh pr list*)',
+      'Bash(gh api *)',
+      'Bash(bun test*)',
+    ]);
+    expect(after('--allowedTools')?.split(',')).toEqual([...RECORD_ALLOWED_TOOLS]);
     expect(after('--permission-mode')).toBe('acceptEdits');
     expect(args).not.toContain('--dangerously-skip-permissions');
     expect(args.join(' ')).not.toContain('bypassPermissions');
+  });
+
+  it('denies the escape hatches the allowlist could otherwise reach', () => {
+    expect(after('--disallowedTools')?.split(',')).toEqual([
+      'Bash(git -C *)',
+      'Bash(git config *)',
+      'Bash(bun -e*)',
+      'Bash(bun x *)',
+      'Bash(bun run *)',
+    ]);
+    expect(after('--disallowedTools')?.split(',')).toEqual([...RECORD_DISALLOWED_TOOLS]);
   });
 
   it('keeps the plugin under test, the model and the prompt, and never skips credential reads', () => {
@@ -314,5 +345,32 @@ describe('buildClaudeArgs (hermetic recording)', () => {
     expect(after('-p')).toBe('do it');
     expect(after('--max-turns')).toBe('10');
     expect(args).not.toContain('--bare');
+  });
+});
+
+describe('sandboxRunEnv', () => {
+  const sb = {
+    stateDir: '/sb/state',
+    env: { PATH: '/shim:/usr/bin', E2E_FORGE_STATE: '/sb/state/f.json', E2E_FORGE_LOG: '/sb/state/l.jsonl' },
+  };
+
+  it('isolates gh and git from the host even when the caller env tries to override', () => {
+    const env = sandboxRunEnv(sb, {
+      HOME: '/home/real',
+      GH_TOKEN: 'secret',
+      GH_CONFIG_DIR: '/home/real/.config/gh',
+      GIT_CONFIG_GLOBAL: '/home/real/.gitconfig',
+      GIT_AUTHOR_NAME: 'Real',
+      PATH: '/usr/bin',
+    });
+    expect(env.GH_CONFIG_DIR).toBe('/sb/state/gh-config');
+    expect(env.GIT_CONFIG_GLOBAL).toBe('/dev/null');
+    expect(env.GIT_CONFIG_NOSYSTEM).toBe('1');
+    expect(env.GIT_TERMINAL_PROMPT).toBe('0');
+    expect(env.GIT_AUTHOR_NAME).toBe('eval-sandbox');
+    expect(env.GIT_COMMITTER_EMAIL).toBe('eval@sandbox.invalid');
+    expect(env.GH_TOKEN).toBeUndefined();
+    expect(env.PATH).toBe('/shim:/usr/bin');
+    expect(env.HOME).toBe('/home/real');
   });
 });

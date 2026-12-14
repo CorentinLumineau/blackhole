@@ -250,6 +250,20 @@ describe('handle: gh porcelain routed to the REST handlers', () => {
     expect(JSON.parse(handle(created, ['pr', 'list', '--state', 'closed', '--json', 'number']).stdout)).toEqual([]);
   });
 
+  test('pr create with a flag it cannot honour is unscripted rather than silently ignoring it', () => {
+    for (const extra of [['--body-file', 'x'], ['-F', 'x'], ['--fill'], ['--draft'], ['--label', 'bug'], ['--web']]) {
+      const result = handle(seeded(1), ['pr', 'create', '--title', 'T', '--head', 'feat', ...extra]);
+      expect(result.status).toBe(UNSCRIPTED_STATUS);
+      expect(result.state.prs).toHaveLength(0);
+    }
+  });
+
+  test('--repo is accepted like -R', () => {
+    const result = handle(seeded(1), ['pr', 'create', '--repo', 'acme/widgets', '--title', 'T', '--body', 'B', '--head', 'feat']);
+    expect(result.status).toBe(0);
+    expect(result.write).toMatchObject({ op: 'pr-create', head: 'feat' });
+  });
+
   test('a porcelain command outside the subset stays unscripted', () => {
     expect(handle(seeded(1), ['pr', 'merge', '3'])).toMatchObject({ status: UNSCRIPTED_STATUS });
     expect(handle(seeded(1), ['issue', 'view'])).toMatchObject({ status: UNSCRIPTED_STATUS });
