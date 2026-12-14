@@ -999,3 +999,160 @@ describe('decide planner plan_base_commit requirement (issue #2362)', () => {
     expect(draftCall!.prompt).toContain('never from local `HEAD`');
   });
 });
+
+// Minimal Draft-07 JSON Schema evaluator for validating StructuredOutput schemas in tests.
+const matchesSchema = (schema: Record<string, any>, value: unknown): boolean => {
+  if (schema.const !== undefined && value !== schema.const) return false;
+  if (Array.isArray(schema.enum) && !schema.enum.includes(value)) return false;
+  if (schema.type !== undefined) {
+    const types = Array.isArray(schema.type) ? schema.type : [schema.type];
+    const ok = types.some((t) => {
+      if (t === 'null') return value === null;
+      if (t === 'array') return Array.isArray(value);
+      if (t === 'object') return value !== null && typeof value === 'object' && !Array.isArray(value);
+      if (t === 'integer') return typeof value === 'number' && Number.isInteger(value);
+      return typeof value === t;
+    });
+    if (!ok) return false;
+  }
+  if (typeof value === 'string' && typeof schema.minLength === 'number' && value.length < schema.minLength) return false;
+  if (Array.isArray(value)) {
+    if (typeof schema.minItems === 'number' && value.length < schema.minItems) return false;
+    if (schema.items && !value.every((item) => matchesSchema(schema.items, item))) return false;
+  }
+  if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+    const obj = value as Record<string, unknown>;
+    if (Array.isArray(schema.required) && !schema.required.every((k: string) => Object.hasOwn(obj, k))) return false;
+    if (schema.properties) {
+      for (const [k, propSchema] of Object.entries(schema.properties)) {
+        if (Object.hasOwn(obj, k) && !matchesSchema(propSchema as Record<string, any>, obj[k])) return false;
+      }
+    }
+  }
+  if (schema.if) {
+    if (matchesSchema(schema.if, value)) {
+      if (schema.then && !matchesSchema(schema.then, value)) return false;
+    } else if (schema.else && !matchesSchema(schema.else, value)) {
+      return false;
+    }
+  }
+  if (Array.isArray(schema.allOf) && !schema.allOf.every((s: Record<string, any>) => matchesSchema(s, value))) return false;
+  if (Array.isArray(schema.anyOf) && !schema.anyOf.some((s: Record<string, any>) => matchesSchema(s, value))) return false;
+  if (Array.isArray(schema.oneOf) && schema.oneOf.filter((s: Record<string, any>) => matchesSchema(s, value)).length !== 1) return false;
+  return true;
+};
+
+describe('decide planner blocked failing_checks contract (issue #2366)', () => {
+  test('planner schema on plan, design draft and design promote requires non-empty failing_checks when status is blocked', async () => {
+    const plain = await run({ mode: 'decide', ...BASE, issues: [{ issue: 2366, route: { plan_mode: 'quick' } }] }, { agent: answer(null) });
+    const design = await run({ mode: 'decide', ...BASE, issues: [{ issue: 2366, route: { needs_design: true } }] }, { agent: answer(null) });
+
+    const planSchema = plain.calls.find((c) => c.opts.label === 'plan #2366')!.opts.schema;
+    const draftSchema = design.calls.find((c) => c.opts.label === 'design draft #2366')!.opts.schema;
+    const promoteSchema = design.calls.find((c) => c.opts.label === 'design promote #2366')!.opts.schema;
+
+    for (const schema of [planSchema, draftSchema, promoteSchema]) {
+      expect(schema.properties.status.enum).toEqual(['complete', 'blocked', 'partial']);
+      expect(schema.properties.failing_checks).toEqual({ type: 'array', items: { type: 'string', minLength: 1 } });
+      expect(schema.if).toBeDefined();
+      expect(schema.then).toBeDefined();
+
+      // Rejected blocked outputs
+      expect(matchesSchema(schema, { status: 'blocked' })).toBe(false);
+      expect(matchesSchema(schema, { status: 'blocked', failing_checks: [] })).toBe(false);
+      expect(matchesSchema(schema, { status: 'blocked', failing_checks: [''] })).toBe(false);
+      expect(matchesSchema(schema, { status: 'blocked', failing_checks: [42] })).toBe(false);
+      expect(matchesSchema(schema, { status: 'blocked', failing_checks: null })).toBe(false);
+      expect(matchesSchema(schema, { status: 'bogus' })).toBe(false);
+      expect(matchesSchema(schema, {})).toBe(false);
+
+      // Accepted outputs
+      expect(matchesSchema(schema, { status: 'blocked', failing_checks: ['tests pin dead code'] })).toBe(true);
+      expect(matchesSchema(schema, { status: 'blocked', failing_checks: ['touch_paths_declared', 'ac_mapping'] })).toBe(true);
+      expect(matchesSchema(schema, { status: 'complete' })).toBe(true);
+      expect(matchesSchema(schema, { status: 'complete', failing_checks: [] })).toBe(true);
+      expect(matchesSchema(schema, { status: 'partial' })).toBe(true);
+    }
+  });
+
+  test('investigator schema stays DONE_SCHEMA and does not require failing_checks', async () => {
+    const { calls } = await run(
+      { mode: 'decide', ...BASE, issues: [{ issue: 2366, route: { needs_research: true } }] },
+      { agent: answer(null) },
+    );
+    const invSchema = byRole(calls, 'investigator')[0].opts.schema;
+    expect(invSchema.if).toBeUndefined();
+    expect(matchesSchema(invSchema, { status: 'blocked' })).toBe(true);
+  });
+
+  test('planOne surfaces failing_checks in the error outcome reason and failing_checks field', async () => {
+    const stub = (p: string, o: Record<string, any>) =>
+      String(o.label).startsWith('plan')
+        ? { status: 'blocked', failing_checks: ['tests pin dead code', 'ac_mapping'] }
+        : answer(null)(p, o);
+    const { result } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 2366, route: {} }] }, { agent: stub });
+    expect(result.outcomes[0]).toEqual({
+      issue: 2366,
+      outcome: 'error',
+      reason: 'planner returned blocked: tests pin dead code; ac_mapping',
+      failing_checks: ['tests pin dead code', 'ac_mapping'],
+    });
+  });
+
+  test('investigate-route planOne carries failing_checks into the error outcome', async () => {
+    const stub = (p: string, o: Record<string, any>) =>
+      String(o.label).startsWith('plan')
+        ? { status: 'blocked', failing_checks: ['clarification_limit'] }
+        : answer(null)(p, o);
+    const { result } = await run(
+      { mode: 'decide', ...BASE, issues: [{ issue: 2366, route: { needs_research: true } }] },
+      { agent: stub },
+    );
+    expect(result.outcomes[0]).toEqual({
+      issue: 2366,
+      outcome: 'error',
+      reason: 'planner returned blocked: clarification_limit',
+      failing_checks: ['clarification_limit'],
+    });
+  });
+
+  test('stringified blocked planner status with failing_checks is unwrapped into reason', async () => {
+    const stub = (p: string, o: Record<string, any>) =>
+      String(o.label).startsWith('plan')
+        ? { status: JSON.stringify({ status: 'blocked', failing_checks: ['base_commit'] }) }
+        : answer(null)(p, o);
+    const { result } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 2366, route: {} }] }, { agent: stub });
+    expect(result.outcomes[0]).toEqual({
+      issue: 2366,
+      outcome: 'error',
+      reason: 'planner returned blocked: base_commit',
+      failing_checks: ['base_commit'],
+    });
+  });
+
+  test.each([
+    ['missing failing_checks', { status: 'blocked' }],
+    ['empty failing_checks', { status: 'blocked', failing_checks: [] }],
+    ['whitespace-only failing_checks', { status: 'blocked', failing_checks: ['   ', ''] }],
+  ])('planOne handles %s gracefully as a plain blocked reason', async (_label, ret) => {
+    const stub = (p: string, o: Record<string, any>) =>
+      String(o.label).startsWith('plan') ? ret : answer(null)(p, o);
+    const { result } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 2366, route: {} }] }, { agent: stub });
+    expect(result.outcomes[0]).toEqual({
+      issue: 2366,
+      outcome: 'error',
+      reason: 'planner returned blocked',
+    });
+  });
+
+  test('design promote returning blocked with failing_checks appends them to design_verdict.reasons', async () => {
+    const stub = (p: string, o: Record<string, any>) =>
+      String(o.label).startsWith('design promote')
+        ? { status: 'blocked', failing_checks: ['design_pending_approval'] }
+        : designAware(() => ({ status: 'complete' }))(p, o);
+    const { result } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 2366, route: { needs_design: true } }] }, { agent: stub });
+    expect(result.outcomes[0].outcome).toBe('design-concept');
+    expect(result.outcomes[0].design_verdict.status).toBe('blocked');
+    expect(result.outcomes[0].design_verdict.reasons).toEqual(['design_pending_approval']);
+  });
+});
