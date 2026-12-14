@@ -135,7 +135,7 @@ export const foreignCacheReason = (limits: RateLimits, historyPath: string | nul
   const cached = limits.seven_day?.resets_at;
   if (cached !== undefined && Math.abs(cached - last.resets_at) <= SAME_WINDOW_TOLERANCE_SECONDS) return null;
   const seen = cached === undefined ? 'no weekly window' : `weekly resets_at ${cached}`;
-  return `rate-limit cache carries ${seen}, but this campaign last probed weekly resets_at ${last.resets_at}: another account may have written it; probe again or pass --usage`;
+  return `rate-limit cache carries ${seen}, but this campaign last probed weekly resets_at ${last.resets_at}: another account may have written it; probe again or pass this account's own reading as a usage file (--usage-file; usage.ts: --usage)`;
 };
 
 const cacheProvider = (cachePath: string, maxAgeSeconds: number, historyPath: string | null): Provider => ({

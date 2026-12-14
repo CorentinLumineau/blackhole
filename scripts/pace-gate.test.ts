@@ -61,4 +61,77 @@ describe('pace-gate CLI', () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  describe('a usage history anchored on another account', () => {
+    // The cache's age is read from its mtime, so the clock is real.
+    const now = Math.floor(Date.now() / 1000);
+    const setup = (dir: string): { cfg: string; cache: string } => {
+      const cfg = path.join(dir, 'config.json');
+      const cache = path.join(dir, 'rate-limits.json');
+      fs.writeFileSync(cfg, JSON.stringify({ repo: 'acme/widgets' }));
+      // The history beside the config was last written by an account whose week resets 19 h later.
+      fs.writeFileSync(
+        path.join(dir, 'usage-history.jsonl'),
+        `${JSON.stringify({ observed_at: now - 600, used_percentage: 40, resets_at: now + 109 * 3600 })}\n`,
+      );
+      fs.writeFileSync(
+        cache,
+        JSON.stringify({
+          source: 'rate_limit_event',
+          rate_limits: {
+            five_hour: { used_percentage: 10, resets_at: now + 3600 },
+            seven_day: { used_percentage: 30, resets_at: now + 90 * 3600 },
+          },
+        }),
+      );
+      return { cfg, cache };
+    };
+    const gate = (cfg: string, cache: string, extra: string[] = []) =>
+      spawnSync(
+        'bun',
+        ['run', script, '--current', '0', '--max', '2', '--host', 'claude', '--config', cfg, '--cache', cache, '--now', String(now), '--catchup', ...extra],
+        { encoding: 'utf-8' },
+      );
+
+    test('refuses the cache and names the flag pace-gate takes', () => {
+      const dir = makeTempDir('pace-gate-foreign');
+      try {
+        const { cfg, cache } = setup(dir);
+        const r = gate(cfg, cache);
+        expect(r.status).toBe(0);
+        const parsed = JSON.parse(r.stdout);
+        expect(parsed.verdict).toBe('unavailable');
+        expect(parsed.reasons[0]).toContain('another account');
+        expect(parsed.reasons[0]).toContain('--usage-file');
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    test('--usage-file with the lane own reading is evaluated despite the foreign anchor', () => {
+      const dir = makeTempDir('pace-gate-foreign');
+      try {
+        const { cfg, cache } = setup(dir);
+        const usage = path.join(dir, 'usage.json');
+        fs.writeFileSync(
+          usage,
+          JSON.stringify({
+            plan: 'max',
+            read_at: now - 5,
+            windows: [
+              { name: 'five_hour', used_pct: 10, resets_at: now + 3600 },
+              { name: 'seven_day', used_pct: 30, resets_at: now + 90 * 3600 },
+            ],
+          }),
+        );
+        const r = gate(cfg, cache, ['--usage-file', usage]);
+        expect(r.status).toBe(0);
+        const parsed = JSON.parse(r.stdout);
+        expect(parsed.verdict).not.toBe('unavailable');
+        expect(parsed.reasons.join(' ')).not.toContain('another account');
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  });
 });
