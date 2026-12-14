@@ -160,15 +160,20 @@ jobs:
           files=""
           if [ "$EVENT" = "pull_request" ]; then
             files=$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files?per_page=100" --jq '.[] | .filename, (.previous_filename // empty)') || { out false; exit 0; }
-            [ "$(echo "$files" | wc -l)" -lt 3000 ] || { out false; exit 0; }
           elif [ "$EVENT" = "push" ] && [ -n "$BEFORE_SHA" ] && ! echo "$BEFORE_SHA" | grep -Eq '^0+$'; then
             files=$(gh api --paginate "repos/$REPO/compare/$BEFORE_SHA...$HEAD_SHA?per_page=100" --jq '.files[] | .filename, (.previous_filename // empty)') || { out false; exit 0; }
           else
             out false; exit 0
           fi
           if [ -z "$files" ]; then out false; exit 0; fi
-          # docs-only: every path is under documentation/ or is a root-level *.md.
-          if echo "$files" | grep -Evq '^(documentation/.+|[^/]+\.md)$'; then out false; else out true; fi
+          # The files API truncates silently at 3000 entries; treat a list that long as unknown.
+          [ "$(printf '%s\n' "$files" | wc -l)" -lt 3000 ] || { out false; exit 0; }
+          # docs-only: every path is under documentation/ or is a root-level *.md. grep exits 1 only
+          # when no line is a non-docs path; a here-string (no pipe) keeps SIGPIPE (141) and grep
+          # errors (2) out of that case, so anything but exactly 1 fails safe.
+          grep -Ev '^(documentation/.+|[^/]+\.md)$' >/dev/null <<<"$files"
+          rc=$?
+          if [ "$rc" -eq 1 ]; then out true; else out false; fi
 
   # Non-blocking for branch protection: protocol-conformance does not `needs` this job, so the
   # required aggregate still reports when the Mac mini pool is offline (#1976).

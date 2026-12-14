@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 
 // Pins the Claude Code plugin-validate CI step: `--strict` on `.` and the marketplace bundle,
@@ -191,6 +192,51 @@ describe('verify.yml docs-only detection and green-tree step skipping', () => {
     expect(block).toContain('docs_only: ${{ steps.docs.outputs.docs_only }}');
     expect(block).toContain('out() { echo "docs_only=$1"');
     expect(block).toContain('{ out false; exit 0; }');
+  });
+
+  // Runs the real classifier script from the YAML under `bash -o pipefail` with `gh` stubbed to
+  // print a fixed file list (or fail), so the fail-safe behaviour is exercised, not grepped for.
+  const classify = (files: string | null, event = 'pull_request', extraEnv: Record<string, string> = {}): string => {
+    const m = (jobBlock('detect') + '\n').match(/ {8}run: \|\n((?: {10}.*\n|\n)+)/);
+    expect(m, 'detect run block').not.toBeNull();
+    const script = m![1].split('\n').map((l) => l.replace(/^ {10}/, '')).join('\n');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'detect-'));
+    try {
+      const list = path.join(dir, 'list');
+      fs.writeFileSync(list, files ?? '');
+      fs.writeFileSync(path.join(dir, 'gh'), files === null ? '#!/bin/sh\nexit 1\n' : `#!/bin/sh\ncat "${list}"\n`, { mode: 0o755 });
+      const out = path.join(dir, 'out');
+      fs.writeFileSync(out, '');
+      Bun.spawnSync(['bash', '-o', 'pipefail', '-c', script], {
+        env: { PATH: `${dir}:${process.env.PATH}`, GITHUB_OUTPUT: out, EVENT: event, REPO: 'o/r', PR_NUMBER: '1', BEFORE_SHA: 'abc123', HEAD_SHA: 'def456', ...extraEnv },
+      });
+      return fs.readFileSync(out, 'utf-8').trim();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const lines = (n: number, first: string, rest: string) => [first, ...Array.from({ length: n - 1 }, (_, i) => `${rest}${i}.md`)].join('\n') + '\n';
+
+  test('detect classifier: docs-only list is true, any code path is false', () => {
+    expect(classify('documentation/a/b.md\nREADME.md\n')).toBe('docs_only=true');
+    expect(classify('documentation/a.md\nsrc/x.md\n')).toBe('docs_only=false');
+    expect(classify('src/code.ts\n')).toBe('docs_only=false');
+  });
+
+  test('detect classifier fails safe on a list over the 64 KB pipe buffer (SIGPIPE under pipefail)', () => {
+    const big = lines(2000, 'src/code.ts', 'documentation/some/long/path/segment/to/pad/the/list/out/file');
+    expect(big.length).toBeGreaterThan(65536);
+    expect(classify(big)).toBe('docs_only=false');
+  });
+
+  test('detect classifier fails safe on an API error, an empty list and a truncated (3000+) list on both paths', () => {
+    expect(classify(null)).toBe('docs_only=false');
+    expect(classify('')).toBe('docs_only=false');
+    expect(classify(lines(3000, 'documentation/a.md', 'documentation/f'))).toBe('docs_only=false');
+    const push = { EVENT: 'push' };
+    expect(classify('documentation/a.md\n', 'push', push)).toBe('docs_only=true');
+    expect(classify(lines(3000, 'documentation/a.md', 'documentation/f'), 'push', push)).toBe('docs_only=false');
+    expect(classify('documentation/a.md\n', 'push', { BEFORE_SHA: '0000000000000000000000000000000000000000' })).toBe('docs_only=false');
   });
 
   test('the aggregate needs only verify and claude-plugin-validate and is not job-skipped by detect', () => {
