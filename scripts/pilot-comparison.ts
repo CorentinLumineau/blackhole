@@ -40,7 +40,10 @@ export async function runForgeMode(campaignDir: string, opts: ForgeModeOptions =
     if (!resolved.ok) throw new Error(resolved.error);
     adapter = createForgeAdapter({ repo: config.repo, forge: resolved.forge });
   }
-  return render({ prs: await pilotFactsFromForge(adapter), ...inputs }, opts.json);
+  const prs = await pilotFactsFromForge(adapter, undefined, (failed, merged) =>
+    process.stderr.write(`pilot-comparison: ${failed}/${merged} merged-PR reads failed; lines, files and CI reds sum only the PRs that were read\n`),
+  );
+  return render({ prs, ...inputs }, opts.json);
 }
 
 async function main(): Promise<void> {

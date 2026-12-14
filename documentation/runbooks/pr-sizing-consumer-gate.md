@@ -80,9 +80,12 @@ bun run scripts/pilot-comparison.ts --campaign-dir .blackhole
 It reads `repo` and `forge` from `<campaign-dir>/config.json` (default `.blackhole`) and the queue and
 ledger from the same directory (`--queue` and `--ledger` still override), then prints the same table
 and `pr_sizing_escape` footer. For each merged PR (at most the last 300) it reads the PR once for
-lines and files and its checks once for CI reds (failed check runs). GitHub and Gitea report lines
-and files; GitLab does not, so those two columns render `n/a` there, as does any column whose
-per-PR read failed. A missing `config.json`, a config without `repo` or a failed PR-list read exits 1
+lines and files and its checks once for CI reds (failed check runs), serially: about 5 to 6 REST
+calls per merged PR on GitHub (the checks read re-reads the PR and pages check runs, statuses and
+workflow runs) and about 3 on Gitea, so a full run spends up to roughly 1800 of GitHub's 5000
+hourly calls. GitHub and Gitea report lines and files; GitLab does not, so those two columns render
+`n/a` there, as does any column whose per-PR reads all failed. When some per-PR reads fail, the
+sums cover only the PRs that were read and one stderr line says how many failed. A missing `config.json`, a config without `repo` or a failed PR-list read exits 1
 rather than printing an empty table.
 
 The table is evidence only. It does not change `wave_scheduling.pr_sizing.mode` and records no

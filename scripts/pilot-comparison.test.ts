@@ -168,6 +168,22 @@ describe('pilotFactsFromForge', () => {
     expect(table.singleton).toMatchObject({ lines: null, files: null, ci_reds: null });
   });
 
+  test('failed per-PR reads are reported once, so partial sums are never silent', async () => {
+    const adapter = stubAdapter(async () => [forgePr({ number: 200 }), forgePr({ number: 201 }), forgePr({ number: 202 })], {
+      view: async (number) => (number === 201 ? Promise.reject(new Error('403 rate limit')) : forgePr({ number })),
+      checks: async (number) => (number === 202 ? Promise.reject(new Error('checks down')) : []),
+    });
+    const reports: [number, number][] = [];
+    await pilotFactsFromForge(adapter, 300, (failed, total) => reports.push([failed, total]));
+    expect(reports).toEqual([[2, 3]]);
+  });
+
+  test('no report when every per-PR read succeeds', async () => {
+    const reports: [number, number][] = [];
+    await pilotFactsFromForge(stubAdapter(async () => [forgePr({ number: 200 })]), 300, (failed, total) => reports.push([failed, total]));
+    expect(reports).toEqual([]);
+  });
+
   test('only merged PRs are read per PR', async () => {
     const viewed: number[] = [];
     const adapter = stubAdapter(async () => [forgePr({ number: 1 }), forgePr({ number: 2, state: 'OPEN', mergedAt: null })], {

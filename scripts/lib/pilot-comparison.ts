@@ -31,15 +31,22 @@ const orUnknown = async <T>(read: () => Promise<T>): Promise<T | undefined> => {
  * backend that reports none, GitLab, leaves them `n/a`) and CI reds from `prChecks`, one read of
  * each per merged PR, so the cost is bounded by `limit`. A failed PR-list read rejects: an empty
  * table must never stand for "the forge could not be read"; a failed per-PR read leaves that PR's
- * fact `n/a`.
+ * fact `n/a`. The group sums add only the PRs that were read, so `onUnread(failed, merged)` is
+ * called once when any per-PR read failed: a partial total must never pass for a complete one.
  */
-export async function pilotFactsFromForge(adapter: ForgeAdapter, limit: number = MERGED_PR_LIMIT): Promise<PilotPrFact[]> {
+export async function pilotFactsFromForge(
+  adapter: ForgeAdapter,
+  limit: number = MERGED_PR_LIMIT,
+  onUnread?: (failed: number, merged: number) => void,
+): Promise<PilotPrFact[]> {
   const prs = await adapter.prList({ state: 'all', limit });
   const merged = prs.filter((p) => p.state === 'MERGED' && p.mergedAt);
   const facts: PilotPrFact[] = [];
+  let failed = 0;
   for (const p of merged) {
     const view = await orUnknown(() => adapter.prView(p.number));
     const checks = await orUnknown(() => adapter.prChecks(p.number));
+    if (view === undefined || checks === undefined) failed += 1;
     facts.push({
       number: p.number,
       title: p.title,
@@ -52,6 +59,7 @@ export async function pilotFactsFromForge(adapter: ForgeAdapter, limit: number =
       ...(checks === undefined ? {} : { statusCheckRollup: checks.map((c) => ({ conclusion: c.conclusion })) }),
     });
   }
+  if (failed > 0) onUnread?.(failed, merged.length);
   return facts;
 }
 
