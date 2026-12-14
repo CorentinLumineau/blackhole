@@ -161,9 +161,10 @@ jobs:
           [ "$(printf '%s\n' "$files" | wc -l)" -lt 3000 ] || { out false; exit 0; }
           # docs-only: every path is under documentation/ or is a root-level *.md. grep exits 1 only
           # when no line is a non-docs path; a here-string (no pipe) keeps SIGPIPE (141) and grep
-          # errors (2) out of that case, so anything but exactly 1 fails safe.
-          grep -Ev '^(documentation/.+|[^/]+\.md)$' >/dev/null <<<"$files"
-          rc=$?
+          # errors (2) out of that case, so anything but exactly 1 fails safe. The runner shell is
+          # `bash -e`, so the status is captured with `||` rather than read after a failing grep.
+          rc=0
+          grep -Ev '^(documentation/.+|[^/]+\.md)$' >/dev/null <<<"$files" || rc=$?
           if [ "$rc" -eq 1 ]; then out true; else out false; fi
 
   # Non-blocking for branch protection: protocol-conformance does not `needs` this job, so the
