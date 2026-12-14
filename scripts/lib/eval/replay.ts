@@ -34,6 +34,7 @@ export interface WorkerReplayResult {
   id: string;
   kind: 'worker';
   dir: string;
+  provenance?: string;
   applied: Array<{ row: string; name: string }>;
   results: AssertionOutcome[];
   pass: boolean;
@@ -44,6 +45,7 @@ export interface ReviewerReplayResult {
   kind: 'reviewer';
   reviewerKind: 'incident' | 'clean';
   dir: string;
+  provenance?: string;
   expected_vcodes: string[];
   pass: boolean;
   missing: string[];
@@ -118,6 +120,7 @@ export function replayWorkerFixture(
     id: spec.id,
     kind: 'worker',
     dir,
+    ...(spec.provenance !== undefined ? { provenance: spec.provenance } : {}),
     applied,
     results,
     pass: results.every((r) => r.status === 'pass' || r.status === 'known'),
@@ -139,6 +142,7 @@ export function replayReviewerFixture(
       kind: 'reviewer',
       reviewerKind: meta.kind,
       dir,
+      ...(meta.provenance !== undefined ? { provenance: meta.provenance } : {}),
       expected_vcodes: meta.expected_vcodes,
       pass: match.pass,
       missing: match.missing,
@@ -151,6 +155,7 @@ export function replayReviewerFixture(
       kind: 'reviewer',
       reviewerKind: meta.kind,
       dir,
+      ...(meta.provenance !== undefined ? { provenance: meta.provenance } : {}),
       expected_vcodes: meta.expected_vcodes,
       pass: false,
       missing: meta.expected_vcodes,

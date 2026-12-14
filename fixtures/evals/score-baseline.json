@@ -3,7 +3,8 @@
     "quality": {
       "rows": 46,
       "proof": {
-        "behavioural": 9,
+        "behavioural": 5,
+        "syntheticSeed": 4,
         "registration": 0,
         "none": 37
       },
@@ -14,7 +15,8 @@
         "applicable": 4
       },
       "liveCoverage": {
-        "covered": 4,
+        "covered": 0,
+        "syntheticSeed": 4,
         "known": 0,
         "failing": 0,
         "staleLock": 0,
@@ -24,7 +26,8 @@
     "security": {
       "rows": 14,
       "proof": {
-        "behavioural": 3,
+        "behavioural": 0,
+        "syntheticSeed": 3,
         "registration": 0,
         "none": 11
       },
@@ -35,7 +38,8 @@
         "applicable": 3
       },
       "liveCoverage": {
-        "covered": 3,
+        "covered": 0,
+        "syntheticSeed": 3,
         "known": 0,
         "failing": 0,
         "staleLock": 0,
@@ -45,7 +49,8 @@
     "UX": {
       "rows": 16,
       "proof": {
-        "behavioural": 3,
+        "behavioural": 1,
+        "syntheticSeed": 2,
         "registration": 0,
         "none": 13
       },
@@ -56,7 +61,8 @@
         "applicable": 2
       },
       "liveCoverage": {
-        "covered": 2,
+        "covered": 0,
+        "syntheticSeed": 2,
         "known": 0,
         "failing": 0,
         "staleLock": 0,
@@ -66,7 +72,8 @@
     "workflow": {
       "rows": 71,
       "proof": {
-        "behavioural": 47,
+        "behavioural": 45,
+        "syntheticSeed": 2,
         "registration": 0,
         "none": 24
       },
@@ -77,7 +84,8 @@
         "applicable": 2
       },
       "liveCoverage": {
-        "covered": 2,
+        "covered": 0,
+        "syntheticSeed": 2,
         "known": 0,
         "failing": 0,
         "staleLock": 0,
@@ -95,7 +103,8 @@
       "cleanBlocks": 0
     },
     "liveCoverage": {
-      "covered": 6,
+      "covered": 0,
+      "syntheticSeed": 6,
       "staleLock": 0
     }
   }
