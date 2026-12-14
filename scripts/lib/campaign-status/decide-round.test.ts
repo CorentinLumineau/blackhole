@@ -378,7 +378,7 @@ describe('publishDecideState', () => {
     return r.stdout.toString().trim();
   };
   /** A clone of a bare origin whose `main` tracks `.blackhole/` (config, run-context, one decision file). */
-  function trackedRepo(): { repo: string; origin: string; campaign: string } {
+  function trackedRepo(extraConfig: Record<string, unknown> = {}): { repo: string; origin: string; campaign: string } {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bh-publish-'));
     dirs.push(root);
     const origin = path.join(root, 'origin.git');
@@ -394,7 +394,7 @@ describe('publishDecideState', () => {
     git(repo, 'remote', 'add', 'origin', origin);
     const campaign = path.join(repo, '.blackhole');
     fs.mkdirSync(campaign);
-    fs.writeFileSync(path.join(campaign, 'config.json'), JSON.stringify({ target_branch: 'main' }));
+    fs.writeFileSync(path.join(campaign, 'config.json'), JSON.stringify({ target_branch: 'main', ...extraConfig }));
     fs.writeFileSync(path.join(campaign, 'run-context.json'), JSON.stringify({ route: { state_store: 'local' } }));
     fs.writeFileSync(path.join(campaign, 'owner-decisions.json'), JSON.stringify({ decisions: [] }));
     fs.writeFileSync(path.join(campaign, '.gitignore'), 'archive/\n');
@@ -404,12 +404,35 @@ describe('publishDecideState', () => {
     return { repo, origin, campaign };
   }
   const originFile = (origin: string, rel: string): string => git(origin, 'show', `main:${rel}`);
+  const direct = { decide_publish: 'direct' };
   const park = (campaign: string, extra: string[] = []) =>
     runRecord(['park', '--question', 'Split #30?', '--options', 'Yes|No', '--recommended', 'No', '--campaign-dir', campaign, ...extra], NOW);
   const unreachable: PublishDeps = { pushStateBranch: () => { throw new Error('state branch must not be pushed'); }, commitAndPush: () => { throw new Error('target branch must not be pushed'); } };
 
-  test('decision, park and resolve each reach origin/main and leave the tracked state clean', () => {
+  test('by default decision, park and resolve stay local: origin and HEAD unchanged, files left in the working tree', () => {
     const { repo, origin, campaign } = trackedRepo();
+    const originBefore = git(origin, 'rev-parse', 'main');
+    const headBefore = git(repo, 'rev-parse', 'HEAD');
+    expect(runRecord(['decision', '--text', 'Ship it', '--campaign-dir', campaign], NOW)).toContain('State: local target-branch');
+    expect(park(campaign)).toContain('State: local target-branch');
+    expect(runRecord(['resolve', '--id', 'PD-1', '--answer', 'No', '--campaign-dir', campaign], NOW)).toContain('State: local target-branch');
+    expect(git(origin, 'rev-parse', 'main')).toBe(originBefore);
+    expect(git(repo, 'rev-parse', 'HEAD')).toBe(headBefore);
+    expect(git(repo, 'status', '--porcelain', '--', '.blackhole')).toContain('owner-decisions.json');
+    expect(fs.readFileSync(path.join(campaign, 'owner-decisions.json'), 'utf-8')).toContain('Split #30? → No');
+  });
+
+  test('the default tracked path never calls commitAndPush', () => {
+    const { campaign } = trackedRepo();
+    const result = publishDecideState(
+      { campaignDir: campaign, store: 'local', kind: 'tracked', targetBranch: 'main', direct: false, message: 'm' },
+      unreachable,
+    );
+    expect(result).toEqual({ status: 'local', target: 'target-branch' });
+  });
+
+  test('decide_publish direct: decision, park and resolve each reach origin/main and leave the tracked state clean', () => {
+    const { repo, origin, campaign } = trackedRepo(direct);
     expect(runRecord(['decision', '--text', 'Ship it', '--campaign-dir', campaign], NOW)).toContain('State: pushed target-branch');
     expect(originFile(origin, '.blackhole/owner-decisions.json')).toContain('Ship it');
     expect(park(campaign)).toContain('State: pushed target-branch');
@@ -420,10 +443,26 @@ describe('publishDecideState', () => {
     expect(git(repo, 'rev-parse', 'HEAD')).toBe(git(origin, 'rev-parse', 'main'));
   });
 
+  test('decide_publish direct refuses when HEAD carries an unpushed commit, committing and pushing nothing', () => {
+    const { repo, origin, campaign } = trackedRepo(direct);
+    fs.writeFileSync(path.join(repo, 'unrelated.txt'), 'wip');
+    git(repo, 'add', 'unrelated.txt');
+    git(repo, 'commit', '-m', 'unrelated local work');
+    const originBefore = git(origin, 'rev-parse', 'main');
+    const headBefore = git(repo, 'rev-parse', 'HEAD');
+    const line = runRecord(['decision', '--text', 'Held', '--campaign-dir', campaign], NOW);
+    expect(line).toContain('State: refused target-branch');
+    expect(line).toContain('1 unpushed commit');
+    expect(git(origin, 'rev-parse', 'main')).toBe(originBefore);
+    expect(git(repo, 'rev-parse', 'HEAD')).toBe(headBefore);
+    expect(git(origin, 'ls-tree', '-r', '--name-only', 'main')).not.toContain('unrelated.txt');
+    expect(fs.readFileSync(path.join(campaign, 'owner-decisions.json'), 'utf-8')).toContain('Held');
+  });
+
   test('a branch-store run pushes blackhole/state once and never the target branch', () => {
     const calls: Array<[string, string]> = [];
     const result = publishDecideState(
-      { campaignDir: '/r/.blackhole', store: 'branch', kind: 'tracked', targetBranch: 'main', message: 'decide: park PD-1' },
+      { campaignDir: '/r/.blackhole', store: 'branch', kind: 'tracked', targetBranch: 'main', direct: false, message: 'decide: park PD-1' },
       { ...unreachable, pushStateBranch: (root, message): PushResult => (calls.push([root, message]), { status: 'pushed', commit: 'abc', files: 2 }) },
     );
     expect(result).toEqual({ status: 'pushed', target: 'state-branch' });
@@ -432,14 +471,14 @@ describe('publishDecideState', () => {
 
   test('an unchanged state branch is reported unchanged', () => {
     const result = publishDecideState(
-      { campaignDir: '/r/.blackhole', store: 'branch', kind: 'local', targetBranch: 'main', message: 'm' },
+      { campaignDir: '/r/.blackhole', store: 'branch', kind: 'local', targetBranch: 'main', direct: false, message: 'm' },
       { ...unreachable, pushStateBranch: () => ({ status: 'unchanged', commit: 'abc', files: 2 }) },
     );
     expect(result).toEqual({ status: 'unchanged', target: 'state-branch' });
   });
 
   test('a refusal keeps the decision written and names the reason: behind origin, off the target branch', () => {
-    const behind = trackedRepo();
+    const behind = trackedRepo(direct);
     const other = path.join(path.dirname(behind.repo), 'other');
     git(path.dirname(behind.repo), 'clone', behind.origin, other);
     fs.writeFileSync(path.join(other, '.blackhole', 'config.json'), JSON.stringify({ target_branch: 'main', moved: true }));
@@ -450,7 +489,7 @@ describe('publishDecideState', () => {
     expect(line).toContain('git pull --rebase');
     expect(fs.readFileSync(path.join(behind.campaign, 'owner-decisions.json'), 'utf-8')).toContain('Late');
 
-    const off = trackedRepo();
+    const off = trackedRepo(direct);
     git(off.repo, 'checkout', '-b', 'feature');
     const offLine = runRecord(['decision', '--text', 'Off', '--campaign-dir', off.campaign], NOW);
     expect(offLine).toContain('State: refused target-branch');
@@ -460,7 +499,7 @@ describe('publishDecideState', () => {
   });
 
   test('a rejected push is failed, never an exception, and the decision stands', () => {
-    const { campaign, origin } = trackedRepo();
+    const { campaign, origin } = trackedRepo(direct);
     fs.writeFileSync(path.join(origin, 'hooks', 'pre-receive'), '#!/bin/sh\necho nope >&2\nexit 1\n', { mode: 0o755 });
     const line = runRecord(['decision', '--text', 'Denied', '--campaign-dir', campaign], NOW);
     expect(line).toContain('State: failed target-branch');
@@ -469,14 +508,14 @@ describe('publishDecideState', () => {
 
   test('a state-branch push that throws is failed, never an exception', () => {
     const result = publishDecideState(
-      { campaignDir: '/r/.blackhole', store: 'branch', kind: 'local', targetBranch: 'main', message: 'm' },
+      { campaignDir: '/r/.blackhole', store: 'branch', kind: 'local', targetBranch: 'main', direct: false, message: 'm' },
       { ...unreachable, pushStateBranch: () => { throw new Error('remote hung up'); } },
     );
     expect(result).toEqual({ status: 'failed', target: 'state-branch', reason: 'remote hung up' });
   });
 
   test('a --json-in park keeps stdout parseable and writes the State line to stderr', () => {
-    const { campaign } = trackedRepo();
+    const { campaign } = trackedRepo(direct);
     const input = path.join(campaign, 'in.json');
     fs.writeFileSync(input, JSON.stringify({ question: 'Split #30?', options: [{ label: 'Yes' }, { label: 'No' }], recommended: 'No' }));
     const written: string[] = [];
@@ -493,7 +532,7 @@ describe('publishDecideState', () => {
   });
 
   test('decision files a gitignore rule covers are never fetched, checked or added', () => {
-    const { repo, campaign } = trackedRepo();
+    const { repo, campaign } = trackedRepo(direct);
     fs.writeFileSync(path.join(campaign, '.gitignore'), 'owner-decisions.json\npending-decisions.json\n');
     git(repo, 'rm', '--cached', '-q', '.blackhole/owner-decisions.json');
     git(repo, 'commit', '-am', 'ignore decisions');
@@ -503,7 +542,7 @@ describe('publishDecideState', () => {
   });
 
   test('a mixed layout publishes the tracked decision file and skips the ignored one', () => {
-    const { campaign, origin } = trackedRepo();
+    const { campaign, origin } = trackedRepo(direct);
     fs.writeFileSync(path.join(campaign, '.gitignore'), 'pending-decisions.json\n');
     git(path.dirname(campaign), 'commit', '-am', 'ignore pending');
     git(path.dirname(campaign), 'push', 'origin', 'main');
@@ -515,7 +554,7 @@ describe('publishDecideState', () => {
   test('a local state kind, or a directory that is no git work tree, prints nothing extra', () => {
     const plain = campaign({});
     expect(runRecord(['decision', '--text', 'Plain', '--campaign-dir', plain], NOW)).toBe('Decision 2026-11-17: Plain (1 recorded)');
-    expect(publishDecideState({ campaignDir: '/r/.blackhole', store: 'local', kind: 'local', targetBranch: 'main', message: 'm' }, unreachable)).toEqual({ status: 'none', target: null });
+    expect(publishDecideState({ campaignDir: '/r/.blackhole', store: 'local', kind: 'local', targetBranch: 'main', direct: false, message: 'm' }, unreachable)).toEqual({ status: 'none', target: null });
     expect(systemPublishDeps.commitAndPush).toBeFunction();
   });
 });
