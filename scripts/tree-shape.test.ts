@@ -13,6 +13,7 @@ import {
   hasInstructionsBlock,
   standaloneSkillErrors,
   agentPluginsTreeErrors,
+  minimalTreeErrors,
 } from './tree-shape.ts';
 import { compileGeminiTree } from './lib/build/trees.ts';
 import { listStandaloneSkillNames } from './lib/build/paths.ts';
@@ -735,3 +736,48 @@ describe('standalone skill call sites report an injected skill missing from the 
     });
   });
 });
+
+describe('minimalTreeErrors', () => {
+  const put = (dir: string, rel: string) => {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), 'x\n', 'utf-8');
+  };
+  const clean = (dir: string) => {
+    for (const f of ['SKILL.md', 'references/a.md', 'agents/b.md', 'scripts/c.ts']) put(dir, f);
+  };
+  const withTree = (fn: (dir: string) => void) => {
+    const dir = makeTempDir('minimal-tree-shape');
+    try {
+      clean(dir);
+      fn(dir);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  test('returns [] on a clean tree', () => withTree((dir) => expect(minimalTreeErrors(dir)).toEqual([])));
+  test('flags a nested hooks/ directory', () =>
+    withTree((dir) => {
+      put(dir, 'scripts/hooks/h.ts');
+      expect(minimalTreeErrors(dir)).toContain('forbidden hooks/ at scripts/hooks');
+    }));
+  test('flags a plugin.json', () =>
+    withTree((dir) => {
+      put(dir, 'plugin.json');
+      expect(minimalTreeErrors(dir)).toContain('forbidden plugin.json in minimal tree');
+    }));
+  test('flags an unlisted top-level entry', () =>
+    withTree((dir) => {
+      put(dir, 'extra/x.md');
+      expect(minimalTreeErrors(dir)).toContain('unlisted top-level entry extra');
+    }));
+  test('flags missing required entries', () => {
+    const dir = makeTempDir('minimal-tree-shape');
+    try {
+      expect(minimalTreeErrors(dir)).toEqual(['missing SKILL.md', 'missing or empty references/', 'missing or empty agents/', 'missing scripts/']);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+

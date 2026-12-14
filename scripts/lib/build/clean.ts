@@ -10,6 +10,7 @@ import {
   CODEX_TARGET_DIRS,
   AGENT_PLUGINS_DISTRIBUTION_ROOT,
   AGENT_PLUGINS_TARGET_DIRS,
+  MINIMAL_DISTRIBUTION_ROOT,
   DEPRECATED_BUILD_FLAGS,
   CLAUDE_NATIVE_GENERATED_DIRS,
 } from './paths.ts';
@@ -97,6 +98,8 @@ export const cleanBuildDirectories = (targets: { gemini: boolean; codex: boolean
   // above, not gated behind the Gemini/Codex tracked-target opt-in flags: it is the redistributable
   // form of the always-built repo-root .claude/ Target C, not an optional bonus target.
   cleanDir(path.join(root, CLAUDE_DISTRIBUTION_ROOT));
+  // Minimal-harness bundle (#2380): unconditional, a committed target like the Claude bundle.
+  cleanDir(path.join(root, MINIMAL_DISTRIBUTION_ROOT));
   if (targets.gemini) {
     cleanDir(path.join(root, AGENTS_BUILD_ROOT));
     cleanDir(path.join(root, '.gemini-plugin'));

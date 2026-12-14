@@ -128,8 +128,8 @@ recorded in that record rather than an open-ended "unknown".
 
 ## Tree-coverage check (issue #937, AC3)
 
-`COMMITTED_TARGET_TREES` (`scripts/lib/build/paths.ts:35-63`) declares 8 tree ids. Every one is
-classified in the Evidence table above — **8/8**:
+`COMMITTED_TARGET_TREES` (`scripts/lib/build/paths.ts:35-63`) declares 9 tree ids. Every one is
+classified in the Evidence table above — **9/9**:
 
 | `paths.ts` id | Resolves to | Audit row(s) |
 |---|---|---|
@@ -140,6 +140,7 @@ classified in the Evidence table above — **8/8**:
 | `codex` | `codex-agents/`, `codex-skills/`, `.codex-plugin/`, `codex-marketplace.json` | 6, 7 |
 | `gemini-workspace` | `.agents/build/`, `.gemini-plugin/` | 9, 8 |
 | `agent-plugins` | `plugins/blackhole-agent-plugins/` | 11 |
+| `minimal` | `plugins/blackhole-minimal/` | n/a (added by #2380 after this audit: flat instructions-and-scripts tree, no hooks or manifests) |
 | `gemini-distribution` | `plugins/blackhole/` | 2 |
 
 A future `paths.ts` id added to `COMMITTED_TARGET_TREES` without a corresponding row in this

@@ -1,8 +1,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { readJsonFile } from './lib/fs.ts';
+import { readJsonFile, walkFilesAbs } from './lib/fs.ts';
 import { AGENT_PLUGINS_SCHEMA } from './lib/build/manifests.ts';
-import { listStandaloneSkillNames } from './lib/build/paths.ts';
+import { listStandaloneSkillNames, MINIMAL_ALLOWED_TOP_LEVEL } from './lib/build/paths.ts';
 
 /** Errors for each standalone skill (`src/skills/<name>/`) missing from a shipped tree. `label` is the
  * message prefix, `skillsDir` the tree's skills directory (`codex-skills` for Codex). */
@@ -176,6 +176,39 @@ export const agentPluginsTreeErrors = (
     errors.push('forbidden mcp.json at bundle root');
   }
 
+  return errors;
+};
+
+const MINIMAL_FORBIDDEN_ENTRIES = [
+  '.claude-plugin', '.codex-plugin', '.cursor', '.gemini-plugin',
+  'plugin.json', 'marketplace.json', 'mcp.json', 'rules', 'skills',
+] as const;
+
+/** Minimal-harness tree (#2380): instructions and scripts only. Requires `SKILL.md`, non-empty
+ * `references/` and `agents/`, and `scripts/`; forbids a `hooks/` directory at any depth, every
+ * plugin/IDE manifest path, and any top-level entry outside `MINIMAL_ALLOWED_TOP_LEVEL`. */
+export const minimalTreeErrors = (destRoot: string): string[] => {
+  const errors: string[] = [];
+  if (!fs.existsSync(path.join(destRoot, 'SKILL.md'))) errors.push('missing SKILL.md');
+  for (const dir of ['references', 'agents']) {
+    const abs = path.join(destRoot, dir);
+    if (!fs.existsSync(abs) || fs.readdirSync(abs).length === 0) errors.push(`missing or empty ${dir}/`);
+  }
+  if (!fs.existsSync(path.join(destRoot, 'scripts'))) errors.push('missing scripts/');
+
+  if (fs.existsSync(destRoot)) {
+    for (const entry of fs.readdirSync(destRoot)) {
+      if ((MINIMAL_FORBIDDEN_ENTRIES as readonly string[]).includes(entry)) errors.push(`forbidden ${entry} in minimal tree`);
+      else if (!(MINIMAL_ALLOWED_TOP_LEVEL as readonly string[]).includes(entry)) errors.push(`unlisted top-level entry ${entry}`);
+    }
+    const hooksDirs = new Set<string>();
+    for (const abs of walkFilesAbs(destRoot)) {
+      const segments = path.relative(destRoot, path.dirname(abs)).split(path.sep);
+      const at = segments.indexOf('hooks');
+      if (at >= 0) hooksDirs.add(segments.slice(0, at + 1).join('/'));
+    }
+    for (const dir of [...hooksDirs].sort()) errors.push(`forbidden hooks/ at ${dir}`);
+  }
   return errors;
 };
 

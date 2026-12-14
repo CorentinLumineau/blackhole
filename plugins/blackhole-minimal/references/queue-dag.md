@@ -1,0 +1,494 @@
+# Queue DAG — Schema + Scheduling
+
+Path: `.blackhole/queue.json` (gitignored at runtime).
+
+## Schema
+
+```json
+{
+  "refreshed_at": "2026-07-04T12:00:00.000Z",
+  "campaign_started_at": "2026-07-04T10:00:00.000Z",
+  "pipeline_detection": {
+    "actionman_workclaude": false,
+    "checked_at": "2026-07-04T12:00:00.000Z"
+  },
+  "user_queue_order": [301, 298, 275],
+  "initiatives": {
+    "cashflow-v3": {
+      "topic": "epic:298",
+      "status": "active",
+      "milestones": [
+        {
+          "id": "m1",
+          "issues": [301],
+          "touch_paths": ["lib/cashflow/**"],
+          "pr": 310,
+          "status": "merged"
+        },
+        {
+          "id": "m2",
+          "issues": [302, 303],
+          "touch_paths": ["app/(app)/cashflow/**"],
+          "depends_on": ["m1"],
+          "pr": null,
+          "dropped": [
+            { "issue": 303, "reason": "closed", "at": "2026-07-04T11:30:00.000Z" }
+          ],
+          "status": "in-flight"
+        }
+      ]
+    }
+  },
+  "issues": {
+    "298": {
+      "title": "Cashflow v3 epic",
+      "phase": "handle",
+      "status": "blocked",
+      "depends_on": [],
+      "blocks": [301, 302],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": ["lib/cashflow/**", "app/(app)/cashflow/**"],
+      "size": "xl",
+      "epic_parent": null,
+      "review_iteration": 0,
+      "notes": "awaiting PO sign-off"
+    },
+    "302": {
+      "title": "Cashflow v3 forecast view",
+      "phase": "implement",
+      "status": "in-flight",
+      "depends_on": [301],
+      "blocks": [],
+      "worktree": ".worktrees/issue-302",
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": ["app/(app)/cashflow/**"],
+      "size": "m",
+      "epic_parent": 298,
+      "initiative": "cashflow-v3",
+      "milestone_id": "m2",
+      "review_iteration": 0,
+      "notes": null
+    }
+  }
+}
+```
+
+### `--entity-key` shape note (issue #796)
+
+`queue.json`'s `issues` is a **keyed object** (`{"298": {...}, ...}`), while
+`findings-ledger.json`'s `findings` is an **array**. `state-write-guard.ts`'s `--entity-key`
+flag already handles both shapes generically — `countEntities()` branches on
+`Array.isArray(value)` vs. `Object.keys(value).length` internally
+(`scripts/lib/state-write-guard.ts`) — so `--entity-key issues` and `--entity-key findings`
+take the identical CLI invocation shape; no separate jq idiom or invocation form is needed
+per file. This note exists only because that generic handling is not obvious from the flag
+name alone. A first write may use either shape, but a rewrite against a live file is refused
+when the container type (`array` vs `object`) differs from the live one, and an `issues` key
+must be a positive issue number.
+
+## Field rules
+
+**Root-level fields** (siblings of `refreshed_at`/`campaign_started_at`, not per-issue):
+
+| Field | Values | Notes |
+|-------|--------|-------|
+| `pipeline_detection` | `{ actionman_workclaude: boolean, checked_at: ISO8601 }` \| absent | Optional (ADR-026); absent ≡ `{ actionman_workclaude: false, checked_at: null }`. Cached campaign-level detection of an installed ActionMan/workclaude review pipeline on the consumer forge, refreshed once per turn by `forge-sync.md`'s sync sequence — never re-derived per PR. `merge-gate.md` §6 `pipelineVerdict()` reads this cached flag to decide whether its C1 check applies at all |
+| `user_queue_order` | number[] \| absent | Owner pins only: issues the owner ordered ahead of the Pareto order (`clarify-gates.md` queue reorder, launch-gate scope order). Forge sync never writes it, so an ingested issue is ordered by its stored Pareto priority; absent or `[]` means pure Pareto order. Legacy ingest-appended entries are removed by `scripts/queue-migrate.ts` (§ Legacy values) |
+| `initiatives` | `{<initiative id>: {topic, status, milestones[]}}` \| absent | Optional; milestone-sized bundles of issues an initiative runs through the queue. `status` is `proposed` \| `active` \| `done`. Each milestone is `{id, issues: number[], touch_paths?: string[], depends_on?: string[], pr?: number \| null, dropped?: {issue, reason, at}[], status}`: `id` is unique within the initiative, `issues` is a non-empty duplicate-free list of positive issue numbers, `depends_on` names other milestone ids of the same initiative (acyclic, never itself); `dropped` records an issue that left the milestone (`closed` or `moved` permanently, `claimed-elsewhere` transiently) without editing `issues`, and `status` is `pending` \| `in-flight` \| `merged` \| `closed` (`INITIATIVE_STATUSES`, `MILESTONE_STATUSES` in `scripts/lib/campaign-status/queue.ts`). `state-write-guard.ts` refuses a malformed section, judged on the written queue (`blackhole-state.md` § Write protocol). Absent means no initiative runs through this queue |
+
+**Per-issue fields** (`issues.<n>.*`):
+
+| Field | Values | Notes |
+|-------|--------|-------|
+| `phase` | `handle` \| `plan` \| `implement` \| `review` \| `done` | Current lifecycle phase. `state-write-guard.ts` refuses any other value |
+| `status` | `blocked` \| `ready` \| `in-flight` \| `merged` \| `closed` | Scheduling state; `state-write-guard.ts` refuses any other value, and the status page lists an active entry with one under **Unknown queue status** rather than dropping it. `merged` alone does not say *which* branch the PR landed on — that is `merged_into` below, and only a row carrying it has a verified base-ref landing |
+| `review_iteration` | number | Review loop counter (default 0); see `review-core.md` |
+| `rounds_to_lgtm` | number | Optional; the final `review_iteration` at merge, written just before the reset (`phase-loop.md` § Ledger cleanup on merge) |
+| `reviewed_head_shas` | string[] | Optional; head SHAs a review was run against, recorded at merge |
+| `notes` | string \| null | e.g. `awaiting-user-clarification`, `awaiting-plan-approval`, `awaiting-design-approval`, `awaiting-ruling-recheck`, `awaiting-owner-on-return` (parked for `/blackhole decide`, `decision-parking.md`), `waiting-on-trunk-fix`, `merge-conflict-semantic:<file1>,<file2>`, `overlap with #N`, `linked-pr-landed #P` (the entry's own PR merged while the issue stays open: owner decision parked, never dispatched), `pr-closed-unmerged #P` (informational: the PR was closed unmerged and the entry went back to `ready`), and four drain tokens the merge gate writes when it refuses (`merge-gate.md` § Refusal note tokens): `ci-red` (a required check failed: `ci-fix`), `restack` (the base moved: `rebase`), `artifact-unpromoted` (the review artifact is missing: `promote-artifact`), `label-missing` (a required PR label is missing: `fix-metadata`), and `recheck-released owner-decision PD-NN` / `recheck-released blocker-landed #N,#M` (informational: forge sync released a blocked entry whose owner decision was answered or whose blockers landed, `forge-sync.md` § 5) |
+| `park_kind` | `needs-owner` \| `awaiting-decision` \| `blocked/<reason>` (reason: lowercase letters, digits and hyphens, at most 40) | Optional. The park label the campaign wants on the entry. `backlog-hygiene.ts run` adds it while the entry is `blocked` and never removes a park label, so one the owner set by hand is never stripped and a stale one is cleared by a person. No park step writes the field yet. Absent or malformed: no park label is planned |
+| `pr_facts` | `{state, verdict, mergeable, read_at}` \| absent | Optional; written by the forge sync for an entry with a numeric `pr` (`forge-sync.md` § 5). `state` is `open` \| `merged` \| `closed-unmerged` \| `folded-into` \| `unknown`; `verdict` is the `ai-review:*` suffix or null; `mergeable` null means not computed or not read, never clean. CI is not cached |
+| `recheck_at` | ISO8601 \| absent | Optional; written by the forge sync on an owner-gated blocked entry whose issue comments it read and found no usable `Owner decision` comment (none, the one that already released it, or one not newer than this mark); a comment must be newer than `recheck_at` to release; a later read happens only after the issue changes |
+| `recheck_decision` | `PD-NN` \| absent | Optional; the pending decision whose comment released the entry, so one comment releases an entry once |
+| `dispatch` | `{receipt_id, role, step, at}` \| absent | Optional live worker stamp, written through the state guard at spawn and cleared at triage. A stamped entry is held `running` and is never dispatched again. The guard accepts a new or changed stamp only when `wave-receipt.json` holds the unit for that `role` and `step` and the stamp carries that receipt's `receipt_id` (V-WAVE-02) |
+| `ac_count` | number \| absent | Optional; checkbox lines (`- [ ]`, `- [x]`, `* [ ]`) in the issue body, refreshed by the forge sync |
+| `depends_on` | number[] | Issue numbers that must be merged/closed first; bidirectional sync with forge issue bodies via [forge-sync.md](forge-sync.md) §6.5 write-back |
+| `forge_deps` | object \| absent | Optional; `{synced: string[], body_cross: string[]}` written only by `scripts/pr-deps-sync.ts --apply` ([forge-sync.md](forge-sync.md) § 6.8): the PR's forge dependency view after the last sync (`#<issue>` keys — GitHub/Gitea edges join issue to issue —, `owner/repo#N` cross-repo) and the cross-repo body lines it pushed. The base of the two-way merge that tells a forge-removed edge from a newly queued one `forge_deps.read_at` (ISO) is when a pre-PR issue's blockers were last read; those with no PR yet are mirrored too, native only, oldest read first (§ 6.8). |
+| `forge_parent` | `{synced: number \| null, read_at?: ISO8601}` \| absent | Optional; written only by `scripts/pr-deps-sync.ts --apply`: the parent issue the forge listed this issue under at the last sync (null: none) and when it was read. Base of the three-way merge between `epic_parent` and the forge's native sub-issue link; a forge-added parent becomes `epic_parent` only, never `depends_on` ([forge-sync.md](forge-sync.md) § 6.8) |
+| `merge_hold` | boolean | Optional (ADR-005, default `false`); when `true`, blocks this issue's PR from merging regardless of LGTM status. Distinct from `depends_on`: `depends_on` gates when implementation may *start*, `merge_hold` gates only when the PR may *merge*. Consulted by `merge-gate.md`'s `mergeEligible()` |
+| `merge_after` | number[] | Optional (ADR-005, default `[]`); issue numbers whose PR must merge before this issue's PR may merge. Resolves on `status: merged` **OR** `status: closed`, mirroring the exact satisfaction rule `depends_on` already uses (Step 2 below). Distinct field from `depends_on` — a merge-time-only gate, not an implementation-start gate; not forge-synced (queue.json-only for v1). Consulted by `merge-gate.md`'s `mergeEligible()` |
+| `stacked_on` | number \| null | Optional (issue #794, default `null`); the issue number whose branch this issue's PR is based on, when the PR is stacked on a sibling rather than targeting `config.target_branch`. Set once, at stack creation — never inferred afterwards from a live `baseRefName` read, which stops being trustworthy the moment the parent lands |
+| `stacked_on_pr` | number \| null | Optional (default `null`); the canonical stack edge: the open PR number this issue's PR is based on. Unlike `stacked_on` it can name a PR that has no queue issue (the owner's own PR, another session's PR), so an external parent is representable. Set once at stack creation, in the same atomic write as `stacked_on` when the parent is a queue issue. Overlap against every open PR in the repo, not only queue rows, is read from the open-PR snapshot (`scripts/lib/open-pr-snapshot.ts`, `scripts/lib/stack-overlap.ts`) |
+| `parent_branch` | string \| null | Optional (default `null`); the head branch of `stacked_on_pr`, recorded with it. It is the branch the child's PR targets; for a queue parent it is the open PR's `headRefName` (`<lane>/issue-<stacked_on>`, defaulting to `blackhole/issue-<stacked_on>`) |
+| `parent_tip_sha` | string \| null | Optional (issue #794, default `null`); `stacked_on`'s branch tip, captured by `git rev-parse` **at stack creation**. It is the merge base the post-merge stacked-child replay merge uses (`merge-gate.md` § 7). When it is `null`, `stack-repair.ts repair` derives the base from the merged parent PR's `head.sha` (the merge base of the child and `refs/pull/<N>/head`) instead of refusing. Written only by `scripts/stack-repair.ts capture --apply`, run by the orchestrator (`blackhole-state.md` § Single-writer invariant) through the state-write-guard |
+| `pareto` | `{gain, effort, priority}` \| absent | Optional; parsed by the forge sync from the issue body's `Pareto: gain=G effort=E priority=N` line (`scripts/lib/pareto.ts`: `priority = gain * (11 - effort)`, buckets P1 >= 70, P2 50-69, P3 30-49, P4 < 30), synced every turn, never hand-edited. Absent when the body has no valid line; such an issue sorts last in its wave |
+| `milestone` | string \| null | Optional (ADR-005); the issue's forge milestone **title** (not number), synced from forge every turn (`forge-sync.md` § 5 — never hand-edited). Consumed by `merge-gate.md` § 1 Condition 3 for gated-batch scope matching against `config.json`'s `scope_milestone` |
+| `labels` | string[] | Optional (ADR-005, default `[]`); the issue's forge label names, synced from forge every turn (`forge-sync.md` § 5 — never hand-edited). Consumed by `merge-gate.md` § 1 Condition 3 for gated-batch scope matching against `config.json`'s `scope_labels` |
+| `merged_by` | `"blackhole"` \| absent | Optional (ADR-005); set **only** by `phase-loop.md` § Merge protocol step 4, in the same atomic write that sets `status: merged` — a causal marker meaning "blackhole's own orchestrator executed this merge." Absent (not `false` — absent) means "not merged by blackhole in this session" (either not merged at all, or merged by an external actor). This is the sole signal `merge-gate.md` § 3 uses to attribute `V-MERGE-01` vs `V-MERGE-02` — deliberately **not** `status: in-flight`, which reflects concurrent worker activity unrelated to who called `gh pr merge` |
+| `merged_into` | string \| absent | Optional; the branch the PR was **verified** to have landed on, written by `phase-loop.md` § Merge protocol **step 4.7** after `merge-gate.md` § 8's post-merge check passes — never by step 4, which knows only that the merge was attempted. Absent means *unverified*, never "the base ref": a stacked merge that legitimately landed on a sibling branch records that branch here, and a landing verification that failed records nothing, so neither is mistaken for the other. `mergedIntoVerdict()` (`scripts/lib/merge-gate/merge-base.ts`) reports the three-way `base`/`other`/`unknown` result |
+| `blocks` | number[] | Inverse index (optional, for display) |
+| `migration_slot` | boolean | True if issue owns schema migration |
+| `touch_paths` | string[] | Glob patterns for conflict detection |
+| `epic_parent` | number \| null | Child issues link to parent epic |
+| `kind` | `"audit"` \| absent | Optional; set by the forge sync when the issue carries a label of `audit_scope_labels` (`config-template.md`), refreshed every turn, absent on every other entry. No route behaviour reads it yet |
+| `route` | object \| absent | Optional (ADR-004); absent == today's behavior (`plan_mode: full`). See `### \`route\` object` subsection |
+| `rulings_checked_at` | number \| absent | Optional (issue #422); absent ≡ `0`. The rulings ledger (`documentation/reference/product-principles.md`) frontmatter `rulings_revision` this issue was last validated against — monotonic, never decremented, written only by the orchestrator (single-writer, `blackhole-state.md`) in the same atomic write as the phase transition it accompanies. Set from a planner return whose `ruling_conflicts: []` (`worker-schemas.md` § Rulings ledger (read-input)). Staleness predicate `stale(I)`, the single definition every consumption site cites (`orchestrator.md` § Ruling Re-Check Gate, `orchestrator-runtime.md` § Triage): `stale(I) ≡ ledgerPresent AND docs_governance.enabled AND (I.rulings_checked_at ?? 0) < ledger.rulings_revision` — absent ledger or the config flag `false` means the predicate never fires, byte-identical to today's behavior |
+| `group_id` | string \| absent | Optional; names the group of issues that ship in one pull request (`wave_scheduling.pr_sizing`, `config-template.md`). Written on every member by `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/record-group.ts --campaign-dir <dir>` from an accepted wave receipt's unit `members` (the lead is the lowest number), after `wave-plan.ts check` accepts the proposal and before the group's lead is dispatched, through the guarded write protocol. The guard judges the written queue, changed or not, and refuses an incoherent group: a member that is absent, ungrouped, or carries another `group_id`, `group_lead` or `group_members` (`blackhole-state.md` § Write protocol). A non-lead member turns `in-flight` on its lead's receipt unit when that unit lists it in `members` and its own `group_members` equals that list. Absent is one-issue-one-PR |
+| `group_lead` | number \| absent | Optional; the member issue whose branch and PR carry the group. Written with `group_id`, identical on every member |
+| `group_members` | number[] \| absent | Optional; every issue number of the group, the lead included. Written with `group_id`, identical on every member |
+| `initiative` | string \| absent | Optional; the `initiatives` key of the initiative that claimed this issue. Set together with `milestone_id`, never alone. Distinct from the forge `milestone` title and from `milestone_plan_id`. The guard refuses an id the `initiatives` section does not hold |
+| `milestone_id` | string \| absent | Optional; the `id` of the milestone of `initiative` that lists this issue in `issues`. Written with `initiative`. The guard refuses an unknown milestone or one that does not list the issue |
+| `last_review` | `{status, head_sha, at}` \| absent | Optional; the campaign's own review verdict for the entry's `pr`, written at review triage (`phase-review.md`). `status` is `approved` \| `changes_requested` \| `rethink`; `head_sha` is the reviewed head. The forge sync never writes it: it keeps it on an open PR, and clears it when the PR closes unmerged, the entry switches to another own PR, or the verdict's `head_sha` no longer matches the PR head (a fix-round, `ci-fix` or `rebase` pushed code, so the new head is reviewed again). An `approved` verdict alone survives a moved head while `notes` carry `artifact-unpromoted` or the entry's `adopted.stage` is `carry`, so a `promote-artifact` docs commit does not loop back to review. `pr_facts.verdict` stays the `ai-review:*` label only |
+| `adopted` | object \| absent | Optional; marks an open PR of another lane or a bot that the campaign adopted: `{pr, head_ref, at, stage: plan \| carry \| done, plan_attempts?}`. Live only while `adopted.pr` equals the entry's `pr`, so a closed or replaced PR leaves it inert. Written only by `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/record-adoption.ts` (`adopt` writes the marker and clears a lane or `open PR:` note; `advance` moves `stage` once the staged manifest and the PR's changed files prove the step; `attempt` counts non-ready adoption plans and parks the entry as `awaiting-plan-approval` on a block or a second failure); none of them writes `status`, `phase` or `dispatch`. `drainStep` maps `stage: plan` to the drain step `plan` (planner), `carry` to `promote-artifact`, and `done` to the normal verdict steps, ahead of the `another lane:` hold; a live `another session:` note, an owner gate and a trunk fix still hold the entry. #2142 (forge-sync keeps the marker) and #2143 (`assertOwnedBranch` accepts `head_ref`) read it, and neither may add a second marker. |
+| `milestone_plan_id` | string \| absent | Optional; the id (`<epic>-m<k>`) of the plan whose milestone this issue's PR delivers. Written by the orchestrator from a planner milestone-plan return, only when the effective `pr_sizing.mode` is `milestone` (`epic-orchestration.md` § 7); absent under `issue` |
+
+**Group plan**: the lead issue's plan is the group plan (`group_members` has two or more entries). It carries `## Issues` (one `### #N` block per member, criteria `#N.k`, each mapped to a test) and `## Group Size`, checked by `scripts/group-check.ts --queue <queue.json> --issue <lead>`; `scripts/pr-lint.sh` fails a PR whose body `Closes` set differs from the issues its commits name. A one-issue plan has neither section.
+
+### Legacy values
+
+A queue written before the enums above were enforced can still carry a legacy `status` or
+`phase`, and the state-write guard then refuses every write to it, `forge-sync.ts` included.
+`scripts/queue-migrate.ts` rewrites them in one pass. Run from the repo that holds the campaign:
+
+```bash
+bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/queue-migrate.ts            # dry run: prints each change, writes nothing
+bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/queue-migrate.ts --apply    # snapshots queue.json to archive/, installs through the guard
+```
+
+The same pass cleans `user_queue_order`, which holds **only owner pins** (written by the owner's
+reorder, `clarify-gates.md`; never by ingest). Older forge syncs appended every ingested issue to it,
+which put ingest order ahead of Pareto order. Ingest left no marker, so the migration drops a number
+only when its issue has no queue entry, is `merged`/`closed`, or is still `ready` with an ingest note
+(`auto-sync ...` or `Ingested ...`), and keeps every other entry, listing it as `kept pin: #N` for the
+owner to review. A repeated run changes nothing.
+
+`--campaign-dir <dir>` points it at a campaign directory other than `./.blackhole`. Run `--apply`
+only while no orchestrator runs: the orchestrator is the single writer of `queue.json`
+(`blackhole-state.md` § Single-writer invariant).
+
+| Field | Legacy value | Becomes |
+|-------|--------------|---------|
+| `status` | `done` | `merged` when the entry records a numeric `pr` (even if that PR was closed unmerged; the legacy entry does not say), else `closed`; the phase becomes `done` |
+| `status` | `in-review` | `in-flight`, with the phase set to `review` |
+| `status` | `excluded` | `blocked`, with `notes` starting `awaiting-user-clarification: legacy status excluded…` (any earlier note kept after `; `). It is an owner gate, so the promotion rule below never moves it to `ready` until the owner answers |
+| `phase` | `loop` | `done` |
+
+Every entry is kept. Any other undocumented value stops the migration, naming the entry, to be
+fixed by hand.
+
+### `route` object (optional — ADR-004)
+
+<!-- shape: exhaustive -->
+```json
+"route": {
+  "needs_split": false,
+  "needs_clarification": false,
+  "needs_research": false,
+  "needs_investigation": true,
+  "needs_design": false,
+  "needs_brainstorm": false,
+  "needs_analysis": false,
+  "task_type": "bugfix",
+  "plan_mode": "quick",
+  "security_review_required": false,
+  "docs_impact": false,
+  "ui": false,
+  "confidence": { "split": 95, "design": 80, "plan_mode": 70, "security": 90, "docs": 85, "brainstorm": 20, "analysis": 70, "ui": 85 },
+  "body_hash": "<sha of issue title+body at classification time>",
+  "computed_at_phase": "handle",
+  "revision": 1
+}
+```
+
+| Field | Values | Notes |
+|-------|--------|-------|
+| `needs_split` | boolean | Confidence-gated (`confidence.split` vs. the fixed threshold of 70); low-confidence cautious default: `true`. Hard rule: when true, voids all sibling flags — children re-enter at dedup with their own route |
+| `needs_clarification` | boolean | Triggers `status: blocked` (existing AskQuestion gate) |
+| `needs_research` | boolean | Selects the `research` step of `ROUTE_CHAINS` (`scripts/lib/wave-shape.ts`) |
+| `needs_investigation` | boolean | Selects the `investigate` step of `ROUTE_CHAINS` |
+| `needs_design` | boolean | Selects the `design` step of `ROUTE_CHAINS`, behind the hard human gate |
+| `needs_brainstorm` | boolean | Confidence-gated (`confidence.brainstorm` vs. the fixed threshold of 70); low-confidence cautious default: `true` (ADR-010 D1). Hard rule: when resolved `true` (post confidence-gate), voids `plan_mode`/`needs_design` for this dispatch — the issue is never directly planned; other flags (`needs_research`, `needs_investigation`, `security_review_required`, `docs_impact`) are unaffected. |
+| `needs_analysis` | boolean | Confidence-gated (`confidence.analysis` vs. the fixed threshold of 70); cautious default `true` for `size:l`+ or `needs_design: true` issues, else `false` (ADR-010 D1) — triggers investigator · analyze sub-mode (step 6) |
+| `task_type` | `feature` \| `bugfix` \| `refactor` \| `docs` | Content-derived, never from forge labels; labels are a cautious tie-break only |
+| `plan_mode` | `skip` \| `quick` \| `full` | Selects the planner track; `skip` selects the `skip` chain of `ROUTE_CHAINS` |
+| `security_review_required` | boolean | Would select reviewer security mode (step 8 — not yet implemented) |
+| `docs_impact` | boolean | Would select planner/reviewer docs-impact enrichment (dispatch out of scope — computed and confidence-gated only; see #177) |
+| `ui` | boolean | Content-derived, same shape as `docs_impact` (`router.md` § `ui` classification, ADR-017); cautious default `true` on low confidence. Gates the planner's UI Interpretation Gate (`ui_pending_approval`) and the orchestrator's implement-dispatch refusal for unapproved UI changes — see `orchestrator-delegation.md` § Planner gate |
+| `confidence` | object `{ split, design, plan_mode, security, docs, brainstorm, analysis, ui }`, each 0-100 | Per-flag confidence; low confidence resolves to that flag's cautious default (`needs_split → true`, `plan_mode → full`, `security_review_required → true`, `needs_design → true`, `docs_impact → true`, `needs_brainstorm → true`, `needs_analysis → true` for `size:l`+ or `needs_design: true` issues, else `false`, `ui → true`) |
+| `body_hash` | string | sha256 hex digest of issue title+body at classification time; staleness marker — see § body_hash algorithm below for the exact convention |
+| `computed_at_phase` | `handle` \| `plan` \| `implement` \| `review` | Phase at which this route was computed |
+| `revision` | number | Bumped on every re-route; never retroactively changes already-executed chain steps |
+
+#### `body_hash` algorithm (canonical, issue #885)
+
+Sampling 5 routed issues with unchanged bodies found two live conventions in the wild —
+`sha256(title + "\n" + body)` and `sha256(title + "\n\n" + body)` — because this section
+previously said only "sha of issue title+body". This subsection pins the convention to
+exactly one algorithm; every other placeholder site (`worker-schemas.md`,
+`findings-ledger.md`, `router.md`, `recovery-protocol.md` §8) cites this section by
+reference instead of restating it (`V-DOC-05`).
+
+**Canonical definition**: `sha256(title + "\n" + body)`, UTF-8 bytes, no further
+normalization (no trim, no CRLF conversion). This matches the majority live sample (3 of 5)
+plus the pre-corruption value of `#868`'s stored `body_hash`.
+
+**Canonical implementation**: `computeBodyHash(title, body)` in `scripts/lib/body-hash.ts`.
+`scripts/compute-body-hash.ts` is its CLI wrapper — the copy-pasteable recipe for router
+agents (Bash-only tool access) and for `recovery-protocol.md` §8's recompute step:
+
+```bash
+echo '{"title": "Example Issue", "body": "This is the body."}' | bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/compute-body-hash.ts
+```
+
+**Worked example**:
+
+| Field | Value |
+|-------|-------|
+| `title` | `Example Issue` |
+| `body` | `This is the body.` |
+| Concatenation | `Example Issue\nThis is the body.` (31 UTF-8 bytes, one `\n`) |
+| `body_hash` | `31fe5c60c8773642b8cee437c596be10923a2bce4d24aa932d3f58d6f2d73a6e` |
+
+Verified independently with `shasum -a 256` and Python `hashlib` before being pinned here.
+`scripts/lib/body-hash.test.ts` pins this exact worked example as a mechanized regression
+guard against future drift.
+
+**Consumer status** (per-flag, updated as ADR-004 steps land): `plan_mode`, `needs_split`,
+and `needs_design` are now read by orchestrator dispatch (`orchestrator-delegation.md` §
+Route-derived dispatch, #93); `needs_research` and `needs_investigation` are now read by
+Handle's investigator spawn condition (`phase-handle.md` § Investigator agent, step 6 —
+#96, PR #125), and `security_review_required` is now read by the review phase's
+security-mode trigger (`review-core.md` § Security-mode review, `phase-review.md`, step 8
+— #98, PR #124); the `router` agent (step 1 — #95, PR #118) has landed, but every issue in
+today's live queue still falls through the "void route" fallback and dispatches exactly as
+it did before ADR-004, only because none has re-entered Handle since #118 merged.
+docs_impact is router-computed and orchestrator-confidence-gated as of #177, but has no
+dispatch consumer yet. `needs_brainstorm` is router-computed and orchestrator-dispatched as of
+ADR-010 M4 (`orchestrator-delegation.md` § Route-derived dispatch, Step 2.5).
+
+**Route backfill (ADR-008 rollout)**: to populate `route{}` on the standing queue so the
+dashboard's Routing section (`coordinator-dashboard.md` § Dashboard sections) renders real
+classifications, spawn `router` with `trigger: "initial"` for each in-scope issue.
+**Scope**: issues with `route` absent AND `status` ∉ {`in-flight`, `merged`, `closed`} AND
+`phase != done` (a populated route for finished work adds dashboard rows with no display
+value). **Safety** (no `queue.json` lock strategy — see `blackhole-state.md` § Write protocol):
+run the backfill **sequentially**, one `router` spawn at a time, **never** parallel-batched with
+regular Ready-set worker spawns; skipping `in-flight` avoids a concurrent-write collision with an
+active worker mutating the same issue entry. Backfilling a route is **display-only** — it never
+re-evaluates an already-executed dispatch decision (`orchestrator-delegation.md` § Route-derived dispatch
+reads `route{}` once, immediately before spawning `planner`; issues already past `phase: plan`
+are unaffected). One-time backfill, run before that turn's Step 2 Ready-set computation. The
+`route` object schema table above is unchanged (frozen per `router.md` § Schema reference).
+
+### Status transitions
+
+```
+blocked → ready        (dependencies satisfied, user gate cleared)
+ready → in-flight      (worker spawned)
+in-flight → ready      (review found BLOCK — back to implement, still in-flight until worker ends)
+in-flight → merged     (PR merged, issue closed; landing branch recorded in merged_into)
+* → closed             (superseded, duplicate, or wontfix)
+```
+
+## Scheduling algorithm
+
+Run **forge sync first** (automatic, every iteration), then:
+
+### Step 1 — Forge sync
+
+See `forge-sync.md`. Refresh open/closed state, PR links, labels.
+
+### Step 2 — Ready set
+
+An issue is **ready** when ALL hold:
+
+1. `status` is `ready` (not `blocked`, `in-flight`, `merged`, `closed`)
+2. `notes` does not contain `awaiting-user` or `awaiting-plan` (user gates) or `waiting-on-trunk-fix` (Trunk-red below)
+3. Every `depends_on` issue has `status: merged` or `closed` on forge
+4. No active `migration_slot` holder unless this issue holds the slot
+5. Issue is open on forge **within campaign scope** (`gh issue view --json state` plus
+   `issueMatchesScope` when `scope_milestone` / `scope_labels` are configured; an issue labelled per
+   `audit_scope_labels` is always in scope)
+6. No live peer campaign in this clone claims it (ADR-057, `multitask-mode.md` § Peer campaign
+   registry). Forge sync holds a claimed entry `blocked` with `notes: another session: <session
+   id>` and never links its PR; the hold lifts in forge sync once the claim is gone, and stays
+   while peer records are unreadable ([forge-sync.md](forge-sync.md) § Queue builder script)
+
+A cross-repo `Depends on owner/repo#N` line does **not** gate this ready set: it lives only in the
+issue body, never in `depends_on`, and no queue or board code reads it. Only the status page
+reports it, as the blocker of that issue's PR in "Merge next" ([forge-sync.md](forge-sync.md) § 6.7).
+
+Promote `blocked → ready` when dependencies clear, user gates pass and no `waiting-on-trunk-fix` note remains.
+
+### Trunk-red: base-fix first
+
+When `ci-diagnosis.md` § Trunk-red classifies the same failing check and fingerprint on at least 2
+PRs whose diffs do not contain the failing path, the failure belongs to the base branch, not to
+any PR. Per-PR fixing is wrong: each fix would patch the same trunk defect in a different
+branch.
+
+1. **Park the children.** Set every affected PR's queue entry to `status: blocked` and add
+   `notes: waiting-on-trunk-fix`; once the base-fix entry exists (step 2), suffix its issue number
+   (`waiting-on-trunk-fix #N`) so "Merge next" (`trunkFixIssues`, `scripts/lib/merge-next.ts`) puts
+   that PR first and names it on each child. The token is a `notes` value, never a `status` value.
+   The token sits outside the ready set (Step 2): no implementer spawn, no `V-CI-01` fix round.
+2. **Fix the base once.** Owner ruling (#1169): the orchestrator opens the base-fix PR itself,
+   under the usual plan, review and verify gates. It is an ordinary queue entry targeting
+   `config.target_branch`, and it sorts ahead of every parked child.
+3. **Unblock.** When the base-fix PR is `merged` on the forge, clear the token from each child
+   and push the base into it once, throttled to one child per scheduling pass — the
+   `stack-repair.ts restack` mechanics (`restackOnto`, V-INT-02), with `--parent-branch` set to
+   `config.target_branch`. A child that conflicts keeps its PR and re-enters
+   `merge-conflict-protocol.md`; nothing is force-pushed.
+4. **V-CI-02** fires when a trunk-red set is fixed per PR (a `V-CI-01` implement round on a
+   parked child) instead of through the base-fix PR.
+
+### Step 3 — Conflict filter
+
+For each pair in ready set, first remove `REGENERATED_PATHS` members and paths inside a committed build-output tree
+(`scripts/lib/stack-overlap.ts`, `isGeneratedBuildPath`, ADR-055; only in the repo that owns the build, `ownsBuildOutput`) from each issue's `touch_paths`; an issue whose list holds only such files has no
+overlap. `APPEND_ONLY_PATHS` members are not filtered from `touch_paths` either, but Step 3b drops one from
+the overlap when the parent PR's diff against its merge base only adds lines to it
+(`pureAdditionFiles`, ADR-055 amendment); an edit keeps it an overlap. Then, if the remaining `touch_paths` globs overlap on likely files,
+keep the issue earlier in `user_queue_order`. Defer the other (set `blocked`
+with note `overlap with #N`) only while the blocker has no PR yet; once the blocker has an open PR, Step 3b stacks the issue on
+it instead. The stack depth cap is not applied at dispatch (`pickStackParent` has none): it is
+enforced at PR time by `scripts/stack-check.ts` (V-STACK-02) and the Step 0.4 recheck.
+
+### Step 3b — Stack at dispatch (overlap with an open PR)
+
+Stacking is the only behavior: no config key turns it off. An overlap against any open PR in the
+repo, queue row or not, is stacked, and `scripts/stack-check.ts` (V-STACK-02) fails a PR that
+overlaps another open PR without being stacked on it.
+
+Deferral alone cannot protect an overlapping issue once the blocker has an open, unmerged PR:
+under `merge_mode: leave-open` an LGTM'd PR counts as delivered while `main` still lacks its
+changes, so the "cleared" blocker would hand the next wave a stale base. Before creating a
+worktree, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/stack-parent.ts --queue .blackhole/queue.json --issue <N>
+--repo-slug <owner/repo> --repo-root <abs> --forge <config.forge>` (`pickStackParent`, `scripts/lib/stack-parent.ts`; it
+reads each open PR's files from the turn's open-PR snapshot, one fetch and no per-PR API call,
+unless `--parent-files '{"<parent>": [...]}'` is passed; the config `default_touch_paths` is read
+from the `config.json` beside the queue, or `--default-touch-paths '[...]'` overrides it, so an
+unplanned issue never stacks on the default globs either). An issue whose plan (`plans/issue-<N>.md`, else `plans/<N>.md`, beside the
+queue, or `--plans-dir <abs>`) declares `## Touch-Paths` is matched on those paths, with `## Scope Amendments` `widen` lines added and
+`narrow` lines removed and each path, amendments included, joined to the plan's `package_root` frontmatter when it names a sub-package (paths already under it are kept, and a leading `/` marks a repo-root path such as a workflow or doc that is never joined; amendments apply after the join), instead of its queue `touch_paths` (`withPlanTouchPaths`), so a planned issue never stacks on the default globs.
+The queue entry's own `touch_paths` is set from the same plan when the planner result is applied
+(`phase-plan.md`, `--plan-touch-paths <N>`), so Step 3's overlap deferral reads the plan's paths too. The same script re-checks a PR that already exists
+(`phase-loop.md` Step 0.4). When it names a
+parent — the **tip** of the chain rooted at the lowest-numbered other issue with an open PR and
+overlapping paths, in any `merge_mode`; a member of an open native stack is offered as that parent only when it is the top of its stack (`scripts/lib/native-stack.ts` `guardNativeMember`, ADR-078), otherwise `stack-check.ts` defers — then:
+
+1. Cut the branch from the parent PR's `headRefName` returned as `<parentBranch>` (`<lane>/issue-<N>`
+   when a lane is active, else `blackhole/issue-<N>`: `git worktree add --no-track <path> -b
+   ${lane}/issue-<N> origin/<parentBranch>`) and open the PR with `--base <parentBranch>`.
+2. Write `stacked_on: <parent>` and `merge_after: [<parent>]` in the same atomic write that sets
+   `in-flight`, then run `scripts/stack-repair.ts capture --apply` for the tip (`merge-gate.md` § 7).
+   A closed intermediate PR whose body carries a `Folded-Into: #<topPr>` trailer on its own line,
+   with the top PR open or merged, reads as `folded-into`: `stack-repair.ts repair` skips replay for
+   its children (no commit, no push) and `parent-landed` exits 5. A prose mention is not a marker.
+   Aggregating `Closes`/`Story:`/`Changelog:` trailers, closing the intermediate PRs and writing
+   `folded_into: <topPr>` (a PR number) in `queue.json` are orchestrator steps no script automates;
+   `stack-merge-after.ts` treats an issue whose `folded_into` equals the top PR's number as satisfying
+   that PR's `merge_after`.
+3. Link the PR body with `Part of #<N>`, never `Closes #<N>`: `pr-lint.sh` rejects a closing keyword
+   on a non-default base. The post-merge retarget to `config.target_branch` switches it to
+   `Closes #<N>`.
+4. Post the merge order for the stack as a PR comment on each open stacked child PR, and edit that
+   comment (do not add a new one) whenever the stack changes — a PR opens, merges, or closes. The
+   order is `formatStackMergeOrder(stackMergeOrder(issues))` (`scripts/lib/stack-parent.ts`), the
+   same text the dashboard's "Stacked PR merge order" section renders. Across every open PR, not
+   one stack, the dashboard's "Merge next" list (`mergeNextOrder`, `scripts/lib/merge-next.ts`)
+   gives the order to merge them in: CI-fix PRs, then parents, then children, with stack edges and
+   `depends_on` as the edges, each PR's blocker named and an edge loop reported, never walked.
+5. A fix-round push to the parent is **not** propagated eagerly. The child's three-dot diff against
+   its parent branch is unchanged by new parent commits, so the parent branch is merged into the
+   child (a normal merge and push, never a rebase or force-push) only when the child is
+   `CONFLICTING` against the parent, or at the parent's merge (item 6).
+6. After the parent merges (squash included), retarget the child and replay only its own commits
+   by merging the target branch into it, in the same turn and before the child's review or CI
+   wait: `merge-gate.md` § 7 owns the command and the route for each merge mode, and
+   `merge-conflict-protocol.md` § Stacked child after its parent merges owns the conflict case.
+   Whether the parent has landed comes from `stack-repair.ts parent-landed` (the forge's merged state, `merge-gate.md` § 7), never from ancestry.
+   Never rebase or force-push. When the replay reports `review_carry: true` (the child's own
+   patch-id is unchanged and no conflict was resolved), the earlier LGTM carries and `phase-review.md`
+   does not re-review; otherwise the child is reviewed again.
+7. **Native stack (after the child PR opens).** Run
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/stack-native.ts --repo-slug <owner/repo> --child-pr <child> --parent-pr <parent PR> --target-branch <config.target_branch>
+   --repo-root <abs>` (`decideNativeStack` and `applyNativeStack`,
+   `scripts/lib/native-stack.ts`, ADR-078). It creates a GitHub native stack of the parent and the
+   child, or adds the child to the open stack whose top is the parent, and only for a linear chain of
+   same-repo PRs on `target_branch`. Its JSON verdict is `created`, `extended` or `manual`, and it
+   writes no state. `manual`, the verdict for a `stack_api` other than `available`, a tree, a fan-out,
+   a fork, a parent mid-stack and any 403, 409 or 422 answer, leaves the base-branch stack from
+   items 1-6 exactly as it is; the exit code is 0 either way. No config key selects between them.
+   After a native stack exists, persist `merge_after` with
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/stack-merge-after.ts --queue <abs queue.json> --child-issue <N> --native-result created|extended|manual`
+   (`mapStackMergeAfter`, `scripts/lib/native-stack.ts`) in the same atomic write that sets `stacked_on`
+   and `in-flight`. A `manual` verdict uses the same `merge_after` union as `created`/`extended` — only
+   GitHub topology and merge transport fall back to the base-branch stack (V-STACK-03).
+
+**Precedence with Step 3.** When the overlapping blocker already has an open PR, stacking
+replaces the overlap deferral: the issue is not set `blocked` with `overlap with #N`. Step 3
+deferral still applies while the blocker has no PR yet. `merge_after: [<parent>]` is unioned
+with any declared `merge_after`/`depends_on`; `depends_on` keeps gating readiness (Step 2) and
+`stacked_on` only picks the branch base.
+
+**Which paths count.** The parent PR's actual changed files (`--parent-files`) are compared with
+the child's `touch_paths` when readable, else declared globs are compared. A `touch_paths` entry equal
+to a config `default_touch_paths` member is always unknown, as is a glob with no literal prefix (`**`,
+`*.md`). A broad glob with a prefix (`src/**`) counts only against the parent's actual files, never
+against declared globs. Each is dropped individually from a mixed list. A failed read or an empty
+`--parent-files` list is unknown, not "no overlap", and falls back to the parent's narrowed
+`touch_paths`. A plan's narrowed `touch_paths` are what make stacking fire.
+
+No parent (or `stacked_on` already set) means the usual `origin/<target_branch>` branch point.
+
+**Migration slot:** at most one `in-flight` issue with `migration_slot: true`.
+Others with `migration_slot: true` stay `blocked` until slot frees.
+
+### Steps 4-5 — Wave plan
+
+`bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/wave-plan.ts plan` is the executable form: `planWave` (`scripts/lib/pareto-order.ts`)
+computes the gates, the fill and the holds, and prints the wave. Read the code for the rule, not this
+page. Execution waves are a topological sort on `depends_on` (`waveOf`); the sort key is
+**drain -> wave -> pin -> priority -> effort -> number** (`orderIssues`), with drain work (`drainStep`, the
+closed table over an own open PR's `notes` and `pr_facts`; an `ai-review:*` label verdict wins, and with no label `last_review` supplies it: `approved` reads as LGTM, `changes_requested` plans a `fix-round`, `rethink` is held for the owner) ahead of every new issue and merge actions
+in `mergeNextOrder` order taking no slot. A held entry is listed with its reason and never spawned.
+Each spawnable unit carries the step chain of its route (`ROUTE_CHAINS`, `chainFor`,
+`scripts/lib/wave-shape.ts`); `STEP_WEIGHT` in the same file is the one light/heavy definition. Log
+`WAVE <N>: issues [...]` before spawning. This describes `wave_scheduling.pr_sizing.mode: issue`; in
+effective `milestone` mode `planWave` proposes groups (`proposeGroups`, `scripts/lib/wave-group.ts`) and a group takes one slot as one unit
+of the `parallel_max` dispatch, keyed by its lead; its other members are held as `grouped`. An issue with no parsed acceptance criteria stays a singleton.
+An eligible initiative milestone (initiative `active`, milestone `pending` or `in-flight`, every `depends_on` milestone `merged`) is planned as one unit whatever the mode: its runnable issues of one route chain and step take one slot keyed by the lowest member, and a member with another chain or step is held `milestone-mismatch`. `wave-plan.ts plan --record-milestones` appends each issue that left a milestone to its `dropped` array through the write guard without editing `issues`: permanent drops (`closed`, `moved`) close the milestone once every listed issue has left permanently, while `claimed-elsewhere` is transient and keeps the milestone pending (ADR-085).
+`wave-plan.ts check` refuses (R6) a proposal that splits a group. The effective mode is printed by `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/doctor.ts`. Consumer CI prerequisites for effective `milestone` mode: `documentation/runbooks/pr-sizing-consumer-gate.md`. Post-merge escape rates for grouped vs singleton PRs: `pr_sizing_escape` on `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts --json`.
+
+### Step 6 — Persist
+
+When `depends_on` changed this turn, run [forge-sync.md](forge-sync.md) §6.5 write-back
+**before** bumping `refreshed_at`.
+
+Bump `refreshed_at` on every mutation:
+
+```bash
+jq '.refreshed_at = (now | todate)' .blackhole/queue.json \
+  > .blackhole/queue.json.tmp \
+  && mv .blackhole/queue.json.tmp .blackhole/queue.json
+```
+
+## Initialize from forge
+
+On first `sync` with empty queue:
+
+```bash
+scope_args=$(bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/forge-scope.ts list-args) || exit 1
+gh issue list --state open --json number,title,labels,milestone --limit 200 \
+  $scope_args
+```
+
+Create one `issues.<n>` entry per open issue: `phase: handle`, `status: ready`,
+`depends_on` parsed from body "Blocked by #N" / "Depends on #N". A cross-repo
+`Depends on owner/repo#N` line never enters `depends_on` ([forge-sync.md](forge-sync.md) § 6.7).
+<!-- GENERATED by scripts/build.ts from src/references/queue-dag.md — do not hand-edit -->

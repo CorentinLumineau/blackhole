@@ -11,6 +11,7 @@ import {
   generateClaudePluginManifests,
   compileCodexTarget,
   compileAgentPluginsTarget,
+  compileMinimalTarget,
 } from './lib/build/targets.ts';
 import { copyBundledSkills } from './lib/build/trees.ts';
 import { root } from './lib/build/paths.ts';
@@ -29,6 +30,7 @@ const main = () => {
   generateClaudePluginManifests(claudeDistRoot);
   compileCodexTarget(targets.codex);
   compileAgentPluginsTarget(targets.agentPlugins);
+  compileMinimalTarget();
 
   console.log('Build compilation completed successfully!');
 };

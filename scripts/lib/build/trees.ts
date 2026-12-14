@@ -6,6 +6,7 @@ import { compileFolder, processFile } from './content.ts';
 import { BUNDLED_TEMPLATE_SUBDIRS } from './links.ts';
 import { allowedToolEntries, isUnrestrictedBash } from './allowed-tools.ts';
 import type { Target } from './facts.ts';
+import { walkFilesAbs } from '../fs.ts';
 
 /** Cloud Agent env + plugin enablement. Not compiled from src/; copied after cleanDir(.cursor). */
 export const CURSOR_CLOUD_TEMPLATE_FILES = ['environment.json', 'settings.json'] as const;
@@ -181,6 +182,21 @@ export const compileGeminiTree = (
   copyTemplatesDir(destRoot);
   copySensitiveFilePatterns(destRoot);
   copyBundledSkills(destRoot, 'skills', options.skillsSrc);
+};
+
+/** Flat, harness-free tree (#2380): `SKILL.md`, `references/`, `agents/` compiled for the agent-agnostic
+ * `skills` target, then `templates/`. No rules/, hooks, manifests, or bundled standalone skills. Agents
+ * cite `skills/blackhole/` in the skills.sh layout; here references sit at the tree root. */
+export const compileMinimalTree = (destRoot: string, rulesPath: string) => {
+  processFile(path.join(srcDir, 'SKILL.md'), path.join(destRoot, 'SKILL.md'), '', rulesPath, 'skills', false, false, false, destRoot);
+  compileFolder('references', path.join(destRoot, 'references'), '', rulesPath, 'skills', false, destRoot);
+  compileFolder('agents', path.join(destRoot, 'agents'), '', rulesPath, 'skills', true, destRoot);
+  for (const file of walkFilesAbs(path.join(destRoot, 'agents'))) {
+    const before = fs.readFileSync(file, 'utf-8');
+    const after = before.replaceAll('skills/blackhole/', '');
+    if (after !== before) fs.writeFileSync(file, after, 'utf-8');
+  }
+  copyTemplatesDir(destRoot);
 };
 
 export const writeGeminiManifest = (destPath: string, manifest: Record<string, unknown>) => {
