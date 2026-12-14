@@ -126,7 +126,9 @@ describe('pace-gate CLI', () => {
         );
         const r = gate(cfg, cache, ['--usage-file', usage]);
         expect(r.status).toBe(0);
-        expect(JSON.parse(r.stdout).verdict).not.toBe('unavailable');
+        const parsed = JSON.parse(r.stdout);
+        expect(parsed.verdict).not.toBe('unavailable');
+        expect(parsed.reasons.join(' ')).not.toContain('another account');
       } finally {
         fs.rmSync(dir, { recursive: true, force: true });
       }
