@@ -34,6 +34,23 @@ const ROUTE_SCHEMA = {
   required: ['status', 'route', 'trigger', 'local_analyze'],
 }
 const DONE_SCHEMA = { type: 'object', properties: { status: { type: 'string', enum: STATUS_ENUM } }, required: ['status'] }
+// Planner return: `status: blocked` requires a non-empty `failing_checks` (worker-schemas.md § Planner)
+// so a bare `{status: "blocked"}` fails StructuredOutput validation and makes the agent retry with a reason.
+const PLANNER_SCHEMA = {
+  type: 'object',
+  properties: {
+    status: { type: 'string', enum: STATUS_ENUM },
+    failing_checks: { type: 'array', items: { type: 'string', minLength: 1 } },
+  },
+  required: ['status'],
+  if: { properties: { status: { const: 'blocked' } }, required: ['status'] },
+  then: {
+    required: ['failing_checks'],
+    properties: {
+      failing_checks: { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 1 },
+    },
+  },
+}
 // One blind design critic's return (worker-schemas.md § Design Track Critic): the two fields design-aggregate.ts requires.
 const CRITIC_SCHEMA = {
   type: 'object',
@@ -157,6 +174,18 @@ const invalid = (reason) => ({ error: reason })
 
 const failed = (it, reason) => ({ issue: it.issue, outcome: 'error', reason })
 
+const failingChecksOf = (result) =>
+  result && Array.isArray(result.failing_checks)
+    ? result.failing_checks.map((c) => (typeof c === 'string' ? c.trim() : '')).filter(Boolean)
+    : []
+
+const plannerFailed = (it, label, result) => {
+  const status = result ? result.status : 'nothing'
+  const checks = failingChecksOf(result)
+  const reason = checks.length > 0 ? `${label} returned ${status}: ${checks.join('; ')}` : `${label} returned ${status}`
+  return checks.length > 0 ? { ...failed(it, reason), failing_checks: checks } : failed(it, reason)
+}
+
 // A chain that threw or resolved to nothing is reported as an error outcome, never dropped.
 const guarded = (chain) => async (it) => {
   try {
@@ -222,9 +251,9 @@ const planOne = async (it, route, source) => {
   const mode = route.plan_mode ? ` Plan mode: ${route.plan_mode}.` : ''
   const plan = unwrapStatus(await agent(
     `Write the plan for ${context(it)}${source}.${mode}${routeFlags(route)} ${PLAN_BASE_COMMIT_DIRECTIVE} Follow the planner role contract. The route is not recorded yet (the orchestrator runs record-route after you return), so skip the route-artifacts.ts --phase dispatch check; the orchestrator runs it once the route is recorded.`,
-    { agentType: role('planner'), model: 'sonnet', label: `plan #${it.issue}`, phase: 'Decide', schema: DONE_SCHEMA },
+    { agentType: role('planner'), model: 'sonnet', label: `plan #${it.issue}`, phase: 'Decide', schema: PLANNER_SCHEMA },
   ))
-  return plan && plan.status === 'complete' ? null : failed(it, `planner returned ${plan ? plan.status : 'nothing'}`)
+  return plan && plan.status === 'complete' ? null : plannerFailed(it, 'planner', plan)
 }
 
 // An issue that arrived with its route made no router call, so its outcome has no `router` key.
@@ -263,9 +292,9 @@ const designOne = async (it, route, routed) => {
   const draft = unwrapStatus(await agent(
     `Draft the design for ${context(it)} with planner track design. design_stage: draft. ${PLAN_BASE_COMMIT_DIRECTIVE} Write the design note to ${stateDir}/plans/issue-${it.issue}-design.md, including the section 8 owner executive summary whatever the verdict turns out to be, and write the options brief with the provisional Chosen stripped to ${paths.options} and the primary scoring JSON to ${paths.primary}, each atomically (.tmp then mv). ` +
       'Rules: spawn nothing, do not run design-aggregate.ts and leave the Gate pending; the workflow runs the critics and the aggregate.',
-    { agentType: role('planner'), model: 'opus', label: `design draft #${it.issue}`, phase: 'Decide', schema: DONE_SCHEMA },
+    { agentType: role('planner'), model: 'opus', label: `design draft #${it.issue}`, phase: 'Decide', schema: PLANNER_SCHEMA },
   ))
-  if (!draft || (draft.status !== 'complete' && draft.status !== 'blocked')) return failed(it, `planner (design) returned ${draft ? draft.status : 'nothing'}`)
+  if (!draft || (draft.status !== 'complete' && draft.status !== 'blocked')) return plannerFailed(it, 'planner (design)', draft)
   const critics = await parallel(['a', 'b'].map((side) => () =>
     agent(criticPrompt(it, paths), { agentType: role('planner'), model: 'opus', label: `design critic ${side} #${it.issue}`, phase: 'Decide', schema: CRITIC_SCHEMA }),
   ))
@@ -281,10 +310,15 @@ const designOne = async (it, route, routed) => {
   if (verdict.status === 'ready') {
     const promoted = unwrapStatus(await agent(
       `Promote the design for ${context(it)} with planner track design. design_stage: promote. The verdict is in ${paths.verdict}; do not re-run design-aggregate.ts. Stage the ADR, its INDEX row and the manifest entries per the verdict.`,
-      { agentType: role('planner'), model: 'opus', label: `design promote #${it.issue}`, phase: 'Decide', schema: DONE_SCHEMA },
+      { agentType: role('planner'), model: 'opus', label: `design promote #${it.issue}`, phase: 'Decide', schema: PLANNER_SCHEMA },
     ))
-    if (!promoted || (promoted.status !== 'complete' && promoted.status !== 'blocked')) return failed(it, `planner (design promote) returned ${promoted ? promoted.status : 'nothing'}`)
-    if (promoted.status === 'complete') design_verdict.status = 'ready'
+    if (!promoted || (promoted.status !== 'complete' && promoted.status !== 'blocked')) return plannerFailed(it, 'planner (design promote)', promoted)
+    if (promoted.status === 'complete') {
+      design_verdict.status = 'ready'
+    } else {
+      const checks = failingChecksOf(promoted)
+      if (checks.length > 0) design_verdict.reasons = [...design_verdict.reasons, ...checks]
+    }
   }
   return { issue: it.issue, outcome: 'design-concept', route, design_verdict, ...withRouter(routed) }
 }
