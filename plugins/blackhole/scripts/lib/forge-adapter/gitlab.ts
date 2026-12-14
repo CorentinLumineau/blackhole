@@ -310,6 +310,10 @@ export class GitLabForgeAdapter implements ForgeAdapter {
     runGlabText(['mr', 'note', String(number), ...this.repoFlag(), '--message', body]);
   }
 
+  async prClose(number: number): Promise<void> {
+    runGlabText(['mr', 'close', String(number), ...this.repoFlag()]);
+  }
+
   async labelAdd(entity: { type: 'issue' | 'pr'; number: number }, labels: string[]): Promise<void> {
     if (labels.length === 0) return;
     const kind = entity.type === 'issue' ? 'issue' : 'mr';

@@ -357,6 +357,10 @@ export class GiteaForgeAdapter implements ForgeAdapter {
     await this.issueComment(number, body);
   }
 
+  async prClose(number: number): Promise<void> {
+    runGtApiJson('PATCH', `repos/${this.apiSlug()}/pulls/${number}`, { state: 'closed' });
+  }
+
   /** Gitea fails a label add on a name the repo lacks (GitHub and GitLab create it), so each is created first. */
   async labelAdd(entity: { type: 'issue' | 'pr'; number: number }, labels: string[]): Promise<void> {
     for (const label of labels) this.ensureLabel(label);

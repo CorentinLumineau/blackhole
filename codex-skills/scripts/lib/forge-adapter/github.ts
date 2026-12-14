@@ -200,6 +200,11 @@ export class GitHubForgeAdapter implements ForgeAdapter {
     await this.issueComment(number, body);
   }
 
+  /** Closes an open pull request without deleting its head branch. */
+  async prClose(number: number): Promise<void> {
+    await runGhApiRestJsonAsync('PATCH', `repos/${this.repo}/pulls/${number}`, { state: 'closed' });
+  }
+
   async labelAdd(entity: { type: 'issue' | 'pr'; number: number }, labels: string[]): Promise<void> {
     if (labels.length === 0) return;
     await runGhApiRestJsonAsync('POST', `repos/${this.repo}/issues/${entity.number}/labels`, { labels });

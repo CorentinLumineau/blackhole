@@ -27,6 +27,7 @@ import { adapterForCampaign } from './lib/forge-adapter/for-campaign.ts';
 import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { LANE_LABEL_PREFIX, readLaneConfig } from './lib/lane.ts';
+import { executeStaleAgentPrHygiene, readOwnerApprovedLabels } from './lib/open-pr-cap.ts';
 import { ISSUE_LIMIT } from './lib/pareto-score.ts';
 import { peerClaims, type DetectResult } from './lib/peer-campaigns.ts';
 import { detectForCampaign } from './peer-campaigns.ts';
@@ -50,6 +51,7 @@ type HygieneConfigJson = {
   catchup?: unknown;
   issue_labels?: unknown;
   claim_labels?: unknown;
+  decisions?: unknown;
 };
 
 type LoadedContext = {
@@ -106,6 +108,8 @@ export type ReportCounts = {
   stateHeld?: number;
   stateAbortedReason?: string;
   claimLabelsUnset?: number;
+  stalePrsWarned?: number;
+  stalePrsClosed?: number;
 };
 
 /** Formats the single-line launch-summary hygiene report. */
@@ -120,6 +124,8 @@ export function formatReportLine(counts: ReportCounts): string {
   if (counts.stateHeld) notes.push(`state held ${counts.stateHeld}`);
   if (counts.stateAbortedReason) notes.push(`state labels held: ${counts.stateAbortedReason}`);
   if (counts.claimLabelsUnset) notes.push(`claim_labels unset: ${counts.claimLabelsUnset} open issues carry in-progress:*`);
+  if (counts.stalePrsWarned) notes.push(`stale agent PRs warned ${counts.stalePrsWarned}`);
+  if (counts.stalePrsClosed) notes.push(`stale agent PRs closed ${counts.stalePrsClosed}`);
   return notes.length ? `${base}; ${notes.join('; ')}` : base;
 }
 
@@ -352,12 +358,28 @@ export async function runHygiene(campaignDir: string, opts: RunOptions = {}): Pr
       ? issues.filter((i) => i.labels.some((l) => l.name.startsWith(LANE_LABEL_PREFIX))).length
       : 0;
 
+  const stalePrReport = await executeStaleAgentPrHygiene(ctx.adapter, prs, {
+    now: opts.now ?? Date.now(),
+    approvedLabels: readOwnerApprovedLabels(ctx.config),
+    dryRun,
+  });
+  for (const w of stalePrReport.warned) {
+    actions.push(`${dryRun ? 'would warn' : 'warned'} stale agent PR #${w.pr} (${w.headRefName}, ${w.inactiveDays}d inactive)`);
+  }
+  for (const c of stalePrReport.closed) {
+    actions.push(`${dryRun ? 'would close' : 'closed'} stale agent PR #${c.pr} (${c.headRefName}, branch kept)`);
+  }
+  for (const f of stalePrReport.failed) {
+    actions.push(`failed stale agent PR #${f.pr} (${f.kind}): ${f.error}`);
+  }
+
   const failedCount =
     releaseReport.failed.length +
     closeFailedCount +
     labelFailed +
     phaseCleanup.failed.length +
-    stateReport.failed.length;
+    stateReport.failed.length +
+    stalePrReport.failed.length;
   return {
     actions,
     failedCount,
@@ -376,6 +398,8 @@ export async function runHygiene(campaignDir: string, opts: RunOptions = {}): Pr
       stateHeld: stateHeld.length,
       stateAbortedReason: statePlan.abortedReason,
       claimLabelsUnset,
+      stalePrsWarned: stalePrReport.warned.length,
+      stalePrsClosed: stalePrReport.closed.length,
     }),
   };
 }

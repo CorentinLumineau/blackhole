@@ -233,6 +233,8 @@ export interface ForgeAdapter {
   prView(number: number): Promise<ForgePr>;
   prCreate(params: PrCreateParams): Promise<ForgePr>;
   prComment(number: number, body: string): Promise<void>;
+  /** Closes an open pull request without deleting its branch. */
+  prClose?(number: number): Promise<void>;
 
   labelAdd(entity: { type: 'issue' | 'pr'; number: number }, labels: string[]): Promise<void>;
   labelRemove(entity: { type: 'issue' | 'pr'; number: number }, labels: string[]): Promise<void>;

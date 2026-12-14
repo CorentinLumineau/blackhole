@@ -2,10 +2,12 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { closedIssues } from './lib/campaign-status/merged.ts';
 import { adapterForCampaign } from './lib/forge-adapter/for-campaign.ts';
 import type { ClaimGuard, ForgeAdapter } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { LANE_NAME, readLaneConfig } from './lib/lane.ts';
+import { countOpenAgentPrs, evaluateOpenPrCap, OPEN_PR_CAP_EXEMPT_LABEL, readMaxOpenAgentPrs } from './lib/open-pr-cap.ts';
 import { liveMarker } from './lib/record-adoption.ts';
 
 // Usage: bun run scripts/claim.ts (--claim <N> | --release <N>) [--campaign-dir <dir>] [--lane <name>]
@@ -29,7 +31,7 @@ const issueNumber = (value: string | true | undefined, flag: string): number | n
   return n;
 };
 
-type Config = { repo?: string; forge?: string; catchup?: unknown };
+type Config = { repo?: string; forge?: string; catchup?: unknown; wave_scheduling?: unknown };
 
 /** Runs `git <args>` in `cwd`; stdout, or null when git fails or is absent. */
 export type GitRunner = (cwd: string, args: string[]) => string | null;
@@ -75,15 +77,42 @@ export async function runClaim(argv: string[], opts: { adapter?: ForgeAdapter; g
   if (now !== undefined && !Number.isFinite(now)) throw new UsageError('--now must be epoch milliseconds');
 
   if (lane === null && (release !== null || !config.repo)) return { verdict: 'SKIP', reason: 'no lane configured', ...(release === null ? { probed: false } : {}) };
+  const cap = release === null ? readMaxOpenAgentPrs(config) : null;
   if (!config.repo && !opts.adapter) throw new Error(`${configPath} has no "repo": the forge cannot be read.`);
   const adapter = opts.adapter ?? adapterForCampaign(campaignDir, { repo: config.repo as string, forge: config.forge });
+  if (release !== null) return { ...(await adapter.release(issue, lane as string)), issue, lane };
+
+  const guard = guardFor(campaignDir, issue, opts.git ?? runGit);
+  const openPrs = typeof adapter.prList === 'function' ? await adapter.prList({ state: 'open', limit: 100 }) : [];
+  const isFixingExistingPr =
+    guard.hasOwnPr === true ||
+    guard.adopted === true ||
+    openPrs.some((p) => p.state === 'OPEN' && closedIssues(p.body ?? '').includes(issue));
+  if (cap !== null && countOpenAgentPrs(openPrs) >= cap && !isFixingExistingPr) {
+    const p0Issues =
+      typeof adapter.issueList === 'function'
+        ? await adapter.issueList({ state: 'open', labels: [OPEN_PR_CAP_EXEMPT_LABEL], limit: 100 })
+        : [];
+    const isPriorityP0 = p0Issues.some((i) => i.number === issue);
+    const decision = evaluateOpenPrCap({ openPrs, issue, cap, isFixingExistingPr, isPriorityP0 });
+    if (!decision.allowed) {
+      return {
+        verdict: 'CAP-REACHED',
+        issue,
+        lane,
+        open_agent_prs: decision.openAgentPrs,
+        cap: decision.cap,
+        reason: decision.reason,
+      };
+    }
+  }
+
   if (lane === null) {
-    const probe = await adapter.claim(issue, '', '', { leaseHours, now, guard: { probeOnly: true, ...guardFor(campaignDir, issue, opts.git ?? runGit) } });
+    const probe = await adapter.claim(issue, '', '', { leaseHours, now, guard: { probeOnly: true, ...guard } });
     return probe.verdict === 'HELD' ? { ...probe, issue, lane } : { verdict: 'SKIP', reason: 'no lane configured', probed: true };
   }
-  if (release !== null) return { ...(await adapter.release(issue, lane)), issue, lane };
   const user = typeof flags.user === 'string' ? flags.user : await adapter.viewerLogin();
-  return { ...(await adapter.claim(issue, lane, user, { leaseHours, now, guard: guardFor(campaignDir, issue, opts.git ?? runGit) })), issue, lane, user };
+  return { ...(await adapter.claim(issue, lane, user, { leaseHours, now, guard })), issue, lane, user };
 }
 
 const main = async (): Promise<void> => {
