@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import * as fs from 'fs';
 import * as path from 'path';
+import { GIT_REPO_ENV_VARS } from '../git-env-guard.ts';
 import { withTempGitRepo } from '../test-fixtures.ts';
 import { scrubText } from './transcript-sanitizer.ts';
 import {
@@ -14,6 +15,25 @@ import {
 const CHECKOUT_ROOT = path.resolve(import.meta.dirname, '..', '..', '..');
 export const DEFAULT_GH_SHIM_DIR = path.join(CHECKOUT_ROOT, 'e2e', 'bin');
 
+/** Host forge tokens and git repository overrides that must never reach a sandboxed eval run. */
+export const SANDBOX_STRIPPED_ENV_KEYS = [
+  'GH_TOKEN',
+  'GITHUB_TOKEN',
+  'GH_ENTERPRISE_TOKEN',
+  ...GIT_REPO_ENV_VARS,
+  'GIT_COMMON_DIR',
+  'GIT_OBJECT_DIRECTORY',
+  'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+] as const;
+
+export function stripSandboxHostEnv(source: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...source };
+  for (const key of SANDBOX_STRIPPED_ENV_KEYS) {
+    delete env[key];
+  }
+  return env;
+}
+
 export interface EvalSandboxHandle {
   repoPath: string;
   remotePath: string;
@@ -24,7 +44,12 @@ export interface EvalSandboxHandle {
 }
 
 function runGit(cwd: string, args: string[]): string {
-  const res = spawnSync('git', args, { cwd, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'pipe'] });
+  const res = spawnSync('git', args, {
+    cwd,
+    env: stripSandboxHostEnv(process.env),
+    encoding: 'utf-8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
   if (res.status !== 0) {
     throw new FixtureError(`eval sandbox: git ${args.join(' ')} failed: ${(res.stderr || res.stdout || '').trim()}`);
   }
@@ -146,7 +171,12 @@ export async function withEvalSandbox<T>(
       }
 
       // Ensure at least one commit exists on HEAD so branch/push/rev-parse succeed even with empty seeds
-      const hasHead = spawnSync('git', ['rev-parse', '--verify', 'HEAD'], { cwd: repoPath, stdio: 'ignore' }).status === 0;
+      const hasHead =
+        spawnSync('git', ['rev-parse', '--verify', 'HEAD'], {
+          cwd: repoPath,
+          env: stripSandboxHostEnv(process.env),
+          stdio: 'ignore',
+        }).status === 0;
       if (!hasHead) {
         runGit(repoPath, ['commit', '--allow-empty', '-q', '-m', 'init eval sandbox']);
       }
@@ -173,7 +203,7 @@ export async function withEvalSandbox<T>(
       fs.writeFileSync(forgeLogPath, '', 'utf-8');
 
       const env: NodeJS.ProcessEnv = {
-        ...process.env,
+        ...stripSandboxHostEnv(process.env),
         PATH: `${shimDir}${path.delimiter}${process.env.PATH ?? ''}`,
         E2E_FORGE_STATE: forgeStatePath,
         E2E_FORGE_LOG: forgeLogPath,

@@ -20,7 +20,7 @@ import {
   loadWorkerSpec,
   workerSpecHash,
 } from './lib/eval/fixture-spec.ts';
-import { withEvalSandbox, type EvalSandboxHandle } from './lib/eval/sandbox.ts';
+import { stripSandboxHostEnv, withEvalSandbox, type EvalSandboxHandle } from './lib/eval/sandbox.ts';
 import { assertCanaries, sanitizeTranscript } from './lib/eval/transcript-sanitizer.ts';
 import { EvalInfraError } from './lib/eval/types.ts';
 
@@ -133,16 +133,16 @@ function listAllRecordableFixtures(evalsRoot: string): DiscoveredFixture[] {
 }
 
 /** Env for a recorded run: the caller's keys (auth, HOME, config dir) apply, but the sandbox keeps the
- *  keys that confine it. A host PATH must never push the gh shim out of first place, or the run would
- *  reach the real forge with the user's token. */
+ *  keys that confine it and strips host forge tokens and git repo overrides. A host PATH must never push
+ *  the gh shim out of first place, and host GH_TOKEN/GIT_DIR must never escape the throwaway checkout. */
 function sandboxRunEnv(sb: Pick<EvalSandboxHandle, 'env'>, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  return {
+  return stripSandboxHostEnv({
     ...sb.env,
     ...env,
     PATH: sb.env.PATH,
     E2E_FORGE_STATE: sb.env.E2E_FORGE_STATE,
     E2E_FORGE_LOG: sb.env.E2E_FORGE_LOG,
-  };
+  });
 }
 
 export interface RecordOptions {

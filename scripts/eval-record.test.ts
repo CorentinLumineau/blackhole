@@ -59,6 +59,39 @@ function makeRecordableRepo(): string {
   return dir;
 }
 
+function makeRecordableReviewerRepo(): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bh-eval-rec-rev-'));
+
+  writeFile(
+    dir,
+    VCODES_PATH,
+    [
+      '| Code | Rule | Severity | Enforcement site |',
+      '|---|---|---|---|',
+      '| V-BRANCH-01 | Never commit directly to main | BLOCK | `src/agents/reviewer.md` |',
+      '',
+    ].join('\n'),
+  );
+  writeFile(dir, 'src/agents/reviewer.md', '# Reviewer\n\n### Branching\nEnforce `V-BRANCH-01`.\n');
+  writeFile(
+    dir,
+    `${DEFAULT_EVALS_REL}/incidents/demo-reviewer/meta.json`,
+    JSON.stringify(
+      {
+        id: 'demo-reviewer',
+        kind: 'incident',
+        expected_vcodes: ['V-BRANCH-01'],
+      },
+      null,
+      2,
+    ),
+  );
+  writeFile(dir, `${DEFAULT_EVALS_REL}/incidents/demo-reviewer/diff.patch`, '+git commit -m "direct"\n');
+  writeFile(dir, `${DEFAULT_EVALS_REL}/incidents/demo-reviewer/context.md`, '# Plan context\n');
+  writeInventory(dir);
+  return dir;
+}
+
 describe('eval-record CLI', () => {
   it('records into a throwaway sandbox, sanitizes transcript, writes effects/manifest/lock, and skips fresh on rerun', async () => {
     const dir = makeRecordableRepo();
@@ -125,7 +158,16 @@ describe('eval-record CLI', () => {
         const rawJsonl = JSON.stringify({ type: 'result', subtype: 'success', num_turns: 1, is_error: false, result: '{}' });
         return { status: 0, stdout: rawJsonl, stderr: '', claudeVersion: '2.0.0-test' };
       };
-      const hostEnv = { ...process.env, PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: dir, E2E_FORGE_STATE: '/real/forge.json' };
+      const hostEnv = {
+        ...process.env,
+        PATH: process.env.PATH ?? '/usr/bin:/bin',
+        HOME: dir,
+        E2E_FORGE_STATE: '/real/forge.json',
+        GH_TOKEN: 'host-gh-token',
+        GITHUB_TOKEN: 'host-github-token',
+        GIT_DIR: path.join(dir, 'host.git'),
+        GIT_WORK_TREE: dir,
+      };
       const code = await runCli(['--repo-root', dir], { runner, skipAuthCheck: true, env: hostEnv });
       expect(code).toBe(0);
       expect(seen).toHaveLength(1);
@@ -134,10 +176,84 @@ describe('eval-record CLI', () => {
       expect(env.E2E_FORGE_STATE).not.toBe('/real/forge.json');
       // the caller's own keys still reach the run (auth and config live there)
       expect(env.HOME).toBe(dir);
+      for (const key of ['GH_TOKEN', 'GITHUB_TOKEN', 'GIT_DIR', 'GIT_WORK_TREE']) {
+        expect(key in env).toBe(false);
+        expect(env[key]).toBeUndefined();
+      }
       if (process.platform !== 'win32') {
         const gh = spawnSync('sh', ['-c', 'command -v gh'], { env, encoding: 'utf-8' }).stdout.trim();
         expect(gh).toMatch(/[\\/]e2e[\\/]bin[\\/]gh$/);
       }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps the sandbox gh shim first on PATH and strips host forge/git vars for reviewer fixtures', async () => {
+    const dir = makeRecordableReviewerRepo();
+    try {
+      const seen: Array<{ cwd: string; prompt: string; env: NodeJS.ProcessEnv }> = [];
+      const runner: ClaudeRunner = (req) => {
+        seen.push({ cwd: req.cwd, prompt: req.prompt, env: req.env });
+        const rawJsonl = JSON.stringify({
+          type: 'result',
+          subtype: 'success',
+          num_turns: 1,
+          is_error: false,
+          result: JSON.stringify({ status: 'complete', findings: [], loaded_modules: [] }),
+        });
+        return { status: 0, stdout: rawJsonl, stderr: '', claudeVersion: '2.0.0-test' };
+      };
+      const hostEnv: NodeJS.ProcessEnv = {
+        ...process.env,
+        PATH: process.env.PATH ?? '/usr/bin:/bin',
+        HOME: dir,
+        E2E_FORGE_STATE: '/real/forge.json',
+        E2E_FORGE_LOG: '/real/forge-writes.jsonl',
+        GH_TOKEN: 'host-gh-token',
+        GITHUB_TOKEN: 'host-github-token',
+        GH_ENTERPRISE_TOKEN: 'host-ghe-token',
+        GIT_DIR: path.join(dir, 'host.git'),
+        GIT_WORK_TREE: dir,
+        GIT_INDEX_FILE: path.join(dir, 'host.git', 'index'),
+        GIT_COMMON_DIR: path.join(dir, 'host-common.git'),
+        GIT_OBJECT_DIRECTORY: path.join(dir, 'host-objects'),
+        GIT_ALTERNATE_OBJECT_DIRECTORIES: path.join(dir, 'host-alt-objects'),
+      };
+      const code = await runCli(['--repo-root', dir], { runner, skipAuthCheck: true, env: hostEnv });
+      expect(code).toBe(0);
+      expect(seen).toHaveLength(1);
+      expect(seen[0].cwd).not.toBe(dir);
+      expect(seen[0].prompt).toContain('<DIFF>');
+
+      const env = seen[0].env;
+      expect(env.PATH?.split(path.delimiter)[0]).toMatch(/[\\/]e2e[\\/]bin$/);
+      expect(env.E2E_FORGE_STATE).not.toBe('/real/forge.json');
+      expect(env.E2E_FORGE_LOG).not.toBe('/real/forge-writes.jsonl');
+      expect(env.HOME).toBe(dir);
+
+      for (const key of [
+        'GH_TOKEN',
+        'GITHUB_TOKEN',
+        'GH_ENTERPRISE_TOKEN',
+        'GIT_DIR',
+        'GIT_WORK_TREE',
+        'GIT_INDEX_FILE',
+        'GIT_COMMON_DIR',
+        'GIT_OBJECT_DIRECTORY',
+        'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+      ]) {
+        expect(key in env).toBe(false);
+        expect(env[key]).toBeUndefined();
+      }
+
+      if (process.platform !== 'win32') {
+        const gh = spawnSync('sh', ['-c', 'command -v gh'], { env, encoding: 'utf-8' }).stdout.trim();
+        expect(gh).toMatch(/[\\/]e2e[\\/]bin[\\/]gh$/);
+      }
+
+      const transcriptPath = path.join(dir, DEFAULT_EVALS_REL, 'incidents', 'demo-reviewer', 'transcript.jsonl');
+      expect(fs.existsSync(transcriptPath)).toBe(true);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
