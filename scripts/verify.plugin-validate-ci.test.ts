@@ -284,6 +284,10 @@ describe('verify.yml docs-only detection and green-tree step skipping', () => {
     for (const f of ['pr-lint.yml', 'secret-scan.yml']) expect(fs.readFileSync(path.join(WORKFLOWS, f), 'utf-8')).not.toContain('green-tree');
   });
 
+  test('verify.yml declares least-privilege workflow permissions', () => {
+    expect(yaml).toMatch(/^permissions:\n {2}contents: read\n/m);
+  });
+
   test('every actions/* reference in verify.yml and the green-tree action is SHA-pinned', () => {
     const uses = (yaml + ACTION).split('\n').filter((l) => /uses: actions\//.test(l));
     expect(uses.length).toBeGreaterThan(0);
