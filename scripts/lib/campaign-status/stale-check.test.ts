@@ -62,6 +62,53 @@ describe('checkStale', () => {
     checkStale(dir);
     expect(fs.readdirSync(dir).sort()).toEqual(before);
   });
+
+  test('status_page.enabled: false returns not stale and disabled even without a refresh record', () => {
+    const { dir } = fixture();
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ status_page: { enabled: false } }));
+    const result = checkStale(dir);
+    expect(result).toEqual({
+      stale: false,
+      disabled: true,
+      reason: 'status page disabled (status_page.enabled: false)',
+      newer: [],
+    });
+  });
+
+  test('status_page.enabled: false returns not stale and disabled even when a refresh record is stale', () => {
+    const { dir, batch } = fixture();
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ status_page: { enabled: false } }));
+    touch(batch, T);
+    recordRefresh(dir, batch);
+    touch(path.join(dir, 'queue.json'), T + 10);
+    const result = checkStale(dir);
+    expect(result).toEqual({
+      stale: false,
+      disabled: true,
+      reason: 'status page disabled (status_page.enabled: false)',
+      newer: [],
+    });
+  });
+
+  test('status_page.enabled: true, omitted, or corrupt config.json preserves stale-check behavior', () => {
+    for (const content of [JSON.stringify({ status_page: { enabled: true } }), JSON.stringify({}), '{corrupt']) {
+      const { dir, batch } = fixture();
+      fs.writeFileSync(path.join(dir, 'config.json'), content);
+      const never = checkStale(dir);
+      expect(never.stale).toBe(true);
+      expect(never.disabled).toBe(false);
+      for (const n of STATE_FILES) touch(path.join(dir, n), T - 10);
+      touch(batch, T);
+      recordRefresh(dir, batch);
+      const fresh = checkStale(dir);
+      expect(fresh).toMatchObject({ stale: false, disabled: false, newer: [] });
+      touch(path.join(dir, 'queue.json'), T + 5);
+      const stale = checkStale(dir);
+      expect(stale.stale).toBe(true);
+      expect(stale.disabled).toBe(false);
+      expect(stale.newer).toEqual(['queue.json']);
+    }
+  });
 });
 
 describe('recordRefresh', () => {
