@@ -35,11 +35,6 @@ export const AGENT_PLUGINS_ROOT_NOTE =
   'In consumer repos, set `BLACKHOLE_PLUGIN_ROOT` to that directory so every `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/...` ' +
   'command resolves to the bundled scripts there.\n';
 
-export const MINIMAL_ROOT_NOTE =
-  '\nPaths that start with `${BLACKHOLE_PLUGIN_ROOT}` mean this install directory (the directory that holds this `SKILL.md`). ' +
-  'Set `BLACKHOLE_PLUGIN_ROOT` to it so every `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/...` ' +
-  'command resolves to the bundled scripts. This tree ships no hooks: run each script by hand.\n';
-
 // `bun scripts/x.ts`, `bun run scripts/x.ts`, or `bun run --cwd <dir> scripts/x.ts`. The `--cwd`
 // pin names the tree the script operates on (cwd-pin-guard.check.ts) and is kept as written; only
 // the script path moves to the plugin root. `<dir>` takes the same shapes cwd-pin-guard.check.ts accepts.
@@ -290,32 +285,3 @@ export const finalizeAgentPluginsBundle = (destRoot: string, repoRoot: string = 
     skillPath: path.join(destRoot, 'skills', 'blackhole', 'SKILL.md'),
     skillNote: AGENT_PLUGINS_ROOT_NOTE,
   });
-
-const TEMPLATE_LINK_TARGET_RE = /\]\(\$\{BLACKHOLE_PLUGIN_ROOT:-\.\}\/(templates\/[^)\s]+)\)/g;
-
-/** In the flat minimal tree a markdown link target `${BLACKHOLE_PLUGIN_ROOT:-.}/templates/x` (what the
- * bundled-template rewrite makes of a bare `templates/x` link) is a dead link; point it at the file relatively. */
-const relativizeBundledTemplateLinks = (destRoot: string): void => {
-  for (const file of walkFilesAbs(destRoot)) {
-    if (!file.endsWith('.md')) continue;
-    const before = fs.readFileSync(file, 'utf-8');
-    const after = before.replace(TEMPLATE_LINK_TARGET_RE, (_m, rel: string) => {
-      const target = path.relative(path.dirname(file), path.join(destRoot, rel)).split(path.sep).join('/');
-      return `](${target.startsWith('.') ? target : `./${target}`})`;
-    });
-    if (after !== before) fs.writeFileSync(file, after, 'utf-8');
-  }
-};
-
-/** Finalizes `plugins/blackhole-minimal/`: bundles scripts and templates, rewrites invocations. Ships no hooks, so no file-patterns.json. */
-export const finalizeMinimalBundle = (destRoot: string, repoRoot: string = root): void => {
-  finalizePluginRuntimeBundle({
-    destRoot,
-    shellExpr: DEFAULT_PLUGIN_ROOT_SHELL_EXPR,
-    repoRoot,
-    templateRootPrefix: '${BLACKHOLE_PLUGIN_ROOT:-.}',
-    skillPath: path.join(destRoot, 'SKILL.md'),
-    skillNote: MINIMAL_ROOT_NOTE,
-  });
-  relativizeBundledTemplateLinks(destRoot);
-};

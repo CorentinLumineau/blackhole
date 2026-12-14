@@ -11,8 +11,8 @@ import {
   generateClaudePluginManifests,
   compileCodexTarget,
   compileAgentPluginsTarget,
-  compileMinimalTarget,
 } from './lib/build/targets.ts';
+import { compileMinimalTarget } from './lib/build/harness-targets.ts';
 import { copyBundledSkills } from './lib/build/trees.ts';
 import { root } from './lib/build/paths.ts';
 

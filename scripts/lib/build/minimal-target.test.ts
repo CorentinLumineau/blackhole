@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
-import { compileMinimalBundleInto } from './targets.ts';
+import { compileMinimalBundleInto } from './harness-targets.ts';
 import { MINIMAL_ALLOWED_TOP_LEVEL, COMMITTED_TARGET_TREES, GENERATED_BUILD_PATHS } from './paths.ts';
 import { PLATFORM_TARGETS } from './facts.ts';
 import { INVOCATION_RE } from './plugin-runtime.ts';

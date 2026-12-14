@@ -3,7 +3,7 @@ import * as path from 'path';
 import { projectIdentity } from '../../project-identity.ts';
 import {
   geminiWorkspaceTreeErrors, distributionTreeErrors, claudeDistributionTreeErrors,
-  codexTreeErrors, agentPluginsTreeErrors, minimalTreeErrors,
+  codexTreeErrors, agentPluginsTreeErrors,
 } from '../../tree-shape.ts';
 import { AGENT_NAMES, AGENT_MD_FILES, AGENT_YAML_FILES, CLAUDE_RULES_LIST, RULES_LIST } from './facts.ts';
 import {
@@ -11,7 +11,7 @@ import {
   DISTRIBUTION_ROOT, DISTRIBUTION_CITED_AGENT_DIR, DISTRIBUTION_CITED_VCODES,
   CLAUDE_DISTRIBUTION_ROOT, CLAUDE_DISTRIBUTION_CITED_AGENT_DIR, CLAUDE_DISTRIBUTION_CITED_VCODES,
   CLAUDE_NATIVE_ROOT, CLAUDE_NATIVE_VCODES, AGENT_PLUGINS_DISTRIBUTION_ROOT, AGENT_PLUGINS_DISTRIBUTION_AGENT_DIR,
-  AGENT_PLUGINS_DISTRIBUTION_VCODES, MINIMAL_DISTRIBUTION_ROOT, MINIMAL_VCODES,
+  AGENT_PLUGINS_DISTRIBUTION_VCODES,
 } from './paths.ts';
 import { processFile, compileFolder } from './content.ts';
 
@@ -23,11 +23,11 @@ import {
   buildClaudeMarketplace,
   buildAgentPluginsManifest,
 } from './manifests.ts';
-import { compileMinimalTree, compileGeminiTree, compileCodexTree, copySensitiveFilePatterns, copyTemplatesDir, copyCursorCloudConfig, writeGeminiManifest, copyBundledSkills, copyWorkflows } from './trees.ts';
+import { compileGeminiTree, compileCodexTree, copySensitiveFilePatterns, copyTemplatesDir, copyCursorCloudConfig, writeGeminiManifest, copyBundledSkills, copyWorkflows } from './trees.ts';
 import { stripBlackholeGuardHooks } from './claude-native-settings.ts';
 import { finalizeClaudePluginBundle } from './claude-plugin-runtime.ts';
 import { finalizeAntigravityPluginBundle, finalizeAntigravityWorkspaceSkill } from './antigravity-plugin-runtime.ts';
-import { finalizeAgentPluginsBundle, finalizeCodexBundle, finalizeCursorBundle, finalizeMinimalBundle } from './plugin-runtime.ts';
+import { finalizeAgentPluginsBundle, finalizeCodexBundle, finalizeCursorBundle } from './plugin-runtime.ts';
 
 const version = projectIdentity.version;
 
@@ -277,20 +277,5 @@ export const compileAgentPluginsTarget = (buildAgentPlugins: boolean) => {
   const manifest = buildAgentPluginsManifest(version);
   writeGeminiManifest(path.join(destRoot, 'plugin.json'), manifest);
   const errors = agentPluginsTreeErrors(destRoot, path.join(destRoot, 'plugin.json'));
-  if (errors.length) throw new Error(errors.join('; '));
-};
-
-/** Compiles and finalizes the minimal-harness tree into `destRoot` (no shape validation). */
-export const compileMinimalBundleInto = (destRoot: string) => {
-  compileMinimalTree(destRoot, MINIMAL_VCODES);
-  finalizeMinimalBundle(destRoot);
-};
-
-// Target G: minimal-harness distribution (#2380) — unconditional, like the Claude marketplace bundle.
-export const compileMinimalTarget = () => {
-  console.log('Compiling Target G (minimal harness — plugins/blackhole-minimal/)...');
-  const destRoot = path.join(root, MINIMAL_DISTRIBUTION_ROOT);
-  compileMinimalBundleInto(destRoot);
-  const errors = minimalTreeErrors(destRoot);
   if (errors.length) throw new Error(errors.join('; '));
 };

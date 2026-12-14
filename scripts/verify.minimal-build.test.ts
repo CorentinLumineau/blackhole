@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { evaluateMinimalBundle } from './checks/minimal-build.check.ts';
-import { compileMinimalBundleInto } from './lib/build/targets.ts';
+import { compileMinimalBundleInto } from './lib/build/harness-targets.ts';
 import { withTempDir } from './lib/test-fixtures.ts';
 
 const built = (fn: (dest: string) => void) =>
