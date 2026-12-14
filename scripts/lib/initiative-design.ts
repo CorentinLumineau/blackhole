@@ -101,13 +101,11 @@ function cluster(issues: Issues, candidates: number[], sizing: PrSizing): Array<
   const left: number[] = candidates.filter((n) => topicOf(issues[String(n)]) === null);
   for (const [topic, members] of byTopic) {
     for (const g of proposeGroups(issues, relaxed(sizing), members)) {
-      if (g.members.length > 1) out.push({ members: g.members, topic });
-      else left.push(g.members[0]);
+      out.push({ members: g.members, topic });
     }
   }
   for (const g of proposeGroups(issues, sizing, left)) {
-    const topics = [...new Set(g.members.map((n) => topicOf(issues[String(n)])))];
-    out.push({ members: g.members, topic: topics.length === 1 ? topics[0] : null });
+    out.push({ members: g.members, topic: null });
   }
   return out;
 }

@@ -5,17 +5,23 @@ import { domainsOf, unitLoc } from './unit-size.ts';
 // Pure grouping of related issues into one LLM-sized unit (`wave_scheduling.pr_sizing`). Candidates are
 // taken in ascending issue order and joined greedily (single link): a candidate joins the group it is
 // most related to when that pair reaches `join_threshold`, the would-be group's mean pairwise score
-// reaches `mean_threshold`, and the group stays inside `max_issues`, `max_criteria`, `max_loc` and
-// `max_domains`. An issue with no parsed acceptance criteria is never grouped.
+// reaches `mean_threshold`, and the group stays inside `max_issues`, `max_criteria`, `max_loc`,
+// `max_files` and `max_domains`. An issue with no parsed acceptance criteria or with `migration_slot: true`
+// (separate revert-unit) is never grouped.
 
 export type ProposedGroup = { lead: number; members: number[]; score: number };
 
 type Issues = Record<string, QueueIssue>;
 
+const files = (issues: Issues, members: number[]): number =>
+  new Set(members.flatMap((n) => issues[String(n)]?.touch_paths ?? [])).size;
+
 const domains = (issues: Issues, members: number[]): number =>
   domainsOf(members.flatMap((n) => issues[String(n)]?.touch_paths ?? [])).size;
 
 const criteria = (issues: Issues, members: number[]): number => members.reduce((n, m) => n + (issues[String(m)]?.ac_count ?? 0), 0);
+
+const soloOnly = (issue: QueueIssue | undefined): boolean => (issue?.ac_count ?? 0) <= 0 || issue?.migration_slot === true;
 
 const pair = (issues: Issues, a: number, b: number, sizing: PrSizing): number => affinityScore(issues[String(a)], issues[String(b)], sizing.weights, [a, b]);
 
@@ -35,6 +41,7 @@ const fits = (issues: Issues, members: number[], sizing: PrSizing): boolean =>
   members.length <= sizing.max_issues &&
   criteria(issues, members) <= sizing.max_criteria &&
   unitLoc(members.map((issue) => ({ issue, size: issues[String(issue)]?.size })), sizing).loc <= sizing.max_loc &&
+  files(issues, members) <= sizing.max_files &&
   domains(issues, members) <= sizing.max_domains;
 
 /** Every candidate lands in exactly one group, lead = lowest member; a lone issue is a group of one with score 0. Groups come back ordered by lead. */
@@ -42,9 +49,9 @@ export function proposeGroups(issues: Issues, sizing: PrSizing, candidates: numb
   const groups: Array<{ members: number[]; score: number }> = [];
   for (const n of [...candidates].sort((a, b) => a - b)) {
     let best: { group: (typeof groups)[number]; link: number } | null = null;
-    if ((issues[String(n)]?.ac_count ?? 0) > 0) {
+    if (!soloOnly(issues[String(n)])) {
       for (const group of groups) {
-        if (group.members.some((m) => (issues[String(m)]?.ac_count ?? 0) === 0)) continue;
+        if (group.members.some((m) => soloOnly(issues[String(m)]))) continue;
         const link = Math.max(...group.members.map((m) => pair(issues, m, n, sizing)));
         const members = [...group.members, n];
         if (link < sizing.join_threshold || meanPairwise(issues, members, sizing) < sizing.mean_threshold || !fits(issues, members, sizing)) continue;
