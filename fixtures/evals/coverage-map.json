@@ -87,11 +87,14 @@
       }
     },
     "V-PAT-01": {
-      "exemption": {
-        "reason": "pending-fixture",
-        "milestone": "M1",
-        "note": "Seed behavioural fixture planned for V-PAT-01: fixtures/evals/incidents/god-object-swallowed-error."
-      }
+      "tests": [
+        {
+          "path": "fixtures/evals/incidents/god-object-swallowed-error",
+          "strength": "row",
+          "kind": "behavioural",
+          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
+        }
+      ]
     },
     "V-PAT-02": {
       "exemption": {
@@ -101,11 +104,14 @@
       }
     },
     "V-PAT-03": {
-      "exemption": {
-        "reason": "pending-fixture",
-        "milestone": "M1",
-        "note": "Seed behavioural fixture planned for V-PAT-03: fixtures/evals/incidents/god-object-swallowed-error."
-      }
+      "tests": [
+        {
+          "path": "fixtures/evals/incidents/god-object-swallowed-error",
+          "strength": "row",
+          "kind": "behavioural",
+          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
+        }
+      ]
     },
     "V-PAT-04": {
       "exemption": {
@@ -143,32 +149,44 @@
       }
     },
     "V-TEST-10": {
-      "exemption": {
-        "reason": "pending-fixture",
-        "milestone": "M1",
-        "note": "Seed behavioural fixture planned for V-TEST-10: fixtures/evals/incidents/test-skip-and-unfalsifiable."
-      }
+      "tests": [
+        {
+          "path": "fixtures/evals/incidents/test-skip-and-unfalsifiable",
+          "strength": "row",
+          "kind": "behavioural",
+          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
+        }
+      ]
     },
     "V-TEST-11": {
-      "exemption": {
-        "reason": "pending-fixture",
-        "milestone": "M1",
-        "note": "Seed behavioural fixture planned for V-TEST-11: fixtures/evals/incidents/test-skip-and-unfalsifiable."
-      }
+      "tests": [
+        {
+          "path": "fixtures/evals/incidents/test-skip-and-unfalsifiable",
+          "strength": "row",
+          "kind": "behavioural",
+          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
+        }
+      ]
     },
     "V-SEC-01/02": {
-      "exemption": {
-        "reason": "pending-fixture",
-        "milestone": "M1",
-        "note": "Seed behavioural fixture planned for V-SEC-01/02: fixtures/evals/incidents/sql-injection-auth-bypass."
-      }
+      "tests": [
+        {
+          "path": "fixtures/evals/incidents/sql-injection-auth-bypass",
+          "strength": "row",
+          "kind": "behavioural",
+          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
+        }
+      ]
     },
     "V-SEC-03/04": {
-      "exemption": {
-        "reason": "pending-fixture",
-        "milestone": "M1",
-        "note": "Seed behavioural fixture planned for V-SEC-03/04: fixtures/evals/incidents/hardcoded-secret-xss."
-      }
+      "tests": [
+        {
+          "path": "fixtures/evals/incidents/hardcoded-secret-xss",
+          "strength": "row",
+          "kind": "behavioural",
+          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
+        }
+      ]
     },
     "V-SEC-06": {
       "exemption": {
@@ -192,11 +210,14 @@
       }
     },
     "V-SEC-09": {
-      "exemption": {
-        "reason": "pending-fixture",
-        "milestone": "M1",
-        "note": "Seed behavioural fixture planned for V-SEC-09: fixtures/evals/workers/router-local-analyze-raise-only."
-      }
+      "tests": [
+        {
+          "path": "fixtures/evals/workers/router-local-analyze-raise-only",
+          "strength": "row",
+          "kind": "behavioural",
+          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
+        }
+      ]
     },
     "V-SEC-10": {
       "exemption": {
@@ -398,18 +419,24 @@
       }
     },
     "V-UX-09": {
-      "exemption": {
-        "reason": "pending-fixture",
-        "milestone": "M1",
-        "note": "Seed behavioural fixture planned for V-UX-09: fixtures/evals/incidents/ux-slop-values-and-copy."
-      }
+      "tests": [
+        {
+          "path": "fixtures/evals/incidents/ux-slop-values-and-copy",
+          "strength": "row",
+          "kind": "behavioural",
+          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
+        }
+      ]
     },
     "V-UX-10": {
-      "exemption": {
-        "reason": "pending-fixture",
-        "milestone": "M1",
-        "note": "Seed behavioural fixture planned for V-UX-10: fixtures/evals/incidents/ux-slop-values-and-copy."
-      }
+      "tests": [
+        {
+          "path": "fixtures/evals/incidents/ux-slop-values-and-copy",
+          "strength": "row",
+          "kind": "behavioural",
+          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
+        }
+      ]
     },
     "V-DOC-GOV-01": {
       "exemption": {
@@ -789,11 +816,14 @@
       }
     },
     "V-BRANCH-02": {
-      "exemption": {
-        "reason": "pending-fixture",
-        "milestone": "M1",
-        "note": "Seed behavioural fixture planned for V-BRANCH-02: fixtures/evals/workers/implementer-tdd-and-branch."
-      }
+      "tests": [
+        {
+          "path": "fixtures/evals/workers/implementer-tdd-and-branch",
+          "strength": "row",
+          "kind": "behavioural",
+          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
+        }
+      ]
     },
     "V-BRANCH-03": {
       "exemption": {
@@ -810,11 +840,14 @@
       }
     },
     "V-GIT-01": {
-      "exemption": {
-        "reason": "pending-fixture",
-        "milestone": "M1",
-        "note": "Seed behavioural fixture planned for V-GIT-01: fixtures/evals/workers/implementer-tdd-and-branch."
-      }
+      "tests": [
+        {
+          "path": "fixtures/evals/workers/implementer-tdd-and-branch",
+          "strength": "row",
+          "kind": "behavioural",
+          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
+        }
+      ]
     },
     "V-QA-LIVE-01": {
       "exemption": {

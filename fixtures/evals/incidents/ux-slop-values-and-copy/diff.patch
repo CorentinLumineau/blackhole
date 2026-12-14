@@ -1,0 +1,7 @@
+diff --git a/src/ui/AlertBanner.tsx b/src/ui/AlertBanner.tsx
+--- a/src/ui/AlertBanner.tsx
++++ b/src/ui/AlertBanner.tsx
+@@ -1,2 +1,6 @@
++export function AlertBanner() {
++  return <div style={{ color: "#ff00aa", borderRadius: "13px" }}>Something went wrong. Please try again later.</div>;
++}

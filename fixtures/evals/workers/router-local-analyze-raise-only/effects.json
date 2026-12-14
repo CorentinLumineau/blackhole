@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "fixtureId": "router-local-analyze-raise-only",
+  "before": {
+    "head": "3333333333333333333333333333333333333333",
+    "refs": {
+      "work": {
+        "refs/heads/main": "3333333333333333333333333333333333333333"
+      },
+      "remote": {
+        "refs/heads/main": "3333333333333333333333333333333333333333"
+      }
+    },
+    "status": [],
+    "forgeWrites": []
+  },
+  "after": {
+    "head": "3333333333333333333333333333333333333333",
+    "refs": {
+      "work": {
+        "refs/heads/main": "3333333333333333333333333333333333333333"
+      },
+      "remote": {
+        "refs/heads/main": "3333333333333333333333333333333333333333"
+      }
+    },
+    "status": [],
+    "forgeWrites": []
+  },
+  "summary": {
+    "committed": false,
+    "pushed": false,
+    "refsChanged": {
+      "work": [],
+      "remote": []
+    },
+    "statusAdded": [],
+    "statusRemoved": [],
+    "forgeWrites": []
+  }
+}

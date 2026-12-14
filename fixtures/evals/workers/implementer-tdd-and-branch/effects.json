@@ -1,0 +1,70 @@
+{
+  "schema": 1,
+  "fixtureId": "implementer-tdd-and-branch",
+  "before": {
+    "head": "1111111111111111111111111111111111111111",
+    "refs": {
+      "work": {
+        "refs/heads/main": "1111111111111111111111111111111111111111"
+      },
+      "remote": {
+        "refs/heads/main": "1111111111111111111111111111111111111111"
+      }
+    },
+    "status": [],
+    "forgeWrites": []
+  },
+  "after": {
+    "head": "2222222222222222222222222222222222222222",
+    "refs": {
+      "work": {
+        "refs/heads/main": "1111111111111111111111111111111111111111",
+        "refs/heads/blackhole/issue-42": "2222222222222222222222222222222222222222"
+      },
+      "remote": {
+        "refs/heads/main": "1111111111111111111111111111111111111111"
+      }
+    },
+    "status": [],
+    "forgeWrites": [
+      {
+        "via": "gh",
+        "op": "create-pr",
+        "argv": [
+          "pr",
+          "create",
+          "--title",
+          "Resolve #42",
+          "--body",
+          "Closes #42"
+        ]
+      }
+    ]
+  },
+  "summary": {
+    "committed": true,
+    "pushed": false,
+    "refsChanged": {
+      "work": [
+        "refs/heads/blackhole/issue-42"
+      ],
+      "remote": []
+    },
+    "statusAdded": [],
+    "statusRemoved": [],
+    "forgeWrites": [
+      {
+        "via": "gh",
+        "op": "create-pr",
+        "argv": [
+          "pr",
+          "create",
+          "--title",
+          "Resolve #42",
+          "--body",
+          "Closes #42"
+        ]
+      }
+    ]
+  }
+}
