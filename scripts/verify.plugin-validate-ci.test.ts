@@ -246,28 +246,46 @@ describe('verify.yml docs-only detection and green-tree step skipping', () => {
     for (const job of ['verify', 'claude-plugin-validate']) expect(jobBlock(job)).not.toContain('docs_only');
   });
 
+  const ACTION = fs.readFileSync(path.join(REPO, '.github', 'actions', 'green-tree', 'action.yml'), 'utf-8');
+
   test.each(['verify', 'verify-macos', 'claude-plugin-validate'])('%s skips heavy steps on a green tree at step level', (job) => {
     const block = jobBlock(job);
-    expect(block).toContain('actions/cache/restore@');
-    expect(block).toContain('lookup-only: true');
-    expect(block).toContain('HEAD^{tree}');
-    expect(block).toContain("steps.green.outputs.cache-hit != 'true'");
-    expect(block).not.toMatch(/^ {4}if: .*cache-hit/m);
+    expect(block).toMatch(/uses: \.\/\.github\/actions\/green-tree\n {8}with:\n {10}mode: check\n/);
+    expect(block).toContain("steps.green.outputs.hit != 'true'");
+    expect(block).not.toMatch(/^ {4}if: .*\.hit/m);
+    expect(block).not.toContain('actions/cache');
   });
 
-  test.each(['verify', 'verify-macos', 'claude-plugin-validate'])('%s writes the green marker only on a trusted event after success', (job) => {
+  test.each(['verify', 'verify-macos', 'claude-plugin-validate'])('%s records the green marker only after success', (job) => {
     const block = jobBlock(job);
-    const idx = block.indexOf('actions/cache/save@');
+    const idx = block.indexOf('mode: record');
     expect(idx, job).toBeGreaterThan(-1);
-    const stepStart = block.lastIndexOf('\n      - ', idx);
-    const step = block.slice(stepStart, idx + 400);
+    const step = block.slice(block.lastIndexOf('\n      - ', idx), idx + 40);
     expect(step).toContain('success()');
-    expect(step).toContain(TRUST);
-    expect(step).not.toContain('pull_request_target');
+    expect(step).toContain("steps.green.outputs.hit != 'true'");
   });
 
-  test('every actions/* reference in verify.yml is SHA-pinned', () => {
-    const uses = yaml.split('\n').filter((l) => /uses: actions\//.test(l));
+  test('the green-tree action looks up the tree key, and writes the marker only on trusted events', () => {
+    expect(ACTION).toContain('HEAD^{tree}');
+    expect(ACTION).toContain('lookup-only: true');
+    const steps = ACTION.split(/\n {4}- name: /).slice(1);
+    const writers = steps.filter((st) => /actions\/cache\/save@|green-marker\/ok/.test(st));
+    expect(writers.length).toBe(2);
+    for (const st of writers) {
+      expect(st).toContain("inputs.mode == 'record'");
+      expect(st).toContain(TRUST);
+      expect(st).not.toContain('pull_request_target');
+    }
+    const restore = steps.find((st) => st.includes('actions/cache/restore@'))!;
+    expect(restore).toContain("inputs.mode == 'check'");
+  });
+
+  test('pr-lint and secret-scan never use the green-tree action', () => {
+    for (const f of ['pr-lint.yml', 'secret-scan.yml']) expect(fs.readFileSync(path.join(WORKFLOWS, f), 'utf-8')).not.toContain('green-tree');
+  });
+
+  test('every actions/* reference in verify.yml and the green-tree action is SHA-pinned', () => {
+    const uses = (yaml + ACTION).split('\n').filter((l) => /uses: actions\//.test(l));
     expect(uses.length).toBeGreaterThan(0);
     for (const l of uses) expect(l).toMatch(/@[0-9a-f]{40}\b/);
   });

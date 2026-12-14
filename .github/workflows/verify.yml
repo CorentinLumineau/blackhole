@@ -49,28 +49,21 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # Identical-tree skip: a prior green run of this job on the same git tree leaves a marker
-      # cache entry. The heavy steps below are skipped at step level so the job (and the required
-      # aggregate) still reports success.
-      - name: Compute tree key
-        id: tree
-        shell: bash
-        run: echo "key=green-verify-${{ runner.os }}-$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
-
+      # Identical-tree skip (.github/actions/green-tree): heavy steps below are skipped at step
+      # level so the job, and the required aggregate, still reports success.
       - name: Check green-tree marker
         id: green
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/green-tree
         with:
-          path: ${{ runner.temp }}/green-marker
-          key: ${{ steps.tree.outputs.key }}
-          lookup-only: true
+          mode: check
+          job: verify
 
       - name: Setup Bun
-        if: ${{ steps.green.outputs.cache-hit != 'true' }}
+        if: ${{ steps.green.outputs.hit != 'true' }}
         uses: ./.github/actions/setup-bun
 
       - name: Install dependencies
-        if: ${{ steps.green.outputs.cache-hit != 'true' }}
+        if: ${{ steps.green.outputs.hit != 'true' }}
         run: bun install --frozen-lockfile --ignore-scripts
 
       # Must run before "Run build" below: scripts/verify.hooks.test.ts reads the git-tracked
@@ -89,47 +82,41 @@ jobs:
       # bunfig.toml's [test] timeout key is NOT a substitute — bun 1.4.2 parses it without error
       # and ignores it, so the CLI flag is the only lever that actually takes effect.
       - name: Run test suite
-        if: ${{ steps.green.outputs.cache-hit != 'true' && runner.os != 'Windows' }}
+        if: ${{ steps.green.outputs.hit != 'true' && runner.os != 'Windows' }}
         run: bun run test
 
       # Windows runs a portable subset: the specs PlatformAdapter (#1755) made OS-independent. Widen it as more specs are ported.
       - name: Run test suite (Windows portable subset)
-        if: ${{ steps.green.outputs.cache-hit != 'true' && runner.os == 'Windows' }}
+        if: ${{ steps.green.outputs.hit != 'true' && runner.os == 'Windows' }}
         run: bun test --timeout 60000 scripts/lib/resource-gate.test.ts scripts/lib/run-context.test.ts scripts/lib/usage-source.test.ts scripts/lib/usage-budget.test.ts scripts/lib/catchup.test.ts scripts/lib/argv-flags.test.ts scripts/lib/queue-dag.test.ts scripts/lib/platform-adapter.test.ts scripts/lib/fs.test.ts scripts/lib/frontend-paths.test.ts scripts/lib/campaign-status/keep-awake.test.ts scripts/lib/forge-adapter/gt-stub-path.test.ts
 
       # Build once here; verify below skips its internal build (VERIFY_SKIP_BUILD) so the
       # build runs exactly once, and the sync-check still diffs a fresh build.
       - name: Run build
-        if: ${{ steps.green.outputs.cache-hit != 'true' }}
+        if: ${{ steps.green.outputs.hit != 'true' }}
         run: bun run build
 
       - name: Run verify
-        if: ${{ steps.green.outputs.cache-hit != 'true' }}
+        if: ${{ steps.green.outputs.hit != 'true' }}
         run: bun run verify
         env:
           VERIFY_SKIP_BUILD: "1"
 
       - name: Verify build is in sync
-        if: ${{ steps.green.outputs.cache-hit != 'true' }}
+        if: ${{ steps.green.outputs.hit != 'true' }}
         run: |
           bun -e "const s = Bun.spawnSync(['git', 'status', '--porcelain'], { stdout: 'pipe' }).stdout.toString().trim(); if (s) { console.error('Error: Uncommitted changes after build. Run bun run build locally.\n' + s); Bun.spawnSync(['git', 'diff'], { stdio: ['inherit', 'inherit', 'inherit'] }); process.exit(1); }"
 
       - name: Run install:verify
-        if: ${{ steps.green.outputs.cache-hit != 'true' }}
+        if: ${{ steps.green.outputs.hit != 'true' }}
         run: bun run install:verify
 
-      # Only trusted events write the marker, so a fork PR can never plant a green tree.
       - name: Record green tree
-        if: ${{ success() && steps.green.outputs.cache-hit != 'true' && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) }}
-        shell: bash
-        run: mkdir -p "$RUNNER_TEMP/green-marker" && echo ok > "$RUNNER_TEMP/green-marker/ok"
-
-      - name: Save green-tree marker
-        if: ${{ success() && steps.green.outputs.cache-hit != 'true' && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ success() && steps.green.outputs.hit != 'true' }}
+        uses: ./.github/actions/green-tree
         with:
-          path: ${{ runner.temp }}/green-marker
-          key: ${{ steps.tree.outputs.key }}
+          mode: record
+          job: verify
 
 
   # Classifies the change as docs-only so verify-macos (the scarce Mac mini pool) can be skipped.
@@ -200,65 +187,52 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # Identical-tree skip: a prior green run of this job on the same git tree leaves a marker
-      # cache entry. The heavy steps below are skipped at step level so the job (and the required
-      # aggregate) still reports success.
-      - name: Compute tree key
-        id: tree
-        shell: bash
-        run: echo "key=green-macos-${{ runner.os }}-$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
-
+      # Identical-tree skip (.github/actions/green-tree): heavy steps below are skipped at step
+      # level so the job, and the required aggregate, still reports success.
       - name: Check green-tree marker
         id: green
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/green-tree
         with:
-          path: ${{ runner.temp }}/green-marker
-          key: ${{ steps.tree.outputs.key }}
-          lookup-only: true
+          mode: check
+          job: macos
 
       - name: Setup Bun
-        if: ${{ steps.green.outputs.cache-hit != 'true' }}
+        if: ${{ steps.green.outputs.hit != 'true' }}
         uses: ./.github/actions/setup-bun
 
       - name: Install dependencies
-        if: ${{ steps.green.outputs.cache-hit != 'true' }}
+        if: ${{ steps.green.outputs.hit != 'true' }}
         run: bun install --frozen-lockfile --ignore-scripts
 
       - name: Run test suite
-        if: ${{ steps.green.outputs.cache-hit != 'true' }}
+        if: ${{ steps.green.outputs.hit != 'true' }}
         run: bun run test
 
       - name: Run build
-        if: ${{ steps.green.outputs.cache-hit != 'true' }}
+        if: ${{ steps.green.outputs.hit != 'true' }}
         run: bun run build
 
       - name: Run verify
-        if: ${{ steps.green.outputs.cache-hit != 'true' }}
+        if: ${{ steps.green.outputs.hit != 'true' }}
         run: bun run verify
         env:
           VERIFY_SKIP_BUILD: "1"
 
       - name: Verify build is in sync
-        if: ${{ steps.green.outputs.cache-hit != 'true' }}
+        if: ${{ steps.green.outputs.hit != 'true' }}
         run: |
           bun -e "const s = Bun.spawnSync(['git', 'status', '--porcelain'], { stdout: 'pipe' }).stdout.toString().trim(); if (s) { console.error('Error: Uncommitted changes after build. Run bun run build locally.\n' + s); Bun.spawnSync(['git', 'diff'], { stdio: ['inherit', 'inherit', 'inherit'] }); process.exit(1); }"
 
       - name: Run install:verify
-        if: ${{ steps.green.outputs.cache-hit != 'true' }}
+        if: ${{ steps.green.outputs.hit != 'true' }}
         run: bun run install:verify
 
-      # Only trusted events write the marker, so a fork PR can never plant a green tree.
       - name: Record green tree
-        if: ${{ success() && steps.green.outputs.cache-hit != 'true' && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) }}
-        shell: bash
-        run: mkdir -p "$RUNNER_TEMP/green-marker" && echo ok > "$RUNNER_TEMP/green-marker/ok"
-
-      - name: Save green-tree marker
-        if: ${{ success() && steps.green.outputs.cache-hit != 'true' && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ success() && steps.green.outputs.hit != 'true' }}
+        uses: ./.github/actions/green-tree
         with:
-          path: ${{ runner.temp }}/green-marker
-          key: ${{ steps.tree.outputs.key }}
+          mode: record
+          job: macos
 
 
   claude-plugin-validate:
@@ -270,21 +244,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # Identical-tree skip: a prior green run of this job on the same git tree leaves a marker
-      # cache entry. The heavy steps below are skipped at step level so the job (and the required
-      # aggregate) still reports success.
-      - name: Compute tree key
-        id: tree
-        shell: bash
-        run: echo "key=green-cpv-${{ runner.os }}-$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
-
+      # Identical-tree skip (.github/actions/green-tree): heavy steps below are skipped at step
+      # level so the job, and the required aggregate, still reports success.
       - name: Check green-tree marker
         id: green
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/green-tree
         with:
-          path: ${{ runner.temp }}/green-marker
-          key: ${{ steps.tree.outputs.key }}
-          lookup-only: true
+          mode: check
+          job: cpv
 
       # Claude Code plugin schema gate (2.1.295+). `claude plugin validate --strict` is a local
       # static check; `claude plugin test` runs only when the plugin ships a tests/ tree.
@@ -292,13 +259,13 @@ jobs:
       # target POSIX; Linux, macOS, and Windows all run build, verify, and install:verify above.
       # Pin the npm package — `install.sh` latest can change --strict semantics under our feet.
       - name: Setup Claude Code CLI
-        if: ${{ steps.green.outputs.cache-hit != 'true' }}
+        if: ${{ steps.green.outputs.hit != 'true' }}
         run: |
           npm i -g @anthropic-ai/claude-code@2.1.296
           echo "$(npm prefix -g)/bin" >> "$GITHUB_PATH"
 
       - name: Validate Claude plugin (strict)
-        if: ${{ steps.green.outputs.cache-hit != 'true' }}
+        if: ${{ steps.green.outputs.hit != 'true' }}
         run: |
           set -euo pipefail
           claude plugin validate --strict .
@@ -307,18 +274,12 @@ jobs:
             claude plugin test
           fi
 
-      # Only trusted events write the marker, so a fork PR can never plant a green tree.
       - name: Record green tree
-        if: ${{ success() && steps.green.outputs.cache-hit != 'true' && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) }}
-        shell: bash
-        run: mkdir -p "$RUNNER_TEMP/green-marker" && echo ok > "$RUNNER_TEMP/green-marker/ok"
-
-      - name: Save green-tree marker
-        if: ${{ success() && steps.green.outputs.cache-hit != 'true' && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ success() && steps.green.outputs.hit != 'true' }}
+        uses: ./.github/actions/green-tree
         with:
-          path: ${{ runner.temp }}/green-marker
-          key: ${{ steps.tree.outputs.key }}
+          mode: record
+          job: cpv
 
 
   # Preserves the exact 'Protocol Conformance' required check name; hosted ubuntu + windows matrix

@@ -1,0 +1,50 @@
+name: Green tree marker
+description: >-
+  Identical-tree skip. `check` reports whether a prior green run of this job left a marker for the
+  current git tree, so the caller can skip its heavy steps at step level (the job still reports
+  success, which keeps the required aggregate check green). `record` writes the marker after the
+  caller's steps succeeded.
+
+inputs:
+  mode:
+    description: "`check` before the heavy steps, `record` after them."
+    required: true
+  job:
+    description: Marker namespace, one per job so jobs never share a marker.
+    required: true
+
+outputs:
+  hit:
+    description: "'true' when a marker for this tree already exists (check mode)."
+    value: ${{ steps.restore.outputs.cache-hit }}
+
+runs:
+  using: composite
+  steps:
+    - name: Compute tree key
+      id: tree
+      shell: bash
+      run: echo "key=green-${{ inputs.job }}-${{ runner.os }}-$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+
+    - name: Look up green-tree marker
+      id: restore
+      if: ${{ inputs.mode == 'check' }}
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/green-marker
+        key: ${{ steps.tree.outputs.key }}
+        lookup-only: true
+
+    # Only trusted events write the marker, so a fork PR can never plant a green tree. The caller
+    # gates `record` on success() and on no earlier hit.
+    - name: Write green-tree marker
+      if: ${{ inputs.mode == 'record' && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) }}
+      shell: bash
+      run: mkdir -p "$RUNNER_TEMP/green-marker" && echo ok > "$RUNNER_TEMP/green-marker/ok"
+
+    - name: Save green-tree marker
+      if: ${{ inputs.mode == 'record' && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) }}
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/green-marker
+        key: ${{ steps.tree.outputs.key }}
