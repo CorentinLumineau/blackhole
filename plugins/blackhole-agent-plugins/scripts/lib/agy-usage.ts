@@ -11,9 +11,9 @@ export type AgyUsageRun = { ok: boolean; code: number; stdout: string; stderr: s
 export type AgyUsageRunner = () => AgyUsageRun;
 
 export type ParseAgyUsageOptions = {
-  /** Scope windows to a specific model group (name or alias: 'gemini', '3p', 'claude', 'gpt'). Pass null to disable env lookup. */
+  /** Scope windows to a specific model group (name or alias: 'gemini', '3p', 'claude', 'gpt'). */
   group?: string | null;
-  /** Environment variables consulted when `group` is undefined (defaults to `process.env`). */
+  /** Explicit environment map consulted when `group` is undefined (never reads ambient `process.env`). */
   env?: Record<string, string | undefined>;
 };
 
@@ -163,7 +163,7 @@ const orderedWindows = (map: WindowMap): ReportWindow[] =>
 export const resolveAgyUsageGroup = (env: Record<string, string | undefined> = process.env): string | null => {
   const explicit = env.AGY_USAGE_GROUP?.trim();
   if (explicit) return explicit;
-  const model = (env.AGY_MODEL ?? env.ANTIGRAVITY_MODEL)?.trim();
+  const model = env.AGY_MODEL?.trim() || env.ANTIGRAVITY_MODEL?.trim();
   if (!model) return null;
   if (/gemini/i.test(model)) return 'gemini';
   if (/(?:claude|gpt|3p)/i.test(model)) return '3p';
@@ -198,9 +198,15 @@ const parseResetsIn = (text: string, now: number): { resets_at: number; kind: 'f
 
 /** Pure: turn agy stdout/stderr into five_hour / seven_day windows, optionally scoped to a model group. */
 export const parseAgyUsage = (stdout: string, stderr: string, now: number, options?: ParseAgyUsageOptions): ParsedAgyUsage => {
-  const requestedGroup = options?.group !== undefined ? (options.group?.trim() || null) : resolveAgyUsageGroup(options?.env ?? process.env);
+  const requestedGroup =
+    options?.group !== undefined
+      ? (options.group?.trim() || null)
+      : options?.env
+        ? resolveAgyUsageGroup(options.env)
+        : null;
   const windows: WindowMap = {};
   const byGroup: Record<string, WindowMap> = {};
+  const found: Found[] = [];
   const payload = unwrapPayload(stdout);
   if (payload != null) {
     if (!requestedGroup) {
@@ -213,7 +219,6 @@ export const parseAgyUsage = (stdout: string, stderr: string, now: number, optio
         if (!(error instanceof UsageFileError)) throw error;
       }
     }
-    const found: Found[] = [];
     walk(payload, found);
     for (const item of found) {
       const kind = classify(item.name, item.path);
@@ -235,7 +240,7 @@ export const parseAgyUsage = (stdout: string, stderr: string, now: number, optio
     if (list.length) groups[groupName] = list;
   }
 
-  if (payload == null || !requestedGroup) {
+  if (payload == null || !requestedGroup || (found.length === 0 && Object.keys(groups).length === 0)) {
     const combined = `${stderr}\n${stdout}`;
     const fromErr = parseResetsIn(combined, now);
     const exhausted = EXHAUSTED.test(combined);

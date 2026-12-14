@@ -9,7 +9,7 @@ import { detectHost, type Host } from './run-context.ts';
 import { UsageFileError, normalizeUsagePayload, type ExtraUsage, type PlanName, type ReportWindow } from './usage-normalize.ts';
 import { resolveUsageWindows, USAGE_WINDOWS, type UsageWindow } from './usage-budget.ts';
 import { appendUsageReading, readUsageHistory } from './usage-history.ts';
-import { defaultAgyUsageRunner, parseAgyUsage, type AgyUsageRunner } from './agy-usage.ts';
+import { defaultAgyUsageRunner, parseAgyUsage, resolveAgyUsageGroup, type AgyUsageRunner } from './agy-usage.ts';
 
 // The usage source for a host, routed through HostAdapter (`scripts/lib/host-adapter.ts`):
 // - Claude reads the rate-limit cache (written by the statusline or by usage-probe.ts), and the
@@ -161,7 +161,7 @@ const unavailableProvider = (reason: string): Provider => ({
   run: () => fail(reason),
 });
 
-const antigravityProvider = (runner: AgyUsageRunner, agyGroup?: string): Provider => ({
+const antigravityProvider = (runner: AgyUsageRunner, agyGroup: string | null): Provider => ({
   source: 'antigravity-cli',
   run: (now) => {
     let result: ReturnType<AgyUsageRunner>;
@@ -178,7 +178,7 @@ const antigravityProvider = (runner: AgyUsageRunner, agyGroup?: string): Provide
       const hint = result.code === -1 ? 'agy is not installed or failed to start' : `agy -p /usage exited ${result.code}`;
       return fail(`antigravity: ${hint}`);
     }
-    const parsed = parseAgyUsage(result.stdout, result.stderr, now, agyGroup !== undefined ? { group: agyGroup } : undefined);
+    const parsed = parseAgyUsage(result.stdout, result.stderr, now, agyGroup !== null ? { group: agyGroup } : undefined);
     if (!parsed.windows.length) {
       const detail = result.ok ? parsed.reason : `agy -p /usage exited ${result.code}${result.stderr.trim() ? `: ${result.stderr.trim().split('\n')[0]}` : ''}`;
       return fail(`antigravity: ${detail}`);
@@ -210,15 +210,16 @@ const antigravityProvider = (runner: AgyUsageRunner, agyGroup?: string): Provide
  * anchors the Claude cache to this campaign's account; it is required, so turning the check off is a
  * deliberate `null`. Throws on an invalid `usage_budget.windows`,
  * and a missing or malformed `usageFile` throws UsageFileError when read. */
-export const usageSourceFor = (host: Host, config: Record<string, unknown>, options: { historyPath: string | null; cachePath?: string; usageFile?: string; agyRunner?: AgyUsageRunner; agyGroup?: string; recordHistory?: boolean }): UsageSource => {
+export const usageSourceFor = (host: Host, config: Record<string, unknown>, options: { historyPath: string | null; cachePath?: string; usageFile?: string; agyRunner?: AgyUsageRunner; agyGroup?: string; env?: Record<string, string | undefined>; recordHistory?: boolean }): UsageSource => {
   const maxAge = DEFAULT_PACE_GATE.maxAgeSeconds;
   const only = resolveUsageWindows(config);
   const cachePath = options.cachePath || resolveRateLimitCachePath(config);
   const usageSpec = getHostAdapter(host)?.usage ?? UNKNOWN_HOST_USAGE;
+  const resolvedAgyGroup = options.agyGroup !== undefined ? options.agyGroup : resolveAgyUsageGroup(options.env ?? process.env);
   const chain: Provider[] = [];
   if (options.usageFile) chain.push(fileProvider(options.usageFile, maxAge, options.recordHistory === false ? null : options.historyPath));
   if (usageSpec.kind === 'rate-limit-cache') chain.push(cacheProvider(cachePath, maxAge, options.historyPath));
-  else if (usageSpec.kind === 'antigravity-cli') chain.push(antigravityProvider(options.agyRunner ?? defaultAgyUsageRunner, options.agyGroup));
+  else if (usageSpec.kind === 'antigravity-cli') chain.push(antigravityProvider(options.agyRunner ?? defaultAgyUsageRunner, resolvedAgyGroup));
   else chain.push(unavailableProvider(usageSpec.unavailableReason ?? `${host}: no readable usage source, usage-aware pacing not applied`));
   const name = chain[0].source;
   const usesCache = usageSpec.usesRateLimitCache;

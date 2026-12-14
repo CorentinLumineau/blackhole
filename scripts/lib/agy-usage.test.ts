@@ -273,6 +273,8 @@ describe('parseAgyUsage', () => {
       expect(resolveAgyUsageGroup({ AGY_USAGE_GROUP: 'Gemini Models' })).toBe('Gemini Models');
       expect(resolveAgyUsageGroup({ AGY_USAGE_GROUP: 'gemini', AGY_MODEL: 'claude-sonnet-4-6' })).toBe('gemini');
       expect(resolveAgyUsageGroup({ AGY_MODEL: 'gemini-2.5-pro' })).toBe('gemini');
+      expect(resolveAgyUsageGroup({ AGY_MODEL: '   ', ANTIGRAVITY_MODEL: 'gemini-2.5-pro' })).toBe('gemini');
+      expect(resolveAgyUsageGroup({ AGY_MODEL: '', ANTIGRAVITY_MODEL: 'claude-opus-4-6' })).toBe('3p');
       expect(resolveAgyUsageGroup({ ANTIGRAVITY_MODEL: 'claude-opus-4-6' })).toBe('3p');
       expect(resolveAgyUsageGroup({ ANTIGRAVITY_MODEL: 'gpt-5' })).toBe('3p');
 
@@ -282,6 +284,33 @@ describe('parseAgyUsage', () => {
         { name: 'five_hour', used_pct: 4.27, resets_at: gemini5hReset },
         { name: 'seven_day', used_pct: 7.35, resets_at: geminiWeeklyReset },
       ]);
+    });
+
+    test('parseAgyUsage is pure and ignores ambient process.env unless env is passed', () => {
+      const prev = process.env.AGY_USAGE_GROUP;
+      process.env.AGY_USAGE_GROUP = 'nonexistent-ambient-group';
+      try {
+        const parsed = parseAgyUsage(twoGroupPayload, '', now);
+        expect(parsed.reason).toBeNull();
+        expect(parsed.group).toBeNull();
+        expect(parsed.windows).toEqual([
+          { name: 'five_hour', used_pct: 4.27, resets_at: gemini5hReset },
+          { name: 'seven_day', used_pct: 100, resets_at: thirdPartyWeeklyReset },
+        ]);
+      } finally {
+        if (prev === undefined) delete process.env.AGY_USAGE_GROUP;
+        else process.env.AGY_USAGE_GROUP = prev;
+      }
+    });
+
+    test('surfaces JSON RESOURCE_EXHAUSTED + Resets in with zero buckets even when group is requested', () => {
+      const jsonErr = JSON.stringify({
+        status: 'ERROR',
+        error: 'RESOURCE_EXHAUSTED: Individual quota reached. Resets in 2h 10m',
+      });
+      const parsed = parseAgyUsage(jsonErr, '', now, { group: 'gemini' });
+      expect(parsed.reason).toBeNull();
+      expect(parsed.windows).toEqual([{ name: 'five_hour', used_pct: 100, resets_at: now + 2 * 3600 + 10 * 60 }]);
     });
 
     test('fails closed on an unknown group instead of falling back to another group', () => {

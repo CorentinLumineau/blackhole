@@ -456,7 +456,7 @@ describe('usageSourceFor antigravity host', () => {
   test('reads agy /usage and applies the same usage-budget verdicts as Claude', () => {
     withTempDir('usage-source-agy', (dir) => {
       const config = cfg(writeCache(dir, both));
-      const source = usageSourceFor('antigravity', config, { historyPath: null, agyRunner: runner(JSON.stringify(payload)) });
+      const source = usageSourceFor('antigravity', config, { historyPath: null, agyRunner: runner(JSON.stringify(payload)), env: {} });
       const reading = source.read(NOW);
       expect(reading).toMatchObject({ source: 'antigravity-cli', windows: ['five_hour', 'seven_day'], reason: null });
       expect(reading.limits?.five_hour).toEqual({ used_percentage: 40, resets_at: NOW + 2 * HOUR });
@@ -472,7 +472,7 @@ describe('usageSourceFor antigravity host', () => {
         probes++;
         return { ok: true, code: 0, stdout: JSON.stringify(payload), stderr: '' };
       };
-      const source = usageSourceFor('antigravity', cfg(writeCache(dir, both)), { historyPath: null, agyRunner });
+      const source = usageSourceFor('antigravity', cfg(writeCache(dir, both)), { historyPath: null, agyRunner, env: {} });
       const reading = source.read(NOW);
       const report = source.report(NOW);
       expect(probes).toBe(1);
@@ -488,6 +488,7 @@ describe('usageSourceFor antigravity host', () => {
       const reading = usageSourceFor('antigravity', config, {
         historyPath: null,
         agyRunner: runner(JSON.stringify(payload)),
+        env: {},
       }).read(NOW);
       expect(reading.source).toBe('antigravity-cli');
       expect(reading.limits?.five_hour?.used_percentage).toBe(40);
@@ -567,6 +568,17 @@ describe('usageSourceFor antigravity host', () => {
         'Claude and GPT models': [
           { name: 'seven_day', used_pct: 100, resets_at: NOW + 90 * HOUR },
         ],
+      });
+
+      const fromEnv = usageSourceFor('antigravity', config, {
+        historyPath: null,
+        agyRunner: runner(twoGroup),
+        env: { AGY_USAGE_GROUP: 'gemini' },
+      }).read(NOW);
+      expect(fromEnv.reason).toBeNull();
+      expect(fromEnv.limits).toEqual({
+        five_hour: { used_percentage: 4.27, resets_at: NOW + 2 * HOUR },
+        seven_day: { used_percentage: 7.35, resets_at: NOW + 90 * HOUR },
       });
 
       const unknown = usageSourceFor('antigravity', config, {

@@ -8,7 +8,7 @@ import { resolveHost, usageSourceFor } from './lib/usage-source.ts';
 import { usageHistoryPathFor } from './lib/usage-history.ts';
 
 // Usage: bun run scripts/pace-floor.ts [--usage <file>] [--cache <path>] [--host claude|cursor|antigravity|grokbot|unharnessed|generic]
-//        [--config <path>] [--now <epoch s>] [--weekly-target <pct>] [--five-hour-target <pct>]
+//        [--group <name>] [--config <path>] [--now <epoch s>] [--weekly-target <pct>] [--five-hour-target <pct>]
 // Prints the catchup pace floor (ADR-054 C1) as one JSON line: status (ok | unreadable | no-weekly),
 // floor_pct (null unless ok), elapsed_h, target_pct, shortfall_pct, used_pct, resets_at, plan, source, reason,
 // and the five-hour line (five_hour_pct, five_hour_line_pct, five_hour_target_pct, five_hour_gap_pct), all null
