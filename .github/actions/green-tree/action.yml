@@ -12,11 +12,19 @@ inputs:
   job:
     description: Marker namespace, one per job so jobs never share a marker.
     required: true
+  check_name:
+    description: Exact GitHub Actions check-run name for post-merge push fallback when cache misses.
+    required: false
+    default: ''
+  token:
+    description: GitHub token with read access to checks and pull-requests for post-merge push fallback.
+    required: false
+    default: ''
 
 outputs:
   hit:
-    description: "'true' when a marker for this tree already exists (check mode)."
-    value: ${{ steps.restore.outputs.cache-hit }}
+    description: "'true' when a marker or matching merged-PR check-run for this tree already exists (check mode)."
+    value: ${{ (steps.restore.outputs.cache-hit == 'true' || steps.pr_check.outputs.hit == 'true') && 'true' || 'false' }}
 
 runs:
   using: composite
@@ -24,7 +32,10 @@ runs:
     - name: Compute tree key
       id: tree
       shell: bash
-      run: echo "key=green-${{ inputs.job }}-${{ runner.os }}-$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+      run: |
+        tree=$(git rev-parse 'HEAD^{tree}')
+        echo "tree=$tree" >> "$GITHUB_OUTPUT"
+        echo "key=green-${{ inputs.job }}-${{ runner.os }}-$tree" >> "$GITHUB_OUTPUT"
 
     - name: Look up green-tree marker
       id: restore
@@ -34,6 +45,21 @@ runs:
         path: ${{ runner.temp }}/green-marker
         key: ${{ steps.tree.outputs.key }}
         lookup-only: true
+
+    # actions/cache is scoped by ref, so a post-merge push on main cannot read the cache written on
+    # refs/pull/N/merge. Fall back to verifying that the trusted merged PR had the exact same git
+    # tree and passed this job's GitHub Actions check-run.
+    - name: Check merged PR check-run (push fallback)
+      id: pr_check
+      if: ${{ inputs.mode == 'check' && steps.restore.outputs.cache-hit != 'true' && github.event_name == 'push' && inputs.check_name != '' && inputs.token != '' }}
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        REPO: ${{ github.repository }}
+        HEAD_SHA: ${{ github.sha }}
+        HEAD_TREE: ${{ steps.tree.outputs.tree }}
+        CHECK_NAME: ${{ inputs.check_name }}
+      run: bash scripts/green-tree-pr-check.sh
 
     # Only trusted events write the marker, so a fork PR can never plant a green tree. The caller
     # gates `record` on success() and on no earlier hit.
