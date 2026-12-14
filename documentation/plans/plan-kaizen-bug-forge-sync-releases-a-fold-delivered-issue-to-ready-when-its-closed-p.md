@@ -27,7 +27,7 @@ Make `syncQueue` read a CLOSED, unmerged window PR whose `Folded-Into: #T` trail
 
 ## Task Steps
 
-1. Reuse `parseFoldMarker` (`scripts/lib/forge-adapter/pr-landing.ts:19`; no reimplementation). In `landingState(p, rows)`: MERGED returns `merged`, non-CLOSED returns `open`; CLOSED with a trailer `T` where `T !== p.number` and `rows.get(T)?.state` is OPEN or MERGED returns `folded-into`, else `closed-unmerged` (fails closed).
+1. Reuse `parseFoldMarker` (`scripts/lib/forge-adapter/pr-landing.ts:26`; no reimplementation). In `landingState(p, rows)`: MERGED returns `merged`, non-CLOSED returns `open`; CLOSED with a trailer `T` where `T !== p.number` and `rows.get(T)?.state` is OPEN or MERGED returns `folded-into`, else `closed-unmerged` (fails closed).
 2. Pass `rows` from `prFactsOf` to `landingState`.
 3. Add `folded-into` to the `PrFacts["state"]` union. A `folded-into` entry is neither released nor parked; `drainStep` holds it because `pr_facts.state` is not `open`.
 4. Update the two reference docs and rebuild generated trees.
