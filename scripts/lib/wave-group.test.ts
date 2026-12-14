@@ -112,6 +112,13 @@ describe('applyMilestoneDrops', () => {
     expect(input.a.milestones[0].dropped).toBeUndefined();
   });
 
+  test('a milestone whose issues left as claimed-elsewhere stays open with the drops logged', () => {
+    const held = (n: number) => ({ initiative: 'a', milestone: 'M1', issue: n, reason: 'claimed-elsewhere' as const });
+    const one: Record<string, Initiative> = { a: { topic: 't', status: 'active', milestones: [{ id: 'M1', issues: [3], status: 'pending' }] } };
+    expect(applyMilestoneDrops(one, [held(3)], 'T1').a.milestones[0]).toEqual({ id: 'M1', issues: [3], status: 'pending', dropped: [{ issue: 3, reason: 'claimed-elsewhere', at: 'T1' }] });
+    expect(applyMilestoneDrops(section(), [drop(3), held(4)], 'T1').a.milestones[0].status).toBe('pending');
+  });
+
   test('the written queue passes the state write guard', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wave-group-'));
     try {

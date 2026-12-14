@@ -5,7 +5,7 @@ summary: "queue.json gains an optional root-level initiatives section (topic, st
 status: accepted
 review_trigger: "on a change to the initiatives schema or its guard rule, on a second state file for initiatives being proposed, or on the pilot comparison of issue-unit and milestone-unit waves"
 created: 2026-12-11
-last_updated: 2026-12-11
+last_updated: 2026-12-14
 related:
   - documentation/decisions/ADR-004-adaptive-phase-routing.md
 ---
@@ -114,3 +114,11 @@ manifest under `reuse`. `--release` removes the label and writes nothing.
   now runs one more pure check on every `issues` write, a no-op without the section.
 - ADR-004's Appendix row for `x-initiative` and `x-archive` is amended for the construct (see its
   Post-acceptance amendments); the parity rows PM-109 and PM-110 follow.
+
+## Post-acceptance amendments
+
+- 2026-12-14 (issue #2353): `ForgeAdapter.claim(issue, 'initiative')` now carries the host campaign's own lanes
+  (`ownLanes(readLaneConfig(config).lane)`) in `ClaimGuard.ownLanes`, so an issue labelled `agent:<host>` or
+  `in-progress:<host>` is claimed rather than `HELD` as `claimed-elsewhere`; another lane's label still holds.
+  Item 8's close rule narrows: a milestone becomes `closed` only when every listed issue has left and none left as
+  `claimed-elsewhere`, because that hold is transient; the drop is still logged and the milestone stays open.

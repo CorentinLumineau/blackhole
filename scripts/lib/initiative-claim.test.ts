@@ -14,7 +14,7 @@ const ini = (over: Record<string, unknown> = {}, milestone: Record<string, unkno
 const base = (issues: Record<string, QueueIssue> = { 1: entry(), 2: entry(), 3: entry() }, initiatives = ini()) => ({ issues, initiatives, initiative: 'x', milestone: 'M1', user: 'me' });
 
 // In-memory forge behind the real `claimIssue`, so the label and open-PR rules run.
-const memoryClaim = (snaps: Record<number, Partial<ClaimSnapshot> & { pr?: string | null }>): ClaimDeps['claim'] => (issue, lane, user) => {
+const memoryClaim = (snaps: Record<number, Partial<ClaimSnapshot> & { pr?: string | null }>): ClaimDeps['claim'] => (issue, lane, user, own = []) => {
   const s = { state: 'OPEN' as const, labels: [] as string[], assignees: [] as string[], pr: null, ...snaps[issue] };
   const ops: ClaimOps = {
     read: async () => ({ state: s.state, labels: [...s.labels], assignees: [...s.assignees] }),
@@ -25,7 +25,7 @@ const memoryClaim = (snaps: Record<number, Partial<ClaimSnapshot> & { pr?: strin
     assign: async (_i, u) => void s.assignees.push(u),
     unassign: async () => {},
   };
-  return claimIssue(ops, issue, lane, user);
+  return claimIssue(ops, issue, lane, user, { guard: { ownLanes: own } });
 };
 const fake = (verdict: Record<number, string> = {}, heads: string[] = []) => {
   const calls: Array<[number, string, string]> = [];
@@ -52,6 +52,16 @@ describe('re-check', () => {
     const claim = memoryClaim({ 1: { labels: ['in-progress:other'] }, 2: { pr: '2026-01-01T00:00:00Z' } });
     const out = await claimMilestone({ claim, remoteBranches: async () => [] }, base());
     expect(out).toEqual({ claimed: [3], dropped: [{ issue: 1, reason: 'claimed-elsewhere' }, { issue: 2, reason: 'claimed-elsewhere' }], unsynced: [] });
+  });
+  test('an issue carrying the host lane label is claimed, not dropped, and the milestone stays open', async () => {
+    const claim = memoryClaim({ 1: { labels: ['agent:claude'] }, 2: { labels: ['in-progress:claude'] } });
+    const out = await claimMilestone({ claim, remoteBranches: async () => [], ownLanes: ['claude'] }, base());
+    expect(out).toEqual({ claimed: [1, 2, 3], dropped: [], unsynced: [] });
+  });
+  test('with another configured lane, the claude label is a peer\'s and drops the issue', async () => {
+    const claim = memoryClaim({ 1: { labels: ['agent:claude'] } });
+    const out = await claimMilestone({ claim, remoteBranches: async () => [], ownLanes: ['other'] }, base());
+    expect(out.dropped).toEqual([{ issue: 1, reason: 'claimed-elsewhere' }]);
   });
   test('an entry naming another initiative or milestone is dropped moved', async () => {
     const f = fake();

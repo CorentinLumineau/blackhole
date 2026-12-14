@@ -13,7 +13,9 @@ export const INITIATIVE_LANE = 'initiative';
 
 type Issues = Record<string, QueueIssue>;
 export type ClaimDeps = {
-  claim: (issue: number, lane: string, user: string) => Promise<ClaimResult>;
+  /** `ownLanes` are the host campaign's lanes, whose labels on the issue are not a peer's claim. */
+  claim: (issue: number, lane: string, user: string, ownLanes?: readonly string[]) => Promise<ClaimResult>;
+  ownLanes?: readonly string[];
   /** Names of the remote heads; throws when they cannot be read, so an unverifiable check labels nothing. */
   remoteBranches: () => Promise<string[]>;
 };
@@ -46,7 +48,7 @@ export async function claimMilestone(deps: ClaimDeps, args: ClaimArgs): Promise<
         out.dropped.push({ issue: n, reason: 'claimed-elsewhere' });
         continue;
       }
-      const { verdict } = await deps.claim(n, INITIATIVE_LANE, user);
+      const { verdict } = await deps.claim(n, INITIATIVE_LANE, user, deps.ownLanes);
       if (verdict === 'HELD') out.dropped.push({ issue: n, reason: 'claimed-elsewhere' });
       else if (verdict === 'CLOSED') out.dropped.push({ issue: n, reason: 'closed' });
       else out.claimed.push(n);

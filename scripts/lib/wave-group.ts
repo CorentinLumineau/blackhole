@@ -106,7 +106,7 @@ export function milestoneUnits(issues: Issues, initiatives: Record<string, Initi
 /**
  * The `initiatives` section with each drop appended to its milestone's `dropped` as `{issue, reason, at}`.
  * `issues` is never edited, so every entry's `milestone_id` still resolves to a milestone that lists it. A
- * repeated `(issue, reason)` is skipped; a milestone whose listed issues have all left becomes `closed`. Pure.
+ * repeated `(issue, reason)` is skipped; a milestone whose listed issues have all left, none as `claimed-elsewhere`, becomes `closed`. Pure.
  */
 export function applyMilestoneDrops(initiatives: Record<string, Initiative>, drops: MilestoneDrop[], at: string): Record<string, Initiative> {
   const next = structuredClone(initiatives);
@@ -115,7 +115,9 @@ export function applyMilestoneDrops(initiatives: Record<string, Initiative>, dro
     if (!m) continue;
     const dropped = (m.dropped ??= []);
     if (!dropped.some((x) => x.issue === d.issue && x.reason === d.reason)) dropped.push({ issue: d.issue, reason: d.reason, at });
-    if (m.status !== 'merged' && m.issues.every((n) => dropped.some((x) => x.issue === n))) m.status = 'closed';
+    // `claimed-elsewhere` is a transient hold, so a milestone it emptied is retried, never closed.
+    const left = m.issues.every((n) => dropped.some((x) => x.issue === n));
+    if (m.status !== 'merged' && left && !dropped.some((x) => x.reason === 'claimed-elsewhere')) m.status = 'closed';
   }
   return next;
 }

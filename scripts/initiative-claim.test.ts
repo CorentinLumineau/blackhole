@@ -41,6 +41,19 @@ describe('runInitiativeClaim', () => {
     expect(q.initiatives.x.milestones[0]).toMatchObject({ status: 'in-flight', dropped: [{ issue: 2, reason: 'closed' }] });
   });
 
+  test.each([
+    [undefined, ['claude', 'blackhole']],
+    ['other', ['other']],
+  ])('passes the campaign lanes (config lane %j) to the claim as own lanes %j', async (lane, own) => {
+    write();
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ repo: 'o/r', forge: 'github', ...(lane ? { catchup: { lane } } : {}) }));
+    const f = fakeAdapter();
+    await runInitiativeClaim(args(), { adapter: f.adapter, remoteBranches: noHeads });
+    const leases = f.calls.map((c) => (c[4] as { guard: { ownLanes: string[] } }).guard.ownLanes);
+    expect(f.calls.map((c) => c[2])).toEqual(['initiative', 'initiative']);
+    expect(leases).toEqual([own, own]);
+  });
+
   test('--release releases each entry of the milestone and leaves queue.json byte-identical', async () => {
     write({ issues: { 1: { status: 'in-flight', initiative: 'x', milestone_id: 'M1' }, 2: { status: 'ready' } } });
     const before = fs.readFileSync(queuePath(), 'utf8');

@@ -7,6 +7,7 @@ import { claimAdapter, loadClaimConfig, resolveCampaignDir, runClaimCli, UsageEr
 import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { applyClaim, claimMilestone, INITIATIVE_LANE, reusableArtifacts } from './lib/initiative-claim.ts';
+import { DEFAULT_CLAIM_LEASE_HOURS, ownLanes, readLaneConfig } from './lib/lane.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
 
 // Usage: bun run scripts/initiative-claim.ts --initiative <id> --milestone <id> [--campaign-dir <dir>] [--user <login>] [--release]
@@ -54,7 +55,10 @@ export async function runInitiativeClaim(argv: string[], deps: Deps = {}): Promi
 
   const user = typeof flags.user === 'string' ? flags.user : await adapter.viewerLogin();
   const args = { issues: queue.issues ?? {}, initiatives: queue.initiatives ?? {}, initiative, milestone };
-  const outcome = await claimMilestone({ claim: (i, l, u) => adapter.claim(i, l, u), remoteBranches: deps.remoteBranches ?? lsRemoteHeads }, { ...args, user });
+  // The initiative lane is its own label, but the host campaign's lanes are not a peer's claim.
+  const hostLanes = [...ownLanes(readLaneConfig(config).lane)];
+  const claim = (i: number, l: string, u: string, own: readonly string[] = []) => adapter.claim(i, l, u, { leaseHours: DEFAULT_CLAIM_LEASE_HOURS, guard: { ownLanes: own } });
+  const outcome = await claimMilestone({ claim, ownLanes: hostLanes, remoteBranches: deps.remoteBranches ?? lsRemoteHeads }, { ...args, user });
   const at = new Date().toISOString();
   const next = { ...queue, refreshed_at: at, ...applyClaim(args, outcome, at) };
   const result = installStateFile({ livePath: queuePath, archiveDir: path.join(campaignDir, 'archive'), content: `${JSON.stringify(next, null, 2)}\n`, entityKey: 'issues' });

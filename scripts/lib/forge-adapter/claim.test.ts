@@ -161,6 +161,26 @@ describe('claimIssue: the entry owns the PR', () => {
   });
 });
 
+describe('claimIssue guard.ownLanes', () => {
+  const guard = { ownLanes: ['claude'] };
+  test.each([['agent:claude'], ['in-progress:claude']])('%s is the guard\'s own lane, not a foreign claim', async (label) => {
+    const f = fake([snap([label])]);
+    expect(await claimIssue(f.ops, 1, 'initiative', 'me', { ...lease, guard })).toEqual({ verdict: 'CLAIMED' });
+    expect(f.calls).toEqual(['ensure in-progress:initiative', 'add in-progress:initiative', 'assign me']);
+  });
+  test('without the guard the same label holds the issue', async () => {
+    expect(await claimIssue(fake([snap(['agent:claude'])]).ops, 1, 'initiative', 'me', lease)).toEqual({ verdict: 'HELD', held_by: 'claude' });
+  });
+  test('another lane still holds', async () => {
+    expect(await claimIssue(fake([snap(['agent:other'])]).ops, 1, 'initiative', 'me', { ...lease, guard })).toEqual({ verdict: 'HELD', held_by: 'other' });
+  });
+  test('the post-write race check ignores the guard lanes too', async () => {
+    const f = fake([snap([]), snap(['in-progress:claude'])]);
+    expect(await claimIssue(f.ops, 1, 'initiative', 'me', { ...lease, guard })).toEqual({ verdict: 'CLAIMED' });
+    expect(f.calls).not.toContain('remove in-progress:initiative');
+  });
+});
+
 describe('recentIssueBranch', () => {
   const o = { now: NOW, leaseHours: 24, ownBranch: null };
   const b = (ref: string, committedAt: string) => ({ ref, committedAt });
