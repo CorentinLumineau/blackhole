@@ -339,6 +339,7 @@ cell leaves out.
 | `repo` | `links` | — | The quick links (open PRs, issues, CI runs) are built from it | Scope |
 | `target_branch` | none | — | The merge target; every PR card already links its PR on the forge | Other config |
 | `forge` | `links` | — | Picks the forge the quick links point at | Other config |
+| `decide_publish` | none | — | Whether decide-round writes are pushed; the `State:` line the command prints reports it, not the page | Other config |
 | `parallel_max` | `config` | Concurrency | | Budget |
 | `claim_labels` | none | — | Contract labels claimed at implementer dispatch (`scripts/claim-labels.ts`) and released on stop; the stop report lists them, not the page | Other config |
 | `scratchpad_dir` | none | — | Where worktrees live on this machine; nothing the owner acts on | Other config |
