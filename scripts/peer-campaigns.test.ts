@@ -3,6 +3,7 @@ import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from './lib/fs.ts';
+import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
 import { IS_WINDOWS, supportsSymlinks } from './lib/test-fixtures.ts';
 import {
   detectForCampaign,
@@ -11,6 +12,7 @@ import {
   recordedWorktree,
   refreshHeartbeatForCampaign,
   run,
+  runAsync,
   sessionIdentity,
   type RegistryDeps,
 } from './peer-campaigns.ts';
@@ -636,5 +638,96 @@ describe('refreshHeartbeatForCampaign', () => {
     } finally {
       run(['release', '--campaign-dir', campaign(wt1)], baseDeps);
     }
+  });
+});
+
+describe('peer-campaigns detect --issue (forge leg)', () => {
+  let repo: string;
+  let dir: string;
+  const deps: RegistryDeps = { ...realDeps, hostSessionId: () => null, hostPid: () => null };
+  const noRefs = () => null;
+
+  beforeAll(() => {
+    repo = makeTempDir('peer-forge-');
+    git(repo, ['init', '-q']);
+    dir = path.join(repo, '.blackhole');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ repo: 'o/r', forge: 'github' }));
+  });
+  afterAll(() => fs.rmSync(repo, { recursive: true, force: true }));
+
+  const adapterReturning = (result: Record<string, unknown> | Error) => {
+    const calls: unknown[][] = [];
+    const adapter = {
+      claim: async (...args: unknown[]) => {
+        calls.push(args);
+        if (result instanceof Error) throw result;
+        return result;
+      },
+    } as unknown as ForgeAdapter;
+    return { adapter, calls };
+  };
+  const detect = async (extra: string[], f: ReturnType<typeof adapterReturning>) =>
+    runAsync(['detect', '--campaign-dir', dir, ...extra], deps, { adapter: f.adapter, git: noRefs });
+
+  test.each([['open-pr'], ['branch:origin/cursor/issue-7'], ['acct-b']])('a forge hold (%s) and no local heartbeat is peers, not solo', async (heldBy) => {
+    const f = adapterReturning({ verdict: 'HELD', held_by: heldBy });
+    const r = await detect(['--issue', '7'], f);
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.out as string)).toMatchObject({ verdict: 'peers', reach: 'clone+forge', forge_peers: [{ issue: 7, held_by: heldBy }] });
+    expect(f.calls[0].slice(0, 3)).toEqual([7, '', '']);
+    expect((f.calls[0][3] as { guard: { probeOnly: boolean } }).guard.probeOnly).toBe(true);
+  });
+
+  describe('with catchup.lane set, the own lane is never a peer', () => {
+    const ownDir = () => {
+      const d = path.join(repo, 'lane-cfg');
+      fs.mkdirSync(d, { recursive: true });
+      fs.writeFileSync(path.join(d, 'config.json'), JSON.stringify({ repo: 'o/r', forge: 'github', catchup: { lane: 'pacer-a' } }));
+      return d;
+    };
+    // Mirrors the real claim guard: own labels (ownLanes) and own-lane branches are not foreign.
+    const { claimIssue } = require('./lib/forge-adapter/claim.ts') as typeof import('./lib/forge-adapter/claim.ts');
+    const adapterWith = (labels: string[]) =>
+      ({
+        claim: (issue: number, lane: string, user: string, lease: never) =>
+          claimIssue({ read: async () => ({ labels, assignees: [], state: 'OPEN', updatedAt: '2026-12-14T00:00:00Z' }), prActivity: async () => null } as never, issue, lane, user, lease),
+      }) as unknown as ForgeAdapter;
+    const refs = (...lines: string[]) => (_cwd: string, a: string[]) => (a[0] === 'for-each-ref' ? lines.join('\n') : null);
+    const fresh = new Date().toISOString();
+    const run7 = (labels: string[], git: ReturnType<typeof refs> | typeof noRefs) =>
+      runAsync(['detect', '--campaign-dir', ownDir(), '--issue', '7'], deps, { adapter: adapterWith(labels), git }).then((r) => JSON.parse(r.out as string));
+
+    test('own label is solo', async () => expect((await run7(['in-progress:pacer-a'], noRefs)).verdict).toBe('solo'));
+    test('own pushed branch is solo', async () => expect((await run7([], refs(`origin/pacer-a/issue-7\t${fresh}`))).verdict).toBe('solo'));
+    test('a foreign lane label is still peers', async () => {
+      const r = await run7(['in-progress:pacer-b'], noRefs);
+      expect(r).toMatchObject({ verdict: 'peers', forge_peers: [{ issue: 7, held_by: 'pacer-b' }] });
+    });
+    test('a foreign lane branch is still peers', async () => expect((await run7([], refs(`origin/pacer-b/issue-7\t${fresh}`))).verdict).toBe('peers'));
+  });
+
+  test('no forge hold stays solo with reach clone+forge', async () => {
+    const r = await detect(['--issue', '7'], adapterReturning({ verdict: 'CLEAR' }));
+    expect(JSON.parse(r.out as string)).toEqual({ verdict: 'solo', reach: 'clone+forge', unreadable: 0, unreadable_files: [], peers: [], forge_peers: [] });
+  });
+
+  test('without --issue the forge is never read and reach stays clone', async () => {
+    const f = adapterReturning({ verdict: 'HELD', held_by: 'open-pr' });
+    const r = await detect([], f);
+    expect(f.calls).toEqual([]);
+    expect(JSON.parse(r.out as string)).toEqual({ verdict: 'solo', reach: 'clone', unreadable: 0, unreadable_files: [], peers: [] });
+  });
+
+  test('a forge failure never reports solo: verdict unknown, note on stderr', async () => {
+    const r = await detect(['--issue', '7'], adapterReturning(new Error('rate limited')));
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.out as string)).toMatchObject({ verdict: 'unknown', forge_peers: [] });
+    expect(r.err).toContain('rate limited');
+  });
+
+  test('--issue needs a positive whole number', async () => {
+    const r = await detect(['--issue', 'abc'], adapterReturning({ verdict: 'CLEAR' }));
+    expect(r.code).toBe(2);
   });
 });

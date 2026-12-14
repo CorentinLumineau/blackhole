@@ -3,7 +3,7 @@ import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { runClaim, UsageError, type GitRunner } from './claim.ts';
+import { probeIssue, runClaim, UsageError, type GitRunner } from './claim.ts';
 import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
 
 let dir: string;
@@ -258,5 +258,25 @@ describe('claim CLI exit codes', () => {
     const r = run('--campaign-dir', dir, '--claim', '3');
     expect(r.status).toBe(1);
     expect(r.stderr).toContain('no "repo"');
+  });
+});
+
+describe('probeIssue', () => {
+  test('passes a probe-only guard to the adapter and returns HELD as is', async () => {
+    const f = fakeAdapter({ verdict: 'HELD', held_by: 'branch:origin/acct-b/issue-9' });
+    const r = await probeIssue(f.adapter, 9, { hasOwnPr: false, branches: [], ownBranch: null }, { leaseHours: 24, now: 5 });
+    expect(r).toEqual({ verdict: 'HELD', held_by: 'branch:origin/acct-b/issue-9' });
+    expect(f.calls).toEqual([['claim', 9, '', '', { leaseHours: 24, now: 5, guard: { probeOnly: true, hasOwnPr: false, branches: [], ownBranch: null } }]]);
+  });
+
+  test('a clear probe returns CLEAR: no peer holds the issue', async () => {
+    const f = fakeAdapter({ verdict: 'CLEAR' });
+    expect(await probeIssue(f.adapter, 9, { hasOwnPr: false, branches: [], ownBranch: null }, { leaseHours: 24 })).toEqual({ verdict: 'CLEAR' });
+  });
+
+  test.each([['open-pr'], ['branch:origin/acct-b/issue-12'], ['acct-b']])('claim --claim with no lane returns HELD for hold %s (dispatch refused)', async (heldBy) => {
+    writeConfig();
+    const f = fakeAdapter({ verdict: 'HELD', held_by: heldBy });
+    expect(await runClaim(args('--claim', '12'), { adapter: f.adapter, git: noGit })).toEqual({ verdict: 'HELD', held_by: heldBy, issue: 12, lane: null });
   });
 });

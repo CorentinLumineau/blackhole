@@ -7,7 +7,8 @@ import type { QueueJson } from './campaign-status/types.ts';
 // `scripts/peer-campaigns.ts` does the git and file I/O.
 //
 // Reach is one clone. A peer in another clone or on another machine is invisible here, so a clean
-// result says `reach: "clone"` instead of a bare `solo`. Detection fails closed: a recently
+// result says `reach: "clone"` instead of a bare `solo`; `withForgePeers` widens one issue's reach
+// to `clone+forge`. Detection fails closed: a recently
 // written record that cannot be read or trusted counts as `unreadable`, never as no peer.
 
 /** A record whose heartbeat is older than this is dead; the same 40 minutes as `multitask-mode.md` § Grant lease. */
@@ -68,11 +69,28 @@ export type DetectedPeer = Pick<
  */
 export type DetectResult = {
   verdict: 'solo' | 'peers' | 'unknown';
-  reach: 'clone';
+  /** `clone+forge` once `withForgePeers` has merged the forge leg for one issue. */
+  reach: 'clone' | 'clone+forge';
   unreadable: number;
   unreadable_files: string[];
   peers: DetectedPeer[];
+  /** Present only after the forge leg ran (`detect --issue`): the issues another lane holds on the forge. */
+  forge_peers?: ForgePeer[];
 };
+
+/** An issue the forge shows another actor working: `held_by` is the claim guard's `open-pr`, `branch:<ref>` or lane label name. */
+export type ForgePeer = { issue: number; held_by: string };
+
+/**
+ * Merges the forge leg of one issue into a clone-scoped result. A hold turns `solo` into `peers`;
+ * a failed forge read (`'failed'`) turns `solo` into `unknown`, so an unreadable forge is never a
+ * clean `solo`. `unknown` and `peers` keep their verdict.
+ */
+export function withForgePeers(result: DetectResult, forge: ForgePeer[] | 'failed'): DetectResult {
+  const forge_peers = forge === 'failed' ? [] : forge;
+  const verdict = result.verdict !== 'solo' ? result.verdict : forge === 'failed' ? 'unknown' : forge_peers.length ? 'peers' : 'solo';
+  return { ...result, verdict, reach: 'clone+forge', forge_peers };
+}
 
 /** Stands for the registry dir itself in `unreadable_files` when it cannot be listed. */
 export const REGISTRY_DIR_UNREADABLE = '(registry dir)';

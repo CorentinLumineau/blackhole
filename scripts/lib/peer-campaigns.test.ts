@@ -8,6 +8,7 @@ import {
   livePeers,
   parseRecord,
   supersededSessions,
+  withForgePeers,
   PEER_LEASE_MINUTES,
   peerClaims,
   type DetectedPeer,
@@ -342,5 +343,35 @@ describe('joinTarget', () => {
 
   test('no host_session anywhere: no join target', () => {
     expect(joinTarget([peer({})])).toBeNull();
+  });
+});
+
+describe('withForgePeers', () => {
+  const solo = detectPeers([], self, NOW);
+  const hold = [{ issue: 7, held_by: 'open-pr' }];
+
+  test('a forge hold turns solo into peers and widens reach', () => {
+    const r = withForgePeers(solo, hold);
+    expect(r.verdict).toBe('peers');
+    expect(r.reach).toBe('clone+forge');
+    expect(r.forge_peers).toEqual(hold);
+  });
+
+  test('no forge hold keeps solo, widens reach and reports an empty forge_peers', () => {
+    expect(withForgePeers(solo, [])).toEqual({ ...solo, reach: 'clone+forge', forge_peers: [] });
+  });
+
+  test('a failed forge read never leaves solo: the verdict becomes unknown', () => {
+    const r = withForgePeers(solo, 'failed');
+    expect(r.verdict).toBe('unknown');
+    expect(r.forge_peers).toEqual([]);
+  });
+
+  test('unknown stays unknown and peers stays peers, with or without a hold', () => {
+    const unknown = { ...solo, verdict: 'unknown' as const, unreadable: 1 };
+    expect(withForgePeers(unknown, hold).verdict).toBe('unknown');
+    const peers = { ...solo, verdict: 'peers' as const };
+    expect(withForgePeers(peers, []).verdict).toBe('peers');
+    expect(withForgePeers(peers, 'failed').verdict).toBe('peers');
   });
 });

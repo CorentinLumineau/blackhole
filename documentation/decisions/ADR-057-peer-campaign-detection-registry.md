@@ -237,3 +237,11 @@ Disclosures:
   claim, or a remote issue branch with a commit inside the lease that is not the entry's own. With no
   lane it writes nothing. The heartbeat is refreshed after each claim by an event, not a timer; a
   refresh inside the merge train's steps is a follow-up.
+
+- 2026-12-14 (issue #2112): `detect` reach is widened from `clone` to `clone+forge` per issue. A clone-scoped
+  heartbeat cannot see another lane working in a different clone (it duplicated #1929 as PR #1950).
+  `detect --issue <N>` now also runs the claim guard's probe-only path (`probeIssue`, `scripts/claim.ts`): an
+  open PR linking the issue, an `in-progress:*` label of a lane other than this campaign's own
+  (`catchup.lane`, else the legacy pair) or a recent `<lane>/issue-N` branch of another lane turns `solo` into `peers` and is listed in `forge_peers[]`. A forge failure gives `unknown`, never
+  `solo`. Without `--issue` the output is unchanged (`reach: "clone"`). The heartbeat stays event-written,
+  never on a timer.

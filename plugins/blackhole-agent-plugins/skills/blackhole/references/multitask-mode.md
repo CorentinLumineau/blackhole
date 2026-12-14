@@ -157,7 +157,12 @@ token-mode session sees a live host-scoped one; two token-mode sessions on one d
 share one id and stay unseen.
 
 `detect` prints `{verdict, reach: "clone", unreadable, unreadable_files, peers[]}`. It is read-only and only reaches
-this clone: a campaign in another clone or on another machine is not seen. It fails closed: a
+this clone: a campaign in another clone or on another machine is not seen. `detect --issue <N>` adds a forge leg
+for that one issue: it runs the claim guard's probe (`scripts/claim.ts` `probeIssue`, no write), and an open PR
+linking the issue, an `in-progress:*` label of a lane other than this campaign's own (`catchup.lane`, else the legacy pair) or a recently pushed `<lane>/issue-N` branch of another lane is a forge peer; this campaign's own lane label and branches never count.
+The result then carries `reach: "clone+forge"` and `forge_peers[]` (`{issue, held_by}`), a `solo` clone result with
+a forge hold becomes `peers`, and a forge read failure gives `unknown` (never `solo`), with a note on stderr.
+It is advisory: `claim.ts` stays the dispatch gate. It fails closed: a
 registry entry whose mtime is within one lease of now and that cannot be read or trusted (not a
 regular file, unparseable, another version, misnamed, dated too far ahead) counts in `unreadable`
 and is named in `unreadable_files`, and the verdict is `unknown`, never `solo`. `heartbeat` refuses
