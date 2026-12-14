@@ -13,7 +13,7 @@ import { usageHistoryPathFor } from './lib/usage-history.ts';
 import { capWorkersBySlots, readSlotPressure } from './lib/worker-slots.ts';
 
 // Usage: bun run scripts/usage-budget.ts [--parallel-max <n>] [--usage '<json>' | --cache <path>]
-//        [--host claude|cursor|antigravity|grokbot|unharnessed|generic] [--config <path>] [--now <epoch s>]
+//        [--host claude|cursor|antigravity|grokbot|unharnessed|generic] [--group <name>] [--config <path>] [--now <epoch s>]
 // `--usage` is the normalized RateLimits JSON the agent builds from its harness usage call:
 //   {"five_hour":{"used_percentage":0-100,"resets_at":<epoch s>},"seven_day":{...}}  (either window optional)
 // Without it the host's usage source is read (usage-source.ts): the rate-limit cache on Claude,
@@ -43,7 +43,7 @@ import { capWorkersBySlots, readSlotPressure } from './lib/worker-slots.ts';
 // `--slot-cap <n>` [`--slots-dir <path>`] is the cross-session worker-slot pool (worker-slots.ts): it lowers `workers` to the slots
 // still free under the cap across every session on this account and host, to zero when all are held; it fails open like `--ci-capacity`.
 const USAGE =
-  `usage: usage-budget.ts [--parallel-max <n>] [--usage '<json>' | --usage-file <path> | --cache <path>] [--host ${HOST_CHOICES_PIPE}] [--config <path>] [--now <epoch s>] [--floor <pct> [--pinned-floor]] [--weekly-target <pct>] [--five-hour-target <pct>] [--no-spawn-at <pct>] [--stop-workers-at <pct>] [--ci-capacity '<json>' | --ci-capacity-file <path>] [--slot-cap <n>] [--slots-dir <path>]`;
+  `usage: usage-budget.ts [--parallel-max <n>] [--usage '<json>' | --usage-file <path> | --cache <path>] [--host ${HOST_CHOICES_PIPE}] [--group <name>] [--config <path>] [--now <epoch s>] [--floor <pct> [--pinned-floor]] [--weekly-target <pct>] [--five-hour-target <pct>] [--no-spawn-at <pct>] [--stop-workers-at <pct>] [--ci-capacity '<json>' | --ci-capacity-file <path>] [--slot-cap <n>] [--slots-dir <path>]`;
 const fail = (message: string): never => {
   console.error(`usage-budget: ${message}\n${USAGE}`);
   process.exit(2);
@@ -79,7 +79,7 @@ export const parseUsage = (raw: string): RateLimits => {
 
 const main = (): void => {
   const flags = parseFlags(process.argv.slice(2));
-  const unknown = unknownFlagKeys(flags, ['parallel-max', 'usage', 'usage-file', 'cache', 'host', 'config', 'now', 'floor', 'pinned-floor', 'weekly-target', 'five-hour-target', 'no-spawn-at', 'stop-workers-at', 'ci-capacity', 'ci-capacity-file', 'slot-cap', 'slots-dir']);
+  const unknown = unknownFlagKeys(flags, ['parallel-max', 'usage', 'usage-file', 'cache', 'host', 'group', 'config', 'now', 'floor', 'pinned-floor', 'weekly-target', 'five-hour-target', 'no-spawn-at', 'stop-workers-at', 'ci-capacity', 'ci-capacity-file', 'slot-cap', 'slots-dir']);
   if (unknown.length) fail(`unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}`);
   const intFlag = (name: string): number | null => {
     const value = Number(flags[name]);
@@ -107,6 +107,7 @@ const main = (): void => {
   };
   if (flags['usage-file'] !== undefined && typeof flags['usage-file'] !== 'string') fail('--usage-file needs a path');
   if (flags['usage-file'] !== undefined && flags.usage !== undefined) fail('--usage and --usage-file are exclusive');
+  if (flags.group !== undefined && (typeof flags.group !== 'string' || !flags.group.trim())) fail('--group needs a value');
   const usageFile = flags['usage-file'] as string | undefined;
 
   const configPath = typeof flags.config === 'string' ? flags.config : '.blackhole/config.json';
@@ -132,6 +133,7 @@ const main = (): void => {
     source = usageSourceFor(host, config, {
       cachePath: typeof flags.cache === 'string' ? flags.cache : undefined,
       usageFile,
+      agyGroup: typeof flags.group === 'string' ? flags.group : undefined,
       historyPath: usageHistoryPathFor(configPath),
     });
   } catch (error) {
