@@ -135,7 +135,7 @@ describe('findMarkersAtUndeclaredSites (V-INCLUDE-02, leg B)', () => {
 
 describe('REFERENCE_TREE_ROOTS', () => {
   test('names exactly the 9 compiled reference-tree roots, all existing on disk (ADR-034)', () => {
-    expect(REFERENCE_TREE_ROOTS.length).toBe(9);
+    expect(REFERENCE_TREE_ROOTS.length).toBe(10);
     for (const rel of REFERENCE_TREE_ROOTS) {
       expect(fs.existsSync(path.join(root, rel)), `missing reference tree: ${rel}`).toBe(true);
     }

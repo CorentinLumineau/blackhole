@@ -214,6 +214,20 @@ Cursor, Claude Code, Codex, or Antigravity paths above for the full campaign har
 bun run build   # emits the bundle when plugins/blackhole-agent-plugins/ is git-tracked
 ```
 
+### Minimal harness (instructions and scripts only)
+`plugins/blackhole-minimal/` is a flat tree for a single-tool runner with no plugin system:
+`SKILL.md`, `references/`, `agents/`, `scripts/` and `templates/`. It ships no hooks, no plugin
+or IDE manifests and no `rules/`. Point `BLACKHOLE_PLUGIN_ROOT` at the directory and run each
+script by hand (`hook-schemas.md` § Without hooks or subagent events lists the equivalents).
+`bun run build` regenerates it on every run; `V-MINIMAL-01` validates its shape.
+
+### Pi (skills package)
+`plugins/blackhole-pi/` is a Pi package: a root `package.json` (`pi-package` keyword, `pi.skills` →
+`./skills`) over `skills/blackhole/{SKILL.md,references/}` and the bundled `skills/shadcn/`, with
+the runtime `scripts/` and `templates/` beside them. Pi has no subagent tool, so run-context routes
+a Pi session to pattern B unless `--host pi` is passed with a fan-out tool; pass `--usage-file <path>`
+for a usage reading. `bun run build` regenerates it on every run; `V-PI-01` validates its shape.
+
 ### Codex CLI
 Codex outputs are committed in-repo — no local build needed to install:
 ```bash

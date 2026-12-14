@@ -13,6 +13,8 @@ import {
   hasInstructionsBlock,
   standaloneSkillErrors,
   agentPluginsTreeErrors,
+  minimalTreeErrors,
+  piTreeErrors,
 } from './tree-shape.ts';
 import { compileGeminiTree } from './lib/build/trees.ts';
 import { listStandaloneSkillNames } from './lib/build/paths.ts';
@@ -735,3 +737,89 @@ describe('standalone skill call sites report an injected skill missing from the 
     });
   });
 });
+
+describe('minimalTreeErrors', () => {
+  const put = (dir: string, rel: string) => {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), 'x\n', 'utf-8');
+  };
+  const clean = (dir: string) => {
+    for (const f of ['SKILL.md', 'references/a.md', 'agents/b.md', 'scripts/c.ts']) put(dir, f);
+  };
+  const withTree = (fn: (dir: string) => void) => {
+    const dir = makeTempDir('minimal-tree-shape');
+    try {
+      clean(dir);
+      fn(dir);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  test('returns [] on a clean tree', () => withTree((dir) => expect(minimalTreeErrors(dir)).toEqual([])));
+  test('flags a nested hooks/ directory', () =>
+    withTree((dir) => {
+      put(dir, 'scripts/hooks/h.ts');
+      expect(minimalTreeErrors(dir)).toContain('forbidden hooks/ at scripts/hooks');
+    }));
+  test('flags a plugin.json', () =>
+    withTree((dir) => {
+      put(dir, 'plugin.json');
+      expect(minimalTreeErrors(dir)).toContain('forbidden plugin.json in minimal tree');
+    }));
+  test('flags an unlisted top-level entry', () =>
+    withTree((dir) => {
+      put(dir, 'extra/x.md');
+      expect(minimalTreeErrors(dir)).toContain('unlisted top-level entry extra');
+    }));
+  test('flags missing required entries', () => {
+    const dir = makeTempDir('minimal-tree-shape');
+    try {
+      expect(minimalTreeErrors(dir)).toEqual(['missing SKILL.md', 'missing or empty references/', 'missing or empty agents/', 'missing scripts/']);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('piTreeErrors', () => {
+  const put = (dir: string, rel: string, body = 'x\n') => {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), body, 'utf-8');
+  };
+  const manifest = { name: 'blackhole', keywords: ['pi-package'], pi: { skills: ['./skills'] } };
+  const withTree = (fn: (dir: string) => void, pkg: unknown = manifest) => {
+    const dir = makeTempDir('pi-tree-shape');
+    try {
+      put(dir, 'package.json', JSON.stringify(pkg));
+      put(dir, 'skills/blackhole/SKILL.md');
+      put(dir, 'skills/blackhole/references/a.md');
+      fn(dir);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  test('returns [] on a clean tree', () => withTree((dir) => expect(piTreeErrors(dir)).toEqual([])));
+  test('flags a missing pi-package keyword', () =>
+    withTree((dir) => expect(piTreeErrors(dir)).toContain('package.json keywords must include pi-package'), { ...manifest, keywords: [] }));
+  test('flags missing pi.skills', () =>
+    withTree((dir) => expect(piTreeErrors(dir)).toContain('package.json pi.skills must include ./skills'), { name: 'blackhole', keywords: ['pi-package'] }));
+  test('flags a missing SKILL.md and empty references', () =>
+    withTree((dir) => {
+      fs.rmSync(path.join(dir, 'skills/blackhole/SKILL.md'));
+      fs.rmSync(path.join(dir, 'skills/blackhole/references/a.md'));
+      expect(piTreeErrors(dir)).toEqual(['missing skills/blackhole/SKILL.md', 'missing or empty skills/blackhole/references/']);
+    }));
+  test.each(['agents', 'rules', '.claude-plugin'])('flags forbidden %s/', (entry) =>
+    withTree((dir) => {
+      put(dir, `${entry}/x.md`);
+      expect(piTreeErrors(dir)).toContain(`forbidden ${entry} at bundle root`);
+    }));
+  test('flags a missing package.json', () =>
+    withTree((dir) => {
+      fs.rmSync(path.join(dir, 'package.json'));
+      expect(piTreeErrors(dir)).toContain('missing package.json');
+    }));
+});
+

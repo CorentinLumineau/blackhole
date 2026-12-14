@@ -1,0 +1,168 @@
+import type { OwnerGateConfig } from '../campaign-status/owner-gate.ts';
+import * as rest from '../forge-adapter/github-rest.ts';
+import type { LabelEvent, RestCheckRun, RestWorkflowRunRow } from '../forge-adapter/github-rest.ts';
+import type { ForgePr } from '../forge-adapter/types.ts';
+import { checksFromSnapshot } from './ci-verdict.ts';
+
+// One call that says whether a PR can merge: head SHA, the gate workflow's run (or an explicit
+// `absent`, never read as pending), labels, mergeability, owner-approval freshness and the reasons
+// that block it. Read-only. `evaluateReadiness` is a pure function of what was read, so the verdict
+// is the same whichever reader produced the rows (same shape as `ci-verdict.ts`).
+
+/** What readiness needs of the gate: `owner_gate` with its `gate_workflow` present. */
+export type ReadinessGate = OwnerGateConfig & { gate_workflow: string };
+
+export type GateRun = { status: 'queued' | 'in_progress' | 'completed'; conclusion: string | null };
+
+export type PrReadiness = {
+  pr: number;
+  head_sha: string;
+  gate_run: GateRun | 'absent';
+  labels: string[];
+  mergeable: boolean | null;
+  owner_approved_fresh: boolean | null;
+  blocking_reasons: string[];
+};
+
+/** The forge reads readiness needs; production wraps `github-rest.ts`, tests pass fixtures. */
+export type ReadinessReader = {
+  viewPr: (repo: string, pr: number) => ForgePr;
+  listCheckRunsSnapshot: (repo: string, sha: string) => { check_runs: RestCheckRun[]; check_runs_total_count: number };
+  listWorkflowRunsForSha: (repo: string, sha: string) => RestWorkflowRunRow[];
+  listLabelEvents: (repo: string, pr: number) => LabelEvent[];
+  viewCommitDate: (repo: string, sha: string) => string;
+};
+
+export const githubReadinessReader: ReadinessReader = {
+  viewPr: rest.viewPr,
+  listCheckRunsSnapshot: rest.listCheckRunsSnapshot,
+  listWorkflowRunsForSha: rest.listWorkflowRunsForSha,
+  listLabelEvents: rest.listLabelEvents,
+  viewCommitDate: rest.viewCommitDate,
+};
+
+type Failed = { error: string };
+const failed = (e: unknown): Failed => ({ error: e instanceof Error ? e.message : String(e) });
+const isFailed = <T>(v: T | Failed): v is Failed => typeof v === 'object' && v !== null && 'error' in v && typeof (v as Failed).error === 'string';
+const attempt = <T>(read: () => T): T | Failed => {
+  try {
+    return read();
+  } catch (e) {
+    return failed(e);
+  }
+};
+
+/** What was read for one PR; a read that failed is its message, never a throw. */
+export type ReadinessInput = {
+  pr: number;
+  gate: ReadinessGate;
+  prRow: ForgePr | Failed;
+  /** Check runs, or the workflow-run rows of the 403 fallback, or the failure. */
+  gateSource:
+    | { kind: 'check-runs'; snapshot: { check_runs: RestCheckRun[]; check_runs_total_count: number } }
+    | { kind: 'workflow-runs'; runs: RestWorkflowRunRow[] }
+    | Failed;
+  /** Latest `labeled` event time of the approved label and the head commit date, or the failure. */
+  approval: { labeledAt: string | null; commitDate: string } | Failed;
+};
+
+const STATUS: Record<string, GateRun['status']> = { in_progress: 'in_progress', completed: 'completed' };
+/** A skipped gate run never ran the gate: ci-verdict.ts reads it as pending, so it is not passing here. */
+const PASSING = new Set(['success', 'neutral']);
+
+/** The gate's run among several rows: a run still going wins, then the first non-passing one, else the first. */
+const worstRun = (rows: GateRun[]): GateRun | 'absent' =>
+  rows.find((r) => r.status !== 'completed') ?? rows.find((r) => !PASSING.has(r.conclusion ?? '')) ?? rows[0] ?? 'absent';
+
+const gateFromChecks = (snapshot: { check_runs: RestCheckRun[]; check_runs_total_count: number }, workflow: string): GateRun | 'absent' =>
+  worstRun(
+    checksFromSnapshot(snapshot)
+      .filter((c) => c.name === workflow || c.name.startsWith(`${workflow} / `))
+      .map((c) => ({ status: c.status.toLowerCase() as GateRun['status'], conclusion: c.conclusion ? c.conclusion.toLowerCase() : null })),
+  );
+
+const gateFromRuns = (runs: RestWorkflowRunRow[], workflow: string): GateRun | 'absent' =>
+  worstRun(
+    runs.filter((r) => r.name === workflow).map((r) => ({ status: STATUS[r.status] ?? 'queued', conclusion: r.conclusion ? r.conclusion.toLowerCase() : null })),
+  );
+
+export const evaluateReadiness = (input: ReadinessInput): PrReadiness => {
+  const { pr, gate, prRow, gateSource, approval } = input;
+  if (isFailed(prRow)) {
+    // An unreadable PR cannot be confirmed open: nothing else is read about it.
+    return { pr, head_sha: '', gate_run: 'absent', labels: [], mergeable: null, owner_approved_fresh: null, blocking_reasons: ['pr-not-open'] };
+  }
+  const reasons: string[] = [];
+  const labels = prRow.labels ?? [];
+  if (prRow.state !== 'OPEN') reasons.push('pr-not-open');
+  if (prRow.draft) reasons.push('draft');
+
+  let gate_run: GateRun | 'absent' = 'absent';
+  if (isFailed(gateSource)) {
+    reasons.push('checks-unreadable');
+  } else if (gateSource.kind === 'check-runs') {
+    const { check_runs, check_runs_total_count } = gateSource.snapshot;
+    gate_run = gateFromChecks(gateSource.snapshot, gate.gate_workflow);
+    // A page short of its total may hold the gate run: absence is not proven.
+    const truncated = check_runs_total_count > check_runs.length;
+    if (truncated) reasons.push('checks-truncated');
+    else if (gate_run === 'absent') reasons.push('gate-absent');
+  } else {
+    gate_run = gateFromRuns(gateSource.runs, gate.gate_workflow);
+    if (gate_run === 'absent') reasons.push('gate-absent');
+  }
+  if (gate_run !== 'absent') {
+    if (gate_run.status !== 'completed' || gate_run.conclusion === 'skipped') reasons.push('gate-pending');
+    else if (!PASSING.has(gate_run.conclusion ?? '')) reasons.push(`gate-failed:${gate_run.conclusion ?? 'unknown'}`);
+  }
+
+  const mergeable = typeof prRow.mergeable === 'boolean' ? prRow.mergeable : null;
+  if (mergeable === false) reasons.push('not-mergeable');
+  else if (mergeable === null) reasons.push('mergeable-unknown');
+
+  const approved = labels.includes(gate.approved_label);
+  let owner_approved_fresh: boolean | null = null;
+  if (approved || labels.includes(gate.pending_label)) {
+    if (!approved) {
+      owner_approved_fresh = false;
+      reasons.push('owner-approval-missing');
+    } else {
+      // Unreadable or missing label history fails closed as stale.
+      owner_approved_fresh = !isFailed(approval) && approval.labeledAt !== null && Date.parse(approval.labeledAt) >= Date.parse(approval.commitDate);
+      if (!owner_approved_fresh) reasons.push('owner-approval-stale');
+    }
+  }
+  return { pr, head_sha: prRow.headRefOid ?? '', gate_run, labels, mergeable, owner_approved_fresh, blocking_reasons: reasons };
+};
+
+const isForbidden = (error: string): boolean => /HTTP 403/.test(error);
+
+/** Reads one PR and evaluates it. Never throws: a failed read is a blocking reason. */
+export const prReadiness = (
+  { repo, pr, gate }: { repo: string; pr: number; gate: ReadinessGate },
+  reader: ReadinessReader = githubReadinessReader,
+): PrReadiness => {
+  const prRow = attempt(() => reader.viewPr(repo, pr));
+  if (isFailed(prRow)) return evaluateReadiness({ pr, gate, prRow, gateSource: prRow, approval: prRow });
+  const sha = prRow.headRefOid ?? '';
+  let gateSource: ReadinessInput['gateSource'];
+  const checkRuns = attempt(() => reader.listCheckRunsSnapshot(repo, sha));
+  if (!isFailed(checkRuns)) gateSource = { kind: 'check-runs', snapshot: checkRuns };
+  else if (!isForbidden(checkRuns.error)) gateSource = checkRuns;
+  else {
+    const runs = attempt(() => reader.listWorkflowRunsForSha(repo, sha));
+    gateSource = isFailed(runs) ? runs : { kind: 'workflow-runs', runs };
+  }
+  let approval: ReadinessInput['approval'] = { labeledAt: null, commitDate: '' };
+  if ((prRow.labels ?? []).includes(gate.approved_label)) {
+    const events = attempt(() => reader.listLabelEvents(repo, pr));
+    const commitDate = attempt(() => reader.viewCommitDate(repo, sha));
+    if (isFailed(events)) approval = events;
+    else if (isFailed(commitDate)) approval = commitDate;
+    else {
+      const times = events.filter((e) => e.label === gate.approved_label).map((e) => e.created_at);
+      approval = { labeledAt: times.sort().at(-1) ?? null, commitDate };
+    }
+  }
+  return evaluateReadiness({ pr, gate, prRow, gateSource, approval });
+};

@@ -1,0 +1,90 @@
+# Phase 4 — Review
+
+Binding: [review-core.md](review-core.md), [reviewer-schemas.md](reviewer-schemas.md), [worker-schemas.md](worker-schemas.md).
+
+## Checklist
+
+```
+- [ ] queue.json: phase review
+- [ ] Re-entry after a fix-round push → stack re-check first (phase-loop.md Step 0.4), then request review
+- [ ] After a stacked-child recovery → read `review_carry` (merge-gate.md § 7): `true` carries the prior review verdict to the recovered head with no reviewer spawn and `notes: review-carried:<old sha>-><new sha>`; `false` runs this phase in full
+- [ ] Spawn reviewer to perform PR audit
+- [ ] Route check: read route.security_review_required (+ confidence gate) → enrich reviewer prompt with security-mode audit (see review-core.md § Security-mode review)
+- [ ] Primary reviewer returned 1+ non-pre-existing `BLOCK` findings → stamp each with a temporary `id` and dispatch a second, independent `reviewer` instance in verification mode at `standard` tier (see review-core.md § Independent security verification, issue #439); pass its `verification[]` output to review-aggregate.ts via `--verification-file`
+- [ ] Route check: read route.plan_mode → scope plan-conformance audit to quick/full; skip → compensating no-API-surface check (see review-core.md § Skip-PR compensating control)
+- [ ] Recheck check: read recheck-mode trigger (review_iteration >= 1, no new touch-paths, no new BLOCK surface — see review-core.md § Recheck mode) → when satisfied, dispatch reviewer in recheck mode against the fix commits only, instead of a full-diff audit
+- [ ] Security-mode PR → confirm merge-gate validator (V-SEC-08) before LGTM
+- [ ] Build the audit context with `scripts/audit-context.ts` (review-core.md § Aggregate invocation), then run scripts/review-aggregate.ts on reviewer JSON, passing `--audit-context-file <audit-context.json>` (required; add `--direct-review` only for a docs-only direct review, which the script refuses unless the diff is docs-only and no other module trigger holds), `--review-iteration <queue review_iteration>`, `--reviewer-agent <agent type spawned>`, `--base-ref <PR base branch> --repo-dir <PR worktree> --head <PR head>` (ADR-134 slop citation check) and (when verification ran) `--verification-file`, and on a batch PR (two or more `Closes`) `--pr-body-file`, `--plan-file` and `--group-members` (see review-core.md § Aggregate invocation)
+- [ ] Author-closed finding (`wrong`, `intentional`, `not-worth`): cleared only by a later independent `recheck[]` entry (review-core.md § Aggregate invocation; merge-gate.md § Review independence)
+- [ ] Aggregate output → ledger append (phase: review), and write `last_review: {status, head_sha: <the --head value>, at}` on the queue entry next to `review_iteration` for `approved`, `changes_requested` and `rethink`, never for `error`; it is how a repo with no `ai-review:*` labels plans its fix-round (queue-dag.md § Per-issue fields)
+  - [ ] Issue #485: before appending, transition any prior ledger row named `fixed` in the aggregate's consumed `recheck[]` to `status: resolved` (see findings-ledger.md § Status transitions), so the write-time dedup check (findings-ledger.md § Write protocol step 3) never silently absorbs the new, distinct finding sharing that row's key
+  - [ ] Issue #485: if `unresolved_recheck` (worker-schemas.md § Review aggregate) is non-empty, do not silently proceed as a normal changes_requested iteration — surface it to the coordinator via the existing blocked-iteration/escalation path (review-core.md § Review convergence)
+- [ ] V-ADA-01/V-ADA-05 findings: before append, dedup by (vcode, file) ignoring issue_ref — skip append if an open/deferred row already exists for that (vcode, file) under any issue_ref (see findings-ledger.md).
+- [ ] BLOCK → increment review_iteration; back to phase implement (see review-core.md § Review convergence); the fix round continues the warm implementer when `orchestrator-delegation.md` § Fix-round continuation (SendMessage) holds
+- [ ] Round limit reached → `rethink` verdict, escalate to coordinator (`AskQuestion`, review-iteration
+  escalation gate class per `clarify-gates.md` § Gate Content Contract (R-003)): What — the
+  PR/issue and its open BLOCK findings; Why — the round limit in review-core.md § Review convergence;
+  Evidence — the finding ids still open, from the ledger; Options — re-plan / accept and defer /
+  manual fix, each with its consequence.
+- [ ] WARN → fix in PR OR defer (file issue + ledger deferred_to_issue)
+- [ ] Docs-only PR (determined by `reviewer.md` § Docs-Only Execution Mode Compliance's plan-first detection — file-extension match is a no-plan fallback only, not restated here) → orchestrator direct review, still run review-aggregate.ts with `--direct-review`
+- [ ] LGTM (aggregate lgtm: true) → proceed to phase loop (merge); review durable artifact promotion runs at merge step 2.5 (`phase-loop.md`, `implementer.md` § Promote Review Artifact) — not during this phase
+- [ ] Write campaign-checkpoint.md per checkpoint-protocol.md
+```
+
+## Review pipeline
+
+1. **Reviewer** — spawn `reviewer` with PR diff, plan Touch-Paths, V-code checklist.
+2. **Aggregate** — orchestrator runs `scripts/review-aggregate.ts` with reviewer JSON + issue/PR context.
+3. **Orchestrator** — append aggregate `findings` to ledger; route by `lgtm` and convergence rules.
+
+## Reviewer prompt must include
+
+- PR number + diff summary
+- Dispatch mode (`full` / `security-mode` / `recheck` / `verification`) plus that mode's inputs — V-code checklist scope, PR diff scope, Touch-Paths baseline, findings input, attack-signature scan — per `review-core.md` § Reviewer prompt requirements (per-mode table; not restated here)
+- Model: use the designated worker agent (`reviewer`)
+- Output format: `reviewer-schemas.md` reviewer contract
+- Route check: when the recheck-mode trigger is satisfied, see `review-core.md` § Recheck mode for the exact trigger conditions and scoped-audit mechanism (not restated here)
+- No-Checkout Rule: tell the reviewer to read the PR head via `gh pr diff` / `gh api` / `git show <sha>:<path>` / a throwaway `git worktree add --detach`, never `git checkout`/`git switch`/`restore`/`reset`/`clean`/`stash` (`reviewer.md` § No-Checkout Rule)
+
+## Audit Checklist Extensions
+
+- **PR Linkage (`V-GIT-01`)**: Reviewer/Orchestrator must confirm the PR description contains `Closes #N` or `Fixes #N`; a PR delivering a docs-only, CI/infra or epic slice that must leave its parent open may use `Part of #N` or `Follows #N` instead, with the parent named.
+- **Live QA (`V-QA-LIVE-01`)**: when the issue's acceptance criteria name a deployed or running surface, the PR's `## Proof` section must record functional QA evidence from that surface, or state why none was possible; the reviewer checks it (`audits/33-runtime-proof-audit.md`) and cannot exercise the surface itself.
+- **Plan Compliance (`V-SCOPE-02`, `V-API-01`)**: Audit for Touch-Paths and API/Schema contract drift against the Plan.
+- **Anti-Slop Audit**: Explicitly check for AI-generated code slop:
+  - `V-KISS-03` (Empty scaffolding/no-op functions)
+  - `V-YAGNI-03` (Single-consumer abstractions)
+  - `V-DRY-04` (Template copy-paste renames)
+  - `V-UX-09` / `V-UX-10` (the slop test: values with no declared token, filler UI copy; `reviewer.md` § Static UX Checks)
+- **Improvement Discoveries**: Audit the code for UX/UI polish, performance gains, test coverage gaps, and styling best practices. Log them as WARN findings with detailed summaries. Do not demand resolving them in the current PR (prevents `V-SCOPE-02` scope creep); the orchestrator will file them as new GitHub issues.
+- **Docs Currency (`V-DOCSYNC-01`)**: Reviewer must confirm any public-API/schema/config-surface change (`reviewer.md` § 5-Field Contract & Plan Compliance's `V-API-01` surface) ships with a same-PR documentation update (`**/*.md`, `documentation/**`, or inline docstring); missing update is `BLOCK`.
+- **Companion-File Audit (`V-ADA-01/02/03/05/06/07`)**: Reviewer must confirm ARCHITECTURE.md, decisions/INDEX.md currency, AGENTS.md, and conditional DESIGN.md per `reviewer.md` § Companion-File Audit; gated by `docs_governance.enabled`. All WARN.
+- **Visual Evidence Audit (`V-VIS-01/02`, `V-PROOF-01`)**: Reviewer must confirm `visual_evidence[]` presence/declaration on UI-affecting PRs per `reviewer.md` § Visual Evidence Audit; gated by `display_targets`. `V-PROOF-01` (BLOCK, `reviewer.md` § Runtime Proof Audit) is ungated: a user-visible change needs a `## Proof` PR-body section.
+- **Staged Artifact Carry Audit (`V-AUTO-02`, BLOCK)**: Reviewer must independently diff the issue's staged manifest against what the PR actually carried per `reviewer.md` § Staged Artifact Carry Audit; gated by `docs_governance.enabled`. `V-AUTO-03` (BLOCK) runs the same audit module's `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/route-artifacts.ts --phase pr` check against the PR's changed-files list.
+
+## Gating
+
+See [review-core.md](review-core.md) for severity mapping, LGTM definition, and convergence rules.
+
+| Severity | Action |
+|----------|--------|
+| BLOCK | Must fix before merge; re-run review after fix |
+| WARN | Fix in PR, or document in PR body + ledger defer with filed issue |
+| INFO | Optional fix; ledger row optional |
+
+Never merge on a direct commit to main (`V-BRANCH-02`) or if force-pushing occurred (`V-BRANCH-01`).
+Never merge on errored review — empty findings from failed agent is not LGTM.
+
+CI's green signal already covers the full `bun test` suite (`verify.yml`'s "Run test suite"
+step, issue #747) — reviewers may keep citing CI instead of running tests locally.
+
+## Ledger before turn end
+
+All aggregate findings appended to `findings-ledger.json` with `pr_ref` set.
+Unresolved BLOCK rows stay `status: open`.
+
+## Phase label
+
+On reviewer spawn, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/phase-label.ts --set review --issue <N> --pr <P> [--wave <W> --run-id <id> --lane <lane>]` (`forge-sync.md` § Phase labels).
+<!-- GENERATED by scripts/build.ts from src/references/phase-review.md — do not hand-edit -->

@@ -7,7 +7,7 @@ import { HOST_CHOICES_LIST, HOST_CHOICES_PIPE, isConfiguredHost, type Host } fro
 import { resolveHost, usageSourceFor } from './lib/usage-source.ts';
 import { usageHistoryPathFor } from './lib/usage-history.ts';
 
-// Usage: bun run scripts/pace-floor.ts [--usage <file>] [--cache <path>] [--host claude|cursor|antigravity|grokbot|unharnessed|generic]
+// Usage: bun run scripts/pace-floor.ts [--usage <file>] [--cache <path>] [--host claude|cursor|antigravity|grokbot|unharnessed|pi|generic]
 //        [--group <name>] [--config <path>] [--now <epoch s>] [--weekly-target <pct>] [--five-hour-target <pct>]
 // Prints the catchup pace floor (ADR-054 C1) as one JSON line: status (ok | unreadable | no-weekly),
 // floor_pct (null unless ok), elapsed_h, target_pct, shortfall_pct, used_pct, resets_at, plan, source, reason,

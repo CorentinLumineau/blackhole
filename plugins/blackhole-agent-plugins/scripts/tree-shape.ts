@@ -1,8 +1,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { readJsonFile } from './lib/fs.ts';
+import { readJsonFile, walkFilesAbs } from './lib/fs.ts';
 import { AGENT_PLUGINS_SCHEMA } from './lib/build/manifests.ts';
-import { listStandaloneSkillNames } from './lib/build/paths.ts';
+import { listStandaloneSkillNames, MINIMAL_ALLOWED_TOP_LEVEL } from './lib/build/paths.ts';
 
 /** Errors for each standalone skill (`src/skills/<name>/`) missing from a shipped tree. `label` is the
  * message prefix, `skillsDir` the tree's skills directory (`codex-skills` for Codex). */
@@ -176,6 +176,72 @@ export const agentPluginsTreeErrors = (
     errors.push('forbidden mcp.json at bundle root');
   }
 
+  return errors;
+};
+
+const MINIMAL_FORBIDDEN_ENTRIES = [
+  '.claude-plugin', '.codex-plugin', '.cursor', '.gemini-plugin',
+  'plugin.json', 'marketplace.json', 'mcp.json', 'rules', 'skills',
+] as const;
+
+const PI_FORBIDDEN_ENTRIES = ['agents', 'rules', '.claude-plugin', 'plugin.json', 'mcp.json'] as const;
+
+/** Pi package tree: root `package.json` with the `pi-package` keyword and `pi.skills`
+ * pointing at `./skills`, `skills/blackhole/{SKILL.md,references/}`, and none of the forbidden
+ * entries (`agents/`, `rules/`, `.claude-plugin/`, `plugin.json`, `mcp.json`). */
+export const piTreeErrors = (destRoot: string): string[] => {
+  const errors: string[] = [];
+  const manifestPath = path.join(destRoot, 'package.json');
+  if (!fs.existsSync(manifestPath)) {
+    errors.push('missing package.json');
+  } else {
+    try {
+      const manifest = readJsonFile(manifestPath, manifestPath) as { name?: unknown; keywords?: unknown; pi?: { skills?: unknown } };
+      if (typeof manifest.name !== 'string' || !manifest.name) errors.push('package.json missing name');
+      if (!Array.isArray(manifest.keywords) || !manifest.keywords.includes('pi-package')) {
+        errors.push('package.json keywords must include pi-package');
+      }
+      if (!Array.isArray(manifest.pi?.skills) || !manifest.pi.skills.includes('./skills')) {
+        errors.push('package.json pi.skills must include ./skills');
+      }
+    } catch {
+      errors.push('package.json invalid JSON');
+    }
+  }
+  if (!fs.existsSync(path.join(destRoot, 'skills', 'blackhole', 'SKILL.md'))) errors.push('missing skills/blackhole/SKILL.md');
+  const refsDir = path.join(destRoot, 'skills', 'blackhole', 'references');
+  if (!fs.existsSync(refsDir) || fs.readdirSync(refsDir).length === 0) errors.push('missing or empty skills/blackhole/references/');
+  for (const forbidden of PI_FORBIDDEN_ENTRIES) {
+    if (fs.existsSync(path.join(destRoot, forbidden))) errors.push(`forbidden ${forbidden} at bundle root`);
+  }
+  return errors;
+};
+
+/** Minimal-harness tree: instructions and scripts only. Requires `SKILL.md`, non-empty
+ * `references/` and `agents/`, and `scripts/`; forbids a `hooks/` directory at any depth, every
+ * plugin/IDE manifest path, and any top-level entry outside `MINIMAL_ALLOWED_TOP_LEVEL`. */
+export const minimalTreeErrors = (destRoot: string): string[] => {
+  const errors: string[] = [];
+  if (!fs.existsSync(path.join(destRoot, 'SKILL.md'))) errors.push('missing SKILL.md');
+  for (const dir of ['references', 'agents']) {
+    const abs = path.join(destRoot, dir);
+    if (!fs.existsSync(abs) || fs.readdirSync(abs).length === 0) errors.push(`missing or empty ${dir}/`);
+  }
+  if (!fs.existsSync(path.join(destRoot, 'scripts'))) errors.push('missing scripts/');
+
+  if (fs.existsSync(destRoot)) {
+    for (const entry of fs.readdirSync(destRoot)) {
+      if ((MINIMAL_FORBIDDEN_ENTRIES as readonly string[]).includes(entry)) errors.push(`forbidden ${entry} in minimal tree`);
+      else if (!(MINIMAL_ALLOWED_TOP_LEVEL as readonly string[]).includes(entry)) errors.push(`unlisted top-level entry ${entry}`);
+    }
+    const hooksDirs = new Set<string>();
+    for (const abs of walkFilesAbs(destRoot)) {
+      const segments = path.relative(destRoot, path.dirname(abs)).split(path.sep);
+      const at = segments.indexOf('hooks');
+      if (at >= 0) hooksDirs.add(segments.slice(0, at + 1).join('/'));
+    }
+    for (const dir of [...hooksDirs].sort()) errors.push(`forbidden hooks/ at ${dir}`);
+  }
   return errors;
 };
 

@@ -111,6 +111,17 @@ test -f .blackhole/resume-request.json && jq -e '.target == "coordinator"' .blac
 
 Fixtures: [`fixtures/resume-signal/`](../../fixtures/resume-signal/). Implementation: [`scripts/campaign-resume-signal.ts`](../../scripts/campaign-resume-signal.ts).
 
+## Without hooks or subagent events
+
+A harness with no hook or subagent-stop event runs the same scripts by hand; the hooks are only a trigger. Run each call at the point the hook would have fired:
+
+| Shipped hook | Plain-script equivalent | When |
+|---|---|---|
+| `subagent-stop-validate` | `bun run scripts/validate-worker-json.ts --role <role> --file <handoff.json>` | after a worker returns, before mutating `queue.json` |
+| `subagent-stop-resume` | `bun run scripts/campaign-resume-signal.ts --campaign-dir <dir> --input <stop.json>` | after an orchestrator turn ends with ready work remaining |
+
+Where the Claude marketplace `SessionStart` hook would export `BLACKHOLE_PLUGIN_ROOT`, export it yourself to the directory that holds `scripts/`. `scripts/checks/claude-leak.check.ts` (`V-CLAUDELEAK-01`) asserts both scripts above exist and accept a non-`--hook` invocation.
+
 ## PreToolUse hook events (removed, ADR-065)
 
 No hook that can deny a tool call ships in any harness build ([ADR-065](../../documentation/decisions/ADR-065-no-blocking-pretooluse-guards.md), which supersedes ADR-061 and ADR-064). Claude Code auto mode is the gate; the risks the guards covered map to non-hook gates listed in that ADR (`scripts/lib/state-write-guard.ts` validation with the archive snapshot, worktree-per-worker, the reviewer's `V-SCOPE-02`/`V-SEC-03`/`V-SEC-11`/`V-SEC-14` audits, CI `verify`).

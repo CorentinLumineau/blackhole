@@ -12,6 +12,7 @@ import {
   compileCodexTarget,
   compileAgentPluginsTarget,
 } from './lib/build/targets.ts';
+import { compileMinimalTarget, compilePiTarget } from './lib/build/harness-targets.ts';
 import { copyBundledSkills } from './lib/build/trees.ts';
 import { root } from './lib/build/paths.ts';
 
@@ -29,6 +30,8 @@ const main = () => {
   generateClaudePluginManifests(claudeDistRoot);
   compileCodexTarget(targets.codex);
   compileAgentPluginsTarget(targets.agentPlugins);
+  compileMinimalTarget();
+  compilePiTarget();
 
   console.log('Build compilation completed successfully!');
 };

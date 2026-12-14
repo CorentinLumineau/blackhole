@@ -16,7 +16,7 @@ import { UsageFileError } from './lib/usage-normalize.ts';
 import { resolveHost, usageSourceFor, type UsageSource } from './lib/usage-source.ts';
 import { usageHistoryPathFor } from './lib/usage-history.ts';
 
-// Usage: bun run scripts/pace-gate.ts --current <n> --max <n> [--usage-file <path>] [--cache <path>] [--host claude|cursor|antigravity|grokbot|unharnessed|generic] [--config <path>] [--now <epoch s>] [--catchup]
+// Usage: bun run scripts/pace-gate.ts --current <n> --max <n> [--usage-file <path>] [--cache <path>] [--host claude|cursor|antigravity|grokbot|unharnessed|pi|generic] [--config <path>] [--now <epoch s>] [--catchup]
 // Reads the host's usage source (usage-source.ts), as usage-budget.ts does: an explicit --usage-file first,
 // then the rate-limit cache on Claude, `agy -p /usage` on Antigravity, and explicit unavailable on Cursor, Grok Bot, generic, or unknown. The host is
 // --host, else the one run-context.json beside the config records, else the environment's.

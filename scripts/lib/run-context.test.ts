@@ -148,8 +148,13 @@ describe('detectHost', () => {
     expect(routeRunContext(ctx).missing.some((m) => m.startsWith('fan-out:'))).toBe(true);
   });
 
-  test('routes explicit grokbot and generic hosts with native fan-out to pattern C', () => {
-    for (const host of ['grokbot', 'generic'] as const) {
+  test('never auto-detects Pi from PI_CODING_AGENT_DIR, but accepts --host pi', () => {
+    expect(detectHost({ PI_CODING_AGENT_DIR: '/home/u/.pi/agent' })).toBe('unknown');
+    expect(detectRunContext({}, { ghAuthenticated: true }, [], { host: 'pi' }).host).toEqual({ value: 'pi', source: 'agent' });
+  });
+
+  test('routes explicit grokbot, pi and generic hosts with native fan-out to pattern C', () => {
+    for (const host of ['grokbot', 'pi', 'generic'] as const) {
       const ctx = detectRunContext({}, { ghAuthenticated: true }, ['agent', 'background-agents', 'ask-question'], { host });
       expect(ctx.host).toEqual({ value: host, source: 'agent' });
       expect(ctx.surface).toEqual({ value: 'local', source: 'env' });

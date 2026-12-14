@@ -10,6 +10,7 @@ export const CONFIGURED_HOSTS = {
   antigravity: true,
   grokbot: true,
   unharnessed: true,
+  pi: true,
   generic: true,
 } as const;
 
@@ -140,6 +141,23 @@ export const HOST_ADAPTERS: Readonly<Record<ConfiguredHost, HostAdapter>> = {
       // Fan-out: `bash("unharnessed -p … ", timeout=None)` child sessions (claude-code-native.md
       // § Unharnessed); completion: the harness notification when a background command ends.
       builtInTools: ['agent', 'background-agents'],
+    },
+  },
+  pi: {
+    id: 'pi',
+    detectPriority: 45,
+    // Explicit --host pi only. Pi publishes no marker that says "running inside Pi": its
+    // PI_CODING_AGENT_DIR is a user-set agent-directory override, so reading it would mislabel any
+    // shell that exports it. Auto-detection returns once Pi sets such a marker for child processes.
+    detect: () => false,
+    usage: {
+      kind: 'none',
+      usesRateLimitCache: false,
+      unavailableReason: 'pi: no readable usage source (pass --usage-file <path> if available), usage-aware pacing not applied',
+    },
+    spawn: {
+      patternWhenNativeFanOut: 'C',
+      supportsProjectThread: false,
     },
   },
   generic: {

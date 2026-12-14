@@ -204,6 +204,8 @@ export interface PluginRuntimeCheckOptions {
   checkBundledTemplates?: boolean;
   /** Optional repo-relative prefix that must not be cited in compiled files. */
   forbiddenCitationPrefix?: string;
+  /** When false, a bundle without `hooks/patterns/file-patterns.json` is valid (hookless targets). Default true. */
+  requirePatterns?: boolean;
 }
 
 /** Shared runtime parity validator: checks bundled scripts, `hooks/patterns/file-patterns.json`,
@@ -220,7 +222,7 @@ export const pluginRuntimeErrors = (opts: PluginRuntimeCheckOptions): string[] =
       errors.push(`${opts.label}: missing runtime script ${rel}`);
     }
   }
-  if (!fs.existsSync(path.join(opts.destRoot, 'hooks', 'patterns', 'file-patterns.json'))) {
+  if (opts.requirePatterns !== false && !fs.existsSync(path.join(opts.destRoot, 'hooks', 'patterns', 'file-patterns.json'))) {
     errors.push(`${opts.label}: missing hooks/patterns/file-patterns.json`);
   }
   const citationRe = opts.forbiddenCitationPrefix

@@ -1,0 +1,185 @@
+{
+  "keys": [
+    "adaptive_routing",
+    "auto_sync",
+    "autonomy.analyze_routing",
+    "autonomy.brainstorm_routing",
+    "autonomy.confidence_threshold",
+    "autonomy.design_dominance_delta",
+    "autonomy.granted_at",
+    "autonomy.granted_by",
+    "autonomy.never_bypass",
+    "autonomy.note",
+    "backlog_hygiene",
+    "backlog_hygiene.close_mode",
+    "backlog_hygiene.enabled",
+    "catchup.claim_lease_hours",
+    "ci_capacity.queue_allowance",
+    "decide_mode",
+    "docs_governance.companion_files",
+    "docs_governance.docs_impact_routing",
+    "docs_governance.severity_overrides",
+    "docs_governance.write_governance",
+    "entry_mode",
+    "incident_mode.pause_discovery",
+    "issue_484_disposition",
+    "issue_484_disposition.by",
+    "issue_484_disposition.note",
+    "issue_484_disposition.reaffirmed_at",
+    "issue_484_disposition.status",
+    "kaizen.loop_interval",
+    "kaizen.max_issues_per_wave",
+    "kaizen.min_priority",
+    "pareto_max_age_days",
+    "resource_policy.carveout_recorded_at",
+    "resource_policy.fan_out_override",
+    "resource_policy.gate",
+    "resource_policy.gate.defer_above_dstate",
+    "resource_policy.gate.defer_above_load_ratio",
+    "resource_policy.gate.defer_below_mem_mb",
+    "resource_policy.gate.full_above_mem_mb",
+    "resource_policy.gate.full_below_load_ratio",
+    "resource_policy.gh_budget",
+    "resource_policy.gh_budget.back_off_pct",
+    "resource_policy.gh_budget.stop_pct",
+    "resource_policy.mitigations",
+    "resource_policy.pace.max_age_seconds",
+    "resource_policy.pace.scale_up_ratio",
+    "resource_policy.pace.throttle_pct",
+    "resource_policy.pace.throttle_ratio",
+    "resource_policy.testlock_carveout",
+    "resource_policy.testlock_carveout.allowed",
+    "resource_policy.testlock_carveout.conditions",
+    "resource_policy.testlock_carveout.granted_at",
+    "resource_policy.testlock_carveout.granted_by",
+    "resource_policy.testlock_carveout.rationale",
+    "resource_policy.testlock_carveout.scope",
+    "router_confidence_thresholds",
+    "router_confidence_thresholds.analysis",
+    "router_confidence_thresholds.brainstorm",
+    "router_confidence_thresholds.design",
+    "router_confidence_thresholds.docs",
+    "router_confidence_thresholds.plan_mode",
+    "router_confidence_thresholds.security",
+    "router_confidence_thresholds.split",
+    "router_confidence_thresholds.ui",
+    "sleep_mode",
+    "stop_budget_cleared_at",
+    "usage_budget.coordination.peer_floor",
+    "usage_budget.max_workers",
+    "wave_scheduling.batched_checks_pr",
+    "wave_scheduling.batched_checks_pr.allowed",
+    "wave_scheduling.batched_checks_pr.constraints",
+    "wave_scheduling.batched_checks_pr.granted_at",
+    "wave_scheduling.batched_checks_pr.granted_by",
+    "wave_scheduling.batched_checks_pr.rationale",
+    "wave_scheduling.batched_checks_pr.rule",
+    "wave_scheduling.pr_sizing.join_threshold",
+    "wave_scheduling.pr_sizing.max_criteria",
+    "wave_scheduling.pr_sizing.max_domains",
+    "wave_scheduling.pr_sizing.max_files",
+    "wave_scheduling.pr_sizing.max_issues",
+    "wave_scheduling.pr_sizing.max_loc",
+    "wave_scheduling.pr_sizing.mean_threshold",
+    "wave_scheduling.pr_sizing.size_loc",
+    "wave_scheduling.pr_sizing.weights",
+    "wave_scheduling.rationale",
+    "wave_scheduling.shard_by_touch_path",
+    "worker_effort_policy",
+    "worker_model_policy"
+  ],
+  "successors": {},
+  "defaults": {
+    "auto_sync": true,
+    "adaptive_routing": true,
+    "backlog_hygiene.enabled": true,
+    "backlog_hygiene.close_mode": "auto",
+    "pareto_max_age_days": 7,
+    "worker_model_policy": "cost-optimized",
+    "worker_effort_policy": "cost-optimized",
+    "autonomy.analyze_routing": true,
+    "autonomy.brainstorm_routing": false,
+    "docs_governance.companion_files": true,
+    "docs_governance.docs_impact_routing": true,
+    "docs_governance.write_governance": true,
+    "autonomy.confidence_threshold": 80,
+    "autonomy.design_dominance_delta": 30,
+    "kaizen.loop_interval": 5,
+    "router_confidence_thresholds.analysis": 70,
+    "router_confidence_thresholds.brainstorm": 70,
+    "router_confidence_thresholds.design": 70,
+    "router_confidence_thresholds.docs": 70,
+    "router_confidence_thresholds.plan_mode": 70,
+    "router_confidence_thresholds.security": 70,
+    "router_confidence_thresholds.split": 70,
+    "router_confidence_thresholds.ui": 70
+  },
+  "added": {
+    "wave_scheduling.pr_sizing": {
+      "mode": "issue"
+    }
+  },
+  "allowlist": [
+    {
+      "key": "sleep_mode",
+      "path": "src/references/run-context.md",
+      "reason": "Handled behaviour, not a gate: names the leftover sleep_mode block the launch summary warns about and ignores (ADR-059 amendment)"
+    },
+    {
+      "key": "sleep_mode",
+      "path": "src/references/decision-parking.md",
+      "reason": "Handled behaviour, not a gate: names the leftover sleep_mode block the launch summary warns about and ignores (ADR-059 amendment)"
+    },
+    {
+      "key": "sleep_mode",
+      "path": "src/references/status-page.md",
+      "reason": "Handled behaviour, not a gate: names the leftover sleep_mode block the launch summary warns about and ignores (ADR-059 amendment)"
+    },
+    {
+      "key": "sleep_mode",
+      "path": "src/references/coordinator-dashboard.md",
+      "reason": "Handled behaviour, not a gate: names the leftover sleep_mode block the launch summary warns about and ignores (ADR-059 amendment)"
+    },
+    {
+      "key": "sleep_mode",
+      "path": "src/references/launch-gate.md",
+      "reason": "Handled behaviour, not a gate: names the leftover sleep_mode block the launch summary warns about and ignores (ADR-059 amendment)"
+    },
+    {
+      "key": "sleep_mode",
+      "path": "scripts/campaign-status.ts",
+      "reason": "Handled behaviour, not a gate: names the leftover sleep_mode block the launch summary warns about and ignores (ADR-059 amendment)"
+    },
+    {
+      "key": "sleep_mode",
+      "path": "scripts/lib/campaign-status/launch-summary.ts",
+      "reason": "Handled behaviour, not a gate: names the leftover sleep_mode block the launch summary warns about and ignores (ADR-059 amendment)"
+    },
+    {
+      "key": "sleep_mode",
+      "path": "scripts/lib/campaign-status/run-state.ts",
+      "reason": "Handled behaviour, not a gate: names the leftover sleep_mode block the launch summary warns about and ignores (ADR-059 amendment)"
+    },
+    {
+      "key": "sleep_mode",
+      "path": "scripts/lib/campaign-status/types.ts",
+      "reason": "Handled behaviour, not a gate: names the leftover sleep_mode block the launch summary warns about and ignores (ADR-059 amendment)"
+    },
+    {
+      "key": "sleep_mode",
+      "path": "scripts/lib/campaign-status/decide-round.ts",
+      "reason": "Handled behaviour, not a gate: names the leftover sleep_mode block the launch summary warns about and ignores (ADR-059 amendment)"
+    },
+    {
+      "key": "sleep_mode",
+      "path": "scripts/lib/campaign-status/pending-decisions.ts",
+      "reason": "Handled behaviour, not a gate: names the leftover sleep_mode block the launch summary warns about and ignores (ADR-059 amendment)"
+    },
+    {
+      "key": "sleep_mode",
+      "path": "scripts/lib/campaign-status/launch-config-rows.ts",
+      "reason": "Handled behaviour, not a gate: names the leftover sleep_mode block the launch summary warns about and ignores (ADR-059 amendment)"
+    }
+  ]
+}
+<!-- GENERATED by scripts/build.ts from src/references/retired-config-keys.json — do not hand-edit -->

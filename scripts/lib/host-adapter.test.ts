@@ -13,12 +13,12 @@ import {
 } from './host-adapter.ts';
 
 describe('HostAdapter registry and host matrix', () => {
-  test('registers the six supported hosts and derives CLI choice strings', () => {
-    const expectedHosts = Object.keys({ antigravity: 1, claude: 1, cursor: 1, generic: 1, grokbot: 1, unharnessed: 1 }).sort();
+  test('registers the seven supported hosts and derives CLI choice strings', () => {
+    const expectedHosts = Object.keys({ antigravity: 1, claude: 1, cursor: 1, generic: 1, grokbot: 1, pi: 1, unharnessed: 1 }).sort();
     expect(Object.keys(CONFIGURED_HOSTS).sort()).toEqual(expectedHosts);
     expect(Object.keys(HOST_ADAPTERS).sort()).toEqual(Object.keys(CONFIGURED_HOSTS).sort());
-    expect(HOST_CHOICES_PIPE).toBe('claude|cursor|antigravity|grokbot|unharnessed|generic');
-    expect(HOST_CHOICES_LIST).toBe('claude, cursor, antigravity, grokbot, unharnessed, or generic');
+    expect(HOST_CHOICES_PIPE).toBe('claude|cursor|antigravity|grokbot|unharnessed|pi|generic');
+    expect(HOST_CHOICES_LIST).toBe('claude, cursor, antigravity, grokbot, unharnessed, pi, or generic');
   });
 
   test('isConfiguredHost accepts all six supported hosts and rejects unknown or arbitrary strings', () => {
@@ -51,6 +51,21 @@ describe('HostAdapter registry and host matrix', () => {
     expect(detectHostFromAdapters({ GROKBOT: '1' })).toBe('grokbot');
     expect(detectHostFromAdapters({ GROKBOT_AGENT: '1' })).toBe('grokbot');
     expect(detectHostAdapter({})).toBeNull();
+  });
+
+  test('pi is explicit-only: no env marker selects it, and it ranks after grokbot and before generic', () => {
+    expect(detectHostFromAdapters({ PI_CODING_AGENT: 'true' })).toBe('unknown');
+    expect(detectHostFromAdapters({ PI_CODING_AGENT_DIR: '/home/u/.pi/agent' })).toBe('unknown');
+    const { antigravity, grokbot, pi, generic } = HOST_ADAPTERS;
+    expect(antigravity.detectPriority).toBeLessThan(grokbot.detectPriority);
+    expect(grokbot.detectPriority).toBeLessThan(pi.detectPriority);
+    expect(pi.detectPriority).toBeLessThan(generic.detectPriority);
+    expect(getHostAdapter('pi')?.id).toBe('pi');
+    expect(pi.detectSurface).toBeUndefined();
+    expect(pi.usage.kind).toBe('none');
+    expect(pi.usage.usesRateLimitCache).toBe(false);
+    expect(pi.usage.unavailableReason).toContain('--usage-file');
+    expect(pi.spawn).toEqual({ patternWhenNativeFanOut: 'C', supportsProjectThread: false });
   });
 
   test('unharnessed kernel markers win over host markers leaked from a parent terminal', () => {
@@ -97,7 +112,7 @@ describe('HostAdapter registry and host matrix', () => {
       supportsProjectThread: false,
       builtInTools: ['agent', 'background-agents'],
     });
-    for (const host of ['claude', 'cursor', 'antigravity', 'grokbot', 'generic'] as const) {
+    for (const host of ['claude', 'cursor', 'antigravity', 'grokbot', 'pi', 'generic'] as const) {
       expect(HOST_ADAPTERS[host].spawn.builtInTools).toBeUndefined();
     }
   });
