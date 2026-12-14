@@ -177,6 +177,49 @@ const rewriteArchivedMetadata = (content: string, today: string): string => {
   return match[1] + block + content.slice(match[0].length - match[3].length);
 };
 
+// A target with a scheme (`https:`, `mailto:`), a leading `/` or only a `#fragment` does not depend on
+// the doc's directory; every other link target does.
+const isDirRelativeTarget = (target: string): boolean =>
+  target !== '' && !target.startsWith('#') && !target.startsWith('/') && !/^[a-z][a-z0-9+.-]*:/i.test(target);
+
+/** Re-expresses `target`, relative to `fromDir`, relative to `toDir` (repo-relative POSIX dirs), keeping any `#`/`?` suffix. */
+const rebaseLinkTarget = (target: string, fromDir: string, toDir: string): string => {
+  if (!isDirRelativeTarget(target)) return target;
+  const cut = target.search(/[#?]/);
+  const file = cut === -1 ? target : target.slice(0, cut);
+  const suffix = cut === -1 ? '' : target.slice(cut);
+  if (file === '') return target;
+  return path.posix.relative(toDir, path.posix.join(fromDir, file)) + suffix;
+};
+
+/**
+ * The archive move puts a doc one directory deeper, so its body's directory-relative links
+ * (inline `](t)`, images, and `[id]: t` definitions) are rebased to resolve to the same files.
+ * Frontmatter paths are repo-rooted and fenced code is literal, so neither is touched.
+ */
+const rebaseBodyLinks = (content: string, fromRel: string, toRel: string): string => {
+  const fromDir = path.posix.dirname(fromRel);
+  const toDir = path.posix.dirname(toRel);
+  const match = FRONTMATTER_RE.exec(content);
+  const head = match ? match[0] : '';
+  let inFence = false;
+  const body = content
+    .slice(head.length)
+    .split('\n')
+    .map((line) => {
+      if (/^\s*(```|~~~)/.test(line)) {
+        inFence = !inFence;
+        return line;
+      }
+      if (inFence) return line;
+      const def = line.match(/^(\s{0,3}\[[^\]]+\]:\s*<?)([^\s>]+)(.*)$/);
+      if (def) return `${def[1]}${rebaseLinkTarget(def[2], fromDir, toDir)}${def[3]}`;
+      return line.replace(/(\]\(\s*<?)([^\s)>]+)/g, (_, open: string, target: string) => `${open}${rebaseLinkTarget(target, fromDir, toDir)}`);
+    })
+    .join('\n');
+  return head + body;
+};
+
 const rewriteSupersedesAndRelated = (content: string, rewrites: Map<string, string>): string => {
   if (rewrites.size === 0) return content;
   const match = FRONTMATTER_RE.exec(content);
@@ -221,8 +264,8 @@ const rewriteSupersedesAndRelated = (content: string, rewrites: Map<string, stri
 
 /**
  * Applies a previously computed `ArchivePlan`: moves archivable docs to `documentation/_archive/`,
- * sets `status: archived` and `last_updated`, rewrites `supersedes:`/`related:` references outside
- * `decisions/**`, and updates `documentation/INDEX.md` when regenerable (else emits `index_deltas`).
+ * sets `status: archived` and `last_updated`, rebases each moved doc's relative body links
+ * (`rebaseBodyLinks`), rewrites `supersedes:`/`related:` references outside `decisions/**`, and updates `documentation/INDEX.md` when regenerable (else emits `index_deltas`).
  */
 export const applyArchive = (
   repoRoot: string,
@@ -251,7 +294,7 @@ export const applyArchive = (
       continue;
     }
 
-    const updated = rewriteArchivedMetadata(fs.readFileSync(fromAbs, 'utf-8'), today);
+    const updated = rebaseBodyLinks(rewriteArchivedMetadata(fs.readFileSync(fromAbs, 'utf-8'), today), item.from, item.to);
     fs.mkdirSync(path.dirname(toAbs), { recursive: true });
     fs.writeFileSync(toAbs, updated, 'utf-8');
     fs.unlinkSync(fromAbs);
