@@ -129,6 +129,17 @@ describe('migrateConfigFile', () => {
     });
   });
 
+  test('refuses a config that is not a JSON object with one line naming the file, writing nothing', () => {
+    for (const text of ['null', '[]', '5', '"x"']) {
+      withTempDir('config-migrate-', (dir) => {
+        const file = write(dir, text);
+        expect(() => migrateConfigFile({ campaignDir: dir, registry: REGISTRY, now: NOW })).toThrow(`${file}: not a JSON object`);
+        expect(fs.readFileSync(file, 'utf-8')).toBe(text);
+        expect(fs.existsSync(path.join(dir, 'archive'))).toBe(false);
+      });
+    }
+  });
+
   test('refuses a config missing a required key and writes nothing', () => {
     withTempDir('config-migrate-', (dir) => {
       const file = write(dir, JSON.stringify({ old_flag: true }));

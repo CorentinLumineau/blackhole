@@ -1,4 +1,5 @@
 import { writeGovernanceActive } from '../merge-gate/review-artifact.ts';
+import { isObject } from '../worker-json/predicates.ts';
 import { MERGE_MODES } from '../stack-lifecycle.ts';
 import { parallelMaxOf, resolveBudgetSettings } from './budget.ts';
 import { usageCapsPatch } from './launch-summary.ts';
@@ -10,8 +11,6 @@ import type { LaunchOverrides } from './types.ts';
 // overridden copy feeds `buildLaunchSummary` and is never written back.
 
 type Config = Record<string, unknown>;
-
-const asObject = (v: unknown): Config => (v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Config) : {});
 
 /** Flag names in the order `overridden` lists them. */
 const FLAG_ORDER: ReadonlyArray<readonly [keyof LaunchOverrides, string]> = [
@@ -37,11 +36,11 @@ export function applyLaunchOverrides(config: Config, overrides: LaunchOverrides)
   if (overrides.scopeLabels !== undefined) out.scope_labels = [...overrides.scopeLabels];
   if (overrides.parallelMax !== undefined) out.parallel_max = overrides.parallelMax;
   if (overrides.usageBudget !== undefined || overrides.stopWorkersAt !== undefined) {
-    const current = asObject(out.usage_budget);
+    const current = (isObject(out.usage_budget) ? out.usage_budget : {});
     out.usage_budget = usageCapsPatch({ enabled: overrides.usageBudget ?? current.enabled === true, stopWorkersAt: overrides.stopWorkersAt ?? null }, current);
   }
-  if (overrides.kaizen !== undefined) out.kaizen = { ...asObject(out.kaizen), enabled: overrides.kaizen };
-  if (overrides.staging !== undefined) out.docs_governance = { ...asObject(out.docs_governance), enabled: overrides.staging };
+  if (overrides.kaizen !== undefined) out.kaizen = { ...(isObject(out.kaizen) ? out.kaizen : {}), enabled: overrides.kaizen };
+  if (overrides.staging !== undefined) out.docs_governance = { ...(isObject(out.docs_governance) ? out.docs_governance : {}), enabled: overrides.staging };
   return { config: out, overridden: FLAG_ORDER.filter(([key]) => overrides[key] !== undefined).map(([, flag]) => flag) };
 }
 
@@ -84,7 +83,7 @@ export function effectiveConfig(config: Config, overridden: string[]): Effective
     parallel_max: parallelMaxOf(config),
     'usage_budget.enabled': budget?.enabled ?? false,
     'usage_budget.five_hour.stop_workers_at': budget?.five_hour.stop_workers_at ?? null,
-    'kaizen.enabled': asObject(config.kaizen).enabled === true,
+    'kaizen.enabled': (isObject(config.kaizen) ? config.kaizen : {}).enabled === true,
     'docs_governance.enabled': writeGovernanceActive(config.docs_governance),
     'decisions.mode': decisionsMode(config),
     overridden,
