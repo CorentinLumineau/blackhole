@@ -615,6 +615,7 @@
 | reviews/review-fix-catchup-the-5-hour-cap-overrides-the-launch-summary-accepts-never-reach-usag.md | Review artifact for issue #2123 (LGTM) | review | current | on file change |
 | reviews/review-fix-cleanup-list-merged-gitlab-mrs-for-the-closed-state-and-map-head-sha-and-tar.md | Review artifact for issue #1819 (LGTM) | review | current | on file change |
 | reviews/review-fix-config-registration-parent-key-coverage-for-nested-config-blocks-router-conf.md | Review artifact for issue #707 (LGTM, 1 deferred WARN) | review | current | on file change |
+| reviews/review-fix-decide-campaign-record-decision-pushes-state-commits-straight-to-the-target.md | Review artifact for issue #2348 (LGTM) | review | current | on file change |
 | reviews/review-fix-decisions-journal-breaks-same-day-ties-as-text-so-owner-decisions-list-oldes.md | Review artifact for issue #2074 (LGTM) | review | current | on file change |
 | reviews/review-fix-decisions-route-rationale-and-roadmap-why-cell-show-security-text-2073-withh.md | Review artifact for issue #2077 (LGTM) | review | current | on file change |
 | reviews/review-fix-decisions-the-journal-shows-the-pareto-rationale-of-an-issue-filed-from-a-v.md | Review artifact for issue #2073 (LGTM) | review | current | on file change |
