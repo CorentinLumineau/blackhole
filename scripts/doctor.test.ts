@@ -96,6 +96,16 @@ describe('checkRetiredConfigKeys (D-CONFIG-03)', () => {
     expect(exitCodeFromChecks([check])).toBe(0);
   });
 
+  test('a registry that cannot be loaded is an advisory WARN row, never a crash or a block', () => {
+    const check = checkRetiredConfigKeys({ repo: 'owner/repo' }, undefined, () => {
+      throw new Error('retired-config-keys.json not found under /x');
+    });
+    expect(check).toMatchObject({ id: 'D-CONFIG-03', severity: 'WARN', ok: false });
+    expect(check.detail).toContain('retired config keys unreadable');
+    expect(check.detail).toContain('not found under /x');
+    expect(exitCodeFromChecks([check])).toBe(0);
+  });
+
   test('runDoctorChecks emits D-CONFIG-03 as WARN for a valid config with retired keys', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-retired-'));
     try {
