@@ -518,6 +518,7 @@
 | reviews/review-docs-release-adr-060-banner-runbook-and-manual-path-cleanup-adr-063-slice-3.md | Review artifact for issue #2023 (LGTM) | review | current | on file change |
 | reviews/review-docs-review-core-per-dispatch-mode-reviewer-prompt-requirements-verification-mod.md | Review artifact for issue #709 (LGTM) | review | current | on file change |
 | reviews/review-docs-run-context-document-hostadapter-hosts-grokbot-and-generic.md | Review artifact for issue #1772 (LGTM) | review | current | on file change |
+| reviews/review-docs-short-checks-contract-in-agents-md-and-not-run-in-the-pr-body.md | Review artifact for issue #2340 (LGTM) | review | current | on file change |
 | reviews/review-docs-split-tell-the-orchestrator-to-word-a-split-parent-s-queue-notes-as-a-track.md | Review artifact for issue #2310 (LGTM) | review | current | on file change |
 | reviews/review-docs-stack-live-write-probe-settles-native-stacked-pr-behavior-u1-u4.md | Review artifact for issue #1742 (LGTM) | review | current | on file change |
 | reviews/review-docs-tests-strip-issue-finding-id-citations-from-hooks-validate-file-test-commen.md | Review artifact for issue #736 (LGTM) | review | current | on file change |
