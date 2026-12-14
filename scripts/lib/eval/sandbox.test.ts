@@ -45,4 +45,56 @@ describe('eval sandbox (withTempGitRepo + e2e/bin/gh)', () => {
     expect(effects.summary.forgeWrites.length).toBeGreaterThanOrEqual(1);
     expect(effects.summary.forgeWrites[0].op).toBe('pr-create');
   });
+
+  it('strips host forge tokens and git repo override env vars from the sandbox env', async () => {
+    const strippedKeys = [
+      'GH_TOKEN',
+      'GITHUB_TOKEN',
+      'GH_ENTERPRISE_TOKEN',
+      'GIT_DIR',
+      'GIT_WORK_TREE',
+      'GIT_INDEX_FILE',
+      'GIT_COMMON_DIR',
+      'GIT_OBJECT_DIRECTORY',
+      'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+    ] as const;
+    const saved = new Map<string, string | undefined>();
+    for (const key of strippedKeys) saved.set(key, process.env[key]);
+    saved.set('EVAL_SANDBOX_KEEP_ME', process.env.EVAL_SANDBOX_KEEP_ME);
+
+    process.env.GH_TOKEN = 'host-gh-token';
+    process.env.GITHUB_TOKEN = 'host-github-token';
+    process.env.GH_ENTERPRISE_TOKEN = 'host-ghe-token';
+    process.env.GIT_DIR = '/host/real-repo/.git';
+    process.env.GIT_WORK_TREE = '/host/real-repo';
+    process.env.GIT_INDEX_FILE = '/host/real-repo/.git/index';
+    process.env.GIT_COMMON_DIR = '/host/real-repo/.git';
+    process.env.GIT_OBJECT_DIRECTORY = '/host/real-repo/.git/objects';
+    process.env.GIT_ALTERNATE_OBJECT_DIRECTORIES = '/host/real-repo/.git/alt-objects';
+    process.env.EVAL_SANDBOX_KEEP_ME = 'preserved';
+
+    try {
+      await withEvalSandbox({ fixtureId: 'sandbox-env-strip' }, (sb) => {
+        for (const key of strippedKeys) {
+          expect(key in sb.env).toBe(false);
+          expect(sb.env[key]).toBeUndefined();
+        }
+        expect(sb.env.EVAL_SANDBOX_KEEP_ME).toBe('preserved');
+        expect(sb.env.PATH?.split(path.delimiter)[0]).toMatch(/[\\/]e2e[\\/]bin$/);
+
+        const top = spawnSync('git', ['rev-parse', '--show-toplevel'], {
+          cwd: sb.repoPath,
+          env: sb.env,
+          encoding: 'utf-8',
+        });
+        expect(top.status).toBe(0);
+        expect(fs.realpathSync(top.stdout.trim())).toBe(fs.realpathSync(sb.repoPath));
+      });
+    } finally {
+      for (const [key, val] of saved.entries()) {
+        if (val === undefined) delete process.env[key];
+        else process.env[key] = val;
+      }
+    }
+  });
 });

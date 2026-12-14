@@ -23,6 +23,7 @@ import { finalizeAntigravityPluginBundle } from './build/antigravity-plugin-runt
 import { finalizeClaudePluginBundle } from './build/claude-plugin-runtime.ts';
 import { finalizeAgentPluginsBundle, finalizeCodexBundle } from './build/plugin-runtime.ts';
 import { makeTempDir } from './fs.ts';
+import { GIT_REPO_ENV_VARS } from './git-env-guard.ts';
 
 // ADR-007 R6 — shared bun:test fixture kit: distribution-tree population, temp-dir lifecycle, and
 // (since #447) the PreToolUse hook subprocess harness. Delegates to lib/build compile/manifest
@@ -161,8 +162,17 @@ export const expectLinearTime = <T>(options: {
  * proceeding against a repo that isn't in the state the caller believes (#756/#747: a masked
  * `git commit` failure surfaced only as an unrelated downstream `fs.realpathSync` ENOENT).
  * Named, signature and message shape reused so one `runGit` exists (V-INT-01/V-INT-02); `encoding: 'utf-8'` makes `stderr` a plain string. */
+const cleanGitEnv = (): NodeJS.ProcessEnv => {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  for (const name of GIT_REPO_ENV_VARS) delete env[name];
+  delete env.GIT_COMMON_DIR;
+  delete env.GIT_OBJECT_DIRECTORY;
+  delete env.GIT_ALTERNATE_OBJECT_DIRECTORIES;
+  return env;
+};
+
 export const runGit = (cwd: string, args: string[]): void => {
-  const result = spawnSync('git', args, { cwd, encoding: 'utf-8' });
+  const result = spawnSync('git', args, { cwd, encoding: 'utf-8', env: cleanGitEnv() });
   if (result.error) {
     throw new Error(`git ${args.join(' ')} failed in ${cwd}: ${result.error.message}`);
   }
@@ -175,7 +185,7 @@ export const runGit = (cwd: string, args: string[]): void => {
 // propagating — throwing here would replace that real failure with a cleanup error instead of
 // surfacing it, so this warns instead of using `runGit`.
 const warnGitCleanup = (cwd: string, args: string[]): void => {
-  const result = spawnSync('git', args, { cwd, encoding: 'utf-8' });
+  const result = spawnSync('git', args, { cwd, encoding: 'utf-8', env: cleanGitEnv() });
   if (result.error || result.status !== 0) {
     console.error(`git ${args.join(' ')} cleanup failed in ${cwd}: ${result.error?.message ?? result.stderr}`);
   }
