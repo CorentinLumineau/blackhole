@@ -352,6 +352,40 @@ describe('doc-curate lib (planArchive & applyArchive)', () => {
     expect(moved).toContain('[def]: ../../decisions/ADR-012-y.md');
   });
 
+  test('link rebase keeps CRLF, footnotes, code spans, spaced <targets> and mixed fences intact', () => {
+    const repo = makeRepo();
+    const body = [
+      'Inline [a](../decisions/A.md) and `[code](../decisions/A.md)` span.',
+      'Spaced [s](<../reference/my doc.md>).',
+      '[^1]: See the docs.',
+      '[ref]: <../decisions/B.md> "Title"',
+      '````md',
+      '~~~',
+      '[in-fence](../decisions/A.md)',
+      '````',
+      '[after](../decisions/C.md)',
+      '',
+    ].join('\r\n');
+    write(
+      repo,
+      'documentation/brainstorms/crlf.md',
+      makeDoc(
+        { type: 'brainstorm', status: 'deprecated', review_trigger: '"on release"', created: '2026-01-01', last_updated: daysAgoIso(now, window + 1) },
+        body,
+      ),
+    );
+
+    applyArchive(repo, planArchive(repo, now), now);
+
+    const moved = readFile(repo, 'documentation/_archive/brainstorms/crlf.md');
+    expect(moved).toContain('Inline [a](../../decisions/A.md) and `[code](../decisions/A.md)` span.\r\n');
+    expect(moved).toContain('Spaced [s](<../../reference/my doc.md>).\r\n');
+    expect(moved).toContain('[^1]: See the docs.\r\n');
+    expect(moved).toContain('[ref]: <../../decisions/B.md> "Title"\r\n');
+    expect(moved).toContain('[in-fence](../decisions/A.md)\r\n');
+    expect(moved).toContain('[after](../../decisions/C.md)\r\n');
+  });
+
   test('leaves foreign root INDEX.md byte-identical and returns non-empty index_deltas', () => {
     const repo = makeRepo();
     const staleDate = daysAgoIso(now, window + 5);

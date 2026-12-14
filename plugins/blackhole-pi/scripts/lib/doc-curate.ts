@@ -192,30 +192,48 @@ const rebaseLinkTarget = (target: string, fromDir: string, toDir: string): strin
   return path.posix.relative(toDir, path.posix.join(fromDir, file)) + suffix;
 };
 
+// `<target>` may hold spaces; a bare target ends at whitespace (or `)` inline).
+const rebaseMaybeAngled = (raw: string, fromDir: string, toDir: string): string =>
+  raw.startsWith('<') && raw.endsWith('>') ? `<${rebaseLinkTarget(raw.slice(1, -1), fromDir, toDir)}>` : rebaseLinkTarget(raw, fromDir, toDir);
+
+const FENCE_RE = /^ {0,3}(`{3,}|~{3,})/;
+const LINK_DEF_RE = /^( {0,3}\[(?!\^)[^\]]+\]:[ \t]*)(<[^>]*>|\S+)(.*)$/;
+const INLINE_TARGET_RE = /(\]\([ \t]*)(<[^>]*>|[^\s)]+)/g;
+
 /**
  * The archive move puts a doc one directory deeper, so its body's directory-relative links
  * (inline `](t)`, images, and `[id]: t` definitions) are rebased to resolve to the same files.
- * Frontmatter paths are repo-rooted and fenced code is literal, so neither is touched.
+ * Frontmatter paths are repo-rooted, and fenced code, inline code spans and `[^n]:` footnotes are
+ * literal, so none is touched. Raw HTML `src`/`href` attributes are not rebased.
  */
 const rebaseBodyLinks = (content: string, fromRel: string, toRel: string): string => {
   const fromDir = path.posix.dirname(fromRel);
   const toDir = path.posix.dirname(toRel);
   const match = FRONTMATTER_RE.exec(content);
   const head = match ? match[0] : '';
-  let inFence = false;
+  let fence: string | null = null;
+  const rebaseLine = (line: string): string => {
+    const opener = line.match(FENCE_RE)?.[1];
+    if (fence !== null) {
+      if (opener && opener[0] === fence[0] && opener.length >= fence.length && line.trim() === opener) fence = null;
+      return line;
+    }
+    if (opener) {
+      fence = opener;
+      return line;
+    }
+    const def = line.match(LINK_DEF_RE);
+    if (def) return `${def[1]}${rebaseMaybeAngled(def[2], fromDir, toDir)}${def[3]}`;
+    // Odd segments of the split are inline code spans, left literal.
+    return line
+      .split(/(`+[^`]*`+)/)
+      .map((part, i) => (i % 2 === 1 ? part : part.replace(INLINE_TARGET_RE, (_, open: string, target: string) => `${open}${rebaseMaybeAngled(target, fromDir, toDir)}`)))
+      .join('');
+  };
   const body = content
     .slice(head.length)
     .split('\n')
-    .map((line) => {
-      if (/^\s*(```|~~~)/.test(line)) {
-        inFence = !inFence;
-        return line;
-      }
-      if (inFence) return line;
-      const def = line.match(/^(\s{0,3}\[[^\]]+\]:\s*<?)([^\s>]+)(.*)$/);
-      if (def) return `${def[1]}${rebaseLinkTarget(def[2], fromDir, toDir)}${def[3]}`;
-      return line.replace(/(\]\(\s*<?)([^\s)>]+)/g, (_, open: string, target: string) => `${open}${rebaseLinkTarget(target, fromDir, toDir)}`);
-    })
+    .map((line) => (line.endsWith('\r') ? `${rebaseLine(line.slice(0, -1))}\r` : rebaseLine(line)))
     .join('\n');
   return head + body;
 };
