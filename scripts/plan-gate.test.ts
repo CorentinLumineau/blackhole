@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from './lib/fs.ts';
@@ -66,5 +67,57 @@ describe('plan-gate CLI', () => {
   test('exit 0 with no plan when the route needs no gate; exit 2 on bad usage', () => {
     expect(run(7, {}).exitCode).toBe(0);
     expect(Bun.spawnSync(['bun', 'run', script, '--issue', '7'], { stderr: 'pipe' }).exitCode).toBe(2);
+  });
+
+  test('exit 1 when plan_base_commit is on an unmerged checkpoint branch and exit 0 when it is on origin/main', () => {
+    const git = (repo: string, args: string[]) =>
+      spawnSync('git', ['-C', repo, ...args], {
+        encoding: 'utf-8',
+        env: {
+          ...process.env,
+          GIT_AUTHOR_NAME: 'test',
+          GIT_AUTHOR_EMAIL: 'test@example.com',
+          GIT_COMMITTER_NAME: 'test',
+          GIT_COMMITTER_EMAIL: 'test@example.com',
+        },
+      });
+    const origin = makeTempDir('plan-gate-origin');
+    const repo = makeTempDir('plan-gate-repo');
+    try {
+      spawnSync('git', ['init', '--bare', '--initial-branch', 'main', origin]);
+      git(repo, ['init', '--initial-branch', 'main']);
+      git(repo, ['remote', 'add', 'origin', origin]);
+      git(repo, ['commit', '--allow-empty', '-m', 'chore: root']);
+      git(repo, ['push', 'origin', 'main']);
+      const mainSha = git(repo, ['rev-parse', 'origin/main']).stdout.trim();
+
+      git(repo, ['checkout', '-b', 'claude/campaign-checkpoint-2026-12-14']);
+      git(repo, ['commit', '--allow-empty', '-m', 'docs(campaign): checkpoint']);
+      const checkpointSha = git(repo, ['rev-parse', 'HEAD']).stdout.trim();
+
+      const campaignDir = path.join(repo, '.blackhole');
+      fs.mkdirSync(path.join(campaignDir, 'plans'), { recursive: true });
+      fs.writeFileSync(path.join(campaignDir, 'config.json'), JSON.stringify({ target_branch: 'main' }));
+      fs.writeFileSync(path.join(campaignDir, 'queue.json'), JSON.stringify({ issues: { '7': { size: null, labels: [] } } }));
+
+      const planPath = path.join(campaignDir, 'plans', 'issue-7.md');
+      fs.writeFileSync(planPath, `---\nissue: 7\nplan_base_commit: ${checkpointSha}\nui_gate: approved\n---\n# Plan\n`);
+      const bad = Bun.spawnSync(
+        ['bun', 'run', script, '--issue', '7', '--campaign-dir', campaignDir, '--ui', 'true', '--security-review-required', 'false'],
+        { stderr: 'pipe', stdout: 'pipe' },
+      );
+      expect(bad.exitCode).toBe(1);
+      expect(bad.stderr.toString()).toContain('not an ancestor of origin/main');
+
+      fs.writeFileSync(planPath, `---\nissue: 7\nplan_base_commit: ${mainSha}\nui_gate: approved\n---\n# Plan\n`);
+      const ok = Bun.spawnSync(
+        ['bun', 'run', script, '--issue', '7', '--campaign-dir', campaignDir, '--ui', 'true', '--security-review-required', 'false'],
+        { stderr: 'pipe', stdout: 'pipe' },
+      );
+      expect(ok.exitCode).toBe(0);
+    } finally {
+      fs.rmSync(origin, { recursive: true, force: true });
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
   });
 });

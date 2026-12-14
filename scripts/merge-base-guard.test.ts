@@ -292,3 +292,77 @@ describe('merge-base-guard CLI — verification that could not run', () => {
     });
   });
 });
+
+describe('merge-base-guard CLI — plan-base mode (issue #2362)', () => {
+  const planBase = (extra: string[]) => runGuard(['--mode', 'plan-base', ...extra]);
+
+  test('exits 0 when plan_base_commit is an ancestor of origin/main even while HEAD is on a checkpoint branch', () => {
+    withOriginBackedRepo(({ repo }) => {
+      const mainSha = git(repo, ['rev-parse', 'origin/main']).stdout.trim();
+      git(repo, ['checkout', '-b', 'claude/campaign-checkpoint-2026-12-14']);
+      git(repo, ['commit', '--allow-empty', '-m', 'docs(campaign): checkpoint']);
+
+      const result = planBase(['--base-commit', mainSha, '--target-branch', 'main', '--repo-root', repo]);
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain('ok');
+    });
+  });
+
+  test('exits 1 when plan_base_commit is on an unmerged checkpoint branch not on origin/main', () => {
+    withOriginBackedRepo(({ repo }) => {
+      git(repo, ['checkout', '-b', 'claude/campaign-checkpoint-2026-12-14']);
+      git(repo, ['commit', '--allow-empty', '-m', 'docs(campaign): checkpoint']);
+      const checkpointSha = git(repo, ['rev-parse', 'HEAD']).stdout.trim();
+
+      const result = planBase(['--base-commit', checkpointSha, '--target-branch', 'main', '--repo-root', repo]);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('not an ancestor of origin/main');
+    });
+  });
+
+  test('fetches origin/main before checking so a commit landed remotely passes', () => {
+    withOriginBackedRepo(({ repo, origin }) => {
+      withTempDir('merge-base-guard-plan-pub', (publisher) => {
+        spawnSync('git', ['clone', origin, publisher], { encoding: 'utf-8' });
+        git(publisher, ['commit', '--allow-empty', '-m', 'feat: remote main tip']);
+        git(publisher, ['push', 'origin', 'main']);
+        const remoteMainSha = git(publisher, ['rev-parse', 'HEAD']).stdout.trim();
+
+        const result = planBase(['--base-commit', remoteMainSha, '--target-branch', 'main', '--repo-root', repo]);
+        expect(result.status).toBe(0);
+      });
+    });
+  });
+
+  test('exits 2 on missing flags, relative --repo-root, or dash-leading --base-commit/--target-branch', () => {
+    withOriginBackedRepo(({ repo }) => {
+      expect(planBase(['--target-branch', 'main', '--repo-root', repo]).status).toBe(2);
+      expect(planBase(['--base-commit', 'abc1234', '--target-branch', 'main', '--repo-root', 'rel']).status).toBe(2);
+      expect(planBase(['--base-commit', '-q', '--target-branch', 'main', '--repo-root', repo]).status).toBe(2);
+      expect(planBase(['--base-commit', 'abc1234', '--target-branch', '-q', '--repo-root', repo]).status).toBe(2);
+    });
+  });
+
+  test('exits 3 when target branch does not exist on origin', () => {
+    withOriginBackedRepo(({ repo }) => {
+      const mainSha = git(repo, ['rev-parse', 'origin/main']).stdout.trim();
+      const result = planBase(['--base-commit', mainSha, '--target-branch', 'no-such-branch', '--repo-root', repo]);
+      expect(result.status).toBe(3);
+      expect(result.stderr).toContain('verification could not run');
+    });
+  });
+
+  test('in a remoteless repo, validates against local target branch (exit 0 on main, exit 1 on checkpoint branch)', () => {
+    withRemotelessRepo((repo) => {
+      const mainSha = git(repo, ['rev-parse', 'main']).stdout.trim();
+      git(repo, ['checkout', '-b', 'claude/campaign-checkpoint-2026-12-14']);
+      git(repo, ['commit', '--allow-empty', '-m', 'docs(campaign): checkpoint']);
+      const checkpointSha = git(repo, ['rev-parse', 'HEAD']).stdout.trim();
+
+      expect(planBase(['--base-commit', mainSha, '--target-branch', 'main', '--repo-root', repo]).status).toBe(0);
+      const bad = planBase(['--base-commit', checkpointSha, '--target-branch', 'main', '--repo-root', repo]);
+      expect(bad.status).toBe(1);
+      expect(bad.stderr).toContain('not an ancestor of main');
+    });
+  });
+});

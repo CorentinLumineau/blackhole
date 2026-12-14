@@ -5,7 +5,7 @@ Write to `plans/<issue-N>.md` in this format:
 ```markdown
 ---
 issue: #<Issue Number>
-plan_base_commit: <Short SHA of HEAD>
+plan_base_commit: <SHA of origin/<target_branch>>
 track: quick | standard
 task_type: bugfix | null
 threat_screen_passed: true | null
@@ -148,7 +148,7 @@ Write to `plans/<issue-N>.md` in this format:
 ```markdown
 ---
 issue: #<Issue Number>
-plan_base_commit: <Short SHA of HEAD>
+plan_base_commit: <SHA of origin/<target_branch>>
 track: skip
 route: <spawn-context route metadata, or null if not provided>
 ---
@@ -176,7 +176,7 @@ Track prose above, same order:
 ```markdown
 ---
 issue: #<Issue Number>
-plan_base_commit: <Short SHA of HEAD>
+plan_base_commit: <SHA of origin/<target_branch>>
 track: design
 related: [<documentation path>, ...]  # optional — same advisory lookup
 ---

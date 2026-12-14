@@ -6,11 +6,13 @@ import {
   verifyPostMergeLanding,
 } from './lib/merge-gate/merge-base.ts';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { checkPlanBaseAncestry, isSafeGitRef } from './lib/plan-base.ts';
 
 function usage(): never {
   console.error(
     'Usage: bun run --cwd <abs repo-root> scripts/merge-base-guard.ts --mode pre-merge --base-ref <name> --target-branch <name> [--stacked-into <name>]\n' +
-      '       bun run --cwd <abs repo-root> scripts/merge-base-guard.ts --mode post-merge --pr <N> --target-branch <name> --repo-root <abs repo-root> [--attempts <N>] [--interval-ms <N>]',
+      '       bun run --cwd <abs repo-root> scripts/merge-base-guard.ts --mode post-merge --pr <N> --target-branch <name> --repo-root <abs repo-root> [--attempts <N>] [--interval-ms <N>]\n' +
+      '       bun run --cwd <abs repo-root> scripts/merge-base-guard.ts --mode plan-base --base-commit <sha> --target-branch <name> --repo-root <abs repo-root>',
   );
   process.exit(2);
 }
@@ -41,7 +43,7 @@ function requireOk(result: { status: number | null }, what: string): void {
 // `for (i = 2; i += 2)` loop structurally rejected any token outside a clean --key/value
 // alternation, including an unrecognized flag; restored explicitly here since parseFlags has no
 // such structural check on its own.
-const KNOWN_KEYS = ['mode', 'base-ref', 'target-branch', 'stacked-into', 'pr', 'repo-root', 'attempts', 'interval-ms'];
+const KNOWN_KEYS = ['mode', 'base-ref', 'base-commit', 'target-branch', 'stacked-into', 'pr', 'repo-root', 'attempts', 'interval-ms'];
 
 function parseArgs(argv: string[]): Record<string, string> {
   const flags = parseFlags(argv.slice(2));
@@ -145,10 +147,49 @@ function runPostMerge(args: Record<string, string>): void {
   console.log(`merge-base-guard: ok — PR #${prNumber} landed on ${branch} (attempt ${result.attempts})`);
 }
 
+function runPlanBase(args: Record<string, string>): void {
+  const baseCommit = args['base-commit'];
+  const branch = args['target-branch'];
+  const repoRoot = args['repo-root'];
+  if (!baseCommit || !branch || !repoRoot) usage();
+  if (!path.isAbsolute(repoRoot)) usage();
+  if (!isSafeGitRef(baseCommit)) {
+    console.error(`merge-base-guard: refusing invalid --base-commit: ${baseCommit}`);
+    usage();
+  }
+  if (!isSafeGitRef(branch)) {
+    console.error(`merge-base-guard: refusing invalid --target-branch: ${branch}`);
+    usage();
+  }
+  if (git(repoRoot, ['rev-parse', '--git-dir']).status !== 0) {
+    console.error(`merge-base-guard: verification could not run — not a git repository: ${repoRoot}`);
+    process.exit(3);
+  }
+  if (git(repoRoot, ['remote', 'get-url', 'origin']).status === 0) {
+    const fetched = git(repoRoot, ['fetch', 'origin', branch]);
+    if (fetched.status !== 0) {
+      console.error(`merge-base-guard: verification could not run — git fetch origin ${branch} failed (exit ${fetched.status ?? 'signal'})`);
+      process.exit(3);
+    }
+  }
+  const ref = resolveBranchRef(repoRoot, branch);
+  if (ref === null) {
+    console.error(`merge-base-guard: verification could not run — branch ${branch} does not resolve in ${repoRoot}`);
+    process.exit(3);
+  }
+  const result = checkPlanBaseAncestry({ repoRoot, baseCommit, targetBranch: branch });
+  if (!result.ok) {
+    console.error(`merge-base-guard: ${result.reason}`);
+    process.exit(1);
+  }
+  console.log(`merge-base-guard: ok — plan_base_commit ${baseCommit} is an ancestor of ${result.ref ?? ref}`);
+}
+
 function main(): void {
   const args = parseArgs(process.argv);
   if (args.mode === 'pre-merge') return runPreMerge(args);
   if (args.mode === 'post-merge') return runPostMerge(args);
+  if (args.mode === 'plan-base') return runPlanBase(args);
   usage();
 }
 

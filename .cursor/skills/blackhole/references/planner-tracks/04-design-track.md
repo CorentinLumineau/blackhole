@@ -168,8 +168,9 @@ the human-approval resume directive (below).
       one moment a stale citation could reach a PR without any scoring pass re-checking it:
       extract every `ADR-\d+` reference from the on-disk design note's body (same regex idiom
       `adr-supersession.check.ts`'s phrase-scan leg uses), and for each, run
-      `git -C <main-clone> diff --name-only <plan_base_commit>..HEAD --
-      documentation/decisions/ADR-{N}-*.md` — the same `git diff --name-only` idiom as
+      `git -C <main-clone> diff --name-only <plan_base_commit>..origin/<target_branch> --
+      documentation/decisions/ADR-{N}-*.md` (falling back to `HEAD` only when no `origin/<target_branch>`
+      ref exists) — the same `git diff --name-only` idiom as
       `implementer.md`'s Plan Drift Check, substituting the cited-ADR path for a Touch-Path
       glob. A drifted ADR appends a `V-ADR-07` WARN finding to `findings[]` naming it and
       recommending re-validation — **advisory only**: it never blocks promotion and never

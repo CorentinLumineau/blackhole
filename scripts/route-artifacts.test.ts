@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { runRecord } from './campaign-record.ts';
@@ -273,5 +274,59 @@ describe('route-artifacts CLI — concept-approval resolve (S1.5)', () => {
     const decisions = JSON.parse(fs.readFileSync(path.join(dir, 'owner-decisions.json'), 'utf-8'));
     expect(decisions.decisions[0].concept_approval).toBeUndefined();
     expect((await dispatch()).code).toBe(1);
+  });
+});
+
+describe('route-artifacts CLI — plan_base_commit ancestry guard (issue #2362)', () => {
+  const git = (repo: string, args: string[]) =>
+    spawnSync('git', ['-C', repo, ...args], {
+      encoding: 'utf-8',
+      env: {
+        ...process.env,
+        GIT_AUTHOR_NAME: 'test',
+        GIT_AUTHOR_EMAIL: 'test@example.com',
+        GIT_COMMITTER_NAME: 'test',
+        GIT_COMMITTER_EMAIL: 'test@example.com',
+      },
+    });
+
+  test('refuses dispatch when plan_base_commit is on an unmerged checkpoint branch and passes when it is on origin/main', async () => {
+    const origin = makeTempDir('route-artifacts-origin');
+    const repo = makeTempDir('route-artifacts-repo');
+    try {
+      spawnSync('git', ['init', '--bare', '--initial-branch', 'main', origin]);
+      git(repo, ['init', '--initial-branch', 'main']);
+      git(repo, ['remote', 'add', 'origin', origin]);
+      git(repo, ['commit', '--allow-empty', '-m', 'chore: root']);
+      git(repo, ['push', 'origin', 'main']);
+      const mainSha = git(repo, ['rev-parse', 'origin/main']).stdout.trim();
+
+      git(repo, ['checkout', '-b', 'claude/campaign-checkpoint-2026-12-14']);
+      git(repo, ['commit', '--allow-empty', '-m', 'docs(campaign): checkpoint']);
+      const checkpointSha = git(repo, ['rev-parse', 'HEAD']).stdout.trim();
+
+      const campaignDir = path.join(repo, '.blackhole');
+      fs.mkdirSync(path.join(campaignDir, 'plans'), { recursive: true });
+      fs.writeFileSync(path.join(campaignDir, 'config.json'), JSON.stringify({ target_branch: 'main', docs_governance: { enabled: false } }));
+      fs.writeFileSync(
+        path.join(campaignDir, 'findings-ledger.json'),
+        JSON.stringify({ routing_decisions: [{ id: 'R-00001', issue_ref: 7, route: {} }] }),
+      );
+
+      // Contaminated base (checkpoint HEAD) -> refused (exit 1).
+      const planPath = path.join(campaignDir, 'plans', 'issue-7.md');
+      fs.writeFileSync(planPath, `---\nissue: #7\nplan_base_commit: ${checkpointSha}\n---\n# Plan\n`);
+      const refused = await run(['--issue', '7', '--campaign-dir', campaignDir, '--phase', 'dispatch']);
+      expect(refused.code).toBe(1);
+      expect(refused.stderr).toContain('not an ancestor of origin/main');
+
+      // Clean base (origin/main) -> passes even while root checkout stays on checkpoint branch.
+      fs.writeFileSync(planPath, `---\nissue: #7\nplan_base_commit: ${mainSha}\n---\n# Plan\n`);
+      const ok = await run(['--issue', '7', '--campaign-dir', campaignDir, '--phase', 'dispatch']);
+      expect(ok.code).toBe(0);
+    } finally {
+      fs.rmSync(origin, { recursive: true, force: true });
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
   });
 });

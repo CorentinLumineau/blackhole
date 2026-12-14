@@ -28,7 +28,7 @@ generalize the staging mechanism to a route absent from that table, and never st
 entry whose value is `research`: `blackhole-state.md` § Staging states explicitly that `research`
 has no `documentation/` target.
 
-1. **Verify Base Commit**: Run `git rev-parse HEAD` to capture the current repository baseline. Stamp this as `plan_base_commit` in the plan's YAML frontmatter.
+1. **Verify Base Commit**: Read `target_branch` from `.blackhole/config.json` (default `main`), fetch it (`git fetch origin <target_branch>`), and run `git rev-parse origin/<target_branch>` to capture the repository baseline (fall back to `git rev-parse <target_branch>` or `git rev-parse HEAD` only when no `origin` remote exists). Stamp this as `plan_base_commit` in the plan's YAML frontmatter. Never stamp from an arbitrary local `HEAD` (for example, a checked-out checkpoint or feature branch): `plan_base_commit` must be an ancestor of `origin/<target_branch>`.
 2. **Assess Complexity Track**: Determine the correct planning track based on the issue scope:
    * **Quick**: Simple bugs, styling fixes, or documentation updates.
    * **Standard**: Multi-file changes, database/API schema modifications, or logic additions.

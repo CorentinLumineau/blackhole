@@ -966,3 +966,36 @@ describe('dispatch reviewer required audit modules', () => {
     expect(calls.some((c) => String(c.opts.label).startsWith('audit modules'))).toBe(false);
   });
 });
+
+describe('decide planner plan_base_commit requirement (issue #2362)', () => {
+  test('planOne instructs the planner to stamp plan_base_commit from origin/<target_branch> after fetching, never local HEAD', async () => {
+    const { calls } = await run(
+      { mode: 'decide', ...BASE, issues: [{ issue: 2362, route: { plan_mode: 'quick' } }] },
+      { agent: () => ({ status: 'complete' }) },
+    );
+    const planCall = calls.find((c) => c.opts.label === 'plan #2362');
+    expect(planCall).toBeDefined();
+    expect(planCall!.prompt).toContain('plan_base_commit');
+    expect(planCall!.prompt).toContain('origin/<target_branch>');
+    expect(planCall!.prompt).toContain('git fetch origin <target_branch>');
+    expect(planCall!.prompt).toContain('never from local `HEAD`');
+  });
+
+  test('designOne draft instructs the planner to stamp plan_base_commit from origin/<target_branch> after fetching, never local HEAD', async () => {
+    const stub = (_p: string, o: Record<string, any>) => {
+      if (String(o.label).startsWith('design critic')) return { per_option_scores: { a: { x: 5 } }, findings: [] };
+      if (String(o.label).startsWith('design aggregate')) return { status: 'blocked', winner: null, reasons: ['review'] };
+      return { status: 'complete' };
+    };
+    const { calls } = await run(
+      { mode: 'decide', ...BASE, issues: [{ issue: 2362, route: { needs_design: true } }] },
+      { agent: stub },
+    );
+    const draftCall = calls.find((c) => c.opts.label === 'design draft #2362');
+    expect(draftCall).toBeDefined();
+    expect(draftCall!.prompt).toContain('plan_base_commit');
+    expect(draftCall!.prompt).toContain('origin/<target_branch>');
+    expect(draftCall!.prompt).toContain('git fetch origin <target_branch>');
+    expect(draftCall!.prompt).toContain('never from local `HEAD`');
+  });
+});
