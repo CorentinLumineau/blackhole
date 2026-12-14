@@ -3,6 +3,7 @@ import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from './lib/fs.ts';
+import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
 import { IS_WINDOWS, supportsSymlinks } from './lib/test-fixtures.ts';
 import {
   detectForCampaign,
@@ -11,6 +12,7 @@ import {
   recordedWorktree,
   refreshHeartbeatForCampaign,
   run,
+  runAsync,
   sessionIdentity,
   type RegistryDeps,
 } from './peer-campaigns.ts';
@@ -636,5 +638,68 @@ describe('refreshHeartbeatForCampaign', () => {
     } finally {
       run(['release', '--campaign-dir', campaign(wt1)], baseDeps);
     }
+  });
+});
+
+describe('peer-campaigns detect --issue (forge leg)', () => {
+  let repo: string;
+  let dir: string;
+  const deps: RegistryDeps = { ...realDeps, hostSessionId: () => null, hostPid: () => null };
+  const noRefs = () => null;
+
+  beforeAll(() => {
+    repo = makeTempDir('peer-forge-');
+    git(repo, ['init', '-q']);
+    dir = path.join(repo, '.blackhole');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ repo: 'o/r', forge: 'github' }));
+  });
+  afterAll(() => fs.rmSync(repo, { recursive: true, force: true }));
+
+  const adapterReturning = (result: Record<string, unknown> | Error) => {
+    const calls: unknown[][] = [];
+    const adapter = {
+      claim: async (...args: unknown[]) => {
+        calls.push(args);
+        if (result instanceof Error) throw result;
+        return result;
+      },
+    } as unknown as ForgeAdapter;
+    return { adapter, calls };
+  };
+  const detect = async (extra: string[], f: ReturnType<typeof adapterReturning>) =>
+    runAsync(['detect', '--campaign-dir', dir, ...extra], deps, { adapter: f.adapter, git: noRefs });
+
+  test.each([['open-pr'], ['branch:origin/cursor/issue-7'], ['acct-b']])('a forge hold (%s) and no local heartbeat is peers, not solo', async (heldBy) => {
+    const f = adapterReturning({ verdict: 'HELD', held_by: heldBy });
+    const r = await detect(['--issue', '7'], f);
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.out as string)).toMatchObject({ verdict: 'peers', reach: 'clone+forge', forge_peers: [{ issue: 7, held_by: heldBy }] });
+    expect(f.calls[0].slice(0, 3)).toEqual([7, '', '']);
+    expect((f.calls[0][3] as { guard: { probeOnly: boolean } }).guard.probeOnly).toBe(true);
+  });
+
+  test('no forge hold stays solo with reach clone+forge', async () => {
+    const r = await detect(['--issue', '7'], adapterReturning({ verdict: 'CLEAR' }));
+    expect(JSON.parse(r.out as string)).toEqual({ verdict: 'solo', reach: 'clone+forge', unreadable: 0, unreadable_files: [], peers: [], forge_peers: [] });
+  });
+
+  test('without --issue the forge is never read and reach stays clone', async () => {
+    const f = adapterReturning({ verdict: 'HELD', held_by: 'open-pr' });
+    const r = await detect([], f);
+    expect(f.calls).toEqual([]);
+    expect(JSON.parse(r.out as string)).toEqual({ verdict: 'solo', reach: 'clone', unreadable: 0, unreadable_files: [], peers: [] });
+  });
+
+  test('a forge failure never reports solo: verdict unknown, note on stderr', async () => {
+    const r = await detect(['--issue', '7'], adapterReturning(new Error('rate limited')));
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.out as string)).toMatchObject({ verdict: 'unknown', forge_peers: [] });
+    expect(r.err).toContain('rate limited');
+  });
+
+  test('--issue needs a positive whole number', async () => {
+    const r = await detect(['--issue', 'abc'], adapterReturning({ verdict: 'CLEAR' }));
+    expect(r.code).toBe(2);
   });
 });

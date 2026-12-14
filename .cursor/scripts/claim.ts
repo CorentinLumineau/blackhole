@@ -39,13 +39,13 @@ type Config = { repo?: string; forge?: string; catchup?: unknown; wave_schedulin
 /** Runs `git <args>` in `cwd`; stdout, or null when git fails or is absent. */
 export type GitRunner = (cwd: string, args: string[]) => string | null;
 
-const runGit: GitRunner = (cwd, args) => {
+export const runGit: GitRunner = (cwd, args) => {
   const r = spawnSync('git', args, { cwd, encoding: 'utf8' });
   return r.status === 0 ? r.stdout : null;
 };
 
 /** The queue entry's own view of the issue and the remote refs, for the claim guard. */
-const guardFor = (
+export const guardFor = (
   campaignDir: string,
   issue: number,
   git: GitRunner,
@@ -67,6 +67,16 @@ const guardFor = (
     adoptedPr,
   };
 };
+
+/** Asks the forge whether a peer holds `issue` (an open linking PR, another lane's label, a recent non-own issue branch) without writing anything; the claim result is `HELD` or `CLEAR`. */
+export async function probeIssue(
+  adapter: ForgeAdapter,
+  issue: number,
+  guard: Omit<ClaimGuard, 'probeOnly'>,
+  opts: { leaseHours: number; now?: number },
+): Promise<Awaited<ReturnType<ForgeAdapter['claim']>>> {
+  return adapter.claim(issue, '', '', { leaseHours: opts.leaseHours, now: opts.now, guard: { probeOnly: true, ...guard } });
+}
 
 /** Runs one claim or release and returns the line to print. `adapter` and `git` replace the configured forge and the git calls, for a test. */
 export async function runClaim(argv: string[], opts: { adapter?: ForgeAdapter; git?: GitRunner } = {}): Promise<Record<string, unknown>> {
@@ -138,7 +148,7 @@ export async function runClaim(argv: string[], opts: { adapter?: ForgeAdapter; g
   }
 
   if (lane === null) {
-    const probe = await adapter.claim(issue, '', '', { leaseHours, now, guard: { probeOnly: true, ...guard } });
+    const probe = await probeIssue(adapter, issue, guard, { leaseHours, now });
     return probe.verdict === 'HELD' ? { ...probe, issue, lane } : { verdict: 'SKIP', reason: 'no lane configured', probed: true };
   }
   const user = typeof flags.user === 'string' ? flags.user : await adapter.viewerLogin();

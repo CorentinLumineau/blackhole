@@ -409,6 +409,8 @@ lease that is not the entry's own (`branch:<ref>`); the branch leg reads the ref
 | `CAP-REACHED` (open agent PRs at `wave_scheduling.max_open_agent_prs`, default 6) | do not dispatch: keep `ready`; finish or close an open agent PR first (`priority:P0` and fixes to existing open PRs are exempt) |
 | exit 1 (forge failure) | do not dispatch this turn; retry next turn |
 
+`peer-campaigns.ts detect --issue <N>` reads the same probe for the peer verdict (`reach: "clone+forge"`); it is advisory, and the row above stays the dispatch decision.
+
 **Release.** Run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/claim.ts --release <N> --campaign-dir .blackhole` on merge (after
 `phase-loop.md` § Merge protocol step 5), when a worker returns failed, on `stop --abandon` and on a
 `stop --now` worker that falls back to abandon, and on a stop for a claim with no open own PR. A claim

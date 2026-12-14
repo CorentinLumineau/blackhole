@@ -189,7 +189,7 @@ row as shown. Adjust opens only that row's form steps, never the whole form:
 | Release contract | Asked only while `release` is undeclared: Confirm writes the proposed block (current `version_bump`, the PR trailers found in the last 50 first-parent commits), Edit opens a form for the block and writes it, Keep undeclared writes nothing and asks again next launch. Both writes go through `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/campaign-status.ts release-contract --answer <confirm\|edit\|keep> [--release-json <json>]`, which validates the block and keeps every other key |
 | Autonomy, Resource policy, Wave scheduling | Display only: edit the block in `config.json` to change it |
 | Other config | Display only: the key names no row shows; never a value |
-| Peers | Display only (the configured role, or `solo (no live peer in this clone)`), unless a live peer is not yet coordinated with this session, or `unknown (N unreadable: <files>)`: then the peer question below |
+| Peers | Display only (the configured role, or `solo (no live peer in this clone)`; `detect` carries `reach: "clone"`, so the row never claims more than the clone, and the per-issue forge leg is `detect --issue <N>`, `reach: "clone+forge"`), unless a live peer is not yet coordinated with this session, or `unknown (N unreadable: <files>)`: then the peer question below |
 | Decisions | Display only: `decisions.mode` (park by default, or ask), the decisions waiting for `/blackhole decide`, and a retired `sleep_mode` block, named and ignored. Nothing on this row makes the gate print-only |
 
 With `merge_mode` unset the Merge card has no Accept option (R-002): the owner must pick one.
