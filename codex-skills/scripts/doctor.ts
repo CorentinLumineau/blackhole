@@ -467,11 +467,12 @@ function checkConfigValid(configPath: string): DoctorCheck {
 export function checkRetiredConfigKeys(
   config: Record<string, unknown>,
   retiredKeysOverride?: readonly string[],
+  load: () => readonly string[] = loadRetiredConfigKeys,
 ): DoctorCheck {
   const id = 'D-CONFIG-03';
   let retiredKeys: readonly string[];
   try {
-    retiredKeys = retiredKeysOverride ?? loadRetiredConfigKeys();
+    retiredKeys = retiredKeysOverride ?? load();
   } catch (error) {
     return { id, severity: 'WARN', ok: false, detail: `retired config keys unreadable: ${error instanceof Error ? error.message : String(error)}` };
   }
