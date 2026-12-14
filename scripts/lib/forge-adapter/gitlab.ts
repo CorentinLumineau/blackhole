@@ -234,6 +234,7 @@ export class GitLabForgeAdapter implements ForgeAdapter {
     const args = ['issue', 'list', ...this.repoFlag(), '--per-page', String(filter.limit ?? 200)];
     if (filter.state === 'closed') args.push('--closed');
     if (filter.state === 'open') args.push('--opened');
+    if (filter.labels?.length) args.push('--label', filter.labels.join(','));
     const rows = runGlabJson<GlabIssueRow[]>(args);
     return rows.map(mapIssue);
   }
@@ -310,6 +311,10 @@ export class GitLabForgeAdapter implements ForgeAdapter {
     runGlabText(['mr', 'note', String(number), ...this.repoFlag(), '--message', body]);
   }
 
+  async prClose(number: number): Promise<void> {
+    runGlabText(['mr', 'close', String(number), ...this.repoFlag()]);
+  }
+
   async labelAdd(entity: { type: 'issue' | 'pr'; number: number }, labels: string[]): Promise<void> {
     if (labels.length === 0) return;
     const kind = entity.type === 'issue' ? 'issue' : 'mr';
@@ -362,16 +367,16 @@ export class GitLabForgeAdapter implements ForgeAdapter {
     return glabApiJson<GlabNote[]>(`${this.notesEndpoint(issue)}?per_page=100&sort=asc&order_by=created_at`) ?? [];
   }
 
+  private listMrNotesRaw(mr: number): GlabNote[] {
+    const base = `projects/${encodeURIComponent(this.repo)}/merge_requests/${mr}/notes`;
+    return glabApiJson<GlabNote[]>(`${base}?per_page=100&sort=asc&order_by=created_at`) ?? [];
+  }
+
   private notesEndpoint(issue: number): string {
     return `projects/${encodeURIComponent(this.repo)}/issues/${issue}/notes`;
   }
 
-  /**
-   * GitLab notes carry no author-association field, so it comes from the author's project access
-   * level (one lookup per distinct author). A system note or an author-less note answers `null`; a
-   * 404 means "not a member" (`NONE`); any other failure throws, so an unread level is never an owner's.
-   */
-  async issueComments(issue: number): Promise<IssueComment[]> {
+  private mapGlabNotes(notes: GlabNote[]): IssueComment[] {
     const associations = new Map<number, string>();
     const associationOf = (authorId: number): string => {
       const known = associations.get(authorId);
@@ -386,12 +391,25 @@ export class GitLabForgeAdapter implements ForgeAdapter {
       associations.set(authorId, association);
       return association;
     };
-    return this.listNotesRaw(issue).map((n) => ({
+    return notes.map((n) => ({
       id: n.id,
       body: n.body ?? '',
       createdAt: n.created_at ?? null,
       authorAssociation: n.system || n.author?.id == null ? null : associationOf(n.author.id),
     }));
+  }
+
+  /**
+   * GitLab notes carry no author-association field, so it comes from the author's project access
+   * level (one lookup per distinct author). A system note or an author-less note answers `null`; a
+   * 404 means "not a member" (`NONE`); any other failure throws, so an unread level is never an owner's.
+   */
+  async issueComments(issue: number): Promise<IssueComment[]> {
+    return this.mapGlabNotes(this.listNotesRaw(issue));
+  }
+
+  async prComments(mr: number): Promise<IssueComment[]> {
+    return this.mapGlabNotes(this.listMrNotesRaw(mr));
   }
 
   async upsertStateComment(issue: number, markerPrefix: string, body: string): Promise<'created' | 'updated'> {

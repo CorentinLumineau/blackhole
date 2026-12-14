@@ -142,6 +142,104 @@ describe('runClaim', () => {
     expect(err).toBeInstanceOf(Error);
     expect(err).not.toBeInstanceOf(UsageError);
   });
+
+  test('refuses new work at the default cap of 6 open agent PRs and names the cap', async () => {
+    writeConfig({ catchup: { lane: 'antigravity' } });
+    const openPrs = Array.from({ length: 6 }, (_, i) => ({
+      number: 100 + i,
+      title: `PR ${i}`,
+      body: `Closes #${100 + i}`,
+      headRefName: `antigravity/issue-${100 + i}`,
+      state: 'OPEN' as const,
+      mergedAt: null,
+    }));
+    const calls: string[] = [];
+    const adapter = {
+      prList: async () => openPrs,
+      issueList: async () => [],
+      claim: async () => (calls.push('claim'), { verdict: 'CLAIMED' }),
+      viewerLogin: async () => 'me',
+    } as unknown as ForgeAdapter;
+
+    const result = await runClaim(args('--claim', '999'), { adapter, git: noGit });
+    expect(result).toMatchObject({ verdict: 'CAP-REACHED', issue: 999, lane: 'antigravity', open_agent_prs: 6, cap: 6 });
+    expect(String(result.reason)).toContain('6/6');
+    expect(calls).toEqual([]);
+  });
+
+  test('human PRs do not count toward the cap, and wave_scheduling.max_open_agent_prs overrides the cap', async () => {
+    writeConfig({ catchup: { lane: 'antigravity' }, wave_scheduling: { max_open_agent_prs: 2 } });
+    const openPrs = [
+      { number: 1, title: 'A', body: '', headRefName: 'antigravity/issue-1', state: 'OPEN' as const, mergedAt: null },
+      { number: 2, title: 'Human', body: '', headRefName: 'feat/human-work', state: 'OPEN' as const, mergedAt: null },
+      { number: 3, title: 'Human 2', body: '', headRefName: 'fix/human-fix', state: 'OPEN' as const, mergedAt: null },
+    ];
+    const adapter = {
+      prList: async () => openPrs,
+      issueList: async () => [],
+      claim: async () => ({ verdict: 'CLAIMED' }),
+      viewerLogin: async () => 'me',
+    } as unknown as ForgeAdapter;
+
+    expect(await runClaim(args('--claim', '50'), { adapter, git: noGit })).toMatchObject({ verdict: 'CLAIMED', issue: 50 });
+
+    openPrs.push({ number: 4, title: 'B', body: '', headRefName: 'claude/issue-4', state: 'OPEN' as const, mergedAt: null });
+    expect(await runClaim(args('--claim', '50'), { adapter, git: noGit })).toMatchObject({
+      verdict: 'CAP-REACHED',
+      open_agent_prs: 2,
+      cap: 2,
+    });
+  });
+
+  test('at cap, fixing an existing PR and priority:P0 issues remain allowed', async () => {
+    writeConfig({ catchup: { lane: 'antigravity' }, wave_scheduling: { max_open_agent_prs: 1 } });
+    writeQueue({ '10': { pr: 200 } });
+    const openPrs = [
+      { number: 200, title: 'Existing', body: 'Closes #10', headRefName: 'antigravity/issue-10', state: 'OPEN' as const, mergedAt: null },
+    ];
+    const adapter = {
+      prList: async () => openPrs,
+      issueList: async (filter?: { labels?: string[] }) =>
+        filter?.labels?.includes('priority:P0')
+          ? [{ number: 77, title: 'Urgent', body: '', labels: [{ name: 'priority:P0' }], milestone: null, state: 'OPEN' as const }]
+          : [],
+      claim: async () => ({ verdict: 'CLAIMED' }),
+      release: async () => ({ verdict: 'RELEASED' }),
+      viewerLogin: async () => 'me',
+    } as unknown as ForgeAdapter;
+
+    // Fixing an existing PR stays allowed
+    expect(await runClaim(args('--claim', '10'), { adapter, git: noGit })).toMatchObject({ verdict: 'CLAIMED', issue: 10 });
+    // priority:P0 is exempt
+    expect(await runClaim(args('--claim', '77'), { adapter, git: noGit })).toMatchObject({ verdict: 'CLAIMED', issue: 77 });
+    // Regular new work is refused
+    expect(await runClaim(args('--claim', '88'), { adapter, git: noGit })).toMatchObject({ verdict: 'CAP-REACHED', issue: 88, cap: 1 });
+    // Release stays allowed
+    expect(await runClaim(args('--release', '10'), { adapter, git: noGit })).toMatchObject({ verdict: 'RELEASED', issue: 10 });
+  });
+
+  test('stale closed queue PR and unfiltered issueList without priority:P0 label do not bypass the cap', async () => {
+    writeConfig({ catchup: { lane: 'antigravity' }, wave_scheduling: { max_open_agent_prs: 1 } });
+    // Issue 55 references closed PR #999 (not in openPrs)
+    writeQueue({ '55': { pr: 999 } });
+    const openPrs = [
+      { number: 200, title: 'Other', body: 'Closes #10', headRefName: 'antigravity/issue-10', state: 'OPEN' as const, mergedAt: null },
+    ];
+    const adapter = {
+      prList: async () => openPrs,
+      // Simulate a backend returning unfiltered issues that do NOT carry priority:P0
+      issueList: async () => [{ number: 55, title: 'Not P0', body: '', labels: [{ name: 'priority:P2' }], milestone: null, state: 'OPEN' as const }],
+      claim: async () => ({ verdict: 'CLAIMED' }),
+      viewerLogin: async () => 'me',
+    } as unknown as ForgeAdapter;
+
+    expect(await runClaim(args('--claim', '55'), { adapter, git: noGit })).toMatchObject({
+      verdict: 'CAP-REACHED',
+      issue: 55,
+      open_agent_prs: 1,
+      cap: 1,
+    });
+  });
 });
 
 describe('claim CLI exit codes', () => {

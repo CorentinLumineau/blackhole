@@ -2,10 +2,13 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { COUNT_LIMIT } from './lib/campaign-status/forge.ts';
+import { closedIssues } from './lib/campaign-status/merged.ts';
 import { adapterForCampaign } from './lib/forge-adapter/for-campaign.ts';
 import type { ClaimGuard, ForgeAdapter } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { LANE_NAME, readLaneConfig } from './lib/lane.ts';
+import { countOpenAgentPrs, evaluateOpenPrCap, OPEN_PR_CAP_EXEMPT_LABEL, readMaxOpenAgentPrs } from './lib/open-pr-cap.ts';
 import { liveMarker } from './lib/record-adoption.ts';
 
 // Usage: bun run scripts/claim.ts (--claim <N> | --release <N>) [--campaign-dir <dir>] [--lane <name>]
@@ -13,11 +16,13 @@ import { liveMarker } from './lib/record-adoption.ts';
 // Claims or releases one issue for the account's lane (ADR-054 C4) and prints one JSON line
 // `{verdict, issue, lane, user?, held_by?}`. `HELD` also answers for an open PR linking the issue
 // (`open-pr`) and a recently pushed issue branch that is not this campaign's own (`branch:<ref>`);
-// the branch leg reads the remote refs fetched at turn start. No lane (flag, then `catchup.lane`)
-// writes nothing: it probes the forge for those peers and prints `SKIP` with `probed: true` when
-// none holds the issue, or `probed: false` when the config has no `repo` to read. Exit 0 on every
-// verdict, 2 on bad usage, 1 on a forge failure (message on stderr): the orchestrator never
-// dispatches an issue it could not claim.
+// the branch leg reads the remote refs fetched at turn start. `CAP-REACHED` refuses new work when
+// open agent PRs reach `wave_scheduling.max_open_agent_prs` (default 6; fixing an existing open PR
+// and `priority:P0` issues stay exempt). No lane (flag, then `catchup.lane`) writes nothing: it
+// probes the forge for those peers and prints `SKIP` with `probed: true` when none holds the issue,
+// or `probed: false` when the config has no `repo` to read. Exit 0 on every verdict, 2 on bad
+// usage, 1 on a forge failure (message on stderr): the orchestrator never dispatches an issue it
+// could not claim.
 const USAGE = 'usage: claim.ts (--claim <N> | --release <N>) [--campaign-dir <dir>] [--lane <name>] [--user <login>] [--lease-hours <h>] [--now <epoch ms>]';
 
 export class UsageError extends Error {}
@@ -29,7 +34,7 @@ const issueNumber = (value: string | true | undefined, flag: string): number | n
   return n;
 };
 
-type Config = { repo?: string; forge?: string; catchup?: unknown };
+type Config = { repo?: string; forge?: string; catchup?: unknown; wave_scheduling?: unknown };
 
 /** Runs `git <args>` in `cwd`; stdout, or null when git fails or is absent. */
 export type GitRunner = (cwd: string, args: string[]) => string | null;
@@ -40,7 +45,11 @@ const runGit: GitRunner = (cwd, args) => {
 };
 
 /** The queue entry's own view of the issue and the remote refs, for the claim guard. */
-const guardFor = (campaignDir: string, issue: number, git: GitRunner): Omit<ClaimGuard, 'probeOnly'> => {
+const guardFor = (
+  campaignDir: string,
+  issue: number,
+  git: GitRunner,
+): { guard: Omit<ClaimGuard, 'probeOnly'>; entryPr: number | null; adoptedPr: number | null } => {
   const queuePath = path.join(campaignDir, 'queue.json');
   const queue = fs.existsSync(queuePath) ? (readJsonFile(queuePath, queuePath) as { issues?: Record<string, { pr?: unknown; worktree?: unknown; adopted?: unknown }> }) : {};
   const entry = queue.issues?.[String(issue)];
@@ -48,8 +57,15 @@ const guardFor = (campaignDir: string, issue: number, git: GitRunner): Omit<Clai
   const ownBranch = worktree ? (git(worktree, ['rev-parse', '--abbrev-ref', 'HEAD'])?.trim() || null) : null;
   const refs = git(path.dirname(path.resolve(campaignDir)), ['for-each-ref', '--format=%(refname:short)%09%(committerdate:iso-strict)', 'refs/remotes/origin']) ?? '';
   const branches = refs.split(/\r?\n/).map((line) => line.split('\t')).filter((cols) => cols.length === 2 && cols[0] !== '').map(([ref, committedAt]) => ({ ref, committedAt }));
-  const adopted = entry ? liveMarker(entry as Parameters<typeof liveMarker>[0]) !== null : false;
-  return { hasOwnPr: typeof entry?.pr === 'number', ...(adopted ? { adopted } : {}), branches, ownBranch };
+  const marker = entry ? liveMarker(entry as Parameters<typeof liveMarker>[0]) : null;
+  const adopted = marker !== null;
+  const entryPr = typeof entry?.pr === 'number' ? entry.pr : null;
+  const adoptedPr = marker ? marker.pr : null;
+  return {
+    guard: { hasOwnPr: entryPr !== null, ...(adopted ? { adopted } : {}), branches, ownBranch },
+    entryPr,
+    adoptedPr,
+  };
 };
 
 /** Runs one claim or release and returns the line to print. `adapter` and `git` replace the configured forge and the git calls, for a test. */
@@ -75,15 +91,58 @@ export async function runClaim(argv: string[], opts: { adapter?: ForgeAdapter; g
   if (now !== undefined && !Number.isFinite(now)) throw new UsageError('--now must be epoch milliseconds');
 
   if (lane === null && (release !== null || !config.repo)) return { verdict: 'SKIP', reason: 'no lane configured', ...(release === null ? { probed: false } : {}) };
+  const cap = release === null ? readMaxOpenAgentPrs(config) : null;
   if (!config.repo && !opts.adapter) throw new Error(`${configPath} has no "repo": the forge cannot be read.`);
   const adapter = opts.adapter ?? adapterForCampaign(campaignDir, { repo: config.repo as string, forge: config.forge });
+  if (release !== null) return { ...(await adapter.release(issue, lane as string)), issue, lane };
+
+  const { guard, entryPr, adoptedPr } = guardFor(campaignDir, issue, opts.git ?? runGit);
+  const openPrs = typeof adapter.prList === 'function' ? await adapter.prList({ state: 'open', limit: COUNT_LIMIT }) : [];
+  const listTruncated = openPrs.length >= COUNT_LIMIT;
+  // Confirm an existing PR is actually open on the forge; a stale closed PR number in queue.json never bypasses the cap.
+  const isFixingExistingPr = openPrs.some(
+    (p) =>
+      p.state === 'OPEN' &&
+      ((entryPr !== null && p.number === entryPr) ||
+        (adoptedPr !== null && p.number === adoptedPr) ||
+        closedIssues(p.body ?? '').includes(issue)),
+  );
+  const openAgentPrs = countOpenAgentPrs(openPrs, { lane });
+  if (cap !== null && (openAgentPrs >= cap || listTruncated) && !isFixingExistingPr) {
+    const p0Issues =
+      typeof adapter.issueList === 'function'
+        ? await adapter.issueList({ state: 'open', labels: [OPEN_PR_CAP_EXEMPT_LABEL], limit: COUNT_LIMIT })
+        : [];
+    const isPriorityP0 = p0Issues.some(
+      (i) => i.number === issue && i.labels.some((l) => l.name === OPEN_PR_CAP_EXEMPT_LABEL),
+    );
+    const decision = evaluateOpenPrCap({
+      openPrs,
+      issue,
+      cap,
+      isFixingExistingPr,
+      isPriorityP0,
+      lane,
+      listTruncated,
+    });
+    if (!decision.allowed) {
+      return {
+        verdict: 'CAP-REACHED',
+        issue,
+        lane,
+        open_agent_prs: decision.openAgentPrs,
+        cap: decision.cap,
+        reason: decision.reason,
+      };
+    }
+  }
+
   if (lane === null) {
-    const probe = await adapter.claim(issue, '', '', { leaseHours, now, guard: { probeOnly: true, ...guardFor(campaignDir, issue, opts.git ?? runGit) } });
+    const probe = await adapter.claim(issue, '', '', { leaseHours, now, guard: { probeOnly: true, ...guard } });
     return probe.verdict === 'HELD' ? { ...probe, issue, lane } : { verdict: 'SKIP', reason: 'no lane configured', probed: true };
   }
-  if (release !== null) return { ...(await adapter.release(issue, lane)), issue, lane };
   const user = typeof flags.user === 'string' ? flags.user : await adapter.viewerLogin();
-  return { ...(await adapter.claim(issue, lane, user, { leaseHours, now, guard: guardFor(campaignDir, issue, opts.git ?? runGit) })), issue, lane, user };
+  return { ...(await adapter.claim(issue, lane, user, { leaseHours, now, guard })), issue, lane, user };
 }
 
 const main = async (): Promise<void> => {
