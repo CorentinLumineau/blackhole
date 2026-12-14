@@ -13,7 +13,7 @@ related:
   - documentation/audits/autonomous-workflow-parity.md
   - documentation/audits/mercure-companion-files-gap-analysis.md
   - documentation/audits/mercure-sync.md
-  - documentation/brainstorms/implement-side-quality-parity.md
+  - documentation/_archive/brainstorms/implement-side-quality-parity.md
   - documentation/milestones/_active/companion-substrate-closure/README.md
 ---
 

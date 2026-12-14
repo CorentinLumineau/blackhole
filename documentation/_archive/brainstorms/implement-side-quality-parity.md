@@ -1,10 +1,10 @@
 ---
 type: brainstorm
 summary: "Early exploration of implement-side quality parity with mercure, superseded by later ADRs"
-status: deprecated
+status: archived
 review_trigger: "on ADR acceptance"
 created: 2026-07-20
-last_updated: 2026-07-20
+last_updated: 2026-12-14
 superseded_by: documentation/decisions/ADR-011-implement-time-accretion-control.md
 target: "blackhole implement-side quality parity with mercure"
 related:

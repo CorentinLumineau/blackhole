@@ -43,7 +43,6 @@
 | audits/platform-build-verification.md | Platform build verification audit for generated distribution targets | audit | current | on release |
 | audits/work-environment-audit.md | Seven-day Claude token concentration on the campaign host — orchestrator long sessions dominate cache-read volume; fresh-context A/B signal insufficient | audit | current | on file change |
 | brainstorms/decision-journal.md | Problem statement, three storage options and open owner questions for a searchable decision journal shared by mercure and blackhole; the decision is in ADR-083 | brainstorm | current | on ADR acceptance |
-| brainstorms/implement-side-quality-parity.md | Early exploration of implement-side quality parity with mercure, superseded by later ADRs | brainstorm | deprecated | on ADR acceptance |
 | brainstorms/mercure-parity-program.md | Brainstorm scoping the multi-milestone mercure parity program | brainstorm | current | on ADR acceptance |
 | brainstorms/weekly-quota-pacing.md | Requirements and priorities for spending the weekly plan quota up to a 17.5%-per-weekday pace floor with blackhole, under an 80% 5h cap and without colliding with other sessions or accounts | brainstorm | current | on ADR acceptance |
 | investigations/agent-claim-apply-job-403-on-campaign-prs.md | Root cause of the agent-claim apply job HTTP 403 on campaign PRs (issue #1728) | analysis | current | on file change |
