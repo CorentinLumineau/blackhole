@@ -12,6 +12,18 @@ Claim, skip, `Closes #N`, and abandon rules live in the monorepo skill
 same rules on this repo (label from branch prefix, fail a lane PR without `Closes #N`).
 `claimIssue` skips an issue that already has an open linked PR.
 
+## Checks
+
+Narrow local command per change type; CI runs the full suites. Durations measured once through `with-test-lock`, lock wait excluded. What `pr-lint` enforces: [pr-lint.yml](.github/workflows/pr-lint.yml).
+
+| Change type | Narrow command | Duration |
+|---|---|---|
+| `.ts` script or lib | `bun test <file>` | ~1 s |
+| Build source (`src/`, hooks, templates) | `bun run build` | ~1 s |
+| `documentation/` index | `bun run scripts/generate-doc-index.ts --check` | <1 s |
+| Whole repo (`bun run verify`, full `bun test`) | push, read CI | CI only |
+| PR body | closing keyword (`V-GIT-01`) | n/a |
+
 ## Triggers
 
 | Command | Action |
