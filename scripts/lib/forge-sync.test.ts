@@ -558,6 +558,25 @@ describe('syncQueue — linked PR reconcile', () => {
     expect(r.landed).toEqual([]);
   });
 
+  test('a linked PR closed by fold delivery is not released when the top PR is in the window', () => {
+    const folded = pr(5825, { state: 'CLOSED', body: 'Part of #42\n\nFolded-Into: #5900', headRefName: 'blackhole/issue-42' });
+    const flight = queue({ status: 'in-flight', folded_into: 5900 });
+    const bare = sync({ queue: flight, issues: [issue(42), issue(43)], prs: [folded, pr(5900, { body: 'Closes #43', headRefName: 'blackhole/issue-43' })] });
+    expect(bare.queue.issues['42']).toMatchObject({ pr: 5825, status: 'in-flight', phase: 'review', notes: null, pr_facts: { state: 'folded-into' } });
+    expect(bare.released).toEqual([]);
+    const aggregated = sync({ queue: flight, issues: [issue(42), issue(43)], prs: [folded, pr(5900, { body: 'Closes #43\nCloses #42', headRefName: 'blackhole/issue-43' })] });
+    expect(aggregated.queue.issues['42']).toMatchObject({ pr: 5900, status: 'in-flight', notes: null, pr_facts: { state: 'open' } });
+    expect(aggregated.released).toEqual([]);
+  });
+
+  test('a fold trailer whose top PR is closed unmerged, or outside the window, still releases the entry', () => {
+    const folded = pr(5825, { state: 'CLOSED', body: 'Folded-Into: #5900' });
+    const closedTop = sync({ queue: queue(), issues: [issue(42)], prs: [folded, pr(5900, { state: 'CLOSED' })] });
+    expect(closedTop.queue.issues['42']).toMatchObject({ pr: null, status: 'ready', notes: 'pr-closed-unmerged #5825' });
+    const unseenTop = sync({ queue: queue(), issues: [issue(42)], prs: [folded] });
+    expect(unseenTop.queue.issues['42']).toMatchObject({ pr: null, status: 'ready', notes: 'pr-closed-unmerged #5825' });
+  });
+
   test('a released entry links the new open PR the same turn', () => {
     const fresh = pr(5900, { body: 'Closes #42', headRefName: 'blackhole/issue-42' });
     const r = sync({ queue: queue(), issues: [issue(42)], prs: [closedUnmerged, fresh] });

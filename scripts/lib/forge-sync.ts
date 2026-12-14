@@ -3,7 +3,7 @@ import { CAMPAIGN_BRANCH_TAIL } from './campaign-branch.ts';
 import { parseDependsFromBody, parseEpicParentFromBody } from '../forge-deps.ts';
 import { auditKey, isAuditIssue, issueMatchesScope, openAuditIssue, type CampaignScope } from '../forge-scope.ts';
 import type { ForgeIssue, ForgePr } from './forge-adapter/types.ts';
-import type { PrLanding } from './forge-adapter/pr-landing.ts';
+import { parseFoldMarker, type PrLanding } from './forge-adapter/pr-landing.ts';
 import { reviewOf } from './campaign-status/pr-signals.ts';
 import { foreignLaneLabel, isOwnLaneBranch, waitReason } from './campaign-status/blocked-classes.ts';
 import { closedIssues } from './campaign-status/merged.ts';
@@ -311,13 +311,24 @@ function applyLane(entry: SyncedEntry, note: string | null): SyncedEntry {
   return ours ? { ...entry, status: 'ready', notes: null } : entry;
 }
 
-const landingState = (p: ForgePr): PrFacts['state'] => (p.state === 'MERGED' ? 'merged' : p.state === 'CLOSED' ? 'closed-unmerged' : 'open');
+/**
+ * A window row's landing, in the vocabulary `prLandingFromRow` gives a row outside the window: a closed
+ * unmerged PR is `folded-into` only when its `Folded-Into: #T` trailer names a row `T` in the same window
+ * that is open or merged; any other closed PR stays `closed-unmerged` (fail closed).
+ */
+const landingState = (p: ForgePr, rows: Map<number, ForgePr>): PrFacts['state'] => {
+  if (p.state === 'MERGED') return 'merged';
+  if (p.state !== 'CLOSED') return 'open';
+  const top = parseFoldMarker(p.body);
+  const topState = top !== null && top !== p.number ? rows.get(top)?.state : undefined;
+  return topState === 'OPEN' || topState === 'MERGED' ? 'folded-into' : 'closed-unmerged';
+};
 
 /** What the sync read of PR `n`: its window row, else its landing read, else `unknown` (never read as clean). */
 function prFactsOf(n: number, rows: Map<number, ForgePr>, landings: SyncInput['landings'], now: string): PrFacts {
   const row = rows.get(n);
   if (row) {
-    const state = landingState(row);
+    const state = landingState(row, rows);
     return { state, verdict: reviewOf(row.labels), mergeable: state === 'open' ? (row.mergeable ?? null) : null, read_at: now };
   }
   const landing = landings?.[n];
