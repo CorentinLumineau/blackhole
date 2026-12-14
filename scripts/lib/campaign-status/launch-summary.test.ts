@@ -10,6 +10,7 @@ import {
   budgetRow,
   type CatchupInput,
   buildLaunchSummary,
+  decisionsRow,
   gateCards,
   LAUNCH_ROW_KEYS,
   MAX_CONSEQUENCE_CHARS,
@@ -681,5 +682,14 @@ describe('Peers row with peer detection', () => {
     const files = ['a.json', 'b.json', 'c.json', 'd.json'];
     const row = rowFor({ verdict: 'unknown', reach: 'clone', unreadable: 4, unreadable_files: files, peers: [] });
     expect(row.value).toBe('unknown (4 unreadable: a.json, b.json, c.json, …)');
+  });
+});
+
+describe('decisionsRow in print-only mode', () => {
+  test('an interactive launch says the gate still asks; print-only says it asks nothing', () => {
+    expect(decisionsRow({}, 0).consequence).toContain('This launch gate still asks.');
+    const headless = decisionsRow({}, 0, true).consequence;
+    expect(headless).not.toContain('still asks');
+    expect(headless).toContain('asks nothing');
   });
 });

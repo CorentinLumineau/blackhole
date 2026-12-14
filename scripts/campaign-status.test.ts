@@ -1192,7 +1192,7 @@ describe('status --summary (the launch summary)', () => {
     type Effective = { 'merge_mode': string | null; parallel_max: number; 'decisions.mode': string; overridden: string[] };
     const unattendedJson = (dir: string, ...args: string[]) => {
       const proc = summary('--campaign-dir', dir, '--json', '--unattended', '--now', NOW_S, ...args);
-      return { proc, out: proc.exitCode === 0 ? (JSON.parse(proc.stdout.toString()) as { cards: unknown[]; effective_config: Effective; rows: Array<{ key: string; value: string }> }) : null };
+      return { proc, out: proc.exitCode === 0 ? (JSON.parse(proc.stdout.toString()) as { cards: unknown[]; effective_config: Effective; rows: Array<{ key: string; value: string; consequence: string }> }) : null };
     };
     const withoutMergeMode = (dir: string): string => {
       const config = JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf-8'));
@@ -1206,6 +1206,13 @@ describe('status --summary (the launch summary)', () => {
       expect(proc.exitCode).toBe(0);
       expect(out?.cards).toEqual([]);
       expect(out?.effective_config).toMatchObject({ merge_mode: 'leave-open', parallel_max: 3, 'decisions.mode': 'park', overridden: [] });
+    });
+
+    test('the Decisions row does not claim the gate still asks', () => {
+      const { out } = unattendedJson(tempCampaign({}));
+      const decisions = (out?.rows as Array<{ key: string; consequence: string }>).find((r) => r.key === 'decisions');
+      expect(decisions?.consequence).not.toContain('still asks');
+      expect(summaryJson(tempCampaign({})).rows.find((r) => r.key === 'decisions')?.consequence).toContain('still asks');
     });
 
     test('the text output carries an Effective config block', () => {
