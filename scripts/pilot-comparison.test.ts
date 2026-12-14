@@ -42,6 +42,12 @@ const prs = [
 describe('buildComparison', () => {
   const table = buildComparison({ prs, queue, ledger });
 
+  test('counts closes, closed and fixed references and ignores a cross-repo one', () => {
+    const body = 'Closes #1\nClosed #2\nFixed #3\nFixes other/repo#4';
+    const c = buildComparison({ prs: [pr({ number: 500, body })], queue: { issues: {} }, ledger: { findings: [] } });
+    expect(c.singleton.issues).toBe(3);
+  });
+
   test('aggregates both groups', () => {
     expect(table.initiative).toMatchObject({ prs: 1, lines: 120, files: 8, issues: 2, review_rounds: 2, ci_reds: 1, post_merge_block: 1 });
     expect(table.singleton).toMatchObject({ prs: 2, lines: 30, files: 6, issues: 2, review_rounds: 1, ci_reds: 0, post_merge_block: 0 });
