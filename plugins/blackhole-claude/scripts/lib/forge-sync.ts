@@ -34,7 +34,7 @@ export type SyncInput = {
   now: string;
   /** The account's lane (ADR-054 C4). Absent or null: the legacy `claude`/`blackhole` ownership. */
   lane?: string | null;
-  /** Hours without issue or PR activity before another lane's `in-progress:*` claim is stale; used with a lane. */
+  /** Hours without issue or PR activity before another lane's `in-progress:*` claim is stale (with or without a lane). */
   claimLeaseHours?: number;
   /** Issue number (queue key) → the live peer session claiming it (ADR-057, `peerClaims`). Absent: no peer. */
   peerClaims?: Record<string, string>;
@@ -423,10 +423,8 @@ export function syncQueue(input: SyncInput): SyncResult {
   // Lease staleness is decided once, before the PR index, so an expired claim stops deciding
   // ownership there too: its PRs are inactive by definition (their activity feeds the lease).
   const stale = new Set<string>();
-  if (lane !== null) {
-    for (const key of Object.keys(issues)) {
-      if (isClaimStale({ updatedAt: updatedAt.get(key), activityAt: latestClosingPrActivity(input.prs, Number(key)), now: nowMs, leaseHours: input.claimLeaseHours ?? DEFAULT_CLAIM_LEASE_HOURS })) stale.add(key);
-    }
+  for (const key of Object.keys(issues)) {
+    if (isClaimStale({ updatedAt: updatedAt.get(key), activityAt: latestClosingPrActivity(input.prs, Number(key)), now: nowMs, leaseHours: input.claimLeaseHours ?? DEFAULT_CLAIM_LEASE_HOURS })) stale.add(key);
   }
   // A stale lease frees the issue from `in-progress:*` claims only; `agent:*` never leases.
   const liveLabels = (key: string): string[] => {

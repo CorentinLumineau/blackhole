@@ -387,6 +387,42 @@ describe('syncQueue — lane ownership and the claim lease', () => {
     expect(r.queue.issues['4']).toMatchObject({ pr: 40 });
     expect(r.queue.issues['5']).toMatchObject({ status: 'blocked', notes: 'another lane: cursor/x' });
   });
+
+  test('with no lane set, a stale foreign in-progress:* claim expires past the lease while a fresh or untimed one holds', () => {
+    const r = sync({
+      issues: [
+        withLabel(1, 'in-progress:initiative', { updatedAt: ago(25) }),
+        withLabel(2, 'in-progress:initiative', { updatedAt: ago(23) }),
+        withLabel(3, 'in-progress:initiative'),
+      ],
+    });
+    expect(r.queue.issues['1']).toMatchObject({ status: 'ready' });
+    expect(r.queue.issues['2']).toMatchObject({ status: 'blocked', notes: 'another lane: in-progress:initiative' });
+    expect(r.queue.issues['3']).toMatchObject({ status: 'blocked', notes: 'another lane: in-progress:initiative' });
+  });
+
+  test('with no lane set, a previously blocked stale foreign in-progress:* hold returns to ready', () => {
+    const queue = { issues: { '1': { title: 't', phase: 'handle', status: 'blocked', pr: null, notes: 'another lane: in-progress:initiative' } } };
+    const r = sync({ lane: null, queue, issues: [withLabel(1, 'in-progress:initiative', { updatedAt: ago(72) })] });
+    expect(r.queue.issues['1']).toMatchObject({ status: 'ready', notes: null });
+  });
+
+  test('with no lane set, open closing PR activity keeps a stale claim held, inactive PR frees it, and agent:* never leases', () => {
+    const r = sync({
+      issues: [
+        withLabel(1, 'in-progress:initiative', { updatedAt: ago(30) }),
+        withLabel(2, 'in-progress:initiative', { updatedAt: ago(30) }),
+        withLabel(3, 'agent:cursor', { updatedAt: ago(48) }),
+      ],
+      prs: [
+        pr(10, { headRefName: 'initiative/issue-1', body: 'Closes #1', updatedAt: ago(1) }),
+        pr(20, { headRefName: 'initiative/issue-2', body: 'Closes #2', updatedAt: ago(30) }),
+      ],
+    });
+    expect(r.queue.issues['1']).toMatchObject({ status: 'blocked', notes: 'another lane: in-progress:initiative' });
+    expect(r.queue.issues['2']).toMatchObject({ status: 'ready', pr: null });
+    expect(r.queue.issues['3']).toMatchObject({ status: 'blocked', notes: 'another lane: agent:cursor' });
+  });
 });
 
 describe('syncQueue — another session (peer claims)', () => {
