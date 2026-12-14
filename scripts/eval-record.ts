@@ -20,6 +20,7 @@ import {
   loadWorkerSpec,
   workerSpecHash,
 } from './lib/eval/fixture-spec.ts';
+import { classifyRunFailure } from './lib/eval/classify-run-failure.ts';
 import { stripSandboxHostEnv, withEvalSandbox, type EvalSandboxHandle } from './lib/eval/sandbox.ts';
 import { assertCanaries, sanitizeTranscript } from './lib/eval/transcript-sanitizer.ts';
 import { EvalInfraError } from './lib/eval/types.ts';
@@ -212,8 +213,7 @@ export async function recordFixtures(options: RecordOptions): Promise<RecordSumm
           }),
       );
 
-      const combined = `${runRes.stderr}\n${runRes.stdout}`;
-      const infraKind = classifyInfraFailure(combined);
+      const infraKind = classifyRunFailure(runRes.stderr, runRes.stdout);
       if (infraKind) {
         throw new EvalInfraError(infraKind, `infrastructure ${infraKind} failure while recording ${fx.id}`);
       }
@@ -262,8 +262,7 @@ export async function recordFixtures(options: RecordOptions): Promise<RecordSumm
           }),
       );
 
-      const combined = `${runRes.stderr}\n${runRes.stdout}`;
-      const infraKind = classifyInfraFailure(combined);
+      const infraKind = classifyRunFailure(runRes.stderr, runRes.stdout);
       if (infraKind) {
         throw new EvalInfraError(infraKind, `infrastructure ${infraKind} failure while recording ${fx.id}`);
       }
