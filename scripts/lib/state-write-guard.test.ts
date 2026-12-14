@@ -1165,6 +1165,63 @@ describe('validateStateWrite ledger status enum', () => {
   });
 });
 
+describe('validateStateWrite — ledger ids and next_id', () => {
+  type Ledger = { next_id?: number; findings: Array<{ id?: unknown; status?: string }> };
+  const check = (candidate: Ledger, live: Ledger | null) => {
+    const dir = makeTempDir('state-guard-ledger-ids-');
+    try {
+      const tmpPath = path.join(dir, 'findings-ledger.json.tmp');
+      fs.writeFileSync(tmpPath, JSON.stringify(candidate));
+      let livePath: string | null = null;
+      if (live !== null) {
+        livePath = path.join(dir, 'findings-ledger.json');
+        fs.writeFileSync(livePath, JSON.stringify(live));
+      }
+      return validateStateWrite({ tmpPath, livePath, entityKey: 'findings', allowShrink: true });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const rows = (...ids: unknown[]) => ids.map((id) => ({ id, status: 'open' }));
+
+  test('an append that bumps next_id passes', () => {
+    expect(check({ next_id: 3, findings: rows('F-00001', 'F-00002') }, { next_id: 2, findings: rows('F-00001') })).toEqual({ ok: true });
+  });
+
+  test('regression for #2403: a new row at or above next_id is refused with the next_id remedy', () => {
+    const result = check({ next_id: 2, findings: rows('F-00001', 'F-00002') }, { next_id: 2, findings: rows('F-00001') });
+    expect(result.ok).toBe(false);
+    expect(result.reason).toContain('F-00002');
+    expect(result.reason).toContain('next_id 2');
+    expect(result.reason).toContain('(3)');
+  });
+
+  test('regression for #2403: a new row reusing a live id is refused even when the id is below next_id', () => {
+    const result = check({ next_id: 5, findings: rows('F-00001', 'F-00002', 'F-00002') }, { next_id: 5, findings: rows('F-00001', 'F-00002') });
+    expect(result.ok).toBe(false);
+    expect(result.reason).toContain('ledger id 2 is held by 2 rows');
+  });
+
+  test('numeric and F-NNNNN spellings of one id count as a duplicate', () => {
+    expect(check({ next_id: 9, findings: rows('F-00007', 7) }, { next_id: 8, findings: rows('F-00007') }).ok).toBe(false);
+  });
+
+  test('legacy duplicates and a lagging next_id already in the live ledger stay writable', () => {
+    const legacy = { next_id: 2, findings: rows('F-00001', 'F-00001', 'F-00005') };
+    const edited = { ...legacy, findings: legacy.findings.map((r) => ({ ...r, status: 'deferred' })) };
+    expect(check(edited, legacy)).toEqual({ ok: true });
+  });
+
+  test('without a live file, or without next_id, the id checks are skipped', () => {
+    expect(check({ next_id: 1, findings: rows('F-00001', 'F-00001') }, null)).toEqual({ ok: true });
+    expect(check({ findings: rows('F-00001', 'F-00009') }, { findings: rows('F-00001') })).toEqual({ ok: true });
+  });
+
+  test('rows without an id or with a non-numeric id are never refused for next_id', () => {
+    expect(check({ next_id: 2, findings: [...rows('F-00001'), { status: 'open' }, ...rows('legacy-x')] }, { next_id: 2, findings: rows('F-00001') })).toEqual({ ok: true });
+  });
+});
+
 describe('validateStateWrite — wave receipt binding (V-WAVE-02)', () => {
   type Unit = { id: string; step: string; chain: string[]; members?: number[] };
   const IMPLEMENT: Unit = { id: 'acme#42', step: 'implement', chain: ['plan', 'implement', 'review'] };
