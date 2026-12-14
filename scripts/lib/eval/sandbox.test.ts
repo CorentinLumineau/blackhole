@@ -136,6 +136,12 @@ describe('sandboxIsolationEnv', () => {
       GIT_AUTHOR_EMAIL: 'eval@sandbox.invalid',
       GIT_COMMITTER_NAME: 'eval-sandbox',
       GIT_COMMITTER_EMAIL: 'eval@sandbox.invalid',
+      GIT_CONFIG_COUNT: '0',
+      GIT_CONFIG_PARAMETERS: '',
+      GIT_SSH_COMMAND: 'false',
+      GIT_ASKPASS: '',
+      SSH_ASKPASS: '',
+      SSH_AUTH_SOCK: '',
     });
   });
 

@@ -83,6 +83,14 @@ export const RECORD_DISALLOWED_TOOLS = [
   'Bash(bun -e*)',
   'Bash(bun x *)',
   'Bash(bun run *)',
+  'Bash(git push * --repo*)',
+  'Bash(git push * --receive-pack*)',
+  'Bash(git push * --exec*)',
+  'Bash(git * --output*)',
+  'Bash(git * --no-index*)',
+  'Bash(bun test /*)',
+  'Bash(bun test *--preload*)',
+  'Bash(bun test *..*)',
 ];
 
 /**

@@ -37,7 +37,8 @@ export function stripSandboxHostEnv(source: NodeJS.ProcessEnv): NodeJS.ProcessEn
 
 /** Keys that confine gh and git to the sandbox. HOME stays the caller's (the claude CLI reads its credentials
  *  there), so a real gh or a global git config must be unreachable through these instead: an empty gh config
- *  dir, no global/system git config (hence no credential helper), no prompt, and a fixed commit identity. */
+ *  dir, no global/system/env-injected git config (hence no credential helper), no ssh transport or agent, no
+ *  askpass prompt, and a fixed commit identity. */
 export function sandboxIsolationEnv(stateDir: string): NodeJS.ProcessEnv {
   return {
     GH_CONFIG_DIR: path.join(stateDir, 'gh-config'),
@@ -48,6 +49,12 @@ export function sandboxIsolationEnv(stateDir: string): NodeJS.ProcessEnv {
     GIT_AUTHOR_EMAIL: 'eval@sandbox.invalid',
     GIT_COMMITTER_NAME: 'eval-sandbox',
     GIT_COMMITTER_EMAIL: 'eval@sandbox.invalid',
+    GIT_CONFIG_COUNT: '0',
+    GIT_CONFIG_PARAMETERS: '',
+    GIT_SSH_COMMAND: 'false',
+    GIT_ASKPASS: '',
+    SSH_ASKPASS: '',
+    SSH_AUTH_SOCK: '',
   };
 }
 
