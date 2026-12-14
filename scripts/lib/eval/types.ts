@@ -83,6 +83,8 @@ export interface ExemptionBudget {
 
 export type FixtureKind = 'reviewer' | 'worker';
 
+export const SYNTHETIC_SEED_PROVENANCE = 'synthetic-seed' as const;
+
 export interface ReviewerFixtureMeta {
   id: string;
   kind: 'incident' | 'clean';
@@ -91,6 +93,7 @@ export interface ReviewerFixtureMeta {
   canary?: string | null;
   knownFailures?: string[];
   model?: 'sonnet' | 'haiku' | 'opus';
+  provenance?: string;
 }
 
 export interface AssertionSpecItem {
@@ -117,6 +120,7 @@ export interface WorkerFixtureSpec {
   canary?: string | null;
   knownFailures?: string[];
   forgeSeed?: string;
+  provenance?: string;
 }
 
 export interface ForgeWriteEntry {
@@ -205,6 +209,7 @@ export interface DimensionScore {
   rows: number;
   proof: {
     behavioural: number;
+    syntheticSeed: number;
     registration: number;
     none: number;
   };
@@ -216,6 +221,7 @@ export interface DimensionScore {
   };
   liveCoverage: {
     covered: number;
+    syntheticSeed: number;
     known: number;
     failing: number;
     staleLock: number;
@@ -234,6 +240,7 @@ export interface ReviewerDimensionScore {
   };
   liveCoverage: {
     covered: number;
+    syntheticSeed: number;
     staleLock: number;
   };
 }

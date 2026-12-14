@@ -5,14 +5,19 @@ import { DEFAULT_EVALS_REL, checkLock, readLock } from './fixture-lock.ts';
 import { replayAll, type ReviewerReplayResult, type WorkerReplayResult } from './replay.ts';
 import {
   EVAL_DIMENSIONS,
+  SYNTHETIC_SEED_PROVENANCE,
   type DimensionScore,
   type EvalDimension,
   type EvalScoreReport,
   type InventoryDocument,
   type InventoryRow,
+  type TestCitation,
+  toPosixPath,
 } from './types.ts';
 
 export const SCORE_BASELINE_PATH = `${DEFAULT_EVALS_REL}/score-baseline.json`;
+
+const isSyntheticSeed = (provenance?: string): boolean => provenance === SYNTHETIC_SEED_PROVENANCE;
 
 /** Maps every Blackhole V-code row to one of the four primary dimensions: quality, security, UX, workflow. */
 export function dimensionOf(row: Pick<InventoryRow, 'id' | 'site'>): EvalDimension {
@@ -28,17 +33,51 @@ export function dimensionOf(row: Pick<InventoryRow, 'id' | 'site'>): EvalDimensi
   return 'quality';
 }
 
-function proofKindOf(row: InventoryRow): 'behavioural' | 'registration' | 'none' {
+interface RowOutcome {
+  fixture: string;
+  status: 'healthy' | 'known' | 'failing';
+  syntheticSeed: boolean;
+}
+
+function isSyntheticSeedCitation(
+  citation: TestCitation,
+  outcomes: RowOutcome[] | undefined,
+  fixtureSyntheticSeed: Map<string, boolean>,
+): boolean {
+  if (citation.path) {
+    const posix = toPosixPath(citation.path);
+    const fxId = path.posix.basename(posix);
+    if (fixtureSyntheticSeed.has(fxId)) {
+      return fixtureSyntheticSeed.get(fxId)!;
+    }
+    if (!posix.startsWith(`${DEFAULT_EVALS_REL}/`)) {
+      return false;
+    }
+  }
+  return Boolean(outcomes && outcomes.length > 0 && outcomes.every((o) => o.syntheticSeed));
+}
+
+function proofKindOf(
+  row: InventoryRow,
+  outcomes: RowOutcome[] | undefined,
+  fixtureSyntheticSeed: Map<string, boolean>,
+): keyof DimensionScore['proof'] {
   const rowCitations = (row.tests ?? []).filter((t) => t.strength === 'row');
-  if (rowCitations.some((c) => c.kind === 'behavioural')) return 'behavioural';
+  const behaviouralCitations = rowCitations.filter((c) => c.kind === 'behavioural');
+  if (behaviouralCitations.length > 0) {
+    const hasRecordedOrUnitProof = behaviouralCitations.some(
+      (c) => !isSyntheticSeedCitation(c, outcomes, fixtureSyntheticSeed),
+    );
+    return hasRecordedOrUnitProof ? 'behavioural' : 'syntheticSeed';
+  }
   return rowCitations.length > 0 ? 'registration' : 'none';
 }
 
 const blankDimension = (): DimensionScore => ({
   rows: 0,
-  proof: { behavioural: 0, registration: 0, none: 0 },
+  proof: { behavioural: 0, syntheticSeed: 0, registration: 0, none: 0 },
   assertionHealth: { healthy: 0, known: 0, failing: 0, applicable: 0 },
-  liveCoverage: { covered: 0, known: 0, failing: 0, staleLock: 0, none: 0 },
+  liveCoverage: { covered: 0, syntheticSeed: 0, known: 0, failing: 0, staleLock: 0, none: 0 },
 });
 
 export interface ScoreInput {
@@ -50,7 +89,8 @@ export interface ScoreInput {
 
 /**
  * Computes separate `assertionHealth` and `liveCoverage` metrics per dimension (`quality`,
- * `security`, `UX`, `workflow`, and `reviewer`). The two numbers are never merged.
+ * `security`, `UX`, `workflow`, and `reviewer`). The two numbers are never merged, and
+ * `synthetic-seed` fixtures are tracked separately from re-recorded behavioural proof (ADR-135 §3).
  */
 export function scoreDimensions(input: ScoreInput): EvalScoreReport {
   const dimensions = Object.fromEntries(EVAL_DIMENSIONS.map((d) => [d, blankDimension()])) as Record<
@@ -58,10 +98,15 @@ export function scoreDimensions(input: ScoreInput): EvalScoreReport {
     DimensionScore
   >;
 
+  const fixtureSyntheticSeed = new Map<string, boolean>();
+  for (const w of input.workers) fixtureSyntheticSeed.set(w.id, isSyntheticSeed(w.provenance));
+  for (const rev of input.reviewers) fixtureSyntheticSeed.set(rev.id, isSyntheticSeed(rev.provenance));
+
   // Gather per-row outcomes from both worker and reviewer incident fixtures
-  const byRow = new Map<string, Array<{ fixture: string; status: 'healthy' | 'known' | 'failing' }>>();
+  const byRow = new Map<string, RowOutcome[]>();
 
   for (const w of input.workers) {
+    const syntheticSeed = isSyntheticSeed(w.provenance);
     const byRowInFixture = new Map<string, Array<'pass' | 'known' | 'fail' | 'error'>>();
     for (const r of w.results) {
       byRowInFixture.set(r.row, [...(byRowInFixture.get(r.row) ?? []), r.status]);
@@ -72,28 +117,30 @@ export function scoreDimensions(input: ScoreInput): EvalScoreReport {
         : statuses.some((s) => s === 'known')
           ? 'known'
           : 'healthy';
-      byRow.set(rowId, [...(byRow.get(rowId) ?? []), { fixture: w.id, status }]);
+      byRow.set(rowId, [...(byRow.get(rowId) ?? []), { fixture: w.id, status, syntheticSeed }]);
     }
   }
 
   for (const rev of input.reviewers) {
     if (rev.reviewerKind !== 'incident') continue;
+    const syntheticSeed = isSyntheticSeed(rev.provenance);
     for (const rowId of rev.expected_vcodes) {
       const failedThisRow =
         Boolean(rev.error) ||
         rev.missing.includes(rowId) ||
         rev.underSeverity.some((u) => u.startsWith(rowId));
       const status: 'healthy' | 'failing' = failedThisRow ? 'failing' : 'healthy';
-      byRow.set(rowId, [...(byRow.get(rowId) ?? []), { fixture: rev.id, status }]);
+      byRow.set(rowId, [...(byRow.get(rowId) ?? []), { fixture: rev.id, status, syntheticSeed }]);
     }
   }
 
   for (const row of input.rows) {
     const dim = dimensions[dimensionOf(row)];
     dim.rows += 1;
-    dim.proof[proofKindOf(row)] += 1;
 
     const outcomes = byRow.get(row.id);
+    dim.proof[proofKindOf(row, outcomes, fixtureSyntheticSeed)] += 1;
+
     if (!outcomes || outcomes.length === 0) {
       dim.liveCoverage.none += 1;
       continue;
@@ -109,8 +156,10 @@ export function scoreDimensions(input: ScoreInput): EvalScoreReport {
 
     const allFresh = outcomes.every((o) => input.lockFresh[o.fixture] === true);
     if (!allFresh) dim.liveCoverage.staleLock += 1;
-    else if (status === 'healthy') dim.liveCoverage.covered += 1;
-    else dim.liveCoverage[status] += 1;
+    else if (status === 'healthy') {
+      if (outcomes.some((o) => !o.syntheticSeed)) dim.liveCoverage.covered += 1;
+      else dim.liveCoverage.syntheticSeed += 1;
+    } else dim.liveCoverage[status] += 1;
   }
 
   const incidents = input.reviewers.filter((r) => r.reviewerKind === 'incident');
@@ -118,7 +167,12 @@ export function scoreDimensions(input: ScoreInput): EvalScoreReport {
   const revPassing = input.reviewers.filter((r) => r.pass).length;
   const revFailing = input.reviewers.filter((r) => !r.pass).length;
   const cleanBlocks = clean.reduce((sum, r) => sum + r.cleanBlocksCount, 0);
-  const revCovered = input.reviewers.filter((r) => r.pass && input.lockFresh[r.id] === true).length;
+  const revCovered = input.reviewers.filter(
+    (r) => r.pass && input.lockFresh[r.id] === true && !isSyntheticSeed(r.provenance),
+  ).length;
+  const revSyntheticSeed = input.reviewers.filter(
+    (r) => r.pass && input.lockFresh[r.id] === true && isSyntheticSeed(r.provenance),
+  ).length;
   const revStale = input.reviewers.filter((r) => input.lockFresh[r.id] !== true).length;
 
   return {
@@ -134,6 +188,7 @@ export function scoreDimensions(input: ScoreInput): EvalScoreReport {
       },
       liveCoverage: {
         covered: revCovered,
+        syntheticSeed: revSyntheticSeed,
         staleLock: revStale,
       },
     },
@@ -161,6 +216,13 @@ export function compareScoreToBaseline(
     }
     if (c.liveCoverage.covered < b.liveCoverage.covered) {
       regressions.push(`${dim}: liveCoverage.covered dropped from ${b.liveCoverage.covered} to ${c.liveCoverage.covered}`);
+    } else if (
+      c.liveCoverage.covered + c.liveCoverage.syntheticSeed <
+      b.liveCoverage.covered + (b.liveCoverage.syntheticSeed ?? 0)
+    ) {
+      regressions.push(
+        `${dim}: liveCoverage.syntheticSeed dropped from ${b.liveCoverage.syntheticSeed ?? 0} to ${c.liveCoverage.syntheticSeed} without graduating to covered`,
+      );
     }
     if (c.liveCoverage.failing > b.liveCoverage.failing) {
       regressions.push(`${dim}: liveCoverage.failing rose from ${b.liveCoverage.failing} to ${c.liveCoverage.failing}`);
@@ -170,6 +232,13 @@ export function compareScoreToBaseline(
     }
     if (c.proof.behavioural < b.proof.behavioural) {
       regressions.push(`${dim}: proof.behavioural dropped from ${b.proof.behavioural} to ${c.proof.behavioural}`);
+    } else if (
+      c.proof.behavioural + c.proof.syntheticSeed <
+      b.proof.behavioural + (b.proof.syntheticSeed ?? 0)
+    ) {
+      regressions.push(
+        `${dim}: proof.syntheticSeed dropped from ${b.proof.syntheticSeed ?? 0} to ${c.proof.syntheticSeed} without graduating to behavioural`,
+      );
     }
     if (c.proof.none > b.proof.none) {
       regressions.push(`${dim}: proof.none rose from ${b.proof.none} to ${c.proof.none}`);
@@ -192,6 +261,13 @@ export function compareScoreToBaseline(
     }
     if (cr.liveCoverage.covered < br.liveCoverage.covered) {
       regressions.push(`reviewer: liveCoverage.covered dropped from ${br.liveCoverage.covered} to ${cr.liveCoverage.covered}`);
+    } else if (
+      cr.liveCoverage.covered + cr.liveCoverage.syntheticSeed <
+      br.liveCoverage.covered + (br.liveCoverage.syntheticSeed ?? 0)
+    ) {
+      regressions.push(
+        `reviewer: liveCoverage.syntheticSeed dropped from ${br.liveCoverage.syntheticSeed ?? 0} to ${cr.liveCoverage.syntheticSeed} without graduating to covered`,
+      );
     }
     if (cr.liveCoverage.staleLock > br.liveCoverage.staleLock) {
       regressions.push(`reviewer: liveCoverage.staleLock rose from ${br.liveCoverage.staleLock} to ${cr.liveCoverage.staleLock}`);
@@ -209,9 +285,9 @@ export function formatScoreReport(score: EvalScoreReport): string {
     cols: string[],
     cell: (d: DimensionScore, c: string) => number,
   ): string => {
-    const lines = [title, `  ${pad('dimension', 11)}${cols.map((c) => pad(c, 14)).join('')}`];
+    const lines = [title, `  ${pad('dimension', 11)}${cols.map((c) => pad(c, 15)).join('')}`];
     for (const d of EVAL_DIMENSIONS) {
-      lines.push(`  ${pad(d, 11)}${cols.map((c) => pad(cell(score.dimensions[d], c), 14)).join('')}`);
+      lines.push(`  ${pad(d, 11)}${cols.map((c) => pad(cell(score.dimensions[d], c), 15)).join('')}`);
     }
     return lines.join('\n');
   };
@@ -225,18 +301,18 @@ export function formatScoreReport(score: EvalScoreReport): string {
       (d, c) => d.assertionHealth[c as keyof DimensionScore['assertionHealth']],
     ),
     table(
-      'Live coverage (lock-fresh recorded fixtures):',
-      ['covered', 'known', 'failing', 'staleLock', 'none'],
+      'Live coverage (lock-fresh recorded fixtures; syntheticSeed tracked separately):',
+      ['covered', 'syntheticSeed', 'known', 'failing', 'staleLock', 'none'],
       (d, c) => d.liveCoverage[c as keyof DimensionScore['liveCoverage']],
     ),
     table(
-      'Row proof composition:',
-      ['rows', 'behavioural', 'registration', 'none'],
+      'Row proof composition (syntheticSeed separated from re-recorded behavioural proof):',
+      ['rows', 'behavioural', 'syntheticSeed', 'registration', 'none'],
       (d, c) => (c === 'rows' ? d.rows : d.proof[c as keyof DimensionScore['proof']]),
     ),
     `Reviewer dimension (${r.fixtures} fixtures: ${r.incidents} incidents, ${r.clean} clean):`,
     `  assertionHealth: passing=${r.assertionHealth.passing} failing=${r.assertionHealth.failing} cleanBlocks=${r.assertionHealth.cleanBlocks}`,
-    `  liveCoverage:    covered=${r.liveCoverage.covered} staleLock=${r.liveCoverage.staleLock}`,
+    `  liveCoverage:    covered=${r.liveCoverage.covered} syntheticSeed=${r.liveCoverage.syntheticSeed} staleLock=${r.liveCoverage.staleLock}`,
   ].join('\n\n');
 }
 
