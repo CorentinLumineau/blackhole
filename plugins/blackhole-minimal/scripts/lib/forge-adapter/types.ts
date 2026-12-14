@@ -206,7 +206,7 @@ export interface ClaimLease {
 }
 
 export interface ClaimGuard {
-  /** Look for a peer only: no label or assignee write, and `lane` and `user` are never read (pass ''). The legacy claude/blackhole lanes count as own. */
+  /** Look for a peer only: no label or assignee write, and `lane` and `user` are never read (pass ''). Own lanes are `ownLanes` when given, else the legacy claude/blackhole pair. */
   probeOnly?: boolean;
   /** The queue entry already links its own PR, so an open PR is not a peer's. */
   hasOwnPr?: boolean;
@@ -216,7 +216,7 @@ export interface ClaimGuard {
   adopted?: boolean;
   /** The branch this campaign works the issue on, never a peer's. */
   ownBranch?: string | null;
-  /** Additional lanes whose `in-progress:*` / `agent:*` labels count as this caller's own (e.g. the host lane during an initiative claim). */
+  /** Lanes whose `in-progress:*` / `agent:*` labels count as this caller's own: added to the claiming lane (e.g. the host lane during an initiative claim), or the whole own set in a probe. */
   ownLanes?: readonly string[];
 }
 

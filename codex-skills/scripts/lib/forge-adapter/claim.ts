@@ -29,8 +29,10 @@ export const latestClosingPrActivity = (prs: ForgePr[], issue: number): string |
   return times.length ? times.reduce((a, b) => (Date.parse(a) >= Date.parse(b) ? a : b)) : null;
 };
 
+// With no lane (probe mode), the caller's `extraOwn` is the whole own set; the legacy pair applies only when neither is given.
 const foreignLabels = (labels: string[], lane: string | null, extraOwn?: readonly string[]): string[] => {
-  const own = extraOwn?.length ? new Set([...ownLanes(lane), ...extraOwn]) : ownLanes(lane);
+  const base = lane === null && extraOwn?.length ? [] : [...ownLanes(lane)];
+  const own = new Set([...base, ...(extraOwn ?? [])]);
   return labels.filter((l) => {
     const named = laneOfLabel(l);
     return named !== null && !own.has(named);

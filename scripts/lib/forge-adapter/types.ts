@@ -216,7 +216,7 @@ export interface ClaimGuard {
   adopted?: boolean;
   /** The branch this campaign works the issue on, never a peer's. */
   ownBranch?: string | null;
-  /** Additional lanes whose `in-progress:*` / `agent:*` labels count as this caller's own (e.g. the host lane during an initiative claim). */
+  /** Lanes whose `in-progress:*` / `agent:*` labels count as this caller's own: added to the claiming lane (e.g. the host lane during an initiative claim), or the whole own set in a probe. */
   ownLanes?: readonly string[];
 }
 
