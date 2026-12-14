@@ -206,7 +206,7 @@ export interface ClaimLease {
 }
 
 export interface ClaimGuard {
-  /** Look for a peer only: no label or assignee write, and `lane` and `user` are never read (pass ''). The legacy claude/blackhole lanes count as own. */
+  /** Look for a peer only: no label or assignee write, and `lane` and `user` are never read (pass ''). Own lanes are `ownLanes` when given, else the legacy claude/blackhole pair. */
   probeOnly?: boolean;
   /** The queue entry already links its own PR, so an open PR is not a peer's. */
   hasOwnPr?: boolean;

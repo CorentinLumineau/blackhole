@@ -130,6 +130,12 @@ describe('claimIssue guard', () => {
     expect(await claimIssue(fake([snap(['in-progress:acct-b'])]).ops, 1, '', '', probe)).toEqual({ verdict: 'HELD', held_by: 'acct-b' });
     expect(await claimIssue(fake([snap(['in-progress:claude'])]).ops, 1, '', '', probe)).toEqual({ verdict: 'CLEAR' });
   });
+  test('probe only with guard.ownLanes: those lanes alone are own, so a legacy-pair label is HELD', async () => {
+    const cursor = { ...lease, guard: { probeOnly: true, ownLanes: ['cursor'] } };
+    expect(await claimIssue(fake([snap(['in-progress:claude'])]).ops, 1, '', '', cursor)).toEqual({ verdict: 'HELD', held_by: 'claude' });
+    expect(await claimIssue(fake([snap(['agent:blackhole'])]).ops, 1, '', '', cursor)).toEqual({ verdict: 'HELD', held_by: 'blackhole' });
+    expect(await claimIssue(fake([snap(['in-progress:cursor'])]).ops, 1, '', '', cursor)).toEqual({ verdict: 'CLEAR' });
+  });
   test('probe only: an open linked PR is HELD', async () => {
     const f = fake([snap([])], ago(1));
     expect(await claimIssue(f.ops, 1, '', '', probe)).toEqual({ verdict: 'HELD', held_by: 'open-pr' });
