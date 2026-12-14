@@ -28,9 +28,6 @@ export const EXEMPTIONS: readonly LeakExemption[] = [
   { relFile: 'blackhole-state.md', token: '.claude/', reason: 'lists the build-output trees of this repo' },
   { relFile: 'merge-conflict-protocol.md', token: '.claude/', reason: 'lists generated build paths the stack filter ignores' },
   { relFile: 'companion-file-sync.md', token: '.claude/', reason: 'lists this repo\'s generated trees and agent dirs' },
-  // Rewording the Runtime Proof gate (composed into implementer.md) invalidates the recorded
-  // implementer eval (V-EVAL-02), which only a live `eval:record` run can refresh.
-  { relFile: 'implementer.md', token: '.claude/', reason: 'Runtime Proof gate names the project verification skill path; reword with a re-recorded eval' },
   { relFile: 'release-milestone-governance.md', token: '.claude/', reason: 'hand-authored maintainer policy for this repo, not compiled from src/' },
   { relFile: 'hook-schemas.md', token: '.claude/', reason: 'names this repo\'s own settings.json that the build cleans' },
 ];
