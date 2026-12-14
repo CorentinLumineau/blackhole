@@ -18,8 +18,8 @@ related:
 # Brainstorm: Implement-Side Quality Parity
 
 > **⚠️ SUPERSEDED — contains verified-false claims. Read
-> [ADR-011](../decisions/ADR-011-implement-time-accretion-control.md) (accretion control) and
-> [ADR-012](../decisions/ADR-012-shared-artifact-substrate.md) (artifact substrate) instead.**
+> [ADR-011](../../decisions/ADR-011-implement-time-accretion-control.md) (accretion control) and
+> [ADR-012](../../decisions/ADR-012-shared-artifact-substrate.md) (artifact substrate) instead.**
 >
 > This brainstorm was written against a gap list that ADR-010 had already closed, and its
 > central causal claim was refuted by ledger evidence. Corrections:
