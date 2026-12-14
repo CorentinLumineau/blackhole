@@ -71,6 +71,18 @@ CI reds (final-state `FAILURE` checks on the PR head, not retries) and post-merg
 group, then the `pr_sizing_escape` rates. A fact the inputs do not carry renders `n/a`, never `0`.
 The reader writes nothing and has no state of its own.
 
+Without `--prs` the reader takes the merged PRs from the configured forge instead of a file:
+
+```bash
+bun run scripts/pilot-comparison.ts --campaign-dir .blackhole
+```
+
+It reads `repo` and `forge` from `<campaign-dir>/config.json` (default `.blackhole`) and the queue and
+ledger from the same directory (`--queue` and `--ledger` still override), then prints the same table
+and `pr_sizing_escape` footer. The forge adapter does not report lines, files or check results, so in
+this mode they render `n/a`; use `--prs` when those columns matter. A missing `config.json`, a config
+without `repo` or a failed forge read exits 1 rather than printing an empty table.
+
 The table is evidence only. It does not change `wave_scheduling.pr_sizing.mode` and records no
 owner decision; the owner reads it before deciding whether to leave `mode: issue`.
 

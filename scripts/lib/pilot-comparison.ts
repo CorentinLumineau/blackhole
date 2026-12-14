@@ -1,5 +1,7 @@
 import { computePrSizingEscapeRate, type PrSizingEscapeRate } from './campaign-status/pr-sizing-escape.ts';
+import { MERGED_PR_LIMIT } from './campaign-status/forge.ts';
 import type { LedgerJson, MergedPr, QueueJson } from './campaign-status/types.ts';
+import type { ForgeAdapter } from './forge-adapter/types.ts';
 
 /** One PR as `gh pr list --json number,title,headRefName,additions,deletions,changedFiles,mergedAt,body,statusCheckRollup` returns it; any field may be absent. */
 export type PilotPrFact = {
@@ -13,6 +15,18 @@ export type PilotPrFact = {
   body?: string;
   statusCheckRollup?: { conclusion?: string | null }[];
 };
+
+/**
+ * The merged PRs of the adapter's repo as `PilotPrFact`s. The adapter does not report lines, files
+ * or check results, so those facts stay unread and render `n/a`. A failed read rejects: an empty
+ * table must never stand for "the forge could not be read".
+ */
+export async function pilotFactsFromForge(adapter: ForgeAdapter, limit: number = MERGED_PR_LIMIT): Promise<PilotPrFact[]> {
+  const prs = await adapter.prList({ state: 'all', limit });
+  return prs
+    .filter((p) => p.state === 'MERGED' && p.mergedAt)
+    .map((p) => ({ number: p.number, title: p.title, headRefName: p.headRefName, mergedAt: p.mergedAt as string, body: p.body }));
+}
 
 export type PilotInput = { prs: PilotPrFact[]; queue: QueueJson; ledger: LedgerJson };
 
