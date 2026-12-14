@@ -330,6 +330,12 @@ describe('GitLabForgeAdapter', () => {
     expect(await new GitLabForgeAdapter('group/project').prView(31)).toMatchObject({ labels: ['ai-review:LGTM'], mergeable: false });
   });
 
+  test('prView reports no size facts: a GitLab merge request row carries no line counts', async () => {
+    runGlabJsonSpy = spyOn(glabCli, 'runGlabJson').mockReturnValue({ iid: 32, title: 'mr', description: '', source_branch: 'f', state: 'merged', changes_count: '4' });
+    const pr = await new GitLabForgeAdapter('group/project').prView(32);
+    expect([pr.additions, pr.deletions, pr.changedFiles]).toEqual([undefined, undefined, undefined]);
+  });
+
   test('prList of every state passes --all, so merged merge requests are listed', async () => {
     runGlabJsonSpy = spyOn(glabCli, 'runGlabJson').mockReturnValue([
       { iid: 5, title: 'done', description: '', source_branch: 'f', state: 'merged', merged_at: '2026-11-12T08:00:00Z' },

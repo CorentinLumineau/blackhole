@@ -17,16 +17,42 @@ export type PilotPrFact = {
   statusCheckRollup?: { conclusion?: string | null }[];
 };
 
+/** `undefined` when the read failed, so the fact renders `n/a` rather than `0` or an aborted table. */
+const orUnknown = async <T>(read: () => Promise<T>): Promise<T | undefined> => {
+  try {
+    return await read();
+  } catch {
+    return undefined;
+  }
+};
+
 /**
- * The merged PRs of the adapter's repo as `PilotPrFact`s. The adapter does not report lines, files
- * or check results, so those facts stay unread and render `n/a`. A failed read rejects: an empty
- * table must never stand for "the forge could not be read".
+ * The merged PRs of the adapter's repo as `PilotPrFact`s. Lines and files come from `prView` (a
+ * backend that reports none, GitLab, leaves them `n/a`) and CI reds from `prChecks`, one read of
+ * each per merged PR, so the cost is bounded by `limit`. A failed PR-list read rejects: an empty
+ * table must never stand for "the forge could not be read"; a failed per-PR read leaves that PR's
+ * fact `n/a`.
  */
 export async function pilotFactsFromForge(adapter: ForgeAdapter, limit: number = MERGED_PR_LIMIT): Promise<PilotPrFact[]> {
   const prs = await adapter.prList({ state: 'all', limit });
-  return prs
-    .filter((p) => p.state === 'MERGED' && p.mergedAt)
-    .map((p) => ({ number: p.number, title: p.title, headRefName: p.headRefName, mergedAt: p.mergedAt as string, body: p.body }));
+  const merged = prs.filter((p) => p.state === 'MERGED' && p.mergedAt);
+  const facts: PilotPrFact[] = [];
+  for (const p of merged) {
+    const view = await orUnknown(() => adapter.prView(p.number));
+    const checks = await orUnknown(() => adapter.prChecks(p.number));
+    facts.push({
+      number: p.number,
+      title: p.title,
+      headRefName: p.headRefName,
+      mergedAt: p.mergedAt as string,
+      body: p.body,
+      ...(view?.additions === undefined ? {} : { additions: view.additions }),
+      ...(view?.deletions === undefined ? {} : { deletions: view.deletions }),
+      ...(view?.changedFiles === undefined ? {} : { changedFiles: view.changedFiles }),
+      ...(checks === undefined ? {} : { statusCheckRollup: checks.map((c) => ({ conclusion: c.conclusion })) }),
+    });
+  }
+  return facts;
 }
 
 export type PilotInput = { prs: PilotPrFact[]; queue: QueueJson; ledger: LedgerJson };

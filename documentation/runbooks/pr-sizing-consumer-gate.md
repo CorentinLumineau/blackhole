@@ -79,9 +79,11 @@ bun run scripts/pilot-comparison.ts --campaign-dir .blackhole
 
 It reads `repo` and `forge` from `<campaign-dir>/config.json` (default `.blackhole`) and the queue and
 ledger from the same directory (`--queue` and `--ledger` still override), then prints the same table
-and `pr_sizing_escape` footer. The forge adapter does not report lines, files or check results, so in
-this mode they render `n/a`; use `--prs` when those columns matter. A missing `config.json`, a config
-without `repo` or a failed forge read exits 1 rather than printing an empty table.
+and `pr_sizing_escape` footer. For each merged PR (at most the last 300) it reads the PR once for
+lines and files and its checks once for CI reds (failed check runs). GitHub and Gitea report lines
+and files; GitLab does not, so those two columns render `n/a` there, as does any column whose
+per-PR read failed. A missing `config.json`, a config without `repo` or a failed PR-list read exits 1
+rather than printing an empty table.
 
 The table is evidence only. It does not change `wave_scheduling.pr_sizing.mode` and records no
 owner decision; the owner reads it before deciding whether to leave `mode: issue`.

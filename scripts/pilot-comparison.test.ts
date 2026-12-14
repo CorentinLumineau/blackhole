@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { computePrSizingEscapeRate } from './lib/campaign-status/pr-sizing-escape.ts';
-import type { ForgeAdapter, ForgePr } from './lib/forge-adapter/types.ts';
+import type { ForgeAdapter, ForgeCheck, ForgePr } from './lib/forge-adapter/types.ts';
 import { buildComparison, pilotFactsFromForge, renderComparison, type PilotPrFact } from './lib/pilot-comparison.ts';
 import { withTempDir, withTempDirAsync } from './lib/test-fixtures.ts';
 import { runForgeMode } from './pilot-comparison.ts';
@@ -114,7 +114,13 @@ const forgePr = (over: Partial<ForgePr> & { number: number }): ForgePr => ({
   mergedAt: '2026-12-01T00:00:00Z',
   ...over,
 });
-const stubAdapter = (list: () => Promise<ForgePr[]>): ForgeAdapter => ({ prList: list }) as unknown as ForgeAdapter;
+type StubReads = { view?: (n: number) => Promise<ForgePr>; checks?: (n: number) => Promise<ForgeCheck[]> };
+const stubAdapter = (list: () => Promise<ForgePr[]>, reads: StubReads = {}): ForgeAdapter =>
+  ({
+    prList: list,
+    prView: reads.view ?? (async (number: number) => forgePr({ number })),
+    prChecks: reads.checks ?? (async () => []),
+  }) as unknown as ForgeAdapter;
 
 describe('pilotFactsFromForge', () => {
   test('keeps merged PRs only and maps the adapter fields', async () => {
@@ -124,7 +130,7 @@ describe('pilotFactsFromForge', () => {
       forgePr({ number: 3, state: 'CLOSED', mergedAt: null }),
     ]);
     expect(await pilotFactsFromForge(adapter)).toEqual([
-      { number: 1, title: 'merged one', headRefName: 'blackhole/issue-10', mergedAt: '2026-12-01T00:00:00Z', body: 'Closes #10' },
+      { number: 1, title: 'merged one', headRefName: 'blackhole/issue-10', mergedAt: '2026-12-01T00:00:00Z', body: 'Closes #10', statusCheckRollup: [] },
     ]);
   });
 
@@ -132,11 +138,43 @@ describe('pilotFactsFromForge', () => {
     await expect(pilotFactsFromForge(stubAdapter(async () => Promise.reject(new Error('forge down'))))).rejects.toThrow('forge down');
   });
 
-  test('size facts stay unread and render n/a', async () => {
+  test('size facts come from prView and CI reds from the FAILURE conclusions of prChecks', async () => {
+    const adapter = stubAdapter(async () => [forgePr({ number: 200 })], {
+      view: async (number) => forgePr({ number, additions: 30, deletions: 12, changedFiles: 5 }),
+      checks: async () => [
+        { name: 'a', status: 'COMPLETED', conclusion: 'FAILURE' },
+        { name: 'b', status: 'COMPLETED', conclusion: 'SUCCESS' },
+        { name: 'c', status: 'COMPLETED', conclusion: 'FAILURE' },
+      ],
+    });
+    const facts = await pilotFactsFromForge(adapter);
+    expect(facts[0]).toMatchObject({ number: 200, additions: 30, deletions: 12, changedFiles: 5 });
+    expect(buildComparison({ prs: facts, queue, ledger }).singleton).toMatchObject({ lines: 42, files: 5, ci_reds: 2 });
+  });
+
+  test('a backend that reports no size facts keeps lines and files n/a while CI reds are still read', async () => {
     const facts = await pilotFactsFromForge(stubAdapter(async () => [forgePr({ number: 200 })]));
     const table = buildComparison({ prs: facts, queue, ledger });
-    expect(table.singleton).toMatchObject({ lines: null, files: null, ci_reds: null });
+    expect(table.singleton).toMatchObject({ lines: null, files: null, ci_reds: 0 });
     expect(renderComparison(table)).toContain('n/a');
+  });
+
+  test('a failed per-PR read leaves that fact n/a instead of failing the table or reading zero', async () => {
+    const adapter = stubAdapter(async () => [forgePr({ number: 200 })], {
+      view: async () => Promise.reject(new Error('view down')),
+      checks: async () => Promise.reject(new Error('checks down')),
+    });
+    const table = buildComparison({ prs: await pilotFactsFromForge(adapter), queue, ledger });
+    expect(table.singleton).toMatchObject({ lines: null, files: null, ci_reds: null });
+  });
+
+  test('only merged PRs are read per PR', async () => {
+    const viewed: number[] = [];
+    const adapter = stubAdapter(async () => [forgePr({ number: 1 }), forgePr({ number: 2, state: 'OPEN', mergedAt: null })], {
+      view: async (number) => (viewed.push(number), forgePr({ number })),
+    });
+    await pilotFactsFromForge(adapter);
+    expect(viewed).toEqual([1]);
   });
 });
 

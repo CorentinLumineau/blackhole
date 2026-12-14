@@ -12,26 +12,27 @@ import {
   type PhaseTarget,
 } from './phase.ts';
 import { isUnavailable, readDependencies, writeDependencies, type BodyChannel, type NativeDependencyChannel, type NativeEdge } from './dependencies.ts';
-import type {
-  ClaimLease,
-  ClaimResult,
-  ReleaseResult,
-  DependencyRef,
-  DependencyTarget,
-  ForgeAdapter,
-  ForgeDependencies,
-  SubIssueList,
-  ForgeAuthStatus,
-  ForgeCheck,
-  ForgeIssue,
-  ForgePr,
-  IssueCreateParams,
-  IssueComment,
-  IssueEditParams,
-  IssueListFilter,
-  PrChangeBaseResult,
-  PrUpdateBranchResult,
-  PrCreateParams,
+import {
+  sizeFacts,
+  type ClaimLease,
+  type ClaimResult,
+  type ReleaseResult,
+  type DependencyRef,
+  type DependencyTarget,
+  type ForgeAdapter,
+  type ForgeDependencies,
+  type SubIssueList,
+  type ForgeAuthStatus,
+  type ForgeCheck,
+  type ForgeIssue,
+  type ForgePr,
+  type IssueCreateParams,
+  type IssueComment,
+  type IssueEditParams,
+  type IssueListFilter,
+  type PrChangeBaseResult,
+  type PrUpdateBranchResult,
+  type PrCreateParams,
 } from './types.ts';
 
 type GiteaApiComment = { id: number; body?: string | null; created_at?: string | null; user?: { login?: string } | null };
@@ -63,6 +64,9 @@ type GiteaApiPrRow = {
   created_at?: string | null;
   updated_at?: string | null;
   mergeable?: boolean | null;
+  additions?: number;
+  deletions?: number;
+  changed_files?: number;
   labels?: Array<{ name: string }> | null;
   head: { ref: string; sha: string; repo?: { full_name: string } | null };
   base: { ref: string; repo?: { full_name: string } | null };
@@ -120,6 +124,7 @@ export const mapGiteaApiPr = (row: GiteaApiPrRow): ForgePr => {
     mergedAt: row.merged_at ?? null,
     labels: row.labels?.map((l) => l.name),
     mergeable: row.mergeable,
+    ...sizeFacts(row.additions, row.deletions, row.changed_files),
   };
 };
 

@@ -45,6 +45,13 @@ export interface ForgePr {
   labels?: string[];
   /** False when the forge reports a conflict, true when it reports none, null when it has not computed it yet; absent when the channel does not report it. */
   mergeable?: boolean | null;
+  /**
+   * Size of the change, read by `prView` where the forge reports it (GitHub and Gitea do; a list row
+   * and every GitLab row do not). Absent means unknown, never zero.
+   */
+  additions?: number;
+  deletions?: number;
+  changedFiles?: number;
 }
 
 /** `ok` is true only when the base read back after the change equals the requested base. */
@@ -64,6 +71,13 @@ export interface PrUpdateBranchResult {
   verdict: 'UPDATED' | 'CONFLICT' | 'STALE-HEAD' | 'UNSUPPORTED' | 'FAILED';
   detail?: string;
 }
+
+/** The `ForgePr` size fields for the counts a forge row carried; a count it did not carry stays absent. */
+export const sizeFacts = (additions?: number, deletions?: number, changedFiles?: number): Pick<ForgePr, 'additions' | 'deletions' | 'changedFiles'> => ({
+  ...(additions === undefined ? {} : { additions }),
+  ...(deletions === undefined ? {} : { deletions }),
+  ...(changedFiles === undefined ? {} : { changedFiles }),
+});
 
 export interface ForgeCheck {
   name: string;
