@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 
 // Pins the Claude Code plugin-validate CI step: `--strict` on `.` and the marketplace bundle,
@@ -58,7 +59,8 @@ describe('verify.yml Claude plugin validate step', () => {
     expect(yaml).toContain('name: Validate Claude plugin (strict)');
     expect(yaml).toContain('name: Setup Claude Code CLI');
     expect(runsOn('claude-plugin-validate')).toBe('ubuntu-latest');
-    expect(yaml).not.toMatch(/name: Setup Claude Code CLI\n\s*if:/);
+    // Only the green-tree step skip may gate it, never an event condition.
+    expect(yaml).not.toMatch(/name: Setup Claude Code CLI\n\s*if: (?!\$\{\{ steps\.green)/);
   });
 
   test('pins Claude Code CLI 2.1.296 instead of curl | bash latest', () => {
@@ -110,13 +112,18 @@ describe('CI runner trust gate, evaluated per job', () => {
   test.each([
     ['pr-lint.yml', 'pr-lint'],
     ['secret-scan.yml', 'secret-scan'],
-  ])('%s:%s uses the pool on push and same-repo PRs, hosted on forks', (file, job) => {
+  ])('%s:%s runs on GitHub-hosted ubuntu-latest for every event, never the pool', (file, job) => {
     const line = jobRunsOn(file, job);
-    expect(line).toContain(TRUST);
-    expect(resolveRunner(line, ctx('push'))).toEqual(POOL);
-    expect(resolveRunner(line, ctx('sameRepoPr'))).toEqual(POOL);
-    expect(resolveRunner(line, ctx('forkPr'))).toEqual(['ubuntu-latest']);
-    expect(resolveRunner(line, ctx('forkPrTarget'))).toEqual(['ubuntu-latest']);
+    expect(line).not.toContain('self-hosted');
+    expect(line).not.toContain('macmini');
+    for (const ev of Object.keys(EVENTS)) expect(resolveRunner(line, ctx(ev)), ev).toEqual(['ubuntu-latest']);
+  });
+
+  test.each(['pr-lint.yml', 'secret-scan.yml'])('%s names no pool runner and is never tree-skipped', (file) => {
+    const text = fs.readFileSync(path.join(WORKFLOWS, file), 'utf-8');
+    expect(text).not.toContain('macmini');
+    expect(text).not.toContain('actions/cache');
+    expect(text).not.toContain('cache-hit');
   });
 
   test('verify-macos reaches the pool on trusted events, hosted macOS on forks', () => {
@@ -157,6 +164,134 @@ describe('CI runner trust gate, evaluated per job', () => {
       expect(text, f).not.toContain('macmini');
     }
     expect(jobRunsOn('verify.yml', 'release-notes-gate')).toBe('ubuntu-latest');
+  });
+});
+
+describe('verify.yml docs-only detection and green-tree step skipping', () => {
+  const yaml = fs.readFileSync(path.join(WORKFLOWS, 'verify.yml'), 'utf-8');
+  const jobBlock = (job: string): string => {
+    const start = yaml.indexOf(`\n  ${job}:\n`);
+    expect(start, job).toBeGreaterThan(-1);
+    const rest = yaml.slice(start + 1);
+    const next = rest.slice(1).search(/\n {2}[A-Za-z][\w-]*:\n/);
+    const block = next === -1 ? rest : rest.slice(0, next + 1);
+    // Drop the comment banner that introduces the following job.
+    return block.split(/\n\n+ {2}#/)[0];
+  };
+
+  test('verify-macos is gated on the detect job docs_only output and still skips tags', () => {
+    const block = jobBlock('verify-macos');
+    expect(block).toMatch(/^ {4}needs: \[detect\]$/m);
+    expect(block).toContain("needs.detect.outputs.docs_only != 'true'");
+    expect(block).toContain("!startsWith(github.ref, 'refs/tags/')");
+  });
+
+  test('detect runs hosted, exposes docs_only and fails safe to false', () => {
+    const block = jobBlock('detect');
+    expect(block).toMatch(/^ {4}runs-on: ubuntu-latest$/m);
+    expect(block).toContain('docs_only: ${{ steps.docs.outputs.docs_only }}');
+    expect(block).toContain('out() { echo "docs_only=$1"');
+    expect(block).toContain('{ out false; exit 0; }');
+  });
+
+  // Runs the real classifier script from the YAML under `bash -o pipefail` with `gh` stubbed to
+  // print a fixed file list (or fail), so the fail-safe behaviour is exercised, not grepped for.
+  const classify = (files: string | null, event = 'pull_request', extraEnv: Record<string, string> = {}): string => {
+    const m = (jobBlock('detect') + '\n').match(/ {8}run: \|\n((?: {10}.*\n|\n)+)/);
+    expect(m, 'detect run block').not.toBeNull();
+    const script = m![1].split('\n').map((l) => l.replace(/^ {10}/, '')).join('\n');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'detect-'));
+    try {
+      const list = path.join(dir, 'list');
+      fs.writeFileSync(list, files ?? '');
+      fs.writeFileSync(path.join(dir, 'gh'), files === null ? '#!/bin/sh\nexit 1\n' : `#!/bin/sh\ncat "${list}"\n`, { mode: 0o755 });
+      const out = path.join(dir, 'out');
+      fs.writeFileSync(out, '');
+      Bun.spawnSync(['bash', '-o', 'pipefail', '-c', script], {
+        env: { PATH: `${dir}:${process.env.PATH}`, GITHUB_OUTPUT: out, EVENT: event, REPO: 'o/r', PR_NUMBER: '1', BEFORE_SHA: 'abc123', HEAD_SHA: 'def456', ...extraEnv },
+      });
+      return fs.readFileSync(out, 'utf-8').trim();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const lines = (n: number, first: string, rest: string) => [first, ...Array.from({ length: n - 1 }, (_, i) => `${rest}${i}.md`)].join('\n') + '\n';
+
+  test('detect classifier: docs-only list is true, any code path is false', () => {
+    expect(classify('documentation/a/b.md\nREADME.md\n')).toBe('docs_only=true');
+    expect(classify('documentation/a.md\nsrc/x.md\n')).toBe('docs_only=false');
+    expect(classify('src/code.ts\n')).toBe('docs_only=false');
+  });
+
+  test('detect classifier fails safe on a list over the 64 KB pipe buffer (SIGPIPE under pipefail)', () => {
+    const big = lines(2000, 'src/code.ts', 'documentation/some/long/path/segment/to/pad/the/list/out/file');
+    expect(big.length).toBeGreaterThan(65536);
+    expect(classify(big)).toBe('docs_only=false');
+  });
+
+  test('detect classifier fails safe on an API error, an empty list and a truncated (3000+) list on both paths', () => {
+    expect(classify(null)).toBe('docs_only=false');
+    expect(classify('')).toBe('docs_only=false');
+    expect(classify(lines(3000, 'documentation/a.md', 'documentation/f'))).toBe('docs_only=false');
+    const push = { EVENT: 'push' };
+    expect(classify('documentation/a.md\n', 'push', push)).toBe('docs_only=true');
+    expect(classify(lines(3000, 'documentation/a.md', 'documentation/f'), 'push', push)).toBe('docs_only=false');
+    expect(classify('documentation/a.md\n', 'push', { BEFORE_SHA: '0000000000000000000000000000000000000000' })).toBe('docs_only=false');
+  });
+
+  test('the aggregate needs only verify and claude-plugin-validate and is not job-skipped by detect', () => {
+    const block = jobBlock('protocol-conformance');
+    expect(block).toMatch(/^ {4}needs: \[verify, claude-plugin-validate\]$/m);
+    expect(block).not.toContain('detect');
+    for (const job of ['verify', 'claude-plugin-validate']) expect(jobBlock(job)).not.toContain('docs_only');
+  });
+
+  const ACTION = fs.readFileSync(path.join(REPO, '.github', 'actions', 'green-tree', 'action.yml'), 'utf-8');
+
+  test.each(['verify', 'verify-macos', 'claude-plugin-validate'])('%s skips heavy steps on a green tree at step level', (job) => {
+    const block = jobBlock(job);
+    expect(block).toMatch(/uses: \.\/\.github\/actions\/green-tree\n {8}with:\n {10}mode: check\n/);
+    expect(block).toContain("steps.green.outputs.hit != 'true'");
+    expect(block).not.toMatch(/^ {4}if: .*\.hit/m);
+    expect(block).not.toContain('actions/cache');
+  });
+
+  test.each(['verify', 'verify-macos', 'claude-plugin-validate'])('%s records the green marker only after success', (job) => {
+    const block = jobBlock(job);
+    const idx = block.indexOf('mode: record');
+    expect(idx, job).toBeGreaterThan(-1);
+    const step = block.slice(block.lastIndexOf('\n      - ', idx), idx + 40);
+    expect(step).toContain('success()');
+    expect(step).toContain("steps.green.outputs.hit != 'true'");
+  });
+
+  test('the green-tree action looks up the tree key, and writes the marker only on trusted events', () => {
+    expect(ACTION).toContain('HEAD^{tree}');
+    expect(ACTION).toContain('lookup-only: true');
+    const steps = ACTION.split(/\n {4}- name: /).slice(1);
+    const writers = steps.filter((st) => /actions\/cache\/save@|green-marker\/ok/.test(st));
+    expect(writers.length).toBe(2);
+    for (const st of writers) {
+      expect(st).toContain("inputs.mode == 'record'");
+      expect(st).toContain(TRUST);
+      expect(st).not.toContain('pull_request_target');
+    }
+    const restore = steps.find((st) => st.includes('actions/cache/restore@'))!;
+    expect(restore).toContain("inputs.mode == 'check'");
+  });
+
+  test('pr-lint and secret-scan never use the green-tree action', () => {
+    for (const f of ['pr-lint.yml', 'secret-scan.yml']) expect(fs.readFileSync(path.join(WORKFLOWS, f), 'utf-8')).not.toContain('green-tree');
+  });
+
+  test('verify.yml declares least-privilege workflow permissions', () => {
+    expect(yaml).toMatch(/^permissions:\n {2}contents: read\n/m);
+  });
+
+  test('every actions/* reference in verify.yml and the green-tree action is SHA-pinned', () => {
+    const uses = (yaml + ACTION).split('\n').filter((l) => /uses: actions\//.test(l));
+    expect(uses.length).toBeGreaterThan(0);
+    for (const l of uses) expect(l).toMatch(/@[0-9a-f]{40}\b/);
   });
 });
 

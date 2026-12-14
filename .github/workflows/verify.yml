@@ -8,6 +8,10 @@ on:
 
 # Cancel superseded in-progress runs on the same branch/PR, but never cancel a tag run
 # (a release build must complete).
+# Least privilege for every job; detect re-declares pull-requests: read for the files API.
+permissions:
+  contents: read
+
 concurrency:
   group: verify-${{ github.ref }}
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
@@ -49,10 +53,21 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # Identical-tree skip (.github/actions/green-tree): heavy steps below are skipped at step
+      # level so the job, and the required aggregate, still reports success.
+      - name: Check green-tree marker
+        id: green
+        uses: ./.github/actions/green-tree
+        with:
+          mode: check
+          job: verify
+
       - name: Setup Bun
+        if: ${{ steps.green.outputs.hit != 'true' }}
         uses: ./.github/actions/setup-bun
 
       - name: Install dependencies
+        if: ${{ steps.green.outputs.hit != 'true' }}
         run: bun install --frozen-lockfile --ignore-scripts
 
       # Must run before "Run build" below: scripts/verify.hooks.test.ts reads the git-tracked
@@ -71,36 +86,93 @@ jobs:
       # bunfig.toml's [test] timeout key is NOT a substitute — bun 1.4.2 parses it without error
       # and ignores it, so the CLI flag is the only lever that actually takes effect.
       - name: Run test suite
-        if: runner.os != 'Windows'
+        if: ${{ steps.green.outputs.hit != 'true' && runner.os != 'Windows' }}
         run: bun run test
 
       # Windows runs a portable subset: the specs PlatformAdapter (#1755) made OS-independent. Widen it as more specs are ported.
       - name: Run test suite (Windows portable subset)
-        if: runner.os == 'Windows'
+        if: ${{ steps.green.outputs.hit != 'true' && runner.os == 'Windows' }}
         run: bun test --timeout 60000 scripts/lib/resource-gate.test.ts scripts/lib/run-context.test.ts scripts/lib/usage-source.test.ts scripts/lib/usage-budget.test.ts scripts/lib/catchup.test.ts scripts/lib/argv-flags.test.ts scripts/lib/queue-dag.test.ts scripts/lib/platform-adapter.test.ts scripts/lib/fs.test.ts scripts/lib/frontend-paths.test.ts scripts/lib/campaign-status/keep-awake.test.ts scripts/lib/forge-adapter/gt-stub-path.test.ts
 
       # Build once here; verify below skips its internal build (VERIFY_SKIP_BUILD) so the
       # build runs exactly once, and the sync-check still diffs a fresh build.
       - name: Run build
+        if: ${{ steps.green.outputs.hit != 'true' }}
         run: bun run build
 
       - name: Run verify
+        if: ${{ steps.green.outputs.hit != 'true' }}
         run: bun run verify
         env:
           VERIFY_SKIP_BUILD: "1"
 
       - name: Verify build is in sync
+        if: ${{ steps.green.outputs.hit != 'true' }}
         run: |
           bun -e "const s = Bun.spawnSync(['git', 'status', '--porcelain'], { stdout: 'pipe' }).stdout.toString().trim(); if (s) { console.error('Error: Uncommitted changes after build. Run bun run build locally.\n' + s); Bun.spawnSync(['git', 'diff'], { stdio: ['inherit', 'inherit', 'inherit'] }); process.exit(1); }"
 
       - name: Run install:verify
+        if: ${{ steps.green.outputs.hit != 'true' }}
         run: bun run install:verify
+
+      - name: Record green tree
+        if: ${{ success() && steps.green.outputs.hit != 'true' }}
+        uses: ./.github/actions/green-tree
+        with:
+          mode: record
+          job: verify
+
+
+  # Classifies the change as docs-only so verify-macos (the scarce Mac mini pool) can be skipped.
+  # Fails safe: any API error, truncated list or unknown base yields docs_only=false.
+  detect:
+    name: Detect docs-only change
+    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      docs_only: ${{ steps.docs.outputs.docs_only }}
+    steps:
+      - name: Classify changed files
+        id: docs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BEFORE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -uo pipefail
+          out() { echo "docs_only=$1" >> "$GITHUB_OUTPUT"; }
+          files=""
+          if [ "$EVENT" = "pull_request" ]; then
+            files=$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files?per_page=100" --jq '.[] | .filename, (.previous_filename // empty)') || { out false; exit 0; }
+          elif [ "$EVENT" = "push" ] && [ -n "$BEFORE_SHA" ] && ! echo "$BEFORE_SHA" | grep -Eq '^0+$'; then
+            files=$(gh api --paginate "repos/$REPO/compare/$BEFORE_SHA...$HEAD_SHA?per_page=100" --jq '.files[] | .filename, (.previous_filename // empty)') || { out false; exit 0; }
+          else
+            out false; exit 0
+          fi
+          if [ -z "$files" ]; then out false; exit 0; fi
+          # The files API truncates silently at 3000 entries; treat a list that long as unknown.
+          [ "$(printf '%s\n' "$files" | wc -l)" -lt 3000 ] || { out false; exit 0; }
+          # docs-only: every path is under documentation/ or is a root-level *.md. grep exits 1 only
+          # when no line is a non-docs path; a here-string (no pipe) keeps SIGPIPE (141) and grep
+          # errors (2) out of that case, so anything but exactly 1 fails safe.
+          grep -Ev '^(documentation/.+|[^/]+\.md)$' >/dev/null <<<"$files"
+          rc=$?
+          if [ "$rc" -eq 1 ]; then out true; else out false; fi
 
   # Non-blocking for branch protection: protocol-conformance does not `needs` this job, so the
   # required aggregate still reports when the Mac mini pool is offline (#1976).
   verify-macos:
     name: Protocol Conformance (macos-latest)
-    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+    needs: [detect]
+    # Skipped on docs-only changes (detect); stays out of the aggregate's needs so a skip is harmless.
+    if: ${{ !startsWith(github.ref, 'refs/tags/') && needs.detect.outputs.docs_only != 'true' }}
     # Trusted events use the pool; forks and other events stay on GitHub-hosted macOS.
     runs-on: ${{ fromJSON((github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","macmini"]' || '["macos-latest"]') }}
     timeout-minutes: 25
@@ -119,29 +191,53 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # Identical-tree skip (.github/actions/green-tree): heavy steps below are skipped at step
+      # level so the job, and the required aggregate, still reports success.
+      - name: Check green-tree marker
+        id: green
+        uses: ./.github/actions/green-tree
+        with:
+          mode: check
+          job: macos
+
       - name: Setup Bun
+        if: ${{ steps.green.outputs.hit != 'true' }}
         uses: ./.github/actions/setup-bun
 
       - name: Install dependencies
+        if: ${{ steps.green.outputs.hit != 'true' }}
         run: bun install --frozen-lockfile --ignore-scripts
 
       - name: Run test suite
+        if: ${{ steps.green.outputs.hit != 'true' }}
         run: bun run test
 
       - name: Run build
+        if: ${{ steps.green.outputs.hit != 'true' }}
         run: bun run build
 
       - name: Run verify
+        if: ${{ steps.green.outputs.hit != 'true' }}
         run: bun run verify
         env:
           VERIFY_SKIP_BUILD: "1"
 
       - name: Verify build is in sync
+        if: ${{ steps.green.outputs.hit != 'true' }}
         run: |
           bun -e "const s = Bun.spawnSync(['git', 'status', '--porcelain'], { stdout: 'pipe' }).stdout.toString().trim(); if (s) { console.error('Error: Uncommitted changes after build. Run bun run build locally.\n' + s); Bun.spawnSync(['git', 'diff'], { stdio: ['inherit', 'inherit', 'inherit'] }); process.exit(1); }"
 
       - name: Run install:verify
+        if: ${{ steps.green.outputs.hit != 'true' }}
         run: bun run install:verify
+
+      - name: Record green tree
+        if: ${{ success() && steps.green.outputs.hit != 'true' }}
+        uses: ./.github/actions/green-tree
+        with:
+          mode: record
+          job: macos
+
 
   claude-plugin-validate:
     name: Claude Plugin Validate (ubuntu-latest)
@@ -152,17 +248,28 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # Identical-tree skip (.github/actions/green-tree): heavy steps below are skipped at step
+      # level so the job, and the required aggregate, still reports success.
+      - name: Check green-tree marker
+        id: green
+        uses: ./.github/actions/green-tree
+        with:
+          mode: check
+          job: cpv
+
       # Claude Code plugin schema gate (2.1.295+). `claude plugin validate --strict` is a local
       # static check; `claude plugin test` runs only when the plugin ships a tests/ tree.
       # Stays POSIX-only (Linux and macOS runners) because npm/Claude CLI global bin handling and plugin schema validation
       # target POSIX; Linux, macOS, and Windows all run build, verify, and install:verify above.
       # Pin the npm package — `install.sh` latest can change --strict semantics under our feet.
       - name: Setup Claude Code CLI
+        if: ${{ steps.green.outputs.hit != 'true' }}
         run: |
           npm i -g @anthropic-ai/claude-code@2.1.296
           echo "$(npm prefix -g)/bin" >> "$GITHUB_PATH"
 
       - name: Validate Claude plugin (strict)
+        if: ${{ steps.green.outputs.hit != 'true' }}
         run: |
           set -euo pipefail
           claude plugin validate --strict .
@@ -170,6 +277,14 @@ jobs:
           if [ -d plugins/blackhole-claude/tests ] || [ -d tests ]; then
             claude plugin test
           fi
+
+      - name: Record green tree
+        if: ${{ success() && steps.green.outputs.hit != 'true' }}
+        uses: ./.github/actions/green-tree
+        with:
+          mode: record
+          job: cpv
+
 
   # Preserves the exact 'Protocol Conformance' required check name; hosted ubuntu + windows matrix
   # legs plus claude-plugin-validate. verify-macos is intentionally omitted from needs (#1976).
