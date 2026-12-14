@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { flattenConfigKeys } from '../checks/config-registration.check.ts';
+import { isObject } from './worker-json/predicates.ts';
 
 /**
  * The retired-config-keys registry (`src/references/retired-config-keys.json`). `keys` is the list
@@ -15,14 +16,12 @@ export type RetiredRegistry = {
   added?: Record<string, unknown>;
 };
 
-const isPlainObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
-
 /** Dotted keys of every empty object in `obj`; a retired block emptied of its keys still matches. */
 export function collectEmptyObjectKeys(obj: Record<string, unknown>, prefix = ''): string[] {
   const keys: string[] = [];
   for (const [k, v] of Object.entries(obj)) {
     const dotted = prefix ? `${prefix}.${k}` : k;
-    if (!isPlainObject(v)) continue;
+    if (!isObject(v)) continue;
     if (Object.keys(v).length === 0) keys.push(dotted);
     else keys.push(...collectEmptyObjectKeys(v, dotted));
   }
@@ -39,7 +38,7 @@ export function findRetiredConfigKeys(config: Record<string, unknown>, retiredKe
 }
 
 const stringMap = (v: unknown): Record<string, string> | undefined =>
-  isPlainObject(v) ? Object.fromEntries(Object.entries(v).filter((e): e is [string, string] => typeof e[1] === 'string')) : undefined;
+  isObject(v) ? Object.fromEntries(Object.entries(v).filter((e): e is [string, string] => typeof e[1] === 'string')) : undefined;
 
 type Extras = Pick<RetiredRegistry, 'successors' | 'defaults' | 'added'>;
 
@@ -53,7 +52,7 @@ export function parseRegistryExtras(raw: object, label: string): Extras | { erro
   ] as const) {
     const map = (raw as Record<string, unknown>)[field];
     if (map === undefined) continue;
-    if (!isPlainObject(map)) return { error: `${label} ${field} must be an object` };
+    if (!isObject(map)) return { error: `${label} ${field} must be an object` };
     const bad = Object.entries(map).find(([k, v]) => !k.trim() || !valueOk(v));
     if (bad) return { error: `${label} ${field} entries must map a dotted key to ${shape}: ${bad[0]}` };
     out[field] = map;
@@ -77,8 +76,8 @@ export function loadRetiredRegistry(): RetiredRegistry {
     return {
       keys: parsed.keys.filter((k): k is string => typeof k === 'string'),
       successors: stringMap(parsed.successors),
-      defaults: isPlainObject(parsed.defaults) ? parsed.defaults : undefined,
-      added: isPlainObject(parsed.added) ? parsed.added : undefined,
+      defaults: isObject(parsed.defaults) ? parsed.defaults : undefined,
+      added: isObject(parsed.added) ? parsed.added : undefined,
     };
   }
   return { keys: [] };

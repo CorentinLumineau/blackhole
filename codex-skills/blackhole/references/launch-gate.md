@@ -32,8 +32,8 @@ Bootstrap order, every `run` start:
    written, so a peer could not see this session: restate its stderr line and stop the bootstrap
    before any spawn. Exit 1 is an unresolvable git common dir, a worktree path or host a peer
    could not read, or a record that could not be written (one line naming the errno code and the registry directory); exit 2 is a usage error.
-4. Migrate the config (§ Config migration), when `.blackhole/config.json` exists.
-5. The 6-step form when a `coordinator.md` trigger condition holds.
+4. The 6-step form when a `coordinator.md` trigger condition holds.
+5. Migrate the config (§ Config migration), when `.blackhole/config.json` exists.
 6. The summary and the status-page probe (§ Probe procedure). A headless `run --unattended` takes its
    overrides here and prints the effective config (§ Headless run).
 7. The questions (§ Questions), unless print-only (§ Print-only mode).
@@ -43,13 +43,13 @@ Bootstrap order, every `run` start:
 
 ## Config migration
 
-A `run` or `catchup` start whose `.blackhole/config.json` exists runs, before the form and the summary:
+A `run` or `catchup` start whose `.blackhole/config.json` exists runs, after the form (when it runs) and before the summary:
 
 ```bash
 bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/config-migrate.ts --campaign-dir .blackhole
 ```
 
-A true first bootstrap has no `config.json` and skips it. The script reads
+The form writes a first bootstrap's `config.json`, so by now it exists. The script reads
 `src/references/retired-config-keys.json` (`config-template.md` § Retired config keys) and:
 
 - removes each retired key, so the config carries nothing the run ignores;

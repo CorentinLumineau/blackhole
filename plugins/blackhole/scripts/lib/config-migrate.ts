@@ -3,6 +3,7 @@ import * as path from 'path';
 import { isDeepStrictEqual } from 'util';
 import { validateConfigJson } from '../doctor.ts';
 import { writeJsonAtomic } from './fs.ts';
+import { isObject } from './worker-json/predicates.ts';
 import { findRetiredConfigKeys, loadRetiredRegistry, type RetiredRegistry } from './retired-config-registry.ts';
 
 /** Keys the migration never reads, writes or defaults: `merge_mode` has no default (R-002) and the rest identify the target. */
@@ -12,14 +13,12 @@ const LINE = 'config migrated:';
 
 export type MigrationResult = { config: Record<string, unknown>; lines: string[] };
 
-const isPlainObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
-
 const isProtected = (dotted: string): boolean => (PROTECTED_TOP_KEYS as readonly string[]).includes(dotted.split('.')[0]);
 
 const getPath = (obj: Record<string, unknown>, dotted: string): unknown => {
   let cur: unknown = obj;
   for (const seg of dotted.split('.')) {
-    if (!isPlainObject(cur) || !Object.hasOwn(cur, seg)) return undefined;
+    if (!isObject(cur) || !Object.hasOwn(cur, seg)) return undefined;
     cur = cur[seg];
   }
   return cur;
@@ -32,7 +31,7 @@ const setPath = (obj: Record<string, unknown>, dotted: string, value: unknown): 
   for (const seg of segs.slice(0, -1)) {
     if (!Object.hasOwn(cur, seg)) {
       cur[seg] = {};
-    } else if (!isPlainObject(cur[seg])) {
+    } else if (!isObject(cur[seg])) {
       return false;
     }
     cur = cur[seg] as Record<string, unknown>;
@@ -47,7 +46,7 @@ const deletePath = (obj: Record<string, unknown>, dotted: string): void => {
   const chain: Record<string, unknown>[] = [obj];
   for (const seg of segs.slice(0, -1)) {
     const next = chain[chain.length - 1][seg];
-    if (!isPlainObject(next)) return;
+    if (!isObject(next)) return;
     chain.push(next);
   }
   delete chain[chain.length - 1][segs[segs.length - 1]];
@@ -78,7 +77,7 @@ export function migrateConfig(config: Record<string, unknown>, registry: Retired
     const successor = registry.successors?.[key];
     if (successor === undefined) {
       const fixed = registry.defaults !== undefined && Object.hasOwn(registry.defaults, key) && isDeepStrictEqual(value, registry.defaults[key]);
-      const emptyBlock = isPlainObject(value) && Object.keys(value).length === 0;
+      const emptyBlock = isObject(value) && Object.keys(value).length === 0;
       lines.push(`${LINE} removed ${key}${fixed || emptyBlock ? '' : ` (was ${was})`}`);
     } else if (getPath(out, successor) !== undefined) {
       lines.push(`${LINE} removed ${key} (was ${was}; kept ${successor})`);
