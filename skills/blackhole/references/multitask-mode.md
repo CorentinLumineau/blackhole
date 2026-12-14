@@ -36,14 +36,15 @@ Orchestrator: five-phase loop, spawns workers, ends turns
 User message → Coordinator resumes orchestrator (interrupt: false) with user text
 ```
 
+
 ## Cursor Task spawn pattern
 
-When spawning bc-* agents in Cursor, **attach** the plugin agent definition file —
+When spawning blackhole agents in Cursor, **attach** the plugin agent definition file —
 do not use built-in `subagent_type` enums as a stand-in.
 
 | DO | DON'T |
 |----|-------|
-| `Task` + attach `.cursor/agents/bc-<agent>.md` + `run_in_background: true` + role-appropriate prompt + per-task `model` from the cost-optimized tier matrix + tier-folded effort | `subagent_type: generalPurpose` (or any built-in enum) instead of a bc-* agent file |
+| `Task` + attach `.cursor/agents/<agent>.md` + `run_in_background: true` + role-appropriate prompt + per-task `model` from the cost-optimized tier matrix + tier-folded effort | `subagent_type: generalPurpose` (or any built-in enum) instead of an attached agent file (`coordinator`, `orchestrator`, `planner`, `implementer`, `reviewer`, `router`, `investigator`, `hunter`, `auditor`) |
 
 | Role | Agent file |
 |------|------------|

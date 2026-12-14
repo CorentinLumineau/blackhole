@@ -54,4 +54,43 @@ describe('unrewrittenTemplatePathErrors', () => {
       expect(unrewrittenTemplatePathErrors(dir)).toEqual([]);
     });
   });
+
+  test('scans .mdc and .yaml files as well as .md files', () => {
+    withTempDir('bundled-template-exts', (dir) => {
+      fs.writeFileSync(
+        path.join(dir, 'doc-governance.mdc'),
+        'Template: `templates/companion-files/journeys.md.template`.\n',
+        'utf-8',
+      );
+      fs.writeFileSync(
+        path.join(dir, 'coordinator.yaml'),
+        'instructions: |\n  Read `templates/status-dashboard/index.html`.\n',
+        'utf-8',
+      );
+      const errors = unrewrittenTemplatePathErrors(dir, 'Test bundle');
+      expect(errors).toEqual([
+        'Test bundle: coordinator.yaml:2 cites bare templates/status-dashboard/index.html',
+        'Test bundle: doc-governance.mdc:1 cites bare templates/companion-files/journeys.md.template',
+      ]);
+    });
+  });
+
+  test('returns errors in deterministic lexicographical path order across filesystems', () => {
+    withTempDir('bundled-template-order', (dir) => {
+      for (const name of ['z.yaml', 'a.mdc', 'm.md', 'b.yaml', 'c.mdc']) {
+        fs.writeFileSync(
+          path.join(dir, name),
+          'Read `templates/status-dashboard/index.html`.\n',
+          'utf-8',
+        );
+      }
+      expect(unrewrittenTemplatePathErrors(dir, 'Test bundle')).toEqual([
+        'Test bundle: a.mdc:1 cites bare templates/status-dashboard/index.html',
+        'Test bundle: b.yaml:1 cites bare templates/status-dashboard/index.html',
+        'Test bundle: c.mdc:1 cites bare templates/status-dashboard/index.html',
+        'Test bundle: m.md:1 cites bare templates/status-dashboard/index.html',
+        'Test bundle: z.yaml:1 cites bare templates/status-dashboard/index.html',
+      ]);
+    });
+  });
 });

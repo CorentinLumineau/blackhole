@@ -2,9 +2,10 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import type { ForgeAdapter, ForgeIssue, ForgePr, ReleaseResult } from './lib/forge-adapter/types.ts';
+import type { ForgeAdapter, ForgeIssue, ForgePr, IssueComment, ReleaseResult } from './lib/forge-adapter/types.ts';
 import type { DetectResult } from './lib/peer-campaigns.ts';
 import { ISSUE_LIMIT } from './lib/pareto-score.ts';
+import { staleAgentPrWarnBody } from './lib/open-pr-cap.ts';
 import { GH_CMD_STUB_UNRESOLVED, prependPath, writeBunCliStub } from './lib/test-fixtures.ts';
 import { formatReportLine, runClose, runDetect, runHygiene } from './backlog-hygiene.ts';
 
@@ -43,6 +44,7 @@ const soloPeers: DetectResult = {
 function makeFakeForge(opts: {
   issues?: ForgeIssue[];
   prs?: ForgePr[];
+  comments?: Record<number, IssueComment[]>;
   failOn?: { release?: number; labelAdd?: number; issueClose?: number };
   failClosedLabelRead?: boolean;
 } = {}) {
@@ -82,6 +84,8 @@ function makeFakeForge(opts: {
       throw new Error('not expected');
     },
     prComment: async (...args) => void writes.push({ op: 'prComment', args }),
+    prClose: async (...args) => void writes.push({ op: 'prClose', args }),
+    issueComments: async (n) => opts.comments?.[n] ?? [],
     labelAdd: async (entity, labels) => {
       if (opts.failOn?.labelAdd === entity.number) throw new Error('labelAdd failed');
       writes.push({ op: 'labelAdd', args: [entity, labels] });
@@ -488,5 +492,26 @@ describe('state-label repair in run', () => {
     expect(formatReportLine({ ...base, stateLabels: 3, stateDeferred: 2, stateCap: 30 })).toBe(
       'Backlog hygiene: released 0, closed 0, relabelled 0, held 0, unresolved 0; state labels 3; deferred 2 (cap 30)',
     );
+  });
+
+  test('warns 7-day inactive agent PRs, closes 3 days later keeping branches, and skips human/owner-approved PRs', async () => {
+    const dayMs = 86_400_000;
+    const ago = (d: number) => new Date(NOW - d * dayMs).toISOString();
+    const fake = makeFakeForge({
+      prs: [
+        makePr(301, { headRefName: 'antigravity/issue-301', updatedAt: ago(8), labels: [] }),
+        makePr(302, { headRefName: 'claude/issue-302', updatedAt: ago(3), labels: [] }),
+        makePr(303, { headRefName: 'feat/human-pr', updatedAt: ago(20), labels: [] }),
+        makePr(304, { headRefName: 'antigravity/issue-304', updatedAt: ago(20), labels: ['owner-approved'] }),
+      ],
+      comments: {
+        301: [],
+        302: [{ id: 1, body: staleAgentPrWarnBody(), createdAt: ago(3), authorAssociation: 'OWNER' }],
+      },
+    });
+    const result = await runHygiene(dir, { adapter: fake.adapter, now: NOW, peers: soloPeers });
+    expect(fake.writes.map((w) => `${w.op}:${w.args[0]}`)).toEqual(['prComment:301', 'prClose:302', 'prComment:302']);
+    expect(result.reportLine).toContain('stale agent PRs warned 1');
+    expect(result.reportLine).toContain('stale agent PRs closed 1');
   });
 });

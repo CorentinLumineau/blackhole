@@ -2,30 +2,54 @@ import { runGhApiRestJson } from './cli.ts';
 import { runGtApiJson } from './gt-cli.ts';
 import type { ForgeType } from './types.ts';
 
-export type PrLandingState = 'open' | 'merged' | 'closed-unmerged';
+export type PrLandingState = 'open' | 'merged' | 'closed-unmerged' | 'folded-into';
 
-export type PrLanding = { state: PrLandingState; mergedAt: string | null; mergeCommitSha: string | null };
+export type PrLanding = {
+  state: PrLandingState;
+  mergedAt: string | null;
+  mergeCommitSha: string | null;
+  foldedIntoPr?: number | null;
+};
 
 type PrRow = {
   state?: string;
   merged?: boolean;
   merged_at?: string | null;
   merge_commit_sha?: string | null;
+  body?: string | null;
   head?: { sha?: string | null; ref?: string | null } | null;
+};
+
+const FOLD_MARKER_RE = /^Folded-Into:[ \t]*#(\d+)[ \t]*\r?$/m;
+
+/** The top PR number named by a `Folded-Into: #N` trailer on its own line, or null; prose is never a marker. */
+export const parseFoldMarker = (text: string | null | undefined): number | null => {
+  if (typeof text !== 'string' || text === '') return null;
+  const match = text.match(FOLD_MARKER_RE);
+  if (!match) return null;
+  const pr = Number(match[1]);
+  return Number.isSafeInteger(pr) && pr > 0 ? pr : null;
 };
 
 /**
  * Landing of a PR from its REST row. The forge's merged flag (GitHub `merged`, Gitea `merged_at`)
  * is the only evidence: a squash or rebase landing is never an ancestor of the base, so history
- * cannot answer this. A row with no `state` is unreadable (null), never "open".
+ * cannot answer this. A closed unmerged PR is `folded-into` only when it carries a `Folded-Into`
+ * trailer and `resolveTop` returns an open or merged row for the named PR; with no resolver, or any
+ * other top, it stays `closed-unmerged` (fail closed). A row with no `state` is unreadable (null), never "open".
  */
-export const prLandingFromRow = (row: PrRow | null | undefined): PrLanding | null => {
+export const prLandingFromRow = (row: PrRow | null | undefined, resolveTop?: (pr: number) => PrRow | null): PrLanding | null => {
   if (row === null || row === undefined || typeof row.state !== 'string') return null;
   const mergedAt = row.merged_at ?? null;
   const mergeCommitSha = row.merge_commit_sha ?? null;
   if (row.merged === true || mergedAt !== null) return { state: 'merged', mergedAt, mergeCommitSha };
   if (row.state === 'open') return { state: 'open', mergedAt: null, mergeCommitSha: null };
   if (row.state !== 'closed') return null;
+  const foldedIntoPr = parseFoldMarker(row.body);
+  if (foldedIntoPr !== null && resolveTop !== undefined) {
+    const topState = prLandingFromRow(resolveTop(foldedIntoPr))?.state;
+    if (topState === 'open' || topState === 'merged') return { state: 'folded-into', mergedAt: null, mergeCommitSha: null, foldedIntoPr };
+  }
   return { state: 'closed-unmerged', mergedAt: null, mergeCommitSha: null };
 };
 
@@ -57,7 +81,8 @@ export const readPrLanding = (
   repo: string,
   pr: number,
   fetchRow: PrRowFetcher = defaultFetch,
-): PrLanding | null => prLandingFromRow(fetchPrRow(forge, repo, pr, fetchRow));
+): PrLanding | null =>
+  prLandingFromRow(fetchPrRow(forge, repo, pr, fetchRow), (top) => (top === pr ? null : fetchPrRow(forge, repo, top, fetchRow)));
 
 /**
  * Head commit of `pr` as the forge reports it. A merged PR keeps this value after its branch is

@@ -406,6 +406,7 @@ lease that is not the entry's own (`branch:<ref>`); the branch leg reads the ref
 | `CLAIMED`, `ALREADY-OWN`, `RECLAIMED` (a stale claim taken over), `SKIP` (no lane, `probed: true` and the probe clear, or `probed: false` with no `repo` to read) | dispatch |
 | `HELD` (a live claim of another lane), `CLOSED` | do not dispatch: `status: blocked`, `notes: another lane: in-progress:<held_by>` (the form `forge-sync` writes) |
 | `HELD` with `held_by` `open-pr` or `branch:<ref>` | do not dispatch: `status: blocked`, `notes: open PR: <held_by>` |
+| `CAP-REACHED` (open agent PRs at `wave_scheduling.max_open_agent_prs`, default 6) | do not dispatch: keep `ready`; finish or close an open agent PR first (`priority:P0` and fixes to existing open PRs are exempt) |
 | exit 1 (forge failure) | do not dispatch this turn; retry next turn |
 
 **Release.** Run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/claim.ts --release <N> --campaign-dir .blackhole` on merge (after

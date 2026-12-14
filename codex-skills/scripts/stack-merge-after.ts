@@ -25,7 +25,9 @@ const main = (argv: string[]): number => {
   const nativeResult =
     nativeRaw === 'created' || nativeRaw === 'extended' || nativeRaw === 'manual' ? nativeRaw : ('manual' as const);
 
-  const queue = readJsonFile(queuePath, 'queue.json') as { issues?: Record<string, { stacked_on?: number | null; merge_after?: number[] }> };
+  const queue = readJsonFile(queuePath, 'queue.json') as {
+    issues?: Record<string, { pr?: number | null; stacked_on?: number | null; merge_after?: number[]; folded_into?: number | null }>;
+  };
   const entry = queue.issues?.[String(childIssue)];
   if (!entry) {
     console.error(`stack-merge-after: issue #${childIssue} is not in the queue`);
@@ -33,10 +35,11 @@ const main = (argv: string[]): number => {
   }
 
   const row = { issue: childIssue, stacked_on: entry.stacked_on ?? null, merge_after: entry.merge_after };
+  const opts = { issues: queue.issues, topPr: entry.pr ?? null };
   const mapped =
     nativeRaw === undefined
-      ? { issue: childIssue, merge_after: mapStackMergeAfter(row), native_applied: null }
-      : { issue: childIssue, ...mergeAfterFromStackNative(row, nativeResult) };
+      ? { issue: childIssue, merge_after: mapStackMergeAfter(row, opts), native_applied: null }
+      : { issue: childIssue, ...mergeAfterFromStackNative(row, nativeResult, opts) };
   console.log(JSON.stringify(mapped));
   return 0;
 };

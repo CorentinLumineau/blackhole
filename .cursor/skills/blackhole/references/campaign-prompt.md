@@ -82,7 +82,7 @@ outside `Touch-Paths`; reviewers audit against them (`V-SCOPE-02`).
 
 **Worker spawns (orchestrator → planner / implementer / reviewer):**
 
-Same rule: attach the matching `.cursor/agents/bc-<role>.md` file
+Same rule: attach the matching `.cursor/agents/<role>.md` file
 (`.cursor/agents/planner.md`, `.cursor/agents/implementer.md`,
 `.cursor/agents/reviewer.md`). Do not substitute built-in `subagent_type`
 enums or free-text role names without the agent file. Apply the model and

@@ -1,3 +1,5 @@
+import { mapWithConcurrency } from './bounded-concurrency.ts';
+import { DEFAULT_GH_CONCURRENCY, getGhConcurrencyLimit } from './forge-adapter/cli.ts';
 import type { ForgeAdapter } from './forge-adapter/types.ts';
 
 // Mirrors a queue issue's `epic_parent` to a native GitHub sub-issue link and reads a forge-added
@@ -133,14 +135,31 @@ export async function syncSubIssues(
   const { read, deferred } = parentsToRead(issues);
   const result: SubIssueSync = { rows: [], deferredReads: deferred, skipped: null, errors: [] };
   const children: Record<string, number[]> = {};
-  for (const parent of read) {
-    const list = await adapter.getSubIssues(parent);
-    if (!list.supported) {
+  if (read.length > 0) {
+    const firstParent = read[0]!;
+    const first = await adapter.getSubIssues(firstParent);
+    if (!first.supported) {
       result.skipped = `unsupported: ${adapter.forge} has no native sub-issues`;
       result.deferredReads = [];
       return result;
     }
-    children[String(parent)] = list.children;
+    children[String(firstParent)] = first.children;
+
+    if (read.length > 1) {
+      const readConcurrency = Math.min(DEFAULT_GH_CONCURRENCY, getGhConcurrencyLimit());
+      const rest = await mapWithConcurrency(read.slice(1), readConcurrency, async (parent) => ({
+        parent,
+        list: await adapter.getSubIssues(parent),
+      }));
+      for (const { parent, list } of rest) {
+        if (!list.supported) {
+          result.skipped = `unsupported: ${adapter.forge} has no native sub-issues`;
+          result.deferredReads = [];
+          return result;
+        }
+        children[String(parent)] = list.children;
+      }
+    }
   }
 
   result.rows = planSubIssues(issues, children);

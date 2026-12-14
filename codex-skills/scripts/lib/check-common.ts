@@ -4,7 +4,7 @@ import { spawnSync } from 'child_process';
 import { root, read } from '../checks/check-utils.ts';
 import { walkFilesAbs } from './fs.ts';
 import { expandIncludes } from './build/content.ts';
-import { BUILD_INPUT_ONLY_DIRS, PLATFORM_TARGETS } from './build/facts.ts';
+import { AGENT_NAMES, BUILD_INPUT_ONLY_DIRS, PLATFORM_TARGETS } from './build/facts.ts';
 
 // ADR-007 R6 / issue #375 — shared cross-domain check helpers extracted from domain
 // *.check.ts modules so checks no longer act as an informal shared library (V-INT-02).
@@ -69,6 +69,109 @@ export const leakedPlatformConditionalMarkers = (
   PLATFORM_TARGETS.filter((platform) => platform !== activeTarget).filter((platform) =>
     new RegExp(`\\{\\{#${platform}\\}\\}`).test(content)
   );
+
+// Reference files allowed to mention `.cursor/agents/` in non-Cursor bundles because they
+// document it as a cross-harness diff-trigger prefix rather than a Cursor spawn instruction.
+export const CURSOR_AGENT_PATH_EXEMPT_FILES: ReadonlySet<string> = new Set([
+  'companion-file-sync.md',
+]);
+
+// Retired pre-Blackhole `bc-*` agent/role identifiers (replaced by bare `AGENT_NAMES` since #64).
+const RETIRED_BC_IDENTIFIER_RE = new RegExp(
+  `\\bbc-(?:(?:${AGENT_NAMES.join('|')})\\b|<agent>|<role>|\\*)`,
+  'g',
+);
+
+export type CompiledReferenceLeakOptions = {
+  /** True for Cursor-compiled trees where `.cursor/agents/` spawn paths are valid. */
+  allowCursorAgentPaths?: boolean;
+  /** Basenames exempted from `.cursor/agents/` leak checks in non-Cursor trees. */
+  exemptCursorPathFiles?: ReadonlySet<string>;
+};
+
+/**
+ * Scan one compiled reference markdown file for cross-harness regressions:
+ * 1. Leaked `.cursor/agents/` paths in non-Cursor bundles (unless basename is exempted).
+ * 2. Retired `bc-<agent>` / `bc-<role>` / `bc-*` identifiers.
+ * 3. Empty `##` sections left behind after platform-conditional stripping.
+ */
+export const findCompiledReferenceLeakViolations = (
+  content: string,
+  relFile: string,
+  options: CompiledReferenceLeakOptions = {},
+): string[] => {
+  const {
+    allowCursorAgentPaths = false,
+    exemptCursorPathFiles = CURSOR_AGENT_PATH_EXEMPT_FILES,
+  } = options;
+  const normalizedRel = relFile.replace(/\\/g, '/');
+  const basename = path.posix.basename(normalizedRel);
+  const violations: string[] = [];
+
+  if (!allowCursorAgentPaths && !exemptCursorPathFiles.has(basename) && content.includes('.cursor/agents/')) {
+    violations.push(`${normalizedRel}: contains leaked Cursor agent path (.cursor/agents/)`);
+  }
+
+  const retiredMatches = [...new Set([...content.matchAll(RETIRED_BC_IDENTIFIER_RE)].map((m) => m[0]))];
+  if (retiredMatches.length > 0) {
+    violations.push(`${normalizedRel}: contains retired agent identifier (${retiredMatches.join(', ')})`);
+  }
+
+  const lines = content.split(/\r?\n/);
+  let inFence = false;
+  let fenceChar = '';
+  let fenceLen = 0;
+
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i].trim();
+    const fenceMatch = trimmed.match(/^(`{3,}|~{3,})/);
+    if (fenceMatch) {
+      const ch = fenceMatch[1][0];
+      const len = fenceMatch[1].length;
+      if (!inFence) {
+        inFence = true;
+        fenceChar = ch;
+        fenceLen = len;
+      } else if (ch === fenceChar && len >= fenceLen) {
+        inFence = false;
+      }
+      continue;
+    }
+    if (inFence) continue;
+
+    if (/^##\s+/.test(lines[i])) {
+      let j = i + 1;
+      while (j < lines.length) {
+        const nextTrimmed = lines[j].trim();
+        if (nextTrimmed === '' || /^<!--[\s\S]*?-->$/.test(nextTrimmed)) {
+          j++;
+          continue;
+        }
+        break;
+      }
+      if (j === lines.length || /^#{1,2}\s+/.test(lines[j])) {
+        violations.push(`${normalizedRel}: empty section "${lines[i].trim()}" (possible stripped platform conditional)`);
+      }
+    }
+  }
+
+  return violations;
+};
+
+/** Walk all `.md` files under `treeRootAbs` and collect compiled reference leak violations. */
+export const scanCompiledReferenceTree = (
+  treeRootAbs: string,
+  repoRoot: string,
+  options: CompiledReferenceLeakOptions = {},
+): string[] => {
+  if (!fs.existsSync(treeRootAbs)) return [];
+  const violations: string[] = [];
+  for (const abs of walkMdFilesAbs(treeRootAbs)) {
+    const rel = path.relative(repoRoot, abs).split(path.sep).join('/');
+    violations.push(...findCompiledReferenceLeakViolations(fs.readFileSync(abs, 'utf-8'), rel, options));
+  }
+  return violations;
+};
 
 // checkGeminiBuild, checkGeminiDistributionBundle, checkClaudeDistributionBundle, checkBuild,
 // and checkCodexBuild all need `bun run build` to have run before asserting file shape /

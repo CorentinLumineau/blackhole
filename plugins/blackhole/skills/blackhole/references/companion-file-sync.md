@@ -62,7 +62,7 @@ Helper: `needsArchitectureRepair(repoRoot, diffPaths)` in `scripts/lib/companion
 **Agent-surface prefixes**:
 
 - `src/agents/`, `.cursor/agents/`, `.cursor/rules/`, `.claude/agents/`
-- `codex-agents/`, `codex-skills/blackhole/agents/`
+- `codex-agents/`
 - Root `AGENTS.md`, `CLAUDE.md`
 
 Helper: `needsAgentsSymlinkRepair(repoRoot)` for file state; agent-surface diff check is

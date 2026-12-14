@@ -84,4 +84,18 @@ describe('evaluateAgentPluginsBundle', () => {
       expect(errors.some((e) => e.includes('cites repo-relative plugins/blackhole-agent-plugins/'))).toBe(true);
     });
   });
+
+  test('fails when a bundled template is missing or a bare template path is cited', () => {
+    withTempDir('blackhole-verify-test', (destRoot) => {
+      populateAgentPluginsTree(destRoot);
+      fs.rmSync(path.join(destRoot, 'templates', 'companion-files', 'README.md'));
+      fs.appendFileSync(
+        path.join(destRoot, 'skills', 'blackhole', 'SKILL.md'),
+        '\nRead `templates/companion-files/README.md`.\n',
+      );
+      const errors = evaluateAgentPluginsBundle(destRoot);
+      expect(errors.some((e) => e.includes('missing bundled template templates/companion-files/README.md'))).toBe(true);
+      expect(errors.some((e) => e.includes('cites bare templates/companion-files/README.md'))).toBe(true);
+    });
+  });
 });

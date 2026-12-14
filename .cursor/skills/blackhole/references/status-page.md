@@ -128,7 +128,7 @@ Later refreshes rewrite the same file silently.
 
 ## Page layout
 
-Top to bottom, the sections of the Data dashboard (`templates/status-dashboard/index.html`) and
+Top to bottom, the sections of the Data dashboard (`${BLACKHOLE_PLUGIN_ROOT:-.cursor}/templates/status-dashboard/index.html`) and
 of `--html` (`scripts/lib/campaign-status/html.ts`), both from one `StatusReport`, so the owner
 sees at a glance where the run stands and what to do:
 

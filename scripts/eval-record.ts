@@ -132,6 +132,19 @@ function listAllRecordableFixtures(evalsRoot: string): DiscoveredFixture[] {
   return found;
 }
 
+/** Env for a recorded run: the caller's keys (auth, HOME, config dir) apply, but the sandbox keeps the
+ *  keys that confine it. A host PATH must never push the gh shim out of first place, or the run would
+ *  reach the real forge with the user's token. */
+function sandboxRunEnv(sb: Pick<EvalSandboxHandle, 'env'>, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return {
+    ...sb.env,
+    ...env,
+    PATH: sb.env.PATH,
+    E2E_FORGE_STATE: sb.env.E2E_FORGE_STATE,
+    E2E_FORGE_LOG: sb.env.E2E_FORGE_LOG,
+  };
+}
+
 export interface RecordOptions {
   repoRoot: string;
   evalsRoot: string;
@@ -195,7 +208,7 @@ export async function recordFixtures(options: RecordOptions): Promise<RecordSumm
             model: spec.model,
             maxTurns: spec.turns,
             pluginDir,
-            env: { ...sb.env, ...env },
+            env: sandboxRunEnv(sb, env),
           }),
       );
 
@@ -245,7 +258,7 @@ export async function recordFixtures(options: RecordOptions): Promise<RecordSumm
             model: meta.model ?? 'sonnet',
             maxTurns: 8,
             pluginDir,
-            env: { ...sb.env, ...env },
+            env: sandboxRunEnv(sb, env),
           }),
       );
 

@@ -18,16 +18,16 @@ export interface NativeDependencyChannel {
    * The target's native edges, or null when the forge answered that the feature does not exist
    * here (404/410). Any other failure, a 403 included (rate limit, token scope), throws.
    */
-  list(target: DependencyTarget): NativeEdge[] | null;
+  list(target: DependencyTarget): NativeEdge[] | null | Promise<NativeEdge[] | null>;
   /** Whether a native edge of `target` can name `ref`. */
   holds(ref: DependencyRef, target: DependencyTarget): boolean;
-  add(target: DependencyTarget, ref: DependencyRef): void;
-  remove(target: DependencyTarget, edge: NativeEdge): void;
+  add(target: DependencyTarget, ref: DependencyRef): void | Promise<void>;
+  remove(target: DependencyTarget, edge: NativeEdge): void | Promise<void>;
 }
 
 export interface BodyChannel {
-  read(pr: number): string;
-  write(pr: number, body: string): void;
+  read(pr: number): string | Promise<string>;
+  write(pr: number, body: string): void | Promise<void>;
 }
 
 /** GitLab numbers issues (`#N`) and merge requests (`!N`) apart; GitHub and Gitea share one sequence. */
@@ -81,22 +81,22 @@ export const writeBodyRefs = (body: string, refs: DependencyRef[], repo: string,
 };
 
 /** The PR body of the target; a target with no PR yet has none. */
-const bodyOf = (target: DependencyTarget, bodies: BodyChannel): string => (target.pr == null ? '' : bodies.read(target.pr));
+const bodyOf = async (target: DependencyTarget, bodies: BodyChannel): Promise<string> => (target.pr == null ? '' : await bodies.read(target.pr));
 
-export const readDependencies = (
+export const readDependencies = async (
   forge: ForgeType,
   repo: string,
   target: DependencyTarget,
   native: NativeDependencyChannel,
   bodies: BodyChannel,
-): ForgeDependencies => {
-  const edges = native.list(target);
+): Promise<ForgeDependencies> => {
+  const edges = await native.list(target);
   const fromNative = (edges ?? []).map((e): DependencyRef => ({ ...e.ref, via: 'native' }));
-  const fromBody = parseBodyRefs(bodyOf(target, bodies), repo, forge).map((r): DependencyRef => ({ ...r, via: 'body' }));
+  const fromBody = parseBodyRefs(await bodyOf(target, bodies), repo, forge).map((r): DependencyRef => ({ ...r, via: 'body' }));
   return { native: edges !== null, blockedBy: dedupeRefs([...fromNative, ...fromBody], forge) };
 };
 
-export const writeDependencies = (
+export const writeDependencies = async (
   forge: ForgeType,
   repo: string,
   target: DependencyTarget,
@@ -104,9 +104,9 @@ export const writeDependencies = (
   native: NativeDependencyChannel,
   bodies: BodyChannel,
   initial?: { edges: NativeEdge[] | null; body?: string },
-): ForgeDependencies => {
+): Promise<ForgeDependencies> => {
   const want = dedupeRefs(blockedBy, forge);
-  const edges = initial !== undefined ? initial.edges : native.list(target);
+  const edges = initial !== undefined ? initial.edges : await native.list(target);
   const wantNative = edges ? want.filter((ref) => ref.via === 'native' || (ref.via !== 'body' && native.holds(ref, target))) : [];
   const nativeKeys = new Set(wantNative.map((r) => refKey(r, forge)));
   const wantBody = want.filter((ref) => !nativeKeys.has(refKey(ref, forge)));
@@ -115,13 +115,13 @@ export const writeDependencies = (
     const have = new Set(edges.map((e) => refKey(e.ref, forge)));
     const kept: DependencyRef[] = [];
     for (const edge of edges) {
-      if (!nativeKeys.has(refKey(edge.ref, forge))) native.remove(target, edge);
+      if (!nativeKeys.has(refKey(edge.ref, forge))) await native.remove(target, edge);
       else kept.push(edge.ref);
     }
     const added: DependencyRef[] = [];
     for (const ref of wantNative) {
       if (!have.has(refKey(ref, forge))) {
-        native.add(target, ref);
+        await native.add(target, ref);
         added.push(ref);
       }
     }
@@ -130,10 +130,10 @@ export const writeDependencies = (
   // No PR yet: there is no body to hold a line, so only the native channel is written.
   let finalBody = '';
   if (target.pr != null) {
-    const body = initial?.body !== undefined ? initial.body : bodies.read(target.pr);
+    const body = initial?.body !== undefined ? initial.body : await bodies.read(target.pr);
     if (!sameKeys(parseBodyRefs(body, repo, forge), wantBody, forge)) {
       finalBody = writeBodyRefs(body, wantBody, repo, forge);
-      bodies.write(target.pr, finalBody);
+      await bodies.write(target.pr, finalBody);
     } else {
       finalBody = body;
     }

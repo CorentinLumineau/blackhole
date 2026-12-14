@@ -116,6 +116,33 @@ describe('eval-record CLI', () => {
     }
   });
 
+  it('keeps the sandbox gh shim first on PATH even when the caller env carries its own PATH', async () => {
+    const dir = makeRecordableRepo();
+    try {
+      const seen: NodeJS.ProcessEnv[] = [];
+      const runner: ClaudeRunner = (req) => {
+        seen.push(req.env);
+        const rawJsonl = JSON.stringify({ type: 'result', subtype: 'success', num_turns: 1, is_error: false, result: '{}' });
+        return { status: 0, stdout: rawJsonl, stderr: '', claudeVersion: '2.0.0-test' };
+      };
+      const hostEnv = { ...process.env, PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: dir, E2E_FORGE_STATE: '/real/forge.json' };
+      const code = await runCli(['--repo-root', dir], { runner, skipAuthCheck: true, env: hostEnv });
+      expect(code).toBe(0);
+      expect(seen).toHaveLength(1);
+      const env = seen[0];
+      expect(env.PATH?.split(path.delimiter)[0]).toMatch(/[\\/]e2e[\\/]bin$/);
+      expect(env.E2E_FORGE_STATE).not.toBe('/real/forge.json');
+      // the caller's own keys still reach the run (auth and config live there)
+      expect(env.HOME).toBe(dir);
+      if (process.platform !== 'win32') {
+        const gh = spawnSync('sh', ['-c', 'command -v gh'], { env, encoding: 'utf-8' }).stdout.trim();
+        expect(gh).toMatch(/[\\/]e2e[\\/]bin[\\/]gh$/);
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('exits with status 2 on infrastructure failures (rate limit / quota / auth / timeout)', async () => {
     const dir = makeRecordableRepo();
     try {
