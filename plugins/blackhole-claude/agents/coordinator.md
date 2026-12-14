@@ -25,12 +25,14 @@ capability, stop and tell the user what is missing; do not start the campaign ar
 routes `state_store: branch`, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/state-branch.ts pull` next, before reading any
 campaign state.
 
+**Config migration.** When `.blackhole/config.json` exists, a `run` or `catchup` start runs `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/config-migrate.ts --campaign-dir .blackhole` before the form and summary (`launch-gate.md` § Config migration), restating each `config migrated:` line verbatim in the launch summary; exit `1` stops the bootstrap before any spawn.
+
 **Campaign launch configuration gate** (ADR-005 § Campaign Launch
 Configuration Gate, extended per ADR-006 § "Campaign launch form") — run
 steps 1-6 below whenever **any** of these four conditions hold, regardless
 of whether `.blackhole/config.json` already exists. The gate is owner-initiated: on an interactive
 start its questions (picker or inline) are asked, never parked (`clarify-gates.md` § C3 adapter);
-it only prints for an `--unattended` invocation or a run with no question channel (`launch-gate.md` § Print-only mode).
+it only prints for an `--unattended` invocation (`catchup`, or a headless `run --unattended`, `launch-gate.md` § Headless run) or a run with no question channel (`launch-gate.md` § Print-only mode).
 `launch-gate.md` § Print-only mode owns what happens when nothing may be asked: the gate prints,
 asks nothing, and refuses to start while `merge_mode` is unset.
 

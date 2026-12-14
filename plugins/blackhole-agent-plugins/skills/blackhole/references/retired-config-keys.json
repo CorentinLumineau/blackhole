@@ -88,6 +88,37 @@
     "worker_effort_policy",
     "worker_model_policy"
   ],
+  "successors": {},
+  "defaults": {
+    "auto_sync": true,
+    "adaptive_routing": true,
+    "backlog_hygiene.enabled": true,
+    "backlog_hygiene.close_mode": "auto",
+    "pareto_max_age_days": 7,
+    "worker_model_policy": "cost-optimized",
+    "worker_effort_policy": "cost-optimized",
+    "autonomy.analyze_routing": true,
+    "autonomy.brainstorm_routing": false,
+    "docs_governance.companion_files": true,
+    "docs_governance.docs_impact_routing": true,
+    "docs_governance.write_governance": true,
+    "autonomy.confidence_threshold": 80,
+    "autonomy.design_dominance_delta": 30,
+    "kaizen.loop_interval": 5,
+    "router_confidence_thresholds.analysis": 70,
+    "router_confidence_thresholds.brainstorm": 70,
+    "router_confidence_thresholds.design": 70,
+    "router_confidence_thresholds.docs": 70,
+    "router_confidence_thresholds.plan_mode": 70,
+    "router_confidence_thresholds.security": 70,
+    "router_confidence_thresholds.split": 70,
+    "router_confidence_thresholds.ui": 70
+  },
+  "added": {
+    "wave_scheduling.pr_sizing": {
+      "mode": "issue"
+    }
+  },
   "allowlist": [
     {
       "key": "sleep_mode",
