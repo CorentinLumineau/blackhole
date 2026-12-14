@@ -114,7 +114,7 @@ A fix round (`phase: implement` re-entered with `review_iteration >= 1`, from a 
 4. **Clean state**: `recovery-protocol.md` § 5 steps 2-4 pass for `wt-<issue>`, and `git -C <worktree> ls-remote origin refs/heads/blackhole/issue-<issue>` equals `git -C <worktree> rev-parse HEAD`, so the worker resumes on the pushed head and not on a stale or mixed worktree.
 5. **Addressable**: the `SendMessage` is accepted. A rejected send, or a worker that no longer exists, falls back to a fresh spawn at once, with no retry.
 
-A condition that cannot be evaluated counts as false and takes the fresh spawn: the host session id unset, a glob with no match, a tied or unavailable `mtime`, or an unreadable size. Never guess a condition true.
+A condition that cannot be evaluated counts as false and takes the fresh spawn: the host session id unset (`CLAUDE_CODE_SESSION_ID` unset), a glob with no match, a tied or unavailable `mtime`, or an unreadable size. Never guess a condition true.
 
 The message carries only what is new: the open findings or the `V-CI-01` summary with its `<UNTRUSTED-CI-LOG>` excerpt (`ci-diagnosis.md` § Implementer spawn framing), the review head SHA, any Failed-Approaches entries for the issue verbatim (`orchestrator-runtime.md` before-respawn rule), and a request for the same implementer return JSON (`worker-schemas.md`). It does not repeat `<PLAN_CONTEXT>`. The worker's reply is read like any worker return (`orchestrator-runtime.md` recovery ladder).
 
