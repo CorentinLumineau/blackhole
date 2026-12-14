@@ -60,27 +60,36 @@ export function parseRegistryExtras(raw: object, label: string): Extras | { erro
   return out as Extras;
 }
 
-/** The registry from the first candidate path that exists (source tree, built skill tree, flat install); empty when none does. */
-export function loadRetiredRegistry(): RetiredRegistry {
-  const pluginRoot = path.resolve(import.meta.dirname, '..', '..');
-  const candidates = [
-    path.join(pluginRoot, 'src', 'references', 'retired-config-keys.json'),
-    path.join(pluginRoot, 'skills', 'blackhole', 'references', 'retired-config-keys.json'),
-    path.join(pluginRoot, 'references', 'retired-config-keys.json'),
-  ];
-  for (const filePath of candidates) {
+/** Registry locations relative to the plugin root, one per build layout: source tree, claude / cursor / agent-plugins skill tree, flat install, codex skills tree (`scripts/lib/build/targets.ts`). */
+const REGISTRY_CANDIDATES = [
+  ['src', 'references'],
+  ['skills', 'blackhole', 'references'],
+  ['references'],
+  ['blackhole', 'references'],
+].map((dir) => [...dir, 'retired-config-keys.json']);
+
+/**
+ * The registry from the first candidate path under `pluginRoot` (default: two levels above this file,
+ * which is the tree root in every build target). Throws when none exists or the registry lists no keys:
+ * an empty registry would make the migration report "up to date" and `doctor` find nothing.
+ */
+export function loadRetiredRegistry(pluginRoot: string = path.resolve(import.meta.dirname, '..', '..')): RetiredRegistry {
+  for (const candidate of REGISTRY_CANDIDATES) {
+    const filePath = path.join(pluginRoot, ...candidate);
     if (!fs.existsSync(filePath)) continue;
     const raw = fs.readFileSync(filePath, 'utf-8').replace(/\s*<!--\s*GENERATED[\s\S]*?-->\s*$/u, '');
     const parsed = JSON.parse(raw) as { keys?: unknown; successors?: unknown; defaults?: unknown; added?: unknown };
-    if (!Array.isArray(parsed.keys)) continue;
+    const keys = Array.isArray(parsed.keys) ? parsed.keys.filter((k): k is string => typeof k === 'string') : [];
+    if (keys.length === 0) throw new Error(`${filePath} lists no keys`);
     return {
-      keys: parsed.keys.filter((k): k is string => typeof k === 'string'),
+      keys,
       successors: stringMap(parsed.successors),
       defaults: isObject(parsed.defaults) ? parsed.defaults : undefined,
       added: isObject(parsed.added) ? parsed.added : undefined,
     };
   }
-  return { keys: [] };
+  throw new Error(`retired-config-keys.json not found under ${pluginRoot} (tried ${REGISTRY_CANDIDATES.map((c) => c.join('/')).join(', ')})`);
 }
 
-export const loadRetiredConfigKeys = (): string[] => loadRetiredRegistry().keys;
+/** The retired key list of `loadRetiredRegistry`, for `doctor` D-CONFIG-03; throws as it does. */
+export const loadRetiredConfigKeys = (pluginRoot?: string): string[] => loadRetiredRegistry(pluginRoot).keys;

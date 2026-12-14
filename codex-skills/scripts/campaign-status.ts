@@ -528,6 +528,7 @@ async function printLaunchSummary(
   }
   const host = resolveHost(campaignDir, process.env);
   const catchup = catchupFlags ? readCatchup(config, host, catchupFlags, nowS, path.join(campaignDir, USAGE_HISTORY_FILE)) : null;
+  const printOnlyState = readPrintOnly(campaignDir, unattended);
   const rows = buildLaunchSummary({
     report: collected.report,
     config,
@@ -537,6 +538,7 @@ async function printLaunchSummary(
     peers: readPeers(campaignDir),
     queue: collected.state.queue,
     release: readDiscoveryOrUndefined(path.dirname(path.resolve(campaignDir)), config),
+    printOnly: printOnlyState.printOnly,
   });
   const versionWarning = pluginVersionWarning(
     readPluginVersionCheck({ running: readPluginVersion(PLUGIN_ROOT), homeDir: os.homedir(), pluginName: projectIdentity.name }),
@@ -544,7 +546,6 @@ async function printLaunchSummary(
   const pluginUpdateWarningLine = readPluginUpdateDetail(campaignDir);
   const repoRoot = path.dirname(path.resolve(campaignDir));
   const releaseLine = releaseContractLine(config, (rel) => fs.existsSync(path.join(repoRoot, rel)));
-  const printOnlyState = readPrintOnly(campaignDir, unattended);
   const warnings = [versionWarning, pluginUpdateWarningLine, releaseLine, printOnlyState.warning].filter((w): w is string => Boolean(w));
   const target = readLaunchTarget(campaignDir, collected.state.config.repo);
   if (asJson) {

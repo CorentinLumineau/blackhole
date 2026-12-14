@@ -11,6 +11,7 @@ const PROTECTED_TOP_KEYS = ['repo', 'target_branch', 'forge', 'merge_mode'] as c
 
 const LINE = 'config migrated:';
 
+/** The migrated config (a copy; the input is never mutated) and one `config migrated: …` line per change. */
 export type MigrationResult = { config: Record<string, unknown>; lines: string[] };
 
 const isProtected = (dotted: string): boolean => (PROTECTED_TOP_KEYS as readonly string[]).includes(dotted.split('.')[0]);
@@ -95,6 +96,7 @@ export function migrateConfig(config: Record<string, unknown>, registry: Retired
   return { config: out, lines };
 }
 
+/** Inputs of `migrateConfigFile`: the campaign directory, plus test seams for the registry and the snapshot clock. */
 export type MigrateFileOptions = {
   campaignDir: string;
   registry?: RetiredRegistry;
@@ -103,6 +105,7 @@ export type MigrateFileOptions = {
   dryRun?: boolean;
 };
 
+/** `migrated` with its report lines and the snapshot path (null on a dry run), or `up-to-date` with neither. */
 export type MigrateFileResult = { status: 'migrated' | 'up-to-date'; lines: string[]; snapshot: string | null };
 
 const utcStamp = (d: Date): string => d.toISOString().replace(/\.\d+Z$/, '').replace(/[-:]/g, '').replace('T', '-');
@@ -121,10 +124,17 @@ export function migrateConfigFile({ campaignDir, registry = loadRetiredRegistry(
   } catch (error) {
     throw new Error(`${configPath}: ${error instanceof Error ? error.message : String(error)}`);
   }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error(`${configPath}: invalid JSON`);
+  }
+  if (!isObject(parsed)) throw new Error(`${configPath}: not a JSON object`);
   const valid = validateConfigJson(text);
   if (!valid.ok) throw new Error(`${configPath}: ${valid.detail}`);
 
-  const { config, lines } = migrateConfig(JSON.parse(text) as Record<string, unknown>, registry);
+  const { config, lines } = migrateConfig(parsed, registry);
   if (lines.length === 0) return { status: 'up-to-date', lines, snapshot: null };
   if (dryRun) return { status: 'migrated', lines, snapshot: null };
 

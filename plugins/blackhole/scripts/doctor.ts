@@ -466,9 +466,15 @@ function checkConfigValid(configPath: string): DoctorCheck {
 /** Warns when `.blackhole/config.json` still carries keys listed in `retired-config-keys.json` (advisory `WARN`, never blocks legacy repos). */
 export function checkRetiredConfigKeys(
   config: Record<string, unknown>,
-  retiredKeys: readonly string[] = loadRetiredConfigKeys(),
+  retiredKeysOverride?: readonly string[],
 ): DoctorCheck {
   const id = 'D-CONFIG-03';
+  let retiredKeys: readonly string[];
+  try {
+    retiredKeys = retiredKeysOverride ?? loadRetiredConfigKeys();
+  } catch (error) {
+    return { id, severity: 'WARN', ok: false, detail: `retired config keys unreadable: ${error instanceof Error ? error.message : String(error)}` };
+  }
   const matched = findRetiredConfigKeys(config, retiredKeys);
   if (matched.length === 0) {
     return { id, severity: 'WARN', ok: true };

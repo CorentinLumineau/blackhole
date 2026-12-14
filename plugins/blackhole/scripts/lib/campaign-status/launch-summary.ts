@@ -3,6 +3,7 @@ import { adjustPacing, type CatchupConfig, type Pacing } from '../catchup.ts';
 import { KAIZEN_LOOP_INTERVAL } from '../config-defaults.ts';
 import { joinTarget, type DetectedPeer, type DetectResult } from '../peer-campaigns.ts';
 import { FIVE_HOUR_MINUTES, WEEK_HOURS } from '../pace-floor.ts';
+import { MERGE_MODES, type StackMergeMode } from '../stack-lifecycle.ts';
 import { DEFAULT_USAGE_BUDGET, type UsageBudgetConfig } from '../usage-budget.ts';
 import { parallelMaxOf, resolveBudgetSettings, when } from './budget.ts';
 import { formatScopeLabel } from './dashboard.ts';
@@ -43,6 +44,8 @@ export type LaunchSummaryInput = {
   queue?: QueueJson;
   /** `readReleaseDiscovery`; absent when the git log could not be read: no Release contract row. */
   release?: ReleaseDiscovery;
+  /** Print-only mode (`launch-gate.md`): the Decisions row says nothing is asked at launch. */
+  printOnly?: boolean;
 };
 
 /** The catchup launch inputs (ADR-054 C2): the effective preset after the invocation's overrides, the
@@ -63,11 +66,6 @@ const ADJUST: Partial<Record<LaunchRowKey, string>> = {
   pacing: 'Change the weekly or 5h target, the 5h caps or the lane for this invocation only; config.json is untouched.',
 };
 
-const MERGE_MODES: GateOption[] = [
-  { label: 'Immediate', description: 'Merge each PR as it reaches LGTM.' },
-  { label: 'Gated batch', description: 'Wait for every in-scope PR to reach LGTM, then merge in dependency order.' },
-  { label: 'Leave open', description: 'Drive every PR to LGTM and leave it open for you to merge.' },
-];
 
 const pct = (x: number): string => `${Number(x.toFixed(2))}%`;
 /** The `usage_budget` the rows show: the resolved one, or the defaults when it is invalid (then `invalid` says why). */
@@ -98,21 +96,23 @@ const orderRow = (): LaunchRow => ({
   adjustable: false,
 });
 
-const MERGE: Record<string, { who: string; consequence: string }> = {
-  immediate: { who: 'blackhole merges', consequence: 'Each PR merges as soon as it reaches LGTM with CI green.' },
-  'gated-batch': { who: 'blackhole merges', consequence: 'PRs wait until every in-scope PR reaches LGTM, then merge in dependency order.' },
-  'leave-open': { who: 'you merge', consequence: 'Every PR is driven to LGTM and left open for you to review and merge.' },
+/** Per merge mode: the gate option, who merges and what it means; keyed by the shared `MERGE_MODES` so a new mode cannot be left out. */
+const MERGE: Record<StackMergeMode, GateOption & { who: string; consequence: string }> = {
+  immediate: { label: 'Immediate', description: 'Merge each PR as it reaches LGTM.', who: 'blackhole merges', consequence: 'Each PR merges as soon as it reaches LGTM with CI green.' },
+  'gated-batch': { label: 'Gated batch', description: 'Wait for every in-scope PR to reach LGTM, then merge in dependency order.', who: 'blackhole merges', consequence: 'PRs wait until every in-scope PR reaches LGTM, then merge in dependency order.' },
+  'leave-open': { label: 'Leave open', description: 'Drive every PR to LGTM and leave it open for you to merge.', who: 'you merge', consequence: 'Every PR is driven to LGTM and left open for you to review and merge.' },
 };
+const MERGE_OPTIONS: GateOption[] = MERGE_MODES.map((m) => ({ label: MERGE[m].label, description: MERGE[m].description }));
 
 function mergeRow(mode: string | undefined): LaunchRow {
   const base = { key: 'merge' as const, label: 'Merge', header: 'Merge', adjustable: true };
-  const known = mode ? MERGE[mode] : undefined;
+  const known = (MERGE_MODES as readonly string[]).includes(mode ?? '') ? MERGE[mode as StackMergeMode] : undefined;
   if (known) return { ...base, value: `${mode} · ${known.who}`, consequence: known.consequence };
   return {
     ...base,
     value: mode ? `${mode} (unknown)` : 'unset',
     consequence: 'No valid merge mode is set: one must be picked before the campaign can start (R-002).',
-    options: MERGE_MODES,
+    options: MERGE_OPTIONS,
   };
 }
 
@@ -348,7 +348,7 @@ function peersRow(config: Record<string, unknown>, detected: DetectResult | unde
  * `/blackhole decide` (`waiting` null: the file is unreadable), and a retired `sleep_mode` block,
  * named and ignored. Print-only mode is never read from config (`--unattended`, `launch-gate.md`).
  */
-export function decisionsRow(config: Record<string, unknown>, waiting: number | null): LaunchRow {
+export function decisionsRow(config: Record<string, unknown>, waiting: number | null, printOnly = false): LaunchRow {
   const base = { key: 'decisions' as const, label: 'Decisions', header: 'Decisions', adjustable: false };
   const raw = rawDecisionsMode(config);
   const mode =
@@ -361,12 +361,12 @@ export function decisionsRow(config: Record<string, unknown>, waiting: number | 
     ? `${retired}.`
     : decisionsMode(config) === 'ask'
       ? 'Every gate asks as it comes; set decisions.mode to park (or remove it) to answer them in rounds.'
-      : 'Gates park their questions; /blackhole decide asks them all, most-blocking first. This launch gate still asks.';
+      : `Gates park their questions; /blackhole decide asks them all, most-blocking first. ${printOnly ? 'This launch asks nothing (print-only).' : 'This launch gate still asks.'}`;
   return { ...base, value: parts.join(' · '), consequence };
 }
 
 /** The 14 rows in `LAUNCH_ROW_KEYS` order (15 with the Release contract row, shown only while `release` is undeclared); a catchup swaps in its own Pacing row. */
-export function buildLaunchSummary({ report, config, budget, statusPage, catchup, peers, queue, release }: LaunchSummaryInput): LaunchRow[] {
+export function buildLaunchSummary({ report, config, budget, statusPage, catchup, peers, queue, release, printOnly }: LaunchSummaryInput): LaunchRow[] {
   const floorBudget = catchup && !('invalid' in catchup) ? catchup.budget : undefined;
   const catchupCap = catchup && !('invalid' in catchup) ? (catchup.parallelMax ?? null) : null;
   return [
@@ -375,7 +375,7 @@ export function buildLaunchSummary({ report, config, budget, statusPage, catchup
     budgetRow(budget, config, floorBudget, catchupCap), statusPageRow(statusPage), kaizenRow(config),
     ...[releaseContractRow(config, release ?? null)].filter((r): r is LaunchRow => r !== null),
     autonomyRow(config), resourcePolicyRow(), waveSchedulingRow(config),
-    peersRow(config, peers), decisionsRow(config, report.run ? report.run.parked : 0), otherConfigRow(config),
+    peersRow(config, peers), decisionsRow(config, report.run ? report.run.parked : 0, printOnly), otherConfigRow(config),
   ];
 }
 
