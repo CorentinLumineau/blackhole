@@ -250,7 +250,7 @@ export type MergedPr = { number: number; title: string; mergedAt: string; closes
 
 /** What the forge sync read of an entry's linked PR (`forge-sync.md` § 5); CI is deliberately not cached. `mergeable: null` is not computed or not read, never clean. */
 export type PrFacts = {
-  state: 'open' | 'merged' | 'closed-unmerged' | 'unknown';
+  state: 'open' | 'merged' | 'closed-unmerged' | 'folded-into' | 'unknown';
   /** The `ai-review:*` label suffix; null when the PR carries none or was not read. */
   verdict: string | null;
   mergeable: boolean | null;
