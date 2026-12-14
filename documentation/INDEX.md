@@ -539,6 +539,7 @@
 | reviews/review-feat-checks-enforce-shape-exhaustive-markers-via-v-shape-01-second-leg.md | Review artifact for issue #762 (LGTM) | review | current | on file change |
 | reviews/review-feat-checks-v-gate-02-gate-resolution-citations-v-prose-01-mechanical-vs-judgmen.md | Review artifact for issue #723 (LGTM) | review | current | on file change |
 | reviews/review-feat-checks-v-shape-01-route-field-set-parity-router-validator-status-type-schem.md | Review artifact for issue #708 (LGTM) | review | current | on file change |
+| reviews/review-feat-config-migrate-blackhole-config-json-automatically-at-run-launch-retired-ke.md | Review artifact for issue #2347 (LGTM) | review | current | on file change |
 | reviews/review-feat-dispatch-refuse-unapproved-dispatch-in-implementer-and-re-verify-in-validat.md | Review artifact for issue #1705 (LGTM) | review | current | on file change |
 | reviews/review-feat-docs-generate-documentation-index-md-from-frontmatter-adr-031-phase-1.md | Review artifact for issue #811 (LGTM) | review | current | on file change |
 | reviews/review-feat-docs-lifecycle-add-doc-lifecycle-sweep-report-mode-and-lifecycle-debt-signa.md | Review artifact for issue #1698 (LGTM) | review | current | on file change |
