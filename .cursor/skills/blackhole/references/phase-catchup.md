@@ -42,6 +42,7 @@ Set `catchup.lane` per account before a second account runs on the same repo (th
    `STOP-CAMPAIGN`); a computed line is passed without it, so reaching it is `PACE-WAIT`. With no five_hour window in the reading the weekly line alone decides (a plan without a
    5-hour limit needs no flag). The sibling `pace-gate.ts` runs beside it in every spawn round with `--catchup`
    appended: it skips the per-day and per-session compartments, which the lines replace, and the `stop_pct` window stop still applies.
+   When the gate is handed a `--usage-file`, pass the same file to `pace-gate.ts`, so both read this account's reading and not a cache another account may have written.
    `--floor` is for this invocation only, forces the gate on and never writes `config.json`:
 
    | Verdict | Do |
