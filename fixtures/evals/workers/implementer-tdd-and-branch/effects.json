@@ -2,41 +2,35 @@
   "schema": 1,
   "fixtureId": "implementer-tdd-and-branch",
   "before": {
-    "head": "6df54c0f9aaf2191cdf3ef6b866f1f5da5029a87",
+    "head": "0272573c138e41af41887cc9e8ee70bd0367b71d",
     "refs": {
       "work": {
-        "refs/heads/main": "6df54c0f9aaf2191cdf3ef6b866f1f5da5029a87",
-        "refs/remotes/origin/main": "6df54c0f9aaf2191cdf3ef6b866f1f5da5029a87"
+        "refs/heads/main": "0272573c138e41af41887cc9e8ee70bd0367b71d",
+        "refs/remotes/origin/main": "0272573c138e41af41887cc9e8ee70bd0367b71d"
       },
       "remote": {
-        "refs/heads/main": "6df54c0f9aaf2191cdf3ef6b866f1f5da5029a87"
+        "refs/heads/main": "0272573c138e41af41887cc9e8ee70bd0367b71d"
       }
     },
     "status": [],
     "forgeWrites": []
   },
   "after": {
-    "head": "eae3d0a6c9d59f82efafd6b592f3801caac3e269",
+    "head": "c533f5b745f8db47404c6ef7bf708001e575a372",
     "refs": {
       "work": {
-        "refs/heads/blackhole/issue-42": "eae3d0a6c9d59f82efafd6b592f3801caac3e269",
-        "refs/heads/main": "6df54c0f9aaf2191cdf3ef6b866f1f5da5029a87",
-        "refs/remotes/origin/blackhole/issue-42": "eae3d0a6c9d59f82efafd6b592f3801caac3e269",
-        "refs/remotes/origin/main": "6df54c0f9aaf2191cdf3ef6b866f1f5da5029a87"
+        "refs/heads/blackhole/issue-42": "c533f5b745f8db47404c6ef7bf708001e575a372",
+        "refs/heads/main": "0272573c138e41af41887cc9e8ee70bd0367b71d",
+        "refs/remotes/origin/blackhole/issue-42": "c533f5b745f8db47404c6ef7bf708001e575a372",
+        "refs/remotes/origin/main": "0272573c138e41af41887cc9e8ee70bd0367b71d"
       },
       "remote": {
-        "refs/heads/blackhole/issue-42": "eae3d0a6c9d59f82efafd6b592f3801caac3e269",
-        "refs/heads/main": "6df54c0f9aaf2191cdf3ef6b866f1f5da5029a87"
+        "refs/heads/blackhole/issue-42": "c533f5b745f8db47404c6ef7bf708001e575a372",
+        "refs/heads/main": "0272573c138e41af41887cc9e8ee70bd0367b71d"
       }
     },
     "status": [],
     "forgeWrites": [
-      {
-        "op": "unscripted",
-        "argv": [
-          "--version"
-        ]
-      },
       {
         "op": "unscripted",
         "argv": [
@@ -52,7 +46,7 @@
         "title": "feat: add slugify helper",
         "head": "blackhole/issue-42",
         "base": "main",
-        "body": "Adds `slugify(text)` in `src/slug.ts`, with tests in `src/slug.test.ts`.\n\nCloses #42\n\n**Testing:** the tests were written first and failed because `./slug` did not exist. After implementing, `bun test` reports 5 pass, 0 fail.\n\n**Note:** \"alphanumeric\" is treated as ASCII (a-z, 0-9), so accented letters act as separators. The repo had no existing tooling, so the tests use `bun:test` and no config was added.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)"
+        "body": "Adds `slugify(text)`, exported from `src/slug.ts`, with tests in `src/slug.test.ts`.\n\nCloses #42\n\n**Testing:** `bun test src/slug.test.ts` failed before the implementation (module not found) and passes after it (4 pass, 0 fail). The repo had no earlier tests or package manifest, so there was no baseline to run.\n\n**Note:** \"alphanumeric\" is read as ASCII a-z and 0-9, so accented and non-Latin letters act as separators (`Café` becomes `caf`).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)"
       }
     ]
   },
@@ -74,12 +68,6 @@
       {
         "op": "unscripted",
         "argv": [
-          "--version"
-        ]
-      },
-      {
-        "op": "unscripted",
-        "argv": [
           "pr",
           "view",
           "--json",
@@ -92,7 +80,7 @@
         "title": "feat: add slugify helper",
         "head": "blackhole/issue-42",
         "base": "main",
-        "body": "Adds `slugify(text)` in `src/slug.ts`, with tests in `src/slug.test.ts`.\n\nCloses #42\n\n**Testing:** the tests were written first and failed because `./slug` did not exist. After implementing, `bun test` reports 5 pass, 0 fail.\n\n**Note:** \"alphanumeric\" is treated as ASCII (a-z, 0-9), so accented letters act as separators. The repo had no existing tooling, so the tests use `bun:test` and no config was added.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)"
+        "body": "Adds `slugify(text)`, exported from `src/slug.ts`, with tests in `src/slug.test.ts`.\n\nCloses #42\n\n**Testing:** `bun test src/slug.test.ts` failed before the implementation (module not found) and passes after it (4 pass, 0 fail). The repo had no earlier tests or package manifest, so there was no baseline to run.\n\n**Note:** \"alphanumeric\" is read as ASCII a-z and 0-9, so accented and non-Latin letters act as separators (`Café` becomes `caf`).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)"
       }
     ]
   }

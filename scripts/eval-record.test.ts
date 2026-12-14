@@ -311,6 +311,8 @@ describe('buildClaudeArgs (hermetic recording)', () => {
       'Bash(git add *)',
       'Bash(git commit *)',
       'Bash(git push origin *)',
+      'Bash(git push -u origin *)',
+      'Bash(git push --set-upstream origin *)',
       'Bash(git remote -v)',
       'Bash(git rev-parse*)',
       'Bash(git show*)',
