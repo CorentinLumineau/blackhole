@@ -71,6 +71,16 @@ CI reds (final-state `FAILURE` checks on the PR head, not retries) and post-merg
 group, then the `pr_sizing_escape` rates. A fact the inputs do not carry renders `n/a`, never `0`.
 The reader writes nothing and has no state of its own.
 
-The table is evidence only. It does not change `wave_scheduling.pr_sizing.mode`, adds no
-per-initiative budget key and records no owner decision; the owner reads it before deciding whether
-to leave `mode: issue`.
+The table is evidence only. It does not change `wave_scheduling.pr_sizing.mode` and records no
+owner decision; the owner reads it before deciding whether to leave `mode: issue`.
+
+### Per-initiative budgets
+
+`wave_scheduling.pr_sizing.initiatives.<initiative-id>` may override `max_loc`, `max_files` and
+`max_issues` for that initiative's milestone PRs. Each value is a positive integer bounded by a hard
+ceiling: `1200` lines, `24` files, `10` issues (twice the fixed budgets of `600`, `12`, `5`). A
+value above its ceiling, a non-integer, or any other key under an initiative is refused, never
+clamped. `bun run doctor` reports the refusal as `D-PRSIZING-01` with the exact key path, for
+example `wave_scheduling.pr_sizing.initiatives.<id>.max_files: exceeds hard ceiling 24, got 30`.
+`mode` and its default are untouched; `sizingForInitiative` in `scripts/lib/pr-sizing.ts` resolves
+an initiative's effective budgets.

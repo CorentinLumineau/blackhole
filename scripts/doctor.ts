@@ -211,13 +211,16 @@ export function isBlackholeCheckout(repoRoot: string): boolean {
 export function checkPrSizing(config: Record<string, unknown>): DoctorCheck {
   const id = 'D-PRSIZING-01';
   try {
-    const { declared, effective, reasons } = resolveEffectiveMode(readPrSizing(config));
+    const sizing = readPrSizing(config);
+    const { declared, effective, reasons } = resolveEffectiveMode(sizing);
     const why = reasons.length ? ` (${reasons.join('; ')})` : '';
+    const overrides = Object.keys(sizing.initiatives).length;
+    const overrideNote = overrides ? `; initiatives ${overrides} with budget override(s)` : '';
     return {
       id,
       severity: 'WARN',
       ok: declared === effective,
-      detail: `pr_sizing declared=${declared} effective=${effective}${why}`,
+      detail: `pr_sizing declared=${declared} effective=${effective}${why}${overrideNote}`,
     };
   } catch (error) {
     return { id, severity: 'WARN', ok: false, detail: error instanceof Error ? error.message : String(error) };
