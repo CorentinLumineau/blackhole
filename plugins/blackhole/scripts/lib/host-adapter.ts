@@ -10,6 +10,7 @@ export const CONFIGURED_HOSTS = {
   antigravity: true,
   grokbot: true,
   unharnessed: true,
+  pi: true,
   generic: true,
 } as const;
 
@@ -140,6 +141,23 @@ export const HOST_ADAPTERS: Readonly<Record<ConfiguredHost, HostAdapter>> = {
       // Fan-out: `bash("unharnessed -p … ", timeout=None)` child sessions (claude-code-native.md
       // § Unharnessed); completion: the harness notification when a background command ends.
       builtInTools: ['agent', 'background-agents'],
+    },
+  },
+  pi: {
+    id: 'pi',
+    // After Unharnessed (5), Claude and Cursor: Unharnessed wraps a Pi coding agent, so its own
+    // kernel markers must win. The marker names are the Pi agent-dir/agent variables; they are
+    // unconfirmed against Pi's docs, and an explicit `--host pi` always works.
+    detectPriority: 35,
+    detect: (env) => Boolean(env.PI_CODING_AGENT || env.PI_CODING_AGENT_DIR),
+    usage: {
+      kind: 'none',
+      usesRateLimitCache: false,
+      unavailableReason: 'pi: no readable usage source (pass --usage-file <path> if available), usage-aware pacing not applied',
+    },
+    spawn: {
+      patternWhenNativeFanOut: 'C',
+      supportsProjectThread: false,
     },
   },
   generic: {

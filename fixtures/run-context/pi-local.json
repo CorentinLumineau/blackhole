@@ -1,0 +1,22 @@
+{
+  "description": "Pi coding agent local session: no native fan-out tool, so the campaign routes to pattern B and names the gap; questions go through chat",
+  "env": {
+    "PI_CODING_AGENT": "true"
+  },
+  "probes": {
+    "ghAuthenticated": true
+  },
+  "tools": [],
+  "expected": {
+    "pattern": "B",
+    "forge_channel": "gh",
+    "question_channel": "chat",
+    "ci_wait": "poll",
+    "state_store": "local",
+    "schedule": "turn",
+    "missing": [
+      "fan-out: an Agent/Task or Workflow tool to spawn workers"
+    ],
+    "warnings": []
+  }
+}

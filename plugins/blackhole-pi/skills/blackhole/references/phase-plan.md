@@ -1,0 +1,120 @@
+# Phase 2 — Plan
+
+## Checklist
+
+```
+- [ ] queue entry: phase plan (from handle)
+- [ ] Spawn planner to create Plan artifact → plans/<issue>.md or issue comment (directive derived from `route` when present, see § Route-derived planner spawn)
+- [ ] Plan-time V-code scan → findings-ledger (phase: plan)
+- [ ] Security/authz requirement (`V-SEC-13`): if scope touches a security-sensitive path or adds/changes an endpoint per Mercure `mercure-plugin/rules/references/security-sensitive-surfaces.md` (single source of truth: the installed Mercure plugin at `rules/references/security-sensitive-surfaces.md`, pinned to Mercure edd7acc; Mercure is private, so do not link its GitHub URL — do not copy its lists here) §1–§2, the plan lists each endpoint, includes a RED-first authz-test task + acceptance criterion (§3: 401, cross-account 403/404 forged ids, scope 403, middleware/proxy.ts matcher) and sets `security_review_required: true`; a planned skip only under §4 and carried to the PR body (§5)
+- [ ] Out-of-scope → gh issue create + ledger deferred_to_issue
+- [ ] issue-splitting.md — if plan reveals multi-PR scope, split NOW
+- [ ] clarify-gates.md — AskQuestion if still ambiguous
+- [ ] User plan approval if scope was unclear or split occurred
+- [ ] Planner returns worker-schemas.md contract (`status`, `plan_path`, `failing_checks`)
+- [ ] Ruling re-check evaluated before the phase transition (issue #422 — `orchestrator.md` § Ruling Re-Check Gate)
+- [ ] Plan artifact exists: `{repo_root}/.blackhole/plans/issue-N.md`
+- [ ] Planner JSON `status: ready` — do NOT spawn implementer if `blocked`
+- [ ] Reformulation posting (issue #456) — when planner JSON validates with `status: ready` and `track` is `quick` or `standard`, format `reformulation` via `scripts/lib/reformulation-surface.ts` `formatReformulationComment()` and post to the issue thread before implement spawn: `gh issue comment <issue_number> --body "$(cat <<'EOF' ... EOF)"` (skip when `status: blocked`, `track: skip|design|brainstorm`, or `reformulation` fails validation — treat as validation failure, do not advance). See `confidence-gates.md` § Async Two-Band Mapping.
+- [ ] queue.json: phase implement, status ready OR blocked (awaiting-plan-approval); in the same atomic write, set `touch_paths` to the output of `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/stack-parent.ts --queue <abs queue.json> --plan-touch-paths <issue>` when it is not `null` (the plan's `## Touch-Paths` plus `## Scope Amendments`), so the Step 3 overlap deferral (`queue-dag.md`) stops reading the config default globs
+```
+
+## Planner return format
+
+See [worker-schemas.md](worker-schemas.md) planner contract. On `status: blocked`, set queue `notes: awaiting-user-clarification` or `awaiting-plan-approval` per failing checks, or `awaiting-design-approval` when `track: design` (`failing_checks` includes `design_pending_approval`) — and also, regardless of track, when `failing_checks` includes `ui_pending_approval` (ADR-017; no new `QUEUE_NOTES` token — `awaiting-design-approval` is reused for both the design-track block and the plan-time UI gate block). Independently of `status`, a non-empty `ruling_conflicts[]` on the planner return sets `notes: awaiting-ruling-recheck` instead of advancing the phase (issue #422 — `worker-schemas.md` § Rulings ledger (read-input); `orchestrator.md` § Ruling Re-Check Gate).
+See [multitask-mode.md](multitask-mode.md) § Claude Code harness notes for how to verify a blocked/idle worker's status without chat polling.
+
+## Reformulation posting
+
+On the confidence-gate proceed path (`track: quick` or `track: standard`, `status: ready`,
+valid `reformulation` per `worker-schemas.md` § Reformulation (async veto surface)), the
+orchestrator posts the formatted understanding to the issue thread **before** spawning
+`implementer`:
+
+```bash
+gh issue comment <issue_number> --body "$(cat <<'EOF'
+<!-- blackhole:reformulation -->
+<output of formatReformulationComment(reformulation)>
+EOF
+)"
+```
+
+The `<!-- blackhole:reformulation -->` marker stamps this as a campaign-authored comment
+(`forge-sync.md` § Campaign Comment Identity Marker).
+
+Do not post when `status: blocked`, when `track` is `skip`, `design`, or `brainstorm`, or when
+`reformulation` is missing or fails validation — validation failure blocks phase advance.
+No `queue.json` field; this is a forge side-effect only (`confidence-gates.md` § Async Two-Band
+Mapping).
+
+## Route-derived planner spawn (ADR-004)
+
+When the issue has a `route` object on its `queue.json` entry, the orchestrator derives
+the `planner` spawn directive from it before running the checklist above. See
+`orchestrator-delegation.md` § Route-derived dispatch for the full precedence rules
+(`needs_split` > `needs_design` > `plan_mode`, each gated by `route.confidence.<flag>`
+against the fixed 70 threshold). Zero-regression guarantee: absent/void `route`
+preserves today's exact behavior — no explicit directive,
+planner self-assesses Quick/Standard unchanged.
+
+For the `track: design` and `resume_context: design_approved` spawn cases, the orchestrator
+passes `.blackhole/staged/<issue>/` as an absolute repo-root path per `blackhole-state.md` §
+Staging (ADR-021 D1) — not restated here. Whenever the orchestrator, not the planner, owns spawning (Pattern B and
+unharnessed always), it spawns the design track through `orchestrator-dispatch.md` § Caller-side Design Fan-out.
+
+Campaign-chains decide mode checks the finished plan's `ui_gate` and `threat_screen_passed` with
+`bun run --cwd <plugin root> "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/plan-gate.ts --issue <N> --campaign-dir <abs .blackhole> --ui <true|false> --security-review-required <true|false>` and parks the issue instead of returning `implement` when either is missing.
+
+## Plan approval gate
+
+Every `AskQuestion` row below (all except "Design track, autonomy gate ready") conforms to
+`clarify-gates.md` § Gate Content Contract (R-003) — plan approval and design approval gate
+classes.
+
+| Situation | Before implement |
+|-----------|------------------|
+| Clear AC from start, single PR, no product choices | May set `ready` (note waive in queue) |
+| Any AskQuestion during handle/plan | User confirms plan → unblock |
+| Split filed during plan | User confirms child breakdown |
+| Epic / PO gate | User sign-off per runbook |
+| Design track (ADR-004) | ALWAYS AskQuestion — no confidence bypass, regardless of AC clarity |
+| Design track, autonomy gate ready (`design_autonomy`, `design-aggregate.ts` verdict `ready`) | No AskQuestion — proceeds like standard/quick `status: ready` |
+| Brainstorm track (ADR-010) | Confidence-gated — AskQuestion only on `status: blocked` (low-confidence product choice); `status: ready` proceeds to terminal handling without a human gate, unlike Design track's unconditional block |
+
+Design-track artifact content depth (Options + trade-off matrix, adversarial evaluation via
+multiplicity, component decomposition, principles validation, refactoring impact, assumption
+audit — see `planner.md` § Design Track) does not change this gate's mechanics: the human
+AskQuestion fires exactly as before, unconditionally, whenever the row above applies
+(`design_autonomy` off, or `design-aggregate.ts` itself returned `blocked`). The autonomy-gate row
+does not change the *mechanics* of the AskQuestion path when it does fire — same wording pattern
+as this paragraph's own design-track content-depth disclaimer.
+
+Set `notes: awaiting-plan-approval` until user confirms.
+
+## V-code scan (plan-time)
+ 
+- Touch paths: V-INT-02, V-DRY-01/02, V-KISS-01 → ledger before turn end.
+- **Touch-Paths Definition**: The plan MUST explicitly declare the exact list of files allowed to be modified during implementation. This serves as the scope boundary baseline (`V-SCOPE-02`).
+- **API/Schema Baseline**: The plan MUST declare any changes to public APIs, database columns, or configuration keys (`V-API-01`).
+- `touch_paths_declared` (`V-SCOPE-02`) and `schema_baseline` (`V-API-01`) quality gates apply to `quick`/`standard` tracks only. Design-track plan-artifact naming is `issue-N-design.md` (distinct from `issue-N.md`). Design-track content depth (full analytical substance per `planner.md` § Design Track) does not add new quality-gate checks here — `design_pending_approval` (see worker-schemas.md) remains the track's sole gate.
+- **Documentation Impact** (when `docs_governance.enabled`, see config-template.md): the plan declares which companion/consumer docs the Touch-Paths affect, or `None — <justification>`.
+ 
+ ## Scope growth
+ 
+ If plan exceeds one reviewable PR → stop, split per `issue-splitting.md`,
+ AskQuestion (through `askOrPark()`, `clarify-gates.md` § C3 adapter), do not spawn implement.
+
+## Initiative milestone claim (ADR-085 § Claim timing)
+
+When the issue's queue entry carries `initiative` and `milestone_id`, the first issue of its milestone to
+enter this phase runs `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/initiative-claim.ts --initiative <id> --milestone <M> --campaign-dir .blackhole`
+before the planner spawns. Exit 1 (milestone not eligible, forge or `ls-remote` failure) parks nothing: retry next turn.
+An issue the output lists under `dropped` leaves the milestone; plan the `claimed` ones. Hand the planner each
+claimed issue's `reuse` entry (existing plan, design note, staged manifest) and have it extend those instead of
+starting over. Design proposals come from `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/initiative-design.ts [--initiative <id>]`; pass
+`--initiative` on a re-run so a started milestone keeps its issues and ids.
+
+## Phase label
+
+On planner spawn, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/phase-label.ts --set plan --issue <N> [--wave <W> --run-id <id> --lane <lane>]` (`forge-sync.md` § Phase labels); run `--clear` if blocked at an owner gate.
+<!-- GENERATED by scripts/build.ts from src/references/phase-plan.md — do not hand-edit -->

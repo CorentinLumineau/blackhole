@@ -4,6 +4,7 @@ import {
   AGENT_PLUGINS_DISTRIBUTION_ROOT,
   CLAUDE_DISTRIBUTION_ROOT,
   DISTRIBUTION_ROOT,
+  PI_DISTRIBUTION_ROOT,
   root,
   srcDir,
 } from './paths.ts';
@@ -25,6 +26,7 @@ const ISOLATED_BUNDLE_ROOTS = [
   '.cursor',
   'codex-skills',
   AGENT_PLUGINS_DISTRIBUTION_ROOT,
+  PI_DISTRIBUTION_ROOT,
 ] as const;
 
 const isInsideDir = (dirAbs: string, targetAbs: string): boolean => {

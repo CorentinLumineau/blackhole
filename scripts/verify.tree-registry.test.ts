@@ -153,8 +153,8 @@ describe('runChecks', () => {
 });
 
 describe('COMMITTED_TARGET_TREES', () => {
-  test('has exactly 9 entries', () => {
-    expect(COMMITTED_TARGET_TREES.length).toBe(9);
+  test('has exactly 10 entries', () => {
+    expect(COMMITTED_TARGET_TREES.length).toBe(10);
   });
 });
 

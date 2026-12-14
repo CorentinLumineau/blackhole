@@ -1,6 +1,6 @@
 import * as path from 'path';
 import { projectIdentity } from '../../project-identity.ts';
-import { AGENT_PLUGINS_DISTRIBUTION_ROOT, CLAUDE_DISTRIBUTION_ROOT, DISTRIBUTION_ROOT } from './paths.ts';
+import { AGENT_PLUGINS_DISTRIBUTION_ROOT, CLAUDE_DISTRIBUTION_ROOT, DISTRIBUTION_ROOT, PI_DISTRIBUTION_ROOT } from './paths.ts';
 
 export const AGENT_PLUGINS_SCHEMA = 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json';
 
@@ -12,6 +12,16 @@ export const buildAgentPluginsManifest = (pkgVersion: string) => ({
   author: { name: 'blackhole contributors' },
   license: 'Apache-2.0',
   keywords: [projectIdentity.name, 'agent-plugins', ...projectIdentity.keywordsBase],
+});
+
+/** Pi package manifest: the `pi-package` keyword makes it discoverable, `pi.skills` names the skills directory. */
+export const buildPiManifest = (pkgVersion: string) => ({
+  name: projectIdentity.name,
+  version: pkgVersion,
+  description: projectIdentity.description,
+  license: 'Apache-2.0',
+  keywords: ['pi-package', ...projectIdentity.keywordsBase],
+  pi: { skills: ['./skills'] },
 });
 
 export const buildGeminiPluginManifest = (pkgVersion: string) => ({
@@ -118,4 +128,5 @@ export const VERSIONED_MANIFESTS: Array<{ path: string; versionOf: (json: unknow
     path: path.posix.join(...AGENT_PLUGINS_DISTRIBUTION_ROOT.split(path.sep), 'plugin.json'),
     versionOf: topLevelVersion,
   },
+  { path: path.posix.join(...PI_DISTRIBUTION_ROOT.split(path.sep), 'package.json'), versionOf: topLevelVersion },
 ];

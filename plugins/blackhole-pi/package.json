@@ -1,0 +1,17 @@
+{
+  "name": "blackhole",
+  "version": "1.11.0",
+  "description": "Agent-agnostic backlog campaign orchestrator to empty the forge backlog.",
+  "license": "Apache-2.0",
+  "keywords": [
+    "pi-package",
+    "native",
+    "workflows",
+    "skills"
+  ],
+  "pi": {
+    "skills": [
+      "./skills"
+    ]
+  }
+}

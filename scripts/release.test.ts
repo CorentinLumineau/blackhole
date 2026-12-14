@@ -151,7 +151,7 @@ describe('MANIFEST_PATHS registry coverage', () => {
   const readJson = (rel: string): unknown => JSON.parse(fs.readFileSync(path.join(repoRoot, rel), 'utf8'));
   const pkgVersion = (readJson('package.json') as { version: string }).version;
 
-  test('lists exactly the 7 version-carrying manifests', () => {
+  test('lists exactly the 8 version-carrying manifests', () => {
     expect(MANIFEST_PATHS.map((m) => m.path).sort()).toEqual([
       '.claude-plugin/marketplace.json',
       '.claude-plugin/plugin.json',
@@ -159,6 +159,7 @@ describe('MANIFEST_PATHS registry coverage', () => {
       '.gemini-plugin/plugin.json',
       'plugins/blackhole-agent-plugins/plugin.json',
       'plugins/blackhole-claude/.claude-plugin/plugin.json',
+      'plugins/blackhole-pi/package.json',
       'plugins/blackhole/plugin.json',
     ]);
   });

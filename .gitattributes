@@ -34,5 +34,6 @@ codex-skills/** linguist-generated=true
 .gemini-plugin/** linguist-generated=true
 plugins/blackhole-agent-plugins/** linguist-generated=true
 plugins/blackhole-minimal/** linguist-generated=true
+plugins/blackhole-pi/** linguist-generated=true
 plugins/blackhole/** linguist-generated=true
 /SKILL.md linguist-generated=true

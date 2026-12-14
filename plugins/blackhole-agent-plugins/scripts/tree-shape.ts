@@ -184,6 +184,39 @@ const MINIMAL_FORBIDDEN_ENTRIES = [
   'plugin.json', 'marketplace.json', 'mcp.json', 'rules', 'skills',
 ] as const;
 
+const PI_FORBIDDEN_ENTRIES = ['agents', 'rules', '.claude-plugin', 'plugin.json', 'mcp.json'] as const;
+
+/** Pi package tree (#2381): root `package.json` with the `pi-package` keyword and `pi.skills`
+ * pointing at `./skills`, `skills/blackhole/{SKILL.md,references/}`, and none of the forbidden
+ * entries (`agents/`, `rules/`, `.claude-plugin/`, `plugin.json`, `mcp.json`). */
+export const piTreeErrors = (destRoot: string): string[] => {
+  const errors: string[] = [];
+  const manifestPath = path.join(destRoot, 'package.json');
+  if (!fs.existsSync(manifestPath)) {
+    errors.push('missing package.json');
+  } else {
+    try {
+      const manifest = readJsonFile(manifestPath, manifestPath) as { name?: unknown; keywords?: unknown; pi?: { skills?: unknown } };
+      if (typeof manifest.name !== 'string' || !manifest.name) errors.push('package.json missing name');
+      if (!Array.isArray(manifest.keywords) || !manifest.keywords.includes('pi-package')) {
+        errors.push('package.json keywords must include pi-package');
+      }
+      if (!Array.isArray(manifest.pi?.skills) || !manifest.pi.skills.includes('./skills')) {
+        errors.push('package.json pi.skills must include ./skills');
+      }
+    } catch {
+      errors.push('package.json invalid JSON');
+    }
+  }
+  if (!fs.existsSync(path.join(destRoot, 'skills', 'blackhole', 'SKILL.md'))) errors.push('missing skills/blackhole/SKILL.md');
+  const refsDir = path.join(destRoot, 'skills', 'blackhole', 'references');
+  if (!fs.existsSync(refsDir) || fs.readdirSync(refsDir).length === 0) errors.push('missing or empty skills/blackhole/references/');
+  for (const forbidden of PI_FORBIDDEN_ENTRIES) {
+    if (fs.existsSync(path.join(destRoot, forbidden))) errors.push(`forbidden ${forbidden} at bundle root`);
+  }
+  return errors;
+};
+
 /** Minimal-harness tree (#2380): instructions and scripts only. Requires `SKILL.md`, non-empty
  * `references/` and `agents/`, and `scripts/`; forbids a `hooks/` directory at any depth, every
  * plugin/IDE manifest path, and any top-level entry outside `MINIMAL_ALLOWED_TOP_LEVEL`. */

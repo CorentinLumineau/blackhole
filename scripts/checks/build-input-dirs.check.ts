@@ -7,6 +7,7 @@ import { INCLUDE_MARKER } from '../lib/build/content.ts';
 import {
   AGENTS_BUILD_ROOT,
   AGENT_PLUGINS_DISTRIBUTION_ROOT,
+  PI_DISTRIBUTION_ROOT,
   CLAUDE_DISTRIBUTION_ROOT,
   CLAUDE_NATIVE_ROOT,
   DISTRIBUTION_ROOT,
@@ -18,13 +19,13 @@ import {
 // whose .md files are build inputs only — consumed by a shell file's {{INCLUDE:...}} marker and
 // never mirrored into a compiled output tree. Two independently-fallible legs, per ADR-007's
 // rejection of single-source derivation for a drift check:
-//   Leg A: a declared entry must not appear in any of the 9 compiled reference trees (a leak —
+//   Leg A: a declared entry must not appear in any of the 10 compiled reference trees (a leak —
 //   compileFolder's exclusion failed, or someone hand-created it in a compiled tree).
 //   Leg B: every {{INCLUDE:<dir>/*}} marker actually used in src/agents/**/src/references/**
 //   must name a directory that is declared (an undeclared marker's directory would ship twice —
 //   once inlined, once mirrored — since compileFolder has nothing to exclude it on).
 
-// The 9 `src/references/**`-shaped compiled reference trees (ADR-034 Decision point 3), one per
+// The 10 `src/references/**`-shaped compiled reference trees (ADR-034 Decision point 3), one per
 // platform-target output shape from scripts/lib/build/targets.ts. Declared here — repo-root-
 // relative — as this check's own independent scan side; never derived from BUILD_INPUT_ONLY_DIRS
 // or from targets.ts's compile call sites.
@@ -38,6 +39,7 @@ export const REFERENCE_TREE_ROOTS = [
   path.join(DISTRIBUTION_ROOT, 'skills', 'blackhole', 'references'),
   'codex-skills/blackhole/references',
   path.join(AGENT_PLUGINS_DISTRIBUTION_ROOT, 'skills', 'blackhole', 'references'),
+  path.join(PI_DISTRIBUTION_ROOT, 'skills', 'blackhole', 'references'),
 ];
 
 // Leg A: for each declared dir (e.g. `references/reviewer-audits`), strip its `references/`

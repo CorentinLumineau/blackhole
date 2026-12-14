@@ -5,6 +5,7 @@ import {
   AGENTS_BUILD_AGENT_DIR,
   AGENTS_BUILD_ROOT,
   AGENT_PLUGINS_DISTRIBUTION_ROOT,
+  PI_DISTRIBUTION_ROOT,
   CLAUDE_DISTRIBUTION_AGENT_DIR,
   CLAUDE_DISTRIBUTION_CITED_AGENT_DIR,
   CLAUDE_DISTRIBUTION_ROOT,
@@ -60,6 +61,7 @@ export const COMPILED_REFERENCE_SCAN_TARGETS = [
   { label: 'gemini workspace', refsDir: path.join(AGENTS_BUILD_ROOT, 'skills', 'blackhole', 'references'), allowCursorAgentPaths: false },
   { label: 'gemini distribution', refsDir: path.join(DISTRIBUTION_ROOT, 'skills', 'blackhole', 'references'), allowCursorAgentPaths: false },
   { label: 'agent-plugins', refsDir: path.join(AGENT_PLUGINS_DISTRIBUTION_ROOT, 'skills', 'blackhole', 'references'), allowCursorAgentPaths: false },
+  { label: 'pi', refsDir: path.join(PI_DISTRIBUTION_ROOT, 'skills', 'blackhole', 'references'), allowCursorAgentPaths: false },
 ] as const;
 
 const CITATION_PATH_RE = /(?:\$\{CLAUDE_PLUGIN_ROOT\})?[\w./-]*skills\/blackhole\/[\w./-]+/g;

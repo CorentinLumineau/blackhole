@@ -64,6 +64,13 @@ export const MINIMAL_TARGET_DIRS = [MINIMAL_DISTRIBUTION_ROOT];
 /** The only entries a minimal tree may carry at its root. */
 export const MINIMAL_ALLOWED_TOP_LEVEL = ['SKILL.md', 'references', 'agents', 'scripts', 'templates'] as const;
 
+/** Pi package tree (#2381): skills-only, same layout as agent-plugins with a Pi `package.json` manifest. */
+export const PI_DISTRIBUTION_ROOT = path.join('plugins', 'blackhole-pi');
+export const PI_ROOT_TOKEN = '${BLACKHOLE_PLUGIN_ROOT}';
+export const PI_DISTRIBUTION_AGENT_DIR = PI_ROOT_TOKEN;
+export const PI_DISTRIBUTION_VCODES = `${PI_ROOT_TOKEN}/skills/blackhole/references/blackhole-vcodes.md`;
+export const PI_TARGET_DIRS = [PI_DISTRIBUTION_ROOT];
+
 export const GEMINI_TARGET_DIRS = [AGENTS_BUILD_ROOT, '.gemini-plugin', DISTRIBUTION_ROOT];
 export const CODEX_TARGET_DIRS = ['codex-agents', 'codex-skills', '.codex-plugin'];
 export const AGENT_PLUGINS_TARGET_DIRS = [AGENT_PLUGINS_DISTRIBUTION_ROOT];
@@ -83,6 +90,7 @@ export const COMMITTED_TARGET_TREES: CommittedTargetTree[] = [
   { id: 'codex', paths: [...CODEX_TARGET_DIRS.map((d) => `${d}/`), 'codex-marketplace.json'] },
   { id: 'gemini-workspace', paths: [`${AGENTS_BUILD_ROOT}/`, '.gemini-plugin/'] },
   { id: 'agent-plugins', paths: AGENT_PLUGINS_TARGET_DIRS.map((d) => `${d}/`) },
+  { id: 'pi', paths: PI_TARGET_DIRS.map((d) => `${d}/`) },
   { id: 'minimal', paths: MINIMAL_TARGET_DIRS.map((d) => `${d}/`) },
   { id: 'gemini-distribution', paths: [`${DISTRIBUTION_ROOT}/`] },
 ];
