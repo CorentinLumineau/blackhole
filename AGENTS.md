@@ -18,7 +18,7 @@ Narrow local command per change type; CI runs the full suites. Durations measure
 
 | Change type | Narrow command | Duration |
 |---|---|---|
-| `.ts` script or lib | `bun test <file>` | ~1 s |
+| `.ts` script or lib | `bun test <file>` | <1 s |
 | Build source (`src/`, hooks, templates) | `bun run build` | ~1 s |
 | `documentation/` index | `bun run scripts/generate-doc-index.ts --check` | <1 s |
 | Whole repo (`bun run verify`, full `bun test`) | push, read CI | CI only |
