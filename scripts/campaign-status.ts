@@ -46,7 +46,7 @@ import { readReleaseDiscovery, type ReleaseDiscovery } from './lib/release-disco
 import { readReleaseContract } from './lib/version-bump-model.ts';
 import { resolveLaunchTarget, statedTargetMatches, targetCard, targetLine, type LaunchTarget } from './lib/campaign-status/launch-target.ts';
 import type { DetectResult } from './lib/peer-campaigns.ts';
-import { detectForCampaign } from './peer-campaigns.ts';
+import { readLaunchPeers } from './lib/campaign-status/launch-peers.ts';
 import type { StatusArtifact, StatusPageInput } from './lib/campaign-status/status-page-row.ts';
 import type { RateLimits } from './lib/rate-limit-cache.ts';
 import { parseUsage } from './usage-budget.ts';
@@ -462,12 +462,15 @@ function readCatchup(config: Record<string, unknown>, host: ReturnType<typeof re
 }
 
 /**
- * Peer detection for the Peers row (ADR-057). Undefined outside a git clone, so the row shows the
- * configured role; a detection that throws inside a clone fails closed as one unreadable record.
+ * Peer detection for the Peers row (ADR-057): the clone registry plus, unless `--no-gh`, the forge
+ * leg for the issues this run takes next or has in flight. Undefined outside a git clone, so the row
+ * shows the configured role; a detection that throws inside a clone fails closed as one unreadable record.
  */
-function readPeers(campaignDir: string): DetectResult | undefined {
+async function readPeers(campaignDir: string, queue: QueueJson | undefined, config: unknown, skipGh: boolean): Promise<DetectResult | undefined> {
   try {
-    return detectForCampaign(campaignDir) ?? undefined;
+    const peers = await readLaunchPeers(campaignDir, queue, config, { skipForge: skipGh });
+    for (const note of peers?.notes ?? []) console.error(`status --summary: ${note}`);
+    return peers?.result;
   } catch (error) {
     console.error(`status --summary: peer detection failed: ${error instanceof Error ? error.message : String(error)}`);
     return { verdict: 'unknown', reach: 'clone', unreadable: 1, unreadable_files: ['(detection failed)'], peers: [] };
@@ -535,7 +538,7 @@ async function printLaunchSummary(
     budget: catchup?.budget ?? (usage ? givenBudgetPanel(usage, config, nowS) : readBudgetPanel(config, host, nowS, path.join(campaignDir, USAGE_HISTORY_FILE))),
     statusPage: readStatusPageInput(campaignDir, collected.state.config, nowIso),
     catchup: catchup?.input,
-    peers: readPeers(campaignDir),
+    peers: await readPeers(campaignDir, collected.state.queue, config, skipGh),
     queue: collected.state.queue,
     release: readDiscoveryOrUndefined(path.dirname(path.resolve(campaignDir)), config),
     printOnly: printOnlyState.printOnly,

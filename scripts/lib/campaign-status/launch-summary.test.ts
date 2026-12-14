@@ -613,6 +613,27 @@ describe('Peers row with peer detection', () => {
     for (const o of options) expect(o.description.length).toBeGreaterThan(0);
   });
 
+  const forgeLeg = (over: Partial<DetectResult>): DetectResult => ({
+    verdict: 'solo', reach: 'clone+forge', unreadable: 0, unreadable_files: [], peers: [], forge_peers: [], forge_checked: [7, 8], forge_failed: [], ...over,
+  });
+
+  test('a forge hold on a queued issue is shown, never a bare solo, and asks nothing', () => {
+    const row = rowFor(forgeLeg({ verdict: 'peers', forge_peers: [{ issue: 7, held_by: 'pacer-b' }] }));
+    expect(row.value).toBe('no live peer in this clone; another lane holds #7 (pacer-b) on the forge');
+    expect(row.consequence.length).toBeLessThanOrEqual(MAX_CONSEQUENCE_CHARS);
+    expect(row.adjustable).toBe(false);
+  });
+
+  test('a forge failure reads unknown, never solo', () => {
+    const row = rowFor(forgeLeg({ verdict: 'unknown', forge_failed: [8] }));
+    expect(row.value).toBe('unknown (forge unreadable for #8; no live peer in this clone)');
+    expect(row.consequence.length).toBeLessThanOrEqual(MAX_CONSEQUENCE_CHARS);
+  });
+
+  test('a clean forge leg states the issues it cleared', () => {
+    expect(rowFor(forgeLeg({})).value).toBe('solo (no live peer in this clone; forge clear for #7, #8)');
+  });
+
   test('print-only mode still asks nothing', () => {
     const row = rowFor({ verdict: 'peers', reach: 'clone', unreadable: 0, unreadable_files: [], peers: [peer()] });
     expect(gateCards([row], { printOnly: true })).toEqual([]);

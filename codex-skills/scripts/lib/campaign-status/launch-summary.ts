@@ -340,7 +340,38 @@ function peersRow(config: Record<string, unknown>, detected: DetectResult | unde
       consequence: 'A live peer runs as peer of this session, so it acts as manager and grants worker slots from its usage budget.',
     };
   }
-  return detected.peers.length ? row : { ...row, value: `${row.value} (no live peer in this clone)` };
+  if (detected.peers.length) return row;
+  return detected.reach === 'clone+forge' ? forgeLegRow(row, detected) : { ...row, value: `${row.value} (no live peer in this clone)` };
+}
+
+const issueList = (nums: number[]): string => nums.map((n) => `#${n}`).join(', ');
+
+/**
+ * Peers once the forge leg ran (`detect --issue`s) and no clone peer is open. Display only: a hold
+ * names the issue and who holds it, a failed read says `unknown`, never `solo`; both keep the
+ * issue-level claim guard as the real gate.
+ */
+function forgeLegRow(row: LaunchRow, detected: DetectResult): LaunchRow {
+  const held = detected.forge_peers ?? [];
+  const failed = detected.forge_failed ?? [];
+  const checked = detected.forge_checked ?? [];
+  const holds = held.map((h) => `#${h.issue} (${h.held_by})`).join(', ');
+  const unread = `forge unreadable for ${issueList(failed)}`;
+  if (held.length) {
+    return {
+      ...row,
+      value: `no live peer in this clone; another lane holds ${holds} on the forge${failed.length ? `; ${unread}` : ''}`,
+      consequence: 'The claim guard refuses each held issue while the hold lasts; the rest of the queue runs.',
+    };
+  }
+  if (failed.length) {
+    return {
+      ...row,
+      value: `unknown (${unread}; no live peer in this clone)`,
+      consequence: 'Another lane may hold those issues; the claim guard rechecks each one before dispatch. Check forge auth, then re-run.',
+    };
+  }
+  return { ...row, value: `${row.value} (no live peer in this clone; forge clear for ${issueList(checked)})` };
 }
 
 /**
