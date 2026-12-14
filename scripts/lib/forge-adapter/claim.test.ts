@@ -142,6 +142,23 @@ describe('claimIssue guard', () => {
     expect(await claimIssue(fake([snap([])]).ops, 1, '', '', { ...lease, guard: { ...guard, probeOnly: true } })).toEqual({ verdict: 'HELD', held_by: 'branch:cursor/issue-1-x' });
     expect(f.calls).toEqual([]);
   });
+  test('guard.ownLanes treats extra lanes agent:* and in-progress:* labels as own, including across the race read-back', async () => {
+    const agentSnap = snap(['agent:claude']);
+    const afterAgent = snap(['agent:claude', 'in-progress:initiative'], { assignees: ['me'] });
+    const f1 = fake([agentSnap, afterAgent]);
+    expect(await claimIssue(f1.ops, 1, 'initiative', 'me', { ...lease, guard: { ownLanes: ['claude'] } })).toEqual({ verdict: 'CLAIMED' });
+    expect(f1.calls).toEqual(['ensure in-progress:initiative', 'add in-progress:initiative', 'assign me']);
+
+    const inProgSnap = snap(['in-progress:claude']);
+    const afterInProg = snap(['in-progress:claude', 'in-progress:initiative'], { assignees: ['me'] });
+    const f2 = fake([inProgSnap, afterInProg]);
+    expect(await claimIssue(f2.ops, 1, 'initiative', 'me', { ...lease, guard: { ownLanes: ['claude'] } })).toEqual({ verdict: 'CLAIMED' });
+    expect(f2.calls).toEqual(['ensure in-progress:initiative', 'add in-progress:initiative', 'assign me']);
+
+    const foreign = fake([snap(['agent:cursor'])]);
+    expect(await claimIssue(foreign.ops, 1, 'initiative', 'me', { ...lease, guard: { ownLanes: ['claude'] } })).toEqual({ verdict: 'HELD', held_by: 'cursor' });
+    expect(foreign.calls).toEqual([]);
+  });
 });
 
 describe('claimIssue: the entry owns the PR', () => {

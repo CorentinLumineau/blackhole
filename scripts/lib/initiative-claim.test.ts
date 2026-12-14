@@ -14,7 +14,7 @@ const ini = (over: Record<string, unknown> = {}, milestone: Record<string, unkno
 const base = (issues: Record<string, QueueIssue> = { 1: entry(), 2: entry(), 3: entry() }, initiatives = ini()) => ({ issues, initiatives, initiative: 'x', milestone: 'M1', user: 'me' });
 
 // In-memory forge behind the real `claimIssue`, so the label and open-PR rules run.
-const memoryClaim = (snaps: Record<number, Partial<ClaimSnapshot> & { pr?: string | null }>): ClaimDeps['claim'] => (issue, lane, user) => {
+const memoryClaim = (snaps: Record<number, Partial<ClaimSnapshot> & { pr?: string | null }>): ClaimDeps['claim'] => (issue, lane, user, lease) => {
   const s = { state: 'OPEN' as const, labels: [] as string[], assignees: [] as string[], pr: null, ...snaps[issue] };
   const ops: ClaimOps = {
     read: async () => ({ state: s.state, labels: [...s.labels], assignees: [...s.assignees] }),
@@ -25,7 +25,7 @@ const memoryClaim = (snaps: Record<number, Partial<ClaimSnapshot> & { pr?: strin
     assign: async (_i, u) => void s.assignees.push(u),
     unassign: async () => {},
   };
-  return claimIssue(ops, issue, lane, user);
+  return claimIssue(ops, issue, lane, user, lease);
 };
 const fake = (verdict: Record<number, string> = {}, heads: string[] = []) => {
   const calls: Array<[number, string, string]> = [];
@@ -52,6 +52,16 @@ describe('re-check', () => {
     const claim = memoryClaim({ 1: { labels: ['in-progress:other'] }, 2: { pr: '2026-01-01T00:00:00Z' } });
     const out = await claimMilestone({ claim, remoteBranches: async () => [] }, base());
     expect(out).toEqual({ claimed: [3], dropped: [{ issue: 1, reason: 'claimed-elsewhere' }, { issue: 2, reason: 'claimed-elsewhere' }], unsynced: [] });
+  });
+  test('host lane own agent:<host> and in-progress:<host> labels are claimed while another lane stays HELD', async () => {
+    const claim = memoryClaim({ 1: { labels: ['agent:claude'] }, 2: { labels: ['in-progress:claude'] }, 3: { labels: ['agent:cursor'] } });
+    const out = await claimMilestone({ claim, remoteBranches: async () => [] }, { ...base(), hostLane: 'claude' });
+    expect(out).toEqual({ claimed: [1, 2], dropped: [{ issue: 3, reason: 'claimed-elsewhere' }], unsynced: [] });
+  });
+  test('without a configured host lane, legacy own lanes (claude, blackhole) are claimed while other lanes stay HELD', async () => {
+    const claim = memoryClaim({ 1: { labels: ['agent:claude'] }, 2: { labels: ['in-progress:blackhole'] }, 3: { labels: ['agent:cursor'] } });
+    const out = await claimMilestone({ claim, remoteBranches: async () => [] }, base());
+    expect(out).toEqual({ claimed: [1, 2], dropped: [{ issue: 3, reason: 'claimed-elsewhere' }], unsynced: [] });
   });
   test('an entry naming another initiative or milestone is dropped moved', async () => {
     const f = fake();
@@ -125,6 +135,40 @@ describe('queue result', () => {
     const out = await claimMilestone(f.deps, base());
     expect(out.claimed).toEqual([]);
     expect(applyClaim(args, out, 'T').initiatives.x.milestones[0].status).toBe('closed');
+  });
+  test('a one-issue milestone dropped for claimed-elsewhere stays pending and can be retried, claimed, or closed later', async () => {
+    const one = base({ 1: entry() }, ini({}, { issues: [1] }));
+    const f = fake({ 1: 'HELD' });
+    const out = await claimMilestone(f.deps, one);
+    expect(out).toEqual({ claimed: [], dropped: [{ issue: 1, reason: 'claimed-elsewhere' }], unsynced: [] });
+    const held = applyClaim(one, out, 'T1');
+    expect(held.initiatives.x.milestones[0]).toEqual({ id: 'M1', issues: [1], status: 'pending', dropped: [{ issue: 1, reason: 'claimed-elsewhere', at: 'T1' }] });
+
+    // Retry while still held: no duplicate claimed-elsewhere drop, milestone stays pending.
+    const stillHeld = await claimMilestone(fake({ 1: 'HELD' }).deps, { ...one, initiatives: held.initiatives });
+    expect(stillHeld).toEqual({ claimed: [], dropped: [], unsynced: [] });
+    expect(applyClaim({ ...one, initiatives: held.initiatives }, stillHeld, 'T2').initiatives.x.milestones[0]).toEqual(held.initiatives.x.milestones[0]);
+
+    // Retry once the rival releases: claims the issue, clears the stale claimed-elsewhere entry, and flips to in-flight.
+    const freed = await claimMilestone(fake().deps, { ...one, initiatives: held.initiatives });
+    expect(freed).toEqual({ claimed: [1], dropped: [], unsynced: [] });
+    const claimed = applyClaim({ ...one, initiatives: held.initiatives }, freed, 'T3');
+    expect(claimed.issues['1']).toMatchObject({ initiative: 'x', milestone_id: 'M1' });
+    expect(claimed.initiatives.x.milestones[0]).toEqual({ id: 'M1', issues: [1], status: 'in-flight' });
+
+    // Retry if the issue closed instead: replaces claimed-elsewhere with closed and closes the milestone.
+    const closedOut = await claimMilestone(fake({ 1: 'CLOSED' }).deps, { ...one, initiatives: held.initiatives });
+    expect(closedOut).toEqual({ claimed: [], dropped: [{ issue: 1, reason: 'closed' }], unsynced: [] });
+    const closed = applyClaim({ ...one, initiatives: held.initiatives }, closedOut, 'T4');
+    expect(closed.initiatives.x.milestones[0]).toEqual({ id: 'M1', issues: [1], status: 'closed', dropped: [{ issue: 1, reason: 'closed', at: 'T4' }] });
+  });
+  test('claiming a previously claimed-elsewhere issue keeps other permanent drops in m.dropped', async () => {
+    const prior = ini({}, { issues: [1, 2], status: 'pending', dropped: [{ issue: 1, reason: 'claimed-elsewhere', at: 'T1' }, { issue: 2, reason: 'closed', at: 'T1' }] });
+    const args2 = base({ 1: entry(), 2: entry({ status: 'merged' }) }, prior);
+    const out = await claimMilestone(fake().deps, args2);
+    expect(out).toEqual({ claimed: [1], dropped: [], unsynced: [] });
+    const next = applyClaim(args2, out, 'T2');
+    expect(next.initiatives.x.milestones[0]).toEqual({ id: 'M1', issues: [1, 2], status: 'in-flight', dropped: [{ issue: 2, reason: 'closed', at: 'T1' }] });
   });
   test('a re-run skips a recorded drop with no forge call and repeats no drop', async () => {
     const f = fake();

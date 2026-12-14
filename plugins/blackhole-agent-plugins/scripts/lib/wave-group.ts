@@ -73,6 +73,13 @@ export type MilestoneProbe = {
 };
 export type MilestoneUnit = { initiative: string; milestone: string; candidates: number[]; drops: Array<Pick<MilestoneDrop, 'issue' | 'reason'>> };
 
+/** Split a milestone's `dropped` log: `permanent` issues left for good, `held` ones are transient `claimed-elsewhere`. */
+export function droppedSets(dropped: ReadonlyArray<{ issue: number; reason: string }> = []): { permanent: Set<number>; held: Set<number> } {
+  const held = new Set(dropped.filter((d) => d.reason === 'claimed-elsewhere').map((d) => d.issue));
+  const permanent = new Set(dropped.filter((d) => d.reason !== 'claimed-elsewhere').map((d) => d.issue));
+  return { permanent, held };
+}
+
 /**
  * The initiative milestones that can plan now: the initiative is `active`, the milestone `pending` or
  * `in-flight`, every `depends_on` milestone `merged`. Per listed issue, in listed order: a done entry leaves as
@@ -87,15 +94,16 @@ export function milestoneUnits(issues: Issues, initiatives: Record<string, Initi
     for (const m of ini.milestones) {
       if (m.status !== 'pending' && m.status !== 'in-flight') continue;
       if (!(m.depends_on ?? []).every((d) => ini.milestones.find((x) => x.id === d)?.status === 'merged')) continue;
-      const recorded = new Set((m.dropped ?? []).map((d) => d.issue));
+      const { permanent, held } = droppedSets(m.dropped);
       const unit: MilestoneUnit = { initiative: id, milestone: m.id, candidates: [], drops: [] };
       for (const n of m.issues) {
         const entry = issues[String(n)];
-        if (!entry || recorded.has(n)) continue;
+        if (!entry || permanent.has(n)) continue;
         if (probe.done(entry)) unit.drops.push({ issue: n, reason: 'closed' });
         else if (entry.initiative !== undefined && (entry.initiative !== id || entry.milestone_id !== m.id)) unit.drops.push({ issue: n, reason: 'moved' });
-        else if (probe.foreign(entry)) unit.drops.push({ issue: n, reason: 'claimed-elsewhere' });
-        else if (probe.candidate(entry)) unit.candidates.push(n);
+        else if (probe.foreign(entry)) {
+          if (!held.has(n)) unit.drops.push({ issue: n, reason: 'claimed-elsewhere' });
+        } else if (probe.candidate(entry)) unit.candidates.push(n);
       }
       if (unit.candidates.length || unit.drops.length) out.push(unit);
     }
@@ -106,7 +114,8 @@ export function milestoneUnits(issues: Issues, initiatives: Record<string, Initi
 /**
  * The `initiatives` section with each drop appended to its milestone's `dropped` as `{issue, reason, at}`.
  * `issues` is never edited, so every entry's `milestone_id` still resolves to a milestone that lists it. A
- * repeated `(issue, reason)` is skipped; a milestone whose listed issues have all left becomes `closed`. Pure.
+ * repeated `(issue, reason)` is skipped; a milestone whose listed issues have all left permanently (`closed`
+ * or `moved`, not `claimed-elsewhere`) becomes `closed`. Pure.
  */
 export function applyMilestoneDrops(initiatives: Record<string, Initiative>, drops: MilestoneDrop[], at: string): Record<string, Initiative> {
   const next = structuredClone(initiatives);
@@ -114,8 +123,16 @@ export function applyMilestoneDrops(initiatives: Record<string, Initiative>, dro
     const m = next[d.initiative]?.milestones.find((x) => x.id === d.milestone);
     if (!m) continue;
     const dropped = (m.dropped ??= []);
-    if (!dropped.some((x) => x.issue === d.issue && x.reason === d.reason)) dropped.push({ issue: d.issue, reason: d.reason, at });
-    if (m.status !== 'merged' && m.issues.every((n) => dropped.some((x) => x.issue === n))) m.status = 'closed';
+    if (!dropped.some((x) => x.issue === d.issue && x.reason === d.reason)) {
+      if (d.reason === 'claimed-elsewhere') {
+        if (!dropped.some((x) => x.issue === d.issue)) dropped.push({ issue: d.issue, reason: d.reason, at });
+      } else {
+        const priorHeld = dropped.findIndex((x) => x.issue === d.issue && x.reason === 'claimed-elsewhere');
+        if (priorHeld !== -1) dropped[priorHeld] = { issue: d.issue, reason: d.reason, at };
+        else dropped.push({ issue: d.issue, reason: d.reason, at });
+      }
+    }
+    if (m.status !== 'merged' && m.issues.every((n) => dropped.some((x) => x.issue === n && x.reason !== 'claimed-elsewhere'))) m.status = 'closed';
   }
   return next;
 }

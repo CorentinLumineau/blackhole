@@ -202,6 +202,8 @@ export interface ClaimGuard {
   adopted?: boolean;
   /** The branch this campaign works the issue on, never a peer's. */
   ownBranch?: string | null;
+  /** Additional lanes whose `in-progress:*` / `agent:*` labels count as this caller's own (e.g. the host lane during an initiative claim). */
+  ownLanes?: readonly string[];
 }
 
 export interface ForgeAdapterConfig {

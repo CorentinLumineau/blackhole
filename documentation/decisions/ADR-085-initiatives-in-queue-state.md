@@ -5,7 +5,7 @@ summary: "queue.json gains an optional root-level initiatives section (topic, st
 status: accepted
 review_trigger: "on a change to the initiatives schema or its guard rule, on a second state file for initiatives being proposed, or on the pilot comparison of issue-unit and milestone-unit waves"
 created: 2026-12-11
-last_updated: 2026-12-11
+last_updated: 2026-12-14
 related:
   - documentation/decisions/ADR-004-adaptive-phase-routing.md
 ---
@@ -51,8 +51,9 @@ None names an initiative above the per-issue route.
    `closed`, an entry held by another lane, open PR or session is `claimed-elsewhere`, an entry naming
    another initiative or milestone is `moved`. An issue absent from the queue is not a drop.
    `wave-plan.ts plan --record-milestones` appends `{issue, reason, at}` to the milestone's optional
-   `dropped` array through the write guard, never edits `issues`, repeats nothing, and sets the milestone
-   `closed` when every listed issue has left.
+   `dropped` array through the write guard, never edits `issues` and repeats nothing. A permanent drop
+   (`closed`, `moved`) counts toward closing the milestone: it is set `closed` when every listed issue has
+   left permanently. A `claimed-elsewhere` drop is transient and keeps the milestone pending (see § Post-acceptance amendments).
 9. `campaign-status.ts --json` carries `initiatives`: per initiative `id`, `topic`, `status` and
    `milestones[]`, each with `id`, `status`, `pr`, `issues`, `merged`, `open`, `dropped` and `blocked_by`
    (unmerged `depends_on` ids), counted from the queue entries; `[]` when the queue has no section.
@@ -88,7 +89,9 @@ dependencies `merged`) or the script exits 1 and labels nothing. Per listed issu
 queue is `unsynced`; done is dropped `closed`; naming another initiative or milestone is `moved`; a remote head
 naming the issue (not the initiative's own `initiative/<id>-` branches) is `claimed-elsewhere`, and an
 unreadable `git ls-remote` fails the run; else `ForgeAdapter.claim(issue, 'initiative')` labels it
-`in-progress:initiative` (`HELD` drops `claimed-elsewhere`, `CLOSED` drops `closed`). Claimed entries gain
+`in-progress:initiative` (`HELD` drops `claimed-elsewhere`, `CLOSED` drops `closed`). The host lane's own `agent:*` / `in-progress:*`
+labels (from `catchup.lane`, `--lane <name>`, or the legacy claude/blackhole fallback) are not held: they count
+as own through `ClaimGuard.ownLanes`. Claimed entries gain
 `initiative` and `milestone_id`, the milestone becomes `in-flight`, each drop is logged in `dropped` and
 `issues` is never edited. The output lists each claimed issue's existing plan, design note and staged
 manifest under `reuse`. `--release` removes the label and writes nothing.
@@ -114,3 +117,11 @@ manifest under `reuse`. `--release` removes the label and writes nothing.
   now runs one more pure check on every `issues` write, a no-op without the section.
 - ADR-004's Appendix row for `x-initiative` and `x-archive` is amended for the construct (see its
   Post-acceptance amendments); the parity rows PM-109 and PM-110 follow.
+
+## Post-acceptance amendments
+
+- 2026-12-14 (#2353): `scripts/initiative-claim.ts` takes `--lane <name>`; labels of the host lane (`catchup.lane`,
+  `--lane`, or the legacy claude/blackhole fallback) count as own via `ClaimGuard.ownLanes` instead of dropping the
+  issue `claimed-elsewhere`. A `claimed-elsewhere` drop is transient: it keeps the milestone pending and the next
+  claim run re-evaluates it (re-claimed if freed, replaced by `closed` if closed). Only permanent drops (`closed`,
+  `moved`) close a milestone. The claim label stays `in-progress:initiative` (claiming under the host lane is tracked in #2360).

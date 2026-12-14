@@ -7,14 +7,16 @@ import { claimAdapter, loadClaimConfig, resolveCampaignDir, runClaimCli, UsageEr
 import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { applyClaim, claimMilestone, INITIATIVE_LANE, reusableArtifacts } from './lib/initiative-claim.ts';
+import { LANE_NAME, readLaneConfig } from './lib/lane.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
 
-// Usage: bun run scripts/initiative-claim.ts --initiative <id> --milestone <id> [--campaign-dir <dir>] [--user <login>] [--release]
+// Usage: bun run scripts/initiative-claim.ts --initiative <id> --milestone <id> [--campaign-dir <dir>] [--lane <name>] [--user <login>] [--release]
 // Claims one milestone's issues just in time (ADR-085 § Claim timing): re-checks each, labels the survivors
-// `in-progress:initiative`, logs each drop and prints one JSON line `{initiative, milestone, claimed, dropped,
-// unsynced, reuse}`. `--release` removes the label from the milestone's entries and writes nothing.
+// `in-progress:initiative` (treating the host lane's own `agent:*`/`in-progress:*` labels as own), logs each
+// drop and prints one JSON line `{initiative, milestone, claimed, dropped, unsynced, reuse}`. `--release`
+// removes the label from the milestone's entries and writes nothing.
 // Exit 0 on success, 2 on a usage error, 1 on an ineligible milestone, a forge or `ls-remote` failure or a refused write.
-const USAGE = 'usage: initiative-claim.ts --initiative <id> --milestone <id> [--campaign-dir <dir>] [--user <login>] [--release]';
+const USAGE = 'usage: initiative-claim.ts --initiative <id> --milestone <id> [--campaign-dir <dir>] [--lane <name>] [--user <login>] [--release]';
 
 type Deps = { adapter?: ForgeAdapter; remoteBranches?: () => Promise<string[]> };
 
@@ -27,9 +29,10 @@ async function lsRemoteHeads(): Promise<string[]> {
 /** Runs one claim or release and returns the line to print; `deps` replace the forge and the remote probe, for a test. */
 export async function runInitiativeClaim(argv: string[], deps: Deps = {}): Promise<Record<string, unknown>> {
   const flags = parseFlags(argv);
-  const unknown = unknownFlagKeys(flags, ['initiative', 'milestone', 'campaign-dir', 'user', 'release']);
+  const unknown = unknownFlagKeys(flags, ['initiative', 'milestone', 'campaign-dir', 'lane', 'user', 'release']);
   if (unknown.length) throw new UsageError(`unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}`);
-  for (const key of ['initiative', 'milestone', 'user'] as const) if (flags[key] === true) throw new UsageError(`--${key} needs a value`);
+  for (const key of ['initiative', 'milestone', 'lane', 'user'] as const) if (flags[key] === true) throw new UsageError(`--${key} needs a value`);
+  if (typeof flags.lane === 'string' && !LANE_NAME.test(flags.lane)) throw new UsageError('--lane must match [a-z0-9][a-z0-9._-]*');
   const { initiative, milestone } = flags;
   if (typeof initiative !== 'string' || typeof milestone !== 'string') throw new UsageError('--initiative and --milestone are required');
 
@@ -53,8 +56,12 @@ export async function runInitiativeClaim(argv: string[], deps: Deps = {}): Promi
   }
 
   const user = typeof flags.user === 'string' ? flags.user : await adapter.viewerLogin();
+  const hostLane = typeof flags.lane === 'string' ? flags.lane : readLaneConfig(config).lane;
   const args = { issues: queue.issues ?? {}, initiatives: queue.initiatives ?? {}, initiative, milestone };
-  const outcome = await claimMilestone({ claim: (i, l, u) => adapter.claim(i, l, u), remoteBranches: deps.remoteBranches ?? lsRemoteHeads }, { ...args, user });
+  const outcome = await claimMilestone(
+    { claim: (i, l, u, lease) => adapter.claim(i, l, u, lease), remoteBranches: deps.remoteBranches ?? lsRemoteHeads },
+    { ...args, user, hostLane },
+  );
   const at = new Date().toISOString();
   const next = { ...queue, refreshed_at: at, ...applyClaim(args, outcome, at) };
   const result = installStateFile({ livePath: queuePath, archiveDir: path.join(campaignDir, 'archive'), content: `${JSON.stringify(next, null, 2)}\n`, entityKey: 'issues' });
