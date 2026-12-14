@@ -238,12 +238,14 @@ export type Publisher = (campaignDir: string, message: string) => PublishResult;
 
 export const systemPublisher: Publisher = (campaignDir, message) => {
   const repoRoot = path.dirname(campaignDir);
-  const configured = (readOptionalJson(path.join(campaignDir, 'config.json')) as { target_branch?: unknown } | null)?.target_branch;
+  const config = readOptionalJson(path.join(campaignDir, 'config.json')) as { target_branch?: unknown; decide_publish?: unknown } | null;
+  const configured = config?.target_branch;
   return publishDecideState({
     campaignDir,
     store: resolveStateStore(campaignDir, process.env),
     kind: detectStateKind(repoRoot),
     targetBranch: typeof configured === 'string' && configured ? configured : 'main',
+    direct: config?.decide_publish === 'direct',
     message,
   });
 };

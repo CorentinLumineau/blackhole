@@ -34,6 +34,7 @@ Committed template: `.blackhole/config.json`
 | `repo` | yes | `owner/name` for the configured forge backend |
 | `target_branch` | yes | Merge target (usually `main`) |
 | `forge` | yes | `github` \| `gitea` \| `gitlab` (v2 — see ADR-027). Default `github`. When unset at bootstrap, infer from `git remote get-url origin`; explicit value always wins. Mismatch between configured `forge` and detected origin host **must** fail bootstrap loudly (never silently fall back to `github` on a non-GitHub origin). Backend CLIs: `gh` (GitHub), `gt` (Gitea's CLI, used as a REST transport; ADR-066), `glab` (GitLab). The CLI follows from `forge`: there is no `forge_cli` key, and an unknown key such as `forge_cli` is ignored. Detection/validation implementation: #682 |
+| `decide_publish` | no | `"direct"` opts a tracked-state repo into `campaign-record.ts decision\|park\|resolve` committing the two decision files and pushing them to `target_branch`; refused while HEAD has unpushed commits. Absent (default): the files stay uncommitted in the working tree for the consumer's checkpoint flow. Ignored on `state_store: branch` (`decision-parking.md` § Decide round) |
 | `parallel_max` | no | The single worker cap (default 4). `run` mode (`usage_budget`) uses this as its ceiling; `catchup` mode autoscales from the pace lines by default (pass `--parallel-max <n>` for a per-invocation cap); `run --unattended` takes the same flag and every other launch setting as a per-invocation override that never persists (`launch-gate.md` § Headless run). While `incident_mode.enabled` is true, `incident_mode.parallel_max_override` (default 1) replaces it. There is no `usage_budget.max_workers`. |
 | `scratchpad_dir` | no | Parent dir for git worktrees (`<scratchpad_dir>/wt-<issue>`). Default when unset: `<os tmpdir>/blackhole/<owner>-<name>` from `repo`, one root per repository. Give each repo its own value: `scripts/worktree-path.ts` resolves the path and refuses a `wt-<issue>` another clone owns |
 | `size_label_prefix` | no | Label prefix for size tags (default `size:`) |
@@ -338,6 +339,7 @@ cell leaves out.
 | `repo` | `links` | — | The quick links (open PRs, issues, CI runs) are built from it | Scope |
 | `target_branch` | none | — | The merge target; every PR card already links its PR on the forge | Other config |
 | `forge` | `links` | — | Picks the forge the quick links point at | Other config |
+| `decide_publish` | none | — | Whether decide-round writes are pushed; the `State:` line the command prints reports it, not the page | Other config |
 | `parallel_max` | `config` | Concurrency | | Budget |
 | `claim_labels` | none | — | Contract labels claimed at implementer dispatch (`scripts/claim-labels.ts`) and released on stop; the stop report lists them, not the page | Other config |
 | `scratchpad_dir` | none | — | Where worktrees live on this machine; nothing the owner acts on | Other config |
