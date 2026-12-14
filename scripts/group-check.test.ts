@@ -26,7 +26,47 @@ describe('runGroupCheck', () => {
   });
 });
 
+describe('runGroupCheck per-initiative budget', () => {
+  const complete = fs.readFileSync(fixture('complete.md'), 'utf-8');
+  const withLoc = (loc: number) => complete.replace('- loc: 340', `- loc: ${loc}`);
+  const config = { wave_scheduling: { pr_sizing: { initiatives: { x: { max_loc: 1000 }, tight: { max_loc: 300 } } } } };
+  const codes = (r: ReturnType<typeof runGroupCheck>) => r.findings.map((f) => f.message).join('\n');
+
+  test('a looser override accepts a plan over the global max_loc', () => {
+    expect(runGroupCheck({ planText: withLoc(900), members: [12, 13], config }).ok).toBe(false);
+    expect(runGroupCheck({ planText: withLoc(900), members: [12, 13], config, initiative: 'x' })).toEqual({ ok: true, findings: [] });
+  });
+
+  test('a tighter override refuses a plan the global budget allows', () => {
+    expect(runGroupCheck({ planText: complete, members: [12, 13], config }).ok).toBe(true);
+    const tight = runGroupCheck({ planText: complete, members: [12, 13], config, initiative: 'tight' });
+    expect(tight.ok).toBe(false);
+    expect(codes(tight)).toContain('max_loc');
+  });
+
+  test('an initiative with no override keeps the global result', () => {
+    expect(runGroupCheck({ planText: complete, members: [12, 13], config, initiative: 'other' }).ok).toBe(true);
+  });
+});
+
 describe('group-check CLI', () => {
+  test('the lead entry initiative selects its override', () => {
+    withTempDir('group-check-', (dir) => {
+      const queue = path.join(dir, 'queue.json');
+      const configPath = path.join(dir, 'config.json');
+      fs.writeFileSync(configPath, JSON.stringify({ wave_scheduling: { pr_sizing: { initiatives: { tight: { max_loc: 300 } } } } }));
+      const plan = path.join(dir, 'plan.md');
+      fs.writeFileSync(plan, fs.readFileSync(fixture('complete.md'), 'utf-8').replace('- loc: 340', '- loc: 400'));
+      const check = (initiative?: string) => {
+        fs.writeFileSync(queue, JSON.stringify({ issues: { '12': { group_members: [12, 13], ...(initiative ? { initiative, milestone_id: 'M1' } : {}) } } }));
+        return run(['--plan-file', plan, '--queue', queue, '--issue', '12', '--config', configPath]);
+      };
+      expect(check('tight').code).toBe(1);
+      expect(check('tight').err).toContain('max_loc');
+      expect(check().code).toBe(0);
+    });
+  });
+
   test('the complete fixture exits 0 with ok: true', () => {
     const r = run(['--plan-file', fixture('complete.md'), '--members', '12,13']);
     expect(r.code).toBe(0);

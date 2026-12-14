@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { affinityScore, PR_SIZING_BUDGETS, PR_SIZING_DEFAULTS, PR_SIZING_ENGINE_ACTIVE, PR_SIZING_HARD_CEILINGS, readPrSizing, resolveEffectiveMode, sizingForInitiative } from './pr-sizing.ts';
+import { affinityScore, PR_SIZING_BUDGETS, PR_SIZING_DEFAULTS, PR_SIZING_ENGINE_ACTIVE, PR_SIZING_HARD_CEILINGS, readPrSizing, resolveEffectiveMode, sizingForInitiative, sizingForIssue } from './pr-sizing.ts';
 
 const withBlock = (block: unknown) => ({ wave_scheduling: { pr_sizing: block } });
 const TAG = '\\[US-[A-Z]+-\\d+#\\d+\\]';
@@ -147,5 +147,22 @@ describe('per-initiative budget overrides', () => {
     readPrSizing(init('x', { max_files: 20 }));
     expect(PR_SIZING_DEFAULTS.initiatives).toEqual({});
     expect(readPrSizing(withBlock({})).initiatives).not.toBe(PR_SIZING_DEFAULTS.initiatives);
+  });
+});
+
+describe('sizingForIssue', () => {
+  const sizing = readPrSizing(withBlock({ initiatives: { x: { max_files: 20 } } }));
+
+  test('an entry with an overridden initiative gets that initiative budgets', () => {
+    expect(sizingForIssue(sizing, { initiative: 'x' }).max_files).toBe(20);
+  });
+
+  test('no initiative or no entry returns the same sizing object', () => {
+    expect(sizingForIssue(sizing, {})).toBe(sizing);
+    expect(sizingForIssue(sizing, undefined)).toBe(sizing);
+  });
+
+  test('an unlisted initiative keeps the global budgets', () => {
+    expect(sizingForIssue(sizing, { initiative: 'other' }).max_files).toBe(PR_SIZING_BUDGETS.max_files);
   });
 });

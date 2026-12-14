@@ -158,6 +158,11 @@ export function sizingForInitiative(sizing: PrSizing, initiativeId: string): PrS
   return { ...sizing, ...sizing.initiatives[initiativeId] };
 }
 
+/** The sizing a unit led by queue `entry` is held to: its initiative's overrides, or `sizing` itself when the entry carries no `initiative`. */
+export function sizingForIssue(sizing: PrSizing, entry: { initiative?: string } | undefined): PrSizing {
+  return entry?.initiative === undefined ? sizing : sizingForInitiative(sizing, entry.initiative);
+}
+
 export type EffectiveMode = { declared: PrSizingMode; effective: PrSizingMode; reasons: string[] };
 
 /** `milestone` only when the declared mode is `milestone` and the engine, the consumer gate and the tag convention are all in place; `reasons` names each unmet condition. */
