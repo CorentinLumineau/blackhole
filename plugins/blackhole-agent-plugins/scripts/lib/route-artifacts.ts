@@ -9,6 +9,7 @@ import {
 import { conceptApprovalsFor, parseConceptApproval, type ConceptApproval } from './concept-approval.ts';
 import { unquote } from './doc-status-vocabulary.ts';
 import { readJsonFile } from './fs.ts';
+import { checkCampaignPlanBase } from './plan-base.ts';
 import { bareSize } from './unit-size.ts';
 
 // V-AUTO-03 — pure checks that a route's promised documentation artifacts were
@@ -181,7 +182,9 @@ export const evaluateCampaignDispatch = (campaignDir: string, issue: number): Ca
   };
   const approvals = conceptApprovalsFor(campaignDir, issue);
   const verdict = dispatchVerdict({ route, manifest, docsGovernance, investigatorNotes, approvals, issue });
-  return { ...verdict, route, docsGovernance, manifest };
+  const planBase = checkCampaignPlanBase(campaignDir, issue);
+  const reasons = planBase.ok ? verdict.reasons : [...verdict.reasons, planBase.reason];
+  return { ok: verdict.ok && planBase.ok, reasons, route, docsGovernance, manifest };
 };
 
 export type PlanGateInput = {

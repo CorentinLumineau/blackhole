@@ -4,6 +4,7 @@ import * as path from 'path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { parseFrontmatterFields, parseMdFrontmatter } from './lib/build/content.ts';
 import { readJsonFile } from './lib/fs.ts';
+import { checkCampaignPlanBase } from './lib/plan-base.ts';
 import { planGateVerdict, routeNeedsPlanGate, type RouteFlags } from './lib/route-artifacts.ts';
 
 // V-UI-01 decide-time plan gate. Decide runs before `record-route`, so the two route booleans it reads
@@ -40,6 +41,11 @@ const refuse = (reasons: string[]): never => {
 };
 
 try {
+  const planBase = checkCampaignPlanBase(campaignDir as string, issue);
+  if (!planBase.ok) {
+    console.error(`plan-gate: issue #${issue} (base_commit): ${planBase.reason}`);
+    process.exit(1);
+  }
   if (!routeNeedsPlanGate(route)) {
     console.log(`plan-gate: issue #${issue} ok (route needs no plan gate)`);
     process.exit(0);

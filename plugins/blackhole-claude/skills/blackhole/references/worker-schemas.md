@@ -68,7 +68,7 @@ When `status: blocked`, `failing_checks` lists failed items:
 - `ac_sweep_conflict` / `ac_sweep_scope` / `touch_paths_ssot_gap` — advisory-only plan-time heuristics (sweep/retain overlap, unscoped sweep AC, Touch-Paths SSOT gaps via `findTouchPathSsotGaps`) — `ADVISORY:` rows or Quick Track `## Touch-Paths Completeness Advisory`; never `failing_checks` (#575)
 - `plan_over_budget` — advisory-only: `plan-quality-gate.ts --budget` reports `plan_budget.over`, the fixed `PR_SIZING_BUDGETS` (`max_files`, `max_domains`, `max_criteria` as task count) the plan exceeds; an `ADVISORY:` row, never `failing_checks`
 - `clarification_limit` — at most 2 `[NEEDS CLARIFICATION]` markers
-- `base_commit` — `plan_base_commit` stamped in frontmatter
+- `base_commit` — `plan_base_commit` stamped in frontmatter from `origin/<target_branch>` after fetch (must be an ancestor of `origin/<target_branch>`, never an unmerged local `HEAD`)
 - `design_pending_approval` — design track artifact produced at `plan_path`; blocked pending the
   **mandatory** human gate (ADR-004: "no confidence bypass, human always decides"). Not a
   quality-gate failure — the design track is *always* blocked by design, regardless of how

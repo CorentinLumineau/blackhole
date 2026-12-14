@@ -212,11 +212,16 @@ const routeFlags = (route) => {
     : ` Route flags: ${set.join(', ')}. Apply the threat-screen and UI-gate paths these flags call for.`
 }
 
+// Every planner invocation must stamp plan_base_commit from origin/<target_branch>, never from an arbitrary local HEAD (issue #2362).
+const PLAN_BASE_COMMIT_DIRECTIVE =
+  'Stamp `plan_base_commit` from `origin/<target_branch>` after `git fetch origin <target_branch>` ' +
+  '(reading `target_branch` from `config.json`, default `main`), never from local `HEAD`.'
+
 // Returns a failed outcome, or null once the planner has staged the plan.
 const planOne = async (it, route, source) => {
   const mode = route.plan_mode ? ` Plan mode: ${route.plan_mode}.` : ''
   const plan = unwrapStatus(await agent(
-    `Write the plan for ${context(it)}${source}.${mode}${routeFlags(route)} Follow the planner role contract. The route is not recorded yet (the orchestrator runs record-route after you return), so skip the route-artifacts.ts --phase dispatch check; the orchestrator runs it once the route is recorded.`,
+    `Write the plan for ${context(it)}${source}.${mode}${routeFlags(route)} ${PLAN_BASE_COMMIT_DIRECTIVE} Follow the planner role contract. The route is not recorded yet (the orchestrator runs record-route after you return), so skip the route-artifacts.ts --phase dispatch check; the orchestrator runs it once the route is recorded.`,
     { agentType: role('planner'), model: 'sonnet', label: `plan #${it.issue}`, phase: 'Decide', schema: DONE_SCHEMA },
   ))
   return plan && plan.status === 'complete' ? null : failed(it, `planner returned ${plan ? plan.status : 'nothing'}`)
@@ -256,7 +261,7 @@ const aggregatePrompt = (it, paths, critics) =>
 const designOne = async (it, route, routed) => {
   const paths = designPaths(it)
   const draft = unwrapStatus(await agent(
-    `Draft the design for ${context(it)} with planner track design. design_stage: draft. Write the design note to ${stateDir}/plans/issue-${it.issue}-design.md, including the section 8 owner executive summary whatever the verdict turns out to be, and write the options brief with the provisional Chosen stripped to ${paths.options} and the primary scoring JSON to ${paths.primary}, each atomically (.tmp then mv). ` +
+    `Draft the design for ${context(it)} with planner track design. design_stage: draft. ${PLAN_BASE_COMMIT_DIRECTIVE} Write the design note to ${stateDir}/plans/issue-${it.issue}-design.md, including the section 8 owner executive summary whatever the verdict turns out to be, and write the options brief with the provisional Chosen stripped to ${paths.options} and the primary scoring JSON to ${paths.primary}, each atomically (.tmp then mv). ` +
       'Rules: spawn nothing, do not run design-aggregate.ts and leave the Gate pending; the workflow runs the critics and the aggregate.',
     { agentType: role('planner'), model: 'opus', label: `design draft #${it.issue}`, phase: 'Decide', schema: DONE_SCHEMA },
   ))
