@@ -1,4 +1,5 @@
 import { computePrSizingEscapeRate, type PrSizingEscapeRate } from './campaign-status/pr-sizing-escape.ts';
+import { closedIssues } from './campaign-status/merged.ts';
 import { MERGED_PR_LIMIT } from './campaign-status/forge.ts';
 import type { LedgerJson, MergedPr, QueueJson } from './campaign-status/types.ts';
 import type { ForgeAdapter } from './forge-adapter/types.ts';
@@ -48,14 +49,11 @@ const sumKnown = (values: (number | null)[]): number | null => {
   return known.length === 0 ? null : known.reduce((a, b) => a + b, 0);
 };
 
-const closesOf = (body: string | undefined): number[] =>
-  [...(body ?? '').matchAll(/\b(?:closes|fixes|resolves)\s+#(\d+)/gi)].map((m) => Number(m[1]));
-
 type PrView = { lines: number | null; files: number | null; issues: number; rounds: number | null; reds: number | null; block: number | null };
 
 function viewOf(p: PilotPrFact, input: PilotInput): PrView {
   const entries = Object.values(input.queue.issues ?? {}).filter((e) => e.pr === p.number);
-  const closes = closesOf(p.body);
+  const closes = closedIssues(p.body ?? '');
   const roundValues = entries.map((e) => e.rounds_to_lgtm ?? e.review_iteration ?? null).filter((v): v is number => v !== null);
   const catalog: MergedPr = { number: p.number, title: p.title ?? '', mergedAt: p.mergedAt ?? '', closes };
   const escape = computePrSizingEscapeRate({ issues: {} }, input.ledger, [catalog], null);
@@ -88,7 +86,7 @@ export function buildComparison(input: PilotInput): PilotComparison {
   const initiative: PrView[] = [];
   const singleton: PrView[] = [];
   for (const p of input.prs) (isInitiativePr(p, input) ? initiative : singleton).push(viewOf(p, input));
-  const merged: MergedPr[] = input.prs.map((p) => ({ number: p.number, title: p.title ?? '', mergedAt: p.mergedAt ?? '', closes: closesOf(p.body) }));
+  const merged: MergedPr[] = input.prs.map((p) => ({ number: p.number, title: p.title ?? '', mergedAt: p.mergedAt ?? '', closes: closedIssues(p.body ?? '') }));
   return {
     initiative: toRow(initiative),
     singleton: toRow(singleton),
