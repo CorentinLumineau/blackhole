@@ -20,9 +20,9 @@
         "modelId": "claude-sonnet-4-5",
         "recordedOn": "2026-12-11"
       },
-      "inputHash": "sha256:df7345cfb5566747bfac2a050ebb5802486453e5847a519d89a250fa38211fbb",
+      "inputHash": "sha256:4401ef2d582022bdf15dbd6b767567a24fcb1be3c27bcdc9356d17421589a144",
       "inputs": {
-        "composed:src/agents/implementer.md": "sha256:acbc14c6b5214d9ddfef0b3447fa0ce121e98b5150314df7c4082cffda07b901",
+        "composed:src/agents/implementer.md": "sha256:cbf21ae9ac28cad3a3242c06f0e84574123067938769da000a4cbafd298a385b",
         "composed:src/agents/reviewer.md": "sha256:6db4776221504b8d419cccc6eb50d823d965ec8aa9c4c2d8b61696b083bdf722",
         "fixtures/evals/workers/implementer-tdd-and-branch/fixture.json": "sha256:766c7a3c20ac6c7ae8897a26efa3bac80fd253125f0a7997dbf1e6d1f183ce33",
         "src/references/audit-modules/08-docs-only-execution-mode.md": "sha256:5160d403a1d82880a4b0ca7505b9242ddb43ff8c69cbef214c6d8f244899bd60",
