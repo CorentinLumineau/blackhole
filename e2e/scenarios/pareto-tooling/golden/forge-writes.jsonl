@@ -1,0 +1,5 @@
+{"op":"issue-edit","number":31,"fields":["body"]}
+{"op":"label-add","number":31,"labels":["pareto:P1"]}
+{"op":"issue-edit","number":32,"fields":["body"]}
+{"op":"issue-edit","number":33,"fields":["body"]}
+{"op":"label-add","number":33,"labels":["pareto:P4"]}

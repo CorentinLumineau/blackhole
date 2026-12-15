@@ -1,0 +1,183 @@
+[
+  {
+    "step": 1,
+    "kind": "run",
+    "name": "forge-sync",
+    "args": [
+      "--campaign-dir",
+      "<repo>/.blackhole"
+    ],
+    "exit": 0,
+    "stdout": "Forge sync: 3 in queue, +3 new (#31, #32, #33), 0 closed, 0 PR linked, 0 landed, 0 released, 0 rechecked\n"
+  },
+  {
+    "step": 2,
+    "kind": "run",
+    "name": "pareto-score",
+    "args": [
+      "detect",
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--max-age-days",
+      "36500"
+    ],
+    "exit": 0,
+    "stdout": "[\n  {\n    \"number\": 31,\n    \"title\": \"Parse the retry header\",\n    \"labels\": [\n      \"enhancement\",\n      \"ready\"\n    ],\n    \"body\": \"The client ignores Retry-After.\"\n  },\n  {\n    \"number\": 32,\n    \"title\": \"Back off on retry\",\n    \"labels\": [\n      \"enhancement\",\n      \"ready\",\n      \"pareto:P2\"\n    ],\n    \"body\": \"Pareto: gain=7 effort=2 priority=63\",\n    \"rescore\": {\n      \"gain\": 7,\n      \"effort\": 2,\n      \"priority\": 63,\n      \"reason\": \"unrecorded\"\n    }\n  },\n  {\n    \"number\": 33,\n    \"title\": \"Document the CLI flags\",\n    \"labels\": [\n      \"docs\",\n      \"ready\"\n    ],\n    \"body\": \"Flags are undocumented.\"\n  }\n]\n"
+  },
+  {
+    "step": 3,
+    "kind": "run",
+    "name": "pareto-score",
+    "args": [
+      "verify",
+      "--campaign-dir",
+      "<repo>/.blackhole"
+    ],
+    "exit": 1,
+    "stdout": "[\n  {\n    \"number\": 31,\n    \"reason\": \"missing or invalid `Pareto:` body line\"\n  },\n  {\n    \"number\": 33,\n    \"reason\": \"missing or invalid `Pareto:` body line\"\n  }\n]\n",
+    "stderr": ""
+  },
+  {
+    "step": 4,
+    "kind": "run",
+    "name": "pareto-score",
+    "args": [
+      "apply",
+      "--scores-file",
+      "<repo>/.blackhole/scores.json",
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--max-age-days",
+      "36500"
+    ],
+    "exit": 0,
+    "stdout": "[\n  {\n    \"number\": 31,\n    \"result\": \"scored\"\n  },\n  {\n    \"number\": 32,\n    \"result\": \"rescored\"\n  },\n  {\n    \"number\": 33,\n    \"result\": \"scored\"\n  }\n]\n"
+  },
+  {
+    "step": 5,
+    "kind": "run",
+    "name": "pareto-score",
+    "args": [
+      "verify",
+      "--campaign-dir",
+      "<repo>/.blackhole"
+    ],
+    "exit": 0,
+    "stdout": "[]\n"
+  },
+  {
+    "step": 6,
+    "kind": "run",
+    "name": "pareto-file",
+    "args": [
+      "line",
+      "--gain",
+      "8",
+      "--effort",
+      "2"
+    ],
+    "exit": 0,
+    "stdout": "Pareto: gain=8 effort=2 priority=72\n"
+  },
+  {
+    "step": 7,
+    "kind": "run",
+    "name": "pareto-file",
+    "args": [
+      "label",
+      "--gain",
+      "3",
+      "--effort",
+      "8"
+    ],
+    "exit": 0,
+    "stdout": "pareto:P4\n"
+  },
+  {
+    "step": 8,
+    "kind": "run",
+    "name": "pareto-file",
+    "args": [
+      "edit-args",
+      "--gain",
+      "8",
+      "--effort",
+      "2",
+      "--labels",
+      "enhancement,pareto:P3"
+    ],
+    "exit": 0,
+    "stdout": "--add-label pareto:P1 --remove-label pareto:P3\n"
+  },
+  {
+    "step": 9,
+    "kind": "run",
+    "name": "pareto-file",
+    "args": [
+      "body",
+      "--gain",
+      "5",
+      "--effort",
+      "3",
+      "--body-file",
+      "<repo>/.blackhole/body.md"
+    ],
+    "exit": 0,
+    "stdout": "The client ignores Retry-After.\n\n\nPareto: gain=5 effort=3 priority=40"
+  },
+  {
+    "step": 10,
+    "kind": "run",
+    "name": "pareto-file",
+    "args": [
+      "line",
+      "--gain",
+      "11",
+      "--effort",
+      "2"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "Pareto gain and effort are integers in 1..10, got gain=11 effort=2\nUsage: bun run scripts/pareto-file.ts <line|label> --gain <1-10> --effort <1-10>\n       bun run scripts/pareto-file.ts edit-args --gain <n> --effort <n> --labels <csv>\n       bun run scripts/pareto-file.ts body --gain <n> --effort <n> --body-file <path>\n"
+  },
+  {
+    "step": 11,
+    "kind": "run",
+    "name": "check-pr-body",
+    "args": [
+      "--body-file",
+      "<repo>/.blackhole/pr-body-record.md",
+      "--plan",
+      "<repo>/.blackhole/plan-bugfix.md"
+    ],
+    "exit": 0,
+    "stdout": ""
+  },
+  {
+    "step": 12,
+    "kind": "run",
+    "name": "check-pr-body",
+    "args": [
+      "--body-file",
+      "<repo>/.blackhole/pr-body-plain.md",
+      "--plan",
+      "<repo>/.blackhole/plan-bugfix.md"
+    ],
+    "exit": 1,
+    "stdout": "",
+    "stderr": "V-FIX-01: plan has task_type: bugfix but the PR body has no \"## Root-Cause Decision Record\" section\n"
+  },
+  {
+    "step": 13,
+    "kind": "run",
+    "name": "check-pr-body",
+    "args": [
+      "--body-file",
+      "<repo>/.blackhole/pr-body-plain.md",
+      "--plan",
+      "<repo>/.blackhole/plan-feature.md"
+    ],
+    "exit": 0,
+    "stdout": ""
+  }
+]

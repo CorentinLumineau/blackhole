@@ -1,0 +1,152 @@
+{
+  "id": "pareto-tooling",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [
+    {
+      "run": "forge-sync",
+      "args": [
+        "--campaign-dir",
+        "<repo>/.blackhole"
+      ]
+    },
+    {
+      "run": "pareto-score",
+      "args": [
+        "detect",
+        "--campaign-dir",
+        "<repo>/.blackhole",
+        "--max-age-days",
+        "36500"
+      ]
+    },
+    {
+      "run": "pareto-score",
+      "args": [
+        "verify",
+        "--campaign-dir",
+        "<repo>/.blackhole"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "run": "pareto-score",
+      "args": [
+        "apply",
+        "--scores-file",
+        "<repo>/.blackhole/scores.json",
+        "--campaign-dir",
+        "<repo>/.blackhole",
+        "--max-age-days",
+        "36500"
+      ]
+    },
+    {
+      "run": "pareto-score",
+      "args": [
+        "verify",
+        "--campaign-dir",
+        "<repo>/.blackhole"
+      ]
+    },
+    {
+      "run": "pareto-file",
+      "args": [
+        "line",
+        "--gain",
+        "8",
+        "--effort",
+        "2"
+      ]
+    },
+    {
+      "run": "pareto-file",
+      "args": [
+        "label",
+        "--gain",
+        "3",
+        "--effort",
+        "8"
+      ]
+    },
+    {
+      "run": "pareto-file",
+      "args": [
+        "edit-args",
+        "--gain",
+        "8",
+        "--effort",
+        "2",
+        "--labels",
+        "enhancement,pareto:P3"
+      ]
+    },
+    {
+      "run": "pareto-file",
+      "args": [
+        "body",
+        "--gain",
+        "5",
+        "--effort",
+        "3",
+        "--body-file",
+        "<repo>/.blackhole/body.md"
+      ]
+    },
+    {
+      "run": "pareto-file",
+      "args": [
+        "line",
+        "--gain",
+        "11",
+        "--effort",
+        "2"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "check-pr-body",
+      "args": [
+        "--body-file",
+        "<repo>/.blackhole/pr-body-record.md",
+        "--plan",
+        "<repo>/.blackhole/plan-bugfix.md"
+      ]
+    },
+    {
+      "run": "check-pr-body",
+      "args": [
+        "--body-file",
+        "<repo>/.blackhole/pr-body-plain.md",
+        "--plan",
+        "<repo>/.blackhole/plan-bugfix.md"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "run": "check-pr-body",
+      "args": [
+        "--body-file",
+        "<repo>/.blackhole/pr-body-plain.md",
+        "--plan",
+        "<repo>/.blackhole/plan-feature.md"
+      ]
+    }
+  ],
+  "assert": [
+    {
+      "golden": "trace.json",
+      "covers": [
+        "script:check-pr-body",
+        "script:pareto-file",
+        "script:pareto-score"
+      ]
+    },
+    {
+      "golden": "forge-writes.jsonl",
+      "covers": [
+        "script:pareto-score"
+      ]
+    }
+  ]
+}
