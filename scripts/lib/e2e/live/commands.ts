@@ -173,6 +173,7 @@ export function runLive(opts: LiveOptions): Attestation {
       if (fs.existsSync(jsonPath) && !parsed.schemaKnown) addReason('eval-schema-unknown');
       if (parsed.partial) addReason('cost-cap');
       if (parsed.schemaKnown && parsed.noResult) addReason('eval-no-result');
+      if (opts.ablation === 'with-without' && parsed.cases.some((c) => c.baseline_delta === null)) addReason('eval-no-baseline');
       if (res.status === 0 && !fs.existsSync(jsonPath)) addReason('eval-no-result');
       else if (res.status === 2) addReason('cost-cap');
       else if (res.status === 1) addReason('eval-below-threshold');

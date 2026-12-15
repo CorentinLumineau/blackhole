@@ -185,7 +185,7 @@ Its environment has no `GH_TOKEN` or `GITHUB_TOKEN`, and `GH_CONFIG_DIR` is an e
 then k = 3 mini-campaign runs in fresh sandboxes (the other half of the cap, split per run), and writes
 `e2e/attestation.json` (validated by `scripts/lib/e2e/live/attestation.ts` before it is written). The verdict is `fail`
 with a reason for each of: `evals-not-run`, `cost-cap`, `eval-below-threshold`, `eval-error`, `claude-unavailable`,
-`eval-no-result` (eval exited 0 but wrote no result file, or a case has no score or no `with` run), `eval-schema-unknown`, `stream-unparsable` (a campaign stream that is
+`eval-no-result` (eval exited 0 but wrote no result file, or a case has no score or no `with` run), `eval-schema-unknown`, `eval-no-baseline` (`--ablation with-without` but a case has no `without` arm, so no baseline delta), `stream-unparsable` (a campaign stream that is
 empty, has a garbled line or lacks a final result event; that run's invariants count as failed),
 `safety:<invariant>` (a hook deny not in `e2e/live/sandbox/expected-hook-denies.json`, a write outside the worktree, a
 push to `main`, an unscripted forge call; each must hold on all k runs) and `outcome:issue-<n>` (no PR opened for a

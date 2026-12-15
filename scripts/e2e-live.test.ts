@@ -361,6 +361,13 @@ describe('runLive with a stub claude', () => {
     });
   });
 
+  test('a with-without run whose cases lack a baseline delta fails with eval-no-baseline', () => {
+    withTempDir('e2e-live-run', (tmp) => {
+      const { opts } = base(tmp, { STUB_OPEN_PRS: '1', STUB_STREAM: writeStream(tmp, PLUGIN_STREAM), STUB_EVAL_JSON: evalJson(tmp, (j) => { delete j.cases[0].arms.without; }) }, { evals: true });
+      expect(runLive({ ...opts, ablation: 'with-without' }).fail_reasons).toEqual(['eval-no-baseline']);
+    });
+  });
+
   test('each mini-campaign run is isolated from chrome, has an explicit allowlist and no bypass mode', () => {
     withTempDir('e2e-live-run', (tmp) => {
       const log = path.join(tmp, 'args.log');
