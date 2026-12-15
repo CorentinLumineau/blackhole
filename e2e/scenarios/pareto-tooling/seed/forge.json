@@ -1,0 +1,34 @@
+{
+  "repo": "acme/widgets",
+  "issues": [
+    {
+      "number": 31,
+      "title": "Parse the retry header",
+      "body": "The client ignores Retry-After.",
+      "labels": [
+        "enhancement",
+        "ready"
+      ]
+    },
+    {
+      "number": 32,
+      "title": "Back off on retry",
+      "body": "Pareto: gain=7 effort=2 priority=63",
+      "labels": [
+        "enhancement",
+        "ready",
+        "pareto:P2"
+      ]
+    },
+    {
+      "number": 33,
+      "title": "Document the CLI flags",
+      "body": "Flags are undocumented.",
+      "labels": [
+        "docs",
+        "ready"
+      ]
+    }
+  ],
+  "prs": []
+}

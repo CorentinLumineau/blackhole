@@ -1,0 +1,20 @@
+[
+  {
+    "number": 31,
+    "gain": 8,
+    "effort": 2,
+    "rationale": "Every retrying caller hits it; one header parse."
+  },
+  {
+    "number": 32,
+    "gain": 7,
+    "effort": 2,
+    "rationale": "Retries storm the API without it."
+  },
+  {
+    "number": 33,
+    "gain": 3,
+    "effort": 2,
+    "rationale": "Saves a source read per flag lookup."
+  }
+]
