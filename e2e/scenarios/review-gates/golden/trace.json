@@ -1,0 +1,154 @@
+[
+  {
+    "step": 1,
+    "kind": "run",
+    "name": "check-review-independence",
+    "args": [
+      "--ledger",
+      "<repo>/.blackhole/findings-ledger.json",
+      "--pr",
+      "41",
+      "--head",
+      "<sha:1>"
+    ],
+    "exit": 1,
+    "stdout": "",
+    "stderr": "check-review-independence: F-00001 (WARN, status intentional) closed by the author with no independent recheck at head <sha:1>\n"
+  },
+  {
+    "step": 2,
+    "kind": "run",
+    "name": "check-review-independence",
+    "args": [
+      "--ledger",
+      "<repo>/.blackhole/findings-ledger.json",
+      "--pr",
+      "42",
+      "--head",
+      "<sha:1>"
+    ],
+    "exit": 0,
+    "stdout": "check-review-independence: ok\n"
+  },
+  {
+    "step": 3,
+    "kind": "run",
+    "name": "promote-review-artifact",
+    "args": [
+      "--ledger",
+      "<repo>/.blackhole/findings-ledger.json",
+      "--issue",
+      "8",
+      "--title",
+      "Back off on retry",
+      "--pr",
+      "42",
+      "--branch",
+      "blackhole/issue-8",
+      "--head",
+      "<sha:1>",
+      "--today",
+      "2026-01-02"
+    ],
+    "exit": 0,
+    "stdout": "{\n  \"targetPath\": \"documentation/reviews/review-back-off-on-retry.md\",\n  \"slug\": \"back-off-on-retry\",\n  \"markdown\": \"---\\ntype: review\\nsummary: \\\"Review artifact for issue #8 (LGTM)\\\"\\nstatus: current\\nreview_trigger: \\\"on file change\\\"\\ncreated: 2026-01-02\\nlast_updated: 2026-01-02\\nissue: 8\\n---\\n\\n# Review: `blackhole/issue-8` (0123456)\\n\\n**Verdict: LGTM** — 0 BLOCK, 1 WARN at merge-readiness.\\n\\nDiff: PR #42, branch `blackhole/issue-8`.\\n\\n## Quality gates — campaign review aggregate\\n\\n| Gate | Result |\\n|---|---|\\n| Findings ledger | 1 BLOCK/WARN row(s) for issue #8 |\\n\\n## Findings\\n\\n| # | file:line | V-code | Severity | Finding |\\n|---|---|---|---|---|\\n| 1 | `src/backoff.ts:20` | V-KISS-03 | **WARN** | jitter helper wraps a single Math.random call |\\n\",\n  \"indexRow\": \"| reviews/review-back-off-on-retry.md | Review artifact for issue #8 (LGTM) | review | current | on file change |\",\n  \"verdict\": \"LGTM\",\n  \"findingsCount\": 1\n}\n"
+  },
+  {
+    "step": 4,
+    "kind": "run",
+    "name": "check-review-artifact",
+    "args": [
+      "--config",
+      "<repo>/.blackhole/review-config.json",
+      "--issue",
+      "8",
+      "--title",
+      "Back off on retry",
+      "--ledger",
+      "<repo>/.blackhole/findings-ledger.json",
+      "--pr",
+      "42",
+      "--branch",
+      "blackhole/issue-8",
+      "--head",
+      "<sha:1>",
+      "--repo-root",
+      "<repo>/.blackhole/review-repo",
+      "--diff-file",
+      "<repo>/.blackhole/diff-with-review.txt"
+    ],
+    "exit": 0,
+    "stdout": "check-review-artifact: ok\n"
+  },
+  {
+    "step": 5,
+    "kind": "run",
+    "name": "check-review-artifact",
+    "args": [
+      "--config",
+      "<repo>/.blackhole/review-config.json",
+      "--issue",
+      "8",
+      "--title",
+      "Back off on retry",
+      "--ledger",
+      "<repo>/.blackhole/findings-ledger.json",
+      "--pr",
+      "42",
+      "--branch",
+      "blackhole/issue-8",
+      "--head",
+      "<sha:1>",
+      "--repo-root",
+      "<repo>/.blackhole/review-repo",
+      "--diff-file",
+      "<repo>/.blackhole/diff-without-review.txt"
+    ],
+    "exit": 1,
+    "stdout": "",
+    "stderr": "check-review-artifact: PR missing documentation/reviews/review-back-off-on-retry.md\n"
+  },
+  {
+    "step": 6,
+    "kind": "run",
+    "name": "check-review-artifact",
+    "args": [
+      "--config",
+      "<repo>/.blackhole/review-config.json",
+      "--issue",
+      "8",
+      "--title",
+      "Back off on retry",
+      "--ledger",
+      "<repo>/.blackhole/findings-ledger.json",
+      "--pr",
+      "42",
+      "--branch",
+      "blackhole/issue-8",
+      "--head",
+      "<sha:2>",
+      "--repo-root",
+      "<repo>/.blackhole/review-repo",
+      "--diff-file",
+      "<repo>/.blackhole/diff-with-review.txt"
+    ],
+    "exit": 1,
+    "stdout": "",
+    "stderr": "check-review-artifact: committed review artifact at documentation/reviews/review-back-off-on-retry.md does not match the findings-ledger re-render\n"
+  },
+  {
+    "step": 7,
+    "kind": "run",
+    "name": "prior-verdict",
+    "args": [
+      "--issue-file",
+      "<repo>/.blackhole/issue-34.json",
+      "--repo",
+      "acme/widgets",
+      "--repo-root",
+      "<repo>/.blackhole/review-repo"
+    ],
+    "exit": 0,
+    "stdout": "{\"candidates\":[{\"ref\":\"acme/widgets#31\",\"source\":\"issue\",\"phrase\":\"already decided\",\"triggers\":\"n/a\",\"review_triggers\":[],\"resolution\":\"resolved\",\"standing\":true,\"suggest_close\":true},{\"ref\":\"ADR-001\",\"source\":\"adr\",\"phrase\":\"rejected\",\"resolution\":\"resolved\",\"standing\":true,\"triggers\":\"none\",\"review_triggers\":[\"on issue-close #33\"],\"suggest_close\":true}],\"suggest_close\":true,\"park\":{\"question\":\"Issue #34 cites a settled verdict (acme/widgets#31, ADR-001); close it as already decided?\",\"options\":[{\"label\":\"close-as-decided\",\"consequence\":\"#34 is closed by the owner, citing acme/widgets#31, ADR-001; no research, design or brainstorm runs\"},{\"label\":\"route-normally\",\"consequence\":\"#34 continues through the router as if the citation were absent\"}],\"recommended\":\"close-as-decided\",\"evidence\":\"acme/widgets#31 (already decided); ADR-001 (rejected)\",\"refs\":[34],\"gate\":\"ruling\"}}\n"
+  }
+]

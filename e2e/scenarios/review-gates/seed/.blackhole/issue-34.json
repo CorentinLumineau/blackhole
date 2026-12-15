@@ -1,0 +1,5 @@
+{
+  "number": 34,
+  "title": "Linear retry backoff",
+  "body": "Use a linear backoff between retries.\n\nExponential backoff was already decided in #31.\nADR-001 rejected the linear policy.\n"
+}

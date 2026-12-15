@@ -10,7 +10,7 @@ import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 // or: scripts/consumer-promote-review.sh (sets --cwd from vendor/blackhole or BLACKHOLE_PLUGIN_ROOT)
 function usage(): never {
   console.error(
-    'Usage: bun run --cwd <plugin-root> scripts/promote-review-artifact.ts --ledger <path> --issue <N> --title <title> --pr <P> --branch <name> --head <sha> [--out-dir <dir>]',
+    'Usage: bun run --cwd <plugin-root> scripts/promote-review-artifact.ts --ledger <path> --issue <N> --title <title> --pr <P> --branch <name> --head <sha> [--out-dir <dir>] [--today <YYYY-MM-DD>]',
   );
   process.exit(2);
 }
@@ -18,7 +18,7 @@ function usage(): never {
 // The original `for (i = 2; i += 2)` loop structurally rejected any token outside a clean
 // --key/value alternation, including an unrecognized flag — restored explicitly here since
 // parseFlags has no such structural check on its own.
-const KNOWN_KEYS = ['ledger', 'issue', 'title', 'pr', 'branch', 'head', 'out-dir'];
+const KNOWN_KEYS = ['ledger', 'issue', 'title', 'pr', 'branch', 'head', 'out-dir', 'today'];
 
 function parseArgs(argv: string[]) {
   const args = parseFlags(argv.slice(2));
@@ -32,6 +32,7 @@ function parseArgs(argv: string[]) {
     typeof args.head !== 'string'
   )
     usage();
+  if (args.today !== undefined && (typeof args.today !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(args.today))) usage();
   return {
     ledgerPath: args.ledger as string,
     issueNumber: Number(args.issue),
@@ -40,6 +41,7 @@ function parseArgs(argv: string[]) {
     branchName: args.branch as string,
     headSha: args.head as string,
     outDir: typeof args['out-dir'] === 'string' ? args['out-dir'] : undefined,
+    today: args.today as string | undefined,
   };
 }
 
@@ -53,6 +55,7 @@ function main(): void {
     branchName: parsed.branchName,
     headSha: parsed.headSha,
     ledger,
+    today: parsed.today,
   });
 
   const payload = JSON.stringify(rendered, null, 2);

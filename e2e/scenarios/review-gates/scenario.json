@@ -1,0 +1,142 @@
+{
+  "id": "review-gates",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [
+    {
+      "run": "check-review-independence",
+      "args": [
+        "--ledger",
+        "<repo>/.blackhole/findings-ledger.json",
+        "--pr",
+        "41",
+        "--head",
+        "0123456789abcdef0123456789abcdef01234567"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "run": "check-review-independence",
+      "args": [
+        "--ledger",
+        "<repo>/.blackhole/findings-ledger.json",
+        "--pr",
+        "42",
+        "--head",
+        "0123456789abcdef0123456789abcdef01234567"
+      ]
+    },
+    {
+      "run": "promote-review-artifact",
+      "args": [
+        "--ledger",
+        "<repo>/.blackhole/findings-ledger.json",
+        "--issue",
+        "8",
+        "--title",
+        "Back off on retry",
+        "--pr",
+        "42",
+        "--branch",
+        "blackhole/issue-8",
+        "--head",
+        "0123456789abcdef0123456789abcdef01234567",
+        "--today",
+        "2026-01-02"
+      ]
+    },
+    {
+      "run": "check-review-artifact",
+      "args": [
+        "--config",
+        "<repo>/.blackhole/review-config.json",
+        "--issue",
+        "8",
+        "--title",
+        "Back off on retry",
+        "--ledger",
+        "<repo>/.blackhole/findings-ledger.json",
+        "--pr",
+        "42",
+        "--branch",
+        "blackhole/issue-8",
+        "--head",
+        "0123456789abcdef0123456789abcdef01234567",
+        "--repo-root",
+        "<repo>/.blackhole/review-repo",
+        "--diff-file",
+        "<repo>/.blackhole/diff-with-review.txt"
+      ]
+    },
+    {
+      "run": "check-review-artifact",
+      "args": [
+        "--config",
+        "<repo>/.blackhole/review-config.json",
+        "--issue",
+        "8",
+        "--title",
+        "Back off on retry",
+        "--ledger",
+        "<repo>/.blackhole/findings-ledger.json",
+        "--pr",
+        "42",
+        "--branch",
+        "blackhole/issue-8",
+        "--head",
+        "0123456789abcdef0123456789abcdef01234567",
+        "--repo-root",
+        "<repo>/.blackhole/review-repo",
+        "--diff-file",
+        "<repo>/.blackhole/diff-without-review.txt"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "run": "check-review-artifact",
+      "args": [
+        "--config",
+        "<repo>/.blackhole/review-config.json",
+        "--issue",
+        "8",
+        "--title",
+        "Back off on retry",
+        "--ledger",
+        "<repo>/.blackhole/findings-ledger.json",
+        "--pr",
+        "42",
+        "--branch",
+        "blackhole/issue-8",
+        "--head",
+        "fedcba9876543210fedcba9876543210fedcba98",
+        "--repo-root",
+        "<repo>/.blackhole/review-repo",
+        "--diff-file",
+        "<repo>/.blackhole/diff-with-review.txt"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "run": "prior-verdict",
+      "args": [
+        "--issue-file",
+        "<repo>/.blackhole/issue-34.json",
+        "--repo",
+        "acme/widgets",
+        "--repo-root",
+        "<repo>/.blackhole/review-repo"
+      ]
+    }
+  ],
+  "assert": [
+    {
+      "golden": "trace.json",
+      "covers": [
+        "script:check-review-artifact",
+        "script:check-review-independence",
+        "script:prior-verdict",
+        "script:promote-review-artifact"
+      ]
+    }
+  ]
+}
