@@ -249,6 +249,12 @@ describe('targetHealthBlock', () => {
     expect(targetHealthBlock('main', verdict('red', { failing: ['verify main'] }), 'red_only')?.state).toBe('red');
     expect(targetHealthBlock('main', new Error('timeout'), 'red_only')?.state).toBe('unreadable');
   });
+  test('red_only policy still blocks a pending verdict whose required check never ran (missing_config)', () => {
+    const neverRan = { ...verdict('pending', { pending: ['verfy main'] }), missing_config: 'merge_ready.required_checks' };
+    const block = targetHealthBlock('main', neverRan, 'red_only');
+    expect(block?.state).toBe('pending');
+    expect(block?.reason).toContain('missing_config merge_ready.required_checks');
+  });
 });
 
 describe('evaluateTargetHealth walkback', () => {

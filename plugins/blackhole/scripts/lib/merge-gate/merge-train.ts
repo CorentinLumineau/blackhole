@@ -126,12 +126,14 @@ export type TargetBlock = { state: 'red' | 'pending' | 'unreadable'; reason: str
 
 /**
  * Why no PR may merge into `branch` right now, or null. Under `strict` (default) only a green tip
- * passes; under `red_only` a pending verdict is allowed while red and failed reads still block.
+ * passes; under `red_only` a pending verdict is allowed while red and failed reads still block, and so
+ * does a pending that comes from `missing_config` (a required check that never ran: mistyped or never
+ * registered), which no amount of waiting turns green.
  */
 export const targetHealthBlock = (branch: string, health: CiVerdict | Error, policy: TargetHealthPolicy = 'strict'): TargetBlock | null => {
   if (health instanceof Error) return { state: 'unreadable', reason: `${branch} checks unreadable: ${health.message}` };
   if (health.verdict === 'green') return null;
-  if (policy === 'red_only' && health.verdict === 'pending') return null;
+  if (policy === 'red_only' && health.verdict === 'pending' && !health.missing_config) return null;
   const names = health.verdict === 'red' ? health.failing : health.pending;
   const config = health.missing_config ? ` (missing_config ${health.missing_config}: no required check ran on the tip)` : '';
   return { state: health.verdict, reason: `${branch} checks ${health.verdict}${names.length ? `: ${names.join(', ')}` : ''}${config}` };
