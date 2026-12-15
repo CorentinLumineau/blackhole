@@ -1,0 +1,200 @@
+{
+  "schemaVersion": 1,
+  "claudeVersion": "2.1.346",
+  "durationSeconds": 131,
+  "costUsd": 0.7262167,
+  "partial": false,
+  "suite": {
+    "root": "<path>",
+    "ablation": "with-without",
+    "modelOverride": "sonnet",
+    "judgeModel": "sonnet",
+    "threshold": 1,
+    "concurrency": 1,
+    "plugins": [
+      {
+        "name": "blackhole",
+        "version": "1.12.0",
+        "path": "<path>"
+      }
+    ]
+  },
+  "aggregates": {
+    "casesTotal": 1,
+    "casesPassed": 1,
+    "overallScore": 1,
+    "overallPassRate": 1,
+    "meanDelta": 0
+  },
+  "cases": [
+    {
+      "name": "solid-02-near-miss",
+      "dir": "e2e-evals/reviewer/solid-02-near-miss",
+      "source": "prose",
+      "runsPerCase": 3,
+      "aggregates": {
+        "score": 1,
+        "passRate": 1,
+        "scoreWithout": 1,
+        "passRateWithout": 1,
+        "delta": 0
+      },
+      "arms": {
+        "with": [
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 1,
+            "costUsd": 0.2906645,
+            "judgeCostUsd": 0.0049499999999999995,
+            "durationSeconds": 36,
+            "error": null,
+            "tracePath": "<path>",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "criteria",
+                "weight": 1,
+                "passed": true,
+                "scored": true,
+                "withOnly": false,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ]
+              }
+            ]
+          },
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 2,
+            "costUsd": 0.1333486,
+            "judgeCostUsd": 0.005004,
+            "durationSeconds": 33,
+            "error": null,
+            "tracePath": "<path>",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "criteria",
+                "weight": 1,
+                "passed": true,
+                "scored": true,
+                "withOnly": false,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ]
+              }
+            ]
+          },
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 1,
+            "costUsd": 0.1751477,
+            "judgeCostUsd": 0.005262000000000001,
+            "durationSeconds": 33,
+            "error": null,
+            "tracePath": "<path>",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "criteria",
+                "weight": 1,
+                "passed": true,
+                "scored": true,
+                "withOnly": false,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ]
+              }
+            ]
+          }
+        ],
+        "without": [
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 1,
+            "costUsd": 0.0420793,
+            "judgeCostUsd": 0.004367999999999997,
+            "durationSeconds": 9,
+            "error": null,
+            "tracePath": "<path>",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "criteria",
+                "weight": 1,
+                "passed": true,
+                "scored": true,
+                "withOnly": false,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ]
+              }
+            ]
+          },
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 1,
+            "costUsd": 0.0425633,
+            "judgeCostUsd": 0.0044340000000000004,
+            "durationSeconds": 10,
+            "error": null,
+            "tracePath": "<path>",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "criteria",
+                "weight": 1,
+                "passed": true,
+                "scored": true,
+                "withOnly": false,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ]
+              }
+            ]
+          },
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 1,
+            "costUsd": 0.0424133,
+            "judgeCostUsd": 0.004463999999999999,
+            "durationSeconds": 11,
+            "error": null,
+            "tracePath": "<path>",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "criteria",
+                "weight": 1,
+                "passed": true,
+                "scored": true,
+                "withOnly": false,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

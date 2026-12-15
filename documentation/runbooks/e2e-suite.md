@@ -196,7 +196,7 @@ passed as `--judge-model`. The result JSON is read as `schemaVersion` 1 (`script
 `eval-result.fixture.json`): a case's `score` and `pass_rate` are its `aggregates`, the cost is the top-level `costUsd`
 plus every run's `judgeCostUsd`, and `baseline_delta` is the `with` arm's mean score minus the `without` arm's. A result
 with `partial: true` records `cost-cap`, a case with a null score or no `with` run records `eval-no-result`, and any other
-`schemaVersion` records `eval-schema-unknown`.
+`schemaVersion`, or a result file that is not valid JSON, records `eval-schema-unknown`.
 
 ### Eval cases and coverage
 
@@ -208,9 +208,10 @@ A live case lands one half of a pair at a time: a `#trigger` with no `#near-miss
 `e2e/coverage-baseline.json` until the other half is tagged. No committed eval file or attestation holds an absolute host
 path, and `spike-*.jsonl` and `spike-*.exit` captures are gitignored.
 
-| Case | Code | Half | Still missing |
-|---|---|---|---|
-| `e2e/evals/reviewer/solid-02-trigger` | V-SOLID-02 | `#trigger` | the `#near-miss` case, a diff that extends through a new variant without editing the switch |
+| Case | Code | Half |
+|---|---|---|
+| `e2e/evals/reviewer/solid-02-trigger` | V-SOLID-02 | `#trigger`: a new `freight` case edits an existing type-tag `switch` |
+| `e2e/evals/reviewer/solid-02-near-miss` | V-SOLID-02 | `#near-miss`: a new rule extends a registry and leaves `shippingCost` untouched |
 
 ### Sandbox seeds
 
