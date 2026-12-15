@@ -75,7 +75,27 @@
       ],
       "milestone": null,
       "notes": "auto-sync ingest"
+    },
+    "25": {
+      "title": "Drop the legacy retry flag",
+      "phase": "done",
+      "status": "closed",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/sync/**"
+      ],
+      "size": null,
+      "labels": [
+        "enhancement"
+      ],
+      "milestone": null,
+      "notes": "closed without a PR"
     }
   },
+  "user_queue_order": [],
   "refreshed_at": "<ts>"
 }

@@ -20,7 +20,7 @@
       "--apply"
     ],
     "exit": 0,
-    "stdout": "#21 status: done -> merged\n#21 phase: loop -> done\n#22 status: in-review -> in-flight\n#23 status: excluded -> blocked\nqueue-migrate: 3 entries migrated, 0 dropped from user_queue_order\n"
+    "stdout": "#21 status: done -> merged\n#21 phase: loop -> done\n#22 status: in-review -> in-flight\n#23 status: excluded -> blocked\n#25 status: done -> closed\n#25 phase: loop -> done\ndropped from user_queue_order: #21\ndropped from user_queue_order: #24\ndropped from user_queue_order: #99\nqueue-migrate: 4 entries migrated, 3 dropped from user_queue_order\n"
   },
   {
     "step": 3,
