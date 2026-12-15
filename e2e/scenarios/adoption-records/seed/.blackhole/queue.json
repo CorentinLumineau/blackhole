@@ -1,0 +1,42 @@
+{
+  "issues": {
+    "31": {
+      "title": "Parse the retry header",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/sync/**"
+      ],
+      "size": null,
+      "labels": [
+        "enhancement"
+      ],
+      "milestone": null,
+      "notes": ""
+    },
+    "32": {
+      "title": "Back off on retry",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/sync/**"
+      ],
+      "size": null,
+      "labels": [
+        "enhancement"
+      ],
+      "milestone": null,
+      "notes": ""
+    }
+  }
+}

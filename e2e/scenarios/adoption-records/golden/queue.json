@@ -1,0 +1,77 @@
+{
+  "issues": {
+    "31": {
+      "title": "Parse the retry header",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": 41,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/sync/**"
+      ],
+      "size": null,
+      "labels": [
+        "enhancement"
+      ],
+      "milestone": null,
+      "notes": "awaiting-plan-approval: adoption plan blocked",
+      "adopted": {
+        "pr": 41,
+        "head_ref": "bot/retry-header",
+        "at": "<ts>",
+        "stage": "done",
+        "plan_attempts": 1
+      },
+      "route": {
+        "needs_split": false,
+        "needs_clarification": false,
+        "needs_research": false,
+        "needs_investigation": false,
+        "needs_design": false,
+        "needs_brainstorm": false,
+        "needs_analysis": false,
+        "task_type": "feature",
+        "plan_mode": "quick",
+        "security_review_required": false,
+        "docs_impact": false,
+        "ui": false,
+        "confidence": {
+          "split": 90,
+          "design": 90,
+          "plan_mode": 90,
+          "security": 90,
+          "docs": 90,
+          "brainstorm": 90,
+          "analysis": 90,
+          "ui": 90
+        },
+        "body_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "computed_at_phase": "handle",
+        "revision": 1
+      }
+    },
+    "32": {
+      "title": "Back off on retry",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/sync/**"
+      ],
+      "size": null,
+      "labels": [
+        "enhancement"
+      ],
+      "milestone": null,
+      "notes": ""
+    }
+  },
+  "refreshed_at": "<ts>"
+}
