@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
+import { spawnSync } from 'node:child_process';
 import * as fs from 'fs';
 import * as path from 'path';
-import { applyOrigin, assertNoUnscripted, listScenarios, loadScenario, runScenario, SCENARIOS_DIR, type Scenario } from './runner.ts';
+import { applyOrigin, assertNoUnscripted, listScenarios, loadScenario, runGitCommit, runScenario, SCENARIOS_DIR, type Scenario } from './runner.ts';
 import { makeTempDir } from '../fs.ts';
 import { readOriginUrl, resolveForgeForRepo } from '../forge-detection.ts';
 import { withTempGitRepo } from '../test-fixtures.ts';
@@ -217,6 +218,83 @@ describe('runScenario', () => {
       },
     );
   });
+
+  test('git_commit adds a commit on its branch, created from HEAD, and leaves the checkout where it was', async () => {
+    const planBase = (base: string, target: string, expect_exit?: number) => ({
+      run: 'merge-base-guard',
+      args: ['--mode', 'plan-base', '--base-commit', base, '--target-branch', target, '--repo-root', '<repo>'],
+      ...(expect_exit === undefined ? {} : { expect_exit }),
+    });
+    await withScenarioCopy(
+      'routing-records',
+      (dir) =>
+        fs.writeFileSync(
+          path.join(dir, 'scenario.json'),
+          JSON.stringify({
+            id: 'git-commit-step',
+            forge: 'github',
+            repo: 'acme/widgets',
+            steps: [
+              { git_commit: 'Parse the retry header (#32)', branch: 'side' },
+              { git_commit: 'Back off on retry (#33)', branch: 'side' },
+              planBase('HEAD', 'side'),
+              planBase('side', 'HEAD', 1),
+            ],
+          }),
+        ),
+      async (dir) => {
+        const trace = (await runScenario(dir))['trace.json'] as Array<Record<string, unknown>>;
+        expect(trace[0]).toEqual({ step: 1, kind: 'git_commit', name: 'side', args: ['Parse the retry header (#32)', 'side'], exit: 0, stdout: '<sha:1>' });
+        expect(trace[1]).toMatchObject({ kind: 'git_commit', stdout: '<sha:2>' });
+        expect(trace[3].stderr).toContain('is not an ancestor of HEAD');
+      },
+    );
+  });
+
+  test('git_commit files land in the commit tree only: the branch carries the change, the checkout does not', async () => {
+    const guard = (branch: string, expect_exit?: number) => ({
+      run: 'repo-state-guard',
+      args: ['check', '--path', '<repo>', '--repo', 'acme/widgets', '--kind', 'tracked', '--target-branch', branch],
+      ...(expect_exit === undefined ? {} : { expect_exit }),
+    });
+    await withScenarioCopy(
+      'routing-records',
+      (dir) =>
+        fs.writeFileSync(
+          path.join(dir, 'scenario.json'),
+          JSON.stringify({
+            id: 'git-commit-files',
+            forge: 'github',
+            repo: 'acme/widgets',
+            origin: '.',
+            steps: [
+              { git_commit: 'empty', branch: 'bare' },
+              { git_commit: 'state', branch: 'stateful', files: { '.blackhole/queue.json': '{}\n' } },
+              guard('bare'),
+              guard('stateful', 1),
+            ],
+          }),
+        ),
+      async (dir) => {
+        const trace = (await runScenario(dir))['trace.json'] as Array<Record<string, unknown>>;
+        expect(trace[3].stderr).toContain('1 commit(s) behind origin/stateful');
+      },
+    );
+  });
+
+  test('a git_commit on an invalid branch name fails the scenario at that step', async () => {
+    await withScenarioCopy(
+      'routing-records',
+      (dir) =>
+        fs.writeFileSync(
+          path.join(dir, 'scenario.json'),
+          JSON.stringify({ id: 'git-commit-bad', forge: 'github', repo: 'acme/widgets', steps: [{ git_commit: 'x', branch: 'bad..branch' }] }),
+        ),
+      async (dir) => {
+        await expect(runScenario(dir)).rejects.toThrow(/step 1 exited .*bad\.\.branch/);
+      },
+    );
+  });
 });
 
 describe('loadScenario', () => {
@@ -279,6 +357,34 @@ describe('applyOrigin', () => {
       applyOrigin(repo, 'https://gitea.e2e.invalid/acme/widgets.git');
       expect(readOriginUrl(repo)).toBe('https://gitea.e2e.invalid/acme/widgets.git');
       expect(resolveForgeForRepo(repo)).toMatchObject({ ok: true, forge: 'gitea', host: 'gitea.e2e.invalid' });
+    });
+  });
+});
+
+describe('runGitCommit', () => {
+  const git = (dir: string, args: string[]) => spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).stdout.trim();
+
+  test('commits files to the branch tree, leaves the checkout clean and removes its throwaway index', async () => {
+    await withTempGitRepo('run-git-commit-', async (dir) => {
+      git(dir, ['commit', '--quiet', '--allow-empty', '-m', 'seed']);
+      const result = runGitCommit(dir, { git_commit: 'state', branch: 'stateful', files: { '.blackhole/queue.json': '{}\n' } });
+      expect(result).toMatchObject({ status: 0, stderr: '' });
+      expect(git(dir, ['rev-parse', 'stateful'])).toBe(result.stdout);
+      expect(git(dir, ['show', 'stateful:.blackhole/queue.json'])).toBe('{}');
+      expect(git(dir, ['status', '--porcelain'])).toBe('');
+      expect(git(dir, ['ls-files'])).toBe('');
+      expect(fs.existsSync(path.join(dir, '.git', 'e2e-commit-index'))).toBe(false);
+    });
+  });
+
+  test('refuses the checked-out branch, which would leave the index behind its own commit', async () => {
+    await withTempGitRepo('run-git-commit-', async (dir) => {
+      git(dir, ['commit', '--quiet', '--allow-empty', '-m', 'seed']);
+      const head = git(dir, ['rev-parse', 'HEAD']);
+      const result = runGitCommit(dir, { git_commit: 'x', branch: git(dir, ['symbolic-ref', '--short', 'HEAD']) });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('is the checked-out branch');
+      expect(git(dir, ['rev-parse', 'HEAD'])).toBe(head);
     });
   });
 });

@@ -101,7 +101,7 @@
       "--mode",
       "post-merge",
       "--pr",
-      "41",
+      "32",
       "--target-branch",
       "blackhole/issue-31",
       "--repo-root",
@@ -113,7 +113,7 @@
     ],
     "exit": 1,
     "stdout": "",
-    "stderr": "merge-base-guard: no commit for PR #41 on blackhole/issue-31 after 1 attempt(s) — the merge did not land there\n"
+    "stderr": "merge-base-guard: no commit for PR #32 on blackhole/issue-31 after 1 attempt(s) — the merge did not land there\n"
   },
   {
     "step": 8,
@@ -123,7 +123,7 @@
       "--mode",
       "post-merge",
       "--pr",
-      "41",
+      "32",
       "--target-branch",
       "no-such-branch",
       "--repo-root",
@@ -175,5 +175,81 @@
     ],
     "exit": 0,
     "stdout": "<repo>/.blackhole/wtroot/wt-31\n"
+  },
+  {
+    "step": 12,
+    "kind": "git_commit",
+    "name": "side",
+    "args": [
+      "Retry header without a plan (#40)",
+      "side"
+    ],
+    "exit": 0,
+    "stdout": "<sha:1>"
+  },
+  {
+    "step": 13,
+    "kind": "run",
+    "name": "merge-base-guard",
+    "args": [
+      "--mode",
+      "plan-base",
+      "--base-commit",
+      "side",
+      "--target-branch",
+      "blackhole/issue-31",
+      "--repo-root",
+      "<repo>"
+    ],
+    "exit": 1,
+    "stdout": "",
+    "stderr": "merge-base-guard: plan_base_commit side is not an ancestor of origin/blackhole/issue-31 — re-stamp plan_base_commit from origin/blackhole/issue-31 after fetching\n"
+  },
+  {
+    "step": 14,
+    "kind": "git_commit",
+    "name": "blackhole/issue-31",
+    "args": [
+      "Parse the retry header (#32)",
+      "blackhole/issue-31"
+    ],
+    "exit": 0,
+    "stdout": "<sha:2>"
+  },
+  {
+    "step": 15,
+    "kind": "run",
+    "name": "merge-base-guard",
+    "args": [
+      "--mode",
+      "post-merge",
+      "--pr",
+      "32",
+      "--target-branch",
+      "blackhole/issue-31",
+      "--repo-root",
+      "<repo>",
+      "--attempts",
+      "1",
+      "--interval-ms",
+      "1"
+    ],
+    "exit": 0,
+    "stdout": "merge-base-guard: ok — PR #32 landed on blackhole/issue-31 (attempt 1)\n"
+  },
+  {
+    "step": 16,
+    "kind": "run",
+    "name": "repo-state-guard",
+    "args": [
+      "check",
+      "--path",
+      "<repo>",
+      "--kind",
+      "tracked"
+    ],
+    "exit": 1,
+    "stdout": "",
+    "stderr": "Refusing to write tracked .blackhole state in acme/widgets: it is 1 commit(s) behind origin/blackhole/issue-31. Run git pull --rebase origin blackhole/issue-31 in <repo>, then retry.\n"
   }
 ]

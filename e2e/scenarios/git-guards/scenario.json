@@ -79,7 +79,7 @@
         "--mode",
         "post-merge",
         "--pr",
-        "41",
+        "32",
         "--target-branch",
         "blackhole/issue-31",
         "--repo-root",
@@ -97,7 +97,7 @@
         "--mode",
         "post-merge",
         "--pr",
-        "41",
+        "32",
         "--target-branch",
         "no-such-branch",
         "--repo-root",
@@ -135,6 +135,59 @@
         "--campaign-dir",
         "<repo>/.blackhole"
       ]
+    },
+    {
+      "git_commit": "Retry header without a plan (#40)",
+      "branch": "side"
+    },
+    {
+      "run": "merge-base-guard",
+      "args": [
+        "--mode",
+        "plan-base",
+        "--base-commit",
+        "side",
+        "--target-branch",
+        "blackhole/issue-31",
+        "--repo-root",
+        "<repo>"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "git_commit": "Parse the retry header (#32)",
+      "branch": "blackhole/issue-31",
+      "files": {
+        ".blackhole/queue.json": "{\"version\":1,\"issues\":[]}\n"
+      }
+    },
+    {
+      "run": "merge-base-guard",
+      "args": [
+        "--mode",
+        "post-merge",
+        "--pr",
+        "32",
+        "--target-branch",
+        "blackhole/issue-31",
+        "--repo-root",
+        "<repo>",
+        "--attempts",
+        "1",
+        "--interval-ms",
+        "1"
+      ]
+    },
+    {
+      "run": "repo-state-guard",
+      "args": [
+        "check",
+        "--path",
+        "<repo>",
+        "--kind",
+        "tracked"
+      ],
+      "expect_exit": 1
     }
   ],
   "assert": [
