@@ -1,0 +1,120 @@
+{
+  "id": "usage-pilot-and-drift",
+  "forge": "github",
+  "repo": "CorentinLumineau/blackhole",
+  "steps": [
+    {
+      "run": "usage",
+      "args": [
+        "--usage",
+        ".blackhole/usage-agy.json",
+        "--host",
+        "antigravity",
+        "--now",
+        "1767225600"
+      ]
+    },
+    {
+      "run": "usage",
+      "args": [
+        "--usage",
+        ".blackhole/usage-bad.json",
+        "--host",
+        "antigravity",
+        "--now",
+        "1767225600"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "usage",
+      "args": [
+        "--host",
+        "bogus"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "pilot-comparison",
+      "args": [
+        "--prs",
+        ".blackhole/pilot-prs.json",
+        "--campaign-dir",
+        "<repo>/.blackhole",
+        "--initiative",
+        "alpha",
+        "--json"
+      ]
+    },
+    {
+      "run": "pilot-comparison",
+      "args": [
+        "--read-cap",
+        "0"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "mercure-drift-issue",
+      "args": [
+        "--campaign-dir",
+        "<repo>/.blackhole"
+      ]
+    },
+    {
+      "run": "mercure-drift-issue",
+      "args": [
+        "--campaign-dir",
+        "<repo>/.blackhole/reviewed"
+      ]
+    },
+    {
+      "run": "mercure-drift-issue",
+      "args": [
+        "--bogus",
+        "1"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "stack-native",
+      "args": [
+        "--repo-slug",
+        "acme/widgets",
+        "--child-pr",
+        "42",
+        "--parent-pr",
+        "41",
+        "--target-branch",
+        "main",
+        "--repo-root",
+        "<repo>"
+      ]
+    },
+    {
+      "run": "stack-native",
+      "args": [
+        "--repo-slug",
+        "acme/widgets",
+        "--child-pr",
+        "0",
+        "--parent-pr",
+        "41",
+        "--target-branch",
+        "main"
+      ],
+      "expect_exit": 2
+    }
+  ],
+  "assert": [
+    {
+      "golden": "trace.json",
+      "covers": [
+        "script:usage",
+        "script:pilot-comparison",
+        "script:mercure-drift-issue",
+        "script:stack-native"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "windows": [
+    { "name": "five_hour", "used_pct": 12.5, "resets_at": 1767243600 },
+    { "name": "seven_day", "used_pct": 40.0, "resets_at": 1767830400 }
+  ],
+  "observed_at": 1767225540
+}
