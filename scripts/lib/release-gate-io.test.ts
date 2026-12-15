@@ -1,0 +1,68 @@
+import { afterEach, describe, expect, test } from 'bun:test';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { execFileSync } from 'child_process';
+import { defaultIo, previousReleaseTag } from './release-gate-io.ts';
+
+const dirs: string[] = [];
+afterEach(() => {
+  while (dirs.length) fs.rmSync(dirs.pop()!, { recursive: true, force: true });
+});
+
+const gitIn = (dir: string, ...args: string[]): string =>
+  execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false', ...args], { encoding: 'utf-8' }).trim();
+
+const commit = (dir: string, file: string, subject: string): string => {
+  fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+  fs.writeFileSync(path.join(dir, file), subject);
+  gitIn(dir, 'add', '-A');
+  gitIn(dir, 'commit', '-q', '-m', subject);
+  return gitIn(dir, 'rev-parse', 'HEAD');
+};
+
+const seed = (): string => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'release-gate-cli-'));
+  dirs.push(dir);
+  gitIn(dir, 'init', '-q', '-b', 'main');
+  return dir;
+};
+
+describe('previousReleaseTag', () => {
+  test('names the newest v* tag before the release commit, including when the release commit is already tagged', () => {
+    const dir = seed();
+    commit(dir, 'a.txt', 'one');
+    gitIn(dir, 'tag', 'v1.0.0');
+    commit(dir, 'b.txt', 'two');
+    expect(previousReleaseTag(dir, 'HEAD')).toBe('v1.0.0');
+    gitIn(dir, 'tag', 'v1.1.0');
+    expect(previousReleaseTag(dir, 'v1.1.0')).toBe('v1.0.0');
+  });
+
+  test('is null when no earlier release tag exists', () => {
+    const dir = seed();
+    commit(dir, 'a.txt', 'one');
+    commit(dir, 'b.txt', 'two');
+    expect(previousReleaseTag(dir, 'HEAD')).toBeNull();
+  });
+});
+
+describe('defaultIo git reads', () => {
+  test('isAncestor and changedPaths read the real history', () => {
+    const dir = seed();
+    const first = commit(dir, 'scripts/a.ts', 'one');
+    commit(dir, 'scripts/b.ts', 'two');
+    const io = defaultIo(dir);
+    expect(io.isAncestor(first, 'HEAD')).toBe(true);
+    expect(io.isAncestor('HEAD', first)).toBe(false);
+    expect(io.changedPaths(first, 'HEAD')).toEqual(['scripts/b.ts']);
+  });
+
+  test('prBodies asks the forge nothing when no merged subject carries a PR number', async () => {
+    const dir = seed();
+    commit(dir, 'a.txt', 'one');
+    gitIn(dir, 'tag', 'v1.0.0');
+    commit(dir, 'b.txt', 'chore(release): prepare v1.1.0 [skip release]');
+    expect(await defaultIo(dir).prBodies('v1.0.0', 'HEAD')).toBe('');
+  });
+});

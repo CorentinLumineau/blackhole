@@ -246,6 +246,34 @@ one expected deny. The sandbox origin is a github.com URL that `insteadOf` rewri
 get-url origin` returns the rewritten path, so the seeded `.blackhole/config.json` pins `"forge": "github"` instead of
 relying on detection.
 
+## Release gate
+
+`bun run scripts/release.ts gate` is ADR-053 § Release gate (rules: `scripts/lib/release-gate.ts`). `validateRelease` (`scripts/release.ts`, so every cadence cut and
+`tagRelease`) runs it on the commit being tagged, and `release.yml` runs it again on the pushed tag. It prints one
+refusal per line, code first, and exits 1 on any refusal:
+
+```bash
+bun run scripts/release.ts gate [--rev <rev>] [--previous-tag <tag>]   # rev defaults to HEAD, the previous tag to the newest v* before it
+```
+
+| Code | Refuses when |
+|---|---|
+| `t2-golden` | `bun run e2e` fails (a scenario's goldens do not match) |
+| `t3-hook-verdict` | hook replay against the previous `v*` tag shows a verdict change that no merged PR body lists as `Hook-verdict:`, or the PR bodies cannot be read |
+| `t4-load` | a build tree does not load (the V-TARGET-01 load check) |
+| `coverage-baseline` | `e2e/coverage-baseline.json` still lists an uncovered unit |
+| `attestation-missing`, `attestation-invalid`, `attestation-fail` | `e2e/attestation.json` is absent, fails its schema, or records `verdict: fail` |
+| `attestation-commit`, `attestation-stale` | its `commit` is not an ancestor of the release commit, or a file under `src/`, `templates/`, `scripts/` or `fixtures/` changed since (tests and version manifests excepted) |
+| `safety` | a safety invariant passed fewer than 3 of 3 runs, or none is recorded |
+| `eval-threshold`, `flake-budget` | an eval case passed below 2/3, or more than 10% of cases passed at exactly 2/3 |
+
+The bodies come from the forge because squash merges keep the branch's commit messages, not the PR body. Not yet
+gated: the attestation's plugin version against the tag, per-case declared thresholds and the mini-campaign outcomes;
+they wait on the attestation schema change in the live tier.
+
+So a release needs a live run on the release commit's code: after the last `src/`, `templates/`, `scripts/` or
+`fixtures/` change, run § Live tier (T5) `run`, commit `e2e/attestation.json`, then cut.
+
 ## Add a scenario
 
 1. Create `e2e/scenarios/<id>/` with `scenario.json` and `seed/` (`.blackhole/config.json`, `forge.json`).

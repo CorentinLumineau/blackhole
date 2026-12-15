@@ -145,7 +145,8 @@ for plans.
 **Purpose**: `build.ts` (compiler), `verify.ts` (plugin coherence checks across compiled
 targets), `doctor.ts` (environment readiness), `campaign-status.ts` (queue dashboard),
 `review-aggregate.ts` (merges reviewer findings into the ledger), `release.ts` (tag validation and
-push library for the cadence cut), `install-verify.ts` / `forge-deps.ts` / `forge-scope.ts` (installation and forge
+push library for the cadence cut, plus `release.ts gate`, the ADR-053 e2e release gate that validate and
+`release.yml` run), `install-verify.ts` / `forge-deps.ts` / `forge-scope.ts` (installation and forge
 scope validation).
 
 **Technologies**: Bun + TypeScript, each with a co-located `*.test.ts`.
@@ -207,7 +208,9 @@ developer already has installed).
 coherence checks fail.
 
 **Environments**: Single environment — the developer's local clone. No staging/prod split;
-`scripts/release-cadence.ts` cuts the marketplace plugin release, using `scripts/release.ts` for validate, tag and push.
+`scripts/release-cadence.ts` cuts the marketplace plugin release, using `scripts/release.ts` for validate, tag and push;
+validate refuses unless `release.ts gate` passes (green e2e tiers, empty coverage baseline, fresh passing
+`e2e/attestation.json`).
 
 **Monitoring & logging**: None (no running service) — visibility is via `bun run status` (text dashboard, `--json` report, `--html` status page)
 (`scripts/campaign-status.ts`) showing the queue dashboard, and the findings ledger.
