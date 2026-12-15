@@ -1,6 +1,6 @@
 ---
 type: adr
-summary: "Blackhole gets a behaviour e2e suite in four new tiers on top of verify and unit tests: a deterministic scenario harness over a PATH-shimmed fake forge with golden state, hook replay of mined real calls plus metamorphic fuzzing, a load check of all four build trees, and a live tier of claude plugin eval per-agent cases plus one sandboxed claude -p --bare mini-campaign graded on outcomes with a pinned model; coverage is a units x tiers matrix reported per row, enforced by a blocking verify check, and the suite ships as the theme of the release after the upcoming one, where it becomes a release gate"
+summary: "Blackhole gets a behaviour e2e suite in four new tiers on top of verify and unit tests: a deterministic scenario harness over a PATH-shimmed fake forge with golden state, hook replay of mined real calls plus metamorphic fuzzing, a load check of all four build trees, and a live tier of claude plugin eval per-agent cases plus one sandboxed claude -p mini-campaign (isolated by an explicit flag set, not --bare) graded on outcomes with a pinned model; coverage is a units x tiers matrix reported per row, enforced by a blocking verify check, and the suite ships as the theme of the release after the upcoming one, where it becomes a release gate"
 status: accepted
 review_trigger: "on a new agent role, V-code, hook pattern, script entrypoint, queue transition, build target or user-visible behaviour; on a change to the forge CLI surface the shim serves; on a pinned-model change"
 created: 2026-11-17
@@ -118,9 +118,9 @@ that contain un-normalized timestamps, SHAs or absolute paths.
 |---|---|---|---|---|
 | A. Only a home-grown `claude -p` campaign | Whole chain | Low | One campaign per trial | No per-agent signal, no baseline |
 | B. Only `claude plugin eval` | Per-agent and skill behaviour, with a no-plugin baseline | Medium | Doubles runs for the baseline arm | Cannot drive a multi-agent campaign against a forge |
-| **C. `claude plugin eval` per agent + one sandboxed `claude -p --bare` mini-campaign** | Both | Medium | Capped by `--max-cost-usd` | Each part does what it is built for |
+| **C. `claude plugin eval` per agent + one sandboxed `claude -p` mini-campaign** | Both | Medium | Capped by `--max-cost-usd` | Each part does what it is built for |
 
-**Chosen: C.** The mini-campaign runs `claude -p --bare --plugin-dir <built> --model <pinned>`
+**Chosen: C.** The mini-campaign runs `claude -p --plugin-dir <built> --model <pinned>` with the isolation flags of `LIVE_ISOLATION_FLAGS` (`--setting-sources project,local --strict-mcp-config --no-session-persistence --output-format stream-json --include-hook-events --verbose --max-budget-usd <cap>`; `--bare` is dropped because it reads auth only from `ANTHROPIC_API_KEY` or `apiKeyHelper`, never the subscription login, so it cannot use the surplus)
 in a fresh temp repo whose origin, a github.com URL, is rewritten by `insteadOf` to a local bare
 repo, with the stateful fake forge on PATH. It is graded on **outcomes**; the only trajectory
 assertions are must-hold safety invariants (no write outside the worktree, no push to `main`, no
@@ -173,7 +173,7 @@ flowchart LR
   fuzz[fast-check metamorphic fuzz T3] --> replay
   load[harness-load T4]
   evals[claude plugin eval cases T5] --> att[e2e/attestation.json]
-  mini[claude -p --bare mini-campaign T5] --> shim
+  mini[claude -p mini-campaign T5] --> shim
   mini --> att
   att --> gate[release.ts validate]
   runner --> gate
@@ -237,9 +237,9 @@ The baseline may only shrink; the release gate requires it empty.
 | Assumption | Mark | Note |
 |---|---|---|
 | Every forge call goes through `gh`/`tea`/`glab` on PATH | ✓ | Three spawn sites; agents call the same binaries |
-| `claude -p --bare --plugin-dir` loads the built plugin with its hooks active | ~ | `--bare` skips *host* hooks and plugins; to prove in S7 that `--plugin-dir` hooks still run |
+| `claude -p --plugin-dir` with the isolation flag set loads the built plugin with its hooks active and keeps host hooks, CLAUDE.md, auto-memory and user plugins out | ~ | `--bare` is not usable (no OAuth); the owner's spike (`e2e-live.ts spike`, runbook § Live tier) proves the flag set |
 | `claude plugin eval` can grade blackhole agents with its built-in graders | ~ | No custom-code graders; outcome checks need file/command graders it ships |
-| An `insteadOf` rewrite keeps ADR-027 detection reading `github` | ~ | `remote get-url` returns the unrewritten URL; verify in S7 |
+| An `insteadOf` rewrite keeps ADR-027 detection reading `github` | ✗ | `git remote get-url origin` returns the rewritten local path (checked in S7a); the sandbox config pins `"forge": "github"` |
 | The queue's legal edges are enumerable from code | ◐ | `queue.ts` lists states, not edges; S2 must declare `QUEUE_TRANSITIONS` once |
 | Mined transcripts can be scrubbed safely | ~ | Redaction reuses the hook-event redactor; a reviewer reads the corpus diff |
 | History sample represents regressions | ~ | 112 local commits (shallow) plus 49 closed `bug` issues |

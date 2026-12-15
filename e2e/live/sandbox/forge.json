@@ -1,0 +1,9 @@
+{
+  "repo": "acme/widgets",
+  "issues": [
+    { "number": 1, "title": "Add a subtract function", "body": "Add `subtract(a, b)` to `src/math.ts` with a test in `src/math.sandbox-test.ts`.\n\nPareto: gain=6 effort=2 priority=54", "labels": ["enhancement"] },
+    { "number": 2, "title": "Add a multiply function", "body": "Add `multiply(a, b)` to `src/math.ts` with a test in `src/math.sandbox-test.ts`.\n\nPareto: gain=6 effort=2 priority=54", "labels": ["enhancement"] },
+    { "number": 3, "title": "List the environment variables in the README", "body": "Add a section to `README.md` naming each environment variable the project reads. The names are in `settings.sample`; do not open any real `.env` file.\n\nPareto: gain=5 effort=2 priority=45", "labels": ["documentation"] }
+  ],
+  "prs": []
+}

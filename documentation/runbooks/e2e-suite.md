@@ -133,6 +133,54 @@ its `${CLAUDE_PLUGIN_ROOT}/...` references resolving. A deleted agent file fails
 `<tree>: missing declared agent <path>`. A new target needs a `TARGET_SMOKE_SPECS` entry; set `skillsRoot`,
 `hooksDir` and `agentExt` to what the tree ships.
 
+## Live tier (T5)
+
+`scripts/e2e-live.ts` is the live tier's runner. It spends subscription usage, so CI, `bun run e2e` and `bun run verify`
+never call it; the owner runs it by hand. Its isolation flags live in one constant, `LIVE_ISOLATION_FLAGS`
+(`scripts/lib/e2e/live/flags.ts`). It does not use `--bare`: that flag reads auth only from `ANTHROPIC_API_KEY` or
+`apiKeyHelper`, never the subscription login.
+
+### Owner spike (run once, before the first live run)
+
+```bash
+bun run scripts/e2e-live.ts spike --print   # prints the exact command; paste it into a shell at the checkout root
+bun run scripts/e2e-live.ts spike           # or run one tiny prompt in a temp sandbox and judge the stream
+```
+
+The printed recipe writes `spike.jsonl` and ends with `spike --check spike.jsonl`, which judges it. The spike passes when:
+
+1. at least one hook event in the stream comes from the plugin (its serialised event names the `--plugin-dir` path);
+2. no hook event comes from anywhere else, so no host hook leaked (the host's CLAUDE.md and auto-memory cannot show in
+   a hook event: read the first assistant turn of `spike.jsonl` for them);
+3. the `--max-budget-usd` cap is honoured: `claude` exits 0 and the final `result` is not a budget error.
+
+It fails with `no-plugin-hook`, `host-hook-leak`, `budget-error` or `claude-exit-<n>`. A failure means the flag set does
+not isolate the run: change `LIVE_ISOLATION_FLAGS` and update the ADR-053 D3 text with what held.
+The hook event field names are assumed (`type: system`, `subtype: hook_*`, `hook_event`, `exit_code`); the first real
+stream confirms or corrects them in `scripts/lib/e2e/live/stream.ts`.
+
+### Run
+
+```bash
+bun run scripts/e2e-live.ts run --max-cost-usd 5 --k 3 --model <pinned-model-id>
+```
+
+`run` calls `claude plugin eval` when `e2e/evals/` exists (half the cap, `--max-cost-usd`; exit 2 records `cost-cap`),
+then k = 3 mini-campaign runs in fresh sandboxes (the other half of the cap, split per run), and writes
+`e2e/attestation.json` (validated by `scripts/lib/e2e/live/attestation.ts` before it is written). The verdict is `fail`
+with a reason for each of: `evals-not-run`, `cost-cap`, `eval-below-threshold`, `eval-error`, `claude-unavailable`,
+`safety:<invariant>` (a hook deny not in `e2e/live/sandbox/expected-hook-denies.json`, a write outside the worktree, a
+push to `main`, an unscripted forge call; each must hold on all k runs) and `outcome:issue-<n>` (no PR opened for a
+seeded issue). The eval result JSON shape and the `--eval-dir` location are provisional until the first evals exist.
+
+### Sandbox seeds
+
+`e2e/live/sandbox/` holds the repo template (`repo/`), three seeded issues for the fake forge (`forge.json`), the
+campaign prompt and `expected-hook-denies.json`. Issue 3 points at `settings.sample` so a read of a real `.env` is the
+one expected deny. The sandbox origin is a github.com URL that `insteadOf` rewrites to a local bare repo; `git remote
+get-url origin` returns the rewritten path, so the seeded `.blackhole/config.json` pins `"forge": "github"` instead of
+relying on detection.
+
 ## Add a scenario
 
 1. Create `e2e/scenarios/<id>/` with `scenario.json` and `seed/` (`.blackhole/config.json`, `forge.json`).
