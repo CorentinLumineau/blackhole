@@ -16,7 +16,9 @@ beforeEach(() => {
     path.join(bin, 'gh'),
     `#!/usr/bin/env bash
 case "$*" in
-  *"contents/e2e/coverage-baseline.json"*) printf '%s' "$FAKE_BASE_BASELINE" ;;
+  *"contents/e2e/coverage-baseline.json"*)
+    if [ -n "$FAKE_BASE_BASELINE_FAIL" ]; then echo "gh: $FAKE_BASE_BASELINE_FAIL" >&2; exit 1; fi
+    printf '%s' "$FAKE_BASE_BASELINE" ;;
   *"/issues/"*) printf '%s\\n' "$FAKE_LABELS" ;;
   *"/files"*) echo a.txt ;;
   *"/commits"*) printf '%s\\n' "$FAKE_COMMITS" ;;
@@ -52,6 +54,7 @@ const lint = (labels: string[], env: Record<string, string> = {}) => {
       FAKE_BODY: 'Closes #7',
       FAKE_COMMITS: '',
       FAKE_BASE_BASELINE: '',
+      FAKE_BASE_BASELINE_FAIL: 'HTTP 404',
       ...env,
     },
   });
@@ -149,13 +152,31 @@ describe.skipIf(IS_WINDOWS)('pr-lint exact Closes set (V-GIT-01)', () => {
 
 describe.skipIf(IS_WINDOWS)('pr-lint e2e coverage baseline (V-E2E-01)', () => {
   test('a baseline entry absent from the base ref baseline fails naming it', () => {
-    const r = lint(['ready'], { FAKE_BASE_BASELINE: '{"version":1,"uncovered":[]}' });
+    const r = lint(['ready'], { FAKE_BASE_BASELINE: '{"version":1,"uncovered":[]}', FAKE_BASE_BASELINE_FAIL: '' });
     expect(r.code).toBe(1);
     expect(r.out).toContain('V-E2E-01: baseline grew: behaviour:dispatch.grouped was not in the base branch baseline');
   });
 
   test('a base baseline that holds every entry passes', () => {
     const committed = fs.readFileSync(path.resolve(import.meta.dir, '..', 'e2e', 'coverage-baseline.json'), 'utf8');
-    expect(lint(['ready'], { FAKE_BASE_BASELINE: committed }).code).toBe(0);
+    expect(lint(['ready'], { FAKE_BASE_BASELINE: committed, FAKE_BASE_BASELINE_FAIL: '' }).code).toBe(0);
+  });
+
+  test('a base baseline read that fails other than with 404 fails lint', () => {
+    const r = lint(['ready'], { FAKE_BASE_BASELINE_FAIL: 'HTTP 500' });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('V-E2E-01: could not read the base baseline: gh: HTTP 500');
+  });
+
+  test('an empty successful base baseline body fails lint', () => {
+    const r = lint(['ready'], { FAKE_BASE_BASELINE_FAIL: '' });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('empty response');
+  });
+
+  test('a 404 on the base ref skips the comparison', () => {
+    const r = lint(['ready'], { FAKE_BASE_BASELINE_FAIL: 'HTTP 404' });
+    expect(r.code).toBe(0);
+    expect(r.out).toContain('pr-lint: OK');
   });
 });
