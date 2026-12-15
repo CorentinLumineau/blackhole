@@ -10,10 +10,11 @@ import { makeTempDir } from './lib/fs.ts';
 import { compareGolden } from './lib/e2e/golden.ts';
 import { listScenarios, runScenario, SCENARIOS_DIR } from './lib/e2e/runner.ts';
 
-const withScenariosCopy = async (fn: (root: string) => Promise<void>) => {
+const withScenariosCopy = async (fn: (root: string) => Promise<void>, ids?: string[]) => {
   const root = makeTempDir('e2e-cli');
   try {
-    fs.cpSync(SCENARIOS_DIR, root, { recursive: true });
+    if (ids) for (const id of ids) fs.cpSync(path.join(SCENARIOS_DIR, id), path.join(root, id), { recursive: true });
+    else fs.cpSync(SCENARIOS_DIR, root, { recursive: true });
     await fn(root);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
@@ -59,11 +60,15 @@ describe('singleton-dispatch pins today\'s behaviour', () => {
 });
 
 describe('bun run e2e', () => {
+  // Over a two-scenario copy: the per-scenario tests above already run every committed scenario once, so a
+  // whole-suite run here would only repeat them and grow with the suite past any fixed timeout.
   test('prints one ok line per scenario and exits 0', async () => {
-    const { code, lines } = await captureLog(() => runCli([]));
-    expect(code).toBe(0);
-    expect(lines).toEqual(listScenarios().map((id) => `ok ${id}`));
-  }, 30_000);
+    await withScenariosCopy(async (root) => {
+      const { code, lines } = await captureLog(() => runCli([], root));
+      expect(code).toBe(0);
+      expect(lines).toEqual(['ok ingest-new-issue', 'ok singleton-dispatch']);
+    }, ['singleton-dispatch', 'ingest-new-issue']);
+  });
 
   test('a changed golden value fails the matching scenario with a diff naming the field', async () => {
     await withScenariosCopy(async (root) => {
