@@ -1,0 +1,12 @@
+{
+  "repo": "acme/widgets",
+  "issues": [
+    {
+      "number": 31,
+      "title": "feat: add widget cache",
+      "state": "open",
+      "labels": ["blackhole/backlog", "ready", "pareto:P2"]
+    }
+  ],
+  "prs": []
+}
