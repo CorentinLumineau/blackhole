@@ -1,0 +1,49 @@
+{
+  "refreshed_at": "2026-01-02T12:00:00.000Z",
+  "user_queue_order": [31, 32],
+  "issues": {
+    "31": {
+      "title": "Add widget cache",
+      "phase": "implement",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": ["src/cache.ts"],
+      "size": "s",
+      "labels": ["blackhole/backlog", "size:s", "pareto:P2"],
+      "milestone": "M1",
+      "epic_parent": null,
+      "ac_count": 2,
+      "pareto": {
+        "gain": 6,
+        "effort": 3,
+        "priority": 48
+      }
+    },
+    "32": {
+      "title": "Add cache invalidation",
+      "phase": "implement",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": ["src/cache.ts"],
+      "size": "s",
+      "labels": ["blackhole/backlog", "size:s", "pareto:P3"],
+      "milestone": "M1",
+      "epic_parent": null,
+      "ac_count": 2,
+      "pareto": {
+        "gain": 5,
+        "effort": 3,
+        "priority": 40
+      }
+    }
+  },
+  "in_flight": []
+}
