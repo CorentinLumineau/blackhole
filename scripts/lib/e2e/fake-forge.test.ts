@@ -87,6 +87,19 @@ describe('the real GitHubForgeAdapter through the gh shim', () => {
     );
   });
 
+  test('gh pr view with no number, run in a checkout, reads the PR of the checked-out branch', async () => {
+    await withShim({ ...seeded(1), prs: [{ number: 9, title: 'PR', head: { ref: 'feat', sha: 'a'.repeat(40), repo: { full_name: 'acme/widgets' } } }] }, async ({ statePath }) => {
+      const repo = path.join(path.dirname(statePath), 'checkout');
+      fs.mkdirSync(repo);
+      const git = (...args: string[]) => spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8' });
+      git('init', '-q', '-b', 'feat');
+      const gh = (cwd: string) => spawnSync('gh', ['pr', 'view', '--json', 'url'], { cwd, env: process.env, encoding: 'utf8' });
+      expect(JSON.parse(gh(repo).stdout).url).toBe('https://github.com/acme/widgets/pull/9');
+      git('checkout', '-q', '-b', 'other');
+      expect(gh(repo)).toMatchObject({ status: 1, stderr: 'no pull requests found for branch "other"\n' });
+    });
+  });
+
   test('an unsupported call exits 97, is logged, and surfaces as an adapter error', async () => {
     await withShim({ ...seeded(1), prs: [{ number: 9, title: 'PR' }] }, async ({ logPath }) => {
       const adapter = new GitHubForgeAdapter('acme/widgets');
@@ -316,6 +329,17 @@ describe('handle: gh porcelain routed to the REST handlers', () => {
     const result = handle(seeded(2), ['api', 'repos/:owner/:repo/issues']);
     expect(result.status).toBe(0);
     expect((JSON.parse(result.stdout) as Array<{ number: number }>).map((i) => i.number)).toEqual([1, 2]);
+  });
+
+  test('pr view with no number reads the open PR of the current branch, and --json url carries its url', () => {
+    const created = handle(seeded(1), ['pr', 'create', '--title', 'T', '--body', 'Closes #1', '--head', 'feat']).state;
+    const view = handle(created, ['pr', 'view', '--json', 'url'], '', { branch: 'feat' });
+    expect(view.status).toBe(0);
+    expect(JSON.parse(view.stdout)).toMatchObject({ number: 3, url: 'https://github.com/acme/widgets/pull/3' });
+    const none = handle(created, ['pr', 'view', '--json', 'url'], '', { branch: 'other' });
+    expect(none).toMatchObject({ status: 1, stderr: 'no pull requests found for branch "other"\n' });
+    expect(none.write).toBeUndefined();
+    expect(handle(created, ['pr', 'view', '--json', 'url'])).toMatchObject({ status: UNSCRIPTED_STATUS });
   });
 
   test('a porcelain command outside the subset stays unscripted', () => {

@@ -207,7 +207,9 @@ const porcelain = (state: ForgeState, argv: string[]): Porcelain | null => {
     return { argv: ['api', '-X', 'GET', `${base}/issues?${query}`], stdin: '', render: asJson ? raw : text };
   }
   if (group === 'pr' && verb === 'view' && number) {
-    return { argv: ['api', '-X', 'GET', `${base}/pulls/${number}`], stdin: '', render: raw };
+    const fields = (flagValue(rest, '--json', '--json') ?? '').split(',');
+    const withUrl = (stdout: string): string => `${JSON.stringify({ ...JSON.parse(stdout), url: prUrl(state, Number(number)) })}\n`;
+    return { argv: ['api', '-X', 'GET', `${base}/pulls/${number}`], stdin: '', render: fields.includes('url') ? withUrl : raw };
   }
   if (group === 'pr' && verb === 'list') {
     const wanted = flagValue(rest, '--state', '-s') ?? 'open';
@@ -227,10 +229,24 @@ const porcelain = (state: ForgeState, argv: string[]): Porcelain | null => {
   return null;
 };
 
+/** What `gh` reads from the checkout it runs in: `branch` is the current branch, which `gh pr view` with no number resolves. */
+export type ForgeContext = { branch?: string };
+
+/** `gh pr view` with no number targets the open PR whose head is the current branch, and exits 1 when there is none. */
+const resolveBranchPr = (state: ForgeState, args: string[], ctx: ForgeContext): string[] | HandleResult => {
+  const [group, verb, ...rest] = args;
+  if (group !== 'pr' || verb !== 'view' || rest.some((a) => /^\d+$/.test(a)) || ctx.branch === undefined) return args;
+  const pr = state.prs.map((p) => prRow(p, state.repo)).find((row) => row.head.ref === ctx.branch && row.state === 'open');
+  if (!pr) return { state, status: 1, stdout: '', stderr: `no pull requests found for branch "${ctx.branch}"\n` };
+  return [group, verb, String(pr.number), ...rest];
+};
+
 /** Answers one `gh` argv against `state`; a mutating call returns the new state and a `write` for the log. */
-export function handle(state: ForgeState, argv: string[], stdin = ''): HandleResult {
+export function handle(state: ForgeState, argv: string[], stdin = '', ctx: ForgeContext = {}): HandleResult {
   if (argv[0] !== 'api') {
-    const mapped = porcelain(state, argv.filter((a, i, all) => !REPO_FLAGS.has(a) && !REPO_FLAGS.has(all[i - 1])));
+    const args = resolveBranchPr(state, argv.filter((a, i, all) => !REPO_FLAGS.has(a) && !REPO_FLAGS.has(all[i - 1])), ctx);
+    if (!Array.isArray(args)) return args;
+    const mapped = porcelain(state, args);
     if (!mapped) return unscripted(state, argv);
     const res = handle(state, mapped.argv, mapped.stdin);
     return res.status === 0 ? { ...res, stdout: mapped.render(res.stdout) } : res;
