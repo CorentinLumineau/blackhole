@@ -32,6 +32,7 @@ const fakeIo = (over: Fake = {}): ReleaseGateIo => {
   const files: Record<string, string | null> = {
     [COVERAGE_BASELINE_REL]: JSON.stringify({ version: 1, uncovered: [] }),
     [ATTESTATION_REL]: JSON.stringify(passingAttestation()),
+    'package.json': JSON.stringify({ name: 'blackhole', version: '1.12.0' }),
     ...over.files,
   };
   return {
@@ -142,6 +143,35 @@ describe('releaseGateRefusals', () => {
     expect(await codes(fakeIo({ files: { [ATTESTATION_REL]: JSON.stringify(none) } }))).toEqual(['safety']);
   });
 
+  test('refuses when the attestation ran another plugin version than the release, failing closed on an unreadable package.json', async () => {
+    const older = passingAttestation({ plugin_version: '1.11.0' });
+    expect(await refusals(fakeIo({ files: { [ATTESTATION_REL]: JSON.stringify(older) } }))).toEqual([
+      'version: the attestation ran plugin 1.11.0, the release is 1.12.0',
+    ]);
+    expect(await refusals(fakeIo({ files: { 'package.json': null } }))).toEqual(['version: package.json at HEAD has no version']);
+    expect(await refusals(fakeIo({ files: { 'package.json': '{"name":"blackhole"}' } }))).toEqual(['version: package.json at HEAD has no version']);
+    expect(await refusals(fakeIo({ files: { 'package.json': 'not json' } }))).toEqual(['version: package.json at HEAD has no version']);
+  });
+
+  test('refuses a mini-campaign outcome below 2 of 3 runs and an attestation that records none; 2 of 3 passes', async () => {
+    const twoOfThree = passingAttestation({ mini_campaign: [{ id: 'queue-drained', passes: 2, runs: 3, pass: true }] });
+    expect(await refusals(fakeIo({ files: { [ATTESTATION_REL]: JSON.stringify(twoOfThree) } }))).toEqual([]);
+    const oneOfThree = passingAttestation({
+      mini_campaign: [
+        { id: 'issue-1', passes: 3, runs: 3, pass: true },
+        { id: 'queue-drained', passes: 1, runs: 3, pass: false },
+      ],
+      verdict: 'fail',
+      fail_reasons: ['queue-drained'],
+    });
+    expect(await refusals(fakeIo({ files: { [ATTESTATION_REL]: JSON.stringify(oneOfThree) } }))).toEqual([
+      'attestation-fail: the live run failed (queue-drained)',
+      'mini-campaign: queue-drained held in 1/3 runs, needs 2/3',
+    ]);
+    const none = passingAttestation({ mini_campaign: [], verdict: 'fail', fail_reasons: ['no-outcome'] });
+    expect(await codes(fakeIo({ files: { [ATTESTATION_REL]: JSON.stringify(none) } }))).toEqual(['attestation-fail', 'mini-campaign']);
+  });
+
   test('refuses on an eval case below its threshold', async () => {
     const att = passingAttestation({ evals: { status: 'ran', ablation: 'none', cases: [{ name: 'reviewer/x', score: 0.33, pass_rate: 1 / 3, baseline_delta: null }] } });
     expect(await refusals(fakeIo({ files: { [ATTESTATION_REL]: JSON.stringify(att) } }))).toEqual(['eval-threshold: reviewer/x passed 33%, needs 67%']);
@@ -160,13 +190,13 @@ describe('releaseGateRefusals', () => {
     expect(await refusals(fakeIo({ files: { [ATTESTATION_REL]: JSON.stringify(att) } }))).toEqual(['baseline-arm: reviewer/x scored below the no-plugin arm (delta -0.33)']);
   });
 
-  test('reads the attestation and the baseline at the gated revision', async () => {
+  test('reads the attestation, the baseline and package.json at the gated revision', async () => {
     const asked: string[] = [];
     const io = fakeIo();
     const read = io.readFile;
     io.readFile = (rel, rev) => (asked.push(`${rev}:${rel}`), read(rel, rev));
     await releaseGateRefusals({ rev: 'abc123', previousTag: null }, io);
-    expect(asked).toEqual([`abc123:${COVERAGE_BASELINE_REL}`, `abc123:${ATTESTATION_REL}`]);
+    expect(asked).toEqual([`abc123:${COVERAGE_BASELINE_REL}`, `abc123:${ATTESTATION_REL}`, 'abc123:package.json']);
   });
 
   test('replays without a base when there is no previous tag, and reads no PR body', async () => {

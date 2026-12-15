@@ -1,6 +1,6 @@
 import { VERSIONED_MANIFESTS } from './build/manifests.ts';
 import { parseListed, type Change } from './e2e/hook-replay.ts';
-import { ATTESTATION_K, validateAttestation, type Attestation } from './e2e/live/attestation.ts';
+import { ATTESTATION_K, OUTCOME_MIN_PASSES, validateAttestation, type Attestation } from './e2e/live/attestation.ts';
 
 // The ADR-053 § Release gate: what the e2e tiers must show before a release commit may be tagged.
 // T0/T1 (`bun run verify`, `bun test`) stay where they were; this module adds T2-T5 and coverage.
@@ -86,6 +86,25 @@ const safetyRefusals = (att: Attestation): string[] => {
     .map((inv) => `safety: ${inv.id} passed ${inv.passes}/${inv.runs}, needs ${ATTESTATION_K}/${ATTESTATION_K}`);
 };
 
+const miniCampaignRefusals = (att: Attestation): string[] => {
+  if (att.mini_campaign.length === 0) return ['mini-campaign: the attestation records no outcome'];
+  return att.mini_campaign
+    .filter((o) => o.passes < OUTCOME_MIN_PASSES)
+    .map((o) => `mini-campaign: ${o.id} held in ${o.passes}/${o.runs} runs, needs ${OUTCOME_MIN_PASSES}/${ATTESTATION_K}`);
+};
+
+/** `validateRelease` pins package.json to the tag, so matching it is ADR-053's "plugin_version equals the tag". */
+const versionRefusals = (att: Attestation, rev: string, io: ReleaseGateIo): string[] => {
+  let version: unknown;
+  try {
+    version = (JSON.parse(io.readFile('package.json', rev) ?? 'null') as { version?: unknown } | null)?.version;
+  } catch {
+    version = undefined;
+  }
+  if (typeof version !== 'string' || !version) return [`version: package.json at ${rev} has no version`];
+  return att.plugin_version === version ? [] : [`version: the attestation ran plugin ${att.plugin_version}, the release is ${version}`];
+};
+
 const evalRefusals = (att: Attestation): string[] => {
   if (att.evals.status !== 'ran') return [];
   const cases = att.evals.cases;
@@ -121,7 +140,7 @@ const attestationRefusals = (text: string | null, rev: string, io: ReleaseGateIo
     const stale = io.changedPaths(att.commit, rev).filter(isGatedChange);
     if (stale.length) out.push(`attestation-stale: changed since the attested commit: ${stale.join(', ')}`);
   }
-  return [...out, ...safetyRefusals(att), ...evalRefusals(att)];
+  return [...out, ...versionRefusals(att, rev, io), ...safetyRefusals(att), ...miniCampaignRefusals(att), ...evalRefusals(att)];
 };
 
 const hookReplayRefusals = async (rev: string, previousTag: string | null, io: ReleaseGateIo): Promise<string[]> => {
