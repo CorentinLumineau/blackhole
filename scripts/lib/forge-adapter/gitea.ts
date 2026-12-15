@@ -45,7 +45,7 @@ type GiteaApiIssueRow = {
   number: number;
   title: string;
   body?: string | null;
-  labels?: Array<{ name: string }> | null;
+  labels?: Array<{ id?: number; name: string }> | null;
   milestone?: { title: string } | null;
   state?: string;
   updated_at?: string | null;
@@ -430,12 +430,22 @@ export class GiteaForgeAdapter implements ForgeAdapter {
   }
 
   async labelRemove(entity: { type: 'issue' | 'pr'; number: number }, labels: string[]): Promise<void> {
-    this.removeLabels(entity, labels, this.labelIndex());
+    this.removeLabels(entity, labels);
   }
 
-  private removeLabels(entity: { type: 'issue' | 'pr'; number: number }, labels: string[], index: LabelIndex): void {
+  /**
+   * Detaches by the ids the issue itself carries, not by the repo listing: under duplicate names
+   * (see `listLabels`) an issue may carry any copy, or several, and each must go.
+   */
+  private removeLabels(entity: { type: 'issue' | 'pr'; number: number }, labels: string[]): void {
     if (labels.length === 0) return;
-    for (const id of this.labelIds(labels, index)) runGtApiJson('DELETE', `repos/${this.apiSlug()}/issues/${entity.number}/labels/${id}`);
+    const wanted = new Set(labels);
+    const row = runGtApiJson<GiteaApiIssueRow>('GET', `repos/${this.apiSlug()}/issues/${entity.number}`).data;
+    for (const label of row.labels ?? []) {
+      if (wanted.has(label.name) && typeof label.id === 'number') {
+        runGtApiJson('DELETE', `repos/${this.apiSlug()}/issues/${entity.number}/labels/${label.id}`);
+      }
+    }
   }
 
   // CI is the combined commit status of the PR's head commit, read through the REST API (`gt pr
@@ -514,7 +524,7 @@ export class GiteaForgeAdapter implements ForgeAdapter {
       },
       ensureLabel: async (label, spec) => this.ensureLabel(label, spec, index),
       labelAdd: async (target, label) => this.addLabels(target, [label], index),
-      labelRemove: async (target, label) => this.removeLabels(target, [label], index),
+      labelRemove: async (target, label) => this.removeLabels(target, [label]),
     };
   }
 
@@ -538,7 +548,7 @@ export class GiteaForgeAdapter implements ForgeAdapter {
       prActivity: async (issue) => latestClosingPrActivity(this.listPrsRest('open', 100), issue),
       ensureLabel: async (label) => this.ensureLabel(label, undefined, index),
       labelAdd: async (issue, label) => this.addLabels({ type: 'issue', number: issue }, [label], index),
-      labelRemove: async (issue, label) => this.removeLabels({ type: 'issue', number: issue }, [label], index),
+      labelRemove: async (issue, label) => this.removeLabels({ type: 'issue', number: issue }, [label]),
       assign: async (issue, user, current) => setAssignees(issue, [...current, user]),
       unassign: async (issue, user, current) => setAssignees(issue, current.filter((a) => a !== user)),
     };
