@@ -1,0 +1,132 @@
+[
+  {
+    "step": 1,
+    "kind": "run",
+    "name": "validate-worker-json",
+    "args": [
+      "--role",
+      "planner",
+      "--file",
+      ".blackhole/returns/planner.json"
+    ],
+    "exit": 0,
+    "stdout": ""
+  },
+  {
+    "step": 2,
+    "kind": "run",
+    "name": "validate-worker-json",
+    "args": [
+      "--role",
+      "implementer",
+      "--file",
+      ".blackhole/returns/implementer.json"
+    ],
+    "exit": 0,
+    "stdout": ""
+  },
+  {
+    "step": 3,
+    "kind": "run",
+    "name": "validate-worker-json",
+    "args": [
+      "--role",
+      "reviewer",
+      "--file",
+      ".blackhole/returns/reviewer.json"
+    ],
+    "exit": 0,
+    "stdout": ""
+  },
+  {
+    "step": 4,
+    "kind": "run",
+    "name": "validate-worker-json",
+    "args": [
+      "--role",
+      "router",
+      "--file",
+      ".blackhole/returns/router.json"
+    ],
+    "exit": 0,
+    "stdout": ""
+  },
+  {
+    "step": 5,
+    "kind": "run",
+    "name": "validate-worker-json",
+    "args": [
+      "--role",
+      "investigator",
+      "--file",
+      ".blackhole/returns/investigator.json"
+    ],
+    "exit": 0,
+    "stdout": ""
+  },
+  {
+    "step": 6,
+    "kind": "run",
+    "name": "validate-worker-json",
+    "args": [
+      "--role",
+      "hunter",
+      "--file",
+      ".blackhole/returns/hunter.json"
+    ],
+    "exit": 0,
+    "stdout": ""
+  },
+  {
+    "step": 7,
+    "kind": "run",
+    "name": "validate-worker-json",
+    "args": [
+      "--role",
+      "implementer",
+      "--file",
+      ".blackhole/returns/implementer-both-pr-issue.json"
+    ],
+    "exit": 1,
+    "stdout": ""
+  },
+  {
+    "step": 8,
+    "kind": "run",
+    "name": "validate-worker-json",
+    "args": [
+      "--role",
+      "reviewer",
+      "--file",
+      ".blackhole/returns/reviewer-missing-findings.json"
+    ],
+    "exit": 1,
+    "stdout": ""
+  },
+  {
+    "step": 9,
+    "kind": "run",
+    "name": "decision-log-append",
+    "args": [
+      "--records-file",
+      ".blackhole/returns/decision-records-invalid.json",
+      "--log",
+      ".blackhole/decision-log.md"
+    ],
+    "exit": 1,
+    "stdout": ""
+  },
+  {
+    "step": 10,
+    "kind": "run",
+    "name": "decision-log-append",
+    "args": [
+      "--records-file",
+      ".blackhole/returns/decision-records-valid.json",
+      "--log",
+      ".blackhole/decision-log.md"
+    ],
+    "exit": 0,
+    "stdout": "appended=1 skipped=0\n"
+  }
+]

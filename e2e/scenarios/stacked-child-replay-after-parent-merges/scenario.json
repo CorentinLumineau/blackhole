@@ -24,6 +24,19 @@
       "run": "forge-sync"
     },
     {
+      "run": "stack-repair",
+      "args": [
+        "parent-landed",
+        "--repo-slug",
+        "acme/widgets",
+        "--forge",
+        "github",
+        "--parent-pr",
+        "13"
+      ],
+      "expect_exit": 1
+    },
+    {
       "forge_event": "check-run",
       "pr": 13,
       "name": "ci",
@@ -41,12 +54,34 @@
       "merge_method": "squash"
     },
     {
+      "run": "stack-repair",
+      "args": [
+        "parent-landed",
+        "--repo-slug",
+        "acme/widgets",
+        "--forge",
+        "github",
+        "--parent-pr",
+        "13"
+      ],
+      "expect_exit": 0
+    },
+    {
       "forge_event": "rebase",
       "pr": 14,
       "base": "main"
     },
     {
       "run": "forge-sync"
+    }
+  ],
+  "assert": [
+    {
+      "golden": "trace.json",
+      "covers": [
+        "script:stack-repair",
+        "behaviour:stacking.child-replay-after-parent-merge"
+      ]
     }
   ]
 }

@@ -1,0 +1,11 @@
+{
+  "decision_records": [
+    {
+      "pr": 42,
+      "kind": "approach",
+      "touch_paths": ["scripts/decision-log-append.ts"],
+      "decision": "Validate record shape before appending",
+      "why": "Keeps decision log rows well-formed"
+    }
+  ]
+}

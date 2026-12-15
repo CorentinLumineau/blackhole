@@ -1,0 +1,60 @@
+{
+  "id": "worker-return-per-role",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [
+    {
+      "run": "validate-worker-json",
+      "args": ["--role", "planner", "--file", ".blackhole/returns/planner.json"]
+    },
+    {
+      "run": "validate-worker-json",
+      "args": ["--role", "implementer", "--file", ".blackhole/returns/implementer.json"]
+    },
+    {
+      "run": "validate-worker-json",
+      "args": ["--role", "reviewer", "--file", ".blackhole/returns/reviewer.json"]
+    },
+    {
+      "run": "validate-worker-json",
+      "args": ["--role", "router", "--file", ".blackhole/returns/router.json"]
+    },
+    {
+      "run": "validate-worker-json",
+      "args": ["--role", "investigator", "--file", ".blackhole/returns/investigator.json"]
+    },
+    {
+      "run": "validate-worker-json",
+      "args": ["--role", "hunter", "--file", ".blackhole/returns/hunter.json"]
+    },
+    {
+      "run": "validate-worker-json",
+      "args": ["--role", "implementer", "--file", ".blackhole/returns/implementer-both-pr-issue.json"],
+      "expect_exit": 1
+    },
+    {
+      "run": "validate-worker-json",
+      "args": ["--role", "reviewer", "--file", ".blackhole/returns/reviewer-missing-findings.json"],
+      "expect_exit": 1
+    },
+    {
+      "run": "decision-log-append",
+      "args": ["--records-file", ".blackhole/returns/decision-records-invalid.json", "--log", ".blackhole/decision-log.md"],
+      "expect_exit": 1
+    },
+    {
+      "run": "decision-log-append",
+      "args": ["--records-file", ".blackhole/returns/decision-records-valid.json", "--log", ".blackhole/decision-log.md"]
+    }
+  ],
+  "assert": [
+    {
+      "golden": "trace.json",
+      "covers": [
+        "script:validate-worker-json",
+        "script:decision-log-append",
+        "behaviour:worker-return.per-role-validation"
+      ]
+    }
+  ]
+}

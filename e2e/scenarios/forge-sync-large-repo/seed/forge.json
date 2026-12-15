@@ -1,0 +1,67 @@
+{
+  "repo": "acme/widgets",
+  "issues": [
+    {
+      "number": 1,
+      "title": "Large payload issue 1",
+      "body": "Pareto: gain=6 effort=2 priority=54",
+      "body_pad_bytes": 300000,
+      "labels": ["enhancement"]
+    },
+    {
+      "number": 2,
+      "title": "Large payload issue 2",
+      "body": "Pareto: gain=6 effort=2 priority=54",
+      "body_pad_bytes": 300000,
+      "labels": ["enhancement"]
+    },
+    {
+      "number": 3,
+      "title": "Large payload issue 3",
+      "body": "Pareto: gain=6 effort=2 priority=54",
+      "body_pad_bytes": 300000,
+      "labels": ["enhancement"]
+    },
+    {
+      "number": 4,
+      "title": "Large payload issue 4",
+      "body": "Pareto: gain=6 effort=2 priority=54",
+      "body_pad_bytes": 300000,
+      "labels": ["enhancement"]
+    }
+  ],
+  "prs": [
+    {
+      "number": 101,
+      "title": "Resolve #1",
+      "body": "Closes #1",
+      "body_pad_bytes": 300000,
+      "head": { "ref": "blackhole/issue-1", "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "repo": { "full_name": "acme/widgets" } },
+      "base": { "ref": "main", "repo": { "full_name": "acme/widgets" } }
+    },
+    {
+      "number": 102,
+      "title": "Resolve #2",
+      "body": "Closes #2",
+      "body_pad_bytes": 300000,
+      "head": { "ref": "blackhole/issue-2", "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "repo": { "full_name": "acme/widgets" } },
+      "base": { "ref": "main", "repo": { "full_name": "acme/widgets" } }
+    },
+    {
+      "number": 103,
+      "title": "Resolve #3",
+      "body": "Closes #3",
+      "body_pad_bytes": 300000,
+      "head": { "ref": "blackhole/issue-3", "sha": "cccccccccccccccccccccccccccccccccccccccc", "repo": { "full_name": "acme/widgets" } },
+      "base": { "ref": "main", "repo": { "full_name": "acme/widgets" } }
+    },
+    {
+      "number": 104,
+      "title": "Resolve #4",
+      "body": "Closes #4",
+      "body_pad_bytes": 300000,
+      "head": { "ref": "blackhole/issue-4", "sha": "dddddddddddddddddddddddddddddddddddddddd", "repo": { "full_name": "acme/widgets" } },
+      "base": { "ref": "main", "repo": { "full_name": "acme/widgets" } }
+    }
+  ]
+}
