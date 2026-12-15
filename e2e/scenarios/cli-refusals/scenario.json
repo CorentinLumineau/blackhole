@@ -1,0 +1,126 @@
+{
+  "id": "cli-refusals",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [
+    {
+      "run": "run-context",
+      "args": [
+        "--tools",
+        "agent",
+        "--bogus",
+        "x"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "run-context",
+      "args": [],
+      "expect_exit": 2
+    },
+    {
+      "run": "run-context",
+      "args": [
+        "--tools",
+        "agent,hammer"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "run-context",
+      "args": [
+        "--tools",
+        "agent",
+        "--host",
+        "nowhere"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "run-context",
+      "args": [
+        "--tools",
+        "agent",
+        "--surface",
+        "moon"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "run-context",
+      "args": [
+        "--tools",
+        "agent",
+        "--persistent-disk",
+        "maybe"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "run-context",
+      "args": [
+        "--tools",
+        "agent",
+        "--state-store",
+        "cloud"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "cancel-stale-queued-runs",
+      "args": [
+        "--dry-run",
+        "--bogus"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "cancel-stale-queued-runs",
+      "args": [],
+      "expect_exit": 2
+    },
+    {
+      "run": "cancel-stale-queued-runs",
+      "args": [
+        "--dry-run",
+        "--apply"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "cancel-stale-queued-runs",
+      "args": [
+        "--dry-run",
+        "--repo"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "cancel-stale-queued-runs",
+      "args": [
+        "--dry-run",
+        "--min-age-hours",
+        "0"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "cancel-stale-queued-runs",
+      "args": [
+        "--dry-run",
+        "--max-pages",
+        "1.5"
+      ],
+      "expect_exit": 2
+    }
+  ],
+  "assert": [
+    {
+      "golden": "trace.json",
+      "covers": [
+        "script:run-context",
+        "script:cancel-stale-queued-runs"
+      ]
+    }
+  ]
+}
