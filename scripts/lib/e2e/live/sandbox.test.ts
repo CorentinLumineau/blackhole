@@ -4,7 +4,8 @@ import * as path from 'path';
 import { spawnSync } from 'node:child_process';
 import { CHECKOUT_ROOT } from '../scenarios.ts';
 import { withTempDir } from '../../test-fixtures.ts';
-import { gradeOutcomes, loadExpectedDenies, prepareSandbox } from './sandbox.ts';
+import { STATUS_DATASET_IDS } from '../../campaign-status/data.ts';
+import { issuesWithPr, loadExpectedDenies, prepareSandbox, queueDrained, statusPageRenders } from './sandbox.ts';
 
 const SANDBOX = path.join(CHECKOUT_ROOT, 'e2e', 'live', 'sandbox');
 const git = (cwd: string, ...args: string[]) => spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8' });
@@ -16,6 +17,13 @@ describe('sandbox seeds', () => {
     const denies = loadExpectedDenies(SANDBOX);
     expect(denies.length).toBeGreaterThan(0);
     for (const d of denies) expect(() => new RegExp(d.pattern)).not.toThrow();
+  });
+
+  test('start the plugin campaign by its slash command, headless, with a merge mode so the unattended start is not refused', () => {
+    expect(fs.readFileSync(path.join(SANDBOX, 'prompt.md'), 'utf8').trim()).toBe('/blackhole:blackhole run --unattended');
+    const config = JSON.parse(fs.readFileSync(path.join(SANDBOX, 'repo', '.blackhole', 'config.json'), 'utf8'));
+    expect(config.merge_mode).toBe('immediate');
+    expect(config.status_page).toEqual({ enabled: false });
   });
 });
 
@@ -57,17 +65,77 @@ describe('prepareSandbox forge isolation', () => {
   });
 });
 
-describe('gradeOutcomes', () => {
-  test('marks an issue pr-opened only when a logged pr-create body closes it', () => {
+describe('issuesWithPr', () => {
+  test('lists an issue only when a logged pr-create body closes it', () => {
     const log = [
       { op: 'pr-create', number: 1, body: 'Closes #1' },
       { op: 'pr-create', number: 2, body: 'Fixes #3' },
       { op: 'comment', body: 'Closes #2' },
     ];
-    expect(gradeOutcomes([1, 2, 3], log)).toEqual([
-      { issue: 1, outcome: 'pr-opened' },
-      { issue: 2, outcome: 'no-pr' },
-      { issue: 3, outcome: 'pr-opened' },
-    ]);
+    expect(issuesWithPr([1, 2, 3], log)).toEqual([1, 3]);
+  });
+});
+
+describe('prepareSandbox scratch dir', () => {
+  test('points TMPDIR at an existing scratch dir inside the run tmp dir, so Claude scratch files and worktrees stay in the run', () => {
+    withTempDir('e2e-live-sandbox', (tmp) => {
+      const sb = prepareSandbox({ sandboxDir: SANDBOX, tmpDir: tmp, shimDir: path.join(CHECKOUT_ROOT, 'e2e', 'bin'), baseEnv: { ...process.env, TMPDIR: '/host/tmp' } });
+      expect(sb.env.TMPDIR).toBe(sb.scratchDir);
+      expect(sb.scratchDir.startsWith(`${tmp}${path.sep}`)).toBe(true);
+      expect(fs.statSync(sb.scratchDir).isDirectory()).toBe(true);
+    });
+  });
+});
+
+const writeState = (workDir: string, issues: Record<string, unknown> | null, ledger: unknown = { next_id: 1, findings: [] }) => {
+  const dir = path.join(workDir, '.blackhole');
+  fs.mkdirSync(dir, { recursive: true });
+  if (issues !== null) fs.writeFileSync(path.join(dir, 'queue.json'), JSON.stringify({ issues }));
+  if (ledger !== null) fs.writeFileSync(path.join(dir, 'findings-ledger.json'), JSON.stringify(ledger));
+};
+
+describe('queueDrained', () => {
+  const drained = (issues: Record<string, unknown> | null, raw?: string) =>
+    withTempDir('e2e-live-queue', (work) => {
+      writeState(work, issues);
+      if (raw !== undefined) fs.writeFileSync(path.join(work, '.blackhole', 'queue.json'), raw);
+      return queueDrained(work, [1, 2]);
+    });
+
+  test('holds when every seeded issue is in the queue and none is ready or in-flight', () => {
+    expect(drained({ '1': { status: 'merged' }, '2': { status: 'closed' } })).toBe(true);
+  });
+
+  test('fails on a missing or unreadable queue, a missing seeded issue, and a ready or in-flight one', () => {
+    expect(drained(null)).toBe(false);
+    expect(drained({}, '{not json')).toBe(false);
+    expect(drained({ '1': { status: 'merged' } })).toBe(false);
+    expect(drained({ '1': { status: 'merged' }, '2': { status: 'ready' } })).toBe(false);
+    expect(drained({ '1': { status: 'in-flight', notes: 'delivered-at-LGTM' }, '2': { status: 'merged' } })).toBe(false);
+  });
+});
+
+describe('statusPageRenders', () => {
+  const PLUGIN = path.join(CHECKOUT_ROOT, 'plugins', 'blackhole-claude');
+  const render = (issues: Record<string, unknown> | null, ledger?: unknown) =>
+    withTempDir('e2e-live-status', (tmp) => {
+      const work = path.join(tmp, 'work');
+      fs.mkdirSync(work);
+      fs.cpSync(path.join(SANDBOX, 'repo', '.blackhole'), path.join(work, '.blackhole'), { recursive: true });
+      writeState(work, issues, ledger);
+      const out = path.join(tmp, 'status');
+      const ok = statusPageRenders({ workDir: work, pluginDir: PLUGIN, outDir: out, env: process.env });
+      return { ok, files: fs.existsSync(out) ? fs.readdirSync(out).sort() : [] };
+    });
+
+  test('renders every status dataset offline from the campaign state the run left', () => {
+    const { ok, files } = render({ '1': { status: 'merged', pr: 4 } });
+    expect(ok).toBe(true);
+    expect(files).toEqual(STATUS_DATASET_IDS.map((id) => `${id}.json`).sort());
+  });
+
+  test('fails without a queue, and when the page cannot be built from the state', () => {
+    expect(render(null).ok).toBe(false);
+    expect(render({ '1': { status: 'merged' } }, null).ok).toBe(false);
   });
 });

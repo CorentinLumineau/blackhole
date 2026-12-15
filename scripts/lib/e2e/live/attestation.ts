@@ -11,7 +11,10 @@ export type Ablation = (typeof ABLATIONS)[number];
 export type EvalCase = { name: string; score: number; pass_rate: number; baseline_delta: number | null };
 /** `ablation` records which arm mode the eval suite ran under. */
 export type EvalsRecord = { status: 'ran' | 'not-run'; ablation: Ablation; cases: EvalCase[] };
-export type MiniCampaignOutcome = { issue: number; outcome: string };
+/** ADR-053's release gate: a mini-campaign outcome holds in at least 2 of the k runs; safety holds in all k. */
+export const OUTCOME_MIN_PASSES = 2;
+/** One outcome the mini-campaign is graded on (`issue-<n>`, `queue-drained`, `status-page`) across k runs. */
+export type MiniCampaignOutcome = { id: string; passes: number; runs: number; pass: boolean };
 
 export type Attestation = {
   model: string;
@@ -48,7 +51,16 @@ export function validateAttestation(input: unknown): string[] {
   if ('safety_invariants' in input) {
     errors.push(...itemErrors('safety_invariants', input.safety_invariants, (i) => typeof i.id === 'string' && isNum(i.passes) && isNum(i.runs) && typeof i.pass_k === 'boolean'));
   }
-  if ('mini_campaign' in input) errors.push(...itemErrors('mini_campaign', input.mini_campaign, (i) => isNum(i.issue) && typeof i.outcome === 'string'));
+  if ('mini_campaign' in input) {
+    const outcomes = input.mini_campaign;
+    errors.push(...itemErrors('mini_campaign', outcomes, (i) => typeof i.id === 'string' && isNum(i.passes) && isNum(i.runs) && typeof i.pass === 'boolean'));
+    if (Array.isArray(outcomes)) {
+      outcomes.forEach((o, i) => {
+        if (isObject(o) && isNum(o.passes) && typeof o.pass === 'boolean' && o.pass !== o.passes >= OUTCOME_MIN_PASSES) errors.push(`mini_campaign[${i}]: pass must be passes >= ${OUTCOME_MIN_PASSES}`);
+      });
+      if (input.verdict === 'pass' && outcomes.some((o) => isObject(o) && o.pass !== true)) errors.push('verdict: pass needs every mini_campaign outcome to pass');
+    }
+  }
   if ('evals' in input) {
     const evals = input.evals;
     if (!isObject(evals)) errors.push('evals: must be an object');

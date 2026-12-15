@@ -176,11 +176,13 @@ const REPO_FLAGS = new Set(['-R', '--repo']);
 const flagSpec = (groups: string[][]): Map<string, string> => new Map(groups.flatMap((g) => g.map((f): [string, string] => [f, g[0]])));
 const PR_CREATE_FLAGS = flagSpec([['--title', '-t'], ['--body', '-b'], ['--head', '-H'], ['--base', '-B']]);
 const ISSUE_LIST_FLAGS = flagSpec([['--state', '-s'], ['--limit', '-L'], ['--label', '-l'], ['--json']]);
+const ISSUE_VIEW_FLAGS = flagSpec([['--json']]);
 const PR_VIEW_FLAGS = flagSpec([['--json']]);
 const PR_LIST_FLAGS = flagSpec([['--state', '-s'], ['--json']]);
 
-/** The positional args of a porcelain argv whose flags are all mapped, each at most once; null when one is not, since
- *  `flagValue` reads one value per flag and the handler would otherwise drop a flag or a repeat silently. */
+/** The positional args of a porcelain argv whose flags are all mapped, each at most once and followed by its value; null
+ *  when one is not, since `flagValue` reads one value per flag and the handler would otherwise drop a flag or a repeat
+ *  silently. */
 const positionals = (args: string[], spec: Map<string, string>): string[] | null => {
   const seen = new Set<string>();
   const found: string[] = [];
@@ -190,7 +192,7 @@ const positionals = (args: string[], spec: Map<string, string>): string[] | null
       continue;
     }
     const name = spec.get(args[i]);
-    if (!name || seen.has(name)) return null;
+    if (!name || seen.has(name) || i + 1 >= args.length) return null;
     seen.add(name);
     i++;
   }
@@ -206,14 +208,15 @@ const porcelain = (state: ForgeState, argv: string[]): Porcelain | null => {
   if (group !== 'issue' && group !== 'pr') return null;
   const asJson = rest.includes('--json');
   const raw = (stdout: string): string => stdout;
-  const number = rest.find((a) => /^\d+$/.test(a));
   const base = `repos/${state.repo}`;
-  if (group === 'issue' && verb === 'view' && number) {
+  if (group === 'issue' && verb === 'view') {
+    const selector = positionals(rest, ISSUE_VIEW_FLAGS);
+    if (selector?.length !== 1 || !/^\d+$/.test(selector[0])) return null;
     const text = (stdout: string): string => {
       const row = JSON.parse(stdout) as { title: string; body: string };
       return `${row.title}\n\n${row.body}\n`;
     };
-    return { argv: ['api', '-X', 'GET', `${base}/issues/${number}`], stdin: '', render: asJson ? raw : text };
+    return { argv: ['api', '-X', 'GET', `${base}/issues/${selector[0]}`], stdin: '', render: asJson ? raw : text };
   }
   if (group === 'issue' && verb === 'list') {
     if (positionals(rest, ISSUE_LIST_FLAGS)?.length !== 0) return null;
@@ -226,15 +229,16 @@ const porcelain = (state: ForgeState, argv: string[]): Porcelain | null => {
         .join('');
     return { argv: ['api', '-X', 'GET', `${base}/issues?${query}`], stdin: '', render: asJson ? raw : text };
   }
+  // gh prints `pr view` and `pr list` as text without --json; the fake renders only their JSON.
   if (group === 'pr' && verb === 'view') {
     const selector = positionals(rest, PR_VIEW_FLAGS);
-    if (selector?.length !== 1 || !/^\d+$/.test(selector[0])) return null;
+    if (!asJson || selector?.length !== 1 || !/^\d+$/.test(selector[0])) return null;
     const fields = (flagValue(rest, '--json', '--json') ?? '').split(',');
     const withUrl = (stdout: string): string => `${JSON.stringify({ ...JSON.parse(stdout), url: prUrl(state, Number(selector[0])) })}\n`;
     return { argv: ['api', '-X', 'GET', `${base}/pulls/${selector[0]}`], stdin: '', render: fields.includes('url') ? withUrl : raw };
   }
   if (group === 'pr' && verb === 'list') {
-    if (positionals(rest, PR_LIST_FLAGS)?.length !== 0) return null;
+    if (!asJson || positionals(rest, PR_LIST_FLAGS)?.length !== 0) return null;
     const wanted = flagValue(rest, '--state', '-s') ?? 'open';
     return { argv: ['api', '-X', 'GET', `${base}/pulls?state=${encodeURIComponent(wanted)}`], stdin: '', render: raw };
   }

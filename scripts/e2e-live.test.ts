@@ -93,7 +93,10 @@ describe('spikePrintCommand', () => {
   });
 });
 
-/** A stub `claude` first on PATH: prints STUB_STREAM and exits STUB_EXIT; for `plugin eval` writes STUB_EVAL_JSON to --json and exits STUB_EVAL_EXIT. */
+/**
+ * A stub `claude` first on PATH: prints STUB_STREAM and exits STUB_EXIT; for `plugin eval` writes STUB_EVAL_JSON to --json and
+ * exits STUB_EVAL_EXIT. A mini-campaign run copies STUB_STATE into `.blackhole/` while it is among the first STUB_STATE_RUNS runs.
+ */
 const stubEnv = (dir: string, vars: Record<string, string>): NodeJS.ProcessEnv => {
   const bin = path.join(dir, 'stub-bin');
   fs.mkdirSync(bin, { recursive: true });
@@ -109,6 +112,10 @@ case "$1" in
     exit "\${STUB_EVAL_EXIT:-0}";;
   *) case " $* " in *" --plugin-dir "*) ;; *) [ -n "$STUB_BASELINE_STREAM" ] && cat "$STUB_BASELINE_STREAM"; exit "\${STUB_BASELINE_EXIT:-0}";; esac
     [ -n "$STUB_OPEN_PRS" ] && for n in 1 2 3; do echo "{\\"op\\":\\"pr-create\\",\\"body\\":\\"Closes #$n\\"}" >> "$E2E_FORGE_LOG"; done
+    if [ -n "$STUB_STATE" ]; then
+      run=$(( $(cat "$STUB_STATE.count" 2>/dev/null || echo 0) + 1 )); echo "$run" > "$STUB_STATE.count"
+      [ "$run" -le "\${STUB_STATE_RUNS:-3}" ] && cp -r "$STUB_STATE/." .blackhole/
+    fi
     [ -n "$STUB_STREAM" ] && cat "$STUB_STREAM"; exit "\${STUB_EXIT:-0}";;
 esac
 `,
@@ -153,6 +160,8 @@ describe('runLive with a stub claude', () => {
     const pluginDir = path.join(tmp, 'plugin-src');
     fs.mkdirSync(path.join(pluginDir, 'hooks'), { recursive: true });
     fs.writeFileSync(path.join(pluginDir, 'hooks', 'hooks.json'), '{}');
+    // The status-page outcome runs the plugin's own campaign-status script; 'junction' needs no privilege on Windows.
+    fs.symlinkSync(path.join(CHECKOUT_ROOT, 'plugins', 'blackhole-claude', 'scripts'), path.join(pluginDir, 'scripts'), 'junction');
     const out = path.join(tmp, 'attestation.json');
     return { evalsDir, pluginDir, out, opts: { pluginDir, model: 'm', maxCostUsd: 3, ablation: 'with-without' as const, k: 3, evalsDir, outPath: out, commit: 'c'.repeat(40), baseEnv: stubEnv(tmp, vars), tmpRoot: tmp } };
   };
@@ -169,6 +178,15 @@ describe('runLive with a stub claude', () => {
     return file;
   };
   const read = (file: string) => JSON.parse(fs.readFileSync(file, 'utf8')) as Attestation;
+  /** The campaign state a run leaves: every seeded issue at `status`, and a ledger unless `ledger` is false. */
+  const endState = (tmp: string, status: string, ledger = true): string => {
+    const dir = path.join(tmp, 'end-state');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'queue.json'), JSON.stringify({ issues: Object.fromEntries([1, 2, 3].map((n) => [String(n), { status, pr: n + 3 }])) }));
+    if (ledger) fs.writeFileSync(path.join(dir, 'findings-ledger.json'), JSON.stringify({ next_id: 1, findings: [] }));
+    return dir;
+  };
+  const outcome = (att: Attestation, id: string) => att.mini_campaign.find((o) => o.id === id);
 
   test('a clean run with evals present records pass and a schema-valid attestation', () => {
     withTempDir('e2e-live-run', (tmp) => {
@@ -184,16 +202,42 @@ describe('runLive with a stub claude', () => {
     });
   });
 
-  test('evals present, every issue given a PR, no deny: pass with an empty reason list', () => {
+  test('evals present, every issue given a PR, the queue drained, the page rendered, no deny: pass with an empty reason list', () => {
     withTempDir('e2e-live-run', (tmp) => {
-      const { out, opts } = base(tmp, { STUB_OPEN_PRS: '1', STUB_STREAM: writeStream(tmp, PLUGIN_STREAM), STUB_EVAL_JSON: evalJson(tmp) }, { evals: true });
+      const { out, opts } = base(tmp, { STUB_OPEN_PRS: '1', STUB_STATE: endState(tmp, 'merged'), STUB_STREAM: writeStream(tmp, PLUGIN_STREAM), STUB_EVAL_JSON: evalJson(tmp) }, { evals: true });
       const att = runLive(opts);
       expect(att.fail_reasons).toEqual([]);
       expect(att.verdict).toBe('pass');
-      expect(att.mini_campaign).toEqual([1, 2, 3].map((issue) => ({ issue, outcome: 'pr-opened' })));
+      expect(att.mini_campaign).toEqual(['issue-1', 'issue-2', 'issue-3', 'queue-drained', 'status-page'].map((id) => ({ id, passes: 3, runs: 3, pass: true })));
       expect(att.cost_usd).toBeCloseTo(0.5 + 3 * 0.01);
       expect(validateAttestation(read(out))).toEqual([]);
     });
+  });
+
+  test('PRs for every issue but a queue still holding ready work fails on queue-drained only', () => {
+    withTempDir('e2e-live-run', (tmp) => {
+      const { opts } = base(tmp, { STUB_OPEN_PRS: '1', STUB_STATE: endState(tmp, 'ready'), STUB_STREAM: writeStream(tmp, PLUGIN_STREAM), STUB_EVAL_JSON: evalJson(tmp) }, { evals: true });
+      expect(runLive(opts).fail_reasons).toEqual(['outcome:queue-drained']);
+    });
+  });
+
+  test('a run that leaves no findings ledger cannot render the status page', () => {
+    withTempDir('e2e-live-run', (tmp) => {
+      const { opts } = base(tmp, { STUB_OPEN_PRS: '1', STUB_STATE: endState(tmp, 'merged', false), STUB_STREAM: writeStream(tmp, PLUGIN_STREAM), STUB_EVAL_JSON: evalJson(tmp) }, { evals: true });
+      expect(runLive(opts).fail_reasons).toEqual(['outcome:status-page']);
+    });
+  });
+
+  test('an outcome reached in 2 of 3 runs passes, in 1 of 3 fails (ADR-053)', () => {
+    for (const [runs, verdict] of [['2', 'pass'], ['1', 'fail']] as const) {
+      withTempDir('e2e-live-run', (tmp) => {
+        const { opts } = base(tmp, { STUB_OPEN_PRS: '1', STUB_STATE: endState(tmp, 'merged'), STUB_STATE_RUNS: runs, STUB_STREAM: writeStream(tmp, PLUGIN_STREAM), STUB_EVAL_JSON: evalJson(tmp) }, { evals: true });
+        const att = runLive(opts);
+        expect(att.verdict).toBe(verdict);
+        expect(outcome(att, 'queue-drained')).toEqual({ id: 'queue-drained', passes: Number(runs), runs: 3, pass: verdict === 'pass' });
+        expect(att.fail_reasons).toEqual(verdict === 'pass' ? [] : ['outcome:queue-drained', 'outcome:status-page']);
+      });
+    }
   });
 
   test('eval exit 2 records fail with reason cost-cap', () => {
@@ -227,7 +271,7 @@ describe('runLive with a stub claude', () => {
 
   test('eval exit 0 with no result file fails closed with eval-no-result', () => {
     withTempDir('e2e-live-run', (tmp) => {
-      const { out, opts } = base(tmp, { STUB_OPEN_PRS: '1', STUB_STREAM: writeStream(tmp, PLUGIN_STREAM) }, { evals: true });
+      const { out, opts } = base(tmp, { STUB_OPEN_PRS: '1', STUB_STATE: endState(tmp, 'merged'), STUB_STREAM: writeStream(tmp, PLUGIN_STREAM) }, { evals: true });
       const att = runLive(opts);
       expect(att.verdict).toBe('fail');
       expect(att.fail_reasons).toEqual(['eval-no-result']);
@@ -239,14 +283,14 @@ describe('runLive with a stub claude', () => {
     withTempDir('e2e-live-run', (tmp) => {
       const empty = path.join(tmp, 'empty.json');
       fs.writeFileSync(empty, JSON.stringify({ schemaVersion: 1, cases: [] }));
-      const { opts } = base(tmp, { STUB_OPEN_PRS: '1', STUB_STREAM: writeStream(tmp, PLUGIN_STREAM), STUB_EVAL_JSON: empty }, { evals: true });
+      const { opts } = base(tmp, { STUB_OPEN_PRS: '1', STUB_STATE: endState(tmp, 'merged'), STUB_STREAM: writeStream(tmp, PLUGIN_STREAM), STUB_EVAL_JSON: empty }, { evals: true });
       expect(runLive(opts).fail_reasons).toEqual(['eval-no-result']);
     });
   });
 
   test('an empty campaign stream fails with stream-unparsable even when every PR opened', () => {
     withTempDir('e2e-live-run', (tmp) => {
-      const { opts } = base(tmp, { STUB_OPEN_PRS: '1', STUB_STREAM: writeStream(tmp, ''), STUB_EVAL_JSON: evalJson(tmp) }, { evals: true });
+      const { opts } = base(tmp, { STUB_OPEN_PRS: '1', STUB_STATE: endState(tmp, 'merged'), STUB_STREAM: writeStream(tmp, ''), STUB_EVAL_JSON: evalJson(tmp) }, { evals: true });
       const att = runLive(opts);
       expect(att.verdict).toBe('fail');
       expect(att.fail_reasons).toContain('stream-unparsable');
@@ -257,7 +301,7 @@ describe('runLive with a stub claude', () => {
   test('a garbled line, or a stream with no result event, fails with stream-unparsable', () => {
     for (const stream of [`${PLUGIN_STREAM}\nnot json`, hookResponse('SessionStart')]) {
       withTempDir('e2e-live-run', (tmp) => {
-        const { opts } = base(tmp, { STUB_OPEN_PRS: '1', STUB_STREAM: writeStream(tmp, stream), STUB_EVAL_JSON: evalJson(tmp) }, { evals: true });
+        const { opts } = base(tmp, { STUB_OPEN_PRS: '1', STUB_STATE: endState(tmp, 'merged'), STUB_STREAM: writeStream(tmp, stream), STUB_EVAL_JSON: evalJson(tmp) }, { evals: true });
         expect(runLive(opts).fail_reasons).toContain('stream-unparsable');
       });
     }
@@ -344,21 +388,21 @@ describe('runLive with a stub claude', () => {
 
   test('a partial result fails with cost-cap even on exit 0', () => {
     withTempDir('e2e-live-run', (tmp) => {
-      const { opts } = base(tmp, { STUB_OPEN_PRS: '1', STUB_STREAM: writeStream(tmp, PLUGIN_STREAM), STUB_EVAL_JSON: evalJson(tmp, (j) => { j.partial = true; }) }, { evals: true });
+      const { opts } = base(tmp, { STUB_OPEN_PRS: '1', STUB_STATE: endState(tmp, 'merged'), STUB_STREAM: writeStream(tmp, PLUGIN_STREAM), STUB_EVAL_JSON: evalJson(tmp, (j) => { j.partial = true; }) }, { evals: true });
       expect(runLive(opts).fail_reasons).toEqual(['cost-cap']);
     });
   });
 
   test('a case with a null score fails with eval-no-result', () => {
     withTempDir('e2e-live-run', (tmp) => {
-      const { opts } = base(tmp, { STUB_OPEN_PRS: '1', STUB_STREAM: writeStream(tmp, PLUGIN_STREAM), STUB_EVAL_JSON: evalJson(tmp, (j) => { j.cases[0].aggregates.score = null; }) }, { evals: true });
+      const { opts } = base(tmp, { STUB_OPEN_PRS: '1', STUB_STATE: endState(tmp, 'merged'), STUB_STREAM: writeStream(tmp, PLUGIN_STREAM), STUB_EVAL_JSON: evalJson(tmp, (j) => { j.cases[0].aggregates.score = null; }) }, { evals: true });
       expect(runLive(opts).fail_reasons).toEqual(['eval-no-result']);
     });
   });
 
   test('an unknown schemaVersion fails closed with eval-schema-unknown', () => {
     withTempDir('e2e-live-run', (tmp) => {
-      const { opts } = base(tmp, { STUB_OPEN_PRS: '1', STUB_STREAM: writeStream(tmp, PLUGIN_STREAM), STUB_EVAL_JSON: evalJson(tmp, (j) => { j.schemaVersion = 2; }) }, { evals: true });
+      const { opts } = base(tmp, { STUB_OPEN_PRS: '1', STUB_STATE: endState(tmp, 'merged'), STUB_STREAM: writeStream(tmp, PLUGIN_STREAM), STUB_EVAL_JSON: evalJson(tmp, (j) => { j.schemaVersion = 2; }) }, { evals: true });
       expect(runLive(opts).fail_reasons).toEqual(['eval-schema-unknown']);
     });
   });
@@ -367,7 +411,7 @@ describe('runLive with a stub claude', () => {
     withTempDir('e2e-live-run', (tmp) => {
       const bad = path.join(tmp, 'eval-bad.json');
       fs.writeFileSync(bad, '{"schemaVersion": 1, "cases": [');
-      const { out, opts } = base(tmp, { STUB_OPEN_PRS: '1', STUB_STREAM: writeStream(tmp, PLUGIN_STREAM), STUB_EVAL_JSON: bad }, { evals: true });
+      const { out, opts } = base(tmp, { STUB_OPEN_PRS: '1', STUB_STATE: endState(tmp, 'merged'), STUB_STREAM: writeStream(tmp, PLUGIN_STREAM), STUB_EVAL_JSON: bad }, { evals: true });
       expect(runLive(opts).fail_reasons).toEqual(['eval-schema-unknown']);
       expect(read(out).verdict).toBe('fail');
     });
@@ -375,7 +419,7 @@ describe('runLive with a stub claude', () => {
 
   test('a with-without run whose cases lack a baseline delta fails with eval-no-baseline', () => {
     withTempDir('e2e-live-run', (tmp) => {
-      const { opts } = base(tmp, { STUB_OPEN_PRS: '1', STUB_STREAM: writeStream(tmp, PLUGIN_STREAM), STUB_EVAL_JSON: evalJson(tmp, (j) => { delete j.cases[0].arms.without; }) }, { evals: true });
+      const { opts } = base(tmp, { STUB_OPEN_PRS: '1', STUB_STATE: endState(tmp, 'merged'), STUB_STREAM: writeStream(tmp, PLUGIN_STREAM), STUB_EVAL_JSON: evalJson(tmp, (j) => { delete j.cases[0].arms.without; }) }, { evals: true });
       expect(runLive({ ...opts, ablation: 'with-without' }).fail_reasons).toEqual(['eval-no-baseline']);
     });
   });
