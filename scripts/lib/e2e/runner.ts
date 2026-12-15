@@ -59,7 +59,8 @@ export function loadScenario(scenarioDir: string): Scenario {
   return scenario;
 }
 
-type TraceEntry = { step: number; kind: 'run' | 'forge_event'; name: string; args: unknown[]; exit: number; stdout: string };
+/** `stderr` is traced only for a run step that exits non-zero: it carries a refusal's reason, and passing steps keep their shape. */
+type TraceEntry = { step: number; kind: 'run' | 'forge_event'; name: string; args: unknown[]; exit: number; stdout: string; stderr?: string };
 
 const readLog = (logPath: string): Array<Record<string, unknown>> =>
   fs.existsSync(logPath) ? fs.readFileSync(logPath, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>) : [];
@@ -218,7 +219,7 @@ export async function runScenario(scenarioDir: string, options: { shimDir?: stri
         const expectedExit = step.expect_exit ?? 0;
         if (exit !== expectedExit) throw failure(scenario, index, exit, ran.stderr, logPath);
         assertNoUnscripted(scenario, index, logPath);
-        trace.push({ step: index, kind: 'run', name: step.run, args, exit, stdout: ran.stdout });
+        trace.push({ step: index, kind: 'run', name: step.run, args, exit, stdout: ran.stdout, ...(exit === 0 ? {} : { stderr: ran.stderr }) });
       }
 
       const shas = new Map<string, number>();

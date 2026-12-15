@@ -36,7 +36,8 @@
       ".blackhole/config.json"
     ],
     "exit": 1,
-    "stdout": "{\n  \"ok\": false,\n  \"findings\": [\n    {\n      \"code\": \"over-budget\",\n      \"message\": \"domains 4 exceeds 3 (max_domains)\"\n    }\n  ]\n}\n"
+    "stdout": "{\n  \"ok\": false,\n  \"findings\": [\n    {\n      \"code\": \"over-budget\",\n      \"message\": \"domains 4 exceeds 3 (max_domains)\"\n    }\n  ]\n}\n",
+    "stderr": "::error::group-check over-budget: domains 4 exceeds 3 (max_domains)\n"
   },
   {
     "step": 4,

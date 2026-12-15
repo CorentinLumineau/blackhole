@@ -88,7 +88,8 @@
       ".blackhole/returns/implementer-both-pr-issue.json"
     ],
     "exit": 1,
-    "stdout": ""
+    "stdout": "",
+    "stderr": "decision_records[0].pr/issue: exactly one of pr or issue is required\n"
   },
   {
     "step": 8,
@@ -101,7 +102,8 @@
       ".blackhole/returns/reviewer-missing-findings.json"
     ],
     "exit": 1,
-    "stdout": ""
+    "stdout": "",
+    "stderr": "findings: required\n"
   },
   {
     "step": 9,
@@ -114,7 +116,8 @@
       ".blackhole/decision-log.md"
     ],
     "exit": 1,
-    "stdout": ""
+    "stdout": "",
+    "stderr": "decision-log-append: invalid decision_records — decision_records[0].touch_paths: required\n"
   },
   {
     "step": 10,

@@ -48,7 +48,8 @@
       ".blackhole/eval-repo/fixtures/evals"
     ],
     "exit": 1,
-    "stdout": ""
+    "stdout": "",
+    "stderr": "  ✗ clean-utility-refactor: stale inputs: composed:src/agents/reviewer.md, src/references/audit-modules/08-docs-only-execution-mode.md, src/references/audit-modules/10-companion-file-audit.md, src/references/audit-modules/13-recheck-mode-compliance.md, src/references/audit-modules/14-information-hierarchy-audit.md, src/references/audit-modules/16-threat-model-audit.md, src/references/audit-modules/17-performance-budget-audit.md, src/references/audit-modules/19-owner-ruling-violation-audit.md, src/references/audit-modules/21-ui-interpretation-gate-audit.md, src/references/audit-modules/22-visual-evidence-audit.md, src/references/audit-modules/25-staged-artifact-carry-audit.md, src/references/audit-modules/27-doc-governance-judgment-audit.md, src/references/audit-modules/28-actionman-workclaude-discipline-audit.md, src/references/audit-modules/30-v-test09-hooks-claim-audit.md, src/references/audits/01-five-field-contract-plan-compliance.md, src/references/audits/02-tdd-testing-baselines.md, src/references/audits/03-code-quality-conventions.md, src/references/audits/04-security-checks.md, src/references/audits/05-integration-coherence.md, src/references/audits/06-improvement-discoveries-pareto.md, src/references/audits/07-pr-git-hygiene.md, src/references/audits/09-public-api-docs-currency.md, src/references/audits/11-confidence-filtering-consolidation.md, src/references/audits/12-suggestion-proportionality-gate.md, src/references/audits/15-decision-record-audit.md, src/references/audits/18-documentation-prose-factual-accuracy.md, src/references/audits/20-spec-change-gate.md, src/references/audits/23-test-integrity-audit.md, src/references/audits/24-independent-security-verification.md, src/references/audits/26-comment-discipline-audit.md, src/references/audits/31-unfalsifiable-control-checklist.md, src/references/audits/32-executed-vs-reasoned-disclosure.md, src/references/audits/33-runtime-proof-audit.md, src/references/blackhole-vcodes.md\n"
   },
   {
     "step": 5,
@@ -64,7 +65,8 @@
       ".blackhole/eval-repo/fixtures/evals"
     ],
     "exit": 1,
-    "stdout": "clean-utility-refactor: src/agents/reviewer.md\n"
+    "stdout": "clean-utility-refactor: src/agents/reviewer.md\n",
+    "stderr": ""
   },
   {
     "step": 6,

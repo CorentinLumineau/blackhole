@@ -91,7 +91,7 @@ A status-page scenario seeds `queue.json` `refreshed_at` in the year 2999: the p
 a future write time clamps the age to 0, so the state is never `stale` on any run date.
 
 Each scenario has `golden/queue.json` (the final `.blackhole/queue.json`), `golden/forge-writes.jsonl` (every
-mutating forge call) and `golden/trace.json` (one entry per step: exit code and stdout). Output is normalised:
+mutating forge call) and `golden/trace.json` (one entry per step: exit code and stdout, plus stderr for a step that exits non-zero, so a refusal pins its reason). Output is normalised:
 ISO timestamps become `<ts>`, 40-hex shas `<sha:N>` by first appearance, the throwaway path `<repo>`. A golden that
 still holds a timestamp, a sha or a host path (`/tmp/`, `/home/`, `/Users/`) makes the comparison throw: extend
 `scripts/lib/e2e/normalize.ts`, never keep the leak.

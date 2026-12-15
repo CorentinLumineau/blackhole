@@ -175,6 +175,26 @@ describe('runScenario', () => {
     );
   });
 
+  test('a step that exits non-zero traces its normalized stderr; a passing step carries no stderr', async () => {
+    const gate = (issue: string, expect_exit?: number) => ({
+      run: 'plan-gate',
+      args: ['--issue', issue, '--campaign-dir', '<repo>/.blackhole', '--ui', 'true', '--security-review-required', 'true'],
+      ...(expect_exit === undefined ? {} : { expect_exit }),
+    });
+    await withScenarioCopy(
+      'routing-records',
+      (dir) => fs.writeFileSync(path.join(dir, 'scenario.json'), JSON.stringify({ id: 'stderr-trace', forge: 'github', repo: 'acme/widgets', steps: [gate('8', 1), gate('7')] })),
+      async (dir) => {
+        const [refused, passed] = (await runScenario(dir))['trace.json'] as Array<Record<string, unknown>>;
+        expect(refused.exit).toBe(1);
+        expect(refused.stderr).toContain('#8');
+        expect(refused.stderr).not.toContain(dir);
+        expect(passed.exit).toBe(0);
+        expect('stderr' in passed).toBe(false);
+      },
+    );
+  });
+
   test('open-pr creates the local branch in the throwaway repo and fails on an invalid ref name', async () => {
     await withScenarioCopy(
       'singleton-dispatch',

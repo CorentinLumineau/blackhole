@@ -36,7 +36,8 @@
       ".blackhole/config.json"
     ],
     "exit": 1,
-    "stdout": "{\n  \"ok\": false,\n  \"findings\": [\n    {\n      \"code\": \"over-budget\",\n      \"message\": \"loc 900 exceeds 600 (max_loc)\"\n    }\n  ]\n}\n"
+    "stdout": "{\n  \"ok\": false,\n  \"findings\": [\n    {\n      \"code\": \"over-budget\",\n      \"message\": \"loc 900 exceeds 600 (max_loc)\"\n    }\n  ]\n}\n",
+    "stderr": "::error::group-check over-budget: loc 900 exceeds 600 (max_loc)\n"
   },
   {
     "step": 4,
