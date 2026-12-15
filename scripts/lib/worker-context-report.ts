@@ -115,7 +115,11 @@ export const buildWorkerContextReport = (rows: WorkerRow[], mergedIssues: number
     workers: rows.length,
     unattributed: rows.filter((r) => r.issue === null).length,
     median_first_turn_tokens: medianOf(rows.map((r) => r.first_turn_tokens)),
-    roles: Object.fromEntries([...byRole].map(([role, t]) => [role, { spawns: t.length, median_first_turn_tokens: medianOf(t) }])),
+    roles: Object.fromEntries(
+      [...byRole]
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .map(([role, t]) => [role, { spawns: t.length, median_first_turn_tokens: medianOf(t) }]),
+    ),
     merged_prs: merged.length,
     spawns_per_merged_pr: merged.length ? merged.reduce((n, i) => n + byIssue.get(i)!.length, 0) / merged.length : null,
     respawns: { total: gaps.length, warm, cold: gaps.length - warm },

@@ -1,0 +1,4 @@
+scripts/checks/alpha.check.ts
+scripts/checks/beta.check.ts
+scripts/verify.alpha.test.ts
+scripts/verify.beta.test.ts

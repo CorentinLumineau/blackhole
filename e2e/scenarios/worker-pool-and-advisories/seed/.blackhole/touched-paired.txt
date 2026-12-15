@@ -1,0 +1,2 @@
+scripts/checks/gamma.check.ts
+scripts/verify.gamma.test.ts

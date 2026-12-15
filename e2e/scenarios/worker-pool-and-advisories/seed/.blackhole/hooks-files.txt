@@ -1,0 +1,2 @@
+templates/hooks/pretooluse/guard.ts
+templates/hooks/pretooluse/patterns/file-patterns.json

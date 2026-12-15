@@ -1,0 +1,1 @@
+Coverage-regression gate (V-TEST-09): unmeasurable (hooks-only diff)

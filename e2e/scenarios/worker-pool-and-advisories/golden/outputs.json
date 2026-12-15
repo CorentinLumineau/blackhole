@@ -1,0 +1,29 @@
+{
+  ".blackhole/worker-context.json": {
+    "recorded_at": "<ts>",
+    "workers": 5,
+    "unattributed": 1,
+    "median_first_turn_tokens": 8000,
+    "roles": {
+      "implementer": {
+        "spawns": 2,
+        "median_first_turn_tokens": 8000
+      },
+      "planner": {
+        "spawns": 1,
+        "median_first_turn_tokens": 6000
+      },
+      "reviewer": {
+        "spawns": 2,
+        "median_first_turn_tokens": 8500
+      }
+    },
+    "merged_prs": 1,
+    "spawns_per_merged_pr": 4,
+    "respawns": {
+      "total": 2,
+      "warm": 1,
+      "cold": 1
+    }
+  }
+}

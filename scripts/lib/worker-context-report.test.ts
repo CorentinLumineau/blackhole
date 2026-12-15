@@ -119,6 +119,13 @@ describe('buildWorkerContextReport', () => {
     expect(empty.median_first_turn_tokens).toBeNull();
     expect(empty.workers).toBe(0);
   });
+  test('emits roles in deterministic lexicographic order regardless of row order', () => {
+    const unordered = buildWorkerContextReport(
+      [row('reviewer', 1, 8000, T, T + min), row('planner', null, 6000, T, T + min), row('implementer', 1, 12000, T, T + min)],
+      [1],
+    );
+    expect(Object.keys(unordered.roles)).toEqual(['implementer', 'planner', 'reviewer']);
+  });
 });
 
 describe('readWorkerContext', () => {
