@@ -1,0 +1,56 @@
+{
+  "status": "ok",
+  "filesSource": "refs",
+  "prs": [
+    {
+      "number": 41,
+      "headRefName": "blackhole/issue-31",
+      "headSha": "0000000000000000000000000000000000000041",
+      "baseRefName": "main",
+      "isFork": false,
+      "draft": false,
+      "createdAt": "2026-01-01T00:00:00Z",
+      "files": [
+        "scripts/retry.ts",
+        "scripts/backoff.ts"
+      ]
+    },
+    {
+      "number": 42,
+      "headRefName": "blackhole/issue-32",
+      "headSha": "0000000000000000000000000000000000000042",
+      "baseRefName": "main",
+      "isFork": false,
+      "draft": false,
+      "createdAt": "2026-01-02T00:00:00Z",
+      "files": [
+        "scripts/backoff.ts",
+        "docs/retry.md"
+      ]
+    },
+    {
+      "number": 43,
+      "headRefName": "blackhole/issue-33",
+      "headSha": "0000000000000000000000000000000000000043",
+      "baseRefName": "blackhole/issue-31",
+      "isFork": false,
+      "draft": false,
+      "createdAt": "2026-01-03T00:00:00Z",
+      "files": [
+        "scripts/retry.ts"
+      ]
+    },
+    {
+      "number": 44,
+      "headRefName": "blackhole/issue-34",
+      "headSha": "0000000000000000000000000000000000000044",
+      "baseRefName": "main",
+      "isFork": false,
+      "draft": false,
+      "createdAt": "2026-01-04T00:00:00Z",
+      "files": [
+        "docs/cli.md"
+      ]
+    }
+  ]
+}
