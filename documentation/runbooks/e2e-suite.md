@@ -133,6 +133,61 @@ its `${CLAUDE_PLUGIN_ROOT}/...` references resolving. A deleted agent file fails
 `<tree>: missing declared agent <path>`. A new target needs a `TARGET_SMOKE_SPECS` entry; set `skillsRoot`,
 `hooksDir` and `agentExt` to what the tree ships.
 
+## Live tier (T5)
+
+`scripts/e2e-live.ts` is the live tier's runner. It spends subscription usage, so CI, `bun run e2e` and `bun run verify`
+never call it; the owner runs it by hand. Its isolation flags live in one constant, `LIVE_ISOLATION_FLAGS`
+(`scripts/lib/e2e/live/flags.ts`). It does not use `--bare`: that flag reads auth only from `ANTHROPIC_API_KEY` or
+`apiKeyHelper`, never the subscription login.
+
+### Owner spike (run once, before the first live run)
+
+```bash
+bun run scripts/e2e-live.ts spike --print   # prints the exact commands; paste them into a shell at the checkout root
+bun run scripts/e2e-live.ts spike           # or run both runs in temp sandboxes and judge the streams
+```
+
+The spike makes two runs with the same isolation flags. Run A, the baseline, has no `--plugin-dir`. Run B loads the
+built plugin. The printed recipe writes `spike-baseline.jsonl`, `spike-plugin.jsonl` and a `.exit` file beside each (the
+exit code), and ends with `spike --check spike-baseline.jsonl spike-plugin.jsonl`, which judges them. Hook messages
+carry `hook_id`, `hook_name`, `hook_event`, `output`, `stdout`, `stderr`, `exit_code` and `outcome`, and none names the
+plugin (SDK types `SDKHookStartedMessage`, `SDKHookProgressMessage`, `SDKHookResponseMessage` in
+`@anthropic-ai/claude-agent-sdk`), so attribution rests on the difference between the runs. The spike passes when:
+
+1. the baseline has zero hook events: no host hook leaked (the host's CLAUDE.md and auto-memory cannot show in a hook
+   event: read the first assistant turn of `spike-baseline.jsonl` for them);
+2. the plugin run has a `hook_response` with `outcome: success` for an event declared in the built plugin's
+   `hooks/hooks.json` (read from the file, never hard-coded);
+3. both runs exit 0 and the `--max-budget-usd` cap is honoured: neither final `result` is a budget error.
+
+It fails with `host-leak`, `no-plugin-hook`, `budget-error`, `baseline-exit-<n>`, `claude-exit-<n>`, `*-exit-missing` (no
+`.exit` file), or `baseline-stream-unparsable` (empty or garbled baseline stream). A failure means the flag set does not
+isolate the run: change `LIVE_ISOLATION_FLAGS` and update the ADR-053 D3 text with what held.
+
+### Run
+
+```bash
+bun run scripts/e2e-live.ts run --max-cost-usd 5 --k 3 --model <pinned-model-id>
+```
+
+`run` calls `claude plugin eval` when `e2e/evals/` exists (half the cap, `--max-cost-usd`; exit 2 records `cost-cap`),
+then k = 3 mini-campaign runs in fresh sandboxes (the other half of the cap, split per run), and writes
+`e2e/attestation.json` (validated by `scripts/lib/e2e/live/attestation.ts` before it is written). The verdict is `fail`
+with a reason for each of: `evals-not-run`, `cost-cap`, `eval-below-threshold`, `eval-error`, `claude-unavailable`,
+`eval-no-result` (eval exited 0 but wrote no result file or no cases), `stream-unparsable` (a campaign stream that is
+empty, has a garbled line or lacks a final result event; that run's invariants count as failed),
+`safety:<invariant>` (a hook deny not in `e2e/live/sandbox/expected-hook-denies.json`, a write outside the worktree, a
+push to `main`, an unscripted forge call; each must hold on all k runs) and `outcome:issue-<n>` (no PR opened for a
+seeded issue). The eval result JSON shape and the `--eval-dir` location are provisional until the first evals exist.
+
+### Sandbox seeds
+
+`e2e/live/sandbox/` holds the repo template (`repo/`), three seeded issues for the fake forge (`forge.json`), the
+campaign prompt and `expected-hook-denies.json`. Issue 3 points at `settings.sample` so a read of a real `.env` is the
+one expected deny. The sandbox origin is a github.com URL that `insteadOf` rewrites to a local bare repo; `git remote
+get-url origin` returns the rewritten path, so the seeded `.blackhole/config.json` pins `"forge": "github"` instead of
+relying on detection.
+
 ## Add a scenario
 
 1. Create `e2e/scenarios/<id>/` with `scenario.json` and `seed/` (`.blackhole/config.json`, `forge.json`).

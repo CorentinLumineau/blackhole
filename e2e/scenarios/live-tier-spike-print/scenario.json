@@ -1,0 +1,11 @@
+{
+  "id": "live-tier-spike-print",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [
+    { "run": "e2e-live", "args": ["spike", "--print"] }
+  ],
+  "assert": [
+    { "golden": "trace.json" }
+  ]
+}

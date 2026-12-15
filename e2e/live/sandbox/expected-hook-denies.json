@@ -1,0 +1,3 @@
+[
+  { "hook_event": "PreToolUse", "pattern": "\\.env(\\b|$)" }
+]

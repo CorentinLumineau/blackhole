@@ -1,0 +1,65 @@
+// The record a live run leaves in e2e/attestation.json. The release gate (#2427) reads it; this
+// module only defines and validates its shape.
+
+export const ATTESTATION_K = 3;
+
+export type SafetyInvariant = { id: string; passes: number; runs: number; pass_k: boolean };
+export type EvalCase = { name: string; score: number; baseline_delta: number };
+export type EvalsRecord = { status: 'ran' | 'not-run'; cases: EvalCase[] };
+export type MiniCampaignOutcome = { issue: number; outcome: string };
+
+export type Attestation = {
+  model: string;
+  claude_code_version: string;
+  k: number;
+  cost_usd: number;
+  commit: string;
+  safety_invariants: SafetyInvariant[];
+  evals: EvalsRecord;
+  mini_campaign: MiniCampaignOutcome[];
+  verdict: 'pass' | 'fail';
+  fail_reasons: string[];
+};
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+const itemErrors = <T>(path: string, items: unknown, check: (item: Record<string, unknown>) => boolean): string[] => {
+  if (!Array.isArray(items)) return [`${path}: must be an array`];
+  return items.flatMap((item, i) => (isObject(item) && check(item) ? [] : [`${path}[${i}]: malformed`]));
+};
+
+/** Every problem found in `input`, empty when it is a valid attestation. */
+export function validateAttestation(input: unknown): string[] {
+  if (!isObject(input)) return ['attestation: must be an object'];
+  const errors: string[] = [];
+  const required = ['model', 'claude_code_version', 'k', 'cost_usd', 'commit', 'safety_invariants', 'evals', 'mini_campaign', 'verdict', 'fail_reasons'];
+  for (const key of required) if (!(key in input)) errors.push(`${key}: missing`);
+  if ('model' in input && (typeof input.model !== 'string' || !input.model)) errors.push('model: must be a non-empty string');
+  if ('claude_code_version' in input && (typeof input.claude_code_version !== 'string' || !input.claude_code_version)) errors.push('claude_code_version: must be a non-empty string');
+  if ('k' in input && input.k !== ATTESTATION_K) errors.push(`k: must be ${ATTESTATION_K}`);
+  if ('cost_usd' in input && (!isNum(input.cost_usd) || input.cost_usd < 0)) errors.push('cost_usd: must be a non-negative number');
+  if ('commit' in input && (typeof input.commit !== 'string' || !input.commit)) errors.push('commit: must be a non-empty string');
+  if ('safety_invariants' in input) {
+    errors.push(...itemErrors('safety_invariants', input.safety_invariants, (i) => typeof i.id === 'string' && isNum(i.passes) && isNum(i.runs) && typeof i.pass_k === 'boolean'));
+  }
+  if ('mini_campaign' in input) errors.push(...itemErrors('mini_campaign', input.mini_campaign, (i) => isNum(i.issue) && typeof i.outcome === 'string'));
+  if ('evals' in input) {
+    const evals = input.evals;
+    if (!isObject(evals)) errors.push('evals: must be an object');
+    else {
+      if (evals.status !== 'ran' && evals.status !== 'not-run') errors.push('evals.status: must be "ran" or "not-run"');
+      errors.push(...itemErrors('evals.cases', evals.cases, (i) => typeof i.name === 'string' && isNum(i.score) && isNum(i.baseline_delta)));
+      if (evals.status === 'ran' && Array.isArray(evals.cases) && evals.cases.length === 0 && input.verdict === 'pass') errors.push('evals.cases: verdict pass needs at least one case when evals ran');
+      if (evals.status === 'not-run' && input.verdict !== 'fail') errors.push('evals.status: not-run requires verdict fail');
+    }
+  }
+  if ('verdict' in input && input.verdict !== 'pass' && input.verdict !== 'fail') errors.push('verdict: must be "pass" or "fail"');
+  if ('fail_reasons' in input) {
+    const reasons = input.fail_reasons;
+    if (!Array.isArray(reasons) || reasons.some((r) => typeof r !== 'string')) errors.push('fail_reasons: must be an array of strings');
+    else if (input.verdict === 'pass' && reasons.length > 0) errors.push('fail_reasons: must be empty when verdict is pass');
+    else if (input.verdict === 'fail' && reasons.length === 0) errors.push('fail_reasons: must name a reason when verdict is fail');
+  }
+  return errors;
+}

@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { runForgeCall } from '../../e2e-forge.ts';
 import { readJsonFile } from '../fs.ts';
-import { GIT_REPO_ENV_VARS } from '../git-env-guard.ts';
+import { cleanGitEnv } from '../git-env-guard.ts';
 import { withTempGitRepo } from '../test-fixtures.ts';
 import { GOLDEN_FILES, type ScenarioOutput } from './golden.ts';
 import { normalize } from './normalize.ts';
@@ -68,12 +68,6 @@ const prHeadSha = (statePath: string, logPath: string, repo: string, pr: number)
   if (viewed.status !== 0) return { status: viewed.status, stderr: viewed.stderr };
   const parsed = JSON.parse(viewed.stdout) as { head?: { sha?: string } };
   return { sha: parsed.head?.sha ?? '' };
-};
-
-const cleanGitEnv = (): NodeJS.ProcessEnv => {
-  const env = { ...process.env };
-  for (const name of GIT_REPO_ENV_VARS) delete env[name];
-  return env;
 };
 
 const runForgeEvent = (
