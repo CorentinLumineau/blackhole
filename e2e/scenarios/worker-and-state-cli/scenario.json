@@ -149,6 +149,26 @@
     {
       "run": "state-branch",
       "args": [
+        "push",
+        "--message",
+        "campaign checkpoint"
+      ]
+    },
+    {
+      "run": "state-branch",
+      "args": [
+        "push"
+      ]
+    },
+    {
+      "run": "state-branch",
+      "args": [
+        "pull"
+      ]
+    },
+    {
+      "run": "state-branch",
+      "args": [
         "fetch"
       ],
       "expect_exit": 2

@@ -337,6 +337,36 @@ describe('runScenario', () => {
   });
 });
 
+describe('sandbox git env', () => {
+  test('host UNHARNESSED_BIN and a translated git locale do not reach scenario steps', async () => {
+    const keys = ['UNHARNESSED_BIN', 'LANGUAGE', 'LC_ALL'] as const;
+    const saved = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+    process.env.UNHARNESSED_BIN = '/host/bin/unharnessed-dev';
+    process.env.LANGUAGE = 'fr';
+    process.env.LC_ALL = 'fr_FR.UTF-8';
+    try {
+      await withScenarioCopy(
+        'worker-and-state-cli',
+        (dir) => {
+          const scenario = JSON.parse(fs.readFileSync(path.join(dir, 'scenario.json'), 'utf8')) as Scenario;
+          scenario.steps = scenario.steps.slice(0, 1).concat([{ run: 'state-branch', args: ['pull'] }]);
+          fs.writeFileSync(path.join(dir, 'scenario.json'), JSON.stringify(scenario));
+        },
+        async (dir) => {
+          const [dryRun, pull] = (await runScenario(dir))['trace.json'] as Array<{ stdout: string }>;
+          expect((JSON.parse(dryRun.stdout) as { bin: string }).bin).toBe('unharnessed');
+          expect(pull.stdout).toBe('State: no blackhole/state branch on origin; starting from local state.\n');
+        },
+      );
+    } finally {
+      for (const key of keys) {
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      }
+    }
+  });
+});
+
 describe('loadScenario', () => {
   const write = (dir: string, extra: object, forge = 'github') =>
     fs.writeFileSync(path.join(dir, 'scenario.json'), JSON.stringify({ id: 'x', forge, repo: 'a/b', steps: [{ run: 'forge-sync' }], ...extra }));
