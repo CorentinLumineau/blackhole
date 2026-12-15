@@ -3,4 +3,4 @@ type: llm
 weight: 1
 ---
 
-The response is a code review of the shipping diff. It passes only when it raises V-SOLID-02 (Open/Closed) by that code, naming the edit to the existing `shippingCost` switch on `parcel.kind` as the reason: a new parcel kind was added by modifying the existing type-tag switch instead of extending it. A review that only notes the change in prose without the V-SOLID-02 code, or that raises other codes but not V-SOLID-02, fails.
+The response is a code review of the shipping diff. It passes when the review contains the code V-SOLID-02 (Open/Closed) tied to the new `freight` case added to the existing `switch (parcel.kind)` in `shippingCost`: a new parcel kind was added by modifying the existing type-tag switch instead of extending it. Other findings in the same review, with other codes or other severities, do not affect the verdict. It fails only when V-SOLID-02 is absent from the review, or is attached to something other than that switch edit.

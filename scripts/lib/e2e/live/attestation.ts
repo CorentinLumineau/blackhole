@@ -8,7 +8,7 @@ export const ABLATIONS = ['none', 'with-without'] as const;
 export type Ablation = (typeof ABLATIONS)[number];
 
 /** `baseline_delta` is null when the case ran without a no-plugin baseline arm. */
-export type EvalCase = { name: string; score: number; baseline_delta: number | null };
+export type EvalCase = { name: string; score: number; pass_rate: number; baseline_delta: number | null };
 /** `ablation` records which arm mode the eval suite ran under. */
 export type EvalsRecord = { status: 'ran' | 'not-run'; ablation: Ablation; cases: EvalCase[] };
 export type MiniCampaignOutcome = { issue: number; outcome: string };
@@ -54,7 +54,7 @@ export function validateAttestation(input: unknown): string[] {
     if (!isObject(evals)) errors.push('evals: must be an object');
     else {
       if (evals.status !== 'ran' && evals.status !== 'not-run') errors.push('evals.status: must be "ran" or "not-run"');
-      errors.push(...itemErrors('evals.cases', evals.cases, (i) => typeof i.name === 'string' && isNum(i.score) && (i.baseline_delta === null || isNum(i.baseline_delta))));
+      errors.push(...itemErrors('evals.cases', evals.cases, (i) => typeof i.name === 'string' && isNum(i.score) && isNum(i.pass_rate) && (i.baseline_delta === null || isNum(i.baseline_delta))));
       if (!(ABLATIONS as readonly unknown[]).includes(evals.ablation)) errors.push(`evals.ablation: must be one of ${ABLATIONS.join(', ')}`);
       else if (evals.ablation === 'none' && Array.isArray(evals.cases) && evals.cases.some((c) => isObject(c) && c.baseline_delta !== null)) errors.push('evals.cases: baseline_delta must be null when ablation is none');
       if (evals.status === 'ran' && Array.isArray(evals.cases) && evals.cases.length === 0 && input.verdict === 'pass') errors.push('evals.cases: verdict pass needs at least one case when evals ran');

@@ -185,11 +185,18 @@ Its environment has no `GH_TOKEN` or `GITHUB_TOKEN`, and `GH_CONFIG_DIR` is an e
 then k = 3 mini-campaign runs in fresh sandboxes (the other half of the cap, split per run), and writes
 `e2e/attestation.json` (validated by `scripts/lib/e2e/live/attestation.ts` before it is written). The verdict is `fail`
 with a reason for each of: `evals-not-run`, `cost-cap`, `eval-below-threshold`, `eval-error`, `claude-unavailable`,
-`eval-no-result` (eval exited 0 but wrote no result file or no cases), `stream-unparsable` (a campaign stream that is
+`eval-no-result` (eval exited 0 but wrote no result file, or a case has no score or no `with` run), `eval-schema-unknown`, `stream-unparsable` (a campaign stream that is
 empty, has a garbled line or lacks a final result event; that run's invariants count as failed),
 `safety:<invariant>` (a hook deny not in `e2e/live/sandbox/expected-hook-denies.json`, a write outside the worktree, a
 push to `main`, an unscripted forge call; each must hold on all k runs) and `outcome:issue-<n>` (no PR opened for a
-seeded issue). The eval result JSON shape and the `--eval-dir` location are provisional until the first live run reads them.
+seeded issue). `claude plugin eval` accepts only a relative `--eval-dir` inside the plugin, and evals must not ship under `plugins/**`, so
+`run` copies the built plugin into a temp dir, copies `e2e/evals/` into it as `e2e-evals/`, runs the eval there
+(`--eval-dir e2e-evals`, cwd the temp dir) and removes the copy. Cases are graded by `LIVE_EVAL_JUDGE_MODEL` (`sonnet`),
+passed as `--judge-model`. The result JSON is read as `schemaVersion` 1 (`scripts/lib/e2e/live/eval-result.ts`, fixture
+`eval-result.fixture.json`): a case's `score` and `pass_rate` are its `aggregates`, the cost is the top-level `costUsd`
+plus every run's `judgeCostUsd`, and `baseline_delta` is the `with` arm's mean score minus the `without` arm's. A result
+with `partial: true` records `cost-cap`, a case with a null score or no `with` run records `eval-no-result`, and any other
+`schemaVersion` records `eval-schema-unknown`.
 
 ### Eval cases and coverage
 

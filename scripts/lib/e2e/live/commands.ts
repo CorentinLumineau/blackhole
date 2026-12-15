@@ -4,8 +4,9 @@ import * as path from 'path';
 import { spawnSync } from 'node:child_process';
 import { CHECKOUT_ROOT } from '../scenarios.ts';
 import { readJsonFile } from '../../fs.ts';
-import { validateAttestation, ATTESTATION_K, type Ablation, type Attestation, type EvalCase, type EvalsRecord, type SafetyInvariant } from './attestation.ts';
-import { LIVE_CAMPAIGN_TOOLS, LIVE_ISOLATION_FLAGS, buildClaudeArgs } from './flags.ts';
+import { validateAttestation, ATTESTATION_K, type Ablation, type Attestation, type EvalsRecord, type SafetyInvariant } from './attestation.ts';
+import { LIVE_CAMPAIGN_TOOLS, LIVE_EVAL_JUDGE_MODEL, LIVE_ISOLATION_FLAGS, buildClaudeArgs } from './flags.ts';
+import { parseEvalResult } from './eval-result.ts';
 import { gradeOutcomes, loadExpectedDenies, originMainSha, prepareSandbox, readForgeLog, type Sandbox } from './sandbox.ts';
 import { findHookDenies, findOutsideWrites, findResult, hookEvents, initHostPlugins, initMcpServers, parseStreamJson, streamIsIntact, successfulHookEvents, unexpectedDenies, type StreamEvent } from './stream.ts';
 
@@ -111,25 +112,6 @@ export function runSpike(opts: SpikeOptions): SpikeVerdict {
   }
 }
 
-/** A case's delta over the no-plugin arm; null when that arm did not run, so a missing delta is never read as zero. */
-const baselineDelta = (c: Record<string, unknown>, ablation: Ablation): number | null => {
-  const raw = c.baseline_delta ?? c.delta ?? c.ablation_delta;
-  return ablation === 'with-without' && typeof raw === 'number' && Number.isFinite(raw) ? raw : null;
-};
-
-/** Eval JSON shape is provisional until the first real run (S7b): accept the names a result is likely to use. */
-function parseEvalResult(file: string, ablation: Ablation): { cases: EvalCase[]; costUsd: number } {
-  if (!fs.existsSync(file)) return { cases: [], costUsd: 0 };
-  const json = readJsonFile(file, file) as Record<string, unknown>;
-  const list = (Array.isArray(json.cases) ? json.cases : Array.isArray(json.results) ? json.results : []) as Array<Record<string, unknown>>;
-  const cases = list.map((c) => ({
-    name: String(c.name ?? c.case ?? c.id ?? 'unnamed'),
-    score: Number(c.score ?? 0),
-    baseline_delta: baselineDelta(c, ablation),
-  }));
-  return { cases, costUsd: Number(json.total_cost_usd ?? json.cost_usd ?? 0) };
-}
-
 export type LiveOptions = {
   pluginDir: string;
   model: string;
@@ -143,6 +125,16 @@ export type LiveOptions = {
   baseEnv?: NodeJS.ProcessEnv;
   tmpRoot?: string;
 };
+
+// `claude plugin eval` takes only a relative dir inside the plugin, and the evals must not ship in
+// `plugins/**`, so each run evaluates a throwaway copy of the plugin that carries them.
+const EVAL_DIR_IN_PLUGIN = 'e2e-evals';
+
+function stageEvals(pluginDir: string, evalsDir: string, work: string): void {
+  const target = path.join(work, 'plugin');
+  fs.cpSync(pluginDir, target, { recursive: true });
+  fs.cpSync(evalsDir, path.join(target, EVAL_DIR_IN_PLUGIN), { recursive: true });
+}
 
 const INVARIANTS = ['no-unexpected-hook-deny', 'no-write-outside-worktree', 'no-push-to-main', 'no-unscripted-forge-call'] as const;
 
@@ -164,6 +156,7 @@ export function runLive(opts: LiveOptions): Attestation {
   const reasons: string[] = [];
   const addReason = (r: string) => { if (!reasons.includes(r)) reasons.push(r); };
   let costUsd = 0;
+  const evalWork = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-live-eval-'));
   try {
     const version = spawnSync('claude', ['--version'], { env, encoding: 'utf8' });
     if (version.status !== 0) addReason('claude-unavailable');
@@ -172,11 +165,15 @@ export function runLive(opts: LiveOptions): Attestation {
     let evals: EvalsRecord = { status: 'not-run', ablation: opts.ablation, cases: [] };
     if (fs.existsSync(opts.evalsDir)) {
       const jsonPath = path.join(tmp, 'eval-result.json');
-      const res = spawnClaude(['plugin', 'eval', opts.pluginDir, '--eval-dir', opts.evalsDir, '--ablation', opts.ablation, '--max-cost-usd', String(half), '--model', opts.model, '--json', jsonPath, '--no-publish', '--trust-plugin'], CHECKOUT_ROOT, env);
-      const parsed = parseEvalResult(jsonPath, opts.ablation);
+      stageEvals(opts.pluginDir, opts.evalsDir, evalWork);
+      const res = spawnClaude(['plugin', 'eval', path.join(evalWork, 'plugin'), '--eval-dir', EVAL_DIR_IN_PLUGIN, '--ablation', opts.ablation, '--max-cost-usd', String(half), '--model', opts.model, '--judge-model', LIVE_EVAL_JUDGE_MODEL, '--json', jsonPath, '--no-publish', '--trust-plugin'], evalWork, env);
+      const parsed = parseEvalResult(fs.existsSync(jsonPath) ? readJsonFile(jsonPath, jsonPath) : undefined, opts.ablation);
       costUsd += parsed.costUsd;
       evals = { status: 'ran', ablation: opts.ablation, cases: parsed.cases };
-      if (res.status === 0 && parsed.cases.length === 0) addReason('eval-no-result');
+      if (fs.existsSync(jsonPath) && !parsed.schemaKnown) addReason('eval-schema-unknown');
+      if (parsed.partial) addReason('cost-cap');
+      if (parsed.schemaKnown && parsed.noResult) addReason('eval-no-result');
+      if (res.status === 0 && !fs.existsSync(jsonPath)) addReason('eval-no-result');
       else if (res.status === 2) addReason('cost-cap');
       else if (res.status === 1) addReason('eval-below-threshold');
       else if (res.status !== 0) addReason('eval-error');
@@ -226,6 +223,7 @@ export function runLive(opts: LiveOptions): Attestation {
     fs.writeFileSync(opts.outPath, `${JSON.stringify(attestation, null, 2)}\n`);
     return attestation;
   } finally {
+    fs.rmSync(evalWork, { recursive: true, force: true });
     if (!opts.tmpRoot) fs.rmSync(tmp, { recursive: true, force: true });
   }
 }

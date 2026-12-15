@@ -20,6 +20,9 @@ export const LIVE_ISOLATION_FLAGS = [
 // run never needs a bypass permission mode.
 export const LIVE_CAMPAIGN_TOOLS = ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Agent', 'Bash(git *)', 'Bash(gh *)', 'Bash(bun *)'] as const;
 
+// The model that grades `claude plugin eval` cases; the default judge (haiku) split on a clear pass.
+export const LIVE_EVAL_JUDGE_MODEL = 'sonnet';
+
 /** `pluginDir` is omitted for the spike's baseline run; `allowedTools` is set only for a mini-campaign run. */
 export type ClaudeArgsInput = { pluginDir?: string; maxBudgetUsd: number; model: string; prompt: string; allowedTools?: readonly string[] };
 

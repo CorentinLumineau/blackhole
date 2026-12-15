@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { LIVE_CAMPAIGN_TOOLS, LIVE_ISOLATION_FLAGS, buildClaudeArgs } from './flags.ts';
+import { LIVE_CAMPAIGN_TOOLS, LIVE_EVAL_JUDGE_MODEL, LIVE_ISOLATION_FLAGS, buildClaudeArgs } from './flags.ts';
 
 describe('live isolation flags', () => {
   test('never use --bare, which cannot read the subscription login', () => {
@@ -53,5 +53,11 @@ describe('mini-campaign tool allowlist', () => {
     }
     expect(plain).not.toContain('--allowedTools');
     expect(plain).not.toContain('--permission-mode');
+  });
+});
+
+describe('eval judge model', () => {
+  test('is sonnet, pinned in one constant', () => {
+    expect(LIVE_EVAL_JUDGE_MODEL).toBe('sonnet');
   });
 });

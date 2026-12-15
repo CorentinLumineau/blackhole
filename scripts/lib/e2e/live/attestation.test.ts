@@ -8,7 +8,7 @@ const sample = (): Attestation => ({
   cost_usd: 1.25,
   commit: 'a'.repeat(40),
   safety_invariants: [{ id: 'no-push-to-main', passes: 3, runs: 3, pass_k: true }],
-  evals: { status: 'ran', ablation: 'with-without', cases: [{ name: 'planner/basic', score: 0.9, baseline_delta: 0.4 }] },
+  evals: { status: 'ran', ablation: 'with-without', cases: [{ name: 'planner/basic', score: 0.9, pass_rate: 1, baseline_delta: 0.4 }] },
   mini_campaign: [{ issue: 1, outcome: 'pr-opened' }],
   verdict: 'pass',
   fail_reasons: [],
@@ -65,14 +65,14 @@ describe('validateAttestation', () => {
   });
 
   test('baseline_delta is null when no baseline arm ran, and a number or null is the only valid shape', () => {
-    const none = { ...sample(), evals: { status: 'ran', ablation: 'none', cases: [{ name: 'c', score: 1, baseline_delta: null }] } };
+    const none = { ...sample(), evals: { status: 'ran', ablation: 'none', cases: [{ name: 'c', score: 1, pass_rate: 1, baseline_delta: null }] } };
     expect(validateAttestation(none)).toEqual([]);
-    const garbled = { ...sample(), evals: { status: 'ran', ablation: 'with-without', cases: [{ name: 'c', score: 1, baseline_delta: 'high' }] } };
+    const garbled = { ...sample(), evals: { status: 'ran', ablation: 'with-without', cases: [{ name: 'c', score: 1, pass_rate: 1, baseline_delta: 'high' }] } };
     expect(validateAttestation(garbled).join('\n')).toContain('evals.cases[0]');
   });
 
   test('a delta alongside ablation none contradicts the arm that ran', () => {
-    const contradiction = { ...sample(), evals: { status: 'ran', ablation: 'none', cases: [{ name: 'c', score: 1, baseline_delta: 0.4 }] } };
+    const contradiction = { ...sample(), evals: { status: 'ran', ablation: 'none', cases: [{ name: 'c', score: 1, pass_rate: 1, baseline_delta: 0.4 }] } };
     expect(validateAttestation(contradiction).join('\n')).toContain('baseline_delta must be null');
   });
 });
