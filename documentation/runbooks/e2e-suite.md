@@ -152,6 +152,7 @@ scrubbing its values.
 - Three status-page scenarios (`status-page-github`, `status-page-gitea`, `status-page-held-only`) run `campaign-status --data`
   and golden the `overview`, `moves`, `blockers` and `board` datasets.
 - Three dispatch scenarios ship: `ingest-new-issue`, `singleton-dispatch` (`mode: issue` rollback, two PRs for two epic siblings) and `grouped-dispatch` (effective `milestone`, one wave unit and one PR closing both issues).
+- Two aggregate scenarios (`review-changes-loop`, `design-aggregate-verdict`) run `review-aggregate` and `design-aggregate` on seeded worker returns and golden their stdout in `trace.json`; no forge call is made.
 
 ## Placeholders
 

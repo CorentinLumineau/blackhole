@@ -29,7 +29,6 @@
     "script:compute-body-hash",
     "script:config-migrate",
     "script:decision-journal",
-    "script:design-aggregate",
     "script:doc-curate",
     "script:doc-health-signal",
     "script:doc-lifecycle-sweep",

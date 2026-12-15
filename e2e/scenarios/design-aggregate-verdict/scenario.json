@@ -1,0 +1,50 @@
+{
+  "id": "design-aggregate-verdict",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [
+    {
+      "run": "design-aggregate",
+      "args": [
+        "--input-file",
+        ".blackhole/returns/design-ready.json"
+      ]
+    },
+    {
+      "run": "design-aggregate",
+      "args": [
+        "--input-file",
+        ".blackhole/returns/design-dominance.json"
+      ]
+    },
+    {
+      "run": "design-aggregate",
+      "args": [
+        "--input-file",
+        ".blackhole/returns/design-disagreement.json"
+      ]
+    },
+    {
+      "run": "design-aggregate",
+      "args": [
+        "--input-file",
+        ".blackhole/returns/design-critical.json"
+      ]
+    },
+    {
+      "run": "design-aggregate",
+      "args": [
+        "--input-file",
+        ".blackhole/returns/design-breaking.json"
+      ]
+    }
+  ],
+  "assert": [
+    {
+      "golden": "trace.json",
+      "covers": [
+        "behaviour:design.aggregate-verdict"
+      ]
+    }
+  ]
+}

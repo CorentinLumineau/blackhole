@@ -1,0 +1,47 @@
+{
+  "weights": {
+    "fit": 50,
+    "cost": 50
+  },
+  "primary": {
+    "per_option_scores": {
+      "A": {
+        "fit": 4,
+        "cost": 4
+      },
+      "B": {
+        "fit": 2,
+        "cost": 2
+      }
+    },
+    "refactoring_impact": []
+  },
+  "critics": [
+    {
+      "per_option_scores": {
+        "A": {
+          "fit": 4,
+          "cost": 4
+        },
+        "B": {
+          "fit": 2,
+          "cost": 2
+        }
+      },
+      "findings": []
+    },
+    {
+      "per_option_scores": {
+        "A": {
+          "fit": 4,
+          "cost": 4
+        },
+        "B": {
+          "fit": 2,
+          "cost": 2
+        }
+      },
+      "findings": []
+    }
+  ]
+}

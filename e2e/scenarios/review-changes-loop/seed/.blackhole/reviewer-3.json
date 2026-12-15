@@ -1,0 +1,12 @@
+{
+  "status": "complete",
+  "findings": [],
+  "recheck": [
+    {
+      "finding_id": "F-00001",
+      "verdict": "fixed",
+      "evidence": "assertion now keyed on the buggy input"
+    }
+  ],
+  "loaded_modules": []
+}
