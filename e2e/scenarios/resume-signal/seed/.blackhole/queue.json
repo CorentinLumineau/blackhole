@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "refreshed_at": "2026-01-05T09:00:00.000Z",
+  "issues": {
+    "31": {
+      "status": "ready",
+      "phase": "plan",
+      "title": "Parse the retry header"
+    },
+    "32": {
+      "status": "merged",
+      "phase": "done",
+      "title": "Back off on retry"
+    }
+  }
+}

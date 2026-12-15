@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "issues": {
+    "31": {
+      "status": "blocked",
+      "phase": "handle",
+      "title": "Parse the retry header",
+      "notes": "awaiting-user: pick the header format"
+    }
+  }
+}

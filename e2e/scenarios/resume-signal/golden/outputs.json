@@ -1,0 +1,13 @@
+{
+  ".blackhole/resume-request.json": {
+    "version": 1,
+    "requested_at": "<ts>",
+    "reason": "orchestrator_turn_complete",
+    "target": "coordinator",
+    "dedupe_key": "turn-7",
+    "coalesce_until": "<ts>",
+    "stopping_agent": "orchestrator",
+    "queue_refreshed_at": "<ts>",
+    "orchestrator_turn_id": 7
+  }
+}

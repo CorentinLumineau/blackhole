@@ -1,0 +1,91 @@
+[
+  {
+    "step": 1,
+    "kind": "run",
+    "name": "campaign-resume-signal",
+    "args": [
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--input",
+      "<repo>/.blackhole/hooks/error.json"
+    ],
+    "exit": 0,
+    "stdout": "{\n  \"action\": \"none\"\n}\n"
+  },
+  {
+    "step": 2,
+    "kind": "run",
+    "name": "campaign-resume-signal",
+    "args": [
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--input",
+      "<repo>/.blackhole/hooks/stranger.json"
+    ],
+    "exit": 0,
+    "stdout": "{\n  \"action\": \"none\"\n}\n"
+  },
+  {
+    "step": 3,
+    "kind": "run",
+    "name": "campaign-resume-signal",
+    "args": [
+      "--campaign-dir",
+      "<repo>/.blackhole/gated",
+      "--input",
+      "<repo>/.blackhole/hooks/orchestrator.json"
+    ],
+    "exit": 0,
+    "stdout": "{\n  \"action\": \"none\"\n}\n"
+  },
+  {
+    "step": 4,
+    "kind": "run",
+    "name": "campaign-resume-signal",
+    "args": [
+      "--campaign-dir",
+      "<repo>/.blackhole/idle",
+      "--input",
+      "<repo>/.blackhole/hooks/orchestrator.json"
+    ],
+    "exit": 0,
+    "stdout": "{\n  \"action\": \"none\"\n}\n"
+  },
+  {
+    "step": 5,
+    "kind": "run",
+    "name": "campaign-resume-signal",
+    "args": [
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--input",
+      "<repo>/.blackhole/hooks/orchestrator.json"
+    ],
+    "exit": 0,
+    "stdout": "{\n  \"action\": \"file_and_doorbell\",\n  \"resumeRequest\": {\n    \"version\": 1,\n    \"requested_at\": \"<ts>\",\n    \"reason\": \"orchestrator_turn_complete\",\n    \"target\": \"coordinator\",\n    \"dedupe_key\": \"turn-7\",\n    \"coalesce_until\": \"<ts>\",\n    \"stopping_agent\": \"orchestrator\",\n    \"queue_refreshed_at\": \"<ts>\",\n    \"orchestrator_turn_id\": 7\n  }\n}\n"
+  },
+  {
+    "step": 6,
+    "kind": "run",
+    "name": "campaign-resume-signal",
+    "args": [
+      "--hook",
+      "--campaign-dir",
+      "<repo>/.blackhole"
+    ],
+    "exit": 0,
+    "stdout": ""
+  },
+  {
+    "step": 7,
+    "kind": "run",
+    "name": "campaign-resume-signal",
+    "args": [
+      "--campaign-dir",
+      "<repo>/.blackhole"
+    ],
+    "exit": 1,
+    "stdout": "",
+    "stderr": "Usage: bun run scripts/campaign-resume-signal.ts --hook\n       bun run scripts/campaign-resume-signal.ts --campaign-dir <path> --input <hook.json>\n"
+  }
+]

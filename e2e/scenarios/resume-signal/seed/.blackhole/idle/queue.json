@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "issues": {
+    "32": {
+      "status": "merged",
+      "phase": "done",
+      "title": "Back off on retry"
+    }
+  }
+}
