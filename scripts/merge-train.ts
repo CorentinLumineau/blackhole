@@ -1,17 +1,25 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
-import { checksFromSnapshot, ciVerdict, ignoredChecksFromConfig, requiredChecksFromConfig, type CiVerdict } from './lib/merge-gate/ci-verdict.ts';
+import {
+  ignoredChecksFromConfig,
+  ignoredPathsFromConfig,
+  requiredChecksFromConfig,
+  targetHealthPolicyFromConfig,
+  type CiVerdict,
+  type TargetHealthPolicy,
+} from './lib/merge-gate/ci-verdict.ts';
 import { ownerGateConfig } from './lib/campaign-status/owner-gate.ts';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { acquireLock, processAlive } from './lib/file-lock.ts';
 import { readJsonFile } from './lib/fs.ts';
-import { listCheckRunsSnapshot, updatePrBranch, viewBranchHeadSha } from './lib/forge-adapter/github-rest.ts';
+import { listCheckRunsSnapshot, updatePrBranch, viewBranchHeadSha, viewCommitSummary } from './lib/forge-adapter/github-rest.ts';
 import { readPrLanding, type PrLanding } from './lib/forge-adapter/pr-landing.ts';
 import type { PrUpdateBranchResult } from './lib/forge-adapter/types.ts';
 import {
   applyMergeExit,
   classifyPr,
+  evaluateTargetHealth,
   markMerged,
   MERGE_COMMAND_TIMEOUT_MS,
   MERGE_TRAIN_LOCK_LEASE_MS,
@@ -44,6 +52,8 @@ export type StepDeps = {
   now: () => Date;
   /** The check verdict of the target branch tip; throws when it cannot be read. */
   targetHealth: (repo: string, branch: string) => CiVerdict;
+  /** Target health policy (`strict` default, or `red_only` for trust mode). */
+  targetHealthPolicy?: TargetHealthPolicy;
   readiness: (repo: string, pr: number) => PrReadiness;
   landing: (repo: string, pr: number) => PrLanding | null;
   runMerge: (argv: string[]) => MergeAttempt;
@@ -96,29 +106,53 @@ const step = (queuePath: string, deps: StepDeps): StepResult => {
   const nowIso = deps.now().toISOString();
   queue = { ...queue, prs: queue.prs.map((p) => reconcile(p, queue.repo, deps, nowIso)) };
 
+  const SHA = /^[0-9a-f]{40}$/;
   const classes: StepResult['classes'] = [];
   const readyReads = new Map<number, PrReadiness>();
   for (const entry of queue.prs) {
     if (entry.status === 'merged' || entry.status === 'dropped') continue;
+    let activeEntry = entry;
+    let readiness: PrReadiness | null = null;
     if (entry.status === 'blocked') {
-      classes.push({ pr: entry.pr, class: 'blocked', reason: entry.last_reason ?? 'blocked' });
+      if (entry.merging_head !== null) {
+        try {
+          const probe = deps.readiness(queue.repo, entry.pr);
+          if (SHA.test(probe.head_sha) && probe.head_sha !== entry.merging_head) {
+            readiness = probe;
+            activeEntry = {
+              ...entry,
+              status: 'queued',
+              merging_head: null,
+              gate_absent_since: null,
+              gate_timeout_reruns: 0,
+              rebases: 0,
+            };
+          }
+        } catch {
+          // Keep blocked when readiness cannot be read (fail closed).
+        }
+      }
+      if (activeEntry.status === 'blocked') {
+        classes.push({ pr: entry.pr, class: 'blocked', reason: entry.last_reason ?? 'blocked' });
+        continue;
+      }
+    }
+    if (activeEntry.status === 'merging') {
+      classes.push({ pr: activeEntry.pr, class: 'waiting', reason: 'merge in progress, landing not yet readable' });
       continue;
     }
-    if (entry.status === 'merging') {
-      classes.push({ pr: entry.pr, class: 'waiting', reason: 'merge in progress, landing not yet readable' });
-      continue;
+    if (readiness === null) {
+      try {
+        readiness = deps.readiness(queue.repo, activeEntry.pr);
+      } catch (error) {
+        classes.push({ pr: activeEntry.pr, class: 'waiting', reason: `readiness read failed: ${(error as Error).message}` });
+        continue;
+      }
     }
-    let readiness: PrReadiness;
-    try {
-      readiness = deps.readiness(queue.repo, entry.pr);
-    } catch (error) {
-      classes.push({ pr: entry.pr, class: 'waiting', reason: `readiness read failed: ${(error as Error).message}` });
-      continue;
-    }
-    const verdict = classifyPr(readiness, entry, { gated: readiness.labels.includes(deps.pendingLabel), now: deps.now(), stuckAfterMinutes: queue.stuck_after_minutes });
-    setEntry(withClassification(entry, verdict));
-    classes.push({ pr: entry.pr, class: verdict.class, reason: verdict.reason });
-    if (verdict.class === 'ready') readyReads.set(entry.pr, readiness);
+    const verdict = classifyPr(readiness, activeEntry, { gated: readiness.labels.includes(deps.pendingLabel), now: deps.now(), stuckAfterMinutes: queue.stuck_after_minutes });
+    setEntry(withClassification(activeEntry, verdict));
+    classes.push({ pr: activeEntry.pr, class: verdict.class, reason: verdict.reason });
+    if (verdict.class === 'ready') readyReads.set(activeEntry.pr, readiness);
   }
 
   const first = classes.find((c) => c.class === 'ready');
@@ -133,7 +167,7 @@ const step = (queuePath: string, deps: StepDeps): StepResult => {
   } catch (error) {
     health = error instanceof Error ? error : new Error(String(error));
   }
-  const held = targetHealthBlock(queue.target_branch, health);
+  const held = targetHealthBlock(queue.target_branch, health, deps.targetHealthPolicy ?? 'strict');
   if (held !== null) {
     persist();
     return { action: 'none', pr: null, classes, refreshed_at: queue.refreshed_at, target: { branch: queue.target_branch, ...held } };
@@ -160,6 +194,7 @@ const step = (queuePath: string, deps: StepDeps): StepResult => {
   } else {
     const outcome = applyMergeExit(merging, attempt, {
       driftExitCode: queue.drift_exit_code,
+      transientExitCode: queue.transient_exit_code,
       gated: readiness.labels.includes(deps.pendingLabel),
       rebase: (head) => {
         const result = deps.updateBranch(queue.repo, first.pr, head);
@@ -193,25 +228,24 @@ export const runStep = (queuePath: string, deps: StepDeps): StepRun => {
 export const makeDeps = (configPath: string): StepDeps => {
   const config = fs.existsSync(configPath) ? (readJsonFile(configPath, configPath) as Record<string, unknown>) : {};
   const owner = ownerGateConfig(config);
-  if (owner === null || 'invalid' in owner || !owner.gate_workflow) {
+  const primaryWorkflow = owner && !('invalid' in owner) ? (owner.gate_workflow ?? owner.gate_workflows?.[0]) : undefined;
+  if (owner === null || 'invalid' in owner || !primaryWorkflow) {
     throw new Error(owner && 'invalid' in owner ? owner.invalid : 'config decisions.owner_gate with gate_workflow is required');
   }
-  const gate: ReadinessGate = { ...owner, gate_workflow: owner.gate_workflow };
   const required = requiredChecksFromConfig(config);
   const ignored = ignoredChecksFromConfig(config);
+  const ignoredPaths = ignoredPathsFromConfig(config);
+  const targetHealthPolicy = targetHealthPolicyFromConfig(config);
+  const gate: ReadinessGate = { ...owner, gate_workflow: primaryWorkflow, ignored_checks: ignored };
   const campaignDir = path.dirname(path.resolve(configPath));
   return {
     now: () => new Date(),
-    targetHealth: (repo, branch) => {
-      const checks = checksFromSnapshot(listCheckRunsSnapshot(repo, viewBranchHeadSha(repo, branch)));
-      // A required check that runs only on pull_request (pr-lint) never appears on the tip, so only the
-      // required checks present there are judged. When none is present the list is kept whole (fail
-      // closed): a late-registering aggregator or a mistyped name must read pending, never green.
-      const onTip = required.filter((name) => checks.some((c) => c.name === name));
-      if (onTip.length > 0 || required.length === 0) return ciVerdict(checks, { requiredChecks: onTip, ignoredChecks: ignored });
-      const verdict = ciVerdict(checks, { requiredChecks: required, ignoredChecks: ignored });
-      return verdict.verdict === 'red' ? verdict : { ...verdict, verdict: 'pending', missing_config: 'merge_ready.required_checks' };
-    },
+    targetHealth: (repo, branch) =>
+      evaluateTargetHealth(
+        { repo, branch, required, ignored, ignoredPaths },
+        { viewBranchHeadSha, listCheckRunsSnapshot, viewCommitSummary },
+      ),
+    targetHealthPolicy,
     readiness: (repo, pr) => prReadiness({ repo, pr, gate }, githubReadinessReader),
     landing: (repo, pr) => readPrLanding('github', repo, pr),
     runMerge: spawnMerge,

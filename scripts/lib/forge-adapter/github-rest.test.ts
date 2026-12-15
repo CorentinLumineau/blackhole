@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import * as childProcess from 'child_process';
-import { listCheckRunsSnapshot, listLabelEvents, listWorkflowRunsForSha, viewBranchHeadSha, viewCommitDate } from './github-rest.ts';
+import { listCheckRunsSnapshot, listLabelEvents, listWorkflowRunsForSha, viewBranchHeadSha, viewCommitDate, viewCommitSummary } from './github-rest.ts';
 
 // Same `gh api` mock as github.test.ts: answers by endpoint, records each one.
 
@@ -59,5 +59,30 @@ describe('readiness readers (REST)', () => {
     expect(endpoints).toEqual(['repos/o/r/commits/main']);
     mockApi(() => ({}));
     expect(() => viewBranchHeadSha('o/r', 'main')).toThrow('carries no sha');
+  });
+
+  test('viewCommitSummary reads touched files, rename origins, parents, and detects 300-file truncation', () => {
+    const sha = 'a'.repeat(40);
+    const parent = 'b'.repeat(40);
+    mockApi(() => ({
+      sha,
+      files: [{ filename: 'memory/AGENTS.md' }, { filename: 'src/a.ts', previous_filename: 'memory/old.md' }],
+      parents: [{ sha: parent }],
+    }));
+    expect(viewCommitSummary('o/r', sha)).toEqual({
+      sha,
+      files: ['memory/AGENTS.md', 'src/a.ts', 'memory/old.md'],
+      parentShas: [parent],
+      filesTruncated: false,
+    });
+    expect(endpoints).toEqual([`repos/o/r/commits/${sha}`]);
+    mockApi(() => ({
+      sha,
+      files: Array.from({ length: 300 }, (_, i) => ({ filename: `memory/f${i}.md` })),
+      parents: [{ sha: parent }],
+    }));
+    expect(viewCommitSummary('o/r', sha).filesTruncated).toBe(true);
+    mockApi(() => ({}));
+    expect(() => viewCommitSummary('o/r', sha)).toThrow('carries no sha');
   });
 });

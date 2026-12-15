@@ -93,6 +93,18 @@ describe('ownerGateConfig gate_workflow', () => {
     expect(ownerGateConfig(withWorkflow(''))).toEqual(invalid);
     expect(ownerGateConfig(withWorkflow(7))).toEqual(invalid);
   });
+  test('a valid gate_workflows array is trimmed and returned; empty or malformed is invalid', () => {
+    const withWorkflows = (gate_workflows: unknown) => ({ decisions: { owner_gate: { ...GATE, gate_workflow: 'pr-fast-gate', gate_workflows } } });
+    expect(ownerGateConfig(withWorkflows([' pr-fast-gate ', 'secret-scan']))).toEqual({
+      ...GATE,
+      gate_workflow: 'pr-fast-gate',
+      gate_workflows: ['pr-fast-gate', 'secret-scan'],
+    });
+    const invalid = { invalid: 'decisions.owner_gate.gate_workflows must be a non-empty array of non-empty strings' };
+    expect(ownerGateConfig(withWorkflows([]))).toEqual(invalid);
+    expect(ownerGateConfig(withWorkflows(['']))).toEqual(invalid);
+    expect(ownerGateConfig(withWorkflows('secret-scan'))).toEqual(invalid);
+  });
 });
 
 describe('ownerGateDecisions', () => {

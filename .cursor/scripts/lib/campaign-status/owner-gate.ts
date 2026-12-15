@@ -16,8 +16,8 @@ import type { QueueIssue } from './types.ts';
 /** The literal the report carries when the gate is configured but its PRs could not be read. */
 export const OWNER_GATE_UNCHECKED = 'owner-gated PRs unchecked — forge unavailable';
 
-/** `config.json` `decisions.owner_gate`: the labels the consumer repo's owner gate uses, and the workflow whose run gates a merge (`pr-readiness.ts`). */
-export type OwnerGateConfig = { pending_label: string; approved_label: string; gate_workflow?: string };
+/** `config.json` `decisions.owner_gate`: the labels the consumer repo's owner gate uses, and the workflow(s) whose run gates a merge (`pr-readiness.ts`). */
+export type OwnerGateConfig = { pending_label: string; approved_label: string; gate_workflow?: string; gate_workflows?: string[] };
 
 /**
  * The configured gate, `null` when the block is absent (inert: nothing collected, nothing said), or
@@ -31,9 +31,18 @@ export function ownerGateConfig(config: unknown): OwnerGateConfig | null | { inv
   if (typeof block !== 'object' || !ok(b.pending_label) || !ok(b.approved_label)) {
     return { invalid: 'decisions.owner_gate needs pending_label and approved_label' };
   }
-  if (b.gate_workflow === undefined) return { pending_label: b.pending_label.trim(), approved_label: b.approved_label.trim() };
-  if (!ok(b.gate_workflow)) return { invalid: 'decisions.owner_gate.gate_workflow must be a non-empty string' };
-  return { pending_label: b.pending_label.trim(), approved_label: b.approved_label.trim(), gate_workflow: b.gate_workflow.trim() };
+  const out: OwnerGateConfig = { pending_label: b.pending_label.trim(), approved_label: b.approved_label.trim() };
+  if (b.gate_workflow !== undefined) {
+    if (!ok(b.gate_workflow)) return { invalid: 'decisions.owner_gate.gate_workflow must be a non-empty string' };
+    out.gate_workflow = b.gate_workflow.trim();
+  }
+  if (b.gate_workflows !== undefined) {
+    if (!Array.isArray(b.gate_workflows) || b.gate_workflows.length === 0 || b.gate_workflows.some((w) => !ok(w))) {
+      return { invalid: 'decisions.owner_gate.gate_workflows must be a non-empty array of non-empty strings' };
+    }
+    out.gate_workflows = (b.gate_workflows as string[]).map((w) => w.trim());
+  }
+  return out;
 }
 
 export type OwnerGatePr = { number: number; title: string; labels: string[] };

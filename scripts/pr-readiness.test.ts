@@ -72,4 +72,25 @@ describe('pr-readiness CLI', () => {
       expect(err.join('\n')).toContain('Usage:');
     }
   });
+
+  test('reads gate_workflows and merge_ready.ignored_checks from config', () => {
+    const cfg = writeConfig('multi.json', {
+      repo: 'o/r',
+      decisions: { owner_gate: { pending_label: 'p', approved_label: 'a', gate_workflow: 'pr-fast-gate', gate_workflows: ['pr-fast-gate', 'secret-scan'] } },
+      merge_ready: { ignored_checks: ['^Vercel'] },
+    });
+    const r = reader({
+      listCheckRunsSnapshot: () => ({
+        check_runs: [
+          { name: 'pr-fast-gate', status: 'completed', conclusion: 'success' },
+          { name: 'secret-scan', status: 'in_progress', conclusion: null },
+          { name: 'Vercel', status: 'in_progress', conclusion: null },
+        ],
+        check_runs_total_count: 3,
+      }),
+    });
+    const { code, out } = exec(['--json', '12', '--config', cfg], r);
+    expect(code).toBe(0);
+    expect(JSON.parse(out[0]).blocking_reasons).toEqual(['gate-pending']);
+  });
 });

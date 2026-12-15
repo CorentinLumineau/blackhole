@@ -1,16 +1,16 @@
 import type { OwnerGateConfig } from '../campaign-status/owner-gate.ts';
 import * as rest from '../forge-adapter/github-rest.ts';
 import type { LabelEvent, RestCheckRun, RestWorkflowRunRow } from '../forge-adapter/github-rest.ts';
-import type { ForgePr } from '../forge-adapter/types.ts';
-import { checksFromSnapshot } from './ci-verdict.ts';
+import type { ForgeCheck, ForgePr } from '../forge-adapter/types.ts';
+import { checksFromSnapshot, isIgnoredCheck } from './ci-verdict.ts';
 
 // One call that says whether a PR can merge: head SHA, the gate workflow's run (or an explicit
 // `absent`, never read as pending), labels, mergeability, owner-approval freshness and the reasons
 // that block it. Read-only. `evaluateReadiness` is a pure function of what was read, so the verdict
 // is the same whichever reader produced the rows (same shape as `ci-verdict.ts`).
 
-/** What readiness needs of the gate: `owner_gate` with its `gate_workflow` present. */
-export type ReadinessGate = OwnerGateConfig & { gate_workflow: string };
+/** What readiness needs of the gate: `owner_gate` with its `gate_workflow` present, plus optional extra gate workflows and ignored check patterns. */
+export type ReadinessGate = OwnerGateConfig & { gate_workflow: string; gate_workflows?: string[]; ignored_checks?: string[] };
 
 export type GateRun = { status: 'queued' | 'in_progress' | 'completed'; conclusion: string | null };
 
@@ -74,9 +74,20 @@ const PASSING = new Set(['success', 'neutral']);
 const worstRun = (rows: GateRun[]): GateRun | 'absent' =>
   rows.find((r) => r.status !== 'completed') ?? rows.find((r) => !PASSING.has(r.conclusion ?? '')) ?? rows[0] ?? 'absent';
 
-const gateFromChecks = (snapshot: { check_runs: RestCheckRun[]; check_runs_total_count: number }, workflow: string): GateRun | 'absent' =>
+const gateWorkflowsOf = (gate: ReadinessGate): string[] => {
+  const out = [gate.gate_workflow];
+  for (const w of gate.gate_workflows ?? []) {
+    if (!out.includes(w)) out.push(w);
+  }
+  return out;
+};
+
+const matchesWorkflow = (name: string, workflows: readonly string[]): boolean =>
+  workflows.some((w) => name === w || name.startsWith(`${w} / `));
+
+const gateFromChecks = (checks: readonly ForgeCheck[], workflow: string): GateRun | 'absent' =>
   worstRun(
-    checksFromSnapshot(snapshot)
+    checks
       .filter((c) => c.name === workflow || c.name.startsWith(`${workflow} / `))
       .map((c) => ({ status: c.status.toLowerCase() as GateRun['status'], conclusion: c.conclusion ? c.conclusion.toLowerCase() : null })),
   );
@@ -85,6 +96,18 @@ const gateFromRuns = (runs: RestWorkflowRunRow[], workflow: string): GateRun | '
   worstRun(
     runs.filter((r) => r.name === workflow).map((r) => ({ status: STATUS[r.status] ?? 'queued', conclusion: r.conclusion ? r.conclusion.toLowerCase() : null })),
   );
+
+const aggregateGateRuns = (runsByWorkflow: (GateRun | 'absent')[]): { gate_run: GateRun | 'absent'; hasAbsent: boolean } => {
+  const present = runsByWorkflow.filter((r): r is GateRun => r !== 'absent');
+  const hasAbsent = runsByWorkflow.some((r) => r === 'absent');
+  if (present.length === 0) return { gate_run: 'absent', hasAbsent: true };
+  const failed = present.find((r) => r.status === 'completed' && r.conclusion !== 'skipped' && !PASSING.has(r.conclusion ?? ''));
+  if (failed) return { gate_run: failed, hasAbsent };
+  const pending = present.find((r) => r.status !== 'completed' || r.conclusion === 'skipped');
+  if (pending) return { gate_run: pending, hasAbsent };
+  if (hasAbsent) return { gate_run: 'absent', hasAbsent: true };
+  return { gate_run: worstRun(present), hasAbsent: false };
+};
 
 export const evaluateReadiness = (input: ReadinessInput): PrReadiness => {
   const { pr, gate, prRow, gateSource, approval } = input;
@@ -97,19 +120,34 @@ export const evaluateReadiness = (input: ReadinessInput): PrReadiness => {
   if (prRow.state !== 'OPEN') reasons.push('pr-not-open');
   if (prRow.draft) reasons.push('draft');
 
+  const workflows = gateWorkflowsOf(gate);
+  const ignoredChecks = gate.ignored_checks ?? [];
   let gate_run: GateRun | 'absent' = 'absent';
   if (isFailed(gateSource)) {
     reasons.push('checks-unreadable');
   } else if (gateSource.kind === 'check-runs') {
     const { check_runs, check_runs_total_count } = gateSource.snapshot;
-    gate_run = gateFromChecks(gateSource.snapshot, gate.gate_workflow);
+    const checks = checksFromSnapshot(gateSource.snapshot);
+    const agg = aggregateGateRuns(workflows.map((w) => gateFromChecks(checks, w)));
+    gate_run = agg.gate_run;
     // A page short of its total may hold the gate run: absence is not proven.
     const truncated = check_runs_total_count > check_runs.length;
     if (truncated) reasons.push('checks-truncated');
-    else if (gate_run === 'absent') reasons.push('gate-absent');
+    else {
+      if (agg.hasAbsent) reasons.push('gate-absent');
+      const otherPending = checks.some(
+        (c) => !isIgnoredCheck(c.name, ignoredChecks) && !matchesWorkflow(c.name, workflows) && c.status !== 'COMPLETED',
+      );
+      if (otherPending) reasons.push('checks-pending');
+    }
   } else {
-    gate_run = gateFromRuns(gateSource.runs, gate.gate_workflow);
-    if (gate_run === 'absent') reasons.push('gate-absent');
+    const agg = aggregateGateRuns(workflows.map((w) => gateFromRuns(gateSource.runs, w)));
+    gate_run = agg.gate_run;
+    if (agg.hasAbsent) reasons.push('gate-absent');
+    const otherPending = gateSource.runs.some(
+      (r) => !isIgnoredCheck(r.name, ignoredChecks) && !workflows.includes(r.name) && (STATUS[r.status] ?? 'queued') !== 'completed',
+    );
+    if (otherPending) reasons.push('checks-pending');
   }
   if (gate_run !== 'absent') {
     if (gate_run.status !== 'completed' || gate_run.conclusion === 'skipped') reasons.push('gate-pending');

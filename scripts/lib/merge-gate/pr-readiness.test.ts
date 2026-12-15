@@ -127,4 +127,66 @@ describe('prReadiness', () => {
     const noHistory = check({ viewPr: () => pr({ labels: ['owner-approved'] }), listLabelEvents: () => { throw new Error('HTTP 500'); } });
     expect(noHistory.blocking_reasons).toEqual(['owner-approval-stale']);
   });
+
+  test('a green pr-fast-gate with another non-ignored check queued or in_progress reports checks-pending', () => {
+    const queued = check({
+      listCheckRunsSnapshot: () => snapshot([run('pr-fast-gate / gate'), run('secret-scan', 'queued', null)]),
+    });
+    expect(queued.gate_run).toEqual({ status: 'completed', conclusion: 'success' });
+    expect(queued.blocking_reasons).toEqual(['checks-pending']);
+
+    const inProgress = check({
+      listCheckRunsSnapshot: () => snapshot([run('pr-fast-gate / gate'), run('pr-full-gate', 'in_progress', null)]),
+    });
+    expect(inProgress.blocking_reasons).toEqual(['checks-pending']);
+  });
+
+  test('an ignored check that is in_progress does not block readiness', () => {
+    const out = prReadiness(
+      { repo: REPO, pr: 7, gate: { ...GATE, ignored_checks: ['^Vercel'] } },
+      reader({ listCheckRunsSnapshot: () => snapshot([run('pr-fast-gate / gate'), run('Vercel', 'in_progress', null)]) }),
+    );
+    expect(out.blocking_reasons).toEqual([]);
+  });
+
+  test('configured gate_workflows require every listed workflow to pass (absent, pending, or failed blocks)', () => {
+    const multiGate: ReadinessGate = { ...GATE, gate_workflows: ['pr-fast-gate', 'secret-scan'] };
+    const missingSecond = prReadiness(
+      { repo: REPO, pr: 7, gate: multiGate },
+      reader({ listCheckRunsSnapshot: () => snapshot([run('pr-fast-gate / gate')]) }),
+    );
+    expect(missingSecond.gate_run).toBe('absent');
+    expect(missingSecond.blocking_reasons).toEqual(['gate-absent']);
+
+    const pendingSecond = prReadiness(
+      { repo: REPO, pr: 7, gate: multiGate },
+      reader({ listCheckRunsSnapshot: () => snapshot([run('pr-fast-gate / gate'), run('secret-scan', 'in_progress', null)]) }),
+    );
+    expect(pendingSecond.gate_run).toEqual({ status: 'in_progress', conclusion: null });
+    expect(pendingSecond.blocking_reasons).toEqual(['gate-pending']);
+
+    const failedSecond = prReadiness(
+      { repo: REPO, pr: 7, gate: multiGate },
+      reader({ listCheckRunsSnapshot: () => snapshot([run('pr-fast-gate / gate'), run('secret-scan', 'completed', 'failure')]) }),
+    );
+    expect(failedSecond.gate_run).toEqual({ status: 'completed', conclusion: 'failure' });
+    expect(failedSecond.blocking_reasons).toEqual(['gate-failed:failure']);
+
+    const allGreen = prReadiness(
+      { repo: REPO, pr: 7, gate: multiGate },
+      reader({ listCheckRunsSnapshot: () => snapshot([run('pr-fast-gate / gate'), run('secret-scan', 'completed', 'success')]) }),
+    );
+    expect(allGreen.blocking_reasons).toEqual([]);
+  });
+
+  test('403 workflow-runs fallback also detects non-ignored pending runs and honours ignored_checks', () => {
+    const out = prReadiness(
+      { repo: REPO, pr: 7, gate: { ...GATE, ignored_checks: ['^Vercel'] } },
+      reader({
+        listCheckRunsSnapshot: () => { throw new Error('gh: HTTP 403'); },
+        listWorkflowRunsForSha: () => [run('pr-fast-gate'), run('secret-scan', 'queued', null), run('Vercel', 'in_progress', null)],
+      }),
+    );
+    expect(out.blocking_reasons).toEqual(['checks-pending']);
+  });
 });

@@ -362,6 +362,36 @@ export const viewBranchHeadSha = (repo: string, branch: string): string => {
   return sha;
 };
 
+/** GitHub caps a single commit's `files` array at 300 entries; a list that long may be truncated. */
+const COMMIT_FILES_CAP = 300;
+
+export type CommitSummary = {
+  sha: string;
+  files: string[];
+  parentShas: string[];
+  filesTruncated: boolean;
+};
+
+/** Reads a commit's touched file paths (including rename origins) and parent SHAs. */
+export const viewCommitSummary = (repo: string, sha: string): CommitSummary => {
+  const body = runGhApiRestJson<{
+    sha?: string;
+    files?: Array<{ filename?: string; previous_filename?: string }>;
+    parents?: Array<{ sha?: string }>;
+  } | null>('GET', `repos/${repo}/commits/${sha}`);
+  if (typeof body?.sha !== 'string' || body.sha === '') throw new Error(`commit ${sha} carries no sha`);
+  const rawFiles = Array.isArray(body.files) ? body.files : [];
+  const files: string[] = [];
+  for (const f of rawFiles) {
+    if (typeof f.filename === 'string' && f.filename !== '') files.push(f.filename);
+    if (typeof f.previous_filename === 'string' && f.previous_filename !== '') files.push(f.previous_filename);
+  }
+  const parentShas = (Array.isArray(body.parents) ? body.parents : [])
+    .map((p) => p?.sha)
+    .filter((s): s is string => typeof s === 'string' && s !== '');
+  return { sha: body.sha, files, parentShas, filesTruncated: rawFiles.length >= COMMIT_FILES_CAP };
+};
+
 /** Removing a label the issue does not carry is not an error, matching `gh issue edit`. */
 const checkLabelRemoval = (result: GhSpawnResult, number: number, label: string): void => {
   if (result.status !== 0 && !isNotFound(result)) {

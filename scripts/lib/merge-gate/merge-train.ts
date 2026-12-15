@@ -1,4 +1,5 @@
-import type { CiVerdict } from './ci-verdict.ts';
+import type { CommitSummary, RestCheckRun } from '../forge-adapter/github-rest.ts';
+import { checksFromSnapshot, ciVerdict, type CiVerdict, type TargetHealthPolicy } from './ci-verdict.ts';
 import type { PrReadiness } from './pr-readiness.ts';
 
 // The pure half of the file-backed merge train (`scripts/merge-train.ts` wires it): the queue-file
@@ -28,6 +29,7 @@ export type TrainQueue = {
   merge_command: string[];
   stuck_after_minutes: number;
   drift_exit_code: number;
+  transient_exit_code: number;
   /** The branch whose check health gates every merge. */
   target_branch: string;
   prs: TrainPr[];
@@ -36,7 +38,9 @@ export type TrainQueue = {
 
 export const DEFAULT_STUCK_AFTER_MINUTES = 20;
 export const DEFAULT_DRIFT_EXIT_CODE = 3;
+export const DEFAULT_TRANSIENT_EXIT_CODE = 4;
 export const DEFAULT_TARGET_BRANCH = 'main';
+export const MAX_TARGET_WALKBACK_COMMITS = 10;
 /** Exit code a merge command returns when its gate wait timed out (`timeout(1)` convention). */
 export const GATE_TIMEOUT_EXIT_CODE = 124;
 /** A merge command may be re-run once after a gate timeout, and a branch rebased once after drift. */
@@ -89,6 +93,8 @@ export const parseQueue = (raw: unknown, nowIso: string): TrainQueue => {
   if (typeof stuck !== 'number' || !(stuck > 0)) throw new Error('queue file stuck_after_minutes must be a positive number');
   const drift = q.drift_exit_code ?? DEFAULT_DRIFT_EXIT_CODE;
   if (typeof drift !== 'number' || !Number.isInteger(drift) || drift <= 0 || drift > 255) throw new Error('queue file drift_exit_code must be an integer in 1..255');
+  const transient = q.transient_exit_code ?? DEFAULT_TRANSIENT_EXIT_CODE;
+  if (typeof transient !== 'number' || !Number.isInteger(transient) || transient <= 0 || transient > 255) throw new Error('queue file transient_exit_code must be an integer in 1..255');
   const target = q.target_branch ?? DEFAULT_TARGET_BRANCH;
   if (typeof target !== 'string' || target === '') throw new Error('queue file target_branch must be a non-empty string');
   if (!Array.isArray(q.prs)) throw new Error('queue file prs must be an array');
@@ -100,6 +106,7 @@ export const parseQueue = (raw: unknown, nowIso: string): TrainQueue => {
     merge_command: cmd as string[],
     stuck_after_minutes: stuck,
     drift_exit_code: drift,
+    transient_exit_code: transient,
     target_branch: target,
     prs,
     refreshed_at: isIso(q.refreshed_at) ? q.refreshed_at : nowIso,
@@ -109,15 +116,67 @@ export const parseQueue = (raw: unknown, nowIso: string): TrainQueue => {
 export type TargetBlock = { state: 'red' | 'pending' | 'unreadable'; reason: string };
 
 /**
- * Why no PR may merge into `branch` right now, or null. Only a green tip passes: red, pending and a
- * failed read (an Error) all block, so an unreadable target never reads as healthy.
+ * Why no PR may merge into `branch` right now, or null. Under `strict` (default) only a green tip
+ * passes; under `red_only` a pending verdict is allowed while red and failed reads still block.
  */
-export const targetHealthBlock = (branch: string, health: CiVerdict | Error): TargetBlock | null => {
+export const targetHealthBlock = (branch: string, health: CiVerdict | Error, policy: TargetHealthPolicy = 'strict'): TargetBlock | null => {
   if (health instanceof Error) return { state: 'unreadable', reason: `${branch} checks unreadable: ${health.message}` };
   if (health.verdict === 'green') return null;
+  if (policy === 'red_only' && health.verdict === 'pending') return null;
   const names = health.verdict === 'red' ? health.failing : health.pending;
   const config = health.missing_config ? ` (missing_config ${health.missing_config}: no required check ran on the tip)` : '';
   return { state: health.verdict, reason: `${branch} checks ${health.verdict}${names.length ? `: ${names.join(', ')}` : ''}${config}` };
+};
+
+/** True when `files` is non-empty and every file matches at least one glob in `ignoredPaths`. */
+export const allPathsIgnored = (files: readonly string[], ignoredPaths: readonly string[]): boolean => {
+  if (files.length === 0 || ignoredPaths.length === 0) return false;
+  const globs = ignoredPaths.map((p) => new Bun.Glob(p));
+  return files.every((f) => globs.some((g) => g.match(f)));
+};
+
+export type TargetHealthReader = {
+  viewBranchHeadSha: (repo: string, branch: string) => string;
+  listCheckRunsSnapshot: (repo: string, sha: string) => { check_runs: RestCheckRun[]; check_runs_total_count: number };
+  viewCommitSummary: (repo: string, sha: string) => CommitSummary;
+};
+
+/**
+ * Evaluates target-branch check health. When `required` is non-empty and absent on the tip, walks
+ * back through recent commits that touched only `ignoredPaths` (bounded at `MAX_TARGET_WALKBACK_COMMITS`).
+ * Fails closed on red checks, unreadable responses, truncated commit file lists, or non-ignored commits.
+ */
+export const evaluateTargetHealth = (
+  { repo, branch, required, ignored, ignoredPaths = [] }: { repo: string; branch: string; required: readonly string[]; ignored: readonly string[]; ignoredPaths?: readonly string[] },
+  reader: TargetHealthReader,
+): CiVerdict => {
+  const judgeSha = (sha: string): { verdict: CiVerdict; hasRequired: boolean } => {
+    const checks = checksFromSnapshot(reader.listCheckRunsSnapshot(repo, sha));
+    const onTip = required.filter((name) => checks.some((c) => c.name === name));
+    if (onTip.length > 0 || required.length === 0) {
+      return { verdict: ciVerdict(checks, { requiredChecks: onTip, ignoredChecks: [...ignored] }), hasRequired: true };
+    }
+    const verdict = ciVerdict(checks, { requiredChecks: [...required], ignoredChecks: [...ignored] });
+    return {
+      verdict: verdict.verdict === 'red' ? verdict : { ...verdict, verdict: 'pending', missing_config: 'merge_ready.required_checks' },
+      hasRequired: false,
+    };
+  };
+
+  let sha = reader.viewBranchHeadSha(repo, branch);
+  let current = judgeSha(sha);
+  if (current.hasRequired || current.verdict.verdict === 'red' || ignoredPaths.length === 0) return current.verdict;
+
+  for (let depth = 0; depth < MAX_TARGET_WALKBACK_COMMITS; depth++) {
+    const commit = reader.viewCommitSummary(repo, sha);
+    if (commit.filesTruncated || !allPathsIgnored(commit.files, ignoredPaths) || commit.parentShas.length === 0) {
+      return current.verdict;
+    }
+    sha = commit.parentShas[0];
+    current = judgeSha(sha);
+    if (current.hasRequired || current.verdict.verdict === 'red') return current.verdict;
+  }
+  return current.verdict;
 };
 
 export type Classification = { class: TrainClass; reason: string; gate_absent_since: string | null };
@@ -140,6 +199,8 @@ export const classifyPr = (
   const done = (cls: TrainClass, reason: string, since: string | null = null): Classification => ({ class: cls, reason, gate_absent_since: since });
   if (readiness.blocking_reasons.includes('pr-not-open')) return done('blocked', 'pr-not-open');
   if (readiness.mergeable === false) return done('blocked', 'not-mergeable');
+  if (readiness.blocking_reasons.includes('checks-truncated')) return done('waiting', 'checks truncated');
+  if (readiness.blocking_reasons.includes('checks-unreadable')) return done('waiting', 'checks unreadable');
   const gate = readiness.gate_run;
   if (gate === 'absent') {
     const since = entry.gate_absent_since ?? ctx.now.toISOString();
@@ -150,6 +211,7 @@ export const classifyPr = (
   }
   if (gate.status !== 'completed') return done('waiting', `gate run ${gate.status}`);
   if (!PASSING.has(gate.conclusion ?? '')) return done('blocked', `gate-${gate.conclusion ?? 'unknown'}`);
+  if (readiness.blocking_reasons.includes('checks-pending')) return done('waiting', 'checks pending');
   if (readiness.mergeable === null) return done('waiting', 'mergeable-unknown');
   if (ctx.gated && readiness.owner_approved_fresh !== true) return done('blocked', 'owner-approval-not-fresh');
   if (!SHA.test(readiness.head_sha)) return done('blocked', 'head-sha-unreadable');
@@ -182,13 +244,26 @@ const tail = (s: string): string => s.trim().slice(-STDERR_TAIL_CHARS);
 export const applyMergeExit = (
   entry: TrainPr,
   attempt: MergeAttempt,
-  ctx: { driftExitCode: number; gated: boolean; rebase: (head: string) => { ok: boolean; detail: string } },
+  ctx: { driftExitCode: number; transientExitCode?: number; gated: boolean; rebase: (head: string) => { ok: boolean; detail: string } },
 ): Outcome => {
   const block = (reason: string): Outcome => ({ entry: { ...entry, status: 'blocked', last_class: 'blocked', last_reason: reason }, action: 'none' });
+  const transientExitCode = ctx.transientExitCode ?? DEFAULT_TRANSIENT_EXIT_CODE;
   if (attempt.status === GATE_TIMEOUT_EXIT_CODE) {
     if (entry.gate_timeout_reruns >= MAX_GATE_TIMEOUT_RERUNS) return block('gate timed out again after a rerun');
     return {
       entry: { ...entry, status: 'queued', merging_head: null, gate_timeout_reruns: entry.gate_timeout_reruns + 1, last_reason: 'gate timeout, rerun queued' },
+      action: 'rerun',
+    };
+  }
+  if (attempt.status === transientExitCode) {
+    const detail = tail(attempt.stderr);
+    return {
+      entry: {
+        ...entry,
+        status: 'queued',
+        merging_head: null,
+        last_reason: detail ? `transient refusal (exit ${attempt.status}): ${detail}` : `transient refusal (exit ${attempt.status}), re-queued`,
+      },
       action: 'rerun',
     };
   }
