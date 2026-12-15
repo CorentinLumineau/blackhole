@@ -150,11 +150,15 @@ const runForgeEvent = (
   }
 };
 
+/** The failure for the first argv the fake forge refused, or null when it refused none. */
+const unscriptedError = (scenario: Scenario, index: number, logPath: string): Error | null => {
+  const unscripted = readLog(logPath).find((row) => row.op === 'unscripted');
+  return unscripted ? new Error(`e2e scenario ${scenario.id}, step ${index}: unscripted argv: ${(unscripted.argv as string[]).join(' ')}`) : null;
+};
+
 /** A step that leaves nothing but a non-zero exit is reported with the argv the fake forge refused, when it refused one. */
 const failure = (scenario: Scenario, index: number, exit: number, stderr: string, logPath: string): Error => {
-  const unscripted = readLog(logPath).find((row) => row.op === 'unscripted');
-  if (unscripted) return new Error(`e2e scenario ${scenario.id}, step ${index}: unscripted argv: ${(unscripted.argv as string[]).join(' ')}`);
-  return new Error(`e2e scenario ${scenario.id}, step ${index} exited ${exit}: ${stderr.trim()}`);
+  return unscriptedError(scenario, index, logPath) ?? new Error(`e2e scenario ${scenario.id}, step ${index} exited ${exit}: ${stderr.trim()}`);
 };
 
 /** Adds `origin` to the throwaway repo, so forge detection and web URLs see a known host. */
@@ -165,8 +169,8 @@ export const applyOrigin = (repoPath: string, url: string): void => {
 
 /** A step the producer finished with exit 0 can still have met an argv nobody scripted (it swallows forge errors): that fails the scenario too. */
 export const assertNoUnscripted = (scenario: Scenario, index: number, logPath: string): void => {
-  const unscripted = readLog(logPath).find((row) => row.op === 'unscripted');
-  if (unscripted) throw new Error(`e2e scenario ${scenario.id}, step ${index}: unscripted argv: ${(unscripted.argv as string[]).join(' ')}`);
+  const error = unscriptedError(scenario, index, logPath);
+  if (error) throw error;
 };
 
 /** The declared output files, parsed; a path that was not written fails the scenario naming it. */

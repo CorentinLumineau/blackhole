@@ -36,9 +36,10 @@ const parseGtApi = (argv: string[]): GtApi | null => {
   return endpoint === null ? null : { method, endpoint, input };
 };
 
-/** Gitea pages with `limit`; the GitHub handlers page with `per_page`. */
+/** Gitea pages with `limit`; the GitHub handlers page with `per_page`. A `size` asks for the whole list: one page of that size, from page 1. */
 const withPerPage = (endpoint: string, size?: number): string => {
   const url = new URL(endpoint, 'http://forge.invalid/');
+  if (size !== undefined) url.searchParams.set('page', '1');
   const limit = url.searchParams.get('limit');
   url.searchParams.delete('limit');
   const wanted = size ?? (limit === null ? null : Number(limit));

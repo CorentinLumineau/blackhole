@@ -25,6 +25,7 @@ describe('handleGitea', () => {
     expect(page1.stderr).toContain('X-Total-Count: 2');
     const page2 = handleGitea(state(), ['api', '-i', '-X', 'GET', 'repos/acme/widgets/issues?type=issues&state=open&page=2&limit=50']);
     expect(JSON.parse(page2.stdout)).toEqual([]);
+    expect(page2.stderr).toContain('X-Total-Count: 2');
   });
 
   test('the page size follows limit, not the GitHub default', () => {

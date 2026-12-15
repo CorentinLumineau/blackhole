@@ -41,6 +41,29 @@ describe('runScenario', () => {
     }
   });
 
+  test('refuses to start when gt would not resolve to the shim', async () => {
+    const dir = makeTempDir('e2e-gh-only');
+    try {
+      fs.writeFileSync(path.join(dir, 'gh'), '#!/bin/sh\n', { mode: 0o755 });
+      await expect(runScenario(path.join(SCENARIOS_DIR, 'ingest-new-issue'), { shimDir: dir })).rejects.toThrow(/gt resolves to .*not .*\/gt; refusing to run against a real forge/);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('a step that swallows an unscripted forge call and exits 0 still fails the scenario', async () => {
+    await withScenarioCopy(
+      'status-page-held-only',
+      (dir) => {
+        const forge = path.join(dir, 'seed', 'forge.json');
+        fs.writeFileSync(forge, fs.readFileSync(forge, 'utf8').replace('"repo": "acme/widgets"', '"repo": "other/repo"'));
+      },
+      async (dir) => {
+        await expect(runScenario(dir)).rejects.toThrow(/step 1: unscripted argv:/);
+      },
+    );
+  });
+
   test('an unscripted argv ends the scenario and names the argv', async () => {
     await withScenarioCopy(
       'ingest-new-issue',
