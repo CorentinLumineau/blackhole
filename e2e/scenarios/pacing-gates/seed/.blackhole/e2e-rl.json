@@ -1,0 +1,10 @@
+{
+  "five_hour": {
+    "used_percentage": 20,
+    "resets_at": 1767232800
+  },
+  "seven_day": {
+    "used_percentage": 30,
+    "resets_at": 1767484800
+  }
+}
