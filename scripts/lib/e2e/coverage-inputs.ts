@@ -11,6 +11,7 @@ import {
   type ScenarioCoverage,
   type Unit,
 } from './coverage.ts';
+import { listScenarios } from './scenarios.ts';
 
 // The I/O half of the coverage model: reads each unit kind from its source of truth under `root`.
 
@@ -32,11 +33,7 @@ export const loadInventory = (root: string): Unit[] => {
 
 export const loadScenarios = (root: string): ScenarioCoverage[] => {
   const dir = path.join(root, 'e2e', 'scenarios');
-  return fs
-    .readdirSync(dir)
-    .filter((id) => fs.existsSync(path.join(dir, id, 'scenario.json')))
-    .sort()
-    .map((id) => readJsonFile(path.join(dir, id, 'scenario.json'), `${id}/scenario.json`) as ScenarioCoverage);
+  return listScenarios(dir).map((id) => readJsonFile(path.join(dir, id, 'scenario.json'), `${id}/scenario.json`) as ScenarioCoverage);
 };
 
 export const loadBaseline = (root: string): Baseline => readJsonFile(path.join(root, BASELINE_REL), BASELINE_REL) as Baseline;

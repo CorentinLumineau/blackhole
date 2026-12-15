@@ -160,14 +160,20 @@ const tagFailures = (inventory: Unit[], tags: Tag[]): string[] => {
   return failures;
 };
 
-// V-E2E-01. `previous` is the baseline on the base branch, when known: the baseline may only shrink.
+// V-E2E-01 growth: the baseline may only shrink, so every entry absent from the base branch's
+// baseline is a failure naming it. Enforced on PRs by scripts/pr-lint.sh, which has the base ref.
+export const baselineGrowth = (base: Baseline, head: Baseline): string[] => {
+  const before = new Set(base.uncovered);
+  return head.uncovered.filter((key) => !before.has(key)).sort().map((key) => `baseline grew: ${key} was not in the base branch baseline`);
+};
+
+// V-E2E-01.
 export const evaluateCoverage = (input: {
   inventory: Unit[];
   scenarios: ScenarioCoverage[];
   baseline: Baseline;
-  previous?: Baseline;
 }): string[] => {
-  const { inventory, scenarios, baseline, previous } = input;
+  const { inventory, scenarios, baseline } = input;
   const { tags, spawned, problems } = collectTags(scenarios);
   const rows = buildRows(inventory, tags, spawned);
   const uncovered = new Set(rows.flatMap((r) => r.uncovered));
@@ -181,12 +187,6 @@ export const evaluateCoverage = (input: {
   }
   for (const key of [...accepted].sort()) {
     if (!uncovered.has(key)) failures.push(`baseline lists ${key}, which is covered or no longer a unit; remove it`);
-  }
-  if (previous) {
-    const before = new Set(previous.uncovered);
-    for (const key of [...accepted].sort()) {
-      if (!before.has(key)) failures.push(`baseline grew: ${key} was not in the base branch baseline`);
-    }
   }
   return failures;
 };

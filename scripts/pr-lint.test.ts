@@ -16,6 +16,7 @@ beforeEach(() => {
     path.join(bin, 'gh'),
     `#!/usr/bin/env bash
 case "$*" in
+  *"contents/e2e/coverage-baseline.json"*) printf '%s' "$FAKE_BASE_BASELINE" ;;
   *"/issues/"*) printf '%s\\n' "$FAKE_LABELS" ;;
   *"/files"*) echo a.txt ;;
   *"/commits"*) printf '%s\\n' "$FAKE_COMMITS" ;;
@@ -30,7 +31,7 @@ esac
     path.join(bin, 'bun'),
     `#!/usr/bin/env bash
 case "$*" in
-  *group-closes*) exec "${process.execPath}" "$@" ;;
+  *group-closes*|*e2e-inventory*) exec "${process.execPath}" "$@" ;;
 esac
 exit 0
 `,
@@ -50,6 +51,7 @@ const lint = (labels: string[], env: Record<string, string> = {}) => {
       FAKE_LABELS: labels.join('\n'),
       FAKE_BODY: 'Closes #7',
       FAKE_COMMITS: '',
+      FAKE_BASE_BASELINE: '',
       ...env,
     },
   });
@@ -142,5 +144,18 @@ describe.skipIf(IS_WINDOWS)('pr-lint exact Closes set (V-GIT-01)', () => {
     const parens = group('(closes #3)', ['fix: c\n\nCloses #3']);
     expect(parens.code).toBe(0);
     expect(parens.out).toContain('pr-lint: OK');
+  });
+});
+
+describe.skipIf(IS_WINDOWS)('pr-lint e2e coverage baseline (V-E2E-01)', () => {
+  test('a baseline entry absent from the base ref baseline fails naming it', () => {
+    const r = lint(['ready'], { FAKE_BASE_BASELINE: '{"version":1,"uncovered":[]}' });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('V-E2E-01: baseline grew: behaviour:dispatch.grouped was not in the base branch baseline');
+  });
+
+  test('a base baseline that holds every entry passes', () => {
+    const committed = fs.readFileSync(path.resolve(import.meta.dir, '..', 'e2e', 'coverage-baseline.json'), 'utf8');
+    expect(lint(['ready'], { FAKE_BASE_BASELINE: committed }).code).toBe(0);
   });
 });

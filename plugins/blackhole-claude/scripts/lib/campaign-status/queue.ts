@@ -16,12 +16,14 @@ export const QUEUE_PHASES: readonly string[] = ['handle', 'plan', 'implement', '
 
 // The legal `status` edges of a queue entry, `[from, to]`, declared once so the e2e coverage matrix
 // (`scripts/lib/e2e/coverage.ts`) can require that a scenario takes every one. Review is a phase of
-// `in-flight`, so no edge carries a phase. Terminal statuses (`merged`, `closed`) have no outgoing edge.
+// `in-flight`, so no edge carries a phase. `forge-sync` reconcileMerged moves any open entry to `merged` when its PR is merged. Terminal statuses (`merged`, `closed`) have no outgoing edge.
 export const QUEUE_TRANSITIONS: readonly (readonly [string, string])[] = [
   ['blocked', 'ready'],
+  ['blocked', 'merged'],
   ['blocked', 'closed'],
   ['ready', 'blocked'],
   ['ready', 'in-flight'],
+  ['ready', 'merged'],
   ['ready', 'closed'],
   ['in-flight', 'ready'],
   ['in-flight', 'blocked'],

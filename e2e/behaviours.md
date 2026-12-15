@@ -38,6 +38,9 @@ A scenario assertion claims a unit with a `covers` array in `e2e/scenarios/<id>/
   with neither, is a failure: it could not fail, so it proves nothing.
 - A `#trigger` without a `#near-miss` (and a `#deny` without an `#allow`, in either direction) is a failure, and
   the unit stays uncovered.
+- Today the S1 runner's `Scenario` type has no `assert` array (it uses step-level `expect_exit` and goldens) and
+  ignores unknown keys. The coverage model reads `assert[]`, so the first scenario slice that tags coverage must add
+  `assert[]` (entries with `golden` or `expect`, plus `covers`) to the runner schema and have the runner evaluate them.
 - A tag naming a unit that is not in the inventory is dangling and fails.
 
 ## User-visible behaviours

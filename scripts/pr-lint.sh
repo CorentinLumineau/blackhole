@@ -81,5 +81,13 @@ if [ -n "${MIGRATION_PATHS:-}" ] && grep -qE "$MIGRATION_PATHS" <<<"$files"; the
   [ "${NEON_SECRETS_PRESENT:-false}" = "true" ] || err "V-MIGRATE-01: migration changed but NEON_API_KEY / NEON_PROJECT_ID / NEON_PROD_BRANCH_ID are not all set as repo secrets."
 fi
 
+# V-E2E-01: the e2e coverage baseline may only shrink. No baseline on the base ref (only true for the
+# PR that adds it) means no comparison.
+base_baseline=$(mktemp)
+if gh api -H "Accept: application/vnd.github.raw+json" "repos/$REPO/contents/e2e/coverage-baseline.json?ref=$base" >"$base_baseline" 2>/dev/null && [ -s "$base_baseline" ]; then
+  if ! grown=$(bun run scripts/e2e-inventory.ts --baseline-growth "$base_baseline" 2>&1); then err "V-E2E-01: $grown"; fi
+fi
+rm -f "$base_baseline"
+
 [ "$fail" -eq 0 ] && echo "pr-lint: OK"
 exit "$fail"

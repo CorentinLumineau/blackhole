@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   baselineFromRows,
+  baselineGrowth,
   behaviourIds,
   buildInventory,
   buildRows,
@@ -13,7 +14,7 @@ import {
   type Baseline,
   type ScenarioCoverage,
 } from './coverage.ts';
-import { QUEUE_TRANSITIONS } from '../campaign-status/queue.ts';
+import { QUEUE_STATUSES, QUEUE_TRANSITIONS } from '../campaign-status/queue.ts';
 
 const inventory = buildInventory({
   scripts: ['forge-sync', 'orphan'],
@@ -37,8 +38,8 @@ const FULL: ScenarioCoverage = scenario({
   ],
 });
 const emptyBaseline: Baseline = { version: 1, uncovered: [] };
-const evaluate = (scenarios: ScenarioCoverage[], baseline: Baseline = emptyBaseline, previous?: Baseline) =>
-  evaluateCoverage({ inventory, scenarios, baseline, previous });
+const evaluate = (scenarios: ScenarioCoverage[], baseline: Baseline = emptyBaseline) =>
+  evaluateCoverage({ inventory, scenarios, baseline });
 
 describe('evaluateCoverage', () => {
   test('a fully tagged scenario set against an empty baseline passes', () => {
@@ -90,14 +91,6 @@ describe('evaluateCoverage', () => {
     expect(evaluate([only])).toEqual(['unmapped transition ready->in-flight: no covering case and not in e2e/coverage-baseline.json']);
   });
 
-  test('a baseline entry absent from the base branch baseline means the baseline grew', () => {
-    const partial = scenario({ assert: [assertion(['vcode:V-AAA-01#trigger', 'vcode:V-AAA-01#near-miss', 'transition:ready->in-flight'])] });
-    const baseline: Baseline = { version: 1, uncovered: ['behaviour:dispatch.singleton', 'hook:env', 'script:orphan'] };
-    const previous: Baseline = { version: 1, uncovered: ['behaviour:dispatch.singleton', 'script:orphan'] };
-    expect(evaluate([partial], baseline, previous)).toEqual(['baseline grew: hook:env was not in the base branch baseline']);
-    expect(evaluate([partial], baseline)).toEqual([]);
-  });
-
   test('a baseline entry that is now covered must be removed', () => {
     expect(evaluate([FULL], { version: 1, uncovered: ['script:orphan'] })).toEqual([
       'baseline lists script:orphan, which is covered or no longer a unit; remove it',
@@ -107,6 +100,23 @@ describe('evaluateCoverage', () => {
   test('a baseline accepts a currently uncovered unit', () => {
     const baseline: Baseline = { version: 1, uncovered: ['hook:env', 'vcode:V-AAA-01', 'script:orphan', 'transition:ready->in-flight', 'behaviour:dispatch.singleton'] };
     expect(evaluate([scenario()], baseline)).toEqual([]);
+  });
+});
+
+describe('baselineGrowth', () => {
+  test('names each entry the head baseline added over the base baseline', () => {
+    const base: Baseline = { version: 1, uncovered: ['script:orphan'] };
+    const head: Baseline = { version: 1, uncovered: ['script:orphan', 'hook:env', 'behaviour:b.c'] };
+    expect(baselineGrowth(base, head)).toEqual([
+      'baseline grew: behaviour:b.c was not in the base branch baseline',
+      'baseline grew: hook:env was not in the base branch baseline',
+    ]);
+  });
+
+  test('a shrunk or equal baseline passes', () => {
+    const base: Baseline = { version: 1, uncovered: ['a:x', 'b:y'] };
+    expect(baselineGrowth(base, { version: 1, uncovered: ['a:x'] })).toEqual([]);
+    expect(baselineGrowth(base, base)).toEqual([]);
   });
 });
 
@@ -162,7 +172,8 @@ describe('source parsers', () => {
     expect(parseTag('transition:a->b', 'w')?.id).toBe('a->b');
   });
 
-  test('QUEUE_TRANSITIONS only joins declared statuses and has no edge out of a terminal one', () => {
+  test('QUEUE_TRANSITIONS joins declared statuses only and has no edge out of a terminal one', () => {
+    for (const edge of QUEUE_TRANSITIONS) for (const status of edge) expect(QUEUE_STATUSES).toContain(status);
     for (const [from] of QUEUE_TRANSITIONS) expect(['merged', 'closed']).not.toContain(from);
     expect(new Set(QUEUE_TRANSITIONS.map(([f, t]) => `${f}>${t}`)).size).toBe(QUEUE_TRANSITIONS.length);
   });
