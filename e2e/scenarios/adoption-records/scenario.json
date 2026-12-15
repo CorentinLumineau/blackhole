@@ -85,6 +85,23 @@
         "--manifest",
         "<repo>/.blackhole/staged/31/manifest.json",
         "--diff-file",
+        ".blackhole/diff-31-partial.txt"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "run": "record-adoption",
+      "args": [
+        "advance",
+        "--campaign-dir",
+        "<repo>/.blackhole",
+        "--issue",
+        "31",
+        "--to",
+        "done",
+        "--manifest",
+        "<repo>/.blackhole/staged/31/manifest.json",
+        "--diff-file",
         ".blackhole/diff-31.txt"
       ]
     },

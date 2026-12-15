@@ -103,13 +103,33 @@
       "--manifest",
       "<repo>/.blackhole/staged/31/manifest.json",
       "--diff-file",
+      ".blackhole/diff-31-partial.txt"
+    ],
+    "exit": 1,
+    "stdout": ""
+  },
+  {
+    "step": 7,
+    "kind": "run",
+    "name": "record-adoption",
+    "args": [
+      "advance",
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--issue",
+      "31",
+      "--to",
+      "done",
+      "--manifest",
+      "<repo>/.blackhole/staged/31/manifest.json",
+      "--diff-file",
       ".blackhole/diff-31.txt"
     ],
     "exit": 0,
     "stdout": "{\"recorded\":true,\"issue\":31}\n"
   },
   {
-    "step": 7,
+    "step": 8,
     "kind": "run",
     "name": "record-adoption",
     "args": [
@@ -127,7 +147,7 @@
     "stdout": ""
   },
   {
-    "step": 8,
+    "step": 9,
     "kind": "run",
     "name": "plan-quality-gate",
     "args": [
@@ -140,7 +160,7 @@
     "stdout": "{\n  \"ac_mapping\": true,\n  \"critical_files_exist\": true,\n  \"mitigation_concrete\": true\n}\n"
   },
   {
-    "step": 9,
+    "step": 10,
     "kind": "run",
     "name": "plan-quality-gate",
     "args": [
