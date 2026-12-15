@@ -1,0 +1,150 @@
+{
+  "id": "pr-readiness-and-cleanup",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "origin": ".",
+  "steps": [
+    {
+      "forge_event": "open-pr",
+      "issue": 31,
+      "branch": "blackhole/issue-31",
+      "body": "Closes #31"
+    },
+    {
+      "forge_event": "check-run",
+      "pr": 33,
+      "name": "Verify",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "forge_event": "open-pr",
+      "issue": 32,
+      "branch": "blackhole/issue-32",
+      "body": "Closes #32"
+    },
+    {
+      "forge_event": "check-run",
+      "pr": 34,
+      "name": "Verify",
+      "status": "completed",
+      "conclusion": "failure"
+    },
+    {
+      "run": "pr-readiness",
+      "args": [
+        "--json",
+        "33",
+        "34"
+      ]
+    },
+    {
+      "run": "pr-readiness",
+      "args": [
+        "--json",
+        "33",
+        "--config",
+        ".blackhole/config-no-gate.json"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "merge-stacks",
+      "args": [
+        "merge",
+        "--repo-slug",
+        "acme/widgets",
+        "--pr",
+        "33",
+        "--sha",
+        "1111111111111111111111111111111111111111",
+        "--merge-method",
+        "squash",
+        "--repo-root",
+        "<repo>"
+      ]
+    },
+    {
+      "run": "merge-stacks",
+      "args": [
+        "merge",
+        "--repo-slug",
+        "acme/widgets",
+        "--pr",
+        "33",
+        "--sha",
+        "not-a-sha",
+        "--merge-method",
+        "squash",
+        "--repo-root",
+        "<repo>"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "forge_event": "merge-pr",
+      "pr": 33,
+      "merge_method": "squash"
+    },
+    {
+      "run": "merged-branch-cleanup",
+      "args": [
+        "--campaign-dir",
+        "<repo>/.blackhole",
+        "--repo-root",
+        "<repo>",
+        "--branch",
+        "blackhole/issue-31",
+        "--dry-run"
+      ]
+    },
+    {
+      "run": "merged-branch-cleanup",
+      "args": [
+        "--dry-run",
+        "true"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "merged-branch-cleanup",
+      "args": [
+        "--lane",
+        "BAD!"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "gh-budget",
+      "args": [
+        "--repo-root",
+        "<repo>/.blackhole/consumer-ok"
+      ]
+    },
+    {
+      "run": "gh-budget",
+      "args": [
+        "--repo-root",
+        "<repo>/.blackhole/consumer-backoff"
+      ]
+    },
+    {
+      "run": "gh-budget",
+      "args": [
+        "--repo-root"
+      ],
+      "expect_exit": 2
+    }
+  ],
+  "assert": [
+    {
+      "golden": "trace.json",
+      "covers": [
+        "script:pr-readiness",
+        "script:merge-stacks",
+        "script:merged-branch-cleanup",
+        "script:gh-budget"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,199 @@
+[
+  {
+    "step": 1,
+    "kind": "forge_event",
+    "name": "open-pr",
+    "args": [
+      31,
+      "blackhole/issue-31"
+    ],
+    "exit": 0,
+    "stdout": ""
+  },
+  {
+    "step": 2,
+    "kind": "forge_event",
+    "name": "check-run",
+    "args": [
+      33,
+      "Verify",
+      "success"
+    ],
+    "exit": 0,
+    "stdout": ""
+  },
+  {
+    "step": 3,
+    "kind": "forge_event",
+    "name": "open-pr",
+    "args": [
+      32,
+      "blackhole/issue-32"
+    ],
+    "exit": 0,
+    "stdout": ""
+  },
+  {
+    "step": 4,
+    "kind": "forge_event",
+    "name": "check-run",
+    "args": [
+      34,
+      "Verify",
+      "failure"
+    ],
+    "exit": 0,
+    "stdout": ""
+  },
+  {
+    "step": 5,
+    "kind": "run",
+    "name": "pr-readiness",
+    "args": [
+      "--json",
+      "33",
+      "34"
+    ],
+    "exit": 0,
+    "stdout": "{\"pr\":33,\"head_sha\":\"<sha:1>\",\"gate_run\":{\"status\":\"completed\",\"conclusion\":\"success\"},\"labels\":[],\"mergeable\":null,\"owner_approved_fresh\":null,\"blocking_reasons\":[\"mergeable-unknown\"]}\n{\"pr\":34,\"head_sha\":\"<sha:2>\",\"gate_run\":{\"status\":\"completed\",\"conclusion\":\"failure\"},\"labels\":[],\"mergeable\":null,\"owner_approved_fresh\":null,\"blocking_reasons\":[\"gate-failed:failure\",\"mergeable-unknown\"]}\n"
+  },
+  {
+    "step": 6,
+    "kind": "run",
+    "name": "pr-readiness",
+    "args": [
+      "--json",
+      "33",
+      "--config",
+      ".blackhole/config-no-gate.json"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "config decisions.owner_gate with gate_workflow is required\nUsage: bun run scripts/pr-readiness.ts --json <pr>... [--repo <owner/name>] [--config <path>]\n  --json: one or more PR numbers; prints one JSON object per PR (head_sha, gate_run or \"absent\", labels, mergeable, owner_approved_fresh, blocking_reasons)\n  --repo: default config.repo\n  --config: campaign config (default .blackhole/config.json); decisions.owner_gate must carry gate_workflow\n"
+  },
+  {
+    "step": 7,
+    "kind": "run",
+    "name": "merge-stacks",
+    "args": [
+      "merge",
+      "--repo-slug",
+      "acme/widgets",
+      "--pr",
+      "33",
+      "--sha",
+      "<sha:3>",
+      "--merge-method",
+      "squash",
+      "--repo-root",
+      "<repo>"
+    ],
+    "exit": 0,
+    "stdout": "{\"transport\":\"sync\",\"status\":\"advised\",\"reason\":\"PR #33 is not in an open native stack\",\"attempts\":0}\n"
+  },
+  {
+    "step": 8,
+    "kind": "run",
+    "name": "merge-stacks",
+    "args": [
+      "merge",
+      "--repo-slug",
+      "acme/widgets",
+      "--pr",
+      "33",
+      "--sha",
+      "not-a-sha",
+      "--merge-method",
+      "squash",
+      "--repo-root",
+      "<repo>"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "Usage: bun run scripts/merge-stacks.ts merge --repo-slug <owner/repo> --pr <N> --sha <40-hex> --merge-method squash|merge|rebase [--repo-root <abs>] [--fold]\nPrints merge_stacks result as JSON. Exit 0 merged or sync advised, 1 refused, 2 usage, 3 pending (never mark merged).\n"
+  },
+  {
+    "step": 9,
+    "kind": "forge_event",
+    "name": "merge-pr",
+    "args": [
+      33,
+      "squash"
+    ],
+    "exit": 0,
+    "stdout": ""
+  },
+  {
+    "step": 10,
+    "kind": "run",
+    "name": "merged-branch-cleanup",
+    "args": [
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--repo-root",
+      "<repo>",
+      "--branch",
+      "blackhole/issue-31",
+      "--dry-run"
+    ],
+    "exit": 0,
+    "stdout": "{\"lane\":null,\"dryRun\":true,\"swept\":1,\"cleaned\":0,\"skipped\":0,\"failed\":0,\"results\":[{\"branch\":\"blackhole/issue-31\",\"pr\":33,\"status\":\"dry-run\",\"worktree\":{\"path\":null,\"outcome\":\"not-applicable\"},\"local\":{\"outcome\":\"refused\",\"reason\":\"local-tip-mismatch\"},\"remote\":{\"outcome\":\"refused\",\"reason\":\"remote-tip-mismatch\"}}],\"errors\":[]}\n"
+  },
+  {
+    "step": 11,
+    "kind": "run",
+    "name": "merged-branch-cleanup",
+    "args": [
+      "--dry-run",
+      "true"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "merged-branch-cleanup: --dry-run takes no value\nusage: merged-branch-cleanup.ts [--campaign-dir <dir>] [--repo-root <dir>] [--lane <name>] [--branch <name>] [--remote <name>] [--dry-run]\n"
+  },
+  {
+    "step": 12,
+    "kind": "run",
+    "name": "merged-branch-cleanup",
+    "args": [
+      "--lane",
+      "BAD!"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "merged-branch-cleanup: --lane must match [a-z0-9][a-z0-9._-]*\nusage: merged-branch-cleanup.ts [--campaign-dir <dir>] [--repo-root <dir>] [--lane <name>] [--branch <name>] [--remote <name>] [--dry-run]\n"
+  },
+  {
+    "step": 13,
+    "kind": "run",
+    "name": "gh-budget",
+    "args": [
+      "--repo-root",
+      "<repo>/.blackhole/consumer-ok"
+    ],
+    "exit": 0,
+    "stdout": "{\"verdict\":\"ok\",\"remaining\":4500,\"limit\":5000,\"pct\":90,\"reset\":1767229200,\"source\":\"consumer\"}\n"
+  },
+  {
+    "step": 14,
+    "kind": "run",
+    "name": "gh-budget",
+    "args": [
+      "--repo-root",
+      "<repo>/.blackhole/consumer-backoff"
+    ],
+    "exit": 0,
+    "stdout": "{\"verdict\":\"back-off\",\"remaining\":1000,\"limit\":5000,\"pct\":20,\"reset\":1767229200,\"source\":\"consumer\"}\n"
+  },
+  {
+    "step": 15,
+    "kind": "run",
+    "name": "gh-budget",
+    "args": [
+      "--repo-root"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "usage: gh-budget.ts [--repo-root <path>]\n"
+  }
+]

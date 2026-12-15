@@ -1,0 +1,5 @@
+{"op":"pr-create","number":33,"title":"Resolve #31","head":"blackhole/issue-31","base":"main","body":"Closes #31","via":"event"}
+{"op":"check-run","sha":"<sha:1>","name":"Verify","status":"completed","conclusion":"success","via":"event"}
+{"op":"pr-create","number":34,"title":"Resolve #32","head":"blackhole/issue-32","base":"main","body":"Closes #32","via":"event"}
+{"op":"check-run","sha":"<sha:2>","name":"Verify","status":"completed","conclusion":"failure","via":"event"}
+{"op":"pr-merge","number":33,"merge_method":"squash","via":"event"}
