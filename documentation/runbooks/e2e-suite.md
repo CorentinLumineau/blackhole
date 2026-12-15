@@ -276,10 +276,21 @@ from the forge because squash merges keep the branch's commit messages, not the 
 to ADR-053's default 2/3: no case declares its own threshold, and the attestation has no field for one.
 
 So a release needs a live run on the release commit's code at the release's version: the attestation must be
-committed after the version bump, at the commit that gets tagged. No cut can do that yet: `release-cadence --cut`
-tags the release-prepare commit itself, even when it resumes a prepared release, so an attestation committed after
-`--prepare` is not in the gated tree, and one committed before it records the previous version and refuses with
-`version`. Letting the cut tag past an attestation commit is #2469.
+committed after the version bump, at the commit that gets tagged:
+
+1. `bun run release-cadence --prepare` writes the notes, bumps the version and builds; it does not commit. Commit
+   the notes, `package.json` and the version manifests (`releaseCommitPaths`, `scripts/release-cadence.ts`) with the
+   exact subject `chore(release): prepare vX.Y.Z [skip release]`.
+2. Run § Live tier (T5) `run` on that commit and commit `e2e/attestation.json` alone on top.
+3. Push both commits to `main` in one push, then dispatch `release-cadence.yml` (or run
+   `bun run release-cadence --cut`) before anything else merges. The cut resumes the prepared release and tags the
+   attestation commit (`preparedReleaseTagRev`, `scripts/release-cadence.ts`). Pushing the prepare commit alone
+   lets the 2-hourly cron tag it first: the gate refuses (no attestation at the new version) and no tag is made.
+
+Any other commit on top of the prepare commit keeps the tag on the prepare commit, so that release keeps refusing
+and is not tagged. To recover on the new `main`, delete `.github/releases/vX.Y.Z.md` (`--prepare` refuses while it
+exists), then repeat the steps: the new notes cover the commits since, and the cut resumes from the newest prepare
+commit.
 
 ## Add a scenario
 

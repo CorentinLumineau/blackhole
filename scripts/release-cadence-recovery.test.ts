@@ -147,6 +147,31 @@ describe('cutRelease recovery for untagged prepared cadence releases (#1776)', (
     expect(state.validatedRevs).toEqual(state.taggedRevs);
   });
 
+  test('tags an attestation commit made on top of the prepare commit, so the gate reads that attestation', async () => {
+    const [attest, prepare] = logCommits('chore(e2e): attest v1.2.0', 'chore(release): prepare v1.2.0 [skip release]');
+    const state = makeDeps({
+      headSubject: 'chore(e2e): attest v1.2.0',
+      commits: [{ ...attest, paths: ['e2e/attestation.json'] }, prepare],
+    });
+    await cutRelease(cutArgs, state.deps);
+
+    expect(state.tagged).toEqual(['v1.2.0']);
+    expect(state.taggedRevs).toEqual([attest.sha]);
+    expect(state.validatedRevs).toEqual(state.taggedRevs);
+  });
+
+  test('keeps the tag on the prepare commit when a commit on top changes more than the attestation', async () => {
+    const [docs, attest, prepare] = logCommits('docs: later change', 'chore(e2e): attest v1.2.0', 'chore(release): prepare v1.2.0 [skip release]');
+    const state = makeDeps({
+      headSubject: 'docs: later change',
+      commits: [docs, { ...attest, paths: ['e2e/attestation.json'] }, prepare],
+    });
+    await cutRelease(cutArgs, state.deps);
+
+    expect(state.taggedRevs).toEqual([prepare.sha]);
+    expect(state.validatedRevs).toEqual(state.taggedRevs);
+  });
+
   test('resumes a below-threshold prepared release (forced cut) with a PR on top, without --force', async () => {
     const state = makeDeps({
       headSubject: 'fix(doctor): later merged PR (#1782)',

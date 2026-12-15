@@ -29,6 +29,7 @@ import {
   TRACKING_ISSUE_TITLE,
   type MergedPr,
 } from './lib/release-cadence.ts';
+import { ATTESTATION_REL } from './lib/release-gate.ts';
 import { isAncestor } from './lib/stack-merge.ts';
 import {
   bumpVersionAndBuild as bumpPackageVersionAndBuild,
@@ -443,6 +444,20 @@ function resolveTargetRelease(anchor: CadenceAnchor, commits: PendingCommit[], p
   return { batch, bump, version, tag: `v${version}` };
 }
 
+/**
+ * The commit a resumed cut tags: the prepare commit, or the newest pending commit when every commit on top of
+ * it changes only `ATTESTATION_REL`. The release gate reads the attestation at the tagged revision, and one made at
+ * the bumped version can only be committed after the prepare commit. Any other change on top stays out of the
+ * release its notes describe. `commits` is newest first; undefined when no commit has the prepare subject.
+ */
+export function preparedReleaseTagRev(commits: PendingCommit[], tag: string): string | undefined {
+  const at = commits.findIndex((c) => c.subject === releasePrepareSubject(tag));
+  if (at < 0) return undefined;
+  const onTop = commits.slice(0, at);
+  const attestationOnly = onTop.length > 0 && onTop.every((c) => c.paths.length > 0 && c.paths.every((p) => p === ATTESTATION_REL));
+  return attestationOnly ? commits[0].sha : commits[at].sha;
+}
+
 /** True when a prior cadence run already committed notes and bumped package.json on main without pushing the tag. */
 export function isAlreadyPreparedCadenceRelease(
   tag: string,
@@ -604,7 +619,7 @@ export async function cutRelease(args: CliArgs, deps: ReleaseCadenceDeps): Promi
       const orphan = orphanReleaseTag(headSubject);
       if (orphan) {
         deps.log(`M8: tagging orphaned prepare commit as ${orphan}`);
-        const rev = commits.find((c) => c.subject === releasePrepareSubject(orphan))?.sha;
+        const rev = preparedReleaseTagRev(commits, orphan);
         await tagReleaseOnceOrFail(orphan, deps, rev);
         deps.log('');
         deps.log(`✓ Release ${orphan} cut — existing release.yml will publish the GitHub Release`);
@@ -683,7 +698,7 @@ export async function cutRelease(args: CliArgs, deps: ReleaseCadenceDeps): Promi
   const { version, tag } = resolveTargetRelease(second.anchor, allCommits, deps.readPkgVersion());
   let tagRev: string | undefined;
   if (isAlreadyPreparedCadenceRelease(tag, version, second.anchor.latestTag, deps)) {
-    tagRev = allCommits.find((c) => c.subject === releasePrepareSubject(tag))?.sha;
+    tagRev = preparedReleaseTagRev(allCommits, tag);
     deps.log(`Resuming already-prepared release ${tag} — skipping prepare and commit.`);
   } else {
     if (deps.notesExist(tag)) {
