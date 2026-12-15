@@ -1,0 +1,10 @@
+{"op":"label-add","number":31,"labels":["in-progress:claude"]}
+{"op":"assign","number":31,"assignees":["widget-bot"]}
+{"op":"label-add","number":31,"labels":["in-progress:claude"]}
+{"op":"label-create","name":"phase:implement"}
+{"op":"label-add","number":31,"labels":["phase:implement"]}
+{"op":"label-create","name":"phase:review"}
+{"op":"label-add","number":31,"labels":["phase:review"]}
+{"op":"label-remove","number":31,"label":"phase:implement"}
+{"op":"label-remove","number":33,"label":"in-progress:claude"}
+{"op":"comment","number":33,"body":"released by blackhole stop: no work in flight; claim again to continue"}

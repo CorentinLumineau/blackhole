@@ -472,6 +472,11 @@ export function handle(state: ForgeState, argv: string[], stdin = '', ctx: Forge
     if (issueIndex < 0 && !state.prs.some((p) => p.number === Number(id))) return notFound(state);
     return ok(state, { id: 1, body: String(input().body ?? '') }, { op: 'comment', number: Number(id), body: String(input().body ?? '') });
   }
+  // The fake keeps no repo label registry: every create succeeds, so an "already exists" 422 is never scripted.
+  if (method === 'POST' && kind === 'labels' && path.length === 4) {
+    const body = input();
+    return ok(state, body, { op: 'label-create', name: String(body.name ?? '') });
+  }
   if (kind === 'issues' && path.length === 6 && sub === 'labels' && method === 'POST') {
     if (issueIndex < 0) return notFound(state);
     const added = (input().labels as string[] | undefined) ?? [];
@@ -485,6 +490,14 @@ export function handle(state: ForgeState, argv: string[], stdin = '', ctx: Forge
     const labels = labelNames(state.issues[issueIndex]).filter((l) => l !== name);
     const issues = state.issues.map((i, n) => (n === issueIndex ? { ...i, labels } : i));
     return ok({ ...state, issues }, labels.map((n) => ({ name: n })), { op: 'label-remove', number: Number(id), label: name });
+  }
+  if (kind === 'issues' && path.length === 6 && sub === 'assignees' && (method === 'POST' || method === 'DELETE')) {
+    if (issueIndex < 0) return notFound(state);
+    const users = (input().assignees as string[] | undefined) ?? [];
+    const current = (state.issues[issueIndex].assignees ?? []).map((a) => a.login);
+    const logins = method === 'POST' ? [...new Set([...current, ...users])] : current.filter((u) => !users.includes(u));
+    const issues = state.issues.map((i, n) => (n === issueIndex ? { ...i, assignees: logins.map((login) => ({ login })) } : i));
+    return ok({ ...state, issues }, issueRow(issues[issueIndex]), { op: method === 'POST' ? 'assign' : 'unassign', number: Number(id), assignees: users });
   }
   if (kind === 'issues' && path.length === 5 && method === 'PATCH') {
     if (issueIndex < 0) return notFound(state);

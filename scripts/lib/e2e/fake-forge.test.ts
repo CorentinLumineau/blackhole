@@ -137,6 +137,25 @@ describe('handle', () => {
     expect(JSON.parse(handle(removed.state, ['api', '-X', 'GET', 'repos/acme/widgets/issues/1']).stdout).labels).toEqual([{ name: 'blackhole/backlog' }]);
   });
 
+  test('assignees are added and removed on the issue', () => {
+    const added = handle(seeded(1), ['api', '-X', 'POST', 'repos/acme/widgets/issues/1/assignees', '--input', '-'], JSON.stringify({ assignees: ['widget-bot'] }));
+    expect(added.write).toEqual({ op: 'assign', number: 1, assignees: ['widget-bot'] });
+    expect(JSON.parse(added.stdout).assignees).toEqual([{ login: 'widget-bot' }]);
+    const removed = handle(added.state, ['api', '-X', 'DELETE', 'repos/acme/widgets/issues/1/assignees', '--input', '-'], JSON.stringify({ assignees: ['widget-bot'] }));
+    expect(removed.write).toEqual({ op: 'unassign', number: 1, assignees: ['widget-bot'] });
+    expect(JSON.parse(handle(removed.state, ['api', '-X', 'GET', 'repos/acme/widgets/issues/1']).stdout).assignees).toEqual([]);
+    const missing = handle(seeded(1), ['api', '-X', 'POST', 'repos/acme/widgets/issues/9/assignees', '--input', '-'], JSON.stringify({ assignees: ['widget-bot'] }));
+    expect(missing.status).toBe(1);
+    expect(missing.stderr).toMatch(/HTTP 404/);
+  });
+
+  test('a repo label is created and logged', () => {
+    const created = handle(seeded(1), ['api', '-X', 'POST', 'repos/acme/widgets/labels', '--input', '-'], JSON.stringify({ name: 'phase:review', color: 'fbca04' }));
+    expect(created.status).toBe(0);
+    expect(created.write).toEqual({ op: 'label-create', name: 'phase:review' });
+    expect(JSON.parse(created.stdout)).toEqual({ name: 'phase:review', color: 'fbca04' });
+  });
+
   test('a missing issue is a 404 the adapter can recognise', () => {
     const result = handle(seeded(1), ['api', '-X', 'GET', 'repos/acme/widgets/issues/99']);
     expect(result).toMatchObject({ status: 1 });

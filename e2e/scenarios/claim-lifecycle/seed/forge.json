@@ -1,0 +1,45 @@
+{
+  "repo": "acme/widgets",
+  "issues": [
+    {
+      "number": 31,
+      "title": "Parse the retry header",
+      "body": "Pareto: gain=8 effort=2 priority=72",
+      "labels": [
+        "enhancement"
+      ]
+    },
+    {
+      "number": 32,
+      "title": "Back off on retry",
+      "body": "Pareto: gain=7 effort=2 priority=63",
+      "labels": [
+        "enhancement",
+        "in-progress:claude"
+      ]
+    },
+    {
+      "number": 33,
+      "title": "Document the CLI flags",
+      "body": "Pareto: gain=4 effort=3 priority=32",
+      "labels": [
+        "docs",
+        "in-progress:claude"
+      ]
+    }
+  ],
+  "prs": [
+    {
+      "number": 41,
+      "title": "Back off on retry",
+      "body": "Closes #32",
+      "state": "open",
+      "head": {
+        "ref": "blackhole/issue-32"
+      },
+      "base": {
+        "ref": "main"
+      }
+    }
+  ]
+}
