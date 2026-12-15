@@ -378,12 +378,17 @@ export const listStateFiles = (repoRoot: string): string[] => {
   return out.sort();
 };
 
+// git translates its messages under the user's locale (LANGUAGE, LC_ALL, LANG), and the fetch and push
+// below decide absent-branch and non-fast-forward by matching git's English stderr: run them in the C locale.
+const cLocaleEnv = (): NodeJS.ProcessEnv => ({ ...process.env, LC_ALL: 'C' });
+
 /** The state branch tip on the remote, fetched into the local tracking ref, or null when absent. */
 export const fetchStateTip = (repoRoot: string, remote = 'origin'): string | null => {
   const ref = `refs/remotes/${remote}/${STATE_BRANCH}`;
   const result = spawnSync('git', ['fetch', '--quiet', remote, `+refs/heads/${STATE_BRANCH}:${ref}`], {
     cwd: repoRoot,
     encoding: 'utf-8',
+    env: cLocaleEnv(),
     maxBuffer: FORGE_CLI_MAX_BUFFER,
   });
   if (result.error) throw new Error(`git fetch ${STATE_BRANCH}: ${result.error.message}`);
@@ -472,6 +477,7 @@ export const pushState = (
     const push = spawnSync('git', ['push', '--quiet', remote, `${commit}:refs/heads/${STATE_BRANCH}`], {
       cwd: repoRoot,
       encoding: 'utf-8',
+      env: cLocaleEnv(),
       maxBuffer: FORGE_CLI_MAX_BUFFER,
     });
     if (push.error) throw new Error(`git push ${STATE_BRANCH}: ${push.error.message}`);

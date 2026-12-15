@@ -155,6 +155,23 @@ describe('state branch store (ADR-049)', () => {
     });
   });
 
+  test('pull reports an absent branch under a translated git locale', () => {
+    withRemote((clone) => {
+      const a = clone('a');
+      const saved = { LANGUAGE: process.env.LANGUAGE, LC_ALL: process.env.LC_ALL };
+      process.env.LANGUAGE = 'fr';
+      process.env.LC_ALL = 'fr_FR.UTF-8';
+      try {
+        expect(pullState(a)).toEqual({ status: 'absent' });
+      } finally {
+        for (const [key, value] of Object.entries(saved)) {
+          if (value === undefined) delete process.env[key];
+          else process.env[key] = value;
+        }
+      }
+    });
+  });
+
   test('two concurrent linked worktree slots editing different issues in queue.json and findings-ledger.json both succeed and preserve both edits', () => {
     withRemote((clone) => {
       const mainCheckout = clone('main-checkout');
