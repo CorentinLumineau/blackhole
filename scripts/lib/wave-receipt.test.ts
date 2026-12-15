@@ -65,6 +65,17 @@ describe('readReceiptFile', () => {
     }
   });
 
+  test('edited group members change the recomputed id and are refused', () => {
+    const receipt = build([{ ...unit('acme#1', 'implement', ['implement']), members: [1, 2] }]);
+    expect(readBack(receipt).ok).toBe(true);
+    for (const members of [[1, 2, 3], [1], undefined]) {
+      const { members: _dropped, ...bare } = receipt.units[0];
+      const result = readBack({ ...receipt, units: [members ? { ...bare, members } : bare] });
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.reason).toContain('receipt_id does not match');
+    }
+  });
+
   test('an edited approved set or an edited digest changes the recomputed id and is refused', () => {
     const receipt = build([unit('acme#1', 'implement', ['implement'])]);
     for (const edited of [
