@@ -323,7 +323,9 @@ describe('runLive with a stub claude', () => {
       const target = /TARGET=(\S+)/.exec(stage)?.[1] as string;
       expect(target).not.toBe(pluginDir);
       expect(target.endsWith(`${path.sep}plugin`)).toBe(true);
-      expect(stage).toContain(`PWD=${path.dirname(target)}`);
+      // The shell reports a physical $PWD; on macOS the temp dir is behind the /var -> /private/var symlink.
+      const work = path.dirname(target);
+      expect(stage).toContain(`PWD=${path.join(fs.realpathSync(path.dirname(work)), path.basename(work))} `);
       expect(stage).toContain('STAGED=reviewer');
       expect(invocations(log).find((l) => l.includes('ARGS plugin eval'))).toContain('--eval-dir e2e-evals ');
       expect(fs.existsSync(path.dirname(target))).toBe(false);
