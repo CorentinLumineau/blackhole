@@ -49,6 +49,13 @@ describe('singleton-dispatch pins today\'s behaviour', () => {
     expect([issues['11'].pr, issues['12'].pr]).toEqual([14, 15]);
     expect(issues['13']).toMatchObject({ status: 'ready', pr: null });
   });
+
+  test('under mode issue, wave-plan dispatches #11 as a unit of its own, never grouped with #12 of the same epic', async () => {
+    const out = await runScenario(path.join(SCENARIOS_DIR, 'singleton-dispatch'));
+    const trace = out['trace.json'] as Array<{ name: string; stdout: string }>;
+    const plan = JSON.parse(trace.find((t) => t.name === 'wave-plan')?.stdout ?? '{}') as { units: Array<{ issue: number; members?: number[] }> };
+    expect(plan.units.map((u) => [u.issue, u.members])).toEqual([[11, undefined]]);
+  });
 });
 
 describe('bun run e2e', () => {

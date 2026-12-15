@@ -1,7 +1,6 @@
 {
   "version": 1,
   "uncovered": [
-    "behaviour:dispatch.singleton",
     "behaviour:grouping.demotion-after-plan-rescore",
     "script:analyze-doc06-citations",
     "script:apply-owner-approval",
