@@ -60,10 +60,10 @@ describe('the repository coverage inputs', () => {
     expect(t5.length).toBeGreaterThan(50);
   });
 
-  test('the first reviewer eval case tags V-SOLID-02#trigger only, so the unit stays baselined until its near-miss lands', () => {
+  test('the V-SOLID-02 eval pair tags both halves, so the unit is covered and no longer baselined', () => {
     const evalTags = collectTags(loadEvalCases(CHECKOUT_ROOT)).tags;
-    expect(evalTags.map((t) => t.raw)).toEqual(['vcode:V-SOLID-02#trigger']);
-    expect(loadBaseline(CHECKOUT_ROOT).uncovered).toContain('vcode:V-SOLID-02');
+    expect(evalTags.map((t) => t.raw).sort()).toEqual(['vcode:V-SOLID-02#near-miss', 'vcode:V-SOLID-02#trigger']);
+    expect(loadBaseline(CHECKOUT_ROOT).uncovered).not.toContain('vcode:V-SOLID-02');
     expect(evaluateCoverage({ inventory: loadInventory(CHECKOUT_ROOT), scenarios: loadScenarios(CHECKOUT_ROOT), baseline: loadBaseline(CHECKOUT_ROOT) })).toEqual([]);
     expect(checkE2eCoverage().ok).toBe(true);
   });
