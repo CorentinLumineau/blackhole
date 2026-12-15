@@ -1,0 +1,8 @@
+{"op":"label-add","number":31,"labels":["in-progress:antigravity"]}
+{"op":"assign","number":31,"assignees":["e2e"]}
+{"op":"label-add","number":32,"labels":["in-progress:antigravity"]}
+{"op":"assign","number":32,"assignees":["e2e"]}
+{"op":"label-remove","number":31,"label":"in-progress:antigravity"}
+{"op":"unassign","number":31,"assignees":["e2e"]}
+{"op":"label-remove","number":32,"label":"in-progress:antigravity"}
+{"op":"unassign","number":32,"assignees":["e2e"]}
