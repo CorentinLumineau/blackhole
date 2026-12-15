@@ -5,6 +5,7 @@ import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { runCli } from './e2e.ts';
+import { runCli as runInventoryCli } from './e2e-inventory.ts';
 import { makeTempDir } from './lib/fs.ts';
 import { compareGolden } from './lib/e2e/golden.ts';
 import { listScenarios, runScenario, SCENARIOS_DIR } from './lib/e2e/runner.ts';
@@ -88,6 +89,14 @@ describe('bun run e2e', () => {
       console.error = original;
     }
   });
+});
+
+describe('bun run scripts/e2e-inventory.ts --prove-falsifiable', () => {
+  test('every committed tagged assertion fails when its golden is perturbed', async () => {
+    const { code, lines } = await captureLog(() => runInventoryCli(['--prove-falsifiable']));
+    expect(code).toBe(0);
+    expect(lines.join('\n')).toMatch(/^falsifiable: [1-9]\d* assertion\(s\), [1-9]\d* tag\(s\) verified$/);
+  }, 60_000);
 });
 
 // Placeholders: each names behaviour a later milestone of the grouping epic makes true.
