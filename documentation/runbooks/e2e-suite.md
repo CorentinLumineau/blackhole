@@ -264,7 +264,7 @@ scrubbing its values.
 - The `gh` and `gt` shims exist. A `tea` or `glab` call exits 97 until the slice that needs one adds it.
 - Four status-page scenarios (`status-page-github`, `status-page-gitea`, `status-page-held-only`, `status-page-stale`; the last seeds a past `refreshed_at` so the overview reports `stale`) run `campaign-status --data`
   and golden the `overview`, `moves`, `blockers` and `board` datasets.
-- Three dispatch scenarios ship: `ingest-new-issue`, `singleton-dispatch` (`mode: issue` rollback, two PRs for two epic siblings) and `grouped-dispatch` (effective `milestone`, one wave unit and one PR closing both issues).
+- Three dispatch scenarios ship: `ingest-new-issue`, `singleton-dispatch` (`mode: issue` rollback on the same groupable seed as `grouped-dispatch`: `wave-plan` keeps #11 a unit of its own, and two PRs close the two epic siblings) and `grouped-dispatch` (effective `milestone`, one wave unit and one PR closing both issues).
 - Two aggregate scenarios (`review-changes-loop`, `design-aggregate-verdict`) run `review-aggregate` and `design-aggregate` on seeded worker returns and golden their stdout in `trace.json`; no forge call is made.
 - `forge-sync-queue-status-edges` takes nine queue status edges in one `forge-sync` step, `sleep-park-resume` takes `blocked -> ready` through the owner-decision comment, and `carry-staged-artifacts` goldens only the carried-path stdout; `ready -> in-flight` is written by the orchestrator, not a script, so no scenario takes it.
 

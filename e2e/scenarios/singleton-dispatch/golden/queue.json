@@ -24,7 +24,7 @@
       ],
       "milestone": null,
       "epic_parent": 10,
-      "ac_count": 0,
+      "ac_count": 1,
       "notes": "auto-sync ingest",
       "pareto": {
         "gain": 8,
@@ -59,7 +59,7 @@
       ],
       "milestone": null,
       "epic_parent": 10,
-      "ac_count": 0,
+      "ac_count": 1,
       "notes": "auto-sync ingest",
       "pareto": {
         "gain": 7,

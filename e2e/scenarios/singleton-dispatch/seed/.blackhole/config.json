@@ -6,7 +6,9 @@
   "default_touch_paths": ["src/sync/**"],
   "wave_scheduling": {
     "pr_sizing": {
-      "mode": "issue"
+      "mode": "issue",
+      "consumer_gate_ready": true,
+      "ac_tag_pattern": "\\[US-[A-Z]+-\\d+#\\d+\\]"
     }
   }
 }

@@ -3,9 +3,7 @@
   "forge": "github",
   "repo": "acme/widgets",
   "steps": [
-    {
-      "run": "forge-sync"
-    },
+    { "run": "forge-sync" },
     {
       "run": "wave-plan",
       "args": [
@@ -18,28 +16,9 @@
         ".blackhole/e2e-resource.json"
       ]
     },
-    {
-      "forge_event": "open-pr",
-      "issue": 11,
-      "branch": "blackhole/issue-11",
-      "body": "Closes #11"
-    },
-    {
-      "forge_event": "open-pr",
-      "issue": 12,
-      "branch": "blackhole/issue-12",
-      "body": "Closes #12"
-    },
-    {
-      "run": "forge-sync"
-    }
+    { "forge_event": "open-pr", "issue": 11, "branch": "blackhole/issue-11", "body": "Closes #11" },
+    { "forge_event": "open-pr", "issue": 12, "branch": "blackhole/issue-12", "body": "Closes #12" },
+    { "run": "forge-sync" }
   ],
-  "assert": [
-    {
-      "golden": "trace.json",
-      "covers": [
-        "behaviour:dispatch.singleton"
-      ]
-    }
-  ]
+  "assert": [{ "golden": "trace.json", "covers": ["behaviour:dispatch.singleton"] }]
 }
