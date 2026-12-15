@@ -1,0 +1,36 @@
+{
+  "repo": "acme/widgets",
+  "issues": [
+    {
+      "number": 31,
+      "title": "feat(api): add a health endpoint"
+    }
+  ],
+  "prs": [
+    {
+      "number": 41,
+      "title": "feat(api): add a health endpoint",
+      "body": "Closes #31",
+      "head": {
+        "ref": "blackhole/issue-31",
+        "sha": "6666666666666666666666666666666666666666",
+        "repo": {
+          "full_name": "acme/widgets"
+        }
+      },
+      "labels": [
+        "ai-review:LGTM"
+      ]
+    }
+  ],
+  "checkRuns": {
+    "6666666666666666666666666666666666666666": [
+      {
+        "id": 1,
+        "name": "build",
+        "status": "completed",
+        "conclusion": "success"
+      }
+    ]
+  }
+}

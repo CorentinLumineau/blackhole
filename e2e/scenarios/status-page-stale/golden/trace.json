@@ -1,0 +1,13 @@
+[
+  {
+    "step": 1,
+    "kind": "run",
+    "name": "campaign-status",
+    "args": [
+      "--data",
+      ".blackhole/.tmp/status-data"
+    ],
+    "exit": 0,
+    "stdout": "<repo>/.blackhole/.tmp/status-data/overview.json\n<repo>/.blackhole/.tmp/status-data/moves.json\n<repo>/.blackhole/.tmp/status-data/blockers.json\n<repo>/.blackhole/.tmp/status-data/board.json\n<repo>/.blackhole/.tmp/status-data/streams.json\n<repo>/.blackhole/.tmp/status-data/scope.json\n<repo>/.blackhole/.tmp/status-data/config.json\n<repo>/.blackhole/.tmp/status-data/decisions.json\n<repo>/.blackhole/.tmp/status-data/links.json\n<repo>/.blackhole/.tmp/status-data/budget.json\n<repo>/.blackhole/.tmp/status-data/run.json\n<repo>/.blackhole/.tmp/status-data/pending.json\n"
+  }
+]

@@ -1,0 +1,44 @@
+{
+  ".blackhole/.tmp/status-data/overview.json": [
+    {
+      "title": "acme/widgets",
+      "headline": "0 of 1 done; 1 item waits on you, 1 in review.",
+      "headline_source": "generated",
+      "state_kind": "stale",
+      "last_activity_at": "<ts>",
+      "stale_after_hours": 2,
+      "generated_at": "<ts>",
+      "forge_checked": true,
+      "decisions_skipped": 0,
+      "done": 0,
+      "in_review": 1,
+      "blocked": 0,
+      "parked": 0,
+      "not_started": 0,
+      "on_you": 1,
+      "total": 1
+    }
+  ],
+  ".blackhole/.tmp/status-data/moves.json": [
+    {
+      "text": "Decide on #41: LGTM, CI green: held for you (security, migration)",
+      "url": "https://github.com/acme/widgets/pull/41",
+      "ref": 41
+    }
+  ],
+  ".blackhole/.tmp/status-data/board.json": [
+    {
+      "stage": "ready",
+      "ref": 41,
+      "kind": "pr",
+      "title": "Add a health endpoint",
+      "status": "LGTM, CI green: held for you (security, migration)",
+      "tone": "warn",
+      "url": "https://github.com/acme/widgets/pull/41",
+      "stream": "All work",
+      "issue": 31,
+      "decisions": 0
+    }
+  ],
+  ".blackhole/.tmp/status-data/blockers.json": []
+}
