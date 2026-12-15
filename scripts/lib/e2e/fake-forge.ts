@@ -37,12 +37,14 @@ export type FakeMergeAsyncEntry = {
 export type ForgeState = {
   repo: string;
   user?: { login: string };
-  issues: Array<Partial<RestIssueRow> & { number: number; title: string }>;
-  prs: Array<Partial<RestPrRow> & { number: number; title: string }>;
+  issues: Array<Partial<RestIssueRow> & { number: number; title: string; body_pad_bytes?: number }>;
+  prs: Array<Partial<RestPrRow> & { number: number; title: string; body_pad_bytes?: number }>;
   reviews?: Record<string, FakeReview[]>;
   checkRuns?: Record<string, RestCheckRun[]>;
   statuses?: Record<string, RestStatus[]>;
   workflowRuns?: Record<string, Array<Record<string, unknown>>>;
+  workflowJobs?: Record<string, Array<Record<string, unknown>>>;
+  jobLogs?: Record<string, string>;
   prFiles?: Record<string, string[]>;
   stacks?: FakeStackRow[];
   mergeAsync?: Record<string, FakeMergeAsyncEntry>;
@@ -57,10 +59,15 @@ export const UNSCRIPTED_STATUS = 97;
 
 const FIXED_TIME = '2026-01-01T00:00:00Z';
 
+const paddedBody = (body: string | null | undefined, pad?: number): string => {
+  const base = body ?? '';
+  return typeof pad === 'number' && pad > 0 ? `${base}${base ? '\n' : ''}${'x'.repeat(pad)}` : base;
+};
+
 export const issueRow = (partial: ForgeState['issues'][number]): RestIssueRow => ({
   number: partial.number,
   title: partial.title,
-  body: partial.body ?? '',
+  body: paddedBody(partial.body, partial.body_pad_bytes),
   labels: (partial.labels ?? []).map((l) => (typeof l === 'string' ? { name: l } : l)),
   milestone: partial.milestone ?? null,
   state: partial.state ?? 'open',
@@ -74,7 +81,7 @@ const shaOf = (seed: string): string => createHash('sha1').update(seed).digest('
 export const prRow = (partial: ForgeState['prs'][number], repo: string): RestPrRow => ({
   number: partial.number,
   title: partial.title,
-  body: partial.body ?? '',
+  body: paddedBody(partial.body, partial.body_pad_bytes),
   head: partial.head ?? { ref: `branch-${partial.number}`, sha: shaOf(`pr-${partial.number}`), repo: { full_name: repo } },
   base: partial.base ?? { ref: 'main', repo: { full_name: repo } },
   draft: partial.draft ?? false,
@@ -88,7 +95,7 @@ export const prRow = (partial: ForgeState['prs'][number], repo: string): RestPrR
 
 type Parsed = { method: string; path: string[]; params: URLSearchParams; input: boolean };
 
-/** `gh api [-X METHOD] <endpoint> [--input -]`, the only shape the adapter spawns; anything else is null. */
+/** `gh api [-X METHOD] [--allow-escape-sequences] <endpoint> [--input -]`, the only shape the adapter spawns; anything else is null. */
 const parseArgv = (argv: string[]): Parsed | null => {
   if (argv[0] !== 'api') return null;
   let method = 'GET';
@@ -96,6 +103,7 @@ const parseArgv = (argv: string[]): Parsed | null => {
   let input = false;
   for (let i = 1; i < argv.length; i++) {
     if (argv[i] === '-X') method = argv[++i] ?? '';
+    else if (argv[i] === '--allow-escape-sequences') continue;
     else if (argv[i] === '--input') {
       if (argv[++i] !== '-') return null;
       input = true;
@@ -379,6 +387,13 @@ export function handle(state: ForgeState, argv: string[], stdin = ''): HandleRes
   if (method === 'GET' && kind === 'actions' && path.length === 5 && id === 'runs' && params.has('head_sha')) {
     const sha = params.get('head_sha') ?? '';
     return ok(state, { workflow_runs: state.workflowRuns?.[sha] ?? [] });
+  }
+  if (method === 'GET' && kind === 'actions' && path.length === 7 && id === 'runs' && name === 'jobs') {
+    return ok(state, { jobs: page(state.workflowJobs?.[sub] ?? [], params) });
+  }
+  if (method === 'GET' && kind === 'actions' && path.length === 7 && id === 'jobs' && name === 'logs') {
+    const log = state.jobLogs?.[sub];
+    return log === undefined ? notFound(state) : { state, status: 0, stdout: log, stderr: '' };
   }
   if (method === 'GET' && kind === 'stacks' && path.length === 4) {
     return ok(state, page(state.stacks ?? [], params));

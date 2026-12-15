@@ -1,0 +1,61 @@
+{
+  "repo": "acme/widgets",
+  "issues": [
+    { "number": 11, "title": "Feature A", "labels": ["enhancement"] },
+    { "number": 12, "title": "Feature B", "labels": ["enhancement"] }
+  ],
+  "prs": [
+    {
+      "number": 13,
+      "title": "Resolve #11",
+      "body": "Closes #11",
+      "head": { "ref": "blackhole/issue-11", "sha": "1111111111111111111111111111111111111111", "repo": { "full_name": "acme/widgets" } },
+      "base": { "ref": "main", "repo": { "full_name": "acme/widgets" } }
+    },
+    {
+      "number": 14,
+      "title": "Resolve #12",
+      "body": "Closes #12",
+      "head": { "ref": "blackhole/issue-12", "sha": "2222222222222222222222222222222222222222", "repo": { "full_name": "acme/widgets" } },
+      "base": { "ref": "main", "repo": { "full_name": "acme/widgets" } }
+    }
+  ],
+  "workflowRuns": {
+    "1111111111111111111111111111111111111111": [
+      { "id": 501, "name": "Verify", "head_sha": "1111111111111111111111111111111111111111", "conclusion": "failure" }
+    ],
+    "2222222222222222222222222222222222222222": [
+      { "id": 502, "name": "Verify", "head_sha": "2222222222222222222222222222222222222222", "conclusion": "failure" }
+    ]
+  },
+  "workflowJobs": {
+    "501": [
+      {
+        "id": 601,
+        "name": "Protocol Conformance",
+        "conclusion": "failure",
+        "run_id": 501,
+        "steps": [
+          { "name": "Run actions/checkout@v4", "conclusion": "success", "number": 1 },
+          { "name": "Run bun test --fail-fast", "conclusion": "failure", "number": 2 }
+        ]
+      }
+    ],
+    "502": [
+      {
+        "id": 602,
+        "name": "Protocol Conformance",
+        "conclusion": "failure",
+        "run_id": 502,
+        "steps": [
+          { "name": "Run actions/checkout@v4", "conclusion": "success", "number": 1 },
+          { "name": "Run bun test --fail-fast", "conclusion": "failure", "number": 2 }
+        ]
+      }
+    ]
+  },
+  "jobLogs": {
+    "601": "\uFEFF2026-08-12T10:00:00.1234567Z Current runner version: '2.319.1'\n2026-08-12T10:00:01.0000000Z ##[group]Run actions/checkout@v4\n2026-08-12T10:00:01.0000000Z with:\n2026-08-12T10:00:01.0000000Z   repository: acme/widgets\n2026-08-12T10:00:01.0000000Z ##[endgroup]\n2026-08-12T10:00:03.0000000Z ##[group]Run bun test --fail-fast\n2026-08-12T10:00:03.0000000Z bun test --fail-fast\n2026-08-12T10:00:03.0000000Z shell: /usr/bin/bash -e {0}\n2026-08-12T10:00:03.0000000Z env:\n2026-08-12T10:00:03.0000000Z   CI: true\n2026-08-12T10:00:03.0000000Z ##[endgroup]\n2026-08-12T10:00:04.0000000Z bun test v1.3.0 (abc1234f)\n2026-08-12T10:00:05.0000000Z FAIL /actions-runner/_work/widgets/widgets/src/shared.test.ts\n2026-08-12T10:00:05.0100000Z   ##[error][src/shared.ts]: expected 2 to equal 1\n2026-08-12T10:00:05.1000000Z ##[error]Process completed with exit code 1.\n2026-08-12T10:00:06.0000000Z Post job cleanup.",
+    "602": "\uFEFF2026-08-12T10:00:00.1234567Z Current runner version: '2.319.1'\n2026-08-12T10:00:01.0000000Z ##[group]Run actions/checkout@v4\n2026-08-12T10:00:01.0000000Z with:\n2026-08-12T10:00:01.0000000Z   repository: acme/widgets\n2026-08-12T10:00:01.0000000Z ##[endgroup]\n2026-08-12T10:00:03.0000000Z ##[group]Run bun test --fail-fast\n2026-08-12T10:00:03.0000000Z bun test --fail-fast\n2026-08-12T10:00:03.0000000Z shell: /usr/bin/bash -e {0}\n2026-08-12T10:00:03.0000000Z env:\n2026-08-12T10:00:03.0000000Z   CI: true\n2026-08-12T10:00:03.0000000Z ##[endgroup]\n2026-08-12T10:00:04.0000000Z bun test v1.3.0 (abc1234f)\n2026-08-12T10:00:05.0000000Z FAIL /actions-runner/_work/widgets/widgets/src/shared.test.ts\n2026-08-12T10:00:05.0100000Z   ##[error][src/shared.ts]: expected 2 to equal 1\n2026-08-12T10:00:05.1000000Z ##[error]Process completed with exit code 1.\n2026-08-12T10:00:06.0000000Z Post job cleanup."
+  }
+}

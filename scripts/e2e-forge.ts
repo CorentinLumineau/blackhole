@@ -19,7 +19,7 @@ export function runForgeCall({ statePath, logPath, argv, stdin = '', via, tool =
   return result;
 }
 
-function main(): void {
+async function main(): Promise<void> {
   const [tool, ...argv] = process.argv.slice(2);
   const statePath = process.env.E2E_FORGE_STATE;
   const logPath = process.env.E2E_FORGE_LOG;
@@ -34,9 +34,9 @@ function main(): void {
   }
   const stdin = argv.includes('--input') ? fs.readFileSync(0, 'utf8') : '';
   const result = runForgeCall({ statePath, logPath, argv, stdin, tool });
-  process.stdout.write(result.stdout);
-  process.stderr.write(result.stderr);
+  if (result.stdout) await Bun.write(Bun.stdout, result.stdout);
+  if (result.stderr) await Bun.write(Bun.stderr, result.stderr);
   process.exit(result.status);
 }
 
-if (import.meta.main) main();
+if (import.meta.main) void main();

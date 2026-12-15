@@ -1,0 +1,18 @@
+{
+  "id": "forge-sync-large-repo",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [
+    {
+      "run": "forge-sync"
+    }
+  ],
+  "assert": [
+    {
+      "golden": "queue.json",
+      "covers": [
+        "behaviour:forge-sync.large-repo"
+      ]
+    }
+  ]
+}
