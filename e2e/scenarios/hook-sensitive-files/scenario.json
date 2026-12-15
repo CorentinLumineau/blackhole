@@ -1,0 +1,43 @@
+{
+  "id": "hook-sensitive-files",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [
+    { "run": "e2e-hook-replay" }
+  ],
+  "assert": [
+    {
+      "golden": "trace.json",
+      "covers": [
+        "hook:env#deny",
+        "hook:env#allow",
+        "hook:env-suffixed#deny",
+        "hook:env-suffixed#allow",
+        "hook:credentials-json#deny",
+        "hook:credentials-json#allow",
+        "hook:secrets-json#deny",
+        "hook:secrets-json#allow",
+        "hook:pem#deny",
+        "hook:pem#allow",
+        "hook:private-key#deny",
+        "hook:private-key#allow",
+        "hook:certificate#deny",
+        "hook:certificate#allow",
+        "hook:id-rsa#deny",
+        "hook:id-rsa#allow",
+        "hook:id-ed25519#deny",
+        "hook:id-ed25519#allow",
+        "hook:ssh-dir#deny",
+        "hook:ssh-dir#allow",
+        "hook:aws-credentials#deny",
+        "hook:aws-credentials#allow",
+        "hook:netrc#deny",
+        "hook:netrc#allow",
+        "hook:npmrc#deny",
+        "hook:npmrc#allow",
+        "hook:pypirc#deny",
+        "hook:pypirc#allow"
+      ]
+    }
+  ]
+}

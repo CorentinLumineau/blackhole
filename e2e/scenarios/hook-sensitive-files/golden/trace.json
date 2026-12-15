@@ -1,0 +1,10 @@
+[
+  {
+    "step": 1,
+    "kind": "run",
+    "name": "e2e-hook-replay",
+    "args": [],
+    "exit": 0,
+    "stdout": "hook replay: 46 records, 14 pattern ids, head only\n  env: 2 deny, 1 allow\n  env-suffixed: 2 deny, 1 allow\n  credentials-json: 2 deny, 1 allow\n  secrets-json: 2 deny, 1 allow\n  pem: 2 deny, 1 allow\n  private-key: 2 deny, 1 allow\n  certificate: 2 deny, 1 allow\n  id-rsa: 2 deny, 1 allow\n  id-ed25519: 2 deny, 1 allow\n  ssh-dir: 2 deny, 1 allow\n  aws-credentials: 2 deny, 1 allow\n  netrc: 2 deny, 1 allow\n  npmrc: 2 deny, 1 allow\n  pypirc: 2 deny, 1 allow\n  allow-knowingly: 4\n"
+  }
+]

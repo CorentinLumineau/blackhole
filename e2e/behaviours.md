@@ -20,7 +20,7 @@ shrinks: cover a unit, then run `bun run scripts/e2e-inventory.ts --write-baseli
 |---|---|---|---|
 | `script` | non-test `scripts/*.ts` | T2 | a scenario step has `"run": "<name>"` (or an assertion tags it) |
 | `vcode` | rows of `src/references/blackhole-vcodes.md`, `V-SEC-01/02` expanded | T2 | one `#trigger` and one `#near-miss` tag |
-| `hook` | ids in `templates/hooks/pretooluse/patterns/file-patterns.json` | T3 | one `#deny` and one `#allow` tag |
+| `hook` | ids in `templates/hooks/pretooluse/patterns/file-patterns.json`, replayed from `e2e/hook-corpus/` by `scripts/e2e-hook-replay.ts` | T3 | one `#deny` and one `#allow` tag |
 | `transition` | `QUEUE_TRANSITIONS` in `scripts/lib/campaign-status/queue.ts` | T2 | one tag per legal edge |
 | `behaviour` | the table below | T2 | one tag |
 
