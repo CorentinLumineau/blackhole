@@ -1,0 +1,18 @@
+{
+  "status": "complete",
+  "issue": 51,
+  "audited_repo": "acme/widgets",
+  "dimension": "security",
+  "mode": "deep",
+  "report_path": "documentation/audits/security/run-1/report.md",
+  "findings_path": "documentation/audits/security/run-1/findings.json",
+  "pr": {
+    "number": 90,
+    "url": "https://github.com/acme/widgets/pull/90",
+    "draft": true
+  },
+  "remediations": [
+    { "finding_id": "SEC-1", "issue": 91, "dedup": "new" },
+    { "finding_id": "SEC-2", "issue": null, "dedup": "prior-run" }
+  ]
+}

@@ -1,0 +1,46 @@
+{
+  "refreshed_at": "<ts>",
+  "user_queue_order": [
+    31
+  ],
+  "issues": {
+    "31": {
+      "title": "Add auth helper",
+      "phase": "review",
+      "status": "in-flight",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": 41,
+      "migration_slot": false,
+      "touch_paths": [
+        "scripts/auth-helper.ts"
+      ],
+      "size": "s",
+      "labels": [
+        "blackhole/backlog",
+        "size:s"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "ac_count": 2,
+      "route": {
+        "needs_split": false,
+        "needs_clarification": false,
+        "needs_research": false,
+        "needs_investigation": false,
+        "needs_design": false,
+        "needs_brainstorm": false,
+        "needs_analysis": false,
+        "task_type": "feature",
+        "plan_mode": "light",
+        "security_review_required": true,
+        "docs_impact": false,
+        "ui": false
+      }
+    }
+  },
+  "in_flight": [
+    31
+  ]
+}

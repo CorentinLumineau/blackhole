@@ -1,0 +1,47 @@
+{
+  ".blackhole/audit-context.json": {
+    "changedFiles": [
+      "scripts/auth-helper.ts"
+    ],
+    "planText": "---\nissue: 31\ntask_type: feature\nplan_mode: light\n---\n\n# Plan for #31\n\n## Tasks\n1. Add `scripts/auth-helper.ts`. **AC**: exports `token`.\n",
+    "config": {
+      "repo": "acme/widgets",
+      "target_branch": "main",
+      "forge": "github",
+      "scope_milestone": "v1.0",
+      "scope_labels": [
+        "priority:P1"
+      ],
+      "issue_labels": {
+        "campaign": "blackhole/backlog"
+      },
+      "docs_governance": {
+        "enabled": true
+      },
+      "release": {
+        "version_bump": "at-cut"
+      }
+    },
+    "route": {
+      "needs_split": false,
+      "needs_clarification": false,
+      "needs_research": false,
+      "needs_investigation": false,
+      "needs_design": false,
+      "needs_brainstorm": false,
+      "needs_analysis": false,
+      "task_type": "feature",
+      "plan_mode": "light",
+      "security_review_required": true,
+      "docs_impact": false,
+      "ui": false,
+      "size": "size:s"
+    },
+    "queue": {},
+    "dispatch": {
+      "recheck": false
+    },
+    "productPrinciplesExists": false,
+    "frontendDiff": false
+  }
+}

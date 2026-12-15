@@ -1,0 +1,16 @@
+{
+  "repo": "acme/widgets",
+  "target_branch": "main",
+  "forge": "github",
+  "scope_milestone": "v1.0",
+  "scope_labels": ["priority:P1"],
+  "issue_labels": {
+    "campaign": "blackhole/backlog"
+  },
+  "docs_governance": {
+    "enabled": true
+  },
+  "release": {
+    "version_bump": "at-cut"
+  }
+}
