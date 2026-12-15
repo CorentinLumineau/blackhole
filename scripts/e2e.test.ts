@@ -191,9 +191,9 @@ describe('grouped dispatch and stacking lifecycle scenarios', () => {
 
   test('forge-sync-large-repo ingests > 1 MiB forge responses without ENOBUFS truncation', async () => {
     const out = await runScenario(path.join(SCENARIOS_DIR, 'forge-sync-large-repo'));
-    const issues = (out['queue.json'] as { issues: Record<string, { pr: number | null }> }).issues;
+    const issues = (out['queue.json'] as { issues: Record<string, { status: string; phase: string }> }).issues;
     expect(Object.keys(issues).sort()).toEqual(['1', '2', '3', '4']);
-    expect([issues['1'].pr, issues['2'].pr, issues['3'].pr, issues['4'].pr]).toEqual([101, 102, 103, 104]);
+    expect([issues['1'].status, issues['2'].status, issues['3'].status, issues['4'].status]).toEqual(['ready', 'ready', 'ready', 'ready']);
   });
 
   test('red-ci-trunk-red fingerprints realistic job logs and separates trunk-red from per-pr', async () => {

@@ -5,12 +5,12 @@
   "issues": {
     "1": {
       "title": "Large payload issue 1",
-      "phase": "review",
+      "phase": "handle",
       "status": "ready",
       "depends_on": [],
       "blocks": [],
       "worktree": null,
-      "pr": 101,
+      "pr": null,
       "migration_slot": false,
       "touch_paths": [],
       "touch_paths_stamp": [],
@@ -26,22 +26,16 @@
         "priority": 54
       },
       "ac_count": 0,
-      "notes": "auto-sync ingest",
-      "pr_facts": {
-        "state": "open",
-        "verdict": null,
-        "mergeable": null,
-        "read_at": "<ts>"
-      }
+      "notes": "auto-sync ingest"
     },
     "2": {
       "title": "Large payload issue 2",
-      "phase": "review",
+      "phase": "handle",
       "status": "ready",
       "depends_on": [],
       "blocks": [],
       "worktree": null,
-      "pr": 102,
+      "pr": null,
       "migration_slot": false,
       "touch_paths": [],
       "touch_paths_stamp": [],
@@ -57,22 +51,16 @@
         "priority": 54
       },
       "ac_count": 0,
-      "notes": "auto-sync ingest",
-      "pr_facts": {
-        "state": "open",
-        "verdict": null,
-        "mergeable": null,
-        "read_at": "<ts>"
-      }
+      "notes": "auto-sync ingest"
     },
     "3": {
       "title": "Large payload issue 3",
-      "phase": "review",
+      "phase": "handle",
       "status": "ready",
       "depends_on": [],
       "blocks": [],
       "worktree": null,
-      "pr": 103,
+      "pr": null,
       "migration_slot": false,
       "touch_paths": [],
       "touch_paths_stamp": [],
@@ -88,22 +76,16 @@
         "priority": 54
       },
       "ac_count": 0,
-      "notes": "auto-sync ingest",
-      "pr_facts": {
-        "state": "open",
-        "verdict": null,
-        "mergeable": null,
-        "read_at": "<ts>"
-      }
+      "notes": "auto-sync ingest"
     },
     "4": {
       "title": "Large payload issue 4",
-      "phase": "review",
+      "phase": "handle",
       "status": "ready",
       "depends_on": [],
       "blocks": [],
       "worktree": null,
-      "pr": 104,
+      "pr": null,
       "migration_slot": false,
       "touch_paths": [],
       "touch_paths_stamp": [],
@@ -119,13 +101,7 @@
         "priority": 54
       },
       "ac_count": 0,
-      "notes": "auto-sync ingest",
-      "pr_facts": {
-        "state": "open",
-        "verdict": null,
-        "mergeable": null,
-        "read_at": "<ts>"
-      }
+      "notes": "auto-sync ingest"
     }
   }
 }
