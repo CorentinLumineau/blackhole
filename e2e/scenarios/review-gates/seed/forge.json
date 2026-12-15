@@ -1,0 +1,8 @@
+{
+  "repo": "acme/widgets",
+  "issues": [
+    { "number": 31, "title": "Exponential retry backoff", "body": "Pareto: gain=5 effort=3 priority=40", "labels": ["enhancement"], "state": "closed" },
+    { "number": 33, "title": "Revisit the retry policy", "body": "Pareto: gain=3 effort=3 priority=24", "labels": ["enhancement"] }
+  ],
+  "prs": []
+}

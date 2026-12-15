@@ -279,4 +279,47 @@ describe('promote-review-artifact CLI', () => {
     expect(code).toBe(2);
     expect(stderr).toContain('Usage:');
   });
+
+  const runCli = async (extra: string[]) => {
+    const proc = Bun.spawn(
+      [
+        'bun',
+        'run',
+        path.join(root, 'scripts/promote-review-artifact.ts'),
+        '--ledger',
+        path.join(root, 'fixtures/promote-review-artifact/multi-iteration-ledger.json'),
+        '--issue',
+        '445',
+        '--title',
+        'Durable plan and review artifact promotion',
+        '--pr',
+        '901',
+        '--branch',
+        'blackhole/issue-445',
+        '--head',
+        'deadbeefcafebabe',
+        ...extra,
+      ],
+      { cwd: root, stdout: 'pipe', stderr: 'pipe' },
+    );
+    const [code, stdout, stderr] = await Promise.all([
+      proc.exited,
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+    ]);
+    return { code, stdout, stderr };
+  };
+
+  test('--today pins the created and last_updated dates of the rendered artifact', async () => {
+    const { code, stdout } = await runCli(['--today', '2026-01-02']);
+    expect(code).toBe(0);
+    const { markdown } = JSON.parse(stdout) as { markdown: string };
+    expect(markdown).toContain('created: 2026-01-02\nlast_updated: 2026-01-02\n');
+  });
+
+  test('a --today that is not a YYYY-MM-DD date exits 2 with usage on stderr', async () => {
+    const { code, stderr } = await runCli(['--today', '2026-1-2']);
+    expect(code).toBe(2);
+    expect(stderr).toContain('Usage:');
+  });
 });

@@ -1,0 +1,9 @@
+{
+  "next_id": 5,
+  "findings": [
+    { "id": "F-00001", "vcode": "V-TEST-05", "severity": "WARN", "phase": "review", "issue_ref": 7, "pr_ref": 41, "file": "src/retry.ts", "line": 12, "summary": "retry test asserts nothing about the delay", "status": "intentional", "created_at": "2026-01-01T00:00:00Z" },
+    { "id": "F-00002", "vcode": "V-DOC-05", "severity": "WARN", "phase": "review", "issue_ref": 8, "pr_ref": 42, "file": "src/backoff.ts", "line": 4, "summary": "backoff rationale repeated at the call site", "status": "wrong", "created_at": "2026-01-01T00:00:00Z", "recheck": [ { "verdict": "fixed", "reviewer_agent": "reviewer", "head": "0123456789abcdef0123456789abcdef01234567", "at": "2026-01-01T01:00:00Z" } ] },
+    { "id": "F-00003", "vcode": "V-KISS-03", "severity": "WARN", "phase": "review", "issue_ref": 8, "pr_ref": 42, "file": "src/backoff.ts", "line": 20, "summary": "jitter helper wraps a single Math.random call", "status": "open", "created_at": "2026-01-01T00:00:00Z" },
+    { "id": "F-00004", "vcode": "V-TEST-01", "severity": "BLOCK", "phase": "review", "issue_ref": 8, "pr_ref": 42, "file": "src/backoff.ts", "line": 9, "summary": "no test for the maximum delay", "status": "fixed-in-pr", "created_at": "2026-01-01T00:00:00Z" }
+  ]
+}
