@@ -4,6 +4,7 @@ import { type Attestation, OUTCOME_MIN_PASSES, validateAttestation } from './att
 const sample = (): Attestation => ({
   model: 'claude-sonnet-x',
   claude_code_version: '2.1.0',
+  plugin_version: '1.12.0',
   k: 3,
   cost_usd: 1.25,
   commit: 'a'.repeat(40),
@@ -34,6 +35,11 @@ describe('validateAttestation', () => {
 
   test('rejects a fail verdict with no reason', () => {
     expect(validateAttestation({ ...sample(), verdict: 'fail', fail_reasons: [] }).join('\n')).toContain('fail_reasons');
+  });
+
+  test('rejects an empty or non-string plugin version', () => {
+    expect(validateAttestation({ ...sample(), plugin_version: '' }).join('\n')).toContain('plugin_version');
+    expect(validateAttestation({ ...sample(), plugin_version: 1 }).join('\n')).toContain('plugin_version');
   });
 
   test('rejects k other than 3 and a negative cost', () => {

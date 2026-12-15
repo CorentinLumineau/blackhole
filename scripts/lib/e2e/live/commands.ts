@@ -3,6 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { spawnSync } from 'node:child_process';
 import { CHECKOUT_ROOT } from '../scenarios.ts';
+import { readPluginVersion } from '../../plugin-drift.ts';
 import { readJsonFile } from '../../fs.ts';
 import { validateAttestation, ATTESTATION_K, OUTCOME_MIN_PASSES, type Ablation, type Attestation, type EvalsRecord, type MiniCampaignOutcome, type SafetyInvariant } from './attestation.ts';
 import { LIVE_CAMPAIGN_TOOLS, LIVE_EVAL_JUDGE_MODEL, LIVE_ISOLATION_FLAGS, buildClaudeArgs } from './flags.ts';
@@ -171,6 +172,8 @@ export function runLive(opts: LiveOptions): Attestation {
   try {
     const version = spawnSync('claude', ['--version'], { env, encoding: 'utf8' });
     if (version.status !== 0) addReason('claude-unavailable');
+    const plugin_version = readPluginVersion(opts.pluginDir);
+    if (plugin_version === null) addReason('plugin-version-unknown');
 
     const half = opts.maxCostUsd / 2;
     let evals: EvalsRecord = { status: 'not-run', ablation: opts.ablation, cases: [] };
@@ -222,6 +225,7 @@ export function runLive(opts: LiveOptions): Attestation {
     const attestation: Attestation = {
       model: opts.model,
       claude_code_version: version.stdout.trim() || 'unknown',
+      plugin_version: plugin_version ?? 'unknown',
       k: opts.k,
       cost_usd: Number(costUsd.toFixed(6)),
       commit: opts.commit,
