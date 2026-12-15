@@ -221,15 +221,23 @@ for the lock, the classification (ready, waiting, stuck, blocked) and the state 
 
 - **Queue file** (`.blackhole/merge-train.json`): `version`, `repo`, `merge_command` (an argv
   array with `{pr}` and `{head}`, spawned without a shell), optional `stuck_after_minutes`,
-  `drift_exit_code` and `target_branch` (default `main`), and `prs[]`. The caller orders `prs[]`; `mergeNextOrder` can feed it.
+  `drift_exit_code`, `transient_exit_code` (opt-in, no default; must not collide with `drift_exit_code`
+  or `124`) and `target_branch` (default `main`), and `prs[]`. The caller orders `prs[]`; `mergeNextOrder` can feed it.
+- **PR readiness & stuck timer**: `pr-readiness.ts` checks every configured gate workflow
+  (`gate_workflow` plus optional `gate_workflows`) and emits `checks-pending` by default whenever any
+  other non-ignored check run is not `COMPLETED` (configure `merge_ready.ignored_checks` to exclude
+  noisy checks). `classifyPr` routes `gate-absent`, `checks-pending`, `checks-truncated`, and
+  `checks-unreadable` through `stuck_after_minutes` (`gate_absent_since`) so persistent stalls reach
+  `stuck` rather than waiting forever.
 - **Target health**: before the write-ahead `merging` persist, `step` reads the check verdict of
   `target_branch`'s tip (`ignored_checks` applies as for PR readiness; `required_checks` applies only for the
   names that ran on the tip, since a pull_request-only check such as `pr-lint` never runs there, and
-  a tip where none of them ran is pending with `missing_config`, failing closed whatever else is green, unless a gating check there is red). Only green lets the merge proceed; red, pending and an unreadable read hold every
+  a tip where none of them ran is pending with `missing_config`, failing closed whatever else is green, unless a gating check there is red). When `merge_ready.ignored_paths` is set and no required check ran on the tip (and no check there is red), `evaluateTargetHealth` walks back through up to 10 consecutive commits touching only `ignored_paths` to judge the last non-ignored commit (failing closed on red checks, truncated file lists, non-ignored files, or unreadable reads). Under `merge_ready.target_health_policy: "strict"` (default) only green lets the merge proceed; under `"red_only"`, `pending` is allowed while `red` and `unreadable` still hold every
   ready PR `queued` and return `action: none` with `target: {branch, state, reason}`, where `state`
-  is `red`, `pending` or `unreadable`. A later call merges once the target is green.
+  is `red`, `pending` or `unreadable`. A later call merges once the target clears.
 - **Merge command exits**: 0 merged, 124 gate timeout (one rerun), `drift_exit_code` base drift
-  (one rebase through `updatePrBranch`, never on an owner-gated PR), anything else blocks the PR.
+  (one rebase through `updatePrBranch`, never on an owner-gated PR), opt-in `transient_exit_code`
+  (re-queued up to `MAX_TRANSIENT_RERUNS` = 3 times via `transient_reruns`, then blocks), anything else blocks the PR.
 - **Exit codes**: 0 for every verdict (blocked, stuck and `locked` are data), 1 for an invalid
   queue file or a refused state write, 2 for usage.
 

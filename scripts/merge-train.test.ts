@@ -214,25 +214,64 @@ describe('merge-train step', () => {
     expect(entryOf(1).status).toBe('blocked');
   });
 
-  test('transient exit 4 re-queues the PR without blocking and allows a later step to merge it', () => {
+  test('exit 4 blocks by default; opt-in transient_exit_code re-queues up to 3 times then blocks', () => {
     writeQueue([{ pr: 1 }]);
+    const def = harness();
+    def.state.exit = 4;
+    const blockedByDefault = runStep(queuePath, def.deps) as Extract<StepRun, { exitCode: 0 }>;
+    expect(blockedByDefault.result.action).toBe('none');
+    expect(entryOf(1).status).toBe('blocked');
+
+    writeQueue([{ pr: 1 }], { transient_exit_code: 4 });
     const h = harness();
     h.state.exit = 4;
-    const first = runStep(queuePath, h.deps) as Extract<StepRun, { exitCode: 0 }>;
-    expect(first.result.action).toBe('rerun');
-    expect(entryOf(1)).toMatchObject({ status: 'queued', merging_head: null, rebases: 0, gate_timeout_reruns: 0 });
-    expect(String(entryOf(1).last_reason)).toContain('transient refusal (exit 4)');
+    for (let i = 1; i <= 3; i++) {
+      const rerun = runStep(queuePath, h.deps) as Extract<StepRun, { exitCode: 0 }>;
+      expect(rerun.result.action).toBe('rerun');
+      expect(entryOf(1)).toMatchObject({ status: 'queued', merging_head: null, rebases: 0, gate_timeout_reruns: 0, transient_reruns: i });
+      expect(String(entryOf(1).last_reason)).toContain('transient refusal (exit 4)');
+    }
+    const capped = runStep(queuePath, h.deps) as Extract<StepRun, { exitCode: 0 }>;
+    expect(capped.result.action).toBe('none');
+    expect(entryOf(1).status).toBe('blocked');
 
-    h.state.exit = 0;
-    const second = runStep(queuePath, h.deps) as Extract<StepRun, { exitCode: 0 }>;
-    expect(second.result.action).toBe('merged');
+    writeQueue([{ pr: 1 }], { transient_exit_code: 4 });
+    const recovers = harness();
+    recovers.state.exit = 4;
+    expect((runStep(queuePath, recovers.deps) as Extract<StepRun, { exitCode: 0 }>).result.action).toBe('rerun');
+    recovers.state.exit = 0;
+    const merged = runStep(queuePath, recovers.deps) as Extract<StepRun, { exitCode: 0 }>;
+    expect(merged.result.action).toBe('merged');
     expect(entryOf(1).status).toBe('merged');
+  });
+
+  test('checks-pending, checks-truncated, and checks-unreadable return waiting then stuck after stuck_after_minutes', () => {
+    for (const reason of ['checks-pending', 'checks-truncated', 'checks-unreadable'] as const) {
+      writeQueue([{ pr: 1 }, { pr: 2 }]);
+      const first = harness();
+      first.state.readiness[1] = readiness(1, {
+        gate_run: reason === 'checks-pending' ? { status: 'completed', conclusion: 'success' } : 'absent',
+        blocking_reasons: [reason],
+      });
+      const r1 = runStep(queuePath, first.deps) as Extract<StepRun, { exitCode: 0 }>;
+      expect(r1.result.classes[0].class).toBe('waiting');
+      expect(entryOf(1).gate_absent_since).toBe(T0.toISOString());
+
+      const later = harness();
+      later.state.now = new Date(T0.getTime() + 21 * 60_000);
+      later.state.readiness[1] = readiness(1, {
+        gate_run: reason === 'checks-pending' ? { status: 'completed', conclusion: 'success' } : 'absent',
+        blocking_reasons: [reason],
+      });
+      const r2 = runStep(queuePath, later.deps) as Extract<StepRun, { exitCode: 0 }>;
+      expect(r2.result.classes[0].class).toBe('stuck');
+    }
   });
 
   test('a blocked entry is automatically re-evaluated when its forge head SHA advances past merging_head', () => {
     const oldHead = sha(1);
     const newHead = 'e'.repeat(40);
-    writeQueue([{ pr: 1, status: 'blocked', merging_head: oldHead, rebases: 1, gate_timeout_reruns: 1, last_reason: 'merge command exit 1: conflict' }]);
+    writeQueue([{ pr: 1, status: 'blocked', merging_head: oldHead, rebases: 1, gate_timeout_reruns: 1, transient_reruns: 3, last_reason: 'merge command exit 1: conflict' }]);
 
     // Same head SHA keeps the entry blocked.
     const same = harness();
@@ -248,7 +287,7 @@ describe('merge-train step', () => {
     const requeued = runStep(queuePath, waiting.deps) as Extract<StepRun, { exitCode: 0 }>;
     expect(requeued.result.action).toBe('none');
     expect(requeued.result.classes).toEqual([{ pr: 1, class: 'waiting', reason: 'checks pending' }]);
-    expect(entryOf(1)).toMatchObject({ status: 'queued', merging_head: null, rebases: 0, gate_timeout_reruns: 0 });
+    expect(entryOf(1)).toMatchObject({ status: 'queued', merging_head: null, rebases: 0, gate_timeout_reruns: 0, transient_reruns: 0 });
 
     // Advancing head SHA directly from blocked with green checks merges in the same step.
     writeQueue([{ pr: 1, status: 'blocked', merging_head: oldHead, last_reason: 'merge command exit 1: old' }]);

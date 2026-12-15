@@ -17,6 +17,7 @@ export type TrainPr = {
   gate_absent_since: string | null;
   gate_timeout_reruns: number;
   rebases: number;
+  transient_reruns: number;
   last_class: TrainClass | null;
   last_reason: string | null;
   merging_head: string | null;
@@ -29,7 +30,7 @@ export type TrainQueue = {
   merge_command: string[];
   stuck_after_minutes: number;
   drift_exit_code: number;
-  transient_exit_code: number;
+  transient_exit_code: number | null;
   /** The branch whose check health gates every merge. */
   target_branch: string;
   prs: TrainPr[];
@@ -38,14 +39,14 @@ export type TrainQueue = {
 
 export const DEFAULT_STUCK_AFTER_MINUTES = 20;
 export const DEFAULT_DRIFT_EXIT_CODE = 3;
-export const DEFAULT_TRANSIENT_EXIT_CODE = 4;
 export const DEFAULT_TARGET_BRANCH = 'main';
 export const MAX_TARGET_WALKBACK_COMMITS = 10;
 /** Exit code a merge command returns when its gate wait timed out (`timeout(1)` convention). */
 export const GATE_TIMEOUT_EXIT_CODE = 124;
-/** A merge command may be re-run once after a gate timeout, and a branch rebased once after drift. */
+/** A merge command may be re-run once after a gate timeout, a branch rebased once after drift, and transient refusals re-queued up to 3 times. */
 export const MAX_GATE_TIMEOUT_RERUNS = 1;
 export const MAX_REBASES = 1;
+export const MAX_TRANSIENT_RERUNS = 3;
 /** A held queue lock older than this is reclaimed even when its pid is still alive. */
 export const MERGE_TRAIN_LOCK_LEASE_MS = 10 * 60 * 1000;
 /** A merge command is killed this long after it starts, a minute inside the lease, so the lock outlives it. */
@@ -61,7 +62,7 @@ const parsePr = (raw: unknown, index: number, nowIso: string): TrainPr => {
   if (typeof e.pr !== 'number' || !Number.isInteger(e.pr) || e.pr <= 0) throw new Error(`${where}.pr must be a positive integer`);
   const status = e.status ?? 'queued';
   if (!(QUEUE_STATUSES as readonly unknown[]).includes(status)) throw new Error(`${where}.status must be one of ${QUEUE_STATUSES.join(', ')}`);
-  for (const key of ['gate_timeout_reruns', 'rebases'] as const) {
+  for (const key of ['gate_timeout_reruns', 'rebases', 'transient_reruns'] as const) {
     if (e[key] !== undefined && !isCount(e[key])) throw new Error(`${where}.${key} must be a non-negative integer`);
   }
   if (e.gate_absent_since != null && !isIso(e.gate_absent_since)) throw new Error(`${where}.gate_absent_since must be an ISO8601 string or null`);
@@ -73,6 +74,7 @@ const parsePr = (raw: unknown, index: number, nowIso: string): TrainPr => {
     gate_absent_since: (e.gate_absent_since as string | null | undefined) ?? null,
     gate_timeout_reruns: (e.gate_timeout_reruns as number | undefined) ?? 0,
     rebases: (e.rebases as number | undefined) ?? 0,
+    transient_reruns: (e.transient_reruns as number | undefined) ?? 0,
     last_class: (e.last_class as TrainClass | null | undefined) ?? null,
     last_reason: typeof e.last_reason === 'string' ? e.last_reason : null,
     merging_head: typeof e.merging_head === 'string' ? e.merging_head : null,
@@ -93,8 +95,15 @@ export const parseQueue = (raw: unknown, nowIso: string): TrainQueue => {
   if (typeof stuck !== 'number' || !(stuck > 0)) throw new Error('queue file stuck_after_minutes must be a positive number');
   const drift = q.drift_exit_code ?? DEFAULT_DRIFT_EXIT_CODE;
   if (typeof drift !== 'number' || !Number.isInteger(drift) || drift <= 0 || drift > 255) throw new Error('queue file drift_exit_code must be an integer in 1..255');
-  const transient = q.transient_exit_code ?? DEFAULT_TRANSIENT_EXIT_CODE;
-  if (typeof transient !== 'number' || !Number.isInteger(transient) || transient <= 0 || transient > 255) throw new Error('queue file transient_exit_code must be an integer in 1..255');
+  const transient = q.transient_exit_code ?? null;
+  if (transient !== null) {
+    if (typeof transient !== 'number' || !Number.isInteger(transient) || transient <= 0 || transient > 255) {
+      throw new Error('queue file transient_exit_code must be an integer in 1..255 or null');
+    }
+    if (transient === drift || transient === GATE_TIMEOUT_EXIT_CODE) {
+      throw new Error(`queue file transient_exit_code (${transient}) must not collide with drift_exit_code (${drift}) or gate timeout (${GATE_TIMEOUT_EXIT_CODE})`);
+    }
+  }
   const target = q.target_branch ?? DEFAULT_TARGET_BRANCH;
   if (typeof target !== 'string' || target === '') throw new Error('queue file target_branch must be a non-empty string');
   if (!Array.isArray(q.prs)) throw new Error('queue file prs must be an array');
@@ -187,8 +196,9 @@ const SHA = /^[0-9a-f]{40}$/;
 
 /**
  * Where one queued PR stands. `ready` needs a passing gate run, a known-mergeable PR and, when the PR
- * carries the owner gate's pending label, a fresh owner approval. A gate run that has not appeared is
- * `waiting` until `stuckAfterMinutes` have passed since it was first seen absent, then `stuck`.
+ * carries the owner gate's pending label, a fresh owner approval. Absent gate runs, pending non-ignored
+ * checks, truncated check snapshots, and unreadable check snapshots are `waiting` until
+ * `stuckAfterMinutes` have passed since first observed (`gate_absent_since`), then `stuck`.
  * An unknown mergeability (`mergeable: null`) is `waiting`, never `blocked`.
  */
 export const classifyPr = (
@@ -197,21 +207,22 @@ export const classifyPr = (
   ctx: { gated: boolean; now: Date; stuckAfterMinutes: number },
 ): Classification => {
   const done = (cls: TrainClass, reason: string, since: string | null = null): Classification => ({ class: cls, reason, gate_absent_since: since });
-  if (readiness.blocking_reasons.includes('pr-not-open')) return done('blocked', 'pr-not-open');
-  if (readiness.mergeable === false) return done('blocked', 'not-mergeable');
-  if (readiness.blocking_reasons.includes('checks-truncated')) return done('waiting', 'checks truncated');
-  if (readiness.blocking_reasons.includes('checks-unreadable')) return done('waiting', 'checks unreadable');
-  const gate = readiness.gate_run;
-  if (gate === 'absent') {
+  const timedWait = (waitingReason: string, stuckPrefix: string): Classification => {
     const since = entry.gate_absent_since ?? ctx.now.toISOString();
     const minutes = (ctx.now.getTime() - Date.parse(since)) / 60_000;
     return minutes > ctx.stuckAfterMinutes
-      ? done('stuck', `gate run absent for ${Math.floor(minutes)} min`, since)
-      : done('waiting', 'gate run absent', since);
-  }
+      ? done('stuck', `${stuckPrefix} for ${Math.floor(minutes)} min`, since)
+      : done('waiting', waitingReason, since);
+  };
+  if (readiness.blocking_reasons.includes('pr-not-open')) return done('blocked', 'pr-not-open');
+  if (readiness.mergeable === false) return done('blocked', 'not-mergeable');
+  if (readiness.blocking_reasons.includes('checks-truncated')) return timedWait('checks truncated', 'checks truncated');
+  if (readiness.blocking_reasons.includes('checks-unreadable')) return timedWait('checks unreadable', 'checks unreadable');
+  const gate = readiness.gate_run;
+  if (gate === 'absent') return timedWait('gate run absent', 'gate run absent');
   if (gate.status !== 'completed') return done('waiting', `gate run ${gate.status}`);
   if (!PASSING.has(gate.conclusion ?? '')) return done('blocked', `gate-${gate.conclusion ?? 'unknown'}`);
-  if (readiness.blocking_reasons.includes('checks-pending')) return done('waiting', 'checks pending');
+  if (readiness.blocking_reasons.includes('checks-pending')) return timedWait('checks pending', 'checks pending');
   if (readiness.mergeable === null) return done('waiting', 'mergeable-unknown');
   if (ctx.gated && readiness.owner_approved_fresh !== true) return done('blocked', 'owner-approval-not-fresh');
   if (!SHA.test(readiness.head_sha)) return done('blocked', 'head-sha-unreadable');
@@ -244,26 +255,13 @@ const tail = (s: string): string => s.trim().slice(-STDERR_TAIL_CHARS);
 export const applyMergeExit = (
   entry: TrainPr,
   attempt: MergeAttempt,
-  ctx: { driftExitCode: number; transientExitCode?: number; gated: boolean; rebase: (head: string) => { ok: boolean; detail: string } },
+  ctx: { driftExitCode: number; transientExitCode?: number | null; gated: boolean; rebase: (head: string) => { ok: boolean; detail: string } },
 ): Outcome => {
   const block = (reason: string): Outcome => ({ entry: { ...entry, status: 'blocked', last_class: 'blocked', last_reason: reason }, action: 'none' });
-  const transientExitCode = ctx.transientExitCode ?? DEFAULT_TRANSIENT_EXIT_CODE;
   if (attempt.status === GATE_TIMEOUT_EXIT_CODE) {
     if (entry.gate_timeout_reruns >= MAX_GATE_TIMEOUT_RERUNS) return block('gate timed out again after a rerun');
     return {
       entry: { ...entry, status: 'queued', merging_head: null, gate_timeout_reruns: entry.gate_timeout_reruns + 1, last_reason: 'gate timeout, rerun queued' },
-      action: 'rerun',
-    };
-  }
-  if (attempt.status === transientExitCode) {
-    const detail = tail(attempt.stderr);
-    return {
-      entry: {
-        ...entry,
-        status: 'queued',
-        merging_head: null,
-        last_reason: detail ? `transient refusal (exit ${attempt.status}): ${detail}` : `transient refusal (exit ${attempt.status}), re-queued`,
-      },
       action: 'rerun',
     };
   }
@@ -273,6 +271,26 @@ export const applyMergeExit = (
     const rebased = ctx.rebase(entry.merging_head ?? '');
     if (!rebased.ok) return block(`rebase failed: ${rebased.detail}`);
     return { entry: { ...entry, status: 'queued', merging_head: null, rebases: entry.rebases + 1, last_reason: 'rebased after base drift' }, action: 'rebased' };
+  }
+  if (ctx.transientExitCode != null && attempt.status === ctx.transientExitCode) {
+    const detail = tail(attempt.stderr);
+    if (entry.transient_reruns >= MAX_TRANSIENT_RERUNS) {
+      return block(
+        detail
+          ? `transient refusal (exit ${attempt.status}) persisted after ${entry.transient_reruns} reruns: ${detail}`
+          : `transient refusal (exit ${attempt.status}) persisted after ${entry.transient_reruns} reruns`,
+      );
+    }
+    return {
+      entry: {
+        ...entry,
+        status: 'queued',
+        merging_head: null,
+        transient_reruns: entry.transient_reruns + 1,
+        last_reason: detail ? `transient refusal (exit ${attempt.status}): ${detail}` : `transient refusal (exit ${attempt.status}), re-queued`,
+      },
+      action: 'rerun',
+    };
   }
   return block(`merge command exit ${attempt.status}: ${tail(attempt.stderr)}`);
 };

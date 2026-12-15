@@ -189,4 +189,21 @@ describe('prReadiness', () => {
     );
     expect(out.blocking_reasons).toEqual(['checks-pending']);
   });
+
+  test('default gate config (no ignored_checks) reports checks-pending for any pending non-gate check or workflow run', () => {
+    const fromChecks = prReadiness(
+      { repo: REPO, pr: 7, gate: GATE },
+      reader({ listCheckRunsSnapshot: () => snapshot([run('pr-fast-gate / gate'), run('deploy-preview', 'queued', null)]) }),
+    );
+    expect(fromChecks.blocking_reasons).toEqual(['checks-pending']);
+
+    const fromRuns = prReadiness(
+      { repo: REPO, pr: 7, gate: GATE },
+      reader({
+        listCheckRunsSnapshot: () => { throw new Error('gh: HTTP 403'); },
+        listWorkflowRunsForSha: () => [run('pr-fast-gate'), run('deploy-preview', 'in_progress', null)],
+      }),
+    );
+    expect(fromRuns.blocking_reasons).toEqual(['checks-pending']);
+  });
 });

@@ -126,6 +126,7 @@ const step = (queuePath: string, deps: StepDeps): StepResult => {
               gate_absent_since: null,
               gate_timeout_reruns: 0,
               rebases: 0,
+              transient_reruns: 0,
             };
           }
         } catch {
