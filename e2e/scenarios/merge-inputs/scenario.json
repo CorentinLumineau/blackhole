@@ -70,7 +70,8 @@
         "--ledger",
         "<repo>/.blackhole/findings-ledger.json",
         "--queue",
-        "<repo>/.blackhole/queue.json"
+        "<repo>/.blackhole/queue.json",
+        "--offline"
       ]
     },
     {
@@ -79,8 +80,7 @@
         "--ledger",
         "<repo>/.blackhole/findings-ledger.json",
         "--queue",
-        "<repo>/.blackhole/queue.json",
-        "--offline"
+        "<repo>/.blackhole/queue.json"
       ]
     },
     {

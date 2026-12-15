@@ -23,7 +23,7 @@
       "<repo>/.blackhole/config.json"
     ],
     "exit": 1,
-    "stdout": "{\"verdict\":\"red\",\"failing\":[\"Protocol Conformance\",\"Vercel – invest\"],\"pending\":[\"e2e-critical\"],\"ignored\":[]}\n",
+    "stdout": "{\"verdict\":\"red\",\"failing\":[\"Protocol Conformance\"],\"pending\":[\"e2e-critical\"],\"ignored\":[\"Vercel – invest\"]}\n",
     "stderr": ""
   },
   {
@@ -91,10 +91,11 @@
       "--ledger",
       "<repo>/.blackhole/findings-ledger.json",
       "--queue",
-      "<repo>/.blackhole/queue.json"
+      "<repo>/.blackhole/queue.json",
+      "--offline"
     ],
     "exit": 0,
-    "stdout": "Examined: 4\nResolved: 2\nReopened (flagged manual-triage): 1\nUntracked/unreachable: 1\nExamined (open): 1\nResolved (open): 1\nFlagged manual-triage (open): 0\nLedger updated.\n"
+    "stdout": "Examined (deferred): 2\nResolved (deferred): 1\nReopened (flagged manual-triage): 1\nUntracked (deferred, skipped offline): 1\nExamined (open): 1\nResolved (open): 1\nFlagged manual-triage (open): 0\nLedger updated.\n"
   },
   {
     "step": 8,
@@ -104,11 +105,10 @@
       "--ledger",
       "<repo>/.blackhole/findings-ledger.json",
       "--queue",
-      "<repo>/.blackhole/queue.json",
-      "--offline"
+      "<repo>/.blackhole/queue.json"
     ],
     "exit": 0,
-    "stdout": "Examined (deferred): 0\nResolved (deferred): 0\nReopened (flagged manual-triage): 0\nUntracked (deferred, skipped offline): 0\nExamined (open): 0\nResolved (open): 0\nFlagged manual-triage (open): 0\nNo changes — ledger untouched.\n"
+    "stdout": "Examined: 2\nResolved: 1\nReopened (flagged manual-triage): 0\nUntracked/unreachable: 1\nLedger updated.\n"
   },
   {
     "step": 9,
