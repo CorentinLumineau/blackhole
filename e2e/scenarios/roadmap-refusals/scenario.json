@@ -1,0 +1,61 @@
+{
+  "id": "roadmap-refusals",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [
+    {
+      "run": "roadmap",
+      "args": [
+        "--repo-root",
+        "<repo>",
+        "--campaign-dir",
+        ".blackhole/off",
+        "--date",
+        "2026-01-06"
+      ]
+    },
+    {
+      "run": "roadmap",
+      "args": [
+        "--repo-root",
+        "<repo>",
+        "--campaign-dir",
+        ".blackhole/unconfigured",
+        "--date",
+        "2026-01-06"
+      ]
+    },
+    {
+      "run": "roadmap",
+      "args": [
+        "--repo-root",
+        "<repo>",
+        "--campaign-dir",
+        ".blackhole/foreign",
+        "--date",
+        "2026-01-06"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "run": "roadmap",
+      "args": [
+        "--repo-root",
+        "<repo>",
+        "--campaign-dir",
+        ".blackhole/escape",
+        "--date",
+        "2026-01-06"
+      ],
+      "expect_exit": 1
+    }
+  ],
+  "assert": [
+    {
+      "golden": "trace.json",
+      "covers": [
+        "script:roadmap"
+      ]
+    }
+  ]
+}
