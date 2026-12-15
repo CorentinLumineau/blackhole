@@ -94,6 +94,19 @@ describe('the real GitHubForgeAdapter through the gh shim', () => {
       expect(logLines(logPath)[0]).toMatchObject({ op: 'unscripted' });
     });
   });
+
+  test('a > 1 MiB padded issue list flushes completely through the gh shim pipe', async () => {
+    const state: ForgeState = {
+      repo: 'acme/widgets',
+      issues: Array.from({ length: 4 }, (_, i) => ({ number: i + 1, title: `Large ${i + 1}`, body: 'Summary', body_pad_bytes: 300_000 })),
+      prs: [],
+    };
+    await withShim(state, async () => {
+      const issues = await new GitHubForgeAdapter('acme/widgets').issueList({ state: 'open' });
+      expect(issues).toHaveLength(4);
+      expect(issues[3].body.length).toBeGreaterThan(300_000);
+    });
+  });
 });
 
 describe('handle', () => {
@@ -267,5 +280,43 @@ describe('handle: gh porcelain routed to the REST handlers', () => {
   test('a porcelain command outside the subset stays unscripted', () => {
     expect(handle(seeded(1), ['pr', 'merge', '3'])).toMatchObject({ status: UNSCRIPTED_STATUS });
     expect(handle(seeded(1), ['issue', 'view'])).toMatchObject({ status: UNSCRIPTED_STATUS });
+  });
+
+  test('workflow jobs and raw job logs (with --allow-escape-sequences) are served', () => {
+    const state: ForgeState = {
+      ...seeded(1),
+      workflowJobs: { '501': [{ id: 601, name: 'Verify', conclusion: 'failure', run_id: 501 }] },
+      jobLogs: { '601': 'FAIL src/shared.test.ts\n' },
+    };
+    const jobs = handle(state, ['api', 'repos/acme/widgets/actions/runs/501/jobs?per_page=100']);
+    expect(jobs.status).toBe(0);
+    expect(JSON.parse(jobs.stdout)).toEqual({ jobs: [{ id: 601, name: 'Verify', conclusion: 'failure', run_id: 501 }] });
+
+    const log = handle(state, ['api', '--allow-escape-sequences', 'repos/acme/widgets/actions/jobs/601/logs']);
+    expect(log.status).toBe(0);
+    expect(log.stdout).toBe('FAIL src/shared.test.ts\n');
+
+    const missing = handle(state, ['api', '--allow-escape-sequences', 'repos/acme/widgets/actions/jobs/999/logs']);
+    expect(missing.status).toBe(1);
+    expect(missing.stderr).toMatch(/HTTP 404/);
+  });
+
+  test('body_pad_bytes expands issue and PR payloads past 1 MiB without adding extra row keys', () => {
+    const state: ForgeState = {
+      repo: 'acme/widgets',
+      issues: Array.from({ length: 10 }, (_, i) => ({ number: i + 1, title: `Issue ${i + 1}`, body: 'Summary', body_pad_bytes: 120_000 })),
+      prs: Array.from({ length: 10 }, (_, i) => ({ number: 101 + i, title: `PR ${i + 1}`, body: `Closes #${i + 1}`, body_pad_bytes: 120_000 })),
+    };
+    const issuesRes = handle(state, ['api', '-X', 'GET', 'repos/acme/widgets/issues?state=open&per_page=100&page=1']);
+    expect(issuesRes.status).toBe(0);
+    expect(Buffer.byteLength(issuesRes.stdout)).toBeGreaterThan(1024 * 1024);
+    const firstIssue = JSON.parse(issuesRes.stdout)[0] as Record<string, unknown>;
+    expect(Object.keys(firstIssue).sort()).toEqual([...ISSUE_ROW_KEYS].sort());
+
+    const prsRes = handle(state, ['api', '-X', 'GET', 'repos/acme/widgets/pulls?state=open&per_page=100&page=1']);
+    expect(prsRes.status).toBe(0);
+    expect(Buffer.byteLength(prsRes.stdout)).toBeGreaterThan(1024 * 1024);
+    const firstPr = JSON.parse(prsRes.stdout)[0] as Record<string, unknown>;
+    expect(Object.keys(firstPr).sort()).toEqual([...PR_ROW_KEYS].sort());
   });
 });

@@ -167,8 +167,46 @@ describe('grouped dispatch and stacking lifecycle scenarios', () => {
     const out = await runScenario(path.join(SCENARIOS_DIR, 'stacked-child-replay-after-parent-merges'));
     const writes = out['forge-writes.jsonl'] as Array<{ op: string; number?: number }>;
     expect(writes.map((w) => w.op)).toEqual(['pr-create', 'pr-create', 'check-run', 'pr-review', 'pr-merge', 'pr-edit', 'pr-update-branch']);
+    const trace = out['trace.json'] as Array<{ name: string; exit: number; stdout: string }>;
+    const checks = trace.filter((t) => t.name === 'stack-repair');
+    expect(checks).toHaveLength(2);
+    expect(checks[0].exit).toBe(1);
+    expect(JSON.parse(checks[0].stdout)).toMatchObject({ parentPr: 13, state: 'open', landed: false });
+    expect(checks[1].exit).toBe(0);
+    expect(JSON.parse(checks[1].stdout)).toMatchObject({ parentPr: 13, state: 'merged', landed: true });
     const issues = (out['queue.json'] as { issues: Record<string, { status: string; pr: number | null }> }).issues;
     expect(issues['11']).toMatchObject({ status: 'merged', pr: 13 });
     expect(issues['12']).toMatchObject({ status: 'ready', pr: 14 });
+  });
+
+  test('worker-return-per-role validates every role and rejects malformed decision_records', async () => {
+    const out = await runScenario(path.join(SCENARIOS_DIR, 'worker-return-per-role'));
+    const trace = out['trace.json'] as Array<{ step: number; name: string; exit: number; stdout: string }>;
+    expect(trace.slice(0, 6).every((t) => t.name === 'validate-worker-json' && t.exit === 0)).toBe(true);
+    expect(trace[6]).toMatchObject({ name: 'validate-worker-json', exit: 1 });
+    expect(trace[7]).toMatchObject({ name: 'validate-worker-json', exit: 1 });
+    expect(trace[8]).toMatchObject({ name: 'decision-log-append', exit: 1 });
+    expect(trace[9]).toMatchObject({ name: 'decision-log-append', exit: 0, stdout: 'appended=1 skipped=0\n' });
+  });
+
+  test('forge-sync-large-repo ingests > 1 MiB forge responses without ENOBUFS truncation', async () => {
+    const out = await runScenario(path.join(SCENARIOS_DIR, 'forge-sync-large-repo'));
+    const issues = (out['queue.json'] as { issues: Record<string, { status: string; phase: string }> }).issues;
+    expect(Object.keys(issues).sort()).toEqual(['1', '2', '3', '4']);
+    expect([issues['1'].status, issues['2'].status, issues['3'].status, issues['4'].status]).toEqual(['ready', 'ready', 'ready', 'ready']);
+  });
+
+  test('red-ci-trunk-red fingerprints realistic job logs and separates trunk-red from per-pr', async () => {
+    const out = await runScenario(path.join(SCENARIOS_DIR, 'red-ci-trunk-red'));
+    const trace = out['trace.json'] as Array<{ step: number; name: string; exit: number; stdout: string }>;
+    const diag13 = JSON.parse(trace[0].stdout) as { classification: string; failing_checks: Array<{ fingerprint: string; failingPaths: string[] }> };
+    const diag14 = JSON.parse(trace[1].stdout) as { classification: string; failing_checks: Array<{ fingerprint: string; failingPaths: string[] }> };
+    expect(diag13.classification).toBe('genuine');
+    expect(diag13.failing_checks[0].fingerprint).toBe(diag14.failing_checks[0].fingerprint);
+    expect(diag13.failing_checks[0].failingPaths).toEqual(['src/shared.test.ts', 'src/shared.ts']);
+    expect(trace[2].exit).toBe(1);
+    expect(JSON.parse(trace[2].stdout)).toMatchObject({ classification: 'trunk-red' });
+    expect(trace[3].exit).toBe(0);
+    expect(JSON.parse(trace[3].stdout)).toMatchObject({ classification: 'per-pr' });
   });
 });

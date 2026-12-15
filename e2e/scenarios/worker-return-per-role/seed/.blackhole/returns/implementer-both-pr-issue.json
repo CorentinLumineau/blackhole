@@ -1,0 +1,23 @@
+{
+  "status": "complete",
+  "pr_number": 42,
+  "branch": "blackhole/issue-18",
+  "tests_passed": true,
+  "touch_paths_honored": true,
+  "evidence": {
+    "command": "bun test scripts/campaign-status.test.ts",
+    "result": "42 pass, 0 fail"
+  },
+  "new_findings": [],
+  "filed_issues": [],
+  "decision_records": [
+    {
+      "pr": 42,
+      "issue": 18,
+      "kind": "approach",
+      "touch_paths": ["scripts/validate-worker-json.ts"],
+      "decision": "Enforce exactly one of pr or issue",
+      "why": "Regression #953 allowed both pr and issue simultaneously"
+    }
+  ]
+}

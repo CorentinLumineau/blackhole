@@ -1,0 +1,11 @@
+{
+  "decision_records": [
+    {
+      "pr": 42,
+      "kind": "approach",
+      "files": ["scripts/decision-log-append.ts"],
+      "decision": "Reject malformed batch before writing",
+      "why": "Regression #950: files alias lacks required touch_paths"
+    }
+  ]
+}

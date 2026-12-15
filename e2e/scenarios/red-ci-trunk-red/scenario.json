@@ -1,0 +1,35 @@
+{
+  "id": "red-ci-trunk-red",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [
+    {
+      "run": "ci-diagnosis",
+      "args": ["--pr", "13", "--repo", "acme/widgets"]
+    },
+    {
+      "run": "ci-diagnosis",
+      "args": ["--pr", "14", "--repo", "acme/widgets"]
+    },
+    {
+      "run": "trunk-red",
+      "args": ["--prs", ".blackhole/trunk-red-both.json"],
+      "expect_exit": 1
+    },
+    {
+      "run": "trunk-red",
+      "args": ["--prs", ".blackhole/trunk-red-owned.json"],
+      "expect_exit": 0
+    }
+  ],
+  "assert": [
+    {
+      "golden": "trace.json",
+      "covers": [
+        "script:ci-diagnosis",
+        "script:trunk-red",
+        "behaviour:ci.red-ci-trunk-red"
+      ]
+    }
+  ]
+}

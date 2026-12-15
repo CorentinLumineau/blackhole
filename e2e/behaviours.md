@@ -59,3 +59,6 @@ A scenario assertion claims a unit with a `covers` array in `e2e/scenarios/<id>/
 | status.page-gitea-ci-signals | on a Gitea forge a PR's combined commit status reads as failing, running or green on the board |
 | status.untracked-and-unclassified | an open PR no queue entry names, and an entry with an undocumented status, are listed instead of dropped |
 | status.held-pr-waiting-on-you | a PR held with `needs-chef` is a move for the owner and the campaign reports `waiting_on_you` |
+| worker-return.per-role-validation | every worker role return is validated and malformed decision records are rejected |
+| forge-sync.large-repo | forge-sync ingests a repo whose forge API payload exceeds 1 MiB without buffer truncation |
+| ci.red-ci-trunk-red | red CI job logs are fingerprinted and shared unowned failures across PRs classify as trunk-red |

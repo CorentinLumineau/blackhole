@@ -1,0 +1,24 @@
+[
+  {
+    "pr": 13,
+    "failingChecks": [
+      {
+        "check": "Protocol Conformance",
+        "fingerprint": "88cc30483e9e",
+        "failingPaths": ["src/shared.test.ts", "src/shared.ts"]
+      }
+    ],
+    "touchedFiles": ["src/shared.test.ts"]
+  },
+  {
+    "pr": 14,
+    "failingChecks": [
+      {
+        "check": "Protocol Conformance",
+        "fingerprint": "88cc30483e9e",
+        "failingPaths": ["src/shared.test.ts", "src/shared.ts"]
+      }
+    ],
+    "touchedFiles": ["src/feature-b.ts"]
+  }
+]

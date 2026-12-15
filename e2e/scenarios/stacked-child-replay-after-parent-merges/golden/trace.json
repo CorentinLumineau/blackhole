@@ -39,6 +39,22 @@
   },
   {
     "step": 5,
+    "kind": "run",
+    "name": "stack-repair",
+    "args": [
+      "parent-landed",
+      "--repo-slug",
+      "acme/widgets",
+      "--forge",
+      "github",
+      "--parent-pr",
+      "13"
+    ],
+    "exit": 1,
+    "stdout": "{\"parentPr\":13,\"state\":\"open\",\"landed\":false,\"mergedAt\":null,\"mergeCommitSha\":null}\n"
+  },
+  {
+    "step": 6,
     "kind": "forge_event",
     "name": "check-run",
     "args": [
@@ -50,7 +66,7 @@
     "stdout": ""
   },
   {
-    "step": 6,
+    "step": 7,
     "kind": "forge_event",
     "name": "review",
     "args": [
@@ -61,7 +77,7 @@
     "stdout": ""
   },
   {
-    "step": 7,
+    "step": 8,
     "kind": "forge_event",
     "name": "merge-pr",
     "args": [
@@ -72,7 +88,23 @@
     "stdout": ""
   },
   {
-    "step": 8,
+    "step": 9,
+    "kind": "run",
+    "name": "stack-repair",
+    "args": [
+      "parent-landed",
+      "--repo-slug",
+      "acme/widgets",
+      "--forge",
+      "github",
+      "--parent-pr",
+      "13"
+    ],
+    "exit": 0,
+    "stdout": "{\"parentPr\":13,\"state\":\"merged\",\"landed\":true,\"mergedAt\":\"<ts>\",\"mergeCommitSha\":null}\n"
+  },
+  {
+    "step": 10,
     "kind": "forge_event",
     "name": "rebase",
     "args": [
@@ -83,7 +115,7 @@
     "stdout": ""
   },
   {
-    "step": 9,
+    "step": 11,
     "kind": "run",
     "name": "forge-sync",
     "args": [],
