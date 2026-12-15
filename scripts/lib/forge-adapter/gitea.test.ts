@@ -634,9 +634,10 @@ describe('GiteaForgeAdapter claim and release', () => {
   });
 
   test('release drops only the user from the assignee list', async () => {
-    mock$((_m, endpoint) => (endpoint === 'user' ? { login: 'me' } : row({ labels: [{ name: 'in-progress:acct-a' }], assignees: [{ login: 'me' }, { login: 'other' }] })));
+    mock$((_m, endpoint) => (endpoint === 'user' ? { login: 'me' } : row({ labels: [{ id: 1, name: 'in-progress:acct-a' }], assignees: [{ login: 'me' }, { login: 'other' }] })));
     expect(await adapter.release(7, 'acct-a')).toEqual({ verdict: 'RELEASED' });
     expect(apiCalls.find((c) => c.method === 'PATCH')?.body).toEqual({ assignees: ['other'] });
+    expect(sent('DELETE', 'repos/owner/repo/issues/7/labels/1')).toBeDefined();
   });
 
   test('viewerLogin reads GET user', async () => {
@@ -654,7 +655,7 @@ describe('GiteaForgeAdapter claim and release', () => {
   test('setPhase swaps phase:* labels and upsertStateComment edits existing state comment in place', async () => {
     mock$((method, endpoint) => {
       if (method === 'GET' && endpoint === 'repos/owner/repo/issues/7') {
-        return row({ labels: [{ name: 'phase:handle' }] });
+        return row({ labels: [{ id: 10, name: 'phase:handle' }] });
       }
       if (method === 'GET' && endpoint.startsWith('repos/owner/repo/labels?')) {
         return [
@@ -672,6 +673,7 @@ describe('GiteaForgeAdapter claim and release', () => {
     expect(res.verdict).toBe('UPDATED');
     expect(sent('POST', 'repos/owner/repo/labels')).toBeUndefined();
     expect(sent('POST', 'repos/owner/repo/issues/7/labels')?.body).toEqual({ labels: [11] });
+    expect(sent('DELETE', 'repos/owner/repo/issues/7/labels/10')).toBeDefined();
     expect(await adapter.upsertStateComment(7, '<!-- blackhole:state ', 'next\n<!-- blackhole:state wave=2 -->')).toBe('updated');
     expect(sent('PATCH', 'repos/owner/repo/issues/comments/88')).toBeDefined();
   });
@@ -747,11 +749,10 @@ describe('createForgeAdapter gitea', () => {
   });
 });
 
-/**
- * Gitea 1.24 accepts a label create whose name is already taken and stores a second label, so the
- * fake keeps every POSTed label and serves the listing paged like the real endpoint.
- */
+/** The fake stores every POSTed label, duplicates included (see `listLabels`), and pages its listing like the real endpoint. */
 describe('GiteaForgeAdapter label dedup against a server that accepts duplicate names', () => {
+  let active: { mockRestore(): void } | undefined;
+  afterEach(() => active?.mockRestore());
   /** `carried` holds the label ids issue 7 already carries, which may be any copy of a duplicated name. */
   const fakeGitea = (seed: Array<{ id: number; name: string }>, carried: number[] = []) => {
     const labels = [...seed];
@@ -790,6 +791,7 @@ describe('GiteaForgeAdapter label dedup against a server that accepts duplicate 
     });
     const creates = () => spy.mock.calls.filter((c) => c[0] === 'POST' && c[1] === 'repos/owner/repo/labels');
     const listings = () => spy.mock.calls.filter((c) => c[0] === 'GET' && String(c[1]).startsWith('repos/owner/repo/labels?'));
+    active = spy;
     return { labels, attached, spy, creates, listings, issueLabelNames };
   };
   const adapter = new GiteaForgeAdapter('host/owner/repo');
@@ -800,7 +802,6 @@ describe('GiteaForgeAdapter label dedup against a server that accepts duplicate 
     expect(gitea.creates()).toEqual([]);
     expect(gitea.labels).toHaveLength(1);
     expect(gitea.attached).toEqual([[3], [3], [3]]);
-    gitea.spy.mockRestore();
   });
 
   test('labelAdd of a missing label creates it once, then reuses it on the next call', async () => {
@@ -810,7 +811,6 @@ describe('GiteaForgeAdapter label dedup against a server that accepts duplicate 
     expect(gitea.creates()).toHaveLength(1);
     expect(gitea.labels.filter((l) => l.name === 'pareto:P4')).toHaveLength(1);
     expect(gitea.attached).toEqual([[4], [4]]);
-    gitea.spy.mockRestore();
   });
 
   test('one labelAdd call reads the label listing once for every label it ensures and resolves', async () => {
@@ -818,7 +818,6 @@ describe('GiteaForgeAdapter label dedup against a server that accepts duplicate 
     await adapter.labelAdd({ type: 'issue', number: 7 }, ['kind/bug', 'new-a', 'new-b']);
     expect(gitea.listings()).toHaveLength(1);
     expect(gitea.attached).toEqual([[3, 4, 5]]);
-    gitea.spy.mockRestore();
   });
 
   test('an already duplicated name resolves to its lowest id, across listing pages, and is not created again', async () => {
@@ -828,8 +827,8 @@ describe('GiteaForgeAdapter label dedup against a server that accepts duplicate 
     await adapter.issueCreate({ title: 't', body: 'b', labels: ['pareto:P4'] });
     expect(gitea.creates()).toEqual([]);
     expect(gitea.attached).toEqual([[7]]);
+    expect(gitea.listings()).toHaveLength(4);
     expect(gitea.spy.mock.calls.find((c) => c[0] === 'POST' && c[1] === 'repos/owner/repo/issues')?.[2]).toMatchObject({ labels: [7] });
-    gitea.spy.mockRestore();
   });
 
   test('labelRemove detaches every copy of a duplicated name the issue carries, not just the lowest id', async () => {
@@ -840,28 +839,30 @@ describe('GiteaForgeAdapter label dedup against a server that accepts duplicate 
       'repos/owner/repo/issues/7/labels/12',
       'repos/owner/repo/issues/7/labels/40',
     ]);
-    gitea.spy.mockRestore();
+  });
+
+  test('labelRemove refuses a carried label row without an id instead of reporting a silent success', async () => {
+    const spy = gtApi((method) => ({ stdout: method === 'GET' ? apiRow(7, { labels: [{ name: 'kind/ci' }] }) : null }));
+    active = spy;
+    await expect(adapter.labelRemove({ type: 'issue', number: 7 }, ['kind/ci'])).rejects.toThrow(/kind\/ci.*no id/);
   });
 
   test('labelRemove of a name the issue does not carry deletes nothing', async () => {
     const gitea = fakeGitea([{ id: 5, name: 'kind/ci' }], []);
     await adapter.labelRemove({ type: 'issue', number: 7 }, ['kind/ci', 'never-created']);
     expect(gitea.spy.mock.calls.some((c) => c[0] === 'DELETE')).toBe(false);
-    gitea.spy.mockRestore();
   });
 
   test('setPhase swaps away an old phase carried under a non-lowest copy', async () => {
     const gitea = fakeGitea([{ id: 3, name: 'phase:handle' }, { id: 9, name: 'phase:handle' }, { id: 4, name: 'phase:plan' }], [9]);
     expect((await adapter.setPhase({ type: 'issue', number: 7 }, 'plan')).verdict).toBe('UPDATED');
     expect(gitea.issueLabelNames()).toEqual(['phase:plan']);
-    gitea.spy.mockRestore();
   });
 
   test('release removes an in-progress label carried under a non-lowest copy', async () => {
     const gitea = fakeGitea([{ id: 1, name: 'in-progress:acct-a' }, { id: 8, name: 'in-progress:acct-a' }], [8]);
     expect((await adapter.release(7, 'acct-a')).verdict).toBe('RELEASED');
     expect(gitea.issueLabelNames()).toEqual([]);
-    gitea.spy.mockRestore();
   });
 
   test('setPhase and claim reuse an existing label instead of creating a duplicate', async () => {
@@ -874,7 +875,6 @@ describe('GiteaForgeAdapter label dedup against a server that accepts duplicate 
     expect((await adapter.claim(7, 'acct-a', 'me')).verdict).toBe('CLAIMED');
     expect(gitea.creates()).toEqual([]);
     expect(gitea.attached).toEqual([[2], [1]]);
-    gitea.spy.mockRestore();
   });
 
   test('setPhase creates a missing phase label with its spec colour, once', async () => {
@@ -882,6 +882,5 @@ describe('GiteaForgeAdapter label dedup against a server that accepts duplicate 
     await adapter.setPhase({ type: 'issue', number: 7 }, 'plan');
     expect(gitea.creates().map((c) => c[2])).toEqual([{ name: 'phase:plan', color: '#C8B2F7', description: expect.any(String) }]);
     expect(gitea.attached).toEqual([[1]]);
-    gitea.spy.mockRestore();
   });
 });

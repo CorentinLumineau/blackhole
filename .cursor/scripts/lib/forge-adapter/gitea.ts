@@ -91,9 +91,10 @@ const MAX_FILE_PAGES = 60;
 const MAX_STATUS_PAGES = 20;
 const MAX_LABEL_PAGES = 20;
 
+const MAX_LIST_PAGES = 100;
+
 /** A repo's label name -> id map, read on first use and re-read after `invalidate`. */
 type LabelIndex = { get(): Map<string, number>; invalidate(): void };
-const MAX_LIST_PAGES = 100;
 
 const STATUS_CONCLUSION: Record<string, ForgeCheck['conclusion']> = {
   success: 'SUCCESS',
@@ -442,9 +443,9 @@ export class GiteaForgeAdapter implements ForgeAdapter {
     const wanted = new Set(labels);
     const row = runGtApiJson<GiteaApiIssueRow>('GET', `repos/${this.apiSlug()}/issues/${entity.number}`).data;
     for (const label of row.labels ?? []) {
-      if (wanted.has(label.name) && typeof label.id === 'number') {
-        runGtApiJson('DELETE', `repos/${this.apiSlug()}/issues/${entity.number}/labels/${label.id}`);
-      }
+      if (!wanted.has(label.name)) continue;
+      if (typeof label.id !== 'number') throw new Error(`#${entity.number} label "${label.name}" has no id to detach in ${this.repo}`);
+      runGtApiJson('DELETE', `repos/${this.apiSlug()}/issues/${entity.number}/labels/${label.id}`);
     }
   }
 
