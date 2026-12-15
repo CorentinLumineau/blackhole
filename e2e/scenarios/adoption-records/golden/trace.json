@@ -1,0 +1,176 @@
+[
+  {
+    "step": 1,
+    "kind": "run",
+    "name": "record-adoption",
+    "args": [
+      "adopt",
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--issue",
+      "31",
+      "--pr",
+      "41",
+      "--head-ref",
+      "bot/retry-header",
+      "--pr-file",
+      ".blackhole/pr-41.json"
+    ],
+    "exit": 0,
+    "stdout": "{\"recorded\":true,\"issue\":31}\n"
+  },
+  {
+    "step": 2,
+    "kind": "run",
+    "name": "record-adoption",
+    "args": [
+      "adopt",
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--issue",
+      "31",
+      "--pr",
+      "41",
+      "--head-ref",
+      "bot/retry-header",
+      "--pr-file",
+      ".blackhole/pr-41.json"
+    ],
+    "exit": 0,
+    "stdout": "{\"recorded\":false,\"issue\":31}\n"
+  },
+  {
+    "step": 3,
+    "kind": "run",
+    "name": "record-adoption",
+    "args": [
+      "attempt",
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--issue",
+      "31",
+      "--outcome",
+      "blocked"
+    ],
+    "exit": 0,
+    "stdout": "{\"recorded\":true,\"issue\":31}\n"
+  },
+  {
+    "step": 4,
+    "kind": "run",
+    "name": "record-route",
+    "args": [
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--issue",
+      "31",
+      "--route-file",
+      ".blackhole/route-31.json"
+    ],
+    "exit": 0,
+    "stdout": "{\"recorded\":true,\"id\":\"R-00001\",\"issue\":31}\n"
+  },
+  {
+    "step": 5,
+    "kind": "run",
+    "name": "record-adoption",
+    "args": [
+      "advance",
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--issue",
+      "31",
+      "--to",
+      "carry",
+      "--manifest",
+      "<repo>/.blackhole/staged/31/manifest.json"
+    ],
+    "exit": 0,
+    "stdout": "{\"recorded\":true,\"issue\":31}\n"
+  },
+  {
+    "step": 6,
+    "kind": "run",
+    "name": "record-adoption",
+    "args": [
+      "advance",
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--issue",
+      "31",
+      "--to",
+      "done",
+      "--manifest",
+      "<repo>/.blackhole/staged/31/manifest.json",
+      "--diff-file",
+      ".blackhole/diff-31-partial.txt"
+    ],
+    "exit": 1,
+    "stdout": ""
+  },
+  {
+    "step": 7,
+    "kind": "run",
+    "name": "record-adoption",
+    "args": [
+      "advance",
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--issue",
+      "31",
+      "--to",
+      "done",
+      "--manifest",
+      "<repo>/.blackhole/staged/31/manifest.json",
+      "--diff-file",
+      ".blackhole/diff-31.txt"
+    ],
+    "exit": 0,
+    "stdout": "{\"recorded\":true,\"issue\":31}\n"
+  },
+  {
+    "step": 8,
+    "kind": "run",
+    "name": "record-adoption",
+    "args": [
+      "advance",
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--issue",
+      "32",
+      "--to",
+      "carry",
+      "--manifest",
+      "<repo>/.blackhole/staged/31/manifest.json"
+    ],
+    "exit": 1,
+    "stdout": ""
+  },
+  {
+    "step": 9,
+    "kind": "run",
+    "name": "plan-quality-gate",
+    "args": [
+      "--plan-file",
+      ".blackhole/staged/31/issue-31-plan.md",
+      "--repo-root",
+      "<repo>"
+    ],
+    "exit": 0,
+    "stdout": "{\n  \"ac_mapping\": true,\n  \"critical_files_exist\": true,\n  \"mitigation_concrete\": true\n}\n"
+  },
+  {
+    "step": 10,
+    "kind": "run",
+    "name": "plan-quality-gate",
+    "args": [
+      "--plan-file",
+      ".blackhole/plans/issue-32.md",
+      "--repo-root",
+      "<repo>",
+      "--budget"
+    ],
+    "exit": 0,
+    "stdout": "{\n  \"ac_mapping\": false,\n  \"critical_files_exist\": false,\n  \"mitigation_concrete\": false,\n  \"plan_budget\": {\n    \"files\": 0,\n    \"domains\": 0,\n    \"tasks\": 2,\n    \"over\": []\n  }\n}\n"
+  }
+]
