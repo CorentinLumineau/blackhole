@@ -74,6 +74,17 @@ if ! golden_missing=$(bun run scripts/lib/e2e/golden.ts --files-file "$golden_tm
 fi
 rm -rf "$golden_tmp"
 
+# Hook-verdict: a PR that changes the sensitive-filename patterns or the hook corpus replays the corpus at the
+# base and at head; a changed verdict needs a 'Hook-verdict: <record-id> <old>-><new> - <reason>' body line (ADR-053 D4).
+if grep -qE '^(templates/hooks/pretooluse/patterns/file-patterns\.json|e2e/hook-corpus/)' <<<"$files"; then
+  hook_body=$(mktemp)
+  printf '%s\n' "$body" >"$hook_body"
+  if ! hook_out=$(bun run scripts/e2e-hook-replay.ts --base-ref "origin/$base" --pr-body-file "$hook_body" 2>&1); then
+    while IFS= read -r l; do [ -z "$l" ] || err "Hook-verdict: $l"; done <<<"$hook_out"
+  fi
+  rm -f "$hook_body"
+fi
+
 # V-STACK-01: base must be the default branch, or the head of a still-open PR (a live stack).
 if [ "$base" != "$default_branch" ]; then
   open_parent=$(gh api "repos/$REPO/pulls?state=open&head=${REPO%%/*}:$base&per_page=1" -q 'length')

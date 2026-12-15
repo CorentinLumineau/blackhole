@@ -28,11 +28,18 @@ esac
 `,
     { mode: 0o755 },
   );
-  // Fake bun stubs stack-check; the exact-Closes helper runs for real.
+  // Fake bun stubs stack-check; the exact-Closes helper runs for real. The hook replay stub fails with
+  // FAKE_HOOK_OUT unless the PR body file (its last argument) carries a Hook-verdict line.
   fs.writeFileSync(
     path.join(bin, 'bun'),
     `#!/usr/bin/env bash
 case "$*" in
+  *e2e-hook-replay*)
+    for last; do :; done
+    case "$*" in *"--base-ref origin/main"*) ;; *) echo "hook replay called without --base-ref origin/main" >&2; exit 1 ;; esac
+    if grep -q '^Hook-verdict:' "$last"; then exit 0; fi
+    echo "$FAKE_HOOK_OUT" >&2
+    exit 1 ;;
   *group-closes*|*e2e-inventory*|*e2e/golden*) exec "${process.execPath}" "$@" ;;
 esac
 exit 0
@@ -201,5 +208,37 @@ describe.skipIf(IS_WINDOWS)('pr-lint Golden line', () => {
 
   test('a PR that changes no golden needs no Golden line', () => {
     expect(lint(['ready'], { FAKE_FILES: 'scripts/x.ts' }).code).toBe(0);
+  });
+});
+
+// POSIX-only: spawns bash with #!/usr/bin/env bash stubs to execute scripts/pr-lint.sh.
+describe.skipIf(IS_WINDOWS)('pr-lint Hook-verdict line', () => {
+  const FLIP = 'env-deny-nested-upper: verdict changed deny->allow';
+  const patterns = 'templates/hooks/pretooluse/patterns/file-patterns.json';
+
+  test('a patterns change that flips a verdict with no Hook-verdict line fails and names the record', () => {
+    const r = lint(['ready'], { FAKE_FILES: patterns, FAKE_HOOK_OUT: FLIP });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain(`Hook-verdict: ${FLIP}`);
+  });
+
+  test('a corpus change is replayed too', () => {
+    expect(lint(['ready'], { FAKE_FILES: 'e2e/hook-corpus/records.json', FAKE_HOOK_OUT: FLIP }).code).toBe(1);
+  });
+
+  test('the same change with the Hook-verdict line in the body passes', () => {
+    const body = 'Closes #7\nHook-verdict: env-deny-nested-upper deny->allow - flag dropped on purpose';
+    const r = lint(['ready'], { FAKE_FILES: patterns, FAKE_HOOK_OUT: FLIP, FAKE_BODY: body });
+    expect(r.code).toBe(0);
+    expect(r.out).toContain('pr-lint: OK');
+  });
+
+  test('the replay is given the base ref and the PR body file', () => {
+    const body = 'Closes #7\nHook-verdict: env-deny-nested-upper deny->allow - flag dropped on purpose';
+    expect(lint(['ready'], { FAKE_FILES: patterns, FAKE_BODY: body, FAKE_HOOK_OUT: FLIP }).code).toBe(0);
+  });
+
+  test('a PR touching neither the patterns nor the corpus skips the replay', () => {
+    expect(lint(['ready'], { FAKE_FILES: 'scripts/x.ts', FAKE_HOOK_OUT: FLIP }).code).toBe(0);
   });
 });

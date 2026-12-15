@@ -4,7 +4,7 @@ summary: "Blackhole gets a behaviour e2e suite in four new tiers on top of verif
 status: accepted
 review_trigger: "on a new agent role, V-code, hook pattern, script entrypoint, queue transition, build target or user-visible behaviour; on a change to the forge CLI surface the shim serves; on a pinned-model change"
 created: 2026-11-17
-last_updated: 2026-11-17
+last_updated: 2026-12-15
 related:
   - documentation/decisions/ADR-027-forge-adapter-interface.md
   - documentation/decisions/ADR-048-github-rest-forge-channel.md
@@ -305,3 +305,13 @@ The baseline may only shrink; the release gate requires it empty.
    - Baseline arm: the plugin arm scores at or above the no-plugin arm on every agent case.
 
 Verdict: `blocked` pending owner approval. No `design-aggregate.ts` verdict exists.
+
+## Post-acceptance amendments
+
+- **2026-12-15 — D4 narrowed to the sensitive-filename pattern data (ADR-065).** ADR-065 deleted every
+  denying PreToolUse guard, so no hook evaluates a Bash command or a `Write`/`Edit` target and no
+  recorded call is replayable at head. The hook tier now replays a hand-authored synthetic corpus
+  (`e2e/hook-corpus/records.json`, structurally scrubbed by `scripts/lib/e2e/corpus-guard.ts`) against the 14
+  `sensitiveFiles[]` ids at the PR base and at head with `scripts/e2e-hook-replay.ts`; a changed verdict still
+  needs a `Hook-verdict:` line. The fast-check fuzz and the `allow-knowingly` Bash fixtures (`xargs -I{}`,
+  `find -exec`) targeted the retired guards and are dropped; reintroducing a guard needs a new ADR.
