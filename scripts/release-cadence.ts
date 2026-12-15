@@ -23,6 +23,7 @@ import {
   cadenceEnvAllowsCut,
   headHasSkipRelease,
   orphanReleaseTag,
+  preparedReleaseTagRev,
   releasePrepareSubject,
   selectBatch,
   shouldSkipCadenceForParisSunday,
@@ -604,7 +605,7 @@ export async function cutRelease(args: CliArgs, deps: ReleaseCadenceDeps): Promi
       const orphan = orphanReleaseTag(headSubject);
       if (orphan) {
         deps.log(`M8: tagging orphaned prepare commit as ${orphan}`);
-        const rev = commits.find((c) => c.subject === releasePrepareSubject(orphan))?.sha;
+        const rev = preparedReleaseTagRev(commits, orphan);
         await tagReleaseOnceOrFail(orphan, deps, rev);
         deps.log('');
         deps.log(`✓ Release ${orphan} cut — existing release.yml will publish the GitHub Release`);
@@ -683,7 +684,7 @@ export async function cutRelease(args: CliArgs, deps: ReleaseCadenceDeps): Promi
   const { version, tag } = resolveTargetRelease(second.anchor, allCommits, deps.readPkgVersion());
   let tagRev: string | undefined;
   if (isAlreadyPreparedCadenceRelease(tag, version, second.anchor.latestTag, deps)) {
-    tagRev = allCommits.find((c) => c.subject === releasePrepareSubject(tag))?.sha;
+    tagRev = preparedReleaseTagRev(allCommits, tag);
     deps.log(`Resuming already-prepared release ${tag} — skipping prepare and commit.`);
   } else {
     if (deps.notesExist(tag)) {

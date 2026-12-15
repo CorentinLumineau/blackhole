@@ -276,10 +276,13 @@ from the forge because squash merges keep the branch's commit messages, not the 
 to ADR-053's default 2/3: no case declares its own threshold, and the attestation has no field for one.
 
 So a release needs a live run on the release commit's code at the release's version: the attestation must be
-committed after the version bump, at the commit that gets tagged. No cut can do that yet: `release-cadence --cut`
-tags the release-prepare commit itself, even when it resumes a prepared release, so an attestation committed after
-`--prepare` is not in the gated tree, and one committed before it records the previous version and refuses with
-`version`. Letting the cut tag past an attestation commit is #2469.
+committed after the version bump, at the commit that gets tagged:
+
+1. `bun run release-cadence --prepare` commits the notes and the version bump.
+2. Run § Live tier (T5) `run` and commit `e2e/attestation.json` alone.
+3. `bun run release-cadence --cut` resumes the prepared release and tags the attestation commit
+   (`preparedReleaseTagRev`, `scripts/lib/release-cadence.ts`). Any other commit on top of the prepare commit keeps the
+   tag on the prepare commit, whose tree does not hold the new attestation, so the gate refuses.
 
 ## Add a scenario
 
