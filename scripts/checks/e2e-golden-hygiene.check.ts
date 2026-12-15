@@ -21,9 +21,14 @@ const committedGoldenFiles = (): string[] =>
         .flatMap((id) => GOLDEN_FILES.map((f) => path.posix.join('e2e', 'scenarios', id, 'golden', f)))
         .filter((rel) => fs.existsSync(path.join(root, rel)));
 
-export const runChecks = (): CheckResult[] => {
-  const leaks = committedGoldenFiles().flatMap((rel) => goldenLeaks(rel, fs.readFileSync(path.join(root, rel), 'utf-8')));
+const readCommitted = (rel: string): string => fs.readFileSync(path.join(root, rel), 'utf-8');
+
+/** The check, with the golden file list and reader injectable so the failing branch is testable. */
+export const checkGoldenHygiene = (files: string[] = committedGoldenFiles(), read: (rel: string) => string = readCommitted): CheckResult => {
+  const leaks = files.flatMap((rel) => goldenLeaks(rel, read(rel)));
   return leaks.length
-    ? [{ id: 'e2e-golden-hygiene', ok: false, detail: `goldens must be host-independent (extend scripts/lib/e2e/normalize.ts): ${leaks.join('; ')}` }]
-    : [{ id: 'e2e-golden-hygiene', ok: true }];
+    ? { id: 'e2e-golden-hygiene', ok: false, detail: `goldens must be host-independent (extend scripts/lib/e2e/normalize.ts): ${leaks.join('; ')}` }
+    : { id: 'e2e-golden-hygiene', ok: true };
 };
+
+export const runChecks = (): CheckResult[] => [checkGoldenHygiene()];

@@ -70,7 +70,7 @@ golden_tmp=$(mktemp -d)
 printf '%s\n' "$files" >"$golden_tmp/files"
 printf '%s\n' "$body" >"$golden_tmp/body"
 if ! golden_missing=$(bun run scripts/lib/e2e/golden.ts --files-file "$golden_tmp/files" --body-file "$golden_tmp/body" 2>&1); then
-  err "Golden: $golden_missing"
+  while IFS= read -r l; do [ -z "$l" ] || err "Golden: $l"; done <<<"$golden_missing"
 fi
 rm -rf "$golden_tmp"
 

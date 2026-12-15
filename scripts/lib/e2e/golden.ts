@@ -8,7 +8,7 @@ export type ScenarioOutput = { 'queue.json': unknown; 'forge-writes.jsonl': unkn
 export const GOLDEN_FILES = ['queue.json', 'forge-writes.jsonl', 'trace.json'] as const;
 
 /** What a golden may never contain: a clock reading, a commit id or a host path would make it differ per run. */
-export const HOST_DEPENDENT = [
+const HOST_DEPENDENT = [
   { name: 'an ISO timestamp', pattern: /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/ },
   { name: 'a 40-hex sha', pattern: /\b[0-9a-f]{40}\b/ },
   { name: 'a host path', pattern: /\/(?:tmp|home|Users)\/|\/var\/folders\// },
@@ -81,7 +81,10 @@ export function updateGolden(scenarioDir: string, actual: ScenarioOutput): void 
 // exit 1 naming each scenario id whose golden changed without a `Golden:` line (called by scripts/pr-lint.sh).
 if (import.meta.main) {
   const args = process.argv.slice(2);
-  const arg = (name: string): string | undefined => args[args.indexOf(name) + 1];
+  const arg = (name: string): string | undefined => {
+    const at = args.indexOf(name);
+    return at === -1 ? undefined : args[at + 1];
+  };
   const filesFile = arg('--files-file');
   const bodyFile = arg('--body-file');
   if (!filesFile || !bodyFile) {

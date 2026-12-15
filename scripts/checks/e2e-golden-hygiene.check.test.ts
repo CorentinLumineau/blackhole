@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { goldenLeaks, runChecks } from './e2e-golden-hygiene.check.ts';
+import { checkGoldenHygiene, goldenLeaks, runChecks } from './e2e-golden-hygiene.check.ts';
 
 // Host-dependent fixtures are assembled so this file carries no literal host path.
 const SHA = 'a'.repeat(40);
@@ -34,5 +34,17 @@ describe('goldenLeaks', () => {
 describe('runChecks on the committed goldens', () => {
   test('passes', () => {
     expect(runChecks()).toEqual([{ id: 'e2e-golden-hygiene', ok: true }]);
+  });
+});
+
+describe('checkGoldenHygiene', () => {
+  test('a leaking golden fails with file and line in the detail', () => {
+    const result = checkGoldenHygiene(['g/queue.json'], () => '{\n  "at": "2026-12-01T10:20:30Z"\n}\n');
+    expect(result.ok).toBe(false);
+    expect(result.detail).toContain('g/queue.json:2: contains an ISO timestamp');
+  });
+
+  test('clean goldens pass', () => {
+    expect(checkGoldenHygiene(['g/queue.json'], () => '{}\n')).toEqual({ id: 'e2e-golden-hygiene', ok: true });
   });
 });
