@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "repo": "acme/widgets",
+  "target_branch": "main",
+  "merge_command": ["echo", "merge", "{pr}"],
+  "refreshed_at": "2026-01-02T12:00:00.000Z",
+  "prs": []
+}

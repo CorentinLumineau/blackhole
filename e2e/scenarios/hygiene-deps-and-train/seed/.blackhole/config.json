@@ -1,0 +1,12 @@
+{
+  "repo": "acme/widgets",
+  "target_branch": "main",
+  "forge": "github",
+  "decisions": {
+    "owner_gate": {
+      "pending_label": "needs-owner",
+      "approved_label": "owner-approved",
+      "gate_workflow": "Verify"
+    }
+  }
+}

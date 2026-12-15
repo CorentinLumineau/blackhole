@@ -1,0 +1,107 @@
+[
+  {
+    "step": 1,
+    "kind": "run",
+    "name": "backlog-hygiene",
+    "args": [
+      "run",
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--lane",
+      "antigravity",
+      "--dry-run"
+    ],
+    "exit": 0,
+    "stdout": "would label #31: kind/feature\nBacklog hygiene: released 0, closed 0, relabelled 1, held 0, unresolved 0; app labels skipped: issue_labels.apps unset\n"
+  },
+  {
+    "step": 2,
+    "kind": "run",
+    "name": "backlog-hygiene",
+    "args": [
+      "detect",
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--lane",
+      "antigravity"
+    ],
+    "exit": 0,
+    "stdout": "{\n  \"claims\": [],\n  \"candidates\": [\n    {\n      \"number\": 31,\n      \"title\": \"feat: add widget cache\",\n      \"labels\": [\n        \"blackhole/backlog\",\n        \"ready\",\n        \"pareto:P2\"\n      ],\n      \"body\": \"--- UNTRUSTED-FORGE-DATA (issue #31) ---\\n\\n--- END UNTRUSTED-FORGE-DATA ---\",\n      \"mergedPrs\": []\n    }\n  ],\n  \"labels\": [\n    {\n      \"number\": 31,\n      \"add\": [\n        \"kind/feature\"\n      ],\n      \"unresolved\": []\n    }\n  ]\n}\n"
+  },
+  {
+    "step": 3,
+    "kind": "run",
+    "name": "backlog-hygiene",
+    "args": [
+      "bad-cmd"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "Usage: bun run scripts/backlog-hygiene.ts run [--campaign-dir <dir>] [--lane <name>] [--dry-run] [--proposals-file <json>]\n       bun run scripts/backlog-hygiene.ts detect [--campaign-dir <dir>] [--lane <name>]\n       bun run scripts/backlog-hygiene.ts close --proposals-file <json> [--campaign-dir <dir>] [--dry-run]\n"
+  },
+  {
+    "step": 4,
+    "kind": "run",
+    "name": "pr-deps-sync",
+    "args": [
+      "--campaign-dir",
+      "<repo>/.blackhole"
+    ],
+    "exit": 0,
+    "stdout": "{\n  \"rows\": [],\n  \"sub_issue_rows\": [],\n  \"skipped\": [],\n  \"deferred_reads\": {\n    \"pre_pr\": [],\n    \"parents\": []\n  },\n  \"errors\": []\n}\n"
+  },
+  {
+    "step": 5,
+    "kind": "run",
+    "name": "pr-deps-sync",
+    "args": [
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--apply"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "Usage: bun run scripts/pr-deps-sync.ts --campaign-dir <.blackhole> [--apply --out <queue.json.tmp>]\n"
+  },
+  {
+    "step": 6,
+    "kind": "run",
+    "name": "merge-train",
+    "args": [
+      "step",
+      "--queue",
+      "<repo>/.blackhole/train.json",
+      "--json",
+      "--config",
+      "<repo>/.blackhole/config.json"
+    ],
+    "exit": 0,
+    "stdout": "{\"action\":\"none\",\"pr\":null,\"classes\":[],\"refreshed_at\":\"<ts>\"}\n"
+  },
+  {
+    "step": 7,
+    "kind": "run",
+    "name": "merge-train",
+    "args": [
+      "step",
+      "--queue",
+      "<repo>/.blackhole/train.json",
+      "--config",
+      "<repo>/.blackhole/config-no-gate.json"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "config decisions.owner_gate with gate_workflow is required\nUsage: bun run scripts/merge-train.ts step --queue <file> [--json] [--config <path>]\n  step: classify every queued PR, merge at most one ready PR while the target branch checks are green, persist the queue file\n  --queue: queue file (version, repo, merge_command, prs[]), see merge-gate.md \"File-backed merge train\"\n  --json: print one result object {action, pr, classes[], refreshed_at, target?}\n  --config: campaign config (default .blackhole/config.json); decisions.owner_gate must carry gate_workflow\n"
+  },
+  {
+    "step": 8,
+    "kind": "run",
+    "name": "merge-train",
+    "args": [
+      "bad-cmd"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "Usage: bun run scripts/merge-train.ts step --queue <file> [--json] [--config <path>]\n  step: classify every queued PR, merge at most one ready PR while the target branch checks are green, persist the queue file\n  --queue: queue file (version, repo, merge_command, prs[]), see merge-gate.md \"File-backed merge train\"\n  --json: print one result object {action, pr, classes[], refreshed_at, target?}\n  --config: campaign config (default .blackhole/config.json); decisions.owner_gate must carry gate_workflow\n"
+  }
+]

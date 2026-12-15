@@ -1,0 +1,90 @@
+{
+  "id": "hygiene-deps-and-train",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [
+    {
+      "run": "backlog-hygiene",
+      "args": [
+        "run",
+        "--campaign-dir",
+        "<repo>/.blackhole",
+        "--lane",
+        "antigravity",
+        "--dry-run"
+      ]
+    },
+    {
+      "run": "backlog-hygiene",
+      "args": [
+        "detect",
+        "--campaign-dir",
+        "<repo>/.blackhole",
+        "--lane",
+        "antigravity"
+      ]
+    },
+    {
+      "run": "backlog-hygiene",
+      "args": [
+        "bad-cmd"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "pr-deps-sync",
+      "args": [
+        "--campaign-dir",
+        "<repo>/.blackhole"
+      ]
+    },
+    {
+      "run": "pr-deps-sync",
+      "args": [
+        "--campaign-dir",
+        "<repo>/.blackhole",
+        "--apply"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "merge-train",
+      "args": [
+        "step",
+        "--queue",
+        "<repo>/.blackhole/train.json",
+        "--json",
+        "--config",
+        "<repo>/.blackhole/config.json"
+      ]
+    },
+    {
+      "run": "merge-train",
+      "args": [
+        "step",
+        "--queue",
+        "<repo>/.blackhole/train.json",
+        "--config",
+        "<repo>/.blackhole/config-no-gate.json"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "merge-train",
+      "args": [
+        "bad-cmd"
+      ],
+      "expect_exit": 2
+    }
+  ],
+  "assert": [
+    {
+      "golden": "trace.json",
+      "covers": [
+        "script:backlog-hygiene",
+        "script:pr-deps-sync",
+        "script:merge-train"
+      ]
+    }
+  ]
+}
