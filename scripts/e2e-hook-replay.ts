@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { readJsonFile } from './lib/fs.ts';
 import type { Corpus } from './lib/e2e/corpus-guard.ts';
 import { CORPUS_REL, gitShow, isSafeRef, loadCorpus, loadPatterns, PATTERNS_REL, replayCorpus, type PatternFile } from './lib/e2e/hook-replay.ts';
 
@@ -42,7 +43,7 @@ export const runCli = (argv: string[], root: string = REPO_ROOT): number => {
     basePatterns = patterns.sensitiveFiles;
     baseRecords = parseJson<Corpus>(gitShow(repoRoot, baseRef, CORPUS_REL))?.records;
   } else if (basePatternsFile !== undefined) {
-    basePatterns = (JSON.parse(fs.readFileSync(basePatternsFile, 'utf8')) as PatternFile).sensitiveFiles;
+    basePatterns = (readJsonFile(basePatternsFile, '--base-patterns') as PatternFile).sensitiveFiles;
   }
   const prBody = typeof flags['pr-body-file'] === 'string' ? fs.readFileSync(flags['pr-body-file'], 'utf8') : '';
 
