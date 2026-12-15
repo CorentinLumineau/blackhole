@@ -14,6 +14,24 @@ const HOST_DEPENDENT = [
   { name: 'a host path', pattern: /\/(?:tmp|home|Users)\/|\/var\/folders\// },
 ];
 
+/** Every line of `text` that holds a host-dependent value, as `{ line (1-based), name }`. */
+export const findHostDependent = (text: string): { line: number; name: string }[] =>
+  text.split('\n').flatMap((content, i) => HOST_DEPENDENT.filter(({ pattern }) => pattern.test(content)).map(({ name }) => ({ line: i + 1, name })));
+
+const GOLDEN_PATH = /^e2e\/scenarios\/([^/]+)\/golden\//;
+
+/** Scenario ids whose golden changed in a PR (changed file paths, repo-relative), in first-seen order. */
+export const changedGoldenIds = (changedFiles: string[]): string[] => [
+  ...new Set(changedFiles.flatMap((file) => GOLDEN_PATH.exec(file)?.[1] ?? [])),
+];
+
+/** Ids that changed a golden without a `Golden: <id> — <reason>` line (em dash, en dash or hyphen; reason non-empty) in the PR body. */
+export const missingGoldenLines = (changedFiles: string[], body: string): string[] =>
+  changedGoldenIds(changedFiles).filter((id) => {
+    const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return !new RegExp(`^Golden: ${escaped} +[—–-] +\\S`, 'm').test(body);
+  });
+
 const serialize = (file: (typeof GOLDEN_FILES)[number], value: unknown): string =>
   file === 'forge-writes.jsonl'
     ? (value as unknown[]).map((row) => `${JSON.stringify(row)}\n`).join('')
@@ -57,4 +75,23 @@ export function updateGolden(scenarioDir: string, actual: ScenarioOutput): void 
   for (const { file, text } of texts) assertHostIndependent(file, text);
   fs.mkdirSync(goldenDir, { recursive: true });
   for (const { file, text } of texts) fs.writeFileSync(path.join(goldenDir, file), text);
+}
+
+// `bun run scripts/lib/e2e/golden.ts --files-file <changed paths, one per line> --body-file <PR body>`:
+// exit 1 naming each scenario id whose golden changed without a `Golden:` line (called by scripts/pr-lint.sh).
+if (import.meta.main) {
+  const args = process.argv.slice(2);
+  const arg = (name: string): string | undefined => {
+    const at = args.indexOf(name);
+    return at === -1 ? undefined : args[at + 1];
+  };
+  const filesFile = arg('--files-file');
+  const bodyFile = arg('--body-file');
+  if (!filesFile || !bodyFile) {
+    console.error('Usage: bun run scripts/lib/e2e/golden.ts --files-file <path> --body-file <path>');
+    process.exit(2);
+  }
+  const missing = missingGoldenLines(fs.readFileSync(filesFile, 'utf8').split('\n').filter(Boolean), fs.readFileSync(bodyFile, 'utf8'));
+  for (const id of missing) console.error(`golden for scenario '${id}' changed with no 'Golden: ${id} — <reason>' line in the PR body`);
+  process.exit(missing.length ? 1 : 0);
 }

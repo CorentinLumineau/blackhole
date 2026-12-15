@@ -17,7 +17,7 @@ beforeEach(() => {
     `#!/usr/bin/env bash
 case "$*" in
   *"/issues/"*) printf '%s\\n' "$FAKE_LABELS" ;;
-  *"/files"*) echo a.txt ;;
+  *"/files"*) printf '%s\\n' "\${FAKE_FILES:-a.txt}" ;;
   *"/commits"*) printf '%s\\n' "$FAKE_COMMITS" ;;
   *"/pulls/"*) jq -n --arg b "$FAKE_BODY" '{body: $b, base: {ref: "main"}}' ;;
   *default_branch*) echo main ;;
@@ -30,7 +30,7 @@ esac
     path.join(bin, 'bun'),
     `#!/usr/bin/env bash
 case "$*" in
-  *group-closes*) exec "${process.execPath}" "$@" ;;
+  *group-closes*|*e2e/golden*) exec "${process.execPath}" "$@" ;;
 esac
 exit 0
 `,
@@ -142,5 +142,28 @@ describe.skipIf(IS_WINDOWS)('pr-lint exact Closes set (V-GIT-01)', () => {
     const parens = group('(closes #3)', ['fix: c\n\nCloses #3']);
     expect(parens.code).toBe(0);
     expect(parens.out).toContain('pr-lint: OK');
+  });
+});
+
+// POSIX-only: spawns bash with #!/usr/bin/env bash stubs to execute scripts/pr-lint.sh.
+describe.skipIf(IS_WINDOWS)('pr-lint Golden line', () => {
+  const files = 'e2e/scenarios/singleton-dispatch/golden/queue.json\ne2e/scenarios/grouped-dispatch/golden/trace.json';
+
+  test('a golden change with no Golden line fails and names each id', () => {
+    const r = lint(['ready'], { FAKE_FILES: files });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("scenario 'singleton-dispatch'");
+    expect(r.out).toContain("scenario 'grouped-dispatch'");
+  });
+
+  test('a Golden line per changed id passes', () => {
+    const body = 'Closes #7\nGolden: singleton-dispatch — stacks now\nGolden: grouped-dispatch — one PR per wave';
+    const r = lint(['ready'], { FAKE_FILES: files, FAKE_BODY: body });
+    expect(r.code).toBe(0);
+    expect(r.out).toContain('pr-lint: OK');
+  });
+
+  test('a PR that changes no golden needs no Golden line', () => {
+    expect(lint(['ready'], { FAKE_FILES: 'scripts/x.ts' }).code).toBe(0);
   });
 });

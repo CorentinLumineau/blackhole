@@ -4,7 +4,7 @@ summary: "How to run the scenario e2e suite (bun run e2e), add a scenario, read 
 status: current
 review_trigger: "on change to e2e/, scripts/e2e.ts or scripts/lib/e2e/"
 created: 2026-11-29
-last_updated: 2026-11-29
+last_updated: 2026-12-15
 ---
 
 # Scenario e2e suite
@@ -75,6 +75,17 @@ git diff e2e/scenarios/<id>/golden
 
 Never edit a golden by hand. Running `bun run e2e` twice must leave `git status --short` unchanged; if it does not,
 the normaliser is unstable and the fix goes there before any golden is committed.
+
+### Golden hygiene and the `Golden:` line
+
+- **Hygiene check** (`scripts/checks/e2e-golden-hygiene.check.ts`, run by `bun run verify`): every committed
+  `e2e/scenarios/*/golden/*` file is scanned line by line; an ISO-8601 timestamp, a 40-hex sha or a host path
+  (`/tmp/`, `/home/`, `/Users/`) fails the check as `<file>:<line>: contains <what>`. The fix is in
+  `scripts/lib/e2e/normalize.ts`, never in the golden.
+- **`Golden:` PR-body line** (`scripts/pr-lint.sh`, via `missingGoldenLines` in `scripts/lib/e2e/golden.ts`): a PR
+  that changes any file under `e2e/scenarios/<id>/golden/` must carry one line per changed scenario id,
+  `Golden: <id> — <reason>`, for example `Golden: grouped-dispatch — one PR now closes both wave issues`. The reason
+  must be non-empty and say why the behaviour change is intended. pr-lint fails naming each id that lacks its line.
 
 ## Add a scenario
 
