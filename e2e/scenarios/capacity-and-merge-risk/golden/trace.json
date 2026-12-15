@@ -1,0 +1,247 @@
+[
+  {
+    "step": 1,
+    "kind": "run",
+    "name": "resource-gate",
+    "args": [
+      "--requested",
+      "4",
+      "--proc-root",
+      "<repo>/.blackhole/proc-calm",
+      "--nproc",
+      "12"
+    ],
+    "exit": 0,
+    "stdout": "{\"verdict\":\"go\",\"batch_size\":4,\"reasons\":[]}\n"
+  },
+  {
+    "step": 2,
+    "kind": "run",
+    "name": "resource-gate",
+    "args": [
+      "--requested",
+      "4",
+      "--proc-root",
+      "<repo>/.blackhole/proc-busy",
+      "--nproc",
+      "12"
+    ],
+    "exit": 0,
+    "stdout": "{\"verdict\":\"degrade\",\"batch_size\":1,\"reasons\":[\"MemAvailable 2930MB < 3500MB\",\"load1/nproc 1.17 > 1\"]}\n"
+  },
+  {
+    "step": 3,
+    "kind": "run",
+    "name": "resource-gate",
+    "args": [
+      "--requested",
+      "4",
+      "--proc-root",
+      "<repo>/.blackhole/proc-starved",
+      "--nproc",
+      "12"
+    ],
+    "exit": 0,
+    "stdout": "{\"verdict\":\"defer\",\"batch_size\":0,\"reasons\":[\"MemAvailable 1465MB < 2500MB\"]}\n"
+  },
+  {
+    "step": 4,
+    "kind": "run",
+    "name": "worker-slots",
+    "args": [
+      "acquire",
+      "--cap",
+      "2",
+      "--session",
+      "s1",
+      "--repo",
+      "widgets",
+      "--issue",
+      "31",
+      "--dir",
+      "<repo>/.blackhole/slots",
+      "--account",
+      "acct",
+      "--host",
+      "box",
+      "--now",
+      "1767225600"
+    ],
+    "exit": 0,
+    "stdout": "{\"key\":\"acct@box\",\"acquired\":true,\"slot\":{\"session\":\"s1\",\"repo\":\"widgets\",\"issue\":31,\"since\":\"<ts>\",\"lease_until\":\"<ts>\"},\"cap\":2,\"live\":[{\"session\":\"s1\",\"repo\":\"widgets\",\"issue\":31,\"since\":\"<ts>\",\"lease_until\":\"<ts>\"}],\"reclaimed\":[]}\n"
+  },
+  {
+    "step": 5,
+    "kind": "run",
+    "name": "worker-slots",
+    "args": [
+      "acquire",
+      "--cap",
+      "2",
+      "--session",
+      "s2",
+      "--repo",
+      "widgets",
+      "--issue",
+      "32",
+      "--dir",
+      "<repo>/.blackhole/slots",
+      "--account",
+      "acct",
+      "--host",
+      "box",
+      "--now",
+      "1767225600"
+    ],
+    "exit": 0,
+    "stdout": "{\"key\":\"acct@box\",\"acquired\":true,\"slot\":{\"session\":\"s2\",\"repo\":\"widgets\",\"issue\":32,\"since\":\"<ts>\",\"lease_until\":\"<ts>\"},\"cap\":2,\"live\":[{\"session\":\"s1\",\"repo\":\"widgets\",\"issue\":31,\"since\":\"<ts>\",\"lease_until\":\"<ts>\"},{\"session\":\"s2\",\"repo\":\"widgets\",\"issue\":32,\"since\":\"<ts>\",\"lease_until\":\"<ts>\"}],\"reclaimed\":[]}\n"
+  },
+  {
+    "step": 6,
+    "kind": "run",
+    "name": "worker-slots",
+    "args": [
+      "acquire",
+      "--cap",
+      "2",
+      "--session",
+      "s3",
+      "--repo",
+      "widgets",
+      "--issue",
+      "33",
+      "--dir",
+      "<repo>/.blackhole/slots",
+      "--account",
+      "acct",
+      "--host",
+      "box",
+      "--now",
+      "1767225600"
+    ],
+    "exit": 1,
+    "stdout": "{\"key\":\"acct@box\",\"acquired\":false,\"slot\":null,\"cap\":2,\"live\":[{\"session\":\"s1\",\"repo\":\"widgets\",\"issue\":31,\"since\":\"<ts>\",\"lease_until\":\"<ts>\"},{\"session\":\"s2\",\"repo\":\"widgets\",\"issue\":32,\"since\":\"<ts>\",\"lease_until\":\"<ts>\"}],\"reclaimed\":[]}\n",
+    "stderr": ""
+  },
+  {
+    "step": 7,
+    "kind": "run",
+    "name": "resource-gate",
+    "args": [
+      "--requested",
+      "4",
+      "--proc-root",
+      "<repo>/.blackhole/proc-calm",
+      "--nproc",
+      "12",
+      "--slot-cap",
+      "3",
+      "--slots-dir",
+      "<repo>/.blackhole/no-slots"
+    ],
+    "exit": 0,
+    "stdout": "{\"verdict\":\"go\",\"batch_size\":3,\"reasons\":[\"worker slots: 0 of 3 held across sessions, workers 4 -> 3\"]}\n"
+  },
+  {
+    "step": 8,
+    "kind": "run",
+    "name": "worker-slots",
+    "args": [
+      "release",
+      "--session",
+      "s1",
+      "--repo",
+      "widgets",
+      "--issue",
+      "31",
+      "--dir",
+      "<repo>/.blackhole/slots",
+      "--account",
+      "acct",
+      "--host",
+      "box",
+      "--now",
+      "1767225600"
+    ],
+    "exit": 0,
+    "stdout": "{\"released\":[{\"session\":\"s1\",\"repo\":\"widgets\",\"issue\":31,\"since\":\"<ts>\",\"lease_until\":\"<ts>\"}]}\n"
+  },
+  {
+    "step": 9,
+    "kind": "run",
+    "name": "worker-slots",
+    "args": [
+      "status",
+      "--dir",
+      "<repo>/.blackhole/slots",
+      "--account",
+      "acct",
+      "--host",
+      "box",
+      "--now",
+      "1767225600"
+    ],
+    "exit": 0,
+    "stdout": "{\"key\":\"acct@box\",\"live\":[{\"session\":\"s2\",\"repo\":\"widgets\",\"issue\":32,\"since\":\"<ts>\",\"lease_until\":\"<ts>\"}],\"expired\":[]}\n"
+  },
+  {
+    "step": 10,
+    "kind": "run",
+    "name": "merge-risk",
+    "args": [
+      "--name-status",
+      "<repo>/.blackhole/ns-plain.txt",
+      "--head-ref",
+      "blackhole/issue-31",
+      "--config",
+      "<repo>/.blackhole/config.json"
+    ],
+    "exit": 0,
+    "stdout": "{\"low_risk\":true,\"own_pr\":true,\"automerge\":true,\"reasons\":[],\"comment\":\"needs-chef: left open for Chef (orchestrator) — not eligible for autonomous squash-merge.\\n\"}\n"
+  },
+  {
+    "step": 11,
+    "kind": "run",
+    "name": "merge-risk",
+    "args": [
+      "--name-status",
+      "<repo>/.blackhole/ns-workflow.txt",
+      "--head-ref",
+      "blackhole/issue-31",
+      "--config",
+      "<repo>/.blackhole/config.json"
+    ],
+    "exit": 1,
+    "stdout": "{\"low_risk\":false,\"own_pr\":true,\"automerge\":false,\"reasons\":[{\"category\":\"github-workflows\",\"paths\":[\".github/workflows/ci.yml\"]}],\"comment\":\"needs-chef: left open for Chef (orchestrator) — not eligible for autonomous squash-merge.\\n\\n- touches .github/workflows: .github/workflows/ci.yml\\n\"}\n",
+    "stderr": ""
+  },
+  {
+    "step": 12,
+    "kind": "run",
+    "name": "merge-risk",
+    "args": [
+      "--name-status",
+      "<repo>/.blackhole/ns-plain.txt",
+      "--head-ref",
+      "stitch/retry",
+      "--config",
+      "<repo>/.blackhole/config.json"
+    ],
+    "exit": 1,
+    "stdout": "{\"low_risk\":true,\"own_pr\":false,\"automerge\":false,\"reasons\":[],\"comment\":\"needs-chef: left open for Chef (orchestrator) — not eligible for autonomous squash-merge.\\n\\n- not a blackhole campaign PR (head is `stitch/retry`, expected `<lane>/issue-N[-slug]`)\\n\"}\n",
+    "stderr": ""
+  },
+  {
+    "step": 13,
+    "kind": "run",
+    "name": "merge-risk",
+    "args": [
+      "--files",
+      "<repo>/.blackhole/files.json",
+      "--config",
+      "<repo>/.blackhole/config.json"
+    ],
+    "exit": 0,
+    "stdout": "{\"low_risk\":true,\"own_pr\":true,\"automerge\":true,\"reasons\":[],\"comment\":\"needs-chef: left open for Chef (orchestrator) — not eligible for autonomous squash-merge.\\n\"}\n"
+  }
+]

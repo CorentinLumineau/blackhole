@@ -1,0 +1,210 @@
+{
+  "id": "capacity-and-merge-risk",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [
+    {
+      "run": "resource-gate",
+      "args": [
+        "--requested",
+        "4",
+        "--proc-root",
+        "<repo>/.blackhole/proc-calm",
+        "--nproc",
+        "12"
+      ]
+    },
+    {
+      "run": "resource-gate",
+      "args": [
+        "--requested",
+        "4",
+        "--proc-root",
+        "<repo>/.blackhole/proc-busy",
+        "--nproc",
+        "12"
+      ]
+    },
+    {
+      "run": "resource-gate",
+      "args": [
+        "--requested",
+        "4",
+        "--proc-root",
+        "<repo>/.blackhole/proc-starved",
+        "--nproc",
+        "12"
+      ]
+    },
+    {
+      "run": "worker-slots",
+      "args": [
+        "acquire",
+        "--cap",
+        "2",
+        "--session",
+        "s1",
+        "--repo",
+        "widgets",
+        "--issue",
+        "31",
+        "--dir",
+        "<repo>/.blackhole/slots",
+        "--account",
+        "acct",
+        "--host",
+        "box",
+        "--now",
+        "1767225600"
+      ]
+    },
+    {
+      "run": "worker-slots",
+      "args": [
+        "acquire",
+        "--cap",
+        "2",
+        "--session",
+        "s2",
+        "--repo",
+        "widgets",
+        "--issue",
+        "32",
+        "--dir",
+        "<repo>/.blackhole/slots",
+        "--account",
+        "acct",
+        "--host",
+        "box",
+        "--now",
+        "1767225600"
+      ]
+    },
+    {
+      "run": "worker-slots",
+      "args": [
+        "acquire",
+        "--cap",
+        "2",
+        "--session",
+        "s3",
+        "--repo",
+        "widgets",
+        "--issue",
+        "33",
+        "--dir",
+        "<repo>/.blackhole/slots",
+        "--account",
+        "acct",
+        "--host",
+        "box",
+        "--now",
+        "1767225600"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "run": "resource-gate",
+      "args": [
+        "--requested",
+        "4",
+        "--proc-root",
+        "<repo>/.blackhole/proc-calm",
+        "--nproc",
+        "12",
+        "--slot-cap",
+        "3",
+        "--slots-dir",
+        "<repo>/.blackhole/no-slots"
+      ]
+    },
+    {
+      "run": "worker-slots",
+      "args": [
+        "release",
+        "--session",
+        "s1",
+        "--repo",
+        "widgets",
+        "--issue",
+        "31",
+        "--dir",
+        "<repo>/.blackhole/slots",
+        "--account",
+        "acct",
+        "--host",
+        "box",
+        "--now",
+        "1767225600"
+      ]
+    },
+    {
+      "run": "worker-slots",
+      "args": [
+        "status",
+        "--dir",
+        "<repo>/.blackhole/slots",
+        "--account",
+        "acct",
+        "--host",
+        "box",
+        "--now",
+        "1767225600"
+      ]
+    },
+    {
+      "run": "merge-risk",
+      "args": [
+        "--name-status",
+        "<repo>/.blackhole/ns-plain.txt",
+        "--head-ref",
+        "blackhole/issue-31",
+        "--config",
+        "<repo>/.blackhole/config.json"
+      ]
+    },
+    {
+      "run": "merge-risk",
+      "args": [
+        "--name-status",
+        "<repo>/.blackhole/ns-workflow.txt",
+        "--head-ref",
+        "blackhole/issue-31",
+        "--config",
+        "<repo>/.blackhole/config.json"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "run": "merge-risk",
+      "args": [
+        "--name-status",
+        "<repo>/.blackhole/ns-plain.txt",
+        "--head-ref",
+        "stitch/retry",
+        "--config",
+        "<repo>/.blackhole/config.json"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "run": "merge-risk",
+      "args": [
+        "--files",
+        "<repo>/.blackhole/files.json",
+        "--config",
+        "<repo>/.blackhole/config.json"
+      ]
+    }
+  ],
+  "assert": [
+    {
+      "golden": "trace.json",
+      "covers": [
+        "script:merge-risk",
+        "script:resource-gate",
+        "script:worker-slots"
+      ]
+    }
+  ]
+}
