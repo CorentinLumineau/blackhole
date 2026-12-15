@@ -106,7 +106,8 @@
       ".blackhole/diff-31-partial.txt"
     ],
     "exit": 1,
-    "stdout": ""
+    "stdout": "",
+    "stderr": "record-adoption: the PR's changed files lack staged target(s): documentation/analysis/issue-31-analysis.md\n"
   },
   {
     "step": 7,
@@ -144,7 +145,8 @@
       "<repo>/.blackhole/staged/31/manifest.json"
     ],
     "exit": 1,
-    "stdout": ""
+    "stdout": "",
+    "stderr": "record-adoption: issue #32 has no live adoption marker (adopted.pr must equal pr)\n"
   },
   {
     "step": 9,
