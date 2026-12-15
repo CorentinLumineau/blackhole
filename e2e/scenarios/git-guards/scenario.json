@@ -1,0 +1,150 @@
+{
+  "id": "git-guards",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "origin": ".",
+  "steps": [
+    {
+      "forge_event": "open-pr",
+      "issue": 31,
+      "branch": "blackhole/issue-31",
+      "body": "Closes #31"
+    },
+    {
+      "run": "merge-base-guard",
+      "args": [
+        "--mode",
+        "pre-merge",
+        "--base-ref",
+        "main",
+        "--target-branch",
+        "main"
+      ]
+    },
+    {
+      "run": "merge-base-guard",
+      "args": [
+        "--mode",
+        "pre-merge",
+        "--base-ref",
+        "blackhole/issue-31",
+        "--target-branch",
+        "main"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "run": "merge-base-guard",
+      "args": [
+        "--mode",
+        "pre-merge",
+        "--base-ref",
+        "blackhole/issue-31",
+        "--target-branch",
+        "main",
+        "--stacked-into",
+        "blackhole/issue-31"
+      ]
+    },
+    {
+      "run": "merge-base-guard",
+      "args": [
+        "--mode",
+        "plan-base",
+        "--base-commit",
+        "blackhole/issue-31",
+        "--target-branch",
+        "blackhole/issue-31",
+        "--repo-root",
+        "<repo>"
+      ]
+    },
+    {
+      "run": "merge-base-guard",
+      "args": [
+        "--mode",
+        "plan-base",
+        "--base-commit",
+        "no-such-commit",
+        "--target-branch",
+        "blackhole/issue-31",
+        "--repo-root",
+        "<repo>"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "run": "merge-base-guard",
+      "args": [
+        "--mode",
+        "post-merge",
+        "--pr",
+        "41",
+        "--target-branch",
+        "blackhole/issue-31",
+        "--repo-root",
+        "<repo>",
+        "--attempts",
+        "1",
+        "--interval-ms",
+        "1"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "run": "merge-base-guard",
+      "args": [
+        "--mode",
+        "post-merge",
+        "--pr",
+        "41",
+        "--target-branch",
+        "no-such-branch",
+        "--repo-root",
+        "<repo>",
+        "--attempts",
+        "1",
+        "--interval-ms",
+        "1"
+      ],
+      "expect_exit": 3
+    },
+    {
+      "run": "repo-state-guard",
+      "args": [
+        "check",
+        "--path",
+        "<repo>",
+        "--kind",
+        "tracked"
+      ]
+    },
+    {
+      "run": "repo-state-guard",
+      "args": [
+        "check",
+        "--path",
+        "<repo>"
+      ]
+    },
+    {
+      "run": "worktree-path",
+      "args": [
+        "--issue",
+        "31",
+        "--campaign-dir",
+        "<repo>/.blackhole"
+      ]
+    }
+  ],
+  "assert": [
+    {
+      "golden": "trace.json",
+      "covers": [
+        "script:merge-base-guard",
+        "script:repo-state-guard",
+        "script:worktree-path"
+      ]
+    }
+  ]
+}
