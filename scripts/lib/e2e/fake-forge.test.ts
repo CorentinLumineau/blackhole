@@ -87,6 +87,19 @@ describe('the real GitHubForgeAdapter through the gh shim', () => {
     );
   });
 
+  test('gh pr view with no number, run in a checkout, reads the PR of the checked-out branch', async () => {
+    await withShim({ ...seeded(1), prs: [{ number: 9, title: 'PR', head: { ref: 'feat', sha: 'a'.repeat(40), repo: { full_name: 'acme/widgets' } } }] }, async ({ statePath }) => {
+      const repo = path.join(path.dirname(statePath), 'checkout');
+      fs.mkdirSync(repo);
+      const git = (...args: string[]) => spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8' });
+      git('init', '-q', '-b', 'feat');
+      const gh = (cwd: string) => spawnSync('gh', ['pr', 'view', '--json', 'url'], { cwd, env: process.env, encoding: 'utf8' });
+      expect(JSON.parse(gh(repo).stdout).url).toBe('https://github.com/acme/widgets/pull/9');
+      git('checkout', '-q', '-b', 'other');
+      expect(gh(repo)).toMatchObject({ status: 1, stderr: 'no pull requests found for branch "other"\n' });
+    });
+  });
+
   test('an unsupported call exits 97, is logged, and surfaces as an adapter error', async () => {
     await withShim({ ...seeded(1), prs: [{ number: 9, title: 'PR' }] }, async ({ logPath }) => {
       const adapter = new GitHubForgeAdapter('acme/widgets');
@@ -296,6 +309,53 @@ describe('handle: gh porcelain routed to the REST handlers', () => {
     const past = handle(state, ['api', '-X', 'GET', 'repos/acme/widgets/issues/1/comments?per_page=100&page=2']);
     expect(past.status).toBe(0);
     expect(JSON.parse(past.stdout)).toEqual([]);
+  });
+
+  test('issue list reads the open issues as JSON, honours --state, --label and --limit, and prints text rows without --json', () => {
+    const base = seeded(3);
+    const state: ForgeState = { ...base, issues: [base.issues[0], base.issues[1], { number: 3, title: 'Issue 3', labels: ['bug'] }, base.issues[3]] };
+    const numbers = (argv: string[]) => (JSON.parse(handle(state, argv).stdout) as Array<{ number: number }>).map((i) => i.number);
+    expect(numbers(['issue', 'list', '--json', 'number,title,labels'])).toEqual([1, 2, 3]);
+    expect(numbers(['issue', 'list', '--state', 'closed', '--json', 'number'])).toEqual([4]);
+    expect(numbers(['issue', 'list', '--state', 'all', '--limit', '2', '--json', 'number'])).toEqual([1, 2]);
+    expect(numbers(['issue', 'list', '-l', 'bug', '--json', 'number'])).toEqual([3]);
+    const text = handle(state, ['issue', 'list', '--state', 'open', '--limit', '50']);
+    expect(text.status).toBe(0);
+    const at = '2026-01-01T00:00:00Z';
+    expect(text.stdout.split('\n').filter(Boolean)).toEqual([`1\tOPEN\tIssue 1\tblackhole/backlog\t${at}`, `2\tOPEN\tIssue 2\tblackhole/backlog\t${at}`, `3\tOPEN\tIssue 3\tbug\t${at}`]);
+    expect(handle(state, ['issue', 'list', '--search', 'x'])).toMatchObject({ status: UNSCRIPTED_STATUS });
+    // gh ANDs a repeated --label; the fake reads one value per flag, so a repeat is unscripted, never a silent drop.
+    expect(handle(state, ['issue', 'list', '-l', 'bug', '--label', 'blackhole/backlog', '--json', 'number'])).toMatchObject({ status: UNSCRIPTED_STATUS });
+    expect(handle(state, ['issue', 'list', '--state', 'open', '-s', 'closed'])).toMatchObject({ status: UNSCRIPTED_STATUS });
+  });
+
+  test('gh api resolves the :owner/:repo placeholders to the sandbox repo', () => {
+    const result = handle(seeded(2), ['api', 'repos/:owner/:repo/issues']);
+    expect(result.status).toBe(0);
+    expect((JSON.parse(result.stdout) as Array<{ number: number }>).map((i) => i.number)).toEqual([1, 2]);
+  });
+
+  test('pr view with no number reads the open PR of the current branch, and --json url carries its url', () => {
+    const created = handle(seeded(1), ['pr', 'create', '--title', 'T', '--body', 'Closes #1', '--head', 'feat']).state;
+    const view = handle(created, ['pr', 'view', '--json', 'url'], '', { branch: 'feat' });
+    expect(view.status).toBe(0);
+    expect(JSON.parse(view.stdout)).toMatchObject({ number: 3, url: 'https://github.com/acme/widgets/pull/3' });
+    const none = handle(created, ['pr', 'view', '--json', 'url'], '', { branch: 'other' });
+    expect(none).toMatchObject({ status: 1, stderr: 'no pull requests found for branch "other"\n' });
+    expect(none.write).toBeUndefined();
+    expect(handle(created, ['pr', 'view', '--json', 'url'])).toMatchObject({ status: UNSCRIPTED_STATUS });
+    for (const selector of ['other', 'https://github.com/acme/widgets/pull/77']) {
+      expect(handle(created, ['pr', 'view', selector, '--json', 'url'], '', { branch: 'feat' })).toMatchObject({ status: UNSCRIPTED_STATUS });
+    }
+  });
+
+  test('pr view and pr list take only the flags they map', () => {
+    const created = handle(seeded(1), ['pr', 'create', '--title', 'T', '--body', 'Closes #1', '--head', 'feat']).state;
+    expect(handle(created, ['pr', 'view', '3', '--json', 'number']).status).toBe(0);
+    expect(handle(created, ['pr', 'list', '-s', 'open', '--json', 'number']).status).toBe(0);
+    for (const argv of [['pr', 'view', '3', '--web'], ['pr', 'view', '3', '--jq', '.url'], ['pr', 'list', '--author', 'z'], ['pr', 'list', '--state', 'open', '--state', 'closed']]) {
+      expect(handle(created, argv)).toMatchObject({ status: UNSCRIPTED_STATUS });
+    }
   });
 
   test('a porcelain command outside the subset stays unscripted', () => {

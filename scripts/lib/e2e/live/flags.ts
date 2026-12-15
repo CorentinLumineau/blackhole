@@ -17,8 +17,8 @@ export const LIVE_ISOLATION_FLAGS = [
 ] as const;
 
 // What a mini-campaign may call in its sandbox. `dontAsk` denies everything not listed here, so the
-// run never needs a bypass permission mode.
-export const LIVE_CAMPAIGN_TOOLS = ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Agent', 'Bash(git *)', 'Bash(gh *)', 'Bash(bun *)'] as const;
+// run never needs a bypass permission mode. `Skill` is listed because the campaign starts by loading a plugin skill.
+export const LIVE_CAMPAIGN_TOOLS = ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Agent', 'Skill', 'Bash(git *)', 'Bash(gh *)', 'Bash(bun *)'] as const;
 
 // The model that grades `claude plugin eval` cases; the default judge (haiku) split on a clear pass.
 export const LIVE_EVAL_JUDGE_MODEL = 'sonnet';

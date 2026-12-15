@@ -323,7 +323,9 @@ describe('runLive with a stub claude', () => {
       const target = /TARGET=(\S+)/.exec(stage)?.[1] as string;
       expect(target).not.toBe(pluginDir);
       expect(target.endsWith(`${path.sep}plugin`)).toBe(true);
-      expect(stage).toContain(`PWD=${path.dirname(target)}`);
+      // The shell reports a physical $PWD; on macOS the temp dir is behind the /var -> /private/var symlink.
+      const work = path.dirname(target);
+      expect(stage).toContain(`PWD=${path.join(fs.realpathSync(path.dirname(work)), path.basename(work))} `);
       expect(stage).toContain('STAGED=reviewer');
       expect(invocations(log).find((l) => l.includes('ARGS plugin eval'))).toContain('--eval-dir e2e-evals ');
       expect(fs.existsSync(path.dirname(target))).toBe(false);
@@ -361,6 +363,16 @@ describe('runLive with a stub claude', () => {
     });
   });
 
+  test('a malformed eval result still writes an attestation that fails with eval-schema-unknown', () => {
+    withTempDir('e2e-live-run', (tmp) => {
+      const bad = path.join(tmp, 'eval-bad.json');
+      fs.writeFileSync(bad, '{"schemaVersion": 1, "cases": [');
+      const { out, opts } = base(tmp, { STUB_OPEN_PRS: '1', STUB_STREAM: writeStream(tmp, PLUGIN_STREAM), STUB_EVAL_JSON: bad }, { evals: true });
+      expect(runLive(opts).fail_reasons).toEqual(['eval-schema-unknown']);
+      expect(read(out).verdict).toBe('fail');
+    });
+  });
+
   test('a with-without run whose cases lack a baseline delta fails with eval-no-baseline', () => {
     withTempDir('e2e-live-run', (tmp) => {
       const { opts } = base(tmp, { STUB_OPEN_PRS: '1', STUB_STREAM: writeStream(tmp, PLUGIN_STREAM), STUB_EVAL_JSON: evalJson(tmp, (j) => { delete j.cases[0].arms.without; }) }, { evals: true });
@@ -378,7 +390,7 @@ describe('runLive with a stub claude', () => {
       for (const l of campaign) {
         expect(l).toContain('--no-chrome');
         expect(l).toContain('--permission-mode dontAsk');
-        expect(l).toContain('--allowedTools Read,Glob,Grep,Edit,Write,Agent,Bash(git *),Bash(gh *),Bash(bun *)');
+        expect(l).toContain('--allowedTools Read,Glob,Grep,Edit,Write,Agent,Skill,Bash(git *),Bash(gh *),Bash(bun *)');
         expect(l).not.toMatch(/bypass|dangerously/i);
       }
     });

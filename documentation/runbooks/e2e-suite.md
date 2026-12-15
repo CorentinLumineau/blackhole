@@ -39,6 +39,13 @@ The fake forge answers this `gh api` subset: `GET user`, `GET repos/<repo>`, `GE
 `PATCH repos/<repo>/pulls/<n>`, `GET repos/<repo>/pulls/<n>/{files,reviews}`, `POST repos/<repo>/pulls/<n>/reviews`,
 `PUT repos/<repo>/pulls/<n>/{merge,merge-async,update-branch}`, `GET repos/<repo>/commits/<sha>/{check-runs,status}`,
 `POST repos/<repo>/check-runs`, `GET repos/<repo>/actions/runs?head_sha=` and `GET repos/<repo>/stacks`.
+It maps these porcelain forms onto that subset: `gh issue view <n>`, `gh issue list` (`--state`, `--limit`, `--label`,
+`--json`; text rows of number, state, title, labels and update time otherwise), `gh pr create` (`--title`, `--body`,
+`--head`, `--base`), `gh pr list` (`--state`, `--json`) and `gh pr view [<n>]` (`--json`). With no selector, `pr view`
+reads the open PR whose head is the checkout's current branch and exits 1 (`no pull requests found for branch`) when
+there is none; `--json url` adds the PR's url. `-R`/`--repo` is ignored, and `:owner/:repo` in a `gh api` path resolves
+to the state's repo. For `issue list`, `pr create`, `pr list` and `pr view`, a flag outside its list, a repeated flag,
+or a selector other than a PR number is unscripted. `--json` returns the whole REST row, not only the named fields.
 
 The `gt` shim answers `gt --version` (the Gitea identity text) and `gt api -i -X <METHOD> <endpoint> [--input -]` for the
 endpoints above, by mapping them onto the same state: `limit=` pages like `per_page`, the reply's `X-Total-Count` header
@@ -178,7 +185,7 @@ attestation records the arm in `evals.ablation`, and a case's `baseline_delta` i
 `none`, or a result with no delta), never `0`.
 
 Each mini-campaign run is started with `--permission-mode dontAsk` and the explicit allowlist `LIVE_CAMPAIGN_TOOLS`
-(`Read`, `Glob`, `Grep`, `Edit`, `Write`, `Agent`, and `Bash` limited to `git`, `gh` and `bun`); no bypass mode is used.
+(`Read`, `Glob`, `Grep`, `Edit`, `Write`, `Agent`, `Skill` to load the campaign skill, and `Bash` limited to `git`, `gh` and `bun`); no bypass mode is used.
 Its environment has no `GH_TOKEN` or `GITHUB_TOKEN`, and `GH_CONFIG_DIR` is an empty directory under the run's temp dir.
 
 `run` calls `claude plugin eval` when `e2e/evals/` exists (half the cap, `--max-cost-usd`; exit 2 records `cost-cap`),
@@ -196,7 +203,7 @@ passed as `--judge-model`. The result JSON is read as `schemaVersion` 1 (`script
 `eval-result.fixture.json`): a case's `score` and `pass_rate` are its `aggregates`, the cost is the top-level `costUsd`
 plus every run's `judgeCostUsd`, and `baseline_delta` is the `with` arm's mean score minus the `without` arm's. A result
 with `partial: true` records `cost-cap`, a case with a null score or no `with` run records `eval-no-result`, and any other
-`schemaVersion` records `eval-schema-unknown`.
+`schemaVersion`, or a result file that is not valid JSON, records `eval-schema-unknown`.
 
 ### Eval cases and coverage
 
@@ -208,9 +215,10 @@ A live case lands one half of a pair at a time: a `#trigger` with no `#near-miss
 `e2e/coverage-baseline.json` until the other half is tagged. No committed eval file or attestation holds an absolute host
 path, and `spike-*.jsonl` and `spike-*.exit` captures are gitignored.
 
-| Case | Code | Half | Still missing |
-|---|---|---|---|
-| `e2e/evals/reviewer/solid-02-trigger` | V-SOLID-02 | `#trigger` | the `#near-miss` case, a diff that extends through a new variant without editing the switch |
+| Case | Code | Half |
+|---|---|---|
+| `e2e/evals/reviewer/solid-02-trigger` | V-SOLID-02 | `#trigger`: a new `freight` case edits an existing type-tag `switch` |
+| `e2e/evals/reviewer/solid-02-near-miss` | V-SOLID-02 | `#near-miss`: a new rule extends a registry and leaves `shippingCost` untouched |
 
 ### Sandbox seeds
 

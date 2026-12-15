@@ -16,6 +16,18 @@ describe('parseEvalResult (schemaVersion 1)', () => {
     expect(parsed.noResult).toBe(false);
   });
 
+  test('reads a recorded with-without result: a real without arm gives the delta the tool reports, judge cost of both arms', () => {
+    const json = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'eval-result-with-without.fixture.json'), 'utf8'));
+    const parsed = parseEvalResult(json, 'with-without');
+    expect(json.cases[0].arms.without).toHaveLength(3);
+    expect(parsed.cases).toEqual([{ name: 'solid-02-near-miss', score: 1, pass_rate: 1, baseline_delta: json.cases[0].aggregates.delta }]);
+    expect(parsed.cases[0].baseline_delta).toBe(0);
+    const judge = [...json.cases[0].arms.with, ...json.cases[0].arms.without].reduce((s: number, r: { judgeCostUsd: number }) => s + r.judgeCostUsd, 0);
+    expect(judge).toBeGreaterThan(0);
+    expect(parsed.costUsd).toBeCloseTo(json.costUsd + judge, 9);
+    expect(parsed.noResult).toBe(false);
+  });
+
   test('baseline_delta is the with-arm mean score minus the without-arm mean score', () => {
     const json = fixture();
     json.cases[0].arms.with = [run(1), run(0.5)];

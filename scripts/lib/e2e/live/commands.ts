@@ -167,7 +167,9 @@ export function runLive(opts: LiveOptions): Attestation {
       const jsonPath = path.join(tmp, 'eval-result.json');
       stageEvals(opts.pluginDir, opts.evalsDir, evalWork);
       const res = spawnClaude(['plugin', 'eval', path.join(evalWork, 'plugin'), '--eval-dir', EVAL_DIR_IN_PLUGIN, '--ablation', opts.ablation, '--max-cost-usd', String(half), '--model', opts.model, '--judge-model', LIVE_EVAL_JUDGE_MODEL, '--json', jsonPath, '--no-publish', '--trust-plugin'], evalWork, env);
-      const parsed = parseEvalResult(fs.existsSync(jsonPath) ? readJsonFile(jsonPath, jsonPath) : undefined, opts.ablation);
+      // An unreadable result parses as an unknown schema, so the run still writes a failing attestation.
+      const readResult = (): unknown => { try { return readJsonFile(jsonPath, jsonPath); } catch { return {}; } };
+      const parsed = parseEvalResult(fs.existsSync(jsonPath) ? readResult() : undefined, opts.ablation);
       costUsd += parsed.costUsd;
       evals = { status: 'ran', ablation: opts.ablation, cases: parsed.cases };
       if (fs.existsSync(jsonPath) && !parsed.schemaKnown) addReason('eval-schema-unknown');
