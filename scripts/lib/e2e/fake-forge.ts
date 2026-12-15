@@ -457,9 +457,10 @@ export function handle(state: ForgeState, argv: string[], stdin = '', ctx: Forge
   }
 
   if (method === 'POST' && kind === 'pulls' && path.length === 4) {
+    // `head_sha` is fake-only: the runner's `open-pr` sends it under `track_branch` (`ForgeEventStep` in runner.ts).
     const body = input();
     const number = nextNumber(state);
-    const created = { number, title: String(body.title ?? ''), body: String(body.body ?? ''), head: { ref: String(body.head), sha: shaOf(`${body.head}`), repo: { full_name: state.repo } }, base: { ref: String(body.base), repo: { full_name: state.repo } } };
+    const created = { number, title: String(body.title ?? ''), body: String(body.body ?? ''), head: { ref: String(body.head), sha: typeof body.head_sha === 'string' ? body.head_sha : shaOf(`${body.head}`), repo: { full_name: state.repo } }, base: { ref: String(body.base), repo: { full_name: state.repo } } };
     const next = { ...state, prs: [...state.prs, created] };
     return ok(next, prRow(created, state.repo), { op: 'pr-create', number, title: created.title, head: created.head.ref, base: created.base.ref, body: created.body });
   }

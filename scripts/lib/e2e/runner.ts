@@ -14,7 +14,12 @@ import { CHECKOUT_ROOT, SCENARIOS_DIR, listScenarios } from './scenarios.ts';
 // the resulting queue, forge writes and trace come back normalised and ready to compare to a golden.
 
 export type ForgeEventStep =
-  | { forge_event: 'open-pr'; issue: number; branch: string; body: string; base?: string; title?: string }
+  /**
+   * `track_branch`: the PR's head sha is the sandbox branch's real tip (the branch is created from `HEAD` when absent and
+   * kept as it is otherwise), for paths that compare a PR head with a branch. Without it the fake forge derives the head
+   * sha from the ref name and the branch is forced to `HEAD` after the PR exists, so the two never agree.
+   */
+  | { forge_event: 'open-pr'; issue: number; branch: string; body: string; base?: string; title?: string; track_branch?: boolean }
   | { forge_event: 'review'; pr: number; event: 'APPROVE' | 'REQUEST_CHANGES' | 'COMMENT'; body?: string }
   | { forge_event: 'check-run'; pr: number; name: string; status?: string; conclusion?: string | null }
   | { forge_event: 'merge-pr'; pr: number; merge_method?: 'merge' | 'squash' | 'rebase' }
@@ -90,13 +95,27 @@ const runForgeEvent = (
 
   switch (step.forge_event) {
     case 'open-pr': {
+      let headSha: string | undefined;
+      if (step.track_branch) {
+        const git = (args: string[]) => spawnSync('git', ['-C', paths.repoPath, ...args], { encoding: 'utf8', env: sandboxGitEnv() });
+        const ref = `refs/heads/${step.branch}`;
+        if (git(['rev-parse', '--verify', '--quiet', ref]).status !== 0) {
+          const made = git(['branch', step.branch, 'HEAD']);
+          if (made.status !== 0) {
+            return { status: made.status ?? 1, stderr: made.stderr || `git branch ${step.branch} HEAD failed`, args: [step.issue, step.branch] };
+          }
+        }
+        headSha = git(['rev-parse', ref]).stdout.trim();
+      }
       const res = call(['api', '-X', 'POST', `repos/${scenario.repo}/pulls`, '--input', '-'], {
         title: step.title ?? `Resolve #${step.issue}`,
         head: step.branch,
         base: step.base ?? 'main',
         body: step.body,
+        ...(headSha === undefined ? {} : { head_sha: headSha }),
       });
       if (res.status !== 0) return { status: res.status, stderr: res.stderr, args: [step.issue, step.branch] };
+      if (step.track_branch) return { status: 0, stderr: res.stderr, args: [step.issue, step.branch] };
       const br = spawnSync('git', ['-C', paths.repoPath, 'branch', '-f', step.branch, 'HEAD'], { encoding: 'utf8', env: sandboxGitEnv() });
       if (br.status !== 0) {
         return {

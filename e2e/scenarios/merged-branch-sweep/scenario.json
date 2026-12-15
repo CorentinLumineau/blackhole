@@ -34,6 +34,57 @@
         "--repo-root",
         "<repo>"
       ]
+    },
+    {
+      "git_commit": "Back off on retry (#33)",
+      "branch": "blackhole/issue-33",
+      "files": {
+        "src/retry.ts": "export const backoff = 2;\n"
+      }
+    },
+    {
+      "forge_event": "open-pr",
+      "issue": 33,
+      "branch": "blackhole/issue-33",
+      "body": "Closes #33",
+      "track_branch": true
+    },
+    {
+      "forge_event": "open-pr",
+      "issue": 34,
+      "branch": "blackhole/issue-34",
+      "body": "Closes #34",
+      "track_branch": true
+    },
+    {
+      "forge_event": "merge-pr",
+      "pr": 3
+    },
+    {
+      "forge_event": "merge-pr",
+      "pr": 4
+    },
+    {
+      "run": "merged-branch-cleanup",
+      "args": [
+        "--repo-root",
+        "<repo>",
+        "--dry-run"
+      ]
+    },
+    {
+      "run": "merged-branch-cleanup",
+      "args": [
+        "--repo-root",
+        "<repo>"
+      ]
+    },
+    {
+      "run": "merged-branch-cleanup",
+      "args": [
+        "--repo-root",
+        "<repo>"
+      ]
     }
   ],
   "assert": [
