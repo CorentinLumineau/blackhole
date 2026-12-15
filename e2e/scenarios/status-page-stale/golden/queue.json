@@ -1,0 +1,13 @@
+{
+  "refreshed_at": "<ts>",
+  "campaign_started_at": "<ts>",
+  "issues": {
+    "31": {
+      "title": "feat(api): add a health endpoint",
+      "status": "in-flight",
+      "phase": "review",
+      "pr": 41,
+      "notes": "needs-chef: security, migration"
+    }
+  }
+}

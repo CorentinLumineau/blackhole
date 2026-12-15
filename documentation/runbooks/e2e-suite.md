@@ -149,7 +149,7 @@ scrubbing its values.
 ## Narrowings of ADR-053 slice S1
 
 - The `gh` and `gt` shims exist. A `tea` or `glab` call exits 97 until the slice that needs one adds it.
-- Three status-page scenarios (`status-page-github`, `status-page-gitea`, `status-page-held-only`) run `campaign-status --data`
+- Four status-page scenarios (`status-page-github`, `status-page-gitea`, `status-page-held-only`, `status-page-stale`; the last seeds a past `refreshed_at` so the overview reports `stale`) run `campaign-status --data`
   and golden the `overview`, `moves`, `blockers` and `board` datasets.
 - Three dispatch scenarios ship: `ingest-new-issue`, `singleton-dispatch` (`mode: issue` rollback, two PRs for two epic siblings) and `grouped-dispatch` (effective `milestone`, one wave unit and one PR closing both issues).
 
