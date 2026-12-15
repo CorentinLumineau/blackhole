@@ -363,6 +363,25 @@ describe('handle: gh porcelain routed to the REST handlers', () => {
     expect(handle(seeded(1), ['issue', 'view'])).toMatchObject({ status: UNSCRIPTED_STATUS });
   });
 
+  test('issue view takes one number and only --json', () => {
+    for (const argv of [['issue', 'view', '1', '--comments'], ['issue', 'view', '1', '2'], ['issue', 'view', '1', '--json', 'title', '--json', 'body']]) {
+      expect(handle(seeded(1), argv)).toMatchObject({ status: UNSCRIPTED_STATUS });
+    }
+  });
+
+  test('a mapped flag with no value is unscripted, and a value may start with a dash', () => {
+    expect(handle(seeded(1), ['issue', 'list', '--state'])).toMatchObject({ status: UNSCRIPTED_STATUS });
+    expect(handle(seeded(1), ['pr', 'create', '--title', 'T', '--head', 'feat', '--body'])).toMatchObject({ status: UNSCRIPTED_STATUS });
+    expect(handle(seeded(1), ['pr', 'create', '--title', 'T', '--head', 'feat', '--body', '-1 line'])).toMatchObject({ status: 0, write: { op: 'pr-create', body: '-1 line' } });
+  });
+
+  test('pr view and pr list print text in gh, which the fake does not render, so only their --json forms are scripted', () => {
+    const created = handle(seeded(1), ['pr', 'create', '--title', 'T', '--body', 'Closes #1', '--head', 'feat']).state;
+    expect(handle(created, ['pr', 'view', '3'])).toMatchObject({ status: UNSCRIPTED_STATUS });
+    expect(handle(created, ['pr', 'list'])).toMatchObject({ status: UNSCRIPTED_STATUS });
+    expect(handle(created, ['pr', 'view'], '', { branch: 'feat' })).toMatchObject({ status: UNSCRIPTED_STATUS });
+  });
+
   test('workflow jobs and raw job logs (with --allow-escape-sequences) are served', () => {
     const state: ForgeState = {
       ...seeded(1),

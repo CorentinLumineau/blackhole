@@ -2,5 +2,7 @@
   "repo": "acme/widgets",
   "target_branch": "main",
   "forge": "github",
-  "parallel_max": 1
+  "parallel_max": 1,
+  "merge_mode": "immediate",
+  "status_page": { "enabled": false }
 }
