@@ -97,7 +97,7 @@ const runForgeEvent = (
         body: step.body,
       });
       if (res.status !== 0) return { status: res.status, stderr: res.stderr, args: [step.issue, step.branch] };
-      const br = spawnSync('git', ['-C', paths.repoPath, 'branch', '-f', step.branch, 'HEAD'], { encoding: 'utf8', env: cleanGitEnv() });
+      const br = spawnSync('git', ['-C', paths.repoPath, 'branch', '-f', step.branch, 'HEAD'], { encoding: 'utf8', env: sandboxGitEnv() });
       if (br.status !== 0) {
         return {
           status: br.status ?? 1,
@@ -165,10 +165,28 @@ const failure = (scenario: Scenario, index: number, exit: number, stderr: string
   return unscriptedError(scenario, index, logPath) ?? new Error(`e2e scenario ${scenario.id}, step ${index} exited ${exit}: ${stderr.trim()}`);
 };
 
+/**
+ * Pinned for every git call in the sandbox, the runner's own and the steps' alike: fixed commit identity and dates give
+ * a commit made with the same content and parent one id on every run and host (the env, not the repo config, because a
+ * host GIT_AUTHOR_* or GIT_COMMITTER_* outranks config), and the C locale keeps git's messages untranslated, both in
+ * pinned stderr and in scripts that match git's text. The identity matches `withTempGitRepo`'s repo config.
+ */
+export const SANDBOX_GIT_ENV = {
+  GIT_AUTHOR_NAME: 'campaign',
+  GIT_AUTHOR_EMAIL: 'campaign@example.invalid',
+  GIT_COMMITTER_NAME: 'campaign',
+  GIT_COMMITTER_EMAIL: 'campaign@example.invalid',
+  GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z',
+  GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z',
+  LC_ALL: 'C',
+} as const;
+
+const sandboxGitEnv = (): NodeJS.ProcessEnv => ({ ...cleanGitEnv(), ...SANDBOX_GIT_ENV });
+
 /** `parent`'s tree with `files` written in, built in a throwaway index so the checkout's own index is never touched. */
 const commitTree = (repoPath: string, parent: string, files: Record<string, string>): { sha: string } | { stderr: string } => {
   const index = path.join(repoPath, '.git', 'e2e-commit-index');
-  const env = { ...cleanGitEnv(), GIT_INDEX_FILE: index };
+  const env = { ...sandboxGitEnv(), GIT_INDEX_FILE: index };
   const git = (args: string[], input?: string) => spawnSync('git', ['-C', repoPath, ...args], { encoding: 'utf8', env, input });
   try {
     const read = git(['read-tree', parent]);
@@ -188,7 +206,7 @@ const commitTree = (repoPath: string, parent: string, files: Record<string, stri
 
 /** Prints the new commit's sha on stdout; an invalid branch name or a failed git call is a non-zero status. */
 export const runGitCommit = (repoPath: string, step: GitCommitStep): { status: number; stdout: string; stderr: string } => {
-  const git = (args: string[]) => spawnSync('git', ['-C', repoPath, ...args], { encoding: 'utf8', env: cleanGitEnv() });
+  const git = (args: string[]) => spawnSync('git', ['-C', repoPath, ...args], { encoding: 'utf8', env: sandboxGitEnv() });
   const fail = (ran: ReturnType<typeof git>, what: string) => ({ status: ran.status ?? 1, stdout: '', stderr: ran.stderr || `${what} failed` });
   const valid = git(['check-ref-format', '--branch', step.branch]);
   if (valid.status !== 0) return fail(valid, `${step.branch} is not a valid branch name;`);
@@ -209,7 +227,7 @@ export const runGitCommit = (repoPath: string, step: GitCommitStep): { status: n
 
 /** Adds `origin` to the throwaway repo, so forge detection and web URLs see a known host. */
 export const applyOrigin = (repoPath: string, url: string): void => {
-  const added = spawnSync('git', ['-C', repoPath, 'remote', 'add', 'origin', url], { encoding: 'utf8', env: cleanGitEnv() });
+  const added = spawnSync('git', ['-C', repoPath, 'remote', 'add', 'origin', url], { encoding: 'utf8', env: sandboxGitEnv() });
   if (added.status !== 0) throw new Error(`e2e: git remote add origin failed: ${(added.stderr ?? '').trim()}`);
 };
 
@@ -241,7 +259,7 @@ export async function runScenario(scenarioDir: string, options: { shimDir?: stri
       const logPath = path.join(stateDir, 'forge-writes.jsonl');
       fs.copyFileSync(path.join(scenarioDir, 'seed', 'forge.json'), statePath);
       fs.cpSync(path.join(scenarioDir, 'seed', '.blackhole'), path.join(repoPath, '.blackhole'), { recursive: true });
-      const seed = spawnSync('git', ['-C', repoPath, 'commit', '--quiet', '--allow-empty', '-m', 'seed'], { encoding: 'utf8', env: cleanGitEnv() });
+      const seed = spawnSync('git', ['-C', repoPath, 'commit', '--quiet', '--allow-empty', '-m', 'seed'], { encoding: 'utf8', env: sandboxGitEnv() });
       if (seed.status !== 0) throw new Error(`e2e: git seed commit failed: ${(seed.stderr ?? '').trim()}`);
 
       const {
@@ -249,9 +267,10 @@ export async function runScenario(scenarioDir: string, options: { shimDir?: stri
         BLACKHOLE_OWNER_LOGIN: _ownerLogin,
         GH_TOKEN: _ghToken,
         GITHUB_TOKEN: _githubToken,
+        UNHARNESSED_BIN: _unharnessedBin,
         ...hostEnv
       } = process.env;
-      const env = { ...hostEnv, PATH: `${shimDir}${path.delimiter}${process.env.PATH ?? ''}`, E2E_FORGE_STATE: statePath, E2E_FORGE_LOG: logPath };
+      const env = { ...hostEnv, ...SANDBOX_GIT_ENV, PATH: `${shimDir}${path.delimiter}${process.env.PATH ?? ''}`, E2E_FORGE_STATE: statePath, E2E_FORGE_LOG: logPath };
       if (scenario.origin) applyOrigin(repoPath, scenario.origin);
       for (const tool of ['gh', 'gt']) {
         const resolved = spawnSync('sh', ['-c', `command -v ${tool}`], { env, encoding: 'utf8' }).stdout.trim();

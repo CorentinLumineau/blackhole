@@ -194,6 +194,38 @@
     "kind": "run",
     "name": "state-branch",
     "args": [
+      "push",
+      "--message",
+      "campaign checkpoint"
+    ],
+    "exit": 0,
+    "stdout": "State: pushed 4 files to blackhole/state (2e633eef).\n"
+  },
+  {
+    "step": 14,
+    "kind": "run",
+    "name": "state-branch",
+    "args": [
+      "push"
+    ],
+    "exit": 0,
+    "stdout": "State: blackhole/state already holds these 4 files.\n"
+  },
+  {
+    "step": 15,
+    "kind": "run",
+    "name": "state-branch",
+    "args": [
+      "pull"
+    ],
+    "exit": 0,
+    "stdout": "State: restored 0 files from blackhole/state (2e633eef); 4 already matched.\n"
+  },
+  {
+    "step": 16,
+    "kind": "run",
+    "name": "state-branch",
+    "args": [
       "fetch"
     ],
     "exit": 2,
@@ -201,7 +233,7 @@
     "stderr": "Usage: bun run scripts/state-branch.ts push [--message <text>] [--remote <name>]\n       bun run scripts/state-branch.ts pull [--force] [--remote <name>]\n"
   },
   {
-    "step": 14,
+    "step": 17,
     "kind": "run",
     "name": "state-branch",
     "args": [
@@ -213,7 +245,7 @@
     "stderr": "Usage: bun run scripts/state-branch.ts push [--message <text>] [--remote <name>]\n       bun run scripts/state-branch.ts pull [--force] [--remote <name>]\n"
   },
   {
-    "step": 15,
+    "step": 18,
     "kind": "run",
     "name": "plugin-update-signal",
     "args": [
@@ -224,7 +256,7 @@
     "stderr": "--plugin-root requires a directory path\n"
   },
   {
-    "step": 16,
+    "step": 19,
     "kind": "run",
     "name": "plugin-update-signal",
     "args": [
@@ -236,7 +268,7 @@
     "stderr": "--plugin-root is not an existing directory: <repo>/no-such-dir\n"
   },
   {
-    "step": 17,
+    "step": 20,
     "kind": "run",
     "name": "plugin-update-signal",
     "args": [
