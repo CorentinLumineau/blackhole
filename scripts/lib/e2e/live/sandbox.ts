@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'node:child_process';
 import { readJsonFile } from '../../fs.ts';
-import { GIT_REPO_ENV_VARS } from '../../git-env-guard.ts';
+import { cleanGitEnv } from '../../git-env-guard.ts';
 import type { MiniCampaignOutcome } from './attestation.ts';
 import type { ExpectedDeny } from './stream.ts';
 
@@ -19,12 +19,6 @@ export type Sandbox = {
   mainSha: string;
   forgeLogPath: string;
   env: NodeJS.ProcessEnv;
-};
-
-const cleanGitEnv = (base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv => {
-  const env = { ...base };
-  for (const name of GIT_REPO_ENV_VARS) delete env[name];
-  return env;
 };
 
 const git = (cwd: string, args: string[]): string => {

@@ -5,6 +5,13 @@ import { spawnSync } from 'child_process';
 /** Variables that make every bare `git` call resolve a repository, worktree or index other than the one `cwd` names. */
 export const GIT_REPO_ENV_VARS = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE'] as const;
 
+/** `base` (default `process.env`) without the variables in `GIT_REPO_ENV_VARS`, so a spawned `git -C <dir>` resolves `<dir>`. */
+export const cleanGitEnv = (base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv => {
+  const env = { ...base };
+  for (const name of GIT_REPO_ENV_VARS) delete env[name];
+  return env;
+};
+
 export type GitLocation = { toplevel: string; gitDir: string; index: string };
 
 export type GitEnvConflict = {

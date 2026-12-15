@@ -48,6 +48,10 @@ describe('validateAttestation', () => {
     expect(validateAttestation('nope')).toEqual(['attestation: must be an object']);
   });
 
+  test('rejects verdict pass when evals ran with no cases', () => {
+    expect(validateAttestation({ ...sample(), evals: { status: 'ran', cases: [] } }).join('\n')).toContain('evals.cases');
+  });
+
   test('accepts evals not-run only with a fail verdict', () => {
     const notRun = { ...sample(), evals: { status: 'not-run', cases: [] } };
     expect(validateAttestation(notRun).join('\n')).toContain('not-run');

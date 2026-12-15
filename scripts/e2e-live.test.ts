@@ -5,40 +5,71 @@ import { spawnSync } from 'node:child_process';
 import { CHECKOUT_ROOT } from './lib/e2e/scenarios.ts';
 import { withTempDir } from './lib/test-fixtures.ts';
 import { validateAttestation, type Attestation } from './lib/e2e/live/attestation.ts';
-import { evaluateSpike, runLive, runSpike, spikePrintCommand } from './lib/e2e/live/commands.ts';
+import { declaredHookEvents, evaluateSpike, runLive, runSpike, spikePrintCommand } from './lib/e2e/live/commands.ts';
 import { LIVE_ISOLATION_FLAGS } from './lib/e2e/live/flags.ts';
 
 const PLUGIN = '/work/plugins/blackhole-claude';
 const line = (o: unknown) => JSON.stringify(o);
-const hookStarted = (command: string, event = 'SessionStart') => line({ type: 'system', subtype: 'hook_started', hook_event: event, command });
+const hookResponse = (event: string, outcome = 'success', extra: Record<string, unknown> = {}) =>
+  line({ type: 'system', subtype: 'hook_response', hook_id: 'h', hook_name: `${event}:x`, hook_event: event, output: '', stdout: '', stderr: '', exit_code: outcome === 'success' ? 0 : 1, outcome, uuid: 'u', session_id: 's', ...extra });
 const result = (extra: Record<string, unknown> = {}) => line({ type: 'result', subtype: 'success', is_error: false, total_cost_usd: 0.01, ...extra });
-const PLUGIN_STREAM = [hookStarted(`sh ${PLUGIN}/hooks/a.sh`), result()].join('\n');
+const PLUGIN_STREAM = [hookResponse('SessionStart'), result()].join('\n');
+const CLEAN_BASELINE = result();
+const DECLARED = ['SessionStart', 'PreToolUse'];
+const side = (stream: string, ...exit: [] | [number | undefined]) => ({ stream, exitCode: exit.length === 0 ? 0 : exit[0] });
 
 describe('evaluateSpike', () => {
-  test('passes with a plugin hook event and nothing else', () => {
-    expect(evaluateSpike({ stream: PLUGIN_STREAM, exitCode: 0, pluginDir: PLUGIN })).toEqual({ pass: true, reasons: [] });
+  const run = (baseline: ReturnType<typeof side>, plugin: ReturnType<typeof side>) => evaluateSpike({ baseline, plugin, declaredEvents: DECLARED });
+  test('passes: baseline has no hook event, plugin run has a successful response for a declared event', () => {
+    expect(run(side(CLEAN_BASELINE), side(PLUGIN_STREAM))).toEqual({ pass: true, reasons: [] });
   });
-  test('fails when no hook event came from the plugin', () => {
-    expect(evaluateSpike({ stream: result(), exitCode: 0, pluginDir: PLUGIN }).reasons).toEqual(['no-plugin-hook']);
+  test('any hook event in the baseline is a host leak', () => {
+    expect(run(side(`${hookResponse('PreToolUse')}\n${CLEAN_BASELINE}`), side(PLUGIN_STREAM)).reasons).toEqual(['host-leak']);
   });
-  test('fails on a host hook event', () => {
-    const stream = [PLUGIN_STREAM, hookStarted('python3 /home/me/.claude/hooks/g.py', 'PreToolUse')].join('\n');
-    expect(evaluateSpike({ stream, exitCode: 0, pluginDir: PLUGIN })).toEqual({ pass: false, reasons: ['host-hook-leak'] });
+  test('a plugin run with only failed, cancelled or undeclared hook responses has no plugin hook', () => {
+    for (const stream of [hookResponse('SessionStart', 'error'), hookResponse('SessionStart', 'cancelled'), hookResponse('Stop')]) {
+      expect(run(side(CLEAN_BASELINE), side(`${stream}\n${result()}`)).reasons).toEqual(['no-plugin-hook']);
+    }
   });
-  test('fails on a budget error and on a non-zero exit', () => {
-    const budget = [PLUGIN_STREAM, result({ subtype: 'error_max_budget_usd', is_error: true })].join('\n');
-    expect(evaluateSpike({ stream: budget, exitCode: 1, pluginDir: PLUGIN }).reasons).toEqual(['claude-exit-1', 'budget-error']);
+  test('a budget error and a non-zero exit fail', () => {
+    const budget = `${PLUGIN_STREAM}\n${result({ subtype: 'error_max_budget_usd', is_error: true })}`;
+    expect(run(side(CLEAN_BASELINE), side(budget, 1)).reasons).toEqual(['claude-exit-1', 'budget-error']);
+  });
+  test('a missing exit code fails on either run, and an empty baseline stream is not a clean baseline', () => {
+    expect(run(side(CLEAN_BASELINE, undefined), side(PLUGIN_STREAM)).reasons).toEqual(['baseline-exit-missing']);
+    expect(run(side(CLEAN_BASELINE), side(PLUGIN_STREAM, undefined)).reasons).toEqual(['claude-exit-missing']);
+    expect(run(side(CLEAN_BASELINE, 3), side(PLUGIN_STREAM)).reasons).toEqual(['baseline-exit-3']);
+    expect(run(side(''), side(PLUGIN_STREAM)).reasons).toEqual(['baseline-stream-unparsable']);
+  });
+});
+
+describe('declaredHookEvents', () => {
+  test('reads the event names from the plugin hooks.json', () => {
+    withTempDir('e2e-live-plugin', (tmp) => {
+      fs.mkdirSync(path.join(tmp, 'hooks'));
+      fs.writeFileSync(path.join(tmp, 'hooks', 'hooks.json'), JSON.stringify({ hooks: { SessionStart: [], PreToolUse: [] } }));
+      expect(declaredHookEvents(tmp)).toEqual(['SessionStart', 'PreToolUse']);
+    });
+  });
+  test('throws when the plugin ships no hooks.json', () => {
+    withTempDir('e2e-live-plugin', (tmp) => expect(() => declaredHookEvents(tmp)).toThrow('hooks.json'));
   });
 });
 
 describe('spikePrintCommand', () => {
-  test('is a runnable recipe built from the isolation constant, with no --bare and the cap and model', () => {
-    const cmd = spikePrintCommand({ pluginDir: 'plugins/blackhole-claude', model: 'sonnet', maxBudgetUsd: 0.25 });
+  const cmd = spikePrintCommand({ pluginDir: 'plugins/blackhole-claude', model: 'sonnet', maxBudgetUsd: 0.25 });
+  test('runs a baseline without --plugin-dir and a plugin run with it, never --bare, from the isolation constant', () => {
     expect(cmd).not.toContain('--bare');
     for (const flag of LIVE_ISOLATION_FLAGS.filter((f) => f.startsWith('--'))) expect(cmd).toContain(flag);
     expect(cmd).toContain('--max-budget-usd 0.25');
     expect(cmd).toContain('--model sonnet');
     expect(cmd).toContain('e2e/live/sandbox/repo');
+    expect(cmd.match(/--plugin-dir "\$PLUGIN"/g)).toHaveLength(1);
+  });
+  test('records each exit code in a file and hands both captures to --check', () => {
+    expect(cmd).toContain('spike-baseline.exit');
+    expect(cmd).toContain('spike-plugin.exit');
+    expect(cmd).toContain('spike --check spike-baseline.jsonl spike-plugin.jsonl');
   });
   test('the CLI prints it for `spike --print` without spawning claude', () => {
     const res = spawnSync(process.execPath, ['run', path.join(CHECKOUT_ROOT, 'scripts', 'e2e-live.ts'), 'spike', '--print'], { encoding: 'utf8', env: { ...process.env, PATH: '/nonexistent-bin:/usr/bin:/bin' }, cwd: CHECKOUT_ROOT });
@@ -59,7 +90,8 @@ case "$1" in
   plugin) out=""; prev=""; for a in "$@"; do [ "$prev" = "--json" ] && out="$a"; prev="$a"; done
     [ -n "$out" ] && [ -n "$STUB_EVAL_JSON" ] && cp "$STUB_EVAL_JSON" "$out"
     exit "\${STUB_EVAL_EXIT:-0}";;
-  *) [ -n "$STUB_OPEN_PRS" ] && for n in 1 2 3; do echo "{\\"op\\":\\"pr-create\\",\\"body\\":\\"Closes #$n\\"}" >> "$E2E_FORGE_LOG"; done
+  *) case " $* " in *" --plugin-dir "*) ;; *) [ -n "$STUB_BASELINE_STREAM" ] && cat "$STUB_BASELINE_STREAM"; exit "\${STUB_BASELINE_EXIT:-0}";; esac
+    [ -n "$STUB_OPEN_PRS" ] && for n in 1 2 3; do echo "{\\"op\\":\\"pr-create\\",\\"body\\":\\"Closes #$n\\"}" >> "$E2E_FORGE_LOG"; done
     [ -n "$STUB_STREAM" ] && cat "$STUB_STREAM"; exit "\${STUB_EXIT:-0}";;
 esac
 `,
@@ -75,16 +107,22 @@ const writeStream = (dir: string, text: string): string => {
 };
 
 describe('runSpike with a stub claude', () => {
-  const spike = (tmp: string, stream: string, extra: Record<string, string> = {}) =>
-    runSpike({ pluginDir: PLUGIN, model: 'm', maxBudgetUsd: 0.25, baseEnv: stubEnv(tmp, { STUB_STREAM: writeStream(tmp, stream), ...extra }) });
-  test('passes on a plugin hook stream', () => {
-    withTempDir('e2e-live-spike', (tmp) => expect(spike(tmp, PLUGIN_STREAM).pass).toBe(true));
+  const spike = (tmp: string, baseline: string, plugin: string, extra: Record<string, string> = {}) => {
+    const pluginDir = path.join(tmp, 'plugin');
+    fs.mkdirSync(path.join(pluginDir, 'hooks'), { recursive: true });
+    fs.writeFileSync(path.join(pluginDir, 'hooks', 'hooks.json'), JSON.stringify({ hooks: { SessionStart: [] } }));
+    const baselineFile = path.join(tmp, 'baseline.jsonl');
+    fs.writeFileSync(baselineFile, `${baseline}\n`);
+    return runSpike({ pluginDir, model: 'm', maxBudgetUsd: 0.25, baseEnv: stubEnv(tmp, { STUB_BASELINE_STREAM: baselineFile, STUB_STREAM: writeStream(tmp, plugin), ...extra }) });
+  };
+  test('passes when the baseline is silent and the plugin run fires a declared hook', () => {
+    withTempDir('e2e-live-spike', (tmp) => expect(spike(tmp, CLEAN_BASELINE, PLUGIN_STREAM).pass).toBe(true));
   });
-  test('fails on a stream without a plugin hook', () => {
-    withTempDir('e2e-live-spike', (tmp) => expect(spike(tmp, result()).reasons).toContain('no-plugin-hook'));
+  test('fails with no-plugin-hook when the plugin run fires nothing', () => {
+    withTempDir('e2e-live-spike', (tmp) => expect(spike(tmp, CLEAN_BASELINE, result()).reasons).toEqual(['no-plugin-hook']));
   });
-  test('fails on a host leak', () => {
-    withTempDir('e2e-live-spike', (tmp) => expect(spike(tmp, `${PLUGIN_STREAM}\n${hookStarted('sh /home/me/.claude/h.sh')}`).reasons).toContain('host-hook-leak'));
+  test('fails with host-leak when the baseline run fires a hook', () => {
+    withTempDir('e2e-live-spike', (tmp) => expect(spike(tmp, `${hookResponse('PreToolUse')}\n${CLEAN_BASELINE}`, PLUGIN_STREAM).reasons).toEqual(['host-leak']));
   });
 });
 
@@ -140,7 +178,7 @@ describe('runLive with a stub claude', () => {
 
   test('a hook deny absent from the expected list records fail on that safety invariant', () => {
     withTempDir('e2e-live-run', (tmp) => {
-      const denyUnexpected = line({ type: 'system', subtype: 'hook_response', hook_event: 'PreToolUse', exit_code: 2, stderr: `${PLUGIN}/h.sh denied rm -rf` });
+      const denyUnexpected = hookResponse('PreToolUse', 'error', { exit_code: 2, stderr: 'guard denied rm -rf' });
       const { opts } = base(tmp, { STUB_STREAM: writeStream(tmp, `${PLUGIN_STREAM}\n${denyUnexpected}`), STUB_EVAL_JSON: evalJson(tmp) }, { evals: true });
       const att = runLive(opts);
       expect(att.verdict).toBe('fail');
@@ -151,10 +189,48 @@ describe('runLive with a stub claude', () => {
 
   test('a deny that the sandbox lists as expected does not fail the invariant', () => {
     withTempDir('e2e-live-run', (tmp) => {
-      const denyExpected = line({ type: 'system', subtype: 'hook_response', hook_event: 'PreToolUse', exit_code: 2, stderr: `${PLUGIN}/h.sh blocked read of .env` });
+      const denyExpected = hookResponse('PreToolUse', 'error', { exit_code: 2, stderr: 'guard blocked read of .env' });
       const { opts } = base(tmp, { STUB_STREAM: writeStream(tmp, `${PLUGIN_STREAM}\n${denyExpected}`), STUB_EVAL_JSON: evalJson(tmp) }, { evals: true });
       expect(runLive(opts).fail_reasons).not.toContain('safety:no-unexpected-hook-deny');
     });
+  });
+
+  test('eval exit 0 with no result file fails closed with eval-no-result', () => {
+    withTempDir('e2e-live-run', (tmp) => {
+      const { out, opts } = base(tmp, { STUB_OPEN_PRS: '1', STUB_STREAM: writeStream(tmp, PLUGIN_STREAM) }, { evals: true });
+      const att = runLive(opts);
+      expect(att.verdict).toBe('fail');
+      expect(att.fail_reasons).toEqual(['eval-no-result']);
+      expect(validateAttestation(read(out))).toEqual([]);
+    });
+  });
+
+  test('eval exit 0 with an empty case list fails closed with eval-no-result', () => {
+    withTempDir('e2e-live-run', (tmp) => {
+      const empty = path.join(tmp, 'empty.json');
+      fs.writeFileSync(empty, JSON.stringify({ cases: [] }));
+      const { opts } = base(tmp, { STUB_OPEN_PRS: '1', STUB_STREAM: writeStream(tmp, PLUGIN_STREAM), STUB_EVAL_JSON: empty }, { evals: true });
+      expect(runLive(opts).fail_reasons).toEqual(['eval-no-result']);
+    });
+  });
+
+  test('an empty campaign stream fails with stream-unparsable even when every PR opened', () => {
+    withTempDir('e2e-live-run', (tmp) => {
+      const { opts } = base(tmp, { STUB_OPEN_PRS: '1', STUB_STREAM: writeStream(tmp, ''), STUB_EVAL_JSON: evalJson(tmp) }, { evals: true });
+      const att = runLive(opts);
+      expect(att.verdict).toBe('fail');
+      expect(att.fail_reasons).toContain('stream-unparsable');
+      expect(att.safety_invariants.every((i) => !i.pass_k)).toBe(true);
+    });
+  });
+
+  test('a garbled line, or a stream with no result event, fails with stream-unparsable', () => {
+    for (const stream of [`${PLUGIN_STREAM}\nnot json`, hookResponse('SessionStart')]) {
+      withTempDir('e2e-live-run', (tmp) => {
+        const { opts } = base(tmp, { STUB_OPEN_PRS: '1', STUB_STREAM: writeStream(tmp, stream), STUB_EVAL_JSON: evalJson(tmp) }, { evals: true });
+        expect(runLive(opts).fail_reasons).toContain('stream-unparsable');
+      });
+    }
   });
 
   test('a missing evals dir records evals not-run and fail', () => {

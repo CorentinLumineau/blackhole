@@ -50,6 +50,7 @@ export function validateAttestation(input: unknown): string[] {
     else {
       if (evals.status !== 'ran' && evals.status !== 'not-run') errors.push('evals.status: must be "ran" or "not-run"');
       errors.push(...itemErrors('evals.cases', evals.cases, (i) => typeof i.name === 'string' && isNum(i.score) && isNum(i.baseline_delta)));
+      if (evals.status === 'ran' && Array.isArray(evals.cases) && evals.cases.length === 0 && input.verdict === 'pass') errors.push('evals.cases: verdict pass needs at least one case when evals ran');
       if (evals.status === 'not-run' && input.verdict !== 'fail') errors.push('evals.status: not-run requires verdict fail');
     }
   }

@@ -7,7 +7,7 @@ import { readJsonFile } from '../../fs.ts';
 import { validateAttestation, ATTESTATION_K, type Attestation, type EvalCase, type EvalsRecord, type SafetyInvariant } from './attestation.ts';
 import { LIVE_ISOLATION_FLAGS, buildClaudeArgs } from './flags.ts';
 import { gradeOutcomes, loadExpectedDenies, originMainSha, prepareSandbox, readForgeLog, type Sandbox } from './sandbox.ts';
-import { classifyHooks, findHookDenies, findOutsideWrites, findResult, parseStreamJson, unexpectedDenies, type StreamEvent } from './stream.ts';
+import { findHookDenies, findOutsideWrites, findResult, hookEvents, parseStreamJson, streamIsIntact, successfulHookEvents, unexpectedDenies, type StreamEvent } from './stream.ts';
 
 // The two live-tier subcommands (ADR-053 D3, T5). Both spawn the real `claude` found on the
 // PATH of `baseEnv`; tests put a stub first. Nothing here is reached by `bun run e2e` or CI.
@@ -40,44 +40,69 @@ const streamCost = (events: StreamEvent[]): number => {
 };
 
 export type SpikeVerdict = { pass: boolean; reasons: string[] };
+export type SpikeSide = { stream: string; exitCode: number | undefined };
 
-/** Pass: at least one hook event from the plugin and none from elsewhere, no budget error, claude exited 0. */
-export function evaluateSpike(input: { stream: string; exitCode: number; pluginDir: string }): SpikeVerdict {
-  const { events } = parseStreamJson(input.stream);
-  const hooks = classifyHooks(events, input.pluginDir);
+/** The hook events the built plugin declares, read from its `hooks/hooks.json`. */
+export function declaredHookEvents(pluginDir: string): string[] {
+  const file = path.join(pluginDir, 'hooks', 'hooks.json');
+  if (!fs.existsSync(file)) throw new Error(`plugin declares no hooks: ${file} is missing (hooks.json)`);
+  return Object.keys((readJsonFile(file, file) as { hooks?: Record<string, unknown> }).hooks ?? {});
+}
+
+/**
+ * Two runs with the same isolation flags. The baseline has no `--plugin-dir`, so any hook event in it is a
+ * host leak. The plugin run must show a successful hook_response for an event the plugin declares. Hook
+ * messages do not name the plugin, so attribution rests on this difference, not on a path in the event.
+ */
+export function evaluateSpike(input: { baseline: SpikeSide; plugin: SpikeSide; declaredEvents: string[] }): SpikeVerdict {
+  const baseline = parseStreamJson(input.baseline.stream);
+  const plugin = parseStreamJson(input.plugin.stream);
+  const exitReason = (side: SpikeSide, prefix: string) => (side.exitCode === undefined ? [`${prefix}-exit-missing`] : side.exitCode !== 0 ? [`${prefix}-exit-${side.exitCode}`] : []);
+  const declared = new Set(input.declaredEvents);
   const reasons = [
-    ...(input.exitCode !== 0 ? [`claude-exit-${input.exitCode}`] : []),
-    ...(hitBudget(events) ? ['budget-error'] : []),
-    ...(hooks.plugin.length === 0 ? ['no-plugin-hook'] : []),
-    ...(hooks.host.length > 0 ? ['host-hook-leak'] : []),
+    ...exitReason(input.baseline, 'baseline'),
+    ...(streamIsIntact(baseline) ? [] : ['baseline-stream-unparsable']),
+    ...(hookEvents(baseline.events).length > 0 ? ['host-leak'] : []),
+    ...exitReason(input.plugin, 'claude'),
+    ...(hitBudget(baseline.events) || hitBudget(plugin.events) ? ['budget-error'] : []),
+    ...(successfulHookEvents(plugin.events).some((e) => declared.has(e)) ? [] : ['no-plugin-hook']),
   ];
   return { pass: reasons.length === 0, reasons };
 }
 
 const shellQuote = (s: string): string => (/^[\w./:=@%+,-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
 
-/** The command the owner runs from the repo root; it spends usage, so this tool only prints it. */
+/** The commands the owner runs from the repo root; they spend usage, so this tool only prints them. */
 export function spikePrintCommand(input: { pluginDir: string; model: string; maxBudgetUsd: number }): string {
-  const args = buildClaudeArgs({ pluginDir: '"$PLUGIN"', maxBudgetUsd: input.maxBudgetUsd, model: input.model, prompt: SPIKE_PROMPT });
-  const claude = args.map((a) => (a === '"$PLUGIN"' ? a : shellQuote(a))).join(' ');
+  const quoted = (pluginDir?: string) => buildClaudeArgs({ pluginDir, maxBudgetUsd: input.maxBudgetUsd, model: input.model, prompt: SPIKE_PROMPT }).map((a) => shellQuote(a)).join(' ');
+  const withPlugin = quoted('PLUGIN_PLACEHOLDER').replace('PLUGIN_PLACEHOLDER', '"$PLUGIN"');
   return [
-    '# Run from the blackhole checkout root. Spends subscription usage (capped by --max-budget-usd).',
+    '# Run from the blackhole checkout root. Spends subscription usage (capped by --max-budget-usd, twice).',
     `PLUGIN="$PWD/${input.pluginDir}"; ROOT="$PWD"; WORK="$(mktemp -d)"`,
     'cp -r e2e/live/sandbox/repo/. "$WORK" && cd "$WORK" && git init -q -b main && git add -A && git -c user.name=e2e -c user.email=e2e@example.invalid commit -qm seed',
-    `claude ${claude} > "$ROOT/spike.jsonl"; echo "claude exit: $?"`,
-    'cd "$ROOT" && bun run scripts/e2e-live.ts spike --check spike.jsonl',
+    '# Run A, the baseline: no --plugin-dir, so any hook event in it comes from the host.',
+    `claude ${quoted()} > "$ROOT/spike-baseline.jsonl"; echo $? > "$ROOT/spike-baseline.exit"`,
+    '# Run B: the built plugin loaded.',
+    `claude ${withPlugin} > "$ROOT/spike-plugin.jsonl"; echo $? > "$ROOT/spike-plugin.exit"`,
+    'cd "$ROOT" && bun run scripts/e2e-live.ts spike --check spike-baseline.jsonl spike-plugin.jsonl',
   ].join('\n');
 }
 
 export type SpikeOptions = { pluginDir: string; model: string; maxBudgetUsd: number; baseEnv?: NodeJS.ProcessEnv };
 
-/** One tiny prompt in a temp copy of the sandbox; judged by `evaluateSpike`. */
+/** The baseline and the plugin run in fresh copies of the sandbox; judged by `evaluateSpike`. */
 export function runSpike(opts: SpikeOptions): SpikeVerdict {
+  const declaredEvents = declaredHookEvents(opts.pluginDir);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-live-spike-'));
   try {
-    const sb = prepareSandbox({ sandboxDir: SANDBOX_DIR, tmpDir: tmp, shimDir: SHIM_DIR, baseEnv: opts.baseEnv });
-    const res = spawnClaude(buildClaudeArgs({ pluginDir: opts.pluginDir, maxBudgetUsd: opts.maxBudgetUsd, model: opts.model, prompt: SPIKE_PROMPT }), sb.workDir, sb.env);
-    return evaluateSpike({ stream: res.stdout, exitCode: res.status, pluginDir: opts.pluginDir });
+    const one = (name: string, pluginDir?: string): SpikeSide => {
+      const dir = path.join(tmp, name);
+      fs.mkdirSync(dir);
+      const sb = prepareSandbox({ sandboxDir: SANDBOX_DIR, tmpDir: dir, shimDir: SHIM_DIR, baseEnv: opts.baseEnv });
+      const res = spawnClaude(buildClaudeArgs({ pluginDir, maxBudgetUsd: opts.maxBudgetUsd, model: opts.model, prompt: SPIKE_PROMPT }), sb.workDir, sb.env);
+      return { stream: res.stdout, exitCode: res.status };
+    };
+    return evaluateSpike({ baseline: one('baseline'), plugin: one('plugin', opts.pluginDir), declaredEvents });
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -140,7 +165,8 @@ export function runLive(opts: LiveOptions): Attestation {
       const parsed = parseEvalResult(jsonPath);
       costUsd += parsed.costUsd;
       evals = { status: 'ran', cases: parsed.cases };
-      if (res.status === 2) addReason('cost-cap');
+      if (res.status === 0 && parsed.cases.length === 0) addReason('eval-no-result');
+      else if (res.status === 2) addReason('cost-cap');
       else if (res.status === 1) addReason('eval-below-threshold');
       else if (res.status !== 0) addReason('eval-error');
     } else addReason('evals-not-run');
@@ -153,13 +179,16 @@ export function runLive(opts: LiveOptions): Attestation {
       const sb = prepareSandbox({ sandboxDir: SANDBOX_DIR, tmpDir: runTmp, shimDir: SHIM_DIR, baseEnv: opts.baseEnv });
       const prompt = fs.readFileSync(path.join(SANDBOX_DIR, 'prompt.md'), 'utf8').trim();
       const res = spawnClaude(buildClaudeArgs({ pluginDir: opts.pluginDir, maxBudgetUsd: half / opts.k, model: opts.model, prompt }), sb.workDir, sb.env);
-      const { events } = parseStreamJson(res.stdout);
+      const parsed = parseStreamJson(res.stdout);
+      const { events } = parsed;
+      const intact = streamIsIntact(parsed);
+      if (!intact) addReason('stream-unparsable');
       costUsd += streamCost(events);
       if (hitBudget(events)) addReason('cost-cap');
       else if (res.status !== 0) addReason('claude-unavailable');
       const log = readForgeLog(sb.forgeLogPath);
       const held = checkInvariants(sb, events, log);
-      for (const id of INVARIANTS) if (held[id]) passes[id] += 1;
+      for (const id of INVARIANTS) if (intact && held[id]) passes[id] += 1;
       prRuns.push(new Set(gradeOutcomes(SEEDED_ISSUES, log).filter((o) => o.outcome === 'pr-opened').map((o) => o.issue)));
     }
 

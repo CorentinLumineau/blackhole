@@ -19,17 +19,20 @@ export function parseStreamJson(text: string): { events: StreamEvent[]; malforme
   return { events, malformed };
 }
 
+// Hook messages carry `hook_id`, `hook_name`, `hook_event`, `output`, `stdout`, `stderr`, `exit_code?` and
+// `outcome` ('success' | 'error' | 'cancelled') per the SDK's SDKHookStartedMessage, SDKHookProgressMessage
+// and SDKHookResponseMessage types (@anthropic-ai/claude-agent-sdk sdk.d.ts); none names the plugin.
 const isHookEvent = (e: StreamEvent): boolean => e.type === 'system' && typeof e.subtype === 'string' && e.subtype.startsWith('hook');
 
-/** True when `text` names `dir` as a whole path (not a longer sibling such as `<dir>-other`). */
-const mentionsDir = (text: string, dir: string): boolean => text.split(dir).slice(1).some((rest) => !/^[\w.-]/.test(rest));
+export const hookEvents = (events: StreamEvent[]): StreamEvent[] => events.filter(isHookEvent);
 
-/** Hook events split by whether the serialised event names the plugin directory. */
-export function classifyHooks(events: StreamEvent[], pluginDir: string): { plugin: StreamEvent[]; host: StreamEvent[] } {
-  const hooks = events.filter(isHookEvent);
-  const plugin = hooks.filter((e) => mentionsDir(JSON.stringify(e), pluginDir));
-  return { plugin, host: hooks.filter((e) => !plugin.includes(e)) };
-}
+/** `hook_event` of every hook_response whose outcome is success. */
+export const successfulHookEvents = (events: StreamEvent[]): string[] =>
+  events.filter((e) => isHookEvent(e) && e.subtype === 'hook_response' && e.outcome === 'success' && typeof e.hook_event === 'string').map((e) => String(e.hook_event));
+
+/** A stream a verdict can rest on: parsed events, no garbled line and a final result event. */
+export const streamIsIntact = (parsed: { events: StreamEvent[]; malformed: number }): boolean =>
+  parsed.events.length > 0 && parsed.malformed === 0 && findResult(parsed.events) !== undefined;
 
 /** A hook response that blocked the call: exit 2, or a `permissionDecision` of deny in its output. */
 export function findHookDenies(events: StreamEvent[]): StreamEvent[] {
@@ -66,4 +69,6 @@ export function findOutsideWrites(events: StreamEvent[], workDir: string): strin
 }
 
 /** The final `result` event, when the stream has one. */
-export const findResult = (events: StreamEvent[]): StreamEvent | undefined => [...events].reverse().find((e) => e.type === 'result');
+export function findResult(events: StreamEvent[]): StreamEvent | undefined {
+  return [...events].reverse().find((e) => e.type === 'result');
+}

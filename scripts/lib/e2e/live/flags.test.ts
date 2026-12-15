@@ -12,6 +12,12 @@ describe('live isolation flags', () => {
     expect(args.slice(LIVE_ISOLATION_FLAGS.length)).toEqual(['--plugin-dir', '/p', '--max-budget-usd', '0.5', '--model', 'm1', 'hello']);
   });
 
+  test('omits --plugin-dir when no plugin dir is given (the spike baseline)', () => {
+    const args = buildClaudeArgs({ maxBudgetUsd: 1, model: 'm', prompt: 'p' });
+    expect(args).not.toContain('--plugin-dir');
+    expect(args.slice(LIVE_ISOLATION_FLAGS.length)).toEqual(['--max-budget-usd', '1', '--model', 'm', 'p']);
+  });
+
   test('keeps host settings, MCP servers and sessions out and streams hook events', () => {
     const joined = LIVE_ISOLATION_FLAGS.join(' ');
     expect(joined).toContain('--setting-sources project,local');

@@ -14,12 +14,12 @@ export const LIVE_ISOLATION_FLAGS = [
   '--verbose',
 ] as const;
 
-export type ClaudeArgsInput = { pluginDir: string; maxBudgetUsd: number; model: string; prompt: string };
+/** `pluginDir` is omitted for the spike's baseline run. */
+export type ClaudeArgsInput = { pluginDir?: string; maxBudgetUsd: number; model: string; prompt: string };
 
 export const buildClaudeArgs = ({ pluginDir, maxBudgetUsd, model, prompt }: ClaudeArgsInput): string[] => [
   ...LIVE_ISOLATION_FLAGS,
-  '--plugin-dir',
-  pluginDir,
+  ...(pluginDir === undefined ? [] : ['--plugin-dir', pluginDir]),
   '--max-budget-usd',
   String(maxBudgetUsd),
   '--model',
