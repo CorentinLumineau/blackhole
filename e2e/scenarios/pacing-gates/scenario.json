@@ -1,0 +1,80 @@
+{
+  "id": "pacing-gates",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [
+    {
+      "run": "usage-budget",
+      "args": [
+        "--parallel-max",
+        "2",
+        "--usage",
+        "{\"five_hour\":{\"used_percentage\":20,\"resets_at\":1767232800},\"seven_day\":{\"used_percentage\":30,\"resets_at\":1767484800}}",
+        "--host",
+        "claude",
+        "--config",
+        ".blackhole/config.json",
+        "--now",
+        "1767225600"
+      ]
+    },
+    {
+      "run": "pace-floor",
+      "args": [
+        "--usage",
+        ".blackhole/e2e-rl.json",
+        "--host",
+        "claude",
+        "--config",
+        ".blackhole/config.json",
+        "--now",
+        "1767225600"
+      ]
+    },
+    {
+      "run": "pace-gate",
+      "args": [
+        "--current",
+        "1",
+        "--max",
+        "2",
+        "--usage-file",
+        ".blackhole/e2e-rl.json",
+        "--cache",
+        ".blackhole/rl-cache.json",
+        "--host",
+        "claude",
+        "--config",
+        ".blackhole/config.json",
+        "--now",
+        "1767225600"
+      ]
+    },
+    {
+      "run": "pace-log",
+      "args": [
+        "--planned",
+        "2",
+        "--pace",
+        "{\"verdict\":\"SCALE-UP\",\"concurrency\":2,\"reasons\":[\"seven_day pace 0.53 < 0.7\"],\"wake_at\":null}",
+        "--usage",
+        "{\"hours_to_reset\":2,\"weekly_fit\":null,\"verdict\":\"GO\",\"workers\":2,\"wake_at\":null,\"reasons\":[\"4 workers fit the five_hour headroom, clamped to 2\"],\"five_hour_pct\":20,\"weekly_pct\":30}",
+        "--log",
+        ".blackhole/pace-log.jsonl",
+        "--now",
+        "1767225600"
+      ]
+    }
+  ],
+  "assert": [
+    {
+      "golden": "trace.json",
+      "covers": [
+        "script:usage-budget",
+        "script:pace-floor",
+        "script:pace-gate",
+        "script:pace-log"
+      ]
+    }
+  ]
+}
