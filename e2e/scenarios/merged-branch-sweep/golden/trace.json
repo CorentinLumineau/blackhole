@@ -54,5 +54,94 @@
     ],
     "exit": 0,
     "stdout": "{\"lane\":null,\"dryRun\":false,\"swept\":2,\"cleaned\":0,\"skipped\":2,\"failed\":0,\"results\":[{\"branch\":\"blackhole/issue-31\",\"pr\":1,\"status\":\"skipped\",\"worktree\":{\"path\":null,\"outcome\":\"not-applicable\"},\"local\":{\"outcome\":\"refused\",\"reason\":\"local-tip-mismatch\"},\"remote\":{\"outcome\":\"refused\",\"reason\":\"remote-tip-mismatch\"}},{\"branch\":\"blackhole/issue-32\",\"pr\":2,\"status\":\"skipped\",\"worktree\":{\"path\":null,\"outcome\":\"skipped\",\"reason\":\"open-pr\"},\"local\":{\"outcome\":\"skipped\",\"reason\":\"open-pr\"},\"remote\":{\"outcome\":\"skipped\",\"reason\":\"open-pr\"}}],\"errors\":[],\"stale_worktrees\":{\"swept\":0,\"removed\":0,\"refused\":0,\"results\":[]}}\n"
+  },
+  {
+    "step": 6,
+    "kind": "git_commit",
+    "name": "blackhole/issue-33",
+    "args": [
+      "Back off on retry (#33)",
+      "blackhole/issue-33"
+    ],
+    "exit": 0,
+    "stdout": "<sha:1>"
+  },
+  {
+    "step": 7,
+    "kind": "forge_event",
+    "name": "open-pr",
+    "args": [
+      33,
+      "blackhole/issue-33"
+    ],
+    "exit": 0,
+    "stdout": ""
+  },
+  {
+    "step": 8,
+    "kind": "forge_event",
+    "name": "open-pr",
+    "args": [
+      34,
+      "blackhole/issue-34"
+    ],
+    "exit": 0,
+    "stdout": ""
+  },
+  {
+    "step": 9,
+    "kind": "forge_event",
+    "name": "merge-pr",
+    "args": [
+      3,
+      "squash"
+    ],
+    "exit": 0,
+    "stdout": ""
+  },
+  {
+    "step": 10,
+    "kind": "forge_event",
+    "name": "merge-pr",
+    "args": [
+      4,
+      "squash"
+    ],
+    "exit": 0,
+    "stdout": ""
+  },
+  {
+    "step": 11,
+    "kind": "run",
+    "name": "merged-branch-cleanup",
+    "args": [
+      "--repo-root",
+      "<repo>",
+      "--dry-run"
+    ],
+    "exit": 0,
+    "stdout": "{\"lane\":null,\"dryRun\":true,\"swept\":4,\"cleaned\":0,\"skipped\":1,\"failed\":0,\"results\":[{\"branch\":\"blackhole/issue-31\",\"pr\":1,\"status\":\"dry-run\",\"worktree\":{\"path\":null,\"outcome\":\"not-applicable\"},\"local\":{\"outcome\":\"refused\",\"reason\":\"local-tip-mismatch\"},\"remote\":{\"outcome\":\"refused\",\"reason\":\"remote-tip-mismatch\"}},{\"branch\":\"blackhole/issue-32\",\"pr\":2,\"status\":\"skipped\",\"worktree\":{\"path\":null,\"outcome\":\"skipped\",\"reason\":\"open-pr\"},\"local\":{\"outcome\":\"skipped\",\"reason\":\"open-pr\"},\"remote\":{\"outcome\":\"skipped\",\"reason\":\"open-pr\"}},{\"branch\":\"blackhole/issue-33\",\"pr\":3,\"status\":\"dry-run\",\"worktree\":{\"path\":null,\"outcome\":\"not-applicable\"},\"local\":{\"outcome\":\"would-delete\"},\"remote\":{\"outcome\":\"would-delete\"}},{\"branch\":\"blackhole/issue-34\",\"pr\":4,\"status\":\"dry-run\",\"worktree\":{\"path\":null,\"outcome\":\"not-applicable\"},\"local\":{\"outcome\":\"would-delete\"},\"remote\":{\"outcome\":\"would-delete\"}}],\"errors\":[],\"stale_worktrees\":{\"swept\":0,\"removed\":0,\"refused\":0,\"results\":[]}}\n"
+  },
+  {
+    "step": 12,
+    "kind": "run",
+    "name": "merged-branch-cleanup",
+    "args": [
+      "--repo-root",
+      "<repo>"
+    ],
+    "exit": 0,
+    "stdout": "{\"lane\":null,\"dryRun\":false,\"swept\":4,\"cleaned\":2,\"skipped\":2,\"failed\":0,\"results\":[{\"branch\":\"blackhole/issue-31\",\"pr\":1,\"status\":\"skipped\",\"worktree\":{\"path\":null,\"outcome\":\"not-applicable\"},\"local\":{\"outcome\":\"refused\",\"reason\":\"local-tip-mismatch\"},\"remote\":{\"outcome\":\"refused\",\"reason\":\"remote-tip-mismatch\"}},{\"branch\":\"blackhole/issue-32\",\"pr\":2,\"status\":\"skipped\",\"worktree\":{\"path\":null,\"outcome\":\"skipped\",\"reason\":\"open-pr\"},\"local\":{\"outcome\":\"skipped\",\"reason\":\"open-pr\"},\"remote\":{\"outcome\":\"skipped\",\"reason\":\"open-pr\"}},{\"branch\":\"blackhole/issue-33\",\"pr\":3,\"status\":\"cleaned\",\"worktree\":{\"path\":null,\"outcome\":\"not-applicable\"},\"local\":{\"outcome\":\"deleted\"},\"remote\":{\"outcome\":\"already-absent\"}},{\"branch\":\"blackhole/issue-34\",\"pr\":4,\"status\":\"cleaned\",\"worktree\":{\"path\":null,\"outcome\":\"not-applicable\"},\"local\":{\"outcome\":\"deleted\"},\"remote\":{\"outcome\":\"already-absent\"}}],\"errors\":[],\"stale_worktrees\":{\"swept\":0,\"removed\":0,\"refused\":0,\"results\":[]}}\n"
+  },
+  {
+    "step": 13,
+    "kind": "run",
+    "name": "merged-branch-cleanup",
+    "args": [
+      "--repo-root",
+      "<repo>"
+    ],
+    "exit": 0,
+    "stdout": "{\"lane\":null,\"dryRun\":false,\"swept\":2,\"cleaned\":0,\"skipped\":2,\"failed\":0,\"results\":[{\"branch\":\"blackhole/issue-31\",\"pr\":1,\"status\":\"skipped\",\"worktree\":{\"path\":null,\"outcome\":\"not-applicable\"},\"local\":{\"outcome\":\"refused\",\"reason\":\"local-tip-mismatch\"},\"remote\":{\"outcome\":\"refused\",\"reason\":\"remote-tip-mismatch\"}},{\"branch\":\"blackhole/issue-32\",\"pr\":2,\"status\":\"skipped\",\"worktree\":{\"path\":null,\"outcome\":\"skipped\",\"reason\":\"open-pr\"},\"local\":{\"outcome\":\"skipped\",\"reason\":\"open-pr\"},\"remote\":{\"outcome\":\"skipped\",\"reason\":\"open-pr\"}}],\"errors\":[],\"stale_worktrees\":{\"swept\":0,\"removed\":0,\"refused\":0,\"results\":[]}}\n"
   }
 ]

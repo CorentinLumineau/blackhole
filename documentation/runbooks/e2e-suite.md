@@ -83,6 +83,10 @@ answer it, with a test; never loosen the shim to guess.
   scenario's golden files. `covers` tags the units the golden proves (`e2e/behaviours.md`).
 - `run`: a `scripts/<name>.ts` entry of this checkout, run with `bun run` inside the throwaway repo, with optional `args`. An exit other than `expect_exit` (default `0`) fails the scenario. `<repo>` in an arg (the sandbox path, not the `owner/name` slug the route list above uses) becomes the throwaway repo's absolute path when the step runs, for scripts that refuse a relative path (for example `--campaign-dir <repo>/.blackhole`); the trace keeps `<repo>`, so the golden does not depend on the machine.
 - `forge_event: "open-pr"`: a scripted implementer opening a PR as a person would. It is logged with `"via": "event"`.
+  By default the fake forge derives the PR head sha from the ref name and the branch is then forced to `HEAD`, so the
+  two never agree. `"track_branch": true` makes the PR head the branch's real tip instead: the branch is created from
+  `HEAD` when absent and kept as it is otherwise (for example after a `git_commit` step), for a path that compares a
+  PR head with a branch, such as `merged-branch-cleanup` deleting a merged branch.
 - `git_commit: "<subject>"`, `branch: "<name>"`, optional `files: { "<repo-relative path>": "<content>" }`: a commit with
   that subject on `branch` (created from `HEAD` when absent), without checking it out; `files` go into the commit's tree
   only, and without them the commit is empty. The checked-out branch is refused. The sandbox otherwise holds one empty `seed` commit, so this is how a scenario
@@ -97,7 +101,10 @@ a future write time clamps the age to 0, so the state is never `stale` on any ru
 
 Each scenario has `golden/queue.json` (the final `.blackhole/queue.json`), `golden/forge-writes.jsonl` (every
 mutating forge call) and `golden/trace.json` (one entry per step: exit code and stdout, plus stderr for a step that exits non-zero, so a refusal pins its reason). Output is normalised:
-ISO timestamps become `<ts>`, 40-hex shas `<sha:N>` by first appearance, the throwaway path `<repo>`. A golden that
+ISO timestamps become `<ts>`, 40-hex shas `<sha:N>` by first appearance, the throwaway path `<repo>`. Every git call in
+the sandbox runs with a fixed commit identity and dates and the C locale (`SANDBOX_GIT_ENV` in
+`scripts/lib/e2e/runner.ts`), so a commit gets the same id on every run and host (a short id a script prints can be
+pinned) and git's messages stay untranslated. A golden that
 still holds a timestamp, a sha or a host path (`/tmp/`, `/home/`, `/Users/`) makes the comparison throw: extend
 `scripts/lib/e2e/normalize.ts`, never keep the leak.
 

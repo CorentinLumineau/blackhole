@@ -193,6 +193,17 @@ describe('handle', () => {
     expect(wf).toEqual({ workflow_runs: [] });
   });
 
+  test('PR create takes head_sha when sent and derives the head sha from the ref otherwise', () => {
+    const create = (state: ForgeState, body: Record<string, string>) =>
+      handle(state, ['api', '-X', 'POST', 'repos/acme/widgets/pulls', '--input', '-'], JSON.stringify(body));
+    const tip = 'ab'.repeat(20);
+    const tracked = create(seeded(1), { title: 'A', head: 'feature/a', base: 'main', body: 'Closes #1', head_sha: tip });
+    expect(JSON.parse(tracked.stdout).head.sha).toBe(tip);
+    const derived = create(tracked.state, { title: 'B', head: 'feature/b', base: 'main', body: 'Closes #1' });
+    expect(JSON.parse(derived.stdout).head.sha).toMatch(/^[0-9a-f]{40}$/);
+    expect(JSON.parse(derived.stdout).head.sha).not.toBe(tip);
+  });
+
   test('PR merge marks PR merged and rejects stale sha with HTTP 409', () => {
     const pr = prRow({ number: 9, title: 'PR 9' }, 'acme/widgets');
     const base = { ...seeded(1), prs: [pr] };

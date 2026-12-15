@@ -1,3 +1,7 @@
 {"op":"pr-create","number":1,"title":"Resolve #31","head":"blackhole/issue-31","base":"main","body":"Closes #31","via":"event"}
 {"op":"pr-create","number":2,"title":"Resolve #32","head":"blackhole/issue-32","base":"main","body":"Closes #32","via":"event"}
 {"op":"pr-merge","number":1,"merge_method":"squash","via":"event"}
+{"op":"pr-create","number":3,"title":"Resolve #33","head":"blackhole/issue-33","base":"main","body":"Closes #33","via":"event"}
+{"op":"pr-create","number":4,"title":"Resolve #34","head":"blackhole/issue-34","base":"main","body":"Closes #34","via":"event"}
+{"op":"pr-merge","number":3,"merge_method":"squash","via":"event"}
+{"op":"pr-merge","number":4,"merge_method":"squash","via":"event"}

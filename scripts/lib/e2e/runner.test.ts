@@ -219,6 +219,26 @@ describe('runScenario', () => {
     );
   });
 
+  test('open-pr with track_branch fails on an invalid ref name before creating the PR', async () => {
+    await withScenarioCopy(
+      'singleton-dispatch',
+      (dir) => {
+        fs.writeFileSync(
+          path.join(dir, 'scenario.json'),
+          JSON.stringify({
+            id: 'open-pr-track-invalid-branch',
+            forge: 'github',
+            repo: 'acme/widgets',
+            steps: [{ forge_event: 'open-pr', issue: 11, branch: 'bad..branch', body: 'Closes #11', track_branch: true }],
+          }),
+        );
+      },
+      async (dir) => {
+        await expect(runScenario(dir)).rejects.toThrow(/step 1 exited .*not a valid branch name/);
+      },
+    );
+  });
+
   test('git_commit adds a commit on its branch, created from HEAD, and leaves the checkout where it was', async () => {
     const planBase = (base: string, target: string, expect_exit?: number) => ({
       run: 'merge-base-guard',
