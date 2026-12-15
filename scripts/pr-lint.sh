@@ -90,5 +90,20 @@ if [ -n "${MIGRATION_PATHS:-}" ] && grep -qE "$MIGRATION_PATHS" <<<"$files"; the
   [ "${NEON_SECRETS_PRESENT:-false}" = "true" ] || err "V-MIGRATE-01: migration changed but NEON_API_KEY / NEON_PROJECT_ID / NEON_PROD_BRANCH_ID are not all set as repo secrets."
 fi
 
+# V-E2E-01: the e2e coverage baseline may only shrink. A 404 on the base ref (only true for the PR that
+# adds the baseline) means no comparison; any other failure, or an empty body, is an error.
+if base_out=$(gh api -H "Accept: application/vnd.github.raw+json" "repos/$REPO/contents/e2e/coverage-baseline.json?ref=$base" 2>&1); then
+  if [ -z "$base_out" ]; then
+    err "V-E2E-01: could not read the base baseline: empty response"
+  else
+    base_baseline=$(mktemp)
+    printf '%s' "$base_out" >"$base_baseline"
+    if ! grown=$(bun run scripts/e2e-inventory.ts --baseline-growth "$base_baseline" 2>&1); then err "V-E2E-01: $grown"; fi
+    rm -f "$base_baseline"
+  fi
+elif ! grep -q 'HTTP 404' <<<"$base_out"; then
+  err "V-E2E-01: could not read the base baseline: $base_out"
+fi
+
 [ "$fail" -eq 0 ] && echo "pr-lint: OK"
 exit "$fail"
