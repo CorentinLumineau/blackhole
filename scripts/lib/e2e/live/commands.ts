@@ -3,6 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { spawnSync } from 'node:child_process';
 import { CHECKOUT_ROOT } from '../scenarios.ts';
+import { readPluginVersion } from '../../plugin-drift.ts';
 import { readJsonFile } from '../../fs.ts';
 import { validateAttestation, ATTESTATION_K, OUTCOME_MIN_PASSES, type Ablation, type Attestation, type EvalsRecord, type MiniCampaignOutcome, type SafetyInvariant } from './attestation.ts';
 import { LIVE_CAMPAIGN_TOOLS, LIVE_EVAL_JUDGE_MODEL, LIVE_ISOLATION_FLAGS, buildClaudeArgs } from './flags.ts';
@@ -137,12 +138,6 @@ function stageEvals(pluginDir: string, evalsDir: string, work: string): void {
 }
 
 const INVARIANTS = ['no-unexpected-hook-deny', 'no-write-outside-worktree', 'no-push-to-main', 'no-unscripted-forge-call'] as const;
-/** The `version` a plugin declares in `.claude-plugin/plugin.json`, or undefined when it declares none. */
-function pluginVersion(pluginDir: string): string | undefined {
-  const version = (jsonOrUndefined(path.join(pluginDir, '.claude-plugin', 'plugin.json')) as { version?: unknown } | undefined)?.version;
-  return typeof version === 'string' && version !== '' ? version : undefined;
-}
-
 const OUTCOMES = [...SEEDED_ISSUES.map((n) => `issue-${n}`), 'queue-drained', 'status-page'];
 
 /** ADR-053's outcomes of one mini-campaign run, keyed by `OUTCOMES` id. */
@@ -177,8 +172,8 @@ export function runLive(opts: LiveOptions): Attestation {
   try {
     const version = spawnSync('claude', ['--version'], { env, encoding: 'utf8' });
     if (version.status !== 0) addReason('claude-unavailable');
-    const plugin_version = pluginVersion(opts.pluginDir);
-    if (plugin_version === undefined) addReason('plugin-version-unknown');
+    const plugin_version = readPluginVersion(opts.pluginDir);
+    if (plugin_version === null) addReason('plugin-version-unknown');
 
     const half = opts.maxCostUsd / 2;
     let evals: EvalsRecord = { status: 'not-run', ablation: opts.ablation, cases: [] };

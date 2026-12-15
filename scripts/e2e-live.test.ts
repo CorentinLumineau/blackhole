@@ -243,16 +243,20 @@ describe('runLive with a stub claude', () => {
   });
 
   test('records the version of the plugin it ran, and fails when the plugin declares none', () => {
-    const run = (declare: boolean) =>
+    const run = (manifest: 'versioned' | 'unversioned' | 'missing') =>
       withTempDir('e2e-live-run', (tmp) => {
         const { pluginDir, opts } = base(tmp, { STUB_OPEN_PRS: '1', STUB_STATE: endState(tmp, 'merged'), STUB_STREAM: writeStream(tmp, PLUGIN_STREAM), STUB_EVAL_JSON: evalJson(tmp) }, { evals: true });
-        if (!declare) fs.writeFileSync(path.join(pluginDir, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'blackhole' }));
+        const file = path.join(pluginDir, '.claude-plugin', 'plugin.json');
+        if (manifest === 'unversioned') fs.writeFileSync(file, JSON.stringify({ name: 'blackhole' }));
+        if (manifest === 'missing') fs.rmSync(file);
         return runLive(opts);
       });
-    expect(run(true).plugin_version).toBe('9.9.9');
-    const unknown = run(false);
-    expect(unknown.plugin_version).toBe('unknown');
-    expect(unknown.fail_reasons).toEqual(['plugin-version-unknown']);
+    expect(run('versioned').plugin_version).toBe('9.9.9');
+    for (const manifest of ['unversioned', 'missing'] as const) {
+      const unknown = run(manifest);
+      expect(unknown.plugin_version).toBe('unknown');
+      expect(unknown.fail_reasons).toEqual(['plugin-version-unknown']);
+    }
   });
 
   test('eval exit 2 records fail with reason cost-cap', () => {

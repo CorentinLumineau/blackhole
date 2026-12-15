@@ -198,7 +198,8 @@ merged yet (#2456), and `no-push-to-main` fails the run if it moves.
 `run` calls `claude plugin eval` when `e2e/evals/` exists (half the cap, `--max-cost-usd`; exit 2 records `cost-cap`),
 then k = 3 mini-campaign runs in fresh sandboxes (the other half of the cap, split per run), and writes
 `e2e/attestation.json` (validated by `scripts/lib/e2e/live/attestation.ts` before it is written). `plugin_version` is the
-`version` in the plugin's `.claude-plugin/plugin.json`, for the release gate to compare with the tag. The verdict is `fail`
+plugin's own version (`readPluginVersion`: its `.claude-plugin/plugin.json`, else its `package.json`), for the release
+gate to compare with the tag. The verdict is `fail`
 with a reason for each of: `evals-not-run`, `cost-cap`, `eval-below-threshold`, `eval-error`, `claude-unavailable`,
 `plugin-version-unknown` (the plugin declares no version; the field reads `unknown`),
 `eval-no-result` (eval exited 0 but wrote no result file, or a case has no score or no `with` run), `eval-schema-unknown`, `eval-no-baseline` (`--ablation with-without` but a case has no `without` arm, so no baseline delta), `stream-unparsable` (a campaign stream that is
