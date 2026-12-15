@@ -1,0 +1,68 @@
+{
+  "id": "docs-lifecycle",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [
+    {
+      "run": "doc-health-signal",
+      "args": [
+        "--repo-root",
+        ".blackhole/docs-repo"
+      ]
+    },
+    {
+      "run": "doc-related",
+      "args": [
+        "--title",
+        "Retry policy for the sync client",
+        "--repo-root",
+        ".blackhole/docs-repo"
+      ]
+    },
+    {
+      "run": "doc-lifecycle-sweep",
+      "args": [
+        "--repo-root",
+        ".blackhole/docs-repo",
+        "--queue",
+        ".blackhole/queue.json"
+      ]
+    },
+    {
+      "run": "doc-curate",
+      "args": [
+        "--repo-root",
+        ".blackhole/docs-repo",
+        "--check"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "run": "doc-curate",
+      "args": [
+        "--repo-root",
+        ".blackhole/docs-repo",
+        "--apply"
+      ]
+    },
+    {
+      "run": "doc-curate",
+      "args": [
+        "--repo-root",
+        ".blackhole/docs-repo",
+        "--check"
+      ]
+    }
+  ],
+  "assert": [
+    {
+      "golden": "trace.json",
+      "covers": [
+        "script:doc-health-signal",
+        "script:doc-related",
+        "script:doc-lifecycle-sweep",
+        "script:doc-curate"
+      ]
+    }
+  ]
+}
