@@ -31,14 +31,12 @@
     "name": "status-probe",
     "args": [
       "record",
-      "--fail",
-      "--reason",
-      "HTTP 503",
+      "--ok",
       "--now",
       "<ts>"
     ],
     "exit": 0,
-    "stdout": "status-probe: last_probe failed recorded in .blackhole/status-artifact.json\n"
+    "stdout": "status-probe: last_probe ok recorded in .blackhole/status-artifact.json\n"
   },
   {
     "step": 4,
@@ -61,6 +59,23 @@
     "name": "status-probe",
     "args": [
       "record",
+      "--fail",
+      "--reason",
+      "HTTP 503",
+      "--url",
+      "https://status.example/mirror",
+      "--now",
+      "<ts>"
+    ],
+    "exit": 0,
+    "stdout": "status-probe: last_probe failed recorded in .blackhole/status-artifact.json\n"
+  },
+  {
+    "step": 6,
+    "kind": "run",
+    "name": "status-probe",
+    "args": [
+      "record",
       "--ok",
       "--fail"
     ],
@@ -69,7 +84,7 @@
     "stderr": "status-probe: pass exactly one of --ok or --fail\nusage: status-probe.ts record --ok|--fail [--reason <text>] [--url <url>] [--campaign-dir <dir>] [--now <ISO8601>]\n"
   },
   {
-    "step": 6,
+    "step": 7,
     "kind": "run",
     "name": "status-probe",
     "args": [
@@ -83,7 +98,7 @@
     "stderr": "status-probe: <repo>/.blackhole/unpublished/status-artifact.json is absent: nothing was published to probe\nusage: status-probe.ts record --ok|--fail [--reason <text>] [--url <url>] [--campaign-dir <dir>] [--now <ISO8601>]\n"
   },
   {
-    "step": 7,
+    "step": 8,
     "kind": "run",
     "name": "status-probe",
     "args": [
@@ -94,7 +109,7 @@
     "stderr": "status-probe: unknown command \"publish\"\nusage: status-probe.ts record --ok|--fail [--reason <text>] [--url <url>] [--campaign-dir <dir>] [--now <ISO8601>]\n"
   },
   {
-    "step": 8,
+    "step": 9,
     "kind": "run",
     "name": "review-noise-report",
     "args": [
@@ -106,7 +121,7 @@
     "stdout": "{\n  \"denominator\": \"triaged rows (fixed-in-pr, resolved, wrong, intentional, not-worth)\",\n  \"since_ms\": 604800000,\n  \"vcodes\": [\n    {\n      \"vcode\": \"V-KISS-01\",\n      \"count\": 5,\n      \"triaged\": 5,\n      \"untriaged\": 0,\n      \"fixed_pct\": 60,\n      \"wrong_pct\": 40,\n      \"intentional_pct\": 0,\n      \"not_worth_pct\": 0,\n      \"rounds_median\": 1,\n      \"rounds_p95\": 1,\n      \"flags\": [\n        \"tune or demote\"\n      ]\n    },\n    {\n      \"vcode\": \"V-TEST-01\",\n      \"count\": 5,\n      \"triaged\": 5,\n      \"untriaged\": 0,\n      \"fixed_pct\": 100,\n      \"wrong_pct\": 0,\n      \"intentional_pct\": 0,\n      \"not_worth_pct\": 0,\n      \"rounds_median\": 2,\n      \"rounds_p95\": 3,\n      \"flags\": [\n        \"encode as lint/CI\"\n      ]\n    },\n    {\n      \"vcode\": \"V-DRY-01\",\n      \"count\": 1,\n      \"triaged\": 0,\n      \"untriaged\": 1,\n      \"fixed_pct\": 0,\n      \"wrong_pct\": 0,\n      \"intentional_pct\": 0,\n      \"not_worth_pct\": 0,\n      \"rounds_median\": null,\n      \"rounds_p95\": null,\n      \"flags\": []\n    }\n  ]\n}\n"
   },
   {
-    "step": 9,
+    "step": 10,
     "kind": "run",
     "name": "review-noise-report",
     "args": [
@@ -119,7 +134,7 @@
     "stdout": "Percentages are over triaged rows (fixed-in-pr, resolved, wrong, intentional, not-worth); open/deferred rows are listed separately.\n\n| V-code | n | triaged | open/deferred | fixed | wrong | intentional | not-worth | rounds p50 | rounds p95 | flag |\n|---|---|---|---|---|---|---|---|---|---|---|\n| V-KISS-01 | 5 | 5 | 0 | 60% | 40% | 0% | 0% | 1 | 1 | tune or demote |\n| V-TEST-01 | 5 | 5 | 0 | 100% | 0% | 0% | 0% | 2 | 3 | encode as lint/CI |\n| V-DRY-01 | 2 | 1 | 1 | 0% | 0% | 100% | 0% | - | - |  |\n\n"
   },
   {
-    "step": 10,
+    "step": 11,
     "kind": "run",
     "name": "review-noise-report",
     "args": [

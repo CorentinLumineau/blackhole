@@ -3,8 +3,9 @@
     "url": "https://status.example/acme",
     "last_probe": {
       "at": "<ts>",
-      "ok": true,
-      "url": "https://status.example/mirror"
+      "ok": false,
+      "url": "https://status.example/mirror",
+      "reason": "HTTP 503"
     }
   }
 }

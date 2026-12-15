@@ -25,11 +25,9 @@
       "run": "status-probe",
       "args": [
         "record",
-        "--fail",
-        "--reason",
-        "HTTP 503",
+        "--ok",
         "--now",
-        "2026-01-05T10:06:00.000Z"
+        "2026-01-05T10:11:00.000Z"
       ]
     },
     {
@@ -40,7 +38,20 @@
         "--url",
         "https://status.example/mirror",
         "--now",
-        "2026-01-05T10:20:00.000Z"
+        "2026-01-05T10:12:00.000Z"
+      ]
+    },
+    {
+      "run": "status-probe",
+      "args": [
+        "record",
+        "--fail",
+        "--reason",
+        "HTTP 503",
+        "--url",
+        "https://status.example/mirror",
+        "--now",
+        "2026-01-05T10:13:00.000Z"
       ]
     },
     {
