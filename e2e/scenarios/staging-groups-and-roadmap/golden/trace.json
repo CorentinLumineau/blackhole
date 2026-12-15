@@ -1,0 +1,191 @@
+[
+  {
+    "step": 1,
+    "kind": "run",
+    "name": "record-group",
+    "args": [
+      "--campaign-dir",
+      "<repo>/.blackhole"
+    ],
+    "exit": 0,
+    "stdout": "{\"grouped\":[{\"lead\":31,\"members\":[31,32]}],\"written\":true}\n"
+  },
+  {
+    "step": 2,
+    "kind": "run",
+    "name": "record-group",
+    "args": [
+      "--campaign-dir",
+      "<repo>/.blackhole"
+    ],
+    "exit": 0,
+    "stdout": "{\"grouped\":[{\"lead\":31,\"members\":[31,32]}],\"written\":false}\n"
+  },
+  {
+    "step": 3,
+    "kind": "run",
+    "name": "record-group",
+    "args": [
+      "--campaign-dir",
+      ".blackhole"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "record-group: --campaign-dir needs an absolute directory\nusage: bun run --cwd <plugin root> scripts/record-group.ts --campaign-dir <abs .blackhole>\n"
+  },
+  {
+    "step": 4,
+    "kind": "run",
+    "name": "staged-promotion-sweep",
+    "args": [
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--repo-root",
+      "<repo>",
+      "--ref",
+      "HEAD",
+      "--issue",
+      "31",
+      "--check"
+    ],
+    "exit": 1,
+    "stdout": "[{\"issue\":31,\"issue_status\":\"ready\",\"entry_index\":0,\"target_path\":\"documentation/plans/widget-plan.md\",\"state\":\"pending_open_issue\"}]\n",
+    "stderr": "staged-promotion-sweep: issue #31 entry[0]: uncarried staged artifact \"documentation/plans/widget-plan.md\" (pending_open_issue) — carry it via scripts/carry-staged-artifacts.ts or record a non-empty waiver_reason in .blackhole/staged/31/manifest.json\n"
+  },
+  {
+    "step": 5,
+    "kind": "git_commit",
+    "name": "carried-31",
+    "args": [
+      "docs(plan): carry widget cache plan (#31)",
+      "carried-31"
+    ],
+    "exit": 0,
+    "stdout": "<sha:1>"
+  },
+  {
+    "step": 6,
+    "kind": "run",
+    "name": "staged-promotion-sweep",
+    "args": [
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--repo-root",
+      "<repo>",
+      "--ref",
+      "carried-31",
+      "--issue",
+      "31",
+      "--check"
+    ],
+    "exit": 0,
+    "stdout": "[{\"issue\":31,\"issue_status\":\"ready\",\"entry_index\":0,\"target_path\":\"documentation/plans/widget-plan.md\",\"state\":\"carried\"}]\n"
+  },
+  {
+    "step": 7,
+    "kind": "run",
+    "name": "staged-promotion-sweep",
+    "args": [
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--repo-root",
+      "<repo>",
+      "--check"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "staged-promotion-sweep: --check requires --issue <N> (an unscoped gate would let one issue block every merge)\nUsage: bun run --cwd <abs repo-root> scripts/staged-promotion-sweep.ts --campaign-dir <abs .blackhole> --repo-root <abs> [--ref origin/main] [--package-root <dir>] [--issue <N>] [--check] [--config <abs config.json>]\n"
+  },
+  {
+    "step": 8,
+    "kind": "run",
+    "name": "roadmap",
+    "args": [
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--repo-root",
+      "<repo>",
+      "--date",
+      "2026-01-02"
+    ],
+    "exit": 0,
+    "stdout": "{\"status\":\"written\",\"path\":\"ROADMAP.md\",\"index\":\"none\"}\n"
+  },
+  {
+    "step": 9,
+    "kind": "run",
+    "name": "roadmap",
+    "args": [
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--repo-root",
+      "<repo>",
+      "--date",
+      "2026-01-02"
+    ],
+    "exit": 0,
+    "stdout": "{\"status\":\"unchanged\",\"path\":\"ROADMAP.md\",\"index\":\"none\"}\n"
+  },
+  {
+    "step": 10,
+    "kind": "run",
+    "name": "roadmap",
+    "args": [
+      "--date",
+      "not-a-date"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "Invalid --date: not-a-date\nUsage: bun run scripts/roadmap.ts [--campaign-dir <dir>] [--repo-root <dir>] [--date <YYYY-MM-DD>] [--include-security-text]\n"
+  },
+  {
+    "step": 11,
+    "kind": "run",
+    "name": "apply-owner-approval",
+    "args": [
+      "--pr",
+      "abc",
+      "--expected-head",
+      "<sha:2>",
+      "--decision",
+      "PD-3"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "apply-owner-approval: --pr needs a PR number\nusage: apply-owner-approval.ts --pr <n> --expected-head <40-hex sha> --decision <PD-n> [--repo <owner/name>] [--campaign-dir <dir>] [--label <name>]\n"
+  },
+  {
+    "step": 12,
+    "kind": "run",
+    "name": "apply-owner-approval",
+    "args": [
+      "--pr",
+      "41",
+      "--expected-head",
+      "<sha:2>",
+      "--decision",
+      "bad"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "apply-owner-approval: --decision needs an id like PD-3\nusage: apply-owner-approval.ts --pr <n> --expected-head <40-hex sha> --decision <PD-n> [--repo <owner/name>] [--campaign-dir <dir>] [--label <name>]\n"
+  },
+  {
+    "step": 13,
+    "kind": "run",
+    "name": "apply-owner-approval",
+    "args": [
+      "--pr",
+      "41",
+      "--expected-head",
+      "<sha:2>",
+      "--decision",
+      "PD-3",
+      "--campaign-dir",
+      "<repo>/.blackhole"
+    ],
+    "exit": 1,
+    "stdout": "",
+    "stderr": "apply-owner-approval: owner credential not configured: set BLACKHOLE_OWNER_GH_TOKEN, or BLACKHOLE_OWNER_LOGIN for a keyring entry.\n"
+  }
+]

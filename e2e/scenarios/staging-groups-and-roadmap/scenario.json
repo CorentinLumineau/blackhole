@@ -1,0 +1,161 @@
+{
+  "id": "staging-groups-and-roadmap",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [
+    {
+      "run": "record-group",
+      "args": [
+        "--campaign-dir",
+        "<repo>/.blackhole"
+      ]
+    },
+    {
+      "run": "record-group",
+      "args": [
+        "--campaign-dir",
+        "<repo>/.blackhole"
+      ]
+    },
+    {
+      "run": "record-group",
+      "args": [
+        "--campaign-dir",
+        ".blackhole"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "staged-promotion-sweep",
+      "args": [
+        "--campaign-dir",
+        "<repo>/.blackhole",
+        "--repo-root",
+        "<repo>",
+        "--ref",
+        "HEAD",
+        "--issue",
+        "31",
+        "--check"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "git_commit": "docs(plan): carry widget cache plan (#31)",
+      "branch": "carried-31",
+      "files": {
+        "documentation/plans/widget-plan.md": "# Widget Cache Plan\n\n1. Add cache module.\n"
+      }
+    },
+    {
+      "run": "staged-promotion-sweep",
+      "args": [
+        "--campaign-dir",
+        "<repo>/.blackhole",
+        "--repo-root",
+        "<repo>",
+        "--ref",
+        "carried-31",
+        "--issue",
+        "31",
+        "--check"
+      ]
+    },
+    {
+      "run": "staged-promotion-sweep",
+      "args": [
+        "--campaign-dir",
+        "<repo>/.blackhole",
+        "--repo-root",
+        "<repo>",
+        "--check"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "roadmap",
+      "args": [
+        "--campaign-dir",
+        "<repo>/.blackhole",
+        "--repo-root",
+        "<repo>",
+        "--date",
+        "2026-01-02"
+      ]
+    },
+    {
+      "run": "roadmap",
+      "args": [
+        "--campaign-dir",
+        "<repo>/.blackhole",
+        "--repo-root",
+        "<repo>",
+        "--date",
+        "2026-01-02"
+      ]
+    },
+    {
+      "run": "roadmap",
+      "args": [
+        "--date",
+        "not-a-date"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "apply-owner-approval",
+      "args": [
+        "--pr",
+        "abc",
+        "--expected-head",
+        "0123456789abcdef0123456789abcdef01234567",
+        "--decision",
+        "PD-3"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "apply-owner-approval",
+      "args": [
+        "--pr",
+        "41",
+        "--expected-head",
+        "0123456789abcdef0123456789abcdef01234567",
+        "--decision",
+        "bad"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "apply-owner-approval",
+      "args": [
+        "--pr",
+        "41",
+        "--expected-head",
+        "0123456789abcdef0123456789abcdef01234567",
+        "--decision",
+        "PD-3",
+        "--campaign-dir",
+        "<repo>/.blackhole"
+      ],
+      "expect_exit": 1
+    }
+  ],
+  "assert": [
+    {
+      "golden": "trace.json",
+      "covers": [
+        "script:record-group",
+        "script:staged-promotion-sweep",
+        "script:roadmap",
+        "script:apply-owner-approval"
+      ]
+    },
+    {
+      "golden": "queue.json",
+      "covers": [
+        "script:record-group"
+      ]
+    }
+  ]
+}

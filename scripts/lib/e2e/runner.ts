@@ -244,7 +244,14 @@ export async function runScenario(scenarioDir: string, options: { shimDir?: stri
       const seed = spawnSync('git', ['-C', repoPath, 'commit', '--quiet', '--allow-empty', '-m', 'seed'], { encoding: 'utf8', env: cleanGitEnv() });
       if (seed.status !== 0) throw new Error(`e2e: git seed commit failed: ${(seed.stderr ?? '').trim()}`);
 
-      const env = { ...process.env, PATH: `${shimDir}${path.delimiter}${process.env.PATH ?? ''}`, E2E_FORGE_STATE: statePath, E2E_FORGE_LOG: logPath };
+      const {
+        BLACKHOLE_OWNER_GH_TOKEN: _ownerToken,
+        BLACKHOLE_OWNER_LOGIN: _ownerLogin,
+        GH_TOKEN: _ghToken,
+        GITHUB_TOKEN: _githubToken,
+        ...hostEnv
+      } = process.env;
+      const env = { ...hostEnv, PATH: `${shimDir}${path.delimiter}${process.env.PATH ?? ''}`, E2E_FORGE_STATE: statePath, E2E_FORGE_LOG: logPath };
       if (scenario.origin) applyOrigin(repoPath, scenario.origin);
       for (const tool of ['gh', 'gt']) {
         const resolved = spawnSync('sh', ['-c', `command -v ${tool}`], { env, encoding: 'utf8' }).stdout.trim();
