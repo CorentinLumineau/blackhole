@@ -1,0 +1,20 @@
+{
+  "refreshed_at": "<ts>",
+  "campaign_started_at": "<ts>",
+  "user_queue_order": [],
+  "issues": {
+    "12": {
+      "title": "Choose the retry default",
+      "status": "ready",
+      "phase": "plan",
+      "notes": "recheck-released owner-decision PD-1",
+      "labels": [],
+      "milestone": null,
+      "size": null,
+      "ac_count": 0,
+      "depends_on": [],
+      "recheck_decision": "PD-1",
+      "recheck_at": "<ts>"
+    }
+  }
+}

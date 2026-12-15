@@ -1,0 +1,17 @@
+[
+  {
+    "step": 1,
+    "kind": "run",
+    "name": "carry-staged-artifacts",
+    "args": [
+      "--manifest",
+      ".blackhole/staged/31/manifest.json",
+      "--repo-root",
+      ".",
+      "--base-ref",
+      "HEAD"
+    ],
+    "exit": 0,
+    "stdout": "[\"documentation/analysis/issue-31-analysis.md\",\"documentation/INDEX.md\"]\n"
+  }
+]

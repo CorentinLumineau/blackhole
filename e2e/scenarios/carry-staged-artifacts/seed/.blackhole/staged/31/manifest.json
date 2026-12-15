@@ -1,0 +1,16 @@
+{
+  "issue": 31,
+  "updated_at": "2026-12-01T00:00:00.000Z",
+  "entries": [
+    {
+      "route": "analyze",
+      "sub_mode": "analyze",
+      "produced_by": "investigator",
+      "declared_at": "2026-12-01T00:00:00.000Z",
+      "staged_path": ".blackhole/staged/31/issue-31-analysis.md",
+      "target_path": "documentation/analysis/issue-31-analysis.md",
+      "target_kind": "new_file",
+      "summary": "Evidence note for issue 31"
+    }
+  ]
+}
