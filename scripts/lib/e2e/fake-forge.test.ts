@@ -321,8 +321,12 @@ describe('handle: gh porcelain routed to the REST handlers', () => {
     expect(numbers(['issue', 'list', '-l', 'bug', '--json', 'number'])).toEqual([3]);
     const text = handle(state, ['issue', 'list', '--state', 'open', '--limit', '50']);
     expect(text.status).toBe(0);
-    expect(text.stdout.split('\n').filter(Boolean)).toEqual(['1\tOPEN\tIssue 1\tblackhole/backlog', '2\tOPEN\tIssue 2\tblackhole/backlog', '3\tOPEN\tIssue 3\tbug']);
+    const at = '2026-01-01T00:00:00Z';
+    expect(text.stdout.split('\n').filter(Boolean)).toEqual([`1\tOPEN\tIssue 1\tblackhole/backlog\t${at}`, `2\tOPEN\tIssue 2\tblackhole/backlog\t${at}`, `3\tOPEN\tIssue 3\tbug\t${at}`]);
     expect(handle(state, ['issue', 'list', '--search', 'x'])).toMatchObject({ status: UNSCRIPTED_STATUS });
+    // gh ANDs a repeated --label; the fake reads one value per flag, so a repeat is unscripted, never a silent drop.
+    expect(handle(state, ['issue', 'list', '-l', 'bug', '--label', 'blackhole/backlog', '--json', 'number'])).toMatchObject({ status: UNSCRIPTED_STATUS });
+    expect(handle(state, ['issue', 'list', '--state', 'open', '-s', 'closed'])).toMatchObject({ status: UNSCRIPTED_STATUS });
   });
 
   test('gh api resolves the :owner/:repo placeholders to the sandbox repo', () => {
@@ -340,6 +344,18 @@ describe('handle: gh porcelain routed to the REST handlers', () => {
     expect(none).toMatchObject({ status: 1, stderr: 'no pull requests found for branch "other"\n' });
     expect(none.write).toBeUndefined();
     expect(handle(created, ['pr', 'view', '--json', 'url'])).toMatchObject({ status: UNSCRIPTED_STATUS });
+    for (const selector of ['other', 'https://github.com/acme/widgets/pull/77']) {
+      expect(handle(created, ['pr', 'view', selector, '--json', 'url'], '', { branch: 'feat' })).toMatchObject({ status: UNSCRIPTED_STATUS });
+    }
+  });
+
+  test('pr view and pr list take only the flags they map', () => {
+    const created = handle(seeded(1), ['pr', 'create', '--title', 'T', '--body', 'Closes #1', '--head', 'feat']).state;
+    expect(handle(created, ['pr', 'view', '3', '--json', 'number']).status).toBe(0);
+    expect(handle(created, ['pr', 'list', '-s', 'open', '--json', 'number']).status).toBe(0);
+    for (const argv of [['pr', 'view', '3', '--web'], ['pr', 'view', '3', '--jq', '.url'], ['pr', 'list', '--author', 'z'], ['pr', 'list', '--state', 'open', '--state', 'closed']]) {
+      expect(handle(created, argv)).toMatchObject({ status: UNSCRIPTED_STATUS });
+    }
   });
 
   test('a porcelain command outside the subset stays unscripted', () => {

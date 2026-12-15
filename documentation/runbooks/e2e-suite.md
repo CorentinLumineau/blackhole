@@ -40,10 +40,12 @@ The fake forge answers this `gh api` subset: `GET user`, `GET repos/<repo>`, `GE
 `PUT repos/<repo>/pulls/<n>/{merge,merge-async,update-branch}`, `GET repos/<repo>/commits/<sha>/{check-runs,status}`,
 `POST repos/<repo>/check-runs`, `GET repos/<repo>/actions/runs?head_sha=` and `GET repos/<repo>/stacks`.
 It maps these porcelain forms onto that subset: `gh issue view <n>`, `gh issue list` (`--state`, `--limit`, `--label`,
-`--json`; text rows otherwise), `gh pr create` (`--title`, `--body`, `--head`, `--base` only), `gh pr list [--state]` and
-`gh pr view [<n>]`. With no number, `pr view` reads the open PR whose head is the checkout's current branch and exits 1
-(`no pull requests found for branch`) when there is none; `--json url` adds the PR's url. `-R`/`--repo` is ignored, and
-`:owner/:repo` in a `gh api` path resolves to the state's repo. A porcelain flag outside these lists is unscripted.
+`--json`; text rows of number, state, title, labels and update time otherwise), `gh pr create` (`--title`, `--body`,
+`--head`, `--base`), `gh pr list` (`--state`, `--json`) and `gh pr view [<n>]` (`--json`). With no selector, `pr view`
+reads the open PR whose head is the checkout's current branch and exits 1 (`no pull requests found for branch`) when
+there is none; `--json url` adds the PR's url. `-R`/`--repo` is ignored, and `:owner/:repo` in a `gh api` path resolves
+to the state's repo. For `issue list`, `pr create`, `pr list` and `pr view`, a flag outside its list, a repeated flag,
+or a selector other than a PR number is unscripted. `--json` returns the whole REST row, not only the named fields.
 
 The `gt` shim answers `gt --version` (the Gitea identity text) and `gt api -i -X <METHOD> <endpoint> [--input -]` for the
 endpoints above, by mapping them onto the same state: `limit=` pages like `per_page`, the reply's `X-Total-Count` header

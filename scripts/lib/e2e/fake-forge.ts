@@ -172,12 +172,30 @@ const flagValue = (argv: string[], long: string, short: string): string | undefi
 };
 
 const REPO_FLAGS = new Set(['-R', '--repo']);
-const PR_CREATE_FLAGS = new Set(['--title', '-t', '--body', '-b', '--head', '-H', '--base', '-B']);
-const ISSUE_LIST_FLAGS = new Set(['--state', '-s', '--limit', '-L', '--label', '-l', '--json']);
+/** The value flags a porcelain form maps, keyed by every spelling to the flag's long name. */
+const flagSpec = (groups: string[][]): Map<string, string> => new Map(groups.flatMap((g) => g.map((f): [string, string] => [f, g[0]])));
+const PR_CREATE_FLAGS = flagSpec([['--title', '-t'], ['--body', '-b'], ['--head', '-H'], ['--base', '-B']]);
+const ISSUE_LIST_FLAGS = flagSpec([['--state', '-s'], ['--limit', '-L'], ['--label', '-l'], ['--json']]);
+const PR_VIEW_FLAGS = flagSpec([['--json']]);
+const PR_LIST_FLAGS = flagSpec([['--state', '-s'], ['--json']]);
 
-/** True when every flag in a porcelain argv is one the handler maps; a flag it would drop silently is unscripted. */
-const onlySupportedFlags = (args: string[], supported: Set<string>): boolean =>
-  args.every((a, i) => !a.startsWith('-') || supported.has(a) || (i > 0 && supported.has(args[i - 1])));
+/** The positional args of a porcelain argv whose flags are all mapped, each at most once; null when one is not, since
+ *  `flagValue` reads one value per flag and the handler would otherwise drop a flag or a repeat silently. */
+const positionals = (args: string[], spec: Map<string, string>): string[] | null => {
+  const seen = new Set<string>();
+  const found: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    if (!args[i].startsWith('-')) {
+      found.push(args[i]);
+      continue;
+    }
+    const name = spec.get(args[i]);
+    if (!name || seen.has(name)) return null;
+    seen.add(name);
+    i++;
+  }
+  return found;
+};
 
 const prUrl = (state: ForgeState, number: number): string => `https://github.com/${state.repo}/pull/${number}`;
 
@@ -198,25 +216,30 @@ const porcelain = (state: ForgeState, argv: string[]): Porcelain | null => {
     return { argv: ['api', '-X', 'GET', `${base}/issues/${number}`], stdin: '', render: asJson ? raw : text };
   }
   if (group === 'issue' && verb === 'list') {
-    if (!onlySupportedFlags(rest, ISSUE_LIST_FLAGS)) return null;
+    if (positionals(rest, ISSUE_LIST_FLAGS)?.length !== 0) return null;
     const query = new URLSearchParams({ state: flagValue(rest, '--state', '-s') ?? 'open', per_page: flagValue(rest, '--limit', '-L') ?? '30' });
     const label = flagValue(rest, '--label', '-l');
     if (label) query.set('labels', label);
     const text = (stdout: string): string =>
-      (JSON.parse(stdout) as RestIssueRow[]).map((row) => `${row.number}\t${row.state.toUpperCase()}\t${row.title}\t${labelNames(row).join(', ')}\n`).join('');
+      (JSON.parse(stdout) as RestIssueRow[])
+        .map((row) => `${row.number}\t${row.state.toUpperCase()}\t${row.title}\t${labelNames(row).join(', ')}\t${row.updated_at}\n`)
+        .join('');
     return { argv: ['api', '-X', 'GET', `${base}/issues?${query}`], stdin: '', render: asJson ? raw : text };
   }
-  if (group === 'pr' && verb === 'view' && number) {
+  if (group === 'pr' && verb === 'view') {
+    const selector = positionals(rest, PR_VIEW_FLAGS);
+    if (selector?.length !== 1 || !/^\d+$/.test(selector[0])) return null;
     const fields = (flagValue(rest, '--json', '--json') ?? '').split(',');
-    const withUrl = (stdout: string): string => `${JSON.stringify({ ...JSON.parse(stdout), url: prUrl(state, Number(number)) })}\n`;
-    return { argv: ['api', '-X', 'GET', `${base}/pulls/${number}`], stdin: '', render: fields.includes('url') ? withUrl : raw };
+    const withUrl = (stdout: string): string => `${JSON.stringify({ ...JSON.parse(stdout), url: prUrl(state, Number(selector[0])) })}\n`;
+    return { argv: ['api', '-X', 'GET', `${base}/pulls/${selector[0]}`], stdin: '', render: fields.includes('url') ? withUrl : raw };
   }
   if (group === 'pr' && verb === 'list') {
+    if (positionals(rest, PR_LIST_FLAGS)?.length !== 0) return null;
     const wanted = flagValue(rest, '--state', '-s') ?? 'open';
     return { argv: ['api', '-X', 'GET', `${base}/pulls?state=${encodeURIComponent(wanted)}`], stdin: '', render: raw };
   }
   if (group === 'pr' && verb === 'create') {
-    if (!onlySupportedFlags(rest, PR_CREATE_FLAGS)) return null;
+    if (positionals(rest, PR_CREATE_FLAGS)?.length !== 0) return null;
     const body = JSON.stringify({
       title: flagValue(rest, '--title', '-t') ?? '',
       body: flagValue(rest, '--body', '-b') ?? '',
@@ -235,7 +258,7 @@ export type ForgeContext = { branch?: string };
 /** `gh pr view` with no number targets the open PR whose head is the current branch, and exits 1 when there is none. */
 const resolveBranchPr = (state: ForgeState, args: string[], ctx: ForgeContext): string[] | HandleResult => {
   const [group, verb, ...rest] = args;
-  if (group !== 'pr' || verb !== 'view' || rest.some((a) => /^\d+$/.test(a)) || ctx.branch === undefined) return args;
+  if (group !== 'pr' || verb !== 'view' || ctx.branch === undefined || positionals(rest, PR_VIEW_FLAGS)?.length !== 0) return args;
   const pr = state.prs.map((p) => prRow(p, state.repo)).find((row) => row.head.ref === ctx.branch && row.state === 'open');
   if (!pr) return { state, status: 1, stdout: '', stderr: `no pull requests found for branch "${ctx.branch}"\n` };
   return [group, verb, String(pr.number), ...rest];
