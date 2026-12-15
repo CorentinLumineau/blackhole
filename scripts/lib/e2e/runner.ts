@@ -106,6 +106,7 @@ const runForgeEvent = (
           }
         }
         headSha = git(['rev-parse', ref]).stdout.trim();
+        if (!headSha) return { status: 1, stderr: `git rev-parse ${ref} printed no sha`, args: [step.issue, step.branch] };
       }
       const res = call(['api', '-X', 'POST', `repos/${scenario.repo}/pulls`, '--input', '-'], {
         title: step.title ?? `Resolve #${step.issue}`,
