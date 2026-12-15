@@ -1,0 +1,197 @@
+{
+  "id": "merge-batch-and-pr-ops",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [
+    {
+      "run": "merge-batch",
+      "args": [
+        "plan",
+        "--target-branch",
+        "main",
+        "--candidates",
+        "[{\"pr\":41,\"issue\":31,\"head_sha\":\"1111111111111111111111111111111111111111\",\"base\":\"main\",\"eligible\":true},{\"pr\":42,\"issue\":32,\"head_sha\":\"2222222222222222222222222222222222222222\",\"base\":\"main\",\"eligible\":true}]"
+      ]
+    },
+    {
+      "run": "merge-batch",
+      "args": [
+        "plan",
+        "--target-branch",
+        "main",
+        "--config",
+        ".blackhole/config-batch-on.json",
+        "--candidates",
+        "[{\"pr\":41,\"issue\":31,\"head_sha\":\"1111111111111111111111111111111111111111\",\"base\":\"main\",\"eligible\":true},{\"pr\":42,\"issue\":32,\"head_sha\":\"2222222222222222222222222222222222222222\",\"base\":\"main\",\"eligible\":true}]"
+      ]
+    },
+    {
+      "run": "merge-batch",
+      "args": [
+        "receipt",
+        "--integration-base-sha",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "--target-branch",
+        "main",
+        "--batch-heads",
+        "{\"41\":\"1111111111111111111111111111111111111111\",\"42\":\"2222222222222222222222222222222222222222\"}",
+        "--members",
+        "[41,42]"
+      ]
+    },
+    {
+      "run": "merge-batch",
+      "args": [
+        "settle",
+        "--members",
+        "[{\"pr\":41,\"issue\":31,\"head_sha\":\"1111111111111111111111111111111111111111\",\"base\":\"main\",\"eligible\":true},{\"pr\":42,\"issue\":32,\"head_sha\":\"2222222222222222222222222222222222222222\",\"base\":\"main\",\"eligible\":true}]",
+        "--target-branch",
+        "main",
+        "--batch",
+        "green",
+        "--batch-heads",
+        "{\"41\":\"1111111111111111111111111111111111111111\",\"42\":\"2222222222222222222222222222222222222222\"}",
+        "--integration-base-sha",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "--target-branch-tip",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ]
+    },
+    {
+      "run": "merge-batch",
+      "args": [
+        "dropout",
+        "--batch-merge-order",
+        "[41,42]",
+        "--dropped-pr",
+        "41",
+        "--already-merged",
+        "[]"
+      ]
+    },
+    {
+      "run": "merge-batch",
+      "args": [
+        "receipt",
+        "--integration-base-sha",
+        "not-a-sha",
+        "--target-branch",
+        "main",
+        "--batch-heads",
+        "{}",
+        "--members",
+        "[]"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "native-stack",
+      "args": [
+        "guard",
+        "--action",
+        "merge",
+        "--pr",
+        "41",
+        "--repo-slug",
+        "acme/widgets",
+        "--repo-root",
+        "<repo>"
+      ]
+    },
+    {
+      "run": "native-stack",
+      "args": [
+        "guard",
+        "--action",
+        "bogus",
+        "--pr",
+        "41",
+        "--repo-slug",
+        "acme/widgets",
+        "--repo-root",
+        "<repo>"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "pr-update-branch",
+      "args": [
+        "--repo-slug",
+        "acme/widgets",
+        "--forge",
+        "github",
+        "--pr",
+        "41",
+        "--expected-head-sha",
+        "1111111111111111111111111111111111111111"
+      ]
+    },
+    {
+      "run": "pr-update-branch",
+      "args": [
+        "--repo-slug",
+        "acme/widgets",
+        "--forge",
+        "github",
+        "--pr",
+        "41",
+        "--expected-head-sha",
+        "1111111111111111111111111111111111111111"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "run": "pr-update-branch",
+      "args": [
+        "--repo-slug",
+        "acme/widgets",
+        "--forge",
+        "github",
+        "--pr",
+        "0",
+        "--expected-head-sha",
+        "1111111111111111111111111111111111111111"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "ci-capacity-read",
+      "args": [
+        "--config",
+        ".blackhole/config-cap-off.json"
+      ]
+    },
+    {
+      "run": "ci-capacity-read",
+      "args": [
+        "--config",
+        ".blackhole/config-cap-gitea.json"
+      ]
+    },
+    {
+      "run": "ci-capacity-read",
+      "args": [
+        "--timeout-ms",
+        "0"
+      ],
+      "expect_exit": 2
+    }
+  ],
+  "assert": [
+    {
+      "golden": "trace.json",
+      "covers": [
+        "script:merge-batch",
+        "script:native-stack",
+        "script:pr-update-branch",
+        "script:ci-capacity-read"
+      ]
+    },
+    {
+      "golden": "forge-writes.jsonl",
+      "covers": [
+        "script:pr-update-branch"
+      ]
+    }
+  ]
+}

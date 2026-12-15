@@ -1,0 +1,26 @@
+{
+  "repo": "acme/widgets",
+  "issues": [
+    {
+      "number": 31,
+      "title": "Add widget cache",
+      "state": "open",
+      "labels": ["blackhole/backlog", "ready"]
+    }
+  ],
+  "prs": [
+    {
+      "number": 41,
+      "title": "feat: add widget cache",
+      "body": "Closes #31",
+      "state": "open",
+      "head": {
+        "ref": "antigravity/issue-31",
+        "sha": "1111111111111111111111111111111111111111"
+      },
+      "base": {
+        "ref": "main"
+      }
+    }
+  ]
+}

@@ -1,0 +1,231 @@
+[
+  {
+    "step": 1,
+    "kind": "run",
+    "name": "merge-batch",
+    "args": [
+      "plan",
+      "--target-branch",
+      "main",
+      "--candidates",
+      "[{\"pr\":41,\"issue\":31,\"head_sha\":\"<sha:1>\",\"base\":\"main\",\"eligible\":true},{\"pr\":42,\"issue\":32,\"head_sha\":\"<sha:3>\",\"base\":\"main\",\"eligible\":true}]"
+    ],
+    "exit": 0,
+    "stdout": "{\"mode\":\"per-pr\",\"members\":[],\"excluded\":[],\"reasons\":[\"wave_scheduling.pr_sizing.batch_gate_allows is not true\"]}\n"
+  },
+  {
+    "step": 2,
+    "kind": "run",
+    "name": "merge-batch",
+    "args": [
+      "plan",
+      "--target-branch",
+      "main",
+      "--config",
+      ".blackhole/config-batch-on.json",
+      "--candidates",
+      "[{\"pr\":41,\"issue\":31,\"head_sha\":\"<sha:1>\",\"base\":\"main\",\"eligible\":true},{\"pr\":42,\"issue\":32,\"head_sha\":\"<sha:3>\",\"base\":\"main\",\"eligible\":true}]"
+    ],
+    "exit": 0,
+    "stdout": "{\"mode\":\"batch\",\"members\":[41,42],\"excluded\":[],\"reasons\":[]}\n"
+  },
+  {
+    "step": 3,
+    "kind": "run",
+    "name": "merge-batch",
+    "args": [
+      "receipt",
+      "--integration-base-sha",
+      "<sha:4>",
+      "--target-branch",
+      "main",
+      "--batch-heads",
+      "{\"41\":\"<sha:1>\",\"42\":\"<sha:3>\"}",
+      "--members",
+      "[41,42]"
+    ],
+    "exit": 0,
+    "stdout": "{\"integration_base_sha\":\"<sha:4>\",\"target_branch\":\"main\",\"batch_heads\":{\"41\":\"<sha:1>\",\"42\":\"<sha:3>\"},\"members\":[41,42]}\n"
+  },
+  {
+    "step": 4,
+    "kind": "run",
+    "name": "merge-batch",
+    "args": [
+      "settle",
+      "--members",
+      "[{\"pr\":41,\"issue\":31,\"head_sha\":\"<sha:1>\",\"base\":\"main\",\"eligible\":true},{\"pr\":42,\"issue\":32,\"head_sha\":\"<sha:3>\",\"base\":\"main\",\"eligible\":true}]",
+      "--target-branch",
+      "main",
+      "--batch",
+      "green",
+      "--batch-heads",
+      "{\"41\":\"<sha:1>\",\"42\":\"<sha:3>\"}",
+      "--integration-base-sha",
+      "<sha:4>",
+      "--target-branch-tip",
+      "<sha:4>"
+    ],
+    "exit": 0,
+    "stdout": "{\"merge\":[41,42],\"failing\":[],\"verify_singly\":[],\"pending\":[],\"excluded\":[],\"reason\":\"batch green on every member head\"}\n"
+  },
+  {
+    "step": 5,
+    "kind": "run",
+    "name": "merge-batch",
+    "args": [
+      "dropout",
+      "--batch-merge-order",
+      "[41,42]",
+      "--dropped-pr",
+      "41",
+      "--already-merged",
+      "[]"
+    ],
+    "exit": 0,
+    "stdout": "{\"merge\":[],\"reverify\":[41,42],\"reason\":\"member #41 refused at per-PR gates: re-verify #41, #42\"}\n"
+  },
+  {
+    "step": 6,
+    "kind": "run",
+    "name": "merge-batch",
+    "args": [
+      "receipt",
+      "--integration-base-sha",
+      "not-a-sha",
+      "--target-branch",
+      "main",
+      "--batch-heads",
+      "{}",
+      "--members",
+      "[]"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "missing or invalid --integration-base-sha (40-hex SHA required)\nUsage: bun run scripts/merge-batch.ts plan --target-branch <b> --candidates <json> [--config <path>]\n       bun run scripts/merge-batch.ts receipt --integration-base-sha <sha> --target-branch <b> --batch-heads <json> --members <json>\n       bun run scripts/merge-batch.ts settle --members <json> --target-branch <b> --batch <green|red|pending> --batch-heads <json> [--integration-base-sha <sha> --target-branch-tip <sha>] [--singles <json> --single-heads <json>]\n       bun run scripts/merge-batch.ts dropout --batch-merge-order <json> --dropped-pr <n> --already-merged <json>\n  plan: BatchPlan for candidates [{pr, issue, head_sha, base, stacked_on, eligible}]; config default .blackhole/config.json\n  receipt: BatchReceipt pinning the integration base SHA after verify once\n  settle: BatchSettlement; --batch-heads maps pr to the head the batch ran on, --singles maps pr to a verdict, --single-heads maps pr to the head that single ran on (required with --singles)\n  dropout: BatchGateDropout when a batch-settled member is refused at per-PR gates\n"
+  },
+  {
+    "step": 7,
+    "kind": "run",
+    "name": "native-stack",
+    "args": [
+      "guard",
+      "--action",
+      "merge",
+      "--pr",
+      "41",
+      "--repo-slug",
+      "acme/widgets",
+      "--repo-root",
+      "<repo>"
+    ],
+    "exit": 0,
+    "stdout": "native-stack: stack API unknown; merge of PR #41 allowed\n"
+  },
+  {
+    "step": 8,
+    "kind": "run",
+    "name": "native-stack",
+    "args": [
+      "guard",
+      "--action",
+      "bogus",
+      "--pr",
+      "41",
+      "--repo-slug",
+      "acme/widgets",
+      "--repo-root",
+      "<repo>"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "Usage: bun run scripts/native-stack.ts guard --action merge|retarget|parent|fold --pr <N> --repo-slug <owner/repo> --repo-root <abs>\nExit: 0 allowed, 1 refused, 2 usage, 3 could not decide.\n"
+  },
+  {
+    "step": 9,
+    "kind": "run",
+    "name": "pr-update-branch",
+    "args": [
+      "--repo-slug",
+      "acme/widgets",
+      "--forge",
+      "github",
+      "--pr",
+      "41",
+      "--expected-head-sha",
+      "<sha:1>"
+    ],
+    "exit": 0,
+    "stdout": "{\"verdict\":\"UPDATED\"}\n"
+  },
+  {
+    "step": 10,
+    "kind": "run",
+    "name": "pr-update-branch",
+    "args": [
+      "--repo-slug",
+      "acme/widgets",
+      "--forge",
+      "github",
+      "--pr",
+      "41",
+      "--expected-head-sha",
+      "<sha:1>"
+    ],
+    "exit": 1,
+    "stdout": "{\"verdict\":\"STALE-HEAD\",\"detail\":\"gh: expected head sha does not match (HTTP 422)\"}\n",
+    "stderr": ""
+  },
+  {
+    "step": 11,
+    "kind": "run",
+    "name": "pr-update-branch",
+    "args": [
+      "--repo-slug",
+      "acme/widgets",
+      "--forge",
+      "github",
+      "--pr",
+      "0",
+      "--expected-head-sha",
+      "<sha:1>"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "Usage: bun run scripts/pr-update-branch.ts --repo-slug <owner/repo> --forge <github|gitea|gitlab> --pr <n> --expected-head-sha <sha>\n"
+  },
+  {
+    "step": 12,
+    "kind": "run",
+    "name": "ci-capacity-read",
+    "args": [
+      "--config",
+      ".blackhole/config-cap-off.json"
+    ],
+    "exit": 0,
+    "stdout": ""
+  },
+  {
+    "step": 13,
+    "kind": "run",
+    "name": "ci-capacity-read",
+    "args": [
+      "--config",
+      ".blackhole/config-cap-gitea.json"
+    ],
+    "exit": 0,
+    "stdout": ""
+  },
+  {
+    "step": 14,
+    "kind": "run",
+    "name": "ci-capacity-read",
+    "args": [
+      "--timeout-ms",
+      "0"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "ci-capacity-read: --timeout-ms needs a positive integer\nusage: ci-capacity-read.ts [--config <path>] [--timeout-ms <n>]\n"
+  }
+]
