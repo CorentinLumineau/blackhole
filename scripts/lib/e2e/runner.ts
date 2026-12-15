@@ -6,7 +6,7 @@ import { readJsonFile } from '../fs.ts';
 import { cleanGitEnv } from '../git-env-guard.ts';
 import { withTempGitRepo } from '../test-fixtures.ts';
 import { GOLDEN_FILES, type ScenarioOutput } from './golden.ts';
-import { normalize } from './normalize.ts';
+import { normalize, REPO_PLACEHOLDER } from './normalize.ts';
 import { CHECKOUT_ROOT, SCENARIOS_DIR, listScenarios } from './scenarios.ts';
 
 // Runs one scenario (`e2e/scenarios/<id>/`, ADR-053) in a throwaway git repo: the seed's campaign
@@ -21,6 +21,7 @@ export type ForgeEventStep =
   | { forge_event: 'rebase'; pr: number; base: string }
   | { forge_event: 'edit-pr'; pr: number; body?: string; title?: string; base?: string };
 
+/** A run step's args may carry `REPO_PLACEHOLDER`, for scripts that refuse a relative path. */
 export type Step =
   | { run: string; args?: string[]; expect_exit?: number }
   | ForgeEventStep;
@@ -211,7 +212,8 @@ export async function runScenario(scenarioDir: string, options: { shimDir?: stri
           continue;
         }
         const args = step.args ?? [];
-        const ran = spawnSync('bun', ['run', path.join(CHECKOUT_ROOT, 'scripts', `${step.run}.ts`), ...args], { cwd: repoPath, env, encoding: 'utf8' });
+        const argv = args.map((arg) => arg.split(REPO_PLACEHOLDER).join(repoPath));
+        const ran = spawnSync('bun', ['run', path.join(CHECKOUT_ROOT, 'scripts', `${step.run}.ts`), ...argv], { cwd: repoPath, env, encoding: 'utf8' });
         const exit = ran.status ?? 1;
         const expectedExit = step.expect_exit ?? 0;
         if (exit !== expectedExit) throw failure(scenario, index, exit, ran.stderr, logPath);

@@ -155,6 +155,26 @@ describe('runScenario', () => {
     );
   });
 
+  test('<repo> in a run step arg expands to the sandbox path while the trace keeps the placeholder', async () => {
+    const ledgerArg = '<repo>/.blackhole/findings-ledger.json';
+    await withScenarioCopy(
+      'campaign-state-migrations',
+      (dir) => {
+        const row = { id: 'F-00001', vcode: 'V-TEST-05', severity: 'MEDIUM', summary: 'drift', status: 'open', issue_ref: '#21' };
+        fs.writeFileSync(path.join(dir, 'seed', '.blackhole', 'findings-ledger.json'), JSON.stringify({ next_id: 2, findings: [row] }));
+        fs.writeFileSync(
+          path.join(dir, 'scenario.json'),
+          JSON.stringify({ id: 'repo-placeholder', forge: 'github', repo: 'acme/widgets', steps: [{ run: 'migrate-ledger-schema', args: ['--ledger', ledgerArg] }] }),
+        );
+      },
+      async (dir) => {
+        const out = await runScenario(dir);
+        expect(out['trace.json']).toMatchObject([{ step: 1, name: 'migrate-ledger-schema', args: ['--ledger', ledgerArg], exit: 0 }]);
+        expect((out['trace.json'] as Array<{ stdout: string }>)[0].stdout).toContain('migrate-ledger-schema: 1/1 rows changed');
+      },
+    );
+  });
+
   test('open-pr creates the local branch in the throwaway repo and fails on an invalid ref name', async () => {
     await withScenarioCopy(
       'singleton-dispatch',

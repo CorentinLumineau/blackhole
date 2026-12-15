@@ -1,0 +1,84 @@
+{
+  ".blackhole/findings-ledger.json": {
+    "refreshed_at": "<ts>",
+    "next_id": 4,
+    "findings": [
+      {
+        "id": "F-00001",
+        "vcode": "V-TEST-05",
+        "severity": "WARN",
+        "file": "src/ui/banner.ts",
+        "line": null,
+        "summary": "finding 1",
+        "status": "open",
+        "phase": "review",
+        "created_at": "<ts>",
+        "issue_ref": 7,
+        "pr_ref": 31
+      },
+      {
+        "id": "F-00002",
+        "vcode": "V-TEST-05",
+        "severity": "WARN",
+        "file": "src/ui/banner.ts",
+        "line": null,
+        "summary": "finding 2",
+        "status": "open",
+        "phase": "review",
+        "created_at": "<ts>",
+        "issue_ref": 8,
+        "pr_ref": null
+      },
+      {
+        "id": "F-00003",
+        "vcode": "V-TEST-05",
+        "severity": "WARN",
+        "file": "src/ui/banner.ts",
+        "line": null,
+        "summary": "finding 3",
+        "status": "open",
+        "phase": "review",
+        "created_at": "<ts>",
+        "issue_ref": null,
+        "pr_ref": null
+      }
+    ],
+    "next_routing_id": 2,
+    "routing_decisions": [
+      {
+        "id": "R-00001",
+        "issue_ref": 7,
+        "trigger": "initial",
+        "route": {
+          "needs_split": false,
+          "needs_clarification": false,
+          "needs_research": false,
+          "needs_investigation": false,
+          "needs_design": false,
+          "needs_brainstorm": false,
+          "needs_analysis": false,
+          "task_type": "feature",
+          "plan_mode": "quick",
+          "security_review_required": true,
+          "docs_impact": false,
+          "ui": true,
+          "confidence": {
+            "split": 90,
+            "design": 90,
+            "plan_mode": 90,
+            "security": 90,
+            "docs": 90,
+            "brainstorm": 90,
+            "analysis": 90,
+            "ui": 90
+          },
+          "body_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "computed_at_phase": "handle",
+          "revision": 1
+        },
+        "local_analyze": null,
+        "created_at": "<ts>"
+      }
+    ]
+  }
+}
