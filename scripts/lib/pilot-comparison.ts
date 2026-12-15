@@ -42,8 +42,10 @@ const instant = (iso: string | null | undefined): number => (iso ? Date.parse(is
  * Pure: keeps the PRs merged inside the window. With a pilot slug and no explicit bound the window
  * is the pilot PRs' first..last `mergedAt`, and another initiative's PRs are dropped so they never
  * pass for singletons. Without a slug a window only filters; no scope returns the list untouched.
+ * `truncated` says the listing hit its read cap: when it does not reach back to the window start
+ * (the oldest pilot PR for a derived window) PRs inside the window were never read, so it throws.
  */
-export function scopePrs<T extends Scopable>(prs: T[], queue: QueueEntries, scope: PilotScope | undefined): { prs: T[]; scope: ResolvedScope | undefined } {
+export function scopePrs<T extends Scopable>(prs: T[], queue: QueueEntries, scope: PilotScope | undefined, truncated = false): { prs: T[]; scope: ResolvedScope | undefined } {
   if (scope === undefined) return { prs, scope: undefined };
   const slug = scope.initiative;
   let since = scope.since ?? null;
@@ -56,6 +58,13 @@ export function scopePrs<T extends Scopable>(prs: T[], queue: QueueEntries, scop
     }
   }
   const lo = since === null ? -Infinity : Date.parse(since);
+  if (truncated) {
+    const oldest = Math.min(...prs.map((p) => instant(p.mergedAt)).filter((t) => !Number.isNaN(t)));
+    const derived = slug !== undefined && scope.since === undefined && scope.until === undefined;
+    if (oldest > lo || (derived && oldest >= lo)) {
+      throw new Error(`the window starts at ${since ?? 'the beginning'}, before the oldest PR read (${Number.isFinite(oldest) ? new Date(oldest).toISOString() : 'none'}) and the listing is full at ${scope.readCap ?? 'the cap'}; PRs inside the window may be missing, raise --read-cap`);
+    }
+  }
   const hi = until === null ? Infinity : Date.parse(until);
   const kept = prs.filter((p) => {
     const t = instant(p.mergedAt);
@@ -87,11 +96,11 @@ export async function pilotFactsFromForge(
   adapter: ForgeAdapter,
   limit: number = MERGED_PR_LIMIT,
   onUnread?: (failed: number, merged: number) => void,
-  select?: <T extends Scopable>(listed: T[]) => T[],
+  select?: <T extends Scopable>(listed: T[], truncated: boolean) => T[],
 ): Promise<PilotPrFact[]> {
   const prs = await adapter.prList({ state: 'all', limit });
   const listed = prs.filter((p) => p.state === 'MERGED' && p.mergedAt);
-  const merged = select ? select(listed) : listed;
+  const merged = select ? select(listed, prs.length >= limit) : listed;
   const facts: PilotPrFact[] = [];
   let failed = 0;
   for (const p of merged) {
@@ -186,7 +195,7 @@ const scopeLine = (s: ResolvedScope): string =>
   [
     s.initiative === null ? 'all PRs' : `initiative ${s.initiative}`,
     `merged ${s.since ?? 'any'} .. ${s.until ?? 'any'}`,
-    ...(s.readCap === undefined ? [] : [`newest ${s.readCap} merged PRs read and filtered client-side`]),
+    ...(s.readCap === undefined ? [] : [`newest ${s.readCap} PRs read and filtered client-side`]),
   ].join(', ');
 
 export function renderComparison(t: PilotComparison): string {

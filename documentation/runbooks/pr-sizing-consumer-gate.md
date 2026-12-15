@@ -102,8 +102,11 @@ entry with that `initiative` points at it. `--since` and `--until` bound `merged
 `--initiative` and neither flag the window is the pilot PRs' first to last merge. Singletons are the
 merged PRs in the window that are neither the pilot's nor another initiative's. The table opens with a
 line naming the initiative and the window, and the JSON carries it as `scope`. The forge adapter cannot
-filter by date, so the window is applied client-side to the newest 300 merged PRs and the header says
-so; only the PRs inside the window get the per-PR reads. Without these flags the output is unchanged.
+filter by date, so the window is applied client-side to the newest 300 PRs (`--read-cap <n>` changes it)
+and the header says so; only the PRs inside the window get the per-PR reads. When the listing is full
+and its oldest merged PR is newer than the window start (for a derived window: no PR older than the
+oldest pilot PR was listed), PRs inside the window were never read, so the reader exits 1 and names
+`--read-cap` instead of printing low counts. Without these flags the output is unchanged.
 
 The table is evidence only. It does not change `wave_scheduling.pr_sizing.mode` and records no
 owner decision; the owner reads it before deciding whether to leave `mode: issue`.
