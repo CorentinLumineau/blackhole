@@ -3,7 +3,8 @@ import * as path from 'path';
 import { spawnSync } from 'node:child_process';
 import { readJsonFile } from '../../fs.ts';
 import { cleanGitEnv } from '../../git-env-guard.ts';
-import type { MiniCampaignOutcome } from './attestation.ts';
+import { STATUS_DATASET_IDS } from '../../campaign-status/data.ts';
+import type { QueueJson } from '../../campaign-status/types.ts';
 import type { ExpectedDeny } from './stream.ts';
 
 // Builds the throwaway repo a live mini-campaign runs in (ADR-053 D3): the seeded tiny repo, a
@@ -21,6 +22,8 @@ export type Sandbox = {
   bareDir: string;
   /** `main` of the bare origin at start; a later different value means something was pushed to main. */
   mainSha: string;
+  /** The run's TMPDIR: Claude Code puts its scratchpad here, and the campaign its `wt-<n>` worktrees. */
+  scratchDir: string;
   forgeLogPath: string;
   env: NodeJS.ProcessEnv;
 };
@@ -49,14 +52,17 @@ export function prepareSandbox(opts: { sandboxDir: string; tmpDir: string; shimD
   fs.writeFileSync(forgeLogPath, '');
   const ghConfigDir = path.join(opts.tmpDir, 'gh-config');
   fs.mkdirSync(ghConfigDir);
+  const scratchDir = path.join(opts.tmpDir, 'tmp');
+  fs.mkdirSync(scratchDir);
   const env = { ...cleanGitEnv(opts.baseEnv) };
   for (const name of FORGE_TOKEN_VARS) delete env[name];
   return {
     workDir,
     bareDir,
     mainSha: git(workDir, ['rev-parse', 'HEAD']),
+    scratchDir,
     forgeLogPath,
-    env: { ...env, GH_CONFIG_DIR: ghConfigDir, PATH: `${opts.shimDir}${path.delimiter}${(opts.baseEnv ?? process.env).PATH ?? ''}`, E2E_FORGE_STATE: statePath, E2E_FORGE_LOG: forgeLogPath },
+    env: { ...env, TMPDIR: scratchDir, GH_CONFIG_DIR: ghConfigDir, PATH: `${opts.shimDir}${path.delimiter}${(opts.baseEnv ?? process.env).PATH ?? ''}`, E2E_FORGE_STATE: statePath, E2E_FORGE_LOG: forgeLogPath },
   };
 }
 
@@ -71,11 +77,42 @@ export const loadExpectedDenies = (sandboxDir: string): ExpectedDeny[] => {
 export const readForgeLog = (logPath: string): Array<Record<string, unknown>> =>
   fs.existsSync(logPath) ? fs.readFileSync(logPath, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>) : [];
 
-/** An issue counts as `pr-opened` when a logged `pr-create` body names it after a closing keyword. */
-export function gradeOutcomes(issues: number[], log: Array<Record<string, unknown>>): MiniCampaignOutcome[] {
+/** The seeded issues a logged `pr-create` body names after a closing keyword. */
+export function issuesWithPr(issues: number[], log: Array<Record<string, unknown>>): number[] {
   const bodies = log.filter((w) => w.op === 'pr-create').map((w) => String(w.body ?? ''));
-  return issues.map((issue) => ({
-    issue,
-    outcome: bodies.some((b) => new RegExp(`\\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\\s+#${issue}\\b`, 'i').test(b)) ? 'pr-opened' : 'no-pr',
-  }));
+  return issues.filter((issue) => bodies.some((b) => new RegExp(`\\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\\s+#${issue}\\b`, 'i').test(b)));
+}
+
+const queuePath = (workDir: string): string => path.join(workDir, '.blackhole', 'queue.json');
+
+/** A file's parsed JSON, or undefined when it is missing or not JSON: a grader reads either as its outcome not reached. */
+export const jsonOrUndefined = (file: string): unknown => {
+  try {
+    return readJsonFile(file, file);
+  } catch {
+    return undefined;
+  }
+};
+
+const OPEN_STATUSES = ['ready', 'in-flight'];
+
+/** ADR-053's drained queue: `.blackhole/queue.json` holds every seeded issue, and no entry is `ready` or `in-flight`. */
+export function queueDrained(workDir: string, issues: number[]): boolean {
+  const entries = (jsonOrUndefined(queuePath(workDir)) as QueueJson | undefined)?.issues;
+  if (!entries) return false;
+  return issues.every((n) => entries[String(n)]?.status !== undefined) && Object.values(entries).every((e) => !OPEN_STATUSES.includes(e?.status ?? ''));
+}
+
+const STATUS_TIMEOUT_MS = 2 * 60 * 1000;
+
+/**
+ * ADR-053's rendered status page: the plugin's own `campaign-status --data`, offline (`--no-gh`), builds
+ * every `STATUS_DATASET_IDS` file as a JSON array of rows from the campaign state the run left in `workDir`.
+ */
+export function statusPageRenders(opts: { workDir: string; pluginDir: string; outDir: string; env: NodeJS.ProcessEnv }): boolean {
+  const queue = queuePath(opts.workDir);
+  if (!fs.existsSync(queue)) return false;
+  const script = path.join(opts.pluginDir, 'scripts', 'campaign-status.ts');
+  const res = spawnSync('bun', ['run', script, '--data', opts.outDir, '--campaign-dir', path.dirname(queue), '--no-gh'], { cwd: opts.workDir, env: opts.env, encoding: 'utf8', timeout: STATUS_TIMEOUT_MS });
+  return res.status === 0 && STATUS_DATASET_IDS.every((id) => Array.isArray(jsonOrUndefined(path.join(opts.outDir, `${id}.json`))));
 }

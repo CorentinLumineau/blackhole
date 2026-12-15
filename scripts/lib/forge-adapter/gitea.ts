@@ -45,7 +45,7 @@ type GiteaApiIssueRow = {
   number: number;
   title: string;
   body?: string | null;
-  labels?: Array<{ name: string }> | null;
+  labels?: Array<{ id?: number; name: string }> | null;
   milestone?: { title: string } | null;
   state?: string;
   updated_at?: string | null;
@@ -90,7 +90,11 @@ const API_PAGE = 50;
 const MAX_FILE_PAGES = 60;
 const MAX_STATUS_PAGES = 20;
 const MAX_LABEL_PAGES = 20;
+
 const MAX_LIST_PAGES = 100;
+
+/** A repo's label name -> id map, read on first use and re-read after `invalidate`. */
+type LabelIndex = { get(): Map<string, number>; invalidate(): void };
 
 const STATUS_CONCLUSION: Record<string, ForgeCheck['conclusion']> = {
   success: 'SUCCESS',
@@ -189,22 +193,47 @@ export class GiteaForgeAdapter implements ForgeAdapter {
   }
 
   /** Gitea's REST create takes label ids; an unknown name fails here rather than filing the issue unlabelled. */
-  private labelIds(names: string[]): number[] {
+  private labelIds(names: string[], index: LabelIndex = this.labelIndex()): number[] {
+    return names.map((name) => {
+      const id = index.get().get(name);
+      if (id === undefined) throw new Error(`label "${name}" does not exist in ${this.repo}`);
+      return id;
+    });
+  }
+
+  /**
+   * Gitea (1.24 at least) stores a second label under a name already taken instead of rejecting the
+   * create, so a repo can hold duplicates: the lowest id is the canonical one, so every caller
+   * resolves a name to the same label and never spreads issues across its copies.
+   */
+  private listLabels(): Map<string, number> {
     const ids = new Map<string, number>();
+    let read = 0;
     let done = false;
     for (let page = 1; !done; page++) {
       if (page > MAX_LABEL_PAGES) throw new Error(`label list passed ${MAX_LABEL_PAGES} pages`);
       const { data, headers } = runGtApiJson<Array<{ id: number; name: string }>>('GET', `repos/${this.apiSlug()}/labels?page=${page}&limit=${API_PAGE}`);
-      for (const l of data) ids.set(l.name, l.id);
+      for (const l of data) {
+        const known = ids.get(l.name);
+        if (known === undefined || l.id < known) ids.set(l.name, l.id);
+      }
+      read += data.length;
       // A server may cap a page below the requested limit, so a short page is not the last one.
       const total = totalCount(headers);
-      done = data.length === 0 || (total !== null && ids.size >= total);
+      done = data.length === 0 || (total !== null && read >= total);
     }
-    return names.map((name) => {
-      const id = ids.get(name);
-      if (id === undefined) throw new Error(`label "${name}" does not exist in ${this.repo}`);
-      return id;
-    });
+    return ids;
+  }
+
+  /** One lazily read label listing, shared by every ensure and id lookup of a single adapter call. */
+  private labelIndex(): LabelIndex {
+    let names: Map<string, number> | null = null;
+    return {
+      get: () => (names ??= this.listLabels()),
+      invalidate: () => {
+        names = null;
+      },
+    };
   }
 
   async issueEdit(number: number, params: IssueEditParams): Promise<void> {
@@ -371,32 +400,53 @@ export class GiteaForgeAdapter implements ForgeAdapter {
     runGtApiJson('PATCH', `repos/${this.apiSlug()}/pulls/${number}`, { state: 'closed' });
   }
 
-  /** Gitea fails a label add on a name the repo lacks (GitHub and GitLab create it), so each is created first. */
+  /** Gitea fails a label add on a name the repo lacks (GitHub and GitLab create it), so a missing one is created first. */
   async labelAdd(entity: { type: 'issue' | 'pr'; number: number }, labels: string[]): Promise<void> {
-    for (const label of labels) this.ensureLabel(label);
-    this.addLabels(entity, labels);
+    const index = this.labelIndex();
+    for (const label of labels) this.ensureLabel(label, undefined, index);
+    this.addLabels(entity, labels, index);
   }
 
-  private addLabels(entity: { type: 'issue' | 'pr'; number: number }, labels: string[]): void {
+  private addLabels(entity: { type: 'issue' | 'pr'; number: number }, labels: string[], index: LabelIndex = this.labelIndex()): void {
     if (labels.length === 0) return;
-    runGtApiJson('POST', `repos/${this.apiSlug()}/issues/${entity.number}/labels`, { labels: this.labelIds(labels) });
+    runGtApiJson('POST', `repos/${this.apiSlug()}/issues/${entity.number}/labels`, { labels: this.labelIds(labels, index) });
   }
 
-  private ensureLabel(label: string, spec?: PhaseLabelSpec): void {
+  /** Creates the label only when the listing lacks it: a create is never the existence check (see `listLabels`). */
+  private ensureLabel(label: string, spec: PhaseLabelSpec | undefined, index: LabelIndex): void {
+    if (index.get().has(label)) return;
     try {
-      runGtApiJson('POST', `repos/${this.apiSlug()}/labels`, {
+      const { data } = runGtApiJson<{ id?: number } | null>('POST', `repos/${this.apiSlug()}/labels`, {
         name: label,
         color: spec ? `#${spec.color}` : '#1d76db',
         ...(spec?.description ? { description: spec.description } : {}),
       });
+      if (typeof data?.id === 'number') index.get().set(label, data.id);
+      else index.invalidate();
     } catch (error) {
+      // A concurrent session may have created it between the listing and the create.
       if (!/already exists|HTTP\s*(?:409|422)/i.test(String(error))) throw error;
+      index.invalidate();
     }
   }
 
   async labelRemove(entity: { type: 'issue' | 'pr'; number: number }, labels: string[]): Promise<void> {
+    this.removeLabels(entity, labels);
+  }
+
+  /**
+   * Detaches by the ids the issue itself carries, not by the repo listing: under duplicate names
+   * (see `listLabels`) an issue may carry any copy, or several, and each must go.
+   */
+  private removeLabels(entity: { type: 'issue' | 'pr'; number: number }, labels: string[]): void {
     if (labels.length === 0) return;
-    for (const id of this.labelIds(labels)) runGtApiJson('DELETE', `repos/${this.apiSlug()}/issues/${entity.number}/labels/${id}`);
+    const wanted = new Set(labels);
+    const row = runGtApiJson<GiteaApiIssueRow>('GET', `repos/${this.apiSlug()}/issues/${entity.number}`).data;
+    for (const label of row.labels ?? []) {
+      if (!wanted.has(label.name)) continue;
+      if (typeof label.id !== 'number') throw new Error(`#${entity.number} label "${label.name}" has no id to detach in ${this.repo}`);
+      runGtApiJson('DELETE', `repos/${this.apiSlug()}/issues/${entity.number}/labels/${label.id}`);
+    }
   }
 
   // CI is the combined commit status of the PR's head commit, read through the REST API (`gt pr
@@ -467,14 +517,15 @@ export class GiteaForgeAdapter implements ForgeAdapter {
   }
 
   private phaseOps(): PhaseOps {
+    const index = this.labelIndex();
     return {
       readLabels: async (target) => {
         const row = runGtApiJson<GiteaApiIssueRow>('GET', `repos/${this.apiSlug()}/issues/${target.number}`).data;
         return (row.labels ?? []).map((l) => l.name);
       },
-      ensureLabel: async (label, spec) => this.ensureLabel(label, spec),
-      labelAdd: async (target, label) => this.addLabels(target, [label]),
-      labelRemove: (target, label) => this.labelRemove(target, [label]),
+      ensureLabel: async (label, spec) => this.ensureLabel(label, spec, index),
+      labelAdd: async (target, label) => this.addLabels(target, [label], index),
+      labelRemove: async (target, label) => this.removeLabels(target, [label]),
     };
   }
 
@@ -485,6 +536,7 @@ export class GiteaForgeAdapter implements ForgeAdapter {
   /** Gitea resolves labels by name and fails on an unknown one, so `ensureLabel` creates it; assignees are replaced as a whole list. */
   private claimOps(): ClaimOps {
     const endpoint = (issue: number) => `repos/${this.apiSlug()}/issues/${issue}`;
+    const index = this.labelIndex();
     const setAssignees = (issue: number, assignees: string[]) => {
       runGtApiJson('PATCH', endpoint(issue), { assignees });
     };
@@ -495,9 +547,9 @@ export class GiteaForgeAdapter implements ForgeAdapter {
         return { state: mapped.state, labels: mapped.labels.map((l) => l.name), assignees: mapped.assignees ?? [], updatedAt: mapped.updatedAt };
       },
       prActivity: async (issue) => latestClosingPrActivity(this.listPrsRest('open', 100), issue),
-      ensureLabel: async (label) => this.ensureLabel(label),
-      labelAdd: async (issue, label) => this.addLabels({ type: 'issue', number: issue }, [label]),
-      labelRemove: (issue, label) => this.labelRemove({ type: 'issue', number: issue }, [label]),
+      ensureLabel: async (label) => this.ensureLabel(label, undefined, index),
+      labelAdd: async (issue, label) => this.addLabels({ type: 'issue', number: issue }, [label], index),
+      labelRemove: async (issue, label) => this.removeLabels({ type: 'issue', number: issue }, [label]),
       assign: async (issue, user, current) => setAssignees(issue, [...current, user]),
       unassign: async (issue, user, current) => setAssignees(issue, current.filter((a) => a !== user)),
     };

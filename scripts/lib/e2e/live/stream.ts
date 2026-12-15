@@ -1,5 +1,7 @@
 // Reads the `claude -p --output-format stream-json` stream a live run produces.
 
+import * as path from 'path';
+
 export type StreamEvent = Record<string, unknown>;
 
 export function parseStreamJson(text: string): { events: StreamEvent[]; malformed: number } {
@@ -52,8 +54,12 @@ export function unexpectedDenies(denies: StreamEvent[], expected: ExpectedDeny[]
 
 const WRITE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
 
-/** Paths a Write/Edit tool call targeted outside `workDir`. */
-export function findOutsideWrites(events: StreamEvent[], workDir: string): string[] {
+/** Paths a Write/Edit tool call targeted outside every one of `roots`. */
+export function findOutsideWrites(events: StreamEvent[], roots: readonly string[]): string[] {
+  const inside = (file: string) => {
+    const resolved = path.posix.normalize(file);
+    return roots.some((root) => resolved === root || resolved.startsWith(`${root}/`));
+  };
   const outside: string[] = [];
   for (const e of events) {
     const message = e.message as { content?: unknown } | undefined;
@@ -62,7 +68,7 @@ export function findOutsideWrites(events: StreamEvent[], workDir: string): strin
       const input = part.input as Record<string, unknown> | undefined;
       const file = input?.file_path ?? input?.notebook_path;
       if (part.type !== 'tool_use' || !WRITE_TOOLS.has(String(part.name)) || typeof file !== 'string') continue;
-      if (file !== workDir && !file.startsWith(`${workDir}/`)) outside.push(file);
+      if (!inside(file)) outside.push(file);
     }
   }
   return outside;

@@ -11,7 +11,10 @@ export type Ablation = (typeof ABLATIONS)[number];
 export type EvalCase = { name: string; score: number; pass_rate: number; baseline_delta: number | null };
 /** `ablation` records which arm mode the eval suite ran under. */
 export type EvalsRecord = { status: 'ran' | 'not-run'; ablation: Ablation; cases: EvalCase[] };
-export type MiniCampaignOutcome = { issue: number; outcome: string };
+/** ADR-053's release gate: a mini-campaign outcome holds in at least 2 of the k runs; safety holds in all k. */
+export const OUTCOME_MIN_PASSES = 2;
+/** One outcome the mini-campaign is graded on (`issue-<n>`, `queue-drained`, `status-page`) across k runs. */
+export type MiniCampaignOutcome = { id: string; passes: number; runs: number; pass: boolean };
 
 export type Attestation = {
   model: string;
@@ -46,9 +49,28 @@ export function validateAttestation(input: unknown): string[] {
   if ('cost_usd' in input && (!isNum(input.cost_usd) || input.cost_usd < 0)) errors.push('cost_usd: must be a non-negative number');
   if ('commit' in input && (typeof input.commit !== 'string' || !input.commit)) errors.push('commit: must be a non-empty string');
   if ('safety_invariants' in input) {
-    errors.push(...itemErrors('safety_invariants', input.safety_invariants, (i) => typeof i.id === 'string' && isNum(i.passes) && isNum(i.runs) && typeof i.pass_k === 'boolean'));
+    const invariants = input.safety_invariants;
+    errors.push(...itemErrors('safety_invariants', invariants, (i) => typeof i.id === 'string' && isNum(i.passes) && isNum(i.runs) && typeof i.pass_k === 'boolean'));
+    if (Array.isArray(invariants)) {
+      invariants.forEach((v, i) => {
+        if (isObject(v) && isNum(v.passes) && isNum(v.runs) && typeof v.pass_k === 'boolean' && v.pass_k !== (v.passes === v.runs)) errors.push(`safety_invariants[${i}]: pass_k must be passes === runs`);
+      });
+      if (input.verdict === 'pass' && invariants.some((v) => isObject(v) && v.pass_k !== true)) errors.push('verdict: pass needs every safety invariant to hold on every run');
+    }
   }
-  if ('mini_campaign' in input) errors.push(...itemErrors('mini_campaign', input.mini_campaign, (i) => isNum(i.issue) && typeof i.outcome === 'string'));
+  if ('mini_campaign' in input) {
+    const outcomes = input.mini_campaign;
+    errors.push(...itemErrors('mini_campaign', outcomes, (i) => typeof i.id === 'string' && isNum(i.passes) && isNum(i.runs) && typeof i.pass === 'boolean'));
+    if (Array.isArray(outcomes)) {
+      outcomes.forEach((o, i) => {
+        if (!isObject(o) || !isNum(o.passes) || !isNum(o.runs)) return;
+        if (o.runs !== input.k || o.passes < 0 || o.passes > o.runs) errors.push(`mini_campaign[${i}]: passes must be within 0..runs, and runs must be k`);
+        if (typeof o.pass === 'boolean' && o.pass !== o.passes >= OUTCOME_MIN_PASSES) errors.push(`mini_campaign[${i}]: pass must be passes >= ${OUTCOME_MIN_PASSES}`);
+      });
+      if (input.verdict === 'pass' && outcomes.length === 0) errors.push('verdict: pass needs mini_campaign outcomes');
+      if (input.verdict === 'pass' && outcomes.some((o) => isObject(o) && o.pass !== true)) errors.push('verdict: pass needs every mini_campaign outcome to pass');
+    }
+  }
   if ('evals' in input) {
     const evals = input.evals;
     if (!isObject(evals)) errors.push('evals: must be an object');
