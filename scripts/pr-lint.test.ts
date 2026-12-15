@@ -158,14 +158,17 @@ describe.skipIf(IS_WINDOWS)('pr-lint exact Closes set (V-GIT-01)', () => {
 });
 
 describe.skipIf(IS_WINDOWS)('pr-lint e2e coverage baseline (V-E2E-01)', () => {
+  // The ratchet only shrinks, so the expected entry is read from the committed baseline, never named.
+  const committed = fs.readFileSync(path.resolve(import.meta.dir, '..', 'e2e', 'coverage-baseline.json'), 'utf8');
+  const firstUncovered = (JSON.parse(committed) as { uncovered: string[] }).uncovered[0];
+
   test('a baseline entry absent from the base ref baseline fails naming it', () => {
     const r = lint(['ready'], { FAKE_BASE_BASELINE: '{"version":1,"uncovered":[]}', FAKE_BASE_BASELINE_FAIL: '' });
     expect(r.code).toBe(1);
-    expect(r.out).toContain('V-E2E-01: baseline grew: behaviour:dispatch.grouped was not in the base branch baseline');
+    expect(r.out).toContain(`V-E2E-01: baseline grew: ${firstUncovered} was not in the base branch baseline`);
   });
 
   test('a base baseline that holds every entry passes', () => {
-    const committed = fs.readFileSync(path.resolve(import.meta.dir, '..', 'e2e', 'coverage-baseline.json'), 'utf8');
     expect(lint(['ready'], { FAKE_BASE_BASELINE: committed, FAKE_BASE_BASELINE_FAIL: '' }).code).toBe(0);
   });
 
