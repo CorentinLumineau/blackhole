@@ -38,6 +38,7 @@ export const defaultIo = (repoRoot: string): ReleaseGateIo => ({
     return result.status === 0 ? result.stdout : null;
   },
   runScenarios: () => bunScript(repoRoot, 'scripts/e2e.ts'),
+  runFalsifiable: () => bunScript(repoRoot, 'scripts/e2e-inventory.ts', ['--prove-falsifiable']),
   // In-process, not scripts/e2e-hook-replay.ts: the range rule (releaseHookVerdictBody) needs the net changes first.
   runHookReplay: (previousTag, prBodies) => {
     const corpus = loadCorpus(repoRoot);

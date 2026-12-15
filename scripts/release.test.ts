@@ -467,6 +467,7 @@ describe('runGateCli', () => {
   const gateIo = (attestation: string | null): ReleaseGateIo => ({
     readFile: (rel) => (rel.endsWith('coverage-baseline.json') ? '{"version":1,"uncovered":[]}' : attestation),
     runScenarios: () => ({ ok: true, output: '' }),
+    runFalsifiable: () => ({ ok: true, output: '' }),
     runHookReplay: () => ({ ok: true, output: '' }),
     loadErrors: () => [],
     isAncestor: () => true,

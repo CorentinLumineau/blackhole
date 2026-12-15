@@ -25,6 +25,8 @@ export type ReleaseGateIo = {
   readFile: (rel: string, rev: string) => string | null;
   /** T2: every committed scenario against its golden. */
   runScenarios: () => TierResult;
+  /** T2 anti-gaming: `e2e-inventory --prove-falsifiable`, which fails when a tagged assertion survives its golden's mutation. */
+  runFalsifiable: () => TierResult;
   /** T3: hook replay at head, against `previousTag` when there is one, with these PR bodies' `Hook-verdict:` lines. */
   runHookReplay: (previousTag: string | null, prBodies: string) => TierResult;
   /** T4: build-tree load errors, empty when every tree loads. */
@@ -138,9 +140,11 @@ const hookReplayRefusals = async (rev: string, previousTag: string | null, io: R
 /** Every reason the gate refuses `rev`, empty when the release may be tagged. Every check runs, so one pass shows them all. */
 export async function releaseGateRefusals(input: { rev: string; previousTag: string | null }, io: ReleaseGateIo): Promise<string[]> {
   const scenarios = io.runScenarios();
+  const falsifiable = io.runFalsifiable();
   const loadErrors = io.loadErrors();
   return [
     ...(scenarios.ok ? [] : [`t2-golden: ${failureLines(scenarios.output)}`]),
+    ...(falsifiable.ok ? [] : [`t2-falsifiable: ${failureLines(falsifiable.output)}`]),
     ...(await hookReplayRefusals(input.rev, input.previousTag, io)),
     ...(loadErrors.length ? [`t4-load: ${loadErrors.join('; ')}`] : []),
     ...coverageRefusals(io.readFile(COVERAGE_BASELINE_REL, input.rev)),

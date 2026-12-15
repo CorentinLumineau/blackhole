@@ -36,6 +36,7 @@ const fakeIo = (over: Fake = {}): ReleaseGateIo => {
   return {
     readFile: (rel) => files[rel] ?? null,
     runScenarios: () => ({ ok: true, output: 'ok every-scenario' }),
+    runFalsifiable: () => ({ ok: true, output: '' }),
     runHookReplay: () => ({ ok: true, output: '' }),
     loadErrors: () => [],
     isAncestor: () => true,
@@ -64,6 +65,11 @@ describe('releaseGateRefusals', () => {
     const output = [...Array.from({ length: 25 }, (_, i) => `ok s${i}`), 'FAIL late-one', '  queue.json differs'].join('\n');
     const out = await refusals(fakeIo({ runScenarios: () => ({ ok: false, output }) }));
     expect(out).toEqual(['t2-golden: FAIL late-one\n  queue.json differs']);
+  });
+
+  test('refuses when a tagged assertion survives its golden mutation', async () => {
+    const out = await refusals(fakeIo({ runFalsifiable: () => ({ ok: false, output: 'ingest-new-issue assertion 1 (behaviour:ingest.new-issue): still passes after mutation' }) }));
+    expect(out).toEqual(['t2-falsifiable: ingest-new-issue assertion 1 (behaviour:ingest.new-issue): still passes after mutation']);
   });
 
   test('refuses on a hook verdict change no merged PR lists, replayed against the previous tag with the merged PR bodies', async () => {
