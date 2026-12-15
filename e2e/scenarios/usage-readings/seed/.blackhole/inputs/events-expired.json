@@ -1,0 +1,19 @@
+{
+  "created_at": "2026-01-01T07:59:00.000Z",
+  "rate_limit_event": {
+    "claude": {
+      "rate_limit_info": {
+        "unifiedWindows": {
+          "five_hour": {
+            "utilization": 0.9,
+            "resetsAt": 1767596400
+          },
+          "seven_day": {
+            "utilization": 0.5,
+            "resetsAt": 1767599940
+          }
+        }
+      }
+    }
+  }
+}

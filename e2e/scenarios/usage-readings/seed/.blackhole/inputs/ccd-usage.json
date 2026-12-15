@@ -1,0 +1,22 @@
+{
+  "plan": {
+    "plan": "max",
+    "windows": [
+      {
+        "label": "5-hour limit",
+        "percentUsed": 12,
+        "resetsAt": 1767607200
+      },
+      {
+        "label": "Weekly \u00b7 all models",
+        "percentUsed": 31,
+        "resetsAt": 1767859200
+      },
+      {
+        "label": "Weekly \u00b7 Opus",
+        "percentUsed": 5,
+        "resetsAt": 1767859200
+      }
+    ]
+  }
+}

@@ -28,7 +28,6 @@
     "script:sync-shadcn-skill",
     "script:tree-shape",
     "script:unharnessed-worker",
-    "script:usage-probe",
     "script:verify",
     "script:worker-context-size",
     "transition:ready->in-flight",
