@@ -1,0 +1,47 @@
+{
+  "id": "merged-branch-sweep",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "origin": ".",
+  "steps": [
+    {
+      "forge_event": "open-pr",
+      "issue": 31,
+      "branch": "blackhole/issue-31",
+      "body": "Closes #31"
+    },
+    {
+      "forge_event": "open-pr",
+      "issue": 32,
+      "branch": "blackhole/issue-32",
+      "body": "Closes #32"
+    },
+    {
+      "forge_event": "merge-pr",
+      "pr": 1
+    },
+    {
+      "run": "merged-branch-cleanup",
+      "args": [
+        "--repo-root",
+        "<repo>",
+        "--dry-run"
+      ]
+    },
+    {
+      "run": "merged-branch-cleanup",
+      "args": [
+        "--repo-root",
+        "<repo>"
+      ]
+    }
+  ],
+  "assert": [
+    {
+      "golden": "trace.json",
+      "covers": [
+        "script:merged-branch-cleanup"
+      ]
+    }
+  ]
+}
