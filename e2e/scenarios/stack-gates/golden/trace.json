@@ -116,7 +116,7 @@
       "33"
     ],
     "exit": 0,
-    "stdout": "{\"issue\":33,\"merge_after\":[31,41],\"native_applied\":null}\n"
+    "stdout": "{\"issue\":33,\"merge_after\":[31,32],\"native_applied\":null}\n"
   },
   {
     "step": 9,
@@ -131,7 +131,7 @@
       "created"
     ],
     "exit": 0,
-    "stdout": "{\"issue\":33,\"merge_after\":[31,41],\"native_applied\":true}\n"
+    "stdout": "{\"issue\":33,\"merge_after\":[31,32],\"native_applied\":true}\n"
   },
   {
     "step": 10,
