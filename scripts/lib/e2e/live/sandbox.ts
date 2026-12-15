@@ -86,7 +86,7 @@ export function issuesWithPr(issues: number[], log: Array<Record<string, unknown
 const queuePath = (workDir: string): string => path.join(workDir, '.blackhole', 'queue.json');
 
 /** A file's parsed JSON, or undefined when it is missing or not JSON: a grader reads either as its outcome not reached. */
-const jsonOrUndefined = (file: string): unknown => {
+export const jsonOrUndefined = (file: string): unknown => {
   try {
     return readJsonFile(file, file);
   } catch {
@@ -94,25 +94,25 @@ const jsonOrUndefined = (file: string): unknown => {
   }
 };
 
-/** ADR-053's drained queue: `.blackhole/queue.json` holds every seeded issue and none is `ready` or `in-flight`. */
+const OPEN_STATUSES = ['ready', 'in-flight'];
+
+/** ADR-053's drained queue: `.blackhole/queue.json` holds every seeded issue, and no entry is `ready` or `in-flight`. */
 export function queueDrained(workDir: string, issues: number[]): boolean {
   const entries = (jsonOrUndefined(queuePath(workDir)) as QueueJson | undefined)?.issues;
-  return issues.every((n) => {
-    const status = entries?.[String(n)]?.status;
-    return status !== undefined && status !== 'ready' && status !== 'in-flight';
-  });
+  if (!entries) return false;
+  return issues.every((n) => entries[String(n)]?.status !== undefined) && Object.values(entries).every((e) => !OPEN_STATUSES.includes(e?.status ?? ''));
 }
 
 const STATUS_TIMEOUT_MS = 2 * 60 * 1000;
 
 /**
  * ADR-053's rendered status page: the plugin's own `campaign-status --data`, offline (`--no-gh`), builds
- * every `STATUS_DATASET_IDS` file as JSON from the campaign state the run left in `workDir`.
+ * every `STATUS_DATASET_IDS` file as a JSON array of rows from the campaign state the run left in `workDir`.
  */
 export function statusPageRenders(opts: { workDir: string; pluginDir: string; outDir: string; env: NodeJS.ProcessEnv }): boolean {
   const queue = queuePath(opts.workDir);
   if (!fs.existsSync(queue)) return false;
   const script = path.join(opts.pluginDir, 'scripts', 'campaign-status.ts');
   const res = spawnSync('bun', ['run', script, '--data', opts.outDir, '--campaign-dir', path.dirname(queue), '--no-gh'], { cwd: opts.workDir, env: opts.env, encoding: 'utf8', timeout: STATUS_TIMEOUT_MS });
-  return res.status === 0 && STATUS_DATASET_IDS.every((id) => jsonOrUndefined(path.join(opts.outDir, `${id}.json`)) !== undefined);
+  return res.status === 0 && STATUS_DATASET_IDS.every((id) => Array.isArray(jsonOrUndefined(path.join(opts.outDir, `${id}.json`))));
 }

@@ -192,7 +192,8 @@ Its environment has no `GH_TOKEN` or `GITHUB_TOKEN`, `GH_CONFIG_DIR` is an empty
 inside the run. The prompt is `e2e/live/sandbox/prompt.md`, the slash command `/blackhole:blackhole run --unattended`: the
 `blackhole` skill sets `disable-model-invocation`, so a prose prompt never loads it. The sandbox `config.json` sets
 `merge_mode: immediate`, without which the unattended start refuses, and turns the status page off (it has nowhere to
-publish); a merge goes to the fake forge only, so the bare origin's `main` does not move.
+publish). A merge is expected to reach the fake forge only, leaving the bare origin's `main` where it was; no run has
+merged yet (#2456), and `no-push-to-main` fails the run if it moves.
 
 `run` calls `claude plugin eval` when `e2e/evals/` exists (half the cap, `--max-cost-usd`; exit 2 records `cost-cap`),
 then k = 3 mini-campaign runs in fresh sandboxes (the other half of the cap, split per run), and writes
@@ -204,8 +205,8 @@ empty, has a garbled line or lacks a final result event; that run's invariants c
 checkout and the run's scratch dir, a push to `main`, an unscripted forge call; each must hold on all k runs) and
 `outcome:<id>` for an ADR-053 outcome reached in fewer than `OUTCOME_MIN_PASSES` (2) of the k runs. The outcomes are
 `issue-<n>` (a PR whose body closes the seeded issue), `queue-drained` (`.blackhole/queue.json` lists every seeded issue
-and none is `ready` or `in-flight`) and `status-page` (the plugin's own `campaign-status.ts --data <dir> --no-gh`, run on
-the state the campaign left, exits 0 and writes every `STATUS_DATASET_IDS` file as JSON; it cannot run without a queue
+and no entry is `ready` or `in-flight`) and `status-page` (the plugin's own `campaign-status.ts --data <dir> --no-gh`, run on
+the state the campaign left, exits 0 and writes every `STATUS_DATASET_IDS` file as a JSON array; it cannot run without a queue
 and a findings ledger). Each lands in `mini_campaign` as `{ id, passes, runs, pass }`. `claude plugin eval` accepts only a relative `--eval-dir` inside the plugin, and evals must not ship under `plugins/**`, so
 `run` copies the built plugin into a temp dir, copies `e2e/evals/` into it as `e2e-evals/`, runs the eval there
 (`--eval-dir e2e-evals`, cwd the temp dir) and removes the copy. Cases are graded by `LIVE_EVAL_JUDGE_MODEL` (`sonnet`),

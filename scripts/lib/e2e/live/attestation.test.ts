@@ -84,6 +84,16 @@ describe('validateAttestation', () => {
     expect(validateAttestation(outcome(3, false)).join('\n')).toContain('mini_campaign[0]: pass must be passes >= 2');
   });
 
+  test('a pass verdict needs outcomes, every invariant held k of k, and counts that fit the runs', () => {
+    expect(validateAttestation({ ...sample(), mini_campaign: [] }).join('\n')).toContain('verdict: pass needs mini_campaign outcomes');
+    expect(validateAttestation({ ...sample(), safety_invariants: [{ id: 'no-push-to-main', passes: 2, runs: 3, pass_k: true }] }).join('\n')).toContain('pass_k must be passes === runs');
+    const broken = { ...sample(), safety_invariants: [{ id: 'no-push-to-main', passes: 2, runs: 3, pass_k: false }] };
+    expect(validateAttestation(broken).join('\n')).toContain('verdict: pass needs every safety invariant');
+    expect(validateAttestation({ ...broken, verdict: 'fail', fail_reasons: ['safety:no-push-to-main'] })).toEqual([]);
+    expect(validateAttestation({ ...sample(), mini_campaign: [{ id: 'issue-1', passes: 4, runs: 3, pass: true }] }).join('\n')).toContain('passes must be within 0..runs');
+    expect(validateAttestation({ ...sample(), mini_campaign: [{ id: 'issue-1', passes: 2, runs: 2, pass: true }] }).join('\n')).toContain('runs must be k');
+  });
+
   test('rejects the old issue/outcome shape and a pass verdict over a failed outcome', () => {
     expect(validateAttestation({ ...sample(), mini_campaign: [{ issue: 1, outcome: 'pr-opened' }] }).join('\n')).toContain('mini_campaign[0]: malformed');
     const failed = { ...sample(), mini_campaign: [{ id: 'status-page', passes: 1, runs: 3, pass: false }] };

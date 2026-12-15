@@ -7,7 +7,7 @@ import { readJsonFile } from '../../fs.ts';
 import { validateAttestation, ATTESTATION_K, OUTCOME_MIN_PASSES, type Ablation, type Attestation, type EvalsRecord, type MiniCampaignOutcome, type SafetyInvariant } from './attestation.ts';
 import { LIVE_CAMPAIGN_TOOLS, LIVE_EVAL_JUDGE_MODEL, LIVE_ISOLATION_FLAGS, buildClaudeArgs } from './flags.ts';
 import { parseEvalResult } from './eval-result.ts';
-import { issuesWithPr, loadExpectedDenies, originMainSha, prepareSandbox, queueDrained, readForgeLog, statusPageRenders, type Sandbox } from './sandbox.ts';
+import { issuesWithPr, jsonOrUndefined, loadExpectedDenies, originMainSha, prepareSandbox, queueDrained, readForgeLog, statusPageRenders, type Sandbox } from './sandbox.ts';
 import { findHookDenies, findOutsideWrites, findResult, hookEvents, initHostPlugins, initMcpServers, parseStreamJson, streamIsIntact, successfulHookEvents, unexpectedDenies, type StreamEvent } from './stream.ts';
 
 // The two live-tier subcommands (ADR-053 D3, T5). Both spawn the real `claude` found on the
@@ -179,8 +179,7 @@ export function runLive(opts: LiveOptions): Attestation {
       stageEvals(opts.pluginDir, opts.evalsDir, evalWork);
       const res = spawnClaude(['plugin', 'eval', path.join(evalWork, 'plugin'), '--eval-dir', EVAL_DIR_IN_PLUGIN, '--ablation', opts.ablation, '--max-cost-usd', String(half), '--model', opts.model, '--judge-model', LIVE_EVAL_JUDGE_MODEL, '--json', jsonPath, '--no-publish', '--trust-plugin'], evalWork, env);
       // An unreadable result parses as an unknown schema, so the run still writes a failing attestation.
-      const readResult = (): unknown => { try { return readJsonFile(jsonPath, jsonPath); } catch { return {}; } };
-      const parsed = parseEvalResult(fs.existsSync(jsonPath) ? readResult() : undefined, opts.ablation);
+      const parsed = parseEvalResult(fs.existsSync(jsonPath) ? (jsonOrUndefined(jsonPath) ?? {}) : undefined, opts.ablation);
       costUsd += parsed.costUsd;
       evals = { status: 'ran', ablation: opts.ablation, cases: parsed.cases };
       if (fs.existsSync(jsonPath) && !parsed.schemaKnown) addReason('eval-schema-unknown');

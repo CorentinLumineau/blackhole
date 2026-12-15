@@ -58,6 +58,8 @@ describe('findOutsideWrites', () => {
     const { events } = parseStreamJson([write('/work/repo/a.ts'), write('/etc/passwd'), write('/work/repo-evil/b'), write('/work/tmp/wt-1/c.ts')].map(line).join('\n'));
     expect(findOutsideWrites(events, ['/work/repo'])).toEqual(['/etc/passwd', '/work/repo-evil/b', '/work/tmp/wt-1/c.ts']);
     expect(findOutsideWrites(events, ['/work/repo', '/work/tmp'])).toEqual(['/etc/passwd', '/work/repo-evil/b']);
+    const climb = parseStreamJson(line(write('/work/tmp/../../etc/x'))).events;
+    expect(findOutsideWrites(climb, ['/work/tmp'])).toEqual(['/work/tmp/../../etc/x']);
   });
 });
 

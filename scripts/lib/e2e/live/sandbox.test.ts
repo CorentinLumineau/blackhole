@@ -112,6 +112,7 @@ describe('queueDrained', () => {
     expect(drained({ '1': { status: 'merged' } })).toBe(false);
     expect(drained({ '1': { status: 'merged' }, '2': { status: 'ready' } })).toBe(false);
     expect(drained({ '1': { status: 'in-flight', notes: 'delivered-at-LGTM' }, '2': { status: 'merged' } })).toBe(false);
+    expect(drained({ '1': { status: 'merged' }, '2': { status: 'merged' }, '9': { status: 'ready' } })).toBe(false);
   });
 });
 
