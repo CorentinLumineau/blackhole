@@ -188,7 +188,7 @@ describe('runScenario', () => {
         const [refused, passed] = (await runScenario(dir))['trace.json'] as Array<Record<string, unknown>>;
         expect(refused.exit).toBe(1);
         expect(refused.stderr).toContain('#8');
-        expect(refused.stderr).not.toContain(dir);
+        expect(refused.stderr).toContain('<repo>/.blackhole/plans/issue-8.md');
         expect(passed.exit).toBe(0);
         expect('stderr' in passed).toBe(false);
       },
