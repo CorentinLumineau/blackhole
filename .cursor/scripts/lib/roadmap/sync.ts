@@ -21,7 +21,7 @@ export type RoadmapTarget = { target: string } | { skip: 'no-path' | 'disabled' 
 const WINDOWS_DRIVE = /^[A-Za-z]:/;
 
 const fail = (key: string, why: string): never => {
-  throw new Error(`roadmap config: ${key} ${why}`);
+  throw new Error(`config: ${key} ${why}`);
 };
 
 /**

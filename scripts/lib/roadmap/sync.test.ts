@@ -44,7 +44,7 @@ describe('resolveRoadmapTarget', () => {
   });
 
   test('a wrong type throws with the key path', () => {
-    expect(() => resolveRoadmapTarget({ roadmap: { path: 3 as unknown as string } }, '/r')).toThrow('roadmap.path');
+    expect(() => resolveRoadmapTarget({ roadmap: { path: 3 as unknown as string } }, '/r')).toThrow(/^config: roadmap\.path must be a string$/);
     expect(() => resolveRoadmapTarget({ roadmap: { enabled: 'yes' as unknown as boolean, path: 'a.md' } }, '/r')).toThrow('roadmap.enabled');
   });
 

@@ -1,26 +1,8 @@
 {
-  "id": "roadmap-and-scope",
+  "id": "roadmap-refusals",
   "forge": "github",
   "repo": "acme/widgets",
   "steps": [
-    {
-      "run": "roadmap",
-      "args": [
-        "--repo-root",
-        "<repo>",
-        "--date",
-        "2026-01-05"
-      ]
-    },
-    {
-      "run": "roadmap",
-      "args": [
-        "--repo-root",
-        "<repo>",
-        "--date",
-        "2026-01-06"
-      ]
-    },
     {
       "run": "roadmap",
       "args": [
@@ -60,27 +42,10 @@
       "args": [
         "--repo-root",
         "<repo>",
+        "--campaign-dir",
+        ".blackhole/escape",
         "--date",
-        "06/01/2026"
-      ],
-      "expect_exit": 2
-    },
-    {
-      "run": "forge-scope",
-      "args": [
-        "list-args"
-      ]
-    },
-    {
-      "run": "forge-scope",
-      "args": [
-        "create-args"
-      ]
-    },
-    {
-      "run": "forge-scope",
-      "args": [
-        "show-args"
+        "2026-01-06"
       ],
       "expect_exit": 1
     }
@@ -89,7 +54,6 @@
     {
       "golden": "trace.json",
       "covers": [
-        "script:forge-scope",
         "script:roadmap"
       ]
     }
