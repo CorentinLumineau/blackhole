@@ -194,7 +194,7 @@ their k, never folded into a deterministic figure.
 | V-code | `src/references/blackhole-vcodes.md` rows, expanded (`V-SEC-01/02` → two) | One **trigger** case raises it and one **near-miss** case does not | T0/T2 for script-enforced, T3 for hook codes, T5 for reviewer judgment |
 | Hook pattern | `templates/hooks/pretooluse/patterns/*.json` ids + guard modules + fail-open path | One **deny** case and one **allow** near-miss | T3 |
 | Agent decision point | per-role `status` enums in `worker-schemas.md` + route flags | Each (role, status) consumed by a scripted return; each agent has ≥ 1 live case | T2 + T5 |
-| Queue transition | `QUEUE_STATUSES`/`QUEUE_PHASES` (`scripts/lib/campaign-status/queue.ts`) and their legal edges | **Every legal edge taken** in a scenario; illegal edges rejected by the write guard | T2 (edge log + fast-check model-based sequences) |
+| Queue transition | `QUEUE_STATUSES`/`QUEUE_PHASES` (`scripts/lib/campaign-status/queue.ts`) and their legal edges | **Every one of the 11 `QUEUE_TRANSITIONS` edges taken** through the real write path by `scripts/lib/e2e/queue-model.test.ts`; the write guard (`scripts/lib/state-write-guard.ts`) refuses only out-of-enum `status`/`phase` values, so edge legality itself is not enforced at write time | T2 (edge log + exhaustive edge enumeration) |
 | Script entrypoint | non-test `scripts/*.ts` | Spawned at least once | T2 (spawn log) |
 | Harness target | `COMMITTED_TARGET_TREES` | Tree loads and its agents, skills, hooks resolve; Claude also in T5 | T4 + T5 |
 | User-visible behaviour | new `e2e/behaviours.md` catalog | One T2 scenario; safety-critical ones also a T5 case | T2 + T5 |
@@ -315,3 +315,8 @@ Verdict: `blocked` pending owner approval. No `design-aggregate.ts` verdict exis
   `sensitiveFiles[]` ids at the PR base and at head with `scripts/e2e-hook-replay.ts`; a changed verdict still
   needs a `Hook-verdict:` line. The fast-check fuzz and the `allow-knowingly` Bash fixtures (`xargs -I{}`,
   `find -exec`) targeted the retired guards and are dropped; reintroducing a guard needs a new ADR.
+- **2026-12-15 — Queue transition row corrected to the guard's real contract.** The write guard checks enum
+  membership only (an out-of-enum `status`/`phase`, plus the `in-flight` receipt rule); it does not reject an
+  illegal edge such as `merged -> ready`. The queue-edge coverage is an exhaustive enumeration of the 11
+  `QUEUE_TRANSITIONS` edges with no `fast-check`. Enforcing edge legality at write time is a possible future
+  change and would need its own issue.
