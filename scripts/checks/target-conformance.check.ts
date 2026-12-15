@@ -3,11 +3,11 @@ import { COMMITTED_TARGET_TREES } from '../lib/build/paths.ts';
 import { allTargetConformanceErrors } from '../lib/eval/target-conformance.ts';
 import { runFullBuildOnce } from '../lib/check-common.ts';
 
-// V-TARGET-01: every compiled harness target (COMMITTED_TARGET_TREES) passes smoke conformance —
+// V-TARGET-01: every compiled harness target (COMMITTED_TARGET_TREES) passes smoke conformance:
 // tree present, skill entry + vcodes + agents shipped, compiled prose expanded and free of
-// cross-harness citations, and every declared agent, skill and hook loads (resolves and parses),
-// so a deleted agent file fails naming the tree and the file. Offline and deterministic; a target added to the registry without a
-// smoke spec fails here.
+// cross-harness citations, and every declared agent, skill and hook loads. Offline and
+// deterministic; a target added to the registry without a smoke spec fails here. What "loads"
+// covers: documentation/runbooks/e2e-suite.md § Build-tree load check (T4).
 
 const checkTargetConformance = (): CheckResult => {
   if (process.env.VERIFY_SKIP_BUILD !== '1') {

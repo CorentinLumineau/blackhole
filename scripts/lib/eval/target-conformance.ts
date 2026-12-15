@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { readJsonFile, walkFilesAbs } from '../fs.ts';
 import { listStandaloneSkillNames, type CommittedTargetTree } from '../build/paths.ts';
+import { AGENT_NAMES } from '../build/facts.ts';
 import { INCLUDE_MARKER } from '../build/content.ts';
 
 // Smoke conformance for every compiled harness target tree: deterministic, offline, no LLM.
@@ -39,6 +40,7 @@ const skillsTree = (dir: string, agentsDir?: string): TargetSmokeSpec => ({
 
 /** Registry id -> smoke spec. Keep in step with `COMMITTED_TARGET_TREES`; the check fails on any gap. */
 export const TARGET_SMOKE_SPECS: Record<string, TargetSmokeSpec> = {
+  // skills-registry ships no root hooks/ directory, so it declares no hooksDir.
   'skills-registry': { skillDir: '.', skillEntry: 'SKILL.md', vcodes: 'references/blackhole-vcodes.md', agentsDir: 'agents', skillsRoot: 'skills' },
   cursor: skillsTree('.cursor', '.cursor/agents'),
   'claude-native': skillsTree('.claude', '.claude/agents'),
@@ -48,6 +50,7 @@ export const TARGET_SMOKE_SPECS: Record<string, TargetSmokeSpec> = {
   'gemini-distribution': skillsTree('plugins/blackhole'),
   'agent-plugins': skillsTree('plugins/blackhole-agent-plugins'),
   pi: skillsTree('plugins/blackhole-pi'),
+  // minimal is a flat layout: no skills/ and no hooks/ directory, so no skillsRoot or hooksDir.
   minimal: { skillDir: 'plugins/blackhole-minimal', skillEntry: 'SKILL.md', vcodes: 'references/blackhole-vcodes.md', agentsDir: 'plugins/blackhole-minimal/agents' },
 };
 
@@ -58,14 +61,10 @@ const frontmatterField = (text: string, key: string): string | undefined =>
 
 const nonEmptyDir = (abs: string): boolean => fs.existsSync(abs) && fs.statSync(abs).isDirectory() && fs.readdirSync(abs).length > 0;
 
-/** Declared agents (`src/agents/*.md`) and skills (`blackhole`, `shadcn`, each `src/skills/<name>/`) of `repoRoot`. */
+/** Declared agents (`AGENT_NAMES`, the build's agent SSOT) and skills (`blackhole`, `shadcn`, each `src/skills/<name>/`). */
 export const declaredTargetAssets = (repoRoot: string): DeclaredTargetAssets => {
-  const agentsSrc = path.join(repoRoot, 'src/agents');
-  const agents = fs.existsSync(agentsSrc)
-    ? fs.readdirSync(agentsSrc).filter((f) => f.endsWith('.md')).map((f) => f.slice(0, -3)).sort()
-    : [];
-  const standalone = listStandaloneSkillNames(path.join(repoRoot, 'src/skills'));
-  return { agents, skills: agents.length ? ['blackhole', 'shadcn', ...standalone] : [] };
+  if (AGENT_NAMES.length === 0) throw new Error('AGENT_NAMES is empty: the load check would pass with nothing declared');
+  return { agents: [...AGENT_NAMES], skills: ['blackhole', 'shadcn', ...listStandaloneSkillNames(path.join(repoRoot, 'src/skills'))] };
 };
 
 const declaredNameOf = (file: string, text: string): string | undefined =>
@@ -82,10 +81,12 @@ const agentErrors = (repoRoot: string, spec: TargetSmokeSpec, agents: string[]):
     return declaredNameOf(rel, text) === name ? [] : [`declared agent ${rel} frontmatter name must be ${name}`];
   });
 
-/** Every declared skill directory resolves to a `SKILL.md` whose frontmatter names it. */
+/** Every declared skill directory resolves to a `SKILL.md` whose frontmatter names it. The blackhole skill
+ * entry is owned by the entry check in `targetConformanceErrors`, so it is skipped here (one error per file). */
 const skillErrors = (repoRoot: string, spec: TargetSmokeSpec, skills: string[]): string[] =>
   (spec.skillsRoot ? skills : []).flatMap((name) => {
     const rel = `${spec.skillsRoot}/${name}/SKILL.md`;
+    if (rel === path.posix.join(spec.skillDir, spec.skillEntry)) return [];
     const abs = path.join(repoRoot, rel);
     if (!fs.existsSync(abs)) return [`missing declared skill ${rel}`];
     return frontmatterField(fs.readFileSync(abs, 'utf-8'), 'name') === name ? [] : [`declared skill ${rel} frontmatter name must be ${name}`];
@@ -93,26 +94,24 @@ const skillErrors = (repoRoot: string, spec: TargetSmokeSpec, skills: string[]):
 
 const PLUGIN_ROOT_REF = /\$\{?CLAUDE_PLUGIN_ROOT\}?\/([^\s"'`;&|)]+)/g;
 
-/** The hook sensitive-filename patterns load and compile; a shipped `hooks.json` parses and its plugin-root references resolve. */
+const stringValues = (node: unknown): string[] =>
+  typeof node === 'string' ? [node] : node && typeof node === 'object' ? Object.values(node).flatMap(stringValues) : [];
+
+/** The hook patterns file ships (its content is `hooks.check.ts`'s `evaluateSensitiveFilePatterns`); a shipped
+ * `hooks.json` parses and every plugin-root path in a command string resolves. */
 const hookErrors = (repoRoot: string, spec: TargetSmokeSpec): string[] => {
   if (!spec.hooksDir) return [];
   const errs: string[] = [];
   const patterns = `${spec.hooksDir}/${PATTERNS_FILE}`;
-  const load = (rel: string): unknown => {
-    try { return readJsonFile(path.join(repoRoot, rel), rel); } catch (e) { errs.push(`hook file ${rel} does not load: ${(e as Error).message}`); return undefined; }
-  };
-  const loaded = fs.existsSync(path.join(repoRoot, patterns)) ? load(patterns) : (errs.push(`missing hook file ${patterns}`), undefined);
-  const entries = (loaded as { sensitiveFiles?: { pattern: string; flags?: string }[] } | undefined)?.sensitiveFiles;
-  if (loaded !== undefined && !Array.isArray(entries)) errs.push(`hook file ${patterns} has no sensitiveFiles array`);
-  for (const e of Array.isArray(entries) ? entries : []) {
-    try { new RegExp(e.pattern, e.flags); } catch { errs.push(`hook file ${patterns} has a pattern that does not compile: ${e.pattern}`); }
-  }
+  if (!fs.existsSync(path.join(repoRoot, patterns))) errs.push(`missing hook file ${patterns}`);
   const hooksJson = `${spec.hooksDir}/hooks.json`;
   if (!fs.existsSync(path.join(repoRoot, hooksJson))) return errs;
-  const decl = load(hooksJson) as { hooks?: Record<string, unknown> } | undefined;
-  if (decl === undefined) return errs;
+  let decl: { hooks?: unknown };
+  try { decl = readJsonFile(path.join(repoRoot, hooksJson), hooksJson) as { hooks?: unknown }; } catch (e) {
+    return [...errs, `hook file ${hooksJson} does not load: ${(e as Error).message}`];
+  }
   if (!decl.hooks || typeof decl.hooks !== 'object') errs.push(`hook file ${hooksJson} has no hooks object`);
-  for (const m of JSON.stringify(decl).matchAll(PLUGIN_ROOT_REF)) {
+  for (const m of stringValues(decl).flatMap((v) => [...v.matchAll(PLUGIN_ROOT_REF)])) {
     const ref = `${spec.skillDir}/${m[1]}`;
     if (!fs.existsSync(path.join(repoRoot, ref))) errs.push(`hook file ${hooksJson} references missing ${ref}`);
   }
