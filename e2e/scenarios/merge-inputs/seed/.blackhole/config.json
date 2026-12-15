@@ -1,0 +1,1 @@
+{ "repo": "acme/widgets", "forge": "github", "merge_ready": { "required_checks": ["Protocol Conformance"], "ignored_checks": ["Vercel – invest"] } }

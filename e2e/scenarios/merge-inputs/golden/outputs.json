@@ -1,0 +1,91 @@
+{
+  ".blackhole/findings-ledger.json": {
+    "next_id": 6,
+    "findings": [
+      {
+        "id": "F-00001",
+        "vcode": "V-TEST-05",
+        "severity": "WARN",
+        "file": "src/retry.test.ts",
+        "issue_ref": 7,
+        "status": "resolved",
+        "deferred_to_issue": 40,
+        "summary": "retry test asserts nothing about the delay",
+        "reconciled_at": "<ts>",
+        "reconciliation_rule": "closed-pr-title-match"
+      },
+      {
+        "id": "F-00002",
+        "vcode": "V-DOC-05",
+        "severity": "WARN",
+        "file": "src/backoff.ts",
+        "issue_ref": 7,
+        "status": "open",
+        "deferred_to_issue": 41,
+        "summary": "backoff rationale repeated",
+        "reconciled_at": "<ts>",
+        "reconciliation_rule": "manual-triage"
+      },
+      {
+        "id": "F-00003",
+        "vcode": "V-KISS-03",
+        "severity": "WARN",
+        "file": "src/jitter.ts",
+        "issue_ref": 7,
+        "status": "deferred",
+        "deferred_to_issue": 42,
+        "summary": "jitter helper wraps one call"
+      },
+      {
+        "id": "F-00004",
+        "vcode": "V-TEST-01",
+        "severity": "WARN",
+        "file": "src/retry.test.ts",
+        "issue_ref": 7,
+        "status": "resolved",
+        "deferred_to_issue": 50,
+        "summary": "no test for the maximum delay",
+        "reconciled_at": "<ts>",
+        "reconciliation_rule": "closed-pr-body-match"
+      },
+      {
+        "id": "F-00005",
+        "vcode": "V-TEST-05",
+        "severity": "INFO",
+        "file": "src/retry.test.ts",
+        "issue_ref": 40,
+        "status": "resolved",
+        "summary": "delay assertion uses a magic number",
+        "reconciled_at": "<ts>",
+        "reconciliation_rule": "closed-pr-title-match"
+      }
+    ],
+    "refreshed_at": "<ts>"
+  },
+  ".blackhole/staged/31/manifest.json": {
+    "issue": 31,
+    "updated_at": "<ts>",
+    "entries": [
+      {
+        "route": "analyze",
+        "sub_mode": "analyze",
+        "produced_by": "investigator",
+        "declared_at": "<ts>",
+        "staged_path": ".blackhole/staged/31/issue-31-analysis.md",
+        "target_path": "documentation/analysis/issue-31-analysis.md",
+        "target_kind": "new_file",
+        "summary": "Evidence note for issue 31"
+      },
+      {
+        "route": "design",
+        "sub_mode": null,
+        "produced_by": "planner",
+        "declared_at": "<ts>",
+        "staged_path": ".blackhole/staged/31/issue-31-design.md",
+        "target_path": "documentation/design/issue-31-design.md",
+        "target_kind": "append_row",
+        "summary": "Design note for issue 31"
+      }
+    ]
+  }
+}

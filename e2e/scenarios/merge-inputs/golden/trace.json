@@ -1,0 +1,179 @@
+[
+  {
+    "step": 1,
+    "kind": "run",
+    "name": "ci-verdict",
+    "args": [
+      "--checks",
+      "<repo>/.blackhole/checks/green.json",
+      "--config",
+      "<repo>/.blackhole/config.json"
+    ],
+    "exit": 0,
+    "stdout": "{\"verdict\":\"green\",\"failing\":[],\"pending\":[],\"ignored\":[]}\n"
+  },
+  {
+    "step": 2,
+    "kind": "run",
+    "name": "ci-verdict",
+    "args": [
+      "--checks",
+      "<repo>/.blackhole/checks/red.json",
+      "--config",
+      "<repo>/.blackhole/config.json"
+    ],
+    "exit": 1,
+    "stdout": "{\"verdict\":\"red\",\"failing\":[\"Protocol Conformance\"],\"pending\":[\"e2e-critical\"],\"ignored\":[\"Vercel – invest\"]}\n",
+    "stderr": ""
+  },
+  {
+    "step": 3,
+    "kind": "run",
+    "name": "ci-verdict",
+    "args": [
+      "--checks",
+      "<repo>/.blackhole/checks/pending.json",
+      "--config",
+      "<repo>/.blackhole/config.json"
+    ],
+    "exit": 3,
+    "stdout": "{\"verdict\":\"pending\",\"failing\":[],\"pending\":[\"e2e prove-falsifiable\"],\"ignored\":[]}\n",
+    "stderr": ""
+  },
+  {
+    "step": 4,
+    "kind": "run",
+    "name": "ci-verdict",
+    "args": [
+      "--checks",
+      "<repo>/.blackhole/checks/green.json",
+      "--required",
+      "e2e prove-falsifiable",
+      "--config",
+      "<repo>/.blackhole/config.json"
+    ],
+    "exit": 3,
+    "stdout": "{\"verdict\":\"pending\",\"failing\":[],\"pending\":[\"e2e prove-falsifiable\"],\"ignored\":[]}\n",
+    "stderr": ""
+  },
+  {
+    "step": 5,
+    "kind": "run",
+    "name": "ci-verdict",
+    "args": [
+      "--checks",
+      "<repo>/.blackhole/checks/green.json",
+      "--required"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "Usage: bun run scripts/ci-verdict.ts --checks <file> [--runs <file>] [--required <check name>]... [--config <path>]\n  --required: exact check name that must have run and succeeded (repeatable; overrides merge_ready.required_checks)\n  --config: campaign config to read merge_ready.required_checks and merge_ready.ignored_checks from (default .blackhole/config.json)\n  --runs: the head's `GET repos/{repo}/actions/runs?head_sha=<sha>&per_page=100` JSON; it lets a newer pull_request or pull_request_target run of the same workflow and PR replace an older failing or cancelled run, unless that newer run ended NEUTRAL, SKIPPED or CANCELLED; without it every run is judged\n  <file>: REST or GitHub MCP check-runs JSON, a combined-status JSON, both merged (carrying check_runs_total_count; a bare total_count there is pending), or a ForgeCheck[] array; a total_count above the rows listed (an unread page) is pending\n"
+  },
+  {
+    "step": 6,
+    "kind": "run",
+    "name": "triage-deferred-findings",
+    "args": [
+      "--ledger",
+      "<repo>/.blackhole/findings-ledger.json",
+      "--queue",
+      "<repo>/.blackhole/queue.json",
+      "--dry-run"
+    ],
+    "exit": 0,
+    "stdout": "Examined: 4\nResolved: 2\nReopened (flagged manual-triage): 1\nUntracked/unreachable: 1\nExamined (open): 1\nResolved (open): 1\nFlagged manual-triage (open): 0\nDry run — no write performed.\n"
+  },
+  {
+    "step": 7,
+    "kind": "run",
+    "name": "triage-deferred-findings",
+    "args": [
+      "--ledger",
+      "<repo>/.blackhole/findings-ledger.json",
+      "--queue",
+      "<repo>/.blackhole/queue.json",
+      "--offline"
+    ],
+    "exit": 0,
+    "stdout": "Examined (deferred): 2\nResolved (deferred): 1\nReopened (flagged manual-triage): 1\nUntracked (deferred, skipped offline): 1\nExamined (open): 1\nResolved (open): 1\nFlagged manual-triage (open): 0\nLedger updated.\n"
+  },
+  {
+    "step": 8,
+    "kind": "run",
+    "name": "triage-deferred-findings",
+    "args": [
+      "--ledger",
+      "<repo>/.blackhole/findings-ledger.json",
+      "--queue",
+      "<repo>/.blackhole/queue.json"
+    ],
+    "exit": 0,
+    "stdout": "Examined: 2\nResolved: 1\nReopened (flagged manual-triage): 0\nUntracked/unreachable: 1\nLedger updated.\n"
+  },
+  {
+    "step": 9,
+    "kind": "run",
+    "name": "stage-manifest",
+    "args": [
+      "append",
+      "--manifest",
+      "<repo>/.blackhole/staged/31/manifest.json",
+      "--issue",
+      "31",
+      "--entry-file",
+      "<repo>/.blackhole/manifest-entry.json"
+    ],
+    "exit": 0,
+    "stdout": ""
+  },
+  {
+    "step": 10,
+    "kind": "run",
+    "name": "stage-manifest",
+    "args": [
+      "append",
+      "--manifest",
+      "<repo>/.blackhole/staged/31/manifest.json",
+      "--issue",
+      "31",
+      "--entry-json",
+      "{\"route\": \"design\", \"sub_mode\": null, \"produced_by\": \"planner\", \"declared_at\": \"<ts>\", \"staged_path\": \".blackhole/staged/31/issue-31-design.md\", \"target_path\": \"documentation/design/issue-31-design.md\", \"target_kind\": \"append_row\", \"summary\": \"Design note for issue 31\"}"
+    ],
+    "exit": 0,
+    "stdout": ""
+  },
+  {
+    "step": 11,
+    "kind": "run",
+    "name": "stage-manifest",
+    "args": [
+      "append",
+      "--manifest",
+      "<repo>/.blackhole/staged/31/manifest.json",
+      "--issue",
+      "32",
+      "--entry-json",
+      "{\"route\": \"design\", \"sub_mode\": null, \"produced_by\": \"planner\", \"declared_at\": \"<ts>\", \"staged_path\": \".blackhole/staged/31/issue-31-design.md\", \"target_path\": \"documentation/design/issue-31-design.md\", \"target_kind\": \"append_row\", \"summary\": \"Design note for issue 31\"}"
+    ],
+    "exit": 1,
+    "stdout": "",
+    "stderr": "stage-manifest: <repo>/.blackhole/staged/31/manifest.json: manifest is for issue 31, not 32\n"
+  },
+  {
+    "step": 12,
+    "kind": "run",
+    "name": "stage-manifest",
+    "args": [
+      "append",
+      "--manifest",
+      "<repo>/.blackhole/staged/31/manifest.json",
+      "--issue",
+      "31",
+      "--entry-json",
+      "{\"route\": \"design\", \"sub_mode\": null, \"produced_by\": \"planner\", \"declared_at\": \"<ts>\", \"staged_path\": \"x\", \"target_path\": \"y\", \"target_kind\": \"replace\", \"summary\": \"z\"}"
+    ],
+    "exit": 1,
+    "stdout": "",
+    "stderr": "stage-manifest: <repo>/.blackhole/staged/31/manifest.json: refused entry: target_kind must be \"new_file\" or \"append_row\", got \"replace\"\n"
+  }
+]
