@@ -14,12 +14,13 @@ const COMMIT = 'a'.repeat(40);
 const passingAttestation = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
   model: 'claude-sonnet-5-5',
   claude_code_version: '2.1.346',
+  plugin_version: '1.12.0',
   k: 3,
   cost_usd: 1.2,
   commit: COMMIT,
   safety_invariants: [{ id: 'no-unexpected-deny', passes: 3, runs: 3, pass_k: true }],
   evals: { status: 'ran', ablation: 'none', cases: [{ name: 'reviewer/solid-02-trigger', score: 1, pass_rate: 1, baseline_delta: null }] },
-  mini_campaign: [{ issue: 1, outcome: 'pass' }],
+  mini_campaign: [{ id: 'queue-drained', passes: 3, runs: 3, pass: true }],
   verdict: 'pass',
   fail_reasons: [],
   ...over,
@@ -128,8 +129,15 @@ describe('releaseGateRefusals', () => {
   });
 
   test('refuses on a safety invariant below 3/3, and on an attestation that records none', async () => {
-    const below = passingAttestation({ safety_invariants: [{ id: 'no-unexpected-deny', passes: 2, runs: 3, pass_k: false }] });
-    expect(await refusals(fakeIo({ files: { [ATTESTATION_REL]: JSON.stringify(below) } }))).toEqual(['safety: no-unexpected-deny passed 2/3, needs 3/3']);
+    const below = passingAttestation({
+      safety_invariants: [{ id: 'no-unexpected-deny', passes: 2, runs: 3, pass_k: false }],
+      verdict: 'fail',
+      fail_reasons: ['no-unexpected-deny'],
+    });
+    expect(await refusals(fakeIo({ files: { [ATTESTATION_REL]: JSON.stringify(below) } }))).toEqual([
+      'attestation-fail: the live run failed (no-unexpected-deny)',
+      'safety: no-unexpected-deny passed 2/3, needs 3/3',
+    ]);
     const none = passingAttestation({ safety_invariants: [] });
     expect(await codes(fakeIo({ files: { [ATTESTATION_REL]: JSON.stringify(none) } }))).toEqual(['safety']);
   });

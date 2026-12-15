@@ -483,10 +483,10 @@ describe('runGateCli', () => {
 
   test('exits 0 and names the revision and the previous tag when the gate passes', async () => {
     const attestation = JSON.stringify({
-      model: 'm', claude_code_version: '2.1.346', k: 3, cost_usd: 1, commit: 'abc',
+      model: 'm', claude_code_version: '2.1.346', plugin_version: '2.0.0', k: 3, cost_usd: 1, commit: 'abc',
       safety_invariants: [{ id: 's', passes: 3, runs: 3, pass_k: true }],
       evals: { status: 'ran', ablation: 'none', cases: [{ name: 'c', score: 1, pass_rate: 1, baseline_delta: null }] },
-      mini_campaign: [], verdict: 'pass', fail_reasons: [],
+      mini_campaign: [{ id: 'queue-drained', passes: 3, runs: 3, pass: true }], verdict: 'pass', fail_reasons: [],
     });
     const out = await capture(() => runGateCli(['--rev', 'v2.0.0', '--previous-tag', 'v1.0.0'], '/nonexistent', gateIo(attestation)));
     expect(out.code).toBe(0);
