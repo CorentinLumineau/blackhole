@@ -1,0 +1,53 @@
+{
+  "id": "campaign-state-migrations",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [
+    {
+      "run": "config-migrate",
+      "args": [
+        "--campaign-dir",
+        ".blackhole"
+      ]
+    },
+    {
+      "run": "queue-migrate",
+      "args": [
+        "--campaign-dir",
+        ".blackhole",
+        "--apply"
+      ]
+    },
+    {
+      "run": "decision-journal",
+      "args": [
+        "--campaign-dir",
+        ".blackhole",
+        "--json"
+      ]
+    }
+  ],
+  "outputs": [
+    ".blackhole/config.json"
+  ],
+  "assert": [
+    {
+      "golden": "outputs.json",
+      "covers": [
+        "script:config-migrate"
+      ]
+    },
+    {
+      "golden": "queue.json",
+      "covers": [
+        "script:queue-migrate"
+      ]
+    },
+    {
+      "golden": "trace.json",
+      "covers": [
+        "script:decision-journal"
+      ]
+    }
+  ]
+}

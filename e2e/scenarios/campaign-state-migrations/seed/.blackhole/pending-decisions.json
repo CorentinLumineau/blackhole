@@ -1,0 +1,25 @@
+{
+  "next_id": 2,
+  "decisions": [
+    {
+      "id": "PD-1",
+      "question": "#22: keep the backoff cap at 30 s?",
+      "options": [
+        {
+          "label": "keep 30 s",
+          "consequence": "no change"
+        },
+        {
+          "label": "raise to 60 s",
+          "consequence": "slower retries"
+        }
+      ],
+      "recommended": 0,
+      "evidence": "retry storms seen at 10 s",
+      "blocks": [
+        22
+      ],
+      "created_at": "2026-01-02T00:00:00Z"
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+[
+  {
+    "step": 1,
+    "kind": "run",
+    "name": "config-migrate",
+    "args": [
+      "--campaign-dir",
+      ".blackhole"
+    ],
+    "exit": 0,
+    "stdout": "config migrated: removed auto_sync\nconfig migrated: removed kaizen.loop_interval (was 9)\nconfig migrated: added wave_scheduling.pr_sizing={\"mode\":\"issue\"}\n"
+  },
+  {
+    "step": 2,
+    "kind": "run",
+    "name": "queue-migrate",
+    "args": [
+      "--campaign-dir",
+      ".blackhole",
+      "--apply"
+    ],
+    "exit": 0,
+    "stdout": "#21 status: done -> merged\n#21 phase: loop -> done\n#22 status: in-review -> in-flight\n#23 status: excluded -> blocked\nqueue-migrate: 3 entries migrated, 0 dropped from user_queue_order\n"
+  },
+  {
+    "step": 3,
+    "kind": "run",
+    "name": "decision-journal",
+    "args": [
+      "--campaign-dir",
+      ".blackhole",
+      "--json"
+    ],
+    "exit": 0,
+    "stdout": "{\n  \"records\": [\n    {\n      \"id\": \"parked:PD-1\",\n      \"kind\": \"parked\",\n      \"at\": \"<ts>\",\n      \"actor\": \"orchestrator\",\n      \"refs\": {\n        \"issues\": [\n          22\n        ],\n        \"prs\": []\n      },\n      \"text\": \"#22: keep the backoff cap at 30 s?\",\n      \"reason\": \"retry storms seen at 10 s\",\n      \"outcome\": \"open\",\n      \"pareto\": null,\n      \"source\": {\n        \"store\": \"pending-decisions.json\",\n        \"locator\": \"PD-1\"\n      },\n      \"repo\": \"acme/widgets\"\n    }\n  ],\n  \"skipped\": 0\n}\n"
+  }
+]

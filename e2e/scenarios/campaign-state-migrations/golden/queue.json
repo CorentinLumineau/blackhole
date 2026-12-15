@@ -1,0 +1,81 @@
+{
+  "issues": {
+    "21": {
+      "title": "Parse the retry header",
+      "phase": "done",
+      "status": "merged",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": 31,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/sync/**"
+      ],
+      "size": null,
+      "labels": [
+        "enhancement"
+      ],
+      "milestone": null,
+      "notes": "merged by the owner"
+    },
+    "22": {
+      "title": "Back off on retry",
+      "phase": "review",
+      "status": "in-flight",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": 32,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/sync/**"
+      ],
+      "size": null,
+      "labels": [
+        "enhancement"
+      ],
+      "milestone": null,
+      "notes": "auto-sync ingest"
+    },
+    "23": {
+      "title": "Retry the retry",
+      "phase": "handle",
+      "status": "blocked",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/sync/**"
+      ],
+      "size": null,
+      "labels": [
+        "enhancement"
+      ],
+      "milestone": null,
+      "notes": "awaiting-user-clarification: legacy status excluded, confirm whether it rejoins the campaign; duplicate of #21"
+    },
+    "24": {
+      "title": "Document the CLI flags",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/sync/**"
+      ],
+      "size": null,
+      "labels": [
+        "enhancement"
+      ],
+      "milestone": null,
+      "notes": "auto-sync ingest"
+    }
+  },
+  "refreshed_at": "<ts>"
+}
