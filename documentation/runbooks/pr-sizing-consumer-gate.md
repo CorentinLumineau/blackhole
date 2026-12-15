@@ -88,6 +88,26 @@ hourly calls. GitHub and Gitea report lines and files; GitLab does not, so those
 sums cover only the PRs that were read and one stderr line says how many failed. A missing `config.json`, a config without `repo` or a failed PR-list read exits 1
 rather than printing an empty table.
 
+### One pilot against its period
+
+An initiative whose milestone PRs merged from other heads (for example `claude/<slug>-m<N>`) is not
+recognised by the `initiative/` prefix alone. Name it, optionally with a window:
+
+```bash
+bun run scripts/pilot-comparison.ts --initiative backlog-sweep-2026-12 [--since <ISO>] [--until <ISO>]
+```
+
+`--initiative <slug>` counts a merged PR as the pilot when its head is `[<lane>/]<slug>-m<N>` or a queue
+entry with that `initiative` points at it. `--since` and `--until` bound `mergedAt` (inclusive); with
+`--initiative` and neither flag the window is the pilot PRs' first to last merge. Singletons are the
+merged PRs in the window that are neither the pilot's nor another initiative's. The table opens with a
+line naming the initiative and the window, and the JSON carries it as `scope`. The forge adapter cannot
+filter by date, so the window is applied client-side to the newest 300 PRs (`--read-cap <n>` changes it)
+and the header says so; only the PRs inside the window get the per-PR reads. When the listing is full
+and its oldest merged PR is newer than the window start (for a derived window: no PR older than the
+oldest pilot PR was listed), PRs inside the window were never read, so the reader exits 1 and names
+`--read-cap` instead of printing low counts. Without these flags the output is unchanged.
+
 The table is evidence only. It does not change `wave_scheduling.pr_sizing.mode` and records no
 owner decision; the owner reads it before deciding whether to leave `mode: issue`.
 

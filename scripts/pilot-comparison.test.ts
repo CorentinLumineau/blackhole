@@ -3,7 +3,7 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { computePrSizingEscapeRate } from './lib/campaign-status/pr-sizing-escape.ts';
 import type { ForgeAdapter, ForgeCheck, ForgePr } from './lib/forge-adapter/types.ts';
-import { buildComparison, pilotFactsFromForge, renderComparison, type PilotPrFact } from './lib/pilot-comparison.ts';
+import { buildComparison, pilotFactsFromForge, renderComparison, scopePrs, type PilotPrFact } from './lib/pilot-comparison.ts';
 import { withTempDir, withTempDirAsync } from './lib/test-fixtures.ts';
 import { runForgeMode } from './pilot-comparison.ts';
 
@@ -257,4 +257,149 @@ describe('runbook contract', () => {
     const body = doc.slice(start);
     for (const needle of ['pilot-comparison.ts', 'gh pr list', 'consumer_gate_ready', 'pr_sizing.mode', 'campaign-dir']) expect(body).toContain(needle);
   });
+});
+
+describe('initiative scope', () => {
+  const emptyInputs = { queue: { issues: {} }, ledger: { findings: [] } };
+  const scopedPrs = [
+    pr({ number: 1, headRefName: 'claude/sweep-m1', mergedAt: '2026-12-02T00:00:00Z', additions: 40, deletions: 0 }),
+    pr({ number: 2, headRefName: 'initiative/sweep-m2', mergedAt: '2026-12-04T00:00:00Z', additions: 60, deletions: 0 }),
+    pr({ number: 3, headRefName: 'sweep-m3', mergedAt: '2026-12-05T00:00:00Z', additions: 20, deletions: 0 }),
+    pr({ number: 4, headRefName: 'blackhole/issue-4', mergedAt: '2026-12-03T00:00:00Z', additions: 5, deletions: 0 }),
+    pr({ number: 5, headRefName: 'blackhole/issue-5', mergedAt: '2026-11-01T00:00:00Z', additions: 900, deletions: 0 }),
+    pr({ number: 6, headRefName: 'initiative/other-m1', mergedAt: '2026-12-03T00:00:00Z' }),
+    pr({ number: 7, headRefName: 'claude/sweep-m1-extra', mergedAt: '2026-12-03T00:00:00Z', additions: 7, deletions: 0 }),
+    pr({ number: 8, headRefName: 'claude/sweep-milestone', mergedAt: '2026-12-03T00:00:00Z' }),
+  ];
+
+  test('matches lane-prefixed, initiative/ and bare milestone heads, defaulting the window to the pilot span', () => {
+    const t = buildComparison({ prs: scopedPrs, ...emptyInputs, scope: { initiative: 'sweep' } });
+    expect(t.initiative).toMatchObject({ prs: 3, lines: 120 });
+    expect(t.singleton).toMatchObject({ prs: 3, lines: 27 });
+    expect(t.scope).toEqual({ initiative: 'sweep', since: '2026-12-02T00:00:00Z', until: '2026-12-05T00:00:00Z' });
+    expect(buildComparison({ prs: scopedPrs, ...emptyInputs, scope: { since: '2026-12-04T00:00:00Z' } }).scope).toEqual({ initiative: null, since: '2026-12-04T00:00:00Z', until: null });
+  });
+
+  test('a queue entry naming the initiative counts as the pilot, and another initiative is excluded from singletons', () => {
+    const q = { issues: { '9': { status: 'merged', pr: 4, initiative: 'sweep', milestone_id: 'M4' } } };
+    const t = buildComparison({ prs: scopedPrs, queue: q, ledger: emptyInputs.ledger, scope: { initiative: 'sweep' } });
+    expect(t.initiative.prs).toBe(4);
+    expect(t.singleton.prs).toBe(2);
+  });
+
+  test('an explicit window overrides the pilot span and filters on mergedAt', () => {
+    const t = buildComparison({ prs: scopedPrs, ...emptyInputs, scope: { initiative: 'sweep', since: '2026-12-04T00:00:00Z', until: '2026-12-31T00:00:00Z' } });
+    expect(t.initiative.prs).toBe(2);
+    expect(t.singleton.prs).toBe(0);
+    const w = buildComparison({ prs: scopedPrs, ...emptyInputs, scope: { since: '2026-11-01T00:00:00Z', until: '2026-11-30T00:00:00Z' } });
+    expect(w.singleton).toMatchObject({ prs: 1, lines: 900 });
+  });
+
+  test('the slug is matched literally, not as a pattern', () => {
+    const t = buildComparison({ prs: [pr({ number: 1, headRefName: 'claude/swXep-m1' })], ...emptyInputs, scope: { initiative: 'sw.ep' } });
+    expect(t.initiative.prs).toBe(0);
+  });
+
+  test('without a scope the output is unchanged and carries no scope', () => {
+    const t = buildComparison({ prs: scopedPrs, ...emptyInputs });
+    expect('scope' in t).toBe(false);
+    expect(t.initiative.prs).toBe(2);
+    expect(renderComparison(t).startsWith('| group |')).toBe(true);
+  });
+
+  test('the table header names the initiative, the window and the read cap', () => {
+    const t = buildComparison({ prs: scopedPrs, ...emptyInputs, scope: { initiative: 'sweep', readCap: 300 } });
+    const md = renderComparison(t);
+    expect(md.split('\n')[0]).toBe('initiative sweep, merged 2026-12-02T00:00:00Z .. 2026-12-05T00:00:00Z, newest 300 PRs read and filtered client-side');
+    expect(md.split('\n')[1]).toBe('');
+  });
+
+  test('scopePrs works on listed PRs before any per-PR read', () => {
+    const { prs: kept } = scopePrs(scopedPrs, emptyInputs.queue, { initiative: 'sweep' });
+    expect(kept.map((p) => p.number)).toEqual([1, 2, 3, 4, 7, 8]);
+  });
+
+  test('forge mode reads views only for PRs inside the window', async () => {
+    const viewed: number[] = [];
+    const adapter = stubAdapter(async () => [forgePr({ number: 1, headRefName: 'claude/sweep-m1', mergedAt: '2026-12-02T00:00:00Z' }), forgePr({ number: 2, mergedAt: '2026-10-01T00:00:00Z' })], {
+      view: async (n) => (viewed.push(n), forgePr({ number: n })),
+    });
+    await withTempDirAsync('pilot-scope-', async (dir) => {
+      writeFileSync(join(dir, 'config.json'), JSON.stringify({ repo: 'o/r' }));
+      writeFileSync(join(dir, 'queue.json'), JSON.stringify({ issues: {} }));
+      writeFileSync(join(dir, 'findings-ledger.json'), JSON.stringify({ findings: [] }));
+      const out = await runForgeMode(dir, { adapter, scope: { initiative: 'sweep' } });
+      expect(viewed).toEqual([1]);
+      expect(out).toContain('initiative sweep');
+      expect(out).toContain('newest 300 PRs');
+    });
+  });
+
+  test('CLI --initiative with --prs prints the scoped header and JSON scope', () => {
+    withTempDir('pilot-scope-cli-', (dir) => {
+      const files = { prs: join(dir, 'prs.json'), queue: join(dir, 'queue.json'), ledger: join(dir, 'ledger.json') };
+      writeFileSync(files.prs, JSON.stringify(scopedPrs));
+      writeFileSync(files.queue, JSON.stringify({ issues: {} }));
+      writeFileSync(files.ledger, JSON.stringify({ findings: [] }));
+      const base = ['--prs', files.prs, '--queue', files.queue, '--ledger', files.ledger, '--initiative', 'sweep'];
+      const run = (args: string[]) => Bun.spawnSync(['bun', join(root, 'scripts/pilot-comparison.ts'), ...args], { cwd: root });
+      const text = run(base);
+      expect(text.exitCode).toBe(0);
+      expect(text.stdout.toString().split('\n')[0]).toBe('initiative sweep, merged 2026-12-02T00:00:00Z .. 2026-12-05T00:00:00Z');
+      const json = JSON.parse(run([...base, '--since', '2026-12-04T00:00:00Z', '--json']).stdout.toString());
+      expect(json.scope).toEqual({ initiative: 'sweep', since: '2026-12-04T00:00:00Z', until: null });
+      expect(json.initiative.prs).toBe(2);
+      expect(run([...base, '--since', 'not-a-date']).exitCode).toBe(2);
+      expect(run(['--prs', files.prs, '--initiative']).exitCode).toBe(2);
+      for (const bad of ['0', '-3', '1.5', 'x']) expect(run([...base, '--read-cap', bad]).exitCode).toBe(2);
+    });
+  });
+});
+
+describe('truncated listing fails closed', () => {
+  const merged = (number: number, mergedAt: string, headRefName = 'blackhole/issue-1') => forgePr({ number, mergedAt, headRefName });
+  const seedDir = (dir: string) => {
+    writeFileSync(join(dir, 'config.json'), JSON.stringify({ repo: 'o/r' }));
+    writeFileSync(join(dir, 'queue.json'), JSON.stringify({ issues: {} }));
+    writeFileSync(join(dir, 'findings-ledger.json'), JSON.stringify({ findings: [] }));
+  };
+  const listing = [merged(2, '2026-12-06T00:00:00Z'), merged(1, '2026-12-05T00:00:00Z')];
+
+  test('a full listing whose oldest PR is newer than --since is refused and names --read-cap', async () => {
+    await withTempDirAsync('pilot-trunc-', async (dir) => {
+      seedDir(dir);
+      const adapter = stubAdapter(async () => listing);
+      await expect(runForgeMode(dir, { adapter, readCap: 2, scope: { since: '2026-12-01T00:00:00Z' } })).rejects.toThrow(/--read-cap/);
+    });
+  });
+
+  test('a larger --read-cap that the listing does not fill prints the table with the cap used', async () => {
+    await withTempDirAsync('pilot-trunc-', async (dir) => {
+      seedDir(dir);
+      const out = await runForgeMode(dir, { adapter: stubAdapter(async () => listing), readCap: 3, scope: { since: '2026-12-01T00:00:00Z' } });
+      expect(out).toContain('newest 3 PRs read');
+      const json = JSON.parse(await runForgeMode(dir, { adapter: stubAdapter(async () => listing), readCap: 3, json: true, scope: { since: '2026-12-01T00:00:00Z' } }));
+      expect(json.scope.readCap).toBe(3);
+    });
+  });
+
+  test('a full listing that reaches the window start is accepted', async () => {
+    await withTempDirAsync('pilot-trunc-', async (dir) => {
+      seedDir(dir);
+      const out = await runForgeMode(dir, { adapter: stubAdapter(async () => listing), readCap: 2, scope: { since: '2026-12-05T00:00:00Z' } });
+      expect(out).toContain('| singleton | 2 |');
+    });
+  });
+
+  test('a pilot-derived window at the cap boundary is refused, and accepted once an older PR was listed', async () => {
+    await withTempDirAsync('pilot-trunc-', async (dir) => {
+      seedDir(dir);
+      const pilotOldest = [merged(2, '2026-12-06T00:00:00Z'), merged(1, '2026-12-05T00:00:00Z', 'claude/sweep-m1')];
+      await expect(runForgeMode(dir, { adapter: stubAdapter(async () => pilotOldest), readCap: 2, scope: { initiative: 'sweep' } })).rejects.toThrow(/--read-cap/);
+      const older = [...pilotOldest, merged(0, '2026-12-01T00:00:00Z')];
+      const out = await runForgeMode(dir, { adapter: stubAdapter(async () => older), readCap: 3, scope: { initiative: 'sweep' } });
+      expect(out).toContain('| initiative | 1 |');
+    });
+  });
+
 });
