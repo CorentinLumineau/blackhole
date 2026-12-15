@@ -1,0 +1,239 @@
+[
+  {
+    "step": 1,
+    "kind": "run",
+    "name": "forge-scope",
+    "args": [
+      "list-args"
+    ],
+    "exit": 0,
+    "stdout": "--milestone v1.0 --label priority:P1\n"
+  },
+  {
+    "step": 2,
+    "kind": "run",
+    "name": "forge-scope",
+    "args": [
+      "create-args"
+    ],
+    "exit": 0,
+    "stdout": "--milestone v1.0 --label priority:P1 --label blackhole/backlog\n"
+  },
+  {
+    "step": 3,
+    "kind": "run",
+    "name": "forge-scope",
+    "args": [
+      "bad-cmd"
+    ],
+    "exit": 1,
+    "stdout": "",
+    "stderr": "Usage: bun scripts/forge-scope.ts <list-args|create-args>\n"
+  },
+  {
+    "step": 4,
+    "kind": "run",
+    "name": "audit-route",
+    "args": [
+      "route",
+      "--issue-file",
+      ".blackhole/issue-audit.json",
+      "--config-file",
+      ".blackhole/config.json"
+    ],
+    "exit": 0,
+    "stdout": "{\"route\":\"audit\"}\n"
+  },
+  {
+    "step": 5,
+    "kind": "run",
+    "name": "audit-route",
+    "args": [
+      "route",
+      "--issue-file",
+      ".blackhole/issue-feature.json",
+      "--config-file",
+      ".blackhole/config.json"
+    ],
+    "exit": 0,
+    "stdout": "{\"route\":\"feature\"}\n"
+  },
+  {
+    "step": 6,
+    "kind": "run",
+    "name": "audit-route",
+    "args": [
+      "target",
+      "--issue-file",
+      ".blackhole/issue-audit.json",
+      "--config-file",
+      ".blackhole/config.json"
+    ],
+    "exit": 0,
+    "stdout": "{\"skill\":\"sec\",\"mode\":\"deep\",\"repo\":\"acme/widgets\",\"dimension\":\"security\"}\n"
+  },
+  {
+    "step": 7,
+    "kind": "run",
+    "name": "audit-route",
+    "args": [
+      "target",
+      "--issue-file",
+      ".blackhole/issue-feature.json",
+      "--config-file",
+      ".blackhole/config.json"
+    ],
+    "exit": 1,
+    "stdout": "",
+    "stderr": "not an audit issue title: \"feat: add widget export\"\n"
+  },
+  {
+    "step": 8,
+    "kind": "run",
+    "name": "audit-route",
+    "args": [
+      "route",
+      "--issue-file",
+      ".blackhole/issue-audit.json",
+      "--config-file",
+      ".blackhole/config-gitea.json"
+    ],
+    "exit": 1,
+    "stdout": "",
+    "stderr": "the audit route is GitHub-only (campaign forge is gitea): it needs gh pr create --draft and gh issue create\n"
+  },
+  {
+    "step": 9,
+    "kind": "run",
+    "name": "audit-route",
+    "args": [
+      "ledger",
+      "--issue-file",
+      ".blackhole/issue-audit.json",
+      "--config-file",
+      ".blackhole/config.json",
+      "--return-file",
+      ".blackhole/auditor-return.json",
+      "--findings-file",
+      ".blackhole/findings-envelope.json"
+    ],
+    "exit": 0,
+    "stdout": "[{\"vcode\":\"V-AUDIT-04\",\"severity\":\"BLOCK\",\"file\":\"src/auth.ts\",\"line\":null,\"issue_ref\":51,\"pr_ref\":90,\"phase\":\"hunt\",\"status\":\"open\",\"summary\":\"[audit:304701d4d20b9186] security HIGH: Unvalidated redirect target\",\"created_at\":\"<ts>\"}]\n"
+  },
+  {
+    "step": 10,
+    "kind": "git_commit",
+    "name": "feat/issue-31",
+    "args": [
+      "feat(auth): add token helper",
+      "feat/issue-31"
+    ],
+    "exit": 0,
+    "stdout": "<sha:1>"
+  },
+  {
+    "step": 11,
+    "kind": "run",
+    "name": "audit-context",
+    "args": [
+      "--repo-dir",
+      "<repo>",
+      "--base-ref",
+      "HEAD",
+      "--head",
+      "feat/issue-31",
+      "--issue-ref",
+      "31",
+      "--dispatch",
+      "full",
+      "--plan-file",
+      "<repo>/.blackhole/plans/issue-31.md",
+      "--config-file",
+      "<repo>/.blackhole/config.json",
+      "--queue-file",
+      "<repo>/.blackhole/queue.json",
+      "--out",
+      "<repo>/.blackhole/audit-context.json",
+      "--required-modules"
+    ],
+    "exit": 0,
+    "stdout": "{\"required_modules\":[\"10-companion-file-audit.md\",\"25-staged-artifact-carry-audit.md\"]}\n"
+  },
+  {
+    "step": 12,
+    "kind": "run",
+    "name": "audit-context",
+    "args": [
+      "--repo-dir",
+      "<repo>",
+      "--base-ref",
+      "HEAD",
+      "--head",
+      "feat/issue-31",
+      "--issue-ref",
+      "31",
+      "--dispatch",
+      "full",
+      "--plan-file",
+      "<repo>/.blackhole/plans/issue-31.md",
+      "--no-plan-reason",
+      "skipped",
+      "--config-file",
+      "<repo>/.blackhole/config.json",
+      "--queue-file",
+      "<repo>/.blackhole/queue.json"
+    ],
+    "exit": 1,
+    "stdout": "",
+    "stderr": "audit-context: pass exactly one of plan-file or no-plan-reason (a declared absence needs its reason)\n"
+  },
+  {
+    "step": 13,
+    "kind": "run",
+    "name": "audit-context",
+    "args": [
+      "--repo-dir",
+      "<repo>",
+      "--base-ref",
+      "HEAD",
+      "--head",
+      "HEAD",
+      "--issue-ref",
+      "31",
+      "--dispatch",
+      "full",
+      "--plan-file",
+      "<repo>/.blackhole/plans/issue-31.md",
+      "--config-file",
+      "<repo>/.blackhole/config.json",
+      "--queue-file",
+      "<repo>/.blackhole/queue.json"
+    ],
+    "exit": 1,
+    "stdout": "",
+    "stderr": "audit-context: the diff HEAD...HEAD is empty (base equals head?); an empty changedFiles would drop every path trigger — pass the real base ref\n"
+  },
+  {
+    "step": 14,
+    "kind": "run",
+    "name": "release-trailers",
+    "args": [
+      "--repo-root",
+      "<repo>"
+    ],
+    "exit": 0,
+    "stdout": "{\"commits\":1,\"trailers\":[],\"proposal\":{\"bump\":\"none\",\"reason\":\"release.version_bump is at-cut: the cut bumps, not PRs\"}}\n"
+  },
+  {
+    "step": 15,
+    "kind": "run",
+    "name": "release-trailers",
+    "args": [
+      "--bogus",
+      "1"
+    ],
+    "exit": 1,
+    "stdout": "",
+    "stderr": "Unknown argument: --bogus\n"
+  }
+]

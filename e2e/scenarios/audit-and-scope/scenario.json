@@ -1,0 +1,204 @@
+{
+  "id": "audit-and-scope",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "outputs": [
+    ".blackhole/audit-context.json"
+  ],
+  "steps": [
+    {
+      "run": "forge-scope",
+      "args": [
+        "list-args"
+      ]
+    },
+    {
+      "run": "forge-scope",
+      "args": [
+        "create-args"
+      ]
+    },
+    {
+      "run": "forge-scope",
+      "args": [
+        "bad-cmd"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "run": "audit-route",
+      "args": [
+        "route",
+        "--issue-file",
+        ".blackhole/issue-audit.json",
+        "--config-file",
+        ".blackhole/config.json"
+      ]
+    },
+    {
+      "run": "audit-route",
+      "args": [
+        "route",
+        "--issue-file",
+        ".blackhole/issue-feature.json",
+        "--config-file",
+        ".blackhole/config.json"
+      ]
+    },
+    {
+      "run": "audit-route",
+      "args": [
+        "target",
+        "--issue-file",
+        ".blackhole/issue-audit.json",
+        "--config-file",
+        ".blackhole/config.json"
+      ]
+    },
+    {
+      "run": "audit-route",
+      "args": [
+        "target",
+        "--issue-file",
+        ".blackhole/issue-feature.json",
+        "--config-file",
+        ".blackhole/config.json"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "run": "audit-route",
+      "args": [
+        "route",
+        "--issue-file",
+        ".blackhole/issue-audit.json",
+        "--config-file",
+        ".blackhole/config-gitea.json"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "run": "audit-route",
+      "args": [
+        "ledger",
+        "--issue-file",
+        ".blackhole/issue-audit.json",
+        "--config-file",
+        ".blackhole/config.json",
+        "--return-file",
+        ".blackhole/auditor-return.json",
+        "--findings-file",
+        ".blackhole/findings-envelope.json"
+      ]
+    },
+    {
+      "git_commit": "feat(auth): add token helper",
+      "branch": "feat/issue-31",
+      "files": {
+        "scripts/auth-helper.ts": "export const token = 1;\n"
+      }
+    },
+    {
+      "run": "audit-context",
+      "args": [
+        "--repo-dir",
+        "<repo>",
+        "--base-ref",
+        "HEAD",
+        "--head",
+        "feat/issue-31",
+        "--issue-ref",
+        "31",
+        "--dispatch",
+        "full",
+        "--plan-file",
+        "<repo>/.blackhole/plans/issue-31.md",
+        "--config-file",
+        "<repo>/.blackhole/config.json",
+        "--queue-file",
+        "<repo>/.blackhole/queue.json",
+        "--out",
+        "<repo>/.blackhole/audit-context.json",
+        "--required-modules"
+      ]
+    },
+    {
+      "run": "audit-context",
+      "args": [
+        "--repo-dir",
+        "<repo>",
+        "--base-ref",
+        "HEAD",
+        "--head",
+        "feat/issue-31",
+        "--issue-ref",
+        "31",
+        "--dispatch",
+        "full",
+        "--plan-file",
+        "<repo>/.blackhole/plans/issue-31.md",
+        "--no-plan-reason",
+        "skipped",
+        "--config-file",
+        "<repo>/.blackhole/config.json",
+        "--queue-file",
+        "<repo>/.blackhole/queue.json"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "run": "audit-context",
+      "args": [
+        "--repo-dir",
+        "<repo>",
+        "--base-ref",
+        "HEAD",
+        "--head",
+        "HEAD",
+        "--issue-ref",
+        "31",
+        "--dispatch",
+        "full",
+        "--plan-file",
+        "<repo>/.blackhole/plans/issue-31.md",
+        "--config-file",
+        "<repo>/.blackhole/config.json",
+        "--queue-file",
+        "<repo>/.blackhole/queue.json"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "run": "release-trailers",
+      "args": [
+        "--repo-root",
+        "<repo>"
+      ]
+    },
+    {
+      "run": "release-trailers",
+      "args": [
+        "--bogus",
+        "1"
+      ],
+      "expect_exit": 1
+    }
+  ],
+  "assert": [
+    {
+      "golden": "trace.json",
+      "covers": [
+        "script:forge-scope",
+        "script:audit-route",
+        "script:audit-context",
+        "script:release-trailers"
+      ]
+    },
+    {
+      "golden": "outputs.json",
+      "covers": [
+        "script:audit-context"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "contract_version": "1.0.0",
+  "findings": [
+    {
+      "id": "SEC-1",
+      "dimension": "security",
+      "severity": "HIGH",
+      "title": "Unvalidated redirect target",
+      "file": "src/auth.ts",
+      "evidence": "redirect(req.query.next)",
+      "remediation": "Restrict redirect targets to relative paths",
+      "dedup_key": "sec-unvalidated-redirect"
+    },
+    {
+      "id": "SEC-2",
+      "dimension": "security",
+      "severity": "MEDIUM",
+      "title": "Already tracked header check",
+      "file": "src/headers.ts",
+      "evidence": "missing CSP header",
+      "remediation": "Add CSP header",
+      "dedup_key": "sec-missing-csp"
+    }
+  ]
+}

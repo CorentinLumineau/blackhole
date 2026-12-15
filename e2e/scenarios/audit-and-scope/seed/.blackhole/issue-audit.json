@@ -1,0 +1,9 @@
+{
+  "number": 51,
+  "title": "[audit] sec deep — widgets (run 1)",
+  "body": "dimension: security\nrepo: acme/widgets\n",
+  "labels": [
+    { "name": "audit" },
+    { "name": "blackhole/backlog" }
+  ]
+}
