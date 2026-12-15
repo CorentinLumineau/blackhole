@@ -1,0 +1,249 @@
+[
+  {
+    "step": 1,
+    "kind": "run",
+    "name": "unharnessed-worker",
+    "args": [
+      "--role",
+      "reviewer",
+      "--prompt",
+      "Review PR 7.",
+      "--cwd",
+      "<repo>",
+      "--plugin-root",
+      "<repo>/.blackhole/plugin",
+      "--dry-run"
+    ],
+    "exit": 0,
+    "stdout": "{\n  \"bin\": \"unharnessed\",\n  \"args\": [\n    \"-p\",\n    \"--cwd\",\n    \"<repo>\",\n    \"--no-session\",\n    \"--thinking\",\n    \"high\",\n    \"--append-system-prompt\",\n    \"# Blackhole worker on Unharnessed (reviewer)\\n\\nYou are the Blackhole `reviewer` worker, running as a headless Unharnessed child session started by the campaign orchestrator.\\nPlugin root: `<repo>/.blackhole/plugin` (also exported as `BLACKHOLE_PLUGIN_ROOT`). Resolve every Blackhole path your instructions cite\\n(`references/`, `rules/`, `skills/`, `agents/`, `scripts/`) against it; run scripts as `bun run \\\"$BLACKHOLE_PLUGIN_ROOT\\\"/scripts/<name>.ts`.\\nYour tools are the Python REPL and its `bash()` function: read, search and edit files through them.\\nNobody reads this session: never ask the user a question; return the blocker in your result instead.\\nYou cannot spawn subagents; do your role's work yourself.\\nYour role is read-only: do not create, edit or delete files outside the paths your instructions explicitly allow.\\nEnd with your role's result exactly as your instructions specify (the JSON return schema): the orchestrator parses your final message.\\n\\nReview the pull request and report findings.\\n\",\n    \"--\",\n    \"Review PR 7.\"\n  ],\n  \"env\": {\n    \"BLACKHOLE_PLUGIN_ROOT\": \"<repo>/.blackhole/plugin\",\n    \"BLACKHOLE_WORKER_ROLE\": \"reviewer\"\n  },\n  \"agentFile\": \"<repo>/.blackhole/plugin/agents/reviewer.md\"\n}\n"
+  },
+  {
+    "step": 2,
+    "kind": "run",
+    "name": "unharnessed-worker",
+    "args": [
+      "--role",
+      "implementer",
+      "--prompt-file",
+      "<repo>/.blackhole/inputs/prompt.txt",
+      "--cwd",
+      "<repo>",
+      "--plugin-root",
+      "<repo>/.blackhole/plugin",
+      "--model",
+      "acme/coder-1",
+      "--thinking",
+      "low",
+      "--keep-session",
+      "--dry-run"
+    ],
+    "exit": 0,
+    "stdout": "{\n  \"bin\": \"unharnessed\",\n  \"args\": [\n    \"-p\",\n    \"--cwd\",\n    \"<repo>\",\n    \"--model\",\n    \"acme/coder-1\",\n    \"--thinking\",\n    \"low\",\n    \"--append-system-prompt\",\n    \"# Blackhole worker on Unharnessed (implementer)\\n\\nYou are the Blackhole `implementer` worker, running as a headless Unharnessed child session started by the campaign orchestrator.\\nPlugin root: `<repo>/.blackhole/plugin` (also exported as `BLACKHOLE_PLUGIN_ROOT`). Resolve every Blackhole path your instructions cite\\n(`references/`, `rules/`, `skills/`, `agents/`, `scripts/`) against it; run scripts as `bun run \\\"$BLACKHOLE_PLUGIN_ROOT\\\"/scripts/<name>.ts`.\\nYour tools are the Python REPL and its `bash()` function: read, search and edit files through them.\\nNobody reads this session: never ask the user a question; return the blocker in your result instead.\\nYou cannot spawn subagents; do your role's work yourself.\\nWrite only inside the worktree and the paths your instructions name.\\nEnd with your role's result exactly as your instructions specify (the JSON return schema): the orchestrator parses your final message.\\n\\nImplement the planned change in the worktree.\\n\",\n    \"--\",\n    \"Implement issue 31 per its plan.\\n\"\n  ],\n  \"env\": {\n    \"BLACKHOLE_PLUGIN_ROOT\": \"<repo>/.blackhole/plugin\",\n    \"BLACKHOLE_WORKER_ROLE\": \"implementer\"\n  },\n  \"agentFile\": \"<repo>/.blackhole/plugin/.claude/agents/implementer.md\"\n}\n"
+  },
+  {
+    "step": 3,
+    "kind": "run",
+    "name": "unharnessed-worker",
+    "args": [
+      "--role",
+      "reviewer",
+      "--prompt",
+      "x",
+      "--bogus",
+      "1"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "unknown flag(s): --bogus\nusage: unharnessed-worker.ts --role <coordinator|orchestrator|planner|implementer|reviewer|router|investigator|hunter|auditor> (--prompt <text> | --prompt-file <path>) [--cwd <dir>] [--model <provider/id>] [--thinking <off|minimal|low|medium|high|xhigh|max>] [--out <file>] [--plugin-root <dir>] [--keep-session] [--dry-run]\n"
+  },
+  {
+    "step": 4,
+    "kind": "run",
+    "name": "unharnessed-worker",
+    "args": [
+      "--role",
+      "janitor",
+      "--prompt",
+      "x"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "--role must be one of coordinator, orchestrator, planner, implementer, reviewer, router, investigator, hunter, auditor\nusage: unharnessed-worker.ts --role <coordinator|orchestrator|planner|implementer|reviewer|router|investigator|hunter|auditor> (--prompt <text> | --prompt-file <path>) [--cwd <dir>] [--model <provider/id>] [--thinking <off|minimal|low|medium|high|xhigh|max>] [--out <file>] [--plugin-root <dir>] [--keep-session] [--dry-run]\n"
+  },
+  {
+    "step": 5,
+    "kind": "run",
+    "name": "unharnessed-worker",
+    "args": [
+      "--role",
+      "reviewer",
+      "--prompt",
+      "x",
+      "--thinking",
+      "extreme"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "--thinking must be one of off, minimal, low, medium, high, xhigh, max\nusage: unharnessed-worker.ts --role <coordinator|orchestrator|planner|implementer|reviewer|router|investigator|hunter|auditor> (--prompt <text> | --prompt-file <path>) [--cwd <dir>] [--model <provider/id>] [--thinking <off|minimal|low|medium|high|xhigh|max>] [--out <file>] [--plugin-root <dir>] [--keep-session] [--dry-run]\n"
+  },
+  {
+    "step": 6,
+    "kind": "run",
+    "name": "unharnessed-worker",
+    "args": [
+      "--role",
+      "reviewer",
+      "--prompt",
+      "x",
+      "--cwd"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "--cwd needs a value\nusage: unharnessed-worker.ts --role <coordinator|orchestrator|planner|implementer|reviewer|router|investigator|hunter|auditor> (--prompt <text> | --prompt-file <path>) [--cwd <dir>] [--model <provider/id>] [--thinking <off|minimal|low|medium|high|xhigh|max>] [--out <file>] [--plugin-root <dir>] [--keep-session] [--dry-run]\n"
+  },
+  {
+    "step": 7,
+    "kind": "run",
+    "name": "unharnessed-worker",
+    "args": [
+      "--role",
+      "reviewer",
+      "--prompt",
+      "x",
+      "--prompt-file",
+      "<repo>/.blackhole/inputs/prompt.txt"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "pass --prompt or --prompt-file, not both\nusage: unharnessed-worker.ts --role <coordinator|orchestrator|planner|implementer|reviewer|router|investigator|hunter|auditor> (--prompt <text> | --prompt-file <path>) [--cwd <dir>] [--model <provider/id>] [--thinking <off|minimal|low|medium|high|xhigh|max>] [--out <file>] [--plugin-root <dir>] [--keep-session] [--dry-run]\n"
+  },
+  {
+    "step": 8,
+    "kind": "run",
+    "name": "unharnessed-worker",
+    "args": [
+      "--role",
+      "reviewer"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "missing --prompt or --prompt-file\nusage: unharnessed-worker.ts --role <coordinator|orchestrator|planner|implementer|reviewer|router|investigator|hunter|auditor> (--prompt <text> | --prompt-file <path>) [--cwd <dir>] [--model <provider/id>] [--thinking <off|minimal|low|medium|high|xhigh|max>] [--out <file>] [--plugin-root <dir>] [--keep-session] [--dry-run]\n"
+  },
+  {
+    "step": 9,
+    "kind": "run",
+    "name": "unharnessed-worker",
+    "args": [
+      "--role",
+      "reviewer",
+      "--prompt",
+      "   "
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "the prompt is empty\nusage: unharnessed-worker.ts --role <coordinator|orchestrator|planner|implementer|reviewer|router|investigator|hunter|auditor> (--prompt <text> | --prompt-file <path>) [--cwd <dir>] [--model <provider/id>] [--thinking <off|minimal|low|medium|high|xhigh|max>] [--out <file>] [--plugin-root <dir>] [--keep-session] [--dry-run]\n"
+  },
+  {
+    "step": 10,
+    "kind": "run",
+    "name": "unharnessed-worker",
+    "args": [
+      "--role",
+      "auditor",
+      "--prompt",
+      "x",
+      "--plugin-root",
+      "<repo>/.blackhole/plugin",
+      "--dry-run"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "no auditor.md agent file under <repo>/.blackhole/plugin (looked in agents/, .cursor/agents/, .claude/agents/)\nusage: unharnessed-worker.ts --role <coordinator|orchestrator|planner|implementer|reviewer|router|investigator|hunter|auditor> (--prompt <text> | --prompt-file <path>) [--cwd <dir>] [--model <provider/id>] [--thinking <off|minimal|low|medium|high|xhigh|max>] [--out <file>] [--plugin-root <dir>] [--keep-session] [--dry-run]\n"
+  },
+  {
+    "step": 11,
+    "kind": "run",
+    "name": "unharnessed-worker",
+    "args": [
+      "--role",
+      "reviewer",
+      "--prompt",
+      "x",
+      "--plugin-root",
+      "<repo>/.blackhole/plugin",
+      "--cwd",
+      "<repo>/no-such-dir",
+      "--dry-run"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "--cwd does not exist: <repo>/no-such-dir\nusage: unharnessed-worker.ts --role <coordinator|orchestrator|planner|implementer|reviewer|router|investigator|hunter|auditor> (--prompt <text> | --prompt-file <path>) [--cwd <dir>] [--model <provider/id>] [--thinking <off|minimal|low|medium|high|xhigh|max>] [--out <file>] [--plugin-root <dir>] [--keep-session] [--dry-run]\n"
+  },
+  {
+    "step": 12,
+    "kind": "run",
+    "name": "state-branch",
+    "args": [
+      "pull"
+    ],
+    "exit": 0,
+    "stdout": "State: no blackhole/state branch on origin; starting from local state.\n"
+  },
+  {
+    "step": 13,
+    "kind": "run",
+    "name": "state-branch",
+    "args": [
+      "fetch"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "Usage: bun run scripts/state-branch.ts push [--message <text>] [--remote <name>]\n       bun run scripts/state-branch.ts pull [--force] [--remote <name>]\n"
+  },
+  {
+    "step": 14,
+    "kind": "run",
+    "name": "state-branch",
+    "args": [
+      "pull",
+      "--bogus"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "Usage: bun run scripts/state-branch.ts push [--message <text>] [--remote <name>]\n       bun run scripts/state-branch.ts pull [--force] [--remote <name>]\n"
+  },
+  {
+    "step": 15,
+    "kind": "run",
+    "name": "plugin-update-signal",
+    "args": [
+      "--plugin-root"
+    ],
+    "exit": 1,
+    "stdout": "",
+    "stderr": "--plugin-root requires a directory path\n"
+  },
+  {
+    "step": 16,
+    "kind": "run",
+    "name": "plugin-update-signal",
+    "args": [
+      "--plugin-root",
+      "<repo>/no-such-dir"
+    ],
+    "exit": 1,
+    "stdout": "",
+    "stderr": "--plugin-root is not an existing directory: <repo>/no-such-dir\n"
+  },
+  {
+    "step": 17,
+    "kind": "run",
+    "name": "plugin-update-signal",
+    "args": [
+      "--remote"
+    ],
+    "exit": 1,
+    "stdout": "",
+    "stderr": "--remote requires a git remote URL or path\n"
+  }
+]

@@ -1,0 +1,197 @@
+{
+  "id": "worker-and-state-cli",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "origin": ".",
+  "steps": [
+    {
+      "run": "unharnessed-worker",
+      "args": [
+        "--role",
+        "reviewer",
+        "--prompt",
+        "Review PR 7.",
+        "--cwd",
+        "<repo>",
+        "--plugin-root",
+        "<repo>/.blackhole/plugin",
+        "--dry-run"
+      ]
+    },
+    {
+      "run": "unharnessed-worker",
+      "args": [
+        "--role",
+        "implementer",
+        "--prompt-file",
+        "<repo>/.blackhole/inputs/prompt.txt",
+        "--cwd",
+        "<repo>",
+        "--plugin-root",
+        "<repo>/.blackhole/plugin",
+        "--model",
+        "acme/coder-1",
+        "--thinking",
+        "low",
+        "--keep-session",
+        "--dry-run"
+      ]
+    },
+    {
+      "run": "unharnessed-worker",
+      "args": [
+        "--role",
+        "reviewer",
+        "--prompt",
+        "x",
+        "--bogus",
+        "1"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "unharnessed-worker",
+      "args": [
+        "--role",
+        "janitor",
+        "--prompt",
+        "x"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "unharnessed-worker",
+      "args": [
+        "--role",
+        "reviewer",
+        "--prompt",
+        "x",
+        "--thinking",
+        "extreme"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "unharnessed-worker",
+      "args": [
+        "--role",
+        "reviewer",
+        "--prompt",
+        "x",
+        "--cwd"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "unharnessed-worker",
+      "args": [
+        "--role",
+        "reviewer",
+        "--prompt",
+        "x",
+        "--prompt-file",
+        "<repo>/.blackhole/inputs/prompt.txt"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "unharnessed-worker",
+      "args": [
+        "--role",
+        "reviewer"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "unharnessed-worker",
+      "args": [
+        "--role",
+        "reviewer",
+        "--prompt",
+        "   "
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "unharnessed-worker",
+      "args": [
+        "--role",
+        "auditor",
+        "--prompt",
+        "x",
+        "--plugin-root",
+        "<repo>/.blackhole/plugin",
+        "--dry-run"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "unharnessed-worker",
+      "args": [
+        "--role",
+        "reviewer",
+        "--prompt",
+        "x",
+        "--plugin-root",
+        "<repo>/.blackhole/plugin",
+        "--cwd",
+        "<repo>/no-such-dir",
+        "--dry-run"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "state-branch",
+      "args": [
+        "pull"
+      ]
+    },
+    {
+      "run": "state-branch",
+      "args": [
+        "fetch"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "state-branch",
+      "args": [
+        "pull",
+        "--bogus"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "plugin-update-signal",
+      "args": [
+        "--plugin-root"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "run": "plugin-update-signal",
+      "args": [
+        "--plugin-root",
+        "<repo>/no-such-dir"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "run": "plugin-update-signal",
+      "args": [
+        "--remote"
+      ],
+      "expect_exit": 1
+    }
+  ],
+  "assert": [
+    {
+      "golden": "trace.json",
+      "covers": [
+        "script:unharnessed-worker",
+        "script:state-branch",
+        "script:plugin-update-signal"
+      ]
+    }
+  ]
+}
