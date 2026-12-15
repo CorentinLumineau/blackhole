@@ -87,6 +87,16 @@ the normaliser is unstable and the fix goes there before any golden is committed
   `Golden: <id> — <reason>`, for example `Golden: grouped-dispatch — one PR now closes both wave issues`. The reason
   must be non-empty and say why the behaviour change is intended. pr-lint fails naming each id that lacks its line.
 
+## Build-tree load check (T4)
+
+`scripts/checks/target-conformance.check.ts` (V-TARGET-01, run by `bun run verify` on every OS) loads each tree in
+`COMMITTED_TARGET_TREES` through `scripts/lib/eval/target-conformance.ts`: every agent in `src/agents/` and every
+skill (`blackhole`, `shadcn`, each `src/skills/<name>/`) must resolve in the tree and declare its own name, the
+hook `patterns/file-patterns.json` must ship (its content is `hooks.check.ts`'s), and a shipped `hooks.json` must parse with
+its `${CLAUDE_PLUGIN_ROOT}/...` references resolving. A deleted agent file fails as
+`<tree>: missing declared agent <path>`. A new target needs a `TARGET_SMOKE_SPECS` entry; set `skillsRoot`,
+`hooksDir` and `agentExt` to what the tree ships.
+
 ## Add a scenario
 
 1. Create `e2e/scenarios/<id>/` with `scenario.json` and `seed/` (`.blackhole/config.json`, `forge.json`).

@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { COMMITTED_TARGET_TREES, type CommittedTargetTree } from './lib/build/paths.ts';
 import {
-  allTargetConformanceErrors, targetConformanceErrors, TARGET_SMOKE_SPECS, type TargetSmokeSpec,
+  allTargetConformanceErrors, declaredTargetAssets, targetConformanceErrors, TARGET_SMOKE_SPECS, type TargetSmokeSpec,
 } from './lib/eval/target-conformance.ts';
 import { withTempDir } from './lib/test-fixtures.ts';
 import { runChecks } from './checks/target-conformance.check.ts';
@@ -83,10 +83,111 @@ describe('targetConformanceErrors', () => {
     }));
 });
 
+const agentDoc = (name: string) => `---\nname: ${name}\ndescription: d\n---\nbody\n`;
+const loadSpec: TargetSmokeSpec = { ...spec, skillsRoot: 'plugins/blackhole-demo/skills', hooksDir: 'plugins/blackhole-demo/hooks' };
+const declared = { agents: ['implementer', 'router'], skills: ['blackhole', 'pareto'] };
+const loadFixture = (fn: (repo: string) => void) =>
+  fixture((repo) => {
+    write(repo, 'plugins/blackhole-demo/agents/implementer.md', agentDoc('implementer'));
+    write(repo, 'plugins/blackhole-demo/agents/router.md', agentDoc('router'));
+    write(repo, 'plugins/blackhole-demo/skills/pareto/SKILL.md', '---\nname: pareto\ndescription: d\n---\n');
+    write(repo, 'plugins/blackhole-demo/hooks/patterns/file-patterns.json', '{"sensitiveFiles":[{"id":"env","pattern":"\\\\.env$","flags":"i"}]}');
+    fn(repo);
+  });
+
+describe('declared agents, skills and hooks load from a built tree', () => {
+  test('passes a tree carrying every declared asset', () =>
+    loadFixture((repo) => expect(targetConformanceErrors(repo, tree, loadSpec, declared)).toEqual([])));
+
+  test('deleting one agent file fails, naming the tree and the file', () =>
+    loadFixture((repo) => {
+      fs.rmSync(path.join(repo, 'plugins/blackhole-demo/agents/router.md'));
+      expect(targetConformanceErrors(repo, tree, loadSpec, declared)).toEqual(['demo: missing declared agent plugins/blackhole-demo/agents/router.md']);
+    }));
+
+  test('fails an agent that is empty or declares another name', () =>
+    loadFixture((repo) => {
+      write(repo, 'plugins/blackhole-demo/agents/implementer.md', '  \n');
+      write(repo, 'plugins/blackhole-demo/agents/router.md', agentDoc('other'));
+      expect(targetConformanceErrors(repo, tree, loadSpec, declared)).toEqual([
+        'demo: empty declared agent plugins/blackhole-demo/agents/implementer.md',
+        'demo: declared agent plugins/blackhole-demo/agents/router.md frontmatter name must be router',
+      ]);
+    }));
+
+  test('reads a yaml agent by its extension', () =>
+    loadFixture((repo) => {
+      write(repo, 'plugins/blackhole-demo/agents/router.yaml', 'name: router\n');
+      write(repo, 'plugins/blackhole-demo/agents/implementer.yaml', 'name: wrong\n');
+      expect(targetConformanceErrors(repo, tree, { ...loadSpec, agentExt: '.yaml' }, declared)).toEqual([
+        'demo: declared agent plugins/blackhole-demo/agents/implementer.yaml frontmatter name must be implementer',
+      ]);
+    }));
+
+  test('fails a missing skill and a skill that declares another name', () =>
+    loadFixture((repo) => {
+      write(repo, 'plugins/blackhole-demo/skills/pareto/SKILL.md', '---\nname: other\n---\n');
+      const two = { ...declared, skills: ['blackhole', 'pareto', 'shadcn'] };
+      expect(targetConformanceErrors(repo, tree, loadSpec, two).sort()).toEqual([
+        'demo: declared skill plugins/blackhole-demo/skills/pareto/SKILL.md frontmatter name must be pareto',
+        'demo: missing declared skill plugins/blackhole-demo/skills/shadcn/SKILL.md',
+      ]);
+    }));
+
+  test('a missing blackhole skill entry yields exactly one SKILL.md error', () =>
+    loadFixture((repo) => {
+      fs.rmSync(path.join(repo, 'plugins/blackhole-demo/skills/blackhole/SKILL.md'));
+      const errs = targetConformanceErrors(repo, tree, loadSpec, declared).filter((e) => e.includes('blackhole/SKILL.md'));
+      expect(errs).toEqual(['demo: missing skill entry plugins/blackhole-demo/skills/blackhole/SKILL.md']);
+    }));
+
+  test('fails a missing hook patterns file', () =>
+    loadFixture((repo) => {
+      const file = 'plugins/blackhole-demo/hooks/patterns/file-patterns.json';
+      fs.rmSync(path.join(repo, file));
+      expect(targetConformanceErrors(repo, tree, loadSpec, declared)).toEqual([`demo: missing hook file ${file}`]);
+    }));
+
+  test('fails an unparsable hooks.json', () =>
+    loadFixture((repo) => {
+      write(repo, 'plugins/blackhole-demo/hooks/hooks.json', '{not json');
+      expect(targetConformanceErrors(repo, tree, loadSpec, declared)).toEqual([expect.stringContaining('demo: hook file plugins/blackhole-demo/hooks/hooks.json does not load')]);
+    }));
+
+  test.each([
+    ['braced', 'bash ${CLAUDE_PLUGIN_ROOT}/scripts/gone.sh'],
+    ['quoted braced', 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/gone.sh"'],
+    ['bare', 'bash $CLAUDE_PLUGIN_ROOT/scripts/gone.sh'],
+  ])('fails a %s plugin-root reference that does not resolve, and passes once it does', (_form, command) =>
+    loadFixture((repo) => {
+      write(repo, 'plugins/blackhole-demo/hooks/hooks.json', JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command }] }] } }));
+      expect(targetConformanceErrors(repo, tree, loadSpec, declared)).toEqual([
+        'demo: hook file plugins/blackhole-demo/hooks/hooks.json references missing plugins/blackhole-demo/scripts/gone.sh',
+      ]);
+      write(repo, 'plugins/blackhole-demo/scripts/gone.sh', 'exit 0\n');
+      expect(targetConformanceErrors(repo, tree, loadSpec, declared)).toEqual([]);
+    }));
+
+  test('a tree shipping skills/ or hooks/ declares skillsRoot or hooksDir in its spec', () => {
+    const repo = path.resolve(import.meta.dirname, '..');
+    const shipsFiles = (rel: string) => fs.existsSync(path.join(repo, rel)) && fs.readdirSync(path.join(repo, rel)).length > 0;
+    for (const [id, s] of Object.entries(TARGET_SMOKE_SPECS)) {
+      if (!s.skillsRoot) expect([id, shipsFiles(`${s.skillDir}/skills`)]).toEqual([id, false]);
+      if (!s.hooksDir) expect([id, shipsFiles(`${s.skillDir}/hooks`)]).toEqual([id, false]);
+    }
+  });
+
+  test('the source declares the campaign agents and the standalone skills', () => {
+    const real = declaredTargetAssets(path.resolve(import.meta.dirname, '..'));
+    expect(real.agents).toContain('implementer');
+    expect(real.skills).toEqual(expect.arrayContaining(['blackhole', 'shadcn', 'pareto']));
+  });
+});
+
 describe('allTargetConformanceErrors', () => {
   test('reports a spec whose registry entry is gone', () =>
     fixture((repo) => {
-      const errs = allTargetConformanceErrors(repo, [tree], { demo: spec, stale: spec });
+      const errs = allTargetConformanceErrors(repo, [tree], { demo: spec, stale: spec }, { agents: [], skills: [] });
       expect(errs).toEqual(['stale: smoke spec has no COMMITTED_TARGET_TREES entry']);
     }));
 
