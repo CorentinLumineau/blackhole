@@ -1,0 +1,83 @@
+{
+  "id": "claim-lifecycle",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [
+    {
+      "run": "claim",
+      "args": [
+        "--claim",
+        "31",
+        "--campaign-dir",
+        ".blackhole",
+        "--lane",
+        "claude",
+        "--user",
+        "widget-bot",
+        "--now",
+        "1767225600000"
+      ]
+    },
+    {
+      "run": "claim-labels",
+      "args": [
+        "--issue",
+        "31",
+        "--campaign-dir",
+        ".blackhole"
+      ]
+    },
+    {
+      "run": "phase-label",
+      "args": [
+        "--set",
+        "implement",
+        "--issue",
+        "31",
+        "--at",
+        "2026-01-01T00:00:00Z",
+        "--campaign-dir",
+        ".blackhole"
+      ]
+    },
+    {
+      "run": "phase-label",
+      "args": [
+        "--set",
+        "review",
+        "--issue",
+        "31",
+        "--at",
+        "2026-01-01T01:00:00Z",
+        "--campaign-dir",
+        ".blackhole"
+      ]
+    },
+    {
+      "run": "release-claims",
+      "args": [
+        "--campaign-dir",
+        ".blackhole"
+      ]
+    }
+  ],
+  "assert": [
+    {
+      "golden": "forge-writes.jsonl",
+      "covers": [
+        "script:claim",
+        "script:claim-labels",
+        "script:phase-label",
+        "script:release-claims"
+      ]
+    },
+    {
+      "golden": "trace.json",
+      "covers": [
+        "script:claim",
+        "script:phase-label",
+        "script:release-claims"
+      ]
+    }
+  ]
+}

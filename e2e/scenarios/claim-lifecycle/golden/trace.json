@@ -1,0 +1,79 @@
+[
+  {
+    "step": 1,
+    "kind": "run",
+    "name": "claim",
+    "args": [
+      "--claim",
+      "31",
+      "--campaign-dir",
+      ".blackhole",
+      "--lane",
+      "claude",
+      "--user",
+      "widget-bot",
+      "--now",
+      "1767225600000"
+    ],
+    "exit": 0,
+    "stdout": "{\"verdict\":\"CLAIMED\",\"issue\":31,\"lane\":\"claude\",\"user\":\"widget-bot\"}\n"
+  },
+  {
+    "step": 2,
+    "kind": "run",
+    "name": "claim-labels",
+    "args": [
+      "--issue",
+      "31",
+      "--campaign-dir",
+      ".blackhole"
+    ],
+    "exit": 0,
+    "stdout": "{\"claimed\":[{\"issue\":31,\"label\":\"in-progress:claude\"}],\"failed\":[]}\n"
+  },
+  {
+    "step": 3,
+    "kind": "run",
+    "name": "phase-label",
+    "args": [
+      "--set",
+      "implement",
+      "--issue",
+      "31",
+      "--at",
+      "<ts>",
+      "--campaign-dir",
+      ".blackhole"
+    ],
+    "exit": 0,
+    "stdout": "{\"ok\":true,\"mode\":\"set\",\"results\":[{\"target\":{\"type\":\"issue\",\"number\":31},\"result\":{\"verdict\":\"UPDATED\",\"phase\":\"implement\",\"label\":\"phase:implement\",\"added\":true,\"removed\":[],\"removeErrors\":[]}}],\"warnings\":[]}\n"
+  },
+  {
+    "step": 4,
+    "kind": "run",
+    "name": "phase-label",
+    "args": [
+      "--set",
+      "review",
+      "--issue",
+      "31",
+      "--at",
+      "<ts>",
+      "--campaign-dir",
+      ".blackhole"
+    ],
+    "exit": 0,
+    "stdout": "{\"ok\":true,\"mode\":\"set\",\"results\":[{\"target\":{\"type\":\"issue\",\"number\":31},\"result\":{\"verdict\":\"UPDATED\",\"phase\":\"review\",\"label\":\"phase:review\",\"added\":true,\"removed\":[\"phase:implement\"],\"removeErrors\":[]}}],\"warnings\":[]}\n"
+  },
+  {
+    "step": 5,
+    "kind": "run",
+    "name": "release-claims",
+    "args": [
+      "--campaign-dir",
+      ".blackhole"
+    ],
+    "exit": 0,
+    "stdout": "{\"released\":[{\"issue\":32,\"label\":\"in-progress:claude\"},{\"issue\":33,\"label\":\"in-progress:claude\"}],\"kept\":[],\"failed\":[]}\n"
+  }
+]

@@ -1,0 +1,61 @@
+{
+  "issues": {
+    "31": {
+      "title": "Parse the retry header",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/sync/**"
+      ],
+      "size": null,
+      "labels": [
+        "enhancement"
+      ],
+      "milestone": null,
+      "notes": ""
+    },
+    "32": {
+      "title": "Back off on retry",
+      "phase": "implement",
+      "status": "in-flight",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/sync/**"
+      ],
+      "size": null,
+      "labels": [
+        "enhancement"
+      ],
+      "milestone": null,
+      "notes": ""
+    },
+    "33": {
+      "title": "Document the CLI flags",
+      "phase": "done",
+      "status": "merged",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": 40,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/sync/**"
+      ],
+      "size": null,
+      "labels": [
+        "enhancement"
+      ],
+      "milestone": null,
+      "notes": ""
+    }
+  }
+}
