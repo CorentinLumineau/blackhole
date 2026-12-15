@@ -1,0 +1,164 @@
+[
+  {
+    "step": 1,
+    "kind": "run",
+    "name": "run-context",
+    "args": [
+      "--tools",
+      "agent",
+      "--bogus",
+      "x"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "unknown flag(s): --bogus\nUsage: bun run scripts/run-context.ts --tools <comma list> [--host claude|cursor|antigravity|grokbot|unharnessed|pi|generic] [--surface local|cloud|project-thread|headless] [--persistent-disk yes|no] [--state-store local|branch] [--campaign-dir <dir>] [--no-write]\n  tools: workflow, agent, background-agents, ask-user-question, ask-question, ask-decision, github-mcp, pr-subscriptions, routines, usage-probe\n"
+  },
+  {
+    "step": 2,
+    "kind": "run",
+    "name": "run-context",
+    "args": [],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "missing --tools\nUsage: bun run scripts/run-context.ts --tools <comma list> [--host claude|cursor|antigravity|grokbot|unharnessed|pi|generic] [--surface local|cloud|project-thread|headless] [--persistent-disk yes|no] [--state-store local|branch] [--campaign-dir <dir>] [--no-write]\n  tools: workflow, agent, background-agents, ask-user-question, ask-question, ask-decision, github-mcp, pr-subscriptions, routines, usage-probe\n"
+  },
+  {
+    "step": 3,
+    "kind": "run",
+    "name": "run-context",
+    "args": [
+      "--tools",
+      "agent,hammer"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "unknown tool(s): hammer\nUsage: bun run scripts/run-context.ts --tools <comma list> [--host claude|cursor|antigravity|grokbot|unharnessed|pi|generic] [--surface local|cloud|project-thread|headless] [--persistent-disk yes|no] [--state-store local|branch] [--campaign-dir <dir>] [--no-write]\n  tools: workflow, agent, background-agents, ask-user-question, ask-question, ask-decision, github-mcp, pr-subscriptions, routines, usage-probe\n"
+  },
+  {
+    "step": 4,
+    "kind": "run",
+    "name": "run-context",
+    "args": [
+      "--tools",
+      "agent",
+      "--host",
+      "nowhere"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "invalid --host nowhere\nUsage: bun run scripts/run-context.ts --tools <comma list> [--host claude|cursor|antigravity|grokbot|unharnessed|pi|generic] [--surface local|cloud|project-thread|headless] [--persistent-disk yes|no] [--state-store local|branch] [--campaign-dir <dir>] [--no-write]\n  tools: workflow, agent, background-agents, ask-user-question, ask-question, ask-decision, github-mcp, pr-subscriptions, routines, usage-probe\n"
+  },
+  {
+    "step": 5,
+    "kind": "run",
+    "name": "run-context",
+    "args": [
+      "--tools",
+      "agent",
+      "--surface",
+      "moon"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "invalid --surface moon\nUsage: bun run scripts/run-context.ts --tools <comma list> [--host claude|cursor|antigravity|grokbot|unharnessed|pi|generic] [--surface local|cloud|project-thread|headless] [--persistent-disk yes|no] [--state-store local|branch] [--campaign-dir <dir>] [--no-write]\n  tools: workflow, agent, background-agents, ask-user-question, ask-question, ask-decision, github-mcp, pr-subscriptions, routines, usage-probe\n"
+  },
+  {
+    "step": 6,
+    "kind": "run",
+    "name": "run-context",
+    "args": [
+      "--tools",
+      "agent",
+      "--persistent-disk",
+      "maybe"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "invalid --persistent-disk (yes|no)\nUsage: bun run scripts/run-context.ts --tools <comma list> [--host claude|cursor|antigravity|grokbot|unharnessed|pi|generic] [--surface local|cloud|project-thread|headless] [--persistent-disk yes|no] [--state-store local|branch] [--campaign-dir <dir>] [--no-write]\n  tools: workflow, agent, background-agents, ask-user-question, ask-question, ask-decision, github-mcp, pr-subscriptions, routines, usage-probe\n"
+  },
+  {
+    "step": 7,
+    "kind": "run",
+    "name": "run-context",
+    "args": [
+      "--tools",
+      "agent",
+      "--state-store",
+      "cloud"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "invalid --state-store (local|branch)\nUsage: bun run scripts/run-context.ts --tools <comma list> [--host claude|cursor|antigravity|grokbot|unharnessed|pi|generic] [--surface local|cloud|project-thread|headless] [--persistent-disk yes|no] [--state-store local|branch] [--campaign-dir <dir>] [--no-write]\n  tools: workflow, agent, background-agents, ask-user-question, ask-question, ask-decision, github-mcp, pr-subscriptions, routines, usage-probe\n"
+  },
+  {
+    "step": 8,
+    "kind": "run",
+    "name": "cancel-stale-queued-runs",
+    "args": [
+      "--dry-run",
+      "--bogus"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "cancel-stale-queued-runs: unknown flag(s): --bogus\nusage: cancel-stale-queued-runs.ts [--repo owner/name] [--min-age-hours <n>] [--max-pages <n>] (--dry-run | --apply)\n"
+  },
+  {
+    "step": 9,
+    "kind": "run",
+    "name": "cancel-stale-queued-runs",
+    "args": [],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "cancel-stale-queued-runs: pass exactly one of --dry-run or --apply\nusage: cancel-stale-queued-runs.ts [--repo owner/name] [--min-age-hours <n>] [--max-pages <n>] (--dry-run | --apply)\n"
+  },
+  {
+    "step": 10,
+    "kind": "run",
+    "name": "cancel-stale-queued-runs",
+    "args": [
+      "--dry-run",
+      "--apply"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "cancel-stale-queued-runs: pass exactly one of --dry-run or --apply\nusage: cancel-stale-queued-runs.ts [--repo owner/name] [--min-age-hours <n>] [--max-pages <n>] (--dry-run | --apply)\n"
+  },
+  {
+    "step": 11,
+    "kind": "run",
+    "name": "cancel-stale-queued-runs",
+    "args": [
+      "--dry-run",
+      "--repo"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "cancel-stale-queued-runs: --repo needs owner/name\nusage: cancel-stale-queued-runs.ts [--repo owner/name] [--min-age-hours <n>] [--max-pages <n>] (--dry-run | --apply)\n"
+  },
+  {
+    "step": 12,
+    "kind": "run",
+    "name": "cancel-stale-queued-runs",
+    "args": [
+      "--dry-run",
+      "--min-age-hours",
+      "0"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "cancel-stale-queued-runs: --min-age-hours needs a positive number\nusage: cancel-stale-queued-runs.ts [--repo owner/name] [--min-age-hours <n>] [--max-pages <n>] (--dry-run | --apply)\n"
+  },
+  {
+    "step": 13,
+    "kind": "run",
+    "name": "cancel-stale-queued-runs",
+    "args": [
+      "--dry-run",
+      "--max-pages",
+      "1.5"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "cancel-stale-queued-runs: --max-pages needs a positive integer\nusage: cancel-stale-queued-runs.ts [--repo owner/name] [--min-age-hours <n>] [--max-pages <n>] (--dry-run | --apply)\n"
+  }
+]
