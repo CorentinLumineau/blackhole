@@ -1,0 +1,27 @@
+{
+  "id": "forge-sync-queue-status-edges",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [
+    {
+      "run": "forge-sync"
+    }
+  ],
+  "assert": [
+    {
+      "golden": "queue.json",
+      "covers": [
+        "behaviour:forge-sync.queue-status-edges",
+        "transition:blocked->merged",
+        "transition:blocked->closed",
+        "transition:ready->blocked",
+        "transition:ready->merged",
+        "transition:ready->closed",
+        "transition:in-flight->ready",
+        "transition:in-flight->blocked",
+        "transition:in-flight->merged",
+        "transition:in-flight->closed"
+      ]
+    }
+  ]
+}

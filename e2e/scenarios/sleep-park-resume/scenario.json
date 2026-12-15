@@ -1,0 +1,51 @@
+{
+  "id": "sleep-park-resume",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [
+    {
+      "run": "campaign-record",
+      "args": [
+        "park",
+        "--question",
+        "Ship the retry as opt-in or on by default?",
+        "--options",
+        "A: opt-in behind a flag|B: on by default",
+        "--recommended",
+        "A",
+        "--refs",
+        "12"
+      ]
+    },
+    {
+      "run": "forge-sync"
+    },
+    {
+      "run": "campaign-record",
+      "args": [
+        "resolve",
+        "--id",
+        "PD-1",
+        "--answer",
+        "A"
+      ]
+    },
+    {
+      "run": "forge-sync"
+    }
+  ],
+  "assert": [
+    {
+      "golden": "queue.json",
+      "covers": [
+        "transition:blocked->ready"
+      ]
+    },
+    {
+      "golden": "trace.json",
+      "covers": [
+        "behaviour:decisions.park-resolve-resume"
+      ]
+    }
+  ]
+}

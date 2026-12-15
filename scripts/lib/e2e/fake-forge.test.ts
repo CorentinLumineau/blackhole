@@ -277,6 +277,27 @@ describe('handle: gh porcelain routed to the REST handlers', () => {
     expect(result.write).toMatchObject({ op: 'pr-create', head: 'feat' });
   });
 
+  test('issueComments reads the seeded comments of an issue through the shim, mapped by the real adapter', async () => {
+    await withShim(
+      { ...seeded(2), comments: { '1': [{ id: 7, body: 'Owner decision PD-1: A', created_at: '2026-01-02T00:00:00Z', author_association: 'OWNER' }] } },
+      async () => {
+        const adapter = new GitHubForgeAdapter('acme/widgets');
+        expect(await adapter.issueComments(1)).toEqual([{ id: 7, body: 'Owner decision PD-1: A', createdAt: '2026-01-02T00:00:00Z', authorAssociation: 'OWNER' }]);
+        expect(await adapter.issueComments(2)).toEqual([]);
+      },
+    );
+  });
+
+  test('a comment read of an unknown issue is a 404 and a page past the end is empty', () => {
+    const state: ForgeState = { ...seeded(1), comments: { '1': [{ id: 7, body: 'x' }] } };
+    const missing = handle(state, ['api', '-X', 'GET', 'repos/acme/widgets/issues/99/comments']);
+    expect(missing.status).toBe(1);
+    expect(missing.stderr).toContain('404');
+    const past = handle(state, ['api', '-X', 'GET', 'repos/acme/widgets/issues/1/comments?per_page=100&page=2']);
+    expect(past.status).toBe(0);
+    expect(JSON.parse(past.stdout)).toEqual([]);
+  });
+
   test('a porcelain command outside the subset stays unscripted', () => {
     expect(handle(seeded(1), ['pr', 'merge', '3'])).toMatchObject({ status: UNSCRIPTED_STATUS });
     expect(handle(seeded(1), ['issue', 'view'])).toMatchObject({ status: UNSCRIPTED_STATUS });

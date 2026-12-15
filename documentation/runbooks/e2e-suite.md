@@ -33,7 +33,7 @@ the production adapter runs unchanged against the shim. The runner checks `comma
 before step 1 and refuses to start otherwise, so a scenario can never reach a real forge.
 
 The fake forge answers this `gh api` subset: `GET user`, `GET repos/<repo>`, `GET repos/<repo>/issues[?state,labels,per_page,page]`,
-`GET repos/<repo>/issues/<n>`, `GET repos/<repo>/pulls[?state,per_page,page]`, `GET repos/<repo>/pulls/<n>`,
+`GET repos/<repo>/issues/<n>`, `GET repos/<repo>/issues/<n>/comments[?per_page,page]` (seeded through the state's `comments`), `GET repos/<repo>/pulls[?state,per_page,page]`, `GET repos/<repo>/pulls/<n>`,
 `POST repos/<repo>/issues/<n>/comments`, `POST repos/<repo>/issues/<n>/labels`,
 `DELETE repos/<repo>/issues/<n>/labels/<name>`, `POST repos/<repo>/pulls`, `PATCH repos/<repo>/issues/<n>`,
 `PATCH repos/<repo>/pulls/<n>`, `GET repos/<repo>/pulls/<n>/{files,reviews}`, `POST repos/<repo>/pulls/<n>/reviews`,
@@ -153,6 +153,7 @@ scrubbing its values.
   and golden the `overview`, `moves`, `blockers` and `board` datasets.
 - Three dispatch scenarios ship: `ingest-new-issue`, `singleton-dispatch` (`mode: issue` rollback, two PRs for two epic siblings) and `grouped-dispatch` (effective `milestone`, one wave unit and one PR closing both issues).
 - Two aggregate scenarios (`review-changes-loop`, `design-aggregate-verdict`) run `review-aggregate` and `design-aggregate` on seeded worker returns and golden their stdout in `trace.json`; no forge call is made.
+- `forge-sync-queue-status-edges` takes nine queue status edges in one `forge-sync` step, `sleep-park-resume` takes `blocked -> ready` through the owner-decision comment, and `carry-staged-artifacts` goldens only the carried-path stdout; `ready -> in-flight` is written by the orchestrator, not a script, so no scenario takes it.
 
 ## Placeholders
 

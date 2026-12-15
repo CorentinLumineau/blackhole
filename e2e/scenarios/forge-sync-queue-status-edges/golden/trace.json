@@ -1,0 +1,10 @@
+[
+  {
+    "step": 1,
+    "kind": "run",
+    "name": "forge-sync",
+    "args": [],
+    "exit": 0,
+    "stdout": "Forge sync: 9 in queue, +0 new, 6 closed (#101, #102, #104, #105, #108, #109), 0 PR linked, 2 landed (#103, #107), 1 released (#106), 0 rechecked\n"
+  }
+]

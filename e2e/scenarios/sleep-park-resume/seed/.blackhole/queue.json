@@ -1,0 +1,12 @@
+{
+  "refreshed_at": "2026-12-01T00:00:00Z",
+  "campaign_started_at": "2026-12-01T00:00:00Z",
+  "issues": {
+    "12": {
+      "title": "Choose the retry default",
+      "status": "blocked",
+      "phase": "plan",
+      "notes": "awaiting-owner: retry default"
+    }
+  }
+}
