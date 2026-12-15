@@ -1,0 +1,46 @@
+name: E2E falsifiable
+
+# ADR-053 anti-gaming on pull requests: every `covers`-tagged scenario assertion must fail when its
+# golden is mutated (`e2e-inventory.ts --prove-falsifiable`). A tag that cannot fail would let a PR
+# shrink e2e/coverage-baseline.json without covering anything. The release gate (`release.ts gate`)
+# runs the same pass at the cut; this job catches the tag at its own PR.
+# Runner: GitHub-hosted ubuntu-latest, only for PRs that change scenarios, the baseline or the
+# scenario runner.
+
+on:
+  pull_request:
+    paths:
+      - 'e2e/scenarios/**'
+      - 'e2e/coverage-baseline.json'
+      - 'e2e/behaviours.md'
+      - 'scripts/lib/e2e/**'
+      - 'scripts/e2e-inventory.ts'
+      - '.github/workflows/e2e-falsifiable.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-falsifiable-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  prove-falsifiable:
+    name: e2e prove-falsifiable
+    runs-on: ubuntu-latest
+    # Bounds a hang: the pass replays each tagged scenario once per tagged assertion.
+    timeout-minutes: 20
+    # Scenarios commit inside throwaway repos; hosted runners have no git identity.
+    env:
+      GIT_AUTHOR_NAME: blackhole-ci
+      GIT_AUTHOR_EMAIL: ci@blackhole.local
+      GIT_COMMITTER_NAME: blackhole-ci
+      GIT_COMMITTER_EMAIL: ci@blackhole.local
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup Bun
+        uses: ./.github/actions/setup-bun
+      - name: Install dependencies
+        run: bun install --frozen-lockfile --ignore-scripts
+      - name: Prove every tagged assertion can fail
+        run: bun run scripts/e2e-inventory.ts --prove-falsifiable

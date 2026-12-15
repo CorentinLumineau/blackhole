@@ -114,6 +114,10 @@ the normaliser is unstable and the fix goes there before any golden is committed
   that changes any file under `e2e/scenarios/<id>/golden/` must carry one line per changed scenario id,
   `Golden: <id> — <reason>`, for example `Golden: grouped-dispatch — one PR now closes both wave issues`. The reason
   must be non-empty and say why the behaviour change is intended. pr-lint fails naming each id that lacks its line.
+- **Falsifiable tags** (`.github/workflows/e2e-falsifiable.yml`, on PRs that change `e2e/scenarios/**`,
+  `e2e/coverage-baseline.json`, `e2e/behaviours.md` or the scenario runner): `bun run scripts/e2e-inventory.ts
+  --prove-falsifiable` mutates each `covers`-tagged assertion's golden and fails naming every assertion that still
+  passes. A tag that cannot fail must move to a golden that holds the behaviour, never be loosened.
 
 ## Hook replay
 
