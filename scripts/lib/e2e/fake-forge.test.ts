@@ -94,6 +94,19 @@ describe('the real GitHubForgeAdapter through the gh shim', () => {
       expect(logLines(logPath)[0]).toMatchObject({ op: 'unscripted' });
     });
   });
+
+  test('a > 1 MiB padded issue list flushes completely through the gh shim pipe', async () => {
+    const state: ForgeState = {
+      repo: 'acme/widgets',
+      issues: Array.from({ length: 4 }, (_, i) => ({ number: i + 1, title: `Large ${i + 1}`, body: 'Summary', body_pad_bytes: 300_000 })),
+      prs: [],
+    };
+    await withShim(state, async () => {
+      const issues = await new GitHubForgeAdapter('acme/widgets').issueList({ state: 'open' });
+      expect(issues).toHaveLength(4);
+      expect(issues[3].body.length).toBeGreaterThan(300_000);
+    });
+  });
 });
 
 describe('handle', () => {
