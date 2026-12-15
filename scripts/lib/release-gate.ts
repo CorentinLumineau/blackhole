@@ -1,4 +1,5 @@
 import { VERSIONED_MANIFESTS } from './build/manifests.ts';
+import { parseListed, type Change } from './e2e/hook-replay.ts';
 import { ATTESTATION_K, validateAttestation, type Attestation } from './e2e/live/attestation.ts';
 
 // The ADR-053 § Release gate: what the e2e tiers must show before a release commit may be tagged.
@@ -43,6 +44,19 @@ export const prNumbersFromSubjects = (log: string): number[] =>
     const match = /\(#(\d+)\)\s*$/.exec(subject);
     return match ? [Number(match[1])] : [];
   });
+
+/**
+ * The `Hook-verdict:` body a release replay is judged against. A release spans many PRs, so a record can
+ * change and revert, or change twice; each PR's own line was checked at its merge. A net change since the
+ * previous tag passes when any merged PR listed that record, and an unlisted net change still refuses.
+ */
+export const releaseHookVerdictBody = (netChanges: Change[], prBodies: string): string => {
+  const { listed } = parseListed(prBodies);
+  return netChanges
+    .filter((c) => listed.has(c.id))
+    .map((c) => `Hook-verdict: ${c.id} ${c.old}->${c.new} - listed in a merged PR`)
+    .join('\n');
+};
 
 const firstLines = (text: string, n = 20): string => text.trim().split('\n').slice(0, n).join('\n');
 /** `bun run e2e` prints `ok <id>` per passing scenario first; drop those so the failing diff survives the cut. */

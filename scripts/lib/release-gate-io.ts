@@ -1,5 +1,3 @@
-import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { COMMITTED_TARGET_TREES } from './build/paths.ts';
@@ -7,10 +5,12 @@ import { allTargetConformanceErrors } from './eval/target-conformance.ts';
 import { createForgeAdapter } from './forge-adapter/index.ts';
 import { repoSlugFromOrigin } from './forge-adapter/github-rest.ts';
 import { readOriginUrl } from './forge-detection.ts';
-import { prNumbersFromSubjects, type ReleaseGateIo, type TierResult } from './release-gate.ts';
+import type { Corpus } from './e2e/corpus-guard.ts';
+import { CORPUS_REL, gitShow, loadCorpus, loadPatterns, PATTERNS_REL, replayCorpus, type PatternFile, type ReplayResult } from './e2e/hook-replay.ts';
+import { prNumbersFromSubjects, releaseHookVerdictBody, type ReleaseGateIo, type TierResult } from './release-gate.ts';
 
-// The real reads behind the release gate (lib/release-gate.ts): git, the T2/T3 tier scripts, the T4
-// load check and the forge. `bun run scripts/release.ts gate` wires them in. T2-T4 run on the checkout;
+// The real reads behind the release gate (lib/release-gate.ts): git, the T2 scenarios, the T3 replay,
+// the T4 load check and the forge. `bun run scripts/release.ts gate` wires them in. T2-T4 run on the checkout;
 // the attestation and baseline are read at `rev`.
 
 const git = (repoRoot: string, args: string[]): { ok: boolean; stdout: string } => {
@@ -22,6 +22,9 @@ const bunScript = (repoRoot: string, script: string, args: string[] = []): TierR
   const result = spawnSync(process.execPath, ['run', path.join(repoRoot, script), ...args], { cwd: repoRoot, encoding: 'utf-8' });
   return { ok: result.status === 0, output: `${result.stdout ?? ''}${result.stderr ?? ''}` };
 };
+
+const parseJson = <T>(text: string | null): T | undefined => (text === null ? undefined : (JSON.parse(text) as T));
+const tierOf = (result: ReplayResult): TierResult => ({ ok: result.failures.length === 0, output: result.failures.join('\n') });
 
 /** The newest `v*` tag reachable from `rev`'s first parent, so a tagged release commit names the one before it. */
 export const previousReleaseTag = (repoRoot: string, rev: string): string | null => {
@@ -35,16 +38,16 @@ export const defaultIo = (repoRoot: string): ReleaseGateIo => ({
     return result.status === 0 ? result.stdout : null;
   },
   runScenarios: () => bunScript(repoRoot, 'scripts/e2e.ts'),
+  // In-process, not scripts/e2e-hook-replay.ts: the range rule (releaseHookVerdictBody) needs the net changes first.
   runHookReplay: (previousTag, prBodies) => {
-    if (previousTag === null) return bunScript(repoRoot, 'scripts/e2e-hook-replay.ts', ['--repo-root', repoRoot]);
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'release-gate-'));
-    try {
-      const bodyFile = path.join(dir, 'pr-bodies.md');
-      fs.writeFileSync(bodyFile, prBodies, 'utf-8');
-      return bunScript(repoRoot, 'scripts/e2e-hook-replay.ts', ['--repo-root', repoRoot, '--base-ref', previousTag, '--pr-body-file', bodyFile]);
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
+    const corpus = loadCorpus(repoRoot);
+    const headPatterns = loadPatterns(repoRoot);
+    if (previousTag === null) return tierOf(replayCorpus(corpus, { headPatterns }));
+    const basePatterns = parseJson<PatternFile>(gitShow(repoRoot, previousTag, PATTERNS_REL))?.sensitiveFiles;
+    if (!basePatterns) return { ok: false, output: `${PATTERNS_REL} is not readable at ${previousTag}` };
+    const input = { headPatterns, basePatterns, baseRecords: parseJson<Corpus>(gitShow(repoRoot, previousTag, CORPUS_REL))?.records };
+    const net = replayCorpus(corpus, input).changes;
+    return tierOf(replayCorpus(corpus, { ...input, prBody: releaseHookVerdictBody(net, prBodies) }));
   },
   loadErrors: () => allTargetConformanceErrors(repoRoot, COMMITTED_TARGET_TREES),
   isAncestor: (ancestor, rev) => git(repoRoot, ['merge-base', '--is-ancestor', ancestor, rev]).ok,

@@ -5,6 +5,7 @@ import {
   isGatedChange,
   prNumbersFromSubjects,
   releaseGateRefusals,
+  releaseHookVerdictBody,
   type ReleaseGateIo,
 } from './release-gate.ts';
 
@@ -199,3 +200,19 @@ describe('prNumbersFromSubjects', () => {
     expect(prNumbersFromSubjects(log)).toEqual([2431, 7]);
   });
 });
+
+describe('releaseHookVerdictBody', () => {
+  test('accepts a net change any merged PR listed, in its net direction, and drops records whose change reverted', () => {
+    const bodies = [
+      'Hook-verdict: rec-a allow->deny - the first PR, later undone',
+      'Hook-verdict: rec-a deny->allow - the second PR',
+      'Hook-verdict: rec-b deny->allow - changed, then reverted by a later PR',
+    ].join('\n');
+    const net = [
+      { id: 'rec-a', old: 'deny' as const, new: 'allow' as const },
+      { id: 'rec-c', old: 'deny' as const, new: 'allow' as const },
+    ];
+    expect(releaseHookVerdictBody(net, bodies)).toBe('Hook-verdict: rec-a deny->allow - listed in a merged PR');
+  });
+});
+

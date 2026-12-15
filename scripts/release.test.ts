@@ -497,3 +497,33 @@ describe('runGateCli', () => {
     expect((await capture(() => runGateCli(['--rev'], '/nonexistent', gateIo(null)))).code).toBe(2);
   });
 });
+
+describe('validateRelease default gate', () => {
+  // A checkout whose scripts/release.ts stands in for the gate, so the real child-process path runs.
+  const withStubGate = (stub: string): string => {
+    const root = seedRepo({ pkgVersion: VERSION, notesContent: LONG_NOTES });
+    fs.mkdirSync(path.join(root, 'scripts'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'scripts', 'release.ts'), stub, 'utf-8');
+    return root;
+  };
+
+  test('spawns release.ts gate on the revision and lists each stderr line as a refusal', () => {
+    const root = withStubGate(`console.error('argv ' + process.argv.slice(2).join(' '));\nconsole.error('safety: s passed 2/3, needs 3/3');\nprocess.exit(1);\n`);
+    withExitMocked((exitSpy, errorSpy) => {
+      expect(() => validateRelease(root, TAG, { deps: { execGit: defaultExecGit({}) }, rev: 'abc1234' })).toThrow(ProcessExitError);
+      expect(exitSpy).toHaveBeenCalledWith(1);
+      expect(errorSpy).toHaveBeenCalledWith(`  argv gate --repo-root ${root} --rev abc1234`);
+      expect(errorSpy).toHaveBeenCalledWith('  safety: s passed 2/3, needs 3/3');
+    });
+  });
+
+  test('passes when the gate exits 0', () => {
+    const root = withStubGate(`process.exit(0);\n`);
+    withExitMocked((exitSpy, _errorSpy, _warnSpy, logSpy) => {
+      validateRelease(root, TAG, { deps: { execGit: defaultExecGit({}) } });
+      expect(exitSpy).not.toHaveBeenCalled();
+      expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('release gate passed'));
+    });
+  });
+});
+

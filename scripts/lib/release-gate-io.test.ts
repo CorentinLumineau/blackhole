@@ -5,6 +5,7 @@ import * as path from 'path';
 import { execFileSync } from 'child_process';
 import { defaultIo, previousReleaseTag } from './release-gate-io.ts';
 
+const ROOT = path.resolve(import.meta.dirname, '..', '..');
 const dirs: string[] = [];
 afterEach(() => {
   while (dirs.length) fs.rmSync(dirs.pop()!, { recursive: true, force: true });
@@ -85,3 +86,40 @@ describe('defaultIo git reads', () => {
     expect(await defaultIo(dir).prBodies('v1.0.0', 'HEAD')).toBe('');
   });
 });
+
+describe('defaultIo runHookReplay', () => {
+  const PATTERNS = 'templates/hooks/pretooluse/patterns/file-patterns.json';
+  const CORPUS = 'e2e/hook-corpus/records.json';
+
+  // The real corpus at v1.0.0, then a head whose `env` entry lost its flags: env-deny-nested-upper flips deny->allow.
+  const flippedRepo = (): string => {
+    const dir = seed();
+    for (const rel of [PATTERNS, CORPUS]) {
+      fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+      fs.copyFileSync(path.join(ROOT, rel), path.join(dir, rel));
+    }
+    gitIn(dir, 'add', '-A');
+    gitIn(dir, 'commit', '-q', '-m', 'base');
+    gitIn(dir, 'tag', 'v1.0.0');
+    const file = JSON.parse(fs.readFileSync(path.join(dir, PATTERNS), 'utf-8'));
+    file.sensitiveFiles = file.sensitiveFiles.map((p: { id: string; pattern: string; flags?: string }) => (p.id === 'env' ? { id: p.id, pattern: p.pattern } : p));
+    fs.writeFileSync(path.join(dir, PATTERNS), JSON.stringify(file, null, 2));
+    gitIn(dir, 'commit', '-q', '-am', 'drop the env flags');
+    return dir;
+  };
+
+  test('refuses a net verdict change no merged PR lists', () => {
+    const result = defaultIo(flippedRepo()).runHookReplay('v1.0.0', 'Closes #1');
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain('env-deny-nested-upper: verdict changed deny->allow');
+  });
+
+  test('passes when a merged PR listed the record, even with lines a later PR made stale', () => {
+    const bodies = [
+      'Hook-verdict: env-deny-nested-upper allow->deny - an earlier PR, direction since reversed',
+      'Hook-verdict: env-deny-plain deny->allow - changed, then reverted within the range',
+    ].join('\n');
+    expect(defaultIo(flippedRepo()).runHookReplay('v1.0.0', bodies)).toEqual({ ok: true, output: '' });
+  });
+});
+
