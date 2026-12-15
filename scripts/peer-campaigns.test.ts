@@ -692,7 +692,7 @@ describe('peer-campaigns detect --issue (forge leg)', () => {
     const adapterWith = (labels: string[]) =>
       ({
         claim: (issue: number, lane: string, user: string, lease: never) =>
-          claimIssue({ read: async () => ({ labels, assignees: [], state: 'OPEN', updatedAt: '2026-12-14T00:00:00Z' }), prActivity: async () => null } as never, issue, lane, user, lease),
+          claimIssue({ read: async () => ({ labels, assignees: [], state: 'OPEN', updatedAt: fresh }), prActivity: async () => null } as never, issue, lane, user, lease),
       }) as unknown as ForgeAdapter;
     const refs = (...lines: string[]) => (_cwd: string, a: string[]) => (a[0] === 'for-each-ref' ? lines.join('\n') : null);
     const fresh = new Date().toISOString();
