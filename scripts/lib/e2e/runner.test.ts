@@ -295,6 +295,46 @@ describe('runScenario', () => {
       },
     );
   });
+
+  test('scrubs host owner and forge token env vars before running scenario steps', async () => {
+    const saved = {
+      BLACKHOLE_OWNER_GH_TOKEN: process.env.BLACKHOLE_OWNER_GH_TOKEN,
+      BLACKHOLE_OWNER_LOGIN: process.env.BLACKHOLE_OWNER_LOGIN,
+    };
+    process.env.BLACKHOLE_OWNER_GH_TOKEN = 'host-owner-token-should-not-leak';
+    process.env.BLACKHOLE_OWNER_LOGIN = 'host-owner-login';
+    try {
+      await withScenarioCopy(
+        'routing-records',
+        (dir) =>
+          fs.writeFileSync(
+            path.join(dir, 'scenario.json'),
+            JSON.stringify({
+              id: 'env-scrub',
+              forge: 'github',
+              repo: 'acme/widgets',
+              steps: [
+                {
+                  run: 'apply-owner-approval',
+                  args: ['--pr', '41', '--expected-head', '0123456789abcdef0123456789abcdef01234567', '--decision', 'PD-3', '--campaign-dir', '<repo>/.blackhole'],
+                  expect_exit: 1,
+                },
+              ],
+            }),
+          ),
+        async (dir) => {
+          const [step] = (await runScenario(dir))['trace.json'] as Array<Record<string, unknown>>;
+          expect(step.exit).toBe(1);
+          expect(step.stderr).toContain('owner credential not configured');
+        },
+      );
+    } finally {
+      if (saved.BLACKHOLE_OWNER_GH_TOKEN === undefined) delete process.env.BLACKHOLE_OWNER_GH_TOKEN;
+      else process.env.BLACKHOLE_OWNER_GH_TOKEN = saved.BLACKHOLE_OWNER_GH_TOKEN;
+      if (saved.BLACKHOLE_OWNER_LOGIN === undefined) delete process.env.BLACKHOLE_OWNER_LOGIN;
+      else process.env.BLACKHOLE_OWNER_LOGIN = saved.BLACKHOLE_OWNER_LOGIN;
+    }
+  });
 });
 
 describe('loadScenario', () => {
