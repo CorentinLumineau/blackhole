@@ -1,0 +1,2 @@
+templates/hooks/pretooluse/guard.ts
+scripts/lib/guard.ts

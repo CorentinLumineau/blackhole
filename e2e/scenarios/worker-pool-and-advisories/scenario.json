@@ -1,0 +1,206 @@
+{
+  "id": "worker-pool-and-advisories",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "outputs": [
+    ".blackhole/worker-context.json"
+  ],
+  "steps": [
+    {
+      "run": "worker-slots",
+      "args": [
+        "status",
+        "--dir",
+        "<repo>/.blackhole/slots",
+        "--account",
+        "acct-1",
+        "--host",
+        "antigravity",
+        "--now",
+        "1767225600"
+      ]
+    },
+    {
+      "run": "worker-slots",
+      "args": [
+        "acquire",
+        "--cap",
+        "1",
+        "--session",
+        "sess-a",
+        "--repo",
+        "acme/widgets",
+        "--issue",
+        "31",
+        "--dir",
+        "<repo>/.blackhole/slots",
+        "--account",
+        "acct-1",
+        "--host",
+        "antigravity",
+        "--now",
+        "1767225600"
+      ]
+    },
+    {
+      "run": "worker-slots",
+      "args": [
+        "acquire",
+        "--cap",
+        "1",
+        "--session",
+        "sess-b",
+        "--repo",
+        "acme/widgets",
+        "--issue",
+        "32",
+        "--dir",
+        "<repo>/.blackhole/slots",
+        "--account",
+        "acct-1",
+        "--host",
+        "antigravity",
+        "--now",
+        "1767225660"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "run": "worker-slots",
+      "args": [
+        "status",
+        "--dir",
+        "<repo>/.blackhole/slots",
+        "--account",
+        "acct-1",
+        "--host",
+        "antigravity",
+        "--now",
+        "1767225660"
+      ]
+    },
+    {
+      "run": "worker-slots",
+      "args": [
+        "release",
+        "--session",
+        "sess-a",
+        "--repo",
+        "acme/widgets",
+        "--issue",
+        "31",
+        "--dir",
+        "<repo>/.blackhole/slots",
+        "--account",
+        "acct-1",
+        "--host",
+        "antigravity",
+        "--now",
+        "1767225700"
+      ]
+    },
+    {
+      "run": "worker-slots",
+      "args": [
+        "acquire",
+        "--cap",
+        "1",
+        "--session",
+        "sess-b",
+        "--repo",
+        "acme/widgets",
+        "--issue",
+        "32",
+        "--dir",
+        "<repo>/.blackhole/slots",
+        "--account",
+        "acct-1",
+        "--host",
+        "antigravity",
+        "--now",
+        "1767225720"
+      ]
+    },
+    {
+      "run": "worker-context-report",
+      "args": [
+        "--transcripts",
+        "<repo>/.blackhole/transcripts",
+        "--campaign-dir",
+        "<repo>/.blackhole",
+        "--since",
+        "2026-01-01T00:00:00Z",
+        "--record",
+        "--json"
+      ]
+    },
+    {
+      "run": "worker-context-report",
+      "args": [
+        "--campaign-dir",
+        "<repo>/.blackhole"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "new-file-test-pairing",
+      "args": [
+        "--added-files",
+        ".blackhole/added-paired.txt",
+        "--touched-files",
+        ".blackhole/touched-paired.txt",
+        "--base-tree-files",
+        ".blackhole/base-tree.txt"
+      ]
+    },
+    {
+      "run": "new-file-test-pairing",
+      "args": [
+        "--added-files",
+        ".blackhole/added-unpaired.txt",
+        "--touched-files",
+        ".blackhole/touched-unpaired.txt",
+        "--base-tree-files",
+        ".blackhole/base-tree.txt"
+      ]
+    },
+    {
+      "run": "v-test09-hooks-claim",
+      "args": [
+        "--files-file",
+        ".blackhole/hooks-files.txt",
+        "--claim-file",
+        ".blackhole/claim-pass.txt"
+      ]
+    },
+    {
+      "run": "v-test09-hooks-claim",
+      "args": [
+        "--files-file",
+        ".blackhole/hooks-files.txt",
+        "--claim-file",
+        ".blackhole/claim-unmeasurable.txt"
+      ]
+    },
+    {
+      "run": "v-test09-hooks-claim",
+      "args": [
+        "--files-file",
+        ".blackhole/mixed-files.txt",
+        "--claim-file",
+        ".blackhole/claim-pass.txt"
+      ]
+    }
+  ],
+  "assert": [
+    {
+      "golden": "trace.json",
+      "covers": [
+        "script:worker-slots",
+        "script:worker-context-report",
+        "script:new-file-test-pairing",
+        "script:v-test09-hooks-claim"
+      ]
+    }
+  ]
+}

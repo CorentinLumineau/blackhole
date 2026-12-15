@@ -1,0 +1,239 @@
+[
+  {
+    "step": 1,
+    "kind": "run",
+    "name": "worker-slots",
+    "args": [
+      "status",
+      "--dir",
+      "<repo>/.blackhole/slots",
+      "--account",
+      "acct-1",
+      "--host",
+      "antigravity",
+      "--now",
+      "1767225600"
+    ],
+    "exit": 0,
+    "stdout": "{\"key\":\"acct-1@antigravity\",\"live\":[],\"expired\":[]}\n"
+  },
+  {
+    "step": 2,
+    "kind": "run",
+    "name": "worker-slots",
+    "args": [
+      "acquire",
+      "--cap",
+      "1",
+      "--session",
+      "sess-a",
+      "--repo",
+      "acme/widgets",
+      "--issue",
+      "31",
+      "--dir",
+      "<repo>/.blackhole/slots",
+      "--account",
+      "acct-1",
+      "--host",
+      "antigravity",
+      "--now",
+      "1767225600"
+    ],
+    "exit": 0,
+    "stdout": "{\"key\":\"acct-1@antigravity\",\"acquired\":true,\"slot\":{\"session\":\"sess-a\",\"repo\":\"acme/widgets\",\"issue\":31,\"since\":\"<ts>\",\"lease_until\":\"<ts>\"},\"cap\":1,\"live\":[{\"session\":\"sess-a\",\"repo\":\"acme/widgets\",\"issue\":31,\"since\":\"<ts>\",\"lease_until\":\"<ts>\"}],\"reclaimed\":[]}\n"
+  },
+  {
+    "step": 3,
+    "kind": "run",
+    "name": "worker-slots",
+    "args": [
+      "acquire",
+      "--cap",
+      "1",
+      "--session",
+      "sess-b",
+      "--repo",
+      "acme/widgets",
+      "--issue",
+      "32",
+      "--dir",
+      "<repo>/.blackhole/slots",
+      "--account",
+      "acct-1",
+      "--host",
+      "antigravity",
+      "--now",
+      "1767225660"
+    ],
+    "exit": 1,
+    "stdout": "{\"key\":\"acct-1@antigravity\",\"acquired\":false,\"slot\":null,\"cap\":1,\"live\":[{\"session\":\"sess-a\",\"repo\":\"acme/widgets\",\"issue\":31,\"since\":\"<ts>\",\"lease_until\":\"<ts>\"}],\"reclaimed\":[]}\n",
+    "stderr": ""
+  },
+  {
+    "step": 4,
+    "kind": "run",
+    "name": "worker-slots",
+    "args": [
+      "status",
+      "--dir",
+      "<repo>/.blackhole/slots",
+      "--account",
+      "acct-1",
+      "--host",
+      "antigravity",
+      "--now",
+      "1767225660"
+    ],
+    "exit": 0,
+    "stdout": "{\"key\":\"acct-1@antigravity\",\"live\":[{\"session\":\"sess-a\",\"repo\":\"acme/widgets\",\"issue\":31,\"since\":\"<ts>\",\"lease_until\":\"<ts>\"}],\"expired\":[]}\n"
+  },
+  {
+    "step": 5,
+    "kind": "run",
+    "name": "worker-slots",
+    "args": [
+      "release",
+      "--session",
+      "sess-a",
+      "--repo",
+      "acme/widgets",
+      "--issue",
+      "31",
+      "--dir",
+      "<repo>/.blackhole/slots",
+      "--account",
+      "acct-1",
+      "--host",
+      "antigravity",
+      "--now",
+      "1767225700"
+    ],
+    "exit": 0,
+    "stdout": "{\"released\":[{\"session\":\"sess-a\",\"repo\":\"acme/widgets\",\"issue\":31,\"since\":\"<ts>\",\"lease_until\":\"<ts>\"}]}\n"
+  },
+  {
+    "step": 6,
+    "kind": "run",
+    "name": "worker-slots",
+    "args": [
+      "acquire",
+      "--cap",
+      "1",
+      "--session",
+      "sess-b",
+      "--repo",
+      "acme/widgets",
+      "--issue",
+      "32",
+      "--dir",
+      "<repo>/.blackhole/slots",
+      "--account",
+      "acct-1",
+      "--host",
+      "antigravity",
+      "--now",
+      "1767225720"
+    ],
+    "exit": 0,
+    "stdout": "{\"key\":\"acct-1@antigravity\",\"acquired\":true,\"slot\":{\"session\":\"sess-b\",\"repo\":\"acme/widgets\",\"issue\":32,\"since\":\"<ts>\",\"lease_until\":\"<ts>\"},\"cap\":1,\"live\":[{\"session\":\"sess-b\",\"repo\":\"acme/widgets\",\"issue\":32,\"since\":\"<ts>\",\"lease_until\":\"<ts>\"}],\"reclaimed\":[]}\n"
+  },
+  {
+    "step": 7,
+    "kind": "run",
+    "name": "worker-context-report",
+    "args": [
+      "--transcripts",
+      "<repo>/.blackhole/transcripts",
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--since",
+      "<ts>",
+      "--record",
+      "--json"
+    ],
+    "exit": 0,
+    "stdout": "{\n  \"workers\": 5,\n  \"unattributed\": 1,\n  \"median_first_turn_tokens\": 8000,\n  \"roles\": {\n    \"implementer\": {\n      \"spawns\": 2,\n      \"median_first_turn_tokens\": 8000\n    },\n    \"planner\": {\n      \"spawns\": 1,\n      \"median_first_turn_tokens\": 6000\n    },\n    \"reviewer\": {\n      \"spawns\": 2,\n      \"median_first_turn_tokens\": 8500\n    }\n  },\n  \"merged_prs\": 1,\n  \"spawns_per_merged_pr\": 4,\n  \"respawns\": {\n    \"total\": 2,\n    \"warm\": 1,\n    \"cold\": 1\n  }\n}\n"
+  },
+  {
+    "step": 8,
+    "kind": "run",
+    "name": "worker-context-report",
+    "args": [
+      "--campaign-dir",
+      "<repo>/.blackhole"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "worker-context-report: missing --transcripts <dir>\nusage: worker-context-report.ts --transcripts <dir> [--campaign-dir <dir>] [--since <ISO>] [--record] [--json]\n"
+  },
+  {
+    "step": 9,
+    "kind": "run",
+    "name": "new-file-test-pairing",
+    "args": [
+      "--added-files",
+      ".blackhole/added-paired.txt",
+      "--touched-files",
+      ".blackhole/touched-paired.txt",
+      "--base-tree-files",
+      ".blackhole/base-tree.txt"
+    ],
+    "exit": 0,
+    "stdout": "{\n  \"id\": \"V-TEST-01\",\n  \"ok\": true\n}\n"
+  },
+  {
+    "step": 10,
+    "kind": "run",
+    "name": "new-file-test-pairing",
+    "args": [
+      "--added-files",
+      ".blackhole/added-unpaired.txt",
+      "--touched-files",
+      ".blackhole/touched-unpaired.txt",
+      "--base-tree-files",
+      ".blackhole/base-tree.txt"
+    ],
+    "exit": 0,
+    "stdout": "{\n  \"id\": \"V-TEST-01\",\n  \"ok\": true,\n  \"detail\": \"unpaired new source files (no test at derived path): scripts/checks/delta.check.ts\"\n}\n"
+  },
+  {
+    "step": 11,
+    "kind": "run",
+    "name": "v-test09-hooks-claim",
+    "args": [
+      "--files-file",
+      ".blackhole/hooks-files.txt",
+      "--claim-file",
+      ".blackhole/claim-pass.txt"
+    ],
+    "exit": 0,
+    "stdout": "{\n  \"id\": \"V-TEST-09\",\n  \"ok\": true,\n  \"detail\": \"Diff changed source is entirely under templates/hooks/** and the claim text reports the Coverage-regression gate as pass — implementer.md § 6 requires `unmeasurable` (never `pass`) for a hooks-only diff; see reviewer.md § 30.\"\n}\n"
+  },
+  {
+    "step": 12,
+    "kind": "run",
+    "name": "v-test09-hooks-claim",
+    "args": [
+      "--files-file",
+      ".blackhole/hooks-files.txt",
+      "--claim-file",
+      ".blackhole/claim-unmeasurable.txt"
+    ],
+    "exit": 0,
+    "stdout": "{\n  \"id\": \"V-TEST-09\",\n  \"ok\": true\n}\n"
+  },
+  {
+    "step": 13,
+    "kind": "run",
+    "name": "v-test09-hooks-claim",
+    "args": [
+      "--files-file",
+      ".blackhole/mixed-files.txt",
+      "--claim-file",
+      ".blackhole/claim-pass.txt"
+    ],
+    "exit": 0,
+    "stdout": "{\n  \"id\": \"V-TEST-09\",\n  \"ok\": true\n}\n"
+  }
+]
