@@ -1,0 +1,56 @@
+{
+  "refreshed_at": "2026-12-01T00:00:00Z",
+  "campaign_started_at": "2026-12-01T00:00:00Z",
+  "issues": {
+    "101": {
+      "title": "Edge case 101",
+      "status": "blocked",
+      "phase": "plan",
+      "notes": "waiting on design"
+    },
+    "102": {
+      "title": "Edge case 102",
+      "status": "blocked",
+      "phase": "plan",
+      "notes": "waiting on design"
+    },
+    "103": {
+      "title": "Edge case 103",
+      "status": "ready",
+      "phase": "review",
+      "pr": 203
+    },
+    "104": {
+      "title": "Edge case 104",
+      "status": "ready",
+      "phase": "handle"
+    },
+    "105": {
+      "title": "Edge case 105",
+      "status": "ready",
+      "phase": "handle"
+    },
+    "106": {
+      "title": "Edge case 106",
+      "status": "in-flight",
+      "phase": "implement",
+      "pr": 206
+    },
+    "107": {
+      "title": "Edge case 107",
+      "status": "in-flight",
+      "phase": "review",
+      "pr": 207
+    },
+    "108": {
+      "title": "Edge case 108",
+      "status": "in-flight",
+      "phase": "implement"
+    },
+    "109": {
+      "title": "Edge case 109",
+      "status": "in-flight",
+      "phase": "implement"
+    }
+  }
+}

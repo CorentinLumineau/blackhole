@@ -1,0 +1,26 @@
+{
+  "id": "carry-staged-artifacts",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [
+    {
+      "run": "carry-staged-artifacts",
+      "args": [
+        "--manifest",
+        ".blackhole/staged/31/manifest.json",
+        "--repo-root",
+        ".",
+        "--base-ref",
+        "HEAD"
+      ]
+    }
+  ],
+  "assert": [
+    {
+      "golden": "trace.json",
+      "covers": [
+        "behaviour:docs.carry-staged-artifacts"
+      ]
+    }
+  ]
+}

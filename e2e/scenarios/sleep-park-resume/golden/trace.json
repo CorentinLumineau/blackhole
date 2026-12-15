@@ -1,0 +1,50 @@
+[
+  {
+    "step": 1,
+    "kind": "run",
+    "name": "campaign-record",
+    "args": [
+      "park",
+      "--question",
+      "Ship the retry as opt-in or on by default?",
+      "--options",
+      "A: opt-in behind a flag|B: on by default",
+      "--recommended",
+      "A",
+      "--refs",
+      "12"
+    ],
+    "exit": 0,
+    "stdout": "Parked PD-1: Ship the retry as opt-in or on by default? (blocks #12; 1 waiting)\n"
+  },
+  {
+    "step": 2,
+    "kind": "run",
+    "name": "forge-sync",
+    "args": [],
+    "exit": 0,
+    "stdout": "Forge sync: 1 in queue, +0 new, 0 closed, 0 PR linked, 0 landed, 0 released, 0 rechecked\n"
+  },
+  {
+    "step": 3,
+    "kind": "run",
+    "name": "campaign-record",
+    "args": [
+      "resolve",
+      "--id",
+      "PD-1",
+      "--answer",
+      "A"
+    ],
+    "exit": 0,
+    "stdout": "Resolved PD-1 → A. Unblock #12 (0 still pending)\n"
+  },
+  {
+    "step": 4,
+    "kind": "run",
+    "name": "forge-sync",
+    "args": [],
+    "exit": 0,
+    "stdout": "Forge sync: 1 in queue, +0 new, 0 closed, 0 PR linked, 0 landed, 0 released, 1 rechecked (#12)\n"
+  }
+]

@@ -65,3 +65,6 @@ A scenario assertion claims a unit with a `covers` array in `e2e/scenarios/<id>/
 | ci.red-ci-trunk-red | red CI job logs are fingerprinted and shared unowned failures across PRs classify as trunk-red |
 | review.changes-loop-converges | a review that still blocks is changes_requested until the third iteration and then rethink, a repeated finding is not raised twice, and a recheck-fixed finding is approved |
 | design.aggregate-verdict | the design aggregate is ready only when three scorers agree on a winner by more than the dominance margin with no critical finding and no breaking consumer, otherwise blocked with the reason |
+| forge-sync.queue-status-edges | forge-sync moves each queue entry along the status edges the forge decides: a closed issue ends it merged or closed, a landed PR on an open issue parks it blocked, and a PR closed unmerged releases it to ready |
+| decisions.park-resolve-resume | a decision parked for the owner holds its blocked issue, and once it is resolved and the owner's answer is on the issue, forge-sync releases the issue to ready |
+| docs.carry-staged-artifacts | a staged analysis note is carried into documentation/ and the root index is regenerated, so the carry step reports both paths |

@@ -34,6 +34,8 @@ export type FakeMergeAsyncEntry = {
   message?: string;
 };
 
+export type FakeComment = { id: number; body: string; created_at?: string | null; author_association?: string | null };
+
 export type ForgeState = {
   repo: string;
   user?: { login: string };
@@ -48,6 +50,7 @@ export type ForgeState = {
   prFiles?: Record<string, string[]>;
   stacks?: FakeStackRow[];
   mergeAsync?: Record<string, FakeMergeAsyncEntry>;
+  comments?: Record<string, FakeComment[]>;
 };
 
 export type ForgeWrite = { op: string; [detail: string]: unknown };
@@ -405,6 +408,11 @@ export function handle(state: ForgeState, argv: string[], stdin = ''): HandleRes
     const created = { number, title: String(body.title ?? ''), body: String(body.body ?? ''), head: { ref: String(body.head), sha: shaOf(`${body.head}`), repo: { full_name: state.repo } }, base: { ref: String(body.base), repo: { full_name: state.repo } } };
     const next = { ...state, prs: [...state.prs, created] };
     return ok(next, prRow(created, state.repo), { op: 'pr-create', number, title: created.title, head: created.head.ref, base: created.base.ref, body: created.body });
+  }
+  // Answers the adapter's owner-decision read (`issueComments`); posted comments are only logged, so a scenario seeds what a read returns.
+  if (method === 'GET' && kind === 'issues' && path.length === 6 && sub === 'comments') {
+    if (issueIndex < 0 && !state.prs.some((p) => p.number === Number(id))) return notFound(state);
+    return ok(state, page(state.comments?.[id] ?? [], params));
   }
   if (kind === 'issues' && path.length === 6 && sub === 'comments' && method === 'POST') {
     if (issueIndex < 0 && !state.prs.some((p) => p.number === Number(id))) return notFound(state);

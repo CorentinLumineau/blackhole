@@ -1,0 +1,109 @@
+{
+  "repo": "acme/widgets",
+  "issues": [
+    {
+      "number": 101,
+      "title": "Edge case 101",
+      "body": "",
+      "labels": [],
+      "state": "closed"
+    },
+    {
+      "number": 102,
+      "title": "Edge case 102",
+      "body": "",
+      "labels": [],
+      "state": "closed"
+    },
+    {
+      "number": 103,
+      "title": "Edge case 103",
+      "body": "",
+      "labels": []
+    },
+    {
+      "number": 104,
+      "title": "Edge case 104",
+      "body": "",
+      "labels": [],
+      "state": "closed"
+    },
+    {
+      "number": 105,
+      "title": "Edge case 105",
+      "body": "",
+      "labels": [],
+      "state": "closed"
+    },
+    {
+      "number": 106,
+      "title": "Edge case 106",
+      "body": "",
+      "labels": []
+    },
+    {
+      "number": 107,
+      "title": "Edge case 107",
+      "body": "",
+      "labels": []
+    },
+    {
+      "number": 108,
+      "title": "Edge case 108",
+      "body": "",
+      "labels": [],
+      "state": "closed"
+    },
+    {
+      "number": 109,
+      "title": "Edge case 109",
+      "body": "",
+      "labels": [],
+      "state": "closed"
+    }
+  ],
+  "prs": [
+    {
+      "number": 201,
+      "title": "PR 201",
+      "body": "Closes #101",
+      "state": "closed",
+      "merged_at": "2026-01-01T00:00:00Z"
+    },
+    {
+      "number": 203,
+      "title": "PR 203",
+      "body": "Part of #103",
+      "state": "closed",
+      "merged_at": "2026-01-01T00:00:00Z"
+    },
+    {
+      "number": 204,
+      "title": "PR 204",
+      "body": "Closes #104",
+      "state": "closed",
+      "merged_at": "2026-01-01T00:00:00Z"
+    },
+    {
+      "number": 206,
+      "title": "PR 206",
+      "body": "",
+      "state": "closed",
+      "merged_at": null
+    },
+    {
+      "number": 207,
+      "title": "PR 207",
+      "body": "Part of #107",
+      "state": "closed",
+      "merged_at": "2026-01-01T00:00:00Z"
+    },
+    {
+      "number": 208,
+      "title": "PR 208",
+      "body": "Closes #108",
+      "state": "closed",
+      "merged_at": "2026-01-01T00:00:00Z"
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "repo": "acme/widgets",
+  "issues": [
+    {
+      "number": 12,
+      "title": "Choose the retry default"
+    }
+  ],
+  "prs": [],
+  "comments": {
+    "12": [
+      {
+        "id": 1,
+        "body": "Owner decision PD-1: A, opt-in behind a flag",
+        "created_at": "2026-01-02T00:00:00Z",
+        "author_association": "OWNER"
+      }
+    ]
+  }
+}
