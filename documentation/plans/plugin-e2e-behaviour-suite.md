@@ -135,7 +135,7 @@ ledger or config schemas.
 4. **S4 — Campaign scenarios (T2, Pareto #2–#6).** Touch: `e2e/scenarios/*/`. Scenarios:
    stacked-chain-squash-parent, status-page-gitea, status-page-github, worker-return-per-role,
    forge-sync-large-repo, red-ci-trunk-red, review-changes-loop, sleep-park-resume,
-   design-aggregate-verdict, carry-staged-artifacts, plus a fast-check model-based queue sequence.
+   design-aggregate-verdict, carry-staged-artifacts, plus an exhaustive queue-edge walk (no fast-check; see ADR-053 Post-acceptance amendments).
    — **AC**: each named regression's input fails on its pre-fix commit and passes on HEAD,
    recorded in the PR body as `executed: … → FAIL/PASS`; every legal queue edge is taken.
 5. **S5 — Golden workflow and hygiene.** Touch: `scripts/lib/e2e/golden.ts`,
