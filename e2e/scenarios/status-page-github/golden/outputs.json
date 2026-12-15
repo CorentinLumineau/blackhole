@@ -1,0 +1,127 @@
+{
+  ".blackhole/.tmp/status-data/overview.json": [
+    {
+      "title": "acme/widgets",
+      "headline": "2 of 7 done; 1 item waits on you, 2 in review, 2 blocked, 1 not started.",
+      "headline_source": "generated",
+      "state_kind": "running",
+      "last_activity_at": "<ts>",
+      "stale_after_hours": 2,
+      "generated_at": "<ts>",
+      "forge_checked": true,
+      "decisions_skipped": 0,
+      "done": 2,
+      "in_review": 2,
+      "blocked": 2,
+      "parked": 0,
+      "not_started": 1,
+      "on_you": 1,
+      "total": 7
+    }
+  ],
+  ".blackhole/.tmp/status-data/moves.json": [
+    {
+      "text": "Merge #21: Retry a failed sync once",
+      "url": "https://github.com/acme/widgets/pull/21",
+      "ref": 21
+    }
+  ],
+  ".blackhole/.tmp/status-data/board.json": [
+    {
+      "stage": "ready",
+      "ref": 21,
+      "kind": "pr",
+      "title": "Retry a failed sync once",
+      "status": "LGTM, CI green: merge",
+      "tone": "ok",
+      "url": "https://github.com/acme/widgets/pull/21",
+      "stream": "All work",
+      "issue": 11,
+      "decisions": 0
+    },
+    {
+      "stage": "review",
+      "ref": 23,
+      "kind": "pr",
+      "title": "Pin the runner image",
+      "status": "waiting for review",
+      "tone": "",
+      "url": "https://github.com/acme/widgets/pull/23",
+      "stream": "All work",
+      "issue": null,
+      "decisions": 0
+    },
+    {
+      "stage": "blocked",
+      "ref": 22,
+      "kind": "pr",
+      "title": "Handle an empty queue file",
+      "status": "CI failing: build",
+      "tone": "bad",
+      "url": "https://github.com/acme/widgets/pull/22",
+      "stream": "All work",
+      "issue": 12,
+      "decisions": 0
+    },
+    {
+      "stage": "blocked",
+      "ref": 13,
+      "kind": "issue",
+      "title": "Bump the lockfile",
+      "status": "unknown queue status \"in-review\"",
+      "tone": "bad",
+      "url": "https://github.com/acme/widgets/issues/13",
+      "stream": "All work",
+      "issue": 13,
+      "decisions": 0
+    },
+    {
+      "stage": "todo",
+      "ref": 14,
+      "kind": "issue",
+      "title": "Add a csv export",
+      "status": "",
+      "tone": "",
+      "url": "https://github.com/acme/widgets/issues/14",
+      "stream": "All work",
+      "issue": 14,
+      "decisions": 0
+    },
+    {
+      "stage": "done",
+      "ref": 25,
+      "kind": "pr",
+      "title": "Clear a stale lock",
+      "status": "",
+      "tone": "ok",
+      "url": "https://github.com/acme/widgets/pull/25",
+      "stream": "All work",
+      "issue": 15,
+      "decisions": 0
+    },
+    {
+      "stage": "done",
+      "ref": 24,
+      "kind": "pr",
+      "title": "Correct a typo on trunk",
+      "status": "",
+      "tone": "ok",
+      "url": "https://github.com/acme/widgets/pull/24",
+      "stream": "All work",
+      "issue": null,
+      "decisions": 0
+    }
+  ],
+  ".blackhole/.tmp/status-data/blockers.json": [
+    {
+      "text": "#22 CI failing: build",
+      "tone": "bad",
+      "source": "generated"
+    },
+    {
+      "text": "#13 unknown queue status \"in-review\"",
+      "tone": "bad",
+      "source": "generated"
+    }
+  ]
+}

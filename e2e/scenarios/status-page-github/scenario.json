@@ -1,0 +1,35 @@
+{
+  "id": "status-page-github",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [
+    {
+      "run": "campaign-status",
+      "args": [
+        "--data",
+        ".blackhole/.tmp/status-data"
+      ],
+      "expect_exit": 0
+    }
+  ],
+  "outputs": [
+    ".blackhole/.tmp/status-data/overview.json",
+    ".blackhole/.tmp/status-data/moves.json",
+    ".blackhole/.tmp/status-data/board.json",
+    ".blackhole/.tmp/status-data/blockers.json"
+  ],
+  "assert": [
+    {
+      "golden": "outputs.json",
+      "covers": [
+        "behaviour:status.page-github-forge-read"
+      ]
+    },
+    {
+      "golden": "outputs.json",
+      "covers": [
+        "behaviour:status.untracked-and-unclassified"
+      ]
+    }
+  ]
+}

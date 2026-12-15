@@ -1,0 +1,36 @@
+{
+  "id": "status-page-gitea",
+  "forge": "gitea",
+  "repo": "acme/widgets",
+  "origin": "https://gitea.e2e.invalid/acme/widgets.git",
+  "steps": [
+    {
+      "run": "campaign-status",
+      "args": [
+        "--data",
+        ".blackhole/.tmp/status-data"
+      ],
+      "expect_exit": 0
+    }
+  ],
+  "outputs": [
+    ".blackhole/.tmp/status-data/overview.json",
+    ".blackhole/.tmp/status-data/moves.json",
+    ".blackhole/.tmp/status-data/board.json",
+    ".blackhole/.tmp/status-data/blockers.json"
+  ],
+  "assert": [
+    {
+      "golden": "outputs.json",
+      "covers": [
+        "behaviour:status.page-gitea-ci-signals"
+      ]
+    },
+    {
+      "golden": "outputs.json",
+      "covers": [
+        "behaviour:status.held-pr-waiting-on-you"
+      ]
+    }
+  ]
+}

@@ -1,8 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
-import { listScenarios, loadScenario, runScenario, SCENARIOS_DIR } from './runner.ts';
+import { applyOrigin, assertNoUnscripted, listScenarios, loadScenario, runScenario, SCENARIOS_DIR, type Scenario } from './runner.ts';
 import { makeTempDir } from '../fs.ts';
+import { readOriginUrl, resolveForgeForRepo } from '../forge-detection.ts';
+import { withTempGitRepo } from '../test-fixtures.ts';
 
 const withScenarioCopy = async (id: string, edit: (dir: string) => void, fn: (dir: string) => Promise<void>) => {
   const root = makeTempDir('e2e-runner');
@@ -117,6 +119,19 @@ describe('runScenario', () => {
     );
   });
 
+  test('a declared output that no step wrote fails the scenario naming it', async () => {
+    await withScenarioCopy(
+      'ingest-new-issue',
+      (dir) => {
+        const file = path.join(dir, 'scenario.json');
+        fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), outputs: ['.blackhole/.tmp/missing.json'] }));
+      },
+      async (dir) => {
+        await expect(runScenario(dir)).rejects.toThrow('declared output .blackhole/.tmp/missing.json was not written');
+      },
+    );
+  });
+
   test('open-pr creates the local branch in the throwaway repo and fails on an invalid ref name', async () => {
     await withScenarioCopy(
       'singleton-dispatch',
@@ -142,17 +157,65 @@ describe('runScenario', () => {
 });
 
 describe('loadScenario', () => {
-  test('rejects a forge the shim does not cover', async () => {
-    await withScenarioCopy(
-      'ingest-new-issue',
-      (dir) => fs.writeFileSync(path.join(dir, 'scenario.json'), JSON.stringify({ id: 'x', forge: 'gitea', repo: 'a/b', steps: [{ run: 'forge-sync' }] })),
-      async (dir) => {
-        expect(() => loadScenario(dir)).toThrow(/forge must be "github"/);
-      },
-    );
+  const write = (dir: string, extra: object, forge = 'github') =>
+    fs.writeFileSync(path.join(dir, 'scenario.json'), JSON.stringify({ id: 'x', forge, repo: 'a/b', steps: [{ run: 'forge-sync' }], ...extra }));
+
+  test('rejects a forge the shims do not cover and accepts gitea', async () => {
+    await withScenarioCopy('ingest-new-issue', (dir) => write(dir, {}, 'gitlab'), async (dir) => {
+      expect(() => loadScenario(dir)).toThrow(/forge must be "github" or "gitea"/);
+    });
+    await withScenarioCopy('ingest-new-issue', (dir) => write(dir, {}, 'gitea'), async (dir) => {
+      expect(loadScenario(dir).forge).toBe('gitea');
+    });
+  });
+
+  test('an assert entry must name a golden file of the scenario and may not carry expect', async () => {
+    await withScenarioCopy('ingest-new-issue', (dir) => write(dir, { assert: [{ golden: 'outputs.json' }] }), async (dir) => {
+      expect(() => loadScenario(dir)).toThrow(/assert\[0\] golden "outputs.json" is not a golden file/);
+    });
+    await withScenarioCopy('ingest-new-issue', (dir) => write(dir, { outputs: ['a.json'], assert: [{ golden: 'outputs.json' }] }), async (dir) => {
+      expect(loadScenario(dir).assert).toEqual([{ golden: 'outputs.json' }]);
+    });
+    await withScenarioCopy('ingest-new-issue', (dir) => write(dir, { assert: [{ expect: { exit: 0 } }] }), async (dir) => {
+      expect(() => loadScenario(dir)).toThrow(/carries expect, which is not evaluated/);
+    });
   });
 
   test('listScenarios finds the committed scenarios', () => {
     expect(listScenarios()).toEqual(expect.arrayContaining(['ingest-new-issue', 'singleton-dispatch']));
+  });
+});
+
+describe('assertNoUnscripted', () => {
+  const scenario = { id: 's', forge: 'github', repo: 'a/b', steps: [] } as Scenario;
+  const withLog = (rows: object[], fn: (log: string) => void) => {
+    const dir = makeTempDir('e2e-log');
+    try {
+      const log = path.join(dir, 'forge-writes.jsonl');
+      fs.writeFileSync(log, rows.map((r) => `${JSON.stringify(r)}\n`).join(''));
+      fn(log);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  test('throws naming the argv when the log holds an unscripted row', () => {
+    withLog([{ op: 'comment' }, { op: 'unscripted', argv: ['api', '-X', 'GET', 'repos/a/b/labels'] }], (log) => {
+      expect(() => assertNoUnscripted(scenario, 1, log)).toThrow('e2e scenario s, step 1: unscripted argv: api -X GET repos/a/b/labels');
+    });
+  });
+
+  test('is silent for ordinary writes', () => {
+    withLog([{ op: 'comment' }], (log) => expect(() => assertNoUnscripted(scenario, 1, log)).not.toThrow());
+  });
+});
+
+describe('applyOrigin', () => {
+  test('sets the origin remote, which forge detection then reads as gitea', async () => {
+    await withTempGitRepo('e2e-origin-', async (repo) => {
+      applyOrigin(repo, 'https://gitea.e2e.invalid/acme/widgets.git');
+      expect(readOriginUrl(repo)).toBe('https://gitea.e2e.invalid/acme/widgets.git');
+      expect(resolveForgeForRepo(repo)).toMatchObject({ ok: true, forge: 'gitea', host: 'gitea.e2e.invalid' });
+    });
   });
 });

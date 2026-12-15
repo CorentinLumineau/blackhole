@@ -1,0 +1,98 @@
+{
+  ".blackhole/.tmp/status-data/overview.json": [
+    {
+      "title": "acme/widgets",
+      "headline": "0 of 5 done; 1 item waits on you, 3 in review, 1 blocked, 1 not started.",
+      "headline_source": "generated",
+      "state_kind": "running",
+      "last_activity_at": "<ts>",
+      "stale_after_hours": 2,
+      "generated_at": "<ts>",
+      "forge_checked": true,
+      "decisions_skipped": 0,
+      "done": 0,
+      "in_review": 3,
+      "blocked": 1,
+      "parked": 0,
+      "not_started": 1,
+      "on_you": 1,
+      "total": 5
+    }
+  ],
+  ".blackhole/.tmp/status-data/moves.json": [
+    {
+      "text": "Decide on #64: LGTM, CI green: held for you (security)",
+      "url": "https://gitea.e2e.invalid/acme/widgets/pulls/64",
+      "ref": 64
+    }
+  ],
+  ".blackhole/.tmp/status-data/board.json": [
+    {
+      "stage": "ready",
+      "ref": 64,
+      "kind": "pr",
+      "title": "Add a health endpoint",
+      "status": "LGTM, CI green: held for you (security)",
+      "tone": "warn",
+      "url": "https://gitea.e2e.invalid/acme/widgets/pulls/64",
+      "stream": "All work",
+      "issue": 54,
+      "decisions": 0
+    },
+    {
+      "stage": "review",
+      "ref": 63,
+      "kind": "pr",
+      "title": "Pin the runner image",
+      "status": "waiting for review",
+      "tone": "",
+      "url": "https://gitea.e2e.invalid/acme/widgets/pulls/63",
+      "stream": "All work",
+      "issue": null,
+      "decisions": 0
+    },
+    {
+      "stage": "review",
+      "ref": 62,
+      "kind": "pr",
+      "title": "Handle an empty queue file",
+      "status": "waiting for review, CI running",
+      "tone": "",
+      "url": "https://gitea.e2e.invalid/acme/widgets/pulls/62",
+      "stream": "All work",
+      "issue": 52,
+      "decisions": 0
+    },
+    {
+      "stage": "blocked",
+      "ref": 61,
+      "kind": "pr",
+      "title": "Retry a failed sync once",
+      "status": "CI failing: ci",
+      "tone": "bad",
+      "url": "https://gitea.e2e.invalid/acme/widgets/pulls/61",
+      "stream": "All work",
+      "issue": 51,
+      "decisions": 0
+    },
+    {
+      "stage": "todo",
+      "ref": 53,
+      "kind": "issue",
+      "title": "Add a csv export",
+      "status": "",
+      "tone": "",
+      "url": "https://gitea.e2e.invalid/acme/widgets/issues/53",
+      "stream": "All work",
+      "issue": 53,
+      "decisions": 0
+    }
+  ],
+  ".blackhole/.tmp/status-data/blockers.json": [
+    {
+      "text": "#61 CI failing: ci",
+      "tone": "bad",
+      "source": "generated"
+    }
+  ]
+}

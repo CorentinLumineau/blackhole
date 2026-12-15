@@ -38,9 +38,9 @@ A scenario assertion claims a unit with a `covers` array in `e2e/scenarios/<id>/
   with neither, is a failure: it could not fail, so it proves nothing.
 - A `#trigger` without a `#near-miss` (and a `#deny` without an `#allow`, in either direction) is a failure, and
   the unit stays uncovered.
-- Today the S1 runner's `Scenario` type has no `assert` array (it uses step-level `expect_exit` and goldens) and
-  ignores unknown keys. The coverage model reads `assert[]`, so the first scenario slice that tags coverage must add
-  `assert[]` (entries with `golden` or `expect`, plus `covers`) to the runner schema and have the runner evaluate them.
+- The runner accepts `assert[]` in `scenario.json`: each entry names a `golden` file of the scenario (`outputs.json`
+  when the scenario declares `outputs`) and may carry `covers`. The golden comparison is the evaluation. An entry with
+  `expect` is refused until the runner evaluates it.
 - A tag naming a unit that is not in the inventory is dangling and fails.
 
 ## User-visible behaviours
@@ -55,3 +55,7 @@ A scenario assertion claims a unit with a `covers` array in `e2e/scenarios/<id>/
 | review.missing-criterion-detach | a review naming a missing criterion detaches that member from the group PR |
 | stacking.child-replay-after-parent-merge | a stacked child is rebased onto main once its parent squash-merges |
 | epic.milestone-stacked-prs | an epic becomes milestone PRs stacked in order |
+| status.page-github-forge-read | the status page datasets read a GitHub forge: a PR's review label, check runs and merged PRs become board cards |
+| status.page-gitea-ci-signals | on a Gitea forge a PR's combined commit status reads as failing, running or green on the board |
+| status.untracked-and-unclassified | an open PR no queue entry names, and an entry with an undocumented status, are listed instead of dropped |
+| status.held-pr-waiting-on-you | a PR held with `needs-chef` is a move for the owner and the campaign reports `waiting_on_you` |

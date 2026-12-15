@@ -1,0 +1,97 @@
+{
+  "repo": "acme/widgets",
+  "issues": [
+    {
+      "number": 51,
+      "title": "feat(sync): retry a failed sync once"
+    },
+    {
+      "number": 52,
+      "title": "fix(queue): handle an empty queue file"
+    },
+    {
+      "number": 53,
+      "title": "feat(export): add a csv export"
+    },
+    {
+      "number": 54,
+      "title": "feat(api): add a health endpoint"
+    }
+  ],
+  "prs": [
+    {
+      "number": 61,
+      "title": "feat(sync): retry a failed sync once",
+      "body": "Closes #51",
+      "head": {
+        "ref": "blackhole/issue-51",
+        "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "repo": {
+          "full_name": "acme/widgets"
+        }
+      },
+      "labels": []
+    },
+    {
+      "number": 62,
+      "title": "fix(queue): handle an empty queue file",
+      "body": "Closes #52",
+      "head": {
+        "ref": "blackhole/issue-52",
+        "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "repo": {
+          "full_name": "acme/widgets"
+        }
+      },
+      "labels": []
+    },
+    {
+      "number": 63,
+      "title": "ci: pin the runner image",
+      "body": "",
+      "head": {
+        "ref": "chore/pin-runner",
+        "sha": "cccccccccccccccccccccccccccccccccccccccc",
+        "repo": {
+          "full_name": "acme/widgets"
+        }
+      },
+      "labels": []
+    },
+    {
+      "number": 64,
+      "title": "feat(api): add a health endpoint",
+      "body": "Closes #54",
+      "head": {
+        "ref": "blackhole/issue-54",
+        "sha": "dddddddddddddddddddddddddddddddddddddddd",
+        "repo": {
+          "full_name": "acme/widgets"
+        }
+      },
+      "labels": [
+        "ai-review:LGTM"
+      ]
+    }
+  ],
+  "statuses": {
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": [
+      {
+        "context": "ci",
+        "state": "failure"
+      }
+    ],
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": [
+      {
+        "context": "ci",
+        "state": "pending"
+      }
+    ],
+    "dddddddddddddddddddddddddddddddddddddddd": [
+      {
+        "context": "ci",
+        "state": "success"
+      }
+    ]
+  }
+}

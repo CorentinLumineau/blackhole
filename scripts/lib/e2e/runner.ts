@@ -5,7 +5,7 @@ import { runForgeCall } from '../../e2e-forge.ts';
 import { readJsonFile } from '../fs.ts';
 import { GIT_REPO_ENV_VARS } from '../git-env-guard.ts';
 import { withTempGitRepo } from '../test-fixtures.ts';
-import type { ScenarioOutput } from './golden.ts';
+import { GOLDEN_FILES, type ScenarioOutput } from './golden.ts';
 import { normalize } from './normalize.ts';
 import { CHECKOUT_ROOT, SCENARIOS_DIR, listScenarios } from './scenarios.ts';
 
@@ -25,7 +25,22 @@ export type Step =
   | { run: string; args?: string[]; expect_exit?: number }
   | ForgeEventStep;
 
-export type Scenario = { id: string; forge: 'github'; repo: string; steps: Step[] };
+/** A golden-only assertion: the golden file it names is compared by `compareGolden`; `covers` tags the units it proves (e2e/behaviours.md). */
+export type Assertion = { golden: string; covers?: string[] };
+
+/**
+ * `origin` is added as the throwaway repo's `origin` remote (a Gitea scenario needs a known host for its web URLs);
+ * `outputs` are repo-relative JSON files read after the last step and compared as `golden/outputs.json`.
+ */
+export type Scenario = {
+  id: string;
+  forge: 'github' | 'gitea';
+  repo: string;
+  steps: Step[];
+  origin?: string;
+  outputs?: string[];
+  assert?: Assertion[];
+};
 
 export { CHECKOUT_ROOT, SCENARIOS_DIR, listScenarios };
 const DEFAULT_SHIM_DIR = path.join(CHECKOUT_ROOT, 'e2e', 'bin');
@@ -33,8 +48,13 @@ const DEFAULT_SHIM_DIR = path.join(CHECKOUT_ROOT, 'e2e', 'bin');
 export function loadScenario(scenarioDir: string): Scenario {
   const file = path.join(scenarioDir, 'scenario.json');
   const scenario = readJsonFile(file, file) as Scenario;
-  if (scenario.forge !== 'github') throw new Error(`${file}: forge must be "github", the only forge the shim covers`);
+  if (scenario.forge !== 'github' && scenario.forge !== 'gitea') throw new Error(`${file}: forge must be "github" or "gitea", the forges the shims cover`);
   if (!Array.isArray(scenario.steps) || scenario.steps.length === 0) throw new Error(`${file}: steps must be a non-empty array`);
+  const goldenFiles = GOLDEN_FILES.filter((name) => name !== 'outputs.json' || scenario.outputs?.length);
+  for (const [i, entry] of (scenario.assert ?? []).entries()) {
+    if ('expect' in entry) throw new Error(`${file}: assert[${i}] carries expect, which is not evaluated by this runner`);
+    if (!(goldenFiles as readonly string[]).includes(entry.golden)) throw new Error(`${file}: assert[${i}] golden "${entry.golden}" is not a golden file of this scenario (${goldenFiles.join(', ')})`);
+  }
   return scenario;
 }
 
@@ -137,6 +157,28 @@ const failure = (scenario: Scenario, index: number, exit: number, stderr: string
   return new Error(`e2e scenario ${scenario.id}, step ${index} exited ${exit}: ${stderr.trim()}`);
 };
 
+/** Adds `origin` to the throwaway repo, so forge detection and web URLs see a known host. */
+export const applyOrigin = (repoPath: string, url: string): void => {
+  const added = spawnSync('git', ['-C', repoPath, 'remote', 'add', 'origin', url], { encoding: 'utf8', env: cleanGitEnv() });
+  if (added.status !== 0) throw new Error(`e2e: git remote add origin failed: ${(added.stderr ?? '').trim()}`);
+};
+
+/** A step the producer finished with exit 0 can still have met an argv nobody scripted (it swallows forge errors): that fails the scenario too. */
+export const assertNoUnscripted = (scenario: Scenario, index: number, logPath: string): void => {
+  const unscripted = readLog(logPath).find((row) => row.op === 'unscripted');
+  if (unscripted) throw new Error(`e2e scenario ${scenario.id}, step ${index}: unscripted argv: ${(unscripted.argv as string[]).join(' ')}`);
+};
+
+/** The declared output files, parsed; a path that was not written fails the scenario naming it. */
+const readOutputs = (scenario: Scenario, repoPath: string): Record<string, unknown> =>
+  Object.fromEntries(
+    (scenario.outputs ?? []).map((rel) => {
+      const file = path.join(repoPath, rel);
+      if (!fs.existsSync(file)) throw new Error(`e2e scenario ${scenario.id}: declared output ${rel} was not written`);
+      return [rel, readJsonFile(file, rel)];
+    }),
+  );
+
 /** `shimDir` is where the `gh` shim lives; a runner whose PATH would reach any other `gh` refuses to start. */
 export async function runScenario(scenarioDir: string, options: { shimDir?: string } = {}): Promise<ScenarioOutput> {
   const scenario = loadScenario(scenarioDir);
@@ -153,9 +195,12 @@ export async function runScenario(scenarioDir: string, options: { shimDir?: stri
       if (seed.status !== 0) throw new Error(`e2e: git seed commit failed: ${(seed.stderr ?? '').trim()}`);
 
       const env = { ...process.env, PATH: `${shimDir}${path.delimiter}${process.env.PATH ?? ''}`, E2E_FORGE_STATE: statePath, E2E_FORGE_LOG: logPath };
-      const resolved = spawnSync('sh', ['-c', 'command -v gh'], { env, encoding: 'utf8' }).stdout.trim();
-      if (resolved !== path.join(shimDir, 'gh')) {
-        throw new Error(`e2e: gh resolves to "${resolved || 'nothing'}", not ${path.join(shimDir, 'gh')}; refusing to run against a real forge`);
+      if (scenario.origin) applyOrigin(repoPath, scenario.origin);
+      for (const tool of ['gh', 'gt']) {
+        const resolved = spawnSync('sh', ['-c', `command -v ${tool}`], { env, encoding: 'utf8' }).stdout.trim();
+        if (resolved !== path.join(shimDir, tool)) {
+          throw new Error(`e2e: ${tool} resolves to "${resolved || 'nothing'}", not ${path.join(shimDir, tool)}; refusing to run against a real forge`);
+        }
       }
 
       const trace: TraceEntry[] = [];
@@ -172,6 +217,7 @@ export async function runScenario(scenarioDir: string, options: { shimDir?: stri
         const exit = ran.status ?? 1;
         const expectedExit = step.expect_exit ?? 0;
         if (exit !== expectedExit) throw failure(scenario, index, exit, ran.stderr, logPath);
+        assertNoUnscripted(scenario, index, logPath);
         trace.push({ step: index, kind: 'run', name: step.run, args, exit, stdout: ran.stdout });
       }
 
@@ -183,6 +229,7 @@ export async function runScenario(scenarioDir: string, options: { shimDir?: stri
         'queue.json': JSON.parse(clean(queueText)),
         'forge-writes.jsonl': readLog(logPath).map((row) => JSON.parse(clean(JSON.stringify(row))) as unknown),
         'trace.json': JSON.parse(clean(JSON.stringify(trace))),
+        ...(scenario.outputs?.length ? { 'outputs.json': JSON.parse(clean(JSON.stringify(readOutputs(scenario, repoPath)))) as Record<string, unknown> } : {}),
       };
     } finally {
       fs.rmSync(stateDir, { recursive: true, force: true });

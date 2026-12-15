@@ -1,0 +1,30 @@
+{
+  "refreshed_at": "<ts>",
+  "campaign_started_at": "<ts>",
+  "issues": {
+    "51": {
+      "title": "feat(sync): retry a failed sync once",
+      "status": "in-flight",
+      "phase": "review",
+      "pr": 61
+    },
+    "52": {
+      "title": "fix(queue): handle an empty queue file",
+      "status": "in-flight",
+      "phase": "implement",
+      "pr": 62
+    },
+    "53": {
+      "title": "feat(export): add a csv export",
+      "status": "ready",
+      "phase": "handle"
+    },
+    "54": {
+      "title": "feat(api): add a health endpoint",
+      "status": "in-flight",
+      "phase": "review",
+      "pr": 64,
+      "notes": "needs-chef: security"
+    }
+  }
+}
