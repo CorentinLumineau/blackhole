@@ -14,6 +14,21 @@ export function countLedgerByStatus(findings: LedgerFinding[]) {
 export const QUEUE_STATUSES: readonly string[] = ['blocked', 'ready', 'in-flight', 'merged', 'closed'];
 export const QUEUE_PHASES: readonly string[] = ['handle', 'plan', 'implement', 'review', 'done'];
 
+// The legal `status` edges of a queue entry, `[from, to]`, declared once so the e2e coverage matrix
+// (`scripts/lib/e2e/coverage.ts`) can require that a scenario takes every one. Review is a phase of
+// `in-flight`, so no edge carries a phase. Terminal statuses (`merged`, `closed`) have no outgoing edge.
+export const QUEUE_TRANSITIONS: readonly (readonly [string, string])[] = [
+  ['blocked', 'ready'],
+  ['blocked', 'closed'],
+  ['ready', 'blocked'],
+  ['ready', 'in-flight'],
+  ['ready', 'closed'],
+  ['in-flight', 'ready'],
+  ['in-flight', 'blocked'],
+  ['in-flight', 'merged'],
+  ['in-flight', 'closed'],
+];
+
 // The documented `status` values of an `initiatives` entry and of one of its milestones (`queue-dag.md` § Root-level fields).
 // `state-write-guard.ts` refuses any other value.
 export const INITIATIVE_STATUSES: readonly string[] = ['proposed', 'active', 'done'];

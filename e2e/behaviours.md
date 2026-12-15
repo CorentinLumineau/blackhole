@@ -1,0 +1,54 @@
+---
+type: reference
+summary: "Catalog of the units the behaviour e2e suite must cover and the covers-tag convention a scenario assertion uses to claim one"
+status: current
+review_trigger: "on a new unit kind, tier, scenario or user-visible behaviour"
+created: 2026-12-15
+last_updated: 2026-12-15
+---
+
+# Behaviour e2e coverage catalog
+
+`bun run scripts/e2e-inventory.ts` enumerates the units below and prints one line per unit kind and tier,
+`covered/total`, never an overall percentage. `scripts/checks/e2e-coverage.check.ts` (V-E2E-01) fails on a unit
+that is neither covered nor listed in `e2e/coverage-baseline.json`, and on a baseline that grew. The baseline only
+shrinks: cover a unit, then run `bun run scripts/e2e-inventory.ts --write-baseline`. Design: ADR-053.
+
+## Units
+
+| Kind | Source of truth | Tier | Covered when |
+|---|---|---|---|
+| `script` | non-test `scripts/*.ts` | T2 | a scenario step has `"run": "<name>"` (or an assertion tags it) |
+| `vcode` | rows of `src/references/blackhole-vcodes.md`, `V-SEC-01/02` expanded | T2 | one `#trigger` and one `#near-miss` tag |
+| `hook` | ids in `templates/hooks/pretooluse/patterns/file-patterns.json` | T3 | one `#deny` and one `#allow` tag |
+| `transition` | `QUEUE_TRANSITIONS` in `scripts/lib/campaign-status/queue.ts` | T2 | one tag per legal edge |
+| `behaviour` | the table below | T2 | one tag |
+
+## Tagging
+
+A scenario assertion claims a unit with a `covers` array in `e2e/scenarios/<id>/scenario.json`:
+
+```json
+{ "expect": { "exit": 1, "step": "group-check" }, "covers": ["vcode:V-SEC-11#trigger", "script:group-check"] }
+```
+
+- A tag is `kind:id`, plus `#<case>` for `vcode` (`#trigger`, `#near-miss`) and `hook` (`#deny`, `#allow`).
+  A transition id is `<from>-><to>`, for example `transition:in-flight->merged`.
+- A tag sits on an assertion that carries a `golden` or an `expect`. A tag on the scenario, or on an assertion
+  with neither, is a failure: it could not fail, so it proves nothing.
+- A `#trigger` without a `#near-miss` (and a `#deny` without an `#allow`, in either direction) is a failure, and
+  the unit stays uncovered.
+- A tag naming a unit that is not in the inventory is dangling and fails.
+
+## User-visible behaviours
+
+| Behaviour | What a user sees |
+|---|---|
+| ingest.new-issue | a new forge issue appears in `queue.json` after forge-sync |
+| dispatch.singleton | each unrelated issue gets its own PR |
+| dispatch.grouped | issues grouped into one wave open one PR closing all members |
+| grouping.mixed-concern-refusal | a group of mixed concerns is refused by group-check |
+| grouping.demotion-after-plan-rescore | a group the plan rescored over budget is demoted to singletons |
+| review.missing-criterion-detach | a review naming a missing criterion detaches that member from the group PR |
+| stacking.child-replay-after-parent-merge | a stacked child is rebased onto main once its parent squash-merges |
+| epic.milestone-stacked-prs | an epic becomes milestone PRs stacked in order |
