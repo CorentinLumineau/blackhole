@@ -1,0 +1,81 @@
+[
+  {
+    "step": 1,
+    "kind": "run",
+    "name": "eval-replay",
+    "args": [
+      "--evals-root",
+      ".blackhole/eval-repo/fixtures/evals",
+      "--repo-root",
+      ".blackhole/eval-repo",
+      "--json"
+    ],
+    "exit": 0,
+    "stdout": "{\n  \"workers\": [],\n  \"reviewers\": [\n    {\n      \"id\": \"clean-utility-refactor\",\n      \"kind\": \"reviewer\",\n      \"reviewerKind\": \"clean\",\n      \"dir\": \"<repo>/.blackhole/eval-repo/fixtures/evals/clean/clean-utility-refactor\",\n      \"provenance\": \"synthetic-seed\",\n      \"expected_vcodes\": [],\n      \"pass\": true,\n      \"missing\": [],\n      \"underSeverity\": [],\n      \"cleanBlocksCount\": 0\n    }\n  ],\n  \"ok\": true\n}\n"
+  },
+  {
+    "step": 2,
+    "kind": "run",
+    "name": "eval-inventory",
+    "args": [
+      "--repo-root",
+      ".blackhole/eval-repo"
+    ],
+    "exit": 0,
+    "stdout": "wrote documentation/reference/enforcement-inventory.json: 3 rows (0 proven, 3 exempt, 0 unmapped)\n"
+  },
+  {
+    "step": 3,
+    "kind": "run",
+    "name": "eval-score",
+    "args": [
+      "--json",
+      "--repo-root",
+      ".blackhole/eval-repo"
+    ],
+    "exit": 0,
+    "stdout": "{\n  \"dimensions\": {\n    \"quality\": {\n      \"rows\": 3,\n      \"proof\": {\n        \"behavioural\": 0,\n        \"syntheticSeed\": 0,\n        \"registration\": 0,\n        \"none\": 3\n      },\n      \"assertionHealth\": {\n        \"healthy\": 0,\n        \"known\": 0,\n        \"failing\": 0,\n        \"applicable\": 0\n      },\n      \"liveCoverage\": {\n        \"covered\": 0,\n        \"syntheticSeed\": 0,\n        \"known\": 0,\n        \"failing\": 0,\n        \"staleLock\": 0,\n        \"none\": 3\n      }\n    },\n    \"security\": {\n      \"rows\": 0,\n      \"proof\": {\n        \"behavioural\": 0,\n        \"syntheticSeed\": 0,\n        \"registration\": 0,\n        \"none\": 0\n      },\n      \"assertionHealth\": {\n        \"healthy\": 0,\n        \"known\": 0,\n        \"failing\": 0,\n        \"applicable\": 0\n      },\n      \"liveCoverage\": {\n        \"covered\": 0,\n        \"syntheticSeed\": 0,\n        \"known\": 0,\n        \"failing\": 0,\n        \"staleLock\": 0,\n        \"none\": 0\n      }\n    },\n    \"UX\": {\n      \"rows\": 0,\n      \"proof\": {\n        \"behavioural\": 0,\n        \"syntheticSeed\": 0,\n        \"registration\": 0,\n        \"none\": 0\n      },\n      \"assertionHealth\": {\n        \"healthy\": 0,\n        \"known\": 0,\n        \"failing\": 0,\n        \"applicable\": 0\n      },\n      \"liveCoverage\": {\n        \"covered\": 0,\n        \"syntheticSeed\": 0,\n        \"known\": 0,\n        \"failing\": 0,\n        \"staleLock\": 0,\n        \"none\": 0\n      }\n    },\n    \"workflow\": {\n      \"rows\": 0,\n      \"proof\": {\n        \"behavioural\": 0,\n        \"syntheticSeed\": 0,\n        \"registration\": 0,\n        \"none\": 0\n      },\n      \"assertionHealth\": {\n        \"healthy\": 0,\n        \"known\": 0,\n        \"failing\": 0,\n        \"applicable\": 0\n      },\n      \"liveCoverage\": {\n        \"covered\": 0,\n        \"syntheticSeed\": 0,\n        \"known\": 0,\n        \"failing\": 0,\n        \"staleLock\": 0,\n        \"none\": 0\n      }\n    }\n  },\n  \"reviewer\": {\n    \"fixtures\": 1,\n    \"incidents\": 0,\n    \"clean\": 1,\n    \"assertionHealth\": {\n      \"passing\": 1,\n      \"failing\": 0,\n      \"cleanBlocks\": 0\n    },\n    \"liveCoverage\": {\n      \"covered\": 0,\n      \"syntheticSeed\": 0,\n      \"staleLock\": 1\n    }\n  }\n}\n"
+  },
+  {
+    "step": 4,
+    "kind": "run",
+    "name": "eval-lock",
+    "args": [
+      "check",
+      "--repo-root",
+      ".blackhole/eval-repo",
+      "--evals-root",
+      ".blackhole/eval-repo/fixtures/evals"
+    ],
+    "exit": 1,
+    "stdout": ""
+  },
+  {
+    "step": 5,
+    "kind": "run",
+    "name": "eval-lock",
+    "args": [
+      "write",
+      "--repo-root",
+      ".blackhole/eval-repo",
+      "--evals-root",
+      ".blackhole/eval-repo/fixtures/evals"
+    ],
+    "exit": 0,
+    "stdout": "lock written: <repo>/.blackhole/eval-repo/fixtures/evals/fixtures.lock.json (1 fixtures)\n"
+  },
+  {
+    "step": 6,
+    "kind": "run",
+    "name": "eval-lock",
+    "args": [
+      "check",
+      "--repo-root",
+      ".blackhole/eval-repo",
+      "--evals-root",
+      ".blackhole/eval-repo/fixtures/evals"
+    ],
+    "exit": 0,
+    "stdout": "fixture lock fresh (1 fixtures)\n"
+  }
+]

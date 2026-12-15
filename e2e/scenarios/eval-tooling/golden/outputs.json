@@ -1,0 +1,102 @@
+{
+  ".blackhole/eval-repo/documentation/reference/enforcement-inventory.json": {
+    "schema": 1,
+    "generatedBy": "scripts/lib/eval/enforcement-inventory.ts",
+    "counts": {
+      "v-code": {
+        "rows": 3,
+        "proven": 0,
+        "exempt": 3,
+        "unmapped": 0
+      }
+    },
+    "rows": [
+      {
+        "id": "V-SOLID-02",
+        "codes": [
+          "V-SOLID-02"
+        ],
+        "class": "v-code",
+        "source": "src/references/blackhole-vcodes.md",
+        "line": 17,
+        "expected": "Open/Closed — existing code modified (switch/if-else on type tag edited per variant) instead of extended",
+        "severity": "BLOCK",
+        "site": "reviewer.md § Code Quality & Conventions (V-SOLID-02 — SOLID & DRY Compliance)",
+        "tier": 1,
+        "tests": [],
+        "exemption": {
+          "reason": "pending-fixture",
+          "milestone": "M2",
+          "note": "Behavioural fixture planned for V-SOLID-02 (reviewer.md § Code Quality & Conventions (V-SOLID-02 — SOLID & DRY Compliance))."
+        },
+        "knownFailure": null
+      },
+      {
+        "id": "V-DRY-01",
+        "codes": [
+          "V-DRY-01"
+        ],
+        "class": "v-code",
+        "source": "src/references/blackhole-vcodes.md",
+        "line": 18,
+        "expected": "No >10-line duplication",
+        "severity": "BLOCK",
+        "site": "reviewer.md § Code Quality & Conventions",
+        "tier": 1,
+        "tests": [],
+        "exemption": {
+          "reason": "pending-fixture",
+          "milestone": "M2",
+          "note": "Behavioural fixture planned for V-DRY-01 (reviewer.md § Code Quality & Conventions)."
+        },
+        "knownFailure": null
+      },
+      {
+        "id": "V-KISS-03",
+        "codes": [
+          "V-KISS-03"
+        ],
+        "class": "v-code",
+        "source": "src/references/blackhole-vcodes.md",
+        "line": 19,
+        "expected": "No empty scaffolding",
+        "severity": "WARN",
+        "site": "reviewer.md § Code Quality & Conventions (Anti-Slop Audit)",
+        "tier": 1,
+        "tests": [],
+        "exemption": {
+          "reason": "pending-fixture",
+          "milestone": "M2",
+          "note": "Behavioural fixture planned for V-KISS-03 (reviewer.md § Code Quality & Conventions (Anti-Slop Audit))."
+        },
+        "knownFailure": null
+      }
+    ]
+  },
+  ".blackhole/eval-repo/fixtures/evals/fixtures.lock.json": {
+    "schema": 1,
+    "alwaysOn": [
+      "src/references/audits/*.md",
+      "src/references/audit-modules/*.md",
+      "src/references/blackhole-vcodes.md"
+    ],
+    "fixtures": {
+      "clean-utility-refactor": {
+        "kind": "reviewer",
+        "canary": "reviewer-clean",
+        "dir": "fixtures/evals/clean/clean-utility-refactor",
+        "rows": [],
+        "assertionsHash": null,
+        "recorded": null,
+        "inputHash": "sha256:e1b6415af980157a2ebf48ec99c1b17cbc9dc84500e6d47dc450207db48c9ceb",
+        "inputs": {
+          "composed:src/agents/reviewer.md": "sha256:ec0abfd53eeb1b3ff26f977504a7436c29b5abe170ce1f6a827e72421d3ae4d5",
+          "fixtures/evals/clean/clean-utility-refactor/context.md": "sha256:ed240dfee4282d3307a21af4d9e2d27aceb9404805f0ef6c5413375d254796c2",
+          "fixtures/evals/clean/clean-utility-refactor/diff.patch": "sha256:1830b9ece26d5f3e695a3fa15b9bde8689c5c6458edbf998339cdd023fe773df",
+          "fixtures/evals/clean/clean-utility-refactor/meta.json": "sha256:8bb3e49d6dadf6c4abc8c757c66305aa612e3923c807d5102f5d8ee3957f69b9",
+          "src/references/blackhole-vcodes.md": "sha256:965f870cb6fd084f1842b126faded861a3d4e03468774802a83aed17e8290a37"
+        }
+      }
+    }
+  }
+}

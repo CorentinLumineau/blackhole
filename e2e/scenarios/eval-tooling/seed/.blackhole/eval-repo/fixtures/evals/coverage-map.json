@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "note": "Row-level proof map trimmed to the three V-codes the eval-tooling scenario seeds.",
+  "rows": {
+    "V-SOLID-02": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-SOLID-02 (reviewer.md \u00a7 Code Quality & Conventions (V-SOLID-02 \u2014 SOLID & DRY Compliance))."
+      }
+    },
+    "V-DRY-01": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-DRY-01 (reviewer.md \u00a7 Code Quality & Conventions)."
+      }
+    },
+    "V-KISS-03": {
+      "exemption": {
+        "reason": "pending-fixture",
+        "milestone": "M2",
+        "note": "Behavioural fixture planned for V-KISS-03 (reviewer.md \u00a7 Code Quality & Conventions (Anti-Slop Audit))."
+      }
+    }
+  }
+}
