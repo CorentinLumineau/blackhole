@@ -1,0 +1,122 @@
+{
+  "id": "initiatives-and-peers",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "origin": ".",
+  "steps": [
+    {
+      "run": "initiative-design",
+      "args": [
+        "--campaign-dir",
+        "<repo>/.blackhole",
+        "--initiative",
+        "alpha"
+      ]
+    },
+    {
+      "run": "initiative-design",
+      "args": [
+        "--campaign-dir",
+        "<repo>/.blackhole/cycle-queue"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "run": "initiative-design",
+      "args": [
+        "--campaign-dir",
+        "<repo>/.blackhole",
+        "--initiative",
+        "missing"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "initiative-claim",
+      "args": [
+        "--initiative",
+        "alpha",
+        "--milestone",
+        "M1",
+        "--campaign-dir",
+        "<repo>/.blackhole",
+        "--lane",
+        "antigravity"
+      ]
+    },
+    {
+      "run": "initiative-claim",
+      "args": [
+        "--initiative",
+        "alpha",
+        "--milestone",
+        "M1",
+        "--campaign-dir",
+        "<repo>/.blackhole",
+        "--lane",
+        "antigravity",
+        "--release"
+      ]
+    },
+    {
+      "run": "initiative-claim",
+      "args": [
+        "--initiative",
+        "missing",
+        "--milestone",
+        "M1",
+        "--campaign-dir",
+        "<repo>/.blackhole"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "peer-campaigns",
+      "args": [
+        "detect",
+        "--issue",
+        "31",
+        "--campaign-dir",
+        "<repo>/.blackhole"
+      ]
+    },
+    {
+      "run": "peer-campaigns",
+      "args": [
+        "bad-cmd",
+        "--campaign-dir",
+        "<repo>/.blackhole"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "generate-doc-index",
+      "args": [
+        "--check"
+      ]
+    }
+  ],
+  "assert": [
+    {
+      "golden": "trace.json",
+      "covers": [
+        "script:initiative-design",
+        "script:initiative-claim",
+        "script:peer-campaigns",
+        "script:generate-doc-index"
+      ]
+    },
+    {
+      "golden": "queue.json",
+      "covers": [
+        "script:initiative-claim"
+      ]
+    },
+    {
+      "golden": "forge-writes.jsonl",
+      "covers": [
+        "script:initiative-claim"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,129 @@
+[
+  {
+    "step": 1,
+    "kind": "run",
+    "name": "initiative-design",
+    "args": [
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--initiative",
+      "alpha"
+    ],
+    "exit": 0,
+    "stdout": "{\n  \"candidates\": [\n    31,\n    32,\n    33\n  ],\n  \"milestones\": [\n    {\n      \"id\": \"M2\",\n      \"issues\": [\n        31\n      ],\n      \"touch_paths\": [\n        \"src/cache.ts\"\n      ],\n      \"depends_on\": [],\n      \"pr\": null,\n      \"status\": \"pending\",\n      \"topic\": null,\n      \"priority\": 0,\n      \"effort\": 0,\n      \"unscored\": [\n        31\n      ],\n      \"budget\": {\n        \"ok\": true,\n        \"findings\": []\n      }\n    },\n    {\n      \"id\": \"M3\",\n      \"issues\": [\n        32\n      ],\n      \"touch_paths\": [\n        \"src/cache.ts\"\n      ],\n      \"depends_on\": [],\n      \"pr\": null,\n      \"status\": \"pending\",\n      \"topic\": null,\n      \"priority\": 0,\n      \"effort\": 0,\n      \"unscored\": [\n        32\n      ],\n      \"budget\": {\n        \"ok\": true,\n        \"findings\": []\n      }\n    },\n    {\n      \"id\": \"M4\",\n      \"issues\": [\n        33\n      ],\n      \"touch_paths\": [\n        \"src/metrics.ts\"\n      ],\n      \"depends_on\": [],\n      \"pr\": null,\n      \"status\": \"pending\",\n      \"topic\": null,\n      \"priority\": 0,\n      \"effort\": 0,\n      \"unscored\": [\n        33\n      ],\n      \"budget\": {\n        \"ok\": true,\n        \"findings\": []\n      }\n    }\n  ],\n  \"excluded\": [],\n  \"cycles\": []\n}\n"
+  },
+  {
+    "step": 2,
+    "kind": "run",
+    "name": "initiative-design",
+    "args": [
+      "--campaign-dir",
+      "<repo>/.blackhole/cycle-queue"
+    ],
+    "exit": 1,
+    "stdout": "{\n  \"candidates\": [\n    41,\n    42\n  ],\n  \"milestones\": [\n    {\n      \"id\": \"M1\",\n      \"issues\": [\n        41\n      ],\n      \"touch_paths\": [\n        \"src/a.ts\"\n      ],\n      \"depends_on\": [\n        \"M2\"\n      ],\n      \"pr\": null,\n      \"status\": \"pending\",\n      \"topic\": null,\n      \"priority\": 0,\n      \"effort\": 0,\n      \"unscored\": [\n        41\n      ],\n      \"budget\": {\n        \"ok\": true,\n        \"findings\": []\n      }\n    },\n    {\n      \"id\": \"M2\",\n      \"issues\": [\n        42\n      ],\n      \"touch_paths\": [\n        \"src/b.ts\"\n      ],\n      \"depends_on\": [\n        \"M1\"\n      ],\n      \"pr\": null,\n      \"status\": \"pending\",\n      \"topic\": null,\n      \"priority\": 0,\n      \"effort\": 0,\n      \"unscored\": [\n        42\n      ],\n      \"budget\": {\n        \"ok\": true,\n        \"findings\": []\n      }\n    }\n  ],\n  \"excluded\": [],\n  \"cycles\": [\n    \"M1\",\n    \"M2\"\n  ]\n}\n",
+    "stderr": ""
+  },
+  {
+    "step": 3,
+    "kind": "run",
+    "name": "initiative-design",
+    "args": [
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--initiative",
+      "missing"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "initiative-design: unknown initiative missing\n"
+  },
+  {
+    "step": 4,
+    "kind": "run",
+    "name": "initiative-claim",
+    "args": [
+      "--initiative",
+      "alpha",
+      "--milestone",
+      "M1",
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--lane",
+      "antigravity"
+    ],
+    "exit": 0,
+    "stdout": "{\"initiative\":\"alpha\",\"milestone\":\"M1\",\"claimed\":[31,32],\"dropped\":[],\"unsynced\":[],\"reuse\":{\"31\":[],\"32\":[]}}\n"
+  },
+  {
+    "step": 5,
+    "kind": "run",
+    "name": "initiative-claim",
+    "args": [
+      "--initiative",
+      "alpha",
+      "--milestone",
+      "M1",
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--lane",
+      "antigravity",
+      "--release"
+    ],
+    "exit": 0,
+    "stdout": "{\"initiative\":\"alpha\",\"milestone\":\"M1\",\"released\":[31,32]}\n"
+  },
+  {
+    "step": 6,
+    "kind": "run",
+    "name": "initiative-claim",
+    "args": [
+      "--initiative",
+      "missing",
+      "--milestone",
+      "M1",
+      "--campaign-dir",
+      "<repo>/.blackhole"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "initiative-claim: unknown initiative or milestone: missing M1\nusage: initiative-claim.ts --initiative <id> --milestone <id> [--campaign-dir <dir>] [--lane <name>] [--user <login>] [--release]\n"
+  },
+  {
+    "step": 7,
+    "kind": "run",
+    "name": "peer-campaigns",
+    "args": [
+      "detect",
+      "--issue",
+      "31",
+      "--campaign-dir",
+      "<repo>/.blackhole"
+    ],
+    "exit": 0,
+    "stdout": "{\n  \"verdict\": \"solo\",\n  \"reach\": \"clone+forge\",\n  \"unreadable\": 0,\n  \"unreadable_files\": [],\n  \"peers\": [],\n  \"forge_peers\": [],\n  \"forge_checked\": [\n    31\n  ],\n  \"forge_failed\": []\n}\n"
+  },
+  {
+    "step": 8,
+    "kind": "run",
+    "name": "peer-campaigns",
+    "args": [
+      "bad-cmd",
+      "--campaign-dir",
+      "<repo>/.blackhole"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "Usage: bun run scripts/peer-campaigns.ts <heartbeat --turn <n> [--host-session <id>] | detect [--issue <n> | --issues <a,b,c>] | release> [--campaign-dir <dir>]\n"
+  },
+  {
+    "step": 9,
+    "kind": "run",
+    "name": "generate-doc-index",
+    "args": [
+      "--check"
+    ],
+    "exit": 0,
+    "stdout": "generate-doc-index --check: OK — generated output matches committed documentation/INDEX.md\n"
+  }
+]
