@@ -43,7 +43,7 @@ describe('mini-campaign tool allowlist', () => {
   });
 
   test('allows only what a campaign needs: file tools, Agent, and Bash limited to git, gh and bun', () => {
-    expect([...LIVE_CAMPAIGN_TOOLS]).toEqual(['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Agent', 'Bash(git *)', 'Bash(gh *)', 'Bash(bun *)']);
+    expect([...LIVE_CAMPAIGN_TOOLS]).toEqual(['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Agent', 'Skill', 'Bash(git *)', 'Bash(gh *)', 'Bash(bun *)']);
   });
 
   test('never selects a bypass permission mode or skips permissions, with or without an allowlist', () => {

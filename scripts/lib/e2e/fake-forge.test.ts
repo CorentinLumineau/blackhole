@@ -298,6 +298,26 @@ describe('handle: gh porcelain routed to the REST handlers', () => {
     expect(JSON.parse(past.stdout)).toEqual([]);
   });
 
+  test('issue list reads the open issues as JSON, honours --state, --label and --limit, and prints text rows without --json', () => {
+    const base = seeded(3);
+    const state: ForgeState = { ...base, issues: [base.issues[0], base.issues[1], { number: 3, title: 'Issue 3', labels: ['bug'] }, base.issues[3]] };
+    const numbers = (argv: string[]) => (JSON.parse(handle(state, argv).stdout) as Array<{ number: number }>).map((i) => i.number);
+    expect(numbers(['issue', 'list', '--json', 'number,title,labels'])).toEqual([1, 2, 3]);
+    expect(numbers(['issue', 'list', '--state', 'closed', '--json', 'number'])).toEqual([4]);
+    expect(numbers(['issue', 'list', '--state', 'all', '--limit', '2', '--json', 'number'])).toEqual([1, 2]);
+    expect(numbers(['issue', 'list', '-l', 'bug', '--json', 'number'])).toEqual([3]);
+    const text = handle(state, ['issue', 'list', '--state', 'open', '--limit', '50']);
+    expect(text.status).toBe(0);
+    expect(text.stdout.split('\n').filter(Boolean)).toEqual(['1\tOPEN\tIssue 1\tblackhole/backlog', '2\tOPEN\tIssue 2\tblackhole/backlog', '3\tOPEN\tIssue 3\tbug']);
+    expect(handle(state, ['issue', 'list', '--search', 'x'])).toMatchObject({ status: UNSCRIPTED_STATUS });
+  });
+
+  test('gh api resolves the :owner/:repo placeholders to the sandbox repo', () => {
+    const result = handle(seeded(2), ['api', 'repos/:owner/:repo/issues']);
+    expect(result.status).toBe(0);
+    expect((JSON.parse(result.stdout) as Array<{ number: number }>).map((i) => i.number)).toEqual([1, 2]);
+  });
+
   test('a porcelain command outside the subset stays unscripted', () => {
     expect(handle(seeded(1), ['pr', 'merge', '3'])).toMatchObject({ status: UNSCRIPTED_STATUS });
     expect(handle(seeded(1), ['issue', 'view'])).toMatchObject({ status: UNSCRIPTED_STATUS });

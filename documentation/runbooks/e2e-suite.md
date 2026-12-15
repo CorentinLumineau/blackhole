@@ -178,7 +178,7 @@ attestation records the arm in `evals.ablation`, and a case's `baseline_delta` i
 `none`, or a result with no delta), never `0`.
 
 Each mini-campaign run is started with `--permission-mode dontAsk` and the explicit allowlist `LIVE_CAMPAIGN_TOOLS`
-(`Read`, `Glob`, `Grep`, `Edit`, `Write`, `Agent`, and `Bash` limited to `git`, `gh` and `bun`); no bypass mode is used.
+(`Read`, `Glob`, `Grep`, `Edit`, `Write`, `Agent`, `Skill` to load the campaign skill, and `Bash` limited to `git`, `gh` and `bun`); no bypass mode is used.
 Its environment has no `GH_TOKEN` or `GITHUB_TOKEN`, and `GH_CONFIG_DIR` is an empty directory under the run's temp dir.
 
 `run` calls `claude plugin eval` when `e2e/evals/` exists (half the cap, `--max-cost-usd`; exit 2 records `cost-cap`),
