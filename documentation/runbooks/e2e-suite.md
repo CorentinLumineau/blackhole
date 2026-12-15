@@ -83,6 +83,11 @@ answer it, with a test; never loosen the shim to guess.
   scenario's golden files. `covers` tags the units the golden proves (`e2e/behaviours.md`).
 - `run`: a `scripts/<name>.ts` entry of this checkout, run with `bun run` inside the throwaway repo, with optional `args`. An exit other than `expect_exit` (default `0`) fails the scenario. `<repo>` in an arg (the sandbox path, not the `owner/name` slug the route list above uses) becomes the throwaway repo's absolute path when the step runs, for scripts that refuse a relative path (for example `--campaign-dir <repo>/.blackhole`); the trace keeps `<repo>`, so the golden does not depend on the machine.
 - `forge_event: "open-pr"`: a scripted implementer opening a PR as a person would. It is logged with `"via": "event"`.
+- `git_commit: "<subject>"`, `branch: "<name>"`, optional `files: { "<repo-relative path>": "<content>" }`: a commit with
+  that subject on `branch` (created from `HEAD` when absent), without checking it out; `files` go into the commit's tree
+  only, and without them the commit is empty. The sandbox otherwise holds one empty `seed` commit, so this is how a scenario
+  gives a git guard history to read: a non-ancestor base, a commit naming a PR (`(#N)`), a remote branch ahead of
+  `HEAD` when `origin` is `"."` (with a `.blackhole/` file in `files` for a guard that counts state commits). The trace records the new sha as stdout.
 - `seed/forge.json`: `{ repo, issues[], prs[] }`; an issue needs `number` and `title`, and may carry `body`, `labels` (names), `milestone`, `state`.
 
 ## Goldens

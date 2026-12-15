@@ -21,10 +21,18 @@ export type ForgeEventStep =
   | { forge_event: 'rebase'; pr: number; base: string }
   | { forge_event: 'edit-pr'; pr: number; body?: string; title?: string; base?: string };
 
+/**
+ * Adds a commit with this subject to `branch`, created from `HEAD` when absent, without checking it out: history a git
+ * guard can read. `files` (repo-relative path → content) are written into the commit's tree only; without them the
+ * commit is empty.
+ */
+export type GitCommitStep = { git_commit: string; branch: string; files?: Record<string, string> };
+
 /** A run step's args may carry `REPO_PLACEHOLDER`, for scripts that refuse a relative path. */
 export type Step =
   | { run: string; args?: string[]; expect_exit?: number }
-  | ForgeEventStep;
+  | ForgeEventStep
+  | GitCommitStep;
 
 /** A golden-only assertion: the golden file it names is compared by `compareGolden`; `covers` tags the units it proves (e2e/behaviours.md). */
 export type Assertion = { golden: string; covers?: string[] };
@@ -60,7 +68,7 @@ export function loadScenario(scenarioDir: string): Scenario {
 }
 
 /** `stderr` is traced only for a run step that exits non-zero: it carries a refusal's reason, and passing steps keep their shape. */
-type TraceEntry = { step: number; kind: 'run' | 'forge_event'; name: string; args: unknown[]; exit: number; stdout: string; stderr?: string };
+type TraceEntry = { step: number; kind: 'run' | 'forge_event' | 'git_commit'; name: string; args: unknown[]; exit: number; stdout: string; stderr?: string };
 
 const readLog = (logPath: string): Array<Record<string, unknown>> =>
   fs.existsSync(logPath) ? fs.readFileSync(logPath, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>) : [];
@@ -157,6 +165,45 @@ const failure = (scenario: Scenario, index: number, exit: number, stderr: string
   return unscriptedError(scenario, index, logPath) ?? new Error(`e2e scenario ${scenario.id}, step ${index} exited ${exit}: ${stderr.trim()}`);
 };
 
+/** `parent`'s tree with `files` written in, built in a throwaway index so the checkout's own index is never touched. */
+const commitTree = (repoPath: string, parent: string, files: Record<string, string>): { sha: string } | { stderr: string } => {
+  const index = path.join(repoPath, '.git', 'e2e-commit-index');
+  const env = { ...cleanGitEnv(), GIT_INDEX_FILE: index };
+  const git = (args: string[], input?: string) => spawnSync('git', ['-C', repoPath, ...args], { encoding: 'utf8', env, input });
+  try {
+    const read = git(['read-tree', parent]);
+    if (read.status !== 0) return { stderr: read.stderr || `git read-tree ${parent} failed` };
+    for (const [rel, content] of Object.entries(files)) {
+      const blob = git(['hash-object', '-w', '--stdin'], content);
+      if (blob.status !== 0) return { stderr: blob.stderr || `git hash-object failed for ${rel}` };
+      const added = git(['update-index', '--add', '--cacheinfo', `100644,${blob.stdout.trim()},${rel}`]);
+      if (added.status !== 0) return { stderr: added.stderr || `git update-index failed for ${rel}` };
+    }
+    const written = git(['write-tree']);
+    return written.status === 0 ? { sha: written.stdout.trim() } : { stderr: written.stderr || 'git write-tree failed' };
+  } finally {
+    fs.rmSync(index, { force: true });
+  }
+};
+
+/** Prints the new commit's sha on stdout; an invalid branch name or a failed git call is a non-zero status. */
+const runGitCommit = (repoPath: string, step: GitCommitStep): { status: number; stdout: string; stderr: string } => {
+  const git = (args: string[]) => spawnSync('git', ['-C', repoPath, ...args], { encoding: 'utf8', env: cleanGitEnv() });
+  const fail = (ran: ReturnType<typeof git>, what: string) => ({ status: ran.status ?? 1, stdout: '', stderr: ran.stderr || `${what} failed` });
+  const valid = git(['check-ref-format', '--branch', step.branch]);
+  if (valid.status !== 0) return fail(valid, `${step.branch} is not a valid branch name;`);
+  const ref = `refs/heads/${step.branch}`;
+  const parent = git(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]).status === 0 ? ref : 'HEAD';
+  const tree = commitTree(repoPath, parent, step.files ?? {});
+  if ('stderr' in tree) return { status: 1, stdout: '', stderr: tree.stderr };
+  const commit = git(['commit-tree', tree.sha, '-p', parent, '-m', step.git_commit]);
+  if (commit.status !== 0) return fail(commit, 'git commit-tree');
+  const sha = commit.stdout.trim();
+  const moved = git(['update-ref', ref, sha]);
+  if (moved.status !== 0) return fail(moved, `git update-ref ${ref}`);
+  return { status: 0, stdout: sha, stderr: '' };
+};
+
 /** Adds `origin` to the throwaway repo, so forge detection and web URLs see a known host. */
 export const applyOrigin = (repoPath: string, url: string): void => {
   const added = spawnSync('git', ['-C', repoPath, 'remote', 'add', 'origin', url], { encoding: 'utf8', env: cleanGitEnv() });
@@ -210,6 +257,12 @@ export async function runScenario(scenarioDir: string, options: { shimDir?: stri
           const result = runForgeEvent(scenario, step, { statePath, logPath, repoPath });
           if (result.status !== 0) throw failure(scenario, index, result.status, result.stderr, logPath);
           trace.push({ step: index, kind: 'forge_event', name: step.forge_event, args: result.args, exit: 0, stdout: '' });
+          continue;
+        }
+        if ('git_commit' in step) {
+          const result = runGitCommit(repoPath, step);
+          if (result.status !== 0) throw failure(scenario, index, result.status, result.stderr, logPath);
+          trace.push({ step: index, kind: 'git_commit', name: step.branch, args: [step.git_commit, step.branch], exit: 0, stdout: result.stdout });
           continue;
         }
         const args = step.args ?? [];
