@@ -1,0 +1,130 @@
+{
+  "id": "usage-readings",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [
+    {
+      "run": "usage-probe",
+      "args": [
+        "--from-events",
+        "<repo>/.blackhole/inputs/events.json",
+        "--cache",
+        "<repo>/.blackhole/rate-limits.json",
+        "--config",
+        "<repo>/.blackhole/config.json",
+        "--now",
+        "1767600000"
+      ]
+    },
+    {
+      "run": "usage",
+      "args": [
+        "--cache",
+        "<repo>/.blackhole/rate-limits.json",
+        "--config",
+        "<repo>/.blackhole/config.json",
+        "--host",
+        "claude",
+        "--now",
+        "1767600060"
+      ]
+    },
+    {
+      "run": "usage",
+      "args": [
+        "--cache",
+        "<repo>/.blackhole/rate-limits.json",
+        "--config",
+        "<repo>/.blackhole/config.json",
+        "--host",
+        "claude",
+        "--now",
+        "1767603600"
+      ]
+    },
+    {
+      "run": "usage-probe",
+      "args": [
+        "--from-ccd-usage",
+        "<repo>/.blackhole/inputs/ccd-usage.json",
+        "--cache",
+        "<repo>/.blackhole/rate-limits-ccd.json",
+        "--config",
+        "<repo>/.blackhole/config.json",
+        "--now",
+        "1767600000"
+      ]
+    },
+    {
+      "run": "usage-probe",
+      "args": [
+        "--from-events",
+        "<repo>/.blackhole/inputs/events-expired.json",
+        "--cache",
+        "<repo>/.blackhole/rate-limits-expired.json",
+        "--config",
+        "<repo>/.blackhole/config.json",
+        "--now",
+        "1767600000"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "run": "usage-probe",
+      "args": [
+        "--from-events",
+        "<repo>/.blackhole/inputs/events.json",
+        "--from-ccd-usage",
+        "<repo>/.blackhole/inputs/ccd-usage.json",
+        "--config",
+        "<repo>/.blackhole/config.json",
+        "--now",
+        "1767600000"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "usage-probe",
+      "args": [
+        "--from-oauth",
+        "yes",
+        "--config",
+        "<repo>/.blackhole/config.json"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "usage-probe",
+      "args": [
+        "--from-events",
+        "<repo>/.blackhole/inputs/events.json",
+        "--cache",
+        "<repo>/.blackhole/rate-limits-x.json",
+        "--config",
+        "<repo>/.blackhole/config.json",
+        "--now",
+        "soon"
+      ],
+      "expect_exit": 2
+    }
+  ],
+  "outputs": [
+    ".blackhole/rate-limits.json",
+    ".blackhole/rate-limits-ccd.json"
+  ],
+  "assert": [
+    {
+      "golden": "outputs.json",
+      "covers": [
+        "script:usage-probe"
+      ]
+    },
+    {
+      "golden": "trace.json",
+      "covers": [
+        "script:usage",
+        "script:usage-probe"
+      ]
+    }
+  ]
+}
