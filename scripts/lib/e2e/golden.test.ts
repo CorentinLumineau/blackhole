@@ -112,3 +112,32 @@ describe('missingGoldenLines', () => {
     expect(missingGoldenLines(['e2e/scenarios/a/golden/queue.json'], 'Golden: ab — reason')).toEqual(['a']);
   });
 });
+
+describe('declared outputs golden', () => {
+  const withOutputs = (): ScenarioOutput => ({ ...output(), 'outputs.json': { '.blackhole/.tmp/status-data/moves.json': [{ text: 'Merge #4', ref: 4 }] } });
+
+  test('updateGolden writes outputs.json only when the run carries outputs', () => {
+    withTempDir('golden-outputs-write', (dir) => {
+      updateGolden(dir, output());
+      expect(fs.existsSync(path.join(dir, 'golden', 'outputs.json'))).toBe(false);
+      updateGolden(dir, withOutputs());
+      expect(fs.existsSync(path.join(dir, 'golden', 'outputs.json'))).toBe(true);
+    });
+  });
+
+  test('a changed dataset field names outputs.json and the path of the field', () => {
+    withTempDir('golden-outputs-diff', (dir) => {
+      updateGolden(dir, withOutputs());
+      const changed = withOutputs();
+      (changed['outputs.json'] as Record<string, Array<{ ref: number }>>)['.blackhole/.tmp/status-data/moves.json'][0].ref = 5;
+      expect(compareGolden(dir, changed)).toEqual(['outputs.json: $..blackhole/.tmp/status-data/moves.json[0].ref: expected 4, got 5']);
+    });
+  });
+
+  test('a dataset holding a timestamp or a host path is refused', () => {
+    withTempDir('golden-outputs-leak', (dir) => {
+      expect(() => updateGolden(dir, { ...output(), 'outputs.json': { 'a.json': [{ at: '2026-01-01T00:00:00Z' }] } })).toThrow(/outputs\.json contains an ISO timestamp/);
+      expect(() => updateGolden(dir, { ...output(), 'outputs.json': { 'a.json': [{ at: '/home/me/x' }] } })).toThrow(/outputs\.json contains a host path/);
+    });
+  });
+});

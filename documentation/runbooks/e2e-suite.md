@@ -27,18 +27,28 @@ Exit codes: `0` all scenarios match, `1` a scenario differs or could not run, `2
 
 For each `e2e/scenarios/<id>/` the runner makes a throwaway git repo, copies `seed/.blackhole/` into it and
 `seed/forge.json` into a state file outside it, then runs the steps in order with `e2e/bin` first on `PATH`.
-`e2e/bin/gh` hands every `gh` call to `scripts/e2e-forge.ts`, which answers from the fake forge
-(`scripts/lib/e2e/fake-forge.ts`) and logs each write. Nothing under `scripts/lib/forge-adapter/` is replaced:
-the production adapter runs unchanged against the shim. The runner checks `command -v gh` resolves to the shim
+`e2e/bin/gh` and `e2e/bin/gt` hand every `gh` and `gt` call to `scripts/e2e-forge.ts`, which answers from the fake forge
+(`scripts/lib/e2e/fake-forge.ts`, and `fake-gitea.ts` for `gt`) and logs each write. Nothing under `scripts/lib/forge-adapter/` is replaced:
+the production adapter runs unchanged against the shim. The runner checks `command -v gh` and `command -v gt` resolve to the shims
 before step 1 and refuses to start otherwise, so a scenario can never reach a real forge.
 
 The fake forge answers this `gh api` subset: `GET user`, `GET repos/<repo>`, `GET repos/<repo>/issues[?state,labels,per_page,page]`,
 `GET repos/<repo>/issues/<n>`, `GET repos/<repo>/pulls[?state,per_page,page]`, `GET repos/<repo>/pulls/<n>`,
 `POST repos/<repo>/issues/<n>/comments`, `POST repos/<repo>/issues/<n>/labels`,
-`DELETE repos/<repo>/issues/<n>/labels/<name>`, `POST repos/<repo>/pulls`, `PATCH repos/<repo>/issues/<n>`.
+`DELETE repos/<repo>/issues/<n>/labels/<name>`, `POST repos/<repo>/pulls`, `PATCH repos/<repo>/issues/<n>`,
+`PATCH repos/<repo>/pulls/<n>`, `GET repos/<repo>/pulls/<n>/{files,reviews}`, `POST repos/<repo>/pulls/<n>/reviews`,
+`PUT repos/<repo>/pulls/<n>/{merge,merge-async,update-branch}`, `GET repos/<repo>/commits/<sha>/{check-runs,status}`,
+`POST repos/<repo>/check-runs`, `GET repos/<repo>/actions/runs?head_sha=` and `GET repos/<repo>/stacks`.
+
+The `gt` shim answers `gt --version` (the Gitea identity text) and `gt api -i -X <METHOD> <endpoint> [--input -]` for the
+endpoints above, by mapping them onto the same state: `limit=` pages like `per_page`, the reply's `X-Total-Count` header
+goes to stderr, a commit status row carries `status` (Gitea) instead of `state`, and a missing resource exits 1 with
+`HTTP 404`. Any other `gt` argv exits 97.
 
 **Exit 97 rule.** Any other argv exits `97`, prints `e2e fake forge: unscripted argv: <argv>` and is logged. The
-scenario fails naming that argv. Extend the fake forge to answer it, with a test; never loosen the shim to guess.
+scenario fails naming that argv, **also when the step itself exited 0**: a producer such as `campaign-status` swallows a
+failed forge read, so the runner checks the log for an `unscripted` row after every `run` step. Extend the fake forge to
+answer it, with a test; never loosen the shim to guess.
 
 ## scenario.json
 
@@ -54,11 +64,22 @@ scenario fails naming that argv. Extend the fake forge to answer it, with a test
 }
 ```
 
+- `forge`: `github` or `gitea`. `origin`: optional URL added as the throwaway repo's `origin` remote; a Gitea scenario
+  needs one (for example `https://gitea.e2e.invalid/acme/widgets.git`) because a Gitea web URL needs a known host.
+- `outputs`: optional repo-relative JSON files read after the last step (for example the datasets
+  `campaign-status --data` writes). They are compared as `golden/outputs.json`, a map from path to the file's parsed
+  content. A declared file no step wrote fails the scenario. Declare only deterministic datasets: the budget, config
+  and plugin-version rows depend on the host and the release.
+- `assert`: optional `[{ "golden": "<golden file>", "covers": ["behaviour:..."] }]`; the golden must be one of the
+  scenario's golden files. `covers` tags the units the golden proves (`e2e/behaviours.md`).
 - `run`: a `scripts/<name>.ts` entry of this checkout, run with `bun run` inside the throwaway repo. A non-zero exit fails the scenario.
 - `forge_event: "open-pr"`: a scripted implementer opening a PR as a person would. It is logged with `"via": "event"`.
 - `seed/forge.json`: `{ repo, issues[], prs[] }`; an issue needs `number` and `title`, and may carry `body`, `labels` (names), `milestone`, `state`.
 
 ## Goldens
+
+A status-page scenario seeds `queue.json` `refreshed_at` in the year 2999: the page compares it with the real clock, and
+a future write time clamps the age to 0, so the state is never `stale` on any run date.
 
 Each scenario has `golden/queue.json` (the final `.blackhole/queue.json`), `golden/forge-writes.jsonl` (every
 mutating forge call) and `golden/trace.json` (one entry per step: exit code and stdout). Output is normalised:
@@ -112,8 +133,10 @@ scrubbing its values.
 
 ## Narrowings of ADR-053 slice S1
 
-- Only the `gh` shim exists. A `tea` or `glab` call exits 97 until the slice that needs one adds it.
-- Three scenarios ship: `ingest-new-issue`, `singleton-dispatch` (`mode: issue` rollback, two PRs for two epic siblings) and `grouped-dispatch` (effective `milestone`, one wave unit and one PR closing both issues).
+- The `gh` and `gt` shims exist. A `tea` or `glab` call exits 97 until the slice that needs one adds it.
+- Three status-page scenarios (`status-page-github`, `status-page-gitea`, `status-page-held-only`) run `campaign-status --data`
+  and golden the `overview`, `moves`, `blockers` and `board` datasets.
+- Three dispatch scenarios ship: `ingest-new-issue`, `singleton-dispatch` (`mode: issue` rollback, two PRs for two epic siblings) and `grouped-dispatch` (effective `milestone`, one wave unit and one PR closing both issues).
 
 ## Placeholders
 

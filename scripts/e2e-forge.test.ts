@@ -35,4 +35,21 @@ describe('runForgeCall', () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  test('a gt call is answered by the Gitea face and a gh call is unchanged', () => {
+    const dir = makeTempDir('e2e-forge-gt');
+    try {
+      const statePath = path.join(dir, 'forge.json');
+      const logPath = path.join(dir, 'log.jsonl');
+      fs.writeFileSync(statePath, JSON.stringify({ repo: 'a/b', issues: [{ number: 1, title: 't' }], prs: [] }));
+      const gt = runForgeCall({ statePath, logPath, tool: 'gt', argv: ['api', '-i', '-X', 'GET', 'repos/a/b/issues?state=open&page=1&limit=50'] });
+      expect(gt.status).toBe(0);
+      expect(gt.stderr).toContain('X-Total-Count: 1');
+      const gh = runForgeCall({ statePath, logPath, argv: ['api', '-X', 'GET', 'repos/a/b/issues?state=open'] });
+      expect(gh.stderr).toBe('');
+      expect(runForgeCall({ statePath, logPath, tool: 'gt', argv: ['pr', 'list'] }).status).toBe(97);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

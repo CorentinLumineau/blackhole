@@ -32,7 +32,6 @@
     "script:build",
     "script:campaign-record",
     "script:campaign-resume-signal",
-    "script:campaign-status",
     "script:cancel-stale-queued-runs",
     "script:carry-staged-artifacts",
     "script:check-pr-body",

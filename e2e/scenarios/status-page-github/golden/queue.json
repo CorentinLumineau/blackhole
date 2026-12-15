@@ -1,0 +1,34 @@
+{
+  "refreshed_at": "<ts>",
+  "campaign_started_at": "<ts>",
+  "issues": {
+    "11": {
+      "title": "feat(sync): retry a failed sync once",
+      "status": "in-flight",
+      "phase": "review",
+      "pr": 21
+    },
+    "12": {
+      "title": "fix(queue): handle an empty queue file",
+      "status": "in-flight",
+      "phase": "implement",
+      "pr": 22
+    },
+    "13": {
+      "title": "chore(deps): bump the lockfile",
+      "status": "in-review",
+      "phase": "review"
+    },
+    "14": {
+      "title": "feat(export): add a csv export",
+      "status": "ready",
+      "phase": "handle"
+    },
+    "15": {
+      "title": "fix(lock): clear a stale lock",
+      "status": "merged",
+      "phase": "done",
+      "pr": 25
+    }
+  }
+}

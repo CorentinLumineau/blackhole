@@ -4,8 +4,18 @@ import * as path from 'path';
 // A scenario's expected output lives in `<scenario>/golden/`. `compareGolden` names what differs;
 // `updateGolden` rewrites only that scenario's directory. A golden is never edited by hand.
 
-export type ScenarioOutput = { 'queue.json': unknown; 'forge-writes.jsonl': unknown[]; 'trace.json': unknown };
-export const GOLDEN_FILES = ['queue.json', 'forge-writes.jsonl', 'trace.json'] as const;
+export type ScenarioOutput = {
+  'queue.json': unknown;
+  'forge-writes.jsonl': unknown[];
+  'trace.json': unknown;
+  /** Declared output files (`scenario.json` `outputs`), by repo-relative path; present only when a scenario declares some. */
+  'outputs.json'?: Record<string, unknown>;
+};
+export const GOLDEN_FILES = ['queue.json', 'forge-writes.jsonl', 'trace.json', 'outputs.json'] as const;
+type GoldenFile = (typeof GOLDEN_FILES)[number];
+
+/** The golden files a run produced: the three mandatory ones, plus `outputs.json` when the scenario declared outputs. */
+const producedFiles = (actual: ScenarioOutput): GoldenFile[] => GOLDEN_FILES.filter((file) => file !== 'outputs.json' || actual['outputs.json'] !== undefined);
 
 /** What a golden may never contain: a clock reading, a commit id or a host path would make it differ per run. */
 const HOST_DEPENDENT = [
@@ -32,7 +42,7 @@ export const missingGoldenLines = (changedFiles: string[], body: string): string
     return !new RegExp(`^Golden: ${escaped} +[—–-] +\\S`, 'm').test(body);
   });
 
-const serialize = (file: (typeof GOLDEN_FILES)[number], value: unknown): string =>
+const serialize = (file: GoldenFile, value: unknown): string =>
   file === 'forge-writes.jsonl'
     ? (value as unknown[]).map((row) => `${JSON.stringify(row)}\n`).join('')
     : `${JSON.stringify(value, null, 2)}\n`;
@@ -43,7 +53,7 @@ const assertHostIndependent = (file: string, text: string): void => {
   }
 };
 
-const parse = (file: (typeof GOLDEN_FILES)[number], text: string): unknown =>
+const parse = (file: GoldenFile, text: string): unknown =>
   file === 'forge-writes.jsonl' ? text.split('\n').filter(Boolean).map((line) => JSON.parse(line) as unknown) : JSON.parse(text);
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
@@ -60,7 +70,7 @@ const diffValues = (expected: unknown, actual: unknown, at: string): string[] =>
 /** Differences between the committed golden and `actual`, one line each and naming the file; `[]` when they match. */
 export function compareGolden(scenarioDir: string, actual: ScenarioOutput): string[] {
   const diffs: string[] = [];
-  for (const file of GOLDEN_FILES) {
+  for (const file of producedFiles(actual)) {
     const text = fs.readFileSync(path.join(scenarioDir, 'golden', file), 'utf8');
     assertHostIndependent(file, text);
     diffs.push(...diffValues(parse(file, text), actual[file], '$').map((d) => `${file}: ${d}`));
@@ -71,7 +81,7 @@ export function compareGolden(scenarioDir: string, actual: ScenarioOutput): stri
 /** Rewrites `<scenarioDir>/golden/` from `actual`, refusing output that would not be stable across hosts. */
 export function updateGolden(scenarioDir: string, actual: ScenarioOutput): void {
   const goldenDir = path.join(scenarioDir, 'golden');
-  const texts = GOLDEN_FILES.map((file) => ({ file, text: serialize(file, actual[file]) }));
+  const texts = producedFiles(actual).map((file) => ({ file, text: serialize(file, actual[file]) }));
   for (const { file, text } of texts) assertHostIndependent(file, text);
   fs.mkdirSync(goldenDir, { recursive: true });
   for (const { file, text } of texts) fs.writeFileSync(path.join(goldenDir, file), text);
