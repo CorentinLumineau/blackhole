@@ -17,7 +17,7 @@ beforeEach(() => {
     `#!/usr/bin/env bash
 case "$*" in
   *"/issues/"*) printf '%s\\n' "$FAKE_LABELS" ;;
-  *"/files"*) printf '%s\\n' "${FAKE_FILES:-a.txt}" ;;
+  *"/files"*) printf '%s\\n' "\${FAKE_FILES:-a.txt}" ;;
   *"/commits"*) printf '%s\\n' "$FAKE_COMMITS" ;;
   *"/pulls/"*) jq -n --arg b "$FAKE_BODY" '{body: $b, base: {ref: "main"}}' ;;
   *default_branch*) echo main ;;
