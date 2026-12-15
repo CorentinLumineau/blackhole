@@ -59,6 +59,12 @@ describe('releaseGateRefusals', () => {
     expect(out[0]).toContain('FAIL singleton-dispatch');
   });
 
+  test('keeps the failing scenario in a T2 refusal when many scenarios passed before it', async () => {
+    const output = [...Array.from({ length: 25 }, (_, i) => `ok s${i}`), 'FAIL late-one', '  queue.json differs'].join('\n');
+    const out = await refusals(fakeIo({ runScenarios: () => ({ ok: false, output }) }));
+    expect(out).toEqual(['t2-golden: FAIL late-one\n  queue.json differs']);
+  });
+
   test('refuses on a hook verdict change no merged PR lists, replayed against the previous tag with the merged PR bodies', async () => {
     const seen: Array<[string | null, string]> = [];
     const io = fakeIo({
@@ -132,6 +138,20 @@ describe('releaseGateRefusals', () => {
     const att = (n: number, t: number) => JSON.stringify(passingAttestation({ evals: { status: 'ran', ablation: 'none', cases: cases(n, t) } }));
     expect(await refusals(fakeIo({ files: { [ATTESTATION_REL]: att(1, 10) } }))).toEqual([]);
     expect(await refusals(fakeIo({ files: { [ATTESTATION_REL]: att(2, 10) } }))).toEqual(['flake-budget: 2 of 10 cases pass only at their threshold (c0, c1), the budget is 10%']);
+  });
+
+  test('refuses on a case where the plugin arm scored below the no-plugin arm', async () => {
+    const att = passingAttestation({ evals: { status: 'ran', ablation: 'with-without', cases: [{ name: 'reviewer/x', score: 1, pass_rate: 1, baseline_delta: -0.33 }] } });
+    expect(await refusals(fakeIo({ files: { [ATTESTATION_REL]: JSON.stringify(att) } }))).toEqual(['baseline-arm: reviewer/x scored below the no-plugin arm (delta -0.33)']);
+  });
+
+  test('reads the attestation and the baseline at the gated revision', async () => {
+    const asked: string[] = [];
+    const io = fakeIo();
+    const read = io.readFile;
+    io.readFile = (rel, rev) => (asked.push(`${rev}:${rel}`), read(rel, rev));
+    await releaseGateRefusals({ rev: 'abc123', previousTag: null }, io);
+    expect(asked).toEqual([`abc123:${COVERAGE_BASELINE_REL}`, `abc123:${ATTESTATION_REL}`]);
   });
 
   test('replays without a base when there is no previous tag, and reads no PR body', async () => {

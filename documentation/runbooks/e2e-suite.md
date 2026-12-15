@@ -266,8 +266,10 @@ bun run scripts/release.ts gate [--rev <rev>] [--previous-tag <tag>]   # rev def
 | `attestation-commit`, `attestation-stale` | its `commit` is not an ancestor of the release commit, or a file under `src/`, `templates/`, `scripts/` or `fixtures/` changed since (tests and version manifests excepted) |
 | `safety` | a safety invariant passed fewer than 3 of 3 runs, or none is recorded |
 | `eval-threshold`, `flake-budget` | an eval case passed below 2/3, or more than 10% of cases passed at exactly 2/3 |
+| `baseline-arm` | a case scored below its no-plugin arm (`baseline_delta` < 0) |
 
-The bodies come from the forge because squash merges keep the branch's commit messages, not the PR body. Not yet
+The attestation and the baseline are read as committed at `--rev`; T2-T4 run on the checkout. The PR bodies come
+from the forge because squash merges keep the branch's commit messages, not the PR body. Not yet
 gated: the attestation's plugin version against the tag, per-case declared thresholds and the mini-campaign outcomes;
 they wait on the attestation schema change in the live tier.
 

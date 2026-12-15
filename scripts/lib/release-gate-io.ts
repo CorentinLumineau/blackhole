@@ -10,7 +10,8 @@ import { readOriginUrl } from './forge-detection.ts';
 import { prNumbersFromSubjects, type ReleaseGateIo, type TierResult } from './release-gate.ts';
 
 // The real reads behind the release gate (lib/release-gate.ts): git, the T2/T3 tier scripts, the T4
-// load check and the forge. `bun run scripts/release.ts gate` wires them in.
+// load check and the forge. `bun run scripts/release.ts gate` wires them in. T2-T4 run on the checkout;
+// the attestation and baseline are read at `rev`.
 
 const git = (repoRoot: string, args: string[]): { ok: boolean; stdout: string } => {
   const result = spawnSync('git', ['-C', repoRoot, ...args], { encoding: 'utf-8' });
@@ -29,9 +30,9 @@ export const previousReleaseTag = (repoRoot: string, rev: string): string | null
 };
 
 export const defaultIo = (repoRoot: string): ReleaseGateIo => ({
-  readFile: (rel) => {
-    const file = path.join(repoRoot, rel);
-    return fs.existsSync(file) ? fs.readFileSync(file, 'utf-8') : null;
+  readFile: (rel, rev) => {
+    const result = spawnSync('git', ['-C', repoRoot, 'show', `${rev}:${rel}`], { encoding: 'utf-8' });
+    return result.status === 0 ? result.stdout : null;
   },
   runScenarios: () => bunScript(repoRoot, 'scripts/e2e.ts'),
   runHookReplay: (previousTag, prBodies) => {
@@ -48,7 +49,7 @@ export const defaultIo = (repoRoot: string): ReleaseGateIo => ({
   loadErrors: () => allTargetConformanceErrors(repoRoot, COMMITTED_TARGET_TREES),
   isAncestor: (ancestor, rev) => git(repoRoot, ['merge-base', '--is-ancestor', ancestor, rev]).ok,
   changedPaths: (from, rev) => {
-    const result = git(repoRoot, ['diff', '--name-only', from, rev]);
+    const result = git(repoRoot, ['diff', '--name-only', '--no-renames', from, rev]);
     if (!result.ok) throw new Error(`git diff ${from} ${rev} failed`);
     return result.stdout.split('\n').filter(Boolean);
   },

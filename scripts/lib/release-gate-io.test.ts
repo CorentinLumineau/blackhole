@@ -58,6 +58,25 @@ describe('defaultIo git reads', () => {
     expect(io.changedPaths(first, 'HEAD')).toEqual(['scripts/b.ts']);
   });
 
+  test('readFile reads the committed file at the revision, not the working tree', () => {
+    const dir = seed();
+    const first = commit(dir, 'e2e/attestation.json', 'one');
+    commit(dir, 'e2e/attestation.json', 'two');
+    fs.writeFileSync(path.join(dir, 'e2e/attestation.json'), 'uncommitted');
+    const io = defaultIo(dir);
+    expect(io.readFile('e2e/attestation.json', first)).toBe('one');
+    expect(io.readFile('e2e/attestation.json', 'HEAD')).toBe('two');
+    expect(io.readFile('e2e/missing.json', 'HEAD')).toBeNull();
+  });
+
+  test('changedPaths lists both sides of a rename, so a file moved out of a gated tree still counts', () => {
+    const dir = seed();
+    const first = commit(dir, 'src/a.ts', 'same content for rename detection');
+    gitIn(dir, 'mv', 'src/a.ts', 'docs-a.ts');
+    gitIn(dir, 'commit', '-q', '-m', 'move');
+    expect(defaultIo(dir).changedPaths(first, 'HEAD').sort()).toEqual(['docs-a.ts', 'src/a.ts']);
+  });
+
   test('prBodies asks the forge nothing when no merged subject carries a PR number', async () => {
     const dir = seed();
     commit(dir, 'a.txt', 'one');

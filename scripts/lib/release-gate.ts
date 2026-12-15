@@ -20,7 +20,8 @@ const EPSILON = 1e-9;
 export type TierResult = { ok: boolean; output: string };
 
 export type ReleaseGateIo = {
-  readFile: (rel: string) => string | null;
+  /** `rel` as committed at `rev`, null when absent: the gate judges the commit, not the working tree. */
+  readFile: (rel: string, rev: string) => string | null;
   /** T2: every committed scenario against its golden. */
   runScenarios: () => TierResult;
   /** T3: hook replay at head, against `previousTag` when there is one, with these PR bodies' `Hook-verdict:` lines. */
@@ -44,6 +45,8 @@ export const prNumbersFromSubjects = (log: string): number[] =>
   });
 
 const firstLines = (text: string, n = 20): string => text.trim().split('\n').slice(0, n).join('\n');
+/** `bun run e2e` prints `ok <id>` per passing scenario first; drop those so the failing diff survives the cut. */
+const failureLines = (text: string): string => firstLines(text.split('\n').filter((line) => !/^ok /.test(line)).join('\n'));
 const pct = (x: number): string => `${Math.round(x * 100)}%`;
 
 const coverageRefusals = (text: string | null): string[] => {
@@ -78,7 +81,10 @@ const evalRefusals = (att: Attestation): string[] => {
     cases.length > 0 && atThreshold.length / cases.length > FLAKE_BUDGET + EPSILON
       ? [`flake-budget: ${atThreshold.length} of ${cases.length} cases pass only at their threshold (${atThreshold.map((c) => c.name).join(', ')}), the budget is ${pct(FLAKE_BUDGET)}`]
       : [];
-  return [...below, ...flake];
+  const worse = cases
+    .filter((c) => c.baseline_delta !== null && c.baseline_delta < 0)
+    .map((c) => `baseline-arm: ${c.name} scored below the no-plugin arm (delta ${c.baseline_delta})`);
+  return [...below, ...flake, ...worse];
 };
 
 const attestationRefusals = (text: string | null, rev: string, io: ReleaseGateIo): string[] => {
@@ -112,7 +118,7 @@ const hookReplayRefusals = async (rev: string, previousTag: string | null, io: R
     }
   }
   const replay = io.runHookReplay(previousTag, bodies);
-  return replay.ok ? [] : [`t3-hook-verdict: ${firstLines(replay.output)}`];
+  return replay.ok ? [] : [`t3-hook-verdict: ${failureLines(replay.output)}`];
 };
 
 /** Every reason the gate refuses `rev`, empty when the release may be tagged. Every check runs, so one pass shows them all. */
@@ -120,10 +126,10 @@ export async function releaseGateRefusals(input: { rev: string; previousTag: str
   const scenarios = io.runScenarios();
   const loadErrors = io.loadErrors();
   return [
-    ...(scenarios.ok ? [] : [`t2-golden: ${firstLines(scenarios.output)}`]),
+    ...(scenarios.ok ? [] : [`t2-golden: ${failureLines(scenarios.output)}`]),
     ...(await hookReplayRefusals(input.rev, input.previousTag, io)),
     ...(loadErrors.length ? [`t4-load: ${loadErrors.join('; ')}`] : []),
-    ...coverageRefusals(io.readFile(COVERAGE_BASELINE_REL)),
-    ...attestationRefusals(io.readFile(ATTESTATION_REL), input.rev, io),
+    ...coverageRefusals(io.readFile(COVERAGE_BASELINE_REL, input.rev)),
+    ...attestationRefusals(io.readFile(ATTESTATION_REL, input.rev), input.rev, io),
   ];
 }

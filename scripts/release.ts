@@ -86,8 +86,20 @@ export function findManifestVersionMismatches(
   return mismatches;
 }
 
+// validateRelease runs twice per cut (validate, then tagRelease), so one result per checkout and rev.
+const gateResults = new Map<string, string[]>();
+
 /** Runs `release.ts gate` on `rev` in a child: its forge reads are async, and validateRelease stays sync. */
 function runReleaseGate(repoRoot: string, rev: string): string[] {
+  const key = `${repoRoot}\0${rev}`;
+  const cached = gateResults.get(key);
+  if (cached) return cached;
+  const refusals = spawnReleaseGate(repoRoot, rev);
+  gateResults.set(key, refusals);
+  return refusals;
+}
+
+function spawnReleaseGate(repoRoot: string, rev: string): string[] {
   const result = spawnSync(process.execPath, ['run', path.join(repoRoot, 'scripts', 'release.ts'), 'gate', '--repo-root', repoRoot, '--rev', rev], {
     cwd: repoRoot,
     encoding: 'utf-8',
