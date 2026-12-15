@@ -1,0 +1,66 @@
+[
+  {
+    "step": 1,
+    "kind": "run",
+    "name": "forge-deps",
+    "args": [],
+    "exit": 1,
+    "stdout": "",
+    "stderr": "Usage: bun scripts/forge-deps.ts merge-body --deps 11,12 < body.md\n"
+  },
+  {
+    "step": 2,
+    "kind": "run",
+    "name": "forge-deps",
+    "args": [
+      "merge-body",
+      "--deps",
+      "12,11,12"
+    ],
+    "exit": 0,
+    "stdout": "\n## Dependencies\nBlocked by #11\nBlocked by #12\n"
+  },
+  {
+    "step": 3,
+    "kind": "run",
+    "name": "compute-body-hash",
+    "args": [],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "compute-body-hash: empty stdin payload\n"
+  },
+  {
+    "step": 4,
+    "kind": "run",
+    "name": "worker-context-size",
+    "args": [
+      "--bogus"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "worker-context-size: unknown flag(s): --bogus\nusage: worker-context-size.ts [--json]\n"
+  },
+  {
+    "step": 5,
+    "kind": "run",
+    "name": "release-cadence",
+    "args": [
+      "--bogus"
+    ],
+    "exit": 1,
+    "stdout": "Usage:\n  bun run release-cadence                          Dry-run status (default)\n  bun run release-cadence --json                   Machine-readable dry-run\n  bun run release-cadence --prepare                Write next-batch notes + bump + build\n  bun run release-cadence --cut                    CI: gate → notes → commit → tag → push\n  bun run release-cadence --cut --force            Cut when pending < 10 (maintainer emergency)\n\nThreshold is CADENCE_THRESHOLD = 10; decideCut (interval only) cuts on batch or force. Existing .github/workflows/release.yml\npublishes the GitHub Release from the annotated tag — this command never creates one itself.\n",
+    "stderr": "Unknown argument: --bogus\n"
+  },
+  {
+    "step": 6,
+    "kind": "run",
+    "name": "backfill-adr-frontmatter",
+    "args": [
+      "--dry-run",
+      "yes"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "Usage: bun run scripts/backfill-adr-frontmatter.ts [--dry-run] [--verify]\n"
+  }
+]
