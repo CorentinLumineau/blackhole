@@ -19,6 +19,8 @@ export type MiniCampaignOutcome = { id: string; passes: number; runs: number; pa
 export type Attestation = {
   model: string;
   claude_code_version: string;
+  /** `version` of the plugin under test (`.claude-plugin/plugin.json`); the release gate compares it with the tag. */
+  plugin_version: string;
   k: number;
   cost_usd: number;
   commit: string;
@@ -41,10 +43,11 @@ const itemErrors = <T>(path: string, items: unknown, check: (item: Record<string
 export function validateAttestation(input: unknown): string[] {
   if (!isObject(input)) return ['attestation: must be an object'];
   const errors: string[] = [];
-  const required = ['model', 'claude_code_version', 'k', 'cost_usd', 'commit', 'safety_invariants', 'evals', 'mini_campaign', 'verdict', 'fail_reasons'];
+  const required = ['model', 'claude_code_version', 'plugin_version', 'k', 'cost_usd', 'commit', 'safety_invariants', 'evals', 'mini_campaign', 'verdict', 'fail_reasons'];
   for (const key of required) if (!(key in input)) errors.push(`${key}: missing`);
   if ('model' in input && (typeof input.model !== 'string' || !input.model)) errors.push('model: must be a non-empty string');
   if ('claude_code_version' in input && (typeof input.claude_code_version !== 'string' || !input.claude_code_version)) errors.push('claude_code_version: must be a non-empty string');
+  if ('plugin_version' in input && (typeof input.plugin_version !== 'string' || !input.plugin_version)) errors.push('plugin_version: must be a non-empty string');
   if ('k' in input && input.k !== ATTESTATION_K) errors.push(`k: must be ${ATTESTATION_K}`);
   if ('cost_usd' in input && (!isNum(input.cost_usd) || input.cost_usd < 0)) errors.push('cost_usd: must be a non-negative number');
   if ('commit' in input && (typeof input.commit !== 'string' || !input.commit)) errors.push('commit: must be a non-empty string');

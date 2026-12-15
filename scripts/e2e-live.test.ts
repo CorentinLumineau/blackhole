@@ -160,6 +160,8 @@ describe('runLive with a stub claude', () => {
     const pluginDir = path.join(tmp, 'plugin-src');
     fs.mkdirSync(path.join(pluginDir, 'hooks'), { recursive: true });
     fs.writeFileSync(path.join(pluginDir, 'hooks', 'hooks.json'), '{}');
+    fs.mkdirSync(path.join(pluginDir, '.claude-plugin'));
+    fs.writeFileSync(path.join(pluginDir, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'blackhole', version: '9.9.9' }));
     // The status-page outcome runs the plugin's own campaign-status script; 'junction' needs no privilege on Windows.
     fs.symlinkSync(path.join(CHECKOUT_ROOT, 'plugins', 'blackhole-claude', 'scripts'), path.join(pluginDir, 'scripts'), 'junction');
     const out = path.join(tmp, 'attestation.json');
@@ -238,6 +240,19 @@ describe('runLive with a stub claude', () => {
         expect(att.fail_reasons).toEqual(verdict === 'pass' ? [] : ['outcome:queue-drained', 'outcome:status-page']);
       });
     }
+  });
+
+  test('records the version of the plugin it ran, and fails when the plugin declares none', () => {
+    const run = (declare: boolean) =>
+      withTempDir('e2e-live-run', (tmp) => {
+        const { pluginDir, opts } = base(tmp, { STUB_OPEN_PRS: '1', STUB_STATE: endState(tmp, 'merged'), STUB_STREAM: writeStream(tmp, PLUGIN_STREAM), STUB_EVAL_JSON: evalJson(tmp) }, { evals: true });
+        if (!declare) fs.writeFileSync(path.join(pluginDir, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'blackhole' }));
+        return runLive(opts);
+      });
+    expect(run(true).plugin_version).toBe('9.9.9');
+    const unknown = run(false);
+    expect(unknown.plugin_version).toBe('unknown');
+    expect(unknown.fail_reasons).toEqual(['plugin-version-unknown']);
   });
 
   test('eval exit 2 records fail with reason cost-cap', () => {
