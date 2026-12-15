@@ -1,0 +1,16 @@
+{
+  ".blackhole/config.json": {
+    "repo": "acme/widgets",
+    "target_branch": "main",
+    "forge": "github",
+    "parallel_max": 1,
+    "kaizen": {
+      "enabled": true
+    },
+    "wave_scheduling": {
+      "pr_sizing": {
+        "mode": "issue"
+      }
+    }
+  }
+}

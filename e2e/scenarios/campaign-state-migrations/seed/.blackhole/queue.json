@@ -1,0 +1,104 @@
+{
+  "issues": {
+    "21": {
+      "title": "Parse the retry header",
+      "phase": "loop",
+      "status": "done",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": 31,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/sync/**"
+      ],
+      "size": null,
+      "labels": [
+        "enhancement"
+      ],
+      "milestone": null,
+      "notes": "merged by the owner"
+    },
+    "22": {
+      "title": "Back off on retry",
+      "phase": "review",
+      "status": "in-review",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": 32,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/sync/**"
+      ],
+      "size": null,
+      "labels": [
+        "enhancement"
+      ],
+      "milestone": null,
+      "notes": "auto-sync ingest"
+    },
+    "23": {
+      "title": "Retry the retry",
+      "phase": "handle",
+      "status": "excluded",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/sync/**"
+      ],
+      "size": null,
+      "labels": [
+        "enhancement"
+      ],
+      "milestone": null,
+      "notes": "duplicate of #21"
+    },
+    "24": {
+      "title": "Document the CLI flags",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/sync/**"
+      ],
+      "size": null,
+      "labels": [
+        "enhancement"
+      ],
+      "milestone": null,
+      "notes": "auto-sync ingest"
+    },
+    "25": {
+      "title": "Drop the legacy retry flag",
+      "phase": "loop",
+      "status": "done",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/sync/**"
+      ],
+      "size": null,
+      "labels": [
+        "enhancement"
+      ],
+      "milestone": null,
+      "notes": "closed without a PR"
+    }
+  },
+  "user_queue_order": [
+    21,
+    24,
+    99
+  ]
+}

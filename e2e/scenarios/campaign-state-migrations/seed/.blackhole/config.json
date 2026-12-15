@@ -1,0 +1,11 @@
+{
+  "repo": "acme/widgets",
+  "target_branch": "main",
+  "forge": "github",
+  "parallel_max": 1,
+  "auto_sync": true,
+  "kaizen": {
+    "enabled": true,
+    "loop_interval": 9
+  }
+}
