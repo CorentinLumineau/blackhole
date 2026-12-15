@@ -1,0 +1,150 @@
+[
+  {
+    "step": 1,
+    "kind": "run",
+    "name": "stack-check",
+    "args": [
+      "--pr",
+      "44",
+      "--open-prs",
+      "<repo>/.blackhole/open-prs.json"
+    ],
+    "exit": 0,
+    "stdout": "stack-check: ok — PR #44 overlaps no open PR outside its own stack\n"
+  },
+  {
+    "step": 2,
+    "kind": "run",
+    "name": "stack-check",
+    "args": [
+      "--pr",
+      "43",
+      "--open-prs",
+      "<repo>/.blackhole/open-prs.json"
+    ],
+    "exit": 0,
+    "stdout": "stack-check: ok — PR #43 overlaps no open PR outside its own stack\n"
+  },
+  {
+    "step": 3,
+    "kind": "run",
+    "name": "stack-check",
+    "args": [
+      "--pr",
+      "42",
+      "--open-prs",
+      "<repo>/.blackhole/open-prs.json"
+    ],
+    "exit": 1,
+    "stdout": "",
+    "stderr": "V-STACK-02: PR #42 overlaps open PR #41 but is not stacked on it. Retarget it to blackhole/issue-31 and merge that branch in (no rebase, no force push).\n"
+  },
+  {
+    "step": 4,
+    "kind": "run",
+    "name": "stack-check",
+    "args": [
+      "--pr",
+      "42",
+      "--open-prs",
+      "<repo>/.blackhole/open-prs-unknown.json"
+    ],
+    "exit": 3,
+    "stdout": "",
+    "stderr": "stack-check: could not read the open PRs: open-PR listing was truncated\n"
+  },
+  {
+    "step": 5,
+    "kind": "run",
+    "name": "stack-parent",
+    "args": [
+      "--queue",
+      "<repo>/.blackhole/queue.json",
+      "--issue",
+      "35",
+      "--open-prs",
+      "<repo>/.blackhole/open-prs.json",
+      "--repo-root",
+      "<repo>"
+    ],
+    "exit": 0,
+    "stdout": "{\"parent\":33,\"parentBranch\":\"blackhole/issue-33\",\"parentPr\":43,\"issueLinkKeyword\":\"Part of\"}\n"
+  },
+  {
+    "step": 6,
+    "kind": "run",
+    "name": "stack-parent",
+    "args": [
+      "--queue",
+      "<repo>/.blackhole/queue.json",
+      "--issue",
+      "36",
+      "--open-prs",
+      "<repo>/.blackhole/open-prs.json",
+      "--repo-root",
+      "<repo>"
+    ],
+    "exit": 0,
+    "stdout": "null\n"
+  },
+  {
+    "step": 7,
+    "kind": "run",
+    "name": "stack-parent",
+    "args": [
+      "--queue",
+      "<repo>/.blackhole/queue.json",
+      "--pr",
+      "42",
+      "--open-prs",
+      "<repo>/.blackhole/open-prs.json",
+      "--repo-root",
+      "<repo>"
+    ],
+    "exit": 3,
+    "stdout": "{\"action\":\"unknown\",\"reason\":\"merge-tree could not decide a file overlap\"}\n",
+    "stderr": ""
+  },
+  {
+    "step": 8,
+    "kind": "run",
+    "name": "stack-merge-after",
+    "args": [
+      "--queue",
+      "<repo>/.blackhole/queue.json",
+      "--child-issue",
+      "33"
+    ],
+    "exit": 0,
+    "stdout": "{\"issue\":33,\"merge_after\":[31,41],\"native_applied\":null}\n"
+  },
+  {
+    "step": 9,
+    "kind": "run",
+    "name": "stack-merge-after",
+    "args": [
+      "--queue",
+      "<repo>/.blackhole/queue.json",
+      "--child-issue",
+      "33",
+      "--native-result",
+      "created"
+    ],
+    "exit": 0,
+    "stdout": "{\"issue\":33,\"merge_after\":[31,41],\"native_applied\":true}\n"
+  },
+  {
+    "step": 10,
+    "kind": "run",
+    "name": "stack-merge-after",
+    "args": [
+      "--queue",
+      "<repo>/.blackhole/queue.json",
+      "--child-issue",
+      "99"
+    ],
+    "exit": 1,
+    "stdout": "",
+    "stderr": "stack-merge-after: issue #99 is not in the queue\n"
+  }
+]

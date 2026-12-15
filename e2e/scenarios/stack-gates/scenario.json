@@ -1,0 +1,125 @@
+{
+  "id": "stack-gates",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [
+    {
+      "run": "stack-check",
+      "args": [
+        "--pr",
+        "44",
+        "--open-prs",
+        "<repo>/.blackhole/open-prs.json"
+      ]
+    },
+    {
+      "run": "stack-check",
+      "args": [
+        "--pr",
+        "43",
+        "--open-prs",
+        "<repo>/.blackhole/open-prs.json"
+      ]
+    },
+    {
+      "run": "stack-check",
+      "args": [
+        "--pr",
+        "42",
+        "--open-prs",
+        "<repo>/.blackhole/open-prs.json"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "run": "stack-check",
+      "args": [
+        "--pr",
+        "42",
+        "--open-prs",
+        "<repo>/.blackhole/open-prs-unknown.json"
+      ],
+      "expect_exit": 3
+    },
+    {
+      "run": "stack-parent",
+      "args": [
+        "--queue",
+        "<repo>/.blackhole/queue.json",
+        "--issue",
+        "35",
+        "--open-prs",
+        "<repo>/.blackhole/open-prs.json",
+        "--repo-root",
+        "<repo>"
+      ]
+    },
+    {
+      "run": "stack-parent",
+      "args": [
+        "--queue",
+        "<repo>/.blackhole/queue.json",
+        "--issue",
+        "36",
+        "--open-prs",
+        "<repo>/.blackhole/open-prs.json",
+        "--repo-root",
+        "<repo>"
+      ]
+    },
+    {
+      "run": "stack-parent",
+      "args": [
+        "--queue",
+        "<repo>/.blackhole/queue.json",
+        "--pr",
+        "42",
+        "--open-prs",
+        "<repo>/.blackhole/open-prs.json",
+        "--repo-root",
+        "<repo>"
+      ],
+      "expect_exit": 3
+    },
+    {
+      "run": "stack-merge-after",
+      "args": [
+        "--queue",
+        "<repo>/.blackhole/queue.json",
+        "--child-issue",
+        "33"
+      ]
+    },
+    {
+      "run": "stack-merge-after",
+      "args": [
+        "--queue",
+        "<repo>/.blackhole/queue.json",
+        "--child-issue",
+        "33",
+        "--native-result",
+        "created"
+      ]
+    },
+    {
+      "run": "stack-merge-after",
+      "args": [
+        "--queue",
+        "<repo>/.blackhole/queue.json",
+        "--child-issue",
+        "99"
+      ],
+      "expect_exit": 1
+    }
+  ],
+  "assert": [
+    {
+      "golden": "trace.json",
+      "covers": [
+        "script:stack-check",
+        "script:stack-merge-after",
+        "script:stack-parent"
+      ]
+    }
+  ]
+}
