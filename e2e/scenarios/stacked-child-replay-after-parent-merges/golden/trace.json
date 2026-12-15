@@ -51,7 +51,8 @@
       "13"
     ],
     "exit": 1,
-    "stdout": "{\"parentPr\":13,\"state\":\"open\",\"landed\":false,\"mergedAt\":null,\"mergeCommitSha\":null}\n"
+    "stdout": "{\"parentPr\":13,\"state\":\"open\",\"landed\":false,\"mergedAt\":null,\"mergeCommitSha\":null}\n",
+    "stderr": ""
   },
   {
     "step": 6,

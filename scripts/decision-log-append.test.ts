@@ -345,6 +345,19 @@ describe('decision-log-append CLI — argv parsing', () => {
     expect(stderr).toContain('Usage:');
     expect(fs.readFileSync(logFile, 'utf-8')).toBe(FIXTURE_LOG);
   });
+
+  test('an invalid record exits 1 with a one-line reason, not an uncaught stack trace', async () => {
+    const recordsFile = path.join(dir, 'records.json');
+    fs.writeFileSync(recordsFile, JSON.stringify({ decision_records: [{ pr: 7 }] }));
+    const logFile = path.join(dir, 'decision-log.md');
+    fs.writeFileSync(logFile, FIXTURE_LOG);
+    const proc = run(['--records-file', recordsFile, '--log', logFile]);
+    const [code, stderr] = await Promise.all([proc.exited, new Response(proc.stderr).text()]);
+    expect(code).toBe(1);
+    expect(stderr).toStartWith('decision-log-append: invalid decision_records');
+    expect(stderr.trim().split('\n')).toHaveLength(1);
+    expect(fs.readFileSync(logFile, 'utf-8')).toBe(FIXTURE_LOG);
+  });
 });
 
 // Covers assertNoEmbeddedNewline (decision-log-append.ts) — see its definition-site comment for

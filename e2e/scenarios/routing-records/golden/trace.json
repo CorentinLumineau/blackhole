@@ -23,7 +23,8 @@
       "dispatch"
     ],
     "exit": 1,
-    "stdout": ""
+    "stdout": "",
+    "stderr": "route-artifacts: issue #7 (V-AUTO-03): no route recorded\n"
   },
   {
     "step": 3,
@@ -57,7 +58,8 @@
       "true"
     ],
     "exit": 1,
-    "stdout": ""
+    "stdout": "",
+    "stderr": "plan-gate: issue #8 (V-UI-01): plan file missing: <repo>/.blackhole/plans/issue-8.md\n"
   },
   {
     "step": 5,

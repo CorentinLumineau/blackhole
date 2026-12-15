@@ -46,7 +46,8 @@
       "--check"
     ],
     "exit": 1,
-    "stdout": "{\n  \"archivable\": [\n    {\n      \"path\": \"runbooks/legacy-sync.md\",\n      \"from\": \"documentation/runbooks/legacy-sync.md\",\n      \"to\": \"documentation/_archive/runbooks/legacy-sync.md\"\n    }\n  ],\n  \"skipped\": []\n}\n"
+    "stdout": "{\n  \"archivable\": [\n    {\n      \"path\": \"runbooks/legacy-sync.md\",\n      \"from\": \"documentation/runbooks/legacy-sync.md\",\n      \"to\": \"documentation/_archive/runbooks/legacy-sync.md\"\n    }\n  ],\n  \"skipped\": []\n}\n",
+    "stderr": ""
   },
   {
     "step": 5,

@@ -34,7 +34,8 @@
       ".blackhole/trunk-red-both.json"
     ],
     "exit": 1,
-    "stdout": "{\"classification\":\"trunk-red\",\"groups\":[{\"check\":\"Protocol Conformance\",\"fingerprint\":\"88cc30483e9e\",\"prs\":[13,14]}]}\n"
+    "stdout": "{\"classification\":\"trunk-red\",\"groups\":[{\"check\":\"Protocol Conformance\",\"fingerprint\":\"88cc30483e9e\",\"prs\":[13,14]}]}\n",
+    "stderr": ""
   },
   {
     "step": 4,
