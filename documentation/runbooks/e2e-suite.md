@@ -35,7 +35,8 @@ before step 1 and refuses to start otherwise, so a scenario can never reach a re
 The fake forge answers this `gh api` subset: `GET user`, `GET repos/<repo>`, `GET repos/<repo>/issues[?state,labels,per_page,page]`,
 `GET repos/<repo>/issues/<n>`, `GET repos/<repo>/issues/<n>/comments[?per_page,page]` (seeded through the state's `comments`), `GET repos/<repo>/pulls[?state,per_page,page]`, `GET repos/<repo>/pulls/<n>`,
 `POST repos/<repo>/issues/<n>/comments`, `POST repos/<repo>/issues/<n>/labels`,
-`DELETE repos/<repo>/issues/<n>/labels/<name>`, `POST repos/<repo>/pulls`, `PATCH repos/<repo>/issues/<n>`,
+`DELETE repos/<repo>/issues/<n>/labels/<name>`, `POST`/`DELETE repos/<repo>/issues/<n>/assignees`, `POST repos/<repo>/labels`
+(every create succeeds; the fake keeps no label registry), `POST repos/<repo>/pulls`, `PATCH repos/<repo>/issues/<n>`,
 `PATCH repos/<repo>/pulls/<n>`, `GET repos/<repo>/pulls/<n>/{files,reviews}`, `POST repos/<repo>/pulls/<n>/reviews`,
 `PUT repos/<repo>/pulls/<n>/{merge,merge-async,update-branch}`, `GET repos/<repo>/commits/<sha>/{check-runs,status}`,
 `POST repos/<repo>/check-runs`, `GET repos/<repo>/actions/runs?head_sha=` and `GET repos/<repo>/stacks`.
@@ -80,7 +81,7 @@ answer it, with a test; never loosen the shim to guess.
   and plugin-version rows depend on the host and the release.
 - `assert`: optional `[{ "golden": "<golden file>", "covers": ["behaviour:..."] }]`; the golden must be one of the
   scenario's golden files. `covers` tags the units the golden proves (`e2e/behaviours.md`).
-- `run`: a `scripts/<name>.ts` entry of this checkout, run with `bun run` inside the throwaway repo, with optional `args`. An exit other than `expect_exit` (default `0`) fails the scenario. `<repo>` in an arg becomes the throwaway repo's absolute path when the step runs, for scripts that refuse a relative path (for example `--campaign-dir <repo>/.blackhole`); the trace keeps `<repo>`, so the golden does not depend on the machine.
+- `run`: a `scripts/<name>.ts` entry of this checkout, run with `bun run` inside the throwaway repo, with optional `args`. An exit other than `expect_exit` (default `0`) fails the scenario. `<repo>` in an arg (the sandbox path, not the `owner/name` slug the route list above uses) becomes the throwaway repo's absolute path when the step runs, for scripts that refuse a relative path (for example `--campaign-dir <repo>/.blackhole`); the trace keeps `<repo>`, so the golden does not depend on the machine.
 - `forge_event: "open-pr"`: a scripted implementer opening a PR as a person would. It is logged with `"via": "event"`.
 - `seed/forge.json`: `{ repo, issues[], prs[] }`; an issue needs `number` and `title`, and may carry `body`, `labels` (names), `milestone`, `state`.
 

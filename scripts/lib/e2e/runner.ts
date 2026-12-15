@@ -21,7 +21,7 @@ export type ForgeEventStep =
   | { forge_event: 'rebase'; pr: number; base: string }
   | { forge_event: 'edit-pr'; pr: number; body?: string; title?: string; base?: string };
 
-/** A run step's args may carry `REPO_PLACEHOLDER`, for scripts that refuse a relative path; the trace keeps it unexpanded. */
+/** A run step's args may carry `REPO_PLACEHOLDER`, for scripts that refuse a relative path. */
 export type Step =
   | { run: string; args?: string[]; expect_exit?: number }
   | ForgeEventStep;
