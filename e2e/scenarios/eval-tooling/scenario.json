@@ -1,0 +1,97 @@
+{
+  "id": "eval-tooling",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [
+    {
+      "run": "eval-replay",
+      "args": [
+        "--evals-root",
+        ".blackhole/eval-repo/fixtures/evals",
+        "--repo-root",
+        ".blackhole/eval-repo",
+        "--json"
+      ]
+    },
+    {
+      "run": "eval-inventory",
+      "args": [
+        "--repo-root",
+        ".blackhole/eval-repo"
+      ]
+    },
+    {
+      "run": "eval-score",
+      "args": [
+        "--json",
+        "--repo-root",
+        ".blackhole/eval-repo"
+      ]
+    },
+    {
+      "run": "eval-lock",
+      "args": [
+        "check",
+        "--repo-root",
+        ".blackhole/eval-repo",
+        "--evals-root",
+        ".blackhole/eval-repo/fixtures/evals"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "run": "eval-lock",
+      "args": [
+        "stale",
+        "--changed",
+        "src/agents/reviewer.md",
+        "--repo-root",
+        ".blackhole/eval-repo",
+        "--evals-root",
+        ".blackhole/eval-repo/fixtures/evals"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "run": "eval-lock",
+      "args": [
+        "write",
+        "--repo-root",
+        ".blackhole/eval-repo",
+        "--evals-root",
+        ".blackhole/eval-repo/fixtures/evals"
+      ]
+    },
+    {
+      "run": "eval-lock",
+      "args": [
+        "check",
+        "--repo-root",
+        ".blackhole/eval-repo",
+        "--evals-root",
+        ".blackhole/eval-repo/fixtures/evals"
+      ]
+    }
+  ],
+  "outputs": [
+    ".blackhole/eval-repo/documentation/reference/enforcement-inventory.json",
+    ".blackhole/eval-repo/fixtures/evals/fixtures.lock.json"
+  ],
+  "assert": [
+    {
+      "golden": "trace.json",
+      "covers": [
+        "script:eval-replay",
+        "script:eval-score",
+        "script:eval-lock"
+      ]
+    },
+    {
+      "golden": "outputs.json",
+      "covers": [
+        "script:eval-inventory",
+        "script:eval-lock"
+      ]
+    }
+  ]
+}
