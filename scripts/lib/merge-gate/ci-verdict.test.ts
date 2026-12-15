@@ -7,7 +7,17 @@ import { root } from '../build/paths.ts';
 import { readJsonFile } from '../fs.ts';
 import { withTempDir } from '../test-fixtures.ts';
 import type { ForgeCheck } from '../forge-adapter/types.ts';
-import { checksFromSnapshot, ciVerdict, ignoredChecksFromConfig, requiredChecksFromConfig, unconfiguredPendingMessage, withoutSupersededRuns, type CiVerdictOptions } from './ci-verdict.ts';
+import {
+  checksFromSnapshot,
+  ciVerdict,
+  ignoredChecksFromConfig,
+  ignoredPathsFromConfig,
+  requiredChecksFromConfig,
+  targetHealthPolicyFromConfig,
+  unconfiguredPendingMessage,
+  withoutSupersededRuns,
+  type CiVerdictOptions,
+} from './ci-verdict.ts';
 
 const fixture = (name: string) => {
   const file = path.join(root, 'fixtures', 'ci-verdict', name);
@@ -631,6 +641,22 @@ describe('ciVerdict (ADR-050)', () => {
         expect(none.stderr).toContain(REPORT);
         expect(cli(['--checks', checks, '--config', writeTmp(dir, 'bad.json', { merge_ready: { required_checks: 'x' } })]).status).toBe(2);
       });
+    });
+
+    test('targetHealthPolicyFromConfig defaults to strict, accepts red_only, and rejects invalid values', () => {
+      expect(targetHealthPolicyFromConfig({})).toBe('strict');
+      expect(targetHealthPolicyFromConfig({ merge_ready: {} })).toBe('strict');
+      expect(targetHealthPolicyFromConfig({ merge_ready: { target_health_policy: 'strict' } })).toBe('strict');
+      expect(targetHealthPolicyFromConfig({ merge_ready: { target_health_policy: 'red_only' } })).toBe('red_only');
+      expect(() => targetHealthPolicyFromConfig({ merge_ready: { target_health_policy: 'lenient' } })).toThrow('target_health_policy');
+      expect(() => targetHealthPolicyFromConfig({ merge_ready: { target_health_policy: 42 } })).toThrow('target_health_policy');
+    });
+
+    test('ignoredPathsFromConfig defaults to [], trims valid globs, and rejects invalid entries', () => {
+      expect(ignoredPathsFromConfig({})).toEqual([]);
+      expect(ignoredPathsFromConfig({ merge_ready: { ignored_paths: [' memory/** ', 'docs/*.md'] } })).toEqual(['memory/**', 'docs/*.md']);
+      expect(() => ignoredPathsFromConfig({ merge_ready: { ignored_paths: 'memory/**' } })).toThrow('ignored_paths');
+      expect(() => ignoredPathsFromConfig({ merge_ready: { ignored_paths: [''] } })).toThrow('ignored_paths');
     });
   });
 });

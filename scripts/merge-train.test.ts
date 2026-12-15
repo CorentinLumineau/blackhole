@@ -214,6 +214,91 @@ describe('merge-train step', () => {
     expect(entryOf(1).status).toBe('blocked');
   });
 
+  test('exit 4 blocks by default; opt-in transient_exit_code re-queues up to 3 times then blocks', () => {
+    writeQueue([{ pr: 1 }]);
+    const def = harness();
+    def.state.exit = 4;
+    const blockedByDefault = runStep(queuePath, def.deps) as Extract<StepRun, { exitCode: 0 }>;
+    expect(blockedByDefault.result.action).toBe('none');
+    expect(entryOf(1).status).toBe('blocked');
+
+    writeQueue([{ pr: 1 }], { transient_exit_code: 4 });
+    const h = harness();
+    h.state.exit = 4;
+    for (let i = 1; i <= 3; i++) {
+      const rerun = runStep(queuePath, h.deps) as Extract<StepRun, { exitCode: 0 }>;
+      expect(rerun.result.action).toBe('rerun');
+      expect(entryOf(1)).toMatchObject({ status: 'queued', merging_head: null, rebases: 0, gate_timeout_reruns: 0, transient_reruns: i });
+      expect(String(entryOf(1).last_reason)).toContain('transient refusal (exit 4)');
+    }
+    const capped = runStep(queuePath, h.deps) as Extract<StepRun, { exitCode: 0 }>;
+    expect(capped.result.action).toBe('none');
+    expect(entryOf(1).status).toBe('blocked');
+
+    writeQueue([{ pr: 1 }], { transient_exit_code: 4 });
+    const recovers = harness();
+    recovers.state.exit = 4;
+    expect((runStep(queuePath, recovers.deps) as Extract<StepRun, { exitCode: 0 }>).result.action).toBe('rerun');
+    recovers.state.exit = 0;
+    const merged = runStep(queuePath, recovers.deps) as Extract<StepRun, { exitCode: 0 }>;
+    expect(merged.result.action).toBe('merged');
+    expect(entryOf(1).status).toBe('merged');
+  });
+
+  test('checks-pending, checks-truncated, and checks-unreadable return waiting then stuck after stuck_after_minutes', () => {
+    for (const reason of ['checks-pending', 'checks-truncated', 'checks-unreadable'] as const) {
+      writeQueue([{ pr: 1 }, { pr: 2 }]);
+      const first = harness();
+      first.state.readiness[1] = readiness(1, {
+        gate_run: reason === 'checks-pending' ? { status: 'completed', conclusion: 'success' } : 'absent',
+        blocking_reasons: [reason],
+      });
+      const r1 = runStep(queuePath, first.deps) as Extract<StepRun, { exitCode: 0 }>;
+      expect(r1.result.classes[0].class).toBe('waiting');
+      expect(entryOf(1).gate_absent_since).toBe(T0.toISOString());
+
+      const later = harness();
+      later.state.now = new Date(T0.getTime() + 21 * 60_000);
+      later.state.readiness[1] = readiness(1, {
+        gate_run: reason === 'checks-pending' ? { status: 'completed', conclusion: 'success' } : 'absent',
+        blocking_reasons: [reason],
+      });
+      const r2 = runStep(queuePath, later.deps) as Extract<StepRun, { exitCode: 0 }>;
+      expect(r2.result.classes[0].class).toBe('stuck');
+    }
+  });
+
+  test('a blocked entry is automatically re-evaluated when its forge head SHA advances past merging_head', () => {
+    const oldHead = sha(1);
+    const newHead = 'e'.repeat(40);
+    writeQueue([{ pr: 1, status: 'blocked', merging_head: oldHead, rebases: 1, gate_timeout_reruns: 1, transient_reruns: 3, last_reason: 'merge command exit 1: conflict' }]);
+
+    // Same head SHA keeps the entry blocked.
+    const same = harness();
+    same.state.readiness[1] = readiness(1, { head_sha: oldHead });
+    const stayed = runStep(queuePath, same.deps) as Extract<StepRun, { exitCode: 0 }>;
+    expect(stayed.result.action).toBe('none');
+    expect(stayed.result.classes).toEqual([{ pr: 1, class: 'blocked', reason: 'merge command exit 1: conflict' }]);
+    expect(entryOf(1).status).toBe('blocked');
+
+    // Advancing head SHA with pending checks unblocks to queued/waiting and resets retry counters.
+    const waiting = harness();
+    waiting.state.readiness[1] = readiness(1, { head_sha: newHead, blocking_reasons: ['checks-pending'] });
+    const requeued = runStep(queuePath, waiting.deps) as Extract<StepRun, { exitCode: 0 }>;
+    expect(requeued.result.action).toBe('none');
+    expect(requeued.result.classes).toEqual([{ pr: 1, class: 'waiting', reason: 'checks pending' }]);
+    expect(entryOf(1)).toMatchObject({ status: 'queued', merging_head: null, rebases: 0, gate_timeout_reruns: 0, transient_reruns: 0 });
+
+    // Advancing head SHA directly from blocked with green checks merges in the same step.
+    writeQueue([{ pr: 1, status: 'blocked', merging_head: oldHead, last_reason: 'merge command exit 1: old' }]);
+    const ready = harness();
+    ready.state.readiness[1] = readiness(1, { head_sha: newHead });
+    const merged = runStep(queuePath, ready.deps) as Extract<StepRun, { exitCode: 0 }>;
+    expect(merged.result.action).toBe('merged');
+    expect(merged.result.pr).toBe(1);
+    expect(entryOf(1).status).toBe('merged');
+  });
+
   test('exit 0 with the landing not confirmed leaves the entry merging for the next reconcile', () => {
     writeQueue([{ pr: 1 }]);
     const h = harness();
@@ -276,6 +361,23 @@ describe('merge-train step', () => {
       stepOf(h);
       expect(h.targetReads).toEqual(['o/n@release']);
       h.state.target = GREEN;
+      expect(stepOf(h).action).toBe('merged');
+      expect(h.merged).toEqual([1]);
+    });
+
+    test('a pending target blocks under strict policy but merges under red_only policy; red and unreadable still hold', () => {
+      writeQueue([{ pr: 1 }]);
+      const h = harness();
+      h.deps.targetHealthPolicy = 'red_only';
+      h.state.target = { verdict: 'red', failing: ['verify main'], pending: [], ignored: [] };
+      expect(stepOf(h).target?.state).toBe('red');
+      expect(h.merged).toEqual([]);
+
+      h.state.target = new Error('api down');
+      expect(stepOf(h).target?.state).toBe('unreadable');
+      expect(h.merged).toEqual([]);
+
+      h.state.target = { verdict: 'pending', failing: [], pending: ['verify main'], ignored: [] };
       expect(stepOf(h).action).toBe('merged');
       expect(h.merged).toEqual([1]);
     });
@@ -548,6 +650,32 @@ describe('makeDeps targetHealth', () => {
     const spy = mockApi([{ name: 'verify', status: 'completed', conclusion: 'success' }]);
     try {
       expect(makeDeps(config()).targetHealth('o/n', 'main').verdict).toBe('green');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test('walks back over memory/**-only commits when merge_ready.ignored_paths is configured and wires targetHealthPolicy', () => {
+    const tipSha = 'a'.repeat(40);
+    const parentSha = 'b'.repeat(40);
+    const spy = spyOn(childProcess, 'spawnSync').mockImplementation(((_cmd: string, args: string[]) => {
+      const endpoint = args[3];
+      if (endpoint === 'repos/o/n/commits/main') return { status: 0, stdout: JSON.stringify({ sha: tipSha }), stderr: '' };
+      if (endpoint.includes(`/commits/${tipSha}/check-runs`)) return { status: 0, stdout: JSON.stringify({ total_count: 0, check_runs: [] }), stderr: '' };
+      if (endpoint === `repos/o/n/commits/${tipSha}`) {
+        return { status: 0, stdout: JSON.stringify({ sha: tipSha, files: [{ filename: 'memory/AGENTS.md' }], parents: [{ sha: parentSha }] }), stderr: '' };
+      }
+      if (endpoint.includes(`/commits/${parentSha}/check-runs`)) {
+        return { status: 0, stdout: JSON.stringify({ total_count: 1, check_runs: [{ name: 'verify main', status: 'completed', conclusion: 'success' }] }), stderr: '' };
+      }
+      return { status: 1, stdout: '', stderr: `unexpected ${endpoint}` };
+    }) as never);
+    try {
+      const deps = makeDeps(
+        config({ merge_ready: { required_checks: ['verify main'], ignored_paths: ['memory/**'], target_health_policy: 'red_only' } }),
+      );
+      expect(deps.targetHealthPolicy).toBe('red_only');
+      expect(deps.targetHealth('o/n', 'main').verdict).toBe('green');
     } finally {
       spy.mockRestore();
     }

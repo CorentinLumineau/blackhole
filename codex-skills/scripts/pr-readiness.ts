@@ -2,6 +2,7 @@ import { ownerGateConfig } from './lib/campaign-status/owner-gate.ts';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import * as fs from 'fs';
 import { readJsonFile } from './lib/fs.ts';
+import { ignoredChecksFromConfig } from './lib/merge-gate/ci-verdict.ts';
 import { githubReadinessReader, prReadiness, type ReadinessGate, type ReadinessReader } from './lib/merge-gate/pr-readiness.ts';
 
 // PR readiness for the merge gate: one JSON object per PR per line. Exit 0 once every PR is read,
@@ -33,10 +34,12 @@ export const run = (argv: string[], deps: PrReadinessDeps): number => {
     const configPath = typeof flags.config === 'string' ? flags.config : '.blackhole/config.json';
     const config = fs.existsSync(configPath) ? (readJsonFile(configPath, configPath) as Record<string, unknown>) : {};
     const owner = ownerGateConfig(config);
-    if (owner === null || 'invalid' in owner || !owner.gate_workflow) {
+    const primaryWorkflow = owner && !('invalid' in owner) ? (owner.gate_workflow ?? owner.gate_workflows?.[0]) : undefined;
+    if (owner === null || 'invalid' in owner || !primaryWorkflow) {
       throw new Error(owner && 'invalid' in owner ? owner.invalid : 'config decisions.owner_gate with gate_workflow is required');
     }
-    gate = { ...owner, gate_workflow: owner.gate_workflow };
+    const ignoredChecks = ignoredChecksFromConfig(config);
+    gate = { ...owner, gate_workflow: primaryWorkflow, ignored_checks: ignoredChecks };
     const named = typeof flags.repo === 'string' ? flags.repo : config.repo;
     if (typeof named !== 'string' || !named.includes('/')) throw new Error('no repo: pass --repo <owner/name> or set config.repo');
     repo = named;

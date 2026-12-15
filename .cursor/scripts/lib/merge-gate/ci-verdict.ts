@@ -204,6 +204,30 @@ export const ignoredChecksFromConfig = (config: Record<string, unknown>): string
   return value as string[];
 };
 
+export const TARGET_HEALTH_POLICY_KEY = 'merge_ready.target_health_policy';
+export type TargetHealthPolicy = 'strict' | 'red_only';
+export const IGNORED_PATHS_KEY = 'merge_ready.ignored_paths';
+
+/** Reads `merge_ready.target_health_policy`; defaults to `'strict'`, throws on any other value (fail closed). */
+export const targetHealthPolicyFromConfig = (config: Record<string, unknown>): TargetHealthPolicy => {
+  const value = (config.merge_ready as { target_health_policy?: unknown } | null | undefined)?.target_health_policy;
+  if (value === undefined) return 'strict';
+  if (value !== 'strict' && value !== 'red_only') {
+    throw new Error(`config ${TARGET_HEALTH_POLICY_KEY} must be "strict" or "red_only"`);
+  }
+  return value;
+};
+
+/** Reads `merge_ready.ignored_paths`; absent is an empty list, a wrong type or empty glob throws (fail closed). */
+export const ignoredPathsFromConfig = (config: Record<string, unknown>): string[] => {
+  const value = (config.merge_ready as { ignored_paths?: unknown } | null | undefined)?.ignored_paths;
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.some((p) => typeof p !== 'string' || p.trim() === '')) {
+    throw new Error(`config ${IGNORED_PATHS_KEY} must be an array of non-empty path globs`);
+  }
+  return (value as string[]).map((p) => p.trim());
+};
+
 /** Pending reason for the unconfigured fail-closed case; null when the verdict carries no `missing_config`. */
 export const unconfiguredPendingMessage = (checks: ForgeCheck[], options: CiVerdictOptions): string | null => {
   const result = ciVerdict(checks, options);

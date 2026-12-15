@@ -1,12 +1,15 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  allPathsIgnored,
   applyMergeExit,
   classifyPr,
+  evaluateTargetHealth,
   markMerged,
   parseQueue,
   substituteMergeArgv,
   targetHealthBlock,
   withClassification,
+  type TargetHealthReader,
   type TrainPr,
 } from './merge-train.ts';
 import type { PrReadiness } from './pr-readiness.ts';
@@ -35,6 +38,7 @@ const entry = (over: Partial<TrainPr> = {}): TrainPr => ({
   gate_absent_since: null,
   gate_timeout_reruns: 0,
   rebases: 0,
+  transient_reruns: 0,
   last_class: null,
   last_reason: null,
   merging_head: SHA,
@@ -57,6 +61,15 @@ describe('classifyPr', () => {
     ['mergeability unknown', readiness({ mergeable: null }), {}, none, 'waiting', null],
     ['PR no longer open', readiness({ blocking_reasons: ['pr-not-open'], head_sha: '' }), {}, none, 'blocked', null],
     ['head sha unreadable', readiness({ head_sha: '' }), {}, none, 'blocked', null],
+    ['non-ignored check still pending, first sight', readiness({ blocking_reasons: ['checks-pending'] }), {}, none, 'waiting', NOW.toISOString()],
+    ['non-ignored check still pending under threshold', readiness({ blocking_reasons: ['checks-pending'] }), {}, { gate_absent_since: minutesAgo(19) }, 'waiting', minutesAgo(19)],
+    ['non-ignored check still pending past threshold', readiness({ blocking_reasons: ['checks-pending'] }), {}, { gate_absent_since: minutesAgo(21) }, 'stuck', minutesAgo(21)],
+    ['check snapshot truncated, first sight', readiness({ gate_run: 'absent', blocking_reasons: ['checks-truncated'] }), {}, none, 'waiting', NOW.toISOString()],
+    ['check snapshot truncated under threshold', readiness({ gate_run: 'absent', blocking_reasons: ['checks-truncated'] }), {}, { gate_absent_since: minutesAgo(19) }, 'waiting', minutesAgo(19)],
+    ['check snapshot truncated past threshold', readiness({ gate_run: 'absent', blocking_reasons: ['checks-truncated'] }), {}, { gate_absent_since: minutesAgo(21) }, 'stuck', minutesAgo(21)],
+    ['check snapshot unreadable, first sight', readiness({ gate_run: 'absent', blocking_reasons: ['checks-unreadable'] }), {}, none, 'waiting', NOW.toISOString()],
+    ['check snapshot unreadable under threshold', readiness({ gate_run: 'absent', blocking_reasons: ['checks-unreadable'] }), {}, { gate_absent_since: minutesAgo(19) }, 'waiting', minutesAgo(19)],
+    ['check snapshot unreadable past threshold', readiness({ gate_run: 'absent', blocking_reasons: ['checks-unreadable'] }), {}, { gate_absent_since: minutesAgo(21) }, 'stuck', minutesAgo(21)],
   ];
   for (const [name, r, over, e, cls, since] of cases) {
     test(name, () => {
@@ -120,6 +133,34 @@ describe('applyMergeExit', () => {
     expect(out.entry.last_reason).toContain('CONFLICT');
   });
 
+  test('exit 4 blocks by default when transientExitCode is not opted in', () => {
+    const out = applyMergeExit(entry(), { status: 4, stderr: 'permanent refusal' }, base);
+    expect(out.action).toBe('none');
+    expect(out.entry.status).toBe('blocked');
+    expect(out.entry.last_reason).toContain('merge command exit 4');
+  });
+
+  test('opt-in transientExitCode re-queues up to MAX_TRANSIENT_RERUNS without burning other counters, then blocks', () => {
+    let cur = entry();
+    for (let i = 1; i <= 3; i++) {
+      const out = applyMergeExit({ ...cur, status: 'merging' }, { status: 4, stderr: 'pending secret-scan' }, { ...base, transientExitCode: 4 });
+      expect(out.action).toBe('rerun');
+      expect(out.entry).toMatchObject({ status: 'queued', merging_head: null, rebases: 0, gate_timeout_reruns: 0, transient_reruns: i });
+      expect(out.entry.last_reason).toContain('transient refusal (exit 4)');
+      expect(out.entry.last_reason).toContain('pending secret-scan');
+      cur = out.entry;
+    }
+    const capped = applyMergeExit({ ...cur, status: 'merging' }, { status: 4, stderr: 'still pending' }, { ...base, transientExitCode: 4 });
+    expect(capped.action).toBe('none');
+    expect(capped.entry.status).toBe('blocked');
+    expect(capped.entry.last_reason).toContain('persisted after 3 reruns');
+
+    const custom = applyMergeExit(entry(), { status: 7, stderr: '' }, { ...base, transientExitCode: 7 });
+    expect(custom.action).toBe('rerun');
+    expect(custom.entry).toMatchObject({ status: 'queued', transient_reruns: 1 });
+    expect(custom.entry.last_reason).toContain('exit 7');
+  });
+
   test('any other exit blocks and keeps only the stderr tail', () => {
     const out = applyMergeExit(entry(), { status: 1, stderr: `${'x'.repeat(2000)}boom` }, base);
     expect(out.entry.status).toBe('blocked');
@@ -140,7 +181,19 @@ describe('parseQueue', () => {
     const q = parseQueue(valid, NOW.toISOString());
     expect(q.stuck_after_minutes).toBe(20);
     expect(q.drift_exit_code).toBe(3);
-    expect(q.prs[0]).toMatchObject({ pr: 5, status: 'queued', gate_absent_since: null, rebases: 0, gate_timeout_reruns: 0 });
+    expect(q.transient_exit_code).toBeNull();
+    expect(q.prs[0]).toMatchObject({ pr: 5, status: 'queued', gate_absent_since: null, rebases: 0, gate_timeout_reruns: 0, transient_reruns: 0 });
+  });
+  test('accepts an opt-in transient_exit_code and rejects invalid values or collisions with drift/timeout', () => {
+    expect(parseQueue({ ...valid, transient_exit_code: null }, 'x').transient_exit_code).toBeNull();
+    expect(parseQueue({ ...valid, transient_exit_code: 75 }, 'x').transient_exit_code).toBe(75);
+    expect(() => parseQueue({ ...valid, transient_exit_code: 0 }, 'x')).toThrow('transient_exit_code');
+    expect(() => parseQueue({ ...valid, transient_exit_code: 256 }, 'x')).toThrow('transient_exit_code');
+    expect(() => parseQueue({ ...valid, transient_exit_code: '4' }, 'x')).toThrow('transient_exit_code');
+    expect(() => parseQueue({ ...valid, transient_exit_code: 3 }, 'x')).toThrow('collide');
+    expect(() => parseQueue({ ...valid, drift_exit_code: 9, transient_exit_code: 9 }, 'x')).toThrow('collide');
+    expect(() => parseQueue({ ...valid, transient_exit_code: 124 }, 'x')).toThrow('collide');
+    expect(() => parseQueue({ ...valid, prs: [{ pr: 5, transient_reruns: -1 }] }, 'x')).toThrow('transient_reruns');
   });
   test('rejects invalid files with a reason', () => {
     expect(() => parseQueue({ ...valid, version: 2 }, 'x')).toThrow('version');
@@ -189,5 +242,98 @@ describe('targetHealthBlock', () => {
     const block = targetHealthBlock('main', new Error('rate limited'));
     expect(block?.state).toBe('unreadable');
     expect(block?.reason).toContain('rate limited');
+  });
+  test('red_only policy allows pending while still blocking red and unreadable', () => {
+    expect(targetHealthBlock('main', verdict('pending', { pending: ['verify main'] }), 'red_only')).toBeNull();
+    expect(targetHealthBlock('main', verdict('green'), 'red_only')).toBeNull();
+    expect(targetHealthBlock('main', verdict('red', { failing: ['verify main'] }), 'red_only')?.state).toBe('red');
+    expect(targetHealthBlock('main', new Error('timeout'), 'red_only')?.state).toBe('unreadable');
+  });
+  test('red_only policy still blocks a pending verdict whose required check never ran (missing_config)', () => {
+    const neverRan = { ...verdict('pending', { pending: ['verfy main'] }), missing_config: 'merge_ready.required_checks' };
+    const block = targetHealthBlock('main', neverRan, 'red_only');
+    expect(block?.state).toBe('pending');
+    expect(block?.reason).toContain('missing_config merge_ready.required_checks');
+  });
+});
+
+describe('evaluateTargetHealth walkback', () => {
+  const tip = '1'.repeat(40);
+  const mid = '2'.repeat(40);
+  const base = '3'.repeat(40);
+  const snap = (rows: { name: string; status: string; conclusion: string | null }[]) => ({ check_runs: rows, check_runs_total_count: rows.length });
+
+  test('allPathsIgnored matches nested ignored globs and rejects empty or mixed lists', () => {
+    expect(allPathsIgnored(['memory/AGENTS.md', 'memory/sub/notes.md'], ['memory/**'])).toBe(true);
+    expect(allPathsIgnored(['memory/AGENTS.md', 'apps/invest/a.ts'], ['memory/**'])).toBe(false);
+    expect(allPathsIgnored([], ['memory/**'])).toBe(false);
+    expect(allPathsIgnored(['memory/AGENTS.md'], [])).toBe(false);
+  });
+
+  test('walks back over memory/**-only commits to judge the last non-ignored commit', () => {
+    const reader: TargetHealthReader = {
+      viewBranchHeadSha: () => tip,
+      listCheckRunsSnapshot: (_repo, sha) =>
+        sha === base ? snap([{ name: 'verify main', status: 'completed', conclusion: 'success' }]) : snap([]),
+      viewCommitSummary: (_repo, sha) =>
+        sha === tip
+          ? { sha: tip, files: ['memory/AGENTS.md'], parentShas: [mid], filesTruncated: false }
+          : { sha: mid, files: ['memory/log.md'], parentShas: [base], filesTruncated: false },
+    };
+    const verdict = evaluateTargetHealth(
+      { repo: 'o/n', branch: 'main', required: ['verify main'], ignored: [], ignoredPaths: ['memory/**'] },
+      reader,
+    );
+    expect(verdict.verdict).toBe('green');
+  });
+
+  test('walks back over memory/**-only commits and returns red if the prior commit failed', () => {
+    const reader: TargetHealthReader = {
+      viewBranchHeadSha: () => tip,
+      listCheckRunsSnapshot: (_repo, sha) =>
+        sha === base ? snap([{ name: 'verify main', status: 'completed', conclusion: 'failure' }]) : snap([]),
+      viewCommitSummary: () => ({ sha: tip, files: ['memory/AGENTS.md'], parentShas: [base], filesTruncated: false }),
+    };
+    const verdict = evaluateTargetHealth(
+      { repo: 'o/n', branch: 'main', required: ['verify main'], ignored: [], ignoredPaths: ['memory/**'] },
+      reader,
+    );
+    expect(verdict).toMatchObject({ verdict: 'red', failing: ['verify main'] });
+  });
+
+  test('stops walking and fails closed when a commit touches non-ignored paths or is truncated', () => {
+    const mixed: TargetHealthReader = {
+      viewBranchHeadSha: () => tip,
+      listCheckRunsSnapshot: (_repo, sha) =>
+        sha === base ? snap([{ name: 'verify main', status: 'completed', conclusion: 'success' }]) : snap([]),
+      viewCommitSummary: () => ({ sha: tip, files: ['memory/AGENTS.md', 'apps/invest/page.tsx'], parentShas: [base], filesTruncated: false }),
+    };
+    expect(
+      evaluateTargetHealth({ repo: 'o/n', branch: 'main', required: ['verify main'], ignored: [], ignoredPaths: ['memory/**'] }, mixed),
+    ).toMatchObject({ verdict: 'pending', missing_config: 'merge_ready.required_checks' });
+
+    const truncated: TargetHealthReader = {
+      ...mixed,
+      viewCommitSummary: () => ({ sha: tip, files: ['memory/AGENTS.md'], parentShas: [base], filesTruncated: true }),
+    };
+    expect(
+      evaluateTargetHealth({ repo: 'o/n', branch: 'main', required: ['verify main'], ignored: [], ignoredPaths: ['memory/**'] }, truncated),
+    ).toMatchObject({ verdict: 'pending', missing_config: 'merge_ready.required_checks' });
+  });
+
+  test('never walks past a red check on the tip commit itself', () => {
+    let summaryCalls = 0;
+    const reader: TargetHealthReader = {
+      viewBranchHeadSha: () => tip,
+      listCheckRunsSnapshot: () => snap([{ name: 'secret-scan', status: 'completed', conclusion: 'failure' }]),
+      viewCommitSummary: () => {
+        summaryCalls++;
+        return { sha: tip, files: ['memory/AGENTS.md'], parentShas: [base], filesTruncated: false };
+      },
+    };
+    expect(
+      evaluateTargetHealth({ repo: 'o/n', branch: 'main', required: ['verify main'], ignored: [], ignoredPaths: ['memory/**'] }, reader),
+    ).toMatchObject({ verdict: 'red', failing: ['secret-scan'] });
+    expect(summaryCalls).toBe(0);
   });
 });
