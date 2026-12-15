@@ -243,12 +243,10 @@ describe('GiteaForgeAdapter', () => {
     });
   });
 
-  test('labelAdd on a pull request ensures each label, resolves ids, then POSTs them, in that order', async () => {
+  test('labelAdd on a pull request lists labels once, creates none that exist, then POSTs the ids', async () => {
     const spy = gtApi((method) => ({ stdout: method === 'GET' ? [{ id: 5, name: 'bug' }, { id: 6, name: 'urgent' }] : [], stderr: 'X-Total-Count: 2\n' }));
     await new GiteaForgeAdapter('host/owner/repo').labelAdd({ type: 'pr', number: 12 }, ['bug', 'urgent']);
     expect(spy.mock.calls).toEqual([
-      ['POST', 'repos/owner/repo/labels', { name: 'bug', color: '#1d76db' }],
-      ['POST', 'repos/owner/repo/labels', { name: 'urgent', color: '#1d76db' }],
       ['GET', 'repos/owner/repo/labels?page=1&limit=50'],
       ['POST', 'repos/owner/repo/issues/12/labels', { labels: [5, 6] }],
     ]);
@@ -262,15 +260,21 @@ describe('GiteaForgeAdapter', () => {
     spy.mockRestore();
   });
 
-  test('labelAdd tolerates an existing label but surfaces any other create failure', async () => {
+  test('labelAdd re-reads the listing when a concurrent create wins the race, but surfaces any other create failure', async () => {
     let failure = 'Error: label already exists (HTTP 409 POST /api/v1/repos/owner/repo/labels)';
+    let raced = false;
     const spy = gtApi((method, endpoint) => {
-      if (method === 'POST' && endpoint === 'repos/owner/repo/labels') return { status: 1, stderr: failure };
-      return { stdout: method === 'GET' ? [{ id: 9, name: 'pareto:P1' }] : [], stderr: 'X-Total-Count: 1\n' };
+      if (method === 'POST' && endpoint === 'repos/owner/repo/labels') {
+        raced = true;
+        return { status: 1, stderr: failure };
+      }
+      const listing = raced ? [{ id: 9, name: 'pareto:P1' }] : [];
+      return { stdout: method === 'GET' ? listing : [], stderr: `X-Total-Count: ${listing.length}\n` };
     });
     const adapter = new GiteaForgeAdapter('host/owner/repo');
     await adapter.labelAdd({ type: 'issue', number: 3 }, ['pareto:P1']);
     expect(spy).toHaveBeenLastCalledWith('POST', 'repos/owner/repo/issues/3/labels', { labels: [9] });
+    raced = false;
     failure = 'Error: HTTP 500';
     await expect(adapter.labelAdd({ type: 'issue', number: 3 }, ['pareto:P1'])).rejects.toThrow('HTTP 500');
     spy.mockRestore();
@@ -283,11 +287,12 @@ describe('GiteaForgeAdapter', () => {
     spy.mockRestore();
   });
 
-  test('labelRemove resolves ids and sends one DELETE per label', async () => {
-    const spy = gtApi((method) => ({ stdout: method === 'GET' ? [{ id: 4, name: 'wontfix' }, { id: 8, name: 'dup' }] : null, stderr: 'X-Total-Count: 2\n' }));
+  test('labelRemove reads the ids the issue carries and sends one DELETE per label', async () => {
+    const carried = [{ id: 4, name: 'wontfix' }, { id: 6, name: 'keep' }, { id: 8, name: 'dup' }];
+    const spy = gtApi((method) => ({ stdout: method === 'GET' ? apiRow(3, { labels: carried }) : null }));
     await new GiteaForgeAdapter('host/owner/repo').labelRemove({ type: 'issue', number: 3 }, ['wontfix', 'dup']);
     expect(spy.mock.calls).toEqual([
-      ['GET', 'repos/owner/repo/labels?page=1&limit=50'],
+      ['GET', 'repos/owner/repo/issues/3'],
       ['DELETE', 'repos/owner/repo/issues/3/labels/4'],
       ['DELETE', 'repos/owner/repo/issues/3/labels/8'],
     ]);
@@ -568,15 +573,21 @@ describe('GiteaForgeAdapter claim and release', () => {
   ];
   let apiSpy: ReturnType<typeof spyOn<typeof gtCli, 'runGtApiJson'>>;
   let apiCalls: Array<{ method: string; endpoint: string; body: unknown }> = [];
+  let created: Array<{ id: number; name: string }> = [];
 
   /** `reply` answers the issue and PR reads; the label list is fixed so ids resolve. */
   const mock$ = (reply: (method: string, endpoint: string) => unknown, fail: (method: string, endpoint: string) => string | null = () => null) => {
     apiCalls = [];
+    created = [];
     apiSpy = spyOn(gtCli, 'runGtApiJson').mockImplementation(((method: string, endpoint: string, body?: unknown) => {
       apiCalls.push({ method, endpoint, body });
+      // A create lands even when the reply is a failure, like a concurrent session winning the race.
+      if (method === 'POST' && endpoint === 'repos/owner/repo/labels') created.push({ id: 3, name: (body as { name: string }).name });
       const failure = fail(method, endpoint);
       if (failure) throw new Error(failure);
-      if (endpoint.includes('/labels?')) return { data: LABELS, headers: `X-Total-Count: ${LABELS.length}\n` };
+      if (method === 'POST' && endpoint === 'repos/owner/repo/labels') return { data: created.at(-1), headers: '' };
+      const labels = [...LABELS, ...created];
+      if (endpoint.includes('/labels?')) return { data: labels, headers: `X-Total-Count: ${labels.length}\n` };
       return { data: reply(method, endpoint), headers: '' };
     }) as never);
   };
@@ -584,21 +595,22 @@ describe('GiteaForgeAdapter claim and release', () => {
   const adapter = new GiteaForgeAdapter('host/owner/repo');
   const sent = (method: string, endpoint: string) => apiCalls.find((c) => c.method === method && c.endpoint === endpoint);
 
-  test('claim creates the label, adds it and PATCHes the assignee list with the user kept alongside others', async () => {
+  test('claim creates a missing label, adds it and PATCHes the assignee list with the user kept alongside others', async () => {
     mock$((_m, endpoint) => (endpoint.includes('/pulls') ? [] : row({ assignees: [{ login: 'other' }] })));
-    expect(await adapter.claim(7, 'acct-a', 'me')).toEqual({ verdict: 'CLAIMED' });
-    expect(sent('POST', 'repos/owner/repo/labels')?.body).toEqual({ name: 'in-progress:acct-a', color: '#1d76db' });
-    expect(sent('POST', 'repos/owner/repo/issues/7/labels')?.body).toEqual({ labels: [1] });
+    expect(await adapter.claim(7, 'acct-c', 'me')).toEqual({ verdict: 'CLAIMED' });
+    expect(sent('POST', 'repos/owner/repo/labels')?.body).toEqual({ name: 'in-progress:acct-c', color: '#1d76db' });
+    expect(sent('POST', 'repos/owner/repo/issues/7/labels')?.body).toEqual({ labels: [3] });
     expect(sent('PATCH', 'repos/owner/repo/issues/7')?.body).toEqual({ assignees: ['other', 'me'] });
   });
 
-  test('an existing label is not an error, any other failure is', async () => {
+  test('a label a concurrent session just created is not an error, any other create failure is', async () => {
     const labelCreate = (failure: string) => (method: string, endpoint: string) => (method === 'POST' && endpoint === 'repos/owner/repo/labels' ? failure : null);
     mock$((_m, endpoint) => (endpoint.includes('/pulls') ? [] : row()), labelCreate('Error: label already exists (HTTP 409 POST /api/v1/repos/owner/repo/labels)'));
-    expect((await adapter.claim(7, 'acct-a', 'me')).verdict).toBe('CLAIMED');
+    expect((await adapter.claim(7, 'acct-c', 'me')).verdict).toBe('CLAIMED');
+    expect(sent('POST', 'repos/owner/repo/issues/7/labels')?.body).toEqual({ labels: [3] });
     apiSpy.mockRestore();
     mock$((_m, endpoint) => (endpoint.includes('/pulls') ? [] : row()), labelCreate('Error: HTTP 500'));
-    await expect(adapter.claim(7, 'acct-a', 'me')).rejects.toThrow('HTTP 500');
+    await expect(adapter.claim(7, 'acct-c', 'me')).rejects.toThrow('HTTP 500');
   });
 
   test('a live foreign claim is HELD and writes nothing', async () => {
@@ -608,16 +620,24 @@ describe('GiteaForgeAdapter claim and release', () => {
   });
 
   test('a stale claim is reclaimed, the foreign label removed by id', async () => {
-    let reads = 0;
-    mock$((_m, endpoint) => (endpoint.includes('/pulls') ? [] : row({ labels: [{ name: reads++ === 0 ? 'in-progress:acct-b' : 'in-progress:acct-a' }], updated_at: stale })));
+    const did = (method: string, endpoint: string) => apiCalls.some((c) => c.method === method && c.endpoint === endpoint);
+    mock$((_m, endpoint) => {
+      if (endpoint.includes('/pulls')) return [];
+      const labels = [
+        ...(did('DELETE', 'repos/owner/repo/issues/7/labels/2') ? [] : [{ id: 2, name: 'in-progress:acct-b' }]),
+        ...(did('POST', 'repos/owner/repo/issues/7/labels') ? [{ id: 1, name: 'in-progress:acct-a' }] : []),
+      ];
+      return row({ labels, updated_at: stale });
+    });
     expect(await adapter.claim(7, 'acct-a', 'me')).toEqual({ verdict: 'RECLAIMED' });
     expect(sent('DELETE', 'repos/owner/repo/issues/7/labels/2')).toBeDefined();
   });
 
   test('release drops only the user from the assignee list', async () => {
-    mock$((_m, endpoint) => (endpoint === 'user' ? { login: 'me' } : row({ labels: [{ name: 'in-progress:acct-a' }], assignees: [{ login: 'me' }, { login: 'other' }] })));
+    mock$((_m, endpoint) => (endpoint === 'user' ? { login: 'me' } : row({ labels: [{ id: 1, name: 'in-progress:acct-a' }], assignees: [{ login: 'me' }, { login: 'other' }] })));
     expect(await adapter.release(7, 'acct-a')).toEqual({ verdict: 'RELEASED' });
     expect(apiCalls.find((c) => c.method === 'PATCH')?.body).toEqual({ assignees: ['other'] });
+    expect(sent('DELETE', 'repos/owner/repo/issues/7/labels/1')).toBeDefined();
   });
 
   test('viewerLogin reads GET user', async () => {
@@ -635,7 +655,7 @@ describe('GiteaForgeAdapter claim and release', () => {
   test('setPhase swaps phase:* labels and upsertStateComment edits existing state comment in place', async () => {
     mock$((method, endpoint) => {
       if (method === 'GET' && endpoint === 'repos/owner/repo/issues/7') {
-        return row({ labels: [{ name: 'phase:handle' }] });
+        return row({ labels: [{ id: 10, name: 'phase:handle' }] });
       }
       if (method === 'GET' && endpoint.startsWith('repos/owner/repo/labels?')) {
         return [
@@ -651,9 +671,9 @@ describe('GiteaForgeAdapter claim and release', () => {
 
     const res = await adapter.setPhase({ type: 'issue', number: 7 }, 'plan');
     expect(res.verdict).toBe('UPDATED');
-    expect(sent('POST', 'repos/owner/repo/labels')).toMatchObject({
-      body: { name: 'phase:plan', color: '#C8B2F7' },
-    });
+    expect(sent('POST', 'repos/owner/repo/labels')).toBeUndefined();
+    expect(sent('POST', 'repos/owner/repo/issues/7/labels')?.body).toEqual({ labels: [11] });
+    expect(sent('DELETE', 'repos/owner/repo/issues/7/labels/10')).toBeDefined();
     expect(await adapter.upsertStateComment(7, '<!-- blackhole:state ', 'next\n<!-- blackhole:state wave=2 -->')).toBe('updated');
     expect(sent('PATCH', 'repos/owner/repo/issues/comments/88')).toBeDefined();
   });
@@ -726,5 +746,141 @@ describe('createForgeAdapter gitea', () => {
     const { createForgeAdapter } = await import('./index.ts');
     const adapter = createForgeAdapter({ repo: 'host/o/r', forge: 'gitea' });
     expect(adapter.forge).toBe('gitea');
+  });
+});
+
+/** The fake stores every POSTed label, duplicates included (see `listLabels`), and pages its listing like the real endpoint. */
+describe('GiteaForgeAdapter label dedup against a server that accepts duplicate names', () => {
+  let active: { mockRestore(): void } | undefined;
+  afterEach(() => active?.mockRestore());
+  /** `carried` holds the label ids issue 7 already carries, which may be any copy of a duplicated name. */
+  const fakeGitea = (seed: Array<{ id: number; name: string }>, carried: number[] = []) => {
+    const labels = [...seed];
+    let next = Math.max(0, ...seed.map((l) => l.id)) + 1;
+    const attached: number[][] = [];
+    const onIssue = new Set(carried);
+    const issueLabelNames = () => [...onIssue].map((id) => labels.find((l) => l.id === id)?.name);
+    const spy = gtApi((method, endpoint, body) => {
+      if (method === 'GET' && endpoint.startsWith('repos/owner/repo/labels?')) {
+        const page = Number(/page=(\d+)/.exec(endpoint)?.[1]);
+        return { stdout: labels.slice((page - 1) * 50, page * 50), stderr: `X-Total-Count: ${labels.length}\n` };
+      }
+      if (method === 'POST' && endpoint === 'repos/owner/repo/labels') {
+        const created = { id: next++, name: (body as { name: string }).name };
+        labels.push(created);
+        return { stdout: created };
+      }
+      if (method === 'POST' && /^repos\/owner\/repo\/issues\/\d+\/labels$/.test(endpoint)) {
+        const ids = (body as { labels: number[] }).labels;
+        attached.push(ids);
+        if (endpoint.includes('/issues/7/')) ids.forEach((id) => onIssue.add(id));
+        return { stdout: [] };
+      }
+      const detached = /^repos\/owner\/repo\/issues\/7\/labels\/(\d+)$/.exec(endpoint);
+      if (method === 'DELETE' && detached) {
+        onIssue.delete(Number(detached[1]));
+        return { stdout: null };
+      }
+      if (endpoint.includes('/pulls')) return { stdout: [] };
+      if (endpoint === 'user') return { stdout: { login: 'me' } };
+      if (method === 'GET' && endpoint === 'repos/owner/repo/issues/7') {
+        const carriedRows = [...onIssue].map((id) => labels.find((l) => l.id === id)).filter(Boolean);
+        return { stdout: apiRow(7, { labels: carriedRows, assignees: [{ login: 'me' }], updated_at: new Date().toISOString() }) };
+      }
+      return { stdout: {} };
+    });
+    const creates = () => spy.mock.calls.filter((c) => c[0] === 'POST' && c[1] === 'repos/owner/repo/labels');
+    const listings = () => spy.mock.calls.filter((c) => c[0] === 'GET' && String(c[1]).startsWith('repos/owner/repo/labels?'));
+    active = spy;
+    return { labels, attached, spy, creates, listings, issueLabelNames };
+  };
+  const adapter = new GiteaForgeAdapter('host/owner/repo');
+
+  test('labelAdd of an existing label never POSTs a create, however often it runs', async () => {
+    const gitea = fakeGitea([{ id: 3, name: 'kind/bug' }]);
+    for (let i = 0; i < 3; i++) await adapter.labelAdd({ type: 'issue', number: 7 }, ['kind/bug']);
+    expect(gitea.creates()).toEqual([]);
+    expect(gitea.labels).toHaveLength(1);
+    expect(gitea.attached).toEqual([[3], [3], [3]]);
+  });
+
+  test('labelAdd of a missing label creates it once, then reuses it on the next call', async () => {
+    const gitea = fakeGitea([{ id: 3, name: 'kind/bug' }]);
+    await adapter.labelAdd({ type: 'issue', number: 7 }, ['pareto:P4']);
+    await adapter.labelAdd({ type: 'issue', number: 8 }, ['pareto:P4']);
+    expect(gitea.creates()).toHaveLength(1);
+    expect(gitea.labels.filter((l) => l.name === 'pareto:P4')).toHaveLength(1);
+    expect(gitea.attached).toEqual([[4], [4]]);
+  });
+
+  test('one labelAdd call reads the label listing once for every label it ensures and resolves', async () => {
+    const gitea = fakeGitea([{ id: 3, name: 'kind/bug' }]);
+    await adapter.labelAdd({ type: 'issue', number: 7 }, ['kind/bug', 'new-a', 'new-b']);
+    expect(gitea.listings()).toHaveLength(1);
+    expect(gitea.attached).toEqual([[3, 4, 5]]);
+  });
+
+  test('an already duplicated name resolves to its lowest id, across listing pages, and is not created again', async () => {
+    const filler = Array.from({ length: 60 }, (_, i) => ({ id: 100 + i, name: `f${i}` }));
+    const gitea = fakeGitea([{ id: 40, name: 'pareto:P4' }, ...filler, { id: 7, name: 'pareto:P4' }, { id: 19, name: 'pareto:P4' }]);
+    await adapter.labelAdd({ type: 'issue', number: 7 }, ['pareto:P4']);
+    await adapter.issueCreate({ title: 't', body: 'b', labels: ['pareto:P4'] });
+    expect(gitea.creates()).toEqual([]);
+    expect(gitea.attached).toEqual([[7]]);
+    expect(gitea.listings()).toHaveLength(4);
+    expect(gitea.spy.mock.calls.find((c) => c[0] === 'POST' && c[1] === 'repos/owner/repo/issues')?.[2]).toMatchObject({ labels: [7] });
+  });
+
+  test('labelRemove detaches every copy of a duplicated name the issue carries, not just the lowest id', async () => {
+    const gitea = fakeGitea([{ id: 5, name: 'kind/ci' }, { id: 12, name: 'kind/ci' }, { id: 40, name: 'kind/ci' }, { id: 6, name: 'keep' }], [12, 40, 6]);
+    await adapter.labelRemove({ type: 'issue', number: 7 }, ['kind/ci']);
+    expect(gitea.issueLabelNames()).toEqual(['keep']);
+    expect(gitea.spy.mock.calls.filter((c) => c[0] === 'DELETE').map((c) => c[1])).toEqual([
+      'repos/owner/repo/issues/7/labels/12',
+      'repos/owner/repo/issues/7/labels/40',
+    ]);
+  });
+
+  test('labelRemove refuses a carried label row without an id instead of reporting a silent success', async () => {
+    const spy = gtApi((method) => ({ stdout: method === 'GET' ? apiRow(7, { labels: [{ name: 'kind/ci' }] }) : null }));
+    active = spy;
+    await expect(adapter.labelRemove({ type: 'issue', number: 7 }, ['kind/ci'])).rejects.toThrow(/kind\/ci.*no id/);
+  });
+
+  test('labelRemove of a name the issue does not carry deletes nothing', async () => {
+    const gitea = fakeGitea([{ id: 5, name: 'kind/ci' }], []);
+    await adapter.labelRemove({ type: 'issue', number: 7 }, ['kind/ci', 'never-created']);
+    expect(gitea.spy.mock.calls.some((c) => c[0] === 'DELETE')).toBe(false);
+  });
+
+  test('setPhase swaps away an old phase carried under a non-lowest copy', async () => {
+    const gitea = fakeGitea([{ id: 3, name: 'phase:handle' }, { id: 9, name: 'phase:handle' }, { id: 4, name: 'phase:plan' }], [9]);
+    expect((await adapter.setPhase({ type: 'issue', number: 7 }, 'plan')).verdict).toBe('UPDATED');
+    expect(gitea.issueLabelNames()).toEqual(['phase:plan']);
+  });
+
+  test('release removes an in-progress label carried under a non-lowest copy', async () => {
+    const gitea = fakeGitea([{ id: 1, name: 'in-progress:acct-a' }, { id: 8, name: 'in-progress:acct-a' }], [8]);
+    expect((await adapter.release(7, 'acct-a')).verdict).toBe('RELEASED');
+    expect(gitea.issueLabelNames()).toEqual([]);
+  });
+
+  test('setPhase and claim reuse an existing label instead of creating a duplicate', async () => {
+    const gitea = fakeGitea([
+      { id: 11, name: 'phase:plan' },
+      { id: 2, name: 'phase:plan' },
+      { id: 1, name: 'in-progress:acct-a' },
+    ]);
+    expect((await adapter.setPhase({ type: 'issue', number: 7 }, 'plan')).verdict).toBe('UPDATED');
+    expect((await adapter.claim(7, 'acct-a', 'me')).verdict).toBe('CLAIMED');
+    expect(gitea.creates()).toEqual([]);
+    expect(gitea.attached).toEqual([[2], [1]]);
+  });
+
+  test('setPhase creates a missing phase label with its spec colour, once', async () => {
+    const gitea = fakeGitea([]);
+    await adapter.setPhase({ type: 'issue', number: 7 }, 'plan');
+    expect(gitea.creates().map((c) => c[2])).toEqual([{ name: 'phase:plan', color: '#C8B2F7', description: expect.any(String) }]);
+    expect(gitea.attached).toEqual([[1]]);
   });
 });
