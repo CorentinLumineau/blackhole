@@ -55,6 +55,22 @@
     "kind": "run",
     "name": "eval-lock",
     "args": [
+      "stale",
+      "--changed",
+      "src/agents/reviewer.md",
+      "--repo-root",
+      ".blackhole/eval-repo",
+      "--evals-root",
+      ".blackhole/eval-repo/fixtures/evals"
+    ],
+    "exit": 1,
+    "stdout": "clean-utility-refactor: src/agents/reviewer.md\n"
+  },
+  {
+    "step": 6,
+    "kind": "run",
+    "name": "eval-lock",
+    "args": [
       "write",
       "--repo-root",
       ".blackhole/eval-repo",
@@ -65,7 +81,7 @@
     "stdout": "lock written: <repo>/.blackhole/eval-repo/fixtures/evals/fixtures.lock.json (1 fixtures)\n"
   },
   {
-    "step": 6,
+    "step": 7,
     "kind": "run",
     "name": "eval-lock",
     "args": [
