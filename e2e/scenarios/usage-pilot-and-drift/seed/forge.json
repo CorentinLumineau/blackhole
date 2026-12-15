@@ -1,0 +1,12 @@
+{
+  "repo": "CorentinLumineau/blackhole",
+  "issues": [
+    {
+      "number": 7,
+      "title": "[Upstream] mercure 9.99 is newer than the reviewed 9.18, run prj-mercure-sync",
+      "state": "open",
+      "labels": ["blackhole/backlog"]
+    }
+  ],
+  "prs": []
+}

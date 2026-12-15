@@ -1,0 +1,144 @@
+[
+  {
+    "step": 1,
+    "kind": "run",
+    "name": "usage",
+    "args": [
+      "--usage",
+      ".blackhole/usage-agy.json",
+      "--host",
+      "antigravity",
+      "--now",
+      "1767225600"
+    ],
+    "exit": 0,
+    "stdout": "{\"plan\":\"unknown\",\"windows\":[{\"name\":\"five_hour\",\"used_pct\":12.5,\"resets_at\":1767243600},{\"name\":\"seven_day\",\"used_pct\":40,\"resets_at\":1767830400}],\"extra_usage\":null,\"source\":\"usage-file\",\"provider\":\"usage-file\",\"read_at\":1767225540,\"reason\":null}\n"
+  },
+  {
+    "step": 2,
+    "kind": "run",
+    "name": "usage",
+    "args": [
+      "--usage",
+      ".blackhole/usage-bad.json",
+      "--host",
+      "antigravity",
+      "--now",
+      "1767225600"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "usage: usage file .blackhole/usage-bad.json: not valid JSON\nusage: usage.ts [--usage <file>] [--cache <path>] [--host claude|cursor|antigravity|grokbot|unharnessed|pi|generic] [--group <name>] [--config <path>] [--now <epoch s>]\n"
+  },
+  {
+    "step": 3,
+    "kind": "run",
+    "name": "usage",
+    "args": [
+      "--host",
+      "bogus"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "usage: --host must be claude, cursor, antigravity, grokbot, unharnessed, pi, or generic\nusage: usage.ts [--usage <file>] [--cache <path>] [--host claude|cursor|antigravity|grokbot|unharnessed|pi|generic] [--group <name>] [--config <path>] [--now <epoch s>]\n"
+  },
+  {
+    "step": 4,
+    "kind": "run",
+    "name": "pilot-comparison",
+    "args": [
+      "--prs",
+      ".blackhole/pilot-prs.json",
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--initiative",
+      "alpha",
+      "--json"
+    ],
+    "exit": 0,
+    "stdout": "{\n  \"initiative\": {\n    \"prs\": 1,\n    \"lines\": 140,\n    \"files\": 4,\n    \"issues\": 1,\n    \"review_rounds\": null,\n    \"ci_reds\": 0,\n    \"post_merge_block\": 0\n  },\n  \"singleton\": {\n    \"prs\": 1,\n    \"lines\": 7,\n    \"files\": 1,\n    \"issues\": 1,\n    \"review_rounds\": null,\n    \"ci_reds\": 1,\n    \"post_merge_block\": 0\n  },\n  \"pr_sizing_escape\": {\n    \"grouped\": {\n      \"merged_prs\": 0,\n      \"post_merge_regressions\": 0,\n      \"escape_rate\": null\n    },\n    \"singleton\": {\n      \"merged_prs\": 2,\n      \"post_merge_regressions\": 0,\n      \"escape_rate\": 0\n    }\n  },\n  \"scope\": {\n    \"initiative\": \"alpha\",\n    \"since\": \"<ts>\",\n    \"until\": \"<ts>\"\n  }\n}\n"
+  },
+  {
+    "step": 5,
+    "kind": "run",
+    "name": "pilot-comparison",
+    "args": [
+      "--read-cap",
+      "0"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "pilot-comparison: --read-cap must be a positive integer: 0\nusage: pilot-comparison.ts [--prs <file>] [--campaign-dir <dir>] [--queue <path>] [--ledger <path>] [--initiative <slug>] [--since <ISO>] [--until <ISO>] [--read-cap <n>] [--json]\n"
+  },
+  {
+    "step": 6,
+    "kind": "run",
+    "name": "mercure-drift-issue",
+    "args": [
+      "--campaign-dir",
+      "<repo>/.blackhole"
+    ],
+    "exit": 0,
+    "stdout": "mercure drift issue already exists: #7\n"
+  },
+  {
+    "step": 7,
+    "kind": "run",
+    "name": "mercure-drift-issue",
+    "args": [
+      "--campaign-dir",
+      "<repo>/.blackhole/reviewed"
+    ],
+    "exit": 0,
+    "stdout": ""
+  },
+  {
+    "step": 8,
+    "kind": "run",
+    "name": "mercure-drift-issue",
+    "args": [
+      "--bogus",
+      "1"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "unknown flag(s): --bogus\nUsage: bun run scripts/mercure-drift-issue.ts [--campaign-dir <dir>]\n"
+  },
+  {
+    "step": 9,
+    "kind": "run",
+    "name": "stack-native",
+    "args": [
+      "--repo-slug",
+      "acme/widgets",
+      "--child-pr",
+      "42",
+      "--parent-pr",
+      "41",
+      "--target-branch",
+      "main",
+      "--repo-root",
+      "<repo>"
+    ],
+    "exit": 0,
+    "stdout": "{\"action\":\"manual\",\"reason\":\"stack API is not available (unknown)\",\"attempts\":0}\n"
+  },
+  {
+    "step": 10,
+    "kind": "run",
+    "name": "stack-native",
+    "args": [
+      "--repo-slug",
+      "acme/widgets",
+      "--child-pr",
+      "0",
+      "--parent-pr",
+      "41",
+      "--target-branch",
+      "main"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "Usage: bun run scripts/stack-native.ts --repo-slug <owner/repo> --child-pr <N> --parent-pr <N> --target-branch <name> [--repo-root <abs>]\nPrints the ApplyResult as JSON; exit 0 for every outcome, 2 usage.\n"
+  }
+]

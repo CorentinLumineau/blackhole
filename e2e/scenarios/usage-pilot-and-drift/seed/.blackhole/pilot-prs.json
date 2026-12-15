@@ -1,0 +1,24 @@
+[
+  {
+    "number": 41,
+    "title": "feat: alpha M1 cache",
+    "headRefName": "initiative/alpha-m1",
+    "additions": 120,
+    "deletions": 20,
+    "changedFiles": 4,
+    "mergedAt": "2026-01-02T10:00:00Z",
+    "body": "Closes #31",
+    "statusCheckRollup": [{ "conclusion": "SUCCESS" }]
+  },
+  {
+    "number": 42,
+    "title": "fix: widget typo",
+    "headRefName": "antigravity/issue-32",
+    "additions": 5,
+    "deletions": 2,
+    "changedFiles": 1,
+    "mergedAt": "2026-01-02T10:00:00Z",
+    "body": "Closes #32",
+    "statusCheckRollup": [{ "conclusion": "FAILURE" }]
+  }
+]

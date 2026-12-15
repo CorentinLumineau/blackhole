@@ -1,0 +1,41 @@
+{
+  "refreshed_at": "2026-01-02T12:00:00.000Z",
+  "user_queue_order": [31, 32],
+  "issues": {
+    "31": {
+      "title": "Add widget cache",
+      "phase": "done",
+      "status": "merged",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": 41,
+      "migration_slot": false,
+      "touch_paths": ["src/cache.ts"],
+      "size": "s",
+      "labels": ["blackhole/backlog", "size:s"],
+      "milestone": null,
+      "epic_parent": null,
+      "initiative": "alpha",
+      "milestone_id": "M1",
+      "ac_count": 2
+    },
+    "32": {
+      "title": "Fix widget typo",
+      "phase": "done",
+      "status": "merged",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": 42,
+      "migration_slot": false,
+      "touch_paths": ["src/typo.ts"],
+      "size": "xs",
+      "labels": ["blackhole/backlog", "size:xs"],
+      "milestone": null,
+      "epic_parent": null,
+      "ac_count": 1
+    }
+  },
+  "in_flight": []
+}
