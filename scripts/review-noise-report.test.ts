@@ -48,4 +48,32 @@ describe('review-noise-report CLI', () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  test('--now pins the window end, and a malformed --now is a usage error', () => {
+    const dir = makeTempDir('noise-now');
+    try {
+      const ledger = path.join(dir, 'ledger.json');
+      fs.writeFileSync(
+        ledger,
+        JSON.stringify({
+          findings: [
+            { vcode: 'V-TEST-01', status: 'resolved', created_at: '2026-01-04T12:00:00.000Z' },
+            { vcode: 'V-DRY-01', status: 'resolved', created_at: '2025-12-01T12:00:00.000Z' },
+          ],
+        }),
+      );
+      const run = (...extra: string[]) => spawnSync('bun', ['run', script, '--ledger', ledger, '--since', '7d', '--json', ...extra], { encoding: 'utf-8' });
+      const pinned = run('--now', '2026-01-05T00:00:00.000Z');
+      expect(pinned.status).toBe(0);
+      expect(JSON.parse(pinned.stdout).vcodes.map((v: { vcode: string }) => v.vcode)).toEqual(['V-TEST-01']);
+
+      for (const bad of [['--now', 'yesterday'], ['--now']]) {
+        const refused = run(...bad);
+        expect(refused.status).toBe(2);
+        expect(refused.stderr).toContain('--now');
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
