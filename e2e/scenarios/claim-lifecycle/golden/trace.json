@@ -74,6 +74,6 @@
       ".blackhole"
     ],
     "exit": 0,
-    "stdout": "{\"released\":[{\"issue\":32,\"label\":\"in-progress:claude\"},{\"issue\":33,\"label\":\"in-progress:claude\"}],\"kept\":[],\"failed\":[]}\n"
+    "stdout": "{\"released\":[{\"issue\":33,\"label\":\"in-progress:claude\"}],\"kept\":[{\"issue\":32,\"label\":\"in-progress:claude\",\"pr\":41}],\"failed\":[]}\n"
   }
 ]

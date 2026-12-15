@@ -28,5 +28,18 @@
       ]
     }
   ],
-  "prs": []
+  "prs": [
+    {
+      "number": 41,
+      "title": "Back off on retry",
+      "body": "Closes #32",
+      "state": "open",
+      "head": {
+        "ref": "blackhole/issue-32"
+      },
+      "base": {
+        "ref": "main"
+      }
+    }
+  ]
 }

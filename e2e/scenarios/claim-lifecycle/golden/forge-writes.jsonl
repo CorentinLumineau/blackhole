@@ -6,7 +6,5 @@
 {"op":"label-create","name":"phase:review"}
 {"op":"label-add","number":31,"labels":["phase:review"]}
 {"op":"label-remove","number":31,"label":"phase:implement"}
-{"op":"label-remove","number":32,"label":"in-progress:claude"}
-{"op":"comment","number":32,"body":"released by blackhole stop: no work in flight; claim again to continue"}
 {"op":"label-remove","number":33,"label":"in-progress:claude"}
 {"op":"comment","number":33,"body":"released by blackhole stop: no work in flight; claim again to continue"}

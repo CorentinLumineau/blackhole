@@ -418,11 +418,6 @@ export function handle(state: ForgeState, argv: string[], stdin = '', ctx: Forge
     const runs = state.checkRuns?.[id] ?? [];
     return ok(state, { total_count: runs.length, check_runs: page(runs, params) });
   }
-  // The fake keeps no repo label registry: every create succeeds, so an "already exists" 422 is never scripted.
-  if (method === 'POST' && kind === 'labels' && path.length === 4) {
-    const body = input();
-    return ok(state, body, { op: 'label-create', name: String(body.name ?? '') });
-  }
   if (method === 'POST' && kind === 'check-runs' && path.length === 4) {
     const body = input();
     const sha = String(body.head_sha ?? '');
@@ -476,6 +471,11 @@ export function handle(state: ForgeState, argv: string[], stdin = '', ctx: Forge
   if (kind === 'issues' && path.length === 6 && sub === 'comments' && method === 'POST') {
     if (issueIndex < 0 && !state.prs.some((p) => p.number === Number(id))) return notFound(state);
     return ok(state, { id: 1, body: String(input().body ?? '') }, { op: 'comment', number: Number(id), body: String(input().body ?? '') });
+  }
+  // The fake keeps no repo label registry: every create succeeds, so an "already exists" 422 is never scripted.
+  if (method === 'POST' && kind === 'labels' && path.length === 4) {
+    const body = input();
+    return ok(state, body, { op: 'label-create', name: String(body.name ?? '') });
   }
   if (kind === 'issues' && path.length === 6 && sub === 'labels' && method === 'POST') {
     if (issueIndex < 0) return notFound(state);

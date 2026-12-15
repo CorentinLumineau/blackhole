@@ -26,7 +26,7 @@
       "depends_on": [],
       "blocks": [],
       "worktree": null,
-      "pr": null,
+      "pr": 41,
       "migration_slot": false,
       "touch_paths": [
         "src/sync/**"

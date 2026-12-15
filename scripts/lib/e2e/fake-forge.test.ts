@@ -144,7 +144,9 @@ describe('handle', () => {
     const removed = handle(added.state, ['api', '-X', 'DELETE', 'repos/acme/widgets/issues/1/assignees', '--input', '-'], JSON.stringify({ assignees: ['widget-bot'] }));
     expect(removed.write).toEqual({ op: 'unassign', number: 1, assignees: ['widget-bot'] });
     expect(JSON.parse(handle(removed.state, ['api', '-X', 'GET', 'repos/acme/widgets/issues/1']).stdout).assignees).toEqual([]);
-    expect(handle(seeded(1), ['api', '-X', 'POST', 'repos/acme/widgets/issues/9/assignees', '--input', '-'], JSON.stringify({ assignees: ['widget-bot'] })).status).not.toBe(0);
+    const missing = handle(seeded(1), ['api', '-X', 'POST', 'repos/acme/widgets/issues/9/assignees', '--input', '-'], JSON.stringify({ assignees: ['widget-bot'] }));
+    expect(missing.status).toBe(1);
+    expect(missing.stderr).toMatch(/HTTP 404/);
   });
 
   test('a repo label is created and logged', () => {
