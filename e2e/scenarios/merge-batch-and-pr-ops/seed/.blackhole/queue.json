@@ -1,0 +1,23 @@
+{
+  "refreshed_at": "2026-01-02T12:00:00.000Z",
+  "user_queue_order": [31],
+  "issues": {
+    "31": {
+      "title": "Add widget cache",
+      "phase": "review",
+      "status": "in-flight",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": 41,
+      "migration_slot": false,
+      "touch_paths": ["src/cache.ts"],
+      "size": "s",
+      "labels": ["blackhole/backlog", "size:s"],
+      "milestone": null,
+      "epic_parent": null,
+      "ac_count": 2
+    }
+  },
+  "in_flight": [31]
+}

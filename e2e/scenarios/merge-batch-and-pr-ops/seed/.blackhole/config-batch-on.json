@@ -1,0 +1,12 @@
+{
+  "repo": "acme/widgets",
+  "target_branch": "main",
+  "forge": "github",
+  "wave_scheduling": {
+    "pr_sizing": {
+      "mode": "issue",
+      "batch_verify": true,
+      "batch_gate_allows": true
+    }
+  }
+}
