@@ -1,0 +1,75 @@
+[
+  {
+    "step": 1,
+    "kind": "run",
+    "name": "doc-health-signal",
+    "args": [
+      "--repo-root",
+      ".blackhole/docs-repo"
+    ],
+    "exit": 0,
+    "stdout": "doc_debt=yes detail=deprecated past 90-day window: runbooks/legacy-sync.md; status outside current|deprecated|archived (see doc-governance.md § Status Vocabulary and Transitions): plans/plan-33-cli-flags.md (wip) decision_log_silent_prs=0 lifecycle_debt=3 doc_contract=consumer doc_contract_hash=2fd625268e66\n"
+  },
+  {
+    "step": 2,
+    "kind": "run",
+    "name": "doc-related",
+    "args": [
+      "--title",
+      "Retry policy for the sync client",
+      "--repo-root",
+      ".blackhole/docs-repo"
+    ],
+    "exit": 0,
+    "stdout": "{\n  \"advisory\": true,\n  \"corpus_size\": 4,\n  \"query_tokens\": [\n    \"retry\",\n    \"policy\",\n    \"sync\",\n    \"client\"\n  ],\n  \"related\": [\n    {\n      \"path\": \"documentation/decisions/ADR-001-retry-policy.md\",\n      \"type\": \"adr\",\n      \"status\": \"accepted\",\n      \"score\": 0.75,\n      \"matched\": [\n        \"retry\",\n        \"policy\",\n        \"sync\",\n        \"client\"\n      ]\n    }\n  ],\n  \"duplicate_plan\": null\n}\n"
+  },
+  {
+    "step": 3,
+    "kind": "run",
+    "name": "doc-lifecycle-sweep",
+    "args": [
+      "--repo-root",
+      ".blackhole/docs-repo",
+      "--queue",
+      ".blackhole/queue.json"
+    ],
+    "exit": 0,
+    "stdout": "{\"non_enum\":[{\"path\":\"plans/plan-33-cli-flags.md\",\"status\":\"wip\"}],\"stale_current\":[{\"path\":\"plans/plan-31-parse-retry-header.md\",\"status\":\"current\",\"issue\":31,\"source\":\"frontmatter\",\"queue_status\":\"merged\"}],\"archived_open\":[{\"path\":\"plans/plan-32-backoff.md\",\"issue\":32,\"source\":\"frontmatter\",\"queue_status\":\"in-flight\"}],\"ambiguous\":[],\"candidates\":3,\"ambiguity_ratio\":0,\"apply_limit\":\"all\",\"lifecycle_debt\":3}\n"
+  },
+  {
+    "step": 4,
+    "kind": "run",
+    "name": "doc-curate",
+    "args": [
+      "--repo-root",
+      ".blackhole/docs-repo",
+      "--check"
+    ],
+    "exit": 1,
+    "stdout": "{\n  \"archivable\": [\n    {\n      \"path\": \"runbooks/legacy-sync.md\",\n      \"from\": \"documentation/runbooks/legacy-sync.md\",\n      \"to\": \"documentation/_archive/runbooks/legacy-sync.md\"\n    }\n  ],\n  \"skipped\": []\n}\n"
+  },
+  {
+    "step": 5,
+    "kind": "run",
+    "name": "doc-curate",
+    "args": [
+      "--repo-root",
+      ".blackhole/docs-repo",
+      "--apply"
+    ],
+    "exit": 0,
+    "stdout": "{\n  \"archivable\": [\n    {\n      \"path\": \"runbooks/legacy-sync.md\",\n      \"from\": \"documentation/runbooks/legacy-sync.md\",\n      \"to\": \"documentation/_archive/runbooks/legacy-sync.md\"\n    }\n  ],\n  \"skipped\": [],\n  \"moved\": [\n    \"runbooks/legacy-sync.md\"\n  ],\n  \"index_regenerated\": false,\n  \"index_deltas\": []\n}\n"
+  },
+  {
+    "step": 6,
+    "kind": "run",
+    "name": "doc-curate",
+    "args": [
+      "--repo-root",
+      ".blackhole/docs-repo",
+      "--check"
+    ],
+    "exit": 0,
+    "stdout": "{\n  \"archivable\": [],\n  \"skipped\": []\n}\n"
+  }
+]
