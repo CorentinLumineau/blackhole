@@ -166,11 +166,16 @@ const failure = (scenario: Scenario, index: number, exit: number, stderr: string
 };
 
 /**
- * Pinned for every git call in the sandbox, the runner's own and the steps' alike: fixed commit dates give a commit
- * made with the same content and parent one id on every run and host (identity is already fixed in the repo's config),
- * and the C locale keeps git's messages untranslated, both in pinned stderr and in scripts that match git's text.
+ * Pinned for every git call in the sandbox, the runner's own and the steps' alike: fixed commit identity and dates give
+ * a commit made with the same content and parent one id on every run and host (the env, not the repo config, because a
+ * host GIT_AUTHOR_* or GIT_COMMITTER_* outranks config), and the C locale keeps git's messages untranslated, both in
+ * pinned stderr and in scripts that match git's text. The identity matches `withTempGitRepo`'s repo config.
  */
 export const SANDBOX_GIT_ENV = {
+  GIT_AUTHOR_NAME: 'campaign',
+  GIT_AUTHOR_EMAIL: 'campaign@example.invalid',
+  GIT_COMMITTER_NAME: 'campaign',
+  GIT_COMMITTER_EMAIL: 'campaign@example.invalid',
   GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z',
   GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z',
   LC_ALL: 'C',
