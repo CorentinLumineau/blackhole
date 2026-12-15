@@ -43,20 +43,13 @@ unit covered, sensitive-filename regex verdicts locked against silent flips), Ef
 the retired-guard scope. S3b (fast-check fuzz over 14 regexes on relative paths): Gain 2, Effort 5,
 Priority 12, below the knee; not planned and not recommended for filing.
 
-Part of #1244. Use `Part of #2425` (not `Closes`) in the PR body: AC3 and AC4 remain open until the owner
-rules on marker 1.
+Part of #1244. The PR body uses `Closes #2425`: AC3 and AC4 are obsolete under ADR-065 (issue scope update,
+2026-12-15), so S3a closes the issue.
 
-[NEEDS CLARIFICATION: AC3 and AC4 name guards ADR-065 removed. Proposed choice: record both as obsolete
-under ADR-065 and close #2425 after S3a merges; the alternative is a new ADR that reintroduces a guard,
-which this plan does not assume. Falsifiability of the replay (the role AC3 served) is covered here by a
-mutant-pattern test, T3 case (b).]
-
-[NEEDS CLARIFICATION: S3a touches paths the issue does not list: `scripts/lib/e2e/runner.ts` (+ test),
-`e2e/scenarios/hook-sensitive-files/**`, `e2e/coverage-baseline.json`, `e2e/behaviours.md`, `scripts/pr-lint.sh`
-(+ test) and one ADR-053 amendment line. Proposed choice: widen Touch-Paths; each is required by an AC
-(hook units are tagged only on a scenario `assert[]`, which the runner does not evaluate; a new top-level
-script is a `script:` unit that must be covered in the same PR; `Hook-verdict:` is a PR-body contract that
-only `pr-lint.sh` can enforce).]
+Resolved: AC3 (fuzz against the pre-fix hook) and AC4 (`xargs -I{}` / `find -exec` fixtures) target guards
+ADR-065 removed and are recorded as obsolete; replay falsifiability is covered by the mutant-pattern test, T3
+case (b). The widening of Touch-Paths to `runner.ts` (+ test), the scenario, `e2e/coverage-baseline.json`,
+`e2e/behaviours.md`, `scripts/pr-lint.sh` (+ test) and one ADR-053 amendment line is accepted.
 
 ## Touch-Paths
 
@@ -228,7 +221,7 @@ falsifiability is shown by the red fixtures and the mutant test.
   exits 1; (e) a pattern id with no `allow` record exits 1; (f) a record whose expected verdict differs from
   head exits 1; (g) a corpus that fails `validateCorpus` exits 1 before any replay; (h) a `--base-ref`
   starting with `-` exits 2.
-- [ ] **T4 Runner `assert[]`** (`runner.test.ts`, then `runner.ts`): after the steps, evaluate each `assert`
+- [ ] **T4 Runner `assert[]`** (superseded: #2433 landed `assert[]` as `{ golden, covers }`, validated at load, with the golden comparison as the evaluation; nothing was built here) (`runner.test.ts`, then `runner.ts`): after the steps, evaluate each `assert`
   entry against the trace; a mismatch fails the scenario with the assertion index. — **AC**: new runner tests
   green on CI: a matching assertion passes; an assertion expecting exit 1 on a step that exited 0 fails; an
   assertion naming a step absent from the scenario fails; every existing scenario still passes unchanged.

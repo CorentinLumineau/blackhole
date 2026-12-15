@@ -36,6 +36,7 @@ esac
 case "$*" in
   *e2e-hook-replay*)
     for last; do :; done
+    case "$*" in *"--base-ref origin/main"*) ;; *) echo "hook replay called without --base-ref origin/main" >&2; exit 1 ;; esac
     if grep -q '^Hook-verdict:' "$last"; then exit 0; fi
     echo "$FAKE_HOOK_OUT" >&2
     exit 1 ;;
@@ -230,6 +231,11 @@ describe.skipIf(IS_WINDOWS)('pr-lint Hook-verdict line', () => {
     const r = lint(['ready'], { FAKE_FILES: patterns, FAKE_HOOK_OUT: FLIP, FAKE_BODY: body });
     expect(r.code).toBe(0);
     expect(r.out).toContain('pr-lint: OK');
+  });
+
+  test('the replay is given the base ref and the PR body file', () => {
+    const body = 'Closes #7\nHook-verdict: env-deny-nested-upper deny->allow - flag dropped on purpose';
+    expect(lint(['ready'], { FAKE_FILES: patterns, FAKE_BODY: body, FAKE_HOOK_OUT: FLIP }).code).toBe(0);
   });
 
   test('a PR touching neither the patterns nor the corpus skips the replay', () => {

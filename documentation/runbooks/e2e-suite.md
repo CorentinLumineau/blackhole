@@ -108,6 +108,21 @@ the normaliser is unstable and the fix goes there before any golden is committed
   `Golden: <id> — <reason>`, for example `Golden: grouped-dispatch — one PR now closes both wave issues`. The reason
   must be non-empty and say why the behaviour change is intended. pr-lint fails naming each id that lacks its line.
 
+## Hook replay
+
+`scripts/e2e-hook-replay.ts` replays `e2e/hook-corpus/records.json` (hand-authored, synthetic records of
+`{ id, pattern, path, expect, origin }`) against the sensitive-filename patterns in
+`templates/hooks/pretooluse/patterns/file-patterns.json`.
+
+- **Run**: `bun run scripts/e2e-hook-replay.ts [--repo-root <dir>] [--base-ref <git ref> | --base-patterns <file>]
+  [--pr-body-file <file>]`. Exit 0 clean, 1 on a failure (one line each, record id first), 2 on usage.
+  `scripts/pr-lint.sh` runs it with `--base-ref origin/<base>` on a PR that touches the patterns file or the corpus.
+- **`Hook-verdict:` contract**: a verdict that changed between base and head (a pattern edit, a removed record or a
+  moved expectation) must be listed in the PR body as a line starting `Hook-verdict: <record-id> <old>-><new> - <reason>`.
+  The line must name a record whose verdict really changed, in that direction, with a non-empty reason.
+- **A failing corpus record is deleted, never loosened**: the scrubber (`scripts/lib/e2e/corpus-guard.ts`) is an
+  allowlist; no path, user, host, e-mail or token belongs in a record.
+
 ## Build-tree load check (T4)
 
 `scripts/checks/target-conformance.check.ts` (V-TARGET-01, run by `bun run verify` on every OS) loads each tree in

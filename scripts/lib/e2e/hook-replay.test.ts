@@ -52,6 +52,11 @@ describe('replay', () => {
     expect(noReason.some((f) => f.startsWith(`${FLIPPED}: verdict changed deny->allow`))).toBe(true);
   });
 
+  test('a line with the wrong direction fails and states the expected line', () => {
+    const wrong = replay({ records, headPatterns: withoutFlags('env'), basePatterns: patterns, prBody: `Hook-verdict: ${FLIPPED} allow->deny - reversed` }).failures;
+    expect(wrong).toContain(`${FLIPPED}: the Hook-verdict line says allow->deny but the verdict changed deny->allow; expected "Hook-verdict: ${FLIPPED} deny->allow - <reason>"`);
+  });
+
   test('a pattern id with no allow record fails', () => {
     const without = records.filter((r) => !(r.pattern === 'pypirc' && r.expect === 'allow'));
     expect(replay({ records: without, headPatterns: patterns }).failures).toEqual(['pattern pypirc: no allow record in the corpus']);

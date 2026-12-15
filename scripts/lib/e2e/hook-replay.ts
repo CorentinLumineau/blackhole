@@ -74,12 +74,12 @@ const changesBetween = (input: ReplayInput): Change[] => {
 };
 
 /** The `Hook-verdict:` lines of a PR body: the listed record ids, and a failure for each malformed line. */
-const parseListed = (prBody: string): { listed: Set<string>; failures: string[] } => {
-  const listed = new Set<string>();
+const parseListed = (prBody: string): { listed: Map<string, { old: string; new: string }>; failures: string[] } => {
+  const listed = new Map<string, { old: string; new: string }>();
   const failures: string[] = [];
   for (const line of prBody.split('\n').map((l) => l.trim()).filter((l) => l.startsWith('Hook-verdict:'))) {
     const m = HOOK_VERDICT.exec(line);
-    if (m) listed.add(m[1]);
+    if (m) listed.set(m[1], { old: m[2], new: m[3] });
     else failures.push(`malformed line "${line}": expected "Hook-verdict: <record-id> <old>-><new> - <reason>" with a non-empty reason`);
   }
   return { listed, failures };
@@ -92,13 +92,18 @@ export const replay = (input: ReplayInput): ReplayResult => {
   const changes = changesBetween(input);
   const { listed, failures: malformed } = parseListed(input.prBody ?? '');
   failures.push(...malformed);
-  const changed = new Set(changes.map((c) => c.id));
-  for (const id of listed) if (!changed.has(id)) failures.push(`${id}: listed as a Hook-verdict but its verdict did not change`);
+  const changed = new Map(changes.map((c) => [c.id, c]));
+  for (const id of listed.keys()) if (!changed.has(id)) failures.push(`${id}: listed as a Hook-verdict but its verdict did not change`);
+  const accepted = new Set<string>();
   for (const change of changes) {
-    if (!listed.has(change.id)) failures.push(`${change.id}: verdict changed ${change.old}->${change.new} with no "Hook-verdict: ${change.id} ${change.old}->${change.new} - <reason>" line in the PR body`);
+    const line = `Hook-verdict: ${change.id} ${change.old}->${change.new} - <reason>`;
+    const said = listed.get(change.id);
+    if (!said) failures.push(`${change.id}: verdict changed ${change.old}->${change.new} with no "${line}" line in the PR body`);
+    else if (said.old !== change.old || said.new !== change.new) failures.push(`${change.id}: the Hook-verdict line says ${said.old}->${said.new} but the verdict changed ${change.old}->${change.new}; expected "${line}"`);
+    else accepted.add(change.id);
   }
   for (const record of records) {
-    if (listed.has(record.id)) continue;
+    if (accepted.has(record.id)) continue;
     if (verdict(record, headPatterns) !== expectedVerdict(record)) failures.push(`${record.id}: expected ${expectedVerdict(record)} (${record.expect}) at head, got ${verdict(record, headPatterns)}`);
   }
   const lines = [

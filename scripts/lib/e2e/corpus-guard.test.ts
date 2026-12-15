@@ -95,7 +95,8 @@ describe('the committed corpus', () => {
     for (const file of files) {
       const text = fs.readFileSync(file, 'utf8');
       expect(floor.filter((re) => re.test(text)).map(String)).toEqual([]);
-      expect(canaryHits(text, hostCanaries())).toEqual([]);
+      // Lengths only: a host identifier must never reach test output.
+      expect(canaryHits(text, hostCanaries()).map((hit) => hit.length)).toEqual([]);
     }
   });
 });
