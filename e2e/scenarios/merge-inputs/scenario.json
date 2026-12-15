@@ -1,0 +1,158 @@
+{
+  "id": "merge-inputs",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "origin": "https://github.com/acme/widgets.git",
+  "steps": [
+    {
+      "run": "ci-verdict",
+      "args": [
+        "--checks",
+        "<repo>/.blackhole/checks/green.json",
+        "--config",
+        "<repo>/.blackhole/config.json"
+      ]
+    },
+    {
+      "run": "ci-verdict",
+      "args": [
+        "--checks",
+        "<repo>/.blackhole/checks/red.json",
+        "--config",
+        "<repo>/.blackhole/config.json"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "run": "ci-verdict",
+      "args": [
+        "--checks",
+        "<repo>/.blackhole/checks/pending.json",
+        "--config",
+        "<repo>/.blackhole/config.json"
+      ],
+      "expect_exit": 3
+    },
+    {
+      "run": "ci-verdict",
+      "args": [
+        "--checks",
+        "<repo>/.blackhole/checks/green.json",
+        "--required",
+        "e2e prove-falsifiable",
+        "--config",
+        "<repo>/.blackhole/config.json"
+      ],
+      "expect_exit": 3
+    },
+    {
+      "run": "ci-verdict",
+      "args": [
+        "--checks",
+        "<repo>/.blackhole/checks/green.json",
+        "--required"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "triage-deferred-findings",
+      "args": [
+        "--ledger",
+        "<repo>/.blackhole/findings-ledger.json",
+        "--queue",
+        "<repo>/.blackhole/queue.json",
+        "--dry-run"
+      ]
+    },
+    {
+      "run": "triage-deferred-findings",
+      "args": [
+        "--ledger",
+        "<repo>/.blackhole/findings-ledger.json",
+        "--queue",
+        "<repo>/.blackhole/queue.json"
+      ]
+    },
+    {
+      "run": "triage-deferred-findings",
+      "args": [
+        "--ledger",
+        "<repo>/.blackhole/findings-ledger.json",
+        "--queue",
+        "<repo>/.blackhole/queue.json",
+        "--offline"
+      ]
+    },
+    {
+      "run": "stage-manifest",
+      "args": [
+        "append",
+        "--manifest",
+        "<repo>/.blackhole/staged/31/manifest.json",
+        "--issue",
+        "31",
+        "--entry-file",
+        "<repo>/.blackhole/manifest-entry.json"
+      ]
+    },
+    {
+      "run": "stage-manifest",
+      "args": [
+        "append",
+        "--manifest",
+        "<repo>/.blackhole/staged/31/manifest.json",
+        "--issue",
+        "31",
+        "--entry-json",
+        "{\"route\": \"design\", \"sub_mode\": null, \"produced_by\": \"planner\", \"declared_at\": \"2026-12-01T00:00:00.000Z\", \"staged_path\": \".blackhole/staged/31/issue-31-design.md\", \"target_path\": \"documentation/design/issue-31-design.md\", \"target_kind\": \"append_row\", \"summary\": \"Design note for issue 31\"}"
+      ]
+    },
+    {
+      "run": "stage-manifest",
+      "args": [
+        "append",
+        "--manifest",
+        "<repo>/.blackhole/staged/31/manifest.json",
+        "--issue",
+        "32",
+        "--entry-json",
+        "{\"route\": \"design\", \"sub_mode\": null, \"produced_by\": \"planner\", \"declared_at\": \"2026-12-01T00:00:00.000Z\", \"staged_path\": \".blackhole/staged/31/issue-31-design.md\", \"target_path\": \"documentation/design/issue-31-design.md\", \"target_kind\": \"append_row\", \"summary\": \"Design note for issue 31\"}"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "run": "stage-manifest",
+      "args": [
+        "append",
+        "--manifest",
+        "<repo>/.blackhole/staged/31/manifest.json",
+        "--issue",
+        "31",
+        "--entry-json",
+        "{\"route\": \"design\", \"sub_mode\": null, \"produced_by\": \"planner\", \"declared_at\": \"2026-12-01T00:00:00.000Z\", \"staged_path\": \"x\", \"target_path\": \"y\", \"target_kind\": \"replace\", \"summary\": \"z\"}"
+      ],
+      "expect_exit": 1
+    }
+  ],
+  "outputs": [
+    ".blackhole/findings-ledger.json",
+    ".blackhole/staged/31/manifest.json"
+  ],
+  "assert": [
+    {
+      "golden": "trace.json",
+      "covers": [
+        "script:ci-verdict",
+        "script:stage-manifest",
+        "script:triage-deferred-findings"
+      ]
+    },
+    {
+      "golden": "outputs.json",
+      "covers": [
+        "script:stage-manifest",
+        "script:triage-deferred-findings"
+      ]
+    }
+  ]
+}

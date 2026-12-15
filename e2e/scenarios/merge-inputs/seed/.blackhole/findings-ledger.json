@@ -1,0 +1,10 @@
+{
+  "next_id": 6,
+  "findings": [
+    { "id": "F-00001", "vcode": "V-TEST-05", "severity": "WARN", "file": "src/retry.test.ts", "issue_ref": 7, "status": "deferred", "deferred_to_issue": 40, "summary": "retry test asserts nothing about the delay" },
+    { "id": "F-00002", "vcode": "V-DOC-05", "severity": "WARN", "file": "src/backoff.ts", "issue_ref": 7, "status": "deferred", "deferred_to_issue": 41, "summary": "backoff rationale repeated" },
+    { "id": "F-00003", "vcode": "V-KISS-03", "severity": "WARN", "file": "src/jitter.ts", "issue_ref": 7, "status": "deferred", "deferred_to_issue": 42, "summary": "jitter helper wraps one call" },
+    { "id": "F-00004", "vcode": "V-TEST-01", "severity": "WARN", "file": "src/retry.test.ts", "issue_ref": 7, "status": "deferred", "deferred_to_issue": 50, "summary": "no test for the maximum delay" },
+    { "id": "F-00005", "vcode": "V-TEST-05", "severity": "INFO", "file": "src/retry.test.ts", "issue_ref": 40, "status": "open", "summary": "delay assertion uses a magic number" }
+  ]
+}

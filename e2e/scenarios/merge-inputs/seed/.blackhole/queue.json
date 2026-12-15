@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "issues": {
+    "40": { "status": "merged", "title": "Assert the retry delay (V-TEST-05)" },
+    "41": { "status": "closed", "title": "Rename the config loader" },
+    "42": { "status": "ready", "title": "Back off on retry" }
+  }
+}

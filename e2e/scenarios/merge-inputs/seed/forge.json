@@ -1,0 +1,7 @@
+{
+  "repo": "acme/widgets",
+  "issues": [
+    { "number": 50, "title": "Tidy the retry module", "body": "Covers the assertion gap in retry.test.ts.", "labels": ["chore"], "state": "closed" }
+  ],
+  "prs": []
+}

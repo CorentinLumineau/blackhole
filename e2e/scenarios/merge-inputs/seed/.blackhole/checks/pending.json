@@ -1,0 +1,7 @@
+{
+  "total_count": 2,
+  "check_runs": [
+    { "name": "Protocol Conformance", "status": "completed", "conclusion": "success" },
+    { "name": "e2e prove-falsifiable", "status": "in_progress", "conclusion": null }
+  ]
+}
