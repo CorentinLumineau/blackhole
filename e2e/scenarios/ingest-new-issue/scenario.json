@@ -2,5 +2,6 @@
   "id": "ingest-new-issue",
   "forge": "github",
   "repo": "acme/widgets",
-  "steps": [{ "run": "forge-sync" }]
+  "steps": [{ "run": "forge-sync" }],
+  "assert": [{ "golden": "queue.json", "covers": ["behaviour:ingest.new-issue"] }]
 }
