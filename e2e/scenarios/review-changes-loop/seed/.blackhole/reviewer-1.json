@@ -1,0 +1,13 @@
+{
+  "status": "complete",
+  "findings": [
+    {
+      "vcode": "V-TEST-11",
+      "severity": "BLOCK",
+      "file": "scripts/lib/example.test.ts",
+      "line": 12,
+      "summary": "assertion cannot fail"
+    }
+  ],
+  "loaded_modules": []
+}

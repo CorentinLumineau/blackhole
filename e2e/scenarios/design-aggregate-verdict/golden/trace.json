@@ -1,0 +1,57 @@
+[
+  {
+    "step": 1,
+    "kind": "run",
+    "name": "design-aggregate",
+    "args": [
+      "--input-file",
+      ".blackhole/returns/design-ready.json"
+    ],
+    "exit": 0,
+    "stdout": "{\n  \"status\": \"ready\",\n  \"winner\": \"A\",\n  \"reasons\": [],\n  \"scorer_results\": [\n    {\n      \"scorer\": \"primary\",\n      \"winner\": \"A\",\n      \"margin\": 50\n    },\n    {\n      \"scorer\": \"critic_a\",\n      \"winner\": \"A\",\n      \"margin\": 50\n    },\n    {\n      \"scorer\": \"critic_b\",\n      \"winner\": \"A\",\n      \"margin\": 50\n    }\n  ]\n}\n"
+  },
+  {
+    "step": 2,
+    "kind": "run",
+    "name": "design-aggregate",
+    "args": [
+      "--input-file",
+      ".blackhole/returns/design-dominance.json"
+    ],
+    "exit": 0,
+    "stdout": "{\n  \"status\": \"blocked\",\n  \"winner\": null,\n  \"reasons\": [\n    \"dominance\"\n  ],\n  \"scorer_results\": [\n    {\n      \"scorer\": \"primary\",\n      \"winner\": \"A\",\n      \"margin\": 25\n    },\n    {\n      \"scorer\": \"critic_a\",\n      \"winner\": \"A\",\n      \"margin\": 25\n    },\n    {\n      \"scorer\": \"critic_b\",\n      \"winner\": \"A\",\n      \"margin\": 25\n    }\n  ]\n}\n"
+  },
+  {
+    "step": 3,
+    "kind": "run",
+    "name": "design-aggregate",
+    "args": [
+      "--input-file",
+      ".blackhole/returns/design-disagreement.json"
+    ],
+    "exit": 0,
+    "stdout": "{\n  \"status\": \"blocked\",\n  \"winner\": null,\n  \"reasons\": [\n    \"disagreement\"\n  ],\n  \"scorer_results\": [\n    {\n      \"scorer\": \"primary\",\n      \"winner\": \"A\",\n      \"margin\": 50\n    },\n    {\n      \"scorer\": \"critic_a\",\n      \"winner\": \"A\",\n      \"margin\": 50\n    },\n    {\n      \"scorer\": \"critic_b\",\n      \"winner\": \"B\",\n      \"margin\": 50\n    }\n  ]\n}\n"
+  },
+  {
+    "step": 4,
+    "kind": "run",
+    "name": "design-aggregate",
+    "args": [
+      "--input-file",
+      ".blackhole/returns/design-critical.json"
+    ],
+    "exit": 0,
+    "stdout": "{\n  \"status\": \"blocked\",\n  \"winner\": null,\n  \"reasons\": [\n    \"critical-finding\"\n  ],\n  \"scorer_results\": [\n    {\n      \"scorer\": \"primary\",\n      \"winner\": \"A\",\n      \"margin\": 50\n    },\n    {\n      \"scorer\": \"critic_a\",\n      \"winner\": \"A\",\n      \"margin\": 50\n    },\n    {\n      \"scorer\": \"critic_b\",\n      \"winner\": \"A\",\n      \"margin\": 50\n    }\n  ]\n}\n"
+  },
+  {
+    "step": 5,
+    "kind": "run",
+    "name": "design-aggregate",
+    "args": [
+      "--input-file",
+      ".blackhole/returns/design-breaking.json"
+    ],
+    "exit": 0,
+    "stdout": "{\n  \"status\": \"blocked\",\n  \"winner\": null,\n  \"reasons\": [\n    \"breaking-consumer\"\n  ],\n  \"scorer_results\": [\n    {\n      \"scorer\": \"primary\",\n      \"winner\": \"A\",\n      \"margin\": 50\n    },\n    {\n      \"scorer\": \"critic_a\",\n      \"winner\": \"A\",\n      \"margin\": 50\n    },\n    {\n      \"scorer\": \"critic_b\",\n      \"winner\": \"A\",\n      \"margin\": 50\n    }\n  ]\n}\n"
+  }
+]

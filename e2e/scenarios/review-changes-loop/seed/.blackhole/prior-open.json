@@ -1,0 +1,13 @@
+[
+  {
+    "id": "F-00001",
+    "vcode": "V-TEST-11",
+    "severity": "BLOCK",
+    "file": "scripts/lib/example.test.ts",
+    "line": 12,
+    "summary": "assertion cannot fail",
+    "status": "open",
+    "issue_ref": 21,
+    "pr_ref": 31
+  }
+]

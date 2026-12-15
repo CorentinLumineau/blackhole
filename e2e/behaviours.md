@@ -63,3 +63,5 @@ A scenario assertion claims a unit with a `covers` array in `e2e/scenarios/<id>/
 | worker-return.per-role-validation | every worker role return is validated and malformed decision records are rejected |
 | forge-sync.large-repo | forge-sync ingests a repo whose forge API payload exceeds 1 MiB without buffer truncation |
 | ci.red-ci-trunk-red | red CI job logs are fingerprinted and shared unowned failures across PRs classify as trunk-red |
+| review.changes-loop-converges | a review that still blocks is changes_requested until the third iteration and then rethink, a repeated finding is not raised twice, and a recheck-fixed finding is approved |
+| design.aggregate-verdict | the design aggregate is ready only when three scorers agree on a winner by more than the dominance margin with no critical finding and no breaking consumer, otherwise blocked with the reason |

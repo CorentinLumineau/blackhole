@@ -1,0 +1,90 @@
+[
+  {
+    "step": 1,
+    "kind": "run",
+    "name": "review-aggregate",
+    "args": [
+      "--reviewer-file",
+      ".blackhole/reviewer-1.json",
+      "--issue-ref",
+      "21",
+      "--pr-ref",
+      "31",
+      "--reviewer-agent",
+      "reviewer",
+      "--audit-context-file",
+      ".blackhole/audit-context.json",
+      "--review-iteration",
+      "1"
+    ],
+    "exit": 0,
+    "stdout": "{\n  \"status\": \"changes_requested\",\n  \"findings\": [\n    {\n      \"vcode\": \"V-TEST-11\",\n      \"severity\": \"BLOCK\",\n      \"file\": \"scripts/lib/example.test.ts\",\n      \"line\": 12,\n      \"summary\": \"assertion cannot fail\",\n      \"issue_ref\": 21,\n      \"pr_ref\": 31\n    }\n  ],\n  \"blockers_count\": 1,\n  \"lgtm\": false,\n  \"pareto_candidates\": [],\n  \"unresolved_recheck\": [],\n  \"rechecked\": [],\n  \"unverified\": [],\n  \"reviewer_agent\": \"reviewer\"\n}\n"
+  },
+  {
+    "step": 2,
+    "kind": "run",
+    "name": "review-aggregate",
+    "args": [
+      "--reviewer-file",
+      ".blackhole/reviewer-2.json",
+      "--issue-ref",
+      "21",
+      "--pr-ref",
+      "31",
+      "--reviewer-agent",
+      "reviewer",
+      "--audit-context-file",
+      ".blackhole/audit-context.json",
+      "--prior-file",
+      ".blackhole/prior-open.json",
+      "--review-iteration",
+      "2"
+    ],
+    "exit": 0,
+    "stdout": "{\n  \"status\": \"changes_requested\",\n  \"findings\": [\n    {\n      \"id\": \"F-00001\",\n      \"vcode\": \"V-TEST-11\",\n      \"severity\": \"BLOCK\",\n      \"file\": \"scripts/lib/example.test.ts\",\n      \"line\": 12,\n      \"summary\": \"assertion cannot fail\",\n      \"status\": \"open\",\n      \"issue_ref\": 21,\n      \"pr_ref\": 31\n    }\n  ],\n  \"blockers_count\": 1,\n  \"lgtm\": false,\n  \"pareto_candidates\": [],\n  \"unresolved_recheck\": [],\n  \"rechecked\": [\n    {\n      \"ledger_id\": \"F-00001\",\n      \"vcode\": \"V-TEST-11\",\n      \"file\": \"scripts/lib/example.test.ts\"\n    }\n  ],\n  \"unverified\": [],\n  \"reviewer_agent\": \"reviewer\"\n}\n"
+  },
+  {
+    "step": 3,
+    "kind": "run",
+    "name": "review-aggregate",
+    "args": [
+      "--reviewer-file",
+      ".blackhole/reviewer-3.json",
+      "--issue-ref",
+      "21",
+      "--pr-ref",
+      "31",
+      "--reviewer-agent",
+      "reviewer",
+      "--audit-context-file",
+      ".blackhole/audit-context.json",
+      "--prior-file",
+      ".blackhole/prior-open.json",
+      "--review-iteration",
+      "2"
+    ],
+    "exit": 0,
+    "stdout": "{\n  \"status\": \"approved\",\n  \"findings\": [],\n  \"blockers_count\": 0,\n  \"lgtm\": true,\n  \"pareto_candidates\": [],\n  \"unresolved_recheck\": [],\n  \"rechecked\": [],\n  \"unverified\": [],\n  \"reviewer_agent\": \"reviewer\"\n}\n"
+  },
+  {
+    "step": 4,
+    "kind": "run",
+    "name": "review-aggregate",
+    "args": [
+      "--reviewer-file",
+      ".blackhole/reviewer-4.json",
+      "--issue-ref",
+      "21",
+      "--pr-ref",
+      "31",
+      "--reviewer-agent",
+      "reviewer",
+      "--audit-context-file",
+      ".blackhole/audit-context.json",
+      "--review-iteration",
+      "3"
+    ],
+    "exit": 0,
+    "stdout": "{\n  \"status\": \"rethink\",\n  \"findings\": [\n    {\n      \"vcode\": \"V-TEST-11\",\n      \"severity\": \"BLOCK\",\n      \"file\": \"scripts/lib/other.test.ts\",\n      \"line\": 30,\n      \"summary\": \"assertion cannot fail\",\n      \"issue_ref\": 21,\n      \"pr_ref\": 31\n    }\n  ],\n  \"blockers_count\": 1,\n  \"lgtm\": false,\n  \"pareto_candidates\": [],\n  \"unresolved_recheck\": [],\n  \"rechecked\": [],\n  \"unverified\": [],\n  \"reviewer_agent\": \"reviewer\"\n}\n"
+  }
+]

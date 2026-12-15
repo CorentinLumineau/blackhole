@@ -1,0 +1,87 @@
+{
+  "id": "review-changes-loop",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [
+    {
+      "run": "review-aggregate",
+      "args": [
+        "--reviewer-file",
+        ".blackhole/reviewer-1.json",
+        "--issue-ref",
+        "21",
+        "--pr-ref",
+        "31",
+        "--reviewer-agent",
+        "reviewer",
+        "--audit-context-file",
+        ".blackhole/audit-context.json",
+        "--review-iteration",
+        "1"
+      ]
+    },
+    {
+      "run": "review-aggregate",
+      "args": [
+        "--reviewer-file",
+        ".blackhole/reviewer-2.json",
+        "--issue-ref",
+        "21",
+        "--pr-ref",
+        "31",
+        "--reviewer-agent",
+        "reviewer",
+        "--audit-context-file",
+        ".blackhole/audit-context.json",
+        "--prior-file",
+        ".blackhole/prior-open.json",
+        "--review-iteration",
+        "2"
+      ]
+    },
+    {
+      "run": "review-aggregate",
+      "args": [
+        "--reviewer-file",
+        ".blackhole/reviewer-3.json",
+        "--issue-ref",
+        "21",
+        "--pr-ref",
+        "31",
+        "--reviewer-agent",
+        "reviewer",
+        "--audit-context-file",
+        ".blackhole/audit-context.json",
+        "--prior-file",
+        ".blackhole/prior-open.json",
+        "--review-iteration",
+        "2"
+      ]
+    },
+    {
+      "run": "review-aggregate",
+      "args": [
+        "--reviewer-file",
+        ".blackhole/reviewer-4.json",
+        "--issue-ref",
+        "21",
+        "--pr-ref",
+        "31",
+        "--reviewer-agent",
+        "reviewer",
+        "--audit-context-file",
+        ".blackhole/audit-context.json",
+        "--review-iteration",
+        "3"
+      ]
+    }
+  ],
+  "assert": [
+    {
+      "golden": "trace.json",
+      "covers": [
+        "behaviour:review.changes-loop-converges"
+      ]
+    }
+  ]
+}
