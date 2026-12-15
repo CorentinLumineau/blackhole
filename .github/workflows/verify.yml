@@ -31,6 +31,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
+      actions: read
       checks: read
       pull-requests: read
     # Bounds a hang, not the work: recent runs take about 4-9 minutes
@@ -66,7 +67,6 @@ jobs:
           mode: check
           job: verify
           check_name: Protocol Conformance (${{ matrix.os }})
-          token: ${{ github.token }}
 
       - name: Setup Bun
         if: ${{ steps.green.outputs.hit != 'true' }}
@@ -183,6 +183,7 @@ jobs:
     runs-on: ${{ fromJSON((github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","macmini"]' || '["macos-latest"]') }}
     permissions:
       contents: read
+      actions: read
       checks: read
       pull-requests: read
     timeout-minutes: 25
@@ -210,7 +211,6 @@ jobs:
           mode: check
           job: macos
           check_name: Protocol Conformance (macos-latest)
-          token: ${{ github.token }}
 
       - name: Setup Bun
         if: ${{ steps.green.outputs.hit != 'true' }}
@@ -257,6 +257,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read
       checks: read
       pull-requests: read
     timeout-minutes: 10
@@ -273,7 +274,6 @@ jobs:
           mode: check
           job: cpv
           check_name: Claude Plugin Validate (ubuntu-latest)
-          token: ${{ github.token }}
 
       # Claude Code plugin schema gate (2.1.295+). `claude plugin validate --strict` is a local
       # static check; `claude plugin test` runs only when the plugin ships a tests/ tree.

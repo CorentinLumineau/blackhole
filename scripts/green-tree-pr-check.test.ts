@@ -9,16 +9,25 @@ const SCRIPT = path.resolve(import.meta.dir, 'green-tree-pr-check.sh');
 const ACTION_YML = path.join(REPO_ROOT, '.github', 'actions', 'green-tree', 'action.yml');
 const VERIFY_YML = path.join(REPO_ROOT, '.github', 'workflows', 'verify.yml');
 
+const BASH = Bun.which('bash') ?? 'bash';
 const REPO = 'CorentinLumineau/blackhole';
 const HEAD_SHA = '0c393ec2aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const PR_HEAD_SHA = 'f350f0adbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 const HEAD_TREE = 'e388522e946839b28cab1ce897366d6ef01d69fb';
 const OTHER_TREE = '5a368571cccccccccccccccccccccccccccccccc';
 const CHECK_NAME = 'Protocol Conformance (macos-latest)';
+const VERIFY_PATH = '.github/workflows/verify.yml';
+const WORKFLOW_REF = `${REPO}/${VERIFY_PATH}@refs/heads/main`;
+const VERIFY_SUITE = 900;
+const OTHER_SUITE = 901;
 
 interface FakeFixtures {
   pulls?: unknown;
+  /** REST pages for `/commits/<sha>/pulls`; overrides `pulls` when set. */
+  pullsPages?: unknown[][];
   pullsExit?: number;
+  /** REST pages for `/actions/runs?head_sha=<sha>`; defaults to one verify.yml run for PR_HEAD_SHA. */
+  workflowRunPages?: Record<string, Array<{ total_count: number; workflow_runs: unknown[] }> | { __exit: number }>;
   commits?: Record<string, { tree: { sha: string } } | { __exit: number }>;
   /** Array of REST pages for `/check-runs`; each page is `{ total_count, check_runs }`. */
   checkRunPages?: Record<string, Array<{ total_count: number; check_runs: unknown[] }> | { __exit: number }>;
@@ -44,8 +53,22 @@ const makeRun = (overrides: Record<string, unknown> = {}) => ({
   conclusion: 'success',
   completed_at: '2026-04-12T09:55:00Z',
   app: { slug: 'github-actions' },
+  check_suite: { id: VERIFY_SUITE },
   ...overrides,
 });
+
+const makeWorkflowRun = (overrides: Record<string, unknown> = {}) => ({
+  id: 5000,
+  name: 'Verify',
+  path: VERIFY_PATH,
+  event: 'pull_request',
+  check_suite_id: VERIFY_SUITE,
+  repository: { full_name: REPO },
+  ...overrides,
+});
+
+const prCheckRuns = (runs: unknown[]) => ({ [PR_HEAD_SHA]: [{ total_count: runs.length, check_runs: runs }] });
+const prWorkflowRuns = (runs: unknown[]) => ({ [PR_HEAD_SHA]: [{ total_count: runs.length, workflow_runs: runs }] });
 
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'green-tree-pr-check-'));
@@ -90,8 +113,29 @@ case "$endpoint" in
   *"/commits/"*"/pulls"*)
     rc=$(jq -r '.pullsExit // 0' "$FAKE_FIXTURES")
     [ "$rc" -eq 0 ] || exit "$rc"
-    payload=$(jq -c '.pulls // []' "$FAKE_FIXTURES")
-    apply_jq "$payload"
+    if jq -e 'has("pullsPages")' "$FAKE_FIXTURES" >/dev/null; then
+      while IFS= read -r page; do
+        apply_jq "$page"
+        [ "$paginate" -eq 1 ] || break
+      done < <(jq -c '.pullsPages[]' "$FAKE_FIXTURES")
+    else
+      payload=$(jq -c '.pulls // []' "$FAKE_FIXTURES")
+      apply_jq "$payload"
+    fi
+    ;;
+  *"/actions/runs?"*)
+    sha="\${endpoint#*head_sha=}"
+    sha="\${sha%%&*}"
+    entry=$(jq -c --arg sha "$sha" '.workflowRunPages[$sha] // empty' "$FAKE_FIXTURES")
+    [ -n "$entry" ] || exit 1
+    if jq -e 'type == "object" and has("__exit")' <<<"$entry" >/dev/null 2>&1; then
+      exit "$(jq -r '.__exit' <<<"$entry")"
+    fi
+    while IFS= read -r page; do
+      [ -n "$page" ] || continue
+      apply_jq "$page"
+      [ "$paginate" -eq 1 ] || break
+    done < <(jq -c '.[]' <<<"$entry")
     ;;
   *"/git/commits/"*)
     sha="\${endpoint##*/git/commits/}"
@@ -133,7 +177,8 @@ esac
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 const runCheck = (fixtures: FakeFixtures, envOverrides: Record<string, string | undefined> = {}) => {
-  fs.writeFileSync(fixturesFile, JSON.stringify(fixtures));
+  const withDefaults = { workflowRunPages: prWorkflowRuns([makeWorkflowRun()]), ...fixtures };
+  fs.writeFileSync(fixturesFile, JSON.stringify(withDefaults));
   fs.writeFileSync(outputFile, '');
   const env: Record<string, string> = {
     PATH: `${path.join(dir, 'bin')}:${process.env.PATH ?? ''}`,
@@ -143,13 +188,14 @@ const runCheck = (fixtures: FakeFixtures, envOverrides: Record<string, string | 
     HEAD_SHA,
     HEAD_TREE,
     CHECK_NAME,
+    WORKFLOW_REF,
     GITHUB_OUTPUT: outputFile,
   };
   for (const [k, v] of Object.entries(envOverrides)) {
     if (v === undefined) delete env[k];
     else env[k] = v;
   }
-  const r = Bun.spawnSync(['bash', SCRIPT], { cwd: REPO_ROOT, env });
+  const r = Bun.spawnSync([BASH, SCRIPT], { cwd: REPO_ROOT, env });
   return {
     code: r.exitCode,
     stdout: r.stdout.toString().trim(),
@@ -169,7 +215,7 @@ describe.skipIf(IS_WINDOWS)('green-tree-pr-check.sh', () => {
     expect(r.code).toBe(0);
     expect(r.stdout).toBe('hit=true');
     expect(r.githubOutput).toBe('hit=true');
-    expect(r.stderr).toContain(`green-tree: hit via PR #2373 (${PR_HEAD_SHA}) check '${CHECK_NAME}' for tree ${HEAD_TREE}`);
+    expect(r.stderr).toContain(`green-tree: hit via PR #2373 (${PR_HEAD_SHA}) check '${CHECK_NAME}' of ${VERIFY_PATH} for tree ${HEAD_TREE}`);
   });
 
   test('tree mismatch -> hit=false (PR #2372 shape: main moved before merge)', () => {
@@ -412,6 +458,135 @@ describe.skipIf(IS_WINDOWS)('green-tree-pr-check.sh', () => {
     expect(failureOnPage2.stdout).toBe('hit=false');
     expect(failureOnPage2.githubOutput).toBe('hit=false');
   });
+
+  test('same-named successful check from another workflow does NOT hit when verify.yml has none', () => {
+    const r = runCheck({
+      pulls: [makePr()],
+      commits: { [PR_HEAD_SHA]: { tree: { sha: HEAD_TREE } } },
+      workflowRunPages: prWorkflowRuns([
+        makeWorkflowRun(),
+        makeWorkflowRun({ id: 5001, name: 'Impostor', path: '.github/workflows/impostor.yml', check_suite_id: OTHER_SUITE }),
+      ]),
+      checkRunPages: prCheckRuns([makeRun({ id: 300, check_suite: { id: OTHER_SUITE } })]),
+    });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toBe('hit=false');
+    expect(r.githubOutput).toBe('hit=false');
+  });
+
+  test('a newer same-named success from another workflow cannot override a verify.yml failure', () => {
+    const r = runCheck({
+      pulls: [makePr()],
+      commits: { [PR_HEAD_SHA]: { tree: { sha: HEAD_TREE } } },
+      workflowRunPages: prWorkflowRuns([
+        makeWorkflowRun(),
+        makeWorkflowRun({ id: 5001, path: '.github/workflows/impostor.yml', check_suite_id: OTHER_SUITE }),
+      ]),
+      checkRunPages: prCheckRuns([
+        makeRun({ id: 301, conclusion: 'failure', completed_at: '2026-04-12T09:50:00Z' }),
+        makeRun({ id: 302, conclusion: 'success', completed_at: '2026-04-12T09:59:00Z', check_suite: { id: OTHER_SUITE } }),
+      ]),
+    });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toBe('hit=false');
+  });
+
+  test('a verify.yml-path workflow run reported for another repository is ignored', () => {
+    const r = runCheck({
+      pulls: [makePr()],
+      commits: { [PR_HEAD_SHA]: { tree: { sha: HEAD_TREE } } },
+      workflowRunPages: prWorkflowRuns([makeWorkflowRun({ repository: { full_name: 'attacker/blackhole' } })]),
+      checkRunPages: prCheckRuns([makeRun()]),
+    });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toBe('hit=false');
+  });
+
+  test('a check-run with no check_suite is ignored', () => {
+    const r = runCheck({
+      pulls: [makePr()],
+      commits: { [PR_HEAD_SHA]: { tree: { sha: HEAD_TREE } } },
+      checkRunPages: prCheckRuns([makeRun({ check_suite: undefined })]),
+    });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toBe('hit=false');
+  });
+
+  test('workflow runs API failure fails safe (hit=false, exit 0)', () => {
+    const r = runCheck({
+      pulls: [makePr()],
+      commits: { [PR_HEAD_SHA]: { tree: { sha: HEAD_TREE } } },
+      workflowRunPages: { [PR_HEAD_SHA]: { __exit: 1 } },
+      checkRunPages: prCheckRuns([makeRun()]),
+    });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toBe('hit=false');
+    expect(r.githubOutput).toBe('hit=false');
+  });
+
+  test('verify.yml run found only on a later workflow-runs page still hits', () => {
+    const r = runCheck({
+      pulls: [makePr()],
+      commits: { [PR_HEAD_SHA]: { tree: { sha: HEAD_TREE } } },
+      workflowRunPages: {
+        [PR_HEAD_SHA]: [
+          { total_count: 2, workflow_runs: [makeWorkflowRun({ id: 5001, path: '.github/workflows/pr-lint.yml', check_suite_id: OTHER_SUITE })] },
+          { total_count: 2, workflow_runs: [makeWorkflowRun()] },
+        ],
+      },
+      checkRunPages: prCheckRuns([makeRun()]),
+    });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toBe('hit=true');
+  });
+
+  test.each([
+    ['other repository', `attacker/blackhole/${VERIFY_PATH}@refs/heads/main`],
+    ['not a workflow file', `${REPO}/scripts/verify.yml@refs/heads/main`],
+    ['no ref suffix', `${REPO}/${VERIFY_PATH}`],
+  ])('WORKFLOW_REF from %s fails safe (hit=false)', (_label, workflowRef) => {
+    const r = runCheck(
+      {
+        pulls: [makePr()],
+        commits: { [PR_HEAD_SHA]: { tree: { sha: HEAD_TREE } } },
+        checkRunPages: prCheckRuns([makeRun()]),
+      },
+      { WORKFLOW_REF: workflowRef },
+    );
+    expect(r.code).toBe(0);
+    expect(r.stdout).toBe('hit=false');
+    expect(r.githubOutput).toBe('hit=false');
+  });
+
+  test('commit-to-pulls lookup paginates: the matching merged PR on page 2 still hits', () => {
+    const r = runCheck({
+      pullsPages: [
+        [makePr({ number: 1, merge_commit_sha: 'ffffffffffffffffffffffffffffffffffffffff' })],
+        [makePr()],
+      ],
+      commits: { [PR_HEAD_SHA]: { tree: { sha: HEAD_TREE } } },
+      checkRunPages: prCheckRuns([makeRun()]),
+    });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toBe('hit=true');
+  });
+
+  test('missing gh on PATH fails safe so the self-hosted runner never skips', () => {
+    const jqOnly = path.join(dir, 'jq-only');
+    fs.mkdirSync(jqOnly);
+    fs.symlinkSync(Bun.which('jq') ?? '/usr/bin/jq', path.join(jqOnly, 'jq'));
+    const r = runCheck(
+      {
+        pulls: [makePr()],
+        commits: { [PR_HEAD_SHA]: { tree: { sha: HEAD_TREE } } },
+        checkRunPages: prCheckRuns([makeRun()]),
+      },
+      { PATH: jqOnly },
+    );
+    expect(r.code).toBe(0);
+    expect(r.stdout).toBe('hit=false');
+    expect(r.githubOutput).toBe('hit=false');
+  });
 });
 
 describe('green-tree push fallback wiring in action.yml and verify.yml', () => {
@@ -430,8 +605,10 @@ describe('green-tree push fallback wiring in action.yml and verify.yml', () => {
   test('green-tree action exposes tree output, gates pr_check on push cache miss, and combines hit outputs', () => {
     expect(actionYaml).toContain('echo "tree=$tree" >> "$GITHUB_OUTPUT"');
     expect(actionYaml).toContain('check_name:');
-    expect(actionYaml).toContain('token:');
-    expect(actionYaml).toContain("inputs.mode == 'check' && steps.restore.outputs.cache-hit != 'true' && github.event_name == 'push' && inputs.check_name != '' && inputs.token != ''");
+    expect(actionYaml).not.toMatch(/^ {2}token:/m);
+    expect(actionYaml).toContain('GH_TOKEN: ${{ github.token }}');
+    expect(actionYaml).toContain('WORKFLOW_REF: ${{ github.workflow_ref }}');
+    expect(actionYaml).toContain("inputs.mode == 'check' && steps.restore.outputs.cache-hit != 'true' && github.event_name == 'push' && inputs.check_name != ''");
     expect(actionYaml).toContain('bash scripts/green-tree-pr-check.sh');
     expect(actionYaml).toContain("value: ${{ (steps.restore.outputs.cache-hit == 'true' || steps.pr_check.outputs.hit == 'true') && 'true' || 'false' }}");
   });
@@ -440,11 +617,11 @@ describe('green-tree push fallback wiring in action.yml and verify.yml', () => {
     ['verify', 'Protocol Conformance (${{ matrix.os }})'],
     ['verify-macos', 'Protocol Conformance (macos-latest)'],
     ['claude-plugin-validate', 'Claude Plugin Validate (ubuntu-latest)'],
-  ])('%s passes its exact job name as check_name, passes github.token, and declares read-only permissions', (job, expectedCheckName) => {
+  ])('%s passes its exact job name as check_name and declares read-only permissions', (job, expectedCheckName) => {
     const block = jobBlock(job);
     expect(block).toContain(`name: ${expectedCheckName}`);
     expect(block).toContain(`check_name: ${expectedCheckName}`);
-    expect(block).toContain('token: ${{ github.token }}');
-    expect(block).toMatch(/^ {4}permissions:\n {6}contents: read\n {6}checks: read\n {6}pull-requests: read$/m);
+    expect(block).not.toContain('token:');
+    expect(block).toMatch(/^ {4}permissions:\n {6}contents: read\n {6}actions: read\n {6}checks: read\n {6}pull-requests: read$/m);
   });
 });
