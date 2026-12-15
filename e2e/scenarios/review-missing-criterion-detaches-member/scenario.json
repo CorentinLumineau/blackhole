@@ -62,5 +62,13 @@
     {
       "run": "forge-sync"
     }
+  ],
+  "assert": [
+    {
+      "golden": "trace.json",
+      "covers": [
+        "behaviour:review.missing-criterion-detach"
+      ]
+    }
   ]
 }

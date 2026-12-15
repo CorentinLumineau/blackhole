@@ -45,5 +45,13 @@
     {
       "run": "forge-sync"
     }
+  ],
+  "assert": [
+    {
+      "golden": "trace.json",
+      "covers": [
+        "behaviour:grouping.mixed-concern-refusal"
+      ]
+    }
   ]
 }

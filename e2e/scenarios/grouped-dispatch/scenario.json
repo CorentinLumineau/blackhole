@@ -23,5 +23,6 @@
       "body": "Closes #11\n\nCloses #12"
     },
     { "run": "forge-sync" }
-  ]
+  ],
+  "assert": [{ "golden": "trace.json", "covers": ["behaviour:dispatch.grouped"] }]
 }

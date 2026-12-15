@@ -1,13 +1,8 @@
 {
   "version": 1,
   "uncovered": [
-    "behaviour:dispatch.grouped",
     "behaviour:dispatch.singleton",
-    "behaviour:epic.milestone-stacked-prs",
     "behaviour:grouping.demotion-after-plan-rescore",
-    "behaviour:grouping.mixed-concern-refusal",
-    "behaviour:ingest.new-issue",
-    "behaviour:review.missing-criterion-detach",
     "script:analyze-doc06-citations",
     "script:apply-owner-approval",
     "script:audit-context",
