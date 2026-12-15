@@ -1,0 +1,116 @@
+{
+  "id": "probe-and-noise",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [
+    {
+      "run": "status-probe",
+      "args": [
+        "record",
+        "--ok",
+        "--now",
+        "2026-01-05T10:00:00.000Z"
+      ]
+    },
+    {
+      "run": "status-probe",
+      "args": [
+        "record",
+        "--ok",
+        "--now",
+        "2026-01-05T10:05:00.000Z"
+      ]
+    },
+    {
+      "run": "status-probe",
+      "args": [
+        "record",
+        "--fail",
+        "--reason",
+        "HTTP 503",
+        "--now",
+        "2026-01-05T10:06:00.000Z"
+      ]
+    },
+    {
+      "run": "status-probe",
+      "args": [
+        "record",
+        "--ok",
+        "--url",
+        "https://status.example/mirror",
+        "--now",
+        "2026-01-05T10:20:00.000Z"
+      ]
+    },
+    {
+      "run": "status-probe",
+      "args": [
+        "record",
+        "--ok",
+        "--fail"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "status-probe",
+      "args": [
+        "record",
+        "--ok",
+        "--campaign-dir",
+        "<repo>/.blackhole/unpublished"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "status-probe",
+      "args": [
+        "publish"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "review-noise-report",
+      "args": [
+        "--now",
+        "2026-01-05T00:00:00.000Z",
+        "--json"
+      ]
+    },
+    {
+      "run": "review-noise-report",
+      "args": [
+        "--now",
+        "2026-01-05T00:00:00.000Z",
+        "--since",
+        "8w"
+      ]
+    },
+    {
+      "run": "review-noise-report",
+      "args": [
+        "--now",
+        "yesterday"
+      ],
+      "expect_exit": 2
+    }
+  ],
+  "outputs": [
+    ".blackhole/status-artifact.json"
+  ],
+  "assert": [
+    {
+      "golden": "outputs.json",
+      "covers": [
+        "script:status-probe"
+      ]
+    },
+    {
+      "golden": "trace.json",
+      "covers": [
+        "script:review-noise-report",
+        "script:status-probe"
+      ]
+    }
+  ]
+}

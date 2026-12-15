@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "next_id": 14,
+  "findings": [
+    {
+      "id": "F-00001",
+      "vcode": "V-TEST-01",
+      "severity": "WARN",
+      "status": "resolved",
+      "created_at": "2026-01-01T08:00:00.000Z",
+      "rounds_to_lgtm": 1
+    },
+    {
+      "id": "F-00002",
+      "vcode": "V-TEST-01",
+      "severity": "WARN",
+      "status": "fixed-in-pr",
+      "created_at": "2026-01-02T08:00:00.000Z",
+      "rounds_to_lgtm": 1
+    },
+    {
+      "id": "F-00003",
+      "vcode": "V-TEST-01",
+      "severity": "WARN",
+      "status": "resolved",
+      "created_at": "2026-01-03T08:00:00.000Z",
+      "rounds_to_lgtm": 2
+    },
+    {
+      "id": "F-00004",
+      "vcode": "V-TEST-01",
+      "severity": "WARN",
+      "status": "fixed-in-pr",
+      "created_at": "2026-01-04T08:00:00.000Z",
+      "rounds_to_lgtm": 2
+    },
+    {
+      "id": "F-00005",
+      "vcode": "V-TEST-01",
+      "severity": "WARN",
+      "status": "resolved",
+      "created_at": "2026-01-01T08:00:00.000Z",
+      "rounds_to_lgtm": 3
+    },
+    {
+      "id": "F-00006",
+      "vcode": "V-KISS-01",
+      "severity": "WARN",
+      "status": "wrong",
+      "created_at": "2026-01-03T09:00:00.000Z",
+      "rounds_to_lgtm": 1
+    },
+    {
+      "id": "F-00007",
+      "vcode": "V-KISS-01",
+      "severity": "WARN",
+      "status": "wrong",
+      "created_at": "2026-01-03T09:00:00.000Z",
+      "rounds_to_lgtm": 1
+    },
+    {
+      "id": "F-00008",
+      "vcode": "V-KISS-01",
+      "severity": "WARN",
+      "status": "resolved",
+      "created_at": "2026-01-03T09:00:00.000Z",
+      "rounds_to_lgtm": 1
+    },
+    {
+      "id": "F-00009",
+      "vcode": "V-KISS-01",
+      "severity": "WARN",
+      "status": "resolved",
+      "created_at": "2026-01-03T09:00:00.000Z",
+      "rounds_to_lgtm": 1
+    },
+    {
+      "id": "F-00010",
+      "vcode": "V-KISS-01",
+      "severity": "WARN",
+      "status": "resolved",
+      "created_at": "2026-01-03T09:00:00.000Z",
+      "rounds_to_lgtm": 1
+    },
+    {
+      "id": "F-00011",
+      "vcode": "V-DRY-01",
+      "severity": "WARN",
+      "status": "open",
+      "created_at": "2026-01-04T10:00:00.000Z"
+    },
+    {
+      "id": "F-00012",
+      "vcode": "V-DRY-01",
+      "severity": "WARN",
+      "status": "intentional",
+      "created_at": "2025-12-26T10:00:00.000Z"
+    },
+    {
+      "id": "F-00013",
+      "vcode": "V-SEC-01",
+      "severity": "WARN",
+      "status": "resolved",
+      "created_at": "2025-11-01T10:00:00.000Z",
+      "rounds_to_lgtm": 4
+    }
+  ]
+}
