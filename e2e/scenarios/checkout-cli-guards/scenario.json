@@ -1,0 +1,59 @@
+{
+  "id": "checkout-cli-guards",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [
+    {
+      "run": "forge-deps",
+      "args": [],
+      "expect_exit": 1
+    },
+    {
+      "run": "forge-deps",
+      "args": [
+        "merge-body",
+        "--deps",
+        "12,11,12"
+      ]
+    },
+    {
+      "run": "compute-body-hash",
+      "args": [],
+      "expect_exit": 2
+    },
+    {
+      "run": "worker-context-size",
+      "args": [
+        "--bogus"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "release-cadence",
+      "args": [
+        "--bogus"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "run": "backfill-adr-frontmatter",
+      "args": [
+        "--dry-run",
+        "yes"
+      ],
+      "expect_exit": 2
+    }
+  ],
+  "assert": [
+    {
+      "golden": "trace.json",
+      "covers": [
+        "script:forge-deps",
+        "script:compute-body-hash",
+        "script:worker-context-size",
+        "script:release-cadence",
+        "script:backfill-adr-frontmatter"
+      ]
+    }
+  ]
+}
