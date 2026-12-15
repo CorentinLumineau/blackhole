@@ -7,6 +7,7 @@ import { GIT_REPO_ENV_VARS } from '../git-env-guard.ts';
 import { withTempGitRepo } from '../test-fixtures.ts';
 import type { ScenarioOutput } from './golden.ts';
 import { normalize } from './normalize.ts';
+import { CHECKOUT_ROOT, SCENARIOS_DIR, listScenarios } from './scenarios.ts';
 
 // Runs one scenario (`e2e/scenarios/<id>/`, ADR-053) in a throwaway git repo: the seed's campaign
 // config and fake forge are copied in, the steps run in order with the `gh` shim first on PATH, and
@@ -26,13 +27,8 @@ export type Step =
 
 export type Scenario = { id: string; forge: 'github'; repo: string; steps: Step[] };
 
-export const CHECKOUT_ROOT = path.resolve(import.meta.dirname, '..', '..', '..');
-export const SCENARIOS_DIR = path.join(CHECKOUT_ROOT, 'e2e', 'scenarios');
+export { CHECKOUT_ROOT, SCENARIOS_DIR, listScenarios };
 const DEFAULT_SHIM_DIR = path.join(CHECKOUT_ROOT, 'e2e', 'bin');
-
-export function listScenarios(scenariosDir: string = SCENARIOS_DIR): string[] {
-  return fs.readdirSync(scenariosDir).filter((id) => fs.existsSync(path.join(scenariosDir, id, 'scenario.json'))).sort();
-}
 
 export function loadScenario(scenarioDir: string): Scenario {
   const file = path.join(scenarioDir, 'scenario.json');

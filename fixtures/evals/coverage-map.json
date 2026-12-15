@@ -1318,6 +1318,18 @@
           "why": "Script-enforced V-code exercised by scripts/verify.enforcement-coverage.test.ts."
         }
       ]
+    },
+    "V-E2E-01": {
+      "tests": [
+        {
+          "path": "scripts/verify.e2e-coverage.test.ts",
+          "needle": "V-E2E-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/e2e-coverage.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/verify.e2e-coverage.test.ts."
+        }
+      ]
     }
   }
 }

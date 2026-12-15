@@ -1,0 +1,192 @@
+// Pure coverage model for the behaviour e2e suite (ADR-053 § Coverage, V-E2E-01). The inventory
+// lists units from their sources of truth; scenario assertions tag the units they cover; the
+// matrix reports one row per unit kind and tier, never an overall percentage. Tag grammar and
+// the unit catalog: e2e/behaviours.md. I/O lives in coverage-inputs.ts.
+
+export const UNIT_KINDS = ['script', 'vcode', 'hook', 'transition', 'behaviour'] as const;
+export type UnitKind = (typeof UNIT_KINDS)[number];
+
+export const UNIT_TIER: Record<UnitKind, string> = {
+  script: 'T2',
+  vcode: 'T2',
+  hook: 'T3',
+  transition: 'T2',
+  behaviour: 'T2',
+};
+
+// A unit is covered only when every case it requires is tagged: a trigger needs its near-miss,
+// a deny needs its allow, so a tag pair cannot be satisfied by one-sided evidence.
+const REQUIRED_CASES: Partial<Record<UnitKind, string[]>> = {
+  vcode: ['trigger', 'near-miss'],
+  hook: ['deny', 'allow'],
+};
+
+export type Unit = { kind: UnitKind; id: string };
+export type Tag = { kind: UnitKind; id: string; case?: string; raw: string; where: string };
+export type Assertion = { covers?: string[]; golden?: string; expect?: unknown };
+export type ScenarioCoverage = {
+  id: string;
+  covers?: unknown;
+  steps?: { run?: string }[];
+  assert?: Assertion[];
+};
+export type Baseline = { version: 1; uncovered: string[] };
+export type Row = { kind: UnitKind; tier: string; total: number; covered: number; uncovered: string[] };
+
+export const unitKey = (u: Unit): string => `${u.kind}:${u.id}`;
+
+export const edgeId = (from: string, to: string): string => `${from}->${to}`;
+
+// `kind:id` or `kind:id#case`; the id of a transition contains `->`, a behaviour id contains `.`.
+export const parseTag = (raw: string, where: string): Tag | null => {
+  const m = /^([a-z]+):([^#\s]+)(?:#([a-z-]+))?$/.exec(raw);
+  if (!m || !(UNIT_KINDS as readonly string[]).includes(m[1])) return null;
+  const kind = m[1] as UnitKind;
+  const required = REQUIRED_CASES[kind];
+  if (required ? !m[3] || !required.includes(m[3]) : m[3] !== undefined) return null;
+  return { kind, id: m[2], case: m[3], raw, where };
+};
+
+// Code cells such as `V-SOLID-01/03` or `V-KISS-01 / V-YAGNI-01` expand to one id per code.
+export const expandVcodeIds = (table: string): string[] => {
+  const ids: string[] = [];
+  for (const line of table.split('\n')) {
+    const cell = /^\|\s*(V-[^|]*?)\s*\|/.exec(line)?.[1];
+    if (!cell) continue;
+    let prefix = '';
+    for (const token of cell.split(/\s*\/\s*/)) {
+      if (/^V-[A-Z0-9]+-\d+$/.test(token)) {
+        ids.push(token);
+        prefix = token.replace(/\d+$/, '');
+      } else if (/^\d+$/.test(token) && prefix) {
+        ids.push(prefix + token);
+      }
+    }
+  }
+  return [...new Set(ids)];
+};
+
+// Script entrypoints: top-level `scripts/*.ts` that are not tests.
+export const scriptIds = (fileNames: string[]): string[] =>
+  fileNames.filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts')).map((f) => f.slice(0, -3)).sort();
+
+// Behaviour ids are the first cell of the `| id | ...` rows of e2e/behaviours.md.
+export const behaviourIds = (catalog: string): string[] =>
+  catalog
+    .split('\n')
+    .map((line) => /^\|\s*([a-z0-9-]+\.[a-z0-9.-]+)\s*\|/.exec(line)?.[1])
+    .filter((id): id is string => Boolean(id));
+
+export const buildInventory = (src: {
+  scripts: string[];
+  vcodes: string[];
+  hooks: string[];
+  transitions: readonly (readonly [string, string])[];
+  behaviours: string[];
+}): Unit[] => [
+  ...src.scripts.map((id) => ({ kind: 'script' as const, id })),
+  ...src.vcodes.map((id) => ({ kind: 'vcode' as const, id })),
+  ...src.hooks.map((id) => ({ kind: 'hook' as const, id })),
+  ...src.transitions.map(([from, to]) => ({ kind: 'transition' as const, id: edgeId(from, to) })),
+  ...src.behaviours.map((id) => ({ kind: 'behaviour' as const, id })),
+];
+
+// Tags come only from assertions: a tag on the scenario, or on an assertion with no golden and
+// no expect, proves nothing and is reported instead of counted.
+export const collectTags = (scenarios: ScenarioCoverage[]): { tags: Tag[]; spawned: Set<string>; problems: string[] } => {
+  const tags: Tag[] = [];
+  const spawned = new Set<string>();
+  const problems: string[] = [];
+  for (const scenario of scenarios) {
+    if (scenario.covers !== undefined) {
+      problems.push(`scenario ${scenario.id}: covers is set on the scenario; tag an assertion instead`);
+    }
+    for (const step of scenario.steps ?? []) if (step.run) spawned.add(step.run);
+    (scenario.assert ?? []).forEach((assertion, i) => {
+      if (!assertion.covers?.length) return;
+      const where = `${scenario.id} assertion ${i + 1}`;
+      if (assertion.golden === undefined && assertion.expect === undefined) {
+        problems.push(`${where}: carries covers but no golden or expect, so it cannot fail`);
+        return;
+      }
+      for (const raw of assertion.covers) {
+        const tag = parseTag(raw, where);
+        if (tag) tags.push(tag);
+        else problems.push(`${where}: malformed tag "${raw}"`);
+      }
+    });
+  }
+  return { tags, spawned, problems };
+};
+
+const isCovered = (unit: Unit, tags: Tag[], spawned: Set<string>): boolean => {
+  if (unit.kind === 'script' && spawned.has(unit.id)) return true;
+  const mine = tags.filter((t) => t.kind === unit.kind && t.id === unit.id);
+  const required = REQUIRED_CASES[unit.kind];
+  return required ? required.every((c) => mine.some((t) => t.case === c)) : mine.length > 0;
+};
+
+export const buildRows = (inventory: Unit[], tags: Tag[], spawned: Set<string>): Row[] =>
+  UNIT_KINDS.map((kind) => {
+    const units = inventory.filter((u) => u.kind === kind);
+    const uncovered = units.filter((u) => !isCovered(u, tags, spawned)).map((u) => unitKey(u));
+    return { kind, tier: UNIT_TIER[kind], total: units.length, covered: units.length - uncovered.length, uncovered };
+  });
+
+// One line per kind x tier row; ids of uncovered units are listed by the baseline, not here.
+export const formatRows = (rows: Row[]): string[] =>
+  rows.map((r) => `${r.kind.padEnd(11)} ${r.tier}  ${r.covered}/${r.total} covered`);
+
+export const baselineFromRows = (rows: Row[]): Baseline => ({
+  version: 1,
+  uncovered: rows.flatMap((r) => r.uncovered).sort(),
+});
+
+// Tag-quality failures: a tag naming no unit, a one-sided pair. `where` names the assertion.
+const tagFailures = (inventory: Unit[], tags: Tag[]): string[] => {
+  const known = new Set(inventory.map(unitKey));
+  const failures: string[] = [];
+  for (const tag of tags) {
+    if (!known.has(`${tag.kind}:${tag.id}`)) failures.push(`${tag.where}: dangling tag "${tag.raw}" names no ${tag.kind} unit`);
+  }
+  for (const [kind, [primary, partner]] of Object.entries(REQUIRED_CASES) as [UnitKind, string[]][]) {
+    const ids = new Set(tags.filter((t) => t.kind === kind).map((t) => t.id));
+    for (const id of ids) {
+      const cases = new Set(tags.filter((t) => t.kind === kind && t.id === id).map((t) => t.case));
+      if (cases.has(primary) && !cases.has(partner)) failures.push(`${kind} ${id}: #${primary} has no #${partner} case`);
+      if (!cases.has(primary) && cases.has(partner)) failures.push(`${kind} ${id}: #${partner} has no #${primary} case`);
+    }
+  }
+  return failures;
+};
+
+// V-E2E-01 growth: the baseline may only shrink, so every entry absent from the base branch's
+// baseline is a failure naming it. Enforced on PRs by scripts/pr-lint.sh, which has the base ref.
+export const baselineGrowth = (base: Baseline, head: Baseline): string[] => {
+  const before = new Set(base.uncovered);
+  return head.uncovered.filter((key) => !before.has(key)).sort().map((key) => `baseline grew: ${key} was not in the base branch baseline`);
+};
+
+// V-E2E-01.
+export const evaluateCoverage = (input: {
+  inventory: Unit[];
+  scenarios: ScenarioCoverage[];
+  baseline: Baseline;
+}): string[] => {
+  const { inventory, scenarios, baseline } = input;
+  const { tags, spawned, problems } = collectTags(scenarios);
+  const rows = buildRows(inventory, tags, spawned);
+  const uncovered = new Set(rows.flatMap((r) => r.uncovered));
+  const accepted = new Set(baseline.uncovered);
+  const failures = [...problems, ...tagFailures(inventory, tags)];
+  for (const key of [...uncovered].sort()) {
+    if (!accepted.has(key)) {
+      const [kind, ...rest] = key.split(':');
+      failures.push(`unmapped ${kind} ${rest.join(':')}: no covering case and not in e2e/coverage-baseline.json`);
+    }
+  }
+  for (const key of [...accepted].sort()) {
+    if (!uncovered.has(key)) failures.push(`baseline lists ${key}, which is covered or no longer a unit; remove it`);
+  }
+  return failures;
+};
