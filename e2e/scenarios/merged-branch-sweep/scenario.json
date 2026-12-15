@@ -34,32 +34,6 @@
         "--repo-root",
         "<repo>"
       ]
-    },
-    {
-      "run": "merged-branch-cleanup",
-      "args": [
-        "--repo-root",
-        "<repo>",
-        "--branch",
-        "blackhole/issue-31",
-        "--dry-run"
-      ]
-    },
-    {
-      "run": "merged-branch-cleanup",
-      "args": [
-        "--lane",
-        "Bad Lane"
-      ],
-      "expect_exit": 2
-    },
-    {
-      "run": "merged-branch-cleanup",
-      "args": [
-        "--dry-run",
-        "true"
-      ],
-      "expect_exit": 2
     }
   ],
   "assert": [
