@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "issues": {
+    "31": {
+      "status": "in-flight",
+      "title": "Parse the retry header",
+      "pr": 41,
+      "touch_paths": [
+        "scripts/retry.ts",
+        "scripts/backoff.ts"
+      ]
+    },
+    "32": {
+      "status": "in-flight",
+      "title": "Back off on retry",
+      "pr": 42,
+      "touch_paths": [
+        "scripts/backoff.ts",
+        "docs/retry.md"
+      ]
+    },
+    "33": {
+      "status": "in-flight",
+      "title": "Cap the retry delay",
+      "pr": 43,
+      "stacked_on": 31,
+      "merge_after": [
+        41
+      ],
+      "touch_paths": [
+        "scripts/retry.ts"
+      ]
+    },
+    "34": {
+      "status": "in-flight",
+      "title": "Document the CLI flags",
+      "pr": 44,
+      "touch_paths": [
+        "docs/cli.md"
+      ]
+    },
+    "35": {
+      "status": "ready",
+      "title": "Jitter the retry delay",
+      "touch_paths": [
+        "scripts/retry.ts"
+      ]
+    },
+    "36": {
+      "status": "ready",
+      "title": "Document the retry flags",
+      "touch_paths": [
+        "docs/flags.md"
+      ]
+    }
+  }
+}

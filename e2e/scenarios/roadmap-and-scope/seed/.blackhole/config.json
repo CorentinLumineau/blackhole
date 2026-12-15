@@ -1,0 +1,1 @@
+{ "repo": "acme/widgets", "forge": "github", "scope_milestone": "v2", "scope_labels": ["backend"], "issue_labels": { "campaign": "blackhole" }, "roadmap": { "enabled": true, "path": ".blackhole/ROADMAP.md" } }

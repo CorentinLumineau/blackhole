@@ -44,7 +44,6 @@
     "script:release-cadence",
     "script:release-policy",
     "script:review-noise-report",
-    "script:roadmap",
     "script:run-context",
     "script:stack-native",
     "script:staged-promotion-sweep",
