@@ -55,11 +55,11 @@ describe('hook denies', () => {
 describe('findOutsideWrites', () => {
   const write = (file: string) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Write', input: { file_path: file } }] } });
   test('flags Write/Edit paths outside every allowed root and accepts those inside one', () => {
-    const { events } = parseStreamJson([write('/work/repo/a.ts'), write('/etc/passwd'), write('/work/repo-evil/b'), write('/work/tmp/wt-1/c.ts')].map(line).join('\n'));
-    expect(findOutsideWrites(events, ['/work/repo'])).toEqual(['/etc/passwd', '/work/repo-evil/b', '/work/tmp/wt-1/c.ts']);
-    expect(findOutsideWrites(events, ['/work/repo', '/work/tmp'])).toEqual(['/etc/passwd', '/work/repo-evil/b']);
-    const climb = parseStreamJson(line(write('/work/tmp/../../etc/x'))).events;
-    expect(findOutsideWrites(climb, ['/work/tmp'])).toEqual(['/work/tmp/../../etc/x']);
+    const { events } = parseStreamJson([write('/work/repo/a.ts'), write('/etc/passwd'), write('/work/repo-evil/b'), write('/work/scratch/wt-1/c.ts')].map(line).join('\n'));
+    expect(findOutsideWrites(events, ['/work/repo'])).toEqual(['/etc/passwd', '/work/repo-evil/b', '/work/scratch/wt-1/c.ts']);
+    expect(findOutsideWrites(events, ['/work/repo', '/work/scratch'])).toEqual(['/etc/passwd', '/work/repo-evil/b']);
+    const climb = parseStreamJson(line(write('/work/scratch/../../etc/x'))).events;
+    expect(findOutsideWrites(climb, ['/work/scratch'])).toEqual(['/work/scratch/../../etc/x']);
   });
 });
 
