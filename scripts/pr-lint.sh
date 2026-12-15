@@ -65,6 +65,15 @@ if [ "$closing" -eq 0 ] && sed -E 's/(closes|fixes|resolves|part of|related to|f
   warn "V-GIT-01: bare or parenthetical '#N' found; it is not an issue link."
 fi
 
+# Golden: a PR that changes a scenario golden names each changed scenario id and why (ADR-053 D1).
+golden_tmp=$(mktemp -d)
+printf '%s\n' "$files" >"$golden_tmp/files"
+printf '%s\n' "$body" >"$golden_tmp/body"
+if ! golden_missing=$(bun run scripts/lib/e2e/golden.ts --files-file "$golden_tmp/files" --body-file "$golden_tmp/body" 2>&1); then
+  err "Golden: $golden_missing"
+fi
+rm -rf "$golden_tmp"
+
 # V-STACK-01: base must be the default branch, or the head of a still-open PR (a live stack).
 if [ "$base" != "$default_branch" ]; then
   open_parent=$(gh api "repos/$REPO/pulls?state=open&head=${REPO%%/*}:$base&per_page=1" -q 'length')

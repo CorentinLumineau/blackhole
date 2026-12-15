@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { createHash } from 'node:crypto';
-import { compareGolden, updateGolden, type ScenarioOutput } from './golden.ts';
+import { compareGolden, findHostDependent, missingGoldenLines, updateGolden, type ScenarioOutput } from './golden.ts';
 import { withTempDir } from '../test-fixtures.ts';
 
 const output = (): ScenarioOutput => ({
@@ -81,5 +81,34 @@ describe('updateGolden', () => {
       expect(() => updateGolden(dir, dirty)).toThrow(/contains a host path/);
       expect(fs.existsSync(path.join(dir, 'golden'))).toBe(false);
     });
+  });
+});
+
+describe('findHostDependent', () => {
+  test('names the line and kind of each leak and ignores clean lines', () => {
+    expect(findHostDependent('clean\n"2026-12-01T10:20:30Z"\n')).toEqual([{ line: 2, name: 'an ISO timestamp' }]);
+    expect(findHostDependent('<ts> <sha:1> <repo>')).toEqual([]);
+  });
+});
+
+describe('missingGoldenLines', () => {
+  const goldens = ['e2e/scenarios/a/golden/queue.json', 'e2e/scenarios/a/golden/trace.json', 'e2e/scenarios/b-2/golden/queue.json'];
+
+  test('no golden change needs no line', () => {
+    expect(missingGoldenLines(['scripts/x.ts', 'e2e/scenarios/a/scenario.json'], 'Closes #1')).toEqual([]);
+  });
+
+  test('each changed scenario id without a line is named once', () => {
+    expect(missingGoldenLines(goldens, 'Closes #1')).toEqual(['a', 'b-2']);
+  });
+
+  test('a Golden line with a reason satisfies its id only', () => {
+    expect(missingGoldenLines(goldens, 'Closes #1\nGolden: a — dispatch now stacks milestone PRs')).toEqual(['b-2']);
+    expect(missingGoldenLines(goldens, 'Golden: a — r1\nGolden: b-2 - r2')).toEqual([]);
+  });
+
+  test('a line without a reason, or for a different id, does not count', () => {
+    expect(missingGoldenLines(['e2e/scenarios/a/golden/queue.json'], 'Golden: a —')).toEqual(['a']);
+    expect(missingGoldenLines(['e2e/scenarios/a/golden/queue.json'], 'Golden: ab — reason')).toEqual(['a']);
   });
 });
