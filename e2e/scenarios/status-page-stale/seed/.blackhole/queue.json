@@ -1,0 +1,13 @@
+{
+  "refreshed_at": "2000-01-01T00:00:00Z",
+  "campaign_started_at": "2025-12-01T00:00:00Z",
+  "issues": {
+    "31": {
+      "title": "feat(api): add a health endpoint",
+      "status": "in-flight",
+      "phase": "review",
+      "pr": 41,
+      "notes": "needs-chef: security, migration"
+    }
+  }
+}
