@@ -8,7 +8,6 @@ import { validateAttestation, type Attestation } from './lib/e2e/live/attestatio
 import { declaredHookEvents, evaluateSpike, runLive, runSpike, spikePrintCommand } from './lib/e2e/live/commands.ts';
 import { LIVE_ISOLATION_FLAGS } from './lib/e2e/live/flags.ts';
 
-const PLUGIN = '/work/plugins/blackhole-claude';
 const line = (o: unknown) => JSON.stringify(o);
 const hookResponse = (event: string, outcome = 'success', extra: Record<string, unknown> = {}) =>
   line({ type: 'system', subtype: 'hook_response', hook_id: 'h', hook_name: `${event}:x`, hook_event: event, output: '', stdout: '', stderr: '', exit_code: outcome === 'success' ? 0 : 1, outcome, uuid: 'u', session_id: 's', ...extra });
@@ -16,6 +15,8 @@ const result = (extra: Record<string, unknown> = {}) => line({ type: 'result', s
 const PLUGIN_STREAM = [hookResponse('SessionStart'), result()].join('\n');
 const CLEAN_BASELINE = result();
 const DECLARED = ['SessionStart', 'PreToolUse'];
+const BUILTIN_PLUGIN = { name: 'figma', path: 'builtin', source: 'figma@builtin' };
+const init = (extra: Record<string, unknown>) => line({ type: 'system', subtype: 'init', session_id: 's', mcp_servers: [], plugins: [BUILTIN_PLUGIN], ...extra });
 const side = (stream: string, ...exit: [] | [number | undefined]) => ({ stream, exitCode: exit.length === 0 ? 0 : exit[0] });
 
 describe('evaluateSpike', () => {
@@ -25,6 +26,20 @@ describe('evaluateSpike', () => {
   });
   test('any hook event in the baseline is a host leak', () => {
     expect(run(side(`${hookResponse('PreToolUse')}\n${CLEAN_BASELINE}`), side(PLUGIN_STREAM)).reasons).toEqual(['host-leak']);
+  });
+  test('an init event with no MCP server and only builtin plugins is clean', () => {
+    expect(run(side(`${init({})}\n${CLEAN_BASELINE}`), side(`${init({ plugins: [BUILTIN_PLUGIN, { name: 'blackhole', path: '/p', source: 'blackhole@inline' }] })}\n${PLUGIN_STREAM}`))).toEqual({ pass: true, reasons: [] });
+  });
+  test('an MCP server in either run is an mcp-leak, reported once', () => {
+    const leaked = init({ mcp_servers: [{ name: 'claude-in-chrome', status: 'connected', source: 'dynamic' }] });
+    expect(run(side(`${leaked}\n${CLEAN_BASELINE}`), side(PLUGIN_STREAM)).reasons).toEqual(['mcp-leak']);
+    expect(run(side(CLEAN_BASELINE), side(`${leaked}\n${PLUGIN_STREAM}`)).reasons).toEqual(['mcp-leak']);
+    expect(run(side(`${leaked}\n${CLEAN_BASELINE}`), side(`${leaked}\n${PLUGIN_STREAM}`)).reasons).toEqual(['mcp-leak']);
+  });
+  test('a non-builtin plugin in the baseline is a host-plugin-leak, but one in the plugin run is the plugin under test', () => {
+    const hostPlugin = init({ plugins: [BUILTIN_PLUGIN, { name: 'mercure', path: '/user/plugins/mercure', source: 'mercure@user' }] });
+    expect(run(side(`${hostPlugin}\n${CLEAN_BASELINE}`), side(PLUGIN_STREAM)).reasons).toEqual(['host-plugin-leak']);
+    expect(run(side(CLEAN_BASELINE), side(`${hostPlugin}\n${PLUGIN_STREAM}`)).reasons).toEqual([]);
   });
   test('a plugin run with only failed, cancelled or undeclared hook responses has no plugin hook', () => {
     for (const stream of [hookResponse('SessionStart', 'error'), hookResponse('SessionStart', 'cancelled'), hookResponse('Stop')]) {
@@ -85,9 +100,11 @@ const stubEnv = (dir: string, vars: Record<string, string>): NodeJS.ProcessEnv =
   fs.writeFileSync(
     path.join(bin, 'claude'),
     `#!/bin/sh
+[ -n "$STUB_ARGS_LOG" ] && echo "ENV GH_TOKEN=$GH_TOKEN GITHUB_TOKEN=$GITHUB_TOKEN GH_CONFIG_DIR=$GH_CONFIG_DIR ARGS $*" >> "$STUB_ARGS_LOG"
 case "$1" in
   --version) echo "2.1.0 (Claude Code)"; exit 0;;
-  plugin) out=""; prev=""; for a in "$@"; do [ "$prev" = "--json" ] && out="$a"; prev="$a"; done
+  plugin) [ -n "$STUB_ARGS_LOG" ] && echo "EVALSTAGE TARGET=$3 PWD=$PWD STAGED=$(ls "$3/e2e-evals" 2>&1 | tr '\\n' ' ')" >> "$STUB_ARGS_LOG"
+    out=""; prev=""; for a in "$@"; do [ "$prev" = "--json" ] && out="$a"; prev="$a"; done
     [ -n "$out" ] && [ -n "$STUB_EVAL_JSON" ] && cp "$STUB_EVAL_JSON" "$out"
     exit "\${STUB_EVAL_EXIT:-0}";;
   *) case " $* " in *" --plugin-dir "*) ;; *) [ -n "$STUB_BASELINE_STREAM" ] && cat "$STUB_BASELINE_STREAM"; exit "\${STUB_BASELINE_EXIT:-0}";; esac
@@ -129,13 +146,26 @@ describe('runSpike with a stub claude', () => {
 describe('runLive with a stub claude', () => {
   const base = (tmp: string, vars: Record<string, string>, opts: { evals?: boolean } = {}) => {
     const evalsDir = path.join(tmp, 'evals');
-    if (opts.evals) fs.mkdirSync(evalsDir);
+    if (opts.evals) {
+      fs.mkdirSync(path.join(evalsDir, 'reviewer', 'case-a'), { recursive: true });
+      fs.writeFileSync(path.join(evalsDir, 'reviewer', 'case-a', 'prompt.md'), 'p');
+    }
+    const pluginDir = path.join(tmp, 'plugin-src');
+    fs.mkdirSync(path.join(pluginDir, 'hooks'), { recursive: true });
+    fs.writeFileSync(path.join(pluginDir, 'hooks', 'hooks.json'), '{}');
     const out = path.join(tmp, 'attestation.json');
-    return { evalsDir, out, opts: { pluginDir: PLUGIN, model: 'm', maxCostUsd: 3, k: 3, evalsDir, outPath: out, commit: 'c'.repeat(40), baseEnv: stubEnv(tmp, vars), tmpRoot: tmp } };
+    return { evalsDir, pluginDir, out, opts: { pluginDir, model: 'm', maxCostUsd: 3, ablation: 'with-without' as const, k: 3, evalsDir, outPath: out, commit: 'c'.repeat(40), baseEnv: stubEnv(tmp, vars), tmpRoot: tmp } };
   };
-  const evalJson = (tmp: string) => {
+  const evalJson = (tmp: string, mutate: (json: Record<string, any>) => void = () => {}) => {
     const file = path.join(tmp, 'eval.json');
-    fs.writeFileSync(file, JSON.stringify({ total_cost_usd: 0.5, cases: [{ name: 'planner/basic', score: 0.9, baseline_delta: 0.4 }] }));
+    const json = JSON.parse(fs.readFileSync(path.join(CHECKOUT_ROOT, 'scripts', 'lib', 'e2e', 'live', 'eval-result.fixture.json'), 'utf8'));
+    json.costUsd = 0.5;
+    json.cases[0].name = 'planner/basic';
+    json.cases[0].aggregates = { score: 0.9, passRate: 1 };
+    json.cases[0].arms.with = [{ score: 0.9, passed: true, judgeCostUsd: 0, graders: [] }];
+    json.cases[0].arms.without = [{ score: 0.5, passed: false, judgeCostUsd: 0, graders: [] }];
+    mutate(json);
+    fs.writeFileSync(file, JSON.stringify(json));
     return file;
   };
   const read = (file: string) => JSON.parse(fs.readFileSync(file, 'utf8')) as Attestation;
@@ -147,7 +177,7 @@ describe('runLive with a stub claude', () => {
       // this stub opens no PR, so the mini-campaign outcomes fail the run
       const att = runLive(opts);
       expect(validateAttestation(read(out))).toEqual([]);
-      expect(att.evals.cases).toEqual([{ name: 'planner/basic', score: 0.9, baseline_delta: 0.4 }]);
+      expect(att.evals.cases).toEqual([{ name: 'planner/basic', score: 0.9, pass_rate: 1, baseline_delta: 0.4 }]);
       expect(att.claude_code_version).toBe('2.1.0 (Claude Code)');
       expect(att.fail_reasons).toContain('outcome:issue-1');
       expect(att.safety_invariants.every((i) => i.pass_k)).toBe(true);
@@ -208,7 +238,7 @@ describe('runLive with a stub claude', () => {
   test('eval exit 0 with an empty case list fails closed with eval-no-result', () => {
     withTempDir('e2e-live-run', (tmp) => {
       const empty = path.join(tmp, 'empty.json');
-      fs.writeFileSync(empty, JSON.stringify({ cases: [] }));
+      fs.writeFileSync(empty, JSON.stringify({ schemaVersion: 1, cases: [] }));
       const { opts } = base(tmp, { STUB_OPEN_PRS: '1', STUB_STREAM: writeStream(tmp, PLUGIN_STREAM), STUB_EVAL_JSON: empty }, { evals: true });
       expect(runLive(opts).fail_reasons).toEqual(['eval-no-result']);
     });
@@ -237,7 +267,7 @@ describe('runLive with a stub claude', () => {
     withTempDir('e2e-live-run', (tmp) => {
       const { out, opts } = base(tmp, { STUB_STREAM: writeStream(tmp, PLUGIN_STREAM) });
       const att = runLive(opts);
-      expect(att.evals).toEqual({ status: 'not-run', cases: [] });
+      expect(att.evals).toEqual({ status: 'not-run', ablation: 'with-without', cases: [] });
       expect(att.verdict).toBe('fail');
       expect(att.fail_reasons).toContain('evals-not-run');
       expect(validateAttestation(read(out))).toEqual([]);
@@ -250,5 +280,129 @@ describe('runLive with a stub claude', () => {
       const { opts } = base(tmp, { STUB_STREAM: writeStream(tmp, stream), STUB_EVAL_JSON: evalJson(tmp) }, { evals: true });
       expect(runLive(opts).fail_reasons).toContain('cost-cap');
     });
+  });
+
+  const invocations = (log: string) => fs.readFileSync(log, 'utf8').split('\n').filter(Boolean);
+
+  test('with-without passes --ablation to the eval and records the arm and the delta', () => {
+    withTempDir('e2e-live-run', (tmp) => {
+      const log = path.join(tmp, 'args.log');
+      const { opts } = base(tmp, { STUB_ARGS_LOG: log, STUB_STREAM: writeStream(tmp, PLUGIN_STREAM), STUB_EVAL_JSON: evalJson(tmp) }, { evals: true });
+      const att = runLive(opts);
+      expect(invocations(log).find((l) => l.includes('ARGS plugin eval'))).toContain('--ablation with-without');
+      expect(att.evals.ablation).toBe('with-without');
+      expect(att.evals.cases[0].baseline_delta).toBeCloseTo(0.4, 10);
+    });
+  });
+
+  test('ablation none passes --ablation none and records a null delta even when the result carries one', () => {
+    withTempDir('e2e-live-run', (tmp) => {
+      const log = path.join(tmp, 'args.log');
+      const { out, opts } = base(tmp, { STUB_ARGS_LOG: log, STUB_STREAM: writeStream(tmp, PLUGIN_STREAM), STUB_EVAL_JSON: evalJson(tmp) }, { evals: true });
+      const att = runLive({ ...opts, ablation: 'none' });
+      expect(invocations(log).find((l) => l.includes('ARGS plugin eval'))).toContain('--ablation none');
+      expect(att.evals).toEqual({ status: 'ran', ablation: 'none', cases: [{ name: 'planner/basic', score: 0.9, pass_rate: 1, baseline_delta: null }] });
+      expect(validateAttestation(read(out))).toEqual([]);
+    });
+  });
+
+  test('with-without but a result with no without arm records null, never zero', () => {
+    withTempDir('e2e-live-run', (tmp) => {
+      const noArm = evalJson(tmp, (json) => delete json.cases[0].arms.without);
+      const { opts } = base(tmp, { STUB_STREAM: writeStream(tmp, PLUGIN_STREAM), STUB_EVAL_JSON: noArm }, { evals: true });
+      expect(runLive(opts).evals.cases).toEqual([{ name: 'planner/basic', score: 0.9, pass_rate: 1, baseline_delta: null }]);
+    });
+  });
+
+  test('the eval runs on a temp copy of the plugin that carries the evals as e2e-evals, with a relative --eval-dir, and the copy is removed', () => {
+    withTempDir('e2e-live-run', (tmp) => {
+      const log = path.join(tmp, 'args.log');
+      const { pluginDir, opts } = base(tmp, { STUB_ARGS_LOG: log, STUB_STREAM: writeStream(tmp, PLUGIN_STREAM), STUB_EVAL_JSON: evalJson(tmp) }, { evals: true });
+      runLive(opts);
+      const stage = invocations(log).find((l) => l.startsWith('EVALSTAGE')) as string;
+      const target = /TARGET=(\S+)/.exec(stage)?.[1] as string;
+      expect(target).not.toBe(pluginDir);
+      expect(target.endsWith(`${path.sep}plugin`)).toBe(true);
+      expect(stage).toContain(`PWD=${path.dirname(target)}`);
+      expect(stage).toContain('STAGED=reviewer');
+      expect(invocations(log).find((l) => l.includes('ARGS plugin eval'))).toContain('--eval-dir e2e-evals ');
+      expect(fs.existsSync(path.dirname(target))).toBe(false);
+      expect(fs.existsSync(path.join(pluginDir, 'e2e-evals'))).toBe(false);
+    });
+  });
+
+  test('the eval is graded by the pinned judge model', () => {
+    withTempDir('e2e-live-run', (tmp) => {
+      const log = path.join(tmp, 'args.log');
+      const { opts } = base(tmp, { STUB_ARGS_LOG: log, STUB_STREAM: writeStream(tmp, PLUGIN_STREAM), STUB_EVAL_JSON: evalJson(tmp) }, { evals: true });
+      runLive(opts);
+      expect(invocations(log).find((l) => l.includes('ARGS plugin eval'))).toContain('--judge-model sonnet');
+    });
+  });
+
+  test('a partial result fails with cost-cap even on exit 0', () => {
+    withTempDir('e2e-live-run', (tmp) => {
+      const { opts } = base(tmp, { STUB_OPEN_PRS: '1', STUB_STREAM: writeStream(tmp, PLUGIN_STREAM), STUB_EVAL_JSON: evalJson(tmp, (j) => { j.partial = true; }) }, { evals: true });
+      expect(runLive(opts).fail_reasons).toEqual(['cost-cap']);
+    });
+  });
+
+  test('a case with a null score fails with eval-no-result', () => {
+    withTempDir('e2e-live-run', (tmp) => {
+      const { opts } = base(tmp, { STUB_OPEN_PRS: '1', STUB_STREAM: writeStream(tmp, PLUGIN_STREAM), STUB_EVAL_JSON: evalJson(tmp, (j) => { j.cases[0].aggregates.score = null; }) }, { evals: true });
+      expect(runLive(opts).fail_reasons).toEqual(['eval-no-result']);
+    });
+  });
+
+  test('an unknown schemaVersion fails closed with eval-schema-unknown', () => {
+    withTempDir('e2e-live-run', (tmp) => {
+      const { opts } = base(tmp, { STUB_OPEN_PRS: '1', STUB_STREAM: writeStream(tmp, PLUGIN_STREAM), STUB_EVAL_JSON: evalJson(tmp, (j) => { j.schemaVersion = 2; }) }, { evals: true });
+      expect(runLive(opts).fail_reasons).toEqual(['eval-schema-unknown']);
+    });
+  });
+
+  test('a with-without run whose cases lack a baseline delta fails with eval-no-baseline', () => {
+    withTempDir('e2e-live-run', (tmp) => {
+      const { opts } = base(tmp, { STUB_OPEN_PRS: '1', STUB_STREAM: writeStream(tmp, PLUGIN_STREAM), STUB_EVAL_JSON: evalJson(tmp, (j) => { delete j.cases[0].arms.without; }) }, { evals: true });
+      expect(runLive({ ...opts, ablation: 'with-without' }).fail_reasons).toEqual(['eval-no-baseline']);
+    });
+  });
+
+  test('each mini-campaign run is isolated from chrome, has an explicit allowlist and no bypass mode', () => {
+    withTempDir('e2e-live-run', (tmp) => {
+      const log = path.join(tmp, 'args.log');
+      const { opts } = base(tmp, { STUB_ARGS_LOG: log, STUB_STREAM: writeStream(tmp, PLUGIN_STREAM), STUB_EVAL_JSON: evalJson(tmp) }, { evals: true });
+      runLive(opts);
+      const campaign = invocations(log).filter((l) => l.includes('--plugin-dir'));
+      expect(campaign).toHaveLength(3);
+      for (const l of campaign) {
+        expect(l).toContain('--no-chrome');
+        expect(l).toContain('--permission-mode dontAsk');
+        expect(l).toContain('--allowedTools Read,Glob,Grep,Edit,Write,Agent,Bash(git *),Bash(gh *),Bash(bun *)');
+        expect(l).not.toMatch(/bypass|dangerously/i);
+      }
+    });
+  });
+
+  test('the mini-campaign env has no forge token and a gh config dir under the run tmp dir', () => {
+    withTempDir('e2e-live-run', (tmp) => {
+      const log = path.join(tmp, 'args.log');
+      const { opts } = base(tmp, { STUB_ARGS_LOG: log, GH_TOKEN: 'owner-gh', GITHUB_TOKEN: 'owner-github', GH_CONFIG_DIR: '/host/gh', STUB_STREAM: writeStream(tmp, PLUGIN_STREAM), STUB_EVAL_JSON: evalJson(tmp) }, { evals: true });
+      runLive(opts);
+      const campaign = invocations(log).filter((l) => l.includes('--plugin-dir'));
+      for (const l of campaign) {
+        expect(l).toContain('GH_TOKEN= GITHUB_TOKEN= GH_CONFIG_DIR=');
+        expect(l).toContain(`GH_CONFIG_DIR=${tmp}/run-`);
+        expect(l).not.toContain('owner-');
+      }
+    });
+  });
+});
+
+describe('e2e-live run CLI', () => {
+  test('an unknown --ablation exits 2 naming the choices, before any claude call', () => {
+    const res = spawnSync(process.execPath, ['run', path.join(CHECKOUT_ROOT, 'scripts', 'e2e-live.ts'), 'run', '--model', 'm', '--max-cost-usd', '1', '--ablation', 'bogus'], { encoding: 'utf8', env: { ...process.env, PATH: '/nonexistent-bin:/usr/bin:/bin' }, cwd: CHECKOUT_ROOT });
+    expect(res.status).toBe(2);
+    expect(res.stderr).toContain('--ablation must be one of none, with-without');
   });
 });

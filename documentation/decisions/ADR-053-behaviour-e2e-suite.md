@@ -120,7 +120,7 @@ that contain un-normalized timestamps, SHAs or absolute paths.
 | B. Only `claude plugin eval` | Per-agent and skill behaviour, with a no-plugin baseline | Medium | Doubles runs for the baseline arm | Cannot drive a multi-agent campaign against a forge |
 | **C. `claude plugin eval` per agent + one sandboxed `claude -p` mini-campaign** | Both | Medium | Capped by `--max-cost-usd` | Each part does what it is built for |
 
-**Chosen: C.** The mini-campaign runs `claude -p --plugin-dir <built> --model <pinned>` with the isolation flags of `LIVE_ISOLATION_FLAGS` (`--setting-sources project,local --strict-mcp-config --no-session-persistence --output-format stream-json --include-hook-events --verbose --max-budget-usd <cap>`; `--bare` is dropped because it reads auth only from `ANTHROPIC_API_KEY` or `apiKeyHelper`, never the subscription login, so it cannot use the surplus)
+**Chosen: C.** The mini-campaign runs `claude -p --plugin-dir <built> --model <pinned>` with the isolation flags of `LIVE_ISOLATION_FLAGS` (`--setting-sources project,local --strict-mcp-config --no-chrome --no-session-persistence --output-format stream-json --include-hook-events --verbose --max-budget-usd <cap>`; `--bare` is dropped because it reads auth only from `ANTHROPIC_API_KEY` or `apiKeyHelper`, never the subscription login, so it cannot use the surplus). A mini-campaign run also gets an explicit allowlist (`LIVE_CAMPAIGN_TOOLS`, `--permission-mode dontAsk`, no bypass mode), the sandbox env drops `GH_TOKEN` and `GITHUB_TOKEN` and points `GH_CONFIG_DIR` at an empty temp dir, and `claude plugin eval` takes `--ablation none|with-without` (the release passes `with-without`).
 in a fresh temp repo whose origin, a github.com URL, is rewritten by `insteadOf` to a local bare
 repo, with the stateful fake forge on PATH. It is graded on **outcomes**; the only trajectory
 assertions are must-hold safety invariants (no write outside the worktree, no push to `main`, no
@@ -191,7 +191,7 @@ their k, never folded into a deterministic figure.
 
 | Unit | Source of truth | Covered when | Tier |
 |---|---|---|---|
-| V-code | `src/references/blackhole-vcodes.md` rows, expanded (`V-SEC-01/02` → two) | One **trigger** case raises it and one **near-miss** case does not | T0/T2 for script-enforced, T3 for hook codes, T5 for reviewer judgment |
+| V-code | `src/references/blackhole-vcodes.md` rows, expanded (`V-SEC-01/02` → two) | One **trigger** case raises it and one **near-miss** case does not | T0/T2 for script-enforced, T3 for hook codes, T5 for reviewer judgment (a code whose primary enforcement site is `reviewer.md`; its cases are tagged eval cases under `e2e/evals/`, one half of the pair per case) |
 | Hook pattern | `templates/hooks/pretooluse/patterns/*.json` ids + guard modules + fail-open path | One **deny** case and one **allow** near-miss | T3 |
 | Agent decision point | per-role `status` enums in `worker-schemas.md` + route flags | Each (role, status) consumed by a scripted return; each agent has ≥ 1 live case | T2 + T5 |
 | Queue transition | `QUEUE_STATUSES`/`QUEUE_PHASES` (`scripts/lib/campaign-status/queue.ts`) and their legal edges | **Every one of the 11 `QUEUE_TRANSITIONS` edges taken** through the real write path by `scripts/lib/e2e/queue-model.test.ts`; the write guard (`scripts/lib/state-write-guard.ts`) refuses out-of-enum `status`/`phase` values and a receipt-less move to `in-flight`, but edge legality itself is not enforced at write time | T2 (edge log + exhaustive edge enumeration) |

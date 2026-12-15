@@ -10,6 +10,7 @@ import {
   expandVcodeIds,
   formatRows,
   parseTag,
+  reviewerVcodeIds,
   scriptIds,
   type Baseline,
   type ScenarioCoverage,
@@ -176,5 +177,72 @@ describe('source parsers', () => {
     for (const edge of QUEUE_TRANSITIONS) for (const status of edge) expect(QUEUE_STATUSES).toContain(status);
     for (const [from] of QUEUE_TRANSITIONS) expect(['merged', 'closed']).not.toContain(from);
     expect(new Set(QUEUE_TRANSITIONS.map(([f, t]) => `${f}>${t}`)).size).toBe(QUEUE_TRANSITIONS.length);
+  });
+});
+
+describe('T5 reviewer-judgment codes', () => {
+  const table = [
+    '| V-SOLID-01/03 | x | BLOCK | reviewer.md § Code Quality |',
+    '| V-DRY-02/03 | x | WARN | reviewer.md § Code Quality |',
+    '| V-E2E-01 | x | BLOCK | scripts/checks/e2e-coverage.check.ts |',
+    '| V-GIT-01 | x | BLOCK | merge-gate.md § 6 (reviewer.md also checks) |',
+    '| Code | Rule | Severity | Primary enforcement site |',
+  ].join('\n');
+  const t5 = buildInventory({
+    scripts: [],
+    vcodes: ['V-AAA-01', 'V-BBB-01'],
+    reviewerVcodes: ['V-BBB-01'],
+    hooks: [],
+    transitions: [],
+    behaviours: [],
+  });
+  const evalCase = (covers: string[], over: Partial<ScenarioCoverage> = {}): ScenarioCoverage => ({
+    id: 'evals/reviewer/c1',
+    tier: 'T5',
+    assert: [{ covers, golden: 'graders/criteria.md' }],
+    ...over,
+  });
+
+  test('reviewerVcodeIds takes the codes whose primary enforcement site starts with reviewer.md', () => {
+    expect(reviewerVcodeIds(table)).toEqual(['V-SOLID-01', 'V-SOLID-03', 'V-DRY-02', 'V-DRY-03']);
+  });
+
+  test('a reviewer-judgment code is a T5 unit and gets its own vcode row', () => {
+    const lines = formatRows(buildRows(t5, [], new Set()));
+    expect(lines).toContain('vcode       T2  0/1 covered');
+    expect(lines).toContain('vcode       T5  0/1 covered');
+    expect(lines.filter((l) => l.startsWith('vcode'))).toHaveLength(2);
+  });
+
+  test('a kind with no tier split keeps its single default row', () => {
+    expect(formatRows(buildRows(inventory, [], new Set())).filter((l) => l.startsWith('vcode'))).toEqual(['vcode       T2  0/1 covered']);
+  });
+
+  test('an eval case tagging only #trigger leaves the unit uncovered without a pair failure', () => {
+    const { tags, spawned, problems } = collectTags([evalCase(['vcode:V-BBB-01#trigger'])]);
+    expect(problems).toEqual([]);
+    expect(buildRows(t5, tags, spawned).find((r) => r.kind === 'vcode' && r.tier === 'T5')?.uncovered).toEqual(['vcode:V-BBB-01']);
+    const baseline: Baseline = { version: 1, uncovered: ['vcode:V-AAA-01', 'vcode:V-BBB-01'] };
+    expect(evaluateCoverage({ inventory: t5, scenarios: [evalCase(['vcode:V-BBB-01#trigger'])], baseline })).toEqual([]);
+  });
+
+  test('a trigger from an eval and a near-miss from an eval cover the unit and the baseline entry must go', () => {
+    const scenarios = [evalCase(['vcode:V-BBB-01#trigger']), evalCase(['vcode:V-BBB-01#near-miss'], { id: 'evals/reviewer/c2' })];
+    const baseline: Baseline = { version: 1, uncovered: ['vcode:V-AAA-01', 'vcode:V-BBB-01'] };
+    expect(evaluateCoverage({ inventory: t5, scenarios, baseline })).toEqual(['baseline lists vcode:V-BBB-01, which is covered or no longer a unit; remove it']);
+  });
+
+  test('a scenario-sourced one-sided pair still fails', () => {
+    const only = scenario({ assert: [assertion(['vcode:V-BBB-01#trigger'])] });
+    expect(evaluateCoverage({ inventory: t5, scenarios: [only], baseline: { version: 1, uncovered: ['vcode:V-AAA-01', 'vcode:V-BBB-01'] } })).toContain('vcode V-BBB-01: #trigger has no #near-miss case');
+  });
+
+  test('an eval tag naming no unit is dangling, and a graderless eval assertion cannot fail', () => {
+    const baseline: Baseline = { version: 1, uncovered: ['vcode:V-AAA-01', 'vcode:V-BBB-01'] };
+    expect(evaluateCoverage({ inventory: t5, scenarios: [evalCase(['vcode:V-ZZZ-01#trigger'])], baseline })).toEqual([
+      'evals/reviewer/c1 assertion 1: dangling tag "vcode:V-ZZZ-01#trigger" names no vcode unit',
+    ]);
+    const bare = evalCase([], { assert: [{ covers: ['vcode:V-BBB-01#trigger'] }] });
+    expect(evaluateCoverage({ inventory: t5, scenarios: [bare], baseline })).toEqual(['evals/reviewer/c1 assertion 1: carries covers but no golden or expect, so it cannot fail']);
   });
 });

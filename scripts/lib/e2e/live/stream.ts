@@ -72,3 +72,19 @@ export function findOutsideWrites(events: StreamEvent[], workDir: string): strin
 export function findResult(events: StreamEvent[]): StreamEvent | undefined {
   return [...events].reverse().find((e) => e.type === 'result');
 }
+
+/** The `system/init` event, when the stream has one. */
+const initEvent = (events: StreamEvent[]): StreamEvent | undefined => events.find((e) => e.type === 'system' && e.subtype === 'init');
+
+const entries = (value: unknown): Record<string, unknown>[] =>
+  Array.isArray(value) ? value.filter((v): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)) : [];
+
+/** Names of the MCP servers the run loaded, from `init.mcp_servers`. */
+export const initMcpServers = (events: StreamEvent[]): string[] => entries(initEvent(events)?.mcp_servers).map((s) => String(s.name ?? 'unnamed'));
+
+// A builtin plugin reports `path: "builtin"` and a source ending `@builtin`; either field saying otherwise makes it a host plugin.
+const isBuiltinPlugin = (p: Record<string, unknown>): boolean => p.path === 'builtin' && typeof p.source === 'string' && p.source.endsWith('@builtin');
+
+/** Names of the non-builtin plugins the run loaded, from `init.plugins`. */
+export const initHostPlugins = (events: StreamEvent[]): string[] =>
+  entries(initEvent(events)?.plugins).filter((p) => !isBuiltinPlugin(p)).map((p) => String(p.name ?? 'unnamed'));

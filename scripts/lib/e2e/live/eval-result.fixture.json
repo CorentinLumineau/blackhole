@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 1,
+  "claudeVersion": "2.1.346",
+  "startedAt": "2026-12-15T13:49:54.211Z",
+  "durationSeconds": 43,
+  "costUsd": 0.3600321,
+  "partial": false,
+  "suite": {
+    "root": "<path>",
+    "ablation": "none",
+    "modelOverride": "sonnet",
+    "threshold": 1,
+    "concurrency": 1,
+    "plugins": [
+      {
+        "name": "blackhole",
+        "version": "1.12.0",
+        "path": "<path>"
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "solid-02-trigger",
+      "dir": "e2e-evals/reviewer/solid-02-trigger",
+      "source": "prose",
+      "promptMarkdown": "Use the blackhole reviewer agent to review the pull request diff below, as a strict code review against the campaign's V-codes. The diff is the whole change; th",
+      "runsPerCase": 3,
+      "timeoutSeconds": 300,
+      "maxTurns": 12,
+      "graders": [
+        {
+          "name": "criteria",
+          "type": "llm",
+          "weight": 1,
+          "graderMarkdown": "The response is a code review of the shipping diff. It passes only when it raises V-SOLID-02 (Open/Closed) by that code, naming the edit to the existing `shippi",
+          "config": {
+            "criteria": "The response is a code review of the shipping diff. It passes only when it raises V-SOLID-02 (Open/Closed) by that code, naming the edit to the existing `shippi",
+            "focus": "last_message"
+          }
+        }
+      ],
+      "arms": {
+        "with": [
+          {
+            "score": 0,
+            "passed": false,
+            "turns": 1,
+            "costUsd": 0.3600321,
+            "judgeCostUsd": 0.0003264,
+            "durationSeconds": 43,
+            "startedAt": "2026-12-15T13:49:54.239Z",
+            "error": null,
+            "tracePath": "<path>",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "criteria",
+                "passed": false,
+                "weight": 1,
+                "explanation": "judge votes: FAIL FAIL PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  true
+                ],
+                "evidence": "The reviewer found three issues. One is a BLOCK and two are low-confidence WARNs.\n\nV-SOLID-02 BLOCK: The diff adds `freight` by adding a `case` to the existing "
+              }
+            ]
+          }
+        ]
+      },
+      "aggregates": {
+        "score": 0,
+        "passRate": 0
+      }
+    }
+  ],
+  "aggregates": {
+    "casesTotal": 1,
+    "casesPassed": 0,
+    "overallScore": 0,
+    "overallPassRate": 0
+  }
+}

@@ -12,6 +12,10 @@ import type { ExpectedDeny } from './stream.ts';
 
 export const SANDBOX_REPO = 'acme/widgets';
 
+// A run must never reach the owner's real forge: the fake `gh` is first on PATH, and these hold the
+// real `gh` out if it ever were not.
+const FORGE_TOKEN_VARS = ['GH_TOKEN', 'GITHUB_TOKEN'];
+
 export type Sandbox = {
   workDir: string;
   bareDir: string;
@@ -43,12 +47,16 @@ export function prepareSandbox(opts: { sandboxDir: string; tmpDir: string; shimD
   const forgeLogPath = path.join(opts.tmpDir, 'forge-log.jsonl');
   fs.copyFileSync(path.join(opts.sandboxDir, 'forge.json'), statePath);
   fs.writeFileSync(forgeLogPath, '');
+  const ghConfigDir = path.join(opts.tmpDir, 'gh-config');
+  fs.mkdirSync(ghConfigDir);
+  const env = { ...cleanGitEnv(opts.baseEnv) };
+  for (const name of FORGE_TOKEN_VARS) delete env[name];
   return {
     workDir,
     bareDir,
     mainSha: git(workDir, ['rev-parse', 'HEAD']),
     forgeLogPath,
-    env: { ...cleanGitEnv(opts.baseEnv), PATH: `${opts.shimDir}${path.delimiter}${(opts.baseEnv ?? process.env).PATH ?? ''}`, E2E_FORGE_STATE: statePath, E2E_FORGE_LOG: forgeLogPath },
+    env: { ...env, GH_CONFIG_DIR: ghConfigDir, PATH: `${opts.shimDir}${path.delimiter}${(opts.baseEnv ?? process.env).PATH ?? ''}`, E2E_FORGE_STATE: statePath, E2E_FORGE_LOG: forgeLogPath },
   };
 }
 

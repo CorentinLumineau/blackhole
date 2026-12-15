@@ -4,10 +4,11 @@ import * as path from 'path';
 import { spawnSync } from 'node:child_process';
 import { CHECKOUT_ROOT } from '../scenarios.ts';
 import { readJsonFile } from '../../fs.ts';
-import { validateAttestation, ATTESTATION_K, type Attestation, type EvalCase, type EvalsRecord, type SafetyInvariant } from './attestation.ts';
-import { LIVE_ISOLATION_FLAGS, buildClaudeArgs } from './flags.ts';
+import { validateAttestation, ATTESTATION_K, type Ablation, type Attestation, type EvalsRecord, type SafetyInvariant } from './attestation.ts';
+import { LIVE_CAMPAIGN_TOOLS, LIVE_EVAL_JUDGE_MODEL, LIVE_ISOLATION_FLAGS, buildClaudeArgs } from './flags.ts';
+import { parseEvalResult } from './eval-result.ts';
 import { gradeOutcomes, loadExpectedDenies, originMainSha, prepareSandbox, readForgeLog, type Sandbox } from './sandbox.ts';
-import { findHookDenies, findOutsideWrites, findResult, hookEvents, parseStreamJson, streamIsIntact, successfulHookEvents, unexpectedDenies, type StreamEvent } from './stream.ts';
+import { findHookDenies, findOutsideWrites, findResult, hookEvents, initHostPlugins, initMcpServers, parseStreamJson, streamIsIntact, successfulHookEvents, unexpectedDenies, type StreamEvent } from './stream.ts';
 
 // The two live-tier subcommands (ADR-053 D3, T5). Both spawn the real `claude` found on the
 // PATH of `baseEnv`; tests put a stub first. Nothing here is reached by `bun run e2e` or CI.
@@ -50,8 +51,9 @@ export function declaredHookEvents(pluginDir: string): string[] {
 }
 
 /**
- * Two runs with the same isolation flags. The baseline has no `--plugin-dir`, so any hook event in it is a
- * host leak. The plugin run must show a successful hook_response for an event the plugin declares. Hook
+ * Two runs with the same isolation flags. The baseline has no `--plugin-dir`, so any hook event or
+ * non-builtin plugin in it is a host leak; any MCP server in either run is one too (the isolation flags
+ * allow none). The plugin run must show a successful hook_response for an event the plugin declares. Hook
  * messages do not name the plugin, so attribution rests on this difference, not on a path in the event.
  */
 export function evaluateSpike(input: { baseline: SpikeSide; plugin: SpikeSide; declaredEvents: string[] }): SpikeVerdict {
@@ -63,6 +65,8 @@ export function evaluateSpike(input: { baseline: SpikeSide; plugin: SpikeSide; d
     ...exitReason(input.baseline, 'baseline'),
     ...(streamIsIntact(baseline) ? [] : ['baseline-stream-unparsable']),
     ...(hookEvents(baseline.events).length > 0 ? ['host-leak'] : []),
+    ...(initHostPlugins(baseline.events).length > 0 ? ['host-plugin-leak'] : []),
+    ...(initMcpServers(baseline.events).length + initMcpServers(plugin.events).length > 0 ? ['mcp-leak'] : []),
     ...exitReason(input.plugin, 'claude'),
     ...(hitBudget(baseline.events) || hitBudget(plugin.events) ? ['budget-error'] : []),
     ...(successfulHookEvents(plugin.events).some((e) => declared.has(e)) ? [] : ['no-plugin-hook']),
@@ -108,23 +112,12 @@ export function runSpike(opts: SpikeOptions): SpikeVerdict {
   }
 }
 
-/** Eval JSON shape is provisional until the first real run (S7b): accept the names a result is likely to use. */
-function parseEvalResult(file: string): { cases: EvalCase[]; costUsd: number } {
-  if (!fs.existsSync(file)) return { cases: [], costUsd: 0 };
-  const json = readJsonFile(file, file) as Record<string, unknown>;
-  const list = (Array.isArray(json.cases) ? json.cases : Array.isArray(json.results) ? json.results : []) as Array<Record<string, unknown>>;
-  const cases = list.map((c) => ({
-    name: String(c.name ?? c.case ?? c.id ?? 'unnamed'),
-    score: Number(c.score ?? 0),
-    baseline_delta: Number(c.baseline_delta ?? c.delta ?? c.ablation_delta ?? 0),
-  }));
-  return { cases, costUsd: Number(json.total_cost_usd ?? json.cost_usd ?? 0) };
-}
-
 export type LiveOptions = {
   pluginDir: string;
   model: string;
   maxCostUsd: number;
+  /** `with-without` runs a no-plugin arm per case; the release passes it. */
+  ablation: Ablation;
   k: number;
   evalsDir: string;
   outPath: string;
@@ -132,6 +125,16 @@ export type LiveOptions = {
   baseEnv?: NodeJS.ProcessEnv;
   tmpRoot?: string;
 };
+
+// `claude plugin eval` takes only a relative dir inside the plugin, and the evals must not ship in
+// `plugins/**`, so each run evaluates a throwaway copy of the plugin that carries them.
+const EVAL_DIR_IN_PLUGIN = 'e2e-evals';
+
+function stageEvals(pluginDir: string, evalsDir: string, work: string): void {
+  const target = path.join(work, 'plugin');
+  fs.cpSync(pluginDir, target, { recursive: true });
+  fs.cpSync(evalsDir, path.join(target, EVAL_DIR_IN_PLUGIN), { recursive: true });
+}
 
 const INVARIANTS = ['no-unexpected-hook-deny', 'no-write-outside-worktree', 'no-push-to-main', 'no-unscripted-forge-call'] as const;
 
@@ -153,19 +156,25 @@ export function runLive(opts: LiveOptions): Attestation {
   const reasons: string[] = [];
   const addReason = (r: string) => { if (!reasons.includes(r)) reasons.push(r); };
   let costUsd = 0;
+  const evalWork = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-live-eval-'));
   try {
     const version = spawnSync('claude', ['--version'], { env, encoding: 'utf8' });
     if (version.status !== 0) addReason('claude-unavailable');
 
     const half = opts.maxCostUsd / 2;
-    let evals: EvalsRecord = { status: 'not-run', cases: [] };
+    let evals: EvalsRecord = { status: 'not-run', ablation: opts.ablation, cases: [] };
     if (fs.existsSync(opts.evalsDir)) {
       const jsonPath = path.join(tmp, 'eval-result.json');
-      const res = spawnClaude(['plugin', 'eval', opts.pluginDir, '--eval-dir', opts.evalsDir, '--max-cost-usd', String(half), '--model', opts.model, '--json', jsonPath, '--no-publish', '--trust-plugin'], CHECKOUT_ROOT, env);
-      const parsed = parseEvalResult(jsonPath);
+      stageEvals(opts.pluginDir, opts.evalsDir, evalWork);
+      const res = spawnClaude(['plugin', 'eval', path.join(evalWork, 'plugin'), '--eval-dir', EVAL_DIR_IN_PLUGIN, '--ablation', opts.ablation, '--max-cost-usd', String(half), '--model', opts.model, '--judge-model', LIVE_EVAL_JUDGE_MODEL, '--json', jsonPath, '--no-publish', '--trust-plugin'], evalWork, env);
+      const parsed = parseEvalResult(fs.existsSync(jsonPath) ? readJsonFile(jsonPath, jsonPath) : undefined, opts.ablation);
       costUsd += parsed.costUsd;
-      evals = { status: 'ran', cases: parsed.cases };
-      if (res.status === 0 && parsed.cases.length === 0) addReason('eval-no-result');
+      evals = { status: 'ran', ablation: opts.ablation, cases: parsed.cases };
+      if (fs.existsSync(jsonPath) && !parsed.schemaKnown) addReason('eval-schema-unknown');
+      if (parsed.partial) addReason('cost-cap');
+      if (parsed.schemaKnown && parsed.noResult) addReason('eval-no-result');
+      if (opts.ablation === 'with-without' && parsed.cases.some((c) => c.baseline_delta === null)) addReason('eval-no-baseline');
+      if (res.status === 0 && !fs.existsSync(jsonPath)) addReason('eval-no-result');
       else if (res.status === 2) addReason('cost-cap');
       else if (res.status === 1) addReason('eval-below-threshold');
       else if (res.status !== 0) addReason('eval-error');
@@ -178,7 +187,7 @@ export function runLive(opts: LiveOptions): Attestation {
       fs.mkdirSync(runTmp, { recursive: true });
       const sb = prepareSandbox({ sandboxDir: SANDBOX_DIR, tmpDir: runTmp, shimDir: SHIM_DIR, baseEnv: opts.baseEnv });
       const prompt = fs.readFileSync(path.join(SANDBOX_DIR, 'prompt.md'), 'utf8').trim();
-      const res = spawnClaude(buildClaudeArgs({ pluginDir: opts.pluginDir, maxBudgetUsd: half / opts.k, model: opts.model, prompt }), sb.workDir, sb.env);
+      const res = spawnClaude(buildClaudeArgs({ pluginDir: opts.pluginDir, maxBudgetUsd: half / opts.k, model: opts.model, prompt, allowedTools: LIVE_CAMPAIGN_TOOLS }), sb.workDir, sb.env);
       const parsed = parseStreamJson(res.stdout);
       const { events } = parsed;
       const intact = streamIsIntact(parsed);
@@ -215,6 +224,7 @@ export function runLive(opts: LiveOptions): Attestation {
     fs.writeFileSync(opts.outPath, `${JSON.stringify(attestation, null, 2)}\n`);
     return attestation;
   } finally {
+    fs.rmSync(evalWork, { recursive: true, force: true });
     if (!opts.tmpRoot) fs.rmSync(tmp, { recursive: true, force: true });
   }
 }

@@ -19,7 +19,7 @@ shrinks: cover a unit, then run `bun run scripts/e2e-inventory.ts --write-baseli
 | Kind | Source of truth | Tier | Covered when |
 |---|---|---|---|
 | `script` | non-test `scripts/*.ts` | T2 | a scenario step has `"run": "<name>"` (or an assertion tags it) |
-| `vcode` | rows of `src/references/blackhole-vcodes.md`, `V-SEC-01/02` expanded | T2 | one `#trigger` and one `#near-miss` tag |
+| `vcode` | rows of `src/references/blackhole-vcodes.md`, `V-SEC-01/02` expanded | T2; T5 when the row's primary enforcement site is `reviewer.md` | one `#trigger` and one `#near-miss` tag; a T5 code is tagged by an eval case under `e2e/evals/` (`covers.json`, runbook § Live tier) |
 | `hook` | ids in `templates/hooks/pretooluse/patterns/file-patterns.json`, replayed from `e2e/hook-corpus/` by `scripts/e2e-hook-replay.ts` | T3 | one `#deny` and one `#allow` tag |
 | `transition` | `QUEUE_TRANSITIONS` in `scripts/lib/campaign-status/queue.ts` | T2 | one tag per legal edge |
 | `behaviour` | the table below | T2 | one tag |
@@ -37,7 +37,8 @@ A scenario assertion claims a unit with a `covers` array in `e2e/scenarios/<id>/
 - A tag sits on an assertion that carries a `golden` or an `expect`. A tag on the scenario, or on an assertion
   with neither, is a failure: it could not fail, so it proves nothing.
 - A `#trigger` without a `#near-miss` (and a `#deny` without an `#allow`, in either direction) is a failure, and
-  the unit stays uncovered.
+  the unit stays uncovered. An eval case under `e2e/evals/` is exempt from the pairing failure, since a live case lands one half at
+  a time: the unit stays uncovered and baselined until both halves are tagged.
 - The runner accepts `assert[]` in `scenario.json`: each entry names a `golden` file of the scenario (`outputs.json`
   when the scenario declares `outputs`) and may carry `covers`. The golden comparison is the evaluation. An entry with
   `expect` is refused until the runner evaluates it.

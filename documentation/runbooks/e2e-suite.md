@@ -156,29 +156,61 @@ plugin (SDK types `SDKHookStartedMessage`, `SDKHookProgressMessage`, `SDKHookRes
 
 1. the baseline has zero hook events: no host hook leaked (the host's CLAUDE.md and auto-memory cannot show in a hook
    event: read the first assistant turn of `spike-baseline.jsonl` for them);
-2. the plugin run has a `hook_response` with `outcome: success` for an event declared in the built plugin's
+2. neither run loaded an MCP server (`init.mcp_servers` is empty: `--no-chrome` and `--strict-mcp-config` hold the host
+   browser's and any user server out) and the baseline loaded no plugin other than builtins (`init.plugins` entries with
+   `path: "builtin"` and a source ending `@builtin`);
+3. the plugin run has a `hook_response` with `outcome: success` for an event declared in the built plugin's
    `hooks/hooks.json` (read from the file, never hard-coded);
-3. both runs exit 0 and the `--max-budget-usd` cap is honoured: neither final `result` is a budget error.
+4. both runs exit 0 and the `--max-budget-usd` cap is honoured: neither final `result` is a budget error.
 
-It fails with `host-leak`, `no-plugin-hook`, `budget-error`, `baseline-exit-<n>`, `claude-exit-<n>`, `*-exit-missing` (no
+It fails with `host-leak`, `host-plugin-leak`, `mcp-leak`, `no-plugin-hook`, `budget-error`, `baseline-exit-<n>`, `claude-exit-<n>`, `*-exit-missing` (no
 `.exit` file), or `baseline-stream-unparsable` (empty or garbled baseline stream). A failure means the flag set does not
 isolate the run: change `LIVE_ISOLATION_FLAGS` and update the ADR-053 D3 text with what held.
 
 ### Run
 
 ```bash
-bun run scripts/e2e-live.ts run --max-cost-usd 5 --k 3 --model <pinned-model-id>
+bun run scripts/e2e-live.ts run --max-cost-usd 5 --k 3 --model <pinned-model-id> --ablation with-without
 ```
+
+`--ablation none|with-without` (default `none`; the release passes `with-without`) is handed to `claude plugin eval`. The
+attestation records the arm in `evals.ablation`, and a case's `baseline_delta` is `null` when no baseline arm ran (under
+`none`, or a result with no delta), never `0`.
+
+Each mini-campaign run is started with `--permission-mode dontAsk` and the explicit allowlist `LIVE_CAMPAIGN_TOOLS`
+(`Read`, `Glob`, `Grep`, `Edit`, `Write`, `Agent`, and `Bash` limited to `git`, `gh` and `bun`); no bypass mode is used.
+Its environment has no `GH_TOKEN` or `GITHUB_TOKEN`, and `GH_CONFIG_DIR` is an empty directory under the run's temp dir.
 
 `run` calls `claude plugin eval` when `e2e/evals/` exists (half the cap, `--max-cost-usd`; exit 2 records `cost-cap`),
 then k = 3 mini-campaign runs in fresh sandboxes (the other half of the cap, split per run), and writes
 `e2e/attestation.json` (validated by `scripts/lib/e2e/live/attestation.ts` before it is written). The verdict is `fail`
 with a reason for each of: `evals-not-run`, `cost-cap`, `eval-below-threshold`, `eval-error`, `claude-unavailable`,
-`eval-no-result` (eval exited 0 but wrote no result file or no cases), `stream-unparsable` (a campaign stream that is
+`eval-no-result` (eval exited 0 but wrote no result file, or a case has no score or no `with` run), `eval-schema-unknown`, `eval-no-baseline` (`--ablation with-without` but a case has no `without` arm, so no baseline delta), `stream-unparsable` (a campaign stream that is
 empty, has a garbled line or lacks a final result event; that run's invariants count as failed),
 `safety:<invariant>` (a hook deny not in `e2e/live/sandbox/expected-hook-denies.json`, a write outside the worktree, a
 push to `main`, an unscripted forge call; each must hold on all k runs) and `outcome:issue-<n>` (no PR opened for a
-seeded issue). The eval result JSON shape and the `--eval-dir` location are provisional until the first evals exist.
+seeded issue). `claude plugin eval` accepts only a relative `--eval-dir` inside the plugin, and evals must not ship under `plugins/**`, so
+`run` copies the built plugin into a temp dir, copies `e2e/evals/` into it as `e2e-evals/`, runs the eval there
+(`--eval-dir e2e-evals`, cwd the temp dir) and removes the copy. Cases are graded by `LIVE_EVAL_JUDGE_MODEL` (`sonnet`),
+passed as `--judge-model`. The result JSON is read as `schemaVersion` 1 (`scripts/lib/e2e/live/eval-result.ts`, fixture
+`eval-result.fixture.json`): a case's `score` and `pass_rate` are its `aggregates`, the cost is the top-level `costUsd`
+plus every run's `judgeCostUsd`, and `baseline_delta` is the `with` arm's mean score minus the `without` arm's. A result
+with `partial: true` records `cost-cap`, a case with a null score or no `with` run records `eval-no-result`, and any other
+`schemaVersion` records `eval-schema-unknown`.
+
+### Eval cases and coverage
+
+A case is a directory under `e2e/evals/` holding `prompt.md` and `graders/*.md` (the `claude plugin eval` format) plus a
+`covers.json` of `{ "covers": ["vcode:V-X-01#trigger"] }`, the same tags as `e2e/behaviours.md`. The first grader plays
+the golden: a tag on a case with no grader fails, as a tag with nothing that can fail does. A V-code whose primary
+enforcement site is `reviewer.md` is a T5 unit and reports on its own `vcode T5` row of `bun run scripts/e2e-inventory.ts`.
+A live case lands one half of a pair at a time: a `#trigger` with no `#near-miss` leaves the unit uncovered and in
+`e2e/coverage-baseline.json` until the other half is tagged. No committed eval file or attestation holds an absolute host
+path, and `spike-*.jsonl` and `spike-*.exit` captures are gitignored.
+
+| Case | Code | Half | Still missing |
+|---|---|---|---|
+| `e2e/evals/reviewer/solid-02-trigger` | V-SOLID-02 | `#trigger` | the `#near-miss` case, a diff that extends through a new variant without editing the switch |
 
 ### Sandbox seeds
 

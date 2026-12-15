@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import { spawnSync } from 'node:child_process';
+import { ABLATIONS, type Ablation } from './lib/e2e/live/attestation.ts';
 import { CHECKOUT_ROOT } from './lib/e2e/scenarios.ts';
 import { DEFAULT_ATTESTATION_PATH, DEFAULT_EVALS_DIR, DEFAULT_PLUGIN_DIR, declaredHookEvents, evaluateSpike, runLive, runSpike, spikePrintCommand, type SpikeVerdict } from './lib/e2e/live/commands.ts';
 
@@ -8,7 +9,7 @@ import { DEFAULT_ATTESTATION_PATH, DEFAULT_EVALS_DIR, DEFAULT_PLUGIN_DIR, declar
 
 const USAGE = `usage:
   bun run scripts/e2e-live.ts spike [--print | --check <baseline.jsonl> <plugin.jsonl>] [--plugin-dir <dir>] [--model <m>] [--max-budget-usd <usd>]
-  bun run scripts/e2e-live.ts run --max-cost-usd <usd> --k 3 --model <m> [--plugin-dir <dir>] [--evals-dir <dir>] [--out <file>]`;
+  bun run scripts/e2e-live.ts run --max-cost-usd <usd> --k 3 --model <m> [--ablation none|with-without] [--plugin-dir <dir>] [--evals-dir <dir>] [--out <file>]`;
 
 const RELATIVE_PLUGIN_DIR = 'plugins/blackhole-claude';
 
@@ -21,6 +22,12 @@ function number(value: string | undefined, name: string): number {
   const n = Number(value);
   if (!value || !Number.isFinite(n) || n <= 0) throw new Error(`${name} must be a positive number`);
   return n;
+}
+
+function ablation(value: string | undefined): Ablation {
+  const mode = value ?? 'none';
+  if (!(ABLATIONS as readonly string[]).includes(mode)) throw new Error(`--ablation must be one of ${ABLATIONS.join(', ')}`);
+  return mode as Ablation;
 }
 
 /** A capture's exit code is the number in the `.exit` file beside its `.jsonl`; a missing or unreadable file is `undefined`. */
@@ -61,6 +68,7 @@ function main(argv: string[]): number {
       pluginDir,
       model,
       maxCostUsd: number(flag(rest, '--max-cost-usd'), '--max-cost-usd'),
+      ablation: ablation(flag(rest, '--ablation')),
       k,
       evalsDir: flag(rest, '--evals-dir') ?? DEFAULT_EVALS_DIR,
       outPath: flag(rest, '--out') ?? DEFAULT_ATTESTATION_PATH,
