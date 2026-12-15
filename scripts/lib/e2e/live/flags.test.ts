@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { LIVE_ISOLATION_FLAGS, buildClaudeArgs } from './flags.ts';
+import { LIVE_CAMPAIGN_TOOLS, LIVE_ISOLATION_FLAGS, buildClaudeArgs } from './flags.ts';
 
 describe('live isolation flags', () => {
   test('never use --bare, which cannot read the subscription login', () => {
@@ -25,5 +25,33 @@ describe('live isolation flags', () => {
     expect(joined).toContain('--no-session-persistence');
     expect(joined).toContain('--output-format stream-json');
     expect(joined).toContain('--include-hook-events');
+  });
+
+  test('turns the host browser integration off, which the spike measured leaking an MCP server', () => {
+    expect(LIVE_ISOLATION_FLAGS).toContain('--no-chrome');
+  });
+});
+
+describe('mini-campaign tool allowlist', () => {
+  const args = buildClaudeArgs({ pluginDir: '/p', maxBudgetUsd: 1, model: 'm', prompt: 'hello', allowedTools: LIVE_CAMPAIGN_TOOLS });
+  const after = (flag: string) => args[args.indexOf(flag) + 1];
+
+  test('runs in dontAsk mode with one comma-joined --allowedTools value, before the prompt', () => {
+    expect(after('--permission-mode')).toBe('dontAsk');
+    expect(after('--allowedTools')).toBe(LIVE_CAMPAIGN_TOOLS.join(','));
+    expect(args.at(-1)).toBe('hello');
+  });
+
+  test('allows only what a campaign needs: file tools, Agent, and Bash limited to git, gh and bun', () => {
+    expect([...LIVE_CAMPAIGN_TOOLS]).toEqual(['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Agent', 'Bash(git *)', 'Bash(gh *)', 'Bash(bun *)']);
+  });
+
+  test('never selects a bypass permission mode or skips permissions, with or without an allowlist', () => {
+    const plain = buildClaudeArgs({ maxBudgetUsd: 1, model: 'm', prompt: 'p' });
+    for (const list of [args, plain, [...LIVE_ISOLATION_FLAGS]]) {
+      expect(list.join(' ')).not.toMatch(/bypass|dangerously/i);
+    }
+    expect(plain).not.toContain('--allowedTools');
+    expect(plain).not.toContain('--permission-mode');
   });
 });

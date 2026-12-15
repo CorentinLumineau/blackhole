@@ -2,9 +2,14 @@
 // lists units from their sources of truth; scenario assertions tag the units they cover; the
 // matrix reports one row per unit kind and tier, never an overall percentage. Tag grammar and
 // the unit catalog: e2e/behaviours.md. I/O lives in coverage-inputs.ts.
+//
+// A V-code whose primary enforcement site is the reviewer agent is judged by a model, not a script,
+// so its unit sits in tier T5 (the live eval tier) and is tagged by an eval case under e2e/evals/.
 
 export const UNIT_KINDS = ['script', 'vcode', 'hook', 'transition', 'behaviour'] as const;
 export type UnitKind = (typeof UNIT_KINDS)[number];
+
+export const REVIEWER_TIER = 'T5';
 
 export const UNIT_TIER: Record<UnitKind, string> = {
   script: 'T2',
@@ -21,11 +26,13 @@ const REQUIRED_CASES: Partial<Record<UnitKind, string[]>> = {
   hook: ['deny', 'allow'],
 };
 
-export type Unit = { kind: UnitKind; id: string };
-export type Tag = { kind: UnitKind; id: string; case?: string; raw: string; where: string };
+export type Unit = { kind: UnitKind; id: string; tier?: string };
+export type Tag = { kind: UnitKind; id: string; case?: string; raw: string; where: string; tier?: string };
 export type Assertion = { covers?: string[]; golden?: string; expect?: unknown };
 export type ScenarioCoverage = {
   id: string;
+  /** Set on a live-tier eval case; its tags are not subject to the one-sided pair rule. */
+  tier?: string;
   covers?: unknown;
   steps?: { run?: string }[];
   assert?: Assertion[];
@@ -34,6 +41,8 @@ export type Baseline = { version: 1; uncovered: string[] };
 export type Row = { kind: UnitKind; tier: string; total: number; covered: number; uncovered: string[] };
 
 export const unitKey = (u: Unit): string => `${u.kind}:${u.id}`;
+
+const unitTier = (u: Unit): string => u.tier ?? UNIT_TIER[u.kind];
 
 export const edgeId = (from: string, to: string): string => `${from}->${to}`;
 
@@ -48,23 +57,32 @@ export const parseTag = (raw: string, where: string): Tag | null => {
 };
 
 // Code cells such as `V-SOLID-01/03` or `V-KISS-01 / V-YAGNI-01` expand to one id per code.
-export const expandVcodeIds = (table: string): string[] => {
+const expandCodeCell = (cell: string): string[] => {
   const ids: string[] = [];
-  for (const line of table.split('\n')) {
-    const cell = /^\|\s*(V-[^|]*?)\s*\|/.exec(line)?.[1];
-    if (!cell) continue;
-    let prefix = '';
-    for (const token of cell.split(/\s*\/\s*/)) {
-      if (/^V-[A-Z0-9]+-\d+$/.test(token)) {
-        ids.push(token);
-        prefix = token.replace(/\d+$/, '');
-      } else if (/^\d+$/.test(token) && prefix) {
-        ids.push(prefix + token);
-      }
+  let prefix = '';
+  for (const token of cell.split(/\s*\/\s*/)) {
+    if (/^V-[A-Z0-9]+-\d+$/.test(token)) {
+      ids.push(token);
+      prefix = token.replace(/\d+$/, '');
+    } else if (/^\d+$/.test(token) && prefix) {
+      ids.push(prefix + token);
     }
   }
-  return [...new Set(ids)];
+  return ids;
 };
+
+const vcodeRows = (table: string): { cell: string; site: string }[] =>
+  table.split('\n').flatMap((line) => {
+    const m = /^\|\s*(V-[^|]*?)\s*\|[^|]*\|[^|]*\|\s*([^|]*?)\s*\|/.exec(line);
+    return m ? [{ cell: m[1], site: m[2] }] : [];
+  });
+
+export const expandVcodeIds = (table: string): string[] => [...new Set(vcodeRows(table).flatMap((r) => expandCodeCell(r.cell)))];
+
+// Reviewer-judgment codes: the row's "Primary enforcement site" begins with reviewer.md.
+export const reviewerVcodeIds = (table: string): string[] => [
+  ...new Set(vcodeRows(table).filter((r) => r.site.startsWith('reviewer.md')).flatMap((r) => expandCodeCell(r.cell))),
+];
 
 // Script entrypoints: top-level `scripts/*.ts` that are not tests.
 export const scriptIds = (fileNames: string[]): string[] =>
@@ -80,12 +98,13 @@ export const behaviourIds = (catalog: string): string[] =>
 export const buildInventory = (src: {
   scripts: string[];
   vcodes: string[];
+  reviewerVcodes?: string[];
   hooks: string[];
   transitions: readonly (readonly [string, string])[];
   behaviours: string[];
 }): Unit[] => [
   ...src.scripts.map((id) => ({ kind: 'script' as const, id })),
-  ...src.vcodes.map((id) => ({ kind: 'vcode' as const, id })),
+  ...src.vcodes.map((id) => ({ kind: 'vcode' as const, id, ...(src.reviewerVcodes?.includes(id) ? { tier: REVIEWER_TIER } : {}) })),
   ...src.hooks.map((id) => ({ kind: 'hook' as const, id })),
   ...src.transitions.map(([from, to]) => ({ kind: 'transition' as const, id: edgeId(from, to) })),
   ...src.behaviours.map((id) => ({ kind: 'behaviour' as const, id })),
@@ -111,7 +130,7 @@ export const collectTags = (scenarios: ScenarioCoverage[]): { tags: Tag[]; spawn
       }
       for (const raw of assertion.covers) {
         const tag = parseTag(raw, where);
-        if (tag) tags.push(tag);
+        if (tag) tags.push(scenario.tier === undefined ? tag : { ...tag, tier: scenario.tier });
         else problems.push(`${where}: malformed tag "${raw}"`);
       }
     });
@@ -126,11 +145,16 @@ const isCovered = (unit: Unit, tags: Tag[], spawned: Set<string>): boolean => {
   return required ? required.every((c) => mine.some((t) => t.case === c)) : mine.length > 0;
 };
 
+// One row per kind and tier that holds a unit; a kind with no units keeps its default-tier row.
 export const buildRows = (inventory: Unit[], tags: Tag[], spawned: Set<string>): Row[] =>
-  UNIT_KINDS.map((kind) => {
-    const units = inventory.filter((u) => u.kind === kind);
-    const uncovered = units.filter((u) => !isCovered(u, tags, spawned)).map((u) => unitKey(u));
-    return { kind, tier: UNIT_TIER[kind], total: units.length, covered: units.length - uncovered.length, uncovered };
+  UNIT_KINDS.flatMap((kind) => {
+    const kindUnits = inventory.filter((u) => u.kind === kind);
+    const tiers = [...new Set(kindUnits.map(unitTier))].sort();
+    return (tiers.length ? tiers : [UNIT_TIER[kind]]).map((tier) => {
+      const units = kindUnits.filter((u) => unitTier(u) === tier);
+      const uncovered = units.filter((u) => !isCovered(u, tags, spawned)).map((u) => unitKey(u));
+      return { kind, tier, total: units.length, covered: units.length - uncovered.length, uncovered };
+    });
   });
 
 // One line per kind x tier row; ids of uncovered units are listed by the baseline, not here.
@@ -142,7 +166,9 @@ export const baselineFromRows = (rows: Row[]): Baseline => ({
   uncovered: rows.flatMap((r) => r.uncovered).sort(),
 });
 
-// Tag-quality failures: a tag naming no unit, a one-sided pair. `where` names the assertion.
+// Tag-quality failures: a tag naming no unit, a one-sided pair. `where` names the assertion. A
+// live-tier eval case lands one half of a pair at a time, so only scenario tags are pair-checked;
+// the unit stays uncovered, and in the baseline, until its other half is tagged.
 const tagFailures = (inventory: Unit[], tags: Tag[]): string[] => {
   const known = new Set(inventory.map(unitKey));
   const failures: string[] = [];
@@ -150,9 +176,10 @@ const tagFailures = (inventory: Unit[], tags: Tag[]): string[] => {
     if (!known.has(`${tag.kind}:${tag.id}`)) failures.push(`${tag.where}: dangling tag "${tag.raw}" names no ${tag.kind} unit`);
   }
   for (const [kind, [primary, partner]] of Object.entries(REQUIRED_CASES) as [UnitKind, string[]][]) {
-    const ids = new Set(tags.filter((t) => t.kind === kind).map((t) => t.id));
+    const scenarioTags = tags.filter((t) => t.tier === undefined);
+    const ids = new Set(scenarioTags.filter((t) => t.kind === kind).map((t) => t.id));
     for (const id of ids) {
-      const cases = new Set(tags.filter((t) => t.kind === kind && t.id === id).map((t) => t.case));
+      const cases = new Set(scenarioTags.filter((t) => t.kind === kind && t.id === id).map((t) => t.case));
       if (cases.has(primary) && !cases.has(partner)) failures.push(`${kind} ${id}: #${primary} has no #${partner} case`);
       if (!cases.has(primary) && cases.has(partner)) failures.push(`${kind} ${id}: #${partner} has no #${primary} case`);
     }

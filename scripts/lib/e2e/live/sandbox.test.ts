@@ -35,6 +35,28 @@ describe('prepareSandbox', () => {
   });
 });
 
+describe('prepareSandbox forge isolation', () => {
+  const prepare = (tmp: string, baseEnv: NodeJS.ProcessEnv) => prepareSandbox({ sandboxDir: SANDBOX, tmpDir: tmp, shimDir: path.join(CHECKOUT_ROOT, 'e2e', 'bin'), baseEnv });
+
+  test('drops the owner forge tokens and keeps the rest of the environment', () => {
+    withTempDir('e2e-live-sandbox', (tmp) => {
+      const sb = prepare(tmp, { ...process.env, GH_TOKEN: 'real-gh', GITHUB_TOKEN: 'real-github', KEEP_ME: 'yes' });
+      expect(sb.env.GH_TOKEN).toBeUndefined();
+      expect(sb.env.GITHUB_TOKEN).toBeUndefined();
+      expect(sb.env.KEEP_ME).toBe('yes');
+    });
+  });
+
+  test('points GH_CONFIG_DIR at an existing empty directory inside the run tmp dir, never the host gh config', () => {
+    withTempDir('e2e-live-sandbox', (tmp) => {
+      const sb = prepare(tmp, { ...process.env, GH_CONFIG_DIR: '/host/gh' });
+      const dir = sb.env.GH_CONFIG_DIR as string;
+      expect(dir.startsWith(`${tmp}${path.sep}`)).toBe(true);
+      expect(fs.readdirSync(dir)).toEqual([]);
+    });
+  });
+});
+
 describe('gradeOutcomes', () => {
   test('marks an issue pr-opened only when a logged pr-create body closes it', () => {
     const log = [

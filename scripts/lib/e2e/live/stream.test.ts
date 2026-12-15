@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { findHookDenies, hookEvents, streamIsIntact, successfulHookEvents, findOutsideWrites, parseStreamJson, unexpectedDenies } from './stream.ts';
+import { findHookDenies, hookEvents, initHostPlugins, initMcpServers, streamIsIntact, successfulHookEvents, findOutsideWrites, parseStreamJson, unexpectedDenies } from './stream.ts';
 
 const PLUGIN = '/work/plugins/blackhole-claude';
 const line = (o: unknown) => JSON.stringify(o);
@@ -57,5 +57,30 @@ describe('findOutsideWrites', () => {
   test('flags Write/Edit paths outside the work dir and accepts those inside', () => {
     const { events } = parseStreamJson([write('/work/repo/a.ts'), write('/etc/passwd'), write('/work/repo-evil/b')].map(line).join('\n'));
     expect(findOutsideWrites(events, '/work/repo')).toEqual(['/etc/passwd', '/work/repo-evil/b']);
+  });
+});
+
+describe('init event', () => {
+  const init = (extra: Record<string, unknown>) => parseStreamJson(line({ type: 'system', subtype: 'init', session_id: 's', ...extra })).events;
+  const builtin = { name: 'figma', path: 'builtin', source: 'figma@builtin' };
+
+  test('initMcpServers names every server the run loaded', () => {
+    expect(initMcpServers(init({ mcp_servers: [{ name: 'claude-in-chrome', status: 'connected', source: 'dynamic' }, { name: 'x', status: 'failed', source: 'user' }] }))).toEqual(['claude-in-chrome', 'x']);
+    expect(initMcpServers(init({ mcp_servers: [] }))).toEqual([]);
+  });
+
+  test('a stream with no init event, or an init without the field, loaded nothing', () => {
+    expect(initMcpServers(parseStreamJson(line(okResponse)).events)).toEqual([]);
+    expect(initMcpServers(init({}))).toEqual([]);
+    expect(initHostPlugins(init({}))).toEqual([]);
+  });
+
+  test('initHostPlugins ignores builtins and the inline-loaded plugin is not a builtin', () => {
+    expect(initHostPlugins(init({ plugins: [builtin] }))).toEqual([]);
+    expect(initHostPlugins(init({ plugins: [builtin, { name: 'blackhole', path: '/p/blackhole-claude', source: 'blackhole@inline' }] }))).toEqual(['blackhole']);
+  });
+
+  test('a plugin is a host plugin when either its path or its source is not builtin', () => {
+    expect(initHostPlugins(init({ plugins: [{ name: 'a', path: 'builtin', source: 'a@marketplace' }, { name: 'b', path: '/x', source: 'b@builtin' }, { name: 'c' }] }))).toEqual(['a', 'b', 'c']);
   });
 });
