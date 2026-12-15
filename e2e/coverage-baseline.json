@@ -6,7 +6,6 @@
     "script:backfill-adr-frontmatter",
     "script:backlog-hygiene",
     "script:build",
-    "script:campaign-resume-signal",
     "script:cancel-stale-queued-runs",
     "script:compute-body-hash",
     "script:doctor",

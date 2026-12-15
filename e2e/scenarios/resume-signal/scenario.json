@@ -1,0 +1,85 @@
+{
+  "id": "resume-signal",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [
+    {
+      "run": "campaign-resume-signal",
+      "args": [
+        "--campaign-dir",
+        "<repo>/.blackhole",
+        "--input",
+        "<repo>/.blackhole/hooks/error.json"
+      ]
+    },
+    {
+      "run": "campaign-resume-signal",
+      "args": [
+        "--campaign-dir",
+        "<repo>/.blackhole",
+        "--input",
+        "<repo>/.blackhole/hooks/stranger.json"
+      ]
+    },
+    {
+      "run": "campaign-resume-signal",
+      "args": [
+        "--campaign-dir",
+        "<repo>/.blackhole/gated",
+        "--input",
+        "<repo>/.blackhole/hooks/orchestrator.json"
+      ]
+    },
+    {
+      "run": "campaign-resume-signal",
+      "args": [
+        "--campaign-dir",
+        "<repo>/.blackhole/idle",
+        "--input",
+        "<repo>/.blackhole/hooks/orchestrator.json"
+      ]
+    },
+    {
+      "run": "campaign-resume-signal",
+      "args": [
+        "--campaign-dir",
+        "<repo>/.blackhole",
+        "--input",
+        "<repo>/.blackhole/hooks/orchestrator.json"
+      ]
+    },
+    {
+      "run": "campaign-resume-signal",
+      "args": [
+        "--hook",
+        "--campaign-dir",
+        "<repo>/.blackhole"
+      ]
+    },
+    {
+      "run": "campaign-resume-signal",
+      "args": [
+        "--campaign-dir",
+        "<repo>/.blackhole"
+      ],
+      "expect_exit": 1
+    }
+  ],
+  "outputs": [
+    ".blackhole/resume-request.json"
+  ],
+  "assert": [
+    {
+      "golden": "outputs.json",
+      "covers": [
+        "script:campaign-resume-signal"
+      ]
+    },
+    {
+      "golden": "trace.json",
+      "covers": [
+        "script:campaign-resume-signal"
+      ]
+    }
+  ]
+}
