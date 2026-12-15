@@ -1,0 +1,7 @@
+{
+  "repo": "acme/widgets",
+  "issues": [
+    { "number": 31, "title": "Parse the retry header", "body": "Pareto: gain=8 effort=2 priority=72", "labels": ["enhancement"] }
+  ],
+  "prs": []
+}

@@ -1,0 +1,179 @@
+[
+  {
+    "step": 1,
+    "kind": "forge_event",
+    "name": "open-pr",
+    "args": [
+      31,
+      "blackhole/issue-31"
+    ],
+    "exit": 0,
+    "stdout": ""
+  },
+  {
+    "step": 2,
+    "kind": "run",
+    "name": "merge-base-guard",
+    "args": [
+      "--mode",
+      "pre-merge",
+      "--base-ref",
+      "main",
+      "--target-branch",
+      "main"
+    ],
+    "exit": 0,
+    "stdout": "merge-base-guard: ok — base main\n"
+  },
+  {
+    "step": 3,
+    "kind": "run",
+    "name": "merge-base-guard",
+    "args": [
+      "--mode",
+      "pre-merge",
+      "--base-ref",
+      "blackhole/issue-31",
+      "--target-branch",
+      "main"
+    ],
+    "exit": 1,
+    "stdout": "",
+    "stderr": "merge-base-guard: PR base is blackhole/issue-31, not the campaign target main — a stacked merge requires an explicit opt-in naming blackhole/issue-31\n"
+  },
+  {
+    "step": 4,
+    "kind": "run",
+    "name": "merge-base-guard",
+    "args": [
+      "--mode",
+      "pre-merge",
+      "--base-ref",
+      "blackhole/issue-31",
+      "--target-branch",
+      "main",
+      "--stacked-into",
+      "blackhole/issue-31"
+    ],
+    "exit": 0,
+    "stdout": "merge-base-guard: ok — base blackhole/issue-31\n"
+  },
+  {
+    "step": 5,
+    "kind": "run",
+    "name": "merge-base-guard",
+    "args": [
+      "--mode",
+      "plan-base",
+      "--base-commit",
+      "blackhole/issue-31",
+      "--target-branch",
+      "blackhole/issue-31",
+      "--repo-root",
+      "<repo>"
+    ],
+    "exit": 0,
+    "stdout": "merge-base-guard: ok — plan_base_commit blackhole/issue-31 is an ancestor of origin/blackhole/issue-31\n"
+  },
+  {
+    "step": 6,
+    "kind": "run",
+    "name": "merge-base-guard",
+    "args": [
+      "--mode",
+      "plan-base",
+      "--base-commit",
+      "no-such-commit",
+      "--target-branch",
+      "blackhole/issue-31",
+      "--repo-root",
+      "<repo>"
+    ],
+    "exit": 1,
+    "stdout": "",
+    "stderr": "merge-base-guard: plan_base_commit no-such-commit does not resolve to a commit in <repo>\n"
+  },
+  {
+    "step": 7,
+    "kind": "run",
+    "name": "merge-base-guard",
+    "args": [
+      "--mode",
+      "post-merge",
+      "--pr",
+      "41",
+      "--target-branch",
+      "blackhole/issue-31",
+      "--repo-root",
+      "<repo>",
+      "--attempts",
+      "1",
+      "--interval-ms",
+      "1"
+    ],
+    "exit": 1,
+    "stdout": "",
+    "stderr": "merge-base-guard: no commit for PR #41 on blackhole/issue-31 after 1 attempt(s) — the merge did not land there\n"
+  },
+  {
+    "step": 8,
+    "kind": "run",
+    "name": "merge-base-guard",
+    "args": [
+      "--mode",
+      "post-merge",
+      "--pr",
+      "41",
+      "--target-branch",
+      "no-such-branch",
+      "--repo-root",
+      "<repo>",
+      "--attempts",
+      "1",
+      "--interval-ms",
+      "1"
+    ],
+    "exit": 3,
+    "stdout": "",
+    "stderr": "merge-base-guard: verification could not run — git fetch origin no-such-branch in <repo> failed (exit 128)\n"
+  },
+  {
+    "step": 9,
+    "kind": "run",
+    "name": "repo-state-guard",
+    "args": [
+      "check",
+      "--path",
+      "<repo>",
+      "--kind",
+      "tracked"
+    ],
+    "exit": 0,
+    "stdout": "State: acme/widgets tracked, writable.\n"
+  },
+  {
+    "step": 10,
+    "kind": "run",
+    "name": "repo-state-guard",
+    "args": [
+      "check",
+      "--path",
+      "<repo>"
+    ],
+    "exit": 0,
+    "stdout": "State: acme/widgets local, writable.\n"
+  },
+  {
+    "step": 11,
+    "kind": "run",
+    "name": "worktree-path",
+    "args": [
+      "--issue",
+      "31",
+      "--campaign-dir",
+      "<repo>/.blackhole"
+    ],
+    "exit": 0,
+    "stdout": "<repo>/.blackhole/wtroot/wt-31\n"
+  }
+]
