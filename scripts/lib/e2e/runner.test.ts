@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
+import { spawnSync } from 'node:child_process';
 import * as fs from 'fs';
 import * as path from 'path';
-import { applyOrigin, assertNoUnscripted, listScenarios, loadScenario, runScenario, SCENARIOS_DIR, type Scenario } from './runner.ts';
+import { applyOrigin, assertNoUnscripted, listScenarios, loadScenario, runGitCommit, runScenario, SCENARIOS_DIR, type Scenario } from './runner.ts';
 import { makeTempDir } from '../fs.ts';
 import { readOriginUrl, resolveForgeForRepo } from '../forge-detection.ts';
 import { withTempGitRepo } from '../test-fixtures.ts';
@@ -290,7 +291,7 @@ describe('runScenario', () => {
           JSON.stringify({ id: 'git-commit-bad', forge: 'github', repo: 'acme/widgets', steps: [{ git_commit: 'x', branch: 'bad..branch' }] }),
         ),
       async (dir) => {
-        await expect(runScenario(dir)).rejects.toThrow(/step 1 exited/);
+        await expect(runScenario(dir)).rejects.toThrow(/step 1 exited .*bad\.\.branch/);
       },
     );
   });
@@ -356,6 +357,34 @@ describe('applyOrigin', () => {
       applyOrigin(repo, 'https://gitea.e2e.invalid/acme/widgets.git');
       expect(readOriginUrl(repo)).toBe('https://gitea.e2e.invalid/acme/widgets.git');
       expect(resolveForgeForRepo(repo)).toMatchObject({ ok: true, forge: 'gitea', host: 'gitea.e2e.invalid' });
+    });
+  });
+});
+
+describe('runGitCommit', () => {
+  const git = (dir: string, args: string[]) => spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).stdout.trim();
+
+  test('commits files to the branch tree, leaves the checkout clean and removes its throwaway index', async () => {
+    await withTempGitRepo('run-git-commit-', async (dir) => {
+      git(dir, ['commit', '--quiet', '--allow-empty', '-m', 'seed']);
+      const result = runGitCommit(dir, { git_commit: 'state', branch: 'stateful', files: { '.blackhole/queue.json': '{}\n' } });
+      expect(result).toMatchObject({ status: 0, stderr: '' });
+      expect(git(dir, ['rev-parse', 'stateful'])).toBe(result.stdout);
+      expect(git(dir, ['show', 'stateful:.blackhole/queue.json'])).toBe('{}');
+      expect(git(dir, ['status', '--porcelain'])).toBe('');
+      expect(git(dir, ['ls-files'])).toBe('');
+      expect(fs.existsSync(path.join(dir, '.git', 'e2e-commit-index'))).toBe(false);
+    });
+  });
+
+  test('refuses the checked-out branch, which would leave the index behind its own commit', async () => {
+    await withTempGitRepo('run-git-commit-', async (dir) => {
+      git(dir, ['commit', '--quiet', '--allow-empty', '-m', 'seed']);
+      const head = git(dir, ['rev-parse', 'HEAD']);
+      const result = runGitCommit(dir, { git_commit: 'x', branch: git(dir, ['symbolic-ref', '--short', 'HEAD']) });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('is the checked-out branch');
+      expect(git(dir, ['rev-parse', 'HEAD'])).toBe(head);
     });
   });
 });

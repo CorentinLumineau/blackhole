@@ -24,7 +24,7 @@ export type ForgeEventStep =
 /**
  * Adds a commit with this subject to `branch`, created from `HEAD` when absent, without checking it out: history a git
  * guard can read. `files` (repo-relative path → content) are written into the commit's tree only; without them the
- * commit is empty.
+ * commit is empty. The checked-out branch is refused: moving it would leave the index behind its own commit.
  */
 export type GitCommitStep = { git_commit: string; branch: string; files?: Record<string, string> };
 
@@ -187,12 +187,15 @@ const commitTree = (repoPath: string, parent: string, files: Record<string, stri
 };
 
 /** Prints the new commit's sha on stdout; an invalid branch name or a failed git call is a non-zero status. */
-const runGitCommit = (repoPath: string, step: GitCommitStep): { status: number; stdout: string; stderr: string } => {
+export const runGitCommit = (repoPath: string, step: GitCommitStep): { status: number; stdout: string; stderr: string } => {
   const git = (args: string[]) => spawnSync('git', ['-C', repoPath, ...args], { encoding: 'utf8', env: cleanGitEnv() });
   const fail = (ran: ReturnType<typeof git>, what: string) => ({ status: ran.status ?? 1, stdout: '', stderr: ran.stderr || `${what} failed` });
   const valid = git(['check-ref-format', '--branch', step.branch]);
   if (valid.status !== 0) return fail(valid, `${step.branch} is not a valid branch name;`);
   const ref = `refs/heads/${step.branch}`;
+  if (git(['symbolic-ref', '--quiet', 'HEAD']).stdout.trim() === ref) {
+    return { status: 1, stdout: '', stderr: `git_commit: ${step.branch} is the checked-out branch; commit to another branch\n` };
+  }
   const parent = git(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]).status === 0 ? ref : 'HEAD';
   const tree = commitTree(repoPath, parent, step.files ?? {});
   if ('stderr' in tree) return { status: 1, stdout: '', stderr: tree.stderr };
