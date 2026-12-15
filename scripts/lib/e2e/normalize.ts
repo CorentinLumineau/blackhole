@@ -6,8 +6,11 @@ import * as fs from 'fs';
 const ISO_TIMESTAMP = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})/g;
 const SHA = /\b[0-9a-f]{40}\b/g;
 
+/** The token for the throwaway repo's path: `normalize` writes it, and the runner expands it in a run step's args. */
+export const REPO_PLACEHOLDER = '<repo>';
+
 export type NormalizeOptions = {
-  /** The throwaway repo's path; replaced with `<repo>`, in its raw and its symlink-resolved spelling. */
+  /** The throwaway repo's path; replaced with `REPO_PLACEHOLDER`, in its raw and its symlink-resolved spelling. */
   repoPath?: string;
   /** Sha placeholders by first appearance; pass one map to several calls to keep their indices consistent. */
   shas?: Map<string, number>;
@@ -25,7 +28,7 @@ const pathSpellings = (repoPath: string): string[] => {
 
 export function normalize(text: string, { repoPath, shas = new Map() }: NormalizeOptions = {}): string {
   let out = text;
-  if (repoPath) for (const spelling of pathSpellings(repoPath)) out = out.split(spelling).join('<repo>');
+  if (repoPath) for (const spelling of pathSpellings(repoPath)) out = out.split(spelling).join(REPO_PLACEHOLDER);
   out = out.replace(ISO_TIMESTAMP, '<ts>');
   return out.replace(SHA, (sha) => {
     if (!shas.has(sha)) shas.set(sha, shas.size + 1);

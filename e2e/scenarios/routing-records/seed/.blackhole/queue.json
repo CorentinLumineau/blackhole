@@ -1,0 +1,42 @@
+{
+  "issues": {
+    "7": {
+      "title": "Retry banner in the sync panel",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/ui/**"
+      ],
+      "size": null,
+      "labels": [
+        "enhancement"
+      ],
+      "milestone": null,
+      "notes": ""
+    },
+    "8": {
+      "title": "Retry banner copy",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/ui/**"
+      ],
+      "size": null,
+      "labels": [
+        "enhancement"
+      ],
+      "milestone": null,
+      "notes": ""
+    }
+  }
+}

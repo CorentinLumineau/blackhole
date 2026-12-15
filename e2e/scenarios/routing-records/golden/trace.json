@@ -1,0 +1,107 @@
+[
+  {
+    "step": 1,
+    "kind": "run",
+    "name": "migrate-ledger-schema",
+    "args": [
+      "--ledger",
+      "<repo>/.blackhole/findings-ledger.json"
+    ],
+    "exit": 0,
+    "stdout": "migrate-ledger-schema: 3/3 rows changed\n"
+  },
+  {
+    "step": 2,
+    "kind": "run",
+    "name": "route-artifacts",
+    "args": [
+      "--issue",
+      "7",
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--phase",
+      "dispatch"
+    ],
+    "exit": 1,
+    "stdout": ""
+  },
+  {
+    "step": 3,
+    "kind": "run",
+    "name": "plan-gate",
+    "args": [
+      "--issue",
+      "7",
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--ui",
+      "true",
+      "--security-review-required",
+      "true"
+    ],
+    "exit": 0,
+    "stdout": "plan-gate: issue #7 ok\n"
+  },
+  {
+    "step": 4,
+    "kind": "run",
+    "name": "plan-gate",
+    "args": [
+      "--issue",
+      "8",
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--ui",
+      "true",
+      "--security-review-required",
+      "true"
+    ],
+    "exit": 1,
+    "stdout": ""
+  },
+  {
+    "step": 5,
+    "kind": "run",
+    "name": "record-route",
+    "args": [
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--issue",
+      "7",
+      "--route-file",
+      ".blackhole/route-7.json"
+    ],
+    "exit": 0,
+    "stdout": "{\"recorded\":true,\"id\":\"R-00001\",\"issue\":7}\n"
+  },
+  {
+    "step": 6,
+    "kind": "run",
+    "name": "record-route",
+    "args": [
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--issue",
+      "7",
+      "--route-file",
+      ".blackhole/route-7.json"
+    ],
+    "exit": 0,
+    "stdout": "{\"recorded\":false,\"id\":null,\"issue\":7}\n"
+  },
+  {
+    "step": 7,
+    "kind": "run",
+    "name": "route-artifacts",
+    "args": [
+      "--issue",
+      "7",
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--phase",
+      "dispatch"
+    ],
+    "exit": 0,
+    "stdout": "route-artifacts: issue #7 dispatch ok (manifest check skipped: docs governance is off)\n"
+  }
+]

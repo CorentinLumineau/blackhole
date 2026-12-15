@@ -1,0 +1,47 @@
+{
+  "refreshed_at": "2026-01-02T00:00:00Z",
+  "next_id": 4,
+  "findings": [
+    {
+      "id": "F-00001",
+      "vcode": "V-TEST-05",
+      "severity": "WARN",
+      "file": "src/ui/banner.ts",
+      "line": null,
+      "summary": "finding 1",
+      "status": "open",
+      "phase": "review",
+      "created_at": "2026-01-02T00:00:00Z",
+      "issue_ref": "#7",
+      "pr_ref": "#31"
+    },
+    {
+      "id": "F-00002",
+      "vcode": "V-TEST-05",
+      "severity": "WARN",
+      "file": "src/ui/banner.ts",
+      "line": null,
+      "summary": "finding 2",
+      "status": "open",
+      "phase": "review",
+      "created_at": "2026-01-02T00:00:00Z",
+      "issue_ref": "8",
+      "pr_ref": "--"
+    },
+    {
+      "id": "F-00003",
+      "vcode": "V-TEST-05",
+      "severity": "WARN",
+      "file": "src/ui/banner.ts",
+      "line": null,
+      "summary": "finding 3",
+      "status": "open",
+      "phase": "review",
+      "created_at": "2026-01-02T00:00:00Z",
+      "issue_ref": "-",
+      "pr_ref": null
+    }
+  ],
+  "next_routing_id": 1,
+  "routing_decisions": []
+}

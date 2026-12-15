@@ -1,0 +1,31 @@
+{
+  "status": "routed",
+  "trigger": "initial",
+  "route": {
+    "needs_split": false,
+    "needs_clarification": false,
+    "needs_research": false,
+    "needs_investigation": false,
+    "needs_design": false,
+    "needs_brainstorm": false,
+    "needs_analysis": false,
+    "task_type": "feature",
+    "plan_mode": "quick",
+    "security_review_required": true,
+    "docs_impact": false,
+    "ui": true,
+    "confidence": {
+      "split": 90,
+      "design": 90,
+      "plan_mode": 90,
+      "security": 90,
+      "docs": 90,
+      "brainstorm": 90,
+      "analysis": 90,
+      "ui": 90
+    },
+    "body_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "computed_at_phase": "handle",
+    "revision": 1
+  }
+}

@@ -1,0 +1,113 @@
+{
+  "id": "routing-records",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [
+    {
+      "run": "migrate-ledger-schema",
+      "args": [
+        "--ledger",
+        "<repo>/.blackhole/findings-ledger.json"
+      ]
+    },
+    {
+      "run": "route-artifacts",
+      "args": [
+        "--issue",
+        "7",
+        "--campaign-dir",
+        "<repo>/.blackhole",
+        "--phase",
+        "dispatch"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "run": "plan-gate",
+      "args": [
+        "--issue",
+        "7",
+        "--campaign-dir",
+        "<repo>/.blackhole",
+        "--ui",
+        "true",
+        "--security-review-required",
+        "true"
+      ]
+    },
+    {
+      "run": "plan-gate",
+      "args": [
+        "--issue",
+        "8",
+        "--campaign-dir",
+        "<repo>/.blackhole",
+        "--ui",
+        "true",
+        "--security-review-required",
+        "true"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "run": "record-route",
+      "args": [
+        "--campaign-dir",
+        "<repo>/.blackhole",
+        "--issue",
+        "7",
+        "--route-file",
+        ".blackhole/route-7.json"
+      ]
+    },
+    {
+      "run": "record-route",
+      "args": [
+        "--campaign-dir",
+        "<repo>/.blackhole",
+        "--issue",
+        "7",
+        "--route-file",
+        ".blackhole/route-7.json"
+      ]
+    },
+    {
+      "run": "route-artifacts",
+      "args": [
+        "--issue",
+        "7",
+        "--campaign-dir",
+        "<repo>/.blackhole",
+        "--phase",
+        "dispatch"
+      ]
+    }
+  ],
+  "outputs": [
+    ".blackhole/findings-ledger.json"
+  ],
+  "assert": [
+    {
+      "golden": "trace.json",
+      "covers": [
+        "script:migrate-ledger-schema",
+        "script:plan-gate",
+        "script:record-route",
+        "script:route-artifacts"
+      ]
+    },
+    {
+      "golden": "outputs.json",
+      "covers": [
+        "script:migrate-ledger-schema",
+        "script:record-route"
+      ]
+    },
+    {
+      "golden": "queue.json",
+      "covers": [
+        "script:record-route"
+      ]
+    }
+  ]
+}
