@@ -137,7 +137,7 @@ function openPrIndex(
   const isOwn = (n: number, branch: string): boolean => {
     if (lane === null) return isOwnLaneBranch(branch);
     const lanes = labelsOf(n).map(laneOfLabel).filter((l): l is string => l !== null);
-    if (lanes.length === 0) return isOwnLaneBranch(branch, lane) || isOwnLaneBranch(branch);
+    if (lanes.length === 0) return isOwnLaneBranch(branch, lane);
     return lanes.includes(lane);
   };
   for (const byKeyword of [true, false]) {
@@ -471,7 +471,7 @@ export function syncQueue(input: SyncInput): SyncResult {
     // An adopted foreign PR is the campaign's to carry: its lane label and foreign PR are no hold, and its PR link stays as recorded. Every stage counts, `done` included, so `drainStep` never strands a finished adoption on the foreign hold.
     const adopting = liveMarker(current) !== null;
     const label = state && !adopting ? foreignLaneLabel(liveLabels(key), lane) : null;
-    const prHold = isStale || adopting ? null : (open.foreign.get(n) ?? null);
+    const prHold = adopting ? null : (open.foreign.get(n) ?? null);
     const peer = input.peerClaims?.[key];
     const keptPeerHold = isPeerHold(entry.notes) && (input.peersUnreadable || yieldsToPeer(entry.notes, input)) ? entry.notes : null;
     const peerHold = peer ? `${ANOTHER_SESSION} ${peer}` : keptPeerHold;

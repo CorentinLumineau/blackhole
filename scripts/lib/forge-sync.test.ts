@@ -354,9 +354,20 @@ describe('syncQueue — lane ownership and the claim lease', () => {
     expect(r.queue.issues['1']).toMatchObject({ status: 'blocked' });
   });
 
-  test('a stale claim whose open PR is also inactive frees the issue and links no PR', () => {
+  test('a stale claim whose foreign open PR is also inactive still holds the issue and links no PR', () => {
     const r = sync({ ...lane, issues: [withLabel(1, 'in-progress:acct-b', { updatedAt: ago(30) })], prs: [pr(10, { headRefName: 'cursor/x', body: 'Closes #1', updatedAt: ago(30) })] });
+    expect(r.queue.issues['1']).toMatchObject({ status: 'blocked', pr: null, notes: 'another lane: cursor/x' });
+  });
+
+  test('a stale claim with no open PR frees the issue', () => {
+    const r = sync({ ...lane, issues: [withLabel(1, 'in-progress:acct-b', { updatedAt: ago(30) })] });
     expect(r.queue.issues['1']).toMatchObject({ status: 'ready', pr: null });
+  });
+
+  test('under an explicit lane, a stale claim stripped of its label does not make a legacy-lane PR the campaign PR', () => {
+    const r = sync({ ...lane, issues: [withLabel(1, 'in-progress:claude', { updatedAt: ago(30) })], prs: [pr(10, { headRefName: 'claude/issue-1', body: 'Closes #1', updatedAt: ago(30) })] });
+    expect(r.queue.issues['1']).toMatchObject({ status: 'blocked', pr: null });
+    expect(r.linked).toEqual([]);
   });
 
   test('agent labels never lease', () => {
@@ -383,7 +394,7 @@ describe('syncQueue — lane ownership and the claim lease', () => {
   });
 
   test('with no lane label the branch prefix still decides', () => {
-    const r = sync({ ...lane, issues: [issue(4), issue(5)], prs: [pr(40, { headRefName: 'blackhole/issue-4', body: 'Closes #4' }), pr(50, { headRefName: 'cursor/x', body: 'Closes #5' })] });
+    const r = sync({ ...lane, issues: [issue(4), issue(5)], prs: [pr(40, { headRefName: 'acct-a/issue-4', body: 'Closes #4' }), pr(50, { headRefName: 'cursor/x', body: 'Closes #5' })] });
     expect(r.queue.issues['4']).toMatchObject({ pr: 40 });
     expect(r.queue.issues['5']).toMatchObject({ status: 'blocked', notes: 'another lane: cursor/x' });
   });
@@ -407,7 +418,7 @@ describe('syncQueue — lane ownership and the claim lease', () => {
     expect(r.queue.issues['1']).toMatchObject({ status: 'ready', notes: null });
   });
 
-  test('with no lane set, open closing PR activity keeps a stale claim held, inactive PR frees it, and agent:* never leases', () => {
+  test('with no lane set, an open closing PR keeps a stale claim held, active or not, and agent:* never leases', () => {
     const r = sync({
       issues: [
         withLabel(1, 'in-progress:initiative', { updatedAt: ago(30) }),
@@ -420,7 +431,7 @@ describe('syncQueue — lane ownership and the claim lease', () => {
       ],
     });
     expect(r.queue.issues['1']).toMatchObject({ status: 'blocked', notes: 'another lane: in-progress:initiative' });
-    expect(r.queue.issues['2']).toMatchObject({ status: 'ready', pr: null });
+    expect(r.queue.issues['2']).toMatchObject({ status: 'blocked', pr: null, notes: 'another lane: initiative/issue-2' });
     expect(r.queue.issues['3']).toMatchObject({ status: 'blocked', notes: 'another lane: agent:cursor' });
   });
 });
@@ -1183,7 +1194,7 @@ describe('syncQueue — same-lane peer PR guard', () => {
     expect(r.queue.issues['12'].notes ?? null).toBeNull();
   });
 
-  test('(i) under a configured lane, a stale abandoned peer PR frees the entry to ready without linking', () => {
+  test('(i) under a configured lane, an inactive same-lane peer PR still holds the entry without linking', () => {
     const stalePeerPr = pr(901, { headRefName: 'acct-a/issue-13', body: 'Closes #13', updatedAt: ago(48) });
     const r = sync({
       lane: 'acct-a',
@@ -1198,7 +1209,7 @@ describe('syncQueue — same-lane peer PR guard', () => {
       localBranches: MAIN_ONLY,
     });
     expect(r.linked).toEqual([]);
-    expect(r.queue.issues['13']).toMatchObject({ status: 'ready', phase: 'handle', pr: null, notes: null });
+    expect(r.queue.issues['13']).toMatchObject({ status: 'blocked', phase: 'handle', pr: null, notes: 'open PR: acct-a/issue-13' });
   });
 
   test('(j) foreign-lane PR and same-clone peerClaims retain higher precedence than unowned same-lane PR hold', () => {

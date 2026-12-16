@@ -37,11 +37,14 @@ writes `queue.json` through the state write guard (`blackhole-state.md` § Write
   than the own one, or an open PR closing it from another lane) with `another lane: <label|branch>`
   (`open PR: <branch>` for renovate/dependabot); only an entry carrying exactly that note goes back.
   With a lane set (`catchup.lane`, or `--lane <name>`) ownership is the own lane label, and the
-  `claude/`/`blackhole/` branch prefix decides only for an issue with no lane label at all; with no
+  `<lane>/` branch prefix decides only for an issue with no lane label at all (the legacy
+  `claude/` and `blackhole/` prefixes do not count); with no
   lane the legacy `claude` and `blackhole` lanes are the own ones. Whether or not a lane is set, an
   `in-progress:*` claim of another lane whose issue and open closing PR show no activity for the
   fixed 24-hour lease (`DEFAULT_CLAIM_LEASE_HOURS`) is stale: the entry stays `ready` (or returns to
-  `ready` from `another lane:`) and the next claim takes it over (`agent:*` never leases);
+  `ready` from `another lane:`) and the next claim takes it over (`agent:*` never leases). The
+  lease frees the label only: an open foreign PR closing the issue keeps its `another lane:` /
+  `open PR:` hold however inactive, as `claimIssue` returns `HELD` `open-pr` (#1726);
 - keeps an entry whose adoption marker is live (`adopted.pr` equals its `pr`, any stage)
   adopted: its `pr`, phase and notes stay as recorded whatever lane label (a stale
   `in-progress:claude` included) or foreign PR the forge shows. A live `another session:` hold still
