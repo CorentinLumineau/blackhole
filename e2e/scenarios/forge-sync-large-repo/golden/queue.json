@@ -6,7 +6,7 @@
     "1": {
       "title": "Large payload issue 1",
       "phase": "handle",
-      "status": "ready",
+      "status": "blocked",
       "depends_on": [],
       "blocks": [],
       "worktree": null,
@@ -26,12 +26,12 @@
         "priority": 54
       },
       "ac_count": 0,
-      "notes": "auto-sync ingest"
+      "notes": "open PR: blackhole/issue-1"
     },
     "2": {
       "title": "Large payload issue 2",
       "phase": "handle",
-      "status": "ready",
+      "status": "blocked",
       "depends_on": [],
       "blocks": [],
       "worktree": null,
@@ -51,12 +51,12 @@
         "priority": 54
       },
       "ac_count": 0,
-      "notes": "auto-sync ingest"
+      "notes": "open PR: blackhole/issue-2"
     },
     "3": {
       "title": "Large payload issue 3",
       "phase": "handle",
-      "status": "ready",
+      "status": "blocked",
       "depends_on": [],
       "blocks": [],
       "worktree": null,
@@ -76,12 +76,12 @@
         "priority": 54
       },
       "ac_count": 0,
-      "notes": "auto-sync ingest"
+      "notes": "open PR: blackhole/issue-3"
     },
     "4": {
       "title": "Large payload issue 4",
       "phase": "handle",
-      "status": "ready",
+      "status": "blocked",
       "depends_on": [],
       "blocks": [],
       "worktree": null,
@@ -101,7 +101,7 @@
         "priority": 54
       },
       "ac_count": 0,
-      "notes": "auto-sync ingest"
+      "notes": "open PR: blackhole/issue-4"
     }
   }
 }

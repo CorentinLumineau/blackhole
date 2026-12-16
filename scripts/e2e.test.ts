@@ -212,9 +212,12 @@ describe('grouped dispatch and stacking lifecycle scenarios', () => {
 
   test('forge-sync-large-repo ingests > 1 MiB forge responses without ENOBUFS truncation', async () => {
     const out = await runScenario(path.join(SCENARIOS_DIR, 'forge-sync-large-repo'));
-    const issues = (out['queue.json'] as { issues: Record<string, { status: string; phase: string }> }).issues;
+    const issues = (out['queue.json'] as { issues: Record<string, { status: string; phase: string; notes: string }> }).issues;
     expect(Object.keys(issues).sort()).toEqual(['1', '2', '3', '4']);
-    expect([issues['1'].status, issues['2'].status, issues['3'].status, issues['4'].status]).toEqual(['ready', 'ready', 'ready', 'ready']);
+    // Each issue's open peer PR (read from the > 1 MiB PR payload) holds it: the payload was parsed whole.
+    expect(['1', '2', '3', '4'].map((n) => [issues[n].status, issues[n].notes])).toEqual(
+      ['1', '2', '3', '4'].map((n) => ['blocked', `open PR: blackhole/issue-${n}`]),
+    );
   });
 
   test('red-ci-trunk-red fingerprints realistic job logs and separates trunk-red from per-pr', async () => {
