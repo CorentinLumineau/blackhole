@@ -467,7 +467,6 @@ export function syncQueue(input: SyncInput): SyncResult {
         released.push({ issue: n, pr: entry.pr });
       }
     }
-    const isStale = stale.has(key);
     // An adopted foreign PR is the campaign's to carry: its lane label and foreign PR are no hold, and its PR link stays as recorded. Every stage counts, `done` included, so `drainStep` never strands a finished adoption on the foreign hold.
     const adopting = liveMarker(current) !== null;
     const label = state && !adopting ? foreignLaneLabel(liveLabels(key), lane) : null;
