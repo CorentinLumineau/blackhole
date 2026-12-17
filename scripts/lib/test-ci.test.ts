@@ -3,13 +3,17 @@ import * as fs from 'fs';
 import * as path from 'path';
 import {
   DEFAULT_WORKERS,
+  PASS_TIMEOUT_EXIT,
+  PASS_TIMEOUT_MS,
   SERIAL_TEST_FILES,
   TEST_TIMEOUT_MS,
   buildParallelCommand,
   buildSerialCommand,
+  descendantPids,
   parsePositiveInt,
   resolveWorkers,
   runTestCi,
+  spawnBounded,
 } from './test-ci.ts';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
@@ -71,13 +75,15 @@ describe('command builders', () => {
 });
 
 describe('runTestCi', () => {
-  test('runs parallel pass first and serial pass second, returning 0 when both pass', () => {
+  test('runs parallel pass first and serial pass second, each bounded by PASS_TIMEOUT_MS, returning 0 when both pass', async () => {
     const calls: string[][] = [];
+    const bounds: number[] = [];
     const logs: string[] = [];
-    const code = runTestCi(['--workers', '3', '--cap-env', 'MBA_JOB_WORKERS'], {
+    const code = await runTestCi(['--workers', '3', '--cap-env', 'MBA_JOB_WORKERS'], {
       env: { MBA_JOB_WORKERS: '2' },
-      spawn: (cmd) => {
+      spawn: (cmd, timeoutMs) => {
         calls.push(cmd);
+        bounds.push(timeoutMs);
         return 0;
       },
       log: (line) => logs.push(line),
@@ -85,13 +91,14 @@ describe('runTestCi', () => {
     });
     expect(code).toBe(0);
     expect(calls).toEqual([buildParallelCommand(2), buildSerialCommand()]);
+    expect(bounds).toEqual([PASS_TIMEOUT_MS, PASS_TIMEOUT_MS]);
     expect(logs[0]).toContain('pass 1/2 (parallel=2)');
     expect(logs[1]).toContain('pass 2/2 (serial)');
   });
 
-  test('fails fast when parallel pass exits non-zero and does not invoke serial pass', () => {
+  test('fails fast when parallel pass exits non-zero and does not invoke serial pass', async () => {
     const calls: string[][] = [];
-    const code = runTestCi(['--workers', '4'], {
+    const code = await runTestCi(['--workers', '4'], {
       env: {},
       spawn: (cmd) => {
         calls.push(cmd);
@@ -104,9 +111,9 @@ describe('runTestCi', () => {
     expect(calls).toEqual([buildParallelCommand(4)]);
   });
 
-  test('returns serial pass exit code when parallel succeeds and serial fails', () => {
+  test('returns serial pass exit code when parallel succeeds and serial fails', async () => {
     let n = 0;
-    const code = runTestCi(['--workers', '4'], {
+    const code = await runTestCi(['--workers', '4'], {
       env: {},
       spawn: () => (++n === 1 ? 0 : 3),
       log: () => {},
@@ -116,13 +123,54 @@ describe('runTestCi', () => {
     expect(n).toBe(2);
   });
 
-  test('exits 2 on unknown flag or missing flag value', () => {
+  test('exits 2 on unknown flag or missing flag value', async () => {
     const errs: string[] = [];
-    expect(runTestCi(['--bogus'], { error: (l) => errs.push(l) })).toBe(2);
+    expect(await runTestCi(['--bogus'], { error: (l) => errs.push(l) })).toBe(2);
     expect(errs.at(-1)).toContain('--bogus');
-    expect(runTestCi(['--workers'], { error: (l) => errs.push(l) })).toBe(2);
-    expect(runTestCi(['--cap-env'], { error: (l) => errs.push(l) })).toBe(2);
-    expect(runTestCi(['--workers', '0'], { error: (l) => errs.push(l) })).toBe(2);
+    expect(await runTestCi(['--workers'], { error: (l) => errs.push(l) })).toBe(2);
+    expect(await runTestCi(['--cap-env'], { error: (l) => errs.push(l) })).toBe(2);
+    expect(await runTestCi(['--workers', '0'], { error: (l) => errs.push(l) })).toBe(2);
+  });
+});
+
+describe('descendantPids', () => {
+  test('walks the parent links from the root and ignores unrelated processes', () => {
+    const rows = [
+      { pid: 10, ppid: 1 },
+      { pid: 11, ppid: 10 },
+      { pid: 12, ppid: 11 },
+      { pid: 20, ppid: 1 },
+      { pid: 21, ppid: 20 },
+    ];
+    expect(descendantPids(rows, 10)).toEqual([10, 11, 12]);
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('spawnBounded', () => {
+  test('returns the pass exit code when it finishes inside the bound', async () => {
+    expect(await spawnBounded(['sh', '-c', 'exit 3'], 10_000, () => {})).toBe(3);
+  });
+
+  test('kills a stalled pass and every descendant, including one in a process group of its own', async () => {
+    const marker = `test-ci-stall-${process.pid}-${Date.now()}`;
+    const errs: string[] = [];
+    // The perl grandchild stands in for a bun test worker: it leads its own process group, so killing the pass's
+    // group alone would leave it running. perl rather than setsid(1), which macOS lacks.
+    const stuck = `perl -e 'setpgrp(0, 0); sleep 30' ${marker}`;
+    const code = await spawnBounded(['sh', '-c', `${stuck} & wait`], 300, (l) => errs.push(l));
+    expect(code).toBe(PASS_TIMEOUT_EXIT);
+    expect(errs[0]).toContain('still running after 300 ms');
+    expect(errs[1]).toMatch(/descendants \d+ \d+:/);
+    expect(errs[1]).toContain(`perl -e setpgrp(0, 0); sleep 30 ${marker}`);
+    if (process.platform === 'linux') expect(errs[1]).toMatch(/thread \d+ \S+ state \w/);
+    const left = Bun.spawnSync(['ps', '-eo', 'args'], { stdout: 'pipe' }).stdout.toString();
+    expect(left).not.toContain(`sleep 30 ${marker}`);
+  });
+
+  test('returns 1 with a named error when the command cannot start', async () => {
+    const errs: string[] = [];
+    expect(await spawnBounded([`no-such-command-${process.pid}`], 10_000, (l) => errs.push(l))).toBe(1);
+    expect(errs[0]).toContain('could not run');
   });
 });
 
