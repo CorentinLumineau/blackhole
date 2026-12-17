@@ -422,13 +422,15 @@ const readSettings = (file: string): Record<string, unknown> | null => {
 
 /**
  * `D-ATTRIB-01`: warns when Claude Code's `attribution` setting, read from the repo's local and shared settings and the
- * user's, still asks for an AI attribution line. The harness then tells every campaign session to add it, the model
- * follows the harness over agent prose, and `V-GITATTR-01` blocks the PR at review on every fix round. Managed settings
- * are not read. The doctor only reports: it never writes the consumer's settings.
+ * user's (under `CLAUDE_CONFIG_DIR` when set), still asks for an AI attribution part. The harness then tells every
+ * campaign session to add it, the model follows the harness over agent prose, and `V-GITATTR-01` blocks the PR at
+ * review on every fix round. Managed settings, `--settings` and a session started outside `repoRoot` are not read. The
+ * doctor only reports: it never writes the consumer's settings.
  */
-export function checkAttributionSetting(repoRoot: string, homeDir: string): DoctorCheck {
+export function checkAttributionSetting(repoRoot: string, homeDir: string, env: NodeJS.ProcessEnv = {}): DoctorCheck {
   const id = 'D-ATTRIB-01';
-  const chain = [path.join(repoRoot, '.claude', 'settings.local.json'), path.join(repoRoot, '.claude', 'settings.json'), path.join(homeDir, '.claude', 'settings.json')].map(readSettings);
+  const userDir = env.CLAUDE_CONFIG_DIR || path.join(homeDir, '.claude');
+  const chain = [path.join(repoRoot, '.claude', 'settings.local.json'), path.join(repoRoot, '.claude', 'settings.json'), path.join(userDir, 'settings.json')].map(readSettings);
   const on = attributionLinesOn(chain);
   if (on.length === 0) return { id, severity: 'WARN', ok: true, detail: 'attribution is blank' };
   return {
@@ -436,7 +438,7 @@ export function checkAttributionSetting(repoRoot: string, homeDir: string): Doct
     severity: 'WARN',
     ok: false,
     detail:
-      `Claude Code's attribution setting leaves the ${on.join(' and ')} line on, so campaign commits and PR bodies carry AI attribution that V-GITATTR-01 blocks at review. ` +
+      `Claude Code's attribution setting leaves ${on.join(', ')} on, so campaign commits and PR bodies carry AI attribution that V-GITATTR-01 blocks at review. ` +
       `Add ${JSON.stringify(BLANK_ATTRIBUTION)} to .claude/settings.local.json or ~/.claude/settings.json.`,
   };
 }
@@ -699,7 +701,7 @@ export function runDoctorChecks(
   const homeDir = opts.homeDir ?? os.homedir();
   checks.push(checkDispatchWaiver(repoRoot));
   checks.push(checkStateProtection(repoRoot, { homeDir }));
-  checks.push(checkAttributionSetting(repoRoot, homeDir));
+  checks.push(checkAttributionSetting(repoRoot, homeDir, opts.homeDir === undefined ? process.env : {}));
 
   if (inCheckout) checks.push(checkCursorAgents(repoRoot));
 

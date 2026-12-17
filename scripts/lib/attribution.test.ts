@@ -47,18 +47,27 @@ describe('attributionLines', () => {
 
 
 describe('attributionLinesOn', () => {
-  test('the harness default, with no file setting it, leaves both lines on', () => {
-    expect(attributionLinesOn([null, {}, { model: 'x' }])).toEqual(['commit', 'pr']);
+  const blank = { attribution: { commit: '', pr: '', sessionUrl: false } };
+
+  test('the harness default, with no file setting it, leaves all three parts on', () => {
+    expect(attributionLinesOn([null, {}, { model: 'x' }])).toEqual(['commit', 'pr', 'sessionUrl']);
   });
 
-  test('the highest file that sets attribution decides both lines, each on unless blank', () => {
-    expect(attributionLinesOn([null, { attribution: { commit: '', pr: '' } }, { attribution: { commit: 'x' } }])).toEqual([]);
-    expect(attributionLinesOn([{ attribution: { commit: '' } }, { attribution: { commit: '', pr: '' } }])).toEqual(['pr']);
-    expect(attributionLinesOn([{ attribution: { pr: 'Made by a bot' } }, null])).toEqual(['commit', 'pr']);
+  test('blank strings and sessionUrl: false turn each part off; attribution: false turns all three off', () => {
+    expect(attributionLinesOn([null, blank])).toEqual([]);
+    expect(attributionLinesOn([{ attribution: { commit: '', pr: '' } }])).toEqual(['sessionUrl']);
+    expect(attributionLinesOn([{ attribution: false }, { attribution: { commit: 'x' } }])).toEqual([]);
+    expect(attributionLinesOn([{ attribution: { pr: 'Made by a bot' } }, null])).toEqual(['commit', 'pr', 'sessionUrl']);
   });
 
-  test('the deprecated includeCoAuthoredBy: false turns both off only where no higher file sets attribution', () => {
-    expect(attributionLinesOn([null, { includeCoAuthoredBy: false }])).toEqual([]);
-    expect(attributionLinesOn([{ includeCoAuthoredBy: true }, { attribution: { commit: '', pr: '' } }])).toEqual(['commit', 'pr']);
+  test('the first file that sets attribution decides every part, a deliberate over-warning on a split chain', () => {
+    expect(attributionLinesOn([{ attribution: { commit: '' } }, blank])).toEqual(['pr', 'sessionUrl']);
+  });
+
+  test('includeCoAuthoredBy: false turns commit and pr off only while attribution sets neither', () => {
+    expect(attributionLinesOn([null, { includeCoAuthoredBy: false }])).toEqual(['sessionUrl']);
+    expect(attributionLinesOn([{ attribution: { sessionUrl: false }, includeCoAuthoredBy: false }])).toEqual([]);
+    expect(attributionLinesOn([{ attribution: { commit: '' }, includeCoAuthoredBy: false }])).toEqual(['pr', 'sessionUrl']);
+    expect(attributionLinesOn([{ includeCoAuthoredBy: true }, blank])).toEqual([]);
   });
 });

@@ -1183,14 +1183,14 @@ describe('checkAttributionSetting (D-ATTRIB-01)', () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   };
-  const blank = { attribution: { commit: '', pr: '' } };
+  const blank = { attribution: { commit: '', pr: '', sessionUrl: false } };
 
   test('warns, without blocking, under the harness default and names the setting to add', () => {
     withSettings({}, (repo, home) => {
       const check = checkAttributionSetting(repo, home);
       expect(check).toMatchObject({ id: 'D-ATTRIB-01', severity: 'WARN', ok: false });
-      expect(check.detail).toContain('commit and pr line on');
-      expect(check.detail).toContain('{"attribution":{"commit":"","pr":""}}');
+      expect(check.detail).toContain('leaves commit, pr, sessionUrl on');
+      expect(check.detail).toContain('{"attribution":{"commit":"","pr":"","sessionUrl":false}}');
       expect(exitCodeFromChecks([check])).toBe(0);
     });
   });
@@ -1200,10 +1200,18 @@ describe('checkAttributionSetting (D-ATTRIB-01)', () => {
       expect(checkAttributionSetting(repo, home)).toMatchObject({ ok: true });
     });
     withSettings({ 'home/.claude/settings.json': blank, 'repo/.claude/settings.local.json': { attribution: { commit: '', pr: 'by a bot' } } }, (repo, home) => {
-      expect(checkAttributionSetting(repo, home).detail).toContain('the pr line on');
+      expect(checkAttributionSetting(repo, home).detail).toContain('leaves pr, sessionUrl on');
     });
     withSettings({ 'repo/.claude/settings.json': '{ not json', 'repo/.claude/settings.local.json': blank }, (repo, home) => {
       expect(checkAttributionSetting(repo, home)).toMatchObject({ ok: true });
+    });
+  });
+
+  test('CLAUDE_CONFIG_DIR moves the user settings file the doctor reads', () => {
+    withSettings({ 'home/.claude/settings.json': blank, 'config/settings.json': {} }, (repo, home) => {
+      const configDir = path.join(path.dirname(home), 'config');
+      expect(checkAttributionSetting(repo, home, { CLAUDE_CONFIG_DIR: configDir })).toMatchObject({ ok: false });
+      expect(checkAttributionSetting(repo, home, {})).toMatchObject({ ok: true });
     });
   });
 
