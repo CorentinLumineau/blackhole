@@ -77,7 +77,7 @@ export type GhApiMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 
 /** The error a non-zero `gh` exit raises: stderr first, then stdout, then `fallback`. */
 const ghFailure = (result: GhSpawnResult, fallback: string): Error =>
-  new Error(result.stderr.trim() || result.stdout.trim() || fallback);
+  new Error(result.stderr.trim() || result.stdout.trim() || result.error?.message || fallback);
 
 /** Newer `gh` refuses a response holding terminal escape sequences unless this flag is passed; an older `gh` rejects it as unknown. */
 const ESCAPE_SEQUENCES_FLAG = '--allow-escape-sequences';
