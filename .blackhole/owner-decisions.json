@@ -46,6 +46,15 @@
         2580,
         2581
       ]
+    },
+    {
+      "date": "2026-12-17",
+      "text": "#2426: k=3 attestation on eaf918fce failed (no-unscripted-forge-call 0/3, queue-drained 1/3, status-page 1/3) with evidence lost; PR #2589 keeps a failed run root and writes runs.json. Rerun after #2588 and #2589 merge.",
+      "refs": [
+        2426,
+        2589,
+        2588
+      ]
     }
   ]
 }
