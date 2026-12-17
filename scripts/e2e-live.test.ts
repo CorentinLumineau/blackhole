@@ -443,7 +443,7 @@ describe('runLive with a stub claude', () => {
     });
   });
 
-  test('each mini-campaign run is isolated from chrome, has an explicit allowlist and no bypass mode', () => {
+  test('each mini-campaign run is isolated from chrome, sandboxes Bash to its own run dir and has no bypass mode', () => {
     withTempDir('e2e-live-run', (tmp) => {
       const log = path.join(tmp, 'args.log');
       const { opts } = base(tmp, { STUB_ARGS_LOG: log, STUB_STREAM: writeStream(tmp, PLUGIN_STREAM), STUB_EVAL_JSON: evalJson(tmp) }, { evals: true });
@@ -453,7 +453,9 @@ describe('runLive with a stub claude', () => {
       for (const l of campaign) {
         expect(l).toContain('--no-chrome');
         expect(l).toContain('--permission-mode dontAsk');
-        expect(l).toContain('--allowedTools Read,Glob,Grep,Edit,Write,Agent,Skill,Bash(git *),Bash(gh *),Bash(bun *)');
+        expect(l).toContain('--allowedTools Read,Glob,Grep,Edit,Write,Agent,Skill --settings');
+        expect(l).toContain('"autoAllowBashIfSandboxed":true');
+        expect(l).toContain(`"allowWrite":["${tmp}/run-`);
         expect(l).not.toMatch(/bypass|dangerously/i);
       }
     });
@@ -475,6 +477,12 @@ describe('runLive with a stub claude', () => {
 });
 
 describe('e2e-live run CLI', () => {
+  test('mini without --model exits 2 before any claude call', () => {
+    const res = spawnSync(process.execPath, ['run', path.join(CHECKOUT_ROOT, 'scripts', 'e2e-live.ts'), 'mini', '--max-budget-usd', '1'], { encoding: 'utf8', env: { ...process.env, PATH: '/nonexistent-bin:/usr/bin:/bin' }, cwd: CHECKOUT_ROOT });
+    expect(res.status).toBe(2);
+    expect(res.stderr).toContain('--model is required');
+  });
+
   test('an unknown --ablation exits 2 naming the choices, before any claude call', () => {
     const res = spawnSync(process.execPath, ['run', path.join(CHECKOUT_ROOT, 'scripts', 'e2e-live.ts'), 'run', '--model', 'm', '--max-cost-usd', '1', '--ablation', 'bogus'], { encoding: 'utf8', env: { ...process.env, PATH: '/nonexistent-bin:/usr/bin:/bin' }, cwd: CHECKOUT_ROOT });
     expect(res.status).toBe(2);

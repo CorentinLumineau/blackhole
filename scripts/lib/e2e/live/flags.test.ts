@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { LIVE_CAMPAIGN_TOOLS, LIVE_EVAL_JUDGE_MODEL, LIVE_ISOLATION_FLAGS, buildClaudeArgs } from './flags.ts';
+import { LIVE_CAMPAIGN_TOOLS, LIVE_EVAL_JUDGE_MODEL, LIVE_ISOLATION_FLAGS, buildClaudeArgs, liveSandboxSettings } from './flags.ts';
 
 describe('live isolation flags', () => {
   test('never use --bare, which cannot read the subscription login', () => {
@@ -32,8 +32,9 @@ describe('live isolation flags', () => {
   });
 });
 
-describe('mini-campaign tool allowlist', () => {
-  const args = buildClaudeArgs({ pluginDir: '/p', maxBudgetUsd: 1, model: 'm', prompt: 'hello', allowedTools: LIVE_CAMPAIGN_TOOLS });
+describe('mini-campaign permission model', () => {
+  const writable = ['/run/origin.git', '/run/forge', '/run/tmp'];
+  const args = buildClaudeArgs({ pluginDir: '/p', maxBudgetUsd: 1, model: 'm', prompt: 'hello', sandboxWrite: writable });
   const after = (flag: string) => args[args.indexOf(flag) + 1];
 
   test('runs in dontAsk mode with one comma-joined --allowedTools value, before the prompt', () => {
@@ -42,17 +43,26 @@ describe('mini-campaign tool allowlist', () => {
     expect(args.at(-1)).toBe('hello');
   });
 
-  test('allows only what a campaign needs: file tools, Agent, and Bash limited to git, gh and bun', () => {
-    expect([...LIVE_CAMPAIGN_TOOLS]).toEqual(['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Agent', 'Skill', 'Bash(git *)', 'Bash(gh *)', 'Bash(bun *)']);
+  test('allows the file tools, Agent and Skill by name, and leaves Bash to the sandbox', () => {
+    expect([...LIVE_CAMPAIGN_TOOLS]).toEqual(['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Agent', 'Skill']);
+    expect(LIVE_CAMPAIGN_TOOLS.some((t) => t.startsWith('Bash'))).toBe(false);
   });
 
-  test('never selects a bypass permission mode or skips permissions, with or without an allowlist', () => {
+  test('passes the native sandbox as --settings: Bash auto-allowed, no unsandboxed escape, refusal when the sandbox cannot start', () => {
+    expect(JSON.parse(after('--settings'))).toEqual(liveSandboxSettings(writable));
+    expect(liveSandboxSettings(writable)).toEqual({
+      sandbox: { enabled: true, autoAllowBashIfSandboxed: true, failIfUnavailable: true, allowUnsandboxedCommands: false, filesystem: { allowWrite: writable } },
+    });
+  });
+
+  test('never selects a bypass permission mode or skips permissions, with or without the sandbox', () => {
     const plain = buildClaudeArgs({ maxBudgetUsd: 1, model: 'm', prompt: 'p' });
     for (const list of [args, plain, [...LIVE_ISOLATION_FLAGS]]) {
       expect(list.join(' ')).not.toMatch(/bypass|dangerously/i);
     }
     expect(plain).not.toContain('--allowedTools');
     expect(plain).not.toContain('--permission-mode');
+    expect(plain).not.toContain('--settings');
   });
 });
 

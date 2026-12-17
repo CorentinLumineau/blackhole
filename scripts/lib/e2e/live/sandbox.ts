@@ -25,8 +25,15 @@ export type Sandbox = {
   /** The run's TMPDIR: Claude Code puts its scratchpad here, and the campaign its `wt-<n>` worktrees. */
   scratchDir: string;
   forgeLogPath: string;
+  /** What the run may write outside `workDir`, its sandbox's `allowWrite`: a push to the bare origin,
+   *  the fake `gh`'s state and log, and the scratch dir. */
+  writableDirs: string[];
   env: NodeJS.ProcessEnv;
 };
+
+// Replaces the host's global git config: a host `commit.gpgsign` with a key the sandbox hides would fail
+// every campaign commit, and the host identity has no place in the throwaway repo.
+const RUN_GITCONFIG = '[user]\n\tname = e2e\n\temail = e2e@example.invalid\n[commit]\n\tgpgsign = false\n[tag]\n\tgpgsign = false\n';
 
 const git = (cwd: string, args: string[]): string => {
   const res = spawnSync('git', ['-C', cwd, '-c', 'user.name=e2e', '-c', 'user.email=e2e@example.invalid', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8', env: cleanGitEnv() });
@@ -46,14 +53,18 @@ export function prepareSandbox(opts: { sandboxDir: string; tmpDir: string; shimD
   git(workDir, ['remote', 'add', 'origin', remoteUrl]);
   git(workDir, ['config', `url.${bareDir}.insteadOf`, remoteUrl]);
   git(workDir, ['push', 'origin', 'main:main']);
-  const statePath = path.join(opts.tmpDir, 'forge-state.json');
-  const forgeLogPath = path.join(opts.tmpDir, 'forge-log.jsonl');
+  const forgeDir = path.join(opts.tmpDir, 'forge');
+  fs.mkdirSync(forgeDir);
+  const statePath = path.join(forgeDir, 'forge-state.json');
+  const forgeLogPath = path.join(forgeDir, 'forge-log.jsonl');
   fs.copyFileSync(path.join(opts.sandboxDir, 'forge.json'), statePath);
   fs.writeFileSync(forgeLogPath, '');
   const ghConfigDir = path.join(opts.tmpDir, 'gh-config');
   fs.mkdirSync(ghConfigDir);
   const scratchDir = path.join(opts.tmpDir, 'tmp');
   fs.mkdirSync(scratchDir);
+  const gitConfig = path.join(opts.tmpDir, 'gitconfig');
+  fs.writeFileSync(gitConfig, RUN_GITCONFIG);
   const env = { ...cleanGitEnv(opts.baseEnv) };
   for (const name of FORGE_TOKEN_VARS) delete env[name];
   return {
@@ -62,7 +73,8 @@ export function prepareSandbox(opts: { sandboxDir: string; tmpDir: string; shimD
     mainSha: git(workDir, ['rev-parse', 'HEAD']),
     scratchDir,
     forgeLogPath,
-    env: { ...env, TMPDIR: scratchDir, GH_CONFIG_DIR: ghConfigDir, PATH: `${opts.shimDir}${path.delimiter}${(opts.baseEnv ?? process.env).PATH ?? ''}`, E2E_FORGE_STATE: statePath, E2E_FORGE_LOG: forgeLogPath },
+    writableDirs: [bareDir, forgeDir, scratchDir],
+    env: { ...env, TMPDIR: scratchDir, GH_CONFIG_DIR: ghConfigDir, GIT_CONFIG_GLOBAL: gitConfig, GIT_CONFIG_NOSYSTEM: '1', PATH: `${opts.shimDir}${path.delimiter}${(opts.baseEnv ?? process.env).PATH ?? ''}`, E2E_FORGE_STATE: statePath, E2E_FORGE_LOG: forgeLogPath },
   };
 }
 

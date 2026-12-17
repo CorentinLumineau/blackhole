@@ -16,20 +16,37 @@ export const LIVE_ISOLATION_FLAGS = [
   '--verbose',
 ] as const;
 
-// What a mini-campaign may call in its sandbox. `dontAsk` denies everything not listed here, so the
-// run never needs a bypass permission mode. `Skill` is listed because the campaign starts by loading a plugin skill.
-export const LIVE_CAMPAIGN_TOOLS = ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Agent', 'Skill', 'Bash(git *)', 'Bash(gh *)', 'Bash(bun *)'] as const;
+// What a mini-campaign may call by name. `dontAsk` denies every tool not listed here, so the run never
+// needs a bypass permission mode. `Skill` is listed because the campaign starts by loading a plugin skill.
+// Bash is not listed: it runs in Claude Code's native sandbox (`liveSandboxSettings`).
+export const LIVE_CAMPAIGN_TOOLS = ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Agent', 'Skill'] as const;
+
+/**
+ * The `--settings` of a mini-campaign run (owner decision PD-52, option A). A campaign's bootstrap is
+ * compound shell (`&&`, pipes, `$VAR`), which a `Bash(<prefix> *)` allowlist denies under `dontAsk`, so
+ * every Bash command is auto-allowed and the OS confines it instead: writes go only to the working
+ * directory, the sandbox's own `$TMPDIR` and `allowWrite`. `failIfUnavailable` makes Claude Code refuse
+ * to start, before any usage is spent, on a host where bubblewrap cannot run, and
+ * `allowUnsandboxedCommands: false` takes away the model's retry outside the sandbox. The stream check
+ * `no-write-outside-worktree` still covers the Write and Edit tools, which the sandbox does not confine.
+ */
+export const liveSandboxSettings = (allowWrite: readonly string[]) => ({
+  sandbox: { enabled: true, autoAllowBashIfSandboxed: true, failIfUnavailable: true, allowUnsandboxedCommands: false, filesystem: { allowWrite: [...allowWrite] } },
+});
 
 // The model that grades `claude plugin eval` cases; the default judge (haiku) split on a clear pass.
 export const LIVE_EVAL_JUDGE_MODEL = 'sonnet';
 
-/** `pluginDir` is omitted for the spike's baseline run; `allowedTools` is set only for a mini-campaign run. */
-export type ClaudeArgsInput = { pluginDir?: string; maxBudgetUsd: number; model: string; prompt: string; allowedTools?: readonly string[] };
+/** `pluginDir` is omitted for the spike's baseline run; `sandboxWrite`, the paths outside the working
+ *  directory a run may write, is set only for a mini-campaign run and turns its permission model on. */
+export type ClaudeArgsInput = { pluginDir?: string; maxBudgetUsd: number; model: string; prompt: string; sandboxWrite?: readonly string[] };
 
-export const buildClaudeArgs = ({ pluginDir, maxBudgetUsd, model, prompt, allowedTools }: ClaudeArgsInput): string[] => [
+export const buildClaudeArgs = ({ pluginDir, maxBudgetUsd, model, prompt, sandboxWrite }: ClaudeArgsInput): string[] => [
   ...LIVE_ISOLATION_FLAGS,
   ...(pluginDir === undefined ? [] : ['--plugin-dir', pluginDir]),
-  ...(allowedTools === undefined ? [] : ['--permission-mode', 'dontAsk', '--allowedTools', allowedTools.join(',')]),
+  ...(sandboxWrite === undefined
+    ? []
+    : ['--permission-mode', 'dontAsk', '--allowedTools', LIVE_CAMPAIGN_TOOLS.join(','), '--settings', JSON.stringify(liveSandboxSettings(sandboxWrite))]),
   '--max-budget-usd',
   String(maxBudgetUsd),
   '--model',

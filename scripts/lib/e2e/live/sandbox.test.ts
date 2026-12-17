@@ -43,6 +43,29 @@ describe('prepareSandbox', () => {
   });
 });
 
+describe('prepareSandbox write scope', () => {
+  test('names the bare origin, the fake forge dir and the scratch dir as the only writable paths outside the working dir', () => {
+    withTempDir('e2e-live-sandbox', (tmp) => {
+      const sb = prepareSandbox({ sandboxDir: SANDBOX, tmpDir: tmp, shimDir: path.join(CHECKOUT_ROOT, 'e2e', 'bin') });
+      expect(sb.writableDirs).toEqual([sb.bareDir, path.join(tmp, 'forge'), sb.scratchDir]);
+      for (const file of [sb.env.E2E_FORGE_STATE as string, sb.forgeLogPath]) expect(path.dirname(file)).toBe(path.join(tmp, 'forge'));
+      expect(sb.writableDirs.some((d) => sb.workDir.startsWith(d))).toBe(false);
+    });
+  });
+
+  test('gives git a run-local global config with signing off, so a host signing key the sandbox hides cannot fail a commit', () => {
+    withTempDir('e2e-live-sandbox', (tmp) => {
+      const sb = prepareSandbox({ sandboxDir: SANDBOX, tmpDir: tmp, shimDir: path.join(CHECKOUT_ROOT, 'e2e', 'bin'), baseEnv: { ...process.env, GIT_CONFIG_GLOBAL: '/host/gitconfig' } });
+      expect(sb.env.GIT_CONFIG_GLOBAL).toBe(path.join(tmp, 'gitconfig'));
+      expect(sb.env.GIT_CONFIG_NOSYSTEM).toBe('1');
+      const get = (key: string) => spawnSync('git', ['-C', sb.workDir, 'config', '--get', key], { encoding: 'utf8', env: sb.env }).stdout.trim();
+      expect(get('commit.gpgsign')).toBe('false');
+      expect(get('tag.gpgsign')).toBe('false');
+      expect(get('user.email')).toBe('e2e@example.invalid');
+    });
+  });
+});
+
 describe('prepareSandbox forge isolation', () => {
   const prepare = (tmp: string, baseEnv: NodeJS.ProcessEnv) => prepareSandbox({ sandboxDir: SANDBOX, tmpDir: tmp, shimDir: path.join(CHECKOUT_ROOT, 'e2e', 'bin'), baseEnv });
 
