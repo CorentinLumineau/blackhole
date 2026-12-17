@@ -352,6 +352,26 @@ export type ForgeContext = {
   branch?: string;
   /** `git diff <base>...<head>` read from the run's origin, for `gh pr diff`; undefined when it cannot be read. */
   diff?: (baseRef: string, headRef: string) => string | undefined;
+  /** The commit a branch of the run's origin points at, so a PR's head is the pushed commit; undefined when unread. */
+  headSha?: (ref: string) => string | undefined;
+  /** Writes a PR's merge onto the origin's base branch: its new sha, a conflict GitHub would refuse, a failure the
+   *  call reports, or undefined when there is no origin to write (the merge then stays in the forge, with a synthetic
+   *  sha). */
+  merge?: (pr: { number: number; title: string; base: string; head: string; method: string }) => { sha: string } | { conflict: true } | { failed: string } | undefined;
+};
+
+/** Open PRs whose branch the origin moved get its commit as their head, as a forge follows a pushed branch; `state`
+ *  itself when none moved, so a read stays a read. */
+const followHeads = (state: ForgeState, ctx: ForgeContext): ForgeState => {
+  if (!ctx.headSha) return state;
+  let moved = false;
+  const prs = state.prs.map((p) => {
+    const sha = p.head && (p.state ?? 'open') === 'open' && !p.merged_at ? ctx.headSha?.(p.head.ref) : undefined;
+    if (!sha || !p.head || sha === p.head.sha) return p;
+    moved = true;
+    return { ...p, head: { ...p.head, sha } };
+  });
+  return moved ? { ...state, prs } : state;
 };
 
 /** `gh pr view|checks|diff` with no number targets the PR whose head is the current branch, and one given a branch name
@@ -373,7 +393,8 @@ const resolveBranchPr = (state: ForgeState, args: string[], ctx: ForgeContext): 
 };
 
 /** Answers one `gh` argv against `state`; a mutating call returns the new state and a `write` for the log. */
-export function handle(state: ForgeState, argv: string[], stdin = '', ctx: ForgeContext = {}): HandleResult {
+export function handle(given: ForgeState, argv: string[], stdin = '', ctx: ForgeContext = {}): HandleResult {
+  const state = followHeads(given, ctx);
   if (argv.length === 2 && argv[0] === 'auth' && argv[1] === 'status') {
     return { state, status: 0, stdout: `github.com\n  ✓ Logged in to github.com account ${state.user?.login ?? 'e2e'} (keyring)\n`, stderr: '' };
   }
@@ -383,7 +404,7 @@ export function handle(state: ForgeState, argv: string[], stdin = '', ctx: Forge
     const mapped = porcelain(state, args, ctx);
     if (!mapped) return unscripted(state, argv);
     if ('answer' in mapped) return { state, ...mapped.answer };
-    const res = handle(state, mapped.argv, mapped.stdin);
+    const res = handle(state, mapped.argv, mapped.stdin, ctx);
     return res.status === 0 ? { ...res, stdout: mapped.render(res.stdout) } : res;
   }
   // gh fills `:owner` and `:repo` in an api path from the current repo.
@@ -452,9 +473,14 @@ export function handle(state: ForgeState, argv: string[], stdin = '', ctx: Forge
       return { state, status: 1, stdout: '', stderr: 'gh: Head branch was modified (HTTP 409)\n' };
     }
     const mergeMethod = String(body.merge_method ?? 'merge');
-    const mergeSha = shaOf(`merge-${id}-${current.head.sha}`);
+    const onOrigin = ctx.merge?.({ number: Number(id), title: current.title, base: current.base.ref, head: current.head.ref, method: mergeMethod });
+    if (onOrigin && 'conflict' in onOrigin) return { state, status: 1, stdout: '', stderr: 'gh: Pull Request is not mergeable (HTTP 405)\n' };
+    if (onOrigin && 'failed' in onOrigin) {
+      return { state, status: 1, stdout: '', stderr: `gh: ${onOrigin.failed} (HTTP 500)\n`, write: { op: 'pr-merge-failed', number: Number(id), reason: onOrigin.failed } };
+    }
+    const mergeSha = onOrigin?.sha ?? shaOf(`merge-${id}-${current.head.sha}`);
     const next = markPrMerged(state, prIndex);
-    return ok(next, { sha: mergeSha, merged: true, message: 'Pull Request successfully merged' }, { op: 'pr-merge', number: Number(id), merge_method: mergeMethod });
+    return ok(next, { sha: mergeSha, merged: true, message: 'Pull Request successfully merged' }, { op: 'pr-merge', number: Number(id), merge_method: mergeMethod, ...(onOrigin ? { base: current.base.ref, merge_sha: mergeSha } : {}) });
   }
   if (method === 'PUT' && kind === 'pulls' && path.length === 6 && sub === 'update-branch') {
     if (prIndex < 0) return notFound(state);
@@ -569,7 +595,8 @@ export function handle(state: ForgeState, argv: string[], stdin = '', ctx: Forge
     // `head_sha` is fake-only: the runner's `open-pr` sends it under `track_branch` (`ForgeEventStep` in runner.ts).
     const body = input();
     const number = nextNumber(state);
-    const created = { number, title: String(body.title ?? ''), body: String(body.body ?? ''), head: { ref: String(body.head), sha: typeof body.head_sha === 'string' ? body.head_sha : shaOf(`${body.head}`), repo: { full_name: state.repo } }, base: { ref: String(body.base), repo: { full_name: state.repo } } };
+    const headSha = typeof body.head_sha === 'string' ? body.head_sha : (ctx.headSha?.(String(body.head)) ?? shaOf(`${body.head}`));
+    const created = { number, title: String(body.title ?? ''), body: String(body.body ?? ''), head: { ref: String(body.head), sha: headSha, repo: { full_name: state.repo } }, base: { ref: String(body.base), repo: { full_name: state.repo } } };
     const next = { ...state, prs: [...state.prs, created] };
     return ok(next, prRow(created, state.repo), { op: 'pr-create', number, title: created.title, head: created.head.ref, base: created.base.ref, body: created.body });
   }

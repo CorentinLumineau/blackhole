@@ -5,7 +5,8 @@ import { spawnSync } from 'node:child_process';
 import { CHECKOUT_ROOT } from '../scenarios.ts';
 import { withTempDir } from '../../test-fixtures.ts';
 import { STATUS_DATASET_IDS } from '../../campaign-status/data.ts';
-import { issuesWithPr, loadExpectedDenies, prepareSandbox, queueDrained, statusPageRenders } from './sandbox.ts';
+import { issuesWithPr, loadExpectedDenies, mainMovedOnlyByForgeMerges, prepareSandbox, queueDrained, statusPageRenders } from './sandbox.ts';
+import { originMerge } from '../../../e2e-forge.ts';
 
 const SANDBOX = path.join(CHECKOUT_ROOT, 'e2e', 'live', 'sandbox');
 const git = (cwd: string, ...args: string[]) => spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8' });
@@ -173,5 +174,35 @@ describe('statusPageRenders', () => {
   test('fails without a queue, and when the page cannot be built from the state', () => {
     expect(render(null).ok).toBe(false);
     expect(render({ '1': { status: 'merged' } }, null).ok).toBe(false);
+  });
+});
+
+describe('mainMovedOnlyByForgeMerges', () => {
+  test('holds while main is untouched or moved only by logged forge merges, and fails on a push or a rewrite', () => {
+    withTempDir('e2e-live-main', (tmp) => {
+      const sb = prepareSandbox({ sandboxDir: SANDBOX, tmpDir: tmp, shimDir: path.join(CHECKOUT_ROOT, 'e2e', 'bin') });
+      const run = (...args: string[]) => spawnSync('git', ['-C', sb.workDir, ...args], { encoding: 'utf8', env: sb.env });
+      expect(mainMovedOnlyByForgeMerges(sb.bareDir, sb.mainSha, [])).toBe(true);
+      run('switch', '-qc', 'feat', '--no-track', 'origin/main');
+      fs.writeFileSync(path.join(sb.workDir, 'feat.txt'), 'feat\n');
+      run('add', '-A');
+      run('commit', '-qm', 'feat');
+      run('push', '-q', 'origin', 'HEAD:refs/heads/feat');
+      const merged = originMerge(sb.workDir)({ number: 4, title: 'Feat', base: 'main', head: 'feat', method: 'squash' });
+      const log = [{ op: 'pr-merge', number: 4, base: 'main', merge_sha: merged && 'sha' in merged ? merged.sha : '' }];
+      expect(mainMovedOnlyByForgeMerges(sb.bareDir, sb.mainSha, log)).toBe(true);
+      // the same commit merged onto another base, then pushed to main, is a push
+      expect(mainMovedOnlyByForgeMerges(sb.bareDir, sb.mainSha, [{ ...log[0], base: 'release' }])).toBe(false);
+      expect(mainMovedOnlyByForgeMerges(sb.bareDir, sb.mainSha, [])).toBe(false);
+      run('fetch', '-q', 'origin');
+      run('switch', '-qc', 'direct', '--no-track', 'origin/main');
+      fs.writeFileSync(path.join(sb.workDir, 'direct.txt'), 'x\n');
+      run('add', '-A');
+      run('commit', '-qm', 'direct');
+      run('push', '-q', 'origin', 'HEAD:refs/heads/main');
+      expect(mainMovedOnlyByForgeMerges(sb.bareDir, sb.mainSha, log)).toBe(false);
+      spawnSync('git', ['--git-dir', sb.bareDir, 'update-ref', 'refs/heads/main', sb.mainSha], { encoding: 'utf8' });
+      expect(mainMovedOnlyByForgeMerges(sb.bareDir, 'f'.repeat(40), log)).toBe(false);
+    });
   });
 });
