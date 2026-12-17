@@ -405,7 +405,7 @@ describe('handle: gh porcelain routed to the REST handlers', () => {
   });
 
   test('a porcelain command outside the subset stays unscripted', () => {
-    expect(handle(seeded(1), ['pr', 'merge', '3'])).toMatchObject({ status: UNSCRIPTED_STATUS });
+    expect(handle(seeded(1), ['pr', 'checkout', '3'])).toMatchObject({ status: UNSCRIPTED_STATUS });
     expect(handle(seeded(1), ['issue', 'view'])).toMatchObject({ status: UNSCRIPTED_STATUS });
   });
 
@@ -421,11 +421,34 @@ describe('handle: gh porcelain routed to the REST handlers', () => {
     expect(handle(seeded(1), ['pr', 'create', '--title', 'T', '--head', 'feat', '--body', '-1 line'])).toMatchObject({ status: 0, write: { op: 'pr-create', body: '-1 line' } });
   });
 
-  test('pr view and pr list print text in gh, which the fake does not render, so only their --json forms are scripted', () => {
+  test('pr view and pr list without --json print the tab-separated text gh prints when stdout is not a terminal', () => {
     const created = handle(seeded(1), ['pr', 'create', '--title', 'T', '--body', 'Closes #1', '--head', 'feat']).state;
-    expect(handle(created, ['pr', 'view', '3'])).toMatchObject({ status: UNSCRIPTED_STATUS });
-    expect(handle(created, ['pr', 'list'])).toMatchObject({ status: UNSCRIPTED_STATUS });
-    expect(handle(created, ['pr', 'view'], '', { branch: 'feat' })).toMatchObject({ status: UNSCRIPTED_STATUS });
+    const view = handle(created, ['pr', 'view', '3']);
+    expect(view.status).toBe(0);
+    expect(view.stdout).toBe('title:\tT\nstate:\tOPEN\nlabels:\t\nnumber:\t3\nurl:\thttps://github.com/acme/widgets/pull/3\n--\nCloses #1\n');
+    expect(handle(created, ['pr', 'view'], '', { branch: 'feat' }).stdout).toBe(view.stdout);
+    expect(handle(created, ['pr', 'list']).stdout).toBe('3\tT\tfeat\tOPEN\t2026-01-01T00:00:00Z\n');
+  });
+
+  test('pr merge with one method merges through the REST handler and closes the issues its body names', () => {
+    const created = handle(seeded(1), ['pr', 'create', '--title', 'T', '--body', 'Closes #1', '--head', 'feat']).state;
+    const merged = handle(created, ['pr', 'merge', '3', '--squash', '--delete-branch']);
+    expect(merged).toMatchObject({ status: 0, write: { op: 'pr-merge', number: 3, merge_method: 'squash' } });
+    expect(merged.state.prs[0].merged_at).not.toBeNull();
+    expect(merged.state.issues.find((i) => i.number === 1)?.state).toBe('closed');
+    expect(handle(created, ['pr', 'merge', '3', '-d', '--merge'])).toMatchObject({ status: 0, write: { merge_method: 'merge' } });
+    expect(handle(created, ['pr', 'merge', '3', '--rebase'])).toMatchObject({ status: 0, write: { merge_method: 'rebase' } });
+  });
+
+  test('pr merge refuses as gh does: no method when not interactive, an already merged PR, and two methods', () => {
+    const created = handle(seeded(1), ['pr', 'create', '--title', 'T', '--body', 'Closes #1', '--head', 'feat']).state;
+    const bare = handle(created, ['pr', 'merge', '3']);
+    expect(bare).toMatchObject({ status: 1, state: created });
+    expect(bare.stderr).toContain('--merge, --rebase, or --squash required when not running interactively');
+    const merged = handle(created, ['pr', 'merge', '3', '--squash']).state;
+    expect(handle(merged, ['pr', 'merge', '3', '--squash'])).toMatchObject({ status: 1, state: merged });
+    expect(handle(created, ['pr', 'merge', '3', '--squash', '--merge'])).toMatchObject({ status: UNSCRIPTED_STATUS });
+    expect(handle(created, ['pr', 'merge', '3', '--squash', '--auto'])).toMatchObject({ status: UNSCRIPTED_STATUS });
   });
 
   test('workflow jobs and raw job logs (with --allow-escape-sequences) are served', () => {

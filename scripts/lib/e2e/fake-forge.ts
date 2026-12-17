@@ -167,7 +167,7 @@ const markPrMerged = (state: ForgeState, prIndex: number): ForgeState => {
   };
 };
 
-type Porcelain = { argv: string[]; stdin: string; render: (stdout: string) => string };
+type Porcelain = { argv: string[]; stdin: string; render: (stdout: string) => string } | { refuse: string };
 
 const flagValue = (argv: string[], long: string, short: string): string | undefined => {
   const at = argv.findIndex((a) => a === long || a === short);
@@ -182,6 +182,12 @@ const ISSUE_LIST_FLAGS = flagSpec([['--state', '-s'], ['--limit', '-L'], ['--lab
 const ISSUE_VIEW_FLAGS = flagSpec([['--json']]);
 const PR_VIEW_FLAGS = flagSpec([['--json']]);
 const PR_LIST_FLAGS = flagSpec([['--state', '-s'], ['--json']]);
+const NO_VALUE_FLAGS = flagSpec([]);
+const MERGE_METHODS = new Map([['--merge', 'merge'], ['--squash', 'squash'], ['--rebase', 'rebase']]);
+const DELETE_BRANCH_FLAGS = new Set(['--delete-branch', '-d']);
+
+/** gh's state word for a REST pull row. */
+const prStateWord = (row: { state: string; merged_at: string | null }): string => (row.merged_at ? 'MERGED' : row.state.toUpperCase());
 
 /** The positional args of a porcelain argv whose flags are all mapped, each at most once and followed by its value; null
  *  when one is not, since `flagValue` reads one value per flag and the handler would otherwise drop a flag or a repeat
@@ -232,18 +238,36 @@ const porcelain = (state: ForgeState, argv: string[]): Porcelain | null => {
         .join('');
     return { argv: ['api', '-X', 'GET', `${base}/issues?${query}`], stdin: '', render: asJson ? raw : text };
   }
-  // gh prints `pr view` and `pr list` as text without --json; the fake renders only their JSON.
+  // Without --json, gh prints `pr view` and `pr list` as the tab-separated text it writes when stdout is not a terminal.
   if (group === 'pr' && verb === 'view') {
     const selector = positionals(rest, PR_VIEW_FLAGS);
-    if (!asJson || selector?.length !== 1 || !/^\d+$/.test(selector[0])) return null;
+    if (selector?.length !== 1 || !/^\d+$/.test(selector[0])) return null;
+    const url = prUrl(state, Number(selector[0]));
     const fields = (flagValue(rest, '--json', '--json') ?? '').split(',');
-    const withUrl = (stdout: string): string => `${JSON.stringify({ ...JSON.parse(stdout), url: prUrl(state, Number(selector[0])) })}\n`;
-    return { argv: ['api', '-X', 'GET', `${base}/pulls/${selector[0]}`], stdin: '', render: fields.includes('url') ? withUrl : raw };
+    const withUrl = (stdout: string): string => `${JSON.stringify({ ...JSON.parse(stdout), url })}\n`;
+    const text = (stdout: string): string => {
+      const row = JSON.parse(stdout) as RestPrRow;
+      return `title:\t${row.title}\nstate:\t${prStateWord(row)}\nlabels:\t${labelNames(row).join(', ')}\nnumber:\t${row.number}\nurl:\t${url}\n--\n${row.body ?? ''}\n`;
+    };
+    return { argv: ['api', '-X', 'GET', `${base}/pulls/${selector[0]}`], stdin: '', render: !asJson ? text : fields.includes('url') ? withUrl : raw };
   }
   if (group === 'pr' && verb === 'list') {
-    if (!asJson || positionals(rest, PR_LIST_FLAGS)?.length !== 0) return null;
+    if (positionals(rest, PR_LIST_FLAGS)?.length !== 0) return null;
     const wanted = flagValue(rest, '--state', '-s') ?? 'open';
-    return { argv: ['api', '-X', 'GET', `${base}/pulls?state=${encodeURIComponent(wanted)}`], stdin: '', render: raw };
+    const text = (stdout: string): string =>
+      (JSON.parse(stdout) as RestPrRow[]).map((row) => `${row.number}\t${row.title}\t${row.head.ref}\t${prStateWord(row)}\t${row.created_at}\n`).join('');
+    return { argv: ['api', '-X', 'GET', `${base}/pulls?state=${encodeURIComponent(wanted)}`], stdin: '', render: asJson ? raw : text };
+  }
+  // `--delete-branch` is accepted and not acted on: branches live in the run's git origin, which the fake does not own.
+  if (group === 'pr' && verb === 'merge') {
+    const methods = rest.filter((a) => MERGE_METHODS.has(a));
+    const selector = positionals(rest.filter((a) => !MERGE_METHODS.has(a) && !DELETE_BRANCH_FLAGS.has(a)), NO_VALUE_FLAGS);
+    if (selector?.length !== 1 || !/^\d+$/.test(selector[0]) || methods.length > 1) return null;
+    if (methods.length === 0) return { refuse: '--merge, --rebase, or --squash required when not running interactively\n' };
+    const pr = state.prs.find((p) => p.number === Number(selector[0]));
+    if (pr?.merged_at) return { refuse: `Pull request ${state.repo}#${selector[0]} was already merged\n` };
+    const done = (): string => `✓ Merged pull request ${state.repo}#${selector[0]}\n`;
+    return { argv: ['api', '-X', 'PUT', `${base}/pulls/${selector[0]}/merge`, '--input', '-'], stdin: JSON.stringify({ merge_method: MERGE_METHODS.get(methods[0]) }), render: done };
   }
   if (group === 'pr' && verb === 'create') {
     if (positionals(rest, PR_CREATE_FLAGS)?.length !== 0) return null;
@@ -281,6 +305,7 @@ export function handle(state: ForgeState, argv: string[], stdin = '', ctx: Forge
     if (!Array.isArray(args)) return args;
     const mapped = porcelain(state, args);
     if (!mapped) return unscripted(state, argv);
+    if ('refuse' in mapped) return { state, status: 1, stdout: '', stderr: mapped.refuse };
     const res = handle(state, mapped.argv, mapped.stdin);
     return res.status === 0 ? { ...res, stdout: mapped.render(res.stdout) } : res;
   }
