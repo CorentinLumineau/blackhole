@@ -33,6 +33,21 @@ const run = (args: string[], cwd: string, env: Record<string, string> = {}) =>
     env: { PATH: prependPath(ghStubBin), GH_STUB_LOG: ghStubLog, ...env },
   });
 
+/** A main clone with one commit and a linked worktree of it under `dir`; returns the worktree path. */
+const makeLinkedWorktree = (dir: string): string => {
+  const repo = path.join(dir, 'main-repo');
+  const wt = path.join(dir, 'linked-wt');
+  fs.mkdirSync(repo, { recursive: true });
+  runGit(repo, ['init', '--quiet', '-b', 'main']);
+  runGit(repo, ['config', 'user.email', 't@example.com']);
+  runGit(repo, ['config', 'user.name', 'T']);
+  fs.writeFileSync(path.join(repo, 'README.md'), 'hi\n');
+  runGit(repo, ['add', '.']);
+  runGit(repo, ['commit', '--quiet', '-m', 'init']);
+  runGit(repo, ['worktree', 'add', '--quiet', '-b', 'slot-1', wt, 'main']);
+  return wt;
+};
+
 describe('parseTools', () => {
   test('accepts known tools and rejects unknown ones by name', () => {
     expect(parseTools('agent, workflow')).toEqual(['agent', 'workflow']);
@@ -338,17 +353,7 @@ describe.skipIf(GH_CMD_STUB_UNRESOLVED)('run-context CLI stack_api probe', () =>
 
   test('routes a linked git worktree on a local host to state_store: branch while keeping keep-awake enabled', () => {
     withTempDir('run-context-wt-cli-', (dir) => {
-      const repo = path.join(dir, 'main-repo');
-      const wt = path.join(dir, 'linked-wt');
-      fs.mkdirSync(repo, { recursive: true });
-      runGit(repo, ['init', '--quiet', '-b', 'main']);
-      runGit(repo, ['config', 'user.email', 't@example.com']);
-      runGit(repo, ['config', 'user.name', 'T']);
-      fs.writeFileSync(path.join(repo, 'README.md'), 'hi\n');
-      runGit(repo, ['add', '.']);
-      runGit(repo, ['commit', '--quiet', '-m', 'init']);
-      runGit(repo, ['worktree', 'add', '--quiet', '-b', 'slot-1', wt, 'main']);
-
+      const wt = makeLinkedWorktree(dir);
       const res = run(['--tools', 'agent,background-agents,ask-user-question'], wt, { CLAUDECODE: '1' });
       expect(res.status).toBe(0);
       expect(res.stdout).toContain('state branch');
@@ -371,6 +376,48 @@ describe.skipIf(GH_CMD_STUB_UNRESOLVED)('run-context CLI stack_api probe', () =>
       expect(record.context.persistent_disk.value).toBe(true);
       expect(record.keep_awake).toEqual({ held: false, reason: 'no hold recorded' });
       expect(run(['--tools', 'agent', '--state-store', 'cloud', '--no-write'], dir, { CLAUDECODE: '1' }).status).toBe(2);
+    });
+  });
+
+  test('config.json state_store pins the store in a linked worktree, and the --state-store flag still wins', () => {
+    withTempDir('run-context-config-store-', (dir) => {
+      const wt = makeLinkedWorktree(dir);
+      fs.mkdirSync(path.join(wt, '.blackhole'), { recursive: true });
+      fs.writeFileSync(path.join(wt, '.blackhole', 'config.json'), JSON.stringify({ state_store: 'local' }));
+      const readStore = () =>
+        JSON.parse(fs.readFileSync(path.join(wt, '.blackhole', 'run-context.json'), 'utf-8')).route.state_store;
+
+      const pinned = run(['--tools', 'agent'], wt, { CLAUDECODE: '1' });
+      expect(pinned.status).toBe(0);
+      expect(pinned.stdout).toContain('state local');
+      expect(readStore()).toBe('local');
+
+      const overridden = run(['--tools', 'agent', '--state-store', 'branch'], wt, { CLAUDECODE: '1' });
+      expect(overridden.status).toBe(0);
+      expect(readStore()).toBe('branch');
+    });
+  });
+
+  test('an unreadable config.json says its state_store is not applied and falls back to derivation', () => {
+    withTempDir('run-context-config-store-corrupt-', (dir) => {
+      const wt = makeLinkedWorktree(dir);
+      fs.mkdirSync(path.join(wt, '.blackhole'), { recursive: true });
+      fs.writeFileSync(path.join(wt, '.blackhole', 'config.json'), '{not json');
+      const res = run(['--tools', 'agent'], wt, { CLAUDECODE: '1' });
+      expect(res.status).toBe(0);
+      expect(res.stdout).toContain('warn: config.json unreadable, state_store not applied');
+      const record = JSON.parse(fs.readFileSync(path.join(wt, '.blackhole', 'run-context.json'), 'utf-8'));
+      expect(record.route.state_store).toBe('branch');
+    });
+  });
+
+  test('an invalid config.json state_store exits 2 and names the key', () => {
+    withTempDir('run-context-config-store-bad-', (dir) => {
+      fs.mkdirSync(path.join(dir, '.blackhole'), { recursive: true });
+      fs.writeFileSync(path.join(dir, '.blackhole', 'config.json'), JSON.stringify({ state_store: 'cloud' }));
+      const res = run(['--tools', 'agent', '--no-write'], dir, { CLAUDECODE: '1' });
+      expect(res.status).toBe(2);
+      expect(res.stderr).toContain('config.json state_store');
     });
   });
 });

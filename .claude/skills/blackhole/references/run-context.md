@@ -50,7 +50,9 @@ Each field in the written record carries its source: `env`, `probe`, `agent` or 
 (`git rev-parse --git-dir` differs from `--git-common-dir`). The route sends a linked worktree to
 `state_store: branch` even when the disk persists, so concurrent slots share state through
 `blackhole/state` (`state-branch.md` § Merge and retry). `--state-store local|branch` overrides
-that routing; the resolved store and its reason are in the route's warnings.
+that routing, and `.blackhole/config.json` → `state_store` sets the same override as the repo's
+default (the flag wins; `config-template.md`); the resolved store and its reason are in the route's
+warnings.
 
 `stack_api` (`available`, `unavailable` or `unknown`, source `probe`): whether GitHub's REST stacked-PR API
 answers on this repo, from one read-only `GET repos/{repo}/stacks?per_page=1` (ADR-078). Only 200 is
@@ -75,7 +77,7 @@ in the launch summary.
 | Unharnessed (fan-out and completion events built in) | C (`claude-code-native.md` § Unharnessed) | Chat; `none` when headless | Poll | As above |
 | Anything less | B (`multitask-mode.md`) | As above; `none` when headless | As above | As above |
 
-State column: `local` needs a persistent disk and a main clone; a linked git worktree always gets `branch` unless `--state-store local` says otherwise.
+State column: `local` needs a persistent disk and a main clone; a linked git worktree always gets `branch` unless `--state-store local` or config `state_store: "local"` says otherwise.
 
 Usage probe: when `usage_budget.enabled` is `true` in `.blackhole/config.json` and `usage-probe` is not reported, the route carries one warning (usage-aware pacing falls back to `parallel_max`); it is never a `missing` entry and never blocks a start.
 
