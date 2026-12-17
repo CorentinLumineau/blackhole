@@ -67,7 +67,7 @@ Run `route-artifacts.ts --phase dispatch` first (`phase-implement.md`). No brief
 
 ## Isolation Worktree Start (blocked worktrees)
 
-When you were spawned with `isolation: "worktree"` (your cwd is under `<repo>/.claude/worktrees/`) and the brief names a
+When you were spawned with `isolation: "worktree"` (your cwd is the host's isolation worktree, under `<repo>/.claude/worktrees/`) and the brief names a
 branch and a base, run `git switch -c <branch> --no-track <base>` before any edit, never `git checkout -b`. When the
 branch already exists on origin (a fix round or a conflict respawn), run `git fetch origin <branch>` and
 `git switch --detach origin/<branch>` instead. Then follow `phase-implement.md` § Blocked worktrees for the push guard.

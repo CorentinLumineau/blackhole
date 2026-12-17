@@ -10,7 +10,7 @@ See also: `phase-implement.md` (worktree naming), `queue-dag.md` (wave schedulin
 
 ## §1 Problem
 
-Campaign workers operate in isolated worktrees (`<scratchpad>/wt-<issue>` on branch `blackhole/issue-<issue>`; under `route.worker_isolation`, an Agent isolation worktree under `.claude/worktrees/` (`phase-implement.md` § Blocked worktrees), read every `wt-<issue>` below as that directory). When a session crashes, compacts, or an implementer edits outside touch-path scope, a single worktree may accumulate uncommitted changes or commits spanning **multiple** issues. That violates `V-BRANCH-02` (one issue per branch/worktree) and `V-SCOPE-02` (touch-path boundaries).
+Campaign workers operate in isolated worktrees (`<scratchpad>/wt-<issue>` on branch `blackhole/issue-<issue>`; under `route.worker_isolation`, an Agent isolation worktree{{#claude}} under `.claude/worktrees/`{{/claude}} (`phase-implement.md` § Blocked worktrees), read every `wt-<issue>` below as that directory). When a session crashes, compacts, or an implementer edits outside touch-path scope, a single worktree may accumulate uncommitted changes or commits spanning **multiple** issues. That violates `V-BRANCH-02` (one issue per branch/worktree) and `V-SCOPE-02` (touch-path boundaries).
 
 Recovery must restore the **one-issue-per-worktree** invariant before any `implementer` is (re)spawned.
 

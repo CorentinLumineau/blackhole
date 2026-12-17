@@ -37,7 +37,7 @@
 When the run context's `worktree_add` probe fails (Claude Code's native sandbox keeps the checkout's `.git/config`,
 `.git/hooks` and `.git/worktrees` read-only to every Bash command) and the Agent tool can isolate workers, the route
 carries `worker_isolation: "agent-worktree"` and no `worker_cap` (`run-context.md`). Claude Code creates an
-`isolation: "worktree"` worktree outside the sandbox, under `<repo>/.claude/worktrees/agent-<id>`, and the worker's
+`isolation: "worktree"` worktree outside the sandbox{{#claude}}, under `<repo>/.claude/worktrees/agent-<id>`{{/claude}}, and the worker's
 branch, Write and Edit calls, commits and pushes work there. Two parallel workers were measured doing so on 2026-12-17
 (#2585). In place of the four worktree steps:
 
@@ -63,11 +63,11 @@ branch, Write and Edit calls, commits and pushes work there. Two parallel worker
    turn notes record `push.default guard unavailable (sandbox)`. Every push names its refspec
    (`git push origin HEAD:refs/heads/<branch>`), so the guard is a backstop, not the protection.
 4. Record and clean up: when a worker returns, write its isolation worktree path (the Agent result's worktree path, or
-   the `.claude/worktrees/agent-<id>` directory holding its branch) into the `campaign-checkpoint.md` Notes as
+   the isolation worktree directory holding its branch{{#claude}}, `.claude/worktrees/agent-<id>`{{/claude}}) into the `campaign-checkpoint.md` Notes as
    `Worktree #<issue>: <path>`. That line is how a fix round, a conflict respawn or crash recovery finds the directory,
    since no `wt-<issue>` exists. Claude Code removes an isolation worktree with no changes when its agent ends and keeps one with changes.
    The sandbox also blocks `git worktree remove`, and the `wt-*` sweeps never match `agent-*`, so the turn notes list the
-   kept worktrees under `.claude/worktrees/` for the owner to remove outside the sandbox.
+   kept isolation worktrees{{#claude}} under `.claude/worktrees/`{{/claude}} for the owner to remove outside the sandbox.
 
 ## Authz test for new endpoints (V-SEC-13)
 
