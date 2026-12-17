@@ -47,7 +47,7 @@ and integers); with no `-X` either makes the method POST, and an `-X GET` sends 
 It maps these porcelain forms onto that subset: `gh auth status` (a logged-in account), `gh issue view <n>` (`--json`;
 title and body otherwise), `gh issue list` (`--state`, `--limit`, `--label`, `--json`; text rows of number, state,
 title, labels and update time otherwise), `gh pr create` (`--title`, `--body` or `--body-file`/`-F <path|->`, `--head`,
-`--base`), `gh pr list` (`--state`, `--head` (`head=<owner>:<branch>` on the REST list), `--json`; text rows of number, title, head, state and creation time otherwise),
+`--base`), `gh pr list` (`--state`, where `merged` is the closed PRs that merged, `--limit`, applied after that filter, `--head` (`head=<owner>:<branch>` on the REST list), `--json`; text rows of number, title, head, state and creation time otherwise),
 `gh pr view [<n>|<branch>]` (`--json`; text fields and body otherwise), `gh pr edit <n>` (`--title`, `--body`, `--base`;
 prints the url), `gh pr merge <n>` (exactly one of `--squash`, `--merge`, `--rebase`, `--delete-branch`, which the
 fake accepts but does not act on, and `--match-head-commit <sha>`, which refuses a merge whose head moved as GitHub's
@@ -61,15 +61,29 @@ exits 1 (`no pull requests found for branch`) when the branch has none, and no s
 branch (a detached HEAD) exits 1 with gh's `could not determine current branch: … not on any branch`. A `#<n>` or URL
 selector is unscripted. `-R`/`--repo` is ignored, and `:owner/:repo` in a `gh api` path resolves to the state's repo.
 For every form, a flag outside its list, a repeated flag, a flag with no value after it, or a positional argument where
-the form takes none is unscripted. `--json` returns the whole REST row, not only the named fields; on `pr view` and `pr list` it also carries
-the gh names the playbooks read (`url`, `headRefOid`, `headRefName`, `baseRefName`, `mergedAt`, `isDraft`), and `state`
-is gh's word (`OPEN`, `CLOSED`, `MERGED`) on PRs and issues alike; `labels` keeps its REST objects, whose `name` is gh's.
-`-q`/`--jq` on a `view` or a `list` is answered only when every `--json` field is one the fake renders in gh's shape
-(`number`, `title`, `body`, `state`, `labels`, and on a PR the six names above). With a host `jq` on PATH the filter runs
-through `jq -r -c` (strings raw, other values compact JSON, a jq error exits 1 with jq's message, not gh's; jq keeps
+the form takes none is unscripted. `--json <fields>` prints only the named fields, keys sorted as gh prints them, each in
+gh's shape (`scripts/lib/e2e/fake-forge-json.ts`). On `pr view` and `pr list` the fake renders `number`, `title`, `body`,
+`state` (`OPEN`, `CLOSED`, `MERGED`), `url`, `labels` (gh's `{id, name, description, color}`, the id a digest of the
+name), `headRefOid`, `headRefName`, `baseRefName`, `isCrossRepository`, `isDraft`, `createdAt`, `updatedAt`, `mergedAt`,
+`mergeable` (`MERGEABLE`, `CONFLICTING`, or `UNKNOWN` for a PR whose state seeds no `mergeable`, as GitHub reports one
+it has not computed), `mergeStateStatus`, `statusCheckRollup` (the head's check runs as `CheckRun` items and its commit
+statuses as `StatusContext` items, keys sorted; `detailsUrl`, `workflowName` and `targetUrl` are empty, `completedAt`
+is the start time, and a label's `description` and `color` default to `''` and `EDEDED`: placeholders for values the
+state does not carry, which no playbook reads), `files` (`git diff --numstat <base>...<head>` on the origin) and `commits`
+(`git log <base>..<head>`, oldest first, dates in UTC, authors with no GitHub login, and a subject over 72 characters cut
+to 69 and an ellipsis with the rest opening the body, as GitHub splits it). A merged PR's files and commits are read
+from the base's commit when it merged; a merged PR with none recorded is unscripted. On `issue view` and `issue list` it renders `number`, `title`, `body`, `state`, `url`,
+`labels`, `milestone` and `updatedAt`. Any other field (`reviews`, `comments`, `assignees`, a REST name gh rejects)
+leaves the call unscripted, and so does a value the state cannot settle: `mergeStateStatus` is `UNKNOWN` (mergeability
+not computed, a draft included), `DRAFT` (a mergeable draft) or `DIRTY` (a conflict) on an open PR, and otherwise turns
+on branch protection the fake does not model; `files` and
+`commits` need a local origin holding both revisions; a `milestone` needs its number. `-q`/`--jq` on a `view` or a
+`list` runs over that projection, as gh's does, so a filter that reads a field the call did not request prints an
+empty line, gh's output for a null result. With a host `jq` on PATH the filter runs
+through `jq -r -c` (strings raw, a null as an empty line, other values compact JSON, a jq error exits 1 with jq's message, not gh's; jq keeps
 object keys in insertion order where gh's gojq sorts them, and prints no partial output on an error). The attestation
 records the host jq as `jq_version`, or `none`. Without one, only a
-single `.<field>` on a `view` is answered. `gh api … --jq <filter>` runs the same way over the REST answer, after any
+plain `.a.b` path on a `view` is answered, and one that would index an array or a scalar is unscripted. `gh api … --jq <filter>` runs the same way over the REST answer, after any
 write the call makes; without a host jq a filter other than a plain `.a.b` path is unscripted before the write. `--help` on a mapped form prints the flags that form honours, unless it is the value of one of them.
 
 The `gt` shim answers `gt --version` (the Gitea identity text) and `gt api -i -X <METHOD> <endpoint> [--input -]` for the

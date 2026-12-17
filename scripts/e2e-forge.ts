@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import { readJsonFile, writeJsonAtomic } from './lib/fs.ts';
 import { handleGitea } from './lib/e2e/fake-gitea.ts';
 import { handle, UNSCRIPTED_STATUS, type ForgeContext, type ForgeState, type HandleResult } from './lib/e2e/fake-forge.ts';
+import type { GhCommit, GhFile } from './lib/e2e/fake-forge-json.ts';
 
 // The program the `e2e/bin/gh` and `e2e/bin/gt` shims run: `bun run scripts/e2e-forge.ts gh|gt <argv...>`. It loads the
 // fake forge from `E2E_FORGE_STATE`, answers the argv, saves the new state, and appends every mutating
@@ -72,6 +73,62 @@ export const originDiff =
     return res.status === 0 ? res.stdout : undefined;
   };
 
+/** A PR's files as GitHub lists them: `git diff --numstat <base>...<head>` on a local origin, a rename under its new
+ *  path and a binary file as 0/0; undefined when there is no local origin or a revision is missing. */
+export const originFiles =
+  (cwd?: string) =>
+  (baseRev: string, headRev: string): GhFile[] | undefined => {
+    const gitDir = localOrigin(cwd);
+    if (!gitDir) return undefined;
+    const res = originGit(gitDir, ['diff', '--numstat', '-z', '-M', '--end-of-options', `${baseRev}...${headRev}`, '--']);
+    if (res.status !== 0) return undefined;
+    const tokens = res.stdout.split('\0');
+    const files: GhFile[] = [];
+    for (let i = 0; i < tokens.length && tokens[i]; i++) {
+      const [added, deleted, path] = tokens[i].split('\t');
+      // `-z` writes a rename as an empty path followed by the old and the new path.
+      const name = path === '' ? tokens[(i += 2)] : path;
+      files.push({ path: name, additions: Number(added) || 0, deletions: Number(deleted) || 0 });
+    }
+    return files;
+  };
+
+/** GitHub keeps a commit subject of up to 72 characters as its headline; a longer one is cut to 69 and an ellipsis, and
+ *  the rest opens the body after an ellipsis. */
+const HEADLINE_MAX = 72;
+const HEADLINE_CUT = 69;
+
+const headlineAndBody = (message: string): { messageHeadline: string; messageBody: string } => {
+  const [subject, ...rest] = message.trim().split('\n');
+  const body = rest.join('\n').trim();
+  if (subject.length <= HEADLINE_MAX) return { messageHeadline: subject, messageBody: body };
+  const tail = `…${subject.slice(HEADLINE_CUT)}`;
+  return { messageHeadline: `${subject.slice(0, HEADLINE_CUT)}…`, messageBody: body ? `${tail}\n\n${body}` : tail };
+};
+
+/** gh prints a commit date in UTC with a `Z`, where git's `%aI` keeps the committer's offset. */
+const utc = (iso: string): string => new Date(iso).toISOString().replace(/\.\d{3}Z$/, 'Z');
+
+/** A PR's commits as GitHub lists them, oldest first and keys sorted as gh prints them: `git log <base>..<head>` on a
+ *  local origin; undefined when there is no local origin or a revision is missing. */
+export const originCommits =
+  (cwd?: string) =>
+  (baseRev: string, headRev: string): GhCommit[] | undefined => {
+    const gitDir = localOrigin(cwd);
+    if (!gitDir) return undefined;
+    const res = originGit(gitDir, ['log', '--reverse', '--format=%H%x00%an%x00%ae%x00%aI%x00%cI%x00%B%x1e', '--end-of-options', `${baseRev}..${headRev}`, '--']);
+    if (res.status !== 0) return undefined;
+    return res.stdout
+      .split('\x1e')
+      .map((rec) => rec.replace(/^\n/, ''))
+      .filter(Boolean)
+      .map((rec) => {
+        const [oid, name, email, authoredDate, committedDate, message] = rec.split('\0');
+        const { messageHeadline, messageBody } = headlineAndBody(message);
+        return { authoredDate: utc(authoredDate), authors: [{ email, id: '', login: '', name }], committedDate: utc(committedDate), messageBody, messageHeadline, oid };
+      });
+  };
+
 /** The commit a branch of a local origin points at, as GitHub records a PR's head. */
 export const originHeadSha =
   (cwd?: string) =>
@@ -116,11 +173,12 @@ export const originMerge =
 
 const PR_CONTEXT_VERBS = new Set(['view', 'checks', 'diff']);
 
-/** The host jq as gh's `--jq` runs it (strings raw, other values compact JSON); undefined when the host has none. */
+/** The host jq as gh's `--jq` runs it (strings raw, null as an empty line, other values compact JSON); undefined when
+ *  the host has none. */
 const hostJq = (): ForgeContext['jq'] => {
   if (spawnSync('jq', ['--version'], { encoding: 'utf8' }).status !== 0) return undefined;
   return (filter, json) => {
-    const res = spawnSync('jq', ['-r', '-c', filter], { input: json, encoding: 'utf8' });
+    const res = spawnSync('jq', ['-r', '-c', `(${filter}\n) | if . == null then "" else . end`], { input: json, encoding: 'utf8' });
     return res.status === 0 ? { ok: true, out: res.stdout } : { ok: false, err: res.stderr || `jq exited ${res.status}\n` };
   };
 };
@@ -146,6 +204,8 @@ async function main(): Promise<void> {
           ...(argv.includes('--jq') || argv.includes('-q') ? { jq: hostJq() } : {}),
           headSha: originHeadSha(),
           merge: originMerge(),
+          files: originFiles(),
+          commits: originCommits(),
         };
   const result = runForgeCall({ statePath, logPath, argv, stdin, tool, ctx });
   if (result.stdout) await Bun.write(Bun.stdout, result.stdout);

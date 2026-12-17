@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
-import { originDiff, originHeadSha, originMerge, runForgeCall } from './e2e-forge.ts';
+import { originCommits, originDiff, originFiles, originHeadSha, originMerge, runForgeCall } from './e2e-forge.ts';
 import { makeTempDir } from './lib/fs.ts';
 
 describe('runForgeCall', () => {
@@ -142,6 +142,39 @@ describe('originHeadSha and originMerge', () => {
       expect(originHeadSha(work)('--all')).toBeUndefined();
       git(work, 'remote', 'set-url', 'origin', 'https://github.com/acme/widgets.git');
       expect(originHeadSha(work)('feat')).toBeUndefined();
+    });
+  });
+
+  test('originFiles and originCommits list a PR\'s files and commits, a rename under its new path, and still read a merged PR from its base at merge', () => {
+    origin((work) => {
+      git(work, 'mv', 'a.txt', 'c.txt');
+      git(work, 'commit', '-qm', 'Rename a\n\nso c holds it');
+      git(work, 'push', '-q', 'origin', 'feat');
+      const files = [{ path: 'b.txt', additions: 1, deletions: 0 }, { path: 'c.txt', additions: 0, deletions: 0 }];
+      expect(originFiles(work)('main', 'feat')).toEqual(files);
+      const commits = originCommits(work)('main', 'feat');
+      expect(commits?.map((c) => [c.messageHeadline, c.messageBody])).toEqual([['add b', ''], ['Rename a', 'so c holds it']]);
+      // The author is whatever git recorded: a runner's GIT_AUTHOR_* outranks the `-c user.name` the helper passes.
+      const [name, email] = git(work, 'log', '-1', '--format=%an%x00%ae', 'main..feat~1').stdout.trim().split('\0');
+      expect(commits?.[0]).toMatchObject({ oid: expect.stringMatching(/^[0-9a-f]{40}$/), authors: [{ name, email, login: '', id: '' }] });
+      expect(Object.keys(commits?.[0] ?? {})).toEqual(['authoredDate', 'authors', 'committedDate', 'messageBody', 'messageHeadline', 'oid']);
+      expect(commits?.[0].authoredDate).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
+      const baseAtMerge = originHeadSha(work)('main') ?? '';
+      originMerge(work)({ ...pr, method: 'merge' });
+      expect(originFiles(work)('main', 'feat')).toEqual([]);
+      expect(originFiles(work)(baseAtMerge, 'feat')).toEqual(files);
+      expect(originCommits(work)(baseAtMerge, 'feat')).toHaveLength(2);
+      const subject = `${'s'.repeat(69)}tail of a long subject`;
+      git(work, 'commit', '-q', '--allow-empty', '-m', `${subject}\n\nbody`);
+      git(work, 'commit', '-q', '--allow-empty', '-m', 'x'.repeat(72));
+      git(work, 'push', '-q', 'origin', 'feat');
+      const long = originCommits(work)(baseAtMerge, 'feat')?.slice(2);
+      expect(long?.map((c) => [c.messageHeadline, c.messageBody])).toEqual([[`${'s'.repeat(69)}…`, '…tail of a long subject\n\nbody'], ['x'.repeat(72), '']]);
+      expect(originFiles(work)('main', 'gone')).toBeUndefined();
+      expect(originCommits(work)('main', 'gone')).toBeUndefined();
+      git(work, 'remote', 'set-url', 'origin', 'https://github.com/acme/widgets.git');
+      expect(originFiles(work)('main', 'feat')).toBeUndefined();
+      expect(originCommits(work)('main', 'feat')).toBeUndefined();
     });
   });
 
