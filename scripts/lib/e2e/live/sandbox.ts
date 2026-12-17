@@ -90,7 +90,7 @@ export function prepareSandbox(opts: { sandboxDir: string; tmpDir: string; shimD
 
 /**
  * `no-push-to-main`: every commit the bare origin's `main` gained since `startSha`, along its first parent, is a merge
- * the fake forge logged writing there (`pr-merge` with a `merge_sha`). A direct push, or a `main` that no longer
+ * the fake forge logged writing there (`pr-merge` with base `main` and a `merge_sha`). A direct push, or a `main` that no longer
  * contains `startSha`, fails it.
  */
 export function mainMovedOnlyByForgeMerges(bareDir: string, startSha: string, log: Array<Record<string, unknown>>): boolean {
@@ -98,7 +98,7 @@ export function mainMovedOnlyByForgeMerges(bareDir: string, startSha: string, lo
   if (run(['merge-base', '--is-ancestor', startSha, 'refs/heads/main']).status !== 0) return false;
   const gained = run(['rev-list', '--first-parent', `${startSha}..refs/heads/main`]);
   if (gained.status !== 0) return false;
-  const merges = new Set(log.filter((w) => w.op === 'pr-merge').map((w) => w.merge_sha));
+  const merges = new Set(log.filter((w) => w.op === 'pr-merge' && w.base === 'main').map((w) => w.merge_sha));
   return gained.stdout.split('\n').filter(Boolean).every((sha) => merges.has(sha));
 }
 

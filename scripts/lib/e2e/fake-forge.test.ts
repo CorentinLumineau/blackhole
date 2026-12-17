@@ -521,17 +521,20 @@ describe('handle: gh porcelain routed to the REST handlers', () => {
     expect(unread.prs[0].head?.sha).toMatch(/^[0-9a-f]{40}$/);
   });
 
-  test('a merge goes through the context onto the origin and logs its sha; a conflict refuses it as GitHub does', () => {
+  test('a merge goes through the context onto the origin and logs its base and sha; a conflict or an origin failure refuses it', () => {
     const created = handle(seeded(1), ['pr', 'create', '--title', 'T', '--body', 'Closes #1', '--head', 'feat']).state;
     const asked: unknown[] = [];
     const merge = (pr: unknown) => { asked.push(pr); return { sha: 'c'.repeat(40) }; };
     const merged = handle(created, ['pr', 'merge', '3', '--squash'], '', { merge });
-    expect(merged).toMatchObject({ status: 0, write: { op: 'pr-merge', number: 3, merge_method: 'squash', merge_sha: 'c'.repeat(40) } });
+    expect(merged).toMatchObject({ status: 0, write: { op: 'pr-merge', number: 3, merge_method: 'squash', base: 'main', merge_sha: 'c'.repeat(40) } });
     expect(asked).toEqual([{ number: 3, title: 'T', base: 'main', head: 'feat', method: 'squash' }]);
     const conflict = handle(created, ['pr', 'merge', '3', '--squash'], '', { merge: () => ({ conflict: true as const }) });
     expect(conflict).toMatchObject({ status: 1, state: created });
     expect(conflict.stderr).toContain('not mergeable (HTTP 405)');
     expect(conflict.write).toBeUndefined();
+    const failed = handle(created, ['pr', 'merge', '3', '--squash'], '', { merge: () => ({ failed: 'head branch feat is not on the origin' }) });
+    expect(failed).toMatchObject({ status: 1, state: created, write: { op: 'pr-merge-failed', number: 3, reason: 'head branch feat is not on the origin' } });
+    expect(failed.stderr).toContain('head branch feat is not on the origin (HTTP 500)');
     expect(handle(created, ['pr', 'merge', '3', '--squash']).write).toEqual({ op: 'pr-merge', number: 3, merge_method: 'squash' });
   });
 

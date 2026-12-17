@@ -31,7 +31,12 @@ export function runForgeCall({ statePath, logPath, argv: given, stdin = '', via,
   if ('error' in resolved) return { state, status: 1, stdout: '', stderr: resolved.error };
   const { argv } = resolved;
   const result = tool === 'gt' ? handleGitea(state, argv, stdin) : handle(state, argv, stdin, ctx);
-  if (result.state !== state) fs.writeFileSync(statePath, `${JSON.stringify(result.state, null, 2)}\n`);
+  if (result.state !== state) {
+    // read verbs write too (followHeads), so a concurrent call must never read a half-written file
+    const tmp = `${statePath}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, `${JSON.stringify(result.state, null, 2)}\n`);
+    fs.renameSync(tmp, statePath);
+  }
   if (result.write) fs.appendFileSync(logPath, `${JSON.stringify(via ? { ...result.write, via } : result.write)}\n`);
   return result;
 }
@@ -79,28 +84,39 @@ export const originHeadSha =
     return gitDir ? branchSha(gitDir, ref) : undefined;
   };
 
+/** Tries at a merge whose base a concurrent merge keeps moving. */
+const MERGE_ATTEMPTS = 3;
+
 /**
  * A PR's merge written onto a local origin's base branch, as GitHub writes it: `merge` makes a two-parent merge commit,
  * and `squash` or `rebase` one commit on the base with the merged tree (the fake does not replay a rebase commit by
- * commit). A conflict leaves the base where it was; undefined when there is no local origin or a branch is missing.
+ * commit). A conflict leaves the base where it was. Undefined only when there is no local origin: with one, a missing
+ * branch or a git failure is a `failed` the call reports, so the forge never records a merge the origin lacks. A base
+ * that moved under the merge (a concurrent merge won the compare-and-swap) is retried from its new tip.
  */
 export const originMerge =
   (cwd?: string) =>
-  (pr: { number: number; title: string; base: string; head: string; method: string }): { sha: string } | { conflict: true } | undefined => {
+  (pr: { number: number; title: string; base: string; head: string; method: string }): { sha: string } | { conflict: true } | { failed: string } | undefined => {
     const gitDir = localOrigin(cwd);
-    const base = gitDir && branchSha(gitDir, pr.base);
-    const head = gitDir && branchSha(gitDir, pr.head);
-    if (!gitDir || !base || !head) return undefined;
-    const tree = originGit(gitDir, ['merge-tree', '--write-tree', base, head]);
-    if (tree.status === 1) return { conflict: true };
-    if (tree.status !== 0) return undefined;
-    const parents = pr.method === 'merge' ? ['-p', base, '-p', head] : ['-p', base];
+    if (!gitDir) return undefined;
+    const head = branchSha(gitDir, pr.head);
+    if (!head) return { failed: `head branch ${pr.head} is not on the origin` };
     const message = pr.method === 'merge' ? `Merge pull request #${pr.number} from ${pr.head}` : `${pr.title} (#${pr.number})`;
-    const commit = originGit(gitDir, ['commit-tree', tree.stdout.split('\n')[0], ...parents, '-m', message]);
-    if (commit.status !== 0) return undefined;
-    const sha = commit.stdout.trim();
-    return originGit(gitDir, ['update-ref', `refs/heads/${pr.base}`, sha, base]).status === 0 ? { sha } : undefined;
+    for (let attempt = 0; attempt < MERGE_ATTEMPTS; attempt++) {
+      const base = branchSha(gitDir, pr.base);
+      if (!base) return { failed: `base branch ${pr.base} is not on the origin` };
+      const tree = originGit(gitDir, ['merge-tree', '--write-tree', base, head]);
+      if (tree.status === 1) return { conflict: true };
+      if (tree.status !== 0) return { failed: `merge-tree failed: ${tree.stderr.trim()}` };
+      const parents = pr.method === 'merge' ? ['-p', base, '-p', head] : ['-p', base];
+      const commit = originGit(gitDir, ['commit-tree', tree.stdout.split('\n')[0], ...parents, '-m', message]);
+      if (commit.status !== 0) return { failed: `commit-tree failed: ${commit.stderr.trim()}` };
+      const sha = commit.stdout.trim();
+      if (originGit(gitDir, ['update-ref', `refs/heads/${pr.base}`, sha, base]).status === 0) return { sha };
+    }
+    return { failed: `base branch ${pr.base} kept moving during the merge` };
   };
+
 
 const PR_CONTEXT_VERBS = new Set(['view', 'checks', 'diff']);
 

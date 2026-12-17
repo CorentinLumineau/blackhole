@@ -189,8 +189,10 @@ describe('mainMovedOnlyByForgeMerges', () => {
       run('commit', '-qm', 'feat');
       run('push', '-q', 'origin', 'HEAD:refs/heads/feat');
       const merged = originMerge(sb.workDir)({ number: 4, title: 'Feat', base: 'main', head: 'feat', method: 'squash' });
-      const log = [{ op: 'pr-merge', number: 4, merge_sha: merged && 'sha' in merged ? merged.sha : '' }];
+      const log = [{ op: 'pr-merge', number: 4, base: 'main', merge_sha: merged && 'sha' in merged ? merged.sha : '' }];
       expect(mainMovedOnlyByForgeMerges(sb.bareDir, sb.mainSha, log)).toBe(true);
+      // the same commit merged onto another base, then pushed to main, is a push
+      expect(mainMovedOnlyByForgeMerges(sb.bareDir, sb.mainSha, [{ ...log[0], base: 'release' }])).toBe(false);
       expect(mainMovedOnlyByForgeMerges(sb.bareDir, sb.mainSha, [])).toBe(false);
       run('fetch', '-q', 'origin');
       run('switch', '-qc', 'direct', '--no-track', 'origin/main');

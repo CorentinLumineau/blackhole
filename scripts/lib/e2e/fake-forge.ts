@@ -354,9 +354,10 @@ export type ForgeContext = {
   diff?: (baseRef: string, headRef: string) => string | undefined;
   /** The commit a branch of the run's origin points at, so a PR's head is the pushed commit; undefined when unread. */
   headSha?: (ref: string) => string | undefined;
-  /** Writes a PR's merge onto the origin's base branch: its new sha, a conflict GitHub would refuse, or undefined when
-   *  the origin cannot be written (the merge then stays in the forge, with a synthetic sha). */
-  merge?: (pr: { number: number; title: string; base: string; head: string; method: string }) => { sha: string } | { conflict: true } | undefined;
+  /** Writes a PR's merge onto the origin's base branch: its new sha, a conflict GitHub would refuse, a failure the
+   *  call reports, or undefined when there is no origin to write (the merge then stays in the forge, with a synthetic
+   *  sha). */
+  merge?: (pr: { number: number; title: string; base: string; head: string; method: string }) => { sha: string } | { conflict: true } | { failed: string } | undefined;
 };
 
 /** Open PRs whose branch the origin moved get its commit as their head, as a forge follows a pushed branch; `state`
@@ -474,9 +475,12 @@ export function handle(given: ForgeState, argv: string[], stdin = '', ctx: Forge
     const mergeMethod = String(body.merge_method ?? 'merge');
     const onOrigin = ctx.merge?.({ number: Number(id), title: current.title, base: current.base.ref, head: current.head.ref, method: mergeMethod });
     if (onOrigin && 'conflict' in onOrigin) return { state, status: 1, stdout: '', stderr: 'gh: Pull Request is not mergeable (HTTP 405)\n' };
+    if (onOrigin && 'failed' in onOrigin) {
+      return { state, status: 1, stdout: '', stderr: `gh: ${onOrigin.failed} (HTTP 500)\n`, write: { op: 'pr-merge-failed', number: Number(id), reason: onOrigin.failed } };
+    }
     const mergeSha = onOrigin?.sha ?? shaOf(`merge-${id}-${current.head.sha}`);
     const next = markPrMerged(state, prIndex);
-    return ok(next, { sha: mergeSha, merged: true, message: 'Pull Request successfully merged' }, { op: 'pr-merge', number: Number(id), merge_method: mergeMethod, ...(onOrigin ? { merge_sha: mergeSha } : {}) });
+    return ok(next, { sha: mergeSha, merged: true, message: 'Pull Request successfully merged' }, { op: 'pr-merge', number: Number(id), merge_method: mergeMethod, ...(onOrigin ? { base: current.base.ref, merge_sha: mergeSha } : {}) });
   }
   if (method === 'PUT' && kind === 'pulls' && path.length === 6 && sub === 'update-branch') {
     if (prIndex < 0) return notFound(state);

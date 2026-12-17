@@ -157,7 +157,7 @@ describe('originHeadSha and originMerge', () => {
     });
   });
 
-  test('a conflicting merge is refused and leaves the base where it was; a URL origin or a missing branch merges nothing', () => {
+  test('a conflicting merge is refused and leaves the base where it was; a URL origin merges nothing and a missing branch fails the merge', () => {
     origin((work, bare) => {
       git(work, 'switch', '-q', 'main');
       fs.writeFileSync(path.join(work, 'b.txt'), 'other\n');
@@ -167,7 +167,8 @@ describe('originHeadSha and originMerge', () => {
       const before = bareGit(bare, 'rev-parse', 'refs/heads/main');
       expect(originMerge(work)({ ...pr, method: 'squash' })).toEqual({ conflict: true });
       expect(bareGit(bare, 'rev-parse', 'refs/heads/main')).toBe(before);
-      expect(originMerge(work)({ ...pr, head: 'gone', method: 'squash' })).toBeUndefined();
+      expect(originMerge(work)({ ...pr, head: 'gone', method: 'squash' })).toEqual({ failed: 'head branch gone is not on the origin' });
+      expect(originMerge(work)({ ...pr, base: 'gone', method: 'squash' })).toEqual({ failed: 'base branch gone is not on the origin' });
       git(work, 'remote', 'set-url', 'origin', 'https://github.com/acme/widgets.git');
       expect(originMerge(work)({ ...pr, method: 'squash' })).toBeUndefined();
     });
