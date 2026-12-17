@@ -6,15 +6,21 @@ const ATTRIBUTION_LINE = [/^(?:🤖\s*)?Generated with \[?Claude Code\b/i, /^Co-
 
 const FENCE = /^(`{3,}|~{3,})/;
 
-/** The lines of `text` that are an AI attribution line, trimmed, in order. Only a line that starts with one counts, and
- *  a fenced code block is skipped, so a body that quotes or documents the rule does not trip it. */
-export const attributionLines = (text: string): string[] => {
+/** The lines of `text` that are an AI attribution line, trimmed, in order. Only a line that starts with one counts. With
+ *  `skipFences` (a markdown body), a closed fenced code block is skipped so a body that documents the rule does not trip
+ *  it; an unclosed fence skips nothing. A commit message is not markdown: git reads its trailers through any fence. */
+export const attributionLines = (text: string, opts: { skipFences?: boolean } = {}): string[] => {
+  const skipFences = opts.skipFences ?? true;
   const found: string[] = [];
-  let fence: string | null = null;
+  let fenced: string[] | null = null;
+  let fence = '';
   for (const line of text.split('\n').map((l) => l.trim())) {
-    const marker = FENCE.exec(line)?.[1];
-    if (marker && (fence === null || marker.startsWith(fence))) fence = fence === null ? marker : null;
-    else if (fence === null && ATTRIBUTION_LINE.some((re) => re.test(line))) found.push(line);
+    const marker = skipFences ? FENCE.exec(line)?.[1] : undefined;
+    if (marker && fenced === null) {
+      fenced = [];
+      fence = marker;
+    } else if (marker && marker.startsWith(fence)) fenced = null;
+    else if (ATTRIBUTION_LINE.some((re) => re.test(line))) (fenced ?? found).push(line);
   }
-  return found;
+  return fenced ? [...found, ...fenced] : found;
 };

@@ -512,7 +512,7 @@ export function aggregateReview(input: {
   const attributionFindings = stampPrRef(
     stampIssueRef(
       (input.attributionSources ?? []).flatMap(({ source, text }) => {
-        const lines = attributionLines(text);
+        const lines = attributionLines(text, { skipFences: source === 'PR body' });
         return lines.length === 0 ? [] : [{ vcode: 'V-GITATTR-01', severity: 'BLOCK', file: source, line: 1, summary: `${source} carries AI attribution: ${lines.join(' | ')}` }];
       }),
       input.issueRef,

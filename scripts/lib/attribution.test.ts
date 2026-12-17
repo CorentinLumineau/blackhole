@@ -35,4 +35,13 @@ describe('attributionLines', () => {
     const text = '  Co-Authored-By: Claude <a>  \r\n> Generated with Claude Code\n- Co-Authored-By: Claude <b>\n**Generated with Claude Code**';
     expect(attributionLines(text)).toEqual(['Co-Authored-By: Claude <a>']);
   });
+
+  test('an unclosed fence is no fence, so a trailer after a stray fence line still counts', () => {
+    expect(attributionLines('fix\n\n```ts\ncode\n\nCo-Authored-By: Claude <x>')).toEqual(['Co-Authored-By: Claude <x>']);
+  });
+
+  test('without fence skipping, as for a commit message, a line inside a fence counts too', () => {
+    expect(attributionLines('fix\n```\nCo-Authored-By: Claude <x>\n```', { skipFences: false })).toEqual(['Co-Authored-By: Claude <x>']);
+  });
 });
+
