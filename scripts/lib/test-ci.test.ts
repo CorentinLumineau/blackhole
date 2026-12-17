@@ -186,7 +186,8 @@ describe('SERIAL_TEST_FILES repo invariants (#2550)', () => {
   test('every test file that replaces a module with mock.module runs in the serial pass', () => {
     const glob = new Bun.Glob('**/*.test.ts');
     const serialSet = new Set(SERIAL_TEST_FILES);
-    const mocksModule = new RegExp(['mock', 'module\\s*\\('].join('\\.'));
+    // Assembled from parts so this file's own source never matches the pattern it scans for.
+    const mocksModule = new RegExp(['\\bmock\\s*', '\\s*module\\s*\\('].join('\\.'));
     const missing: string[] = [];
     for (const rel of glob.scanSync({ cwd: REPO_ROOT })) {
       const posix = rel.split(path.sep).join('/');
