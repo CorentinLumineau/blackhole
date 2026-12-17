@@ -5,7 +5,7 @@ import * as path from 'path';
 import { isDeepStrictEqual } from 'util';
 import { FORGE_CLI_MAX_BUFFER } from './forge-adapter/spawn.ts';
 import { readJsonFile } from './fs.ts';
-import { GIT_NETWORK_TIMEOUT_MS, gitNoPromptEnv } from './git-network.ts';
+import { GIT_NETWORK_TIMEOUT_MS, gitNoPromptEnv, gitSpawnGuard } from './git-network.ts';
 import { validateStateWrite } from './state-write-guard.ts';
 
 // Branch state store (ADR-049). On a machine whose disk does not outlive the session, or in a
@@ -32,7 +32,14 @@ const isExcludedFile = (rel: string, name: string): boolean =>
   name.endsWith('.tmp') || (rel === STATE_DIR && MACHINE_FILES.has(name));
 
 export const git = (cwd: string, args: string[], env?: NodeJS.ProcessEnv, input?: string): string => {
-  const result = spawnSync('git', args, { cwd, encoding: 'utf-8', env: env ? { ...process.env, ...env } : process.env, input, maxBuffer: FORGE_CLI_MAX_BUFFER });
+  const baseEnv = env ? { ...process.env, ...env } : process.env;
+  const result = spawnSync('git', args, {
+    cwd,
+    encoding: 'utf-8',
+    ...gitSpawnGuard(args, baseEnv),
+    input,
+    maxBuffer: FORGE_CLI_MAX_BUFFER,
+  });
   if (result.error) throw new Error(`git ${args.join(' ')}: ${result.error.message}`);
   if (result.status !== 0) throw new Error(`git ${args.join(' ')}: ${result.stderr.trim()}`);
   return result.stdout.trim();
@@ -242,20 +249,44 @@ const readBaseTip = (repoRoot: string): string | null => {
   return !check.error && check.status === 0 ? tip : null;
 };
 
+const writeAtomic = (absPath: string, content: string | Buffer): void => {
+  const tmp = `${absPath}.${process.pid}.tmp`;
+  fs.mkdirSync(path.dirname(absPath), { recursive: true });
+  try {
+    if (typeof content === 'string') {
+      fs.writeFileSync(tmp, content, 'utf-8');
+    } else {
+      fs.writeFileSync(tmp, content);
+    }
+    fs.renameSync(tmp, absPath);
+  } catch (err) {
+    try {
+      fs.rmSync(tmp, { force: true });
+    } catch {
+      // Preserve the original write/rename failure.
+    }
+    throw err;
+  }
+};
+
 const writeBaseTip = (repoRoot: string, commit: string): void => {
-  const abs = path.join(repoRoot, BASE_TIP_REL);
-  fs.mkdirSync(path.dirname(abs), { recursive: true });
-  fs.writeFileSync(abs, `${commit}\n`, 'utf-8');
+  writeAtomic(path.join(repoRoot, BASE_TIP_REL), `${commit}\n`);
 };
 
 const tryBlobJson = (repoRoot: string, commit: string, rel: string): unknown | undefined => {
-  const result = spawnSync('git', ['cat-file', 'blob', `${commit}:${rel}`], {
+  const spec = `${commit}:${rel}`;
+  const result = spawnSync('git', ['cat-file', 'blob', spec], {
     cwd: repoRoot,
     encoding: 'utf-8',
     maxBuffer: FORGE_CLI_MAX_BUFFER,
   });
   if (result.error || result.status !== 0) return undefined;
-  return JSON.parse(result.stdout);
+  try {
+    return JSON.parse(result.stdout);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    throw new Error(`${spec}: ${message}`);
+  }
 };
 
 const countObjEntities = (obj: unknown, entityKey: 'issues' | 'findings'): number => {
@@ -301,13 +332,6 @@ const validateMergedJson = (
   }
 };
 
-const writeAtomic = (absPath: string, content: string): void => {
-  const tmp = `${absPath}.tmp`;
-  fs.mkdirSync(path.dirname(absPath), { recursive: true });
-  fs.writeFileSync(tmp, content, 'utf-8');
-  fs.renameSync(tmp, absPath);
-};
-
 const mergeLocalWithRemote = (
   repoRoot: string,
   baseTip: string | null,
@@ -325,15 +349,30 @@ const mergeLocalWithRemote = (
   for (const { rel, entityKey, merge } of targets) {
     const abs = path.join(repoRoot, rel);
     if (!fs.existsSync(abs)) continue;
-    const remoteObj = tryBlobJson(repoRoot, remoteTip, rel);
+    let remoteObj: unknown;
+    try {
+      remoteObj = tryBlobJson(repoRoot, remoteTip, rel);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      throw new Error(`cannot merge malformed remote ${rel}: ${message}`);
+    }
     if (remoteObj === undefined) continue;
     let localObj: unknown;
     try {
       localObj = readJsonFile(abs, rel);
     } catch (err) {
-      throw new Error(`cannot merge malformed local ${rel}: ${(err as Error).message}`);
+      const message = err instanceof Error ? err.message : String(err);
+      throw new Error(`cannot merge malformed local ${rel}: ${message}`);
     }
-    const baseObj = baseTip ? tryBlobJson(repoRoot, baseTip, rel) : undefined;
+    let baseObj: unknown;
+    if (baseTip) {
+      try {
+        baseObj = tryBlobJson(repoRoot, baseTip, rel);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        throw new Error(`cannot merge malformed base ${rel}: ${message}`);
+      }
+    }
     const merged = merge(baseObj, localObj, remoteObj);
     const validated = validateMergedJson(
       repoRoot,
@@ -527,8 +566,7 @@ export const pullState = (repoRoot: string, options: { force?: boolean; remote?:
   for (const { rel, content } of blobs) {
     const abs = path.join(repoRoot, rel);
     if (fs.existsSync(abs) && fs.readFileSync(abs).equals(content)) continue;
-    fs.mkdirSync(path.dirname(abs), { recursive: true });
-    fs.writeFileSync(abs, content);
+    writeAtomic(abs, content);
     written.push(rel);
   }
   writeBaseTip(repoRoot, tip);
