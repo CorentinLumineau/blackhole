@@ -15,12 +15,12 @@ import { parseFlags, unknownFlagKeys } from './argv-flags.ts';
 export const TEST_TIMEOUT_MS = 60_000;
 export const DEFAULT_WORKERS = 4;
 /**
- * Wall-clock bound on each pass (#2568). A pass normally takes 45-110 s. On ubuntu the parallel pass
- * intermittently never exits after every file reports: a process it spawned outlives its test and
- * keeps a worker alive, and bun's per-test `--timeout` cannot see that. Without this bound the hang
- * eats the 25-minute job timeout and leaves no trace of the stuck process.
+ * Wall-clock bound on each pass. A pass takes 45-70 s on ubuntu and up to about 3 min on the macOS pool.
+ * A pass can stall without any test failing (a wedged worker, see `buildParallelCommand`), which bun's
+ * per-test `--timeout` never sees; this bound turns that into a fast failure that names the stuck process
+ * instead of the 25-minute job timeout.
  */
-export const PASS_TIMEOUT_MS = 300_000;
+export const PASS_TIMEOUT_MS = 600_000;
 /** Exit code of a pass killed by `PASS_TIMEOUT_MS`, the `timeout(1)` convention. */
 export const PASS_TIMEOUT_EXIT = 124;
 
@@ -86,8 +86,8 @@ export const buildParallelCommand = (
   String(timeoutMs),
   `--parallel=${workers}`,
   // `--parallel` implies `--isolate`. On ubuntu (bun 1.4.2) an isolated worker intermittently misses a sync-spawned
-  // child's exit: the child stays a zombie and the worker's main thread spins forever (#2568: 4 stalls in 12 passes
-  // with isolation, none without). Without isolation a worker keeps one global across its files.
+  // child's exit: the child stays a zombie and the worker's main thread spins forever, so the pass never ends.
+  // Without isolation a worker keeps one global across the files it runs.
   '--no-isolate',
   ...serialFiles.flatMap((file) => ['--path-ignore-patterns', file]),
 ];
@@ -166,12 +166,19 @@ export const describeStall = (leader: number): { report: string; pids: number[] 
   return { report: lines.join('\n'), pids };
 };
 
-const killQuietly = (target: number): void => {
+const killQuietly = (target: number, signal: NodeJS.Signals): void => {
   try {
-    process.kill(target, 'SIGKILL');
+    process.kill(target, signal);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ESRCH') throw err;
   }
+};
+
+/** Signals the pass's process group, then every descendant outside it (bun's workers lead groups of their own). */
+const killTree = (leader: number, signal: NodeJS.Signals, pids?: readonly number[]): void => {
+  const targets = pids ?? descendantPids(parsePs(capture('ps', ['-eo', 'pid,ppid'])), leader);
+  killQuietly(-leader, signal);
+  for (const pid of targets) killQuietly(pid, signal);
 };
 
 /** Runs `cmd` as the leader of its own process group; a stall kills that group and every descendant outside it. */
@@ -181,11 +188,17 @@ export const spawnBounded = async (
   error: (line: string) => void = console.error,
 ): Promise<number> => {
   const child = spawnChild(cmd[0], cmd.slice(1), { stdio: 'inherit', detached: true });
+  const failed = new Promise<number>((resolve) =>
+    child.once('error', (err) => {
+      error(`[test-ci] could not run ${cmd.join(' ')}: ${err.message}`);
+      resolve(1);
+    }),
+  );
   const pgid = child.pid;
-  if (pgid === undefined) return 1;
+  if (pgid === undefined) return failed;
   const forward = (signal: NodeJS.Signals) => () => {
     try {
-      process.kill(-pgid, signal);
+      killTree(pgid, signal);
     } finally {
       process.exit(128 + (signal === 'SIGINT' ? 2 : 15));
     }
@@ -199,7 +212,7 @@ export const spawnBounded = async (
     timer = setTimeout(() => resolve('stalled'), timeoutMs);
   });
   const exited = new Promise<number>((resolve) => child.once('exit', (code) => resolve(code ?? 1)));
-  const outcome = await Promise.race([exited, stalled]);
+  const outcome = await Promise.race([exited, failed, stalled]);
   clearTimeout(timer);
   process.off('SIGINT', onInt);
   process.off('SIGTERM', onTerm);
@@ -207,8 +220,7 @@ export const spawnBounded = async (
   error(`[test-ci] pass still running after ${timeoutMs} ms, killing it: ${cmd.join(' ')}`);
   const stall = describeStall(pgid);
   error(stall.report);
-  killQuietly(-pgid);
-  for (const pid of stall.pids) killQuietly(pid);
+  killTree(pgid, 'SIGKILL', stall.pids);
   await exited;
   return PASS_TIMEOUT_EXIT;
 };

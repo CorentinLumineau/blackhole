@@ -152,19 +152,26 @@ describe.skipIf(process.platform === 'win32')('spawnBounded', () => {
     expect(await spawnBounded(['sh', '-c', 'exit 3'], 10_000, () => {})).toBe(3);
   });
 
-  test('kills a stalled pass and its whole process group, naming what was still running', async () => {
+  test('kills a stalled pass and every descendant, including one in a process group of its own', async () => {
     const marker = `test-ci-stall-${process.pid}-${Date.now()}`;
     const errs: string[] = [];
-    // The inner `sh -c` leads a process group of its own, as bun's test workers do.
-    // perl rather than setsid(1), which macOS lacks.
-    const inner = `perl -e 'setpgrp(0, 0); exec @ARGV' sh -c 'sleep 30; echo ${marker}'`;
-    const code = await spawnBounded(['sh', '-c', `${inner} & wait`], 300, (l) => errs.push(l));
+    // The perl grandchild stands in for a bun test worker: it leads its own process group, so killing the pass's
+    // group alone would leave it running. perl rather than setsid(1), which macOS lacks.
+    const stuck = `perl -e 'setpgrp(0, 0); sleep 30' ${marker}`;
+    const code = await spawnBounded(['sh', '-c', `${stuck} & wait`], 300, (l) => errs.push(l));
     expect(code).toBe(PASS_TIMEOUT_EXIT);
     expect(errs[0]).toContain('still running after 300 ms');
-    expect(errs[1]).toContain(marker);
+    expect(errs[1]).toMatch(/descendants \d+ \d+:/);
+    expect(errs[1]).toContain(`perl -e setpgrp(0, 0); sleep 30 ${marker}`);
     if (process.platform === 'linux') expect(errs[1]).toMatch(/thread \d+ \S+ state \w/);
     const left = Bun.spawnSync(['ps', '-eo', 'args'], { stdout: 'pipe' }).stdout.toString();
-    expect(left).not.toContain(marker);
+    expect(left).not.toContain(`sleep 30 ${marker}`);
+  });
+
+  test('returns 1 with a named error when the command cannot start', async () => {
+    const errs: string[] = [];
+    expect(await spawnBounded([`no-such-command-${process.pid}`], 10_000, (l) => errs.push(l))).toBe(1);
+    expect(errs[0]).toContain('could not run');
   });
 });
 
