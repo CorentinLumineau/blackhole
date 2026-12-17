@@ -2,7 +2,9 @@ import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import * as childProcess from 'child_process';
 import { execSync } from 'child_process';
+import { GIT_NETWORK_TIMEOUT_MS } from './lib/git-network.ts';
 import {
   findManifestVersionMismatches,
   MANIFEST_PATHS,
@@ -15,6 +17,7 @@ import {
 const TAG = 'v9.9.9';
 const VERSION = '9.9.9';
 const LONG_NOTES = 'x'.repeat(100);
+import { remoteTagExists } from './release.ts';
 
 class ProcessExitError extends Error {
   constructor(readonly code: number | undefined) {
@@ -253,6 +256,88 @@ describe('normalizeTag', () => {
       expect(exitSpy).toHaveBeenCalledWith(1);
       expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('Invalid tag "v1.2"'));
     });
+  });
+});
+
+describe('remoteTagExists and remote git execSync guard (#2552)', () => {
+  test('returns false only on empty ls-remote output and true when a ref line is returned', () => {
+    expect(remoteTagExists(() => '', TAG)).toBe(false);
+    expect(remoteTagExists(() => '   \n', TAG)).toBe(false);
+    expect(remoteTagExists(() => `${'a'.repeat(40)}\trefs/tags/${TAG}\n`, TAG)).toBe(true);
+  });
+
+  test('fails closed by rethrowing git ls-remote errors instead of returning false', () => {
+    const netErr = new Error('fatal: unable to access origin: Could not resolve host');
+    expect(() =>
+      remoteTagExists(() => {
+        throw netErr;
+      }, TAG),
+    ).toThrow(netErr);
+  });
+
+  test('validateRelease propagates git ls-remote failures instead of treating the tag as absent', () => {
+    const root = seedRepo({ pkgVersion: VERSION, notesContent: LONG_NOTES });
+    const base = defaultExecGit({});
+    const failingLsRemote = (cmd: string) => {
+      if (cmd.startsWith('git ls-remote')) throw new Error('ls-remote ETIMEDOUT');
+      return base(cmd);
+    };
+    withExitMocked((exitSpy) => {
+      expect(() => validateRelease(root, TAG, { deps: { execGit: failingLsRemote } })).toThrow('ls-remote ETIMEDOUT');
+      expect(exitSpy).not.toHaveBeenCalled();
+    });
+  });
+
+  test('default git runner applies GIT_TERMINAL_PROMPT=0 and GIT_NETWORK_TIMEOUT_MS to remote commands only', () => {
+    const root = seedRepo({ pkgVersion: VERSION, notesContent: LONG_NOTES });
+    const calls: Array<{ cmd: string; opts: { env?: NodeJS.ProcessEnv; timeout?: number } }> = [];
+    const execSpy = spyOn(childProcess, 'execSync').mockImplementation(((cmd: string, opts?: Record<string, unknown>) => {
+      calls.push({ cmd, opts: (opts ?? {}) as { env?: NodeJS.ProcessEnv; timeout?: number } });
+      if (cmd.startsWith('git rev-parse')) return 'deadbeef\n';
+      if (cmd.startsWith('git push')) return '';
+      throw new Error(`unexpected cmd: ${cmd}`);
+    }) as never);
+    try {
+      withExitMocked((exitSpy) => {
+        pushRelease(root, TAG);
+        expect(exitSpy).not.toHaveBeenCalled();
+      });
+    } finally {
+      execSpy.mockRestore();
+    }
+
+    const revParse = calls.find((c) => c.cmd.startsWith('git rev-parse'));
+    expect(revParse).toBeDefined();
+    expect(revParse!.opts.timeout).toBeUndefined();
+    expect(revParse!.opts.env?.GIT_TERMINAL_PROMPT).toBe(process.env.GIT_TERMINAL_PROMPT);
+
+    const pushCall = calls.find((c) => c.cmd.startsWith('git push --atomic'));
+    expect(pushCall).toBeDefined();
+    expect(pushCall!.opts.timeout).toBe(GIT_NETWORK_TIMEOUT_MS);
+    expect(pushCall!.opts.env?.GIT_TERMINAL_PROMPT).toBe('0');
+  });
+
+  test('default git runner guards git ls-remote and rethrows execSync failures in validateRelease', () => {
+    const root = seedRepo({ pkgVersion: VERSION, notesContent: LONG_NOTES });
+    const calls: Array<{ cmd: string; opts: { env?: NodeJS.ProcessEnv; timeout?: number } }> = [];
+    const execSpy = spyOn(childProcess, 'execSync').mockImplementation(((cmd: string, opts?: Record<string, unknown>) => {
+      calls.push({ cmd, opts: (opts ?? {}) as { env?: NodeJS.ProcessEnv; timeout?: number } });
+      if (cmd.startsWith('git rev-parse')) throw new Error('not a tag');
+      if (cmd.startsWith('git ls-remote')) throw new Error('spawnSync ETIMEDOUT');
+      throw new Error(`unexpected cmd: ${cmd}`);
+    }) as never);
+    try {
+      withExitMocked(() => {
+        expect(() => validateRelease(root, TAG)).toThrow('spawnSync ETIMEDOUT');
+      });
+    } finally {
+      execSpy.mockRestore();
+    }
+
+    const lsRemote = calls.find((c) => c.cmd.startsWith('git ls-remote'));
+    expect(lsRemote).toBeDefined();
+    expect(lsRemote!.opts.timeout).toBe(GIT_NETWORK_TIMEOUT_MS);
+    expect(lsRemote!.opts.env?.GIT_TERMINAL_PROMPT).toBe('0');
   });
 });
 

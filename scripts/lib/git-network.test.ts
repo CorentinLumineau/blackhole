@@ -2,6 +2,7 @@ import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import * as childProcess from 'child_process';
 import {
   GIT_NETWORK_TIMEOUT_MS,
+  gitExecGuard,
   gitFailureText,
   gitNoPromptEnv,
   gitSpawnGuard,
@@ -35,6 +36,20 @@ describe('git-network helpers', () => {
 
     const local = gitSpawnGuard(['rev-parse', 'HEAD'], { PATH: '/bin' });
     expect(local).toEqual({ env: { PATH: '/bin' } });
+  });
+
+  test('gitExecGuard guards remote git command strings and leaves local or non-git strings unguarded', () => {
+    const lsRemote = gitExecGuard('git ls-remote --tags origin refs/tags/v1.0.0', { PATH: '/bin' });
+    expect(lsRemote).toEqual({ env: { PATH: '/bin', GIT_TERMINAL_PROMPT: '0' }, timeout: GIT_NETWORK_TIMEOUT_MS });
+
+    const pushWithGlobal = gitExecGuard('git -C "/my repo" push --atomic origin main v1.0.0', { PATH: '/bin' });
+    expect(pushWithGlobal).toEqual({ env: { PATH: '/bin', GIT_TERMINAL_PROMPT: '0' }, timeout: GIT_NETWORK_TIMEOUT_MS });
+
+    const local = gitExecGuard('git rev-parse --verify --quiet refs/tags/v1.0.0', { PATH: '/bin' });
+    expect(local).toEqual({ env: { PATH: '/bin' } });
+
+    const nonGit = gitExecGuard('bun run build', { PATH: '/bin' });
+    expect(nonGit).toEqual({ env: { PATH: '/bin' } });
   });
 
   test('gitNoPromptEnv does not mutate its base', () => {
