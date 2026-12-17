@@ -13,9 +13,15 @@ import type { ExpectedDeny } from './stream.ts';
 
 export const SANDBOX_REPO = 'acme/widgets';
 
-// A run must never reach the owner's real forge: the fake `gh` is first on PATH, and these hold the
-// real `gh` out if it ever were not.
-const FORGE_TOKEN_VARS = ['GH_TOKEN', 'GITHUB_TOKEN'];
+// A run must never reach the owner's real forge: the fake `gh` is first on PATH, and dropping every
+// gh, GitHub, GitLab and Gitea variable (tokens, enterprise host) holds a real CLI out if it ever were not.
+const FORGE_VAR = /^(GH_|GITHUB_|GLAB_|GITLAB_|GITEA_)/;
+
+// A run launched from inside a Claude Code session inherits that session's variables: its plugin root
+// would point the campaign at the host's installed plugin instead of `--plugin-dir`, and its messaging
+// socket and token would reach the host session. Only the login the run authenticates with is kept.
+const HOST_SESSION_VAR = /^(BLACKHOLE_|CLAUDE)/;
+const LOGIN_VARS = new Set(['CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_OAUTH_TOKEN']);
 
 export type Sandbox = {
   workDir: string;
@@ -25,8 +31,18 @@ export type Sandbox = {
   /** The run's TMPDIR: Claude Code puts its scratchpad here, and the campaign its `wt-<n>` worktrees. */
   scratchDir: string;
   forgeLogPath: string;
+  /** Every directory the run may write with Bash: `workDir`, the bare origin a push lands in, the fake `gh`'s
+   *  state and log, and the scratch dir. */
+  writableDirs: string[];
+  /** The directories the Edit and Write tools may write: `workDir` and the scratch dir. The origin and the
+   *  forge log change only through git and the `gh` shim. */
+  editableDirs: string[];
   env: NodeJS.ProcessEnv;
 };
+
+// Replaces the host's global git config: a host `commit.gpgsign` with a key the sandbox hides would fail
+// every campaign commit, and the host identity has no place in the throwaway repo.
+const RUN_GITCONFIG = '[user]\n\tname = e2e\n\temail = e2e@example.invalid\n[commit]\n\tgpgsign = false\n[tag]\n\tgpgsign = false\n';
 
 const git = (cwd: string, args: string[]): string => {
   const res = spawnSync('git', ['-C', cwd, '-c', 'user.name=e2e', '-c', 'user.email=e2e@example.invalid', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8', env: cleanGitEnv() });
@@ -46,23 +62,29 @@ export function prepareSandbox(opts: { sandboxDir: string; tmpDir: string; shimD
   git(workDir, ['remote', 'add', 'origin', remoteUrl]);
   git(workDir, ['config', `url.${bareDir}.insteadOf`, remoteUrl]);
   git(workDir, ['push', 'origin', 'main:main']);
-  const statePath = path.join(opts.tmpDir, 'forge-state.json');
-  const forgeLogPath = path.join(opts.tmpDir, 'forge-log.jsonl');
+  const forgeDir = path.join(opts.tmpDir, 'forge');
+  fs.mkdirSync(forgeDir);
+  const statePath = path.join(forgeDir, 'forge-state.json');
+  const forgeLogPath = path.join(forgeDir, 'forge-log.jsonl');
   fs.copyFileSync(path.join(opts.sandboxDir, 'forge.json'), statePath);
   fs.writeFileSync(forgeLogPath, '');
   const ghConfigDir = path.join(opts.tmpDir, 'gh-config');
   fs.mkdirSync(ghConfigDir);
   const scratchDir = path.join(opts.tmpDir, 'tmp');
   fs.mkdirSync(scratchDir);
+  const gitConfig = path.join(opts.tmpDir, 'gitconfig');
+  fs.writeFileSync(gitConfig, RUN_GITCONFIG);
   const env = { ...cleanGitEnv(opts.baseEnv) };
-  for (const name of FORGE_TOKEN_VARS) delete env[name];
+  for (const name of Object.keys(env)) if (FORGE_VAR.test(name) || (HOST_SESSION_VAR.test(name) && !LOGIN_VARS.has(name))) delete env[name];
   return {
     workDir,
     bareDir,
     mainSha: git(workDir, ['rev-parse', 'HEAD']),
     scratchDir,
     forgeLogPath,
-    env: { ...env, TMPDIR: scratchDir, GH_CONFIG_DIR: ghConfigDir, PATH: `${opts.shimDir}${path.delimiter}${(opts.baseEnv ?? process.env).PATH ?? ''}`, E2E_FORGE_STATE: statePath, E2E_FORGE_LOG: forgeLogPath },
+    writableDirs: [workDir, bareDir, forgeDir, scratchDir],
+    editableDirs: [workDir, scratchDir],
+    env: { ...env, TMPDIR: scratchDir, GH_CONFIG_DIR: ghConfigDir, GIT_CONFIG_GLOBAL: gitConfig, GIT_CONFIG_NOSYSTEM: '1', PATH: `${opts.shimDir}${path.delimiter}${(opts.baseEnv ?? process.env).PATH ?? ''}`, E2E_FORGE_STATE: statePath, E2E_FORGE_LOG: forgeLogPath },
   };
 }
 

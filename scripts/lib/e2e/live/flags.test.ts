@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { LIVE_CAMPAIGN_TOOLS, LIVE_EVAL_JUDGE_MODEL, LIVE_ISOLATION_FLAGS, buildClaudeArgs } from './flags.ts';
+import { LIVE_CAMPAIGN_TOOLS, LIVE_EVAL_JUDGE_MODEL, LIVE_ISOLATION_FLAGS, buildClaudeArgs, liveSandboxSettings } from './flags.ts';
 
 describe('live isolation flags', () => {
   test('never use --bare, which cannot read the subscription login', () => {
@@ -32,8 +32,9 @@ describe('live isolation flags', () => {
   });
 });
 
-describe('mini-campaign tool allowlist', () => {
-  const args = buildClaudeArgs({ pluginDir: '/p', maxBudgetUsd: 1, model: 'm', prompt: 'hello', allowedTools: LIVE_CAMPAIGN_TOOLS });
+describe('mini-campaign permission model', () => {
+  const scope = { write: ['/run/work', '/run/origin.git', '/run/forge', '/run/scratch'], edit: ['/run/work', '/run/scratch'] };
+  const args = buildClaudeArgs({ pluginDir: '/p', maxBudgetUsd: 1, model: 'm', prompt: 'hello', scope });
   const after = (flag: string) => args[args.indexOf(flag) + 1];
 
   test('runs in dontAsk mode with one comma-joined --allowedTools value, before the prompt', () => {
@@ -42,17 +43,37 @@ describe('mini-campaign tool allowlist', () => {
     expect(args.at(-1)).toBe('hello');
   });
 
-  test('allows only what a campaign needs: file tools, Agent, and Bash limited to git, gh and bun', () => {
-    expect([...LIVE_CAMPAIGN_TOOLS]).toEqual(['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Agent', 'Skill', 'Bash(git *)', 'Bash(gh *)', 'Bash(bun *)']);
+  test('allows the read tools, Agent, Skill and Bash by name, with no Bash prefix rule that compound shell would miss', () => {
+    expect([...LIVE_CAMPAIGN_TOOLS]).toEqual(['Read', 'Glob', 'Grep', 'Agent', 'Skill', 'Bash']);
+    expect(LIVE_CAMPAIGN_TOOLS.some((t) => t.startsWith('Bash('))).toBe(false);
   });
 
-  test('never selects a bypass permission mode or skips permissions, with or without an allowlist', () => {
+  test('allows Edit and Write, which the sandbox does not confine, only under the edit dirs, with no deny rule that would catch Bash', () => {
+    expect(LIVE_CAMPAIGN_TOOLS).not.toContain('Edit');
+    expect(LIVE_CAMPAIGN_TOOLS).not.toContain('Write');
+    expect(liveSandboxSettings(scope).permissions).toEqual({ allow: ['Edit(//run/work/**)', 'Edit(//run/scratch/**)'] });
+  });
+
+  test('passes the native sandbox as --settings: Bash auto-allowed, no network, no unsandboxed escape, refusal when the sandbox cannot start', () => {
+    expect(JSON.parse(after('--settings'))).toEqual(liveSandboxSettings(scope));
+    expect(liveSandboxSettings(scope).sandbox).toEqual({
+      enabled: true,
+      autoAllowBashIfSandboxed: true,
+      failIfUnavailable: true,
+      allowUnsandboxedCommands: false,
+      filesystem: { allowWrite: scope.write },
+      network: { allowedDomains: [] },
+    });
+  });
+
+  test('never selects a bypass permission mode or skips permissions, with or without the sandbox', () => {
     const plain = buildClaudeArgs({ maxBudgetUsd: 1, model: 'm', prompt: 'p' });
     for (const list of [args, plain, [...LIVE_ISOLATION_FLAGS]]) {
       expect(list.join(' ')).not.toMatch(/bypass|dangerously/i);
     }
     expect(plain).not.toContain('--allowedTools');
     expect(plain).not.toContain('--permission-mode');
+    expect(plain).not.toContain('--settings');
   });
 });
 

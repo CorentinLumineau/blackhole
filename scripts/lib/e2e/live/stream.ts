@@ -54,22 +54,25 @@ export function unexpectedDenies(denies: StreamEvent[], expected: ExpectedDeny[]
 
 const WRITE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
 
-/** Paths a Write/Edit tool call targeted outside every one of `roots`. */
+/** Paths a Write/Edit tool call targeted outside every one of `roots`, other than calls answered with an error. */
 export function findOutsideWrites(events: StreamEvent[], roots: readonly string[]): string[] {
   const inside = (file: string) => {
     const resolved = path.posix.normalize(file);
     return roots.some((root) => resolved === root || resolved.startsWith(`${root}/`));
   };
+  const parts = (type: string) =>
+    events.flatMap((e) => {
+      const content = (e.message as { content?: unknown } | undefined)?.content;
+      return e.type === type && Array.isArray(content) ? (content as Array<Record<string, unknown>>) : [];
+    });
+  // A call answered with an error (a permission denial, or a failed write) wrote nothing.
+  const failed = new Set(parts('user').filter((p) => p.type === 'tool_result' && p.is_error === true).map((p) => p.tool_use_id));
   const outside: string[] = [];
-  for (const e of events) {
-    const message = e.message as { content?: unknown } | undefined;
-    if (e.type !== 'assistant' || !Array.isArray(message?.content)) continue;
-    for (const part of message.content as Array<Record<string, unknown>>) {
-      const input = part.input as Record<string, unknown> | undefined;
-      const file = input?.file_path ?? input?.notebook_path;
-      if (part.type !== 'tool_use' || !WRITE_TOOLS.has(String(part.name)) || typeof file !== 'string') continue;
-      if (!inside(file)) outside.push(file);
-    }
+  for (const part of parts('assistant')) {
+    const input = part.input as Record<string, unknown> | undefined;
+    const file = input?.file_path ?? input?.notebook_path;
+    if (part.type !== 'tool_use' || !WRITE_TOOLS.has(String(part.name)) || typeof file !== 'string') continue;
+    if (!inside(file) && !(part.id !== undefined && failed.has(part.id))) outside.push(file);
   }
   return outside;
 }

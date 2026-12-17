@@ -16,20 +16,53 @@ export const LIVE_ISOLATION_FLAGS = [
   '--verbose',
 ] as const;
 
-// What a mini-campaign may call in its sandbox. `dontAsk` denies everything not listed here, so the
-// run never needs a bypass permission mode. `Skill` is listed because the campaign starts by loading a plugin skill.
-export const LIVE_CAMPAIGN_TOOLS = ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Agent', 'Skill', 'Bash(git *)', 'Bash(gh *)', 'Bash(bun *)'] as const;
+// What a mini-campaign may call by name. `dontAsk` denies every tool not listed here, so the run never
+// needs a bypass permission mode. `Skill` is listed because the campaign starts by loading a plugin skill.
+// Bare `Bash` is listed because the sandbox's auto-allow still sends a shell variable assignment
+// (`R=x; …`, `export X=…`, `X=1 cmd`) to "ask", which `dontAsk` turns into a deny, and the playbooks use
+// them throughout. Every Bash command still runs confined (`liveSandboxSettings`). Edit and Write are not
+// listed: the sandbox does not confine them, so `liveSandboxSettings` allows them only inside the run.
+export const LIVE_CAMPAIGN_TOOLS = ['Read', 'Glob', 'Grep', 'Agent', 'Skill', 'Bash'] as const;
+
+/** What a mini-campaign run may write: `write` with Bash (sandbox `allowWrite`), `edit` with the Edit and Write tools. */
+export type RunWriteScope = { write: readonly string[]; edit: readonly string[] };
+
+/**
+ * The `--settings` of a mini-campaign run (owner decision PD-52, option A), given the run's write scope. A campaign's bootstrap is compound shell (`&&`, pipes, `$VAR`), which a `Bash(<prefix> *)`
+ * allowlist denies under `dontAsk`, so every Bash command is auto-allowed and the OS confines it instead:
+ * writes go only to the working directory, the sandbox's own `$TMPDIR` and `allowWrite`, and the network
+ * to no domain. `failIfUnavailable` makes Claude Code refuse to start, before any usage is spent, on a host
+ * where bubblewrap cannot run, and `allowUnsandboxedCommands: false` takes away the model's retry outside
+ * the sandbox. The Edit and Write tools run outside the sandbox, so an `Edit(//<dir>/**)` rule per `edit`
+ * directory is the only way they may write, and `dontAsk` denies them anywhere else. Claude Code refuses
+ * `.git/**` and `.claude/settings*.json` to them even under a matching allow, so no deny rule is added: an
+ * `Edit` deny also refuses every Bash command that names a matching path.
+ */
+export const liveSandboxSettings = ({ write, edit }: RunWriteScope) => ({
+  permissions: { allow: edit.map((dir) => `Edit(/${dir}/**)`) },
+  sandbox: {
+    enabled: true,
+    autoAllowBashIfSandboxed: true,
+    failIfUnavailable: true,
+    allowUnsandboxedCommands: false,
+    filesystem: { allowWrite: [...write] },
+    network: { allowedDomains: [] },
+  },
+});
 
 // The model that grades `claude plugin eval` cases; the default judge (haiku) split on a clear pass.
 export const LIVE_EVAL_JUDGE_MODEL = 'sonnet';
 
-/** `pluginDir` is omitted for the spike's baseline run; `allowedTools` is set only for a mini-campaign run. */
-export type ClaudeArgsInput = { pluginDir?: string; maxBudgetUsd: number; model: string; prompt: string; allowedTools?: readonly string[] };
+/** `pluginDir` is omitted for the spike's baseline run; `scope`, the run's absolute write scope, is set only for a
+ *  mini-campaign run and turns its permission model on. */
+export type ClaudeArgsInput = { pluginDir?: string; maxBudgetUsd: number; model: string; prompt: string; scope?: RunWriteScope };
 
-export const buildClaudeArgs = ({ pluginDir, maxBudgetUsd, model, prompt, allowedTools }: ClaudeArgsInput): string[] => [
+export const buildClaudeArgs = ({ pluginDir, maxBudgetUsd, model, prompt, scope }: ClaudeArgsInput): string[] => [
   ...LIVE_ISOLATION_FLAGS,
   ...(pluginDir === undefined ? [] : ['--plugin-dir', pluginDir]),
-  ...(allowedTools === undefined ? [] : ['--permission-mode', 'dontAsk', '--allowedTools', allowedTools.join(',')]),
+  ...(scope === undefined
+    ? []
+    : ['--permission-mode', 'dontAsk', '--allowedTools', LIVE_CAMPAIGN_TOOLS.join(','), '--settings', JSON.stringify(liveSandboxSettings(scope))]),
   '--max-budget-usd',
   String(maxBudgetUsd),
   '--model',

@@ -1,15 +1,18 @@
 import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import { spawnSync } from 'node:child_process';
 import { ABLATIONS, type Ablation } from './lib/e2e/live/attestation.ts';
 import { CHECKOUT_ROOT } from './lib/e2e/scenarios.ts';
-import { DEFAULT_ATTESTATION_PATH, DEFAULT_EVALS_DIR, DEFAULT_PLUGIN_DIR, declaredHookEvents, evaluateSpike, runLive, runSpike, spikePrintCommand, type SpikeVerdict } from './lib/e2e/live/commands.ts';
+import { DEFAULT_ATTESTATION_PATH, DEFAULT_EVALS_DIR, DEFAULT_PLUGIN_DIR, declaredHookEvents, evaluateSpike, miniHeld, runLive, runMiniCampaign, runSpike, spikePrintCommand, type SpikeVerdict } from './lib/e2e/live/commands.ts';
 
 // The live tier (ADR-053 D3, T5): `spike` proves how `claude -p` is isolated from the host, `run`
-// writes e2e/attestation.json. Both spend subscription usage, so neither runs in CI or `bun run e2e`.
+// writes e2e/attestation.json, `mini` runs one graded mini-campaign and keeps its directory to read. All spend subscription usage, so neither runs in CI or `bun run e2e`.
 
 const USAGE = `usage:
   bun run scripts/e2e-live.ts spike [--print | --check <baseline.jsonl> <plugin.jsonl>] [--plugin-dir <dir>] [--model <m>] [--max-budget-usd <usd>]
-  bun run scripts/e2e-live.ts run --max-cost-usd <usd> --k 3 --model <m> [--ablation none|with-without] [--plugin-dir <dir>] [--evals-dir <dir>] [--out <file>]`;
+  bun run scripts/e2e-live.ts run --max-cost-usd <usd> --k 3 --model <m> [--ablation none|with-without] [--plugin-dir <dir>] [--evals-dir <dir>] [--out <file>]
+  bun run scripts/e2e-live.ts mini --max-budget-usd <usd> --model <m> [--plugin-dir <dir>] [--dir <dir>]`;
 
 const RELATIVE_PLUGIN_DIR = 'plugins/blackhole-claude';
 
@@ -76,6 +79,15 @@ function main(argv: string[]): number {
     });
     console.log(`live run: ${attestation.verdict}${attestation.fail_reasons.length ? ` (${attestation.fail_reasons.join(', ')})` : ''}`);
     return attestation.verdict === 'pass' ? 0 : 1;
+  }
+  if (command === 'mini') {
+    const model = flag(rest, '--model');
+    if (!model) throw new Error('--model is required');
+    const maxBudgetUsd = number(flag(rest, '--max-budget-usd'), '--max-budget-usd');
+    const dir = flag(rest, '--dir') ?? fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-live-mini-'));
+    const run = runMiniCampaign({ pluginDir, model, maxBudgetUsd, dir });
+    console.log(JSON.stringify(run, null, 2));
+    return miniHeld(run) ? 0 : 1;
   }
   console.error(USAGE);
   return 2;

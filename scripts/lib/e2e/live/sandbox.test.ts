@@ -43,15 +43,50 @@ describe('prepareSandbox', () => {
   });
 });
 
+describe('prepareSandbox write scope', () => {
+  test('names the working dir, the bare origin, the fake forge dir and the scratch dir as the only writable paths', () => {
+    withTempDir('e2e-live-sandbox', (tmp) => {
+      const sb = prepareSandbox({ sandboxDir: SANDBOX, tmpDir: tmp, shimDir: path.join(CHECKOUT_ROOT, 'e2e', 'bin') });
+      expect(sb.writableDirs).toEqual([sb.workDir, sb.bareDir, path.join(tmp, 'forge'), sb.scratchDir]);
+      for (const file of [sb.env.E2E_FORGE_STATE as string, sb.forgeLogPath]) expect(path.dirname(file)).toBe(path.join(tmp, 'forge'));
+      expect(sb.editableDirs).toEqual([sb.workDir, sb.scratchDir]);
+      expect(sb.writableDirs).not.toContain(tmp);
+      expect(sb.writableDirs).not.toContain(path.dirname(sb.env.GIT_CONFIG_GLOBAL as string));
+    });
+  });
+
+  test('gives git a run-local global config with signing off, so a host signing key the sandbox hides cannot fail a commit', () => {
+    withTempDir('e2e-live-sandbox', (tmp) => {
+      const sb = prepareSandbox({ sandboxDir: SANDBOX, tmpDir: tmp, shimDir: path.join(CHECKOUT_ROOT, 'e2e', 'bin'), baseEnv: { ...process.env, GIT_CONFIG_GLOBAL: '/host/gitconfig' } });
+      expect(sb.env.GIT_CONFIG_GLOBAL).toBe(path.join(tmp, 'gitconfig'));
+      expect(sb.env.GIT_CONFIG_NOSYSTEM).toBe('1');
+      const get = (key: string) => spawnSync('git', ['-C', sb.workDir, 'config', '--get', key], { encoding: 'utf8', env: sb.env }).stdout.trim();
+      expect(get('commit.gpgsign')).toBe('false');
+      expect(get('tag.gpgsign')).toBe('false');
+      expect(get('user.email')).toBe('e2e@example.invalid');
+    });
+  });
+});
+
 describe('prepareSandbox forge isolation', () => {
   const prepare = (tmp: string, baseEnv: NodeJS.ProcessEnv) => prepareSandbox({ sandboxDir: SANDBOX, tmpDir: tmp, shimDir: path.join(CHECKOUT_ROOT, 'e2e', 'bin'), baseEnv });
 
-  test('drops the owner forge tokens and keeps the rest of the environment', () => {
+  test('drops every gh, GitHub, GitLab and Gitea variable and keeps the rest of the environment', () => {
     withTempDir('e2e-live-sandbox', (tmp) => {
-      const sb = prepare(tmp, { ...process.env, GH_TOKEN: 'real-gh', GITHUB_TOKEN: 'real-github', KEEP_ME: 'yes' });
-      expect(sb.env.GH_TOKEN).toBeUndefined();
-      expect(sb.env.GITHUB_TOKEN).toBeUndefined();
+      const forge = { GH_TOKEN: 'real-gh', GITHUB_TOKEN: 'real-github', GH_ENTERPRISE_TOKEN: 'e', GH_HOST: 'ghe.example', GITLAB_TOKEN: 'gl', GLAB_HOST: 'gl.example', GITEA_TOKEN: 'gt' };
+      const sb = prepare(tmp, { ...process.env, ...forge, KEEP_ME: 'yes' });
+      for (const name of Object.keys(forge)) expect(sb.env[name]).toBeUndefined();
       expect(sb.env.KEEP_ME).toBe('yes');
+    });
+  });
+
+  test('drops the launching Claude Code session and plugin roots, keeping only the login it authenticates with', () => {
+    withTempDir('e2e-live-sandbox', (tmp) => {
+      const host = { BLACKHOLE_PLUGIN_ROOT: '/host/plugin', CLAUDE_PLUGIN_ROOT: '/host/p', CLAUDECODE: '1', CLAUDE_CODE_MESSAGING_TOKEN: 'tok', CLAUDE_CODE_SESSION_ID: 's', CLAUDE_CONFIG_DIR: '/host/claude', CLAUDE_CODE_OAUTH_TOKEN: 'oauth' };
+      const sb = prepare(tmp, { ...process.env, ...host });
+      for (const name of ['BLACKHOLE_PLUGIN_ROOT', 'CLAUDE_PLUGIN_ROOT', 'CLAUDECODE', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CODE_SESSION_ID']) expect(sb.env[name]).toBeUndefined();
+      expect(sb.env.CLAUDE_CONFIG_DIR).toBe('/host/claude');
+      expect(sb.env.CLAUDE_CODE_OAUTH_TOKEN).toBe('oauth');
     });
   });
 
